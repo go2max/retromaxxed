@@ -113,3 +113,82 @@ function findNul(bytes: Uint8Array, from: number, limit: number): number {
 function splitStrings(value: Uint8Array): string[] {
   return new TextDecoder().decode(value).split('\0').filter(Boolean)
 }
+
+/** One property of a DTB node. `path` is the node path, such as "/" or "/joypad"; `index` numbers repeated names in a node. */
+export interface DtbProperty {
+  path: string
+  name: string
+  index: number
+  value: Uint8Array
+}
+
+/** Most properties we will list from one file. Real hardware files have a few hundred. */
+const MAX_PROPERTIES = 20000
+
+/**
+ * Lists every property of a DTB with its node path, with the same bounds as readDtb.
+ * `complete` is false when the file was damaged or too large to read in full; the properties read so far are still returned.
+ * Returns null when the bytes are not a DTB.
+ */
+export function walkDtb(bytes: Uint8Array): { properties: DtbProperty[]; complete: boolean } | null {
+  if (bytes.byteLength < 40) return null
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  if (view.getUint32(0) !== MAGIC) return null
+  const total = view.getUint32(4)
+  const structStart = view.getUint32(8)
+  const stringsStart = view.getUint32(12)
+  if (total > bytes.byteLength || structStart >= total || stringsStart >= total) return null
+
+  const properties: DtbProperty[] = []
+  const names: string[] = []
+  /** One counter per open node, so a repeated name is numbered within its own node. */
+  const countStack: Map<string, number>[] = [new Map()]
+  let at = structStart
+  let complete = false
+  const pathOf = () => (names.length === 0 ? '/' : '/' + names.slice(1).join('/'))
+
+  while (at + 4 <= total) {
+    const token = view.getUint32(at)
+    at += 4
+    if (token === NOP) continue
+    if (token === BEGIN_NODE) {
+      if (names.length >= MAX_DEPTH) return { properties, complete: false }
+      const end = findNul(bytes, at, total)
+      if (end < 0) return { properties, complete: false }
+      // The root node's name is empty, so its children are named by their own segments.
+      const name = new TextDecoder().decode(bytes.subarray(at, end))
+      names.push(name)
+      countStack.push(new Map())
+      at = align4(end + 1)
+    } else if (token === PROP) {
+      if (names.length < 1 || at + 8 > total) return { properties, complete: false }
+      const length = view.getUint32(at)
+      const nameOffset = view.getUint32(at + 4)
+      at += 8
+      if (length > total - at) return { properties, complete: false }
+      const nameAt = stringsStart + nameOffset
+      if (nameAt >= total) return { properties, complete: false }
+      const nameEnd = findNul(bytes, nameAt, total)
+      if (nameEnd < 0) return { properties, complete: false }
+      if (properties.length >= MAX_PROPERTIES) return { properties, complete: false }
+      const name = new TextDecoder().decode(bytes.subarray(nameAt, nameEnd))
+      const path = pathOf()
+      const counts = countStack[countStack.length - 1]!
+      const index = counts.get(name) ?? 0
+      counts.set(name, index + 1)
+      properties.push({ path, name, index, value: bytes.subarray(at, at + length) })
+      at = align4(at + length)
+    } else if (token === END_NODE) {
+      if (names.length < 1) return { properties, complete: false }
+      names.pop()
+      countStack.pop()
+      if (names.length === 0) {
+        complete = true
+        break
+      }
+    } else {
+      return { properties, complete: false }
+    }
+  }
+  return { properties, complete }
+}

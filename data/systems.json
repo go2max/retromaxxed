@@ -1,0 +1,606 @@
+{
+  "$comment": "Maintained systems this app can move a card to. Boards are as each project prints them; matching ignores case, hyphens and spaces. \"status\" is the project's own: tested (completed in its table), beta, or untested. A project that lists no boards has \"boards\": []. Add a system with docs/adding-a-system.md.",
+  "systems": [
+    {
+      "id": "darkosre",
+      "name": "dArkOSRE",
+      "summary": "Customised dArkOS build for R36S devices and clones, by southoz.",
+      "releases": "https://github.com/southoz/dArkOSRE-R36/releases",
+      "guide": "https://github.com/southoz/dArkOSRE-R36/wiki/Firmware-Installation",
+      "publishedHash": {
+        "kind": "sha1",
+        "of": "image"
+      },
+      "minCardBytes": 8000000000,
+      "warnings": [
+        "Flash with Rufus on Windows, USB Image Tool, or Raspberry Pi Imager. The project advises avoiding balenaEtcher, as many users report failed installs.",
+        "Do not have the charger plugged in during the first start-up.",
+        "Remove the second SD card before the first start-up, and put it back only after the installation has finished.",
+        "The project advises a good-quality card, such as SanDisk or Samsung, of 64 GB or more.",
+        "The project lists some boards as in beta testing. They are less proven than boards marked tested.",
+        "The project publishes a SHA-1 hash of the .img file, not SHA-256."
+      ],
+      "boards": [
+        {
+          "board": "HL-R36H-V20 2024-05-18",
+          "group": "original",
+          "status": "beta"
+        },
+        {
+          "board": "HL-R36H-V21 2024-11-18",
+          "group": "original",
+          "status": "beta"
+        },
+        {
+          "board": "R36S Plus-V20 2025-03-18 2551",
+          "group": "original",
+          "status": "beta"
+        },
+        {
+          "board": "R36S-V12 2023-08-18 Panel 0",
+          "group": "original",
+          "status": "tested"
+        },
+        {
+          "board": "R36S-V12 2023-08-18 Panel 4",
+          "group": "original",
+          "status": "tested"
+        },
+        {
+          "board": "R36S-V21 2024-12-18 2550",
+          "group": "original",
+          "status": "beta"
+        },
+        {
+          "board": "R36S-V21 2024-12-18 2551",
+          "group": "original",
+          "status": "beta"
+        },
+        {
+          "board": "R36S-V21 2024-12-18 2552",
+          "group": "original",
+          "status": "beta"
+        },
+        {
+          "board": "R36S-V22 2024-12-18",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "R36S-V30 2025-11-18 2552",
+          "group": "original",
+          "status": "beta"
+        },
+        {
+          "board": "R36S-Y02 2024-12-18",
+          "group": "original",
+          "status": "tested"
+        },
+        {
+          "board": "R36S Plus-V20 2025-03-18",
+          "group": "original",
+          "status": "beta"
+        },
+        {
+          "board": "R36XX-V21 2024-12-18",
+          "group": "original",
+          "status": "tested"
+        },
+        {
+          "board": "G80C-MB V1.1-20250319 Panel 8",
+          "group": "clone",
+          "status": "untested"
+        },
+        {
+          "board": "G80C-MB V1.1-20250319 Panel 9",
+          "group": "clone",
+          "status": "untested"
+        },
+        {
+          "board": "G80CA-MB V1.2-20250422 Panel 8",
+          "group": "clone",
+          "status": "tested"
+        },
+        {
+          "board": "G80CA-MB V1.2-20250422 Panel 9",
+          "group": "clone",
+          "status": "untested"
+        },
+        {
+          "board": "G80CA-MB V1.2-20250423 Panel 8",
+          "group": "clone",
+          "status": "tested"
+        },
+        {
+          "board": "G80CA-MB V1.2-20250423 Panel 9",
+          "group": "clone",
+          "status": "untested"
+        },
+        {
+          "board": "G80CA-MB V1.3-20251212 Panel 8",
+          "group": "clone",
+          "status": "tested"
+        },
+        {
+          "board": "G80D-MB V1.0-20250609 Panel 8",
+          "group": "clone",
+          "status": "beta"
+        },
+        {
+          "board": "GR36S-MB V1.4-2025-07-30 R36 Ultra",
+          "group": "clone",
+          "status": "beta"
+        },
+        {
+          "board": "R36S-V12 2023-08-18 R36 MAX",
+          "group": "clone",
+          "status": "beta"
+        },
+        {
+          "board": "R36S-V12 2023-08-18 Variant 1 Panel 3 A",
+          "group": "clone",
+          "status": "untested"
+        },
+        {
+          "board": "R36S-V12 2023-08-18 Variant 1 Panel 8 A",
+          "group": "clone",
+          "status": "untested"
+        },
+        {
+          "board": "R36S-V12 2023-08-18 Variant 2 Panel 1",
+          "group": "clone",
+          "status": "tested"
+        },
+        {
+          "board": "R36S-V12 2023-08-18 Variant 2 Panel 1 A",
+          "group": "clone",
+          "status": "untested"
+        },
+        {
+          "board": "R36S-V12 2023-08-18 Variant 3 Panel A",
+          "group": "clone",
+          "status": "tested"
+        },
+        {
+          "board": "R36S-V12 2023-08-18 Variant 3 Panel 3",
+          "group": "clone",
+          "status": "tested"
+        },
+        {
+          "board": "R36S-V20 2025-05-18 2541",
+          "group": "clone",
+          "status": "beta"
+        },
+        {
+          "board": "R36S-V20 2025-05-18 2548",
+          "group": "clone",
+          "status": "beta"
+        },
+        {
+          "board": "R36S-V20 2025-05-18 2549",
+          "group": "clone",
+          "status": "beta"
+        },
+        {
+          "board": "Y3506_V03_20241104",
+          "group": "soy-sauce",
+          "status": "tested"
+        },
+        {
+          "board": "Y3506_v03_20241210",
+          "group": "soy-sauce",
+          "status": "tested"
+        },
+        {
+          "board": "Y3506_V03_20250317",
+          "group": "soy-sauce",
+          "status": "tested"
+        },
+        {
+          "board": "Y3506_V04_20250529 2533",
+          "group": "soy-sauce",
+          "status": "tested"
+        },
+        {
+          "board": "Y3506_V04_20250529 2537",
+          "group": "soy-sauce",
+          "status": "tested"
+        },
+        {
+          "board": "Y3506_V04_20250529 2548",
+          "group": "soy-sauce",
+          "status": "tested"
+        },
+        {
+          "board": "Y3506_V04_20250529 2548 Panel 2",
+          "group": "soy-sauce",
+          "status": "beta"
+        },
+        {
+          "board": "Y3506_V05_20251215 2551",
+          "group": "soy-sauce",
+          "status": "beta"
+        },
+        {
+          "board": "Y3506_V05_20251215 2601",
+          "group": "soy-sauce",
+          "status": "beta"
+        }
+      ],
+      "sources": [
+        {
+          "title": "Project README (supported systems table)",
+          "url": "https://github.com/southoz/dArkOSRE-R36"
+        },
+        {
+          "title": "Firmware installation guide",
+          "url": "https://github.com/southoz/dArkOSRE-R36/wiki/Firmware-Installation"
+        }
+      ],
+      "checked": "2026-12-27"
+    },
+    {
+      "id": "darkosen",
+      "name": "dArkOSen",
+      "summary": "dArkOS enhanced for genuine R36 devices and clones, by djparentx. Chooses the handheld with SELECT MODEL.bat on the card.",
+      "releases": "https://github.com/djparentx/dArkOSen-R36S/releases",
+      "guide": "https://github.com/djparentx/dArkOSen-R36S/wiki/Installation",
+      "publishedHash": null,
+      "minCardBytes": 8000000000,
+      "warnings": [
+        "Use only Rufus to write the image. The project says it is the only supported tool, and that other tools have produced corrupted installs.",
+        "On a Mac, the project knows balenaEtcher as the only alternative, and says it has still failed occasionally.",
+        "After writing, run SELECT MODEL.bat and choose your handheld before the first start-up.",
+        "The compatibility list gives no test status for any board. Every board is shown as untested until the project says otherwise.",
+        "The project publishes no hash for its image. Its guide describes comparing the SHA-256 of the .img with the same number of bytes read back from the card."
+      ],
+      "boards": [
+        {
+          "board": "HL-R36H-ProMax-V20 2025-11-18",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "HL-R36H-V20 2024-05-18",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "HL-R36H-V21 2024-11-18",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "HL-R40PRO-MAX-V12 2025-09-18",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "HL-R45H-V11 2025-06-18",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "HL-R45H-V20 2025-11-18",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "HL-R45H-V22 2026-03-09",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "HL-R46H-V20 2025-09-09",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "HL-R46H-V22 2026-03-12",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "HL-R50S-V30 2025-12-18",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "HL-R50H-V11 2026-03-31 2617",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "R36S-Plus-V20 2025-03-18 2551",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "R36S-V12 2023-08-18 Panel 0",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "R36S-V12 2023-08-18 Panel 4",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "R36S-V21 2024-12-18 2503",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "R36S-V21 2024-12-18 2529",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "R36S-V21 2024-12-18 2537",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "R36S-V21 2024-12-18 2544",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "R36S-V21 2024-12-18 2547",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "R36S-V21 2024-12-18 2550",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "R36S-V21 2024-12-18 2551",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "R36S-V21 2024-12-18 2552",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "R36S-V21 2024-12-18 2602",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "R36S-V21 2024-12-18 2604",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "R36S-V22 2024-12-18",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "R36S-V22 2024-12-18 2534",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "R36S-V22 2024-12-18 2535",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "R36S-V22 2024-12-18 2545",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "R36S-V22 2024-12-18 2548",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "R36S-V30 2025-18-11 2603",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "R36S-Y02 2024-12-18",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "R36XX-V21 2024-12-18",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "RK3326-D3",
+          "group": "original",
+          "status": "untested"
+        },
+        {
+          "board": "G80C-MB V1.1-20250319 Panel 8",
+          "group": "clone",
+          "status": "untested"
+        },
+        {
+          "board": "G80C-MB V1.1-20250319 Panel 9",
+          "group": "clone",
+          "status": "untested"
+        },
+        {
+          "board": "G80CA-MB V1.2-20250422 Panel 8",
+          "group": "clone",
+          "status": "untested"
+        },
+        {
+          "board": "G80CA-MB V1.2-20250422 Panel 9",
+          "group": "clone",
+          "status": "untested"
+        },
+        {
+          "board": "G80CA-MB V1.2-20250423 Panel 8",
+          "group": "clone",
+          "status": "untested"
+        },
+        {
+          "board": "G80CA-MB V1.2-20250423 Panel 9",
+          "group": "clone",
+          "status": "untested"
+        },
+        {
+          "board": "G80CA-MB V1.3-20251212 Panel 8",
+          "group": "clone",
+          "status": "untested"
+        },
+        {
+          "board": "R36S-V12 2023-08-18 Variant 1 Panel 3 A",
+          "group": "clone",
+          "status": "untested"
+        },
+        {
+          "board": "R36S-V12 2023-08-18 Variant 1 Panel 8 A",
+          "group": "clone",
+          "status": "untested"
+        },
+        {
+          "board": "R36S-V12 2023-08-18 Variant 2 Panel 1",
+          "group": "clone",
+          "status": "untested"
+        },
+        {
+          "board": "R36S-V12 2023-08-18 Variant 2 Panel 1 A",
+          "group": "clone",
+          "status": "untested"
+        },
+        {
+          "board": "R36S-V12 2023-08-18 Variant 3 Panel 3",
+          "group": "clone",
+          "status": "untested"
+        },
+        {
+          "board": "R36S-V12 2023-08-18 Variant 3 Panel A",
+          "group": "clone",
+          "status": "untested"
+        },
+        {
+          "board": "Y3506_V03_20241104",
+          "group": "soy-sauce",
+          "status": "untested"
+        },
+        {
+          "board": "Y3506_v03_20241210",
+          "group": "soy-sauce",
+          "status": "untested"
+        },
+        {
+          "board": "Y3506_V03_20250317",
+          "group": "soy-sauce",
+          "status": "untested"
+        },
+        {
+          "board": "Y3506_V04_20250529 2537",
+          "group": "soy-sauce",
+          "status": "untested"
+        },
+        {
+          "board": "Y3506_V04_20250529 2548",
+          "group": "soy-sauce",
+          "status": "untested"
+        },
+        {
+          "board": "Y3506_V04_20250529 2533",
+          "group": "soy-sauce",
+          "status": "untested"
+        },
+        {
+          "board": "Y3506_V05_20251215 2551",
+          "group": "soy-sauce",
+          "status": "untested"
+        },
+        {
+          "board": "Y3506_V05_20251215 2601",
+          "group": "soy-sauce",
+          "status": "untested"
+        }
+      ],
+      "sources": [
+        {
+          "title": "Project README",
+          "url": "https://github.com/djparentx/dArkOSen-R36S"
+        },
+        {
+          "title": "Installation guide",
+          "url": "https://github.com/djparentx/dArkOSen-R36S/wiki/Installation"
+        },
+        {
+          "title": "Compatibility list",
+          "url": "https://github.com/djparentx/dArkOSen-R36S/wiki/Compatibility-List"
+        }
+      ],
+      "checked": "2026-12-27",
+      "writeWith": "rufus"
+    },
+    {
+      "id": "darkos",
+      "name": "dArkOS",
+      "summary": "Debian-based successor to ArkOS for select RK3326 and RK3566 handhelds, by christianhaitian.",
+      "releases": "https://github.com/christianhaitian/dArkOS/releases",
+      "guide": "https://github.com/christianhaitian/dArkOS/wiki",
+      "publishedHash": null,
+      "minCardBytes": 8000000000,
+      "warnings": [
+        "Do not use balenaEtcher with this image. The project reports strange issues and inconsistent performance with it.",
+        "Use Rufus (recommended) or USB Image Tool to write the image.",
+        "The project requires at least an 8 GB card, and recommends 16 GB or more.",
+        "The project names devices by build target and does not list circuit-board IDs, so this app cannot match a card to a board."
+      ],
+      "boards": [],
+      "sources": [
+        {
+          "title": "Project README",
+          "url": "https://github.com/christianhaitian/dArkOS"
+        },
+        {
+          "title": "Project wiki home",
+          "url": "https://github.com/christianhaitian/dArkOS/wiki"
+        }
+      ],
+      "checked": "2026-12-27"
+    },
+    {
+      "id": "arkos4clone",
+      "name": "arkos4clone",
+      "summary": "(d)ArkOS 4.4 port for clone and other RK3326 handhelds, by lcdyk0517. Each device has its own folder under consoles/.",
+      "releases": "https://github.com/lcdyk0517/arkos4clone/releases",
+      "guide": "https://github.com/lcdyk0517/arkos4clone/wiki/Installation",
+      "publishedHash": null,
+      "minCardBytes": 8000000000,
+      "warnings": [
+        "The project says to connect the charger before powering on. For original devices, the battery must be above 3.3 V before booting.",
+        "Off Windows, the project asks you to copy boot.ini and the two .dtb files from consoles/<device>/ by hand, and to choose a kernel and logo.",
+        "The project lists devices by name, not circuit-board ID, and gives no test status, so this app cannot match a card to a board.",
+        "Installs from an SD card only. eMMC installation is not supported.",
+        "The project gives no minimum card size. The 8 GB minimum here is the one the dArkOS project gives."
+      ],
+      "boards": [],
+      "sources": [
+        {
+          "title": "Project README",
+          "url": "https://github.com/lcdyk0517/arkos4clone"
+        },
+        {
+          "title": "Project wiki home (supported devices)",
+          "url": "https://github.com/lcdyk0517/arkos4clone/wiki"
+        },
+        {
+          "title": "Installation guide",
+          "url": "https://github.com/lcdyk0517/arkos4clone/wiki/Installation"
+        }
+      ],
+      "checked": "2026-12-27"
+    }
+  ]
+}

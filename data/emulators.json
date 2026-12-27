@@ -1,0 +1,2865 @@
+{
+  "$comment": "Built by scripts/build-emulators.mjs from EmulationStation es_systems.cfg. Names only. The first choice of each console is the default. A game can name one choice in gamelist.xml with <emulator> and <core>.",
+  "source": "christianhaitian/dArkOS, Emulationstation/es_systems.cfg.rk3326",
+  "commit": "e15a55d21c179338f93b5bb81a0ed5b4e3f868e4",
+  "consoles": {
+    "advision": {
+      "extensions": [
+        ".7z",
+        ".bin",
+        ".zip"
+      ],
+      "choices": []
+    },
+    "amiga": {
+      "extensions": [
+        ".adf",
+        ".hdf",
+        ".ipf",
+        ".lha",
+        ".m3u",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch32",
+          "core": "uae4arm"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "puae2021"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "puae"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "uae4arm"
+        },
+        {
+          "emulator": "standalone",
+          "core": null
+        }
+      ]
+    },
+    "amigacd32": {
+      "extensions": [
+        ".ccd",
+        ".chd",
+        ".cue",
+        ".iso",
+        ".lha",
+        ".m3u",
+        ".mds",
+        ".nrg"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "puae2021"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "puae"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "uae4arm"
+        },
+        {
+          "emulator": "standalone",
+          "core": null
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "uae4arm"
+        }
+      ]
+    },
+    "amstradcpc": {
+      "extensions": [
+        ".7z",
+        ".cpc",
+        ".dsk",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "crocods"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "cap32"
+        }
+      ]
+    },
+    "apple2": {
+      "extensions": [
+        ".apple2",
+        ".do",
+        ".dsk",
+        ".hdv",
+        ".po",
+        ".sh",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "linapple",
+          "core": null
+        },
+        {
+          "emulator": "retroarch",
+          "core": "applewin"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "mess"
+        },
+        {
+          "emulator": "applewin",
+          "core": "scanlines"
+        },
+        {
+          "emulator": "applewin",
+          "core": "no-scanlines"
+        }
+      ]
+    },
+    "bbcmicro": {
+      "extensions": [
+        ".dsd",
+        ".ssd"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "b2"
+        }
+      ]
+    },
+    "cavestory": {
+      "extensions": [
+        ".dll",
+        ".exe",
+        ".so"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "doukutsu_rs"
+        }
+      ]
+    },
+    "macintosh": {
+      "extensions": [
+        ".cmd",
+        ".dsk",
+        ".hvf",
+        ".img",
+        ".zip"
+      ],
+      "choices": []
+    },
+    "gx4000": {
+      "extensions": [
+        ".cpr",
+        ".dsk",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "cap32"
+        }
+      ]
+    },
+    "arcade": {
+      "extensions": [
+        ".7z",
+        ".cue",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "fbneo"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "km_fbneo_xtreme_amped"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "fbalpha2012"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "mame2003_plus"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "mame"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "fbalpha2016"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "fbalpha2018"
+        }
+      ]
+    },
+    "astrocade": {
+      "extensions": [
+        ".7z",
+        ".bin",
+        ".zip"
+      ],
+      "choices": []
+    },
+    "channelf": {
+      "extensions": [
+        ".bin",
+        ".chf",
+        ".rom",
+        ".zip"
+      ],
+      "choices": []
+    },
+    "cps1": {
+      "extensions": [
+        ".7z",
+        ".cue",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "fbneo"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "km_fbneo_xtreme_amped"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "fbalpha2012"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "mame2003_plus"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "fbalpha2016"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "fbalpha2018"
+        }
+      ]
+    },
+    "cps2": {
+      "extensions": [
+        ".7z",
+        ".cue",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "fbneo"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "km_fbneo_xtreme_amped"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "fbalpha2012"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "mame2003_plus"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "fbalpha2016"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "fbalpha2018"
+        }
+      ]
+    },
+    "cps3": {
+      "extensions": [
+        ".7z",
+        ".cue",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "fbneo"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "km_fbneo_xtreme_amped"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "fbalpha2012"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "mame2003_plus"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "fbalpha2016"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "fbalpha2018"
+        }
+      ]
+    },
+    "megaduck": {
+      "extensions": [
+        ".7z",
+        ".bin",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "sameduck"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "mess"
+        }
+      ]
+    },
+    "daphne": {
+      "extensions": [
+        ".daphne"
+      ],
+      "choices": []
+    },
+    "alg": {
+      "extensions": [
+        ".alg"
+      ],
+      "choices": []
+    },
+    "mame2003": {
+      "extensions": [
+        ".7z",
+        ".zip"
+      ],
+      "choices": []
+    },
+    "mame2010": {
+      "extensions": [
+        ".7z",
+        ".chd",
+        ".zip"
+      ],
+      "choices": []
+    },
+    "sega atomiswave": {
+      "extensions": [
+        ".7z",
+        ".bin",
+        ".ist",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "flycast"
+        },
+        {
+          "emulator": "retrorun",
+          "core": "flycast"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "flycast32_rumble"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "flycast_xtreme"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "reicast_xtreme"
+        },
+        {
+          "emulator": "retrorun32",
+          "core": "flycast32_rumble"
+        },
+        {
+          "emulator": "retrorun32",
+          "core": "flycast_xtreme"
+        },
+        {
+          "emulator": "retrorun32",
+          "core": "reicast_xtreme"
+        },
+        {
+          "emulator": "standalone",
+          "core": null
+        }
+      ]
+    },
+    "naomi": {
+      "extensions": [
+        ".7z",
+        ".bin",
+        ".dat",
+        ".ist",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "flycast"
+        },
+        {
+          "emulator": "retrorun",
+          "core": "flycast"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "flycast32_rumble"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "flycast_xtreme"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "reicast_xtreme"
+        },
+        {
+          "emulator": "retrorun32",
+          "core": "flycast32_rumble"
+        },
+        {
+          "emulator": "retrorun32",
+          "core": "flycast_xtreme"
+        },
+        {
+          "emulator": "retrorun32",
+          "core": "reicast_xtreme"
+        },
+        {
+          "emulator": "standalone",
+          "core": null
+        }
+      ]
+    },
+    "3do": {
+      "extensions": [
+        ".bin",
+        ".chd",
+        ".cue",
+        ".iso"
+      ],
+      "choices": []
+    },
+    "pokemonmini": {
+      "extensions": [
+        ".7z",
+        ".min",
+        ".zip"
+      ],
+      "choices": []
+    },
+    "atari800": {
+      "extensions": [
+        ".7z",
+        ".atr",
+        ".atx",
+        ".bin",
+        ".car",
+        ".rom",
+        ".xex",
+        ".zip"
+      ],
+      "choices": []
+    },
+    "atari2600": {
+      "extensions": [
+        ".7z",
+        ".a26",
+        ".bin",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "stella2014"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "stella"
+        }
+      ]
+    },
+    "atari5200": {
+      "extensions": [
+        ".7z",
+        ".a52",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "a5200"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "atari800"
+        }
+      ]
+    },
+    "atari7800": {
+      "extensions": [
+        ".7z",
+        ".a78",
+        ".zip"
+      ],
+      "choices": []
+    },
+    "atarist": {
+      "extensions": [
+        ".dim",
+        ".ipf",
+        ".msa",
+        ".st",
+        ".stx",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "hatari"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "hatarib"
+        }
+      ]
+    },
+    "atarixegs": {
+      "extensions": [
+        ".7z",
+        ".atr",
+        ".atx",
+        ".bin",
+        ".car",
+        ".rom",
+        ".xex",
+        ".zip"
+      ],
+      "choices": []
+    },
+    "jaguar": {
+      "extensions": [
+        ".abs",
+        ".bin",
+        ".cof",
+        ".j64",
+        ".jag",
+        ".prg",
+        ".rom"
+      ],
+      "choices": []
+    },
+    "atarilynx": {
+      "extensions": [
+        ".7z",
+        ".lnx",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch32",
+          "core": "handy"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "handy"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "mednafen_lynx"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-full"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-full"
+        }
+      ]
+    },
+    "wonderswan": {
+      "extensions": [
+        ".7z",
+        ".pc2",
+        ".ws",
+        ".wsc",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "mednafen_wswan"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-full"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-full"
+        }
+      ]
+    },
+    "wonderswancolor": {
+      "extensions": [
+        ".7z",
+        ".pc2",
+        ".ws",
+        ".wsc",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "mednafen_wswan"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-full"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-full"
+        }
+      ]
+    },
+    "odyssey2": {
+      "extensions": [
+        ".bin"
+      ],
+      "choices": []
+    },
+    "pcengine": {
+      "extensions": [
+        ".7z",
+        ".bin",
+        ".pce",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "mednafen_pce_fast"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "mednafen_supergrafx"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "mednafen_pce"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-full"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-full"
+        }
+      ]
+    },
+    "pcenginecd": {
+      "extensions": [
+        ".ccd",
+        ".chd",
+        ".cue",
+        ".img",
+        ".iso",
+        ".m3u",
+        ".pce"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "mednafen_pce_fast"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "mednafen_supergrafx"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "mednafen_pce"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-full"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-full"
+        }
+      ]
+    },
+    "turbografx16": {
+      "extensions": [
+        ".7z",
+        ".chd",
+        ".pce",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "mednafen_pce_fast"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "mednafen_supergrafx"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "mednafen_pce"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-full"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-full"
+        }
+      ]
+    },
+    "turbografxcd": {
+      "extensions": [
+        ".ccd",
+        ".chd",
+        ".cue",
+        ".img",
+        ".iso",
+        ".m3u",
+        ".pce",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "mednafen_pce_fast"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "mednafen_supergrafx"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "mednafen_pce"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-full"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-full"
+        }
+      ]
+    },
+    "supergrafx": {
+      "extensions": [
+        ".7z",
+        ".ccd",
+        ".chd",
+        ".cue",
+        ".pce",
+        ".sgx",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "mednafen_supergrafx"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "mednafen_pce"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-full"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-full"
+        }
+      ]
+    },
+    "famicom": {
+      "extensions": [
+        ".7z",
+        ".nes",
+        ".unf",
+        ".unif",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "nestopia"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "fceumm"
+        }
+      ]
+    },
+    "famicom disk system": {
+      "extensions": [
+        ".7z",
+        ".fds",
+        ".nes",
+        ".unf",
+        ".unif",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "nestopia"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "fceumm"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "quicknes"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-full"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-full"
+        }
+      ]
+    },
+    "sfc": {
+      "extensions": [
+        ".7z",
+        ".sfc",
+        ".smc",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "snes9x"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "snes9x2005"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "snes9x2010"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "chimerasnes"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "mednafen_supafaust"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "snes9x2002"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "snes9x2005"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-full"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-full"
+        }
+      ]
+    },
+    "nes": {
+      "extensions": [
+        ".7z",
+        ".nes",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "nestopia"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "fceumm"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "quicknes"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-full"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-full"
+        }
+      ]
+    },
+    "snes": {
+      "extensions": [
+        ".7z",
+        ".fig",
+        ".sfc",
+        ".smc",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "snes9x"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "snes9x2005"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "snes9x2010"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "chimerasnes"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "mednafen_supafaust"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "snes9x2002"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "snes9x2005"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-full"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-full"
+        }
+      ]
+    },
+    "satellaview": {
+      "extensions": [
+        ".7z",
+        ".bs",
+        ".sfc",
+        ".smc",
+        ".zip"
+      ],
+      "choices": []
+    },
+    "snesmsu": {
+      "extensions": [
+        ".7z",
+        ".sfc",
+        ".smc",
+        ".zip"
+      ],
+      "choices": []
+    },
+    "snes-hacks": {
+      "extensions": [
+        ".7z",
+        ".bs",
+        ".bsx",
+        ".dx2",
+        ".fig",
+        ".gd3",
+        ".gd7",
+        ".sfc",
+        ".smc",
+        ".st",
+        ".swc",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "snes9x"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "snes9x2005"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "snes9x2010"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "chimerasnes"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "mednafen_supafaust"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "snes9x2002"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "snes9x2005"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-full"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-full"
+        }
+      ]
+    },
+    "n64": {
+      "extensions": [
+        ".7z",
+        ".n64",
+        ".v64",
+        ".z64",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch32",
+          "core": "parallel_n64"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "armn64"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "parallel_n64"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "mupen64plus_next"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "mupen64plus"
+        },
+        {
+          "emulator": "standalone-Rice",
+          "core": null
+        },
+        {
+          "emulator": "standalone-Glide64mk2",
+          "core": null
+        },
+        {
+          "emulator": "standalone-GlideN64",
+          "core": null
+        }
+      ]
+    },
+    "n64dd": {
+      "extensions": [
+        ".d64",
+        ".n64",
+        ".n64dd",
+        ".ndd",
+        ".z64"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch32",
+          "core": "parallel_n64"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "parallel_n64"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "mupen64plus_next"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "mupen64plus"
+        }
+      ]
+    },
+    "love2d": {
+      "extensions": [
+        ".love"
+      ],
+      "choices": []
+    },
+    "virtualboy": {
+      "extensions": [
+        ".7z",
+        ".vb",
+        ".vboy",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "mednafen_vb"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-full"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-full"
+        }
+      ]
+    },
+    "gb": {
+      "extensions": [
+        ".7z",
+        ".dmg",
+        ".gb",
+        ".gbc",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "gambatte"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "mgba_rumble"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "sameboy"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "DoubleCherryGB"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "tgbdual"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "armgba"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-full"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-full"
+        }
+      ]
+    },
+    "gbc": {
+      "extensions": [
+        ".7z",
+        ".dmg",
+        ".gb",
+        ".gbc",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "gambatte"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "mgba_rumble"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "sameboy"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "DoubleCherryGB"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "tgbdual"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "armgba"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-full"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-full"
+        }
+      ]
+    },
+    "gba": {
+      "extensions": [
+        ".7z",
+        ".gb",
+        ".gba",
+        ".gbc",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "mgba_rumble"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "mgba"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "vbam"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "vba_next"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "gpsp"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "armgba"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "gpsp"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-full"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-full"
+        }
+      ]
+    },
+    "gameandwatch": {
+      "extensions": [
+        ".mgw"
+      ],
+      "choices": []
+    },
+    "sgb": {
+      "extensions": [
+        ".7z",
+        ".dmg",
+        ".gb",
+        ".gbc",
+        ".zip"
+      ],
+      "choices": []
+    },
+    "nds": {
+      "extensions": [
+        ".7z",
+        ".nds",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "drastic",
+          "core": null
+        },
+        {
+          "emulator": "dsperate",
+          "core": null
+        }
+      ]
+    },
+    "sg-1000": {
+      "extensions": [
+        ".68k",
+        ".7z",
+        ".bin",
+        ".chd",
+        ".cue",
+        ".gen",
+        ".gg",
+        ".iso",
+        ".md",
+        ".mdx",
+        ".sg",
+        ".sgd",
+        ".smd",
+        ".sms",
+        ".zip"
+      ],
+      "choices": []
+    },
+    "mastersystem": {
+      "extensions": [
+        ".68k",
+        ".7z",
+        ".bin",
+        ".chd",
+        ".cue",
+        ".gen",
+        ".gg",
+        ".iso",
+        ".md",
+        ".mdx",
+        ".sg",
+        ".sgd",
+        ".smd",
+        ".sms",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "genesis_plus_gx"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "genesis_plus_gx_EX"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "genesis_plus_gx_wide"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "picodrive"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "gearsystem"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "smsplus"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "picodrive"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-full"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-full"
+        }
+      ]
+    },
+    "megadrive": {
+      "extensions": [
+        ".68k",
+        ".7z",
+        ".bin",
+        ".chd",
+        ".cue",
+        ".gen",
+        ".gg",
+        ".iso",
+        ".md",
+        ".mdx",
+        ".sg",
+        ".sgd",
+        ".smd",
+        ".sms",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "genesis_plus_gx"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "genesis_plus_gx_EX"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "genesis_plus_gx_wide"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "picodrive"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "genesis_plus_gx_wide"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "picodrive"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-full"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-full"
+        }
+      ]
+    },
+    "megadrivemsu": {
+      "extensions": [
+        ".md"
+      ],
+      "choices": []
+    },
+    "genesis": {
+      "extensions": [
+        ".68k",
+        ".7z",
+        ".bin",
+        ".chd",
+        ".cue",
+        ".gen",
+        ".gg",
+        ".iso",
+        ".md",
+        ".mdx",
+        ".sg",
+        ".sgd",
+        ".smd",
+        ".sms",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "genesis_plus_gx"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "genesis_plus_gx_EX"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "genesis_plus_gx_wide"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "picodrive"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "genesis_plus_gx_wide"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "picodrive"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-full"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-full"
+        }
+      ]
+    },
+    "segacd": {
+      "extensions": [
+        ".68k",
+        ".7z",
+        ".chd",
+        ".cue",
+        ".gen",
+        ".gg",
+        ".iso",
+        ".m3u",
+        ".md",
+        ".mdx",
+        ".sg",
+        ".smd",
+        ".sms",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "genesis_plus_gx"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "genesis_plus_gx_EX"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "genesis_plus_gx_wide"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "picodrive"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "picodrive"
+        }
+      ]
+    },
+    "sega32x": {
+      "extensions": [
+        ".32x",
+        ".68k",
+        ".7z",
+        ".bin",
+        ".chd",
+        ".cue",
+        ".gen",
+        ".iso",
+        ".md",
+        ".smd",
+        ".sms",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "picodrive"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "picodrive"
+        }
+      ]
+    },
+    "saturn": {
+      "extensions": [
+        ".chd",
+        ".cue",
+        ".img",
+        ".iso",
+        ".m3u"
+      ],
+      "choices": [
+        {
+          "emulator": "standalone-nobios",
+          "core": null
+        },
+        {
+          "emulator": "standalone-bios",
+          "core": null
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "yabadabadoo"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "yabasanshiro"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "yabause"
+        },
+        {
+          "emulator": "retrorun32",
+          "core": "yabadabadoo"
+        },
+        {
+          "emulator": "retrorun32",
+          "core": "yabasanshiro"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "yabause"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "yabasanshiro"
+        },
+        {
+          "emulator": "retrorun",
+          "core": "yabasanshiro"
+        }
+      ]
+    },
+    "dreamcast": {
+      "extensions": [
+        ".7z",
+        ".cdi",
+        ".chd",
+        ".cue",
+        ".gdi",
+        ".m3u"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch32",
+          "core": "flycast32_rumble"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "flycast_xtreme"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "reicast_xtreme"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "flycast_rumble"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "flycast"
+        },
+        {
+          "emulator": "retrorun32",
+          "core": "flycast32_rumble"
+        },
+        {
+          "emulator": "retrorun32",
+          "core": "flycast_xtreme"
+        },
+        {
+          "emulator": "retrorun32",
+          "core": "reicast_xtreme"
+        },
+        {
+          "emulator": "retrorun",
+          "core": "flycast_rumble"
+        },
+        {
+          "emulator": "retrorun",
+          "core": "flycast"
+        },
+        {
+          "emulator": "standalone",
+          "core": null
+        }
+      ]
+    },
+    "vmu": {
+      "extensions": [
+        ".bin",
+        ".vms"
+      ],
+      "choices": []
+    },
+    "gamegear": {
+      "extensions": [
+        ".7z",
+        ".bin",
+        ".gg",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "genesis_plus_gx"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "genesis_plus_gx_EX"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "gearsystem"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "smsplus"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "picodrive"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-full"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-full"
+        }
+      ]
+    },
+    "pico": {
+      "extensions": [
+        ".68k",
+        ".7z",
+        ".bin",
+        ".chd",
+        ".cue",
+        ".gen",
+        ".gg",
+        ".iso",
+        ".md",
+        ".mdx",
+        ".sg",
+        ".sgd",
+        ".smd",
+        ".sms",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "picodrive"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "picodrive"
+        }
+      ]
+    },
+    "neogeo": {
+      "extensions": [
+        ".7z",
+        ".cue",
+        ".neo",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "fbneo"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "km_fbneo_xtreme_amped"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "fbalpha2012"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "mame2003_plus"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "geolith"
+        }
+      ]
+    },
+    "neogeocd": {
+      "extensions": [
+        ".chd",
+        ".cue",
+        ".m3u"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "neocd"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "fbneo"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "km_fbneo_xtreme_amped"
+        }
+      ]
+    },
+    "ngp": {
+      "extensions": [
+        ".7z",
+        ".ngc",
+        ".ngp",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "mednafen_ngp"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "race"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-full"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-full"
+        }
+      ]
+    },
+    "ngpc": {
+      "extensions": [
+        ".7z",
+        ".ngc",
+        ".ngp",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "mednafen_ngp"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "race"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "norecord-full"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-aspect"
+        },
+        {
+          "emulator": "mednafen",
+          "core": "record-full"
+        }
+      ]
+    },
+    "openbor": {
+      "extensions": [
+        ".pak"
+      ],
+      "choices": []
+    },
+    "psx": {
+      "extensions": [
+        ".7z",
+        ".cbn",
+        ".ccd",
+        ".chd",
+        ".cue",
+        ".img",
+        ".iso",
+        ".m3u",
+        ".mdf",
+        ".pbp",
+        ".toc",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch32",
+          "core": "pcsx_rearmed_rumble"
+        },
+        {
+          "emulator": "retroarch32",
+          "core": "pcsx_rearmed"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "duckstation"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "swanstation"
+        },
+        {
+          "emulator": "standalone-duckstation",
+          "core": null
+        }
+      ]
+    },
+    "ppsspp": {
+      "extensions": [
+        ".chd",
+        ".cso",
+        ".iso",
+        ".pbp"
+      ],
+      "choices": [
+        {
+          "emulator": "standalone",
+          "core": null
+        },
+        {
+          "emulator": "retroarch",
+          "core": null
+        },
+        {
+          "emulator": "standalone-2021",
+          "core": null
+        }
+      ]
+    },
+    "pspminis": {
+      "extensions": [
+        ".chd",
+        ".cso",
+        ".iso",
+        ".pbp"
+      ],
+      "choices": [
+        {
+          "emulator": "standalone",
+          "core": null
+        },
+        {
+          "emulator": "retroarch",
+          "core": null
+        }
+      ]
+    },
+    "intellivision": {
+      "extensions": [
+        ".7z",
+        ".bin",
+        ".int",
+        ".zip"
+      ],
+      "choices": []
+    },
+    "coleco": {
+      "extensions": [
+        ".7z",
+        ".cas",
+        ".col",
+        ".dsk",
+        ".m3u",
+        ".mx1",
+        ".mx2",
+        ".ri",
+        ".rom",
+        ".sc",
+        ".sg",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch32",
+          "core": "coolcv"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "bluemsx"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "gearcoleco"
+        }
+      ]
+    },
+    "tic-80": {
+      "extensions": [
+        ".tic"
+      ],
+      "choices": []
+    },
+    "vectrex": {
+      "extensions": [
+        ".7z",
+        ".vec",
+        ".zip"
+      ],
+      "choices": []
+    },
+    "msx": {
+      "extensions": [
+        ".7z",
+        ".cas",
+        ".dsk",
+        ".m3u",
+        ".mx1",
+        ".mx2",
+        ".rom",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "bluemsx"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "fmsx"
+        },
+        {
+          "emulator": "openmsx",
+          "core": null
+        }
+      ]
+    },
+    "msx2": {
+      "extensions": [
+        ".7z",
+        ".cas",
+        ".dsk",
+        ".m3u",
+        ".mx1",
+        ".mx2",
+        ".rom",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "bluemsx"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "fmsx"
+        },
+        {
+          "emulator": "openmsx",
+          "core": null
+        }
+      ]
+    },
+    "zx81": {
+      "extensions": [
+        ".p",
+        ".tzx",
+        ".zip"
+      ],
+      "choices": []
+    },
+    "zxspectrum": {
+      "extensions": [
+        ".7z",
+        ".dsk",
+        ".gz",
+        ".img",
+        ".mgt",
+        ".scl",
+        ".sna",
+        ".szx",
+        ".tap",
+        ".trd",
+        ".tzx",
+        ".udi",
+        ".z80",
+        ".zip"
+      ],
+      "choices": []
+    },
+    "x1": {
+      "extensions": [
+        ".2d",
+        ".2hd",
+        ".88d",
+        ".cmd",
+        ".d88",
+        ".dup",
+        ".dx1",
+        ".hdm",
+        ".tfd",
+        ".xdf",
+        ".zip"
+      ],
+      "choices": []
+    },
+    "x68000": {
+      "extensions": [
+        ".2hd",
+        ".88d",
+        ".cmd",
+        ".d88",
+        ".dim",
+        ".dup",
+        ".hdf",
+        ".hdm",
+        ".img",
+        ".m3u",
+        ".xdf",
+        ".zip"
+      ],
+      "choices": []
+    },
+    "c16": {
+      "extensions": [
+        ".7z",
+        ".bin",
+        ".cmd",
+        ".crt",
+        ".d2m",
+        ".d4m",
+        ".d64",
+        ".d6z",
+        ".d71",
+        ".d7z",
+        ".d80",
+        ".d81",
+        ".d82",
+        ".d8z",
+        ".g41",
+        ".g4z",
+        ".g64",
+        ".g6z",
+        ".gz",
+        ".m3u",
+        ".nbz",
+        ".nib",
+        ".p00",
+        ".prg",
+        ".t64",
+        ".tap",
+        ".tcrt",
+        ".vfl",
+        ".vsf",
+        ".x64",
+        ".x6z",
+        ".zip"
+      ],
+      "choices": []
+    },
+    "c64": {
+      "extensions": [
+        ".7z",
+        ".bin",
+        ".cmd",
+        ".crt",
+        ".d2m",
+        ".d4m",
+        ".d64",
+        ".d6z",
+        ".d71",
+        ".d7z",
+        ".d80",
+        ".d81",
+        ".d82",
+        ".d8z",
+        ".g41",
+        ".g4z",
+        ".g64",
+        ".g6z",
+        ".gz",
+        ".m3u",
+        ".nbz",
+        ".nib",
+        ".p00",
+        ".prg",
+        ".t64",
+        ".tap",
+        ".tcrt",
+        ".vfl",
+        ".vsf",
+        ".x64",
+        ".x6z",
+        ".zip"
+      ],
+      "choices": []
+    },
+    "c128": {
+      "extensions": [
+        ".7z",
+        ".bin",
+        ".cmd",
+        ".crt",
+        ".d2m",
+        ".d4m",
+        ".d64",
+        ".d6z",
+        ".d71",
+        ".d7z",
+        ".d80",
+        ".d81",
+        ".d82",
+        ".d8z",
+        ".g41",
+        ".g4z",
+        ".g64",
+        ".g6z",
+        ".gz",
+        ".m3u",
+        ".nbz",
+        ".nib",
+        ".p00",
+        ".prg",
+        ".t64",
+        ".tap",
+        ".tcrt",
+        ".vfl",
+        ".vsf",
+        ".x64",
+        ".x6z",
+        ".zip"
+      ],
+      "choices": []
+    },
+    "vic20": {
+      "extensions": [
+        ".20",
+        ".40",
+        ".60",
+        ".7z",
+        ".a0",
+        ".b0",
+        ".bin",
+        ".cmd",
+        ".crt",
+        ".d2m",
+        ".d4m",
+        ".d64",
+        ".d6z",
+        ".d71",
+        ".d7z",
+        ".d80",
+        ".d81",
+        ".d82",
+        ".d8z",
+        ".g41",
+        ".g4z",
+        ".g64",
+        ".g6z",
+        ".gz",
+        ".m3u",
+        ".nbz",
+        ".nib",
+        ".p00",
+        ".prg",
+        ".rom",
+        ".t64",
+        ".tap",
+        ".tcrt",
+        ".vfl",
+        ".vsf",
+        ".x64",
+        ".x6z",
+        ".zip"
+      ],
+      "choices": []
+    },
+    "videopac": {
+      "extensions": [
+        ".bin",
+        ".zip"
+      ],
+      "choices": []
+    },
+    "pc98": {
+      "extensions": [
+        ".cmd",
+        ".d88",
+        ".fdi",
+        ".hdi",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "nekop2"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "np2kai"
+        }
+      ]
+    },
+    "pcfx": {
+      "extensions": [
+        ".ccd",
+        ".chd",
+        ".cue",
+        ".toc",
+        ".zip"
+      ],
+      "choices": []
+    },
+    "msdos": {
+      "extensions": [
+        ".bat",
+        ".com",
+        ".conf",
+        ".cue",
+        ".dosz",
+        ".exe",
+        ".iso",
+        ".m3u",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "dosbox_pure"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "dosbox"
+        }
+      ]
+    },
+    "ti99": {
+      "extensions": [
+        ".ctg"
+      ],
+      "choices": []
+    },
+    "supervision": {
+      "extensions": [
+        ".7z",
+        ".bin",
+        ".zip"
+      ],
+      "choices": []
+    },
+    "doom": {
+      "extensions": [
+        ".doom",
+        ".sh",
+        ".wad"
+      ],
+      "choices": [
+        {
+          "emulator": "standalone",
+          "core": null
+        },
+        {
+          "emulator": "standalone-gzdoom",
+          "core": null
+        },
+        {
+          "emulator": "retroarch",
+          "core": "prboom"
+        }
+      ]
+    },
+    "wolf": {
+      "extensions": [
+        ".ecwolf",
+        ".wolf"
+      ],
+      "choices": [
+        {
+          "emulator": "standalone",
+          "core": null
+        },
+        {
+          "emulator": "retroarch",
+          "core": "ecwolf"
+        }
+      ]
+    },
+    "arduboy": {
+      "extensions": [
+        ".hex"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "ardens"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "arduous"
+        }
+      ]
+    },
+    "easyrpg": {
+      "extensions": [
+        ".easyrpg",
+        ".zip"
+      ],
+      "choices": []
+    },
+    "scv": {
+      "extensions": [
+        ".0",
+        ".bin",
+        ".cart",
+        ".rom",
+        ".zip"
+      ],
+      "choices": []
+    },
+    "microvision": {
+      "extensions": [
+        ".bin"
+      ],
+      "choices": []
+    },
+    "onscripter": {
+      "extensions": [
+        ".dat",
+        ".txt"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "onscripter"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "onsyuri"
+        }
+      ]
+    },
+    "pico-8": {
+      "extensions": [
+        ".p8",
+        ".png"
+      ],
+      "choices": [
+        {
+          "emulator": "float-scaled",
+          "core": null
+        },
+        {
+          "emulator": "pixel-perfect",
+          "core": null
+        },
+        {
+          "emulator": "full-screen",
+          "core": null
+        },
+        {
+          "emulator": "fake08",
+          "core": null
+        },
+        {
+          "emulator": "retroarch",
+          "core": null
+        }
+      ]
+    },
+    "palm": {
+      "extensions": [
+        ".img",
+        ".prc"
+      ],
+      "choices": []
+    },
+    "piece": {
+      "extensions": [
+        ".pex",
+        ".pfi"
+      ],
+      "choices": []
+    },
+    "puzzlescript": {
+      "extensions": [
+        ".pz",
+        ".pzp"
+      ],
+      "choices": []
+    },
+    "j2me": {
+      "extensions": [
+        ".jar"
+      ],
+      "choices": [
+        {
+          "emulator": "retroarch",
+          "core": "freej2me-plus"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "freej2me"
+        }
+      ]
+    },
+    "enterprise": {
+      "extensions": [
+        ".128",
+        ".bas",
+        ".com",
+        ".dsk",
+        ".dtf",
+        ".img",
+        ".tap",
+        ".trn"
+      ],
+      "choices": []
+    },
+    "videoton": {
+      "extensions": [
+        ".cas"
+      ],
+      "choices": []
+    },
+    "vircon32": {
+      "extensions": [
+        ".v32"
+      ],
+      "choices": []
+    },
+    "thomson": {
+      "extensions": [
+        ".fd",
+        ".k7",
+        ".m5",
+        ".m7",
+        ".rom",
+        ".sap"
+      ],
+      "choices": []
+    },
+    "dragon32": {
+      "extensions": [
+        ".bin",
+        ".cas",
+        ".ccc",
+        ".dsk",
+        ".rom",
+        ".wav",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "standalone",
+          "core": "dragon32"
+        },
+        {
+          "emulator": "standalone",
+          "core": "dragon64"
+        }
+      ]
+    },
+    "coco": {
+      "extensions": [
+        ".bin",
+        ".cas",
+        ".ccc",
+        ".dsk",
+        ".rom",
+        ".wav",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "standalone",
+          "core": "coco3"
+        },
+        {
+          "emulator": "standalone",
+          "core": "coco"
+        },
+        {
+          "emulator": "retroarch",
+          "core": "mess"
+        }
+      ]
+    },
+    "gametank": {
+      "extensions": [
+        ".7z",
+        ".gtr",
+        ".zip"
+      ],
+      "choices": [
+        {
+          "emulator": "standalone",
+          "core": null
+        },
+        {
+          "emulator": "retroarch",
+          "core": "libgametank"
+        }
+      ]
+    },
+    "wasm-4": {
+      "extensions": [
+        ".wasm"
+      ],
+      "choices": []
+    },
+    "lowresnx": {
+      "extensions": [
+        ".nx"
+      ],
+      "choices": []
+    },
+    "solarus": {
+      "extensions": [
+        ".solarus",
+        ".zip"
+      ],
+      "choices": []
+    },
+    "ports": {
+      "extensions": [
+        ".sh"
+      ],
+      "choices": []
+    },
+    "scummvm": {
+      "extensions": [
+        ".scummvm"
+      ],
+      "choices": [
+        {
+          "emulator": "standalone",
+          "core": null
+        },
+        {
+          "emulator": "retroarch",
+          "core": "scummvm"
+        }
+      ]
+    },
+    "uzebox": {
+      "extensions": [
+        ".uze"
+      ],
+      "choices": []
+    },
+    "zeebo": {
+      "extensions": [
+        ".7z",
+        ".mod",
+        ".zip"
+      ],
+      "choices": []
+    },
+    "videos": {
+      "extensions": [
+        ".avi",
+        ".mkv",
+        ".mov",
+        ".mp4",
+        ".mpeg"
+      ],
+      "choices": []
+    },
+    "gamate": {
+      "extensions": [
+        ".bin",
+        ".gam"
+      ],
+      "choices": []
+    },
+    "retroarch": {
+      "extensions": [
+        ".sh"
+      ],
+      "choices": []
+    }
+  }
+}

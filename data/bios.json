@@ -1,0 +1,153 @@
+{
+  "$comment": "Console folder -> BIOS files the emulator can't start without. Only consoles where EVERY emulator choice in emulators.json needs the file. A slot is met by any one of its names (case-insensitive), or by any file that starts with its prefix and ends with one of its exts. Files are looked for in the bios folder of the games partition and in the console folder itself. Sizes are not checked. Names only: no BIOS files are stored or linked. Optional files are listed for reference and never reported. Sources: dArkOS wiki pages by southoz (github.com/southoz/dArkOSRE-R36 wiki) for file names, and the emulator documentation of Genesis Plus GX, PCSX ReARMed, DuckStation, Mednafen, Hatari and PUAE for why each one is needed. \"onlyFor\" limits a rule to those file types, because some folders also hold games that need no BIOS.",
+  "consoles": {
+    "segacd": {
+      "required": [
+        {
+          "names": [
+            "bios_CD_U.bin",
+            "bios_CD_E.bin",
+            "bios_CD_J.bin"
+          ],
+          "bytes": 131072
+        }
+      ],
+      "optional": [],
+      "sources": [
+        "dArkOS wiki, Sega CD page (BIOS names)",
+        "Genesis Plus GX and PicoDrive need a Mega-CD BIOS of any region"
+      ],
+      "onlyFor": [
+        ".cue",
+        ".chd",
+        ".iso",
+        ".m3u"
+      ]
+    },
+    "psx": {
+      "required": [],
+      "optional": [
+        {
+          "names": [
+            "scph5501.bin",
+            "scph5500.bin",
+            "scph5502.bin",
+            "scph1001.bin",
+            "scph7001.bin",
+            "psxonpsp660.bin"
+          ],
+          "bytes": 524288
+        }
+      ],
+      "sources": [
+        "dArkOS wiki, PlayStation page (psxonpsp660.bin)",
+        "PCSX ReARMed, DuckStation and SwanStation need a PlayStation BIOS; the usual names are the SCPH region dumps",
+        "PCSX ReARMed, the usual choice, has a built-in replacement. A real BIOS file works better with some games."
+      ]
+    },
+    "neogeo": {
+      "required": [
+        {
+          "names": [
+            "neogeo.zip"
+          ]
+        }
+      ],
+      "optional": [],
+      "sources": [
+        "dArkOS wiki, Neo Geo page (neogeo.zip)",
+        "FBNeo, FBAlpha, MAME 2003+ and Geolith read the system set from neogeo.zip"
+      ]
+    },
+    "pcenginecd": {
+      "required": [
+        {
+          "names": [
+            "syscard3.pce",
+            "syscard2.pce",
+            "syscard1.pce"
+          ]
+        }
+      ],
+      "optional": [],
+      "sources": [
+        "dArkOS wiki, PC Engine CD page (syscard3.pce)",
+        "Mednafen and its PC Engine core need a Super CD-ROM System Card"
+      ]
+    },
+    "amiga": {
+      "required": [],
+      "optional": [
+        {
+          "prefix": "kick",
+          "exts": [
+            ".rom",
+            ".a500",
+            ".a600",
+            ".a1200",
+            ".cd32",
+            ".ext"
+          ]
+        }
+      ],
+      "sources": [
+        "dArkOS wiki, Amiga page (kick*.A500, kick*.A600, kick*.A1200, kick*.CD32)",
+        "PUAE and UAE4ARM need a Kickstart ROM",
+        "PUAE has a built-in replacement (AROS). A real Kickstart file works with more games."
+      ]
+    },
+    "amigacd32": {
+      "required": [],
+      "optional": [
+        {
+          "names": [
+            "kick40060.CD32"
+          ]
+        },
+        {
+          "names": [
+            "kick40060.CD32.ext"
+          ]
+        }
+      ],
+      "sources": [
+        "dArkOS wiki, Amiga CD32 page (kick40060.CD32 and kick40060.CD32.ext)",
+        "The CD32 needs its Kickstart and extended ROM",
+        "PUAE has a built-in replacement (AROS). Real Kickstart files work with more games."
+      ]
+    },
+    "atari5200": {
+      "required": [
+        {
+          "names": [
+            "5200.rom"
+          ]
+        }
+      ],
+      "optional": [],
+      "sources": [
+        "dArkOS wiki, Atari 5200 page (5200.rom)",
+        "Both 5200 cores need the 5200 operating system ROM"
+      ]
+    },
+    "atarist": {
+      "required": [
+        {
+          "names": [
+            "tos.img"
+          ],
+          "prefix": "tos",
+          "exts": [
+            ".img",
+            ".rom"
+          ]
+        }
+      ],
+      "optional": [],
+      "sources": [
+        "dArkOS wiki, Atari ST page (tos.img)",
+        "Hatari needs a TOS ROM image"
+      ]
+    }
+  }
+}
