@@ -123,6 +123,25 @@ async function treeOf(base = games): Promise<Map<string, string>> {
 }
 
 describe('listing unused pictures and videos', () => {
+  it("never lists a port's own pictures, or art for a game that is a folder", async () => {
+    await put('ports/gamelist.xml', '<gameList><game><path>./Quest.sh</path><name>Quest</name></game></gameList>')
+    await put('ports/Quest.sh')
+    await put('ports/questdata/images/title.png', PNG)
+    await put('ports/questdata/media/intro.mp4')
+    await put('ports/Old Folder Game/data.bin')
+    await put('ports/images/Old Folder Game-image.png', PNG)
+    await put('ports/images/Long Gone-image.png', PNG)
+    const found = await findUnusedMedia(drive)
+    expect(found.candidates.map((c) => c.path).filter((p) => p.startsWith('ports/'))).toEqual(['ports/images/Long Gone-image.png'])
+  })
+
+  it('reads coded characters in a game list, and survives an impossible one', async () => {
+    await put('snes/gamelist.xml', '<gameList><game><path>./x.sfc</path><name>X &#99999999; &#1114112;</name><image>./images/Kirby&#x27;s art.png</image></game></gameList>')
+    await put("snes/images/Kirby's art.png", PNG)
+    const found = await findUnusedMedia(drive)
+    expect(found.candidates.map((c) => c.name)).not.toContain("Kirby's art.png")
+  })
+
   it('lists only pictures and videos that no game uses, and never the art of a game that is on the card', async () => {
     const scan = await findUnusedMedia(drive)
     expect(scan.candidates.map((c) => [c.path, c.kind])).toEqual([

@@ -23,7 +23,8 @@ import type { Drive, Partition } from './types'
  * are never listed (see fileRefusal in changes.ts).
  */
 
-/** Folders a firmware keeps pictures and videos in. Compared in lower case, at any depth inside a console folder. */
+/** Folders a firmware keeps pictures and videos in. Compared in lower case, and only directly
+ * inside a console folder: deeper down, such as ports/SomeGame/images, they are a game's own data. */
 export const MEDIA_FOLDERS = new Set([
   'images',
   'videos',
@@ -84,6 +85,8 @@ interface Walked {
   gameStems: string[]
   media: MediaFile[]
   gamelistPath: string | null
+  /** False when a folder couldn't be read, so some games may not be known. */
+  complete: boolean
 }
 
 /**
@@ -118,6 +121,10 @@ export async function findUnusedMedia(drive: Drive, options: ScanOptions = {}): 
       const walked = await walkConsole(join(root, folder), options.signal)
       for (const stem of walked.gameStems) names.addGame(stem)
       const game = await readGameList(walked.gamelistPath, names)
+      if (!walked.complete) {
+        notes.push(`Some folders for ${info.name} couldn't be read, so its pictures and videos were skipped.`)
+        continue
+      }
       if (game.status !== 'ok') {
         if (walked.media.length > 0) notes.push(SKIPPED_NOTE[game.status](info.name))
         continue
@@ -222,13 +229,14 @@ function stemOf(name: string): string {
 
 /** Walks one console folder. Dot names and links are skipped. Media folders are read for pictures and videos only. */
 async function walkConsole(abs: string, signal?: AbortSignal): Promise<Walked> {
-  const out: Walked = { gameStems: [], media: [], gamelistPath: null }
+  const out: Walked = { gameStems: [], media: [], gamelistPath: null, complete: true }
   const visit = async (dir: string, rel: string, depth: number, inMedia: boolean): Promise<void> => {
     throwIfStopped(signal)
     let entries
     try {
       entries = await readdir(join(abs, dir), { withFileTypes: true })
     } catch {
+      out.complete = false
       return
     }
     for (const entry of entries) {
@@ -240,8 +248,13 @@ async function walkConsole(abs: string, signal?: AbortSignal): Promise<Walked> {
         continue
       }
       if (entry.isDirectory()) {
-        if (depth >= MAX_WALK_DEPTH) continue
-        await visit(join(dir, entry.name), childRel, depth + 1, inMedia || MEDIA_FOLDERS.has(entry.name.toLowerCase()))
+        // Some games are a folder, so its name protects pictures too.
+        if (!inMedia && !(depth === 0 && MEDIA_FOLDERS.has(entry.name.toLowerCase()))) out.gameStems.push(entry.name, stemOf(entry.name))
+        if (depth >= MAX_WALK_DEPTH) {
+          out.complete = false
+          continue
+        }
+        await visit(join(dir, entry.name), childRel, depth + 1, inMedia || (depth === 0 && MEDIA_FOLDERS.has(entry.name.toLowerCase())))
       } else if (entry.isFile()) {
         if (inMedia && (PICTURE.test(entry.name) || VIDEO.test(entry.name))) {
           const info = await lstat(join(abs, childRel)).catch(() => null)
@@ -315,7 +328,10 @@ async function readGameList(path: string | null, names: Names): Promise<ReadList
  */
 function mentionedFiles(text: string): string[] {
   const decoded = text
-    .replace(/&#(\d+);/g, (_, n: string) => String.fromCodePoint(Number(n)))
+    .replace(/&#(?:x([0-9a-f]{1,6})|(\d{1,7}));/gi, (whole, hex?: string, dec?: string) => {
+      const code = hex ? Number.parseInt(hex, 16) : Number(dec)
+      return code <= 0x10ffff ? String.fromCodePoint(code) : whole
+    })
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
