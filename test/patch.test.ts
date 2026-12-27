@@ -377,3 +377,67 @@ describe('damaged input', () => {
     expect(problemOf(() => applyPatch(SOURCE, big, 1024))).toBe('too-big')
   })
 })
+
+describe('sizes and damage', () => {
+  const crc = (b: Uint8Array) => crc32(b) >>> 0
+  const num = (value: number): number[] => {
+    const out: number[] = []
+    for (let n = value; ; ) {
+      const x = n % 128
+      n = Math.floor(n / 128)
+      if (n === 0) return [...out, x | 0x80]
+      out.push(x)
+      n--
+    }
+  }
+  const le = (n: number) => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255]
+  /** A UPS patch written the way the format describes it, over the longer of the two files. */
+  function madeUps(from: Buffer, to: Buffer): Buffer {
+    const body = [...Buffer.from('UPS1'), ...num(from.length), ...num(to.length)]
+    const at = (b: Buffer, i: number) => (i < b.length ? b[i]! : 0)
+    let last = 0
+    for (let i = 0; i < Math.max(from.length, to.length); ) {
+      if (at(from, i) === at(to, i)) {
+        i++
+        continue
+      }
+      body.push(...num(i - last))
+      while (i < Math.max(from.length, to.length) && at(from, i) !== at(to, i)) body.push(at(from, i) ^ at(to, i++))
+      body.push(0)
+      last = ++i
+    }
+    const head = Buffer.from([...body, ...le(crc(from)), ...le(crc(to))])
+    return Buffer.concat([head, Buffer.from(le(crc(head)))])
+  }
+
+  it('applies UPS patches that make a file shorter, longer, or leave its size alone', () => {
+    const from = Buffer.from(Array.from({ length: 900 }, (_, i) => (i * 7 + 3) % 251))
+    for (const size of [300, 899, 900, 1500]) {
+      const to = Buffer.from(Array.from({ length: size }, (_, i) => (i % 5 === 0 ? 9 : (i * 7 + 3) % 251)))
+      expect(applyPatch(from, madeUps(from, to)).equals(to)).toBe(true)
+    }
+  })
+
+  it('only ever refuses plainly, whatever is wrong with a patch', () => {
+    const from = Buffer.from(Array.from({ length: 400 }, (_, i) => i % 256))
+    const before = Buffer.from(from)
+    let seed = 12345
+    const rand = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n
+    for (let round = 0; round < 6000; round++) {
+      const head = ['PATCH', 'BPS1', 'UPS1'][round % 3]!
+      const body = Buffer.from(Array.from({ length: 1 + rand(60) }, () => rand(256)))
+      let patch = Buffer.concat([Buffer.from(head), num(400).length && head !== 'PATCH' ? Buffer.from([...num(400), ...num(rand(900))]) : Buffer.alloc(0), body])
+      // A valid checksum on the patch itself gets the damage past the first check and into the parser.
+      if (head !== 'PATCH') {
+        patch = Buffer.concat([patch, Buffer.from(le(crc(from))), Buffer.from(le(rand(2 ** 31)))])
+        patch = Buffer.concat([patch, Buffer.from(le(crc(patch)))])
+      }
+      try {
+        expect(applyPatch(from, patch, 1024 * 1024).length).toBeLessThanOrEqual(1024 * 1024)
+      } catch (error) {
+        expect(error).toBeInstanceOf(PatchError)
+      }
+    }
+    expect(from.equals(before)).toBe(true)
+  })
+})

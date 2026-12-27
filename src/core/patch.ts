@@ -323,7 +323,8 @@ function applyUps(source: Buffer, patch: Buffer, info: PatchInfo): Buffer {
     for (;;) {
       const x = r.byte()
       if (offset < targetSize) out.writeUInt8(out.readUInt8(offset) ^ x, offset)
-      else if (x !== 0) throw damaged()
+      // When the new file is shorter, the patch still lists the old file's extra bytes. Past both files is damage.
+      else if (x !== 0 && offset >= source.length) throw damaged()
       if (x === 0) break
       offset++
     }
