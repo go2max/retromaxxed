@@ -7,7 +7,7 @@ import { dirname } from 'node:path'
 import type { Drive, Partition } from '../types'
 import type { FlashRefusal, FlashTarget, ImageCheck } from '../move-types'
 import { checkDrive, MAX_CARD_BYTES } from '../safety'
-import { isInside, isValidDriveId, samePath } from './guard'
+import { isInside, isValidDriveId } from './guard'
 
 /** The card we are moving from. It must stay untouched, because it is the way back. */
 /** Writing refuses cards over this size. Handheld cards are smaller; bigger drives are likelier to be someone's backup disk. */
@@ -25,6 +25,11 @@ export interface CheckOptions {
   minCardBytes: number
   /** Folders a drive must not hold: the app, the home folder, the temporary folder. Defaults to those three. */
   protectedPaths?: string[]
+  /**
+   * Set only for the helper's second look, after it has itself removed this card's partitions. The first look proved
+   * that this isn't the old card, and an empty card can't prove it again.
+   */
+  clearedByUs?: boolean
 }
 
 export type FlashCheck = { ok: true } | { ok: false; reason: FlashRefusal }
@@ -44,6 +49,26 @@ function partitionsMatch(a: Partition[], b: Partition[]): boolean {
 
 function sameLayout(a: { size: number | null; partitions: Partition[] }, b: { size: number | null; partitions: Partition[] }): boolean {
   return a.size === b.size && partitionsMatch(a.partitions, b.partitions)
+}
+
+/**
+ * True only when `card` can't be the card in `known`: its size in bytes differs, or its partitions have other sizes.
+ * The drive id is not used: with one card reader every card gets the same id, and the same card can come back under
+ * another. Names and formats are not used either, because a computer can take a moment to read them. Sizes come from
+ * the card's own partition table. When the sizes can't tell the two apart, the answer is false, so the card is kept.
+ */
+export function isDifferentCard(
+  known: { size: number | null; partitions: Partition[] },
+  card: { size: number | null; partitions: Partition[] }
+): boolean {
+  if (known.size === null || card.size === null) return false
+  if (known.size !== card.size) return true
+  const sizes = (list: Partition[]) => list.map((p) => p.size).sort((a, b) => (a ?? 0) - (b ?? 0))
+  const a = sizes(known.partitions)
+  const b = sizes(card.partitions)
+  // An empty or half-read list proves nothing.
+  if (a.length === 0 || b.length === 0 || a.includes(null) || b.includes(null)) return false
+  return a.length !== b.length || a.some((size, i) => size !== b[i])
 }
 
 /**
@@ -84,9 +109,8 @@ export function checkFlash(
 
   // 3. is-source-card
   if (sourceCard) {
-    if (samePath(sourceCard.id, fresh.id, platform) || sameLayout(sourceCard, fresh)) {
-      return refuse('is-source-card')
-    }
+    const cleared = options.clearedByUs === true && fresh.partitions.length === 0
+    if (sameLayout(sourceCard, fresh) || (!cleared && !isDifferentCard(sourceCard, fresh))) return refuse('is-source-card')
   }
 
   // 4. image-on-card: writing a card over the file it holds would destroy the image.

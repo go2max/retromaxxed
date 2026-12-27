@@ -1,0 +1,320 @@
+import { useCallback, useEffect, useState } from 'react'
+import type { FlashPlan } from '../../../core/flash'
+import type { FlashOutcome } from '../../../core/move-types'
+import { formatSize } from '../format'
+import { blockedText, flashOutcomeText, partitionFilesText, partitionLine, secondsLeft, stageText, timeLeftText } from './text'
+import { move, useSystemOptions, type MoveCard, type WriteResult } from './useMove'
+import { JobProgress, NextStep, type StepProps } from './MoveFlow'
+
+const TYPED = 'ERASE'
+
+/**
+ * Step 4: write the new card. Two ways, side by side: this app, or Rufus. A system whose project only supports
+ * Rufus shows only the Rufus way. Every check that matters is made again in the main process.
+ */
+export function StepWrite(props: StepProps) {
+  const { driveId, view, apply } = props
+  const { chosen } = useSystemOptions(driveId, view.systemId)
+  const rufusOnly = chosen?.system.writeWith === 'rufus'
+
+  if (!view.image) return <p>Check the downloaded file in step 3 first.</p>
+
+  return (
+    <div className="move-step-body">
+      <p className="callout">
+        Put in the <strong>new</strong> card, the one that will run the new system. If you have one card reader, take your old card out first. The app knows your old card by its size and layout, and won't write to it.
+      </p>
+      {view.written ? (
+        <p role="status">
+          <strong>The new card is ready:</strong> {view.written.cardName}. {view.written.by === 'rufus' ? 'It was written with Rufus.' : 'It was written by this app.'}
+        </p>
+      ) : null}
+      {rufusOnly && (
+        <p className="muted">
+          The project for {chosen?.system.name} only supports writing its cards with Rufus, so this app doesn't write the card itself. The app can't check that write, so it checks only that the card has a start-up part.
+        </p>
+      )}
+      <div className="move-grid">
+        {!rufusOnly && <AppWay props={props} onView={apply} />}
+        <RufusWay props={props} onView={apply} />
+      </div>
+      <NextStep props={props} step={4} />
+    </div>
+  )
+}
+
+function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'] }) {
+  const { driveId, view } = props
+  const [writing, setWriting] = useState(props.progressFor('write') !== null)
+  const [cards, setCards] = useState<MoveCard[] | null>(null)
+  const [picked, setPicked] = useState<string | null>(null)
+  const [plan, setPlan] = useState<FlashPlan | { status: 'failed'; why: string } | null>(null)
+  const [typed, setTyped] = useState('')
+  const [outcome, setOutcome] = useState<FlashOutcome | null>(null)
+  const [blocked, setBlocked] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const progress = props.progressFor('write')
+
+  const loadCards = useCallback(() => {
+    void move.cards(driveId).then((r) => setCards(r?.cards ?? []))
+  }, [driveId])
+
+  // The card list follows the reader: a card plugged in now shows up without a button press.
+  useEffect(() => {
+    loadCards()
+    if (writing) return
+    const timer = setInterval(loadCards, 3000)
+    return () => clearInterval(timer)
+  }, [loadCards, writing])
+
+  useEffect(() => {
+    setWriting(progress !== null)
+  }, [progress])
+
+  const card = cards?.find((c) => c.id === picked) ?? null
+  const practiced = view.practiceOk !== null && card !== null && view.practiceOk.cardId === card.id && view.practiceOk.imageSha256 === view.image?.sha256
+  const cardSizeOk = card !== null && view.practiceOk?.cardSize === card.size
+
+  // The box shows the choice at once; the main process keeps the setting, and the view is read back after it.
+  const [allowed, setAllowed] = useState(view.allowCardWriting)
+  useEffect(() => setAllowed(view.allowCardWriting), [view.allowCardWriting])
+  const toggleSetting = async (on: boolean) => {
+    setAllowed(on)
+    await move.allowWriting(on)
+    onView(await move.view(driveId))
+  }
+
+  const runPractice = async () => {
+    if (!card) return
+    setBusy(true)
+    setPlan(null)
+    setOutcome(null)
+    setBlocked(null)
+    try {
+      setPlan(await move.practiceRun(driveId, card.id))
+      onView(await move.view(driveId))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const write = async () => {
+    if (!card) return
+    setBusy(true)
+    setBlocked(null)
+    setOutcome(null)
+    try {
+      const result: WriteResult = await move.write(driveId, card.id, typed)
+      if (result.status === 'blocked') {
+        setBlocked(blockedText(result.why))
+      } else {
+        setOutcome(result.outcome)
+        onView(await move.view(driveId))
+      }
+    } catch {
+      setBlocked('The write could not start. Nothing was changed.')
+    } finally {
+      setBusy(false)
+      setTyped('')
+      props.clearProgress('write')
+    }
+  }
+
+  const seconds = progress ? secondsLeft(progress.samples, Date.now()) : null
+  const outcomeLine = outcome ? flashOutcomeText(outcome) : null
+
+  return (
+    <section className="section move-way" aria-labelledby="way-app">
+      <h3 id="way-app">Write it with this app</h3>
+      <label className="check">
+        <input type="checkbox" checked={allowed} disabled={writing} onChange={(e) => void toggleSetting(e.target.checked)} />
+        <span>Card writing is new and hasn't been tried on many computers. I'm using a card I can afford to lose.</span>
+      </label>
+      <p className="muted small">Card writing stays off until you tick this. It is kept on this computer.</p>
+
+      <p>Choose the new card.</p>
+      {cards === null && <p>Looking for cards…</p>}
+      {cards?.length === 0 && <p className="muted">No cards in the reader. Put in the new card.</p>}
+      <ul className="move-cards" role="radiogroup" aria-label="Cards">
+        {cards?.map((c) => {
+          const usable = c.verdict?.ok === true && !c.isOld
+          return (
+            <li key={c.id} className={usable ? 'move-card' : 'move-card refused'}>
+              <label className="check">
+                <input
+                  type="radio"
+                  name="new-card"
+                  value={c.id}
+                  checked={picked === c.id}
+                  disabled={!usable || writing}
+                  onChange={() => {
+                    setPicked(c.id)
+                    setPlan(null)
+                    setOutcome(null)
+                  }}
+                />
+                <span>
+                  <span className="row-name">{c.name}</span> <span className="muted">{formatSize(c.size)}</span>
+                  <span className="block muted small">{partitionLine(c.partitions)}</span>
+                  {c.partitions.map((p, i) => (
+                    <span key={i} className="block muted small">
+                      {partitionFilesText(p.label, p.files)}
+                    </span>
+                  ))}
+                  {c.verdict?.ok === false || c.isOld ? (
+                    <span className="block warn-text">{c.verdict && !c.verdict.ok ? c.verdict.reason : 'This is your old card.'}</span>
+                  ) : c.verdict?.ok ? (
+                    <span className="block accent small">Can take the image</span>
+                  ) : null}
+                </span>
+              </label>
+            </li>
+          )
+        })}
+      </ul>
+
+      {card && !writing && (
+        <section className="section">
+          <h3>Practice run</h3>
+          <p className="muted">The practice run checks every step against this card. It changes nothing.</p>
+          <p>
+            <button className="outline" disabled={busy} onClick={() => void runPractice()}>
+              Try a practice run
+            </button>
+          </p>
+          {plan?.status === 'ready' && (
+            <>
+              <ol className="problems">
+                {plan.steps.map((s, i) => (
+                  <li key={i}>{s}</li>
+                ))}
+              </ol>
+              {plan.problems.map((p, i) => (
+                <p key={i} className="callout">
+                  {p}
+                </p>
+              ))}
+              <p className="muted">Nothing was changed.</p>
+            </>
+          )}
+          {plan && plan.status === 'refused' && <p className="callout">{refusalLine(plan.reason)}</p>}
+          {plan && plan.status === 'failed' && <p className="callout">The practice run didn't pass. Nothing was changed. Look at the card list and try again.</p>}
+          {practiced && !plan && <p className="muted">A practice run passed for this card and image.</p>}
+        </section>
+      )}
+
+      {card && practiced && cardSizeOk && !writing && (
+        <section className="section danger-zone" aria-labelledby="erase-title">
+          <h3 id="erase-title" className="danger">
+            Erase {card.name}?
+          </h3>
+          <p className="danger">
+            This erases everything on {card.name} ({formatSize(card.size)}) and puts {view.image?.name} on it. Nothing on it can be kept.
+          </p>
+          <label className="block">
+            <span>Type {TYPED} to confirm</span>
+            <input className="search" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
+          </label>
+          <p>
+            <button className="outline danger" disabled={busy || typed !== TYPED || !allowed} onClick={() => void write()}>
+              Write {card.name}
+            </button>
+          </p>
+          {!allowed && <p className="muted small">Tick the box above to turn card writing on first.</p>}
+        </section>
+      )}
+
+      {writing && progress && (
+        <section className="section" aria-live="polite">
+          <JobProgress progress={progress} label={stageText(progress.stage ?? '')} />
+          <p className="muted small">{timeLeftText(seconds)}. Keep this window open until writing finishes.</p>
+          <p>
+            <button className="outline danger" onClick={() => void move.cancelWrite()}>
+              Cancel writing
+            </button>
+          </p>
+          <p className="muted small">Cancelling leaves the card needing to be written again. It can't start the system until it is.</p>
+        </section>
+      )}
+
+      {blocked && <p className="callout" role="status">{blocked}</p>}
+      {outcomeLine && (
+        <section className="section" role="status">
+          <p className={outcomeLine.tone === 'bad' ? 'callout' : ''}>
+            <strong>{outcomeLine.title}</strong> {outcomeLine.body} {outcomeLine.next}
+          </p>
+          {outcome?.status === 'done' && <p className="muted small">If Windows asks to format the card, choose Cancel.</p>}
+        </section>
+      )}
+      <p className="muted small">If Windows asks to format the card, choose Cancel. Formatting would erase it.</p>
+    </section>
+  )
+}
+
+function refusalLine(reason: string): string {
+  switch (reason) {
+    case 'is-source-card':
+      return 'That is your old card. It stays exactly as it is.'
+    case 'too-small':
+      return 'That card is too small for this system.'
+    case 'image-on-card':
+      return 'The system image file is on that card. Choose a different card.'
+    default:
+      return "This app won't write to that card."
+  }
+}
+
+function RufusWay({ props, onView }: { props: StepProps; onView: StepProps['apply'] }) {
+  const { driveId, view } = props
+  const [cards, setCards] = useState<MoveCard[] | null>(null)
+  const [note, setNote] = useState<string | null>(null)
+
+  useEffect(() => {
+    const load = () => void move.cards(driveId).then((r) => setCards(r?.cards ?? []))
+    load()
+    const timer = setInterval(load, 3000)
+    return () => clearInterval(timer)
+  }, [driveId])
+
+  const pick = async (cardId: string) => {
+    const result = await move.rufusCard(driveId, cardId)
+    if ('why' in result) {
+      setNote(result.why === 'no-start-part' ? "This card has no start-up part yet. Finish writing it with Rufus, then try again." : 'That card is not on the list. Choose a card from the list.')
+      return
+    }
+    setNote(null)
+    onView(result)
+  }
+
+  return (
+    <section className="section move-way" aria-labelledby="way-rufus">
+      <h3 id="way-rufus">I'll use Rufus</h3>
+      <p className="muted">Rufus is a free program for Windows. It writes the file to the card and can check it.</p>
+      <ol className="problems">
+        <li>
+          Get Rufus from <button className="link" onClick={() => void move.openRufus()}>rufus.ie</button>.
+        </li>
+        <li>Open Rufus. Choose your new card, and choose the file you downloaded.</li>
+        <li>Leave the other settings as Rufus sets them. Rufus erases the card, which is expected here.</li>
+        <li>Start it, and wait until Rufus says it has finished.</li>
+        <li>Come back here and choose the card below.</li>
+      </ol>
+      <p className="callout">If Windows asks to format the card, choose Cancel.</p>
+      <p>Choose the card you wrote:</p>
+      <ul className="move-cards">
+        {cards?.filter((c) => !c.isOld).map((c) => (
+          <li key={c.id} className="move-card">
+            <span className="row-name">{c.name}</span> <span className="muted">{formatSize(c.size)}</span>
+            <span className="block muted small">{partitionLine(c.partitions)}</span>
+            <p>
+              <button className="outline" disabled={!view.image} onClick={() => void pick(c.id)}>
+                I've written it with Rufus
+              </button>
+            </p>
+          </li>
+        ))}
+      </ul>
+      {note && <p className="callout" role="status">{note}</p>}
+    </section>
+  )
+}
