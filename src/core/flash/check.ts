@@ -47,10 +47,6 @@ function sameLayout(a: { size: number | null; partitions: Partition[] }, b: { si
   return a.size === b.size && partitionsMatch(a.partitions, b.partitions)
 }
 
-/**
- * Decides whether `target` may be written with `image`. `freshDrives` is a new listing of the computer.
- * `sourceCard` is the card the handheld came from, or null when there is none.
- */
 /** The folders a drive must not hold when the caller gives none. */
 export function defaultProtectedPaths(): string[] {
   return [homedir(), tmpdir(), dirname(process.execPath)]
@@ -81,6 +77,10 @@ export async function resolveForCheck(
   }
 }
 
+/**
+ * Decides whether `target` may be written with `image`. `freshDrives` is a new listing of the computer.
+ * `sourceCard` is the card the handheld came from, or null when there is none.
+ */
 export function checkFlash(
   target: FlashTarget,
   freshDrives: Drive[],

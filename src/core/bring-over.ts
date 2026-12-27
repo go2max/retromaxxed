@@ -299,7 +299,7 @@ export async function bringOver(source: BringSource, target: Drive, options: Cop
     for (const batch of copyBatches(prep.jobs)) {
       throwIfCancelled(ctx)
       for (const root of new Set(batch.map((j) => j.root))) await requireRoot(root)
-      const outcomes = await runBatch(batch, ctx)
+      const { done: outcomes, error } = await runBatch(batch, ctx)
       const copies: { job: Job; sha256: string }[] = []
       for (const { job, placed } of outcomes) {
         if (placed.kind === 'problem') {
@@ -318,6 +318,7 @@ export async function bringOver(source: BringSource, target: Drive, options: Cop
       }
       // The history lines go down once per batch, after the files in it are whole and placed.
       if (copies.length) await recordAdded(copies, runId, records)
+      if (error) throw error
       report(ctx)
     }
   } catch (error) {
@@ -1062,31 +1063,32 @@ export function copyBatches(jobs: Job[]): Job[][] {
  * failure is the one thrown. Each file is still written to a temporary name, read back and compared, and renamed
  * only when it is whole, exactly as before.
  */
-async function runBatch(batch: Job[], ctx: Ctx): Promise<{ job: Job; placed: Placed }[]> {
+async function runBatch(batch: Job[], ctx: Ctx): Promise<{ done: { job: Job; placed: Placed }[]; error: unknown | null }> {
   const stop = new AbortController()
   const onAbort = () => stop.abort()
   ctx.signal?.addEventListener('abort', onAbort)
   let firstError: unknown = null
   let failed = false
+  // Results are kept in batch order. A file that finished before a failure elsewhere is still placed, so its
+  // history line can be written by the caller before the error is thrown.
+  const results: ({ job: Job; placed: Placed } | null)[] = batch.map(() => null)
   try {
-    const results = await Promise.all(
-      batch.map(async (job) => {
+    await Promise.all(
+      batch.map(async (job, i) => {
         const worker: Ctx = { ...ctx, signal: stop.signal, buf: Buffer.allocUnsafe(CHUNK) }
         try {
           throwIfCancelled(worker)
-          return { job, placed: await runOne(job, worker, job.root) }
+          results[i] = { job, placed: await runOne(job, worker, job.root) }
         } catch (error) {
           if (!failed) {
             failed = true
             firstError = error
           }
           stop.abort()
-          return null
         }
       })
     )
-    if (failed) throw firstError
-    return results as { job: Job; placed: Placed }[]
+    return { done: results.filter((r): r is { job: Job; placed: Placed } => r !== null), error: failed ? firstError : null }
   } finally {
     ctx.signal?.removeEventListener('abort', onAbort)
   }

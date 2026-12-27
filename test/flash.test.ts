@@ -1,7 +1,7 @@
 import { readFileSync, realpathSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, symlink, writeFile, chmod, chown, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { checkFlash, resolveForCheck, type SourceCard } from '../src/core/flash/check'
 import { FLASHING_ENABLED } from '../src/core/flash/switch'
@@ -266,7 +266,7 @@ describe('the job file', () => {
 
   it('writes a private folder and reads back a valid job', async () => {
     const path = await freshJob()
-    expect(folder.split('/').pop()!.startsWith(FOLDER_PREFIX)).toBe(true)
+    expect(basename(folder).startsWith(FOLDER_PREFIX)).toBe(true)
     const verdict = await readJobFile(path, HOST)
     expect(verdict.ok).toBe(true)
     if (verdict.ok) expect(verdict.job.token).toMatch(/^[0-9a-f]{64}$/)
@@ -318,7 +318,7 @@ describe('the job file', () => {
     const forged: Record<string, unknown> = { ...raw, ...change }
     // Re-seal the digest, so only the field check can refuse it.
     forged.digest = digestOf({ ...forged, token: forged.token } as unknown as JobFields)
-    expect(validateJob(forged, 'linux')).toEqual({ ok: false, reason })
+    expect(validateJob(forged, HOST)).toEqual({ ok: false, reason })
   })
 
   it('paths with apostrophes and letters from any language are accepted: they are data, never a shell', async () => {
@@ -328,7 +328,7 @@ describe('the job file', () => {
     for (const imagePath of cases) {
       expect(validateJob(forgeWith({ imagePath }), HOST).ok, imagePath).toBe(true)
     }
-    expect(isSafePath('/srv/Ärger/é/a.img', 'linux')).toBe(true)
+    expect(isSafePath('/srv/Ärger/é/a.img', HOST)).toBe(true)
     expect(isSafePath('C:\\srv\\O\'Brien\\a.img', 'win32')).toBe(true)
   })
 
@@ -338,12 +338,12 @@ describe('the job file', () => {
       'linux'
     )
     expect(quoted.ok).toBe(true)
-    expect(validateJob(forgeWith({ partitions: [part({ label: 'x\n;reboot' })] }), 'linux')).toEqual({ ok: false, reason: 'bad partitions' })
+    expect(validateJob(forgeWith({ partitions: [part({ label: 'x\n;reboot' })] }), HOST)).toEqual({ ok: false, reason: 'bad partitions' })
   })
 
   it('refuses partitions with extra fields, and a source card with a bad id', () => {
-    expect(validateJob(forgeWith({ partitions: [{ ...part(), extra: 1 }] }), 'linux').ok).toBe(false)
-    expect(validateJob(forgeWith({ sourceCard: { id: '/dev/sd;x', size: 1, partitions: [] } }), 'linux')).toEqual({ ok: false, reason: 'bad source card id' })
+    expect(validateJob(forgeWith({ partitions: [{ ...part(), extra: 1 }] }), HOST).ok).toBe(false)
+    expect(validateJob(forgeWith({ sourceCard: { id: '/dev/sd;x', size: 1, partitions: [] } }), HOST)).toEqual({ ok: false, reason: 'bad source card id' })
   })
 
   it('refuses a job file that is not in a flash folder', async () => {

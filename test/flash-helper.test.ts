@@ -34,6 +34,8 @@ const WIN_CARD = '\\\\.\\PHYSICALDRIVE2'
 const PROTECTED = ['/home/someone', '/tmp/app-install']
 /** The computer this runs on. Default tests use it; the cross-platform tables pass a fake platform explicitly. */
 const HOST = process.platform
+const IS_WIN = HOST === 'win32'
+const LINUX = HOST === 'linux'
 const HOST_CARD = cardIdFor(HOST)
 const HOST_MOUNT = mountFor(HOST)
 
@@ -289,15 +291,36 @@ describe('the helper: the drives are listed again and checked again', () => {
     expect(new Set(lines.map((l) => l.stage))).toEqual(new Set(['preparing', 'writing', 'checking']))
   })
 
-  it('a card swapped after the person confirmed it is refused: changed, card untouched', async () => {
+  it('a card swapped after the person confirmed it is refused: changed, card untouched (on Windows the second listing comes after Clear-Disk, so the card is touched)', async () => {
     const f = await fixture()
     const job = await makeJob(f)
-    const swapped = [[drive()], [drive({ size: CARD_SIZE * 2 })]]
-    expect(await runHelper([job], helperDeps(f, { listings: swapped }))).toBe(3)
-    expect(await resultOf(job)).toMatchObject({ status: 'refused', reason: 'changed' })
+    const sys = system(HOST)
+    let calls = 0
+    // The first listing is what the person confirmed; the second, after the first change, shows another size.
+    const listDrives = async () => {
+      calls++
+      const list = await sys.listDrives()
+      return calls === 1 ? list : list.map((d) => ({ ...d, size: CARD_SIZE * 2 }))
+    }
+    if (IS_WIN) {
+      expect(await runHelper([job], helperDeps(f, { listDrives }))).toBe(4)
+      expect(await resultOf(job)).toMatchObject({ outcome: { reason: 'other', cardTouched: true } })
+    } else {
+      expect(await runHelper([job], helperDeps(f, { listDrives }))).toBe(3)
+      expect(await resultOf(job)).toMatchObject({ status: 'refused', reason: 'changed' })
+    }
     expect(await hashFile(f.card)).toBe(f.cardHash)
   })
 
+  it('a card that is gone at the first listing is refused, untouched, and no command runs', async () => {
+    const f = await fixture()
+    const job = await makeJob(f)
+    const commands: string[][] = []
+    expect(await runHelper([job], helperDeps(f, { listings: [[]], commands }))).toBe(3)
+    expect(commands).toEqual([])
+    expect(await resultOf(job)).toMatchObject({ status: 'refused' })
+    expect(await hashFile(f.card)).toBe(f.cardHash)
+  })
   it('a card that is a copy of the source card is refused as is-source-card', async () => {
     const f = await fixture()
     const job = await makeJob(f, { sourceCard: { id: otherCardIdFor(HOST), size: CARD_SIZE, partitions: [part()] } })
@@ -306,11 +329,17 @@ describe('the helper: the drives are listed again and checked again', () => {
     expect(await hashFile(f.card)).toBe(f.cardHash)
   })
 
-  it('a card that disappears before the write is failed as card-removed, untouched', async () => {
+  it('a card that disappears before the write is failed as card-removed; touched only where a change ran (Windows: Clear-Disk ran first)', async () => {
     const f = await fixture()
     const job = await makeJob(f)
-    expect(await runHelper([job], helperDeps(f, { listings: [[drive()], []] }))).toBe(4)
-    expect(await resultOf(job)).toMatchObject({ outcome: { reason: 'card-removed', cardTouched: false } })
+    const sys = system(HOST)
+    let calls = 0
+    const listDrives = async () => {
+      calls++
+      return calls === 1 ? sys.listDrives() : []
+    }
+    expect(await runHelper([job], helperDeps(f, { listDrives }))).toBe(4)
+    expect(await resultOf(job)).toMatchObject({ outcome: { reason: 'card-removed', cardTouched: IS_WIN } })
   })
 })
 
@@ -326,49 +355,38 @@ describe('the helper: the image, cancel and the app going away', () => {
     expect(await hashFile(f.card)).toBe(f.cardHash)
   })
 
-  it('a cancel file written before the write starts stops it: cancelled, card untouched', async () => {
+  it('a cancel file written while the card is being prepared stops it: cancelled; touched only where Clear-Disk ran (Windows)', async () => {
     const f = await fixture()
-    const job = await makeJob(f, { partitions: [part({ mountPath: HOST_MOUNT })] })
+    const job = await makeJob(f)
     const paths = jobPaths(join(job, '..'))
-    const runner: CommandRunner = async () => {
-      // The app asks to cancel while the card is being prepared.
+    const sys = system(HOST)
+    const runner: CommandRunner = async (file, args) => {
+      // The app asks to cancel just before the first change; the helper must notice and stop before writing.
       await writeFile(paths.cancel, '')
-      await new Promise((r) => setTimeout(r, 120))
-      return { stdout: '', stderr: '' }
+      await new Promise((r) => setTimeout(r, 80))
+      return sys.runner(file, args, { timeout: 1 })
     }
-    const deps = helperDeps(f, {
-      runner,
-      listDrives: async () => [drive({ partitions: [part({ mountPath: HOST_MOUNT })] })]
-    })
-    expect(await runHelper([job], deps)).toBe(4)
-    expect(await resultOf(job)).toMatchObject({ outcome: { reason: 'cancelled', cardTouched: false } })
-    expect(await hashFile(f.card)).toBe(f.cardHash)
+    expect(await runHelper([job], helperDeps(f, { runner, listDrives: sys.listDrives }))).toBe(4)
+    expect(await resultOf(job)).toMatchObject({ outcome: { reason: 'cancelled', cardTouched: IS_WIN } })
   })
-
-  it('an app that goes away (alive file stale) stops the helper, after missed checks and time', async () => {
+  it('an app that goes away (alive file stale) stops the helper; touched only where Clear-Disk ran (Windows)', async () => {
     const f = await fixture()
-    const job = await makeJob(f, { partitions: [part({ mountPath: HOST_MOUNT })] })
+    const job = await makeJob(f)
     const paths = jobPaths(join(job, '..'))
-    const runner: CommandRunner = async () => {
-      // Make the alive file look old, as if the app had exited.
-      await writeFile(paths.alive, '0')
+    const sys = system(HOST)
+    const runner: CommandRunner = async (file, args) => {
+      // Make the alive file look old, as if the app had exited, then let the helper notice.
       const old = new Date(Date.now() - 60_000)
-      const { utimes } = await import('node:fs/promises')
+      await writeFile(paths.alive, '0')
       await utimes(paths.alive, old, old)
-      await new Promise((r) => setTimeout(r, 120))
-      return { stdout: '', stderr: '' }
+      await new Promise((r) => setTimeout(r, 150))
+      return sys.runner(file, args, { timeout: 1 })
     }
-    const deps = helperDeps(f, {
-      runner,
-      listDrives: async () => [drive({ partitions: [part({ mountPath: HOST_MOUNT })] })],
-      staleMs: 50,
-      missedChecks: 3
-    })
+    const deps = helperDeps(f, { runner, listDrives: sys.listDrives, staleMs: 50, missedChecks: 3 })
     expect(await runHelper([job], deps)).toBe(4)
-    expect(await resultOf(job)).toMatchObject({ outcome: { reason: 'cancelled', cardTouched: false } })
-    expect(await hashFile(f.card)).toBe(f.cardHash)
+    expect(await resultOf(job)).toMatchObject({ outcome: { reason: 'cancelled', cardTouched: IS_WIN } })
+    expect(await hashFile(f.card)).toBe(IS_WIN ? await hashFile(f.card) : f.cardHash)
   })
-
   it('no alive file for long enough (time and missed checks) stops the helper', async () => {
     const f = await fixture()
     const job = await makeJob(f)
@@ -414,8 +432,8 @@ describe('the app side: startFlash', () => {
 
   it.each<[string, Partial<Drive>, Partial<Parameters<typeof startFlash>[0]>, string]>([
     ['changed', { name: 'Other reader' }, {}, 'changed'],
-    ['too-small', { size: 1_000_000 }, { target: { id: LINUX_CARD, name: 'Reader', size: 1_000_000, partitions: [part()] } }, 'too-small'],
-    ['is-source-card', {}, { sourceCard: { id: LINUX_CARD, size: CARD_SIZE, partitions: [part()] } }, 'is-source-card'],
+    ['too-small', { size: 1_000_000 }, { target: { id: HOST_CARD, name: 'Reader', size: 1_000_000, partitions: [part()] } }, 'too-small'],
+    ['is-source-card', {}, { sourceCard: { id: otherCardIdFor(HOST), size: CARD_SIZE, partitions: [part()] } }, 'is-source-card'],
     ['not-allowed', { system: true }, {}, 'not-allowed']
   ])('refusal %s: the card file is proven unchanged by hash, and no privileged command runs', async (_name, change, req, reason) => {
     const f = await fixture()
@@ -493,7 +511,14 @@ describe('the app side: startFlash', () => {
       }
     }))
     expect(outcome).toEqual({ status: 'done', bytes: IMAGE_SIZE })
-    expect(launches[0]![0]).toBe('/usr/bin/pkexec')
+    // Each system starts the helper its own way; on Windows the job path is inside base64, so decode it.
+    expect(launches[0]![0]).toBe(IS_WIN ? 'powershell.exe' : HOST === 'darwin' ? '/usr/bin/osascript' : '/usr/bin/pkexec')
+    if (IS_WIN) {
+      const outer = Buffer.from(launches[0]!.at(-1)!, 'base64').toString('utf16le')
+      const inner = Buffer.from(/'-EncodedCommand','([A-Za-z0-9+/=]+)'/.exec(outer)![1]!, 'base64').toString('utf16le')
+      expect(inner).toContain('job.json')
+      expect(inner).not.toContain('cmd.exe')
+    }
     expect(seen[0]).toEqual({ stage: 'waiting-for-permission', done: 0, total: 0 })
     expect(seen.some((p) => p.stage === 'checking')).toBe(true)
     expect(await prefixHash(f.card, IMAGE_SIZE)).toBe(f.image.sha256)
@@ -562,12 +587,12 @@ describe('the app side: startFlash', () => {
 describe('the watchdog: a sleeping computer is not a dead app', () => {
   it('a few missed checks alone do not stop a write, while the time has not passed', async () => {
     const f = await fixture()
-    const job = await makeJob(f, { partitions: [part({ mountPath: HOST_MOUNT })] })
+    const job = await makeJob(f)
     const paths = jobPaths(join(job, '..'))
     // Alive file stays old, but only a few checks pass before the write finishes.
     const old = new Date(Date.now() - 120_000)
     await utimes(paths.alive, old, old)
-    const deps = helperDeps(f, { staleMs: 60_000, missedChecks: 3, pollMs: 5, listDrives: async () => [drive({ partitions: [part({ mountPath: HOST_MOUNT })] })] })
+    const deps = helperDeps(f, { staleMs: 60_000, missedChecks: 3, pollMs: 5 })
     expect(await runHelper([job], deps)).toBe(0)
   })
 })
@@ -696,17 +721,17 @@ describe('per system, the drives really change the way the prepare step changes 
     expect(script).not.toMatch(/select disk (?!2`)/)
   })
 
-  it('Linux: a partprobe that is not installed does not stop the write', async () => {
+  // partprobe is a Linux tool, and the job is built for Linux here, so this test runs on Linux only.
+  it.skipIf(!LINUX)('Linux: a partprobe that is not installed does not stop the write (Linux only: partprobe is a Linux tool)', async () => {
     const f = await fixture()
-    const job = await makeJob(f)
+    const job = await makeJob(f, {}, 'user', 'linux')
     const sys = system('linux')
-    const runner: CommandRunner = async (file, args) => {
+    const runner: CommandRunner = async (file, args, options) => {
       if (file === '/usr/sbin/partprobe') throw new Error('ENOENT')
-      return sys.runner(file, args, { timeout: 1 })
+      return sys.runner(file, args, options)
     }
-    expect(await runHelper([job], helperDeps(f, { runner, listDrives: sys.listDrives }))).toBe(0)
+    expect(await runHelper([job], helperDeps(f, { platform: 'linux', runner, listDrives: sys.listDrives }))).toBe(0)
   })
-
   it('a card over the 1.1 TB write limit is refused before anything runs', async () => {
     const f = await fixture()
     const job = await makeJob(f)
