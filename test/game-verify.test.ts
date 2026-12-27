@@ -8,7 +8,7 @@ import { crc32 } from 'node:zlib'
 import * as yazl from 'yazl'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { parseChecksumListText, type ChecksumList } from '../src/core/checksum-lists'
-import { checkConsole, findEntry, headerRule, parse7zListing, presentConsoles, type ConsoleCheck, type FileResult } from '../src/core/game-verify'
+import { checkConsole, findEntry, headerRule, parse7zListing, presentConsoles, type ConsoleCheck, type FileResult, sumUp, type Status } from '../src/core/game-verify'
 import { defaultSevenZipPath } from '../src/core/os-image'
 
 const run = promisify(execFile)
@@ -381,3 +381,14 @@ async function snapshot(dir: string): Promise<Record<string, string>> {
   await walk(dir)
   return out
 }
+
+describe('sumUp', () => {
+  const of = (...statuses: Status[]) => sumUp(statuses.map((status, i) => ({ name: `f${i}`, status })))
+  it('lets a match win over a readme beside it, but never hides damage', () => {
+    expect(of('matches', 'not-on-list')).toBe('matches')
+    expect(of('not-on-list', 'other-name')).toBe('other-name')
+    expect(of('not-on-list', 'not-checked')).toBe('not-on-list')
+    expect(of('matches', 'unreadable')).toBe('unreadable')
+    expect(of()).toBe('not-checked')
+  })
+})

@@ -528,9 +528,13 @@ interface WalkedFile {
   link: boolean
 }
 
-const RANK: Record<Status, number> = { 'not-checked': 0, matches: 1, 'other-name': 2, 'not-on-list': 3, unreadable: 4 }
+/**
+ * How one archive is summed up from the files in it. Damage comes first. After that a match wins, because zips often
+ * hold a small text file beside the game, and that doesn't make the game any less of a match.
+ */
+const RANK: Record<Status, number> = { 'not-checked': 0, 'not-on-list': 1, 'other-name': 2, matches: 3, unreadable: 4 }
 
-function worst(results: InnerResult[]): Status {
+export function sumUp(results: InnerResult[]): Status {
   let status: Status = 'not-checked'
   for (const r of results) if (RANK[r.status] > RANK[status]) status = r.status
   return status
@@ -567,7 +571,7 @@ async function checkZip(id: number, rel: string, path: string, ctx: Context): Pr
         inner.push(failure(e.name, error))
       }
     }
-    return { id, name: rel, status: worst(inner), inner }
+    return { id, name: rel, status: sumUp(inner), inner }
   } finally {
     await handle.close().catch(() => {})
   }
@@ -602,7 +606,7 @@ async function check7z(id: number, rel: string, path: string, ctx: Context): Pro
       inner.push(failure(e.name, error))
     }
   }
-  return { id, name: rel, status: worst(inner), inner }
+  return { id, name: rel, status: sumUp(inner), inner }
 }
 
 async function check7zEntry(path: string, e: SevenEntry, count: number, ctx: Context): Promise<InnerResult> {
