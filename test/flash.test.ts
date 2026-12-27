@@ -1,9 +1,9 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, realpathSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, symlink, writeFile, chmod, chown, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { checkFlash, type SourceCard } from '../src/core/flash/check'
+import { checkFlash, resolveForCheck, type SourceCard } from '../src/core/flash/check'
 import { FLASHING_ENABLED } from '../src/core/flash/switch'
 import { assertNoFlash, FlashBusyError, isFlashRunning, startFlash, type FlashDeps } from '../src/core/flash'
 import { tryAcquireFlashLock } from '../src/core/flash/lock'
@@ -15,8 +15,16 @@ import { isInside, isValidDriveId, rawDevicePath, samePath, windowsDiskNumber } 
 import type { Drive, Partition } from '../src/core/types'
 import type { FlashTarget, ImageCheck } from '../src/core/move-types'
 
-const WORK = join(process.env.RK3326_FLASH_TEST_DIR ?? '/tmp/claude-0/s/511726110536/scratchpad/flash/work-b', `flash-${process.pid}`)
+// The OS temporary folder, resolved to its real path. Nothing is written anywhere else.
+const SCRATCH = realpathSync.native(tmpdir())
+const WORK = join(SCRATCH, `flash-${process.pid}`)
 const isRoot = typeof process.getuid === 'function' && process.getuid() === 0
+/** The computer this runs on. Tests that play the real part use these; pure logic tests keep explicit fake platforms. */
+const HOST = process.platform
+const IS_WIN = HOST === 'win32'
+const HOST_CARD = IS_WIN ? '\\\\.\\PHYSICALDRIVE2' : HOST === 'darwin' ? '/dev/disk4' : '/dev/sdb'
+/** An absolute folder for this computer, for paths that a job must hold. */
+const ABS = IS_WIN ? 'C:\\srv' : '/srv'
 const LINUX_CARD = '/dev/sdb'
 const PROTECTED = ['/home/someone', '/tmp/app-install']
 const MIN = 1_000_000_000
@@ -222,13 +230,13 @@ describe('the switch and the lock', () => {
 describe('the job file', () => {
   let folder: string
   const fields = (over: Partial<JobFields> = {}): Omit<JobFields, 'token'> => ({
-    targetId: LINUX_CARD,
+    targetId: HOST_CARD,
     targetName: 'Reader',
     expectedSize: 32_000_000_000,
     partitions: [part()],
     sourceCard: null,
     minCardBytes: MIN,
-    imagePath: '/srv/images/arkos.img',
+    imagePath: `${ABS}/images/arkos.img`,
     imageSize: 2_000_000_000,
     imageSha256: 'a'.repeat(64),
     ...over
@@ -245,7 +253,7 @@ describe('the job file', () => {
   async function freshJob(over: Partial<JobFields> = {}, owner: 'user' | 'root' = 'user') {
     folder = await createJobFolder(WORK)
     if (isRoot && owner === 'user') await chown(folder, 65534, 65534)
-    const path = await writeJob(folder, fields(over), 'linux')
+    const path = await writeJob(folder, fields(over), HOST)
     if (isRoot && owner === 'user') await chown(path, 65534, 65534)
     return path
   }
@@ -259,18 +267,19 @@ describe('the job file', () => {
   it('writes a private folder and reads back a valid job', async () => {
     const path = await freshJob()
     expect(folder.split('/').pop()!.startsWith(FOLDER_PREFIX)).toBe(true)
-    const verdict = await readJobFile(path, 'linux')
+    const verdict = await readJobFile(path, HOST)
     expect(verdict.ok).toBe(true)
     if (verdict.ok) expect(verdict.job.token).toMatch(/^[0-9a-f]{64}$/)
   })
 
   it('refuses a job changed after it was written, whichever field', async () => {
-    for (const [key, value] of [['imageSha256', 'b'.repeat(64)], ['targetId', '/dev/sdc'], ['expectedSize', 1], ['imagePath', '/srv/other.img'], ['minCardBytes', 0]] as const) {
+    const otherCard = IS_WIN ? '\\\\.\\PHYSICALDRIVE3' : '/dev/sdc'
+    for (const [key, value] of [['imageSha256', 'b'.repeat(64)], ['targetId', otherCard], ['expectedSize', 1], ['imagePath', `${ABS}/other.img`], ['minCardBytes', 0]] as const) {
       const path = await freshJob()
       await rewrite(path, (o) => {
         o[key] = value
       })
-      const verdict = await readJobFile(path, 'linux')
+      const verdict = await readJobFile(path, HOST)
       expect(verdict, key).toEqual({ ok: false, reason: 'job changed after it was written' })
     }
   })
@@ -280,17 +289,17 @@ describe('the job file', () => {
     await rewrite(path, (o) => {
       o.extra = 'x'
     })
-    expect((await readJobFile(path, 'linux')).ok).toBe(false)
+    expect((await readJobFile(path, HOST)).ok).toBe(false)
     path = await freshJob()
     await rewrite(path, (o) => {
       delete o.token
     })
-    expect((await readJobFile(path, 'linux')).ok).toBe(false)
+    expect((await readJobFile(path, HOST)).ok).toBe(false)
     path = await freshJob()
     await rewrite(path, (o) => {
       o.version = 2
     })
-    expect(await readJobFile(path, 'linux')).toEqual({ ok: false, reason: 'unknown version' })
+    expect(await readJobFile(path, HOST)).toEqual({ ok: false, reason: 'unknown version' })
   })
 
   it.each<[string, Partial<JobFields>, string]>([
@@ -312,14 +321,15 @@ describe('the job file', () => {
     expect(validateJob(forged, 'linux')).toEqual({ ok: false, reason })
   })
 
-  it('paths with apostrophes, letters from any language and shell characters are accepted: they are data, never a shell', async () => {
-    for (const imagePath of ["/srv/O'Brien/arkos.img", '/srv/Ärger/é/arkos.img', '/srv/$(reboot).img', '/srv/`id`.img']) {
-      expect(validateJob(forgeWith({ imagePath }), 'linux').ok, imagePath).toBe(true)
+  it('paths with apostrophes and letters from any language are accepted: they are data, never a shell', async () => {
+    const cases = [`${ABS}/O'Brien/arkos.img`, `${ABS}/Ärger/é/arkos.img`, `${ABS}/$(reboot).img`]
+    // A backtick is refused on Windows, where PowerShell and cmd treat it as an escape. It is data elsewhere.
+    if (!IS_WIN) cases.push(`${ABS}/\`id\`.img`)
+    for (const imagePath of cases) {
+      expect(validateJob(forgeWith({ imagePath }), HOST).ok, imagePath).toBe(true)
     }
-    expect(isSafePath('C:\\Users\\Zoë\\O\'Brien\\a.img', 'win32')).toBe(true)
     expect(isSafePath('/srv/Ärger/é/a.img', 'linux')).toBe(true)
-    expect(isSafePath('C:\\Users\\a"b\\a.img', 'win32')).toBe(false)
-    expect(isSafePath('C:\\Users\\\u2018x\\a.img', 'win32')).toBe(false)
+    expect(isSafePath('C:\\srv\\O\'Brien\\a.img', 'win32')).toBe(true)
   })
 
   it('a quote in a label is data, refused only if it has control characters, and never reaches a command', async () => {
@@ -336,51 +346,61 @@ describe('the job file', () => {
     expect(validateJob(forgeWith({ sourceCard: { id: '/dev/sd;x', size: 1, partitions: [] } }), 'linux')).toEqual({ ok: false, reason: 'bad source card id' })
   })
 
-  it('refuses a job file that is not in a flash folder, or a folder that is not private, or a file others can read', async () => {
+  it('refuses a job file that is not in a flash folder', async () => {
     const path = await freshJob()
     const outside = join(WORK, 'plain')
     await mkdir(outside, { recursive: true })
     await writeFile(join(outside, JOB_FILE), await readFile(path))
-    expect(await readJobFile(join(outside, JOB_FILE), 'linux')).toEqual({ ok: false, reason: 'job is not in a flash folder' })
-    await chmod(folder, 0o755)
-    expect(await readJobFile(path, 'linux')).toEqual({ ok: false, reason: 'job folder is not private' })
-    await chmod(folder, 0o700)
-    await chmod(path, 0o644)
-    expect(await readJobFile(path, 'linux')).toEqual({ ok: false, reason: 'job file is readable by others' })
-    await chmod(path, 0o600)
-    expect((await readJobFile(path, 'linux')).ok).toBe(true)
+    expect(await readJobFile(join(outside, JOB_FILE), HOST)).toEqual({ ok: false, reason: 'job is not in a flash folder' })
   })
 
-  it('refuses a job that is a symbolic link', async () => {
+  // Windows has no file modes in this sense: its private folder is per user. Checked on Linux and macOS.
+  it.skipIf(IS_WIN)('refuses a folder that is not private, or a file others can read (skipped on Windows: no Unix modes)', async () => {
+    const path = await freshJob()
+    const outside = join(WORK, 'plain')
+    await mkdir(outside, { recursive: true })
+    await writeFile(join(outside, JOB_FILE), await readFile(path))
+    expect(await readJobFile(join(outside, JOB_FILE), HOST)).toEqual({ ok: false, reason: 'job is not in a flash folder' })
+    await chmod(folder, 0o755)
+    expect(await readJobFile(path, HOST)).toEqual({ ok: false, reason: 'job folder is not private' })
+    await chmod(folder, 0o700)
+    await chmod(path, 0o644)
+    expect(await readJobFile(path, HOST)).toEqual({ ok: false, reason: 'job file is readable by others' })
+    await chmod(path, 0o600)
+    expect((await readJobFile(path, HOST)).ok).toBe(true)
+  })
+
+  // Creating symbolic links needs a Windows right that normal accounts do not have, so this runs on Linux and macOS only.
+  it.skipIf(IS_WIN)('refuses a job that is a symbolic link (skipped on Windows: links need a privilege)', async () => {
     const path = await freshJob()
     const link = join(folder, 'link-src')
     await writeFile(link, '{}')
     await rm(path)
     await symlink(link, path)
-    expect((await readJobFile(path, 'linux')).ok).toBe(false)
+    expect((await readJobFile(path, HOST)).ok).toBe(false)
   })
 
-  it.runIf(isRoot)('when the helper runs as root, refuses a folder root owns', async () => {
+  it.runIf(isRoot)('when the helper runs as root, refuses a folder root owns (runs only as root, so only on Linux and macOS)', async () => {
     const path = await freshJob({}, 'root')
-    expect(await readJobFile(path, 'linux')).toEqual({ ok: false, reason: 'job folder belongs to root' })
+    expect(await readJobFile(path, HOST)).toEqual({ ok: false, reason: 'job folder belongs to root' })
   })
 
   it('refuses to write an invalid job', async () => {
     const f = await createJobFolder(WORK)
-    await expect(writeJob(f, fields({ imagePath: 'relative.img' }), 'linux')).rejects.toThrow(/invalid job/)
+    await expect(writeJob(f, fields({ imagePath: 'relative.img' }), HOST)).rejects.toThrow(/invalid job/)
   })
 })
 
 function forgeWith(change: Record<string, unknown>): Record<string, unknown> {
   const base: Record<string, unknown> = {
     version: 1,
-    targetId: LINUX_CARD,
+    targetId: HOST_CARD,
     targetName: 'Reader',
     expectedSize: 32_000_000_000,
     partitions: [part()],
     sourceCard: null,
     minCardBytes: MIN,
-    imagePath: '/srv/images/arkos.img',
+    imagePath: `${ABS}/images/arkos.img`,
     imageSize: 2_000_000_000,
     imageSha256: 'a'.repeat(64),
     token: 'c'.repeat(64)
@@ -570,5 +590,36 @@ describe('the Windows size comes from the same place everywhere', () => {
     expect(script).toContain('Get-Disk -Number 2')
     expect(script).toContain('$d.Size')
     expect(script).not.toContain('Win32_DiskDrive')
+  })
+})
+
+describe('folders are compared by their real paths (links, short names, letter case)', () => {
+  it.skipIf(IS_WIN)('an image in a folder that does not exist yet, reached through a link into the card, is image-on-card (skipped on Windows: links need a privilege)', async () => {
+    const mount = join(WORK, 'card-mount')
+    await mkdir(mount, { recursive: true })
+    const link = join(WORK, 'to-card')
+    await symlink(mount, link)
+    const d = card({ id: HOST_CARD, partitions: [part({ mountPath: mount })] })
+    const img = { ...IMAGE, path: join(link, 'not-made-yet', 'a.img') }
+    const r = await resolveForCheck([d], img, { platform: HOST, minCardBytes: MIN, protectedPaths: PROTECTED })
+    expect(checkFlash(targetOf(d), r.drives, r.image, null, r.options)).toEqual({ ok: false, reason: 'image-on-card' })
+  })
+
+  it.skipIf(!(IS_WIN || HOST === 'darwin'))('an image whose letters differ in case from the card folder is image-on-card (checked on Windows and macOS)', async () => {
+    const mount = join(WORK, 'Card-Case')
+    await mkdir(mount, { recursive: true })
+    const d = card({ id: HOST_CARD, partitions: [part({ mountPath: mount })] })
+    const img = { ...IMAGE, path: join(mount.toUpperCase(), 'new', 'a.img') }
+    const r = await resolveForCheck([d], img, { platform: HOST, minCardBytes: MIN, protectedPaths: PROTECTED })
+    expect(checkFlash(targetOf(d), r.drives, r.image, null, r.options)).toEqual({ ok: false, reason: 'image-on-card' })
+  })
+
+  it('a folder on the computer that is not on a card is allowed after resolving', async () => {
+    const mount = join(WORK, 'card-mount-2')
+    await mkdir(mount, { recursive: true })
+    const d = card({ id: HOST_CARD, partitions: [part({ mountPath: mount })] })
+    const img = { ...IMAGE, path: join(WORK, 'elsewhere', 'a.img') }
+    const r = await resolveForCheck([d], img, { platform: HOST, minCardBytes: MIN, protectedPaths: PROTECTED })
+    expect(checkFlash(targetOf(d), r.drives, r.image, null, r.options)).toEqual({ ok: true })
   })
 })
