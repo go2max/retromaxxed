@@ -63,3 +63,7 @@ We're collecting photos of handhelds, and screenshots once there is an app to sh
 ## Who runs this
 
 RK3326 Studio is maintained by [go2max](https://github.com/go2max). It is an independent community project and is not affiliated with any handheld maker, seller or firmware project.
+
+## License
+
+RK3326 Studio is free software under the [GNU General Public License v3.0](LICENSE). You can use, study, share and change it. If you share a changed version, it has to stay open source under the same license.

@@ -86,6 +86,10 @@ This app will work on people's SD cards and saves. Changes that break these rule
 
 That's fine. You're still responsible for the result: read it, test it, and be ready to explain it.
 
+## License
+
+The project uses the [GPL-3.0 license](LICENSE). By opening a pull request, you agree that your contribution can be shared under it.
+
 ## Code setup
 
 There's no app code yet. The framework is being chosen in [#114](https://github.com/go2max/rk3326-studio/issues/114), and setup steps will be added here afterwards.
