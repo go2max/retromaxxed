@@ -328,14 +328,14 @@ describe('the job file', () => {
     for (const imagePath of cases) {
       expect(validateJob(forgeWith({ imagePath }), HOST).ok, imagePath).toBe(true)
     }
-    expect(isSafePath('/srv/Ärger/é/a.img', HOST)).toBe(true)
+    expect(isSafePath('/srv/Ärger/é/a.img', 'linux')).toBe(true)
     expect(isSafePath('C:\\srv\\O\'Brien\\a.img', 'win32')).toBe(true)
   })
 
   it('a quote in a label is data, refused only if it has control characters, and never reaches a command', async () => {
     const quoted = validateJob(
       forgeWith({ partitions: [part({ label: "x'; reboot #" })] }),
-      'linux'
+      HOST
     )
     expect(quoted.ok).toBe(true)
     expect(validateJob(forgeWith({ partitions: [part({ label: 'x\n;reboot' })] }), HOST)).toEqual({ ok: false, reason: 'bad partitions' })
