@@ -59,6 +59,8 @@ export interface ArtReaderOptions {
 class Cache {
   readonly gamelists: Map<string, Promise<Map<string, PictureFields> | null>>
   readonly probes = new Map<string, Promise<Probe>>()
+  /** Whether each folder is a real folder, a missing one, or something else such as a link. */
+  readonly folders = new Map<string, Promise<'folder' | 'absent' | 'other'>>()
   readonly sniffs = new Map<string, Promise<ImageType | null>>()
   readonly notes = new Set<string>()
   readonly onRead: ArtReaderOptions['onRead']
@@ -141,9 +143,10 @@ export async function checkArtworkWith(drive: Drive, options: ArtCheckOptions = 
 
   // Pass 1: find each game's picture file and check its first bytes. Nothing is hashed yet.
   const located: Located[] = []
-  for (let i = 0; i < sites.length; i++) {
-    located.push(await locate(cache, sites[i]!))
-    if ((i + 1) % PROGRESS_EVERY === 0) onProgress({ done: i + 1, total })
+  for (let start = 0; start < sites.length; start += PROGRESS_EVERY) {
+    const batch = sites.slice(start, start + PROGRESS_EVERY)
+    located.push(...(await Promise.all(batch.map((site) => locate(cache, site)))))
+    if (batch.length === PROGRESS_EVERY) onProgress({ done: start + PROGRESS_EVERY, total })
   }
   onProgress({ done: total, total })
 
@@ -304,24 +307,36 @@ function probeRel(cache: Cache, root: string, folder: string, rel: string): Prom
   const abs = join(root, ...parts)
   let found = cache.probes.get(abs)
   if (!found) {
-    found = probePath(root, parts, abs)
+    found = probePath(cache, root, parts, abs)
     cache.probes.set(abs, found)
   }
   return found
 }
 
 /** Looks at each part of the path. Symlinks are never followed, and a path must stay inside the games partition. */
-async function probePath(root: string, parts: string[], abs: string): Promise<Probe> {
+async function probePath(cache: Cache, root: string, parts: string[], abs: string): Promise<Probe> {
   let current = root
-  for (let i = 0; i < parts.length; i++) {
-    current = join(current, parts[i]!)
-    const info = await lstat(current).catch(() => null)
-    if (!info) return { kind: 'absent' }
-    const last = i === parts.length - 1
-    if (last) return info.isFile() ? { kind: 'file', abs, size: info.size } : { kind: 'other' }
-    if (!info.isDirectory()) return { kind: 'other' }
+  for (const part of parts.slice(0, -1)) {
+    current = join(current, part)
+    const kind = await folderKind(cache, current)
+    if (kind !== 'folder') return { kind }
   }
-  return { kind: 'other' }
+  const info = await lstat(abs).catch(() => null)
+  if (!info) return { kind: 'absent' }
+  return info.isFile() ? { kind: 'file', abs, size: info.size } : { kind: 'other' }
+}
+
+/** Games share their folders, so each folder is looked at once per run. */
+function folderKind(cache: Cache, abs: string): Promise<'folder' | 'absent' | 'other'> {
+  let found = cache.folders.get(abs)
+  if (!found) {
+    found = lstat(abs).then(
+      (info) => (info.isDirectory() ? 'folder' : 'other'),
+      () => 'absent'
+    )
+    cache.folders.set(abs, found)
+  }
+  return found
 }
 
 /** Reads the first bytes and says whether the file really is a PNG or JPEG. Cached per path. */
