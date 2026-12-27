@@ -11,7 +11,7 @@
  * between writing and reading. See the tool's screen for the wording.
  */
 import { createCipheriv, randomBytes } from 'node:crypto'
-import { mkdir, open, readdir, readFile, rename, rm, rmdir, stat, statfs, unlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, open, readdir, readFile, rename, rm, rmdir, stat, statfs, unlink, writeFile } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { checkDrive } from './safety'
 import type { Drive } from './types'
@@ -48,6 +48,12 @@ export interface CardReader {
   close(): Promise<void>
 }
 
+/** What is at a path, without following links. */
+export interface CardEntry {
+  kind: 'file' | 'folder' | 'link' | 'other'
+  size: number
+}
+
 export interface CardFiles {
   /** Bytes free for an ordinary user on the partition mounted at `mount`. */
   freeBytes(mount: string): Promise<number>
@@ -60,6 +66,8 @@ export interface CardFiles {
   /** Opens an existing file for reading. Fails if it is missing. */
   open(path: string): Promise<CardReader>
   exists(path: string): Promise<boolean>
+  /** Like lstat: a link is reported as a link, never followed. Null when nothing is there. */
+  describe(path: string): Promise<CardEntry | null>
   remove(path: string): Promise<void>
   removeFolder(path: string): Promise<void>
 }
@@ -158,10 +166,6 @@ function expectedBytes(seed: Buffer, runId: string, file: RunFile, pos: number, 
   return out
 }
 
-function belongsToRun(header: Buffer, runId: string): boolean {
-  return header.length >= HEADER_BYTES && header.subarray(0, HEADER_BYTES).toString('latin1').startsWith(`${MAGIC}\nrun ${runId}\n`)
-}
-
 // ---- Errors ----
 
 export type StopReason =
@@ -169,7 +173,7 @@ export type StopReason =
   | 'card-removed'
   | 'write-error'
   | 'ran-out-of-space'
-  | 'read-error'
+  | 'read-errors'
   | 'missing-files'
 
 function codeOf(error: unknown): string | undefined {
@@ -178,12 +182,14 @@ function codeOf(error: unknown): string | undefined {
 
 function classify(error: unknown, when: 'write' | 'read'): StopReason {
   const code = codeOf(error)
-  if (when === 'write' && (code === 'ENOSPC' || code === 'EDQUOT')) return 'ran-out-of-space'
-  if (code === 'ENODEV' || code === 'ENXIO' || code === 'ENOENT') {
-    if (when === 'read' && code === 'ENOENT') return 'missing-files'
-    return 'card-removed'
+  if (when === 'write') {
+    if (code === 'ENOSPC' || code === 'EDQUOT') return 'ran-out-of-space'
+    if (code === 'ENODEV' || code === 'ENXIO' || code === 'ENOENT') return 'card-removed'
+    return 'write-error'
   }
-  return when === 'write' ? 'write-error' : 'read-error'
+  if (code === 'ENODEV' || code === 'ENXIO') return 'card-removed'
+  if (code === 'ENOENT') return 'missing-files'
+  return 'read-errors'
 }
 
 // ---- Writing ----
@@ -231,7 +237,7 @@ export async function writeRun(input: {
 // ---- Reading back ----
 
 export interface Judgement {
-  kind: 'pass' | 'cut-off' | 'wrap' | 'damaged'
+  kind: 'pass' | 'cut-off' | 'wrap' | 'damaged' | 'read-errors'
   totalBytes: number
   /** Bytes that read back correctly and are believed to be real. Null when the damage doesn't show a size. */
   realBytes: number | null
@@ -240,6 +246,8 @@ export interface Judgement {
   lastBadEnd: number | null
   badBytes: number
   badBlocks: number
+  /** Where the card first failed with a read error, or null. */
+  readErrorFrom: number | null
 }
 
 export type VerifyOutcome = { status: 'finished'; judgement: Judgement } | { status: 'not-finished'; reason: StopReason; atBytes: number }
@@ -249,6 +257,14 @@ interface Stats {
   badBlocks: number
   firstBad: number | null
   lastBadEnd: number | null
+  readErrorFrom: number | null
+}
+
+/** Chunks in a row that may fail with a read error before the read stops. */
+const MAX_FAILED_CHUNKS = 16
+
+function emptyStats(): Stats {
+  return { badBytes: 0, badBlocks: 0, firstBad: null, lastBadEnd: null, readErrorFrom: null }
 }
 
 function recordBad(stats: Stats, start: number, length: number): void {
@@ -260,7 +276,15 @@ function recordBad(stats: Stats, start: number, length: number): void {
 
 /** Decides what the bad regions mean. Only a damaged tail or a damaged start that is clean after it is called a size. */
 export function judge(stats: Stats, totalBytes: number): Judgement {
-  const base = { totalBytes, badBytes: stats.badBytes, badBlocks: stats.badBlocks, firstBad: stats.firstBad, lastBadEnd: stats.lastBadEnd }
+  const base = {
+    totalBytes,
+    badBytes: stats.badBytes,
+    badBlocks: stats.badBlocks,
+    firstBad: stats.firstBad,
+    lastBadEnd: stats.lastBadEnd,
+    readErrorFrom: stats.readErrorFrom
+  }
+  if (stats.readErrorFrom !== null) return { ...base, kind: 'read-errors', realBytes: stats.readErrorFrom }
   if (stats.badBlocks === 0 || stats.firstBad === null || stats.lastBadEnd === null) {
     return { ...base, kind: 'pass', realBytes: totalBytes }
   }
@@ -286,26 +310,12 @@ function compareBlocks(got: Buffer, want: Buffer, globalStart: number, stats: St
   }
 }
 
-/**
- * The folder of this run on one of the card's partitions. Found by its random name and by its first file's size.
- * Not by the header: on a card that wraps around, the start of the first file is overwritten, and that is exactly
- * the fault this test must report, not hide.
- */
-async function locateRunFolder(state: RunState, mounts: string[], files: CardFiles): Promise<string | null> {
-  const first = state.files[0]
-  if (!first) return null
+/** The run's folder on one of the card's partitions, found by its random name. Never by the drive's ID, which can change. */
+export async function locateFolder(folderName: string, mounts: string[], files: CardFiles): Promise<string | null> {
   for (const mount of mounts) {
-    const folder = join(mount, state.folderName)
-    if (!(await files.exists(folder))) continue
-    const reader = await files.open(join(folder, first.name)).catch(() => null)
-    if (!reader) continue
-    try {
-      if ((await reader.size()) === first.size) return folder
-    } catch {
-      // Unreadable here: try the next partition.
-    } finally {
-      await reader.close().catch(() => undefined)
-    }
+    const folder = join(mount, folderName)
+    const entry = await files.describe(folder).catch(() => null)
+    if (entry?.kind === 'folder') return folder
   }
   return null
 }
@@ -319,10 +329,11 @@ export async function verifyRun(input: {
 }): Promise<VerifyOutcome> {
   const { state, files, signal } = input
   const seed = Buffer.from(state.seedHex, 'hex')
-  const folder = await locateRunFolder(state, input.mounts, files)
+  const folder = await locateFolder(state.folderName, input.mounts, files)
   if (!folder) return { status: 'not-finished', reason: 'missing-files', atBytes: 0 }
-  const stats: Stats = { badBytes: 0, badBlocks: 0, firstBad: null, lastBadEnd: null }
+  const stats = emptyStats()
   let done = 0
+  let failedInRow = 0
   try {
     for (const file of state.files) {
       const reader = await files.open(join(folder, file.name))
@@ -331,8 +342,27 @@ export async function verifyRun(input: {
         for (let pos = 0; pos < file.size; pos += CHUNK_BYTES) {
           if (signal.aborted) return { status: 'not-finished', reason: 'cancelled', atBytes: done }
           const length = Math.min(CHUNK_BYTES, file.size - pos)
-          const got = await reader.read(pos, length)
-          compareBlocks(got, expectedBytes(seed, state.runId, file, pos, length), file.start + pos, stats)
+          const start = file.start + pos
+          let got: Buffer
+          try {
+            got = await reader.read(pos, length)
+          } catch (error) {
+            if (signal.aborted) return { status: 'not-finished', reason: 'cancelled', atBytes: done }
+            const reason = classify(error, 'read')
+            if (reason !== 'read-errors') return { status: 'not-finished', reason, atBytes: done }
+            // A read error: this chunk is bad. Go on, and stop only after too many in a row.
+            stats.readErrorFrom ??= start
+            recordBad(stats, start, length)
+            failedInRow += 1
+            if (failedInRow >= MAX_FAILED_CHUNKS) {
+              return { status: 'not-finished', reason: 'read-errors', atBytes: stats.readErrorFrom ?? start }
+            }
+            done += length
+            input.progress(done, state.totalBytes)
+            continue
+          }
+          failedInRow = 0
+          compareBlocks(got, expectedBytes(seed, state.runId, file, pos, length), start, stats)
           done += length
           input.progress(done, state.totalBytes)
         }
@@ -347,51 +377,46 @@ export async function verifyRun(input: {
   return { status: 'finished', judgement: judge(stats, state.totalBytes) }
 }
 
-// ---- Clean-up: only this run's files, each checked by name and header ----
+// ---- Clean-up: only this run's files ----
 
 export interface CleanupResult {
+  /** False when the run's folder is not on any of the card's partitions. */
+  found: boolean
   removed: number
-  /** Names of this run's files that were left alone because their header didn't match. */
+  /** Names left alone, each named so the person can see it. */
   kept: string[]
   complete: boolean
 }
 
+/**
+ * Removes this run's files from its own folder. A file is this run's when its name is one of the planned names and it
+ * is a plain file no larger than planned (a file cut short still counts). Links, other folders and anything else are
+ * kept and named. The folder itself is removed only when it is empty. Nothing outside the folder is touched.
+ */
 export async function cleanupRun(input: { state: RunState; mounts: string[]; files: CardFiles }): Promise<CleanupResult> {
   const { state, files } = input
-  const result: CleanupResult = { removed: 0, kept: [], complete: true }
-  let folder: string | null = null
-  for (const mount of input.mounts) {
-    const candidate = join(mount, state.folderName)
-    if (await files.exists(candidate)) {
-      folder = candidate
-      break
-    }
-  }
+  const result: CleanupResult = { found: false, removed: 0, kept: [], complete: true }
+  const folder = await locateFolder(state.folderName, input.mounts, files)
   if (!folder) return result
-  for (const file of state.files) {
-    const path = join(folder, file.name)
+  result.found = true
+  const planned = new Map(state.files.map((f) => [f.name, f.size]))
+  for (const name of await files.list(folder)) {
+    const path = join(folder, name)
+    const size = planned.get(name)
+    const entry = size === undefined ? null : await files.describe(path).catch(() => null)
+    if (size === undefined || entry?.kind !== 'file' || entry.size > size) {
+      result.kept.push(name)
+      continue
+    }
     try {
-      if (!(await files.exists(path))) continue
-      const reader = await files.open(path)
-      let ours = false
-      try {
-        ours = belongsToRun(await reader.read(0, HEADER_BYTES), state.runId)
-      } finally {
-        await reader.close().catch(() => undefined)
-      }
-      if (!ours) {
-        result.kept.push(file.name)
-        continue
-      }
       await files.remove(path)
       result.removed += 1
     } catch {
-      result.kept.push(file.name)
+      result.kept.push(name)
     }
   }
-  if (result.kept.length > 0) result.complete = false
-  // Only removes the folder when nothing else is in it. Other files are never touched.
-  if ((await files.list(folder)).length === 0) await files.removeFolder(folder).catch(() => undefined)
+  result.complete = result.kept.length === 0
+  if (result.complete && (await files.list(folder)).length === 0) await files.removeFolder(folder).catch(() => undefined)
   return result
 }
 
@@ -512,30 +537,46 @@ const REASON_TEXT: Record<StopReason, string> = {
   'card-removed': 'The card was taken out, or stopped answering.',
   'write-error': 'The card gave a write error.',
   'ran-out-of-space': 'The card stopped accepting data before the computer said it was full.',
-  'read-error': 'The card gave a read error.',
+  'read-errors': 'The card kept failing to read.',
   'missing-files': 'Some of the test files are missing, or changed size.'
 }
 
 /** One plain sentence and the next step, for a run that did not reach the end. Never a pass. */
 export function describeNotFinished(reason: StopReason, atBytes: number): { heading: string; lines: string[] } {
+  if (reason === 'missing-files') {
+    return {
+      heading: 'The test files were written, but they are gone or changed after the card was put back in.',
+      lines: [
+        "That is a strong warning sign. Don't trust this card with your games until it passes.",
+        'First check that this is the same card, in the same reader, as before the test.'
+      ]
+    }
+  }
+  if (reason === 'read-errors') {
+    return {
+      heading: `The card couldn't be read from about ${gigabytes(atBytes)} GB onward.`,
+      lines: ['The test stopped there, because the card kept failing to read.', 'Try another card reader before blaming the card, then read the files again.']
+    }
+  }
+  const next =
+    reason === 'cancelled' || reason === 'card-removed'
+      ? 'The test files are still on the card. Put the card in and read them back, or remove them.'
+      : 'Remove the test files, or start again.'
   return {
     heading: 'Not finished. Nothing is claimed about this card.',
-    lines: [
-      `${REASON_TEXT[reason]} It stopped at about ${gigabytes(atBytes)} GB.`,
-      'Try another card reader before blaming the card, then run the test again.'
-    ]
+    lines: [`${REASON_TEXT[reason]} It stopped at about ${gigabytes(atBytes)} GB.`, 'Try another card reader before blaming the card.', next]
   }
 }
 
-/** The result in plain words. Existing files are never part of the test. */
+/** The result in plain words. */
 export function describeJudgement(j: Judgement): { heading: string; lines: string[] } {
-  const note = 'Files already on the card were not tested.'
+  const note = 'Files already on the card were not tested. On a counterfeit card, filling the free space can overwrite them.'
   const real = j.realBytes ?? 0
   switch (j.kind) {
     case 'pass':
       return {
         heading: `All ${gigabytes(j.totalBytes)} GB written was read back correctly.`,
-        lines: ['The test used the free space on the card, less 16 MB.', note]
+        lines: ['The test used the free space on the card, less 16 MB.', 'Files already on the card were not tested.']
       }
     case 'cut-off':
       return {
@@ -555,17 +596,33 @@ export function describeJudgement(j: Judgement): { heading: string; lines: strin
           note
         ]
       }
-    case 'damaged':
+    case 'read-errors':
       return {
-        heading: 'Some data did not read back correctly.',
+        heading: `The card couldn't be read from about ${gigabytes(j.readErrorFrom ?? 0)} GB onward.`,
+        lines: ['Those parts gave read errors and were counted as bad. The rest was checked.', 'Try another card reader before blaming the card.', note]
+      }
+    case 'damaged': {
+      const share = j.totalBytes > 0 ? j.badBytes / j.totalBytes : 0
+      const firstLine = `First bad position: byte ${(j.firstBad ?? 0).toLocaleString('en-US')}.`
+      if (share > 0.01) {
+        return {
+          heading: `About ${Math.round(share * 100)}% of the card (${gigabytes(j.badBytes)} GB) did not read back correctly.`,
+          lines: [firstLine, 'That is typical of a card smaller than it claims. Try another card reader before blaming the card.', note]
+        }
+      }
+      return {
+        heading: 'A few blocks did not read back correctly.',
         lines: [
-          `First bad position: byte ${(j.firstBad ?? 0).toLocaleString('en-US')}. ${j.badBlocks.toLocaleString('en-US')} blocks of ${BLOCK_BYTES} bytes did not match.`,
+          `${firstLine} ${j.badBlocks.toLocaleString('en-US')} blocks of ${BLOCK_BYTES} bytes did not match.`,
           'A few bad blocks can come from a faulty card or reader. Try another reader, then run the test again.',
           note
         ]
       }
+    }
   }
 }
+
+// ---- The real file system ----
 
 // ---- The real file system ----
 
@@ -618,6 +675,15 @@ export function nodeCardFiles(): CardFiles {
         return true
       } catch (error) {
         if (codeOf(error) === 'ENOENT') return false
+        throw error
+      }
+    },
+    async describe(path) {
+      try {
+        const s = await lstat(path)
+        return { kind: s.isSymbolicLink() ? 'link' : s.isDirectory() ? 'folder' : s.isFile() ? 'file' : 'other', size: s.size }
+      } catch (error) {
+        if (codeOf(error) === 'ENOENT') return null
         throw error
       }
     },

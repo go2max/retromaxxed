@@ -17,6 +17,7 @@ import {
   previewCard,
   verifyRun,
   writeRun,
+  type CardEntry,
   type CardFiles,
   type CardReader,
   type CardWriter,
@@ -32,7 +33,7 @@ const MNT = join('/mnt', 'card')
 const RESERVE = 64 * KIB
 const FILE = 256 * KIB
 
-type Mode = 'good' | 'zeros' | 'wrap' | 'enospc' | 'damage'
+type Mode = 'good' | 'zeros' | 'wrap' | 'enospc' | 'damage' | 'io'
 
 interface FakeOptions {
   /** What the card reports as free. */
@@ -40,7 +41,7 @@ interface FakeOptions {
   /** What it really stores. Defaults to claimed. */
   real?: number
   mode?: Mode
-  /** For 'damage': a global byte position whose 4 KiB block reads back corrupted. */
+  /** For 'io': reads past the real size fail with an I/O error. For 'damage': a global byte position whose 4 KiB block reads back corrupted. */
   damageAt?: number
   /** The card disappears once this many bytes have been written or read. */
   killAfterWrites?: number
@@ -175,6 +176,7 @@ class FakeCard implements CardFiles {
       size: async () => meta.size,
       read: async (position: number, length: number) => {
         this.alive()
+        if (this.mode === 'io' && meta.start + position + length > this.real) throw coded('EIO')
         this.reads += length
         if (this.options.killAfterReads !== undefined && this.reads > this.options.killAfterReads) {
           this.dead = true
@@ -184,6 +186,21 @@ class FakeCard implements CardFiles {
       },
       close: async () => undefined
     }
+  }
+
+  async describe(path: string): Promise<CardEntry | null> {
+    this.alive()
+    const file = this.files.get(path)
+    if (file) return { kind: 'file', size: file.size }
+    if (this.folders.has(path)) return { kind: 'folder', size: 0 }
+    return null
+  }
+
+  /** Cuts a file short, as a card does when a write is interrupted. */
+  shorten(path: string, size: number): void {
+    const file = this.files.get(path)
+    if (!file) throw coded('ENOENT')
+    file.size = size
   }
 
   async exists(path: string): Promise<boolean> {
@@ -357,7 +374,7 @@ describe('fake cards', () => {
     expect(verify.judgement.kind).toBe('damaged')
     expect(verify.judgement.realBytes).toBeNull()
     expect(verify.judgement.firstBad).toBeLessThanOrEqual(700_000)
-    expect(describeJudgement(verify.judgement).heading).toBe('Some data did not read back correctly.')
+    expect(describeJudgement(verify.judgement).heading).toBe('A few blocks did not read back correctly.')
   })
 
   it('a single damaged block near the very end is not called a cut-off size', async () => {
@@ -420,15 +437,16 @@ describe('never a pass when the run did not finish', () => {
 })
 
 describe('clean-up only touches this run', () => {
-  it('removes only this run’s files and keeps one with our name but another header', async () => {
+  it('removes only this run’s files and keeps one with our name that is larger than planned', async () => {
     const fake = new FakeCard({ claimed: 2 * MIB })
     const state = planFor(await fake.freeBytes())
     await writeRun({ state, mount: MNT, files: fake, store: memoryStore(), signal: never, progress() {} })
     const folder = join(MNT, state.folderName)
     const imposter = state.files[2]!.name
     await fake.remove(join(folder, imposter))
+    // Larger than planned, so it cannot be this run's file.
     await fake.create(join(folder, imposter)).then(async (w) => {
-      await w.write(Buffer.from('not ours at all'))
+      await w.write(Buffer.alloc(state.files[2]!.size + 1, 0x41))
       await w.close()
     })
     const result = await cleanupRun({ state, mounts: [MNT], files: fake })
@@ -516,8 +534,8 @@ describe('the computer’s own folders are never a card', () => {
 
 describe('judging by its own rules', () => {
   it('a clean run is a pass; a region that is too small to be a size is damage', () => {
-    expect(judge({ badBytes: 0, badBlocks: 0, firstBad: null, lastBadEnd: null }, 10 * MIB).kind).toBe('pass')
-    const tiny = judge({ badBytes: BLOCK_BYTES, badBlocks: 1, firstBad: 10 * MIB - BLOCK_BYTES, lastBadEnd: 10 * MIB }, 10 * MIB)
+    expect(judge({ badBytes: 0, badBlocks: 0, firstBad: null, lastBadEnd: null, readErrorFrom: null }, 10 * MIB).kind).toBe('pass')
+    const tiny = judge({ badBytes: BLOCK_BYTES, badBlocks: 1, firstBad: 10 * MIB - BLOCK_BYTES, lastBadEnd: 10 * MIB, readErrorFrom: null }, 10 * MIB)
     expect(tiny.kind).toBe('damaged')
   })
 })
@@ -555,7 +573,7 @@ describe('the real file system, on a folder', () => {
       if (verify.status === 'finished') expect(verify.judgement.kind).toBe('pass')
 
       const cleaned = await cleanupRun({ state: restored!, mounts: [mount], files })
-      expect(cleaned).toEqual({ removed: state.files.length, kept: [], complete: true })
+      expect(cleaned).toEqual({ found: true, removed: state.files.length, kept: [], complete: true })
       expect((await readdir(mount)).sort()).toEqual(['owner.txt'])
       await fileRunStore(stateDir).save(null)
       expect(await fileRunStore(stateDir).load()).toBeNull()
@@ -584,5 +602,133 @@ describe('an empty card opens in the app', () => {
     } finally {
       await rm(root, { recursive: true, force: true })
     }
+  })
+})
+
+describe('a changed drive ID or a damaged run does not lock the person out', () => {
+  it('finds the folder on whichever partition it is on now, so a changed drive ID does not block reading back or clean-up', async () => {
+    const fake = new FakeCard({ claimed: 2 * MIB })
+    const state = planFor(await fake.freeBytes())
+    await writeRun({ state, mount: MNT, files: fake, store: memoryStore(), signal: never, progress() {} })
+    // The card comes back on another port, so its partition is mounted somewhere else with the same folder.
+    const moved = [join('/mnt', 'elsewhere'), MNT]
+    const verify = await verifyRun({ state: { ...state, phase: 'waiting' }, mounts: moved, files: fake, signal: never, progress() {} })
+    expect(verify.status === 'finished' && verify.judgement.kind).toBe('pass')
+    const cleaned = await cleanupRun({ state, mounts: moved, files: fake })
+    expect(cleaned.found).toBe(true)
+    expect(cleaned.complete).toBe(true)
+  })
+
+  it('forgetting clears only the saved state on the computer, and the card is left as it is', async () => {
+    const fake = new FakeCard({ claimed: 2 * MIB })
+    const state = planFor(await fake.freeBytes())
+    await writeRun({ state, mount: MNT, files: fake, store: memoryStore(), signal: never, progress() {} })
+    const before = fake.names()
+    const store = memoryStore()
+    await store.save(state)
+    await store.save(null)
+    expect(await store.load()).toBeNull()
+    expect(fake.names()).toEqual(before)
+  })
+
+  it('clean-up after a card that wrapped removes this run’s files even though the start of the first file is overwritten', async () => {
+    const { fake, state } = await runOnFake({ claimed: 4 * MIB, real: MIB, mode: 'wrap' })
+    const cleaned = await cleanupRun({ state, mounts: [MNT], files: fake })
+    expect(cleaned).toEqual({ found: true, removed: state.files.length, kept: [], complete: true })
+    expect(await fake.exists(join(MNT, state.folderName))).toBe(false)
+  })
+
+  it('clean-up removes a first file that was cut short before its header was written', async () => {
+    const { fake, state } = await runOnFake({ claimed: 2 * MIB })
+    fake.shorten(join(MNT, state.folderName, state.files[0]!.name), 100)
+    const cleaned = await cleanupRun({ state, mounts: [MNT], files: fake })
+    expect(cleaned.removed).toBe(state.files.length)
+    expect(cleaned.complete).toBe(true)
+  })
+
+  it('a file that is a planned name but larger than planned is kept and named, and its folder is not removed', async () => {
+    const { fake, state } = await runOnFake({ claimed: 2 * MIB })
+    const name = state.files[0]!.name
+    const folder = join(MNT, state.folderName)
+    await fake.remove(join(folder, name))
+    await fake.create(join(folder, name)).then(async (w) => {
+      await w.write(Buffer.alloc(state.files[0]!.size + 1))
+      await w.close()
+    })
+    const cleaned = await cleanupRun({ state, mounts: [MNT], files: fake })
+    expect(cleaned.kept).toEqual([name])
+    expect(cleaned.complete).toBe(false)
+    expect(await fake.exists(folder)).toBe(true)
+  })
+
+  it('an I/O error past the real size is a result: the card couldn’t be read from about N GB onward, and the test still finishes', async () => {
+    const { verify } = await runOnFake({ claimed: 4 * MIB, real: MIB, mode: 'io' })
+    expect(verify?.status).toBe('finished')
+    if (verify?.status !== 'finished') return
+    expect(verify.judgement.kind).toBe('read-errors')
+    const from = verify.judgement.readErrorFrom ?? -1
+    expect(from).toBeLessThanOrEqual(MIB)
+    expect(from).toBeGreaterThanOrEqual(MIB - FILE)
+    expect(describeJudgement(verify.judgement).heading).toMatch(/^The card couldn't be read from about \d+\.\d GB onward\./)
+  })
+
+  it('sixteen read errors in a row stop the read as not finished, with the same plain result', async () => {
+    const { verify } = await runOnFake({ claimed: 8 * MIB, real: MIB, mode: 'io' })
+    expect(verify?.status).toBe('not-finished')
+    if (verify?.status !== 'not-finished') return
+    expect(verify.reason).toBe('read-errors')
+    expect(verify.atBytes).toBeLessThanOrEqual(MIB)
+    expect(describeNotFinished(verify.reason, verify.atBytes).heading).toMatch(/^The card couldn't be read from about/)
+  })
+
+  it('files gone after a complete write say so, with the warning, and never "nothing is claimed"', async () => {
+    const fake = new FakeCard({ claimed: 2 * MIB })
+    const state = planFor(await fake.freeBytes())
+    await writeRun({ state, mount: MNT, files: fake, store: memoryStore(), signal: never, progress() {} })
+    const folder = join(MNT, state.folderName)
+    for (const file of state.files) await fake.remove(join(folder, file.name))
+    await fake.removeFolder(folder)
+    const verify = await verifyRun({ state: { ...state, phase: 'waiting' }, mounts: [MNT], files: fake, signal: never, progress() {} })
+    expect(verify).toEqual({ status: 'not-finished', reason: 'missing-files', atBytes: 0 })
+    if (verify.status !== 'not-finished') return
+    const text = describeNotFinished(verify.reason, verify.atBytes)
+    expect(text.heading).toMatch(/written, but they are gone or changed after the card was put back in/)
+    expect(text.lines.join(' ')).toMatch(/strong warning sign/)
+    expect(text.lines.join(' ')).toMatch(/same card/)
+    expect(text.heading).not.toMatch(/Nothing is claimed/)
+  })
+
+  it('cancel while reading, then read again: the second read finishes and gives the same result', async () => {
+    const fake = new FakeCard({ claimed: 2 * MIB })
+    const state = planFor(await fake.freeBytes())
+    await writeRun({ state, mount: MNT, files: fake, store: memoryStore(), signal: never, progress() {} })
+    const controller = new AbortController()
+    const first = await verifyRun({
+      state: { ...state, phase: 'waiting' },
+      mounts: [MNT],
+      files: fake,
+      signal: controller.signal,
+      progress(done) {
+        if (done > 300 * KIB) controller.abort()
+      }
+    })
+    expect(first).toEqual({ status: 'not-finished', reason: 'cancelled', atBytes: expect.any(Number) })
+    const second = await verifyRun({ state: { ...state, phase: 'waiting' }, mounts: [MNT], files: fake, signal: never, progress() {} })
+    expect(second.status === 'finished' && second.judgement.kind).toBe('pass')
+  })
+
+  it('a damaged card says how much is bad when it is more than 1%', () => {
+    const text = describeJudgement({
+      kind: 'damaged',
+      totalBytes: 10 * MIB,
+      realBytes: null,
+      firstBad: 100,
+      lastBadEnd: 200,
+      badBytes: MIB,
+      badBlocks: 256,
+      readErrorFrom: null
+    })
+    expect(text.heading).toMatch(/^About 10% of the card/)
+    expect(text.lines.join(' ')).toMatch(/smaller than it claims/)
   })
 })

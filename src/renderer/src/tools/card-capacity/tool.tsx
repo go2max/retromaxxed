@@ -3,36 +3,51 @@ import type { ToolScreen, ToolScreenProps } from '..'
 import type { ToolResult } from '../../../../core/tool-types'
 import './tool.css'
 
-/** Values the main process sends back. Checked by shape here, since the window never trusts more than this. */
+/* The values the main process sends back. Checked by shape here. */
 interface Refused {
   status: 'refused'
   reason: string
 }
-type Preview =
-  | { status: 'ready'; token: string; freeBytes: number; testBytes: number; fileCount: number; existingEntries: number; seconds: number; bytesPerSecond: number }
-  | Refused
+type Ready = {
+  status: 'ready'
+  token: string
+  freeBytes: number
+  testBytes: number
+  fileCount: number
+  existingEntries: number
+  seconds: number
+  bytesPerSecond: number
+}
+type Preview = Ready | Refused
 interface Outcome {
   status: 'finished' | 'not-finished'
   heading: string
   lines: string[]
   cleanup?: { removed: number; kept: string[]; complete: boolean }
 }
+type Stopped = { status: 'stopped'; heading: string; lines: string[] }
+interface RunInfo {
+  phase: 'writing' | 'waiting' | 'reading' | 'leftover'
+  totalBytes: number
+  folderName: string
+}
 interface StatusValue {
-  run: null | { phase: 'writing' | 'waiting' | 'reading' | 'leftover'; totalBytes: number; onThisCard: boolean }
+  run: RunInfo | null
 }
 
 type View =
   | { kind: 'loading' }
   | { kind: 'home' }
   | { kind: 'checking' }
-  | { kind: 'ready'; preview: Extract<Preview, { status: 'ready' }> }
-  | { kind: 'confirm'; preview: Extract<Preview, { status: 'ready' }> }
+  | { kind: 'ready'; preview: Ready }
+  | { kind: 'confirm'; preview: Ready }
   | { kind: 'writing' }
-  | { kind: 'waiting'; totalBytes: number }
+  | { kind: 'waiting'; totalBytes: number; folderName: string; note?: string }
   | { kind: 'reading' }
   | { kind: 'result'; outcome: Outcome }
-  | { kind: 'leftover'; run: NonNullable<StatusValue['run']> }
-  | { kind: 'message'; text: string; retry?: 'home' }
+  | { kind: 'leftover'; run: RunInfo }
+  | { kind: 'forget'; folderName: string }
+  | { kind: 'message'; text: string }
 
 const GB = 1e9
 const PROBLEM: Record<'busy' | 'card-gone' | 'cancelled' | 'failed', string> = {
@@ -41,6 +56,8 @@ const PROBLEM: Record<'busy' | 'card-gone' | 'cancelled' | 'failed', string> = {
   cancelled: 'Stopped.',
   failed: "That didn't work. Try again, and check the card is still in."
 }
+const EXISTING_WARNING =
+  'Warning: this card is not empty. On a genuine card the test leaves those files alone. On a counterfeit card, filling the free space can overwrite them. For a true answer, use a new, empty card, or copy these files off first.'
 
 function gb(bytes: number): string {
   return (bytes / GB).toFixed(1)
@@ -63,7 +80,7 @@ function timeLeft(done: number, total: number, startedAt: number | null, now: nu
   return `About ${duration(((total - done) * elapsed) / done)} left.`
 }
 
-export function CardCapacity({ driveId, run, cancel, progress }: ToolScreenProps) {
+export function CardCapacity({ run, cancel, progress }: ToolScreenProps) {
   const [view, setView] = useState<View>({ kind: 'loading' })
   const [now, setNow] = useState(0)
   const startedAt = useRef<number | null>(null)
@@ -76,7 +93,16 @@ export function CardCapacity({ driveId, run, cancel, progress }: ToolScreenProps
     return () => clearInterval(id)
   }, [busy])
 
-  // On open, see whether an earlier run is still on the card, so the screen can pick up where it was.
+  /** Where to pick up. A run waiting for the card (or a read that was stopped) resumes at the reinsert step. */
+  const routeFromStatus = (value: StatusValue): View => {
+    if (!value.run) return { kind: 'home' }
+    if (value.run.phase === 'waiting' || value.run.phase === 'reading') {
+      return { kind: 'waiting', totalBytes: value.run.totalBytes, folderName: value.run.folderName }
+    }
+    return { kind: 'leftover', run: value.run }
+  }
+
+  // On open, see whether an earlier run is still saved, so the screen picks up where it was.
   useEffect(() => {
     let alive = true
     void run('status').then((result) => {
@@ -90,67 +116,84 @@ export function CardCapacity({ driveId, run, cancel, progress }: ToolScreenProps
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  /** Where to pick up: a run waiting for the card to go back in resumes there; anything else is shown as left over. */
-  const routeFromStatus = (value: StatusValue): View => {
-    if (!value.run) return { kind: 'home' }
-    if (value.run.onThisCard && value.run.phase === 'waiting') return { kind: 'waiting', totalBytes: value.run.totalBytes }
-    return { kind: 'leftover', run: value.run }
-  }
-
-  const fail = (result: Exclude<ToolResult, { ok: true }>) => setView({ kind: 'message', text: PROBLEM[result.reason], retry: 'home' })
+  const fail = (result: Exclude<ToolResult, { ok: true }>) => setView({ kind: 'message', text: PROBLEM[result.reason] })
 
   const checkCard = async () => {
     setView({ kind: 'checking' })
-    // An earlier run's files are cleaned up first, so the owner is shown that rather than a refusal.
+    // A saved run is shown first, so the owner gets the way out of it rather than a refusal.
     const before = await run('status')
     if (before.ok && (before.value as StatusValue).run) return setView(routeFromStatus(before.value as StatusValue))
     const result = await run('preview')
     if (!result.ok) return fail(result)
     const value = result.value as Preview
-    if (value.status === 'refused') return setView({ kind: 'message', text: value.reason, retry: 'home' })
+    if (value.status === 'refused') return setView({ kind: 'message', text: value.reason })
     setView({ kind: 'ready', preview: value })
   }
 
-  const startWriting = async (preview: Extract<Preview, { status: 'ready' }>) => {
+  const startWriting = async (preview: Ready) => {
     setView({ kind: 'writing' })
     startedAt.current = Date.now()
     const result = await run('start', { token: preview.token })
     startedAt.current = null
     if (!result.ok) return fail(result)
     const value = result.value as Refused | { status: 'written' } | Outcome
-    if (value.status === 'refused') return setView({ kind: 'message', text: value.reason, retry: 'home' })
-    if (value.status === 'written') return setView({ kind: 'waiting', totalBytes: preview.testBytes })
+    if (value.status === 'refused') return setView({ kind: 'message', text: value.reason })
+    if (value.status === 'written') {
+      const status = await run('status')
+      const folderName = status.ok ? (status.value as StatusValue).run?.folderName ?? '' : ''
+      return setView({ kind: 'waiting', totalBytes: preview.testBytes, folderName })
+    }
     setView({ kind: 'result', outcome: value })
   }
 
-  const readBack = async () => {
+  const readBack = async (folderName: string, totalBytes: number) => {
     setView({ kind: 'reading' })
     startedAt.current = Date.now()
     const result = await run('verify')
     startedAt.current = null
     if (!result.ok) return fail(result)
-    const value = result.value as Outcome | Refused
-    if (value.status === 'refused') return setView({ kind: 'message', text: value.reason, retry: 'home' })
+    const value = result.value as Outcome | Stopped | Refused
+    if (value.status === 'refused') return setView({ kind: 'message', text: value.reason })
+    if (value.status === 'stopped') {
+      // Stopped, not finished: the files are still on the card, so the person can put the card back in and read again.
+      return setView({ kind: 'waiting', totalBytes, folderName, note: `${value.heading} ${value.lines.join(' ')}` })
+    }
     setView({ kind: 'result', outcome: value })
   }
 
   const cleanUp = async () => {
     const result = await run('cleanup')
     if (!result.ok) return fail(result)
-    const value = result.value as { status: string; removed?: number; kept?: string[] } & Partial<Refused>
-    if (value.status === 'refused') return setView({ kind: 'message', text: value.reason ?? '', retry: 'home' })
+    const value = result.value as { status: string; removed?: number; kept?: string[]; folderName?: string } & Partial<Refused>
+    if (value.status === 'refused') return setView({ kind: 'message', text: value.reason ?? '' })
     if (value.status === 'nothing') return setView({ kind: 'home' })
+    if (value.status === 'not-here') {
+      return setView({
+        kind: 'message',
+        text: `The test folder ${value.folderName ?? ''} isn't on this card. Put in the card it is on, or forget the test.`
+      })
+    }
     if (value.status === 'partly') {
       return setView({
         kind: 'message',
-        text: `Removed ${value.removed ?? 0} test files. Some were left in place, because they could not be confirmed as this test's: ${(value.kept ?? []).join(', ')}.`,
-        retry: 'home'
+        text: `Removed ${value.removed ?? 0} test files. Some were left in place, because they are not this test's: ${(value.kept ?? []).join(', ')}.`
       })
     }
-    setView({ kind: 'message', text: `Removed ${value.removed ?? 0} test files. The card has only its own files again.`, retry: 'home' })
+    setView({ kind: 'message', text: `Removed ${value.removed ?? 0} test files. The card has only its own files again.` })
   }
 
-  const leftFiles = view.kind === 'result' && (view.outcome.status === 'not-finished' || view.outcome.cleanup?.complete === false)
+  const forgetTest = async () => {
+    const result = await run('forget')
+    if (!result.ok) return fail(result)
+    const value = result.value as { status: string; folderName?: string }
+    const folder = value.folderName ?? ''
+    setView({
+      kind: 'message',
+      text: `Forgotten. Nothing on any card was changed. If the folder ${folder} is still on a card, delete that folder by hand.`
+    })
+  }
+
+  const leftFiles = view.kind === 'result' && view.outcome.status === 'not-finished'
 
   return (
     <div className="capacity">
@@ -163,7 +206,8 @@ export function CardCapacity({ driveId, run, cancel, progress }: ToolScreenProps
             report a large size but lose data past their real size. This test finds that out.
           </p>
           <p className="muted">
-            Nothing is erased. Files already on the card are not tested or changed. The test files are deleted at the end.
+            Nothing is erased. The test writes its own files into one new folder and deletes them at the end. Files already on
+            the card are not tested, and a counterfeit card can overwrite them. Use an empty card where you can.
           </p>
           <p className="muted">
             There is one depth, full. A quick check would miss the faults this test is for. Large cards can take hours.
@@ -188,11 +232,14 @@ export function CardCapacity({ driveId, run, cancel, progress }: ToolScreenProps
             At the speed measured here, it takes {duration(view.preview.seconds)} to write and read back, plus the time to
             take the card out and put it back in.
           </p>
-          <p className="muted">
-            {view.preview.existingEntries === 0
-              ? 'The card has no files on its top level.'
-              : `The card already has ${view.preview.existingEntries} item${view.preview.existingEntries === 1 ? '' : 's'} at its top level. They are not tested or changed.`}
-          </p>
+          {view.preview.existingEntries === 0 ? (
+            <p className="muted">The card has no files at its top level.</p>
+          ) : (
+            <p className="warn-text">
+              {EXISTING_WARNING} The card has {view.preview.existingEntries} item
+              {view.preview.existingEntries === 1 ? '' : 's'} at its top level.
+            </p>
+          )}
           <div className="capacity-actions">
             <button type="button" className="primary" onClick={() => setView({ kind: 'confirm', preview: view.preview })}>
               Continue
@@ -208,8 +255,9 @@ export function CardCapacity({ driveId, run, cancel, progress }: ToolScreenProps
         <section>
           <p>
             <strong>Second check.</strong> The test will write about {gb(view.preview.testBytes)} GB of its own files onto
-            this card. Nothing is erased, and your own files stay where they are.
+            this card. Nothing is erased on purpose, but a counterfeit card can overwrite files that are already on it.
           </p>
+          {view.preview.existingEntries > 0 && <p className="warn-text">{EXISTING_WARNING}</p>}
           <div className="capacity-actions">
             <button type="button" className="primary" onClick={() => void startWriting(view.preview)}>
               Start the test
@@ -232,24 +280,30 @@ export function CardCapacity({ driveId, run, cancel, progress }: ToolScreenProps
 
       {view.kind === 'waiting' && (
         <section>
+          {view.note && <p className="warn-text">{view.note}</p>}
           <p>
-            <strong>Writing is finished.</strong> Now take the card out of the computer, wait about 10 seconds, and put it
-            back in.
+            <strong>{view.note ? 'Ready to read again.' : 'Writing is finished.'}</strong> Take the card out of the computer,
+            wait about 10 seconds, and put it back in.
           </p>
           <p className="muted">
-            This step matters. The files must be read back from the card itself, not from the computer's memory. The app
-            finds its folder again once the card is back.
+            This step matters. The files must be read back from the card itself, not from the computer's memory. The app finds
+            its folder again once the card is back, whatever drive name it has now.
           </p>
           <div className="capacity-actions">
-            <button type="button" className="primary" onClick={() => void readBack()}>
+            <button type="button" className="primary" onClick={() => void readBack(view.folderName, view.totalBytes)}>
               I've taken the card out and put it back in
             </button>
+          </div>
+          <div className="capacity-actions">
             <button
               type="button"
               className="link"
-              onClick={() => setView({ kind: 'leftover', run: { phase: 'waiting', totalBytes: view.totalBytes, onThisCard: true } })}
+              onClick={() => setView({ kind: 'leftover', run: { phase: 'waiting', totalBytes: view.totalBytes, folderName: view.folderName } })}
             >
-              Stop here and remove the test files
+              Remove the test files
+            </button>
+            <button type="button" className="link" onClick={() => setView({ kind: 'forget', folderName: view.folderName })}>
+              Forget this test
             </button>
           </div>
         </section>
@@ -266,7 +320,6 @@ export function CardCapacity({ driveId, run, cancel, progress }: ToolScreenProps
 
       {view.kind === 'result' && (
         <section aria-live="polite">
-          {/* Files are left on the card when a run did not finish, or when some could not be deleted. */}
           <h3>{view.outcome.heading}</h3>
           {view.outcome.lines.map((line) => (
             <p key={line} className={view.outcome.status === 'not-finished' ? 'muted' : undefined}>
@@ -281,7 +334,7 @@ export function CardCapacity({ driveId, run, cancel, progress }: ToolScreenProps
             </p>
           )}
           <div className="capacity-actions">
-            {leftFiles ? (
+            {leftFiles || view.outcome.cleanup?.complete === false ? (
               <button type="button" className="outline" onClick={() => void cleanUp()}>
                 Remove the test files
               </button>
@@ -297,21 +350,37 @@ export function CardCapacity({ driveId, run, cancel, progress }: ToolScreenProps
       {view.kind === 'leftover' && (
         <section>
           <p>
-            {view.run.onThisCard
-              ? 'An earlier test did not finish. Its files may still be on this card.'
-              : 'An earlier test did not finish on another card. Its files are on that card.'}
+            An earlier test did not finish. Its folder is named <code>{view.run.folderName}</code>, and it may still be on a
+            card.
           </p>
-          <p className="muted">It is not counted as a result. Cleaning up deletes only the files that test made.</p>
+          <p className="muted">It is not counted as a result. Removing the files deletes only the files that test made.</p>
           <div className="capacity-actions">
-            {view.run.onThisCard ? (
-              <button type="button" className="outline" onClick={() => void cleanUp()}>
-                Remove the test files
-              </button>
-            ) : (
-              <button type="button" className="link" onClick={() => setView({ kind: 'home' })}>
-                Back
-              </button>
-            )}
+            <button type="button" className="outline" onClick={() => void cleanUp()}>
+              Remove the test files
+            </button>
+            <button type="button" className="link" onClick={() => setView({ kind: 'forget', folderName: view.run.folderName })}>
+              Forget this test
+            </button>
+            <button type="button" className="link" onClick={() => setView({ kind: 'home' })}>
+              Back
+            </button>
+          </div>
+        </section>
+      )}
+
+      {view.kind === 'forget' && (
+        <section>
+          <p>
+            <strong>Forget this test?</strong> This clears the saved test on this computer only. It deletes nothing on any
+            card. If the folder <code>{view.folderName}</code> is still on a card, you can delete that folder by hand.
+          </p>
+          <div className="capacity-actions">
+            <button type="button" className="outline" onClick={() => void forgetTest()}>
+              Forget this test
+            </button>
+            <button type="button" className="link" onClick={() => setView({ kind: 'home' })}>
+              Back
+            </button>
           </div>
         </section>
       )}
@@ -319,13 +388,11 @@ export function CardCapacity({ driveId, run, cancel, progress }: ToolScreenProps
       {view.kind === 'message' && (
         <section>
           <p aria-live="polite">{view.text}</p>
-          {view.retry === 'home' && (
-            <div className="capacity-actions">
-              <button type="button" className="outline" onClick={() => setView({ kind: 'home' })}>
-                Back
-              </button>
-            </div>
-          )}
+          <div className="capacity-actions">
+            <button type="button" className="outline" onClick={() => setView({ kind: 'home' })}>
+              Back
+            </button>
+          </div>
         </section>
       )}
     </div>
@@ -358,7 +425,7 @@ function Working({
         {total > 0 ? `${gb(done)} of ${gb(total)} GB. ` : ''}
         {left ?? 'Working out the time left…'}
       </p>
-      <p className="muted small">If you stop now, the result is "not finished", never a pass.</p>
+      <p className="muted small">If you stop now, the result is "not finished", never a pass. The files stay, so you can go on.</p>
       <div className="capacity-actions">
         <button type="button" className="outline" onClick={onCancel}>
           Stop
