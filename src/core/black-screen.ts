@@ -1,6 +1,9 @@
 /**
- * The black screen helper (issue #71). Looks at a card and says what is most likely wrong and how sure we are.
+ * The black screen helper (issue #71). Looks at a card and says what is most likely wrong, and how sure we are.
  * It only reads. It never changes the card, and it never offers a hardware file for a board it can't identify.
+ *
+ * The card can't tell us which screen the handheld has. So a complete card is never called healthy:
+ * a file for the wrong screen is the commonest cause of a black screen, and it looks complete.
  *
  * The fixes themselves happen on other screens of the app: Hardware files, Backup and Logs.
  */
@@ -20,9 +23,11 @@ export const RECENT_CHANGES = ['copied-files', 'new-image', 'nothing', 'not-sure
 export type RecentChange = (typeof RECENT_CHANGES)[number]
 
 export type Cause =
-  | 'healthy'
+  | 'complete'
   | 'unreadable'
   | 'other-chip'
+  | 'no-start-list'
+  | 'unchecked-start-up'
   | 'missing-files'
   | 'no-hardware-file'
   | 'damaged-file'
@@ -62,9 +67,11 @@ export interface StartUpCheck {
   iniPresent: boolean
   /** Names boot.ini loads on lines that are not commented out, that are not on the card. As written in boot.ini. */
   missing: string[]
+  /** When there is no boot.ini: another start-up file we do not read (extlinux/extlinux.conf or boot.scr), else null. */
+  otherStart: string | null
 }
 
-/** Everything diagnose needs. Filled in by gatherEvidence, or by tests. */
+/** Everything diagnose needs. Filled in by checkBlackScreen, or by tests. */
 export interface Evidence {
   symptom: Symptom
   recent: RecentChange
@@ -85,6 +92,10 @@ const MAX_DTB_BYTES = 4 * 1024 * 1024
 /** A load line names its file last: `load mmc 1:1 ${dtb_loadaddr} rk3326-r35s-linux.dtb`. */
 const LOAD_LINE = /^\s*load\s+\S+\s+\S+\s+\S+\s+(\S+)/i
 const PLAIN_PATH = /^[\w.+\-/]+$/
+/**
+ * Ramdisk names are not checked. Many real images name uInitrd in boot.ini but do not ship it, and still start.
+ */
+const RAMDISK = /initrd/i
 
 /** The file names boot.ini loads on its active lines. Variables and parent folders are skipped. */
 export function startUpNames(iniText: string): string[] {
@@ -119,20 +130,25 @@ async function fileExists(folder: string, relative: string): Promise<boolean> {
 }
 
 /**
- * Checks that the start-up files boot.ini loads are on the card. Only reads.
- * A card with no boot.ini at all reports iniPresent false and nothing missing.
+ * Checks that the start-up files boot.ini loads are on the card, and whether a card without boot.ini starts some other way.
+ * Only reads. Other start-up types (extlinux/extlinux.conf, boot.scr) are noted by name only, not read.
  */
 export async function checkStartUpFiles(bootFolder: string): Promise<StartUpCheck> {
   const names = await readdir(bootFolder).catch(() => [] as string[])
   const iniName = names.find((n) => n.toLowerCase() === 'boot.ini')
-  if (!iniName) return { iniPresent: false, missing: [] }
+  if (!iniName) {
+    let otherStart: string | null = null
+    if (await fileExists(bootFolder, 'extlinux/extlinux.conf')) otherStart = 'extlinux/extlinux.conf'
+    else if (await fileExists(bootFolder, 'boot.scr')) otherStart = 'boot.scr'
+    return { iniPresent: false, missing: [], otherStart }
+  }
   const bytes = await readFile(join(bootFolder, iniName)).catch(() => null)
-  if (!bytes || bytes.byteLength > MAX_INI_BYTES) return { iniPresent: true, missing: [] }
+  if (!bytes || bytes.byteLength > MAX_INI_BYTES) return { iniPresent: true, missing: [], otherStart: null }
   const missing: string[] = []
   for (const name of startUpNames(bytes.toString('utf8'))) {
     if (!(await fileExists(bootFolder, name))) missing.push(name)
   }
-  return { iniPresent: true, missing }
+  return { iniPresent: true, missing, otherStart: null }
 }
 
 /**
@@ -165,6 +181,14 @@ function names(list: string[]): string {
   return list.join(', ')
 }
 
+/** The step that puts back a backed-up file. The backup may hold the wrong file too, so it says when to trust it. */
+function restoreStep(backupDate: string): Step {
+  return {
+    text: `Hardware files tab: put back the copy from your backup of ${backupDate}, if the picture worked when you made this backup. The file on the card is kept.`,
+    screen: 'files'
+  }
+}
+
 /** Works out the most likely cause from the evidence. Pure: no reading, no writing. */
 export function diagnose(e: Evidence): Diagnosis {
   const inUse = e.dtbs.filter((d) => d.active)
@@ -177,7 +201,7 @@ export function diagnose(e: Evidence): Diagnosis {
       sureness: 'sure',
       headline: "The start-up part of the card can't be read.",
       explanation: [
-        "Software can't repair a card that the computer can't read. The card, its reader or the card itself may be failing.",
+        "Software can't repair a card that the computer can't read. The card, its reader or the card itself may be failing."
       ],
       steps: [
         { text: 'Take the card out and put it back in, then press Check again.', screen: null },
@@ -197,23 +221,44 @@ export function diagnose(e: Evidence): Diagnosis {
       ],
       steps: [
         { text: 'Use the card that came with this handheld, or an image made for its board.', screen: null },
-        { text: 'If you have a backup of this card from before, the Hardware files tab can put back its files.', screen: 'files' }
+        ...(e.backup ? [restoreStep(e.backup.date)] : [])
       ]
     })
   }
 
-  if (e.startUp.missing.length > 0) {
-    const missing = e.startUp.missing
-    const backupHas = e.backup !== null && missing.every((m) => e.backup!.hashes.has(m.toLowerCase()))
+  if (!e.startUp.iniPresent) {
+    if (e.startUp.otherStart) {
+      return finish(e, {
+        cause: 'unchecked-start-up',
+        sureness: 'possible',
+        headline: 'This card starts in a way this check does not read.',
+        explanation: [
+          `The card uses ${e.startUp.otherStart} to start. This check reads only boot.ini, so it cannot say whether the start-up files are complete.`
+        ],
+        steps: [{ text: 'Try the original card that came with the handheld. If it starts, the problem is with this card.', screen: null }]
+      })
+    }
+    return finish(e, {
+      cause: 'no-start-list',
+      sureness: 'sure',
+      headline: 'This card has no start-up list yet.',
+      explanation: [
+        'The handheld reads boot.ini to find its start-up files. Without it, the handheld cannot start from this card until a model is chosen.'
+      ],
+      steps: [boardStep(e, first)]
+    })
+  }
+
+  // Ramdisk names are left out: a missing uInitrd does not stop many real images from starting.
+  const missing = e.startUp.missing.filter((m) => !RAMDISK.test(m))
+  if (missing.length > 0) {
     return finish(e, {
       cause: 'missing-files',
       sureness: 'sure',
       headline: 'The start-up file list asks for files that are not on the card.',
       explanation: [`boot.ini loads ${names(missing)}, but ${missing.length === 1 ? 'it is' : 'they are'} not on the card.`],
       steps: [
-        ...(backupHas
-          ? [{ text: `Hardware files tab: put back the copy from your backup of ${e.backup!.date}. The file on the card is kept.`, screen: 'files' as const }]
-          : [boardStep(e, first)])
+        ...(e.backup && missing.every((m) => e.backup!.hashes.has(m.toLowerCase())) ? [restoreStep(e.backup.date)] : [boardStep(e, first)])
       ]
     })
   }
@@ -236,9 +281,7 @@ export function diagnose(e: Evidence): Diagnosis {
       headline: 'A hardware file on the card cannot be read.',
       explanation: [`${names(damaged.map((d) => d.name))} may be damaged. A damaged file can leave the screen off.`],
       steps: [
-        ...(e.backup && damaged.every((d) => e.backup!.hashes.has(d.name.toLowerCase()))
-          ? [{ text: `Hardware files tab: put back the copy from your backup of ${e.backup.date}.`, screen: 'files' as const }]
-          : [boardStep(e, first)])
+        ...(e.backup && damaged.every((d) => e.backup!.hashes.has(d.name.toLowerCase())) ? [restoreStep(e.backup.date)] : [boardStep(e, first)])
       ]
     })
   }
@@ -263,9 +306,9 @@ export function diagnose(e: Evidence): Diagnosis {
       sureness: 'likely',
       headline: 'A hardware file is not the same as in your backup.',
       explanation: [
-        `${names(changed.map((d) => d.name))} differs from the copy in your backup of ${e.backup.date}. If the picture worked before, this change is the likely cause.`
+        `${names(changed.map((d) => d.name))} differs from the copy in your backup of ${e.backup.date}. If the picture worked when you made that backup, this change is the likely cause.`
       ],
-      steps: [{ text: `Hardware files tab: put back the copy from your backup of ${e.backup.date}. The file on the card is kept.`, screen: 'files' }]
+      steps: [restoreStep(e.backup.date)]
     })
   }
 
@@ -295,21 +338,45 @@ export function diagnose(e: Evidence): Diagnosis {
     })
   }
 
-  return finish(e, {
-    cause: 'healthy',
-    sureness: 'sure',
-    headline: 'The card looks healthy.',
-    explanation: [
-      'The start-up files are all there and readable, and they match a screen we know. Nothing has been changed.',
-      e.recent === 'nothing'
-        ? 'You said nothing was copied recently, so the cause is most likely outside the card.'
-        : 'The cause is most likely outside the card.'
-    ],
-    steps: [
-      ...(e.symptom === 'logo-then-black' || e.symptom === 'sound-only'
-        ? [{ text: 'Logs tab: look for lines that show why a program did not start.', screen: 'logs' as const }]
-        : [])
+  return completeResult(e, first)
+}
+
+/**
+ * Every file is there and reads, and the screen is one we know. That is not proof that it fits the handheld:
+ * the card cannot tell which screen the handheld has. So this is never called healthy, and nothing is blamed on the card.
+ */
+function completeResult(e: Evidence, first: DtbFile | undefined): Diagnosis {
+  const panel = e.screen.panel ?? 'a screen with no panel number'
+  const models = e.screen.models.length > 0 ? e.screen.models.join(', ') : 'handhelds we have no name for'
+  const explanation = [`The start-up file in use is for ${panel}, used in ${models}.`]
+  if (first) {
+    const boards = [
+      ...new Set(e.library.filter((l) => sameList(l.compatible, first.compatible)).map((l) => l.board))
     ]
+    if (boards.length > 0) explanation.push(`The board folders on this card name ${boards.join(', ')} for this file.`)
+  }
+  explanation.push(
+    'This does not prove the file fits your handheld. The card cannot tell us which screen the handheld has, and a file for the wrong screen looks complete.'
+  )
+
+  const wrongScreenLikely = e.recent === 'new-image' || e.recent === 'copied-files' || e.symptom === 'logo-then-black' || e.symptom === 'sound-only'
+  const steps: Step[] = [{ text: 'Try the original card that came with the handheld. If it starts, the problem is with this card.', screen: null }]
+  if (wrongScreenLikely) {
+    steps.push(
+      e.backup
+        ? { ...restoreStep(e.backup.date), text: `A file for the wrong screen is the most likely cause here. ${restoreStep(e.backup.date).text}` }
+        : { ...boardStep(e, first), text: `A file for the wrong screen is the most likely cause here. ${boardStep(e, first).text}` }
+    )
+  }
+  steps.push({ text: 'Charge the battery fully, then try again.', screen: null })
+  steps.push({ text: 'Only then, if nothing changes, a dead battery, a dead screen or a dead handheld is possible. Software cannot repair those.', screen: null })
+
+  return finish(e, {
+    cause: 'complete',
+    sureness: 'possible',
+    headline: 'The start-up files are complete.',
+    explanation,
+    steps
   })
 }
 
@@ -344,20 +411,20 @@ const SYMPTOM_NOTE: Record<Symptom, string | null> = {
 
 const CAUTION = 'Do not format the card. If Windows offers to format it, click Cancel.'
 
-/** Adds the notes that every result carries: the symptom, the clone warning and the card warning. */
+/** Adds the notes every result carries: the symptom, the clone warning and the card warning. Complete results carry their own steps. */
 function finish(e: Evidence, result: Omit<Diagnosis, 'warnings' | 'explanation'> & { explanation?: string[] }): Diagnosis {
   const explanation = [...(result.explanation ?? [])]
   const note = SYMPTOM_NOTE[e.symptom]
   if (note && result.cause !== 'unreadable' && !explanation.includes(note)) explanation.push(note)
-  if (e.recent === 'new-image' && result.cause !== 'healthy') {
+  if (e.recent === 'new-image' && result.cause !== 'complete') {
     explanation.push('You put a new image on the card recently. A new image often needs its matching hardware file.')
   }
   const steps: Step[] = [...result.steps]
-  if (result.cause !== 'healthy' && result.cause !== 'unreadable') {
+  if (result.cause === 'unreadable') {
+    steps.push({ text: 'If the original card also fails, a dead battery, screen or handheld is more likely. Software cannot repair those.', screen: null })
+  } else if (result.cause !== 'complete') {
     if (steps.some((s) => s.screen === 'files')) steps.unshift({ text: 'Back up the card first, on the Backup tab.', screen: 'backup' })
     steps.push({ text: 'If the card still fails, try the original card that came with the handheld, to tell a card problem from a handheld one.', screen: null })
-  } else {
-    steps.push({ text: 'If the original card also fails, a dead battery, screen or handheld is more likely. Software cannot repair those.', screen: null })
   }
   const warnings = [CAUTION]
   if (e.cloneHint || e.screen.mayBeClone) {
@@ -377,7 +444,8 @@ export async function checkBlackScreen(
   const bootFolder = boot?.mountPath ?? null
   const bootReadable = bootFolder !== null && !report.notes.includes("The start-up partition couldn't be read.")
 
-  const startUp = bootFolder && bootReadable ? await checkStartUpFiles(bootFolder) : { iniPresent: false, missing: [] }
+  const startUp: StartUpCheck =
+    bootFolder && bootReadable ? await checkStartUpFiles(bootFolder) : { iniPresent: false, missing: [], otherStart: null }
   const screenKeys = report.dtbs.flatMap((d) => (d.screenKey ? [d.screenKey] : []))
   const library = bootFolder && bootReadable ? await readLibrary(bootFolder, screenKeys) : []
 

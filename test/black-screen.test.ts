@@ -47,7 +47,7 @@ function evidence(over: Partial<Evidence> = {}): Evidence {
     chip: { chip: 'rk3326', found: null, evidence: [] },
     screen: KNOWN,
     cloneHint: null,
-    startUp: { iniPresent: true, missing: [] },
+    startUp: { iniPresent: true, missing: [], otherStart: null },
     backup: null,
     library: [],
     ...over
@@ -61,13 +61,70 @@ function causeOf(over: Partial<Evidence>) {
 const everything = (d: ReturnType<typeof diagnose>) => JSON.stringify(d)
 
 describe('diagnose: which cause wins', () => {
-  it('reports a healthy card as healthy, and says nothing was changed', () => {
+  it('says a complete card is complete, not healthy, and that this does not prove the screen fits', () => {
     const d = diagnose(evidence({ symptom: 'nothing', recent: 'nothing' }))
-    expect(d.cause).toBe('healthy')
-    expect(d.sureness).toBe('sure')
-    expect(d.headline).toBe('The card looks healthy.')
+    expect(d.cause).toBe('complete')
+    expect(d.sureness).toBe('possible')
+    expect(d.headline).toBe('The start-up files are complete.')
+    expect(everything(d)).toContain('does not prove the file fits')
+    expect(everything(d)).not.toContain('healthy')
+    expect(d.explanation.join(' ')).toContain('Sample panel')
+  })
+
+  it('lists the four steps in order for a complete card: original card, wrong screen, charge, dead parts', () => {
+    const d = diagnose(evidence({ symptom: 'nothing', recent: 'nothing' }))
+    expect(d.steps.map((s) => s.text.split(' ')[0])).toEqual(['Try', 'Charge', 'Only'])
+    expect(d.steps[0]!.text).toContain('original card')
+    expect(d.steps[1]!.text).toContain('battery fully')
+    expect(d.steps[2]!.text).toContain('dead battery')
+  })
+
+  it('gives the wrong-screen advice to a complete card after a new image', () => {
+    const library: LibraryFile[] = [{ board: 'R36S-V12 Panel 4', compatible: ['rockchip,rk3326'], screenKey: SAMPLE_KEY }]
+    const d = diagnose(evidence({ recent: 'new-image', backup: null, library }))
+    expect(d.cause).toBe('complete')
+    expect(d.steps.map((s) => s.text).join(' ')).toContain('most likely cause')
+    expect(d.steps.find((s) => s.screen === 'files')?.text).toContain('R36S-V12 Panel 4')
+  })
+
+  it('gives the wrong-screen advice with the backup, and says when to trust it', () => {
+    const d = diagnose(
+      evidence({ symptom: 'sound-only', recent: 'nothing', backup: { date: '2026-02-14', hashes: new Map([['rk3326-r35s-linux.dtb', SHA]]) } })
+    )
+    const files = d.steps.find((s) => s.screen === 'files')!
+    expect(files.text).toContain('2026-02-14')
+    expect(files.text).toContain('if the picture worked when you made this backup')
+  })
+
+  it('offers no board for a complete card when the card names none', () => {
+    const d = diagnose(evidence({ recent: 'copied-files', backup: null }))
+    expect(d.steps.map((s) => s.text).join(' ')).toContain('no hardware file is offered')
     expect(d.steps.some((s) => s.screen === 'files')).toBe(false)
-    expect(everything(d)).toContain('outside the card')
+  })
+
+  it('never says the cause is outside the card, for any result', () => {
+    const cases: Partial<Evidence>[] = [
+      {},
+      { symptom: 'nothing', recent: 'new-image' },
+      { symptom: 'blinking-light', recent: 'nothing' },
+      { symptom: 'sound-only', recent: 'copied-files', library: [{ board: 'B', compatible: ['rockchip,rk3326'], screenKey: SAMPLE_KEY }] },
+      { bootReadable: false, dtbs: [] },
+      { chip: { chip: 'other', found: 'an Allwinner chip', evidence: [] } },
+      { startUp: { iniPresent: false, missing: [], otherStart: null } },
+      { startUp: { iniPresent: false, missing: [], otherStart: 'boot.scr' } },
+      { startUp: { iniPresent: true, missing: ['Image'], otherStart: null } },
+      { dtbs: [] },
+      { dtbs: [dtb({ readable: false, screenKey: null })] },
+      { screen: { ...UNKNOWN, status: 'conflict' } },
+      { screen: UNKNOWN, dtbs: [dtb({ screenKey: null })] },
+      { backup: { date: '2026-02-14', hashes: new Map([['rk3326-r35s-linux.dtb', 'a'.repeat(64)]]) } },
+      { screen: { ...KNOWN, mayBeClone: true } }
+    ]
+    for (const over of cases) {
+      const text = JSON.stringify(diagnose(evidence(over)))
+      expect(text.toLowerCase()).not.toContain('outside the card')
+      expect(text.toLowerCase()).not.toContain('healthy')
+    }
   })
 
   it('says the start-up partition cannot be read, with no file offered', () => {
@@ -84,7 +141,7 @@ describe('diagnose: which cause wins', () => {
   })
 
   it('finds files that boot.ini loads but the card does not hold', () => {
-    const d = diagnose(evidence({ startUp: { iniPresent: true, missing: ['Image'] } }))
+    const d = diagnose(evidence({ startUp: { iniPresent: true, missing: ['Image'], otherStart: null } }))
     expect(d.cause).toBe('missing-files')
     expect(d.explanation.join(' ')).toContain('Image')
   })
@@ -92,7 +149,7 @@ describe('diagnose: which cause wins', () => {
   it('offers the backed-up copy when the backup holds the missing file', () => {
     const d = diagnose(
       evidence({
-        startUp: { iniPresent: true, missing: ['rk3326-r35s-linux.dtb'] },
+        startUp: { iniPresent: true, missing: ['rk3326-r35s-linux.dtb'], otherStart: null },
         backup: { date: '2026-03-01', hashes: new Map([['rk3326-r35s-linux.dtb', SHA]]) }
       })
     )
@@ -124,7 +181,7 @@ describe('diagnose: which cause wins', () => {
   })
 
   it('treats a file that matches its backup as unchanged', () => {
-    expect(causeOf({ backup: { date: '2026-02-14', hashes: new Map([['rk3326-r35s-linux.dtb', SHA]]) } })).toBe('healthy')
+    expect(causeOf({ backup: { date: '2026-02-14', hashes: new Map([['rk3326-r35s-linux.dtb', SHA]]) } })).toBe('complete')
   })
 
   it('finds a wrong panel when the card holds board folders with the same name but another screen', () => {
@@ -138,7 +195,7 @@ describe('diagnose: which cause wins', () => {
 
   it('does not call it a mismatch when a board folder uses the same screen', () => {
     const library: LibraryFile[] = [{ board: 'R36S-V12 Panel 4', compatible: ['rockchip,rk3326'], screenKey: SAMPLE_KEY }]
-    expect(causeOf({ library })).toBe('healthy')
+    expect(causeOf({ library })).toBe('complete')
   })
 
   it('says a screen we do not know is only possible, and offers no board when none is identified', () => {
@@ -182,6 +239,70 @@ describe('diagnose: the words around the result', () => {
   it('notes a new image may need its own hardware file', () => {
     const d = diagnose(evidence({ recent: 'new-image', screen: UNKNOWN, dtbs: [dtb({ screenKey: null })] }))
     expect(everything(d)).toContain('new image')
+  })
+})
+
+describe('start-up lists', () => {
+  it('says a card with no boot.ini has no start-up list yet, and offers the model choice', () => {
+    const library: LibraryFile[] = [{ board: 'R36S-V12 Panel 4', compatible: ['rockchip,rk3326'], screenKey: SAMPLE_KEY }]
+    const d = diagnose(evidence({ startUp: { iniPresent: false, missing: [], otherStart: null }, library }))
+    expect(d.cause).toBe('no-start-list')
+    expect(d.sureness).toBe('sure')
+    expect(d.headline).toBe('This card has no start-up list yet.')
+    expect(d.steps.find((s) => s.screen === 'files')?.text).toContain('R36S-V12 Panel 4')
+  })
+
+  it('does not claim a missing boot.ini when the card starts another way, and says that kind is not checked', () => {
+    for (const otherStart of ['extlinux/extlinux.conf', 'boot.scr']) {
+      const d = diagnose(evidence({ startUp: { iniPresent: false, missing: [], otherStart } }))
+      expect(d.cause).toBe('unchecked-start-up')
+      expect(d.cause).not.toBe('no-start-list')
+      expect(d.explanation.join(' ')).toContain(otherStart)
+      expect(d.explanation.join(' ')).toContain('cannot say whether')
+    }
+  })
+
+  it('does not report a missing uInitrd as the cause', () => {
+    const d = diagnose(evidence({ startUp: { iniPresent: true, missing: ['uInitrd'], otherStart: null } }))
+    expect(d.cause).toBe('complete')
+    expect(everything(d)).not.toContain('uInitrd')
+  })
+
+  it('still reports a missing kernel or hardware file, and names only the non-ramdisk ones', () => {
+    const kernel = diagnose(evidence({ startUp: { iniPresent: true, missing: ['Image'], otherStart: null } }))
+    expect(kernel.cause).toBe('missing-files')
+    expect(kernel.sureness).toBe('sure')
+    const mixed = diagnose(evidence({ startUp: { iniPresent: true, missing: ['uInitrd', 'Image'], otherStart: null } }))
+    expect(mixed.cause).toBe('missing-files')
+    expect(mixed.explanation.join(' ')).toContain('boot.ini loads Image')
+    expect(mixed.explanation.join(' ')).not.toContain('uInitrd')
+  })
+})
+
+describe('start-up type on real files', () => {
+  let root: string
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'bs-type-'))
+  })
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true })
+  })
+
+  it('notes an extlinux.conf or boot.scr when there is no boot.ini', async () => {
+    await mkdir(join(root, 'extlinux'))
+    await writeFile(join(root, 'extlinux', 'extlinux.conf'), 'x')
+    expect(await checkStartUpFiles(root)).toEqual({ iniPresent: false, missing: [], otherStart: 'extlinux/extlinux.conf' })
+    await rm(join(root, 'extlinux'), { recursive: true, force: true })
+    await writeFile(join(root, 'boot.scr'), 'x')
+    expect(await checkStartUpFiles(root)).toEqual({ iniPresent: false, missing: [], otherStart: 'boot.scr' })
+  })
+
+  it('reports a sample card with its boot.ini removed as having no start-up list', async () => {
+    const card = join(root, 'card')
+    const drive = await makeSampleCard(card)
+    await rm(join(card, 'BOOT', 'boot.ini'))
+    const { diagnosis } = await checkBlackScreen(drive, join(root, 'vault'), { symptom: 'nothing', recent: 'nothing' })
+    expect(diagnosis.cause).toBe('no-start-list')
   })
 })
 
@@ -235,14 +356,14 @@ describe('on real files', () => {
     return { id: 'test-card', name: 'Test card', size: 8e9, bus: 'usb', removable: true, system: false, partitions }
   }
 
-  it('reports the sample card as healthy, and changes nothing on it', async () => {
+  it('reports the sample card as complete, and changes nothing on it', async () => {
     const card = join(root, 'card')
     const drive = await makeSampleCard(card)
     const before = await listing(card)
     const vault = join(root, 'vault')
     await mkdir(vault)
     const { diagnosis } = await checkBlackScreen(drive, vault, { symptom: 'nothing', recent: 'nothing' })
-    expect(diagnosis.cause).toBe('healthy')
+    expect(diagnosis.cause).toBe('complete')
     expect(await listing(card)).toEqual(before)
     // Paths on the computer never reach the window.
     expect(JSON.stringify(diagnosis)).not.toContain(root)
@@ -273,7 +394,7 @@ describe('on real files', () => {
     ])
     const { diagnosis } = await checkBlackScreen(drive, vault, { symptom: 'logo-then-black', recent: 'copied-files' })
     expect(diagnosis.cause).toBe('changed')
-    expect(diagnosis.steps.find((s) => s.screen === 'files')?.text).toMatch(/backup of \d{4}-\d{2}-\d{2}\./)
+    expect(diagnosis.steps.find((s) => s.screen === 'files')?.text).toMatch(/backup of \d{4}-\d{2}-\d{2}, /)
   })
 
   it('reads start-up files from boot.ini, ignoring case, and skips a missing one', async () => {
@@ -281,7 +402,7 @@ describe('on real files', () => {
     await mkdir(folder)
     await writeFile(join(folder, 'Kernel.DTB'), 'x')
     await writeFile(join(folder, 'boot.ini'), 'load mmc 1:1 ${a} kernel.dtb\nload mmc 1:1 ${b} gone.dtb\n')
-    expect(await checkStartUpFiles(folder)).toEqual({ iniPresent: true, missing: ['gone.dtb'] })
+    expect(await checkStartUpFiles(folder)).toEqual({ iniPresent: true, missing: ['gone.dtb'], otherStart: null })
   })
 
   it('reads model folders on the card, and their hardware files', async () => {
