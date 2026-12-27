@@ -51,10 +51,10 @@ async function apply(context: ToolContext, args: unknown): Promise<unknown> {
     const t = ticked.get(id)!
     return { folder: t.folder, gameFileName: t.fileName, title: t.after }
   })
-  const { changed, skipped } = applyNameEdits(plan.lists, edits, setGameNames)
-  if (changed.length === 0 || !plan.partition) return { status: 'nothing', skipped }
+  const { changed, applied, skipped } = applyNameEdits(plan.lists, edits, setGameNames)
+  if (changed.length === 0 || applied.length === 0 || !plan.partition) return { status: 'nothing', skipped }
 
-  const title = `Shorten ${picks.length} shown ${picks.length === 1 ? 'title' : 'titles'} (file names unchanged)`
+  const title = `Remove the number from ${applied.length} shown ${applied.length === 1 ? 'title' : 'titles'} (file names unchanged)`
   const textEdits: TextEdit[] = changed.map((list) => ({
     path: `${list.folder}/${list.fileName}`,
     next: Buffer.from(list.text, 'utf8'),
@@ -64,19 +64,20 @@ async function apply(context: ToolContext, args: unknown): Promise<unknown> {
     applyEdits(context.drive, { label: plan.partition!.label, title, edits: textEdits }, (p) => context.progress(p.done, p.total))
   )
 
+  // The ledger lists only the games that were really written, not every game that was asked for.
   const done = outcome.status === 'done'
   await context.record({
     action: 'repair',
     title,
-    items: picks.map((id) => {
-      const t = ticked.get(id)!
+    items: applied.map((e) => {
+      const t = ticked.get(`${e.folder}/${e.gameFileName}`)!
       return { name: t.before, console: t.folder, from: t.before, to: t.after }
     }),
     result: done ? 'done' : 'failed',
     undo: done ? 'Open History and undo this change.' : undefined
   })
   if (!done) return { status: 'failed', reason: outcome.status === 'failed' ? outcome.reason : 'other' }
-  return { status: 'done', changed: picks.length - skipped.length, skipped, undoId: outcome.changeId }
+  return { status: 'done', changed: applied.length, skipped, undoId: outcome.changeId }
 }
 
 /** Game ids from the window: an array of strings, no more than MAX_PICKS, no repeats. Anything else is refused. */

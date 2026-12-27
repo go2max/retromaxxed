@@ -95,7 +95,7 @@ function Screen({ run, progress }: ToolScreenProps) {
 
   return (
     <div className="numeric-prefixes">
-      <p className="muted">File names stay the same. Only the title the handheld shows changes. Undo any change in History.</p>
+      <p className="muted">Only the title the handheld shows changes. File names, saves and artwork stay as they are. Undo any change in History.</p>
 
       {!preview && !done && (
         <p>
@@ -159,8 +159,8 @@ function Screen({ run, progress }: ToolScreenProps) {
 
 export const tool: ToolScreen = {
   id: 'number-prefixes',
-  title: 'Remove numbers from names',
-  summary: 'Takes numbers such as "0001 - " off the start of game titles that the handheld shows. File names stay the same.',
+  title: 'Remove numbers from titles',
+  summary: 'Takes the number off the start of game titles the handheld shows.',
   group: 'Tidy up',
   Screen
 }

@@ -144,32 +144,67 @@ export function setGameTags(text: string, path: string, changes: TagChange[]): s
 }
 
 /**
- * Sets the <name> (the title shown) of many entries in one pass. `values` maps each path to its new title.
- * Entries without a <name> are not changed, and none are added. Returns null when the result doesn't read
- * back as intended. Only the bytes of the changed names move.
+ * Sets the title (<name>) of many games in one pass. `values` maps each path to its title. A matching entry
+ * with a <name> has it replaced. An entry without one gets a <name>. A path with no entry gets a new entry
+ * (path and name) before </gameList>. Returns the new text and the paths written, or null when the result
+ * doesn't read back as intended or the list has no closing tag for the new entries. Nothing else changes.
  */
-export function setGameNames(text: string, values: Map<string, string>): string | null {
-  const entries = scanGameList(text).filter((e) => values.has(e.path) && e.name !== null)
-  if (entries.length === 0) return text
-  const edits: { start: number; end: number; insert: string }[] = []
-  for (const entry of entries) {
-    const tag = entry.name!
-    const value = values.get(entry.path)!
+export function setGameNames(text: string, values: Map<string, string>): { text: string; paths: string[] } | null {
+  if (values.size === 0) return { text, paths: [] }
+  const eol = text.includes('\r\n') ? '\r\n' : '\n'
+  const byPath = new Map<string, GameListEntry[]>()
+  for (const entry of scanGameList(text)) {
+    if (!values.has(entry.path)) continue
+    byPath.set(entry.path, [...(byPath.get(entry.path) ?? []), entry])
+  }
+  type Edit = { start: number; end: number; insert: string }
+  const edits: Edit[] = []
+  for (const [path, value] of values) {
+    const found = byPath.get(path)
+    if (!found) continue
     const escaped = escapeValue(value)
-    if (tag.innerStart !== null && tag.innerEnd !== null) {
-      edits.push({ start: tag.innerStart, end: tag.innerEnd, insert: escaped })
-    } else {
-      edits.push({ start: tag.start, end: tag.end, insert: `<name>${escaped}</name>` })
+    for (const entry of found) {
+      if (entry.name) {
+        const tag = entry.name
+        if (tag.innerStart !== null && tag.innerEnd !== null) edits.push({ start: tag.innerStart, end: tag.innerEnd, insert: escaped })
+        else edits.push({ start: tag.start, end: tag.end, insert: `<name>${escaped}</name>` })
+      } else {
+        const indent = entry.pathTag ? lineIndent(text, entry.pathTag.start) : '\t\t'
+        const at = entry.pathTag ? entry.pathTag.end : entry.openEnd
+        edits.push({ start: at, end: at, insert: `${eol}${indent}<name>${escaped}</name>` })
+      }
     }
+  }
+  const adds = [...values].filter(([path]) => !byPath.has(path))
+  if (adds.length > 0) {
+    const close = text.lastIndexOf('</gameList>')
+    if (close < 0) return null
+    const lineStart = text.lastIndexOf('\n', close - 1) + 1
+    const blank = /^[ \t]*$/.test(text.slice(lineStart, close))
+    const closeIndent = blank ? text.slice(lineStart, close) : ''
+    const child = closeIndent + '\t'
+    const lines: string[] = []
+    for (const [path, value] of adds) {
+      lines.push(`${closeIndent}\t<game>`, `${child}\t<path>${escapeValue('./' + path)}</path>`, `${child}\t<name>${escapeValue(value)}</name>`, `${closeIndent}\t</game>`)
+    }
+    const insertAt = blank ? lineStart : close
+    const block = lines.join(eol) + eol + (insertAt === lineStart ? '' : closeIndent)
+    edits.push({ start: insertAt, end: insertAt, insert: insertAt === lineStart ? block : eol + block })
   }
   const next = applyEdits(text, edits)
   if (next === null) return null
-  const check = scanGameList(next)
-  for (const entry of entries) {
-    const found = check.filter((e) => e.path === entry.path)
-    if (found.length === 0 || found.some((e) => e.name === null || e.name.value !== values.get(entry.path))) return null
+  // Read back once: every path must now have entries, each with the title asked for.
+  const check = new Map<string, GameListEntry[]>()
+  for (const entry of scanGameList(next)) {
+    if (!values.has(entry.path)) continue
+    check.set(entry.path, [...(check.get(entry.path) ?? []), entry])
   }
-  return next
+  for (const [path, value] of values) {
+    const found = check.get(path)
+    if (!found || found.length === 0) return null
+    if (found.some((e) => e.name === null || e.name.value !== value.trim())) return null
+  }
+  return { text: next, paths: [...values.keys()] }
 }
 
 /** Adds a new entry for a path before </gameList>. Null when the file has no such closing tag. */
@@ -193,13 +228,17 @@ function addEntry(text: string, path: string, changes: TagChange[], eol: string)
 
 /** Applies edits given as spans of the original text. Returns null when two edits overlap. */
 function applyEdits(text: string, edits: { start: number; end: number; insert: string }[]): string | null {
-  const sorted = [...edits].sort((a, b) => b.start - a.start || b.end - a.end)
-  for (let i = 1; i < sorted.length; i++) {
-    if (sorted[i]!.end > sorted[i - 1]!.start) return null
+  // One pass over the text, so many edits stay quick. Overlapping spans are refused.
+  const sorted = [...edits].sort((a, b) => a.start - b.start || a.end - b.end)
+  const parts: string[] = []
+  let at = 0
+  for (const e of sorted) {
+    if (e.start < at) return null
+    parts.push(text.slice(at, e.start), e.insert)
+    at = e.end
   }
-  let out = text
-  for (const e of sorted) out = out.slice(0, e.start) + e.insert + out.slice(e.end)
-  return out
+  parts.push(text.slice(at))
+  return parts.join('')
 }
 
 /** Removing a whole line: when only indentation sits before the tag, start at the line's beginning. */
@@ -299,10 +338,16 @@ function decodeValue(raw: string): string {
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, h: string) => String.fromCodePoint(parseInt(h, 16)))
-    .replace(/&#(\d+);/g, (_, d: string) => String.fromCodePoint(parseInt(d, 10)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (whole, h: string) => codePointText(parseInt(h, 16), whole))
+    .replace(/&#(\d+);/g, (whole, d: string) => codePointText(parseInt(d, 10), whole))
     .replace(/&amp;/g, '&')
     .trim()
+}
+
+/** The character for a code point. A number that isn't a character (too big, or a surrogate) is left as written. */
+function codePointText(n: number, written: string): string {
+  if (!Number.isInteger(n) || n < 1 || n > 0x10ffff || (n >= 0xd800 && n <= 0xdfff)) return written
+  return String.fromCodePoint(n)
 }
 
 function normalisePath(value: string): string {

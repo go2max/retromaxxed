@@ -38,8 +38,11 @@ export interface NumberedGame {
   fileName: string
   /** The title the handheld shows now: from gamelist.xml, or the file name without its extension. */
   title: string
-  /** True when gamelist.xml has a <name> for this file. Only then can its title be changed. */
-  hasTitleEntry: boolean
+  /**
+   * What gamelist.xml has for this file. 'name': an entry with a <name>. 'no-name': an entry without one.
+   * 'missing': the list has no entry. 'no-list': the folder has no gamelist.xml yet.
+   */
+  entry: 'name' | 'no-name' | 'missing' | 'no-list'
 }
 
 export interface NumberedCandidate {
@@ -92,9 +95,8 @@ export function matchPrefix(stem: string): PrefixMatch | null {
   ] as const) {
     const m = re.exec(stem)
     if (!m) continue
-    // Trailing spaces are dropped: a game list read back trims its values, so they could never be kept.
-    const rest = stem.slice(m[0].length).trimEnd()
-    if (rest === '') continue
+    const rest = stem.slice(m[0].length)
+    if (rest.trim() === '') continue
     return { style, number: Number(m[1]), rest }
   }
   return null
@@ -137,6 +139,7 @@ export function planFolder(folder: string, name: string, games: NumberedGame[], 
     return none('Most names here do not start with a number in the same style, so nothing is changed.')
   }
 
+  // Numbering is judged from the file names.
   const numbers = members.map((g) => matches.get(g)!.number)
   const unique = [...new Set(numbers)].sort((a, b) => a - b)
   let inOrder = 0
@@ -162,34 +165,39 @@ export function planFolder(folder: string, name: string, games: NumberedGame[], 
     const stemKey = keyOf(stemOf(game.fileName))
     if (stemKey !== key) taken.set(stemKey, (taken.get(stemKey) ?? 0) + 1)
   }
-  const newTitles = new Map<NumberedGame, string>()
-  for (const game of members) newTitles.set(game, matches.get(game)!.rest)
+  // Only a game whose shown title starts with the same number, in the same style, is changed. The rest of
+  // that title is kept exactly. A title without the number is already fine, so it is left out.
+  const shown: { game: NumberedGame; number: number; title: PrefixMatch }[] = []
+  for (const game of members) {
+    const t = matchPrefix(game.title)
+    if (!t || t.style !== matches.get(game)!.style || t.number !== matches.get(game)!.number) continue
+    shown.push({ game, number: t.number, title: t })
+  }
   const newCount = new Map<string, number>()
-  for (const title of newTitles.values()) newCount.set(keyOf(title), (newCount.get(keyOf(title)) ?? 0) + 1)
+  for (const { title } of shown) newCount.set(keyOf(title.rest), (newCount.get(keyOf(title.rest)) ?? 0) + 1)
 
   const candidates: NumberedCandidate[] = []
-  for (const game of members) {
-    const m = matches.get(game)!
-    const after = m.rest
+  for (const { game, number, title } of shown) {
+    const after = title.rest
     const key = keyOf(after)
     let note: string | null = null
     let chosen = true
     let allowed = true
-    if (!game.hasTitleEntry) {
+    if (game.entry === 'no-list') {
       allowed = false
       chosen = false
-      note = 'The game list has no title for this game, so there is nothing to change.'
+      note = 'This folder has no game list yet, so it is not changed yet.'
     } else if ((taken.get(key) ?? 0) > 0 || (newCount.get(key) ?? 0) > 1) {
       allowed = false
       chosen = false
       note = 'Another game would get this title too, so neither is changed.'
-    } else if ((counts.get(m.number) ?? 0) > 1) {
+    } else if ((counts.get(number) ?? 0) > 1) {
       chosen = false
       note = 'Another file has the same number, so the number may be part of the title.'
-    } else if (m.number > highLimit) {
+    } else if (number > highLimit) {
       chosen = false
       note = 'The number is much higher than the count of games here, so it may be part of the title.'
-    } else if (isOutlier(m.number, unique, position)) {
+    } else if (isOutlier(number, unique, position)) {
       chosen = false
       note = 'The number does not fit the run, so it may be part of the title.'
     }
@@ -235,51 +243,46 @@ export interface NameEdit {
 }
 
 /**
- * Puts each title into its folder's game list text, one pass per list. Never adds an entry: a game without a
- * <name> is skipped, with a plain reason. Returns the changed list per folder, and what was skipped.
+ * Writes each title into its folder's game list, one pass per list. A game with a <name> has it replaced; a
+ * game whose entry has no <name> gets one; a game with no entry gets an entry (path and name). Returns the
+ * changed list per folder, the edits that were really written, and a plain sentence for each one that wasn't.
  */
 export function applyNameEdits(
   lists: GameListInput[],
   edits: NameEdit[],
-  setNames: (text: string, values: Map<string, string>) => string | null
-): { changed: GameListInput[]; skipped: string[] } {
+  setNames: (text: string, values: Map<string, string>) => { text: string; paths: string[] } | null
+): { changed: GameListInput[]; applied: NameEdit[]; skipped: string[] } {
   const skipped: string[] = []
+  const applied: NameEdit[] = []
   const changed: GameListInput[] = []
-  const byFolder = new Map<string, Map<string, string>>()
-  for (const edit of edits) {
-    const values = byFolder.get(edit.folder) ?? new Map<string, string>()
-    values.set(edit.gameFileName, edit.title)
-    byFolder.set(edit.folder, values)
-  }
-  for (const list of lists) {
-    const values = byFolder.get(list.folder)
-    if (!values) continue
-    const named = new Set(scanGameList(list.text).filter((e) => e.name !== null).map((e) => e.path))
-    const toSet = new Map<string, string>()
-    for (const [path, title] of values) {
-      if (named.has(path)) toSet.set(path, title)
-      else skipped.push(`${path} has no title in the game list, so it is not changed.`)
-    }
-    if (toSet.size === 0) continue
-    const next = setNames(list.text, toSet)
-    if (next === null) {
-      for (const path of toSet.keys()) skipped.push(`${path} could not be changed in the game list.`)
-      continue
-    }
-    changed.push({ ...list, text: next })
-  }
+  const byFolder = new Map<string, NameEdit[]>()
+  for (const edit of edits) byFolder.set(edit.folder, [...(byFolder.get(edit.folder) ?? []), edit])
   for (const folder of byFolder.keys()) {
     if (!lists.some((l) => l.folder === folder)) {
-      for (const path of byFolder.get(folder)!.keys()) skipped.push(`${path} has no game list, so it is not changed.`)
+      for (const e of byFolder.get(folder)!) skipped.push(`${e.gameFileName} is in a folder with no game list, so it is not changed.`)
     }
   }
-  return { changed, skipped }
+  for (const list of lists) {
+    const folderEdits = byFolder.get(list.folder)
+    if (!folderEdits) continue
+    const values = new Map<string, string>()
+    for (const e of folderEdits) values.set(e.gameFileName, e.title)
+    const result = setNames(list.text, values)
+    if (result === null) {
+      for (const e of folderEdits) skipped.push(`${e.gameFileName} could not be changed in the game list.`)
+      continue
+    }
+    const written = new Set(result.paths)
+    for (const e of folderEdits) if (written.has(e.gameFileName)) applied.push(e)
+    changed.push({ ...list, text: result.text })
+  }
+  return { changed, applied, skipped }
 }
 
 export interface NumberPlan {
   /** Folders with at least one name that starts with a number, in folder order. */
   folders: NumberedFolder[]
-  /** The game list of each folder that has a game to change, as it is on the card. */
+  /** The game list of each folder that has a game that may be changed, as it is on the card. */
   lists: GameListInput[]
   partition: Partition | null
   /** A plain sentence when nothing could be read. */
@@ -308,7 +311,7 @@ export async function planNumbers(drive: Drive): Promise<NumberPlan> {
     if (slash < 0 || game.id.indexOf('/', slash + 1) >= 0) continue
     const folder = game.consoleFolder
     const list = byFolder.get(folder) ?? []
-    list.push({ id: game.id, folder, fileName: game.fileName, title: game.title, hasTitleEntry: false })
+    list.push({ id: game.id, folder, fileName: game.fileName, title: game.title, entry: 'missing' })
     byFolder.set(folder, list)
   }
 
@@ -318,13 +321,21 @@ export async function planNumbers(drive: Drive): Promise<NumberPlan> {
     const info = consoleInfo(folder)
     if (!info) continue
     const read = await readGameList(partition.mountPath, folder)
-    const named = new Set<string>()
-    if (read) for (const e of scanGameList(read.text)) if (e.name !== null) named.add(e.path)
-    for (const game of games) game.hasTitleEntry = named.has(game.fileName)
+    if (read) {
+      // 'name': has a <name>. 'no-name': an entry without one. 'missing': no entry for this file.
+      const hasName = new Map<string, boolean>()
+      for (const e of scanGameList(read.text)) hasName.set(e.path, hasName.get(e.path) === true || e.name !== null)
+      for (const game of games) {
+        const has = hasName.get(game.fileName)
+        game.entry = has === undefined ? 'missing' : has ? 'name' : 'no-name'
+      }
+    } else {
+      for (const game of games) game.entry = 'no-list'
+    }
     const planned = planFolder(folder, info.name, games, { arcade: info.arcade })
     if (!planned.accepted && planned.reason === NO_NUMBERS) continue
     folders.push(planned)
-    if (read && planned.candidates.some((c) => c.chosen)) lists.push(read)
+    if (read && planned.candidates.some((c) => c.allowed)) lists.push(read)
   }
   return { folders, lists, partition, note: null }
 }

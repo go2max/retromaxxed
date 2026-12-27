@@ -14,8 +14,8 @@ import type { Drive } from '../src/core/types'
 import { tool } from '../src/main/tools/numeric-prefixes'
 import type { ToolContext } from '../src/core/tool-types'
 
-function game(folder: string, fileName: string, title = fileName.replace(/\.[^.]+$/, ''), hasTitleEntry = true): NumberedGame {
-  return { id: `${folder}/${fileName}`, folder, fileName, title, hasTitleEntry }
+function game(folder: string, fileName: string, title = fileName.replace(/\.[^.]+$/, ''), entry: NumberedGame['entry'] = 'name'): NumberedGame {
+  return { id: `${folder}/${fileName}`, folder, fileName, title, entry }
 }
 
 /** A folder of n games numbered 1..n in the given style. */
@@ -48,8 +48,8 @@ describe('matchPrefix', () => {
     expect(matchPrefix('0001 007 - Dossier')!.rest).toBe('007 - Dossier')
   })
 
-  it('drops trailing spaces from the title it returns', () => {
-    expect(matchPrefix('0001 Game  ')!.rest).toBe('Game')
+  it('keeps the rest of the title exactly, trailing spaces included', () => {
+    expect(matchPrefix('0001 Game  ')!.rest).toBe('Game  ')
   })
 })
 
@@ -121,16 +121,48 @@ describe('planFolder', () => {
     }
   })
 
-  it('shows, but does not tick, a game whose title is not in the game list', () => {
-    const games = [...numbered('gba', 10).slice(0, 9), game('gba', '0010 Game 10.zip', 'Game 10', false)]
+  it('does not allow a game in a folder with no game list, but lists it', () => {
+    const games = numbered('gba', 10).map((g) => ({ ...g, entry: 'no-list' as const }))
     const plan = planFolder('gba', 'Game Boy Advance', games, { arcade: false })
-    const no = plan.candidates.find((c) => c.fileName === '0010 Game 10.zip')
-    expect(no?.allowed).toBe(false)
-    expect(no?.chosen).toBe(false)
+    expect(plan.accepted).toBe(true)
+    expect(plan.candidates).toHaveLength(10)
+    expect(plan.candidates.every((c) => !c.allowed && !c.chosen)).toBe(true)
+    expect(plan.candidates[0]!.note).toContain('no game list yet')
+  })
+
+  it('allows a game with no <name> or no entry, since its file name is what the handheld shows', () => {
+    const games = [...numbered('gba', 9).slice(0, 8), game('gba', '0009 Game 9.zip', '0009 Game 9', 'no-name'), game('gba', '0010 Game 10.zip', '0010 Game 10', 'missing')]
+    const plan = planFolder('gba', 'Game Boy Advance', games, { arcade: false })
+    const a = plan.candidates.find((c) => c.fileName === '0009 Game 9.zip')
+    const b = plan.candidates.find((c) => c.fileName === '0010 Game 10.zip')
+    expect(a?.after).toBe('Game 9')
+    expect(a?.allowed && a.chosen).toBe(true)
+    expect(b?.after).toBe('Game 10')
+    expect(b?.allowed && b.chosen).toBe(true)
+  })
+
+  it('leaves out a game whose shown title has no matching number (a scraped title)', () => {
+    // Files are numbered, but the list shows scraped titles for two of them.
+    const games = [
+      ...numbered('nes', 8),
+      game('nes', '0011 Super Mario Bros 3 (USA).zip', 'Super Mario Bros. 3'),
+      game('nes', '0009 Zelda (USA).zip', '0009 Zelda (USA)')
+    ]
+    const plan = planFolder('nes', 'Nintendo (NES)', games, { arcade: false })
+    expect(plan.candidates.find((c) => c.fileName === '0011 Super Mario Bros 3 (USA).zip')).toBeUndefined()
+    const zelda = plan.candidates.find((c) => c.fileName === '0009 Zelda (USA).zip')
+    expect(zelda?.after).toBe('Zelda (USA)')
+    expect(zelda?.chosen).toBe(true)
+  })
+
+  it('keeps the rest of a shown title exactly', () => {
+    const games = [...numbered('gba', 6), game('gba', '0007 Game 7.zip', '0007 Game 7 (USA) [b]')]
+    const plan = planFolder('gba', 'Game Boy Advance', games, { arcade: false })
+    expect(plan.candidates.find((c) => c.fileName === '0007 Game 7.zip')?.after).toBe('Game 7 (USA) [b]')
   })
 
   it('plans a large folder quickly', () => {
-    const games = [...numbered('gba', 9_999, (i) => `${String(i).padStart(4, '0')} - Game ${i}.gba`), game('gba', 'Zelda.gba')]
+    const games = [...numbered('gba', 9_999, (i) => `${String(i).padStart(4, '0')} - Game ${i}.gba`), game('gba', 'Zelda.gba', 'Zelda')]
     const started = Date.now()
     const plan = planFolder('gba', 'Game Boy Advance', games, { arcade: false })
     const took = Date.now() - started
@@ -158,7 +190,7 @@ describe('setGameNames', () => {
   ].join('\n')
 
   it('changes only the name of the entry that has one', () => {
-    const next = setGameNames(list, new Map([['0001 Super Game.zip', 'Super Game']]))!
+    const next = setGameNames(list, new Map([['0001 Super Game.zip', 'Super Game']]))!.text
     expect(next).not.toBeNull()
     const entries = scanGameList(next)
     expect(entries[0]!.name!.value).toBe('Super Game')
@@ -168,14 +200,42 @@ describe('setGameNames', () => {
   })
 
   it('escapes the title it writes', () => {
-    const next = setGameNames(list, new Map([['0001 Super Game.zip', 'Tom & Jerry <Hi>']]))!
+    const next = setGameNames(list, new Map([['0001 Super Game.zip', 'Tom & Jerry <Hi>']]))!.text
     expect(next).toContain('<name>Tom &amp; Jerry &lt;Hi&gt;</name>')
     expect(scanGameList(next)[0]!.name!.value).toBe('Tom & Jerry <Hi>')
   })
 
-  it('does not add a name where there is none', () => {
-    const next = setGameNames(list, new Map([['Other.zip', 'Other']]))!
-    expect(next).toBe(list)
+  it('adds a name to an entry that has none, and an entry for a game the list lacks, in one pass', () => {
+    const result = setGameNames(list, new Map([['Other.zip', 'Other'], ['New.zip', 'New Game']]))!
+    expect(result).not.toBeNull()
+    const entries = scanGameList(result.text)
+    expect(entries.find((e) => e.path === 'Other.zip')!.name!.value).toBe('Other')
+    expect(entries.find((e) => e.path === 'New.zip')!.name!.value).toBe('New Game')
+    // The existing named entry is not touched.
+    expect(entries.find((e) => e.path === '0001 Super Game.zip')!.name!.value).toBe('0001 Super Game')
+    expect(result.paths.sort()).toEqual(['New.zip', 'Other.zip'])
+  })
+
+  it('leaves an unreadable entry text as it is, with no crash', () => {
+    const odd = '<gameList>\n  <game>\n    <path>./A.zip</path>\n    <name>a&#99999999;b&#x110000;c&#xD800;d&#0;e</name>\n  </game>\n</gameList>\n'
+    const entries = scanGameList(odd)
+    expect(entries[0]!.name!.value).toBe('a&#99999999;b&#x110000;c&#xD800;d&#0;e')
+  })
+
+  it('does not write a list that has no closing tag for new entries', () => {
+    expect(setGameNames('<gameList>\n</gameList', new Map([['Missing.zip', 'Missing']]))).toBeNull()
+  })
+
+  it('sets 10,000 names in one list quickly', () => {
+    const body = Array.from({ length: 10_000 }, (_, i) => `  <game>\n    <path>./${String(i + 1).padStart(5, '0')} G.zip</path>\n    <name>${String(i + 1).padStart(5, '0')} G</name>\n  </game>`).join('\n')
+    const text = `<gameList>\n${body}\n</gameList>\n`
+    const values = new Map(Array.from({ length: 10_000 }, (_, i) => [`${String(i + 1).padStart(5, '0')} G.zip`, `G ${i + 1}`]))
+    const started = Date.now()
+    const result = setGameNames(text, values)
+    const took = Date.now() - started
+    expect(result).not.toBeNull()
+    expect(scanGameList(result!.text)).toHaveLength(10_000)
+    expect(took).toBeLessThan(5000)
   })
 })
 
@@ -262,10 +322,49 @@ describe('the change on a card', () => {
     expect((await readFile(join(games, 'gba', 'gamelist.xml'))).equals(originalList)).toBe(true)
   })
 
+  it('never replaces a scraped title, and adds names for games the list has none for', async () => {
+    const names = Array.from({ length: 10 }, (_, i) => `${String(i + 1).padStart(4, '0')} Game ${i + 1}.zip`)
+    // Game 3 has a scraped title; game 4 has an entry with no name; game 11 has no entry at all.
+    const entries = [
+      ...names.filter((n) => !n.startsWith('0003') && !n.startsWith('0004')).map((n) => `  <game>\n    <path>./${n}</path>\n    <name>${n.replace(/\.zip$/, '')}</name>\n  </game>`),
+      '  <game>\n    <path>./0003 Game 3.zip</path>\n    <name>Scraped Title Three</name>\n  </game>',
+      '  <game>\n    <path>./0004 Game 4.zip</path>\n  </game>'
+    ].join('\n')
+    await writeFile(join(games, 'gba', 'gamelist.xml'), `<gameList>\n${entries}\n</gameList>\n`, 'utf8')
+    for (const n of [...names, '0011 Game 11.zip']) await writeFile(join(games, 'gba', n), 'rom')
+    const context = await fakeContext()
+    const preview = (await tool.actions.preview!(context, undefined)) as {
+      folders: { folder: string; candidates: { id: string; fileName: string; after: string; allowed: boolean; chosen: boolean }[] }[]
+    }
+    const gba = preview.folders.find((f) => f.folder === 'gba')!
+    expect(gba.candidates.find((c) => c.fileName === '0003 Game 3.zip')).toBeUndefined()
+    const four = gba.candidates.find((c) => c.fileName === '0004 Game 4.zip')
+    expect(four?.after).toBe('Game 4')
+    expect(four?.allowed).toBe(true)
+    const picks = gba.candidates.filter((c) => c.allowed).map((c) => c.id)
+    const result = (await tool.actions.apply!(context, { picks })) as { status: string }
+    expect(result.status).toBe('done')
+    const after = await readFile(join(games, 'gba', 'gamelist.xml'), 'utf8')
+    expect(after).toContain('<name>Scraped Title Three</name>')
+    expect(after).toContain('<path>./0004 Game 4.zip</path>\n    <name>Game 4</name>')
+  })
+
   it('refuses a request that is not a list of ids', async () => {
     const context = await fakeContext()
     expect(await tool.actions.apply!(context, { picks: 'gba/x.zip' })).toEqual({ status: 'failed', reason: 'other' })
     expect(await tool.actions.apply!(context, null)).toEqual({ status: 'failed', reason: 'other' })
+  })
+
+  it('lists a folder with no gamelist.xml and changes nothing there', async () => {
+    await mkdir(join(games, 'nes'), { recursive: true })
+    for (const n of ['0001 A.nes', '0002 B.nes', '0003 C.nes']) await writeFile(join(games, 'nes', n), 'rom')
+    const context = await fakeContext()
+    const preview = (await tool.actions.preview!(context, undefined)) as {
+      folders: { folder: string; candidates: { allowed: boolean }[] }[]
+    }
+    const nes = preview.folders.find((f) => f.folder === 'nes')!
+    expect(nes.candidates.length).toBe(3)
+    expect(nes.candidates.every((c) => !c.allowed)).toBe(true)
   })
 
   it('planNumbers returns nothing for a card that is not a handheld card', async () => {
