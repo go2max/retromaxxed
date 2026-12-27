@@ -217,3 +217,38 @@ export type EjectOutcome =
   /** Something still has a file open on the card. */
   | { status: 'in-use' }
   | { status: 'failed' }
+
+/**
+ * "ok": has its own picture. "missing": none listed or found. "file-missing": listed, but the file isn't there or isn't a picture.
+ * "placeholder": the very same picture is used by several different games, such as a drawing of a cartridge.
+ */
+export type ArtStatus = 'ok' | 'missing' | 'file-missing' | 'placeholder'
+
+export interface ArtReference {
+  /** Name of the matching picture in the Libretro collection. */
+  name: string
+  /** Address of an in-game picture. Always on raw.githubusercontent.com/libretro-thumbnails. */
+  url: string
+  /** False when only the title matched, so it may be from another region or version. */
+  exact: boolean
+}
+
+export interface ArtEntry {
+  gameId: string
+  status: ArtStatus
+  /** For placeholders: how many games on this card use the same picture. */
+  sharedBy: number | null
+  reference: ArtReference | null
+}
+
+export interface ArtReport {
+  entries: ArtEntry[]
+  /** Consoles on this card that have no gameplay list yet, by name. */
+  withoutList: string[]
+  notes: string[]
+}
+
+export interface ArtImage {
+  type: 'image/png' | 'image/jpeg'
+  data: Uint8Array
+}

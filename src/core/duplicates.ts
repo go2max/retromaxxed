@@ -73,9 +73,9 @@ interface Parsed {
 }
 
 /** Strips the extension, a leading stock number and the tags from a file name, and reads the tags. */
-function parse(game: Game): Parsed {
-  const info = consoleInfo(game.consoleFolder)
-  let base = game.fileName
+function parse(consoleFolder: string, fileName: string): Parsed {
+  const info = consoleInfo(consoleFolder)
+  let base = fileName
   const lower = base.toLowerCase()
   const known = info?.extensions.find((e) => lower.endsWith(e))
   if (known) {
@@ -112,6 +112,20 @@ function traits(tags: Tag[]): { region: string | null; revision: number; verifie
 }
 
 /**
+ * What the duplicate rules read from one file name: the clean title (normalised as titleKey), the region
+ * when there is one, and the tags that make a copy different, sorted. Shared with the artwork matcher.
+ */
+export function describeName(
+  fileName: string,
+  consoleFolder: string
+): { title: string; titleKey: string; region: string | null; differences: string[] } {
+  const parsed = parse(consoleFolder, fileName)
+  const found = traits(parsed.tags)
+  const differences = parsed.tags.flatMap((t) => (t.kind === 'key' ? [t.text] : [])).sort()
+  return { title: parsed.title, titleKey: parsed.titleKey, region: found.region, differences }
+}
+
+/**
  * Finds likely copies by name, within each console. Consoles marked arcade and "ports" are skipped.
  * Used by the window, so no Node features here.
  */
@@ -122,7 +136,7 @@ export function findDuplicates(games: Game[], preferredRegion?: string): Duplica
   for (const game of games) {
     const info = consoleInfo(game.consoleFolder)
     if (info?.arcade || game.consoleFolder.toLowerCase() === 'ports') continue
-    const parsed = parse(game)
+    const parsed = parse(game.consoleFolder, game.fileName)
     if (parsed.titleKey === '') continue
     const found = traits(parsed.tags)
     // Other tags make a copy different. Sorting them keeps the key the same whatever order they came in.

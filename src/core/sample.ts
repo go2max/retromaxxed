@@ -1,5 +1,6 @@
 import { mkdir, truncate, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { deflateSync } from 'node:zlib'
 import type { Drive } from './types'
 
 /** A property of a DTB node: its name and its raw value bytes. */
@@ -127,6 +128,115 @@ function sampleGameName(system: string, index: number, count: number): string {
   return index >= first ? named[index - first]! : `Sample game ${index}${ext}`
 }
 
+/** CRC-32 table for PNG chunks. */
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256)
+  for (let n = 0; n < 256; n++) {
+    let c = n
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+    table[n] = c >>> 0
+  }
+  return table
+})()
+
+function crc32(bytes: Buffer): number {
+  let c = 0xffffffff
+  for (const b of bytes) c = CRC_TABLE[(c ^ b) & 0xff]! ^ (c >>> 8)
+  return (c ^ 0xffffffff) >>> 0
+}
+
+function pngChunk(type: string, data: Buffer): Buffer {
+  const length = Buffer.alloc(4)
+  length.writeUInt32BE(data.length)
+  const body = Buffer.concat([Buffer.from(type, 'ascii'), data])
+  const crc = Buffer.alloc(4)
+  crc.writeUInt32BE(crc32(body))
+  return Buffer.concat([length, body, crc])
+}
+
+/** A small 8-bit RGB PNG, built by hand. `pixel` gives the colour at each point. Only used for the sample card and tests. */
+export function makePng(width: number, height: number, pixel: (x: number, y: number) => [number, number, number]): Buffer {
+  const stride = width * 3 + 1
+  const raw = Buffer.alloc(stride * height)
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const [r, g, b] = pixel(x, y)
+      const at = y * stride + 1 + x * 3
+      raw[at] = r
+      raw[at + 1] = g
+      raw[at + 2] = b
+    }
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  header[8] = 8 // bit depth
+  header[9] = 2 // colour type: RGB
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk('IHDR', header),
+    pngChunk('IDAT', deflateSync(raw)),
+    pngChunk('IEND', Buffer.alloc(0))
+  ])
+}
+
+/** Games with their own simple coloured picture: console folder and sample number. */
+const SAMPLE_COLOURED: [string, number][] = [
+  ['gba', 1], ['gba', 2], ['gba', 3], ['nes', 1], ['nes', 2], ['snes', 1], ['snes', 2],
+  ['genesis', 1], ['gb', 1], ['gb', 2], ['psx', 1]
+]
+/** Eight different games in gba that share one grey cartridge drawing. Each has a different title, so it is a placeholder. */
+const SAMPLE_PLACEHOLDERS = [11, 12, 13, 14, 15, 16, 17, 18]
+
+function colouredPicture(index: number): Buffer {
+  const base: [number, number, number] = [(index * 70) % 256, (index * 130 + 60) % 256, (index * 40 + 200) % 256]
+  return makePng(320, 240, (_x, y) => (Math.floor(y / 24) % 2 === 0 ? base : [255 - base[0], 255 - base[1], 255 - base[2]]))
+}
+
+/** A grey cartridge on a light grey background. The same bytes for every placeholder game. */
+function cartridgePicture(): Buffer {
+  return makePng(320, 240, (x, y) => {
+    const inBody = x >= 100 && x < 220 && y >= 40 && y < 200
+    const inLabel = x >= 120 && x < 200 && y >= 80 && y < 150
+    const inSlot = x >= 135 && x < 185 && y >= 190 && y < 200
+    if (inSlot) return [70, 70, 70]
+    if (inLabel) return [150, 150, 150]
+    if (inBody) return [110, 110, 110]
+    return [200, 200, 200]
+  })
+}
+
+/**
+ * Pictures for a few sample games, in the place the handheld's menu looks: <console>/images/<name>-image.png.
+ * Eleven games have their own picture, eight share one cartridge drawing, and gb's game list points one
+ * game at a picture file that isn't there. Every other game has none.
+ */
+async function writeSamplePictures(games: string): Promise<void> {
+  const write = async (system: string, name: string, bytes: Buffer) => {
+    await mkdir(join(games, system, 'images'), { recursive: true })
+    await writeFile(join(games, system, 'images', `${name}-image.png`), bytes)
+  }
+  for (const [i, [system, number]] of SAMPLE_COLOURED.entries()) {
+    await write(system, `Sample game ${number}`, colouredPicture(i + 1))
+  }
+  const cartridge = cartridgePicture()
+  for (const number of SAMPLE_PLACEHOLDERS) await write('gba', `Sample game ${number}`, cartridge)
+  await writeFile(
+    join(games, 'gb', 'gamelist.xml'),
+    [
+      '<?xml version="1.0"?>',
+      '<gameList>',
+      '  <game>',
+      '    <path>./Sample game 3.zip</path>',
+      '    <name>Sample game 3</name>',
+      '    <image>./images/Sample game 3-image.png</image>',
+      '  </game>',
+      '</gameList>',
+      ''
+    ].join('\n')
+  )
+}
+
 /** A few small saves so the demo backup has something in it. Each is 11 bytes of text. */
 export const SAMPLE_SAVES: { folder: string; name: string }[] = [
   { folder: 'gba', name: 'Sample game 1.srm' },
@@ -173,6 +283,7 @@ export async function makeSampleCard(folder: string): Promise<Drive> {
   for (const save of SAMPLE_SAVES) {
     await writeFile(join(games, save.folder, save.name), SAMPLE_SAVE_TEXT)
   }
+  await writeSamplePictures(games)
   // Not consoles: the BIOS folder and ArkOS's settings backup. Neither is ever listed as a console.
   await mkdir(join(games, 'bios'), { recursive: true })
   for (const name of ['sample-bios-1.bin', 'sample-bios-2.bin', 'sample-bios-3.bin']) {

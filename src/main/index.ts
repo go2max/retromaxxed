@@ -1,8 +1,9 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, shell, type WebContents } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, net, shell, type WebContents } from 'electron'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { release, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checkBackup, createBackup, listBackups, planBackup } from '../core/backup'
+import { checkArtwork, openArtReader, type ArtReader } from '../core/artwork'
 import { applyPlan, listChanges, planArchive, undoChange } from '../core/changes'
 import { listDrives } from '../core/drives'
 import { ejectDrive } from '../core/eject'
@@ -13,6 +14,9 @@ import { makeSampleCard } from '../core/sample'
 import { scanCard, withGamesPartition } from '../core/scan'
 import type {
   ApplyOutcome,
+  ArtImage,
+  ArtReference,
+  ArtReport,
   BackupCheck,
   BackupOutcome,
   BackupPlan,
@@ -28,6 +32,13 @@ import type {
 } from '../core/types'
 
 const SITE = 'https://github.com/go2max/rk3326-studio'
+// Gameplay pictures come only from this folder of the Libretro collection.
+const ART_HOST = 'raw.githubusercontent.com'
+const ART_PATH = '/libretro-thumbnails/'
+const ART_FETCH_MS = 15_000
+const ART_MAX_BYTES = 3 * 1024 * 1024
+const ART_CACHE_MAX = 200
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
 const PROGRESS_GAP_MS = 100
 const MAX_GAME_IDS = 5000
 let sampleFolder: string | null = null
@@ -38,6 +49,18 @@ let sampleBackupFolder: string | null = null
 let busy = false
 /** The newest preview only. An apply runs only this plan, for the same card, and then it is dropped. */
 let storedPlan: { driveId: string; plan: ChangePlan } | null = null
+/** The newest artwork report per card. Gameplay pictures are looked up here, never taken from the window. */
+const artReports = new Map<string, ArtReport>()
+/** Only one artwork check runs at a time. Checks are chained, so a check for another card waits its turn. */
+let runningArtCheck: { driveId: unknown; done: Promise<ArtReport | null> } | null = null
+/** Gameplay pictures already fetched, newest last. Keyed by card, game and address. */
+const artReferenceCache = new Map<string, ArtImage>()
+/** One reader per card, so a card is listed once and not for every picture. Replaced after each artwork check. */
+const artReaders = new Map<string, Promise<ArtReader | null>>()
+/** The card list found by the last lookup for the artwork handlers, and a lookup that is still running. */
+const ART_LOOKUP_MS = 5_000
+let artLookup: { at: number; drives: Drive[] } | null = null
+let artLookupRunning: Promise<Drive[]> | null = null
 
 async function findCards(): Promise<Drive[]> {
   return (await listDrives()).filter((drive) => checkDrive(drive).ok)
@@ -51,6 +74,150 @@ async function findRawDrive(id: unknown): Promise<Drive | null> {
 async function findDrive(id: unknown): Promise<Drive | null> {
   const found = await findRawDrive(id)
   return found ? withGamesPartition(found) : null
+}
+
+/**
+ * Read-only lookup for the three artwork handlers only (art:image, art:reference, art:open-reference).
+ * It reuses the last card list for up to 5 seconds, and simultaneous calls share one running lookup.
+ * Backup, changes, undo, eject and everything else keep using findDrive, which looks the card up afresh.
+ */
+async function findArtCards(): Promise<Drive[]> {
+  if (artLookup && Date.now() - artLookup.at < ART_LOOKUP_MS) return artLookup.drives
+  if (!artLookupRunning) {
+    const running = findCards().then(
+      (drives) => {
+        artLookup = { at: Date.now(), drives }
+        artLookupRunning = null
+        return drives
+      },
+      (error: unknown) => {
+        artLookupRunning = null
+        throw error
+      }
+    )
+    artLookupRunning = running
+  }
+  return artLookupRunning
+}
+
+/** Like findDrive, but uses the short-lived lookup above. Only the three artwork handlers call it. */
+async function findArtDrive(id: unknown): Promise<Drive | null> {
+  if (id === 'sample') return sampleDrive ? withGamesPartition(sampleDrive) : null
+  const found = (await findArtCards()).find((d) => d.id === id) ?? null
+  return found ? withGamesPartition(found) : null
+}
+
+/** The reader for a card. Created on first use and shared by simultaneous calls. Dropped if creating it fails. */
+function artReaderFor(drive: Drive): Promise<ArtReader | null> {
+  let found = artReaders.get(drive.id)
+  if (!found) {
+    const made: Promise<ArtReader | null> = openArtReader(drive).then(
+      (reader) => reader,
+      () => null
+    ).then((reader) => {
+      if (!reader && artReaders.get(drive.id) === made) artReaders.delete(drive.id)
+      return reader
+    })
+    artReaders.set(drive.id, made)
+    found = made
+  }
+  return found
+}
+
+/**
+ * Forgets what was kept for cards. Reports and readers always go; the gameplay pictures kept for a card
+ * are dropped only when the card is no longer in the list, or the card was ejected.
+ */
+function forgetArt(driveId: string, pictures: boolean): void {
+  artReports.delete(driveId)
+  artReaders.delete(driveId)
+  if (!pictures) return
+  for (const key of artReferenceCache.keys()) {
+    if (key.startsWith(`${driveId}\n`)) artReferenceCache.delete(key)
+  }
+}
+
+/** Runs at most `max` tasks at once. The rest wait, in order. */
+function limiter(max: number) {
+  let active = 0
+  const waiting: (() => void)[] = []
+  return async <T>(task: () => Promise<T>): Promise<T> => {
+    if (active < max) active++
+    else await new Promise<void>((resolve) => waiting.push(resolve))
+    try {
+      return await task()
+    } finally {
+      // The slot passes straight to the next waiting task.
+      const next = waiting.shift()
+      if (next) next()
+      else active--
+    }
+  }
+}
+
+const artImageLimit = limiter(4)
+const artReferenceLimit = limiter(4)
+
+/** The address is used only if it is https on the Libretro folder of raw.githubusercontent.com, with no login details. */
+function referenceAddress(value: string): URL | null {
+  try {
+    const url = new URL(value)
+    const ok =
+      url.protocol === 'https:' &&
+      url.hostname === ART_HOST &&
+      url.pathname.startsWith(ART_PATH) &&
+      url.username === '' &&
+      url.password === ''
+    return ok ? url : null
+  } catch {
+    return null
+  }
+}
+
+function referenceFor(driveId: string, gameId: string): ArtReference | null {
+  return artReports.get(driveId)?.entries.find((entry) => entry.gameId === gameId)?.reference ?? null
+}
+
+function pictureType(bytes: Uint8Array): ArtImage['type'] | null {
+  if (bytes.length >= PNG_SIGNATURE.length && PNG_SIGNATURE.every((b, i) => bytes[i] === b)) return 'image/png'
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg'
+  return null
+}
+
+/** Fetches one gameplay picture with no cookies or login, and stops at the size limit. Any failure gives null. */
+async function fetchReference(url: URL): Promise<ArtImage | null> {
+  const response = await net.fetch(url.href, {
+    redirect: 'error',
+    credentials: 'omit',
+    signal: AbortSignal.timeout(ART_FETCH_MS)
+  })
+  if (!response.ok || !response.body) return null
+  const declared = Number(response.headers.get('content-length'))
+  if (Number.isFinite(declared) && declared > ART_MAX_BYTES) {
+    await response.body.cancel()
+    return null
+  }
+  const reader = response.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    total += value.byteLength
+    if (total > ART_MAX_BYTES) {
+      await reader.cancel()
+      return null
+    }
+    chunks.push(value)
+  }
+  const data = new Uint8Array(total)
+  let at = 0
+  for (const chunk of chunks) {
+    data.set(chunk, at)
+    at += chunk.byteLength
+  }
+  const type = pictureType(data)
+  return type ? { type, data } : null
 }
 
 function computerName(): string {
@@ -92,7 +259,14 @@ function progressSender(sender: WebContents, channel: string = 'backup:progress'
 }
 
 // The window can only ask for these things. It never sends a file path, so it can't point us at a computer's own files.
-ipcMain.handle('cards:list', findCards)
+ipcMain.handle('cards:list', async (): Promise<Drive[]> => {
+  const drives = await findCards()
+  // Art kept for a card that is no longer on the list is dropped. The sample card is never in the list, so it is kept.
+  const present = new Set([...drives.map((d) => d.id), 'sample'])
+  const known = new Set([...artReports.keys(), ...artReaders.keys(), ...[...artReferenceCache.keys()].map((k) => k.split('\n')[0]!)])
+  for (const id of known) if (!present.has(id)) forgetArt(id, true)
+  return drives
+})
 
 ipcMain.handle('cards:scan', async (_event, id: unknown): Promise<CardReport | null> => {
   // Look the drive up again: cards get swapped, and drive names get reused.
@@ -115,7 +289,12 @@ ipcMain.handle('cards:eject', async (_event, id: unknown): Promise<EjectOutcome>
   try {
     const drive = await findDrive(id)
     if (!drive) return { status: 'failed' }
-    return await ejectDrive(drive)
+    const outcome = await ejectDrive(drive)
+    if (outcome.status === 'done') {
+      forgetArt(drive.id, true)
+      artLookup = null
+    }
+    return outcome
   } catch {
     return { status: 'failed' }
   } finally {
@@ -219,9 +398,11 @@ ipcMain.handle('changes:apply', async (event, id: unknown, planId: unknown): Pro
   // Claim the flag before the first await, so no backup or second apply can start in between.
   busy = true
   const progress = progressSender(event.sender, 'changes:progress')
+  let touched: string | null = null
   try {
     const drive = await findDrive(id)
     if (!drive) return null
+    touched = drive.id
     const stored = storedPlan
     if (!stored || stored.driveId !== drive.id || stored.plan.id !== planId) return { status: 'failed', reason: 'other' }
     // The stored plan is used up once an apply of it is attempted.
@@ -231,6 +412,8 @@ ipcMain.handle('changes:apply', async (event, id: unknown, planId: unknown): Pro
     return { status: 'failed', reason: 'other' }
   } finally {
     progress.flush()
+    // A change moves files, so the report and the reader for the card are out of date. Pictures are kept.
+    if (touched) forgetArt(touched, false)
     busy = false
   }
 })
@@ -245,16 +428,97 @@ ipcMain.handle('changes:undo', async (event, id: unknown, changeId: unknown): Pr
   if (busy) return { status: 'failed', reason: 'other' }
   busy = true
   const progress = progressSender(event.sender, 'changes:progress')
+  let touched: string | null = null
   try {
     const drive = await findDrive(id)
     if (!drive) return null
+    touched = drive.id
     return await undoChange(drive, changeId, progress.send)
   } catch {
     return { status: 'failed', reason: 'other' }
   } finally {
     progress.flush()
+    // An undo moves files back, so the report and the reader for the card are out of date. Pictures are kept.
+    if (touched) forgetArt(touched, false)
     busy = false
   }
+})
+
+// Artwork. Only reads the card. The check keeps its newest report here, and gameplay pictures are looked up from it.
+async function runArtCheck(sender: WebContents, id: unknown): Promise<ArtReport | null> {
+  const drive = await findDrive(id)
+  if (!drive) return null
+  const progress = progressSender(sender, 'art:progress')
+  try {
+    const report = await checkArtwork(drive, progress.send)
+    artReports.set(drive.id, report)
+    return report
+  } finally {
+    progress.flush()
+    // The check reads the card again, so the reader is replaced: the next picture makes a new one.
+    artReaders.delete(drive.id)
+  }
+}
+
+ipcMain.handle('art:check', (event, id: unknown): Promise<ArtReport | null> => {
+  if (runningArtCheck && runningArtCheck.driveId === id) return runningArtCheck.done
+  const before = runningArtCheck?.done.catch(() => null) ?? Promise.resolve(null)
+  const entry = { driveId: id, done: before.then(() => runArtCheck(event.sender, id)) }
+  runningArtCheck = entry
+  const clear = () => {
+    if (runningArtCheck === entry) runningArtCheck = null
+  }
+  entry.done.then(clear, clear)
+  return entry.done
+})
+
+ipcMain.handle('art:image', async (_event, id: unknown, gameId: unknown): Promise<ArtImage | null> => {
+  if (typeof gameId !== 'string') return null
+  return artImageLimit(async () => {
+    try {
+      // Artwork handlers use the short-lived lookup, so a picture doesn't list the whole card again.
+      const drive = await findArtDrive(id)
+      const reader = drive && (await artReaderFor(drive))
+      return reader ? await reader(gameId) : null
+    } catch {
+      return null
+    }
+  })
+})
+
+ipcMain.handle('art:reference', async (_event, id: unknown, gameId: unknown): Promise<ArtImage | null> => {
+  if (typeof gameId !== 'string') return null
+  try {
+    const drive = await findArtDrive(id)
+    if (!drive) return null
+    const reference = referenceFor(drive.id, gameId)
+    const url = reference && referenceAddress(reference.url)
+    if (!url) return null
+    const key = `${drive.id}\n${gameId}\n${url.href}`
+    const cached = artReferenceCache.get(key)
+    if (cached) {
+      // Moves to the newest end, so the oldest is the one dropped.
+      artReferenceCache.delete(key)
+      artReferenceCache.set(key, cached)
+      return cached
+    }
+    const image = await artReferenceLimit(() => fetchReference(url))
+    if (image) {
+      artReferenceCache.set(key, image)
+      if (artReferenceCache.size > ART_CACHE_MAX) artReferenceCache.delete(artReferenceCache.keys().next().value!)
+    }
+    return image
+  } catch {
+    return null
+  }
+})
+
+ipcMain.handle('art:open-reference', async (_event, id: unknown, gameId: unknown): Promise<void> => {
+  if (typeof gameId !== 'string') return
+  const drive = await findArtDrive(id)
+  const reference = drive && referenceFor(drive.id, gameId)
+  const url = reference && referenceAddress(reference.url)
+  if (url) await shell.openExternal(url.href)
 })
 
 ipcMain.handle('links:project', () => shell.openExternal(SITE))

@@ -2,19 +2,16 @@ import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, type Key
 import { findDuplicates, REGIONS } from '../../core/duplicates'
 import { searchGames } from '../../core/search'
 import type { DuplicateGroup, Game, Library } from '../../core/types'
+import { ConsoleFilter, ConsoleHeading, LibraryNotes, plural, ROW_LIMIT } from './ListParts'
 import { formatSize } from './format'
+import { ArtworkTab } from './Artwork'
+import type { ArtworkView } from './useArtwork'
 import { Preview } from './Preview'
 import type { ChangesView } from './useChanges'
 import type { GamesView } from './useGames'
 
-/** Rows shown per console before "Show all". */
-const ROW_LIMIT = 50
 /** Duplicate games shown per console before "Show all". */
 const GROUP_LIMIT = 50
-
-function plural(n: number, one: string, many: string): string {
-  return n === 1 ? one : many
-}
 
 /** True when the file name says more than the title does. Extensions and punctuation don't count. */
 function differsFromTitle(game: Game): boolean {
@@ -40,13 +37,15 @@ function bodyId(folder: string, mode: string): string {
 }
 
 interface GamesTabProps {
+  driveId: string
   view: GamesView
+  artwork: ArtworkView
   changes: ChangesView
   onOpenBackup: () => void
   onShowHistory: (changeId: string | null) => void
 }
 
-export function GamesTab({ view, changes, onOpenBackup, onShowHistory }: GamesTabProps) {
+export function GamesTab({ driveId, view, artwork, changes, onOpenBackup, onShowHistory }: GamesTabProps) {
   const { ensureLoaded, library, mode, text, setText, setMode } = view
   const searchRef = useRef<HTMLInputElement>(null)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -144,6 +143,10 @@ export function GamesTab({ view, changes, onOpenBackup, onShowHistory }: GamesTa
             />
             <span>Duplicates</span>
           </label>
+          <label>
+            <input type="radio" name={radioName} value="artwork" checked={mode === 'artwork'} onChange={() => setMode('artwork')} />
+            <span>Artwork</span>
+          </label>
         </fieldset>
       </div>
 
@@ -156,6 +159,8 @@ export function GamesTab({ view, changes, onOpenBackup, onShowHistory }: GamesTa
           <p>No games found on this card.</p>
           <LibraryNotes notes={library.value.notes} />
         </>
+      ) : mode === 'artwork' ? (
+        <ArtworkTab driveId={driveId} view={view} art={artwork} library={library.value} />
       ) : (
         <Listing library={library.value} view={view} changes={changes} />
       )}
@@ -333,101 +338,6 @@ function Listing({ library, view, changes }: { library: Library; view: GamesView
   )
 }
 
-function ConsoleFilter({
-  options,
-  selected,
-  names,
-  onChange
-}: {
-  options: { folder: string; name: string; games: number }[]
-  selected: string[]
-  names: Map<string, string>
-  onChange: (folders: string[]) => void
-}) {
-  const ref = useRef<HTMLDetailsElement>(null)
-  const [open, setOpen] = useState(false)
-
-  // Escape and a click anywhere else close the list. The listeners stay attached, and check whether the list is open,
-  // because the browser reports opening a little after the click.
-  useEffect(() => {
-    const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== 'Escape' || !ref.current?.open) return
-      event.preventDefault()
-      setOpen(false)
-      ref.current.open = false
-      ref.current.querySelector('summary')?.focus()
-    }
-    const onPointer = (event: globalThis.PointerEvent) => {
-      if (ref.current?.open && !ref.current.contains(event.target as Node)) {
-        ref.current.open = false
-        setOpen(false)
-      }
-    }
-    document.addEventListener('keydown', onKey)
-    document.addEventListener('pointerdown', onPointer)
-    return () => {
-      document.removeEventListener('keydown', onKey)
-      document.removeEventListener('pointerdown', onPointer)
-    }
-  }, [])
-
-  const label =
-    selected.length === 0
-      ? 'All consoles'
-      : selected.length === 1
-        ? (names.get(selected[0]!) ?? selected[0]!)
-        : `${selected.length} consoles`
-
-  const toggle = (folder: string) => {
-    onChange(selected.includes(folder) ? selected.filter((f) => f !== folder) : [...selected, folder])
-  }
-
-  return (
-    <div className="console-filter">
-      <details ref={ref} className="consoles" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
-        <summary aria-label="Consoles">{label}</summary>
-        <div className="console-options">
-          {options.map((option) => (
-            <label key={option.folder} className="check">
-              <input type="checkbox" checked={selected.includes(option.folder)} onChange={() => toggle(option.folder)} />
-              <span>{option.name}</span>
-              <span className="muted count">{option.games.toLocaleString()}</span>
-            </label>
-          ))}
-        </div>
-      </details>
-      {selected.length > 0 && (
-        <button type="button" className="link" onClick={() => onChange([])}>
-          Clear
-        </button>
-      )}
-    </div>
-  )
-}
-
-function ConsoleHeading({
-  name,
-  count,
-  open,
-  controls,
-  onToggle
-}: {
-  name: string
-  count: number
-  open: boolean
-  controls: string
-  onToggle: (open: boolean) => void
-}) {
-  return (
-    <h3 className="console-head">
-      <button type="button" className="console-toggle" aria-expanded={open} aria-controls={controls} onClick={() => onToggle(!open)}>
-        <span className="row-name">{name}</span>
-        <span className="muted figure">{count.toLocaleString()}</span>
-      </button>
-    </h3>
-  )
-}
-
 function AllGames({
   sections,
   view,
@@ -574,14 +484,3 @@ function DuplicateList({
   )
 }
 
-function LibraryNotes({ notes }: { notes: string[] }) {
-  return (
-    <>
-      {notes.map((note) => (
-        <p className="muted note" key={note}>
-          {note}
-        </p>
-      ))}
-    </>
-  )
-}

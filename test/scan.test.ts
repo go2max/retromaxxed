@@ -64,7 +64,8 @@ describe('scanCard', () => {
 
   it('ignores Mac leftovers, saves and artwork when counting games', async () => {
     const nes = join(folder, 'EASYROMS', 'nes')
-    await mkdir(join(nes, 'images'))
+    // The sample card already has nes/images (its pictures), so this folder may exist.
+    await mkdir(join(nes, 'images'), { recursive: true })
     for (const name of ['._Sample game 1.zip', 'Sample game 1.srm', 'a.state1', 'a.state.auto', 'gamelist.xml', 'art.png']) {
       await writeFile(join(nes, name), '')
     }

@@ -8,6 +8,7 @@ import { Tabs, type TabId } from './Tabs'
 import { useBackup } from './useBackup'
 import { useCardActions } from './useCardActions'
 import { useChanges } from './useChanges'
+import { useArtwork } from './useArtwork'
 import { useChecks } from './useChecks'
 import { useGames } from './useGames'
 
@@ -231,6 +232,8 @@ export function Report({ report, onEjected }: { report: CardReport; onEjected: (
   const checks = useChecks(report.driveId, backup.reloadBackups)
   // Same for the Games tab: its search and filters are kept here too.
   const games = useGames(report.driveId)
+  // Artwork: the check and its choices are kept here too, so switching tabs doesn't check the card again.
+  const artwork = useArtwork(report.driveId)
   // Setting games aside: the selection, the preview and the history are kept here for the same reason.
   const changes = useChanges(report.driveId, games.reload)
   const cardActions = useCardActions(report.driveId, onEjected)
@@ -317,7 +320,16 @@ export function Report({ report, onEjected }: { report: CardReport; onEjected: (
         onChange={setTab}
         panels={{
           overview: <Overview report={report} />,
-          games: <GamesTab view={games} changes={changes} onOpenBackup={showBackup} onShowHistory={showHistory} />,
+          games: (
+            <GamesTab
+              driveId={report.driveId}
+              view={games}
+              artwork={artwork}
+              changes={changes}
+              onOpenBackup={showBackup}
+              onShowHistory={showHistory}
+            />
+          ),
           backup: <BackupTab view={backup} busy={changes.applying || changes.undoing !== null} checks={checks} />,
           history: <HistoryTab changes={changes} />,
           files: <HardwareFiles report={report} />

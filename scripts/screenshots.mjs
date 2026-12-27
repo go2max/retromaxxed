@@ -25,14 +25,7 @@ try {
 
   await page.emulateMedia({ colorScheme: 'light' })
 
-  // Copy report: the text goes to the clipboard from the main process and must not name any game.
-  await page.getByRole('button', { name: 'Copy card report' }).click()
-  await page.getByText(/^Copied\. Paste it where you're asking for help/).waitFor()
-  const clipboardText = await app.evaluate(({ clipboard }) => clipboard.readText())
-  if (!clipboardText.trim()) throw new Error('Copy report left the clipboard empty')
-  for (const title of ['Starlight Racer', 'Moonlit Garden', 'Pixel Knight']) {
-    if (clipboardText.includes(title)) throw new Error(`Copied report names a game: ${title}`)
-  }
+  // The copy report check runs after the last screenshot that shows the card header, so its "Copied" line stays out of every picture.
 
   await page.getByRole('tab', { name: 'Games' }).click()
   const search = page.getByRole('searchbox', { name: 'Search games' })
@@ -48,6 +41,29 @@ try {
   await resultLine.getByText(/extra copies, using/).waitFor()
   await page.waitForTimeout(300)
   await page.screenshot({ path: `${folder}/app-duplicates.png` })
+
+  // Artwork: the check runs on first open. The gameplay option stays off, so no picture is fetched from the internet.
+  await page.getByRole('radio', { name: 'Artwork' }).check()
+  await page.getByRole('checkbox', { name: 'Show gameplay pictures from the internet' }).waitFor()
+  // The stand-in filter shows the games whose picture is the shared cartridge drawing on the sample card.
+  await page.getByLabel('Show', { exact: true }).selectOption({ label: 'Stand-in picture' })
+  await page.locator('.art-box img').first().waitFor()
+  // Pictures load when their row is near the screen, so each row is scrolled into view, then the page goes back to the top.
+  for (const row of await page.locator('.art-rows li').all()) await row.scrollIntoViewIfNeeded()
+  // Wait until every shown picture has loaded, not just the first one.
+  await page.waitForFunction(
+    () => {
+      const images = [...document.querySelectorAll('.art-box img')]
+      return images.length >= 8 && images.every((img) => img.complete && img.naturalWidth > 0)
+    },
+    null,
+    { timeout: 15000 }
+  )
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: `${folder}/app-artwork.png` })
+  await page.getByRole('radio', { name: 'Duplicates' }).check()
+  await resultLine.getByText(/extra copies, using/).waitFor()
 
   // Setting games aside: tick, preview, cancel, preview again, set aside, check History, then undo.
   const copy = (name) => page.getByRole('checkbox', { name: `Set aside ${name}` })
@@ -86,6 +102,17 @@ try {
   await page.getByText(/^Backup finished and checked/).waitFor()
   await page.getByText('Open backup folder').waitFor()
   await page.screenshot({ path: `${folder}/app-backup.png` })
+
+  // Copy report: the text goes to the clipboard from the main process and must not name any game.
+  // This runs after the last screenshot, and the "Copied" line is waited out before Eject.
+  await page.getByRole('button', { name: 'Copy card report' }).click()
+  await page.getByText(/^Copied\. Paste it where you're asking for help/).waitFor()
+  const clipboardText = await app.evaluate(({ clipboard }) => clipboard.readText())
+  if (!clipboardText.trim()) throw new Error('Copy report left the clipboard empty')
+  for (const title of ['Starlight Racer', 'Moonlit Garden', 'Pixel Knight']) {
+    if (clipboardText.includes(title)) throw new Error(`Copied report names a game: ${title}`)
+  }
+  await page.getByText(/^Copied\. Paste it where you're asking for help/).waitFor({ state: 'detached', timeout: 10000 })
 
   // Eject: the sample card closes its report, and the main area says it's safe. The card must not reopen by itself.
   await page.getByRole('button', { name: 'Eject' }).click()

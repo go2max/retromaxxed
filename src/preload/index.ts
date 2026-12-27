@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type {
   ApplyOutcome,
+  ArtImage,
+  ArtReport,
   BackupCheck,
   BackupOutcome,
   BackupPlan,
@@ -50,6 +52,22 @@ const api = {
     ipcRenderer.on('changes:progress', listener)
     return () => {
       ipcRenderer.removeListener('changes:progress', listener)
+    }
+  },
+  /** Checks every game's picture on the card. Only one check runs at a time. Null when the card has gone. */
+  checkArtwork: (id: string): Promise<ArtReport | null> => ipcRenderer.invoke('art:check', id),
+  /** The picture the card shows for a game, or null. */
+  artImage: (id: string, gameId: string): Promise<ArtImage | null> => ipcRenderer.invoke('art:image', id, gameId),
+  /** A gameplay picture from the Libretro list, looked up from the last check. Only fetched when asked. Null on any failure. */
+  referenceImage: (id: string, gameId: string): Promise<ArtImage | null> => ipcRenderer.invoke('art:reference', id, gameId),
+  /** Opens the gameplay picture's address in the person's browser. */
+  openReference: (id: string, gameId: string): Promise<void> => ipcRenderer.invoke('art:open-reference', id, gameId),
+  /** Progress for the artwork check. Returns a function that stops listening. */
+  onArtProgress: (callback: (progress: BackupProgress) => void): (() => void) => {
+    const listener = (_event: IpcRendererEvent, progress: BackupProgress) => callback(progress)
+    ipcRenderer.on('art:progress', listener)
+    return () => {
+      ipcRenderer.removeListener('art:progress', listener)
     }
   },
   openProject: (): Promise<void> => ipcRenderer.invoke('links:project'),
