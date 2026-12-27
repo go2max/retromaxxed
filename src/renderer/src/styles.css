@@ -14,6 +14,7 @@
   --grey-0: light-dark(#c9cbd0, #4b4e56);
   --grey-1: light-dark(#aeb1b8, #63666f);
   --grey-2: light-dark(#e1e2e5, #383a41);
+  --focus-ring: light-dark(rgba(18, 115, 79, 0.28), rgba(76, 195, 138, 0.32));
   font: 14px/1.5 system-ui, sans-serif;
   background: var(--bg);
   color: var(--text);
@@ -72,7 +73,19 @@ button.link:hover { color: var(--text); }
   flex-direction: column;
   gap: 1.5rem;
   min-width: 0;
+  position: sticky;
+  top: 0;
+  align-self: start;
+  height: 100vh;
+  overflow-y: auto;
 }
+
+/* Scrollbars: thin, line-coloured, no arrows. Standard properties first; the WebKit rules are a fallback. */
+html, .side, .console-options { scrollbar-width: thin; scrollbar-color: var(--grey-0) transparent; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--grey-0); border-radius: 4px; border: 2px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-button { display: none; }
 .brand { font-weight: 600; padding: 0 0.5rem; }
 .cards h2 { margin: 0 0 0.5rem 0.5rem; }
 .cards p { color: var(--muted); padding: 0 0.5rem; }
@@ -213,9 +226,180 @@ dt { color: var(--muted); }
 dd { min-width: 0; overflow-wrap: anywhere; }
 code { font-family: ui-monospace, monospace; font-size: 12px; overflow-wrap: anywhere; }
 
+/* Games tab */
+.games { display: grid; gap: 1rem; min-width: 0; }
+.games-top { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
+.search {
+  flex: 1 1 200px;
+  min-width: 0;
+  height: 2rem;
+  font: inherit;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0 0.75rem;
+}
+.search:focus { outline: 2px solid var(--focus-ring); outline-offset: 0; border-color: var(--accent); }
+.search::placeholder { color: var(--muted); }
+/* The built-in blue clear button is hidden. Escape clears the search. */
+.search::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; display: none; }
+.segmented {
+  display: inline-flex;
+  gap: 2px;
+  min-width: 0;
+  margin: 0;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.segmented legend { padding: 0; }
+.segmented label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: calc(2rem - 6px);
+  padding: 0 0.75rem;
+  border-radius: 4px;
+  color: var(--muted);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.segmented label:hover { color: var(--text); }
+.segmented input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.segmented label:has(input:checked) { background: var(--hover); color: var(--text); font-weight: 600; }
+.segmented label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.dup-intro { max-width: 60ch; }
+
+/* One toolbar line: result on the left, controls on the right, all 2rem tall */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  min-height: 2rem;
+}
+.toolbar-main { position: relative; min-width: 0; flex: 1 1 12rem; }
+.toolbar-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem 0.75rem; margin-left: auto; }
+.result-line { line-height: 1.5; }
+.small { font-size: 12px; }
+.accent { color: var(--accent); font-weight: 500; }
+
+.prefer { display: flex; align-items: center; gap: 0.5rem; }
+.prefer label { color: var(--muted); }
+select {
+  height: 2rem;
+  font: inherit;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0 0.5rem;
+}
+
+.console-filter { display: flex; align-items: center; gap: 0.5rem 0.75rem; }
+.consoles { position: relative; }
+.consoles summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 2rem;
+  width: auto;
+  box-sizing: border-box;
+  padding: 0 0.75rem;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  list-style: none;
+  white-space: nowrap;
+}
+.consoles summary::-webkit-details-marker { display: none; }
+.consoles summary:hover { background: var(--hover); }
+/* A small chevron drawn with borders: right when closed, down when open. */
+.consoles summary::before {
+  content: '';
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin: 0 0.125rem 0.125rem 0;
+  border-right: 1.5px solid var(--muted);
+  border-bottom: 1.5px solid var(--muted);
+  transform: rotate(-45deg);
+  transition: transform 0.15s;
+}
+.consoles[open] summary::before { transform: rotate(45deg); }
+.consoles:not([open]) .console-options { display: none; }
+/* The list is a popover: it floats over the page and never pushes content down. */
+.console-options {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.375rem);
+  z-index: 10;
+  display: grid;
+  justify-items: stretch;
+  gap: 0.125rem;
+  min-width: 15rem;
+  max-height: min(50vh, 18rem);
+  overflow-y: auto;
+  padding: 0.5rem 0.75rem;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.check { display: flex; align-items: baseline; gap: 0.5rem; min-width: 0; padding: 0.125rem 0; cursor: pointer; }
+.check input { margin: 0; accent-color: var(--accent); }
+.check > span:nth-child(2) { flex: 1 1 auto; min-width: 0; }
+.count { font-variant-numeric: tabular-nums; }
+
+/* Lists: the page scrolls, so the console headings stick to the top of the main area */
+.games-list { display: grid; gap: 1.25rem; min-width: 0; }
+.console-section { min-width: 0; }
+.console-head { position: sticky; top: 0; z-index: 1; background: var(--bg); margin: 0; font-size: inherit; }
+.console-toggle {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  padding: 0.5rem 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  text-align: left;
+}
+.console-toggle:hover .row-name { text-decoration: underline; text-underline-offset: 3px; }
+.console-toggle .row-name::before {
+  content: '';
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin: 0 0.75em 0.15em 0.25em;
+  border-right: 1.5px solid var(--muted);
+  border-bottom: 1.5px solid var(--muted);
+  transform: rotate(-45deg);
+  transition: transform 0.15s;
+  vertical-align: middle;
+}
+.console-toggle[aria-expanded='true'] .row-name::before { transform: rotate(45deg); }
+.show-all { margin-top: 0.5rem; }
+
+/* Duplicates: one block per game, no title row. The suggested copy is normal text; the rest are muted. */
+.dup-group { padding: 0.75rem 0 0.25rem; min-width: 0; }
+.dup-group + .dup-group { border-top: 1px solid var(--line); margin-top: 0.5rem; }
+.copies { display: grid; gap: 0.625rem; }
+.copies li { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; min-width: 0; }
+.copy-main { min-width: 0; overflow-wrap: anywhere; }
+.copy:not(.keep) .copy-name { color: var(--muted); }
+.empty { display: grid; gap: 0.5rem; justify-items: start; }
+
 @media (max-width: 719px) {
   .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
   .side {
+    position: static;
+    height: auto;
+    overflow: visible;
     flex-direction: row;
     flex-wrap: wrap;
     align-items: center;
@@ -232,8 +416,14 @@ code { font-family: ui-monospace, monospace; font-size: 12px; overflow-wrap: any
   .nav-item { width: auto; }
   .side-foot { margin-top: 0; margin-left: auto; grid-auto-flow: column; align-items: center; padding: 0; gap: 0.75rem; }
   main { padding: 1.5rem 1rem; }
+  .toolbar-tools { flex: 1 1 100%; justify-content: flex-start; margin-left: 0; }
+  .console-options { left: 0; right: auto; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* The console heading already draws this line. */
+.console-section .rows { border-top: 0; }
+.console-section .rows li:first-child { border-top: 0; }

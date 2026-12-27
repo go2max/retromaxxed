@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { existsSync, rmSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, truncate, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, truncate, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as yauzl from 'yauzl'
@@ -81,13 +81,21 @@ async function zipOf(name: string): Promise<string> {
   return path
 }
 
-/** Every file under a folder, with its bytes, so a before and after can be compared. */
+/** Every file under a folder, with a hash of its bytes (or its size and time when big), so a before and after can be compared. */
 async function snapshot(folder: string): Promise<Map<string, string>> {
   const out = new Map<string, string>()
   for (const name of (await readdir(folder, { recursive: true })).sort()) {
     const path = join(folder, name)
-    const data = await readFile(path).catch(() => null)
-    out.set(name, data ? sha(data) : 'dir')
+    const info = await stat(path).catch(() => null)
+    if (!info) {
+      out.set(name, 'missing')
+    } else if (info.isFile() && info.size > 1024 * 1024) {
+      out.set(name, `size ${info.size} mtime ${info.mtimeMs}`)
+    } else if (info.isFile()) {
+      out.set(name, `${sha(await readFile(path))} mtime ${info.mtimeMs}`)
+    } else {
+      out.set(name, 'dir')
+    }
   }
   return out
 }
@@ -213,6 +221,7 @@ describe('the card is never changed', () => {
     await put(join(EASY(), 'gba', 'Pokemon.srm'))
     await put(join(EASY(), 'nes', 'Mario.state1'))
     const before = await snapshot(cardFolder)
+    expect(before.size).toBeGreaterThan(100)
     await createBackup(card, vault)
     expect(await snapshot(cardFolder)).toEqual(before)
   })

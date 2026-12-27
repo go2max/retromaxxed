@@ -4,10 +4,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createBackup, listBackups, planBackup } from '../core/backup'
 import { listDrives } from '../core/drives'
+import { readLibrary } from '../core/library'
 import { checkDrive } from '../core/safety'
 import { makeSampleCard } from '../core/sample'
 import { scanCard } from '../core/scan'
-import type { BackupOutcome, BackupPlan, BackupProgress, BackupSummary, CardReport, Drive } from '../core/types'
+import type { BackupOutcome, BackupPlan, BackupProgress, BackupSummary, CardReport, Drive, Library } from '../core/types'
 
 const SITE = 'https://github.com/go2max/rk3326-studio'
 const PROGRESS_GAP_MS = 100
@@ -102,6 +103,11 @@ ipcMain.handle('backup:create', async (event, id: unknown): Promise<BackupOutcom
     progress.flush()
     backupRunning = false
   }
+})
+
+ipcMain.handle('library:read', async (_event, id: unknown): Promise<Library | null> => {
+  const drive = await findDrive(id)
+  return drive ? readLibrary(drive) : null
 })
 
 ipcMain.handle('backup:open-folder', async (_event, id: unknown): Promise<void> => {

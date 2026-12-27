@@ -1,9 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { CardReport, Partition } from '../../core/types'
 import { BackupTab } from './Backup'
+import { GamesTab } from './Games'
 import { formatSize } from './format'
 import { Tabs, type TabId } from './Tabs'
 import { useBackup } from './useBackup'
+import { useGames } from './useGames'
 
 const SYSTEMS = {
   'arkos-family': 'ArkOS or one of its successors',
@@ -87,26 +89,6 @@ function Overview({ report }: { report: CardReport }) {
   )
 }
 
-function Games({ report }: { report: CardReport }) {
-  if (report.consoles.length === 0) return <p>No games found on this card.</p>
-  const total = report.consoles.reduce((sum, c) => sum + c.games, 0)
-  return (
-    <>
-      <p>
-        About {total.toLocaleString()} games across {report.consoles.length} consoles.
-      </p>
-      <ul className="rows">
-        {report.consoles.map((c) => (
-          <li key={c.folder}>
-            <span className="row-name">{c.name}</span>
-            <span className="figure">{c.games.toLocaleString()}</span>
-          </li>
-        ))}
-      </ul>
-    </>
-  )
-}
-
 function HardwareFiles({ report }: { report: CardReport }) {
   return (
     <>
@@ -155,8 +137,14 @@ function HardwareFiles({ report }: { report: CardReport }) {
 
 export function Report({ report }: { report: CardReport }) {
   const [tab, setTab] = useState<TabId>('overview')
+  // Each card and each tab starts at the top of the page.
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [tab, report.driveId])
   // Held here, not in the tab, so a backup keeps going and its result stays when the tab changes.
   const backup = useBackup(report.driveId)
+  // Same for the Games tab: its search and filters are kept here too.
+  const games = useGames(report.driveId)
   const { line, next, tone } = verdict(report)
 
   return (
@@ -182,7 +170,7 @@ export function Report({ report }: { report: CardReport }) {
         onChange={setTab}
         panels={{
           overview: <Overview report={report} />,
-          games: <Games report={report} />,
+          games: <GamesTab view={games} />,
           backup: <BackupTab view={backup} />,
           files: <HardwareFiles report={report} />
         }}

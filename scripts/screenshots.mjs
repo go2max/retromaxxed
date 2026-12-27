@@ -1,5 +1,3 @@
-// Opens the built app and takes the pictures used in the README and photobook.
-// Run with: npm run screenshots
 import { mkdir } from 'node:fs/promises'
 import { _electron as electron } from 'playwright-core'
 
@@ -10,6 +8,7 @@ await mkdir(folder, { recursive: true })
 const app = await electron.launch({ args: ['--force-device-scale-factor=2', ...args] })
 try {
   const page = await app.firstWindow()
+  page.setDefaultTimeout(8000)
   page.on('pageerror', (error) => {
     console.error(error)
     process.exitCode = 1
@@ -26,8 +25,19 @@ try {
 
   await page.emulateMedia({ colorScheme: 'light' })
   await page.getByRole('tab', { name: 'Games' }).click()
-  await page.getByRole('tabpanel').getByText('No games found on this card.', { exact: true }).or(page.getByText(/^About /)).waitFor()
+  const search = page.getByRole('searchbox', { name: 'Search games' })
+  const resultLine = page.locator('p.result-line')
+  await resultLine.getByText(/games on \d+ consoles?$/).waitFor()
+  await search.fill('Lantern')
+  await resultLine.getByText(/games? match/).waitFor()
+  await page.waitForTimeout(300) // let the disclosure arrows finish turning
   await page.screenshot({ path: `${folder}/app-games.png` })
+
+  await search.fill('')
+  await page.getByRole('radio', { name: 'Duplicates' }).check()
+  await resultLine.getByText(/extra copies, using/).waitFor()
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: `${folder}/app-duplicates.png` })
 
   await page.getByRole('tab', { name: 'Backup' }).click()
   await page.getByRole('button', { name: 'Back up now' }).click()

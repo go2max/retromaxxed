@@ -12,8 +12,11 @@ These use the built-in sample card.
 ![A card report in light mode](images/app-card-light.png)
 *What the app says about a card.*
 
-![The Games tab, listing consoles and how many games each has](images/app-games.png)
-*Games by console.*
+![Searching for a word, with results grouped under each console](images/app-games.png)
+*Search results, grouped by console.*
+
+![Copies of the same game from different regions, with one suggested to keep](images/app-duplicates.png)
+*Finding duplicates.*
 
 ![The Backup tab after a finished backup](images/app-backup.png)
 *Backing up saves and hardware files.*

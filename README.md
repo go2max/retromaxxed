@@ -18,7 +18,8 @@ RK3326 Studio aims to answer those questions and do the fiddly parts for you. Pl
 - Tells you which chip the card was made for, or says it isn't sure
 - Warns about files usually seen on clones
 - Copies your saves and hardware files to your computer in one click, and checks the copy
-- Counts your games by console
+- Searches your games, grouped by console, with a console filter
+- Shows duplicate games and suggests which copy to keep
 - Lists the card's hardware files with their fingerprints
 - Has a sample card, so you can try it without a handheld
 
