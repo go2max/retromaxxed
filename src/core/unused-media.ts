@@ -339,7 +339,7 @@ function mentionedFiles(text: string): string[] {
     .replace(/&amp;/g, '&')
   const found = new Set<string>()
   for (const source of [text, decoded]) {
-    for (const match of source.matchAll(/[^"'<>\/\\\r\n\t]{1,1000}?\.(?:png|jpe?g|gif|bmp|mp4|avi|mkv|webm|mov|m4v)(?![a-z0-9])/gi)) {
+    for (const match of source.matchAll(/[^"<>\/\\\r\n\t]{1,1000}?\.(?:png|jpe?g|gif|bmp|mp4|avi|mkv|webm|mov|m4v)(?![a-z0-9])/gi)) {
       found.add(match[0])
     }
   }
