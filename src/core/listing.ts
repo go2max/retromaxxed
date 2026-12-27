@@ -1,0 +1,343 @@
+import { readdir, readFile, stat } from 'node:fs/promises'
+import { join, posix } from 'node:path'
+import { XMLParser } from 'fast-xml-parser'
+import { allConsoles, type ConsoleInfo } from './consoles'
+import { isSaveFileName } from './saves'
+import type { Game } from './types'
+
+/** How many folder levels below a console folder are read. The console folder itself is level 0. */
+export const MAX_WALK_DEPTH = 6
+/** Folders that hold artwork, videos, manuals and emulator state, never games. Compared in lower case. */
+const SKIP_FOLDERS = new Set([
+  'images', 'videos', 'media', 'manuals', 'downloaded_images', 'savestates', 'savedata', 'ppsspp_state'
+])
+/** Cue, GDI and M3U files are read whole. Bigger ones are not trusted and hide nothing. */
+const MAX_LIST_BYTES = 1024 * 1024
+/** A game list bigger than this is treated as broken. */
+const MAX_GAMELIST_BYTES = 20 * 1024 * 1024
+/** Files are checked this many at a time, so a big folder stays quick. */
+const STAT_BATCH = 32
+
+/** One regular file inside a console folder. Only ever read, never changed. */
+interface Entry {
+  name: string
+  /** Path inside the console folder, with "/" separators, original case. */
+  rel: string
+  /** Lower-case rel, used for lookups. */
+  key: string
+  /** Lower-case folder part of rel, "" for the console folder itself. */
+  dir: string
+  /** Lower-case name without its last extension. */
+  stem: string
+  /** Lower-case name, for save-name matching. */
+  lname: string
+  /** Lower-case last extension with its dot, "" when there is none. */
+  ext: string
+  abs: string
+  size: number
+}
+
+export interface PartitionListing {
+  games: Game[]
+  /** Plain sentences about anything that couldn't be read. Not de-duplicated. */
+  notes: string[]
+}
+
+/**
+ * Lists every game in one games partition (the folder that holds console folders such as gba/ and psx/).
+ * Only reads. Throws if the partition folder itself can't be listed; callers decide what to say.
+ * `titles: false` skips reading game lists, for quick counts.
+ */
+export async function listGamesIn(root: string, options: { titles: boolean }): Promise<PartitionListing> {
+  const entries = await readdir(root, { withFileTypes: true })
+  const folderNames = new Map<string, string>()
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue
+    folderNames.set(entry.name.toLowerCase(), entry.name)
+  }
+  const games: Game[] = []
+  const notes: string[] = []
+  for (const info of allConsoles()) {
+    const folder = folderNames.get(info.folder)
+    if (!folder) continue
+    const listing = await listConsole(join(root, folder), folder, info, options)
+    games.push(...listing.games)
+    notes.push(...listing.notes)
+  }
+  games.sort((a, b) => a.consoleFolder.localeCompare(b.consoleFolder) || a.id.localeCompare(b.id))
+  return { games, notes }
+}
+
+/** Lists one console folder. `folder` is the folder's name on the card. */
+async function listConsole(
+  abs: string,
+  folder: string,
+  info: ConsoleInfo,
+  options: { titles: boolean }
+): Promise<{ games: Game[]; notes: string[] }> {
+  const notes: string[] = []
+  const unreadable = `${info.name} couldn't be read.`
+  const files: Entry[] = []
+  const walk = await walkFolder(abs, '', 0, files)
+  if (walk === 'root-unreadable') return { games: [], notes: [unreadable] }
+  if (walk === 'partly-unreadable') notes.push(unreadable)
+  const sized = await withSizes(files)
+
+  const byKey = new Map(sized.map((f) => [f.key, f]))
+  const edges = buildEdges(sized, byKey, await readReferences(sized))
+  const hidden = new Set<string>()
+  for (const f of sized) {
+    if (!edges.has(f.key)) continue
+    for (const t of closure(f, edges)) hidden.add(t.key)
+  }
+
+  const saves = new Map<string, Entry[]>()
+  for (const f of sized) {
+    if (!isSaveFileName(f.name)) continue
+    const list = saves.get(f.dir) ?? []
+    list.push(f)
+    saves.set(f.dir, list)
+  }
+
+  const titles = options.titles ? await readGameList(byKey, info, notes) : new Map<string, string>()
+
+  const games: Game[] = []
+  for (const f of sized) {
+    if (hidden.has(f.key) || isSaveFileName(f.name)) continue
+    if (!info.extensions.some((ext) => f.lname.endsWith(ext))) continue
+    let bytes = f.size
+    for (const t of closure(f, edges)) bytes += t.size
+    const dirSaves = saves.get(f.dir) ?? []
+    const hasSave = dirSaves.some(
+      (s) => s.lname.startsWith(f.stem + '.') || s.lname.startsWith(f.stem + '_')
+    )
+    games.push({
+      id: `${folder}/${f.rel}`,
+      consoleFolder: folder,
+      consoleName: info.name,
+      fileName: f.name,
+      title: titles.get(f.key) ?? stripExtension(f.name),
+      bytes,
+      hasSave
+    })
+  }
+  return { games, notes }
+}
+
+/** Reads folders below `abs`. Returns what went wrong, if anything. */
+async function walkFolder(
+  abs: string,
+  dir: string,
+  depth: number,
+  out: Entry[]
+): Promise<'ok' | 'root-unreadable' | 'partly-unreadable'> {
+  let entries
+  try {
+    entries = await readdir(join(abs, dir), { withFileTypes: true })
+  } catch {
+    return depth === 0 ? 'root-unreadable' : 'partly-unreadable'
+  }
+  let status: 'ok' | 'partly-unreadable' = 'ok'
+  for (const entry of entries) {
+    // Dot names include Mac "._" leftovers.
+    if (entry.name.startsWith('.') || entry.isSymbolicLink()) continue
+    const rel = dir ? `${dir}/${entry.name}` : entry.name
+    if (entry.isDirectory()) {
+      if (depth >= MAX_WALK_DEPTH || SKIP_FOLDERS.has(entry.name.toLowerCase())) continue
+      const child = await walkFolder(abs, rel, depth + 1, out)
+      if (child !== 'ok') status = 'partly-unreadable'
+    } else if (entry.isFile()) {
+      out.push(makeEntry(entry.name, rel, join(abs, rel)))
+    }
+  }
+  return status
+}
+
+function makeEntry(name: string, rel: string, abs: string): Entry {
+  const lname = name.toLowerCase()
+  const dot = lname.lastIndexOf('.')
+  const slash = rel.lastIndexOf('/')
+  return {
+    name,
+    rel,
+    key: rel.toLowerCase(),
+    dir: slash < 0 ? '' : rel.slice(0, slash).toLowerCase(),
+    stem: dot > 0 ? lname.slice(0, dot) : lname,
+    lname,
+    ext: dot > 0 ? lname.slice(dot) : '',
+    abs,
+    size: 0
+  }
+}
+
+/** Fills in each file's size, a batch at a time. Files that can't be stat'd are dropped. */
+async function withSizes(files: Entry[]): Promise<Entry[]> {
+  const out: Entry[] = []
+  for (let i = 0; i < files.length; i += STAT_BATCH) {
+    const batch = files.slice(i, i + STAT_BATCH)
+    const infos = await Promise.all(batch.map((f) => stat(f.abs).catch(() => null)))
+    batch.forEach((f, j) => {
+      const info = infos[j]
+      if (info?.isFile()) out.push({ ...f, size: info.size })
+    })
+  }
+  return out
+}
+
+/** Turns a reference written in a playlist or disc sheet into a lower-case path, or null if it leaves the console folder. */
+function insideKey(fromDir: string, ref: string): string | null {
+  const r = ref.trim().replace(/\\/g, '/')
+  if (!r || r.startsWith('/') || /^[a-z]:/i.test(r)) return null
+  const joined = posix.normalize(fromDir ? `${fromDir}/${r}` : r)
+  if (joined === '.' || joined === '..' || joined.startsWith('../') || joined.startsWith('/')) return null
+  return joined.toLowerCase()
+}
+
+/** Names the file references in each .m3u, .cue and .gdi. Keys are relative to the console folder. */
+async function readReferences(files: Entry[]): Promise<Map<string, string[]>> {
+  const refs = new Map<string, string[]>()
+  for (const f of files) {
+    if (f.ext !== '.m3u' && f.ext !== '.cue' && f.ext !== '.gdi') continue
+    if (f.size > MAX_LIST_BYTES) continue
+    const text = await readFile(f.abs, 'utf8').catch(() => null)
+    if (text === null) continue
+    const found: string[] = []
+    for (const line of text.split(/\r?\n/)) {
+      if (f.ext === '.m3u') {
+        const t = line.trim()
+        if (t && !t.startsWith('#')) found.push(t)
+      } else if (f.ext === '.cue') {
+        const m = /^\s*FILE\s+(?:"([^"]+)"|(\S+))/i.exec(line)
+        if (m) found.push((m[1] ?? m[2])!)
+      } else {
+        const tokens = line.match(/"[^"]*"|\S+/g) ?? []
+        if (tokens.length >= 5 && /^\d+$/.test(tokens[0]!)) found.push(tokens[4]!.replace(/^"|"$/g, ''))
+      }
+    }
+    refs.set(f.key, found)
+  }
+  return refs
+}
+
+/**
+ * "Hides" links: a file points at the files it hides. A playlist points at its discs, a cue or GDI at
+ * its tracks, a .ccd or cue at .img/.sub/.bin with the same name, and a .mdf at its .mds.
+ */
+function buildEdges(
+  files: Entry[],
+  byKey: Map<string, Entry>,
+  refs: Map<string, string[]>
+): Map<string, Entry[]> {
+  const byStem = new Map<string, Entry[]>()
+  for (const f of files) {
+    const k = `${f.dir}\u0000${f.stem}`
+    byStem.set(k, [...(byStem.get(k) ?? []), f])
+  }
+  const edges = new Map<string, Entry[]>()
+  const add = (from: Entry, to: Entry) => {
+    if (to.key === from.key) return
+    const list = edges.get(from.key) ?? []
+    if (!list.some((e) => e.key === to.key)) list.push(to)
+    edges.set(from.key, list)
+  }
+  for (const f of files) {
+    for (const ref of refs.get(f.key) ?? []) {
+      const target = insideKey(f.dir, ref)
+      const hit = target === null ? undefined : byKey.get(target)
+      if (hit) add(f, hit)
+    }
+    const siblings = byStem.get(`${f.dir}\u0000${f.stem}`) ?? []
+    if (f.ext === '.cue' || f.ext === '.gdi' || f.ext === '.ccd') {
+      for (const s of siblings) if (s !== f && ['.img', '.sub', '.bin'].includes(s.ext)) add(f, s)
+    }
+    if (f.ext === '.mdf') {
+      for (const s of siblings) if (s.ext === '.mds') add(f, s)
+    }
+  }
+  return edges
+}
+
+/** Every file a file hides, directly or through other hidden files. */
+function closure(start: Entry, edges: Map<string, Entry[]>): Entry[] {
+  const seen = new Set<string>([start.key])
+  const out: Entry[] = []
+  const queue: Entry[] = [start]
+  while (queue.length > 0) {
+    const current = queue.pop()!
+    for (const next of edges.get(current.key) ?? []) {
+      if (seen.has(next.key)) continue
+      seen.add(next.key)
+      out.push(next)
+      queue.push(next)
+    }
+  }
+  return out
+}
+
+/** Titles from the console's gamelist.xml, keyed by lower-case path. Missing is quiet; broken adds a note. */
+async function readGameList(
+  byKey: Map<string, Entry>,
+  info: ConsoleInfo,
+  notes: string[]
+): Promise<Map<string, string>> {
+  const list = byKey.get('gamelist.xml')
+  if (!list) return new Map()
+  const titles = await parseGameList(list)
+  if (titles === null) {
+    notes.push(`The game list for ${info.name} couldn't be read, so file names are shown.`)
+    return new Map()
+  }
+  return titles
+}
+
+const xml = new XMLParser({
+  ignoreAttributes: true,
+  parseTagValue: false,
+  trimValues: true,
+  // Only the standard entities (&amp; and friends) are decoded. Entities declared in the file are refused below.
+  processEntities: true,
+  htmlEntities: false
+})
+
+async function parseGameList(list: Entry): Promise<Map<string, string> | null> {
+  if (list.size > MAX_GAMELIST_BYTES) return null
+  const text = await readFile(list.abs, 'utf8').catch(() => null)
+  if (text === null || /<!ENTITY/i.test(text)) return null
+  let parsed: unknown
+  try {
+    parsed = xml.parse(text)
+  } catch {
+    return null
+  }
+  const root = asRecord(parsed)
+  const games = asRecord(root?.gameList ?? root?.gamelist)
+  if (!games) return null
+  const titles = new Map<string, string>()
+  for (const item of toArray(games.game)) {
+    const game = asRecord(item)
+    if (!game || typeof game.path !== 'string' || typeof game.name !== 'string') continue
+    const name = game.name.trim()
+    if (!name) continue
+    const key = insideKey('', game.path.trim().replace(/^\.\//, ''))
+    if (key === null || titles.has(key)) continue
+    titles.set(key, name)
+  }
+  return titles
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null
+}
+
+function toArray(value: unknown): unknown[] {
+  if (value === undefined) return []
+  return Array.isArray(value) ? value : [value]
+}
+
+/** The file name without its last extension, as shown when there's no game list title. */
+export function stripExtension(name: string): string {
+  const dot = name.lastIndexOf('.')
+  return dot > 0 ? name.slice(0, dot) : name
+}

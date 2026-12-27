@@ -1,0 +1,104 @@
+import type { ConsoleSection, Game, SearchResult } from './types'
+
+/**
+ * Lower case, no accents, punctuation and symbols as spaces, single spaces.
+ * "Pokémon: Red!" becomes "pokemon red". Shared with the duplicate finder.
+ */
+export function normaliseText(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/\p{M}+/gu, '')
+    .toLowerCase()
+    .replace(/[\p{P}\p{S}]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+interface Searchable {
+  title: string
+  file: string
+}
+
+/** Normalised strings per game. Games are objects, so a WeakMap lets them be dropped with the list. */
+const cache = new WeakMap<Game, Searchable>()
+
+function searchable(game: Game): Searchable {
+  let found = cache.get(game)
+  if (!found) {
+    const dot = game.fileName.lastIndexOf('.')
+    found = {
+      title: normaliseText(game.title),
+      // The extension is left out, so typing "zip" finds nothing.
+      file: normaliseText(dot > 0 ? game.fileName.slice(0, dot) : game.fileName)
+    }
+    cache.set(game, found)
+  }
+  return found
+}
+
+/** 0 for an exact title, 1 for a title that starts with the text, 2 for anything else. */
+function rank(game: Searchable, text: string): number {
+  if (!text) return 2
+  if (game.title === text) return 0
+  if (game.title.startsWith(text)) return 1
+  return 2
+}
+
+/**
+ * Finds games whose title or file name has every typed word, in any order.
+ * An empty `consoles` list means all of them. Used by the window, so no Node features here.
+ */
+export function searchGames(games: Game[], query: { text: string; consoles: string[] }): SearchResult {
+  const text = normaliseText(query.text)
+  const words = text ? text.split(' ') : []
+  const onlyConsoles = query.consoles.length > 0 ? new Set(query.consoles) : null
+
+  const countsMap = new Map<string, { folder: string; name: string; games: number }>()
+  const sections = new Map<string, { folder: string; name: string; ranked: { game: Game; rank: number }[] }>()
+  let total = 0
+
+  for (const game of games) {
+    const s = searchable(game)
+    const matches = words.every((w) => s.title.includes(w) || s.file.includes(w))
+
+    const count = countsMap.get(game.consoleFolder) ?? { folder: game.consoleFolder, name: game.consoleName, games: 0 }
+    countsMap.set(game.consoleFolder, count)
+    if (!matches) continue
+    count.games++
+
+    if (onlyConsoles && !onlyConsoles.has(game.consoleFolder)) continue
+    total++
+    const section = sections.get(game.consoleFolder) ?? {
+      folder: game.consoleFolder,
+      name: game.consoleName,
+      ranked: []
+    }
+    section.ranked.push({ game, rank: rank(s, text) })
+    sections.set(game.consoleFolder, section)
+  }
+
+  const ordered = [...sections.values()]
+    .map((section) => {
+      section.ranked.sort(
+        (a, b) =>
+          a.rank - b.rank ||
+          compareNatural(a.game.title, b.game.title) ||
+          compareNatural(a.game.fileName, b.game.fileName)
+      )
+      const list: ConsoleSection = { folder: section.folder, name: section.name, games: section.ranked.map((r) => r.game) }
+      return { list, matches: section.ranked.length }
+    })
+    .sort((a, b) => b.matches - a.matches || a.list.name.localeCompare(b.list.name))
+    .map((entry) => entry.list)
+
+  return {
+    sections: ordered,
+    total,
+    countsByConsole: [...countsMap.values()].sort((a, b) => b.games - a.games || a.name.localeCompare(b.name))
+  }
+}
+
+/** Numbers compare by value, so "Game 2" comes before "Game 10". */
+export function compareNatural(a: string, b: string): number {
+  return a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' })
+}

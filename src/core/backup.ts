@@ -7,7 +7,7 @@ import { once } from 'node:events'
 import { pipeline } from 'node:stream/promises'
 import * as yauzl from 'yauzl'
 import * as yazl from 'yazl'
-import consoleNames from '../../data/consoles.json'
+import { consoleName } from './consoles'
 import { findBootPartition, gamesPartitions } from './scan'
 import { isSaveFileName } from './saves'
 import type {
@@ -62,7 +62,7 @@ export async function planBackup(drive: Drive): Promise<BackupPlan> {
   for (const save of collected.saves) {
     const entry = byConsole.get(save.console) ?? {
       folder: save.console,
-      name: (consoleNames as Record<string, string>)[save.console] ?? save.console,
+      name: consoleName(save.console),
       files: 0
     }
     entry.files++
@@ -232,7 +232,6 @@ async function collect(drive: Drive): Promise<Collected> {
   }
 
   const saves: Collected['saves'] = []
-  const consoles = consoleNames as Record<string, string>
   for (const partition of gamesPartitions(drive)) {
     const root = partition.mountPath!
     const label = partition.label!
@@ -240,13 +239,13 @@ async function collect(drive: Drive): Promise<Collected> {
       missed.push(`saves/${label}`)
       return null
     })
+    // Every top-level folder counts, known console or not. Only symbolic links and leftovers are skipped.
     for (const entry of top ?? []) {
-      const key = entry.name.toLowerCase()
-      if (!entry.isDirectory() || !Object.hasOwn(consoles, key)) continue
+      if (!entry.isDirectory() || skipTopFolder(entry.name)) continue
       const files = await walk(join(root, entry.name), ['saves', label, entry.name], missed)
       for (const file of files) {
         if (!isSavePath(file.parts.slice(2))) continue
-        saves.push({ abs: file.abs, zipPath: file.parts.join('/'), console: key })
+        saves.push({ abs: file.abs, zipPath: file.parts.join('/'), console: entry.name })
       }
     }
   }
@@ -279,6 +278,12 @@ async function walk(
 
 function skipName(name: string): boolean {
   return name.startsWith('._') || name === '.DS_Store' || name === 'System Volume Information'
+}
+
+/** Top-level folders that are never save folders: Windows system folders and anything hidden. */
+function skipTopFolder(name: string): boolean {
+  const lower = name.toLowerCase()
+  return name.startsWith('.') || lower === 'system volume information' || lower === '$recycle.bin'
 }
 
 /** `parts` is the path inside the console folder, starting with the console folder's own name. */

@@ -71,7 +71,7 @@ Screenshots of the app and photos of people's handhelds live in the [photobook](
 
 ## Our ground rules
 
-- **No games or BIOS files.** We don't host them, link to them or help find them. Bring your own.
+- **No pirated games or BIOS files.** We don't host them, link to them or help find them. Bring your own. Homebrew games shared by the people who made them are welcome.
 - **Back up before changing anything**, and show people what will change first.
 - **Say "I don't know"** rather than guess about someone's hardware.
 - **Credit the community.** This builds on years of work by the people behind ArkOS, dArkOS, its forks, arkos4clone, EmulationStation, RetroArch and the Handhelds Wiki.

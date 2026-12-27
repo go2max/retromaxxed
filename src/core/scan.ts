@@ -1,18 +1,13 @@
 import { createHash } from 'node:crypto'
 import { readdir, readFile, stat } from 'node:fs/promises'
-import { extname, join } from 'node:path'
-import consoleNames from '../../data/consoles.json'
+import { join } from 'node:path'
 import { readDtb } from './dtb'
-import { isSaveFileName } from './saves'
+import { listGamesIn } from './listing'
 import { dtbsNamedInBootIni, findCloneHint, identifyChip, identifySystem } from './identify'
 import type { CardReport, ConsoleSummary, Drive, DtbFile, Partition } from './types'
 
 const BOOT_LABELS = new Set(['BOOT', 'EMUELEC'])
 const GAMES_LABELS = new Set(['EASYROMS', 'EEROMS'])
-/** Files that live beside games but aren't games. */
-const NOT_GAMES = new Set([
-  '.xml', '.txt', '.cfg', '.png', '.jpg', '.jpeg', '.mp4', '.bak', '.old', '.m3u', '.cue', '.sub'
-])
 /** Real DTB files are well under 1 MB. This stops a strange file from filling memory. */
 const MAX_DTB_BYTES = 4 * 1024 * 1024
 
@@ -114,23 +109,20 @@ export async function scanBoot(folder: string): Promise<{ dtbs: DtbFile[]; hasBo
   return { dtbs, hasBootIni: iniName !== undefined }
 }
 
+/** Counts games per known console in a games partition. Same rules as readLibrary, without reading titles. */
 export async function scanGames(folder: string): Promise<ConsoleSummary[]> {
-  const names = consoleNames as Record<string, string>
-  const found: ConsoleSummary[] = []
-  for (const entry of await readdir(folder, { withFileTypes: true })) {
-    const key = entry.name.toLowerCase()
-    if (!entry.isDirectory() || key.startsWith('$') || !Object.hasOwn(names, key)) continue
-    const summary: ConsoleSummary = { folder: entry.name, name: names[key]!, games: 0, bytes: 0 }
-    const files = await readdir(join(folder, entry.name), { withFileTypes: true }).catch(() => [])
-    for (const file of files) {
-      if (!file.isFile() || file.name.startsWith('.') || NOT_GAMES.has(extname(file.name).toLowerCase())) continue
-      if (isSaveFileName(file.name)) continue
-      const info = await stat(join(folder, entry.name, file.name)).catch(() => null)
-      if (!info) continue
-      summary.games++
-      summary.bytes += info.size
+  const { games } = await listGamesIn(folder, { titles: false })
+  const byFolder = new Map<string, ConsoleSummary>()
+  for (const game of games) {
+    const summary = byFolder.get(game.consoleFolder) ?? {
+      folder: game.consoleFolder,
+      name: game.consoleName,
+      games: 0,
+      bytes: 0
     }
-    if (summary.games > 0) found.push(summary)
+    summary.games++
+    summary.bytes += game.bytes
+    byFolder.set(game.consoleFolder, summary)
   }
-  return found.sort((a, b) => b.games - a.games || a.name.localeCompare(b.name))
+  return [...byFolder.values()].sort((a, b) => b.games - a.games || a.name.localeCompare(b.name))
 }

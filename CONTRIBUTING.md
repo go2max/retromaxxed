@@ -118,7 +118,7 @@ npm run screenshots
 
 The app is built with Electron, React and TypeScript. [This page](docs/decisions/001-electron.md) explains why, and what's in each folder.
 
-**An easy first change:** add a missing console to [`data/consoles.json`](data/consoles.json). It's a list of folder names and the names people know them by.
+**An easy first change:** add a missing console to [`data/consoles.json`](data/consoles.json). Each entry has the folder name, the name people know it by, and its game file types.
 
 ## Be kind
 

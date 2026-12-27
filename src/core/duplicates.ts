@@ -1,0 +1,179 @@
+import rulesData from '../../data/duplicate-rules.json'
+import { consoleInfo } from './consoles'
+import { compareNatural, normaliseText } from './search'
+import type { DuplicateGroup, Game } from './types'
+
+interface Rules {
+  regionOrder: string[]
+  regionCodes: Record<string, string>
+  ignorableRegionCodes: string[]
+  languages: string[]
+}
+
+const rules = rulesData as Rules
+
+/** Region names a person can put first, in the default order. */
+export const REGIONS: string[] = [...rules.regionOrder]
+
+const REGION_BY_LOWER = new Map(rules.regionOrder.map((r) => [r.toLowerCase(), r]))
+const LANGUAGES = new Set(rules.languages.map((l) => l.toLowerCase()))
+/** Matches (...) and [...] tags, in the order they appear. */
+const TAG = /\(([^()]*)\)|\[([^[\]]*)\]/g
+
+/** A tag that doesn't make a copy different. "region" is the readable name when it names one. */
+type Tag =
+  | { kind: 'ignore'; region: string | null; revision: number | null; verified: boolean }
+  | { kind: 'key'; text: string }
+
+/** Works out what one tag means. Anything unclear is a "key" tag, so it keeps copies apart. */
+function classify(whole: string, inner: string | undefined, square: string | undefined): Tag {
+  const content = (inner ?? square ?? '').trim()
+  // Brackets stay in the text, so (Disc 1) and [Disc 1] are different.
+  const key: Tag = { kind: 'key', text: whole.toLowerCase().replace(/\s+/g, ' ').trim() }
+  if (square !== undefined) {
+    // [!] is a verified good dump. Any other square tag, such as [b] or [T+Eng], is a difference.
+    return content === '!' ? { kind: 'ignore', region: null, revision: null, verified: true } : key
+  }
+  if (content === '') return key
+
+  const items = content.split(',').map((i) => i.trim())
+  if (items.every((i) => REGION_BY_LOWER.has(i.toLowerCase()))) {
+    return { kind: 'ignore', region: REGION_BY_LOWER.get(items[0]!.toLowerCase())!, revision: null, verified: false }
+  }
+  if (items.length === 1 && isRegionCode(items[0]!)) {
+    const code = items[0]!.toUpperCase()
+    return { kind: 'ignore', region: rules.regionCodes[code[0]!] ?? null, revision: null, verified: false }
+  }
+  if (items.every((i) => LANGUAGES.has(i.toLowerCase()))) {
+    return { kind: 'ignore', region: null, revision: null, verified: false }
+  }
+  const revision = /^(?:rev|v)\s*([0-9]+(?:\.[0-9]+)?|[a-z])$/i.exec(content)
+  if (revision) {
+    const value = revision[1]!
+    const number = /^[a-z]$/i.test(value) ? value.toUpperCase().charCodeAt(0) - 64 : Number(value)
+    return { kind: 'ignore', region: null, revision: number, verified: false }
+  }
+  return key
+}
+
+function isRegionCode(text: string): boolean {
+  const letters = text.toUpperCase()
+  if (!/^[A-Z]{1,3}$/.test(letters)) return false
+  const allowed = new Set(rules.ignorableRegionCodes)
+  return [...letters].every((c) => allowed.has(c)) && new Set(letters).size === letters.length
+}
+
+/** The parts of a file name that decide which copies match. */
+interface Parsed {
+  /** The title with tags removed, ", The" moved to the front, in the case it was written. */
+  title: string
+  /** Normalised title, the first part of the group key. */
+  titleKey: string
+  tags: Tag[]
+}
+
+/** Strips the extension, a leading stock number and the tags from a file name, and reads the tags. */
+function parse(game: Game): Parsed {
+  const info = consoleInfo(game.consoleFolder)
+  let base = game.fileName
+  const lower = base.toLowerCase()
+  const known = info?.extensions.find((e) => lower.endsWith(e))
+  if (known) {
+    base = base.slice(0, base.length - known.length)
+  } else {
+    base = base.replace(/\.[A-Za-z0-9]{1,5}$/, '')
+  }
+
+  const tags: Tag[] = []
+  const rest = base.replace(TAG, (whole, inner: string | undefined, square: string | undefined) => {
+    tags.push(classify(whole, inner, square))
+    return ' '
+  })
+  // A stock number such as "001 - " or "0123." is dropped only when a title is left.
+  const cleaned = rest.trim()
+  const withoutStock = cleaned.replace(/^\d+ - /, '').replace(/^\d{3,4}\.\s*/, '').trim()
+  const titled = (withoutStock || cleaned).replace(/\s+/g, ' ')
+  const moved = titled.replace(/^(.+),\s*The$/i, 'The $1')
+  return { title: moved, titleKey: normaliseText(moved), tags }
+}
+
+/** Region and revision for choosing which copy to keep. */
+function traits(tags: Tag[]): { region: string | null; revision: number; verified: boolean } {
+  let region: string | null = null
+  let revision = 0
+  let verified = false
+  for (const tag of tags) {
+    if (tag.kind !== 'ignore') continue
+    if (region === null && tag.region) region = tag.region
+    if (tag.revision !== null && revision === 0) revision = tag.revision
+    if (tag.verified) verified = true
+  }
+  return { region, revision, verified }
+}
+
+/**
+ * Finds likely copies by name, within each console. Consoles marked arcade and "ports" are skipped.
+ * Used by the window, so no Node features here.
+ */
+export function findDuplicates(games: Game[], preferredRegion?: string): DuplicateGroup[] {
+  const preferred = preferredRegion?.trim().toLowerCase() || null
+  const buckets = new Map<string, { game: Game; title: string; region: string | null; revision: number; verified: boolean }[]>()
+
+  for (const game of games) {
+    const info = consoleInfo(game.consoleFolder)
+    if (info?.arcade || game.consoleFolder.toLowerCase() === 'ports') continue
+    const parsed = parse(game)
+    if (parsed.titleKey === '') continue
+    const found = traits(parsed.tags)
+    // Other tags make a copy different. Sorting them keeps the key the same whatever order they came in.
+    const differences = parsed.tags
+      .flatMap((t) => (t.kind === 'key' ? [t.text] : []))
+      .sort()
+    const key = [game.consoleFolder.toLowerCase(), parsed.titleKey, ...differences].join('\u0000')
+    const bucket = buckets.get(key) ?? []
+    bucket.push({ game, title: parsed.title, ...found })
+    buckets.set(key, bucket)
+  }
+
+  const groups: DuplicateGroup[] = []
+  for (const bucket of buckets.values()) {
+    if (bucket.length < 2) continue
+    const scored = bucket.map((c) => ({
+      ...c,
+      preferred: preferred !== null && c.region !== null && c.region.toLowerCase() === preferred,
+      regionRank: c.region === null ? Infinity : orderOf(c.region)
+    }))
+    scored.sort(
+      (a, b) =>
+        Number(b.game.hasSave) - Number(a.game.hasSave) ||
+        Number(b.preferred) - Number(a.preferred) ||
+        rankOf(a.regionRank) - rankOf(b.regionRank) ||
+        b.revision - a.revision ||
+        Number(b.verified) - Number(a.verified) ||
+        compareNatural(a.game.fileName, b.game.fileName)
+    )
+    const keep = scored[0]!
+    const others = scored.slice(1).sort((a, b) => compareNatural(a.game.fileName, b.game.fileName))
+    groups.push({
+      consoleFolder: keep.game.consoleFolder,
+      consoleName: keep.game.consoleName,
+      title: keep.title,
+      copies: [keep, ...others].map((c) => ({ game: c.game, region: c.region, suggestedKeep: c === keep }))
+    })
+  }
+
+  return groups.sort(
+    (a, b) => compareNatural(a.consoleName, b.consoleName) || compareNatural(a.title, b.title)
+  )
+}
+
+/** Position in the default region order. Unknown regions come last. */
+function orderOf(region: string): number {
+  const at = rules.regionOrder.indexOf(region)
+  return at < 0 ? Infinity : at
+}
+
+/** Infinity sorts last, and Infinity - Infinity is NaN, so compare explicitly. */
+function rankOf(value: number): number {
+  return Number.isFinite(value) ? value : Number.MAX_SAFE_INTEGER
+}

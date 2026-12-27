@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, truncate, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Drive } from './types'
 
@@ -33,6 +33,51 @@ const SAMPLE_GAMES: Record<string, number> = {
   gba: 42, snes: 38, nes: 31, genesis: 24, gb: 19, psx: 12, gbc: 11, n64: 6, ports: 5
 }
 
+/**
+ * Invented titles that replace the last few "Sample game N" files of a console, so search and
+ * duplicate finding have something to show. The count per console does not change.
+ * Groups: Starlight Racer (gba, with a save on the Europe copy), Moonlit Garden (nes),
+ * Iron Harbour (genesis, and gb as a different game with the same title), Pixel Knight (gb),
+ * Crimson Tide Tactics (snes, a hack that is not a duplicate), Glass Orchard (psx, two discs).
+ */
+const NAMED_GAMES: Record<string, string[]> = {
+  gba: ['Starlight Racer (USA).zip', 'Starlight Racer (Europe).zip', 'Copper Lagoon (USA).zip', 'Lantern Keeper (USA).zip'],
+  nes: ['Moonlit Garden (Japan).zip', 'Moonlit Garden (USA) (Rev 1).zip', 'Lantern Quest (USA).zip'],
+  snes: ['Crimson Tide Tactics (USA).zip', 'Crimson Tide Tactics (USA) (Hack).zip', 'Lantern Road (Japan).zip'],
+  genesis: ['Iron Harbour (USA, Europe).zip', 'Iron Harbour (Europe).zip', 'Lantern Tide (USA).zip'],
+  gb: ['Iron Harbour (USA).zip', 'Pixel Knight (Japan).zip', 'Pixel Knight (USA).zip'],
+  psx: ['Glass Orchard (Disc 1).zip', 'Glass Orchard (Disc 2).zip']
+}
+
+/**
+ * Apparent size of each console's sample games, in total. The files are sparse (truncate), so they
+ * take almost no disk. The grand total stays under 200 MB, so it is safe on Windows and macOS too.
+ */
+const SAMPLE_TOTAL_BYTES: Record<string, number> = {
+  gb: 128 * 1024,
+  nes: 256 * 1024,
+  snes: 1_572_864,
+  gba: 12 * 1024 * 1024,
+  n64: 12 * 1024 * 1024,
+  psx: 72 * 1024 * 1024,
+  genesis: 6 * 1024 * 1024,
+  gbc: 1024 * 1024,
+  ports: 5 * 1024
+}
+
+/** Bytes for each game file of a console: its total split evenly. */
+export function sampleFileBytes(system: string, count: number): number {
+  return Math.floor((SAMPLE_TOTAL_BYTES[system] ?? 0) / count)
+}
+
+/** The file name for game number `index` (1-based) of a console with `count` games. Ports are scripts, so they end in .sh. */
+function sampleGameName(system: string, index: number, count: number): string {
+  const named = NAMED_GAMES[system] ?? []
+  const first = count - named.length + 1
+  const ext = system === 'ports' ? '.sh' : '.zip'
+  return index >= first ? named[index - first]! : `Sample game ${index}${ext}`
+}
+
 /** A few small saves so the demo backup has something in it. Each is 11 bytes of text. */
 export const SAMPLE_SAVES: { folder: string; name: string }[] = [
   { folder: 'gba', name: 'Sample game 1.srm' },
@@ -46,7 +91,8 @@ export const SAMPLE_SAVES: { folder: string; name: string }[] = [
   { folder: 'psx', name: 'Sample game 1.srm' },
   { folder: 'psx', name: 'Sample game 1.state1' },
   { folder: 'n64', name: 'Sample game 1.eep' },
-  { folder: 'n64', name: 'Sample game 1.fla' }
+  { folder: 'n64', name: 'Sample game 1.fla' },
+  { folder: 'gba', name: 'Starlight Racer (Europe).srm' }
 ]
 const SAMPLE_SAVE_TEXT = 'sample save'
 
@@ -65,8 +111,14 @@ export async function makeSampleCard(folder: string): Promise<Drive> {
   )
   for (const [system, count] of Object.entries(SAMPLE_GAMES)) {
     await mkdir(join(games, system), { recursive: true })
+    const size = sampleFileBytes(system, count)
+    // Sparse: the apparent size is set, but no game data is written and nothing reads the bytes.
     await Promise.all(
-      Array.from({ length: count }, (_, i) => writeFile(join(games, system, `Sample game ${i + 1}.zip`), ''))
+      Array.from({ length: count }, async (_, i) => {
+        const path = join(games, system, sampleGameName(system, i + 1, count))
+        await writeFile(path, '')
+        await truncate(path, size)
+      })
     )
   }
   for (const save of SAMPLE_SAVES) {

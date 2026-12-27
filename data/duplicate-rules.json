@@ -1,0 +1,19 @@
+{
+  "$comment": "Rules for finding likely duplicate copies. 'regionOrder' is the default order for choosing which copy to keep, and the order REGIONS is exported in. 'regionCodes' maps the one-letter codes used in file names such as (U) and (UE). 'ignorableRegionCodes' are the letters that may be combined into a code such as (JU). 'languages' are two-letter language lists such as (En,Fr,De). A tag not listed here, such as (Beta), (Disc 1) or [b], makes a copy different, so it is not grouped with other copies. Add a name here rather than in code.",
+  "regionOrder": [
+    "USA", "World", "Europe", "Japan",
+    "Asia", "Australia", "Brazil", "Canada", "China", "France", "Germany", "Hong Kong", "Italy",
+    "Korea", "Netherlands", "Russia", "Spain", "Sweden", "Taiwan", "UK"
+  ],
+  "regionCodes": {
+    "U": "USA",
+    "W": "World",
+    "E": "Europe",
+    "J": "Japan"
+  },
+  "ignorableRegionCodes": ["U", "W", "E", "J"],
+  "languages": [
+    "En", "Fr", "De", "Es", "It", "Nl", "Pt", "Sv", "No", "Da", "Fi", "Ja", "Ko", "Zh", "Ru", "Pl",
+    "Ca", "El", "Hu", "Cs", "Tr", "Ar", "He", "Th", "Sk", "Ro", "Hr", "Sl", "Bg", "Uk"
+  ]
+}

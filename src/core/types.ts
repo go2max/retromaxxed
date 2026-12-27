@@ -95,3 +95,42 @@ export interface BackupSummary {
   created: string
   complete: boolean
 }
+
+/** One game as a person would count it: a disc game with many files is one entry. */
+export interface Game {
+  /** Path from the games partition, with "/" on every computer. Unique on the card. */
+  id: string
+  consoleFolder: string
+  consoleName: string
+  fileName: string
+  /** From gamelist.xml when it has one, otherwise the file name without its extension. */
+  title: string
+  bytes: number
+  hasSave: boolean
+}
+
+export interface Library {
+  games: Game[]
+  notes: string[]
+}
+
+export interface ConsoleSection {
+  folder: string
+  name: string
+  games: Game[]
+}
+
+export interface SearchResult {
+  /** Only consoles with a match, most matches first. */
+  sections: ConsoleSection[]
+  total: number
+  /** Matches per console before the console filter is applied, for showing counts beside each choice. */
+  countsByConsole: { folder: string; name: string; games: number }[]
+}
+
+export interface DuplicateGroup {
+  consoleFolder: string
+  consoleName: string
+  title: string
+  copies: { game: Game; region: string | null; suggestedKeep: boolean }[]
+}

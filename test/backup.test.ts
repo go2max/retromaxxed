@@ -359,7 +359,7 @@ describe('planBackup', () => {
     expect(plan.saves.files).toBe(2 + sampleFiles)
     expect(plan.saves.bytes).toBe(6 + sampleFiles * 'sample save'.length)
     expect(plan.saves.byConsole).toEqual([
-      { folder: 'gba', name: 'Game Boy Advance', files: 2 + 4 },
+      { folder: 'gba', name: 'Game Boy Advance', files: 2 + SAMPLE_SAVES.filter((s) => s.folder === 'gba').length },
       { folder: 'n64', name: 'Nintendo 64', files: 2 },
       { folder: 'psx', name: 'PlayStation', files: 3 },
       { folder: 'snes', name: 'Super Nintendo', files: 3 }
