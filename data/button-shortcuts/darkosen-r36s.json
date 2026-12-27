@@ -1,0 +1,41 @@
+{
+  "id": "darkosen-r36s",
+  "firmware": "dArkOSen (R36S)",
+  "forHandhelds": "R36S handhelds running dArkOSen (English).",
+  "hotkey": "Hotkey = Fn or R3 (press the right stick).",
+  "tested": false,
+  "sources": [
+    {
+      "id": "darkosen-hotkeys",
+      "title": "dArkOSen R36S wiki: Hotkeys page",
+      "url": "github.com/djparentDDC/dArkOSen-R36S/wiki/Hotkeys",
+      "checked": "2026-12-27"
+    }
+  ],
+  "shortcuts": [
+    { "group": "System", "action": "Brightness up", "keys": "Hotkey + D-pad Up", "source": "darkosen-hotkeys" },
+    { "group": "System", "action": "Brightness down", "keys": "Hotkey + D-pad Down", "source": "darkosen-hotkeys" },
+    { "group": "System", "action": "Gamma up", "keys": "Hotkey + D-pad Right", "source": "darkosen-hotkeys" },
+    { "group": "System", "action": "Gamma down", "keys": "Hotkey + D-pad Left", "source": "darkosen-hotkeys" },
+    { "group": "System", "action": "Volume up", "keys": "Hotkey + R1", "source": "darkosen-hotkeys" },
+    { "group": "System", "action": "Volume down", "keys": "Hotkey + L1", "source": "darkosen-hotkeys" },
+    { "group": "System", "action": "Mute", "keys": "Hotkey + L3", "source": "darkosen-hotkeys" },
+    { "group": "System", "action": "Safe shut down", "keys": "Hotkey + Power", "source": "darkosen-hotkeys" },
+    { "group": "In game", "action": "Open the RetroArch menu", "keys": "Function or Select, held 2 seconds", "source": "darkosen-hotkeys" },
+    { "group": "In game", "action": "Quit RetroArch", "keys": "Start + Select", "source": "darkosen-hotkeys" },
+    { "group": "In game", "action": "Pause", "keys": "Select + R3", "source": "darkosen-hotkeys" },
+    { "group": "In game", "action": "Reset core", "keys": "Select + R2", "source": "darkosen-hotkeys" },
+    { "group": "In game", "action": "Save state", "keys": "Select + B", "source": "darkosen-hotkeys" },
+    { "group": "In game", "action": "Load state", "keys": "Select + A", "source": "darkosen-hotkeys" },
+    { "group": "In game", "action": "Previous save state", "keys": "Select + Y", "source": "darkosen-hotkeys" },
+    { "group": "In game", "action": "Next save state", "keys": "Select + X", "source": "darkosen-hotkeys" },
+    { "group": "In game", "action": "Screenshot", "keys": "Select + L3", "source": "darkosen-hotkeys" },
+    { "group": "Speed", "action": "Fast forward", "keys": "Select + D-pad Right (hold Select + D-pad Down)", "source": "darkosen-hotkeys" },
+    { "group": "Speed", "action": "Rewind", "keys": "Select + D-pad Left", "source": "darkosen-hotkeys" },
+    { "group": "Speed", "action": "Frame advance", "keys": "Select + D-pad Up", "source": "darkosen-hotkeys" }
+  ],
+  "notes": [
+    "The wiki says the system keys are the same on every R36S, including the R36H.",
+    "Quit, pause and the in-game keys are for RetroArch."
+  ]
+}

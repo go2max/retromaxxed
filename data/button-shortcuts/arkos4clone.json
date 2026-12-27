@@ -1,0 +1,30 @@
+{
+  "id": "arkos4clone",
+  "firmware": "ArkOS (ArkOS4Clone)",
+  "forHandhelds": "R36S-style handhelds and clones running ArkOS4Clone. Models with a Function (Fn) button use Fn as the hotkey. Models without one use Select.",
+  "hotkey": "Hotkey = Fn on models with a Function button, Select on the others.",
+  "tested": false,
+  "sources": [
+    {
+      "id": "arkos-wiki",
+      "title": "ArkOS4Clone wiki: Home page, sections 6.1 and 6.4",
+      "url": "github.com/lcdyk0517/arkos4clone/wiki",
+      "checked": "2026-12-27"
+    }
+  ],
+  "shortcuts": [
+    { "group": "System", "action": "Volume up or down", "keys": "Hotkey + D-pad Left or Right", "source": "arkos-wiki" },
+    { "group": "System", "action": "Brightness up or down", "keys": "Hotkey + D-pad Up or Down", "source": "arkos-wiki" },
+    { "group": "In game", "action": "Open the RetroArch menu", "keys": "Hotkey + X", "source": "arkos-wiki" },
+    { "group": "In game", "action": "Save state", "keys": "Hotkey + R2", "source": "arkos-wiki" },
+    { "group": "In game", "action": "Load state", "keys": "Hotkey + L2", "source": "arkos-wiki" },
+    { "group": "In game", "action": "Quit game", "keys": "Not listed on this page. Check in a game.", "source": "arkos-wiki" },
+    { "group": "In game", "action": "Show FPS", "keys": "Hotkey + Y", "source": "arkos-wiki" },
+    { "group": "Speed", "action": "Fast forward", "keys": "Hotkey + R1", "source": "arkos-wiki" },
+    { "group": "Speed", "action": "Rewind", "keys": "Not listed on this page. Check in a game.", "source": "arkos-wiki" }
+  ],
+  "notes": [
+    "The wiki gives these for RetroArch. Other emulators may differ.",
+    "The Function button is the hotkey only on models that have one."
+  ]
+}
