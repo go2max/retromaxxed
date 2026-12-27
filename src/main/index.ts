@@ -16,6 +16,7 @@ import { reportText } from '../core/report-text'
 import { checkDrive } from '../core/safety'
 import { makeSampleCard } from '../core/sample'
 import { scanCard, withGamesPartition } from '../core/scan'
+import { runSelfCheckIfRequested } from './self-check'
 import { registerTools } from './tools'
 import type {
   ApplyOutcome,
@@ -728,6 +729,7 @@ function createWindow(): void {
 }
 
 void app.whenReady().then(() => {
+  if (runSelfCheckIfRequested()) return
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
