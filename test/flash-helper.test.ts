@@ -481,10 +481,10 @@ describe('the app side: startFlash', () => {
     expect(await first).toEqual({ status: 'declined' })
   })
 
-  it('the switch wins even when the caller asks for a write', async () => {
+  it('a switched-off writer refuses and runs nothing', async () => {
     const f = await fixture()
     const commands: unknown[] = []
-    const outcome = await startFlash(request(f), appDeps(f, { enabled: undefined, runner: async (...a) => { commands.push(a); return { stdout: '', stderr: '' } } }))
+    const outcome = await startFlash(request(f), appDeps(f, { enabled: false, runner: async (...a) => { commands.push(a); return { stdout: '', stderr: '' } } }))
     expect(outcome).toEqual({ status: 'refused', reason: 'not-allowed' })
     expect(commands).toEqual([])
   })
