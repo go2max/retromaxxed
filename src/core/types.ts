@@ -68,3 +68,30 @@ export interface CardReport {
   notes: string[]
   isSample: boolean
 }
+
+export interface BackupPlan {
+  /** Start-up and hardware files from the BOOT partition. */
+  boot: { files: number; bytes: number }
+  saves: { files: number; bytes: number; byConsole: { folder: string; name: string; files: number }[] }
+  notes: string[]
+}
+
+export interface BackupProgress {
+  done: number
+  total: number
+}
+
+export type BackupOutcome =
+  | { status: 'complete'; name: string; files: number; bytes: number }
+  /** Some files could not be read. What could be read is kept, and the file name says "incomplete". */
+  | { status: 'incomplete'; name: string; files: number; bytes: number; missed: string[] }
+  | { status: 'nothing' }
+  | { status: 'failed'; reason: 'card-removed' | 'disk-full' | 'unsafe-folder' | 'other' }
+
+export interface BackupSummary {
+  name: string
+  bytes: number
+  /** ISO 8601. */
+  created: string
+  complete: boolean
+}

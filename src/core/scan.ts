@@ -3,13 +3,15 @@ import { readdir, readFile, stat } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import consoleNames from '../../data/consoles.json'
 import { readDtb } from './dtb'
+import { isSaveFileName } from './saves'
 import { dtbsNamedInBootIni, findCloneHint, identifyChip, identifySystem } from './identify'
-import type { CardReport, ConsoleSummary, Drive, DtbFile } from './types'
+import type { CardReport, ConsoleSummary, Drive, DtbFile, Partition } from './types'
 
+const BOOT_LABELS = new Set(['BOOT', 'EMUELEC'])
 const GAMES_LABELS = new Set(['EASYROMS', 'EEROMS'])
 /** Files that live beside games but aren't games. */
 const NOT_GAMES = new Set([
-  '.srm', '.sav', '.state', '.auto', '.xml', '.txt', '.cfg', '.png', '.jpg', '.jpeg', '.mp4', '.bak', '.old', '.m3u', '.cue', '.sub'
+  '.xml', '.txt', '.cfg', '.png', '.jpg', '.jpeg', '.mp4', '.bak', '.old', '.m3u', '.cue', '.sub'
 ])
 /** Real DTB files are well under 1 MB. This stops a strange file from filling memory. */
 const MAX_DTB_BYTES = 4 * 1024 * 1024
@@ -17,12 +19,8 @@ const MAX_DTB_BYTES = 4 * 1024 * 1024
 /** Looks at a card and describes it. Only ever reads. */
 export async function scanCard(drive: Drive, isSample = false): Promise<CardReport> {
   const notes: string[] = []
-  const labelled = (names: Set<string>) =>
-    drive.partitions.find((p) => p.mountPath && names.has((p.label ?? '').toUpperCase()))
-
-  const boot =
-    labelled(new Set(['BOOT', 'EMUELEC'])) ?? (await findMountedWith(drive, (names) => names.some(isDtb)))
-  const games = labelled(GAMES_LABELS)
+  const boot = await findBootPartition(drive)
+  const games = gamesPartitions(drive)[0]
 
   let dtbs: DtbFile[] = []
   let hasBootIni = false
@@ -59,6 +57,19 @@ export async function scanCard(drive: Drive, isSample = false): Promise<CardRepo
     notes,
     isSample
   }
+}
+
+/** The start-up partition: one labelled BOOT or EMUELEC, else the first mounted partition holding a .dtb file. Shared with backup. */
+export async function findBootPartition(drive: Drive): Promise<Partition | undefined> {
+  const labelled = drive.partitions.find(
+    (p) => p.mountPath && BOOT_LABELS.has((p.label ?? '').toUpperCase())
+  )
+  return labelled ?? (await findMountedWith(drive, (names) => names.some(isDtb)))
+}
+
+/** Mounted partitions labelled EASYROMS or EEROMS. Shared with backup. */
+export function gamesPartitions(drive: Drive): Partition[] {
+  return drive.partitions.filter((p) => p.mountPath && GAMES_LABELS.has((p.label ?? '').toUpperCase()))
 }
 
 async function findMountedWith(drive: Drive, test: (names: string[]) => boolean) {
@@ -113,7 +124,7 @@ export async function scanGames(folder: string): Promise<ConsoleSummary[]> {
     const files = await readdir(join(folder, entry.name), { withFileTypes: true }).catch(() => [])
     for (const file of files) {
       if (!file.isFile() || file.name.startsWith('.') || NOT_GAMES.has(extname(file.name).toLowerCase())) continue
-      if (/\.state\d*$/i.test(file.name)) continue
+      if (isSaveFileName(file.name)) continue
       const info = await stat(join(folder, entry.name, file.name)).catch(() => null)
       if (!info) continue
       summary.games++

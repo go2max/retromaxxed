@@ -83,3 +83,22 @@ describe('dtbsNamedInBootIni', () => {
     expect([...dtbsNamedInBootIni('# load a.dtb\r\nload mmc 1:1 ${x} B-linux.dtb\r\n')]).toEqual(['b-linux.dtb'])
   })
 })
+
+describe('game counts and save files', () => {
+  it('does not count save files as games', async () => {
+    const nds = join(folder, 'EASYROMS', 'nes')
+    await writeFile(join(nds, 'Mario.dsv'), '')
+    await writeFile(join(nds, 'Mario.mcr'), '')
+    await writeFile(join(nds, 'Mario.rtc'), '')
+    const report = await scanCard(card)
+    expect(report.consoles.find((c) => c.folder === 'nes')!.games).toBe(31)
+  })
+
+  it('does not count savestates of any type as games', async () => {
+    const gba = join(folder, 'EASYROMS', 'gba')
+    await writeFile(join(gba, 'Zelda.dss'), '')
+    await writeFile(join(gba, 'Zelda.state3'), '')
+    await writeFile(join(gba, 'Zelda.hi'), '')
+    expect((await scanCard(card)).consoles.find((c) => c.folder === 'gba')!.games).toBe(42)
+  })
+})

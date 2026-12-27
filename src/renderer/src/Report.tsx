@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import type { CardReport, Partition } from '../../core/types'
+import { BackupTab } from './Backup'
 import { formatSize } from './format'
 import { Tabs, type TabId } from './Tabs'
+import { useBackup } from './useBackup'
 
 const SYSTEMS = {
   'arkos-family': 'ArkOS or one of its successors',
@@ -153,6 +155,8 @@ function HardwareFiles({ report }: { report: CardReport }) {
 
 export function Report({ report }: { report: CardReport }) {
   const [tab, setTab] = useState<TabId>('overview')
+  // Held here, not in the tab, so a backup keeps going and its result stays when the tab changes.
+  const backup = useBackup(report.driveId)
   const { line, next, tone } = verdict(report)
 
   return (
@@ -179,6 +183,7 @@ export function Report({ report }: { report: CardReport }) {
         panels={{
           overview: <Overview report={report} />,
           games: <Games report={report} />,
+          backup: <BackupTab view={backup} />,
           files: <HardwareFiles report={report} />
         }}
       />

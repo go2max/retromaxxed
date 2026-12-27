@@ -1,0 +1,11 @@
+{
+  "$comment": "Save, memory-card and savestate file types, matched against the lower-case file name. 'extensions' match the end of the name. 'patterns' are regular expressions. Add a type here rather than in code.",
+  "extensions": [
+    ".srm", ".sav", ".state", ".state.auto",
+    ".dsv", ".dss",
+    ".eep", ".sra", ".fla", ".mpk",
+    ".mcr", ".mcd",
+    ".rtc", ".nv", ".hi"
+  ],
+  "patterns": ["\\.state\\d+$", "\\.state.*\\.png$"]
+}

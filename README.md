@@ -10,13 +10,14 @@ RK3326 Studio aims to answer those questions and do the fiddly parts for you. Pl
 
 > [!IMPORTANT]
 > **This is a very early version, and there is nothing to download yet.**
-> Today the app can look at a card and tell you what's on it. It never changes anything. The rest of the plan is written up as [open issues](https://github.com/go2max/rk3326-studio/issues) that anyone can pick up.
+> Today the app can look at a card, tell you what's on it, and back up your saves. It never changes the card. The rest of the plan is written up as [open issues](https://github.com/go2max/rk3326-studio/issues) that anyone can pick up.
 
 ## What works today
 
 - Opens your SD card by itself when you plug it in
 - Tells you which chip the card was made for, or says it isn't sure
 - Warns about files usually seen on clones
+- Copies your saves and hardware files to your computer in one click, and checks the copy
 - Counts your games by console
 - Lists the card's hardware files with their fingerprints
 - Has a sample card, so you can try it without a handheld

@@ -33,6 +33,23 @@ const SAMPLE_GAMES: Record<string, number> = {
   gba: 42, snes: 38, nes: 31, genesis: 24, gb: 19, psx: 12, gbc: 11, n64: 6, ports: 5
 }
 
+/** A few small saves so the demo backup has something in it. Each is 11 bytes of text. */
+export const SAMPLE_SAVES: { folder: string; name: string }[] = [
+  { folder: 'gba', name: 'Sample game 1.srm' },
+  { folder: 'gba', name: 'Sample game 1.state' },
+  { folder: 'gba', name: 'Sample game 1.state1' },
+  { folder: 'gba', name: 'Sample game 1.state1.png' },
+  { folder: 'snes', name: 'Sample game 1.srm' },
+  { folder: 'snes', name: 'Sample game 1.state' },
+  { folder: 'snes', name: 'Sample game 1.state.auto' },
+  { folder: 'psx', name: 'Sample game 1.mcr' },
+  { folder: 'psx', name: 'Sample game 1.srm' },
+  { folder: 'psx', name: 'Sample game 1.state1' },
+  { folder: 'n64', name: 'Sample game 1.eep' },
+  { folder: 'n64', name: 'Sample game 1.fla' }
+]
+const SAMPLE_SAVE_TEXT = 'sample save'
+
 /** Creates a pretend card in a folder, so anyone can try the app without a handheld. The "games" are empty files. */
 export async function makeSampleCard(folder: string): Promise<Drive> {
   const boot = join(folder, 'BOOT')
@@ -51,6 +68,9 @@ export async function makeSampleCard(folder: string): Promise<Drive> {
     await Promise.all(
       Array.from({ length: count }, (_, i) => writeFile(join(games, system, `Sample game ${i + 1}.zip`), ''))
     )
+  }
+  for (const save of SAMPLE_SAVES) {
+    await writeFile(join(games, save.folder, save.name), SAMPLE_SAVE_TEXT)
   }
   return {
     id: 'sample',

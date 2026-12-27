@@ -28,6 +28,12 @@ try {
   await page.getByRole('tab', { name: 'Games' }).click()
   await page.getByRole('tabpanel').getByText('No games found on this card.', { exact: true }).or(page.getByText(/^About /)).waitFor()
   await page.screenshot({ path: `${folder}/app-games.png` })
+
+  await page.getByRole('tab', { name: 'Backup' }).click()
+  await page.getByRole('button', { name: 'Back up now' }).click()
+  await page.getByText(/^Backup finished and checked/).waitFor()
+  await page.getByText('Open backup folder').waitFor()
+  await page.screenshot({ path: `${folder}/app-backup.png` })
 } finally {
   await app.close()
 }

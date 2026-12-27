@@ -15,6 +15,9 @@ These use the built-in sample card.
 ![The Games tab, listing consoles and how many games each has](images/app-games.png)
 *Games by console.*
 
+![The Backup tab after a finished backup](images/app-backup.png)
+*Backing up saves and hardware files.*
+
 ![The same report in dark mode](images/app-card-dark.png)
 *The same card in dark mode. The app follows your computer's setting.*
 
