@@ -238,3 +238,16 @@ describe('applying', () => {
     expect(Date.now() - started).toBeLessThan(60_000)
   }, 120_000)
 })
+
+describe('awkward titles', () => {
+  it('keeps 007 when tidying, and still removes list numbers', () => {
+    expect(tidyTitle('007 - Nightfire (USA)')).toBe('007 - Nightfire')
+    expect(tidyTitle('012 - Alpha (USA)')).toBe('Alpha')
+    expect(tidyTitle('1942')).toBe('1942')
+  })
+
+  it('reads a list that holds an impossible character code', () => {
+    const list = readList('<gameList><game><path>./a.nes</path><name>A &#99999999; &#xFFFFFFF; &#x27;B</name></game></gameList>')
+    expect(list?.entries[0]?.children[1]?.value).toBe("A &#99999999; &#xFFFFFFF; 'B")
+  })
+})

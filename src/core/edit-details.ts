@@ -183,7 +183,8 @@ function optionalText(value: unknown): string | false {
 // ---- Titles ----
 
 const REGION_TAG = /\s*\((?:USA|US|Europe|EU|Japan|JP|World|Asia|Korea|China|Taiwan|Brazil|Australia|Canada|Germany|France|Spain|Italy|Sweden|Netherlands|UK|En|Fr|De|Es|It|Ja|Ko|Zh|Pt|Ru)(?:[,\s][^()]*)?\)\s*$/i
-const LEADING_NUMBER = /^\d{1,3}\s*[-.)]\s+/
+/** "007 - " is kept: it is part of the James Bond titles. */
+const LEADING_NUMBER = /^(?!007\b)\d{1,3}\s*[-.)]\s+/
 
 /**
  * A tidier version of a shown title: a leading number with a separator ("001 - ", "12. ") and trailing region tags
@@ -353,10 +354,15 @@ function decodeValue(raw: string): string {
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, h: string) => String.fromCodePoint(parseInt(h, 16)))
-    .replace(/&#(\d+);/g, (_, d: string) => String.fromCodePoint(parseInt(d, 10)))
+    .replace(/&#x([0-9a-fA-F]+);/g, (whole, h: string) => characterOf(parseInt(h, 16)) ?? whole)
+    .replace(/&#(\d+);/g, (whole, d: string) => characterOf(parseInt(d, 10)) ?? whole)
     .replace(/&amp;/g, '&')
     .trim()
+}
+
+/** The character for a code, or null when there is no such character, so one bad code can't stop a list from loading. */
+function characterOf(code: number): string | null {
+  return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : null
 }
 
 function escapeValue(value: string): string {
