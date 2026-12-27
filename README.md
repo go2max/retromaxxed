@@ -24,6 +24,7 @@ RK3326 Studio aims to answer those questions and do the fiddly parts for you. Pl
 - Lists the card's hardware files with their fingerprints
 - Finds games with no picture, or a stand-in one such as a cartridge drawing, and can show the real gameplay beside it
 - Shows the logs this computer can open, one at a time or all at once, explains common problems and suggests fixes
+- Adds, switches off and removes Game Genie, GameShark, Action Replay and Code Breaker codes
 - Ejects the card safely
 - Copies a short card report you can paste when asking for help, with no game names or personal details
 - Has a sample card, so you can try it without a handheld
@@ -80,7 +81,7 @@ Screenshots of the app and photos of people's handhelds live in the [photobook](
 - **No pirated games or BIOS files.** We don't host them, link to them or help find them. Bring your own. Homebrew games shared by the people who made them are welcome.
 - **Back up before changing anything**, and show people what will change first.
 - **Say "I don't know"** rather than guess about someone's hardware.
-- **Credit the community.** This builds on years of work by the people behind ArkOS, dArkOS, its forks, arkos4clone, EmulationStation, RetroArch, the Libretro thumbnail collection and the Handhelds Wiki.
+- **Credit the community.** This builds on years of work by the people behind ArkOS, dArkOS, its forks, arkos4clone, EmulationStation, RetroArch, the Libretro thumbnail and cheat code collections and the Handhelds Wiki.
 
 ## Who runs this
 

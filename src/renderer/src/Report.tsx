@@ -9,6 +9,7 @@ import { Tabs, type TabId } from './Tabs'
 import { useBackup } from './useBackup'
 import { useCardActions } from './useCardActions'
 import { useChanges } from './useChanges'
+import { useCheats } from './useCheats'
 import { useArtwork } from './useArtwork'
 import { useChecks } from './useChecks'
 import { useGames } from './useGames'
@@ -241,6 +242,8 @@ export function Report({ report, onEjected }: { report: CardReport; onEjected: (
   const cardActions = useCardActions(report.driveId, onEjected)
   // Logs: the choices, search and opened logs are kept here too, so switching tabs doesn't read the card again.
   const logs = useLogs(report.driveId)
+  // Cheats: the open game and its unsaved codes are kept here, so switching tabs keeps them.
+  const cheats = useCheats(report.driveId)
   const { line, next, tone } = verdict(report)
 
   const holdsSystem = report.layout === 'system-and-games' || report.layout === 'system-only'
@@ -330,6 +333,7 @@ export function Report({ report, onEjected }: { report: CardReport; onEjected: (
               view={games}
               artwork={artwork}
               changes={changes}
+              cheats={cheats}
               onOpenBackup={showBackup}
               onShowHistory={showHistory}
             />

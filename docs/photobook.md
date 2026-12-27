@@ -20,6 +20,8 @@ These use the built-in sample card.
 ![Games that share the same stand-in cartridge picture](images/app-artwork.png)
 
 ![Problems found in the handheld's logs, with things to try](images/app-logs.png)
+
+![Cheat codes for one game, with one switched off](images/app-cheats.png)
 *Finding duplicates.*
 
 ![A preview listing the files that will move, with Set aside and Cancel buttons](images/app-preview.png)

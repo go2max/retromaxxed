@@ -1,7 +1,11 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import type { CodeCheck } from '../core/cheats'
 import type {
   ApplyOutcome,
   ArtImage,
+  CheatCode,
+  CheatSaveOutcome,
+  GameCheats,
   ArtReport,
   BackupCheck,
   BackupOutcome,
@@ -18,6 +22,12 @@ import type {
   LogReport,
   UndoOutcome
 } from '../core/types'
+
+/** One public cheat list as read: its codes, and how many codes use a type this app can't add. */
+export interface CheatListResult {
+  codes: CheatCode[]
+  unsupported: number
+}
 
 /** What "Open a log file" gives back: the log, null when cancelled, or a problem when the file can't be read as text. */
 export type OpenLogResult = LogFile | { problem: 'unreadable' } | null
@@ -81,6 +91,18 @@ const api = {
   openLog: (): Promise<OpenLogResult> => ipcRenderer.invoke('logs:open'),
   /** Copies the logs with these ids, with names and personal details removed where they can be spotted. */
   copyLogs: (id: string, logIds: string[]): Promise<boolean> => ipcRenderer.invoke('logs:copy', id, logIds),
+  /** A game's cheat file on the card, and the public lists for the game. Null when the game isn't on the card or can't use cheats. */
+  readCheats: (id: string, gameId: string): Promise<GameCheats | null> => ipcRenderer.invoke('cheats:read', id, gameId),
+  /** Reads one public list from the Libretro collection, by its place in the game's lists. Only when asked. Null on any failure. */
+  cheatList: (id: string, gameId: string, index: number): Promise<CheatListResult | null> =>
+    ipcRenderer.invoke('cheats:list', id, gameId, index),
+  /** Tidies a typed code for a console, or gives the plain problem with it. */
+  checkCheat: (consoleFolder: string, typed: string): Promise<CodeCheck> => ipcRenderer.invoke('cheats:check', consoleFolder, typed),
+  /** Writes the game's cheat file with these codes. `version` is the one from the last read. Nothing is written until this is called. */
+  saveCheats: (id: string, gameId: string, codes: CheatCode[], version: string | null): Promise<CheatSaveOutcome> =>
+    ipcRenderer.invoke('cheats:save', id, gameId, codes, version),
+  /** The console folders that have cheat lists. */
+  cheatFolders: (): Promise<string[]> => ipcRenderer.invoke('cheats:folders'),
   openProject: (): Promise<void> => ipcRenderer.invoke('links:project'),
   reportDevice: (): Promise<void> => ipcRenderer.invoke('links:report-device')
 }

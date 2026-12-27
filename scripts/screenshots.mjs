@@ -36,6 +36,28 @@ try {
   await page.waitForTimeout(300) // let the disclosure arrows finish turning
   await page.screenshot({ path: `${folder}/app-games.png` })
 
+  // Cheats: the sample SNES game, two made-up codes typed, a third added, one switched off, then saved to the sample card.
+  // Nothing is fetched from the internet here: the public lists load only when "Show codes" is pressed.
+  await page.getByRole('button', { name: /^Cheats for Lantern Road/ }).click()
+  await page.getByRole('heading', { name: /^Cheats for Lantern Road/ }).waitFor()
+  const addCheat = async (what, code) => {
+    await page.getByLabel('What it does', { exact: true }).fill(what)
+    await page.getByLabel('Code', { exact: true }).fill(code)
+    await page.getByRole('button', { name: 'Add', exact: true }).click()
+    await page.getByRole('checkbox', { name: `Turn on ${what}` }).waitFor()
+  }
+  await addCheat('Infinite lives', '7E0DBE03')
+  await addCheat('Extra energy', '7E0DBF09')
+  await addCheat('Big jump', 'c29b-ef0f')
+  await page.getByRole('checkbox', { name: 'Turn on Big jump' }).uncheck()
+  await page.getByRole('button', { name: 'Save to card' }).click()
+  await page.getByText('Saved to cheats/snes/Lantern Road (Japan).cht.').waitFor()
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: `${folder}/app-cheats.png` })
+  await page.getByRole('button', { name: 'Back to games' }).click()
+  await page.getByRole('button', { name: /^Cheats for Lantern Road/ }).waitFor()
+
   await search.fill('')
   await page.getByRole('radio', { name: 'Duplicates' }).check()
   await resultLine.getByText(/extra copies, using/).waitFor()

@@ -2,6 +2,8 @@ import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, type Key
 import { findDuplicates, REGIONS } from '../../core/duplicates'
 import { searchGames } from '../../core/search'
 import type { DuplicateGroup, Game, Library } from '../../core/types'
+import { CheatsScreen } from './Cheats'
+import type { CheatsTarget, CheatsView } from './useCheats'
 import { ConsoleFilter, ConsoleHeading, LibraryNotes, plural, ROW_LIMIT } from './ListParts'
 import { formatSize } from './format'
 import { ArtworkTab } from './Artwork'
@@ -41,16 +43,21 @@ interface GamesTabProps {
   view: GamesView
   artwork: ArtworkView
   changes: ChangesView
+  cheats: CheatsView
   onOpenBackup: () => void
   onShowHistory: (changeId: string | null) => void
 }
 
-export function GamesTab({ driveId, view, artwork, changes, onOpenBackup, onShowHistory }: GamesTabProps) {
+export function GamesTab({ driveId, view, artwork, changes, cheats, onOpenBackup, onShowHistory }: GamesTabProps) {
   const { ensureLoaded, library, mode, text, setText, setMode } = view
   const searchRef = useRef<HTMLInputElement>(null)
   const rootRef = useRef<HTMLDivElement>(null)
   const wasPreview = useRef(false)
+  const wasCheats = useRef(false)
+  // The game whose Cheats link was used, and the page position, so going back returns to the same place.
+  const cheatsFrom = useRef<{ gameId: string; scrollY: number } | null>(null)
   const radioName = useId()
+  const cheatsOpen = cheats.target !== null
 
   useEffect(() => {
     ensureLoaded()
@@ -66,10 +73,31 @@ export function GamesTab({ driveId, view, artwork, changes, onOpenBackup, onShow
     }
   }, [changes.screen])
 
+  // Going back from a game's cheats puts the page back where it was, and focus on that game's Cheats link.
+  useEffect(() => {
+    if (cheatsOpen) {
+      wasCheats.current = true
+      return
+    }
+    if (!wasCheats.current) return
+    wasCheats.current = false
+    const from = cheatsFrom.current
+    cheatsFrom.current = null
+    if (from) window.scrollTo(0, from.scrollY)
+    const links = [...(rootRef.current?.querySelectorAll<HTMLElement>('[data-cheats]') ?? [])]
+    ;(links.find((el) => el.dataset.cheats === from?.gameId) ?? rootRef.current)?.focus()
+  }, [cheatsOpen])
+
   // A new list starts at the top of the page.
   useEffect(() => {
     window.scrollTo(0, 0)
   }, [mode])
+
+  const openCheats = (game: Game) => {
+    cheatsFrom.current = { gameId: game.id, scrollY: window.scrollY }
+    const target: CheatsTarget = { gameId: game.id, title: game.title, consoleFolder: game.consoleFolder, consoleName: game.consoleName }
+    cheats.open(target)
+  }
 
   // Ctrl+F (Cmd+F on Mac) searches games while this tab is open. The tab only mounts while it is open.
   useEffect(() => {
@@ -100,6 +128,14 @@ export function GamesTab({ driveId, view, artwork, changes, onOpenBackup, onShow
           onOpenBackup={onOpenBackup}
           onShowHistory={onShowHistory}
         />
+      </div>
+    )
+  }
+
+  if (cheats.target) {
+    return (
+      <div className="games" ref={rootRef} tabIndex={-1}>
+        <CheatsScreen cheats={cheats} onBack={cheats.close} onOpenBackup={onOpenBackup} />
       </div>
     )
   }
@@ -162,7 +198,7 @@ export function GamesTab({ driveId, view, artwork, changes, onOpenBackup, onShow
       ) : mode === 'artwork' ? (
         <ArtworkTab driveId={driveId} view={view} art={artwork} library={library.value} />
       ) : (
-        <Listing library={library.value} view={view} changes={changes} />
+        <Listing library={library.value} view={view} changes={changes} cheats={cheats} onCheats={openCheats} />
       )}
 
       {showBar && (
@@ -182,7 +218,19 @@ export function GamesTab({ driveId, view, artwork, changes, onOpenBackup, onShow
   )
 }
 
-function Listing({ library, view, changes }: { library: Library; view: GamesView; changes: ChangesView }) {
+function Listing({
+  library,
+  view,
+  changes,
+  cheats,
+  onCheats
+}: {
+  library: Library
+  view: GamesView
+  changes: ChangesView
+  cheats: CheatsView
+  onCheats: (game: Game) => void
+}) {
   const { mode, text, consoles, region, setConsoles, setRegion, clearFilters } = view
   const deferredText = useDeferredValue(text)
   const filtering = deferredText.trim() !== '' || consoles.length > 0
@@ -320,7 +368,7 @@ function Listing({ library, view, changes }: { library: Library; view: GamesView
             {clear}
           </div>
         ) : (
-          <AllGames sections={result.sections} view={view} filtering={filtering} />
+          <AllGames sections={result.sections} view={view} filtering={filtering} cheats={cheats} onCheats={onCheats} />
         )
       ) : groups.length === 0 ? (
         <p>No extra copies found.</p>
@@ -341,11 +389,15 @@ function Listing({ library, view, changes }: { library: Library; view: GamesView
 function AllGames({
   sections,
   view,
-  filtering
+  filtering,
+  cheats,
+  onCheats
 }: {
   sections: { folder: string; name: string; games: Game[] }[]
   view: GamesView
   filtering: boolean
+  cheats: CheatsView
+  onCheats: (game: Game) => void
 }) {
   return (
     <div className="games-list">
@@ -378,7 +430,20 @@ function AllGames({
                           </span>
                         )}
                       </div>
-                      {game.hasSave && <span className="muted figure">Has a save</span>}
+                      <span className="row-side">
+                        {game.hasSave && <span className="muted figure">Has a save</span>}
+                        {cheats.supports(game.consoleFolder) && (
+                          <button
+                            type="button"
+                            className="link small"
+                            data-cheats={game.id}
+                            aria-label={`Cheats for ${game.title}`}
+                            onClick={() => onCheats(game)}
+                          >
+                            Cheats
+                          </button>
+                        )}
+                      </span>
                     </li>
                   )
                 })}

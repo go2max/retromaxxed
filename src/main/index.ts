@@ -4,6 +4,9 @@ import { release, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checkBackup, createBackup, listBackups, planBackup } from '../core/backup'
 import { checkArtwork, openArtReader, type ArtReader } from '../core/artwork'
+import { allConsoles } from '../core/consoles'
+import { checkCode, parseCheatsDetailed, readGameCheats, saveGameCheats } from '../core/cheats'
+import { hasCheatIndex } from '../core/cheat-index'
 import { applyPlan, listChanges, planArchive, undoChange } from '../core/changes'
 import { listDrives } from '../core/drives'
 import { ejectDrive } from '../core/eject'
@@ -16,6 +19,9 @@ import { scanCard, withGamesPartition } from '../core/scan'
 import type {
   ApplyOutcome,
   ArtImage,
+  CheatCode,
+  CheatSaveOutcome,
+  GameCheats,
   ArtReference,
   ArtReport,
   BackupCheck,
@@ -38,9 +44,13 @@ const SITE = 'https://github.com/go2max/rk3326-studio'
 // Gameplay pictures come only from this folder of the Libretro collection.
 const ART_HOST = 'raw.githubusercontent.com'
 const ART_PATH = '/libretro-thumbnails/'
-const ART_FETCH_MS = 15_000
 const ART_MAX_BYTES = 3 * 1024 * 1024
 const ART_CACHE_MAX = 200
+// Cheat lists come only from the Libretro database folder on the same host. Their size and time limits match the art.
+const CHEAT_PATH = '/libretro/libretro-database/'
+const CHEAT_MAX_BYTES = 1024 * 1024
+const CHEAT_CACHE_MAX = 50
+const PUBLIC_FETCH_MS = 15_000
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
 const PROGRESS_GAP_MS = 100
 const MAX_GAME_IDS = 5000
@@ -168,21 +178,32 @@ function limiter(max: number) {
 
 const artImageLimit = limiter(4)
 const artReferenceLimit = limiter(4)
+const cheatListLimit = limiter(2)
+/** Cheat lists already read, newest last, keyed by address. Only the parsed codes are kept. */
+const cheatListCache = new Map<string, { codes: CheatCode[]; unsupported: number }>()
 
-/** The address is used only if it is https on the Libretro folder of raw.githubusercontent.com, with no login details. */
-function referenceAddress(value: string): URL | null {
+/** The address is used only if it is https on the given folder of raw.githubusercontent.com, with no login details. */
+function publicAddress(value: string, folder: string): URL | null {
   try {
     const url = new URL(value)
     const ok =
       url.protocol === 'https:' &&
       url.hostname === ART_HOST &&
-      url.pathname.startsWith(ART_PATH) &&
+      url.pathname.startsWith(folder) &&
       url.username === '' &&
       url.password === ''
     return ok ? url : null
   } catch {
     return null
   }
+}
+
+function referenceAddress(value: string): URL | null {
+  return publicAddress(value, ART_PATH)
+}
+
+function cheatAddress(value: string): URL | null {
+  return publicAddress(value, CHEAT_PATH)
 }
 
 function referenceFor(driveId: string, gameId: string): ArtReference | null {
@@ -195,16 +216,16 @@ function pictureType(bytes: Uint8Array): ArtImage['type'] | null {
   return null
 }
 
-/** Fetches one gameplay picture with no cookies or login, and stops at the size limit. Any failure gives null. */
-async function fetchReference(url: URL): Promise<ArtImage | null> {
+/** Fetches one public file with no cookies or login, and stops at `maxBytes`. Any failure gives null. Shared by art and cheats. */
+async function fetchPublic(url: URL, maxBytes: number): Promise<Uint8Array | null> {
   const response = await net.fetch(url.href, {
     redirect: 'error',
     credentials: 'omit',
-    signal: AbortSignal.timeout(ART_FETCH_MS)
+    signal: AbortSignal.timeout(PUBLIC_FETCH_MS)
   })
   if (!response.ok || !response.body) return null
   const declared = Number(response.headers.get('content-length'))
-  if (Number.isFinite(declared) && declared > ART_MAX_BYTES) {
+  if (Number.isFinite(declared) && declared > maxBytes) {
     await response.body.cancel()
     return null
   }
@@ -215,7 +236,7 @@ async function fetchReference(url: URL): Promise<ArtImage | null> {
     const { done, value } = await reader.read()
     if (done) break
     total += value.byteLength
-    if (total > ART_MAX_BYTES) {
+    if (total > maxBytes) {
       await reader.cancel()
       return null
     }
@@ -227,8 +248,33 @@ async function fetchReference(url: URL): Promise<ArtImage | null> {
     data.set(chunk, at)
     at += chunk.byteLength
   }
+  return data
+}
+
+/** Fetches one gameplay picture. Any failure, or a file that isn't a picture, gives null. */
+async function fetchReference(url: URL): Promise<ArtImage | null> {
+  const data = await fetchPublic(url, ART_MAX_BYTES)
+  if (!data) return null
   const type = pictureType(data)
   return type ? { type, data } : null
+}
+
+/** Reads one public cheat list. Null when it can't be fetched or isn't a cheat file. Cached by address. */
+async function fetchCheatList(url: URL): Promise<{ codes: CheatCode[]; unsupported: number } | null> {
+  const key = url.href
+  const cached = cheatListCache.get(key)
+  if (cached) {
+    cheatListCache.delete(key)
+    cheatListCache.set(key, cached)
+    return cached
+  }
+  const data = await cheatListLimit(() => fetchPublic(url, CHEAT_MAX_BYTES))
+  if (!data) return null
+  const parsed = parseCheatsDetailed(new TextDecoder('utf-8').decode(data))
+  if (!parsed) return null
+  cheatListCache.set(key, parsed)
+  if (cheatListCache.size > CHEAT_CACHE_MAX) cheatListCache.delete(cheatListCache.keys().next().value!)
+  return parsed
 }
 
 function computerName(): string {
@@ -589,6 +635,50 @@ ipcMain.handle('art:open-reference', async (_event, id: unknown, gameId: unknown
   const reference = drive && referenceFor(drive.id, gameId)
   const url = reference && referenceAddress(reference.url)
   if (url) await shell.openExternal(url.href)
+})
+
+// Cheats. The window names a card and a game. Lists are worked out again here, and only https addresses in the Libretro folder are read.
+ipcMain.handle('cheats:read', async (_event, id: unknown, gameId: unknown): Promise<GameCheats | null> => {
+  if (typeof gameId !== 'string') return null
+  const drive = await findDrive(id)
+  return drive ? readGameCheats(drive, gameId) : null
+})
+
+ipcMain.handle('cheats:list', async (_event, id: unknown, gameId: unknown, index: unknown) => {
+  if (typeof gameId !== 'string' || typeof index !== 'number' || !Number.isInteger(index) || index < 0) return null
+  try {
+    const drive = await findDrive(id)
+    if (!drive) return null
+    const cheats = await readGameCheats(drive, gameId)
+    const ref = cheats?.lists[index]
+    const url = ref && cheatAddress(ref.url)
+    return url ? await fetchCheatList(url) : null
+  } catch {
+    return null
+  }
+})
+
+ipcMain.handle('cheats:check', (_event, consoleFolder: unknown, typed: unknown) =>
+  checkCode(typeof consoleFolder === 'string' ? consoleFolder : '', typeof typed === 'string' ? typed : '')
+)
+
+ipcMain.handle('cheats:folders', (): string[] => allConsoles().map((c) => c.folder).filter((folder) => hasCheatIndex(folder)))
+
+// Saving shares the busy flag with apply, undo and backup, so a cheat file is never written while files are being moved.
+ipcMain.handle('cheats:save', async (_event, id: unknown, gameId: unknown, codes: unknown, version: unknown): Promise<CheatSaveOutcome> => {
+  if (busy) return { status: 'failed', reason: 'other' }
+  busy = true
+  try {
+    if (typeof gameId !== 'string' || (version !== null && typeof version !== 'string')) return { status: 'failed', reason: 'invalid' }
+    const drive = await findDrive(id)
+    if (!drive) return { status: 'failed', reason: 'card-removed' }
+    // saveGameCheats checks the codes itself; nothing here is trusted.
+    return await saveGameCheats(drive, gameId, codes as CheatCode[], version as string | null)
+  } catch {
+    return { status: 'failed', reason: 'other' }
+  } finally {
+    busy = false
+  }
 })
 
 ipcMain.handle('links:project', () => shell.openExternal(SITE))
