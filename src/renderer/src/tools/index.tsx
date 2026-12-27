@@ -1,0 +1,98 @@
+import { useState, type ComponentType } from 'react'
+import type { ToolResult } from '../../../core/tool-types'
+
+export interface ToolScreenProps {
+  driveId: string
+  /** Runs one of the tool's actions in the main process. */
+  run: (action: string, args?: unknown) => Promise<ToolResult>
+  cancel: () => void
+  /** Progress of the running action, or null. */
+  progress: { done: number; total: number } | null
+}
+
+export interface ToolScreen {
+  id: string
+  title: string
+  /** One plain sentence. */
+  summary: string
+  group: 'Tidy up' | 'Games' | 'Pictures and sound' | 'Check and repair' | 'Handheld'
+  Screen: ComponentType<ToolScreenProps>
+}
+
+/** Every folder in ./ with a tool.tsx is one tool. Adding a folder adds the tool; nothing here needs changing. */
+const modules = import.meta.glob<{ tool: ToolScreen }>('./*/tool.tsx', { eager: true })
+const GROUPS: ToolScreen['group'][] = ['Check and repair', 'Tidy up', 'Games', 'Pictures and sound', 'Handheld']
+const tools = Object.values(modules)
+  .map(({ tool }) => tool)
+  .sort((a, b) => a.title.localeCompare(b.title))
+
+const PROBLEMS: Record<Exclude<ToolResult, { ok: true }>['reason'], string> = {
+  busy: 'Something else is using the card. Wait for it to finish, then try again.',
+  'card-gone': 'The card was taken out. Put it back in and try again.',
+  cancelled: 'Stopped.',
+  failed: "That didn't work. Try again, and check the card is still in."
+}
+
+/** A plain sentence for a result that isn't ok. */
+export function problemText(result: Exclude<ToolResult, { ok: true }>): string {
+  return PROBLEMS[result.reason]
+}
+
+/** The Tools tab: a list by group, and one tool open at a time. Lives in Report, so an open tool survives switching tabs. */
+export function ToolsTab({ driveId }: { driveId: string }) {
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [progress, setProgress] = useState<ToolScreenProps['progress']>(null)
+  const open = tools.find((tool) => tool.id === openId)
+
+  if (open) {
+    const run = async (action: string, args?: unknown) => {
+      setProgress(null)
+      const stop = window.studio.onToolProgress((id, value) => id === open.id && setProgress(value))
+      try {
+        return await window.studio.runTool(driveId, open.id, action, args)
+      } catch {
+        return { ok: false, reason: 'failed' } as const
+      } finally {
+        stop()
+        setProgress(null)
+      }
+    }
+    return (
+      <section>
+        <p>
+          <button type="button" className="link" onClick={() => setOpenId(null)}>
+            Back to tools
+          </button>
+        </p>
+        <h2>{open.title}</h2>
+        <p className="muted">{open.summary}</p>
+        <open.Screen driveId={driveId} run={run} cancel={() => void window.studio.cancelTool(open.id)} progress={progress} />
+      </section>
+    )
+  }
+  if (tools.length === 0) return <p className="muted">No tools yet.</p>
+  return (
+    <>
+      {GROUPS.filter((group) => tools.some((tool) => tool.group === group)).map((group) => (
+        <section key={group}>
+          <h2>{group}</h2>
+          <ul className="rows">
+            {tools
+              .filter((tool) => tool.group === group)
+              .map((tool) => (
+                <li key={tool.id}>
+                  <div>
+                    <span className="row-name">{tool.title}</span>
+                    <span className="muted small block">{tool.summary}</span>
+                  </div>
+                  <button type="button" className="link" onClick={() => setOpenId(tool.id)} aria-label={`Open ${tool.title}`}>
+                    Open
+                  </button>
+                </li>
+              ))}
+          </ul>
+        </section>
+      ))}
+    </>
+  )
+}

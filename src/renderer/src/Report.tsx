@@ -6,6 +6,7 @@ import { HistoryTab } from './History'
 import { LogsTab } from './Logs'
 import { formatSize } from './format'
 import { Tabs, type TabId } from './Tabs'
+import { ToolsTab } from './tools'
 import { useBackup } from './useBackup'
 import { useCardActions } from './useCardActions'
 import { useChanges } from './useChanges'
@@ -341,6 +342,7 @@ export function Report({ report, onEjected }: { report: CardReport; onEjected: (
           backup: <BackupTab view={backup} busy={changes.applying || changes.undoing !== null} checks={checks} />,
           history: <HistoryTab changes={changes} />,
           logs: <LogsTab view={logs} onGoTo={(tab) => setTab(tab)} />,
+          tools: <ToolsTab driveId={report.driveId} />,
           files: <HardwareFiles report={report} />
         }}
       />

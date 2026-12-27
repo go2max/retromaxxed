@@ -1,6 +1,6 @@
 import { useRef, type KeyboardEvent, type ReactNode } from 'react'
 
-export type TabId = 'overview' | 'games' | 'backup' | 'history' | 'logs' | 'files'
+export type TabId = 'overview' | 'games' | 'backup' | 'history' | 'logs' | 'tools' | 'files'
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'overview', label: 'Overview' },
@@ -8,6 +8,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: 'backup', label: 'Backup' },
   { id: 'history', label: 'History' },
   { id: 'logs', label: 'Logs' },
+  { id: 'tools', label: 'Tools' },
   { id: 'files', label: 'Hardware files' }
 ]
 

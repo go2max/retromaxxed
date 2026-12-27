@@ -16,6 +16,7 @@ import { reportText } from '../core/report-text'
 import { checkDrive } from '../core/safety'
 import { makeSampleCard } from '../core/sample'
 import { scanCard, withGamesPartition } from '../core/scan'
+import { registerTools } from './tools'
 import type {
   ApplyOutcome,
   ArtImage,
@@ -316,6 +317,15 @@ function progressSender(sender: WebContents, channel: string = 'backup:progress'
 }
 
 // The window can only ask for these things. It never sends a file path, so it can't point us at a computer's own files.
+registerTools({
+  findDrive,
+  vaultFor,
+  claimBusy: () => (busy ? false : (busy = true)),
+  releaseBusy: () => {
+    busy = false
+  }
+})
+
 ipcMain.handle('cards:list', async (): Promise<Drive[]> => {
   const drives = await findCards()
   // Art kept for a card that is no longer on the list is dropped. The sample card is never in the list, so it is kept.

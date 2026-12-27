@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import type { ToolResult } from '../core/tool-types'
 import type { CodeCheck } from '../core/cheats'
 import type {
   ApplyOutcome,
@@ -103,6 +104,18 @@ const api = {
     ipcRenderer.invoke('cheats:save', id, gameId, codes, version),
   /** The console folders that have cheat lists. */
   cheatFolders: (): Promise<string[]> => ipcRenderer.invoke('cheats:folders'),
+  /** Runs one action of a tool in the Tools tab. */
+  runTool: (id: string, tool: string, action: string, args?: unknown): Promise<ToolResult> =>
+    ipcRenderer.invoke('tools:run', id, tool, action, args),
+  cancelTool: (tool: string): Promise<void> => ipcRenderer.invoke('tools:cancel', tool),
+  /** Progress of a running tool. Returns a function that stops listening. */
+  onToolProgress: (callback: (tool: string, progress: { done: number; total: number }) => void): (() => void) => {
+    const listener = (_event: IpcRendererEvent, tool: string, progress: { done: number; total: number }) => callback(tool, progress)
+    ipcRenderer.on('tools:progress', listener)
+    return () => {
+      ipcRenderer.removeListener('tools:progress', listener)
+    }
+  },
   openProject: (): Promise<void> => ipcRenderer.invoke('links:project'),
   reportDevice: (): Promise<void> => ipcRenderer.invoke('links:report-device')
 }
