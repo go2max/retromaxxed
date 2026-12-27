@@ -14,8 +14,13 @@ import type {
   Drive,
   EjectOutcome,
   Library,
+  LogFile,
+  LogReport,
   UndoOutcome
 } from '../core/types'
+
+/** What "Open a log file" gives back: the log, null when cancelled, or a problem when the file can't be read as text. */
+export type OpenLogResult = LogFile | { problem: 'unreadable' } | null
 
 const api = {
   listCards: (): Promise<Drive[]> => ipcRenderer.invoke('cards:list'),
@@ -70,6 +75,12 @@ const api = {
       ipcRenderer.removeListener('art:progress', listener)
     }
   },
+  /** Reads the logs on a card again. Null when the card has gone. Only reads. */
+  readLogs: (id: string): Promise<LogReport | null> => ipcRenderer.invoke('logs:read', id),
+  /** Lets the person pick a .log or .txt file on their computer. */
+  openLog: (): Promise<OpenLogResult> => ipcRenderer.invoke('logs:open'),
+  /** Copies the logs with these ids, with names and personal details removed where they can be spotted. */
+  copyLogs: (id: string, logIds: string[]): Promise<boolean> => ipcRenderer.invoke('logs:copy', id, logIds),
   openProject: (): Promise<void> => ipcRenderer.invoke('links:project'),
   reportDevice: (): Promise<void> => ipcRenderer.invoke('links:report-device')
 }

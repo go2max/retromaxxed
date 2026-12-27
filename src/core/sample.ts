@@ -1,4 +1,4 @@
-import { mkdir, truncate, writeFile } from 'node:fs/promises'
+import { mkdir, truncate, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { deflateSync } from 'node:zlib'
 import type { Drive } from './types'
@@ -255,6 +255,56 @@ export const SAMPLE_SAVES: { folder: string; name: string }[] = [
 ]
 const SAMPLE_SAVE_TEXT = 'sample save'
 
+/** Fixed modified times for the sample logs, so the Logs tab always lists them in the same order. */
+const SAMPLE_LOG_TIMES = {
+  startUp: Date.UTC(2026, 11, 20, 9, 14),
+  settings: Date.UTC(2026, 11, 18, 18, 2),
+  port: Date.UTC(2026, 11, 25, 21, 40)
+}
+
+/** Writes one start-up log, one settings log and one port log, each with its own time. Nothing here is a game. */
+async function writeSampleLogs(boot: string, games: string): Promise<void> {
+  const logs: [string, string, number][] = [
+    [
+      join(boot, 'sd1p3_scan.log'),
+      [
+        'Scan started at 2026-12-20 09:14:02',
+        'SD1p3 scan started',
+        'Checking the file system',
+        'Bad directory entries removed: 2',
+        'SD1p3 scan result: repaired',
+        'Scan finished.',
+        ''
+      ].join('\n'),
+      SAMPLE_LOG_TIMES.startUp
+    ],
+    [
+      join(games, 'backup', 'arkosbackup.log'),
+      ['Settings backup started', 'Backed up 14 files', 'Settings backup finished. Nothing was left out.', ''].join('\n'),
+      SAMPLE_LOG_TIMES.settings
+    ],
+    [
+      join(games, 'ports', 'Sample Port', 'log.txt'),
+      [
+        'Sample Port starting',
+        'Loading controller map',
+        'warning: no controller map, using the default layout',
+        'warning: no save found, starting a new one',
+        'libSDL2-2.0.so.0: cannot open shared object file: No such file or directory',
+        'Sample Port could not start',
+        ''
+      ].join('\n'),
+      SAMPLE_LOG_TIMES.port
+    ]
+  ]
+  for (const [path, text, time] of logs) {
+    await mkdir(join(path, '..'), { recursive: true })
+    await writeFile(path, text)
+    const when = new Date(time)
+    await utimes(path, when, when)
+  }
+}
+
 /** Creates a pretend card in a folder, so anyone can try the app without a handheld. The "games" are empty files. */
 export async function makeSampleCard(folder: string): Promise<Drive> {
   const boot = join(folder, 'BOOT')
@@ -291,6 +341,7 @@ export async function makeSampleCard(folder: string): Promise<Drive> {
   }
   await mkdir(join(games, 'backup'), { recursive: true })
   await writeFile(join(games, 'backup', 'arkosbackup.tar.gz'), 'sample backup')
+  await writeSampleLogs(boot, games)
   return {
     id: 'sample',
     name: 'Sample card',

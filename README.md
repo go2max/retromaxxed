@@ -23,6 +23,7 @@ RK3326 Studio aims to answer those questions and do the fiddly parts for you. Pl
 - Keeps a history of its changes on the card, so you can undo them. It never deletes a game
 - Lists the card's hardware files with their fingerprints
 - Finds games with no picture, or a stand-in one such as a cartridge drawing, and can show the real gameplay beside it
+- Shows the logs this computer can open, one at a time or all at once, explains common problems and suggests fixes
 - Ejects the card safely
 - Copies a short card report you can paste when asking for help, with no game names or personal details
 - Has a sample card, so you can try it without a handheld

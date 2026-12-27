@@ -252,3 +252,88 @@ export interface ArtImage {
   type: 'image/png' | 'image/jpeg'
   data: Uint8Array
 }
+
+/** Where a log was found. "computer" is one the person opened from their own computer. */
+export type LogPlace = 'start-up' | 'games' | 'system' | 'computer'
+export type LogLevel = 'error' | 'warning'
+
+export interface LogLine {
+  /** Line number in the file, from 1. */
+  n: number
+  text: string
+  level: LogLevel | null
+}
+
+export interface LogFinding {
+  ruleId: string
+  /** Short and plain, such as "The card is full". */
+  title: string
+  meaning: string
+  /** Steps the person can try, most useful first. */
+  fixes: string[]
+  /** A place in this app that helps, if there is one. */
+  goTo: 'backup' | 'games' | null
+  /** Line numbers that matched, at most 20. */
+  lines: number[]
+  count: number
+}
+
+export interface LogFile {
+  id: string
+  /** Plain name, such as "Card check" or a port's folder name. */
+  name: string
+  fileName: string
+  place: LogPlace
+  /** Milliseconds since 1970, or null when unknown. */
+  modified: number | null
+  size: number
+  /** The newest part of the log. */
+  lines: LogLine[]
+  /** True when only the newest part is shown. */
+  cut: boolean
+  errors: number
+  warnings: number
+  findings: LogFinding[]
+}
+
+export interface LogReport {
+  /** Newest first. */
+  logs: LogFile[]
+  notes: string[]
+}
+
+export interface CheatCode {
+  description: string
+  /** As RetroArch stores it: parts joined with "+". */
+  code: string
+  enabled: boolean
+}
+
+export interface CheatListRef {
+  /** Name in the public Libretro collection. */
+  name: string
+  /** The device it was written for, such as "Game Genie", when the name says. */
+  device: string | null
+  /** Always on raw.githubusercontent.com/libretro/libretro-database. */
+  url: string
+  /** False when only the title matched. Codes often work with one region only. */
+  exact: boolean
+}
+
+export interface GameCheats {
+  gameId: string
+  codes: CheatCode[]
+  /** Identifies the file as it was read. Null when there is no file yet. Saving needs the same value. */
+  version: string | null
+  /** True when a file is there that this app didn't make, or can't read. It is never changed. */
+  locked: boolean
+  /** Path on the games partition to show the person, such as "cheats/snes/Game.cht". */
+  file: string
+  lists: CheatListRef[]
+}
+
+export type CheatSaveOutcome =
+  | { status: 'saved'; cheats: GameCheats }
+  | { status: 'changed' }
+  | { status: 'locked' }
+  | { status: 'failed'; reason: 'card-full' | 'card-removed' | 'invalid' | 'other' }

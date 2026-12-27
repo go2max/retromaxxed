@@ -122,6 +122,8 @@ The app is built with Electron, React and TypeScript. [This page](docs/decisions
 
 **Adding a screen:** screens are listed in [`data/screens.json`](data/screens.json) by a fingerprint of their start-up commands. If the app says "Not recognised", its card report shows the first part of that fingerprint. Send it with a [device report](https://github.com/go2max/rk3326-studio/issues/new?template=device-report.yml).
 
+**Adding a log fix:** the problems the app can explain are listed in [`data/log-rules.json`](data/log-rules.json). See [the short guide](docs/adding-log-rules.md).
+
 ## Be kind
 
 Everyone here was new once. Please read the [code of conduct](CODE_OF_CONDUCT.md).

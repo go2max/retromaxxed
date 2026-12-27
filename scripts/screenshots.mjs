@@ -97,6 +97,20 @@ try {
   await page.getByRole('tab', { name: 'Games' }).click()
   await copy('Starlight Racer (Europe).zip').waitFor()
 
+  // Logs: the sample card's start-up, settings and port logs. The findings are listed above the logs.
+  await page.getByRole('tab', { name: 'Logs' }).click()
+  await page.getByRole('heading', { name: 'What we found' }).waitFor()
+  await page.locator('.log-row', { hasText: 'Sample Port' }).click()
+  await page.locator('.log-line').first().waitFor()
+  // The page goes back to the top, so the heading and the findings are in the picture.
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: `${folder}/app-logs.png` })
+  // Copy for sharing: the message appears, and the text reaches the clipboard from the main process.
+  await page.getByRole('button', { name: 'Copy for sharing' }).click()
+  await page.getByText(/^Copied\. Passwords, Wi-Fi names and addresses/).waitFor()
+  await page.getByRole('button', { name: 'Check again' }).click()
+
   await page.getByRole('tab', { name: 'Backup' }).click()
   await page.getByRole('button', { name: 'Back up now' }).click()
   await page.getByText(/^Backup finished and checked/).waitFor()

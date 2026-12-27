@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, net, shell, type WebContents } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, net, shell, type OpenDialogOptions, type WebContents } from 'electron'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { release, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -8,6 +8,7 @@ import { applyPlan, listChanges, planArchive, undoChange } from '../core/changes
 import { listDrives } from '../core/drives'
 import { ejectDrive } from '../core/eject'
 import { readLibrary } from '../core/library'
+import { logText, readLogFile, readLogs } from '../core/logs'
 import { reportText } from '../core/report-text'
 import { checkDrive } from '../core/safety'
 import { makeSampleCard } from '../core/sample'
@@ -28,6 +29,8 @@ import type {
   Drive,
   EjectOutcome,
   Library,
+  LogFile,
+  LogReport,
   UndoOutcome
 } from '../core/types'
 
@@ -51,6 +54,12 @@ let busy = false
 let storedPlan: { driveId: string; plan: ChangePlan } | null = null
 /** The newest artwork report per card. Gameplay pictures are looked up here, never taken from the window. */
 const artReports = new Map<string, ArtReport>()
+/** The newest log report per card. The window asks for it by card, and copying takes log text only from here. */
+const logReports = new Map<string, LogReport>()
+/** Logs the person opened from their computer, by id. Newest last, and only the last few are kept. */
+const openedLogs = new Map<string, LogFile>()
+const OPENED_LOGS_MAX = 200
+const MAX_LOG_IDS = 500
 /** Only one artwork check runs at a time. Checks are chained, so a check for another card waits its turn. */
 let runningArtCheck: { driveId: unknown; done: Promise<ArtReport | null> } | null = null
 /** Gameplay pictures already fetched, newest last. Keyed by card, game and address. */
@@ -131,7 +140,9 @@ function artReaderFor(drive: Drive): Promise<ArtReader | null> {
 function forgetArt(driveId: string, pictures: boolean): void {
   artReports.delete(driveId)
   artReaders.delete(driveId)
+  // Setting games aside doesn't change the logs, so they are dropped only when the card has gone.
   if (!pictures) return
+  logReports.delete(driveId)
   for (const key of artReferenceCache.keys()) {
     if (key.startsWith(`${driveId}\n`)) artReferenceCache.delete(key)
   }
@@ -263,7 +274,12 @@ ipcMain.handle('cards:list', async (): Promise<Drive[]> => {
   const drives = await findCards()
   // Art kept for a card that is no longer on the list is dropped. The sample card is never in the list, so it is kept.
   const present = new Set([...drives.map((d) => d.id), 'sample'])
-  const known = new Set([...artReports.keys(), ...artReaders.keys(), ...[...artReferenceCache.keys()].map((k) => k.split('\n')[0]!)])
+  const known = new Set([
+    ...artReports.keys(),
+    ...artReaders.keys(),
+    ...logReports.keys(),
+    ...[...artReferenceCache.keys()].map((k) => k.split('\n')[0]!)
+  ])
   for (const id of known) if (!present.has(id)) forgetArt(id, true)
   return drives
 })
@@ -316,6 +332,60 @@ ipcMain.handle('cards:copy-report', async (_event, id: unknown): Promise<boolean
         cardSize: drive.size
       })
     )
+    return true
+  } catch {
+    return false
+  }
+})
+
+// Logs only read the card. The newest report is kept here, so copying can use its text without the window sending any.
+ipcMain.handle('logs:read', async (_event, id: unknown): Promise<LogReport | null> => {
+  const drive = await findRawDrive(id)
+  if (!drive) return null
+  const report = await readLogs(drive)
+  logReports.set(drive.id, report)
+  return report
+})
+
+function rememberOpened(log: LogFile): void {
+  openedLogs.delete(log.id)
+  openedLogs.set(log.id, log)
+  if (openedLogs.size > OPENED_LOGS_MAX) openedLogs.delete(openedLogs.keys().next().value!)
+}
+
+// The file is chosen in a dialog here. The window never sends a path, so it can't point this at a file of its choosing.
+ipcMain.handle('logs:open', async (event): Promise<LogFile | { problem: 'unreadable' } | null> => {
+  const owner = BrowserWindow.fromWebContents(event.sender)
+  const options: OpenDialogOptions = {
+    title: 'Open a log file',
+    properties: ['openFile'],
+    filters: [
+      { name: 'Log files', extensions: ['log', 'txt'] },
+      { name: 'All files', extensions: ['*'] }
+    ]
+  }
+  const picked = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options)
+  const path = picked.filePaths[0]
+  if (picked.canceled || !path) return null
+  const log = await readLogFile(path).catch(() => null)
+  if (!log) return { problem: 'unreadable' }
+  rememberOpened(log)
+  return log
+})
+
+function isLogIdList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length <= MAX_LOG_IDS && value.every((id) => typeof id === 'string')
+}
+
+// Copies the text of the logs the window names, taken from the stored reports and opened logs only.
+ipcMain.handle('logs:copy', (_event, id: unknown, logIds: unknown): boolean => {
+  if (typeof id !== 'string' || !isLogIdList(logIds)) throw new Error('Invalid logs')
+  try {
+    const stored = new Map((logReports.get(id)?.logs ?? []).map((log) => [log.id, log]))
+    const logs = logIds.map((logId) => stored.get(logId) ?? openedLogs.get(logId)).filter((log): log is LogFile => log !== undefined)
+    const text = logText(logs)
+    if (!text) return false
+    clipboard.writeText(text)
     return true
   } catch {
     return false

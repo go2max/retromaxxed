@@ -18,6 +18,8 @@ These use the built-in sample card.
 ![Copies of the same game from different regions, with one suggested to keep](images/app-duplicates.png)
 
 ![Games that share the same stand-in cartridge picture](images/app-artwork.png)
+
+![Problems found in the handheld's logs, with things to try](images/app-logs.png)
 *Finding duplicates.*
 
 ![A preview listing the files that will move, with Set aside and Cancel buttons](images/app-preview.png)

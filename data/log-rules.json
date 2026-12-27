@@ -1,0 +1,236 @@
+{
+  "$comment": "Rules that flag known problems in handheld logs. 'pattern' is a case-insensitive regular expression (JavaScript syntax, backslashes doubled). 'title' and 'meaning' are plain sentences shown to the person. 'meaning' may contain {1|fallback}, which is replaced with the captured text (such as a library name), or with the fallback after the bar when the pattern captured nothing. 'fixes' are ordered, most useful first, and must never tell anyone to format, delete or run commands as root. 'goTo' is 'backup', 'games', or null: the app screen that helps. 'where' limits a rule to logs from those places: 'start-up', 'games', 'system' or 'computer'. Omit it to match every log. For any sign of a failing card, the first fix is always backing up. See docs/adding-log-rules.md.",
+  "rules": [
+    {
+      "id": "no-space",
+      "pattern": "No space left on device",
+      "title": "The card is full",
+      "meaning": "The card has no room left, so a save, backup or update could not be written. A write that fails this way can leave a file half written.",
+      "fixes": [
+        "Back up your saves and settings first (Backup), so a half-written file can't cost you anything.",
+        "Copy games you don't play to your computer, check they open there, then remove them from the card.",
+        "Use Duplicates to find extra copies. Setting a game aside in this app keeps it on the card, so it doesn't free any space.",
+        "Try the action again once there is room. If the card keeps filling up, use a larger card."
+      ],
+      "goTo": "games"
+    },
+    {
+      "id": "read-only",
+      "pattern": "Read-only file system",
+      "title": "The card has switched to read-only",
+      "meaning": "The system tried to write to the card and found it locked. Often the system does this after a disk error, to protect the data on the card.",
+      "fixes": [
+        "Back up your saves and settings now (Backup), while the card can still be read.",
+        "Eject the card safely, put it back in firmly, and start the handheld again.",
+        "If it becomes read-only again, the card may be failing. Move to a new card. The backup holds saves and settings, not games, so copy your games from the old card too."
+      ],
+      "goTo": "backup"
+    },
+    {
+      "id": "io-error",
+      "pattern": "Input/output error",
+      "title": "The card reported a read or write error",
+      "meaning": "The card or its slot failed to read or write some data. This is often a card that is wearing out, or a card that isn't seated firmly.",
+      "fixes": [
+        "Back up your saves and settings now (Backup) before doing anything else.",
+        "Eject the card safely, check it sits firmly in the slot, and try again.",
+        "If the errors keep appearing, move to a new card. The backup holds saves and settings, not games, so copy your games from the old card too."
+      ],
+      "goTo": "backup"
+    },
+    {
+      "id": "permission",
+      "pattern": "Permission denied",
+      "title": "A file or folder could not be opened",
+      "meaning": "The program was not allowed to open or change a file. Files copied from a computer are a common cause.",
+      "fixes": [
+        "Eject the card safely, put it back, and try the action again.",
+        "If it keeps happening, back up first, then copy the file onto the card again from your computer."
+      ],
+      "goTo": null
+    },
+    {
+      "id": "shared-library",
+      "pattern": "(?:([\\w.+-]{1,200}\\.so[\\w.+-]{0,100}):? ?)?cannot open shared object file",
+      "title": "A program is missing a file it needs",
+      "meaning": "The program needs {1|a shared library file}, and the system can't find it.",
+      "fixes": [
+        "Check the port's or core's readme for extra files it needs, and add them to the folder the readme names.",
+        "If the readme names nothing, get the version of the port made for this handheld's system, rather than copying a library from another system."
+      ],
+      "goTo": null
+    },
+    {
+      "id": "glibc-version",
+      "pattern": "version [`'\"]?GLIBC_[0-9.]+[`'\"]? not found",
+      "title": "The program needs a newer system library",
+      "meaning": "The program was built for a newer version of the system's C library than this handheld has.",
+      "fixes": [
+        "Use the copy of this port or core that was built for this handheld's system.",
+        "Don't copy a newer system library onto the card to make it work. That can break other programs."
+      ],
+      "goTo": null
+    },
+    {
+      "id": "segfault",
+      "pattern": "segmentation fault|segfault",
+      "title": "A program crashed",
+      "meaning": "The program tried to use memory it isn't allowed to, and the system stopped it. Often a damaged game file, a setting the program doesn't support, or a build made for another system.",
+      "fixes": [
+        "Try the game again. If it crashes every time, use the emulator's default settings or another core for this system.",
+        "Copy the game file again from your computer. A copy that was cut short can crash."
+      ],
+      "goTo": null
+    },
+    {
+      "id": "out-of-memory",
+      "pattern": "out of memory|\\bkilled\\b|cannot allocate memory",
+      "title": "The handheld ran out of memory",
+      "meaning": "The program needed more memory than was free, so the system stopped it.",
+      "fixes": [
+        "Restart the handheld, then open the game again.",
+        "Lower the graphics or resolution settings for this game, or use a lighter core.",
+        "Close other ports and emulators first. A program left running in the background uses memory."
+      ],
+      "goTo": null
+    },
+    {
+      "id": "exec-format",
+      "pattern": "Exec format error",
+      "title": "This file can't run on this handheld",
+      "meaning": "The file is made for a different kind of processor, or it isn't a program. A file made for a PC is the usual cause.",
+      "fixes": [
+        "Use the version made for ARM processors. The RK3326 handhelds use an ARM chip.",
+        "If the file is a script, it may have been saved with Windows line endings. Save it again with Linux (LF) line endings."
+      ],
+      "goTo": null
+    },
+    {
+      "id": "command-not-found",
+      "pattern": "command not found",
+      "title": "A script asked for a program that isn't here",
+      "meaning": "A script tried to run a program the system doesn't have, or the name in the script is spelled differently.",
+      "fixes": [
+        "Check the port's readme for software it needs, and install it the way the readme says.",
+        "Check that the name in the script matches the file on the card, including capital letters."
+      ],
+      "goTo": null
+    },
+    {
+      "id": "structure-needs-cleaning",
+      "pattern": "Structure needs cleaning",
+      "title": "The card's file system is damaged",
+      "meaning": "The card's file system has damage. A sudden power cut or a card that is wearing out can cause it.",
+      "fixes": [
+        "Back up your saves and settings now (Backup), before anything else.",
+        "Eject the card safely from the handheld's menu, then run the card check from its menu, if it has one.",
+        "If the scan keeps finding damage, the card may be failing. Move to a new card. The backup holds saves and settings, not games, so copy your games from the old card too."
+      ],
+      "goTo": "backup"
+    },
+    {
+      "id": "not-unmounted",
+      "pattern": "was not properly unmounted|not properly unmounted|dirty bit is set",
+      "title": "The card wasn't ejected safely last time",
+      "meaning": "The card was taken out, or the handheld was switched off, while the card was in use. The check then had to tidy up the file system.",
+      "fixes": [
+        "Back up your saves and settings if you have changes you can't lose (Backup).",
+        "Eject from the handheld's menu before taking the card out.",
+        "If this message keeps coming back, run the card check from the handheld's menu, if it has one."
+      ],
+      "goTo": "backup"
+    },
+    {
+      "id": "card-repaired",
+      "pattern": "scan result: repaired|repairs were successful|bad directory entries removed|checksum error\\(s\\) fixed|unknown entry type",
+      "title": "The card check had to repair the card",
+      "meaning": "The card check found damage and fixed it. The repair worked, but damage can mean the card is wearing out.",
+      "fixes": [
+        "Back up your saves and settings now (Backup).",
+        "Run the scan once more. If it finds nothing, the repair held.",
+        "If repairs keep being needed, move to a new card. The backup holds saves and settings, not games, so copy your games from the old card too."
+      ],
+      "goTo": "backup"
+    },
+    {
+      "id": "card-check-failed",
+      "pattern": "scan result: failed|repairs were not successful",
+      "title": "The card check could not repair the card",
+      "meaning": "Some damage could not be fixed. Files on the card may be damaged or missing.",
+      "fixes": [
+        "Back up your saves and settings now (Backup). Don't write new saves or move games until you have.",
+        "Eject the card safely and run the scan once more. Don't keep retrying if it fails the same way.",
+        "If it still fails, move to a new card. The backup holds saves and settings, not games, so copy your games from the old card too."
+      ],
+      "goTo": "backup"
+    },
+    {
+      "id": "unexpected-end",
+      "pattern": "unexpected end of file|unexpected eof",
+      "title": "A file was cut short",
+      "meaning": "A file ended before it should. Usually a copy or download didn't finish, or the card lost data while it was being written.",
+      "fixes": [
+        "Copy the file again from your computer, then try it.",
+        "If other files are cut short too, back up first and then run the card check."
+      ],
+      "goTo": null
+    },
+    {
+      "id": "compressed-damaged",
+      "pattern": "invalid compressed data|crc failed|crc error",
+      "title": "A compressed file is damaged",
+      "meaning": "The contents of the archive don't match what was stored, so it can't be unpacked. The file is damaged, or it was copied wrong.",
+      "fixes": [
+        "Copy the file again from your computer. If it fails there too, get a fresh copy of the file you own.",
+        "Keep the damaged file until the new copy works, in case it is the only copy."
+      ],
+      "goTo": null
+    },
+    {
+      "id": "no-internet",
+      "pattern": "could not resolve host|network is unreachable",
+      "title": "No internet connection",
+      "meaning": "A port or menu tried to go online, but the handheld has no connection or can't find the address.",
+      "fixes": [
+        "Connect to Wi-Fi from the handheld's menu, then try again.",
+        "If you don't need the internet for this, check the port's readme for an offline option."
+      ],
+      "goTo": null
+    },
+    {
+      "id": "bios-missing",
+      "pattern": "(?:bios|firmware)[^\\n]{0,80}?(?:not found|missing|required|needed)|(?:missing|no) (?:bios|firmware)",
+      "title": "A system file (BIOS) is missing",
+      "meaning": "This system needs a BIOS file, which comes from the original console. It isn't in the bios folder. This app does not supply BIOS files.",
+      "fixes": [
+        "Copy a BIOS file you dumped from a console you own into the bios folder on the games card.",
+        "Use the exact file name the emulator's readme gives. BIOS names must match exactly."
+      ],
+      "goTo": "games",
+      "where": ["games", "system"]
+    },
+    {
+      "id": "port-game-files",
+      "pattern": "(?:couldn't|could not|cannot) open (?:the )?(?:game|rom|iso|data)\\b",
+      "title": "A port couldn't find its game files",
+      "meaning": "This port needs game files of its own, and they aren't in its folder. This app doesn't supply game files.",
+      "fixes": [
+        "Read the port's readme, or its log, for the exact file name it expects.",
+        "Copy that file from a copy you own into the folder the readme names, then start the port again."
+      ],
+      "goTo": "games",
+      "where": ["games"]
+    },
+    {
+      "id": "windows-line-endings",
+      "pattern": "\\^M|bad interpreter",
+      "title": "A script has Windows line endings",
+      "meaning": "Each line ends with an extra hidden character, shown as ^M, that Linux reads as part of the command, so the script can't start.",
+      "fixes": [
+        "Open the script in an editor that can save Linux (LF) line endings, and save it again.",
+        "Copy the script again from your computer after saving it with Linux line endings."
+      ],
+      "goTo": null
+    }
+  ]
+}

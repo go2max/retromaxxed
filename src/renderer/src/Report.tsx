@@ -3,6 +3,7 @@ import type { CardLayout, CardReport, Partition, ScreenResult } from '../../core
 import { BackupTab } from './Backup'
 import { GamesTab } from './Games'
 import { HistoryTab } from './History'
+import { LogsTab } from './Logs'
 import { formatSize } from './format'
 import { Tabs, type TabId } from './Tabs'
 import { useBackup } from './useBackup'
@@ -11,6 +12,7 @@ import { useChanges } from './useChanges'
 import { useArtwork } from './useArtwork'
 import { useChecks } from './useChecks'
 import { useGames } from './useGames'
+import { useLogs } from './useLogs'
 
 const SYSTEMS = {
   'arkos-family': 'ArkOS or one of its successors',
@@ -237,6 +239,8 @@ export function Report({ report, onEjected }: { report: CardReport; onEjected: (
   // Setting games aside: the selection, the preview and the history are kept here for the same reason.
   const changes = useChanges(report.driveId, games.reload)
   const cardActions = useCardActions(report.driveId, onEjected)
+  // Logs: the choices, search and opened logs are kept here too, so switching tabs doesn't read the card again.
+  const logs = useLogs(report.driveId)
   const { line, next, tone } = verdict(report)
 
   const holdsSystem = report.layout === 'system-and-games' || report.layout === 'system-only'
@@ -332,6 +336,7 @@ export function Report({ report, onEjected }: { report: CardReport; onEjected: (
           ),
           backup: <BackupTab view={backup} busy={changes.applying || changes.undoing !== null} checks={checks} />,
           history: <HistoryTab changes={changes} />,
+          logs: <LogsTab view={logs} onGoTo={(tab) => setTab(tab)} />,
           files: <HardwareFiles report={report} />
         }}
       />
