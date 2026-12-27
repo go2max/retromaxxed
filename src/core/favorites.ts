@@ -216,6 +216,7 @@ function transform(
   tidy: boolean
 ): { next: string; cleared: string[]; removed: { title: string; consoleName: string }[] } | null {
   const spans: Span[] = []
+  const masked = maskSpecial(list.text)
   const cleared: string[] = []
   const removed: { title: string; consoleName: string }[] = []
   // Paths that must hold one entry, and paths that must hold no favorite, once the change is read back.
@@ -240,9 +241,9 @@ function transform(
     }
     for (const copy of keep) {
       if (clear) {
-        if (copy.favorite) spans.push(setChild(list.text, copy.entry, 'false'))
+        if (copy.favorite) spans.push(setChild(list.text, masked, copy.entry, 'false'))
       } else if (tidy && copies.length > 1 && anyFavorite && !copy.favorite) {
-        spans.push(setChild(list.text, copy.entry, 'true'))
+        spans.push(setChild(list.text, masked, copy.entry, 'true'))
       }
     }
     if (clear && anyFavorite) {
@@ -342,8 +343,7 @@ interface Span {
 }
 
 /** Sets the favorite tag inside one entry. Adds the tag when it isn't there (only ever used with "true"). */
-function setChild(text: string, entry: GameListEntry, value: 'true' | 'false'): Span {
-  const masked = maskSpecial(text)
+function setChild(text: string, masked: string, entry: GameListEntry, value: 'true' | 'false'): Span {
   const found = childSpan(masked, entry.openEnd, entry.end, 'favorite')
   if (found && found.innerStart !== null && found.innerEnd !== null) {
     return { start: found.innerStart, end: found.innerEnd, insert: value }
