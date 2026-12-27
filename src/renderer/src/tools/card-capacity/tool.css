@@ -1,0 +1,6 @@
+.capacity { display: grid; gap: 0.75rem; max-width: 62ch; }
+.capacity p { margin: 0; }
+.capacity-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; margin-top: 0.5rem; }
+.capacity-actions button { white-space: nowrap; }
+.capacity progress { width: 100%; max-width: 480px; height: 0.5rem; accent-color: var(--accent); }
+.capacity h3 { margin: 0; }
