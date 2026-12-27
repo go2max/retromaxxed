@@ -16,12 +16,14 @@ RK3326 Studio aims to answer those questions and do the fiddly parts for you. Pl
 
 - Opens your SD card by itself when you plug it in
 - Tells you which chip the card was made for, or says it isn't sure
-- Warns about files usually seen on clones
-- Copies your saves and hardware files to your computer in one click, and checks the copy
+- Recognises about 40 screens, shows which handhelds use yours, and warns about likely clones
+- Copies your saves, BIOS files, settings and hardware files to your computer in one click, and checks the copy
 - Searches your games, grouped by console, with a console filter
 - Finds duplicate games and sets extra copies aside, after showing you exactly what will move
 - Keeps a history of its changes on the card, so you can undo them. It never deletes a game
 - Lists the card's hardware files with their fingerprints
+- Ejects the card safely
+- Copies a short card report you can paste when asking for help, with no game names or personal details
 - Has a sample card, so you can try it without a handheld
 
 It hasn't been tested with many real cards yet. If you try it, [tell us what it said](https://github.com/go2max/rk3326-studio/issues/new?template=device-report.yml).

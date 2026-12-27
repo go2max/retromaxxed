@@ -1,8 +1,12 @@
 /**
  * Reads the top-level "compatible" and "model" values from a DTB
- * (device tree blob: the file that tells the system which hardware it has).
+ * (device tree blob: the file that tells the system which hardware it has),
+ * and the SHA-256 of the screen's "panel-init-sequence" value, which names the screen.
  * Format: https://devicetree-specification.readthedocs.io/en/stable/flattened-format.html
+ *
+ * Damaged input never throws, never loops forever, and never allocates memory based on lengths in the file.
  */
+import { createHash } from 'node:crypto'
 
 const MAGIC = 0xd00dfeed
 const BEGIN_NODE = 1
@@ -10,12 +14,24 @@ const END_NODE = 2
 const PROP = 3
 const NOP = 4
 
+/** Deepest node nesting we follow. Real trees are a few levels deep. */
+const MAX_DEPTH = 64
+/** Longest node or property name we read. Real names are far shorter. Stops a damaged file from making us scan far. */
+const MAX_NAME_BYTES = 1024
+const SCREEN_PROPERTY = 'panel-init-sequence'
+
 export interface DtbInfo {
   compatible: string[]
   model: string | null
+  /** SHA-256 (hex) of the raw "panel-init-sequence" value. Null when there is none, or when copies disagree. */
+  screenKey: string | null
 }
 
-/** Returns null when the bytes are not a well-formed DTB. */
+/**
+ * Returns null when the bytes are not a DTB, or when the file is damaged at its top level.
+ * When the top level is fine but something inside a child node is damaged, returns what the top level
+ * holds, with screenKey null.
+ */
 export function readDtb(bytes: Uint8Array): DtbInfo | null {
   if (bytes.byteLength < 40) return null
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
@@ -26,47 +42,72 @@ export function readDtb(bytes: Uint8Array): DtbInfo | null {
   const stringsStart = view.getUint32(12)
   if (total > bytes.byteLength || structStart >= total || stringsStart >= total) return null
 
-  const info: DtbInfo = { compatible: [], model: null }
-  let at = structStart
+  let compatible: string[] = []
+  let model: string | null = null
+  let screenHash: string | null = null
+  let screenConflict = false
+  /** Becomes true once a child node starts. Before that the top level is still being read, so damage there is fatal. */
+  let topLevelDone = false
   let depth = 0
+  let at = structStart
+
+  const damaged = (): DtbInfo | null =>
+    topLevelDone ? { compatible, model, screenKey: null } : null
 
   while (at + 4 <= total) {
     const token = view.getUint32(at)
     at += 4
     if (token === NOP) continue
+
     if (token === BEGIN_NODE) {
-      // In the root node, properties always come before child nodes, so we can stop here.
-      if (++depth > 1) return info
-      const end = bytes.indexOf(0, at)
-      if (end < 0 || end >= total) return null
+      if (depth === 1) topLevelDone = true
+      if (++depth > MAX_DEPTH) return damaged()
+      const end = findNul(bytes, at, total)
+      if (end < 0) return damaged()
       at = align4(end + 1)
     } else if (token === PROP) {
-      if (depth !== 1 || at + 8 > total) return null
+      if (depth < 1 || at + 8 > total) return damaged()
       const length = view.getUint32(at)
-      const nameAt = stringsStart + view.getUint32(at + 4)
+      const nameOffset = view.getUint32(at + 4)
       at += 8
-      if (at + length > total || nameAt >= total) return null
-      const name = readString(bytes, nameAt, total)
+      if (length > total - at) return damaged()
+      const nameAt = stringsStart + nameOffset
+      if (nameAt >= total) return damaged()
+      const nameEnd = findNul(bytes, nameAt, total)
+      if (nameEnd < 0) return damaged()
+      const name = new TextDecoder().decode(bytes.subarray(nameAt, nameEnd))
       const value = bytes.subarray(at, at + length)
-      if (name === 'compatible') info.compatible = splitStrings(value)
-      if (name === 'model') info.model = splitStrings(value)[0] ?? null
+
+      if (depth === 1) {
+        if (name === 'compatible') compatible = splitStrings(value)
+        if (name === 'model') model = splitStrings(value)[0] ?? null
+      }
+      if (name === SCREEN_PROPERTY) {
+        const hash = createHash('sha256').update(value).digest('hex')
+        if (screenHash === null) screenHash = hash
+        else if (hash !== screenHash) screenConflict = true
+      }
       at = align4(at + length)
     } else if (token === END_NODE) {
-      return depth === 1 ? info : null
+      if (depth < 1) return damaged()
+      if (--depth === 0) return { compatible, model, screenKey: screenConflict ? null : screenHash }
     } else {
-      return null
+      return damaged()
     }
   }
-  return null
+  // The file ended before the top-level node was closed.
+  return damaged()
 }
 
 function align4(n: number): number {
   return (n + 3) & ~3
 }
 
-function readString(bytes: Uint8Array, start: number, limit: number): string {
-  const end = bytes.indexOf(0, start)
-  return new TextDecoder().decode(bytes.subarray(start, end < 0 || end > limit ? limit : end))
+/** Index of the first zero byte in [from, limit), looking no further than MAX_NAME_BYTES. -1 when there is none. */
+function findNul(bytes: Uint8Array, from: number, limit: number): number {
+  const stop = Math.min(limit, from + MAX_NAME_BYTES)
+  for (let i = from; i < stop; i++) if (bytes[i] === 0) return i
+  return -1
 }
 
 function splitStrings(value: Uint8Array): string[] {

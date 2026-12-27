@@ -2,31 +2,80 @@ import { mkdir, truncate, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Drive } from './types'
 
-/** Builds a small, valid DTB holding only the values this app reads. */
-export function makeDtb(model: string, compatible: string[]): Buffer {
-  const word = (n: number) => {
-    const b = Buffer.alloc(4)
-    b.writeUInt32BE(n)
-    return b
+/** A property of a DTB node: its name and its raw value bytes. */
+export interface DtbProp {
+  prop: string
+  value: Buffer
+}
+
+/** A node of a DTB tree. The root node has the name "". */
+export interface DtbNode {
+  node: string
+  items: DtbItem[]
+}
+
+/** Something inside a node: a property, a child node, or a NOP (a placeholder the reader must skip). */
+export type DtbItem = DtbProp | DtbNode | 'nop'
+
+const word = (n: number) => {
+  const b = Buffer.alloc(4)
+  b.writeUInt32BE(n)
+  return b
+}
+const pad = (b: Buffer) => Buffer.concat([b, Buffer.alloc((4 - (b.length % 4)) % 4)])
+/** A NUL-ended string value, as DTB stores names and hardware names. */
+export const cstring = (text: string) => Buffer.from(`${text}\0`)
+
+/** Builds a valid DTB from a tree of nodes. Used for the sample card and by tests, which can add nesting, NOPs and damage. */
+export function encodeDtb(root: DtbNode): Buffer {
+  const nameOffsets = new Map<string, number>()
+  let stringsLength = 0
+  const offsetOf = (name: string) => {
+    let at = nameOffsets.get(name)
+    if (at === undefined) {
+      at = stringsLength
+      nameOffsets.set(name, at)
+      stringsLength += Buffer.byteLength(name) + 1
+    }
+    return at
   }
-  const pad = (b: Buffer) => Buffer.concat([b, Buffer.alloc((4 - (b.length % 4)) % 4)])
-  const names = Buffer.from('model\0compatible\0')
-  const prop = (nameAt: number, value: string) => {
-    const v = Buffer.from(value)
-    return Buffer.concat([word(3), word(v.length), word(nameAt), pad(v)])
+  const parts: Buffer[] = []
+  const emit = (node: DtbNode) => {
+    parts.push(word(1), pad(cstring(node.node)))
+    for (const item of node.items) {
+      if (item === 'nop') parts.push(word(4))
+      else if ('node' in item) emit(item)
+      else parts.push(word(3), word(item.value.length), word(offsetOf(item.prop)), pad(item.value))
+    }
+    parts.push(word(2))
   }
-  const body = Buffer.concat([
-    word(1), word(0),
-    prop(0, `${model}\0`),
-    prop(6, compatible.map((c) => `${c}\0`).join('')),
-    word(2), word(9)
-  ])
+  emit(root)
+  parts.push(word(9))
+  const body = Buffer.concat(parts)
+  const names = Buffer.concat([...nameOffsets.keys()].map((n) => cstring(n)))
+
   const reserve = Buffer.alloc(16)
   const structAt = 40 + reserve.length
   const stringsAt = structAt + body.length
   const total = stringsAt + names.length
   const header = [0xd00dfeed, total, structAt, stringsAt, 40, 17, 16, 0, names.length, body.length]
   return Buffer.concat([...header.map(word), reserve, body, names])
+}
+
+/**
+ * The start-up sequence of the sample screen. Made up for the sample card: it is listed in data/screens.json
+ * as "Sample panel", and no real screen uses it.
+ */
+export const SAMPLE_PANEL_INIT = cstring('sample-panel-init-v1')
+
+/** Builds a small, valid DTB holding only the values this app reads. */
+export function makeDtb(model: string, compatible: string[], options: { panelInit?: Buffer } = {}): Buffer {
+  const items: DtbItem[] = [
+    { prop: 'model', value: cstring(model) },
+    { prop: 'compatible', value: Buffer.concat(compatible.map((c) => cstring(c))) }
+  ]
+  if (options.panelInit) items.push({ prop: 'panel-init-sequence', value: options.panelInit })
+  return encodeDtb({ node: '', items })
 }
 
 const SAMPLE_GAMES: Record<string, number> = {
@@ -107,7 +156,7 @@ export async function makeSampleCard(folder: string): Promise<Drive> {
   )
   await writeFile(
     join(boot, 'rk3326-r35s-linux.dtb'),
-    makeDtb('Sample RK3326 handheld', ['sample,handheld', 'rockchip,rk3326'])
+    makeDtb('Sample RK3326 handheld', ['sample,handheld', 'rockchip,rk3326'], { panelInit: SAMPLE_PANEL_INIT })
   )
   for (const [system, count] of Object.entries(SAMPLE_GAMES)) {
     await mkdir(join(games, system), { recursive: true })
@@ -124,6 +173,13 @@ export async function makeSampleCard(folder: string): Promise<Drive> {
   for (const save of SAMPLE_SAVES) {
     await writeFile(join(games, save.folder, save.name), SAMPLE_SAVE_TEXT)
   }
+  // Not consoles: the BIOS folder and ArkOS's settings backup. Neither is ever listed as a console.
+  await mkdir(join(games, 'bios'), { recursive: true })
+  for (const name of ['sample-bios-1.bin', 'sample-bios-2.bin', 'sample-bios-3.bin']) {
+    await writeFile(join(games, 'bios', name), 'sample bios')
+  }
+  await mkdir(join(games, 'backup'), { recursive: true })
+  await writeFile(join(games, 'backup', 'arkosbackup.tar.gz'), 'sample backup')
   return {
     id: 'sample',
     name: 'Sample card',

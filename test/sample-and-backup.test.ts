@@ -117,3 +117,21 @@ describe('backup of saves in any folder', () => {
     expect([...zip.keys()].some((k) => /RECYCLE|System Volume|\.hidden/.test(k))).toBe(false)
   })
 })
+
+describe('bios and settings on the sample card', () => {
+  it('backs up BIOS files and ArkOS settings next to the saves, whatever the sample card holds', async () => {
+    await put('bios/own-bios.bin', 'own bios')
+    await mkdir(join(cardFolder, 'EASYROMS', 'backup'), { recursive: true })
+    await writeFile(join(cardFolder, 'EASYROMS', 'backup', 'arkosbackup.tar.gz'), 'own settings')
+    const plan = await planBackup(card)
+    expect(plan.bios.files).toBeGreaterThanOrEqual(1)
+    expect(plan.settings.files).toBeGreaterThanOrEqual(1)
+
+    const outcome = await createBackup(card, vault)
+    expect(outcome.status).toBe('complete')
+    const zip = await readZip(join(vault, (outcome as { name: string }).name))
+    expect(zip.get('bios/EASYROMS/own-bios.bin')?.toString()).toBe('own bios')
+    expect(zip.get('settings/EASYROMS/arkosbackup.tar.gz')?.toString()).toBe('own settings')
+    expect(outcome).toMatchObject({ files: plan.boot.files + plan.bios.files + plan.settings.files + plan.saves.files })
+  })
+})

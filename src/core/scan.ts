@@ -2,12 +2,24 @@ import { createHash } from 'node:crypto'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { readDtb } from './dtb'
+import { consoleInfo } from './consoles'
 import { listGamesIn } from './listing'
-import { dtbsNamedInBootIni, findCloneHint, identifyChip, identifySystem } from './identify'
+import {
+  dtbsNamedInBootIni,
+  findCloneHint,
+  identifyChip,
+  identifyLayout,
+  identifyScreen,
+  identifySystem,
+  screenCloneHint
+} from './identify'
 import type { CardReport, ConsoleSummary, Drive, DtbFile, Partition } from './types'
 
 const BOOT_LABELS = new Set(['BOOT', 'EMUELEC'])
 const GAMES_LABELS = new Set(['EASYROMS', 'EEROMS'])
+const KNOWN_LABELS = new Set([...BOOT_LABELS, ...GAMES_LABELS])
+/** A partition with this many known console folders at its root is taken to be a games partition, whatever its label. */
+const MIN_CONSOLE_FOLDERS = 3
 /** Real DTB files are well under 1 MB. This stops a strange file from filling memory. */
 const MAX_DTB_BYTES = 4 * 1024 * 1024
 
@@ -15,7 +27,8 @@ const MAX_DTB_BYTES = 4 * 1024 * 1024
 export async function scanCard(drive: Drive, isSample = false): Promise<CardReport> {
   const notes: string[] = []
   const boot = await findBootPartition(drive)
-  const games = gamesPartitions(drive)[0]
+  const games = await findGamesPartition(drive)
+  const layout = identifyLayout(boot !== undefined, games !== undefined)
 
   let dtbs: DtbFile[] = []
   let hasBootIni = false
@@ -25,6 +38,8 @@ export async function scanCard(drive: Drive, isSample = false): Promise<CardRepo
     } catch {
       notes.push("The start-up partition couldn't be read.")
     }
+  } else if (layout === 'games-only') {
+    notes.push('This looks like a second card that holds only games.')
   } else {
     notes.push('No readable start-up (BOOT) partition was found.')
   }
@@ -40,13 +55,16 @@ export async function scanCard(drive: Drive, isSample = false): Promise<CardRepo
     notes.push('No readable games partition was found. On a two-card handheld, games may be on the other card.')
   }
 
+  const screen = identifyScreen(dtbs)
   return {
     driveId: drive.id,
     title: drive.name,
     partitions: drive.partitions,
     chip: identifyChip(dtbs),
     system: identifySystem(drive.partitions, hasBootIni),
-    cloneHint: findCloneHint(dtbs),
+    cloneHint: findCloneHint(dtbs) ?? screenCloneHint(screen),
+    screen,
+    layout,
     dtbs,
     consoles,
     notes,
@@ -62,9 +80,41 @@ export async function findBootPartition(drive: Drive): Promise<Partition | undef
   return labelled ?? (await findMountedWith(drive, (names) => names.some(isDtb)))
 }
 
-/** Mounted partitions labelled EASYROMS or EEROMS. Shared with backup. */
+/** Mounted partitions labelled EASYROMS or EEROMS. Shared with backup. Synchronous: call withGamesPartition first for a second card. */
 export function gamesPartitions(drive: Drive): Partition[] {
   return drive.partitions.filter((p) => p.mountPath && GAMES_LABELS.has((p.label ?? '').toUpperCase()))
+}
+
+/**
+ * The games partition for a scan: the labelled one, else a mounted partition with no known label that holds
+ * at least three known console folders. A second card for games may have any label.
+ */
+export async function findGamesPartition(drive: Drive): Promise<Partition | undefined> {
+  return gamesPartitions(drive)[0] ?? (await findConsolePartition(drive))
+}
+
+/**
+ * Returns a copy of the drive in which a games partition found by its console folders is labelled EASYROMS,
+ * so that gamesPartitions (listing, backup, changes) sees it. A drive that already has a games label is returned as it is.
+ * The main process calls this once per lookup.
+ */
+export async function withGamesPartition(drive: Drive): Promise<Drive> {
+  if (gamesPartitions(drive).length > 0) return drive
+  const found = await findConsolePartition(drive)
+  if (!found) return drive
+  return { ...drive, partitions: drive.partitions.map((p) => (p === found ? { ...p, label: 'EASYROMS' } : p)) }
+}
+
+/** A mounted partition with none of the known labels, no hardware files, and at least three known console folders at its root. */
+async function findConsolePartition(drive: Drive): Promise<Partition | undefined> {
+  for (const partition of drive.partitions) {
+    if (!partition.mountPath || KNOWN_LABELS.has((partition.label ?? '').toUpperCase())) continue
+    const entries = await readdir(partition.mountPath, { withFileTypes: true }).catch(() => [])
+    if (entries.some((e) => isDtb(e.name))) continue
+    const folders = entries.filter((e) => e.isDirectory() && consoleInfo(e.name) !== undefined).length
+    if (folders >= MIN_CONSOLE_FOLDERS) return partition
+  }
+  return undefined
 }
 
 async function findMountedWith(drive: Drive, test: (names: string[]) => boolean) {
@@ -93,7 +143,7 @@ export async function scanBoot(folder: string): Promise<{ dtbs: DtbFile[]; hasBo
     const info = await stat(path).catch(() => null)
     if (!info?.isFile()) continue
     const file: DtbFile = {
-      name, size: info.size, sha256: '', compatible: [], model: null,
+      name, size: info.size, sha256: '', compatible: [], model: null, screenKey: null,
       active: active.has(name.toLowerCase()), readable: false
     }
     if (info.size <= MAX_DTB_BYTES) {

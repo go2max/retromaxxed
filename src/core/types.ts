@@ -27,6 +27,8 @@ export interface DtbFile {
   /** Hardware names the file declares, such as "rockchip,rk3326". */
   compatible: string[]
   model: string | null
+  /** SHA-256 of the screen's start-up sequence, or null when the file has none. Looked up in data/screens.json. */
+  screenKey: string | null
   /** True when boot.ini names this file. */
   active: boolean
   readable: boolean
@@ -48,6 +50,21 @@ export interface SystemResult {
   evidence: string[]
 }
 
+export interface ScreenResult {
+  /** "known": one screen matched. "conflict": the files in use disagree. "unknown": no match. */
+  status: 'known' | 'conflict' | 'unknown'
+  /** Such as "Panel 4". Null for a known screen that has no common panel number. */
+  panel: string | null
+  /** Handhelds known to use this screen. Narrows it down, but doesn't prove which one this is. */
+  models: string[]
+  /** True when clones are among them. */
+  mayBeClone: boolean
+  evidence: string[]
+}
+
+/** What this card holds. Some handhelds use one card for everything, others keep games on a second card. */
+export type CardLayout = 'system-and-games' | 'system-only' | 'games-only' | 'unknown'
+
 export interface ConsoleSummary {
   folder: string
   name: string
@@ -62,6 +79,8 @@ export interface CardReport {
   chip: ChipResult
   system: SystemResult
   cloneHint: string | null
+  screen: ScreenResult
+  layout: CardLayout
   dtbs: DtbFile[]
   consoles: ConsoleSummary[]
   /** Plain sentences about anything we couldn't read. */
@@ -72,6 +91,10 @@ export interface CardReport {
 export interface BackupPlan {
   /** Start-up and hardware files from the BOOT partition. */
   boot: { files: number; bytes: number }
+  /** The bios folder on the games partition. */
+  bios: { files: number; bytes: number }
+  /** ArkOS's own settings backup, if the owner has made one on the handheld. It can hold Wi-Fi passwords. */
+  settings: { files: number; bytes: number }
   saves: { files: number; bytes: number; byConsole: { folder: string; name: string; files: number }[] }
   notes: string[]
 }
@@ -182,3 +205,15 @@ export interface ChangeRecord {
   bytes: number
   state: 'done' | 'undone' | 'interrupted'
 }
+
+/** Result of re-reading an earlier backup and comparing it with its own list. */
+export type BackupCheck =
+  | { status: 'good'; files: number }
+  | { status: 'damaged'; problems: string[] }
+  | { status: 'missing' }
+
+export type EjectOutcome =
+  | { status: 'done' }
+  /** Something still has a file open on the card. */
+  | { status: 'in-use' }
+  | { status: 'failed' }

@@ -1,10 +1,12 @@
 import { useEffect } from 'react'
 import type { BackupOutcome, BackupPlan, BackupSummary } from '../../core/types'
 import { formatSize } from './format'
+import type { CheckState, ChecksView } from './useChecks'
 import type { BackupView, Loaded } from './useBackup'
 
 const WHEN = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const SHOWN_MISSED = 10
+const SHOWN_PROBLEMS = 5
 
 function files(count: number): string {
   return count === 1 ? '1 file' : `${count.toLocaleString()} files`
@@ -59,8 +61,23 @@ function PlanRows({ plan }: { plan: BackupPlan }) {
           <span className="figure">{files(plan.saves.files)}</span>
         </li>
         <li>
+          <span className="row-name">BIOS files</span>
+          <span className="figure">{files(plan.bios.files)}</span>
+        </li>
+        <li>
           <span className="row-name">Start-up and hardware files</span>
           <span className="figure">{files(plan.boot.files)}</span>
+        </li>
+        <li>
+          <div>
+            <span className="row-name">Handheld settings</span>
+            {plan.settings.files === 0 && (
+              <p className="muted">
+                None yet. On the handheld, choose Options, Advanced, Backup ArkOS Settings, then come back.
+              </p>
+            )}
+          </div>
+          {plan.settings.files > 0 && <span className="figure">{files(plan.settings.files)}</span>}
         </li>
       </ul>
       {plan.notes.map((note) => (
@@ -72,7 +89,59 @@ function PlanRows({ plan }: { plan: BackupPlan }) {
   )
 }
 
-function Backups({ list, onOpen }: { list: Loaded<BackupSummary[]> | null; onOpen: () => void }) {
+function CheckResult({ state }: { state: CheckState | undefined }) {
+  if (!state || state.status === 'checking') return null
+  if (state.status === 'error') {
+    return (
+      <p className="muted check-result" role="status">
+        Couldn't check this backup. Try again in a moment.
+      </p>
+    )
+  }
+  const { result } = state
+  if (result.status === 'good') {
+    return (
+      <p className="muted check-result" role="status">
+        {result.files === 1 ? 'The only file is fine.' : `All ${result.files.toLocaleString()} files are fine.`}
+      </p>
+    )
+  }
+  if (result.status === 'damaged') {
+    return (
+      <div className="callout check-result" role="status">
+        <p>This backup is damaged.</p>
+        <ul className="problems">
+          {result.problems.slice(0, SHOWN_PROBLEMS).map((problem, i) => (
+            <li key={i}>{problem}</li>
+          ))}
+        </ul>
+        {result.problems.length > SHOWN_PROBLEMS && (
+          <p className="muted">and {(result.problems.length - SHOWN_PROBLEMS).toLocaleString()} more</p>
+        )}
+      </div>
+    )
+  }
+  // Missing backups leave the list when it reloads, so the note is shown above the list instead.
+  return null
+}
+
+function Backups({
+  list,
+  onOpen,
+  checks,
+  disabled
+}: {
+  list: Loaded<BackupSummary[]> | null
+  onOpen: () => void
+  checks: ChecksView
+  disabled: boolean
+}) {
+  const shown = list?.status === 'ready' ? list.value : []
+  const shownNames = new Set(shown.map((b) => b.name))
+  const gone = Object.entries(checks.checks).some(
+    ([name, state]) => state.status === 'done' && state.result.status === 'missing' && !shownNames.has(name)
+  )
+
   return (
     <section className="section">
       <h3>Earlier backups</h3>
@@ -80,20 +149,41 @@ function Backups({ list, onOpen }: { list: Loaded<BackupSummary[]> | null; onOpe
         <p className="muted">Looking for earlier backups…</p>
       ) : list.status === 'error' ? (
         <p className="muted">Couldn't look for earlier backups.</p>
-      ) : list.value.length === 0 ? (
+      ) : shown.length === 0 ? (
         <p className="muted">None yet.</p>
       ) : (
         <ul className="rows">
-          {list.value.map((b) => (
-            <li key={b.name}>
-              <div>
-                <span className="row-name">{WHEN.format(new Date(b.created))}</span>
-                {!b.complete && <span className="warn-text"> Incomplete</span>}
-              </div>
-              <span className="figure">{formatSize(b.bytes)}</span>
-            </li>
-          ))}
+          {shown.map((b) => {
+            const state = checks.checks[b.name]
+            const checking = state?.status === 'checking'
+            const when = WHEN.format(new Date(b.created))
+            return (
+              <li key={b.name} className="backup-row">
+                <div>
+                  <span className="row-name">{when}</span>
+                  {!b.complete && <span className="warn-text"> Incomplete</span>}
+                  <CheckResult state={state} />
+                </div>
+                <span className="row-side">
+                  <span className="figure">{formatSize(b.bytes)}</span>
+                  <button
+                    className="outline"
+                    disabled={checking || disabled}
+                    aria-label={`Check backup from ${when}`}
+                    onClick={() => checks.check(b.name)}
+                  >
+                    {checking ? 'Checking…' : 'Check'}
+                  </button>
+                </span>
+              </li>
+            )
+          })}
         </ul>
+      )}
+      {gone && (
+        <p className="muted check-result" role="status">
+          This backup is no longer in the folder.
+        </p>
       )}
       <p>
         <button className="link" onClick={onOpen}>
@@ -104,7 +194,7 @@ function Backups({ list, onOpen }: { list: Loaded<BackupSummary[]> | null; onOpe
   )
 }
 
-export function BackupTab({ view, busy }: { view: BackupView; busy: boolean }) {
+export function BackupTab({ view, busy, checks }: { view: BackupView; busy: boolean; checks: ChecksView }) {
   const { ensureLoaded } = view
   useEffect(() => {
     ensureLoaded()
@@ -114,7 +204,10 @@ export function BackupTab({ view, busy }: { view: BackupView; busy: boolean }) {
 
   return (
     <>
-      <p>Copies your saves and start-up files to this computer. Your card isn't changed.</p>
+      <p>
+        Copies your saves, BIOS files, settings and start-up files to this computer. Your card isn't changed. Games aren't
+        included.
+      </p>
 
       <section className="section">
         <h3>What will be copied</h3>
@@ -151,7 +244,7 @@ export function BackupTab({ view, busy }: { view: BackupView; busy: boolean }) {
         </p>
       </section>
 
-      <Backups list={backups} onOpen={openFolder} />
+      <Backups list={backups} onOpen={openFolder} checks={checks} disabled={running || busy} />
 
       <p className="muted">Backups can include personal details, such as Wi-Fi names or passwords. Check before sharing one.</p>
     </>

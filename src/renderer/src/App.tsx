@@ -10,7 +10,11 @@ export function App() {
   const [report, setReport] = useState<CardReport | null>(null)
   const [scanning, setScanning] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
+  // Set after a card has been ejected, until another card appears.
+  const [ejectedId, setEjectedId] = useState<string | null>(null)
   const seen = useRef<Set<string>>(new Set())
+  // The ejected card doesn't open again by itself until it has been taken out (gone from the list) once.
+  const suppressed = useRef<string | null>(null)
   // Only the newest scan may update the screen, in case someone switches cards quickly.
   const latest = useRef(0)
 
@@ -18,6 +22,7 @@ export function App() {
     const ticket = ++latest.current
     setScanning(true)
     setProblem(null)
+    setEjectedId(null)
     try {
       const result = await load()
       if (ticket !== latest.current) return
@@ -32,6 +37,13 @@ export function App() {
     }
   }, [])
 
+  const onEjected = useCallback((id: string) => {
+    suppressed.current = id
+    setEjectedId(id)
+    // Only close the report if it is still showing the card that was ejected.
+    setReport((current) => (current?.driveId === id ? null : current))
+  }, [])
+
   useEffect(() => {
     let stopped = false
     let timer: ReturnType<typeof setTimeout>
@@ -42,7 +54,8 @@ export function App() {
         setCards(found)
         setListFailed(false)
         const ids = new Set(found.map((c) => c.id))
-        const added = found.find((c) => !seen.current.has(c.id))
+        if (suppressed.current && !ids.has(suppressed.current)) suppressed.current = null
+        const added = found.find((c) => !seen.current.has(c.id) && c.id !== suppressed.current)
         seen.current = ids
         // A newly plugged-in card opens by itself. A removed one closes.
         if (added) void open(() => window.studio.scanCard(added.id))
@@ -103,7 +116,11 @@ export function App() {
         {scanning && !report ? (
           <p>Reading the card…</p>
         ) : report ? (
-          <Report key={report.driveId} report={report} />
+          <Report key={report.driveId} report={report} onEjected={onEjected} />
+        ) : ejectedId ? (
+          <section className="ejected">
+            <h1>It's safe to take the card out.</h1>
+          </section>
         ) : (
           <Welcome onSample={() => void open(() => window.studio.openSample())} />
         )}

@@ -1,4 +1,5 @@
-import type { ChipResult, DtbFile, Partition, SystemResult } from './types'
+import { SCREENS, type ScreenEntry, type ScreenTable } from './screens'
+import type { CardLayout, ChipResult, DtbFile, Partition, ScreenResult, SystemResult } from './types'
 
 const OTHER_CHIPS: [RegExp, string][] = [
   [/^allwinner,/, 'an Allwinner chip'],
@@ -84,4 +85,78 @@ export function dtbsNamedInBootIni(text: string): Set<string> {
     for (const match of line.matchAll(/([\w.+-]+\.dtb)\b/gi)) names.add(match[1]!.toLowerCase())
   }
   return names
+}
+
+/**
+ * Which screen the card's start-up files drive. Only files in use count, when boot.ini names any that exist.
+ * A file that isn't in use never decides the result, even if it names a screen (many cards carry spare files).
+ */
+export function identifyScreen(dtbs: DtbFile[], screens: ScreenTable = SCREENS): ScreenResult {
+  const active = dtbs.filter((d) => d.active)
+  const considered = active.length > 0 ? active : dtbs
+  const scope = active.length > 0 ? 'in use' : 'on this card'
+  const matches = considered.flatMap((dtb) => {
+    const entry = dtb.screenKey ? screens.get(dtb.screenKey) : undefined
+    return entry ? [{ dtb, entry }] : []
+  })
+  const distinct = new Set(matches.map((m) => m.dtb.screenKey))
+
+  if (distinct.size === 0) {
+    const anyKey = considered.some((d) => d.screenKey !== null)
+    return {
+      status: 'unknown',
+      panel: null,
+      models: [],
+      mayBeClone: false,
+      evidence: [
+        anyKey
+          ? `The hardware files ${scope} match no screen we know yet.`
+          : `None of the hardware files ${scope} has a start-up sequence we can read.`
+      ]
+    }
+  }
+  if (distinct.size > 1) {
+    return {
+      status: 'conflict',
+      panel: null,
+      models: [],
+      mayBeClone: false,
+      evidence: [
+        `The hardware files ${scope} hold start-up commands for different screens.`,
+        ...matches.slice(0, 3).map((m) => screenSentence(m.dtb.name, m.entry))
+      ]
+    }
+  }
+  const entry = matches[0]!.entry
+  return {
+    status: 'known',
+    panel: entry.panel,
+    models: [...entry.models],
+    mayBeClone: entry.clone,
+    evidence: matches.slice(0, 3).map((m) => screenSentence(m.dtb.name, m.entry))
+  }
+}
+
+function screenSentence(name: string, entry: ScreenEntry): string {
+  return entry.panel
+    ? `${name} holds the start-up commands for ${entry.panel}.`
+    : `${name} holds the start-up commands for a screen with no panel number.`
+}
+
+/** A clone hint from the screen, when every handheld known to use it is a clone. */
+export function screenCloneHint(screen: ScreenResult): string | null {
+  if (screen.status !== 'known' || screen.models.length === 0) return null
+  if (!screen.models.every((m) => /\bclone\b/i.test(m))) return null
+  return `This screen is used in ${screen.models.join(', ')}, a clone. Standard ArkOS images may not start on this handheld.`
+}
+
+/**
+ * Describes what the card holds, from what was found on it: a start-up partition and a games partition.
+ * Call it with the results of findBootPartition and findGamesPartition.
+ */
+export function identifyLayout(hasStartUp: boolean, hasGames: boolean): CardLayout {
+  if (hasStartUp && hasGames) return 'system-and-games'
+  if (hasStartUp) return 'system-only'
+  if (hasGames) return 'games-only'
+  return 'unknown'
 }

@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { constants as fsConstants, createWriteStream, type WriteStream } from 'node:fs'
+import { constants as fsConstants, createReadStream, createWriteStream, type WriteStream } from 'node:fs'
 import { copyFile, link, lstat, mkdir, readdir, readFile, realpath, rm, stat, unlink } from 'node:fs/promises'
 import { basename, dirname, join, resolve, sep } from 'node:path'
-import { Readable } from 'node:stream'
+import { Readable, Transform } from 'node:stream'
 import { once } from 'node:events'
 import { pipeline } from 'node:stream/promises'
 import * as yauzl from 'yauzl'
@@ -11,6 +11,7 @@ import { consoleName } from './consoles'
 import { findBootPartition, gamesPartitions } from './scan'
 import { isSaveFileName } from './saves'
 import type {
+  BackupCheck,
   BackupOutcome,
   BackupPlan,
   BackupProgress,
@@ -19,32 +20,76 @@ import type {
   Partition
 } from './types'
 
-/** Start-up files are small text and hardware files. Anything bigger that matches is not a start-up file. */
+/** Start-up files are small text and hardware files. Anything bigger that matches is still taken, if it is under the file limit. */
 const BOOT_EXTENSIONS = ['.dtb', '.orig', '.tony', '.ini', '.conf', '.cfg', '.txt', '.bmp']
-const MAX_BOOT_BYTES = 16 * 1024 * 1024
-/** Files up to this size are read into memory, one at a time. Bigger files are listed as missed. */
-const MAX_READ_BYTES = 64 * 1024 * 1024
+/** Files up to this size are read into memory, one at a time. Bigger files are streamed into the zip while they are hashed. */
+const MAX_BUFFER_BYTES = 16 * 1024 * 1024
+/** The largest file any kind of backup takes. Bigger files are listed as missed. */
+const MAX_FILE_BYTES = 256 * 1024 * 1024
+/** A manifest is a short list. Anything bigger than this inside a zip is not a manifest. */
+const MAX_MANIFEST_BYTES = 16 * 1024 * 1024
+const MAX_PROBLEMS = 20
+const MANIFEST_VERSION = 2
+const BIOS_FOLDER = 'bios'
+const SETTINGS_FOLDER = 'backup'
+const SETTINGS_FILES = ['arkosbackup.tar.gz', 'arkosbackup.log']
 const SAVE_FOLDERS_UNDER_PSP = new Set(['savedata', 'ppsspp_state'])
 const NAME_SUFFIX = ' incomplete.zip'
 const MAX_NAME_TRIES = 10_000
 const RM_OPTIONS = { force: true, maxRetries: 5, retryDelay: 100 } as const
+const CANT_OPEN = "This backup can't be opened."
+
+/** Which part of the backup a file belongs to. Each kind has its own folder in the zip. */
+type Kind = 'boot' | 'save' | 'bios' | 'settings'
 
 /** One file the backup will try to copy. */
 interface Item {
   abs: string
   zipPath: string
+  kind: Kind
+  /** Size when the file was listed. */
+  size: number
+  /** The console folder, for saves only. */
+  folder: string | null
 }
 
 interface Collected {
-  boot: Item[]
-  saves: (Item & { console: string })[]
+  items: Item[]
   /** Paths that could not be listed or read. */
   missed: string[]
+}
+
+interface Included {
+  path: string
+  size: number
+  sha256: string
+  kind: Kind
+}
+
+interface ManifestFile {
+  path: string
+  size: number
+  sha256: string
+}
+
+interface EntryRead {
+  size: number
+  sha256: string
+  /** True when the entry passed its listed size. Reading stopped there. */
+  tooBig: boolean
+  data: Buffer | null
 }
 
 class Failure extends Error {
   constructor(readonly reason: 'card-removed' | 'disk-full' | 'unsafe-folder' | 'other') {
     super(reason)
+  }
+}
+
+/** A streamed file failed or changed while it was copied, so the zip being written can't be trusted. */
+class StreamFailed extends Error {
+  constructor(readonly zipPath: string) {
+    super('stream-failed')
   }
 }
 
@@ -56,60 +101,100 @@ export async function planBackup(drive: Drive): Promise<BackupPlan> {
     notes.push("Some folders on this card couldn't be read, so these counts may be low.")
   }
 
-  const bootBytes = sum(await sizesOf(collected.boot))
-  const saveBytes = sum(await sizesOf(collected.saves))
+  const boot = ofKind(collected.items, 'boot')
+  const saves = ofKind(collected.items, 'save')
   const byConsole = new Map<string, { folder: string; name: string; files: number }>()
-  for (const save of collected.saves) {
-    const entry = byConsole.get(save.console) ?? {
-      folder: save.console,
-      name: consoleName(save.console),
-      files: 0
-    }
+  for (const save of saves) {
+    const folder = save.folder ?? ''
+    const entry = byConsole.get(folder) ?? { folder, name: consoleName(folder), files: 0 }
     entry.files++
-    byConsole.set(save.console, entry)
+    byConsole.set(folder, entry)
   }
 
-  if (collected.boot.length === 0) notes.push('No start-up files were found on this card.')
-  if (collected.saves.length === 0) {
+  if (boot.length === 0) notes.push('No start-up files were found on this card.')
+  if (saves.length === 0) {
     notes.push("No saves were found. Some emulators may keep them where this computer can't look.")
   }
 
   return {
-    boot: { files: collected.boot.length, bytes: bootBytes },
+    boot: totalOf(boot),
+    bios: totalOf(ofKind(collected.items, 'bios')),
+    settings: totalOf(ofKind(collected.items, 'settings')),
     saves: {
-      files: collected.saves.length,
-      bytes: saveBytes,
+      ...totalOf(saves),
       byConsole: [...byConsole.values()].sort((a, b) => a.name.localeCompare(b.name))
     },
     notes
   }
 }
 
-/** Saves boot files and game saves into one new zip inside vaultFolder. Never writes to the card. */
+/** Saves boot files, saves, BIOS files and ArkOS settings into one new zip inside vaultFolder. Never writes to the card. */
 export async function createBackup(
   drive: Drive,
   vaultFolder: string,
   onProgress: (progress: BackupProgress) => void = () => {}
 ): Promise<BackupOutcome> {
+  try {
+    if (await isInsideCard(vaultFolder, drive)) throw new Failure('unsafe-folder')
+    return await runWithOneRetry(drive, vaultFolder, onProgress)
+  } catch (error) {
+    if (error instanceof Failure) return { status: 'failed', reason: error.reason }
+    if ((error as NodeJS.ErrnoException).code === 'ENOSPC') return { status: 'failed', reason: 'disk-full' }
+    return { status: 'failed', reason: 'other' }
+  }
+}
+
+/**
+ * Runs the whole backup. If a streamed file fails or changes half-way, the zip is thrown away and the
+ * backup starts again once, with that file listed as missed. A second such failure is an "other" failure.
+ */
+async function runWithOneRetry(
+  drive: Drive,
+  vaultFolder: string,
+  onProgress: (progress: BackupProgress) => void
+): Promise<BackupOutcome> {
+  try {
+    return await attempt(drive, vaultFolder, onProgress, [])
+  } catch (error) {
+    if (!(error instanceof StreamFailed)) throw error
+    try {
+      return await attempt(drive, vaultFolder, onProgress, [error.zipPath])
+    } catch (second) {
+      if (second instanceof StreamFailed) throw new Failure('other')
+      throw second
+    }
+  }
+}
+
+/** One complete try at the backup. `skip` lists zip paths to leave out and record as missed. */
+async function attempt(
+  drive: Drive,
+  vaultFolder: string,
+  onProgress: (progress: BackupProgress) => void,
+  skip: string[]
+): Promise<BackupOutcome> {
   let partial: string | null = null
-  let zip: yazl.ZipFile | null = null
   let out: WriteStream | null = null
   let written: Promise<void> | null = null
   try {
-    if (await isInsideCard(vaultFolder, drive)) throw new Failure('unsafe-folder')
-
     const required = await requiredFolders(drive)
     const started = new Date()
     const collected = await collect(drive)
     if (await cardGone(required)) throw new Failure('card-removed')
 
-    const items: Item[] = [...collected.boot, ...collected.saves]
-    if (items.length === 0 && collected.missed.length === 0) return { status: 'nothing' }
+    const skipped = new Set(skip)
+    const missed = [...collected.missed]
+    const items: Item[] = []
+    for (const item of collected.items) {
+      if (skipped.has(item.zipPath)) missed.push(item.zipPath)
+      else items.push(item)
+    }
+    if (items.length === 0 && missed.length === 0) return { status: 'nothing' }
 
     await mkdir(vaultFolder, { recursive: true })
     partial = join(vaultFolder, `.${randomBytes(6).toString('hex')}.partial`)
 
-    zip = new yazl.ZipFile()
+    const zip = new yazl.ZipFile()
     out = createWriteStream(partial, { flags: 'wx' })
     written = pipeline(zip.outputStream, out)
     // Rejects as soon as the write fails, so waiting on a file never hangs.
@@ -118,21 +203,31 @@ export async function createBackup(
     })
     writeFailed.catch(() => {})
 
-    const included: { path: string; size: number; sha256: string }[] = []
-    const missed = [...collected.missed]
+    const included: Included[] = []
     let bytes = 0
     for (const [index, item] of items.entries()) {
       if (await cardGone(required)) throw new Failure('card-removed')
-      const data = await readWhole(item.abs)
-      if (data) {
-        // Feed one file at a time: wait until yazl has taken it in before reading the next.
-        const source = Readable.from([data])
-        zip.addReadStream(source, item.zipPath, { compress: true })
-        await Promise.race([once(source, 'end'), writeFailed])
-        included.push({ path: item.zipPath, size: data.length, sha256: sha256(data) })
-        bytes += data.length
+      if (item.size > MAX_BUFFER_BYTES) {
+        try {
+          const copied = await streamInto(zip, item, writeFailed)
+          included.push({ path: item.zipPath, size: copied.size, sha256: copied.sha256, kind: item.kind })
+          bytes += copied.size
+        } catch (error) {
+          if (error instanceof StreamFailed && (await cardGone(required))) throw new Failure('card-removed')
+          throw error
+        }
       } else {
-        missed.push(item.zipPath)
+        const data = await readWhole(item.abs)
+        if (data) {
+          // Feed one file at a time: wait until yazl has taken it in before reading the next.
+          const source = Readable.from([data])
+          zip.addReadStream(source, item.zipPath, { compress: true })
+          await Promise.race([once(source, 'end'), writeFailed])
+          included.push({ path: item.zipPath, size: data.length, sha256: sha256(data), kind: item.kind })
+          bytes += data.length
+        } else {
+          missed.push(item.zipPath)
+        }
       }
       onProgress({ done: index + 1, total: items.length })
     }
@@ -141,9 +236,11 @@ export async function createBackup(
     if (included.length === 0) throw new Failure('other')
 
     const manifest = {
-      version: 1,
+      version: MANIFEST_VERSION,
       created: started.toISOString(),
       card: drive.name,
+      cardSize: drive.size,
+      partitions: drive.partitions.map((p) => ({ label: p.label, filesystem: p.filesystem, size: p.size })),
       files: included,
       missed
     }
@@ -160,10 +257,6 @@ export async function createBackup(
     return incomplete
       ? { status: 'incomplete', name, files: included.length, bytes, missed }
       : { status: 'complete', name, files: included.length, bytes }
-  } catch (error) {
-    if (error instanceof Failure) return { status: 'failed', reason: error.reason }
-    if ((error as NodeJS.ErrnoException).code === 'ENOSPC') return { status: 'failed', reason: 'disk-full' }
-    return { status: 'failed', reason: 'other' }
   } finally {
     // Close the writer before removing the file: Windows will not delete an open file.
     if (out && !out.closed) {
@@ -213,25 +306,26 @@ async function requiredFolders(drive: Drive): Promise<string[]> {
   return folders.filter((f): f is string => typeof f === 'string')
 }
 
-/** Lists what would be backed up. Folders and files that can't be read go to `missed`; nothing here throws for them. */
+/**
+ * Lists everything a backup would take. Folders and files that can't be read, or are over the file
+ * limit, go to `missed`. Nothing here throws for them. Only reads.
+ */
 async function collect(drive: Drive): Promise<Collected> {
   const missed: string[] = []
-  const boot: Item[] = []
+  const items: Item[] = []
+
   const bootPartition: Partition | undefined = await findBootPartition(drive)
   if (bootPartition?.mountPath) {
     for (const file of await walk(bootPartition.mountPath, ['boot'], missed)) {
       const lower = file.parts[file.parts.length - 1]!.toLowerCase()
       if (!BOOT_EXTENSIONS.some((ext) => lower.endsWith(ext))) continue
-      const zipPath = file.parts.join('/')
-      const info = await lstat(file.abs).catch(() => null)
-      if (!info) missed.push(zipPath)
-      else if (!info.isFile()) continue
-      else if (info.size > MAX_BOOT_BYTES) missed.push(zipPath)
-      else boot.push({ abs: file.abs, zipPath })
+      const item = await listed(file.abs, file.parts.join('/'), 'boot', null, missed)
+      if (item) items.push(item)
     }
   }
 
-  const saves: Collected['saves'] = []
+  // BIOS paths already taken. Two folders that differ only in case would give the same zip path.
+  const biosPaths = new Set<string>()
   for (const partition of gamesPartitions(drive)) {
     const root = partition.mountPath!
     const label = partition.label!
@@ -239,17 +333,58 @@ async function collect(drive: Drive): Promise<Collected> {
       missed.push(`saves/${label}`)
       return null
     })
-    // Every top-level folder counts, known console or not. Only symbolic links and leftovers are skipped.
+    // Every top-level folder counts as a save folder, known console or not. Only symbolic links and leftovers are skipped.
     for (const entry of top ?? []) {
       if (!entry.isDirectory() || skipTopFolder(entry.name)) continue
-      const files = await walk(join(root, entry.name), ['saves', label, entry.name], missed)
-      for (const file of files) {
-        if (!isSavePath(file.parts.slice(2))) continue
-        saves.push({ abs: file.abs, zipPath: file.parts.join('/'), console: entry.name })
+      const isBios = entry.name.toLowerCase() === BIOS_FOLDER
+      for (const file of await walk(join(root, entry.name), ['saves', label, entry.name], missed)) {
+        // A file that is a save is stored once, as a save, even when it sits in the BIOS folder.
+        if (isSavePath(file.parts.slice(2))) {
+          const item = await listed(file.abs, file.parts.join('/'), 'save', entry.name, missed)
+          if (item) items.push(item)
+        } else if (isBios) {
+          const zipPath = ['bios', label, ...file.parts.slice(3)].join('/')
+          if (biosPaths.has(zipPath)) {
+            missed.push(zipPath)
+            continue
+          }
+          biosPaths.add(zipPath)
+          const item = await listed(file.abs, zipPath, 'bios', null, missed)
+          if (item) items.push(item)
+        }
       }
     }
+
+    for (const name of SETTINGS_FILES) {
+      const abs = join(root, SETTINGS_FOLDER, name)
+      // ArkOS's own settings backup is optional: a missing file is simply not there.
+      if (!(await lstat(abs).catch(() => null))) continue
+      const item = await listed(abs, `settings/${label}/${name}`, 'settings', null, missed)
+      if (item) items.push(item)
+    }
   }
-  return { boot, saves, missed }
+  return { items, missed }
+}
+
+/** Describes a file for the backup. Symbolic links and folders give null. Unreadable or too big goes to `missed`. */
+async function listed(
+  abs: string,
+  zipPath: string,
+  kind: Kind,
+  folder: string | null,
+  missed: string[]
+): Promise<Item | null> {
+  const info = await lstat(abs).catch(() => null)
+  if (!info) {
+    missed.push(zipPath)
+    return null
+  }
+  if (!info.isFile()) return null
+  if (info.size > MAX_FILE_BYTES) {
+    missed.push(zipPath)
+    return null
+  }
+  return { abs, zipPath, kind, size: info.size, folder }
 }
 
 /** Every regular file under a folder. Symbolic links and leftovers are never followed or listed. An unreadable folder goes to `missed`. */
@@ -294,12 +429,12 @@ function isSavePath(parts: string[]): boolean {
   return parts[0]!.toLowerCase() === 'psp' && inside.some((p) => SAVE_FOLDERS_UNDER_PSP.has(p))
 }
 
-async function sizesOf(items: Item[]): Promise<number[]> {
-  return Promise.all(items.map((i) => lstat(i.abs).then((s) => s.size).catch(() => 0)))
+function ofKind(items: Item[], kind: Kind): Item[] {
+  return items.filter((i) => i.kind === kind)
 }
 
-function sum(values: number[]): number {
-  return values.reduce((a, b) => a + b, 0)
+function totalOf(items: Item[]): { files: number; bytes: number } {
+  return { files: items.length, bytes: items.reduce((sum, i) => sum + i.size, 0) }
 }
 
 // ---- Safety ----
@@ -348,7 +483,7 @@ async function cardGone(required: string[]): Promise<boolean> {
 async function readWhole(path: string): Promise<Buffer | null> {
   try {
     const before = await stat(path)
-    if (!before.isFile() || before.size > MAX_READ_BYTES) return null
+    if (!before.isFile() || before.size > MAX_BUFFER_BYTES) return null
     const data = await readFile(path)
     const after = await stat(path)
     if (data.length !== before.size || after.size !== before.size) return null
@@ -356,6 +491,56 @@ async function readWhole(path: string): Promise<Buffer | null> {
   } catch {
     return null
   }
+}
+
+/**
+ * Copies one big file into the zip while hashing it. Reads exactly the size seen before the copy,
+ * then checks size and time again. Throws StreamFailed if the file can't be read whole or changed.
+ */
+async function streamInto(
+  zip: yazl.ZipFile,
+  item: Item,
+  writeFailed: Promise<never>
+): Promise<{ size: number; sha256: string }> {
+  const before = await stat(item.abs).catch(() => null)
+  if (!before?.isFile() || before.size === 0 || before.size > MAX_FILE_BYTES) {
+    throw new StreamFailed(item.zipPath)
+  }
+
+  const hash = createHash('sha256')
+  let read = 0
+  const source = createReadStream(item.abs, { start: 0, end: before.size - 1 })
+  const tap = new Transform({
+    transform(chunk: Buffer, _encoding, callback) {
+      hash.update(chunk)
+      read += chunk.length
+      callback(null, chunk)
+    }
+  })
+  // The error is handled by the race below. These stop an unhandled error from crashing the app.
+  tap.on('error', () => {})
+  source.on('error', (error) => tap.destroy(error))
+  source.on('close', () => {
+    if (!source.readableEnded) tap.destroy(new Error('file closed early'))
+  })
+  source.pipe(tap)
+  zip.addReadStream(tap, item.zipPath, { compress: true })
+
+  // Resolves with null when yazl has taken the whole file, or with the error if the read failed first.
+  const readFailure = await Promise.race([
+    once(tap, 'end').then(
+      () => null,
+      (error: unknown) => error ?? new Error('file read failed')
+    ),
+    writeFailed
+  ])
+  if (readFailure !== null) throw new StreamFailed(item.zipPath)
+
+  const after = await stat(item.abs).catch(() => null)
+  if (!after || read !== before.size || after.size !== before.size || after.mtimeMs !== before.mtimeMs) {
+    throw new StreamFailed(item.zipPath)
+  }
+  return { size: read, sha256: hash.digest('hex') }
 }
 
 function sha256(data: Buffer): string {
@@ -391,11 +576,7 @@ async function publish(partial: string, vault: string, base: string, incomplete:
 }
 
 /** Reopens the zip and checks every entry against the manifest. */
-async function verify(
-  path: string,
-  expected: { path: string; size: number; sha256: string }[],
-  manifestSha: string
-): Promise<void> {
+async function verify(path: string, expected: Included[], manifestSha: string): Promise<void> {
   const wanted = new Map(expected.map((f) => [f.path, f]))
   const seen = new Set<string>()
   const zip = await openZip(path)
@@ -403,7 +584,7 @@ async function verify(
     let entries = 0
     for (let entry = await nextEntry(zip); entry; entry = await nextEntry(zip)) {
       entries++
-      const got = await hashEntry(zip, entry)
+      const got = await readEntry(zip, entry, Number.POSITIVE_INFINITY, false)
       if (entry.fileName === 'manifest.json') {
         if (got.sha256 !== manifestSha) throw new Failure('other')
         continue
@@ -414,11 +595,7 @@ async function verify(
     }
     if (seen.size !== wanted.size || entries !== wanted.size + 1) throw new Failure('other')
   } finally {
-    try {
-      zip.close()
-    } catch {
-      // Already closed.
-    }
+    closeZip(zip)
   }
 }
 
@@ -429,6 +606,14 @@ function openZip(path: string): Promise<yauzl.ZipFile> {
       else resolvePromise(zip)
     })
   })
+}
+
+function closeZip(zip: yauzl.ZipFile): void {
+  try {
+    zip.close()
+  } catch {
+    // Already closed.
+  }
 }
 
 function nextEntry(zip: yauzl.ZipFile): Promise<yauzl.Entry | null> {
@@ -457,18 +642,46 @@ function nextEntry(zip: yauzl.ZipFile): Promise<yauzl.Entry | null> {
   })
 }
 
-function hashEntry(zip: yauzl.ZipFile, entry: yauzl.Entry): Promise<{ size: number; sha256: string }> {
+/**
+ * Reads one zip entry, hashing it as it goes. Stops as soon as it passes `limit` bytes, so a zip bomb
+ * can't fill memory or run on forever. `keep` also returns the bytes, for small entries such as the manifest.
+ */
+function readEntry(zip: yauzl.ZipFile, entry: yauzl.Entry, limit: number, keep: boolean): Promise<EntryRead> {
   return new Promise((resolvePromise, reject) => {
     zip.openReadStream(entry, (error, stream) => {
-      if (error) return reject(error)
+      if (error || !stream) return reject(error ?? new Error('entry could not be opened'))
       const hash = createHash('sha256')
+      const chunks: Buffer[] = []
       let size = 0
+      let settled = false
+      const settle = (action: () => void) => {
+        if (settled) return
+        settled = true
+        action()
+      }
+      stream.on('error', (err: Error) => settle(() => reject(err)))
+      stream.on('close', () => settle(() => reject(new Error('entry closed early'))))
       stream.on('data', (chunk: Buffer) => {
+        if (settled) return
         size += chunk.length
+        if (size > limit) {
+          settle(() => resolvePromise({ size, sha256: '', tooBig: true, data: null }))
+          stream.destroy()
+          return
+        }
         hash.update(chunk)
+        if (keep) chunks.push(chunk)
       })
-      stream.on('error', reject)
-      stream.on('end', () => resolvePromise({ size, sha256: hash.digest('hex') }))
+      stream.on('end', () =>
+        settle(() =>
+          resolvePromise({
+            size,
+            sha256: hash.digest('hex'),
+            tooBig: false,
+            data: keep ? Buffer.concat(chunks) : null
+          })
+        )
+      )
     })
   })
 }
@@ -497,4 +710,131 @@ function parseStamp(name: string): Date | null {
   if (!match) return null
   const [y, mo, d, h, mi, s] = match.slice(1).map(Number) as [number, number, number, number, number, number]
   return new Date(y, mo - 1, d, h, mi, s)
+}
+
+// ---- Checking an earlier backup ----
+
+/** Re-reads an earlier backup and compares every file with the list inside it. `name` comes from listBackups. Only reads. */
+export async function checkBackup(vaultFolder: string, name: string): Promise<BackupCheck> {
+  if (!isPlainName(name)) return { status: 'missing' }
+  const listed = await listBackups(vaultFolder)
+  if (!listed.some((b) => b.name === name)) return { status: 'missing' }
+  const path = join(vaultFolder, name)
+  const info = await lstat(path).catch(() => null)
+  if (!info?.isFile()) return { status: 'missing' }
+
+  let expected: ManifestFile[]
+  try {
+    expected = await readManifest(path)
+  } catch {
+    return { status: 'damaged', problems: [CANT_OPEN] }
+  }
+
+  let problems: string[]
+  try {
+    problems = await compareEntries(path, expected)
+  } catch {
+    return { status: 'damaged', problems: [CANT_OPEN] }
+  }
+  if (problems.length === 0) return { status: 'good', files: expected.length }
+  return { status: 'damaged', problems: limitProblems(problems) }
+}
+
+function isPlainName(name: string): boolean {
+  return name.length > 0 && name !== '.' && name !== '..' && !/[\\/\0]/.test(name)
+}
+
+/** Twenty problems at most, then a line saying how many more there were. */
+function limitProblems(problems: string[]): string[] {
+  if (problems.length <= MAX_PROBLEMS) return problems
+  return [...problems.slice(0, MAX_PROBLEMS), `and ${problems.length - MAX_PROBLEMS} more.`]
+}
+
+/** Reads the manifest. Throws when the zip can't be opened or has no valid manifest. Version 1 and 2 are both accepted. */
+async function readManifest(path: string): Promise<ManifestFile[]> {
+  const zip = await openZip(path)
+  try {
+    for (let entry = await nextEntry(zip); entry; entry = await nextEntry(zip)) {
+      if (entry.fileName !== 'manifest.json') continue
+      const read = await readEntry(zip, entry, MAX_MANIFEST_BYTES, true)
+      if (read.tooBig || !read.data) throw new Error('manifest too big')
+      return parseManifest(read.data.toString('utf8'))
+    }
+    throw new Error('no manifest')
+  } finally {
+    closeZip(zip)
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+function parseManifest(text: string): ManifestFile[] {
+  const data: unknown = JSON.parse(text)
+  if (!isRecord(data) || (data.version !== 1 && data.version !== 2) || !Array.isArray(data.files)) {
+    throw new Error('not a manifest')
+  }
+  const files = data.files.map((f: unknown): ManifestFile => {
+    if (
+      !isRecord(f) ||
+      typeof f.path !== 'string' ||
+      typeof f.size !== 'number' ||
+      !Number.isSafeInteger(f.size) ||
+      f.size < 0 ||
+      typeof f.sha256 !== 'string' ||
+      !/^[0-9a-f]{64}$/.test(f.sha256)
+    ) {
+      throw new Error('bad manifest entry')
+    }
+    return { path: f.path, size: f.size, sha256: f.sha256 }
+  })
+  if (new Set(files.map((f) => f.path)).size !== files.length) throw new Error('duplicate path')
+  return files
+}
+
+/** Compares every zip entry with the manifest. Returns plain sentences, one per problem. Throws if the zip can't be read as a whole. */
+async function compareEntries(path: string, expected: ManifestFile[]): Promise<string[]> {
+  const wanted = new Map(expected.map((f) => [f.path, f]))
+  const seen = new Set<string>()
+  const problems: string[] = []
+  let manifestSeen = false
+  const zip = await openZip(path)
+  try {
+    for (let entry = await nextEntry(zip); entry; entry = await nextEntry(zip)) {
+      const name = entry.fileName
+      if (name.endsWith('/')) continue
+      if (name === 'manifest.json' && !manifestSeen) {
+        manifestSeen = true
+        continue
+      }
+      const want = wanted.get(name)
+      if (!want) {
+        problems.push(`"${name}" is in the backup but not on its list.`)
+        continue
+      }
+      if (seen.has(name)) {
+        problems.push(`"${name}" is in the backup more than once.`)
+        continue
+      }
+      seen.add(name)
+
+      let read: EntryRead
+      try {
+        read = await readEntry(zip, entry, want.size, false)
+      } catch {
+        problems.push(`"${name}" can't be read.`)
+        continue
+      }
+      if (read.tooBig) problems.push(`"${name}" is bigger than its list says.`)
+      else if (read.size !== want.size) problems.push(`"${name}" is ${read.size} bytes, but its list says ${want.size}.`)
+      else if (read.sha256 !== want.sha256) problems.push(`"${name}" has changed since the backup was made.`)
+    }
+  } finally {
+    closeZip(zip)
+  }
+  for (const file of expected) {
+    if (!seen.has(file.path)) problems.push(`"${file.path}" is missing from the backup.`)
+  }
+  return problems
 }

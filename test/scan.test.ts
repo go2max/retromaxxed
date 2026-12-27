@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { dtbsNamedInBootIni } from '../src/core/identify'
 import { makeDtb, makeSampleCard } from '../src/core/sample'
-import { scanCard } from '../src/core/scan'
+import { findGamesPartition, scanCard, withGamesPartition } from '../src/core/scan'
 import type { Drive } from '../src/core/types'
 
 let folder: string
@@ -100,5 +100,111 @@ describe('game counts and save files', () => {
     await writeFile(join(gba, 'Zelda.state3'), '')
     await writeFile(join(gba, 'Zelda.hi'), '')
     expect((await scanCard(card)).consoles.find((c) => c.folder === 'gba')!.games).toBe(42)
+  })
+})
+
+describe('screen and layout', () => {
+  it('identifies the sample screen from its start-up sequence', async () => {
+    const report = await scanCard(card, true)
+    expect(report.screen).toMatchObject({ status: 'known', panel: 'Sample panel', models: ['Sample handheld'], mayBeClone: false })
+    expect(report.layout).toBe('system-and-games')
+    expect(report.cloneHint).toBeNull()
+    expect(report.isSample).toBe(true)
+  })
+
+  it('says unknown when the start-up file has no readable sequence', async () => {
+    await writeFile(boot('rk3326-r35s-linux.dtb'), makeDtb('Plain', ['rockchip,rk3326']))
+    const report = await scanCard(card)
+    expect(report.screen.status).toBe('unknown')
+    expect(report.screen.evidence[0]).toContain('None of the hardware files in use')
+  })
+
+  it('keeps bios and backup folders out of the console list', async () => {
+    const report = await scanCard(card)
+    const folders = report.consoles.map((c) => c.folder)
+    expect(folders).not.toContain('bios')
+    expect(folders).not.toContain('backup')
+    expect(await readdir(join(folder, 'EASYROMS'))).toEqual(expect.arrayContaining(['bios', 'backup']))
+  })
+
+  it('reports a card with no games partition as system-only and keeps the two-card note', async () => {
+    const report = await scanCard({ ...card, partitions: card.partitions.filter((p) => p.label !== 'EASYROMS') })
+    expect(report.layout).toBe('system-only')
+    expect(report.notes).toEqual([
+      'No readable games partition was found. On a two-card handheld, games may be on the other card.'
+    ])
+  })
+
+  it('reads a second card that holds only games, with no start-up complaint', async () => {
+    const games = join(folder, 'second')
+    await mkdir(join(games, 'gba'), { recursive: true })
+    await mkdir(join(games, 'nes'))
+    await mkdir(join(games, 'snes'))
+    await writeFile(join(games, 'gba', 'Test.zip'), '')
+    const second: Drive = {
+      ...card,
+      id: 'second',
+      partitions: [{ label: 'GAMES', filesystem: 'exFAT', size: 1e9, mountPath: games }]
+    }
+    const report = await scanCard(second)
+    expect(report.layout).toBe('games-only')
+    expect(report.notes).toEqual(['This looks like a second card that holds only games.'])
+    expect(report.consoles).toEqual([expect.objectContaining({ folder: 'gba', games: 1 })])
+    expect(report.chip.chip).toBe('unknown')
+  })
+
+  it('treats an unlabelled second card with three console folders as the games partition', async () => {
+    const games = join(folder, 'tf2')
+    for (const name of ['gba', 'nes', 'psx']) await mkdir(join(games, name), { recursive: true })
+    await writeFile(join(games, 'nes', 'Mario.zip'), '')
+    const tf2: Drive = {
+      ...card,
+      id: 'tf2',
+      partitions: [{ label: null, filesystem: 'FAT32', size: 2e9, mountPath: games }]
+    }
+    expect(await findGamesPartition(tf2)).toBe(tf2.partitions[0])
+    expect((await scanCard(tf2)).layout).toBe('games-only')
+    const withBoot: Drive = { ...card, partitions: [card.partitions[0]!, ...tf2.partitions] }
+    const report = await scanCard(withBoot)
+    expect(report.layout).toBe('system-and-games')
+    expect(report.consoles.find((c) => c.folder === 'nes')!.games).toBe(1)
+  })
+
+  it('does not take a partition with only two console folders for the games partition', async () => {
+    const other = join(folder, 'other')
+    await mkdir(join(other, 'gba'), { recursive: true })
+    await mkdir(join(other, 'nes'))
+    const drive: Drive = { ...card, partitions: [{ label: null, filesystem: 'FAT32', size: 1e9, mountPath: other }] }
+    expect(await findGamesPartition(drive)).toBeUndefined()
+    expect((await withGamesPartition(drive)).partitions[0]!.label).toBeNull()
+  })
+
+  it('does not take the start-up partition for the games partition', async () => {
+    await mkdir(join(folder, 'BOOT', 'gba'), { recursive: true })
+    await mkdir(join(folder, 'BOOT', 'nes'))
+    await mkdir(join(folder, 'BOOT', 'snes'))
+    const drive: Drive = { ...card, partitions: [{ label: null, filesystem: 'FAT32', size: 1e9, mountPath: join(folder, 'BOOT') }] }
+    expect(await findGamesPartition(drive)).toBeUndefined()
+  })
+})
+
+describe('withGamesPartition', () => {
+  it('labels a console-folder partition EASYROMS without changing the drive it was given', async () => {
+    const games = join(folder, 'tf2')
+    for (const name of ['gba', 'nes', 'psx']) await mkdir(join(games, name), { recursive: true })
+    const partitions = [{ label: null, filesystem: 'FAT32', size: 2e9, mountPath: games }]
+    const drive: Drive = { ...card, partitions }
+    const labelled = await withGamesPartition(drive)
+    expect(labelled.partitions[0]!.label).toBe('EASYROMS')
+    expect(drive.partitions[0]!.label).toBeNull()
+  })
+
+  it('returns the same drive when a games partition already has a known label', async () => {
+    expect(await withGamesPartition(card)).toBe(card)
+  })
+
+  it('leaves a drive with no console-folder partition as it is', async () => {
+    const drive: Drive = { ...card, partitions: [{ label: 'DATA', filesystem: 'exFAT', size: 1e9, mountPath: null }] }
+    expect(await withGamesPartition(drive)).toBe(drive)
   })
 })

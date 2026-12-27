@@ -24,6 +24,16 @@ try {
   await page.screenshot({ path: `${folder}/app-card-dark.png` })
 
   await page.emulateMedia({ colorScheme: 'light' })
+
+  // Copy report: the text goes to the clipboard from the main process and must not name any game.
+  await page.getByRole('button', { name: 'Copy card report' }).click()
+  await page.getByText(/^Copied\. Paste it where you're asking for help/).waitFor()
+  const clipboardText = await app.evaluate(({ clipboard }) => clipboard.readText())
+  if (!clipboardText.trim()) throw new Error('Copy report left the clipboard empty')
+  for (const title of ['Starlight Racer', 'Moonlit Garden', 'Pixel Knight']) {
+    if (clipboardText.includes(title)) throw new Error(`Copied report names a game: ${title}`)
+  }
+
   await page.getByRole('tab', { name: 'Games' }).click()
   const search = page.getByRole('searchbox', { name: 'Search games' })
   const resultLine = page.locator('p.result-line')
@@ -76,6 +86,15 @@ try {
   await page.getByText(/^Backup finished and checked/).waitFor()
   await page.getByText('Open backup folder').waitFor()
   await page.screenshot({ path: `${folder}/app-backup.png` })
+
+  // Eject: the sample card closes its report, and the main area says it's safe. The card must not reopen by itself.
+  await page.getByRole('button', { name: 'Eject' }).click()
+  await page.getByRole('heading', { name: "It's safe to take the card out." }).waitFor()
+  await page.waitForTimeout(5000)
+  await page.getByRole('heading', { name: "It's safe to take the card out." }).waitFor()
+  if ((await page.getByRole('tablist', { name: 'Card sections' }).count()) !== 0) {
+    throw new Error('The report reopened after eject')
+  }
 } finally {
   await app.close()
 }

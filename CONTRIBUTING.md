@@ -120,6 +120,8 @@ The app is built with Electron, React and TypeScript. [This page](docs/decisions
 
 **An easy first change:** add a missing console to [`data/consoles.json`](data/consoles.json). Each entry has the folder name, the name people know it by, and its game file types.
 
+**Adding a screen:** screens are listed in [`data/screens.json`](data/screens.json) by a fingerprint of their start-up commands. If the app says "Not recognised", its card report shows the first part of that fingerprint. Send it with a [device report](https://github.com/go2max/rk3326-studio/issues/new?template=device-report.yml).
+
 ## Be kind
 
 Everyone here was new once. Please read the [code of conduct](CODE_OF_CONDUCT.md).

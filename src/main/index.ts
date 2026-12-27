@@ -1,16 +1,19 @@
-import { app, BrowserWindow, dialog, ipcMain, shell, type WebContents } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, shell, type WebContents } from 'electron'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { release, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createBackup, listBackups, planBackup } from '../core/backup'
+import { checkBackup, createBackup, listBackups, planBackup } from '../core/backup'
 import { applyPlan, listChanges, planArchive, undoChange } from '../core/changes'
 import { listDrives } from '../core/drives'
+import { ejectDrive } from '../core/eject'
 import { readLibrary } from '../core/library'
+import { reportText } from '../core/report-text'
 import { checkDrive } from '../core/safety'
 import { makeSampleCard } from '../core/sample'
-import { scanCard } from '../core/scan'
+import { scanCard, withGamesPartition } from '../core/scan'
 import type {
   ApplyOutcome,
+  BackupCheck,
   BackupOutcome,
   BackupPlan,
   BackupProgress,
@@ -19,6 +22,7 @@ import type {
   ChangePlan,
   ChangeRecord,
   Drive,
+  EjectOutcome,
   Library,
   UndoOutcome
 } from '../core/types'
@@ -40,9 +44,19 @@ async function findCards(): Promise<Drive[]> {
 }
 
 /** Looks the drive up again every time, so a swapped or unplugged card gives null. */
+async function findRawDrive(id: unknown): Promise<Drive | null> {
+  return id === 'sample' ? sampleDrive : ((await findCards()).find((d) => d.id === id) ?? null)
+}
+
 async function findDrive(id: unknown): Promise<Drive | null> {
-  if (id === 'sample') return sampleDrive
-  return (await findCards()).find((d) => d.id === id) ?? null
+  const found = await findRawDrive(id)
+  return found ? withGamesPartition(found) : null
+}
+
+function computerName(): string {
+  if (process.platform === 'win32') return 'Windows'
+  if (process.platform === 'darwin') return 'macOS'
+  return 'Linux'
 }
 
 function vaultFor(drive: Drive): string | null {
@@ -93,6 +107,42 @@ ipcMain.handle('cards:sample', async (): Promise<CardReport> => {
   return scanCard(sampleDrive, true)
 })
 
+// Ejecting: refused while anything else is moving files. The sample card isn't a real drive, so there is nothing to eject.
+ipcMain.handle('cards:eject', async (_event, id: unknown): Promise<EjectOutcome> => {
+  if (busy) return { status: 'in-use' }
+  if (id === 'sample') return { status: 'done' }
+  busy = true
+  try {
+    const drive = await findDrive(id)
+    if (!drive) return { status: 'failed' }
+    return await ejectDrive(drive)
+  } catch {
+    return { status: 'failed' }
+  } finally {
+    busy = false
+  }
+})
+
+// The report is built here from a fresh scan, so the window never supplies any of its text.
+ipcMain.handle('cards:copy-report', async (_event, id: unknown): Promise<boolean> => {
+  try {
+    // The original drive, not the relabelled one: scanCard finds the games partition itself, so the real label shows.
+    const drive = await findRawDrive(id)
+    if (!drive) return false
+    const report = await scanCard(drive, id === 'sample')
+    clipboard.writeText(
+      reportText(report, {
+        appVersion: app.getVersion(),
+        computer: `${computerName()} ${release()}`,
+        cardSize: drive.size
+      })
+    )
+    return true
+  } catch {
+    return false
+  }
+})
+
 ipcMain.handle('backup:plan', async (_event, id: unknown): Promise<BackupPlan | null> => {
   const drive = await findDrive(id)
   return drive ? planBackup(drive) : null
@@ -102,6 +152,20 @@ ipcMain.handle('backup:list', async (_event, id: unknown): Promise<BackupSummary
   const drive = await findDrive(id)
   const vault = drive && vaultFor(drive)
   return vault ? listBackups(vault) : null
+})
+
+// Re-reads one earlier backup. Uses the shared busy flag, so it can't run during a backup, apply or undo.
+ipcMain.handle('backup:check', async (_event, id: unknown, name: unknown): Promise<BackupCheck | null> => {
+  if (typeof name !== 'string' || /[\\/]/.test(name)) throw new Error('Invalid backup')
+  if (busy) throw new Error('Busy')
+  busy = true
+  try {
+    const drive = await findDrive(id)
+    const vault = drive && vaultFor(drive)
+    return vault ? await checkBackup(vault, name) : null
+  } finally {
+    busy = false
+  }
 })
 
 ipcMain.handle('backup:create', async (event, id: unknown): Promise<BackupOutcome | null> => {

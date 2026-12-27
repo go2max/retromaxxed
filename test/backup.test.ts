@@ -1,22 +1,56 @@
-import { createHash } from 'node:crypto'
-import { existsSync, rmSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, truncate, utimes, writeFile } from 'node:fs/promises'
+import { createHash, randomBytes } from 'node:crypto'
+import { createWriteStream as realCreateWriteStream, existsSync, rmSync } from 'node:fs'
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, truncate, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as yauzl from 'yauzl'
+import * as yazl from 'yazl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createBackup, listBackups, planBackup } from '../src/core/backup'
+import { checkBackup, createBackup, listBackups, planBackup } from '../src/core/backup'
 import { isSaveFileName } from '../src/core/saves'
-import { makeSampleCard, SAMPLE_SAVES } from '../src/core/sample'
+import { makeSampleCard } from '../src/core/sample'
 import type { Drive } from '../src/core/types'
 
-/** Lets one test make the zip writer fail with "no space left", to prove a failed write ends cleanly. */
-const fsState = vi.hoisted(() => ({ failWrites: false }))
+/**
+ * Test hooks for the file system. One test can make the zip writer fail with "no space left", and
+ * a streamed file can be made to fail, shrink or grow half-way through its copy.
+ */
+const fsState = vi.hoisted(() => ({
+  failWrites: false,
+  /** Reads from these paths fail straight away. */
+  failReads: new Set<string>(),
+  /** Each of these paths is cut to this many bytes once its first chunk has been read. */
+  shrinkAfterFirstChunk: new Map<string, number>(),
+  /** Each of these paths gets this many bytes added once its first chunk has been read. */
+  growAfterFirstChunk: new Map<string, number>()
+}))
 vi.mock('node:fs', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:fs')>()
-  const { Writable } = await import('node:stream')
+  const { Readable, Writable } = await import('node:stream')
   return {
     ...real,
+    createReadStream: (path: unknown, options: unknown) => {
+      const key = String(path)
+      if (fsState.failReads.has(key)) {
+        return new Readable({
+          read() {
+            this.destroy(Object.assign(new Error('input/output error'), { code: 'EIO' }))
+          }
+        })
+      }
+      const stream = real.createReadStream(key, options as never)
+      const cut = fsState.shrinkAfterFirstChunk.get(key)
+      const extra = fsState.growAfterFirstChunk.get(key)
+      if (cut !== undefined || extra !== undefined) {
+        fsState.shrinkAfterFirstChunk.delete(key)
+        fsState.growAfterFirstChunk.delete(key)
+        stream.once('data', () => {
+          if (cut !== undefined) real.truncateSync(key, cut)
+          if (extra !== undefined) real.appendFileSync(key, Buffer.alloc(extra, 1))
+        })
+      }
+      return stream
+    },
     createWriteStream: (path: string, options: never) => {
       if (!fsState.failWrites) return real.createWriteStream(path, options)
       return new Writable({
@@ -47,6 +81,9 @@ beforeEach(async () => {
 afterEach(async () => {
   vi.useRealTimers()
   fsState.failWrites = false
+  fsState.failReads.clear()
+  fsState.shrinkAfterFirstChunk.clear()
+  fsState.growAfterFirstChunk.clear()
   await rm(root, { recursive: true, force: true })
 })
 
@@ -105,8 +142,40 @@ async function put(path: string, content: string | Buffer = `data:${path}`) {
   await writeFile(path, content)
 }
 
+/** How many files a backup of the card would hold right now. Taken before a test adds its own files. */
+async function baseFiles(): Promise<number> {
+  const plan = await planBackup(card)
+  return plan.boot.files + plan.bios.files + plan.settings.files + plan.saves.files
+}
+
+function manifestOf(zip: Map<string, Buffer>): {
+  version: number
+  files: { path: string; size: number; sha256: string; kind: string }[]
+  partitions: { label: string | null; filesystem: string | null; size: number | null }[]
+  cardSize: number | null
+  missed: string[]
+} {
+  return JSON.parse(zip.get('manifest.json')!.toString('utf8'))
+}
+
+/** Peak growth in resident memory while `work` runs. */
+async function peakGrowthDuring<T>(work: () => Promise<T>): Promise<{ result: T; growth: number }> {
+  const before = process.memoryUsage().rss
+  let peak = before
+  const timer = setInterval(() => {
+    peak = Math.max(peak, process.memoryUsage().rss)
+  }, 5)
+  try {
+    const result = await work()
+    return { result, growth: peak - before }
+  } finally {
+    clearInterval(timer)
+  }
+}
+
 describe('backup contents', () => {
   it('keeps every save variant with its path, byte for byte', async () => {
+    const base = await baseFiles()
     const saves: Record<string, Buffer> = {
       'gba/Pokemon.srm': Buffer.from([1, 2, 3, 0, 255]),
       'gba/Zelda.sav': Buffer.from('sav'),
@@ -124,7 +193,7 @@ describe('backup contents', () => {
     await put(join(EASY(), 'nes', 'Mario.zip'), 'game')
 
     const outcome = await createBackup(card, vault)
-    expect(outcome).toMatchObject({ status: 'complete', files: 10 + SAMPLE_SAVES.length + 2 })
+    expect(outcome).toMatchObject({ status: 'complete', files: base + Object.keys(saves).length })
     const zip = await readZip(await zipOf((outcome as { name: string }).name))
     for (const [rel, data] of Object.entries(saves)) {
       const entry = zip.get(`saves/EASYROMS/${rel}`)
@@ -140,19 +209,26 @@ describe('backup contents', () => {
     await put(join(BOOT(), 'config.TXT'), 'txt')
     const outcome = await createBackup(card, vault)
     const zip = await readZip(await zipOf((outcome as { name: string }).name))
-    expect([...zip.keys()].filter((k) => k.startsWith('boot/')).sort()).toEqual([
-      'boot/boot.ini',
-      'boot/config.TXT',
-      'boot/extras/logo.bmp',
-      'boot/rk3326-r35s-linux.dtb'
-    ])
+    const boot = [...zip.keys()].filter((k) => k.startsWith('boot/'))
+    expect(boot).toEqual(
+      expect.arrayContaining(['boot/boot.ini', 'boot/config.TXT', 'boot/extras/logo.bmp', 'boot/rk3326-r35s-linux.dtb'])
+    )
     expect(zip.has('boot/kernel.img')).toBe(false)
   })
 
-  it('lists a boot file over 16 MB as missed, and the zip says incomplete', async () => {
+  it('streams a boot file over 16 MB into the zip, byte for byte', async () => {
+    const data = randomBytes(17 * 1024 * 1024)
+    await put(join(BOOT(), 'huge.conf'), data)
+    const outcome = await createBackup(card, vault)
+    expect(outcome).toMatchObject({ status: 'complete' })
+    const zip = await readZip(await zipOf((outcome as { name: string }).name))
+    expect(zip.get('boot/huge.conf')!.equals(data)).toBe(true)
+  }, 30_000)
+
+  it('lists a boot file over 256 MB as missed, and the zip says incomplete', async () => {
     const big = join(BOOT(), 'huge.conf')
     await writeFile(big, '')
-    await truncate(big, 17 * 1024 * 1024)
+    await truncate(big, 257 * 1024 * 1024)
     const outcome = await createBackup(card, vault)
     expect(outcome).toMatchObject({ status: 'incomplete', missed: ['boot/huge.conf'] })
     const name = (outcome as { name: string }).name
@@ -160,7 +236,7 @@ describe('backup contents', () => {
     const zip = await readZip(await zipOf(name))
     expect(zip.has('boot/huge.conf')).toBe(false)
     expect(zip.has('boot/boot.ini')).toBe(true)
-  })
+  }, 30_000)
 
   it('every save type is kept, including the new ones', async () => {
     const types = ['dsv', 'dss', 'eep', 'sra', 'fla', 'mpk', 'mcr', 'mcd', 'rtc', 'nv', 'hi']
@@ -174,9 +250,10 @@ describe('backup contents', () => {
   })
 
   it('a backup of about 200 files finishes with every file in the zip', async () => {
+    const base = await baseFiles()
     for (let i = 0; i < 200; i++) await put(join(EASY(), 'gba', `many${i}.srm`), `file ${i}`)
     const outcome = await createBackup(card, vault)
-    expect(outcome).toMatchObject({ status: 'complete', files: 200 + SAMPLE_SAVES.length + 2 })
+    expect(outcome).toMatchObject({ status: 'complete', files: base + 200 })
     const zip = await readZip(await zipOf((outcome as { name: string }).name))
     expect(zip.get('saves/EASYROMS/gba/many199.srm')!.toString()).toBe('file 199')
   }, 30_000)
@@ -190,39 +267,188 @@ describe('backup contents', () => {
   }, 10_000)
 
   it('when every file is unreadable, fails as other with no zip', async () => {
-    const huge = join(EASY(), 'gba', 'huge.srm')
-    await writeFile(huge, '')
-    await truncate(huge, 65 * 1024 * 1024)
     const noBoot: Drive = {
       ...card,
       partitions: card.partitions.map((p) => (p.label === 'BOOT' ? { ...p, mountPath: null } : p))
     }
-    const games = join(EASY(), 'gba')
-    // Only the one huge save is in play: remove the other saves so nothing else can be read.
-    for (const save of SAMPLE_SAVES) rmSync(join(EASY(), save.folder, save.name), { force: true })
-    for (const name of await readdir(games)) if (name !== 'huge.srm') rmSync(join(games, name), { force: true })
+    // Only one file over the 256 MB limit is on the games partition: nothing can be read.
+    rmSync(EASY(), { recursive: true, force: true })
+    const huge = join(EASY(), 'gba', 'huge.srm')
+    await put(huge, '')
+    await truncate(huge, 257 * 1024 * 1024)
     expect(await createBackup(noBoot, vault)).toEqual({ status: 'failed', reason: 'other' })
     expect(existsSync(vault) ? await readdir(vault) : []).toEqual([])
-  })
+  }, 30_000)
 
-  it('manifest lists every file with size and hash', async () => {
+  it('manifest version 2 lists every file with size, hash and kind, and the card layout', async () => {
     await put(join(EASY(), 'gba', 'Pokemon.srm'), 'abc')
+    await put(join(EASY(), 'bios', 'gb', 'boot.bin'), 'bios')
+    await put(join(EASY(), 'backup', 'arkosbackup.log'), 'log')
     const outcome = await createBackup(card, vault)
     const zip = await readZip(await zipOf((outcome as { name: string }).name))
-    const manifest = JSON.parse(zip.get('manifest.json')!.toString('utf8'))
-    expect(manifest).toMatchObject({ version: 1, card: 'Sample card', missed: [] })
-    expect(manifest.files).toContainEqual({ path: 'saves/EASYROMS/gba/Pokemon.srm', size: 3, sha256: sha('abc') })
-    expect(Number.isNaN(Date.parse(manifest.created))).toBe(false)
+    const manifest = manifestOf(zip)
+    expect(manifest).toMatchObject({ version: 2, missed: [], cardSize: card.size })
+    expect(manifest.files).toContainEqual({
+      path: 'saves/EASYROMS/gba/Pokemon.srm',
+      size: 3,
+      sha256: sha('abc'),
+      kind: 'save'
+    })
+    expect(manifest.files).toContainEqual({
+      path: 'bios/EASYROMS/gb/boot.bin',
+      size: 4,
+      sha256: sha('bios'),
+      kind: 'bios'
+    })
+    expect(manifest.files).toContainEqual({
+      path: 'settings/EASYROMS/arkosbackup.log',
+      size: 3,
+      sha256: sha('log'),
+      kind: 'settings'
+    })
+    expect(manifest.files.find((f) => f.path === 'boot/boot.ini')?.kind).toBe('boot')
+    expect(manifest.partitions).toEqual(
+      card.partitions.map((p) => ({ label: p.label, filesystem: p.filesystem, size: p.size }))
+    )
+    // No mount paths or drive ids in the manifest.
+    const text = zip.get('manifest.json')!.toString('utf8')
+    expect(text).not.toContain(cardFolder)
   })
+})
+
+describe('BIOS files and ArkOS settings', () => {
+  it('takes every regular file under a bios folder of any case, recursively, into bios/<label>/<path>', async () => {
+    await put(join(EASY(), 'bios', 'gb', 'boot.bin'), 'one')
+    await put(join(EASY(), 'BIOS', 'deep', 'er', 'x.rom'), 'two')
+    await put(join(EASY(), 'Bios', 'readme.txt'), 'three')
+    const outcome = await createBackup(card, vault)
+    const zip = await readZip(await zipOf((outcome as { name: string }).name))
+    expect(zip.get('bios/EASYROMS/gb/boot.bin')?.toString()).toBe('one')
+    expect(zip.get('bios/EASYROMS/deep/er/x.rom')?.toString()).toBe('two')
+    expect(zip.get('bios/EASYROMS/readme.txt')?.toString()).toBe('three')
+  })
+
+  it.skipIf(process.platform === 'win32')('skips Mac leftovers and symbolic links inside a bios folder', async () => {
+    const outside = join(root, 'secret.bin')
+    await writeFile(outside, 'not on the card')
+    await put(join(EASY(), 'bios', 'real.bin'), 'real')
+    await put(join(EASY(), 'bios', '._real.bin'), 'mac')
+    await put(join(EASY(), 'bios', '.DS_Store'), 'ds')
+    await symlink(outside, join(EASY(), 'bios', 'link.bin'))
+    const outcome = await createBackup(card, vault)
+    const zip = await readZip(await zipOf((outcome as { name: string }).name))
+    expect(zip.get('bios/EASYROMS/real.bin')?.toString()).toBe('real')
+    expect([...zip.keys()].some((k) => /link\.bin|\._|DS_Store/.test(k))).toBe(false)
+  })
+
+  it('stores a file that is also a save once, as a save', async () => {
+    await put(join(EASY(), 'bios', 'Chrono.srm'), 'save in bios')
+    await put(join(EASY(), 'bios', 'bios.bin'), 'bios')
+    const outcome = await createBackup(card, vault)
+    const zip = await readZip(await zipOf((outcome as { name: string }).name))
+    expect(zip.get('saves/EASYROMS/bios/Chrono.srm')?.toString()).toBe('save in bios')
+    expect(zip.has('bios/EASYROMS/Chrono.srm')).toBe(false)
+    expect(zip.get('bios/EASYROMS/bios.bin')?.toString()).toBe('bios')
+    expect(manifestOf(zip).files.filter((f) => f.path.endsWith('Chrono.srm'))).toEqual([
+      { path: 'saves/EASYROMS/bios/Chrono.srm', size: 12, sha256: sha('save in bios'), kind: 'save' }
+    ])
+  })
+
+  it('takes settings from backup/arkosbackup.tar.gz and .log on each games partition, and ignores other files', async () => {
+    await put(join(EASY(), 'backup', 'arkosbackup.tar.gz'), 'tarball')
+    await put(join(EASY(), 'backup', 'arkosbackup.log'), 'log')
+    await put(join(EASY(), 'backup', 'other.txt'), 'not a settings file')
+    const outcome = await createBackup(card, vault)
+    const zip = await readZip(await zipOf((outcome as { name: string }).name))
+    expect(zip.get('settings/EASYROMS/arkosbackup.tar.gz')?.toString()).toBe('tarball')
+    expect(zip.get('settings/EASYROMS/arkosbackup.log')?.toString()).toBe('log')
+    expect([...zip.keys()].some((k) => k.endsWith('other.txt'))).toBe(false)
+  })
+
+  it('counts BIOS and settings files in the plan, from the card as it is now', async () => {
+    const before = await planBackup(card)
+    await put(join(EASY(), 'bios', 'x.bin'), 'bios!')
+    await put(join(EASY(), 'backup', 'arkosbackup.tar.gz'), 'tar')
+    const after = await planBackup(card)
+    // The sample card may already hold BIOS and settings files, so compare against the count before.
+    expect(after.bios.files).toBe(before.bios.files + 1)
+    expect(after.bios.bytes).toBe(before.bios.bytes + 5)
+    const settingsBefore = before.settings.files
+    expect(after.settings.files).toBe(settingsBefore + (settingsBefore === 0 ? 1 : 0))
+  })
+})
+
+describe('big files are streamed and checked', () => {
+  it('a 40 MB file is copied byte for byte, and memory growth stays under 100 MB', async () => {
+    const data = randomBytes(40 * 1024 * 1024)
+    await put(join(EASY(), 'gba', 'Big.srm'), data)
+    const { result, growth } = await peakGrowthDuring(() => createBackup(card, vault))
+    expect(result.status).toBe('complete')
+    expect(growth).toBeLessThan(100 * 1024 * 1024)
+    const zip = await readZip(await zipOf((result as { name: string }).name))
+    expect(zip.get('saves/EASYROMS/gba/Big.srm')!.equals(data)).toBe(true)
+  }, 120_000)
+
+  it('a streamed file that shrinks half-way is retried once with that file missed', async () => {
+    const big = join(EASY(), 'gba', 'Shrinks.srm')
+    await put(big, randomBytes(20 * 1024 * 1024))
+    await put(join(EASY(), 'gba', 'Pokemon.srm'), 'good')
+    fsState.shrinkAfterFirstChunk.set(big, 10 * 1024 * 1024)
+    const outcome = await createBackup(card, vault)
+    expect(outcome).toMatchObject({ status: 'incomplete', missed: ['saves/EASYROMS/gba/Shrinks.srm'] })
+    const name = (outcome as { name: string }).name
+    expect(name.endsWith(' incomplete.zip')).toBe(true)
+    const zip = await readZip(await zipOf(name))
+    expect(zip.has('saves/EASYROMS/gba/Shrinks.srm')).toBe(false)
+    expect(zip.get('saves/EASYROMS/gba/Pokemon.srm')!.toString()).toBe('good')
+    expect(await readdir(vault)).toEqual([name])
+  }, 60_000)
+
+  it('a streamed file that grows half-way is also retried once with that file missed', async () => {
+    const big = join(EASY(), 'gba', 'Grows.srm')
+    await put(big, randomBytes(20 * 1024 * 1024))
+    fsState.growAfterFirstChunk.set(big, 1024)
+    const outcome = await createBackup(card, vault)
+    expect(outcome).toMatchObject({ status: 'incomplete', missed: ['saves/EASYROMS/gba/Grows.srm'] })
+  }, 60_000)
+
+  it('a streamed file that cannot be read is retried once with that file missed', async () => {
+    const big = join(EASY(), 'gba', 'Broken.srm')
+    await put(big, randomBytes(20 * 1024 * 1024))
+    fsState.failReads.add(big)
+    const outcome = await createBackup(card, vault)
+    expect(outcome).toMatchObject({ status: 'incomplete', missed: ['saves/EASYROMS/gba/Broken.srm'] })
+  }, 60_000)
+
+  it('a second streamed failure ends as failed/other with no zip left behind', async () => {
+    const a = join(EASY(), 'gba', 'First.srm')
+    const b = join(EASY(), 'gba', 'Second.srm')
+    await put(a, randomBytes(20 * 1024 * 1024))
+    await put(b, randomBytes(20 * 1024 * 1024))
+    fsState.failReads.add(a)
+    fsState.failReads.add(b)
+    expect(await createBackup(card, vault)).toEqual({ status: 'failed', reason: 'other' })
+    expect(existsSync(vault) ? await readdir(vault) : []).toEqual([])
+  }, 60_000)
 })
 
 describe('the card is never changed', () => {
   it('leaves the card tree and file contents exactly as they were', async () => {
     await put(join(EASY(), 'gba', 'Pokemon.srm'))
     await put(join(EASY(), 'nes', 'Mario.state1'))
+    await put(join(EASY(), 'bios', 'x.bin'))
+    await put(join(EASY(), 'backup', 'arkosbackup.log'))
     const before = await snapshot(cardFolder)
     expect(before.size).toBeGreaterThan(100)
     await createBackup(card, vault)
+    expect(await snapshot(cardFolder)).toEqual(before)
+  })
+
+  it('checking a backup leaves the card alone too', async () => {
+    await put(join(EASY(), 'bios', 'x.bin'))
+    const outcome = await createBackup(card, vault)
+    const before = await snapshot(cardFolder)
+    await checkBackup(vault, (outcome as { name: string }).name)
     expect(await snapshot(cardFolder)).toEqual(before)
   })
 })
@@ -263,11 +489,11 @@ describe('naming and repeats', () => {
 })
 
 describe('incomplete and failed backups', () => {
-  it('a file over the 64 MB limit is missed and the name says incomplete', async () => {
+  it('a file over the 256 MB limit is missed and the name says incomplete', async () => {
     await put(join(EASY(), 'gba', 'Pokemon.srm'), 'good')
     const huge = join(EASY(), 'gba', 'huge.srm')
     await writeFile(huge, '')
-    await truncate(huge, 65 * 1024 * 1024)
+    await truncate(huge, 257 * 1024 * 1024)
     const outcome = await createBackup(card, vault)
     expect(outcome).toMatchObject({
       status: 'incomplete',
@@ -279,7 +505,7 @@ describe('incomplete and failed backups', () => {
     const zip = await readZip(await zipOf(name))
     expect(zip.get('saves/EASYROMS/gba/Pokemon.srm')!.toString()).toBe('good')
     expect(zip.has('saves/EASYROMS/gba/huge.srm')).toBe(false)
-  })
+  }, 60_000)
 
   it('removing the card mid-way fails with card-removed and leaves no zip', async () => {
     for (let i = 0; i < 5; i++) await put(join(EASY(), 'gba', `save${i}.srm`))
@@ -287,7 +513,7 @@ describe('incomplete and failed backups', () => {
       rmSync(cardFolder, { recursive: true, force: true })
     })
     expect(outcome).toEqual({ status: 'failed', reason: 'card-removed' })
-    expect((await listBackups(vault))).toEqual([])
+    expect(await listBackups(vault)).toEqual([])
     expect(existsSync(vault) ? await readdir(vault) : []).toEqual([])
   })
 
@@ -361,19 +587,15 @@ describe('rules about what is skipped', () => {
 
 describe('planBackup', () => {
   it('counts saves by console and notes what is missing', async () => {
+    const before = await planBackup(card)
     await put(join(EASY(), 'gba', 'Pokemon.srm'), 'abcd')
     await put(join(EASY(), 'gba', 'Zelda.sav'), 'ab')
     const plan = await planBackup(card)
-    const sampleFiles = SAMPLE_SAVES.length
-    expect(plan.saves.files).toBe(2 + sampleFiles)
-    expect(plan.saves.bytes).toBe(6 + sampleFiles * 'sample save'.length)
-    expect(plan.saves.byConsole).toEqual([
-      { folder: 'gba', name: 'Game Boy Advance', files: 2 + SAMPLE_SAVES.filter((s) => s.folder === 'gba').length },
-      { folder: 'n64', name: 'Nintendo 64', files: 2 },
-      { folder: 'psx', name: 'PlayStation', files: 3 },
-      { folder: 'snes', name: 'Super Nintendo', files: 3 }
-    ])
-    expect(plan.boot.files).toBe(2)
+    expect(plan.saves.files).toBe(before.saves.files + 2)
+    expect(plan.saves.bytes).toBe(before.saves.bytes + 6)
+    const gba = (p: typeof plan) => p.saves.byConsole.find((c) => c.folder === 'gba')?.files ?? 0
+    expect(gba(plan)).toBe(gba(before) + 2)
+    expect(plan.boot.files).toBe(before.boot.files)
     expect(plan.notes).toEqual([])
   })
 
@@ -421,5 +643,259 @@ describe('listBackups', () => {
 
   it('returns an empty list when the vault does not exist', async () => {
     expect(await listBackups(join(root, 'missing'))).toEqual([])
+  })
+})
+
+// ---- Checking an earlier backup ----
+
+interface RawEntry {
+  name: string
+  data: Buffer
+  compress?: boolean
+}
+
+/** Writes a zip with exactly these entries, in this order. Stored entries are the default, so bytes can be changed by hand. */
+function writeRawZip(path: string, entries: RawEntry[]): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const zip = new yazl.ZipFile()
+    for (const entry of entries) zip.addBuffer(entry.data, entry.name, { compress: entry.compress ?? false })
+    zip.end()
+    const out = realCreateWriteStream(path)
+    zip.outputStream.pipe(out).on('finish', () => resolve()).on('error', reject)
+  })
+}
+
+function manifestEntry(files: { path: string; data: string; kind?: string }[], version = 2): RawEntry {
+  const json = {
+    version,
+    created: new Date(2026, 0, 1).toISOString(),
+    card: 'Test card',
+    files: files.map((f) => ({ path: f.path, size: f.data.length, sha256: sha(f.data), kind: f.kind ?? 'save' })),
+    missed: []
+  }
+  return { name: 'manifest.json', data: Buffer.from(JSON.stringify(json), 'utf8'), compress: true }
+}
+
+/** A zip written by hand: two stored files and a manifest that lists both. */
+async function handMadeBackup(name: string): Promise<string> {
+  await mkdir(vault, { recursive: true })
+  const path = join(vault, name)
+  await writeRawZip(path, [
+    { name: 'saves/EASYROMS/gba/abc.srm', data: Buffer.from('abc') },
+    { name: 'boot/boot.ini', data: Buffer.from('hello world') },
+    manifestEntry([
+      { path: 'saves/EASYROMS/gba/abc.srm', data: 'abc' },
+      { path: 'boot/boot.ini', data: 'hello world', kind: 'boot' }
+    ])
+  ])
+  return path
+}
+
+describe('checking an old backup', () => {
+  it('a real backup checks as good with its file count', async () => {
+    await put(join(EASY(), 'gba', 'Pokemon.srm'), 'abc')
+    const outcome = await createBackup(card, vault)
+    const name = (outcome as { name: string }).name
+    expect(await checkBackup(vault, name)).toEqual({ status: 'good', files: (outcome as { files: number }).files })
+  })
+
+  it('a hand-made zip checks as good', async () => {
+    await handMadeBackup('Hand made.zip')
+    expect(await checkBackup(vault, 'Hand made.zip')).toEqual({ status: 'good', files: 2 })
+  })
+
+  it('a version 1 backup lists and checks', async () => {
+    await mkdir(vault, { recursive: true })
+    await writeRawZip(join(vault, 'Old.zip'), [
+      { name: 'saves/EASYROMS/gba/abc.srm', data: Buffer.from('abc') },
+      manifestEntry([{ path: 'saves/EASYROMS/gba/abc.srm', data: 'abc' }], 1)
+    ])
+    expect((await listBackups(vault)).map((b) => b.name)).toEqual(['Old.zip'])
+    expect(await checkBackup(vault, 'Old.zip')).toEqual({ status: 'good', files: 1 })
+  })
+
+  it('a name that is not in the list is missing', async () => {
+    await handMadeBackup('Hand made.zip')
+    expect(await checkBackup(vault, 'Nope.zip')).toEqual({ status: 'missing' })
+    expect(await checkBackup(vault, '../Hand made.zip')).toEqual({ status: 'missing' })
+    expect(await checkBackup(vault, 'sub/Hand made.zip')).toEqual({ status: 'missing' })
+    expect(await checkBackup(vault, '..\\Hand made.zip')).toEqual({ status: 'missing' })
+    expect(await checkBackup(vault, '')).toEqual({ status: 'missing' })
+    expect(await checkBackup(vault, '.')).toEqual({ status: 'missing' })
+    expect(await checkBackup(join(root, 'no-such-vault'), 'Hand made.zip')).toEqual({ status: 'missing' })
+  })
+
+  it.skipIf(process.platform === 'win32')('a symbolic link to a backup is missing', async () => {
+    const real = await handMadeBackup('Hand made.zip')
+    await symlink(real, join(vault, 'Linked.zip'))
+    expect(await checkBackup(vault, 'Linked.zip')).toEqual({ status: 'missing' })
+  })
+
+  it('a truncated zip is damaged, and cannot be opened', async () => {
+    const path = await handMadeBackup('Cut.zip')
+    const bytes = await readFile(path)
+    await writeFile(path, bytes.subarray(0, Math.floor(bytes.length / 2)))
+    expect(await checkBackup(vault, 'Cut.zip')).toEqual({ status: 'damaged', problems: ["This backup can't be opened."] })
+  })
+
+  it('a flipped byte inside a file is damaged, and names the file', async () => {
+    const path = await handMadeBackup('Flipped.zip')
+    const bytes = await readFile(path)
+    const at = bytes.indexOf(Buffer.from('hello world'))
+    expect(at).toBeGreaterThan(0)
+    bytes[at] = bytes[at]! ^ 0x01
+    await writeFile(path, bytes)
+    expect(await checkBackup(vault, 'Flipped.zip')).toEqual({
+      status: 'damaged',
+      problems: ['"boot/boot.ini" has changed since the backup was made.']
+    })
+  })
+
+  it('a flipped byte in a real backup is caught as damage', async () => {
+    await put(join(EASY(), 'gba', 'Pokemon.srm'), 'some save data to check')
+    const outcome = await createBackup(card, vault)
+    const name = (outcome as { name: string }).name
+    const path = join(vault, name)
+    const bytes = await readFile(path)
+    // Flip a byte inside the first entry's compressed data (its local header is skipped, as a reader does).
+    const nameLength = bytes.readUInt16LE(26)
+    const extraLength = bytes.readUInt16LE(28)
+    bytes[30 + nameLength + extraLength + 2]! ^= 0xff
+    await writeFile(path, bytes)
+    expect((await checkBackup(vault, name)).status).toBe('damaged')
+  })
+
+  it('an entry that is not on the list is reported as extra', async () => {
+    const path = join(vault, 'Extra.zip')
+    await mkdir(vault, { recursive: true })
+    await writeRawZip(path, [
+      { name: 'saves/EASYROMS/gba/abc.srm', data: Buffer.from('abc') },
+      { name: 'boot/surprise.bin', data: Buffer.from('extra') },
+      manifestEntry([{ path: 'saves/EASYROMS/gba/abc.srm', data: 'abc' }])
+    ])
+    expect(await checkBackup(vault, 'Extra.zip')).toEqual({
+      status: 'damaged',
+      problems: ['"boot/surprise.bin" is in the backup but not on its list.']
+    })
+  })
+
+  it('an entry missing from the zip is reported', async () => {
+    const path = join(vault, 'Missing.zip')
+    await mkdir(vault, { recursive: true })
+    await writeRawZip(path, [
+      { name: 'saves/EASYROMS/gba/abc.srm', data: Buffer.from('abc') },
+      manifestEntry([
+        { path: 'saves/EASYROMS/gba/abc.srm', data: 'abc' },
+        { path: 'bios/EASYROMS/gone.bin', data: 'gone', kind: 'bios' }
+      ])
+    ])
+    expect(await checkBackup(vault, 'Missing.zip')).toEqual({
+      status: 'damaged',
+      problems: ['"bios/EASYROMS/gone.bin" is missing from the backup.']
+    })
+  })
+
+  it('an entry of the wrong size is reported with both sizes, or as bigger than its list', async () => {
+    const path = join(vault, 'Size.zip')
+    await mkdir(vault, { recursive: true })
+    await writeRawZip(path, [
+      { name: 'saves/EASYROMS/gba/abc.srm', data: Buffer.from('abc') },
+      { name: 'saves/EASYROMS/gba/long.srm', data: Buffer.from('abcd') },
+      manifestEntry([
+        { path: 'saves/EASYROMS/gba/abc.srm', data: 'abcd' },
+        { path: 'saves/EASYROMS/gba/long.srm', data: 'abc' }
+      ])
+    ])
+    expect(await checkBackup(vault, 'Size.zip')).toEqual({
+      status: 'damaged',
+      problems: [
+        '"saves/EASYROMS/gba/abc.srm" is 3 bytes, but its list says 4.',
+        '"saves/EASYROMS/gba/long.srm" is bigger than its list says.'
+      ]
+    })
+  })
+
+  it('an entry of the right size but other contents is reported as changed', async () => {
+    const path = join(vault, 'Hash.zip')
+    await mkdir(vault, { recursive: true })
+    await writeRawZip(path, [
+      { name: 'saves/EASYROMS/gba/abc.srm', data: Buffer.from('xyz') },
+      manifestEntry([{ path: 'saves/EASYROMS/gba/abc.srm', data: 'abc' }])
+    ])
+    expect(await checkBackup(vault, 'Hash.zip')).toEqual({
+      status: 'damaged',
+      problems: ['"saves/EASYROMS/gba/abc.srm" has changed since the backup was made.']
+    })
+  })
+
+  it('an entry that cannot be read is reported', async () => {
+    const path = join(vault, 'Unreadable.zip')
+    await mkdir(vault, { recursive: true })
+    await writeRawZip(path, [
+      { name: 'saves/EASYROMS/gba/abc.srm', data: Buffer.from('abc') },
+      manifestEntry([{ path: 'saves/EASYROMS/gba/abc.srm', data: 'abc' }])
+    ])
+    // The first central directory entry's compression method is at byte 10. 99 is not a method this reader knows.
+    const bytes = await readFile(path)
+    const central = bytes.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]))
+    bytes[central + 10] = 99
+    await writeFile(path, bytes)
+    expect(await checkBackup(vault, 'Unreadable.zip')).toEqual({
+      status: 'damaged',
+      problems: ['"saves/EASYROMS/gba/abc.srm" can\'t be read.']
+    })
+  })
+
+  it('a zip with no manifest, or a broken one, cannot be opened', async () => {
+    await mkdir(vault, { recursive: true })
+    await writeRawZip(join(vault, 'No list.zip'), [{ name: 'a.srm', data: Buffer.from('a') }])
+    await writeRawZip(join(vault, 'Bad list.zip'), [
+      { name: 'a.srm', data: Buffer.from('a') },
+      { name: 'manifest.json', data: Buffer.from('{ not json'), compress: true }
+    ])
+    await writeRawZip(join(vault, 'Wrong shape.zip'), [
+      { name: 'manifest.json', data: Buffer.from('{"version":3,"files":[]}'), compress: true }
+    ])
+    for (const name of ['No list.zip', 'Bad list.zip', 'Wrong shape.zip']) {
+      expect(await checkBackup(vault, name), name).toEqual({
+        status: 'damaged',
+        problems: ["This backup can't be opened."]
+      })
+    }
+  })
+
+  it('a zip bomb is stopped at its listed size and reported as bigger than its list', async () => {
+    const path = join(vault, 'Bomb.zip')
+    await mkdir(vault, { recursive: true })
+    // Five megabytes of zeros compress to almost nothing, but the list says ten bytes.
+    await writeRawZip(path, [
+      { name: 'saves/EASYROMS/gba/bomb.srm', data: Buffer.alloc(5 * 1024 * 1024), compress: true },
+      manifestEntry([{ path: 'saves/EASYROMS/gba/bomb.srm', data: '0123456789' }])
+    ])
+    expect(await checkBackup(vault, 'Bomb.zip')).toEqual({
+      status: 'damaged',
+      problems: ['"saves/EASYROMS/gba/bomb.srm" is bigger than its list says.']
+    })
+  }, 30_000)
+
+  it('caps the list at twenty problems and then says how many more', async () => {
+    const path = join(vault, 'Many.zip')
+    await mkdir(vault, { recursive: true })
+    const extras: RawEntry[] = Array.from({ length: 25 }, (_, i) => ({ name: `extra${i}.bin`, data: Buffer.from('x') }))
+    await writeRawZip(path, [...extras, manifestEntry([])])
+    const check = await checkBackup(vault, 'Many.zip')
+    expect(check.status).toBe('damaged')
+    const problems = (check as { problems: string[] }).problems
+    expect(problems).toHaveLength(21)
+    expect(problems[0]).toBe('"extra0.bin" is in the backup but not on its list.')
+    expect(problems[20]).toBe('and 5 more.')
+  })
+
+  it('checking leaves the vault unchanged', async () => {
+    const path = await handMadeBackup('Still.zip')
+    const before = await readFile(path)
+    await checkBackup(vault, 'Still.zip')
+    expect((await readFile(path)).equals(before)).toBe(true)
+    expect((await readdir(vault)).sort()).toEqual(['Still.zip'])
   })
 })

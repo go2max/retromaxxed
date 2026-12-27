@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type {
   ApplyOutcome,
+  BackupCheck,
   BackupOutcome,
   BackupPlan,
   BackupProgress,
@@ -9,6 +10,7 @@ import type {
   ChangePlan,
   ChangeRecord,
   Drive,
+  EjectOutcome,
   Library,
   UndoOutcome
 } from '../core/types'
@@ -22,6 +24,12 @@ const api = {
   listBackups: (id: string): Promise<BackupSummary[] | null> => ipcRenderer.invoke('backup:list', id),
   readLibrary: (id: string): Promise<Library | null> => ipcRenderer.invoke('library:read', id),
   openBackupFolder: (id: string): Promise<void> => ipcRenderer.invoke('backup:open-folder', id),
+  /** Re-reads an earlier backup against its own list. Null when the card has gone. Rejects while another job is moving files. */
+  checkBackup: (id: string, name: string): Promise<BackupCheck | null> => ipcRenderer.invoke('backup:check', id, name),
+  /** Finishes writing and lets go of the card. */
+  ejectCard: (id: string): Promise<EjectOutcome> => ipcRenderer.invoke('cards:eject', id),
+  /** Builds the help report in the main process and puts it on the clipboard. Returns false if that failed. */
+  copyReport: (id: string): Promise<boolean> => ipcRenderer.invoke('cards:copy-report', id),
   /** Returns a function that stops listening. */
   onBackupProgress: (callback: (progress: BackupProgress) => void): (() => void) => {
     const listener = (_event: IpcRendererEvent, progress: BackupProgress) => callback(progress)

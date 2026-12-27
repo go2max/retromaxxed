@@ -13,6 +13,8 @@ export interface BackupView {
   ensureLoaded: () => void
   start: () => void
   openFolder: () => void
+  /** Reloads the list of earlier backups. */
+  reloadBackups: () => void
 }
 
 /**
@@ -102,5 +104,5 @@ export function useBackup(driveId: string): BackupView {
     void window.studio.openBackupFolder(driveId).catch(() => {})
   }, [driveId])
 
-  return { plan, backups, running, progress, outcome, announcement, ensureLoaded, start, openFolder }
+  return { plan, backups, running, progress, outcome, announcement, ensureLoaded, start, openFolder, reloadBackups: refreshBackups }
 }

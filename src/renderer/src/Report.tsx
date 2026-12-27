@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
-import type { CardReport, Partition } from '../../core/types'
+import type { CardLayout, CardReport, Partition, ScreenResult } from '../../core/types'
 import { BackupTab } from './Backup'
 import { GamesTab } from './Games'
 import { HistoryTab } from './History'
 import { formatSize } from './format'
 import { Tabs, type TabId } from './Tabs'
 import { useBackup } from './useBackup'
+import { useCardActions } from './useCardActions'
 import { useChanges } from './useChanges'
+import { useChecks } from './useChecks'
 import { useGames } from './useGames'
 
 const SYSTEMS = {
@@ -15,9 +17,26 @@ const SYSTEMS = {
   unknown: 'Not recognised'
 } as const
 
-type Tone = 'good' | 'bad' | 'unknown'
+const HOLDS: Record<CardLayout, string> = {
+  'system-and-games': 'The system and games',
+  'system-only': 'The system. Games may be on a second card',
+  'games-only': 'Only games',
+  unknown: 'Not sure'
+}
 
-function verdict({ chip }: CardReport): { line: string; next: string; tone: Tone } {
+const MAX_MODELS = 8
+const BOX_NOTE_KEY = 'rk3326-studio.boxCardNoteHidden'
+
+type Tone = 'good' | 'bad' | 'unknown' | 'neutral'
+
+function verdict({ chip, layout }: CardReport): { line: string; next: string; tone: Tone } {
+  if (layout === 'games-only') {
+    return {
+      line: 'Second card with games',
+      next: 'This card holds only games. The one that starts your handheld is the other card.',
+      tone: 'neutral'
+    }
+  }
   if (chip.chip === 'rk3326') {
     return {
       line: 'Set up for an RK3326 handheld',
@@ -42,6 +61,36 @@ function verdict({ chip }: CardReport): { line: string; next: string; tone: Tone
 /** The partition that holds the games. */
 function isGamesPartition(p: Partition): boolean {
   return /^(easyroms|eeroms)$/i.test(p.label ?? '')
+}
+
+function screenValue({ status, panel }: ScreenResult): string {
+  if (status === 'conflict') return 'The files disagree'
+  if (status === 'unknown') return 'Not recognised'
+  return panel ?? 'Recognised, no panel number'
+}
+
+function modelsValue(models: string[]): string {
+  if (models.length === 0) return 'Not known'
+  const shown = models.slice(0, MAX_MODELS).join(', ')
+  const more = models.length - MAX_MODELS
+  return more > 0 ? `${shown} and ${more} more` : shown
+}
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <li>
+      <span className="row-name">{label}</span>
+      <span className="value">{value}</span>
+    </li>
+  )
+}
+
+function ReportDeviceButton() {
+  return (
+    <button className="outline" onClick={() => void window.studio.reportDevice()}>
+      Tell the project about this handheld
+    </button>
+  )
 }
 
 function Storage({ partitions }: { partitions: Partition[] }) {
@@ -78,15 +127,33 @@ function Storage({ partitions }: { partitions: Partition[] }) {
   )
 }
 
+function Handheld({ report }: { report: CardReport }) {
+  const { screen, system } = report
+  return (
+    <section className="section">
+      <h3>Handheld</h3>
+      <ul className="rows">
+        <Row label="Screen" value={screenValue(screen)} />
+        <Row label="Used in" value={modelsValue(screen.models)} />
+        <Row label="System" value={SYSTEMS[system.family]} />
+        <Row label="This card holds" value={HOLDS[report.layout]} />
+      </ul>
+      {screen.models.length > 0 && <p className="muted">This narrows it down, but doesn't prove which handheld you have.</p>}
+      {system.evidence.length > 0 && <p className="muted">{system.evidence.join(' ')}</p>}
+      {screen.status === 'unknown' && !report.isSample && (
+        <p>
+          <ReportDeviceButton />
+        </p>
+      )}
+    </section>
+  )
+}
+
 function Overview({ report }: { report: CardReport }) {
   return (
     <>
+      <Handheld report={report} />
       <Storage partitions={report.partitions} />
-      <section className="section">
-        <h3>System</h3>
-        <p>{SYSTEMS[report.system.family]}</p>
-        <p className="muted">{report.system.evidence.join(' ')}</p>
-      </section>
     </>
   )
 }
@@ -128,28 +195,53 @@ function HardwareFiles({ report }: { report: CardReport }) {
       )}
       {!report.isSample && (
         <p>
-          <button className="outline" onClick={() => void window.studio.reportDevice()}>
-            Tell the project about this handheld
-          </button>
+          <ReportDeviceButton />
         </p>
       )}
     </>
   )
 }
 
-export function Report({ report }: { report: CardReport }) {
+function readBoxNoteHidden(): boolean {
+  try {
+    return localStorage.getItem(BOX_NOTE_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function rememberBoxNoteHidden(): void {
+  try {
+    localStorage.setItem(BOX_NOTE_KEY, '1')
+  } catch {
+    // Without storage the note simply comes back next time.
+  }
+}
+
+export function Report({ report, onEjected }: { report: CardReport; onEjected: (driveId: string) => void }) {
   const [tab, setTab] = useState<TabId>('overview')
+  const [boxNoteHidden, setBoxNoteHidden] = useState(readBoxNoteHidden)
   // Each card and each tab starts at the top of the page.
   useEffect(() => {
     window.scrollTo(0, 0)
   }, [tab, report.driveId])
   // Held here, not in the tab, so a backup keeps going and its result stays when the tab changes.
   const backup = useBackup(report.driveId)
+  // Backup checks are kept here for the same reason.
+  const checks = useChecks(report.driveId, backup.reloadBackups)
   // Same for the Games tab: its search and filters are kept here too.
   const games = useGames(report.driveId)
   // Setting games aside: the selection, the preview and the history are kept here for the same reason.
   const changes = useChanges(report.driveId, games.reload)
+  const cardActions = useCardActions(report.driveId, onEjected)
   const { line, next, tone } = verdict(report)
+
+  const holdsSystem = report.layout === 'system-and-games' || report.layout === 'system-only'
+  const showBoxNote = holdsSystem && !report.isSample && !boxNoteHidden
+  const hideBoxNote = () => {
+    rememberBoxNoteHidden()
+    setBoxNoteHidden(true)
+  }
 
   const showBackup = () => setTab('backup')
   const showHistory = (changeId: string | null) => {
@@ -157,17 +249,62 @@ export function Report({ report }: { report: CardReport }) {
     setTab('history')
   }
 
+  const ejecting = cardActions.eject === 'ejecting'
+
   return (
     <article className="card-view">
       <header className="card-head">
-        <h1>{report.title}</h1>
+        <div className="card-title">
+          <h1>{report.title}</h1>
+          <div className="card-actions">
+            <button className="outline" onClick={() => void cardActions.copyReport()}>
+              Copy card report
+            </button>
+            <button className="outline" disabled={ejecting} onClick={() => void cardActions.ejectCard()}>
+              {ejecting ? 'Ejecting…' : 'Eject'}
+            </button>
+          </div>
+        </div>
         <p className="status">
           <span className="dot" data-tone={tone} aria-hidden="true" />
           <span>{line}</span>
         </p>
         <p className="muted">{next}</p>
+        {cardActions.copy === 'copied' && (
+          <p className="muted card-msg" role="status">
+            Copied. Paste it where you're asking for help. It has no game names or personal details.
+          </p>
+        )}
+        {cardActions.copy === 'failed' && (
+          <p className="callout card-msg" role="status">
+            The report couldn't be copied. Try again.
+          </p>
+        )}
+        {cardActions.eject === 'in-use' && (
+          <p className="callout card-msg" role="status">
+            Something is still using the card. Close any open files or folders on it and try again.
+          </p>
+        )}
+        {cardActions.eject === 'failed' && (
+          <p className="callout card-msg" role="status">
+            The card couldn't be ejected. Use your computer's own eject option.
+          </p>
+        )}
       </header>
 
+      {showBoxNote && (
+        <section className="callout box-note">
+          <p>
+            Is this the card that came in the box? Those often fail early. Copy it to a good-quality card and keep it as a
+            spare.
+          </p>
+          <p>
+            <button className="link" onClick={hideBoxNote}>
+              Got it
+            </button>
+          </p>
+        </section>
+      )}
       {report.cloneHint && <p className="callout">{report.cloneHint}</p>}
       {report.notes.map((note) => (
         <p className="muted note" key={note}>
@@ -181,7 +318,7 @@ export function Report({ report }: { report: CardReport }) {
         panels={{
           overview: <Overview report={report} />,
           games: <GamesTab view={games} changes={changes} onOpenBackup={showBackup} onShowHistory={showHistory} />,
-          backup: <BackupTab view={backup} busy={changes.applying || changes.undoing !== null} />,
+          backup: <BackupTab view={backup} busy={changes.applying || changes.undoing !== null} checks={checks} />,
           history: <HistoryTab changes={changes} />,
           files: <HardwareFiles report={report} />
         }}
