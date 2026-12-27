@@ -29,10 +29,11 @@ export interface GameListEntry {
   core: TagSpan | null
   playcount: TagSpan | null
   lastplayed: TagSpan | null
+  name: TagSpan | null
 }
 
 /** The tags this module knows how to set or remove inside an entry. */
-export type GameTag = 'emulator' | 'core' | 'playcount' | 'lastplayed'
+export type GameTag = 'emulator' | 'core' | 'playcount' | 'lastplayed' | 'name'
 
 export interface TagChange {
   tag: GameTag
@@ -40,7 +41,7 @@ export interface TagChange {
   value: string | null
 }
 
-const ENTRY_TAGS = ['path', 'emulator', 'core', 'playcount', 'lastplayed'] as const
+const ENTRY_TAGS = ['path', 'emulator', 'core', 'playcount', 'lastplayed', 'name'] as const
 
 /**
  * Finds every <game> entry in a gamelist.xml text, at any depth. Comments, CDATA and declarations are skipped,
@@ -78,6 +79,7 @@ export function scanGameList(text: string): GameListEntry[] {
     entry.core = tags.core ?? null
     entry.playcount = tags.playcount ?? null
     entry.lastplayed = tags.lastplayed ?? null
+    entry.name = tags.name ?? null
     entry.path = normalisePath(entry.pathTag?.value ?? '')
     out.push(entry)
     i = close.end
@@ -86,7 +88,7 @@ export function scanGameList(text: string): GameListEntry[] {
 }
 
 function emptyEntry(start: number, end: number, openEnd: number): GameListEntry {
-  return { path: '', start, end, openEnd, pathTag: null, emulator: null, core: null, playcount: null, lastplayed: null }
+  return { path: '', start, end, openEnd, pathTag: null, emulator: null, core: null, playcount: null, lastplayed: null, name: null }
 }
 
 /**
@@ -137,6 +139,35 @@ export function setGameTags(text: string, path: string, changes: TagChange[]): s
       const tag = entry[change.tag]
       if (change.value === null ? tag !== null : tag === null || tag.value !== change.value) return null
     }
+  }
+  return next
+}
+
+/**
+ * Sets the <name> (the title shown) of many entries in one pass. `values` maps each path to its new title.
+ * Entries without a <name> are not changed, and none are added. Returns null when the result doesn't read
+ * back as intended. Only the bytes of the changed names move.
+ */
+export function setGameNames(text: string, values: Map<string, string>): string | null {
+  const entries = scanGameList(text).filter((e) => values.has(e.path) && e.name !== null)
+  if (entries.length === 0) return text
+  const edits: { start: number; end: number; insert: string }[] = []
+  for (const entry of entries) {
+    const tag = entry.name!
+    const value = values.get(entry.path)!
+    const escaped = escapeValue(value)
+    if (tag.innerStart !== null && tag.innerEnd !== null) {
+      edits.push({ start: tag.innerStart, end: tag.innerEnd, insert: escaped })
+    } else {
+      edits.push({ start: tag.start, end: tag.end, insert: `<name>${escaped}</name>` })
+    }
+  }
+  const next = applyEdits(text, edits)
+  if (next === null) return null
+  const check = scanGameList(next)
+  for (const entry of entries) {
+    const found = check.filter((e) => e.path === entry.path)
+    if (found.length === 0 || found.some((e) => e.name === null || e.name.value !== values.get(entry.path))) return null
   }
   return next
 }
