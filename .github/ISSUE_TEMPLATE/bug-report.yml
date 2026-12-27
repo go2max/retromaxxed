@@ -1,0 +1,65 @@
+name: Something is broken
+description: Report a problem with RK3326 Studio
+labels: ["bug", "needs triage"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for reporting this. Please don't include games, BIOS files, passwords or personal information.
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened?
+      description: What did you expect, and what did you see instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we make it happen?
+      placeholder: |
+        1. Plug in the card
+        2. Click ...
+        3. See ...
+    validations:
+      required: true
+  - type: input
+    id: app_version
+    attributes:
+      label: App version
+    validations:
+      required: true
+  - type: dropdown
+    id: computer
+    attributes:
+      label: Your computer
+      options: [Windows, macOS, Linux]
+    validations:
+      required: true
+  - type: input
+    id: handheld
+    attributes:
+      label: Your handheld
+      placeholder: R36S, Tekko, or "I don't know"
+    validations:
+      required: true
+  - type: dropdown
+    id: firmware
+    attributes:
+      label: System on the handheld
+      options:
+        - I don't know
+        - ArkOS
+        - dArkOS
+        - dArkOSen
+        - dArkOSRE
+        - arkos4clone
+        - EmuELEC
+        - AmberELEC
+        - Other (please say below)
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Screenshots or error messages help a lot.

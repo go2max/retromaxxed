@@ -1,0 +1,33 @@
+# Photobook
+
+Photos of handhelds from the community, and screenshots of the app once there is one.
+
+*Nothing here yet. Yours could be the first.*
+
+## Adding a photo
+
+1. Put your image in [`docs/images`](images).
+2. Name it simply, in lowercase: `r36s-blue-front.jpg` or `tekko-main-menu.png`.
+3. Keep it under 1 MB. Around 1200 pixels wide is plenty.
+4. Add it to this page with a short caption: the handheld, the system it runs, and your GitHub name if you'd like credit.
+5. Open a pull request. The [contributing guide](../CONTRIBUTING.md) has the steps.
+
+To add an image to this page, write:
+
+```markdown
+![Blue R36S showing the main menu](images/r36s-blue-front.jpg)
+*R36S running dArkOS. Photo by YOUR-NAME.*
+```
+
+## Before you share
+
+- Use only photos you took yourself or have permission to share.
+- Hide serial numbers, Wi-Fi names, passwords and faces.
+- Remove location data from phone photos. A screenshot of the photo usually does this.
+- Prefer menus and hardware over game artwork, which belongs to its owners.
+
+## Photos we'd love
+
+- Front and back of each handheld model
+- Circuit boards with the board name readable. These really help identify clones
+- The main menu on different systems and themes

@@ -1,0 +1,31 @@
+name: Idea or request
+description: Suggest something the app should do
+labels: ["enhancement", "needs triage"]
+body:
+  - type: markdown
+    attributes:
+      value: Please [search the existing issues](https://github.com/go2max/rk3326-studio/issues) first. It may already be planned.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What's annoying or missing?
+      description: Describe the problem before the solution.
+      placeholder: Every time I add a game, I have to...
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like instead?
+    validations:
+      required: true
+  - type: dropdown
+    id: help
+    attributes:
+      label: Would you like to help with it?
+      options:
+        - Just sharing the idea
+        - I can test it
+        - I'd like to build it
+    validations:
+      required: true

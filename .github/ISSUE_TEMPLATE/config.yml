@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Handheld setup help
+    url: https://handhelds.wiki/R36S_Problems_and_Troubleshooting
+    about: For general help with your handheld, the community wiki is the best place to start.

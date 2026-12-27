@@ -1,0 +1,76 @@
+name: Device report
+description: Tell us about your handheld so the app can learn to recognise it
+labels: ["area: detection", "device report", "needs triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        A DTB is a small file on the card's BOOT partition that tells the system which screen and parts your handheld has. It ends in `.dtb`.
+
+        You can fill this in without opening your handheld. "I don't know" is a fine answer.
+  - type: input
+    id: device_name
+    attributes:
+      label: What was it sold as?
+      placeholder: R36S, R36H, Tekko...
+    validations:
+      required: true
+  - type: input
+    id: seller
+    attributes:
+      label: Where was it bought?
+      description: The shop or website is enough. No order details, please.
+  - type: textarea
+    id: dtb_files
+    attributes:
+      label: Names of the .dtb files on the card
+      description: One per line. Write "none" if there aren't any.
+    validations:
+      required: true
+  - type: textarea
+    id: dtb_sha256
+    attributes:
+      label: SHA-256 of each .dtb file (optional)
+      description: |
+        A fingerprint of the file. On Windows, in PowerShell: `Get-FileHash FILENAME`. On a Mac, in Terminal: `shasum -a 256 FILENAME`.
+  - type: input
+    id: board_marking
+    attributes:
+      label: Name printed on the circuit board
+      description: Only if you already know it or can see it safely.
+      placeholder: R36S-V21 2024-12-18, or "I don't know"
+  - type: dropdown
+    id: firmware
+    attributes:
+      label: System on the handheld
+      options:
+        - I don't know
+        - ArkOS
+        - dArkOS
+        - dArkOSen
+        - dArkOSRE
+        - arkos4clone
+        - EmuELEC
+        - AmberELEC
+        - Other (please say below)
+    validations:
+      required: true
+  - type: dropdown
+    id: screen_status
+    attributes:
+      label: Does the screen work properly with this card?
+      options: ["Yes", "No", "I don't know"]
+    validations:
+      required: true
+  - type: dropdown
+    id: sound_status
+    attributes:
+      label: Does the speaker work?
+      options: ["Yes", "No", "I don't know"]
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Photos of the handheld or board help. Please don't upload games or BIOS files.
