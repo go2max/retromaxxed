@@ -1,0 +1,669 @@
+#!/bin/bash
+# RK3326 Studio: rk3326-studio-boot
+# Licence: GPL-3.0-only
+# Version: @@HELPER_VERSION@@
+#
+# Runs as root at every start, from two systemd services:
+#   before  rk3326-studio-before.service, before EmulationStation: backgrounds, screensaver, RetroArch logs,
+#           and the dArkOS boot-volume service is switched off while our volume setting is in use.
+#   after   rk3326-studio-volume.service, after EmulationStation: sets the start-up volume.
+# Every step reads the card's settings and changes only what the settings ask for. A missing, broken or huge
+# settings file means nothing is done. Settings are parsed, never run. Nothing here waits for long.
+
+FS="${RK3326_STUDIO_TEST_ROOT:-}"
+ROMS_ROOT="@@ROMS_ROOT@@"
+CARD="$FS$ROMS_ROOT/rk3326-studio"
+SETTINGS="$CARD/settings.conf"
+STATE="$CARD/state"
+# The undo list and the originals of system files are root-only, so nothing on the card can change what undo does.
+VARLIB="$FS/var/lib/rk3326-studio"
+MANIFEST="$VARLIB/changes.tsv"
+ORIGINALS="$VARLIB/originals"
+HELPER_VERSION="@@HELPER_VERSION@@"
+ES_SETTINGS="$FS/home/ark/.emulationstation/es_settings.cfg"
+ASOUNDRC="$FS/home/ark/.asoundrc"
+RETROARCH_CFGS=("$FS/home/ark/.config/retroarch/retroarch.cfg" "$FS/home/ark/.config/retroarch32/retroarch.cfg")
+LOG_DIR="/dev/shm/rk3326-studio-log"
+CLOCK_OK_AFTER=1704067200
+
+VOLUME=""
+BACKGROUNDS=off
+SCREENSAVER=0
+RECORD=0
+
+say() { printf 'rk3326-studio: %s\n' "$*"; }
+
+# ---- Settings ----
+
+# Reads the settings file. Returns non-zero (do nothing) when it is missing, linked, huge or unreadable.
+load_settings() {
+  local size line value
+  [ -f "$SETTINGS" ] && [ ! -L "$SETTINGS" ] || return 1
+  size=$(wc -c < "$SETTINGS" | tr -d ' ') || return 1
+  case "$size" in ''|*[!0-9]*) return 1;; esac
+  [ "$size" -le 4096 ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    case "$line" in
+      volume=*)
+        value=${line#volume=}
+        case "$value" in ''|[0-9]|[0-9][0-9]|100) VOLUME=$value;; esac
+        ;;
+      backgrounds=*)
+        value=${line#backgrounds=}
+        case "$value" in off|every-start|every-day) BACKGROUNDS=$value;; esac
+        ;;
+      screensaver=*)
+        value=${line#screensaver=}
+        case "$value" in 0|1) SCREENSAVER=$value;; esac
+        ;;
+      recordGames=*)
+        value=${line#recordGames=}
+        case "$value" in 0|1) RECORD=$value;; esac
+        ;;
+    esac
+  done < "$SETTINGS"
+  return 0
+}
+
+# ---- Journal: every change is written down before it is made, so removal can put it back ----
+
+journal() {
+  mkdir -p "$VARLIB" && chmod 700 "$VARLIB" || return 1
+  printf '%s\n' "$(IFS=$'\t'; printf '%s' "$*")" >> "$MANIFEST"
+}
+
+# True when the journal already has this entry (group, kind, path, and key when given).
+entry_exists() {
+  [ -r "$MANIFEST" ] || return 1
+  ENV_GROUP="$1" ENV_KIND="$2" ENV_PATH="$3" ENV_KEY="${4:-}" awk -F'\t' '
+    $1 == ENVIRON["ENV_KIND"] && $2 == ENVIRON["ENV_GROUP"] && $3 == ENVIRON["ENV_PATH"] &&
+      (ENVIRON["ENV_KEY"] == "" || $4 == ENVIRON["ENV_KEY"]) { found = 1 }
+    END { exit !found }' "$MANIFEST"
+}
+
+# Makes sure a file or folder has reached the card, since a handheld is often just switched off.
+flush() { sync -- "$1" 2>/dev/null || sync; }
+
+# Writes an edited copy of a settings file, then swaps it in. The copy keeps the owner and permissions, because
+# this runs as root and EmulationStation and RetroArch must still be able to save the file as user ark.
+swap_key() { # file key style new
+  local tmp="$1.rk3326-tmp"
+  cp -p -- "$1" "$tmp" && edit_key "$1" "$2" "$3" "$4" > "$tmp" && flush "$tmp" && mv -f -- "$tmp" "$1" ||
+    { rm -f -- "$tmp"; return 1; }
+}
+
+# Keeps the original of a file once, at `copy`, before it is first changed. Journals it.
+keep_original() { # group path copy
+  if entry_exists "$1" replaced "$2"; then return 0; fi
+  # A copy that is already there is the true original, from before this system was installed. It is never replaced.
+  if [ -e "$2" ] && [ ! -e "$3" ]; then
+    cp -p -- "$2" "$3.tmp" && flush "$3.tmp" && mv -f -- "$3.tmp" "$3" || { rm -f -- "$3.tmp"; return 1; }
+    flush "${3%/*}"
+  fi
+  journal replaced "$1" "$2" "$3"
+}
+
+# Paths the journal may name. The journal is root-only, but it is still checked: anything else is refused.
+is_theme_picture() {
+  case "$1" in
+    "$FS"/roms/themes/*/*|"$FS"/roms2/themes/*/*) ;;
+    *) return 1 ;;
+  esac
+  case "$1" in *.png|*.PNG|*.jpg|*.JPG|*.jpeg|*.JPEG) ;; *) return 1 ;; esac
+  case "$1" in *..*) return 1 ;; esac
+  [ ! -L "$1" ]
+}
+
+is_system_file() {
+  case "$1" in
+    "$FS/usr/local/bin/rk3326-studio-boot"|\
+    "$FS/etc/systemd/system/rk3326-studio-before.service"|\
+    "$FS/etc/systemd/system/rk3326-studio-volume.service"|\
+    "$FS/home/ark/.emulationstation/scripts/game-start/rk3326-studio.sh"|\
+    "$FS/home/ark/.emulationstation/scripts/game-end/rk3326-studio.sh"|\
+    "$FS"/roms/tools/"RK3326 Studio "*.sh|"$FS"/roms2/tools/"RK3326 Studio "*.sh) ;;
+    *) return 1 ;;
+  esac
+  case "$1" in *..*) return 1 ;; esac
+  [ ! -L "$1" ]
+}
+
+is_system_dir() {
+  case "$1" in
+    "$FS/home/ark/.emulationstation"|"$FS/home/ark/.emulationstation/scripts"|\
+    "$FS/home/ark/.emulationstation/scripts/game-start"|"$FS/home/ark/.emulationstation/scripts/game-end") ;;
+    *) return 1 ;;
+  esac
+  [ ! -L "$1" ]
+}
+
+is_key_file() {
+  case "$1" in
+    "$ES_SETTINGS"|"${RETROARCH_CFGS[0]}"|"${RETROARCH_CFGS[1]}") ;;
+    *) return 1 ;;
+  esac
+  [ ! -L "$1" ]
+}
+
+# True when the entry names only what this app may change. Anything else stays in the journal, untouched.
+allowed_entry() { # kind group a b c d
+  local kind="$1" a="$3" b="$4"
+  case "$a$b" in *..*|*//*) return 1 ;; esac
+  case "$kind" in
+    replaced)
+      is_theme_picture "$a" || return 1
+      case "$b" in
+        "$ORIGINALS"/*) ;;
+        *) is_theme_picture "$b" || return 1 ;;
+      esac
+      ;;
+    added) is_system_file "$a" || return 1 ;;
+    mkdir) is_system_dir "$a" || return 1 ;;
+    key)
+      is_key_file "$a" || return 1
+      case "$b" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac
+      ;;
+    service)
+      case "$a" in
+        boot_volume.service|rk3326-studio-before.service|rk3326-studio-volume.service) ;;
+        *) return 1 ;;
+      esac
+      ;;
+    *) return 1 ;;
+  esac
+  return 0
+}
+
+# Undoes one journal entry. Returns non-zero when it could not be done, so it stays in the journal.
+undo_entry() { # kind group a b c d
+  local kind="$1" group="$2" a="$3" b="$4" c="$5" d="$6" tmp
+  if ! allowed_entry "$kind" "$group" "$a" "$b" "$c" "$d"; then
+    say "left alone a journal entry that names something this app may not change"
+    return 1
+  fi
+  case "$kind" in
+    replaced)
+      if [ -e "$b" ]; then
+        case "$group" in
+          theme:*) mv -f -- "$b" "$a" || return 1 ;;
+          *)
+            tmp="$a.rk3326-tmp"
+            cp -p -- "$b" "$tmp" && mv -f -- "$tmp" "$a" || { rm -f -- "$tmp"; return 1; }
+            rm -f -- "$b"
+            ;;
+        esac
+      fi
+      ;;
+    added)
+      rm -f -- "$a" || return 1
+      ;;
+    mkdir)
+      rmdir -- "$a" 2>/dev/null
+      ;;
+    key)
+      [ -f "$a" ] || return 0
+      swap_key "$a" "$b" "$c" "$d" || return 1
+      ;;
+    service)
+      if [ "$b" = enabled ]; then
+        timeout 20 systemctl enable "$a" >/dev/null 2>&1 || return 1
+      else
+        timeout 20 systemctl disable "$a" >/dev/null 2>&1 || return 1
+      fi
+      ;;
+    *) return 1 ;;
+  esac
+  return 0
+}
+
+# Undoes the journal entries whose group matches the pattern $1, except group $2. Newest first.
+restore_matching() {
+  local pattern="$1" skip="${2:-}" i n kind group a b c d tmp
+  local -a lines=() drop=()
+  [ -r "$MANIFEST" ] || return 0
+  mapfile -t lines < "$MANIFEST"
+  n=${#lines[@]}
+  for (( i = n - 1; i >= 0; i-- )); do
+    IFS=$'\t' read -r kind group a b c d <<< "${lines[$i]}"
+    case "$group" in $pattern) ;; *) continue ;; esac
+    if [ -n "$skip" ] && [ "$group" = "$skip" ]; then continue; fi
+    if undo_entry "$kind" "$group" "$a" "$b" "$c" "$d"; then drop[i]=1; fi
+  done
+  tmp="$MANIFEST.tmp"
+  : > "$tmp" || return 1
+  for (( i = 0; i < n; i++ )); do
+    [ -n "${drop[i]:-}" ] || printf '%s\n' "${lines[$i]}" >> "$tmp"
+  done
+  mv -f -- "$tmp" "$MANIFEST"
+}
+
+# ---- Settings files that EmulationStation and RetroArch read ----
+
+# Accepts only the bare list of settings lines that EmulationStation writes. Anything else is left alone.
+es_file_ok() {
+  local size
+  [ -f "$1" ] && [ ! -L "$1" ] || return 1
+  size=$(wc -c < "$1" | tr -d ' ') || return 1
+  case "$size" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$size" -le 65536 ] || return 1
+  ! grep -vqE '^(<\?xml version="1\.0"\?>|[[:space:]]*<(bool|int|float|string) name="[^"<>]*" value="[^"<>]*" />[[:space:]]*|[[:space:]]*)$' "$1"
+}
+
+# Writes the file with one key line replaced by `new` (or removed when new is "-"; appended when absent).
+edit_key() { # file key style new
+  ENV_KEY="$2" ENV_STYLE="$3" ENV_NEW="$4" awk '
+    BEGIN { k = ENVIRON["ENV_KEY"]; st = ENVIRON["ENV_STYLE"]; nl = ENVIRON["ENV_NEW"]; done = 0 }
+    {
+      if (st == "es") hit = index($0, "name=\"" k "\"") > 0
+      else hit = (index($0, k) == 1 && substr($0, length(k) + 1) ~ /^[ \t]*=/)
+      if (hit) { if (!done && nl != "-") print nl; done = 1; next }
+      print
+    }
+    END { if (!done && nl != "-") print nl }' "$1"
+}
+
+# Sets one key line in a file, journaling the old line first. style is es or ra.
+set_key() { # group file key style new
+  local group="$1" file="$2" key="$3" style="$4" new="$5" old
+  [ -f "$file" ] && [ ! -L "$file" ] || return 0
+  if [ "$style" = es ]; then
+    es_file_ok "$file" || { say "$file is not in the expected form; left alone"; return 1; }
+    old=$(grep -m1 -F "name=\"$key\"" "$file")
+  else
+    old=$(grep -m1 -E "^$key[[:space:]]*=" "$file")
+  fi
+  [ -n "$old" ] || old="-"
+  [ "$old" = "$new" ] && return 0
+  entry_exists "$group" key "$file" "$key" || journal key "$group" "$file" "$key" "$style" "$old" || return 1
+  swap_key "$file" "$key" "$style" "$new"
+}
+
+# ---- Start-up volume ----
+
+set_volume() {
+  local v="$1" card
+  grep -qsF bluealsa "$ASOUNDRC" && return 0
+  if grep -qsF softvol "$ASOUNDRC"; then
+    timeout 5 amixer -q sset Master "$v%" >/dev/null 2>&1
+  elif grep -qsF 'slave.pcm "dmixer"' "$ASOUNDRC"; then
+    timeout 5 amixer -q sset Playback "$v%" >/dev/null 2>&1
+  else
+    card=$(timeout 5 aplay -l 2>/dev/null | sed -n 's/^card \([0-9][0-9]*\).*rk817.*/\1/p' | head -n 1)
+    [ -n "$card" ] || card=0
+    timeout 5 amixer -c "$card" -q sset Playback "$v%" >/dev/null 2>&1
+  fi
+  return 0
+}
+
+# The boot-volume service that dArkOSen ships would fight ours, so it is switched off while we set the volume.
+switch_dark_os_volume() {
+  local state
+  state=$(timeout 5 systemctl is-enabled boot_volume.service 2>/dev/null)
+  if [ -n "$VOLUME" ]; then
+    if [ "$state" = enabled ] && ! entry_exists volume service boot_volume.service; then
+      journal service volume boot_volume.service enabled || return 0
+      timeout 20 systemctl disable boot_volume.service >/dev/null 2>&1
+    fi
+  else
+    restore_matching volume
+  fi
+}
+
+# ---- Backgrounds ----
+
+# The theme in use, from EmulationStation's settings. Prints nothing when it can't be read or is unsafe.
+theme_in_use() {
+  local name
+  [ -f "$ES_SETTINGS" ] && [ ! -L "$ES_SETTINGS" ] || return 0
+  name=$(sed -n 's/^.*<string name="ThemeSet" value="\([^"]*\)".*$/\1/p' "$ES_SETTINGS" | head -n 1)
+  case "$name" in
+    ''|.*|*/*|*\\*) return 0 ;;
+  esac
+  printf '%s\n' "$name" | grep -qE '^[A-Za-z0-9._ -]{1,80}$' && printf '%s\n' "$name"
+  return 0
+}
+
+# A relative path inside a theme: plain parts only, no links, nothing that could leave the folder.
+safe_rel() {
+  case "$1" in
+    ''|/*|*/|*//*|*\\*|*:*|*$'\n'*|*$'\t'*|*$'\r'*) return 1 ;;
+  esac
+  local part IFS=/
+  for part in $1; do
+    case "$part" in ''|.|..) return 1 ;; esac
+  done
+  return 0
+}
+
+# Finds the theme folder on the card. Only real folders under the games partitions' themes folders qualify.
+theme_dir() {
+  local name="$1" base
+  for base in "$FS$ROMS_ROOT/themes" "$FS/roms/themes" "$FS/roms2/themes"; do
+    [ -d "$base" ] && [ ! -L "$base" ] || continue
+    if [ -d "$base/$name" ] && [ ! -L "$base/$name" ]; then
+      printf '%s\n' "$base/$name"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# No link on the way to the file, below the theme folder.
+no_links_below() { # theme dir, relative path
+  local dir="$1" rel="$2" acc="" part
+  local IFS=/
+  for part in $rel; do
+    acc="${acc:+$acc/}$part"
+    [ ! -L "$dir/$acc" ] || return 1
+  done
+  return 0
+}
+
+# Picture names in the card's backgrounds folder, sorted. Only plain picture files; links are skipped.
+pictures() {
+  local f n
+  for f in "$CARD/backgrounds/"*; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    n=${f##*/}
+    case "$n" in *$'\n'*|*$'\t'*) continue ;; esac
+    case "$n" in
+      *.png|*.PNG|*.jpg|*.JPG|*.jpeg|*.JPEG) printf '%s\n' "$n" ;;
+    esac
+  done | LC_ALL=C sort
+}
+
+# Today's date, or nothing when the clock is clearly wrong (a handheld has no clock battery).
+clock_day() {
+  local now
+  now=$(date +%s)
+  [ "$now" -ge "$CLOCK_OK_AFTER" ] 2>/dev/null || return 0
+  date +%Y-%m-%d
+}
+
+# Prints the picture to use now: the next in order, or the same one for every-day within a day.
+next_picture() { # mode
+  local mode="$1" last_day="" last_name="" today count i found=-1 next n
+  local -a list=()
+  mapfile -t list < <(pictures)
+  count=${#list[@]}
+  [ "$count" -gt 0 ] || return 1
+  if [ -r "$STATE/last-picture.txt" ]; then
+    IFS=$'\t' read -r last_day last_name < "$STATE/last-picture.txt"
+  fi
+  today=$(clock_day)
+  if [ "$mode" = every-day ] && [ -n "$today" ] && [ "$today" = "$last_day" ]; then
+    for n in "${list[@]}"; do
+      if [ "$n" = "$last_name" ]; then printf '%s\n' "$n"; return 0; fi
+    done
+  fi
+  for (( i = 0; i < count; i++ )); do
+    if [ "${list[$i]}" = "$last_name" ]; then found=$i; break; fi
+  done
+  next=$(( (found + 1) % count ))
+  printf '%s\t%s\n' "${today:--}" "${list[$next]}" > "$STATE/last-picture.tmp" && mv -f -- "$STATE/last-picture.tmp" "$STATE/last-picture.txt"
+  printf '%s\n' "${list[$next]}"
+}
+
+# Places listed for a theme in themes.conf, one per line: confidence<TAB>relative path.
+places_for() {
+  [ -f "$CARD/themes.conf" ] && [ ! -L "$CARD/themes.conf" ] || return 0
+  ENV_THEME="$1" awk -F'\t' '$1 == "place" && $2 == ENVIRON["ENV_THEME"] && ($3 == "high" || $3 == "medium") { print $3 "\t" $4 }' "$CARD/themes.conf"
+}
+
+apply_backgrounds() { # theme
+  local theme="$1" dir pick src conf rel path copy base tmp
+  dir=$(theme_dir "$theme") || return 0
+  pick=$(next_picture "$BACKGROUNDS") || return 0
+  src="$CARD/backgrounds/$pick"
+  while IFS=$'\t' read -r conf rel; do
+    safe_rel "$rel" || continue
+    no_links_below "$dir" "$rel" || continue
+    path="$dir/$rel"
+    [ -f "$path" ] && [ ! -L "$path" ] || continue
+    base=${path##*/}
+    case "$base" in
+      *.?*) ;;
+      *) continue ;;
+    esac
+    copy="${path%/*}/${base%.*}.rk3326-original.${base##*.}"
+    keep_original "theme:$theme" "$path" "$copy" || { say "could not keep the original of $rel"; continue; }
+    cmp -s -- "$src" "$path" && continue
+    tmp="$path.rk3326-tmp"
+    if cp -- "$src" "$tmp" && mv -f -- "$tmp" "$path"; then
+      :
+    else
+      rm -f -- "$tmp"
+      say "could not write $rel"
+    fi
+  done < <(places_for "$theme")
+}
+
+# ---- Screensaver and RetroArch ----
+
+apply_screensaver() { # theme name in use
+  set_key screensaver "$ES_SETTINGS" ScreenSaverBehavior es '<string name="ScreenSaverBehavior" value="slideshow" />'
+  set_key screensaver "$ES_SETTINGS" SlideshowScreenSaverCustomImageSource es '<bool name="SlideshowScreenSaverCustomImageSource" value="true" />'
+  set_key screensaver "$ES_SETTINGS" SlideshowScreenSaverImageDir es "<string name=\"SlideshowScreenSaverImageDir\" value=\"$ROMS_ROOT/rk3326-studio/backgrounds\" />"
+}
+
+apply_record() {
+  local f
+  for f in "${RETROARCH_CFGS[@]}"; do
+    set_key retroarch "$f" log_to_file ra 'log_to_file = "true"'
+    set_key retroarch "$f" log_dir ra "log_dir = \"$LOG_DIR\""
+    set_key retroarch "$f" log_verbosity ra 'log_verbosity = "true"'
+  done
+}
+
+# ---- Status for the app ----
+
+write_status() { # theme
+  local system screen time tmp="$CARD/helper.json.tmp"
+  system=$(sed -n 's/^PRETTY_NAME="\(.*\)"$/\1/p' "$FS/etc/os-release" 2>/dev/null | tr -cd 'A-Za-z0-9 ._()-' | head -c 80)
+  screen=$({ tr -cd '0-9,' < "$FS/sys/class/graphics/fb0/virtual_size"; } 2>/dev/null | head -c 20)
+  time=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  printf '{\n  "format": 1,\n  "version": "%s",\n  "system": "%s",\n  "screen": "%s",\n  "theme": "%s",\n  "backgrounds": "%s",\n  "screensaver": %s,\n  "recordGames": %s,\n  "time": "%s"\n}\n' \
+    "$HELPER_VERSION" "$system" "$screen" "${1:-}" "$BACKGROUNDS" "$([ "$SCREENSAVER" = 1 ] && echo true || echo false)" \
+    "$([ "$RECORD" = 1 ] && echo true || echo false)" "$time" > "$tmp" && mv -f -- "$tmp" "$CARD/helper.json"
+}
+
+
+# ---- Clearing last-played (asked for from the Tools menu; runs here, before EmulationStation keeps its own copy) ----
+
+LAST_PLAYED_REQUEST="$CARD/last-played-request"
+LAST_PLAYED_TIME_LIMIT=15
+KEEP_COPIES=3
+
+# Turns plays.jsonl and plays-totals.jsonl into the game names they hold, one per line, unescaped.
+KEEP_AWK='
+function unesc(s,   out, i, n, c, d) {
+  out = ""; n = length(s)
+  for (i = 1; i <= n; i++) {
+    c = substr(s, i, 1)
+    if (c == "\\" && i < n) { i++; d = substr(s, i, 1); out = out (d == "n" ? "\n" : (d == "t" ? "\t" : d)) }
+    else out = out c
+  }
+  return out
+}
+match($0, /"game":"(([^"\\]|\\.)*)"/) { print unesc(substr($0, RSTART + 8, RLENGTH - 9)) }'
+
+# One gamelist.xml: each <game> block is one record (split on </game>). Blocks for kept games, and blocks with
+# nothing to clear, are copied exactly. Only the playcount and lastplayed lines of the others are removed.
+GAMELIST_AWK='
+function unxml(s) {
+  gsub(/&lt;/, "<", s); gsub(/&gt;/, ">", s); gsub(/&quot;/, "\"", s); gsub(/&apos;/, "\047", s); gsub(/&amp;/, "\\&", s)
+  return s
+}
+function strip(rec) {
+  gsub(/\n[ \t\r]*<playcount>[^<]*<\/playcount>/, "", rec)
+  gsub(/\n[ \t\r]*<lastplayed>[^<]*<\/lastplayed>/, "", rec)
+  gsub(/<playcount>[^<]*<\/playcount>/, "", rec)
+  gsub(/<lastplayed>[^<]*<\/lastplayed>/, "", rec)
+  return rec
+}
+function emit(rec,   p, key, out) {
+  out = rec
+  if (match(rec, /<path>[^<]*<\/path>/)) {
+    p = unxml(substr(rec, RSTART + 6, RLENGTH - 13)); sub(/^\.\//, "", p)
+    key = SYS "/" p
+    if (!(key in keep)) out = strip(rec)
+  } else out = strip(rec)
+  if (out != rec) changed++
+  printf "%s", out
+}
+BEGIN { changed = 0; while ((getline k < KEEPF) > 0) keep[k] = 1; close(KEEPF); RS = "</game>"; ORS = "" }
+NR > 1 { emit(pending); printf "</game>" }
+{ pending = $0 }
+END { if (NR > 0) emit(pending); print changed + 0 > "/dev/stderr" }'
+
+# Keeps the newest copies of one file's dated copies, by name.
+prune_copies() { # prefix dir
+  local prefix="$1" dir="$2" f n=0 total
+  local -a names=()
+  for f in "$dir"/*; do
+    [ -f "$f" ] || continue
+    case "${f##*/}" in "$prefix".*.xml) names+=("${f##*/}") ;; esac
+  done
+  total=${#names[@]}
+  mapfile -t names < <(printf '%s\n' "${names[@]}" | LC_ALL=C sort)
+  total=${#names[@]}
+  while [ "$total" -gt "$KEEP_COPIES" ]; do
+    rm -f -- "$dir/${names[$n]}"
+    n=$((n + 1)); total=$((total - 1))
+  done
+}
+
+# Clears one gamelist.xml (or recovery copy). `sys` is the real console name, used to match kept games. `prefix` names
+# the dated copy. Writes a dated copy first, then a temporary file, checks it, and renames it. A stop leaves whole files.
+clear_one_list() { # file console keep-file copy-dir copy-prefix
+  local file="$1" sys="$2" keep="$3" copies="$4" copy_prefix="$5" tmp old_games new_games old_size new_size changed prefix stamp
+  tmp="$file.rk3326-tmp"
+  rm -f -- "$tmp"
+  [ -f "$file" ] && [ ! -L "$file" ] || return 0
+  old_games=$(grep -o '<game>' "$file" | wc -l | tr -d ' ')
+  old_size=$(wc -c < "$file" | tr -d ' ')
+  awk -v KEEPF="$keep" -v SYS="$sys" "$GAMELIST_AWK" "$file" > "$tmp" 2> "$tmp.count"
+  changed=$(tail -n 1 "$tmp.count" 2>/dev/null)
+  rm -f -- "$tmp.count"
+  case "$changed" in ''|*[!0-9]*) changed=0 ;; esac
+  if [ "$changed" -eq 0 ]; then rm -f -- "$tmp"; return 0; fi
+  new_games=$(grep -o '<game>' "$tmp" | wc -l | tr -d ' ')
+  new_size=$(wc -c < "$tmp" | tr -d ' ')
+  if [ ! -s "$tmp" ] || [ "$new_games" != "$old_games" ] || [ "$new_size" -ge "$old_size" ]; then
+    say "$file was not changed: the result did not check out"
+    rm -f -- "$tmp"
+    return 0
+  fi
+  mkdir -p "$copies" || { rm -f -- "$tmp"; return 0; }
+  stamp=$(date +%Y%m%d-%H%M%S)
+  prefix=$(printf '%s' "$copy_prefix" | tr -c 'A-Za-z0-9._-' '_')
+  cp -p -- "$file" "$copies/$prefix.$stamp.xml" && flush "$copies/$prefix.$stamp.xml" && flush "$tmp" ||
+    { rm -f -- "$tmp"; return 0; }
+  prune_copies "$prefix" "$copies"
+  # The recovery copies belong to user ark, and must stay that way.
+  chown --reference="$file" -- "$tmp" 2>/dev/null; chmod --reference="$file" -- "$tmp" 2>/dev/null
+  mv -f -- "$tmp" "$file" || { rm -f -- "$tmp"; return 0; }
+  printf '%s\n' "$changed" >> "$STATE/last-played-count.txt"
+  return 0
+}
+
+clear_last_played() {
+  local root_card="$FS$ROMS_ROOT" copies keep dir sub f total=0 files=0 rec="$FS/home/ark/.emulationstation/recovery"
+  mkdir -p "$STATE" || return 0
+  copies="$root_card/.rk3326-studio/last-played"
+  keep="$STATE/last-played-keep.txt"
+  : > "$keep"
+  for f in "$CARD/plays.jsonl" "$CARD/plays-totals.jsonl"; do
+    [ -f "$f" ] && [ ! -L "$f" ] && awk "$KEEP_AWK" "$f" >> "$keep" 2>/dev/null
+  done
+  rm -f -- "$STATE/last-played-count.txt"
+  for dir in "$FS/roms" "$FS/roms2"; do
+    [ -d "$dir" ] && [ ! -L "$dir" ] || continue
+    for sub in "$dir"/*/; do
+      [ -d "$sub" ] && [ ! -L "${sub%/}" ] || continue
+      clear_one_list "${sub}gamelist.xml" "$(basename "${sub%/}")" "$keep" "$copies" "$(basename "${sub%/}")"
+    done
+  done
+  if [ -d "$rec" ] && [ ! -L "$rec" ]; then
+    for f in "$rec"/*.xml; do
+      [ -f "$f" ] && [ ! -L "$f" ] || continue
+      sys=$(basename "$f" .xml)
+      clear_one_list "$f" "$sys" "$keep" "$copies" "recovery-$sys"
+    done
+    for sub in "$rec"/*/; do
+      [ -d "$sub" ] && [ ! -L "${sub%/}" ] || continue
+      sys=$(basename "${sub%/}")
+      clear_one_list "${sub}gamelist.xml" "$sys" "$keep" "$copies" "recovery-$sys"
+    done
+  fi
+  if [ -f "$STATE/last-played-count.txt" ]; then
+    total=$(awk '{ s += $1 } END { print s + 0 }' "$STATE/last-played-count.txt")
+    files=$(wc -l < "$STATE/last-played-count.txt" | tr -d ' ')
+    rm -f -- "$STATE/last-played-count.txt"
+    mkdir -p "$CARD" 2>/dev/null
+    printf '%s\tcleared last played for %s games in %s files\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$total" "$files" >> "$CARD/handheld-changes.txt"
+  fi
+  rm -f -- "$keep"
+  return 0
+}
+
+# Runs the clear as its own process with a time limit. Whatever it has finished stays finished.
+run_clear() { timeout "$LAST_PLAYED_TIME_LIMIT" bash "$0" clear-last-played; }
+
+# ---- The two start stages ----
+
+before_stage() {
+  # A request is used up the moment it is read, so a failure cannot make it run again. The clear itself runs last,
+  # after everything else, so a slow library cannot hold up the settings. It writes whole files only.
+  local clear_pending=0
+  if [ -f "$LAST_PLAYED_REQUEST" ]; then
+    rm -f -- "$LAST_PLAYED_REQUEST"
+    clear_pending=1
+  fi
+  load_settings || { [ "$clear_pending" = 1 ] && run_clear; return 0; }
+  switch_dark_os_volume
+  local theme="" use_pictures=0
+  theme=$(theme_in_use)
+
+  if [ -n "$theme" ] && [ "$BACKGROUNDS" != off ] && [ -n "$(pictures | head -n 1)" ] && [ -n "$(places_for "$theme" | head -n 1)" ]; then
+    use_pictures=1
+    restore_matching 'theme:*' "theme:$theme"
+    apply_backgrounds "$theme"
+  else
+    restore_matching 'theme:*'
+  fi
+
+  if [ "$SCREENSAVER" = 1 ] && [ "$use_pictures" = 1 ]; then
+    apply_screensaver
+  else
+    restore_matching screensaver
+  fi
+
+  if [ "$RECORD" = 1 ]; then
+    apply_record
+  else
+    restore_matching retroarch
+  fi
+
+  write_status "$theme"
+  [ "$clear_pending" = 1 ] && run_clear
+  return 0
+}
+
+after_stage() {
+  load_settings || return 0
+  [ -n "$VOLUME" ] || return 0
+  sleep 2
+  set_volume "$VOLUME"
+  return 0
+}
+
+case "${1:-}" in
+  before) before_stage ;;
+  after) after_stage ;;
+  undo) restore_matching '*' ;;
+  clear-last-played) clear_last_played ;;
+  *) say "usage: rk3326-studio-boot before|after|undo|clear-last-played" ;;
+esac
+exit 0
