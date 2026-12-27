@@ -1,5 +1,5 @@
 # Packaging for the portable and installer-free downloads. Run with: npm run package.
-# Nothing here signs, notarizes, publishes or updates the app. Unsigned builds show warnings; see docs/run-the-app.md.
+# Nothing here is signed by a known developer, notarized, published or self-updating. Expect warnings; see docs/run-the-app.md.
 appId: io.github.go2max.rk3326-studio
 productName: RK3326 Studio
 artifactName: RK3326-Studio-${version}-${os}-${arch}.${ext}
@@ -27,7 +27,11 @@ mac:
   target:
     - target: zip
       arch: [arm64, x64]
-  identity: null
+  # "-" is an ad-hoc signature: it names nobody and costs nothing, but it seals the app's files. Without any seal, Apple
+  # silicon Macs call a downloaded app "damaged" and don't offer Open Anyway. The hardened runtime needs a real
+  # certificate to load the app's own framework, so it is off.
+  identity: '-'
+  hardenedRuntime: false
   category: public.app-category.utilities
 linux:
   target:

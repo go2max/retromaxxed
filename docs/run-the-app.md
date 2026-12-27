@@ -1,6 +1,6 @@
 # Run RK3326 Studio without installing it
 
-RK3326 Studio can be run straight from a download. You do not need Node.js or any other tool. Nothing in these downloads is signed (see the warnings below), so Windows and macOS will show a warning the first time you open them.
+RK3326 Studio can be run straight from a download. You do not need Node.js or any other tool. Nothing in these downloads is signed by a known developer (see the warnings below), so Windows and macOS will show a warning the first time you open them.
 
 ## Download
 
@@ -58,7 +58,7 @@ If it does not start with a message about FUSE, install the FUSE 2 library your 
 
 ## Writing a card asks for administrator rights
 
-"Portable" here means that nothing is installed. It does not mean that writing a card needs no administrator rights. Writing a card to a memory card still asks for permission from your computer, and it only offers removable cards.
+"Portable" here means that nothing is installed. It does not mean that writing a card needs no administrator rights. Writing a system to a memory card still asks for permission from your computer, and it only offers removable cards.
 
 ## Settings, backups and history
 

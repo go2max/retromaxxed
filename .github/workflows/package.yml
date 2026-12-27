@@ -1,7 +1,7 @@
 name: Package
 
 # Builds the portable and zip downloads (Windows), the zip downloads (macOS, Apple silicon and Intel) and the
-# AppImage (Linux), then starts each packaged app with RK3326_SELF_CHECK=1. Nothing is signed or published.
+# AppImage (Linux), then starts each packaged app with RK3326_SELF_CHECK=1. Nothing is signed by a known developer or published.
 # Downloads are kept as workflow artifacts for 14 days. See docs/run-the-app.md.
 
 on:
@@ -29,6 +29,8 @@ concurrency:
 env:
   # Electron-builder must not look for a signing certificate. Nothing here is signed.
   CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+  # The Mac app gets an ad-hoc seal, also on pull requests. This workflow holds no secrets or certificates.
+  CSC_FOR_PULL_REQUEST: 'true'
 
 jobs:
   package:
@@ -108,6 +110,8 @@ jobs:
             ditto -x -k "$zip" "$dir"
             app=$(find "$dir" -maxdepth 1 -name '*.app' | head -n 1)
             bin=$(find "$app/Contents/MacOS" -maxdepth 1 -type f | head -n 1)
+            # The seal must be whole, or a downloaded copy is called "damaged".
+            codesign --verify --deep --strict --verbose=2 "$app"
             rm -f "$report"
             if [ "$arch" = x64 ]; then
               # The Intel build runs on this Apple silicon runner through Rosetta.
