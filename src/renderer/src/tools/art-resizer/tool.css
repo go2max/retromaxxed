@@ -1,0 +1,4 @@
+.art-resizer .result p { margin: 0 0 0.6rem; }
+.art-resizer details { margin: 0.75rem 0; }
+.art-resizer details summary { cursor: pointer; }
+.art-resizer details .rows { margin-top: 0.5rem; }
