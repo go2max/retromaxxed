@@ -102,7 +102,7 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
     setStage('done')
     if (outcome.status === 'done') {
       setMessage(
-        `Set aside ${fileCount(outcome.files)}. History can put them back. Nothing was deleted, and the space is only freed once you copy the card's .rk3326-studio folder off the card.`
+        `Set aside ${fileCount(outcome.files)}. History can put them back. Nothing was deleted, so no space is freed yet. To free it, move the card's .rk3326-studio folder to your computer. After that, History can't put the files back.`
       )
     } else if (outcome.status === 'interrupted') {
       setMessage('Some files were set aside, but not all could be put back yet. Open History to finish putting them back.')
@@ -208,8 +208,8 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
                     Set aside {fileCount(preview.files)}, {formatSize(preview.bytes)}?
                   </p>
                   <p className="muted small">
-                    They are moved into the card's .rk3326-studio folder, and History can put them back. Nothing is deleted. The space
-                    is only freed once you copy that folder off the card.
+                    They are moved into the card's .rk3326-studio folder, and History can put them back. Nothing is deleted. This doesn't free
+                    any space until you move that folder to your computer.
                   </p>
                 </>
               ) : (
