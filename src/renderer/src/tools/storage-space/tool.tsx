@@ -186,7 +186,7 @@ function Detail({ report, selected, entries, restEntries }: { report: SpaceRepor
           notes.
         </p>
         <p className="muted small">
-          They can be put back from History. Or copy this folder off the card to free up space. Nothing is deleted.
+          They can be put back from History. To free the space, move the card's .rk3326-studio folder to your computer. After that, History can't put them back.
         </p>
       </section>
     )
