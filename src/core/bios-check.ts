@@ -191,9 +191,10 @@ async function checkSlot(ctx: SlotContext): Promise<BiosSlotResult> {
       const md5 = await sizedHash(p.path, hashes)
       if (md5 && versions.some((v) => v.md5 === md5)) {
         const shown = safeName(p.name)
+        const right = displayName(files.find((f) => f.versions.some((v) => v.md5 === md5))!)
         return {
           ...base, status: 'wrong-name', level: levelFor(requirement, 'wrong'), found: shown, foundIn: p.folder,
-          message: `Found as ${shown} in the ${p.folder} folder. Its contents match ${names}, so the name is wrong. Rename it to ${names}.`
+          message: `Found as ${shown} in the ${p.folder} folder. Its contents match ${right}, so the name is wrong. Rename it to ${right}.`
         }
       }
     }
