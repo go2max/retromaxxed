@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { allConsoles, consoleName } from './consoles'
 import { emulatorChoices } from './game-check'
 import { scanGameList } from './gamelist-edit'
-import type { SetEntry, SetList, SetRom } from './set-list'
+import { isRequired, type SetEntry, type SetList, type SetRom } from './set-list'
 
 /*
  * Explains why an arcade or Neo Geo set won't start: a missing parent or BIOS file, files that differ from the
@@ -151,65 +151,92 @@ function listNames(names: string[]): string {
   return names.length > 5 ? `${shown} and ${names.length - 5} more` : shown
 }
 
+/** How far up the parent and BIOS chain a set may look for its files. */
+export const MAX_CHAIN = 8
+
 /**
- * Judges one set against the list. `others` holds the parent and BIOS zips this set may use, keyed by their
+ * The sets a set may take files from, nearest first: its parent (cloneOf) and its BIOS (romOf), then their own
+ * parents and BIOS sets, and so on. Lower-case names. Stops on repeats and after MAX_CHAIN steps.
+ */
+export function chainOf(list: SetList, stem: string): string[] {
+  const start = stem.toLowerCase()
+  const seen = new Set([start])
+  const out: string[] = []
+  const queue = [start]
+  for (let i = 0; i < queue.length && out.length < MAX_CHAIN; i++) {
+    const entry = list.entries.get(queue[i]!)
+    if (!entry) continue
+    for (const next of [entry.cloneOf, entry.romOf]) {
+      if (!next || out.length >= MAX_CHAIN) continue
+      const key = next.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      out.push(key)
+      queue.push(key)
+    }
+  }
+  return out
+}
+
+/** Looks for a required file in a set's own zip, then along its chain. */
+type Locate = { kind: 'ok' } | { kind: 'differ' } | { kind: 'absent'; zips: string[] } | { kind: 'missing' }
+
+function findRom(rom: SetRom, own: Map<string, ZipFile>, ownFiles: ZipFile[], chain: string[], zips: Map<string, ZipFile[] | null>): Locate {
+  const byName = own.get(rom.name.toLowerCase())
+  if (byName) return fileMatches(rom, byName) ? { kind: 'ok' } : { kind: 'differ' }
+  if (rom.crc && ownFiles.some((f) => !f.dir && hex(f.crc) === rom.crc)) return { kind: 'ok' }
+
+  const absent: string[] = []
+  let differ = false
+  const target = (rom.merge ?? rom.name).toLowerCase()
+  for (const name of chain) {
+    const files = zips.get(`${name}.zip`)
+    if (files === null || files === undefined) {
+      absent.push(`${name}.zip`)
+      continue
+    }
+    const found = indexFiles(files).get(target)
+    if (found) {
+      if (fileMatches(rom, found)) return { kind: 'ok' }
+      differ = true
+      continue
+    }
+    if (rom.crc && files.some((f) => !f.dir && hex(f.crc) === rom.crc)) return { kind: 'ok' }
+  }
+  if (absent.length > 0) return { kind: 'absent', zips: absent }
+  return differ ? { kind: 'differ' } : { kind: 'missing' }
+}
+
+/**
+ * Judges one set against the list. `others` holds the zips along the set's chain (see chainOf), keyed by their
  * lower-case file name; null means that zip isn't on the card. Pure: reads nothing.
  */
 export function judgeSet(stem: string, own: ZipFile[], list: SetList, others: Map<string, ZipFile[] | null>): Judgement {
   const entry: SetEntry | undefined = list.entries.get(stem.toLowerCase())
   if (!entry) return { status: 'not-on-list', lines: [HEADLINE['not-on-list']] }
 
+  const chain = chainOf(list, stem)
   const ownIndex = indexFiles(own)
-  const expected = new Set<string>()
   const differ: string[] = []
   const missing: string[] = []
   const needs = new Set<string>()
-  const notes: string[] = []
 
   for (const rom of entry.roms) {
-    if (rom.nodump) continue
-    const key = rom.name.toLowerCase()
-    expected.add(key)
-    const mine = ownIndex.get(key)
-    if (mine) {
-      if (!fileMatches(rom, mine)) differ.push(rom.name)
-      continue
-    }
-    // Not in this zip: a clone's file may be shared with its parent (split or merged sets).
-    if (entry.cloneOf) {
-      const parent = others.get(`${entry.cloneOf.toLowerCase()}.zip`)
-      if (!parent) {
-        needs.add(`the parent set ${entry.cloneOf}.zip`)
-        continue
-      }
-      const shared = indexFiles(parent).get((rom.merge ?? rom.name).toLowerCase())
-      if (shared && fileMatches(rom, shared)) continue
-    }
-    missing.push(rom.name)
+    if (!isRequired(rom)) continue
+    const found = findRom(rom, ownIndex, own, chain, others)
+    if (found.kind === 'differ') differ.push(rom.name)
+    else if (found.kind === 'missing') missing.push(rom.name)
+    else if (found.kind === 'absent') for (const zip of found.zips) needs.add(zip)
   }
 
-  if (entry.romOf && entry.romOf.toLowerCase() !== stem.toLowerCase()) {
-    const bios = others.get(`${entry.romOf.toLowerCase()}.zip`) ?? null
-    const biosEntry = list.entries.get(entry.romOf.toLowerCase())
-    const biosRoms = biosEntry ? biosEntry.roms.filter((r) => !r.nodump) : []
-    const notInThisZip = biosRoms.filter((r) => !ownIndex.has(r.name.toLowerCase()))
-    for (const r of biosRoms) expected.add(r.name.toLowerCase())
-    if (bios === null) {
-      // With the BIOS set on the list, its files decide. Without it, only an incomplete set can be blamed on it.
-      const needed = biosEntry ? notInThisZip.length > 0 : missing.length + differ.length + needs.size > 0
-      if (needed) needs.add(`the BIOS file ${entry.romOf}.zip`)
-      else if (!biosEntry) notes.push(`It uses ${entry.romOf}.zip, which isn't on the card. This list doesn't say which of its files this set needs.`)
-    } else {
-      const biosIndex = indexFiles(bios)
-      for (const r of notInThisZip) {
-        const found = biosIndex.get(r.name.toLowerCase())
-        const label = `${r.name} (in ${entry.romOf}.zip)`
-        if (!found) missing.push(label)
-        else if (!fileMatches(r, found)) differ.push(label)
-      }
-    }
+  // A BIOS set that is named but not on the card is needed, even when this set's own list names none of its files.
+  if (entry.romOf) {
+    const bios = entry.romOf.toLowerCase()
+    const biosEntry = list.entries.get(bios)
+    if (biosEntry?.isBios && others.get(`${bios}.zip`) === null) needs.add(`${bios}.zip`)
   }
 
+  const expected = new Set(entry.roms.map((r) => r.name.toLowerCase()))
   const extras = own.filter((f) => !f.dir && !expected.has(f.name.toLowerCase()))
   let status: SetStatus
   if (differ.length > 0 || (missing.length > 0 && extras.length > 0)) status = 'wrong-version'
@@ -217,12 +244,19 @@ export function judgeSet(stem: string, own: ZipFile[], list: SetList, others: Ma
   else status = 'complete'
 
   const lines = [HEADLINE[status]]
-  for (const need of needs) lines.push(`Needs ${need}, which isn't on the card.`)
+  for (const zip of needs) lines.push(`Needs ${setLabel(list, entry, zip)}, which isn't on the card.`)
   if (missing.length > 0) lines.push(`Missing from this set: ${listNames(missing)}.`)
   if (differ.length > 0) lines.push(`Different from the file this list expects: ${listNames(differ)}.`)
   if (extras.length > 0) lines.push(`Has files this list doesn't expect: ${listNames(extras.map((f) => f.name))}.`)
-  lines.push(...notes)
   return { status, lines }
+}
+
+/** "the parent set gone.zip" or "the BIOS file neogeo.zip", from what the list says about that set. */
+function setLabel(list: SetList, entry: SetEntry, zip: string): string {
+  const key = zip.replace(/\.zip$/i, '').toLowerCase()
+  const known = list.entries.get(key)
+  const kind = known?.isBios || (!known && entry.romOf?.toLowerCase() === key) ? 'the BIOS file' : 'the parent set'
+  return `${kind} ${known?.name ?? key}.zip`
 }
 
 // ---- The folder scan ----
@@ -246,8 +280,10 @@ export interface SetReport {
   /** Counts cover every set. */
   counts: Record<SetStatus, number>
   total: number
-  /** Up to MAX_ROWS sets, in folder then file order. */
+  /** Up to MAX_ROWS sets. Problems come first; folder order is kept within each group. */
   rows: SetRow[]
+  /** Set when most sets don't match the list. Said once, at the top of the report. */
+  notice: string | null
   /** Files that aren't zips (such as .7z or .chd). They are not checked. */
   unchecked: number
   /** Plain sentences about what couldn't be done. */
@@ -257,7 +293,12 @@ export interface SetReport {
 export interface ScanOptions {
   signal: AbortSignal
   progress?: (done: number, total: number) => void
+  /** How many rows to keep. Problems are kept first. Defaults to MAX_ROWS. */
+  rowLimit?: number
 }
+
+/** Said once at the top when most of the sets don't match the list. */
+export const MOSTLY_WRONG = "Most of these don't match this list, so it's probably for another version of the emulator."
 
 interface ZipSite {
   folder: string
@@ -343,39 +384,42 @@ export async function checkArcadeSets(root: string, list: SetList | null, option
         if (!own.ok) return { ...base, status: 'unreadable', lines: [HEADLINE.unreadable, own.reason] }
         if (!list) return { ...base, status: 'unjudged', lines: [HEADLINE.unjudged] }
 
-        const entry = list.entries.get(stem.toLowerCase())
         const others = new Map<string, ZipFile[] | null>()
-        const wanted = [entry?.cloneOf, entry?.romOf].filter((n): n is string => !!n && n.toLowerCase() !== stem.toLowerCase())
-        for (const name of wanted) {
-          const other = siteByName.get(`${name.toLowerCase()}.zip`)
+        for (const name of chainOf(list, stem)) {
+          const other = siteByName.get(`${name}.zip`)
           if (!other) {
-            others.set(`${name.toLowerCase()}.zip`, null)
+            others.set(`${name}.zip`, null)
             continue
           }
           const read = await readSite(other)
-          if (read.ok) others.set(`${name.toLowerCase()}.zip`, read.files)
-          else {
-            others.set(`${name.toLowerCase()}.zip`, null)
-            notes.push(`${name}.zip is on the card but couldn't be read, so it was not used.`)
-          }
+          others.set(`${name}.zip`, read.ok ? read.files : null)
+          if (!read.ok) notes.push(`${name}.zip is on the card but couldn't be read, so it was not used.`)
         }
         return { ...base, ...judgeSet(stem, own.files, list, others) }
       })
     )
     for (const row of judged) {
       counts[row.status]++
-      if (rows.length < MAX_ROWS) rows.push(row)
+      rows.push(row)
     }
     done += batch.length
     options.progress?.(done, total)
   }
 
+  // Problems first, so a cap never hides them behind complete sets. Folder order is kept within each group.
+  rows.sort((a, b) => STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status))
+  const limit = options.rowLimit ?? MAX_ROWS
+  const mismatched = counts['wrong-version'] + counts['not-on-list']
+  const judgedSets = total - counts.unreadable
+  const notice = list && judgedSets > 0 && mismatched * 2 > judgedSets ? MOSTLY_WRONG : null
+
   return {
+    notice,
     list: list ? { name: list.name, version: list.version, format: list.format, entries: list.entryCount } : null,
     folders,
     counts,
     total,
-    rows,
+    rows: rows.slice(0, limit),
     unchecked,
     notes: [...new Set(notes)]
   }

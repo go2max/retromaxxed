@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { checkArcadeSets, judgeSet, readZipFiles, type SetReport, type ZipFile } from '../src/core/arcade-sets'
+import { checkArcadeSets, judgeSet, MOSTLY_WRONG, readZipFiles, type SetReport, type ZipFile } from '../src/core/arcade-sets'
 import { ListError, parseSetList, type SetList } from '../src/core/set-list'
 
 // Every zip in these tests is built here, by hand, from made-up bytes. No game data is used.
@@ -59,7 +59,7 @@ interface SetSpec {
   cloneOf?: string
   romOf?: string
   bios?: boolean
-  roms: { name: string; data?: Buffer; merge?: string; nodump?: boolean; crc?: string }[]
+  roms: { name: string; data?: Buffer; merge?: string; nodump?: boolean; crc?: string; bios?: string; optional?: boolean }[]
 }
 
 /** A Logiqx XML list for the given sets. CRCs come from the bytes the test writes. */
@@ -75,7 +75,9 @@ function logiqx(sets: SetSpec[], version = '1.0'): string {
           const crc = r.nodump ? '' : ` crc="${r.crc ?? (r.data ? hexCrc(r.data) : '00000000')}"`
           const merge = r.merge ? ` merge="${r.merge}"` : ''
           const status = r.nodump ? ' status="nodump"' : ''
-          return `<rom name="${r.name}"${size}${crc}${merge}${status}/>`
+          const bios = r.bios ? ` bios="${r.bios}"` : ''
+          const optional = r.optional ? ' optional="yes"' : ''
+          return `<rom name="${r.name}"${size}${crc}${merge}${status}${bios}${optional}/>`
         })
         .join('')
       return `<game ${attrs}><description>${s.name}</description>${roms}</game>`
@@ -172,8 +174,39 @@ describe('set lists', () => {
   it('refuses XML that declares entities, so nothing can expand', () => {
     const bomb = `<?xml version="1.0"?>\n<!DOCTYPE datafile [\n<!ENTITY a "aaaaaaaaaa">\n]>\n<datafile><game name="x"><rom name="&a;"/></game></datafile>`
     expect(() => parseSetList(bomb)).toThrow(ListError)
-    const internal = `<!DOCTYPE datafile [ <!ELEMENT datafile ANY> ]>\n<datafile><game name="x"/></datafile>`
-    expect(() => parseSetList(internal)).toThrow(ListError)
+  })
+
+  it('skips a MAME DOCTYPE block of ELEMENT and ATTLIST lines', () => {
+    const text = [
+      '<?xml version="1.0"?>',
+      '<!DOCTYPE mame [',
+      '<!ELEMENT mame (machine+)>',
+      '<!ATTLIST mame build CDATA #IMPLIED>',
+      '<!ELEMENT machine (description, rom*)>',
+      '<!ATTLIST machine name CDATA #REQUIRED isbios (yes|no) "no">',
+      ']>',
+      '<mame build="0.262 (test)">',
+      '<machine name="game"><description>Game</description><rom name="g.bin" size="3" crc="0000000b"/></machine>',
+      '</mame>'
+    ].join('\n')
+    const list = parseSetList(text)
+    expect(list.format).toBe('mame')
+    expect(list.version).toBe('0.262 (test)')
+    expect(list.entries.get('game')!.roms[0]!.name).toBe('g.bin')
+  })
+
+  it('finishes a 5 MB hostile list within two seconds', () => {
+    const hostile = '<datafile><game name="g">' + '<rom name="'.repeat(400_000) + '<!---->'.repeat(200_000) + '<header'.repeat(100_000)
+    expect(hostile.length).toBeGreaterThan(5_000_000)
+    const started = performance.now()
+    try {
+      parseSetList(hostile)
+    } catch (error) {
+      expect(error).toBeInstanceOf(ListError)
+    }
+    expect(performance.now() - started).toBeLessThan(2000)
+    const unclosed = '<datafile>' + '<!--'.repeat(300_000)
+    expect(() => parseSetList(unclosed)).toThrow(ListError)
   })
 
   it('decodes only the standard entities in names', () => {
@@ -352,6 +385,148 @@ describe('checking the arcade folders', () => {
     const controller = new AbortController()
     controller.abort()
     await expect(checkArcadeSets(games, null, { signal: controller.signal })).rejects.toThrow()
+  })
+})
+
+describe('shared files, parents and BIOS sets', () => {
+  async function putZip(folder: string, name: string, files: FileSpec[]) {
+    await writeFile(join(games, folder, name), makeZip(files))
+  }
+
+  async function gameStatus(list: SetList, file: string): Promise<SetReport['rows'][number]> {
+    const report = await scan(list)
+    const row = report.rows.find((r) => r.file === file)
+    if (!row) throw new Error(`no row for ${file}`)
+    return row
+  }
+
+  const SP = bytes('SP')
+  const neoList = () =>
+    parseSetList(
+      logiqx([
+        { name: 'neogeo', bios: true, roms: [{ name: 'sp.bin', data: SP }, { name: 'sp-alt.bin', data: bytes('ALT'), bios: 's1' }] },
+        { name: 'ngame', romOf: 'neogeo', roms: [{ name: 'ng.bin', data: bytes('NG') }, { name: 'sp.bin', data: SP }] }
+      ])
+    )
+
+  it('a Neo Geo style game with its BIOS in neogeo.zip is complete', async () => {
+    await putZip('arcade', 'ngame.zip', [{ name: 'ng.bin', data: bytes('NG') }])
+    await putZip('neogeo', 'neogeo.zip', [{ name: 'sp.bin', data: SP }])
+    const row = await gameStatus(neoList(), 'ngame.zip')
+    expect(row.status).toBe('complete')
+  })
+
+  it('the same game without neogeo.zip needs it, by file name', async () => {
+    await putZip('arcade', 'ngame.zip', [{ name: 'ng.bin', data: bytes('NG') }])
+    const row = await gameStatus(neoList(), 'ngame.zip')
+    expect(row.status).toBe('needs-file')
+    expect(row.lines.join(' ')).toContain('the BIOS file neogeo.zip')
+  })
+
+  it('an incomplete neogeo.zip is fine when the game does not list the missing files', async () => {
+    const list = parseSetList(
+      logiqx([
+        { name: 'neogeo', bios: true, roms: [{ name: 'sp.bin', data: SP }, { name: 'sp2.bin', data: bytes('S2') }] },
+        { name: 'ngame', romOf: 'neogeo', roms: [{ name: 'ng.bin', data: bytes('NG') }, { name: 'sp.bin', data: SP }] }
+      ])
+    )
+    await putZip('arcade', 'ngame.zip', [{ name: 'ng.bin', data: bytes('NG') }])
+    await putZip('neogeo', 'neogeo.zip', [{ name: 'sp.bin', data: SP }])
+    expect((await gameStatus(list, 'ngame.zip')).status).toBe('complete')
+  })
+
+  it('a split clone takes its shared files from the parent zip', async () => {
+    await putZip('arcade', 'pac.zip', [{ name: 'p.bin', data: bytes('AAAA') }])
+    await putZip('arcade', 'pac2.zip', [{ name: 'u.bin', data: bytes('UU') }])
+    const list = parseSetList(
+      logiqx([
+        { name: 'pac', roms: [{ name: 'p.bin', data: bytes('AAAA') }] },
+        { name: 'pac2', cloneOf: 'pac', roms: [{ name: 'u.bin', data: bytes('UU') }, { name: 'p.bin', data: bytes('AAAA') }] }
+      ])
+    )
+    expect((await gameStatus(list, 'pac2.zip')).status).toBe('complete')
+  })
+
+  it('a merged parent holding the clone files under their merge name is complete', async () => {
+    await putZip('arcade', 'pacm.zip', [{ name: 'p.bin', data: bytes('AAAA') }, { name: 'c.bin', data: bytes('CC') }])
+    await putZip('arcade', 'pacm2.zip', [{ name: 'u.bin', data: bytes('UU') }])
+    const list = parseSetList(
+      logiqx([
+        { name: 'pacm', roms: [{ name: 'p.bin', data: bytes('AAAA') }, { name: 'c.bin', data: bytes('CC') }] },
+        { name: 'pacm2', cloneOf: 'pacm', roms: [{ name: 'u.bin', data: bytes('UU') }, { name: 'c-alt.bin', data: bytes('CC'), merge: 'c.bin' }] }
+      ])
+    )
+    expect((await gameStatus(list, 'pacm2.zip')).status).toBe('complete')
+  })
+
+  it('a clone of a clone finds its BIOS files down the chain', async () => {
+    const list = parseSetList(
+      logiqx([
+        { name: 'bios', bios: true, roms: [{ name: 'bx.bin', data: bytes('BX') }] },
+        { name: 'par', romOf: 'bios', roms: [{ name: 'p.bin', data: bytes('P') }] },
+        { name: 'kid', cloneOf: 'par', romOf: 'bios', roms: [{ name: 'k.bin', data: bytes('K') }] },
+        { name: 'grand', cloneOf: 'kid', romOf: 'bios', roms: [{ name: 'g.bin', data: bytes('G') }, { name: 'bx.bin', data: bytes('BX') }] }
+      ])
+    )
+    await putZip('arcade', 'grand.zip', [{ name: 'g.bin', data: bytes('G') }])
+    await putZip('arcade', 'kid.zip', [{ name: 'k.bin', data: bytes('K') }])
+    await putZip('arcade', 'par.zip', [{ name: 'p.bin', data: bytes('P') }])
+
+    const absent = await gameStatus(list, 'grand.zip')
+    expect(absent.status).toBe('needs-file')
+    expect(absent.lines.join(' ')).toContain('the BIOS file bios.zip')
+
+    await putZip('neogeo', 'bios.zip', [{ name: 'bx.bin', data: bytes('BX') }])
+    expect((await gameStatus(list, 'grand.zip')).status).toBe('complete')
+  })
+
+  it('judges a set on its own list entry, not on the file names it happens to hold', () => {
+    const list = parseSetList(logiqx([{ name: 'a', roms: [{ name: 'x.bin', data: bytes('1') }] }]))
+    const judged = judgeSet('a', [{ name: 'renamed.bin', size: 1, crc: crc32(bytes('1')), dir: false }], list, new Map())
+    expect(judged.status).toBe('complete')
+  })
+})
+
+describe('report order and notice', () => {
+  it('keeps problems ahead of complete sets when the row cap applies', async () => {
+    await writeFile(join(games, 'arcade', 'a-ok.zip'), makeZip([{ name: 'a.bin', data: bytes('A') }]))
+    await writeFile(join(games, 'arcade', 'b-ok.zip'), makeZip([{ name: 'b.bin', data: bytes('B') }]))
+    await writeFile(join(games, 'arcade', 'c-bad.zip'), makeZip([{ name: 'c.bin', data: bytes('WRONG') }]))
+    const list = parseSetList(
+      logiqx([
+        { name: 'a-ok', roms: [{ name: 'a.bin', data: bytes('A') }] },
+        { name: 'b-ok', roms: [{ name: 'b.bin', data: bytes('B') }] },
+        { name: 'c-bad', roms: [{ name: 'c.bin', data: bytes('RIGHT') }] }
+      ])
+    )
+    const report = await checkArcadeSets(games, list, { signal: signal(), rowLimit: 1 })
+    expect(report.rows).toHaveLength(1)
+    expect(report.rows[0]!.file).toBe('c-bad.zip')
+    expect(report.counts['complete']).toBe(2)
+    expect(report.total).toBe(3)
+  })
+
+  it('says once that most sets do not match the list', async () => {
+    for (const name of ['w1', 'w2', 'w3', 'ok']) await writeFile(join(games, 'arcade', `${name}.zip`), makeZip([{ name: 'f.bin', data: bytes(name) }]))
+    const list = parseSetList(
+      logiqx([
+        { name: 'w1', roms: [{ name: 'f.bin', data: bytes('other') }] },
+        { name: 'w2', roms: [{ name: 'f.bin', data: bytes('other') }] },
+        { name: 'w3', roms: [{ name: 'f.bin', data: bytes('other') }] },
+        { name: 'ok', roms: [{ name: 'f.bin', data: bytes('ok') }] }
+      ])
+    )
+    expect((await checkArcadeSets(games, list, { signal: signal() })).notice).toBe(MOSTLY_WRONG)
+    const fewer = parseSetList(
+      logiqx([
+        { name: 'w1', roms: [{ name: 'f.bin', data: bytes('w1') }] },
+        { name: 'w2', roms: [{ name: 'f.bin', data: bytes('w2') }] },
+        { name: 'w3', roms: [{ name: 'f.bin', data: bytes('other') }] },
+        { name: 'ok', roms: [{ name: 'f.bin', data: bytes('ok') }] }
+      ])
+    )
+    expect((await checkArcadeSets(games, fewer, { signal: signal() })).notice).toBeNull()
+    expect((await checkArcadeSets(games, null, { signal: signal() })).notice).toBeNull()
   })
 })
 

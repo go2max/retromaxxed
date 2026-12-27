@@ -25,10 +25,19 @@ export interface SetRom {
   size: number | null
   /** Eight lower-case hex digits, or null when the list gives none. */
   crc: string | null
-  /** The parent's file name this file is shared under, when the list says so. */
+  /** The file name this file is shared under in the parent or BIOS set, when the list says so. */
   merge: string | null
   /** Known to be missing from every dump. Never required. */
   nodump: boolean
+  /** Set when the file is one of several alternatives in the BIOS set. Never required. */
+  bios: string | null
+  /** Marked optional by the list. Never required. */
+  optional: boolean
+}
+
+/** A file this set must have to run, by the list's own account. */
+export function isRequired(rom: SetRom): boolean {
+  return !rom.nodump && rom.bios === null && !rom.optional
 }
 
 export interface SetEntry {
@@ -109,8 +118,12 @@ class Collector {
 
 // ---- XML (Logiqx and MAME) ----
 
-const XML_TAG = /<(\/?)(game|machine|rom)\b((?:[^>"']|"[^"]*"|'[^']*')*)>/g
-const XML_ATTR = /([A-Za-z_][\w:.-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g
+/** Tags are matched only within this many characters, so a hostile list can't make matching slow. */
+const TAG_SPAN = 2048
+const VALUE_SPAN = 1024
+const HEADER_SPAN = 64 * 1024
+const XML_TAG = new RegExp(`<(\\/?)(game|machine|rom)\\b([^<>]{0,${TAG_SPAN}})>`, 'g')
+const XML_ATTR = new RegExp(`([A-Za-z_][\\w:.-]{0,64})\\s*=\\s*(?:"([^"]{0,${VALUE_SPAN}})"|'([^']{0,${VALUE_SPAN}})')`, 'g')
 
 function attributes(source: string): Record<string, string> {
   const out: Record<string, string> = {}
@@ -126,25 +139,59 @@ function romFrom(a: Record<string, string>): SetRom | null {
     size: sizeOf(a.size),
     crc: crcOf(a.crc),
     merge: cleanName(a.merge) || null,
-    nodump: (a.status ?? '').toLowerCase() === 'nodump'
+    nodump: (a.status ?? '').toLowerCase() === 'nodump',
+    bios: cleanName(a.bios) || null,
+    optional: (a.optional ?? '').toLowerCase() === 'yes'
   }
+}
+
+/** Removes every comment. Linear: an unclosed comment is refused rather than searched for again and again. */
+function stripComments(text: string): string {
+  let out = ''
+  let i = 0
+  for (;;) {
+    const start = text.indexOf('<!--', i)
+    if (start < 0) return out + text.slice(i)
+    const end = text.indexOf('-->', start + 4)
+    if (end < 0) throw new ListError('This list has a comment that is never closed.')
+    out += text.slice(i, start)
+    i = end + 3
+  }
+}
+
+/**
+ * Removes the internal declaration block of a DOCTYPE (ELEMENT and ATTLIST lines, as MAME writes). Nothing in it is
+ * expanded: its contents are simply skipped. Entity declarations are refused before this runs.
+ */
+function skipDoctypeBlock(text: string): string {
+  const start = text.indexOf('<!DOCTYPE')
+  if (start < 0) return text
+  const bracket = text.indexOf('[', start)
+  const gt = text.indexOf('>', start)
+  if (bracket < 0 || (gt >= 0 && gt < bracket)) return text
+  const close = /\]\s*>/g
+  close.lastIndex = bracket
+  const found = close.exec(text)
+  if (!found) throw new ListError("This list's declaration block is never closed.")
+  return text.slice(0, start) + text.slice(found.index + found[0].length)
 }
 
 function parseXml(text: string): SetList {
   if (/<!ENTITY/i.test(text)) throw new ListError("This list declares its own entities, so it can't be read safely.")
-  if (/<!DOCTYPE[^>]*\[/i.test(text)) throw new ListError("This list has an internal declaration block, so it can't be read safely.")
-  const body = text.replace(/<!--[\s\S]*?-->/g, '')
+  const body = stripComments(skipDoctypeBlock(text))
   const isMame = /<mame\b/i.test(body)
   if (!isMame && !/<datafile\b/i.test(body) && !/<game\b|<machine\b/i.test(body)) {
     throw new ListError("This doesn't look like a game list.")
   }
 
-  const header = body.match(/<header\b[\s\S]*?<\/header>/i)?.[0] ?? ''
-  const mameBuild = isMame ? body.match(/<mame\b[^>]*>/i)?.[0] : undefined
+  // Only the start of the file is searched for the header and build, so repeated tags can't slow this down.
+  const head = body.slice(0, HEADER_SPAN)
+  const header = head.match(/<header\b[\s\S]*?<\/header>/i)?.[0] ?? ''
+  const mameTag = isMame ? head.match(/<mame\b[^<>]*>/i)?.[0] : undefined
   const name = cleanName(decode(header.match(/<name>([\s\S]*?)<\/name>/i)?.[1] ?? '')) || (isMame ? 'MAME' : null)
   const version =
     cleanName(decode(header.match(/<version>([\s\S]*?)<\/version>/i)?.[1] ?? '')) ||
-    (mameBuild ? cleanName(decode(attributes(mameBuild).build ?? '')) || null : null)
+    (mameTag ? cleanName(decode(attributes(mameTag).build ?? '')) || null : null)
 
   const collector = new Collector()
   let current: SetEntry | null = null
@@ -281,7 +328,7 @@ function parseClrMamePro(text: string): SetList {
     if (node.key === 'clrmamepro' || node.key === 'header') {
       name = cleanName(textOf(node.value, 'name')) || name
       version = cleanName(textOf(node.value, 'version')) || version
-    } else if (node.key === 'game' || node.key === 'machine') {
+    } else if (node.key === 'game' || node.key === 'machine' || node.key === 'resource') {
       const roms: SetRom[] = []
       for (const child of node.value) {
         if (child.key !== 'rom' || typeof child.value === 'string') continue
@@ -292,7 +339,7 @@ function parseClrMamePro(text: string): SetList {
         name: cleanName(textOf(node.value, 'name')),
         cloneOf: cleanName(textOf(node.value, 'cloneof')) || null,
         romOf: cleanName(textOf(node.value, 'romof')) || null,
-        isBios: (textOf(node.value, 'isbios') ?? '').toLowerCase() === 'yes',
+        isBios: node.key === 'resource' || (textOf(node.value, 'isbios') ?? '').toLowerCase() === 'yes',
         roms
       })
     }

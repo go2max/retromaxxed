@@ -57,6 +57,7 @@ function Results({ report }: { report: SetReport }) {
   const folders = report.folders.map((f) => `${f.name} (${f.zips.toLocaleString()})`).join(', ')
   return (
     <div>
+      {report.notice && <p role="status">{report.notice}</p>}
       <p className="muted small">{used}</p>
       <p className="small">
         {report.total.toLocaleString()} sets in {folders || 'no arcade folders'}.
