@@ -272,6 +272,7 @@ export function CardCapacity({ run, cancel, progress }: ToolScreenProps) {
       {view.kind === 'writing' && (
         <Working
           label="Writing test files"
+          stopNote="If you stop now, there is no result, and the test has to start again."
           progress={progress}
           left={timeLeft(progress?.done ?? 0, progress?.total ?? 0, startedAt.current, now || Date.now())}
           onCancel={cancel}
@@ -289,9 +290,13 @@ export function CardCapacity({ run, cancel, progress }: ToolScreenProps) {
             This step matters. The files must be read back from the card itself, not from the computer's memory. The app finds
             its folder again once the card is back, whatever drive name it has now.
           </p>
+          <p>
+            <strong>This screen closes when the card comes out.</strong> When the card is back, open <strong>Tools</strong> and
+            this test again. It goes on from here.
+          </p>
           <div className="capacity-actions">
             <button type="button" className="primary" onClick={() => void readBack(view.folderName, view.totalBytes)}>
-              I've taken the card out and put it back in
+              The card has been out and is back in
             </button>
           </div>
           <div className="capacity-actions">
@@ -312,6 +317,7 @@ export function CardCapacity({ run, cancel, progress }: ToolScreenProps) {
       {view.kind === 'reading' && (
         <Working
           label="Reading the test files back"
+          stopNote="If you stop now, there is no result yet. You can read the files again later."
           progress={progress}
           left={timeLeft(progress?.done ?? 0, progress?.total ?? 0, startedAt.current, now || Date.now())}
           onCancel={cancel}
@@ -401,11 +407,13 @@ export function CardCapacity({ run, cancel, progress }: ToolScreenProps) {
 
 function Working({
   label,
+  stopNote,
   progress,
   left,
   onCancel
 }: {
   label: string
+  stopNote: string
   progress: ToolScreenProps['progress']
   left: string | null
   onCancel: () => void
@@ -425,7 +433,7 @@ function Working({
         {total > 0 ? `${gb(done)} of ${gb(total)} GB. ` : ''}
         {left ?? 'Working out the time left…'}
       </p>
-      <p className="muted small">If you stop now, the result is "not finished", never a pass. The files stay, so you can go on.</p>
+      <p className="muted small">{stopNote}</p>
       <div className="capacity-actions">
         <button type="button" className="outline" onClick={onCancel}>
           Stop

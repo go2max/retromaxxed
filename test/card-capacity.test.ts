@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   BLOCK_BYTES,
   cleanupRun,
@@ -429,7 +429,7 @@ describe('never a pass when the run did not finish', () => {
   })
 
   it('the not-finished text says so, and suggests another reader', () => {
-    const text = describeNotFinished('card-removed', 3 * 1e9)
+    const text = describeNotFinished('card-removed', 3 * 1e9, 'write')
     expect(text.heading).toMatch(/^Not finished/)
     expect(text.lines.join(' ')).toMatch(/another card reader/)
     expect(text.heading).not.toMatch(/All .* read back/)
@@ -661,7 +661,7 @@ describe('a changed drive ID or a damaged run does not lock the person out', () 
     expect(await fake.exists(folder)).toBe(true)
   })
 
-  it('an I/O error past the real size is a result: the card couldn’t be read from about N GB onward, and the test still finishes', async () => {
+  it('an I/O error past the real size is a result: it says where the first one was, and the test still finishes', async () => {
     const { verify } = await runOnFake({ claimed: 4 * MIB, real: MIB, mode: 'io' })
     expect(verify?.status).toBe('finished')
     if (verify?.status !== 'finished') return
@@ -669,7 +669,25 @@ describe('a changed drive ID or a damaged run does not lock the person out', () 
     const from = verify.judgement.readErrorFrom ?? -1
     expect(from).toBeLessThanOrEqual(MIB)
     expect(from).toBeGreaterThanOrEqual(MIB - FILE)
-    expect(describeJudgement(verify.judgement).heading).toMatch(/^The card couldn't be read from about \d+\.\d GB onward\./)
+    expect(describeJudgement(verify.judgement).heading).toMatch(/^Parts of the card couldn't be read, the first at about \d+\.\d GB\./)
+  })
+
+  it('a card pulled out while reading is not blamed, even when the computer reports plain read errors', async () => {
+    const { fake, state } = await runOnFake({ claimed: 2 * MIB })
+    const open = fake.open.bind(fake)
+    vi.spyOn(fake, 'open').mockImplementation(async (path) => {
+      const reader = await open(path)
+      return {
+        size: () => reader.size(),
+        close: () => reader.close(),
+        read: () => Promise.reject(Object.assign(new Error('io'), { code: 'EIO' }))
+      }
+    })
+    vi.spyOn(fake, 'describe').mockResolvedValueOnce({ kind: 'folder', size: 0 }).mockResolvedValue(null)
+    const verify = await verifyRun({ state, mounts: [MNT], files: fake, signal: never, progress() {} })
+    expect(verify).toEqual({ status: 'not-finished', reason: 'card-removed', atBytes: 0 })
+    expect(describeNotFinished('cancelled', 1e9, 'write').lines.join(' ')).toMatch(/start again/)
+    expect(describeNotFinished('cancelled', 1e9, 'read').lines.join(' ')).toMatch(/read them back again/)
   })
 
   it('sixteen read errors in a row stop the read as not finished, with the same plain result', async () => {
@@ -678,7 +696,7 @@ describe('a changed drive ID or a damaged run does not lock the person out', () 
     if (verify?.status !== 'not-finished') return
     expect(verify.reason).toBe('read-errors')
     expect(verify.atBytes).toBeLessThanOrEqual(MIB)
-    expect(describeNotFinished(verify.reason, verify.atBytes).heading).toMatch(/^The card couldn't be read from about/)
+    expect(describeNotFinished(verify.reason, verify.atBytes, 'read').heading).toMatch(/^The card couldn't be read from about/)
   })
 
   it('files gone after a complete write say so, with the warning, and never "nothing is claimed"', async () => {
@@ -691,7 +709,7 @@ describe('a changed drive ID or a damaged run does not lock the person out', () 
     const verify = await verifyRun({ state: { ...state, phase: 'waiting' }, mounts: [MNT], files: fake, signal: never, progress() {} })
     expect(verify).toEqual({ status: 'not-finished', reason: 'missing-files', atBytes: 0 })
     if (verify.status !== 'not-finished') return
-    const text = describeNotFinished(verify.reason, verify.atBytes)
+    const text = describeNotFinished(verify.reason, verify.atBytes, 'read')
     expect(text.heading).toMatch(/written, but they are gone or changed after the card was put back in/)
     expect(text.lines.join(' ')).toMatch(/strong warning sign/)
     expect(text.lines.join(' ')).toMatch(/same card/)
@@ -732,3 +750,4 @@ describe('a changed drive ID or a damaged run does not lock the person out', () 
     expect(text.lines.join(' ')).toMatch(/smaller than it claims/)
   })
 })
+

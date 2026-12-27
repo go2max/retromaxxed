@@ -284,7 +284,8 @@ export function judge(stats: Stats, totalBytes: number): Judgement {
     lastBadEnd: stats.lastBadEnd,
     readErrorFrom: stats.readErrorFrom
   }
-  if (stats.readErrorFrom !== null) return { ...base, kind: 'read-errors', realBytes: stats.readErrorFrom }
+  // The read went on past the errors, so they don't show where the real size ends.
+  if (stats.readErrorFrom !== null) return { ...base, kind: 'read-errors', realBytes: null }
   if (stats.badBlocks === 0 || stats.firstBad === null || stats.lastBadEnd === null) {
     return { ...base, kind: 'pass', realBytes: totalBytes }
   }
@@ -334,6 +335,7 @@ export async function verifyRun(input: {
   const stats = emptyStats()
   let done = 0
   let failedInRow = 0
+  let failingFrom = 0
   try {
     for (const file of state.files) {
       const reader = await files.open(join(folder, file.name))
@@ -353,10 +355,13 @@ export async function verifyRun(input: {
             // A read error: this chunk is bad. Go on, and stop only after too many in a row.
             stats.readErrorFrom ??= start
             recordBad(stats, start, length)
+            if (failedInRow === 0) failingFrom = start
             failedInRow += 1
-            if (failedInRow >= MAX_FAILED_CHUNKS) {
-              return { status: 'not-finished', reason: 'read-errors', atBytes: stats.readErrorFrom ?? start }
+            // Some systems report a card that was pulled out as an ordinary read error, so look for the folder.
+            if ((await files.describe(folder).catch(() => null)) === null) {
+              return { status: 'not-finished', reason: 'card-removed', atBytes: done }
             }
+            if (failedInRow >= MAX_FAILED_CHUNKS) return { status: 'not-finished', reason: 'read-errors', atBytes: failingFrom }
             done += length
             input.progress(done, state.totalBytes)
             continue
@@ -542,7 +547,7 @@ const REASON_TEXT: Record<StopReason, string> = {
 }
 
 /** One plain sentence and the next step, for a run that did not reach the end. Never a pass. */
-export function describeNotFinished(reason: StopReason, atBytes: number): { heading: string; lines: string[] } {
+export function describeNotFinished(reason: StopReason, atBytes: number, during: 'write' | 'read'): { heading: string; lines: string[] } {
   if (reason === 'missing-files') {
     return {
       heading: 'The test files were written, but they are gone or changed after the card was put back in.',
@@ -559,12 +564,16 @@ export function describeNotFinished(reason: StopReason, atBytes: number): { head
     }
   }
   const next =
-    reason === 'cancelled' || reason === 'card-removed'
-      ? 'The test files are still on the card. Put the card in and read them back, or remove them.'
-      : 'Remove the test files, or start again.'
+    during === 'read'
+      ? 'The test files are still on the card. Put the card in and read them back again, or remove them.'
+      : 'A test that stops while writing has to start again. Remove the test files first.'
   return {
     heading: 'Not finished. Nothing is claimed about this card.',
-    lines: [`${REASON_TEXT[reason]} It stopped at about ${gigabytes(atBytes)} GB.`, 'Try another card reader before blaming the card.', next]
+    lines: [
+      `${REASON_TEXT[reason]} It stopped at about ${gigabytes(atBytes)} GB.`,
+      ...(reason === 'cancelled' ? [] : ['Try another card reader before blaming the card.']),
+      next
+    ]
   }
 }
 
@@ -598,8 +607,8 @@ export function describeJudgement(j: Judgement): { heading: string; lines: strin
       }
     case 'read-errors':
       return {
-        heading: `The card couldn't be read from about ${gigabytes(j.readErrorFrom ?? 0)} GB onward.`,
-        lines: ['Those parts gave read errors and were counted as bad. The rest was checked.', 'Try another card reader before blaming the card.', note]
+        heading: `Parts of the card couldn't be read, the first at about ${gigabytes(j.readErrorFrom ?? 0)} GB.`,
+        lines: [`About ${gigabytes(j.badBytes)} GB of ${gigabytes(j.totalBytes)} GB was unreadable or wrong. The rest read back correctly.`, 'Try another card reader before blaming the card.', note]
       }
     case 'damaged': {
       const share = j.totalBytes > 0 ? j.badBytes / j.totalBytes : 0
@@ -621,8 +630,6 @@ export function describeJudgement(j: Judgement): { heading: string; lines: strin
     }
   }
 }
-
-// ---- The real file system ----
 
 // ---- The real file system ----
 

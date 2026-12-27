@@ -136,7 +136,7 @@ const start: ToolAction = async (context, args) => {
     })
     if (outcome.status === 'written') return { status: 'written', bytes: outcome.bytes }
     await store.save({ ...state, phase: 'leftover' })
-    return { status: 'not-finished', reason: outcome.reason, atBytes: outcome.atBytes, ...describeNotFinished(outcome.reason, outcome.atBytes) }
+    return { status: 'not-finished', reason: outcome.reason, atBytes: outcome.atBytes, ...describeNotFinished(outcome.reason, outcome.atBytes, 'write') }
   })
 }
 
@@ -157,12 +157,12 @@ const verify: ToolAction = async (context) =>
       if (REPEATABLE.includes(outcome.reason)) {
         // The files are still there and the read can be done again. Nothing is lost.
         await store.save({ ...run, phase: 'waiting' })
-        const text = describeNotFinished(outcome.reason, outcome.atBytes)
+        const text = describeNotFinished(outcome.reason, outcome.atBytes, 'read')
         return { status: 'stopped', heading: text.heading, lines: text.lines }
       }
       // Files are missing or changed after a complete write. Left for the person to look at; nothing is deleted here.
       await store.save({ ...run, phase: 'leftover' })
-      const text = describeNotFinished(outcome.reason, outcome.atBytes)
+      const text = describeNotFinished(outcome.reason, outcome.atBytes, 'read')
       await recordRun(context, 'partly', text.heading)
       return { status: 'not-finished', reason: outcome.reason, atBytes: outcome.atBytes, heading: text.heading, lines: text.lines }
     }
