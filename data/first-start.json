@@ -1,0 +1,173 @@
+{
+  "$comment": "First-start checklist, per system. Written in plain words from the project pages named in \"sources\". Each part names its source by id. A part with \"use\": \"general\" uses the general text and its source. A part that is missing for a system is shown as not known for that system, with the general advice under it. Keep system ids the same as data/systems.json. Correct a fact here, not in code.",
+  "steps": [
+    { "key": "model", "title": "Choose the model or image" },
+    { "key": "write", "title": "Write the image to the card" },
+    { "key": "format", "title": "Click Cancel if asked to format" },
+    { "key": "eject", "title": "Eject the card safely" },
+    { "key": "second-card", "title": "Take out any second card" },
+    { "key": "insert", "title": "Put the card in the main slot (TF1)" },
+    { "key": "charger", "title": "Charger during the first start" },
+    { "key": "power-on", "title": "Power on and wait" },
+    { "key": "restarts", "title": "Expect progress messages and restarts" },
+    { "key": "menu", "title": "Wait for the main menu" },
+    { "key": "games", "title": "Add games, themes and Wi-Fi files" }
+  ],
+  "troubles": [
+    {
+      "key": "black",
+      "title": "The screen stays black",
+      "text": "Check the panel file step (issue #27). If that does not help, use the troubleshooter (issue #71).",
+      "source": "app-advice",
+      "links": [
+        { "title": "Issue #27", "url": "https://github.com/go2max/rk3326-studio/issues/27" },
+        { "title": "Issue #71", "url": "https://github.com/go2max/rk3326-studio/issues/71" }
+      ]
+    },
+    {
+      "key": "stuck",
+      "title": "It has been stuck for a long time",
+      "text": "Wait for the time your system's guide gives. If the guide gives none, this app cannot say how long it takes. Do not pull the power just because it restarts. If it is still stuck, use the troubleshooter (issue #71).",
+      "source": "app-advice",
+      "links": [{ "title": "Issue #71", "url": "https://github.com/go2max/rk3326-studio/issues/71" }]
+    },
+    {
+      "key": "games-space",
+      "title": "The games space did not grow",
+      "text": "Do not change the partition by hand. Expanding a partition that did not grow is covered by issue #28, not by this checklist.",
+      "source": "app-advice",
+      "links": [{ "title": "Issue #28", "url": "https://github.com/go2max/rk3326-studio/issues/28" }]
+    }
+  ],
+  "general": {
+    "name": "General steps",
+    "parts": {
+      "model": { "text": "Check your system's guide. Some systems need a model or device file chosen before the first start.", "source": "app-advice" },
+      "write": { "text": "Write the image with the tool your system's guide names. Some tools are not supported for some systems.", "source": "app-advice" },
+      "format": { "text": "If the computer offers to format the card, click Cancel. Formatting erases the image.", "source": "app-advice" },
+      "eject": { "text": "Eject the card with your computer's safe-eject option before you take it out.", "source": "app-advice" },
+      "second-card": { "text": "Take out any second card. Put it back only after the first start is finished.", "source": "app-advice" },
+      "insert": { "text": "Put the card in the handheld's main slot (TF1).", "source": "app-advice" },
+      "charger": { "text": "Leave the charger unplugged, unless your system's guide says to connect it.", "source": "app-advice" },
+      "power-on": { "text": "Power on, and wait. Do not switch it off while it is working.", "source": "app-advice" },
+      "restarts": { "text": "The handheld may show progress messages and restart one or more times by itself. That is expected. Wait.", "source": "app-advice" },
+      "menu": { "text": "The first start is finished when the main menu appears.", "source": "app-advice" },
+      "games": { "text": "Add games, themes and Wi-Fi files only after the first start is finished.", "source": "app-advice" }
+    }
+  },
+  "sources": {
+    "app-advice": {
+      "title": "This app's own advice (issue #30)",
+      "url": null,
+      "checked": "2026-12-27"
+    },
+    "owner": {
+      "title": "Confirmed by this app's maintainer. No project page says it.",
+      "url": null,
+      "checked": "2026-12-27"
+    },
+    "darkos-wiki": {
+      "title": "dArkOS wiki, Home page (instructions for loading)",
+      "url": "https://github.com/christianhaitian/dArkOS/wiki",
+      "checked": "2026-12-27"
+    },
+    "darkosre-guide": {
+      "title": "dArkOSRE firmware installation guide",
+      "url": "https://github.com/southoz/dArkOSRE-R36/wiki/Firmware-Installation",
+      "checked": "2026-12-27"
+    },
+    "darkosen-install": {
+      "title": "dArkOSen installation guide",
+      "url": "https://github.com/djparentx/dArkOSen-R36S/wiki/Installation",
+      "checked": "2026-12-27"
+    },
+    "darkosen-readme": {
+      "title": "dArkOSen README",
+      "url": "https://github.com/djparentx/dArkOSen-R36S",
+      "checked": "2026-12-27"
+    },
+    "arkos4clone-install": {
+      "title": "arkos4clone installation guide",
+      "url": "https://github.com/lcdyk0517/arkos4clone/wiki/Installation",
+      "checked": "2026-12-27"
+    },
+    "arkos4clone-wiki": {
+      "title": "arkos4clone wiki home",
+      "url": "https://github.com/lcdyk0517/arkos4clone/wiki",
+      "checked": "2026-12-27"
+    }
+  },
+  "systems": [
+    {
+      "id": "darkos",
+      "parts": {
+        "model": { "text": "Download the image for your handheld. The project names its images by device, so choose the one for yours.", "source": "darkos-wiki" },
+        "write": { "text": "Write it with Rufus (recommended) or USB Image Tool. Do not use balenaEtcher with this image, as the project reports strange issues with it.", "source": "darkos-wiki" },
+        "format": { "text": "On Windows the computer may ask to format the card. Click Cancel. If you let it format the card, you must write the image again.", "source": "darkos-wiki" },
+        "eject": { "use": "general" },
+        "second-card": { "text": "Do not have a second card in the handheld during the first start.", "source": "owner" },
+        "insert": { "use": "general" },
+        "charger": { "text": "Leave the charger unplugged during the first start.", "source": "owner" },
+        "power-on": { "text": "Power on. The first start can take up to about 1 minute before it starts preparing files. Later starts are much faster.", "source": "darkos-wiki" },
+        "restarts": { "text": "The handheld may reboot twice while it expands the partition and converts the games space. This is expected.", "source": "darkos-wiki" },
+        "menu": { "text": "The first start is finished when the EmulationStation menu appears.", "source": "darkos-wiki" },
+        "games": { "text": "Add games after the menu appears. The games space is formatted again during the first start, so games copied before then are lost.", "source": ["darkos-wiki", "owner"] }
+      },
+      "notes": [
+        { "branch": "stuck", "text": "The guide says the handheld may reboot twice while it expands the partition. Give it time for both restarts.", "source": "darkos-wiki" },
+        { "branch": "games-space", "text": "The guide says not to expand the games partition by hand before the first start. The guide's own fixes for a failed expansion are not given here. See issue #28.", "source": "darkos-wiki" }
+      ]
+    },
+    {
+      "id": "darkosre",
+      "parts": {
+        "model": { "text": "Before the first start, update the start-up files for your handheld. On Windows, run SELECT MODEL in the boot partition and enter the number for your device. On Mac or Linux, replace the .dtb files with the pair listed for your device in the guide's table.", "source": "darkosre-guide" },
+        "write": { "text": "Write it with Rufus (Windows), USB Image Tool or Raspberry Pi Imager. The guide advises against balenaEtcher, as many users report failed installs.", "source": "darkosre-guide" },
+        "format": { "use": "general" },
+        "eject": { "use": "general" },
+        "second-card": { "text": "Remove the second SD card. Put it back only after the installation has finished.", "source": "darkosre-guide" },
+        "insert": { "use": "general" },
+        "charger": { "text": "Do not have the charger plugged in during the first start-up.", "source": "darkosre-guide" },
+        "power-on": { "text": "The first boot takes about 2 to 3 minutes.", "source": "darkosre-guide" },
+        "restarts": { "text": "The handheld restarts by itself during the first start. Wait for it.", "source": "owner" },
+        "menu": { "text": "The first start is finished when you land in EmulationStation.", "source": "darkosre-guide" },
+        "games": { "text": "Add games after the menu opens. The guide also describes a second card for games. That is optional.", "source": "darkosre-guide" }
+      },
+      "notes": [
+        { "branch": "black", "text": "The guide says a blank screen can mean a Panel 9 device. Wait until the installation finishes, or write the card again and do the model step.", "source": "darkosre-guide" },
+        { "branch": "stuck", "text": "The guide says the first boot takes about 2 to 3 minutes.", "source": "darkosre-guide" }
+      ]
+    },
+    {
+      "id": "darkosen",
+      "parts": {
+        "model": { "text": "Run SELECT MODEL.bat on the card's boot partition and choose your exact R36 model. Do this after writing the card and before the first start.", "source": ["darkosen-install", "darkosen-readme"] },
+        "write": { "text": "Write it with Rufus. The project says Rufus is the only supported tool, and that other tools have produced failed installs.", "source": "darkosen-install" },
+        "format": { "use": "general" },
+        "eject": { "text": "Safely eject the card from the computer, then put it in the handheld.", "source": "darkosen-install" },
+        "second-card": { "text": "Do not have a second card in the handheld during the first start.", "source": "owner" },
+        "insert": { "use": "general" },
+        "charger": { "text": "Leave the charger unplugged during the first start.", "source": "owner" },
+        "power-on": { "text": "Power on. The first boot is not a normal boot. Do not interrupt it.", "source": "darkosen-install" },
+        "restarts": { "text": "The console reboots twice while it expands the partitions. This is expected.", "source": "darkosen-install" },
+        "menu": { "text": "The first start is finished when dArkOSen boots normally after the expansion.", "source": "darkosen-install" },
+        "games": { "use": "general" }
+      },
+      "notes": [
+        { "branch": "stuck", "text": "The guide says the console reboots twice while it expands the partitions. Do not interrupt it just because it reboots.", "source": "darkosen-install" },
+        { "branch": null, "text": "If the system acts strangely and was not written with Rufus, write the card again with Rufus before troubleshooting anything else.", "source": "darkosen-install" },
+        { "branch": null, "text": "On a Mac, the project lists balenaEtcher as the only alternative. It says that has failed sometimes, and it is not supported.", "source": "darkosen-install" }
+      ]
+    },
+    {
+      "id": "arkos4clone",
+      "parts": {
+        "model": { "text": "On Windows, run dtb_selector.exe to choose your device, then choose the battery driver version it asks for. Without Windows, copy boot.ini, the two .dtb files, the kernel Image and the logo from your device's folder to the root of the BOOT partition, as the guide's manual steps say.", "source": "arkos4clone-install" },
+        "charger": { "text": "Connect the charger before you power on. For original devices, the battery must be above 3.3 V before it boots. This is the opposite of the general step.", "source": "arkos4clone-wiki" }
+      },
+      "notes": [
+        { "branch": null, "text": "This system installs from an SD card only. The guide says eMMC installation is not supported.", "source": "arkos4clone-install" }
+      ]
+    }
+  ]
+}

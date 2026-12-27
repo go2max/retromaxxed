@@ -1,0 +1,31 @@
+/* The first start checklist. Hairlines and muted text; one accent comes from the app's own controls. */
+.fs-choose { margin-bottom: 1.5rem; }
+.fs-choose fieldset { border: 0; padding: 0; margin: 0.75rem 0 0; display: grid; gap: 0.4rem; }
+.fs-choose legend { padding: 0; margin-bottom: 0.4rem; }
+.fs-radio { display: flex; align-items: center; gap: 0.25rem; }
+
+.first-start-sheet { max-width: 680px; }
+.first-start-sheet h3 { margin: 1.75rem 0 0.4rem; font-size: 1rem; }
+.first-start-sheet h4 { margin: 1rem 0 0.25rem; font-size: 0.95rem; }
+.fs-steps { list-style: none; padding: 0; margin: 0.5rem 0 0; counter-reset: none; }
+.fs-steps li { border-top: 1px solid var(--line); padding: 0.75rem 0; }
+.fs-steps li:last-child { border-bottom: 1px solid var(--line); }
+.fs-steps p { margin: 0.25rem 0 0 1.6rem; }
+.fs-tick { display: flex; align-items: baseline; gap: 0.5rem; cursor: pointer; }
+.fs-tick input { flex: none; }
+.fs-title { font-weight: 600; }
+.fs-text { overflow-wrap: anywhere; }
+.fs-trouble { border-top: 1px solid var(--line); padding-top: 0.25rem; }
+.fs-trouble p { margin: 0.25rem 0; }
+.fs-sources { padding-left: 1.1rem; }
+.fs-actions { margin: 0 0 0.5rem; }
+.break { overflow-wrap: anywhere; }
+
+/* Printing shows only the checklist. */
+@media print {
+  .no-print { display: none !important; }
+  body * { visibility: hidden; }
+  .first-start-sheet, .first-start-sheet * { visibility: visible; }
+  .first-start-sheet { position: absolute; left: 0; top: 0; width: 100%; max-width: none; }
+  .fs-steps li { break-inside: avoid; }
+}
