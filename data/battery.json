@@ -158,7 +158,7 @@
       ],
       "steps": [
         { "text": "Check the cable, adapter and socket. Try a wall socket directly, not an extension lead or power strip.", "source": "lafd" },
-        { "text": "Charge at room temperature, away from direct sunlight and heat.", "source": "lafd" },
+        { "text": "Charge at room temperature, away from direct sunlight and heat, on a hard surface that can't burn. Not on a bed or sofa.", "source": "lafd" },
         { "text": "If it is hot, swollen, leaking or smells, stop and use the swollen option instead.", "advice": true },
         { "text": "If it still won't charge with the right parts, ask the maker or a repair shop.", "advice": true }
       ]
@@ -167,11 +167,12 @@
       "id": "swollen",
       "label": "Swollen, hot, leaking or smells",
       "safety": [
-        { "text": "Stop using it now. The fire department says to stop using a device at once if you notice swelling, a smell, leaks or discolouration.", "source": "lafd" },
+        { "text": "Stop using it now. The fire department says to stop using a device at once if you notice swelling, a smell, leaks, discolouration or unusual noises.", "source": "lafd" },
         { "text": "Don't charge it or switch it on.", "advice": true },
         { "text": "Swelling shows the battery is damaged and is a potential fire hazard.", "source": "epa" },
         { "text": "Move it away from anything that can burn, if it is safe to do so.", "source": "lafd" },
-        { "text": "If you think there is an imminent risk of fire, call 911 in the US, or your local emergency number.", "source": "epa" },
+        { "text": "The Los Angeles Fire Department says to call 911 if you notice swelling, a smell, leaks, discolouration or unusual noises.", "source": "lafd" },
+        { "text": "Outside the US, call your fire service for advice. If it is hot, smoking or hissing, get away from it and call your emergency number at once.", "advice": true },
         { "text": "Don't puncture, crush or take the battery apart.", "source": "lafd" },
         { "text": "Don't put it in household rubbish or recycling.", "source": "epa" }
       ],
@@ -179,6 +180,7 @@
       "steps": [
         { "text": "Keep it somewhere safe and away from anything that can burn. EPA suggests a container of sand or cat litter while you arrange disposal.", "source": "epa" },
         { "text": "Ask the maker, the shop where you bought it, or your state or local household hazardous waste programme how to dispose of it.", "source": "epa" },
+        { "text": "Before you hand it over, cover the battery's metal contacts with electrical tape, or put it in its own plastic bag. Only do this if you can reach them without opening anything.", "source": "epa" },
         { "text": "A battery goes to a separate recycling point or household hazardous waste collection point. Ask them how to carry it before you go.", "source": "epa" }
       ]
     }
@@ -205,6 +207,6 @@
     }
   ],
   "related": [
-    { "text": "The low-battery warning level is covered by issue #80, at github.com/go2max/rk3326-studio/issues/80. This helper does not change it.", "advice": true }
+    { "text": "This helper does not change the low-battery warning level.", "advice": true }
   ]
 }

@@ -28,6 +28,13 @@ function changed(edit: (data: any) => void): unknown {
 }
 
 describe('battery words', () => {
+  it('is never weaker than the fire service: any warning sign means calling for help', () => {
+    const swollen = guide.symptoms.find((s) => s.id === 'swollen')!
+    const text = swollen.safety.map((c) => c.text).join(' ')
+    expect(text).toMatch(/call 911 if you notice/)
+    expect(text).toMatch(/smoking or hissing/)
+  })
+
   it('loads the real data and offers every symptom the issue asks for', () => {
     expect(guide.symptoms.map((s) => s.id)).toEqual(['jumping', 'fast-drain', 'drain-off', 'shutdown', 'wont-charge', 'swollen'])
     for (const symptom of guide.symptoms) {
