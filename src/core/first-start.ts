@@ -18,7 +18,7 @@ const HTTPS = /^https:\/\/\S+$/
 export interface FirstStartSource {
   id: string
   title: string
-  /** Null for advice that comes from this app, or from its maintainer, rather than a project page. */
+  /** Null for advice that comes from this app itself, rather than a project page. */
   url: string | null
   /** ISO date (YYYY-MM-DD) the source was read. */
   checked: string

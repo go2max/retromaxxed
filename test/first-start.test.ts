@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import rawData from '../data/first-start.json'
 import {
   FIRST_START,
@@ -18,6 +21,13 @@ import { tool } from '../src/main/tools/first-start'
 import type { ToolContext } from '../src/core/tool-types'
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+const SCREEN_FILES = [
+  'data/first-start.json',
+  'src/core/first-start.ts',
+  'src/main/tools/first-start.ts',
+  'src/renderer/src/tools/first-start/tool.tsx'
+]
 const STEP_KEYS = ['model', 'write', 'format', 'eject', 'second-card', 'insert', 'charger', 'power-on', 'restarts', 'menu', 'games']
 const SYSTEM_IDS = ['darkosre', 'darkosen', 'darkos', 'arkos4clone']
 
@@ -58,10 +68,35 @@ describe('first-start data', () => {
     for (const [id, src] of FIRST_START.sources) expect(src.checked, id).toMatch(DATE)
   })
 
+  it('loads every part that has a source, so no part is unnamed', () => {
+    for (const sys of rawData.systems) {
+      const loaded = FIRST_START.systems.get(sys.id)
+      expect(loaded, sys.id).toBeDefined()
+      for (const key of Object.keys(sys.parts)) expect(loaded!.parts.has(key), `${sys.id} ${key}`).toBe(true)
+    }
+  })
+
+  it('names every source in every plan, and keeps no maintainer or issue-number wording', () => {
+    for (const c of firstStartChoices()) {
+      const plan = firstStartFor(c.id)
+      for (const step of plan.steps) {
+        expect(step.sources.length, `${c.id} ${step.key}`).toBeGreaterThan(0)
+        for (const src of step.sources) expect(src.title.trim().length).toBeGreaterThan(0)
+      }
+      const shown = firstStartText(plan) + firstStartPage(plan)
+      expect(/maintainer|issue #/i.test(shown), c.id).toBe(false)
+    }
+    for (const file of SCREEN_FILES) {
+      const body = readFileSync(join(ROOT, file), 'utf8')
+      expect(/maintainer|issue #/i.test(body), file).toBe(false)
+    }
+  })
+
   it('keeps the facts the project guides state', () => {
     const darkosre = firstStartFor('darkosre')
     expect(darkosre.steps.find((s) => s.key === 'charger')?.text).toMatch(/Do not have the charger plugged in/)
     expect(darkosre.steps.find((s) => s.key === 'power-on')?.text).toMatch(/2 to 3 minutes/)
+    expect(darkosre.steps.find((s) => s.key === 'restarts')?.known).toBe(false)
     expect(darkosre.steps.find((s) => s.key === 'model')?.text).toMatch(/SELECT MODEL/)
 
     const darkosen = firstStartFor('darkosen')
@@ -71,8 +106,11 @@ describe('first-start data', () => {
 
     const darkos = firstStartFor('darkos')
     expect(darkos.steps.find((s) => s.key === 'write')?.text).toMatch(/Rufus/)
-    expect(darkos.steps.find((s) => s.key === 'games')?.text).toMatch(/formatted again/)
-    expect(darkos.steps.find((s) => s.key === 'games')?.sources.map((s) => s.id)).toContain('owner')
+    expect(darkos.steps.find((s) => s.key === 'games')?.text).toMatch(/exFAT/)
+    expect(darkos.steps.find((s) => s.key === 'games')?.sources.map((s) => s.id)).toContain('darkos-script')
+    expect(darkos.steps.find((s) => s.key === 'second-card')?.sources.map((s) => s.id)).toEqual(['app-advice'])
+    expect(darkos.steps.find((s) => s.key === 'charger')?.sources.map((s) => s.id)).toEqual(['app-advice'])
+    expect(firstStartFor('darkosen').steps.find((s) => s.key === 'games')?.known).toBe(false)
   })
 
   it('shows arkos4clone as the exception on the charger, not the general step', () => {
@@ -82,10 +120,11 @@ describe('first-start data', () => {
   })
 
   it('shows facts a system does not give as not known, with the general advice under them', () => {
-    const power = firstStartFor('arkos4clone').steps.find((s) => s.key === 'power-on')!
-    expect(power.known).toBe(false)
-    expect(power.text.startsWith('Not known for arkos4clone.')).toBe(true)
-    expect(power.text).toMatch(/General advice: Power on/)
+    const restarts = firstStartFor('arkos4clone').steps.find((s) => s.key === 'restarts')!
+    expect(restarts.known).toBe(false)
+    expect(restarts.text.startsWith('Not known for arkos4clone.')).toBe(true)
+    expect(restarts.text).toMatch(/General advice: The handheld may show progress messages/)
+    expect(firstStartFor('arkos4clone').steps.find((s) => s.key === 'power-on')!.text).toMatch(/gives no time/)
   })
 
   it('labels the general plan as general, with general advice only', () => {
@@ -101,10 +140,10 @@ describe('first-start data', () => {
     const plan = firstStartFor('darkos')
     expect(plan.troubles.map((t) => t.key)).toEqual(['black', 'stuck', 'games-space'])
     const black = plan.troubles.find((t) => t.key === 'black')!
-    expect(black.text).toMatch(/issue #27/)
-    expect(black.text).toMatch(/issue #71/)
-    expect(black.links.map((l) => l.url)).toContain('https://github.com/go2max/rk3326-studio/issues/71')
-    expect(plan.troubles.find((t) => t.key === 'games-space')!.text).toMatch(/issue #28/)
+    expect(black.text).toMatch(/Hardware files tab/)
+    expect(black.text).toMatch(/Black screen helper in the Tools tab/)
+    expect(black.links).toEqual([])
+    expect(plan.troubles.find((t) => t.key === 'games-space')!.notes.map((n) => n.text).join(' ')).toMatch(/GParted/)
   })
 
   it('puts a Panel 9 note under the black-screen branch for dArkOSRE only', () => {
@@ -227,10 +266,10 @@ describe('text and page', () => {
   it('writes the plan as plain text with sources and the not-known wording', () => {
     const text = firstStartText(firstStartFor('arkos4clone'))
     expect(text).toMatch(/^First start checklist: arkos4clone/)
-    expect(text).toMatch(/Not known for arkos4clone\. General advice: Power on/)
+    expect(text).toMatch(/Not known for arkos4clone\. General advice: The handheld may show progress/)
     expect(text).toMatch(/Connect the charger before you power on/)
     expect(text).toMatch(/Source: arkos4clone wiki home, checked 2026-12-27/)
-    expect(text).toMatch(/Issue #71: https:\/\/github\.com\/go2max\/rk3326-studio\/issues\/71/)
+    expect(text).toMatch(/Black screen helper in the Tools tab/)
   })
 
   it('says the general plan is not from a project guide', () => {
