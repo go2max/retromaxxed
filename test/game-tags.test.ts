@@ -402,9 +402,12 @@ describe('missing games', () => {
 describe('ten thousand games', () => {
   it('lists and tags a card with 10,000 games', async () => {
     const folder = join(games, 'snes')
-    await Promise.all(
-      Array.from({ length: 10_000 }, (_, n) => writeFile(join(folder, `Game ${String(n).padStart(5, '0')}.sfc`), 'x'))
-    )
+    // In groups: Windows doesn't allow this many files to be open at once.
+    for (let from = 0; from < 10_000; from += 200) {
+      await Promise.all(
+        Array.from({ length: 200 }, (_, n) => writeFile(join(folder, `Game ${String(from + n).padStart(5, '0')}.sfc`), 'x'))
+      )
+    }
     const first = await editTags(drive(), await versionNow(), (s) => createTag(s, 'Co-op', 'blue'))
     expect(first.status).toBe('done')
     const id = (await screen()).tags[0]!.id
