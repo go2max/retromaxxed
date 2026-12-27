@@ -41,7 +41,12 @@ function Answer({ rows, usbId, truncated }: AdapterLookup) {
 }
 
 function AnswerRow({ row }: { row: AdapterRow }) {
-  const label = row.result === 'listed' ? `Listed as supported by ${row.system}.` : 'Driver not found in what we checked.'
+  const label =
+    row.result !== 'listed'
+      ? 'Driver not found in what we checked.'
+      : row.kind === 'system'
+        ? `Listed as supported by ${row.system}.`
+        : `The ${row.driver} driver knows this adapter. Whether your handheld's system has that driver depends on the system.`
   return (
     <div className="adapter-row">
       <span className="row-name">
@@ -52,7 +57,14 @@ function AnswerRow({ row }: { row: AdapterRow }) {
       <span className="muted small">
         Chip {row.chipset}, driver {row.driver}.
       </span>
-      <span className="muted small">Firmware: {row.firmware}.</span>
+      {row.namedBy && (
+        <span className="muted small">
+          {row.namedBy.system}, {row.namedBy.date}: {row.namedBy.claim}
+        </span>
+      )}
+      <span className="muted small">
+        {row.kind === 'system' ? 'Firmware' : 'Driver version'}: {row.firmware}.
+      </span>
       <span className="muted small">
         Source: {row.sourceTitle}, {row.sourceDate}. {row.claim}
       </span>

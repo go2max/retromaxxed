@@ -8,6 +8,10 @@ import rawData from '../../data/wifi-adapters.json'
 export type AdapterResult = 'listed' | 'not-found'
 
 export interface AdapterSource {
+  /** "system": read from a handheld system itself. "driver": a general driver's own list, not a handheld system. */
+  kind: 'system' | 'driver'
+  /** For a driver: the source of a handheld system that names this driver as supported. */
+  namedBy?: string
   /** The system the claim is for, such as "dArkOSen-R36 (R36S family)". */
   system: string
   /** The firmware the claim was read from, with its version or date. */
@@ -49,6 +53,9 @@ export interface AdapterRow {
   chipset: string
   driver: string
   result: AdapterResult
+  kind: AdapterSource['kind']
+  /** For a driver's own list: the handheld system that names the driver, and when it was read. */
+  namedBy: { system: string; date: string; claim: string; url: string } | null
   system: string
   firmware: string
   sourceTitle: string
@@ -70,7 +77,7 @@ const MAX_ROWS = 50
 const MIN_TEXT = 2
 const ID_PATTERN = /^[0-9a-f]{4}:[0-9a-f]{4}$/
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
-const SOURCE_KEYS = ['system', 'firmware', 'title', 'url', 'date', 'claim']
+const SOURCE_KEYS = ['kind', 'namedBy', 'system', 'firmware', 'title', 'url', 'date', 'claim']
 const ENTRY_KEYS = ['id', 'name', 'chipset', 'driver', 'source', 'result']
 const TOP_KEYS = ['format', 'checked', 'sources', 'adapters']
 
@@ -114,6 +121,13 @@ export function checkAdapterData(data: unknown): string[] {
     }
     for (const key of Object.keys(raw)) {
       if (!SOURCE_KEYS.includes(key)) problems.push(`${where}: unknown field "${key}".`)
+    }
+    if (raw.kind !== 'system' && raw.kind !== 'driver') problems.push(`${where}: "kind" must be "system" or "driver".`)
+    if (raw.namedBy !== undefined) {
+      const named = typeof raw.namedBy === 'string' ? data.sources[raw.namedBy] : undefined
+      if (raw.kind !== 'driver' || !isRecord(named) || named.kind !== 'system') {
+        problems.push(`${where}: "namedBy" is only for a driver, and must name a source whose kind is "system".`)
+      }
     }
     if (!textWithin(raw.system, 80)) problems.push(`${where}: "system" is missing or too long.`)
     if (!textWithin(raw.firmware, 160)) problems.push(`${where}: "firmware" is missing or too long.`)
@@ -167,12 +181,15 @@ const PROBLEMS = checkAdapterData(rawData)
 function rowFor(entry: AdapterEntry): AdapterRow | null {
   const source = data.sources[entry.source]
   if (!source) return null
+  const named = source.namedBy ? data.sources[source.namedBy] : undefined
   return {
     id: entry.id,
     name: entry.name,
     chipset: entry.chipset,
     driver: entry.driver,
     result: entry.result,
+    kind: source.kind,
+    namedBy: named ? { system: named.system, date: named.date, claim: named.claim, url: named.url } : null,
     system: source.system,
     firmware: source.firmware,
     sourceTitle: source.title,

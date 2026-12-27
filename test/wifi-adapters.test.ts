@@ -9,6 +9,7 @@ function sound(): Record<string, unknown> {
     checked: '2026-12-27',
     sources: {
       'test-source': {
+        kind: 'system',
         system: 'Test system',
         firmware: 'Test build 1',
         title: 'A driver table',
@@ -181,5 +182,14 @@ describe('lookupAdapters', () => {
     const started = Date.now()
     for (let i = 0; i < 200; i += 1) lookupAdapters('rtl8')
     expect(Date.now() - started).toBeLessThan(5000)
+  })
+})
+
+describe('where a claim comes from', () => {
+  it('never presents a general driver list as a handheld system, and names the system that uses the driver', () => {
+    const row = lookupAdapters('148f:7601').rows[0]
+    expect(row).toMatchObject({ kind: 'driver', driver: 'mt7601u' })
+    expect(row?.namedBy?.system).toMatch(/dArkOS-RE/)
+    expect(lookupAdapters('0bda:8179').rows.some((r) => r.kind === 'system')).toBe(true)
   })
 })

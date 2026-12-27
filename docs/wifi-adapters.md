@@ -5,6 +5,7 @@ The **Will this Wi-Fi adapter work?** tool reads one file, `data/wifi-adapters.j
 ## What an answer means
 
 - **Listed as supported by _system_.** A driver for this system's firmware lists the adapter's USB ID. Each answer names its source and the firmware it was read from. A driver in the list does not prove that one adapter works.
+- **The _name_ driver knows this adapter.** The ID comes from the driver's own list, not from a handheld system. Whether it works depends on whether your system has that driver. Where a system's makers name the driver as supported, the answer says so.
 - **Driver not found in what we checked.** The drivers we checked for that system do not list the ID. Only the entries we have checked can give this answer.
 - **Unknown.** The list has nothing for this ID or name. This does not mean the adapter won't work.
 
@@ -12,7 +13,7 @@ Names are never proof. The same product name is often sold with different chips,
 
 ## The file
 
-- `sources`: one entry per place a claim came from. Keep the link to a fixed commit or page, and the date you read it.
+- `sources`: one entry per place a claim came from. `kind` is `system` for something read from a handheld system, or `driver` for a general driver's own list. `namedBy` links a driver to the system that names it as supported. Keep the link to a fixed commit or page, and the date you read it.
 - `adapters`: one entry per USB ID and source. `result` is `listed` or `not-found`.
 
 Only add an ID that you read from a driver's own table or a project's list. Never add one from memory. Copy the product name only when the table gives one, and leave `name` as `""` otherwise.

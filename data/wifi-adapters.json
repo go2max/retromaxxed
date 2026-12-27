@@ -3,6 +3,7 @@
   "checked": "2026-12-27",
   "sources": {
     "darkosen-r36-modules": {
+      "kind": "system",
       "system": "dArkOSen-R36 (R36S family)",
       "firmware": "dArkOSen-R36 build from dArkOS RG351MP trixie 07262026, kernel 4.4.189",
       "title": "dArkOSen-R36S build, Wi-Fi driver modules rtl8188eu/8188eu.ko and rtl8821cu/8821cu.ko (USB ID alias tables)",
@@ -11,36 +12,43 @@
       "claim": "The driver ships in the image and its ID table lists these IDs. The build does not say these adapters were tested."
     },
     "darkos-re-wiki": {
+      "kind": "system",
       "system": "dArkOS-RE for R36S (southoz)",
       "firmware": "dArkOS-RE image, version not stated on the wiki",
       "title": "dArkOS-RE wiki, Home page: \"Full Wi-Fi support (rtl8192cu, rtl8821cu, rtl8812au, mt7601u)\"",
       "url": "https://github.com/southoz/dArkOSRE-R36/wiki/Home",
       "date": "2026-01-08",
-      "claim": "The wiki names these chipsets as supported. It does not list USB IDs, so the IDs come from the driver tables below."
+      "claim": "The wiki names these drivers as supported. It lists no USB IDs, and its version of a driver may know fewer adapters."
     },
     "rtl8192cu-linux-table": {
+      "kind": "driver",
       "system": "Linux kernel driver table (rtl8192cu)",
       "firmware": "Linux mainline, master branch, read 2026-12-27",
       "title": "Linux mainline drivers/net/wireless/realtek/rtlwifi/rtl8192cu/sw.c, rtl8192c_usb_ids",
       "url": "https://github.com/torvalds/linux/blob/master/drivers/net/wireless/realtek/rtlwifi/rtl8192cu/sw.c",
       "date": "2026-12-27",
-      "claim": "The driver table lists these IDs for the rtl8192cu driver."
+      "claim": "The driver table lists these IDs for the rtl8192cu driver.",
+      "namedBy": "darkos-re-wiki"
     },
     "mt7601u-linux-table": {
+      "kind": "driver",
       "system": "Linux kernel driver table (mt7601u)",
       "firmware": "Linux mainline, master branch, read 2026-12-27",
       "title": "Linux mainline drivers/net/wireless/mediatek/mt7601u/usb.c, mt7601u_device_table",
       "url": "https://github.com/torvalds/linux/blob/master/drivers/net/wireless/mediatek/mt7601u/usb.c",
       "date": "2026-12-27",
-      "claim": "The driver table lists these IDs for the mt7601u driver."
+      "claim": "The driver table lists these IDs for the mt7601u driver.",
+      "namedBy": "darkos-re-wiki"
     },
     "rtl8812au-table": {
+      "kind": "driver",
       "system": "Out-of-tree driver table (rtl8812au)",
       "firmware": "aircrack-ng/rtl8812au, master branch, read 2026-12-27",
       "title": "aircrack-ng/rtl8812au os_dep/linux/usb_intf.c, rtw_usb_id_tbl (8812A, 8821A and 8814A entries built by default)",
       "url": "https://github.com/aircrack-ng/rtl8812au/blob/master/os_dep/linux/usb_intf.c",
       "date": "2026-12-27",
-      "claim": "The driver table lists these IDs. Entries behind CONFIG_RTL8188E are left out, because the default build does not enable that chip."
+      "claim": "The driver table lists these IDs. Entries behind CONFIG_RTL8188E are left out, because the default build does not enable that chip.",
+      "namedBy": "darkos-re-wiki"
     }
   },
   "adapters": [
