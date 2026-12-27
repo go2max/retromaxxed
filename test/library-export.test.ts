@@ -252,17 +252,30 @@ describe('reading the card', () => {
   })
 
   it('keeps titles with commas, quotes, script tags and Japanese text as plain text in both files', async () => {
-    const names = ['Comma, Game.gba', 'Quote "Q".gba', 'Scr<script>alert 1<script>.gba', 'ドラゴン.gba']
+    // File names avoid " < > : | ? * so the test runs on Windows too. The awkward characters go in the game list titles.
+    const names = ['Comma, Game.gba', 'Quoted.gba', 'Scripted.gba', 'ドラゴン.gba']
     for (const name of names) await put(`gba/${name}`)
+    await put(
+      'gba/gamelist.xml',
+      [
+        '<gameList>',
+        '  <game><path>./Comma, Game.gba</path><name>Comma, Game</name></game>',
+        '  <game><path>./Quoted.gba</path><name>Quote &quot;Q&quot;</name></game>',
+        '  <game><path>./Scripted.gba</path><name>Scr&lt;script&gt;alert 1&lt;script&gt;</name></game>',
+        '</gameList>'
+      ].join('\n')
+    )
     const data = await readExportRows(card)
     const csv = buildCsv(data.rows)
     expect(csv).toContain('"Comma, Game"')
     expect(csv).toContain('"Quote ""Q"""')
-    expect(csv).toContain('Scr<script>alert 1<script>.gba')
+    expect(csv).toContain('Scr<script>alert 1<script>')
     expect(csv).toContain('ドラゴン')
     const html = buildHtml(data, 'Made today', NONCE)
     const rows = (embedded(html) as { rows: string[][] }).rows
-    expect(rows.map((r) => r[0]).sort()).toEqual(['Comma, Game', 'Quote "Q"', 'Scr<script>alert 1<script>', 'ドラゴン'].sort())
+    expect(rows.map((r) => r[0]).sort()).toEqual(
+      ['Comma, Game', 'Quote "Q"', 'Scr<script>alert 1<script>', 'ドラゴン'].sort()
+    )
   })
 
   it('reports a missing games partition with no rows', async () => {
