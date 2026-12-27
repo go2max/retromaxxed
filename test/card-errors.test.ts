@@ -88,7 +88,7 @@ describe('Windows (chkdsk, read-only)', () => {
   const cases: [number, string][] = [
     [0, 'no-errors'],
     [1, 'errors-found'],
-    [2, 'errors-found'],
+    [2, 'could-not-check'],
     [3, 'could-not-check'],
     [4, 'could-not-check'],
     [99, 'could-not-check']
@@ -97,6 +97,12 @@ describe('Windows (chkdsk, read-only)', () => {
     const { run } = fakeRun({ kind: 'exited', code, output: '' })
     const result = await checkPartition(windowsCard, 1, deps('win32', run), open)
     expect(result.answer).toBe(answer)
+  })
+
+  it('says that errors are a possible reason for an unclear Windows answer', async () => {
+    const result = await checkPartition(windowsCard, 1, deps('win32', fakeRun({ kind: 'exited', code: 3, output: '' }).run), open)
+    expect(result.message).toMatch(/administrator rights.*or it may have found errors/)
+    expect(result.command).toBe('chkdsk E:')
   })
 
   it('runs chkdsk by full path with only the drive letter', async () => {
@@ -174,7 +180,10 @@ describe('Linux fsck.exfat (exFAT, read-only)', () => {
     const { run } = fakeRun({ kind: 'exited', code: 1, output: '' })
     const result = await checkPartition(linuxCard, 1, deps('linux', run), open)
     expect(result.mayBeAffected).toBe(true)
-    expect(result.message).toContain('may be affected')
+    expect(result.message).toContain("aren't really there")
+    // A clean answer isn't put in doubt: an open card can only add errors.
+    const clean = await checkPartition(linuxCard, 1, deps('linux', fakeRun({ kind: 'exited', code: 0, output: '' }).run), open)
+    expect(clean).toMatchObject({ answer: 'no-errors', mayBeAffected: false })
     expect((await checkPartition(linuxCard, 0, deps('linux', run), open)).mayBeAffected).toBe(false)
   })
 })

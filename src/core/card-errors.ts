@@ -7,7 +7,8 @@
  *   the status of the volume and doesn't fix any errors." Exit codes (same page, "Understanding exit codes"):
  *   0 no errors were found; 1 errors were found and fixed; 2 performed disk cleanup, or didn't perform cleanup
  *   because /f was not specified; 3 could not check the disk, errors could not be fixed, or errors were not fixed
- *   because /f was not specified. Code 3 has two meanings, so it is "could not check". The page also says a check
+ *   because /f was not specified. Codes 2 and 3 have more than one
+ *   meaning, so both are "could not check", and the message says that errors are one of the possible reasons. The page also says a check
  *   of an active partition without /f "might report spurious errors".
  * - Linux FAT32: `fsck.fat -n <device>`. fsck.fat(8): "-n No-operation mode: non-interactively check for errors,
  *   but don't write anything to the filesystem." Exit status: 0 no recoverable errors; 1 recoverable errors detected
@@ -47,7 +48,7 @@ export interface CheckResult {
   message: string
   /** A command the person can run themselves, when this version couldn't run the check. */
   command: string | null
-  /** True when the partition was open on this computer, so the answer may be wrong. */
+  /** True when errors were found while the partition was open on this computer, so some may not be real. */
   mayBeAffected: boolean
   /** The checker's full output, capped at OUTPUT_CAP bytes, with the card's own paths removed. */
   output: string
@@ -80,7 +81,7 @@ const EXIT_MEANINGS: Record<CheckerTool, Map<number, CheckAnswer>> = {
   chkdsk: new Map([
     [0, 'no-errors'],
     [1, 'errors-found'],
-    [2, 'errors-found'],
+    [2, 'could-not-check'],
     [3, 'could-not-check']
   ]),
   'fsck.fat': new Map([
@@ -104,7 +105,7 @@ export const MAC_NOTE =
 const RIGHTS_NOTE =
   "This computer won't let the app read this partition, and this version doesn't ask for administrator rights."
 const WINDOWS_RIGHTS_NOTE =
-  "Windows couldn't finish the check. This can happen when administrator rights are needed, and this version doesn't ask for them."
+  "Windows didn't give a clear answer. It may need administrator rights, which this version doesn't ask for, or it may have found errors and left them. Look at the details below."
 const STOPPED_NOTE = 'Stopped before the check finished.'
 const TIMED_OUT_NOTE = 'The check took longer than ten minutes and was stopped.'
 const UNKNOWN_NOTE = "The check tool stopped in a way this version doesn't recognise."
@@ -113,7 +114,8 @@ const ERRORS_NOTE =
   'Errors found. The check only reads, so nothing was fixed. Before you repair, make a save backup on the Backup tab. ' +
   "Then repair the card with your system's own disk tool. A repair can move or lose damaged files. " +
   'If errors keep coming back after a repair, the card may be failing.'
-const AFFECTED_NOTE = 'The card was open on this computer during the check, so the result may be affected. Take the card out, put it back in, and check again.'
+const AFFECTED_NOTE =
+  "The card was open on this computer during the check, which can show errors that aren't really there. Close other programs that use the card and check again before you repair anything."
 
 /** Lists the FAT32 and exFAT partitions of a card, with no paths. A computer's own drives give none. */
 export function listCheckable(drive: Drive, platform: NodeJS.Platform = process.platform): CheckablePartition[] {
@@ -146,7 +148,8 @@ export async function checkPartition(drive: Drive, index: number, deps: CheckDep
 
   const outcome = await deps.run(planned.file, planned.args, signal)
   const result = judge(planned, outcome, deps.platform)
-  const mounted = partition.mountPath !== null
+  // An open card can only add false errors, so a clean answer needs no doubt cast on it.
+  const mounted = partition.mountPath !== null && result.answer === 'errors-found'
   const output = scrub(outcome.kind === 'exited' ? outcome.output : '', partition)
   const capped = capOutput(output)
   return {
@@ -228,7 +231,7 @@ function judge(planned: Planned, outcome: RunOutcome, platform: NodeJS.Platform)
       const answer = EXIT_MEANINGS[planned.tool].get(outcome.code) ?? 'could-not-check'
       if (answer === 'no-errors') return { answer, message: NO_ERRORS_NOTE, command: null }
       if (answer === 'errors-found') return { answer, message: ERRORS_NOTE, command: null }
-      if (platform === 'win32' && outcome.code === 3) {
+      if (platform === 'win32' && (outcome.code === 2 || outcome.code === 3)) {
         return couldNot(`${WINDOWS_RIGHTS_NOTE} You can run the check yourself: open Command Prompt as administrator, then type the command below.`, planned.command)
       }
       return couldNot(UNKNOWN_NOTE)
@@ -278,10 +281,12 @@ function capOutput(text: string): { output: string; outputTruncated: boolean } {
 /** Runs a checker with an argument list, never a shell. Never throws. */
 export const runChecker: Runner = (file, args, signal) =>
   new Promise((resolve) => {
-    execFile(
+    // Some systems keep the checkers in folders that aren't searched for ordinary people.
+    const env = process.platform === 'win32' ? process.env : { ...process.env, PATH: `${process.env.PATH ?? ''}:/usr/sbin:/sbin` }
+    const child = execFile(
       file,
       args,
-      { signal, timeout: TIME_LIMIT_MS, maxBuffer: RUNNER_BUFFER, windowsHide: true, encoding: 'utf8' },
+      { signal, env, timeout: TIME_LIMIT_MS, maxBuffer: RUNNER_BUFFER, windowsHide: true, encoding: 'utf8' },
       (error, stdout, stderr) => {
         const output = `${stdout}${stderr}`
         if (!error) return resolve({ kind: 'exited', code: 0, output })
@@ -294,6 +299,9 @@ export const runChecker: Runner = (file, args, signal) =>
         resolve({ kind: 'failed' })
       }
     )
+    // Nobody is there to answer a question, so a checker that asks one gets "end of input" and stops.
+    child.stdin?.on('error', () => undefined)
+    child.stdin?.end()
   })
 
 /** The real dependencies for this computer. */
