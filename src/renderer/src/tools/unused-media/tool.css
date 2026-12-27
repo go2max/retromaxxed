@@ -1,0 +1,27 @@
+.unused-list li {
+  align-items: center;
+}
+
+.unused-pick {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  flex: 1;
+  cursor: pointer;
+}
+
+.unused-thumb {
+  width: 64px;
+  height: 48px;
+  flex: none;
+  object-fit: contain;
+  background: var(--hover);
+  border: 1px solid var(--line);
+}
+
+.unused-none {
+  width: 64px;
+  flex: none;
+  text-align: center;
+}
