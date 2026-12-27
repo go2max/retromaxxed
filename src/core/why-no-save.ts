@@ -423,6 +423,8 @@ async function readOnlyNow(path: string): Promise<boolean | null> {
       if (answer !== null) return answer
     }
   }
+  // Windows only looks at a folder's own flag here, not at the card, so its answer would mean nothing.
+  if (process.platform === 'win32') return null
   try {
     await access(path, constants.W_OK)
     return false
