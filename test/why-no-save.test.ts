@@ -15,7 +15,7 @@ import type { Drive } from '../src/core/types'
 // The clock at the start of the run. Files written by the tests are stamped with it, so they are never "in the future".
 const NOW = Date.now()
 const roomy: CardProbe = { freeBytes: async () => 4_000_000_000, readOnly: async () => false }
-const ALL: SaveChoices = { what: 'in-game', scope: 'all', gameId: null, switchOff: 'menu' }
+const ALL: SaveChoices = { what: 'in-game', scope: 'all', gameId: null, switchOff: 'menu', allFail: false }
 
 let root: string
 let games: string
@@ -133,23 +133,58 @@ describe('space and the card itself', () => {
 })
 
 describe('saves', () => {
-  it('lists an empty save with its game name, as strong evidence', async () => {
+  it('lists an empty save with its game name; a hint across all games unless every game fails', async () => {
     await card({ 'gba/Game A (USA).gba': 1024, 'gba/Game A (USA).srm': 0 })
-    const result = await run(ALL)
-    const finding = result.findings.find((f) => f.id === 'empty-save')
-    expect(finding?.tone).toBe('strong')
-    expect(finding?.title).toMatch(/Game A/)
-    expect(result.saves.map((s) => s.title)).toContain('Game A (USA)')
-    expect(result.saves.find((s) => s.title === 'Game A (USA)')?.empty).toBe(true)
+    const hint = await run(ALL)
+    expect(hint.findings.find((f) => f.id === 'empty-save')?.tone).toBe('hint')
+    expect(hint.verdict).toBe('cannot-tell')
+    expect(hint.saves.find((s) => s.title === 'Game A (USA)')?.empty).toBe(true)
+
+    const everyFails = await run({ ...ALL, allFail: true })
+    expect(everyFails.findings.find((f) => f.id === 'empty-save')?.tone).toBe('strong')
+    expect(everyFails.verdict).toBe('likely-cause')
   })
 
-  it('reports two in-game saves for the chosen game in different folders', async () => {
+  it('reports an empty save of the chosen game as strong', async () => {
+    await card({ 'gba/Game A (USA).gba': 1024, 'gba/Game A (USA).srm': 0 })
+    const result = await run({ ...ALL, scope: 'one', gameId: 'gba/Game A (USA).gba' })
+    expect(result.findings.find((f) => f.id === 'empty-save')?.tone).toBe('strong')
+    expect(result.verdict).toBe('likely-cause')
+  })
+
+  it('reports the same file name in two folders as a possible cause for the chosen game, never a likely cause', async () => {
     await card({ 'gba/Game B (USA).gba': 1024, 'gba/Game B (USA).srm': 8192, 'gba/saves/Game B (USA).srm': 8192 })
     const gameId = 'gba/Game B (USA).gba'
     const result = await run({ ...ALL, scope: 'one', gameId })
-    expect(ids(result)).toContain('two-saves')
-    expect(result.findings.find((f) => f.id === 'two-saves')?.tone).toBe('strong')
+    const finding = result.findings.find((f) => f.id === 'same-progress')
+    expect(finding?.tone).toBe('possible')
+    expect(finding?.detail).toMatch(/gba\/saves\/Game B \(USA\)\.srm/)
+    expect(result.verdict).toBe('cannot-tell')
     expect(result.saves.length).toBe(2)
+  })
+
+  it('reports a .srm beside a .sav as a possible cause, and only for the chosen game', async () => {
+    await card({ 'gba/Game J (USA).gba': 1024, 'gba/Game J (USA).srm': 8192, 'gba/Game J (USA).sav': 8192 })
+    const chosen = await run({ ...ALL, scope: 'one', gameId: 'gba/Game J (USA).gba' })
+    expect(chosen.findings.find((f) => f.id === 'same-progress')?.tone).toBe('possible')
+    expect(chosen.verdict).toBe('cannot-tell')
+    const everything = await run(ALL)
+    expect(everything.findings.find((f) => f.id === 'same-progress')?.tone).toBe('hint')
+  })
+
+  it.each([
+    ['a .srm with its .rtc clock file', { 'gba/Game K (USA).srm': 8192, 'gba/Game K (USA).rtc': 16 }],
+    ['N64 memory types .eep, .mpk, .sra and .fla', { 'n64/Game L.eep': 512, 'n64/Game L.mpk': 32768, 'n64/Game L.sra': 32768, 'n64/Game L.fla': 131072 }],
+    ['PlayStation memory cards 1 and 2', { 'psx/Game M (USA)_1.mcd': 131072, 'psx/Game M (USA)_2.mcd': 131072 }]
+  ])('gives no problem found for a normal set: %s', async (_name, files) => {
+    const gameFile: Record<string, number> = {}
+    for (const save of Object.keys(files)) gameFile[save.replace(/\.[^.\/]+$/, '').replace(/_[12]$/, '') + '.' + (save.startsWith('n64') ? 'n64' : save.startsWith('psx') ? 'cue' : 'gba')] = 1024
+    await card({ ...gameFile, ...files })
+    for (const scope of [ALL, { ...ALL, scope: 'one' as const, gameId: Object.keys(gameFile)[0]! }]) {
+      const result = await run(scope)
+      expect(result.findings).toEqual([])
+      expect(result.verdict).toBe('no-problem')
+    }
   })
 
   it('does not count numbered save states as two saves', async () => {
@@ -215,6 +250,13 @@ describe('one chosen game', () => {
 })
 
 describe('the window\'s answers', () => {
+  it('takes "every game fails" only with all games, and defaults it to off', () => {
+    expect(parseChoices({ what: 'in-game', scope: 'all', gameId: null, switchOff: 'menu', allFail: true })?.allFail).toBe(true)
+    expect(parseChoices({ what: 'in-game', scope: 'all', gameId: null, switchOff: 'menu' })?.allFail).toBe(false)
+    expect(parseChoices({ what: 'in-game', scope: 'one', gameId: 'a.gba', switchOff: 'menu', allFail: true })?.allFail).toBe(false)
+    expect(parseChoices({ what: 'in-game', scope: 'all', gameId: null, switchOff: 'menu', allFail: 'yes' })).toBeNull()
+  })
+
   it('accepts only the listed choices', () => {
     expect(parseChoices({ what: 'in-game', scope: 'all', gameId: null, switchOff: 'menu' })).not.toBeNull()
     expect(parseChoices({ what: 'anything', scope: 'all', gameId: null, switchOff: 'menu' })).toBeNull()
@@ -236,6 +278,35 @@ describe('the window\'s answers', () => {
   })
 })
 
+describe('stopping and speed', () => {
+  it('stops when the signal is aborted, and does not return a partial check', async () => {
+    await card({ 'gba/Game N (USA).gba': 1024, 'gba/Game N (USA).srm': 8192 })
+    const controller = new AbortController()
+    controller.abort()
+    await expect(checkSaves(driveFor(games), ALL, roomy, NOW, controller.signal)).rejects.toThrow(/Stopped/)
+  })
+
+  it('checks 10,000 games and 3,000 saves, 1,000 of them unmatched', async () => {
+    const folders = ['gba', 'psx', 'snes', 'genesis', 'gbc']
+    const exts = ['gba', 'cue', 'sfc', 'bin', 'gbc']
+    for (const folder of folders) await mkdir(join(games, folder), { recursive: true })
+    const writes: Promise<void>[] = []
+    for (let i = 0; i < 10_000; i++) {
+      const f = i % folders.length
+      writes.push(writeFile(join(games, folders[f]!, `Game ${i} (USA).${exts[f]}`), 'x'))
+      if (i < 2_000) writes.push(writeFile(join(games, folders[f]!, `Game ${i} (USA).srm`), Buffer.alloc(8192, 1)))
+      if (writes.length >= 500) await Promise.all(writes.splice(0))
+    }
+    for (let i = 0; i < 1_000; i++) writes.push(writeFile(join(games, 'gba', `Ghost Quest ${i}.srm`), Buffer.alloc(8192, 1)))
+    await Promise.all(writes)
+    const result = await run(ALL)
+    expect(result.checked.join(' ')).toMatch(/10,000 games/)
+    expect(result.checked.join(' ')).toMatch(/3,000 save files/)
+    expect(result.findings.find((f) => f.id === 'orphan-saves')?.title).toMatch(/1,000 save files/)
+    expect(result.verdict).toBe('cannot-tell')
+  }, 120_000)
+})
+
 describe('looking changes nothing', () => {
   it('leaves every file the same after every kind of check', async () => {
     await card({
@@ -250,21 +321,4 @@ describe('looking changes nothing', () => {
     await run({ ...ALL, scope: 'one', gameId: 'gba/Game H (USA).gba' })
     expect(await snapshot(games)).toEqual(before)
   })
-})
-
-describe('a large card', () => {
-  it('checks 10,000 games and reports them without trouble', async () => {
-    const folders: [string, string][] = [['gba', 'gba'], ['psx', 'cue'], ['snes', 'sfc'], ['genesis', 'bin'], ['gbc', 'gbc']]
-    for (const [folder] of folders) await mkdir(join(games, folder), { recursive: true })
-    const writes: Promise<void>[] = []
-    for (let i = 0; i < 10_000; i++) {
-      const [folder, ext] = folders[i % folders.length]!
-      writes.push(writeFile(join(games, folder, `Game ${i}.${ext}`), 'x'))
-      if (writes.length >= 500) await Promise.all(writes.splice(0))
-    }
-    await Promise.all(writes)
-    const result = await run(ALL)
-    expect(result.checked.join(' ')).toMatch(/10,000 games/)
-    expect(result.verdict).toBe('no-problem')
-  }, 120_000)
 })

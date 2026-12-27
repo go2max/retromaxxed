@@ -1,7 +1,8 @@
 /**
  * "Why won't it save?" Reads the card and says what it can see. Never writes, moves or deletes anything.
- * Evidence is graded: "strong" findings are facts about the card that could stop saving; "hint" findings are clues
- * that the check cannot prove. A healthy card is reported as "no problem found", never with an invented cause.
+ * Evidence is graded. "strong": a fact that could stop saving, and only these can give "likely cause".
+ * "possible": two saves that could hold the same progress. "hint": a clue the check cannot prove.
+ * A healthy card is reported as "no problem found", never with an invented cause.
  */
 import { access, constants, readdir, readFile, stat, statfs } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -24,6 +25,11 @@ export const EARLIEST_PLAUSIBLE_MS = Date.UTC(2020, 0, 1)
 const FUTURE_SLACK_MS = 2 * DAY_MS
 /** Battery-backed save memories. Their sizes are usually powers of two. */
 const BATTERY_EXTENSIONS = ['.srm', '.sav', '.eep', '.sra', '.fla', '.dsv', '.dss', '.mpk', '.mcr', '.mcd', '.nv', '.hi']
+/** Words that appear in more games than this say little about a name, so they are not used to find near matches. */
+const COMMON_WORD_LIMIT = 200
+/** A save and a game are "close" when they share at least this many words and at least this much of their words. */
+const CLOSE_MIN_SHARED = 2
+const CLOSE_MIN_SHARE = 0.6
 /** Names shown in a finding before "and more". */
 const NAMES_SHOWN = 5
 const SAVES_SHOWN = 200
@@ -39,6 +45,8 @@ export interface SaveChoices {
   /** Required when scope is "one". Must be an id from listGameChoices. */
   gameId: string | null
   switchOff: SwitchOff
+  /** Only with scope "all": the person says every game fails to save. Empty saves then count as strong evidence. */
+  allFail: boolean
 }
 
 export interface GameChoice {
@@ -76,7 +84,7 @@ export type FindingId =
   | 'unreadable'
   | 'empty-save'
   | 'zero-game'
-  | 'two-saves'
+  | 'same-progress'
   | 'odd-size'
   | 'strange-date'
   | 'renamed'
@@ -85,12 +93,18 @@ export type FindingId =
 
 export interface SaveFinding {
   id: FindingId
-  /** "strong": a fact about the card that could stop saving. "hint": a clue the check cannot prove. */
-  tone: 'strong' | 'hint'
+  /**
+   * "strong": a fact on the card that could stop saving. Only these can give "likely cause".
+   * "possible": two saves that could hold the same progress. Counts toward "several possible causes" only.
+   * "hint": a clue the check cannot prove.
+   */
+  tone: 'strong' | 'possible' | 'hint'
   title: string
   detail: string
   /** The next step, in plain words. Names a screen of this app where one helps. */
   next: string
+  /** For space findings: the free bytes, for the screen to show in its own units. */
+  bytes?: number
 }
 
 export interface SaveListItem {
@@ -125,6 +139,14 @@ export type CheckOutcome =
   | { status: 'unknown-game' }
   | { status: 'checked'; result: CardCheck }
 
+/** Thrown when the person presses Stop. The caller treats it as stopped, not as a failure. */
+export class CheckStopped extends Error {
+  constructor() {
+    super('Stopped.')
+    this.name = 'AbortError'
+  }
+}
+
 const WHATS: readonly WhatSaved[] = ['in-game', 'save-state', 'both', 'unsure']
 const SCOPES: readonly Scope[] = ['one', 'all']
 const SWITCHES: readonly SwitchOff[] = ['menu', 'other', 'unsure']
@@ -137,16 +159,23 @@ export function parseChoices(value: unknown): SaveChoices | null {
   const scope = SCOPES.find((s) => s === v.scope)
   const switchOff = SWITCHES.find((s) => s === v.switchOff)
   if (!what || !scope || !switchOff) return null
+  if (v.allFail !== undefined && typeof v.allFail !== 'boolean') return null
   let gameId: string | null = null
   if (v.gameId !== null && v.gameId !== undefined) {
     if (typeof v.gameId !== 'string' || v.gameId.length === 0 || v.gameId.length > 300) return null
     gameId = v.gameId
   }
   if (scope === 'one' && gameId === null) return null
-  return { what, scope, gameId: scope === 'one' ? gameId : null, switchOff }
+  return {
+    what,
+    scope,
+    gameId: scope === 'one' ? gameId : null,
+    switchOff,
+    allFail: scope === 'all' && v.allFail === true
+  }
 }
 
-/** The games on the card, by title, for the picker. Only reads. */
+/** The games on the card by title, for the picker. Only reads. */
 export async function listGameChoices(drive: Drive): Promise<GameChoice[] | null> {
   if (!checkDrive(drive).ok) return null
   const { games } = await readLibrary(drive)
@@ -155,17 +184,23 @@ export async function listGameChoices(drive: Drive): Promise<GameChoice[] | null
     .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id))
 }
 
-/** Looks at the card and says what it can see. Only reads. */
+function throwIfStopped(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) throw new CheckStopped()
+}
+
+/** Looks at the card and says what it can see. Only reads. Stops with CheckStopped when the signal is aborted. */
 export async function checkSaves(
   drive: Drive,
   choices: SaveChoices,
   probe: CardProbe = LIVE_PROBE,
-  now: number = Date.now()
+  now: number = Date.now(),
+  signal?: AbortSignal
 ): Promise<CheckOutcome> {
   const safety = checkDrive(drive)
   if (!safety.ok) return { status: 'refused', reason: safety.reason }
 
   const library = await readLibrary(drive)
+  throwIfStopped(signal)
   const chosen = choices.gameId === null ? null : (library.games.find((g) => g.id === choices.gameId) ?? null)
   if (choices.scope === 'one' && !chosen) return { status: 'unknown-game' }
 
@@ -212,24 +247,19 @@ export async function checkSaves(
     }
     for (const entry of top) {
       if (entry.name.startsWith('.') || entry.isSymbolicLink() || !entry.isDirectory()) continue
-      await walkFolder(join(partition.mountPath, entry.name), entry.name, 1, found, unreadable)
+      await walkFolder(join(partition.mountPath, entry.name), entry.name, 1, found, unreadable, signal)
     }
   }
   if (unreadable.length > 0) findings.push(unreadableFinding(unreadable))
 
-  // Match each save to a game in the same console folder: the save's name starts with the game's name.
-  const gamesByFolder = new Map<string, { game: Game; stem: string }[]>()
-  for (const game of library.games) {
-    const list = gamesByFolder.get(game.consoleFolder) ?? []
-    list.push({ game, stem: stripExtension(game.fileName).toLowerCase() })
-    gamesByFolder.set(game.consoleFolder, list)
+  // Each save is matched to a game in the same console folder, using the game's name.
+  const index = buildIndex(library.games)
+  const rows: SaveRow[] = []
+  for (const save of found) {
+    throwIfStopped(signal)
+    const game = matchSave(save.lname, index.get(save.folder))
+    rows.push({ ...save, gameId: game?.id ?? null, title: game?.title ?? null })
   }
-  const rows: SaveRow[] = found.map((save) => {
-    const matched = (gamesByFolder.get(save.folder) ?? [])
-      .filter((g) => save.lname.startsWith(g.stem + '.') || save.lname.startsWith(g.stem + '_'))
-      .sort((a, b) => b.stem.length - a.stem.length)[0]
-    return { ...save, gameId: matched?.game.id ?? null, title: matched?.game.title ?? null, stemOfGame: matched?.stem ?? null }
-  })
 
   const wanted = (row: SaveRow) =>
     choices.what === 'in-game' ? row.kind === 'in-game' : choices.what === 'save-state' ? row.kind === 'save-state' : true
@@ -237,34 +267,24 @@ export async function checkSaves(
   const forChosen = chosen ? considered.filter((r) => r.gameId === chosen.id) : []
   // With one game picked, save-level checks look only at that game. Card-level checks above look at everything.
   const scoped = choices.scope === 'one' ? forChosen : considered
+  const allScope = choices.scope === 'all'
 
-  // Empty saves: always strong, because a save with nothing in it holds no progress.
+  // Empty saves. Strong for the game picked, or when the person says every game fails. Otherwise a hint.
   const empties = scoped.filter((r) => r.bytes === 0)
-  if (empties.length > 0) findings.push(emptySaveFinding(empties, chosen))
+  if (empties.length > 0) findings.push(emptySaveFinding(empties, chosen, choices.scope === 'one' || choices.allFail))
 
   // Game files with nothing in them. Strong only for the game the person picked.
   const zeroGames = library.games.filter((g) => g.bytes === 0)
   if (chosen && chosen.bytes === 0) findings.push(zeroGameFinding(chosen, true))
-  else if (choices.scope === 'all' && zeroGames.length > 0) findings.push(zeroGameFinding(zeroGames, false))
+  else if (allScope && zeroGames.length > 0) findings.push(zeroGameFinding(zeroGames, false))
 
-  // Two in-game saves for one game, in different folders or under different names. Numbered save states are
-  // normal and are not counted.
-  const byGame = new Map<string, SaveRow[]>()
-  for (const row of considered) {
-    if (!row.gameId || row.kind !== 'in-game') continue
-    const list = byGame.get(row.gameId) ?? []
-    list.push(row)
-    byGame.set(row.gameId, list)
-  }
-  const twoSaves: { game: string; gameId: string; files: SaveRow[] }[] = []
-  for (const [gameId, list] of byGame) {
-    if (list.length >= 2) twoSaves.push({ game: list[0]!.title ?? gameId, gameId, files: list })
-  }
-  const twoForChosen = twoSaves.filter((t) => chosen && t.gameId === chosen.id)
-  for (const item of twoForChosen) findings.push(twoSavesFinding(item, true))
-  if (choices.scope === 'all' && twoSaves.length > twoForChosen.length) {
-    findings.push(twoSavesFinding(twoSaves.length - twoForChosen.length))
-  }
+  // Two saves that could hold the same progress: the same name in two folders, or a .srm beside a .sav.
+  // Other pairs (a .srm with a .rtc clock file, N64 memory types, PlayStation memory cards) are normal and are not reported.
+  const sameProgress = sameProgressPairs(considered)
+  const pairsForChosen = sameProgress.filter((p) => chosen && p.gameId === chosen.id)
+  for (const pair of pairsForChosen) findings.push(sameProgressFinding(pair))
+  const pairsOthers = sameProgress.length - pairsForChosen.length
+  if (allScope && pairsOthers > 0) findings.push(sameProgressCount(pairsOthers))
 
   // Odd sizes and strange dates. Hints only.
   const odd = scoped.filter((r) => r.bytes > 0 && r.kind === 'in-game' && isBattery(r.lname) && !isPowerOfTwo(r.bytes))
@@ -274,27 +294,38 @@ export async function checkSaves(
 
   // Saves with no game of the same name. Some are close to a game's name, so that game may have been renamed.
   const close: { save: SaveRow; game: Game }[] = []
-  const farOrphans: SaveRow[] = []
-  if (choices.scope === 'all' || chosen) {
+  const far: SaveRow[] = []
+  if (allScope || chosen) {
+    const chosenEntry = chosen ? entryFor(index, chosen) : null
     for (const orphan of considered.filter((r) => r.gameId === null)) {
-      const candidates = (gamesByFolder.get(orphan.folder) ?? []).map((g) => g.game)
-      const match = candidates.find((g) => namesAreClose(orphan.name, g.fileName))
-      if (match) close.push({ save: orphan, game: match })
-      else farOrphans.push(orphan)
+      throwIfStopped(signal)
+      const words = wordsOf(stripExtension(orphan.name))
+      let game: Game | null = null
+      if (words && allScope) game = findCloseIn(index.get(orphan.folder), words)
+      else if (words && chosenEntry && chosenEntry.game.consoleFolder === orphan.folder && isClose(words, chosenEntry)) game = chosen
+      if (game) close.push({ save: orphan, game })
+      else far.push(orphan)
     }
   }
   const closeForChosen = close.filter((c) => chosen && c.game.id === chosen.id)
   for (const c of closeForChosen) findings.push(renamedForGame(c.save, c.game))
   const closeOthers = close.filter((c) => !(chosen && c.game.id === chosen.id))
-  if (choices.scope === 'all' && closeOthers.length > 0) findings.push(renamedAll(closeOthers))
-  if (choices.scope === 'all' && farOrphans.length > 0) findings.push(orphanFinding(farOrphans))
+  if (allScope && closeOthers.length > 0) findings.push(renamedAll(closeOthers))
+  if (allScope && far.length > 0) findings.push(orphanFinding(far))
 
   // The chosen game with no save of the kind asked about.
   if (chosen && forChosen.length === 0) findings.push(noSaveFinding(chosen, choices.what))
 
   const strong = findings.filter((f) => f.tone === 'strong').length
+  const possible = findings.filter((f) => f.tone === 'possible').length
   const verdict: Verdict =
-    findings.length === 0 ? 'no-problem' : strong === 1 ? 'likely-cause' : strong >= 2 ? 'several-causes' : 'cannot-tell'
+    findings.length === 0
+      ? 'no-problem'
+      : strong === 1 && possible === 0
+        ? 'likely-cause'
+        : strong + possible >= 2
+          ? 'several-causes'
+          : 'cannot-tell'
 
   const shownSaves = (chosen ? forChosen : considered.filter((r) => isFlagged(r, now))).slice(0, SAVES_SHOWN)
   const saveCount = found.length
@@ -332,11 +363,18 @@ interface FoundSave {
 interface SaveRow extends FoundSave {
   gameId: string | null
   title: string | null
-  stemOfGame: string | null
 }
 
 /** Only save-like files are measured. Symbolic links, dot-names and pictures are skipped. Unreadable folders are noted. */
-async function walkFolder(abs: string, rel: string, depth: number, out: FoundSave[], unreadable: string[]): Promise<void> {
+async function walkFolder(
+  abs: string,
+  rel: string,
+  depth: number,
+  out: FoundSave[],
+  unreadable: string[],
+  signal: AbortSignal | undefined
+): Promise<void> {
+  throwIfStopped(signal)
   let entries
   try {
     entries = await readdir(abs, { withFileTypes: true })
@@ -349,7 +387,7 @@ async function walkFolder(abs: string, rel: string, depth: number, out: FoundSav
     if (entry.name.startsWith('.') || entry.isSymbolicLink()) continue
     const childRel = `${rel}/${entry.name}`
     if (entry.isDirectory()) {
-      if (depth < MAX_WALK_DEPTH) await walkFolder(join(abs, entry.name), childRel, depth + 1, out, unreadable)
+      if (depth < MAX_WALK_DEPTH) await walkFolder(join(abs, entry.name), childRel, depth + 1, out, unreadable, signal)
       continue
     }
     if (!entry.isFile()) continue
@@ -397,6 +435,143 @@ function unescapeMount(text: string): string {
   return text.replace(/\\([0-7]{3})/g, (_, octal: string) => String.fromCharCode(parseInt(octal, 8)))
 }
 
+// ---- Matching saves to games ----
+
+interface GameEntry {
+  game: Game
+  wordSet: Set<string>
+  words: string[]
+}
+
+interface FolderIndex {
+  /** Game file name without its extension, lower case, to the games with that name. */
+  byStem: Map<string, Game[]>
+  /** Each game's words joined, to the games with exactly those words. */
+  byKey: Map<string, GameEntry[]>
+  /** Each word, to the games that have it. */
+  byWord: Map<string, GameEntry[]>
+  entries: GameEntry[]
+}
+
+/** Builds the lookup tables once per card. Each game's words are worked out here, not per save. */
+function buildIndex(games: Game[]): Map<string, FolderIndex> {
+  const out = new Map<string, FolderIndex>()
+  for (const game of games) {
+    let index = out.get(game.consoleFolder)
+    if (!index) {
+      index = { byStem: new Map(), byKey: new Map(), byWord: new Map(), entries: [] }
+      out.set(game.consoleFolder, index)
+    }
+    const stem = stripExtension(game.fileName).toLowerCase()
+    pushTo(index.byStem, stem, game)
+    const words = wordsOf(stripExtension(game.fileName))
+    if (!words) continue
+    const entry: GameEntry = { game, words, wordSet: new Set(words) }
+    index.entries.push(entry)
+    pushTo(index.byKey, words.join(' '), entry)
+    for (const word of entry.wordSet) pushTo(index.byWord, word, entry)
+  }
+  return out
+}
+
+function pushTo<T>(map: Map<string, T[]>, key: string, value: T): void {
+  const list = map.get(key)
+  if (list) list.push(value)
+  else map.set(key, [value])
+}
+
+function entryFor(index: Map<string, FolderIndex>, game: Game): GameEntry | null {
+  return index.get(game.consoleFolder)?.entries.find((e) => e.game.id === game.id) ?? null
+}
+
+/**
+ * The game a save belongs to: the save's name cut at each "." or "_", longest first, looked up by name.
+ * "Game (USA).srm" and "Game (USA)_1.mcd" both reach "game (usa)". Each step is one lookup, so this is quick.
+ */
+function matchSave(lname: string, index: FolderIndex | undefined): Game | null {
+  if (!index) return null
+  for (let i = lname.length - 1; i > 0; i--) {
+    const c = lname[i]
+    if (c !== '.' && c !== '_') continue
+    const hit = index.byStem.get(lname.slice(0, i))
+    if (hit) return hit[0]!
+  }
+  return null
+}
+
+function isClose(saveWords: string[], entry: GameEntry): boolean {
+  const save = new Set(saveWords)
+  if (save.size === entry.wordSet.size && [...save].every((w) => entry.wordSet.has(w))) return true
+  let shared = 0
+  for (const w of save) if (entry.wordSet.has(w)) shared++
+  const union = save.size + entry.wordSet.size - shared
+  return shared >= CLOSE_MIN_SHARED && union > 0 && shared / union >= CLOSE_MIN_SHARE
+}
+
+/** The closest game in a folder. Only the words that are not too common are used to find candidates. */
+function findCloseIn(index: FolderIndex | undefined, saveWords: string[]): Game | null {
+  if (!index) return null
+  const exact = index.byKey.get(saveWords.join(' '))
+  if (exact?.length) return exact[0]!.game
+  const candidates = new Map<GameEntry, number>()
+  for (const word of new Set(saveWords)) {
+    const posting = index.byWord.get(word)
+    if (!posting || posting.length > COMMON_WORD_LIMIT) continue
+    for (const entry of posting) candidates.set(entry, (candidates.get(entry) ?? 0) + 1)
+  }
+  for (const [entry] of candidates) if (isClose(saveWords, entry)) return entry.game
+  return null
+}
+
+/** Pairs of in-game saves for one game that could hold the same progress. */
+function sameProgressPairs(rows: SaveRow[]): { gameId: string; title: string | null; files: [SaveRow, SaveRow] }[] {
+  const byGame = new Map<string, SaveRow[]>()
+  for (const row of rows) {
+    if (!row.gameId || row.kind !== 'in-game') continue
+    pushTo(byGame, row.gameId, row)
+  }
+  const out: { gameId: string; title: string | null; files: [SaveRow, SaveRow] }[] = []
+  for (const [gameId, list] of byGame) {
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        const a = list[i]!
+        const b = list[j]!
+        if (sameProgress(a, b)) out.push({ gameId, title: a.title, files: [a, b] })
+      }
+    }
+  }
+  return out
+}
+
+function sameProgress(a: SaveRow, b: SaveRow): boolean {
+  if (a.rel === b.rel) return false
+  if (a.lname === b.lname) return true
+  const srmSav = new Set(['.srm', '.sav'])
+  return stemOf(a.lname) === stemOf(b.lname) && srmSav.has(extOf(a.lname)) && srmSav.has(extOf(b.lname)) && extOf(a.lname) !== extOf(b.lname)
+}
+
+function stemOf(lname: string): string {
+  const dot = lname.lastIndexOf('.')
+  return dot > 0 ? lname.slice(0, dot) : lname
+}
+
+function extOf(lname: string): string {
+  const dot = lname.lastIndexOf('.')
+  return dot > 0 ? lname.slice(dot) : ''
+}
+
+/** Lower-case words with brackets and punctuation removed, or null when none are left. */
+function wordsOf(text: string): string[] | null {
+  const words = text
+    .toLowerCase()
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .split(' ')
+    .filter(Boolean)
+  return words.length > 0 ? words : null
+}
+
 // ---- Judging what was found ----
 
 function isBattery(lname: string): boolean {
@@ -417,30 +592,6 @@ function isFlagged(row: SaveRow, now: number): boolean {
   return row.bytes === 0 || (row.bytes > 0 && row.kind === 'in-game' && isBattery(row.lname) && !isPowerOfTwo(row.bytes)) || datedOf(row.mtimeMs, now) !== null
 }
 
-/** File names are compared with brackets and punctuation removed. Close means the same words, or most words in common. */
-function namesAreClose(saveFile: string, gameFile: string): boolean {
-  const save = wordsOf(stripExtension(saveFile))
-  const game = wordsOf(stripExtension(gameFile))
-  if (!save || !game) return false
-  if (save.join(' ') === game.join(' ')) return true
-  const a = new Set(save)
-  const b = new Set(game)
-  const shared = [...a].filter((w) => b.has(w)).length
-  const union = new Set([...a, ...b]).size
-  return union > 0 && shared / union >= 0.6 && shared >= 2
-}
-
-function wordsOf(text: string): string[] | null {
-  const words = text
-    .toLowerCase()
-    .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim()
-    .split(' ')
-    .filter(Boolean)
-  return words.length > 0 ? words : null
-}
-
 function listNames(names: string[]): string {
   const shown = names.slice(0, NAMES_SHOWN).join(', ')
   return names.length > NAMES_SHOWN ? `${shown} and ${names.length - NAMES_SHOWN} more` : shown
@@ -459,17 +610,14 @@ function toListItem(now: number): (row: SaveRow) => SaveListItem {
   })
 }
 
-function megabytes(bytes: number): string {
-  return `${Math.max(0, Math.round(bytes / MB)).toLocaleString()} MB`
-}
-
 function fullFinding(bytes: number): SaveFinding {
   return {
     id: 'full',
     tone: 'strong',
     title: 'The card is full',
-    detail: `Only ${megabytes(bytes)} is free. A save can't be written when there is no room, so new progress can be lost.`,
-    next: 'Move or set aside games you don\'t play in the Games tab. Make a backup in the Backup tab first. Every move can be undone from the History tab.'
+    detail: "A save can't be written when there is no room, so new progress can be lost.",
+    next: "Move or set aside games you don't play in the Games tab. Make a backup in the Backup tab first. Every move can be undone from the History tab.",
+    bytes
   }
 }
 
@@ -478,8 +626,9 @@ function lowFinding(bytes: number): SaveFinding {
     id: 'low-space',
     tone: 'hint',
     title: 'The card is nearly full',
-    detail: `${megabytes(bytes)} is free. That is enough for most saves, but a large save state needs room too.`,
-    next: 'Keep an eye on free space. Look at the Games tab to see what takes up room.'
+    detail: 'That is enough for most saves, but a large save state needs room too.',
+    next: 'Keep an eye on free space. Look at the Games tab to see what takes up room.',
+    bytes
   }
 }
 
@@ -504,17 +653,17 @@ function unreadableFinding(folders: string[]): SaveFinding {
   }
 }
 
-function emptySaveFinding(empties: SaveRow[], chosen: Game | null): SaveFinding {
+function emptySaveFinding(empties: SaveRow[], chosen: Game | null, strong: boolean): SaveFinding {
   const names = empties.map((r) => r.title ?? r.name)
   const forChosen = chosen && empties.some((r) => r.gameId === chosen.id)
   return {
     id: 'empty-save',
-    tone: 'strong',
+    tone: strong ? 'strong' : 'hint',
     title: empties.length === 1 ? `The save for ${names[0]} is empty` : `${empties.length} save files are empty`,
     detail: forChosen
       ? `The save file for ${chosen!.title} holds no data, so there is no saved progress in it to load.`
       : `These save files hold no data: ${listNames(names)}.`,
-    next: 'Don\'t delete the empty file. Look for an older copy of the save in the Backup tab first.'
+    next: "Don't delete the empty file. Look for an older copy of the save in the Backup tab first."
   }
 }
 
@@ -526,30 +675,31 @@ function zeroGameFinding(games: Game | Game[], chosen: boolean): SaveFinding {
     title: chosen ? `The game file for ${list[0]!.title} is empty` : `${list.length} game files are empty`,
     detail: chosen
       ? 'The game file is 0 bytes, so the game probably won\'t start, and then no progress can be saved.'
-      : `These game files are 0 bytes, so they can\'t start: ${listNames(list.map((g) => g.title))}.`,
-    next: 'Check the game in the Games tab. Copy it again from a good source, and keep the old file until the new one works.'
+      : `These game files are 0 bytes, so they can't start: ${listNames(list.map((g) => g.title))}.`,
+    next: 'Check the game in the Games tab. Copy it again from your own copy, and keep the old file until the new one works.'
   }
 }
 
-function twoSavesFinding(item: { game: string; files: SaveRow[] }, chosen: boolean): SaveFinding
-function twoSavesFinding(count: number): SaveFinding
-function twoSavesFinding(item: { game: string; files: SaveRow[] } | number, chosen = false): SaveFinding {
-  if (typeof item === 'number') {
-    return {
-      id: 'two-saves',
-      tone: 'hint',
-      title: `${item} ${item === 1 ? 'game has' : 'games have'} two save files`,
-      detail: 'The game may read one file and write to the other, so the newest progress can look lost.',
-      next: 'Pick one of these games in the check to see both of its files and their dates.'
-    }
-  }
-  const where = item.files.map((r) => `${r.rel} (${megabytes(r.bytes)})`).join('; ')
+function sameProgressFinding(pair: { title: string | null; files: [SaveRow, SaveRow] }): SaveFinding {
+  const [a, b] = pair.files
+  const same = a.lname === b.lname
+  const where = same ? `The same file name is in two folders: ${a.rel} and ${b.rel}.` : `A .srm and a .sav sit side by side: ${a.rel} and ${b.rel}.`
   return {
-    id: 'two-saves',
-    tone: chosen ? 'strong' : 'hint',
-    title: `${item.game} has two save files`,
-    detail: `Both are in-game saves: ${where}. The game may read one and write to the other, so the newest progress can look lost. The card can't show which one holds the latest progress.`,
+    id: 'same-progress',
+    tone: 'possible',
+    title: `${pair.title ?? 'A game'} has two save files that may hold the same progress`,
+    detail: `${where} The game may read one and write to the other, so the newest progress can look lost. The card can't show which one holds the latest progress.`,
     next: 'Keep both. Compare their dates in the list below, and make a backup in the Backup tab before you move or delete either.'
+  }
+}
+
+function sameProgressCount(count: number): SaveFinding {
+  return {
+    id: 'same-progress',
+    tone: 'hint',
+    title: `${count} ${count === 1 ? 'game has' : 'games have'} two save files that may hold the same progress`,
+    detail: 'The game may read one file and write to the other, so the newest progress can look lost.',
+    next: 'Pick one of these games in the check to see both of its files and their dates.'
   }
 }
 
@@ -583,7 +733,7 @@ function renamedForGame(save: SaveRow, game: Game): SaveFinding {
     tone: 'hint',
     title: `A save may belong to ${game.title}`,
     detail: `${save.name} has no game with exactly that name, but ${game.fileName} is close. The game may have been renamed, so the emulator may not find this save.`,
-    next: 'Compare the file names in the Games tab. Don\'t rename anything until you have a backup from the Backup tab.'
+    next: "Compare the file names in the Games tab. Don't rename anything until you have a backup from the Backup tab."
   }
 }
 
@@ -594,7 +744,7 @@ function renamedAll(close: { save: SaveRow; game: Game }[]): SaveFinding {
     tone: 'hint',
     title: `${close.length} ${close.length === 1 ? 'save may belong' : 'saves may belong'} to a renamed game`,
     detail: `These save names have no game with exactly that name, but a game with a close name exists: ${listNames(pairs)}.`,
-    next: 'Compare the file names in the Games tab. Don\'t rename anything until you have a backup from the Backup tab.'
+    next: "Compare the file names in the Games tab. Don't rename anything until you have a backup from the Backup tab."
   }
 }
 
@@ -603,7 +753,7 @@ function orphanFinding(rows: SaveRow[]): SaveFinding {
   return {
     id: 'orphan-saves',
     tone: 'hint',
-    title: `${rows.length} save files have no matching game`,
+    title: `${rows.length.toLocaleString()} save files have no matching game`,
     detail: `No game on this card has a name these saves start with: ${listNames(names)}. The game may be on the other card, or may have been removed.`,
     next: 'Check whether the game is on another card or was moved. The check cannot see games outside the games partition.'
   }
@@ -623,8 +773,8 @@ function noSaveFinding(game: Game, what: WhatSaved): SaveFinding {
 function cannotShow(choices: SaveChoices): string[] {
   const switchLine =
     choices.switchOff === 'menu'
-      ? 'How the handheld was switched off. You said you use the menu, which is the safe way, but this check can\'t see past switch-offs.'
-      : 'How the handheld was switched off. Pulling the power or letting the battery run out while a game is running can lose the newest save. This check can\'t see that.'
+      ? "How the handheld was switched off. You said you use the menu, which is the safe way, but this check can't see past switch-offs."
+      : "How the handheld was switched off. Pulling the power or letting the battery run out while a game is running can lose the newest save. This check can't see that."
   return [
     switchLine,
     'How the game saves. Some games save only at set points, or keep progress in their own memory rather than a file.',

@@ -10,6 +10,7 @@ import type {
   WhatSaved
 } from '../../../../core/why-no-save'
 import type { ToolResult } from '../../../../core/tool-types'
+import { formatSize } from '../../format'
 import './tool.css'
 
 type Outcome =
@@ -64,12 +65,6 @@ function when(ms: number): string {
   return WHEN.format(new Date(ms))
 }
 
-function sizeText(bytes: number): string {
-  if (bytes < 1000) return `${bytes} bytes`
-  if (bytes < 1_000_000) return `${Math.round(bytes / 1000).toLocaleString()} KB`
-  return `${(bytes / 1_000_000).toFixed(1)} MB`
-}
-
 function SaveRow({ item }: { item: SaveListItem }) {
   const flags = [
     item.empty ? 'Empty' : null,
@@ -84,24 +79,32 @@ function SaveRow({ item }: { item: SaveListItem }) {
         {flags.length > 0 && <span className="small block warn-text">{flags.join(' · ')}</span>}
       </div>
       <span className="muted small">
-        {item.kind === 'in-game' ? 'In-game save' : 'Save state'} · {sizeText(item.bytes)} · {when(item.modifiedMs)}
+        {item.kind === 'in-game' ? 'In-game save' : 'Save state'} · {formatSize(item.bytes)} · {when(item.modifiedMs)}
       </span>
     </li>
   )
+}
+
+const TONE_DOT: Record<SaveFinding['tone'], string | undefined> = { strong: 'bad', possible: 'unknown', hint: undefined }
+const TONE_TEXT: Record<SaveFinding['tone'], string> = {
+  strong: 'Strong evidence on the card.',
+  possible: 'A possible cause, not proof.',
+  hint: 'A clue, not proof.'
 }
 
 function FindingRow({ finding }: { finding: SaveFinding }) {
   return (
     <li className="finding">
       <h3 className="finding-title">
-        <span className="dot" data-tone={finding.tone === 'strong' ? 'bad' : 'unknown'} aria-hidden="true" />
+        <span className="dot" data-tone={TONE_DOT[finding.tone]} aria-hidden="true" />
         <span>{finding.title}</span>
       </h3>
+      {finding.bytes !== undefined && <p className="small">Free space: {formatSize(finding.bytes)}</p>}
       <p className="muted finding-meaning">{finding.detail}</p>
       <p className="muted small">
         <span className="accent">Next:</span> {finding.next}
       </p>
-      <p className="muted small">{finding.tone === 'strong' ? 'Strong evidence on the card.' : 'A clue, not proof.'}</p>
+      <p className="muted small">{TONE_TEXT[finding.tone]}</p>
     </li>
   )
 }
@@ -210,6 +213,7 @@ function Screen({ driveId, run, cancel, progress }: ToolScreenProps) {
   const [what, setWhat] = useState<WhatSaved>('in-game')
   const [scope, setScope] = useState<Scope>('all')
   const [switchOff, setSwitchOff] = useState<SwitchOff>('menu')
+  const [allFail, setAllFail] = useState(false)
   const [games, setGames] = useState<GameChoice[] | null>(null)
   const [query, setQuery] = useState('')
   const [gameId, setGameId] = useState('')
@@ -247,7 +251,7 @@ function Screen({ driveId, run, cancel, progress }: ToolScreenProps) {
     }
     setProblem(null)
     setBusy(true)
-    const result = await run('check', { what, scope, gameId: scope === 'one' ? gameId : null, switchOff })
+    const result = await run('check', { what, scope, gameId: scope === 'one' ? gameId : null, switchOff, allFail: scope === 'all' && allFail })
     setBusy(false)
     if (!result.ok) {
       setOutcome(null)
@@ -292,6 +296,12 @@ function Screen({ driveId, run, cancel, progress }: ToolScreenProps) {
           <input type="radio" name={`${groupName}-scope`} checked={scope === 'one'} onChange={() => setScope('one')} />
           One game
         </label>
+        {scope === 'all' && (
+          <label className="check">
+            <input type="checkbox" checked={allFail} onChange={(event) => setAllFail(event.target.checked)} />
+            Every game I try fails to save
+          </label>
+        )}
       </fieldset>
 
       {scope === 'one' && (

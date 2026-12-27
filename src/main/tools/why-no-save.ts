@@ -12,7 +12,7 @@ export const tool: MainTool = {
     async check(context, args) {
       const choices = parseChoices(args)
       if (!choices) throw new Error('Unknown choice')
-      return checkSaves(context.drive, choices)
+      return checkSaves(context.drive, choices, undefined, Date.now(), context.signal)
     }
   }
 }
