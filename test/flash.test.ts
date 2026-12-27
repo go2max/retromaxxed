@@ -197,7 +197,8 @@ describe('the switch and the lock', () => {
         return { stdout: '', stderr: '' }
       },
       execPath: '/usr/bin/node',
-      helperPath: '/x/helper.js'
+      helperPath: '/x/helper.js',
+      enabled: false
     }
     const d = card()
     const outcome = await startFlash({ target: targetOf(d), image: IMAGE, sourceCard: null, minCardBytes: MIN }, deps)
