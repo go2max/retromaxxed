@@ -531,6 +531,12 @@ describe('logText: sharing', () => {
     expect(out).not.toContain('Old: file.log')
   })
 
+  it('removes e-mail addresses inside long lines', () => {
+    const out = logText([fakeLog([`${'x'.repeat(900)} to=sam.smith+card@mail.example.com, ${'y'.repeat(900)}`])])
+    expect(out).not.toMatch(/sam|smith|example\.com/)
+    expect(out).toContain('x'.repeat(900))
+  })
+
   it('writes a heading with name, date and size for each log', () => {
     const out = logText([fakeLog(['hello'], { name: 'Halo', modified: Date.UTC(2026, 11, 27) })])
     expect(out).toContain('Halo: file.log')

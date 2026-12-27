@@ -485,7 +485,8 @@ function redact(text: string): string {
     )
     .replace(/\beyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]{5,}/g, '[removed]')
     .replace(/\b[0-9a-f]{32,}\b/gi, '[removed]')
-    .replace(/[\w.%+-]+@[\w-]+(?:\.[\w-]+)+/g, '[removed]')
+    // Starts only at the beginning of a word, so a long line isn't searched again from every letter.
+    .replace(/(?<![\w.%+-])[\w.%+-]+@[\w-]+(?:\.[\w-]+)+/g, '[removed]')
     .replace(/\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b/gi, '[removed]')
     .replace(/\b(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}\b/gi, '[removed]')
     .replace(
