@@ -75,6 +75,14 @@ describe('discInfo', () => {
 })
 
 describe('scanDiscSets', () => {
+  it('does not offer to join zipped discs, and says to extract them', async () => {
+    await put('psx/Glass (Disc 1).zip')
+    await put('psx/Glass (Disc 2).zip')
+    const { sets } = await scanDiscSets(drive)
+    expect(sets.map((s) => [s.state, s.content])).toEqual([['check', null]])
+    expect(sets[0]!.note).toContain('extract them first')
+  })
+
   it('groups a two-disc PS1 cue set and lists the cue sheets, not the track files', async () => {
     await put('psx/Glass (Disc 1).cue', 'FILE "Glass (Disc 1) (Track 1).bin" BINARY\nTRACK 01 MODE2/2352\n')
     await put('psx/Glass (Disc 1) (Track 1).bin', 'track one')

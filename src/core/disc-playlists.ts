@@ -24,6 +24,7 @@ const MAX_TITLE = 200
 /** Disc number tags such as "(Disc 1)", "[Disk 2]" or "(CD 3)". Only the first one counts. */
 const DISC_TAG = /[([]\s*(?:disc|disk|cd)\s*(\d{1,2})\s*[)\]]/i
 const SHEET_EXT = new Set(['.cue', '.gdi'])
+const ZIPPED = new Set(['.zip', '.7z'])
 
 export type SetState = 'ready' | 'already' | 'missing' | 'other-exists' | 'check'
 
@@ -203,6 +204,7 @@ function decide(
   const kinds = [...new Set(members.map((m) => m.file.ext))]
   if (kinds.length > 1) return check(`The discs are different kinds of file (${kinds.join(', ')}). Not chosen.`)
   if (numbers.length === 1 && numbers[0] === 1) return null
+  if (ZIPPED.has(kinds[0]!)) return check('The discs are zipped. Emulators usually can\'t open those from a playlist, so extract them first. Not chosen.')
   const gap = numbers.findIndex((n, i) => n !== i + 1)
   if (gap !== -1 || numbers.length < 2) return check(`Disc ${gap === -1 ? 1 : gap + 1} is missing. No playlist is made.`)
   if (sameGameInOtherFolders) return check('The same game has discs in more than one folder. Not chosen.')
