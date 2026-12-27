@@ -403,6 +403,15 @@ function listingProblem(entries: ListedEntry[], options: CheckOptions): CheckFai
   return null
 }
 
+/**
+ * A 7za that can be run, for other features (such as unpacking archives). When npm dropped the execute bit it is
+ * copied into a private folder inside `workFolder`, as checkImage does. Call dispose() when finished.
+ * Throws ToolUnavailableError when there is none that can be run.
+ */
+export async function openSevenZip(workFolder: string): Promise<{ path: string; dispose: () => Promise<void> }> {
+  return prepareTool({}, workFolder)
+}
+
 /* ---------- Running 7za ---------- */
 
 interface RunResult {

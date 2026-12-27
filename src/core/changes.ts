@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto'
-import type { Stats } from 'node:fs'
+import { createReadStream, type Stats } from 'node:fs'
 import { mkdir, open, readdir, readFile, rename, rmdir, unlink, lstat } from 'node:fs/promises'
 import { join } from 'node:path'
+import { crc32 } from 'node:zlib'
 import rawBios from '../../data/bios.json'
 import { consoleInfo, consoleName } from './consoles'
 import { listGamesIn, type ListedFile } from './listing'
@@ -63,7 +64,7 @@ interface StoredRecord {
   created: string
   state: 'running' | 'done' | 'undone'
   steps: MoveStep[]
-  kind?: 'move' | 'edit' | 'add'
+  kind?: 'move' | 'edit' | 'add' | 'unpack'
   edits?: EditStep[]
   /** "add" records: small text files this change created. Undo removes each one that is still unchanged. */
   added?: AddedFile[]
@@ -466,6 +467,8 @@ export async function planFiles(drive: Drive, paths: string[], reason: string): 
 const MAX_NEW_TEXT_BYTES = 64 * 1024
 /** Most files one change may add. */
 const MAX_NEW_FILES = 50
+/** Most files one unpack may write. Archives with more entries are refused before anything is written. */
+export const MAX_UNPACK_FILES = 1000
 /** The only kinds of file applyNewFiles writes. */
 const NEW_TEXT = /\.(txt|md)$/i
 
@@ -638,10 +641,10 @@ function parseRecord(text: string, expectedId: string): StoredRecord | null {
     if (edits === null) return null
     return { id: expectedId, title, created, state: data.state, steps: [], kind: 'edit', edits }
   }
-  if (data.kind === 'add') {
-    const added = validateAdded(data.added)
+  if (data.kind === 'add' || data.kind === 'unpack') {
+    const added = validateAdded(data.added, data.kind)
     if (added === null) return null
-    return { id: expectedId, title, created, state: data.state, steps: [], kind: 'add', added }
+    return { id: expectedId, title, created, state: data.state, steps: [], kind: data.kind, added }
   }
   if (data.kind === 'move') {
     const steps = validateMoveSteps(data.steps)
@@ -683,19 +686,22 @@ function validateEdits(id: string, raw: unknown): EditStep[] | null {
 const EDITABLE = /\.(xml|cue|gdi|m3u)$/i
 
 /** Files an "add" record created. Each must be a small text file in a place that may be written. */
-function validateAdded(raw: unknown): AddedFile[] | null {
-  if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_NEW_FILES) return null
+function validateAdded(raw: unknown, kind: 'add' | 'unpack'): AddedFile[] | null {
+  const most = kind === 'unpack' ? MAX_UNPACK_FILES : MAX_NEW_FILES
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > most) return null
   const seen = new Set<string>()
   const out: AddedFile[] = []
   for (const item of raw) {
     if (!isObject(item)) return null
     const { path, newSha, newBytes, dirs } = item
-    if (!isSafeRelative(path) || !NEW_TEXT.test(path) || fileRefusal(path) !== null) return null
+    if (!isSafeRelative(path) || fileRefusal(path) !== null) return null
+    if (kind === 'add' && !NEW_TEXT.test(path)) return null
     if (seen.has(path.toLowerCase())) return null
     seen.add(path.toLowerCase())
     if (typeof newSha !== 'string' || !SHA256.test(newSha)) return null
-    if (typeof newBytes !== 'number' || !Number.isSafeInteger(newBytes) || newBytes < 0 || newBytes > MAX_NEW_TEXT_BYTES) return null
-    if (!Array.isArray(dirs) || dirs.length > MAX_NEW_FILES) return null
+    const largest = kind === 'unpack' ? Number.MAX_SAFE_INTEGER : MAX_NEW_TEXT_BYTES
+    if (typeof newBytes !== 'number' || !Number.isSafeInteger(newBytes) || newBytes < 0 || newBytes > largest) return null
+    if (!Array.isArray(dirs) || dirs.length > most) return null
     if (!dirs.every((d) => isSafeRelative(d) && fileRefusal(d) === null)) return null
     out.push({ path, newSha, newBytes, dirs: dirs as string[] })
   }
@@ -713,7 +719,7 @@ function serialise(record: StoredRecord): string {
   if (record.kind) data.kind = record.kind
   data.steps = record.steps.map((s) => ({ from: s.from, to: s.to, bytes: s.bytes, modifiedMs: s.modifiedMs }))
   if (record.kind === 'edit') data.edits = record.edits
-  if (record.kind === 'add') data.added = record.added
+  if (isAddKind(record.kind)) data.added = record.added
   return JSON.stringify(data, null, 2) + '\n'
 }
 
@@ -724,15 +730,15 @@ function toChangeRecord(record: StoredRecord): ChangeRecord {
     id: record.id,
     title: record.title,
     created: record.created,
-    files: record.kind === 'edit' ? edits.length : record.kind === 'add' ? added.length : record.steps.length,
+    files: record.kind === 'edit' ? edits.length : isAddKind(record.kind) ? added.length : record.steps.length,
     bytes:
       record.kind === 'edit'
         ? edits.reduce((sum, e) => sum + e.newBytes, 0)
-        : record.kind === 'add'
+        : isAddKind(record.kind)
           ? added.reduce((sum, a) => sum + a.newBytes, 0)
           : record.steps.reduce((sum, s) => sum + s.bytes, 0),
     state: record.state === 'running' ? 'interrupted' : record.state,
-    ...(record.kind === 'add' ? { removes: true } : {})
+    ...(isAddKind(record.kind) ? { removes: true } : {})
   }
 }
 
@@ -1392,13 +1398,224 @@ async function runAddFiles(drive: Drive, files: NewFile[], reason: string, onPro
   return failed(failure)
 }
 
+/**
+ * One file to write from a source the caller opens. `open` yields exactly `bytes` bytes, in order, and the caller
+ * opens them one after another (never two at once). `crc32` is the file's CRC-32, checked on the card copy.
+ */
+export interface StreamedFile {
+  path: string
+  bytes: number
+  crc32: number
+  open(): Promise<AsyncIterable<Uint8Array>>
+}
+
+/** Most bytes read in one go when a file is hashed or checked, so a large file never sits in memory. */
+const HASH_CHUNK = 1024 * 1024
+
+/**
+ * Writes files too large to hold in memory (such as an unpacked disc image) as one change. Each file is written
+ * through a temporary name, read back and checked against its size, CRC-32 and SHA-256, then renamed into place.
+ * Refused if any file already exists. An error or cancel removes every file this change wrote, and any temporary
+ * file. `onProgress` counts bytes. Undo works like the small-file add: a file is removed only while unchanged.
+ * Needs exactly one games partition.
+ */
+export async function applyStreamedFiles(
+  drive: Drive,
+  files: StreamedFile[],
+  reason: string,
+  onProgress: OnProgress = () => {},
+  signal?: AbortSignal
+): Promise<ApplyOutcome> {
+  if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
+  return exclusive(() => runStreamedFiles(drive, files, reason, onProgress, signal), { status: 'failed', reason: 'other' })
+}
+
+function isAddKind(kind: StoredRecord['kind']): boolean {
+  return kind === 'add' || kind === 'unpack'
+}
+
+/** SHA-256 of a file, read in pieces. */
+async function sha256OfFile(abs: string): Promise<string> {
+  const hash = createHash('sha256')
+  for await (const chunk of createReadStream(abs, { highWaterMark: HASH_CHUNK })) hash.update(chunk)
+  return hash.digest('hex')
+}
+
+async function runStreamedFiles(
+  drive: Drive,
+  files: StreamedFile[],
+  reason: string,
+  onProgress: OnProgress,
+  signal: AbortSignal | undefined
+): Promise<ApplyOutcome> {
+  const failed = (reason: ChangeFailure): ApplyOutcome => ({ status: 'failed', reason })
+  const title = titleText(reason)
+  if (title === null || !Array.isArray(files) || files.length === 0 || files.length > MAX_UNPACK_FILES) return failed('other')
+  const partitions = gamesPartitions(drive)
+  if (partitions.length !== 1 || !partitions[0]!.mountPath) return failed('other')
+  const root = partitions[0]!.mountPath!
+
+  const seen = new Set<string>()
+  let totalBytes = 0
+  for (const f of files) {
+    if (!isObject(f) || typeof f.path !== 'string' || typeof f.open !== 'function') return failed('other')
+    if (!isSafeRelative(f.path) || fileRefusal(f.path) !== null) return failed('other')
+    if (seen.has(f.path.toLowerCase())) return failed('other')
+    seen.add(f.path.toLowerCase())
+    if (!Number.isSafeInteger(f.bytes) || f.bytes < 0) return failed('other')
+    if (!Number.isSafeInteger(f.crc32) || f.crc32 < 0 || f.crc32 > 0xffffffff) return failed('other')
+    totalBytes += f.bytes
+  }
+  if (!Number.isSafeInteger(totalBytes)) return failed('other')
+
+  const id = newChangeId()
+  const createdAt = new Date().toISOString()
+  const created: string[] = []
+  const added: AddedFile[] = []
+
+  // Every file must be new before anything is written. The record starts as "running" with no files, then grows.
+  try {
+    await checkRoot(root)
+    for (const f of files) {
+      if ((await entryAt(root, f.path)) !== null) throw new Stop('changed-since-preview')
+    }
+    await writeRecord(root, { id, title, created: createdAt, state: 'running', steps: [], kind: 'unpack', added }, created)
+  } catch (error) {
+    await removeCreated(root, created)
+    return failed(await failureOf(error, root))
+  }
+
+  let done = 0
+  let failure: ChangeFailure | null = null
+  for (const f of files) {
+    try {
+      if (signal?.aborted) throw new Stop('other')
+      await checkRoot(root)
+      const dirs = await missingFolders(root, f.path)
+      await ensureDirs(root, f.path.split('/').slice(0, -1), created)
+      const source = await f.open()
+      const sha = await writeStreamedAtomic(root, f.path, source, f, signal, (n) => onProgress({ done: done + n, total: totalBytes }))
+      added.push({ path: f.path, newSha: sha, newBytes: f.bytes, dirs })
+      done += f.bytes
+      onProgress({ done, total: totalBytes })
+      await writeRecord(root, { id, title, created: createdAt, state: 'running', steps: [], kind: 'unpack', added }, created)
+    } catch (error) {
+      failure = signal?.aborted ? 'other' : await failureOf(error, root)
+      break
+    }
+  }
+
+  if (failure === null) {
+    try {
+      await writeRecord(root, { id, title, created: createdAt, state: 'done', steps: [], kind: 'unpack', added }, created)
+      return { status: 'done', changeId: id, files: added.length }
+    } catch (error) {
+      return { status: 'interrupted', changeId: id, reason: await failureOf(error, root) }
+    }
+  }
+
+  // Take back every file this change wrote, newest first. A file that no longer matches what was written is left alone.
+  let allBack = true
+  for (const step of [...added].reverse()) {
+    try {
+      if (!(await removeAdded(root, step))) allBack = false
+    } catch {
+      allBack = false
+    }
+  }
+  if (!allBack) return { status: 'interrupted', changeId: id, reason: failure }
+  try {
+    await unlink(absOf(root, `${STUDIO}/history/${id}.json`))
+  } catch (error) {
+    if (code(error) !== 'ENOENT') return { status: 'interrupted', changeId: id, reason: failure }
+  }
+  await removeCreated(root, created)
+  return failed(failure)
+}
+
+/** The folders above a path that don't exist yet, parents first. */
+async function missingFolders(root: string, rel: string): Promise<string[]> {
+  const missing: string[] = []
+  let current = ''
+  let gone = false
+  for (const part of rel.split('/').slice(0, -1)) {
+    current = current ? `${current}/${part}` : part
+    if (gone) {
+      missing.push(current)
+      continue
+    }
+    const info = await lstatOrNull(absOf(root, current))
+    if (info === null) {
+      gone = true
+      missing.push(current)
+    } else if (info.isSymbolicLink() || !info.isDirectory()) {
+      throw new Stop('other')
+    }
+  }
+  return missing
+}
+
+/**
+ * Writes one streamed file through a temporary name in the same folder. Stops at the declared size, then reads the
+ * temporary file back and checks its CRC-32 and size before renaming it into place. Returns the SHA-256 written.
+ */
+async function writeStreamedAtomic(
+  root: string,
+  rel: string,
+  source: AsyncIterable<Uint8Array>,
+  expect: { bytes: number; crc32: number },
+  signal: AbortSignal | undefined,
+  onBytes: (n: number) => void
+): Promise<string> {
+  const abs = absOf(root, rel)
+  const dir = join(abs, '..')
+  const temp = join(dir, `.${baseName(rel)}.${randomBytes(4).toString('hex')}.tmp`)
+  let handle: Awaited<ReturnType<typeof open>> | null = null
+  try {
+    handle = await open(temp, 'wx')
+    const hash = createHash('sha256')
+    let written = 0
+    for await (const chunk of source) {
+      if (signal?.aborted) throw new Stop('other')
+      written += chunk.byteLength
+      if (written > expect.bytes) throw new Stop('other')
+      hash.update(chunk)
+      await handle.write(chunk)
+      onBytes(chunk.byteLength)
+    }
+    if (written !== expect.bytes) throw new Stop('other')
+    await handle.sync()
+    await handle.close()
+    handle = null
+    const sha = hash.digest('hex')
+
+    // Read the temporary copy back: its CRC-32 and SHA-256 must match what was read from the archive.
+    let back = 0
+    let backSize = 0
+    for await (const chunk of createReadStream(temp, { highWaterMark: HASH_CHUNK })) {
+      back = crc32(chunk, back)
+      backSize += chunk.byteLength
+    }
+    if (backSize !== expect.bytes || back !== expect.crc32 || (await sha256OfFile(temp)) !== sha) throw new Stop('other')
+
+    if ((await lstatOrNull(abs)) !== null) throw new Stop('changed-since-preview')
+    await rename(temp, abs)
+    await fsyncFolder(dir)
+    return sha
+  } catch (error) {
+    if (handle !== null) await handle.close().catch(() => {})
+    await unlink(temp).catch(() => {})
+    throw error
+  }
+}
+
 /** Removes one file this change wrote, if it is still exactly what was written. Returns false if it was left alone. */
 async function removeAdded(root: string, step: AddedFile): Promise<boolean> {
   await checkRoot(root)
   const now = await entryAt(root, step.path)
   if (now !== null) {
     if (!now.isFile()) return false
-    if (sha256Of(await readFile(absOf(root, step.path))) !== step.newSha) return false
+    if ((await sha256OfFile(absOf(root, step.path))) !== step.newSha) return false
     await unlink(absOf(root, step.path))
   }
   await removeCreated(root, step.dirs)
@@ -1414,7 +1631,7 @@ async function undoAdded(root: string, step: AddedFile): Promise<string | null> 
     return null
   }
   if (!now.isFile()) return 'This file has changed since it was added, so it was left alone.'
-  if (sha256Of(await readFile(absOf(root, step.path))) !== step.newSha) {
+  if ((await sha256OfFile(absOf(root, step.path))) !== step.newSha) {
     return 'This file has changed since it was added, so it was left alone.'
   }
   await unlink(absOf(root, step.path))
@@ -1425,8 +1642,9 @@ async function undoAdded(root: string, step: AddedFile): Promise<string | null> 
 async function runUndoAdded(root: string, record: StoredRecord, onProgress: OnProgress): Promise<UndoOutcome> {
   const added = record.added ?? []
   const left: { path: string; reason: string }[] = []
-  for (let i = 0; i < added.length; i++) {
-    const step = added[i]!
+  // Newest first, so a folder that several files share is empty by the time its first file's turn comes to remove it.
+  for (let n = 0; n < added.length; n++) {
+    const step = added[added.length - 1 - n]!
     try {
       const reason = await undoAdded(root, step)
       if (reason !== null) left.push({ path: step.path, reason })
@@ -1434,7 +1652,7 @@ async function runUndoAdded(root: string, record: StoredRecord, onProgress: OnPr
       if (!(await rootPresent(root))) return { status: 'failed', reason: 'card-removed' }
       left.push({ path: step.path, reason: MOVE_FAILED })
     }
-    onProgress({ done: i + 1, total: added.length })
+    onProgress({ done: n + 1, total: added.length })
   }
   if (left.length > 0) return { status: 'partial', files: added.length - left.length, left }
   try {
@@ -1481,7 +1699,7 @@ async function runUndo(drive: Drive, id: string, onProgress: OnProgress): Promis
   const { root, record } = found
   if (record.state === 'undone') return { status: 'done', files: 0 }
   if (record.kind === 'edit') return runUndoEdits(root, record, onProgress)
-  if (record.kind === 'add') return runUndoAdded(root, record, onProgress)
+  if (isAddKind(record.kind)) return runUndoAdded(root, record, onProgress)
 
   const total = record.steps.length
   const left: { path: string; reason: string }[] = []
