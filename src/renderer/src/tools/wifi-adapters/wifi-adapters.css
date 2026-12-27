@@ -1,0 +1,18 @@
+.adapter-tool { display: grid; gap: 2rem; max-width: 680px; min-width: 0; }
+.adapter-form { display: grid; gap: 0.5rem; }
+.adapter-form label { font-weight: 600; }
+.adapter-input { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.adapter-input input { flex: 1 1 240px; min-width: 0; }
+.adapter-answer { display: grid; gap: 1rem; }
+.adapter-answer p { margin: 0; }
+.adapter-rows li { display: block; }
+.adapter-row { display: grid; gap: 0.25rem; min-width: 0; }
+.adapter-row > span { min-width: 0; overflow-wrap: anywhere; }
+.adapter-url { overflow-wrap: anywhere; }
+.adapter-help { display: grid; gap: 0.5rem; }
+.adapter-help h2 { margin: 0; }
+.adapter-help .rows li { display: grid; grid-template-columns: 7rem 1fr; gap: 0.75rem; }
+.adapter-help .rows li > span { min-width: 0; }
+@media (max-width: 640px) {
+  .adapter-help .rows li { grid-template-columns: 1fr; gap: 0.125rem; }
+}
