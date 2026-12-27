@@ -1,0 +1,40 @@
+{
+  "name": "rk3326-studio",
+  "productName": "RK3326 Studio",
+  "version": "0.1.0",
+  "description": "A desktop companion for R36S, R36H, Tekko and other RK3326 retro handhelds",
+  "license": "GPL-3.0-only",
+  "author": "RK3326 Studio contributors",
+  "repository": "github:go2max/rk3326-studio",
+  "private": true,
+  "type": "module",
+  "main": "./out/main/index.js",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm test && npm run build",
+    "screenshots": "npm run build && node scripts/screenshots.mjs"
+  },
+  "dependencies": {
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "electron": "^45.8.2",
+    "electron-vite": "^6.0.0",
+    "playwright-core": "^1.63.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,103 @@
+/* The page is the grey plastic of a handheld. The verdict sits on its little green screen. */
+:root {
+  color-scheme: light dark;
+  --shell: light-dark(#dcdde3, #1d1e26);
+  --panel: light-dark(#ebecf0, #272933);
+  --edge: light-dark(#b9bbc7, #41444f);
+  --ink: light-dark(#23242e, #e6e7ee);
+  --muted: light-dark(#575a6b, #a3a6b8);
+  --button: light-dark(#8c2255, #e58ab3);
+  --button-ink: light-dark(#ffffff, #2b0b1b);
+  --lcd: light-dark(#a9b665, #8f9c4f);
+  --lcd-ink: #1c260d;
+  --alert: light-dark(#f5dfa8, #4a3b13);
+  font: 15px/1.5 system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--shell); color: var(--ink); }
+h1, h2, h3, p, ul, dl { margin: 0; }
+ul { padding: 0; list-style: none; }
+h1 { font-size: 1.05rem; }
+h3 { font-size: 1.05rem; margin-bottom: 0.25rem; }
+
+.app {
+  display: grid;
+  grid-template: auto 1fr / 200px 1fr;
+  min-height: 100vh;
+}
+.top {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1.25rem;
+  padding: 0.75rem 1.5rem;
+  border-bottom: 1px solid var(--edge);
+}
+.readonly { flex: 1; color: var(--muted); }
+.cards { padding: 1.5rem 0.75rem 1.5rem 1.5rem; }
+.cards h2 { font-size: 0.95rem; margin-bottom: 0.5rem; }
+.cards p { color: var(--muted); }
+.cards li button {
+  width: 100%;
+  text-align: left;
+  background: none;
+  color: inherit;
+  border: 0;
+  overflow-wrap: anywhere;
+}
+.cards li button[aria-current='true'] { background: var(--panel); font-weight: 600; }
+main { padding: 1.5rem; max-width: 760px; min-width: 0; }
+
+button {
+  font: inherit;
+  padding: 0.5rem 1rem;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--button);
+  color: var(--button-ink);
+  cursor: pointer;
+}
+button.quiet { background: none; border-color: var(--edge); color: inherit; padding: 0.25rem 0.75rem; }
+button:hover { filter: brightness(1.08); }
+:focus-visible { outline: 3px solid var(--button); outline-offset: 2px; }
+
+.welcome { display: grid; gap: 1rem; justify-items: start; max-width: 560px; }
+.welcome h2 { font-size: 1.6rem; line-height: 1.2; }
+.warning, .problem { background: var(--alert); padding: 0.75rem 1rem; border-radius: 8px; }
+.problem { margin-bottom: 1rem; }
+
+.report { display: grid; gap: 1.5rem; }
+.screen {
+  background: var(--lcd);
+  color: var(--lcd-ink);
+  padding: 1.25rem 1.5rem 1.5rem;
+  border-radius: 10px 10px 36px 10px;
+  border: 10px solid light-dark(#5a5c6c, #0f1016);
+}
+.screen h2 { font-size: 1.7rem; line-height: 1.2; margin: 0.25rem 0 0.5rem; }
+.screen-name { font-family: ui-monospace, monospace; }
+.muted { color: var(--muted); }
+.note { border-left: 3px solid var(--edge); padding-left: 0.75rem; }
+
+.partitions li, .consoles li { display: grid; gap: 1rem; padding: 0.35rem 0; }
+.partitions li { grid-template-columns: 9rem 5rem 1fr; border-bottom: 1px solid var(--edge); }
+.consoles { margin-top: 0.5rem; }
+.consoles li { grid-template-columns: 11rem 1fr 3rem; align-items: center; }
+.count { text-align: right; font-variant-numeric: tabular-nums; }
+.bar { height: 10px; background: var(--panel); border-radius: 5px; overflow: hidden; }
+.bar span { display: block; height: 100%; background: var(--button); }
+
+.dtbs { margin: 0.75rem 0; }
+.dtbs li { background: var(--panel); border-radius: 8px; padding: 0.75rem 1rem; margin-bottom: 0.5rem; overflow-wrap: anywhere; }
+.tag { border: 1px solid var(--edge); border-radius: 6px; padding: 0 0.4rem; font-size: 0.85rem; }
+dl { display: grid; grid-template-columns: 6rem 1fr; gap: 0.25rem 1rem; margin-top: 0.5rem; }
+dt { color: var(--muted); }
+dd { margin: 0; }
+summary { cursor: pointer; }
+
+@media (max-width: 760px) {
+  .app { grid-template: auto auto 1fr / 1fr; }
+  .cards { padding: 1rem 1.5rem 0; }
+  .consoles li { grid-template-columns: 9rem 1fr 3rem; }
+}

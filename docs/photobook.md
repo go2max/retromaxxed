@@ -1,8 +1,23 @@
 # Photobook
 
-Photos of handhelds from the community, and screenshots of the app once there is one.
+Screenshots of the app, and photos of handhelds from the community.
 
-*Nothing here yet. Yours could be the first.*
+## The app
+
+These use the built-in sample card.
+
+![The welcome screen, asking you to plug in an SD card](images/app-welcome.png)
+*Waiting for a card.*
+
+![A card report in light mode](images/app-card-light.png)
+*What the app says about a card.*
+
+![The same report in dark mode](images/app-card-dark.png)
+*The same card in dark mode. The app follows your computer's setting.*
+
+## Handhelds
+
+*No photos yet. Yours could be the first.*
 
 ## Adding a photo
 

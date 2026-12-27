@@ -92,7 +92,33 @@ The project uses the [GPL-3.0 license](LICENSE). By opening a pull request, you 
 
 ## Code setup
 
-There's no app code yet. The framework is being chosen in [#114](https://github.com/go2max/rk3326-studio/issues/114), and setup steps will be added here afterwards.
+You need [Node.js](https://nodejs.org) 22.12 or newer. In the project folder, install what the app uses:
+
+```bash
+npm install
+```
+
+Start the app. It updates as you edit:
+
+```bash
+npm run dev
+```
+
+Before opening a pull request, run every check. GitHub runs the same ones on Windows, macOS and Linux:
+
+```bash
+npm run check
+```
+
+If you changed how the app looks, retake the screenshots:
+
+```bash
+npm run screenshots
+```
+
+The app is built with Electron, React and TypeScript. [This page](docs/decisions/001-electron.md) explains why, and what's in each folder.
+
+**An easy first change:** add a missing console to [`data/consoles.json`](data/consoles.json). It's a list of folder names and the names people know them by.
 
 ## Be kind
 

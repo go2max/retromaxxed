@@ -20,3 +20,8 @@ Thumbs.db
 *.chd
 *.srm
 *.state
+
+# Built files
+node_modules/
+out/
+dist/

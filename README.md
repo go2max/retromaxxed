@@ -6,11 +6,26 @@ If you own an R36S, R36H, Tekko or a similar handheld, you have probably found t
 
 RK3326 Studio aims to answer those questions and do the fiddly parts for you. Plug in your SD card, see what you have, back it up, and manage it from one place. No command line needed.
 
-> [!IMPORTANT]
-> **We are in the planning stage. There is nothing to download yet.**
-> The features below are what we plan to build. Each one is written up as an [open issue](https://github.com/go2max/rk3326-studio/issues) that anyone can pick up.
+![The app showing a sample card: "Set up for an RK3326 handheld"](docs/images/app-card-light.png)
 
-## What it will do
+> [!IMPORTANT]
+> **This is a very early version, and there is nothing to download yet.**
+> Today the app can look at a card and tell you what's on it. It never changes anything. The rest of the plan is written up as [open issues](https://github.com/go2max/rk3326-studio/issues) that anyone can pick up.
+
+## What works today
+
+- Opens your SD card by itself when you plug it in
+- Tells you which chip the card was made for, or says it isn't sure
+- Warns about files usually seen on clones
+- Counts your games by console
+- Lists the card's hardware files with their fingerprints
+- Has a sample card, so you can try it without a handheld
+
+It hasn't been tested with many real cards yet. If you try it, [tell us what it said](https://github.com/go2max/rk3326-studio/issues/new?template=device-report.yml).
+
+To run it, install [Node.js](https://nodejs.org) 22.12 or newer and follow the [setup steps](CONTRIBUTING.md#code-setup).
+
+## What we're building
 
 | | |
 |---|---|
@@ -34,7 +49,7 @@ flowchart LR
 
 The app is for handhelds with the **RK3326** chip, running ArkOS, dArkOS or a related system.
 
-Handhelds that look the same can have different parts inside. Some units sold as "R36S" or "Tekko" use another chip that these systems don't support, so the name on the case is not proof. Checking this for you is one of the first things we want to build ([#113](https://github.com/go2max/rk3326-studio/issues/113)).
+Handhelds that look the same can have different parts inside. Some units sold as "R36S" or "Tekko" use another chip that these systems don't support, so the name on the case is not proof. That's why the first thing the app does is check the card ([#113](https://github.com/go2max/rk3326-studio/issues/113)).
 
 **Just got one?** Before you play much, copy your SD card to a computer. The cards that come in the box often fail early. The [Handhelds Wiki](https://handhelds.wiki/R36S_Handheld_Wiki) is a good place to start.
 
@@ -51,7 +66,7 @@ A maintainer reviews every pull request and does the merging. Nobody commits str
 
 ## Photobook
 
-We're collecting photos of handhelds, and screenshots once there is an app to show. See the [photobook](docs/photobook.md) to add yours.
+Screenshots of the app and photos of people's handhelds live in the [photobook](docs/photobook.md). Add yours!
 
 ## Our ground rules
 
