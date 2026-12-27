@@ -12,6 +12,9 @@ These use the built-in sample card.
 ![A card report in light mode](images/app-card-light.png)
 *What the app says about a card.*
 
+![The Games tab, listing consoles and how many games each has](images/app-games.png)
+*Games by console.*
+
 ![The same report in dark mode](images/app-card-dark.png)
 *The same card in dark mode. The app follows your computer's setting.*
 

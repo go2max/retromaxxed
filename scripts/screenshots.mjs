@@ -19,10 +19,15 @@ try {
   await page.screenshot({ path: `${folder}/app-welcome.png` })
 
   await page.getByRole('button', { name: 'Try a sample card' }).click()
-  await page.getByRole('heading', { name: 'Set up for an RK3326 handheld' }).waitFor()
+  await page.getByRole('tab', { name: 'Overview', selected: true }).waitFor()
   await page.screenshot({ path: `${folder}/app-card-light.png` })
   await page.emulateMedia({ colorScheme: 'dark' })
   await page.screenshot({ path: `${folder}/app-card-dark.png` })
+
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.getByRole('tab', { name: 'Games' }).click()
+  await page.getByRole('tabpanel').getByText('No games found on this card.', { exact: true }).or(page.getByText(/^About /)).waitFor()
+  await page.screenshot({ path: `${folder}/app-games.png` })
 } finally {
   await app.close()
 }

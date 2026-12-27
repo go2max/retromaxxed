@@ -61,43 +61,49 @@ export function App() {
 
   return (
     <div className="app">
-      <header className="top">
-        <h1>RK3326 Studio</h1>
-        <p className="readonly">Early version. It only looks at cards and never changes them.</p>
-        <button className="quiet" onClick={() => void window.studio.openProject()}>
-          Project page
-        </button>
-      </header>
+      <aside className="side">
+        <p className="brand">RK3326 Studio</p>
 
-      <nav className="cards" aria-label="Cards">
-        <h2>Cards</h2>
-        <ul>
-          {cards?.map((card) => (
-            <li key={card.id}>
-              <button
-                aria-current={report?.driveId === card.id}
-                onClick={() => void open(() => window.studio.scanCard(card.id))}
-              >
-                {card.name}
-              </button>
-            </li>
-          ))}
-          {report?.isSample && (
-            <li>
-              <button aria-current="true">Sample card</button>
-            </li>
-          )}
-        </ul>
-        {cards?.length === 0 && !report?.isSample && <p>None plugged in.</p>}
-        {listFailed && <p>Your computer didn't share its list of drives. We'll keep trying.</p>}
-      </nav>
+        <nav className="cards" aria-label="Cards">
+          <h2>Cards</h2>
+          <ul>
+            {cards?.map((card) => (
+              <li key={card.id}>
+                <button
+                  className="nav-item"
+                  aria-current={report?.driveId === card.id}
+                  onClick={() => void open(() => window.studio.scanCard(card.id))}
+                >
+                  {card.name}
+                </button>
+              </li>
+            ))}
+            {report?.isSample && (
+              <li>
+                <button className="nav-item" aria-current="true">
+                  Sample card
+                </button>
+              </li>
+            )}
+          </ul>
+          {cards?.length === 0 && !report?.isSample && <p>None plugged in.</p>}
+          {listFailed && <p>Your computer didn't share its list of drives. We'll keep trying.</p>}
+        </nav>
+
+        <div className="side-foot">
+          <p>Early version. Looks at cards, never changes them.</p>
+          <button className="link" onClick={() => void window.studio.openProject()}>
+            Project page
+          </button>
+        </div>
+      </aside>
 
       <main aria-live="polite" aria-busy={scanning}>
-        {problem && <p className="problem">{problem}</p>}
+        {problem && <p className="callout problem">{problem}</p>}
         {scanning && !report ? (
           <p>Reading the card…</p>
         ) : report ? (
-          <Report report={report} />
+          <Report key={report.driveId} report={report} />
         ) : (
           <Welcome onSample={() => void open(() => window.studio.openSample())} />
         )}
@@ -109,14 +115,16 @@ export function App() {
 function Welcome({ onSample }: { onSample: () => void }) {
   return (
     <section className="welcome">
-      <h2>Plug in your handheld's SD card</h2>
+      <h1>Plug in your handheld's SD card</h1>
       <p>Turn the handheld off, take out the card, and put it in your computer or a card reader. It will open here by itself.</p>
-      <p className="warning">
+      <p className="callout">
         <strong>If Windows asks to format the card, choose Cancel.</strong> Formatting would erase it. Windows asks because it can't
         read one part of the card, which is normal.
       </p>
       <p>No card nearby?</p>
-      <button onClick={onSample}>Try a sample card</button>
+      <button className="primary" onClick={onSample}>
+        Try a sample card
+      </button>
     </section>
   )
 }
