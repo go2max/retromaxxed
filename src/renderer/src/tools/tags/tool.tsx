@@ -470,56 +470,62 @@ export function TagsScreen({ run }: ToolScreenProps) {
         {editable && (
           <div className="gt-apply">
             <p className="gt-actions">
-              <span className="small">{plural(selectedIds.length, 'game')} selected.</span>
+              <span className="small">{selected.size > 0 ? `${plural(selectedIds.length, 'game')} selected.` : 'Tick games to add or remove a tag.'}</span>
               <button type="button" className="link" disabled={busy || filtered.length === 0} onClick={() => setSelected(new Set(filtered.map((g) => g.id)))}>
                 Select all {filtered.length.toLocaleString()} shown
               </button>
-              <button type="button" className="link" disabled={selected.size === 0} onClick={() => setSelected(new Set())}>
-                Clear selection
-              </button>
+              {selected.size > 0 && (
+                <button type="button" className="link" onClick={() => setSelected(new Set())}>
+                  Clear selection
+                </button>
+              )}
             </p>
-            <p className="gt-actions">
-              <select aria-label="Tag to add" value={addTag} onChange={(e) => setAddTag(e.target.value)}>
-                <option value="">Choose a tag to add</option>
-                {screen.tags.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                className="outline"
-                disabled={busy || !addTag || selected.size === 0}
-                onClick={async () => {
-                  const value = await change('setGames', { gameIds: selectedIds, add: [addTag], remove: [] })
-                  if (value?.status === 'done') setAddTag('')
-                }}
-              >
-                Add {tagName.get(addTag) ?? 'tag'} to {plural(selectedIds.length, 'game')}
-              </button>
-            </p>
-            <p className="gt-actions">
-              <select aria-label="Tag to remove" value={removeTag} onChange={(e) => setRemoveTag(e.target.value)}>
-                <option value="">Choose a tag to remove</option>
-                {screen.tags.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                className="outline"
-                disabled={busy || !removeTag || selected.size === 0}
-                onClick={async () => {
-                  const value = await change('setGames', { gameIds: selectedIds, add: [], remove: [removeTag] })
-                  if (value?.status === 'done') setRemoveTag('')
-                }}
-              >
-                Remove {tagName.get(removeTag) ?? 'tag'} from {plural(selectedIds.length, 'game')}
-              </button>
-            </p>
+            {selected.size > 0 && (
+              <>
+                <p className="gt-actions">
+                  <select aria-label="Tag to add" value={addTag} onChange={(e) => setAddTag(e.target.value)}>
+                    <option value="">Choose a tag to add</option>
+                    {screen.tags.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="outline"
+                    disabled={busy || !addTag}
+                    onClick={async () => {
+                      const value = await change('setGames', { gameIds: selectedIds, add: [addTag], remove: [] })
+                      if (value?.status === 'done') setAddTag('')
+                    }}
+                  >
+                    Add {tagName.get(addTag) ?? 'tag'} to {plural(selectedIds.length, 'game')}
+                  </button>
+                </p>
+                <p className="gt-actions">
+                  <select aria-label="Tag to remove" value={removeTag} onChange={(e) => setRemoveTag(e.target.value)}>
+                    <option value="">Choose a tag to remove</option>
+                    {screen.tags.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="outline"
+                    disabled={busy || !removeTag}
+                    onClick={async () => {
+                      const value = await change('setGames', { gameIds: selectedIds, add: [], remove: [removeTag] })
+                      if (value?.status === 'done') setRemoveTag('')
+                    }}
+                  >
+                    Remove {tagName.get(removeTag) ?? 'tag'} from {plural(selectedIds.length, 'game')}
+                  </button>
+                </p>
+              </>
+            )}
           </div>
         )}
 

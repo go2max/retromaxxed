@@ -34,6 +34,8 @@ const FILE = 'tags.json'
 const BACKUP_FOLDER = '.rk3326-studio'
 const PREVIOUS = 'tags-previous.json'
 const MAX_MATCHES = 5
+/** Matches are worked out for this many missing games at a time. The rest get theirs as these are dealt with. */
+const MAX_MISSING_MATCHED = 200
 const MAX_LEDGER_ITEMS = 200
 
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/
@@ -414,14 +416,14 @@ export function matchKey(text: string): string {
     .replace(/[^\p{L}\p{N}]+/gu, '')
 }
 
-interface Keyed {
+export interface Keyed {
   game: Game
   title: string
   file: string
 }
 
 /** Each game's name in matchable form, worked out once for the whole list. */
-function keyed(games: Game[]): Keyed[] {
+export function keyed(games: Game[]): Keyed[] {
   return games.map((game) => ({
     game,
     title: matchKey(game.title),
@@ -438,7 +440,7 @@ export function candidatesFor(path: string, index: Keyed[]): MissingView['candid
   for (const { game, title, file } of index) {
     let score = 0
     if (file === stem || title === stem) score = 3
-    else if (stem.length >= 4 && (file.includes(stem) || stem.includes(file) || title.includes(stem))) score = 1
+    else if (stem.length >= 4 && (file.includes(stem) || (file.length >= 4 && stem.includes(file)) || title.includes(stem))) score = 1
     if (score > 0) scored.push({ score, game })
   }
   scored.sort((a, b) => b.score - a.score || a.game.id.localeCompare(b.game.id))
@@ -496,10 +498,10 @@ export async function readTagScreen(drive: Drive): Promise<TagScreen> {
       consoleFolder: game.consoleFolder,
       tags: linked.get(game.id)?.tags ?? []
     })),
-    missing: missingPaths.map((entry) => ({
+    missing: missingPaths.map((entry, i) => ({
       id: entry.path,
       fileName: entry.path.split('/').pop() ?? entry.path,
-      candidates: candidatesFor(entry.path, index)
+      candidates: i < MAX_MISSING_MATCHED ? candidatesFor(entry.path, index) : []
     })),
     consoles: [...consoles].map(([folder, name]) => ({ folder, name })).sort((a, b) => a.name.localeCompare(b.name)),
     canUndo:

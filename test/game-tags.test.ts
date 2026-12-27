@@ -11,6 +11,7 @@ import {
   dropMissing,
   editTags,
   emptyStore,
+  keyed,
   matchKey,
   mergeTags,
   parseTagFile,
@@ -414,4 +415,12 @@ describe('ten thousand games', () => {
     expect(s.games.length).toBeGreaterThanOrEqual(10_000)
     expect(s.tags[0]?.count).toBe(500)
   }, 120_000)
+})
+
+describe('likely matches', () => {
+  it('does not offer a game with a very short name for every missing game', () => {
+    const game = (fileName: string) => ({ id: `gba/${fileName}`, title: fileName.replace(/\.gba$/, ''), fileName, consoleName: 'Game Boy Advance' }) as Game
+    const found = candidatesFor('gba/Metroid Fusion.gba', keyed([game('N.gba'), game('!!!.gba'), game('Metroid Fusion (USA).gba')]))
+    expect(found.map((c) => c.id)).toEqual(['gba/Metroid Fusion (USA).gba'])
+  })
 })

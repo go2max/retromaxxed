@@ -20,6 +20,8 @@
   padding: 0.35rem 0.5rem;
   min-width: 0;
 }
+/* The app's own select rule sets the height, so extra padding would cut the text off. */
+.gt select { padding-block: 0; }
 .gt input[type='text'], .gt input[type='search'] { min-width: 12rem; flex: 1 1 12rem; }
 .gt input[type='checkbox'] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 
