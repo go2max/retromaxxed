@@ -1,0 +1,271 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { ApplyOutcome, BackupProgress, ChangePlan, ChangeRecord, DuplicateGroup, UndoOutcome } from '../../core/types'
+import { fileCount } from './format'
+import type { Loaded } from './useBackup'
+
+export type ChangesScreen = 'duplicates' | 'preview'
+
+export type PreviewState =
+  | { status: 'loading' }
+  | { status: 'error'; message: string }
+  /** backedUp is null when the list of earlier backups couldn't be read. Then nothing is said about backups. */
+  | { status: 'ready'; plan: ChangePlan; backedUp: boolean | null }
+
+export interface Notice {
+  text: string
+  changeId: string
+}
+
+export interface ChangesView {
+  /** Game ids ticked on the Duplicates view. */
+  selected: ReadonlySet<string>
+  /** Ticks or unticks one copy. `groupIds` are every copy in its group, so the last copy can't be ticked away. */
+  toggle: (gameId: string, groupIds: string[]) => void
+  /** Ticks every copy that isn't suggested and has no save, in the groups given. */
+  selectExtras: (groups: DuplicateGroup[]) => void
+  clearSelection: () => void
+  screen: ChangesScreen
+  preview: PreviewState | null
+  applying: boolean
+  progress: BackupProgress | null
+  /** Why the last move didn't finish, shown on the preview. */
+  outcome: ApplyOutcome | null
+  /** Shown on the Duplicates view after a move that finished. */
+  notice: Notice | null
+  history: Loaded<ChangeRecord[]> | null
+  /** The row asking "Put files back?", if any. */
+  confirming: string | null
+  setConfirming: (changeId: string | null) => void
+  undoing: string | null
+  undoProgress: BackupProgress | null
+  undoResult: { changeId: string; outcome: UndoOutcome } | null
+  /** A row the History tab should focus when it opens, set by a link from another tab. */
+  focusChangeId: string | null
+  setFocusChangeId: (changeId: string | null) => void
+  announcement: string
+  openPreview: () => void
+  backToDuplicates: () => void
+  apply: () => void
+  ensureHistory: () => void
+  undo: (changeId: string) => void
+}
+
+/** Setting games aside: selection, preview, moving, and the change history. Held in Report, so it survives tab switches. */
+export function useChanges(driveId: string, reloadLibrary: () => void): ChangesView {
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set())
+  const [screen, setScreen] = useState<ChangesScreen>('duplicates')
+  const [preview, setPreview] = useState<PreviewState | null>(null)
+  const [applying, setApplying] = useState(false)
+  const [progress, setProgress] = useState<BackupProgress | null>(null)
+  const [outcome, setOutcome] = useState<ApplyOutcome | null>(null)
+  const [notice, setNotice] = useState<Notice | null>(null)
+  const [history, setHistory] = useState<Loaded<ChangeRecord[]> | null>(null)
+  const [confirming, setConfirming] = useState<string | null>(null)
+  const [undoing, setUndoing] = useState<string | null>(null)
+  const [undoProgress, setUndoProgress] = useState<BackupProgress | null>(null)
+  const [undoResult, setUndoResult] = useState<{ changeId: string; outcome: UndoOutcome } | null>(null)
+  const [focusChangeId, setFocusChangeId] = useState<string | null>(null)
+  const [announcement, setAnnouncement] = useState('')
+  const mounted = useRef(false)
+  const historyRequested = useRef(false)
+  const busy = useRef(false)
+  // Only the newest preview may update the screen.
+  const previewRun = useRef(0)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+
+  const refreshHistory = useCallback(async () => {
+    try {
+      const list = await window.studio.listChanges(driveId)
+      if (!mounted.current) return
+      setHistory(list ? { status: 'ready', value: [...list].sort((a, b) => b.created.localeCompare(a.created)) } : { status: 'error' })
+    } catch {
+      if (mounted.current) setHistory({ status: 'error' })
+    }
+  }, [driveId])
+
+  const ensureHistory = useCallback(() => {
+    if (historyRequested.current) return
+    historyRequested.current = true
+    setHistory({ status: 'loading' })
+    void refreshHistory()
+  }, [refreshHistory])
+
+  const toggle = useCallback((gameId: string, groupIds: string[]) => {
+    setSelected((current) => {
+      if (current.has(gameId)) {
+        const next = new Set(current)
+        next.delete(gameId)
+        return next
+      }
+      // Never tick the last unticked copy of a game.
+      if (groupIds.every((id) => id === gameId || current.has(id))) return current
+      return new Set(current).add(gameId)
+    })
+  }, [])
+
+  const selectExtras = useCallback((groups: DuplicateGroup[]) => {
+    setSelected((current) => {
+      const next = new Set(current)
+      for (const group of groups) {
+        const ids = group.copies.map((c) => c.game.id)
+        const extras = group.copies.filter((c) => !c.suggestedKeep && !c.game.hasSave).map((c) => c.game.id)
+        for (const id of extras) next.add(id)
+        // If that would tick every copy, leave the last extra unticked.
+        if (extras.length > 0 && ids.every((id) => next.has(id))) next.delete(extras[extras.length - 1]!)
+      }
+      return next
+    })
+  }, [])
+
+  const clearSelection = useCallback(() => setSelected(new Set()), [])
+
+  const openPreview = useCallback(() => {
+    const ids = [...selected]
+    if (ids.length === 0) return
+    const run = ++previewRun.current
+    setScreen('preview')
+    setPreview({ status: 'loading' })
+    setOutcome(null)
+    setNotice(null)
+    setAnnouncement('Making a preview.')
+    void (async () => {
+      try {
+        const [plan, backups] = await Promise.all([
+          window.studio.planArchive(driveId, ids),
+          window.studio.listBackups(driveId).catch(() => null)
+        ])
+        if (!mounted.current || run !== previewRun.current) return
+        setPreview(
+          plan
+            ? { status: 'ready', plan, backedUp: backups ? backups.some((b) => b.complete) : null }
+            : { status: 'error', message: 'That card is no longer connected. Plug it back in to try again.' }
+        )
+      } catch {
+        if (!mounted.current || run !== previewRun.current) return
+        setPreview({ status: 'error', message: "Couldn't make a preview. Nothing was changed." })
+      }
+    })()
+  }, [driveId, selected])
+
+  const backToDuplicates = useCallback(() => {
+    previewRun.current++
+    setScreen('duplicates')
+    setPreview(null)
+    setOutcome(null)
+  }, [])
+
+  const apply = useCallback(() => {
+    if (preview?.status !== 'ready' || busy.current) return
+    const { plan } = preview
+    busy.current = true
+    setApplying(true)
+    setProgress(null)
+    setOutcome(null)
+    setAnnouncement('Setting files aside.')
+    void (async () => {
+      const stop = window.studio.onChangeProgress((next) => {
+        if (mounted.current) setProgress(next)
+      })
+      let result: ApplyOutcome
+      try {
+        // A null answer means the card has gone.
+        result = (await window.studio.applyPlan(driveId, plan.id)) ?? { status: 'failed', reason: 'card-removed' }
+      } catch {
+        result = { status: 'failed', reason: 'other' }
+      } finally {
+        stop()
+        busy.current = false
+      }
+      if (!mounted.current) return
+      setApplying(false)
+      setProgress(null)
+      // Files may have moved either way, so the library and history are read again.
+      reloadLibrary()
+      void refreshHistory()
+      if (result.status === 'done') {
+        setSelected(new Set())
+        setScreen('duplicates')
+        setPreview(null)
+        setNotice({ text: `${fileCount(result.files)} set aside.`, changeId: result.changeId })
+        setAnnouncement(`${fileCount(result.files)} set aside.`)
+        return
+      }
+      setOutcome(result)
+      if (result.status === 'interrupted') setSelected(new Set())
+      setAnnouncement(result.status === 'interrupted' ? 'The move was interrupted.' : 'Nothing was moved.')
+    })()
+  }, [driveId, preview, refreshHistory, reloadLibrary])
+
+  const undo = useCallback(
+    (changeId: string) => {
+      if (busy.current) return
+      busy.current = true
+      setConfirming(null)
+      setUndoing(changeId)
+      setUndoProgress(null)
+      setUndoResult(null)
+      setAnnouncement('Putting files back.')
+      void (async () => {
+        const stop = window.studio.onChangeProgress((next) => {
+          if (mounted.current) setUndoProgress(next)
+        })
+        let result: UndoOutcome
+        try {
+          result = (await window.studio.undoChange(driveId, changeId)) ?? { status: 'failed', reason: 'card-removed' }
+        } catch {
+          result = { status: 'failed', reason: 'other' }
+        } finally {
+          stop()
+          busy.current = false
+        }
+        if (!mounted.current) return
+        setUndoing(null)
+        setUndoProgress(null)
+        setUndoResult({ changeId, outcome: result })
+        reloadLibrary()
+        void refreshHistory()
+        setAnnouncement(
+          result.status === 'done'
+            ? `${fileCount(result.files)} put back.`
+            : result.status === 'partial'
+              ? 'Some files could not be put back.'
+              : 'Nothing was put back.'
+        )
+      })()
+    },
+    [driveId, refreshHistory, reloadLibrary]
+  )
+
+  return {
+    selected,
+    toggle,
+    selectExtras,
+    clearSelection,
+    screen,
+    preview,
+    applying,
+    progress,
+    outcome,
+    notice,
+    history,
+    confirming,
+    setConfirming,
+    undoing,
+    undoProgress,
+    undoResult,
+    focusChangeId,
+    setFocusChangeId,
+    announcement,
+    openPreview,
+    backToDuplicates,
+    apply,
+    ensureHistory,
+    undo
+  }
+}

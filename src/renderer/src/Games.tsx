@@ -3,6 +3,8 @@ import { findDuplicates, REGIONS } from '../../core/duplicates'
 import { searchGames } from '../../core/search'
 import type { DuplicateGroup, Game, Library } from '../../core/types'
 import { formatSize } from './format'
+import { Preview } from './Preview'
+import type { ChangesView } from './useChanges'
 import type { GamesView } from './useGames'
 
 /** Rows shown per console before "Show all". */
@@ -37,14 +39,33 @@ function bodyId(folder: string, mode: string): string {
   return `games-${mode}-${folder.replace(/[^a-zA-Z0-9_-]/g, '_')}`
 }
 
-export function GamesTab({ view }: { view: GamesView }) {
+interface GamesTabProps {
+  view: GamesView
+  changes: ChangesView
+  onOpenBackup: () => void
+  onShowHistory: (changeId: string | null) => void
+}
+
+export function GamesTab({ view, changes, onOpenBackup, onShowHistory }: GamesTabProps) {
   const { ensureLoaded, library, mode, text, setText, setMode } = view
   const searchRef = useRef<HTMLInputElement>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const wasPreview = useRef(false)
   const radioName = useId()
 
   useEffect(() => {
     ensureLoaded()
   }, [ensureLoaded])
+
+  // Going back from a preview, or finishing one, moves focus to the games list rather than the top of the page.
+  useEffect(() => {
+    if (changes.screen === 'preview') {
+      wasPreview.current = true
+    } else if (wasPreview.current) {
+      wasPreview.current = false
+      rootRef.current?.focus()
+    }
+  }, [changes.screen])
 
   // A new list starts at the top of the page.
   useEffect(() => {
@@ -71,8 +92,31 @@ export function GamesTab({ view }: { view: GamesView }) {
     }
   }
 
+  if (changes.screen === 'preview') {
+    return (
+      <div className="games" ref={rootRef} tabIndex={-1}>
+        <Preview
+          changes={changes}
+          library={library?.status === 'ready' ? library.value : null}
+          onOpenBackup={onOpenBackup}
+          onShowHistory={onShowHistory}
+        />
+      </div>
+    )
+  }
+
+  const showBar = mode === 'duplicates' && changes.selected.size > 0
+
   return (
-    <div className="games">
+    <div className={showBar ? 'games has-bar' : 'games'} ref={rootRef} tabIndex={-1}>
+      {changes.notice && (
+        <p className="result notice">
+          {changes.notice.text}{' '}
+          <button type="button" className="link" onClick={() => onShowHistory(changes.notice?.changeId ?? null)}>
+            Undo
+          </button>
+        </p>
+      )}
       <div className="games-top">
         <input
           ref={searchRef}
@@ -113,13 +157,27 @@ export function GamesTab({ view }: { view: GamesView }) {
           <LibraryNotes notes={library.value.notes} />
         </>
       ) : (
-        <Listing library={library.value} view={view} />
+        <Listing library={library.value} view={view} changes={changes} />
+      )}
+
+      {showBar && (
+        <div className="selection-bar" role="region" aria-label="Selected copies">
+          <span>{changes.selected.size === 1 ? '1 copy selected' : `${changes.selected.size.toLocaleString()} copies selected`}</span>
+          <div className="inline-actions">
+            <button type="button" className="link" onClick={changes.clearSelection}>
+              Clear
+            </button>
+            <button type="button" className="primary" onClick={changes.openPreview}>
+              Preview
+            </button>
+          </div>
+        </div>
       )}
     </div>
   )
 }
 
-function Listing({ library, view }: { library: Library; view: GamesView }) {
+function Listing({ library, view, changes }: { library: Library; view: GamesView; changes: ChangesView }) {
   const { mode, text, consoles, region, setConsoles, setRegion, clearFilters } = view
   const deferredText = useDeferredValue(text)
   const filtering = deferredText.trim() !== '' || consoles.length > 0
@@ -216,7 +274,14 @@ function Listing({ library, view }: { library: Library; view: GamesView }) {
   return (
     <>
       {mode === 'duplicates' && (
-        <p className="muted dup-intro">Matched by name. This only shows copies. Nothing on your card is changed.</p>
+        <div className="dup-intro-row">
+          <p className="muted dup-intro">Matched by name. Check before you set anything aside.</p>
+          {visibleGroups.length > 0 && (
+            <button type="button" className="link" onClick={() => changes.selectExtras(visibleGroups)}>
+              Select suggested extras
+            </button>
+          )}
+        </div>
       )}
 
       <div className="toolbar">
@@ -260,7 +325,7 @@ function Listing({ library, view }: { library: Library; view: GamesView }) {
           {clear}
         </div>
       ) : (
-        <DuplicateList sections={dupSections} view={view} />
+        <DuplicateList sections={dupSections} view={view} changes={changes} />
       )}
 
       <LibraryNotes notes={library.notes} />
@@ -425,10 +490,12 @@ function AllGames({
 
 function DuplicateList({
   sections,
-  view
+  view,
+  changes
 }: {
   sections: { folder: string; name: string; groups: DuplicateGroup[] }[]
   view: GamesView
+  changes: ChangesView
 }) {
   return (
     <div className="games-list">
@@ -457,19 +524,35 @@ function DuplicateList({
                       .sort((a, b) => Number(b.suggestedKeep) - Number(a.suggestedKeep))
                       .map((copy) => {
                         const folder = subfolderOf(copy.game)
+                        const ticked = changes.selected.has(copy.game.id)
+                        const groupIds = group.copies.map((c) => c.game.id)
+                        // The last copy that isn't ticked stays unticked: it can't be set aside, because one copy must stay.
+                        const locked = !ticked && groupIds.every((id) => id === copy.game.id || changes.selected.has(id))
                         const details = [
                           folder ? `in ${folder}` : null,
                           copy.region ?? 'Region unknown',
                           formatSize(copy.game.bytes),
-                          copy.game.hasSave ? 'Has a save' : null
+                          copy.game.hasSave && !ticked ? 'Has a save' : null
                         ]
                         return (
                           <li key={copy.game.id} className={copy.suggestedKeep ? 'copy keep' : 'copy'}>
+                            <input
+                              type="checkbox"
+                              className="pick"
+                              checked={ticked}
+                              disabled={locked}
+                              title={locked ? 'Keep at least one copy' : undefined}
+                              aria-label={`Set aside ${copy.game.fileName}`}
+                              onChange={() => changes.toggle(copy.game.id, groupIds)}
+                            />
                             <div className="copy-main">
                               <span className="copy-name">{copy.game.fileName}</span>
                               <span className="muted small block">{details.filter(Boolean).join(' · ')}</span>
                             </div>
-                            {copy.suggestedKeep && <span className="accent small figure">Suggested to keep</span>}
+                            <span className="copy-side">
+                              {ticked && copy.game.hasSave && <span className="warn-text small figure">Has a save</span>}
+                              {copy.suggestedKeep && <span className="accent small figure">Suggested to keep</span>}
+                            </span>
                           </li>
                         )
                       })}

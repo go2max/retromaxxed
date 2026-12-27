@@ -18,6 +18,12 @@ These use the built-in sample card.
 ![Copies of the same game from different regions, with one suggested to keep](images/app-duplicates.png)
 *Finding duplicates.*
 
+![A preview listing the files that will move, with Set aside and Cancel buttons](images/app-preview.png)
+*A preview before anything changes.*
+
+![The History tab, with an Undo button beside a change](images/app-history.png)
+*Every change can be undone.*
+
 ![The Backup tab after a finished backup](images/app-backup.png)
 *Backing up saves and hardware files.*
 

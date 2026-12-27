@@ -1,22 +1,39 @@
-import { app, BrowserWindow, ipcMain, shell, type WebContents } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, shell, type WebContents } from 'electron'
 import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createBackup, listBackups, planBackup } from '../core/backup'
+import { applyPlan, listChanges, planArchive, undoChange } from '../core/changes'
 import { listDrives } from '../core/drives'
 import { readLibrary } from '../core/library'
 import { checkDrive } from '../core/safety'
 import { makeSampleCard } from '../core/sample'
 import { scanCard } from '../core/scan'
-import type { BackupOutcome, BackupPlan, BackupProgress, BackupSummary, CardReport, Drive, Library } from '../core/types'
+import type {
+  ApplyOutcome,
+  BackupOutcome,
+  BackupPlan,
+  BackupProgress,
+  BackupSummary,
+  CardReport,
+  ChangePlan,
+  ChangeRecord,
+  Drive,
+  Library,
+  UndoOutcome
+} from '../core/types'
 
 const SITE = 'https://github.com/go2max/rk3326-studio'
 const PROGRESS_GAP_MS = 100
+const MAX_GAME_IDS = 5000
 let sampleFolder: string | null = null
 /** The sample card lives only in memory. Its backups go to a temporary folder that is removed on quit. */
 let sampleDrive: Drive | null = null
 let sampleBackupFolder: string | null = null
-let backupRunning = false
+/** One flag for backup, apply and undo: only one of them may move or copy files at a time. */
+let busy = false
+/** The newest preview only. An apply runs only this plan, for the same card, and then it is dropped. */
+let storedPlan: { driveId: string; plan: ChangePlan } | null = null
 
 async function findCards(): Promise<Drive[]> {
   return (await listDrives()).filter((drive) => checkDrive(drive).ok)
@@ -34,7 +51,7 @@ function vaultFor(drive: Drive): string | null {
 }
 
 /** Sends progress at most about ten times a second, and always the last one. */
-function progressSender(sender: WebContents) {
+function progressSender(sender: WebContents, channel: string = 'backup:progress') {
   let last = 0
   let pending: BackupProgress | null = null
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -46,7 +63,7 @@ function progressSender(sender: WebContents) {
     const progress = pending
     pending = null
     last = Date.now()
-    if (!sender.isDestroyed()) sender.send('backup:progress', progress)
+    if (!sender.isDestroyed()) sender.send(channel, progress)
   }
 
   return {
@@ -88,8 +105,8 @@ ipcMain.handle('backup:list', async (_event, id: unknown): Promise<BackupSummary
 })
 
 ipcMain.handle('backup:create', async (event, id: unknown): Promise<BackupOutcome | null> => {
-  if (backupRunning) return { status: 'failed', reason: 'other' }
-  backupRunning = true
+  if (busy) return { status: 'failed', reason: 'other' }
+  busy = true
   const progress = progressSender(event.sender)
   try {
     const drive = await findDrive(id)
@@ -101,7 +118,7 @@ ipcMain.handle('backup:create', async (event, id: unknown): Promise<BackupOutcom
     return { status: 'failed', reason: 'other' }
   } finally {
     progress.flush()
-    backupRunning = false
+    busy = false
   }
 })
 
@@ -116,6 +133,64 @@ ipcMain.handle('backup:open-folder', async (_event, id: unknown): Promise<void> 
   if (!vault) return
   await mkdir(vault, { recursive: true })
   await shell.openPath(vault)
+})
+
+function isGameIdList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length <= MAX_GAME_IDS && value.every((id) => typeof id === 'string')
+}
+
+// Setting games aside. The window sends only game ids. The plan it gets back is kept here, and is the only one that can be applied.
+ipcMain.handle('changes:plan', async (_event, id: unknown, gameIds: unknown): Promise<ChangePlan | null> => {
+  if (!isGameIdList(gameIds)) throw new Error('Invalid game list')
+  const drive = await findDrive(id)
+  if (!drive) return null
+  const plan = await planArchive(drive, gameIds)
+  storedPlan = { driveId: drive.id, plan }
+  return plan
+})
+
+ipcMain.handle('changes:apply', async (event, id: unknown, planId: unknown): Promise<ApplyOutcome | null> => {
+  if (typeof planId !== 'string') throw new Error('Invalid plan')
+  if (busy) return { status: 'failed', reason: 'other' }
+  // Claim the flag before the first await, so no backup or second apply can start in between.
+  busy = true
+  const progress = progressSender(event.sender, 'changes:progress')
+  try {
+    const drive = await findDrive(id)
+    if (!drive) return null
+    const stored = storedPlan
+    if (!stored || stored.driveId !== drive.id || stored.plan.id !== planId) return { status: 'failed', reason: 'other' }
+    // The stored plan is used up once an apply of it is attempted.
+    storedPlan = null
+    return await applyPlan(drive, stored.plan, progress.send)
+  } catch {
+    return { status: 'failed', reason: 'other' }
+  } finally {
+    progress.flush()
+    busy = false
+  }
+})
+
+ipcMain.handle('changes:list', async (_event, id: unknown): Promise<ChangeRecord[] | null> => {
+  const drive = await findDrive(id)
+  return drive ? listChanges(drive) : null
+})
+
+ipcMain.handle('changes:undo', async (event, id: unknown, changeId: unknown): Promise<UndoOutcome | null> => {
+  if (typeof changeId !== 'string') throw new Error('Invalid change')
+  if (busy) return { status: 'failed', reason: 'other' }
+  busy = true
+  const progress = progressSender(event.sender, 'changes:progress')
+  try {
+    const drive = await findDrive(id)
+    if (!drive) return null
+    return await undoChange(drive, changeId, progress.send)
+  } catch {
+    return { status: 'failed', reason: 'other' }
+  } finally {
+    progress.flush()
+    busy = false
+  }
 })
 
 ipcMain.handle('links:project', () => shell.openExternal(SITE))
@@ -135,6 +210,16 @@ function createWindow(): void {
       nodeIntegration: false,
       sandbox: true
     }
+  })
+  // Closing while files are moving would leave the card half-changed, so the window stays open until the work ends.
+  window.on('close', (event) => {
+    if (!busy) return
+    event.preventDefault()
+    void dialog.showMessageBox(window, {
+      type: 'info',
+      message: 'RK3326 Studio is still moving files. Wait for it to finish before closing.',
+      buttons: ['OK']
+    })
   })
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   window.webContents.on('will-navigate', (event) => event.preventDefault())

@@ -39,6 +39,38 @@ try {
   await page.waitForTimeout(300)
   await page.screenshot({ path: `${folder}/app-duplicates.png` })
 
+  // Setting games aside: tick, preview, cancel, preview again, set aside, check History, then undo.
+  const copy = (name) => page.getByRole('checkbox', { name: `Set aside ${name}` })
+  const selection = page.getByRole('region', { name: 'Selected copies' })
+  await copy('Starlight Racer (Europe).zip').check()
+  await copy('Moonlit Garden (Japan).zip').check()
+  await copy('Pixel Knight (Japan).zip').check()
+  await selection.getByText('3 copies selected').waitFor()
+  await selection.getByRole('button', { name: 'Preview' }).click()
+  await page.getByText('Saves stay where they are.').waitFor()
+  await page.getByRole('button', { name: 'Cancel' }).click()
+  await selection.getByText('3 copies selected').waitFor()
+  await selection.getByRole('button', { name: 'Preview' }).click()
+  await page.getByRole('button', { name: 'Set aside 3 files' }).waitFor()
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: `${folder}/app-preview.png` })
+  await page.getByRole('button', { name: 'Set aside 3 files' }).click()
+  await page.locator('p.result', { hasText: '3 files set aside.' }).waitFor()
+  // The copies have moved, so the library no longer lists them.
+  await copy('Starlight Racer (Europe).zip').waitFor({ state: 'detached' })
+
+  await page.getByRole('tab', { name: 'History' }).click()
+  await page.getByRole('button', { name: /^Undo / }).waitFor()
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: `${folder}/app-history.png` })
+  await page.getByRole('button', { name: /^Undo / }).click()
+  await page.getByRole('button', { name: 'Put back' }).click()
+  await page.locator('p.result', { hasText: '3 files put back.' }).waitFor()
+
+  // Put back, the copies are listed again.
+  await page.getByRole('tab', { name: 'Games' }).click()
+  await copy('Starlight Racer (Europe).zip').waitFor()
+
   await page.getByRole('tab', { name: 'Backup' }).click()
   await page.getByRole('button', { name: 'Back up now' }).click()
   await page.getByText(/^Backup finished and checked/).waitFor()

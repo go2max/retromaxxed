@@ -35,20 +35,41 @@ interface Entry {
   ext: string
   abs: string
   size: number
+  /** Last change time in ms, from the same stat as size. */
+  mtimeMs: number
+}
+
+/** One file of a game, as a path from the games partition. */
+export interface ListedFile {
+  /** Path from the games partition, with "/" on every computer. */
+  path: string
+  size: number
+  mtimeMs: number
 }
 
 export interface PartitionListing {
   games: Game[]
   /** Plain sentences about anything that couldn't be read. Not de-duplicated. */
   notes: string[]
+  /**
+   * Only when `files` is asked for. Keyed by Game.id (without any partition label): the game's own
+   * file first, then every file it hides. Used by the set-aside planner.
+   */
+  gameFiles?: Map<string, ListedFile[]>
+}
+
+export interface ListOptions {
+  titles: boolean
+  files?: boolean
 }
 
 /**
  * Lists every game in one games partition (the folder that holds console folders such as gba/ and psx/).
  * Only reads. Throws if the partition folder itself can't be listed; callers decide what to say.
  * `titles: false` skips reading game lists, for quick counts.
+ * `files: true` also returns the files each game uses (see PartitionListing.gameFiles).
  */
-export async function listGamesIn(root: string, options: { titles: boolean }): Promise<PartitionListing> {
+export async function listGamesIn(root: string, options: ListOptions): Promise<PartitionListing> {
   const entries = await readdir(root, { withFileTypes: true })
   const folderNames = new Map<string, string>()
   for (const entry of entries) {
@@ -57,15 +78,17 @@ export async function listGamesIn(root: string, options: { titles: boolean }): P
   }
   const games: Game[] = []
   const notes: string[] = []
+  const gameFiles = new Map<string, ListedFile[]>()
   for (const info of allConsoles()) {
     const folder = folderNames.get(info.folder)
     if (!folder) continue
     const listing = await listConsole(join(root, folder), folder, info, options)
     games.push(...listing.games)
     notes.push(...listing.notes)
+    for (const [id, files] of listing.files) gameFiles.set(id, files)
   }
   games.sort((a, b) => a.consoleFolder.localeCompare(b.consoleFolder) || a.id.localeCompare(b.id))
-  return { games, notes }
+  return options.files ? { games, notes, gameFiles } : { games, notes }
 }
 
 /** Lists one console folder. `folder` is the folder's name on the card. */
@@ -73,13 +96,14 @@ async function listConsole(
   abs: string,
   folder: string,
   info: ConsoleInfo,
-  options: { titles: boolean }
-): Promise<{ games: Game[]; notes: string[] }> {
+  options: ListOptions
+): Promise<{ games: Game[]; notes: string[]; files: [string, ListedFile[]][] }> {
   const notes: string[] = []
+  const listed: [string, ListedFile[]][] = []
   const unreadable = `${info.name} couldn't be read.`
   const files: Entry[] = []
   const walk = await walkFolder(abs, '', 0, files)
-  if (walk === 'root-unreadable') return { games: [], notes: [unreadable] }
+  if (walk === 'root-unreadable') return { games: [], notes: [unreadable], files: listed }
   if (walk === 'partly-unreadable') notes.push(unreadable)
   const sized = await withSizes(files)
 
@@ -105,14 +129,16 @@ async function listConsole(
   for (const f of sized) {
     if (hidden.has(f.key) || isSaveFileName(f.name)) continue
     if (!info.extensions.some((ext) => f.lname.endsWith(ext))) continue
+    const hides = closure(f, edges)
     let bytes = f.size
-    for (const t of closure(f, edges)) bytes += t.size
+    for (const t of hides) bytes += t.size
     const dirSaves = saves.get(f.dir) ?? []
     const hasSave = dirSaves.some(
       (s) => s.lname.startsWith(f.stem + '.') || s.lname.startsWith(f.stem + '_')
     )
+    const id = `${folder}/${f.rel}`
     games.push({
-      id: `${folder}/${f.rel}`,
+      id,
       consoleFolder: folder,
       consoleName: info.name,
       fileName: f.name,
@@ -120,8 +146,16 @@ async function listConsole(
       bytes,
       hasSave
     })
+    if (options.files) {
+      const own = [f, ...hides].map((e): ListedFile => ({
+        path: `${folder}/${e.rel}`,
+        size: e.size,
+        mtimeMs: e.mtimeMs
+      }))
+      listed.push([id, own])
+    }
   }
-  return { games, notes }
+  return { games, notes, files: listed }
 }
 
 /** Reads folders below `abs`. Returns what went wrong, if anything. */
@@ -166,7 +200,8 @@ function makeEntry(name: string, rel: string, abs: string): Entry {
     lname,
     ext: dot > 0 ? lname.slice(dot) : '',
     abs,
-    size: 0
+    size: 0,
+    mtimeMs: 0
   }
 }
 
@@ -178,7 +213,7 @@ async function withSizes(files: Entry[]): Promise<Entry[]> {
     const infos = await Promise.all(batch.map((f) => stat(f.abs).catch(() => null)))
     batch.forEach((f, j) => {
       const info = infos[j]
-      if (info?.isFile()) out.push({ ...f, size: info.size })
+      if (info?.isFile()) out.push({ ...f, size: info.size, mtimeMs: info.mtimeMs })
     })
   }
   return out

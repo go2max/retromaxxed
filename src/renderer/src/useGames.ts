@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { REGIONS } from '../../core/duplicates'
 import type { Library } from '../../core/types'
 import type { Loaded } from './useBackup'
@@ -37,6 +37,8 @@ export interface GamesView {
   /** Consoles where the person chose to show every row. */
   showAll: Record<string, boolean>
   ensureLoaded: () => void
+  /** Lists the games again, keeping the current list on screen until the new one arrives. */
+  reload: () => void
   setMode: (mode: GamesMode) => void
   setText: (text: string) => void
   setConsoles: (consoles: string[]) => void
@@ -59,14 +61,35 @@ export function useGames(driveId: string): GamesView {
   const [toggled, setToggledMap] = useState<Record<string, boolean>>({})
   const [showAll, setShowAllMap] = useState<Record<string, boolean>>({})
   const requested = useRef(false)
+  const mounted = useRef(false)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
 
   const ensureLoaded = useCallback(() => {
     if (requested.current) return
     requested.current = true
     setLibrary({ status: 'loading' })
     window.studio.readLibrary(driveId).then(
-      (value) => setLibrary(value ? { status: 'ready', value } : { status: 'error' }),
-      () => setLibrary({ status: 'error' })
+      (value) => {
+        if (mounted.current) setLibrary(value ? { status: 'ready', value } : { status: 'error' })
+      },
+      () => {
+        if (mounted.current) setLibrary({ status: 'error' })
+      }
+    )
+  }, [driveId])
+
+  const reload = useCallback(() => {
+    window.studio.readLibrary(driveId).then(
+      (value) => {
+        if (mounted.current && value) setLibrary({ status: 'ready', value })
+      },
+      () => {}
     )
   }, [driveId])
 
@@ -97,6 +120,7 @@ export function useGames(driveId: string): GamesView {
     toggled,
     showAll,
     ensureLoaded,
+    reload,
     setMode,
     setText,
     setConsoles,

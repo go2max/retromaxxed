@@ -10,7 +10,7 @@ RK3326 Studio aims to answer those questions and do the fiddly parts for you. Pl
 
 > [!IMPORTANT]
 > **This is a very early version, and there is nothing to download yet.**
-> Today the app can look at a card, tell you what's on it, and back up your saves. It never changes the card. The rest of the plan is written up as [open issues](https://github.com/go2max/rk3326-studio/issues) that anyone can pick up.
+> Today the app can look at a card, back up your saves, and help you tidy duplicate games. **Make a full copy of your card before you use anything that changes it.** This hasn't been tested on many real cards. The rest of the plan is written up as [open issues](https://github.com/go2max/rk3326-studio/issues) that anyone can pick up.
 
 ## What works today
 
@@ -19,7 +19,8 @@ RK3326 Studio aims to answer those questions and do the fiddly parts for you. Pl
 - Warns about files usually seen on clones
 - Copies your saves and hardware files to your computer in one click, and checks the copy
 - Searches your games, grouped by console, with a console filter
-- Shows duplicate games and suggests which copy to keep
+- Finds duplicate games and sets extra copies aside, after showing you exactly what will move
+- Keeps a history of its changes on the card, so you can undo them. It never deletes a game
 - Lists the card's hardware files with their fingerprints
 - Has a sample card, so you can try it without a handheld
 

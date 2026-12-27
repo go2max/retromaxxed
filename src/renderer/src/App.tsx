@@ -91,7 +91,7 @@ export function App() {
         </nav>
 
         <div className="side-foot">
-          <p>Early version. Looks at cards, never changes them.</p>
+          <p>Early version. Always asks before changing a card.</p>
           <button className="link" onClick={() => void window.studio.openProject()}>
             Project page
           </button>

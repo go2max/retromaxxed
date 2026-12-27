@@ -10,3 +10,8 @@ export function formatSize(bytes: number | null): string {
   }
   return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`
 }
+
+/** "1 file" or "3 files". */
+export function fileCount(count: number): string {
+  return count === 1 ? '1 file' : `${count.toLocaleString()} files`
+}

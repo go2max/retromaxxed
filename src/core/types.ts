@@ -134,3 +134,51 @@ export interface DuplicateGroup {
   title: string
   copies: { game: Game; region: string | null; suggestedKeep: boolean }[]
 }
+
+/** One file move inside the games partition. Paths are relative to it and use "/". */
+export interface MoveStep {
+  from: string
+  to: string
+  bytes: number
+  /** From when the preview was made. If the file has changed since, the plan is refused. */
+  modifiedMs: number
+}
+
+/** What would happen, worked out without changing anything. */
+export interface ChangePlan {
+  id: string
+  title: string
+  steps: MoveStep[]
+  bytes: number
+  /** Plain sentences about anything asked for but left out, and why. */
+  skipped: string[]
+}
+
+export type ChangeFailure =
+  | 'changed-since-preview'
+  | 'read-only'
+  | 'card-removed'
+  | 'other'
+
+export type ApplyOutcome =
+  | { status: 'done'; changeId: string; files: number }
+  /** Nothing on the card is different: either nothing was started, or every move was put back. */
+  | { status: 'failed'; reason: ChangeFailure }
+  /** Some files moved and couldn't be put back yet. The history offers to finish undoing. */
+  | { status: 'interrupted'; changeId: string; reason: ChangeFailure }
+
+export type UndoOutcome =
+  | { status: 'done'; files: number }
+  /** Files that couldn't be put back, with the reason in plain words. Nothing was overwritten. */
+  | { status: 'partial'; files: number; left: { path: string; reason: string }[] }
+  | { status: 'failed'; reason: ChangeFailure }
+
+export interface ChangeRecord {
+  id: string
+  title: string
+  /** ISO 8601. */
+  created: string
+  files: number
+  bytes: number
+  state: 'done' | 'undone' | 'interrupted'
+}

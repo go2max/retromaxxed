@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react'
 import type { CardReport, Partition } from '../../core/types'
 import { BackupTab } from './Backup'
 import { GamesTab } from './Games'
+import { HistoryTab } from './History'
 import { formatSize } from './format'
 import { Tabs, type TabId } from './Tabs'
 import { useBackup } from './useBackup'
+import { useChanges } from './useChanges'
 import { useGames } from './useGames'
 
 const SYSTEMS = {
@@ -145,7 +147,15 @@ export function Report({ report }: { report: CardReport }) {
   const backup = useBackup(report.driveId)
   // Same for the Games tab: its search and filters are kept here too.
   const games = useGames(report.driveId)
+  // Setting games aside: the selection, the preview and the history are kept here for the same reason.
+  const changes = useChanges(report.driveId, games.reload)
   const { line, next, tone } = verdict(report)
+
+  const showBackup = () => setTab('backup')
+  const showHistory = (changeId: string | null) => {
+    changes.setFocusChangeId(changeId)
+    setTab('history')
+  }
 
   return (
     <article className="card-view">
@@ -170,11 +180,15 @@ export function Report({ report }: { report: CardReport }) {
         onChange={setTab}
         panels={{
           overview: <Overview report={report} />,
-          games: <GamesTab view={games} />,
-          backup: <BackupTab view={backup} />,
+          games: <GamesTab view={games} changes={changes} onOpenBackup={showBackup} onShowHistory={showHistory} />,
+          backup: <BackupTab view={backup} busy={changes.applying || changes.undoing !== null} />,
+          history: <HistoryTab changes={changes} />,
           files: <HardwareFiles report={report} />
         }}
       />
+      <p className="sr-only" aria-live="polite">
+        {changes.announcement}
+      </p>
     </article>
   )
 }

@@ -104,7 +104,7 @@ function Backups({ list, onOpen }: { list: Loaded<BackupSummary[]> | null; onOpe
   )
 }
 
-export function BackupTab({ view }: { view: BackupView }) {
+export function BackupTab({ view, busy }: { view: BackupView; busy: boolean }) {
   const { ensureLoaded } = view
   useEffect(() => {
     ensureLoaded()
@@ -129,7 +129,7 @@ export function BackupTab({ view }: { view: BackupView }) {
 
       <section className="section">
         <div>
-          <button className="primary" disabled={running} onClick={() => void start()}>
+          <button className="primary" disabled={running || busy} onClick={() => void start()}>
             Back up now
           </button>
         </div>
