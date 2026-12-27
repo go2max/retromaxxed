@@ -404,6 +404,22 @@ describe('planSave and saveToComputer', () => {
     expect((await planSave(old.drive, otherInside, { otherDrives: [other.drive] })).refusal).toMatch(/on a card/)
   })
 
+  // Folders that don't exist yet are the case that used to slip past the check on Windows.
+  it.skipIf(WIN)('refuses a folder that does not exist yet, when it is reached through a link to a card (skipped on Windows: links need a privilege)', async () => {
+    const old = await makeOld()
+    const link = join(root, 'link-to-card')
+    await symlink(old.games, link)
+    const plan = await planSave(old.drive, join(link, 'not-made-yet'))
+    expect(plan.refusal).toMatch(/on a card/)
+    expect(await exists(join(old.games, 'not-made-yet'))).toBe(false)
+  })
+
+  it.skipIf(!(WIN || process.platform === 'darwin'))('refuses a folder on a card when the letter case differs (checked on Windows and macOS, where case does not count)', async () => {
+    const old = await makeOld()
+    const inside = join(old.games.toUpperCase(), 'Not Made Yet')
+    expect((await planSave(old.drive, inside)).refusal).toMatch(/on a card/)
+  })
+
   it('refuses a folder that is not a full path', async () => {
     const old = await makeOld()
     expect((await planSave(old.drive, 'relative/folder')).refusal).toMatch(/folder on this computer/)
