@@ -10,10 +10,10 @@ import type { FlashRefusal, FlashTarget, ImageCheck } from '../move-types'
 import { checkDrive, MAX_CARD_BYTES } from '../safety'
 import { isInside, isValidDriveId, samePath } from './guard'
 
-/** The card we are moving from. It must stay untouched, because it is the way back. */
 /** Writing refuses cards over this size. Handheld cards are smaller; bigger drives are likelier to be someone's backup disk. */
 export const WRITE_MAX_BYTES = 1_100_000_000_000
 
+/** The card we are moving from. It must stay untouched, because it is the way back. */
 export interface SourceCard {
   id: string
   size: number
@@ -81,36 +81,6 @@ export async function resolveForCheck(
  * Decides whether `target` may be written with `image`. `freshDrives` is a new listing of the computer.
  * `sourceCard` is the card the handheld came from, or null when there is none.
  */
-/** The folders a drive must not hold when the caller gives none. */
-export function defaultProtectedPaths(): string[] {
-  return [homedir(), tmpdir(), dirname(process.execPath)]
-}
-
-/**
- * Makes the paths that checkFlash compares the real ones: links and Windows short names resolved, letter case
- * fixed, also for an image or folder that does not exist yet. Every caller of checkFlash goes through this first.
- */
-export async function resolveForCheck(
-  freshDrives: Drive[],
-  image: OkImage,
-  options: CheckOptions
-): Promise<{ drives: Drive[]; image: OkImage; options: CheckOptions }> {
-  const drives = await Promise.all(
-    freshDrives.map(async (d) => ({
-      ...d,
-      partitions: await Promise.all(
-        d.partitions.map(async (p) => ({ ...p, mountPath: p.mountPath ? await realpathOfNearest(resolve(p.mountPath)) : null }))
-      )
-    }))
-  )
-  const protectedPaths = await Promise.all((options.protectedPaths ?? defaultProtectedPaths()).map((p) => realpathOfNearest(resolve(p))))
-  return {
-    drives,
-    image: { ...image, path: await realpathOfNearest(resolve(image.path)) },
-    options: { ...options, protectedPaths }
-  }
-}
-
 export function checkFlash(
   target: FlashTarget,
   freshDrives: Drive[],
