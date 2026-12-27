@@ -273,7 +273,7 @@ describe('the job file', () => {
   })
 
   it('refuses a job changed after it was written, whichever field', async () => {
-    const otherCard = IS_WIN ? '\\\\.\\PHYSICALDRIVE3' : '/dev/sdc'
+    const otherCard = IS_WIN ? '\\\\.\\PHYSICALDRIVE3' : HOST === 'darwin' ? '/dev/disk5' : '/dev/sdc'
     for (const [key, value] of [['imageSha256', 'b'.repeat(64)], ['targetId', otherCard], ['expectedSize', 1], ['imagePath', `${ABS}/other.img`], ['minCardBytes', 0]] as const) {
       const path = await freshJob()
       await rewrite(path, (o) => {
