@@ -7,7 +7,11 @@ export interface GameChoice {
   folder: string
 }
 
-const TODAY = new Date().toISOString().slice(0, 10)
+/** Today's date where the person is, as YYYY-MM-DD. */
+function today(): string {
+  const now = new Date()
+  return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-')
+}
 
 /** A short form that makes text for a GitHub issue or pull request. Nothing is sent anywhere. */
 export function AddResult({ game, onClose }: { game: GameChoice | null; onClose: () => void }) {
@@ -20,7 +24,7 @@ export function AddResult({ game, onClose }: { game: GameChoice | null; onClose:
   const [system, setSystem] = useState('')
   const [board, setBoard] = useState('')
   const [tester, setTester] = useState('')
-  const [date, setDate] = useState(TODAY)
+  const [date, setDate] = useState(today)
   const [note, setNote] = useState('')
   const [problems, setProblems] = useState<string[]>([])
   const [made, setMade] = useState<string | null>(null)
@@ -101,7 +105,7 @@ export function AddResult({ game, onClose }: { game: GameChoice | null; onClose:
           <input id="guide-emulator" value={emulator} onChange={(e) => setEmulator(e.target.value)} />
         </div>
         <div className="field">
-          <label htmlFor="guide-core">Core</label>
+          <label htmlFor="guide-core">Core (leave empty if the emulator has none)</label>
           <input id="guide-core" value={core} onChange={(e) => setCore(e.target.value)} />
         </div>
         <div className="field">

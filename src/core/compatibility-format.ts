@@ -36,6 +36,7 @@ export interface GuideEntry {
   console: string
   rating: Rating
   emulator: string
+  /** "" for an emulator that runs on its own, without a core. */
   core: string
   settings: string[]
   /** The system name and version the game ran on, such as "ArkOS 6.0". */
@@ -79,7 +80,7 @@ export function entryProblems(value: unknown, fileConsole?: string): string[] {
   }
   text('game', LIMITS.game)
   text('emulator', LIMITS.short)
-  text('core', LIMITS.short)
+  if (entry.core !== '') text('core', LIMITS.short)
   text('system', LIMITS.short)
   text('board', LIMITS.short)
   text('tester', LIMITS.short)

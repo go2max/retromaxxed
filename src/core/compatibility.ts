@@ -24,7 +24,9 @@ export function systemFamilyOf(system: string): SystemFamily {
 
 /** The key that finds the same game in both lists. The title is compared the way duplicates are compared. */
 function keyFor(consoleFolder: string, name: string): string {
-  return `${consoleFolder}\u0000${describeName(name, consoleFolder).titleKey}`
+  // A name with nothing left to compare must not match every other such name, so it is used as written.
+  const title = describeName(name, consoleFolder).titleKey || `\u0001${name.trim().toLowerCase()}`
+  return `${consoleFolder}\u0000${title}`
 }
 
 export interface GuideIndex {

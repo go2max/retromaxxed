@@ -24,7 +24,7 @@ You do not need to install anything or know Git. You need a GitHub account.
 3. **Fill in the form.** Choose the rating, and write the emulator and core you used, the settings that helped, the system name and version (for example "ArkOS 6.0"), and your handheld model. Your name or handle is optional.
 4. **Press "Make the text", then "Copy".** Nothing is sent anywhere. The text stays on your computer until you paste it.
 5. **Open the file on GitHub.** Go to the file for the console, for example `data/compatibility/n64.json` in the repository, and press the pencil icon, **Edit this file**. GitHub will make your own copy of the repository for you.
-6. **Paste the entry.** Put the cursor after the `[` at the top of the file and paste. If the file already has results, add a comma after the `}` of the result above, so the entries are separated by commas. Leave the `[` and the `]` where they are.
+6. **Paste the entry.** Put the cursor after the `[` at the top of the file and paste. Then delete the two lines of explanation, so that only the part from `{` to `}` is left. If the file already has other results below yours, add a comma after your `}`. Leave the `[` and the `]` where they are.
 7. **Save it as a pull request.** Scroll to **Commit changes**. Choose **Create a new branch for this commit and start a pull request**, give it a short title such as "Add result for Example game", and press **Propose changes**.
 8. **Wait for the check.** The pull request runs an automatic check of the file. If it fails, the message says which file and which entry is wrong. Fix that entry in the same pull request.
 
@@ -48,7 +48,7 @@ Every result is one block between `{` and `}`. Every field below is required, ex
 | `console` | The console's folder name, in lower case, such as `n64`. It must match the file. |
 | `rating` | One of `full-speed`, `playable`, `poor`, `does-not-start`. |
 | `emulator` | The emulator's name. |
-| `core` | The core the emulator used, such as `mupen64plus`. |
+| `core` | The core the emulator used, such as `mupen64plus`. Use `""` if the emulator has none, as with PPSSPP on its own. |
 | `settings` | A list of the settings that helped, one text item each. Use `[]` if none. |
 | `system` | The system's name and version, such as `ArkOS 6.0`. |
 | `board` | The handheld model or board. |

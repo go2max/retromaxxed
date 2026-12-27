@@ -177,3 +177,15 @@ describe('the Add a result text', () => {
     expect(text).not.toContain('Other')
   })
 })
+
+describe('edge cases', () => {
+  it('accepts an emulator without a core, such as PPSSPP on its own', () => {
+    expect(entryProblems({ ...GOOD, core: '' })).toEqual([])
+    expect(entryProblems({ ...GOOD, core: undefined })).toContain('"core" is missing')
+  })
+
+  it('does not match two games whose names have nothing to compare', () => {
+    const index = indexEntries([{ ...GOOD, game: '???' }])
+    expect(resultsFor(index, game('n64', '!!!.z64'))).toEqual([])
+  })
+})
