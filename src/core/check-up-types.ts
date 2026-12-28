@@ -3,14 +3,37 @@
  * The checks themselves are in check-up.ts.
  */
 
-export type Verdict = 'fine' | 'look' | 'unknown' | 'separate' | 'later'
+export type Verdict = 'fine' | 'look' | 'unknown' | 'separate' | 'not-run' | 'later'
 
 export const VERDICT_WORD: Record<Verdict, string> = {
   fine: 'Fine',
   look: 'Look at this',
   unknown: 'Unknown',
   separate: 'Run separately',
+  'not-run': 'Not run yet',
   later: 'Not available yet'
+}
+
+/** What the #19 backup check said: good, damaged, no-record, missing or stopped. */
+export type BackupCheckWord = 'good' | 'damaged' | 'no-record' | 'missing' | 'stopped'
+
+/** The backup made during this check, as the main process reports it. Words and numbers only, never a path. */
+export type BackupMade =
+  | { kind: 'checked'; files: number; check: BackupCheckWord }
+  | { kind: 'incomplete'; files: number; check: BackupCheckWord }
+  | { kind: 'failed'; reason: 'disk-full' | 'unsafe-folder' | 'card-removed' | 'other' }
+  | { kind: 'nothing' }
+
+/** The quick card test run during this check. Numbers and words only. */
+export type SpeedMade =
+  | { kind: 'done'; testMegabytes: number; writeMBps: number; readMBps: number | null; leftover: number }
+  | { kind: 'mismatch'; leftover: number }
+  | { kind: 'stopped'; reason: string; leftover: number }
+
+/** What this check already did to the card or the computer, given in by the main process. */
+export interface MadeThisCheck {
+  backup?: BackupMade
+  speed?: SpeedMade
 }
 
 export type StepId =
@@ -41,8 +64,8 @@ export interface CheckStep {
 }
 
 export interface CheckUpResult {
-  /** A warning shown at the top, or null. */
-  warning: string | null
+  /** Problems shown at the top, before the steps: a non-RK3326 chip, a failed or damaged backup. Empty when none. */
+  warnings: string[]
   steps: CheckStep[]
 }
 
