@@ -6,7 +6,9 @@ name: Package
 
 on:
   workflow_dispatch:
+  # Only for pull requests into main. Changes going into a working branch are packaged together, once.
   pull_request:
+    branches: [main]
     paths:
       - 'package.json'
       - 'package-lock.json'
