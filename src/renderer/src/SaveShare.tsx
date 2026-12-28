@@ -227,7 +227,7 @@ export function ShareSection({ share }: { share: ShareState }) {
   const { panel } = share
   return (
     <section className="section save-share" aria-labelledby="save-share-title">
-      <h3 id="save-share-title">Shared saves</h3>
+      <h2 id="save-share-title">Shared saves</h2>
       <p className="muted">A shared save is one file. It holds the save, its details and its notes. Nothing is sent anywhere.</p>
       <p className="share-buttons">
         <button className="outline" disabled={share.busy} onClick={() => void share.open()}>
