@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { release, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { checkBackup, createBackup, listBackups, planBackup } from '../core/backup'
+import { biosTotals, checkBackup, createBackup, listBackups, planBackup } from '../core/backup'
 import { readCheckRecords, saveCheckRecord } from '../core/backup-checks'
 import { checkArtwork, openArtReader, type ArtReader } from '../core/artwork'
 import {
@@ -484,7 +484,11 @@ ipcMain.handle('backup:plan', async (_event, id: unknown): Promise<BackupPlan | 
 ipcMain.handle('backup:list', async (_event, id: unknown): Promise<BackupSummary[] | null> => {
   const drive = await findDrive(id)
   const vault = drive && vaultFor(drive)
-  return vault ? listBackups(vault) : null
+  if (!vault) return null
+  const rows = await listBackups(vault)
+  // Each manifest is read in turn, so the list shows how many BIOS files each earlier backup holds.
+  for (const row of rows) row.bios = await biosTotals(vault, row.name)
+  return rows
 })
 
 // Re-reads one earlier backup. Only reads, so it doesn't take the busy flag: a backup can run while a check reads an older zip.

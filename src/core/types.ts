@@ -122,6 +122,13 @@ export interface BackupSummary {
   /** ISO 8601. */
   created: string
   complete: boolean
+  /** BIOS files in this backup. Filled in only when the list is asked for them; 'unreadable' when the manifest can't be read. */
+  bios?: BiosTotals | 'unreadable'
+}
+
+export interface BiosTotals {
+  files: number
+  bytes: number
 }
 
 /** One game as a person would count it: a disc game with many files is one entry. */

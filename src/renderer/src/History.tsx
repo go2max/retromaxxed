@@ -143,7 +143,7 @@ function FreePanel({ changeId, changes, onClose }: { changeId: string; changes: 
       )}
       <KeptList kept={preview.kept} />
       <label className="block">
-        Type DELETE to confirm
+        Type DELETE to confirm{' '}
         <input
           type="text"
           value={typed}
