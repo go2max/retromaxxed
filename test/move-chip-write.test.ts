@@ -109,8 +109,9 @@ function host(): MoveHost {
 }
 
 type WriteAnswer = { status: string; why?: string; found?: string | null }
+// Arguments as the window sends them: the battery "write anyway" flag comes first, then the chip tick.
 const write = async (accepted?: unknown): Promise<WriteAnswer> =>
-  (await electron.handlers.get('move:write')!({ sender: { send: () => undefined } }, 'old-card', 'new-card', 'ERASE', accepted)) as WriteAnswer
+  (await electron.handlers.get('move:write')!({ sender: { send: () => undefined } }, 'old-card', 'new-card', 'ERASE', false, accepted)) as WriteAnswer
 
 describe('the handheld chip decides the write, in the main process', () => {
   it('a known RK3326 handheld card lets the write start, with no tick needed', async () => {

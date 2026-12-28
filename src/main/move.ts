@@ -21,6 +21,8 @@ import { assertNoFlash, cancelFlash, defaultFlashDeps, FLASHING_ENABLED, planFla
 import { jobPaths } from '../core/flash/job'
 import type { CommandRunner } from '../core/flash/platform'
 import { checkImage, compareHash, hashFile, ToolUnavailableError, type CheckProgress, type HashComparison } from '../core/os-image'
+import { needFor, type CheckResult } from '../core/computer-check'
+import { checkThisComputer, lookPower, lookUsedGames } from './computer-check'
 import { findBootPartition, scanBoot, scanCard } from '../core/scan'
 import { identifyChip } from '../core/identify'
 import { suggestSystems, SYSTEMS } from '../core/systems'
@@ -132,6 +134,14 @@ async function cardWritingAllowed(): Promise<boolean> {
 
 function workFolder(): string {
   return join(app.getPath('userData'), 'move-work')
+}
+
+function downloadsFolder(): string {
+  try {
+    return app.getPath('downloads')
+  } catch {
+    return join(homedir(), 'Downloads')
+  }
 }
 
 /* ---------- Practice: fake new cards, image, folders and writer ---------- */
@@ -480,6 +490,27 @@ function bringPlanView(source: BringSource, plan: Awaited<ReturnType<typeof plan
 /* ---------- Registration ---------- */
 
 /** Registers every move:* handler. The returned cleanup removes the practice folders on quit. */
+/**
+ * The check for one card and the flow's state. The copy's need is an estimate: the used space on the old card's games
+ * partitions (planning the copy would read every file and can't be stopped, so it isn't done here). A finished copy
+ * needs no space.
+ */
+async function checkFor(host: MoveHost, state: MoveState | null, practice: boolean, driveId: string): Promise<CheckResult> {
+  const drive = await (await cardSet(host, practice)).one(driveId)
+  const folder = state?.copy.folder ?? null
+  const copyDone = state !== null && (state.copy.done || state.copy.skipped)
+  const copyNeed = copyDone
+    ? { purpose: 'copy' as const, bytes: 0, known: true }
+    : needFor('copy', await lookUsedGames(drive), false)
+  return checkThisComputer({
+    copyFolder: folder,
+    copyNeed,
+    downloadFolder: downloadsFolder(),
+    unpackFolder: workFolder(),
+    imageHere: state?.image != null
+  })
+}
+
 export function registerMoveHandlers(host: MoveHost, helperPath: string): { cleanup: () => Promise<void> } {
   const viewFor = async (state: MoveState | null, practice: boolean): Promise<MoveView | null> => {
     if (!state) return null
@@ -813,13 +844,15 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
   })
 
   // Writes. Every check is made again here: the setting, the typed word, the practice run, and the card itself.
-  // acceptUnknown: true only when the window's own tick for "the chip is not known" is ticked. Checked here as well.
-  ipcMain.handle('move:write', async (event, driveId: unknown, cardId: unknown, typed: unknown, acceptUnknown: unknown) => {
+  // anyway: the battery question's "write anyway". acceptUnknown: the window's tick for "the chip is not known". Both are checked here.
+  ipcMain.handle('move:write', async (event, driveId: unknown, cardId: unknown, typed: unknown, anyway: unknown, acceptUnknown: unknown) => {
     const practice = isPractice(driveId)
     const state = await loadState(practice)
     if (!state?.image || typeof cardId !== 'string') return { status: 'blocked' as const, why: 'no-card' as const }
     if (!(await cardWritingAllowed())) return { status: 'blocked' as const, why: 'setting-off' as const }
     if (typed !== TYPED_WORD) return { status: 'blocked' as const, why: 'wrong-word' as const }
+    // Just before the card is written, only the battery is asked again. It is a quick read, so it runs before the busy flag.
+    if (anyway !== true && lookPower() === 'battery') return { status: 'blocked' as const, why: 'battery' as const }
     const system = chosenSystem(state)
     const set = await cardSet(host, practice)
     const drive = await set.one(cardId)
@@ -869,6 +902,13 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
   })
 
   ipcMain.handle('move:write-cancel', async (): Promise<boolean> => cancelFlash())
+
+  // "Check this computer". Looks only: no busy flag, no change to the computer or the card.
+  ipcMain.handle('move:computer-check', async (_e, driveId: unknown): Promise<CheckResult | null> => {
+    if (typeof driveId !== 'string') return null
+    const practice = isPractice(driveId)
+    return checkFor(host, await loadState(practice), practice, driveId)
+  })
 
   // A card written with Rufus. The app can't check the image, so this only checks the card has a start-up part.
   ipcMain.handle('move:rufus-card', async (_e, driveId: unknown, cardId: unknown): Promise<MoveView | Fail> => {

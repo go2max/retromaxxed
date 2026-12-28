@@ -78,9 +78,11 @@ const moveApi = {
     driveId: string,
     cardId: string,
     typed: string,
-    acceptUnknown: boolean
+    anyway = false,
+    acceptUnknown = false
   ): Promise<{ status: 'blocked'; why: string; found?: string | null } | { status: 'outcome'; outcome: FlashOutcome }> =>
-    ipcRenderer.invoke('move:write', driveId, cardId, typed, acceptUnknown),
+    ipcRenderer.invoke('move:write', driveId, cardId, typed, anyway === true, acceptUnknown === true),
+  computerCheck: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:computer-check', driveId),
   cancelWrite: (): Promise<boolean> => ipcRenderer.invoke('move:write-cancel'),
   rufusCard: (driveId: string, cardId: string): Promise<unknown> => ipcRenderer.invoke('move:rufus-card', driveId, cardId),
   models: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:models', driveId),

@@ -4,6 +4,7 @@ import type { FlashPlan } from '../../../core/flash'
 import type { FlashOutcome, FlashRefusal } from '../../../core/move-types'
 import type { HashComparison } from '../../../core/os-image'
 import type { ReadyState } from '../../../core/bring-over'
+import type { CheckResult } from '../../../core/computer-check'
 import type { BackupOutcome, Partition, EjectOutcome } from '../../../core/types'
 import type { Sample } from './text'
 
@@ -90,8 +91,9 @@ export const move = {
   allowWriting: (on: boolean) => window.studio.move.allowWriting(on),
   cards: (id: string) => window.studio.move.cards(id) as Promise<{ cards: MoveCard[] } | null>,
   practiceRun: (id: string, cardId: string) => window.studio.move.practiceRun(id, cardId) as Promise<FlashPlan | { status: 'failed'; why: string } | null>,
-  write: (id: string, cardId: string, typed: string, acceptUnknown: boolean) =>
-    window.studio.move.write(id, cardId, typed, acceptUnknown) as Promise<WriteResult>,
+  write: (id: string, cardId: string, typed: string, anyway = false, acceptUnknown = false) =>
+    window.studio.move.write(id, cardId, typed, anyway, acceptUnknown) as Promise<WriteResult>,
+  computerCheck: (id: string) => window.studio.move.computerCheck(id) as Promise<CheckResult | null>,
   cancelWrite: () => window.studio.move.cancelWrite(),
   rufusCard: (id: string, cardId: string) => window.studio.move.rufusCard(id, cardId) as Promise<MoveView | { status: 'failed'; why: string }>,
   models: (id: string) => window.studio.move.models(id) as Promise<ModelsView | null>,

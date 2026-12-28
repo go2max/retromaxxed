@@ -99,6 +99,7 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
   const [typed, setTyped] = useState('')
   const [outcome, setOutcome] = useState<FlashOutcome | null>(null)
   const [blocked, setBlocked] = useState<string | null>(null)
+  const [onBattery, setOnBattery] = useState(false)
   const [busy, setBusy] = useState(false)
   const [acceptUnknown, setAcceptUnknown] = useState(false)
   const progress = props.progressFor('write')
@@ -151,16 +152,22 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
     }
   }
 
-  const write = async () => {
+  // "Write anyway" is only offered for the battery question. The typed word stays until the write really starts.
+  const write = async (anyway = false) => {
     if (!card) return
     setBusy(true)
     setBlocked(null)
     setOutcome(null)
+    let waiting = false
     try {
-      const result: WriteResult = await move.write(driveId, card.id, typed, acceptUnknown)
-      if (result.status === 'blocked') {
+      const result: WriteResult = await move.write(driveId, card.id, typed, anyway, acceptUnknown)
+      if (result.status === 'blocked' && result.why === 'battery') {
+        waiting = true
+        setOnBattery(true)
+      } else if (result.status === 'blocked') {
         setBlocked(blockedText(result.why))
       } else {
+        setOnBattery(false)
         setOutcome(result.outcome)
         onView(await move.view(driveId))
       }
@@ -168,7 +175,7 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
       setBlocked('The write could not start. Nothing was changed.')
     } finally {
       setBusy(false)
-      setTyped('')
+      if (!waiting) setTyped('')
       props.clearProgress('write')
     }
   }
@@ -299,6 +306,19 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
       )}
 
       {blocked && <p className="callout" role="status">{blocked}</p>}
+      {onBattery && (
+        <div className="callout" role="alert">
+          <p>This computer is on battery. Plug it in before a card is written. If the battery runs out part way, the card is left half written.</p>
+          <p className="card-actions">
+            <button className="outline" disabled={busy} onClick={() => void write(true)}>
+              Write anyway
+            </button>
+            <button className="link" onClick={() => setOnBattery(false)}>
+              Plug in first
+            </button>
+          </p>
+        </div>
+      )}
       {outcomeLine && (
         <section className="section" role="status">
           <p className={outcomeLine.tone === 'bad' ? 'callout' : ''}>
