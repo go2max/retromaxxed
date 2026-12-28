@@ -10,9 +10,14 @@ import {
   imageReasonText,
   percent,
   readyText,
+  GAMES_CHOICE_SAME,
+  GAMES_CHOICE_SEPARATE,
+  GAMES_QUESTION,
+  MENU_NAMES_NOTE,
   secondsLeft,
   stageText,
-  timeLeftText
+  timeLeftText,
+  TWO_CARDS_NEXT
 } from '../src/renderer/src/move/text'
 
 describe('the charger at the first start', () => {
@@ -109,5 +114,22 @@ describe('plain words', () => {
     expect(differenceWords([])).toBe('These files match each other.')
     expect(differenceWords(['battery'])).toBe('These work the same apart from the battery reading.')
     expect(differenceWords(['battery', 'lights'])).toBe('These work the same apart from the battery reading and the lights.')
+  })
+})
+
+describe('step 7 wording for a second card', () => {
+  it('asks the question and names the two choices in plain words', () => {
+    expect(GAMES_QUESTION).toBe('Where should your games go?')
+    expect(GAMES_CHOICE_SAME).toBe('On the new system card')
+    expect(GAMES_CHOICE_SEPARATE).toBe('On a second card, just for games')
+  })
+
+  it('tells the person what to do on the handheld, without saying the handheld is ready', () => {
+    const next = TWO_CARDS_NEXT.join(' ')
+    expect(next).toContain('system card in the first slot')
+    expect(next).toContain('games card in the second')
+    expect(next).toContain('Options, Advanced and choose "Switch to SD2 for Roms"')
+    expect(next).not.toMatch(/ready/i)
+    expect(MENU_NAMES_NOTE).toContain('dArkOSRE')
   })
 })

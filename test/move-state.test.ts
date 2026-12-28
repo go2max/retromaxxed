@@ -8,7 +8,7 @@ import {
   verdictFor,
   viewOf,
   type ImageRecord,
-  type OldCardRecord, findNewCard, findOldCard, forgetNewCard } from '../src/main/move-state'
+  type OldCardRecord, findGamesCard, findNewCard, findOldCard, forgetNewCard } from '../src/main/move-state'
 import type { CardReport, Drive } from '../src/core/types'
 
 const NOW = new Date('2026-12-27T10:00:00Z')
@@ -172,5 +172,78 @@ describe('telling the old and the new card apart', () => {
     s.bring = { copied: 1, skipped: 0, bytes: 1, problems: [] }
     forgetNewCard(s)
     expect(s).toMatchObject({ written: null, model: null, tried: [], started: false, bring: null })
+  })
+})
+
+describe('the games choice in the saved file', () => {
+  const sizes = (...list: number[]) => list.map((size) => ({ label: null, filesystem: null, size, mountPath: null }))
+  const gamesRef = { id: '/dev/sdg', name: 'Games card', size: 8_000_000_000, partitions: [{ label: 'ROMS2', filesystem: 'exFAT', size: 7_900_000_000, mountPath: null }] }
+
+  it('a file saved before the choice existed loads, with the choice not yet made', () => {
+    const state = newMoveState(false, oldCard, NOW)
+    const raw = JSON.parse(JSON.stringify(state)) as Record<string, unknown>
+    delete raw.gamesCard
+    const read = readMoveState(raw)
+    expect(read).not.toBeNull()
+    expect(read!.gamesCard).toBeNull()
+  })
+
+  it('keeps a valid choice, both the system card and a games card, and an open choice with no card yet', () => {
+    for (const gamesCard of [{ choice: 'same' }, { choice: 'separate', card: null }, { choice: 'separate', card: gamesRef }]) {
+      const raw = JSON.parse(JSON.stringify({ ...newMoveState(false, oldCard, NOW), gamesCard })) as unknown
+      expect(readMoveState(raw)?.gamesCard).toEqual(gamesCard)
+    }
+  })
+
+  it('ignores a tampered choice: the whole file is refused rather than trusted', () => {
+    const bad: unknown[] = [
+      { choice: 'elsewhere' },
+      { choice: 'separate', card: 'C:\\games' },
+      { choice: 'separate', card: { ...gamesRef, partitions: 'many' } },
+      { choice: 'separate', card: { ...gamesRef, id: 42 } },
+      'same'
+    ]
+    for (const gamesCard of bad) {
+      const raw = JSON.parse(JSON.stringify(newMoveState(false, oldCard, NOW))) as Record<string, unknown>
+      raw.gamesCard = gamesCard
+      expect(readMoveState(raw), JSON.stringify(gamesCard)).toBeNull()
+    }
+  })
+
+  it('a written-again new card clears the games choice too', () => {
+    const s = newMoveState(false, oldCard, NOW)
+    s.gamesCard = { choice: 'separate', card: gamesRef }
+    forgetNewCard(s)
+    expect(s.gamesCard).toBeNull()
+  })
+
+  it('shows the window only the games card name and size, never its partitions or a path', () => {
+    const s = newMoveState(false, oldCard, NOW)
+    s.gamesCard = { choice: 'separate', card: { ...gamesRef, partitions: [{ label: 'ROMS2', filesystem: 'exFAT', size: 1, mountPath: '/Volumes/ROMS2' }] } }
+    const view = viewOf(s, false, false, true)
+    expect(view.gamesCard).toEqual({ choice: 'separate', card: { name: 'Games card', size: 8_000_000_000 } })
+    expect(JSON.stringify(view)).not.toContain('/Volumes')
+    expect(viewOf(newMoveState(false, oldCard, NOW), false, false, true).gamesCard).toBeNull()
+  })
+
+  it('finds the games card by size, layout and labels, never by drive id, and never the old card', () => {
+    const s = newMoveState(false, oldCard, NOW)
+    s.gamesCard = { choice: 'separate', card: gamesRef }
+    const same = card({ id: '/dev/sdx', size: 8_000_000_000, partitions: [{ label: 'ROMS2', filesystem: 'exFAT', size: 7_900_000_000, mountPath: '/m' }] })
+    expect(findGamesCard(s, [same])).toEqual({ status: 'one', drive: same })
+    const other = card({ id: '/dev/sdy', size: 8_000_000_000, partitions: [{ label: 'ROMS2', filesystem: 'exFAT', size: 7_900_000_000, mountPath: '/m2' }] })
+    expect(findGamesCard(s, [same, other])).toEqual({ status: 'ambiguous' })
+    expect(findGamesCard(s, [card({ size: 16_000_000_000, partitions: sizes(1) })])).toEqual({ status: 'none' })
+    s.gamesCard = null
+    expect(findGamesCard(s, [same])).toEqual({ status: 'none' })
+  })
+
+  it('a same-size card with one partition is never taken for the written system card', () => {
+    const s = newMoveState(false, { ...oldCard, size: 64_000_000_000, partitions: sizes(100, 200) }, NOW)
+    s.written = { card: { id: '/dev/sdb', name: 'System', size: 8_000_000_000, partitions: sizes(100, 200) }, imageSha256: 'a'.repeat(64), by: 'app' }
+    const games = card({ id: '/dev/sdb', size: 8_000_000_000, partitions: [{ label: 'ROMS2', filesystem: 'exFAT', size: 7_900_000_000, mountPath: null }] })
+    expect(findNewCard(s, [games])).toBeNull()
+    const system = card({ id: '/dev/sdb', size: 8_000_000_000, partitions: [{ label: 'BOOT', filesystem: 'FAT32', size: 100, mountPath: null }, { label: 'EASYROMS', filesystem: 'ext4', size: 7_000_000_000, mountPath: null }] })
+    expect(findNewCard(s, [system, games])).toBe(system)
   })
 })

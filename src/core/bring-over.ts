@@ -35,6 +35,7 @@ import { listGamesIn } from './listing'
 import { isSaveFileName } from './saves'
 import { checkDrive } from './safety'
 import { findBootPartition, gamesPartitions, scanBoot } from './scan'
+import { gamesCardVerdict, gamesPartitionOf, type CardShape } from './games-card'
 import type { CopyOutcome, CopyPlan } from './move-types'
 import type { Drive, Partition } from './types'
 
@@ -54,6 +55,20 @@ export interface CopyOptions {
   signal?: AbortSignal
   /** Throttled to about five reports a second, plus one at the start and one at the end. */
   onProgress?: (progress: CopyProgress) => void
+}
+
+/**
+ * For the games card (a card with one games partition and no start-up part). The old card and the card this flow
+ * wrote are passed so the card is checked again, here, just before anything is copied.
+ */
+export interface GamesBring {
+  old: CardShape
+  written: CardShape | null
+}
+
+export interface BringOptions extends CopyOptions {
+  /** Set when the target is the games card: the target is checked by gamesCardVerdict, not by the new system card's rules. */
+  games?: GamesBring
 }
 
 export interface SaveOptions extends CopyOptions {
@@ -254,14 +269,14 @@ export async function saveToComputer(drive: Drive, folder: string, options: Save
  * `files` counts every file that would be considered; `existing` counts those already on the new card.
  * Only files not already there are added, and `bytes` is the size of all of them.
  */
-export async function planBring(source: BringSource, target: Drive): Promise<BringPlan> {
-  return (await guardedBring(source, target)).plan
+export async function planBring(source: BringSource, target: Drive, games?: GamesBring): Promise<BringPlan> {
+  return (await guardedBring(source, target, games)).plan
 }
 
 /** Turns an unexpected stop while planning into a refusal, so planning never throws. */
-async function guardedBring(source: BringSource, target: Drive): Promise<BringPrep> {
+async function guardedBring(source: BringSource, target: Drive, games?: GamesBring): Promise<BringPrep> {
   try {
-    return await prepareBring(source, target)
+    return await prepareBring(source, target, games)
   } catch (error) {
     const stop = await toStop(error, '')
     const text = "The cards couldn't be checked safely. Nothing was copied."
@@ -278,8 +293,8 @@ async function guardedBring(source: BringSource, target: Drive): Promise<BringPr
  * Saves first, then BIOS, then everything else. Never replaces, deletes or renames anything on the new card.
  * A stop leaves no partial file under a real name, and running it again carries on.
  */
-export async function bringOver(source: BringSource, target: Drive, options: CopyOptions = {}): Promise<CopyOutcome> {
-  const prep = await guardedBring(source, target)
+export async function bringOver(source: BringSource, target: Drive, options: BringOptions = {}): Promise<CopyOutcome> {
+  const prep = await guardedBring(source, target, options.games)
   if (prep.refusal) return { status: 'failed', reason: prep.refusal.reason, copied: 0 }
   const ctx = newCtx(prep.jobs, [STUDIO, BRING_TMP], options)
   const runId = newRunId()
@@ -630,7 +645,7 @@ async function prepareSave(drive: Drive, folder: string, options: SaveOptions): 
 
 // ---- Bring preparation ----
 
-async function prepareBring(source: BringSource, target: Drive): Promise<BringPrep> {
+async function prepareBring(source: BringSource, target: Drive, games?: GamesBring): Promise<BringPrep> {
   const leftOut: string[] = []
   const problems: string[] = []
   const blank = (refusal: Refusal | null, jobs: Job[] = []): BringPrep => ({
@@ -657,13 +672,22 @@ async function prepareBring(source: BringSource, target: Drive): Promise<BringPr
   const targetCheck = checkDrive(target)
   if (!targetCheck.ok) return blank({ reason: 'not-allowed', text: `The new card: ${targetCheck.reason}` })
 
-  // The old card is recognised from the drive itself, or from the identity a saved copy recorded.
-  const oldId = oldDrive ?? (source.kind === 'folder' ? await folderIdentity(source.folder) : undefined)
-  const ready = await isReadyForGames(target, oldId)
-  if (ready !== 'ready') return blank({ reason: 'not-allowed', text: readyText(ready) })
-
-  const targets = gamesPartitions(target).filter((p) => p.mountPath)
-  if (targets.length === 0) return blank({ reason: 'not-allowed', text: readyText('not-started-yet') })
+  let targets: Partition[]
+  if (games) {
+    // The games card: its own rules, checked again here. Its one partition is the copy's target.
+    const verdict = await gamesCardVerdict(target, games.old, games.written)
+    if (!verdict.ok) return blank({ reason: 'not-allowed', text: verdict.text })
+    const part = gamesPartitionOf(target)
+    if (!part) return blank({ reason: 'not-allowed', text: 'The games card must have one partition that can be opened.' })
+    targets = [part]
+  } else {
+    // The old card is recognised from the drive itself, or from the identity a saved copy recorded.
+    const oldId = oldDrive ?? (source.kind === 'folder' ? await folderIdentity(source.folder) : undefined)
+    const ready = await isReadyForGames(target, oldId)
+    if (ready !== 'ready') return blank({ reason: 'not-allowed', text: readyText(ready) })
+    targets = gamesPartitions(target).filter((p) => p.mountPath)
+    if (targets.length === 0) return blank({ reason: 'not-allowed', text: readyText('not-started-yet') })
+  }
 
   if (source.kind === 'folder') {
     const folder = await realpathOrResolve(source.folder)

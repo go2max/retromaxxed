@@ -5,6 +5,7 @@
 import { checkFlash, isDifferentCard } from '../core/flash/check'
 import { checkDrive } from '../core/safety'
 import type { CardIdentity } from '../core/bring-over'
+import { matchesGamesCard, type CardShape } from '../core/games-card'
 import type { FlashRefusal, FlashTarget, PartitionInImage } from '../core/move-types'
 import type { CardReport, Drive, Partition } from '../core/types'
 
@@ -54,6 +55,13 @@ export interface CopyRecord {
   problems: string[]
 }
 
+/**
+ * Where the games go, chosen in step 7. Null until the person chooses. "same": the new system card. "separate": a
+ * second card for games only, which is `card` (null until one is picked). The card is kept as its size and layout,
+ * never a path, and is checked again every time it is used.
+ */
+export type GamesCardChoice = { choice: 'same' } | { choice: 'separate'; card: CardRef | null }
+
 export interface MoveState {
   version: number
   practice: boolean
@@ -74,8 +82,13 @@ export interface MoveState {
   /** The person said the handheld started and reached its menu. */
   started: boolean
   bring: { copied: number; skipped: number; bytes: number; problems: string[] } | null
+  /** Where the games go. Null when not chosen yet, which includes files saved before this choice existed. */
+  gamesCard: GamesCardChoice | null
   updatedAt: string
 }
+
+/** The games choice as the window may see it: no path, no layout, only the name and size. */
+export type GamesCardView = { choice: 'same' } | { choice: 'separate'; card: { name: string; size: number | null } | null }
 
 /** What the window gets back. It never includes the report, the identity or the card's paths. */
 export interface MoveView {
@@ -92,6 +105,7 @@ export interface MoveView {
   tried: MoveState['tried']
   started: boolean
   bring: MoveState['bring']
+  gamesCard: GamesCardView | null
   allowCardWriting: boolean
   flashingEnabled: boolean
 }
@@ -118,10 +132,31 @@ export function findOldCard(state: Pick<MoveState, 'oldCard'>, drives: Drive[]):
 export function findNewCard(state: Pick<MoveState, 'oldCard' | 'written'>, drives: Drive[]): Drive | null {
   const written = state.written?.card
   if (!written || written.size === null) return null
-  const found = drives.filter((d) => d.size === written.size && !isOldCard(state, d))
+  // A card with one partition and no start-up part can't be the written card (which has a start-up part), so a games
+  // card of the same size is never taken for it.
+  const found = drives.filter((d) => d.size === written.size && !isOldCard(state, d) && !isOnePartitionCard(d))
   if (found.length > 1) return found.find((d) => d.id === written.id) ?? null
   return found[0] ?? null
 }
+
+function isOnePartitionCard(drive: Pick<Drive, 'partitions'>): boolean {
+  return drive.partitions.length === 1 && (drive.partitions[0]!.label ?? '').toUpperCase() !== 'BOOT'
+}
+
+/**
+ * The games card among the drives now plugged in: the one saved in step 7, matched by size, layout and labels, and
+ * never the old card. Null with 'none' when it isn't there, and 'ambiguous' when more than one could be it.
+ */
+export function findGamesCard(state: Pick<MoveState, 'oldCard' | 'gamesCard'>, drives: Drive[]): { status: 'one'; drive: Drive } | { status: 'none' } | { status: 'ambiguous' } {
+  const saved = state.gamesCard?.choice === 'separate' ? state.gamesCard.card : null
+  if (!saved) return { status: 'none' }
+  const shape: CardShape = saved
+  const found = drives.filter((d) => matchesGamesCard(shape, d) && !isOldCard(state, d))
+  if (found.length === 0) return { status: 'none' }
+  if (found.length > 1) return { status: 'ambiguous' }
+  return { status: 'one', drive: found[0]! }
+}
+
 
 /** Forgets the new card and everything done to it, so no later step is shown as done for a card that was written again. */
 export function forgetNewCard(state: MoveState): void {
@@ -130,6 +165,7 @@ export function forgetNewCard(state: MoveState): void {
   state.tried = []
   state.started = false
   state.bring = null
+  state.gamesCard = null
 }
 
 // ---- Reading the saved file ----
@@ -154,7 +190,18 @@ export function readMoveState(raw: unknown): MoveState | null {
   if (raw.tried === undefined) raw.tried = []
   if (!Array.isArray(raw.tried)) return null
   if (raw.systemId !== null && !isText(raw.systemId)) return null
+  // A file from before the games choice has no field: that means not chosen yet. A bad field fails the whole file.
+  if (raw.gamesCard === undefined) raw.gamesCard = null
+  if (raw.gamesCard !== null && !isGamesChoice(raw.gamesCard)) return null
   return raw as unknown as MoveState
+}
+
+function isGamesChoice(v: unknown): v is GamesCardChoice {
+  if (!isObject(v)) return false
+  if (v.choice === 'same') return true
+  if (v.choice !== 'separate') return false
+  if (v.card === null) return true
+  return isObject(v.card) && isText(v.card.id) && isText(v.card.name) && isNumberOrNull(v.card.size) && isPartitionList(v.card.partitions)
 }
 
 // ---- Steps ----
@@ -216,6 +263,7 @@ export function newMoveState(practice: boolean, oldCard: OldCardRecord, now: Dat
     tried: [],
     started: false,
     bring: null,
+    gamesCard: null,
     updatedAt: now.toISOString()
   }
 }
@@ -238,9 +286,16 @@ export function viewOf(state: MoveState, allowCardWriting: boolean, flashingEnab
     tried: state.tried ?? [],
     started: state.started,
     bring: state.bring,
+    gamesCard: viewOfGames(state.gamesCard),
     allowCardWriting,
     flashingEnabled
   }
+}
+
+function viewOfGames(games: GamesCardChoice | null): GamesCardView | null {
+  if (!games) return null
+  if (games.choice === 'same') return { choice: 'same' }
+  return { choice: 'separate', card: games.card ? { name: games.card.name, size: games.card.size } : null }
 }
 
 // ---- Cards that can take the image ----

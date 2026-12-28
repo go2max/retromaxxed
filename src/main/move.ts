@@ -12,7 +12,8 @@ import { existsSync, readFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, relative } from 'node:path'
 import { createBackup } from '../core/backup'
-import { bringOver, cardIdentity, isReadyForGames, planBring, planSave, saveToComputer, type BringSource, type CopyProgress, type ReadyState } from '../core/bring-over'
+import { bringOver, cardIdentity, isReadyForGames, planBring, planSave, saveToComputer, type BringSource, type CopyProgress, type GamesBring, type ReadyState } from '../core/bring-over'
+import { gamesCardRef, gamesCardVerdict, gamesPartitionOf } from '../core/games-card'
 import { addToLedger, type LedgerEntry } from '../core/ledger'
 import { listDrives } from '../core/drives'
 import { ejectDrive } from '../core/eject'
@@ -28,6 +29,7 @@ import type { FlashOutcome, FlashProgress, ImageCheck, PartitionInImage, SystemI
 import type { BackupOutcome, CardReport, Drive, EjectOutcome, Partition } from '../core/types'
 import {
   canGoTo,
+  findGamesCard,
   findNewCard,
   findOldCard,
   forgetNewCard,
@@ -142,10 +144,10 @@ interface Practice {
 let practiceWorld: Promise<Practice> | null = null
 
 /** Disk-shaped ids that pass the same checks as real ones. The fake writer never touches a device. */
-function practiceIds(): [string, string] {
-  if (process.platform === 'win32') return ['\\\\.\\PHYSICALDRIVE97', '\\\\.\\PHYSICALDRIVE98']
-  if (process.platform === 'darwin') return ['/dev/disk97', '/dev/disk98']
-  return ['/dev/sdy', '/dev/sdx']
+function practiceIds(): [string, string, string] {
+  if (process.platform === 'win32') return ['\\\\.\\PHYSICALDRIVE97', '\\\\.\\PHYSICALDRIVE98', '\\\\.\\PHYSICALDRIVE95']
+  if (process.platform === 'darwin') return ['/dev/disk97', '/dev/disk98', '/dev/disk95']
+  return ['/dev/sdy', '/dev/sdx', '/dev/sdw']
 }
 
 async function makePracticeCard(root: string, id: string, name: string, size: number, filled: boolean): Promise<{ drive: Drive; dir: string }> {
@@ -162,13 +164,22 @@ async function makePracticeCard(root: string, id: string, name: string, size: nu
   return { drive: { id, name, size, bus: 'usb', removable: true, system: false, partitions }, dir }
 }
 
+/** An empty games card for the practice run: one exFAT partition named ROMS2, with no start-up part. */
+async function makePracticeGamesCard(root: string, id: string, name: string, size: number): Promise<{ drive: Drive; dir: string }> {
+  const dir = join(root, 'cards', id.replace(/\W+/g, '_'))
+  const games = join(dir, 'ROMS2')
+  await mkdir(games, { recursive: true })
+  return { drive: { id, name, size, bus: 'usb', removable: true, system: false, partitions: [{ label: 'ROMS2', filesystem: 'exFAT', size: size - 16_000_000, mountPath: games }] }, dir }
+}
+
 function getPractice(): Promise<Practice> {
   practiceWorld ??= (async () => {
     const root = await mkdtemp(join(tmpdir(), 'rk3326-move-practice-'))
-    const [a, b] = practiceIds()
+    const [a, b, c] = practiceIds()
     const cards = new Map<string, { drive: Drive; dir: string }>()
     cards.set(a, await makePracticeCard(root, a, 'Practice card', 16_000_000_000, true))
     cards.set(b, await makePracticeCard(root, b, 'Practice small card', 2_000_000_000, false))
+    cards.set(c, await makePracticeGamesCard(root, c, 'Practice games card', 8_000_000_000))
     return { root, cards, saved: join(root, 'saved-games'), vault: join(root, 'backups') }
   })()
   return practiceWorld
@@ -334,6 +345,33 @@ async function newCardNow(host: MoveHost, state: MoveState): Promise<Drive | nul
   return drive && findNewCard(state, [drive]) ? drive : null
 }
 
+/** The games card, looked up now, checked again now. Its one partition is what the copy writes to. */
+type GamesTarget =
+  | { status: 'ok'; drive: Drive; partition: Partition }
+  | { status: 'not-plugged' }
+  | { status: 'ambiguous' }
+  | { status: 'refused'; text: string }
+
+async function gamesTargetNow(host: MoveHost, state: MoveState): Promise<GamesTarget> {
+  const set = await cardSet(host, state.practice)
+  const found = findGamesCard(state, await set.all())
+  if (found.status === 'ambiguous') return { status: 'ambiguous' }
+  if (found.status === 'none') return { status: 'not-plugged' }
+  const drive = await set.one(found.drive.id)
+  // Looked up twice, so checked twice: a card swapped in between must not be taken for the saved one.
+  if (!drive || findGamesCard(state, [drive]).status !== 'one') return { status: 'not-plugged' }
+  const verdict = await gamesCardVerdict(drive, state.oldCard, state.written?.card ?? null)
+  if (!verdict.ok) return { status: 'refused', text: verdict.text }
+  const partition = gamesPartitionOf(drive)
+  if (!partition) return { status: 'refused', text: 'The games card must have one partition that can be opened.' }
+  return { status: 'ok', drive, partition }
+}
+
+/** What the games target means for the copy: the old and written cards, for the check the engine makes itself. */
+function gamesBringFor(state: MoveState): GamesBring {
+  return { old: state.oldCard, written: state.written?.card ?? null }
+}
+
 function chosenSystem(state: MoveState): SystemInfo | null {
   return SYSTEMS.find((s) => s.id === state.systemId) ?? null
 }
@@ -397,6 +435,23 @@ async function oldCardDtb(old: Drive | null): Promise<Uint8Array | null> {
     return new Uint8Array(await readFile(join(boot.mountPath, active.name)))
   } catch {
     return null
+  }
+}
+
+/** The plan as the window sees it. The target's name and size are for the screen; no path is sent. */
+function bringPlanView(source: BringSource, plan: Awaited<ReturnType<typeof planBring>>, target: { name: string; size: number | null } | null) {
+  return {
+    status: 'ok' as const,
+    from: source.kind,
+    target,
+    files: plan.files,
+    bytes: plan.bytes,
+    existing: plan.existing,
+    freeBytes: plan.freeBytes,
+    tooBig: plan.tooBig,
+    refusal: plan.refusal,
+    leftOut: plan.leftOut,
+    problems: plan.problems
   }
 }
 
@@ -916,43 +971,109 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     return old ? { kind: 'drive', drive: old } : null
   }
 
+  // The games choice: every plugged-in card with its verdict (refused ones too, with the reason). Never a path.
+  ipcMain.handle('move:games-cards', async (_e, driveId: unknown) => {
+    const practice = isPractice(driveId)
+    const state = await loadState(practice)
+    if (!state) return null
+    const drives = await (await cardSet(host, practice)).all()
+    const written = state.written?.card ?? null
+    const cards = await Promise.all(
+      drives.slice(0, MAX_CARDS).map(async (drive) => {
+        const verdict = await gamesCardVerdict(drive, state.oldCard, written)
+        return {
+          id: drive.id,
+          name: drive.name,
+          size: drive.size,
+          partitions: drive.partitions.map((p) => ({ label: p.label, filesystem: p.filesystem })),
+          verdict: verdict.ok ? { ok: true as const, notes: verdict.notes } : { ok: false as const, text: verdict.text }
+        }
+      })
+    )
+    return { cards }
+  })
+
+  // Step 7's choice. 'same' is the new system card. 'separate' with a card id picks that card (checked here, again);
+  // 'separate' without one opens the list. 'ask' clears the choice, and is refused while a copy runs or is done.
+  ipcMain.handle('move:games-choice', async (_e, driveId: unknown, choice: unknown, cardId: unknown): Promise<MoveView | { status: 'refused'; text: string } | Fail | null> => {
+    const practice = isPractice(driveId)
+    const state = await loadState(practice)
+    if (!state) return null
+    if (state.bring) return viewFor(state, practice)
+    if (choice === 'same') {
+      return viewFor(await updateState(practice, (s) => void (s.gamesCard = { choice: 'same' })), practice)
+    }
+    if (choice === 'ask') {
+      if (!host.claimBusy()) return fail('busy')
+      try {
+        return viewFor(await updateState(practice, (s) => void (s.gamesCard = null)), practice)
+      } finally {
+        host.releaseBusy()
+      }
+    }
+    if (choice !== 'separate') return viewFor(state, practice)
+    if (cardId === undefined || cardId === null) {
+      return viewFor(await updateState(practice, (s) => void (s.gamesCard = { choice: 'separate', card: null })), practice)
+    }
+    if (typeof cardId !== 'string') return fail('no-card')
+    const drive = await (await cardSet(host, practice)).one(cardId)
+    if (!drive) return { status: 'refused', text: 'That card is no longer plugged in. Look again.' }
+    const verdict = await gamesCardVerdict(drive, state.oldCard, state.written?.card ?? null)
+    if (!verdict.ok) return { status: 'refused', text: verdict.text }
+    return viewFor(await updateState(practice, (s) => void (s.gamesCard = { choice: 'separate', card: gamesCardRef(drive) })), practice)
+  })
+
   ipcMain.handle('move:bring-plan', async (_e, driveId: unknown) => {
     const practice = isPractice(driveId)
     const state = await loadState(practice)
     if (!state) return null
+    if (!state.gamesCard) return { status: 'not-chosen' as const }
+    if (state.gamesCard.choice === 'separate') {
+      if (!state.gamesCard.card) return { status: 'not-chosen' as const }
+      const target = await gamesTargetNow(host, state)
+      if (target.status === 'not-plugged') return { status: 'no-card' as const, target: 'games' as const }
+      if (target.status === 'ambiguous') return { status: 'ambiguous' as const }
+      if (target.status === 'refused') return { status: 'refused' as const, text: target.text }
+      const source = await bringSource(state)
+      if (!source) return { status: 'no-source' as const }
+      const plan = await planBring(source, target.drive, gamesBringFor(state))
+      return bringPlanView(source, plan, { name: target.drive.name, size: target.drive.size })
+    }
     const drive = await newCardNow(host, state)
-    if (!drive) return { status: 'no-card' as const }
+    if (!drive) return { status: 'no-card' as const, target: 'system' as const }
     const source = await bringSource(state)
     if (!source) return { status: 'no-source' as const }
     const plan = await planBring(source, drive)
-    return {
-      status: 'ok' as const,
-      from: source.kind,
-      files: plan.files,
-      bytes: plan.bytes,
-      existing: plan.existing,
-      freeBytes: plan.freeBytes,
-      tooBig: plan.tooBig,
-      refusal: plan.refusal,
-      leftOut: plan.leftOut,
-      problems: plan.problems
-    }
+    return bringPlanView(source, plan, null)
   })
 
-  ipcMain.handle('move:bring-start', async (event, driveId: unknown): Promise<MoveView | Fail | { status: 'not-ready'; ready: ReadyState }> => {
+  ipcMain.handle('move:bring-start', async (event, driveId: unknown): Promise<MoveView | Fail | { status: 'not-ready'; ready: ReadyState } | { status: 'blocked'; text: string }> => {
     const practice = isPractice(driveId)
     const state = await loadState(practice)
     if (!state) return fail('other')
-    const drive = await newCardNow(host, state)
+    if (!state.gamesCard) return fail('other')
     const source = await bringSource(state)
-    if (!drive || !source) return fail('no-source')
-    const ready = await isReadyForGames(drive, state.oldCard.identity)
-    if (ready !== 'ready') return { status: 'not-ready', ready }
+    if (!source) return fail('no-source')
+    let drive: Drive
+    let games: GamesBring | undefined
+    if (state.gamesCard.choice === 'separate') {
+      const target = await gamesTargetNow(host, state)
+      if (target.status !== 'ok') return { status: 'blocked', text: target.status === 'refused' ? target.text : 'The games card is not plugged in, or more than one card could be it. Nothing was copied.' }
+      drive = target.drive
+      games = gamesBringFor(state)
+    } else {
+      const system = await newCardNow(host, state)
+      if (!system) return fail('no-source')
+      const ready = await isReadyForGames(system, state.oldCard.identity)
+      if (ready !== 'ready') return { status: 'not-ready', ready }
+      drive = system
+    }
     const result = await run(async () => {
       const controller = new AbortController()
       currentAbort = controller
       const outcome = await bringOver(source, drive, {
         signal: controller.signal,
+        games,
         onProgress: (p: CopyProgress) => sendTo(event.sender, { kind: 'bring', ...p })
       })
       if (outcome.status === 'done') {
@@ -960,7 +1081,7 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
       }
       await ledger(practice, host, drive, {
         action: 'copy',
-        title: 'Copied games and saves to the new card',
+        title: games ? 'Copied games and saves to the games card' : 'Copied games and saves to the new card',
         items: [],
         result: outcome.status === 'done' ? (outcome.problems.length ? 'partly' : 'done') : 'failed',
         reason: outcome.status === 'done' ? undefined : 'Some files were not copied. Running the copy again carries on.'

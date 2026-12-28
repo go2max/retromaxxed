@@ -100,7 +100,19 @@ export const move = {
   ejectNew: (id: string) => window.studio.move.ejectNew(id) as Promise<EjectOutcome>,
   ready: (id: string) => window.studio.move.ready(id) as Promise<ReadyState | null>,
   bringPlan: (id: string) => window.studio.move.bringPlan(id) as Promise<BringPlanView | null>,
-  bringStart: (id: string) => window.studio.move.bringStart(id) as Promise<MoveView | { status: 'failed'; why: string } | { status: 'not-ready'; ready: ReadyState }>
+  bringStart: (id: string) => window.studio.move.bringStart(id) as Promise<MoveView | { status: 'failed'; why: string } | { status: 'not-ready'; ready: ReadyState } | { status: 'blocked'; text: string }>,
+  gamesCards: (id: string) => window.studio.move.gamesCards(id) as Promise<{ cards: GamesCardRow[] } | null>,
+  gamesChoice: (id: string, choice: 'same' | 'separate' | 'ask', cardId?: string) =>
+    window.studio.move.gamesChoice(id, choice, cardId) as Promise<MoveView | { status: 'refused'; text: string } | { status: 'failed'; why: string } | null>
+}
+
+/** One plugged-in card for the games choice: a verdict in plain words, and the notes for an accepted card. */
+export interface GamesCardRow {
+  id: string
+  name: string
+  size: number | null
+  partitions: { label: string | null; filesystem: string | null }[]
+  verdict: { ok: true; notes: string[] } | { ok: false; text: string }
 }
 
 export interface CopyPlanView {
@@ -139,7 +151,11 @@ export type ModelApplyView =
   | { status: 'failed'; why: string }
 
 export interface BringPlanView {
-  status: 'ok' | 'no-card' | 'no-source'
+  status: 'ok' | 'no-card' | 'no-source' | 'not-chosen' | 'ambiguous' | 'refused'
+  /** For 'no-card': which card is missing. */
+  target?: 'games' | 'system' | { name: string; size: number | null } | null
+  /** For 'refused': why the saved games card can't be used now. */
+  text?: string
   from?: 'folder' | 'drive'
   files?: number
   bytes?: number
