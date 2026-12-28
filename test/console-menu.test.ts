@@ -77,7 +77,7 @@ describe('settings lines for the console list', () => {
 
   it('writes the lines it was given, after the other settings', () => {
     const text = formatSettings(
-      { startupVolume: 40, backgrounds: 'off', screensaver: false, recordGames: false },
+      { startupVolume: 40, timeZone: null, backgrounds: 'off', screensaver: false, recordGames: false },
       false,
       {},
       ['some-other=1'],
