@@ -232,9 +232,8 @@ function Clock({ view, onOpenBackup }: { view: HandheldState; onOpenBackup: () =
         <p className="muted small">There are two ways to set the time:</p>
         <ul>
           <li>
-            With Wi-Fi: put the handheld online once. Its system can set the clock by itself when it is online. Check the time after
-            it has been online. The build's package list includes systemd-timesyncd, which does this, but this app can't confirm it is
-            on by default, so check the clock on your handheld.
+            With Wi-Fi: put the handheld online once, then check its clock. Many systems set the time by themselves when they are
+            online.
           </li>
           <li>Without Wi-Fi: turn on the choice below. The handheld sets the time from this card at each start.</li>
         </ul>
