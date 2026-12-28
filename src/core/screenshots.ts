@@ -161,7 +161,7 @@ export async function findScreenshots(drive: Drive, options: ScanShotsOptions = 
         if (!info2 || !info2.isFile()) continue
         const owners = [...consoleStems.entries()].filter(([, stems]) => stems.has(normalise(parsed.game)))
         const owner = owners.length === 1 ? owners[0]![0] : null
-        const info3 = owner ? allConsoles().find((c) => c.folder === owner) : undefined
+        const info3 = owner ? consoles.find((c) => c.folder === owner.toLowerCase()) : undefined
         shots.push({
           path: `${prefix}${rel}`,
           console: info3 ? info3.name : UNMATCHED,
