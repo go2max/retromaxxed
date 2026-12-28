@@ -1,0 +1,211 @@
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+
+// Hooks the tests switch on for one case. Off (null) means the real call is used.
+const hooks = vi.hoisted(() => ({
+  battery: null as boolean | null,
+  statfs: null as null | ((p: string) => Promise<unknown>),
+  access: null as null | ((p: string, mode?: number) => Promise<void>),
+  sevenZip: null as string | null,
+  stat: null as null | ((p: string) => Promise<unknown> | null)
+}))
+
+vi.mock('electron', () => ({
+  powerMonitor: {
+    isOnBatteryPower: () => {
+      if (hooks.battery === null) throw new Error('no power info')
+      return hooks.battery
+    }
+  }
+}))
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:fs/promises')>()
+  return {
+    ...real,
+    statfs: (p: string, ...rest: []) => (hooks.statfs ? hooks.statfs(p) : real.statfs(p, ...rest)),
+    access: (p: string, mode?: number) => (hooks.access ? hooks.access(p, mode) : real.access(p, mode)),
+    stat: (p: string, ...rest: []) => {
+      const fake = hooks.stat?.(p)
+      return fake ? fake : real.stat(p, ...rest)
+    }
+  }
+})
+
+vi.mock('../src/core/os-image', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/core/os-image')>()
+  return { ...real, defaultSevenZipPath: () => hooks.sevenZip ?? real.defaultSevenZipPath() }
+})
+
+import { checkThisComputer, lookFolder, lookPower, lookUnpacker } from '../src/main/computer-check'
+import { ESTIMATE_SYSTEM_BYTES, needFor } from '../src/core/computer-check'
+
+let root: string
+beforeAll(async () => {
+  root = await mkdtemp(join(tmpdir(), 'studio-computer-check-'))
+  await mkdir(join(root, 'copy'))
+  await mkdir(join(root, 'work'))
+})
+afterAll(async () => {
+  hooks.battery = null
+  hooks.statfs = null
+  hooks.access = null
+  hooks.sevenZip = null
+  hooks.stat = null
+  await rm(root, { recursive: true, force: true })
+})
+
+const baseInputs = (over: Partial<Parameters<typeof checkThisComputer>[0]> = {}) => ({
+  copyFolder: join(root, 'copy'),
+  copyNeed: needFor('copy', 1024, true),
+  downloadFolder: join(root, 'copy'),
+  unpackFolder: join(root, 'work'),
+  imageHere: false,
+  ...over
+})
+
+describe('real folders on this computer', () => {
+  it('folders on the same disk become one disk row, counted once', async () => {
+    const r = await checkThisComputer(baseInputs())
+    expect(r.disks).toHaveLength(1)
+    expect(r.disks[0]!.purposes.sort()).toEqual(['copy', 'download', 'unpack'])
+  })
+
+  it('does not create the folder it looks at', async () => {
+    const missing = join(root, 'not-made-yet', 'deeper')
+    const f = await lookFolder('download', missing)
+    expect(f.chosen).toBe(true)
+    expect(f.disk).not.toBeNull()
+    expect(existsSync(missing)).toBe(false)
+  })
+
+  it('a folder that is not writable needs attention', async () => {
+    hooks.access = async () => {
+      const e = new Error('denied') as NodeJS.ErrnoException
+      e.code = 'EACCES'
+      throw e
+    }
+    const f = await lookFolder('unpack', join(root, 'work'))
+    hooks.access = null
+    expect(f.writable).toBe(false)
+  })
+
+  it('a folder whose access check fails for some other reason is "couldn\'t tell"', async () => {
+    hooks.access = async () => {
+      throw Object.assign(new Error('odd'), { code: 'EIO' })
+    }
+    const f = await lookFolder('unpack', join(root, 'work'))
+    hooks.access = null
+    expect(f.writable).toBeNull()
+  })
+
+  it('statfs failing gives "couldn\'t tell" for the space, never "fine"', async () => {
+    hooks.statfs = async () => {
+      throw new Error('statfs failed')
+    }
+    const r = await checkThisComputer(baseInputs())
+    hooks.statfs = null
+    expect(r.disks[0]!.free).toBeNull()
+    expect(r.disks[0]!.state).toBe('unknown')
+  })
+
+  it('a look that never answers is "couldn\'t tell" after its time limit', async () => {
+    hooks.statfs = () => new Promise(() => {})
+    const started = Date.now()
+    const f = await lookFolder('download', join(root, 'copy'))
+    hooks.statfs = null
+    expect(f.freeBytes).toBeNull()
+    expect(Date.now() - started).toBeLessThan(10_000)
+  })
+
+  it('two folders that are on different disks are counted separately', async () => {
+    const otherDisk = join(root, 'other-disk')
+    await mkdir(otherDisk)
+    const real = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+    hooks.stat = (p: string) => (p.startsWith(otherDisk) ? real.stat(p).then((st) => Object.assign(st, { dev: st.dev + 1 })) : null)
+    const r = await checkThisComputer(baseInputs({ downloadFolder: otherDisk }))
+    hooks.stat = null
+    expect(r.disks).toHaveLength(2)
+  })
+
+  it('a system that is not chosen yet is an estimate, and never blocks', async () => {
+    const r = await checkThisComputer(baseInputs({ copyNeed: needFor('copy', null, false) }))
+    expect(r.blocked.filter((b) => b.step === 3)).toEqual([])
+    expect(ESTIMATE_SYSTEM_BYTES).toBeGreaterThan(0)
+  })
+})
+
+describe('battery', () => {
+  it('on battery, asks to plug in', () => {
+    hooks.battery = true
+    expect(lookPower()).toBe('battery')
+    hooks.battery = null
+  })
+
+  it('a desktop, never on battery, is not asked', () => {
+    hooks.battery = false
+    expect(lookPower()).toBe('mains')
+    hooks.battery = null
+  })
+
+  it('no power reading gives null, which is "couldn\'t tell"', () => {
+    expect(lookPower()).toBeNull()
+  })
+})
+
+describe('the unpacker', () => {
+  it('a 7za that is there and runnable starts', async () => {
+    const copy = join(root, 'good-7za')
+    await writeFile(copy, '#!/bin/sh\nexit 0\n')
+    await chmod(copy, 0o755)
+    hooks.sevenZip = copy
+    const u = await lookUnpacker()
+    hooks.sevenZip = null
+    expect(u.found).toBe(true)
+    expect(u.starts).toBe(true)
+  })
+
+  it('a 7za that is there without the execute bit is "couldn\'t tell", and nothing is copied', async () => {
+    const plain = join(root, 'plain-7za')
+    await writeFile(plain, 'not run')
+    await chmod(plain, 0o644)
+    hooks.sevenZip = plain
+    const u = await lookUnpacker()
+    hooks.sevenZip = null
+    expect(u.found).toBe(true)
+    expect(u.starts).toBeNull()
+  })
+
+  it('a missing unpacker is reported as missing', async () => {
+    hooks.sevenZip = join(root, 'no-such-7za')
+    const u = await lookUnpacker()
+    hooks.sevenZip = null
+    expect(u.found).toBe(false)
+    expect(u.starts).toBeNull()
+  })
+
+  it('an unpacker that exits with an error does not start', async () => {
+    const bad = join(root, 'bad-7za')
+    await writeFile(bad, '#!/bin/sh\nexit 1\n')
+    await chmod(bad, 0o755)
+    hooks.sevenZip = bad
+    const u = await lookUnpacker()
+    hooks.sevenZip = null
+    expect(u.found).toBe(true)
+    expect(u.starts).toBe(false)
+  })
+
+  it('an unpacker that never answers is "couldn\'t tell", not "does not start"', async () => {
+    const slow = join(root, 'slow-7za')
+    await writeFile(slow, '#!/bin/sh\nsleep 30\n')
+    await chmod(slow, 0o755)
+    hooks.sevenZip = slow
+    const u = await lookUnpacker()
+    hooks.sevenZip = null
+    expect(u.found).toBe(true)
+    expect(u.starts).toBeNull()
+  }, 20_000)
+})

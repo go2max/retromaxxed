@@ -144,8 +144,22 @@ export function flashOutcomeText(outcome: FlashOutcome): { title: string; body: 
 }
 
 /** Why the app didn't start the write: the gate reasons from the main process. */
+/** A line of "Check this computer", in plain words. */
+export function checkWord(state: 'fine' | 'attention' | 'unknown'): string {
+  switch (state) {
+    case 'fine':
+      return 'Fine'
+    case 'attention':
+      return 'Needs attention'
+    default:
+      return "Couldn't tell"
+  }
+}
+
 export function blockedText(why: string): string {
   switch (why) {
+    case 'battery':
+      return 'This computer is on battery. Plug it in before a card is written, or choose Write anyway.'
     case 'setting-off':
       return 'Card writing is off. Tick the box above to turn it on, then try again.'
     case 'wrong-word':
