@@ -1,4 +1,4 @@
-import { applyPlan, planFiles } from '../../core/changes'
+import { applyPlan, MAX_STEPS, planFiles } from '../../core/changes'
 import type { LedgerItem } from '../../core/ledger'
 import { findMacLeftovers, stillLeftover, type LeftoverFile } from '../../core/mac-leftovers'
 import type { ChangePlan } from '../../core/types'
@@ -16,8 +16,8 @@ const REASON = 'macOS writes these hidden files when it copies files to a card. 
 
 /** The leftover files of the last look, for each card. Only the latest look counts. */
 const lastLook = new Map<string, LeftoverFile[]>()
-/** Previews waiting for a move, by plan id. */
-const previews = new Map<string, { driveId: string; plan: ChangePlan }>()
+/** Previews waiting for a move, by plan id. `files` are the looked-at files the plan was made from. */
+const previews = new Map<string, { driveId: string; plan: ChangePlan; files: LeftoverFile[] }>()
 
 const look: ToolAction = async (context) => {
   const found = await findMacLeftovers(context.drive, { signal: context.signal })
@@ -41,14 +41,18 @@ const look: ToolAction = async (context) => {
 const preview: ToolAction = async (context) => {
   const files = lastLook.get(context.drive.id)
   if (!files) throw new Error('Look first')
-  const { paths, dropped } = await stillLeftover(context.drive, files)
+  // One change holds at most MAX_STEPS files. The first group goes now; the rest need another change.
+  const group = files.slice(0, MAX_STEPS)
+  const left = files.length - group.length
+  const { paths, dropped } = await stillLeftover(context.drive, group)
   const notes = dropped > 0 ? [`${dropped.toLocaleString()} file${dropped === 1 ? ' has' : 's have'} changed since the look, so ${dropped === 1 ? 'it was' : 'they were'} left out.`] : []
-  if (paths.length === 0) return { planId: null, files: 0, bytes: 0, skipped: [...notes, 'Nothing is left to set aside. Look again.'] }
+  if (paths.length === 0) return { planId: null, files: 0, bytes: 0, left, skipped: [...notes, 'Nothing is left to set aside. Look again.'] }
   const plan = await planFiles(context.drive, paths, TITLE)
-  if (plan.steps.length === 0) return { planId: null, files: 0, bytes: 0, skipped: [...notes, ...plan.skipped] }
-  previews.set(plan.id, { driveId: context.drive.id, plan })
+  if (plan.steps.length === 0) return { planId: null, files: 0, bytes: 0, left, skipped: [...notes, ...plan.skipped] }
+  const kept = new Set(plan.steps.map((step) => step.from))
+  previews.set(plan.id, { driveId: context.drive.id, plan, files: group.filter((file) => kept.has(file.path)) })
   while (previews.size > MAX_PREVIEWS) previews.delete(previews.keys().next().value!)
-  return { planId: plan.id, files: plan.steps.length, bytes: plan.bytes, skipped: [...notes, ...plan.skipped] }
+  return { planId: plan.id, files: plan.steps.length, bytes: plan.bytes, left, skipped: [...notes, ...plan.skipped] }
 }
 
 const move: ToolAction = async (context, args) => {
@@ -57,7 +61,12 @@ const move: ToolAction = async (context, args) => {
   if (!stored || stored.driveId !== context.drive.id) throw new Error('Preview again first')
   previews.delete(planId)
   lastLook.delete(context.drive.id)
-  const { plan } = stored
+  // Checked again at the moment of moving: a file that changed since the preview is left out, and not moved.
+  const again = await stillLeftover(context.drive, stored.files)
+  const still = new Set(again.paths)
+  const steps = stored.plan.steps.filter((step) => still.has(step.from))
+  if (steps.length === 0) return { status: 'failed', reason: 'changed-since-preview' }
+  const plan: ChangePlan = { ...stored.plan, steps, bytes: steps.reduce((sum, step) => sum + step.bytes, 0) }
   const outcome = await context.change(() => applyPlan(context.drive, plan))
   if (outcome.status === 'done' || outcome.status === 'interrupted') {
     const items: LedgerItem[] = plan.steps.slice(0, 200).map((step) => ({

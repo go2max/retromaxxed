@@ -32,6 +32,8 @@ interface Preview {
   planId: string | null
   files: number
   bytes: number
+  /** Files past the limit of one change. They need another change, after this one. */
+  left: number
   skipped: string[]
 }
 
@@ -121,6 +123,9 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
             macOS adds hidden "._" files when it copies games to a card. The handheld lists them as broken games, so each game can
             appear twice.
           </p>
+          <p className="muted small">
+            macOS makes these again whenever it copies files to the card. So clean last, after all copying is done, then eject the card.
+          </p>
           <button type="button" className="primary" onClick={lookAgain}>
             Look for Mac leftover files
           </button>
@@ -138,6 +143,9 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
               <p>
                 Found {fileCount(look.files.length)} using {formatSize(look.bytes)}. macOS writes these when it copies files to a
                 card, and the handheld shows the "._" ones as broken games. Nothing else is touched.
+              </p>
+              <p className="muted small">
+                macOS makes these again whenever it copies files to the card. So clean last, after all copying, then eject the card.
               </p>
               <FileGroups files={look.files} />
             </>
@@ -211,6 +219,12 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
                     They are moved into the card's .rk3326-studio folder, and History can put them back. Nothing is deleted. This doesn't free
                     any space until you move that folder to your computer.
                   </p>
+                  {preview.left > 0 && (
+                    <p className="muted small">
+                      {fileCount(preview.left)} more {preview.left === 1 ? 'is' : 'are'} left for another change. Set these aside, then
+                      look again to set the rest aside.
+                    </p>
+                  )}
                 </>
               ) : (
                 <p>Nothing can be set aside from this look.</p>
