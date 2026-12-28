@@ -27,6 +27,7 @@ Everything is inside the games partition (`/roms`, or `/roms2` on a second card)
 | `rk3326-studio/plays.jsonl` | game-end hook | one line per play of 20 s or more; the same `"root"` field as above when the game is on the other folder |
 | `rk3326-studio/plays-totals.jsonl` | game-end hook | older plays, folded into one line per game and root (the same path on two cards is two lines) |
 | `rk3326-studio/badges.txt`, `what-next.txt` | app | first line is the app's marker; never shown or picked |
+| `rk3326-studio/find-index.tsv` | Find a game screen | its list of games, for the search. Rebuilt only when a console folder or a gamelist changed; the first line is its marker |
 | `rk3326-studio/last-played-request` | Clean up Last Played screen | asks the start-up script to clear last-played once |
 | `rk3326-studio/handheld-changes.txt` | boot stage | plain lines of what the clear did |
 | `.rk3326-studio/last-played/` | boot stage | dated copies of each gamelist before a clear, on the home card; newest 3 per list. A list on the other games card is named with its folder (`roms2-snes.<time>.xml`). A copy is never written over an earlier one |
@@ -82,6 +83,7 @@ for typing.
 - **Badges**: the badges the desktop app wrote.
 - **What next?**: one random suggestion (it never starts a game). Another one, or Back.
 - **Clean up Last Played**: lists the games, asks, writes the request, and offers a restart.
+- **Find a game**: type letters (one press each), see the games whose names contain them, grouped by console with counts. Choose a console to show only it, or Browse by letter with no typing. Names come from gamelist.xml, else the file name. Shows where a game is in the menu's list; starting a game from here is not done. The last search is kept until the screen closes. Reads only, apart from its index file.
 - **Status**: the version, the start-up volume, backgrounds, screensaver, recording, and the last start. Settings are
   changed in the desktop app.
 - **Update**: only shown when the copy on the card is newer than the installed start-up script.
@@ -192,6 +194,7 @@ marker line is skipped; it only suggests). Reads only. Each game is shown with i
 
 ## Tests
 
+- `test/handheld-find.test.ts`: Find a game in bash against a fake root with a fake dialog: counts, consoles, browse, names with quotes, `$`, backticks, accents and Japanese, broken and linked gamelists, the second card, unchanged card, and 5,000 games.
 - `test/handheld-script.test.ts`: install twice, boot stages, shell-looking settings, bad and huge settings, missing
   theme, removal to the exact tree (hashed), interruption at three points (the fake `systemctl` kills the helper),
   a full card (`cp` shim), 200 pictures under 2 s for the before stage, the game hooks' guards.
