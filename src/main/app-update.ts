@@ -15,7 +15,8 @@ import { app, ipcMain, net, shell } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { access, constants, mkdir, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { autoUpdater as realUpdater } from 'electron-updater'
+// The whole package, not a named import: it is a CommonJS module, and a named import stops the app from starting.
+import electronUpdater from 'electron-updater'
 import {
   DEFAULT_UPDATE_SETTINGS,
   DownloadRefused,
@@ -125,7 +126,8 @@ async function isWritableAppImage(): Promise<boolean> {
 }
 
 function realUpdaterFor(): Updater {
-  const u = realUpdater as unknown as Updater
+  // Read only here: reading it creates the updater, which a page-only copy never needs.
+  const u = electronUpdater.autoUpdater as unknown as Updater
   u.autoDownload = false
   // electron-updater starts a pending install from its own quit listener, without asking anything. That listener is
   // turned off here: the install is started by onAppQuit below, which waits until the app is free.
