@@ -8,6 +8,7 @@ import { StepSystem, StepDownload } from './StepSystem'
 import { StepWrite } from './StepWrite'
 import { StepHandheld } from './StepHandheld'
 import { StepStart, StepGames } from './StepStartGames'
+import { ComputerCheck } from './ComputerCheck'
 
 /** What every step gets. The step never sends a path or a folder: those come from dialogs in the main process. */
 export interface StepProps {
@@ -138,6 +139,8 @@ export function MoveFlow({ card, onExit }: { card: CardReport; onExit: () => voi
           Work through the steps in order. Your progress is kept, so you can close the app and carry on later. Your old card is only read, and never changed.
         </p>
       </header>
+
+      <ComputerCheck driveId={driveId} />
 
       <ul className="move-steps">
         {STEP_TITLES.map((title, i) => {
