@@ -5,7 +5,9 @@ import { checkBackup, createBackup } from '../../core/backup'
 import { saveCheckRecord } from '../../core/backup-checks'
 import { readTicks, reportText, runCheckUp, type BackupMade, type SpeedMade } from '../../core/check-up'
 import { checkDrive } from '../../core/safety'
+import { fingerprintOf } from '../../core/save-vault'
 import type { MainTool, ToolAction, ToolContext } from '../../core/tool-types'
+import type { Drive } from '../../core/types'
 import { tool as speedTool } from './card-speed'
 
 /*
@@ -13,11 +15,12 @@ import { tool as speedTool } from './card-speed'
  * The check itself only reads. Two steps can change something, and both are asked for by the person in this check:
  * - backup: copies the card's files to this computer (never to the card), then checks that copy with the #19 check.
  * - speed: runs the card-speed tool's own preview and start, so its preview, agreement and clean-up apply here too.
- * What they found is kept here, in memory, for this card's folder, so the report can include it.
+ * What they found is kept here, in memory, for this one card, so the report can include it. Cards share a backup folder,
+ * so the card itself (its id and its fingerprint) is the key.
  */
 
 interface Session {
-  vault: string
+  card: string
   backup?: BackupMade
   speed?: SpeedMade
 }
@@ -25,13 +28,19 @@ interface Session {
 /** Only the last check is kept. Starting a new check clears it. */
 let session: Session | null = null
 
-function madeFor(vault: string): { backup?: BackupMade; speed?: SpeedMade } {
-  if (!session || session.vault !== vault) return {}
+/** Which card this is. A different card in the same reader has another fingerprint. */
+function cardKey(drive: Drive): string {
+  return `${drive.id}|${fingerprintOf(drive) ?? ''}`
+}
+
+function madeFor(drive: Drive): { backup?: BackupMade; speed?: SpeedMade } {
+  if (!session || session.card !== cardKey(drive)) return {}
   return { backup: session.backup, speed: session.speed }
 }
 
-function keep(vault: string): Session {
-  if (!session || session.vault !== vault) session = { vault }
+function keep(drive: Drive): Session {
+  const card = cardKey(drive)
+  if (!session || session.card !== card) session = { card }
   return session
 }
 
@@ -41,7 +50,7 @@ function read(context: ToolContext) {
     vault: context.vault,
     signal: context.signal,
     progress: context.progress,
-    made: madeFor(context.vault)
+    made: madeFor(context.drive)
   })
 }
 
@@ -56,7 +65,7 @@ const look: ToolAction = (context) => read(context)
 
 /** Copies the card's files to this computer, then checks the copy. Writes only inside the computer's folder for this card. */
 const backup: ToolAction = async (context) => {
-  if (!checkDrive(context.drive).ok) return { kind: 'failed', reason: 'unsafe-folder' }
+  if (!checkDrive(context.drive).ok) return { kind: 'failed', reason: 'other' }
   const outcome = await context.change(() =>
     createBackup(context.drive, context.vault, (p) => context.progress(p.done, p.total))
   )
@@ -76,7 +85,7 @@ const backup: ToolAction = async (context) => {
       check: check.status
     }
   }
-  keep(context.vault).backup = made
+  keep(context.drive).backup = made
   return made
 }
 
@@ -93,7 +102,7 @@ const speedPreview: ToolAction = async (context) => {
 const speedStart: ToolAction = async (context, args) => {
   const result = (await speedTool.actions.start!(context, args)) as Record<string, unknown>
   const made = summarise(result)
-  if (made) keep(context.vault).speed = made
+  if (made) keep(context.drive).speed = made
   // The same words the card-speed tool gives its own window: numbers, words and counts only.
   return result
 }
@@ -125,7 +134,7 @@ const save: ToolAction = async (context, args) => {
     vault: context.vault,
     signal: context.signal,
     progress: context.progress,
-    made: madeFor(context.vault)
+    made: madeFor(context.drive)
   })
   await writeFile(path, reportText(result, { ticks, now: new Date() }), 'utf8')
   return { status: 'saved' }

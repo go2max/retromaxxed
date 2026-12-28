@@ -505,8 +505,20 @@ describe('the Tools-tab actions this check uses', () => {
     expect(await snapshot(root)).toEqual(before)
   })
 
-  it('refuses a backup that is not on a card the app can read, without a crash', async () => {
-    const outcome = (await tool.actions.backup!(ctx(), undefined)) as { kind: string }
-    expect(['checked', 'nothing', 'failed', 'incomplete']).toContain(outcome.kind)
+  it('never shows one card the backup made for another card, though both use the same backup folder', async () => {
+    const first = ctx()
+    await tool.actions.run!(first, undefined)
+    expect(await tool.actions.backup!(first, undefined)).toMatchObject({ kind: 'checked', check: 'good' })
+    const own = (await tool.actions.look!(first, undefined)) as CheckUpResult
+    expect(find(own, 'backup')).toMatchObject({ verdict: 'fine' })
+    // The same reader, with another card in it: same id, another size.
+    const second = ctx(undefined, { ...card, id: 'test-card-1', removable: true, system: false, bus: 'usb', size: 32_000_000_000 })
+    const other = (await tool.actions.look!(second, undefined)) as CheckUpResult
+    expect(find(other, 'backup').verdict).toBe('look')
+  })
+
+  it('refuses a backup from a drive the app must not touch', async () => {
+    const system = ctx(undefined, { ...card, id: 'system-disk', removable: false, system: true, size: 500_000_000_000 })
+    expect(await tool.actions.backup!(system, undefined)).toEqual({ kind: 'failed', reason: 'other' })
   })
 })
