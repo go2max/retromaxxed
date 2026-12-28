@@ -471,7 +471,9 @@ describe('rules data', () => {
       const start = performance.now()
       await readLogFile(path)
       const ms = performance.now() - start
-      expect(ms, r.id).toBeLessThan(50)
+      // A good rule takes a few milliseconds. A badly written one takes several seconds on this line, so the limit
+      // sits between the two, with room for a slow, busy computer.
+      expect(ms, r.id).toBeLessThan(1000)
     }
   })
 })
