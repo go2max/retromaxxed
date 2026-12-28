@@ -483,10 +483,10 @@ export function CheatsScreen({
       {load === null || load.status === 'loading' ? (
         <p className="muted">Reading the cheat file…</p>
       ) : load.status === 'missing' ? (
-        <p className="callout problem">This game's cheats can't be found on the card. Go back to games and try again.</p>
+        <p className="callout problem" role="alert">This game's cheats can't be found on the card. Go back to games and try again.</p>
       ) : load.status === 'error' ? (
         <div className="cheat-retry">
-          <p className="callout problem">Couldn't read this game's cheats. Nothing on the card was changed.</p>
+          <p className="callout problem" role="alert">Couldn't read this game's cheats. Nothing on the card was changed.</p>
           <button type="button" className="outline" onClick={() => cheats.open(target)}>
             Try again
           </button>

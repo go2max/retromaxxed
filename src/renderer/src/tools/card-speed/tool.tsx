@@ -205,10 +205,10 @@ function CardSpeedScreen({ driveId, run, cancel, progress }: ToolScreenProps) {
           </p>
         )}
         <p className="inline-actions">
-          <button type="button" className="primary" onClick={() => void startTest(ready.previewId)} autoFocus>
+          <button type="button" className="primary" onClick={() => void startTest(ready.previewId)}>
             Start the test
           </button>
-          <button type="button" className="link" onClick={() => setView({ kind: 'start' })}>
+          <button type="button" className="link" autoFocus onClick={() => setView({ kind: 'start' })}>
             Back
           </button>
         </p>

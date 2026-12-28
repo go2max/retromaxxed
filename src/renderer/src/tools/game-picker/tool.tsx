@@ -341,7 +341,7 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
             {proposal.leftOutCount > 0 && <p className="muted small">{proposal.leftOutCount.toLocaleString()} games were left out, because of the limits or because another version was picked.</p>}
           </>
         )}
-        {message && <p className="picker-problem">{message}</p>}
+        {message && <p className="picker-problem" role="alert">{message}</p>}
       </div>
 
       {proposal && (
@@ -500,7 +500,7 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
 
 function CopyResult({ copied }: { copied: Copied }) {
   if (copied.status === 'refused' || copied.status === 'nothing') {
-    return <p className="picker-problem">{copied.status === 'nothing' ? 'Nothing was copied.' : copied.reason}</p>
+    return <p className="picker-problem" role="alert">{copied.status === 'nothing' ? 'Nothing was copied.' : copied.reason}</p>
   }
   const count = copied.copied ?? 0
   return (
