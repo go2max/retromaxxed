@@ -55,7 +55,8 @@ export interface FlashProgress {
 }
 
 export type FlashOutcome =
-  | { status: 'done'; bytes: number }
+  /** checked: false means the user skipped the read-back. The card was written, but nothing proves it matches the image. */
+  | { status: 'done'; bytes: number; checked: boolean }
   | { status: 'refused'; reason: FlashRefusal }
   /** Permission wasn't given. The card wasn't touched. */
   | { status: 'declined' }

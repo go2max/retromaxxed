@@ -51,7 +51,8 @@ export interface LedgerEntry {
   title: string
   items: LedgerItem[]
   reason?: string
-  result: 'done' | 'partly' | 'failed'
+  /** 'not-checked': written, but the read-back was skipped. It is never shown as done or verified. */
+  result: 'done' | 'partly' | 'failed' | 'not-checked'
   undo?: string
   appVersion: string
 }
@@ -106,7 +107,7 @@ const ACTION_LABELS: Record<LedgerAction, string> = {
   'replace-sound': 'Menu sound',
   collections: 'Collections'
 }
-const RESULT_WORDS: Record<LedgerEntry['result'], string> = { done: 'Done', partly: 'Partly done', failed: 'Failed' }
+const RESULT_WORDS: Record<LedgerEntry['result'], string> = { done: 'Done', partly: 'Partly done', failed: 'Failed', 'not-checked': 'Not checked' }
 
 const HEADER = /^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2} [+-]\d{2}:\d{2}\] \S/
 const CHECKSUM_LINE = /^    #([0-9a-f]{8})$/

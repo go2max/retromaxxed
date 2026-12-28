@@ -53,6 +53,11 @@ export interface WriteOptions {
   onProgress?: (progress: FlashProgress) => void
   /** Aborting it stops the work at the next block. */
   signal?: AbortSignal
+  /**
+   * false: the user chose to skip the check. The image is still written in the same order, but nothing is read
+   * back, so the result says checked: false. Default true.
+   */
+  verify?: boolean
   /** Only for tests. Must be a multiple of 512 and at least HEAD_BYTES. */
   blockBytes?: number
 }
@@ -174,6 +179,7 @@ export async function writeImage(devicePath: string, imagePath: string, options:
   const openDevice = options.openDevice ?? defaultOpen
   const signal = options.signal
   const headBytes = Math.min(HEAD_BYTES, size)
+  const verify = options.verify !== false
   let touched = false
   let img: FileHandle | null = null
   let dev: DeviceHandle | null = null
@@ -264,25 +270,29 @@ export async function writeImage(devicePath: string, imagePath: string, options:
     dev = null
 
     // 4. Proof A: everything after the first MB, read back and compared with what was written.
-    dev = await openDevice(devicePath, 'read').catch((error) => {
-      throw cardFailure(error, touched)
-    })
-    report('checking', headBytes, size)
-    const restBack = createHash('sha256')
-    const deviceRead = (b: Buffer, o: number, l: number, p: number) => dev!.read(b, o, l, p)
-    for (let off = headBytes; off < size; off += block) {
-      abortCheck()
-      const n = Math.min(block, size - off)
-      const got = await readExact(deviceRead, chunk, n, off, true, touched)
-      if (got !== n) return failed('did-not-match', true, off + got)
-      restBack.update(chunk.subarray(0, n))
-      report('checking', off + n, size)
+    // Skipped when the user chose to skip the check: no read happens at all.
+    let deviceRead: Read | null = null
+    if (verify) {
+      dev = await openDevice(devicePath, 'read').catch((error) => {
+        throw cardFailure(error, touched)
+      })
+      report('checking', headBytes, size)
+      const restBack = createHash('sha256')
+      deviceRead = (b: Buffer, o: number, l: number, p: number) => dev!.read(b, o, l, p)
+      for (let off = headBytes; off < size; off += block) {
+        abortCheck()
+        const n = Math.min(block, size - off)
+        const got = await readExact(deviceRead, chunk, n, off, true, touched)
+        if (got !== n) return failed('did-not-match', true, off + got)
+        restBack.update(chunk.subarray(0, n))
+        report('checking', off + n, size)
+      }
+      if (restBack.digest('hex') !== rest.digest('hex')) {
+        return failed('did-not-match', true, await firstMismatch(dev, img, size, block, touched, headBytes))
+      }
+      await closeQuietly(dev)
+      dev = null
     }
-    if (restBack.digest('hex') !== rest.digest('hex')) {
-      return failed('did-not-match', true, await firstMismatch(dev, img, size, block, touched, headBytes))
-    }
-    await closeQuietly(dev)
-    dev = null
 
     // 5. The first MB, written last, then flushed.
     dev = await openDevice(devicePath, 'write').catch((error) => {
@@ -297,16 +307,18 @@ export async function writeImage(devicePath: string, imagePath: string, options:
     // 6. Proof B: only the first MB is read back. Everything after it was proven in step 4, and the bytes of both
     // came from one pass whose hash equals the image's. Reading the whole card again here could fail wrongly:
     // the card has a partition table now, so the computer may already have opened it and written to it.
-    dev = await openDevice(devicePath, 'read').catch((error) => {
-      throw cardFailure(error, touched)
-    })
-    const headBack = Buffer.alloc(headBytes)
-    const gotHead = await readExact(deviceRead, headBack, headBytes, 0, true, touched)
-    if (gotHead !== headBytes) return failed('did-not-match', true, gotHead)
-    if (!headBack.equals(head)) return failed('did-not-match', true, firstDifference(headBack, head))
-    report('checking', size, size)
-    await closeQuietly(dev)
-    dev = null
+    if (verify) {
+      dev = await openDevice(devicePath, 'read').catch((error) => {
+        throw cardFailure(error, touched)
+      })
+      const headBack = Buffer.alloc(headBytes)
+      const gotHead = await readExact(deviceRead!, headBack, headBytes, 0, true, touched)
+      if (gotHead !== headBytes) return failed('did-not-match', true, gotHead)
+      if (!headBack.equals(head)) return failed('did-not-match', true, firstDifference(headBack, head))
+      report('checking', size, size)
+      await closeQuietly(dev)
+      dev = null
+    }
 
     // 7. Done. A failure here cannot undo a proven card.
     for (const step of [options.afterHeadWrite, options.afterProof]) {
@@ -316,7 +328,7 @@ export async function writeImage(devicePath: string, imagePath: string, options:
         // ignored on purpose
       }
     }
-    return { outcome: { status: 'done', bytes: size }, firstMismatch: null }
+    return { outcome: { status: 'done', bytes: size, checked: verify }, firstMismatch: null }
   } catch (error) {
     if (error instanceof Stop) return failed(error.reason, error.touched)
     return failed('other', touched)

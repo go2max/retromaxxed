@@ -114,6 +114,7 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
   const [onBattery, setOnBattery] = useState(false)
   const [busy, setBusy] = useState(false)
   const [acceptUnknown, setAcceptUnknown] = useState(false)
+  const [skipCheck, setSkipCheck] = useState(false)
   const progress = props.progressFor('write')
   const handheld = view.handheld
   const otherChip = handheld.chip === 'other'
@@ -172,7 +173,7 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
     setOutcome(null)
     let waiting = false
     try {
-      const result: WriteResult = await move.write(driveId, card.id, typed, anyway, acceptUnknown)
+      const result: WriteResult = await move.write(driveId, card.id, typed, anyway, acceptUnknown, skipCheck)
       if (result.status === 'blocked' && result.why === 'battery') {
         waiting = true
         setOnBattery(true)
@@ -293,6 +294,15 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
               <input type="checkbox" checked={acceptUnknown} disabled={busy} onChange={(e) => setAcceptUnknown(e.target.checked)} />
               <span>I know the chip of my handheld isn't known. I still want to write this card.</span>
             </label>
+          )}
+          <label className="check">
+            <input type="checkbox" checked={skipCheck} disabled={busy} onChange={(e) => setSkipCheck(e.target.checked)} />
+            <span>Skip the check after writing</span>
+          </label>
+          {skipCheck && (
+            <p className="callout problem" role="alert">
+              Without the check, this app doesn't read the card back. A bad or fake card can look written and still fail to start. The history will say "Not checked".
+            </p>
           )}
           {otherChip && <p className="callout problem">This app won't write this card, because the handheld's own card is for a different chip.</p>}
           <p>
