@@ -43,6 +43,8 @@ if [ "$1" = "-T" ]; then
   f="$FAKE_DROPIN"
   if [ -n "\${FAKE_SSHD_PASSWORD:-}" ]; then echo "passwordauthentication $FAKE_SSHD_PASSWORD"
   elif [ -f "$f" ] && grep -q '^PasswordAuthentication no' "$f"; then echo "passwordauthentication no"; else echo "passwordauthentication yes"; fi
+  if [ -n "\${FAKE_SSHD_KBD:-}" ]; then echo "kbdinteractiveauthentication $FAKE_SSHD_KBD"
+  elif [ -f "$f" ] && grep -q '^KbdInteractiveAuthentication no' "$f"; then echo "kbdinteractiveauthentication no"; fi
   if [ -f "$f" ] && grep -q '^PermitRootLogin no' "$f"; then echo "permitrootlogin no"; else echo "permitrootlogin yes"; fi
   if [ -f "$f" ] && grep -q '^AllowUsers ark' "$f"; then echo "allowusers ark"; fi
   exit 0
@@ -55,6 +57,9 @@ if [ "$1" = "is-active" ]; then [ "\${FAKE_ACTIVE:-0}" = 1 ]; exit $?; fi
 exit "\${FAKE_SYSTEMCTL_EXIT:-0}"
 `
 const FAKE_IP = `#!/bin/bash
+# Without an address for the first FAKE_IP_LATE looks, as when Wi-Fi is still connecting.
+echo "ip" >> "$FAKE_LOG"
+[ "$(grep -cx ip "$FAKE_LOG")" -gt "\${FAKE_IP_LATE:-0}" ] || exit 1
 echo "1.1.1.1 via 192.168.1.1 dev wlan0 src 192.168.1.20 uid 0"
 `
 const FAKE_KEYGEN = `#!/bin/bash
@@ -306,6 +311,42 @@ d('the SSH stage of the handheld boot script', () => {
     expect(calls().some((c) => c.startsWith('systemctl restart'))).toBe(false)
   })
 
+  it('takes everything back when a password could still be typed the second way', () => {
+    request('on', key)
+    boot('after', { FAKE_SSHD_KBD: 'yes' })
+    expect(read(AUTH)).toBeNull()
+    expect(calls().some((c) => c.startsWith('systemctl restart'))).toBe(false)
+    expect(calls().find((c) => c.startsWith('sshd -T'))).toContain('-C user=ark')
+  })
+
+  it('drops the key of the computer before when the request has a new one', () => {
+    put(AUTH, 'ssh-ed25519 mine-by-hand me\n')
+    request('on', key)
+    boot('after')
+    request('on', other)
+    boot('after')
+    const text = read(AUTH) ?? ''
+    expect(text).toContain('mine-by-hand')
+    expect(text).toContain(other.split(' ')[1])
+    expect(text).not.toContain(key.split(' ')[1])
+    request('off', other)
+    boot('after')
+    expect(read(AUTH)).toBe('ssh-ed25519 mine-by-hand me\n')
+  })
+
+  it('waits for an address when Wi-Fi connects a little later', () => {
+    request('on', key)
+    boot('after', { FAKE_IP_LATE: '1', RK3326_SSH_TEST_LOOKS: '3' })
+    expect(read('roms/rk3326-studio/ssh-answer.txt')).toContain('address=192.168.1.20')
+  })
+
+  it('writes "on" in the list of changes once, not at every start', () => {
+    request('on', key)
+    boot('after')
+    boot('after')
+    expect((read('roms/rk3326-studio/handheld-changes.txt') ?? '').split('SSH is on').length - 1).toBe(1)
+  })
+
   it('puts back the state the service had: stopped when it was off, restarted when it was on', () => {
     request('on', key)
     boot('after', { FAKE_ACTIVE: '1' })
@@ -322,6 +363,8 @@ d('the SSH stage of the handheld boot script', () => {
     expect(read(AUTH)).toBeNull()
     expect(read(DROPIN)).toBeNull()
     expect(calls().filter((c) => c.startsWith('systemctl'))).toEqual([])
+    boot('after')
+    expect((read('roms/rk3326-studio/handheld-changes.txt') ?? '').split('SSH could not be set up').length - 1).toBe(1)
   })
 
   it('does nothing when the ssh service unit is not there', () => {

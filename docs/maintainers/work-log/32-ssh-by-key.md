@@ -38,3 +38,11 @@ switch and the connect step come later.
 - `apply_ssh` and `ssh_turn_on` in `handheld/payload/boot.sh`, and the `sshkey`/`sshsvc` cases in `undo_entry`.
 - `ssh_effective_ok`: it decides whether SSH stays on.
 - The answer file format: `parseAnswer` in `src/core/ssh-access.ts` must match `ssh_write_answer`.
+
+**Changed in review.**
+- One key at a time: a request with a new key first takes back the key of the computer before, so an old computer can't keep connecting. Keys the owner added by hand stay.
+- "Password login is off" is asked for user ark from another computer (`sshd -T -C`), so a Match block counts, and the second way to type a password must be off too.
+- It looks for an address for up to 16 seconds, because Wi-Fi connects after the menu is up. The start unit's time limit is now 90 seconds, for the volume, the Wi-Fi check and this together.
+- A system without the parts it needs (no `Include` line, so OpenSSH older than 8.2) gets one line in the list of changes. ArkOS itself is likely one of these; not confirmed on a card.
+- `HELPER_VERSION` is 0.2.0. Raise it whenever `handheld/` changes and a new download goes out, or cards keep the older handheld app without being asked.
+- "Until a date" depends on the handheld's clock. A handheld without a battery-backed clock can run behind, so SSH would stay on longer. Don't offer it in the window without the clock setting.

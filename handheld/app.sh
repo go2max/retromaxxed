@@ -426,7 +426,7 @@ RequiresMountsFor=@@ROMS_ROOT@@
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/rk3326-studio-boot after
-TimeoutStartSec=20
+TimeoutStartSec=90
 
 [Install]
 WantedBy=emulationstation.service
@@ -503,7 +503,7 @@ remove_all() {
   remove_old_names
   as_root systemctl daemon-reload >/dev/null 2>&1
   rm -f -- "$CARD/settings.conf" "$CARD/helper.json" "$CARD/themes.conf" "$CARD/games.jsonl" \
-    "$CARD/worked.txt" 2>/dev/null
+    "$CARD/worked.txt" "$CARD/wifi-check.txt" "$CARD/wifi-check.txt.tmp" 2>/dev/null
   rm -rf -- "$STATE" 2>/dev/null
   as_root rm -rf -- "$VARLIB" 2>/dev/null
   rm -f -- "$FS/dev/shm/rk3326-studio/current" 2>/dev/null

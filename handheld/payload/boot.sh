@@ -1724,6 +1724,43 @@ write_collection_notes() {
   mv -f -- "$tmp" "$COLLECTION_NOTES" || rm -f -- "$tmp"
 }
 
+# ---- Wi-Fi check: does this handheld have Wi-Fi? Read-only: it looks at /sys and loads no driver, switches nothing on.
+# The system's own Wi-Fi menu is shown on every handheld, so the desktop app cannot tell from the card alone. This writes
+# one word, the time of this start, and the model name to rk3326-studio/wifi-check.txt. The desktop app reads it.
+# Wireless devices: /sys/class/net/<name>/wireless or /sys/class/net/<name>/phy80211 (what the kernel's own tools use).
+# A device whose real path (readlink -f) runs through a USB bus is an adapter; any other one is built in.
+# It runs in the "after" stage, once the menu is up, so it cannot hold up the start, and its time is later than the status
+# file's. Drivers and USB adapters can appear late, so "none" is only said after looking again for some seconds.
+# (Not in the background of the "before" stage: systemd ends everything a oneshot unit leaves running.)
+WIFI_CHECK="$CARD/wifi-check.txt"
+WIFI_LOOKS=6
+
+probe_wifi() {
+  local sys="$FS/sys/class/net" n real state="unknown" model tmp="$WIFI_CHECK.tmp" found_builtin=0 found_usb=0 look
+  model=$(tr -cd 'A-Za-z0-9 ._()-' < "$FS/sys/firmware/devicetree/base/model" 2>/dev/null | head -c 80)
+  if [ -d "$sys" ] && [ -r "$sys" ]; then
+    for look in $(seq 1 "$WIFI_LOOKS"); do
+    [ "$look" = 1 ] || sleep 2
+    for n in "$sys"/*; do
+      [ -e "$n/wireless" ] || [ -e "$n/phy80211" ] || continue
+      real=$(readlink -f -- "$n/device" 2>/dev/null)
+      case "$real" in
+        */usb[0-9]*|*/usb/*) found_usb=1 ;;
+        *) found_builtin=1 ;;
+      esac
+    done
+    [ "$found_builtin$found_usb" = 00 ] || break
+    done
+    if [ "$found_builtin" = 1 ]; then state=built-in
+    elif [ "$found_usb" = 1 ]; then state=adapter
+    else state=none
+    fi
+  fi
+  mkdir -p -- "$CARD" 2>/dev/null || return 0
+  printf 'format=1\nstate=%s\ntime=%s\nmodel=%s\n' "$state" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$model" > "$tmp" \
+    && mv -f -- "$tmp" "$WIFI_CHECK" || rm -f -- "$tmp"
+}
+
 # ---- Status for the app ----
 
 write_status() { # theme
@@ -1952,6 +1989,9 @@ SSH_DROPIN="$SSH_ETC/sshd_config.d/90-rk3326-studio.conf"
 SSH_TAG="rk3326-studio"
 SSH_HEADER="# Written by RK3326 Studio for the desktop app. Removed when SSH is turned off."
 SSH_RESTART_AFTER=0
+# How often to look for an address, 2 seconds apart: Wi-Fi often connects some seconds after the menu is up.
+SSH_LOOKS=8
+[ -n "$FS" ] && SSH_LOOKS="${RK3326_SSH_TEST_LOOKS:-1}"
 
 # Test-only: stops the stage at a named step, as a power cut would. Honoured only with a test root.
 ssh_crash() {
@@ -1969,13 +2009,13 @@ ssh_note() { # text
 ssh_read_request() {
   local size re_key re_until
   local -a rl=()
+  local LC_ALL=C
   SSH_WISH="" SSH_UNTIL="" SSH_KEYLINE=""
   [ -f "$SSH_REQUEST" ] && [ ! -L "$SSH_REQUEST" ] || return 1
   size=$(wc -c < "$SSH_REQUEST" | tr -d ' ') || return 1
   case "$size" in ''|*[!0-9]*) return 1;; esac
   [ "$size" -le 1024 ] || return 1
   [ "$(tail -c 1 -- "$SSH_REQUEST" | wc -l | tr -d ' ')" = 1 ] || return 1
-  LC_ALL=C
   mapfile -t rl < "$SSH_REQUEST"
   [ "${#rl[@]}" = 3 ] || return 1
   [ "${rl[0]}" = "format=1" ] || return 1
@@ -2027,6 +2067,15 @@ ssh_key_present() {
   [ -f "$SSH_AUTH" ] && grep -qxF -- "$(ssh_marked_line)" "$SSH_AUTH"
 }
 
+SSH_UNKNOWN="SSH could not be set up: this system does not have the parts it needs. Nothing was changed."
+
+# True when the journal has a key line of ours that is not the one in the request.
+ssh_other_key_added() {
+  [ -r "$MANIFEST" ] || return 1
+  ENV_WANT="$(ssh_marked_line)" awk -F'\t' '$1 == "sshkey" && $2 == "ssh" && $4 != ENVIRON["ENV_WANT"] { found = 1 }
+    END { exit !found }' "$MANIFEST"
+}
+
 # Adds our line to authorized_keys. Keeps the owner of the file and folder. A file with no final line break gets one
 # first, and the journal says so, so undo can take that break back too.
 ssh_add_key() {
@@ -2065,8 +2114,12 @@ ssh_write_dropin() {
 # The effective settings, as sshd itself reads them with our file in place.
 ssh_effective_ok() {
   local out
-  out=$(timeout 10 sshd -T -f "$SSH_MAIN" 2>/dev/null) || return 1
+  # Asked for user ark from another computer, so a Match block in the system's own file counts too.
+  out=$(timeout 10 sshd -T -f "$SSH_MAIN" -C user=ark,host=other,addr=192.0.2.1 2>/dev/null) || return 1
   printf '%s\n' "$out" | grep -qx 'passwordauthentication no' || return 1
+  # The second way to type a password. Older versions of sshd call it by its older name.
+  printf '%s\n' "$out" | grep -Eqx '(kbdinteractive|challengeresponse)authentication no' || return 1
+  printf '%s\n' "$out" | grep -Eqx '(kbdinteractive|challengeresponse)authentication yes' && return 1
   printf '%s\n' "$out" | grep -qx 'permitrootlogin no' || return 1
   printf '%s\n' "$out" | grep -qx 'allowusers ark' || return 1
   return 0
@@ -2075,7 +2128,7 @@ ssh_effective_ok() {
 # Writes the answer the desktop app reads: state, address, port, the host key's fingerprint and the day. When the
 # address or fingerprint cannot be found, the old answer is removed rather than left to look current.
 ssh_write_answer() { # on|off
-  local state="$1" addr fp day tmp="$SSH_ANSWER.rk3326-tmp" re_ip='^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$'
+  local state="$1" addr="" look fp day tmp="$SSH_ANSWER.rk3326-tmp" re_ip='^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$'
   local re_fp='^SHA256:[A-Za-z0-9+/]{43}$'
   if [ "$state" = off ]; then
     day=$(date -u +%F 2>/dev/null)
@@ -2085,7 +2138,11 @@ ssh_write_answer() { # on|off
     mv -f -- "$tmp" "$SSH_ANSWER"
     return 0
   fi
-  addr=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit } }')
+  for look in $(seq 1 "$SSH_LOOKS"); do
+    [ "$look" = 1 ] || sleep 2
+    addr=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit } }')
+    [ -z "$addr" ] || break
+  done
   fp=$(ssh-keygen -lf "$FS/etc/ssh/ssh_host_ed25519_key.pub" 2>/dev/null | awk '{ print $2 }')
   day=$(date -u +%F 2>/dev/null)
   if ! [[ "$addr" =~ $re_ip && "$fp" =~ $re_fp && "$day" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
@@ -2100,14 +2157,20 @@ ssh_write_answer() { # on|off
 }
 
 ssh_turn_on() {
-  local active=0 mkdir_made=0
-  ssh_system_known || return 0
+  local active=0 was_on=0
+  if ! ssh_system_known; then
+    # Said once, not at every start.
+    grep -qF -- "$SSH_UNKNOWN" "$CARD/handheld-changes.txt" 2>/dev/null || ssh_note "$SSH_UNKNOWN"
+    return 0
+  fi
+  # The request holds one key. A key added for another computer goes first, so an old computer cannot keep connecting.
+  if ssh_other_key_added; then ssh_turn_off; fi
+  entry_exists ssh sshsvc ssh.service && was_on=1
   if ! [ -d "$SSH_DIR" ]; then
     journal sshdir ssh "$SSH_DIR" || return 0
     mkdir -p -- "$SSH_DIR" || return 0
     chmod 700 -- "$SSH_DIR" 2>/dev/null
     chown --reference="$SSH_HOME" -- "$SSH_DIR" 2>/dev/null
-    mkdir_made=1
   fi
   if ! ssh_key_present; then
     ssh_add_key || { ssh_turn_off; return 0; }
@@ -2141,7 +2204,7 @@ ssh_turn_on() {
   fi
   ssh_crash started
   ssh_write_answer on
-  ssh_note "SSH is on for this computer's key, with password login off."
+  [ "$was_on" = 1 ] || ssh_note "SSH is on for this computer's key, with password login off."
   return 0
 }
 
@@ -2224,11 +2287,13 @@ before_stage() {
 }
 
 after_stage() {
+  if load_settings && [ -n "$VOLUME" ]; then
+    sleep 2
+    set_volume "$VOLUME"
+  fi
+  # After the volume, so it never waits for these. The unit's time limit covers the longest run of all three.
+  probe_wifi
   apply_ssh
-  load_settings || return 0
-  [ -n "$VOLUME" ] || return 0
-  sleep 2
-  set_volume "$VOLUME"
   return 0
 }
 
