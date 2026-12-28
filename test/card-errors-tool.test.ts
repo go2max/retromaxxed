@@ -31,7 +31,13 @@ const ownDisk: Drive = { ...card, system: true }
 describe('card-errors tool', () => {
   it('has the id and group the app expects', () => {
     expect(tool.id).toBe('card-errors')
-    expect(Object.keys(tool.actions).sort()).toEqual(['check', 'list'])
+    expect(Object.keys(tool.actions).sort()).toEqual(['backup', 'check', 'compare', 'gate', 'list'])
+  })
+
+  it.each(['backup', 'gate', 'compare'] as const)("refuses %s on a computer's own drive, with nothing made", async (action) => {
+    const result = (await tool.actions[action]!(context(ownDisk), undefined)) as Record<string, unknown>
+    expect(result.status === 'failed' || result.open === false || result.status === 'refused').toBe(true)
+    expect(result.open === true || result.status === 'complete' || result.status === 'done').toBe(false)
   })
 
   it("lists nothing and says why for a computer's own drive", async () => {

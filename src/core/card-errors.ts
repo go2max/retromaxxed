@@ -111,9 +111,8 @@ const TIMED_OUT_NOTE = 'The check took longer than ten minutes and was stopped.'
 const UNKNOWN_NOTE = "The check tool stopped in a way this version doesn't recognise."
 const NO_ERRORS_NOTE = 'No errors found. The check only reads, so the card was not changed.'
 const ERRORS_NOTE =
-  'Errors found. The check only reads, so nothing was fixed. Before you repair, make a save backup on the Backup tab. ' +
-  "Then repair the card with your system's own disk tool. A repair can move or lose damaged files. " +
-  'If errors keep coming back after a repair, the card may be failing.'
+  'Errors found. The check only reads, so nothing was fixed. Make a backup below before you repair anything. ' +
+  'A repair can move or lose damaged files.'
 const AFFECTED_NOTE =
   "The card was open on this computer during the check, which can show errors that aren't really there. Close other programs that use the card and check again before you repair anything."
 
