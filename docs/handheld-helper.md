@@ -18,6 +18,7 @@ Everything is inside the games partition (`/roms`, or `/roms2` on a second card)
 | `rk3326-studio/helper.json` | start-up script, at each start | version, system, screen, theme, time |
 | `rk3326-studio/themes.conf` | app | which theme pictures can be swapped (`high` / `medium`) |
 | `rk3326-studio/backgrounds/` | app | the pictures the start-up script rotates through (PNG or JPEG, 2 MB max) |
+| `rk3326-studio/tags.json` | app | game tags, 2 MB max: `{"format":1,"tags":[{"id","name","color"}],"games":[{"path","tags":[ids]}]}`. Paths are from the games partition with `/` (`snes/Game.sfc`). A newer `format` is ignored. The version before the last save is kept in `.rk3326-studio/` |
 | `rk3326-studio/state/` | boot stage | last picture, and temporary files |
 | `/var/lib/rk3326-studio/` (root, 0700) | handheld app, start-up script | the undo list (`changes.tsv`) and originals of system files; not on the card |
 | `rk3326-studio/games.jsonl` | game-end hook | quick exits (under 20 s): `{"v":1,"t","game","s","oom":false,"log"}`; a worked game after one: `{"v":1,"t","game","ok":true}` |
