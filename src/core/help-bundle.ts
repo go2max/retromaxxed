@@ -165,7 +165,7 @@ export function osText(platform: string, release: string): string {
  */
 export async function gatherBundle(
   drive: Drive,
-  info: { appVersion: string; computer: string; now: Date }
+  info: { appVersion: string; computer: string; now: Date; checkOutput?: string | null }
 ): Promise<BundleGather> {
   const notes: string[] = []
   const files: BundleFile[] = []
@@ -236,6 +236,13 @@ export async function gatherBundle(
     if (cleaned.dropped > 0) notes.push(`${cleaned.dropped} line(s) of a log were left out because they may hold a private detail.`)
   }
   if (skipped > 0) notes.push(`${skipped} log(s) were left out to keep the file small.`)
+
+  // The last check for errors, as the checker printed it. Cleaned the same way as the logs.
+  if (info.checkOutput) {
+    const cleaned = cleanLines(info.checkOutput)
+    files.push({ id: 'card-check', label: 'Last check for errors: full output', name: 'card/last-check.txt', text: cleaned.text })
+    if (cleaned.dropped > 0) notes.push(`${cleaned.dropped} line(s) of the last check were left out because they may hold a private detail.`)
+  }
 
   // The summary is written last, so it holds every note.
   const summary = [

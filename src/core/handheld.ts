@@ -46,6 +46,9 @@ const PICTURE_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,139}\.(png|jpe?g)$/i
 const SHA256 = /^[0-9a-f]{64}$/
 /** Zone names only: letters, digits, _ + - and /, no "..", no leading or trailing "/". The handheld checks the rest. */
 const ZONE_NAME = /^[A-Za-z0-9_+][A-Za-z0-9_+/-]{0,79}$/
+/** The helper's own state folder on the card, and the file that keeps the last time seen at the end of a game. */
+const STATE_FOLDER = 'state'
+const CLOCK_SEEN = 'clock-seen.txt'
 const SETTINGS_NOTE = '# RK3326 Studio settings. Read at every start. Plain key=value lines; nothing here is run.'
 
 export const DEFAULT_SETTINGS: HandheldSettings = {
@@ -53,7 +56,8 @@ export const DEFAULT_SETTINGS: HandheldSettings = {
   timeZone: null,
   backgrounds: 'off',
   screensaver: false,
-  recordGames: false
+  recordGames: false,
+  setClock: false
 }
 
 /** Set when a path on the card is a link, a special file, or otherwise not something this app will touch. */
@@ -67,6 +71,14 @@ class Unsafe extends Error {}
  */
 /** The placeholder in the scripts in handheld/ that is replaced by HELPER_VERSION when the app is built. */
 export const VERSION_MARK = '@@HELPER_VERSION@@'
+
+/**
+ * The moment the app was started, in seconds. The helper refuses a saved clock time more than five years after it.
+ * The code has no build date of its own, so this is the closest it can get; the five-year margin covers the difference.
+ */
+export const BUILD_EPOCH = Math.floor(Date.now() / 1000)
+/** The placeholder in the boot script that is replaced by BUILD_EPOCH. */
+export const BUILD_EPOCH_MARK = '@@BUILD_EPOCH@@'
 
 /** Each screen of the app: one file in handheld/screens, joined in the order of its name. */
 const screenSources: Record<string, string> = import.meta.glob('../../handheld/screens/*.sh', {
@@ -100,7 +112,7 @@ export function buildApp(): string {
   if (template.split(marker).length !== 2) throw new Error('The app has no single payload marker.')
   const tableMarker = '#@@HANDHELD_TABLE@@'
   const foldersMarker = '#@@CONSOLE_FOLDERS@@'
-  const bootText = withVersion(lf(bootSource))
+  const bootText = withVersion(lf(bootSource)).split(BUILD_EPOCH_MARK).join(String(BUILD_EPOCH))
   if (bootText.split(tableMarker).length !== 2) throw new Error('The boot script has no single settings table marker.')
   if (bootText.split(foldersMarker).length !== 2) throw new Error('The boot script has no single console folders marker.')
   const blocks = [
@@ -157,7 +169,9 @@ export interface ParsedFull extends ParsedSettings {
   menu: ConsoleMenuLines
 }
 
-const KNOWN_KEYS = new Set(['format', 'volume', 'timezone', 'backgrounds', 'screensaver', 'recordGames', 'remove', 'hidden', 'sort'])
+const KNOWN_KEYS = new Set(['format', 'volume', 'timezone', 'backgrounds', 'screensaver', 'recordGames', 'clock', 'remove', 'hidden', 'sort'])
+/** The clock line: the computer's time in UTC, as whole seconds. Only digits, 1 to 12 of them. */
+const CLOCK_VALUE = /^[0-9]{1,12}$/
 
 /** A zone name as the card may hold it: the same shape the handheld accepts, and no "..". */
 export function isZoneName(value: unknown): value is string {
@@ -206,6 +220,8 @@ export function parseFull(text: string): ParsedFull {
       settings.screensaver = value === '1'
     } else if (key === 'recordGames' && (value === '0' || value === '1')) {
       settings.recordGames = value === '1'
+    } else if (key === 'clock' && CLOCK_VALUE.test(value)) {
+      settings.setClock = true
     } else if (key === 'remove' && value === '1') {
       removeRequested = true
     } else if (key === 'hidden') {
@@ -223,7 +239,8 @@ export function formatSettings(
   removeRequested: boolean,
   choices: Record<string, string> = {},
   kept: string[] = [],
-  menu: ConsoleMenuLines = { hidden: null, sort: null }
+  menu: ConsoleMenuLines = { hidden: null, sort: null },
+  nowSeconds: number = Math.floor(Date.now() / 1000)
 ): string {
   const lines = [
     SETTINGS_NOTE,
@@ -234,6 +251,8 @@ export function formatSettings(
     `screensaver=${settings.screensaver ? 1 : 0}`,
     `recordGames=${settings.recordGames ? 1 : 0}`
   ]
+  // Written at each save while the choice is on: the computer's time, which is the one to set the handheld's clock to.
+  if (settings.setClock) lines.push(`clock=${nowSeconds}`)
   if (removeRequested) lines.push('remove=1')
   for (const entry of EVERY_SETTING) {
     const value = choices[entry.id]
@@ -265,12 +284,14 @@ function validSettings(value: unknown): HandheldSettings | null {
   if (s.backgrounds !== 'off' && s.backgrounds !== 'every-start' && s.backgrounds !== 'every-day') return null
   if (typeof s.screensaver !== 'boolean' || typeof s.recordGames !== 'boolean') return null
   if (!(s.timeZone === null || isZoneName(s.timeZone))) return null
+  if (typeof s.setClock !== 'boolean') return null
   return {
     startupVolume: volume as number | null,
     timeZone: s.timeZone,
     backgrounds: s.backgrounds,
     screensaver: s.screensaver,
-    recordGames: s.recordGames
+    recordGames: s.recordGames,
+    setClock: s.setClock
   }
 }
 
@@ -589,6 +610,8 @@ export async function saveSettings(
       SETTINGS,
       Buffer.from(formatSettings(valid, parsed?.removeRequested ?? false, next, parsed?.kept ?? [], parsed?.menu), 'utf8')
     )
+    // Turning the clock choice off removes the last-seen time as well, so nothing is left behind.
+    if (!valid.setClock) await removeFileIfThere(join(studio, STATE_FOLDER, CLOCK_SEEN))
   })
 }
 
@@ -638,6 +661,14 @@ function pictureKind(bytes: Uint8Array): 'png' | 'jpg' | null {
   return null
 }
 
+/** Removes a plain file when it is there. A link or a folder is refused, and nothing is removed then. */
+async function removeFileIfThere(path: string): Promise<void> {
+  const kind = await kindOf(path)
+  if (kind === 'missing') return
+  if (kind !== 'file') throw new Unsafe()
+  await unlink(path)
+}
+
 /** Writes a file under a new random name. Never replaces anything. */
 async function writeNew(dir: string, name: string, bytes: Buffer): Promise<void> {
   const target = join(dir, name)
@@ -656,6 +687,127 @@ async function writeNew(dir: string, name: string, bytes: Buffer): Promise<void>
   } catch (error) {
     await unlink(temp).catch(() => {})
     throw error
+  }
+}
+
+/* ---- Collections: one list per collection the handheld shows in its menu (see boot.sh, "Collections") ---- */
+
+const COLLECTIONS = 'collections'
+const COLLECTIONS_ARCHIVE = join('.rk3326-studio', 'archive', 'collections')
+const LIST_SUFFIX = '.list'
+const COLLECTION_NOTES_FILE = 'collections-notes.txt'
+export const MAX_LIST_BYTES = 512 * 1024
+export const MAX_LISTS = 50
+const MAX_NOTES_BYTES = 8 * 1024
+/** A collection's file name: no path parts, no commas, no control characters, no leading dot. Checked again on save. */
+const LIST_NAME = /^[^./\\:*?"<>|,\u0000-\u001f\u007f-\u009f][^/\\:*?"<>|,\u0000-\u001f\u007f-\u009f]{0,159}$/
+
+/** One list file as it is on the card. `text` is null when it could not be read safely or is too big. */
+export interface CollectionFile {
+  name: string
+  text: string | null
+  version: string | null
+}
+
+export type CollectionsRead =
+  | { ok: true; files: CollectionFile[]; notes: string; tooMany: boolean }
+  | { ok: false; reason: string }
+
+/** Reads every list the app wrote, and the notes the handheld left. Nothing is changed. */
+export async function readCollectionFiles(drive: Drive): Promise<CollectionsRead> {
+  try {
+    const card = await cardFor(drive)
+    if (!card.ok) return { ok: false, reason: card.reason }
+    const dir = join(card.root, FOLDER, COLLECTIONS)
+    const kind = await kindOf(dir)
+    const files: CollectionFile[] = []
+    let tooMany = false
+    if (kind === 'folder') {
+      const names = (await readdir(dir)).filter((n) => n.endsWith(LIST_SUFFIX) && !n.startsWith('.')).sort()
+      tooMany = names.length > MAX_LISTS
+      for (const entry of names.slice(0, MAX_LISTS)) {
+        const name = entry.slice(0, -LIST_SUFFIX.length)
+        try {
+          const file = await readFileSafely(join(dir, entry), MAX_LIST_BYTES)
+          if (file.kind === 'file') files.push({ name, text: file.text, version: file.version })
+          else files.push({ name, text: null, version: null })
+        } catch {
+          files.push({ name, text: null, version: null })
+        }
+      }
+    } else if (kind !== 'missing') {
+      return { ok: false, reason: 'The collections folder on the card is not a normal folder, so nothing was read from it.' }
+    }
+    const notesFile = await readFileSafely(join(card.root, FOLDER, COLLECTION_NOTES_FILE), MAX_NOTES_BYTES).catch(() => ({ kind: 'missing' as const }))
+    const notes = notesFile.kind === 'file' ? notesFile.text : ''
+    return { ok: true, files, notes, tooMany }
+  } catch {
+    return { ok: false, reason: 'The card could not be read safely. Nothing was changed.' }
+  }
+}
+
+/**
+ * Writes one list as `collections/<name>.list`. `version` is the one the screen last read for this list, or null for
+ * a new one. A new list never replaces a file, including one whose name differs only in capitals.
+ */
+export async function saveCollectionList(drive: Drive, name: string, text: string, version: string | null): Promise<HandheldOutcome> {
+  const bytes = Buffer.from(text, 'utf8')
+  if (!LIST_NAME.test(name) || bytes.length > MAX_LIST_BYTES) return { status: 'failed', reason: 'invalid' }
+  if (version !== null && !SHA256.test(version)) return { status: 'failed', reason: 'invalid' }
+  return writeCard(drive, async (root) => {
+    const studio = join(root, FOLDER)
+    await ensureFolder(studio)
+    const dir = join(studio, COLLECTIONS)
+    await ensureFolder(dir)
+    const file = `${name}${LIST_SUFFIX}`
+    const current = await readFileSafely(join(dir, file), MAX_LIST_BYTES)
+    if (version === null) {
+      if (current.kind !== 'missing') throw new Changed()
+      const taken = (await readdir(dir)).some((n) => n.toLowerCase() === file.toLowerCase())
+      if (taken) throw new Changed()
+    } else if (current.kind !== 'file' || current.version !== version) {
+      throw new Changed()
+    }
+    await writeFileSafely(dir, file, bytes)
+  })
+}
+
+/**
+ * Takes a list off the card by moving it to the archive, where it can be found again. Nothing is deleted. The
+ * handheld removes the collection it made from that list at its next start.
+ */
+export async function archiveCollectionList(drive: Drive, name: string, version: string): Promise<HandheldOutcome> {
+  if (!LIST_NAME.test(name) || !SHA256.test(version)) return { status: 'failed', reason: 'invalid' }
+  return writeCard(drive, async (root) => {
+    const dir = join(root, FOLDER, COLLECTIONS)
+    const file = `${name}${LIST_SUFFIX}`
+    const current = await readFileSafely(join(dir, file), MAX_LIST_BYTES)
+    if (current.kind !== 'file' || current.version !== version) throw new Changed()
+    let folder = root
+    for (const part of COLLECTIONS_ARCHIVE.split(/[\\/]/)) {
+      folder = join(folder, part)
+      await ensureFolder(folder)
+    }
+    let target = join(root, COLLECTIONS_ARCHIVE, file)
+    if ((await kindOf(target)) !== 'missing') {
+      target = join(root, COLLECTIONS_ARCHIVE, `${name}-${randomBytes(3).toString('hex')}${LIST_SUFFIX}`)
+    }
+    await rename(join(dir, file), target)
+  })
+}
+
+/**
+ * Whether this card holds the handheld app (tools/RK3326 Studio.sh). The handheld reads collections only from the
+ * system card, so a games-only card's lists show there only once the app is on the system card.
+ */
+export async function helperOnCard(drive: Drive): Promise<boolean> {
+  try {
+    const card = await cardFor(drive)
+    if (!card.ok) return false
+    const tool = await readFileSafely(join(card.root, TOOLS, HELPER_FILE), MAX_HELPER_BYTES)
+    return tool.kind === 'file' && tool.text.includes(MARKER)
+  } catch {
+    return false
   }
 }
 

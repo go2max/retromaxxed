@@ -21,7 +21,7 @@ import { createReadStream } from 'node:fs'
 import { access, chmod, constants as fsConstants, copyFile, lstat, mkdir, mkdtemp, open, readdir, rm, stat, statfs } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { path7za } from '7zip-bin'
-import type { ImageCheck, PartitionInImage, SystemInfo } from './move-types'
+import type { ImageCheck, PartitionInImage } from './move-types'
 
 export type CheckFailure = Extract<ImageCheck, { ok: false }>['reason']
 
@@ -251,10 +251,12 @@ export interface FileHashes {
   sha1: string
   /** SHA-256, lower-case hex. */
   sha256: string
+  /** MD5, lower-case hex. Used only when a project publishes nothing else. */
+  md5: string
 }
 
 /**
- * Hashes a file with SHA-1 and SHA-256 in one streaming pass.
+ * Hashes a file with SHA-256, SHA-1 and MD5 in one streaming pass.
  * onProgress receives bytes done and the file size. Returns 'cancelled' when the signal aborts.
  * Throws when the file can't be read.
  */
@@ -266,6 +268,7 @@ export async function hashFile(
   const size = (await stat(path)).size
   const sha256 = createHash('sha256')
   const sha1 = createHash('sha1')
+  const md5 = createHash('md5')
   const stream = createReadStream(path, { highWaterMark: HASH_CHUNK })
   const onAbort = () => stream.destroy()
   signal?.addEventListener('abort', onAbort, { once: true })
@@ -276,6 +279,7 @@ export async function hashFile(
       const buf = chunk as Buffer
       sha256.update(buf)
       sha1.update(buf)
+      md5.update(buf)
       done += buf.length
       onProgress?.(done, size)
     }
@@ -286,54 +290,137 @@ export async function hashFile(
     signal?.removeEventListener('abort', onAbort)
   }
   if (signal?.aborted) return 'cancelled'
-  return { path, size, sha256: sha256.digest('hex'), sha1: sha1.digest('hex') }
+  return { path, size, sha256: sha256.digest('hex'), sha1: sha1.digest('hex'), md5: md5.digest('hex') }
 }
 
 /* ---------- Hash comparison ---------- */
 
-export interface HashComparison {
+export type HashAlgorithm = 'SHA-256' | 'SHA-1' | 'MD5'
+/** What the registry says the project publishes. Null when it publishes none. */
+export type PublishedKind = 'sha1' | 'sha256' | 'md5'
+/** The file a hash belongs to: the download as the person got it, or the unpacked .img. */
+export type HashRole = 'download' | 'image'
+
+export type TypedHashParse = { ok: true; hash: string; algorithm: HashAlgorithm } | { ok: false; reason: string }
+
+const HEX_BY_LENGTH: Record<number, HashAlgorithm> = { 64: 'SHA-256', 40: 'SHA-1', 32: 'MD5' }
+const KEY_BY_ALGORITHM = { 'SHA-256': 'sha256', 'SHA-1': 'sha1', MD5: 'md5' } as const
+const PUBLISHED_NAME: Record<PublishedKind, string> = { sha256: 'SHA-256', sha1: 'SHA-1', md5: 'MD5' }
+
+/**
+ * Reads a hash the person typed or pasted. Upper or lower case, colons or spaces between pairs, a label such as
+ * "sha256:", and a "hash  file name" line are all fine. The type follows from the length: 64 is SHA-256, 40 is SHA-1,
+ * 32 is MD5. Any other length is refused, with the length said.
+ */
+export function parseTypedHash(typed: string): TypedHashParse {
+  const text = typed.trim().replace(/^(sha-?(1|256)|md5|hash|checksum)\s*[:=]\s*/i, '')
+  if (text === '') return { ok: false, reason: 'Type or paste the hash first.' }
+  const compact = text.replace(/[\s:]+/g, '')
+  let candidate: string | null = null
+  if (/^[0-9a-f]+$/i.test(compact)) {
+    candidate = compact
+  } else {
+    // The first word that is all hex digits and long enough to be a hash, so a stray "a" in a sentence is not one. A file name after it is ignored.
+    candidate = text.split(/\s+/).map((t) => t.replace(/:/g, '')).find((t) => /^[0-9a-f]{16,}$/i.test(t)) ?? null
+  }
+  if (candidate === null) return { ok: false, reason: 'No hash was found in the text. A hash is a line of the digits 0 to 9 and the letters a to f.' }
+  const algorithm = HEX_BY_LENGTH[candidate.length]
+  if (!algorithm) {
+    return { ok: false, reason: `That hash has ${candidate.length} characters. A SHA-256 has 64, a SHA-1 has 40 and an MD5 has 32. Copy the whole value again.` }
+  }
+  return { ok: true, hash: candidate.toLowerCase(), algorithm }
+}
+
+/** The files a typed hash can apply to. A hash of the download is checked against the download only, and one of the image against the .img only. */
+export function rolesToHash(of: 'image' | 'download' | null, sameFile: boolean): HashRole[] {
+  if (sameFile) return ['image']
+  if (of === 'download') return ['download']
+  if (of === 'image') return ['image']
+  return ['download', 'image']
+}
+
+export interface ComputedFile {
+  role: HashRole
+  name: string
+  hashes: FileHashes
+}
+
+export interface HashOutcome {
   status: 'matches' | 'does-not-match' | 'nothing-to-compare'
-  /** The algorithm actually compared, or null when nothing was compared. */
-  algorithm: 'SHA-256' | 'SHA-1' | null
-  /** One plain sentence saying what was compared, or why nothing was. */
+  /** The algorithm compared, or null when nothing was compared. */
+  algorithm: HashAlgorithm | null
+  /** The file whose hash matched, or null. */
+  matched: HashRole | null
+  /** Plain sentences: what was compared, and what the result means. */
   note: string
+  /** Set for MD5 only: what MD5 can and can't show. */
+  warning: string | null
+  /** The hashes of each file that was computed, so the person can compare them by hand. */
+  computed: ComputedFile[]
+}
+
+export const MD5_WARNING = 'MD5 catches a bad download, not a tampered one.'
+
+function roleLabel(role: HashRole): string {
+  return role === 'image' ? 'the .img file' : 'the file you downloaded'
+}
+
+function nothingToCompare(note: string): HashOutcome {
+  return { status: 'nothing-to-compare', algorithm: null, matched: null, note, warning: null, computed: [] }
 }
 
 /**
- * Compares a typed or pasted hash with a file's hash. `source` is a checked image, or the result of hashFile on a download.
- * Accepts upper or lower case, colons or spaces between pairs, a "sha256:" style label, and a sha256sum line ("hash  name").
- * A 40-digit hash is compared as SHA-1, a 64-digit one as SHA-256.
- * A project that publishes a hash of the download can only be checked against the download's own hash.
+ * The reason a typed value can't be compared at all, before any file is read: it isn't a hash, or it is an MD5 when the
+ * project publishes something else. Null when the value may be compared. Checked first, so a bad value costs no hashing.
  */
-export function compareHash(source: ImageCheck | FileHashes, system: SystemInfo, typed: string): HashComparison {
-  const nothing = (note: string): HashComparison => ({ status: 'nothing-to-compare', algorithm: null, note })
-  const isChecked = 'ok' in source
-  if (isChecked && !source.ok) return nothing('The image has not been checked, so there is nothing to compare.')
-  if (isChecked && system.publishedHash?.of === 'download') {
-    return nothing('This project publishes a hash of the download, not the image. Hash the downloaded file, then compare that.')
-  }
-  const wanted = normaliseTypedHash(typed)
-  if (wanted === null) return nothing('No SHA-1 or SHA-256 was found in the text.')
-  const algorithm = wanted.length === 64 ? 'SHA-256' : 'SHA-1'
-  const actual = algorithm === 'SHA-256' ? source.sha256 : source.sha1
-  const name = basename(source.path)
-  return {
-    status: actual === wanted ? 'matches' : 'does-not-match',
-    algorithm,
-    note: `Compared the ${algorithm} of ${name} with the hash you typed.`
-  }
-}
-
-/** Returns the hash in lower case, or null when the text holds no SHA-1 or SHA-256. */
-export function normaliseTypedHash(typed: string): string | null {
-  let text = typed.trim()
-  text = text.replace(/^(sha-?(1|256)|hash|checksum)\s*[:=]\s*/i, '')
-  const compact = text.replace(/[\s:]+/g, '')
-  if (/^[0-9a-f]+$/i.test(compact) && (compact.length === 40 || compact.length === 64)) return compact.toLowerCase()
-  for (const token of text.split(/\s+/)) {
-    if (/^[0-9a-f]{40}$|^[0-9a-f]{64}$/i.test(token)) return token.toLowerCase()
+export function refuseTyped(typed: string, published: PublishedKind | null): HashOutcome | null {
+  const parsed = parseTypedHash(typed)
+  if (!parsed.ok) return nothingToCompare(parsed.reason)
+  if (parsed.algorithm === 'MD5' && published !== null && published !== 'md5') {
+    return nothingToCompare(`This project publishes a ${PUBLISHED_NAME[published]} hash. Paste that one. An MD5 is compared only when a project publishes nothing else.`)
   }
   return null
+}
+
+/**
+ * Compares the typed hash with the files that were hashed. `published` is the registry's kind, or null. An MD5 is
+ * compared only when the project publishes nothing else. Files that were not hashed are not judged here.
+ */
+export function compareTyped(
+  typed: string,
+  published: PublishedKind | null,
+  of: 'image' | 'download' | null,
+  files: ComputedFile[]
+): HashOutcome {
+  const early = refuseTyped(typed, published)
+  if (early) return early
+  const parsed = parseTypedHash(typed)
+  if (!parsed.ok) return nothingToCompare(parsed.reason)
+  if (files.length === 0) return nothingToCompare('There is no file to compare with yet. Choose the file first.')
+  const key = KEY_BY_ALGORITHM[parsed.algorithm]
+  const hit = files.find((f) => f.hashes[key] === parsed.hash)
+  const wanted = files.map((f) => roleLabel(f.role)).join(' or ')
+  const warning = parsed.algorithm === 'MD5' ? MD5_WARNING : null
+  const computed = files.map((f) => ({ role: f.role, name: f.name, hashes: f.hashes }))
+  const aim = of === 'download' ? ' The project publishes it for the download.' : of === 'image' ? ' The project publishes it for the .img.' : ''
+  if (hit) {
+    return {
+      status: 'matches',
+      algorithm: parsed.algorithm,
+      matched: hit.role,
+      note: `The ${parsed.algorithm} you typed matches ${roleLabel(hit.role)}, ${hit.name}.${aim}`,
+      warning,
+      computed
+    }
+  }
+  return {
+    status: 'does-not-match',
+    algorithm: parsed.algorithm,
+    matched: null,
+    note: `The ${parsed.algorithm} you typed does not match ${wanted}.${aim} Check that you copied the whole value, or download the file again.`,
+    warning,
+    computed
+  }
 }
 
 /* ---------- Listing ---------- */

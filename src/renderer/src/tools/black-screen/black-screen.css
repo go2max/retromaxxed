@@ -8,3 +8,4 @@
 .bs-steps li { margin-bottom: 0.4rem; }
 .bs-warnings { padding-left: 1.1rem; margin: 0.5rem 0; }
 .bs-note { margin: 0.75rem 0; }
+.bs-help { border-top: 1px solid currentColor; margin-top: 1rem; padding-top: 0.75rem; }

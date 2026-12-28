@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { CardReport, Drive } from '../../core/types'
+import type { CardLayout, CardReport, Drive } from '../../core/types'
 import { Report } from './Report'
 import { MoveFlow } from './move/MoveFlow'
 import { ThemeChoiceControl } from './ThemeChoice'
 import { cardLabels, UNREADABLE_NOTE } from './card-notes'
+import { KIND_WORDS, pairCards, pairingLine, type KindedCard } from '../../core/card-kind'
 
 const POLL_MS = 4000
 
@@ -17,6 +18,30 @@ export function App() {
   const [ejectedId, setEjectedId] = useState<string | null>(null)
   const seen = useRef<Set<string>>(new Set())
   const labels = cardLabels(cards ?? [])
+  // The kind of each listed card, as the scan and the person's choices give it. Null until it has been read.
+  const [kinds, setKinds] = useState<{ id: string; name: string; kind: CardLayout }[] | null>(null)
+  const [kindVersion, setKindVersion] = useState(0)
+  const cardIds = (cards ?? []).map((c) => c.id).join('\n')
+  useEffect(() => {
+    if (cardIds === '') {
+      setKinds([])
+      return
+    }
+    let stopped = false
+    window.studio
+      .cardKinds()
+      .then((list) => {
+        if (!stopped) setKinds(list)
+      })
+      .catch(() => {
+        if (!stopped) setKinds(null)
+      })
+    return () => {
+      stopped = true
+    }
+  }, [cardIds, kindVersion])
+  const kindedCards: KindedCard[] = (kinds ?? []).map((k) => ({ id: k.id, name: labels.get(k.id) ?? k.name, kind: k.kind }))
+  const pairings = pairCards(kindedCards)
   // The ejected card doesn't open again by itself until it has been taken out (gone from the list) once.
   const suppressed = useRef<string | null>(null)
   // Only the newest scan may update the screen, in case someone switches cards quickly.
@@ -100,6 +125,13 @@ export function App() {
                 >
                   {labels.get(card.id) ?? card.name}
                 </button>
+                {kindedCards.some((k) => k.id === card.id) && (
+                  <span className="muted block card-kind">
+                    {[KIND_WORDS[kindedCards.find((k) => k.id === card.id)!.kind], pairingLine(pairings.get(card.id))]
+                      .filter(Boolean)
+                      .join('. ')}
+                  </span>
+                )}
               </li>
             ))}
             {report?.isSample && (
@@ -130,7 +162,23 @@ export function App() {
         ) : scanning && !report ? (
           <p>Reading the card…</p>
         ) : report ? (
-          <Report key={report.driveId} report={report} onEjected={onEjected} onMove={() => setMoving(report)} />
+          <Report
+            key={report.driveId}
+            report={report}
+            onEjected={onEjected}
+            onMove={() => setMoving(report)}
+            kind={{
+              pairing: pairings.get(report.driveId),
+              onOpenCard: (id) => {
+                setMoving(null)
+                void open(() => window.studio.scanCard(id))
+              },
+              onChanged: () => {
+                setKindVersion((v) => v + 1)
+                void open(() => window.studio.scanCard(report.driveId))
+              }
+            }}
+          />
         ) : ejectedId ? (
           <section className="ejected">
             <h1>It's safe to take the card out.</h1>
