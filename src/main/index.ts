@@ -1,4 +1,5 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, net, shell, type OpenDialogOptions, type WebContents } from 'electron'
+import { handheldSourceUrl } from '../core/source-link'
 import { randomBytes } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { homedir, hostname, release, tmpdir, userInfo } from 'node:os'
@@ -80,6 +81,8 @@ import type {
 } from '../core/types'
 
 const SITE = 'https://github.com/go2max/rk3326-studio'
+/** Filled in by electron.vite.config.ts. */
+declare const __BUILD_COMMIT__: string
 // Gameplay pictures come only from this folder of the Libretro collection.
 const ART_HOST = 'raw.githubusercontent.com'
 const ART_PATH = '/libretro-thumbnails/'
@@ -980,6 +983,7 @@ ipcMain.handle('cheats:save', async (_event, id: unknown, gameId: unknown, codes
 registerThemeHandlers()
 
 ipcMain.handle('links:project', () => shell.openExternal(SITE))
+ipcMain.handle('links:handheld-app', () => shell.openExternal(handheldSourceUrl(__BUILD_COMMIT__)))
 // The window sends field texts only. The address is built in src/main/device-report.ts from a fixed base.
 ipcMain.handle('links:report-device', (_event, fields: unknown) => openDeviceForm(fields, (url) => shell.openExternal(url)))
 // Names of this computer (kept out of the report text) and the app version.

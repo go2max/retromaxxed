@@ -88,6 +88,7 @@ This app will work on people's SD cards and saves. Changes that break these rule
 4. Test anything that writes to a card on a spare card, and say which handheld and system you used.
 5. Never include games, BIOS files, passwords or personal information, in code, screenshots or issues.
 6. Only include other people's files if their licence allows it, and credit them.
+7. Every new tool that changes files arrives with tests in `test/`, and the tests run with `npm test` on a computer with no card. Tests change files only in folders made under the system's temporary folder (`test/temp-folders.test.ts` checks this).
 
 ## Using AI tools
 

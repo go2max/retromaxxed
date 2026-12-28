@@ -211,3 +211,6 @@
 .clock-routes { margin: 16px 0; }
 .clock-routes ul { margin: 8px 0 0; padding-left: 20px; }
 .clock-routes li { margin-bottom: 8px; }
+.clock-match { margin: 24px 0; padding: 16px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.clock-match p { margin: 0 0 12px; }
+.clock-match-buttons button { margin-bottom: 8px; }
