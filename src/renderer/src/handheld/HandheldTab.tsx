@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import type { HandheldStatus, ThemeBackgrounds } from '../../../core/handheld-types'
 import { plural, REMOVED_TEXT } from './text'
+import { ConsoleMenu } from './ConsoleMenu'
 import { SETTINGS_CATALOGUE, type SettingEntry } from '../../../core/handheld-catalogue'
 import type { HandheldState, Note } from './useHandheld'
 import './handheld.css'
@@ -305,7 +306,7 @@ function LastPlayed({ view }: { view: HandheldState }) {
   )
 }
 
-export function HandheldTab({ view }: { view: HandheldState }) {
+export function HandheldTab({ view, driveId }: { view: HandheldState; driveId: string }) {
   const { ensureLoaded, read } = view
   useEffect(() => {
     ensureLoaded()
@@ -334,6 +335,7 @@ export function HandheldTab({ view }: { view: HandheldState }) {
       <Volume view={view} />
       <Backgrounds view={view} status={status} />
       <Recording view={view} />
+      <ConsoleMenu driveId={driveId} />
       <EmulatorSettings view={view} />
       <div className="save-bar" role="region" aria-label="Save settings">
         <p className="save-state" aria-live="polite">

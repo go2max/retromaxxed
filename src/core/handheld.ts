@@ -13,10 +13,11 @@ import type {
   HandheldStatus,
   ThemeBackgrounds
 } from './handheld-types'
+import { allConsoles, consoleInfo, consoleName } from './consoles'
 import { checkDrive } from './safety'
-import { gamesPartitions, withGamesPartition } from './scan'
+import { gamesPartitions, scanGames, withGamesPartition } from './scan'
 import { scanThemes, themesConf, type ThemeScan } from './themes'
-import type { Drive } from './types'
+import type { ConsoleSummary, Drive } from './types'
 
 /*
  * The handheld side of the app: the helper that goes on the card's Tools menu, its settings file, and the background
@@ -95,10 +96,12 @@ export function buildApp(): string {
   if (template.split(screensMarker).length !== 2) throw new Error('The app has no single screens marker.')
   if (template.split(marker).length !== 2) throw new Error('The app has no single payload marker.')
   const tableMarker = '#@@HANDHELD_TABLE@@'
+  const foldersMarker = '#@@CONSOLE_FOLDERS@@'
   const bootText = withVersion(lf(bootSource))
   if (bootText.split(tableMarker).length !== 2) throw new Error('The boot script has no single settings table marker.')
+  if (bootText.split(foldersMarker).length !== 2) throw new Error('The boot script has no single console folders marker.')
   const blocks = [
-    ['PAYLOAD_BOOT', bootText.replace(tableMarker, () => handheldTable())],
+    ['PAYLOAD_BOOT', bootText.replace(tableMarker, () => handheldTable()).replace(foldersMarker, () => consoleFoldersTable())],
     ['PAYLOAD_GAME_START', gameStartSource],
     ['PAYLOAD_GAME_END', gameEndSource]
   ].map(([name, body]) => {
@@ -146,9 +149,11 @@ export interface ParsedFull extends ParsedSettings {
   choices: Record<string, string>
   /** Kept exactly as they are when the settings are saved. */
   kept: string[]
+  /** The console list the app wrote: null when the card has no "hidden" line, so the app has not set it. */
+  menu: ConsoleMenuLines
 }
 
-const KNOWN_KEYS = new Set(['format', 'volume', 'backgrounds', 'screensaver', 'recordGames', 'remove'])
+const KNOWN_KEYS = new Set(['format', 'volume', 'backgrounds', 'screensaver', 'recordGames', 'remove', 'hidden', 'sort'])
 const CHOICE_LINE = /^set\.([a-z][a-z0-9_]{0,39})=(.*)$/
 
 /** Reads the settings the way the helper does: line by line, nothing run. Bad values keep the default. */
@@ -163,6 +168,7 @@ export function parseFull(text: string): ParsedFull {
   let removeRequested = false
   const choices: Record<string, string> = {}
   const kept: string[] = []
+  const menu: ConsoleMenuLines = { hidden: null, sort: null }
   for (const raw of text.split('\n')) {
     const line = raw.replace(/\r$/, '')
     if (line.trim() === '' || line.startsWith('#')) continue
@@ -191,9 +197,13 @@ export function parseFull(text: string): ParsedFull {
       settings.recordGames = value === '1'
     } else if (key === 'remove' && value === '1') {
       removeRequested = true
+    } else if (key === 'hidden') {
+      menu.hidden = folderList(value)
+    } else if (key === 'sort' && (SORT_CHOICES as readonly string[]).includes(value)) {
+      menu.sort = value as SortChoice
     }
   }
-  return { settings, removeRequested, choices, kept }
+  return { settings, removeRequested, choices, kept, menu }
 }
 
 /** The settings file for these values. A removal request is kept when `removeRequested` is set. */
@@ -201,7 +211,8 @@ export function formatSettings(
   settings: HandheldSettings,
   removeRequested: boolean,
   choices: Record<string, string> = {},
-  kept: string[] = []
+  kept: string[] = [],
+  menu: ConsoleMenuLines = { hidden: null, sort: null }
 ): string {
   const lines = [
     SETTINGS_NOTE,
@@ -216,6 +227,8 @@ export function formatSettings(
     const value = choices[entry.id]
     if (value !== undefined && isChoice(entry, value)) lines.push(`set.${entry.id}=${value}`)
   }
+  if (menu.hidden !== null) lines.push(`hidden=${menu.hidden.join(';')}`)
+  if (menu.sort !== null) lines.push(`sort=${menu.sort}`)
   lines.push(...kept)
   return lines.join('\n') + '\n'
 }
@@ -477,12 +490,20 @@ async function writeCard(drive: Drive, action: (root: string) => Promise<void>):
     return { status: 'done' }
   } catch (error) {
     if (error instanceof Changed) return { status: 'changed' }
+    if (error instanceof Refused) return { status: 'failed', reason: error.reason }
     return { status: 'failed', reason: reasonOf(error) }
   }
 }
 
 /** The settings on the card are not the ones that were read. */
 class Changed extends Error {}
+
+/** A change the app will not make, with the plain reason it gives the person. */
+class Refused extends Error {
+  constructor(readonly reason: 'settings-unreadable' | 'all-hidden' | 'games-unreadable') {
+    super(reason)
+  }
+}
 
 /**
  * Copies the helper into the tools folder, and makes the settings file if there isn't one. The helper then runs once
@@ -521,7 +542,7 @@ export async function requestRemoval(drive: Drive): Promise<HandheldOutcome> {
     const parsed = current.kind === 'file' ? parseFull(current.text) : null
     if (parsed?.removeRequested) return
     const settings = parsed?.settings ?? { ...DEFAULT_SETTINGS }
-    await writeFileSafely(studio, SETTINGS, Buffer.from(formatSettings(settings, true, parsed?.choices, parsed?.kept), 'utf8'))
+    await writeFileSafely(studio, SETTINGS, Buffer.from(formatSettings(settings, true, parsed?.choices, parsed?.kept, parsed?.menu), 'utf8'))
   })
 }
 
@@ -552,7 +573,7 @@ export async function saveSettings(
     await writeFileSafely(
       studio,
       SETTINGS,
-      Buffer.from(formatSettings(valid, parsed?.removeRequested ?? false, next, parsed?.kept ?? []), 'utf8')
+      Buffer.from(formatSettings(valid, parsed?.removeRequested ?? false, next, parsed?.kept ?? [], parsed?.menu), 'utf8')
     )
   })
 }
@@ -622,4 +643,144 @@ async function writeNew(dir: string, name: string, bytes: Buffer): Promise<void>
     await unlink(temp).catch(() => {})
     throw error
   }
+}
+
+/* ---- Consoles to show or hide, and their order ---- */
+
+/** The sort orders the menu supports, as its SortSystems values. "none" is the menu's own order (an empty value). */
+export const SORT_CHOICES = ['none', 'alpha', 'manufacturer', 'hardware', 'releaseDate'] as const
+export type SortChoice = (typeof SORT_CHOICES)[number]
+/** The two lines the app keeps for the menu. null means the line is not on the card. */
+export interface ConsoleMenuLines {
+  hidden: string[] | null
+  sort: SortChoice | null
+}
+/** A console folder name as the menu uses it: lower case, no dots or slashes. */
+const FOLDER_NAME = /^[a-z0-9][a-z0-9_-]{0,39}$/
+const MAX_HIDDEN = 200
+
+export interface ConsoleMenuRow {
+  folder: string
+  name: string
+  games: number
+  /** Hidden by the list the app saved. Consoles hidden on the handheld only are not known here. */
+  hidden: boolean
+}
+
+export type ConsoleMenuStatus =
+  | {
+      status: 'ok'
+      /** Consoles that have games on the card, by name. */
+      rows: ConsoleMenuRow[]
+      /** Known consoles with no games on the card. The menu already hides these. */
+      withoutGames: string[]
+      /** Every folder the saved list hides, including ones with no games. */
+      hidden: string[]
+      /** True when the card's settings file has a console list from the app. */
+      saved: boolean
+      sort: SortChoice | null
+      version: string | null
+      notes: string[]
+    }
+  | { status: 'failed'; reason: 'not-supported' | 'games-unreadable' }
+
+/** Folder names from a settings value: known consoles only, each once, in order. Anything else is dropped. */
+function folderList(value: string): string[] {
+  const names = new Set<string>()
+  for (const part of value.split(';')) {
+    if (FOLDER_NAME.test(part) && consoleInfo(part)) names.add(part)
+  }
+  return [...names].sort()
+}
+
+/** The folder names from a window's list, or null when any is not a known console or the list is too long. */
+function validHidden(value: unknown): string[] | null {
+  if (!Array.isArray(value) || value.length > MAX_HIDDEN) return null
+  for (const name of value) {
+    if (typeof name !== 'string' || !FOLDER_NAME.test(name) || !consoleInfo(name)) return null
+  }
+  return folderList((value as string[]).join(';'))
+}
+
+/** The console list and sort order the card has, with the game count of every console on it. Only reads. */
+export async function readConsoleMenu(drive: Drive): Promise<ConsoleMenuStatus> {
+  try {
+    const card = await cardFor(drive)
+    if (!card.ok) return { status: 'failed', reason: 'not-supported' }
+    const notes: string[] = []
+    const settingsFile = await readFileSafely(`${card.root}/${FOLDER}/${SETTINGS}`, MAX_SETTINGS_BYTES)
+    let menu: ConsoleMenuLines = { hidden: null, sort: null }
+    let version: string | null = null
+    if (settingsFile.kind === 'file') {
+      menu = parseFull(settingsFile.text).menu
+      version = settingsFile.version
+    } else if (settingsFile.kind === 'big') {
+      notes.push('The settings file is too big to be ours, so the console list cannot be read from it.')
+    } else {
+      notes.push('The handheld app is not on this card yet. Add it above, then save this list.')
+    }
+    // A count that fails must not look like "no games": the screen says it couldn't be read instead.
+    let summaries: ConsoleSummary[]
+    try {
+      summaries = await scanGames(card.root)
+    } catch {
+      return { status: 'failed', reason: 'games-unreadable' }
+    }
+    const hidden = new Set(menu.hidden ?? [])
+    const rows: ConsoleMenuRow[] = summaries.map((s) => ({ folder: s.folder, name: consoleName(s.folder), games: s.games, hidden: hidden.has(s.folder) }))
+    rows.sort((a, b) => a.name.localeCompare(b.name))
+    const counted = new Set(summaries.map((s) => s.folder))
+    const withoutGames = allConsoles().map((c) => c.folder).filter((f) => !counted.has(f))
+    return {
+      status: 'ok',
+      rows,
+      withoutGames,
+      hidden: menu.hidden ?? [],
+      saved: menu.hidden !== null || menu.sort !== null,
+      sort: menu.sort,
+      version,
+      notes
+    }
+  } catch {
+    return { status: 'failed', reason: 'not-supported' }
+  }
+}
+
+/**
+ * Saves which consoles the menu hides and its sort order. `hidden` is the full list of folders to hide; `version` is
+ * the one from the last read. `withGames` is the list of consoles that have games, from readConsoleMenu, counted
+ * before the card is locked; null when that count failed. Refuses, and changes nothing, when the settings can't be
+ * read, when the count is missing, or when no console with games would be left showing. Other settings lines are kept.
+ */
+export async function saveConsoleMenu(drive: Drive, hidden: unknown, sort: unknown, version: unknown, withGames: unknown): Promise<HandheldOutcome> {
+  const list = validHidden(hidden)
+  if (list === null || typeof sort !== 'string' || !(SORT_CHOICES as readonly string[]).includes(sort)) {
+    return { status: 'failed', reason: 'invalid' }
+  }
+  if (version !== null && (typeof version !== 'string' || !SHA256.test(version))) return { status: 'failed', reason: 'invalid' }
+  if (withGames !== null && validHidden(withGames) === null) return { status: 'failed', reason: 'invalid' }
+  return writeCard(drive, async (root) => {
+    const studio = `${root}/${FOLDER}`
+    const settingsPath = `${studio}/${SETTINGS}`
+    if ((await kindOf(studio)) !== 'folder') throw new Refused('settings-unreadable')
+    const current = await readFileSafely(settingsPath, MAX_SETTINGS_BYTES)
+    if (current.kind !== 'file') throw new Refused('settings-unreadable')
+    if (current.version !== version) throw new Changed()
+    // The menu hides consoles with no games, so only consoles with games count as "showing". The boot script checks too.
+    if (withGames === null) throw new Refused('games-unreadable')
+    const hiddenNow = new Set(list)
+    if (!(validHidden(withGames) as string[]).some((folder) => !hiddenNow.has(folder))) throw new Refused('all-hidden')
+    const parsed = parseFull(current.text)
+    await writeFileSafely(
+      studio,
+      SETTINGS,
+      Buffer.from(formatSettings(parsed.settings, parsed.removeRequested, parsed.choices, parsed.kept, { hidden: list, sort: sort as SortChoice }), 'utf8')
+    )
+  })
+}
+
+/** The folder list for the boot script: every known console folder, space-separated, in one line. */
+export function consoleFoldersTable(): string {
+  const folders = allConsoles().map((c) => c.folder).filter((f) => FOLDER_NAME.test(f))
+  return `CONSOLE_FOLDERS=' ${folders.join(' ')} '`
 }

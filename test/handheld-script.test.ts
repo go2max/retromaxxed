@@ -776,3 +776,108 @@ d('start-up helper scripts', () => {
     expect(read('roms/rk3326-studio/settings.conf')).toContain('volume=30')
   })
 })
+
+// The console list: the menu's hidden list and sort order, written before EmulationStation starts.
+d('console list in the start-up script', () => {
+  const es = 'home/ark/.emulationstation/es_settings.cfg'
+  const esLists = '<?xml version="1.0"?>\n<string name="HiddenSystems" value="gba;mystery-box;wolf" />\n' +
+    '<string name="SortSystems" value="manufacturer" />\n<string name="ThemeSet" value="es-theme-test" />\n'
+
+  function esValue(name: string): string | undefined {
+    return new RegExp(`name="${name}" value="([^"]*)"`).exec(read(es))?.[1]
+  }
+
+  // A console folder with one game in it. An empty folder has no games, so the menu would not show it anyway.
+  function folders(...names: string[]): void {
+    for (const name of names) {
+      mkdirSync(join(fs, 'roms', name), { recursive: true })
+      writeFileSync(join(fs, 'roms', name, 'Game.bin'), 'game')
+    }
+  }
+
+  beforeEach(() => {
+    base = mkdtempSync(join(tmpdir(), 'rk3326-consoles-'))
+    fs = join(base, 'fs')
+    bin = join(base, 'bin')
+    log = join(base, 'calls.log')
+    mkdirSync(fs, { recursive: true })
+    mkdirSync(bin, { recursive: true })
+    writeFileSync(join(bin, 'dialog'), FAKE_DIALOG)
+    chmodSync(join(bin, 'dialog'), 0o755)
+    writeFakeInput()
+    for (const name of ['systemctl', 'amixer', 'aplay']) {
+      writeFileSync(join(bin, name), FAKE_BIN)
+      chmodSync(join(bin, name), 0o755)
+    }
+    for (const name of ['cp', 'date']) {
+      writeFileSync(join(bin, name), shim(realCommand(name)))
+      chmodSync(join(bin, name), 0o755)
+    }
+    mkdirSync(join(fs, 'roms', 'tools'), { recursive: true })
+    baseCard()
+    put(es, esLists)
+  })
+
+  afterEach(() => {
+    for (let i = 0; i < 50; i++) {
+      spawnSync('pkill', ['-KILL', '-f', base])
+      if (spawnSync('pgrep', ['-f', base]).status !== 0) break
+    }
+    rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  })
+
+  it('sets the hidden list and sort order, keeps a name the app does not know, and undo gives the file back exactly', async () => {
+    folders('snes', 'gba', 'alg', 'wolf')
+    await installed('hidden=alg;wolf\nsort=alpha\n')
+    const original = readFileSync(join(fs, es), 'utf8')
+    expect(boot('before').status).toBe(0)
+    // The unknown name stays first, then the app's known names in order. gba is shown again.
+    expect(esValue('HiddenSystems')).toBe('mystery-box;alg;wolf')
+    expect(esValue('SortSystems')).toBe('alpha')
+    expect(read(es)).toContain('<string name="ThemeSet" value="es-theme-test" />')
+    expect(boot('undo').status).toBe(0)
+    expect(readFileSync(join(fs, es), 'utf8')).toBe(original)
+  })
+
+  it('sort "none" writes an empty sort value, the menu\'s own order', async () => {
+    folders('snes', 'gba')
+    await installed('sort=none\n')
+    expect(boot('before').status).toBe(0)
+    expect(esValue('SortSystems')).toBe('')
+  })
+
+  it('a missing HiddenSystems key is not added; a note says why', async () => {
+    folders('snes', 'gba')
+    put(es, '<?xml version="1.0"?>\n<string name="ThemeSet" value="es-theme-test" />\n')
+    await installed('hidden=snes\n')
+    const before = read(es)
+    expect(boot('before').status).toBe(0)
+    expect(read(es)).toBe(before)
+    expect(read('roms/rk3326-studio/handheld-changes.txt')).toContain('HiddenSystems is not in es_settings.cfg, so it was not added')
+  })
+
+  it('refuses to hide every console on the card, and says so', async () => {
+    folders('snes', 'gba')
+    await installed('hidden=gba;snes\n')
+    const before = read(es)
+    expect(boot('before').status).toBe(0)
+    expect(read(es)).toBe(before)
+    expect(read('roms/rk3326-studio/handheld-changes.txt')).toContain('every console with games on the card would be hidden')
+  })
+
+  it('ignores a hidden list with names that are not plain folder names', async () => {
+    folders('snes', 'gba')
+    await installed('hidden=../x;Bad;snes\n')
+    const before = read(es)
+    expect(boot('before').status).toBe(0)
+    expect(read(es)).toBe(before)
+  })
+
+  it('leaves the list alone when there is no console folder on the card', async () => {
+    await installed('hidden=snes\n')
+    const before = read(es)
+    expect(boot('before').status).toBe(0)
+    expect(read(es)).toBe(before)
+    expect(read('roms/rk3326-studio/handheld-changes.txt')).toContain('no console with games was found')
+  })
+})

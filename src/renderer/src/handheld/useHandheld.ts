@@ -36,7 +36,10 @@ const PICTURE_MESSAGES: Record<Extract<PictureOutcome, { status: 'failed' }>['re
   'card-removed': REMOVED_TEXT,
   'not-supported': "This card can't take pictures from this app.",
   invalid: FAILED_TEXT,
-  other: FAILED_TEXT
+  other: FAILED_TEXT,
+  'settings-unreadable': FAILED_TEXT,
+  'all-hidden': FAILED_TEXT,
+  'games-unreadable': FAILED_TEXT
 }
 
 function sameSettings(a: HandheldSettings, b: HandheldSettings): boolean {
