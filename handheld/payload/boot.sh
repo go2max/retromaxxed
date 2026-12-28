@@ -198,7 +198,8 @@ is_system_file() {
 is_system_dir() {
   case "$1" in
     "$FS/home/ark/.emulationstation"|"$FS/home/ark/.emulationstation/scripts"|\
-    "$FS/home/ark/.emulationstation/scripts/game-start"|"$FS/home/ark/.emulationstation/scripts/game-end") ;;
+    "$FS/home/ark/.emulationstation/scripts/game-start"|"$FS/home/ark/.emulationstation/scripts/game-end"|\
+    "$FS/home/ark/.emulationstation/collections") ;;
     *) return 1 ;;
   esac
   [ ! -L "$1" ]
@@ -228,6 +229,17 @@ allowed_entry() { # kind group a b c d
       ;;
     added) is_system_file "$a" || return 1 ;;
     mkdir) is_system_dir "$a" || return 1 ;;
+    cfile)
+      case "$a" in "$ES_COLLECTIONS"/custom-*.cfg) ;; *) return 1 ;; esac
+      case "${a#"$ES_COLLECTIONS"/custom-}" in */*) return 1 ;; esac
+      case "$b" in ''|*[!0-9a-f]*) return 1 ;; esac
+      [ ! -L "$a" ] || return 1
+      ;;
+    clist)
+      [ "$a" = "$ES_SETTINGS" ] || return 1
+      case "$b" in ''|*,*) return 1 ;; esac
+      case "$c" in created|existed) ;; *) return 1 ;; esac
+      ;;
     key)
       is_key_file "$a" || return 1
       case "$b" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac
@@ -297,6 +309,23 @@ undo_entry() { # kind group a b c d
           ;;
       esac
       swap_key "$a" "$b" "$c" "$d" || return 1
+      ;;
+    cfile)
+      # A collection file goes only while it still has the bytes this app wrote. A changed one is kept, and the record ends.
+      if [ -f "$a" ] && [ ! -L "$a" ]; then
+        if [ "$(collection_hash "$a")" = "$b" ]; then
+          rm -f -- "$a" || return 1
+        else
+          say "kept a collection file that was changed on the handheld"
+        fi
+      fi
+      ;;
+    clist)
+      if [ -f "$a" ] && custom_list_has "$b"; then
+        es_file_ok "$a" || return 1
+        if [ "$c" = created ]; then edit_custom_list remove "$b" drop || return 1
+        else edit_custom_list remove "$b" keep || return 1; fi
+      fi
       ;;
     service)
       if [ "$b" = enabled ]; then
@@ -785,6 +814,333 @@ apply_record() {
   done
 }
 
+# ---- Collections: the lists the app wrote, shown in the menu as custom collections ----
+# The app writes one list per collection in rk3326-studio/collections/<name>.list: "format=1", "name=<name>", an
+# optional "tag=" line, then card-relative paths (snes/Game.sfc). This writes the menu's own file, custom-<name>.cfg,
+# in the menu's collections folder, one full handheld path per line (/roms/... or /roms2/...), and adds the name to
+# CollectionSystemsCustom in es_settings.cfg. Only what this code made is ever changed: each file and each name is in
+# the journal, with the hash of the file as written. The menu's format: EmulationStation-fcamod, CollectionSystemManager.cpp.
+COLLECTIONS_CARD="$CARD/collections"
+COLLECTION_NOTES="$CARD/collections-notes.txt"
+ES_COLLECTIONS="$FS/home/ark/.emulationstation/collections"
+COLLECTION_MAX_LISTS=50
+COLLECTION_MAX_BYTES=524288
+COLLECTION_MAX_GAMES=5000
+# Names the menu uses for its own collections. A list may not take one of them, ignoring capitals.
+COLLECTION_RESERVED=(all recent favorites 2players 4players neverplayed arcade collections zcps1 zcps2 zcps3 zcave
+  zneogeo zsega zirem zmidway zcapcom ztecmo zsnk znamco ztaito zkonami zjaleco zatari znintendo zsammy zacclaim
+  zpsiko zkaneko zcoleco zatlus zbanpresto)
+COLLECTION_NOTE_LINES=()
+LIST_NAME=""
+LIST_RELS=()
+GAME_PATH=""
+
+# A name the menu accepts: short, no path parts, no commas (its list is comma-separated), no control characters, and
+# not one of the menu's own names. The app checks the same things; the card's copy is checked again here.
+collection_name_ok() {
+  local n="$1" low r
+  [ -n "$n" ] && [ "${#n}" -le 160 ] || return 1
+  case "$n" in .*|*/*|*,*|*..*|*'"'*|*'<'*|*'>'*) return 1 ;; esac
+  printf '%s' "$n" | LC_ALL=C grep -q '[[:cntrl:]]' && return 1
+  low=${n,,}
+  for r in "${COLLECTION_RESERVED[@]}"; do [ "$low" = "$r" ] && return 1; done
+  return 0
+}
+
+# The SHA-256 of a plain file, as text. Prints nothing when the file is not there or sha256sum is missing.
+collection_hash() {
+  [ -f "$1" ] && [ ! -L "$1" ] || return 1
+  sha256sum -- "$1" 2>/dev/null | awk 'NR == 1 { print $1 }'
+}
+
+# Reads a list the app wrote into LIST_NAME and LIST_RELS. Returns 1 when it is damaged, has no format line, or is too big.
+read_collection_list() { # file
+  local f="$1" line n=0 format=0
+  LIST_NAME=""
+  LIST_RELS=()
+  [ -f "$f" ] && [ ! -L "$f" ] || return 1
+  [ "$(wc -c < "$f" | tr -d ' ')" -le "$COLLECTION_MAX_BYTES" ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    case "$line" in
+      ''|'#'*) ;;
+      format=*) [ "$line" = format=1 ] || return 1; format=1 ;;
+      name=*) [ -z "$LIST_NAME" ] && LIST_NAME=${line#name=} ;;
+      tag=*) ;;
+      *) n=$((n + 1)); [ "$n" -le "$COLLECTION_MAX_GAMES" ] || return 1; LIST_RELS+=("$line") ;;
+    esac
+  done < "$f"
+  [ "$format" = 1 ] && [ -n "$LIST_NAME" ]
+}
+
+# Sets GAME_PATH to the device path of a card-relative game path: the home folder first, then the other games folder.
+# Returns 1 when the game is on neither, or the path is not a plain one. Only plain files in plain console folders count.
+collection_game_path() { # rel other
+  local rel="$1" other="$2" root base top
+  GAME_PATH=""
+  case "$rel" in ''|/*|*\\*|*:*|*$'\r'*) return 1 ;; esac
+  case "/$rel/" in */../*|*/./*|*//*) return 1 ;; esac
+  case "$rel" in */*) ;; *) return 1 ;; esac
+  top=${rel%%/*}
+  for root in "$HOME_NAME" "$other"; do
+    [ -n "$root" ] || continue
+    base="$FS/$root"
+    [ -d "$base/$top" ] && [ ! -L "$base/$top" ] || continue
+    if [ -f "$base/$rel" ] && [ ! -L "$base/$rel" ]; then
+      GAME_PATH="/$root/$rel"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Adds the name to CollectionSystemsCustom ("add") or takes it out ("remove"). Only that one item of the comma list
+# changes; the other names keep their order and text. With "drop", a line that becomes empty is removed (used only
+# when this code wrote the line). The file is swapped in whole, keeping its owner and permissions.
+edit_custom_list() { # add|remove name drop|keep
+  local tmp="$ES_SETTINGS.rk3326-tmp"
+  cp -p -- "$ES_SETTINGS" "$tmp" || return 1
+  CL_MODE="$1" CL_NAME="$2" CL_DROP="$3" awk '
+    BEGIN { mode = ENVIRON["CL_MODE"]; name = ENVIRON["CL_NAME"]; drop = (ENVIRON["CL_DROP"] == "drop"); done = 0 }
+    {
+      if (done || index($0, "name=\"CollectionSystemsCustom\"") == 0) { print; next }
+      done = 1
+      s = index($0, "value=\"")
+      if (s == 0) { print; next }
+      pre = substr($0, 1, s + 6)
+      rest = substr($0, s + 7)
+      e = index(rest, "\"")
+      if (e == 0) { print; next }
+      val = substr(rest, 1, e - 1)
+      post = substr(rest, e)
+      n = split(val, items, ",")
+      if (n == 1 && items[1] == "") n = 0
+      found = 0; kept = 0; out = ""
+      for (i = 1; i <= n; i++) {
+        if (items[i] == name) { found = 1; continue }
+        out = (kept ? out "," : "") items[i]
+        kept++
+      }
+      if (mode == "add") {
+        if (found) { print; next }
+        print pre (n == 0 ? name : val "," name) post
+        next
+      }
+      if (!found) { print; next }
+      if (out == "" && drop) next
+      print pre out post
+    }
+    END {
+      if (!done && mode == "add") print "<string name=\"CollectionSystemsCustom\" value=\"" name "\" />"
+    }' "$ES_SETTINGS" > "$tmp" && flush "$tmp" && mv -f -- "$tmp" "$ES_SETTINGS" || { rm -f -- "$tmp"; return 1; }
+}
+
+# True when CollectionSystemsCustom lists the name. Exit status only; a missing or unreadable file is "no".
+custom_list_has() { # name
+  [ -f "$ES_SETTINGS" ] || return 1
+  CL_NAME="$1" awk '
+    BEGIN { found = 0; done = 0 }
+    !done && index($0, "name=\"CollectionSystemsCustom\"") > 0 {
+      done = 1
+      s = index($0, "value=\""); if (s == 0) next
+      rest = substr($0, s + 7); e = index(rest, "\""); if (e == 0) next
+      n = split(substr(rest, 1, e - 1), items, ",")
+      for (i = 1; i <= n; i++) if (items[i] == ENVIRON["CL_NAME"]) found = 1
+    }
+    END { exit (found ? 0 : 1) }' "$ES_SETTINGS"
+}
+
+# Whether the menu's settings file already has a CollectionSystemsCustom line (exit status only).
+custom_list_line_exists() {
+  [ -f "$ES_SETTINGS" ] && grep -q 'name="CollectionSystemsCustom"' "$ES_SETTINGS"
+}
+
+# Removes journal lines: kind, then the path ($3) and, when given, the second field ($4). Only the journal changes.
+journal_drop() { # kind path [second]
+  local tmp="$MANIFEST.tmp"
+  [ -r "$MANIFEST" ] || return 0
+  JK="$1" JA="$2" JB="${3:-}" awk -F'\t' '
+    BEGIN { OFS = "\t" }
+    !($1 == ENVIRON["JK"] && $2 == "collections" && $3 == ENVIRON["JA"] && (ENVIRON["JB"] == "" || $4 == ENVIRON["JB"])) { print }
+  ' "$MANIFEST" > "$tmp" && mv -f -- "$tmp" "$MANIFEST" || rm -f -- "$tmp"
+}
+
+# The journal's hash for a collection file we made, or nothing.
+journal_cfile_hash() { # cfg
+  [ -r "$MANIFEST" ] || return 0
+  JA="$1" awk -F'\t' '$1 == "cfile" && $2 == "collections" && $3 == ENVIRON["JA"] { h = $4 } END { if (h != "") print h }' "$MANIFEST"
+}
+
+# The journal's "created" or "existed" for the name, or nothing when this code never listed it.
+journal_clist_mode() { # name
+  [ -r "$MANIFEST" ] || return 0
+  JB="$1" awk -F'\t' '$1 == "clist" && $2 == "collections" && $4 == ENVIRON["JB"] { m = $5 } END { if (m != "") print m }' "$MANIFEST"
+}
+
+# Writes one collection file as text: a temporary name, a sync, then a rename over the file.
+write_collection_file() { # tmp cfg text
+  { printf '%s' "$3" > "$1" && flush "$1" && chown --reference="$ES_SETTINGS" -- "$1" 2>/dev/null; } || { rm -f -- "$1"; return 1; }
+  mv -f -- "$1" "$2" || { rm -f -- "$1"; return 1; }
+}
+
+# Takes a collection we made out of the menu, because its list is gone from the card. A file the owner has changed is
+# kept, and the journal stops tracking it. Only the name in the menu's list is taken out.
+retire_collection() { # cfg hash
+  local cfg="$1" hash="$2" name mode=keep owned=0
+  name=${cfg##*/custom-}
+  name=${name%.cfg}
+  if [ -f "$cfg" ] && [ ! -L "$cfg" ]; then
+    if [ "$(collection_hash "$cfg")" = "$hash" ]; then
+      rm -f -- "$cfg" || return 1
+      owned=1
+    else
+      COLLECTION_NOTE_LINES+=("$name: the file was changed on the handheld, so it is kept as it is.")
+    fi
+  elif [ -e "$cfg" ] || [ -L "$cfg" ]; then
+    COLLECTION_NOTE_LINES+=("$name: the file is not a plain file, so it is kept as it is.")
+  else
+    owned=1
+  fi
+  # The name leaves the menu's list only when the file was ours (or is already gone). Otherwise the owner's file stays enabled.
+  if [ "$owned" = 1 ] && custom_list_has "$name"; then
+    [ "$(journal_clist_mode "$name")" = created ] && mode=drop
+    edit_custom_list remove "$name" "$mode" || return 1
+  fi
+  journal_drop clist "$ES_SETTINGS" "$name"
+  journal_drop cfile "$cfg"
+  return 0
+}
+
+# Makes the collections the app asked for, and takes away the ones it no longer asks for. Runs at every start, changes
+# only what is different, and writes its notes to a file only when they change. Nothing here waits.
+apply_collections() {
+  local f base name lower rel text left count=0 cfg tmp hash_old hash_new line kind group a b c d
+  local -A want=() text_of=() left_of=() seen=()
+  local -a old=() wanted_names=()
+  local other=""
+  COLLECTION_NOTE_LINES=()
+  command -v sha256sum >/dev/null 2>&1 || return 0
+
+  # 1. What the app asked for. Reading only; nothing is changed yet.
+  if [ -d "$COLLECTIONS_CARD" ] && [ ! -L "$COLLECTIONS_CARD" ]; then
+    other=$(other_games_root) || other=""
+    for f in "$COLLECTIONS_CARD"/*.list; do
+      [ -f "$f" ] && [ ! -L "$f" ] || continue
+      count=$((count + 1))
+      if [ "$count" -gt "$COLLECTION_MAX_LISTS" ]; then
+        COLLECTION_NOTE_LINES+=("More than $COLLECTION_MAX_LISTS lists: the rest were skipped.")
+        break
+      fi
+      base=$(basename -- "$f" .list)
+      if ! read_collection_list "$f"; then
+        COLLECTION_NOTE_LINES+=("A list file could not be read (damaged or too big), so it was skipped.")
+        continue
+      fi
+      name=$LIST_NAME
+      if [ "$name" != "$base" ] || ! collection_name_ok "$name"; then
+        COLLECTION_NOTE_LINES+=("A list whose name the handheld does not accept was skipped.")
+        continue
+      fi
+      lower=${name,,}
+      if [ -n "${seen[$lower]:-}" ]; then
+        COLLECTION_NOTE_LINES+=("$name: another list has the same name ignoring capitals, so this one was skipped.")
+        continue
+      fi
+      seen[$lower]=1
+      text=""; left=0
+      for rel in "${LIST_RELS[@]}"; do
+        if collection_game_path "$rel" "$other"; then text+="$GAME_PATH"$'\n'; else left=$((left + 1)); fi
+      done
+      want[$name]=1
+      text_of[$name]=$text
+      left_of[$name]=$left
+    done
+  fi
+
+  # The menu's settings and the journal decide what may be touched.
+  mapfile -t old < <(awk -F'\t' '$1 == "cfile" && $2 == "collections" { print $3 "\t" $4 }' "$MANIFEST" 2>/dev/null)
+  if [ "${#want[@]}" -eq 0 ] && [ "${#old[@]}" -eq 0 ]; then
+    write_collection_notes
+    return 0
+  fi
+  if ! es_file_ok "$ES_SETTINGS"; then
+    COLLECTION_NOTE_LINES+=("The menu's settings file can't be read, so no collection was changed.")
+    write_collection_notes
+    return 0
+  fi
+
+  # 2. Takes away collections whose list is gone (archived or removed on the card).
+  for line in "${old[@]}"; do
+    a=${line%%$'\t'*}
+    b=${line#*$'\t'}
+    name=${a##*/custom-}
+    name=${name%.cfg}
+    [ -n "${want[$name]:-}" ] && continue
+    retire_collection "$a" "$b" || COLLECTION_NOTE_LINES+=("$name: could not be taken off the handheld; it will be tried again at the next start.")
+  done
+
+  # 3. Writes or updates the collections the app asked for, in name order. The journal is written before the file, so
+  # a file that is written is always on the record; if the write fails, the record goes back to what it was.
+  wanted_names=()
+  if [ "${#want[@]}" -gt 0 ]; then mapfile -t wanted_names < <(printf '%s\n' "${!want[@]}" | LC_ALL=C sort); fi
+  if [ "${#wanted_names[@]}" -gt 0 ] && [ ! -d "$ES_COLLECTIONS" ]; then
+    journal mkdir collections "$ES_COLLECTIONS" || return 0
+    mkdir -p -- "$ES_COLLECTIONS" || return 0
+  fi
+  for name in "${wanted_names[@]}"; do
+    cfg="$ES_COLLECTIONS/custom-$name.cfg"
+    tmp="$ES_COLLECTIONS/.custom-$name.rk3326-tmp"
+    hash_old=$(journal_cfile_hash "$cfg")
+    hash_new=$(printf '%s' "${text_of[$name]}" | sha256sum | awk 'NR == 1 { print $1 }')
+    if [ -n "$hash_old" ]; then
+      if [ -f "$cfg" ] && [ ! -L "$cfg" ] && [ "$(collection_hash "$cfg")" != "$hash_old" ]; then
+        COLLECTION_NOTE_LINES+=("$name: the file was changed on the handheld, so it is kept as it is.")
+        continue
+      fi
+    elif [ -e "$cfg" ] || [ -L "$cfg" ]; then
+      COLLECTION_NOTE_LINES+=("$name: a collection with this name already exists and was not made here, so this list was skipped.")
+      continue
+    fi
+    if [ "$hash_new" != "$hash_old" ] || [ ! -f "$cfg" ]; then
+      [ -n "$hash_old" ] && journal_drop cfile "$cfg"
+      journal cfile collections "$cfg" "$hash_new"
+      if ! write_collection_file "$tmp" "$cfg" "${text_of[$name]}"; then
+        journal_drop cfile "$cfg"
+        [ -n "$hash_old" ] && journal cfile collections "$cfg" "$hash_old"
+        COLLECTION_NOTE_LINES+=("$name: could not be written, so it was not changed.")
+        continue
+      fi
+    fi
+    if [ -z "$hash_old" ] && ! custom_list_has "$name"; then
+      if custom_list_line_exists; then c=existed; else c=created; fi
+      journal clist collections "$ES_SETTINGS" "$name" "$c"
+      edit_custom_list add "$name" keep || COLLECTION_NOTE_LINES+=("$name: could not be turned on in the menu's settings.")
+    fi
+  done
+
+  # 4. Notes, in name order. Left-out games are counted, never named.
+  for name in "${wanted_names[@]}"; do
+    left=${left_of[$name]}
+    [ "$left" -gt 0 ] && COLLECTION_NOTE_LINES+=("$name: $left game(s) are not on the card, so they are left out.")
+    [ -n "${text_of[$name]}" ] || COLLECTION_NOTE_LINES+=("$name: none of its games are on the card, so the menu shows nothing for it.")
+  done
+  write_collection_notes
+  return 0
+}
+
+# Writes the notes for the card, only when they differ from the file already there.
+write_collection_notes() {
+  local tmp="$CARD/.collections-notes.tmp" n
+  if [ "${#COLLECTION_NOTE_LINES[@]}" -eq 0 ]; then
+    [ -f "$COLLECTION_NOTES" ] && [ ! -L "$COLLECTION_NOTES" ] && rm -f -- "$COLLECTION_NOTES"
+    return 0
+  fi
+  mkdir -p -- "$CARD" 2>/dev/null || return 0
+  { for n in "${COLLECTION_NOTE_LINES[@]}"; do printf '%s\n' "$n"; done; } > "$tmp" || { rm -f -- "$tmp"; return 0; }
+  if [ -f "$COLLECTION_NOTES" ] && cmp -s -- "$tmp" "$COLLECTION_NOTES"; then rm -f -- "$tmp"; return 0; fi
+  mv -f -- "$tmp" "$COLLECTION_NOTES" || rm -f -- "$tmp"
+}
+
 # ---- Status for the app ----
 
 write_status() { # theme
@@ -1027,6 +1383,7 @@ before_stage() {
     restore_matching retroarch
   fi
 
+  apply_collections
   write_status "$theme"
   [ "$clear_pending" = 1 ] && run_clear
   return 0
