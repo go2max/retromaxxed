@@ -14,7 +14,7 @@ Checks and completes the GitHub forms for bug reports, device reports (DTB), and
 ## Decisions and why
 - The DTB hash field keeps its existing ID, `dtb_sha256`. Changing it would break any pre-filled link, and #92 can use it from the start.
 - The forms already had required fields, "I don't know" choices, and `config.yml` with blank issues off. These were left as they were.
-- The PR checks are plain checkboxes. GitHub cannot test titles or work-log notes; a maintainer still reads them.
+- The PR checks are plain checkboxes. The title is also checked by `.github/workflows/pr-title.yml`. Nothing checks the work-log note, so a maintainer looks for it.
 
 ## Not done or not tested
 - Not checked on GitHub's "New issue" page. That needs a push and a look in the browser. Check it after merge.
