@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { ApplyOutcome } from '../../../../core/types'
 import { fileCount, formatSize } from '../../format'
 import type { ToolScreen, ToolScreenProps } from '../index'
@@ -129,6 +129,7 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
           <button type="button" className="primary" onClick={lookAgain}>
             Look for Mac leftover files
           </button>
+          <CleanChoiceSetting />
         </>
       )}
 
@@ -311,6 +312,42 @@ function FileGroups({ files }: { files: FileItem[] }) {
       </ul>
       {groups.length > LIST_LIMIT && <p className="muted small">and {(groups.length - LIST_LIMIT).toLocaleString()} more folders</p>}
     </>
+  )
+}
+
+const CHOICE_TEXT: Record<'ask' | 'always' | 'never', string> = {
+  ask: 'Ask me first',
+  always: 'Clear them every time',
+  never: 'Never clear them'
+}
+
+/** The choice for clearing these files when a card is ejected. Kept on this computer. */
+function CleanChoiceSetting() {
+  const [choice, setChoice] = useState<'ask' | 'always' | 'never' | null>(null)
+  useEffect(() => {
+    let live = true
+    window.studio
+      .cleanupChoice()
+      .then((value) => live && setChoice(value))
+      .catch(() => live && setChoice('ask'))
+    return () => {
+      live = false
+    }
+  }, [])
+  const pick = async (next: 'ask' | 'always' | 'never') => {
+    if (await window.studio.setCleanupChoice(next)) setChoice(next)
+  }
+  return (
+    <section className="clean-choice" aria-label="Clearing Mac leftover files">
+      <p className="muted small">Clear these files from a card each time it is used or ejected?</p>
+      <div className="inline-actions">
+        {(['ask', 'always', 'never'] as const).map((value) => (
+          <button key={value} type="button" className="outline" aria-pressed={choice === value} onClick={() => void pick(value)}>
+            {CHOICE_TEXT[value]}
+          </button>
+        ))}
+      </div>
+    </section>
   )
 }
 
