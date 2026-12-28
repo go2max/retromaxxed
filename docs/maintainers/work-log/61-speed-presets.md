@@ -13,7 +13,7 @@
 - A preset only uses the existing settings in `data/handheld-settings.json`. Nothing new is written to the card, so `boot.sh` is unchanged.
 - Sources are the projects' own default values and help text in their source code, and dArkOS's shipped default files. The PPSSPP settings web page would not open here, so it is not cited.
 - RetroArch settings (rewind, run-ahead, screen effects) are not in the presets. I did not open a RetroArch source or doc that states their cost, so I left them out.
-- "Smoother games" changes only two choices, both with small losses. "Fastest" lists what looks worse on each choice.
+- "Smoother games" changes only two PSP choices, both with small losses. Dreamcast is left out: dArkOS already skips the most frames, so "Normal" would be slower. Sources are in the data file, not on the screen: the window can't open web pages. "Fastest" lists what looks worse on each choice.
 - No frame rates are promised. The screen says the presets are not measured on a handheld yet.
 
 **Core per console (issue part 2): not built.**

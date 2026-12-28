@@ -52,12 +52,7 @@ function PresetPreview({
                 </span>
               </span>
             </label>
-            <p className="muted small preset-reason">
-              {row.value.reason}{' '}
-              <a href={row.value.source.url} target="_blank" rel="noreferrer">
-                Source: {row.value.source.label}
-              </a>
-            </p>
+            <p className="muted small preset-reason">{row.value.reason}</p>
           </li>
         ))}
       </ul>

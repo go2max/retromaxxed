@@ -5,7 +5,7 @@
     {
       "id": "smoother",
       "name": "Smoother games",
-      "summary": "Makes slow games run a little faster with the smallest loss in picture. Most of the picture stays as it is.",
+      "summary": "Makes slow PSP games run a little faster with the smallest loss in picture.",
       "values": [
         {
           "setting": "psp_skip_buffer",
@@ -14,10 +14,10 @@
           "source": { "label": "PPSSPP Core/Config.cpp (default off, line 993)", "url": "https://github.com/hrydgard/ppsspp/blob/master/Core/Config.cpp" }
         },
         {
-          "setting": "dc_auto_skip",
+          "setting": "psp_resolution",
           "value": "1",
-          "reason": "Skips fewer frames than Maximum. The dArkOS default file for Flycast ships with Maximum. Normal skips a little, and only when a game is slow.",
-          "source": { "label": "dArkOS flycast/config/emu.cfg (pvr.AutoSkipFrame = 2)", "url": "https://github.com/christianhaitian/dArkOS/blob/master/flycast/config/emu.cfg" }
+          "reason": "Draws the game at its own size, which suits a small screen. Larger sizes look sharper but need a faster chip.",
+          "source": { "label": "PPSSPP Core/Config.cpp (DefaultInternalResolution, 1x outside the large-screen platforms)", "url": "https://github.com/hrydgard/ppsspp/blob/master/Core/Config.cpp" }
         }
       ]
     },
