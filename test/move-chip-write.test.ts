@@ -1,4 +1,5 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -84,18 +85,25 @@ async function writeStateWithChipFiles(files: [string, Buffer][]) {
     board: null,
     report: { driveId: 'old-card' } as unknown as CardReport
   }
+  // A real file: the write step reads it again and refuses one that isn't the file that was checked.
+  const imagePath = join(folder, 'image.img')
+  const imageBytes = Buffer.alloc(4096, 7)
+  await writeFile(imagePath, imageBytes)
   const image: ImageRecord = {
-    path: join(folder, 'image.img'),
-    original: join(folder, 'image.img'),
+    path: imagePath,
+    original: imagePath,
     name: 'image.img',
-    size: 3 * 1024 * 1024,
-    sha256: 'a'.repeat(64),
+    size: imageBytes.length,
+    mtimeMs: (await stat(imagePath)).mtimeMs,
+    sha256: createHash('sha256').update(imageBytes).digest('hex'),
     sha1: 'b'.repeat(40),
     partitions: [],
     practice: false
   }
   const state = newMoveState(false, oldCard, NOW)
   state.image = image
+  // The person has said they go on without a published hash. The hash rules have their own tests.
+  state.uncheckedOk = image.sha256
   state.systemId = SYSTEMS[0]!.id
   state.practiceOk = { cardId: 'new-card', cardSize: newDrive.size, imageSha256: image.sha256 }
   await writeFile(join(electron.userData, 'move-progress.json'), JSON.stringify(state))
