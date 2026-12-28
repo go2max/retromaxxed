@@ -1,0 +1,103 @@
+import { ipcRenderer, type IpcRendererEvent } from 'electron'
+import type { LedgerReadResult } from '../core/ledger'
+import type { Badge, GameFix, GameFixOutcome, GameProblem, GameStats, HandheldOutcome, HandheldSettings, HandheldStatus, LastPlayedPlan, PlayReport, ThemeBackgrounds } from '../core/handheld-types'
+import type { Suggestion } from '../core/play'
+import type { BackupProgress, UndoOutcome } from '../core/types'
+
+/*
+ * The bridge for the Problems, Handheld, Play and Repairs screens. Only ids, game ids, fix ids and settings go
+ * out; every path is worked out again in the main process. Replies carry names and text, never paths.
+ */
+
+/** Another card job is running, so nothing was done. The screens say so in plain words. */
+export type Busy = { status: 'busy' }
+
+export interface ProblemRow extends GameProblem {
+  /** The file's name without its extension, as the list shows it. */
+  title: string
+  consoleFolder: string
+  consoleName: string
+}
+
+export interface ProblemsReport {
+  checked: number
+  problems: ProblemRow[]
+  recording: boolean
+  notes: string[]
+}
+
+/** 'failed' is a check that couldn't finish. 'card-removed' only when the card is no longer there. */
+export type ProblemsCheck = { status: 'done'; report: ProblemsReport; stopped: boolean } | Busy | { status: 'card-removed' } | { status: 'failed' }
+
+export type ProblemsFix = GameFixOutcome | Busy
+
+export type PictureOutcome =
+  | { status: 'added'; name: string }
+  | { status: 'cancelled' }
+  | Busy
+  | { status: 'failed'; reason: 'not-picture' | 'too-large' | 'unreadable' | 'card-full' | 'card-removed' | 'not-supported' | 'invalid' | 'other' }
+
+export type PlaysSync = { status: 'written' } | { status: 'skipped' } | Busy
+
+export interface PictureImage {
+  type: 'image/png' | 'image/jpeg'
+  data: Uint8Array
+}
+
+export type { Badge, GameFix, GameFixOutcome, GameStats, HandheldOutcome, HandheldSettings, HandheldStatus, LastPlayedPlan, LedgerReadResult, PlayReport, Suggestion, ThemeBackgrounds, UndoOutcome }
+
+const progressListener = (channel: string) => (callback: (progress: BackupProgress) => void) => {
+  const listener = (_event: IpcRendererEvent, progress: BackupProgress) => callback(progress)
+  ipcRenderer.on(channel, listener)
+  return () => {
+    ipcRenderer.removeListener(channel, listener)
+  }
+}
+
+export const handheldApi = {
+  /** Finds games that may not start. Only reads. Null when the card has gone. */
+  checkProblems: (id: string, deep: boolean): Promise<ProblemsCheck | null> => ipcRenderer.invoke('problems:check', id, deep),
+  /** Stops a running check. Returns false when none was running. */
+  cancelProblems: (): Promise<boolean> => ipcRenderer.invoke('problems:cancel'),
+  onProblemsProgress: progressListener('problems:progress'),
+  /** Applies one fix the checker offered for the game. The fix is looked up again before anything changes. */
+  applyProblemFix: (id: string, gameId: string, fix: GameFix, deep: boolean): Promise<ProblemsFix | null> =>
+    ipcRenderer.invoke('problems:fix', id, gameId, fix, deep),
+  /** Puts one change back. Used by the Problems, Last Played and Repairs screens. */
+  putBack: (id: string, changeId: string): Promise<UndoOutcome | Busy | null> => ipcRenderer.invoke('repairs:undo', id, changeId),
+  /** The games the menu lists as played. Only reads. */
+  lastPlayedPlan: (id: string): Promise<LastPlayedPlan | null> => ipcRenderer.invoke('lastplayed:plan', id),
+  /** Removes the menu's played history for the chosen games, or for every game not recorded here. */
+  cleanLastPlayed: (id: string, gameIds: string[] | 'all-not-recorded', version: string): Promise<GameFixOutcome | Busy | null> =>
+    ipcRenderer.invoke('lastplayed:clean', id, gameIds, version),
+  /** The name the handheld's Tools menu shows for the handheld app. From the same file the card gets, never typed here. */
+  handheldToolName: (): Promise<string> => ipcRenderer.invoke('handheld:tool-name'),
+  /** What the helper and settings on the card are like now. */
+  readHandheld: (id: string): Promise<HandheldStatus | Busy | null> => ipcRenderer.invoke('handheld:read', id),
+  /** Copies the helper onto the card's Tools folder. */
+  installHelper: (id: string): Promise<HandheldOutcome | Busy | null> => ipcRenderer.invoke('handheld:install', id),
+  /** Asks the helper to remove itself the next time it runs. */
+  requestHelperRemoval: (id: string): Promise<HandheldOutcome | Busy | null> => ipcRenderer.invoke('handheld:remove-helper', id),
+  /** Saves the settings. `version` is the one from the last read. */
+  saveHandheld: (id: string, settings: HandheldSettings, version: string | null): Promise<HandheldOutcome | Busy | null> =>
+    ipcRenderer.invoke('handheld:save', id, settings, version),
+  /** Lets the person choose a picture. It is cropped and sized here, then copied onto the card. */
+  pickPicture: (id: string): Promise<PictureOutcome | null> => ipcRenderer.invoke('handheld:pick-picture', id),
+  /** Moves a background picture out of the helper's list. Nothing is deleted. */
+  removePicture: (id: string, pictureId: string): Promise<HandheldOutcome | Busy | null> =>
+    ipcRenderer.invoke('handheld:remove-picture', id, pictureId),
+  /** A background picture from the card, for its thumbnail. Null when it can't be read. */
+  pictureImage: (id: string, pictureId: string): Promise<PictureImage | null> => ipcRenderer.invoke('handheld:picture', id, pictureId),
+  /** Play times, boards and badges from the card. Only reads. */
+  readPlays: (id: string): Promise<PlayReport | null> => ipcRenderer.invoke('plays:read', id),
+  /** One game to try next. Each call gives a different one while the card has games to offer. */
+  suggestPlay: (id: string): Promise<Suggestion | null | Busy> => ipcRenderer.invoke('plays:suggest', id),
+  /** Writes badges and suggestions for the handheld to show, when recording is on. Quiet: it does nothing while another job runs. */
+  syncPlays: (id: string): Promise<PlaysSync | null> => ipcRenderer.invoke('plays:sync', id),
+  /** The repair ledger from the card or this computer, whichever has more. */
+  readRepairs: (id: string): Promise<LedgerReadResult | null> => ipcRenderer.invoke('repairs:read', id),
+  /** Puts the ledger text on the clipboard. Returns false if that failed. */
+  copyRepairs: (id: string): Promise<boolean> => ipcRenderer.invoke('repairs:copy', id),
+  /** Opens the copy kept on this computer. */
+  openRepairs: (id: string): Promise<void> => ipcRenderer.invoke('repairs:open', id)
+}
