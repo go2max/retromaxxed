@@ -18,6 +18,7 @@ import type { Drive } from './types'
  */
 
 export type LedgerAction =
+  | 'patch'
   | 'repair'
   | 'set-aside'
   | 'undo'
@@ -85,6 +86,7 @@ const BOM = Buffer.from([0xef, 0xbb, 0xbf])
 const EMPTY = Buffer.alloc(0)
 
 const ACTION_LABELS: Record<LedgerAction, string> = {
+  patch: 'Patch',
   repair: 'Repair',
   'set-aside': 'Set aside',
   saves: 'Saves',
