@@ -22,8 +22,9 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 })
 
 const STUDIO = '.rk3326-studio'
-const ARCHIVE = join(STUDIO, 'archive')
-const HISTORY = join(STUDIO, 'history')
+// Records on the card always use "/", on every system.
+const ARCHIVE = `${STUDIO}/archive`
+const HISTORY = `${STUDIO}/history`
 const fail = (code: string) => Object.assign(new Error(`injected ${code}`), { code })
 
 let root: string
