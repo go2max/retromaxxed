@@ -216,18 +216,12 @@ function EmulatorSettings({ view }: { view: HandheldState }) {
   return (
     <section className="section" aria-labelledby="hh-emulator">
       <h2 id="hh-emulator">Emulator settings</h2>
-<<<<<<< HEAD
-      <p className="muted">These apply at the next start of the handheld, not while a game is running. Leave as it is keeps the handheld's own setting.</p>
+      <p className="muted">These apply at the next start of the handheld, not while a game is running. “Leave as it is” keeps the handheld's own setting.</p>
       {SETTINGS_CATALOGUE.map((entry, index) => (
         <Fragment key={entry.id}>
           {entry.group !== SETTINGS_CATALOGUE[index - 1]?.group && <h3 className="sub">{entry.group}</h3>}
           <EmulatorSetting entry={entry} value={choices[entry.id]} onChange={(value) => view.updateChoice(entry.id, value)} />
         </Fragment>
-=======
-      <p className="muted">These apply at the next start of the handheld, not while a game is running. “Leave as it is” keeps the handheld's own setting.</p>
-      {SETTINGS_CATALOGUE.map((entry) => (
-        <EmulatorSetting key={entry.id} entry={entry} value={choices[entry.id]} onChange={(value) => view.updateChoice(entry.id, value)} />
->>>>>>> origin/issue-126-settings-access
       ))}
     </section>
   )
