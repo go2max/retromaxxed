@@ -64,6 +64,8 @@ export interface ConsoleCheck {
   incomplete: boolean
   files: FileResult[]
   counts: Record<Status, number>
+  /** File id to its path inside the folder, for the rename preview. Kept in the app, never sent to the window. */
+  paths: Record<number, string>
 }
 
 /** Errors the reading code throws. The caller turns each into a result line. */
@@ -718,6 +720,7 @@ export async function checkConsole(options: {
   const quick = options.mode === 'quick' && list.entries.some((e) => e.crc !== null)
   const ctx: Context = { list, folder, quick, sevenZipPath: options.sevenZipPath, signal }
   const files: FileResult[] = []
+  const paths: Record<number, string> = {}
   let stopped = false
   for (let i = 0; i < walk.files.length; i++) {
     if (signal.aborted) {
@@ -729,6 +732,7 @@ export async function checkConsole(options: {
     options.progress(i, walk.files.length)
     try {
       files.push(await checkFile(i, file, ctx))
+      paths[i] = file.rel
     } catch (error) {
       if (isAbort(error)) {
         stopped = true
@@ -747,6 +751,7 @@ export async function checkConsole(options: {
     fellBackToFull: options.mode === 'quick' && !quick,
     incomplete: walk.incomplete,
     files,
-    counts
+    counts,
+    paths
   }
 }
