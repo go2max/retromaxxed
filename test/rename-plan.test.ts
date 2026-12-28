@@ -92,10 +92,11 @@ describe('planRename: a clean rename', () => {
     expect(plan.moves[0]!.to).toBe('Game (USA).sfc')
   })
 
-  it('does not treat a save of a different game with a longer name as this game', () => {
-    const plan = planRename(base({ files: ['Game.sfc', 'Game 2.srm', 'gamelist.xml'], gamelist: null }))
+  it('does not treat a save of a different game with a longer name as this game, when that game is there', () => {
+    const plan = planRename(base({ files: ['Game.sfc', 'Game 2.sfc', 'Game 2.srm', 'gamelist.xml'], gamelist: null }))
     expect(plan.ok).toBe(true)
     expect(plan.moves.map((m) => m.from)).toEqual(['Game.sfc'])
+    expect(plan.notes.join(' ')).toMatch(/Game 2\.srm belongs to another game/)
   })
 })
 
@@ -120,7 +121,7 @@ describe('planRename: refusals', () => {
   it('refuses a save or art that already exists under the new name, so nothing is overwritten', () => {
     const plan = planRename(base({ files: ['Game.sfc', 'Game.srm', 'Game (USA).srm'], gamelist: null }))
     expect(plan.ok).toBe(false)
-    expect(plan.refusals.join(' ')).toMatch(/already in use/)
+    expect(plan.refusals.join(' ')).toMatch(/Game \(USA\)\.srm|already in use/)
   })
 
   it('refuses a name the card forbids, and says which kind of problem it is', () => {
@@ -191,5 +192,57 @@ describe('planRename: no writing, and stays fast', () => {
     const plan = planRename(base({ files, gamelist: null }))
     expect(plan.ok).toBe(true)
     expect(Date.now() - started).toBeLessThan(5000)
+  })
+
+  it('a longer name is refused and named when no game with that name is there, both ways round', () => {
+    // Renaming the shorter game: the longer one's save must not come along, and it is unclear, so refuse.
+    const pairs: [string, string, string][] = [
+      ['Super Mario Bros', 'Super Mario Bros. 3.srm', 'Super Mario Bros. 3'],
+      ['Mario', 'Mario_2.srm', 'Mario_2'],
+      ['Dr', 'Dr. Mario.srm', 'Dr. Mario'],
+      ['Game', 'Game_1.mcd', 'Game_1'],
+      ['Game', 'Game_2.mcd', 'Game_2']
+    ]
+    for (const [stem, save, other] of pairs) {
+      const game = `${stem}.sfc`
+      const refused = planRename({ ...base({ file: game, newStem: `${stem} X`, files: [game, save], gamelist: null }) })
+      expect(refused.ok, save).toBe(false)
+      expect(refused.refusals.join(' '), save).toContain(save)
+      // With the other game present, its save stays, and this game moves on its own.
+      const kept = planRename({ ...base({ file: game, newStem: `${stem} X`, files: [game, save, `${other}.sfc`], gamelist: null }) })
+      expect(kept.ok, save).toBe(true)
+      expect(kept.moves.map((m) => m.from), save).toEqual([game])
+    }
+  })
+
+  it('moves the savestate picture with its state, and the memory-card save of this exact stem', () => {
+    const plan = planRename(base({ file: 'Game.sfc', files: ['Game.sfc', 'Game.state1', 'Game.state1.png', 'Game.mcd'], gamelist: null }))
+    expect(plan.ok).toBe(true)
+    const moves = plan.moves.map((m) => m.to).sort()
+    expect(moves).toEqual(['Game (USA).mcd', 'Game (USA).sfc', 'Game (USA).state1', 'Game (USA).state1.png'].sort())
+  })
+
+  it('keeps a picture in place when another game of the same stem sits in another folder, and says so', () => {
+    const plan = planRename(
+      base({
+        file: 'Game.sfc',
+        files: ['Game.sfc', 'Hacks/Game.sfc', 'downloaded_images/Game.png', 'gamelist.xml'],
+        gamelist: '<gameList><game><path>./Game.sfc</path><image>./downloaded_images/Game.png</image></game></gameList>'
+      })
+    )
+    expect(plan.ok).toBe(true)
+    expect(plan.moves.map((m) => m.from)).toEqual(['Game.sfc'])
+    expect(plan.edits[0]!.after).toContain('<image>./downloaded_images/Game.png</image>')
+    expect(plan.notes.join(' ')).toMatch(/stays where it is/)
+  })
+
+  it('keeps a picture in place when another gamelist entry points at it, even across capitals in folder names', () => {
+    const gamelist =
+      '<gameList><game><path>./Game.sfc</path><image>./images/Game.png</image></game>' +
+      '<game><path>./Hacks/Other.sfc</path><image>./IMAGES/game.png</image></game></gameList>'
+    const plan = planRename(base({ file: 'Game.sfc', files: ['Game.sfc', 'images/Game.png', 'Hacks/Other.sfc'], gamelist }))
+    expect(plan.ok).toBe(true)
+    expect(plan.moves.map((m) => m.from)).toEqual(['Game.sfc'])
+    expect(plan.edits[0]!.after).toContain('<image>./images/Game.png</image>')
   })
 })

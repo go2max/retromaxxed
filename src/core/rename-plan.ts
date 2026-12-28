@@ -1,6 +1,7 @@
 import { posix } from 'node:path'
 import { scanGameList } from './gamelist-edit'
 import { isSaveFileName } from './saves'
+import { splitSaveName } from './save-list'
 
 /*
  * Works out a rename of one game, and everything tied to its old name, as a preview. Pure: it reads nothing
@@ -59,6 +60,11 @@ const MAX_NAME_LENGTH = 200
 const FORBIDDEN = /[\\/:*?"<>|&'\u0000-\u001f\u007f]/
 const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
 const MEDIA_TAG = /<(image|video|marquee|thumbnail|manual)>([^<]*)<\/\1>/g
+
+/** The slice of a text, used to read one entry. */
+function text(source: string, start: number, end: number): string {
+  return source.slice(start, end)
+}
 
 function refused(reason: string): RenamePlan {
   return { ok: false, refusals: [reason], moves: [], edits: [], notes: [] }
@@ -151,25 +157,60 @@ export function planRename(input: RenameInput): RenamePlan {
   const moves: RenameMove[] = [{ from: input.file, to: target }]
   const notes: string[] = []
   const refusals: string[] = []
+  const isMediaPath = (f: string): boolean => f.split('/').slice(0, -1).some((p) => MEDIA_FOLDERS.has(p))
 
-  // Saves and savestates: same stem, any save kind from data/save-types.json.
+  // Stems of the other games in this folder. A save is only ever this game's when its own stem is this game's stem.
+  const gameStems = new Set<string>()
   for (const f of input.files) {
-    const s = splitName(f)
-    if (s.dir !== old.dir || f === input.file) continue
-    if (!isSaveFileName(s.base)) continue
-    if (!s.base.toLowerCase().startsWith(stemLower + '.') && !s.base.toLowerCase().startsWith(stemLower + '_')) continue
-    // The rest of the name, for example ".srm", ".state1" or "_1.state", keeps its own capitals.
-    const rest = s.base.slice(old.stem.length)
-    moves.push({ from: f, to: posix.join(old.dir, stem + rest) })
+    if (f === input.file || isSaveFileName(posix.basename(f)) || isMediaPath(f)) continue
+    gameStems.add(splitName(f).stem.toLowerCase())
   }
 
-  // Art and videos: any file under a media folder whose name is the same stem.
+  // Saves and savestates: only those whose stem (as splitSaveName reads it) is exactly this game's stem.
   for (const f of input.files) {
-    if (f === input.file) continue
-    const parts = f.split('/')
-    if (!parts.slice(0, -1).some((p) => MEDIA_FOLDERS.has(p))) continue
+    const s = splitName(f)
+    if (s.dir !== old.dir || f === input.file || !isSaveFileName(s.base)) continue
+    const owner = splitSaveName(s.base).stem.toLowerCase()
+    if (owner === stemLower) {
+      // The rest of the name, for example ".srm", ".state1" or ".state1.png", keeps its own capitals.
+      moves.push({ from: f, to: posix.join(old.dir, stem + s.base.slice(old.stem.length)) })
+      continue
+    }
+    const related = s.base.toLowerCase().startsWith(stemLower) && /^[._ ]/.test(s.base.slice(old.stem.length))
+    if (!related) continue
+    if (gameStems.has(owner)) {
+      notes.push(`${s.base} belongs to another game, so it stays where it is.`)
+      continue
+    }
+    refusals.push(`${s.base} may be a save of this game, and it is not clear whose it is, so nothing is renamed.`)
+  }
+  if (refusals.length > 0) return { ok: false, refusals, moves: [], edits: [], notes }
+
+  // Pictures and videos: the same stem under a media folder. Kept where they are when another game or another
+  // gamelist entry uses them too, and this game's tag keeps pointing at them.
+  const entries = input.gamelist !== null ? scanGameList(input.gamelist) : []
+  if (input.gamelist !== null && entries.length === 0 && /<game[\s>]/.test(input.gamelist)) {
+    return refused("gamelist.xml couldn't be read, so no game is renamed. Check the file on the computer first.")
+  }
+  const otherUses = new Set<string>()
+  for (const entry of entries) {
+    if (normal(entry.path) === input.file) continue
+    for (const m of text(input.gamelist!, entry.start, entry.end).matchAll(MEDIA_TAG)) otherUses.add(normal(m[2]!).toLowerCase())
+  }
+  const sameStemOtherFolder = input.files.some((f) => {
+    const sf = splitName(f)
+    return f !== input.file && !isSaveFileName(sf.base) && !isMediaPath(f) && sf.stem.toLowerCase() === stemLower && sf.dir.toLowerCase() !== old.dir.toLowerCase()
+  })
+  const keptPictures = new Set<string>()
+  for (const f of input.files) {
+    if (f === input.file || !isMediaPath(f)) continue
     const s = splitName(f)
     if (s.stem.toLowerCase() !== stemLower) continue
+    if (sameStemOtherFolder || otherUses.has(f.toLowerCase())) {
+      keptPictures.add(f.toLowerCase())
+      notes.push(`${s.base} is also used by another game or entry, so it stays where it is.`)
+      continue
+    }
     moves.push({ from: f, to: posix.join(s.dir, stem + s.ext) })
   }
 
@@ -186,10 +227,6 @@ export function planRename(input: RenameInput): RenamePlan {
   // gamelist.xml: the entry's path, and any picture or video tag that uses the old stem.
   if (input.gamelist !== null) {
     const text = input.gamelist
-    const entries = scanGameList(text)
-    if (entries.length === 0 && /<game[\s>]/.test(text)) {
-      return refused("gamelist.xml couldn't be read, so no game is renamed. Check the file on the computer first.")
-    }
     let next = text
     const pending: { start: number; end: number; value: string }[] = []
     for (const entry of entries) {
@@ -208,6 +245,7 @@ export function planRename(input: RenameInput): RenamePlan {
       const body = text.slice(entry.start, entry.end)
       for (const m of body.matchAll(MEDIA_TAG)) {
         const value = m[2]!
+        if (keptPictures.has(normal(value).toLowerCase())) continue
         const valueBase = posix.basename(value)
         const valueExt = posix.extname(valueBase)
         const valueStem = valueBase.slice(0, valueBase.length - valueExt.length)

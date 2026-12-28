@@ -74,6 +74,13 @@ interface RenamePreviewValue {
   fileName: string
 }
 
+/** Plain words for why a rename was not carried out. Nothing was changed in any of these. */
+const RENAME_FAILED: Record<string, string> = {
+  'no-room': 'There is not enough free space on the card for the copies, so nothing was changed. Free some space and try again.',
+  'changed-since-preview': 'Something on the card changed since this preview, so nothing was changed. Make a new preview.',
+  'card-removed': 'The card was removed, so nothing was changed.'
+}
+
 /** Only a whole-file match under another name can be renamed. The window still asks the app to check it. */
 function canOfferRename(row: FileRow): boolean {
   return row.status === 'other-name' && !!row.listName && row.how === 'Matches as is.' && !(row.inner && row.inner.length > 0)
@@ -219,7 +226,7 @@ function VerifyGames({ run, cancel, progress }: ToolScreenProps) {
     if ('problem' in got) return setProblem(got.problem)
     if (got.value.status === 'done') setRenamed(`Renamed to "${got.value.toName}". The change is in History, where you can undo it.`)
     else if (got.value.status === 'interrupted') setProblem('Some files moved and could not be put back yet. Undo it in History.')
-    else setProblem(`Nothing was changed. ${got.value.reason ?? ''}`.trim())
+    else setProblem(RENAME_FAILED[got.value.reason ?? ''] ?? 'Nothing was changed. Make a new preview and try again.')
     setResult(null)
   }
 

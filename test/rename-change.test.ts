@@ -11,14 +11,20 @@ import type { Drive } from '../src/core/types'
 
 // Every rename (moves, copies, record writes and text-file writes) goes through this hook when one is set.
 const hooks = vi.hoisted(() => ({
-  rename: null as null | ((from: string, to: string, real: (a: string, b: string) => Promise<void>) => Promise<void>)
+  rename: null as null | ((from: string, to: string, real: (a: string, b: string) => Promise<void>) => Promise<void>),
+  /** When set, the free space the card reports, in bytes. */
+  freeBytes: null as null | number
 }))
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:fs/promises')>()
   return {
     ...real,
-    rename: (from: string, to: string) => (hooks.rename ? hooks.rename(from, to, real.rename) : real.rename(from, to))
+    rename: (from: string, to: string) => (hooks.rename ? hooks.rename(from, to, real.rename) : real.rename(from, to)),
+    statfs: async (path: string) => {
+      const info = await real.statfs(path)
+      return hooks.freeBytes === null ? info : { ...info, bavail: BigInt(hooks.freeBytes), bsize: 1 }
+    }
   }
 })
 
@@ -57,6 +63,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   hooks.rename = null
+  hooks.freeBytes = null
   await rm(root, { recursive: true, force: true })
 })
 
@@ -243,6 +250,15 @@ describe('applyRename: stops at every step, then comes back', () => {
 })
 
 describe('applyRename: refusals before anything moves', () => {
+  it('reports no room for the copies as its own reason, and changes nothing', async () => {
+    const before = await snapshot()
+    hooks.freeBytes = 1
+    const outcome = await applyFull()
+    hooks.freeBytes = null
+    expect(outcome).toEqual({ status: 'failed', reason: 'no-room' })
+    expect(await snapshot()).toEqual(before)
+  })
+
   it('refuses a target that is taken, also when only capitals differ, and among the targets themselves', async () => {
     await writeFile(join(games, 'game b.sfc'), 'a different game')
     const outcome = await applyFull()

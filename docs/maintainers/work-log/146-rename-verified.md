@@ -24,12 +24,10 @@ in History. Undo works from the card, not from memory.
 - Capital-only renames are refused. Room is checked with statfs before anything moves; a short card gives "other".
 
 ## Not done or not tested
-- The verify window was not looked at on screen: choosing a checksum list needs a file dialog that the
-  screenshot script can't drive. Layout is plain (existing classes), but it is unseen.
-- No test drives the tool's Confirm through the Electron window.
-- Saves: the check is that the save file name still matches the new name and is a save kind (`isSaveFileName`);
-  saves.ts has no lookup of its own. PSP saves, ArkOS layouts and two games sharing a name are refused or not handled.
-- "Failed" outcomes give plain reasons from ChangeFailure only (no separate "no room" reason).
+- Screens checked in the real app (sample card, file dialog answered by script): preview, result, History with Put back. Pictures: docs/maintainers/work-log/146-shots/.
+- Saves: owned only when splitSaveName gives this game's exact stem. Related but unclear names refuse the rename and are named. PSP saves and ArkOS layouts are not handled.
+- Pictures used by another game or another gamelist entry stay in place, with a note.
+- "No room" has its own reason, shown in words.
 
 ## If this breaks, look at
 - `runRename` in src/core/changes.ts (order of steps and the rollback), and `runUndoRename`.

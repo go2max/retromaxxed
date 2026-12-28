@@ -2252,7 +2252,7 @@ async function preflightRename(
   for (const e of edits) need += e.next.length
   for (const o of originals) if (o) need += o.length
   const s = await statfs(root)
-  if (Number(s.bavail) * Number(s.bsize) < need) throw new Stop('other')
+  if (Number(s.bavail) * Number(s.bsize) < need) throw new Stop('no-room')
 }
 
 async function runRename(
