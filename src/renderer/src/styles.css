@@ -846,3 +846,8 @@ button.outline.danger { border-color: var(--red); color: var(--red); }
 .shortcuts { margin: 0 0 1rem; border-top: 1px solid var(--line); padding-top: 0.5rem; font-size: 13px; }
 .shortcuts summary { cursor: pointer; color: var(--muted); }
 .shortcuts ul { margin: 0.5rem 0 0; padding-left: 1.25rem; display: grid; gap: 0.25rem; }
+
+/* Card kind: one line under each card, and a plain choice on the report. */
+.card-kind { font-size: 0.85em; padding: 0 0.75rem 0.4rem; }
+.kind-choice { display: grid; gap: 0.25rem; max-width: 22rem; margin-top: 0.75rem; }
+.kind-choice select { font: inherit; box-sizing: border-box; height: auto; min-height: 2.5rem; line-height: 1.4; padding: 0.4rem 0.5rem; }

@@ -38,6 +38,9 @@ import { applyAndRecord, cardName, freeAndRecord, recordEntry, saveCheatsAndReco
 import { addSampleHandheld } from './sample-handheld'
 import { makeSampleCard } from '../core/sample'
 import { scanCard, withGamesPartition } from '../core/scan'
+import { fingerprintOf } from '../core/save-vault'
+import type { CardLayout } from '../core/types'
+import { loadCorrections, saveCorrection, withKindApplied } from './card-kinds'
 import { runSelfCheckIfRequested } from './self-check'
 import { applySavedTheme, registerThemeHandlers, windowBackground } from './theme'
 import { registerTools } from './tools'
@@ -371,7 +374,28 @@ ipcMain.handle('cards:list', async (): Promise<Drive[]> => {
 ipcMain.handle('cards:scan', async (_event, id: unknown): Promise<CardReport | null> => {
   // Look the drive up again: cards get swapped, and drive names get reused.
   const drive = (await findCards()).find((d) => d.id === id)
-  return drive ? scanCard(drive) : null
+  if (!drive) return null
+  return withKindApplied(await scanCard(drive), drive, await loadCorrections())
+})
+
+// The kind of every card now plugged in, after the person's choices. Only ids, names and kinds go to the window.
+ipcMain.handle('cards:kinds', async (): Promise<{ id: string; name: string; kind: CardLayout }[]> => {
+  const saved = await loadCorrections()
+  const out: { id: string; name: string; kind: CardLayout }[] = []
+  for (const drive of await findCards()) {
+    const report = withKindApplied(await scanCard(drive), drive, saved)
+    out.push({ id: drive.id, name: drive.name, kind: report.layout })
+  }
+  return out
+})
+
+// The person's kind for one card, remembered by its fingerprint. Only a kind word comes from the window.
+ipcMain.handle('cards:set-kind', async (_event, id: unknown, kind: unknown): Promise<boolean> => {
+  const drive = await findRawDrive(id)
+  const fingerprint = drive ? fingerprintOf(drive) : null
+  if (!drive || fingerprint === null) return false
+  await saveCorrection(fingerprint, kind)
+  return true
 })
 
 ipcMain.handle('cards:sample', async (): Promise<CardReport> => {

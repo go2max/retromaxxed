@@ -9,6 +9,8 @@ export interface Partition {
   mountPath: string | null
   /** The computer's name for this partition, such as /dev/sdb1. Null when the computer doesn't say. */
   device?: string | null
+  /** Set only when the app shows this partition under another name (EASYROMS inside, ROMS2 on the card). The card's own name. */
+  realLabel?: string | null
 }
 
 export interface Drive {
@@ -109,6 +111,8 @@ export interface CardReport {
   /** Plain sentences about anything we couldn't read. */
   notes: string[]
   isSample: boolean
+  /** What the scan found, before a person's correction. Only set when the person has corrected the kind. */
+  detectedLayout?: CardLayout
 }
 
 export interface BackupPlan {

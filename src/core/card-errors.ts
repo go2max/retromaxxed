@@ -22,6 +22,7 @@
 import { execFile } from 'node:child_process'
 import { access, constants } from 'node:fs/promises'
 import { checkDrive } from './safety'
+import { shownPartitionName } from './card-kind'
 import type { Drive, Partition } from './types'
 
 /** Ten minutes. A read-only check of a large card finishes well inside this. */
@@ -38,6 +39,8 @@ export interface CheckablePartition {
   /** Position in the drive's partition list. The window sends this back. It never gets a path. */
   index: number
   label: string | null
+  /** The name to show (ROMS2 where the app uses EASYROMS inside). Text only. */
+  shown: string
   filesystem: CardFilesystem
   size: number | null
 }
@@ -121,7 +124,15 @@ export function listCheckable(drive: Drive, platform: NodeJS.Platform = process.
   return drive.partitions.flatMap((partition, index) => {
     const filesystem = cardFilesystem(platform, partition.filesystem)
     if (!filesystem) return []
-    return [{ index, label: partition.label ? partition.label.slice(0, 64) : null, filesystem, size: partition.size }]
+    return [
+      {
+        index,
+        label: partition.label ? partition.label.slice(0, 64) : null,
+        shown: shownPartitionName(partition).slice(0, 64),
+        filesystem,
+        size: partition.size
+      }
+    ]
   })
 }
 
