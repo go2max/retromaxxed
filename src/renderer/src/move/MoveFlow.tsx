@@ -102,12 +102,12 @@ export function MoveFlow({ card, onExit }: { card: CardReport; onExit: () => voi
   }
 
   if (status === 'loading') return <p>Getting ready…</p>
-  if (status === 'gone') return <p className="callout problem">That card is no longer connected. Plug it back in to try again.</p>
-  if (status === 'error') return <p className="callout problem">The move couldn't be started. Nothing was changed.</p>
+  if (status === 'gone') return <p className="callout problem" role="alert">That card is no longer connected. Plug it back in to try again.</p>
+  if (status === 'error') return <p className="callout problem" role="alert">The move couldn't be started. Nothing was changed.</p>
   if (status === 'not-arkos' || !view) {
     return (
       <section className="move">
-        <p className="callout problem">This card doesn't hold ArkOS, so there is nothing to move from here.</p>
+        <p className="callout problem" role="alert">This card doesn't hold ArkOS, so there is nothing to move from here.</p>
         <p>
           <button className="outline" onClick={onExit}>
             Back to the card

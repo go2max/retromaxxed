@@ -104,7 +104,7 @@ export function Preview({
       </h2>
 
       {preview?.status === 'loading' && <p className="muted">Making a preview…</p>}
-      {preview?.status === 'error' && <p className="callout problem">{preview.message}</p>}
+      {preview?.status === 'error' && <p className="callout problem" role="alert">{preview.message}</p>}
 
       {plan && preview?.status === 'ready' && (
         <>

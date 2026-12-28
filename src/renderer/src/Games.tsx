@@ -210,7 +210,7 @@ export function GamesTab({ driveId, view, artwork, changes, cheats, problems, on
       {!library || library.status === 'loading' ? (
         <p className="muted">Listing your games…</p>
       ) : library.status === 'error' ? (
-        <p className="callout problem">Couldn't list the games on this card. Your card wasn't changed.</p>
+        <p className="callout problem" role="alert">Couldn't list the games on this card. Your card wasn't changed.</p>
       ) : library.value.games.length === 0 ? (
         <>
           <p>No games found on this card.</p>
