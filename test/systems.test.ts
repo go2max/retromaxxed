@@ -17,6 +17,7 @@ function report(over: Partial<CardReport> = {}): CardReport {
     screen: screen(),
     layout: 'system-only',
     dtbs: [],
+    otherFiles: [],
     consoles: [],
     notes: [],
     isSample: false,

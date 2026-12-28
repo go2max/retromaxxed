@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { CardLayout, CardReport, Partition, ScreenResult } from '../../core/types'
+import type { CardLayout, CardReport, DtbFile, DtbProblem, Partition, ScreenResult } from '../../core/types'
 import { BackupTab } from './Backup'
 import { GamesTab } from './Games'
 import { HistoryTab } from './History'
@@ -171,47 +171,154 @@ function Overview({ report, onMove }: { report: CardReport; onMove?: () => void 
   )
 }
 
-function HardwareFiles({ report }: { report: CardReport }) {
+const PROBLEM_TEXT: Record<DtbProblem, string> = {
+  unreadable: "Couldn't be read",
+  'too-large': 'Too large to be a hardware file. Not read',
+  empty: 'Empty. Not a hardware file',
+  'not-a-device-tree': 'Not a hardware file. Damaged or renamed',
+  'cut-off': 'Cut off. Shorter than its header says'
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [note, setNote] = useState<string | null>(null)
   return (
     <>
+      <button
+        type="button"
+        className="link small"
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(text)
+            setNote('Copied.')
+          } catch {
+            setNote("Couldn't copy. Select the text instead.")
+          }
+        }}
+      >
+        Copy
+      </button>
+      {note && (
+        <span className="muted small" role="status">
+          {' '}
+          {note}
+        </span>
+      )}
+    </>
+  )
+}
+
+/** One line per file. Everything longer sits in Details, closed. */
+function DtbRow({ file: d }: { file: DtbFile }) {
+  return (
+    <li className="file hw-file">
+      <div className="hw-line">
+        <span className="row-name">{d.name}</span>
+        <span className="muted small">
+          {formatSize(d.size)}
+          {d.modified ? ` · changed ${d.modified}` : ''}
+        </span>
+        {d.active && <span className="muted small">In use</span>}
+        {d.problem && <span className="warn-text small">{PROBLEM_TEXT[d.problem]}</span>}
+      </div>
+      {d.problem === null && (
+        <details>
+          <summary>Details</summary>
+          <dl>
+            <dt>Describes</dt>
+            <dd>{d.model ?? 'Not stated'}</dd>
+            <dt>Made for</dt>
+            <dd>{d.compatible.join(', ') || 'Not stated'}</dd>
+            <dt>SHA-256 of the whole file</dt>
+            <dd>
+              <code className="hw-hash">{d.sha256}</code> <CopyButton text={d.sha256} />
+            </dd>
+          </dl>
+        </details>
+      )}
+    </li>
+  )
+}
+
+function HardwareFiles({ report }: { report: CardReport }) {
+  const [shown, setShown] = useState({ dtbs: report.dtbs, otherFiles: report.otherFiles })
+  const [checking, setChecking] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+
+  // A different card, or a new scan of this one, replaces what was shown.
+  useEffect(() => {
+    setShown({ dtbs: report.dtbs, otherFiles: report.otherFiles })
+    setNote(null)
+  }, [report])
+
+  const checkAgain = async () => {
+    setChecking(true)
+    setNote(null)
+    try {
+      // The sample card isn't a real drive, so it is opened again instead.
+      const next = report.isSample ? await window.studio.openSample() : await window.studio.scanCard(report.driveId)
+      if (!next) setNote('That card is no longer connected. Plug it back in to check again.')
+      else {
+        setShown({ dtbs: next.dtbs, otherFiles: next.otherFiles })
+        setNote('Checked again. Nothing on the card was changed.')
+      }
+    } catch {
+      setNote("That didn't work. Try again, and check the card is still in.")
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  return (
+    <div className="hw">
       <p className="muted">
         These .dtb files tell the system which screen and parts the handheld has. Keep a copy of them before you change anything.
       </p>
-      {report.dtbs.length === 0 && <p>None found.</p>}
-      {report.dtbs.length > 0 && (
-        <ul className="rows">
-          {report.dtbs.map((d) => (
-            <li key={d.name} className="file">
-              <div>
-                <span className="row-name">{d.name}</span>{' '}
-                {d.active && <span className="muted">In use</span>}
-                {!d.readable && <span className="warn-text">Couldn't be read</span>}
-                {d.sha256 && (
-                  <details>
-                    <summary>Details</summary>
-                    <dl>
-                      <dt>Describes</dt>
-                      <dd>{d.model ?? 'Not stated'}</dd>
-                      <dt>Made for</dt>
-                      <dd>{d.compatible.join(', ') || 'Not stated'}</dd>
-                      <dt>SHA-256</dt>
-                      <dd>
-                        <code>{d.sha256}</code>
-                      </dd>
-                    </dl>
-                  </details>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
+      <p className="hw-actions">
+        <button type="button" className="outline" disabled={checking} onClick={checkAgain}>
+          {checking ? 'Checking…' : 'Check again'}
+        </button>
+        {note && (
+          <span className="muted small" role="status">
+            {note}
+          </span>
+        )}
+      </p>
+      {shown.dtbs.length === 0 ? (
+        <p>No DTB found.</p>
+      ) : (
+        <div className="hw-list" role="region" aria-label="Hardware files" tabIndex={0}>
+          <ul className="rows">
+            {shown.dtbs.map((d) => (
+              <DtbRow key={d.name} file={d} />
+            ))}
+          </ul>
+        </div>
+      )}
+      {shown.otherFiles.length > 0 && (
+        <section className="hw-other" aria-label="Other files on the start-up partition">
+          <h3>Other files on BOOT</h3>
+          <p className="muted small">Listed so you can see them. They are not read.</p>
+          <div className="hw-list" role="region" aria-label="Other start-up files" tabIndex={0}>
+            <ul className="rows">
+              {shown.otherFiles.map((f) => (
+                <li key={f.path} className="file hw-line">
+                  <span className="row-name">{f.path}</span>
+                  <span className="muted small">
+                    {formatSize(f.size)}
+                    {f.modified ? ` · changed ${f.modified}` : ''}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
       )}
       {!report.isSample && (
         <p>
           <ReportDeviceButton />
         </p>
       )}
-    </>
+    </div>
   )
 }
 

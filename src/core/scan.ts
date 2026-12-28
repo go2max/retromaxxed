@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { readDtb } from './dtb'
+import { whyNotDtb } from './dtb-inspect'
 import { consoleInfo } from './consoles'
 import { listGamesIn } from './listing'
 import {
@@ -13,7 +14,7 @@ import {
   identifySystem,
   screenCloneHint
 } from './identify'
-import type { CardReport, ConsoleSummary, Drive, DtbFile, Partition } from './types'
+import type { BootOtherFile, CardReport, ConsoleSummary, Drive, DtbFile, DtbProblem, Partition } from './types'
 
 const BOOT_LABELS = new Set(['BOOT', 'EMUELEC'])
 const GAMES_LABELS = new Set(['EASYROMS', 'EEROMS'])
@@ -31,10 +32,11 @@ export async function scanCard(drive: Drive, isSample = false): Promise<CardRepo
   const layout = identifyLayout(boot !== undefined, games !== undefined)
 
   let dtbs: DtbFile[] = []
+  let otherFiles: BootOtherFile[] = []
   let hasBootIni = false
   if (boot?.mountPath) {
     try {
-      ;({ dtbs, hasBootIni } = await scanBoot(boot.mountPath))
+      ;({ dtbs, hasBootIni, otherFiles } = await scanBoot(boot.mountPath))
     } catch {
       notes.push("The start-up partition couldn't be read.")
     }
@@ -66,6 +68,7 @@ export async function scanCard(drive: Drive, isSample = false): Promise<CardRepo
     screen,
     layout,
     dtbs,
+    otherFiles,
     consoles,
     notes,
     isSample
@@ -147,7 +150,60 @@ function isDtb(name: string): boolean {
   return name.toLowerCase().endsWith('.dtb') && !name.startsWith('._')
 }
 
-export async function scanBoot(folder: string): Promise<{ dtbs: DtbFile[]; hasBootIni: boolean }> {
+/** Local date as YYYY-MM-DD, or null when there is no date. */
+function dateOf(time: Date | undefined): string | null {
+  if (!time || Number.isNaN(time.getTime())) return null
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${time.getFullYear()}-${pad(time.getMonth() + 1)}-${pad(time.getDate())}`
+}
+
+/** How deep sub-folders are looked into on BOOT. Real cards have none, or one. */
+const MAX_BOOT_DEPTH = 4
+/** Most files listed from BOOT in one go, so a strange card can't fill memory or the screen. */
+const MAX_OTHER_FILES = 500
+
+/**
+ * Lists the .orig, .tony and boot.ini files and the sub-folder .dtb files on BOOT. They are listed only:
+ * they are not read, and they do not count towards what the handheld uses. Links are not followed.
+ */
+async function otherBootFiles(folder: string, depth = 0, prefix = ''): Promise<BootOtherFile[]> {
+  const found: BootOtherFile[] = []
+  const entries = await readdir(join(folder, prefix), { withFileTypes: true }).catch(() => [])
+  for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
+    if (found.length >= MAX_OTHER_FILES) break
+    if (entry.name.startsWith('._')) continue
+    const path = prefix ? `${prefix}/${entry.name}` : entry.name
+    const lower = entry.name.toLowerCase()
+    if (entry.isDirectory()) {
+      if (depth < MAX_BOOT_DEPTH) found.push(...(await otherBootFiles(folder, depth + 1, path)))
+      continue
+    }
+    if (!entry.isFile()) continue
+    let kind: BootOtherFile['kind'] | null = null
+    if (lower.endsWith('.orig')) kind = 'orig'
+    else if (lower.endsWith('.tony')) kind = 'tony'
+    else if (lower === 'boot.ini' && prefix === '') kind = 'boot.ini'
+    else if (lower.endsWith('.dtb') && prefix !== '') kind = 'dtb'
+    if (!kind) continue
+    const info = await stat(join(folder, path)).catch(() => null)
+    if (!info?.isFile()) continue
+    found.push({ path, size: info.size, modified: dateOf(info.mtime), kind })
+  }
+  return found.slice(0, MAX_OTHER_FILES)
+}
+
+/** Works out why a hardware file can't be used, or null when it reads fine. */
+function problemOf(size: number, bytes: Buffer | null, parsed: boolean): DtbProblem | null {
+  if (size === 0) return 'empty'
+  if (size > MAX_DTB_BYTES) return 'too-large'
+  if (!bytes) return 'unreadable'
+  if (parsed) return null
+  return whyNotDtb(bytes)
+}
+
+export async function scanBoot(
+  folder: string
+): Promise<{ dtbs: DtbFile[]; hasBootIni: boolean; otherFiles: BootOtherFile[] }> {
   const names = await readdir(folder)
   const iniName = names.find((n) => n.toLowerCase() === 'boot.ini')
   const ini = iniName ? await readFile(join(folder, iniName), 'utf8').catch(() => '') : ''
@@ -160,19 +216,19 @@ export async function scanBoot(folder: string): Promise<{ dtbs: DtbFile[]; hasBo
     if (!info?.isFile()) continue
     const file: DtbFile = {
       name, size: info.size, sha256: '', compatible: [], model: null, screenKey: null,
-      active: active.has(name.toLowerCase()), readable: false
+      active: active.has(name.toLowerCase()), readable: false,
+      modified: dateOf(info.mtime), problem: null
     }
-    if (info.size <= MAX_DTB_BYTES) {
-      const bytes = await readFile(path).catch(() => null)
-      if (bytes) {
-        file.sha256 = createHash('sha256').update(bytes).digest('hex')
-        const parsed = readDtb(bytes)
-        if (parsed) Object.assign(file, parsed, { readable: true })
-      }
-    }
+    let bytes: Buffer | null = null
+    if (info.size <= MAX_DTB_BYTES) bytes = await readFile(path).catch(() => null)
+    const parsed = bytes ? readDtb(bytes) : null
+    file.problem = problemOf(info.size, bytes, parsed !== null)
+    if (bytes) file.sha256 = createHash('sha256').update(bytes).digest('hex')
+    if (parsed) Object.assign(file, parsed, { readable: true })
     dtbs.push(file)
   }
-  return { dtbs, hasBootIni: iniName !== undefined }
+  const otherFiles = await otherBootFiles(folder)
+  return { dtbs, hasBootIni: iniName !== undefined, otherFiles }
 }
 
 /** Counts games per known console in a games partition. Same rules as readLibrary, without reading titles. */
