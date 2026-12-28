@@ -30,6 +30,20 @@ interface Outcome {
   status: 'done' | 'failed' | 'interrupted'
   files: number
   message: string
+  setAside?: { changeId: string; archives: number }
+}
+
+interface SetAsidePreview {
+  status: 'preview' | 'failed'
+  message?: string
+  planId?: string
+  archives?: { console: string; name: string; bytes: number }[]
+  bytes?: number
+}
+
+interface SetAsideOutcome {
+  status: 'done' | 'failed' | 'interrupted'
+  message: string
 }
 
 type Stage = 'start' | 'scanning' | 'listed' | 'confirm' | 'unpacking' | 'done'
@@ -48,6 +62,40 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
   const [chosen, setChosen] = useState<Set<number>>(new Set())
   const [message, setMessage] = useState<string | null>(null)
   const [outcome, setOutcome] = useState<Outcome | null>(null)
+  const [preview, setPreview] = useState<SetAsidePreview | null>(null)
+  const [asideDone, setAsideDone] = useState<SetAsideOutcome | null>(null)
+  const [asideBusy, setAsideBusy] = useState(false)
+
+  // Offered only after the unpack finished and read back. Off unless the person presses the buttons below.
+  const previewAside = async (changeId: string) => {
+    setAsideBusy(true)
+    setPreview(null)
+    const result = await run('previewSetAside', { changeId })
+    setAsideBusy(false)
+    if (!result.ok) {
+      setAsideDone({ status: 'failed', message: MESSAGES[result.reason] ?? MESSAGES.failed! })
+      return
+    }
+    const value = result.value as SetAsidePreview
+    if (value.status !== 'preview') {
+      setAsideDone({ status: 'failed', message: value.message ?? MESSAGES.failed! })
+      return
+    }
+    setPreview(value)
+  }
+
+  const setAsideNow = async () => {
+    if (!preview?.planId) return
+    setAsideBusy(true)
+    const result = await run('setAside', { planId: preview.planId })
+    setAsideBusy(false)
+    setPreview(null)
+    if (!result.ok) {
+      setAsideDone({ status: 'failed', message: MESSAGES[result.reason] ?? MESSAGES.failed! })
+      return
+    }
+    setAsideDone(result.value as SetAsideOutcome)
+  }
 
   const look = async () => {
     setStage('scanning')
@@ -78,6 +126,8 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
       return
     }
     setScan(null)
+    setPreview(null)
+    setAsideDone(null)
     setOutcome(result.value as Outcome)
     setStage('done')
   }
@@ -250,6 +300,50 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
       {stage === 'done' && outcome && (
         <>
           <p role="status">{outcome.message}</p>
+
+          {outcome.status === 'done' && outcome.setAside && asideDone === null && (
+            <section className="set-aside" aria-labelledby="set-aside-head">
+              <h3 id="set-aside-head">Set the original archive aside?</h3>
+              <p className="muted small">
+                This is off unless you choose it. The archive moves into a folder on this card, and the unpacked games stay
+                where they are. It is a separate change in History, so you can undo it there on its own.
+              </p>
+              {preview === null ? (
+                <p>
+                  <button
+                    type="button"
+                    className="outline"
+                    disabled={asideBusy}
+                    onClick={() => previewAside(outcome.setAside!.changeId)}
+                  >
+                    Preview
+                  </button>
+                </p>
+              ) : (
+                <>
+                  <ul className="rows">
+                    {(preview.archives ?? []).map((a) => (
+                      <li key={`${a.console}-${a.name}`}>
+                        <span className="row-name">{a.name}</span>
+                        <span className="muted small block">In {a.console}, {formatSize(a.bytes)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="inline-actions">
+                    <button type="button" className="primary" disabled={asideBusy} onClick={setAsideNow}>
+                      Set aside {preview.archives?.length === 1 ? 'this archive' : 'these archives'}
+                    </button>
+                    <button type="button" className="outline" disabled={asideBusy} onClick={() => setPreview(null)}>
+                      Keep them
+                    </button>
+                  </div>
+                </>
+              )}
+            </section>
+          )}
+
+          {asideDone !== null && <p role="status">{asideDone.message}</p>}
+
           <p>
             <button type="button" className="outline" onClick={look}>
               Look again
