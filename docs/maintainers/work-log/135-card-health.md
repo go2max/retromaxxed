@@ -3,35 +3,36 @@
 ## What it does
 - Keeps one history file per card on this computer. It stores each finished speed test (#9), real-size test (#132), file system check (#72) and any read or verify error, with the date and the reader's bus name when the computer gave one.
 - Shows a line chart of write speed over time, and a table with the same numbers for screen readers.
-- Warns at once on a read or verify error, with a "Go to Backup" button. Warns about slowdown only when the last three write speeds are all more than a third below the card's middle value. One slow result never warns.
-- Lets the person name a card, delete that card's history (after a second click), and asks "Is this the card you called ...?" when the name is new or a result doesn't fit.
+- Warns at once on a read or verify error, with a "Go to Backup" button, even while a question is waiting. Warns about slowdown only when the last three write speeds are all more than a third below the card's middle value.
+- Asks "Is this the card you called ...?" when the name is new or a result doesn't fit. One answer covers every waiting result with that name.
+- "This is a different card" moves the card's latest result to a new card with the same name.
+- Name a card; delete only its history file (after a second click).
 
 ## Files
-- `src/core/card-health.ts`: the rules, the file format, the cap, the safe write, the set-aside of damaged files.
-- `src/main/tools/card-health.ts`: the window's actions, and the three recording helpers.
-- `src/main/tools/card-speed.ts`, `card-errors.ts`, `card-capacity.ts`: one call each, after the test has finished. The tests themselves are unchanged.
+- `src/core/card-health.ts`: rules, file format, cap, safe write, held results, per-card queue, set-aside of damaged files.
+- `src/main/tools/card-health.ts`: the window's actions and the three recording helpers.
+- `src/main/tools/card-speed.ts`, `card-errors.ts`, `card-capacity.ts`: one call each, after the test finishes. The tests are unchanged.
 - `src/renderer/src/tools/card-health/tool.tsx` and `tool.css`: the screen.
 - `src/renderer/src/Report.tsx`: listens for one event so the Backup button can switch tabs.
-- `test/card-health.test.ts`: 27 tests.
+- `test/card-health.test.ts`: 36 tests.
 
 ## Decisions and why
-- Fingerprint from `fingerprintOf` in save-vault.ts, the same key the Saves vault uses. Cards of one model share it, so identity comes from the drive name as well. The app asks once; the answer is remembered by adding the name to that card.
-- A result that is far from the card's middle write speed (more than 3 times away) is held and the app asks, rather than saving it. The held result sits in a small pending file until the person answers.
-- Files are JSON with one history file per card. A file that can't be parsed is renamed with a dated name, never deleted. A file that can't be read at all is reported as unreadable, never as empty.
-- Writes go to a temporary file, are flushed, then renamed over the old one. A full disk leaves the old file whole and says so.
-- Over 500 lines, the oldest results are folded into monthly summaries. Summaries keep counts and a median, not every value.
-- Clock backwards: each line has a sequence number. Order follows that, and a line that is dated earlier than the one before is marked "clock went back".
-- Stored in the app's data folder, not on the card, so nothing is written to the card.
+- Identity: the fingerprint from `fingerprintOf` (same key as the Saves vault). `Drive` and `Partition` hold no volume serial or card ID: the only other data is the reader's name, which is often the reader's name and not the card's. So the drive name is the only identity beyond size. A card is saved as now, but the screen always says which card a result went to, and "This is a different card" splits it off. This is a real limit: two same-size cards in one reader can share a history until the person splits them.
+- Held results: a list, at most 50. When full, the oldest non-error goes first; errors are never dropped. Damaged held file: set aside under a dated name and reported; the status never throws.
+- Writes for one card run one at a time (a small queue per card). A crash between writing the card file and clearing the held list can show a result twice; it can't lose one.
+- Capacity: only read errors and damaged data are errors. Size faults (cut-off, wrap) are recorded plainly without the warning. Stopped, not-finished and couldn't-check runs never reach the recorder.
+- Files are JSON, one per card, written to a temporary file, flushed, then renamed. A full disk leaves the old file whole.
+- Over 500 lines, the oldest results fold into monthly summaries with counts, error counts and a median. A month with an error says so.
+- Clock backwards: lines have a sequence number; order follows it; a line dated earlier than the one before is marked.
 
 ## Not done or not tested
-- Clone to a new card (#78) and the file-naming and listing work (#139) are not in this change. The screen says so.
-- Real card readers were not used. The tests use an in-memory store and a temporary folder.
-- Real Windows was not run. The store builds its path with "/" and never joins card paths.
-- The 640px and 1080px screenshots use made-up history on the sample card.
-- Merging two records by hand is not offered; the answer is always "same card" or "different card".
+- Clone to a new card (#78) and listing card contents (#139) are not in this change; the screen says so.
+- Real card readers, real Windows and macOS runs, and a keyboard-only pass in the real app were not done.
+- The capacity recorder is covered only through the mapping function, not the electron tool.
+- A crash between the two writes in an answer can duplicate results (never lose them).
 
 ## If this breaks, look at
-- `warningsFor` and `SLOW_SHARE` in `src/core/card-health.ts` for warnings that are too loud or too quiet.
-- `identify` and `answerPending` for cards being mixed up or asked about again.
-- `loadCard` for history files being set aside when they should not be.
-- The `recordSpeedOutcome`, `recordCheckResult` and `recordCapacityJudgement` calls in the three test tools, if a result is missing from the history.
+- `identify`, `addResult` and `splitLatest` in `src/core/card-health.ts`: cards mixed up, or asked about too often.
+- `holdLine` and `parsePending`: held results dropped or a question that never clears.
+- `warningsFor` and `SLOW_SHARE`: warnings too loud or too quiet.
+- `capacityOutcome`: a size fault that starts warning.

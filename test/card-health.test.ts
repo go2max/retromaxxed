@@ -3,13 +3,17 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
+  HELD_CAP,
   HealthWriteError,
   LINE_CAP,
+  pendingNameFor,
+  splitLatest,
   KEEP_DETAILED,
   addResult,
   answerPending,
   appendLine,
   applyAnswer,
+  capacityOutcome,
   deleteCard,
   fileNameFor,
   identify,
@@ -342,5 +346,97 @@ describe('answers keep the card file whole', () => {
     expect(result.slot).toBe(2)
     expect(result.files.find((f) => f.slot === 2)?.names).toEqual(['B', 'C'])
     expect(result.files.find((f) => f.slot === 1)?.names).toEqual(['A'])
+  })
+})
+
+describe('held results: a list, answered once', () => {
+  it('keeps every held result for a name, and one answer saves them all', async () => {
+    const { store, data } = memoryStore({ [fileNameFor(KEY, 1)]: fileText(KEY, 1, [{ ...speed(TODAY, 30), seq: 0, clockBack: false }]) })
+    await addResult(store, cardOf('Card (2)'), speed(TODAY, 31))
+    await addResult(store, cardOf('Card (2)'), speed(TODAY, 32))
+    const pending = JSON.parse(data[pendingNameFor(KEY)] as string)
+    expect(pending.groups).toHaveLength(1)
+    expect(pending.groups[0].lines).toHaveLength(2)
+    const answered = await answerPending(store, cardOf('Card (2)'), { slot: 1 }, TODAY)
+    expect(answered.status).toBe('saved')
+    expect(JSON.parse(data[fileNameFor(KEY, 1)] as string).lines).toHaveLength(3)
+    expect(data[pendingNameFor(KEY)]).toBeUndefined()
+  })
+
+  it('keeps an error held while a question waits, and loads it for the screen', async () => {
+    const { store } = memoryStore({ [fileNameFor(KEY, 1)]: fileText(KEY, 1, []) })
+    await addResult(store, cardOf('Card (2)'), readError(TODAY))
+    const loaded = await loadCard(store, KEY, TODAY)
+    expect(loaded.status === 'ok' && loaded.pending?.groups[0]?.lines.some((l) => l.error)).toBe(true)
+  })
+
+  it('never drops an error to make room: the oldest non-error goes first', async () => {
+    const { store } = memoryStore({ [fileNameFor(KEY, 1)]: fileText(KEY, 1, []) })
+    await addResult(store, cardOf('Card (2)'), readError(TODAY))
+    for (let i = 0; i < HELD_CAP + 10; i++) await addResult(store, cardOf('Card (2)'), speed(TODAY, 30 + (i % 2)))
+    const loaded = await loadCard(store, KEY, TODAY)
+    const lines = loaded.status === 'ok' ? loaded.pending?.groups.flatMap((g) => g.lines) ?? [] : []
+    expect(lines.length).toBeLessThanOrEqual(HELD_CAP)
+    expect(lines.filter((l) => l.error)).toHaveLength(1)
+  })
+
+  it('sets a damaged held file aside, reports it, and does not throw', async () => {
+    const name = pendingNameFor(KEY)
+    const { store, data } = memoryStore({ [fileNameFor(KEY, 1)]: fileText(KEY, 1, []), [name]: '{"version":1,"key":"x","groups":[{"name":5}]}' })
+    const loaded = await loadCard(store, KEY, TODAY)
+    expect(loaded.status).toBe('ok')
+    expect(loaded.status === 'ok' && loaded.pending).toBeNull()
+    expect(loaded.setAside).toEqual([`${name}.damaged-${TODAY}`])
+    expect(data[name]).toBeUndefined()
+  })
+})
+
+describe('one change at a time per card', () => {
+  it('lands every write when results and a rename arrive together', async () => {
+    const { store, data } = memoryStore({ [fileNameFor(KEY, 1)]: fileText(KEY, 1, []) })
+    const jobs: Promise<unknown>[] = []
+    for (let i = 0; i < 10; i++) jobs.push(addResult(store, cardOf('EASYROMS'), speed(TODAY, 30)))
+    jobs.push(renameCard(store, KEY, 1, 'Games', TODAY))
+    await Promise.all(jobs)
+    const file = parseCardFile(data[fileNameFor(KEY, 1)] as string)
+    expect(file.ok && file.file.lines).toHaveLength(10)
+    expect(file.ok && file.file.label).toBe('Games')
+  })
+})
+
+describe('months with errors keep saying so', () => {
+  it('a month summary that folded an error still shows the error', () => {
+    let file = newCardFile(KEY, 1, 'EASYROMS')
+    file = appendLine(file, readError('2020-01-02'))
+    for (let i = 0; i < LINE_CAP + 5; i++) file = appendLine(file, speed('2026-12-01', 30))
+    const month = file.lines.find((l) => l.kind === 'month' && l.date.startsWith('2020-01'))
+    expect(month?.errors).toBe(1)
+    expect(month?.summary).toContain('with errors')
+    expect(warningsFor(file).some((w) => w.kind === 'error')).toBe(false)
+  })
+})
+
+describe('"This is a different card"', () => {
+  it('moves the latest result to a new card with the same name, and later results go there', async () => {
+    const { store, data } = memoryStore({ [fileNameFor(KEY, 1)]: fileText(KEY, 1, [{ ...speed(TODAY, 30), seq: 0, clockBack: false }]) })
+    await addResult(store, cardOf('EASYROMS'), speed('2026-12-02', 31))
+    const moved = await splitLatest(store, cardOf('EASYROMS'), 1, TODAY)
+    expect(moved.status).toBe('saved')
+    expect(moved.slot).toBe(2)
+    const old = JSON.parse(data[fileNameFor(KEY, 1)] as string)
+    expect(old.lines).toHaveLength(1)
+    expect(old.names).toEqual([])
+    const next = await addResult(store, cardOf('EASYROMS'), speed(TODAY, 32))
+    expect(next.slot).toBe(2)
+  })
+})
+
+describe('the real-size test: only read and data errors warn', () => {
+  it('marks only read-errors and damaged as errors; a size fault, a pass, or a stop is not', () => {
+    expect(capacityOutcome('pass').error).toBe(false)
+    expect(capacityOutcome('cut-off').error).toBe(false)
+    expect(capacityOutcome('wrap').error).toBe(false)
+    expect(capacityOutcome('damaged').error).toBe(true)
+    expect(capacityOutcome('read-errors').error).toBe(true)
   })
 })

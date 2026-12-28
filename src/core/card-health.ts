@@ -362,23 +362,115 @@ export async function setAsideName(store: HealthStore, name: string, date: strin
   }
 }
 
-export type LoadedCard =
-  | { status: 'none'; files: []; setAside: string[]; pending: null }
-  | { status: 'ok'; files: CardFile[]; setAside: string[]; pending: Pending | null }
-  | { status: 'unreadable'; files: CardFile[]; setAside: string[]; pending: null; problem: string }
+// ---- Held results: questions waiting for an answer ----
 
-export interface Pending {
+/** Most results held at once across all questions. Errors are never dropped to make room for other results. */
+export const HELD_CAP = 50
+
+export interface Held {
   name: string
-  /** The slot the app suggests, or null for a new card. */
-  suggested: number | null
+  /** 'name': the card's name is new. 'fit': the speed doesn't fit the card it matched. */
   reason: 'name' | 'fit'
+  suggested: number | null
   candidates: CardChoice[]
-  line: NewLine
+  lines: NewLine[]
 }
 
+export interface Pending {
+  version: 1
+  key: string
+  groups: Held[]
+}
+
+const isNewLine = (v: unknown): v is NewLine => {
+  if (!isObject(v)) return false
+  return (
+    typeof v.date === 'string' &&
+    DATE_RE.test(v.date) &&
+    (v.kind === 'speed' || v.kind === 'check' || v.kind === 'capacity') &&
+    typeof v.error === 'boolean' &&
+    typeof v.summary === 'string' &&
+    isNullableString(v.reader) &&
+    isNullableNumber(v.writeMBps) &&
+    isNullableNumber(v.readMBps)
+  )
+}
+
+/** Reads the held file. Any unexpected shape is "damaged": the caller sets it aside. Never throws. */
+export function parsePending(text: string, key: string): { ok: true; pending: Pending } | { ok: false; reason: string } {
+  let data: unknown
+  try {
+    data = JSON.parse(text)
+  } catch {
+    return { ok: false, reason: 'not valid JSON' }
+  }
+  if (!isObject(data) || data.version !== 1 || data.key !== key || !Array.isArray(data.groups)) return { ok: false, reason: 'not a held-results file' }
+  for (const g of data.groups) {
+    if (!isObject(g) || typeof g.name !== 'string') return { ok: false, reason: 'bad question' }
+    if (g.reason !== 'name' && g.reason !== 'fit') return { ok: false, reason: 'bad reason' }
+    if (!isNullableNumber(g.suggested)) return { ok: false, reason: 'bad suggestion' }
+    if (!Array.isArray(g.candidates) || !g.candidates.every((c) => isObject(c) && isNumber(c.slot) && isNullableString(c.label) && Array.isArray(c.names))) {
+      return { ok: false, reason: 'bad candidates' }
+    }
+    if (!Array.isArray(g.lines) || !g.lines.every(isNewLine)) return { ok: false, reason: 'bad held result' }
+  }
+  return { ok: true, pending: data as unknown as Pending }
+}
+
+function heldCount(groups: Held[]): number {
+  return groups.reduce((n, g) => n + g.lines.length, 0)
+}
+
+/** Adds a held result. When full, the oldest result that is not an error goes first. Returns false if nothing can go. */
+function holdLine(groups: Held[], group: Held, line: NewLine): { groups: Held[]; ok: boolean } {
+  const next = groups.map((g) => (g.name === group.name ? { ...g, lines: [...g.lines, line] } : g))
+  if (!groups.some((g) => g.name === group.name)) next.push({ ...group, lines: [line] })
+  let result = next
+  let total = heldCount(result)
+  while (total > HELD_CAP) {
+    // Find the oldest non-error result across all questions.
+    let victim: { g: number; l: number } | null = null
+    result.forEach((g, gi) =>
+      g.lines.forEach((l, li) => {
+        if (!l.error && victim === null) victim = { g: gi, l: li }
+      })
+    )
+    if (victim === null) return { groups, ok: false }
+    const v = victim as { g: number; l: number }
+    result = result.map((g, gi) => (gi === v.g ? { ...g, lines: g.lines.filter((_, li) => li !== v.l) } : g))
+    total -= 1
+  }
+  return { groups: result.filter((g) => g.lines.length > 0), ok: true }
+}
+
+/** Loads and validates the held file. A damaged one is set aside under a dated name; its report says so. */
+async function loadPending(store: HealthStore, key: string, today: string): Promise<{ pending: Pending | null; setAside: string[]; problem: string | null }> {
+  const name = pendingNameFor(key)
+  if (!(await store.list()).includes(name)) return { pending: null, setAside: [], problem: null }
+  let text: string
+  try {
+    text = await store.read(name)
+  } catch {
+    return { pending: null, setAside: [], problem: "Results waiting for an answer couldn't be read. Nothing was changed. Check the computer's permissions, then open this again." }
+  }
+  const parsed = parsePending(text, key)
+  if (parsed.ok) return { pending: parsed.pending, setAside: [], problem: null }
+  const target = await setAsideName(store, name, today)
+  await store.rename(name, target)
+  return { pending: null, setAside: [target], problem: null }
+}
+
+// ---- Loading a card ----
+
+export type LoadedCard =
+  | { status: 'none'; files: []; setAside: string[]; pending: null; problem: null }
+  | { status: 'ok'; files: CardFile[]; setAside: string[]; pending: Pending | null; problem: null }
+  | { status: 'unreadable'; files: CardFile[]; setAside: string[]; pending: null; problem: string }
+
 /**
- * Loads every history file for one fingerprint. A file that can't be parsed is set aside under a dated name and
- * reported; a file that can't be READ at all makes the status 'unreadable', never 'none': nothing is guessed.
+ * Loads every history file and the held results for one fingerprint. A file that can't be parsed is set aside under a
+ * dated name and reported; a file that can't be READ makes the status 'unreadable', never 'none'. Never throws on a
+ * damaged file.
  */
 export async function loadCard(store: HealthStore, key: string, today: string): Promise<LoadedCard> {
   const names = (await store.list()).filter((n) => {
@@ -407,25 +499,16 @@ export async function loadCard(store: HealthStore, key: string, today: string): 
     files.push(parsed.file)
   }
   files.sort((a, b) => a.slot - b.slot)
-  const pending = await loadPending(store, key)
+  const held = await loadPending(store, key, today)
+  if (held.setAside.length) setAside.push(...held.setAside)
+  if (held.problem) problem = held.problem
   if (problem) return { status: 'unreadable', files, setAside, pending: null, problem }
-  if (files.length === 0) return { status: 'none', files: [], setAside, pending: null }
-  return { status: 'ok', files, setAside, pending }
-}
-
-async function loadPending(store: HealthStore, key: string): Promise<Pending | null> {
-  const name = pendingNameFor(key)
-  if (!(await store.list()).includes(name)) return null
-  try {
-    const data = JSON.parse(await store.read(name)) as Pending
-    return data && typeof data === 'object' ? data : null
-  } catch {
-    return null
-  }
+  if (files.length === 0) return { status: 'none', files: [], setAside, pending: null, problem: null }
+  return { status: 'ok', files, setAside, pending: held.pending, problem: null }
 }
 
 export async function savePending(store: HealthStore, key: string, pending: Pending | null): Promise<void> {
-  if (pending === null) return void (await store.remove(pendingNameFor(key)))
+  if (pending === null || pending.groups.length === 0) return void (await store.remove(pendingNameFor(key)))
   await store.write(pendingNameFor(key), `${JSON.stringify(pending, null, 2)}\n`)
 }
 
@@ -434,7 +517,21 @@ export function keyFor(drive: Drive): string | null {
   return fingerprintOf(drive)
 }
 
-/** One result, in the card's file. Used by the tests and by the tools that finish a test. */
+// ---- One change at a time per card ----
+
+const queues = new Map<string, Promise<unknown>>()
+
+/** Runs load-change-write for one card at a time. A second change waits for the first; a failure doesn't block the queue. */
+export function serialFor<T>(key: string, task: () => Promise<T>): Promise<T> {
+  const previous = queues.get(key) ?? Promise.resolve()
+  const next = previous.catch(() => undefined).then(task)
+  queues.set(
+    key,
+    next.catch(() => undefined)
+  )
+  return next
+}
+
 export interface AddOutcome {
   status: 'saved' | 'asked' | 'unknown' | 'failed'
   message: string
@@ -442,78 +539,158 @@ export interface AddOutcome {
 }
 
 /**
- * Records one finished test. Saves it when the card is known; asks first when the card's name is new or the write
- * speed doesn't fit the card's history. Never throws: the test has already finished, so failures are reported.
+ * Records one finished test. Saves it when the card is known and the speed fits; otherwise holds it for a question.
+ * Never throws: the test has already finished, so failures are reported.
  */
-export async function addResult(
-  store: HealthStore,
-  drive: Drive,
-  line: NewLine,
-  today: string = new Date().toISOString().slice(0, 10)
-): Promise<AddOutcome> {
-  try {
-    const key = keyFor(drive)
-    if (key === null) return { status: 'unknown', message: "This computer didn't report the card's sizes, so the result was not kept." }
-    const name = drive.name.trim()
-    const loaded = await loadCard(store, key, today)
-    if (loaded.status === 'unreadable') return { status: 'failed', message: loaded.problem }
-    const id = identify(name, loaded.files)
-    if (id.status === 'ask' || (id.status === 'match' && loaded.files.length > 0 && doesNotFit(loaded.files.find((f) => f.slot === id.slot) as CardFile, line.writeMBps))) {
-      const suggested = id.status === 'match' ? id.slot : null
-      const pending: Pending = {
-        name,
-        suggested,
-        reason: id.status === 'ask' ? 'name' : 'fit',
-        candidates: id.status === 'ask' ? id.candidates : loaded.files.map((f) => ({ slot: f.slot, label: f.label, names: f.names })),
-        line
+export function addResult(store: HealthStore, drive: Drive, line: NewLine, today: string = localToday()): Promise<AddOutcome> {
+  const key = keyFor(drive)
+  if (key === null) return Promise.resolve({ status: 'unknown', message: "This computer didn't report the card's sizes, so the result was not kept." })
+  return serialFor(key, async () => {
+    try {
+      const name = drive.name.trim()
+      const loaded = await loadCard(store, key, today)
+      if (loaded.status === 'unreadable') return { status: 'failed' as const, message: loaded.problem }
+      const pending = loaded.pending ?? { version: 1 as const, key, groups: [] }
+      const heldGroup = pending.groups.find((g) => g.name === name)
+      const id = identify(name, loaded.files)
+      const matched = id.status === 'match' ? loaded.files.find((f) => f.slot === id.slot) : undefined
+      const fits = matched === undefined || !doesNotFit(matched, line.writeMBps)
+      if (!heldGroup && id.status === 'new') {
+        await store.write(fileNameFor(key, id.slot), serializeCardFile(appendLine(newCardFile(key, id.slot, name), line)))
+        return { status: 'saved' as const, message: 'Saved to this computer.', slot: id.slot }
       }
-      await savePending(store, key, pending)
-      return { status: 'asked', message: 'Is this the same card? The result is kept until you say.' }
+      if (!heldGroup && matched && fits) {
+        await store.write(fileNameFor(key, matched.slot), serializeCardFile(appendLine(matched, line)))
+        return { status: 'saved' as const, message: 'Saved to this computer.', slot: matched.slot }
+      }
+      // Hold it. Keep the question's choices current.
+      const group: Held =
+        heldGroup ??
+        (id.status === 'ask'
+          ? { name, reason: 'name', suggested: null, candidates: id.candidates, lines: [] }
+          : id.status === 'match'
+            ? { name, reason: 'fit', suggested: id.slot, candidates: loaded.files.map((f) => ({ slot: f.slot, label: f.label, names: f.names })), lines: [] }
+            : { name, reason: 'name', suggested: null, candidates: [], lines: [] })
+      const held = holdLine(pending.groups, group, line)
+      if (!held.ok) return { status: 'failed' as const, message: `Too many results are waiting for an answer (${HELD_CAP} at most). Answer the question on screen first.` }
+      await savePending(store, key, { ...pending, groups: held.groups })
+      return { status: 'asked' as const, message: 'Is this the same card? The result is kept until you say.' }
+    } catch (error) {
+      return { status: 'failed' as const, message: error instanceof HealthWriteError ? error.message : "The result couldn't be kept. The test itself finished." }
     }
-    const slot = id.slot
-    const current = loaded.files.find((f) => f.slot === slot) ?? newCardFile(key, slot, name)
-    await store.write(fileNameFor(key, slot), serializeCardFile(appendLine(current, line)))
-    return { status: 'saved', message: 'Saved to this computer.', slot }
-  } catch (error) {
-    const message = error instanceof HealthWriteError ? error.message : "The result couldn't be kept. The test itself finished."
-    return { status: 'failed', message }
-  }
+  })
 }
 
-/** Answers the pending question: which card the result belongs to, or a new one. Saves the held result. */
-export async function answerPending(store: HealthStore, drive: Drive, choice: { slot: number } | 'new', today: string): Promise<AddOutcome> {
+function localToday(): string {
+  const d = new Date()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+/**
+ * Answers the first question: every held result with its name goes to one card, or to a new card. One answer covers
+ * all of them. Writes the card first, then the held file; if the computer stops between the two, the results may
+ * show twice, but none is lost.
+ */
+export function answerPending(store: HealthStore, drive: Drive, choice: { slot: number } | 'new', today: string): Promise<AddOutcome> {
   const key = keyFor(drive)
-  if (key === null) return { status: 'unknown', message: "This computer didn't report the card's sizes." }
-  const loaded = await loadCard(store, key, today)
-  if (loaded.status === 'unreadable') return { status: 'failed', message: loaded.problem }
-  const pending = loaded.pending
-  if (!pending) return { status: 'failed', message: 'There is no question waiting for an answer.' }
-  const name = pending.name
-  if (choice !== 'new' && !loaded.files.some((f) => f.slot === choice.slot)) return { status: 'failed', message: 'That card is not in this history.' }
-  try {
-    const applied = applyAnswer(loaded.files, key, name, choice)
-    const target = applied.files.find((f) => f.slot === applied.slot) as CardFile
-    await store.write(fileNameFor(key, applied.slot), serializeCardFile(appendLine(target, pending.line)))
-    await savePending(store, key, null)
-    return { status: 'saved', message: 'Saved to this computer.', slot: applied.slot }
-  } catch (error) {
-    return { status: 'failed', message: error instanceof HealthWriteError ? error.message : "The answer couldn't be saved." }
-  }
+  if (key === null) return Promise.resolve({ status: 'unknown', message: "This computer didn't report the card's sizes." })
+  return serialFor(key, async () => {
+    try {
+      const loaded = await loadCard(store, key, today)
+      if (loaded.status === 'unreadable') return { status: 'failed' as const, message: loaded.problem }
+      const pending = loaded.pending
+      const group = pending?.groups[0]
+      if (!pending || !group) return { status: 'failed' as const, message: 'There is no question waiting for an answer.' }
+      if (choice !== 'new' && !loaded.files.some((f) => f.slot === choice.slot)) return { status: 'failed' as const, message: 'That card is not in this history.' }
+      const applied = applyAnswer(loaded.files, key, group.name, choice)
+      let target = applied.files.find((f) => f.slot === applied.slot) as CardFile
+      for (const line of group.lines) target = appendLine(target, line)
+      await store.write(fileNameFor(key, applied.slot), serializeCardFile(target))
+      const rest = { ...pending, groups: pending.groups.slice(1) }
+      await savePending(store, key, rest)
+      return { status: 'saved' as const, message: 'Saved to this computer.', slot: applied.slot }
+    } catch (error) {
+      return { status: 'failed' as const, message: error instanceof HealthWriteError ? error.message : "The answer couldn't be saved." }
+    }
+  })
+}
+
+/**
+ * "This is a different card": moves the card's latest result to a new card with the same name. Later results with that
+ * name then go to the new card, because the name is now only on that card. The old card loses that name.
+ */
+export function splitLatest(store: HealthStore, drive: Drive, slot: number, today: string): Promise<AddOutcome> {
+  const key = keyFor(drive)
+  if (key === null) return Promise.resolve({ status: 'unknown', message: "This computer didn't report the card's sizes." })
+  return serialFor(key, async () => {
+    try {
+      const loaded = await loadCard(store, key, today)
+      if (loaded.status === 'unreadable') return { status: 'failed' as const, message: loaded.problem }
+      const from = loaded.files.find((f) => f.slot === slot)
+      const name = drive.name.trim()
+      if (!from || !from.names.includes(name)) return { status: 'failed' as const, message: 'That card does not have this name.' }
+      const detailed = from.lines.filter((l) => l.kind !== 'month')
+      const latest = detailed.reduce<HealthLine | null>((best, l) => (best === null || l.seq > best.seq ? l : best), null)
+      const newSlot = loaded.files.reduce((max, f) => Math.max(max, f.slot), 0) + 1
+      const moved: NewLine = latest
+        ? { date: latest.date, kind: latest.kind as HealthKind, error: latest.error, summary: latest.summary, reader: latest.reader, writeMBps: latest.writeMBps, readMBps: latest.readMBps }
+        : { date: today, kind: 'speed', error: false, summary: 'Result moved to this card.', reader: null, writeMBps: null, readMBps: null }
+      const fresh = appendLine(newCardFile(key, newSlot, name), moved)
+      const remaining: CardFile = {
+        ...from,
+        names: from.names.filter((n) => n !== name),
+        lines: latest ? from.lines.filter((l) => l !== latest) : from.lines
+      }
+      await store.write(fileNameFor(key, newSlot), serializeCardFile(fresh))
+      try {
+        await store.write(fileNameFor(key, from.slot), serializeCardFile(remaining))
+      } catch (error) {
+        await store.remove(fileNameFor(key, newSlot)).catch(() => undefined)
+        throw error
+      }
+      return { status: 'saved' as const, message: `Moved to a new card (${newSlot}). Later results with this name go there.`, slot: newSlot }
+    } catch (error) {
+      return { status: 'failed' as const, message: error instanceof HealthWriteError ? error.message : "That couldn't be changed. Nothing was lost." }
+    }
+  })
 }
 
 /** The card's name the person gave. Empty names are refused: there is nothing to show. */
-export async function renameCard(store: HealthStore, key: string, slot: number, label: string, today: string): Promise<'done' | 'missing'> {
-  const loaded = await loadCard(store, key, today)
-  const file = loaded.files.find((f) => f.slot === slot)
-  if (!file) return 'missing'
-  await store.write(fileNameFor(key, slot), serializeCardFile({ ...file, label: label.trim() === '' ? null : label.trim() }))
-  return 'done'
+export function renameCard(store: HealthStore, key: string, slot: number, label: string, today: string): Promise<'done' | 'missing'> {
+  return serialFor(key, async () => {
+    const loaded = await loadCard(store, key, today)
+    const file = loaded.files.find((f) => f.slot === slot)
+    if (!file) return 'missing' as const
+    await store.write(fileNameFor(key, slot), serializeCardFile({ ...file, label: label.trim() === '' ? null : label.trim() }))
+    return 'done' as const
+  })
 }
 
 /** Deletes one card's history file. Only that file; nothing else in the folder is touched. */
-export async function deleteCard(store: HealthStore, key: string, slot: number): Promise<boolean> {
-  const name = fileNameFor(key, slot)
-  if (!(await store.list()).includes(name)) return false
-  await store.remove(name)
-  return true
+export function deleteCard(store: HealthStore, key: string, slot: number): Promise<boolean> {
+  return serialFor(key, async () => {
+    const name = fileNameFor(key, slot)
+    if (!(await store.list()).includes(name)) return false
+    await store.remove(name)
+    return true
+  })
+}
+
+// ---- The real-size test's outcomes ----
+
+/** What a finished verify means for the history. Only read errors and damaged data are errors; a size fault is not. */
+export function capacityOutcome(kind: 'pass' | 'cut-off' | 'wrap' | 'damaged' | 'read-errors'): { error: boolean; summary: string } {
+  switch (kind) {
+    case 'pass':
+      return { error: false, summary: 'Real-size test: the card holds the size it reports.' }
+    case 'cut-off':
+      return { error: false, summary: 'Real-size test: the card holds less than it reports.' }
+    case 'wrap':
+      return { error: false, summary: 'Real-size test: the card holds less than it reports (data wrapped back to the start).' }
+    case 'damaged':
+      return { error: true, summary: 'Real-size test: data read back wrong. Read or verify error.' }
+    case 'read-errors':
+      return { error: true, summary: 'Real-size test: the card gave read errors.' }
+  }
 }

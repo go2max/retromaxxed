@@ -16,16 +16,18 @@ import {
   nodeHealthStore,
   renameCard,
   middleWrite,
+  splitLatest,
   warningsFor,
   type CardFile,
   type HealthLine,
   type HealthStore,
   type NewLine,
-  type Pending
+  type Held
 } from '../../core/card-health'
 import type { CheckResult } from '../../core/card-errors'
 import type { SpeedOutcome } from '../../core/card-speed'
 import type { Judgement } from '../../core/card-capacity'
+import { capacityOutcome } from '../../core/card-health'
 import type { MainTool, ToolContext } from '../../core/tool-types'
 import type { Drive } from '../../core/types'
 
@@ -100,14 +102,15 @@ export async function recordCheckResult(drive: Drive, result: CheckResult, files
 }
 
 /** The capacity test's verify step. Anything other than a clean pass is an error the person should see. */
+/** Called only for a finished verify. Stopped, not-finished and couldn't-check runs never reach here, so they keep no result. */
 export async function recordCapacityJudgement(drive: Drive, judgement: Judgement): Promise<void> {
   try {
-    const clean = judgement.kind === 'pass'
+    const word = capacityOutcome(judgement.kind)
     await addResult(healthStore(), drive, {
       date: localDate(),
       kind: 'capacity',
-      error: !clean,
-      summary: clean ? 'Real-size test: the card holds the size it reports.' : `Real-size test: ${judgement.kind.replace('-', ' ')}. The card may not hold the size it reports.`,
+      error: word.error,
+      summary: word.summary,
       reader: readerOf(drive),
       writeMBps: null,
       readMBps: null
@@ -146,14 +149,16 @@ function cardView(file: CardFile) {
   }
 }
 
-function questionView(pending: Pending) {
+function questionView(group: Held) {
   return {
-    name: pending.name,
-    reason: pending.reason,
-    suggestedSlot: pending.suggested,
-    candidates: pending.candidates.map((c) => ({ slot: c.slot, label: c.label, names: c.names })),
-    summary: pending.line.summary,
-    date: pending.line.date
+    name: group.name,
+    reason: group.reason,
+    suggestedSlot: group.suggested,
+    candidates: group.candidates.map((c) => ({ slot: c.slot, label: c.label, names: c.names })),
+    count: group.lines.length,
+    // Errors show at once, even while the question waits.
+    errors: group.lines.filter((l) => l.error).map((l) => ({ date: l.date, summary: l.summary })),
+    summaries: group.lines.slice(-3).map((l) => ({ date: l.date, summary: l.summary }))
   }
 }
 
@@ -183,19 +188,20 @@ async function statusOf(context: ToolContext) {
     }
   }
   const loaded = await loadCard(healthStore(), key, localDate())
+  const groups = loaded.pending?.groups ?? []
+  const heldErrors = groups.flatMap((g) => g.lines.filter((l) => l.error).map((l) => ({ kind: 'error' as const, text: `A read or verify error was recorded on ${l.date}: ${l.summary} Copy your saves off this card now, while it still reads.` })))
+  const setAsideNote =
+    loaded.setAside.length > 0 ? `A history file could not be read. It was set aside as ${loaded.setAside.join(', ')} and a new history was started. The card was not touched.` : null
   if (loaded.status === 'unreadable') {
-    return { state: 'unreadable' as const, message: loaded.problem, cards: loaded.files.map(cardView), question: null, setAside: loaded.setAside }
+    return { state: 'unreadable' as const, message: loaded.problem, cards: loaded.files.map(cardView), question: null, questions: [], heldWarnings: heldErrors, setAside: loaded.setAside }
   }
-  const state = loaded.status === 'none' ? ('none' as const) : ('ok' as const)
-  const message =
-    loaded.setAside.length > 0
-      ? `A history file could not be read. It was set aside as ${loaded.setAside.join(', ')} and a new history was started. The card was not touched.`
-      : null
   return {
-    state,
-    message,
+    state: loaded.status === 'none' ? ('none' as const) : ('ok' as const),
+    message: setAsideNote,
     cards: loaded.files.map(cardView),
-    question: loaded.pending ? questionView(loaded.pending) : null,
+    question: groups[0] ? questionView(groups[0]) : null,
+    questions: groups.map(questionView),
+    heldWarnings: heldErrors,
     setAside: loaded.setAside
   }
 }
@@ -217,6 +223,14 @@ export const tool: MainTool = {
       const key = keyFor(context.drive)
       if (key === null) return { status: 'unknown' as const, message: "This computer didn't report the card's sizes." }
       const outcome = await answerPending(healthStore(), context.drive, choice, localDate())
+      return { ...outcome, view: await statusOf(context) }
+    },
+
+    /** "This is a different card": moves the card's latest result to a new card with the same name. */
+    async split(context, args) {
+      const slot = slotOf((args as { slot?: unknown } | null)?.slot)
+      if (slot === null || (args as { confirm?: unknown } | null)?.confirm !== true) return { status: 'failed' as const, message: 'Nothing was moved.' }
+      const outcome = await splitLatest(healthStore(), context.drive, slot, localDate())
       return { ...outcome, view: await statusOf(context) }
     },
 

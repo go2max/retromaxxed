@@ -42,6 +42,7 @@ interface View {
   message: string | null
   cards: Card[]
   question: Question | null
+  heldWarnings: { kind: 'error'; text: string }[]
   setAside: string[]
 }
 
@@ -132,6 +133,11 @@ function CardBlock({ card, run, busy, onChanged }: { card: Card; run: ToolScreen
   const errors = card.warnings.filter((w) => w.kind === 'error')
   const slow = card.warnings.filter((w) => w.kind === 'slow')
 
+  const split = async () => {
+    const result = await run('split', { slot: card.slot, confirm: true })
+    setNote(resultNote(result))
+    if (result.ok) onChanged((result.value as { view: View }).view)
+  }
   const save = async () => {
     const result = await run('rename', { slot: card.slot, label: label.trim() })
     setNote(resultNote(result))
@@ -166,6 +172,7 @@ function CardBlock({ card, run, busy, onChanged }: { card: Card; run: ToolScreen
         </p>
       ))}
 
+      <p className="muted">Results named {card.names.join(', ')} are saved to {title}.</p>
       <Chart rows={card.rows} label={title} />
       <HistoryTable rows={card.rows} />
 
@@ -177,6 +184,13 @@ function CardBlock({ card, run, busy, onChanged }: { card: Card; run: ToolScreen
         <button type="button" onClick={save} disabled={busy}>
           Save name
         </button>
+      </div>
+
+      <div className="health-actions">
+        <button type="button" onClick={() => void split()} disabled={busy}>
+          This is a different card
+        </button>
+        <span className="muted">Moves this card's latest result to a new card. Later results with this name go there.</span>
       </div>
 
       <div className="health-actions">
@@ -278,6 +292,15 @@ function HealthScreen({ run }: ToolScreenProps) {
       )}
       {view.state === 'unknown' && <p className="muted">{view.message}</p>}
       {view.message && view.state !== 'unreadable' && <p className="muted">{view.message}</p>}
+
+      {view.heldWarnings.map((w) => (
+        <div key={w.text} className="health-warn" role="alert">
+          <p>{w.text}</p>
+          <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('studio:open-tab', { detail: 'backup' }))}>
+            Go to Backup
+          </button>
+        </div>
+      ))}
 
       {view.question && (
         <QuestionBox question={view.question} run={run} busy={busy} onChanged={changed} />
