@@ -18,6 +18,7 @@ import {
   orientedSize,
   orientPixels,
   photoCardPath,
+  photoViewingNote,
   placement,
   readPictureHeader,
   sizeRefusal,
@@ -318,5 +319,38 @@ describe('copying through the change record', () => {
     const outcome = await applyStreamedFiles(drive, [copyOf(Buffer.from('new'))], 'Copy a picture', () => {})
     expect(outcome.status).toBe('failed')
     expect(await readFile(join(games, 'photos', 'rk-photo-001.jpg'), 'utf8')).toBe('keep me')
+  })
+})
+
+describe('viewing note on the photos page', () => {
+  // No step is checked on a real handheld yet, so every family gets no steps and a plain sentence saying so.
+  it('ArkOS-family card: says no checked steps exist, names the photos folder', () => {
+    const note = photoViewingNote('arkos-family')
+    expect(note.family).toBe('arkos-family')
+    expect(note.folder).toBe('photos/')
+    expect(note.steps).toEqual([])
+    expect(note.lines.join(' ')).toMatch(/ArkOS-family system\. We have no checked steps/)
+    expect(note.lines.join(' ')).toMatch(/not checked on a real handheld/)
+  })
+
+  it('EmuELEC-type card: says no checked steps exist', () => {
+    const note = photoViewingNote('emuelec-family')
+    expect(note.steps).toEqual([])
+    expect(note.lines.join(' ')).toMatch(/EmuELEC-type system\. We have no checked steps/)
+  })
+
+  it('unknown card: says it could not tell the system, and gives no steps', () => {
+    const note = photoViewingNote('unknown')
+    expect(note.steps).toEqual([])
+    expect(note.lines.join(' ')).toMatch(/could not tell which system/)
+    expect(note.lines.join(' ')).not.toMatch(/ArkOS|EmuELEC/)
+  })
+
+  it('every family uses forward slashes in the folder, never a Windows separator', () => {
+    for (const family of ['arkos-family', 'emuelec-family', 'unknown'] as const) {
+      const note = photoViewingNote(family)
+      expect(note.folder).not.toMatch(/\\/)
+      expect(note.lines[0]).toContain('photos/ folder')
+    }
   })
 })

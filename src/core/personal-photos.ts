@@ -2,7 +2,7 @@ import { readdir, lstat } from 'node:fs/promises'
 import { checkDrive } from './safety'
 import { freeBytesOf } from './archives'
 import { gamesPartitions } from './scan'
-import type { Drive } from './types'
+import type { Drive, SystemFamily } from './types'
 
 /*
  * Personal photos for the handheld: the owner's own pictures, made small enough for the screen and copied to the
@@ -280,6 +280,41 @@ export function nextPhotoNumber(names: string[]): number {
   return highest + 1
 }
 
+/**
+ * What to tell the owner about seeing the copies on the handheld. No steps are checked on a real handheld yet for any
+ * system, so `steps` is empty and the text says so. Add steps here only after they were tried on that system's card,
+ * and name where they came from in the work log.
+ */
+export interface PhotoViewingNote {
+  family: SystemFamily
+  /** Where the copies are, on the games partition. */
+  folder: string
+  /** Plain sentences that say what is known and what is not. */
+  lines: string[]
+  /** Numbered steps, only for systems where they were checked. Empty for now. */
+  steps: string[]
+}
+
+export function photoViewingNote(family: SystemFamily): PhotoViewingNote {
+  const folder = `${PHOTO_FOLDER}/`
+  const system =
+    family === 'arkos-family'
+      ? 'This card holds an ArkOS-family system. We have no checked steps for viewing photos on it yet.'
+      : family === 'emuelec-family'
+        ? 'This card holds an EmuELEC-type system. We have no checked steps for viewing photos on it yet.'
+        : 'We could not tell which system this card holds, so there are no steps for viewing photos.'
+  return {
+    family,
+    folder,
+    lines: [
+      `The copies are in the ${folder} folder on the games partition.`,
+      system,
+      'Nothing here sets a slideshow. An image viewer, such as RetroArch\'s, may open the copies; that is not checked on a real handheld.'
+    ],
+    steps: []
+  }
+}
+
 export interface PhotoListing {
   /** ok: read. no-folder: there is no photos folder yet. unreadable: it couldn't be read. refused: the card is not allowed. */
   state: 'ok' | 'no-folder' | 'unreadable' | 'refused'
@@ -288,6 +323,8 @@ export interface PhotoListing {
   otherFiles: number
   cut: boolean
   message: string | null
+  /** What to tell the owner about viewing the copies. Set by the window's list action. */
+  viewing?: PhotoViewingNote
 }
 
 /** The games partition's folder, or a plain reason there isn't exactly one. */

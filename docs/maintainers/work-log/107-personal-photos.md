@@ -12,7 +12,15 @@ The originals are only read. It can also list the copies this app made and set c
 - `src/main/tools/personal-photos.ts`: the window's actions. Decodes and encodes with Electron's nativeImage.
   Copies go through `applyStreamedFiles`; removal through `planFiles` and `applyPlan`.
 - `src/renderer/src/tools/personal-photos/tool.tsx` and `tool.css`: the screen.
-- `test/personal-photos.test.ts`: header, rotation, placement, metadata, listing, copy and undo tests.
+- `test/personal-photos.test.ts`: header, rotation, placement, metadata, listing, copy and undo tests, and the viewing note per family.
+
+## Seeing them on the handheld (added)
+- The photos page now says where the copies are and which system the card holds (`photoViewingNote` in the core file,
+  family from `identifySystem`, read in the list action). For ArkOS-family, EmuELEC-type and unknown cards it says there
+  are no checked steps yet. Steps are an empty list; none is guessed.
+- Source checked: the repo's docs and data had no steps for viewing photos. The only hint is the issue's "Good to know"
+  (RetroArch's image viewer, to verify on a real card). The page says it is not checked.
+- The note is kept in its own state, so it stays on the page after a copy clears the list.
 
 ## Decisions and why
 - No new packages. nativeImage re-encodes, so the copy has no EXIF, XMP or GPS. Rotation is done on pixels
@@ -29,7 +37,7 @@ The originals are only read. It can also list the copies this app made and set c
   A damaged file and a file claiming 20,000 by 20,000 were skipped with a message; the rest were copied.
 
 ## Not done or not tested
-- Viewing on a real R36S: not checked. The slideshow setting is not changed (that is #126).
+- Viewing on a real R36S: not checked. The slideshow setting is not changed (that is #126). Real steps per system go on #305.
 - HEIC is not supported (no decoder added); such files are skipped with a message.
 - Removing copies was not run in the app. The preview shows names and sizes, not the picture.
 
