@@ -17,6 +17,8 @@ export interface Notice {
 }
 
 export interface ChangesView {
+  /** Reloads the change list, for a change made from another tab (such as putting saves back). */
+  refreshHistory: () => Promise<void>
   /** Game ids ticked on the Duplicates view. */
   selected: ReadonlySet<string>
   /** Ticks or unticks one copy. `groupIds` are every copy in its group, so the last copy can't be ticked away. */
@@ -243,6 +245,7 @@ export function useChanges(driveId: string, reloadLibrary: () => void): ChangesV
   )
 
   return {
+    refreshHistory,
     selected,
     toggle,
     selectExtras,

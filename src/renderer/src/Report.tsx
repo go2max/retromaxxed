@@ -12,8 +12,11 @@ import { useRepairs } from './handheld/useRepairs'
 import { LogsTab } from './Logs'
 import { MoveEntry } from './move/MoveEntry'
 import { formatSize } from './format'
+import { hasUnreadablePart, UNREADABLE_NOTE } from './card-notes'
 import { Tabs, type TabId } from './Tabs'
 import { ToolsTab } from './tools'
+import { SavesTab } from './Saves'
+import { useSaves } from './useSaves'
 import { useBackup } from './useBackup'
 import { useCardActions } from './useCardActions'
 import { useChanges } from './useChanges'
@@ -110,7 +113,10 @@ function Storage({ partitions }: { partitions: Partition[] }) {
     <section className="section">
       <h3>Storage</h3>
       {partitions.length === 0 ? (
-        <p className="muted">No partitions found.</p>
+        <>
+          <p className="muted">This computer can't open any part of this card.</p>
+          <p className="muted">{UNREADABLE_NOTE}</p>
+        </>
       ) : (
         <>
           <div className="storage" aria-hidden="true">
@@ -133,6 +139,7 @@ function Storage({ partitions }: { partitions: Partition[] }) {
               </li>
             ))}
           </ul>
+          {hasUnreadablePart(partitions) && <p className="muted">{UNREADABLE_NOTE}</p>}
         </>
       )}
     </section>
@@ -249,6 +256,14 @@ export function Report({ report, onEjected, onMove }: { report: CardReport; onEj
   // Setting games aside: the selection, the preview and the history are kept here for the same reason.
   const changes = useChanges(report.driveId, games.reload)
   const cardActions = useCardActions(report.driveId, onEjected)
+  // Saves: the view, copies and putting back are kept here, so switching tabs doesn't read the card again.
+  const saves = useSaves(report.driveId, changes.refreshHistory)
+  const keepOnNow = saves.keepOn === true
+  // Copies of saves are kept when a card's report opens, if the switch is on. This only reads the card.
+  useEffect(() => {
+    if (keepOnNow) void saves.keepNow()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [report.driveId, keepOnNow])
   // Logs: the choices, search and opened logs are kept here too, so switching tabs doesn't read the card again.
   const logs = useLogs(report.driveId)
   // Cheats: the open game and its unsaved codes are kept here, so switching tabs keeps them.
@@ -353,6 +368,7 @@ export function Report({ report, onEjected, onMove }: { report: CardReport; onEj
               onShowHistory={showHistory}
             />
           ),
+          saves: <SavesTab saves={saves} onOpenHistory={() => setTab('history')} />,
           backup: <BackupTab view={backup} busy={changes.applying || changes.undoing !== null} checks={checks} />,
           handheld: <HandheldTab view={handheld} driveId={report.driveId} />,
           play: <PlayTab view={play} onGoTo={() => setTab('handheld')} />,

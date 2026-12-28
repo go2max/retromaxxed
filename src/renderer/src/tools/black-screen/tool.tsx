@@ -25,7 +25,7 @@ const SURE: Record<Diagnosis['sureness'], string> = {
 }
 
 const SCREEN_NAME: Record<'files' | 'backup' | 'logs', string> = {
-  files: 'Hardware files tab',
+  files: 'Hardware tab',
   backup: 'Backup tab',
   logs: 'Logs tab'
 }
