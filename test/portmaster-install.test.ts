@@ -5,7 +5,9 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { listChanges, undoChange } from '../src/core/changes'
 import { copyPortZips, isPortZipName, parseChecksum, planPortCopies, setAsideDotFiles, type PickedPort } from '../src/core/portmaster-install'
+import type { ToolContext } from '../src/core/tool-types'
 import type { Drive } from '../src/core/types'
+import { tool } from '../src/main/tools/portmaster-install'
 
 // Test folders are real folders in the system temp folder. Nothing here touches a real card.
 let root = ''
@@ -209,6 +211,52 @@ describe('copy, set aside and undo', () => {
     const result = await setAsideDotFiles(drive, ['Keep.zip'])
     expect(result.status).toBe('nothing')
     expect(await readFile(join(folder, '._Keep.zip'), 'utf8')).toBe('not a mac file at all')
+  })
+})
+
+describe('the tool, from choosing to done', () => {
+  /** Runs like the app. duringCopy happens right after the zips are written, as macOS does with its own files. */
+  async function run(duringCopy: (folder: string) => Promise<void>) {
+    const drive = await makeCard()
+    other = await mkdtemp(join(tmpdir(), 'pm-computer-'))
+    const zip = Buffer.from('PK\u0003\u0004 a port zip')
+    await writeFile(join(other, 'Port.zip'), zip)
+    const folder = join(root, 'tools', 'PortMaster', 'autoinstall')
+    const recorded: { action: string; items?: { name: string }[] }[] = []
+    let changes = 0
+    const context = {
+      drive,
+      signal: new AbortController().signal,
+      progress: () => {},
+      askOpen: async () => [join(other, 'Port.zip')],
+      record: async (entry: { action: string }) => void recorded.push(entry),
+      change: async (fn: () => Promise<unknown>) => {
+        const result = await fn()
+        if (++changes === 1) await duringCopy(folder)
+        return result
+      }
+    } as unknown as ToolContext
+    const chosen = (await tool.actions.choose!(context, undefined)) as { planId: string }
+    const preview = (await tool.actions.preview!(context, { planId: chosen.planId })) as { signature: string; dotFiles: string[] }
+    const result = (await tool.actions.apply!(context, { planId: chosen.planId, signature: preview.signature })) as Record<string, unknown>
+    return { folder, preview, result, recorded, zip }
+  }
+
+  it('clears a Mac leftover that appears during the copy, though the preview could not show it', async () => {
+    const r = await run((folder) => writeFile(join(folder, '._Port.zip'), Buffer.concat([APPLE, Buffer.from('x')])))
+    expect(r.preview.dotFiles).toEqual([])
+    expect(r.result).toMatchObject({ status: 'done', copied: ['Port.zip'], dotsCleared: 1, dotsFailed: false })
+    expect(await readdir(r.folder)).toEqual(['Port.zip'])
+    expect(await readFile(join(r.folder, 'Port.zip'))).toEqual(r.zip)
+    expect(r.recorded.map((e) => e.action)).toEqual(['add', 'set-aside'])
+    expect(r.recorded[1]!.items!.map((i) => i.name)).toEqual(['._Port.zip'])
+  })
+
+  it('leaves the leftover of another file alone, and records nothing when there is none', async () => {
+    const r = await run((folder) => writeFile(join(folder, '._Other.zip'), Buffer.concat([APPLE, Buffer.from('x')])))
+    expect(r.result).toMatchObject({ status: 'done', dotsCleared: 0 })
+    expect((await readdir(r.folder)).sort()).toEqual(['._Other.zip', 'Port.zip'])
+    expect(r.recorded.map((e) => e.action)).toEqual(['add'])
   })
 })
 

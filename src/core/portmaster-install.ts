@@ -168,7 +168,8 @@ export async function planPortCopies(drive: Drive, picks: PickedPort[], checks: 
     blocked = `The card needs about ${mb(neededBytes + SPARE_BYTES)} free for these zips, but has ${mb(free)}. Nothing was copied.`
   }
 
-  const signature = JSON.stringify({ rows, dotFiles, free, neededBytes })
+  // Free space moves a little by itself (macOS writes its own files), and it is measured again before copying.
+  const signature = JSON.stringify({ rows, dotFiles, neededBytes })
   return { blocked, rows, dotFiles, freeBytes: free, neededBytes, signature, partition }
 }
 
@@ -197,7 +198,7 @@ export async function copyPortZips(
 export async function setAsideDotFiles(
   drive: Drive,
   zipNames: string[]
-): Promise<{ status: 'nothing' } | { status: 'done' } | { status: 'failed' }> {
+): Promise<{ status: 'nothing' } | { status: 'done'; names: string[] } | { status: 'failed' }> {
   const partitions = gamesPartitions(drive)
   if (partitions.length !== 1 || !checkDrive(drive).ok) return { status: 'failed' }
   const single: Drive = { ...drive, partitions: [partitions[0]!] }
@@ -217,5 +218,5 @@ export async function setAsideDotFiles(
   const plan = await planFiles(single, paths, 'Remove Mac leftovers next to copied ports')
   if (plan.steps.length === 0) return { status: 'nothing' }
   const outcome = await applyPlan(single, plan)
-  return outcome.status === 'done' ? { status: 'done' } : { status: 'failed' }
+  return outcome.status === 'done' ? { status: 'done', names: paths.map((p) => p.slice(AUTOINSTALL.length + 1)) } : { status: 'failed' }
 }

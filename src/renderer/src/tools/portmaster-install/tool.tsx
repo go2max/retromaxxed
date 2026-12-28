@@ -37,6 +37,7 @@ function sizeText(bytes: number): string {
 
 function Screen({ run, cancel }: ToolScreenProps) {
   const [busy, setBusy] = useState(false)
+  const [copying, setCopying] = useState(false)
   const [chosen, setChosen] = useState<Chosen | null>(null)
   const [checks, setChecks] = useState<Record<number, string>>({})
   const [preview, setPreview] = useState<Preview | null>(null)
@@ -45,6 +46,7 @@ function Screen({ run, cancel }: ToolScreenProps) {
 
   const call = async (action: string, args?: unknown): Promise<unknown | null> => {
     setBusy(true)
+    setCopying(action === 'apply')
     let result: ToolResult
     try {
       result = await run(action, args)
@@ -114,7 +116,9 @@ function Screen({ run, cancel }: ToolScreenProps) {
       )}
       {busy && (
         <p>
-          <span className="muted small">Reading the zips. Nothing on the card is changed yet. </span>
+          <span className="muted small">
+            {copying ? 'Copying to the card. Leave the card in. ' : 'Reading the zips. Nothing on the card is changed yet. '}
+          </span>
           <button type="button" className="outline" onClick={cancel}>
             Stop
           </button>

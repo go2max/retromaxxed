@@ -179,17 +179,18 @@ const apply: ToolAction = async (context, args) => {
     reason: outcome.status === 'done' ? undefined : 'The copy did not finish. Open History to see what changed.'
   })
 
-  // Mac leftovers next to the zips just copied. Set aside, never deleted, and only those names.
+  // Mac leftovers next to the zips just copied. Looked for now, not in the preview: macOS makes them during the copy.
+  // Set aside, never deleted, and only those names.
   let dotsCleared = 0
   let dotsFailed = false
-  if (copied.length > 0 && plan.dotFiles.length > 0) {
+  if (copied.length > 0) {
     const dots = await context.change(() => setAsideDotFiles(context.drive, copied))
     if (dots.status === 'done') {
-      dotsCleared = plan.dotFiles.filter((d) => copied.includes(d.slice(2))).length
+      dotsCleared = dots.names.length
       await context.record({
         action: 'set-aside',
         title: 'Removed Mac leftovers next to copied ports',
-        items: plan.dotFiles.filter((d) => copied.includes(d.slice(2))).map((d) => ({ name: d, from: `${AUTOINSTALL}/${d}` })),
+        items: dots.names.map((d) => ({ name: d, from: `${AUTOINSTALL}/${d}` })),
         result: 'done'
       })
     } else if (dots.status === 'failed') dotsFailed = true
