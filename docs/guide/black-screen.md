@@ -19,7 +19,7 @@ The app always says "most likely". It never says a card is certainly fine, even 
 - **If the model is wrong,** choose the right one in the **Hardware** tab. Hardware files are the small files that tell the system which screen and parts your handheld has.
 - **If it restarts or waits,** wait for the time in your system's notes. Do not pull the power only because it restarts.
 - **If it is still stuck,** use the Black screen helper again, and read its answer.
-- **If the picture worked when you made a backup,** the app can offer to put back the hardware files from that backup. It offers this only when the backup has the files that are missing or changed.
+- **If the picture worked when you made a backup,** the app compares the start-up files with that backup. It names the files that are missing or changed, and the steps to copy them back by hand. It can't copy them back for you yet.
 
 ## A warning about clones
 
