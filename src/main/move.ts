@@ -82,6 +82,10 @@ let stateLock: Promise<unknown> = Promise.resolve()
 let currentAbort: AbortController | null = null
 /** The comparison of a typed hash with the file, if one is running. Stopped by the same Cancel button as the check. */
 let hashAbort: AbortController | null = null
+/** True while a move step or a hash check runs. The update check waits for it. */
+export function moveReading(): boolean {
+  return currentAbort !== null || hashAbort !== null
+}
 
 function serial<T>(run: () => Promise<T>): Promise<T> {
   const next = stateLock.then(run)
