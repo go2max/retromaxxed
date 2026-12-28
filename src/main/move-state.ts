@@ -84,7 +84,21 @@ export interface MoveState {
   bring: { copied: number; skipped: number; bytes: number; problems: string[] } | null
   /** Where the games go. Null when not chosen yet, which includes files saved before this choice existed. */
   gamesCard: GamesCardChoice | null
+  /**
+   * The chip the old card was last read as, kept so the answer still stands when the old card is out (one card reader:
+   * the old card is usually out when the new one is written). Null when it was never read or the saved value was damaged.
+   */
+  handheldChip: ChipMemory | null
   updatedAt: string
+}
+
+/** What the old card said the last time it was in this computer. */
+export interface ChipMemory {
+  chip: Chip
+  found: string | null
+  evidence: string[]
+  /** The local date it was read, as YYYY-MM-DD. */
+  readOn: string
 }
 
 /** The games choice as the window may see it: no path, no layout, only the name and size. */
@@ -118,13 +132,16 @@ export interface HandheldChipView {
   /** "RK3326 or PX30" or the other chip's name, when known. */
   found: string | null
   evidence: string[]
+  /** Set when the answer comes from the memory, because the old card is out now. The date it was read, as YYYY-MM-DD. */
+  readOn: string | null
 }
 
-/** Used when the old card isn't here, or its start-up part can't be read. */
+/** Used only when the old card was never read in this computer. */
 export const UNKNOWN_HANDHELD: HandheldChipView = {
   chip: 'unknown',
   found: null,
-  evidence: ["The handheld's card isn't in this computer, so its chip can't be checked."]
+  evidence: ['Put your old card in this computer, so its chip can be read.'],
+  readOn: null
 }
 
 // ---- Telling the cards apart ----
@@ -210,7 +227,28 @@ export function readMoveState(raw: unknown): MoveState | null {
   // A file from before the games choice has no field: that means not chosen yet. A bad field fails the whole file.
   if (raw.gamesCard === undefined) raw.gamesCard = null
   if (raw.gamesCard !== null && !isGamesChoice(raw.gamesCard)) return null
+  // A damaged chip memory counts as never read. It does not fail the whole flow.
+  raw.handheldChip = readChipMemory(raw.handheldChip)
   return raw as unknown as MoveState
+}
+
+const CHIPS: readonly Chip[] = ['rk3326', 'other', 'unknown']
+const DATE_TEXT = /^\d{4}-\d{2}-\d{2}$/
+
+/** The saved chip memory, or null when it is missing or not in the right shape. */
+export function readChipMemory(v: unknown): ChipMemory | null {
+  if (!isObject(v)) return null
+  if (!CHIPS.includes(v.chip as Chip)) return null
+  if (v.found !== null && !isText(v.found)) return null
+  if (!Array.isArray(v.evidence) || v.evidence.length > 10 || !v.evidence.every(isText)) return null
+  if (!isText(v.readOn) || !DATE_TEXT.test(v.readOn)) return null
+  return { chip: v.chip as Chip, found: v.found, evidence: v.evidence as string[], readOn: v.readOn }
+}
+
+/** Today's local date as YYYY-MM-DD. */
+export function localDateText(now: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
 }
 
 function isGamesChoice(v: unknown): v is GamesCardChoice {
@@ -281,6 +319,7 @@ export function newMoveState(practice: boolean, oldCard: OldCardRecord, now: Dat
     started: false,
     bring: null,
     gamesCard: null,
+    handheldChip: null,
     updatedAt: now.toISOString()
   }
 }

@@ -29,15 +29,18 @@ function chipsNamedBy(dtb: DtbFile): string[] {
 /**
  * Turns what scanBoot found into one answer about the card (issue #113): RK3326 or PX30, a different chip, or unknown.
  * Positive evidence only. A different chip is named only when a hardware file's own "compatible" text names it.
- * Files for more than one chip on one card are "unknown", never "different", because some system cards hold several.
- * Unreadable files are left out; when none can be read the answer is unknown.
+ * The file in use decides: when boot.ini names files that exist, only those are read, so spare files beside them do not count
+ * (cards that support several handhelds hold spares). With no file in use, every file is read.
+ * Files that disagree among those read are "unknown", never "different". Unreadable files are left out.
  * This describes the card, not the handheld: someone may have flashed the wrong card.
  */
 export function identifyChip(dtbs: DtbFile[]): ChipResult {
   if (dtbs.length === 0) {
     return { chip: 'unknown', found: null, evidence: ['No hardware files (.dtb) were found on the card.'] }
   }
-  const named = dtbs.map((dtb) => ({ name: dtb.name, chips: chipsNamedBy(dtb) })).filter((f) => f.chips.length > 0)
+  const active = dtbs.filter((d) => d.active)
+  const considered = active.length > 0 ? active : dtbs
+  const named = considered.map((dtb) => ({ name: dtb.name, chips: chipsNamedBy(dtb) })).filter((f) => f.chips.length > 0)
   if (named.length === 0) {
     return {
       chip: 'unknown',
@@ -51,7 +54,7 @@ export function identifyChip(dtbs: DtbFile[]): ChipResult {
     return {
       chip: 'unknown',
       found: null,
-      evidence: [`The hardware files on this card name different chips: ${distinct.join(', ')}. That can't tell us which one the handheld uses.`]
+      evidence: [`The hardware files this card starts with name different chips: ${distinct.join(', ')}. That can't tell us which one the handheld uses.`]
     }
   }
   return distinct[0] === RK3326_NAME

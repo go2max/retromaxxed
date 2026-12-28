@@ -47,6 +47,18 @@ export function StepWrite(props: StepProps) {
 
 /** The handheld's chip, read from its own card. Plain words; the evidence is shown under it. */
 function HandheldChipNote({ handheld }: { handheld: MoveView['handheld'] }) {
+  if (handheld.readOn) {
+    return (
+      <div>
+        <p className="muted small">Read from your old card on {handheld.readOn}. Your old card isn't in this computer now.</p>
+        <HandheldChipText handheld={handheld} />
+      </div>
+    )
+  }
+  return <HandheldChipText handheld={handheld} />
+}
+
+function HandheldChipText({ handheld }: { handheld: MoveView['handheld'] }) {
   if (handheld.chip === 'other') {
     return (
       <div className="callout problem" role="alert">

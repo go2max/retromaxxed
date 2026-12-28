@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { identifyChip, RK3326_NAME } from '../src/core/identify'
+import { readChipMemory } from '../src/main/move-state'
 import { scanBoot } from '../src/core/scan'
 import { makeDtb } from '../src/core/sample'
 import type { DtbFile } from '../src/core/types'
@@ -61,9 +62,23 @@ describe('identifyChip on what scanBoot found', () => {
     expect(chip.evidence[0]).toContain('name different chips')
   })
 
-  it('mixed: an RK3326 file that is in use is still unknown when a spare file names another chip', () => {
-    const chip = identifyChip([fake('in-use.dtb', ['rockchip,rk3326'], true), fake('spare.dtb', ['allwinner,a33'], false)])
-    expect(chip.chip).toBe('unknown')
+  it('the file in use decides: an RK3326 file in use with a spare other-chip file is RK3326', () => {
+    expect(identifyChip([fake('in-use.dtb', ['rockchip,rk3326'], true), fake('spare.dtb', ['allwinner,a33'])]).chip).toBe('rk3326')
+  })
+
+  it('the file in use decides: an other-chip file in use with a spare RK3326 file is a different chip', () => {
+    expect(identifyChip([fake('in-use.dtb', ['allwinner,a33'], true), fake('spare.dtb', ['rockchip,rk3326'])])).toMatchObject({
+      chip: 'other',
+      found: 'an Allwinner chip'
+    })
+  })
+
+  it('files in use that disagree are unknown', () => {
+    expect(identifyChip([fake('a.dtb', ['rockchip,rk3326'], true), fake('b.dtb', ['allwinner,a33'], true)]).chip).toBe('unknown')
+  })
+
+  it('no file in use and both chips present is unknown', () => {
+    expect(identifyChip([fake('a.dtb', ['rockchip,rk3326']), fake('b.dtb', ['allwinner,a33'])]).chip).toBe('unknown')
   })
 
   it('mixed: one file that names two chips is unknown', () => {
@@ -93,5 +108,19 @@ describe('identifyChip on what scanBoot found', () => {
 
   it('no files at all is unknown', () => {
     expect(identifyChip([])).toMatchObject({ chip: 'unknown', found: null })
+  })
+})
+
+describe('the saved chip memory', () => {
+  const good = { chip: 'other', found: 'an Allwinner chip', evidence: ['a.dtb says it is for an Allwinner chip.'], readOn: '2026-12-20' }
+  it('keeps a well-formed memory', () => {
+    expect(readChipMemory(good)).toEqual(good)
+  })
+  it('treats a damaged memory as never read', () => {
+    expect(readChipMemory(null)).toBeNull()
+    expect(readChipMemory({ ...good, chip: 'bogus' })).toBeNull()
+    expect(readChipMemory({ ...good, readOn: 'yesterday' })).toBeNull()
+    expect(readChipMemory({ ...good, evidence: 'text' })).toBeNull()
+    expect(readChipMemory({ ...good, found: 4 })).toBeNull()
   })
 })

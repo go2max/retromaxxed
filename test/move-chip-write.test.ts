@@ -42,6 +42,8 @@ const RK3326 = makeDtb('Handheld', ['rockchip,rk3326'])
 const ALLWINNER = makeDtb('Clone', ['allwinner,sun50i-a33'])
 
 let folder: string
+/** False while the old card is out of the reader (one card reader: the new card goes in its place). */
+let oldIn = true
 let oldBoot: string
 let oldDrive: Drive
 let newDrive: Drive
@@ -54,6 +56,7 @@ beforeEach(async () => {
   oldDrive = { ...sample, id: 'old-card', name: 'Old card' }
   oldBoot = oldDrive.partitions.find((p) => p.label === 'BOOT')!.mountPath!
   newDrive = { id: 'new-card', name: 'New card', size: 16_000_000_000, bus: null, removable: true, system: false, partitions: [] }
+  oldIn = true
   drives.list = [oldDrive, newDrive]
   flash.startFlash.mockReset().mockResolvedValue({ status: 'failed', reason: 'cancelled', cardTouched: false })
   flash.planFlash.mockReset()
@@ -100,13 +103,33 @@ async function writeStateWithChipFiles(files: [string, Buffer][]) {
 
 function host(): MoveHost {
   return {
-    findCard: async (id) => (id === 'new-card' ? newDrive : id === 'old-card' ? oldDrive : null),
+    findCard: async (id) => (id === 'new-card' ? newDrive : id === 'old-card' && oldIn ? oldDrive : null),
     findBackupDrive: async () => null,
     claimBusy: () => true,
     releaseBusy: () => undefined,
     vaultFor: () => join(folder, 'vault')
   }
 }
+
+/** Takes the old card out of the reader. Its chip must then come from the memory in the saved flow. */
+function oldCardOut() {
+  oldIn = false
+  drives.list = [newDrive]
+}
+
+/** Writes a chip memory into the saved flow, as a read of the old card would have left it. */
+async function saveMemory(memory: { chip: string; found: string | null; evidence: string[]; readOn: string } | null) {
+  const file = join(electron.userData, 'move-progress.json')
+  const state = JSON.parse(await readFile(file, 'utf8'))
+  state.handheldChip = memory
+  await writeFile(file, JSON.stringify(state))
+}
+
+async function savedMemory(): Promise<{ chip: string; readOn: string } | null> {
+  return JSON.parse(await readFile(join(electron.userData, 'move-progress.json'), 'utf8')).handheldChip
+}
+
+const OTHER_MEMORY = { chip: 'other', found: 'an Allwinner chip', evidence: ['clone.dtb says it is for an Allwinner chip.'], readOn: '2026-12-20' }
 
 type WriteAnswer = { status: string; why?: string; found?: string | null }
 // Arguments as the window sends them: the battery "write anyway" flag comes first, then the chip tick.
@@ -127,13 +150,21 @@ describe('the handheld chip decides the write, in the main process', () => {
   })
 
   it('an unknown chip refuses the write when the window skipped the tick', async () => {
+    await writeFile(join(oldBoot, 'boot.ini'), '')
     await writeStateWithChipFiles([['rk3326-r35s-linux.dtb', RK3326], ['spare.dtb', ALLWINNER]])
     expect(await write()).toMatchObject({ status: 'blocked', why: 'unknown-chip' })
     expect(await write(false)).toMatchObject({ status: 'blocked', why: 'unknown-chip' })
     expect(flash.startFlash).not.toHaveBeenCalled()
   })
 
+  it('the file in use decides: an RK3326 file in use beside a spare other-chip file lets the write start', async () => {
+    await writeStateWithChipFiles([['rk3326-r35s-linux.dtb', RK3326], ['spare.dtb', ALLWINNER]])
+    await write()
+    expect(flash.startFlash).toHaveBeenCalledTimes(1)
+  })
+
   it('an unknown chip lets the write start once the tick is given', async () => {
+    await writeFile(join(oldBoot, 'boot.ini'), '')
     await writeStateWithChipFiles([['rk3326-r35s-linux.dtb', RK3326], ['spare.dtb', ALLWINNER]])
     await write(true)
     expect(flash.startFlash).toHaveBeenCalledTimes(1)
@@ -157,5 +188,65 @@ describe('the handheld chip decides the write, in the main process', () => {
     await electron.handlers.get('move:view')!({}, 'old-card')
     await write()
     expect(await readFile(join(oldBoot, 'rk3326-r35s-linux.dtb'))).toEqual(before)
+  })
+
+  it('reading the old card remembers its chip in the saved flow, with the date', async () => {
+    await write()
+    expect(await savedMemory()).toMatchObject({ chip: 'rk3326' })
+    expect((await savedMemory())!.readOn).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  })
+})
+
+describe('the old card is out of the reader (one card reader)', () => {
+  it('a remembered different chip blocks the write, even with the tick', async () => {
+    oldCardOut()
+    await saveMemory(OTHER_MEMORY)
+    expect(await write(true)).toMatchObject({ status: 'blocked', why: 'other-chip', found: 'an Allwinner chip' })
+    expect(await write()).toMatchObject({ status: 'blocked', why: 'other-chip' })
+    expect(flash.startFlash).not.toHaveBeenCalled()
+  })
+
+  it('the view says the answer was read from the old card, on its date', async () => {
+    oldCardOut()
+    await saveMemory(OTHER_MEMORY)
+    const view = (await electron.handlers.get('move:view')!({}, 'old-card')) as { handheld: { chip: string; readOn: string | null; found: string | null } }
+    expect(view.handheld).toMatchObject({ chip: 'other', found: 'an Allwinner chip', readOn: '2026-12-20' })
+  })
+
+  it('a remembered RK3326 chip lets the write start', async () => {
+    oldCardOut()
+    await saveMemory({ ...OTHER_MEMORY, chip: 'rk3326', found: null, readOn: '2026-12-20' })
+    await write()
+    expect(flash.startFlash).toHaveBeenCalledTimes(1)
+  })
+
+  it('a remembered unknown needs the tick', async () => {
+    oldCardOut()
+    await saveMemory({ ...OTHER_MEMORY, chip: 'unknown', found: null, readOn: '2026-12-20' })
+    expect(await write()).toMatchObject({ status: 'blocked', why: 'unknown-chip' })
+    expect(flash.startFlash).not.toHaveBeenCalled()
+    await write(true)
+    expect(flash.startFlash).toHaveBeenCalledTimes(1)
+  })
+
+  it('never read: unknown, so the tick is needed', async () => {
+    oldCardOut()
+    expect(await write()).toMatchObject({ status: 'blocked', why: 'unknown-chip' })
+    const view = (await electron.handlers.get('move:view')!({}, 'old-card')) as { handheld: { chip: string; readOn: string | null } }
+    expect(view.handheld).toMatchObject({ chip: 'unknown', readOn: null })
+  })
+
+  it('a damaged memory counts as never read', async () => {
+    oldCardOut()
+    await saveMemory({ chip: 'bogus', found: null, evidence: [], readOn: '2026-12-20' } as never)
+    expect(await write()).toMatchObject({ status: 'blocked', why: 'unknown-chip' })
+    expect(flash.startFlash).not.toHaveBeenCalled()
+  })
+
+  it('when the old card is back, its live read wins over the memory', async () => {
+    await saveMemory(OTHER_MEMORY)
+    await write()
+    expect(flash.startFlash).toHaveBeenCalledTimes(1)
+    expect(await savedMemory()).toMatchObject({ chip: 'rk3326' })
   })
 })
