@@ -23,6 +23,7 @@ export const RECENT_CHANGES = ['copied-files', 'new-image', 'nothing', 'not-sure
 export type RecentChange = (typeof RECENT_CHANGES)[number]
 
 export type Cause =
+  | 'healthy'
   | 'complete'
   | 'unreadable'
   | 'other-chip'
@@ -53,6 +54,8 @@ export interface Diagnosis {
   explanation: string[]
   steps: Step[]
   warnings: string[]
+  /** True when nothing above fits the card: the result offers the help bundle (#77). */
+  helpBundle: boolean
 }
 
 /** One hardware file inside a model folder on the card (dtb/<group>/<board>/), read for its names. */
@@ -181,11 +184,21 @@ function names(list: string[]): string {
   return list.join(', ')
 }
 
-/** The step that puts back a backed-up file. The backup may hold the wrong file too, so it says when to trust it. */
-function restoreStep(backupDate: string): Step {
+function activeNames(e: Evidence): string[] {
+  return e.dtbs.filter((d) => d.active).map((d) => d.name)
+}
+
+/**
+ * The step that puts back a backed-up file. The app cannot copy a start-up file back for you: the card's start-up
+ * partition has no undo yet. So this says which file, which backup, and how to do it by hand, keeping the file on the card.
+ * The backup may hold the wrong file too, so it says when to trust it.
+ */
+function restoreStep(backupDate: string, files: string[], missing = false): Step {
+  const which = files.length > 0 ? files.join(', ') : 'the start-up files'
+  const keep = files.length > 0 ? `${files[0]}.old` : 'a .old copy'
   return {
-    text: `Hardware tab: put back the copy from your backup of ${backupDate}, if the picture worked when you made this backup. The file on the card is kept.`,
-    screen: 'files'
+    text: `Copy ${which} by hand from your backup of ${backupDate}, if the picture worked when you made that backup. ${missing ? '' : `First rename the file on the card to keep it (for example ${keep}). `}The app cannot do this step for you yet.`,
+    screen: 'backup'
   }
 }
 
@@ -221,7 +234,7 @@ export function diagnose(e: Evidence): Diagnosis {
       ],
       steps: [
         { text: 'Use the card that came with this handheld, or an image made for its board.', screen: null },
-        ...(e.backup ? [restoreStep(e.backup.date)] : [])
+        ...(e.backup ? [restoreStep(e.backup.date, e.startUp.missing.length > 0 ? e.startUp.missing : activeNames(e), e.startUp.missing.length > 0)] : [])
       ]
     })
   }
@@ -258,7 +271,7 @@ export function diagnose(e: Evidence): Diagnosis {
       headline: 'The start-up file list asks for files that are not on the card.',
       explanation: [`boot.ini loads ${names(missing)}, but ${missing.length === 1 ? 'it is' : 'they are'} not on the card.`],
       steps: [
-        ...(e.backup && missing.every((m) => e.backup!.hashes.has(m.toLowerCase())) ? [restoreStep(e.backup.date)] : [boardStep(e, first)])
+        ...(e.backup && missing.every((m) => e.backup!.hashes.has(m.toLowerCase())) ? [restoreStep(e.backup.date, missing, true)] : [boardStep(e, first)])
       ]
     })
   }
@@ -281,7 +294,7 @@ export function diagnose(e: Evidence): Diagnosis {
       headline: 'A hardware file on the card cannot be read.',
       explanation: [`${names(damaged.map((d) => d.name))} may be damaged. A damaged file can leave the screen off.`],
       steps: [
-        ...(e.backup && damaged.every((d) => e.backup!.hashes.has(d.name.toLowerCase())) ? [restoreStep(e.backup.date)] : [boardStep(e, first)])
+        ...(e.backup && damaged.every((d) => e.backup!.hashes.has(d.name.toLowerCase())) ? [restoreStep(e.backup.date, damaged.map((d) => d.name))] : [boardStep(e, first)])
       ]
     })
   }
@@ -301,14 +314,15 @@ export function diagnose(e: Evidence): Diagnosis {
     return was !== undefined && was !== d.sha256
   })
   if (changed.length > 0 && e.backup) {
+    const changedNames = changed.map((d) => d.name)
     return finish(e, {
       cause: 'changed',
       sureness: 'likely',
-      headline: 'A hardware file is not the same as in your backup.',
+      headline: changed.length === 1 ? 'A start-up file is not the same as in your backup.' : 'Start-up files are not the same as in your backup.',
       explanation: [
-        `${names(changed.map((d) => d.name))} differs from the copy in your backup of ${e.backup.date}. If the picture worked when you made that backup, this change is the likely cause.`
+        `${changed.length === 1 ? 'This file is' : 'These files are'} different from your backup of ${e.backup.date}: ${names(changedNames)}. If the picture worked when you made that backup, this change is the likely cause.`
       ],
-      steps: [restoreStep(e.backup.date)]
+      steps: [restoreStep(e.backup.date, changedNames)]
     })
   }
 
@@ -338,14 +352,31 @@ export function diagnose(e: Evidence): Diagnosis {
     })
   }
 
-  return completeResult(e, first)
+  // Every file in use is the same as in the owner's backup. A new or copied image, or a sound or logo symptom, still
+  // points at the card or the screen settings, so those are not called healthy.
+  const sameAsBackup = e.backup !== null && considered.every((d) => e.backup!.hashes.get(d.name.toLowerCase()) === d.sha256)
+  const suspicious = e.recent === 'new-image' || e.recent === 'copied-files' || e.symptom === 'logo-then-black' || e.symptom === 'sound-only'
+  if (sameAsBackup && !suspicious) {
+    return finish(e, {
+      cause: 'healthy',
+      sureness: 'likely',
+      headline: 'Nothing looks wrong here.',
+      explanation: [
+        `The start-up files in use are the same as in your backup of ${e.backup!.date}, and they all read.`,
+        'The card cannot tell us which screen the handheld has, so this does not prove the screen fits. Nothing on the card was changed.'
+      ],
+      steps: [{ text: 'If the handheld still shows nothing, a dead battery, a dead screen or a dead handheld is possible. Software cannot repair those.', screen: null }]
+    })
+  }
+
+  return completeResult(e, first, sameAsBackup)
 }
 
 /**
  * Every file is there and reads, and the screen is one we know. That is not proof that it fits the handheld:
- * the card cannot tell which screen the handheld has. So this is never called healthy, and nothing is blamed on the card.
+ * the card cannot tell which screen the handheld has. So it is called complete, not healthy, unless it matches the owner's backup.
  */
-function completeResult(e: Evidence, first: DtbFile | undefined): Diagnosis {
+function completeResult(e: Evidence, first: DtbFile | undefined, sameAsBackup: boolean): Diagnosis {
   const panel = e.screen.panel ?? 'a screen with no panel number'
   const models = e.screen.models.length > 0 ? e.screen.models.join(', ') : 'handhelds we have no name for'
   const explanation = [`The start-up file in use is for ${panel}, used in ${models}.`]
@@ -363,8 +394,8 @@ function completeResult(e: Evidence, first: DtbFile | undefined): Diagnosis {
   const steps: Step[] = [{ text: 'Try the original card that came with the handheld. If it starts, the problem is with this card.', screen: null }]
   if (wrongScreenLikely) {
     steps.push(
-      e.backup
-        ? { ...restoreStep(e.backup.date), text: `A file for the wrong screen is the most likely cause here. ${restoreStep(e.backup.date).text}` }
+      e.backup && !sameAsBackup
+        ? { ...restoreStep(e.backup.date, activeNames(e)), text: `A file for the wrong screen is the most likely cause here. ${restoreStep(e.backup.date, activeNames(e)).text}` }
         : { ...boardStep(e, first), text: `A file for the wrong screen is the most likely cause here. ${boardStep(e, first).text}` }
     )
   }
@@ -412,17 +443,18 @@ const SYMPTOM_NOTE: Record<Symptom, string | null> = {
 const CAUTION = 'Do not format the card. If Windows offers to format it, click Cancel.'
 
 /** Adds the notes every result carries: the symptom, the clone warning and the card warning. Complete results carry their own steps. */
-function finish(e: Evidence, result: Omit<Diagnosis, 'warnings' | 'explanation'> & { explanation?: string[] }): Diagnosis {
+function finish(e: Evidence, result: Omit<Diagnosis, 'warnings' | 'explanation' | 'helpBundle'> & { explanation?: string[] }): Diagnosis {
   const explanation = [...(result.explanation ?? [])]
   const note = SYMPTOM_NOTE[e.symptom]
   if (note && result.cause !== 'unreadable' && !explanation.includes(note)) explanation.push(note)
-  if (e.recent === 'new-image' && result.cause !== 'complete') {
+  const cardLooksFine = result.cause === 'complete' || result.cause === 'healthy'
+  if (e.recent === 'new-image' && !cardLooksFine) {
     explanation.push('You put a new image on the card recently. A new image often needs its matching hardware file.')
   }
   const steps: Step[] = [...result.steps]
   if (result.cause === 'unreadable') {
     steps.push({ text: 'If the original card also fails, a dead battery, screen or handheld is more likely. Software cannot repair those.', screen: null })
-  } else if (result.cause !== 'complete') {
+  } else if (!cardLooksFine) {
     if (steps.some((s) => s.screen === 'files')) steps.unshift({ text: 'Back up the card first, on the Backup tab.', screen: 'backup' })
     steps.push({ text: 'If the card still fails, try the original card that came with the handheld, to tell a card problem from a handheld one.', screen: null })
   }
@@ -430,7 +462,8 @@ function finish(e: Evidence, result: Omit<Diagnosis, 'warnings' | 'explanation'>
   if (e.cloneHint || e.screen.mayBeClone) {
     warnings.push('This screen is used in clones. Some V20 clones are reported to risk permanent speaker damage under arkos4clone, so check the board before you use that image.')
   }
-  return { ...result, explanation, steps, warnings }
+  const helpBundle = result.cause === 'complete' || result.cause === 'unknown-screen' || result.cause === 'unchecked-start-up'
+  return { ...result, explanation, steps, warnings, helpBundle }
 }
 
 /** Reads a card and the owner's backup, then diagnoses. Only reads. */
