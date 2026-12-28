@@ -1,13 +1,14 @@
 import { createHash } from 'node:crypto'
-import { lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readdir, readFile as realReadFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { checkCode, parseCheats, parseCheatsDetailed, readGameCheats, saveGameCheats } from '../src/core/cheats'
+import { listChanges, undoChange } from '../src/core/changes'
 import type { CheatCode, Drive } from '../src/core/types'
 
 // Faults are injected through this object, so tests can make a write, a rename or an open fail.
-const faults = vi.hoisted(() => ({ open: null as string | null, writeFile: null as string | null, rename: null as string | null }))
+const faults = vi.hoisted(() => ({ open: null as string | null, writeFile: null as string | null, rename: null as string | null, readFile: null as string | null }))
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:fs/promises')>()
@@ -29,9 +30,16 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     rename: async (from: string, to: string) => {
       if (faults.rename) throw fault(faults.rename)
       return real.rename(from, to)
+    },
+    readFile: async (...args: Parameters<typeof real.readFile>) => {
+      if (faults.readFile) throw fault(faults.readFile)
+      return real.readFile(...args)
     }
   }
 })
+
+// Tests read files through the real module; the fault above only applies while a test sets it.
+const readFile = realReadFile
 
 let card: string
 let games: string
@@ -41,6 +49,7 @@ beforeEach(async () => {
   faults.open = null
   faults.writeFile = null
   faults.rename = null
+  faults.readFile = null
   card = await mkdtemp(join(tmpdir(), 'studio-cheats-'))
   games = join(card, 'EASYROMS')
   await mkdir(join(games, 'nes'), { recursive: true })
@@ -55,6 +64,7 @@ afterEach(async () => {
   faults.open = null
   faults.writeFile = null
   faults.rename = null
+  faults.readFile = null
   await rm(card, { recursive: true, force: true })
 })
 
@@ -80,7 +90,8 @@ async function cardOutsideCheats(): Promise<string[]> {
   const out: string[] = []
   async function walk(dir: string, rel: string) {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
-      if (rel === '' && entry.name === 'cheats') continue
+      // The change log (History) is the one place outside cheats/ that a save writes, so it is checked on its own.
+      if (rel === '' && (entry.name === 'cheats' || entry.name === '.rk3326-studio')) continue
       const path = join(dir, entry.name)
       const here = rel ? `${rel}/${entry.name}` : entry.name
       if (entry.isDirectory()) {
@@ -331,6 +342,7 @@ describe('which game and which card', () => {
     expect(await cardOutsideCheats()).toEqual(before)
     await saveGameCheats(drive, DEATH_RACE, [], (await readGameCheats(drive, DEATH_RACE))!.version)
     expect(await cardOutsideCheats()).toEqual(before)
+    expect(await listChanges(drive)).toHaveLength(2)
   })
 
   it('leaves no temporary file behind after a save', async () => {
@@ -374,7 +386,8 @@ describe('failures during a save', () => {
     faults.rename = 'EIO'
     const outcome = await saveGameCheats(drive, DEATH_RACE, [code('New', 'NNSILIZU')], read!.version)
     faults.rename = null
-    expect(outcome).toEqual({ status: 'failed', reason: 'card-removed' })
+  faults.readFile = null
+    expect(outcome).toEqual({ status: 'failed', reason: 'other' })
     expect(await readFile(cheatFile(), 'utf8')).toBe(old)
     expect((await readdir(join(games, 'cheats', 'nes'))).sort()).toEqual(['Death Race (USA).cht'])
   })
@@ -386,6 +399,7 @@ describe('failures during a save', () => {
     faults.rename = 'EPERM'
     expect(await saveGameCheats(drive, DEATH_RACE, [code('New', 'NNSILIZU')], read!.version)).toEqual({ status: 'failed', reason: 'other' })
     faults.rename = null
+  faults.readFile = null
     expect(await readFile(cheatFile(), 'utf8')).toBe(old)
   })
 
@@ -398,13 +412,15 @@ describe('failures during a save', () => {
     await expect(readdir(join(games, 'cheats'))).rejects.toThrow()
   })
 
-  it('a card that is removed (ENOENT or EIO) says card-removed', async () => {
+  it('a write error while the card is still there is "other", not "card-removed"', async () => {
     faults.open = 'ENOENT'
-    expect(await saveGameCheats(drive, DEATH_RACE, [code('One', 'AESILIAA')], null)).toEqual({ status: 'failed', reason: 'card-removed' })
+    expect(await saveGameCheats(drive, DEATH_RACE, [code('One', 'AESILIAA')], null)).toEqual({ status: 'failed', reason: 'other' })
     faults.open = 'EIO'
-    expect(await saveGameCheats(drive, DEATH_RACE, [code('One', 'AESILIAA')], null)).toEqual({ status: 'failed', reason: 'card-removed' })
+    expect(await saveGameCheats(drive, DEATH_RACE, [code('One', 'AESILIAA')], null)).toEqual({ status: 'failed', reason: 'other' })
     faults.open = null
+    expect(await readdir(games)).not.toContain('cheats')
   })
+
 })
 
 describe('lists from the public collection', () => {
@@ -539,5 +555,78 @@ describe('address and value codes', () => {
     expect(checkCode('pcengine', 'f8206e:09, F8206F:01')).toEqual({ ok: true, code: 'F8206E:09+F8206F:01' })
     expect(checkCode('pcengine', 'F8206E').ok).toBe(false)
     expect(checkCode('genesis', 'FFFE13:??').ok).toBe(false)
+  })
+})
+
+describe('a game with no cheat file', () => {
+  it('says so: no version, no codes, not locked, and the file it would be made at', async () => {
+    expect(await readGameCheats(drive, DEATH_RACE)).toEqual({
+      gameId: DEATH_RACE,
+      codes: [],
+      version: null,
+      locked: false,
+      file: 'cheats/nes/Death Race (USA).cht',
+      lists: expect.any(Array)
+    })
+  })
+
+  it('is not called unreadable', async () => {
+    expect(await readGameCheats(drive, DEATH_RACE)).not.toHaveProperty('unreadable', true)
+  })
+})
+
+describe('a cheat file that is there but cannot be read', () => {
+  it('is shown as unreadable and locked, never as missing or empty', async () => {
+    await saveGameCheats(drive, DEATH_RACE, [code('One', 'AESILIAA')], null)
+    faults.readFile = 'EACCES'
+    const read = await readGameCheats(drive, DEATH_RACE)
+    faults.readFile = null
+    expect(read).toMatchObject({ gameId: DEATH_RACE, codes: [], version: null, locked: true, unreadable: true })
+  })
+
+  it('a folder where the cheat file should be is locked, not missing', async () => {
+    await mkdir(cheatFile(), { recursive: true })
+    expect(await readGameCheats(drive, DEATH_RACE)).toMatchObject({ locked: true, codes: [], version: null })
+    expect(await saveGameCheats(drive, DEATH_RACE, [code('One', 'AESILIAA')], null)).toEqual({ status: 'locked' })
+  })
+
+  it('a save is refused, and the card is left as it was, when the file cannot be read', async () => {
+    await saveGameCheats(drive, DEATH_RACE, [code('One', 'AESILIAA')], null)
+    const before = await readFile(cheatFile(), 'utf8')
+    const read = await readGameCheats(drive, DEATH_RACE)
+    faults.readFile = 'EACCES'
+    const outcome = await saveGameCheats(drive, DEATH_RACE, [code('Two', 'NNSILIZU')], read!.version)
+    faults.readFile = null
+    expect(outcome).toEqual({ status: 'failed', reason: 'other' })
+    expect(await readFile(cheatFile(), 'utf8')).toBe(before)
+  })
+})
+
+describe('undo of a cheat save', () => {
+  it('puts back the exact old file', async () => {
+    await saveGameCheats(drive, DEATH_RACE, [code('Old', 'AESILIAA', true)], null)
+    const original = await readFile(cheatFile())
+    const read = await readGameCheats(drive, DEATH_RACE)
+    expect(await saveGameCheats(drive, DEATH_RACE, [code('New', 'NNSILIZU', true)], read!.version)).toMatchObject({ status: 'saved' })
+    const change = (await listChanges(drive))[0]!
+    expect(change.title).toBe('Saved cheats for Death Race (USA)')
+    expect(await undoChange(drive, change.id)).toEqual({ status: 'done', files: 1 })
+    expect((await readFile(cheatFile())).equals(original)).toBe(true)
+  })
+
+  it('removes a new cheat file that is unchanged since it was saved', async () => {
+    expect(await saveGameCheats(drive, DEATH_RACE, [code('One', 'AESILIAA')], null)).toMatchObject({ status: 'saved' })
+    const change = (await listChanges(drive))[0]!
+    expect(await undoChange(drive, change.id)).toEqual({ status: 'done', files: 1 })
+    await expect(readFile(cheatFile())).rejects.toThrow()
+  })
+
+  it('leaves a new cheat file alone when it was edited after the save, and says so', async () => {
+    await saveGameCheats(drive, DEATH_RACE, [code('One', 'AESILIAA')], null)
+    const change = (await listChanges(drive))[0]!
+    await writeFile(cheatFile(), 'edited by hand')
+    const outcome = await undoChange(drive, change.id)
+    expect(outcome).toMatchObject({ status: 'partial', left: [{ path: 'cheats/nes/Death Race (USA).cht' }] })
+    expect(await readFile(cheatFile(), 'utf8')).toBe('edited by hand')
   })
 })
