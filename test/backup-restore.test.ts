@@ -338,7 +338,7 @@ describe('partitions, empty saves, unreadable folders and the card as a whole', 
     const name = await backupNow()
     await put(fx.games, 'gba/Zelda.srm', 'version TWO')
     await setCardTime('gba/Zelda.srm', -60_000)
-    hooks.readdir = (path) => (path.endsWith('/gba') ? Object.assign(new Error('denied'), { code: 'EACCES' }) : undefined)
+    hooks.readdir = (path) => (/[\\/]gba$/.test(path) ? Object.assign(new Error('denied'), { code: 'EACCES' }) : undefined)
     const preview = await planBackupRestore(fx.drive, fx.vault, name)
     hooks.readdir = null
     expect(preview!.items.find((i) => i.title === 'Zelda')).toBeUndefined()
