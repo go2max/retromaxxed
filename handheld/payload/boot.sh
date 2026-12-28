@@ -787,7 +787,7 @@ apply_emulator_settings() {
       CHOICE_NOTES+=("$tid: no PPSSPP settings file was found on the games cards (PPSSPP may not have been run yet), so nothing was changed.")
       continue
     fi
-    if [ "$tfile" != ppsspp ] && ! any_plain_file "${files[@]}"; then
+    if [ "$tfile" != ppsspp ] && [ "$tfile" != rewind_core ] && ! any_plain_file "${files[@]}"; then
       CHOICE_NOTES+=("$tid: $(emulator_name "$tfile") has no settings file yet (it may not have been run), so nothing was changed.")
       continue
     fi
