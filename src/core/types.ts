@@ -182,6 +182,14 @@ export interface ChangePlan {
 export type ChangeFailure =
   | 'changed-since-preview'
   | 'read-only'
+  /** Freeing space: the typed word was not DELETE. Nothing was removed. */
+  | 'not-confirmed'
+  /** Freeing space: this change can't be freed (not finished, already undone, or not a set-aside change). */
+  | 'not-freeable'
+  /** Undo: this change's files were freed, so they can't be put back. */
+  | 'freed'
+  /** Undo: freeing this change was stopped part way, so it can't be put back. */
+  | 'freeing'
   | 'card-removed'
   /** The card doesn't have room for the copies and the new files. Nothing was written. */
   | 'no-room'
@@ -207,10 +215,39 @@ export interface ChangeRecord {
   created: string
   files: number
   bytes: number
-  state: 'done' | 'undone' | 'interrupted'
+  state: 'done' | 'undone' | 'interrupted' | 'freeing' | 'freed'
   /** True when undo removes files this change added (rather than putting moved files back). */
   removes?: boolean
+  /** True for set-aside changes, the only kind whose files can be freed. */
+  freeable?: boolean
 }
+
+/** One file that freeing space would delete, or that it keeps, with the reason in plain words. */
+export interface FreeKept {
+  path: string
+  reason: string
+}
+
+/** What freeing space would do. Read only: nothing is deleted until the person types DELETE and applies it. */
+export interface FreePreview {
+  changeId: string
+  title: string
+  /** Files inside this change's own archive folder that would be deleted. */
+  files: { path: string; bytes: number }[]
+  bytes: number
+  /** Everything else in the folder, or any file that can't be safely deleted. Each stays. */
+  kept: FreeKept[]
+  /** True when an earlier attempt stopped part way and this one finishes it. */
+  resuming: boolean
+}
+
+export type FreePreviewOutcome = { status: 'ok'; preview: FreePreview } | { status: 'failed'; reason: ChangeFailure }
+
+export type FreeOutcome =
+  | { status: 'done'; removed: string[]; bytes: number; kept: FreeKept[] }
+  /** Stopped part way. Files already removed stay removed; the change shows as "Freeing stopped" until it is finished. */
+  | { status: 'interrupted'; removed: string[]; kept: FreeKept[]; reason: ChangeFailure }
+  | { status: 'failed'; reason: ChangeFailure }
 
 /** Result of re-reading an earlier backup and comparing it with its own list. */
 export type BackupCheck =

@@ -31,7 +31,9 @@ import type {
   Library,
   LogFile,
   LogReport,
-  UndoOutcome
+  UndoOutcome,
+  FreeOutcome,
+  FreePreviewOutcome
 } from '../core/types'
 
 /** One public cheat list as read: its codes, and how many codes use a type this app can't add. */
@@ -152,6 +154,11 @@ const api = {
     }
   },
   undoChange: (id: string, changeId: string): Promise<UndoOutcome | null> => ipcRenderer.invoke('changes:undo', id, changeId),
+  /** Freeing space: what would be deleted and what stays. Only reads. */
+  freePreview: (id: string, changeId: string): Promise<FreePreviewOutcome | null> => ipcRenderer.invoke('changes:freePreview', id, changeId),
+  /** Deletes the archive copies of one set-aside change. `typed` must be DELETE. */
+  freeChange: (id: string, changeId: string, typed: string): Promise<FreeOutcome | null> =>
+    ipcRenderer.invoke('changes:free', id, changeId, typed),
   /** Progress for applying and undoing. Returns a function that stops listening. */
   onChangeProgress: (callback: (progress: BackupProgress) => void): (() => void) => {
     const listener = (_event: IpcRendererEvent, progress: BackupProgress) => callback(progress)
