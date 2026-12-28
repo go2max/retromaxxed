@@ -430,6 +430,15 @@ function rememberBoxNoteHidden(): void {
 
 export function Report({ report, onEjected, onMove }: { report: CardReport; onEjected: (driveId: string) => void; onMove: () => void }) {
   const [tab, setTab] = useState<TabId>('overview')
+  // Tool screens ask for a tab by name (for example the Backup button in Card health history). No tool gets a path.
+  useEffect(() => {
+    const open = (event: Event) => {
+      const id = (event as CustomEvent<unknown>).detail
+      if (id === 'backup' || id === 'overview' || id === 'saves' || id === 'games') setTab(id)
+    }
+    window.addEventListener('studio:open-tab', open)
+    return () => window.removeEventListener('studio:open-tab', open)
+  }, [])
   const [boxNoteHidden, setBoxNoteHidden] = useState(readBoxNoteHidden)
   // Each card and each tab starts at the top of the page.
   useEffect(() => {
