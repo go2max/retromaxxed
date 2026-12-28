@@ -248,6 +248,17 @@ progress { width: 100%; height: 6px; accent-color: var(--accent); }
 /* Hardware files */
 .file { display: block; }
 .file details { margin-top: 0.25rem; }
+.hw { display: grid; gap: 1rem; }
+.hw-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0; }
+.hw-list { max-height: 360px; overflow: auto; border-bottom: 1px solid var(--line); }
+.hw-list:focus-visible { outline-offset: -2px; }
+.hw-line { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: baseline; min-width: 0; }
+.hw-hash { font-size: 12px; overflow-wrap: anywhere; }
+.hw-other { display: grid; gap: 0.5rem; }
+.hw-other h3 { margin: 0; font-size: 1em; }
+.hw-match { color: var(--text); }
+.hw-matches { display: grid; gap: 0.5rem; }
+.hw-matches dl { margin: 0; }
 summary { cursor: pointer; color: var(--muted); width: max-content; }
 summary:hover { color: var(--text); }
 dl {

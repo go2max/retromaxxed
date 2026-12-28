@@ -29,6 +29,7 @@ function handMade(overrides: Partial<CardReport> = {}): CardReport {
     screen: { status: 'unknown', panel: null, models: [], mayBeClone: false, evidence: [] },
     layout: 'system-only',
     dtbs: [],
+    otherFiles: [],
     consoles: [],
     notes: [],
     isSample: false,
@@ -97,7 +98,9 @@ describe('reportText', () => {
             model: null,
             screenKey: null,
             active: true,
-            readable: true
+            readable: true,
+            modified: null,
+            problem: null
           }
         ]
       }),

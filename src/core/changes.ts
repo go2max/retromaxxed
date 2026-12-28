@@ -825,7 +825,7 @@ function validateEdits(id: string, raw: unknown): EditStep[] | null {
     const { path, copy, origSha, origBytes, newSha, newBytes, created } = item
     // A picture is allowed only as a file this change created (no saved copy), so undo can only remove it.
     const newPicture = created === true && copy === null && typeof path === 'string' && NEW_PICTURE.test(path)
-    if (!isSafeRelative(path) || isStudioPath(path) || !(EDITABLE.test(path) || newPicture)) return null
+    if (!isSafeRelative(path) || isStudioPath(path) || !(isEditablePath(path) || newPicture)) return null
     if (seen.has(path.toLowerCase())) return null
     seen.add(path.toLowerCase())
     if (copy !== null && (typeof copy !== 'string' || copy !== prefix + path)) return null
@@ -841,6 +841,16 @@ function validateEdits(id: string, raw: unknown): EditStep[] | null {
 
 /** Files an edit may change: game lists, cue, gdi and m3u sheets. Never games, saves or anything else. */
 const EDITABLE = /\.(xml|cue|gdi|m3u)$/i
+/**
+ * The menu sounds of a theme: a .wav directly under themes/<theme>/ (or in a folder inside it). Only the sound
+ * replacement in src/core/theme-sounds.ts uses this, and it checks the file header before writing.
+ */
+const THEME_SOUND = /^themes\/[^/]+(\/[^/]+)*\.wav$/i
+function isEditablePath(rel: string): boolean {
+  if (EDITABLE.test(rel)) return true
+  const parts = rel.split('/')
+  return THEME_SOUND.test(rel) && parts.length <= 6 && !parts.some((part) => part.startsWith('.'))
+}
 
 /** Files an "add" record created. Each must be a small text file in a place that may be written. */
 function validateAdded(raw: unknown, kind: 'add' | 'unpack'): AddedFile[] | null {
@@ -1277,7 +1287,7 @@ async function runEdits(
   const seen = new Set<string>()
   for (const e of edits) {
     const picture = options.pictures === true && e.expectSha === null && NEW_PICTURE.test(e.path)
-    if (!isSafeRelative(e.path) || isStudioPath(e.path) || !(EDITABLE.test(e.path) || picture) || isSaveFileName(baseName(e.path))) return failed('other')
+    if (!isSafeRelative(e.path) || isStudioPath(e.path) || !(isEditablePath(e.path) || picture) || isSaveFileName(baseName(e.path))) return failed('other')
     if (seen.has(e.path.toLowerCase())) return failed('other')
     seen.add(e.path.toLowerCase())
     if (e.expectSha !== null && !SHA256.test(e.expectSha)) return failed('other')
