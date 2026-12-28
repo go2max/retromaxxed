@@ -24,7 +24,7 @@ in History. Undo works from the card, not from memory.
 - Capital-only renames are refused. Room is checked with statfs before anything moves; a short card gives "other".
 
 ## Not done or not tested
-- Screens checked in the real app (sample card, file dialog answered by script): preview, result, History with Put back. Pictures: docs/maintainers/work-log/146-shots/.
+- Screens checked in the real app (sample card, file dialog answered by script): preview, result, History with Put back. Pictures: the pull request notes.
 - Saves: owned only when splitSaveName gives this game's exact stem. Related but unclear names refuse the rename and are named. PSP saves and ArkOS layouts are not handled.
 - Pictures used by another game or another gamelist entry stay in place, with a note.
 - "No room" has its own reason, shown in words.
