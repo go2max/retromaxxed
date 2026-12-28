@@ -26,8 +26,31 @@ describe('emulator settings catalogue', () => {
     expect(catalogueProblems(catalogueJson)).toEqual([])
   })
 
-  it('starts with the four settings: rewind, run-ahead, screen effects and fast-forward speed', () => {
-    expect(SETTINGS_CATALOGUE.map((entry) => entry.id)).toEqual(['rewind', 'run_ahead', 'shaders', 'fast_forward'])
+  it('starts with the saving settings, then the four playing settings: rewind, run-ahead, screen effects and fast-forward speed', () => {
+    expect(SETTINGS_CATALOGUE.map((entry) => entry.id)).toEqual([
+      'auto_save', 'auto_load', 'autosave_interval', 'rewind', 'run_ahead', 'shaders', 'fast_forward'
+    ])
+  })
+
+  it('the saving settings use RetroArch keys, and their groups are Saving then Playing, one after the other', () => {
+    const byId = Object.fromEntries(SETTINGS_CATALOGUE.map((entry) => [entry.id, entry]))
+    expect(byId.auto_save).toMatchObject({ key: 'savestate_auto_save', file: 'retroarch', style: 'ra' })
+    expect(byId.auto_load).toMatchObject({ key: 'savestate_auto_load', file: 'retroarch', style: 'ra' })
+    expect(byId.autosave_interval).toMatchObject({ key: 'autosave_interval', file: 'retroarch', style: 'ra' })
+    expect(byId.autosave_interval!.values.map((choice) => choice.value)).toEqual(['0', '60', '300', '600'])
+    const groups = SETTINGS_CATALOGUE.map((entry) => entry.group)
+    expect(groups).toEqual(['Saving', 'Saving', 'Saving', 'Playing', 'Playing', 'Playing', 'Playing'])
+  })
+
+  it('each saving help text is one line and says the three things it must say', () => {
+    for (const id of ['auto_save', 'auto_load', 'autosave_interval']) {
+      const help = SETTINGS_CATALOGUE.find((entry) => entry.id === id)!.help
+      expect(help).not.toMatch(/[\r\n]/)
+      expect(help.match(/[.!?]/g)?.length).toBe(1)
+      expect(help).toMatch(/not a replacement for saving in the game/)
+    }
+    expect(SETTINGS_CATALOGUE.find((entry) => entry.id === 'auto_load')!.help).toMatch(/older moment/)
+    expect(SETTINGS_CATALOGUE.find((entry) => entry.id === 'autosave_interval')!.help).toMatch(/short interval writes to the card more often/)
   })
 
   it('every entry has a plain name, one-line help, a listed file, a plain key and two or more values', () => {
@@ -280,5 +303,46 @@ d('the boot script with emulator settings', () => {
     const script = read('usr/local/bin/rk3326-studio-boot')
     expect(spawnSync('bash', ['-n', join(fs, 'usr/local/bin/rk3326-studio-boot')]).status).toBe(0)
     expect(script).toContain("'rewind|retroarch|rewind_enable|ra|-|true false'")
+    expect(script).toContain("'auto_save|retroarch|savestate_auto_save|ra|-|true false'")
+    expect(script).toContain("'autosave_interval|retroarch|autosave_interval|ra|-|0 60 300 600'")
+  })
+
+  it('save on quit, start at the saved moment and write-to-card interval are applied, changed and taken away, in both RetroArch folders', () => {
+    const SAVE = 'savestate_auto_save = "false"\nsavestate_auto_load = "true"\nautosave_interval = "0"\n'
+    put(RA, SAVE)
+    put(RA32, SAVE)
+    settingsConf(['set.auto_save=true', 'set.auto_load=false', 'set.autosave_interval=300'])
+    expect(boot('before').status).toBe(0)
+    for (const rel of [RA, RA32]) {
+      expect(read(rel)).toContain('savestate_auto_save = "true"')
+      expect(read(rel)).toContain('savestate_auto_load = "false"')
+      expect(read(rel)).toContain('autosave_interval = "300"')
+    }
+    // Changed: the first original is kept, and the new value is what stays.
+    settingsConf(['set.autosave_interval=60'])
+    expect(boot('before').status).toBe(0)
+    expect(read(RA)).toContain('autosave_interval = "60"')
+    expect(read(RA)).toContain('savestate_auto_save = "false"')
+    // Taken away: back to the exact original file.
+    settingsConf([])
+    expect(boot('before').status).toBe(0)
+    expect(read(RA)).toBe(SAVE)
+    expect(read(RA32)).toBe(SAVE)
+  })
+
+  it('a card with no saving lines leaves the save files and the saving keys alone', () => {
+    put(RA, 'savestate_auto_load = "true"\n')
+    const before = hash(RA)
+    settingsConf([])
+    boot('before')
+    expect(hash(RA)).toBe(before)
+  })
+
+  it('a saving key missing from the file is not added, and the note says which key', () => {
+    put(RA, 'log_to_file = "false"\n')
+    settingsConf(['set.autosave_interval=60'])
+    boot('before')
+    expect(read(RA)).toBe('log_to_file = "false"\n')
+    expect(notes()).toMatch(/autosave_interval is not in/)
   })
 })
