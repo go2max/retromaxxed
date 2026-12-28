@@ -36,6 +36,7 @@ export type LedgerAction =
   | 'saves'
   | 'free'
   | 'collections'
+  | 'cleanup'
 
 export interface LedgerItem {
   name: string
@@ -102,6 +103,7 @@ const ACTION_LABELS: Record<LedgerAction, string> = {
   unpack: 'Unpack',
   add: 'Add',
   'speed-test': 'Speed test',
+  cleanup: 'Hidden files cleared',
   free: 'Free space',
   'replace-sound': 'Menu sound',
   collections: 'Collections'

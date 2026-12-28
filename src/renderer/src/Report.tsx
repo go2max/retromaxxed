@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { CardCleanup } from './CardCleanup'
 import { matchSectionShortcut, shortcutLines } from '../../core/shortcuts'
 import type { CardLayout, CardReport, ChangeCheck, DtbFile, DtbProblem, Partition, ScreenResult } from '../../core/types'
 import { BackupTab } from './Backup'
@@ -234,6 +235,7 @@ function Overview({
   return (
     <>
       {kind && <KindSection report={report} {...kind} />}
+      <CardCleanup driveId={report.driveId} />
       {check && check.interrupted.length > 0 && (
         <section className="callout change-note" aria-label="A change stopped partway">
           <p>

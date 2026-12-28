@@ -28,6 +28,8 @@ import { checkChanges, listChanges, planArchive, planFreeSpace } from '../core/c
 import { compareCopiesOnCard, type SameContentResult } from '../core/duplicate-content'
 import { listDrives } from '../core/drives'
 import { ejectDrive } from '../core/eject'
+import { readCleanChoice, writeCleanChoice } from '../core/cleanup-choice'
+import { sweepCard, type CleanChoice, type SweepOutcome } from '../core/card-sweep'
 import { readLibrary } from '../core/library'
 import { logText, readLogFile, readLogs } from '../core/logs'
 import { reportText } from '../core/report-text'
@@ -416,6 +418,59 @@ ipcMain.handle('cards:sample', async (): Promise<CardReport> => {
 })
 
 // Ejecting: refused while anything else is moving files. The sample card isn't a real drive, so there is nothing to eject.
+// Mac leftover files: cleared from a card on this computer's own choice. The choice lives in the app's data folder.
+const cleanChoicePath = (): string => join(app.getPath('userData'), 'card-cleanup.json')
+
+/** True when a job, plan, check or flash is running, so the card must not be changed now. */
+function cleanupBlocked(): boolean {
+  return busy || toolsRunning() || isFlashRunning() || handheldChecking()
+}
+
+/** Clears the leftovers from one card and writes one ledger line with the count. Caller holds the busy flag. */
+async function clearLeftovers(drive: Drive): Promise<SweepOutcome> {
+  const outcome = await sweepCard(drive)
+  if ((outcome.status === 'done' || outcome.status === 'timeout') && outcome.removed > 0) {
+    const count = outcome.removed
+    await recordEntry(drive, vaultFor(drive), 'cleanup', `Cleared ${count} hidden ${count === 1 ? 'file' : 'files'}`, 'done', [], {
+      reason: 'Mac leftover files that this computer left on the card. They were removed for good, so History cannot put them back.'
+    })
+  }
+  return outcome
+}
+
+ipcMain.handle('cards:cleanup-choice', async (): Promise<CleanChoice> => readCleanChoice(cleanChoicePath()))
+
+ipcMain.handle('cards:cleanup-choice-set', async (_event, choice: unknown): Promise<boolean> => {
+  if (choice !== 'ask' && choice !== 'always' && choice !== 'never') return false
+  return writeCleanChoice(cleanChoicePath(), choice)
+})
+
+/** Only looks: how many leftover files are on the card. Changes nothing, so it doesn't take the busy flag. */
+ipcMain.handle('cards:cleanup-look', async (_event, id: unknown): Promise<{ found: number } | null> => {
+  if (id === 'sample' || cleanupBlocked()) return null
+  const drive = await findDrive(id)
+  if (!drive) return null
+  const outcome = await sweepCard(drive, { look: true })
+  return outcome.status === 'done' ? { found: outcome.found } : null
+})
+
+/** Clears the leftovers now (asked for by the person). Takes the busy flag for the short clean only. */
+ipcMain.handle('cards:cleanup-now', async (_event, id: unknown): Promise<{ status: string; removed: number }> => {
+  if (id === 'sample') return { status: 'skipped', removed: 0 }
+  if (cleanupBlocked()) return { status: 'busy', removed: 0 }
+  busy = true
+  try {
+    const drive = await findDrive(id)
+    if (!drive) return { status: 'failed', removed: 0 }
+    const outcome = await clearLeftovers(drive)
+    return { status: outcome.status, removed: 'removed' in outcome ? outcome.removed : 0 }
+  } catch {
+    return { status: 'failed', removed: 0 }
+  } finally {
+    busy = false
+  }
+})
+
 ipcMain.handle('cards:eject', async (_event, id: unknown): Promise<EjectOutcome> => {
   if (busy) return { status: 'busy' }
   if (id === 'sample') return { status: 'done' }
@@ -423,7 +478,14 @@ ipcMain.handle('cards:eject', async (_event, id: unknown): Promise<EjectOutcome>
   try {
     const drive = await findDrive(id)
     if (!drive) return { status: 'failed' }
-    const outcome = await ejectDrive(drive)
+    // Only when the person chose "always". Runs inside the busy flag, before the card is unmounted.
+    const beforeUnmount = async () => {
+      if (toolsRunning() || isFlashRunning() || handheldChecking()) return
+      if ((await readCleanChoice(cleanChoicePath())) === 'always') {
+        await clearLeftovers(drive)
+      }
+    }
+    const outcome = await ejectDrive(drive, process.platform, undefined, beforeUnmount)
     if (outcome.status === 'done') {
       forgetArt(drive.id, true)
       artLookup = null

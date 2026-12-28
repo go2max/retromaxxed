@@ -2,6 +2,7 @@ import { constants, type Dirent } from 'node:fs'
 import { lstat, open, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileRefusal } from './changes'
+import { TEMP_SUFFIX } from './backup'
 import { checkDrive } from './safety'
 import { gamesPartitions } from './scan'
 import type { Drive } from './types'
@@ -25,7 +26,7 @@ export const MAX_APPLE_DOUBLE_BYTES = 1024 * 1024
 /** The exact name Finder uses. Other spellings are not checked. */
 const DS_STORE = '.DS_Store'
 /** macOS's own folders. Left alone: macOS makes them again. Compared in lower case. */
-const SYSTEM_FOLDERS = new Set(['.spotlight-v100', '.trashes', '.fseventsd', '.temporaryitems'])
+const SYSTEM_FOLDERS = new Set(['.spotlight-v100', '.trashes', '.fseventsd', '.temporaryitems', 'system volume information', '$recycle.bin'])
 /** Folders a zip or Mac archive leaves behind. Only the leftover files inside are set aside. Compared in lower case. */
 const MAC_RESOURCE_FOLDER = '__macosx'
 /** The app's own holding folder on the card. Never walked, so set-aside files are not found again. */
@@ -42,6 +43,17 @@ export interface LeftoverFile {
   name: string
   bytes: number
   kind: 'apple-double' | 'ds-store'
+  /** The file's identity (device and inode) when it was looked at. A file swapped since then is not the same file. */
+  ident: string
+}
+
+/** An unfinished temporary file this app left behind. Only found when asked for. */
+export interface TempFile {
+  path: string
+  folder: string
+  name: string
+  bytes: number
+  ident: string
 }
 
 export interface LeftoverFolder {
@@ -70,21 +82,29 @@ export interface LeftoverScan {
   kept: LeftoverKept[]
   /** Plain sentences about anything that couldn't be checked. */
   notes: string[]
+  /** This app's unfinished temporary files. Empty unless `withTemps` was asked for. */
+  temps: TempFile[]
 }
 
 interface WalkState {
   files: LeftoverFile[]
   folders: LeftoverFolder[]
   kept: LeftoverKept[]
+  temps: TempFile[]
   notes: Set<string>
   deepest: boolean
+  withTemps: boolean
+  quick: boolean
 }
 
 /**
  * Finds the leftover files on the card's games partition. Reads the card only. A card with no games partition, or
  * with more than one, is not checked, and the notes say so.
  */
-export async function findMacLeftovers(drive: Drive, options: { signal?: AbortSignal } = {}): Promise<LeftoverScan> {
+export async function findMacLeftovers(
+  drive: Drive,
+  options: { signal?: AbortSignal; withTemps?: boolean; quick?: boolean } = {}
+): Promise<LeftoverScan> {
   const safety = checkDrive(drive)
   if (!safety.ok) return emptyScan([safety.reason])
   const partitions = gamesPartitions(drive)
@@ -92,12 +112,22 @@ export async function findMacLeftovers(drive: Drive, options: { signal?: AbortSi
   if (partitions.length > 1) return emptyScan(['This card has more than one games partition, so nothing was checked.'])
   const root = partitions[0]!.mountPath!
 
-  const state: WalkState = { files: [], folders: [], kept: [], notes: new Set(), deepest: false }
+  const state: WalkState = {
+    files: [],
+    folders: [],
+    kept: [],
+    temps: [],
+    notes: new Set(),
+    deepest: false,
+    withTemps: options.withTemps === true,
+    quick: options.quick === true
+  }
   await walk(root, '', 0, state, options.signal)
   if (state.deepest) state.notes.add('Some folders are nested too deeply to check, so they were skipped.')
   state.files.sort((a, b) => byPath(a.path, b.path))
   state.folders.sort((a, b) => byPath(a.path, b.path))
-  return { files: state.files, folders: state.folders, kept: state.kept, notes: [...state.notes] }
+  state.temps.sort((a, b) => byPath(a.path, b.path))
+  return { files: state.files, folders: state.folders, kept: state.kept, notes: [...state.notes], temps: state.temps }
 }
 
 /**
@@ -113,7 +143,7 @@ export async function stillLeftover(drive: Drive, files: LeftoverFile[]): Promis
   for (const file of files) {
     const judged = await judgeFile(join(root, ...file.path.split('/')), file.kind)
     // Gone, changed size, or no longer marked: left out, and counted.
-    if (judged.ok && judged.bytes === file.bytes) paths.push(file.path)
+    if (judged.ok && judged.bytes === file.bytes && judged.ident === file.ident) paths.push(file.path)
     else dropped++
   }
   return { paths, dropped }
@@ -125,7 +155,7 @@ function byPath(a: string, b: string): number {
 }
 
 function emptyScan(notes: string[]): LeftoverScan {
-  return { files: [], folders: [], kept: [], notes }
+  return { files: [], folders: [], kept: [], notes, temps: [] }
 }
 
 async function walk(dir: string, rel: string, depth: number, state: WalkState, signal?: AbortSignal): Promise<void> {
@@ -147,11 +177,16 @@ async function walk(dir: string, rel: string, depth: number, state: WalkState, s
       if (leftoverName) state.kept.push({ path: childRel, text: `${name} is a link, so it is left alone.` })
       continue
     }
+    if (state.withTemps && entry.isFile() && name.endsWith(TEMP_SUFFIX) && fileRefusal(childRel) === null) {
+      const ident = await identOf(abs)
+      if (ident !== null) state.temps.push({ path: childRel, folder: rel, name, bytes: ident.bytes, ident: ident.ident })
+      continue
+    }
     if (entry.isDirectory()) {
       if (lower === STUDIO_FOLDER) continue
       if (leftoverName) state.kept.push({ path: childRel, text: `${name} is a folder, so it is left alone.` })
       if (SYSTEM_FOLDERS.has(lower) || lower === MAC_RESOURCE_FOLDER) {
-        const size = await sizeOf(abs, signal)
+        const size = state.quick ? { files: 0, bytes: 0, partial: true } : await sizeOf(abs, signal)
         state.folders.push({
           path: childRel,
           folder: rel,
@@ -180,7 +215,7 @@ async function walk(dir: string, rel: string, depth: number, state: WalkState, s
       continue
     }
     const judged = await judgeFile(abs, kind)
-    if (judged.ok) state.files.push({ path: childRel, folder: rel, name, bytes: judged.bytes, kind })
+    if (judged.ok) state.files.push({ path: childRel, folder: rel, name, bytes: judged.bytes, kind, ident: judged.ident })
     else state.kept.push({ path: childRel, text: `${name} ${judged.text}, so it is left alone.` })
   }
 }
@@ -189,7 +224,10 @@ async function walk(dir: string, rel: string, depth: number, state: WalkState, s
  * Checks one file that has a leftover name. Returns its size when it is a leftover, or the reason (as a phrase)
  * when it must stay. Opens the file without following links, and reads only the first bytes.
  */
-async function judgeFile(abs: string, kind: LeftoverFile['kind']): Promise<{ ok: true; bytes: number } | { ok: false; text: string }> {
+async function judgeFile(
+  abs: string,
+  kind: LeftoverFile['kind']
+): Promise<{ ok: true; bytes: number; ident: string } | { ok: false; text: string }> {
   const mark = kind === 'ds-store' ? DS_STORE_MARK : APPLE_DOUBLE_MARK
   const head = await readHead(abs, mark.length)
   if (head === null) return { ok: false, text: "couldn't be checked" }
@@ -197,11 +235,22 @@ async function judgeFile(abs: string, kind: LeftoverFile['kind']): Promise<{ ok:
   if (!head.bytes.subarray(0, mark.length).equals(mark) || head.bytes.length < mark.length) {
     return { ok: false, text: kind === 'ds-store' ? "doesn't have Finder's marker" : "doesn't start with the Mac marker" }
   }
-  return { ok: true, bytes: head.size }
+  return { ok: true, bytes: head.size, ident: head.ident }
+}
+
+/** Device and inode as one text, so a swapped file can be told apart from the one that was looked at. */
+export function identText(info: { dev: number | bigint; ino: number | bigint }): string {
+  return `${info.dev}:${info.ino}`
+}
+
+/** A plain file's size and identity, opened without following links. Null when it isn't a plain file. */
+export async function identOf(abs: string): Promise<{ bytes: number; ident: string } | null> {
+  const head = await readHead(abs, 0)
+  return head === null ? null : { bytes: head.size, ident: head.ident }
 }
 
 /** The file's size and its first bytes. Null when it can't be opened as a plain file. */
-async function readHead(abs: string, length: number): Promise<{ size: number; bytes: Buffer } | null> {
+async function readHead(abs: string, length: number): Promise<{ size: number; bytes: Buffer; ident: string } | null> {
   let handle: Awaited<ReturnType<typeof open>> | undefined
   try {
     handle = await open(abs, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
@@ -209,7 +258,7 @@ async function readHead(abs: string, length: number): Promise<{ size: number; by
     if (!info.isFile()) return null
     const buffer = Buffer.alloc(Math.min(length, info.size))
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0)
-    return { size: info.size, bytes: buffer.subarray(0, bytesRead) }
+    return { size: info.size, bytes: buffer.subarray(0, bytesRead), ident: identText(info) }
   } catch {
     return null
   } finally {
