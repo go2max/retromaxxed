@@ -282,6 +282,24 @@ describe('offers', () => {
     expect(await shaOf('psp/sub/Pack.7z')).toBe(archiveHash)
   })
 
+  it('keeps the data of a small 7z when 7-Zip finishes before the first read', async () => {
+    const data = payload(4000)
+    await sevenZipAt('psp/sub', 'Pack.7z', [{ rel: 'Two.iso', data }])
+    const plan = await planUnpack(drive, { seven })
+    const opened = openOffers(plan.offers, { freeBytes: 1e12, seven })
+    try {
+      const source = await opened.files[0]!.open()
+      // A busy computer: 7-Zip has long exited by the time the first piece is asked for.
+      await new Promise((r) => setTimeout(r, 1500))
+      const pieces: Uint8Array[] = []
+      for await (const piece of source) pieces.push(piece)
+      expect(Buffer.concat(pieces).equals(data)).toBe(true)
+      expect(opened.fault()).toBeNull()
+    } finally {
+      await opened.close()
+    }
+  })
+
   it('takes back a 7z unpack, including the folders it made', async () => {
     await sevenZipAt('psp/sub', 'Pack.7z', [{ rel: 'Two.iso', data: payload(4000) }])
     const before = await snapshot()

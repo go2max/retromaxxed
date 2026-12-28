@@ -658,6 +658,8 @@ class ArchiveSource {
 /** The data of a 7-Zip archive as one stream, read in the order the listing gives. Counts every byte. */
 class SevenStream {
   private iterator: AsyncIterator<Buffer>
+  /** The first read, started at once. Node throws a program's output away if it exits before anyone is reading. */
+  private first: Promise<IteratorResult<Buffer>> | null
   private pending: Buffer = Buffer.alloc(0)
   private total = 0
 
@@ -668,6 +670,15 @@ class SevenStream {
     private readonly signal?: AbortSignal
   ) {
     this.iterator = (child.stdout as Readable)[Symbol.asyncIterator]() as AsyncIterator<Buffer>
+    this.first = this.iterator.next()
+    // A failure is reported by the read that uses it, so it must not count as unhandled before then.
+    this.first.catch(() => {})
+  }
+
+  private next(): Promise<IteratorResult<Buffer>> {
+    const first = this.first
+    this.first = null
+    return first ?? this.iterator.next()
   }
 
   async *take(bytes: number): AsyncGenerator<Uint8Array> {
@@ -684,13 +695,13 @@ class SevenStream {
   /** Once the last file is taken: nothing more may come out of the archive. */
   async finish(make: () => ArchiveProblem): Promise<void> {
     if (this.pending.length > 0) throw make()
-    const next = await this.iterator.next()
+    const next = await this.next()
     if (!next.done) throw make()
   }
 
   private async fill(): Promise<void> {
     if (this.signal?.aborted) throw new Error('cancelled')
-    const next = await this.iterator.next()
+    const next = await this.next()
     if (next.done) throw this.fail('shorter than listed')
     this.total += next.value.length
     // Stop the moment more comes out than was listed (or than the card has room for).
