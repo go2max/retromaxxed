@@ -232,6 +232,12 @@ export type UndoOutcome =
   | { status: 'partial'; files: number; left: { path: string; reason: string }[] }
   | { status: 'failed'; reason: ChangeFailure }
 
+/** What the Overview needs: changes that stopped partway, and how many history records couldn't be read. */
+export interface ChangeCheck {
+  interrupted: ChangeRecord[]
+  unreadable: number
+}
+
 export interface ChangeRecord {
   id: string
   title: string
@@ -266,6 +272,8 @@ export type EjectOutcome =
   | { status: 'done' }
   /** Something still has a file open on the card. */
   | { status: 'in-use' }
+  /** Another change is still writing to the card. Nothing was ejected. */
+  | { status: 'busy' }
   | { status: 'failed' }
 
 /**

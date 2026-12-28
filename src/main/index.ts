@@ -21,7 +21,7 @@ import { orientPixels, readPictureHeader } from '../core/personal-photos'
 import { allConsoles } from '../core/consoles'
 import { checkCode, parseCheatsDetailed, readGameCheats } from '../core/cheats'
 import { hasCheatIndex } from '../core/cheat-index'
-import { listChanges, planArchive } from '../core/changes'
+import { checkChanges, listChanges, planArchive } from '../core/changes'
 import { compareCopiesOnCard, type SameContentResult } from '../core/duplicate-content'
 import { listDrives } from '../core/drives'
 import { ejectDrive } from '../core/eject'
@@ -405,7 +405,7 @@ ipcMain.handle('cards:sample', async (): Promise<CardReport> => {
 
 // Ejecting: refused while anything else is moving files. The sample card isn't a real drive, so there is nothing to eject.
 ipcMain.handle('cards:eject', async (_event, id: unknown): Promise<EjectOutcome> => {
-  if (busy) return { status: 'in-use' }
+  if (busy) return { status: 'busy' }
   if (id === 'sample') return { status: 'done' }
   busy = true
   try {
@@ -661,6 +661,13 @@ ipcMain.handle('duplicates:stop', (): void => {
 ipcMain.handle('changes:list', async (_event, id: unknown): Promise<ChangeRecord[] | null> => {
   const drive = await findDrive(id)
   return drive ? listChanges(drive) : null
+})
+
+// Only reads. Skipped while a change is running, because its record is still "running" on purpose.
+ipcMain.handle('changes:check', async (_event, id: unknown) => {
+  if (busy) return null
+  const drive = await findDrive(id)
+  return drive ? checkChanges(drive) : null
 })
 
 ipcMain.handle('changes:undo', async (event, id: unknown, changeId: unknown): Promise<UndoOutcome | null> => {

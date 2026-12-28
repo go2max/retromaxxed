@@ -28,6 +28,7 @@ import type {
   CardLayout,
   CardReport,
   ChangePlan,
+  ChangeCheck,
   ChangeRecord,
   Drive,
   EjectOutcome,
@@ -74,8 +75,9 @@ const moveApi = {
   cards: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:cards', driveId),
   practiceRun: (driveId: string, cardId: string): Promise<FlashPlan | { status: 'failed'; why: string } | null> =>
     ipcRenderer.invoke('move:practice-run', driveId, cardId),
-  write: (driveId: string, cardId: string, typed: string): Promise<{ status: 'blocked'; why: string } | { status: 'outcome'; outcome: FlashOutcome }> =>
-    ipcRenderer.invoke('move:write', driveId, cardId, typed),
+  write: (driveId: string, cardId: string, typed: string, anyway?: boolean): Promise<{ status: 'blocked'; why: string } | { status: 'outcome'; outcome: FlashOutcome }> =>
+    ipcRenderer.invoke('move:write', driveId, cardId, typed, anyway === true),
+  computerCheck: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:computer-check', driveId),
   cancelWrite: (): Promise<boolean> => ipcRenderer.invoke('move:write-cancel'),
   rufusCard: (driveId: string, cardId: string): Promise<unknown> => ipcRenderer.invoke('move:rufus-card', driveId, cardId),
   models: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:models', driveId),
@@ -143,6 +145,8 @@ const api = {
   /** Carries out the newest preview for this card. The window can't send a plan of its own. */
   applyPlan: (id: string, planId: string): Promise<ApplyOutcome | null> => ipcRenderer.invoke('changes:apply', id, planId),
   listChanges: (id: string): Promise<ChangeRecord[] | null> => ipcRenderer.invoke('changes:list', id),
+  /** Changes that stopped partway, and how many records can't be read. Null while a change runs or the card can't be read. */
+  checkChanges: (id: string): Promise<ChangeCheck | null> => ipcRenderer.invoke('changes:check', id),
   /** Compares the contents of copies, byte for byte, for files of equal size. Only reads. Null while another run or the card is missing. */
   compareCopies: (id: string, gameIds: string[]): Promise<SameContentResult | null> =>
     ipcRenderer.invoke('duplicates:compare', id, gameIds),

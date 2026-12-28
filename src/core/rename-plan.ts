@@ -21,7 +21,13 @@ export interface RenameInput {
   file: string
   /** The name the checksum list gives, without its extension. */
   newStem: string
-  matchedAs: MatchKind
+  /**
+   * Where the new name comes from. 'checksum': the list matched this file's bytes, and matchedAs says how.
+   * 'number-prefix': the new name is this file's own name with its number taken off (a separate reason,
+   * not a checksum match). matchedAs is not read then.
+   */
+  nameFrom?: 'checksum' | 'number-prefix'
+  matchedAs?: MatchKind
   /** Every file path inside the console folder (the card's own names). */
   files: string[]
   /** Text of gamelist.xml in the console folder, or null when there is none. */
@@ -104,8 +110,11 @@ function normal(path: string): string {
  */
 export function planRename(input: RenameInput): RenamePlan {
   if (input.arcade) return refused('This is an arcade set. Arcade sets are not renamed here.')
+  if (input.nameFrom !== undefined && input.nameFrom !== 'checksum' && input.nameFrom !== 'number-prefix') {
+    return refused('The new name has no known source, so nothing is renamed.')
+  }
   if (!safeRelative(input.file)) return refused('The file has a path this app will not change.')
-  if (input.matchedAs !== 'whole-file') {
+  if ((input.nameFrom ?? 'checksum') === 'checksum' && input.matchedAs !== 'whole-file') {
     return refused('Only an exact match of the whole file can be renamed. This one matched after a header was skipped or from an archive record.')
   }
   if (!Array.isArray(input.files)) return refused("The folder's files couldn't be listed.")
