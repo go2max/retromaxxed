@@ -170,6 +170,12 @@ export function blockedText(why: string): string {
       return 'Something else is using the card work. Wait for it to finish.'
     case 'no-card':
       return 'That card is no longer there. Look at the card list again.'
+    case 'hash-mismatch':
+      return 'This file does not match the hash you checked it against, so it can\'t be written. Download it again, then check it.'
+    case 'not-checked':
+      return 'This file has not been checked. Tick the box on the download step to go on without a check.'
+    case 'image-changed':
+      return 'The file has changed since it was checked, so it can\'t be written. Choose it again so it can be checked.'
     case 'other-chip':
       return "Writing is blocked. The handheld's own card is for a different chip, not RK3326 or PX30, so a new system won't run on this handheld. Nothing was changed."
     case 'unknown-chip':

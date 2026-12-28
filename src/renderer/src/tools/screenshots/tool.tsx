@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import type { ApplyOutcome } from '../../../../core/types'
 import { fileCount, formatSize } from '../../format'
 import type { ToolScreen, ToolScreenProps } from '../index'
+import { UseAsPicture } from './UseAsPicture'
 import './tool.css'
 
 interface Item {
@@ -49,7 +50,7 @@ function groupOf(items: Item[]): { key: string; title: string; items: Item[] }[]
   return [...groups.values()].sort((a, b) => a.title.localeCompare(b.title))
 }
 
-function Screen({ run, cancel, progress }: ToolScreenProps) {
+function Screen({ driveId, run, cancel, progress }: ToolScreenProps) {
   const [stage, setStage] = useState<Stage>('start')
   const [items, setItems] = useState<Item[]>([])
   const [notes, setNotes] = useState<string[]>([])
@@ -163,6 +164,13 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
           </p>
         )}
         {big.picture ? <img className="shot-full" src={big.picture} alt={item ? `${item.game ?? 'Screenshot'}, ${item.taken}` : ''} /> : <p className="muted">Loading…</p>}
+        {item && big.picture && (
+          <UseAsPicture
+            driveId={driveId}
+            shot={{ id: item.id, folder: item.folder, game: item.game, matched: item.matched, taken: item.taken }}
+            onChanged={setMessage}
+          />
+        )}
       </>
     )
   }

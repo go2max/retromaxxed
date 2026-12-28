@@ -1,0 +1,58 @@
+.convert-screen {
+  display: grid;
+  gap: 1.25rem;
+  max-width: 40rem;
+}
+
+.convert-screen .explain p {
+  margin: 0 0 0.5rem;
+}
+
+.convert-list {
+  display: grid;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.convert-row {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.convert-screen .offer {
+  display: grid;
+  gap: 0.375rem;
+}
+
+.convert-screen .offer p,
+.convert-screen .preview p {
+  margin: 0;
+}
+
+.convert-screen .preview {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.convert-screen .preview h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.convert-screen .mono {
+  font-family: ui-monospace, monospace;
+  overflow-wrap: anywhere;
+}
+
+.convert-screen .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}

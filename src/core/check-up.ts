@@ -315,10 +315,11 @@ function madeBackupWarnings(made: BackupMade): string[] {
   return []
 }
 
-const FAILED_WORDS: Record<'disk-full' | 'unsafe-folder' | 'card-removed' | 'other', string> = {
+const FAILED_WORDS: Record<'disk-full' | 'unsafe-folder' | 'card-removed' | 'only-damaged-settings' | 'other', string> = {
   'disk-full': 'The computer is out of space',
   'unsafe-folder': 'The backup folder is on the card',
   'card-removed': 'The card was taken out',
+  'only-damaged-settings': 'The only settings backup on the card is damaged',
   other: 'Something went wrong'
 }
 
