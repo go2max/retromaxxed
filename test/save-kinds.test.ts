@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as yauzl from 'yauzl'
@@ -178,5 +178,35 @@ describe('every save and state kind, in every place', () => {
     const listing = await readSaves(drive())
     const kinds = new Set(listing.saves.map((s) => s.kind))
     expect(kinds.has('other')).toBe(false)
+  })
+})
+
+describe('PSP save folders (ArkOS and dArkOS create psp/SAVEDATA and psp/PSP/SAVEDATA)', () => {
+  beforeEach(async () => {
+    await mkdir(cardFolder.EEROMS, { recursive: true })
+  })
+
+  it('a save under psp/SAVEDATA, psp/PSP/SAVEDATA and psp/ppsspp/PSP/SAVEDATA is found and backed up', async () => {
+    const data = { 'psp/SAVEDATA/ULUS10002/PARAM.SFO': 'a', 'psp/PSP/SAVEDATA/ULUS10003/DATA.BIN': 'b', 'psp/ppsspp/PSP/SAVEDATA/ULUS10004/DATA.BIN': 'c' }
+    for (const [rel, text] of Object.entries(data)) await put(cardFolder.EASYROMS, rel, text)
+    const listing = await readSaves(drive())
+    const listed = new Set(listing.saves.map((s) => s.key))
+    expect(listed.size).toBe(3)
+    const outcome = await createBackup(drive(), vault)
+    expect(outcome.status).toBe('complete')
+    const [backup] = await listBackups(vault)
+    const zip = await readZip(join(vault, backup!.name))
+    for (const rel of Object.keys(data)) expect(zip.has(`saves/EASYROMS/${rel}`), rel).toBe(true)
+  })
+
+  it('a game .bin or .cue next to a PSP save folder is not a save, and is not in the backup', async () => {
+    const games = ['psp/Game (USA).cso', 'psp/Game (USA).bin', 'psp/Disc 1.cue', 'psp/ppsspp/Game.iso']
+    for (const rel of games) await put(cardFolder.EASYROMS, rel, 'game data')
+    expect(games.some((g) => isSaveFileName(g))).toBe(false)
+    const listing = await readSaves(drive())
+    expect(listing.saves.some((s) => /\.(bin|cue|cso|iso)$/i.test(s.group))).toBe(false)
+    expect(listing.saves.length).toBe(0)
+    const outcome = await createBackup(drive(), vault)
+    expect(outcome.status).toBe('nothing')
   })
 })
