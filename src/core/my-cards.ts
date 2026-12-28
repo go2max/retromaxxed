@@ -213,13 +213,19 @@ export function identify(cards: RememberedCard[], snap: Snapshot): Identity {
   return { kind: 'ask', reason: 'content-differs', candidates: [card] }
 }
 
+/** Whether any remembered card could be this one. Reads nothing from the card, so other cards are left in peace. */
+export function mayBeRemembered(cards: RememberedCard[], drive: Drive): boolean {
+  const fingerprint = fingerprintOf(drive)
+  return fingerprint !== null && cards.some((c) => c.snapshot.fingerprint === fingerprint)
+}
+
 // ---------- records on disk ----------
 
 export function newCardId(): string {
   return randomBytes(8).toString('hex')
 }
 
-/** Reads every record in the folder. A record that can't be read is moved to damaged/ and listed, never deleted. */
+/** Reads every record in the folder. A record with damaged contents is moved to damaged/ and listed, never deleted. */
 export async function loadCards(dir: string): Promise<LoadResult> {
   const out: LoadResult = { cards: [], setAside: [], unreadable: [] }
   let names: string[]
@@ -231,8 +237,15 @@ export async function loadCards(dir: string): Promise<LoadResult> {
   for (const name of names.filter((n) => /^[0-9a-f]{16}\.json$/.test(n)).sort()) {
     const path = `${dir}/${name}`
     let card: RememberedCard | null = null
+    let text: string
     try {
-      const text = await readFile(path, 'utf8')
+      text = await readFile(path, 'utf8')
+    } catch {
+      // Not being able to read the file now says nothing about what is in it, so it stays where it is.
+      out.unreadable.push(name)
+      continue
+    }
+    try {
       if (text.length <= MAX_RECORD_BYTES) card = parseRecord(JSON.parse(text))
     } catch {
       card = null

@@ -9,6 +9,7 @@ import {
   forgetCard,
   identify,
   loadCards,
+  mayBeRemembered,
   newRecord,
   overlap,
   saveCard,
@@ -20,6 +21,7 @@ import {
   type Snapshot
 } from '../src/core/my-cards'
 import { makeSampleCard } from '../src/core/sample'
+import { fingerprintOf } from '../src/core/save-vault'
 import type { Drive } from '../src/core/types'
 
 let root = ''
@@ -183,6 +185,24 @@ describe('records on disk', () => {
     expect(loaded.cards.map((c) => c.name)).toEqual(['Good'])
     expect(loaded.setAside).toEqual(['fedcba9876543210.json'])
     expect(await readFile(`${dir}/damaged/fedcba9876543210.json`, 'utf8')).toBe('{"format": 1, "id": ')
+  })
+
+  it('leaves a record that cannot be read right now where it is', async () => {
+    const dir = join(root, 'records-unreadable')
+    // A folder in the record's place: reading it fails, on every system, whoever runs the test.
+    await mkdir(`${dir}/fedcba9876543210.json`, { recursive: true })
+    const loaded = await loadCards(dir)
+    expect(loaded.unreadable).toEqual(['fedcba9876543210.json'])
+    expect(loaded.setAside).toEqual([])
+    expect(await readdir(dir)).toEqual(['fedcba9876543210.json'])
+  })
+
+  it('knows from sizes alone that a card was never remembered, so it need not be read', () => {
+    const mine = record('0123456789abcdef', 'A', snap({ fingerprint: fingerprintOf(drive) }))
+    expect(mayBeRemembered([mine], drive)).toBe(true)
+    expect(mayBeRemembered([record('0123456789abcdef', 'A', snap())], drive)).toBe(false)
+    expect(mayBeRemembered([], drive)).toBe(false)
+    expect(mayBeRemembered([mine], { ...drive, size: null })).toBe(false)
   })
 
   it('forgets only the one file it is given', async () => {

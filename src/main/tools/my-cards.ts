@@ -7,6 +7,7 @@ import {
   identify,
   kindLabel,
   loadCards,
+  mayBeRemembered,
   newRecord,
   saveCard,
   saveClashes,
@@ -95,6 +96,11 @@ async function remember(context: ToolContext, args: unknown) {
 async function refresh(context: ToolContext) {
   // Taking the busy flag just to check it: the read below does not hold it, so a long read never blocks the app.
   await context.change(async () => undefined)
+  // A card nobody asked to remember is not read at all: a long read could get in the way of ejecting or writing it.
+  if (!mayBeRemembered((await loadCards(DIR())).cards, context.drive)) {
+    pluggedBy.delete(context.drive.id)
+    return ok({ status: 'not-remembered' })
+  }
   const read = await readCard(context.drive)
   if ('refused' in read) return ok({ status: 'not-remembered' })
   const { snap, dir, identity } = read
