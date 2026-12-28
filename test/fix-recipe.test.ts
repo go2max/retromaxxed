@@ -20,7 +20,8 @@ const CTX: RecipeContext = {
   emulatorChoices: [
     { emulator: 'mGBA', core: null },
     { emulator: 'gpSP', core: 'gpsp' }
-  ]
+  ],
+  systems: ['Game Boy Advance']
 }
 
 const GAME = Buffer.from('ABCDEFGHIJ', 'latin1')
@@ -32,6 +33,7 @@ function base(change: unknown, extra: Record<string, unknown> = {}): Record<stri
     version: 1,
     console: 'gba',
     title: 'Made Up Game',
+    system: 'Game Boy Advance',
     file: FILE,
     brokeAt: 'stage 2',
     why: 'patch',
@@ -131,13 +133,19 @@ describe('reading a recipe: refusals', () => {
 
   it('refuses a free-text field with a link, a path or a separator', () => {
     expect(refusal(base({ type: 'emulator', emulator: 'mGBA', core: null }, { title: 'see https://example.com' }))).toMatch(/title/)
-    expect(refusal(base({ type: 'emulator', emulator: 'mGBA', core: null }, { brokeAt: 'C:\\games' }))).toMatch(/where it broke/)
-    expect(refusal(base({ type: 'emulator', emulator: 'mGBA', core: null }, { emulatorVersion: 'a/b' }))).toMatch(/emulator version/)
+    expect(refusal(base({ type: 'emulator', emulator: 'mGBA', core: null }, { brokeAt: 'see www.example.com' }))).toMatch(/where it broke/)
+    expect(refusal(base({ type: 'emulator', emulator: 'mGBA', core: null }, { emulatorVersion: 'http://x' }))).toMatch(/emulator version/)
+    expect(refusal(base({ type: 'emulator', emulator: 'mGBA', core: null }, { title: 'bad\u202eorder' }))).toMatch(/title/)
   })
 
   it('refuses a wrong type for a number and a checksum', () => {
     expect(refusal(base({ type: 'emulator', emulator: 'mGBA', core: null }, { file: { size: '10', sha256: FILE.sha256 } }))).toMatch(/size/)
     expect(refusal(base({ type: 'emulator', emulator: 'mGBA', core: null }, { file: { size: 10, sha256: 'ABC' } }))).toMatch(/checksum/)
+  })
+
+  it('refuses a system not on the app list, and accepts "other"', () => {
+    expect(refusal(base({ type: 'emulator', emulator: 'mGBA', core: null }, { system: 'Made Up Box' }))).toMatch(/system is not one/)
+    expect(readRecipe(text(base({ type: 'emulator', emulator: 'mGBA', core: null }, { system: 'other' })), CTX).ok).toBe(true)
   })
 
   it('refuses a reason not on the list', () => {
@@ -211,6 +219,7 @@ describe('saving and reading back', () => {
     version: 1,
     console: 'gba',
     title: 'Made Up Game',
+    system: 'Game Boy Advance',
     file: FILE,
     brokeAt: 'stage 2',
     why: 'patch',

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { EmulatorChoice } from './game-check'
+import { plainTextProblem } from './share-format'
 
 /*
  * A "fix recipe": one small text file that says what worked for one exact game file. Pure: no card, no disk.
@@ -58,6 +59,8 @@ export interface FixRecipe {
   console: string
   /** The game's title, shown to people. Never used to match a file. */
   title: string
+  /** The system, from the app's list of known systems, or "other". */
+  system: string
   /** The exact file this recipe is for. Only this checksum matches. */
   file: { size: number; sha256: string }
   /** Where it broke, in the person's words. Short and plain. */
@@ -77,9 +80,11 @@ export type Accepted<T> = { ok: true; value: T }
 export interface RecipeContext {
   console: string
   emulatorChoices: EmulatorChoice[]
+  /** Known system names from the app's list. "other" is always allowed as well. */
+  systems: readonly string[]
 }
 
-const TOP_KEYS = ['format', 'version', 'console', 'title', 'file', 'brokeAt', 'why', 'emulatorVersion', 'change', 'confirmed']
+const TOP_KEYS = ['format', 'version', 'console', 'title', 'system', 'file', 'brokeAt', 'why', 'emulatorVersion', 'change', 'confirmed']
 const SHA_RE = /^[0-9a-f]{64}$/
 const HEX_RE = /^(?:[0-9a-f]{2})+$/
 const FOLDER_RE = /^[a-z0-9][a-z0-9-]{0,39}$/
@@ -94,13 +99,12 @@ export function compareReads(first: { size: number; sha256: string }, second: { 
   return first.size === second.size && first.sha256 === second.sha256 ? 'same' : 'differs'
 }
 
-/** Text with no control characters and no links, paths or separators. Used for every free-text field. */
+/** Plain text by the share rules (no control or direction-changing characters), and no links. */
 function plainText(value: unknown, max: number): string | null {
   if (typeof value !== 'string') return null
-  if (value.length === 0 || value.length > max) return null
-  // eslint-disable-next-line no-control-regex
-  if (/[\u0000-\u001f\u007f]/.test(value)) return null
-  if (/:\/\/|www\.|[\\/]/.test(value)) return null
+  if (value.length === 0 || Array.from(value).length > max) return null
+  if (plainTextProblem(value, false) !== null) return null
+  if (/:\/\/|www\./i.test(value)) return null
   return value
 }
 
@@ -203,6 +207,9 @@ export function readRecipe(text: string, context: RecipeContext): Accepted<FixRe
   if (typeof obj.why !== 'string' || !(WHY_CHOICES as readonly string[]).includes(obj.why)) return { ok: false, reason: 'The reason is not one from the list.' }
   if (obj.why === 'copy-protection') return { ok: false, reason: COPY_PROTECTION_REFUSAL }
 
+  const system = typeof obj.system === 'string' && (obj.system === 'other' || context.systems.includes(obj.system)) ? obj.system : null
+  if (system === null) return { ok: false, reason: 'The system is not one the app knows.' }
+
   const emulatorVersion = plainText(obj.emulatorVersion, 60)
   if (emulatorVersion === null) return { ok: false, reason: 'The emulator version is missing or not plain text.' }
 
@@ -218,6 +225,7 @@ export function readRecipe(text: string, context: RecipeContext): Accepted<FixRe
       version: RECIPE_VERSION,
       console: obj.console,
       title,
+      system,
       file: { size: file.size, sha256: file.sha256 },
       brokeAt,
       why: obj.why as WhyChoice,
@@ -254,6 +262,7 @@ export function recipeFileText(recipe: FixRecipe): string {
     version: recipe.version,
     console: recipe.console,
     title: recipe.title,
+    system: recipe.system,
     file: { size: recipe.file.size, sha256: recipe.file.sha256 },
     brokeAt: recipe.brokeAt,
     why: recipe.why,
