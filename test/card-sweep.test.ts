@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -140,18 +140,19 @@ describe('sweepCard removes only the leftovers', () => {
     expect((await stat(join(games, 'gba', 'Alpha (USA).gba'))).size).toBeGreaterThan(0)
   })
 
-  it('never removes a file that was swapped between the look and the removal', async () => {
+  it('never removes a real file that took the place of a leftover between the look and the removal', async () => {
     await put('gba/._A.gba', APPLE)
-    await put('gba/._B.gba', Buffer.from(APPLE))
+    // The same size, but a person's file: no Mac marker.
+    const real = Buffer.alloc(Buffer.from(APPLE).length, 'x')
     const outcome = await sweepCard(drive, {
       now: NOW,
-      // The file at ._A.gba is replaced by another file with the same marker and size, after the look.
       afterLook: async () => {
-        await rename(join(games, 'gba', '._B.gba'), join(games, 'gba', '._A.gba'))
+        await put('gba/new.gba', real)
+        await rename(join(games, 'gba', 'new.gba'), join(games, 'gba', '._A.gba'))
       }
     })
-    expect(outcome).toEqual({ status: 'done', found: 2, removed: 0 })
-    expect(await exists('gba/._A.gba')).toBe(true)
+    expect(outcome).toEqual({ status: 'done', found: 1, removed: 0 })
+    expect(await readFile(join(games, 'gba', '._A.gba'))).toEqual(real)
   })
 
   it('does not treat an old temporary file with another suffix, or a folder, as a leftover', async () => {

@@ -15,7 +15,8 @@ import type { Drive } from './types'
  *
  * Only these are ever removed, one exact path at a time: "._*" and .DS_Store files that pass the marker checks in
  * mac-leftovers.ts, and "<name>.rk3326-tmp" plain files older than an hour. Each one is judged again right before it
- * is removed, with the same no-links rule, and must still be the same file (device and inode) as when it was looked at.
+ * is removed, with the same no-links rule: a leftover must still have the marker and size it had, a temporary file must
+ * still be the same file. (Inode numbers on exFAT can change on Linux while a card is in, so leftovers don't rely on them.)
  * Folders, links, files with no marker, files 1 MB or bigger, and anything fileRefusal() protects stay. The history
  * folder, .Trashes, .Spotlight-V100, .fseventsd and System Volume Information are never walked.
  */

@@ -70,9 +70,9 @@ export function CardCleanup({ driveId }: { driveId: string }) {
 
   const { found, note } = phase
   return (
-    <section className="callout change-note" aria-label="Hidden files from your computer">
+    <section className="callout change-note" aria-label="Hidden files from a computer">
       <p>
-        Your computer left {files(found)} on this card. The handheld can show {found === 1 ? 'it' : 'them'} as broken games.{' '}
+        A computer left {files(found)} on this card. The handheld can show {found === 1 ? 'it' : 'them'} as broken games.{' '}
         Clear {found === 1 ? 'it' : 'them'} now, and each time you use a card?
       </p>
       <p className="muted small">Cleared files are removed for good. History can&apos;t put them back.</p>

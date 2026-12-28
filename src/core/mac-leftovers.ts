@@ -143,7 +143,7 @@ export async function stillLeftover(drive: Drive, files: LeftoverFile[]): Promis
   for (const file of files) {
     const judged = await judgeFile(join(root, ...file.path.split('/')), file.kind)
     // Gone, changed size, or no longer marked: left out, and counted.
-    if (judged.ok && judged.bytes === file.bytes && judged.ident === file.ident) paths.push(file.path)
+    if (judged.ok && judged.bytes === file.bytes) paths.push(file.path)
     else dropped++
   }
   return { paths, dropped }
