@@ -18,13 +18,18 @@ import type { Drive } from './types'
 
 /** The first four bytes of a file written by macOS for its extra details. */
 export const APPLE_DOUBLE_MARK = Buffer.from([0x00, 0x05, 0x16, 0x07])
+/** The first eight bytes of a .DS_Store written by Finder: 00 00 00 01, then "Bud1". */
+export const DS_STORE_MARK = Buffer.from([0x00, 0x00, 0x00, 0x01, 0x42, 0x75, 0x64, 0x31])
+/** A "._" file this big or bigger is never treated as a leftover. */
+export const MAX_APPLE_DOUBLE_BYTES = 1024 * 1024
+/** The exact name Finder uses. Other spellings are not checked. */
+const DS_STORE = '.DS_Store'
 /** macOS's own folders. Left alone: macOS makes them again. Compared in lower case. */
 const SYSTEM_FOLDERS = new Set(['.spotlight-v100', '.trashes', '.fseventsd', '.temporaryitems'])
 /** Folders a zip or Mac archive leaves behind. Only the leftover files inside are set aside. Compared in lower case. */
 const MAC_RESOURCE_FOLDER = '__macosx'
 /** The app's own holding folder on the card. Never walked, so set-aside files are not found again. */
 const STUDIO_FOLDER = '.rk3326-studio'
-const DS_STORE = '.ds_store'
 const MAX_DEPTH = 16
 /** Most entries counted when sizing a folder. Past this the size is shown as "at least". */
 const MAX_SIZE_ENTRIES = 50_000
@@ -106,12 +111,9 @@ export async function stillLeftover(drive: Drive, files: LeftoverFile[]): Promis
   const paths: string[] = []
   let dropped = 0
   for (const file of files) {
-    if (file.kind === 'ds-store') {
-      paths.push(file.path)
-      continue
-    }
-    const header = await readHeader(join(root, ...file.path.split('/')))
-    if (header?.marked) paths.push(file.path)
+    const judged = await judgeFile(join(root, ...file.path.split('/')), file.kind)
+    // Gone, changed size, or no longer marked: left out, and counted.
+    if (judged.ok && judged.bytes === file.bytes) paths.push(file.path)
     else dropped++
   }
   return { paths, dropped }
@@ -140,9 +142,14 @@ async function walk(dir: string, rel: string, depth: number, state: WalkState, s
     const childRel = rel === '' ? name : `${rel}/${name}`
     const abs = join(dir, name)
     const lower = name.toLowerCase()
-    if (entry.isSymbolicLink()) continue
+    const leftoverName = name.startsWith('._') || name === DS_STORE
+    if (entry.isSymbolicLink()) {
+      if (leftoverName) state.kept.push({ path: childRel, text: `${name} is a link, so it is left alone.` })
+      continue
+    }
     if (entry.isDirectory()) {
       if (lower === STUDIO_FOLDER) continue
+      if (leftoverName) state.kept.push({ path: childRel, text: `${name} is a folder, so it is left alone.` })
       if (SYSTEM_FOLDERS.has(lower) || lower === MAC_RESOURCE_FOLDER) {
         const size = await sizeOf(abs, signal)
         state.folders.push({
@@ -161,41 +168,48 @@ async function walk(dir: string, rel: string, depth: number, state: WalkState, s
       else await walk(abs, childRel, depth + 1, state, signal)
       continue
     }
-    if (!entry.isFile()) continue
-    const isDs = lower === DS_STORE
-    const isApple = name.startsWith('._')
-    if (!isDs && !isApple) continue
-
+    if (!leftoverName) continue
+    if (!entry.isFile()) {
+      state.kept.push({ path: childRel, text: `${name} is not a plain file, so it is left alone.` })
+      continue
+    }
+    const kind: LeftoverFile['kind'] = name === DS_STORE ? 'ds-store' : 'apple-double'
     const refusal = fileRefusal(childRel)
     if (refusal !== null) {
       state.kept.push({ path: childRel, text: `${name} ${refusal}, so it stays where it is.` })
       continue
     }
-    if (isDs) {
-      const size = await readStat(abs)
-      if (size === null) state.kept.push({ path: childRel, text: `${name} couldn't be checked, so it stays where it is.` })
-      else state.files.push({ path: childRel, folder: rel, name, bytes: size, kind: 'ds-store' })
-      continue
-    }
-    const header = await readHeader(abs)
-    if (header === null) state.kept.push({ path: childRel, text: `${name} couldn't be checked, so it stays where it is.` })
-    else if (!header.marked) {
-      state.kept.push({ path: childRel, text: `${name} doesn't start with the Mac marker, so it is a real file and stays where it is.` })
-    } else state.files.push({ path: childRel, folder: rel, name, bytes: header.size, kind: 'apple-double' })
+    const judged = await judgeFile(abs, kind)
+    if (judged.ok) state.files.push({ path: childRel, folder: rel, name, bytes: judged.bytes, kind })
+    else state.kept.push({ path: childRel, text: `${name} ${judged.text}, so it is left alone.` })
   }
 }
 
-/** The file's size and whether it starts with the Mac marker. Null when it can't be read. Reads four bytes only. */
-async function readHeader(abs: string): Promise<{ size: number; marked: boolean } | null> {
+/**
+ * Checks one file that has a leftover name. Returns its size when it is a leftover, or the reason (as a phrase)
+ * when it must stay. Opens the file without following links, and reads only the first bytes.
+ */
+async function judgeFile(abs: string, kind: LeftoverFile['kind']): Promise<{ ok: true; bytes: number } | { ok: false; text: string }> {
+  const mark = kind === 'ds-store' ? DS_STORE_MARK : APPLE_DOUBLE_MARK
+  const head = await readHead(abs, mark.length)
+  if (head === null) return { ok: false, text: "couldn't be checked" }
+  if (kind === 'apple-double' && head.size >= MAX_APPLE_DOUBLE_BYTES) return { ok: false, text: 'is 1 MB or bigger' }
+  if (!head.bytes.subarray(0, mark.length).equals(mark) || head.bytes.length < mark.length) {
+    return { ok: false, text: kind === 'ds-store' ? "doesn't have Finder's marker" : "doesn't start with the Mac marker" }
+  }
+  return { ok: true, bytes: head.size }
+}
+
+/** The file's size and its first bytes. Null when it can't be opened as a plain file. */
+async function readHead(abs: string, length: number): Promise<{ size: number; bytes: Buffer } | null> {
   let handle: Awaited<ReturnType<typeof open>> | undefined
   try {
     handle = await open(abs, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
     const info = await handle.stat()
     if (!info.isFile()) return null
-    if (info.size < APPLE_DOUBLE_MARK.length) return { size: info.size, marked: false }
-    const buffer = Buffer.alloc(APPLE_DOUBLE_MARK.length)
-    const { bytesRead } = await handle.read(buffer, 0, APPLE_DOUBLE_MARK.length, 0)
-    return { size: info.size, marked: bytesRead === APPLE_DOUBLE_MARK.length && buffer.equals(APPLE_DOUBLE_MARK) }
+    const buffer = Buffer.alloc(Math.min(length, info.size))
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0)
+    return { size: info.size, bytes: buffer.subarray(0, bytesRead) }
   } catch {
     return null
   } finally {

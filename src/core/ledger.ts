@@ -27,6 +27,7 @@ export type LedgerAction =
   | 'backgrounds'
   | 'new-card'
   | 'copy'
+  | 'import'
   | 'unpack'
   | 'add'
   | 'speed-test'
@@ -93,6 +94,7 @@ const ACTION_LABELS: Record<LedgerAction, string> = {
   settings: 'Settings',
   backgrounds: 'Backgrounds',
   'new-card': 'New card',
+  import: 'Import',
   copy: 'Copy',
   unpack: 'Unpack',
   add: 'Add',

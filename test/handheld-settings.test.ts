@@ -28,7 +28,7 @@ describe('emulator settings catalogue', () => {
 
   it('starts with the saving settings, then the four playing settings: rewind, run-ahead, screen effects and fast-forward speed', () => {
     expect(SETTINGS_CATALOGUE.map((entry) => entry.id)).toEqual([
-      'auto_save', 'auto_load', 'autosave_interval', 'rewind', 'run_ahead', 'shaders', 'fast_forward'
+      'auto_save', 'auto_load', 'autosave_interval', 'rewind', 'run_ahead', 'shaders', 'fast_forward', 'rewind_cores', 'rewind_buffer'
     ])
   })
 
@@ -39,7 +39,7 @@ describe('emulator settings catalogue', () => {
     expect(byId.autosave_interval).toMatchObject({ key: 'autosave_interval', file: 'retroarch', style: 'ra' })
     expect(byId.autosave_interval!.values.map((choice) => choice.value)).toEqual(['0', '60', '300', '600'])
     const groups = SETTINGS_CATALOGUE.map((entry) => entry.group)
-    expect(groups).toEqual(['Saving', 'Saving', 'Saving', 'Playing', 'Playing', 'Playing', 'Playing'])
+    expect(groups).toEqual(['Saving', 'Saving', 'Saving', 'Playing', 'Playing', 'Playing', 'Playing', 'Playing', 'Playing'])
   })
 
   it('each saving help text is one line and says the three things it must say', () => {
@@ -57,7 +57,7 @@ describe('emulator settings catalogue', () => {
     for (const entry of SETTINGS_CATALOGUE) {
       expect(entry.name.trim()).not.toBe('')
       expect(entry.help).not.toMatch(/[\r\n]/)
-      expect(['retroarch', 'es_settings']).toContain(entry.file)
+      expect(['retroarch', 'es_settings', 'rewind_core']).toContain(entry.file)
       expect(entry.key).toMatch(/^[A-Za-z0-9_]+$/)
       expect(['ra', 'es']).toContain(entry.style)
       expect(entry.values.length).toBeGreaterThanOrEqual(2)
