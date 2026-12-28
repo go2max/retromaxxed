@@ -49,6 +49,8 @@ export function ToolsTab({ driveId }: { driveId: string }) {
   const openers = useRef<Record<string, HTMLButtonElement | null>>({})
   const lastOpened = useRef<string | null>(null)
   const toolRef = useRef<HTMLElement | null>(null)
+  // How many requests the open tool is waiting for. Escape must not leave a tool that is still working.
+  const running = useRef(0)
   useEffect(() => {
     if (openId === null && lastOpened.current !== null) {
       openers.current[lastOpened.current]?.focus()
@@ -62,7 +64,7 @@ export function ToolsTab({ driveId }: { driveId: string }) {
   useEffect(() => {
     if (openId === null) return
     const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented) setOpenId(null)
+      if (event.key === 'Escape' && !event.defaultPrevented && running.current === 0) setOpenId(null)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -73,12 +75,14 @@ export function ToolsTab({ driveId }: { driveId: string }) {
   if (open) {
     const run = async (action: string, args?: unknown) => {
       setProgress(null)
+      running.current++
       const stop = window.studio.onToolProgress((id, value) => id === open.id && setProgress(value))
       try {
         return await window.studio.runTool(driveId, open.id, action, args)
       } catch {
         return { ok: false, reason: 'failed' } as const
       } finally {
+        running.current--
         stop()
         setProgress(null)
       }
