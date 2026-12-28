@@ -3,16 +3,17 @@
  * one that applies wins. Nothing here changes a drive. The privileged helper runs them again.
  */
 import { homedir, tmpdir } from 'node:os'
-import { dirname } from 'node:path'
+import { dirname, resolve } from 'node:path'
+import { realpathOfNearest } from '../real-path'
 import type { Drive, Partition } from '../types'
 import type { FlashRefusal, FlashTarget, ImageCheck } from '../move-types'
 import { checkDrive, MAX_CARD_BYTES } from '../safety'
 import { isInside, isValidDriveId } from './guard'
 
-/** The card we are moving from. It must stay untouched, because it is the way back. */
 /** Writing refuses cards over this size. Handheld cards are smaller; bigger drives are likelier to be someone's backup disk. */
 export const WRITE_MAX_BYTES = 1_100_000_000_000
 
+/** The card we are moving from. It must stay untouched, because it is the way back. */
 export interface SourceCard {
   id: string
   size: number
@@ -51,6 +52,36 @@ function sameLayout(a: { size: number | null; partitions: Partition[] }, b: { si
   return a.size === b.size && partitionsMatch(a.partitions, b.partitions)
 }
 
+/** The folders a drive must not hold when the caller gives none. */
+export function defaultProtectedPaths(): string[] {
+  return [homedir(), tmpdir(), dirname(process.execPath)]
+}
+
+/**
+ * Makes the paths that checkFlash compares the real ones: links and Windows short names resolved, letter case
+ * fixed, also for an image or folder that does not exist yet. Every caller of checkFlash goes through this first.
+ */
+export async function resolveForCheck(
+  freshDrives: Drive[],
+  image: OkImage,
+  options: CheckOptions
+): Promise<{ drives: Drive[]; image: OkImage; options: CheckOptions }> {
+  const drives = await Promise.all(
+    freshDrives.map(async (d) => ({
+      ...d,
+      partitions: await Promise.all(
+        d.partitions.map(async (p) => ({ ...p, mountPath: p.mountPath ? await realpathOfNearest(resolve(p.mountPath)) : null }))
+      )
+    }))
+  )
+  const protectedPaths = await Promise.all((options.protectedPaths ?? defaultProtectedPaths()).map((p) => realpathOfNearest(resolve(p))))
+  return {
+    drives,
+    image: { ...image, path: await realpathOfNearest(resolve(image.path)) },
+    options: { ...options, protectedPaths }
+  }
+}
+
 /**
  * True only when `card` can't be the card in `known`: its size in bytes differs, or its partitions have other sizes.
  * The drive id is not used: with one card reader every card gets the same id, and the same card can come back under
@@ -83,7 +114,7 @@ export function checkFlash(
   options: CheckOptions
 ): FlashCheck {
   const platform = options.platform ?? process.platform
-  const protectedPaths = options.protectedPaths ?? [homedir(), tmpdir(), dirname(process.execPath)]
+  const protectedPaths = options.protectedPaths ?? defaultProtectedPaths()
 
   // 1. not-allowed
   if (!isValidDriveId(target.id, platform)) return refuse('not-allowed')

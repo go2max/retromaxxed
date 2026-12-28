@@ -175,7 +175,9 @@ export async function readJobFile(path: string, platform: NodeJS.Platform = proc
     const fileInfo = await lstat(path)
     if (!fileInfo.isFile() || fileInfo.nlink !== 1) return { ok: false, reason: 'job is not a plain file' }
     if (fileInfo.size > MAX_JOB_BYTES) return { ok: false, reason: 'job file too large' }
-    if (platform !== 'win32') {
+    // Modes and owners are those of the computer this code runs on, whatever platform the job names.
+    // Windows has no such modes: its private temporary folder is per user by default.
+    if (process.platform !== 'win32') {
       if ((folderInfo.mode & 0o777) !== 0o700) return { ok: false, reason: 'job folder is not private' }
       if ((fileInfo.mode & 0o077) !== 0) return { ok: false, reason: 'job file is readable by others' }
       if (typeof process.getuid === 'function' && process.getuid() === 0 && folderInfo.uid === 0) {
