@@ -1,40 +1,40 @@
 # 20 · Put saves back from a backup
 
 ## What it does
-In the Backup tab, each earlier backup has a "Put saves back" button. It shows what would change, with a tick box per save.
-Pressing the button writes only the ticked saves onto the card. Before anything is written, the card's current saves are
-kept in the computer's copies, so each change can be undone from History.
+In the Backup tab, each earlier backup has a "Put saves back" button. It shows what would change, with a tick box per
+save. Only the ticked saves are written. Before anything is written, the card's current saves are kept in the
+computer's copies, so each change can be undone from History.
 
-- The whole backup is checked first. A damaged or unlisted backup is refused and nothing is read for writing.
+- The whole backup is checked first. A damaged or unlisted backup is refused before anything is read for writing.
+- Saves from an old games partition go to the card's one games partition, and the preview says so. With several
+  partitions and different names, the person picks by number. Anything not planned is counted and named.
 - A save the card changed after the backup was made is unticked and says so.
-- Only saves are restored. Start-up files (dtb, boot.ini), BIOS files and settings are left out.
-- Files are added or replaced. A file on the card that the backup doesn't have is left alone.
+- Refused with a reason: an empty save, a console folder or partition that couldn't be read, a file that is on the
+  card but wasn't listed, two backup partitions holding the same save.
+- Only saves are restored (no dtb, boot.ini, BIOS or settings). Files are added or replaced, never removed.
 
 ## Files
-- `src/core/backup-restore.ts`: the preview and the apply. Reuses `applySaves` (changes.ts), `keepSaves` and `vaultIndexOf`
-  (save-vault.ts), `readSaves` and `groupOf`/`keyOf` (save-list.ts), `saveRefusal` (changes.ts).
-- `src/core/backup.ts`: new `readBackupFiles`. Reads only the listed files, checks each against the manifest's size and SHA-256.
-- `src/main/saves.ts`: IPC `backuprestore:plan` and `backuprestore:apply`. The window sends the backup's listed name,
-  a preview id and save keys. Never paths.
-- `src/preload/saves-api.ts`: the two bridge functions.
-- `src/renderer/src/BackupRestore.tsx` (new panel) and `src/renderer/src/Backup.tsx` (button, panel placement).
-- `test/backup-restore.test.ts`: 11 tests.
+- `src/core/backup-restore.ts`: preview and apply. Reuses `applySaves` (changes.ts), `keepSaves` and `vaultIndexOf`
+  (save-vault.ts), `readSaves`, `groupOf`, `keyOf` (save-list.ts), `saveRefusal` (changes.ts).
+- `src/core/backup.ts`: `readBackupFiles`. Reads only the listed files, checking each against the manifest's size and SHA-256.
+- `src/main/saves.ts`, `src/preload/saves-api.ts`: `backuprestore:plan` and `backuprestore:apply`. The window sends a
+  listed name, a preview id, save keys and partition choice numbers. Never paths.
+- `src/renderer/src/BackupRestore.tsx` (panel), `Backup.tsx` (button). `test/backup-restore.test.ts`: 22 tests.
 
 ## Decisions and why
-- Saves only. `applySaves` writes saves; there is no safe, undoable way to write dtb or boot.ini yet, so they wait.
-- BIOS and settings are left out for the same reason, as the issue asks.
-- Only add and replace, never remove. Removing a file is harder to see and to undo than replacing one.
-- The apply takes ticked keys only. The window cannot add saves the preview didn't show.
-- A save whose current copy isn't in the vault after the keep step is skipped, as the Saves tab does.
+- Saves only: `applySaves` writes saves. dtb and boot.ini have no safe, undoable writer yet.
+- Add or replace, never remove, so nothing on the card disappears without a copy.
+- Choices are numbers. Save keys use the card's partition name, as the Saves tab does.
+- A file that exists but readSaves doesn't list is refused, at preview and again at apply.
 
 ## Not done or not tested
-- Board and partition sizes: backups don't record them, so the restore can't warn about a different card. The preview
-  says so in a note. Adding them to the manifest would change the backup format, which this issue doesn't do.
-- Screenshot showed the panel in light (1080px) and dark (640px). The sample card's saves were all unchanged, so no
-  ticked row was seen on screen.
+- Board and partition sizes: backups don't record them. A note says so. Adding them would change the backup format.
+- Only EASYROMS and EEROMS are games partition names in the code, so "ROMS2" can't be tested as a real partition. The
+  mapping test uses a backup whose manifest says ROMS2.
+- Screenshots: sample card, light 1080px (ticked row shown) and dark 640px. The newer row was checked in text only.
+  No renamed-card screenshot: the sample card can't be renamed.
 
 ## If this breaks, look at
-- "Put saves back" refuses everything: `planBackupRestore` in backup-restore.ts, the first `checkBackup` status check.
-- Wrong file gets written: the `saves/<label>/<folder>/...` split in `savePathParts`, and the `previousSha` comparison
-  in `applyBackupRestore`.
-- Panel shows nothing: the `backuprestore:plan` handler in main/saves.ts and the panel in BackupRestore.tsx.
+- Everything refused: `planBackupRestore`, the first `checkBackup` check.
+- Saves going to the wrong partition: `mapTo` in backup-restore.ts.
+- A file overwritten: the `lstat` check in `planBackupRestore` and `applyBackupRestore`.

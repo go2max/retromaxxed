@@ -1,8 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto'
+import { lstat } from 'node:fs/promises'
 import { applySaves, saveRefusal, type SaveWrite } from './changes'
 import { checkBackup, listBackups, readBackupFiles } from './backup'
 import { consoleName } from './consoles'
-import { groupOf, keyOf, readSaves, type SaveEntry } from './save-list'
+import { groupOf, keyOf, readSaves, type SaveEntry, type SaveListing } from './save-list'
 import { fingerprintOf, keepSaves, MAX_RESTORE_BYTES, vaultIndexOf } from './save-vault'
 import { checkDrive } from './safety'
 import { gamesPartitions } from './scan'
@@ -10,11 +11,14 @@ import type { ApplyOutcome, BackupProgress, ChangeFailure, Drive } from './types
 import type { PartOutcome, RestoreOutcome } from './save-restore'
 
 /*
- * Putting saves back from a chosen backup. Only the saves are restored: start-up files and BIOS are never written here.
- * The whole backup is checked first, and a damaged one is refused. The preview lists every file to add or replace.
- * Applying writes only the saves the person ticked, and only if the card still matches the preview. The card's current
- * saves are kept in the vault first, as the Saves tab does, so each replaced file can be put back with undo.
- * Files are never removed: a file on the card that the backup doesn't have is left alone.
+ * Putting saves back from a chosen backup. Only saves are restored: start-up files and BIOS are never written here.
+ *
+ * The backup's games partitions are matched to the card's. A name that matches is used. When the card has one games
+ * partition, the rest go to it. Otherwise the person picks by number. A save that can't be planned is counted and named.
+ * The whole backup is checked first. A damaged backup is refused. Each save is refused, with a reason, when it is empty,
+ * when the card's folder couldn't be read, or when a file is on the card but couldn't be listed. Applying writes only the
+ * ticked saves, and only if the card still matches the preview. The card's current saves are kept in the vault first.
+ * Files are added or replaced, never removed.
  */
 
 export interface BackupSaveLine {
@@ -28,8 +32,10 @@ export interface BackupSaveItem {
   key: string
   title: string
   consoleName: string
-  /** The games partition the save goes to. */
+  /** The card's games partition the save goes to. */
   partition: string
+  /** The games partition the save was on in the backup. */
+  from: string
   files: BackupSaveLine[]
   /** Bytes the save adds or replaces. */
   bytes: number
@@ -45,16 +51,32 @@ export interface BackupSaveRefusal {
   reason: string
 }
 
+export interface PartitionMapping {
+  from: string
+  to: string
+  saves: number
+}
+
 export interface BackupRestorePreview {
-  /** Empty when the whole backup is refused. */
+  /** Empty when nothing can be put back at all. */
   planId: string
   backupName: string
   /** ISO 8601 of the backup. */
   created: string
+  /** True when the backup holds no saves at all. */
+  empty: boolean
   items: BackupSaveItem[]
   refused: BackupSaveRefusal[]
   /** Set when nothing can be put back at all. Plain sentence. */
   blocked: string | null
+  /** How the backup's partitions were matched to the card's. */
+  mappings: PartitionMapping[]
+  /** Backup partitions that need a choice. `index` goes back to planBackupRestore as `from`. */
+  choices: { index: number; label: string; saves: number }[]
+  /** The card's games partitions. `index` goes back as `to`. */
+  cardPartitions: { index: number; label: string }[]
+  /** Saves not planned, counted and named. Nothing here is dropped silently. */
+  notPlanned: { label: string; saves: number }[]
   /** Plain sentences about what this restore leaves out or can't check. */
   notes: string[]
 }
@@ -67,6 +89,8 @@ interface PlannedWrite extends SaveWrite {
   key: string
   /** What the card held when the preview was made. Null when nothing did. */
   previousSha: string | null
+  /** The card's full path to the file, with "/" on every computer. */
+  full: string
 }
 
 interface StoredPlan {
@@ -74,6 +98,13 @@ interface StoredPlan {
   writes: PlannedWrite[]
   items: BackupSaveItem[]
   createdMs: number
+}
+
+export interface PartitionAssignment {
+  /** Index into the preview's `choices`. */
+  from: number
+  /** Index into the preview's `cardPartitions`. */
+  to: number
 }
 
 const PLAN_LIMIT = 10
@@ -103,26 +134,39 @@ const REFUSED_BACKUP: Record<string, string> = {
   'too-big': 'These saves are too big to put back at once. Nothing was restored.'
 }
 
-function blockedPreview(name: string, created: string, reason: string): BackupRestorePreview {
-  return { planId: '', backupName: name, created, items: [], refused: [], blocked: reason, notes: NOTES }
-}
-
-/** Splits "saves/<label>/<folder>/<rel...>" into its parts, for a games partition that is on the card. */
-function savePathParts(path: string, labels: string[]): { label: string; folder: string; rel: string[] } | null {
-  for (const label of labels) {
-    const prefix = `saves/${label}/`
-    if (!path.startsWith(prefix)) continue
-    const parts = path.slice(prefix.length).split('/')
-    if (parts.length < 2 || parts.some((p) => p.length === 0)) return null
-    return { label, folder: parts[0]!, rel: parts.slice(1) }
+function blockedPreview(name: string, created: string, reason: string, empty = false): BackupRestorePreview {
+  return {
+    planId: '',
+    backupName: name,
+    created,
+    empty,
+    items: [],
+    refused: [],
+    blocked: reason,
+    mappings: [],
+    choices: [],
+    cardPartitions: [],
+    notPlanned: [],
+    notes: NOTES
   }
-  return null
 }
 
-/** Works out what putting the saves of one backup back would do. Only reads. Null when the card can't be read or told apart. */
-export async function planBackupRestore(drive: Drive, vault: string, name: string): Promise<BackupRestorePreview | null> {
+/** "saves/<label>/<folder>/<rel...>" split into parts. Null for anything else. */
+function savePath(path: string): { label: string; folder: string; rel: string[] } | null {
+  const parts = path.split('/')
+  if (parts.length < 4 || parts[0] !== 'saves' || parts.some((p) => p.length === 0)) return null
+  return { label: parts[1]!, folder: parts[2]!, rel: parts.slice(3) }
+}
+
+/** Only reads, except that a backup's files are read into memory once. Null when the card can't be read or told apart. */
+export async function planBackupRestore(
+  drive: Drive,
+  vault: string,
+  name: string,
+  assign: PartitionAssignment[] = []
+): Promise<BackupRestorePreview | null> {
   if (!checkDrive(drive).ok || fingerprintOf(drive) === null) return null
-  const partitions = gamesPartitions(drive)
+  const partitions = gamesPartitions(drive).filter((p): p is typeof p & { label: string; mountPath: string } => !!p.label && !!p.mountPath)
   if (partitions.length === 0) return null
   const listed = (await listBackups(vault)).find((b) => b.name === name)
   if (!listed) return blockedPreview(name, '', REFUSED_BACKUP.missing!)
@@ -133,39 +177,75 @@ export async function planBackupRestore(drive: Drive, vault: string, name: strin
   const check = await checkBackup(vault, name)
   if (check.status !== 'good') return blockedPreview(name, created, REFUSED_BACKUP[check.status] ?? REFUSED_BACKUP.damaged!)
 
-  const labels = partitions.map((p) => p.label!).filter((l) => typeof l === 'string')
-  const read = await readBackupFiles(vault, name, (path) => savePathParts(path, labels) !== null, MAX_RESTORE_BYTES)
-  if (read.status === 'refused') {
-    return blockedPreview(name, created, REFUSED_BACKUP[read.reason] ?? REFUSED_BACKUP.damaged!)
+  const read = await readBackupFiles(vault, name, (path) => savePath(path) !== null, MAX_RESTORE_BYTES)
+  if (read.status === 'refused') return blockedPreview(name, created, REFUSED_BACKUP[read.reason] ?? REFUSED_BACKUP.damaged!)
+  if (read.files.size === 0) {
+    return blockedPreview(name, created, 'This backup holds no saves. Nothing would be put back.', true)
   }
 
-  // Group the backup's files into saves, the same way the Saves tab groups a card's files.
+  // Which games partitions the backup holds saves for, sorted so the numbers in a choice stay the same each time.
+  const backupLabels = [...new Set([...read.files.keys()].map((p) => savePath(p)!.label))].sort()
+  const cardLabels = partitions.map((p) => p.label)
+  const mapTo = new Map<string, string>()
+  for (const label of backupLabels) if (cardLabels.includes(label)) mapTo.set(label, label)
+  const unmatched = backupLabels.filter((l) => !mapTo.has(l))
+  if (cardLabels.length === 1) {
+    for (const label of unmatched) mapTo.set(label, cardLabels[0]!)
+  } else {
+    for (const pick of assign) {
+      const from = unmatched[pick.from]
+      const to = cardLabels[pick.to]
+      if (from !== undefined && to !== undefined && !mapTo.has(from)) mapTo.set(from, to)
+    }
+  }
+  const countSaves = (label: string) => new Set([...read.files.keys()].filter((p) => savePath(p)!.label === label).map((p) => savePath(p)!.folder + '/' + groupOf(savePath(p)!.folder, savePath(p)!.rel).group)).size
+  // The index is the label's place in `unmatched`, the same list planBackupRestore's `assign` refers to.
+  const choices = unmatched
+    .filter((l) => !mapTo.has(l))
+    .map((label) => ({ index: unmatched.indexOf(label), label, saves: countSaves(label) }))
+  const notPlanned = choices.map((c) => ({ label: c.label, saves: c.saves }))
+  const mappings: PartitionMapping[] = backupLabels
+    .filter((l) => mapTo.has(l))
+    .map((from) => ({ from, to: mapTo.get(from)!, saves: countSaves(from) }))
+
+  const listing: SaveListing = await readSaves(drive)
+  const cardSaves = new Map<string, SaveEntry>(listing.saves.map((s) => [s.key, s]))
+  const mountOf = new Map(partitions.map((p) => [p.label, p.mountPath]))
+  const unreadablePartition = new Set(listing.partitions.filter((p) => !p.readable).map((p) => p.label))
+
   interface Group {
-    label: string
-    folder: string
     key: string
-    /** The save's name as the backup has it, with its extension taken off. */
+    to: string
+    folder: string
+    group: string
+    sources: Set<string>
     title: string
-    files: { rel: string; data: Buffer; sha256: string }[]
-    refusal: string | null
+    files: { rel: string; data: Buffer; sha256: string; from: string }[]
   }
   const groups = new Map<string, Group>()
   for (const [path, data] of [...read.files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
-    const parts = savePathParts(path, labels)!
-    const group = groupOf(parts.folder, parts.rel)
-    const key = keyOf(parts.label, parts.folder, group.group)
+    const parts = savePath(path)!
+    const to = mapTo.get(parts.label)
+    if (to === undefined) continue
+    const grouped = groupOf(parts.folder, parts.rel)
+    const key = keyOf(to, parts.folder, grouped.group)
     let entry = groups.get(key)
     if (!entry) {
-      entry = { label: parts.label, folder: parts.folder, key, title: group.group.split('/').pop()!.replace(/\.[^.]*$/, '') || 'Save', files: [], refusal: null }
+      entry = {
+        key,
+        to,
+        folder: parts.folder,
+        group: grouped.group,
+        sources: new Set(),
+        title: grouped.group.split('/').pop()!.replace(/\.[^.]*$/, '') || 'Save',
+        files: []
+      }
       groups.set(key, entry)
     }
-    const rel = parts.rel.join('/')
-    entry.refusal ??= saveRefusal(`${parts.folder}/${rel}`) === null ? null : "A file in this save has a name this app can't write to, so it wasn't put back."
-    entry.files.push({ rel, data, sha256: createHash('sha256').update(data).digest('hex') })
+    entry.sources.add(parts.label)
+    entry.files.push({ rel: parts.rel.join('/'), data, sha256: createHash('sha256').update(data).digest('hex'), from: parts.label })
   }
 
-  const listing = await readSaves(drive)
-  const cardSaves = new Map<string, SaveEntry>(listing.saves.map((s) => [s.key, s]))
   const items: BackupSaveItem[] = []
   const refused: BackupSaveRefusal[] = []
   const writes: PlannedWrite[] = []
@@ -173,9 +253,30 @@ export async function planBackupRestore(drive: Drive, vault: string, name: strin
   for (const group of groups.values()) {
     const card = cardSaves.get(group.key) ?? null
     const title = card?.game ?? group.title
+    const from = [...group.sources].sort().join(', ')
     const fail = (reason: string) => refused.push({ key: group.key, title, reason })
-    if (group.refusal) {
-      fail(group.refusal)
+    const folderPrefix = `saves/${group.to}/${group.folder}`.toLowerCase()
+    const folderMissed = listing.missed.some((m) => m === folderPrefix || m.startsWith(folderPrefix + '/'))
+
+    if (group.sources.size > 1) {
+      fail(`${[...group.sources].sort().join(' and ')} both hold this save, and both would go to ${group.to}. Neither was put back.`)
+      continue
+    }
+    const badName = group.files.map((f) => saveRefusal(`${group.folder}/${f.rel}`)).find((r) => r !== null)
+    if (badName !== undefined && badName !== null) {
+      fail(`A file in this save ${badName}, so it wasn't put back.`)
+      continue
+    }
+    if (group.files.some((f) => f.data.length === 0 || f.data.every((b) => b === 0))) {
+      fail("This save is empty in the backup, so it wasn't put back.")
+      continue
+    }
+    if (unreadablePartition.has(group.to)) {
+      fail("This games partition couldn't be read, so this save was left alone.")
+      continue
+    }
+    if (folderMissed) {
+      fail("Some of this console folder couldn't be read, so this save was left alone.")
       continue
     }
     if (card?.state === 'unreadable') {
@@ -186,29 +287,34 @@ export async function planBackupRestore(drive: Drive, vault: string, name: strin
       fail("The card's copy of this save is too big to keep a copy of here, so it was left alone.")
       continue
     }
+    const mount = mountOf.get(group.to)!
     const now = new Map((card?.files ?? []).map((f) => [f.rel.toLowerCase(), f]))
     const lines: BackupSaveLine[] = []
     const saveWrites: PlannedWrite[] = []
+    let unlisted: string | null = null
     for (const file of group.files) {
       const had = now.get(file.rel.toLowerCase())
       const previousSha = had?.sha256 ?? null
+      const full = `${mount}/${group.folder}/${file.rel}`
+      if (had === undefined && (await present(full))) {
+        unlisted = file.rel
+        break
+      }
       const action: BackupSaveLine['action'] = previousSha === file.sha256 ? 'same' : previousSha === null ? 'add' : 'replace'
       lines.push({ path: file.rel, action, bytes: file.data.length })
-      saveWrites.push({
-        key: group.key,
-        label: group.label,
-        path: `${group.folder}/${file.rel}`,
-        sha256: file.sha256,
-        data: file.data,
-        previousSha
-      })
+      saveWrites.push({ key: group.key, label: group.to, path: `${group.folder}/${file.rel}`, sha256: file.sha256, data: file.data, previousSha, full })
+    }
+    if (unlisted !== null) {
+      fail("A file with this name is on the card but couldn't be listed, so this save was left alone.")
+      continue
     }
     const newer = card !== null && card.modifiedMs > createdMs
     items.push({
       key: group.key,
       title,
       consoleName: consoleName(group.folder),
-      partition: group.label,
+      partition: group.to,
+      from,
       files: lines,
       bytes: lines.reduce((sum, l) => sum + l.bytes, 0),
       newer,
@@ -219,7 +325,30 @@ export async function planBackupRestore(drive: Drive, vault: string, name: strin
 
   items.sort((a, b) => a.partition.localeCompare(b.partition) || a.title.localeCompare(b.title))
   const planId = remember({ cardId: fingerprintOf(drive)!, writes, items, createdMs: Date.now() })
-  return { planId, backupName: name, created, items, refused, blocked: null, notes: NOTES }
+  return {
+    planId,
+    backupName: name,
+    created,
+    empty: false,
+    items,
+    refused,
+    blocked: null,
+    mappings,
+    choices,
+    cardPartitions: partitions.map((p, index) => ({ index, label: p.label })),
+    notPlanned,
+    notes: NOTES
+  }
+}
+
+/** True when anything is at this path on the card, including a link that points nowhere. Only looks. */
+async function present(path: string): Promise<boolean> {
+  try {
+    await lstat(path)
+    return true
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -244,7 +373,7 @@ export async function applyBackupRestore(
   const pick = new Set(chosen)
   const writes = stored.writes.filter((w) => pick.has(w.key))
 
-  // Nothing may have changed on the card since the preview.
+  // Nothing may have changed on the card since the preview. A file that was not listed then must still be absent.
   const now = await readSaves(drive)
   const current = new Map<string, string>()
   for (const save of now.saves) {
@@ -253,6 +382,7 @@ export async function applyBackupRestore(
   for (const write of writes) {
     const seen = current.get(`${write.label}|${write.path}`.toLowerCase()) ?? null
     if (seen !== write.previousSha) return failed('changed-since-preview')
+    if (write.previousSha === null && (await present(write.full))) return failed('changed-since-preview')
   }
 
   // The card's current saves go into the vault first. If that fails, nothing is written.

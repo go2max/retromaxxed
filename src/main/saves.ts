@@ -8,7 +8,7 @@ import { cardName } from './card-name'
 import { buildSavesView, type SavesView } from '../core/saves-view'
 import { keepSaves, setDismissed, vaultIndexOf, type KeepOutcome, type VersionRef } from '../core/save-vault'
 import { applyRestore, planRestore, type RestoreOutcome, type RestorePreview, type RestoreTarget } from '../core/save-restore'
-import { applyBackupRestore, planBackupRestore, type BackupRestoreOutcome, type BackupRestorePreview } from '../core/backup-restore'
+import { applyBackupRestore, planBackupRestore, type BackupRestoreOutcome, type BackupRestorePreview, type PartitionAssignment } from '../core/backup-restore'
 import { listBackups } from '../core/backup'
 import type { LedgerItem } from '../core/ledger'
 
@@ -67,6 +67,11 @@ async function writeSavesSettings(settings: SavesSettings): Promise<void> {
   const temp = `${path}.${process.pid}.tmp`
   await writeFile(temp, JSON.stringify(settings, null, 2), 'utf8')
   await rename(temp, path)
+}
+
+function isAssignment(value: unknown): value is PartitionAssignment {
+  const v = value as PartitionAssignment
+  return typeof value === 'object' && value !== null && Number.isSafeInteger(v.from) && v.from >= 0 && v.from < 50 && Number.isSafeInteger(v.to) && v.to >= 0 && v.to < 50
 }
 
 function isKey(value: unknown): value is string {
@@ -183,14 +188,18 @@ export function registerSaveHandlers(deps: SavesDeps): void {
   })
 
   // Saves from one listed backup. The window sends the backup's listed name and save keys only; never a path.
-  ipcMain.handle('backuprestore:plan', async (_event, id: unknown, name: unknown): Promise<BackupRestorePreview | null> => {
-    if (typeof name !== 'string' || /[\\/\0]/.test(name) || name.length === 0) throw new Error('Not a listed backup')
-    const drive = await deps.findDrive(id)
-    const vault = drive && deps.vaultFor(drive)
-    if (!drive || !vault) return null
-    if (!(await listBackups(vault)).some((b) => b.name === name)) throw new Error('Not a listed backup')
-    return planBackupRestore(drive, vault, name)
-  })
+  ipcMain.handle(
+    'backuprestore:plan',
+    async (_event, id: unknown, name: unknown, assign: unknown = []): Promise<BackupRestorePreview | null> => {
+      if (typeof name !== 'string' || /[\\/\0]/.test(name) || name.length === 0) throw new Error('Not a listed backup')
+      if (!Array.isArray(assign) || assign.length > 50 || !assign.every(isAssignment)) throw new Error('Invalid choice')
+      const drive = await deps.findDrive(id)
+      const vault = drive && deps.vaultFor(drive)
+      if (!drive || !vault) return null
+      if (!(await listBackups(vault)).some((b) => b.name === name)) throw new Error('Not a listed backup')
+      return planBackupRestore(drive, vault, name, assign as PartitionAssignment[])
+    }
+  )
 
   ipcMain.handle(
     'backuprestore:apply',
