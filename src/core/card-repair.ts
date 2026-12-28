@@ -261,7 +261,7 @@ export function repairSteps(platform: NodeJS.Platform, partition: Pick<Partition
       {
         text: 'Click the First Aid button, then click Run. First Aid can repair the volume at once, not only check it, so the backup must come first. If it says the volume could not be repaired, stop using the card.'
       },
-      { text: 'When it finishes, click Done. Then press Check again.' }
+      { text: 'When it finishes, click Done. Then compare the card with your backup, below.' }
     ]
   }
   return []

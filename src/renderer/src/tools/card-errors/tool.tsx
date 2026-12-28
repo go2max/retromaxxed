@@ -153,7 +153,8 @@ function Screen({ run, cancel }: ToolScreenProps) {
   const busy = doing !== null
   const showErrors = result?.answer === 'errors-found'
   // The repair steps show only when the result was saved. Otherwise the gate could match an older record.
-  const stepsOpen = open && result?.recorded === true
+  // A Mac has no check here, so there the backup alone opens them.
+  const stepsOpen = open && (mac || result?.recorded === true)
   const steps = mac ? macSteps : (result?.steps ?? [])
 
   return (
