@@ -1,3 +1,4 @@
+import type { WifiView } from './wifi-check'
 /** Shared by the parts that change how the handheld behaves, and that find and fix games that won't start. */
 
 /** What the helper on the handheld reads from the card at every start. */
@@ -29,6 +30,8 @@ export interface HandheldStatus {
   backgrounds: BackgroundPicture[]
   themes: ThemeBackgrounds[]
   notes: string[]
+  /** Whether the handheld has Wi-Fi, as its last start wrote it. See wifi-check.ts. */
+  wifi: WifiView
 }
 
 export interface BackgroundPicture {
