@@ -2659,6 +2659,9 @@ async function runUndoRename(root: string, record: StoredRecord, onProgress: OnP
     }
     onProgress({ done: ++done, total })
   }
+  // A text file that can't go back (changed since) means the list still names the new file. Moving the file
+  // back then would break the game, so nothing is moved and the change stays as it is.
+  if (left.length > 0) return { status: 'partial', files: total - left.length, left }
   for (const step of [...renames].reverse()) {
     try {
       const reason = await undoRenameStep(root, step)

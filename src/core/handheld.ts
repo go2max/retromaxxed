@@ -43,10 +43,13 @@ const MAX_PICTURE_BYTES = 2 * 1024 * 1024
 const MAX_PICTURES = 500
 const PICTURE_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,139}\.(png|jpe?g)$/i
 const SHA256 = /^[0-9a-f]{64}$/
+/** Zone names only: letters, digits, _ + - and /, no "..", no leading or trailing "/". The handheld checks the rest. */
+const ZONE_NAME = /^[A-Za-z0-9_+][A-Za-z0-9_+/-]{0,79}$/
 const SETTINGS_NOTE = '# RK3326 Studio settings. Read at every start. Plain key=value lines; nothing here is run.'
 
 export const DEFAULT_SETTINGS: HandheldSettings = {
   startupVolume: null,
+  timeZone: null,
   backgrounds: 'off',
   screensaver: false,
   recordGames: false
@@ -149,7 +152,12 @@ export interface ParsedFull extends ParsedSettings {
   kept: string[]
 }
 
-const KNOWN_KEYS = new Set(['format', 'volume', 'backgrounds', 'screensaver', 'recordGames', 'remove'])
+const KNOWN_KEYS = new Set(['format', 'volume', 'timezone', 'backgrounds', 'screensaver', 'recordGames', 'remove'])
+
+/** A zone name as the card may hold it: the same shape the handheld accepts, and no "..". */
+export function isZoneName(value: unknown): value is string {
+  return typeof value === 'string' && ZONE_NAME.test(value) && !value.includes('..') && !value.includes('//') && !value.endsWith('/')
+}
 const CHOICE_LINE = /^set\.([a-z][a-z0-9_]{0,39})=(.*)$/
 
 /** Reads the settings the way the helper does: line by line, nothing run. Bad values keep the default. */
@@ -184,6 +192,8 @@ export function parseFull(text: string): ParsedFull {
     if (!KNOWN_KEYS.has(key)) kept.push(line)
     if (key === 'volume' && (value === '' || /^(\d|\d\d|100)$/.test(value))) {
       settings.startupVolume = value === '' ? null : Number(value)
+    } else if (key === 'timezone' && (value === '' || isZoneName(value))) {
+      settings.timeZone = value === '' ? null : value
     } else if (key === 'backgrounds' && (value === 'off' || value === 'every-start' || value === 'every-day')) {
       settings.backgrounds = value
     } else if (key === 'screensaver' && (value === '0' || value === '1')) {
@@ -208,6 +218,7 @@ export function formatSettings(
     SETTINGS_NOTE,
     'format=1',
     `volume=${settings.startupVolume === null ? '' : String(settings.startupVolume)}`,
+    `timezone=${settings.timeZone ?? ''}`,
     `backgrounds=${settings.backgrounds}`,
     `screensaver=${settings.screensaver ? 1 : 0}`,
     `recordGames=${settings.recordGames ? 1 : 0}`
@@ -240,8 +251,10 @@ function validSettings(value: unknown): HandheldSettings | null {
   if (!(volume === null || (Number.isInteger(volume) && (volume as number) >= 0 && (volume as number) <= 100))) return null
   if (s.backgrounds !== 'off' && s.backgrounds !== 'every-start' && s.backgrounds !== 'every-day') return null
   if (typeof s.screensaver !== 'boolean' || typeof s.recordGames !== 'boolean') return null
+  if (!(s.timeZone === null || isZoneName(s.timeZone))) return null
   return {
     startupVolume: volume as number | null,
+    timeZone: s.timeZone,
     backgrounds: s.backgrounds,
     screensaver: s.screensaver,
     recordGames: s.recordGames

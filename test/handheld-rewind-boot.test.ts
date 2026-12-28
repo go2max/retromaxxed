@@ -153,6 +153,8 @@ d('rewind per console (boot script, fake root)', () => {
     boot('before')
     expect(read(SNES)).toBe('rewind_enable = "true"\n')
     expect(notes()).toMatch(/more than 1000, so the buffer size was left alone/)
+    // The other RetroArch folder has no such value, so it still gets the chosen buffer.
+    expect(read('home/ark/.config/retroarch32/config/Snes9x/Snes9x.cfg')).toBe('rewind_enable = "true"\nrewind_buffer_size = "20"\n')
   })
 
   it('rewind on for everything in retroarch.cfg is noted, not changed', () => {
