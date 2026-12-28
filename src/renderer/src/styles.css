@@ -735,6 +735,7 @@ mark { background: var(--focus-ring); color: inherit; border-radius: 2px; }
   align-items: baseline;
 }
 .check-word { font-weight: 600; }
+.check-details summary { cursor: pointer; color: var(--muted); padding: 0.25rem 0; }
 .check-line[data-state='attention'] .check-word { color: var(--amber); }
 .check-line[data-state='unknown'] .check-word { color: var(--muted); }
 @media (max-width: 640px) {

@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { CheckResult } from '../../../core/computer-check'
+import type { CheckResult, DiskRow } from '../../../core/computer-check'
+import { formatFreeUp } from '../../../core/computer-check'
 import { checkWord } from './text'
 import { move } from './useMove'
 
 /**
  * "Check this computer", at the top of the flow. It reads the disks, the battery and the unpacker, and changes
  * nothing. If the check can't be made at all, every line says "couldn't tell": nothing is shown as fine.
+ * When all is fine, one line says so. Otherwise only the lines that need attention or couldn't be told show; the
+ * rest sit behind "Details".
  */
 export function ComputerCheck({ driveId }: { driveId: string }) {
   const [result, setResult] = useState<CheckResult | null>(null)
@@ -30,6 +33,9 @@ export function ComputerCheck({ driveId }: { driveId: string }) {
 
   useEffect(() => run(), [run])
 
+  const visible = result?.lines.filter((l) => l.state !== 'fine') ?? []
+  const hidden = result?.lines.filter((l) => l.state === 'fine') ?? []
+
   return (
     <section className="section move-check" aria-labelledby="check-title">
       <h2 id="check-title">Check this computer</h2>
@@ -44,15 +50,21 @@ export function ComputerCheck({ driveId }: { driveId: string }) {
 
       {!looking && result && (
         <>
-          <ul className="check-lines">
-            {result.lines.map((line) => (
-              <li key={line.id} className="check-line" data-state={line.state}>
-                <span className="check-word">{checkWord(line.state)}</span>
-                <span className="check-title">{line.title}</span>
-                <span className="check-text">{line.text}</span>
-              </li>
-            ))}
-          </ul>
+          {result.ready ? (
+            <p role="status">
+              <strong>This computer is ready.</strong> {spaceSummary(result.disks)}
+            </p>
+          ) : (
+            <ul className="check-lines">
+              {visible.map((line) => (
+                <li key={line.id} className="check-line" data-state={line.state}>
+                  <span className="check-word">{checkWord(line.state)}</span>
+                  <span className="check-title">{line.title}</span>
+                  <span className="check-text">{line.text}</span>
+                </li>
+              ))}
+            </ul>
+          )}
           {result.blocked.length > 0 && (
             <ul className="callout problem" aria-label="Steps that can't go ahead yet">
               {result.blocked.map((b, i) => (
@@ -61,6 +73,20 @@ export function ComputerCheck({ driveId }: { driveId: string }) {
                 </li>
               ))}
             </ul>
+          )}
+          {hidden.length > 0 && (
+            <details className="check-details">
+              <summary>Details</summary>
+              <ul className="check-lines">
+                {(result.ready ? result.lines : hidden).map((line) => (
+                  <li key={line.id} className="check-line" data-state={line.state}>
+                    <span className="check-word">{checkWord(line.state)}</span>
+                    <span className="check-title">{line.title}</span>
+                    <span className="check-text">{line.text}</span>
+                  </li>
+                ))}
+              </ul>
+            </details>
           )}
         </>
       )}
@@ -72,4 +98,12 @@ export function ComputerCheck({ driveId }: { driveId: string }) {
       </p>
     </section>
   )
+}
+
+/** "Needs 15.2 GB, 54.2 GB free." per disk, in plain words. */
+function spaceSummary(disks: DiskRow[]): string {
+  if (disks.length === 0) return ''
+  return disks
+    .map((d) => (d.needed === 0 ? `${d.name} needs no space.` : `${d.name} needs ${formatFreeUp(d.needed)} and has ${formatFreeUp(d.free ?? 0)} free.`))
+    .join(' ')
 }

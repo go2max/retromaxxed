@@ -3,7 +3,6 @@ import {
   decide,
   ESTIMATE_SYSTEM_BYTES,
   formatFreeUp,
-  gamesBytesOf,
   needFor,
   UNPACK_MARGIN_BYTES,
   withLimit,
@@ -12,8 +11,8 @@ import {
   type Need
 } from '../src/core/computer-check'
 
-const GB = 1024 ** 3
-const MB = 1024 ** 2
+const GB = 1e9
+const MB = 1e6
 
 function folder(purpose: FolderFact['purpose'], disk: string | null, freeBytes: number | null, extra: Partial<FolderFact> = {}): FolderFact {
   return { purpose, chosen: true, disk, freeBytes, writable: true, ...extra }
@@ -95,10 +94,8 @@ describe('unknown and estimated sizes', () => {
     expect(r.lines.find((l) => l.id === 'space-d1')?.text).toContain('estimate')
   })
 
-  it('takes "at most" the games partition as an estimate for the old card', () => {
-    expect(gamesBytesOf([{ label: 'BOOT', size: 1 }, { label: 'EASYROMS', size: 42 }])).toBe(42)
-    expect(gamesBytesOf([{ label: 'EEROMS', size: 7 }])).toBe(7)
-    expect(gamesBytesOf([{ label: 'BOOT', size: 1 }])).toBeNull()
+  it('an unknown copy size is "couldn\'t tell" and never blocks', () => {
+    expect(needFor('copy', null, false).bytes).toBeNull()
   })
 })
 
@@ -120,9 +117,19 @@ describe(`couldn't tell is never shown as fine`, () => {
     expect(r.lines.find((l) => l.id === 'folder-download')?.state).toBe('unknown')
   })
 
-  it(`a folder not chosen yet is "couldn't tell", not fine`, () => {
+  it(`a folder not chosen yet has no line at all, so it is not a problem`, () => {
     const r = decide(facts([{ purpose: 'copy', chosen: false, disk: null, freeBytes: null, writable: null }], []))
-    expect(r.lines.find((l) => l.id === 'folder-copy')?.state).toBe('unknown')
+    expect(r.lines.find((l) => l.id === 'folder-copy')).toBeUndefined()
+  })
+
+  it('an unpacker missing only its execute bit is fine: the app sets it up', () => {
+    const r = decide(facts([], [], { unpacker: { found: true, starts: null, setup: true } }))
+    expect(r.lines.find((l) => l.id === 'unpacker')?.state).toBe('fine')
+  })
+
+  it('ready is true only when every line is fine', () => {
+    expect(decide(facts([folder('download', 'd1', 10 * GB)], [known('download', 1)])).ready).toBe(true)
+    expect(decide(facts([folder('download', 'd1', 10 * GB)], [known('download', 1)], { power: 'battery' })).ready).toBe(false)
   })
 
   it(`a power reading that failed is "couldn't tell"`, () => {
@@ -174,6 +181,7 @@ describe('helpers', () => {
     expect(formatFreeUp(GB)).toBe('1.0 GB')
     expect(formatFreeUp(3 * MB + 1)).toBe('4 MB')
     expect(formatFreeUp(1)).toBe('1 MB')
+    expect(formatFreeUp(1.5 * GB)).toBe('1.5 GB')
   })
 
   it('withLimit gives up on a look that never answers, and on one that fails', async () => {

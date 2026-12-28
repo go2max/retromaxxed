@@ -53,8 +53,11 @@ export interface Facts {
   folders: FolderFact[]
   needs: Need[]
   power: 'battery' | 'mains' | null
-  /** found: null when the look failed. starts: null when it didn't answer or wasn't run. */
-  unpacker: { found: boolean | null; starts: boolean | null }
+  /**
+   * found: null when the look failed. starts: null when it didn't answer or wasn't run.
+   * setup: the program is there but lost its execute bit (npm does this). The app sets that itself before use.
+   */
+  unpacker: { found: boolean | null; starts: boolean | null; setup?: boolean }
 }
 
 export type LineState = 'fine' | 'attention' | 'unknown'
@@ -87,6 +90,8 @@ export interface Blocked {
 }
 
 export interface CheckResult {
+  /** True when every line is fine. The window then shows one line and the rest under "Details". */
+  ready: boolean
   lines: Line[]
   disks: DiskRow[]
   blocked: Blocked[]
@@ -114,17 +119,11 @@ export async function withLimit<T>(work: () => Promise<T>, giveUp: T, ms = LOOK_
   }
 }
 
-/** Free space as words, rounded up to a tenth of a GB (or to whole MB when small). */
+/** Decimal units, as Finder and formatSize show them: 1 GB = 1,000,000,000 bytes. Rounded up, so it never says less. */
 export function formatFreeUp(bytes: number): string {
-  const gb = 1024 ** 3
+  const gb = 1e9
   if (bytes >= gb) return `${(Math.ceil((bytes / gb) * 10) / 10).toFixed(1)} GB`
-  return `${Math.max(1, Math.ceil(bytes / 1024 ** 2))} MB`
-}
-
-/** The old card's games and saves: at most the size of its games partition. Null when the card doesn't say. */
-export function gamesBytesOf(partitions: { label: string | null; size: number | null }[]): number | null {
-  const games = partitions.find((p) => p.label === 'EASYROMS' || p.label === 'EEROMS')
-  return games?.size ?? null
+  return `${Math.max(1, Math.ceil(bytes / 1e6))} MB`
 }
 
 /** The needs for the flow, from what is known now. Estimates are marked, and the unpack need includes its margin. */
@@ -161,9 +160,9 @@ export function decide(facts: Facts): CheckResult {
   for (const f of facts.folders) {
     const title = f.purpose === 'copy' ? 'Copy of the old card' : f.purpose === 'download' ? 'Downloads' : 'Unpacking'
     const id = `folder-${f.purpose}`
-    if (!f.chosen) {
-      lines.push({ id, title, state: 'unknown', text: 'Not chosen yet. It is checked when you choose it in step 1.' })
-    } else if (f.writable === null) {
+    // A folder not chosen yet has no line: it isn't a problem, and it is checked when it is chosen.
+    if (!f.chosen) continue
+    if (f.writable === null) {
       lines.push({ id, title, state: 'unknown', text: "Couldn't tell whether this account can write to the folder." })
     } else if (!f.writable) {
       lines.push({ id, title, state: 'attention', text: `This account can't write to ${PLACE[f.purpose]}.` })
@@ -171,7 +170,6 @@ export function decide(facts: Facts): CheckResult {
       lines.push({ id, title, state: 'fine', text: 'This account can write to the folder.' })
     }
   }
-
   // Disk rows
   const disks: DiskRow[] = []
   for (const key of diskOrder) {
@@ -221,7 +219,9 @@ export function decide(facts: Facts): CheckResult {
   }
 
   // Unpacker
-  if (facts.unpacker.found === null) {
+  if (facts.unpacker.found === true && facts.unpacker.setup) {
+    lines.push({ id: 'unpacker', title: 'Unpacking program', state: 'fine', text: 'The program that unpacks systems is there. The app sets it up before it is used.' })
+  } else if (facts.unpacker.found === null) {
     lines.push({ id: 'unpacker', title: 'Unpacking program', state: 'unknown', text: "Couldn't tell whether the program that unpacks systems is there." })
   } else if (!facts.unpacker.found) {
     lines.push({ id: 'unpacker', title: 'Unpacking program', state: 'attention', text: "The program that unpacks systems is missing or can't be run. Archives can't be opened." })
@@ -233,7 +233,8 @@ export function decide(facts: Facts): CheckResult {
     lines.push({ id: 'unpacker', title: 'Unpacking program', state: 'fine', text: 'The program that unpacks systems starts.' })
   }
 
-  return { lines, disks, blocked: dedupeBlocked(blocked), askPlugIn: facts.power === 'battery' }
+  const ready = lines.every((l) => l.state === 'fine')
+  return { ready, lines, disks, blocked: dedupeBlocked(blocked), askPlugIn: facts.power === 'battery' }
 }
 
 function dedupeBlocked(items: Blocked[]): Blocked[] {

@@ -143,7 +143,6 @@ export function flashOutcomeText(outcome: FlashOutcome): { title: string; body: 
     : { title: 'The write stopped before the card changed.', body: 'Nothing was written.', next: 'Try again when you are ready.', tone: 'bad' }
 }
 
-/** Why the app didn't start the write: the gate reasons from the main process. */
 /** A line of "Check this computer", in plain words. */
 export function checkWord(state: 'fine' | 'attention' | 'unknown'): string {
   switch (state) {
@@ -156,6 +155,7 @@ export function checkWord(state: 'fine' | 'attention' | 'unknown'): string {
   }
 }
 
+/** Why the app didn't start the write: the gate reasons from the main process. */
 export function blockedText(why: string): string {
   switch (why) {
     case 'battery':

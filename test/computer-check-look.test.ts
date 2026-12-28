@@ -40,7 +40,7 @@ vi.mock('../src/core/os-image', async (importOriginal) => {
   return { ...real, defaultSevenZipPath: () => hooks.sevenZip ?? real.defaultSevenZipPath() }
 })
 
-import { checkThisComputer, lookFolder, lookPower, lookUnpacker } from '../src/main/computer-check'
+import { checkThisComputer, lookFolder, lookPower, lookUnpacker, lookUsedGames } from '../src/main/computer-check'
 import { ESTIMATE_SYSTEM_BYTES, needFor } from '../src/core/computer-check'
 
 let root: string
@@ -168,7 +168,7 @@ describe('the unpacker', () => {
     expect(u.starts).toBe(true)
   })
 
-  it('a 7za that is there without the execute bit is "couldn\'t tell", and nothing is copied', async () => {
+  it('a 7za that is there without the execute bit is fine: the app sets it up, and nothing is copied here', async () => {
     const plain = join(root, 'plain-7za')
     await writeFile(plain, 'not run')
     await chmod(plain, 0o644)
@@ -176,7 +176,7 @@ describe('the unpacker', () => {
     const u = await lookUnpacker()
     hooks.sevenZip = null
     expect(u.found).toBe(true)
-    expect(u.starts).toBeNull()
+    expect(u.setup).toBe(true)
   })
 
   it('a missing unpacker is reported as missing', async () => {
@@ -208,4 +208,30 @@ describe('the unpacker', () => {
     expect(u.found).toBe(true)
     expect(u.starts).toBeNull()
   }, 20_000)
+})
+
+describe('used space on the old card', () => {
+  const card = (parts: { label: string; mountPath: string | null }[]) =>
+    ({ id: 'x', name: 'x', size: 128e9, partitions: parts.map((p) => ({ ...p, filesystem: null, size: 1e9 })) }) as unknown as import('../src/core/types').Drive
+
+  it('adds the used space of every games partition: blocks minus free, not the card size', async () => {
+    hooks.statfs = async () => ({ blocks: 100, bfree: 40, bsize: 1000 })
+    const used = await lookUsedGames(card([{ label: 'BOOT', mountPath: '/b' }, { label: 'EASYROMS', mountPath: root }]))
+    hooks.statfs = null
+    expect(used).toBe(60_000)
+  })
+
+  it('is unknown when a games partition cannot be read', async () => {
+    hooks.statfs = async () => {
+      throw new Error('gone')
+    }
+    const used = await lookUsedGames(card([{ label: 'EASYROMS', mountPath: root }]))
+    hooks.statfs = null
+    expect(used).toBeNull()
+  })
+
+  it('is unknown when there is no games partition', async () => {
+    expect(await lookUsedGames(card([{ label: 'BOOT', mountPath: root }]))).toBeNull()
+    expect(await lookUsedGames(null)).toBeNull()
+  })
 })

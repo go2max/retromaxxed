@@ -9,6 +9,8 @@ import { access, stat, statfs } from 'node:fs/promises'
 import { dirname, parse, resolve } from 'node:path'
 import { powerMonitor } from 'electron'
 import { defaultSevenZipPath } from '../core/os-image'
+import { gamesPartitions } from '../core/scan'
+import type { Drive } from '../core/types'
 import {
   decide,
   ESTIMATE_SYSTEM_BYTES,
@@ -109,13 +111,13 @@ export async function lookUnpacker(): Promise<Facts['unpacker']> {
     null
   )
   if (found !== true) return { found, starts: null }
-  // npm can drop the execute bit. The app copies the program somewhere private before using it, and this check must
-  // not create files, so it can't say whether it starts: "couldn't tell".
+  // npm can drop the execute bit. The app sets it itself before using the program (see os-image.ts), so this is
+  // fine. This check must not create files, so it doesn't run the copy.
   const runnable = await withLimit<boolean | null>(
     () => access(path, fsConstants.X_OK).then(() => true, () => false),
     null
   )
-  if (runnable !== true) return { found: true, starts: null }
+  if (runnable !== true) return { found: true, starts: null, setup: true }
   const starts = await withLimit<boolean | null>(
     () =>
       new Promise<boolean | null>((resolveRun) => {
@@ -128,6 +130,26 @@ export async function lookUnpacker(): Promise<Facts['unpacker']> {
     LOOK_LIMIT_MS + 1000
   )
   return { found: true, starts }
+}
+
+/**
+ * Used space on the old card's games partitions, added up: blocks minus free blocks, on each mount. This is what the
+ * copy would take at most, so it is an estimate. Null when there is no games partition or one can't be read.
+ */
+export async function lookUsedGames(drive: Drive | null): Promise<number | null> {
+  if (!drive) return null
+  const parts = gamesPartitions(drive)
+  if (parts.length === 0) return null
+  let total = 0
+  for (const p of parts) {
+    const used = await withLimit<number | null>(async () => {
+      const s = await statfs(p.mountPath!)
+      return (Number(s.blocks) - Number(s.bfree)) * Number(s.bsize)
+    }, null)
+    if (used === null) return null
+    total += used
+  }
+  return total
 }
 
 /** Looks at the computer and decides. Takes no busy flag and changes nothing. */
