@@ -273,7 +273,7 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
             onDrop={onDrop}
           >
             <p>Drop .mp3 or .ogg files here</p>
-            <button type="button" onClick={() => prepare('chooseFiles')} disabled={busy}>
+            <button className="outline" type="button" onClick={() => prepare('chooseFiles')} disabled={busy}>
               Choose files
             </button>
           </div>
@@ -315,7 +315,7 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
 
 export const tool: ToolScreen = {
   id: 'menu-music',
-  title: 'Menu Music Manager',
+  title: 'Menu music',
   summary: 'Add, play, and remove the background music that plays in the handheld menu.',
   group: 'Pictures and sound',
   Screen
