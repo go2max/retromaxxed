@@ -18,8 +18,10 @@ TESTER_COLOUR_CODES=(196 46 21 231 16)
 TESTER_BUTTON_LABELS=(A B X Y L1 R1 L2 R2 L3 R3 Select Start Up Down Left Right)
 
 # Stick axes. Left: ABS_X and ABS_Y. Right: ABS_RX and ABS_RY. The d-pad comes as hat axes.
-declare -A T_DOWN=() T_SEEN=() AX_MIN=() AX_MAX=() AX_VAL=() AX_SEEN=() AX_MOVED=() AX_ACTIVE_AT=() AX_DRIFT=()
-T_ON=0; EVPID=""; EVFD=""; KB=""; KB_STATE=""; END=""; PAGE=buttons; COL=0; SOUND=""
+declare -A T_DOWN=() T_SEEN=() DOWN_SINCE=() HOLD_FIRED=() OTHERS_SEEN=()
+declare -A AX_MIN=() AX_MAX=() AX_VAL=() AX_SEEN=() AX_MOVED=() AX_ACTIVE_AT=() AX_DRIFT=()
+OTHERS=(); LINEBUF=0
+T_ON=0; EVPID=""; EVFD=""; END=""; PAGE=buttons; COL=0; SOUND=""
 T_START=0; T_LAST_PRESS=0; LAST_FRAME=""; TESTER_ROWS=17; TESTER_COLS=45
 TESTER_SHOWN=(); TESTER_REACHED_SOUND=0; TESTER_REACHED_COLOURS=0; TESTER_ANY_PRESS=0
 
@@ -40,13 +42,15 @@ tester_pad() {
   return 1
 }
 
-# The kernel's key name as our label. Nothing for keys this test does not show.
+# The kernel's key name as our label. Aliases share a code (BTN_A is BTN_SOUTH in input-event-codes.h), so
+# both names are here. A name we don't know comes back as "?NAME": it is shown as "Other button" and counts as a press.
 tester_label_of() {
   case "$1" in
-    BTN_SOUTH) echo A ;;  BTN_EAST) echo B ;;  BTN_NORTH) echo X ;;  BTN_WEST) echo Y ;;
+    BTN_SOUTH|BTN_A) echo A ;;  BTN_EAST|BTN_B) echo B ;;  BTN_NORTH|BTN_X) echo X ;;  BTN_WEST|BTN_Y) echo Y ;;
     BTN_TL) echo L1 ;;    BTN_TR) echo R1 ;;   BTN_TL2) echo L2 ;;    BTN_TR2) echo R2 ;;
     BTN_THUMBL) echo L3 ;; BTN_THUMBR) echo R3 ;; BTN_SELECT) echo Select ;; BTN_START) echo Start ;;
     BTN_DPAD_UP) echo Up ;; BTN_DPAD_DOWN) echo Down ;; BTN_DPAD_LEFT) echo Left ;; BTN_DPAD_RIGHT) echo Right ;;
+    *) printf '?%s' "$1" ;;
   esac
 }
 
@@ -56,6 +60,8 @@ tester_set() { # label 1|0
   if [ "$down" = 1 ]; then
     [ "${T_DOWN[$label]:-0}" = 1 ] && return 0
     T_DOWN[$label]=1
+    DOWN_SINCE[$label]=${EPOCHREALTIME/./}
+    HOLD_FIRED[$label]=0
     tester_press "$label"
   else
     T_DOWN[$label]=0
@@ -123,7 +129,12 @@ tester_line() {
   re_range='^[[:space:]]*(Min|Max)[[:space:]]+(-?[0-9]+)'
   if [[ $line == Event:* ]]; then
     if [[ $line =~ $re_key ]]; then
-      local label; label=$(tester_label_of "${BASH_REMATCH[1]}")
+      local label name; label=$(tester_label_of "${BASH_REMATCH[1]}")
+      if [[ $label == '?'* ]]; then
+        name=${label#?}
+        label="Other:$name"
+        [ -n "${OTHERS_SEEN[$name]:-}" ] || { OTHERS_SEEN[$name]=1; OTHERS+=("$name"); }
+      fi
       [ -n "$label" ] || return 0
       case "${BASH_REMATCH[2]}" in
         1) tester_set "$label" 1 ;;
@@ -191,9 +202,45 @@ tester_action() {
     heard) [ "$PAGE" = sound ] && { SOUND=heard; END=finished; } ;;
     notheard) [ "$PAGE" = sound ] && { SOUND="not heard"; END=finished; } ;;
     replay) [ "$PAGE" = sound ] && tester_tone ;;
+    hold) [ "$PAGE" != sound ] && tester_action go ;;
     quit) END=quit ;;
   esac
   T_LAST_PRESS=$SECONDS
+}
+
+# A button held for 2 seconds goes on: a way forward that needs no named button.
+tester_hold_check() {
+  local label now
+  now=${EPOCHREALTIME/./}
+  for label in "${!T_DOWN[@]}"; do
+    if [ "${T_DOWN[$label]}" = 1 ] && [ "${HOLD_FIRED[$label]:-0}" = 0 ] && [ -n "${DOWN_SINCE[$label]:-}" ] \
+       && [ $(( now - DOWN_SINCE[$label] )) -ge 2000000 ]; then
+      HOLD_FIRED[$label]=1
+      tester_action hold
+    fi
+  done
+}
+
+# Drops what evtest sent meanwhile (presses during the tone, or at start-up). Its header lines still count, for the
+# axis ranges. Waits for the given quiet time, at most 300 lines. Buttons are then taken as up, so none stays stuck.
+tester_drain() { # quiet seconds
+  local line n=0 k
+  while [ "$n" -lt 300 ] && read -r -t "$1" -u "$EVFD" line; do
+    n=$((n + 1))
+    [[ $line == Event:* ]] || tester_line "$line"
+  done
+  for k in "${!T_DOWN[@]}"; do T_DOWN[$k]=0; done
+}
+
+# Drops only what evtest had already sent when the tone ended: presses queued during the tone. Anything after that is
+# read as normal, so an answer that comes after the tone is never lost. Nothing waits here.
+tester_drain_queued() {
+  local line n=0 k
+  while [ "$n" -lt 300 ] && read -r -t 0.01 -u "$EVFD" line; do
+    n=$((n + 1))
+    [[ $line == Event:* ]] || tester_line "$line"
+  done
+  for k in "${!T_DOWN[@]}"; do T_DOWN[$k]=0; done
 }
 
 # One short tone, with the volume as it is. Nothing here changes the volume.
@@ -201,6 +248,7 @@ tester_tone() {
   if command -v speaker-test >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1; then
     SOUND_TRIED=1
     timeout 2 speaker-test -t sine -f 440 -l 1 >/dev/null 2>&1
+    tester_drain_queued
   else
     SOUND_TRIED=0
     SOUND="not played (speaker-test is missing)"
@@ -244,6 +292,7 @@ tester_frame() {
     stick_r=$(tester_stick_word ABS_RX ABS_RY)
     tester_row "Left stick:  $stick_l, moved: $(tester_yesno "${AX_MOVED[ABS_X]:-}${AX_MOVED[ABS_Y]:-}")"
     tester_row "Right stick: $stick_r, moved: $(tester_yesno "${AX_MOVED[ABS_RX]:-}${AX_MOVED[ABS_RY]:-}")"
+    if [ "${#OTHERS[@]}" -gt 0 ]; then tester_row "Other button: ${OTHERS[*]}"; fi
     if [ -n "${AX_DRIFT[ABS_X]:-}${AX_DRIFT[ABS_Y]:-}" ]; then tester_row "Moves while untouched: left stick"; fi
     if [ -n "${AX_DRIFT[ABS_RX]:-}${AX_DRIFT[ABS_RY]:-}" ]; then tester_row "Moves while untouched: right stick"; fi
     FRAME+=$blank
@@ -299,23 +348,16 @@ tester_stop() {
     EVPID=""
   fi
   if [ -n "$EVFD" ]; then exec {EVFD}<&- 2>/dev/null; EVFD=""; fi
-  if [ -n "$KB" ]; then exec {KB}<&- 2>/dev/null; KB=""; fi
-  if [ -n "$KB_STATE" ]; then stty "$KB_STATE" < "$UI_IN" 2>/dev/null; KB_STATE=""; fi
   printf '\033c\033[?25h' >> "$TESTER_SCREEN" 2>/dev/null
 }
 
 tester_begin() { # device
-  local dev="$1"
-  exec {EVFD}< <(exec timeout 1800 evtest "$dev" 2>/dev/null)
+  local dev="$1" reader="evtest"
+  if command -v stdbuf >/dev/null 2>&1; then reader="stdbuf -oL evtest"; LINEBUF=1; else LINEBUF=0; fi
+  # shellcheck disable=SC2086
+  exec {EVFD}< <(exec timeout 1800 $reader "$dev" 2>/dev/null)
   EVPID=$!
   T_ON=1
-  if [ -c "$UI_IN" ]; then
-    KB_STATE=$(stty -g < "$UI_IN" 2>/dev/null)
-    if [ -n "$KB_STATE" ]; then
-      stty -icanon -echo min 1 time 0 < "$UI_IN" 2>/dev/null
-      exec {KB}< "$UI_IN" 2>/dev/null || KB=""
-    fi
-  fi
   if [ -n "$FS" ] && [ -n "${RK3326_STUDIO_TEST_SCREEN:-}" ]; then TESTER_SCREEN=$RK3326_STUDIO_TEST_SCREEN; fi
   tester_trap_on
   local rows cols
@@ -325,23 +367,8 @@ tester_begin() { # device
   TESTER_ROWS=$rows; TESTER_COLS=$cols
   T_START=$SECONDS; T_LAST_PRESS=$SECONDS
   printf '\033[?25l' >> "$TESTER_SCREEN" 2>/dev/null
-}
-
-# Keys from a keyboard: Enter goes on, y and n answer the tone, r plays it again, Escape quits.
-tester_keys() {
-  local key
-  [ -n "$KB" ] || return 0
-  if read -r -s -n 1 -t 0.01 -u "$KB" key; then
-    case "$key" in
-      '') tester_action go ;;
-      y|Y) tester_action heard ;;
-      n|N) tester_action notheard ;;
-      r|R) tester_action replay ;;
-      $'\e') tester_action quit ;;
-    esac
-    TESTER_ANY_PRESS=1; T_LAST_PRESS=$SECONDS
-  fi
-  return 0
+  tester_drain 0.3
+  T_LAST_PRESS=$SECONDS
 }
 
 tester_run() {
@@ -355,7 +382,7 @@ tester_run() {
       rc=$?
       if [ "$rc" -le 128 ]; then END=reader-stopped; break; fi
     fi
-    tester_keys
+    tester_hold_check
     if [ $(( SECONDS - T_LAST_PRESS )) -ge "$limit" ]; then END=idle; fi
   done
   tester_draw
@@ -380,6 +407,9 @@ tester_summary_lines() {
   d=$(date '+%Y-%m-%d %H:%M' 2>/dev/null)
   printf '%s\n' "RK3326 Studio: test this handheld" "Date: ${d:-not known}" "Ended: $ended"
   printf '%s\n' "Buttons pressed: ${pressed:-none}" "Buttons not pressed in this test: ${missing:-none}"
+  printf '%s\n' "Other buttons pressed: ${OTHERS[*]:-none}"
+  if [ "$LINEBUF" = 1 ]; then printf '%s\n' "Button reader: evtest in line mode (stdbuf)"
+  else printf '%s\n' "Button reader: stdbuf missing, so evtest was not set to line mode; presses may show late"; fi
   printf '%s\n' "Left stick: $(tester_stick_summary ABS_X ABS_Y)" "Right stick: $(tester_stick_summary ABS_RX ABS_RY)"
   printf '%s\n' "Colours shown: ${TESTER_SHOWN[*]:-none}"
   if [ "$TESTER_REACHED_SOUND" = 1 ]; then printf '%s\n' "Sound: ${SOUND:-no answer}"; else printf '%s\n' "Sound: not reached"; fi

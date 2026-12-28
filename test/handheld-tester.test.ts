@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, closeSync, openSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
@@ -68,6 +68,7 @@ exit 0
 const FAKE_EVTEST = `#!/bin/bash
 echo "evtest $*" >> "$FAKE_LOG"
 echo "$$" > "$FAKE_EVTEST_PID"
+run() {
 cat <<'INFO'
 Input driver version is 1.0.1
 Input device name: "Fake pad"
@@ -95,10 +96,20 @@ while IFS= read -r l; do
     *) printf '%s\\n' "$l" ;;
   esac
 done < "\${FAKE_EVENTS:-/dev/null}"
-while :; do sleep 0.2; done
+for i in $(seq 1 150); do sleep 0.2; done
+}
+# FAKE_BLOCK: the output is held until 4 KB, as a block-buffered pipe would hold it. stdbuf sets FAKE_LINEBUF.
+if [ -n "$FAKE_BLOCK" ] && [ -z "$FAKE_LINEBUF" ]; then run | dd bs=4096 iflag=fullblock 2>/dev/null; else run; fi
+`
+const FAKE_STDBUF = `#!/bin/bash
+echo "stdbuf $*" >> "$FAKE_LOG"
+shift
+export FAKE_LINEBUF=1
+exec "$@"
 `
 const FAKE_SPEAKER = `#!/bin/bash
 echo "speaker-test $*" >> "$FAKE_LOG"
+sleep "\${FAKE_TONE_SECONDS:-0}"
 exit 0
 `
 
@@ -133,17 +144,19 @@ function write(dir: string, name: string, text: string): void {
 }
 
 /**
- * The system's commands, linked into the test's own folder, so the scripts find what they use. The fake tools are
- * first on the PATH, and evtest and speaker-test are never linked: their absence is what some tests check.
+ * The commands the scripts use, each linked by name into the test's own folder. Only these are linked (never a whole
+ * system folder: some folders hold broken links). The fake tools are first on the PATH. evtest, speaker-test and
+ * stdbuf are never linked: their absence is what some tests check. A missing command fails the run with its name.
  */
+const NEEDED_COMMANDS = ['bash', 'sed', 'grep', 'tr', 'cat', 'mkdir', 'rm', 'mv', 'cmp', 'install', 'dirname', 'date',
+  'sleep', 'head', 'tail', 'wc', 'cut', 'basename', 'timeout', 'sort', 'seq', 'dd', 'chmod', 'ln', 'cp', 'stat',
+  'readlink', 'touch', 'id', 'tee', 'xargs', 'mktemp']
+
 function linkTools(): void {
-  const skip = new Set(['evtest', 'speaker-test'])
-  for (const dir of ['/usr/bin', '/bin']) {
-    if (!existsSync(dir)) continue
-    for (const name of readdirSync(dir)) {
-      if (skip.has(name) || existsSync(join(tools, name))) continue
-      symlinkSync(join(dir, name), join(tools, name))
-    }
+  for (const name of NEEDED_COMMANDS) {
+    const found = spawnSync('bash', ['-c', `command -v ${name}`], { encoding: 'utf8' }).stdout.trim()
+    if (!found) throw new Error(`The handheld tests need ${name}, which this machine does not have.`)
+    symlinkSync(found, join(tools, name))
   }
 }
 
@@ -194,14 +207,20 @@ function runApp(answers: string[], extra: Record<string, string> = {}, withEvtes
   writeFileSync(join(base, 'answers'), answers.join('\n') + (answers.length ? '\n' : ''))
   writeFileSync(join(base, 'dialog.log'), '')
   writeFileSync(join(base, 'screen.out'), '')
+  // The app's output goes to a file: a reader left running must not hold a pipe that the test waits on.
+  const out = join(base, 'app.out')
+  writeFileSync(out, '')
+  const fd = openSync(out, 'w')
   const r = spawnSync('bash', [join(fs, 'roms', 'tools', 'RK3326 Studio.sh')], {
-    env: env(extra, fullPath(withEvtest)), encoding: 'utf8', timeout: 30000
+    env: env(extra, fullPath(withEvtest)), stdio: ['ignore', fd, fd], timeout: 30000
   })
-  return { status: r.status, out: r.stdout + r.stderr, log: readFileSync(join(base, 'dialog.log'), 'utf8') }
+  closeSync(fd)
+  return { status: r.status, out: readFileSync(out, 'utf8'), log: readFileSync(join(base, 'dialog.log'), 'utf8') }
 }
 
-function events(lines: string[]): void {
-  writeFileSync(join(base, 'events'), lines.join('\n') + '\n')
+/** The events the fake evtest sends. A short lead-in keeps them after the start-up drain, as a real pad would. */
+function events(lines: string[], lead = true): void {
+  writeFileSync(join(base, 'events'), (lead ? ['SLEEP:1.5'] : []).concat(lines).join('\n') + '\n')
 }
 
 function tty(): string {
@@ -218,10 +237,12 @@ function screenLines(text: string): string[] {
 }
 
 const press = (code: string, value = 1) => `Event: time 1.0, type 1 (EV_KEY), code ${code}, value ${value}`
+const OTHER = '705 (BTN_TRIGGER_HAPPY2)'
 const axis = (code: string, value: number) => `Event: time 1.0, type 3 (EV_ABS), code ${code}, value ${value}`
 
 // Button codes as evtest names them.
 const A = '304 (BTN_SOUTH)'
+const B = '305 (BTN_EAST)'
 const SELECT = '314 (BTN_SELECT)'
 const START = '315 (BTN_START)'
 
@@ -289,6 +310,7 @@ d('Test this handheld screen', () => {
       press(A), press(A, 0),               // blue -> white
       press(A), press(A, 0),               // white -> black
       press(A), press(A, 0),               // black -> the tone page
+      'SLEEP:0.5',                         // the tone is played; the answer comes after it
       press(A), press(A, 0)                // heard
     ])
     const r = runApp(['menu:Test this handheld', 'ok', 'cancel'])
@@ -392,6 +414,71 @@ d('Test this handheld screen', () => {
     expect(() => process.kill(pid, 0)).toThrow()
     expect(tty()).toMatch(/\x1bc\x1b\[\?25h$/)
     expect(exists('roms/rk3326-studio/handheld-test.txt')).toBe(false)
+  })
+
+  it('a button with no name we know is shown as Other, counts as a press, and is written in the result', async () => {
+    await installed()
+    events([press(OTHER), press(OTHER, 0), press(START), press(START, 0), press(SELECT), press(START)])
+    runApp(['menu:Test this handheld', 'ok', 'cancel'])
+    const text = resultFile()
+    expect(text).toContain('Other buttons pressed: BTN_TRIGGER_HAPPY2')
+    expect(text).toContain('Buttons pressed: Select, Start')
+    // The Other press is a press: the Start after it moves on to the colours.
+    expect(text).toContain('Colours shown: red')
+    expect(tty()).toContain('Other button: BTN_TRIGGER_HAPPY2')
+  })
+
+  it('a button held for 2 seconds goes on, with no button named', async () => {
+    await installed()
+    events([press(A), 'SLEEP:2.6', press(SELECT), press(START)])
+    runApp(['menu:Test this handheld', 'ok', 'cancel'])
+    const text = resultFile()
+    expect(text).toContain('Colours shown: red')
+    expect(text).toContain('Ended: Select and Start together, or Escape')
+  })
+
+  it('presses that arrive during the tone are dropped, not counted', async () => {
+    await installed()
+    events([
+      press(START), press(START, 0),
+      press(A), press(A, 0), press(A), press(A, 0), press(A), press(A, 0), press(A), press(A, 0), press(A), press(A, 0),
+      press(B), press(B, 0),           // queued while the tone plays (the fifth press started it): dropped
+      'SLEEP:1.5',                     // longer than the 1 s tone, so the answer comes after it
+      press(A), press(A, 0)            // the answer: heard
+    ])
+    runApp(['menu:Test this handheld', 'ok', 'cancel'], { FAKE_TONE_SECONDS: '1' })
+    const text = resultFile()
+    expect(text).toContain('Buttons pressed: A, Start')
+    expect(text).toContain('Sound: heard')
+  })
+
+  it('presses sent before evtest is up (start-up) are dropped', async () => {
+    await installed()
+    events([press(START), press(START, 0), 'SLEEP:1.5', press(SELECT), press(START)], false)
+    runApp(['menu:Test this handheld', 'ok', 'cancel'])
+    const text = resultFile()
+    expect(text).toContain('Buttons pressed: Select, Start')
+    expect(text).toContain('Colours shown: none')
+  })
+
+  it('a block-buffered evtest without stdbuf is reported: presses show late, and the result says so', async () => {
+    await installed()
+    events([press(SELECT), press(START)])
+    runApp(['menu:Test this handheld', 'ok', 'cancel'], { FAKE_BLOCK: '1', RK3326_STUDIO_TEST_IDLE_SECONDS: '3' })
+    const text = resultFile()
+    expect(text).toContain('Buttons pressed: none')
+    expect(text).toContain('Button reader: stdbuf missing, so evtest was not set to line mode; presses may show late')
+  })
+
+  it('with stdbuf -oL present, the same block-buffered evtest is read in line mode', async () => {
+    await installed()
+    write(evbin, 'stdbuf', FAKE_STDBUF)
+    events([press(SELECT), press(START)])
+    runApp(['menu:Test this handheld', 'ok', 'cancel'], { FAKE_BLOCK: '1' })
+    const text = resultFile()
+    expect(text).toContain('Buttons pressed: Select, Start')
+    expect(text).toContain('Button reader: evtest in line mode (stdbuf)')
+    expect(readFileSync(log, 'utf8')).toContain('stdbuf -oL evtest')
   })
 
   it('the whole card and system tree is the same after a run, except the one result file', async () => {

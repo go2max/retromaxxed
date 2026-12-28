@@ -9,32 +9,29 @@ sticks shown live (each button ticked when pressed; a stick shows its position, 
 `docs/handheld-helper.md`, this note and the index row.
 
 **Decisions.**
-- One app, one menu entry. Not a second Tools entry.
-- Buttons come from `evtest` on the dArkOS joystick path, which needs `evtest` installed. Not from the dArkOS
-  Controller Tester: it is not run from here and its output is not parsed.
-- Stick ranges come from evtest's own Min and Max lines. No range means "no range", not a guess.
-- Quit is Select and Start together (not one button), so one broken button can't trap anyone. A 30-second limit
-  ends any page. Keyboard: Enter, y, n, r, Escape.
-- Colours are full-screen console backgrounds (256-colour codes), not framebuffer writes.
-- The tone uses `speaker-test` at the current volume. It was not made quieter: that would need `amixer` and a
-  restore, and the control names vary by board. Say so when reading results.
-- evtest runs under `timeout 1800`, and is killed on every way out we can trap. A SIGKILL cannot be trapped: the
-  reader then stays until the next button event (its output pipe closes) or 30 minutes.
-- Result file: temporary name, then renamed. Only our own file is replaced.
+- One app, one menu entry.
+- Buttons come from `evtest` on the dArkOS joystick path. Aliases are mapped (BTN_A is BTN_SOUTH, checked in
+  input-event-codes.h). Any other name is shown as "Other button: NAME", counts as a press, and is written in the result.
+- Quit is Select and Start together. A 30-second limit ends any page. Any button held for 2 seconds goes on.
+- No keyboard input. gptokeyb turns B into Escape, so Escape would quit on every B press. Presses come from evtest only.
+- After the tone, presses already queued are dropped; a later answer is read as normal.
+- evtest is run as `stdbuf -oL` when stdbuf exists. Upstream evtest sets stdout unbuffered on pipes (evtest.c), so
+  this matters only for older builds. The result file says which was used.
+- Stick ranges come from evtest's Min and Max lines. No range means "no range".
+- The tone plays at the current volume; it is not made quieter (that needs amixer).
+- evtest runs under `timeout 1800`. A SIGKILL cannot be trapped: the reader then ends on the next button event or
+  after 30 minutes.
+- Colours are full-screen console backgrounds, not framebuffer writes.
 
 **Not done.**
-- The desktop check-up (#143) does not show the result. That is a new step in `check-up.ts` and the check-up types,
-  so it is not a small change; left for a follow-up.
-- Not on a real handheld. Not on a real `/dev/input`, sound or screen. Fakes only.
-- Stick calibration (#65) and clone audio (#74) are out of scope.
-- A tester who holds a stick at the edge of the rest zone may see neither "moved" nor "untouched" for it.
+- The check-up (#143) does not show the result yet: a new step, not a small change.
+- Not on a real handheld, real `/dev/input`, sound or screen. Fakes only.
+- Button codes on the RK3326 joypad are not confirmed. The public SDL controller database uses joystick indices, and
+  the kernel driver file was not reachable, so the names come from evtest at run time.
 
-**Tested.** `test/handheld-tester.test.ts` (10 tests) with fake evtest and speaker-test on a PATH of their own:
-no evtest, no device, a full run (buttons, colours, tone heard, result), Select and Start, the time limit, sticks and
-drift, a 64x24 and a 45x17 screen with nothing cut off, a TERM half way (reader stopped, console reset, no result),
-and a check that only the result file is added. The time limit was broken once: the idle test then failed (exit
-143 at the 30-second limit), and the change was reverted. `test/handheld.test.ts` lists the new menu entry.
-Unreadable device with permission denied was not tested: the test runs as root, which reads anything.
+**Tested.** `test/handheld-tester.test.ts` (16 tests) with fake evtest and speaker-test on a PATH of their own.
+Broken once each: unknown names dropped (the Other test failed); the post-tone drop off (the tone test failed).
+Both reverted. Block-buffered fake evtest with and without a stdbuf shim. Unreadable device not tested (runs as root).
 
-**If this breaks, look at.** `tester_line` (evtest's line format, and its Min and Max lines), `tester_action` (what
-each button does on each page), `tester_run` (the loop and the idle timer), and `tester_finish` (the result file).
+**If this breaks, look at.** `tester_label_of` and `tester_line` (names and evtest's format), `tester_hold_check`,
+`tester_drain_queued` (post-tone), `tester_run`, and `tester_finish` (the result file).

@@ -187,7 +187,8 @@ smaller file), then renamed. Each line removed is counted; a line is written to 
 
 A screen of the same app (`handheld/screens/60-tester.sh`), so one menu entry as before. Three pages in order: buttons
 and sticks (live; Start goes on), full-screen colours (a press goes to the next), and one tone (A heard, B not heard).
-Select and Start together, or Escape on a keyboard, ends it at any time; 30 seconds without a press ends it too. It
+Select and Start together ends it at any time; 30 seconds without a press ends it too. Any button held for 2 seconds
+goes on. The keyboard is not read (gptokeyb turns B into Escape). Unknown button names show as "Other button". It
 needs `evtest` and `timeout` and a dArkOS joystick under `/dev/input/by-path`; without them one sentence says so.
 Each run writes `rk3326-studio/handheld-test.txt` on the card, in the app's folder, with what was seen and what was
 skipped. The tone plays at the current volume; the app never raises it. Not tried on a real handheld.
