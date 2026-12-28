@@ -1,0 +1,212 @@
+{
+  "$comment": "Words for the Battery helper. Every claim is either tied to a source in \"sources\" (by its id) or marked \"advice\": true, which means it is this app's own advice and not a fact from anyone else. Claims without one of these are rejected by src/core/battery.ts. Safety wording comes only from official bodies. Sources were read on the date in \"read\"; \"pageDate\" is what the page itself prints, or \"not shown\".",
+  "checked": "2026-12-27",
+  "sources": {
+    "lafd": {
+      "short": "LAFD",
+      "title": "Lithium-Ion Battery Safety",
+      "publisher": "Los Angeles Fire Department (official fire service)",
+      "url": "https://lafd.org/lithiumion-battery-safety",
+      "read": "2026-12-27",
+      "pageDate": "not shown"
+    },
+    "epa": {
+      "short": "EPA",
+      "title": "Frequent Questions on Lithium-Ion Batteries",
+      "publisher": "US Environmental Protection Agency (official government agency)",
+      "url": "https://www.epa.gov/recycle/frequent-questions-lithium-ion-batteries",
+      "read": "2026-12-27",
+      "pageDate": "last updated 14 April 2026, as printed on the page"
+    },
+    "bu903": {
+      "short": "Battery University BU-903",
+      "title": "BU-903: How to Measure State-of-charge",
+      "publisher": "Battery University (a battery education site, not an official body)",
+      "url": "https://www.batteryuniversity.com/article/bu-903-how-to-measure-state-of-charge",
+      "read": "2026-12-27",
+      "pageDate": "last updated 4 November 2021, as printed on the page"
+    },
+    "arkos4clone-home": {
+      "short": "Arkos4Clone wiki, Home",
+      "title": "Arkos4Clone wiki, Home page (battery section)",
+      "publisher": "lcdyk0517, Arkos4Clone project wiki (documents one firmware)",
+      "url": "https://github.com/lcdyk0517/arkos4clone/wiki",
+      "read": "2026-12-27",
+      "pageDate": "not shown"
+    },
+    "arkos4clone-technical": {
+      "short": "Arkos4Clone wiki, Technical",
+      "title": "Arkos4Clone wiki, Technical Implementation (suspend and resume)",
+      "publisher": "lcdyk0517, Arkos4Clone project wiki (documents one firmware)",
+      "url": "https://github.com/lcdyk0517/arkos4clone/wiki/Technical",
+      "read": "2026-12-27",
+      "pageDate": "not shown"
+    },
+    "southoz-home": {
+      "short": "R36 wiki, Home",
+      "title": "dArkOSRE-R36 wiki, Home page (LED section)",
+      "publisher": "southoz, dArkOSRE-R36 wiki (documents one firmware)",
+      "url": "https://github.com/southoz/dArkOSRE-R36/wiki",
+      "read": "2026-12-27",
+      "pageDate": "not shown"
+    },
+    "southoz-screen": {
+      "short": "R36 wiki, Audio and Screen Control",
+      "title": "Audio and Screen Control",
+      "publisher": "southoz, dArkOSRE-R36 wiki (documents one firmware)",
+      "url": "https://github.com/southoz/dArkOSRE-R36/wiki/Audio-and-Screen-Control",
+      "read": "2026-12-27",
+      "pageDate": "not shown"
+    },
+    "dArkOSen-hotkeys": {
+      "short": "dArkOSen wiki, Hotkeys",
+      "title": "Hotkeys",
+      "publisher": "djparentx, dArkOSen-R36S wiki (documents one firmware)",
+      "url": "https://github.com/djparentx/dArkOSen-R36S/wiki/Hotkeys",
+      "read": "2026-12-27",
+      "pageDate": "not shown"
+    },
+    "dArkOSen-utilities": {
+      "short": "dArkOSen wiki, Utilities",
+      "title": "dArkOSen Utilities",
+      "publisher": "djparentx, dArkOSen-R36S wiki (documents one firmware)",
+      "url": "https://github.com/djparentx/dArkOSen-R36S/wiki/dArkOSen-Utilities",
+      "read": "2026-12-27",
+      "pageDate": "not shown"
+    },
+    "dArkOSen-emulationstation": {
+      "short": "dArkOSen wiki, EmulationStation",
+      "title": "EmulationStation (BatteryPlus settings)",
+      "publisher": "djparentx, dArkOSen-R36S wiki (documents one firmware)",
+      "url": "https://github.com/djparentx/dArkOSen-R36S/wiki/EmulationStation",
+      "read": "2026-12-27",
+      "pageDate": "not shown"
+    }
+  },
+  "estimate": [
+    { "text": "The percentage is an estimate. It is worked out from the battery's voltage and from the current going in and out. Neither one measures the charge directly.", "source": "bu903" },
+    { "text": "Both methods drift over time, so systems correct them now and then. Battery University recommends periodic calibration for this reason.", "source": "bu903" },
+    { "text": "Some systems blend the two methods and recalibrate as the battery charges and drains.", "source": "arkos4clone-home" },
+    { "text": "Treat the percentage as a guide. Look at the pattern over several days, not one reading.", "advice": true }
+  ],
+  "symptoms": [
+    {
+      "id": "jumping",
+      "label": "The percentage jumps, especially while charging",
+      "safety": [],
+      "explanation": [
+        { "text": "Right after charging, the voltage can read high, so the percentage can look too high until the battery has rested.", "source": "bu903" },
+        { "text": "Smartphones may show 100% when the battery is only about 90% charged.", "source": "bu903" },
+        { "text": "A jump like this is usually the estimate moving, not proof of a fault on its own.", "advice": true }
+      ],
+      "steps": [
+        { "text": "Unplug it, let it rest for a while, then look again. Judge the trend over a day, not one reading.", "advice": true },
+        { "text": "On dArkOSen, Select + R3 is the hotkey for Battery Level. Use it to check the reading again.", "source": "dArkOSen-hotkeys" },
+        { "text": "If the jumps stay large, check the battery for swelling first (see the swollen option), then compare readings over several days.", "advice": true }
+      ]
+    },
+    {
+      "id": "fast-drain",
+      "label": "The battery drains fast",
+      "safety": [],
+      "explanation": [
+        { "text": "Screen brightness uses battery. Dimming the screen saves it.", "source": "southoz-screen" },
+        { "text": "dArkOSen can turn Wi-Fi off when it cannot restore the connection in time, which saves battery.", "source": "dArkOSen-emulationstation" }
+      ],
+      "steps": [
+        { "text": "Lower the brightness. On this system, hold the Hotkey (R3) button and press D-Pad Down or L2.", "source": "southoz-screen" },
+        { "text": "Turn Wi-Fi off when you are not using it. On dArkOSen, Select + L1 toggles Wi-Fi.", "source": "dArkOSen-hotkeys" },
+        { "text": "Note what you were doing when it drained. A drain that only happens with one kind of use is different from one that happens with light use.", "advice": true },
+        { "text": "If it still drains fast with light use, check the battery for swelling (see the swollen option).", "advice": true }
+      ]
+    },
+    {
+      "id": "drain-off",
+      "label": "The battery drains while switched off",
+      "safety": [],
+      "explanation": [
+        { "text": "Sleep (suspend) is standby, not fully off. On the Arkos4Clone system, the device is in standby, not fully powered off, while it sleeps.", "source": "arkos4clone-technical" },
+        { "text": "A device that looks off may still be in sleep, and sleep uses battery.", "advice": true }
+      ],
+      "steps": [
+        { "text": "Turn it fully off, not to sleep, before you leave it.", "advice": true },
+        { "text": "Run the overnight test below, with off and sleep on separate nights, to compare the two.", "advice": true },
+        { "text": "If it still loses a large amount while fully off, check the battery for swelling and keep the readings from the overnight test.", "advice": true }
+      ]
+    },
+    {
+      "id": "shutdown",
+      "label": "It shuts down suddenly",
+      "safety": [],
+      "explanation": [
+        { "text": "A percentage can be well off what the battery can deliver. Battery University reports EV drivers who ran out of charge while the gauge still showed 25%.", "source": "bu903" },
+        { "text": "On the R36 system's wiki, the low battery warning blinks below 20%, or sooner when the voltage is critically low.", "source": "southoz-home" }
+      ],
+      "steps": [
+        { "text": "Charge it fully with the charger made for it, plugged straight into a wall socket.", "source": "lafd" },
+        { "text": "Note the percentage just before it switched off, and whether a low battery warning showed first.", "advice": true },
+        { "text": "If it shuts off well above empty again and again, check the battery for swelling (see the swollen option).", "advice": true }
+      ]
+    },
+    {
+      "id": "wont-charge",
+      "label": "It won't charge",
+      "safety": [],
+      "explanation": [
+        { "text": "The manufacturer's charger, cord and adapter are the ones made for this battery. The fire department advises against substitutes.", "source": "lafd" },
+        { "text": "Extension cords and power strips are best avoided when charging.", "source": "lafd" }
+      ],
+      "steps": [
+        { "text": "Check the cable, adapter and socket. Try a wall socket directly, not an extension lead or power strip.", "source": "lafd" },
+        { "text": "Charge at room temperature, away from direct sunlight and heat, on a hard surface that can't burn. Not on a bed or sofa.", "source": "lafd" },
+        { "text": "If it is hot, swollen, leaking or smells, stop and use the swollen option instead.", "advice": true },
+        { "text": "If it still won't charge with the right parts, ask the maker or a repair shop.", "advice": true }
+      ]
+    },
+    {
+      "id": "swollen",
+      "label": "Swollen, hot, leaking or smells",
+      "safety": [
+        { "text": "Stop using it now. The fire department says to stop using a device at once if you notice swelling, a smell, leaks, discolouration or unusual noises.", "source": "lafd" },
+        { "text": "Don't charge it or switch it on.", "advice": true },
+        { "text": "Swelling shows the battery is damaged and is a potential fire hazard.", "source": "epa" },
+        { "text": "Move it away from anything that can burn, if it is safe to do so.", "source": "lafd" },
+        { "text": "The Los Angeles Fire Department says to call 911 if you notice swelling, a smell, leaks, discolouration or unusual noises.", "source": "lafd" },
+        { "text": "Outside the US, call your fire service for advice. If it is hot, smoking or hissing, get away from it and call your emergency number at once.", "advice": true },
+        { "text": "Don't puncture, crush or take the battery apart.", "source": "lafd" },
+        { "text": "Don't put it in household rubbish or recycling.", "source": "epa" }
+      ],
+      "explanation": [],
+      "steps": [
+        { "text": "Keep it somewhere safe and away from anything that can burn. EPA suggests a container of sand or cat litter while you arrange disposal.", "source": "epa" },
+        { "text": "Ask the maker, the shop where you bought it, or your state or local household hazardous waste programme how to dispose of it.", "source": "epa" },
+        { "text": "Before you hand it over, cover the battery's metal contacts with electrical tape, or put it in its own plastic bag. Only do this if you can reach them without opening anything.", "source": "epa" },
+        { "text": "A battery goes to a separate recycling point or household hazardous waste collection point. Ask them how to carry it before you go.", "source": "epa" }
+      ]
+    }
+  ],
+  "overnight": {
+    "steps": [
+      { "text": "Charge the handheld to full, then unplug it. Write down the percentage.", "advice": true },
+      { "text": "Night one: turn it fully off, not to sleep. Keep it at room temperature, away from direct sunlight. Write down the percentage in the morning.", "advice": true },
+      { "text": "Night two: start from a similar level, put it to sleep instead, and do the same.", "advice": true },
+      { "text": "Repeat over several nights, alternating off and sleep if you can, and keep the room at a similar temperature.", "advice": true },
+      { "text": "Don't run the test while the handheld is charging.", "advice": true }
+    ]
+  },
+  "systemTools": [
+    {
+      "name": "BatteryPlus Mode Switcher",
+      "where": "dArkOSen, only where BatteryPlus is installed",
+      "claim": { "text": "Switches battery reporting between voltage-based and PMIC-based. It changes how the percentage is worked out. It is not a calibration tool.", "source": "dArkOSen-utilities" }
+    },
+    {
+      "name": "BatteryPlus settings",
+      "where": "dArkOSen, in Advanced Settings",
+      "claim": { "text": "Can turn Wi-Fi off when the connection cannot be restored within the timeout, which helps save battery.", "source": "dArkOSen-emulationstation" }
+    }
+  ],
+  "related": [
+    { "text": "This helper does not change the low-battery warning level.", "advice": true }
+  ]
+}
