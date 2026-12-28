@@ -202,6 +202,21 @@ d('per-console settings (boot script, fake root)', () => {
     boot('before')
     expect(read(RA)).toBe('rewind_enable = "true"\n')
     expect(notes()).toMatch(/Rewind is on for every system in retroarch/)
+    expect(notes()).toMatch(/Turn Rewind off for all systems to keep it to older consoles/)
+  })
+
+  it('a PlayStation game after setup has rewind off: no override is written for its core, in either folder', () => {
+    settingsConf(['set.rewind_cores=true'])
+    boot('before')
+    // The older consoles do get their own file, so the setting really was applied.
+    expect(read(SNES)).toContain('rewind_enable = "true"')
+    for (const tag of ['retroarch', 'retroarch32']) {
+      expect(existsSync(join(fs, `home/ark/.config/${tag}/config/PCSX-ReARMed/PCSX-ReARMed.cfg`))).toBe(false)
+      expect(existsSync(join(fs, `home/ark/.config/${tag}/config/PCSX-ReARMed`))).toBe(false)
+    }
+    // Global rewind stays off, so a PlayStation game starts without rewind.
+    expect(read(RA)).toBe(ORIGINAL)
+    expect(read(RA32)).toBe(ORIGINAL)
   })
 
   it('a file that is a link is never written', () => {

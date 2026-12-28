@@ -219,3 +219,10 @@
 .find-game { display: grid; gap: 0.5rem; margin: 0 0 1rem; }
 .find-game h3 { margin: 0; font-size: 14px; }
 .find-game-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.25rem; }
+.clock-ask { margin: 24px 0; padding: 16px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.clock-ask h2 { margin: 0 0 8px; }
+.clock-ask p { margin: 0 0 12px; }
+.clock-ask-buttons { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.clock-routes { margin: 16px 0; }
+.clock-routes ul { margin: 8px 0 0; padding-left: 20px; }
+.clock-routes li { margin-bottom: 8px; }

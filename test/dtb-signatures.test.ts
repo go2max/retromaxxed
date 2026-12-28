@@ -158,6 +158,17 @@ describe('screen file lines on a card', () => {
     expect(lines).toEqual([{ name: 'rk3326-r35s-linux.dtb', status: 'unknown' }])
   })
 
+  it('says unknown, with no board or screen, for a start-up file one byte away from a listed one', async () => {
+    // The list holds the card's own file with one name byte changed. A nearest-match lookup would name its board.
+    const sample = Buffer.from(await readFileBytes(card))
+    const near = Buffer.from(sample)
+    near[near.length - 2] = near[near.length - 2]! ^ 0x01
+    expect(inspect(near, 'near')).not.toBeNull()
+    const table = readSignatureDb(db([fakeEntry({ sha256: sha(near), board: 'Made-up board', screen: 'Made-up screen' })]))
+    const lines = await screenFileStatuses(card, table)
+    expect(lines).toEqual([{ name: 'rk3326-r35s-linux.dtb', status: 'unknown' }])
+  })
+
   it('names the board and screen when the list knows the file', async () => {
     const sample = await readFileBytes(card)
     const table = readSignatureDb(db([fakeEntry({ sha256: sha(sample), board: 'Made-up board', screen: 'Made-up screen' })]))

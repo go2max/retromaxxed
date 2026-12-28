@@ -84,6 +84,8 @@ describe('saveRefusal', () => {
 
 describe('putting a save back', () => {
   it('replaces a save with an older version, keeps the one it replaced twice, and undo restores it exactly', async () => {
+    await put(fx.games, 'gba/Metroid.gba', 'rom')
+    await put(fx.games, 'gba/Metroid.srm', 'metroid untouched')
     await keepVault()
     await writeFile(zelda(), 'version TWO')
     await keepVault()
@@ -97,6 +99,9 @@ describe('putting a save back', () => {
     const restored = await applyRestore(fx.drive, fx.vault, preview!.planId)
     expect(part(restored).status).toBe('done')
     expect(await readFile(zelda(), 'utf8')).toBe('version ONE')
+    // Only the chosen game's save changed: the other game's save is the same as before.
+    expect(await readFile(join(fx.games, 'gba', 'Metroid.srm'), 'utf8')).toBe('metroid untouched')
+    expect(preview!.items.map((i) => i.files.map((f) => f.path)).flat()).toEqual(['Zelda.srm'])
 
     // The replaced save is kept on the card (saves-before) and in the vault.
     const before = join(fx.games, '.rk3326-studio', 'saves-before')
