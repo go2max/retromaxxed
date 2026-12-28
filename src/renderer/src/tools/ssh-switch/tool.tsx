@@ -83,7 +83,6 @@ function SshSwitch({ driveId, run }: ToolScreenProps) {
   return (
     <div className="ssh-switch">
       <h2>Let this computer connect (SSH)</h2>
-      <p className="ssh-line">Lets this computer reach the handheld over SSH, with a key, so you can use a terminal on the handheld.</p>
 
       <section className="ssh-block" aria-label="State">
         <p role="status">{stateWords(view)}</p>

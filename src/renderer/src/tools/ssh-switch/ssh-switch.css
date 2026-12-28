@@ -13,3 +13,6 @@
 .ssh-tick { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
 .ssh-message { border-left: 3px solid currentColor; padding-left: 8px; }
 .ssh-switch .small { font-size: 0.9rem; }
+.ssh-ask { margin-top: 14px; display: grid; gap: 6px; }
+.ssh-confirm ul { margin: 0 0 10px; padding-left: 20px; display: grid; gap: 6px; }
+.ssh-confirm { display: grid; gap: 4px; }
