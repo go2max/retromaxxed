@@ -56,6 +56,10 @@ const UNDO_WORDS: Record<Extract<UndoOutcome, { status: 'failed' }>['reason'], s
   'read-only': WRITE_PROTECTED,
   'card-removed': REMOVED_TEXT,
   'no-room': 'The card is full, so nothing was put back.',
+  freed: 'These files were deleted to free space, so they can\'t be put back.',
+  freeing: 'Freeing this space stopped part way, so it can\'t be put back.',
+  'not-confirmed': 'Nothing was put back.',
+  'not-freeable': 'Nothing was put back.',
   other: FAILED_CHANGE_TEXT
 }
 

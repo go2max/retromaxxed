@@ -11,6 +11,11 @@ export interface HandheldSettings {
   screensaver: boolean
   /** Record games that start and drop back to the menu. */
   recordGames: boolean
+  /**
+   * Set the handheld's clock from this card at each start, to the computer's time at the last save. Only ever forward,
+   * and only an estimate: the handheld cannot know how long it was off. Off by default.
+   */
+  setClock: boolean
 }
 
 export interface HandheldStatus {

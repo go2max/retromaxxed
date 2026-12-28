@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { matchSectionShortcut, shortcutLines } from '../../core/shortcuts'
 import type { CardLayout, CardReport, ChangeCheck, DtbFile, DtbProblem, Partition, ScreenResult } from '../../core/types'
 import { BackupTab } from './Backup'
 import { GamesTab } from './Games'
@@ -121,7 +122,7 @@ function ReportDeviceButton() {
 function Storage({ partitions }: { partitions: Partition[] }) {
   return (
     <section className="section">
-      <h3>Storage</h3>
+      <h2>Storage</h2>
       {partitions.length === 0 ? (
         <>
           <p className="muted">This computer can't open any part of this card.</p>
@@ -163,7 +164,7 @@ function Handheld({ report }: { report: CardReport }) {
   const named = found && ['certain', 'most-likely', 'cant-tell'].includes(found.status) ? found : null
   return (
     <section className="section">
-      <h3>Handheld</h3>
+      <h2>Handheld</h2>
       <ul className="rows">
         <Row label="Screen" value={screenValue(screen)} />
         <Row label="Used in" value={modelsValue(screen.models)} />
@@ -445,7 +446,7 @@ function HardwareFiles({ report }: { report: CardReport }) {
       )}
       {shown.otherFiles.length > 0 && (
         <section className="hw-other" aria-label="Other files on the start-up partition">
-          <h3>Other files on BOOT</h3>
+          <h2>Other files on BOOT</h2>
           <p className="muted small">Listed so you can see them. They are not read.</p>
           <div className="hw-list" role="region" aria-label="Other start-up files" tabIndex={0}>
             <ul className="rows">
@@ -499,11 +500,35 @@ export function Report({
   kind?: KindProps
 }) {
   const [tab, setTab] = useState<TabId>('overview')
+  // Tool screens ask for a tab by name (for example the Backup button in Card health history). No tool gets a path.
+  useEffect(() => {
+    const open = (event: Event) => {
+      const id = (event as CustomEvent<unknown>).detail
+      if (id === 'backup' || id === 'overview' || id === 'saves' || id === 'games') setTab(id)
+    }
+    window.addEventListener('studio:open-tab', open)
+    return () => window.removeEventListener('studio:open-tab', open)
+  }, [])
   const [boxNoteHidden, setBoxNoteHidden] = useState(readBoxNoteHidden)
   // Each card and each tab starts at the top of the page.
   useEffect(() => {
     window.scrollTo(0, 0)
   }, [tab, report.driveId])
+  // Ctrl+1 to Ctrl+4 (Cmd on Mac) jump to a section. Not while typing in a field.
+  useEffect(() => {
+    const isMac = navigator.platform.toLowerCase().includes('mac')
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      const target = event.target instanceof HTMLElement ? event.target : null
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
+      const id = matchSectionShortcut(event, isMac)
+      if (!id) return
+      event.preventDefault()
+      setTab(id)
+      document.getElementById(`tab-${id}`)?.focus()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   // Held here, not in the tab, so a backup keeps going and its result stays when the tab changes.
   const backup = useBackup(report.driveId)
   // Backup checks are kept here for the same reason.
@@ -615,6 +640,15 @@ export function Report({
         </p>
       ))}
 
+      <details className="shortcuts">
+        <summary>Keyboard shortcuts</summary>
+        <ul>
+          {shortcutLines(navigator.platform.toLowerCase().includes('mac')).map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      </details>
+
       <Tabs
         value={tab}
         onChange={setTab}
@@ -634,7 +668,7 @@ export function Report({
           ),
           saves: <SavesTab driveId={report.driveId} saves={saves} onOpenHistory={() => setTab('history')} />,
           backup: <BackupTab driveId={report.driveId} view={backup} busy={changes.applying || changes.undoing !== null} checks={checks} />,
-          handheld: <HandheldTab view={handheld} driveId={report.driveId} />,
+          handheld: <HandheldTab view={handheld} driveId={report.driveId} onOpenBackup={showBackup} />,
           play: <PlayTab view={play} onGoTo={() => setTab('handheld')} />,
           history: <HistoryTab changes={changes} repairs={repairs} />,
           logs: <LogsTab view={logs} onGoTo={(tab) => setTab(tab)} />,

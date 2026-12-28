@@ -159,6 +159,16 @@ function chosenShots(context: ToolContext, args: unknown, exactly?: number): Sho
   return [...seen].map((id) => shots[id]!)
 }
 
+/**
+ * One screenshot from the last scan, for making it a game's picture (screenshot-art). Only a number from the window is taken.
+ * The shot is only read by the caller; it is never moved or changed here.
+ */
+export function shotForArt(driveId: string, id: number): Shot | null {
+  const shots = lastScan.get(driveId)
+  if (!shots || !Number.isSafeInteger(id) || id < 0 || id >= shots.length) return null
+  return shots[id] ?? null
+}
+
 /** A screenshot as a data address, or null when it can't be shown. Read from the card here, never sent as a path. */
 async function dataAddress(context: ToolContext, path: string, maxBytes: number): Promise<string | null> {
   const bytes = await readShotBytes(context.drive, path, maxBytes)

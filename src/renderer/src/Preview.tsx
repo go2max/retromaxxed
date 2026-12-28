@@ -11,6 +11,10 @@ const FAILURES: Record<ChangeFailure, string> = {
   'read-only': 'This card is write-protected, so nothing was moved. Check for a small lock switch on the card adapter.',
   'card-removed': 'The card was unplugged. Plug it back in, then check History.',
   'no-room': 'The card doesn\'t have enough free room for this, so nothing was changed. Free some space and try again.',
+  'not-confirmed': 'Nothing was moved.',
+  'not-freeable': 'Nothing was moved.',
+  freed: 'Nothing was moved.',
+  freeing: 'Nothing was moved.',
   other: 'Something went wrong. Nothing was moved.'
 }
 

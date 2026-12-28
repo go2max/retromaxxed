@@ -25,3 +25,6 @@ Thumbs.db
 node_modules/
 out/
 dist/
+
+# The built guide site (npm run guide)
+_site/

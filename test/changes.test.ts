@@ -677,7 +677,8 @@ describe('plain files set aside by path', () => {
       created: expect.any(String),
       files: 2,
       bytes: 'old picture'.length + 'old video'.length,
-      state: 'done'
+      state: 'done',
+      freeable: true
     })
     expect(record).not.toHaveProperty('removes')
 
@@ -815,7 +816,8 @@ describe('small text files added', () => {
         files: 2,
         bytes: Buffer.byteLength('Hello\n') + Buffer.byteLength('# List\n'),
         state: 'done',
-        removes: true
+        removes: true,
+        freeable: false
       }
     ])
 

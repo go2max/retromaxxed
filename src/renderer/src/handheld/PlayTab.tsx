@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Badge, GameStats, PlayReport } from '../../../preload/handheld-api'
 import { daySeconds, durationWords, plural } from './text'
+import { mostStarted, recentlyStarted, unreadableSentences, whyNoCounts, type MenuRow, type MenuStats } from '../../../core/menu-counts'
 import type { PlayState } from './usePlay'
 import './handheld.css'
 
@@ -130,12 +131,130 @@ function Results({ report, suggestion, noSuggestion, suggesting, anotherOne }: {
   )
 }
 
+const COUNTS_NOTE = "Counted by the handheld's menu: how often a game was started, not how long."
+
+function CountList({ rows, label, value }: { rows: MenuRow[]; label: string; value: (row: MenuRow) => string }) {
+  return (
+    <section className="section" aria-label={label}>
+      <h3>{label}</h3>
+      {rows.length === 0 ? (
+        <p className="muted">Nothing yet.</p>
+      ) : (
+        <ol className="rows board">
+          {rows.map((row, i) => (
+            <li key={`${row.card}-${row.folder}-${row.fileName}-${i}`}>
+              <span className="row-name">{row.title}</span> <span className="muted small">{row.console}</span>
+              <span className="figure">{value(row)}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  )
+}
+
+/** The menu's own counts. Its own block, never added to the play times above. */
+function MenuCounts({ menu, status, saveMenu }: { menu: MenuStats | null; status: PlayState['menuStatus']; saveMenu: PlayState['saveMenu'] }) {
+  const [consoleFolder, setConsoleFolder] = useState('')
+  const [note, setNote] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  if (status === 'loading') return <section className="section"><p className="muted">Reading the menu's counts…</p></section>
+  if (status === 'error' || menu === null) {
+    return <section className="section"><p className="callout">Couldn't read the menu's counts from this card. Nothing was changed.</p></section>
+  }
+
+  const filter = consoleFolder || null
+  const consoles = [...new Map(menu.rows.map((r) => [r.folder, r.console] as const)).entries()]
+    .map(([folder, name]) => ({ folder, name }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+  const most = mostStarted(menu, filter)
+  const recent = recentlyStarted(menu, filter)
+  const reasons = whyNoCounts(menu)
+  const warnings = [...unreadableSentences(menu), ...ignoredSentences(menu)]
+
+  return (
+    <section className="section" aria-labelledby="menu-counts">
+      <h2 id="menu-counts">Started on the menu</h2>
+      <p className="muted small">{COUNTS_NOTE} These are kept apart from the play times below, and are never added to them.</p>
+      {menu.twoCards && <p className="muted small">Games on both games cards are included.</p>}
+      {warnings.length > 0 && (
+        <div className="callout problem" role="status">
+          <ul className="small">
+            {warnings.map((w, i) => (
+              <li key={i}>{w}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {reasons.length > 0 ? (
+        <p>{reasons[0]}</p>
+      ) : (
+        <>
+          <div className="section">
+            <label>
+              Console{' '}
+              <select value={consoleFolder} onChange={(e) => setConsoleFolder(e.target.value)}>
+                <option value="">All consoles</option>
+                {consoles.map((c) => (
+                  <option key={c.folder} value={c.folder}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <CountList rows={most} label="Most started" value={(r) => `${r.starts.toLocaleString()} ${r.starts === 1 ? 'time' : 'times'}`} />
+          <CountList rows={recent} label="Recently started" value={(r) => daySeconds(r.lastStarted)} />
+          <div className="inline-actions">
+            <button
+              type="button"
+              className="outline"
+              disabled={saving}
+              onClick={async () => {
+                setSaving(true)
+                setNote(null)
+                try {
+                  setNote(await saveMenu())
+                } finally {
+                  setSaving(false)
+                }
+              }}
+            >
+              Save the counts as a spreadsheet (CSV)
+            </button>
+          </div>
+          {note && <p role="status" className="small">{note}</p>}
+        </>
+      )}
+    </section>
+  )
+}
+
+function ignoredSentences(menu: MenuStats): string[] {
+  const i = menu.ignored
+  const out: string[] = []
+  if (i.futureDates > 0) out.push(`${plural(i.futureDates, 'start date')} in the future ${i.futureDates === 1 ? 'was' : 'were'} left out.`)
+  if (i.wrongDates > 0) out.push(`${plural(i.wrongDates, 'start date')} that didn't look right ${i.wrongDates === 1 ? 'was' : 'were'} left out.`)
+  if (i.damagedCounts > 0) out.push(`${plural(i.damagedCounts, 'damaged count')} ${i.damagedCounts === 1 ? 'was' : 'were'} left out.`)
+  if (i.duplicates > 0) out.push(`${plural(i.duplicates, 'repeated entry', 'repeated entries')} ${i.duplicates === 1 ? 'was' : 'were'} counted once.`)
+  return out
+}
+
 export function PlayTab({ view, onGoTo }: { view: PlayState; onGoTo: () => void }) {
   const { ensureLoaded } = view
   useEffect(() => {
     ensureLoaded()
   }, [ensureLoaded])
+  return (
+    <>
+      <MenuCounts menu={view.menu} status={view.menuStatus} saveMenu={view.saveMenu} />
+      <PlayRecorded view={view} onGoTo={onGoTo} />
+    </>
+  )
+}
 
+function PlayRecorded({ view, onGoTo }: { view: PlayState; onGoTo: () => void }) {
   if (view.status === 'loading') return <p className="muted">Reading play times…</p>
   if (view.status === 'error' || view.report === null) return <p className="callout">Couldn't read play times from this card. Nothing was changed.</p>
 
