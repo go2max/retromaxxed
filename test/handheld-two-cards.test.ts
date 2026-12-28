@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildHelper, installHelper } from '../src/core/handheld'
@@ -99,10 +99,10 @@ function env(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   }
 }
 
-function runApp(answers: string[]) {
+function runApp(answers: string[], extra: Record<string, string> = {}) {
   writeFileSync(join(base, 'answers'), answers.join('\n') + (answers.length ? '\n' : ''))
   writeFileSync(join(base, 'dialog.log'), '')
-  const r = spawnSync('bash', [join(fs, 'roms/tools/RK3326 Studio.sh')], { env: env(), encoding: 'utf8', timeout: 60000 })
+  const r = spawnSync('bash', [join(fs, 'roms/tools/RK3326 Studio.sh')], { env: env(extra), encoding: 'utf8', timeout: 60000 })
   return { status: r.status, out: r.stdout + r.stderr, log: readFileSync(join(base, 'dialog.log'), 'utf8') }
 }
 
@@ -127,6 +127,18 @@ function lines(rel: string): Record<string, unknown>[] {
   if (!existsSync(path)) return []
   return readFileSync(path, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>)
 }
+
+function sha(text: string): string {
+  return createHash('sha256').update(text).digest('hex')
+}
+
+/** A mount-point stand-in: not mounted when listed in FAKE_NOTMOUNTED; hangs for a path in FAKE_HANG. */
+const MOUNT_STAND_IN = `#!/bin/bash
+p="\${2:-}"
+if [ -n "\${FAKE_HANG:-}" ] && [ "\$p" = "\$FAKE_HANG" ]; then sleep 30; fi
+if [ -n "\${FAKE_NOTMOUNTED:-}" ] && grep -qxF -- "\$p" "\$FAKE_NOTMOUNTED"; then exit 1; fi
+exit 0
+`
 
 function gamelist(games: { path: string; name: string; count?: number; last?: string }[]): string {
   const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
@@ -376,6 +388,155 @@ describe.skipIf(!linux)('a games card besides Tools (pretend folders)', () => {
     expect(existsSync(join(fs, 'roms/tools/RK3326 Studio.sh'))).toBe(false)
     expect(lines('roms/rk3326-studio/plays.jsonl')).toEqual([expect.objectContaining({ root: 'roms2' })])
   })
+
+  // ---- Copies of the lists that are cleared: one per card, never over an earlier copy ----
+
+  it('two cards with the same console keep both originals as dated copies, each under its own name', () => {
+    put('roms/snes/gamelist.xml', gamelist([{ path: 'Home.sfc', name: 'Home', count: 2, last: '20250101T100000' }]))
+    put('roms2/snes/gamelist.xml', gamelist([{ path: 'Second.sfc', name: 'Second', count: 5, last: '20250101T100000' }]))
+    const homeOriginal = sha(read('roms/snes/gamelist.xml'))
+    const secondOriginal = sha(read('roms2/snes/gamelist.xml'))
+    writeFileSync(join(fs, 'roms/rk3326-studio/last-played-request'), 'clear\n')
+    expect(bashFile(boot(), ['before']).status).toBe(0)
+    const dir = join(fs, 'roms/.rk3326-studio/last-played')
+    const names = readdirSync(dir)
+    expect(names.filter((n) => n.startsWith('snes.'))).toHaveLength(1)
+    expect(names.filter((n) => n.startsWith('roms2-snes.'))).toHaveLength(1)
+    const hashes = names.map((n) => sha(readFileSync(join(dir, n), 'utf8')))
+    expect(hashes).toContain(homeOriginal)
+    expect(hashes).toContain(secondOriginal)
+  })
+
+  it('the same second, twice: a copy is never written over an earlier one', () => {
+    for (let round = 1; round <= 2; round++) {
+      put('roms/snes/gamelist.xml', gamelist([{ path: 'Home.sfc', name: 'Home', count: round, last: '20250101T100000' }]))
+      put('roms2/snes/gamelist.xml', gamelist([{ path: 'Second.sfc', name: 'Second', count: 10 + round, last: '20250101T100000' }]))
+      writeFileSync(join(fs, 'roms/rk3326-studio/last-played-request'), 'clear\n')
+      expect(bashFile(boot(), ['before']).status).toBe(0)
+    }
+    const dir = join(fs, 'roms/.rk3326-studio/last-played')
+    const names = readdirSync(dir)
+    expect(names.filter((n) => n.startsWith('snes.'))).toHaveLength(2)
+    expect(names.filter((n) => n.startsWith('roms2-snes.'))).toHaveLength(2)
+  })
+
+  it('four clears keep three copies per console per card, the newest three', () => {
+    for (let round = 1; round <= 4; round++) {
+      put('roms/snes/gamelist.xml', gamelist([{ path: 'Home.sfc', name: 'Home', count: round, last: '20250101T100000' }]))
+      put('roms2/snes/gamelist.xml', gamelist([{ path: 'Second.sfc', name: 'Second', count: 10 + round, last: '20250101T100000' }]))
+      writeFileSync(join(fs, 'roms/rk3326-studio/last-played-request'), 'clear\n')
+      expect(bashFile(boot(), ['before']).status).toBe(0)
+    }
+    const names = readdirSync(join(fs, 'roms/.rk3326-studio/last-played'))
+    expect(names.filter((n) => n.startsWith('snes.'))).toHaveLength(3)
+    expect(names.filter((n) => n.startsWith('roms2-snes.'))).toHaveLength(3)
+  })
+
+  // ---- The second card may still be coming up when the clear runs ----
+
+  const fstabWithSecond = '/dev/mmcblk1p1 /roms2 exfat nofail,x-systemd.device-timeout=5 0 0\n'
+  const sleepShim = () => {
+    const real = spawnSync('bash', ['-c', 'command -v sleep'], { encoding: 'utf8' }).stdout.trim()
+    writeFileSync(join(bin, 'sleep'), `#!/bin/bash\necho "sleep $*" >> "$FAKE_LOG"\nexec "${real}" "$@"\n`)
+    chmodSync(join(bin, 'sleep'), 0o755)
+  }
+
+  it('a second card that mounts a moment later is cleared, with no note', async () => {
+    put('etc/fstab', fstabWithSecond)
+    rmSync(join(fs, 'roms2/snes'), { recursive: true, force: true })
+    put('home-list.xml', gamelist([{ path: 'Second.sfc', name: 'Second', count: 4, last: '20250101T100000' }]))
+    put('roms/snes/gamelist.xml', gamelist([{ path: 'Home.sfc', name: 'Home', count: 2, last: '20250101T100000' }]))
+    writeFileSync(join(fs, 'roms/rk3326-studio/last-played-request'), 'clear\n')
+    const src = join(fs, 'home-list.xml')
+    const late = spawn('sh', ['-c', `sleep 1 && mkdir -p "$1/roms2/snes" && cp "$2" "$1/roms2/snes/gamelist.xml"`, 'sh', fs, src], { stdio: 'ignore', detached: true })
+    late.unref()
+    expect(bashFile(boot(), ['before']).status).toBe(0)
+    expect(read('roms/snes/gamelist.xml')).not.toContain('<playcount>')
+    await new Promise((r) => setTimeout(r, 1500))
+    expect(read('roms2/snes/gamelist.xml')).not.toContain('<playcount>')
+    expect(existsSync(join(fs, 'roms/rk3326-studio/handheld-changes.txt'))
+      ? read('roms/rk3326-studio/handheld-changes.txt') : '').not.toContain('not in')
+  }, 30000)
+
+  it('a second card that never mounts: the clear goes on with what is there, and the change log says so', () => {
+    put('etc/fstab', fstabWithSecond)
+    rmSync(join(fs, 'roms2/snes'), { recursive: true, force: true })
+    put('roms/snes/gamelist.xml', gamelist([{ path: 'Home.sfc', name: 'Home', count: 2, last: '20250101T100000' }]))
+    writeFileSync(join(fs, 'roms/rk3326-studio/last-played-request'), 'clear\n')
+    expect(bashFile(boot(), ['before']).status).toBe(0)
+    expect(read('roms/snes/gamelist.xml')).not.toContain('<playcount>')
+    expect(read('roms/rk3326-studio/handheld-changes.txt')).toContain('the games card was not in, so its lists were not changed')
+  }, 30000)
+
+  it('no clear was asked for: there is no wait at all, even with a second card that is not there', () => {
+    sleepShim()
+    put('etc/fstab', fstabWithSecond)
+    rmSync(join(fs, 'roms2/snes'), { recursive: true, force: true })
+    expect(bashFile(boot(), ['before']).status).toBe(0)
+    expect(readFileSync(join(base, 'log'), 'utf8')).not.toContain('sleep')
+    // The same card, with a clear asked for: the wait runs (the sleep shim records it).
+    writeFileSync(join(fs, 'roms/rk3326-studio/last-played-request'), 'clear\n')
+    expect(bashFile(boot(), ['before']).status).toBe(0)
+    expect(readFileSync(join(base, 'log'), 'utf8')).toContain('sleep 0.5')
+  }, 30000)
+
+  // ---- The mount check: a folder that is not a mount point is not a games card, and cannot hang the start ----
+
+  it('a folder with consoles that is not mounted is no games card: nothing is read from it or written to it', () => {
+    put('mount-stand-in', MOUNT_STAND_IN)
+    chmodSync(join(fs, 'mount-stand-in'), 0o755)
+    put('not-mounted.txt', join(fs, 'roms2') + '\n')
+    const standIn = join(fs, 'mount-stand-in')
+    const extra = { RK3326_STUDIO_TEST_MOUNTPOINT: standIn, FAKE_NOTMOUNTED: join(fs, 'not-mounted.txt') }
+    put('roms2/snes/gamelist.xml', gamelist([{ path: 'Second.sfc', name: 'Second', count: 5, last: '20250101T100000' }]))
+    const before = listing('roms2')
+    writeFileSync(join(fs, 'roms/rk3326-studio/last-played-request'), 'clear\n')
+    expect(bashFile(boot(), ['before'], extra).status).toBe(0)
+    expect(listing('roms2')).toBe(before)
+    const status = runApp(['menu:Status', 'ok', 'cancel'], extra)
+    expect(status.log).toContain('Games: this card only')
+    const list = runApp(['menu:Clean up Last Played', 'ok', 'cancel'], extra)
+    expect(list.log).not.toContain('Second')
+  })
+
+  it('a mount check that never answers does not hang the start or the app', () => {
+    put('mount-stand-in', MOUNT_STAND_IN)
+    chmodSync(join(fs, 'mount-stand-in'), 0o755)
+    put('roms2/snes/gamelist.xml', gamelist([{ path: 'Second.sfc', name: 'Second' }]))
+    const started = Date.now()
+    const extra = { RK3326_STUDIO_TEST_MOUNTPOINT: join(fs, 'mount-stand-in'), FAKE_HANG: join(fs, 'roms2') }
+    const status = runApp(['menu:Status', 'ok', 'cancel'], extra)
+    expect(status.status).toBe(0)
+    expect(status.log).toContain('Games: this card only')
+    expect(Date.now() - started).toBeLessThan(20000)
+  })
+
+  // ---- The leaderboard opens only the lists of consoles that appear in the fold ----
+
+  it('a console nobody played is not opened by the leaderboard', () => {
+    put('roms/snes/Long.sfc', 'rom')
+    put('roms/rk3326-studio/plays.jsonl', '{"v":1,"game":"snes/Long.sfc","t":1798413981,"s":90}\n')
+    const fifo = join(fs, 'roms/gb/gamelist.xml')
+    mkdirSync(join(fs, 'roms/gb'), { recursive: true })
+    spawnSync('mkfifo', [fifo])
+    // A writer that announces itself only when a reader opens the list: it blocks until one does.
+    const marker = join(base, 'opened-marker')
+    spawn('sh', ['-c', 'exec 3>"$1"; echo opened > "$2"; exec 3>&-', 'sh', fifo, marker], { stdio: 'ignore', detached: true }).unref()
+    const r = runApp(['menu:Leaderboard', 'ok', 'cancel'])
+    expect(r.log).toContain('snes/Long.sfc')
+    expect(existsSync(marker)).toBe(false)
+  })
+
+  it('the leaderboard reads a console with ten thousand games when it was played, and shows its title', () => {
+    const many: { path: string; name: string }[] = []
+    for (let i = 0; i < 10000; i++) many.push({ path: `G${i}.nes`, name: `Game ${i}` })
+    put('roms/nes/gamelist.xml', gamelist(many))
+    put('roms/snes/Home.sfc', 'rom')
+    put('roms/snes/gamelist.xml', gamelist([{ path: 'Home.sfc', name: 'Home Title' }]))
+    playGame(join(fs, 'roms/snes/Home.sfc'), 60)
+    const r = runApp(['menu:Leaderboard', 'ok', 'cancel'])
+    expect(r.log).toContain('Home Title')
+  }, 60000)
 
   it('every script of the install parses in bash (the bundled files as installed)', () => {
     for (const file of [boot(), hookStart(), hookEnd(), join(fs, 'roms/tools/RK3326 Studio.sh')]) {

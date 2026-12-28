@@ -8,7 +8,7 @@ import type { Badge, GameStats, GamesRoot, HandheldOutcome, PlayReport, PlaySess
 import { readLibrary } from './library'
 import { stripExtension } from './listing'
 import { checkDrive } from './safety'
-import { gamesPartitions } from './scan'
+import { gamesPartitions, otherGamesRoots } from './scan'
 import type { Drive, Game } from './types'
 
 /*
@@ -382,12 +382,15 @@ export async function readPlays(drive: Drive, now: number = nowSeconds()): Promi
   const labels = labelsOf(drive)
   let skipped = 0
   let outcomesSkipped = 0
+  let otherCardRecords = 0
   for (const partition of partitions) {
     const prefix = labels.length > 0 ? `${partition.label}/` : ''
-    // A record with a root is in the home folder's records about a game on the other games folder: its label is the
-    // other partition's. With one partition or more than two, the id has no label (as with one games partition).
-    const other = partitions.length === 2 ? partitions.find((p) => p !== partition) : undefined
-    const prefixFor = (root: GamesRoot | undefined): string => (root === undefined ? prefix : other ? `${other.label}/` : '')
+    // A record with a root is about a game on the other games folder: its label is the other partition's. With one
+    // partition, there is no other partition here, so the record is counted and not matched to a file.
+    const other = otherGamesRoots(partitions).has(partition.mountPath!)
+      ? partitions.find((p) => p !== partition)
+      : undefined
+    const prefixFor = (root: GamesRoot | undefined): string | null => (root === undefined ? prefix : other ? `${other.label}/` : null)
     try {
       const folder = join(partition.mountPath!, PLAYS_FOLDER)
       const info = await lstatOrNull(folder)
@@ -403,21 +406,33 @@ export async function readPlays(drive: Drive, now: number = nowSeconds()): Promi
         const parsed = parsePlaysText(plays.text, 'sessions', now)
         skipped += parsed.skipped
         if (parsed.truncated) notes.push(`${PLAYS_FILE} is longer than this app reads, so only its first part was used.`)
-        for (const s of parsed.sessions) read.sessions.push({ ...s, game: prefixFor(s.root) + s.game })
+        for (const s of parsed.sessions) {
+          const p = prefixFor(s.root)
+          if (p === null) otherCardRecords++
+          else read.sessions.push({ ...s, game: p + s.game })
+        }
       }
       const totals = await readPlain(join(folder, TOTALS_FILE), MAX_PLAYS_BYTES)
       if (totals.kind === 'bad') notes.push(`${TOTALS_FILE} on the card couldn't be read, so it was skipped.`)
       if (totals.kind === 'ok') {
         const parsed = parsePlaysText(totals.text, 'totals', now)
         skipped += parsed.skipped
-        for (const t of parsed.totals) read.totals.push({ ...t, game: prefixFor(t.root) + t.game })
+        for (const t of parsed.totals) {
+          const p = prefixFor(t.root)
+          if (p === null) otherCardRecords++
+          else read.totals.push({ ...t, game: p + t.game })
+        }
       }
       const games = await readPlain(join(folder, GAMES_FILE), MAX_PLAYS_BYTES)
       if (games.kind === 'bad') notes.push(`${GAMES_FILE} on the card couldn't be read, so it was skipped.`)
       if (games.kind === 'ok') {
         const parsed = parseGamesText(games.text, now)
         outcomesSkipped += parsed.skipped
-        for (const o of parsed.outcomes) read.outcomes.push({ ...o, game: prefixFor(o.root) + o.game })
+        for (const o of parsed.outcomes) {
+          const p = prefixFor(o.root)
+          if (p === null) otherCardRecords++
+          else read.outcomes.push({ ...o, game: p + o.game })
+        }
       }
     } catch {
       notes.push(`The ${PLAYS_FOLDER} folder couldn't be read on one games partition.`)
@@ -425,6 +440,9 @@ export async function readPlays(drive: Drive, now: number = nowSeconds()): Promi
   }
   if (skipped > 0) notes.push(`${plural(skipped, 'play line')} skipped: damaged, or outside the range this app accepts.`)
   if (outcomesSkipped > 0) notes.push(`${plural(outcomesSkipped, 'start-up line')} skipped: damaged.`)
+  if (otherCardRecords > 0) {
+    notes.push(`${plural(otherCardRecords, 'play record')} for games on your other games card, which isn't in this computer, not shown.`)
+  }
   return read
 }
 

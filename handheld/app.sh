@@ -80,10 +80,22 @@ has_console_folder() {
   return 1
 }
 
+# Whether a folder is a mount point. Checked with mountpoint where it is there; a test root can name a stand-in with
+# RK3326_STUDIO_TEST_MOUNTPOINT, honoured only when FS is set. No answer within 2 seconds means not mounted.
+mount_check() { # folder
+  local p="$1" cmd="mountpoint"
+  if [ -n "$FS" ]; then
+    cmd="${RK3326_STUDIO_TEST_MOUNTPOINT:-}"
+    [ -n "$cmd" ] || return 0
+  fi
+  command -v "$cmd" >/dev/null 2>&1 || return 0
+  if command -v timeout >/dev/null 2>&1; then timeout 2 "$cmd" -q "$p"; else "$cmd" -q "$p"; fi
+}
+
 games_card_ok() { # folder
   local p="$1"
   [ -d "$p" ] && [ ! -L "$p" ] || return 1
-  if [ -z "$FS" ] && command -v mountpoint >/dev/null 2>&1; then mountpoint -q "$p" || return 1; fi
+  mount_check "$p" || return 1
   has_console_folder "$p"
 }
 

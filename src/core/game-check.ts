@@ -10,7 +10,7 @@ import { scanGameList } from './gamelist-edit'
 import type { GameCheckReport, GameFix, GameProblem, GameProblemKind } from './handheld-types'
 import { listGamesIn } from './listing'
 import { checkDrive } from './safety'
-import { gamesPartitions } from './scan'
+import { gamesPartitions, otherGamesRoots } from './scan'
 import type { BackupProgress, Drive, Partition } from './types'
 
 /*
@@ -156,7 +156,8 @@ export async function checkGamesWithStats(drive: Drive, options: CheckOptions = 
   if (partitions.length === 0) {
     return { report: emptyReport(['No readable games partition was found, so games could not be checked.'], false), bytesRead: 0 }
   }
-  const checker = new Checker(options.deep === true)
+  const otherOf = otherGamesRoots(partitions)
+  const checker = new Checker(options.deep === true, otherOf)
   const notes: string[] = []
   const games: { gameId: string; root: string; localId: string; folder: string; info: ConsoleInfo }[] = []
   let recording = false
@@ -171,6 +172,10 @@ export async function checkGamesWithStats(drive: Drive, options: CheckOptions = 
     }
     notes.push(...listing.notes)
     recording = (await checker.hasRecordFile(root)) || recording
+    const orphans = await checker.orphanRecordGames(root)
+    if (orphans > 0) {
+      notes.push(`${orphans === 1 ? '1 game' : `${orphans} games`} that dropped back to the menu ${orphans === 1 ? 'is' : 'are'} on your other games card, which isn't in this computer. Nothing is changed for ${orphans === 1 ? 'it' : 'them'} here.`)
+    }
     const prefix = partitions.length > 1 ? `${partition.label}/` : ''
     for (const g of listing.games) {
       const info = consoleInfo(g.consoleFolder)
@@ -209,7 +214,13 @@ export async function inspectGame(drive: Drive, gameId: string, options: { deep?
   if (!game) return null
   const info = consoleInfo(game.consoleFolder)
   if (!info) return null
-  return new Checker(options.deep === true).inspect(gameId, located.root, located.localId, game.consoleFolder, info)
+  return new Checker(options.deep === true, otherGamesRoots(partitions)).inspect(gameId, located.root, located.localId, game.consoleFolder, info)
+}
+
+/** Splits a record key ("root", NUL, game) into its root and game. */
+function splitRecordKey(key: string): [string, string] {
+  const at = key.indexOf('\u0000')
+  return [key.slice(0, at), key.slice(at + 1)]
 }
 
 /** Which games partition holds a game id, and the id without the partition's label. */
@@ -270,7 +281,8 @@ class Checker {
   private readonly records = new Map<string, Promise<Map<string, RecordEntry>>>()
   private readonly gamelists = new Map<string, Promise<string | null>>()
 
-  constructor(private readonly deep: boolean) {}
+  /** Games folder -> the other games folder, when the computer has exactly two. See otherGamesRoots. */
+  constructor(private readonly deep: boolean, private readonly otherOf: Map<string, string> = new Map()) {}
 
   /** Whether the handheld has written its record file on this games partition. */
   async hasRecordFile(root: string): Promise<boolean> {
@@ -712,16 +724,51 @@ class Checker {
 
   // ---- Handheld record ----
 
+  /**
+   * The records for the games on this games folder, by game id. A record with no root is a game on the folder the
+   * record file is in. A record with a root is a game on the other folder, so it is read from the other partition's
+   * record file, and only when there is one. Records for the other folder never match a file on this one.
+   */
   private recordsFor(root: string): Promise<Map<string, RecordEntry>> {
     let found = this.records.get(root)
     if (!found) {
-      found = this.readRecords(root)
+      found = this.recordsOnThisFolder(root)
       this.records.set(root, found)
     }
     return found
   }
 
-  /** Reads the handheld's record of games that started and dropped back to the menu. Only the newest part is read. */
+  private async recordsOnThisFolder(root: string): Promise<Map<string, RecordEntry>> {
+    const out = new Map<string, RecordEntry>()
+    for (const [key, entry] of await this.readRecords(root)) {
+      const [rooted, game] = splitRecordKey(key)
+      if (rooted === '') out.set(game, entry)
+    }
+    const other = this.otherOf.get(root)
+    if (other !== undefined) {
+      for (const [key, entry] of await this.readRecords(other)) {
+        const [rooted, game] = splitRecordKey(key)
+        if (rooted !== '' && !out.has(game)) out.set(game, entry)
+      }
+    }
+    return out
+  }
+
+  /** Games with quick exits on the other games folder, when there is none in this computer. Shown as one note. */
+  async orphanRecordGames(root: string): Promise<number> {
+    if (this.otherOf.has(root)) return 0
+    const games = new Set<string>()
+    for (const [key, entry] of await this.readRecords(root)) {
+      const [rooted, game] = splitRecordKey(key)
+      if (rooted !== '' && entry.quickExits > 0) games.add(game)
+    }
+    return games.size
+  }
+
+  /**
+   * Reads the handheld's record of games that started and dropped back to the menu. Only the newest part is read.
+   * Keys are the root ("" for the folder of the record file) and the game, so one path on two folders is two entries.
+   */
   private async readRecords(root: string): Promise<Map<string, RecordEntry>> {
     const out = new Map<string, RecordEntry>()
     const path = join(root, ...RECORD_PATH)
@@ -757,19 +804,21 @@ class Checker {
       }
       if (!isObject(value) || value.v !== 1 || typeof value.game !== 'string' || value.game.length > 300) continue
       const game = value.game
+      const rooted = value.root === 'roms' || value.root === 'roms2' ? value.root : ''
+      const key = `${rooted}\u0000${game}`
       if (value.ok === true) {
-        out.delete(game)
+        out.delete(key)
         continue
       }
       if (typeof value.s !== 'number' || !Number.isFinite(value.s)) continue
       const t = typeof value.t === 'number' && Number.isFinite(value.t) ? value.t : null
       const logText = typeof value.log === 'string' ? value.log.slice(-MAX_LOG_TEXT) : ''
-      const entry = out.get(game) ?? { quickExits: 0, lastQuickExit: null, oom: false, reasons: [] }
+      const entry = out.get(key) ?? { quickExits: 0, lastQuickExit: null, oom: false, reasons: [] }
       entry.quickExits++
       entry.lastQuickExit = t
       entry.oom = entry.oom || value.oom === true
       for (const reason of reasonsFromLog(logText)) if (!entry.reasons.includes(reason)) entry.reasons.push(reason)
-      out.set(game, entry)
+      out.set(key, entry)
     }
     return out
   }

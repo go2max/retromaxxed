@@ -27,7 +27,7 @@ Everything is inside the games partition (`/roms`, or `/roms2` on a second card)
 | `rk3326-studio/badges.txt`, `what-next.txt` | app | first line is the app's marker; never shown or picked |
 | `rk3326-studio/last-played-request` | Clean up Last Played screen | asks the start-up script to clear last-played once |
 | `rk3326-studio/handheld-changes.txt` | boot stage | plain lines of what the clear did |
-| `.rk3326-studio/last-played/` | boot stage | dated copies of each gamelist before a clear; newest 3 kept |
+| `.rk3326-studio/last-played/` | boot stage | dated copies of each gamelist before a clear, on the home card; newest 3 per list. A list on the other games card is named with its folder (`roms2-snes.<time>.xml`). A copy is never written over an earlier one |
 | `.rk3326-studio/archive/backgrounds/` | app | pictures taken out of the list; never deleted |
 
 `rk3326-studio/`, `.rk3326-studio/` and `tools/` are the only folders the handheld app writes to, on the card.
@@ -53,7 +53,13 @@ card can be added or taken out in the menu:
   The app reads a line with an unknown field as before.
 - The leaderboard, What next and Clean up Last Played look in the gamelists of each folder that is there. Titles come
   from the gamelist of the folder the game is on, and fall back to the path.
-- The units wait only for the home folder (`RequiresMountsFor`). Nothing waits for the second card.
+- The units wait only for the home folder (`RequiresMountsFor`). Nothing waits for the second card at start-up.
+- A clear that was asked for waits for the second card only when `/etc/fstab` names it (a line whose second field is
+  `/roms2`, or `/roms` on a second card). It checks twice a second for up to 8 seconds. Without a request there is no
+  wait. If the card is still not there, the clear goes on with what is there, and `handheld-changes.txt` says
+  "the games card was not in, so its lists were not changed".
+- A folder is a mounted games card only when `mountpoint -q` answers within 2 seconds (no answer means not mounted).
+  Test roots can name a stand-in with `RK3326_STUDIO_TEST_MOUNTPOINT`, honoured only when the test root is set.
 - Status shows two lines: where the settings are ("this card, with Tools") and where the games are.
 - In the desktop app, a record with a `root` is read as a game on the other games partition (when there are two).
 
@@ -144,6 +150,9 @@ The app sets `remove=1` in settings, or the person chooses Remove in the menu. T
 
 If any change cannot be put back, the journal stays and the app says so; opening it again finishes.
 
+Removal does not undo a Clean up Last Played: those counts stay cleared. The dated copies stay in
+`.rk3326-studio/last-played/` on the home card.
+
 ## Game recording and play time
 
 A stop in the middle of folding plays is safe. The fold writes a pending record first (the half it will fold, the
@@ -167,7 +176,10 @@ The Clean up Last Played screen lists games with a play count, most recent first
 At the next start, before EmulationStation, the boot stage removes only the `<playcount>` and `<lastplayed>` lines
 of each `/roms*/*/gamelist.xml` and of `~/.emulationstation/recovery/`, except games in the play records. It works on
 each `<game>` block separately, so kept blocks and everything else stay byte for byte. Before a file is changed, a
-dated copy is kept (newest 3 per system). The result is written to a temporary name, checked (same number of games,
+dated copy is kept on the home card (newest 3 per list; `roms2-` names a list on the other games card). A copy is never
+written over an earlier one: a second one in the same second gets `-2`, `-3`. If the copy cannot be made, that list is
+left unchanged. **Remove does not undo a clear.** The counts stay cleared, and the dated copies stay in
+`.rk3326-studio/last-played/` on the home card, so a list can be put back from one by hand. The result is written to a temporary name, checked (same number of games,
 smaller file), then renamed. Each line removed is counted; a line is written to `handheld-changes.txt`.
 
 ## Leaderboard

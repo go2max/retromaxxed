@@ -46,52 +46,62 @@ fold_plays() {
   ' "$totals" "$plays" 2>/dev/null
 }
 
-# The titles in one games folder: "root<TAB>system/path<TAB>name" for each game whose gamelist has a name.
-# The root is "" for the home folder. Reads gamelists only.
-titles_in() { # root-name folder
-  local rname="$1" base="$2" f
-  for f in "$base"/*/gamelist.xml; do
-    [ -f "$f" ] && [ ! -L "$f" ] || continue
-    awk -v R="$rname" -v SYS="$(basename "$(dirname "$f")")" '
-      function unxml(s) {
-        gsub(/&lt;/, "<", s); gsub(/&gt;/, ">", s); gsub(/&quot;/, "\"", s); gsub(/&apos;/, "\047", s); gsub(/&amp;/, "\\&", s)
-        return s
-      }
-      BEGIN { RS = "</game>" }
-      {
-        if (!match($0, /<path>[^<]*<\/path>/)) next
-        p = unxml(substr($0, RSTART + 6, RLENGTH - 13)); sub(/^\.\//, "", p)
-        if (!match($0, /<name>[^<]*<\/name>/)) next
-        name = unxml(substr($0, RSTART + 6, RLENGTH - 13))
-        gsub(/[\t\n\r]/, " ", name); gsub(/[\t\n\r]/, " ", p)
-        if (name != "") printf "%s\t%s/%s\t%s\n", R, SYS, p, name
-      }' "$f" 2>/dev/null
-  done
+# The title of each game in one gamelist: "root<TAB>system/path<TAB>name". The root is "" for the home folder.
+# Only the list of the console given is read.
+titles_of_list() { # root-name system folder
+  local rname="$1" sys="$2" f="$3"
+  [ -e "$f" ] && [ ! -L "$f" ] || return 0
+  awk -v R="$rname" -v SYS="$sys" '
+    function unxml(s) {
+      gsub(/&lt;/, "<", s); gsub(/&gt;/, ">", s); gsub(/&quot;/, "\"", s); gsub(/&apos;/, "\047", s); gsub(/&amp;/, "\\&", s)
+      return s
+    }
+    BEGIN { RS = "</game>" }
+    {
+      if (!match($0, /<path>[^<]*<\/path>/)) next
+      p = unxml(substr($0, RSTART + 6, RLENGTH - 13)); sub(/^\.\//, "", p)
+      if (!match($0, /<name>[^<]*<\/name>/)) next
+      name = unxml(substr($0, RSTART + 6, RLENGTH - 13))
+      gsub(/[\t\n\r]/, " ", name); gsub(/[\t\n\r]/, " ", p)
+      if (name != "") printf "%s\t%s/%s\t%s\n", R, SYS, p, name
+    }' "$f" 2>/dev/null
 }
 
-# The title for each game in the fold, from the gamelist on its own folder. Without a title, the path is shown, as before.
-# Input: fold rows. Output: the same rows with the title in place of the path: total, sessions, longest, title.
-with_titles() {
-  local tf="$FS/dev/shm/rk3326-studio-titles.$$" other=""
-  mkdir -p "$FS/dev/shm" 2>/dev/null
-  {
-    titles_in "" "$FS$ROMS_ROOT"
-    other=$(other_games_root) && titles_in "$other" "$FS/$other"
-  } > "$tf"
-  awk -F'\t' -v TF="$tf" '
+# Titles for the consoles that appear in the fold (stdin), and nothing else: a console nobody played is not opened.
+# The other games folder is read only when it is there.
+titles_for() {
+  local other r sys base
+  other=$(other_games_root) || other=""
+  # The home folder's root is sent as "-": a tab is white space to read, so an empty first field would be lost.
+  while IFS=$'\t' read -r r sys; do
+    [ -n "$sys" ] || continue
+    case "$sys" in */*|.*) continue ;; esac
+    if [ "$r" = "-" ]; then r=""; base="$FS$ROMS_ROOT"
+    elif [ "$r" = "$other" ]; then base="$FS/$r"
+    else continue; fi
+    titles_of_list "$r" "$sys" "$base/$sys/gamelist.xml"
+  done < <(awk -F'\t' '{ s = $5; sub(/\/.*/, "", s); print ($4 == "" ? "-" : $4) "\t" s }' | LC_ALL=C sort -u)
+}
+
+# The fold rows (stdin) with the title in place of the path: total, sessions, longest, title. Without a title, the path.
+with_titles() { # title file
+  awk -F'\t' -v TF="$1" '
     BEGIN { while ((getline line < TF) > 0) { n = split(line, a, "\t"); if (n >= 3) T[a[1] "\t" a[2]] = a[3] }; close(TF) }
     { t = T[$4 "\t" $5]; if (t == "") t = $5; printf "%s\t%s\t%s\t%s\n", $1, $2, $3, t }'
-  rm -f -- "$tf"
 }
 
 leaderboard_text() {
-  local data rows total sessions
+  local data rows total sessions tf
   data=$(fold_plays)
   if [ -z "$data" ]; then
     printf '%s\n' "Play something first." "" "Games that run for 20 seconds or more" "are counted here."
     return 0
   fi
-  rows=$(printf '%s\n' "$data" | with_titles)
+  tf="$FS/dev/shm/rk3326-studio-titles.$$"
+  mkdir -p "$FS/dev/shm" 2>/dev/null
+  printf '%s\n' "$data" | titles_for > "$tf"
+  rows=$(printf '%s\n' "$data" | with_titles "$tf")
+  rm -f -- "$tf"
   total=$(printf '%s\n' "$data" | awk -F'\t' '{ s += $1 } END { print s + 0 }')
   sessions=$(printf '%s\n' "$data" | awk -F'\t' '{ n += $2 } END { print n + 0 }')
   printf '%s\n' "Longest played"
