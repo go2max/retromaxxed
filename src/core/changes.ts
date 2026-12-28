@@ -1091,6 +1091,7 @@ async function runApply(drive: Drive, plan: ChangePlan, onProgress: OnProgress):
   try {
     await checkRoot(root)
     for (const step of await preflight(root, steps, id, setAside)) gone.add(step)
+    if (gone.size === steps.length) throw new Stop('changed-since-preview')
     if (Buffer.byteLength(serialise(record('running'))) > MAX_RECORD_BYTES) throw new Stop('other')
     await writeRecord(root, record('running'), created)
   } catch (error) {
@@ -1131,6 +1132,9 @@ async function runApply(drive: Drive, plan: ChangePlan, onProgress: OnProgress):
       break
     }
   }
+
+  // Every file went away by itself. There is nothing to undo, so no record is kept.
+  if (failure === null && moved.length === 0) failure = 'changed-since-preview'
 
   // 6: everything moved. Mark the record done.
   if (failure === null) {

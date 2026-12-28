@@ -315,6 +315,17 @@ describe('setting Mac leftover files aside', () => {
     expect(found.notes).toEqual(['This card has more than one games partition, so nothing was checked.'])
   })
 
+  it('leaves no history entry when every file is already gone', async () => {
+    await mkdir(join(games, 'gba'), { recursive: true })
+    await writeFile(join(games, 'gba', '._Gone.gba'), APPLE)
+    const plan = await planFiles(drive, ['gba/._Gone.gba'], 'Set aside Mac leftovers')
+    expect(plan.steps).toHaveLength(1)
+    const known = (await listChanges(drive)).length
+    await rm(join(games, 'gba', '._Gone.gba'))
+    expect(await applyPlan(drive, plan)).toEqual({ status: 'failed', reason: 'changed-since-preview' })
+    expect(await listChanges(drive)).toHaveLength(known)
+  })
+
   it('a file gone before its turn is left out of the change, not an error, and undo still restores the rest', async () => {
     const found = await findMacLeftovers(drive)
     const plan = await planFiles(drive, found.files.map((f) => f.path), 'Set aside Mac leftover files')
