@@ -1,0 +1,92 @@
+# Copy this file to .github/workflows/share.yml in the library repository (see README.md).
+# It runs for a new issue, every 30 minutes, and by hand. Each run works through every open "library-share" issue
+# that has no final answer, oldest first, so a run that was cancelled is picked up by the next one.
+name: Library robot
+
+on:
+  issues:
+    types: [opened]
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+# GitHub's default queue keeps only ONE pending run and cancels older pending runs. "queue: max" keeps up to 100
+# pending runs, and none is cancelled while it waits (cancel-in-progress must stay false with queue: max).
+# Runs go one at a time, so two runs can't overwrite the index.
+# See https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency
+concurrency:
+  group: library-robot
+  queue: max
+  cancel-in-progress: false
+
+# Nothing is granted by default. The job asks for the two things it needs, and why:
+# contents: write  - commit the new file, index.json, status.json, the counts and the queue state, then push them.
+# issues: write   - post the fixed replies, add the check-later label and close finished issues.
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      # Pinned to a full commit SHA (actions/checkout v4.3.1). The token is not kept in the clone: only the push uses it.
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+
+      # Pinned to a full commit SHA (actions/setup-node v4.4.0).
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+
+      # Writes the open library-share issues, oldest first, to a file. The text is only written to the file, never run.
+      - name: List open share issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir -p robot-out
+          gh api --method GET "repos/${GH_REPO}/issues" -f labels=library-share -f state=open -f sort=created -f direction=asc -f per_page=100 \
+            --jq '[.[] | select(has("pull_request") | not) | {number, body: (.body // ""), login: .user.login}]' > robot-out/issues.json
+
+      # Reads each form and file, and checks them. No key here.
+      - name: Read and check the saves (no key)
+        env:
+          GH_REPO: ${{ github.repository }}
+        run: node robot/check-share.mjs prepare
+
+      # The only step with the key. It asks VirusTotal about the published bytes only, never the form text.
+      - name: Ask VirusTotal (key)
+        env:
+          VT_API_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
+        run: node robot/check-share.mjs vt
+
+      # Publishes, keeps the counts and the queue, and writes the replies to post. No key here.
+      - name: Publish and decide the replies (no key)
+        run: node robot/check-share.mjs finish
+
+      # Commits only the library's own files, then pushes with the token. No force push.
+      - name: Save to the repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          git add --all -- index.json files state status.json
+          # Only there once the status list is large enough to be split.
+          if [ -d status ]; then git add --all -- status; fi
+          if git diff --cached --quiet; then
+            echo "Nothing to save."
+            exit 0
+          fi
+          git -c user.name="library-robot" -c user.email="library-robot@users.noreply.github.com" commit -m "Library robot: update the library"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GH_REPO}.git" "HEAD:${GITHUB_REF_NAME}"
+
+      # Runs only after the push worked: posts the fixed replies, adds the label, closes the finished issues.
+      - name: Reply, label or close
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: node robot/check-share.mjs reply

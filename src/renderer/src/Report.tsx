@@ -6,8 +6,9 @@ import { BackupTab } from './Backup'
 import { GamesTab } from './Games'
 import { HistoryTab } from './History'
 import { HandheldTab } from './handheld/HandheldTab'
+import { ClockMatch } from './handheld/ClockMatch'
 import { PlayTab } from './handheld/PlayTab'
-import { useHandheld } from './handheld/useHandheld'
+import { useHandheld, type HandheldState } from './handheld/useHandheld'
 import { useProblems } from './handheld/useProblems'
 import { usePlay } from './handheld/usePlay'
 import { useRepairs } from './handheld/useRepairs'
@@ -224,12 +225,18 @@ function Overview({
   report,
   onMove,
   onShowHistory,
-  kind
+  kind,
+  handheld,
+  busy,
+  onGoHandheld
 }: {
   report: CardReport
   onMove?: () => void
   onShowHistory: (changeId: string | null) => void
   kind?: KindProps
+  handheld: HandheldState
+  busy: boolean
+  onGoHandheld: () => void
 }) {
   const check = useChangeCheck(report.driveId)
   return (
@@ -256,6 +263,13 @@ function Overview({
       )}
       {/* A games card has no start-up files, so there is nothing to say about the handheld, and nothing is wrong. */}
       {report.layout !== 'games-only' && <Handheld report={report} />}
+      <ClockMatch
+        partitions={report.partitions}
+        isSample={report.isSample}
+        view={handheld}
+        busy={busy}
+        onGoHandheld={onGoHandheld}
+      />
       <Storage partitions={report.partitions} />
       {onMove && report.system.family === 'arkos-family' && <MoveEntry onMove={onMove} />}
     </>
@@ -674,7 +688,17 @@ export function Report({
         value={tab}
         onChange={setTab}
         panels={{
-          overview: <Overview report={report} onMove={onMove} onShowHistory={showHistory} kind={kind} />,
+          overview: (
+            <Overview
+              report={report}
+              onMove={onMove}
+              onShowHistory={showHistory}
+              kind={kind}
+              handheld={handheld}
+              busy={changes.applying || changes.undoing !== null}
+              onGoHandheld={() => setTab('handheld')}
+            />
+          ),
           games: (
             <GamesTab
               driveId={report.driveId}

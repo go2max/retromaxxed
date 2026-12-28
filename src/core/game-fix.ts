@@ -1,7 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { applyEdits, applyPlan, planArchive, planMoveToFolder, type TextEdit } from './changes'
-import { inspectGame, locate, sha256, type FixPayload, type Proposal } from './game-check'
+import { emulatorChoices, inspectGame, locate, sha256, type FixPayload, type Proposal } from './game-check'
 import { setGameTags } from './gamelist-edit'
 import type { GameFix, GameFixOutcome } from './handheld-types'
 import { checkDrive } from './safety'
@@ -52,6 +52,28 @@ export async function applyGameFix(drive: Drive, gameId: string, fix: GameFix, o
       break
   }
   return outcome
+}
+
+/**
+ * Sets one emulator for one game the person picked, even when the checker offers nothing for it (a game that
+ * starts and breaks later). Only an emulator the app lists for that console is used. It goes through the same
+ * game-list edit as #175, so Undo works the same way.
+ */
+export async function applyEmulatorChoice(drive: Drive, gameId: string, emulator: string, core: string | null): Promise<GameFixOutcome> {
+  if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
+  const partitions = gamesPartitions(drive)
+  const located = locate(partitions, gameId)
+  if (!located) return { status: 'failed', reason: 'other' }
+  const partition = partitions.find((p) => p.mountPath === located.root)
+  if (!partition) return { status: 'failed', reason: 'other' }
+  const folder = located.localId.split('/')[0] ?? ''
+  const rel = located.localId.slice(folder.length + 1)
+  if (!folder || !rel) return { status: 'failed', reason: 'other' }
+  const known = emulatorChoices(folder).some((c) => c.emulator === emulator && c.core === core)
+  if (!known) return { status: 'changed' }
+  const fix: GameFix = { id: `choice:${emulator}/${core ?? ''}`, kind: 'switch-emulator', emulator, core, label: `Use ${emulator}${core ? ` (${core})` : ''}` }
+  const payload = { type: 'switch' as const, folder, rel, emulator, core }
+  return switchEmulator(drive, partition, gameId, located.root, payload, fix)
 }
 
 function isUtf8(buf: Buffer, text: string): boolean {

@@ -397,7 +397,7 @@ async function writeFileSafely(dir: string, name: string, bytes: Buffer): Promis
 /* ---- Reading the card ---- */
 
 /** Looks at the card and says what the helper has, what it is set to, and which pictures and themes it can use. Only reads it, except that it keeps themes.conf up to date. */
-export async function readHandheld(drive: Drive): Promise<HandheldStatus> {
+export async function readHandheld(drive: Drive, options: { refreshThemes: boolean } = { refreshThemes: true }): Promise<HandheldStatus> {
   const notes: string[] = []
   try {
     const card = await cardFor(drive)
@@ -442,7 +442,8 @@ export async function readHandheld(drive: Drive): Promise<HandheldStatus> {
     if (removeRequested) notes.push('Removal is waiting. Open RK3326 Studio from the Tools menu on the handheld.')
     if (settings.backgrounds !== 'off' && pictures.length === 0) notes.push('Backgrounds are on, but there are no pictures yet.')
 
-    await refreshThemesConf(studio, scans, notes)
+    // The only write in here. A card that has just been opened is only looked at, so the caller can leave it out.
+    if (options.refreshThemes) await refreshThemesConf(studio, scans, notes)
     return { helper, settings, choices, version, backgrounds: pictures, themes, notes }
   } catch {
     return emptyStatus(['The card could not be read safely. Nothing was changed.'])

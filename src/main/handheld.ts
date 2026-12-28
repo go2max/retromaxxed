@@ -1,8 +1,9 @@
-import { BrowserWindow, clipboard, dialog, ipcMain, nativeImage, shell, type IpcMainInvokeEvent, type NativeImage, type OpenDialogOptions, type SaveDialogOptions, type WebContents } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, shell, type IpcMainInvokeEvent, type NativeImage, type OpenDialogOptions, type SaveDialogOptions, type WebContents } from 'electron'
 import { lstat, mkdir, readdir, readFile, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { applyGameFix } from '../core/game-fix'
+import { registerRecipeIpc } from './fix-recipe-ipc'
 import { checkGamesWithStats } from '../core/game-check'
 import { cleanLastPlayed, planLastPlayed } from '../core/last-played'
 import { buildMenuCsv, readMenuStats } from '../core/menu-stats'
@@ -12,10 +13,17 @@ import { addBackground, HELPER_FILE, installHelper, isZoneName, readConsoleMenu,
 import type { GameCheckReport, GameFix, HandheldSettings } from '../core/handheld-types'
 import { playReport, readPlays, suggestNext, writeBadges, writeSuggestions } from '../core/play'
 import { readLedger } from '../core/ledger'
+import { readAsks, setAsk } from '../core/clock-asks'
+import { fingerprintOf } from '../core/save-vault'
 import { assertNoFlash } from '../core/flash/lock'
 import { gamesPartitions, withGamesPartition } from '../core/scan'
 import type { BackupProgress, Drive } from '../core/types'
 import { cardName, recordEntry, undoAndRecord } from './record'
+
+/** The clock questions this computer has been told not to ask again, one file in the app's data folder. */
+function clockAsksFile(): string {
+  return join(app.getPath('userData'), 'clock-asks.json')
+}
 
 /** What the Tools menu on the handheld calls the handheld app: the file name without ".sh". Never copied by hand. */
 export const TOOL_NAME = HELPER_FILE.replace(/\.sh$/i, '')
@@ -258,6 +266,14 @@ export function registerHandheld(deps: HandheldDeps): void {
     })
   })
 
+  registerRecipeIpc({
+    findDrive: deps.findDrive,
+    vaultFor: deps.vaultFor,
+    run: (task) => locked(deps, task),
+    titleOf,
+    consoleOf
+  })
+
   ipcMain.handle('repairs:undo', (_event, id: unknown, changeId: unknown) => {
     if (typeof changeId !== 'string' || changeId.length > 200) throw new Error('Invalid change')
     return locked(deps, async () => {
@@ -335,6 +351,27 @@ export function registerHandheld(deps: HandheldDeps): void {
   /* -- Handheld -- */
 
   ipcMain.handle('handheld:tool-name', (): string => TOOL_NAME)
+  // "Don't ask for this card": kept in the app's data folder on this computer, keyed by the card's sizes. Never on the card.
+  ipcMain.handle('handheld:clock-ask-get', async (_event, id: unknown) => {
+    const drive = await deps.findDrive(id)
+    if (!drive) return null
+    const fingerprint = fingerprintOf(drive)
+    // Runs as soon as a card is opened, so it must never write to it: no themes refresh, no busy flag.
+    const { helper, settings } = await readHandheld(drive, { refreshThemes: false })
+    const card = { helperOnCard: helper !== 'not-installed', setClock: settings.setClock, timeZone: settings.timeZone }
+    if (fingerprint === null) return { remembered: false, dontAsk: false, card }
+    const off = await readAsks(clockAsksFile())
+    return { remembered: true, dontAsk: off.has(fingerprint), card }
+  })
+  ipcMain.handle('handheld:clock-ask-set', async (_event, id: unknown, dontAsk: unknown) => {
+    if (typeof dontAsk !== 'boolean') throw new Error('Invalid choice')
+    const drive = await deps.findDrive(id)
+    if (!drive) return null
+    const fingerprint = fingerprintOf(drive)
+    if (fingerprint === null) return null
+    await setAsk(clockAsksFile(), fingerprint, dontAsk)
+    return true
+  })
 
   ipcMain.handle('handheld:read', (_event, id: unknown) => {
     // Reading keeps the themes list on the card up to date, so it takes the flag too.

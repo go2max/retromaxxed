@@ -263,6 +263,8 @@ const api = {
     openPage: (): Promise<void> => ipcRenderer.invoke('update:open-page')
   },
   openProject: (): Promise<void> => ipcRenderer.invoke('links:project'),
+  /** Opens the handheld app's code on GitHub. The address is fixed in the main process. */
+  openHandheldSource: (): Promise<void> => ipcRenderer.invoke('links:handheld-app'),
   /** Opens the report form with these answers filled in. The address is built in the main process. */
   reportDevice: (fields: Record<string, string>): Promise<{ status: 'opened' | 'refused' | 'failed' }> =>
     ipcRenderer.invoke('links:report-device', fields),
