@@ -250,7 +250,9 @@ is_key_file() {
 # True when the entry names only what this app may change. Anything else stays in the journal, untouched.
 allowed_entry() { # kind group a b c d
   local kind="$1" group="$2" a="$3" b="$4"
-  case "$a$b" in *..*|*//*) return 1 ;; esac
+  # The path checks apply to paths only. A key line in the journal is base64, which can contain "//"; it is checked by
+  # its own pattern below, and its path is an exact match.
+  if [ "$kind" != sshkey ]; then case "$a$b" in *..*|*//*) return 1 ;; esac; fi
   case "$kind" in
     replaced)
       if [ "$group" = timezone ]; then
@@ -276,6 +278,17 @@ allowed_entry() { # kind group a b c d
       [ "$a" = "$ES_SETTINGS" ] || return 1
       case "$b" in ''|*,*) return 1 ;; esac
       case "$c" in created|existed) ;; *) return 1 ;; esac
+      ;;
+    sshkey)
+      [ "$a" = "$SSH_AUTH" ] || return 1
+      [[ "$b" =~ ^ssh-ed25519\ [A-Za-z0-9+/]{68}\ rk3326-studio$ ]] || return 1
+      case "$c" in nl|created|-) ;; *) return 1 ;; esac
+      ;;
+    sshdir) [ "$a" = "$SSH_DIR" ] || return 1 ;;
+    sshconf) [ "$a" = "$SSH_DROPIN" ] || return 1 ;;
+    sshsvc)
+      [ "$a" = ssh.service ] || return 1
+      case "$b" in was-on|was-off) ;; *) return 1 ;; esac
       ;;
     ovnew) is_override_file "$a" || return 1 ;;
     ovkey)
@@ -445,6 +458,43 @@ undo_entry() { # kind group a b c d
         if [ "$c" = created ]; then edit_custom_list remove "$b" drop || return 1
         else edit_custom_list remove "$b" keep || return 1; fi
       fi
+      ;;
+    sshkey)
+      # Takes back exactly our line, the last copy of it. Other lines, including other keys, are kept as they are.
+      [ -f "$a" ] || return 0
+      grep -qxF -- "$b" "$a" || return 0
+      tmp="$a.rk3326-tmp"
+      was_last=0
+      [ "$(tail -n 1 -- "$a")" = "$b" ] && was_last=1
+      awk -v want="$b" '{ lines[NR] = $0 } END {
+        last = 0
+        for (i = 1; i <= NR; i++) if (lines[i] == want) last = i
+        for (i = 1; i <= NR; i++) if (i != last) print lines[i]
+      }' "$a" > "$tmp" || { rm -f -- "$tmp"; return 1; }
+      # The line break added before our line (for a file that had none at its end) goes too.
+      if [ "$c" = nl ] && [ "$was_last" = 1 ]; then
+        head -c -1 -- "$tmp" > "$tmp.2" && mv -f -- "$tmp.2" "$tmp" || { rm -f -- "$tmp" "$tmp.2"; return 1; }
+      fi
+      flush "$tmp"
+      # Written into the same file, so its owner and mode stay as they were.
+      cat -- "$tmp" > "$a" || { rm -f -- "$tmp"; return 1; }
+      rm -f -- "$tmp"
+      # A file this stage made, and that is now empty, goes too.
+      if [ "$c" = created ] && [ ! -s "$a" ]; then rm -f -- "$a" || return 1; fi
+      ;;
+    sshdir)
+      rmdir -- "$a" 2>/dev/null
+      ;;
+    sshconf)
+      # Only our own file goes; a file with another first line is left alone.
+      if [ -f "$a" ] && [ ! -L "$a" ] && head -n 1 -- "$a" | grep -qxF -- "$SSH_HEADER"; then
+        rm -f -- "$a" || return 1
+      fi
+      ;;
+    sshsvc)
+      # A service that was running before is restarted after the settings are back (see ssh_after_undo).
+      if [ "$b" = was-on ]; then SSH_RESTART_AFTER=1; return 0; fi
+      timeout 15 systemctl stop ssh.service >/dev/null 2>&1 || return 1
       ;;
     service)
       if [ "$b" = enabled ]; then
@@ -1877,6 +1927,253 @@ run_clear() {
   timeout "$LAST_PLAYED_TIME_LIMIT" bash "$0" clear-last-played
 }
 
+# ---- SSH for this computer (issue #32): our own key line, our own settings file, one service ----
+#
+# The desktop app writes a request on the card (ssh-request.txt). At each start, after EmulationStation, this stage
+# does what the request asks, or nothing when the request is missing or broken. Everything it changes is written in
+# the journal first, so "off" (and removing the app) can take back exactly those parts:
+#   sshkey  our one line in the ark user's authorized_keys (marked "rk3326-studio"); other keys are never touched
+#   sshdir  the ark user's .ssh folder, only when this stage made it
+#   sshconf our own file in sshd_config.d (no password login, no root login, only user ark)
+#   sshsvc  the ssh service: "was-off" means it is stopped on undo; "was-on" means it is restarted on undo
+# The system's own sshd_config is never edited: our file is read through its Include line, and checked with sshd's
+# own test before anything is restarted. A failed test takes everything back and leaves SSH off.
+SSH_REQUEST="$CARD/ssh-request.txt"
+SSH_ANSWER="$CARD/ssh-answer.txt"
+SSH_HOME="$FS/home/ark"
+SSH_DIR="$SSH_HOME/.ssh"
+SSH_AUTH="$SSH_DIR/authorized_keys"
+SSH_ETC="$FS/etc/ssh"
+SSH_MAIN="$SSH_ETC/sshd_config"
+SSH_DROPIN="$SSH_ETC/sshd_config.d/90-rk3326-studio.conf"
+SSH_TAG="rk3326-studio"
+SSH_HEADER="# Written by RK3326 Studio for the desktop app. Removed when SSH is turned off."
+SSH_RESTART_AFTER=0
+
+# Test-only: stops the stage at a named step, as a power cut would. Honoured only with a test root.
+ssh_crash() {
+  if [ -n "$FS" ] && [ "${RK3326_SSH_TEST_CRASH:-}" = "$1" ]; then exit 137; fi
+  return 0
+}
+
+ssh_note() { # text
+  mkdir -p "$CARD" 2>/dev/null
+  printf '%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" >> "$CARD/handheld-changes.txt"
+}
+
+# Reads the request. Returns 1 when there is none, or when it is not exactly the shape the desktop writes.
+# Sets SSH_WISH (on, off, or until) and SSH_UNTIL, and SSH_KEYLINE. Nothing is trusted beyond these checks.
+ssh_read_request() {
+  local size re_key re_until
+  local -a rl=()
+  SSH_WISH="" SSH_UNTIL="" SSH_KEYLINE=""
+  [ -f "$SSH_REQUEST" ] && [ ! -L "$SSH_REQUEST" ] || return 1
+  size=$(wc -c < "$SSH_REQUEST" | tr -d ' ') || return 1
+  case "$size" in ''|*[!0-9]*) return 1;; esac
+  [ "$size" -le 1024 ] || return 1
+  [ "$(tail -c 1 -- "$SSH_REQUEST" | wc -l | tr -d ' ')" = 1 ] || return 1
+  LC_ALL=C
+  mapfile -t rl < "$SSH_REQUEST"
+  [ "${#rl[@]}" = 3 ] || return 1
+  [ "${rl[0]}" = "format=1" ] || return 1
+  re_until='^wish=until=([0-9]{4}-[0-9]{2}-[0-9]{2})$'
+  re_key='^key=(ssh-ed25519 [A-Za-z0-9+/]{68})$'
+  case "${rl[1]}" in
+    wish=on) SSH_WISH=on ;;
+    wish=off) SSH_WISH=off ;;
+    *)
+      [[ "${rl[1]}" =~ $re_until ]] || return 1
+      SSH_UNTIL="${BASH_REMATCH[1]}"
+      [ "$(date -u -d "$SSH_UNTIL" +%F 2>/dev/null)" = "$SSH_UNTIL" ] || return 1
+      SSH_WISH=until
+      ;;
+  esac
+  [[ "${rl[2]}" =~ $re_key ]] || return 1
+  SSH_KEYLINE="${BASH_REMATCH[1]}"
+  # Every ed25519 key starts with this text; the full blob is checked by the desktop app.
+  [ "${SSH_KEYLINE:12:20}" = "AAAAC3NzaC1lZDI1NTE5" ] || return 1
+  return 0
+}
+
+# True when the wish says SSH should be on today. An "until" date counts as on through that day.
+ssh_wish_on_today() {
+  case "$SSH_WISH" in
+    on) return 0 ;;
+    off) return 1 ;;
+    until) local today; today=$(date -u +%F 2>/dev/null) || return 1; [[ "$today" > "$SSH_UNTIL" ]] && return 1; return 0 ;;
+  esac
+  return 1
+}
+
+# The parts this stage needs are all there. A system that is not known (no sshd, no service unit, no Include line)
+# gets nothing written at all.
+ssh_system_known() {
+  command -v sshd >/dev/null 2>&1 || return 1
+  [ -f "$SSH_MAIN" ] && [ ! -L "$SSH_MAIN" ] || return 1
+  grep -Eq '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/\*\.conf' "$SSH_MAIN" || return 1
+  [ -d "$SSH_ETC/sshd_config.d" ] && [ ! -L "$SSH_ETC/sshd_config.d" ] || return 1
+  [ -f "$FS/lib/systemd/system/ssh.service" ] || [ -f "$FS/usr/lib/systemd/system/ssh.service" ] ||
+    [ -f "$FS/etc/systemd/system/ssh.service" ] || return 1
+  [ -d "$SSH_HOME" ] && [ ! -L "$SSH_HOME" ] || return 1
+  return 0
+}
+
+ssh_marked_line() { printf '%s %s' "$SSH_KEYLINE" "$SSH_TAG"; }
+
+ssh_key_present() {
+  [ -f "$SSH_AUTH" ] && grep -qxF -- "$(ssh_marked_line)" "$SSH_AUTH"
+}
+
+# Adds our line to authorized_keys. Keeps the owner of the file and folder. A file with no final line break gets one
+# first, and the journal says so, so undo can take that break back too.
+ssh_add_key() {
+  local nl=- marked
+  marked=$(ssh_marked_line)
+  if [ -s "$SSH_AUTH" ] && [ "$(tail -c 1 -- "$SSH_AUTH" | wc -l | tr -d ' ')" = 0 ]; then nl=nl; fi
+  [ -e "$SSH_AUTH" ] || nl=created
+  journal sshkey ssh "$SSH_AUTH" "$marked" "$nl" || return 1
+  ssh_crash key-journal
+  if [ ! -e "$SSH_AUTH" ]; then
+    : > "$SSH_AUTH" || return 1
+    chown --reference="$SSH_HOME" -- "$SSH_AUTH" 2>/dev/null
+  fi
+  if [ "$nl" = nl ]; then printf '\n' >> "$SSH_AUTH" || return 1; fi
+  printf '%s\n' "$marked" >> "$SSH_AUTH" || return 1
+  flush "$SSH_AUTH"
+  ssh_crash key-written
+  return 0
+}
+
+ssh_write_dropin() {
+  local tmp="$SSH_DROPIN.rk3326-tmp"
+  journal sshconf ssh "$SSH_DROPIN" - - || return 1
+  ssh_crash conf-journal
+  {
+    printf '%s\n' "$SSH_HEADER"
+    printf '%s\n' 'PasswordAuthentication no' 'KbdInteractiveAuthentication no' 'PermitRootLogin no' \
+      'PubkeyAuthentication yes' 'AllowUsers ark'
+  } > "$tmp" || { rm -f -- "$tmp"; return 1; }
+  flush "$tmp"
+  mv -f -- "$tmp" "$SSH_DROPIN" || { rm -f -- "$tmp"; return 1; }
+  ssh_crash conf-written
+  return 0
+}
+
+# The effective settings, as sshd itself reads them with our file in place.
+ssh_effective_ok() {
+  local out
+  out=$(timeout 10 sshd -T -f "$SSH_MAIN" 2>/dev/null) || return 1
+  printf '%s\n' "$out" | grep -qx 'passwordauthentication no' || return 1
+  printf '%s\n' "$out" | grep -qx 'permitrootlogin no' || return 1
+  printf '%s\n' "$out" | grep -qx 'allowusers ark' || return 1
+  return 0
+}
+
+# Writes the answer the desktop app reads: state, address, port, the host key's fingerprint and the day. When the
+# address or fingerprint cannot be found, the old answer is removed rather than left to look current.
+ssh_write_answer() { # on|off
+  local state="$1" addr fp day tmp="$SSH_ANSWER.rk3326-tmp" re_ip='^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$'
+  local re_fp='^SHA256:[A-Za-z0-9+/]{43}$'
+  if [ "$state" = off ]; then
+    day=$(date -u +%F 2>/dev/null)
+    [[ "$day" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { rm -f -- "$SSH_ANSWER"; return 0; }
+    printf 'format=1\nstate=off\naddress=-\nport=-\nfingerprint=-\nday=%s\n' "$day" > "$tmp" || { rm -f -- "$tmp"; return 1; }
+    flush "$tmp"
+    mv -f -- "$tmp" "$SSH_ANSWER"
+    return 0
+  fi
+  addr=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit } }')
+  fp=$(ssh-keygen -lf "$FS/etc/ssh/ssh_host_ed25519_key.pub" 2>/dev/null | awk '{ print $2 }')
+  day=$(date -u +%F 2>/dev/null)
+  if ! [[ "$addr" =~ $re_ip && "$fp" =~ $re_fp && "$day" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+    rm -f -- "$SSH_ANSWER"
+    ssh_note "SSH is on, but the address or host key could not be read, so the desktop app was not told."
+    return 0
+  fi
+  printf 'format=1\nstate=on\naddress=%s\nport=22\nfingerprint=%s\nday=%s\n' "$addr" "$fp" "$day" > "$tmp" || { rm -f -- "$tmp"; return 1; }
+  flush "$tmp"
+  mv -f -- "$tmp" "$SSH_ANSWER"
+  return 0
+}
+
+ssh_turn_on() {
+  local active=0 mkdir_made=0
+  ssh_system_known || return 0
+  if ! [ -d "$SSH_DIR" ]; then
+    journal sshdir ssh "$SSH_DIR" || return 0
+    mkdir -p -- "$SSH_DIR" || return 0
+    chmod 700 -- "$SSH_DIR" 2>/dev/null
+    chown --reference="$SSH_HOME" -- "$SSH_DIR" 2>/dev/null
+    mkdir_made=1
+  fi
+  if ! ssh_key_present; then
+    ssh_add_key || { ssh_turn_off; return 0; }
+    [ -f "$SSH_AUTH" ] && chown --reference="$SSH_HOME" -- "$SSH_AUTH" 2>/dev/null
+    chmod 600 -- "$SSH_AUTH" 2>/dev/null
+  fi
+  if ! { [ -f "$SSH_DROPIN" ] && head -n 1 -- "$SSH_DROPIN" | grep -qxF -- "$SSH_HEADER"; }; then
+    ssh_write_dropin || { ssh_turn_off; return 0; }
+  fi
+  # sshd's own test of the whole configuration, before anything is restarted. Failing it puts everything back.
+  if ! timeout 10 sshd -t -f "$SSH_MAIN" >/dev/null 2>&1; then
+    ssh_note "The SSH settings did not pass sshd's own test, so SSH was left off."
+    ssh_turn_off
+    return 0
+  fi
+  if ! ssh_effective_ok; then
+    ssh_note "SSH did not start with password login off, so SSH was left off."
+    ssh_turn_off
+    return 0
+  fi
+  ssh_crash test-passed
+  if ! entry_exists ssh sshsvc ssh.service; then
+    systemctl is-active -q ssh.service 2>/dev/null && active=1
+    journal sshsvc ssh ssh.service "$([ "$active" = 1 ] && echo was-on || echo was-off)" || return 0
+  fi
+  ssh_crash svc-journal
+  if ! timeout 15 systemctl restart ssh.service >/dev/null 2>&1; then
+    ssh_note "The SSH service did not start, so SSH was left off."
+    ssh_turn_off
+    return 0
+  fi
+  ssh_crash started
+  ssh_write_answer on
+  ssh_note "SSH is on for this computer's key, with password login off."
+  return 0
+}
+
+# Takes back everything this stage journaled for SSH, newest first. Other keys and other settings are not touched.
+ssh_turn_off() {
+  local had=0
+  [ -r "$MANIFEST" ] && awk -F'\t' '$2 == "ssh" { found = 1 } END { exit !found }' "$MANIFEST" && had=1
+  SSH_RESTART_AFTER=0
+  restore_matching ssh
+  ssh_after_undo
+  if [ "$had" = 1 ] || [ -f "$SSH_ANSWER" ]; then ssh_write_answer off; fi
+  [ "$had" = 1 ] && ssh_note "SSH was turned off: our key line, our settings file and the service were put back."
+  return 0
+}
+
+# Restarts the service once when it was running before SSH was turned on, so it runs without our settings.
+ssh_after_undo() {
+  if [ "$SSH_RESTART_AFTER" = 1 ]; then
+    timeout 15 systemctl restart ssh.service >/dev/null 2>&1
+    SSH_RESTART_AFTER=0
+  fi
+  return 0
+}
+
+# Decides from the request what to do. No request, or a broken one, changes nothing.
+apply_ssh() {
+  ssh_read_request || return 0
+  if ssh_wish_on_today; then
+    ssh_turn_on
+  else
+    ssh_turn_off
+  fi
+  return 0
+}
+
 # ---- The two start stages ----
 
 before_stage() {
@@ -1924,6 +2221,7 @@ before_stage() {
 }
 
 after_stage() {
+  apply_ssh
   load_settings || return 0
   [ -n "$VOLUME" ] || return 0
   sleep 2
@@ -1934,7 +2232,7 @@ after_stage() {
 case "${1:-}" in
   before) before_stage ;;
   after) after_stage ;;
-  undo) restore_matching '*'; clock_remove_line; clock_forget ;;
+  undo) restore_matching '*'; ssh_after_undo; [ -f "$SSH_ANSWER" ] && ssh_write_answer off; clock_remove_line; clock_forget ;;
   clear-last-played) clear_last_played ;;
   *) say "usage: rk3326-studio-boot before|after|undo|clear-last-played" ;;
 esac
