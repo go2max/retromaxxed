@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { ToolResult } from '../core/tool-types'
 import type { CodeCheck } from '../core/cheats'
 import type { HashComparison } from '../core/os-image'
+import type { SameContentResult } from '../core/duplicate-content'
 import type { ReadyState } from '../core/bring-over'
 import type { FlashPlan } from '../core/flash'
 import type { FlashOutcome } from '../core/move-types'
@@ -122,6 +123,19 @@ const api = {
   /** Carries out the newest preview for this card. The window can't send a plan of its own. */
   applyPlan: (id: string, planId: string): Promise<ApplyOutcome | null> => ipcRenderer.invoke('changes:apply', id, planId),
   listChanges: (id: string): Promise<ChangeRecord[] | null> => ipcRenderer.invoke('changes:list', id),
+  /** Compares the contents of copies, byte for byte, for files of equal size. Only reads. Null while another run or the card is missing. */
+  compareCopies: (id: string, gameIds: string[]): Promise<SameContentResult | null> =>
+    ipcRenderer.invoke('duplicates:compare', id, gameIds),
+  /** Stops a running comparison. Results so far are kept by the window. */
+  stopCompare: (): Promise<void> => ipcRenderer.invoke('duplicates:stop'),
+  /** Progress for a comparison. Returns a function that stops listening. */
+  onCompareProgress: (callback: (progress: { done: number; total: number }) => void): (() => void) => {
+    const listener = (_event: IpcRendererEvent, progress: { done: number; total: number }) => callback(progress)
+    ipcRenderer.on('duplicates:progress', listener)
+    return () => {
+      ipcRenderer.removeListener('duplicates:progress', listener)
+    }
+  },
   undoChange: (id: string, changeId: string): Promise<UndoOutcome | null> => ipcRenderer.invoke('changes:undo', id, changeId),
   /** Progress for applying and undoing. Returns a function that stops listening. */
   onChangeProgress: (callback: (progress: BackupProgress) => void): (() => void) => {

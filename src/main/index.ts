@@ -8,6 +8,7 @@ import { allConsoles } from '../core/consoles'
 import { checkCode, parseCheatsDetailed, readGameCheats } from '../core/cheats'
 import { hasCheatIndex } from '../core/cheat-index'
 import { listChanges, planArchive } from '../core/changes'
+import { compareCopiesOnCard, type SameContentResult } from '../core/duplicate-content'
 import { listDrives } from '../core/drives'
 import { ejectDrive } from '../core/eject'
 import { readLibrary } from '../core/library'
@@ -550,6 +551,32 @@ ipcMain.handle('changes:apply', async (event, id: unknown, planId: unknown): Pro
     if (touched) forgetArt(touched, false)
     busy = false
   }
+})
+
+// Byte-for-byte comparison of copies. Reads only. The window sends game ids and gets ids back, never paths.
+let compareRun: AbortController | null = null
+ipcMain.handle('duplicates:compare', async (event, id: unknown, gameIds: unknown): Promise<SameContentResult | null> => {
+  if (!isGameIdList(gameIds)) throw new Error('Invalid game list')
+  // Its own flag: a long read must not block set-aside, apply or undo.
+  if (compareRun) return null
+  const drive = await findDrive(id)
+  if (!drive) return null
+  const run = new AbortController()
+  compareRun = run
+  try {
+    return await compareCopiesOnCard(drive, gameIds, {
+      signal: run.signal,
+      onProgress: (progress) => {
+        if (!event.sender.isDestroyed()) event.sender.send('duplicates:progress', progress)
+      }
+    })
+  } finally {
+    compareRun = null
+  }
+})
+
+ipcMain.handle('duplicates:stop', (): void => {
+  compareRun?.abort()
 })
 
 ipcMain.handle('changes:list', async (_event, id: unknown): Promise<ChangeRecord[] | null> => {
