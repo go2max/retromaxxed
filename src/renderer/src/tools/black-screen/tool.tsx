@@ -58,7 +58,7 @@ function Choices<T extends string>({
   )
 }
 
-function Result({ outcome }: { outcome: Outcome }) {
+function Result({ outcome, openTool }: { outcome: Outcome; openTool?: (id: string) => void }) {
   if ('refused' in outcome) return <p className="bs-note" role="status">{outcome.refused}</p>
   const d = outcome.diagnosis
   return (
@@ -82,12 +82,24 @@ function Result({ outcome }: { outcome: Outcome }) {
           <li key={i}>{warning}</li>
         ))}
       </ul>
+      {d.helpBundle && (
+        <div className="bs-help">
+          <p>Nothing above fits this card. A help bundle gathers the technical details for a report. Nothing is sent anywhere.</p>
+          {openTool && (
+            <p>
+              <button type="button" onClick={() => openTool('help-bundle')}>
+                Make a help bundle
+              </button>
+            </p>
+          )}
+        </div>
+      )}
       <p className="muted small">Nothing on the card was changed.</p>
     </section>
   )
 }
 
-function BlackScreenScreen({ run, progress }: ToolScreenProps) {
+function BlackScreenScreen({ run, progress, openTool }: ToolScreenProps) {
   const [symptom, setSymptom] = useState<Symptom | null>(null)
   const [recent, setRecent] = useState<RecentChange | null>(null)
   const [busy, setBusy] = useState(false)
@@ -126,7 +138,7 @@ function BlackScreenScreen({ run, progress }: ToolScreenProps) {
         </p>
       </form>
       {problem && <p className="bs-note" role="alert">{problem}</p>}
-      {outcome && <Result outcome={outcome} />}
+      {outcome && <Result outcome={outcome} openTool={openTool} />}
       <p className="muted small">
         Some faults need a new battery, a new screen or a new card. Software can't fix those. Never format the card to try a fix.
       </p>
