@@ -27,14 +27,12 @@ An archive whose names can't be listed (a limit hit, or a ".." name) is still co
   - https://github.com/christianhaitian/darkos-updates/blob/main/dArkOSUpdate.sh
   - https://github.com/christianhaitian/dArkOS/releases
   - https://github.com/christianhaitian/arkos/issues/448 (Options, Advanced, Restore Settings)
-- Only reads; nothing on the card changes, so no undo to test.
 
 ## Not done or not tested
-- The Linux partition copy of retroarch.cfg (not in the brief).
+- Linux partition copy of retroarch.cfg (not in the brief). Restore is steps only.
 - Not tested on a real handheld or real dArkOS/dArkOSRE archives. The sample archive is made, not from a device.
-- 10,000-games case: n/a. Restore is steps only.
 
 ## If this breaks, look at
 - Every archive shows "damaged": check `readSettingsArchive` in `src/core/settings-archive.ts` first (checksum and limits).
 - Old archives not flagged: `checkSettingsArchives` in `src/core/backup.ts` (uses file mtime, `Item.modified`).
-- Old tests failing with "not a settings file": they used placeholder bytes. Make real archives with `test/tar-fixtures.ts`.
+- Tests failing with placeholder archives: use `test/tar-fixtures.ts` instead.
