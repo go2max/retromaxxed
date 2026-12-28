@@ -53,7 +53,8 @@ export function parseLsblk(json: string): Drive[] {
           label: p.label,
           filesystem: p.fstype,
           size: p.size,
-          mountPath: p.mountpoints?.find((m): m is string => !!m && m !== '[SWAP]') ?? null
+          mountPath: p.mountpoints?.find((m): m is string => !!m && m !== '[SWAP]') ?? null,
+          device: p.path
         }))
       }
     })
