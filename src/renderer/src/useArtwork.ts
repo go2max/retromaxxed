@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ArtReport } from '../../core/types'
 
-/** "needs": no usable picture, or a stand-in picture. "missing": none, or the listed file isn't there. */
-export type ArtFilter = 'needs' | 'missing' | 'placeholder' | 'all'
+/** "needs": no usable picture, or a stand-in picture, not counting "couldn't check". "missing": none, or the listed file isn't there. */
+export type ArtFilter = 'needs' | 'missing' | 'placeholder' | 'unchecked' | 'all'
 
 const PICTURES_KEY = 'rk3326-studio.gameplayPictures'
 

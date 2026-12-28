@@ -267,8 +267,9 @@ export type EjectOutcome =
 /**
  * "ok": has its own picture. "missing": none listed or found. "file-missing": listed, but the file isn't there or isn't a picture.
  * "placeholder": the very same picture is used by several different games, such as a drawing of a cartridge.
+ * "unchecked": couldn't be read (for example, the game list or the picture file can't be opened). Never counted as missing.
  */
-export type ArtStatus = 'ok' | 'missing' | 'file-missing' | 'placeholder'
+export type ArtStatus = 'ok' | 'missing' | 'file-missing' | 'placeholder' | 'unchecked'
 
 export interface ArtReference {
   /** Name of the matching picture in the Libretro collection. */
@@ -285,6 +286,8 @@ export interface ArtEntry {
   /** For placeholders: how many games on this card use the same picture. */
   sharedBy: number | null
   reference: ArtReference | null
+  /** For a picture that is shown: gamelist.xml doesn't name it with an image tag (found by convention or thumbnail). */
+  notLinked: boolean
 }
 
 export interface ArtReport {
