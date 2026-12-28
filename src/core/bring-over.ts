@@ -21,7 +21,6 @@ import {
   open,
   readdir,
   readFile,
-  realpath,
   rename,
   statfs,
   unlink,
@@ -30,6 +29,7 @@ import {
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { Stats } from 'node:fs'
 import { consoleInfo } from './consoles'
+import { realpathOfNearest } from './real-path'
 import { identifyChip, identifySystem } from './identify'
 import { listGamesIn } from './listing'
 import { isSaveFileName } from './saves'
@@ -193,8 +193,8 @@ export async function saveToComputer(drive: Drive, folder: string, options: Save
           const info = await lstatOrNull(dest)
           if (info && info.isFile() && info.size === listed.size && Math.abs(info.mtimeMs - listed.mtimeMs) <= MTIME_TOLERANCE_MS) {
             skipped++
-            ctx.files++
-            ctx.bytes += job.size
+            ctx.stats.files++
+            ctx.stats.bytes += job.size
             report(ctx)
             continue
           }
@@ -205,8 +205,8 @@ export async function saveToComputer(drive: Drive, folder: string, options: Save
             if (still !== listed.sha256) {
               problems.push(`${job.rel} changed after it was saved, so it was left alone.`)
               groupOk = false
-              ctx.files++
-              ctx.bytes += job.size
+              ctx.stats.files++
+              ctx.stats.bytes += job.size
               report(ctx)
               continue
             }
@@ -218,14 +218,14 @@ export async function saveToComputer(drive: Drive, folder: string, options: Save
           problems.push(result.text)
           groupOk = false
         } else {
-          ctx.files++
+          ctx.stats.files++
           if (result.kind === 'copied') {
             copied++
             bytes += job.size
           } else {
             skipped++
           }
-          ctx.bytes += job.size
+          ctx.stats.bytes += job.size
           if (!listed || result.kind === 'copied') {
             await appendFile(
               manifestPath,
@@ -296,23 +296,30 @@ export async function bringOver(source: BringSource, target: Drive, options: Cop
       await cleanStale(root, ctx.tmp)
     }
     report(ctx, true)
-    for (const job of prep.jobs) {
+    for (const batch of copyBatches(prep.jobs)) {
       throwIfCancelled(ctx)
-      const result = await runOne(job, ctx, job.root)
-      if (result.kind === 'problem') {
-        problems.push(result.text)
-      } else {
-        ctx.files++
-        ctx.bytes += job.size
-        if (result.kind === 'copied') {
-          copied++
-          bytes += job.size
-          await recordAdded(job, result.sha256, runId, records)
+      for (const root of new Set(batch.map((j) => j.root))) await requireRoot(root)
+      const { done: outcomes, error } = await runBatch(batch, ctx)
+      const copies: { job: Job; sha256: string }[] = []
+      for (const { job, placed } of outcomes) {
+        if (placed.kind === 'problem') {
+          problems.push(placed.text)
         } else {
-          skipped++
+          ctx.stats.files++
+          ctx.stats.bytes += job.size
+          if (placed.kind === 'copied') {
+            copied++
+            bytes += job.size
+            copies.push({ job, sha256: placed.sha256 })
+          } else {
+            skipped++
+          }
         }
-        report(ctx)
       }
+      // The history lines go down once per batch, after the files in it are whole and placed.
+      if (copies.length) await recordAdded(copies, runId, records)
+      if (error) throw error
+      report(ctx)
     }
   } catch (error) {
     const stop = await toStop(error, roots[0] ?? '')
@@ -1008,16 +1015,84 @@ interface Ctx {
   onProgress?: (progress: CopyProgress) => void
   totalFiles: number
   totalBytes: number
-  files: number
-  bytes: number
-  lastReport: number
+  /** Counters shared by every worker of the run. */
+  stats: { files: number; bytes: number; lastReport: number }
+  /** Folders already known to be real folders this run, so each path part is checked once, not per file. */
+  madeDirs: Set<string>
   /** The marker folder for temporary files, relative to each root. */
   tmp: string[]
-  /** One read buffer for the whole run, so small files don't each allocate a megabyte. */
+  /** One read buffer per worker, so small files running at the same time never share one. */
   buf: Buffer
 }
 
 type Placed = { kind: 'copied' | 'same'; sha256: string } | { kind: 'problem'; text: string }
+
+/** Files this size or smaller are copied several at a time. Bigger ones go one at a time, as before. */
+const SMALL_FILE_BYTES = 1024 * 1024
+/** How many small files are copied at the same time. Each has its own read buffer. */
+const PARALLEL_COPIES = 8
+
+/** Splits the jobs, in their order, into batches: runs of small files of up to PARALLEL_COPIES, and single big files. */
+export function copyBatches(jobs: Job[]): Job[][] {
+  const out: Job[][] = []
+  let current: Job[] = []
+  for (const job of jobs) {
+    // A batch never spans two phases (saves, then BIOS, then the rest): every save is whole before BIOS starts.
+    if (current.length && current[0]!.phase !== job.phase) {
+      out.push(current)
+      current = []
+    }
+    if (job.size > SMALL_FILE_BYTES) {
+      if (current.length) out.push(current)
+      current = []
+      out.push([job])
+      continue
+    }
+    current.push(job)
+    if (current.length === PARALLEL_COPIES) {
+      out.push(current)
+      current = []
+    }
+  }
+  if (current.length) out.push(current)
+  return out
+}
+
+/**
+ * Places every file of a batch at the same time. A failure in one stops the others from starting, and the first
+ * failure is the one thrown. Each file is still written to a temporary name, read back and compared, and renamed
+ * only when it is whole, exactly as before.
+ */
+async function runBatch(batch: Job[], ctx: Ctx): Promise<{ done: { job: Job; placed: Placed }[]; error: unknown | null }> {
+  const stop = new AbortController()
+  const onAbort = () => stop.abort()
+  ctx.signal?.addEventListener('abort', onAbort)
+  let firstError: unknown = null
+  let failed = false
+  // Results are kept in batch order. A file that finished before a failure elsewhere is still placed, so its
+  // history line can be written by the caller before the error is thrown.
+  const results: ({ job: Job; placed: Placed } | null)[] = batch.map(() => null)
+  try {
+    await Promise.all(
+      batch.map(async (job, i) => {
+        const worker: Ctx = { ...ctx, signal: stop.signal, buf: Buffer.allocUnsafe(CHUNK) }
+        try {
+          throwIfCancelled(worker)
+          results[i] = { job, placed: await runOne(job, worker, job.root) }
+        } catch (error) {
+          if (!failed) {
+            failed = true
+            firstError = error
+          }
+          stop.abort()
+        }
+      })
+    )
+    return { done: results.filter((r): r is { job: Job; placed: Placed } => r !== null), error: failed ? firstError : null }
+  } finally {
+    ctx.signal?.removeEventListener('abort', onAbort)
+  }
+}
 
 function newCtx(jobs: Job[], tmp: string[], options: CopyOptions): Ctx {
   return {
@@ -1025,9 +1100,8 @@ function newCtx(jobs: Job[], tmp: string[], options: CopyOptions): Ctx {
     onProgress: options.onProgress,
     totalFiles: jobs.length,
     totalBytes: jobs.reduce((sum, j) => sum + j.size, 0),
-    files: 0,
-    bytes: 0,
-    lastReport: 0,
+    stats: { files: 0, bytes: 0, lastReport: 0 },
+    madeDirs: new Set(),
     tmp,
     buf: Buffer.allocUnsafe(CHUNK)
   }
@@ -1036,9 +1110,9 @@ function newCtx(jobs: Job[], tmp: string[], options: CopyOptions): Ctx {
 function report(ctx: Ctx, force = false): void {
   if (!ctx.onProgress) return
   const now = Date.now()
-  if (!force && now - ctx.lastReport < PROGRESS_MS) return
-  ctx.lastReport = now
-  ctx.onProgress({ files: ctx.files, totalFiles: ctx.totalFiles, bytes: ctx.bytes, totalBytes: ctx.totalBytes })
+  if (!force && now - ctx.stats.lastReport < PROGRESS_MS) return
+  ctx.stats.lastReport = now
+  ctx.onProgress({ files: ctx.stats.files, totalFiles: ctx.totalFiles, bytes: ctx.stats.bytes, totalBytes: ctx.totalBytes })
 }
 
 function throwIfCancelled(ctx: Ctx): void {
@@ -1069,7 +1143,7 @@ async function placeFile(job: Job, ctx: Ctx, replace: boolean): Promise<Placed> 
   throwIfCancelled(ctx)
   await requireRoot(job.root)
   const parts = job.rel.split('/')
-  await ensureDirs(job.root, parts.slice(0, -1))
+  await ensureDirs(job.root, parts.slice(0, -1), ctx.madeDirs)
   const dest = join(job.root, ...parts)
   const found = await lstatOrNull(dest)
   if (found && !replace) return comparePlaced(job, dest, found, ctx)
@@ -1095,7 +1169,7 @@ async function comparePlaced(job: Job, dest: string, found: Stats, ctx: Ctx): Pr
 }
 
 async function copyNew(job: Job, dest: string, ctx: Ctx, replace: boolean): Promise<Placed> {
-  await ensureDirs(job.root, ctx.tmp)
+  await ensureDirs(job.root, ctx.tmp, ctx.madeDirs)
   const tmpAbs = join(job.root, ...ctx.tmp, `rk3326-tmp-${randomBytes(8).toString('hex')}.part`)
   let out: FileHandle | null = null
   let moved = false
@@ -1164,7 +1238,7 @@ async function pump(src: FileHandle, out: FileHandle, job: Job, ctx: Ctx): Promi
     if (size > job.size) throw new SourceFault(`${job.rel} changed while it was being copied, so it was left out.`)
     hash.update(buf.subarray(0, n))
     await writeAll(out, buf, n)
-    ctx.bytes += n
+    ctx.stats.bytes += n
     report(ctx)
   }
   return { sha256: hash.digest('hex'), size }
@@ -1228,18 +1302,30 @@ async function requireRoot(root: string): Promise<void> {
   if (!info.isDirectory() || info.isSymbolicLink()) throw new Stop('other')
 }
 
-/** Creates the folders in `parts` under root as needed. Refuses any link or non-folder on the way. */
-async function ensureDirs(root: string, parts: string[]): Promise<void> {
+/**
+ * Creates the folders in `parts` under root as needed. Refuses any link or non-folder on the way.
+ * `known` remembers the folders already checked in this run, so each path part is looked at once, not per file.
+ */
+async function ensureDirs(root: string, parts: string[], known?: Set<string>): Promise<void> {
   let rel: string[] = []
   for (const part of parts) {
     rel = [...rel, part]
     const abs = join(root, ...rel)
+    if (known?.has(abs)) continue
     const info = await lstatOrNull(abs)
     if (info === null) {
-      await mkdir(abs)
+      try {
+        await mkdir(abs)
+      } catch (error) {
+        // Another copy running at the same time may have made it first. Then it must still be a plain folder.
+        if (code(error) !== 'EEXIST') throw error
+        const again = await lstatOrNull(abs)
+        if (!again || again.isSymbolicLink() || !again.isDirectory()) throw new Stop('other')
+      }
     } else if (info.isSymbolicLink() || !info.isDirectory()) {
       throw new Stop('other')
     }
+    known?.add(abs)
   }
 }
 
@@ -1336,15 +1422,25 @@ async function folderIdentity(folder: string): Promise<CardIdentity | undefined>
  * Appends one line to .rk3326-studio/history/bring-<run>.jsonl on the new card. changes.ts only reads files named
  * <id>.json, so these files are invisible to History and Undo. A record can't break them.
  */
-async function recordAdded(job: Job, sha256: string, runId: string, started: Map<string, boolean>): Promise<void> {
-  const dir = [STUDIO, HISTORY]
-  const file = join(job.root, ...dir, `bring-${runId}.jsonl`)
-  if (!started.has(job.root)) {
-    await ensureDirs(job.root, dir)
-    await appendFile(file, JSON.stringify({ format: 1, kind: 'bring-over', id: runId }) + '\n', 'utf8')
-    started.set(job.root, true)
+/** Writes the history lines for a batch of copied files, one append per folder root. */
+async function recordAdded(records: { job: Job; sha256: string }[], runId: string, started: Map<string, boolean>): Promise<void> {
+  const byRoot = new Map<string, string[]>()
+  for (const { job, sha256 } of records) {
+    const lines = byRoot.get(job.root) ?? []
+    lines.push(JSON.stringify({ path: job.rel, bytes: job.size, sha256 }) + '\n')
+    byRoot.set(job.root, lines)
   }
-  await appendFile(file, JSON.stringify({ path: job.rel, bytes: job.size, sha256 }) + '\n', 'utf8')
+  for (const [root, lines] of byRoot) {
+    const dir = [STUDIO, HISTORY]
+    const file = join(root, ...dir, `bring-${runId}.jsonl`)
+    let text = lines.join('')
+    if (!started.has(root)) {
+      await ensureDirs(root, dir)
+      text = JSON.stringify({ format: 1, kind: 'bring-over', id: runId }) + '\n' + text
+      started.set(root, true)
+    }
+    await appendFile(file, text, 'utf8')
+  }
 }
 
 // ---- Small helpers ----
@@ -1429,8 +1525,9 @@ function isInside(child: string, parent: string): boolean {
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
 }
 
+/** The real, case-correct path of the longest existing part, plus the rest. Works for a folder not made yet. */
 async function realpathOrResolve(path: string): Promise<string> {
-  return realpath(path).catch(() => resolve(path))
+  return realpathOfNearest(resolve(path))
 }
 
 async function nearestExisting(path: string): Promise<string> {
