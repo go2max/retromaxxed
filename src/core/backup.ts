@@ -13,7 +13,7 @@ import * as yauzl from 'yauzl'
 import * as yazl from 'yazl'
 import { consoleName } from './consoles'
 import { findBootPartition, gamesPartitions } from './scan'
-import { isSaveFileName } from './saves'
+import { isSaveFileName, PSP_SAVE_FOLDERS } from './saves'
 import type {
   BackupCheck,
   BackupOutcome,
@@ -38,11 +38,12 @@ const MANIFEST_VERSION = 2
 const BIOS_FOLDER = 'bios'
 const SETTINGS_FOLDER = 'backup'
 const SETTINGS_FILES = ['arkosbackup.tar.gz', 'arkosbackup.log']
-const SAVE_FOLDERS_UNDER_PSP = new Set(['savedata', 'ppsspp_state'])
 const NAME_SUFFIX = ' incomplete.zip'
 const MAX_NAME_TRIES = 10_000
 const RM_OPTIONS = { force: true, maxRetries: 5, retryDelay: 100 } as const
 const CANT_OPEN = "This backup can't be opened."
+/** Saves kept on the Linux partition are not on the games partitions, so this computer can't read them. Shown on every plan. */
+export const LINUX_SAVES_NOTE = "Saves kept on the Linux partition can't be read from this computer, so they are not in this backup."
 
 /** Temporary files written by this app end with this. They are never saves, so every walk skips them. */
 export const TEMP_SUFFIX = '.rk3326-tmp'
@@ -141,6 +142,7 @@ export async function planBackup(drive: Drive): Promise<BackupPlan> {
   if (saves.length === 0) {
     notes.push("No saves were found. Some emulators may keep them where this computer can't look.")
   }
+  notes.push(LINUX_SAVES_NOTE)
 
   return {
     boot: totalOf(boot),
@@ -483,7 +485,7 @@ function isSavePath(parts: string[]): boolean {
   if (isSaveFileName(parts[parts.length - 1]!)) return true
   // Everything inside a SAVEDATA or PPSSPP_STATE folder under psp counts, whatever the file is called.
   const inside = parts.slice(1, -1).map((p) => p.toLowerCase())
-  return parts[0]!.toLowerCase() === 'psp' && inside.some((p) => SAVE_FOLDERS_UNDER_PSP.has(p))
+  return parts[0]!.toLowerCase() === 'psp' && inside.some((p) => PSP_SAVE_FOLDERS.has(p))
 }
 
 function ofKind(items: Item[], kind: Kind): Item[] {
