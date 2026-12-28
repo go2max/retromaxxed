@@ -559,11 +559,12 @@ ipcMain.handle('duplicates:compare', async (event, id: unknown, gameIds: unknown
   if (!isGameIdList(gameIds)) throw new Error('Invalid game list')
   // Its own flag: a long read must not block set-aside, apply or undo.
   if (compareRun) return null
-  const drive = await findDrive(id)
-  if (!drive) return null
+  // Claimed before anything is awaited, so a second press can't start a second read.
   const run = new AbortController()
   compareRun = run
   try {
+    const drive = await findDrive(id)
+    if (!drive) return null
     return await compareCopiesOnCard(drive, gameIds, {
       signal: run.signal,
       onProgress: (progress) => {
