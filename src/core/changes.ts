@@ -17,6 +17,10 @@ import type {
   ChangePlan,
   ChangeRecord,
   Drive,
+  FreeKept,
+  FreeOutcome,
+  FreePreview,
+  FreePreviewOutcome,
   MoveStep,
   Partition,
   UndoOutcome
@@ -65,8 +69,11 @@ interface StoredRecord {
   title: string
   /** ISO 8601. */
   created: string
-  state: 'running' | 'done' | 'undone'
+  /** "freeing" and "freed" are set-aside records only: their archive files were deleted on purpose (see freeSpace). */
+  state: 'running' | 'done' | 'undone' | 'freeing' | 'freed'
   steps: MoveStep[]
+  /** Freed records: what was kept in the archive folder, and why. */
+  freeKept?: FreeKept[]
   kind?: 'move' | 'edit' | 'add' | 'unpack' | 'saves' | 'rename'
   edits?: EditStep[]
   /** "rename" records: the moves, applied before the edits. Undo reads each one from the card, not from memory. */
@@ -802,17 +809,27 @@ function parseRecord(text: string, expectedId: string): StoredRecord | null {
   const title = typeof data.title === 'string' && data.title.length <= 300 ? data.title : null
   const created = typeof data.created === 'string' && !Number.isNaN(Date.parse(data.created)) ? data.created : null
   if (title === null || created === null) return null
-  if (data.state !== 'running' && data.state !== 'done' && data.state !== 'undone') return null
+  if (typeof data.state !== 'string' || !['running', 'done', 'undone', 'freeing', 'freed'].includes(data.state)) return null
+  const state = data.state as StoredRecord['state']
+  // Freeing only ever applies to set-aside records. Any other kind with these states is refused, as an unknown state is.
+  if ((data.state === 'freeing' || data.state === 'freed') && data.kind !== undefined) return null
+  const freeKept = data.freeKept === undefined ? undefined : validateFreeKept(data.freeKept)
+  if (freeKept === null) return null
+  if (data.state === 'freeing' || data.state === 'freed') {
+    const steps = validateSteps(expectedId, data.steps)
+    if (steps === null) return null
+    return { id: expectedId, title, created, state, steps, ...(freeKept ? { freeKept } : {}) }
+  }
   if (data.kind === 'edit') {
     const edits = validateEdits(expectedId, data.edits)
     if (edits === null) return null
-    return { id: expectedId, title, created, state: data.state, steps: [], kind: 'edit', edits }
+    return { id: expectedId, title, created, state, steps: [], kind: 'edit', edits }
   }
   if (data.kind === 'add' || data.kind === 'unpack') {
     // An unpack that was stopped before its first file has no files recorded yet: that is still a readable record.
     const added = validateAdded(data.added, data.kind, data.kind === 'unpack' && data.state === 'running')
     if (added === null) return null
-    if (data.kind === 'add') return { id: expectedId, title, created, state: data.state, steps: [], kind: 'add', added }
+    if (data.kind === 'add') return { id: expectedId, title, created, state, steps: [], kind: 'add', added }
     const guards = validateGuards(data.guards)
     const planned = validatePlanned(data.planned)
     if (guards === null || planned === null) return null
@@ -820,7 +837,7 @@ function parseRecord(text: string, expectedId: string): StoredRecord | null {
       id: expectedId,
       title,
       created,
-      state: data.state,
+      state,
       steps: [],
       kind: 'unpack',
       added,
@@ -831,23 +848,35 @@ function parseRecord(text: string, expectedId: string): StoredRecord | null {
   if (data.kind === 'saves') {
     const saves = validateSaveSteps(expectedId, data.saves)
     if (saves === null) return null
-    return { id: expectedId, title, created, state: data.state, steps: [], kind: 'saves', saves }
+    return { id: expectedId, title, created, state, steps: [], kind: 'saves', saves }
   }
   if (data.kind === 'rename') {
     const renames = validateRenames(data.renames)
     const edits = Array.isArray(data.edits) && data.edits.length === 0 ? [] : validateEdits(expectedId, data.edits)
     if (renames === null || edits === null) return null
-    return { id: expectedId, title, created, state: data.state, steps: [], kind: 'rename', renames, edits }
+    return { id: expectedId, title, created, state, steps: [], kind: 'rename', renames, edits }
   }
   if (data.kind === 'move') {
     const steps = validateMoveSteps(data.steps)
     if (steps === null) return null
-    return { id: expectedId, title, created, state: data.state, steps, kind: 'move' }
+    return { id: expectedId, title, created, state, steps, kind: 'move' }
   }
   if (data.kind !== undefined) return null
   const steps = validateSteps(expectedId, data.steps)
   if (steps === null) return null
-  return { id: expectedId, title, created, state: data.state, steps }
+  return { id: expectedId, title, created, state, steps }
+}
+
+/** The kept list of a freed record. Null when it is malformed; undefined when there is none. */
+function validateFreeKept(raw: unknown): FreeKept[] | undefined | null {
+  if (!Array.isArray(raw) || raw.length > MAX_STEPS) return null
+  const out: FreeKept[] = []
+  for (const item of raw) {
+    if (!isObject(item) || typeof item.path !== 'string' || typeof item.reason !== 'string') return null
+    if (item.path.length > 1000 || item.reason.length > 500) return null
+    out.push({ path: item.path, reason: item.reason })
+  }
+  return out
 }
 
 const SHA256 = /^[0-9a-f]{64}$/
@@ -984,6 +1013,7 @@ function serialise(record: StoredRecord): string {
   }
   if (record.kind) data.kind = record.kind
   data.steps = record.steps.map((s) => ({ from: s.from, to: s.to, bytes: s.bytes, modifiedMs: s.modifiedMs }))
+  if (record.freeKept) data.freeKept = record.freeKept
   if (record.kind === 'edit') data.edits = record.edits
   if (record.kind === 'rename') {
     data.renames = record.renames
@@ -1026,7 +1056,8 @@ function toChangeRecord(record: StoredRecord): ChangeRecord {
             ? saves.reduce((sum, s) => sum + s.writtenBytes, 0)
             : record.steps.reduce((sum, s) => sum + s.bytes, 0),
     state: record.state === 'running' ? 'interrupted' : record.state,
-    ...(isAddKind(record.kind) ? { removes: true } : {})
+    ...(isAddKind(record.kind) ? { removes: true } : {}),
+    freeable: record.kind === undefined && (record.state === 'done' || record.state === 'freeing')
   }
 }
 
@@ -2113,6 +2144,9 @@ async function runUndo(drive: Drive, id: string, onProgress: OnProgress): Promis
   if ('reason' in found) return failed(found.reason)
   const { root, record } = found
   if (record.state === 'undone') return { status: 'done', files: 0 }
+  // Freed files were deleted on purpose, and a stopped free can't be put back part way: both are refused, with the reason.
+  if (record.state === 'freed') return failed('freed')
+  if (record.state === 'freeing') return failed('freeing')
   if (record.kind === 'edit') return runUndoEdits(root, record, onProgress)
   if (record.kind === 'rename') return runUndoRename(root, record, onProgress)
   if (isAddKind(record.kind)) {
@@ -2529,6 +2563,222 @@ async function runUndoSaves(root: string, record: StoredRecord, onProgress: OnPr
     return { status: 'failed', reason: await failureOf(error, root) }
   }
   return { status: 'done', files: saves.filter((s) => s.changed).length }
+}
+
+// ---- Freeing space ----
+//
+// The only place this app deletes a file. It deletes the archive copies of ONE set-aside change, and only the files
+// its record lists, at the size the record gives. Nothing is deleted by a wildcard or a folder: each file is checked
+// and removed on its own, then empty folders are removed (rmdir only removes empty folders). Saves, game lists, BIOS
+// files and anything in a studio folder are kept, as are copies of edited lists (those are not set-aside changes).
+// The record says "freeing" and is synced before the first delete, and "freed" after the last. A stop in between
+// shows as "freeing" and can be finished with the same word. Undo of a freed or freeing change is refused.
+
+/** Most entries read in one change's archive folder. More than this is refused rather than read in part. */
+const MAX_ARCHIVE_ENTRIES = 20000
+
+/** Why a change can't be freed at all, or null when it can (done, or stopped part way while freeing). */
+function freeRefusalFor(record: StoredRecord): ChangeFailure | null {
+  if (record.kind !== undefined) return 'not-freeable'
+  if (record.state === 'freed') return 'freed'
+  if (record.state === 'freeing' || record.state === 'done') return null
+  return 'not-freeable'
+}
+
+/** Why one archived file must stay, as a short phrase, or null when it may be deleted. */
+function freeKeepReason(step: MoveStep): string | null {
+  const name = baseName(step.from)
+  if (isSaveFileName(name) || isProtected(step.from)) return 'is save data or a game list'
+  if (!isSafeRelative(step.from) || isStudioPath(step.from)) return "has a name this app can't delete"
+  return fileRefusal(step.from)
+}
+
+interface JudgedFree {
+  /** Files that may be deleted now: each is a plain file of the recorded size. */
+  remove: MoveStep[]
+  /** Everything that stays, with the reason. */
+  kept: FreeKept[]
+}
+
+/** Sorts a record's archived files into delete and keep. Only reads, and never follows a link. */
+async function judgeFree(root: string, record: StoredRecord): Promise<JudgedFree> {
+  const remove: MoveStep[] = []
+  const kept: FreeKept[] = []
+  const prefix = `${STUDIO}/archive/${record.id}/`
+  for (const step of record.steps) {
+    const name = baseName(step.from)
+    const why = freeKeepReason(step)
+    if (why !== null) {
+      kept.push({ path: step.from, reason: `${name} ${why}, so it stays.` })
+      continue
+    }
+    if (!step.to.startsWith(prefix) || !isSafeRelative(step.to)) {
+      kept.push({ path: step.from, reason: `${name} has a name this app can't delete, so it stays.` })
+      continue
+    }
+    try {
+      if ((await ancestorState(root, step.to.split('/').slice(0, -1))) === 'missing') {
+        kept.push({ path: step.from, reason: `${name} is no longer in the archive, so there is nothing to free.` })
+        continue
+      }
+      const info = await lstatOrNull(absOf(root, step.to))
+      if (info === null) {
+        kept.push({ path: step.from, reason: `${name} is no longer in the archive, so there is nothing to free.` })
+      } else if (info.isSymbolicLink() || !info.isFile()) {
+        kept.push({ path: step.from, reason: `${name} is not a plain file, so it stays.` })
+      } else if (info.size !== step.bytes) {
+        kept.push({ path: step.from, reason: `${name} has changed since it was set aside, so it stays.` })
+      } else {
+        remove.push(step)
+      }
+    } catch {
+      // A folder that is a link, or a read that failed: say so, and keep the file. Never guess that it is gone.
+      kept.push({ path: step.from, reason: `${name} couldn't be checked, so it stays.` })
+    }
+  }
+  kept.push(...(await unlistedInArchive(root, record)))
+  return { remove, kept }
+}
+
+/** Files in the change's archive folder that its record doesn't list. They stay, and are named. Links are not followed. */
+async function unlistedInArchive(root: string, record: StoredRecord): Promise<FreeKept[]> {
+  const base = `${STUDIO}/archive/${record.id}`
+  if ((await ancestorState(root, [STUDIO, 'archive', record.id])) === 'missing') return []
+  const listed = new Set(record.steps.map((s) => s.to.toLowerCase()))
+  const out: FreeKept[] = []
+  let seen = 0
+  const walk = async (rel: string): Promise<void> => {
+    for (const entry of await readdir(absOf(root, rel), { withFileTypes: true })) {
+      if (++seen > MAX_ARCHIVE_ENTRIES) throw new Stop('other')
+      const child = `${rel}/${entry.name}`
+      const shown = child.slice(base.length + 1)
+      if (entry.isSymbolicLink()) {
+        out.push({ path: shown, reason: `${entry.name} is a link, so it stays.` })
+      } else if (entry.isDirectory()) {
+        await walk(child)
+      } else if (!listed.has(child.toLowerCase())) {
+        out.push({ path: shown, reason: `${entry.name} isn't on this change's list, so it stays.` })
+      }
+    }
+  }
+  await walk(base)
+  return out
+}
+
+/** Works out what freeing this change would delete, and what would stay. Only reads: nothing is deleted. */
+export async function planFreeSpace(drive: Drive, changeId: string): Promise<FreePreviewOutcome> {
+  try {
+    if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
+    if (typeof changeId !== 'string' || !CHANGE_ID.test(changeId)) return { status: 'failed', reason: 'other' }
+    const found = await findRecord(drive, changeId)
+    if ('reason' in found) return { status: 'failed', reason: found.reason }
+    const refusal = freeRefusalFor(found.record)
+    if (refusal) return { status: 'failed', reason: refusal }
+    const judged = await judgeFree(found.root, found.record)
+    const files = judged.remove.map((s) => ({ path: s.from, bytes: s.bytes }))
+    const preview: FreePreview = {
+      changeId,
+      title: found.record.title,
+      files,
+      bytes: files.reduce((sum, f) => sum + f.bytes, 0),
+      kept: judged.kept,
+      resuming: found.record.state === 'freeing'
+    }
+    return { status: 'ok', preview }
+  } catch {
+    return { status: 'failed', reason: 'other' }
+  }
+}
+
+/**
+ * Deletes the archive copies of one set-aside change, as previewed. `typed` must be exactly "DELETE". Writes
+ * "freeing" first, deletes each listed file, then writes "freed". Undo can't put these files back afterwards.
+ */
+export async function freeSpace(drive: Drive, changeId: string, typed: unknown, onProgress: OnProgress = () => {}): Promise<FreeOutcome> {
+  if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
+  if (typeof changeId !== 'string' || !CHANGE_ID.test(changeId)) return { status: 'failed', reason: 'other' }
+  if (typed !== 'DELETE') return { status: 'failed', reason: 'not-confirmed' }
+  return exclusive<FreeOutcome>(() => runFree(drive, changeId, onProgress), { status: 'failed', reason: 'other' })
+}
+
+async function runFree(drive: Drive, id: string, onProgress: OnProgress): Promise<FreeOutcome> {
+  const failed = (reason: ChangeFailure): FreeOutcome => ({ status: 'failed', reason })
+  const found = await findRecord(drive, id).catch((): { reason: ChangeFailure } => ({ reason: 'other' }))
+  if ('reason' in found) return failed(found.reason)
+  const { root, record } = found
+  const refusal = freeRefusalFor(record)
+  if (refusal) return failed(refusal)
+  const resuming = record.state === 'freeing'
+
+  let judged: JudgedFree
+  try {
+    judged = await judgeFree(root, record)
+  } catch (error) {
+    return failed(await failureOf(error, root))
+  }
+  if (!resuming && judged.remove.length === 0) return { status: 'done', removed: [], bytes: 0, kept: judged.kept }
+
+  // First: the record says "freeing", synced, before any file is deleted.
+  if (!resuming) {
+    try {
+      await writeRecord(root, { ...record, state: 'freeing' }, [])
+    } catch (error) {
+      return failed(await failureOf(error, root))
+    }
+  }
+
+  const removed: string[] = []
+  const kept = [...judged.kept]
+  let bytes = 0
+  try {
+    for (let i = 0; i < judged.remove.length; i++) {
+      const step = judged.remove[i]!
+      const result = await removeOne(root, record.id, step)
+      if (result === 'removed') {
+        removed.push(step.from)
+        bytes += step.bytes
+      } else {
+        const name = baseName(step.from)
+        kept.push({
+          path: step.from,
+          reason: result === 'gone' ? `${name} is no longer in the archive, so there is nothing to free.` : `${name} has changed since it was set aside, so it stays.`
+        })
+      }
+      onProgress({ done: i + 1, total: judged.remove.length })
+    }
+  } catch (error) {
+    // Stopped part way: what was removed stays removed, and the record stays "freeing" until it is finished.
+    return { status: 'interrupted', removed, kept, reason: await failureOf(error, root) }
+  }
+
+  // Empty folders of this change only. rmdir never removes a folder that still holds a kept file.
+  await removeEmptyArchive(root, record)
+
+  // Last: the record says "freed", with what was kept and why. A failure here leaves "freeing", which is shown honestly.
+  try {
+    await writeRecord(root, { ...record, state: 'freed', freeKept: kept }, [])
+  } catch (error) {
+    return { status: 'interrupted', removed, kept, reason: await failureOf(error, root) }
+  }
+  return { status: 'done', removed, bytes, kept }
+}
+
+/** Deletes one archived file, after checking again that it is a plain file of the recorded size. Never a folder. */
+async function removeOne(root: string, id: string, step: MoveStep): Promise<'removed' | 'changed' | 'gone'> {
+  await checkRoot(root)
+  if (!step.to.startsWith(`${STUDIO}/archive/${id}/`) || !isSafeRelative(step.to)) throw new Stop('other')
+  if ((await ancestorState(root, step.to.split('/').slice(0, -1))) === 'missing') return 'gone'
+  const info = await lstatOrNull(absOf(root, step.to))
+  if (info === null) return 'gone'
+  if (info.isSymbolicLink() || !info.isFile() || info.size !== step.bytes) return 'changed'
+  try {
+    await unlink(absOf(root, step.to))
+  } catch (error) {
+    if (code(error) === 'ENOENT') return 'gone'
+    throw error
+  }
+  if ((await lstatOrNull(absOf(root, step.to))) !== null) throw new Stop('other')
+  return 'removed'
 }
 
 // ---- Rename: moves and text edits as ONE change ----
