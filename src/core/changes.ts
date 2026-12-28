@@ -44,6 +44,8 @@ const MAX_RECORD_BYTES = 1024 * 1024
 const MAX_RECORDS = 1000
 /** Larger plans are split: a record holds every step, and must stay under MAX_RECORD_BYTES to be listed. */
 const MAX_STEPS = 2000
+/** Most files one change may hold. Bigger sets must be split by the caller or refused. */
+export const MAX_CHANGE_FILES = MAX_STEPS
 /** FAT and exFAT store times in 2-second steps. */
 const MTIME_TOLERANCE_MS = 2000
 const PROTECTED_FOLDERS = new Set(['savedata', 'ppsspp_state'])
@@ -78,6 +80,11 @@ interface StoredRecord {
   saves?: SaveStep[]
   /** "add" records: small text files this change created. Undo removes each one that is still unchanged. */
   added?: AddedFile[]
+  /**
+   * "unpack" records: the archives this unpack read from. Undo of the unpack is refused while any of them is not
+   * at its place on the card, so the person is never left with neither the archive nor its files.
+   */
+  guards?: string[]
 }
 
 /** One small text file a change created. `dirs` are the folders the change made for it, parents first. */
@@ -501,6 +508,100 @@ export async function planFiles(drive: Drive, paths: string[], reason: string): 
   return { id, title, steps, bytes: steps.reduce((sum, s) => sum + s.bytes, 0), skipped }
 }
 
+/**
+ * Works out how to set a whole theme folder aside: every file inside themes/<name>, at any depth, as one change that
+ * undo can put back. planFiles refuses theme folders, so this has its own checks: the name must be one plain folder,
+ * the folder itself and everything in it must be real (no links, nothing unreadable), no save or game list may be
+ * inside, and the change may not hold more than MAX_CHANGE_FILES files. Empty folders are left where they are.
+ * Nothing is deleted. Only reads.
+ */
+export async function planThemeFolder(drive: Drive, themeName: string): Promise<ChangePlan> {
+  const id = newChangeId()
+  const title = `Set aside theme ${typeof themeName === 'string' ? themeName.slice(0, 200) : ''}`.trim()
+  const refuse = (reason: string): ChangePlan => ({ id, title, steps: [], bytes: 0, skipped: [reason] })
+  const safety = checkDrive(drive)
+  if (!safety.ok) return refuse(safety.reason)
+  if (typeof themeName !== 'string' || !isSafeRelative(themeName) || themeName.includes('/')) {
+    return refuse('That theme name is not one folder name this app can move.')
+  }
+  const partitions = gamesPartitions(drive)
+  if (partitions.length !== 1) return refuse('Themes can be set aside only on a card with one games partition.')
+  const root = partitions[0]!.mountPath
+  if (!root) return refuse("The games partition couldn't be read.")
+  const rel = `themes/${themeName}`
+  try {
+    await checkRoot(root)
+    const folder = await entryAt(root, rel)
+    if (folder === null) return refuse('That theme is no longer on the card.')
+    if (folder.isSymbolicLink() || !folder.isDirectory()) return refuse('That theme is a link or not a folder, so it is left alone.')
+  } catch {
+    return refuse("The games partition couldn't be read.")
+  }
+
+  const found: { rel: string; size: number; mtimeMs: number }[] = []
+  const problem = await collectThemeFiles(join(root, 'themes', themeName), rel, found)
+  if (problem !== null) return refuse(problem)
+  if (found.length > MAX_CHANGE_FILES) {
+    return refuse(
+      `This theme has ${found.length.toLocaleString()} files. One change can hold at most ${MAX_CHANGE_FILES.toLocaleString()}, so it was not set aside. Move part of it by hand first.`
+    )
+  }
+  if (found.length === 0) return refuse('This theme has no files to set aside.')
+  if (found.some((f) => isProtected(f.rel))) return refuse('This theme holds save data or a game list, so it is left alone.')
+
+  const steps: MoveStep[] = found.map((f) => ({
+    from: f.rel,
+    to: `${STUDIO}/archive/${id}/${f.rel}`,
+    bytes: f.size,
+    modifiedMs: f.mtimeMs
+  }))
+  remember(id, partitions[0]!.label, 'set-aside')
+  return { id, title, steps, bytes: steps.reduce((sum, s) => sum + s.bytes, 0), skipped: [] }
+}
+
+/**
+ * Lists every plain file under a folder, into `out` with paths inside the games partition. Returns a plain reason
+ * when anything can't be used: a link, a folder that can't be read, or a file that can't be checked. Never follows links.
+ */
+async function collectThemeFiles(
+  abs: string,
+  rel: string,
+  out: { rel: string; size: number; mtimeMs: number }[]
+): Promise<string | null> {
+  const depthLimit = 12
+  const stack: { abs: string; rel: string; depth: number }[] = [{ abs, rel, depth: 0 }]
+  while (stack.length > 0) {
+    const next = stack.pop()!
+    let entries
+    try {
+      entries = await readdir(next.abs, { withFileTypes: true })
+    } catch {
+      return "A folder in this theme couldn't be read, so the theme was not set aside."
+    }
+    for (const entry of entries) {
+      const childRel = `${next.rel}/${entry.name}`
+      if (entry.isSymbolicLink()) return 'This theme holds a link, so it is left alone.'
+      if (!isSafeRelative(childRel)) return `${entry.name} has a name this app can't move safely, so the theme was left alone.`
+      if (entry.isDirectory()) {
+        if (next.depth + 1 > depthLimit) return 'This theme is nested too deeply to set aside safely.'
+        stack.push({ abs: join(next.abs, entry.name), rel: childRel, depth: next.depth + 1 })
+      } else if (entry.isFile()) {
+        let info
+        try {
+          info = await lstat(join(next.abs, entry.name))
+        } catch {
+          return `${entry.name} couldn't be checked, so the theme was not set aside.`
+        }
+        out.push({ rel: childRel, size: info.size, mtimeMs: info.mtimeMs })
+        if (out.length > MAX_CHANGE_FILES) return null
+      } else {
+        return `${entry.name} is not a plain file or folder, so the theme was left alone.`
+      }
+    }
+  }
+  return null
+}
+
 /** Largest text file applyNewFiles will write, in bytes. Notes and sheets are small. */
 const MAX_NEW_TEXT_BYTES = 64 * 1024
 /** Most files one change may add. */
@@ -692,7 +793,10 @@ function parseRecord(text: string, expectedId: string): StoredRecord | null {
   if (data.kind === 'add' || data.kind === 'unpack') {
     const added = validateAdded(data.added, data.kind)
     if (added === null) return null
-    return { id: expectedId, title, created, state, steps: [], kind: data.kind, added }
+    if (data.kind === 'add') return { id: expectedId, title, created, state, steps: [], kind: 'add', added }
+    const guards = validateGuards(data.guards)
+    if (guards === null) return null
+    return { id: expectedId, title, created, state, steps: [], kind: 'unpack', added, ...(guards.length > 0 ? { guards } : {}) }
   }
   if (data.kind === 'saves') {
     const saves = validateSaveSteps(expectedId, data.saves)
@@ -724,6 +828,13 @@ function validateFreeKept(raw: unknown): FreeKept[] | undefined | null {
 
 const SHA256 = /^[0-9a-f]{64}$/
 
+/** The archive paths an unpack record guards. Absent means none. */
+function validateGuards(raw: unknown): string[] | null {
+  if (raw === undefined) return []
+  if (!Array.isArray(raw) || raw.length > MAX_UNPACK_FILES) return null
+  return raw.every((g) => isSafeRelative(g)) ? (raw as string[]) : null
+}
+
 /** Edit steps from a record. Each file is a text file of a kind this app edits, and its copy sits in this change's archive. */
 function validateEdits(id: string, raw: unknown): EditStep[] | null {
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_STEPS) return null
@@ -733,7 +844,9 @@ function validateEdits(id: string, raw: unknown): EditStep[] | null {
   for (const item of raw) {
     if (!isObject(item)) return null
     const { path, copy, origSha, origBytes, newSha, newBytes, created } = item
-    if (!isSafeRelative(path) || isStudioPath(path) || !EDITABLE.test(path)) return null
+    // A picture is allowed only as a file this change created (no saved copy), so undo can only remove it.
+    const newPicture = created === true && copy === null && typeof path === 'string' && NEW_PICTURE.test(path)
+    if (!isSafeRelative(path) || isStudioPath(path) || !(EDITABLE.test(path) || newPicture)) return null
     if (seen.has(path.toLowerCase())) return null
     seen.add(path.toLowerCase())
     if (copy !== null && (typeof copy !== 'string' || copy !== prefix + path)) return null
@@ -786,6 +899,7 @@ function serialise(record: StoredRecord): string {
   if (record.freeKept) data.freeKept = record.freeKept
   if (record.kind === 'edit') data.edits = record.edits
   if (isAddKind(record.kind)) data.added = record.added
+  if (record.kind === 'unpack' && record.guards?.length) data.guards = record.guards
   if (record.kind === 'saves') data.saves = record.saves
   return JSON.stringify(data, null, 2) + '\n'
 }
@@ -1156,7 +1270,7 @@ function sha256Of(data: Buffer): string {
 
 async function runEdits(
   drive: Drive,
-  options: { label: string | null; title: string; edits: TextEdit[] },
+  options: { label: string | null; title: string; edits: TextEdit[]; pictures?: boolean },
   onProgress: OnProgress
 ): Promise<ApplyOutcome> {
   const failed = (reason: ChangeFailure): ApplyOutcome => ({ status: 'failed', reason })
@@ -1169,7 +1283,8 @@ async function runEdits(
   if (!Array.isArray(edits) || edits.length === 0 || edits.length > MAX_STEPS) return failed('other')
   const seen = new Set<string>()
   for (const e of edits) {
-    if (!isSafeRelative(e.path) || isStudioPath(e.path) || !EDITABLE.test(e.path) || isSaveFileName(baseName(e.path))) return failed('other')
+    const picture = options.pictures === true && e.expectSha === null && NEW_PICTURE.test(e.path)
+    if (!isSafeRelative(e.path) || isStudioPath(e.path) || !(EDITABLE.test(e.path) || picture) || isSaveFileName(baseName(e.path))) return failed('other')
     if (seen.has(e.path.toLowerCase())) return failed('other')
     seen.add(e.path.toLowerCase())
     if (e.expectSha !== null && !SHA256.test(e.expectSha)) return failed('other')
@@ -1278,6 +1393,27 @@ async function runEdits(
   }
   await removeCreated(root, created)
   return failed(failure)
+}
+
+/** The only picture kind applyPictureEdits writes, and only as a file that does not exist yet. */
+const NEW_PICTURE = /\.png$/i
+
+/**
+ * One change that writes a new PNG and points a gamelist.xml at it. Exactly two edits: the list (must already exist,
+ * checked by its hash) and one new .png (must not exist). The picture is never overwritten, and undo removes it again
+ * only while it is still exactly what was written, and puts the list back byte for byte.
+ */
+export async function applyPictureEdits(
+  drive: Drive,
+  options: { label: string | null; title: string; edits: TextEdit[] },
+  onProgress: OnProgress = () => {}
+): Promise<ApplyOutcome> {
+  const failed: ApplyOutcome = { status: 'failed', reason: 'other' }
+  if (!checkDrive(drive).ok || !Array.isArray(options.edits) || options.edits.length !== 2) return failed
+  const list = options.edits.filter((e) => /(^|\/)gamelist\.xml$/i.test(e.path) && e.expectSha !== null)
+  const picture = options.edits.filter((e) => NEW_PICTURE.test(e.path) && e.expectSha === null)
+  if (list.length !== 1 || picture.length !== 1) return failed
+  return exclusive(() => runEdits(drive, { ...options, pictures: true }, onProgress), failed)
 }
 
 /** Keeps the first original of a file under .rk3326-studio/originals, once. Never overwritten. */
@@ -1495,10 +1631,14 @@ export async function applyStreamedFiles(
   files: StreamedFile[],
   reason: string,
   onProgress: OnProgress = () => {},
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  guards: string[] = []
 ): Promise<ApplyOutcome> {
   if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
-  return exclusive(() => runStreamedFiles(drive, files, reason, onProgress, signal), { status: 'failed', reason: 'other' })
+  if (!Array.isArray(guards) || guards.length > MAX_UNPACK_FILES || !guards.every((g) => isSafeRelative(g))) {
+    return { status: 'failed', reason: 'other' }
+  }
+  return exclusive(() => runStreamedFiles(drive, files, reason, onProgress, signal, guards), { status: 'failed', reason: 'other' })
 }
 
 function isAddKind(kind: StoredRecord['kind']): boolean {
@@ -1517,7 +1657,8 @@ async function runStreamedFiles(
   files: StreamedFile[],
   reason: string,
   onProgress: OnProgress,
-  signal: AbortSignal | undefined
+  signal: AbortSignal | undefined,
+  guards: string[]
 ): Promise<ApplyOutcome> {
   const failed = (reason: ChangeFailure): ApplyOutcome => ({ status: 'failed', reason })
   const title = titleText(reason)
@@ -1543,6 +1684,16 @@ async function runStreamedFiles(
   const createdAt = new Date().toISOString()
   const created: string[] = []
   const added: AddedFile[] = []
+  const unpackRecord = (state: StoredRecord['state']): StoredRecord => ({
+    id,
+    title,
+    created: createdAt,
+    state,
+    steps: [],
+    kind: 'unpack',
+    added,
+    ...(guards.length > 0 ? { guards } : {})
+  })
 
   // Every file must be new before anything is written. The record starts as "running" with no files, then grows.
   try {
@@ -1550,7 +1701,7 @@ async function runStreamedFiles(
     for (const f of files) {
       if ((await entryAt(root, f.path)) !== null) throw new Stop('changed-since-preview')
     }
-    await writeRecord(root, { id, title, created: createdAt, state: 'running', steps: [], kind: 'unpack', added }, created)
+    await writeRecord(root, unpackRecord('running'), created)
   } catch (error) {
     await removeCreated(root, created)
     return failed(await failureOf(error, root))
@@ -1569,7 +1720,7 @@ async function runStreamedFiles(
       added.push({ path: f.path, newSha: sha, newBytes: f.bytes, dirs })
       done += f.bytes
       onProgress({ done, total: totalBytes })
-      await writeRecord(root, { id, title, created: createdAt, state: 'running', steps: [], kind: 'unpack', added }, created)
+      await writeRecord(root, unpackRecord('running'), created)
     } catch (error) {
       failure = signal?.aborted ? 'other' : await failureOf(error, root)
       break
@@ -1578,7 +1729,7 @@ async function runStreamedFiles(
 
   if (failure === null) {
     try {
-      await writeRecord(root, { id, title, created: createdAt, state: 'done', steps: [], kind: 'unpack', added }, created)
+      await writeRecord(root, unpackRecord('done'), created)
       return { status: 'done', changeId: id, files: added.length }
     } catch (error) {
       return { status: 'interrupted', changeId: id, reason: await failureOf(error, root) }
@@ -1775,6 +1926,17 @@ async function runUndo(drive: Drive, id: string, onProgress: OnProgress): Promis
   if (record.state === 'freed') return failed('freed')
   if (record.state === 'freeing') return failed('freeing')
   if (record.kind === 'edit') return runUndoEdits(root, record, onProgress)
+  if (isAddKind(record.kind)) {
+    const held = await heldArchives(root, record)
+    if (held.length > 0) {
+      const left = held.map((path) => ({
+        path,
+        reason: 'The original archive is not in its place, so these files were kept. Undo its set-aside in History first.'
+      }))
+      return { status: 'partial', files: 0, left }
+    }
+    return runUndoAdded(root, record, onProgress)
+  }
   if (isAddKind(record.kind)) return runUndoAdded(root, record, onProgress)
   if (record.kind === 'saves') return runUndoSaves(root, record, onProgress)
 
@@ -1806,6 +1968,17 @@ async function runUndo(drive: Drive, id: string, onProgress: OnProgress): Promis
   // Only set-aside records own their archive folders. A move never removes a console folder.
   if (record.kind === undefined) await removeEmptyArchive(root, record)
   return { status: 'done', files: total }
+}
+
+/** The guarded archives of an unpack that are not at their place on the card as plain files. */
+async function heldArchives(root: string, record: StoredRecord): Promise<string[]> {
+  const held: string[] = []
+  for (const path of record.guards ?? []) {
+    // A check that fails counts as held: the files are kept rather than risk leaving neither copy.
+    const info = await entryAt(root, path).catch(() => undefined)
+    if (info === null || info === undefined || !info.isFile()) held.push(path)
+  }
+  return held
 }
 
 /** Puts one file back. Returns a plain reason if it was left alone, or null when it is in its place. */

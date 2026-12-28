@@ -418,6 +418,27 @@ describe('untrusted or older records', () => {
     expect(await undoChange(drive, id)).toEqual({ status: 'failed', reason: 'other' })
   })
 
+  it('an unpack with guarded archive paths is never freed, and its files stay', async () => {
+    const id = '20260101-100000-777777'
+    const rel = 'gba/Unpacked.txt'
+    await mkdir(join(games, 'gba'), { recursive: true })
+    await writeFile(join(games, rel), 'unpacked')
+    const archive = `${ARCHIVE}/${id}/gba/Guarded.zip`
+    await mkdir(join(games, ARCHIVE, id, 'gba'), { recursive: true })
+    await writeFile(join(games, archive), 'guarded copy')
+    await writeRaw(id, {
+      ...rawRecord(id, [stepFor(id, 'gba/Beta (USA) [!].zip')]),
+      steps: [],
+      kind: 'unpack',
+      added: [{ path: rel, newSha: sha('unpacked'), newBytes: 8, dirs: [] }],
+      guards: [archive]
+    })
+    expect(await planFreeSpace(drive, id)).toEqual({ status: 'failed', reason: 'not-freeable' })
+    expect(await freeSpace(drive, id, 'DELETE')).toEqual({ status: 'failed', reason: 'not-freeable' })
+    expect(await readFile(join(games, archive), 'utf8')).toBe('guarded copy')
+    expect(await readFile(join(games, rel), 'utf8')).toBe('unpacked')
+  })
+
   it('a freeing or freed record on a change that is not set aside is refused', async () => {
     const id = '20260101-100000-555555'
     await writeRaw(id, rawRecord(id, [stepFor(id, 'gba/Beta (USA) [!].zip')], { kind: 'move', state: 'freed' }))

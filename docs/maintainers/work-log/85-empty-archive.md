@@ -13,7 +13,7 @@ Undo won't work afterwards, and types DELETE. Then only the files that change's 
 - `src/main/record.ts`, `src/main/index.ts`, `src/preload/index.ts`: `changes:freePreview` and `changes:free`.
   The window sends the card id, the change id and the typed word. It never sends a path.
 - `src/renderer/src/History.tsx`, `useChanges.ts`: the panel, the result, and a repairs reload after freeing.
-- `test/free-space.test.ts`: 23 tests. `test/changes.test.ts`: two expectations gained `freeable`.
+- `test/free-space.test.ts`: 24 tests. `test/changes.test.ts`: two expectations gained `freeable`.
 
 ## Decisions and why
 - Only set-aside changes (no `kind`) can be freed. Edits, added files, unpacks, saves and moves are refused.

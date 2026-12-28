@@ -130,7 +130,7 @@ function startsWith(b: Uint8Array, at: number, text: string): boolean {
 }
 
 /** The orientation tag (0x0112) in the first image directory of a TIFF block. 1 when missing or out of range. */
-function tiffOrientation(b: Uint8Array, start: number, end: number): number {
+export function tiffOrientation(b: Uint8Array, start: number, end: number): number {
   if (start + 8 > end || end > b.length) return 1
   const little = b[start] === 0x49 && b[start + 1] === 0x49
   const big = b[start] === 0x4d && b[start + 1] === 0x4d
