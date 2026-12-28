@@ -1587,6 +1587,24 @@ export async function applyPictureEdits(
   return exclusive(() => runEdits(drive, { ...options, pictures: true }, onProgress), failed)
 }
 
+/**
+ * One change for a console that has no gamelist.xml yet: writes the new list and one new PNG beside it. Both must not
+ * exist yet. Undo removes both again, but only while they are still exactly what was written, so the card is back to
+ * how it was before the change (no list at all).
+ */
+export async function applyPictureNewList(
+  drive: Drive,
+  options: { label: string | null; title: string; edits: TextEdit[] },
+  onProgress: OnProgress = () => {}
+): Promise<ApplyOutcome> {
+  const failed: ApplyOutcome = { status: 'failed', reason: 'other' }
+  if (!checkDrive(drive).ok || !Array.isArray(options.edits) || options.edits.length !== 2) return failed
+  const list = options.edits.filter((e) => /(^|\/)gamelist\.xml$/i.test(e.path) && e.expectSha === null)
+  const picture = options.edits.filter((e) => NEW_PICTURE.test(e.path) && e.expectSha === null)
+  if (list.length !== 1 || picture.length !== 1) return failed
+  return exclusive(() => runEdits(drive, { ...options, pictures: true }, onProgress), failed)
+}
+
 /** Most pictures one batch change may write. One Undo takes back the whole batch. */
 export const MAX_PICTURE_BATCH = 200
 
