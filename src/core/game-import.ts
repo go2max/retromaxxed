@@ -318,6 +318,7 @@ export function planImport(input: PlanInput): ImportPlan {
     }
   })
 
+  const onCard = regionIndex(input.cardGames ?? [])
   // Step 4: the card. A name already there, a duplicate in this batch, FAT's size limit, and the same game
   // from another region (a warning only: the copy still goes ahead).
   const seenRel = new Set<string>()
@@ -332,7 +333,7 @@ export function planImport(input: PlanInput): ImportPlan {
     if (seenRel.has(key)) return refuse(item, 'is picked twice, under the same name.')
     seenRel.add(key)
     item.rel = rel
-    item.warning = otherRegionWarning(item.name, item.folder, input.cardGames ?? [])
+    item.warning = otherRegionWarning(item.name, item.folder, onCard)
   })
 
   // Step 5: a set goes together or not at all.
@@ -384,20 +385,42 @@ export function planImport(input: PlanInput): ImportPlan {
  * duplicate finder, and only when both names give a region and the other tags match. Arcade and ports are skipped,
  * as the duplicate finder skips them. Most likely only: the names are all we have.
  */
-export function otherRegionWarning(name: string, folder: string, games: { folder: string; fileName: string }[]): string | null {
-  const info = consoleInfo(folder)
-  if (info?.arcade || folder.toLowerCase() === 'ports') return null
+export function otherRegionWarning(name: string, folder: string, index: Map<string, RegionGame[]>): string | null {
+  if (!regionsMatter(folder)) return null
   const mine = describeName(name, folder)
   if (mine.region === null) return null
-  for (const game of games) {
-    if (game.folder !== folder || game.fileName.toLowerCase() === name.toLowerCase()) continue
-    const theirs = describeName(game.fileName, folder)
-    if (theirs.region === null || theirs.region === mine.region) continue
-    if (theirs.titleKey !== mine.titleKey) continue
-    if (theirs.differences.join('\u0000') !== mine.differences.join('\u0000')) continue
-    return `This is most likely the same game in another region. ${game.fileName} is already on the card. It will still be copied.`
+  const same = index.get(regionKey(folder, mine.titleKey, mine.differences)) ?? []
+  const other = same.find((g) => g.region !== mine.region && g.fileName.toLowerCase() !== name.toLowerCase())
+  if (!other) return null
+  return `This is most likely the same game in another region. ${other.fileName} is already on the card. It will still be copied.`
+}
+
+export interface RegionGame {
+  fileName: string
+  region: string
+}
+
+/** The card's games by title, each name read once: a big import onto a full card would otherwise take minutes. */
+export function regionIndex(games: { folder: string; fileName: string }[]): Map<string, RegionGame[]> {
+  const index = new Map<string, RegionGame[]>()
+  for (const { folder, fileName } of games) {
+    if (!regionsMatter(folder)) continue
+    const { region, titleKey, differences } = describeName(fileName, folder)
+    if (region === null) continue
+    const key = regionKey(folder, titleKey, differences)
+    const list = index.get(key)
+    if (list) list.push({ fileName, region })
+    else index.set(key, [{ fileName, region }])
   }
-  return null
+  return index
+}
+
+function regionsMatter(folder: string): boolean {
+  return !consoleInfo(folder)?.arcade && folder.toLowerCase() !== 'ports'
+}
+
+function regionKey(folder: string, titleKey: string, differences: readonly string[]): string {
+  return JSON.stringify([folder, titleKey, differences])
 }
 
 export function megabytes(bytes: number): number {

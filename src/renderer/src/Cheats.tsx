@@ -497,7 +497,7 @@ export function CheatsScreen({
             <h3 id="your-codes">Your codes</h3>
             <p className="muted small">{load.cheats.file}</p>
             {load.cheats.unreadable ? (
-              <p className="callout problem">Couldn't read this game's cheat file. Nothing on the card was changed.</p>
+              <p className="callout problem" role="alert">Couldn't read this game's cheat file. Nothing on the card was changed.</p>
             ) : (
               locked && <p className="callout">This cheat file wasn't made by this app, so it won't be changed.</p>
             )}

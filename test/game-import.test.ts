@@ -432,7 +432,11 @@ describe('planImport: warnings about what is already on the card', () => {
 
   it('handles a card with 10,000 games without trouble', () => {
     const cardGames = Array.from({ length: 10_000 }, (_, n) => ({ folder: 'gba', fileName: `Game ${n} (USA).gba` }))
-    const plan = planImport(base({ files: [file('Game 9999 (Europe).gba')], cardGames }))
-    expect(plan.items[0]!.warning).toContain('most likely the same game in another region')
+    const files = Array.from({ length: 1000 }, (_, n) => file(`Game ${n} (Europe).gba`))
+    const started = Date.now()
+    const plan = planImport(base({ files, cardGames }))
+    expect(plan.items.every((i) => i.warning?.includes('most likely the same game in another region'))).toBe(true)
+    // Comparing every file with every game takes far longer than this.
+    expect(Date.now() - started).toBeLessThan(5000)
   })
 })
