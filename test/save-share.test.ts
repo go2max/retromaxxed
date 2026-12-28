@@ -451,9 +451,10 @@ describe('sharing one save and taking it back', () => {
 
   it('still shares a save when the card has ten thousand games on it', async () => {
     const a = await cardWithSave()
-    const writes: Promise<unknown>[] = []
-    for (let i = 0; i < 10_000; i++) writes.push(put(a.games, `gba/Game ${i}.gba`, ''))
-    await Promise.all(writes)
+    // In groups: Windows refuses thousands of files open at once.
+    for (let from = 0; from < 10_000; from += 200) {
+      await Promise.all(Array.from({ length: 200 }, (_, i) => put(a.games, `gba/Game ${from + i}.gba`, '')))
+    }
     const plan = await planShare(a.drive, a.vault, keyOnCard(a, 'gba', 'Zelda.srm'))
     expect(plan.ok).toBe(true)
   }, 120_000)
