@@ -1106,7 +1106,11 @@ override_add() { # group folder core file tag key=value...
     if [ -s "$f" ] && [ -n "$(tail -c 1 -- "$f")" ]; then nl=nl; fi
     journal ovkey "$group" "$f" "$key" "$val" "$nl" || return 1
     tmp="$f.rk3326-tmp"
-    { [ -f "$f" ] && cat -- "$f"; [ "$nl" = nl ] && printf '\n'; printf '%s = "%s"\n' "$key" "$val"; } > "$tmp" || { rm -f -- "$tmp"; return 1; }
+    # Each step must work: a file that was only partly read must never take the place of the person's own.
+    : > "$tmp" || return 1
+    if [ -f "$f" ]; then cat -- "$f" > "$tmp" || { rm -f -- "$tmp"; return 1; }; fi
+    if [ "$nl" = nl ]; then printf '\n' >> "$tmp" || { rm -f -- "$tmp"; return 1; }; fi
+    printf '%s = "%s"\n' "$key" "$val" >> "$tmp" || { rm -f -- "$tmp"; return 1; }
     flush "$tmp"
     mv -f -- "$tmp" "$f" || { rm -f -- "$tmp"; return 1; }
   done
@@ -1139,10 +1143,13 @@ apply_core_override() { # tag folder core on buffer
 # RetroArch folder (32-bit and 64-bit). Rewind is never turned on in retroarch.cfg itself, and no global key is changed.
 # Waits while RetroArch runs (apply_emulator_settings says so).
 apply_core_overrides() {
-  local cfg tag dir core on want buf bufnow
+  local cfg tag dir core on want buf bufnow any entry
   if pgrep -x retroarch >/dev/null 2>&1 || pgrep -x retroarch32 >/dev/null 2>&1; then return 0; fi
-  on=""; want=""
-  [ "${CHOICES[rewind_cores]:-}" = true ] && on=true
+  on=""; want=""; any=""
+  [ "${CHOICES[rewind_cores]:-}" = true ] && on=true && any=1
+  for entry in "${SHAPE_CORES[@]}"; do
+    case "${CHOICES[${entry%%:*}]:-}" in original|fill|integer) any=1 ;; esac
+  done
   case "${CHOICES[rewind_buffer]:-}" in 10|20|50) want=${CHOICES[rewind_buffer]} ;; esac
   for cfg in "${RETROARCH_CFGS[@]}"; do
     buf=$want # each folder decides for itself whether the buffer can be set
@@ -1163,7 +1170,7 @@ apply_core_overrides() {
     fi
     dir=$(override_config_dir "$cfg")
     if [ -z "$dir" ]; then
-      CHOICE_NOTES+=("Per-console settings for $tag: the config folder in $tag/retroarch.cfg is not one this app accepts, so nothing was written.")
+      [ -n "$any" ] && CHOICE_NOTES+=("Per-console settings for $tag: the config folder in $tag/retroarch.cfg is not one this app accepts, so nothing was written.")
       continue
     fi
     # Everything this app wrote in this folder is taken back first, newest first, so the folders it made are removed too.
