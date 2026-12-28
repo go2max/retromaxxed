@@ -186,6 +186,8 @@ export type ChangeFailure =
   | 'changed-since-preview'
   | 'read-only'
   | 'card-removed'
+  /** The card doesn't have room for the copies and the new files. Nothing was written. */
+  | 'no-room'
   | 'other'
 
 export type ApplyOutcome =
@@ -218,6 +220,18 @@ export type BackupCheck =
   | { status: 'good'; files: number }
   | { status: 'damaged'; problems: string[] }
   | { status: 'missing' }
+  /** The backup has no list inside it, so there is nothing to compare its files with. */
+  | { status: 'no-record' }
+  /** The person pressed Stop. Nothing was decided about the backup. */
+  | { status: 'stopped' }
+
+/** The last finished check of one backup. Kept by the app, never in the backup folder. */
+export interface BackupCheckRecord {
+  name: string
+  /** ISO 8601. */
+  checkedAt: string
+  status: 'good' | 'damaged' | 'no-record'
+}
 
 export type EjectOutcome =
   | { status: 'done' }

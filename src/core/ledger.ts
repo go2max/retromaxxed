@@ -28,7 +28,9 @@ export type LedgerAction =
   | 'new-card'
   | 'copy'
   | 'unpack'
+  | 'add'
   | 'speed-test'
+  | 'saves'
 
 export interface LedgerItem {
   name: string
@@ -82,6 +84,7 @@ const EMPTY = Buffer.alloc(0)
 const ACTION_LABELS: Record<LedgerAction, string> = {
   repair: 'Repair',
   'set-aside': 'Set aside',
+  saves: 'Saves',
   undo: 'Undo',
   cheats: 'Cheats',
   helper: 'Helper',
@@ -90,6 +93,7 @@ const ACTION_LABELS: Record<LedgerAction, string> = {
   'new-card': 'New card',
   copy: 'Copy',
   unpack: 'Unpack',
+  add: 'Add',
   'speed-test': 'Speed test'
 }
 const RESULT_WORDS: Record<LedgerEntry['result'], string> = { done: 'Done', partly: 'Partly done', failed: 'Failed' }
