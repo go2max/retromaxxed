@@ -7,8 +7,9 @@
  */
 import { execFile } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { constants } from 'node:fs'
-import { mkdir, open, rm, truncate, writeFile } from 'node:fs/promises'
+import { constants, realpathSync } from 'node:fs'
+import { mkdir, open, rm, rmdir, truncate, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
@@ -16,7 +17,7 @@ import { promisify } from 'node:util'
 const run = promisify(execFile)
 const here = dirname(fileURLToPath(import.meta.url))
 const WRITE_TS = resolve(here, '../src/core/flash/write.ts')
-const WORK = process.env.RK3326_FLASH_TEST_DIR ?? '/tmp/claude-0/s/511726110536/scratchpad/flash/work-b'
+const WORK = join(realpathSync.native(tmpdir()), 'rk3326-flash-loop')
 const LOOP_BYTES = 64 * 1024 * 1024
 const SECTOR = 512
 // Two partitions: 8 MB FAT-type at sector 2048, 8 MB Linux-type at sector 20480.
@@ -153,6 +154,8 @@ async function main() {
     }
     await rm(imagePath, { force: true })
     await rm(backingPath, { force: true })
+    // Removes the work folder only if it is empty now.
+    await rmdir(WORK).catch(() => undefined)
   }
   return ok ? 0 : 1
 }
