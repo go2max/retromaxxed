@@ -21,6 +21,7 @@ import { addSampleHandheld } from './sample-handheld'
 import { makeSampleCard } from '../core/sample'
 import { scanCard, withGamesPartition } from '../core/scan'
 import { runSelfCheckIfRequested } from './self-check'
+import { applySavedTheme, registerThemeHandlers, windowBackground } from './theme'
 import { registerTools } from './tools'
 import type {
   ApplyOutcome,
@@ -699,6 +700,8 @@ ipcMain.handle('cheats:save', async (_event, id: unknown, gameId: unknown, codes
   }
 })
 
+registerThemeHandlers()
+
 ipcMain.handle('links:project', () => shell.openExternal(SITE))
 ipcMain.handle('links:report-device', () => shell.openExternal(`${SITE}/issues/new?template=device-report.yml`))
 
@@ -742,6 +745,7 @@ function createWindow(): void {
     minHeight: 480,
     title: 'RK3326 Studio',
     autoHideMenuBar: true,
+    backgroundColor: windowBackground(),
     webPreferences: {
       preload: join(import.meta.dirname, '../preload/index.cjs'),
       contextIsolation: true,
@@ -780,6 +784,8 @@ app.on('second-instance', () => {
 void app.whenReady().then(() => {
   if (!gotLock) return
   if (runSelfCheckIfRequested()) return
+  // The theme is set before the window exists, so the first paint already uses it.
+  applySavedTheme()
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

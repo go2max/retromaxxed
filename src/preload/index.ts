@@ -7,6 +7,7 @@ import type { FlashPlan } from '../core/flash'
 import type { FlashOutcome } from '../core/move-types'
 import type { EjectOutcome as MoveEjectOutcome } from '../core/types'
 import type { MoveView } from '../main/move-state'
+import type { ThemeChoice } from '../core/theme'
 import { handheldApi } from './handheld-api'
 import type {
   ApplyOutcome,
@@ -176,6 +177,11 @@ const api = {
     return () => {
       ipcRenderer.removeListener('tools:progress', listener)
     }
+  },
+  /** The colour theme: System, Light or Dark. Saved on this computer. */
+  theme: {
+    get: (): Promise<ThemeChoice> => ipcRenderer.invoke('theme:get'),
+    set: (choice: ThemeChoice): Promise<ThemeChoice> => ipcRenderer.invoke('theme:set', choice)
   },
   openProject: (): Promise<void> => ipcRenderer.invoke('links:project'),
   reportDevice: (): Promise<void> => ipcRenderer.invoke('links:report-device')
