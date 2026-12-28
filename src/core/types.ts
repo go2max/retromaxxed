@@ -6,6 +6,8 @@ export interface Partition {
   size: number | null
   /** Folder or drive letter where the computer has opened it, if it has. */
   mountPath: string | null
+  /** The computer's name for this partition, such as /dev/sdb1. Null when the computer doesn't say. */
+  device?: string | null
 }
 
 export interface Drive {

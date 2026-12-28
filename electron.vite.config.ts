@@ -1,11 +1,18 @@
 import react from '@vitejs/plugin-react'
+import { resolve } from 'node:path'
 import { defineConfig } from 'electron-vite'
 
 export default defineConfig({
   main: {
     build: {
-      // The flashing helper is its own program, run with administrator rights. It is built beside the main bundle.
-      rollupOptions: { input: { index: 'src/main/index.ts', helper: 'src/core/flash/helper.ts' } }
+      rollupOptions: {
+        input: {
+          index: resolve('src/main/index.ts'),
+          // The card writer's own entry. The app starts it as out/main/helper.js, with administrator rights,
+          // so it is built next to index.js as a plain file.
+          helper: resolve('src/core/flash/helper.ts')
+        }
+      }
     }
   },
   // Sandboxed preload scripts must be CommonJS.

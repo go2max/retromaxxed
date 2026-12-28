@@ -15,6 +15,7 @@
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
+    "package": "npm run build && electron-builder --publish never",
     "start": "electron-vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -37,6 +38,7 @@
     "@types/yazl": "^3.3.1",
     "@vitejs/plugin-react": "^6.4.0",
     "electron": "^45.8.2",
+    "electron-builder": "26.18.0",
     "electron-vite": "^6.0.0",
     "playwright-core": "^1.63.0",
     "typescript": "^7.1.2",

@@ -1,0 +1,76 @@
+{
+  "id": "darkosre",
+  "firmware": "dArkOSRE (dArkOS G80CA-RE)",
+  "forHandhelds": "R36S-style handhelds and clones running dArkOSRE. Models with a Function button can use it. Models without one use Select.",
+  "hotkey": "System hotkey = R3 (press the right stick). In games, the Function button or Select.",
+  "tested": false,
+  "sources": [
+    {
+      "id": "darkosre-retroarch",
+      "title": "dArkOSRE wiki: Retroarch page, emulator hotkeys",
+      "url": "github.com/southoz/dArkOS-G80CA-RE/wiki/Retroarch",
+      "checked": "2026-12-27"
+    },
+    {
+      "id": "darkosre-audio",
+      "title": "dArkOSRE wiki: Audio and Screen Control page",
+      "url": "github.com/southoz/dArkOS-G80CA-RE/wiki/Audio-and-Screen-Control",
+      "checked": "2026-12-27"
+    }
+  ],
+  "shortcuts": [
+    { "group": "System", "action": "Volume up", "keys": "R3 + R1", "source": "darkosre-audio" },
+    { "group": "System", "action": "Volume down", "keys": "R3 + L1", "source": "darkosre-audio" },
+    { "group": "System", "action": "Mute", "keys": "R3 + L3", "source": "darkosre-audio" },
+    { "group": "System", "action": "Brightness up", "keys": "R3 + D-pad Up, or R3 + R2", "source": "darkosre-audio" },
+    { "group": "System", "action": "Brightness down", "keys": "R3 + D-pad Down, or R3 + L2", "source": "darkosre-audio" },
+    { "group": "System", "action": "Gamma up or down", "keys": "R3 + D-pad Right or Left", "source": "darkosre-audio" },
+    { "group": "System", "action": "Shut down", "keys": "R3 + Power", "source": "darkosre-audio" },
+    {
+      "group": "In game",
+      "action": "Open the RetroArch menu",
+      "keys": "Function",
+      "keysWithoutFunction": "Select + X",
+      "source": "darkosre-retroarch"
+    },
+    { "group": "In game", "action": "Quit RetroArch", "keys": "Start + Select", "source": "darkosre-retroarch" },
+    {
+      "group": "In game",
+      "action": "Pause",
+      "keys": "Select + Function",
+      "keysWithoutFunction": "Listed with Function. Check on the device.",
+      "source": "darkosre-retroarch"
+    },
+    {
+      "group": "In game",
+      "action": "Reset core",
+      "keys": "Select + R2",
+      "keysWithoutFunction": "Select + Y",
+      "source": "darkosre-retroarch"
+    },
+    { "group": "In game", "action": "Save state", "keys": "Select + B", "source": "darkosre-retroarch" },
+    { "group": "In game", "action": "Load state", "keys": "Select + A", "source": "darkosre-retroarch" },
+    {
+      "group": "In game",
+      "action": "Previous save state",
+      "keys": "Select + Y",
+      "keysWithoutFunction": "Select + L2",
+      "source": "darkosre-retroarch"
+    },
+    {
+      "group": "In game",
+      "action": "Next save state",
+      "keys": "Select + X",
+      "keysWithoutFunction": "Select + R2",
+      "source": "darkosre-retroarch"
+    },
+    { "group": "In game", "action": "Screenshot", "keys": "Select + L3", "source": "darkosre-retroarch" },
+    { "group": "Speed", "action": "Fast forward", "keys": "Select + D-pad Right", "source": "darkosre-retroarch" },
+    { "group": "Speed", "action": "Rewind", "keys": "Select + D-pad Left", "source": "darkosre-retroarch" },
+    { "group": "Speed", "action": "Frame advance", "keys": "Select + D-pad Up", "source": "darkosre-retroarch" }
+  ],
+  "notes": [
+    "The R3 system keys are the ones the audio page describes. Brightness and volume keys can differ on other builds.",
+    "Quit, pause and the in-game keys are for RetroArch."
+  ]
+}

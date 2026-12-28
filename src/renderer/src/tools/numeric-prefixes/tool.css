@@ -1,0 +1,5 @@
+.numeric-prefixes section { margin-top: 1.5rem; }
+.numeric-prefixes h3 { margin: 0.25rem 0; }
+.numeric-prefixes .prefix-row { display: flex; gap: 0.6rem; align-items: flex-start; cursor: pointer; }
+.numeric-prefixes .prefix-row input { margin-top: 0.3rem; }
+.numeric-prefixes .prefix-row input:disabled { cursor: not-allowed; }

@@ -1,0 +1,4 @@
+.patch-facts { margin: 0.75rem 0; }
+.patch-facts li { justify-content: flex-start; }
+.patch-facts li > span:first-child { width: 6.5rem; flex: none; }
+.patch-note { margin-top: 0.75rem; }

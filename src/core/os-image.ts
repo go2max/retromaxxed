@@ -9,9 +9,10 @@
  *   A raw .img is used where it is and is never removed.
  * - The finished image must have a valid MBR. Its SHA-256 and SHA-1 are computed in one streaming pass.
  *
- * Packaging: 7za must be unpacked from app.asar, because a program inside an asar archive can't be run.
- * Use asarUnpack for node_modules/7zip-bin/**. The default path below is rewritten to app.asar.unpacked.
- * Some npm installs don't keep the executable bit (it was missing in the checkout this was written in).
+ * Packaging: the app is built with asar off (electron-builder.yml), so 7za is an ordinary file in resources/app and can
+ * be run. If asar is ever turned on, a program inside app.asar can't be run: node_modules/7zip-bin/** must then be in
+ * asarUnpack, and the path below is rewritten to app.asar.unpacked. Some npm installs don't keep the executable bit
+ * (the checkout this was written in didn't); scripts/after-pack.cjs sets it when the app is packaged.
  * A missing or non-executable 7za is reported as ToolUnavailableError, which is thrown, not returned.
  */
 import { execFile } from 'node:child_process'

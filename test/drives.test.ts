@@ -57,3 +57,16 @@ describe('macOS', () => {
     expect(usable(drives)).toEqual(['/dev/disk4'])
   })
 })
+
+describe('partition device names', () => {
+  it('keeps the computer name of each Linux partition, for the checkers', () => {
+    const [drive] = parseLsblk(JSON.stringify({
+      blockdevices: [{
+        name: 'sdb', path: '/dev/sdb', size: 64e9, type: 'disk', rm: true, hotplug: true, tran: 'usb', model: 'Reader',
+        label: null, fstype: null, mountpoints: [null],
+        children: [{ name: 'sdb1', path: '/dev/sdb1', size: 256e6, type: 'part', rm: true, hotplug: true, tran: null, model: null, label: 'BOOT', fstype: 'vfat', mountpoints: [null] }]
+      }]
+    }))
+    expect(drive!.partitions[0]).toMatchObject({ device: '/dev/sdb1', filesystem: 'vfat' })
+  })
+})

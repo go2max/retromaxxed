@@ -1,0 +1,12 @@
+.check-steps { margin: 0.75rem 0 1.25rem; }
+.check-step > div { display: grid; gap: 0.2rem; }
+.check-verdict { display: block; font-size: 13px; color: var(--muted); }
+.check-verdict-look { color: var(--accent); font-weight: 600; }
+.check-sentence { margin: 0; }
+.check-action { margin: 0; font-weight: 500; }
+.check-details { margin: 0.2rem 0 0; padding-left: 1.1rem; list-style: disc; }
+.rows .check-details li { border: 0; padding: 0; display: list-item; }
+.check-genuine { margin: 1rem 0 1.25rem; }
+.check-warning { font-weight: 600; border-left: 3px solid var(--accent); padding-left: 0.75rem; }
+.check-ticks { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: 0.25rem 1rem; margin: 0.5rem 0; }
+.check-actions { margin-top: 1.25rem; }

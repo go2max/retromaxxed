@@ -1,0 +1,7 @@
+.card-errors-result { display: grid; gap: 0.5rem; margin-top: 0.75rem; }
+.card-errors-result p { margin: 0; max-width: 60ch; }
+.card-errors-result .dot { margin-top: 0.4rem; }
+.card-errors-command { margin: 0; font-size: 12px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.card-errors-choices { display: grid; gap: 0.375rem; border: 0; padding: 0; margin: 0; }
+.card-errors-choices label { display: flex; align-items: baseline; gap: 0.5rem; }
+.card-errors-details { max-height: 320px; overflow: auto; margin: 0; padding: 0.5rem; border-top: 1px solid var(--line); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
