@@ -33,6 +33,7 @@ import { useArtwork } from './useArtwork'
 import { useChecks } from './useChecks'
 import { useGames } from './useGames'
 import { useLogs } from './useLogs'
+import { WifiBadge } from './handheld/WifiBadge'
 
 const SYSTEMS = {
   'arkos-family': 'ArkOS or one of its successors',
@@ -626,6 +627,7 @@ export function Report({
           <span>{line}</span>
         </p>
         <p className="muted">{next}</p>
+        {!report.isSample && <WifiBadge driveId={report.driveId} />}
         {cardActions.copy === 'copied' && (
           <p className="muted card-msg" role="status">
             Copied. Paste it where you're asking for help. It has no game names or personal details.
