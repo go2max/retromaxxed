@@ -337,7 +337,7 @@ describe('apply and undo', () => {
       breakRenames({ atForward: k, breakRollback: true })
       const outcome = await applyPlan(drive, next)
       hooks.rename = null
-      expect(outcome).toEqual({ status: 'interrupted', changeId: next.id, reason: 'other' })
+      expect(outcome).toEqual({ status: 'interrupted', changeId: next.id, reason: 'other', moved: k, planned: next.steps.length })
       expect((await listChanges(drive)).find((c) => c.id === next.id)!.state).toBe('interrupted')
 
       expect(await undoChange(drive, next.id)).toEqual({ status: 'done', files: next.steps.length })
@@ -360,7 +360,7 @@ describe('apply and undo', () => {
     breakRenames({ atForward: 1, breakRollback: true, code: 'EROFS' })
     const outcome = await applyPlan(drive, plan)
     hooks.rename = null
-    expect(outcome).toEqual({ status: 'interrupted', changeId: plan.id, reason: 'read-only' })
+    expect(outcome).toMatchObject({ status: 'interrupted', changeId: plan.id, reason: 'read-only' })
   })
 
   it('reports card-removed when the card disappears part-way; undo then says so until the card is back', async () => {
@@ -373,7 +373,7 @@ describe('apply and undo', () => {
       rmSync(games, { recursive: true, force: true })
     })
     expect(outcome.status).not.toBe('done')
-    expect(outcome).toEqual({ status: 'interrupted', changeId: plan.id, reason: 'card-removed' })
+    expect(outcome).toMatchObject({ status: 'interrupted', changeId: plan.id, reason: 'card-removed' })
   })
 
   it('if only the final "done" record write fails, the files stay moved and undo still works', async () => {
@@ -385,7 +385,7 @@ describe('apply and undo', () => {
     }
     const outcome = await applyPlan(drive, plan)
     hooks.rename = null
-    expect(outcome).toEqual({ status: 'interrupted', changeId: plan.id, reason: 'other' })
+    expect(outcome).toMatchObject({ status: 'interrupted', changeId: plan.id, reason: 'other' })
     expect(await readFile(join(games, ARCHIVE, plan.id, 'gba', 'Beta (USA).zip'), 'utf8')).toBe('beta rom')
     expect((await listChanges(drive)).find((c) => c.id === plan.id)!.state).toBe('interrupted')
     expect(await undoChange(drive, plan.id)).toEqual({ status: 'done', files: 2 })

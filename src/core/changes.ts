@@ -1313,7 +1313,7 @@ async function runApply(drive: Drive, plan: ChangePlan, onProgress: OnProgress):
       await writeRecord(root, record('done'), created)
       return { status: 'done', changeId: id, files: moved.length }
     } catch (error) {
-      return { status: 'interrupted', changeId: id, reason: await failureOf(error, root) }
+      return { status: 'interrupted', changeId: id, reason: await failureOf(error, root), moved: moved.length, planned: total }
     }
   }
 
@@ -1326,13 +1326,13 @@ async function runApply(drive: Drive, plan: ChangePlan, onProgress: OnProgress):
       allBack = false
     }
   }
-  if (!allBack) return { status: 'interrupted', changeId: id, reason: failure }
+  if (!allBack) return { status: 'interrupted', changeId: id, reason: failure, moved: moved.length, planned: total }
 
   // All back: remove the record and the folders we made. If the record can't be removed, leave it so undo can finish.
   try {
     await unlink(absOf(root, `${STUDIO}/history/${id}.json`))
   } catch (error) {
-    if (code(error) !== 'ENOENT') return { status: 'interrupted', changeId: id, reason: failure }
+    if (code(error) !== 'ENOENT') return { status: 'interrupted', changeId: id, reason: failure, moved: moved.length, planned: total }
   }
   await removeCreated(root, created)
   return failed(failure)

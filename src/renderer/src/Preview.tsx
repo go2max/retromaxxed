@@ -54,7 +54,10 @@ function Result({ outcome, onShowHistory }: { outcome: ApplyOutcome; onShowHisto
   if (outcome.status === 'interrupted') {
     return (
       <p className="callout">
-        The move was interrupted, so some files are set aside and some aren't. Open History and choose Undo to put them back.{' '}
+        {outcome.moved !== undefined && outcome.planned !== undefined
+          ? `The move was interrupted. ${outcome.moved} of ${outcome.planned} files were set aside.${outcome.planned > outcome.moved ? ` The other ${outcome.planned - outcome.moved} were not moved.` : ''} `
+          : "The move was interrupted, so some files are set aside and some aren't. "}
+        Open History and choose Undo to put them back.{' '}
         <button type="button" className="link" onClick={() => onShowHistory(outcome.changeId)}>
           Open History
         </button>
