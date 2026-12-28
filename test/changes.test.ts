@@ -346,6 +346,23 @@ describe('apply and undo', () => {
     }
   })
 
+  it('counts only the files still set aside when some of them could be put back', async () => {
+    const plan = await planArchive(drive, ['psx/Glass (Disc 1).cue', 'gba/Alpha (USA).zip'])
+    let forward = 0
+    let back = 0
+    hooks.rename = async (from, to, real) => {
+      if (to.includes(ARCHIVE) && forward++ === 3) throw fail('EIO')
+      if (from.includes(ARCHIVE) && back++ === 0) throw fail('EIO')
+      return real(from, to)
+    }
+    const outcome = await applyPlan(drive, plan)
+    hooks.rename = null
+    // Three moved, two of them came back.
+    expect(outcome).toEqual({ status: 'interrupted', changeId: plan.id, reason: 'other', moved: 1, planned: 4 })
+    const aside = [...(await treeOf()).keys()].filter((path) => path.includes(ARCHIVE) && /\.(zip|bin|cue)$/.test(path))
+    expect(aside).toHaveLength(1)
+  })
+
   it('refuses to write the record when the card is read-only, and moves nothing', async () => {
     const plan = await planArchive(drive, ['gba/Beta (USA).zip'])
     const before = await treeOf()

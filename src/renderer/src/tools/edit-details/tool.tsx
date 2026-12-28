@@ -56,7 +56,6 @@ interface Preview {
   notes: string[]
 }
 
-/** What to do with a text detail: leave it, set it to the typed text, or clear it. */
 type Sort = 'asc' | 'desc'
 
 const LEAVE: TextPick = { choice: 'leave', value: '' }
@@ -78,7 +77,7 @@ function failureText(reason: string | undefined): string {
   return "That didn't work. Try again, and check the card is still in."
 }
 
-/** A problem with a typed value, or null. Only checked when the choice is "set". */
+/** The request part for one text detail. Leave sends nothing, so the game keeps its value. */
 function textPart(pick: TextPick): { mode: 'set'; value: string } | { mode: 'clear' } | undefined {
   if (pick.choice === 'set') return { mode: 'set', value: pick.value.trim() }
   if (pick.choice === 'clear') return { mode: 'clear' }

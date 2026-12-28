@@ -19,7 +19,7 @@ export interface Fields {
   tidy: boolean
 }
 
-
+/** A problem with a typed value, or null. Only checked when the choice is "set". */
 export function validateFields(fields: Fields): string | null {
   const genre = fields.genre
   if (genre.choice === 'set' && genre.value.trim() === '') return 'Type a genre, or choose clear.'
@@ -53,5 +53,3 @@ export function hasFields(fields: Fields): boolean {
     fields.tidy
   )
 }
-
-/** The request part for one text detail. Leave sends nothing, so the game keeps its value. */

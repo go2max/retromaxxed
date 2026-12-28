@@ -278,7 +278,7 @@ export type ApplyOutcome =
   | { status: 'failed'; reason: ChangeFailure }
   /**
    * Some files moved and couldn't be put back yet. The history offers to finish undoing.
-   * `moved` of `planned` files are set aside; the rest were never moved. Only plan applies set these.
+   * `moved` of `planned` files are set aside; the rest are in their old place. Only plan applies set these.
    */
   | { status: 'interrupted'; changeId: string; reason: ChangeFailure; moved?: number; planned?: number }
 
