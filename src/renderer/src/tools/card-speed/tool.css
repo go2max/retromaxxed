@@ -1,0 +1,10 @@
+.speed-screen { display: grid; gap: 0.5rem; max-width: 680px; }
+.speed-screen p { margin: 0; }
+.speed-screen > p + p { margin-top: 0.25rem; }
+.speed-list { margin: 0; padding-left: 1.25rem; display: grid; gap: 0.25rem; }
+.speed-head { margin: 0.5rem 0 0; font-size: inherit; font-weight: 600; }
+.speed-head.fail { color: var(--amber); }
+.speed-notice { color: var(--muted); }
+.speed-note { display: grid; gap: 0.25rem; border-left: 2px solid var(--line); padding-left: 0.75rem; }
+.speed-progress { width: 100%; max-width: 420px; accent-color: var(--accent); }
+.inline-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
