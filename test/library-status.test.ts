@@ -47,9 +47,10 @@ describe('status: the allowed moves', () => {
     expect(move(rec(save, 'checking', 3), 'accepted', { day: DAY, item: 'abcdef0123456789' })).toMatchObject({ ok: true, rec: { status: 'accepted', item: 'abcdef0123456789' } })
   })
 
-  it('a reason that was not about the file can be sent again; a file reason cannot', () => {
-    for (const code of ['form', 'attachment', 'download', 'age', 'limit-person', 'limit-day', 'limit-total', 'paused', 'consent'] as const) expect(canResend(code)).toBe(true)
-    for (const code of ['flagged', 'game', 'psp', 'size', 'checksum', 'removed', 'bios'] as const) expect(canResend(code)).toBe(false)
+  it('only a reason in the save itself blocks it; nothing one person wrote around it can', () => {
+    for (const code of ['form', 'attachment', 'download', 'age', 'limit-person', 'limit-day', 'limit-total', 'paused', 'consent',
+      'link', 'names', 'console', 'json', 'kind', 'notsave', 'game', 'bios', 'psp', 'checksum'] as const) expect(canResend(code), code).toBe(true)
+    for (const code of ['flagged', 'size', 'program', 'archive', 'removed'] as const) expect(canResend(code), code).toBe(false)
   })
 
   it('start() opens a save as being checked, and refuses a bad identity or issue number', () => {
@@ -113,7 +114,7 @@ describe('status: the sentences', () => {
     expect(sentence(rec(s, 'needs-person', 1), undefined)).toBe('The robot was not sure. A maintainer will look.')
     expect(sentence(rec(s, 'accepted', undefined, { item: '0123456789abcdef' }), undefined)).toBe(THANKS_TEXT)
     expect(sentence(rec(s, 'denied', 1, { reason: 'psp', resend: false }), undefined)).toBe(REASONS.psp)
-    expect(sentence(rec(s, 'denied', 1, { reason: 'age', resend: true }), undefined)).toBe(REASONS.age + ' You can send a changed file.')
+    expect(sentence(rec(s, 'denied', 1, { reason: 'age', resend: true }), undefined)).toBe(REASONS.age + ' You can send this save again once that is put right.')
     expect(sentence(rec(s, 'removed', undefined, { reason: 'removed' }), undefined)).toBe(REASONS.removed)
   })
 })

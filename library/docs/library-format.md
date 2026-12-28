@@ -72,7 +72,7 @@ Public, one line per save. Anybody can read it before sending a file, so the app
 - `status`: one of `waiting`, `checking`, `needs-person`, `accepted`, `denied`, `removed`.
 - `issue`: the number of the issue that holds the place. Only for open statuses. A queue position is never stored: it is the rank among `waiting` and `checking` lines, by `issue`, from 1.
 - `reason`: a fixed code from the robot's list (for example `flagged`, `limit-total`, `removed`). No text from people.
-- `resend`: whether a changed or the same file may be sent again. True for reasons that were not about the file (account age, daily limits, the malware box, the form, the attachment). Those never block the file.
+- `resend`: whether the same save may be sent again, by anybody. False only when the reason lies in the save's own bytes (wrong size, a program, an archive, flagged by the malware check, removed). A link in a note, a wrong console or a daily limit never blocks the save for others.
 - `day`: the day of the last change, `YYYY-MM-DD`.
 - `item`: the item's id in `index.json`, only when `accepted`.
 

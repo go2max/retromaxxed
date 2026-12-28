@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -628,6 +629,15 @@ describe('library robot: one status per save, one queue place', () => {
     expect(indexOf(root).items).toHaveLength(1)
   })
 
+  it('nobody can block a good save for others by sending it with a link in the note', async () => {
+    const root = newRoot()
+    const bad = share({ notes: [{ nick: 'x', date: '2026-01-02', text: 'see https://example.com' }] })
+    const first = await run(root, [issue(1)], { net: { zips: new Map([[1, bad]]) } })
+    expect(first.replies[0]!.kind).toBe('refused')
+    const second = await run(root, [issue(2, 'b')], { net: { zips: new Map([[2, share()]]) } })
+    expect(second.replies[0]).toMatchObject({ number: 2, kind: 'published' })
+  })
+
   it('a denial about the file blocks it: the same save is answered with the reason, not sent again', async () => {
     const root = newRoot()
     await run(root, [issue(1)], { net: { zips: new Map([[1, share()]]), lookup: { stats: FLAGGED } } })
@@ -661,5 +671,29 @@ describe('library robot: one status per save, one queue place', () => {
     writeStatus(root)
     expect(readFileSync(join(root, 'status.json'), 'utf8')).toBe(live)
     expect((read(root, 'status.json') as { entries: unknown[] }).entries).toHaveLength(3)
+  })
+})
+
+const linuxOnly = process.platform === 'linux' ? it : it.skip
+describe('library workflow: the step that saves to the repository', () => {
+  // The step's own text from the workflow, run with real git in a temporary folder. The push line is left out.
+  const step = readFileSync(join(LIB, 'workflows/share.yml'), 'utf8').split('- name: Save to the repository')[1]!.split('run: |')[1]!.split('\n\n')[0]!
+    .split('\n').filter((l) => !l.includes('git push')).join('\n')
+  const git = (root: string, ...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' })
+
+  linuxOnly('works with and without the split status folder, and saves a removal', () => {
+    const root = newRoot()
+    git(root, 'init', '-q')
+    const save_ = () => execFileSync('bash', ['-e', '-c', step], { cwd: root, encoding: 'utf8' })
+    save_()
+    expect(git(root, 'ls-files')).toContain('status.json')
+    mkdirSync(join(root, 'status'))
+    writeFileSync(join(root, 'status/a.json'), '{}')
+    save_()
+    expect(git(root, 'ls-files')).toContain('status/a.json')
+    rmSync(join(root, 'status/a.json'))
+    save_()
+    expect(git(root, 'ls-files')).not.toContain('status/a.json')
+    expect(save_()).toContain('Nothing to save.')
   })
 })

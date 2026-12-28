@@ -7716,17 +7716,17 @@ const KINDS = [
 const HEX64$1 = /^[0-9a-f]{64}$/;
 const HEX16 = /^[0-9a-f]{16}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-/** Reasons that were not about the file. A denial with one of these never blocks the file. */
-const NOT_THE_FILE = /* @__PURE__ */ new Set([
-	"form",
-	"attachment",
-	"download",
-	"age",
-	"limit-person",
-	"limit-day",
-	"limit-total",
-	"paused",
-	"consent"
+/**
+* Reasons that lie in the save's own bytes. Only these block the same save for everybody. Anything else can come from
+* what one person wrote around it (a link in a note, a wrong console, an odd file name), and must never let that
+* person block a good save for others.
+*/
+const IN_THE_SAVE = /* @__PURE__ */ new Set([
+	"size",
+	"program",
+	"archive",
+	"flagged",
+	"removed"
 ]);
 /** The only moves a record may make. accepted never goes back; removed is only ever reached from accepted. */
 const MOVES = {
@@ -7754,7 +7754,7 @@ function canMove(from, to) {
 	return MOVES[from].includes(to);
 }
 function canResend(reason) {
-	return NOT_THE_FILE.has(reason);
+	return !IN_THE_SAVE.has(reason);
 }
 function isOpen(status) {
 	return status === "waiting" || status === "checking" || status === "needs-person";
@@ -7874,13 +7874,13 @@ function positions(map) {
 }
 /** The fixed sentences a person sees. Nothing they wrote is copied in. */
 function sentence(rec, position) {
-	if (!rec) return REASONS.form;
+	if (!rec) return LATER_TEXT;
 	switch (rec.status) {
 		case "waiting": return `Somebody already sent this. It is number ${position ?? 1} in the queue.`;
 		case "checking": return "This is being checked right now.";
 		case "needs-person": return "The robot was not sure. A maintainer will look.";
 		case "accepted": return THANKS_TEXT;
-		case "denied": return REASONS[rec.reason ?? "form"] + (rec.resend ? " You can send a changed file." : "");
+		case "denied": return REASONS[rec.reason ?? "form"] + (rec.resend ? " You can send this save again once that is put right." : "");
 		case "removed": return REASONS.removed;
 	}
 }

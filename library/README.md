@@ -23,7 +23,7 @@ This folder is the whole content of the public library repository. Copy it into 
 - To stop all publishing at once, change `"publishing"` to `false` in `config.json` and commit it. Waiting shares stay waiting.
 - A share that can't be checked yet (VirusTotal down, over its limit, or unfinished) gets the `check-later` label and is retried by the next run. After 5 tries it stops, keeps the label, and a maintainer looks at it.
 - Daily limits are in `config.json`. The counts are in `state/limits.json`, which the robot commits.
-- To remove an item, add its `id` and `sha256` to `removed.json` and commit it. Also delete `files/<sha256>.zip`.
+- To remove an item, add its `id`, `sha256` and `save` (all three are in `index.json`) to `removed.json` and commit it. `save` is what stops the same save from coming back. Also delete `files/<sha256>.zip`.
 
 ## Submission status
 
