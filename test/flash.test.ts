@@ -253,6 +253,7 @@ describe('the job file', () => {
     imagePath: `${ABS}/images/arkos.img`,
     imageSize: 2_000_000_000,
     imageSha256: 'a'.repeat(64),
+    verify: true,
     ...over
   })
 
@@ -417,6 +418,7 @@ function forgeWith(change: Record<string, unknown>): Record<string, unknown> {
     imagePath: `${ABS}/images/arkos.img`,
     imageSize: 2_000_000_000,
     imageSha256: 'a'.repeat(64),
+    verify: true,
     token: 'c'.repeat(64)
   }
   const merged = { ...base, ...change }
