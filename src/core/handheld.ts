@@ -17,6 +17,7 @@ import { allConsoles, consoleInfo, consoleName } from './consoles'
 import { checkDrive } from './safety'
 import { gamesPartitions, scanGames, withGamesPartition } from './scan'
 import { scanThemes, themesConf, type ThemeScan } from './themes'
+import { MAX_WIFI_CHECK_BYTES, parseWifiCheck, WIFI_CHECK_FILE, wifiView, type WifiView } from './wifi-check'
 import type { ConsoleSummary, Drive } from './types'
 
 /*
@@ -462,14 +463,46 @@ export async function readHandheld(drive: Drive, options: { refreshThemes: boole
 
     // The only write in here. A card that has just been opened is only looked at, so the caller can leave it out.
     if (options.refreshThemes) await refreshThemesConf(studio, scans, notes)
-    return { helper, settings, choices, version, backgrounds: pictures, themes, notes }
+    const wifi = await readWifi(studio)
+    return { helper, settings, choices, version, backgrounds: pictures, themes, notes, wifi }
   } catch {
     return emptyStatus(['The card could not be read safely. Nothing was changed.'])
   }
 }
 
 function emptyStatus(notes: string[]): HandheldStatus {
-  return { helper: 'not-installed', settings: { ...DEFAULT_SETTINGS }, choices: {}, version: null, backgrounds: [], themes: [], notes }
+  return { helper: 'not-installed', settings: { ...DEFAULT_SETTINGS }, choices: {}, version: null, backgrounds: [], themes: [], notes, wifi: { kind: 'not-checked' } }
+}
+
+/** Only the Wi-Fi check, for the card's header. Reads two small files and changes nothing. */
+export async function readWifiCheck(drive: Drive): Promise<WifiView> {
+  try {
+    const card = await cardFor(drive)
+    if (!card.ok) return { kind: 'not-checked' }
+    return await readWifi(join(card.root, FOLDER))
+  } catch {
+    return wifiView('bad', null)
+  }
+}
+
+/** The Wi-Fi check the handheld wrote, judged against the card's last start (helper.json "time"). Unreadable is never "none". */
+async function readWifi(studio: string): Promise<WifiView> {
+  try {
+    const check = await readFileSafely(join(studio, WIFI_CHECK_FILE), MAX_WIFI_CHECK_BYTES)
+    if (check.kind === 'missing') return { kind: 'not-checked' }
+    if (check.kind !== 'file') return wifiView('bad', null)
+    const file = parseWifiCheck(check.text)
+    const status = await readFileSafely(join(studio, STATUS), MAX_STATUS_BYTES)
+    let startTime: string | null = null
+    if (status.kind === 'file') {
+      const data = JSON.parse(status.text) as unknown
+      const time = typeof data === 'object' && data !== null ? (data as Record<string, unknown>).time : undefined
+      startTime = typeof time === 'string' ? time : null
+    }
+    return wifiView(file ?? 'bad', startTime)
+  } catch {
+    return wifiView('bad', null)
+  }
 }
 
 function themeNote(scan: ThemeScan): string {
