@@ -13,7 +13,9 @@ import {
   readActiveTheme,
   type ReadOptions
 } from '../src/core/theme-video'
+import type { ToolContext } from '../src/core/tool-types'
 import type { Drive } from '../src/core/types'
+import { tool } from '../src/main/tools/theme-video'
 
 let root: string
 let games: string
@@ -227,6 +229,31 @@ describe('video previews by console', () => {
     expect(text).toContain('<name>Beta</name>')
     await undoChange(drive, (moved as { changeId: string }).changeId)
     await undoChange(drive, (edit as { changeId: string }).changeId)
+    expect(await snapshot()).toEqual(before)
+  })
+
+  it('puts the game list back when the videos then could not be moved', async () => {
+    await put('gba/gamelist.xml', LIST)
+    await put('gba/videos/Alpha (USA)-video.mp4', Buffer.alloc(900))
+    await put('gba/videos/Beta-video.mp4', Buffer.alloc(100))
+    const context: ToolContext = {
+      drive,
+      vault: root,
+      signal: new AbortController().signal,
+      progress: () => {},
+      change: async (task) => task(),
+      record: async () => {},
+      askSave: async () => null,
+      askOpen: async () => []
+    }
+    const scanned = (await tool.actions.scan!(context, {})) as { consoles: { id: number }[] }
+    expect(scanned.consoles).toHaveLength(1)
+    const preview = (await tool.actions.previewVideos!(context, { id: scanned.consoles[0]!.id })) as { planId: string }
+    // One video changes after the preview, so the move is refused.
+    await put('gba/videos/Beta-video.mp4', Buffer.alloc(250))
+    const before = await snapshot()
+    const outcome = (await tool.actions.moveVideos!(context, { planId: preview.planId })) as { status: string }
+    expect(outcome.status).toBe('failed')
     expect(await snapshot()).toEqual(before)
   })
 

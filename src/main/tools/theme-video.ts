@@ -1,4 +1,4 @@
-import { applyEdits, applyPlan, type TextEdit } from '../../core/changes'
+import { applyEdits, applyPlan, undoChange, type TextEdit } from '../../core/changes'
 import type { LedgerItem } from '../../core/ledger'
 import type { MainTool, ToolAction, ToolContext } from '../../core/tool-types'
 import {
@@ -39,7 +39,8 @@ const previews = new Map<string, Preview>()
 
 const scan: ToolAction = async (context) => {
   const themes = await listThemes(context.drive)
-  const consoles = await listConsoleVideos(context.drive)
+  // Consoles without videos have nothing to show here.
+  const consoles = (await listConsoleVideos(context.drive)).filter((c) => c.status !== 'none')
   lastScan.set(context.drive.id, {
     themes: themes.themes.map((t) => t.name),
     consoles: consoles.map((c) => ({ folder: c.folder, label: c.label }))
@@ -116,7 +117,15 @@ const moveVideos: ToolAction = async (context, args) => {
     if (stored.edit !== null) {
       const edited = await applyEdits(context.drive, { label: stored.label, title: `Remove video tags: ${stored.title}`, edits: [stored.edit] })
       if (edited.status !== 'done') return edited
+      const moved = await applyPlan(context.drive, stored.plan)
+      if (moved.status === 'failed') {
+        // No video moved, so the list goes back too. If it can't, say so: the change is still in History.
+        const back = await undoChange(context.drive, edited.changeId)
+        if (back.status !== 'done') return { status: 'interrupted', changeId: edited.changeId, reason: moved.reason }
+        return moved
+      }
       await recordOutcome(context, 'Remove video tags from the game list', [stored.edit.path], edited)
+      return moved
     }
     return applyPlan(context.drive, stored.plan)
   })

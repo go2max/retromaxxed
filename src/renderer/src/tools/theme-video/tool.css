@@ -11,6 +11,7 @@
 
 .theme-warning {
   border-left: 2px solid var(--line);
+  margin: 0.75rem 0;
   padding-left: 0.75rem;
 }
 
@@ -22,4 +23,8 @@
 .theme-list li > div {
   flex: 1;
   min-width: 0;
+}
+
+.theme-list {
+  margin-top: 0.75rem;
 }

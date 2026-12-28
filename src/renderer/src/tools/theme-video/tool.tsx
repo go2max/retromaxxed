@@ -183,14 +183,16 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
                         ? formatSize(theme.bytes)
                         : ''}
                     </span>
+                    {theme.status === 'ok' && scan.themes.length > 1 && (
                     <button
                       type="button"
                       className="link"
-                      disabled={busy || theme.status !== 'ok' || scan.themes.length <= 1}
+                      disabled={busy}
                       onClick={() => askPreview('theme', theme.id)}
                     >
                       Set aside
                     </button>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -227,14 +229,16 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
                       ))}
                     </div>
                     <span className="muted figure">{c.videos > 0 ? formatSize(c.bytes) : ''}</span>
+                    {c.status === 'ok' && (
                     <button
                       type="button"
                       className="link"
-                      disabled={busy || c.status !== 'ok'}
+                      disabled={busy}
                       onClick={() => askPreview('videos', c.id)}
                     >
                       Set aside
                     </button>
+                    )}
                   </li>
                 ))}
               </ul>
