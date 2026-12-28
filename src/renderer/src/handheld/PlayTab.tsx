@@ -176,7 +176,7 @@ function MenuCounts({ menu, status, saveMenu }: { menu: MenuStats | null; status
   return (
     <section className="section" aria-labelledby="menu-counts">
       <h2 id="menu-counts">Started on the menu</h2>
-      <p className="muted small">{COUNTS_NOTE} These are kept apart from the play times above, and are never added to them.</p>
+      <p className="muted small">{COUNTS_NOTE} These are kept apart from the play times below, and are never added to them.</p>
       {menu.twoCards && <p className="muted small">Games on both games cards are included.</p>}
       {warnings.length > 0 && (
         <div className="callout problem" role="status">
