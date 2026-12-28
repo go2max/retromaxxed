@@ -1,0 +1,136 @@
+{
+  "$comment": "Per console: the BIOS files its emulators read, where they go, and which ones are needed. Read by src/core/bios-check.ts. Only checksums go here, never the files. Every checksum has a source that states it: the libretro docs (github.com/libretro/docs, docs/library/<core>.md, the BIOS table). Where no source states a checksum, the file has an empty versions list and is reported as 'present, version not checked'. folders: the card folders the emulators read, the first one is where the file belongs. requirement: 'required' means the console needs it; 'optional' files are never reported as errors. group: a slot is met by any one file with the same group name. Names are matched without case. prefix and exts: a file that starts with prefix and ends with one of exts also matches. Neo Geo zip files differ between sets, so no checksum is given for neogeo.zip.",
+  "consoles": {
+    "psx": {
+      "name": "PlayStation",
+      "folders": ["bios", "psx"],
+      "cores": ["PCSX ReARMed (has a built-in replacement, so it works without a file)", "DuckStation", "SwanStation"],
+      "affects": "Games in the psx folder. A real BIOS file works better with some games.",
+      "files": [
+        { "name": "scph5500.bin", "requirement": "optional", "versions": [
+          { "md5": "8dd7d5296a650fac7319bce665a6a53c", "version": "PS1 JP BIOS", "source": "libretro docs, beetle_psx_hw.md (BIOS table)" } ] },
+        { "name": "scph5501.bin", "requirement": "optional", "versions": [
+          { "md5": "490f666e1afb15b7362b406ed1cea246", "version": "PS1 US BIOS, version 3.0 11/18/96", "source": "libretro docs, beetle_psx_hw.md and pcsx_rearmed.md (BIOS tables)" } ] },
+        { "name": "scph5502.bin", "requirement": "optional", "versions": [
+          { "md5": "32736f17079d0b2b7024407c39bd3050", "version": "PS1 EU BIOS", "source": "libretro docs, beetle_psx_hw.md (BIOS table)" } ] },
+        { "name": "scph101.bin", "requirement": "optional", "versions": [
+          { "md5": "6e3735ff4c7dc899ee98981385f6f3d0", "version": "version 4.4 03/24/00 A", "source": "libretro docs, pcsx_rearmed.md (BIOS table)" } ] },
+        { "name": "scph7001.bin", "requirement": "optional", "versions": [
+          { "md5": "1e68c231d0896b7eadcad1d7d8e76129", "version": "version 4.1 12/16/97 A", "source": "libretro docs, pcsx_rearmed.md (BIOS table)" } ] },
+        { "name": "scph1001.bin", "requirement": "optional", "versions": [
+          { "md5": "924e392ed05558ffdb115408c263dccf", "version": "version 2.0 05/07/95 A", "source": "libretro docs, pcsx_rearmed.md (BIOS table)" } ] },
+        { "name": "PSXONPSP660.bin", "requirement": "optional", "versions": [
+          { "md5": "c53ca5908936d412331790f4426c6c33", "version": "extracted from a PSP, region-free", "source": "libretro docs, pcsx_rearmed.md (BIOS table)" } ] }
+      ]
+    },
+    "gba": {
+      "name": "Game Boy Advance",
+      "folders": ["bios", "gba"],
+      "cores": ["mGBA (uses the file if found)", "gpSP (uses the file if found)"],
+      "affects": "Game Boy Advance games. Both cores have a built-in replacement, so the file is optional.",
+      "files": [
+        { "name": "gba_bios.bin", "requirement": "optional", "versions": [
+          { "md5": "a860e8c0b6d573d191e4ec7db1b1e4f6", "version": "Game Boy Advance BIOS", "source": "libretro docs, mgba.md and gpsp.md (BIOS tables)" } ] }
+      ]
+    },
+    "segacd": {
+      "name": "Sega CD",
+      "folders": ["bios", "segacd"],
+      "cores": ["Genesis Plus GX", "PicoDrive"],
+      "affects": "Sega CD games that are .cue, .chd, .iso or .m3u files.",
+      "files": [
+        { "name": "bios_CD_U.bin", "requirement": "required", "group": "segacd-region", "versions": [
+          { "md5": "854b9150240a198070150e4566ae1290", "version": "Sega CD US BIOS", "source": "libretro docs, genesis_plus_gx.md (BIOS table)" } ] },
+        { "name": "bios_CD_E.bin", "requirement": "required", "group": "segacd-region", "versions": [
+          { "md5": "e66fa1dc5820d254611fdcdba0662372", "version": "Mega CD EU BIOS", "source": "libretro docs, genesis_plus_gx.md (BIOS table)" } ] },
+        { "name": "bios_CD_J.bin", "requirement": "required", "group": "segacd-region", "versions": [
+          { "md5": "278a9397d192149e84e820ac621a8edd", "version": "Mega CD JP BIOS", "source": "libretro docs, genesis_plus_gx.md (BIOS table)" } ] }
+      ]
+    },
+    "neogeo": {
+      "name": "Neo Geo",
+      "folders": ["bios", "neogeo"],
+      "cores": ["FBNeo", "FBAlpha 2012 Neo Geo", "MAME 2003+", "Geolith"],
+      "affects": "Every Neo Geo game. The system set is read from the zip file itself, which is not checked inside.",
+      "files": [
+        { "name": "neogeo.zip", "requirement": "required", "versions": [] }
+      ]
+    },
+    "pcenginecd": {
+      "name": "PC Engine CD",
+      "folders": ["bios", "pcenginecd"],
+      "cores": ["Beetle PCE FAST", "Mednafen PCE Fast"],
+      "affects": "PC Engine CD games that are .cue, .chd, .iso or .m3u files.",
+      "files": [
+        { "name": "syscard3.pce", "requirement": "required", "group": "pce-cd-system", "versions": [
+          { "md5": "38179df8f4ac870017db21ebcbf53114", "version": "Super CD-ROM2 System V3.xx", "source": "libretro docs, beetle_pce_fast.md (BIOS table)" } ] },
+        { "name": "syscard2.pce", "requirement": "required", "group": "pce-cd-system", "versions": [] },
+        { "name": "syscard1.pce", "requirement": "required", "group": "pce-cd-system", "versions": [] }
+      ]
+    },
+    "atarist": {
+      "name": "Atari ST",
+      "folders": ["bios", "atarist"],
+      "cores": ["Hatari"],
+      "affects": "Every Atari ST game. Hatari needs a TOS image.",
+      "files": [
+        { "name": "tos.img", "requirement": "required", "group": "atari-st-tos", "prefix": "tos", "exts": [".img", ".rom"], "versions": [
+          { "md5": "c1c57ce48e8ee4135885cee9e63a68a2", "version": "TOS boot image", "source": "libretro docs, hatari.md (BIOS table)" } ] }
+      ]
+    },
+    "atari5200": {
+      "name": "Atari 5200",
+      "folders": ["bios", "atari5200"],
+      "cores": ["Both Atari 5200 cores"],
+      "affects": "Every Atari 5200 game. Both cores need the 5200 operating system ROM.",
+      "files": [
+        { "name": "5200.rom", "requirement": "required", "versions": [] }
+      ]
+    },
+    "amiga": {
+      "name": "Amiga",
+      "folders": ["bios", "amiga"],
+      "cores": ["PUAE (has a built-in replacement, so it works without a file)", "UAE4ARM"],
+      "affects": "Amiga games. A real Kickstart file works with more games.",
+      "files": [
+        { "name": "kick31034.A1000", "requirement": "optional", "versions": [
+          { "md5": "0b8442c311caa54fb12ec88eaaa9facf", "version": "Kickstart 1.1 rev 31.034 NTSC", "source": "libretro docs, puae.md (BIOS table)" } ] },
+        { "name": "kick32034.A1000", "requirement": "optional", "versions": [
+          { "md5": "1fa1f93d3d7b51271dd1356b8b2b45a9", "version": "Kickstart 1.1 rev 32.034 PAL", "source": "libretro docs, puae.md (BIOS table)" } ] },
+        { "name": "kick33180.A500", "requirement": "optional", "versions": [
+          { "md5": "85ad74194e87c08904327de1a9443b7a", "version": "Kickstart 1.2 rev 33.180", "source": "libretro docs, puae.md (BIOS table)" } ] },
+        { "name": "kick34005.A500", "requirement": "optional", "versions": [
+          { "md5": "82a21c1890cae844b3df741f2762d48d", "version": "Kickstart 1.3 rev 34.005", "source": "libretro docs, puae.md (BIOS table)" } ] },
+        { "name": "kick37175.A500", "requirement": "optional", "versions": [
+          { "md5": "dc10d7bdd1b6f450773dfb558477c230", "version": "Kickstart 2.04 rev 37.175", "source": "libretro docs, puae.md (BIOS table)" } ] },
+        { "name": "kick37350.A600", "requirement": "optional", "versions": [
+          { "md5": "465646c9b6729f77eea5314d1f057951", "version": "Kickstart 2.05 rev 37.350", "source": "libretro docs, puae.md (BIOS table)" } ] },
+        { "name": "kick40063.A600", "requirement": "optional", "versions": [
+          { "md5": "e40a5dfb3d017ba8779faba30cbd1c8e", "version": "Kickstart 3.1 rev 40.063", "source": "libretro docs, puae.md (BIOS table)" } ] },
+        { "name": "kick39106.A1200", "requirement": "optional", "versions": [
+          { "md5": "b7cc148386aa631136f510cd29e42fc3", "version": "Kickstart 3.0 rev 39.106", "source": "libretro docs, puae.md (BIOS table)" } ] },
+        { "name": "kick40068.A1200", "requirement": "optional", "versions": [
+          { "md5": "646773759326fbac3b2311fd8c8793ee", "version": "Kickstart 3.1 rev 40.068", "source": "libretro docs, puae.md (BIOS table)" } ] },
+        { "name": "kick39106.A4000", "requirement": "optional", "versions": [
+          { "md5": "9b8bdd5a3fd32c2a5a6f5b1aefc799a5", "version": "Kickstart 3.0 rev 39.106 (A4000)", "source": "libretro docs, puae.md (BIOS table)" } ] },
+        { "name": "kick40068.A4000", "requirement": "optional", "versions": [
+          { "md5": "9bdedde6a4f33555b4a270c8ca53297d", "version": "Kickstart 3.1 rev 40.068 (A4000)", "source": "libretro docs, puae.md (BIOS table)" } ] },
+        { "name": "kick34005.CDTV", "requirement": "optional", "versions": [
+          { "md5": "89da1838a24460e4b93f4f0c5d92d48d", "version": "CDTV extended ROM v1.00", "source": "libretro docs, puae.md (BIOS table)" } ] }
+      ]
+    },
+    "amigacd32": {
+      "name": "Amiga CD32",
+      "folders": ["bios", "amigacd32"],
+      "cores": ["PUAE (has a built-in replacement, so it works without these files)"],
+      "affects": "Amiga CD32 games. Real Kickstart files work with more games.",
+      "files": [
+        { "name": "kick40060.CD32", "requirement": "optional", "versions": [
+          { "md5": "5f8924d013dd57a89cf349f4cdedc6b1", "version": "CD32 Kickstart 3.1 rev 40.060", "source": "libretro docs, puae.md (BIOS table)" },
+          { "md5": "f2f241bf094168cfb9e7805dc2856433", "version": "CD32 Kickstart with extended ROM, 3.1 rev 40.060, in one file", "source": "libretro docs, puae.md (BIOS table)" } ] },
+        { "name": "kick40060.CD32.ext", "requirement": "optional", "versions": [
+          { "md5": "bb72565701b1b6faece07d68ea5da639", "version": "CD32 extended ROM rev 40.060", "source": "libretro docs, puae.md (BIOS table)" } ] }
+      ]
+    }
+  }
+}
