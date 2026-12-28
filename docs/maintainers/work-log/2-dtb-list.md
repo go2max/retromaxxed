@@ -33,10 +33,9 @@
 **Decisions.**
 - Reused the existing lookup (`lookupBytes`) and `screenFiles` instead of a second one. Added `matches` to its lines.
 - The list format rejects a hash listed twice, so one file can only show one device today. The window already takes a list, so several devices will show once the format allows it. Not changed here.
-- The real list is still empty, so the tests use a made-up table in the test file, never `data/`.
+- The real list is empty, so tests use a made-up table in the test file, never `data/`.
+- Folders on BOOT that can't be listed get one plain note on the card report.
 
 **Not done.** Several devices for one hash (see above). Screenshots show "Not in the list" only; the "Known" line was checked in tests, not on screen.
 
 **If this breaks, look at.** `screenFileStatuses` in `src/main/tools/hardware-compare.ts`; the `DtbRow` match line in `src/renderer/src/Report.tsx`; tests in `test/dtb-signatures.test.ts` (block "lookup in the main process").
-
-**Also in this round.** Folders on BOOT that couldn't be listed are named in one plain note on the card report.
