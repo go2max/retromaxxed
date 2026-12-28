@@ -847,3 +847,69 @@ export function versionPathsRefusal(folder: string, version: VersionRef): string
 export function versionBytes(version: VersionRef): number {
   return version.files.reduce((sum, f) => sum + f.bytes, 0)
 }
+
+/** Where a version that came from a shared file belongs. The card is not touched: this only adds the copy to the vault. */
+export interface ImportTarget {
+  key: string
+  partition: string
+  folder: string
+  group: string
+  kind: SaveKind
+  game: string | null
+}
+
+/**
+ * Keeps a save from a shared file as a new version in the vault, so the Saves tab can preview and put it back like any
+ * other copy. Nothing on the card changes here. The record is never marked as seen on the card, so it isn't listed as
+ * missing. Returns the new version's id, or null when it couldn't be kept.
+ */
+export async function addImportedVersion(drive: Drive, vault: string, target: ImportTarget, files: { rel: string; data: Buffer }[]): Promise<string | null> {
+  if (files.length === 0 || files.length > MAX_FILES_PER_VERSION) return null
+  const dir = await cardDir(vault, drive)
+  if (dir === null) return null
+  return locked(dir, async () => {
+    const { index, source } = await loadIndex(dir, cardOf(drive))
+    if (source === 'newer') return null
+    const now = new Date()
+    const id = newVersionId(now)
+    const refs: FileRef[] = []
+    for (const file of files) {
+      const sha = sha256Of(file.data)
+      await writeObject(dir, file.data, sha)
+      refs.push({ rel: file.rel, sha256: sha, bytes: file.data.length })
+    }
+    const empty = files.every((f) => f.data.length === 0 || f.data.every((b) => b === 0))
+    const version: VersionRef = { id, seen: now.toISOString(), empty, files: refs, from: 'shared' }
+    const record: SaveRecord = index.saves[target.key] ?? {
+      key: target.key,
+      partition: target.partition,
+      folder: target.folder,
+      group: target.group,
+      kind: target.kind,
+      game: target.game,
+      present: false,
+      lastSeen: null,
+      versions: []
+    }
+    await writeVersionRecord(dir, fingerprintOf(drive) ?? 'unknown', record, version)
+    record.versions.push(version)
+    index.saves[target.key] = record
+    await writeIndex(dir, index)
+    return id
+  })
+}
+
+/** Sets the details and notes the person wrote about one of their own saves. Only that save's record changes. */
+export async function setSaveAbout(drive: Drive, vault: string, key: string, about: Record<string, unknown>): Promise<boolean> {
+  const dir = await existingCardFolder(vault, drive)
+  if (dir === null) return false
+  return locked(dir, async () => {
+    const { index, source } = await loadIndex(dir, cardOf(drive))
+    if (source === 'newer') return false
+    const record = index.saves[key]
+    if (!record) return false
+    record.about = about
+    await writeIndex(dir, index)
+    return true
+  })
+}
