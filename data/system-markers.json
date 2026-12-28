@@ -1,0 +1,60 @@
+{
+  "$note": "Markers that name one system. A marker is a partition label (matched on any partition a computer can read) or a file name at the root of the start-up (BOOT) partition. Every marker needs a source: a public link to the file it came from, opened by hand. Versions are NOT listed here: they sit on the Linux partition, which a computer can't read. Systems without a source are left out on purpose: ArkOS, dArkOS and dArkOSen have no source we could open yet.",
+  "systems": [
+    {
+      "id": "emuelec",
+      "name": "EmuELEC",
+      "markers": [
+        {
+          "kind": "label",
+          "value": "EMUELEC",
+          "source": "https://github.com/EmuELEC/EmuELEC/blob/7051dda96e3e0fe2d205efb9f68aa9f9eef277c8/distributions/EmuELEC/options#L23"
+        }
+      ]
+    },
+    {
+      "id": "amberelec",
+      "name": "AmberELEC",
+      "markers": [
+        {
+          "kind": "label",
+          "value": "AMBRELC",
+          "source": "https://github.com/AmberELEC/AmberELEC/blob/66feb7579b600ed1bd38802b98d5b2521008d8b7/distributions/AmberELEC/options#L126"
+        }
+      ]
+    },
+    {
+      "id": "rocknix",
+      "name": "ROCKNIX",
+      "markers": [
+        {
+          "kind": "label",
+          "value": "ROCKNIX",
+          "source": "https://github.com/ROCKNIX/distribution/blob/36fdfa07eb63bf2b83e654089dc1f1bb4f884ceb/distributions/ROCKNIX/options#L200"
+        }
+      ]
+    },
+    {
+      "id": "arkos4clone",
+      "name": "arkos4clone (ArkOS4Clone builds)",
+      "markers": [
+        {
+          "kind": "file",
+          "value": "clone.sh",
+          "source": "https://github.com/lcdyk0517/arkos4clone/blob/98e7982bd36f4d8540cbf0cdb4d0f5dc17663bff/boot/dArkOS/clone.sh"
+        }
+      ]
+    },
+    {
+      "id": "darkosre",
+      "name": "dArkOSRE",
+      "markers": [
+        {
+          "kind": "file",
+          "value": "SELECT MODEL.bat",
+          "source": "https://github.com/southoz/dArkOS-G80CA-RE/blob/3f372c85aa53a26b265c3dc0c2661ec0fae5faf0/files/BOOT/SELECT%20MODEL.bat"
+        }
+      ]
+    }
+  ]
+}
