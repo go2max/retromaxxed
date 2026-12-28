@@ -3,7 +3,14 @@ import type { CardLayout, CardReport, Partition, ScreenResult } from '../../core
 import { BackupTab } from './Backup'
 import { GamesTab } from './Games'
 import { HistoryTab } from './History'
+import { HandheldTab } from './handheld/HandheldTab'
+import { PlayTab } from './handheld/PlayTab'
+import { useHandheld } from './handheld/useHandheld'
+import { useProblems } from './handheld/useProblems'
+import { usePlay } from './handheld/usePlay'
+import { useRepairs } from './handheld/useRepairs'
 import { LogsTab } from './Logs'
+import { MoveEntry } from './move/MoveEntry'
 import { formatSize } from './format'
 import { Tabs, type TabId } from './Tabs'
 import { ToolsTab } from './tools'
@@ -154,11 +161,12 @@ function Handheld({ report }: { report: CardReport }) {
   )
 }
 
-function Overview({ report }: { report: CardReport }) {
+function Overview({ report, onMove }: { report: CardReport; onMove?: () => void }) {
   return (
     <>
       <Handheld report={report} />
       <Storage partitions={report.partitions} />
+      {onMove && report.system.family === 'arkos-family' && <MoveEntry onMove={onMove} />}
     </>
   )
 }
@@ -223,7 +231,7 @@ function rememberBoxNoteHidden(): void {
   }
 }
 
-export function Report({ report, onEjected }: { report: CardReport; onEjected: (driveId: string) => void }) {
+export function Report({ report, onEjected, onMove }: { report: CardReport; onEjected: (driveId: string) => void; onMove: () => void }) {
   const [tab, setTab] = useState<TabId>('overview')
   const [boxNoteHidden, setBoxNoteHidden] = useState(readBoxNoteHidden)
   // Each card and each tab starts at the top of the page.
@@ -245,6 +253,11 @@ export function Report({ report, onEjected }: { report: CardReport; onEjected: (
   const logs = useLogs(report.driveId)
   // Cheats: the open game and its unsaved codes are kept here, so switching tabs keeps them.
   const cheats = useCheats(report.driveId)
+  // Problems, the handheld's settings, Play and the repair ledger: each is kept here so switching tabs doesn't read the card again.
+  const problems = useProblems(report.driveId, games.reload)
+  const handheld = useHandheld(report.driveId)
+  const play = usePlay(report.driveId)
+  const repairs = useRepairs(report.driveId)
   const { line, next, tone } = verdict(report)
 
   const holdsSystem = report.layout === 'system-and-games' || report.layout === 'system-only'
@@ -327,7 +340,7 @@ export function Report({ report, onEjected }: { report: CardReport; onEjected: (
         value={tab}
         onChange={setTab}
         panels={{
-          overview: <Overview report={report} />,
+          overview: <Overview report={report} onMove={onMove} />,
           games: (
             <GamesTab
               driveId={report.driveId}
@@ -335,12 +348,15 @@ export function Report({ report, onEjected }: { report: CardReport; onEjected: (
               artwork={artwork}
               changes={changes}
               cheats={cheats}
+              problems={problems}
               onOpenBackup={showBackup}
               onShowHistory={showHistory}
             />
           ),
           backup: <BackupTab view={backup} busy={changes.applying || changes.undoing !== null} checks={checks} />,
-          history: <HistoryTab changes={changes} />,
+          handheld: <HandheldTab view={handheld} />,
+          play: <PlayTab view={play} onGoTo={() => setTab('handheld')} />,
+          history: <HistoryTab changes={changes} repairs={repairs} />,
           logs: <LogsTab view={logs} onGoTo={(tab) => setTab(tab)} />,
           tools: <ToolsTab driveId={report.driveId} />,
           files: <HardwareFiles report={report} />

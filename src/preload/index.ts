@@ -1,6 +1,13 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { ToolResult } from '../core/tool-types'
 import type { CodeCheck } from '../core/cheats'
+import type { HashComparison } from '../core/os-image'
+import type { ReadyState } from '../core/bring-over'
+import type { FlashPlan } from '../core/flash'
+import type { FlashOutcome } from '../core/move-types'
+import type { EjectOutcome as MoveEjectOutcome } from '../core/types'
+import type { MoveView } from '../main/move-state'
+import { handheldApi } from './handheld-api'
 import type {
   ApplyOutcome,
   ArtImage,
@@ -33,7 +40,59 @@ export interface CheatListResult {
 /** What "Open a log file" gives back: the log, null when cancelled, or a problem when the file can't be read as text. */
 export type OpenLogResult = LogFile | { problem: 'unreadable' } | null
 
+/** Progress for the move flow: a copy, a backup, an image check, a write or a bring-over. */
+export type MoveProgressEvent =
+  | { kind: 'copy' | 'bring' | 'backup' | 'image' | 'write'; stage?: string; done: number; total: number }
+
+const moveApi = {
+  view: (driveId: string): Promise<MoveView | null> => ipcRenderer.invoke('move:view', driveId),
+  begin: (driveId: string): Promise<{ status: 'ok'; view: MoveView } | { status: 'not-arkos' } | { status: 'gone' }> =>
+    ipcRenderer.invoke('move:begin', driveId),
+  startOver: (driveId: string): Promise<boolean> => ipcRenderer.invoke('move:start-over', driveId),
+  go: (driveId: string, step: number): Promise<MoveView | null> => ipcRenderer.invoke('move:go', driveId, step),
+  copyChoose: (driveId: string): Promise<MoveView | null> => ipcRenderer.invoke('move:copy-choose', driveId),
+  copyPlan: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:copy-plan', driveId),
+  copyStart: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:copy-start', driveId),
+  copySkip: (driveId: string): Promise<MoveView | null> => ipcRenderer.invoke('move:copy-skip', driveId),
+  backup: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:backup', driveId),
+  pause: (): Promise<boolean> => ipcRenderer.invoke('move:job-pause'),
+  systems: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:systems', driveId),
+  chooseSystem: (driveId: string, systemId: string): Promise<MoveView | null> => ipcRenderer.invoke('move:choose-system', driveId, systemId),
+  openLink: (systemId: string, which: 'releases' | 'guide'): Promise<boolean> => ipcRenderer.invoke('move:open-link', systemId, which),
+  openRufus: (): Promise<void> => ipcRenderer.invoke('move:open-rufus'),
+  pickImage: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:pick-image', driveId),
+  practiceImage: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:practice-image', driveId),
+  cancelCheck: (): Promise<boolean> => ipcRenderer.invoke('move:cancel-job'),
+  hashCheck: (driveId: string, typed: string): Promise<HashComparison | null> => ipcRenderer.invoke('move:hash-check', driveId, typed),
+  allowWriting: (on: boolean): Promise<boolean> => ipcRenderer.invoke('move:allow-writing', on),
+  cards: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:cards', driveId),
+  practiceRun: (driveId: string, cardId: string): Promise<FlashPlan | { status: 'failed'; why: string } | null> =>
+    ipcRenderer.invoke('move:practice-run', driveId, cardId),
+  write: (driveId: string, cardId: string, typed: string): Promise<{ status: 'blocked'; why: string } | { status: 'outcome'; outcome: FlashOutcome }> =>
+    ipcRenderer.invoke('move:write', driveId, cardId, typed),
+  cancelWrite: (): Promise<boolean> => ipcRenderer.invoke('move:write-cancel'),
+  rufusCard: (driveId: string, cardId: string): Promise<unknown> => ipcRenderer.invoke('move:rufus-card', driveId, cardId),
+  models: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:models', driveId),
+  modelPlan: (driveId: string, folder: string): Promise<unknown> => ipcRenderer.invoke('move:model-plan', driveId, folder),
+  modelApply: (driveId: string, folder: string): Promise<unknown> => ipcRenderer.invoke('move:model-apply', driveId, folder),
+  started: (driveId: string, value: boolean): Promise<MoveView | null> => ipcRenderer.invoke('move:started', driveId, value),
+  ejectNew: (driveId: string): Promise<MoveEjectOutcome> => ipcRenderer.invoke('move:eject-new', driveId),
+  ready: (driveId: string): Promise<ReadyState | null> => ipcRenderer.invoke('move:ready', driveId),
+  bringPlan: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:bring-plan', driveId),
+  bringStart: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:bring-start', driveId),
+  /** Progress for every move job. Returns a function that stops listening. */
+  onProgress: (callback: (progress: MoveProgressEvent) => void): (() => void) => {
+    const listener = (_event: IpcRendererEvent, progress: MoveProgressEvent) => callback(progress)
+    ipcRenderer.on('move:progress', listener)
+    return () => {
+      ipcRenderer.removeListener('move:progress', listener)
+    }
+  }
+}
+
 const api = {
+  ...handheldApi,
+  move: moveApi,
   listCards: (): Promise<Drive[]> => ipcRenderer.invoke('cards:list'),
   scanCard: (id: string): Promise<CardReport | null> => ipcRenderer.invoke('cards:scan', id),
   openSample: (): Promise<CardReport> => ipcRenderer.invoke('cards:sample'),

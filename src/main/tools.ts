@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, type OpenDialogOptions } from 'electron'
 import { assertNoFlash } from '../core/flash/lock'
 import { addToLedger } from '../core/ledger'
+import { cardItems } from './card-name'
 import { ToolBusyError, type MainTool, type ToolContext, type ToolResult } from '../core/tool-types'
 import type { Drive } from '../core/types'
 
@@ -53,7 +54,9 @@ export function registerTools(host: ToolHost): void {
         }
       },
       async record(entry) {
-        await addToLedger(drive, vault, { ...entry, when: new Date(), appVersion: app.getVersion() })
+        // Card paths are written with spaced slashes, so the ledger keeps them (see card-name.ts).
+        const items = entry.items ? cardItems(entry.items) : entry.items
+        await addToLedger(drive, vault, { ...entry, items, when: new Date(), appVersion: app.getVersion() })
       },
       async askSave(suggestedName, extensions) {
         const options = { defaultPath: suggestedName, filters: [{ name: 'Files', extensions }] }
