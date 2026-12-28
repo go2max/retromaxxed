@@ -9,10 +9,10 @@ import catalogueJson from '../../data/handheld-settings.json'
 /**
  * The files a setting may name. "retroarch" means both RetroArch folders (32-bit and 64-bit). "ppsspp" means PPSSPP's
  * ppsspp.ini and ppsspp.ini.sdl on the games cards (the launcher copies one over the other at each start).
- * "rewind_core" means RetroArch's per-core override files for the cores the boot script lists. Those settings are
- * written by the boot script itself, not by the generic table, so this file name has no paths of its own.
+ * "rewind_core" and "shape_core" mean RetroArch's per-core override files for the cores the boot script lists. Those
+ * settings are written by the boot script itself, not by the generic table, so these file names have no paths of their own.
  */
-export const SETTING_FILES = ['retroarch', 'es_settings', 'ppsspp', 'mupen64plus', 'flycast', 'rewind_core'] as const
+export const SETTING_FILES = ['retroarch', 'es_settings', 'ppsspp', 'mupen64plus', 'flycast', 'rewind_core', 'shape_core'] as const
 export type SettingFile = (typeof SETTING_FILES)[number]
 
 export interface SettingChoice {
@@ -49,10 +49,14 @@ export interface SettingsCatalogue {
   n64?: SettingEntry[]
   /** The standalone Dreamcast (Flycast) settings: emu.cfg, changed only inside [config]. */
   dreamcast?: SettingEntry[]
+  /** The screen shape per console (RetroArch's per-core override files). Shown in their own section on the Handheld tab. */
+  shape?: SettingEntry[]
 }
 
 /** The lists of ini settings, after the RetroArch list. Each is its own list so earlier tests keep their counts. */
 const INI_LISTS = ['psp', 'n64', 'dreamcast'] as const
+/** The lists of ordinary RetroArch settings after the main list. */
+const RA_LISTS = ['shape'] as const
 /** The files an ini setting may name. */
 const INI_FILES: readonly string[] = ['ppsspp', 'mupen64plus', 'flycast']
 
@@ -67,11 +71,11 @@ const TAGS = ['bool', 'string', 'int']
 export function catalogueProblems(catalogue: unknown): string[] {
   const problems: string[] = []
   const c = catalogue as Partial<SettingsCatalogue> | null
-  if (!c || c.format !== 1 || !Array.isArray(c.settings) || INI_LISTS.some((name) => c[name] !== undefined && !Array.isArray(c[name]))) {
+  if (!c || c.format !== 1 || !Array.isArray(c.settings) || [...INI_LISTS, ...RA_LISTS].some((name) => c[name] !== undefined && !Array.isArray(c[name]))) {
     return ['The catalogue must have format 1 and a list of settings.']
   }
   const ids = new Set<string>()
-  const all = [...c.settings, ...INI_LISTS.flatMap((name) => c[name] ?? [])]
+  const all = [...c.settings, ...INI_LISTS.flatMap((name) => c[name] ?? []), ...RA_LISTS.flatMap((name) => c[name] ?? [])]
   for (const entry of all as Partial<SettingEntry>[]) {
     const where = `Setting "${String(entry?.id)}"`
     if (typeof entry?.id !== 'string' || !ID.test(entry.id)) problems.push(`${where}: the id must be lower-case letters, digits and _.`)
@@ -120,11 +124,14 @@ export const N64_SETTINGS: SettingEntry[] = parsed.n64 ?? []
 /** The standalone Dreamcast (Flycast) settings. */
 export const DREAMCAST_SETTINGS: SettingEntry[] = parsed.dreamcast ?? []
 
+/** The screen shape per console: one setting for each RetroArch core the boot script knows. */
+export const SHAPE_SETTINGS: SettingEntry[] = parsed.shape ?? []
+
 /** The RetroArch, EmulationStation and PSP settings, in the order the screen shows them. */
 export const ALL_SETTINGS: SettingEntry[] = [...SETTINGS_CATALOGUE, ...PSP_SETTINGS]
 
 /** Every setting the handheld app can change, including the standalone N64 and Dreamcast ones. Used for the table and the screen. */
-export const EVERY_SETTING: SettingEntry[] = [...ALL_SETTINGS, ...N64_SETTINGS, ...DREAMCAST_SETTINGS]
+export const EVERY_SETTING: SettingEntry[] = [...ALL_SETTINGS, ...N64_SETTINGS, ...DREAMCAST_SETTINGS, ...SHAPE_SETTINGS]
 
 /** The entry with this id, or undefined. Only ids in the catalogue are ever used. */
 export function settingById(id: string): SettingEntry | undefined {

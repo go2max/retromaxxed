@@ -258,5 +258,63 @@
         { "value": "no", "label": "Off" }
       ]
     }
+  ],
+  "shape": [
+    {
+      "id": "shape_nes",
+      "name": "NES",
+      "help": "How NES pictures fill the screen on the handheld. Other systems keep their own setting.",
+      "group": "Screen shape",
+      "file": "shape_core",
+      "key": "shape",
+      "style": "ra",
+      "values": [
+        { "value": "original", "label": "Original shape" },
+        { "value": "fill", "label": "Fill the screen" },
+        { "value": "integer", "label": "Sharp pixels" }
+      ]
+    },
+    {
+      "id": "shape_snes",
+      "name": "SNES",
+      "help": "How SNES pictures fill the screen on the handheld. Other systems keep their own setting.",
+      "group": "Screen shape",
+      "file": "shape_core",
+      "key": "shape",
+      "style": "ra",
+      "values": [
+        { "value": "original", "label": "Original shape" },
+        { "value": "fill", "label": "Fill the screen" },
+        { "value": "integer", "label": "Sharp pixels" }
+      ]
+    },
+    {
+      "id": "shape_gb",
+      "name": "Game Boy",
+      "help": "How Game Boy pictures fill the screen on the handheld. Other systems keep their own setting.",
+      "group": "Screen shape",
+      "file": "shape_core",
+      "key": "shape",
+      "style": "ra",
+      "values": [
+        { "value": "original", "label": "Original shape" },
+        { "value": "fill", "label": "Fill the screen" },
+        { "value": "integer", "label": "Sharp pixels" }
+      ]
+    },
+    {
+      "id": "shape_md",
+      "name": "Mega Drive",
+      "help": "How Mega Drive pictures fill the screen on the handheld. Other systems keep their own setting.",
+      "group": "Screen shape",
+      "file": "shape_core",
+      "key": "shape",
+      "style": "ra",
+      "values": [
+        { "value": "original", "label": "Original shape" },
+        { "value": "fill", "label": "Fill the screen" },
+        { "value": "integer", "label": "Sharp pixels" }
+      ]
+    }
   ]
 }
