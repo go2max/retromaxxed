@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CardReport, Drive } from '../../core/types'
 import { Report } from './Report'
+import { MoveFlow } from './move/MoveFlow'
 
 const POLL_MS = 4000
 
@@ -17,6 +18,10 @@ export function App() {
   const suppressed = useRef<string | null>(null)
   // Only the newest scan may update the screen, in case someone switches cards quickly.
   const latest = useRef(0)
+  // The move flow replaces the main area. While it is open, a newly plugged card doesn't open by itself.
+  const [moving, setMoving] = useState<CardReport | null>(null)
+  const movingRef = useRef(false)
+  movingRef.current = moving !== null
 
   const open = useCallback(async (load: () => Promise<CardReport | null>) => {
     const ticket = ++latest.current
@@ -58,7 +63,7 @@ export function App() {
         const added = found.find((c) => !seen.current.has(c.id) && c.id !== suppressed.current)
         seen.current = ids
         // A newly plugged-in card opens by itself. A removed one closes.
-        if (added) void open(() => window.studio.scanCard(added.id))
+        if (added && !movingRef.current) void open(() => window.studio.scanCard(added.id))
         else setReport((current) => (current && !current.isSample && !ids.has(current.driveId) ? null : current))
       } catch {
         if (!stopped) setListFailed(true)
@@ -85,7 +90,10 @@ export function App() {
                 <button
                   className="nav-item"
                   aria-current={report?.driveId === card.id}
-                  onClick={() => void open(() => window.studio.scanCard(card.id))}
+                  onClick={() => {
+                    setMoving(null)
+                    void open(() => window.studio.scanCard(card.id))
+                  }}
                 >
                   {card.name}
                 </button>
@@ -113,10 +121,12 @@ export function App() {
 
       <main aria-live="polite" aria-busy={scanning}>
         {problem && <p className="callout problem">{problem}</p>}
-        {scanning && !report ? (
+        {moving ? (
+          <MoveFlow key={moving.driveId} card={moving} onExit={() => setMoving(null)} />
+        ) : scanning && !report ? (
           <p>Reading the card…</p>
         ) : report ? (
-          <Report key={report.driveId} report={report} onEjected={onEjected} />
+          <Report key={report.driveId} report={report} onEjected={onEjected} onMove={() => setMoving(report)} />
         ) : ejectedId ? (
           <section className="ejected">
             <h1>It's safe to take the card out.</h1>

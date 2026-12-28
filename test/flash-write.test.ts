@@ -2,12 +2,16 @@ import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream, readFileSync, writeFileSync } from 'node:fs'
 import { mkdir, open, readFile, rm, stat, writeFile, truncate } from 'node:fs/promises'
 import { join } from 'node:path'
+import { realpathSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { BLOCK_BYTES, HEAD_BYTES, writeImage, type DeviceHandle } from '../src/core/flash/write'
 import type { FlashStage } from '../src/core/move-types'
 
 // Temporary regular files only. Never a real device.
-const WORK = join(process.env.RK3326_FLASH_TEST_DIR ?? '/tmp/claude-0/s/511726110536/scratchpad/flash/work-b', `write-${process.pid}`)
+// The OS temporary folder, resolved to its real path. Nothing is written anywhere else.
+const SCRATCH = realpathSync.native(tmpdir())
+const WORK = join(SCRATCH, `write-${process.pid}`)
 const MB = 1024 * 1024
 const IMAGE_SIZE = 6 * MB + 1536
 const CARD_SIZE = 8 * MB

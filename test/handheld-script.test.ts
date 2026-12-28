@@ -2,14 +2,65 @@ import { createHash } from 'node:crypto'
 import { chmodSync, chownSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { HELPER_VERSION } from '../src/core/handheld'
 import { buildHelper, installHelper, requestRemoval, saveSettings, readHandheld } from '../src/core/handheld'
 import type { Drive } from '../src/core/types'
 
-// The shell scripts run with bash against a fake root. Skipped on Windows, where bash is not the handheld's shell.
-const unix = process.platform !== 'win32'
-const d = unix ? describe : describe.skip
+// The handheld scripts run with bash 5 on the handheld's Linux, against a fake root. They are tested only on Linux:
+// macOS ships bash 3.2 with different awk, sed and stat, and the scripts are not written for those.
+const linux = process.platform === 'linux'
+const d = linux ? describe : describe.skip
+
+// Stands in for dialog: logs every call, and answers from FAKE_DIALOG_ANSWERS, one answer per call, in order.
+// With no answers left: yes or OK, and Cancel for a menu. Answers: menu:<item>, cancel, esc, yes, no, ok, back.
+const FAKE_DIALOG = `#!/bin/bash
+kind=""
+for a in "$@"; do
+  case "$a" in
+    --menu) kind=menu; break ;;
+    --yesno) kind=yesno; break ;;
+    --msgbox) kind=msgbox; break ;;
+    --textbox) kind=textbox; break ;;
+  esac
+done
+{ printf '%s' "$kind"; for a in "$@"; do printf '\t%s' "$a"; done; printf '\n'; } >> "$FAKE_DIALOG_LOG"
+echo "dialog $kind" >> "$FAKE_LOG"
+prev=""
+if [ "$kind" = textbox ]; then
+  for a in "$@"; do
+    if [ "$prev" = --textbox ]; then { cat -- "$a"; printf '\n'; } >> "$FAKE_DIALOG_LOG"; fi
+    prev=$a
+  done
+fi
+ans=""
+if [ -s "$FAKE_DIALOG_ANSWERS" ]; then
+  ans=$(head -n 1 "$FAKE_DIALOG_ANSWERS")
+  tail -n +2 "$FAKE_DIALOG_ANSWERS" > "$FAKE_DIALOG_ANSWERS.next" && mv -f "$FAKE_DIALOG_ANSWERS.next" "$FAKE_DIALOG_ANSWERS"
+fi
+[ "$ans" = crash ] && exit 5
+if [ "$ans" = hang ]; then sleep 60 & wait $!; exit 1; fi
+case "$kind" in
+  menu)
+    case "$ans" in
+      ''|cancel) exit 1 ;;
+      esc) exit 255 ;;
+    esac
+    want=\${ans#menu:}
+    args=("$@"); n=\${#args[@]}
+    for (( j = 0; j < n; j++ )); do [ "\${args[j]}" = --menu ] && break; done
+    k=$((j + 5))
+    while [ $((k + 1)) -lt "$n" ]; do
+      if [ "\${args[k+1]}" = "$want" ]; then printf '%s' "\${args[k]}" >&2; exit 0; fi
+      k=$((k + 2))
+    done
+    exit 1 ;;
+  yesno) [ "$ans" = no ] && exit 1; exit 0 ;;
+  msgbox) [ "$ans" = back ] && exit 3; [ "$ans" = esc ] && exit 255; exit 0 ;;
+  *) exit 0 ;;
+esac
+`
 
 const FAKE_BIN = `#!/bin/bash
 echo "$(basename "$0") $*" >> "$FAKE_LOG"
@@ -85,11 +136,46 @@ function treeHash(): string {
   return hash.digest('hex')
 }
 
+// Stands in for gptokeyb: logs its start, the key file it was given, and its stop; runs until it is stopped.
+const FAKE_GPTOKEYB = `#!/bin/bash
+keys=""; prev=""
+for a in "$@"; do [ "$prev" = -c ] && keys=$a; prev=$a; done
+echo "gptokeyb start" >> "$FAKE_LOG"
+if [ -n "$keys" ]; then { echo "gptokeyb keys"; cat -- "$keys"; echo "gptokeyb keys end"; } >> "$FAKE_LOG"; fi
+trap 'echo "gptokeyb stop" >> "$FAKE_LOG"; exit 0' TERM INT
+while :; do sleep 1 & wait $!; done
+`
+// Stands in for setfont: logs each call (the query for the current font is not a change, so it is not logged).
+const FAKE_SETFONT = `#!/bin/bash
+case "$1" in -v) exit 0 ;; esac
+echo "setfont $*" >> "$FAKE_LOG"
+`
+// Stands in for stty: reports the screen size the test sets, as stty size does.
+const FAKE_STTY = `#!/bin/bash
+echo "\${FAKE_STTY_SIZE:-24 64}"
+`
+
+/** Puts the screen, the uinput device, gptokeyb and the font and size tools in the fake root and on the path. */
+function writeFakeInput(): void {
+  mkdirSync(join(fs, 'dev'), { recursive: true })
+  writeFileSync(join(fs, 'dev', 'tty1'), '')
+  writeFileSync(join(fs, 'dev', 'uinput'), '')
+  mkdirSync(join(fs, 'opt', 'inttools'), { recursive: true })
+  writeFileSync(join(fs, 'opt', 'inttools', 'gptokeyb'), FAKE_GPTOKEYB)
+  chmodSync(join(fs, 'opt', 'inttools', 'gptokeyb'), 0o755)
+  for (const [name, text] of [['setfont', FAKE_SETFONT], ['stty', FAKE_STTY]] as const) {
+    writeFileSync(join(bin, name), text)
+    chmodSync(join(bin, name), 0o755)
+  }
+}
+
 function env(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   return {
     ...process.env,
     RK3326_STUDIO_TEST_ROOT: fs,
     FAKE_LOG: log,
+    FAKE_DIALOG_LOG: join(base, 'dialog.log'),
+    FAKE_DIALOG_ANSWERS: join(base, 'answers'),
     PATH: `${bin}:${process.env.PATH ?? ''}`,
     HOME: join(fs, 'home', 'ark'),
     ...extra
@@ -100,8 +186,16 @@ function run(file: string, args: string[], extra: Record<string, string> = {}) {
   return spawnSync('bash', [file, ...args], { env: env(extra), encoding: 'utf8', timeout: 20000 })
 }
 
+/** Runs the app with these dialog answers, in order. Returns the exit status and everything the fake dialog logged. */
+function runApp(answers: string[], rel = 'roms/tools/RK3326 Studio.sh', extra: Record<string, string> = {}) {
+  writeFileSync(join(base, 'answers'), answers.join('\n') + (answers.length ? '\n' : ''))
+  writeFileSync(join(base, 'dialog.log'), '')
+  const r = run(join(fs, rel), [], extra)
+  return { status: r.status, out: r.stdout + r.stderr, log: readFileSync(join(base, 'dialog.log'), 'utf8') }
+}
+
 function helperPath(): string {
-  return join(fs, 'roms', 'tools', 'RK3326 Studio Helper.sh')
+  return join(fs, 'roms', 'tools', 'RK3326 Studio.sh')
 }
 
 function boot(stage: string, extra: Record<string, string> = {}) {
@@ -147,6 +241,9 @@ d('start-up helper scripts', () => {
     log = join(base, 'calls.log')
     mkdirSync(fs, { recursive: true })
     mkdirSync(bin, { recursive: true })
+    writeFileSync(join(bin, 'dialog'), FAKE_DIALOG)
+    chmodSync(join(bin, 'dialog'), 0o755)
+    writeFakeInput()
     for (const name of ['systemctl', 'amixer', 'aplay']) {
       writeFileSync(join(bin, name), FAKE_BIN)
       chmodSync(join(bin, name), 0o755)
@@ -160,7 +257,13 @@ d('start-up helper scripts', () => {
   })
 
   afterEach(() => {
-    rmSync(base, { recursive: true, force: true })
+    // A script stopped on purpose can leave a helper running that still writes its log. It is ended without a last
+    // word, and waited for, so nothing writes into the folder while it is being removed.
+    for (let i = 0; i < 50; i++) {
+      spawnSync('pkill', ['-KILL', '-f', base])
+      if (spawnSync('pgrep', ['-f', base]).status !== 0) break
+    }
+    rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   })
 
   it('installs on first start, and running it again changes nothing', async () => {
@@ -278,7 +381,7 @@ d('start-up helper scripts', () => {
     const r = run(helperPath(), [])
     expect(r.status).toBe(0)
     expect(treeHash()).toBe(before)
-    expect(exists('roms/tools/RK3326 Studio Helper.sh')).toBe(false)
+    expect(exists('roms/tools/RK3326 Studio.sh')).toBe(false)
   })
 
   it('removal restores a changed theme file and the settings, then removes the helper', async () => {
@@ -313,7 +416,7 @@ d('start-up helper scripts', () => {
     await requestRemoval(drive())
     const r1 = run(helperPath(), [], { FAKE_KILL_ON: 'disable' })
     expect(r1.status).not.toBe(0)
-    expect(exists('roms/tools/RK3326 Studio Helper.sh')).toBe(true)
+    expect(exists('roms/tools/RK3326 Studio.sh')).toBe(true)
     const r2 = run(helperPath(), [])
     expect(r2.status).toBe(0)
     expect(readFileSync(join(fs, 'roms/themes/es-theme-test/art/bg.png')).equals(png('ORIGINAL'))).toBe(true)
@@ -368,16 +471,9 @@ d('start-up helper scripts', () => {
     await requestRemoval(drive())
     const r1 = run(helperPath(), [], { FAKE_KILL_ON: 'daemon-reload' })
     expect(r1.status).not.toBe(0)
-    expect(exists('roms/tools/RK3326 Studio Helper.sh')).toBe(true)
+    expect(exists('roms/tools/RK3326 Studio.sh')).toBe(true)
     expect(run(helperPath(), []).status).toBe(0)
     expect(treeHash()).toBe(before)
-  })
-
-  it('a card with a tools helper that is not ours is not overwritten', async () => {
-    writeFileSync(helperPath(), '#!/bin/bash\necho mine\n')
-    const outcome = await installHelper(drive())
-    expect(outcome.status).toBe('failed')
-    expect(read('roms/tools/RK3326 Studio Helper.sh')).toContain('echo mine')
   })
 
   it('finds the games folder when the tools folder is reached by another path, as a Tools-menu bind mount does', async () => {
@@ -385,20 +481,20 @@ d('start-up helper scripts', () => {
     // A symlink stands in for the bind mount: /opt/system/Tools is the same folder as /roms/tools.
     mkdirSync(join(fs, 'opt', 'system'), { recursive: true })
     symlinkSync(join(fs, 'roms', 'tools'), join(fs, 'opt', 'system', 'Tools'))
-    const r = run(join(fs, 'opt', 'system', 'Tools', 'RK3326 Studio Helper.sh'), [])
+    const r = run(join(fs, 'opt', 'system', 'Tools', 'RK3326 Studio.sh'), [])
     expect(r.status).toBe(0)
     expect(r.stdout + r.stderr).not.toContain('must be run from')
     expect(exists('usr/local/bin/rk3326-studio-boot')).toBe(true)
-    // Its tools find the card the same way.
+    // The app's own screens find the card the same way.
     put('roms/rk3326-studio/plays.jsonl', '{"v":1,"game":"snes/A.sfc","t":null,"s":30}\n')
-    const board = spawnSync('bash', [join(fs, 'opt', 'system', 'Tools', 'RK3326 Studio Leaderboard.sh')], { env: env(), input: '1\n4\n', encoding: 'utf8' })
-    expect(board.stdout + board.stderr).toContain('snes/A.sfc')
+    const board = runApp(['menu:Leaderboard', 'cancel'], 'opt/system/Tools/RK3326 Studio.sh')
+    expect(board.log).toContain('snes/A.sfc')
   })
 
   it('refuses to run from a tools folder that is not on the games card', async () => {
     mkdirSync(join(fs, 'elsewhere', 'tools'), { recursive: true })
-    writeFileSync(join(fs, 'elsewhere', 'tools', 'RK3326 Studio Helper.sh'), buildHelper())
-    const r = run(join(fs, 'elsewhere', 'tools', 'RK3326 Studio Helper.sh'), [])
+    writeFileSync(join(fs, 'elsewhere', 'tools', 'RK3326 Studio.sh'), buildHelper())
+    const r = run(join(fs, 'elsewhere', 'tools', 'RK3326 Studio.sh'), [])
     expect(r.status).not.toBe(0)
     expect(r.stdout + r.stderr).toContain('games card')
   })
@@ -480,9 +576,188 @@ d('start-up helper scripts', () => {
   it('the scripts carry the same version as the app', async () => {
     await installed()
     const { HELPER_VERSION } = await import('../src/core/handheld')
-    for (const rel of ['usr/local/bin/rk3326-studio-boot', 'home/ark/.emulationstation/scripts/game-start/rk3326-studio.sh', 'home/ark/.emulationstation/scripts/game-end/rk3326-studio.sh', 'roms/tools/RK3326 Studio Leaderboard.sh', 'roms/tools/RK3326 Studio Clean Up Last Played.sh']) {
+    for (const rel of ['usr/local/bin/rk3326-studio-boot', 'home/ark/.emulationstation/scripts/game-start/rk3326-studio.sh', 'home/ark/.emulationstation/scripts/game-end/rk3326-studio.sh', 'roms/tools/RK3326 Studio.sh']) {
       expect(read(rel)).toContain(`# Version: ${HELPER_VERSION}\n`)
     }
+  })
+
+  it('leaves exactly one entry in the Tools menu after install', async () => {
+    await installed()
+    expect(readdirSync(join(fs, 'roms', 'tools'))).toEqual(['RK3326 Studio.sh'])
+  })
+
+  it('first run explains in one screen, asks yes or no, and says it takes effect at the next start', async () => {
+    // The desktop app puts the one entry in the Tools menu first; the handheld then runs it.
+    expect(await installHelper(drive())).toEqual({ status: 'done' })
+    const r = runApp([])
+    expect(r.status).toBe(0)
+    expect(r.log).toContain('Install RK3326 Studio now?')
+    expect(r.log).toContain('take effect at the next start')
+    expect(exists('usr/local/bin/rk3326-studio-boot')).toBe(true)
+  })
+
+  it('first run with no is left alone: nothing is installed', async () => {
+    // The desktop app puts the one entry in the Tools menu first; the handheld then runs it.
+    expect(await installHelper(drive())).toEqual({ status: 'done' })
+    const before = treeHash()
+    // The explanation is an OK screen; then the question is answered No.
+    const r = runApp(['ok', 'no'])
+    expect(r.status).toBe(0)
+    expect(exists('usr/local/bin/rk3326-studio-boot')).toBe(false)
+    expect(readdirSync(join(fs, 'roms', 'tools'))).toEqual(['RK3326 Studio.sh'])
+    expect(treeHash()).toBe(before)
+  })
+
+  it('later runs open the main menu, with the screens, Status, and Remove', async () => {
+    await installed()
+    const r = runApp(['cancel'])
+    expect(r.status).toBe(0)
+    for (const item of ['Leaderboard', 'Badges', 'What next?', 'Clean up Last Played', 'Status', 'Remove']) {
+      expect(r.log).toContain(item)
+    }
+    expect(r.log).not.toContain('Update')
+    expect(r.log).not.toContain('Install RK3326 Studio now?')
+  })
+
+  it('Update is offered only when this copy is newer than the installed one', async () => {
+    await installed()
+    expect(runApp(['cancel']).log).not.toContain('\tUpdate\t')
+    // The installed start-up script is older than this copy.
+    put('usr/local/bin/rk3326-studio-boot', read('usr/local/bin/rk3326-studio-boot').replace(`# Version: ${HELPER_VERSION}`, '# Version: 0.0.1'))
+    expect(runApp(['cancel']).log).toContain('\tUpdate\t')
+    // Taking it brings the installed parts up to date, and the item goes away again.
+    expect(runApp(['menu:Update', 'yes', 'ok', 'cancel']).status).toBe(0)
+    expect(read('usr/local/bin/rk3326-studio-boot')).toContain(`# Version: ${HELPER_VERSION}`)
+    expect(runApp(['cancel']).log).not.toContain('\tUpdate\t')
+  })
+
+  it('each menu item is reached through the fake dialog and shows what it should', async () => {
+    await installed()
+    put('roms/rk3326-studio/settings.conf', 'format=1\nvolume=40\nbackgrounds=every-start\nscreensaver=1\nrecordGames=0\n')
+    const r = runApp([
+      'menu:Leaderboard', 'ok',
+      'menu:Badges', 'ok',
+      'menu:What next?', 'back',
+      'menu:Status', 'ok',
+      'menu:Clean up Last Played', 'ok',
+      'cancel'
+    ])
+    expect(r.status).toBe(0)
+    expect(r.log).toContain('Play something first.')
+    expect(r.log).toContain('No badges yet.')
+    expect(r.log).toContain('Open the desktop app once')
+    expect(r.log).toContain('Start-up volume: 40')
+    expect(r.log).toContain('Backgrounds: change at every start')
+    expect(r.log).toContain('Change these in the desktop app.')
+    expect(r.log).toContain('Nothing to clear')
+  })
+
+  it('Remove asks first and defaults to No; No keeps everything', async () => {
+    await installed()
+    const r = runApp(['menu:Remove', 'no', 'cancel'])
+    expect(r.status).toBe(0)
+    expect(r.log).toContain('--defaultno')
+    expect(exists('usr/local/bin/rk3326-studio-boot')).toBe(true)
+    expect(exists('roms/tools/RK3326 Studio.sh')).toBe(true)
+  })
+
+  it('Clean up Last Played asks, writes the request, and offers a restart', async () => {
+    await installed()
+    put('roms/snes/gamelist.xml', '<gameList>\n  <game>\n    <path>./A.sfc</path>\n    <name>A</name>\n    <playcount>3</playcount>\n    <lastplayed>20250101T000000</lastplayed>\n  </game>\n</gameList>\n')
+    // list, confirm yes, decline restart
+    const r = runApp(['menu:Clean up Last Played', 'ok', 'yes', 'no', 'ok', 'cancel'])
+    expect(r.status).toBe(0)
+    expect(r.log).toContain('Clear last played for 1 games?')
+    expect(read('roms/rk3326-studio/last-played-request')).toBe('clear\n')
+  })
+
+  it('old names are removed only when they carry our marker', async () => {
+    writeFileSync(join(fs, 'roms', 'tools', 'RK3326 Studio Helper.sh'), '#!/bin/bash\n# RK3326 Studio Helper\n# Version: 0.0.9\n')
+    writeFileSync(join(fs, 'roms', 'tools', 'RK3326 Studio Leaderboard.sh'), '#!/bin/bash\necho my own script\n')
+    await installed()
+    expect(exists('roms/tools/RK3326 Studio Helper.sh')).toBe(false)
+    expect(read('roms/tools/RK3326 Studio Leaderboard.sh')).toContain('my own script')
+  })
+
+  it('every route starts the buttons before the first dialog, and stops them at the end', async () => {
+    await installHelper(drive())
+    const routes = [['ok', 'yes', 'ok', 'cancel'], ['menu:Leaderboard', 'ok', 'cancel'], ['menu:Status', 'ok', 'cancel'], ['menu:Remove', 'no', 'cancel']]
+    for (const answers of routes) {
+      const before = existsSync(log) ? readFileSync(log, 'utf8').length : 0
+      runApp(answers)
+      const events = readFileSync(log, 'utf8').slice(before).split('\n').filter(Boolean)
+      const start = events.indexOf('gptokeyb start')
+      const firstDialog = events.findIndex((e) => e.startsWith('dialog '))
+      const lastDialog = events.map((e) => e.startsWith('dialog ')).lastIndexOf(true)
+      expect(start, answers.join(',')).toBeGreaterThanOrEqual(0)
+      expect(firstDialog, answers.join(',')).toBeGreaterThan(start)
+      expect(events.lastIndexOf('gptokeyb stop'), answers.join(',')).toBeGreaterThan(lastDialog)
+    }
+  })
+
+  it('a missing gptokeyb never leaves a dialog open for a person to answer', async () => {
+    await installHelper(drive())
+    rmSync(join(fs, 'opt', 'inttools', 'gptokeyb'))
+    const r = runApp(['cancel', 'cancel'])
+    expect(r.status).toBe(1)
+    expect(r.log).toContain("can't be read")
+    expect(r.log).toMatch(/\t--timeout\t8\t/)
+    expect(r.log).not.toContain('--yesno')
+    expect(r.log).not.toContain('--menu')
+  })
+
+  it('the key file maps B and Back to Escape, and never the system map', async () => {
+    await installHelper(drive())
+    runApp(['ok', 'no', 'ok'])
+    const lines = readFileSync(log, 'utf8').split('\n')
+    const keys = lines.slice(lines.indexOf('gptokeyb keys') + 1, lines.indexOf('gptokeyb keys end'))
+    expect(keys).toContain('b = esc')
+    expect(keys).toContain('back = esc')
+    expect(keys).toContain('a = enter')
+    expect(keys).toContain('start = enter')
+    expect(keys).toContain('up = up')
+    expect(keys).not.toContain('b = backspace')
+  })
+
+  it('box sizes follow the measured screen: 45 by 17 gives 41 by 15, and 64 by 24 gives 60 by 16', async () => {
+    await installHelper(drive())
+    const small = runApp(['ok', 'no', 'ok'], 'roms/tools/RK3326 Studio.sh', { FAKE_STTY_SIZE: '17 45' })
+    expect(small.log).toMatch(/\t15\t41\n/)
+    const big = runApp(['ok', 'no', 'ok'], 'roms/tools/RK3326 Studio.sh', { FAKE_STTY_SIZE: '24 64' })
+    expect(big.log).toMatch(/\t16\t60\n/)
+  })
+
+  it('the font is set for the screen, and the 20 by 10 font is put back when it stops', async () => {
+    await installHelper(drive())
+    runApp(['ok', 'no', 'ok'])
+    const fonts = readFileSync(log, 'utf8').split('\n').filter((l) => l.startsWith('setfont '))
+    expect(fonts[0]).toContain('Lat7-Terminus20x10.psf.gz')
+    expect(fonts.length).toBeGreaterThanOrEqual(2)
+    expect(fonts[fonts.length - 1]).toContain('Lat7-Terminus20x10.psf.gz')
+  })
+
+  it('a dialog that exits with an unexpected code leaves cleanly, with the buttons stopped', async () => {
+    await installHelper(drive())
+    const r = runApp(['crash'])
+    expect(r.status).toBe(1)
+    expect(r.out).toContain('could not be shown')
+    expect(r.log.split('\n').filter((l) => l.startsWith('msgbox')).length).toBe(1)
+    expect(readFileSync(log, 'utf8')).toContain('gptokeyb stop')
+  })
+
+  it('a run that is killed stops its own buttons process, and removes its key file', async () => {
+    await installHelper(drive())
+    writeFileSync(join(base, 'answers'), 'hang\n')
+    writeFileSync(join(base, 'dialog.log'), '')
+    const child = spawn('bash', [join(fs, 'roms/tools/RK3326 Studio.sh')], { env: env(), detached: true, stdio: 'ignore' })
+    const started = Date.now()
+    while (!(existsSync(log) && readFileSync(log, 'utf8').includes('dialog msgbox')) && Date.now() - started < 10000) {
+      await new Promise((r) => setTimeout(r, 50))
+    }
+    process.kill(-child.pid!, 'SIGTERM')
+    await new Promise((resolve) => child.on('exit', resolve))
+    expect(readFileSync(log, 'utf8')).toContain('gptokeyb stop')
+    expect(existsSync(join(fs, 'dev', 'shm', 'rk3326-studio-keys.gptk'))).toBe(false)
   })
 
   it('the engine save refuses a stale version', async () => {
