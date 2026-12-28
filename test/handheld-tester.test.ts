@@ -1,0 +1,418 @@
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { installHelper } from '../src/core/handheld'
+import type { Drive } from '../src/core/types'
+
+// The "Test this handheld" screen, run as the installed app with a fake root. Its button reader (evtest) and tone
+// (speaker-test) are fakes on a PATH of their own, so this machine's real input, sound and screen are never touched.
+// Linux only, like the other script tests.
+const linux = process.platform === 'linux'
+const d = linux ? describe : describe.skip
+
+const FAKE_DIALOG = `#!/bin/bash
+kind=""
+for a in "$@"; do
+  case "$a" in
+    --menu) kind=menu; break ;;
+    --yesno) kind=yesno; break ;;
+    --msgbox) kind=msgbox; break ;;
+    --textbox) kind=textbox; break ;;
+  esac
+done
+{ printf '%s' "$kind"; for a in "$@"; do printf '\\t%s' "$a"; done; printf '\\n'; } >> "$FAKE_DIALOG_LOG"
+ans=""
+if [ -s "$FAKE_DIALOG_ANSWERS" ]; then
+  ans=$(head -n 1 "$FAKE_DIALOG_ANSWERS")
+  tail -n +2 "$FAKE_DIALOG_ANSWERS" > "$FAKE_DIALOG_ANSWERS.next" && mv -f "$FAKE_DIALOG_ANSWERS.next" "$FAKE_DIALOG_ANSWERS"
+fi
+case "$kind" in
+  menu)
+    case "$ans" in
+      ''|cancel) exit 1 ;;
+    esac
+    want=\${ans#menu:}
+    args=("$@"); n=\${#args[@]}
+    for (( j = 0; j < n; j++ )); do [ "\${args[j]}" = --menu ] && break; done
+    k=$((j + 5))
+    while [ $((k + 1)) -lt "$n" ]; do
+      if [ "\${args[k+1]}" = "$want" ]; then printf '%s' "\${args[k]}" >&2; exit 0; fi
+      k=$((k + 2))
+    done
+    exit 1 ;;
+  yesno) [ "$ans" = no ] && exit 1; exit 0 ;;
+  *) exit 0 ;;
+esac
+`
+
+// Stands in for gptokeyb, setfont, stty and the system commands the install runs.
+const FAKE_GPTOKEYB = `#!/bin/bash
+trap 'exit 0' TERM INT
+while :; do sleep 1 & wait $!; done
+`
+const FAKE_SETFONT = `#!/bin/bash
+exit 0
+`
+const FAKE_STTY = `#!/bin/bash
+case "$1" in -g) echo saved-state ;; size) echo "\${FAKE_STTY_SIZE:-24 64}" ;; esac
+exit 0
+`
+const FAKE_BIN = `#!/bin/bash
+exit 0
+`
+
+// Stands in for evtest: prints the device's axis ranges as evtest does, then the lines of FAKE_EVENTS. A line
+// SLEEP:<seconds> waits. After the list it stays silent until it is stopped. Its pid goes to FAKE_EVTEST_PID.
+const FAKE_EVTEST = `#!/bin/bash
+echo "evtest $*" >> "$FAKE_LOG"
+echo "$$" > "$FAKE_EVTEST_PID"
+cat <<'INFO'
+Input driver version is 1.0.1
+Input device name: "Fake pad"
+Event code 0 (ABS_X)
+  Value      0
+  Min   -32768
+  Max    32767
+Event code 1 (ABS_Y)
+  Value      0
+  Min   -32768
+  Max    32767
+Event code 3 (ABS_RX)
+  Value      0
+  Min   -32768
+  Max    32767
+Event code 4 (ABS_RY)
+  Value      0
+  Min   -32768
+  Max    32767
+Event code 304 (BTN_SOUTH)
+INFO
+while IFS= read -r l; do
+  case "$l" in
+    SLEEP:*) sleep "\${l#SLEEP:}" ;;
+    *) printf '%s\\n' "$l" ;;
+  esac
+done < "\${FAKE_EVENTS:-/dev/null}"
+while :; do sleep 0.2; done
+`
+const FAKE_SPEAKER = `#!/bin/bash
+echo "speaker-test $*" >> "$FAKE_LOG"
+exit 0
+`
+
+let base: string
+let fs: string
+let bin: string
+let evbin: string
+let tools: string
+let log: string
+let children: ChildProcess[]
+
+function drive(): Drive {
+  return {
+    id: 'card', name: 'Card', size: 16e9, bus: 'usb', removable: true, system: false,
+    partitions: [{ label: 'EASYROMS', filesystem: 'exfat', size: 15e9, mountPath: join(fs, 'roms') }]
+  }
+}
+
+function put(rel: string, text: string): void {
+  const path = join(fs, rel)
+  mkdirSync(join(path, '..'), { recursive: true })
+  writeFileSync(path, text)
+}
+
+function exists(rel: string): boolean {
+  return existsSync(join(fs, rel))
+}
+
+function write(dir: string, name: string, text: string): void {
+  writeFileSync(join(dir, name), text)
+  chmodSync(join(dir, name), 0o755)
+}
+
+/**
+ * The system's commands, linked into the test's own folder, so the scripts find what they use. The fake tools are
+ * first on the PATH, and evtest and speaker-test are never linked: their absence is what some tests check.
+ */
+function linkTools(): void {
+  const skip = new Set(['evtest', 'speaker-test'])
+  for (const dir of ['/usr/bin', '/bin']) {
+    if (!existsSync(dir)) continue
+    for (const name of readdirSync(dir)) {
+      if (skip.has(name) || existsSync(join(tools, name))) continue
+      symlinkSync(join(dir, name), join(tools, name))
+    }
+  }
+}
+
+function baseCard(): void {
+  put('roms/themes/es-theme-test/theme.xml', '<theme />\n')
+  put('home/ark/.emulationstation/es_settings.cfg', '<?xml version="1.0"?>\n')
+  put('home/ark/.config/retroarch/retroarch.cfg', 'log_to_file = "false"\n')
+  put('etc/os-release', 'PRETTY_NAME="dArkOS test"\n')
+  put('sys/class/graphics/fb0/virtual_size', '640,480\n')
+  mkdirSync(join(fs, 'usr', 'local', 'bin'), { recursive: true })
+  mkdirSync(join(fs, 'etc', 'systemd', 'system'), { recursive: true })
+  mkdirSync(join(fs, 'dev', 'shm'), { recursive: true })
+  mkdirSync(join(fs, 'var', 'lib'), { recursive: true })
+  mkdirSync(join(fs, 'opt', 'inttools'), { recursive: true })
+  mkdirSync(join(fs, 'roms', 'tools'), { recursive: true })
+  write(join(fs, 'opt', 'inttools'), 'gptokeyb', FAKE_GPTOKEYB)
+  writeFileSync(join(fs, 'dev', 'tty1'), '')
+  writeFileSync(join(fs, 'dev', 'uinput'), '')
+}
+
+/** A joystick device in the fake root, named the way dArkOS names it. */
+function addPad(): void {
+  mkdirSync(join(fs, 'dev', 'input', 'by-path'), { recursive: true })
+  writeFileSync(join(fs, 'dev', 'input', 'by-path', 'platform-odroidgo2-joypad-event-joystick'), '')
+}
+
+function env(extra: Record<string, string>, path: string): NodeJS.ProcessEnv {
+  return {
+    PATH: path,
+    RK3326_STUDIO_TEST_ROOT: fs,
+    FAKE_LOG: log,
+    FAKE_DIALOG_LOG: join(base, 'dialog.log'),
+    FAKE_DIALOG_ANSWERS: join(base, 'answers'),
+    FAKE_EVTEST_PID: join(base, 'evtest.pid'),
+    FAKE_EVENTS: join(base, 'events'),
+    RK3326_STUDIO_TEST_SCREEN: join(base, 'screen.out'),
+    HOME: join(fs, 'home', 'ark'),
+    ...extra
+  }
+}
+
+function fullPath(withEvtest = true): string {
+  return [bin, withEvtest ? evbin : '', tools].filter(Boolean).join(':')
+}
+
+/** Runs the installed app with these dialog answers. Returns the status and what the fake dialog logged. */
+function runApp(answers: string[], extra: Record<string, string> = {}, withEvtest = true) {
+  writeFileSync(join(base, 'answers'), answers.join('\n') + (answers.length ? '\n' : ''))
+  writeFileSync(join(base, 'dialog.log'), '')
+  writeFileSync(join(base, 'screen.out'), '')
+  const r = spawnSync('bash', [join(fs, 'roms', 'tools', 'RK3326 Studio.sh')], {
+    env: env(extra, fullPath(withEvtest)), encoding: 'utf8', timeout: 30000
+  })
+  return { status: r.status, out: r.stdout + r.stderr, log: readFileSync(join(base, 'dialog.log'), 'utf8') }
+}
+
+function events(lines: string[]): void {
+  writeFileSync(join(base, 'events'), lines.join('\n') + '\n')
+}
+
+function tty(): string {
+  return existsSync(join(base, 'screen.out')) ? readFileSync(join(base, 'screen.out'), 'utf8') : ''
+}
+
+function resultFile(): string {
+  return readFileSync(join(fs, 'roms', 'rk3326-studio', 'handheld-test.txt'), 'utf8')
+}
+
+/** Strips terminal escape codes and splits what was drawn into lines. */
+function screenLines(text: string): string[] {
+  return text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\x1bc/g, '').split(/\r?\n/)
+}
+
+const press = (code: string, value = 1) => `Event: time 1.0, type 1 (EV_KEY), code ${code}, value ${value}`
+const axis = (code: string, value: number) => `Event: time 1.0, type 3 (EV_ABS), code ${code}, value ${value}`
+
+// Button codes as evtest names them.
+const A = '304 (BTN_SOUTH)'
+const SELECT = '314 (BTN_SELECT)'
+const START = '315 (BTN_START)'
+
+/** Installs the app and leaves it at its main menu, ready to pick the test. */
+async function installed(): Promise<void> {
+  expect(await installHelper(drive())).toEqual({ status: 'done' })
+  // The first run: explain (OK), ask (yes), installed (OK).
+  const first = runApp(['ok', 'yes', 'ok'], {}, false)
+  expect(first.status, first.out).toBe(0)
+  expect(exists('usr/local/bin/rk3326-studio-boot')).toBe(true)
+}
+
+d('Test this handheld screen', () => {
+  beforeEach(() => {
+    base = mkdtempSync(join(tmpdir(), 'rk3326-tester-'))
+    fs = join(base, 'fs')
+    bin = join(base, 'bin')
+    evbin = join(base, 'evbin')
+    tools = join(base, 'tools')
+    log = join(base, 'calls.log')
+    children = []
+    for (const dir of [fs, bin, evbin, tools]) mkdirSync(dir, { recursive: true })
+    write(bin, 'dialog', FAKE_DIALOG)
+    write(bin, 'stty', FAKE_STTY)
+    write(bin, 'setfont', FAKE_SETFONT)
+    for (const name of ['systemctl', 'amixer', 'aplay', 'sudo']) write(bin, name, FAKE_BIN)
+    write(evbin, 'evtest', FAKE_EVTEST)
+    write(evbin, 'speaker-test', FAKE_SPEAKER)
+    linkTools()
+    baseCard()
+    addPad()
+    events([])
+  })
+
+  afterEach(() => {
+    for (const c of children) if (c.exitCode === null) c.kill('SIGKILL')
+    rmSync(base, { recursive: true, force: true })
+  })
+
+  it('without evtest: one sentence, the test does not start, and nothing on the card or system changes', async () => {
+    await installed()
+    const before = readdirSync(join(fs, 'roms', 'rk3326-studio')).sort()
+    const r = runApp(['menu:Test this handheld', 'ok', 'cancel'], {}, false)
+    expect(r.status).toBe(0)
+    expect(r.log).toContain('This test needs evtest, which this system does not have. Nothing was changed.')
+    expect(existsSync(join(base, 'evtest.pid'))).toBe(false)
+    expect(readdirSync(join(fs, 'roms', 'rk3326-studio')).sort()).toEqual(before)
+  })
+
+  it('no button device: one sentence and nothing changes', async () => {
+    await installed()
+    rmSync(join(fs, 'dev', 'input'), { recursive: true, force: true })
+    const r = runApp(['menu:Test this handheld', 'ok', 'cancel'])
+    expect(r.log).toContain('No button device was found on this system, so this test can\'t run here. Nothing was changed.')
+    expect(exists('roms/rk3326-studio/handheld-test.txt')).toBe(false)
+  })
+
+  it('a full run: buttons, the colours in order, the tone heard, and a result file with what was seen', async () => {
+    await installed()
+    events([
+      press(A), press(A, 0),
+      press(START), press(START, 0),       // buttons page -> colours
+      press(A), press(A, 0),               // red -> green
+      press(A), press(A, 0),               // green -> blue
+      press(A), press(A, 0),               // blue -> white
+      press(A), press(A, 0),               // white -> black
+      press(A), press(A, 0),               // black -> the tone page
+      press(A), press(A, 0)                // heard
+    ])
+    const r = runApp(['menu:Test this handheld', 'ok', 'cancel'])
+    expect(r.status).toBe(0)
+    expect(r.log).toContain('The test is finished.')
+    const text = resultFile()
+    expect(text).toContain('Ended: finished')
+    expect(text).toContain('Buttons pressed: A, Start')
+    expect(text).toContain('Colours shown: red green blue white black')
+    expect(text).toContain('Sound: heard')
+    expect(text).toContain('Skipped: nothing')
+    expect(readFileSync(log, 'utf8')).toContain('speaker-test -t sine -f 440 -l 1')
+    // The colours were drawn as full-screen backgrounds, and the console was put back at the end.
+    expect(tty()).toContain('\x1b[48;5;196m')
+    expect(tty()).toContain('\x1b[48;5;16m')
+    expect(tty()).toMatch(/\x1bc\x1b\[\?25h$/)
+    // Nothing else was written: no temporary file is left.
+    expect(readdirSync(join(fs, 'roms', 'rk3326-studio')).filter((n) => n.endsWith('.tmp'))).toEqual([])
+  })
+
+  it('Select and Start together end the test at once, and the result says so', async () => {
+    await installed()
+    events([press(SELECT), press(START)])
+    runApp(['menu:Test this handheld', 'ok', 'cancel'])
+    const text = resultFile()
+    expect(text).toContain('Ended: Select and Start together, or Escape')
+    expect(text).toContain('Colours shown: none')
+    expect(text).toContain('Skipped: colours, sound')
+    expect(text).toContain('Sound: not reached')
+  })
+
+  it('no press for the time limit ends the test, so a broken button cannot trap anyone', async () => {
+    await installed()
+    const started = Date.now()
+    const r = runApp(['menu:Test this handheld', 'ok', 'cancel'], { RK3326_STUDIO_TEST_IDLE_SECONDS: '2' })
+    expect(r.status).toBe(0)
+    expect(Date.now() - started).toBeLessThan(15000)
+    expect(resultFile()).toContain('Ended: no press for 2 seconds')
+  })
+
+  it('sticks: a push counts as moved, and a stick that moves while untouched is reported', async () => {
+    await installed()
+    events([
+      axis('0 (ABS_X)', 32767),
+      axis('0 (ABS_X)', 0),
+      axis('1 (ABS_Y)', 0),
+      'SLEEP:4',
+      axis('1 (ABS_Y)', 100),
+      'SLEEP:0.5',
+      press(SELECT), press(START)
+    ])
+    runApp(['menu:Test this handheld', 'ok', 'cancel'])
+    const text = resultFile()
+    expect(text).toContain('Left stick: last position centre; moved: yes; moves while untouched: yes')
+    expect(text).toContain('Right stick: not checked (not seen)')
+  })
+
+  it('the screen is 64 by 24 characters and nothing is cut off', async () => {
+    await installed()
+    events([press(A), 'SLEEP:0.2', press(SELECT), press(START)])
+    runApp(['menu:Test this handheld', 'ok', 'cancel'], { FAKE_STTY_SIZE: '24 64' })
+    const frames = tty().split('\x1b[H').filter((f) => f.includes('Test this handheld: buttons'))
+    expect(frames.length).toBeGreaterThan(0)
+    for (const frame of frames) {
+      const rows = screenLines(frame)
+      while (rows.length && rows[rows.length - 1] === '') rows.pop()
+      expect(rows.length).toBeLessThanOrEqual(24)
+      expect(Math.max(...rows.map((l) => l.length))).toBeLessThanOrEqual(64)
+      expect(rows.join('\n')).toContain('Start goes on to the colours. Select and Start together quit.')
+      expect(rows.join('\n')).toContain('Ends by itself after 30 s with no press')
+    }
+  })
+
+  it('a 45 by 17 screen still fits its text', async () => {
+    await installed()
+    events([press(SELECT), press(START)])
+    runApp(['menu:Test this handheld', 'ok', 'cancel'], { FAKE_STTY_SIZE: '17 45' })
+    for (const frame of tty().split('\x1b[H').filter((f) => f.includes('Test this handheld'))) {
+      const rows = screenLines(frame)
+      while (rows.length && rows[rows.length - 1] === '') rows.pop()
+      expect(rows.length).toBeLessThanOrEqual(17)
+      expect(Math.max(...rows.map((l) => l.length))).toBeLessThanOrEqual(45)
+    }
+  })
+
+  it('a kill half way (TERM) stops the reader, puts the console back, and writes no result', async () => {
+    await installed()
+    const child = spawn('bash', [join(fs, 'roms', 'tools', 'RK3326 Studio.sh')], {
+      env: env({ RK3326_STUDIO_TEST_IDLE_SECONDS: '60' }, fullPath()), stdio: 'ignore'
+    })
+    children.push(child)
+    writeFileSync(join(base, 'answers'), 'menu:Test this handheld\n')
+    writeFileSync(join(base, 'dialog.log'), '')
+    writeFileSync(join(base, 'screen.out'), '')
+    await new Promise((r) => setTimeout(r, 1500))
+    const pid = Number(readFileSync(join(base, 'evtest.pid'), 'utf8'))
+    child.kill('SIGTERM')
+    const code = await new Promise((r) => child.on('exit', (c, s) => r(c ?? (s === 'SIGTERM' ? 143 : 1))))
+    await new Promise((r) => setTimeout(r, 800))
+    expect(code).toBe(143)
+    expect(() => process.kill(pid, 0)).toThrow()
+    expect(tty()).toMatch(/\x1bc\x1b\[\?25h$/)
+    expect(exists('roms/rk3326-studio/handheld-test.txt')).toBe(false)
+  })
+
+  it('the whole card and system tree is the same after a run, except the one result file', async () => {
+    await installed()
+    const snapshot = (): string[] => {
+      const out: string[] = []
+      const walk = (dir: string, rel: string) => {
+        for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+          const next = `${rel}/${entry.name}`
+          if (next === '/dev') continue
+          out.push(next)
+          if (entry.isDirectory()) walk(join(dir, entry.name), next)
+        }
+      }
+      walk(fs, '')
+      return out
+    }
+    const before = snapshot()
+    events([press(SELECT), press(START)])
+    runApp(['menu:Test this handheld', 'ok', 'cancel'])
+    const added = snapshot().filter((p) => !before.includes(p))
+    expect(added).toEqual(['/roms/rk3326-studio/handheld-test.txt'])
+  })
+})
