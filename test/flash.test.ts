@@ -89,10 +89,24 @@ describe('checkFlash: refusals, in order', () => {
     expect(checkFlash(t, [mounted], { ...IMAGE, path: '/srv/x.img' }, null, opts)).toEqual({ ok: true })
   })
 
-  it('refuses the card we are moving from, by id', () => {
+  it('with one card reader, takes a new card that shows up under the old card\'s id', () => {
     const d = card()
-    const source: SourceCard = { id: LINUX_CARD, size: 1, partitions: [] }
-    expect(checkFlash(targetOf(d), [d], IMAGE, source, opts)).toEqual({ ok: false, reason: 'is-source-card' })
+    const bigger: SourceCard = { id: LINUX_CARD, size: d.size! * 2, partitions: d.partitions }
+    expect(checkFlash(targetOf(d), [d], IMAGE, bigger, opts)).toEqual({ ok: true })
+    const otherParts: SourceCard = { id: LINUX_CARD, size: d.size!, partitions: [part({ size: 1 }), part({ size: 2 }), part({ size: 3 })] }
+    expect(checkFlash(targetOf(d), [d], IMAGE, otherParts, opts)).toEqual({ ok: true })
+  })
+
+  it('keeps the old card safe when it comes back under another id, before its names have been read', () => {
+    const old = card({ id: '/dev/sdb' })
+    const source: SourceCard = { id: '/dev/sdb', size: old.size!, partitions: old.partitions }
+    const back = card({ id: '/dev/sdc', partitions: old.partitions.map((p) => ({ ...p, label: null, filesystem: null, mountPath: null })) })
+    expect(checkFlash(targetOf(back), [back], IMAGE, source, opts)).toEqual({ ok: false, reason: 'is-source-card' })
+    const unread = card({ id: '/dev/sdc', partitions: [] })
+    expect(checkFlash(targetOf(unread), [unread], IMAGE, source, opts)).toEqual({ ok: false, reason: 'is-source-card' })
+    // Only the helper may say that it emptied the card itself, after the first look had passed.
+    expect(checkFlash(targetOf(unread), [unread], IMAGE, source, { ...opts, clearedByUs: true })).toEqual({ ok: true })
+    expect(checkFlash(targetOf(back), [back], IMAGE, source, { ...opts, clearedByUs: true })).toEqual({ ok: false, reason: 'is-source-card' })
   })
 
   it('refuses a card with the same size and partitions as the source, even under another id', () => {
@@ -103,7 +117,7 @@ describe('checkFlash: refusals, in order', () => {
 
   it('allows a different card when the source has different partitions', () => {
     const d = card({ id: '/dev/sdc' })
-    const source: SourceCard = { id: '/dev/sdb', size: d.size!, partitions: [part({ label: 'OTHER' })] }
+    const source: SourceCard = { id: '/dev/sdb', size: d.size!, partitions: [part({ label: 'OTHER', size: 5_000_000 })] }
     expect(checkFlash(targetOf(d), [d], IMAGE, source, opts)).toEqual({ ok: true })
   })
 
