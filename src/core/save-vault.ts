@@ -119,7 +119,11 @@ export interface KeepOutcome {
  * then it can't be told which card this is, and nothing is kept for it.
  */
 export function fingerprintOf(drive: Drive): string | null {
-  const sizes = [drive.size, ...drive.partitions.map((p) => p.size)]
+  return fingerprintOfSizes([drive.size, ...drive.partitions.map((p) => p.size)])
+}
+
+/** The card identity from its sizes: the card's size then each partition's. Null when any size is missing. */
+export function fingerprintOfSizes(sizes: (number | null | undefined)[]): string | null {
   if (!sizes.every((n): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n > 0)) return null
   return createHash('sha256').update(JSON.stringify([...sizes].sort((a, b) => a - b))).digest('hex').slice(0, 12)
 }
