@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import type { HandheldStatus, ThemeBackgrounds } from '../../../core/handheld-types'
 import { plural, REMOVED_TEXT } from './text'
+import { SETTINGS_CATALOGUE, type SettingEntry } from '../../../core/handheld-catalogue'
 import type { HandheldState, Note } from './useHandheld'
 import './handheld.css'
 
@@ -187,6 +188,42 @@ function Recording({ view }: { view: HandheldState }) {
   )
 }
 
+/** One setting: a plain name, one line of help, and the listed values. "Leave as it is" is the default. */
+function EmulatorSetting({ entry, value, onChange }: { entry: SettingEntry; value: string | undefined; onChange: (value: string | null) => void }) {
+  const groupName = useId()
+  return (
+    <fieldset className="emulator-setting">
+      <legend className="row-name">{entry.name}</legend>
+      <p className="muted small">{entry.help}</p>
+      <div className="segmented">
+        <label>
+          <input type="radio" name={groupName} checked={value === undefined} onChange={() => onChange(null)} />
+          <span>Leave as it is</span>
+        </label>
+        {entry.values.map((choice) => (
+          <label key={choice.value}>
+            <input type="radio" name={groupName} value={choice.value} checked={value === choice.value} onChange={() => onChange(choice.value)} />
+            <span>{choice.label}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
+
+function EmulatorSettings({ view }: { view: HandheldState }) {
+  const choices = view.choices ?? {}
+  return (
+    <section className="section" aria-labelledby="hh-emulator">
+      <h2 id="hh-emulator">Emulator settings</h2>
+      <p className="muted">These apply at the next start of the handheld, not while a game is running. Leave as it is keeps the handheld's own setting.</p>
+      {SETTINGS_CATALOGUE.map((entry) => (
+        <EmulatorSetting key={entry.id} entry={entry} value={choices[entry.id]} onChange={(value) => view.updateChoice(entry.id, value)} />
+      ))}
+    </section>
+  )
+}
+
 function LastPlayed({ view }: { view: HandheldState }) {
   const lp = view.lastPlayed
   const [showList, setShowList] = useState(false)
@@ -297,6 +334,7 @@ export function HandheldTab({ view }: { view: HandheldState }) {
       <Volume view={view} />
       <Backgrounds view={view} status={status} />
       <Recording view={view} />
+      <EmulatorSettings view={view} />
       <div className="save-bar" role="region" aria-label="Save settings">
         <p className="save-state" aria-live="polite">
           {view.dirty ? 'Not saved yet' : view.saveNote?.text ?? ''}
