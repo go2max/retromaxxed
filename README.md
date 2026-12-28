@@ -9,8 +9,8 @@ RK3326 Studio aims to answer those questions and do the fiddly parts for you. Pl
 ![The app showing a sample card: "Set up for an RK3326 handheld"](docs/images/app-card-light.png)
 
 > [!IMPORTANT]
-> **This is a very early version, and there is nothing to download yet.**
-> Today the app can look at a card, back up your saves, and help you tidy duplicate games. **Make a full copy of your card before you use anything that changes it.** This hasn't been tested on many real cards. The rest of the plan is written up as [open issues](https://github.com/go2max/rk3326-studio/issues) that anyone can pick up.
+> **This is a very early version, and there is no public download yet.**
+> The app can look after a card, back up your saves, and help you move to a new system on a new card. **None of the parts that change or write a card have been tried on a real one yet.** Make a full copy of your card first, and only write to a card you can afford to lose. The rest of the plan is written up as [open issues](https://github.com/go2max/rk3326-studio/issues) that anyone can pick up.
 
 ## What works today
 
@@ -25,11 +25,15 @@ RK3326 Studio aims to answer those questions and do the fiddly parts for you. Pl
 - Finds games with no picture, or a stand-in one such as a cartridge drawing, and can show the real gameplay beside it
 - Shows the logs this computer can open, one at a time or all at once, explains common problems and suggests fixes
 - Adds, switches off and removes Game Genie, GameShark, Action Replay and Code Breaker codes
+- Walks you through moving to a maintained system on a new card: copy your games and saves, write and check the new card, choose your handheld, and bring everything over. Your old card is left alone, and there's a practice run
+- Lists games that drop back to the menu, and suggests repairs
+- Keeps a plain text record on the card of every repair and change
+- Has a Tools tab with small helpers: test whether a card's size is real, time the card, check BIOS and start-up files, tidy leftovers, tag games, make a printable button sheet, and more
 - Ejects the card safely
 - Copies a short card report you can paste when asking for help, with no game names or personal details
 - Has a sample card, so you can try it without a handheld
 
-It hasn't been tested with many real cards yet. If you try it, [tell us what it said](https://github.com/go2max/rk3326-studio/issues/new?template=device-report.yml).
+If you try it, [tell us what it said](https://github.com/go2max/rk3326-studio/issues/new?template=device-report.yml).
 
 To run it, install [Node.js](https://nodejs.org) 22.12 or newer and follow the [setup steps](CONTRIBUTING.md#code-setup).
 
@@ -55,7 +59,7 @@ flowchart LR
 
 ## Two apps, one project
 
-**The desktop app** runs on your computer and manages the card. **The handheld app** is an optional companion inside the handheld, for things that can only happen there, such as setting the volume at start-up or counting play time. It's still being built and hasn't been tried on a real handheld yet. They share settings through a folder on your card, so no Wi-Fi is needed.
+**The desktop app** runs on your computer and manages the card. **The handheld app** is an optional companion inside the handheld, for things that can only happen there, such as setting the volume at start-up or counting play time. It can set the startup volume, rotate background pictures, tidy Last Played and keep a leaderboard. It hasn't been tried on a real handheld yet. They share settings through a folder on your card, so no Wi-Fi is needed.
 
 The desktop app works fully on its own. [See what each one does](docs/how-it-fits-together.md).
 
