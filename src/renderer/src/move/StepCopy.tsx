@@ -48,7 +48,8 @@ export function StepCopy(props: StepProps) {
     run('The backup', async () => {
       const result = await move.backup(driveId)
       if (result && 'why' in result) setNote({ tone: 'bad', text: 'The backup could not be made. Nothing was changed on the card.' })
-      else if (result && result.status === 'done') setNote({ tone: 'good', text: 'Backup finished and checked. It is in your Documents folder, under RK3326 Studio.' })
+      else if (result?.status === 'incomplete') setNote({ tone: 'bad', text: `The backup was made, but ${result.missed.length} files couldn't be read. It is in your Documents folder, under RK3326 Studio.` })
+      else if (result?.status === 'complete') setNote({ tone: 'good', text: 'Backup finished and checked. It is in your Documents folder, under RK3326 Studio.' })
       else setNote({ tone: 'bad', text: 'The backup did not finish. Nothing was changed on the card.' })
     })
   const skip = () => run('Skipping', async () => apply(await move.copySkip(driveId)))

@@ -4,7 +4,7 @@ import type { FlashPlan } from '../../../core/flash'
 import type { FlashOutcome, FlashRefusal } from '../../../core/move-types'
 import type { HashComparison } from '../../../core/os-image'
 import type { ReadyState } from '../../../core/bring-over'
-import type { Partition, EjectOutcome } from '../../../core/types'
+import type { BackupOutcome, Partition, EjectOutcome } from '../../../core/types'
 import type { Sample } from './text'
 
 export type { MoveView }
@@ -77,7 +77,7 @@ export const move = {
   copyPlan: (id: string) => window.studio.move.copyPlan(id) as Promise<CopyPlanView | null>,
   copyStart: (id: string) => window.studio.move.copyStart(id) as Promise<MoveView | { status: 'failed'; why: string }>,
   copySkip: (id: string) => window.studio.move.copySkip(id) as Promise<MoveView | null>,
-  backup: (id: string) => window.studio.move.backup(id) as Promise<{ status: string; reason?: string } | { status: 'failed'; why: string } | null>,
+  backup: (id: string) => window.studio.move.backup(id) as Promise<BackupOutcome | { status: 'failed'; why: string } | null>,
   pause: () => window.studio.move.pause(),
   systems: (id: string) => window.studio.move.systems(id) as Promise<{ board: string | null; systems: SystemOption[] } | null>,
   chooseSystem: (id: string, systemId: string) => window.studio.move.chooseSystem(id, systemId) as Promise<MoveView | null>,
