@@ -37,6 +37,8 @@ const MAX_MATCHES = 5
 /** Matches are worked out for this many missing games at a time. The rest get theirs as these are dealt with. */
 const MAX_MISSING_MATCHED = 200
 const MAX_LEDGER_ITEMS = 200
+export const MAX_RULES = 50
+export const MAX_RULE_VALUE = 100
 
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/
 const PATH_BAD = /[\u0000-\u001f\u007f-\u009f\\:]/
@@ -53,12 +55,29 @@ export interface TagRecord {
 export interface GameTagRecord {
   path: string
   tags: string[]
+  /** Tags on this game that a rule put there. Only ever a subset of `tags`. */
+  fromRule: string[]
+  /** Tags the owner took off this game by hand. A rule never puts these back. */
+  off: string[]
+  extra: Record<string, unknown>
+}
+
+export const RULE_FIELDS = ['console', 'genre', 'region', 'players', 'year'] as const
+export type RuleField = (typeof RULE_FIELDS)[number]
+
+/** A saved rule: "games where <field> is <value> get <tag>". Stored in the same file, under "rules". */
+export interface RuleRecord {
+  id: string
+  tagId: string
+  field: RuleField
+  value: string
   extra: Record<string, unknown>
 }
 
 export interface TagStore {
   tags: TagRecord[]
   games: GameTagRecord[]
+  rules: RuleRecord[]
   extra: Record<string, unknown>
 }
 
@@ -102,6 +121,14 @@ export interface MissingView {
 
 export type FileState = 'absent' | 'ok' | 'damaged' | 'newer' | 'unsafe'
 
+export interface RuleView {
+  id: string
+  tagId: string
+  tagName: string
+  field: RuleField
+  value: string
+}
+
 export interface TagScreen {
   /** False when the card can't be used for tags. `reason` says why. */
   ready: boolean
@@ -114,6 +141,7 @@ export interface TagScreen {
   games: GameView[]
   missing: MissingView[]
   consoles: { folder: string; name: string }[]
+  rules: RuleView[]
   canUndo: boolean
   notes: string[]
 }
@@ -158,7 +186,21 @@ export function cleanPath(text: unknown): string | null {
 }
 
 export function emptyStore(): TagStore {
-  return { tags: [], games: [], extra: {} }
+  return { tags: [], games: [], rules: [], extra: {} }
+}
+
+/** A game entry is written only when it still says something: a tag, or a tag taken off by hand. */
+function isKept(game: GameTagRecord): boolean {
+  return game.tags.length > 0 || game.off.length > 0
+}
+
+/** Drops empty game entries, keeps "from a rule" only for tags still on the game, and checks nothing else. */
+function tidy(store: TagStore): void {
+  for (const game of store.games) {
+    game.fromRule = game.fromRule.filter((id) => game.tags.includes(id))
+    game.off = game.off.filter((id) => !game.tags.includes(id))
+  }
+  store.games = store.games.filter(isKept)
 }
 
 /** Only the tag records and game links that the file holds. Empty games are not written. */
@@ -166,9 +208,16 @@ function serialise(store: TagStore): Buffer {
   const out = {
     format: TAG_FORMAT,
     tags: store.tags.map((tag) => ({ id: tag.id, name: tag.name, color: tag.color, ...tag.extra })),
-    games: store.games
-      .filter((game) => game.tags.length > 0)
-      .map((game) => ({ path: game.path, tags: game.tags, ...game.extra })),
+    games: store.games.filter(isKept).map((game) => ({
+      path: game.path,
+      tags: game.tags,
+      ...(game.fromRule.length > 0 ? { fromRule: game.fromRule } : {}),
+      ...(game.off.length > 0 ? { off: game.off } : {}),
+      ...game.extra
+    })),
+    ...(store.rules.length > 0
+      ? { rules: store.rules.map((rule) => ({ id: rule.id, tagId: rule.tagId, field: rule.field, value: rule.value, ...rule.extra })) }
+      : {}),
     ...store.extra
   }
   return Buffer.from(`${JSON.stringify(out, null, 2)}\n`, 'utf8')
@@ -212,29 +261,70 @@ export function parseTagFile(bytes: Buffer): Parsed {
     const games = new Map<string, GameTagRecord>()
     let unknownLinks = 0
     let merged = 0
+    const knownIds = (list: unknown, what: string): string[] => {
+      if (list === undefined) return []
+      if (!Array.isArray(list) || list.some((id) => typeof id !== 'string')) damage(`A game has ${what} that are not a list.`)
+      return (list as string[]).filter((id) => {
+        if (known.has(id)) return true
+        unknownLinks++
+        return false
+      })
+    }
     for (const raw of json.games) {
       if (!isObject(raw)) damage('A game is not written as a record.')
       const path = cleanPath(raw.path)
       if (path === null) damage('A game has a path that is not allowed.')
       if (!Array.isArray(raw.tags) || raw.tags.some((id) => typeof id !== 'string')) damage('A game has tags that are not a list.')
-      const ids = (raw.tags as string[]).filter((id) => {
-        if (known.has(id)) return true
-        unknownLinks++
-        return false
-      })
+      const ids = knownIds(raw.tags, 'tags')
+      const fromRule = knownIds(raw.fromRule, 'rule tags')
+      const off = knownIds(raw.off, 'tags taken off by hand')
       const existing = games.get(path)
       if (existing) {
         merged++
         existing.tags = [...new Set([...existing.tags, ...ids])]
+        existing.fromRule = [...new Set([...existing.fromRule, ...fromRule])]
+        existing.off = [...new Set([...existing.off, ...off])]
       } else {
-        games.set(path, { path, tags: [...new Set(ids)], extra: rest(raw, ['path', 'tags']) })
+        games.set(path, {
+          path,
+          tags: [...new Set(ids)],
+          fromRule: [...new Set(fromRule)],
+          off: [...new Set(off)],
+          extra: rest(raw, ['path', 'tags', 'fromRule', 'off'])
+        })
+      }
+    }
+    const rules: RuleRecord[] = []
+    let droppedRules = 0
+    if (json.rules !== undefined) {
+      if (!Array.isArray(json.rules) || json.rules.length > MAX_RULES) damage(`It must hold a list of up to ${MAX_RULES} rules.`)
+      for (const raw of json.rules) {
+        if (!isObject(raw)) damage('A rule is not written as a record.')
+        if (typeof raw.id !== 'string' || !ID_SHAPE.test(raw.id)) damage('A rule has an id that is not allowed.')
+        if (!RULE_FIELDS.includes(raw.field as RuleField)) damage('A rule uses a field this version does not know.')
+        if (typeof raw.value !== 'string' || raw.value.length === 0 || raw.value.length > MAX_RULE_VALUE || CONTROL.test(raw.value)) {
+          damage('A rule has a value that is not allowed.')
+        }
+        if (typeof raw.tagId !== 'string') damage('A rule has a tag that is not allowed.')
+        if (!known.has(raw.tagId)) {
+          droppedRules++
+          continue
+        }
+        rules.push({
+          id: raw.id,
+          tagId: raw.tagId,
+          field: raw.field as RuleField,
+          value: raw.value,
+          extra: rest(raw, ['id', 'tagId', 'field', 'value'])
+        })
       }
     }
     if (unknownLinks > 0) notes.push(`${unknownLinks} tag link${unknownLinks === 1 ? '' : 's'} point to a tag not in the file. They are dropped on the next save.`)
     if (merged > 0) notes.push(`${merged} game entr${merged === 1 ? 'y is' : 'ies are'} listed twice. They are joined on the next save.`)
+    if (droppedRules > 0) notes.push(`${droppedRules} rule${droppedRules === 1 ? ' uses a tag' : 's use tags'} not in the file. ${droppedRules === 1 ? 'It is' : 'They are'} dropped on the next save.`)
     return {
       kind: 'ok',
-      store: { tags, games: [...games.values()], extra: rest(json, ['format', 'tags', 'games']) },
+      store: { tags, games: [...games.values()], rules, extra: rest(json, ['format', 'tags', 'games', 'rules']) },
       notes
     }
   } catch (error) {
@@ -402,6 +492,7 @@ function emptyScreen(reason: string | null, file: FileState = 'absent', fileReas
     games: [],
     missing: [],
     consoles: [],
+    rules: [],
     canUndo: false,
     notes: []
   }
@@ -504,6 +595,13 @@ export async function readTagScreen(drive: Drive): Promise<TagScreen> {
       candidates: i < MAX_MISSING_MATCHED ? candidatesFor(entry.path, index) : []
     })),
     consoles: [...consoles].map(([folder, name]) => ({ folder, name })).sort((a, b) => a.name.localeCompare(b.name)),
+    rules: store.rules.map((rule) => ({
+      id: rule.id,
+      tagId: rule.tagId,
+      tagName: findTag(store, rule.tagId)?.name ?? rule.tagId,
+      field: rule.field,
+      value: rule.value
+    })),
     canUndo:
       previous !== null && (current.kind === 'absent' || (current.kind === 'ok' && !previous.bytes.equals(current.bytes))),
     notes: current.kind === 'ok' ? current.notes : []
@@ -542,7 +640,7 @@ export async function editTags(drive: Drive, version: string | null, mutation: M
     const games = await gameMap(root)
     const result = mutation(store, games)
     if (!result.ok) refuse(result.reason)
-    store.games = store.games.filter((entry) => entry.tags.length > 0)
+    tidy(store)
     if (store.tags.length > MAX_TAGS) refuse(`There can be at most ${MAX_TAGS} tags.`)
     if (store.games.length > MAX_GAMES) refuse(`There can be at most ${MAX_GAMES.toLocaleString()} tagged games.`)
     const bytes = serialise(store)
@@ -550,6 +648,29 @@ export async function editTags(drive: Drive, version: string | null, mutation: M
     if (current.kind === 'ok' && bytes.equals(current.bytes)) refuse('Nothing would change.')
     await commit(root, bytes, current)
     return { status: 'done', ledger: result.ledger }
+  })
+}
+
+/**
+ * Runs a change on a fresh read and returns what it would do. Writes nothing and takes no busy flag, so it can be
+ * used to show a preview. The same mutation run by editTags gives the same result, as long as the file is unchanged.
+ */
+export async function previewTags(
+  drive: Drive,
+  version: string | null,
+  mutation: Mutation
+): Promise<{ status: 'done'; ledger: Ledger } | { status: 'refused'; reason: string } | { status: 'changed' }> {
+  return guarded(async () => {
+    const root = await rootOf(drive)
+    const current = await readCurrent(root)
+    if (current.kind === 'newer') refuse('This file was made by a newer version of this app. It is left alone.')
+    if (current.kind === 'damaged') refuse(`The tag file is damaged: ${current.reason} It is not changed. Set it aside to start again.`)
+    if (current.version !== version) return { status: 'changed' as const }
+    const store: TagStore = current.kind === 'ok' ? structuredClone(current.store) : emptyStore()
+    const games = await gameMap(root)
+    const result = mutation(store, games)
+    if (!result.ok) refuse(result.reason)
+    return { status: 'done' as const, ledger: result.ledger }
   })
 }
 
@@ -617,7 +738,7 @@ function newTagId(store: TagStore): string {
   }
 }
 
-function itemsFor(paths: string[], games: Map<string, Game>): LedgerItem[] {
+export function itemsFor(paths: string[], games: Map<string, Game>): LedgerItem[] {
   return paths.slice(0, MAX_LEDGER_ITEMS).map((path) => {
     const game = games.get(path)
     return game ? { name: game.fileName, console: game.consoleFolder } : { name: path.split('/').pop() ?? path }
@@ -663,10 +784,14 @@ export function mergeTags(store: TagStore, from: string, into: string, games: Ma
   if (!source || !target) return no('One of those tags is not in the file any more.')
   const touched: string[] = []
   for (const entry of store.games) {
+    const renamed = (list: string[]) => [...new Set(list.map((id) => (id === from ? into : id)))]
+    if (entry.off.includes(from)) entry.off = renamed(entry.off)
+    if (entry.fromRule.includes(from)) entry.fromRule = renamed(entry.fromRule)
     if (!entry.tags.includes(from)) continue
     touched.push(entry.path)
-    entry.tags = [...new Set(entry.tags.map((id) => (id === from ? into : id)))]
+    entry.tags = renamed(entry.tags)
   }
+  for (const rule of store.rules) if (rule.tagId === from) rule.tagId = into
   store.tags = store.tags.filter((tag) => tag.id !== from)
   return ok({
     action: 'settings',
@@ -683,8 +808,12 @@ export function deleteTag(store: TagStore, id: string): MutationResult {
   for (const entry of store.games) {
     const before = entry.tags.length
     entry.tags = entry.tags.filter((tagId) => tagId !== id)
+    entry.fromRule = entry.fromRule.filter((tagId) => tagId !== id)
+    entry.off = entry.off.filter((tagId) => tagId !== id)
     if (entry.tags.length !== before) count++
   }
+  // Rules that give this tag are removed with it. Nothing else is changed.
+  store.rules = store.rules.filter((rule) => rule.tagId !== id)
   store.tags = store.tags.filter((t) => t.id !== id)
   return ok({
     action: 'settings',
@@ -714,13 +843,18 @@ export function setGameTags(
     if (!entry) {
       if (add.length === 0) continue
       if (store.games.length >= MAX_GAMES) return no(`There can be at most ${MAX_GAMES.toLocaleString()} tagged games.`)
-      entry = { path: id, tags: [], extra: {} }
+      entry = { path: id, tags: [], fromRule: [], off: [], extra: {} }
       store.games.push(entry)
       byPath.set(id, entry)
     }
+    const had = new Set(entry.tags)
     const next = new Set(entry.tags.filter((tagId) => !remove.includes(tagId)))
     for (const tagId of add) next.add(tagId)
     entry.tags = [...next]
+    // By hand: a tag taken off is remembered so no rule puts it back. A tag set by hand is no longer the rule's.
+    for (const tagId of remove) if (had.has(tagId)) entry.off = [...new Set([...entry.off, tagId])]
+    for (const tagId of [...add, ...remove]) entry.fromRule = entry.fromRule.filter((x) => x !== tagId)
+    for (const tagId of add) entry.off = entry.off.filter((x) => x !== tagId)
     if (entry.tags.join(',') !== before) changed.push(id)
   }
   if (changed.length === 0) return no('Nothing would change.')
