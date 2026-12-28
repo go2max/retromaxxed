@@ -102,3 +102,27 @@ export function searchGames(games: Game[], query: { text: string; consoles: stri
 export function compareNatural(a: string, b: string): number {
   return a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' })
 }
+
+/**
+ * True when every typed word is in at least one of the fields. Accents, capitals and punctuation are ignored,
+ * as for games. Empty text matches everything. Used by the Tools tab.
+ */
+export function matchesText(fields: string[], text: string): boolean {
+  const words = normaliseText(text).split(' ').filter(Boolean)
+  if (words.length === 0) return true
+  const haystacks = fields.map(normaliseText)
+  return words.every((w) => haystacks.some((h) => h.includes(w)))
+}
+
+/**
+ * A plain phrase for the filters on, for the "no matches" message. For example:
+ * `“zelda” on PlayStation and Game Boy`. Empty when nothing is on.
+ */
+export function describeFilters(text: string, consoleNames: string[]): string {
+  const parts: string[] = []
+  const typed = text.trim()
+  if (typed) parts.push(`“${typed}”`)
+  if (consoleNames.length === 1) parts.push(`on ${consoleNames[0]}`)
+  else if (consoleNames.length > 1) parts.push(`on ${consoleNames.slice(0, -1).join(', ')} and ${consoleNames[consoleNames.length - 1]}`)
+  return parts.join(' ')
+}
