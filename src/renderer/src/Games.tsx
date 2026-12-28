@@ -12,6 +12,7 @@ import { Preview } from './Preview'
 import type { ChangesView } from './useChanges'
 import type { GamesView } from './useGames'
 import { ProblemsList } from './handheld/ProblemsList'
+import { CompareContents, type SameState } from './SameContent'
 import type { ProblemsState } from './handheld/useProblems'
 
 /** Duplicate games shown per console before "Show all". */
@@ -220,7 +221,7 @@ export function GamesTab({ driveId, view, artwork, changes, cheats, problems, on
       ) : mode === 'problems' ? (
         <ProblemsList view={problems} text={text} />
       ) : (
-        <Listing library={library.value} view={view} changes={changes} cheats={cheats} onCheats={openCheats} />
+        <Listing driveId={driveId} library={library.value} view={view} changes={changes} cheats={cheats} onCheats={openCheats} />
       )}
 
       {showBar && (
@@ -241,12 +242,14 @@ export function GamesTab({ driveId, view, artwork, changes, cheats, problems, on
 }
 
 function Listing({
+  driveId,
   library,
   view,
   changes,
   cheats,
   onCheats
 }: {
+  driveId: string
   library: Library
   view: GamesView
   changes: ChangesView
@@ -277,6 +280,9 @@ function Listing({
     () => (mode === 'duplicates' ? findDuplicates(library.games, region) : []),
     [library.games, mode, region]
   )
+  // Byte-for-byte results belong to the groups they were run on. A new list of groups clears them.
+  const [same, setSame] = useState<SameState | null>(null)
+  useEffect(() => setSame(null), [groups])
   const matchedIds = useMemo(
     () => new Set(result.sections.flatMap((section) => section.games.map((game) => game.id))),
     [result]
@@ -360,6 +366,7 @@ function Listing({
       {mode === 'duplicates' && (
         <div className="dup-intro-row">
           <p className="muted dup-intro">Matched by name. Check before you set anything aside.</p>
+          <CompareContents driveId={driveId} groups={groups} onResult={setSame} />
           {visibleGroups.length > 0 && (
             <button type="button" className="link" onClick={() => changes.selectExtras(visibleGroups)}>
               Select suggested extras
@@ -403,7 +410,7 @@ function Listing({
       ) : visibleGroups.length === 0 ? (
         noMatch
       ) : (
-        <DuplicateList sections={dupSections} view={view} changes={changes} />
+        <DuplicateList sections={dupSections} view={view} changes={changes} sameAs={same?.sameAs ?? null} />
       )}
 
       <LibraryNotes notes={library.notes} />
@@ -491,11 +498,13 @@ function AllGames({
 function DuplicateList({
   sections,
   view,
-  changes
+  changes,
+  sameAs
 }: {
   sections: { folder: string; name: string; groups: DuplicateGroup[] }[]
   view: GamesView
   changes: ChangesView
+  sameAs: Map<string, string> | null
 }) {
   return (
     <div className="games-list">
@@ -532,7 +541,8 @@ function DuplicateList({
                           folder ? `in ${folder}` : null,
                           copy.region ?? 'Region unknown',
                           formatSize(copy.game.bytes),
-                          copy.game.hasSave && !ticked ? 'Has a save' : null
+                          copy.game.hasSave && !ticked ? 'Has a save' : null,
+                          sameAs?.has(copy.game.id) ? `Same file as ${sameAs.get(copy.game.id)}` : null
                         ]
                         return (
                           <li key={copy.game.id} className={copy.suggestedKeep ? 'copy keep' : 'copy'}>
