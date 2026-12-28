@@ -7,7 +7,7 @@ import rawBios from '../../data/bios.json'
 import { TEMP_SUFFIX } from './backup'
 import { consoleInfo, consoleName } from './consoles'
 import { listGamesIn, type ListedFile } from './listing'
-import { isSaveFileName } from './saves'
+import { isSaveFileName, PSP_SAVE_FOLDERS } from './saves'
 import { gamesPartitions } from './scan'
 import { checkDrive } from './safety'
 import type {
@@ -48,7 +48,7 @@ const MAX_STEPS = 2000
 export const MAX_CHANGE_FILES = MAX_STEPS
 /** FAT and exFAT store times in 2-second steps. */
 const MTIME_TOLERANCE_MS = 2000
-const PROTECTED_FOLDERS = new Set(['savedata', 'ppsspp_state'])
+const PROTECTED_FOLDERS = PSP_SAVE_FOLDERS
 const MOVE_FAILED = "This file couldn't be moved."
 const MAX_PREVIEWS = 200
 
@@ -2250,7 +2250,6 @@ export const SAVE_MAX_FILE_BYTES = 64 * 1024 * 1024
 const MAX_SAVE_FILES = 500
 /** Spare room asked for on top of the copies and the new files. */
 const ROOM_MARGIN_BYTES = 1024 * 1024
-const PSP_SAVE_FOLDERS = new Set(['savedata', 'ppsspp_state'])
 
 /**
  * Why a path can't be written as a save, as a sentence fragment, or null when it can. A save is a save file in a

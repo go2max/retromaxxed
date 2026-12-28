@@ -3,6 +3,7 @@ import { lstat, readFile } from 'node:fs/promises'
 import { join, posix } from 'node:path'
 import { collectGameFiles, type Item } from './backup'
 import { consoleInfo } from './consoles'
+import { PSP_SAVE_FOLDERS, saveKindOf } from './saves'
 import { listGamesIn } from './listing'
 import { gamesPartitions } from './scan'
 import type { Drive } from './types'
@@ -172,7 +173,7 @@ export function groupOf(folder: string, rel: string[]): { group: string; stem: s
         return { group: rel.slice(0, i + 2).join('/'), stem: rel[i + 1]!, kind: 'psp-save' }
       }
     }
-    if (lower.slice(0, -1).includes('ppsspp_state')) {
+    if (lower.slice(0, -1).some((p) => PSP_SAVE_FOLDERS.has(p) && p !== 'savedata')) {
       const { stem, suffix } = splitSaveName(name)
       return { group: [...dir, stem + suffix].join('/'), stem, kind: 'save-state' }
     }
@@ -200,11 +201,7 @@ export function saveStem(name: string): string {
 }
 
 function kindOf(name: string): SaveKind {
-  const lower = name.toLowerCase()
-  if (/\.(mcr|mcd)$/.test(lower)) return 'memory-card'
-  if (SAVE_STATE.test(lower.replace(/\.png$/, '')) || /\.state.*\.png$/.test(lower)) return 'save-state'
-  if (/\.(srm|sav|dsv|dss|eep|sra|fla|mpk|rtc|nv|hi)$/.test(lower)) return 'in-game'
-  return 'other'
+  return saveKindOf(name) ?? 'other'
 }
 
 /** Titles of games by partition, console folder, folder and file stem. Unreadable partitions are noted. */

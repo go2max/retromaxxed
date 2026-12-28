@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import * as yauzl from 'yauzl'
 import * as yazl from 'yazl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { biosTotals, checkBackup, createBackup, listBackups, planBackup } from '../src/core/backup'
+import { biosTotals, checkBackup, createBackup, LINUX_SAVES_NOTE, listBackups, planBackup } from '../src/core/backup'
 import { makeTarGz, manyEntries } from './tar-fixtures'
 import { isSaveFileName } from '../src/core/saves'
 import { makeSampleCard } from '../src/core/sample'
@@ -20,11 +20,25 @@ const fsState = vi.hoisted(() => ({
   failWrites: false,
   /** Reads from these paths fail straight away. */
   failReads: new Set<string>(),
+  /** Whole-file reads (small files) of these paths fail. Kept apart: a file can fail as a stream and still be copied. */
+  failWholeReads: new Set<string>(),
   /** Each of these paths is cut to this many bytes once its first chunk has been read. */
   shrinkAfterFirstChunk: new Map<string, number>(),
   /** Each of these paths gets this many bytes added once its first chunk has been read. */
   growAfterFirstChunk: new Map<string, number>()
 }))
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:fs/promises')>()
+  return {
+    ...real,
+    readFile: (path: unknown, options?: unknown) => {
+      if (fsState.failWholeReads.has(String(path))) {
+        return Promise.reject(Object.assign(new Error('input/output error'), { code: 'EIO' }))
+      }
+      return (real.readFile as (p: unknown, o?: unknown) => Promise<Buffer>)(path, options)
+    }
+  }
+})
 vi.mock('node:fs', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:fs')>()
   const { Readable, Writable } = await import('node:stream')
@@ -83,6 +97,7 @@ afterEach(async () => {
   vi.useRealTimers()
   fsState.failWrites = false
   fsState.failReads.clear()
+  fsState.failWholeReads.clear()
   fsState.shrinkAfterFirstChunk.clear()
   fsState.growAfterFirstChunk.clear()
   await rm(root, { recursive: true, force: true })
@@ -427,6 +442,19 @@ describe('big files are streamed and checked', () => {
     expect(outcome).toMatchObject({ status: 'incomplete', missed: ['saves/EASYROMS/gba/Broken.srm'] })
   }, 60_000)
 
+  it('a small save that cannot be read is named as missed, and the backup says incomplete', async () => {
+    const small = join(EASY(), 'snes', 'Caf\u00e9 Zelda.state1')
+    await put(small, 'state bytes')
+    await put(join(EASY(), 'snes', 'Other.srm'), 'other bytes')
+    fsState.failWholeReads.add(small)
+    const outcome = await createBackup(card, vault)
+    expect(outcome).toMatchObject({ status: 'incomplete', missed: ['saves/EASYROMS/snes/Caf\u00e9 Zelda.state1'] })
+    const [backup] = await listBackups(vault)
+    const zip = await readZip(join(vault, backup!.name))
+    expect(zip.has('saves/EASYROMS/snes/Other.srm')).toBe(true)
+    expect(zip.has('saves/EASYROMS/snes/Caf\u00e9 Zelda.state1')).toBe(false)
+  })
+
   it('a second streamed failure ends as failed/other with no zip left behind', async () => {
     const a = join(EASY(), 'gba', 'First.srm')
     const b = join(EASY(), 'gba', 'Second.srm')
@@ -603,7 +631,7 @@ describe('planBackup', () => {
     const gba = (p: typeof plan) => p.saves.byConsole.find((c) => c.folder === 'gba')?.files ?? 0
     expect(gba(plan)).toBe(gba(before) + 2)
     expect(plan.boot.files).toBe(before.boot.files)
-    expect(plan.notes).toEqual([])
+    expect(plan.notes).toEqual([LINUX_SAVES_NOTE])
   })
 
   it('notes when there are no saves or start-up files', async () => {
@@ -611,7 +639,8 @@ describe('planBackup', () => {
     expect(plan.notes).toEqual([
       'No start-up files were found on this card.',
       'No BIOS files were found in a bios folder on this card.',
-      "No saves were found. Some emulators may keep them where this computer can't look."
+      "No saves were found. Some emulators may keep them where this computer can't look.",
+      LINUX_SAVES_NOTE
     ])
   })
 })
