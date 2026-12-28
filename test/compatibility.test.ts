@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildGuideView, indexEntries, resultsFor, systemFamilyOf } from '../src/core/compatibility'
-import { entryProblems, fileProblems, MATCHED_BY_NAME, NOT_TESTED, resultText, type GuideEntry } from '../src/core/compatibility-format'
+import { entryProblems, fileProblems, NOT_TESTED, PROBABLY_THIS_GAME, resultText, type GuideEntry } from '../src/core/compatibility-format'
 import type { Game } from '../src/core/types'
 
 const GOOD: GuideEntry = {
@@ -102,7 +102,25 @@ describe('matching', () => {
 })
 
 describe('the screen model', () => {
-  it('marks a game with a result as matched by name, and one without as not tested', () => {
+  it('marks an exact name as exact, and a similar name as similar, so only the similar one says probably', () => {
+    const exact = buildGuideView([game('n64', 'Test Racer.z64')], indexEntries([GOOD]), 'unknown').consoles[0]!.games[0]!
+    expect(exact.matched).toBe('exact')
+    expect(exact.results[0]!.match).toBe('exact')
+    const similar = buildGuideView([game('n64', 'Test Racer (USA).z64', 'Test Racer (USA)')], indexEntries([GOOD]), 'unknown').consoles[0]!.games[0]!
+    expect(similar.matched).toBe('similar')
+    expect(similar.results[0]!.match).toBe('similar')
+    expect(PROBABLY_THIS_GAME).toBe('Probably this game')
+  })
+
+  it('keeps a game with one exact and one similar result marked exact, and labels only the similar result', () => {
+    const similar = { ...GOOD, game: 'Test Racer (Europe)', date: '2025-01-01' }
+    const view = buildGuideView([game('n64', 'Test Racer.z64')], indexEntries([GOOD, similar]), 'unknown')
+    const g = view.consoles[0]!.games[0]!
+    expect(g.matched).toBe('exact')
+    expect(g.results.map((r) => r.match)).toEqual(['exact', 'similar'])
+  })
+
+  it('marks a game with a result by its name, and one without as not tested', () => {
     const view = buildGuideView(
       [game('n64', 'Test Racer.z64'), game('n64', 'Unknown Game.z64')],
       indexEntries([GOOD]),
@@ -111,11 +129,10 @@ describe('the screen model', () => {
     const games = view.consoles[0]!.games
     const racer = games.find((g) => g.title === 'Test Racer')!
     const unknown = games.find((g) => g.title === 'Unknown Game')!
-    expect(racer.matched).toBe('name')
+    expect(racer.matched).toBe('exact')
     expect(racer.results[0]).toMatchObject({ ratingLabel: 'Playable', system: 'ArkOS 6.0', date: '2026-03-14', tester: 'Tester' })
     expect(unknown.matched).toBe('none')
     expect(unknown.results).toEqual([])
-    expect(MATCHED_BY_NAME).toBe('Matched by name')
     expect(NOT_TESTED).toBe('Not tested yet')
   })
 
