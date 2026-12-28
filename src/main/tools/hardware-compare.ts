@@ -18,6 +18,8 @@ import {
   type FileView,
   type Inspection
 } from '../../core/dtb-inspect'
+import rawSignatures from '../../../data/dtb-signatures.json'
+import { lookupBytes, readSignatureDb, type Lookup, type SignatureTable } from '../../core/dtb-signatures'
 import { findBootPartition, scanBoot } from '../../core/scan'
 import type { MainTool, ToolAction, ToolContext } from '../../core/tool-types'
 import type { Drive } from '../../core/types'
@@ -214,7 +216,59 @@ function isInside(child: string, parent: string): boolean {
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
 }
 
+export interface ScreenFileLine {
+  name: string
+  status: 'known' | 'unknown' | 'unreadable'
+  board?: string
+  screen?: string
+  reason?: string
+}
+
+/**
+ * One line per start-up device tree: whether the community list knows it. Reads each file in turn, so only one
+ * is held at a time. Returns null when the start-up partition cannot be read at all (never an empty list then).
+ */
+export async function screenFileStatuses(drive: Drive, table: SignatureTable): Promise<ScreenFileLine[] | null> {
+  const boot = await findBootPartition(drive)
+  if (!boot?.mountPath) return null
+  let names: string[]
+  try {
+    names = (await scanBoot(boot.mountPath)).dtbs.map((d) => d.name)
+  } catch {
+    return null
+  }
+  const lines: ScreenFileLine[] = []
+  for (const name of names) {
+    const bytes = await readChecked(join(boot.mountPath, name))
+    if (typeof bytes === 'string') {
+      lines.push({ name, status: 'unreadable', reason: bytes })
+      continue
+    }
+    const result: Lookup = lookupBytes(table, bytes)
+    if (result.status === 'known') {
+      lines.push({ name, status: 'known', board: result.entry.board, screen: result.entry.screen })
+    } else if (result.status === 'unknown') {
+      lines.push({ name, status: 'unknown' })
+    } else {
+      lines.push({ name, status: 'unreadable', reason: result.reason })
+    }
+  }
+  return lines
+}
+
 const actions: Record<string, ToolAction> = {
+  /** Checks each start-up device tree against the community list. Reads only. */
+  async screenFiles(context: ToolContext) {
+    let table: SignatureTable
+    try {
+      table = readSignatureDb(rawSignatures)
+    } catch {
+      return { ok: false, reason: 'database' as const }
+    }
+    const lines = await screenFileStatuses(context.drive, table)
+    return lines ? { ok: true, lines } : { ok: false, reason: 'card-unreadable' as const }
+  },
+
   /** What can be opened right now: the start-up device trees and the backups. Names only. */
   async sources(context: ToolContext) {
     const backups = await listBackups(context.vault)

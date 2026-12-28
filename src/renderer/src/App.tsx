@@ -3,6 +3,7 @@ import type { CardReport, Drive } from '../../core/types'
 import { Report } from './Report'
 import { MoveFlow } from './move/MoveFlow'
 import { ThemeChoiceControl } from './ThemeChoice'
+import { cardLabels, UNREADABLE_NOTE } from './card-notes'
 
 const POLL_MS = 4000
 
@@ -15,6 +16,7 @@ export function App() {
   // Set after a card has been ejected, until another card appears.
   const [ejectedId, setEjectedId] = useState<string | null>(null)
   const seen = useRef<Set<string>>(new Set())
+  const labels = cardLabels(cards ?? [])
   // The ejected card doesn't open again by itself until it has been taken out (gone from the list) once.
   const suppressed = useRef<string | null>(null)
   // Only the newest scan may update the screen, in case someone switches cards quickly.
@@ -96,7 +98,7 @@ export function App() {
                     void open(() => window.studio.scanCard(card.id))
                   }}
                 >
-                  {card.name}
+                  {labels.get(card.id) ?? card.name}
                 </button>
               </li>
             ))}
@@ -146,10 +148,8 @@ function Welcome({ onSample }: { onSample: () => void }) {
     <section className="welcome">
       <h1>Plug in your handheld's SD card</h1>
       <p>Turn the handheld off, take out the card, and put it in your computer or a card reader. It will open here by itself.</p>
-      <p className="callout">
-        <strong>If Windows asks to format the card, choose Cancel.</strong> Formatting would erase it. Windows asks because it can't
-        read one part of the card, which is normal.
-      </p>
+      {/* Always shown: the computer asks the moment a card goes in, before the app has read it. */}
+      <p className="callout">{UNREADABLE_NOTE}</p>
       <p>No card nearby?</p>
       <button className="primary" onClick={onSample}>
         Try a sample card

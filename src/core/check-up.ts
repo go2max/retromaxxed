@@ -141,7 +141,8 @@ export async function runCheckUp(run: CheckUpRun, deps: CheckUpDeps = {}): Promi
       if (parts.length === folders.length) {
         listing = {
           games: parts.flatMap((p) => p.games),
-          notes: parts.flatMap((p) => p.notes)
+          notes: parts.flatMap((p) => p.notes),
+          unreadableFiles: parts.reduce((n, p) => n + p.unreadableFiles, 0)
         }
         gamesState = 'ok'
       } else gamesState = 'unreadable'
@@ -252,6 +253,9 @@ async function backupStep(vault: string): Promise<CheckStep> {
   if (check.status === 'damaged') {
     return step('backup', title, 'look', 'The newest backup is damaged.', 'Make a new backup on the Backup tab.')
   }
+  if (check.status === 'no-record') {
+    return step('backup', title, 'look', 'The newest backup has no list inside it, so its files could not be checked.', 'Make a new backup on the Backup tab.')
+  }
   return step('backup', title, 'look', 'The newest backup could not be found again.', 'Make a new backup on the Backup tab.')
 }
 
@@ -266,7 +270,7 @@ function chipStep(chip: ChipResult, bootState: 'absent' | 'unreadable' | 'ok'): 
       title,
       'look',
       `The hardware files are for ${chip.found ?? 'a different chip'}, not RK3326.`,
-      'Do not write a system to this card. The Hardware files tab shows what it holds.'
+      'Do not write a system to this card. The Hardware tab shows what it holds.'
     )
   }
   return step('chip', title, 'unknown', 'The hardware files do not show a chip we can name.')
@@ -282,7 +286,7 @@ function boardStep(dtbs: DtbFile[], bootState: 'absent' | 'unreadable' | 'ok'): 
       title,
       'look',
       'One of the hardware files is one often seen on clone handhelds.',
-      'Compare the Hardware files tab with what the seller listed before you rely on this card.'
+      'Compare the Hardware tab with what the seller listed before you rely on this card.'
     )
   }
   const active = dtbs.filter((d) => d.active)
@@ -301,7 +305,7 @@ function screenStep(dtbs: DtbFile[], bootState: 'absent' | 'unreadable' | 'ok'):
       title,
       'look',
       'The start-up files in use ask for different screens.',
-      'Check the Hardware files tab. The files in use should agree.'
+      'Check the Hardware tab. The files in use should agree.'
     )
   }
   if (screen.status === 'unknown') return step('screen', title, 'unknown', 'The screen does not match any screen we know yet.')
@@ -312,7 +316,7 @@ function screenStep(dtbs: DtbFile[], bootState: 'absent' | 'unreadable' | 'ok'):
       title,
       'look',
       'This screen is used by clone handhelds.',
-      'Check the Hardware files tab before you rely on this card.',
+      'Check the Hardware tab before you rely on this card.',
       models ? [`Used in: ${models}`] : []
     )
   }
