@@ -27,6 +27,7 @@ export type LedgerAction =
   | 'backgrounds'
   | 'new-card'
   | 'copy'
+  | 'unpack'
   | 'speed-test'
 
 export interface LedgerItem {
@@ -88,6 +89,7 @@ const ACTION_LABELS: Record<LedgerAction, string> = {
   backgrounds: 'Backgrounds',
   'new-card': 'New card',
   copy: 'Copy',
+  unpack: 'Unpack',
   'speed-test': 'Speed test'
 }
 const RESULT_WORDS: Record<LedgerEntry['result'], string> = { done: 'Done', partly: 'Partly done', failed: 'Failed' }
