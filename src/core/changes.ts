@@ -40,6 +40,8 @@ const MAX_RECORD_BYTES = 1024 * 1024
 const MAX_RECORDS = 1000
 /** Larger plans are split: a record holds every step, and must stay under MAX_RECORD_BYTES to be listed. */
 const MAX_STEPS = 2000
+/** Most files one change may hold. Bigger sets must be split by the caller or refused. */
+export const MAX_CHANGE_FILES = MAX_STEPS
 /** FAT and exFAT store times in 2-second steps. */
 const MTIME_TOLERANCE_MS = 2000
 const PROTECTED_FOLDERS = new Set(['savedata', 'ppsspp_state'])
@@ -501,6 +503,100 @@ export async function planFiles(drive: Drive, paths: string[], reason: string): 
   return { id, title, steps, bytes: steps.reduce((sum, s) => sum + s.bytes, 0), skipped }
 }
 
+/**
+ * Works out how to set a whole theme folder aside: every file inside themes/<name>, at any depth, as one change that
+ * undo can put back. planFiles refuses theme folders, so this has its own checks: the name must be one plain folder,
+ * the folder itself and everything in it must be real (no links, nothing unreadable), no save or game list may be
+ * inside, and the change may not hold more than MAX_CHANGE_FILES files. Empty folders are left where they are.
+ * Nothing is deleted. Only reads.
+ */
+export async function planThemeFolder(drive: Drive, themeName: string): Promise<ChangePlan> {
+  const id = newChangeId()
+  const title = `Set aside theme ${typeof themeName === 'string' ? themeName.slice(0, 200) : ''}`.trim()
+  const refuse = (reason: string): ChangePlan => ({ id, title, steps: [], bytes: 0, skipped: [reason] })
+  const safety = checkDrive(drive)
+  if (!safety.ok) return refuse(safety.reason)
+  if (typeof themeName !== 'string' || !isSafeRelative(themeName) || themeName.includes('/')) {
+    return refuse('That theme name is not one folder name this app can move.')
+  }
+  const partitions = gamesPartitions(drive)
+  if (partitions.length !== 1) return refuse('Themes can be set aside only on a card with one games partition.')
+  const root = partitions[0]!.mountPath
+  if (!root) return refuse("The games partition couldn't be read.")
+  const rel = `themes/${themeName}`
+  try {
+    await checkRoot(root)
+    const folder = await entryAt(root, rel)
+    if (folder === null) return refuse('That theme is no longer on the card.')
+    if (folder.isSymbolicLink() || !folder.isDirectory()) return refuse('That theme is a link or not a folder, so it is left alone.')
+  } catch {
+    return refuse("The games partition couldn't be read.")
+  }
+
+  const found: { rel: string; size: number; mtimeMs: number }[] = []
+  const problem = await collectThemeFiles(join(root, 'themes', themeName), rel, found)
+  if (problem !== null) return refuse(problem)
+  if (found.length > MAX_CHANGE_FILES) {
+    return refuse(
+      `This theme has ${found.length.toLocaleString()} files. One change can hold at most ${MAX_CHANGE_FILES.toLocaleString()}, so it was not set aside. Move part of it by hand first.`
+    )
+  }
+  if (found.length === 0) return refuse('This theme has no files to set aside.')
+  if (found.some((f) => isProtected(f.rel))) return refuse('This theme holds save data or a game list, so it is left alone.')
+
+  const steps: MoveStep[] = found.map((f) => ({
+    from: f.rel,
+    to: `${STUDIO}/archive/${id}/${f.rel}`,
+    bytes: f.size,
+    modifiedMs: f.mtimeMs
+  }))
+  remember(id, partitions[0]!.label, 'set-aside')
+  return { id, title, steps, bytes: steps.reduce((sum, s) => sum + s.bytes, 0), skipped: [] }
+}
+
+/**
+ * Lists every plain file under a folder, into `out` with paths inside the games partition. Returns a plain reason
+ * when anything can't be used: a link, a folder that can't be read, or a file that can't be checked. Never follows links.
+ */
+async function collectThemeFiles(
+  abs: string,
+  rel: string,
+  out: { rel: string; size: number; mtimeMs: number }[]
+): Promise<string | null> {
+  const depthLimit = 12
+  const stack: { abs: string; rel: string; depth: number }[] = [{ abs, rel, depth: 0 }]
+  while (stack.length > 0) {
+    const next = stack.pop()!
+    let entries
+    try {
+      entries = await readdir(next.abs, { withFileTypes: true })
+    } catch {
+      return "A folder in this theme couldn't be read, so the theme was not set aside."
+    }
+    for (const entry of entries) {
+      const childRel = `${next.rel}/${entry.name}`
+      if (entry.isSymbolicLink()) return 'This theme holds a link, so it is left alone.'
+      if (!isSafeRelative(childRel)) return `${entry.name} has a name this app can't move safely, so the theme was left alone.`
+      if (entry.isDirectory()) {
+        if (next.depth + 1 > depthLimit) return 'This theme is nested too deeply to set aside safely.'
+        stack.push({ abs: join(next.abs, entry.name), rel: childRel, depth: next.depth + 1 })
+      } else if (entry.isFile()) {
+        let info
+        try {
+          info = await lstat(join(next.abs, entry.name))
+        } catch {
+          return `${entry.name} couldn't be checked, so the theme was not set aside.`
+        }
+        out.push({ rel: childRel, size: info.size, mtimeMs: info.mtimeMs })
+        if (out.length > MAX_CHANGE_FILES) return null
+      } else {
+        return `${entry.name} is not a plain file or folder, so the theme was left alone.`
+      }
+    }
+  }
+  return null
+}
+
 /** Largest text file applyNewFiles will write, in bytes. Notes and sheets are small. */
 const MAX_NEW_TEXT_BYTES = 64 * 1024
 /** Most files one change may add. */
@@ -727,7 +823,9 @@ function validateEdits(id: string, raw: unknown): EditStep[] | null {
   for (const item of raw) {
     if (!isObject(item)) return null
     const { path, copy, origSha, origBytes, newSha, newBytes, created } = item
-    if (!isSafeRelative(path) || isStudioPath(path) || !EDITABLE.test(path)) return null
+    // A picture is allowed only as a file this change created (no saved copy), so undo can only remove it.
+    const newPicture = created === true && copy === null && typeof path === 'string' && NEW_PICTURE.test(path)
+    if (!isSafeRelative(path) || isStudioPath(path) || !(EDITABLE.test(path) || newPicture)) return null
     if (seen.has(path.toLowerCase())) return null
     seen.add(path.toLowerCase())
     if (copy !== null && (typeof copy !== 'string' || copy !== prefix + path)) return null
@@ -1165,7 +1263,7 @@ function sha256Of(data: Buffer): string {
 
 async function runEdits(
   drive: Drive,
-  options: { label: string | null; title: string; edits: TextEdit[] },
+  options: { label: string | null; title: string; edits: TextEdit[]; pictures?: boolean },
   onProgress: OnProgress
 ): Promise<ApplyOutcome> {
   const failed = (reason: ChangeFailure): ApplyOutcome => ({ status: 'failed', reason })
@@ -1178,7 +1276,8 @@ async function runEdits(
   if (!Array.isArray(edits) || edits.length === 0 || edits.length > MAX_STEPS) return failed('other')
   const seen = new Set<string>()
   for (const e of edits) {
-    if (!isSafeRelative(e.path) || isStudioPath(e.path) || !EDITABLE.test(e.path) || isSaveFileName(baseName(e.path))) return failed('other')
+    const picture = options.pictures === true && e.expectSha === null && NEW_PICTURE.test(e.path)
+    if (!isSafeRelative(e.path) || isStudioPath(e.path) || !(EDITABLE.test(e.path) || picture) || isSaveFileName(baseName(e.path))) return failed('other')
     if (seen.has(e.path.toLowerCase())) return failed('other')
     seen.add(e.path.toLowerCase())
     if (e.expectSha !== null && !SHA256.test(e.expectSha)) return failed('other')
@@ -1287,6 +1386,27 @@ async function runEdits(
   }
   await removeCreated(root, created)
   return failed(failure)
+}
+
+/** The only picture kind applyPictureEdits writes, and only as a file that does not exist yet. */
+const NEW_PICTURE = /\.png$/i
+
+/**
+ * One change that writes a new PNG and points a gamelist.xml at it. Exactly two edits: the list (must already exist,
+ * checked by its hash) and one new .png (must not exist). The picture is never overwritten, and undo removes it again
+ * only while it is still exactly what was written, and puts the list back byte for byte.
+ */
+export async function applyPictureEdits(
+  drive: Drive,
+  options: { label: string | null; title: string; edits: TextEdit[] },
+  onProgress: OnProgress = () => {}
+): Promise<ApplyOutcome> {
+  const failed: ApplyOutcome = { status: 'failed', reason: 'other' }
+  if (!checkDrive(drive).ok || !Array.isArray(options.edits) || options.edits.length !== 2) return failed
+  const list = options.edits.filter((e) => /(^|\/)gamelist\.xml$/i.test(e.path) && e.expectSha !== null)
+  const picture = options.edits.filter((e) => NEW_PICTURE.test(e.path) && e.expectSha === null)
+  if (list.length !== 1 || picture.length !== 1) return failed
+  return exclusive(() => runEdits(drive, { ...options, pictures: true }, onProgress), failed)
 }
 
 /** Keeps the first original of a file under .rk3326-studio/originals, once. Never overwritten. */

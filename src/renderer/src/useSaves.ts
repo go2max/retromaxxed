@@ -7,6 +7,8 @@ export interface SaveVersion {
   id: string
   seen: string
   empty: boolean
+  /** From a shared file. Only chosen when the person picks it. */
+  shared: boolean
   bytes: number
   files: number
 }
