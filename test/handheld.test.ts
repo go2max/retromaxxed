@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -133,6 +133,27 @@ describe('the bundled app', () => {
 })
 
 describe('readHandheld', () => {
+  it('only looks when a card has just been opened: not one file is written or changed', async () => {
+    await installHelper(drive())
+    const all = async () => {
+      const out: string[] = []
+      for (const name of (await readdir(games, { recursive: true })).sort()) {
+        const info = await stat(join(games, name))
+        out.push(`${name} ${info.isFile() ? (await readFile(join(games, name))).toString('base64') : ''} ${info.mtimeMs}`)
+      }
+      return out
+    }
+    // A theme added since: the ordinary read would write the themes list for the handheld app.
+    await mkdir(join(games, 'themes', 'es-theme-new'), { recursive: true })
+    await writeFile(join(games, 'themes', 'es-theme-new', 'theme.xml'), '<theme><view name="system"><image name="background"><path>./bg.png</path><pos>0 0</pos><size>1 1</size></image></view></theme>')
+    await writeFile(join(games, 'themes', 'es-theme-new', 'bg.png'), PNG)
+    const before = await all()
+    expect((await readHandheld(drive(), { refreshThemes: false })).helper).not.toBe('not-installed')
+    expect(await all()).toEqual(before)
+    await readHandheld(drive())
+    expect(await all()).not.toEqual(before)
+  })
+
   it('reports not installed on a card with no helper, and the pictures and themes it has', async () => {
     const status = await readHandheld(drive())
     expect(status.helper).toBe('not-installed')

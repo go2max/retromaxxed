@@ -82,6 +82,12 @@ export const handheldApi = {
   readHandheld: (id: string): Promise<HandheldStatus | Busy | null> => ipcRenderer.invoke('handheld:read', id),
   /** Whether the handheld has Wi-Fi, as its last start wrote it. Only reads. */
   readWifiCheck: (id: string): Promise<WifiView | null> => ipcRenderer.invoke('handheld:wifi', id),
+  /**
+   * What the clock question needs to know. Only reads the card. `remembered` is false when the card can't be told apart.
+   */
+  clockAskGet: (id: string): Promise<{ remembered: boolean; dontAsk: boolean; card: { helperOnCard: boolean; setClock: boolean; timeZone: string | null } } | null> => ipcRenderer.invoke('handheld:clock-ask-get', id),
+  /** Turns the clock question off, or back on, for this card on this computer. Never written to the card. */
+  clockAskSet: (id: string, dontAsk: boolean): Promise<true | null> => ipcRenderer.invoke('handheld:clock-ask-set', id, dontAsk),
   /** Copies the helper onto the card's Tools folder. */
   installHelper: (id: string): Promise<HandheldOutcome | Busy | null> => ipcRenderer.invoke('handheld:install', id),
   /** Asks the helper to remove itself the next time it runs. */

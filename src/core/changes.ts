@@ -1319,26 +1319,26 @@ async function runApply(drive: Drive, plan: ChangePlan, onProgress: OnProgress):
       await writeRecord(root, record('done'), created)
       return { status: 'done', changeId: id, files: moved.length }
     } catch (error) {
-      return { status: 'interrupted', changeId: id, reason: await failureOf(error, root) }
+      return { status: 'interrupted', changeId: id, reason: await failureOf(error, root), moved: moved.length, planned: total }
     }
   }
 
   // 5: put back what moved, in reverse. Try every step, even after one fails.
-  let allBack = true
+  let stillMoved = 0
   for (let j = moved.length - 1; j >= 0; j--) {
     try {
       await putBack(root, moved[j]!)
     } catch {
-      allBack = false
+      stillMoved++
     }
   }
-  if (!allBack) return { status: 'interrupted', changeId: id, reason: failure }
+  if (stillMoved > 0) return { status: 'interrupted', changeId: id, reason: failure, moved: stillMoved, planned: total }
 
   // All back: remove the record and the folders we made. If the record can't be removed, leave it so undo can finish.
   try {
     await unlink(absOf(root, `${STUDIO}/history/${id}.json`))
   } catch (error) {
-    if (code(error) !== 'ENOENT') return { status: 'interrupted', changeId: id, reason: failure }
+    if (code(error) !== 'ENOENT') return { status: 'interrupted', changeId: id, reason: failure, moved: 0, planned: total }
   }
   await removeCreated(root, created)
   return failed(failure)

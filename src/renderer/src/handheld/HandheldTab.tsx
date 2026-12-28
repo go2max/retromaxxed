@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { HandheldStatus, ThemeBackgrounds } from '../../../core/handheld-types'
 import { CLOCK_WARNING_TEXT, clockTurningOn, plural, REMOVED_TEXT } from './text'
+import { MATCH_SAVED_OPEN_ONCE_TEXT, MATCH_SAVED_TEXT } from '../../../core/clock-match'
 import { ConsoleMenu } from './ConsoleMenu'
 import { WifiBadge } from './WifiBadge'
 import { SpeedPresets } from './SpeedPresets'
@@ -63,6 +64,9 @@ function HandheldApp({ view, status, toolName }: { view: HandheldState; status: 
             {view.helperBusy === 'removing' ? 'Asking…' : 'Remove the handheld app'}
           </button>
         )}
+        <button type="button" className="link" onClick={() => void window.studio.openHandheldSource()}>
+          See it on GitHub
+        </button>
       </div>
       {status.helper === 'waiting' && toolName !== '' && (
         <p>Put the card in your handheld, open Options, then Tools, and choose {toolName}. You only do this once.</p>
@@ -255,6 +259,16 @@ function Clock({ view, onOpenBackup }: { view: HandheldState; onOpenBackup: () =
         this card and the last time a game ended on the handheld. The clock only moves forward, and the hardware clock is not changed.
         Turning this off, or removing the handheld app, removes the setting and the last-seen time. The clock itself stays as it is.
       </p>
+      <label className="check-line">
+        <input
+          type="checkbox"
+          checked={view.askState === 'ask'}
+          disabled={view.askState !== 'ask' && view.askState !== 'off'}
+          onChange={(event) => view.setDontAsk(!event.target.checked)}
+        />
+        <span>Ask about matching this computer's clock and time zone for this card</span>
+      </label>
+      {view.askState === 'unavailable' && <p className="muted small">This card can't be told apart on this computer, so it is never asked about.</p>}
     </section>
   )
 }
@@ -522,6 +536,11 @@ export function HandheldTab({ view, driveId, onOpenBackup }: { view: HandheldSta
   useEffect(() => {
     ensureLoaded()
   }, [ensureLoaded])
+  // "Yes, match it" on the card's Overview: the same warning and backup offer, before the save.
+  const { matchTick } = view
+  useEffect(() => {
+    if (matchTick > 0) setClockAsk(true)
+  }, [matchTick])
 
   if (read.status === 'loading') return <p className="muted">Reading the card…</p>
   if (read.status === 'busy')
@@ -540,6 +559,8 @@ export function HandheldTab({ view, driveId, onOpenBackup }: { view: HandheldSta
   const status = read.value
   const helperReady = status.helper === 'ready'
   const clockOn = clockTurningOn(view.base.settings, view.draft)
+  // The zone changes with the clock when "Yes, match it" was pressed, so the same warning covers both.
+  const zoneChanged = view.draft.timeZone !== view.base.settings.timeZone
   return (
     <div className="handheld">
       <p className="muted">These settings are kept on the card. The handheld app reads them at each start.</p>
@@ -555,7 +576,7 @@ export function HandheldTab({ view, driveId, onOpenBackup }: { view: HandheldSta
       <Recording view={view} />
       <SpeedPresets view={view} />
       <EmulatorSettings view={view} />
-      {clockOn && clockAsk && (
+      {(clockOn || zoneChanged) && clockAsk && (
         <section className="clock-ask" ref={clockAskRef} tabIndex={-1} aria-labelledby="hh-clock-ask">
           <h2 id="hh-clock-ask">Before you change the clock</h2>
           <p>{CLOCK_WARNING_TEXT}</p>
@@ -581,7 +602,7 @@ export function HandheldTab({ view, driveId, onOpenBackup }: { view: HandheldSta
       )}
       <div className="save-bar" role="region" aria-label="Save settings">
         <p className="save-state" aria-live="polite">
-          {view.dirty ? 'Not saved yet' : view.saveNote?.text ?? ''}
+          {view.dirty ? 'Not saved yet' : view.matchSaved ? (status.helper === 'ready' ? MATCH_SAVED_TEXT : MATCH_SAVED_OPEN_ONCE_TEXT) : view.saveNote?.text ?? ''}
         </p>
         <button
           type="button"

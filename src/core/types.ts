@@ -276,8 +276,11 @@ export type ApplyOutcome =
   | { status: 'done'; changeId: string; files: number }
   /** Nothing on the card is different: either nothing was started, or every move was put back. */
   | { status: 'failed'; reason: ChangeFailure }
-  /** Some files moved and couldn't be put back yet. The history offers to finish undoing. */
-  | { status: 'interrupted'; changeId: string; reason: ChangeFailure }
+  /**
+   * Some files moved and couldn't be put back yet. The history offers to finish undoing.
+   * `moved` of `planned` files are set aside; the rest are in their old place. Only plan applies set these.
+   */
+  | { status: 'interrupted'; changeId: string; reason: ChangeFailure; moved?: number; planned?: number }
 
 export type UndoOutcome =
   | { status: 'done'; files: number }
