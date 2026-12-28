@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import systems from '../data/systems.json'
 import {
   blockedText,
+  chargerText,
   copyOutcomeText,
   differenceWords,
   filesLine,
@@ -12,6 +14,19 @@ import {
   stageText,
   timeLeftText
 } from '../src/renderer/src/move/text'
+
+describe('the charger at the first start', () => {
+  const warningsOf = (id: string) => systems.systems.find((s) => s.id === id)!.warnings
+  it("uses the system's own words, whichever way they go", () => {
+    expect(chargerText(warningsOf('arkos4clone'))).toContain('connect the charger')
+    expect(chargerText(warningsOf('arkos4clone'))).not.toContain('Unplug')
+    expect(chargerText(warningsOf('darkosre'))).toContain('Do not have the charger plugged in')
+  })
+  it('gives the general advice when the system says nothing', () => {
+    expect(chargerText(warningsOf('darkosen'))).toBe('Unplug the charger.')
+    expect(chargerText([])).toBe('Unplug the charger.')
+  })
+})
 
 describe('time left', () => {
   it('is not guessed until there are two samples that moved forward', () => {

@@ -24,6 +24,15 @@ export const STEP_WORDS: Record<StepWord, string> = {
 export const NOT_MAINTAINED =
   "ArkOS isn't maintained any more. You can move to a maintained system on a new card, and keep this one as it is."
 
+/**
+ * What step 6 says about the charger. Projects disagree (one says to connect it, another to leave it out), so the
+ * chosen system's own words are used when it has any. The general advice is only for a system that says nothing.
+ */
+export function chargerText(warnings: string[]): string {
+  const own = warnings.filter((w) => /\bcharger\b/i.test(w))
+  return own.length > 0 ? own.join(' ') : 'Unplug the charger.'
+}
+
 /** A sample of progress: when, and how far. */
 export interface Sample {
   at: number

@@ -2,7 +2,7 @@
  * The New Device Check-Up (issue #143): one read-only pass over a card, ending in a short report.
  * It only reads. It reuses the checks the app already has (identify, scan, listing, backup) and never writes to the card.
  *
- * Every step ends in one of four words: Fine, Look at this, Unknown, Not available yet.
+ * Every step ends in one of five words: Fine, Look at this, Unknown, Run separately, Not available yet.
  * A step that can't be read is Unknown, never Fine. One unreadable part doesn't stop the others.
  */
 import { access, statfs } from 'node:fs/promises'
@@ -200,13 +200,13 @@ export async function runCheckUp(run: CheckUpRun, deps: CheckUpDeps = {}): Promi
   steps.push(await freeSpaceStep(boot, bootState, mountedGames[0] ?? null))
   tick()
 
-  steps.push(step('speed-test', 'Quick card test', 'later', 'Not part of this check yet. If your version has it, use "How fast is this card?" on the Tools tab.'))
+  steps.push(step('speed-test', 'Quick card test', 'separate', 'This check only reads the card. To time it, use "How fast is this card?" on the Tools tab.'))
   steps.push(
     step(
       'erase-test',
       'Card size test',
-      'later',
-      'Not part of this check yet. If your version has it, use "Is this card\'s size real?" on the Tools tab, on a new or empty card.'
+      'separate',
+      'This check only reads the card. To test its real size, use "Is this card\'s size real?" on the Tools tab. It is best on a new or empty card.'
     )
   )
   steps.push(step('image', 'Full image', 'later', 'Making a full image is not available yet. The Backup tab covers the files it can save.'))

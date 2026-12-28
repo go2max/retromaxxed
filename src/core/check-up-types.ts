@@ -3,12 +3,13 @@
  * The checks themselves are in check-up.ts.
  */
 
-export type Verdict = 'fine' | 'look' | 'unknown' | 'later'
+export type Verdict = 'fine' | 'look' | 'unknown' | 'separate' | 'later'
 
 export const VERDICT_WORD: Record<Verdict, string> = {
   fine: 'Fine',
   look: 'Look at this',
   unknown: 'Unknown',
+  separate: 'Run separately',
   later: 'Not available yet'
 }
 

@@ -91,10 +91,13 @@ describe('card check-up on a supported card', () => {
     expect(find(await run(), 'screen').verdict).toBe('unknown')
   })
 
-  it('marks the version and the later checks as Not available yet', async () => {
+  it('marks what is not available yet, and the two card tests that run separately', async () => {
     const result = await run()
-    for (const id of ['version', 'speed-test', 'erase-test', 'image']) {
+    for (const id of ['version', 'image']) {
       expect(find(result, id).verdict).toBe('later')
+    }
+    for (const id of ['speed-test', 'erase-test']) {
+      expect(find(result, id)).toMatchObject({ verdict: 'separate', sentence: expect.stringContaining('on the Tools tab') })
     }
   })
 

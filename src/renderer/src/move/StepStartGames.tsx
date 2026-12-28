@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { formatSize, fileCount } from '../format'
-import { copyOutcomeText, readyText, secondsLeft, timeLeftText } from './text'
+import { chargerText, copyOutcomeText, readyText, secondsLeft, timeLeftText } from './text'
 import { move, useSystemOptions, type BringPlanView } from './useMove'
 import { JobProgress, NextStep, type StepProps } from './MoveFlow'
 import type { ReadyState } from '../../../core/bring-over'
@@ -47,12 +47,7 @@ export function StepStart(props: StepProps) {
         </li>
         <li>Take out the second card, if you have one with games on it.</li>
         <li>
-          Unplug the charger.
-          {chosen?.system.warnings.map((w) => (
-            <span key={w} className="block callout small">
-              {w}
-            </span>
-          ))}
+          {chargerText(chosen?.system.warnings ?? [])}
         </li>
         <li>Put the new card in your handheld, and switch it on. Wait up to 10 minutes.</li>
         <li>Shut it down from its own menu.</li>
@@ -74,6 +69,7 @@ export function StepStart(props: StepProps) {
           </button>
         </p>
       </section>
+      <p className="muted small">Want more detail? Open your card, then Tools, then First start checklist. It has steps for each system, and help if something goes wrong.</p>
       <NextStep props={props} step={6} />
     </div>
   )
