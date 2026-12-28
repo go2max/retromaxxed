@@ -3,6 +3,7 @@ import type { ToolResult } from '../core/tool-types'
 import type { CodeCheck } from '../core/cheats'
 import type { HashComparison } from '../core/os-image'
 import type { ReadyState } from '../core/bring-over'
+import type { PickedPicture, PictureChangePreview, ArtPictureOutcome } from '../core/picture-change'
 import type { FlashPlan } from '../core/flash'
 import type { FlashOutcome } from '../core/move-types'
 import type { EjectOutcome as MoveEjectOutcome } from '../core/types'
@@ -137,6 +138,14 @@ const api = {
   artImage: (id: string, gameId: string): Promise<ArtImage | null> => ipcRenderer.invoke('art:image', id, gameId),
   /** A gameplay picture from the Libretro list, looked up from the last check. Only fetched when asked. Null on any failure. */
   referenceImage: (id: string, gameId: string): Promise<ArtImage | null> => ipcRenderer.invoke('art:reference', id, gameId),
+  /** Chooses a picture file in a dialog. Null when cancelled. The window gets a token and sizes, never a path. */
+  pickArtPicture: (id: string, gameId: string): Promise<PickedPicture | null> => ipcRenderer.invoke('art:pick-picture', id, gameId),
+  /** What changing the game's picture would do, with the old and new pictures. */
+  artPicturePreview: (id: string, gameId: string, token: string): Promise<PictureChangePreview> =>
+    ipcRenderer.invoke('art:picture-preview', id, gameId, token),
+  /** Applies the previewed picture change. One Undo in History reverses it. */
+  artPictureApply: (id: string, gameId: string, version: string, token: string): Promise<ArtPictureOutcome> =>
+    ipcRenderer.invoke('art:picture-apply', id, gameId, version, token),
   /** Opens the gameplay picture's address in the person's browser. */
   openReference: (id: string, gameId: string): Promise<void> => ipcRenderer.invoke('art:open-reference', id, gameId),
   /** Progress for the artwork check. Returns a function that stops listening. */

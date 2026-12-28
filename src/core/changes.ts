@@ -668,7 +668,9 @@ function validateEdits(id: string, raw: unknown): EditStep[] | null {
   for (const item of raw) {
     if (!isObject(item)) return null
     const { path, copy, origSha, origBytes, newSha, newBytes, created } = item
-    if (!isSafeRelative(path) || isStudioPath(path) || !EDITABLE.test(path)) return null
+    // A picture is allowed only as a file this change created (no saved copy), so undo can only remove it.
+    const newPicture = created === true && copy === null && typeof path === 'string' && NEW_PICTURE.test(path)
+    if (!isSafeRelative(path) || isStudioPath(path) || !(EDITABLE.test(path) || newPicture)) return null
     if (seen.has(path.toLowerCase())) return null
     seen.add(path.toLowerCase())
     if (copy !== null && (typeof copy !== 'string' || copy !== prefix + path)) return null
@@ -1085,7 +1087,7 @@ function sha256Of(data: Buffer): string {
 
 async function runEdits(
   drive: Drive,
-  options: { label: string | null; title: string; edits: TextEdit[] },
+  options: { label: string | null; title: string; edits: TextEdit[]; pictures?: boolean },
   onProgress: OnProgress
 ): Promise<ApplyOutcome> {
   const failed = (reason: ChangeFailure): ApplyOutcome => ({ status: 'failed', reason })
@@ -1098,7 +1100,8 @@ async function runEdits(
   if (!Array.isArray(edits) || edits.length === 0 || edits.length > MAX_STEPS) return failed('other')
   const seen = new Set<string>()
   for (const e of edits) {
-    if (!isSafeRelative(e.path) || isStudioPath(e.path) || !EDITABLE.test(e.path) || isSaveFileName(baseName(e.path))) return failed('other')
+    const picture = options.pictures === true && e.expectSha === null && NEW_PICTURE.test(e.path)
+    if (!isSafeRelative(e.path) || isStudioPath(e.path) || !(EDITABLE.test(e.path) || picture) || isSaveFileName(baseName(e.path))) return failed('other')
     if (seen.has(e.path.toLowerCase())) return failed('other')
     seen.add(e.path.toLowerCase())
     if (e.expectSha !== null && !SHA256.test(e.expectSha)) return failed('other')
@@ -1207,6 +1210,27 @@ async function runEdits(
   }
   await removeCreated(root, created)
   return failed(failure)
+}
+
+/** The only picture kind applyPictureEdits writes, and only as a file that does not exist yet. */
+const NEW_PICTURE = /\.png$/i
+
+/**
+ * One change that writes a new PNG and points a gamelist.xml at it. Exactly two edits: the list (must already exist,
+ * checked by its hash) and one new .png (must not exist). The picture is never overwritten, and undo removes it again
+ * only while it is still exactly what was written, and puts the list back byte for byte.
+ */
+export async function applyPictureEdits(
+  drive: Drive,
+  options: { label: string | null; title: string; edits: TextEdit[] },
+  onProgress: OnProgress = () => {}
+): Promise<ApplyOutcome> {
+  const failed: ApplyOutcome = { status: 'failed', reason: 'other' }
+  if (!checkDrive(drive).ok || !Array.isArray(options.edits) || options.edits.length !== 2) return failed
+  const list = options.edits.filter((e) => /(^|\/)gamelist\.xml$/i.test(e.path) && e.expectSha !== null)
+  const picture = options.edits.filter((e) => NEW_PICTURE.test(e.path) && e.expectSha === null)
+  if (list.length !== 1 || picture.length !== 1) return failed
+  return exclusive(() => runEdits(drive, { ...options, pictures: true }, onProgress), failed)
 }
 
 /** Keeps the first original of a file under .rk3326-studio/originals, once. Never overwritten. */

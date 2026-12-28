@@ -1,9 +1,20 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, net, shell, type OpenDialogOptions, type WebContents } from 'electron'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, net, shell, type OpenDialogOptions, type WebContents } from 'electron'
+import { randomBytes } from 'node:crypto'
+import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { release, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checkBackup, createBackup, listBackups, planBackup } from '../core/backup'
 import { checkArtwork, openArtReader, type ArtReader } from '../core/artwork'
+import {
+  applyPictureChange,
+  checkSource,
+  fitWithin,
+  MAX_SOURCE_BYTES,
+  parsePictureRequest,
+  pictureSize,
+  previewPictureChange,
+  type PickedPicture
+} from '../core/picture-change'
 import { allConsoles } from '../core/consoles'
 import { checkCode, parseCheatsDetailed, readGameCheats } from '../core/cheats'
 import { hasCheatIndex } from '../core/cheat-index'
@@ -653,6 +664,77 @@ ipcMain.handle('art:open-reference', async (_event, id: unknown, gameId: unknown
   const reference = drive && referenceFor(drive.id, gameId)
   const url = reference && referenceAddress(reference.url)
   if (url) await shell.openExternal(url.href)
+})
+
+// Change one game's picture. The file is chosen in a dialog here; the window gets a token and sizes, never a path.
+// The new picture is resized here (nativeImage) and kept in memory until it is applied or dropped.
+const PICTURE_TOKENS = 4
+const pendingPictures = new Map<string, { driveId: string; png: Buffer }>()
+
+function keepPicture(driveId: string, png: Buffer): string {
+  const token = randomBytes(12).toString('hex')
+  pendingPictures.set(token, { driveId, png })
+  if (pendingPictures.size > PICTURE_TOKENS) pendingPictures.delete(pendingPictures.keys().next().value!)
+  return token
+}
+
+async function preparePicture(driveId: string, path: string): Promise<PickedPicture> {
+  const info = await stat(path).catch(() => null)
+  if (!info?.isFile()) return { problem: "That file couldn't be opened." }
+  if (info.size > MAX_SOURCE_BYTES) return { problem: 'This picture is too big to use.' }
+  const bytes = await readFile(path).catch(() => null)
+  if (!bytes) return { problem: "That file couldn't be opened." }
+  // Size and pixels are checked from the header first, so nothing huge is decoded.
+  const check = checkSource(bytes)
+  if (!check.ok) return { problem: check.reason }
+  const image = nativeImage.createFromBuffer(bytes)
+  if (image.isEmpty()) return { problem: "This picture couldn't be opened." }
+  const size = image.getSize()
+  const to = fitWithin(size.width, size.height)
+  const scaled = to.width === size.width && to.height === size.height ? image : image.resize({ width: to.width, height: to.height, quality: 'best' })
+  const png = scaled.toPNG()
+  if (pictureSize(png)?.type !== 'png') return { problem: 'This picture could not be prepared.' }
+  return { token: keepPicture(driveId, png), from: { width: size.width, height: size.height }, to }
+}
+
+ipcMain.handle('art:pick-picture', async (event, id: unknown, gameId: unknown) => {
+  if (typeof gameId !== 'string') return { problem: 'Choose a game first.' }
+  const drive = await findDrive(id)
+  if (!drive) return { problem: 'That card is not on the computer.' }
+  const owner = BrowserWindow.fromWebContents(event.sender)
+  const options: OpenDialogOptions = {
+    title: 'Choose a picture',
+    properties: ['openFile'],
+    filters: [
+      { name: 'Pictures', extensions: ['png', 'jpg', 'jpeg'] },
+      { name: 'All files', extensions: ['*'] }
+    ]
+  }
+  const picked = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options)
+  const path = picked.filePaths[0]
+  if (picked.canceled || !path) return null
+  return preparePicture(drive.id, path)
+})
+
+ipcMain.handle('art:picture-preview', async (_event, id: unknown, gameId: unknown, token: unknown) => {
+  const drive = await findDrive(id)
+  const pending = typeof token === 'string' ? pendingPictures.get(token) : undefined
+  if (!drive || !pending || pending.driveId !== drive.id) return { ok: false, reason: 'Choose a picture first.' }
+  const request = parsePictureRequest({ gameId }, false)
+  if (!request.ok) return { ok: false, reason: request.reason }
+  const result = await previewPictureChange(drive, request.value, pending.png)
+  if (!result.ok) return result
+  return { ...result, newImage: { type: 'image/png' as const, data: new Uint8Array(pending.png) } }
+})
+
+ipcMain.handle('art:picture-apply', async (_event, id: unknown, gameId: unknown, version: unknown, token: unknown) => {
+  const drive = await findDrive(id)
+  const pending = typeof token === 'string' ? pendingPictures.get(token) : undefined
+  if (!drive || !pending || pending.driveId !== drive.id) return { status: 'failed', reason: 'Choose a picture first.' }
+  const outcome = await applyPictureChange(drive, { gameId, version }, pending.png)
+  if (outcome.status === 'done' || outcome.status === 'partly') pendingPictures.delete(token as string)
+  if (outcome.status !== 'failed') forgetArt(drive.id, false)
+  return outcome
 })
 
 // Cheats. The window names a card and a game. Lists are worked out again here, and only https addresses in the Libretro folder are read.

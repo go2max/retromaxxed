@@ -212,7 +212,7 @@ function shownTitle(entry: Entry): string {
 
 // ---- Reading the list ----
 
-interface Child {
+export interface Child {
   name: string
   start: number
   end: number
@@ -222,11 +222,13 @@ interface Child {
   value: string
 }
 
-interface Entry {
+export interface Entry {
   path: string
   /** Which entry with this path this is, counting from 0. */
   occurrence: number
   children: Child[]
+  /** Where the closing </game> starts. */
+  closeStart: number
 }
 
 interface ParsedList {
@@ -264,7 +266,7 @@ export function readList(text: string): ParsedList | null {
     if (path) {
       const occurrence = counts.get(path) ?? 0
       counts.set(path, occurrence + 1)
-      entries.push({ path, occurrence, children })
+      entries.push({ path, occurrence, children, closeStart })
     }
     pos = closeEnd + 1
   }
@@ -365,11 +367,11 @@ function characterOf(code: number): string | null {
   return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : null
 }
 
-function escapeValue(value: string): string {
+export function escapeValue(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
-function normalisePath(value: string): string {
+export function normalisePath(value: string): string {
   let p = value.trim().replace(/\\/g, '/')
   while (p.startsWith('./')) p = p.slice(2)
   return p
@@ -402,7 +404,7 @@ function dateWithYear(current: string, year: string): string {
 
 // ---- Locating a console's list ----
 
-interface Located {
+export interface Located {
   dir: string
   listName: string
   listPath: string
@@ -410,7 +412,7 @@ interface Located {
 }
 
 /** The one games partition's console folder and its gamelist.xml, by name. Null when there isn't exactly one. */
-async function locate(drive: Drive, folder: string): Promise<Located | null> {
+export async function locate(drive: Drive, folder: string): Promise<Located | null> {
   if (!checkDrive(drive).ok) return null
   const partitions = gamesPartitions(drive)
   if (partitions.length !== 1) return null
@@ -433,7 +435,7 @@ async function childDirectory(root: string, folder: string): Promise<string | nu
   return hit ? hit.name : null
 }
 
-async function readListBytes(path: string): Promise<Buffer | null> {
+export async function readListBytes(path: string): Promise<Buffer | null> {
   try {
     const info = await stat(path)
     if (!info.isFile() || info.size > MAX_LIST_BYTES) return null
@@ -444,7 +446,7 @@ async function readListBytes(path: string): Promise<Buffer | null> {
 }
 
 /** The text as UTF-8, or null when the bytes aren't valid UTF-8 (so they could not be written back unchanged). */
-function strictText(bytes: Buffer): string | null {
+export function strictText(bytes: Buffer): string | null {
   try {
     return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
   } catch {

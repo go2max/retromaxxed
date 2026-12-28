@@ -4,6 +4,7 @@ import type { ArtEntry, ArtImage, ArtReport, ArtStatus, Game, Library } from '..
 import { ConsoleFilter, ConsoleHeading, LibraryNotes, plural, ROW_LIMIT } from './ListParts'
 import type { ArtFilter, ArtworkView } from './useArtwork'
 import type { GamesView } from './useGames'
+import { PictureChange } from './ArtPictureChange'
 
 const FILTERS: { id: ArtFilter; label: string }[] = [
   { id: 'needs', label: 'Needs a picture' },
@@ -181,12 +182,14 @@ function ArtRow({
   driveId,
   game,
   entry,
-  pictures
+  pictures,
+  onChanged
 }: {
   driveId: string
   game: Game
   entry: ArtEntry
   pictures: boolean
+  onChanged: (message: string) => void
 }) {
   const note = noteFor(entry)
   const reference = entry.reference
@@ -218,6 +221,7 @@ function ArtRow({
           <span className="muted small">No match in the list</span>
         )}
       </div>
+      <PictureChange driveId={driveId} game={game} onChanged={onChanged} />
     </li>
   )
 }
@@ -241,6 +245,11 @@ export function ArtworkTab({ driveId, view, art, library }: ArtworkTabProps) {
       <p className="muted art-intro">
         Finds games with no picture, or with the same stand-in picture as other games. Nothing on your card is changed.
       </p>
+      {art.notice && (
+        <p className="callout small art-notice" role="status">
+          {art.notice}
+        </p>
+      )}
       {check?.status === 'ready' ? (
         <ArtworkList driveId={driveId} view={view} art={art} library={library} report={check.report} />
       ) : check?.status === 'error' ? (
@@ -396,6 +405,7 @@ function ArtworkList({
                         game={game}
                         entry={entries.get(game.id)!}
                         pictures={pictures}
+                        onChanged={art.refresh}
                       />
                     ))}
                   </ul>
