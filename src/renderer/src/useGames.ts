@@ -3,7 +3,7 @@ import { REGIONS } from '../../core/duplicates'
 import type { Library } from '../../core/types'
 import type { Loaded } from './useBackup'
 
-export type GamesMode = 'all' | 'duplicates' | 'artwork'
+export type GamesMode = 'all' | 'duplicates' | 'problems' | 'artwork'
 
 const REGION_KEY = 'rk3326-studio.preferredRegion'
 const DEFAULT_REGION = 'USA'

@@ -5,15 +5,19 @@ import { join } from 'node:path'
 import { checkBackup, createBackup, listBackups, planBackup } from '../core/backup'
 import { checkArtwork, openArtReader, type ArtReader } from '../core/artwork'
 import { allConsoles } from '../core/consoles'
-import { checkCode, parseCheatsDetailed, readGameCheats, saveGameCheats } from '../core/cheats'
+import { checkCode, parseCheatsDetailed, readGameCheats } from '../core/cheats'
 import { hasCheatIndex } from '../core/cheat-index'
-import { applyPlan, listChanges, planArchive, undoChange } from '../core/changes'
+import { listChanges, planArchive } from '../core/changes'
 import { listDrives } from '../core/drives'
 import { ejectDrive } from '../core/eject'
 import { readLibrary } from '../core/library'
 import { logText, readLogFile, readLogs } from '../core/logs'
 import { reportText } from '../core/report-text'
 import { checkDrive } from '../core/safety'
+import { registerMoveHandlers } from './move'
+import { registerHandheld } from './handheld'
+import { applyAndRecord, saveCheatsAndRecord, undoAndRecord } from './record'
+import { addSampleHandheld } from './sample-handheld'
 import { makeSampleCard } from '../core/sample'
 import { scanCard, withGamesPartition } from '../core/scan'
 import { runSelfCheckIfRequested } from './self-check'
@@ -350,7 +354,10 @@ ipcMain.handle('cards:scan', async (_event, id: unknown): Promise<CardReport | n
 ipcMain.handle('cards:sample', async (): Promise<CardReport> => {
   sampleFolder ??= await mkdtemp(join(tmpdir(), 'rk3326-studio-sample-'))
   sampleBackupFolder ??= await mkdtemp(join(tmpdir(), 'rk3326-studio-backups-'))
-  sampleDrive ??= await makeSampleCard(sampleFolder)
+  if (!sampleDrive) {
+    sampleDrive = await makeSampleCard(sampleFolder)
+    await addSampleHandheld(join(sampleFolder, 'EASYROMS')).catch(() => {})
+  }
   return scanCard(sampleDrive, true)
 })
 
@@ -534,7 +541,7 @@ ipcMain.handle('changes:apply', async (event, id: unknown, planId: unknown): Pro
     if (!stored || stored.driveId !== drive.id || stored.plan.id !== planId) return { status: 'failed', reason: 'other' }
     // The stored plan is used up once an apply of it is attempted.
     storedPlan = null
-    return await applyPlan(drive, stored.plan, progress.send)
+    return await applyAndRecord(drive, vaultFor(drive), stored.plan, progress.send)
   } catch {
     return { status: 'failed', reason: 'other' }
   } finally {
@@ -560,7 +567,7 @@ ipcMain.handle('changes:undo', async (event, id: unknown, changeId: unknown): Pr
     const drive = await findDrive(id)
     if (!drive) return null
     touched = drive.id
-    return await undoChange(drive, changeId, progress.send)
+    return await undoAndRecord(drive, vaultFor(drive), changeId, progress.send)
   } catch {
     return { status: 'failed', reason: 'other' }
   } finally {
@@ -684,7 +691,7 @@ ipcMain.handle('cheats:save', async (_event, id: unknown, gameId: unknown, codes
     const drive = await findDrive(id)
     if (!drive) return { status: 'failed', reason: 'card-removed' }
     // saveGameCheats checks the codes itself; nothing here is trusted.
-    return await saveGameCheats(drive, gameId, codes as CheatCode[], version as string | null)
+    return await saveCheatsAndRecord(drive, vaultFor(drive), gameId, codes as CheatCode[], version as string | null)
   } catch {
     return { status: 'failed', reason: 'other' }
   } finally {
@@ -694,6 +701,38 @@ ipcMain.handle('cheats:save', async (_event, id: unknown, gameId: unknown, codes
 
 ipcMain.handle('links:project', () => shell.openExternal(SITE))
 ipcMain.handle('links:report-device', () => shell.openExternal(`${SITE}/issues/new?template=device-report.yml`))
+
+// Move to a new system. The flow's handlers share the busy flag above, so no copy, backup or write can overlap another.
+const move = registerMoveHandlers(
+  {
+    findCard: (id) => findRawDrive(id),
+    findBackupDrive: (id) => findDrive(id),
+    claimBusy: () => {
+      if (busy) return false
+      busy = true
+      return true
+    },
+    releaseBusy: () => {
+      busy = false
+    },
+    vaultFor: (drive) => vaultFor(drive)
+  },
+  join(import.meta.dirname, 'helper.js')
+)
+
+// Games that won't start, the handheld helper, Last Played, Play and the repair ledger. They share the busy flag above.
+registerHandheld({
+  findDrive: (id) => findDrive(id),
+  vaultFor: (drive) => vaultFor(drive),
+  claimBusy: () => {
+    if (busy) return false
+    busy = true
+    return true
+  },
+  releaseBusy: () => {
+    busy = false
+  }
+})
 
 function createWindow(): void {
   const window = new BrowserWindow({
@@ -716,7 +755,7 @@ function createWindow(): void {
     event.preventDefault()
     void dialog.showMessageBox(window, {
       type: 'info',
-      message: 'RK3326 Studio is still moving files. Wait for it to finish before closing.',
+      message: 'RK3326 Studio is still moving files or writing a card. Wait for it to finish before closing, so nothing is left half-done.',
       buttons: ['OK']
     })
   })
@@ -728,7 +767,18 @@ function createWindow(): void {
   else void window.loadFile(join(import.meta.dirname, '../renderer/index.html'))
 }
 
+// One window at a time. A second start brings the first one forward and exits.
+const gotLock = app.requestSingleInstanceLock()
+if (!gotLock) app.quit()
+app.on('second-instance', () => {
+  const window = BrowserWindow.getAllWindows()[0]
+  if (!window) return
+  if (window.isMinimized()) window.restore()
+  window.focus()
+})
+
 void app.whenReady().then(() => {
+  if (!gotLock) return
   if (runSelfCheckIfRequested()) return
   createWindow()
   app.on('activate', () => {
@@ -740,12 +790,15 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
 
+// Removes the sample's and practice's temporary folders once. The flag stops the second quit from waiting again.
+let cleanedUp = false
 app.on('will-quit', (event) => {
+  if (cleanedUp) return
+  cleanedUp = true
   const folders = [sampleFolder, sampleBackupFolder].filter((f): f is string => f !== null)
-  if (folders.length === 0) return
-  event.preventDefault()
   sampleFolder = null
   sampleBackupFolder = null
   sampleDrive = null
-  void Promise.allSettled(folders.map((f) => rm(f, { recursive: true, force: true }))).finally(() => app.quit())
+  event.preventDefault()
+  void Promise.allSettled([...folders.map((f) => rm(f, { recursive: true, force: true })), move.cleanup()]).finally(() => app.quit())
 })
