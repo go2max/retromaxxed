@@ -137,6 +137,10 @@ const setAside: ToolAction = async (context, args) => {
   setAsides.delete(planId)
   const { plan, offers } = entry
   const title = setAsideTitle(offers.length)
+  // Looked at again: the unpack may have been undone since the preview, and then the archive is the only copy left.
+  const root = gamesPartitions(context.drive)[0]?.mountPath
+  const problem = root ? await unpackedProblem(root, offers) : "The card's games folder couldn't be found."
+  if (problem !== null) return { status: 'failed', message: `${problem} Nothing was set aside.` }
   const outcome = await context.change(() => applyPlan(context.drive, plan))
   if (context.signal.aborted && outcome.status !== 'done') throw new Error('cancelled')
   const result = outcome.status === 'done' ? 'done' : outcome.status === 'interrupted' ? 'partly' : 'failed'

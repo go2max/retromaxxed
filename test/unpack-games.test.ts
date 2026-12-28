@@ -744,6 +744,17 @@ describe('setting the original archive aside', () => {
     expect(await snapshot()).toEqual(before)
   })
 
+  it('sets nothing aside when the unpack was undone after the preview', async () => {
+    await zipAt('psp/Game.zip', [{ name: 'Game.iso', data: payload(3000) }])
+    const ctx = contextFor(drive)
+    const { changeId } = await unpackOne(ctx)
+    const preview = (await tool.actions.previewSetAside!(ctx, { changeId })) as { planId: string }
+    expect((await undoChange(drive, changeId)).status).toBe('done')
+    const result = (await tool.actions.setAside!(ctx, { planId: preview.planId })) as { status: string }
+    expect(result.status).toBe('failed')
+    expect(existsSync(join(games, 'psp', 'Game.zip'))).toBe(true)
+  })
+
   it('still undoes the set-aside alone, and then the unpack, with the card as it was', async () => {
     await zipAt('psp/Game.zip', [{ name: 'Game.iso', data: payload(3000) }])
     const ctx = contextFor(drive)
