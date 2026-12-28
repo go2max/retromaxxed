@@ -6,6 +6,8 @@ export interface Partition {
   size: number | null
   /** Folder or drive letter where the computer has opened it, if it has. */
   mountPath: string | null
+  /** The computer's name for this partition, such as /dev/sdb1. Null when the computer doesn't say. */
+  device?: string | null
 }
 
 export interface Drive {
@@ -204,6 +206,8 @@ export interface ChangeRecord {
   files: number
   bytes: number
   state: 'done' | 'undone' | 'interrupted'
+  /** True when undo removes files this change added (rather than putting moved files back). */
+  removes?: boolean
 }
 
 /** Result of re-reading an earlier backup and comparing it with its own list. */

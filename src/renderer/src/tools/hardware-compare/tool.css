@@ -1,0 +1,39 @@
+/* Hardware file screen: hairlines, muted text, one accent. Long lists are windowed, so they stay quick. */
+.hc { display: grid; gap: 1.25rem; max-width: 880px; }
+.hc-slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; }
+.hc-slot { border-top: 1px solid var(--line); padding-top: 0.75rem; display: grid; gap: 0.5rem; align-content: start; min-width: 0; }
+.hc-slot h3 { margin: 0; }
+.hc-head { display: grid; gap: 0.25rem; min-width: 0; overflow-wrap: anywhere; }
+.hc-label { font-weight: 600; }
+.hc-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0; }
+.hc-picker { border-left: 2px solid var(--line); padding-left: 0.75rem; }
+.hc-picker .rows li { padding: 0.35rem 0; }
+.hc-section { border-top: 1px solid var(--line); padding-top: 0.75rem; display: grid; gap: 0.5rem; min-width: 0; }
+.hc-section h2 { margin: 0; }
+.hc-summary { border-collapse: collapse; width: 100%; font-size: 13px; }
+.hc-summary th, .hc-summary td { text-align: left; vertical-align: top; padding: 0.4rem 0.5rem 0.4rem 0; border-top: 1px solid var(--line); }
+.hc-summary thead th { border-top: 0; color: var(--muted); font-weight: 500; }
+.hc-summary tbody th { font-weight: 600; width: 22%; }
+.hc-lines { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.15rem; overflow-wrap: anywhere; }
+.hc-browser { display: grid; gap: 0.5rem; min-width: 0; }
+.hc-search { display: grid; gap: 0.25rem; }
+.hc-search input { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 0.35rem 0.5rem; }
+.hc-window { overflow: auto; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); position: relative; }
+.hc-window:focus-visible { outline-offset: -2px; }
+.hc-window-body { position: relative; width: 100%; }
+.hc-window-row { position: absolute; left: 0; right: 0; overflow: hidden; }
+.hc-path { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 24px; padding: 0 8px; }
+.hc-row {
+  display: flex; gap: 12px; align-items: center; width: 100%; height: 24px; padding: 0 8px 0 16px;
+  text-align: left; border: 0; border-radius: 0; white-space: nowrap; overflow: hidden;
+}
+.hc-row:hover { background: var(--hover); }
+.hc-row[aria-pressed="true"] { background: var(--hover); box-shadow: inset 2px 0 0 var(--accent); }
+.hc-name { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
+.hc-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.hc-detail { border-left: 2px solid var(--line); padding-left: 0.75rem; overflow-wrap: anywhere; max-height: 9em; overflow: auto; }
+.hc-detail p { margin: 0; }
+.hc-diff { display: grid; gap: 0; padding: 6px 8px; height: 60px; overflow: hidden; align-content: center; }
+.hc-diff .hc-path { line-height: 18px; padding: 0; }
+.hc-diff .hc-value { line-height: 18px; white-space: nowrap; color: var(--text); }
+.inline { display: inline-flex; gap: 0.25rem; align-items: center; }

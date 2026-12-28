@@ -372,17 +372,16 @@ describe('the helper: the image, cancel and the app going away', () => {
   it('an app that goes away (alive file stale) stops the helper; touched only where Clear-Disk ran (Windows)', async () => {
     const f = await fixture()
     const job = await makeJob(f)
-    const paths = jobPaths(join(job, '..'))
     const sys = system(HOST)
+    // The helper's clock jumps ahead only once the card is being prepared, so a slow computer can't trip it sooner.
+    let ahead = 0
     const runner: CommandRunner = async (file, args) => {
-      // Make the alive file look old, as if the app had exited, then let the helper notice.
-      const old = new Date(Date.now() - 60_000)
-      await writeFile(paths.alive, '0')
-      await utimes(paths.alive, old, old)
-      await new Promise((r) => setTimeout(r, 150))
+      // An app that has gone no longer touches its alive file. A minute of that passes, and the helper notices.
+      ahead = 60_000
+      await new Promise((r) => setTimeout(r, 300))
       return sys.runner(file, args, { timeout: 1 })
     }
-    const deps = helperDeps(f, { runner, listDrives: sys.listDrives, staleMs: 50, missedChecks: 3 })
+    const deps = helperDeps(f, { runner, listDrives: sys.listDrives, staleMs: 30_000, missedChecks: 3, now: () => Date.now() + ahead })
     expect(await runHelper([job], deps)).toBe(4)
     expect(await resultOf(job)).toMatchObject({ outcome: { reason: 'cancelled', cardTouched: IS_WIN } })
     expect(await hashFile(f.card)).toBe(IS_WIN ? await hashFile(f.card) : f.cardHash)

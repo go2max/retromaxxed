@@ -1,0 +1,4 @@
+/* Start-up files: space between the buttons, the verdict and each heading. */
+.start-up-check .row-actions { margin: 1rem 0 0.5rem; }
+.start-up-check .start-up-results { margin-top: 1.25rem; }
+.start-up-check .start-up-results h3 { margin-top: 1.75rem; }

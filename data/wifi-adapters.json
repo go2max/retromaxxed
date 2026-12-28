@@ -1,0 +1,1544 @@
+{
+  "format": 1,
+  "checked": "2026-12-27",
+  "sources": {
+    "darkosen-r36-modules": {
+      "kind": "system",
+      "system": "dArkOSen-R36 (R36S family)",
+      "firmware": "dArkOSen-R36 build from dArkOS RG351MP trixie 07262026, kernel 4.4.189",
+      "title": "dArkOSen-R36S build, Wi-Fi driver modules rtl8188eu/8188eu.ko and rtl8821cu/8821cu.ko (USB ID alias tables)",
+      "url": "https://github.com/djparentx/dArkOSen-R36S/tree/28f5427f7ae953ee6e813618705baf569fef0f27/lib/modules/4.4.189/kernel/drivers/net/wireless",
+      "date": "2026-11-14",
+      "claim": "The driver ships in the image and its ID table lists these IDs. The build does not say these adapters were tested."
+    },
+    "darkos-re-wiki": {
+      "kind": "system",
+      "system": "dArkOS-RE for R36S (southoz)",
+      "firmware": "dArkOS-RE image, version not stated on the wiki",
+      "title": "dArkOS-RE wiki, Home page: \"Full Wi-Fi support (rtl8192cu, rtl8821cu, rtl8812au, mt7601u)\"",
+      "url": "https://github.com/southoz/dArkOSRE-R36/wiki/Home",
+      "date": "2026-01-08",
+      "claim": "The wiki names these drivers as supported. It lists no USB IDs, and its version of a driver may know fewer adapters."
+    },
+    "rtl8192cu-linux-table": {
+      "kind": "driver",
+      "system": "Linux kernel driver table (rtl8192cu)",
+      "firmware": "Linux mainline, master branch, read 2026-12-27",
+      "title": "Linux mainline drivers/net/wireless/realtek/rtlwifi/rtl8192cu/sw.c, rtl8192c_usb_ids",
+      "url": "https://github.com/torvalds/linux/blob/master/drivers/net/wireless/realtek/rtlwifi/rtl8192cu/sw.c",
+      "date": "2026-12-27",
+      "claim": "The driver table lists these IDs for the rtl8192cu driver.",
+      "namedBy": "darkos-re-wiki"
+    },
+    "mt7601u-linux-table": {
+      "kind": "driver",
+      "system": "Linux kernel driver table (mt7601u)",
+      "firmware": "Linux mainline, master branch, read 2026-12-27",
+      "title": "Linux mainline drivers/net/wireless/mediatek/mt7601u/usb.c, mt7601u_device_table",
+      "url": "https://github.com/torvalds/linux/blob/master/drivers/net/wireless/mediatek/mt7601u/usb.c",
+      "date": "2026-12-27",
+      "claim": "The driver table lists these IDs for the mt7601u driver.",
+      "namedBy": "darkos-re-wiki"
+    },
+    "rtl8812au-table": {
+      "kind": "driver",
+      "system": "Out-of-tree driver table (rtl8812au)",
+      "firmware": "aircrack-ng/rtl8812au, master branch, read 2026-12-27",
+      "title": "aircrack-ng/rtl8812au os_dep/linux/usb_intf.c, rtw_usb_id_tbl (8812A, 8821A and 8814A entries built by default)",
+      "url": "https://github.com/aircrack-ng/rtl8812au/blob/master/os_dep/linux/usb_intf.c",
+      "date": "2026-12-27",
+      "claim": "The driver table lists these IDs. Entries behind CONFIG_RTL8188E are left out, because the default build does not enable that chip.",
+      "namedBy": "darkos-re-wiki"
+    }
+  },
+  "adapters": [
+    {
+      "id": "0409:0408",
+      "name": "NEC -",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "0411:0242",
+      "name": "ELECOM - WDC-433DU2H",
+      "chipset": "RTL8821",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "0411:025d",
+      "name": "Buffalo - WI-U3-866D",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "0411:029b",
+      "name": "Buffalo - WI-U2-433DHP",
+      "chipset": "RTL8821",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "04bb:0952",
+      "name": "I-O DATA - Edimax",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "04bb:0953",
+      "name": "I-O DATA - Edimax",
+      "chipset": "RTL8821",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "04f2:aff7",
+      "name": "Xavi",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "04f2:aff8",
+      "name": "Xavi",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "04f2:aff9",
+      "name": "Xavi",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "04f2:affa",
+      "name": "Xavi",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "04f2:affb",
+      "name": "Xavi",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "04f2:affc",
+      "name": "Xavi",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "050d:1004",
+      "name": "Belcom-SurfN300",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "050d:1102",
+      "name": "Belkin - Edimax",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "050d:1106",
+      "name": "Belkin - sercomm",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "050d:1109",
+      "name": "Belkin F9L1109 - SerComm",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "050d:11f2",
+      "name": "Belkin - ISY",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "050d:2102",
+      "name": "Belcom-Sercomm",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "050d:2103",
+      "name": "Belcom-Edimax",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "056e:4007",
+      "name": "Elecom - WDC-433DU2HBK",
+      "chipset": "RTL8821",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "056e:4008",
+      "name": "",
+      "chipset": "RTL8188E",
+      "driver": "8188eu",
+      "source": "darkosen-r36-modules",
+      "result": "listed"
+    },
+    {
+      "id": "056e:400b",
+      "name": "ELECOM - ELECOM",
+      "chipset": "RTL8814A",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "056e:400d",
+      "name": "ELECOM - ELECOM",
+      "chipset": "RTL8814A",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "056e:400e",
+      "name": "ELECOM -  ELECOM",
+      "chipset": "RTL8821",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "056e:400f",
+      "name": "ELECOM -  ELECOM",
+      "chipset": "RTL8821",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "056e:4010",
+      "name": "ELECOM -  ELECOM",
+      "chipset": "RTL8821",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "0586:341f",
+      "name": "Zyxel -Abocom",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0586:3426",
+      "name": "ZyXEL -",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "06f8:e033",
+      "name": "Hercules - Edimax",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0789:016e",
+      "name": "Logitec - Edimax",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "07aa:0056",
+      "name": "ATKK-Gemtek",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "07b8:8178",
+      "name": "Funai -Abocom",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "07b8:8179",
+      "name": "",
+      "chipset": "RTL8188E",
+      "driver": "8188eu",
+      "source": "darkosen-r36-modules",
+      "result": "listed"
+    },
+    {
+      "id": "07b8:8189",
+      "name": "Funai - Abocom",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "07b8:8812",
+      "name": "Abocom - Abocom",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "0846:9021",
+      "name": "Netgear-Sercomm",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0846:9041",
+      "name": "NetGear WNA1000M",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0846:9042",
+      "name": "On Netwrks N150MA",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0846:9043",
+      "name": "NG WNA1000Mv2",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0846:9051",
+      "name": "Netgear A6200 v2",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "0846:9052",
+      "name": "Netgear - A6100",
+      "chipset": "RTL8821",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "0846:9054",
+      "name": "Netgear A7000",
+      "chipset": "RTL8814A",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "0846:f001",
+      "name": "On Netwrks N300MA",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0b05:17ab",
+      "name": "ASUS-Edimax",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0b05:17ba",
+      "name": "ASUS-Edimax",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0b05:17d2",
+      "name": "ASUS - Edimax",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "0b05:17d3",
+      "name": "",
+      "chipset": "MT7601U",
+      "driver": "mt7601u",
+      "source": "mt7601u-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0b05:1817",
+      "name": "ASUS - ASUSTeK",
+      "chipset": "RTL8814A",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "0b05:1852",
+      "name": "ASUS - ASUSTeK",
+      "chipset": "RTL8814A",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "0b05:1853",
+      "name": "ASUS - ASUSTeK",
+      "chipset": "RTL8814A",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "0b05:18f0",
+      "name": "",
+      "chipset": "RTL8188E",
+      "driver": "8188eu",
+      "source": "darkosen-r36-modules",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:0179",
+      "name": "",
+      "chipset": "RTL8188E",
+      "driver": "8188eu",
+      "source": "darkosen-r36-modules",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:018a",
+      "name": "",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:0811",
+      "name": "",
+      "chipset": "RTL8821",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:0820",
+      "name": "8821AU",
+      "chipset": "RTL8821",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:0821",
+      "name": "",
+      "chipset": "RTL8821",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:0823",
+      "name": "8821AU",
+      "chipset": "RTL8821",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:317f",
+      "name": "",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:5088",
+      "name": "Thinkware-CC&C",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:8170",
+      "name": "",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:8176",
+      "name": "",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:8177",
+      "name": "",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:8178",
+      "name": "",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:8179",
+      "name": "",
+      "chipset": "RTL8188E",
+      "driver": "8188eu",
+      "source": "darkosen-r36-modules",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:817a",
+      "name": "",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:817b",
+      "name": "",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:817c",
+      "name": "",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:817d",
+      "name": "",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:817e",
+      "name": "",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:817f",
+      "name": "",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:8186",
+      "name": "Realtek 92CE-VAU",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:818a",
+      "name": "",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:8191",
+      "name": "",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:819a",
+      "name": "",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:8754",
+      "name": "",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:8811",
+      "name": "",
+      "chipset": "RTL8821C",
+      "driver": "8821cu",
+      "source": "darkosen-r36-modules",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:8812",
+      "name": "",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:8813",
+      "name": "",
+      "chipset": "RTL8814A",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:881a",
+      "name": "",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:881b",
+      "name": "",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:881c",
+      "name": "",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:8822",
+      "name": "",
+      "chipset": "RTL8821",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:a811",
+      "name": "",
+      "chipset": "RTL8821",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:b820",
+      "name": "",
+      "chipset": "RTL8821C",
+      "driver": "8821cu",
+      "source": "darkosen-r36-modules",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:b82b",
+      "name": "",
+      "chipset": "RTL8821C",
+      "driver": "8821cu",
+      "source": "darkosen-r36-modules",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:c811",
+      "name": "",
+      "chipset": "RTL8821C",
+      "driver": "8821cu",
+      "source": "darkosen-r36-modules",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:c820",
+      "name": "",
+      "chipset": "RTL8821C",
+      "driver": "8821cu",
+      "source": "darkosen-r36-modules",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:c821",
+      "name": "",
+      "chipset": "RTL8821C",
+      "driver": "8821cu",
+      "source": "darkosen-r36-modules",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:c82a",
+      "name": "",
+      "chipset": "RTL8821C",
+      "driver": "8821cu",
+      "source": "darkosen-r36-modules",
+      "result": "listed"
+    },
+    {
+      "id": "0bda:c82b",
+      "name": "",
+      "chipset": "RTL8821C",
+      "driver": "8821cu",
+      "source": "darkosen-r36-modules",
+      "result": "listed"
+    },
+    {
+      "id": "0df6:0052",
+      "name": "Sitecom - Edimax",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0df6:005c",
+      "name": "Sitecom - Edimax",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0df6:0061",
+      "name": "Sitecom-Edimax",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0df6:0070",
+      "name": "Sitecom - 150N",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0df6:0074",
+      "name": "Sitecom - Edimax",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "0df6:0076",
+      "name": "",
+      "chipset": "RTL8188E",
+      "driver": "8188eu",
+      "source": "darkosen-r36-modules",
+      "result": "listed"
+    },
+    {
+      "id": "0df6:0077",
+      "name": "Sitecom-WLA2100V2",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0e66:0019",
+      "name": "Hawking-Edimax",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0e66:0022",
+      "name": "HAWKING - Edimax",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "0e66:0023",
+      "name": "HAWKING - Edimax",
+      "chipset": "RTL8821",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "0e66:0026",
+      "name": "Hawking Technologies - HW17ACU",
+      "chipset": "RTL8814A",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "0e8d:760a",
+      "name": "",
+      "chipset": "MT7601U",
+      "driver": "mt7601u",
+      "source": "mt7601u-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0e8d:760b",
+      "name": "",
+      "chipset": "MT7601U",
+      "driver": "mt7601u",
+      "source": "mt7601u-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "0eb0:9071",
+      "name": "NO Brand - Etop",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "103c:1629",
+      "name": "",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "1058:0632",
+      "name": "WD - Cybertan",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "13b1:003f",
+      "name": "Linksys - WUSB6300",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "13d3:3357",
+      "name": "AzureWave",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "13d3:3358",
+      "name": "Azwave 8188CE-VAU",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "13d3:3359",
+      "name": "",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "13d3:3431",
+      "name": "",
+      "chipset": "MT7601U",
+      "driver": "mt7601u",
+      "source": "mt7601u-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "13d3:3434",
+      "name": "",
+      "chipset": "MT7601U",
+      "driver": "mt7601u",
+      "source": "mt7601u-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "148f:7601",
+      "name": "",
+      "chipset": "MT7601U",
+      "driver": "mt7601u",
+      "source": "mt7601u-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "148f:760a",
+      "name": "",
+      "chipset": "MT7601U",
+      "driver": "mt7601u",
+      "source": "mt7601u-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "148f:760b",
+      "name": "",
+      "chipset": "MT7601U",
+      "driver": "mt7601u",
+      "source": "mt7601u-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "148f:760c",
+      "name": "",
+      "chipset": "MT7601U",
+      "driver": "mt7601u",
+      "source": "mt7601u-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "148f:760d",
+      "name": "",
+      "chipset": "MT7601U",
+      "driver": "mt7601u",
+      "source": "mt7601u-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "148f:9097",
+      "name": "Amped Wireless ACA1",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "1740:0100",
+      "name": "EnGenius - EnGenius",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "2001:3307",
+      "name": "D-Link-Cameo",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "2001:3308",
+      "name": "D-Link - Alpha",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "2001:3309",
+      "name": "D-Link-Alpha",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "2001:330a",
+      "name": "D-Link-Alpha",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "2001:330d",
+      "name": "D-Link DWA-131",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "2001:330e",
+      "name": "D-Link - ALPHA",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "2001:330f",
+      "name": "",
+      "chipset": "RTL8188E",
+      "driver": "8188eu",
+      "source": "darkosen-r36-modules",
+      "result": "listed"
+    },
+    {
+      "id": "2001:3310",
+      "name": "",
+      "chipset": "RTL8188E",
+      "driver": "8188eu",
+      "source": "darkosen-r36-modules",
+      "result": "listed"
+    },
+    {
+      "id": "2001:3311",
+      "name": "",
+      "chipset": "RTL8188E",
+      "driver": "8188eu",
+      "source": "darkosen-r36-modules",
+      "result": "listed"
+    },
+    {
+      "id": "2001:3313",
+      "name": "D-Link - ALPHA",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "2001:3314",
+      "name": "D-Link - Cameo",
+      "chipset": "RTL8821",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "2001:3315",
+      "name": "D-Link - Cameo",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "2001:3316",
+      "name": "D-Link - Cameo",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "2001:3318",
+      "name": "D-Link - Cameo",
+      "chipset": "RTL8821",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "2001:331a",
+      "name": "D-Link - D-Link",
+      "chipset": "RTL8814A",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "2001:331b",
+      "name": "",
+      "chipset": "RTL8188E",
+      "driver": "8188eu",
+      "source": "darkosen-r36-modules",
+      "result": "listed"
+    },
+    {
+      "id": "2001:331d",
+      "name": "",
+      "chipset": "RTL8821C",
+      "driver": "8821cu",
+      "source": "darkosen-r36-modules",
+      "result": "listed"
+    },
+    {
+      "id": "2001:3d04",
+      "name": "",
+      "chipset": "MT7601U",
+      "driver": "mt7601u",
+      "source": "mt7601u-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "2019:1201",
+      "name": "Planex-Vencer",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "2019:4902",
+      "name": "Planex - Etop",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "2019:ab2a",
+      "name": "Planex - Abocom",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "2019:ab2b",
+      "name": "Planex -Abocom",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "2019:ab2e",
+      "name": "",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "2019:ab30",
+      "name": "Planex - Abocom",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "2019:ab32",
+      "name": "Planex - GW-450S",
+      "chipset": "RTL8821",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "2019:ed17",
+      "name": "PCI - Edimax",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "20f4:624d",
+      "name": "TRENDNet",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "20f4:648b",
+      "name": "TRENDnet - Cameo",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "20f4:805b",
+      "name": "TRENDnet -",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "20f4:809a",
+      "name": "TRENDnet - TRENDnet",
+      "chipset": "RTL8814A",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "20f4:809b",
+      "name": "TRENDnet TEW-809UB",
+      "chipset": "RTL8814A",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "2357:0100",
+      "name": "TP-Link WN8200ND",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "2357:0101",
+      "name": "TP-Link - Archer T4U AC1200",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "2357:0103",
+      "name": "TP-Link - T4UH",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "2357:0106",
+      "name": "TP-LINK Archer T9UH",
+      "chipset": "RTL8814A",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "2357:010c",
+      "name": "",
+      "chipset": "RTL8188E",
+      "driver": "8188eu",
+      "source": "darkosen-r36-modules",
+      "result": "listed"
+    },
+    {
+      "id": "2357:010d",
+      "name": "TP-Link - Archer T4U AC1300",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "2357:010e",
+      "name": "TP-Link - Archer T4UH AC1300",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "2357:010f",
+      "name": "TP-Link - T4UHP",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "2357:0111",
+      "name": "",
+      "chipset": "RTL8188E",
+      "driver": "8188eu",
+      "source": "darkosen-r36-modules",
+      "result": "listed"
+    },
+    {
+      "id": "2357:011e",
+      "name": "TP Link - T2U Nano",
+      "chipset": "RTL8821",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "2357:011f",
+      "name": "TP-Link - Archer AC600 T2U Nano",
+      "chipset": "RTL8821",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "2357:0120",
+      "name": "TP Link - T2U Plus",
+      "chipset": "RTL8821",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "2357:0122",
+      "name": "TP-Link - T4UHP (other)",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "2604:0012",
+      "name": "Tenda U12",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "2717:4106",
+      "name": "",
+      "chipset": "MT7601U",
+      "driver": "mt7601u",
+      "source": "mt7601u-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "2955:0001",
+      "name": "",
+      "chipset": "MT7601U",
+      "driver": "mt7601u",
+      "source": "mt7601u-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "2955:1001",
+      "name": "",
+      "chipset": "MT7601U",
+      "driver": "mt7601u",
+      "source": "mt7601u-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "2955:1003",
+      "name": "",
+      "chipset": "MT7601U",
+      "driver": "mt7601u",
+      "source": "mt7601u-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "2a5f:1000",
+      "name": "",
+      "chipset": "MT7601U",
+      "driver": "mt7601u",
+      "source": "mt7601u-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "2c4e:0102",
+      "name": "",
+      "chipset": "RTL8188E",
+      "driver": "8188eu",
+      "source": "darkosen-r36-modules",
+      "result": "listed"
+    },
+    {
+      "id": "3823:6249",
+      "name": "Obihai - OBiWiFi",
+      "chipset": "RTL8821",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "4855:0090",
+      "name": "Feixun",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "4855:0091",
+      "name": "NetweeN-Feixun",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "4856:0091",
+      "name": "NetweeN - Feixun",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "7392:7710",
+      "name": "",
+      "chipset": "MT7601U",
+      "driver": "mt7601u",
+      "source": "mt7601u-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "7392:7811",
+      "name": "Edimax - Edimax",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "7392:7822",
+      "name": "Edimax -Edimax",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    },
+    {
+      "id": "7392:a811",
+      "name": "Edimax - Edimax",
+      "chipset": "RTL8821",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "7392:a812",
+      "name": "Edimax - EW-7811UTC",
+      "chipset": "RTL8821",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "7392:a813",
+      "name": "Edimax - EW-7811UAC",
+      "chipset": "RTL8821",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "7392:a822",
+      "name": "Edimax - Edimax",
+      "chipset": "RTL8812",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "7392:a833",
+      "name": "Edimax - AC1750",
+      "chipset": "RTL8814A",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "7392:a834",
+      "name": "Edimax - Edimax",
+      "chipset": "RTL8814A",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "7392:b611",
+      "name": "Edimax - EW-7811UCB",
+      "chipset": "RTL8821",
+      "driver": "rtl8812au",
+      "source": "rtl8812au-table",
+      "result": "listed"
+    },
+    {
+      "id": "7392:b811",
+      "name": "",
+      "chipset": "RTL8188E",
+      "driver": "8188eu",
+      "source": "darkosen-r36-modules",
+      "result": "listed"
+    },
+    {
+      "id": "9846:9041",
+      "name": "Netgear Cameo",
+      "chipset": "RTL8192CU family",
+      "driver": "rtl8192cu",
+      "source": "rtl8192cu-linux-table",
+      "result": "listed"
+    }
+  ]
+}

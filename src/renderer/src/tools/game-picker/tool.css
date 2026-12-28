@@ -1,0 +1,18 @@
+/* Pocket Library Builder: a few choices, then the set. Hairlines and muted text, as elsewhere. */
+.picker { display: grid; gap: 1rem; max-width: 46rem; min-width: 0; }
+.picker-choices { display: flex; align-items: flex-end; gap: 0.75rem; flex-wrap: wrap; }
+.picker-size { width: 9rem; }
+.picker-summary p { margin: 0.25rem 0; }
+.picker-problem { color: var(--muted); border-left: 2px solid var(--line); padding-left: 0.5rem; }
+.picker-rows li { align-items: flex-start; }
+.picker-check { flex: 1 1 auto; min-width: 0; }
+.picker-copy { display: grid; gap: 0.5rem; justify-items: start; }
+.picker-progress { display: flex; gap: 0.75rem; align-items: center; }
+.picker-result p { margin: 0.25rem 0; }
+.picker-notes { padding-left: 1.1rem; margin: 0; }
+.picker-more { border-top: 1px solid var(--line); padding-top: 0.75rem; }
+.picker-more-body { display: grid; gap: 0.75rem; margin-top: 0.75rem; min-width: 0; }
+.picker-more-body h3 { margin: 0.5rem 0 0; font-size: 14px; }
+.picker-consoles { border: 1px solid var(--line); border-radius: 6px; padding: 0.5rem 0.75rem; display: grid; gap: 0.25rem; }
+.picker-consoles legend { color: var(--muted); font-size: 12px; padding: 0 0.25rem; }
+.picker-list { display: grid; gap: 0.5rem; min-width: 0; }
