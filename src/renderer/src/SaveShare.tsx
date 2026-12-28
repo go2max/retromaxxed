@@ -368,7 +368,7 @@ function OpenedPanel({ share, panel }: { share: ShareState; panel: Extract<Panel
         </label>
       )}
       <p className="share-buttons">
-        <button disabled={!canPut || share.busy || (view.card.state === 'present' && view.card.checksum === 'different' && !panel.accept)} onClick={() => void share.putOnCard()}>
+        <button className="primary" disabled={!canPut || share.busy || (view.card.state === 'present' && view.card.checksum === 'different' && !panel.accept)} onClick={() => void share.putOnCard()}>
           Put on card…
         </button>{' '}
         <button className="outline" onClick={share.close}>
