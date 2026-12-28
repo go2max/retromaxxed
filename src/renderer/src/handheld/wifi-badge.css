@@ -1,0 +1,12 @@
+/* Wi-Fi check: a small shape, a word and a line or two. Hairlines and plain text, in both themes. */
+.wifi-badge { display: grid; gap: 0.25rem; margin-block: 0.75rem; }
+.wifi-line { display: flex; align-items: center; gap: 0.5rem; margin: 0; }
+.wifi-mark { display: inline-block; width: 0.8rem; height: 0.8rem; flex: none; box-sizing: border-box; }
+.wifi-mark[data-shape='dot'] { border-radius: 50%; background: currentColor; }
+.wifi-mark[data-shape='square'] { background: currentColor; }
+.wifi-mark[data-shape='ring'] { border-radius: 50%; border: 1px dashed currentColor; }
+.wifi-mark[data-shape='hollow'] { border-radius: 50%; border: 1px solid currentColor; }
+.wifi-mark[data-tone='good'] { color: var(--accent); }
+.wifi-mark[data-tone='bad'] { color: var(--red); }
+.wifi-mark[data-tone='neutral'] { color: var(--muted); }
+.wifi-badge .small { margin: 0; overflow-wrap: anywhere; }
