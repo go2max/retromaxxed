@@ -240,7 +240,7 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
           )}
 
           {stage === 'listed' && items.length > 0 && (
-            <p className="inline-actions">
+            <p className="inline-actions shot-actions">
               <button type="button" className="outline" disabled={chosen.size === 0} onClick={copy}>
                 Copy {fileCount(chosen.size)} to computer
               </button>
