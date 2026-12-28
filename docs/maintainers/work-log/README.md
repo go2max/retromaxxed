@@ -47,6 +47,7 @@ For symptom-first help, see [`../troubleshooting.md`](../troubleshooting.md).
 | 151 | Game Compatibility Guide | #205 | [151-game-compatibility-guide.md](151-game-compatibility-guide.md) | Shows per-game results from a guide that ships empty. |
 | 160 | Look inside hardware files | #184 | [160-hardware-file-compare.md](160-hardware-file-compare.md) | Reads device tree files and compares two, read-only. |
 | 210 | Check PortMaster | #211 | [210-portmaster-check.md](210-portmaster-check.md) | Read-only report on PortMaster copies and launchers. |
+| 210 | Add port zips to PortMaster | (draft, see PR) | [210-portmaster-install.md](210-portmaster-install.md) | Copies port zips into autoinstall, checks checksums, sets aside Mac `._` leftovers next to them. |
 | 212 | Games on a second card | #217 | [212-games-second-card.md](212-games-second-card.md) | Lets step 7 of move-to-new-system copy games to a games-only card. |
 | 213 | Handheld app with two cards | #214 | [213-handheld-two-cards.md](213-handheld-two-cards.md) | Handheld and desktop read games from a second card. |
 
