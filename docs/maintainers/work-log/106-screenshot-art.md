@@ -1,36 +1,31 @@
-# 106: Use a screenshot as a game's picture
+# 106 Screenshot to box art (finish)
 
-**What it does.** In the screenshot gallery, open one screenshot and press "Use as this game's picture…". The game
-is chosen for you when the screenshot's name matches exactly one game in its console. Otherwise the person picks it.
-Search narrows the list. Pick "Whole picture" or "Fill the box (crop to the middle)", then "Show the change" shows the
-old and new pictures side by side. "Save change" uses the same change as "Change picture" (#105), so History can undo it.
+## What it does
+Makes a screenshot the picture of a game in its console's gamelist.xml. This note covers the last gaps:
+- A game with no entry in the list now gets a minimal one (path, name, picture). It used to be refused.
+- A console with no gamelist.xml yet gets a new, valid list with that one entry.
+- Names with `&` or `<` are written escaped and read back as the same name.
+- A damaged list is still refused and left exactly as it was.
+- A write that fails part way puts the picture back and leaves the old artwork in place.
 
-**Files.**
-- `src/core/screenshot-art.ts`: the two modes, the crop and size rules, and the checks on the window's numbers.
-- `src/main/tools/screenshots.ts`: `shotForArt`, which turns a screenshot number from the last scan into its card entry.
-- `src/main/index.ts`: `art:shot-picture`, which reads the screenshot, checks it, cuts and resizes it, and keeps the PNG
-  in the same token store as a picture from the computer. Preview and apply are the existing handlers.
-- `src/preload/index.ts`: `shotPicture`.
-- `src/renderer/src/tools/screenshots/UseAsPicture.tsx`: the panel. `tool.tsx` shows it under an open screenshot.
-- `test/screenshot-art.test.ts`: geometry, input checks, and the change itself with a screenshot as the source.
+## Files
+- `src/core/picture-change.ts`: planning now handles "no entry" and "no list". New `addEntry`, `NO_LIST_VERSION`.
+  A game with no entry must be a real file on the card; existing entries are not checked this way.
+- `src/core/edit-details.ts`: new `locateConsoleFolder`, which finds the console folder even with no list.
+- `src/core/changes.ts`: new `applyPictureNewList`. Same as `applyPictureEdits`, but the list must not exist yet.
+  Undo removes the new list and picture only while they still match what was written.
+- `test/screenshot-art.test.ts`: new cases for each point above. The write-failure test mocks `rename` for gamelist.xml.
 
-**Decisions.**
-- Only the screenshot is read. The card is never written by the screenshot step. The save is picture-change's one
-  writer, so there is still one gamelist editor and one undo.
-- "Fill the box" cuts a square from the middle. The box shape is not known here, so the square is a guess. Change
-  `artGeometry` if the themes you use want another shape.
-- Sizes follow picture-change: the longest side is at most 1024 px, and a file must be a real PNG or JPEG under its limits.
-- Match: a game counts only when there is exactly one game in the same console whose file name (without its last
-  extension) equals the screenshot's game name. Two matches means no preselection.
+## Decisions
+- A new list file is a separate function, so `applyPictureEdits` keeps its check that the list already exists.
+- A list that appears between preview and apply is refused as "changed", using a fixed version for "no list".
+- The new entry's title is the file name without its extension.
 
-**Not done or not tested.**
-- Two games partitions: picture-change refuses when the card has more than one, so the save fails there with its
-  reason. The screenshot itself can be read from either partition.
-- A game with no gamelist.xml entry is refused with picture-change's reason. It does not get a new entry.
-- The new picture is not decoded in the tests (they use headers only). The crop and resize run in the app and were
-  checked by eye with one preview, not by the test suite.
-- Not tested on Windows; no path is built with `join` for a card path in the new code.
+## Not done or not tested
+- No screen change, so no screenshot was taken.
+- Not tested on Windows or macOS in this run. The write-failure test simulates a full card; a real full card was not tried.
+- Not checked on a handheld: the menu showing the new picture after a restart is on the device checklist (#305).
 
-**If this breaks, look at.** The "Use as this game's picture…" panel in `UseAsPicture.tsx`; the `art:shot-picture`
-handler in `src/main/index.ts` (the sizes and the token); `artGeometry` for the crop; and the change itself in
-`src/core/picture-change.ts`, which is unchanged.
+## If this breaks, look at
+`plan` in `src/core/picture-change.ts` (the "no entry" and "no list" branches), then `applyPictureNewList`
+in `src/core/changes.ts`. The undo for a created file is in `undoEdit` in the same file.
