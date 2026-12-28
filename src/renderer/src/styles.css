@@ -571,6 +571,8 @@ select {
 .logs-buttons button, .logs-filters button { white-space: nowrap; }
 .logs-h { font-size: 14px; font-weight: 600; margin-bottom: 0.25rem; }
 .logs-found { display: grid; gap: 0.5rem; min-width: 0; }
+.logs-guide { display: grid; gap: 0.5rem; max-width: 60ch; }
+.logs-steps { margin: 0; padding-left: 1.25rem; }
 .logs-found > p:first-child { font-weight: 500; }
 
 /* Findings: one hairline block each, the same as the rows elsewhere */
