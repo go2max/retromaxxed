@@ -17,6 +17,7 @@ import {
   renameCard,
   middleWrite,
   splitLatest,
+  warningForLine,
   warningsFor,
   type CardFile,
   type HealthLine,
@@ -189,7 +190,7 @@ async function statusOf(context: ToolContext) {
   }
   const loaded = await loadCard(healthStore(), key, localDate())
   const groups = loaded.pending?.groups ?? []
-  const heldErrors = groups.flatMap((g) => g.lines.filter((l) => l.error).map((l) => ({ kind: 'error' as const, text: `A read or verify error was recorded on ${l.date}: ${l.summary} Copy your saves off this card now, while it still reads.` })))
+  const heldErrors = groups.flatMap((g) => g.lines.map(warningForLine).filter((w) => w !== null))
   const setAsideNote =
     loaded.setAside.length > 0 ? `A history file could not be read. It was set aside as ${loaded.setAside.join(', ')} and a new history was started. The card was not touched.` : null
   if (loaded.status === 'unreadable') {

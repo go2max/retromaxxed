@@ -440,3 +440,25 @@ describe('the real-size test: only read and data errors warn', () => {
     expect(capacityOutcome('read-errors').error).toBe(true)
   })
 })
+
+describe('a card that holds less than it reports', () => {
+  const sizeLine = (kind: 'pass' | 'cut-off' | 'wrap', date: string): NewLine => ({
+    date,
+    kind: 'capacity',
+    ...capacityOutcome(kind),
+    reader: null,
+    writeMBps: null,
+    readMBps: null
+  })
+
+  it.each(['cut-off', 'wrap'] as const)('warns at once after %s, and says saves can be lost', (kind) => {
+    const file = appendLine(newCardFile('0123456789ab', 1, 'A'), sizeLine(kind, '2026-12-01'))
+    expect(warningsFor(file)).toEqual([expect.objectContaining({ kind: 'small', text: expect.stringMatching(/holds less than it reports.*saves included/) })])
+  })
+
+  it('goes by the latest real-size test', () => {
+    let file = appendLine(newCardFile('0123456789ab', 1, 'A'), sizeLine('wrap', '2026-12-01'))
+    file = appendLine(file, sizeLine('pass', '2026-12-02'))
+    expect(warningsFor(file)).toEqual([])
+  })
+})

@@ -21,7 +21,7 @@ interface Card {
   label: string | null
   names: string[]
   middleWriteMBps: number | null
-  warnings: { kind: 'error' | 'slow'; text: string }[]
+  warnings: { kind: 'error' | 'slow' | 'small'; text: string }[]
   rows: Row[]
 }
 interface Choice {
@@ -42,7 +42,7 @@ interface View {
   message: string | null
   cards: Card[]
   question: Question | null
-  heldWarnings: { kind: 'error'; text: string }[]
+  heldWarnings: { kind: 'error' | 'slow' | 'small'; text: string }[]
   setAside: string[]
 }
 
@@ -130,7 +130,8 @@ function CardBlock({ card, run, busy, onChanged }: { card: Card; run: ToolScreen
   const [confirming, setConfirming] = useState(false)
   const [note, setNote] = useState<string | null>(null)
   const title = card.label ?? `Card ${card.slot}`
-  const errors = card.warnings.filter((w) => w.kind === 'error')
+  // Both mean "copy your saves off now", so both get the Backup button.
+  const errors = card.warnings.filter((w) => w.kind !== 'slow')
   const slow = card.warnings.filter((w) => w.kind === 'slow')
 
   const split = async () => {

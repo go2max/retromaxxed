@@ -191,22 +191,41 @@ export function appendLine(file: CardFile, input: NewLine): CardFile {
 // ---- What the history says ----
 
 export interface Warning {
-  kind: 'error' | 'slow'
+  kind: 'error' | 'slow' | 'small'
   /** Plain sentence for the window. */
   text: string
+}
+
+/** How the summary of a card that holds less than it reports starts. The warning is found by it. */
+const HOLDS_LESS = 'Real-size test: the card holds less than it reports'
+
+/** The warning one result gives by itself, or null. Also used for a result that still waits for "which card is this?". */
+export function warningForLine(line: Pick<HealthLine, 'date' | 'error' | 'summary'>): Warning | null {
+  if (line.error) {
+    return {
+      kind: 'error',
+      text: `A read or verify error was recorded on ${line.date}: ${line.summary} Copy your saves off this card now, while it still reads.`
+    }
+  }
+  if (line.summary.startsWith(HOLDS_LESS)) {
+    return {
+      kind: 'small',
+      text: `The real-size test on ${line.date} found that this card holds less than it reports. New files can overwrite or lose older ones, saves included. Copy your saves off it and stop using it.`
+    }
+  }
+  return null
 }
 
 /** Warnings from the lines. A read or verify error warns at once. Slowdown needs SLOW_RUN results in a row. */
 export function warningsFor(file: CardFile): Warning[] {
   const warnings: Warning[] = []
   const details = file.lines.filter((l) => l.kind !== 'month').sort((a, b) => a.seq - b.seq)
-  const errors = details.filter((l) => l.error)
-  if (errors.length > 0) {
-    const latest = errors[errors.length - 1] as HealthLine
-    warnings.push({
-      kind: 'error',
-      text: `A read or verify error was recorded on ${latest.date}: ${latest.summary} Copy your saves off this card now, while it still reads.`
-    })
+  const lastError = details.filter((l) => l.error).at(-1)
+  // The latest real-size test decides: a card that holds less than it reports loses files once it fills up.
+  const sizeTest = details.filter((l) => l.kind === 'capacity').at(-1)
+  for (const line of new Set([lastError, sizeTest])) {
+    const warning = line ? warningForLine(line) : null
+    if (warning) warnings.push(warning)
   }
   const writes = details.filter((l) => l.kind === 'speed' && l.writeMBps !== null)
   const middle = median(writes.map((l) => l.writeMBps as number))
@@ -685,9 +704,9 @@ export function capacityOutcome(kind: 'pass' | 'cut-off' | 'wrap' | 'damaged' | 
     case 'pass':
       return { error: false, summary: 'Real-size test: the card holds the size it reports.' }
     case 'cut-off':
-      return { error: false, summary: 'Real-size test: the card holds less than it reports.' }
+      return { error: false, summary: `${HOLDS_LESS}.` }
     case 'wrap':
-      return { error: false, summary: 'Real-size test: the card holds less than it reports (data wrapped back to the start).' }
+      return { error: false, summary: `${HOLDS_LESS} (data wrapped back to the start).` }
     case 'damaged':
       return { error: true, summary: 'Real-size test: data read back wrong. Read or verify error.' }
     case 'read-errors':
