@@ -371,7 +371,8 @@ async function requiredFolders(drive: Drive): Promise<string[]> {
  * Lists everything a backup would take. Folders and files that can't be read, or are over the file
  * limit, go to `missed`. Nothing here throws for them. Only reads.
  */
-async function collect(drive: Drive, options: ReadOptions = {}): Promise<Collected> {
+/** The files a backup of this card would hold now (boot, saves, BIOS, settings), with paths as the backup names them. Only reads. */
+export async function collect(drive: Drive, options: ReadOptions = {}): Promise<Collected> {
   const missed: string[] = []
   const items: Item[] = []
 
@@ -977,17 +978,51 @@ function limitProblems(problems: string[]): string[] {
 
 /** Reads the manifest. Throws when the zip can't be opened or has no valid manifest. Version 1 and 2 are both accepted. */
 async function readManifest(path: string): Promise<ManifestFile[]> {
+  return parseManifest(await readManifestText(path))
+}
+
+async function readManifestText(path: string): Promise<string> {
   const zip = await openZip(path)
   try {
     for (let entry = await nextEntry(zip); entry; entry = await nextEntry(zip)) {
       if (entry.fileName !== 'manifest.json') continue
       const read = await readEntry(zip, entry, MAX_MANIFEST_BYTES, true)
       if (read.tooBig || !read.data) throw new Error('manifest too big')
-      return parseManifest(read.data.toString('utf8'))
+      return read.data.toString('utf8')
     }
     throw new Error('no manifest')
   } finally {
     closeZip(zip)
+  }
+}
+
+/** Which card a backup was made from, by its sizes, and the files it lists. */
+export interface BackupIdentity {
+  /** The time the manifest was written, as ISO 8601 with milliseconds. Null when the manifest has none. */
+  created: string | null
+  cardSize: number | null
+  partitionSizes: (number | null)[]
+  files: ManifestFile[]
+}
+
+/**
+ * Reads the card sizes and file list of one backup. Only reads the manifest. Null when the backup isn't listed or its
+ * manifest can't be read. A backup with no card sizes gives cardSize null, so it never matches a card.
+ */
+export async function readBackupIdentity(vaultFolder: string, name: string): Promise<BackupIdentity | null> {
+  if (!isPlainName(name)) return null
+  const listed = await listBackups(vaultFolder)
+  if (!listed.some((b) => b.name === name)) return null
+  try {
+    const text = await readManifestText(join(vaultFolder, name))
+    const data: unknown = JSON.parse(text)
+    const cardSize = isRecord(data) && typeof data.cardSize === 'number' ? data.cardSize : null
+    const partitions = isRecord(data) && Array.isArray(data.partitions) ? data.partitions : []
+    const partitionSizes = partitions.map((p) => (isRecord(p) && typeof p.size === 'number' ? p.size : null))
+    const created = isRecord(data) && typeof data.created === 'string' && !Number.isNaN(Date.parse(data.created)) ? data.created : null
+    return { created, cardSize, partitionSizes, files: parseManifest(text) }
+  } catch {
+    return null
   }
 }
 
