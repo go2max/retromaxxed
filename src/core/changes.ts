@@ -1565,7 +1565,8 @@ async function writeStreamedAtomic(
   source: AsyncIterable<Uint8Array>,
   expect: { bytes: number; crc32: number },
   signal: AbortSignal | undefined,
-  onBytes: (n: number) => void
+  /** Called with the bytes of this file written so far. */
+  onBytes: (written: number) => void
 ): Promise<string> {
   const abs = absOf(root, rel)
   const dir = join(abs, '..')
@@ -1580,8 +1581,9 @@ async function writeStreamedAtomic(
       written += chunk.byteLength
       if (written > expect.bytes) throw new Stop('other')
       hash.update(chunk)
-      await handle.write(chunk)
-      onBytes(chunk.byteLength)
+      let at = 0
+      while (at < chunk.byteLength) at += (await handle.write(chunk, at, chunk.byteLength - at)).bytesWritten
+      onBytes(written)
     }
     if (written !== expect.bytes) throw new Stop('other')
     await handle.sync()

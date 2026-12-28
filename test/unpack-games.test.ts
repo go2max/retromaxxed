@@ -7,9 +7,10 @@ import { join } from 'node:path'
 import { crc32, deflateRawSync } from 'node:zlib'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { applyStreamedFiles, listChanges, undoChange } from '../src/core/changes'
-import { checkEntries, FAT_MAX_FILE, freeBytesOf, isFat, nameProblem, openOffers, planUnpack, unpackableConsole, type RawEntry } from '../src/core/archives'
+import { checkEntries, FAT_MAX_FILE, freeBytesOf, isFat, nameProblem, openOffers, planUnpack, unpackableConsole, type RawEntry, isMacExtra } from '../src/core/archives'
 import { consoleInfo } from '../src/core/consoles'
 import { openSevenZip } from '../src/core/os-image'
+import { makeSampleCard } from '../src/core/sample'
 import { tool } from '../src/main/tools/unpack-games'
 import type { ToolContext } from '../src/core/tool-types'
 import type { Drive } from '../src/core/types'
@@ -624,5 +625,30 @@ describe('the tool', () => {
     expect(result.status).toBe('failed')
     expect(result.message).toMatch(/damaged/)
     expect(await snapshot()).toEqual(before)
+  })
+})
+
+describe('files a Mac adds to a zip', () => {
+  it('are left out, and real names are not', () => {
+    for (const name of ['__MACOSX/._Game.iso', '__MACOSX', 'folder/._Game.iso', '.DS_Store']) expect(isMacExtra(name)).toBe(true)
+    for (const name of ['Game.iso', 'folder/Game.iso', '_Game.iso']) expect(isMacExtra(name)).toBe(false)
+  })
+})
+
+describe('progress', () => {
+  it('counts up through one big file', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'unpack-progress-'))
+    const drive = await makeSampleCard(folder)
+    const piece = Buffer.alloc(1000, 7)
+    const seen: number[] = []
+    const outcome = await applyStreamedFiles(
+      drive,
+      [{ path: 'psp/Progress.iso', bytes: 5000, crc32: crc32(Buffer.alloc(5000, 7)), open: async () => (async function* () { for (let i = 0; i < 5; i++) yield piece })() }],
+      'Progress test',
+      (p) => seen.push(p.done)
+    )
+    expect(outcome.status).toBe('done')
+    expect(seen).toEqual([1000, 2000, 3000, 4000, 5000, 5000])
+    await rm(folder, { recursive: true, force: true })
   })
 })

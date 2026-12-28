@@ -215,11 +215,18 @@ export async function listArchive(abs: string, kind: 'zip' | '7z', seven: string
   if (kind === 'zip') {
     const { zip, entries } = await readZipEntries(abs)
     zip.close()
-    return entries.map(zipRaw)
+    // Zips made on a Mac carry hidden "._" twins of every file. They are not games, so they are never taken.
+    return entries.map(zipRaw).filter((e) => !isMacExtra(e.name))
   }
   if (seven === null) throw new ArchiveProblem("can't be opened, because the 7-Zip helper couldn't be run")
   const text = await runSeven(seven, ['l', '-slt', '-bd', '--', abs], signal, true)
   return parse7zListing(text)
+}
+
+/** A file or folder that macOS adds to a zip for itself. */
+export function isMacExtra(name: string): boolean {
+  const parts = name.split('/')
+  return parts[0] === '__MACOSX' || parts.at(-1)!.startsWith('._') || parts.at(-1) === '.DS_Store'
 }
 
 async function readZipEntries(abs: string): Promise<{ zip: ZipFile; entries: Entry[] }> {
@@ -305,7 +312,8 @@ function spawnSeven(tool: string, args: string[]): ChildProcess {
 function runSeven(tool: string, args: string[], signal: AbortSignal | undefined, collect: boolean): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawnSeven(tool, args)
-    let text = ''
+    // Joined at the end, so a letter split over two pieces stays whole.
+    const pieces: Buffer[] = []
     let size = 0
     let stderr = ''
     const stop = () => child.kill('SIGKILL')
@@ -317,7 +325,7 @@ function runSeven(tool: string, args: string[], signal: AbortSignal | undefined,
         stop()
         return reject(new ArchiveProblem('has a listing too large to read'))
       }
-      if (collect) text += chunk.toString('utf8')
+      if (collect) pieces.push(chunk)
     })
     child.stderr!.on('data', (chunk: Buffer) => {
       if (stderr.length < 4096) stderr += chunk.toString('utf8')
@@ -325,7 +333,7 @@ function runSeven(tool: string, args: string[], signal: AbortSignal | undefined,
     child.once('close', (code) => {
       signal?.removeEventListener('abort', stop)
       if (signal?.aborted) return reject(new Error('cancelled'))
-      if (code === 0) return resolve(text)
+      if (code === 0) return resolve(Buffer.concat(pieces).toString('utf8'))
       if (/password|encrypted/i.test(stderr)) return reject(new ArchiveProblem('is password-protected'))
       reject(new ArchiveProblem("couldn't be read, so it may be damaged or split"))
     })
