@@ -228,10 +228,10 @@ describe.skipIf(!linux)('Find a game', () => {
 
   it('results are grouped by console with counts, and the console filter lists only consoles with a match', () => {
     standardCard()
-    const r = runApp(['menu:Find a game', 'menu:M (4)', 'menu:A (3)', 'menu:R (3)', 'menu:Show results (3)', 'menu:Choose a console (now: All consoles)', 'menu:All (3)', 'cancel', 'cancel'])
+    const r = runApp(['menu:Find a game', 'menu:M (4)', 'menu:A (3)', 'menu:R (3)', 'menu:Show results (3)', 'menu:Choose a console (now: All consoles)', 'menu:All consoles (3)', 'cancel', 'cancel'])
     const filter = menus(r).find((m) => m.text.startsWith('Show only one console'))
     expect(filter).toBeDefined()
-    expect(filter!.items).toEqual(['All (3)', 'NES & Famicom (1)', 'Super Nintendo (2)'])
+    expect(filter!.items).toEqual(['All consoles (3)', 'NES & Famicom (1)', 'Super Nintendo (2)'])
     const results = menus(r).find((m) => m.items.includes('Super Nintendo (2)'))
     expect(results!.items).toEqual(expect.arrayContaining(['Super Nintendo (2)', 'NES & Famicom (1)', '  1. Mario Bros', '  2. Mario Kart']))
     // Game Boy Advance has no "mar" in its name, so it is not a group at all.
@@ -240,7 +240,7 @@ describe.skipIf(!linux)('Find a game', () => {
 
   it('choosing one console hides the others, and All brings them back', () => {
     standardCard()
-    const r = runApp(['menu:Find a game', 'menu:M (4)', 'menu:A (3)', 'menu:R (3)', 'menu:Show results (3)', 'menu:Choose a console (now: All consoles)', 'menu:NES & Famicom (1)', 'menu:Choose a console (now: NES & Famicom)', 'menu:All (3)', 'cancel', 'cancel'])
+    const r = runApp(['menu:Find a game', 'menu:M (4)', 'menu:A (3)', 'menu:R (3)', 'menu:Show results (3)', 'menu:Choose a console (now: All consoles)', 'menu:NES & Famicom (1)', 'menu:Choose a console (now: NES & Famicom)', 'menu:All consoles (3)', 'cancel', 'cancel'])
     const shown = menus(r).filter((m) => m.items.some((i) => i.startsWith('  ')))
     // Once NES is chosen, only the NES group and its game are listed; the Super Nintendo heading is gone.
     const nesOnly = shown.find((m) => m.text.includes('Showing: NES & Famicom'))
@@ -248,8 +248,23 @@ describe.skipIf(!linux)('Find a game', () => {
     expect(nesOnly!.items).not.toContain('Super Nintendo (2)')
     expect(nesOnly!.items).toContain('  1. Mario Bros')
     // All brings the other group back.
-    const back = shown.filter((m) => m.text.includes('Showing: All consoles')).at(-1)
+    // The last results menu is the one drawn after All consoles was chosen.
+    const back = menus(r).filter((m) => m.text.includes('Showing:')).at(-1)
+    expect(back!.text).toContain('Showing: All consoles')
     expect(back!.items).toContain('Super Nintendo (2)')
+  })
+
+  it('after looking at a game and going back, the search and the chosen console are still there', () => {
+    standardCard()
+    const r = runApp(['menu:Find a game', 'menu:M (4)', 'menu:A (3)', 'menu:R (3)', 'menu:Show results (3)', 'menu:Choose a console (now: All consoles)', 'menu:NES & Famicom (1)', 'menu:  1. Mario Bros', 'ok', 'cancel', 'cancel'])
+    expect(r.status).toBe(0)
+    const info = texts(r).find((t) => t.includes('Mario Bros'))
+    expect(info).toBeDefined()
+    // The results menu opened again after the message, still with the letters and the NES filter.
+    const back = menus(r).filter((m) => m.text.includes('letters MAR')).at(-1)
+    expect(back).toBeDefined()
+    expect(back!.text).toContain('Showing: NES & Famicom')
+    expect(back!.items).not.toContain('Super Nintendo (2)')
   })
 
   it('nothing found: says so and offers to widen the search by removing the last letter', () => {
@@ -415,26 +430,26 @@ describe.skipIf(!linux)('Find a game', () => {
     expect(Buffer.from(item!, 'utf8').toString('utf8')).toBe(item)
   })
 
-  it('5,000 games in 10 consoles: the index is built and a search answers (timed, not a tight limit)', () => {
+  it('10,000 games in 10 consoles: the index is built and a search answers (timed, not a tight limit)', () => {
     put('etc/emulationstation/es_systems.cfg', ES_SYSTEMS)
     for (let c = 0; c < 10; c++) {
-      for (let g = 0; g < 500; g++) game(`console${c}`, `Game ${c}-${g} Mario.sfc`)
+      for (let g = 0; g < 1000; g++) game(`console${c}`, `Game ${c}-${g} Mario.sfc`)
     }
     // The first open builds the index; the second finds it current and only reads it.
     const t0 = Date.now()
-    const first = runApp(['menu:Find a game', 'menu:M (5000)', 'menu:A (5000)', 'menu:R (5000)', 'menu:Show results (5000)', 'cancel', 'cancel'])
+    const first = runApp(['menu:Find a game', 'menu:M (10000)', 'menu:A (10000)', 'menu:R (10000)', 'menu:Show results (10000)', 'cancel', 'cancel'])
     const built = Date.now() - t0
     const before = index()
     const t1 = Date.now()
-    const second = runApp(['menu:Find a game', 'menu:M (5000)', 'menu:A (5000)', 'menu:R (5000)', 'menu:Show results (5000)', 'cancel', 'cancel'])
+    const second = runApp(['menu:Find a game', 'menu:M (10000)', 'menu:A (10000)', 'menu:R (10000)', 'menu:Show results (10000)', 'cancel', 'cancel'])
     const reused = Date.now() - t1
     expect(first.status).toBe(0)
     expect(second.status).toBe(0)
     expect(index()).toBe(before)
-    expect(index().split('\n').filter((l) => l.startsWith('G\t')).length).toBe(5000)
-    expect(menus(first).find((m) => m.items.some((i) => i.startsWith('More: 4600 matches')))).toBeDefined()
+    expect(index().split('\n').filter((l) => l.startsWith('G\t')).length).toBe(10000)
+    expect(menus(first).find((m) => m.items.some((i) => i.startsWith('More: 9600 matches')))).toBeDefined()
     if (process.env.FIND_TIMING_FILE) {
-      writeFileSync(process.env.FIND_TIMING_FILE, `5,000 games, 10 consoles: first open (index built) ${built} ms; second open (index reused) ${reused} ms\n`, { flag: 'a' })
+      writeFileSync(process.env.FIND_TIMING_FILE, `10,000 games, 10 consoles: first open (index built) ${built} ms; second open (index reused) ${reused} ms\n`, { flag: 'a' })
     }
   }, 120000)
 })

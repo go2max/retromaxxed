@@ -168,6 +168,23 @@ describe('scan: what each card is', () => {
     expect(report.partitions[0]!.label).toBe('ROMS2')
   })
 
+  it('a games-only card labelled EASYROMS, with no start-up partition, is games only and not broken', async () => {
+    const games = await emptyDir('easyroms')
+    await withConsoles(games, ['gba', 'psx', 'snes'])
+    const report = await scanCard(cardWith('Kingston', [{ label: 'EASYROMS', mountPath: games }]))
+    expect(report.layout).toBe('games-only')
+    expect(report.notes.join(' ')).not.toMatch(/couldn't|No readable|kind is unknown/)
+    expect(report.notes).toContain('This looks like a second card that holds only games.')
+  })
+
+  it('a games-only card with any other label, found by its console folders, is games only too', async () => {
+    const games = await emptyDir('anyname')
+    await withConsoles(games, ['gba', 'psx', 'snes'])
+    const report = await scanCard(cardWith('SanDisk', [{ label: 'NO NAME', mountPath: games }]))
+    expect(report.layout).toBe('games-only')
+    expect(report.notes.join(' ')).not.toMatch(/couldn't|kind is unknown/)
+  })
+
   it('a folder that can not be read makes the card unknown, with the reason', async () => {
     // A file where a folder should be: listing it fails the way a locked folder does.
     const notAFolder = join(folder, 'locked')

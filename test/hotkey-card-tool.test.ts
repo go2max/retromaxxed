@@ -49,6 +49,15 @@ describe('button shortcut tool', () => {
     expect(await act('show')(context(null), 'darkosre')).toBeNull()
   })
 
+  it('does not guess a firmware: an id it does not know gets no sheet, and no save is offered', async () => {
+    const asked: string[] = []
+    for (const firmware of ['unknown-firmware', 'ArkOS', '']) {
+      expect(await act('show')(context(null), { id: firmware })).toBeNull()
+      expect(await act('save')(context('/never-used.html', asked), { id: firmware, format: 'print' })).toEqual({ saved: false })
+    }
+    expect(asked).toEqual([])
+  })
+
   it('saves a web page where the person picked, and only then', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'hotkey-card-'))
     dirs.push(dir)

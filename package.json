@@ -25,6 +25,7 @@
   },
   "dependencies": {
     "7zip-bin": "5.2.0",
+    "electron-updater": "6.8.11",
     "fast-xml-parser": "^5.12.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

@@ -6,6 +6,8 @@ name: Package
 
 on:
   workflow_dispatch:
+  # Called by the Release workflow (release.yml) for a version tag. The same builds, the same smoke tests.
+  workflow_call:
   # Only for pull requests into main. Changes going into a working branch are packaged together, once.
   pull_request:
     branches: [main]
@@ -76,7 +78,8 @@ jobs:
           New-Item -ItemType Directory -Force smoke | Out-Null
           $report = Join-Path $env:TEMP 'rk3326-self-check.json'
 
-          $portable = Get-ChildItem dist -Filter '*-win-x64.exe' | Select-Object -First 1
+          # The setup program ("RK3326-Studio-Setup-...") ends in the same way, so it is left out here.
+          $portable = Get-ChildItem dist -Filter 'RK3326-Studio-*-win-x64.exe' | Where-Object { $_.Name -notlike 'RK3326-Studio-Setup-*' } | Select-Object -First 1
           $zip = Get-ChildItem dist -Filter '*-win-x64.zip' | Select-Object -First 1
           if (-not $portable -or -not $zip) { throw 'the Windows downloads were not built' }
           $unpacked = Join-Path $env:RUNNER_TEMP 'win-zip'
@@ -153,6 +156,9 @@ jobs:
             dist/*.exe
             dist/*.zip
             dist/*.AppImage
+            dist/*.blockmap
+            dist/latest*.yml
+            dist/win-unpacked/resources/app-update.yml
             smoke/*.json
           if-no-files-found: warn
           retention-days: 14
