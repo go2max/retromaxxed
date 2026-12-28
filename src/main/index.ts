@@ -481,15 +481,15 @@ function checkRecordsFile(drive: Drive): string {
 ipcMain.handle('backup:check', async (event, id: unknown, name: unknown): Promise<BackupCheck | null> => {
   if (typeof name !== 'string' || name.length === 0 || /[\\/\0]/.test(name)) throw new Error('Not a listed backup')
   if (checkStop) throw new Error('Busy')
-  const drive = await findDrive(id)
-  const vault = drive && vaultFor(drive)
-  if (!drive || !vault) return null
-  if (!(await listBackups(vault)).some((b) => b.name === name)) throw new Error('Not a listed backup')
-
+  // Claimed before anything is awaited, so a second press can't start a second check.
   const controller = new AbortController()
   checkStop = controller
   const progress = progressSender(event.sender, 'backup:check-progress')
   try {
+    const drive = await findDrive(id)
+    const vault = drive && vaultFor(drive)
+    if (!drive || !vault) return null
+    if (!(await listBackups(vault)).some((b) => b.name === name)) throw new Error('Not a listed backup')
     const result = await checkBackup(vault, name, { signal: controller.signal, onProgress: progress.send })
     if (result.status === 'good' || result.status === 'damaged' || result.status === 'no-record') {
       await saveCheckRecord(checkRecordsFile(drive), {
