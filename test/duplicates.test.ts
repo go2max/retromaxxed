@@ -62,6 +62,11 @@ describe('what makes two copies the same game', () => {
     expect(groupsOf([game('gb', 'Tetra (USA).gb'), game('gb', 'Tetra (USA) (Hack).gb')])).toEqual([])
   })
 
+  it('does not group a file in a hacks folder with the original', () => {
+    const hack = { ...game('gb', 'Tetra (USA).gb'), id: 'gb/hacks/Tetra (USA).gb' }
+    expect(groupsOf([game('gb', 'Tetra (USA).gb'), hack])).toEqual([])
+  })
+
   it('does not group the same title on two consoles', () => {
     expect(groupsOf([game('gb', 'Tetra (USA).gb'), game('gba', 'Tetra (USA).gb')])).toEqual([])
   })

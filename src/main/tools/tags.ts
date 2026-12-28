@@ -8,6 +8,7 @@ import {
   dropMissing,
   editTags,
   mergeTags,
+  previewTags,
   reconnectGame,
   readTagScreen,
   recolourTag,
@@ -15,9 +16,20 @@ import {
   setAsideDamaged,
   setGameTags,
   undoLastSave,
+  RULE_FIELDS,
   type Colour,
-  type EditResult
+  type EditResult,
+  type RuleField
 } from '../../core/game-tags'
+import {
+  addRule,
+  cleanRuleInput,
+  deleteRule,
+  readDetailIndex,
+  ruleOptions,
+  runAllRules,
+  type RunReport
+} from '../../core/tag-rules'
 
 /*
  * The Game tags tool. The window sends ids and choices only. Every argument is checked here before the core
@@ -59,6 +71,16 @@ function pathArg(value: unknown): string {
   return path
 }
 
+function ruleFieldArg(value: unknown): RuleField {
+  if (RULE_FIELDS.includes(value as RuleField)) return value as RuleField
+  throw new BadArguments()
+}
+
+function ruleValueArg(value: unknown): string {
+  if (typeof value === 'string' && value.length > 0 && value.length <= 100) return value
+  throw new BadArguments()
+}
+
 function gameIdArgs(value: unknown): string[] {
   if (!Array.isArray(value) || value.length > MAX_GAMES) throw new BadArguments()
   return value.map(pathArg)
@@ -70,7 +92,7 @@ function tagIdsArg(value: unknown): string[] {
 }
 
 /** Runs one change inside the busy flag, records it, and returns the screen as it now is. */
-async function change(context: ToolContext, run: () => Promise<EditResult>) {
+async function change(context: ToolContext, run: () => Promise<EditResult>, report?: () => RunReport | null) {
   const outcome = await context.change(run)
   if (outcome.status === 'done') {
     const { action, title, items } = outcome.ledger
@@ -82,9 +104,14 @@ async function change(context: ToolContext, run: () => Promise<EditResult>) {
       ...(action === 'settings' ? { undo: 'Use Undo on the Game tags screen to put back the earlier file.' } : {})
     })
   }
-  return outcome.status === 'refused'
-    ? outcome
-    : { ...outcome, screen: await readTagScreen(context.drive) }
+  if (outcome.status === 'refused') return outcome
+  return { ...outcome, report: report ? summary(report()) : null, screen: await readTagScreen(context.drive) }
+}
+
+/** The counts a rule shows: how many games it would tag, and how many it could not decide. */
+function summary(report: RunReport | null) {
+  if (!report) return null
+  return { changed: report.changed.length, ...report.stats }
 }
 
 export const tool: MainTool = {
@@ -173,6 +200,76 @@ export const tool: MainTool = {
     async setAside(context, args) {
       const a = fields(args)
       return change(context, () => setAsideDamaged(context.drive, versionArg(a.version)))
+    },
+
+    /* Rules. Reading (options and preview) takes no busy flag. Each save or run is one change and one ledger entry. */
+    async ruleOptions(context) {
+      const screen = await readTagScreen(context.drive)
+      const details = await readDetailIndex(context.drive)
+      return { options: ruleOptions(screen.games, details), screen }
+    },
+
+    async previewRule(context, args) {
+      const a = fields(args)
+      const tagId = tagIdArg(a.tagId)
+      const field = ruleFieldArg(a.field)
+      const value = ruleValueArg(a.value)
+      const details = await readDetailIndex(context.drive)
+      let report: RunReport | null = null
+      const outcome = await previewTags(context.drive, versionArg(a.version), (store, games) => {
+        const clean = cleanRuleInput({ field, value }, [...games.values()])
+        if (!clean.ok) return { ok: false, reason: clean.reason }
+        const made = addRule(store, games, details, { tagId, field: clean.field, value: clean.value }, true)
+        report = made.report
+        return made.result
+      })
+      if (outcome.status !== 'done') return outcome
+      return { status: 'done', summary: summary(report), sample: outcome.ledger.items }
+    },
+
+    async saveRule(context, args) {
+      const a = fields(args)
+      const tagId = tagIdArg(a.tagId)
+      const field = ruleFieldArg(a.field)
+      const value = ruleValueArg(a.value)
+      const details = await readDetailIndex(context.drive)
+      let report: RunReport | null = null
+      return change(
+        context,
+        () =>
+          editTags(context.drive, versionArg(a.version), (store, games) => {
+            const clean = cleanRuleInput({ field, value }, [...games.values()])
+            if (!clean.ok) return { ok: false, reason: clean.reason }
+            const made = addRule(store, games, details, { tagId, field: clean.field, value: clean.value })
+            report = made.report
+            return made.result
+          }),
+        () => report
+      )
+    },
+
+    async runRules(context, args) {
+      const a = fields(args)
+      const details = await readDetailIndex(context.drive)
+      let report: RunReport | null = null
+      return change(
+        context,
+        () =>
+          editTags(context.drive, versionArg(a.version), (store, games) => {
+            const made = runAllRules(store, games, details)
+            report = made.report
+            return made.result
+          }),
+        () => report
+      )
+    },
+
+    async deleteRule(context, args) {
+      const a = fields(args)
+      const ruleId = tagIdArg(a.ruleId)
+      return change(context, () =>
+        editTags(context.drive, versionArg(a.version), (store) => deleteRule(store, ruleId))
+      )
     }
   }
 }
