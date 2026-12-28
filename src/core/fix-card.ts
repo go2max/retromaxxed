@@ -145,6 +145,8 @@ export type PatchTryOutcome = { status: 'done'; changeId: string; name: string }
  * copy is wrong, the change is undone before anything is reported. The original is never written.
  */
 export async function tryRecipePatch(drive: Drive, gameId: string, recipe: FixRecipe, signal?: AbortSignal): Promise<PatchTryOutcome> {
+  const change = recipe.change
+  if (change.type !== 'patch') return { status: 'failed', reason: 'This fix is not a patch.' }
   const planned = await planRecipePatch(drive, gameId, recipe)
   if (!planned.ok) return { status: 'failed', reason: planned.reason }
   const { plan } = planned
@@ -158,7 +160,7 @@ export async function tryRecipePatch(drive: Drive, gameId: string, recipe: FixRe
   if (outcome.status !== 'done') return { status: 'failed', reason: 'The copy could not be saved, so nothing was left behind.' }
 
   const located = locate(gamesPartitions(drive), gameId)
-  const copyOk = located !== null && (await hashFile(join(located.root, plan.rel)).catch(() => null))?.sha256 === recipe.change.afterSha256
+  const copyOk = located !== null && (await hashFile(join(located.root, plan.rel)).catch(() => null))?.sha256 === change.afterSha256
   const originalOk = located !== null && (await hashFile(join(located.root, located.localId)).catch(() => null))?.sha256 === recipe.file.sha256
   if (!copyOk || !originalOk) {
     await undoChange(drive, outcome.changeId)
