@@ -10,7 +10,7 @@ import { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker, shell, type Open
 import { appendFile, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, isAbsolute, join, relative } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative } from 'node:path'
 import { createBackup } from '../core/backup'
 import { bringOver, cardIdentity, isReadyForGames, planBring, planSave, saveToComputer, type BringSource, type CopyProgress, type GamesBring, type ReadyState } from '../core/bring-over'
 import { gamesCardRef, gamesCardVerdict, gamesPartitionOf } from '../core/games-card'
@@ -20,7 +20,8 @@ import { ejectDrive } from '../core/eject'
 import { assertNoFlash, cancelFlash, defaultFlashDeps, FLASHING_ENABLED, planFlash, startFlash, type FlashDeps, type FlashPlan, type FlashRequest } from '../core/flash'
 import { jobPaths } from '../core/flash/job'
 import type { CommandRunner } from '../core/flash/platform'
-import { checkImage, compareHash, hashFile, ToolUnavailableError, type CheckProgress, type HashComparison } from '../core/os-image'
+import { checkImage, compareTyped, hashFile, refuseTyped, rolesToHash, ToolUnavailableError, type CheckProgress, type ComputedFile, type HashOutcome } from '../core/os-image'
+import { hashGate, sameFile } from '../core/hash-gate'
 import { findBootPartition, scanBoot, scanCard } from '../core/scan'
 import { suggestSystems, SYSTEMS } from '../core/systems'
 import { applyModel, describeDifferences, listModels, pickModel, planModel, type ModelOutcome } from '../core/models'
@@ -73,6 +74,8 @@ const PROGRESS = 'move:progress'
 let stateLock: Promise<unknown> = Promise.resolve()
 /** The one job that can be paused or cancelled: a copy, a check, or a write's pre-launch. */
 let currentAbort: AbortController | null = null
+/** The comparison of a typed hash with the file, if one is running. Stopped by the same Cancel button as the check. */
+let hashAbort: AbortController | null = null
 
 function serial<T>(run: () => Promise<T>): Promise<T> {
   const next = stateLock.then(run)
@@ -591,6 +594,13 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
   })
 
   // Pausing stops the current copy, check or write's pre-launch. Carrying on runs it again: what is already there is kept.
+  // The Cancel button on the check and compare steps. Stops the running check or comparison; nothing is kept.
+  ipcMain.handle('move:cancel-job', (): boolean => {
+    const running = [currentAbort, hashAbort].filter((c): c is AbortController => c !== null)
+    for (const c of running) c.abort()
+    return running.length > 0
+  })
+
   ipcMain.handle('move:job-pause', (): boolean => {
     if (!currentAbort) return false
     currentAbort.abort()
@@ -675,6 +685,7 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     if (previous && previous.path !== previous.original && isChildOf(previous.path, workFolder())) {
       await rm(dirname(previous.path), { recursive: true, force: true }).catch(() => undefined)
     }
+    const mtimeMs = await stat(result.path).then((st) => st.mtimeMs, () => undefined)
     const record: ImageRecord = {
       path: result.path,
       original: path,
@@ -683,11 +694,15 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
       sha256: result.sha256,
       sha1: result.sha1,
       partitions: result.partitions as PartitionInImage[],
-      practice
+      practice,
+      mtimeMs
     }
     const saved = await updateState(practice, (s) => {
       s.image = record
       s.practiceOk = null
+      // Results for the previous file don't carry over to this one.
+      s.hashCheck = null
+      s.uncheckedOk = null
       forgetNewCard(s)
     })
     return { status: 'checked' as const, view: await viewFor(saved, practice) }
@@ -716,17 +731,58 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     return checkChosen(event, await practiceImagePath(), true)
   })
 
-  ipcMain.handle('move:hash-check', async (_e, driveId: unknown, typed: unknown): Promise<HashComparison | null> => {
-    const state = await loadState(isPractice(driveId))
+  // Compares a typed or pasted hash with the file it belongs to. Each file is read once, with progress, and can be stopped.
+  // The busy flag is not held while reading: a comparison can take minutes.
+  ipcMain.handle('move:hash-check', async (event, driveId: unknown, typed: unknown): Promise<HashOutcome | null> => {
+    const practice = isPractice(driveId)
+    const state = await loadState(practice)
     const system = state ? chosenSystem(state) : null
     if (!state?.image || !system || typeof typed !== 'string') return null
     const image = state.image
-    if (system.publishedHash?.of === 'download') {
-      const hashes = await hashFile(image.original).catch(() => null)
-      if (!hashes || hashes === 'cancelled') return { status: 'nothing-to-compare', algorithm: null, note: "The downloaded file couldn't be read, so there is nothing to compare." }
-      return compareHash(hashes, system, typed)
+    const published = system.publishedHash?.kind ?? null
+    const of = system.publishedHash?.of ?? null
+    const early = refuseTyped(typed, published)
+    if (early) return early
+    const roles = rolesToHash(of, image.original === image.path)
+    const controller = new AbortController()
+    hashAbort = controller
+    const files: ComputedFile[] = []
+    try {
+      for (const role of roles) {
+        const path = role === 'image' ? image.path : image.original
+        const hashes = await hashFile(path, controller.signal, (done, total) =>
+          sendTo(event.sender, { kind: 'image', stage: 'hashing', done, total })
+        )
+        if (hashes === 'cancelled') {
+          return { status: 'nothing-to-compare', algorithm: null, matched: null, note: 'The check was stopped. Nothing was kept.', warning: null, computed: [] }
+        }
+        files.push({ role, name: basename(path), hashes })
+      }
+    } catch {
+      return { status: 'nothing-to-compare', algorithm: null, matched: null, note: "The file couldn't be read, so there is nothing to compare. Choose the file again.", warning: null, computed: [] }
+    } finally {
+      hashAbort = null
     }
-    return compareHash({ ok: true, path: image.path, size: image.size, sha256: image.sha256, sha1: image.sha1, partitions: image.partitions }, system, typed)
+    const outcome = compareTyped(typed, published, of, files)
+    if (outcome.status !== 'nothing-to-compare') {
+      const status = outcome.status === 'matches' ? 'matches' : outcome.status === 'does-not-match' ? 'does-not-match' : null
+      if (status) {
+        await updateState(practice, (s) => {
+          if (s.image?.sha256 === image.sha256) s.hashCheck = { imageSha256: image.sha256, status, outcome }
+        })
+      }
+    }
+    return outcome
+  })
+
+  // The person ticks that they go on without a check. Unticking takes it back.
+  ipcMain.handle('move:acknowledge-unchecked', async (_e, driveId: unknown, on: unknown): Promise<MoveView | null> => {
+    if (typeof on !== 'boolean') return null
+    const practice = isPractice(driveId)
+    const saved = await updateState(practice, (s) => {
+      if (s.image) s.uncheckedOk = on ? s.image.sha256 : null
+    })
+    return saved ? ((await viewFor(saved, practice)) as MoveView) : null
   })
 
   /* Step 4: write the new card */
@@ -805,6 +861,17 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     if (!pass || pass.cardId !== cardId || pass.imageSha256 !== state.image.sha256 || pass.cardSize !== drive.size) {
       return { status: 'blocked' as const, why: 'no-practice' as const }
     }
+    // The hash result and the file's own identity. The file is read before the busy flag is taken.
+    const gate = hashGate(state.image.sha256, state.hashCheck, state.uncheckedOk)
+    if (!gate.ok) return { status: 'blocked' as const, why: gate.why }
+    const now = await stat(state.image.path).catch(() => null)
+    const again = now ? await hashFile(state.image.path).catch(() => null) : null
+    const unchanged =
+      now !== null &&
+      again !== null &&
+      again !== 'cancelled' &&
+      sameFile({ size: state.image.size, mtimeMs: state.image.mtimeMs ?? Number.NaN, sha256: state.image.sha256 }, { size: now.size, mtimeMs: now.mtimeMs }, again.sha256)
+    if (!unchanged) return { status: 'blocked' as const, why: 'image-changed' as const }
     if (!host.claimBusy()) return { status: 'blocked' as const, why: 'busy' as const }
     const blocker = powerSaveBlocker.start('prevent-app-suspension')
     try {

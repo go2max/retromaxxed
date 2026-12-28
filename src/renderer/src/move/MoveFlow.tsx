@@ -30,8 +30,9 @@ export function stepDone(view: MoveView, step: number): boolean {
       return view.copy.done || view.copy.skipped
     case 2:
       return view.systemId !== null
+    // Done only once the file is matched, or the person has ticked that it goes on unchecked. A mismatch is never done.
     case 3:
-      return view.image !== null
+      return view.image !== null && (view.hash?.status === 'matches' || view.uncheckedOk)
     case 4:
       return view.written !== null
     case 5:
