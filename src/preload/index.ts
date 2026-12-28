@@ -171,6 +171,9 @@ const api = {
   /** Chooses a picture file in a dialog. Null when cancelled. The window gets a token and sizes, never a path. */
   pickArtPicture: (id: string, gameId: string): Promise<PickedPicture | null> => ipcRenderer.invoke('art:pick-picture', id, gameId),
   /** What changing the game's picture would do, with the old and new pictures. */
+  /** Makes a screenshot from the last scan into a picture, whole or filled. The screenshot is only read. */
+  shotPicture: (id: string, shotId: number, mode: 'whole' | 'fill'): Promise<PickedPicture | { problem: string }> =>
+    ipcRenderer.invoke('art:shot-picture', id, shotId, mode),
   artPicturePreview: (id: string, gameId: string, token: string): Promise<PictureChangePreview> =>
     ipcRenderer.invoke('art:picture-preview', id, gameId, token),
   /** Applies the previewed picture change. One Undo in History reverses it. */

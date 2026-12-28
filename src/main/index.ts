@@ -18,6 +18,9 @@ import {
   type PickedPicture
 } from '../core/picture-change'
 import { orientPixels, readPictureHeader } from '../core/personal-photos'
+import { artGeometry, parseArtMode, parseShotNumber } from '../core/screenshot-art'
+import { MAX_SHOT_BYTES, readShotBytes } from '../core/screenshots'
+import { shotForArt } from './tools/screenshots'
 import { allConsoles } from '../core/consoles'
 import { checkCode, parseCheatsDetailed, readGameCheats } from '../core/cheats'
 import { hasCheatIndex } from '../core/cheat-index'
@@ -795,6 +798,35 @@ ipcMain.handle('art:pick-picture', async (event, id: unknown, gameId: unknown) =
   if (picked.canceled || !path) return null
   return preparePicture(drive.id, path)
 })
+
+// A screenshot as a game's picture. Only reads the screenshot; the window sends its number from the last scan and a mode.
+// The new picture goes into the same token store as a picture from the computer, so the preview and apply below are shared.
+async function prepareShotPicture(driveId: unknown, shotId: unknown, mode: unknown): Promise<PickedPicture> {
+  const number = parseShotNumber(shotId)
+  const chosen = parseArtMode(mode)
+  if (number === null || chosen === null) return { problem: 'Choose a screenshot and a way to fit it first.' }
+  const drive = await findDrive(driveId)
+  const shot = drive ? shotForArt(drive.id, number) : null
+  if (!drive || !shot) return { problem: 'That screenshot is no longer listed. Look for screenshots again.' }
+  const bytes = await readShotBytes(drive, shot.path, MAX_SHOT_BYTES)
+  if (!bytes) return { problem: "This screenshot couldn't be read, so nothing was changed." }
+  const check = checkSource(bytes)
+  if (!check.ok) return { problem: check.reason }
+  const image = nativeImage.createFromBuffer(Buffer.from(bytes))
+  if (image.isEmpty()) return { problem: "This screenshot couldn't be opened, so nothing was changed." }
+  const size = image.getSize()
+  const geometry = artGeometry(size.width, size.height, chosen)
+  let next = image
+  if (geometry.crop.width !== size.width || geometry.crop.height !== size.height) next = next.crop(geometry.crop)
+  if (geometry.to.width !== geometry.crop.width || geometry.to.height !== geometry.crop.height) {
+    next = next.resize({ width: geometry.to.width, height: geometry.to.height, quality: 'best' })
+  }
+  const png = next.toPNG()
+  if (pictureSize(png)?.type !== 'png') return { problem: 'This picture could not be prepared.' }
+  return { token: keepPicture(drive.id, png), from: { width: size.width, height: size.height }, to: geometry.to }
+}
+
+ipcMain.handle('art:shot-picture', (_event, id: unknown, shotId: unknown, mode: unknown) => prepareShotPicture(id, shotId, mode))
 
 ipcMain.handle('art:picture-preview', async (_event, id: unknown, gameId: unknown, token: unknown) => {
   const drive = await findDrive(id)
