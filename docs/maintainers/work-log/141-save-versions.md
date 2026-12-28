@@ -6,11 +6,11 @@ Builds on the Saves tab (#215). Adds three things to the computer's saves copies
 - **How many to keep**: per save, All (the default) or 5, 10, 20, 50. Lowering it shows how many versions would go and how much space, and asks first. Raising it or choosing All removes nothing.
 - **Removing** older versions from the app's own vault, one file at a time, after the index is written.
 
-Never removed: the newest version, the newest good (not empty) version, kept versions, versions added from a shared save (any `origin` field, set by #246), and any version that matches what the card holds now. A save whose copy on the card can't be read, is too big, or whose folder can't be read is skipped. Nothing is removed by a keep or a plug-in.
+Never removed: the newest version, the newest good (not empty) version, kept versions, versions added from a shared save (`from: "shared"`, set by #216), and any version that matches what the card holds now. A save whose copy on the card can't be read, is too big, or whose folder can't be read is skipped. Nothing is removed by a keep or a plug-in.
 
 ## Files
 - `src/core/save-prune.ts`: the rules (`removalsFor`), preview (`planRetention`), apply (`applyRetention`), Keep (`setVersionKept`).
-- `src/core/save-vault.ts`: `keep`, `origin` and `keepLast` fields (checked when read); `changeIndex` (one index change under the card's lock, current index only); `removeObjectFile`, `removeVersionRecord`; `keepSaves` now reports `incomplete` and a failed index write as `failed`.
+- `src/core/save-vault.ts`: `keep` and `keepLast` fields (checked when read); `changeIndex` (one index change under the card's lock, current index only); `removeObjectFile`, `removeVersionRecord`; `keepSaves` now reports `incomplete` and a failed index write as `failed`.
 - `src/core/saves-view.ts`: `keepLast` per save. `src/main/saves.ts`, `src/preload/saves-api.ts`, `src/renderer/src/useSaves.ts`, `Saves.tsx`: IPC, bridge, Keep button and count control.
 - `test/save-prune.test.ts`: 12 tests.
 

@@ -96,5 +96,140 @@
         { "value": "4.00", "label": "4 times" }
       ]
     }
+  ],
+  "psp": [
+    {
+      "id": "psp_frame_skip",
+      "name": "Frame skipping",
+      "help": "Skips drawing some frames so slow games run faster. Skipped frames make motion look choppy.",
+      "group": "PSP (PPSSPP)",
+      "file": "ppsspp",
+      "section": "Graphics",
+      "key": "FrameSkip",
+      "style": "ini",
+      "values": [
+        { "value": "0", "label": "Off" },
+        { "value": "1", "label": "1 frame" },
+        { "value": "2", "label": "2 frames" }
+      ]
+    },
+    {
+      "id": "psp_resolution",
+      "name": "Screen size",
+      "help": "Draws the game larger inside PPSSPP. 1x is the game's own size and the fastest. 2x looks sharper but needs a faster chip.",
+      "group": "PSP (PPSSPP)",
+      "file": "ppsspp",
+      "section": "Graphics",
+      "key": "InternalResolution",
+      "style": "ini",
+      "values": [
+        { "value": "1", "label": "1x (the game's own size)" },
+        { "value": "2", "label": "2x (sharper, slower)" }
+      ]
+    },
+    {
+      "id": "psp_auto_frame_skip",
+      "name": "Automatic frame skipping",
+      "help": "PPSSPP skips frames on its own when a game slows down. Motion can look uneven. Turning it on turns off Skip buffer effects.",
+      "group": "PSP (PPSSPP)",
+      "file": "ppsspp",
+      "section": "Graphics",
+      "key": "AutoFrameSkip",
+      "style": "ini",
+      "values": [
+        { "value": "true", "label": "On" },
+        { "value": "false", "label": "Off" }
+      ]
+    },
+    {
+      "id": "psp_skip_buffer",
+      "name": "Skip buffer effects",
+      "help": "Skips some extra drawing PPSSPP uses for screen effects. Faster on slow handhelds. Some games may lose an effect or show a small glitch.",
+      "group": "PSP (PPSSPP)",
+      "file": "ppsspp",
+      "section": "Graphics",
+      "key": "SkipBufferEffects",
+      "style": "ini",
+      "values": [
+        { "value": "true", "label": "On" },
+        { "value": "false", "label": "Off" }
+      ]
+    }
+  ],
+  "n64": [
+    {
+      "id": "n64_rice_skip",
+      "name": "Skip every other frame (Rice plugin)",
+      "help": "Draws every other frame so slow games run faster. Motion looks choppy. Only works with the Rice video plugin.",
+      "group": "N64 (standalone Mupen64Plus; not RetroArch)",
+      "file": "mupen64plus",
+      "section": "Video-Rice",
+      "key": "SkipFrame",
+      "style": "ini",
+      "values": [
+        { "value": "false", "label": "Off" },
+        { "value": "true", "label": "On" }
+      ]
+    },
+    {
+      "id": "n64_glide_skip",
+      "name": "Skip frames (Glide64 plugin)",
+      "help": "Skips this many frames each time, so slow games run faster. Motion looks choppy. Only works with the Glide64 video plugin.",
+      "group": "N64 (standalone Mupen64Plus; not RetroArch)",
+      "file": "mupen64plus",
+      "section": "Video-Glide64mk2",
+      "key": "maxframeskip",
+      "style": "ini",
+      "values": [
+        { "value": "0", "label": "Off" },
+        { "value": "1", "label": "1 frame" },
+        { "value": "2", "label": "2 frames" }
+      ]
+    }
+  ],
+  "dreamcast": [
+    {
+      "id": "dc_resolution",
+      "name": "Screen size",
+      "help": "Draws the game smaller inside Flycast. Half size is much faster but softer. Native is the game's own size.",
+      "group": "Dreamcast (standalone Flycast; not RetroArch)",
+      "file": "flycast",
+      "section": "config",
+      "key": "rend.Resolution",
+      "style": "ini",
+      "values": [
+        { "value": "240", "label": "Half (faster, softer)" },
+        { "value": "480", "label": "Native" }
+      ]
+    },
+    {
+      "id": "dc_auto_skip",
+      "name": "Automatic frame skipping",
+      "help": "Flycast skips frames on its own when a game slows down. Motion can look uneven. Normal skips a little, Maximum skips more.",
+      "group": "Dreamcast (standalone Flycast; not RetroArch)",
+      "file": "flycast",
+      "section": "config",
+      "key": "pvr.AutoSkipFrame",
+      "style": "ini",
+      "values": [
+        { "value": "0", "label": "Off" },
+        { "value": "1", "label": "Normal" },
+        { "value": "2", "label": "Maximum" }
+      ]
+    },
+    {
+      "id": "dc_shadows",
+      "name": "Shadows",
+      "help": "Turns off the shadows some games draw. Faster on slow handhelds. Shadows will be missing.",
+      "group": "Dreamcast (standalone Flycast; not RetroArch)",
+      "file": "flycast",
+      "section": "config",
+      "key": "rend.ModifierVolumes",
+      "style": "ini",
+      "values": [
+        { "value": "yes", "label": "On" },
+        { "value": "no", "label": "Off" }
+      ]
+    }
   ]
 }

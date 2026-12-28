@@ -85,7 +85,7 @@ function remember(plan: StoredRetention): string {
 /** Whether a version is protected for a reason other than its position. Null when it is not. */
 function protectedReason(record: SaveRecord, version: VersionRef, listing: SaveListing): string | null {
   if (version.keep === true) return 'kept'
-  if (version.origin !== undefined && version.origin !== null && version.origin !== false) return 'shared'
+  if (version.from === 'shared') return 'shared'
   if (newestGood(record)?.id === version.id) return 'newest-good'
   const card = listing.saves.find((s) => s.key === record.key)
   if (card && (card.state === 'ok' || card.state === 'empty') && versionMatches(version, card.files)) return 'on-card'

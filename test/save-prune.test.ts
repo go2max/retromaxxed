@@ -86,7 +86,7 @@ describe('the rules for what is never removed', () => {
     expect(await setVersionKept(fx.drive, fx.vault, key, v2!, true)).toBe(true)
     // v4 is from someone else's shared save.
     await changeIndex(fx.drive, fx.vault, async (index) => {
-      index.saves[key]!.versions.find((v) => v.id === v4)!.origin = { from: 'shared' }
+      index.saves[key]!.versions.find((v) => v.id === v4)!.from = 'shared'
       return { result: true, changed: true }
     })
     // The card now holds a3 again: v3 is what the card holds, so it stays.

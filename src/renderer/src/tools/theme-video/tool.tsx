@@ -1,0 +1,319 @@
+import { useState } from 'react'
+import type { ApplyOutcome } from '../../../../core/types'
+import { fileCount, formatSize } from '../../format'
+import type { ToolScreen, ToolScreenProps } from '../index'
+import './tool.css'
+
+interface ThemeItem {
+  id: number
+  name: string
+  status: 'ok' | 'empty' | 'link' | 'has-links' | 'unreadable' | 'too-many-files'
+  files: number
+  bytes: number
+  picture: boolean
+  notes: string[]
+}
+
+interface ConsoleItem {
+  id: number
+  name: string
+  videos: number
+  bytes: number
+  status: 'ok' | 'none' | 'unreadable' | 'no-gamelist' | 'bad-gamelist' | 'too-many'
+  notes: string[]
+}
+
+interface Scan {
+  themes: ThemeItem[]
+  inUse: string | null
+  inUseKnown: boolean
+  inUseNote: string
+  themeNotes: string[]
+  consoles: ConsoleItem[]
+}
+
+interface Preview {
+  kind: 'theme' | 'videos'
+  id: number
+  planId: string | null
+  askFirst: boolean
+  files: number
+  bytes: number
+  skipped: string[]
+}
+
+const MESSAGES: Record<string, string> = {
+  busy: 'Something else is using the card. Wait for it to finish, then try again.',
+  'card-gone': 'The card was taken out. Put it back in and try again.',
+  cancelled: 'Stopped. Nothing was moved.',
+  failed: "That didn't work. Try again, and check the card is still in.",
+  'changed-since-preview': 'Something changed on the card since the preview, so nothing was moved. Look again.',
+  'read-only': 'The card is read-only, so nothing was moved.',
+  other: "That didn't work, so nothing was moved. Try again, and check the card is still in."
+}
+
+const THEME_STATUS: Record<ThemeItem['status'], string> = {
+  ok: '',
+  empty: 'No files',
+  link: 'Link, not followed',
+  'has-links': 'Holds links, cannot be set aside',
+  unreadable: 'Part could not be read',
+  'too-many-files': 'Too big to count in full'
+}
+
+const CONSOLE_STATUS: Record<ConsoleItem['status'], string> = {
+  ok: '',
+  none: 'No videos',
+  unreadable: 'Folder could not be read, left alone',
+  'no-gamelist': 'Game list missing, left alone',
+  'bad-gamelist': 'Game list does not read cleanly, left alone',
+  'too-many': 'Too many to check, left alone'
+}
+
+function videoCount(count: number): string {
+  return count === 1 ? '1 video' : `${count.toLocaleString()} videos`
+}
+
+function Screen({ run, cancel, progress }: ToolScreenProps) {
+  const [stage, setStage] = useState<'start' | 'looking' | 'listed' | 'working' | 'done'>('start')
+  const [scan, setScan] = useState<Scan | null>(null)
+  const [preview, setPreview] = useState<Preview | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
+
+  const look = async () => {
+    setStage('looking')
+    setMessage(null)
+    setPreview(null)
+    const result = await run('scan')
+    if (!result.ok) {
+      setStage('start')
+      setMessage(MESSAGES[result.reason] ?? MESSAGES.failed!)
+      return
+    }
+    setScan(result.value as Scan)
+    setStage('listed')
+  }
+
+  const askPreview = async (kind: Preview['kind'], id: number, confirmed = false) => {
+    setMessage(null)
+    const action = kind === 'theme' ? 'previewTheme' : 'previewVideos'
+    const result = await run(action, kind === 'theme' ? { id, confirmed } : { id })
+    if (!result.ok) {
+      setMessage(MESSAGES[result.reason] ?? MESSAGES.failed!)
+      return
+    }
+    const value = result.value as Omit<Preview, 'kind' | 'id'>
+    setPreview({ kind, id, ...value })
+  }
+
+  const move = async () => {
+    if (!preview?.planId) return
+    setStage('working')
+    const action = preview.kind === 'theme' ? 'moveTheme' : 'moveVideos'
+    const result = await run(action, { planId: preview.planId })
+    setPreview(null)
+    setScan(null)
+    setStage('done')
+    if (!result.ok) {
+      setMessage(MESSAGES[result.reason] ?? MESSAGES.failed!)
+      return
+    }
+    const outcome = result.value as ApplyOutcome
+    if (outcome.status === 'done') setMessage('Set aside. History can put everything back.')
+    else if (outcome.status === 'interrupted')
+      setMessage('Some files were set aside, but not all could be put back yet. Open History to finish putting them back.')
+    else setMessage(MESSAGES[outcome.reason] ?? MESSAGES.other!)
+  }
+
+  const busy = stage === 'looking' || stage === 'working'
+
+  return (
+    <>
+      {message && <p role="status">{message}</p>}
+
+      {stage === 'start' && (
+        <button type="button" className="primary" onClick={look}>
+          Look at themes and video previews
+        </button>
+      )}
+      {stage === 'looking' && (
+        <p className="muted">Looking through the card. Nothing is changed.</p>
+      )}
+      {stage === 'working' && (
+        <div className="backup-progress">
+          {progress ? (
+            <progress max={progress.total || 1} value={progress.done} aria-label="Setting files aside" />
+          ) : (
+            <progress aria-label="Setting files aside" />
+          )}
+          <p className="muted small">Setting files aside…</p>
+        </div>
+      )}
+
+      {scan && (stage === 'listed' || stage === 'done') && (
+        <>
+          <section className="theme-section">
+            <h2>Themes</h2>
+            <p className="muted small">{scan.inUseNote}</p>
+            {!scan.inUseKnown && <p className="theme-warning">Check the menu before you set a theme aside.</p>}
+            {scan.themes.length === 0 ? (
+              <p>No themes were found.</p>
+            ) : (
+              <ul className="rows theme-list">
+                {scan.themes.map((theme) => (
+                  <li key={theme.id}>
+                    <div>
+                      <span className="row-name">{theme.name}</span>
+                      <span className="muted small block">
+                        {theme.status === 'link' || theme.status === 'empty' || theme.status === 'has-links'
+                          ? THEME_STATUS[theme.status]
+                          : `${fileCount(theme.files)}${theme.status === 'ok' ? '' : ' or more'}${theme.picture ? '' : ' · no picture'}`}
+                        {theme.status !== 'ok' && theme.status !== 'empty' && theme.status !== 'link' && theme.status !== 'has-links'
+                          ? ` · ${THEME_STATUS[theme.status]}`
+                          : ''}
+                      </span>
+                      {theme.notes.map((note) => (
+                        <span key={note} className="muted small block">
+                          {note}
+                        </span>
+                      ))}
+                    </div>
+                    <span className="muted figure">
+                      {theme.status === 'ok' || theme.status === 'unreadable' || theme.status === 'too-many-files'
+                        ? formatSize(theme.bytes)
+                        : ''}
+                    </span>
+                    {theme.status === 'ok' && scan.themes.length > 1 && (
+                    <button
+                      type="button"
+                      className="link"
+                      disabled={busy}
+                      onClick={() => askPreview('theme', theme.id)}
+                    >
+                      Set aside
+                    </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {scan.themeNotes.map((note) => (
+              <p key={note} className="muted small">
+                {note}
+              </p>
+            ))}
+          </section>
+
+          <section className="theme-section">
+            <h2>Video previews by console</h2>
+            <p className="muted small">
+              Videos are the short clips the menu plays on a game's page. Setting them aside also removes their entries from
+              the game list. Nothing is deleted.
+            </p>
+            {scan.consoles.length === 0 ? (
+              <p>No consoles with video previews were found.</p>
+            ) : (
+              <ul className="rows theme-list">
+                {scan.consoles.map((c) => (
+                  <li key={c.id}>
+                    <div>
+                      <span className="row-name">{c.name}</span>
+                      <span className="muted small block">
+                        {c.videos === 0 ? 'No videos' : videoCount(c.videos)}
+                        {c.status !== 'ok' && c.status !== 'none' ? ` · ${CONSOLE_STATUS[c.status]}` : ''}
+                      </span>
+                      {c.notes.map((note) => (
+                        <span key={note} className="muted small block">
+                          {note}
+                        </span>
+                      ))}
+                    </div>
+                    <span className="muted figure">{c.videos > 0 ? formatSize(c.bytes) : ''}</span>
+                    {c.status === 'ok' && (
+                    <button
+                      type="button"
+                      className="link"
+                      disabled={busy}
+                      onClick={() => askPreview('videos', c.id)}
+                    >
+                      Set aside
+                    </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          {preview && (
+            <div className="confirm">
+              {preview.askFirst ? (
+                <>
+                  <p>Is this theme not the one the menu uses?</p>
+                  <div className="inline-actions">
+                    <button type="button" className="primary" onClick={() => askPreview('theme', preview.id, true)}>
+                      Yes, set it aside
+                    </button>
+                    <button type="button" className="outline" onClick={() => setPreview(null)}>
+                      Cancel
+                    </button>
+                  </div>
+                </>
+              ) : preview.planId ? (
+                <>
+                  <p>
+                    Set aside {fileCount(preview.files)}, {formatSize(preview.bytes)}?
+                  </p>
+                  <p className="muted small">They are moved into the card's holding folder. History can put them back.</p>
+                  <div className="inline-actions">
+                    <button type="button" className="primary" onClick={move}>
+                      Set aside these
+                    </button>
+                    <button type="button" className="outline" onClick={() => setPreview(null)}>
+                      Cancel
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p>Nothing can be set aside from this choice.</p>
+                  <button type="button" className="outline" onClick={() => setPreview(null)}>
+                    Back
+                  </button>
+                </>
+              )}
+              {preview.skipped.map((text) => (
+                <p key={text} className="muted small">
+                  {text}
+                </p>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {stage === 'looking' && (
+        <p>
+          <button type="button" className="link" onClick={cancel}>
+            Stop
+          </button>
+        </p>
+      )}
+      {stage === 'done' && (
+        <p>
+          <button type="button" className="outline" onClick={look}>
+            Look again
+          </button>
+        </p>
+      )}
+    </>
+  )
+}
+
+export const tool: ToolScreen = {
+  id: 'theme-video',
+  title: 'Themes and video previews',
+  summary: 'Shows the themes and video previews on the card, with their sizes, and sets the ones you choose aside. History can put them back.',
+  group: 'Pictures and sound',
+  Screen
+}
