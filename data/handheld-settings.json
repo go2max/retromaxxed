@@ -155,5 +155,81 @@
         { "value": "false", "label": "Off" }
       ]
     }
+  ],
+  "n64": [
+    {
+      "id": "n64_rice_skip",
+      "name": "Skip every other frame (Rice plugin)",
+      "help": "Draws every other frame so slow games run faster. Motion looks choppy. Only works with the Rice video plugin.",
+      "group": "N64 (Mupen64Plus)",
+      "file": "mupen64plus",
+      "section": "Video-Rice",
+      "key": "SkipFrame",
+      "style": "ini",
+      "values": [
+        { "value": "false", "label": "Off" },
+        { "value": "true", "label": "On" }
+      ]
+    },
+    {
+      "id": "n64_glide_skip",
+      "name": "Skip frames (Glide64 plugin)",
+      "help": "Skips this many frames each time, so slow games run faster. Motion looks choppy. Only works with the Glide64 video plugin.",
+      "group": "N64 (Mupen64Plus)",
+      "file": "mupen64plus",
+      "section": "Video-Glide64mk2",
+      "key": "maxframeskip",
+      "style": "ini",
+      "values": [
+        { "value": "0", "label": "Off" },
+        { "value": "1", "label": "1 frame" },
+        { "value": "2", "label": "2 frames" }
+      ]
+    }
+  ],
+  "dreamcast": [
+    {
+      "id": "dc_resolution",
+      "name": "Screen size",
+      "help": "Draws the game smaller inside Flycast. Half size is much faster but softer. Native is the game's own size.",
+      "group": "Dreamcast (Flycast)",
+      "file": "flycast",
+      "section": "config",
+      "key": "rend.Resolution",
+      "style": "ini",
+      "values": [
+        { "value": "240", "label": "Half (faster, softer)" },
+        { "value": "480", "label": "Native" }
+      ]
+    },
+    {
+      "id": "dc_auto_skip",
+      "name": "Automatic frame skipping",
+      "help": "Flycast skips frames on its own when a game slows down. Motion can look uneven. Normal skips only when the chip is slow on both sides; Maximum skips more often.",
+      "group": "Dreamcast (Flycast)",
+      "file": "flycast",
+      "section": "config",
+      "key": "pvr.AutoSkipFrame",
+      "style": "ini",
+      "values": [
+        { "value": "0", "label": "Off" },
+        { "value": "1", "label": "Normal" },
+        { "value": "2", "label": "Maximum" }
+      ]
+    },
+    {
+      "id": "dc_shadows",
+      "name": "Shadows",
+      "help": "Turns off the shadows some games draw. Faster on slow handhelds. Shadows will be missing.",
+      "group": "Dreamcast (Flycast)",
+      "file": "flycast",
+      "section": "config",
+      "key": "rend.ModifierVolumes",
+      "style": "ini",
+      "values": [
+        { "value": "yes", "label": "On" },
+        { "value": "no", "label": "Off" }
+      ]
+    }
   ]
 }
