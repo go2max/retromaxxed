@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useId, useState } from 'react'
 import type { HandheldStatus, ThemeBackgrounds } from '../../../core/handheld-types'
 import { plural, REMOVED_TEXT } from './text'
-import { SETTINGS_CATALOGUE, type SettingEntry } from '../../../core/handheld-catalogue'
+import { EVERY_SETTING, type SettingEntry } from '../../../core/handheld-catalogue'
 import type { HandheldState, Note } from './useHandheld'
 import './handheld.css'
 
@@ -217,9 +217,9 @@ function EmulatorSettings({ view }: { view: HandheldState }) {
     <section className="section" aria-labelledby="hh-emulator">
       <h2 id="hh-emulator">Emulator settings</h2>
       <p className="muted">These apply at the next start of the handheld, not while a game is running. “Leave as it is” keeps the handheld's own setting.</p>
-      {SETTINGS_CATALOGUE.map((entry, index) => (
+      {EVERY_SETTING.map((entry, index) => (
         <Fragment key={entry.id}>
-          {entry.group !== SETTINGS_CATALOGUE[index - 1]?.group && <h3 className="sub">{entry.group}</h3>}
+          {entry.group !== EVERY_SETTING[index - 1]?.group && <h3 className="sub">{entry.group}</h3>}
           <EmulatorSetting entry={entry} value={choices[entry.id]} onChange={(value) => view.updateChoice(entry.id, value)} />
         </Fragment>
       ))}

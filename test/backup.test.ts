@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import * as yauzl from 'yauzl'
 import * as yazl from 'yazl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { checkBackup, createBackup, listBackups, planBackup } from '../src/core/backup'
+import { biosTotals, checkBackup, createBackup, listBackups, planBackup } from '../src/core/backup'
 import { isSaveFileName } from '../src/core/saves'
 import { makeSampleCard } from '../src/core/sample'
 import type { Drive } from '../src/core/types'
@@ -603,6 +603,7 @@ describe('planBackup', () => {
     const plan = await planBackup({ ...card, partitions: card.partitions.map((p) => ({ ...p, mountPath: null })) })
     expect(plan.notes).toEqual([
       'No start-up files were found on this card.',
+      'No BIOS files were found in a bios folder on this card.',
       "No saves were found. Some emulators may keep them where this computer can't look."
     ])
   })
@@ -643,6 +644,47 @@ describe('listBackups', () => {
 
   it('returns an empty list when the vault does not exist', async () => {
     expect(await listBackups(join(root, 'missing'))).toEqual([])
+  })
+})
+
+describe('BIOS files: the plan note and the earlier-backups list', () => {
+  it('notes when the bios folder is missing, and when it is empty, and says nothing when it has files', async () => {
+    await rm(join(EASY(), 'bios'), { recursive: true, force: true })
+    const missing = await planBackup(card)
+    expect(missing.bios.files).toBe(0)
+    expect(missing.notes).toContain('No BIOS files were found in a bios folder on this card.')
+
+    await mkdir(join(EASY(), 'bios'), { recursive: true })
+    const empty = await planBackup(card)
+    expect(empty.notes).toContain('No BIOS files were found in a bios folder on this card.')
+
+    await put(join(EASY(), 'bios', 'x.bin'), 'bios!')
+    const withFiles = await planBackup(card)
+    expect(withFiles.notes.some((n) => n.includes('BIOS'))).toBe(false)
+  })
+
+  it('an earlier backup reports its BIOS file count and size from its manifest', async () => {
+    await put(join(EASY(), 'bios', 'gb', 'boot.bin'), 'one')
+    await put(join(EASY(), 'bios', 'x.rom'), 'twotwo')
+    const plan = await planBackup(card)
+    const outcome = await createBackup(card, vault)
+    expect(outcome.status).toBe('complete')
+    const name = (outcome as { name: string }).name
+    expect(await biosTotals(vault, name)).toEqual({ files: plan.bios.files, bytes: plan.bios.bytes })
+  })
+
+  it('a backup with no BIOS files reports zero, not unreadable', async () => {
+    await rm(join(EASY(), 'bios'), { recursive: true, force: true })
+    const outcome = await createBackup(card, vault)
+    const name = (outcome as { name: string }).name
+    expect(await biosTotals(vault, name)).toEqual({ files: 0, bytes: 0 })
+  })
+
+  it('a backup whose manifest cannot be read says unreadable, never zero', async () => {
+    await mkdir(vault, { recursive: true })
+    await writeFile(join(vault, '2026-01-01 09.00.00 Card.zip'), 'not a zip')
+    expect(await biosTotals(vault, '2026-01-01 09.00.00 Card.zip')).toBe('unreadable')
+    expect(await biosTotals(vault, '../escape.zip')).toBe('unreadable')
   })
 })
 
