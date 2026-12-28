@@ -83,3 +83,28 @@ describe('last played', () => {
     expect((await readFile(join(games, 'nes/gamelist.xml'))).toString('utf8')).toContain('<playcount>1</playcount>')
   })
 })
+
+describe('clean up last played leaves favourites, artwork and saves alone', () => {
+  it('removes the two play tags from a game and nothing else about it, and its save and picture are the same bytes', async () => {
+    await writeFile(
+      join(games, 'nes/gamelist.xml'),
+      '<gameList><game><path>./B.nes</path><name>Bee</name><favorite>true</favorite><hidden>false</hidden><image>./images/B.png</image><playcount>2</playcount><lastplayed>20240301T080000</lastplayed><genre>Puzzle</genre></game></gameList>'
+    )
+    await mkdir(join(games, 'nes', 'images'), { recursive: true })
+    await writeFile(join(games, 'nes', 'images', 'B.png'), Buffer.from([137, 80, 78, 71, 1, 2, 3]))
+    await writeFile(join(games, 'nes', 'B.srm'), Buffer.from('save bytes'))
+    const picture = await readFile(join(games, 'nes', 'images', 'B.png'))
+    const save = await readFile(join(games, 'nes', 'B.srm'))
+
+    const plan = await planLastPlayed(drive)
+    const result = await cleanLastPlayed(drive, ['nes/B.nes'], plan.version)
+    expect(result.status).toBe('done')
+
+    const xml = (await readFile(join(games, 'nes/gamelist.xml'))).toString('utf8')
+    expect(xml).toBe(
+      '<gameList><game><path>./B.nes</path><name>Bee</name><favorite>true</favorite><hidden>false</hidden><image>./images/B.png</image><genre>Puzzle</genre></game></gameList>'
+    )
+    expect((await readFile(join(games, 'nes', 'images', 'B.png'))).equals(picture)).toBe(true)
+    expect((await readFile(join(games, 'nes', 'B.srm'))).equals(save)).toBe(true)
+  })
+})
