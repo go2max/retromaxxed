@@ -1094,11 +1094,11 @@ app.on('second-instance', () => {
 
 void app.whenReady().then(() => {
   if (!gotLock) return
+  // Handlers first: every window, the self-check's too, asks for the update state as soon as it loads.
+  registerUpdateHandlers()
   if (runSelfCheckIfRequested()) return
   // The theme is set before the window exists, so the first paint already uses it.
   applySavedTheme()
-  // Handlers first: the window can ask for the update state as soon as it loads.
-  registerUpdateHandlers()
   createWindow()
   // An update install never starts while anything is written, read for a check, moved, flashed or planned.
   void startUpdateChecks(updateIsFree)
