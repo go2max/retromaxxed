@@ -24,7 +24,7 @@ import { shotForArt } from './tools/screenshots'
 import { allConsoles } from '../core/consoles'
 import { checkCode, parseCheatsDetailed, readGameCheats } from '../core/cheats'
 import { hasCheatIndex } from '../core/cheat-index'
-import { checkChanges, listChanges, planArchive } from '../core/changes'
+import { checkChanges, listChanges, planArchive, planFreeSpace } from '../core/changes'
 import { compareCopiesOnCard, type SameContentResult } from '../core/duplicate-content'
 import { listDrives } from '../core/drives'
 import { ejectDrive } from '../core/eject'
@@ -34,7 +34,7 @@ import { reportText } from '../core/report-text'
 import { checkDrive } from '../core/safety'
 import { registerMoveHandlers } from './move'
 import { registerHandheld } from './handheld'
-import { applyAndRecord, cardName, recordEntry, saveCheatsAndRecord, undoAndRecord } from './record'
+import { applyAndRecord, cardName, freeAndRecord, recordEntry, saveCheatsAndRecord, undoAndRecord } from './record'
 import { addSampleHandheld } from './sample-handheld'
 import { makeSampleCard } from '../core/sample'
 import { scanCard, withGamesPartition } from '../core/scan'
@@ -64,7 +64,9 @@ import type {
   Library,
   LogFile,
   LogReport,
-  UndoOutcome
+  UndoOutcome,
+  FreeOutcome,
+  FreePreviewOutcome
 } from '../core/types'
 
 const SITE = 'https://github.com/go2max/rk3326-studio'
@@ -640,6 +642,34 @@ ipcMain.handle('duplicates:stop', (): void => {
 ipcMain.handle('changes:list', async (_event, id: unknown): Promise<ChangeRecord[] | null> => {
   const drive = await findDrive(id)
   return drive ? listChanges(drive) : null
+})
+
+// Freeing space: a preview (reads only) and the delete itself. The window sends the id and the typed word, never a path.
+ipcMain.handle('changes:freePreview', async (_event, id: unknown, changeId: unknown): Promise<FreePreviewOutcome | null> => {
+  if (typeof changeId !== 'string') throw new Error('Invalid change')
+  const drive = await findDrive(id)
+  if (!drive) return null
+  return planFreeSpace(drive, changeId)
+})
+
+ipcMain.handle('changes:free', async (event, id: unknown, changeId: unknown, typed: unknown): Promise<FreeOutcome | null> => {
+  if (typeof changeId !== 'string') throw new Error('Invalid change')
+  if (busy) return { status: 'failed', reason: 'other' }
+  busy = true
+  const progress = progressSender(event.sender, 'changes:progress')
+  let touched: string | null = null
+  try {
+    const drive = await findDrive(id)
+    if (!drive) return null
+    touched = drive.id
+    return await freeAndRecord(drive, vaultFor(drive), changeId, typed, progress.send)
+  } catch {
+    return { status: 'failed', reason: 'other' }
+  } finally {
+    progress.flush()
+    if (touched) forgetArt(touched, false)
+    busy = false
+  }
 })
 
 // Only reads. Skipped while a change is running, because its record is still "running" on purpose.

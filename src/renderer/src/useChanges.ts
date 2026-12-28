@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ApplyOutcome, BackupProgress, ChangePlan, ChangeRecord, DuplicateGroup, UndoOutcome } from '../../core/types'
+import type {
+  ApplyOutcome,
+  BackupProgress,
+  ChangePlan,
+  ChangeRecord,
+  DuplicateGroup,
+  FreeOutcome,
+  FreePreviewOutcome,
+  UndoOutcome
+} from '../../core/types'
 import { fileCount } from './format'
 import type { Loaded } from './useBackup'
 
@@ -50,6 +59,12 @@ export interface ChangesView {
   apply: () => void
   ensureHistory: () => void
   undo: (changeId: string) => void
+  /** Freeing space: the change whose delete is running, if any, and the last result. */
+  freeing: string | null
+  freeResult: { changeId: string; outcome: FreeOutcome } | null
+  /** What freeing would delete and keep. Reads only. */
+  previewFree: (changeId: string) => Promise<FreePreviewOutcome>
+  free: (changeId: string, typed: string) => Promise<void>
 }
 
 /** Setting games aside: selection, preview, moving, and the change history. Held in Report, so it survives tab switches. */
@@ -66,6 +81,8 @@ export function useChanges(driveId: string, reloadLibrary: () => void): ChangesV
   const [undoing, setUndoing] = useState<string | null>(null)
   const [undoProgress, setUndoProgress] = useState<BackupProgress | null>(null)
   const [undoResult, setUndoResult] = useState<{ changeId: string; outcome: UndoOutcome } | null>(null)
+  const [freeing, setFreeing] = useState<string | null>(null)
+  const [freeResult, setFreeResult] = useState<{ changeId: string; outcome: FreeOutcome } | null>(null)
   const [focusChangeId, setFocusChangeId] = useState<string | null>(null)
   const [announcement, setAnnouncement] = useState('')
   const mounted = useRef(false)
@@ -244,8 +261,54 @@ export function useChanges(driveId: string, reloadLibrary: () => void): ChangesV
     [driveId, refreshHistory, reloadLibrary]
   )
 
+  const previewFree = useCallback(
+    async (changeId: string): Promise<FreePreviewOutcome> => {
+      try {
+        return (await window.studio.freePreview(driveId, changeId)) ?? { status: 'failed', reason: 'card-removed' }
+      } catch {
+        return { status: 'failed', reason: 'other' }
+      }
+    },
+    [driveId]
+  )
+
+  const free = useCallback(
+    async (changeId: string, typed: string) => {
+      if (busy.current) return
+      busy.current = true
+      setFreeing(changeId)
+      setFreeResult(null)
+      setAnnouncement('Freeing space.')
+      let result: FreeOutcome
+      try {
+        result = (await window.studio.freeChange(driveId, changeId, typed)) ?? { status: 'failed', reason: 'card-removed' }
+      } catch {
+        result = { status: 'failed', reason: 'other' }
+      } finally {
+        busy.current = false
+      }
+      if (!mounted.current) return
+      setFreeing(null)
+      setFreeResult({ changeId, outcome: result })
+      reloadLibrary()
+      void refreshHistory()
+      setAnnouncement(
+        result.status === 'done'
+          ? `${fileCount(result.removed.length)} removed.`
+          : result.status === 'interrupted'
+            ? 'Freeing space stopped part way.'
+            : 'Nothing was removed.'
+      )
+    },
+    [driveId, refreshHistory, reloadLibrary]
+  )
+
   return {
     refreshHistory,
+    freeing,
+    freeResult,
+    previewFree,
+    free,
     selected,
     toggle,
     selectExtras,
