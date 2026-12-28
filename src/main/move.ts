@@ -25,6 +25,7 @@ import { hashGate, sameFile } from '../core/hash-gate'
 import { needFor, type CheckResult } from '../core/computer-check'
 import { checkThisComputer, lookPower, lookUsedGames } from './computer-check'
 import { findBootPartition, scanBoot, scanCard } from '../core/scan'
+import { identifyChip } from '../core/identify'
 import { suggestSystems, SYSTEMS } from '../core/systems'
 import { applyModel, describeDifferences, listModels, pickModel, planModel, type ModelOutcome } from '../core/models'
 import { makeDtb, SAMPLE_PANEL_INIT } from '../core/sample'
@@ -36,8 +37,11 @@ import {
   findNewCard,
   findOldCard,
   forgetNewCard,
+  HandheldChipView,
   isOldCard,
+  localDateText,
   newMoveState,
+  UNKNOWN_HANDHELD,
   readMoveState,
   verdictFor,
   viewOf,
@@ -348,6 +352,56 @@ async function oldCardNow(host: MoveHost, state: MoveState): Promise<Drive | nul
   return found ? set.one(found.id) : null
 }
 
+/**
+ * Reads the chip of the old card's start-up part, without writing anything. `remember` is false when the read itself
+ * failed, so a failed read never replaces an earlier answer.
+ */
+async function readChipNow(old: Drive): Promise<{ view: HandheldChipView; remember: boolean }> {
+  try {
+    const boot = await findBootPartition(old)
+    if (!boot?.mountPath) {
+      return {
+        view: { chip: 'unknown', found: null, evidence: ["The handheld's card has no start-up part that can be read, so its chip can't be checked."], readOn: null },
+        remember: false
+      }
+    }
+    const { dtbs } = await scanBoot(boot.mountPath)
+    return { view: { ...identifyChip(dtbs), readOn: null }, remember: true }
+  } catch {
+    return {
+      view: { chip: 'unknown', found: null, evidence: ["The handheld's card could not be read, so its chip can't be checked."], readOn: null },
+      remember: false
+    }
+  }
+}
+
+/** Saves the answer in the flow's state, unless it is already saved for today. Tied to the old card the flow holds. */
+async function rememberChip(practice: boolean, view: HandheldChipView): Promise<void> {
+  const readOn = localDateText(new Date())
+  const current = (await loadState(practice))?.handheldChip
+  if (current && current.chip === view.chip && current.found === view.found && current.readOn === readOn && current.evidence.join('\n') === view.evidence.join('\n')) return
+  await updateState(practice, (s) => {
+    s.handheldChip = { chip: view.chip, found: view.found, evidence: view.evidence, readOn }
+  })
+}
+
+/**
+ * The chip the handheld's own card (the old card) is for. This is the chip that matters for a new system; the blank new
+ * card says nothing about the handheld. When the old card is here it is read now and remembered. When it is out, the
+ * remembered answer is used and its date is given. Unknown only when it was never read.
+ */
+async function handheldChipNow(host: MoveHost, state: MoveState): Promise<HandheldChipView> {
+  const old = await oldCardNow(host, state)
+  if (old) {
+    const { view, remember } = await readChipNow(old)
+    if (remember) await rememberChip(state.practice, view)
+    return view
+  }
+  const memory = state.handheldChip
+  if (!memory) return UNKNOWN_HANDHELD
+  return { chip: memory.chip, found: memory.found, evidence: memory.evidence, readOn: memory.readOn }
+}
+
 /** The new card, looked up now: the one the flow last wrote, never the old card. See findNewCard. */
 async function newCardNow(host: MoveHost, state: MoveState): Promise<Drive | null> {
   if (!state.written) return null
@@ -496,7 +550,7 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
   const viewFor = async (state: MoveState | null, practice: boolean): Promise<MoveView | null> => {
     if (!state) return null
     const old = await oldCardNow(host, state)
-    return viewOf(state, await cardWritingAllowed(), FLASHING_ENABLED, old !== null)
+    return viewOf(state, await cardWritingAllowed(), FLASHING_ENABLED, old !== null, await handheldChipNow(host, state))
   }
 
   /** Runs one card job in the busy slot. The job's own pause handle is set inside. */
@@ -878,7 +932,8 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
   })
 
   // Writes. Every check is made again here: the setting, the typed word, the practice run, and the card itself.
-  ipcMain.handle('move:write', async (event, driveId: unknown, cardId: unknown, typed: unknown, anyway: unknown) => {
+  // anyway: the battery question's "write anyway". acceptUnknown: the window's tick for "the chip is not known". Both are checked here.
+  ipcMain.handle('move:write', async (event, driveId: unknown, cardId: unknown, typed: unknown, anyway: unknown, acceptUnknown: unknown) => {
     const practice = isPractice(driveId)
     const state = await loadState(practice)
     if (!state?.image || typeof cardId !== 'string') return { status: 'blocked' as const, why: 'no-card' as const }
@@ -890,6 +945,10 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     const set = await cardSet(host, practice)
     const drive = await set.one(cardId)
     if (!system || !drive || isOldCard(state, drive)) return { status: 'blocked' as const, why: 'no-card' as const }
+    // The handheld's chip comes from the old card, never from the new one.
+    const handheld = await handheldChipNow(host, state)
+    if (handheld.chip === 'other') return { status: 'blocked' as const, why: 'other-chip' as const, found: handheld.found }
+    if (handheld.chip === 'unknown' && acceptUnknown !== true) return { status: 'blocked' as const, why: 'unknown-chip' as const }
     const pass = state.practiceOk
     if (!pass || pass.cardId !== cardId || pass.imageSha256 !== state.image.sha256 || pass.cardSize !== drive.size) {
       return { status: 'blocked' as const, why: 'no-practice' as const }

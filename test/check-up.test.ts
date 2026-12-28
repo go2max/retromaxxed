@@ -156,10 +156,10 @@ describe('a card for another chip', () => {
     const boot = card.partitions.find((p) => p.label === 'BOOT')!.mountPath!
     await writeFile(join(boot, 'rk3326-r35s-linux.dtb'), makeDtb('Other board', ['rockchip,rk3566']))
     const result = await run()
-    expect(result.warnings[0]).toMatch(/not an RK3326 handheld\. Do not write a system to this card\./)
+    expect(result.warnings[0]).toMatch(/not an RK3326 or PX30 handheld\. Do not write a system to this card\./)
     expect(find(result, 'chip')).toMatchObject({ verdict: 'look' })
     const text = reportText(result, { ticks: {}, now: new Date('2026-12-27T10:00:00Z') })
-    expect(text.split('\n')[3]).toMatch(/not an RK3326 handheld/)
+    expect(text.split('\n')[3]).toMatch(/not an RK3326 or PX30 handheld/)
     // "Do not write a system to this card" is the warning itself, so only other suggestions are checked.
     const suggestions = result.steps.map((s) => s.action ?? '').filter((a) => !/^Do not/.test(a))
     expect(suggestions.join('\n')).not.toMatch(/flash|install|write|image/i)

@@ -67,7 +67,7 @@ function verdict({ chip, layout }: CardReport): { line: string; next: string; to
   }
   if (chip.chip === 'rk3326') {
     return {
-      line: 'Set up for an RK3326 handheld',
+      line: 'Set up for an RK3326 or PX30 handheld',
       next: 'If your handheld starts with this card, it should be the kind this app is made for.',
       tone: 'good'
     }
@@ -75,7 +75,7 @@ function verdict({ chip, layout }: CardReport): { line: string; next: string; to
   if (chip.chip === 'other') {
     return {
       line: `Set up for ${chip.found}`,
-      next: "This card isn't for an RK3326 handheld. Don't install ArkOS or its successors on a handheld that starts with this card.",
+      next: "This card isn't for an RK3326 or PX30 handheld. Don't install ArkOS or its successors on a handheld that starts with this card.",
       tone: 'bad'
     }
   }
