@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { ToolResult } from '../../../../core/tool-types'
 import type { ApplyOutcome } from '../../../../core/types'
 import { fileCount, formatSize } from '../../format'
 import type { ToolScreen, ToolScreenProps } from '../index'
@@ -25,6 +26,10 @@ interface ConsoleItem {
 
 interface Scan {
   themes: ThemeItem[]
+  /** The theme the handheld is set to use at its next start, or null for the menu's own. */
+  chosen: string | null
+  /** False when the card's settings could not be read, so the chosen theme is unknown. */
+  chosenKnown: boolean
   inUse: string | null
   inUseKnown: boolean
   inUseNote: string
@@ -68,6 +73,16 @@ const CONSOLE_STATUS: Record<ConsoleItem['status'], string> = {
   'no-gamelist': 'Game list missing, left alone',
   'bad-gamelist': 'Game list does not read cleanly, left alone',
   'too-many': 'Too many to check, left alone'
+}
+
+/** Words for a theme change. Only a change that was made says so. */
+function themeChangeMessage(result: ToolResult, done: string): string {
+  if (!result.ok) return MESSAGES[result.reason] ?? MESSAGES.failed!
+  const value = result.value as { status?: string; reason?: string }
+  if (value.status === 'done') return done
+  if (value.status === 'refused' && value.reason) return value.reason
+  if (value.status === 'changed') return MESSAGES['changed-since-preview']!
+  return MESSAGES[value.reason ?? 'other'] ?? MESSAGES.other!
 }
 
 function videoCount(count: number): string {
@@ -127,6 +142,20 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
 
   const busy = stage === 'looking' || stage === 'working'
 
+  const useTheme = async (theme: ThemeItem) => {
+    setMessage(null)
+    const result = await run('useTheme', { id: theme.id })
+    await look()
+    setMessage(themeChangeMessage(result, `${theme.name} will be used the next time the handheld starts.`))
+  }
+
+  const useMenuTheme = async () => {
+    setMessage(null)
+    const result = await run('useMenuTheme')
+    await look()
+    setMessage(themeChangeMessage(result, "The handheld will use the menu's own theme the next time it starts."))
+  }
+
   return (
     <>
       {message && <p role="status">{message}</p>}
@@ -155,6 +184,19 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
           <section className="theme-section">
             <h2>Themes</h2>
             <p className="muted small">{scan.inUseNote}</p>
+            {!scan.chosenKnown ? (
+              <p className="muted small">The card's settings can't be read, so the theme the handheld uses can't be shown.</p>
+            ) : scan.chosen ? (
+              <p>
+                The handheld is set to use <strong>{scan.chosen}</strong> the next time it starts.{' '}
+                <button type="button" className="link" disabled={busy} onClick={useMenuTheme}>
+                  Use the menu's own theme
+                </button>
+              </p>
+            ) : (
+              <p className="muted small">The handheld uses the menu's own theme. Pick one below to change it.</p>
+            )}
+            <p className="muted small">A theme is used only when it is on the card with a readable theme.xml. Otherwise the menu keeps its own.</p>
             {!scan.inUseKnown && <p className="theme-warning">Check the menu before you set a theme aside.</p>}
             {scan.themes.length === 0 ? (
               <p>No themes were found.</p>
@@ -183,6 +225,11 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
                         ? formatSize(theme.bytes)
                         : ''}
                     </span>
+                    {theme.status === 'ok' && theme.name !== scan.chosen && (
+                      <button type="button" className="link" disabled={busy} onClick={() => useTheme(theme)}>
+                        Use on handheld
+                      </button>
+                    )}
                     {theme.status === 'ok' && scan.themes.length > 1 && (
                     <button
                       type="button"
