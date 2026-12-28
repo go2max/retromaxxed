@@ -15,6 +15,8 @@ export interface HandheldStatus {
   /** "waiting": copied to the card, but not yet run on the handheld. "outdated": an older version is there. */
   helper: 'not-installed' | 'waiting' | 'ready' | 'outdated'
   settings: HandheldSettings
+  /** The emulator settings chosen on the card: catalogue id to value. Missing ids mean "leave it as it is". */
+  choices: Record<string, string>
   /** Identifies the settings file as it was read. Saving needs the same value. */
   version: string | null
   backgrounds: BackgroundPicture[]
