@@ -1,4 +1,5 @@
 import { useState, type ComponentType } from 'react'
+import { matchesText } from '../../../core/search'
 import type { ToolResult } from '../../../core/tool-types'
 import './tools.css'
 
@@ -43,7 +44,9 @@ export function problemText(result: Exclude<ToolResult, { ok: true }>): string {
 export function ToolsTab({ driveId }: { driveId: string }) {
   const [openId, setOpenId] = useState<string | null>(null)
   const [progress, setProgress] = useState<ToolScreenProps['progress']>(null)
+  const [text, setText] = useState('')
   const open = tools.find((tool) => tool.id === openId)
+  const shown = tools.filter((tool) => matchesText([tool.title, tool.summary], text))
 
   if (open) {
     const run = async (action: string, args?: unknown) => {
@@ -76,11 +79,40 @@ export function ToolsTab({ driveId }: { driveId: string }) {
   if (tools.length === 0) return <p className="muted">No tools yet.</p>
   return (
     <>
-      {GROUPS.filter((group) => tools.some((tool) => tool.group === group)).map((group) => (
+      <div className="search-row tools-search">
+        <input
+          type="search"
+          className="search"
+          placeholder="Search tools"
+          aria-label="Search tools"
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && text !== '') {
+              event.preventDefault()
+              setText('')
+            }
+          }}
+        />
+        {text !== '' && (
+          <button type="button" className="link" onClick={() => setText('')}>
+            Clear
+          </button>
+        )}
+      </div>
+      {shown.length === 0 && (
+        <div className="empty">
+          <p>No tools match “{text.trim()}”.</p>
+          <button type="button" className="link" onClick={() => setText('')}>
+            Clear search
+          </button>
+        </div>
+      )}
+      {GROUPS.filter((group) => shown.some((tool) => tool.group === group)).map((group) => (
         <section key={group}>
           <h2>{group}</h2>
           <ul className="rows">
-            {tools
+            {shown
               .filter((tool) => tool.group === group)
               .map((tool) => (
                 <li key={tool.id}>

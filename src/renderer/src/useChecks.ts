@@ -1,21 +1,37 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { BackupCheck } from '../../core/types'
+import type { BackupCheck, BackupCheckRecord, BackupProgress } from '../../core/types'
 
 export type CheckState = { status: 'checking' } | { status: 'done'; result: BackupCheck } | { status: 'error' }
 
 export interface ChecksView {
-  /** Keyed by backup name. Kept in Report, so it survives switching tabs. */
+  /** Keyed by backup name, for this session. Kept in Report, so it survives switching tabs. */
   checks: Record<string, CheckState>
+  /** The last finished check of each backup, from the app's own record. Keyed by backup name. */
+  last: Record<string, BackupCheckRecord>
+  /** The backup being read right now, with how far it has got. */
+  current: { name: string; progress: BackupProgress | null } | null
+  /** True while a check or a Verify-all run is going. */
+  running: boolean
+  /** True after Stop was pressed, until the run ends. */
+  stopping: boolean
   check: (name: string) => void
+  checkAll: (names: string[]) => void
+  stop: () => void
 }
 
 /**
- * Re-reads earlier backups one at a time. Results that arrive after Report has closed are dropped.
- * `onFinished` runs after every check so the list of backups can reload.
+ * Re-reads earlier backups one at a time. Verify-all runs them in order and stops early when asked.
+ * Results that arrive after Report has closed are dropped. `onFinished` runs after each check so the list can reload.
  */
 export function useChecks(driveId: string, onFinished: () => void): ChecksView {
   const [checks, setChecks] = useState<Record<string, CheckState>>({})
+  const [last, setLast] = useState<Record<string, BackupCheckRecord>>({})
+  const [current, setCurrent] = useState<ChecksView['current']>(null)
+  const [running, setRunning] = useState(false)
+  const [stopping, setStopping] = useState(false)
   const mounted = useRef(false)
+  const stopRequested = useRef(false)
+  const runningNow = useRef(false)
   const finished = useRef(onFinished)
   useEffect(() => {
     finished.current = onFinished
@@ -23,33 +39,83 @@ export function useChecks(driveId: string, onFinished: () => void): ChecksView {
 
   useEffect(() => {
     mounted.current = true
+    const stopListening = window.studio.onBackupCheckProgress((progress) => {
+      if (mounted.current) setCurrent((now) => (now ? { ...now, progress } : now))
+    })
+    void window.studio.lastBackupChecks(driveId).then(
+      (records) => {
+        if (mounted.current && records) setLast(Object.fromEntries(records.map((r) => [r.name, r])))
+      },
+      () => {}
+    )
     return () => {
       mounted.current = false
+      stopListening()
     }
+  }, [driveId])
+
+  const set = useCallback((name: string, state: CheckState | null) => {
+    setChecks((now) => {
+      const next = { ...now }
+      if (state) next[name] = state
+      else delete next[name]
+      return next
+    })
   }, [])
 
-  const set = useCallback((name: string, state: CheckState) => {
-    setChecks((current) => ({ ...current, [name]: state }))
-  }, [])
-
-  const check = useCallback(
-    (name: string) => {
+  /** Runs one check and waits for it. Never throws. */
+  const checkOne = useCallback(
+    async (name: string) => {
       set(name, { status: 'checking' })
-      window.studio.checkBackup(driveId, name).then(
-        (result) => {
-          if (!mounted.current) return
-          set(name, result ? { status: 'done', result } : { status: 'error' })
-          finished.current()
-        },
-        () => {
-          if (!mounted.current) return
-          set(name, { status: 'error' })
-          finished.current()
-        }
-      )
+      setCurrent({ name, progress: null })
+      let result: BackupCheck | null = null
+      try {
+        result = await window.studio.checkBackup(driveId, name)
+      } catch {
+        result = null
+      }
+      if (!mounted.current) return
+      setCurrent(null)
+      if (result?.status === 'stopped') set(name, null)
+      else set(name, result ? { status: 'done', result } : { status: 'error' })
+      const records = await window.studio.lastBackupChecks(driveId).catch(() => null)
+      if (mounted.current && records) setLast(Object.fromEntries(records.map((r) => [r.name, r])))
+      if (mounted.current) finished.current()
     },
     [driveId, set]
   )
 
-  return { checks, check }
+  const checkAll = useCallback(
+    (names: string[]) => {
+      if (runningNow.current || names.length === 0) return
+      runningNow.current = true
+      stopRequested.current = false
+      setRunning(true)
+      setStopping(false)
+      void (async () => {
+        for (const name of names) {
+          if (stopRequested.current || !mounted.current) break
+          await checkOne(name)
+        }
+        runningNow.current = false
+        if (mounted.current) {
+          setRunning(false)
+          setStopping(false)
+          setCurrent(null)
+        }
+      })()
+    },
+    [checkOne]
+  )
+
+  const check = useCallback((name: string) => checkAll([name]), [checkAll])
+
+  const stop = useCallback(() => {
+    if (!runningNow.current) return
+    stopRequested.current = true
+    setStopping(true)
+    void window.studio.stopBackupCheck().catch(() => {})
+  }, [])
+
+  return { checks, last, current, running, stopping, check, checkAll, stop }
 }

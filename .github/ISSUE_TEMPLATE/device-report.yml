@@ -8,6 +8,8 @@ body:
         A DTB is a small file on the card's BOOT partition that tells the system which screen and parts your handheld has. It ends in `.dtb`.
 
         You can fill this in without opening your handheld. "I don't know" is a fine answer.
+
+        Please don't include games, BIOS files, passwords, Wi-Fi names or Wi-Fi passwords, or personal information.
   - type: input
     id: device_name
     attributes:

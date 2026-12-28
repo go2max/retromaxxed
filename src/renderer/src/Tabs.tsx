@@ -1,17 +1,18 @@
 import { useRef, type KeyboardEvent, type ReactNode } from 'react'
 
-export type TabId = 'overview' | 'games' | 'handheld' | 'play' | 'backup' | 'history' | 'logs' | 'tools' | 'files'
+export type TabId = 'overview' | 'games' | 'saves' | 'handheld' | 'play' | 'backup' | 'history' | 'logs' | 'tools' | 'files'
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'games', label: 'Games' },
+  { id: 'saves', label: 'Saves' },
   { id: 'handheld', label: 'Handheld' },
   { id: 'play', label: 'Play' },
   { id: 'backup', label: 'Backup' },
   { id: 'history', label: 'History' },
   { id: 'logs', label: 'Logs' },
   { id: 'tools', label: 'Tools' },
-  { id: 'files', label: 'Hardware files' }
+  { id: 'files', label: 'Hardware' }
 ]
 
 /** Accessible tab strip: arrow keys, Home and End move and select; only the selected tab is in the Tab order. */

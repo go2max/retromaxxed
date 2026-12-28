@@ -31,6 +31,7 @@ export type LedgerAction =
   | 'add'
   | 'speed-test'
   | 'replace-sound'
+  | 'saves'
 
 export interface LedgerItem {
   name: string
@@ -84,6 +85,7 @@ const EMPTY = Buffer.alloc(0)
 const ACTION_LABELS: Record<LedgerAction, string> = {
   repair: 'Repair',
   'set-aside': 'Set aside',
+  saves: 'Saves',
   undo: 'Undo',
   cheats: 'Cheats',
   helper: 'Helper',
