@@ -53,6 +53,12 @@ flowchart LR
     D --> E[Play]
 ```
 
+## Two apps, one project
+
+**The desktop app** runs on your computer and manages the card. **The handheld app** is an optional companion inside the handheld, for things that can only happen there, such as setting the volume at start-up or counting play time. It's still being built and hasn't been tried on a real handheld yet. They share settings through a folder on your card, so no Wi-Fi is needed.
+
+The desktop app works fully on its own. [See what each one does](docs/how-it-fits-together.md).
+
 ## Will it work with my handheld?
 
 The app is for handhelds with the **RK3326** chip, running ArkOS, dArkOS or a related system.
