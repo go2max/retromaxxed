@@ -59,7 +59,7 @@ function noteFor(entry: ArtEntry): string | null {
       return others > 0 ? `Same picture as ${others.toLocaleString()} other ${plural(others, 'game', 'games')}` : 'Same picture as other games'
     }
     case 'ok':
-      return entry.notLinked ? 'Not linked in gamelist.xml' : null
+      return null
   }
 }
 
