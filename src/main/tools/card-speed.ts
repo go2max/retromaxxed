@@ -17,6 +17,7 @@ import {
   type SpeedOutcome
 } from '../../core/card-speed'
 import { checkDrive } from '../../core/safety'
+import { recordSpeedOutcome } from './card-health'
 import type { MainTool } from '../../core/tool-types'
 
 /*
@@ -90,6 +91,7 @@ export const tool: MainTool = {
           names: makeNames()
         })
       )
+      await recordSpeedOutcome(context.drive, outcome)
       if (outcome.status !== 'stopped' || outcome.phase !== 'setup') {
         await context.record({
           action: 'speed-test',

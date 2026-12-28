@@ -71,6 +71,8 @@ Handhelds that look the same can have different parts inside. Some units sold as
 
 **Just got one?** Before you play much, copy your SD card to a computer. The cards that come in the box often fail early. The [Handhelds Wiki](https://handhelds.wiki/R36S_Handheld_Wiki) is a good place to start.
 
+New to handhelds or GitHub? Start with the [plain-English guide](docs/guide/index.md).
+
 ## Want to help?
 
 Yes please, and you don't need to be a programmer. You can test on your own handheld, write guides, share photos, report a device we don't know, or write code.
