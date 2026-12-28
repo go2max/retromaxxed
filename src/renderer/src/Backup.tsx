@@ -208,6 +208,7 @@ export function BackupTab({ view, busy, checks }: { view: BackupView; busy: bool
         Copies your saves, BIOS files, settings and start-up files to this computer. Your card isn't changed. Games aren't
         included.
       </p>
+      <p className="muted">To see each save, keep its earlier versions or put one back, use the Saves tab.</p>
 
       <section className="section">
         <h3>What will be copied</h3>

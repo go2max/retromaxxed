@@ -762,3 +762,23 @@ button.outline.danger { border-color: var(--red); color: var(--red); }
   .move-body { padding-left: 0; }
   .move-step-head { grid-template-columns: 1.5rem minmax(0, 1fr) auto; }
 }
+
+/* Saves tab: hairlines, muted text, one accent. Versions open under their save. */
+.saves { display: grid; gap: 2rem; }
+.saves .row-button { font: inherit; color: var(--text); background: none; border: 0; padding: 0; text-align: left; cursor: pointer; font-weight: 500; }
+.saves .row-button:hover { text-decoration: underline; }
+.save-row { flex-wrap: wrap; }
+.save-row > div { flex: 1 1 14rem; }
+.console-group { display: grid; gap: 0.25rem; }
+.console-group h4 { font-weight: 600; margin-top: 0.5rem; }
+.search-row .search { width: 100%; max-width: 28rem; flex: none; }
+.switch-row { display: flex; align-items: flex-start; gap: 0.5rem; }
+.switch-row input { margin-top: 0.2rem; accent-color: var(--accent); }
+.saves-preview { display: grid; gap: 0.75rem; }
+.saves-preview .rows li { flex-wrap: wrap; }
+.file-lines { display: grid; gap: 0.125rem; margin-top: 0.25rem; padding: 0; list-style: none; }
+.file-lines code { font-size: 12px; overflow-wrap: anywhere; }
+.saves .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.versions { flex-basis: 100%; padding: 0.25rem 0 0.5rem 0.75rem; border-left: 1px solid var(--line); }
+.versions .rows li { padding: 0.375rem 0; }
+.saves-refused .rows li { flex-wrap: wrap; }

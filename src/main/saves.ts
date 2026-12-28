@@ -1,0 +1,190 @@
+import { app, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { assertNoFlash } from '../core/flash/lock'
+import type { BackupProgress, Drive } from '../core/types'
+import { recordEntry } from './record'
+import { cardName } from './card-name'
+import { buildSavesView, type SavesView } from '../core/saves-view'
+import { keepSaves, vaultIndexOf, type KeepOutcome, type VersionRef } from '../core/save-vault'
+import { applyRestore, planRestore, type RestoreOutcome, type RestorePreview, type RestoreTarget } from '../core/save-restore'
+import type { LedgerItem } from '../core/ledger'
+
+/*
+ * The Saves tab's handlers. The window sends ids and save keys only, never paths. Writes share the busy flag with
+ * every other card action. Keeping copies only reads the card, and steps aside when anything else is running.
+ */
+
+export interface SavesDeps {
+  findDrive: (id: unknown) => Promise<Drive | null>
+  vaultFor: (drive: Drive) => string | null
+  claimBusy: () => boolean
+  releaseBusy: () => void
+}
+
+/** One version of a save, as the Saves tab lists it. */
+export interface SaveVersionInfo {
+  id: string
+  seen: string
+  empty: boolean
+  bytes: number
+  files: number
+}
+
+export type KeepResult = KeepOutcome | { status: 'busy' }
+
+const KEY = /^[^\n\r]{1,600}$/
+const VERSION_ID = /^\d{8}-\d{6}-[0-9a-f]{6}$/
+const MAX_TARGETS = 500
+const PLAN_ID = /^[0-9a-f]{24}$/
+
+interface SavesSettings {
+  keepOnPlug: boolean
+}
+
+const DEFAULT_SETTINGS: SavesSettings = { keepOnPlug: true }
+
+function settingsPath(): string {
+  return join(app.getPath('userData'), 'saves-settings.json')
+}
+
+/** On by default. A missing or unreadable settings file gives the default. */
+export async function readSavesSettings(): Promise<SavesSettings> {
+  try {
+    const data = JSON.parse(await readFile(settingsPath(), 'utf8')) as { keepOnPlug?: unknown }
+    return { keepOnPlug: typeof data.keepOnPlug === 'boolean' ? data.keepOnPlug : DEFAULT_SETTINGS.keepOnPlug }
+  } catch {
+    return { ...DEFAULT_SETTINGS }
+  }
+}
+
+async function writeSavesSettings(settings: SavesSettings): Promise<void> {
+  const path = settingsPath()
+  await mkdir(dirname(path), { recursive: true })
+  const temp = `${path}.${process.pid}.tmp`
+  await writeFile(temp, JSON.stringify(settings, null, 2), 'utf8')
+  await rename(temp, path)
+}
+
+function isKey(value: unknown): value is string {
+  return typeof value === 'string' && KEY.test(value)
+}
+
+function isTargets(value: unknown): value is RestoreTarget[] {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.length <= MAX_TARGETS &&
+    value.every((t) => typeof t === 'object' && t !== null && isKey((t as RestoreTarget).key) && typeof (t as RestoreTarget).versionId === 'string' && VERSION_ID.test((t as RestoreTarget).versionId))
+  )
+}
+
+/** Runs one write under the busy flag. A flash in progress means busy, not a crash. */
+async function locked<R>(deps: SavesDeps, task: () => Promise<R>): Promise<R | { status: 'busy' }> {
+  if (!deps.claimBusy()) return { status: 'busy' }
+  try {
+    assertNoFlash()
+    return await task()
+  } catch (error) {
+    if (error instanceof Error && error.name === 'FlashBusyError') return { status: 'busy' }
+    throw error
+  } finally {
+    deps.releaseBusy()
+  }
+}
+
+function progressSender(sender: WebContents, channel: string) {
+  let last = 0
+  let pending: BackupProgress | null = null
+  return {
+    send(progress: BackupProgress) {
+      const now = Date.now()
+      if (now - last >= 100) {
+        last = now
+        pending = null
+        if (!sender.isDestroyed()) sender.send(channel, progress)
+      } else {
+        pending = progress
+      }
+    },
+    flush() {
+      if (pending && !sender.isDestroyed()) sender.send(channel, pending)
+      pending = null
+    }
+  }
+}
+
+export function registerSaveHandlers(deps: SavesDeps): void {
+  ipcMain.handle('saves:view', async (_event: IpcMainInvokeEvent, id: unknown): Promise<SavesView | null> => {
+    const drive = await deps.findDrive(id)
+    const vault = drive && deps.vaultFor(drive)
+    return drive && vault ? buildSavesView(drive, vault) : null
+  })
+
+  ipcMain.handle('saves:keep', async (_event, id: unknown): Promise<KeepResult | null> => {
+    const drive = await deps.findDrive(id)
+    const vault = drive && deps.vaultFor(drive)
+    if (!drive || !vault) return null
+    const result = await locked(deps, () => keepSaves(drive, vault))
+    return result
+  })
+
+  ipcMain.handle('saves:setting-get', async (): Promise<boolean> => (await readSavesSettings()).keepOnPlug)
+
+  ipcMain.handle('saves:setting-set', async (_event, on: unknown): Promise<boolean> => {
+    if (typeof on !== 'boolean') throw new Error('Invalid setting')
+    await writeSavesSettings({ keepOnPlug: on })
+    return on
+  })
+
+  ipcMain.handle('saves:versions', async (_event, id: unknown, key: unknown): Promise<SaveVersionInfo[] | null> => {
+    if (!isKey(key)) throw new Error('Invalid save')
+    const drive = await deps.findDrive(id)
+    const vault = drive && deps.vaultFor(drive)
+    if (!drive || !vault) return null
+    const found = await vaultIndexOf(drive, vault)
+    const record = found?.index.saves[key]
+    if (!record) return []
+    return [...record.versions].reverse().map((v: VersionRef) => ({
+      id: v.id,
+      seen: v.seen,
+      empty: v.empty,
+      bytes: v.files.reduce((sum, f) => sum + f.bytes, 0),
+      files: v.files.length
+    }))
+  })
+
+  ipcMain.handle('saves:plan', async (_event, id: unknown, targets: unknown): Promise<RestorePreview | null> => {
+    if (!isTargets(targets)) throw new Error('Invalid saves')
+    const drive = await deps.findDrive(id)
+    const vault = drive && deps.vaultFor(drive)
+    if (!drive || !vault) return null
+    return planRestore(drive, vault, targets)
+  })
+
+  ipcMain.handle('saves:apply', async (event, id: unknown, planId: unknown): Promise<RestoreOutcome | { status: 'busy' } | null> => {
+    if (typeof planId !== 'string' || !PLAN_ID.test(planId)) throw new Error('Invalid preview')
+    const progress = progressSender(event.sender, 'saves:progress')
+    const result = await locked(deps, async () => {
+      try {
+        const drive = await deps.findDrive(id)
+        const vault = drive && deps.vaultFor(drive)
+        if (!drive || !vault) return null
+        const outcome = await applyRestore(drive, vault, planId, progress.send)
+        await recordRestore(drive, vault, outcome)
+        return outcome
+      } finally {
+        progress.flush()
+      }
+    })
+    return result
+  })
+}
+
+/** Every put-back is written to the repair ledger, as the other changes are. Names are card-relative, never computer paths. */
+async function recordRestore(drive: Drive, vault: string, restore: RestoreOutcome): Promise<void> {
+  const { outcome } = restore
+  const result = outcome.status === 'done' ? 'done' : outcome.status === 'interrupted' ? 'partly' : 'failed'
+  const items: LedgerItem[] = restore.titles.slice(0, 200).map((title) => ({ name: cardName(title) }))
+  await recordEntry(drive, vault, 'saves', 'Put back saves from the computer\'s copies', result, items)
+}
