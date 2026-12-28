@@ -6,7 +6,7 @@ import { allConsoles, consoleInfo } from './consoles'
 import { scanGameList, setGameTags } from './gamelist-edit'
 import type { GameFixOutcome, LastPlayedPlan } from './handheld-types'
 import { checkDrive } from './safety'
-import { gamesPartitions } from './scan'
+import { gamesPartitions, otherGamesRoots } from './scan'
 import type { Drive, Partition } from './types'
 
 /*
@@ -102,7 +102,7 @@ async function gather(drive: Drive): Promise<Gathered> {
   const partitions = gamesPartitions(drive)
   for (const partition of partitions) {
     const root = partition.mountPath!
-    const recorded = await recordedGames(root)
+    const recorded = await recordedGames(root, otherGamesRoots(partitions).get(root) ?? null)
     for (const info of allConsoles()) {
       const folderAbs = join(root, info.folder)
       const names = await readdir(folderAbs).catch(() => null)
@@ -173,8 +173,16 @@ export function parseListDate(value: string | null): number | null {
 }
 
 /** Game ids (card-relative, such as "snes/Game.sfc") named in the handheld's play records. Untrusted; only the ids are kept. */
-async function recordedGames(root: string): Promise<Set<string>> {
+async function recordedGames(root: string, otherRoot: string | null): Promise<Set<string>> {
   const out = new Set<string>()
+  await addRecordedGames(root, false, out)
+  // A record with a root names a game on the other games folder. It counts only for that folder, never this one.
+  if (otherRoot !== null) await addRecordedGames(otherRoot, true, out)
+  return out
+}
+
+/** Adds the games named in the folder's records: plain ones when `rooted` is false, the ones with a root when true. */
+async function addRecordedGames(root: string, rooted: boolean, out: Set<string>): Promise<void> {
   for (const name of PLAY_RECORDS) {
     const text = await readTail(join(root, 'rk3326-studio', name))
     if (text === null) continue
@@ -183,15 +191,16 @@ async function recordedGames(root: string): Promise<Set<string>> {
       try {
         const value = JSON.parse(line) as unknown
         if (value && typeof value === 'object' && typeof (value as { game?: unknown }).game === 'string') {
-          const game = (value as { game: string }).game
-          if (game.length <= 300) out.add(game)
+          const v = value as { game: string; root?: unknown }
+          const isRooted = v.root === 'roms' || v.root === 'roms2'
+          if (isRooted !== rooted) continue
+          if (v.game.length <= 300) out.add(v.game)
         }
       } catch {
         /* a broken line is skipped */
       }
     }
   }
-  return out
 }
 
 async function readTail(path: string): Promise<string | null> {

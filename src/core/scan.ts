@@ -86,6 +86,22 @@ export function gamesPartitions(drive: Drive): Partition[] {
 }
 
 /**
+ * With exactly two games partitions, each one's mount folder maps to the other's. A handheld record that names the other
+ * games folder ("root") is a game on that partition. With one partition, or three, nothing maps: such records are
+ * for a card that is not in this computer, and are never matched to a file here.
+ */
+export function otherGamesRoots(partitions: Partition[]): Map<string, string> {
+  const out = new Map<string, string>()
+  if (partitions.length !== 2) return out
+  const [a, b] = partitions
+  if (a?.mountPath && b?.mountPath) {
+    out.set(a.mountPath, b.mountPath)
+    out.set(b.mountPath, a.mountPath)
+  }
+  return out
+}
+
+/**
  * The games partition for a scan: the labelled one, else a mounted partition with no known label that holds
  * at least three known console folders. A second card for games may have any label.
  */

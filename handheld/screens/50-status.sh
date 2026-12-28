@@ -12,6 +12,18 @@ setting_of() { # key default
   printf '%s' "$v"
 }
 
+# Two short lines: where the settings are, and where the games are. "This card" is the card with Tools.
+games_where_lines() {
+  local other home_has=0 other_has=0
+  if has_console_folder "$FS$ROMS_ROOT"; then home_has=1; fi
+  other=$(other_games_root) && other_has=1
+  printf '%s\n' "Settings: this card, with Tools"
+  if [ "$home_has" = 1 ] && [ "$other_has" = 1 ]; then printf '%s\n' "Games: this card and the second card"
+  elif [ "$other_has" = 1 ]; then printf '%s\n' "Games: second card only"
+  elif [ "$home_has" = 1 ]; then printf '%s\n' "Games: this card only"
+  else printf '%s\n' "Games: no games folder found"; fi
+}
+
 status_text() {
   local volume backgrounds screensaver recording last
   volume=$(setting_of volume "")
@@ -20,6 +32,8 @@ status_text() {
   recording=$(setting_of recordGames 0)
   last=$(sed -n 's/.*"time": "\(.*\)".*/\1/p' "$CARD/helper.json" 2>/dev/null | head -n 1)
   printf '%s\n' "RK3326 Studio $APP_VERSION" "Installed parts: $(installed_version)" ""
+  games_where_lines
+  printf '%s\n' ""
   if [ -n "$volume" ]; then printf '%s\n' "Start-up volume: $volume"; else printf '%s\n' "Start-up volume: left alone"; fi
   case "$backgrounds" in
     every-start) printf '%s\n' "Backgrounds: change at every start" ;;

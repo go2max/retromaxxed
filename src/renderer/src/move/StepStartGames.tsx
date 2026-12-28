@@ -1,9 +1,26 @@
 import { useEffect, useState } from 'react'
 import { formatSize, fileCount } from '../format'
-import { chargerText, copyOutcomeText, readyText, secondsLeft, timeLeftText } from './text'
-import { move, useSystemOptions, type BringPlanView } from './useMove'
+import {
+  chargerText,
+  copyOutcomeText,
+  GAMES_CHOICE_SAME,
+  GAMES_CHOICE_SAME_HELP,
+  GAMES_CHOICE_SEPARATE,
+  GAMES_CHOICE_SEPARATE_HELP,
+  GAMES_PICK_LINE,
+  GAMES_PICK_NONE,
+  GAMES_QUESTION,
+  GAMES_QUESTION_HELP,
+  MENU_NAMES_NOTE,
+  readyText,
+  secondsLeft,
+  timeLeftText,
+  TWO_CARDS_NEXT
+} from './text'
+import { move, useSystemOptions, type BringPlanView, type GamesCardRow } from './useMove'
 import { JobProgress, NextStep, type StepProps } from './MoveFlow'
 import type { ReadyState } from '../../../core/bring-over'
+import type { MoveView } from '../../../main/move-state'
 
 /** Step 6: the first start in the handheld. The practice card's start is simulated when the box is ticked. */
 export function StepStart(props: StepProps) {
@@ -75,26 +92,88 @@ export function StepStart(props: StepProps) {
   )
 }
 
-/** Step 7: copy the games and saves to the new card, once it has finished its first start. */
+/** Step 7: where the games go, then the copy to that card. */
 export function StepGames(props: StepProps) {
   const { driveId, view, apply, progressFor, clearProgress } = props
+  const choice = view.gamesCard
+  const separate = choice?.choice === 'separate'
+  const cardName = separate && choice.card ? choice.card.name : null
   const [ready, setReady] = useState<ReadyState | null | 'checking'>('checking')
   const [plan, setPlan] = useState<BringPlanView | null>(null)
+  const [cards, setCards] = useState<GamesCardRow[] | null>(null)
+  const [refusal, setRefusal] = useState<string | null>(null)
   const [note, setNote] = useState<{ tone: 'good' | 'bad'; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const copying = progressFor('bring')
+  // Re-checked when the choice changes: a new choice, or a card picked, starts the checks again.
+  const choiceKey = JSON.stringify(choice)
+  const picking = choice?.choice === 'separate' && choice.card === null
 
   const check = async () => {
-    setReady('checking')
-    const state = await move.ready(driveId)
-    setReady(state)
-    if (state === 'ready') setPlan(await move.bringPlan(driveId))
+    if (!choice || (choice.choice === 'separate' && !choice.card)) return
+    if (choice.choice === 'same') {
+      setReady('checking')
+      const state = await move.ready(driveId)
+      setReady(state)
+      if (state === 'ready') setPlan(await move.bringPlan(driveId))
+    } else {
+      // The games card is checked by the main process when the plan is made. The system card isn't needed.
+      setReady('ready')
+      setPlan(await move.bringPlan(driveId))
+    }
   }
 
   useEffect(() => {
     void check()
-    // Checked once when the step opens; "Check again" repeats it.
-  }, [driveId])
+    // Checked once when the choice is made; "Check again" repeats it.
+  }, [driveId, choiceKey])
+
+  const loadCards = async () => {
+    setCards(null)
+    const result = await move.gamesCards(driveId)
+    setCards(result?.cards ?? [])
+  }
+
+  useEffect(() => {
+    if (picking) void loadCards()
+  }, [picking, driveId])
+
+  const choose = async (next: 'same' | 'separate') => {
+    setBusy(true)
+    setRefusal(null)
+    try {
+      const result = await move.gamesChoice(driveId, next)
+      if (result && 'status' in result) setNote({ tone: 'bad', text: 'The choice could not be saved. Look again.' })
+      else apply(result)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const useCard = async (cardId: string) => {
+    setBusy(true)
+    setRefusal(null)
+    try {
+      const result = await move.gamesChoice(driveId, 'separate', cardId)
+      if (result && 'status' in result && result.status === 'refused') setRefusal(result.text)
+      else if (result && 'status' in result) setRefusal('The card could not be chosen. Look again.')
+      else apply(result)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const change = async () => {
+    setBusy(true)
+    setNote(null)
+    try {
+      const result = await move.gamesChoice(driveId, 'ask')
+      if (result && 'status' in result) setNote({ tone: 'bad', text: 'Wait until the copy has stopped, then change it.' })
+      else apply(result)
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const start = async () => {
     setBusy(true)
@@ -103,8 +182,10 @@ export function StepGames(props: StepProps) {
       const result = await move.bringStart(driveId)
       if ('why' in result) {
         setNote({ tone: 'bad', text: 'The copy could not start. Nothing was changed on the new card.' })
-      } else if ('ready' in result) {
+      } else if ('status' in result && result.status === 'not-ready') {
         setReady(result.ready)
+      } else if ('status' in result && result.status === 'blocked') {
+        setNote({ tone: 'bad', text: result.text })
       } else {
         apply(result)
         const bring = result.bring
@@ -123,30 +204,95 @@ export function StepGames(props: StepProps) {
 
   const seconds = copying ? secondsLeft(copying.samples, Date.now()) : null
 
-  if (ready === 'checking') return <p>Checking the new card…</p>
+  if (view.bring) return <StepGamesDone view={view} separate={separate} cardName={cardName} />
 
-  if (view.bring) {
+  if (!choice) {
     return (
       <div className="move-step-body">
-        <p role="status">
-          <strong>Games and saves are on the new card.</strong> {fileCount(view.bring.copied)} copied, {view.bring.skipped ? `${view.bring.skipped} already there` : 'none already there'}.
-        </p>
-        {view.bring.problems.length > 0 && (
-          <details>
-            <summary>{view.bring.problems.length} problem{view.bring.problems.length === 1 ? '' : 's'}</summary>
-            <ul className="problems">
-              {view.bring.problems.map((p, i) => (
-                <li key={i}>{p}</li>
-              ))}
-            </ul>
-          </details>
-        )}
-        <p className="callout">Keep your old card somewhere safe until you're happy.</p>
+        <section className="section">
+          <h3>{GAMES_QUESTION}</h3>
+          <p className="muted">{GAMES_QUESTION_HELP}</p>
+        </section>
+        <div className="move-options">
+          <div className="move-option">
+            <p>
+              <button className="primary" disabled={busy} onClick={() => void choose('same')}>
+                {GAMES_CHOICE_SAME}
+              </button>
+            </p>
+            <p className="muted small">{GAMES_CHOICE_SAME_HELP}</p>
+          </div>
+          <div className="move-option">
+            <p>
+              <button className="outline" disabled={busy} onClick={() => void choose('separate')}>
+                {GAMES_CHOICE_SEPARATE}
+              </button>
+            </p>
+            <p className="muted small">{GAMES_CHOICE_SEPARATE_HELP}</p>
+          </div>
+        </div>
       </div>
     )
   }
 
-  if (ready !== 'ready') {
+  if (picking) {
+    return (
+      <div className="move-step-body">
+        <section className="section">
+          <h3>Choose the games card</h3>
+          <p className="muted">{GAMES_PICK_LINE}</p>
+        </section>
+        {refusal && (
+          <p className="callout" role="status">
+            {refusal}
+          </p>
+        )}
+        {cards === null && <p className="muted">Looking at the cards…</p>}
+        {cards !== null && cards.length === 0 && <p className="muted">{GAMES_PICK_NONE}</p>}
+        {cards !== null && cards.length > 0 && (
+          <ul className="move-cards">
+            {cards.map((card) => (
+              <li key={card.id} className={card.verdict.ok ? 'move-card' : 'move-card refused'}>
+                <div className="move-option-head">
+                  <strong>{card.name}</strong>
+                  <span className="muted small">{formatSize(card.size)}</span>
+                </div>
+                <p className="muted small">{card.partitions.map((p) => `${p.label ?? 'No name'}${p.filesystem ? `, ${p.filesystem}` : ''}`).join('; ') || 'No partition found'}</p>
+                {card.verdict.ok ? (
+                  <>
+                    {card.verdict.notes.map((n, i) => (
+                      <p key={i} className="callout small">
+                        {n}
+                      </p>
+                    ))}
+                    <p>
+                      <button className="outline" disabled={busy} onClick={() => void useCard(card.id)}>
+                        Use this card
+                      </button>
+                    </p>
+                  </>
+                ) : (
+                  <p className="small">{card.verdict.text}</p>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="card-actions">
+          <button className="outline" disabled={busy} onClick={() => void loadCards()}>
+            Look again
+          </button>
+          <button className="link" disabled={busy} onClick={() => void change()}>
+            Choose again
+          </button>
+        </p>
+      </div>
+    )
+  }
+
+  if (ready === 'checking') return <p>{separate ? 'Checking the games card…' : 'Checking the new card…'}</p>
+
+  if (!separate && ready !== 'ready') {
     return (
       <div className="move-step-body">
         <p className={ready === 'is-old-card' || ready === 'not-a-new-system' ? 'callout' : ''}>{readyText(ready ?? 'unknown')}</p>
@@ -159,15 +305,25 @@ export function StepGames(props: StepProps) {
     )
   }
 
+  const canChange = !copying && view.bring === null
+  const copyBlocked = plan?.status !== 'ok' || plan.refusal !== null
   return (
     <div className="move-step-body">
-      <p>The new card is ready for games.</p>
+      {separate ? (
+        <p>The games card is checked and ready to take games.</p>
+      ) : (
+        <p>The new card is ready for games.</p>
+      )}
       {plan?.status === 'ok' && (
         <>
           <ul className="rows">
             <li>
               <span className="row-name">Copying from</span>
               <span className="figure">{plan.from === 'folder' ? 'the folder on this computer' : 'the old card'}</span>
+            </li>
+            <li>
+              <span className="row-name">Copying to</span>
+              <span className="figure">{separate ? cardName ?? 'the games card' : 'the new system card'}</span>
             </li>
             <li>
               <span className="row-name">Files to add</span>
@@ -182,6 +338,11 @@ export function StepGames(props: StepProps) {
               <span className="figure">{fileCount(plan.existing ?? 0)}, left alone</span>
             </li>
           </ul>
+          {canChange && (
+            <p className="muted small">
+              Want the games on another card? <button className="link" disabled={busy} onClick={() => void change()}>Change</button>
+            </p>
+          )}
           {plan.refusal && <p className="callout">{plan.refusal}</p>}
           {plan.problems && plan.problems.length > 0 && (
             <ul className="problems">
@@ -195,24 +356,74 @@ export function StepGames(props: StepProps) {
         </>
       )}
       {plan?.status === 'no-source' && <p className="callout">Plug in the old card, or copy its games to this computer in step 1, then check again.</p>}
+      {plan?.status === 'no-card' && plan.target === 'games' && (
+        <p className="callout">Plug in {cardName ? `the games card, ${cardName}` : 'the games card'}, then check again.</p>
+      )}
+      {plan?.status === 'ambiguous' && (
+        <p className="callout">More than one card looks like the games card. Take one out, then check again.</p>
+      )}
+      {plan?.status === 'refused' && <p className="callout">{plan.text}</p>}
+      {plan?.status === 'not-chosen' && <p className="callout">Choose where the games go.</p>}
       <p className="card-actions">
         {copying ? (
           <button className="outline" onClick={() => void move.pause()}>
             Pause
           </button>
         ) : (
-          <button className="primary" disabled={busy || !plan || plan.status !== 'ok' || plan.refusal !== null} onClick={() => void start()}>
-            {view.bring === null ? 'Copy games and saves to the new card' : 'Carry on'}
-          </button>
+          <>
+            <button className="primary" disabled={busy || copyBlocked} onClick={() => void start()}>
+              {view.bring === null ? (separate ? 'Copy games and saves to the games card' : 'Copy games and saves to the new card') : 'Carry on'}
+            </button>
+            <button className="outline" disabled={busy} onClick={() => void check()}>
+              Check again
+            </button>
+          </>
         )}
       </p>
-      <JobProgress progress={copying} label="Copying to the new card" />
+      <JobProgress progress={copying} label={separate ? 'Copying to the games card' : 'Copying to the new card'} />
       {copying && <p className="muted small">{timeLeftText(seconds)}</p>}
       {note && (
         <p className={note.tone === 'bad' ? 'callout' : 'muted'} role="status">
           {note.text}
         </p>
       )}
+    </div>
+  )
+}
+
+/** Step 7 once the copy is done. A second card gets the handheld steps, which are the only ones this app can't check. */
+function StepGamesDone({ view, separate, cardName }: { view: MoveView; separate: boolean; cardName: string | null }) {
+  const bring = view.bring!
+  return (
+    <div className="move-step-body">
+      <p role="status">
+        <strong>{separate ? `Games and saves are on the games card${cardName ? `, ${cardName}` : ''}.` : 'Games and saves are on the new card.'}</strong>{' '}
+        {fileCount(bring.copied)} copied, {bring.skipped ? `${bring.skipped} already there` : 'none already there'}.
+      </p>
+      {bring.problems.length > 0 && (
+        <details>
+          <summary>
+            {bring.problems.length} problem{bring.problems.length === 1 ? '' : 's'}
+          </summary>
+          <ul className="problems">
+            {bring.problems.map((p, i) => (
+              <li key={i}>{p}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {separate && (
+        <section className="section">
+          <h3>Next, on the handheld</h3>
+          <ol className="problems">
+            {TWO_CARDS_NEXT.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ol>
+          <p className="muted small">{MENU_NAMES_NOTE}</p>
+        </section>
+      )}
+      <p className="callout">Keep your old card somewhere safe until you're happy.</p>
     </div>
   )
 }

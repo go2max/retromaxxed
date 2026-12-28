@@ -81,6 +81,8 @@ const moveApi = {
   ready: (driveId: string): Promise<ReadyState | null> => ipcRenderer.invoke('move:ready', driveId),
   bringPlan: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:bring-plan', driveId),
   bringStart: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:bring-start', driveId),
+  gamesCards: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:games-cards', driveId),
+  gamesChoice: (driveId: string, choice: string, cardId?: string): Promise<unknown> => ipcRenderer.invoke('move:games-choice', driveId, choice, cardId),
   /** Progress for every move job. Returns a function that stops listening. */
   onProgress: (callback: (progress: MoveProgressEvent) => void): (() => void) => {
     const listener = (_event: IpcRendererEvent, progress: MoveProgressEvent) => callback(progress)
