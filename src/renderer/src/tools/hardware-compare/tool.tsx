@@ -25,6 +25,18 @@ interface Compared {
 }
 
 type Slot = 'first' | 'second'
+
+interface ScreenLine {
+  name: string
+  status: 'known' | 'unknown' | 'unreadable'
+  board?: string
+  screen?: string
+}
+type ScreenCheck = { state: 'checking' } | { state: 'done'; lines: ScreenLine[] } | { state: 'problem'; text: string }
+const SCREEN_PROBLEM: Record<string, string> = {
+  database: 'The community list could not be read, so these files are not checked.',
+  'card-unreadable': 'The start-up partition could not be read. Put the card back in and try again.'
+}
 const SLOT_TITLE: Record<Slot, string> = { first: 'First file', second: 'Second file' }
 
 const LOAD_TEXT: Record<LoadProblem, string> = {
@@ -279,6 +291,7 @@ function HardwareCompare({ run }: ToolScreenProps) {
   const [sources, setSources] = useState<Sources | null>(null)
   const [backupChoice, setBackupChoice] = useState<{ slot: Slot; backup: string; files: { name: string; size: number }[] } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [screenCheck, setScreenCheck] = useState<ScreenCheck>({ state: 'checking' })
   const [reportNote, setReportNote] = useState<string | null>(null)
   const [compared, setCompared] = useState<Compared | null>(null)
   const [showInternal, setShowInternal] = useState(false)
@@ -287,6 +300,20 @@ function HardwareCompare({ run }: ToolScreenProps) {
   const first = files.first
   const second = files.second
   const bothLoaded = first !== null && second !== null
+
+  // One short check when the tab opens. It reads the start-up files one at a time and does not use the busy flag.
+  useEffect(() => {
+    let alive = true
+    void run('screenFiles').then((result) => {
+      if (!alive) return
+      const value = (result.ok ? result.value : undefined) as { ok?: boolean; lines?: ScreenLine[]; reason?: string } | undefined
+      if (value?.ok && value.lines) setScreenCheck({ state: 'done', lines: value.lines })
+      else setScreenCheck({ state: 'problem', text: SCREEN_PROBLEM[value?.reason ?? ''] ?? RESULT_TEXT.failed })
+    })
+    return () => {
+      alive = false
+    }
+  }, [])
 
   // The comparison is made in the main process, from handles, once both files are loaded.
   useEffect(() => {
@@ -505,6 +532,29 @@ function HardwareCompare({ run }: ToolScreenProps) {
         {slotPanel('first')}
         {slotPanel('second')}
       </div>
+
+      <section className="hc-section" aria-label="Screen files on this card">
+        <h2>Screen files on this card</h2>
+        {screenCheck.state === 'checking' && <p className="muted small">Checking the start-up files…</p>}
+        {screenCheck.state === 'problem' && <p className="muted small">{screenCheck.text}</p>}
+        {screenCheck.state === 'done' && screenCheck.lines.length === 0 && (
+          <p className="muted small">No start-up device trees on this card.</p>
+        )}
+        {screenCheck.state === 'done' && screenCheck.lines.length > 0 && (
+          <ul className="hc-lines">
+            {screenCheck.lines.map((line) => (
+              <li key={line.name}>
+                <span className="hc-name">{line.name}</span>{' '}
+                {line.status === 'known' && <span>is in the community list: {[line.board, line.screen].filter(Boolean).join(', ')}.</span>}
+                {line.status === 'unknown' && (
+                  <span className="muted">is not in the community list yet. That is normal, and it does not mean the file is wrong.</span>
+                )}
+                {line.status === 'unreadable' && <span className="muted">could not be read, so we can&apos;t tell which screen it is for.</span>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       {loaded.length > 0 && (
         <section className="hc-section" aria-label="What is inside">
