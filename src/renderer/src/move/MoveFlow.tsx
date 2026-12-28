@@ -8,6 +8,7 @@ import { StepSystem, StepDownload } from './StepSystem'
 import { StepWrite } from './StepWrite'
 import { StepHandheld } from './StepHandheld'
 import { StepStart, StepGames } from './StepStartGames'
+import { ComputerCheck } from './ComputerCheck'
 
 /** What every step gets. The step never sends a path or a folder: those come from dialogs in the main process. */
 export interface StepProps {
@@ -30,8 +31,9 @@ export function stepDone(view: MoveView, step: number): boolean {
       return view.copy.done || view.copy.skipped
     case 2:
       return view.systemId !== null
+    // Done only once the file is matched, or the person has ticked that it goes on unchecked. A mismatch is never done.
     case 3:
-      return view.image !== null
+      return view.image !== null && (view.hash?.status === 'matches' || view.uncheckedOk)
     case 4:
       return view.written !== null
     case 5:
@@ -138,6 +140,8 @@ export function MoveFlow({ card, onExit }: { card: CardReport; onExit: () => voi
           Work through the steps in order. Your progress is kept, so you can close the app and carry on later. Your old card is only read, and never changed.
         </p>
       </header>
+
+      <ComputerCheck driveId={driveId} />
 
       <ul className="move-steps">
         {STEP_TITLES.map((title, i) => {

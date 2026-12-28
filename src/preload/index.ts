@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { ToolResult } from '../core/tool-types'
 import type { CodeCheck } from '../core/cheats'
-import type { HashComparison } from '../core/os-image'
+import type { HashOutcome } from '../core/os-image'
 import type { SameContentResult } from '../core/duplicate-content'
 import type { ReadyState } from '../core/bring-over'
 import type { PickedPicture, PictureChangePreview, ArtPictureOutcome } from '../core/picture-change'
@@ -34,7 +34,9 @@ import type {
   Library,
   LogFile,
   LogReport,
-  UndoOutcome
+  UndoOutcome,
+  FreeOutcome,
+  FreePreviewOutcome
 } from '../core/types'
 
 /** One public cheat list as read: its codes, and how many codes use a type this app can't add. */
@@ -69,13 +71,15 @@ const moveApi = {
   pickImage: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:pick-image', driveId),
   practiceImage: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:practice-image', driveId),
   cancelCheck: (): Promise<boolean> => ipcRenderer.invoke('move:cancel-job'),
-  hashCheck: (driveId: string, typed: string): Promise<HashComparison | null> => ipcRenderer.invoke('move:hash-check', driveId, typed),
+  hashCheck: (driveId: string, typed: string): Promise<HashOutcome | null> => ipcRenderer.invoke('move:hash-check', driveId, typed),
+  acknowledgeUnchecked: (driveId: string, on: boolean): Promise<MoveView | null> => ipcRenderer.invoke('move:acknowledge-unchecked', driveId, on),
   allowWriting: (on: boolean): Promise<boolean> => ipcRenderer.invoke('move:allow-writing', on),
   cards: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:cards', driveId),
   practiceRun: (driveId: string, cardId: string): Promise<FlashPlan | { status: 'failed'; why: string } | null> =>
     ipcRenderer.invoke('move:practice-run', driveId, cardId),
-  write: (driveId: string, cardId: string, typed: string): Promise<{ status: 'blocked'; why: string } | { status: 'outcome'; outcome: FlashOutcome }> =>
-    ipcRenderer.invoke('move:write', driveId, cardId, typed),
+  write: (driveId: string, cardId: string, typed: string, anyway?: boolean): Promise<{ status: 'blocked'; why: string } | { status: 'outcome'; outcome: FlashOutcome }> =>
+    ipcRenderer.invoke('move:write', driveId, cardId, typed, anyway === true),
+  computerCheck: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:computer-check', driveId),
   cancelWrite: (): Promise<boolean> => ipcRenderer.invoke('move:write-cancel'),
   rufusCard: (driveId: string, cardId: string): Promise<unknown> => ipcRenderer.invoke('move:rufus-card', driveId, cardId),
   models: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:models', driveId),
@@ -157,6 +161,11 @@ const api = {
     }
   },
   undoChange: (id: string, changeId: string): Promise<UndoOutcome | null> => ipcRenderer.invoke('changes:undo', id, changeId),
+  /** Freeing space: what would be deleted and what stays. Only reads. */
+  freePreview: (id: string, changeId: string): Promise<FreePreviewOutcome | null> => ipcRenderer.invoke('changes:freePreview', id, changeId),
+  /** Deletes the archive copies of one set-aside change. `typed` must be DELETE. */
+  freeChange: (id: string, changeId: string, typed: string): Promise<FreeOutcome | null> =>
+    ipcRenderer.invoke('changes:free', id, changeId, typed),
   /** Progress for applying and undoing. Returns a function that stops listening. */
   onChangeProgress: (callback: (progress: BackupProgress) => void): (() => void) => {
     const listener = (_event: IpcRendererEvent, progress: BackupProgress) => callback(progress)
@@ -174,6 +183,9 @@ const api = {
   /** Chooses a picture file in a dialog. Null when cancelled. The window gets a token and sizes, never a path. */
   pickArtPicture: (id: string, gameId: string): Promise<PickedPicture | null> => ipcRenderer.invoke('art:pick-picture', id, gameId),
   /** What changing the game's picture would do, with the old and new pictures. */
+  /** Makes a screenshot from the last scan into a picture, whole or filled. The screenshot is only read. */
+  shotPicture: (id: string, shotId: number, mode: 'whole' | 'fill'): Promise<PickedPicture | { problem: string }> =>
+    ipcRenderer.invoke('art:shot-picture', id, shotId, mode),
   artPicturePreview: (id: string, gameId: string, token: string): Promise<PictureChangePreview> =>
     ipcRenderer.invoke('art:picture-preview', id, gameId, token),
   /** Applies the previewed picture change. One Undo in History reverses it. */

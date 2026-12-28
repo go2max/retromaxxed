@@ -45,7 +45,13 @@ interface PictureFields {
 type ImageType = ArtImage['type']
 
 /** What a picture path resolves to. "absent" means nothing is there, so the next choice may be tried. */
-type Probe = { kind: 'absent' } | { kind: 'file'; abs: string; size: number } | { kind: 'other' }
+type Probe = { kind: 'absent' } | { kind: 'file'; abs: string; size: number } | { kind: 'other' } | { kind: 'unknown' }
+
+/** A file or folder that isn't there. Any other failure (permissions, a locked file) means "couldn't check", never "missing". */
+function isGone(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code
+  return code === 'ENOENT' || code === 'ENOTDIR'
+}
 
 /** Counts reads of the card listing and of game lists. Used by tests. */
 export interface ArtReaderOptions {
@@ -60,8 +66,8 @@ class Cache {
   readonly gamelists: Map<string, Promise<Map<string, PictureFields> | null>>
   readonly probes = new Map<string, Promise<Probe>>()
   /** Whether each folder is a real folder, a missing one, or something else such as a link. */
-  readonly folders = new Map<string, Promise<'folder' | 'absent' | 'other'>>()
-  readonly sniffs = new Map<string, Promise<ImageType | null>>()
+  readonly folders = new Map<string, Promise<'folder' | 'absent' | 'other' | 'unknown'>>()
+  readonly sniffs = new Map<string, Promise<ImageType | null | 'unknown'>>()
   readonly notes = new Set<string>()
   readonly onRead: ArtReaderOptions['onRead']
 
@@ -125,7 +131,7 @@ async function pictureFor(cache: Cache, site: Site): Promise<ArtImage | null> {
   const picked = await resolvePicture(cache, site)
   if (picked.status !== 'found') return null
   const type = await sniff(cache, picked.abs)
-  if (!type) return null
+  if (!type || type === 'unknown') return null
   const bytes = await readFile(picked.abs).catch(() => null)
   if (!bytes || bytes.length === 0 || bytes.length > MAX_PICTURE_BYTES) return null
   if (!matchesSignature(bytes, type)) return null
@@ -210,7 +216,8 @@ export async function checkArtworkWith(drive: Drive, options: ArtCheckOptions = 
       gameId: game.id,
       status: statusOf(l),
       sharedBy: l.status === 'placeholder' ? (l.sharedBy ?? null) : null,
-      reference
+      reference,
+      notLinked: l.notLinked === true
     })
   }
 
@@ -229,7 +236,9 @@ export async function checkArtworkWith(drive: Drive, options: ArtCheckOptions = 
 /** One game after the first pass. "picture" is a usable picture that isn't known to be a placeholder yet. */
 interface Located {
   site: Site
-  status: 'missing' | 'file-missing' | 'picture' | 'placeholder'
+  status: 'missing' | 'file-missing' | 'unchecked' | 'picture' | 'placeholder'
+  /** For a picture: found by convention or thumbnail, not named by an image tag. */
+  notLinked?: boolean
   abs?: string
   size?: number
   hash?: string
@@ -250,33 +259,49 @@ async function locate(cache: Cache, site: Site): Promise<Located> {
   const picked = await resolvePicture(cache, site)
   if (picked.status === 'missing') return { site, status: 'missing' }
   if (picked.status === 'file-missing') return { site, status: 'file-missing' }
-  if (!(await sniff(cache, picked.abs))) return { site, status: 'file-missing' }
-  return { site, status: 'picture', abs: picked.abs, size: picked.size }
+  if (picked.status === 'unchecked') return { site, status: 'unchecked' }
+  const type = await sniff(cache, picked.abs)
+  if (type === 'unknown') return { site, status: 'unchecked' }
+  if (!type) return { site, status: 'file-missing' }
+  return { site, status: 'picture', abs: picked.abs, size: picked.size, notLinked: picked.notLinked }
 }
 
-type Picked = { status: 'missing' } | { status: 'file-missing' } | { status: 'found'; abs: string; size: number }
+type Picked =
+  | { status: 'missing' }
+  | { status: 'file-missing' }
+  | { status: 'unchecked' }
+  | { status: 'found'; abs: string; size: number; notLinked: boolean }
 
-/** Finds a game's picture the way the handheld's menu does. See the notes on checkArtwork. */
+/**
+ * Finds a game's picture the way the handheld's menu does. A picture named by an image tag is linked. A picture found only by
+ * the convention (images/<name>-image.png or .jpg) or by the thumbnail tag is "not linked": it is shown, but gamelist.xml doesn't
+ * name it. Nothing found is "missing". A listed file that is gone, empty, too big or not a plain file is "file-missing".
+ * Anything that can't be checked is "unchecked".
+ */
 async function resolvePicture(cache: Cache, site: Site): Promise<Picked> {
   const { game, root } = site
   const folder = game.consoleFolder
-  const fields = (await fieldsFor(cache, site))?.get(site.local.slice(folder.length + 1).toLowerCase())
+  const fieldsMap = await fieldsFor(cache, site)
+  if (fieldsMap === null) return { status: 'unchecked' }
+  const fields = fieldsMap.get(site.local.slice(folder.length + 1).toLowerCase())
   const listed = fields?.image ?? ''
-  if (listed) return fromProbe(await probeRef(cache, root, folder, listed))
+  if (listed) return fromProbe(await probeRef(cache, root, folder, listed), false)
 
   const stem = stripExtension(game.fileName)
-  for (const ext of ['.png', '.jpg']) {
-    const probed = await probeRel(cache, root, folder, `images/${stem}-image${ext}`)
-    if (probed.kind !== 'absent') return fromProbe(probed)
+  const candidates = [`images/${stem}-image.png`, `images/${stem}-image.jpg`]
+  for (const rel of candidates) {
+    const probed = await probeRel(cache, root, folder, rel)
+    if (probed.kind !== 'absent') return fromProbe(probed, true)
   }
-  if (fields?.thumbnail) return fromProbe(await probeRef(cache, root, folder, fields.thumbnail))
+  if (fields?.thumbnail) return fromProbe(await probeRef(cache, root, folder, fields.thumbnail), true)
   return { status: 'missing' }
 }
 
-function fromProbe(probed: Probe): Picked {
+function fromProbe(probed: Probe, notLinked: boolean): Picked {
+  if (probed.kind === 'unknown') return { status: 'unchecked' }
   if (probed.kind !== 'file') return { status: 'file-missing' }
   if (probed.size === 0 || probed.size > MAX_PICTURE_BYTES) return { status: 'file-missing' }
-  return { status: 'found', abs: probed.abs, size: probed.size }
+  return { status: 'found', abs: probed.abs, size: probed.size, notLinked }
 }
 
 /**
@@ -321,18 +346,22 @@ async function probePath(cache: Cache, root: string, parts: string[], abs: strin
     const kind = await folderKind(cache, current)
     if (kind !== 'folder') return { kind }
   }
-  const info = await lstat(abs).catch(() => null)
+  const info = await lstat(abs).then(
+    (found) => found,
+    (error: unknown) => (isGone(error) ? null : 'unknown' as const)
+  )
+  if (info === 'unknown') return { kind: 'unknown' }
   if (!info) return { kind: 'absent' }
   return info.isFile() ? { kind: 'file', abs, size: info.size } : { kind: 'other' }
 }
 
 /** Games share their folders, so each folder is looked at once per run. */
-function folderKind(cache: Cache, abs: string): Promise<'folder' | 'absent' | 'other'> {
+function folderKind(cache: Cache, abs: string): Promise<'folder' | 'absent' | 'other' | 'unknown'> {
   let found = cache.folders.get(abs)
   if (!found) {
     found = lstat(abs).then(
       (info) => (info.isDirectory() ? 'folder' : 'other'),
-      () => 'absent'
+      (error: unknown) => (isGone(error) ? 'absent' : 'unknown')
     )
     cache.folders.set(abs, found)
   }
@@ -340,7 +369,7 @@ function folderKind(cache: Cache, abs: string): Promise<'folder' | 'absent' | 'o
 }
 
 /** Reads the first bytes and says whether the file really is a PNG or JPEG. Cached per path. */
-function sniff(cache: Cache, abs: string): Promise<ImageType | null> {
+function sniff(cache: Cache, abs: string): Promise<ImageType | null | 'unknown'> {
   let found = cache.sniffs.get(abs)
   if (!found) {
     found = readHeader(abs)
@@ -349,8 +378,12 @@ function sniff(cache: Cache, abs: string): Promise<ImageType | null> {
   return found
 }
 
-async function readHeader(abs: string): Promise<ImageType | null> {
-  const handle = await open(abs, 'r').catch(() => null)
+async function readHeader(abs: string): Promise<ImageType | null | 'unknown'> {
+  const handle = await open(abs, 'r').then(
+    (found) => found,
+    (error: unknown) => (isGone(error) ? null : 'unknown' as const)
+  )
+  if (handle === 'unknown') return 'unknown'
   if (!handle) return null
   try {
     const head = Buffer.alloc(PNG_SIGNATURE.length)
@@ -393,12 +426,16 @@ async function readGamelistFields(
 ): Promise<Map<string, PictureFields> | null> {
   const abs = join(root, folder, 'gamelist.xml')
   cache.onRead?.('gamelist', abs)
-  const info = await lstat(abs).catch(() => null)
+  const info = await lstat(abs).then(
+    (found) => found,
+    (error: unknown) => (isGone(error) ? null : 'unknown' as const)
+  )
   if (!info) return new Map()
   const unreadable = () => {
-    cache.notes.add(`The game list for ${consoleName} couldn't be read, so its pictures are not used.`)
+    cache.notes.add(`The game list for ${consoleName} couldn't be read, so its games are shown as couldn't check.`)
     return null
   }
+  if (info === 'unknown') return unreadable()
   if (!info.isFile() || info.size > MAX_GAMELIST_BYTES) return unreadable()
   const text = await readFile(abs, 'utf8').catch(() => null)
   if (text === null || /<!ENTITY/i.test(text)) return unreadable()

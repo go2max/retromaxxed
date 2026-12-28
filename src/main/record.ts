@@ -1,8 +1,8 @@
 import { app } from 'electron'
-import { applyPlan, listChanges, undoChange } from '../core/changes'
+import { applyPlan, freeSpace, listChanges, undoChange } from '../core/changes'
 import { saveGameCheats } from '../core/cheats'
 import { addToLedger, type LedgerAction, type LedgerEntry, type LedgerItem } from '../core/ledger'
-import type { ApplyOutcome, BackupProgress, CheatCode, CheatSaveOutcome, ChangePlan, Drive, UndoOutcome } from '../core/types'
+import type { ApplyOutcome, BackupProgress, CheatCode, CheatSaveOutcome, ChangePlan, Drive, FreeOutcome, UndoOutcome } from '../core/types'
 
 /*
  * Writes one line of the repair ledger for a change. addToLedger never throws, so a ledger problem can't change
@@ -80,6 +80,34 @@ export async function undoAndRecord(
   const title = (await listChanges(drive).catch(() => [])).find((change) => change.id === changeId)?.title ?? 'a change'
   const outcome = await undoChange(drive, changeId, onProgress)
   await recordUndo(drive, vault, title, outcome)
+  return outcome
+}
+
+/**
+ * Frees the space of one set-aside change and records what was removed and what was kept, with the reason.
+ * Recorded for every outcome that touched a file. A refusal before anything was touched is not recorded.
+ */
+export async function freeAndRecord(
+  drive: Drive,
+  vault: string | null,
+  changeId: string,
+  typed: unknown,
+  onProgress: (progress: BackupProgress) => void
+): Promise<FreeOutcome> {
+  const title = (await listChanges(drive).catch(() => [])).find((change) => change.id === changeId)?.title ?? 'a change'
+  const outcome = await freeSpace(drive, changeId, typed, onProgress)
+  if (outcome.status === 'failed') return outcome
+  const result: Result = outcome.status === 'done' ? 'done' : 'partly'
+  const removed = outcome.removed.map((path) => ({ name: cardName(path) }))
+  const kept = outcome.kept.map((item) => ({ name: cardName(item.path) }))
+  const reason = outcome.kept.length > 0 ? outcome.kept.map((item) => `${item.path}: ${item.reason}`).join('; ') : undefined
+  await write(drive, vault, {
+    action: 'free',
+    title: `Free space: ${title}`,
+    items: limited([...removed, ...kept]),
+    result,
+    reason: outcome.status === 'interrupted' ? `Stopped part way: ${outcome.reason}. ${reason ?? ''}`.trim() : reason
+  })
   return outcome
 }
 

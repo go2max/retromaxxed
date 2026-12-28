@@ -4,6 +4,7 @@
  */
 import { checkDrive } from '../../core/safety'
 import { checkPartition, listCheckable, MAC_NOTE, realDeps } from '../../core/card-errors'
+import { recordCheckResult } from './card-health'
 import type { MainTool } from '../../core/tool-types'
 
 export const tool: MainTool = {
@@ -24,7 +25,10 @@ export const tool: MainTool = {
     async check(context, args) {
       const raw = typeof args === 'object' && args !== null ? (args as { partition?: unknown }).partition : undefined
       const index = typeof raw === 'number' ? raw : -1
-      return context.change(() => checkPartition(context.drive, index, realDeps(), context.signal))
+      const result = await context.change(() => checkPartition(context.drive, index, realDeps(), context.signal))
+      const filesystem = listCheckable(context.drive, process.platform).find((p) => p.index === index)?.filesystem ?? 'this partition'
+      await recordCheckResult(context.drive, result, filesystem)
+      return result
     }
   }
 }

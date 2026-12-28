@@ -25,6 +25,10 @@ ASOUNDRC="$FS/home/ark/.asoundrc"
 RETROARCH_CFGS=("$FS/home/ark/.config/retroarch/retroarch.cfg" "$FS/home/ark/.config/retroarch32/retroarch.cfg")
 LOG_DIR="/dev/shm/rk3326-studio-log"
 CLOCK_OK_AFTER=1704067200
+# The app's start date (see BUILD_EPOCH in src/core/handheld.ts), and how far past it a saved time may be.
+CLOCK_BUILD_EPOCH=@@BUILD_EPOCH@@
+CLOCK_AHEAD=157680000
+CLOCK_SEEN="$STATE/clock-seen.txt"
 ZONEINFO="$FS/usr/share/zoneinfo"
 LOCALTIME="$FS/etc/localtime"
 
@@ -33,6 +37,12 @@ LOCALTIME="$FS/etc/localtime"
 #@@HANDHELD_TABLE@@
 declare -A CHOICES=()
 CHOICE_NOTES=()
+# The console list and sort order from the app (settings.conf "hidden=" and "sort=" lines). HIDDEN_SET is 1 when the line is there.
+HIDDEN_SET=0
+HIDDEN=""
+SORT=""
+# Every console folder the app knows, from data/consoles.json, written in when the app is built.
+#@@CONSOLE_FOLDERS@@
 
 # The games folder that holds Tools, settings and records ("roms" or "roms2"). Used for the card's own files only.
 HOME_NAME="${ROMS_ROOT#/}"
@@ -87,6 +97,7 @@ other_games_root() {
 
 VOLUME=""
 TIMEZONE=""
+CLOCK_SAVED=""
 BACKGROUNDS=off
 SCREENSAVER=0
 RECORD=0
@@ -103,6 +114,9 @@ load_settings() {
   case "$size" in ''|*[!0-9]*) return 1;; esac
   [ "$size" -le 4096 ] || return 1
   CHOICES=()
+  HIDDEN_SET=0
+  HIDDEN=""
+  SORT=""
   while IFS= read -r line || [ -n "$line" ]; do
     line=${line%$'\r'}
     case "$line" in
@@ -121,6 +135,9 @@ load_settings() {
       timezone=*)
         TIMEZONE=${line#timezone=}
         ;;
+      clock=*)
+        CLOCK_SAVED=${line#clock=}
+        ;;
       backgrounds=*)
         value=${line#backgrounds=}
         case "$value" in off|every-start|every-day) BACKGROUNDS=$value;; esac
@@ -132,6 +149,14 @@ load_settings() {
       recordGames=*)
         value=${line#recordGames=}
         case "$value" in 0|1) RECORD=$value;; esac
+        ;;
+      hidden=*)
+        value=${line#hidden=}
+        case "${value//;/}" in *[!a-z0-9_-]*) ;; *) HIDDEN_SET=1; HIDDEN=$value ;; esac
+        ;;
+      sort=*)
+        value=${line#sort=}
+        case "$value" in none|alpha|manufacturer|hardware|releaseDate) SORT=$value ;; esac
         ;;
     esac
   done < "$SETTINGS"
@@ -590,6 +615,75 @@ apply_timezone() {
   return 0
 }
 
+# ---- Clock from this card ----
+
+# Only a saved time that is digits, at least 2024 and at most five years after the app's start date. Anything else is refused.
+clock_valid() { # epoch
+  case "$1" in ''|*[!0-9]*) return 1 ;; esac
+  [ "${#1}" -le 12 ] || return 1
+  [ "$1" -ge "$CLOCK_OK_AFTER" ] && [ "$1" -le $(( CLOCK_BUILD_EPOCH + CLOCK_AHEAD )) ]
+}
+
+# The last time seen at the end of a game, when the file is there and sound. Prints nothing otherwise.
+clock_read_seen() {
+  local v=""
+  [ -f "$CLOCK_SEEN" ] && [ ! -L "$CLOCK_SEEN" ] || return 0
+  v=$(head -c 13 "$CLOCK_SEEN" 2>/dev/null | tr -d '\r\n') || return 0
+  clock_valid "$v" && printf '%s' "$v"
+  return 0
+}
+
+# The time now, and the one call that changes the clock. Tests replace date; nothing else here touches the clock.
+clock_now() { date +%s 2>/dev/null; }
+clock_set() { date -u -s "@$1" >/dev/null 2>&1; }
+
+# Removes the last-seen time. Used when the choice is off, and by Undo and Remove. The clock itself stays as it is.
+clock_forget() {
+  rm -f -- "$CLOCK_SEEN" 2>/dev/null
+}
+
+# Sets the clock to the later of the saved time and the last time seen, and only when it is EARLIER than that. Once the
+# clock is past it, nothing is set. The result is checked: a clock that did not move is reported, never as success.
+apply_clock() {
+  local saved="$CLOCK_SAVED" seen="" target now after
+  if [ -z "$saved" ]; then
+    clock_forget
+    return 0
+  fi
+  if ! clock_valid "$saved"; then
+    CHOICE_NOTES+=("The saved clock time in settings.conf is not one this handheld can use, so the clock was left as it was.")
+    write_choice_notes
+    return 0
+  fi
+  seen=$(clock_read_seen)
+  target=$saved
+  if [ -n "$seen" ] && [ "$seen" -gt "$target" ]; then target=$seen; fi
+  # The clock may be far in the past (a clock with no battery), so only digits are checked here, not the range.
+  now=$(clock_now)
+  case "$now" in ''|*[!0-9]*|?????????????*) now="" ;; esac
+  if [ -z "$now" ]; then
+    CHOICE_NOTES+=("The handheld's clock could not be read, so it was left as it was.")
+    write_choice_notes
+    return 0
+  fi
+  [ "$now" -ge "$target" ] && return 0
+  clock_set "$target"
+  after=$(clock_now)
+  case "$after" in ''|*[!0-9]*) after=0 ;; esac
+  if [ "${#after}" -le 12 ] && [ "$after" -ge "$target" ]; then return 0; fi
+  CHOICE_NOTES+=("The handheld's clock could not be set from this card. It was left as it was.")
+  write_choice_notes
+  return 0
+}
+
+# Strips the clock line from settings.conf, for Undo and Remove. A link or a missing file is left alone.
+clock_remove_line() {
+  local tmp="$SETTINGS.rk3326-tmp"
+  [ -f "$SETTINGS" ] && [ ! -L "$SETTINGS" ] || return 0
+  grep -q '^clock=' "$SETTINGS" || return 0
+  grep -v '^clock=' "$SETTINGS" > "$tmp" && cat "$tmp" > "$SETTINGS" && rm -f -- "$tmp" || rm -f -- "$tmp"
+}
+
 # ---- Backgrounds ----
 
 # The theme in use, from EmulationStation's settings. Prints nothing when it can't be read or is unsafe.
@@ -904,6 +998,67 @@ write_choice_notes() {
   fi
   { printf '%s\n' "The handheld app could not do these emulator settings. Nothing else was changed." "${CHOICE_NOTES[@]}"; } > "$tmp" &&
     mv -f -- "$tmp" "$file" || rm -f -- "$tmp"
+}
+
+# ---- Consoles the menu shows or hides, and its sort order (set in the app) ----
+
+# The value of a key in EmulationStation's settings file. Prints nothing when the key is not there.
+es_value() { # key
+  key_line "$ES_SETTINGS" "$1" es | sed -n 's/.* value="\([^"]*\)".*/\1/p' | head -n 1
+}
+
+# Writes the menu's hidden list and sort order when the card asks for them. Runs only in the "before" stage, because
+# EmulationStation rewrites its settings when it closes. A name in the menu's list that the app does not know is kept
+# as it is, so a console hidden on the handheld stays hidden. Known names are set from the card. At least one console
+# that is on the card must stay visible. A missing key is never added: a note is written instead.
+apply_console_menu() {
+  local current entry f merged visible=0 present=0 sort_new other root
+  local -a out=() wanted=() entries=() roots=("$FS$ROMS_ROOT")
+  if [ "$HIDDEN_SET" = 1 ]; then
+    if ! es_file_ok "$ES_SETTINGS" || [ -z "$(key_line "$ES_SETTINGS" HiddenSystems es)" ]; then
+      CHOICE_NOTES+=("Consoles to hide: HiddenSystems is not in es_settings.cfg, so it was not added. Hide them in the menu instead.")
+    else
+      current=$(es_value HiddenSystems)
+      IFS=';' read -ra entries <<< "$current"
+      for entry in "${entries[@]}"; do
+        [ -n "$entry" ] && ! in_list "$entry" "$CONSOLE_FOLDERS" && out+=("$entry")
+      done
+      IFS=';' read -ra wanted <<< "$HIDDEN"
+      for entry in "${wanted[@]}"; do
+        [ -n "$entry" ] && in_list "$entry" "$CONSOLE_FOLDERS" && out+=("$entry")
+      done
+      merged=$(IFS=';'; printf '%s' "${out[*]}")
+      # Games can be on the second games card too. A folder with nothing in it has no games, so it does not count.
+      other=$(other_games_root) && roots+=("$FS/$other")
+      for root in "${roots[@]}"; do
+        for f in $CONSOLE_FOLDERS; do
+          [ -d "$root/$f" ] && [ -n "$(ls -A -- "$root/$f" 2>/dev/null)" ] || continue
+          present=$((present + 1))
+          in_list "$f" "${merged//;/ }" || visible=$((visible + 1))
+        done
+      done
+      if [ "$present" -eq 0 ]; then
+        CHOICE_NOTES+=("Consoles to hide: no console with games was found on the card, so the list is left as it is.")
+      elif [ "$visible" -eq 0 ]; then
+        CHOICE_NOTES+=("Consoles to hide: every console with games on the card would be hidden, so the list is left as it is.")
+      else
+        set_key consoles "$ES_SETTINGS" HiddenSystems es "<string name=\"HiddenSystems\" value=\"$merged\" />" ||
+          CHOICE_NOTES+=("Consoles to hide could not be set in es_settings.cfg. The file is left as it was.")
+      fi
+    fi
+  fi
+  if [ -n "$SORT" ]; then
+    if ! es_file_ok "$ES_SETTINGS" || [ -z "$(key_line "$ES_SETTINGS" SortSystems es)" ]; then
+      CHOICE_NOTES+=("Sort order: SortSystems is not in es_settings.cfg, so it was not added. Set it in the menu instead.")
+    else
+      sort_new=$SORT
+      [ "$SORT" = none ] && sort_new=""
+      set_key consoles "$ES_SETTINGS" SortSystems es "<string name=\"SortSystems\" value=\"$sort_new\" />" ||
+        CHOICE_NOTES+=("Sort order could not be set in es_settings.cfg. The file is left as it was.")
+    fi
+  fi
+  write_choice_notes
+  return 0
 }
 
 # ---- Rewind for older consoles: RetroArch's per-core override files ----
@@ -1303,8 +1458,10 @@ before_stage() {
   load_settings || { [ "$clear_pending" = 1 ] && run_clear; return 0; }
   switch_dark_os_volume
   apply_emulator_settings
+  apply_console_menu
   apply_rewind_overrides
   apply_timezone
+  apply_clock
   local theme="" use_pictures=0
   theme=$(theme_in_use)
 
@@ -1344,7 +1501,7 @@ after_stage() {
 case "${1:-}" in
   before) before_stage ;;
   after) after_stage ;;
-  undo) restore_matching '*' ;;
+  undo) restore_matching '*'; clock_remove_line; clock_forget ;;
   clear-last-played) clear_last_played ;;
   *) say "usage: rk3326-studio-boot before|after|undo|clear-last-played" ;;
 esac

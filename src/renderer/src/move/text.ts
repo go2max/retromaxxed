@@ -143,9 +143,23 @@ export function flashOutcomeText(outcome: FlashOutcome): { title: string; body: 
     : { title: 'The write stopped before the card changed.', body: 'Nothing was written.', next: 'Try again when you are ready.', tone: 'bad' }
 }
 
+/** A line of "Check this computer", in plain words. */
+export function checkWord(state: 'fine' | 'attention' | 'unknown'): string {
+  switch (state) {
+    case 'fine':
+      return 'Fine'
+    case 'attention':
+      return 'Needs attention'
+    default:
+      return "Couldn't tell"
+  }
+}
+
 /** Why the app didn't start the write: the gate reasons from the main process. */
 export function blockedText(why: string): string {
   switch (why) {
+    case 'battery':
+      return 'This computer is on battery. Plug it in before a card is written, or choose Write anyway.'
     case 'setting-off':
       return 'Card writing is off. Tick the box above to turn it on, then try again.'
     case 'wrong-word':
@@ -156,6 +170,12 @@ export function blockedText(why: string): string {
       return 'Something else is using the card work. Wait for it to finish.'
     case 'no-card':
       return 'That card is no longer there. Look at the card list again.'
+    case 'hash-mismatch':
+      return 'This file does not match the hash you checked it against, so it can\'t be written. Download it again, then check it.'
+    case 'not-checked':
+      return 'This file has not been checked. Tick the box on the download step to go on without a check.'
+    case 'image-changed':
+      return 'The file has changed since it was checked, so it can\'t be written. Choose it again so it can be checked.'
     default:
       return 'The write could not start. Nothing was changed.'
   }

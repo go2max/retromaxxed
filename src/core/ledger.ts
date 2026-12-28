@@ -18,6 +18,7 @@ import type { Drive } from './types'
  */
 
 export type LedgerAction =
+  | 'patch'
   | 'repair'
   | 'set-aside'
   | 'undo'
@@ -33,7 +34,7 @@ export type LedgerAction =
   | 'speed-test'
   | 'replace-sound'
   | 'saves'
-  | 'patch'
+  | 'free'
 
 export interface LedgerItem {
   name: string
@@ -85,6 +86,7 @@ const BOM = Buffer.from([0xef, 0xbb, 0xbf])
 const EMPTY = Buffer.alloc(0)
 
 const ACTION_LABELS: Record<LedgerAction, string> = {
+  patch: 'Patch',
   repair: 'Repair',
   'set-aside': 'Set aside',
   saves: 'Saves',
@@ -99,8 +101,8 @@ const ACTION_LABELS: Record<LedgerAction, string> = {
   unpack: 'Unpack',
   add: 'Add',
   'speed-test': 'Speed test',
-  'replace-sound': 'Menu sound',
-  patch: 'Patch'
+  free: 'Free space',
+  'replace-sound': 'Menu sound'
 }
 const RESULT_WORDS: Record<LedgerEntry['result'], string> = { done: 'Done', partly: 'Partly done', failed: 'Failed' }
 
