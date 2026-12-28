@@ -46,7 +46,10 @@ export interface ThemeBackgrounds {
 export type HandheldOutcome =
   | { status: 'done' }
   | { status: 'changed' }
-  | { status: 'failed'; reason: 'card-full' | 'card-removed' | 'not-supported' | 'invalid' | 'other' }
+  | {
+      status: 'failed'
+      reason: 'card-full' | 'card-removed' | 'not-supported' | 'invalid' | 'other' | 'settings-unreadable' | 'all-hidden' | 'games-unreadable'
+    }
 
 export type GameProblemKind =
   | 'empty'

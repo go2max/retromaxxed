@@ -258,8 +258,8 @@ describe('the clock line in settings.conf', () => {
   it('is written as the computer time in seconds only when the choice is on', () => {
     const on = { startupVolume: null, timeZone: null, backgrounds: 'off' as const, screensaver: false, recordGames: false, setClock: true }
     const off = { ...on, setClock: false }
-    expect(formatSettings(on, false, {}, [], 1_800_000_123)).toContain('\nclock=1800000123\n')
-    expect(formatSettings(off, false, {}, [], 1_800_000_123)).not.toMatch(/^clock=/m)
+    expect(formatSettings(on, false, {}, [], undefined, 1_800_000_123)).toContain('\nclock=1800000123\n')
+    expect(formatSettings(off, false, {}, [], undefined, 1_800_000_123)).not.toMatch(/^clock=/m)
   })
 
   it('is read back as the choice being on, and a damaged line does not turn it on', () => {

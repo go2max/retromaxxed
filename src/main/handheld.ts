@@ -5,8 +5,8 @@ import { randomUUID } from 'node:crypto'
 import { applyGameFix } from '../core/game-fix'
 import { checkGamesWithStats } from '../core/game-check'
 import { cleanLastPlayed, planLastPlayed } from '../core/last-played'
-import { consoleInfo, consoleName } from '../core/consoles'
-import { addBackground, HELPER_FILE, installHelper, isZoneName, readHandheld, removeBackground, requestRemoval, saveSettings } from '../core/handheld'
+import { allConsoles, consoleInfo, consoleName } from '../core/consoles'
+import { addBackground, HELPER_FILE, installHelper, isZoneName, readConsoleMenu, readHandheld, removeBackground, requestRemoval, saveConsoleMenu, saveSettings, type ConsoleMenuStatus } from '../core/handheld'
 import type { GameCheckReport, GameFix, HandheldSettings } from '../core/handheld-types'
 import { playReport, readPlays, suggestNext, writeBadges, writeSuggestions } from '../core/play'
 import { readLedger } from '../core/ledger'
@@ -374,6 +374,37 @@ export function registerHandheld(deps: HandheldDeps): void {
         )
       } else if (outcome.status === 'failed') {
         await recordEntry(drive, deps.vaultFor(drive), 'settings', 'Saving handheld settings failed', 'failed', [{ name: cardName('rk3326-studio/settings.conf') }])
+      }
+      return outcome
+    })
+  })
+
+  // Reading only: no busy flag, so a long count does not hold up other jobs on the card.
+  ipcMain.handle('handheld:consoles-read', async (_event, id: unknown): Promise<ConsoleMenuStatus | null> => {
+    const drive = await deps.findDrive(id)
+    return drive ? readConsoleMenu(drive) : null
+  })
+
+  ipcMain.handle('handheld:consoles-save', async (_event, id: unknown, hidden: unknown, sort: unknown, version: unknown) => {
+    if (!Array.isArray(hidden) || typeof sort !== 'string' || (version !== null && typeof version !== 'string')) throw new Error('Invalid console list')
+    // The "before" reading is outside the busy flag: it counts games, which can take a while.
+    const drive = await deps.findDrive(id)
+    if (!drive) return null
+    const before = await readConsoleMenu(drive)
+    // With no games on this card, every known console counts as showable: a second games card may hold them.
+    const withGames = before.status === 'ok' ? (before.rows.length > 0 ? before.rows.map((row) => row.folder) : allConsoles().map((c) => c.folder)) : null
+    return locked(deps, async () => {
+      const outcome = await saveConsoleMenu(drive, hidden, sort, version, withGames)
+      if (outcome.status === 'done') {
+        const was = before.status === 'ok' ? before.hidden : []
+        const now = hidden as string[]
+        const sortWas = before.status === 'ok' ? before.sort ?? 'none' : 'unknown'
+        await recordEntry(drive, deps.vaultFor(drive), 'settings', 'Changed consoles in the menu', 'done', [
+          { name: `${cardName('rk3326-studio/settings.conf')}: hidden`, from: was.join(', ') || 'none', to: now.join(', ') || 'none' },
+          { name: `${cardName('rk3326-studio/settings.conf')}: sort`, from: sortWas, to: sort }
+        ])
+      } else if (outcome.status === 'failed') {
+        await recordEntry(drive, deps.vaultFor(drive), 'settings', 'Saving the console list failed', 'failed', [{ name: cardName('rk3326-studio/settings.conf') }])
       }
       return outcome
     })
