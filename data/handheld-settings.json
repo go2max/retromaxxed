@@ -95,6 +95,33 @@
         { "value": "3.00", "label": "3 times" },
         { "value": "4.00", "label": "4 times" }
       ]
+    },
+    {
+      "id": "rewind_cores",
+      "name": "Rewind for older consoles",
+      "help": "Lets you step back a few seconds on NES, SNES, Game Boy and Mega Drive. Other systems keep rewind off.",
+      "group": "Playing",
+      "file": "rewind_core",
+      "key": "rewind_enable",
+      "style": "ra",
+      "values": [
+        { "value": "true", "label": "On" },
+        { "value": "false", "label": "Off" }
+      ]
+    },
+    {
+      "id": "rewind_buffer",
+      "name": "Rewind length for older consoles",
+      "help": "How far back rewind can go. A longer length uses more memory. 50 MB has not been tested on a real handheld.",
+      "group": "Playing",
+      "file": "rewind_core",
+      "key": "rewind_buffer_size",
+      "style": "ra",
+      "values": [
+        { "value": "10", "label": "10 MB (suggested)" },
+        { "value": "20", "label": "20 MB" },
+        { "value": "50", "label": "50 MB (not tested on a handheld)" }
+      ]
     }
   ],
   "psp": [

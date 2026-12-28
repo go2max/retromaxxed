@@ -9,8 +9,10 @@ import catalogueJson from '../../data/handheld-settings.json'
 /**
  * The files a setting may name. "retroarch" means both RetroArch folders (32-bit and 64-bit). "ppsspp" means PPSSPP's
  * ppsspp.ini and ppsspp.ini.sdl on the games cards (the launcher copies one over the other at each start).
+ * "rewind_core" means RetroArch's per-core override files for the cores the boot script lists. Those settings are
+ * written by the boot script itself, not by the generic table, so this file name has no paths of its own.
  */
-export const SETTING_FILES = ['retroarch', 'es_settings', 'ppsspp'] as const
+export const SETTING_FILES = ['retroarch', 'es_settings', 'ppsspp', 'rewind_core'] as const
 export type SettingFile = (typeof SETTING_FILES)[number]
 
 export interface SettingChoice {
