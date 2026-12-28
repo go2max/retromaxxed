@@ -2,6 +2,7 @@ import { ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { LedgerReadResult } from '../core/ledger'
 import type { Badge, GameFix, GameFixOutcome, GameProblem, GameStats, HandheldOutcome, HandheldSettings, HandheldStatus, LastPlayedPlan, PlayReport, ThemeBackgrounds } from '../core/handheld-types'
 import type { Suggestion } from '../core/play'
+import type { MenuStats } from '../core/menu-counts'
 import type { BackupProgress, UndoOutcome } from '../core/types'
 
 /*
@@ -94,6 +95,10 @@ export const handheldApi = {
   suggestPlay: (id: string): Promise<Suggestion | null | Busy> => ipcRenderer.invoke('plays:suggest', id),
   /** Writes badges and suggestions for the handheld to show, when recording is on. Quiet: it does nothing while another job runs. */
   syncPlays: (id: string): Promise<PlaysSync | null> => ipcRenderer.invoke('plays:sync', id),
+  /** The menu's own start counts and dates from each game list. Only reads. Kept apart from play times. */
+  readMenuStats: (id: string): Promise<MenuStats | null> => ipcRenderer.invoke('menustats:read', id),
+  /** Saves those counts as a CSV the person picks. The card is only read. */
+  saveMenuStats: (id: string): Promise<{ status: string; reason?: string; games?: number } | null> => ipcRenderer.invoke('menustats:save', id),
   /** The repair ledger from the card or this computer, whichever has more. */
   readRepairs: (id: string): Promise<LedgerReadResult | null> => ipcRenderer.invoke('repairs:read', id),
   /** Puts the ledger text on the clipboard. Returns false if that failed. */
