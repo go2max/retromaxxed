@@ -15,6 +15,8 @@ import { MoveEntry } from './move/MoveEntry'
 import { formatSize } from './format'
 import { systemNameLine } from '../../core/system-name'
 import { hasUnreadablePart, UNREADABLE_NOTE } from './card-notes'
+import { KindSection } from './CardKind'
+import type { Pairing } from '../../core/card-kind'
 import { Tabs, type TabId } from './Tabs'
 import { ToolsTab } from './tools'
 import { SavesTab } from './Saves'
@@ -37,9 +39,16 @@ const SYSTEMS = {
 
 const HOLDS: Record<CardLayout, string> = {
   'system-and-games': 'The system and games',
-  'system-only': 'The system. Games may be on a second card',
+  'system-only': 'The system only',
   'games-only': 'Only games',
   unknown: 'Not sure'
+}
+
+/** What the card list tells the report about the other card. Ids and kinds only. */
+export interface KindProps {
+  pairing: Pairing | undefined
+  onOpenCard: (id: string) => void
+  onChanged: () => void
 }
 
 const MAX_MODELS = 8
@@ -78,7 +87,7 @@ function verdict({ chip, layout }: CardReport): { line: string; next: string; to
 
 /** The partition that holds the games. */
 function isGamesPartition(p: Partition): boolean {
-  return /^(easyroms|eeroms)$/i.test(p.label ?? '')
+  return /^(easyroms|eeroms|roms2)$/i.test(p.label ?? '')
 }
 
 function screenValue({ status, panel }: ScreenResult): string {
@@ -216,10 +225,21 @@ function useChangeCheck(driveId: string): ChangeCheck | null {
   return check
 }
 
-function Overview({ report, onMove, onShowHistory }: { report: CardReport; onMove?: () => void; onShowHistory: (changeId: string | null) => void }) {
+function Overview({
+  report,
+  onMove,
+  onShowHistory,
+  kind
+}: {
+  report: CardReport
+  onMove?: () => void
+  onShowHistory: (changeId: string | null) => void
+  kind?: KindProps
+}) {
   const check = useChangeCheck(report.driveId)
   return (
     <>
+      {kind && <KindSection report={report} {...kind} />}
       {check && check.interrupted.length > 0 && (
         <section className="callout change-note" aria-label="A change stopped partway">
           <p>
@@ -238,7 +258,8 @@ function Overview({ report, onMove, onShowHistory }: { report: CardReport; onMov
           </p>
         </section>
       )}
-      <Handheld report={report} />
+      {/* A games card has no start-up files, so there is nothing to say about the handheld, and nothing is wrong. */}
+      {report.layout !== 'games-only' && <Handheld report={report} />}
       <Storage partitions={report.partitions} />
       {onMove && report.system.family === 'arkos-family' && <MoveEntry onMove={onMove} />}
     </>
@@ -492,7 +513,17 @@ function rememberBoxNoteHidden(): void {
   }
 }
 
-export function Report({ report, onEjected, onMove }: { report: CardReport; onEjected: (driveId: string) => void; onMove: () => void }) {
+export function Report({
+  report,
+  onEjected,
+  onMove,
+  kind
+}: {
+  report: CardReport
+  onEjected: (driveId: string) => void
+  onMove: () => void
+  kind?: KindProps
+}) {
   const [tab, setTab] = useState<TabId>('overview')
   // Tool screens ask for a tab by name (for example the Backup button in Card health history). No tool gets a path.
   useEffect(() => {
@@ -647,7 +678,7 @@ export function Report({ report, onEjected, onMove }: { report: CardReport; onEj
         value={tab}
         onChange={setTab}
         panels={{
-          overview: <Overview report={report} onMove={onMove} onShowHistory={showHistory} />,
+          overview: <Overview report={report} onMove={onMove} onShowHistory={showHistory} kind={kind} />,
           games: (
             <GamesTab
               driveId={report.driveId}
