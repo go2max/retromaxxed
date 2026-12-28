@@ -33,3 +33,12 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      # The tests never start the app, so a module that can't be loaded would pass them all.
+      - name: The app opens (Windows and macOS)
+        if: runner.os != 'Linux'
+        run: node scripts/check-start.mjs
+      - name: The app opens (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          command -v xvfb-run >/dev/null || { sudo apt-get update -y && sudo apt-get install -y xvfb; }
+          xvfb-run -a node scripts/check-start.mjs
