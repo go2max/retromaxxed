@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import type { Drive } from '../types'
 import { listDrives as realListDrives } from '../drives'
 import type { FlashOutcome, FlashProgress, FlashRefusal, FlashTarget, ImageCheck } from '../move-types'
-import { checkFlash, type SourceCard } from './check'
+import { checkFlash, resolveForCheck, type SourceCard } from './check'
 import { tryAcquireFlashLock } from './lock'
 import { createJobFolder, jobPaths, newToken, writeJob } from './job'
 import { privilegedLaunch, runCommand, type CommandRunner } from './platform'
@@ -124,11 +124,8 @@ export async function startFlash(request: FlashRequest, deps: FlashDeps): Promis
   try {
     const platform = deps.platform
     const list = await deps.listDrives(platform)
-    const check = checkFlash(request.target, list, request.image, request.sourceCard, {
-      platform,
-      minCardBytes: request.minCardBytes,
-      protectedPaths: deps.protectedPaths
-    })
+    const r = await resolveForCheck(list, request.image, { platform, minCardBytes: request.minCardBytes, protectedPaths: deps.protectedPaths })
+    const check = checkFlash(request.target, r.drives, r.image, request.sourceCard, r.options)
     if (!check.ok) return { status: 'refused', reason: check.reason }
 
     folder = await createJobFolder(deps.jobRoot ?? tmpdir())
@@ -245,7 +242,8 @@ export async function planFlash(request: FlashRequest, deps: FlashDeps): Promise
   } catch {
     return { status: 'failed', reason: 'other', problems: ['The computer could not list its drives.'] }
   }
-  const check = checkFlash(request.target, list, image, request.sourceCard, { platform, minCardBytes: request.minCardBytes, protectedPaths: deps.protectedPaths })
+  const r = await resolveForCheck(list, image, { platform, minCardBytes: request.minCardBytes, protectedPaths: deps.protectedPaths })
+  const check = checkFlash(request.target, r.drives, r.image, request.sourceCard, r.options)
   if (!check.ok) return { status: 'refused', reason: check.reason }
 
   const problems: string[] = []
