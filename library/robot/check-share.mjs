@@ -7841,14 +7841,15 @@ async function prepare(root, now, fetchFn = fetch) {
 	const queue = readJson(at("state/queue.json"), {});
 	const batch = [];
 	let picked = 0;
-	for (const issue of issues) {
+	for (const issue of config.publishing ? issues : []) {
 		if (!Number.isSafeInteger(issue.number) || !NUMBER.test(String(issue.number))) continue;
 		if (picked >= config.maxPerRun) break;
 		const key = String(issue.number);
 		const entry = queue[key] ?? freshEntry();
-		if (entry.stop) continue;
+		if (entry.stop || entry.after && now.toISOString() < entry.after) continue;
 		picked++;
 		entry.tries += 1;
+		entry.after = new Date(now.getTime() + entry.tries * config.retryHours * 36e5).toISOString();
 		const dir = join(out, key);
 		rmSync(dir, {
 			recursive: true,
@@ -8005,14 +8006,15 @@ function finish(root, now, config) {
 			entry.stop = true;
 		}
 		queue[key] = entry;
-		if (entry.lastReply === result.outcome) continue;
+		const close = result.outcome === "published" || result.outcome === "already" || result.outcome === "refused";
+		if (entry.lastReply === result.outcome && !close) continue;
 		entry.lastReply = result.outcome;
 		const file = join(dir, "reply.md");
 		writeFileSync(file, replyText(result.outcome, result.code) + "\n");
 		replies.push({
 			number,
 			kind: result.outcome,
-			close: result.outcome === "published" || result.outcome === "already" || result.outcome === "refused",
+			close,
 			label: result.outcome === "later" || result.outcome === "stopped",
 			file: join(OUT, key, "reply.md")
 		});

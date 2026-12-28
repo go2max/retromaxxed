@@ -65,6 +65,6 @@ These are in `config.json` and can be changed there:
 - `vtPerMinute` and `vtPerDay`: VirusTotal requests. Each request counts, polls included.
 - `minEngines`: how many engines must answer before a file counts as checked.
 - `publishing`: false stops all publishing. Waiting shares stay waiting. It is false in the shipped file.
-- `maxPerRun`: how many open shares one run works through. `maxTries`: how many runs a waiting share gets before it stops (5).
+- `maxPerRun`: how many open shares one run works through. `maxTries`: how many runs a waiting share gets before it stops (5). `retryHours`: the wait before the second try; each wait is that much longer. While `publishing` is false nothing is tried or counted.
 
 Reports and hidden items: three different people reporting one item hides it until a maintainer looks. Not in this version.

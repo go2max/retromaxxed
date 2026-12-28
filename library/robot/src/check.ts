@@ -63,6 +63,7 @@ export interface Config {
   publishing: boolean
   maxPerRun: number
   maxTries: number
+  retryHours: number
   minAccountDays: number
   sharesPerPersonPerDay: number
   sharesPerDay: number

@@ -2,6 +2,7 @@
   "publishing": false,
   "maxPerRun": 10,
   "maxTries": 5,
+  "retryHours": 4,
   "minAccountDays": 30,
   "sharesPerPersonPerDay": 3,
   "sharesPerDay": 50,

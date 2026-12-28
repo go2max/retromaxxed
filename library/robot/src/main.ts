@@ -37,6 +37,8 @@ interface QueueEntry {
   libCounted: boolean
   lastReply: string
   stop: boolean
+  /** Not tried again before this time (ISO). Each wait is longer, so a full daily limit has time to clear. */
+  after?: string
 }
 type Queue = Record<string, QueueEntry>
 
@@ -146,14 +148,16 @@ export async function prepare(root: string, now: Date, fetchFn: typeof fetch = f
   const queue = readJson<Queue>(at('state/queue.json'), {})
   const batch: { number: number }[] = []
   let picked = 0
-  for (const issue of issues) {
+  // While publishing is off, nothing is tried or counted, so waiting shares are still there when it is on again.
+  for (const issue of config.publishing ? issues : []) {
     if (!Number.isSafeInteger(issue.number) || !NUMBER.test(String(issue.number))) continue
     if (picked >= config.maxPerRun) break
     const key = String(issue.number)
     const entry = queue[key] ?? freshEntry()
-    if (entry.stop) continue
+    if (entry.stop || (entry.after && now.toISOString() < entry.after)) continue
     picked++
     entry.tries += 1
+    entry.after = new Date(now.getTime() + entry.tries * config.retryHours * 3_600_000).toISOString()
     const dir = join(out, key)
     rmSync(dir, { recursive: true, force: true })
     mkdirSync(dir, { recursive: true })
@@ -303,15 +307,16 @@ export function finish(root: string, now: Date, config: Config): void {
       entry.stop = true
     }
     queue[key] = entry
-    // One comment per outcome, not one per try.
-    if (entry.lastReply === result.outcome) continue
+    const close = result.outcome === 'published' || result.outcome === 'already' || result.outcome === 'refused'
+    // One comment per outcome, not one per try. An issue that should be closed but is still open never got its reply.
+    if (entry.lastReply === result.outcome && !close) continue
     entry.lastReply = result.outcome
     const file = join(dir, 'reply.md')
     writeFileSync(file, replyText(result.outcome, result.code) + '\n')
     replies.push({
       number,
       kind: result.outcome,
-      close: result.outcome === 'published' || result.outcome === 'already' || result.outcome === 'refused',
+      close,
       label: result.outcome === 'later' || result.outcome === 'stopped',
       file: join(OUT, key, 'reply.md')
     })

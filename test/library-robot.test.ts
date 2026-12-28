@@ -127,7 +127,7 @@ function newRoot(config: Record<string, unknown> = {}): string {
   }
   const base = JSON.parse(readFileSync(join(LIB, 'config.json'), 'utf8')) as Record<string, unknown>
   // Tests switch publishing on; the shipped default is off, and a test checks that.
-  writeFileSync(join(root, 'config.json'), JSON.stringify({ ...base, publishing: true, vtPollSeconds: 0, vtMaxPolls: 2, ...config }))
+  writeFileSync(join(root, 'config.json'), JSON.stringify({ ...base, publishing: true, retryHours: 0, vtPollSeconds: 0, vtMaxPolls: 2, ...config }))
   mkdirSync(join(root, 'files'), { recursive: true })
   return root
 }
@@ -138,6 +138,9 @@ const indexOf = (root: string) => read(root, 'index.json') as { items: { game: s
 interface RunOpts {
   net: NetOpts
   push?: 'ok' | 'fail'
+  now?: Date
+  /** The push worked, but GitHub refused the replies. */
+  replyFails?: boolean
 }
 
 /**
@@ -152,14 +155,15 @@ async function run(root: string, issues: { number: number; body: string; login: 
   writeFileSync(join(out, 'issues.json'), JSON.stringify(issues as QueueIssue[]))
   const cfg = read(root, 'config.json') as never
   const net = fakeNet(o.net)
-  await prepare(root, NOW, net)
+  const now = o.now ?? NOW
+  await prepare(root, now, net)
   process.env.VT_API_KEY = 'test-key-not-real'
-  await virusTotal(root, cfg, net, async () => {}, NOW)
-  finish(root, NOW, cfg)
+  await virusTotal(root, cfg, net, async () => {}, now)
+  finish(root, now, cfg)
   const replies = JSON.parse(readFileSync(join(out, 'replies.json'), 'utf8')) as Reply[]
   const posted: { number: number; body: string }[] = []
   if (o.push === 'fail') restore(root, before)
-  else await reply(root, async (r, body) => void posted.push({ number: r.number, body }))
+  else if (!o.replyFails) await reply(root, async (r, body) => void posted.push({ number: r.number, body }))
   return { replies, posted }
 }
 
@@ -478,8 +482,31 @@ describe('library robot: VirusTotal and the queue', () => {
     const a = await run(young, [issue(1)], { net: { zips: new Map([[1, share()]]), created: { tester: '2026-12-20T00:00:00Z' } } })
     expect(a.replies[0]!.kind).toBe('refused')
     const off = newRoot({ publishing: false })
-    const b = await run(off, [issue(1)], { net: { zips: new Map([[1, share()]]) } })
-    expect(b.replies[0]!.kind).toBe('later')
+    // Off for a long time: nothing is tried, counted or answered, so the share is still there when it is on again.
+    for (let i = 0; i < 7; i++) expect((await run(off, [issue(1)], { net: { zips: new Map([[1, share()]]) } })).replies).toHaveLength(0)
+    writeFileSync(join(off, 'config.json'), JSON.stringify({ ...read(off, 'config.json'), publishing: true }))
+    const on = await run(off, [issue(1)], { net: { zips: new Map([[1, share()]]) } })
+    expect(on.replies[0]!.kind).toBe('published')
+  })
+
+  it('waits longer before each new try', async () => {
+    const root = newRoot({ retryHours: 4 })
+    const net = { zips: new Map([[1, share()]]), lookup: 'down' as const }
+    const at = (hours: number) => new Date(NOW.getTime() + hours * 3_600_000)
+    const tries = () => (read(root, 'state/queue.json') as Record<string, { tries: number }>)['1']!.tries
+    for (const [hours, expected] of [[0, 1], [3.9, 1], [4, 2], [11.9, 2], [12, 3]] as const) {
+      await run(root, [issue(1)], { net, now: at(hours) })
+      expect(tries(), `after ${hours} hours`).toBe(expected)
+    }
+  })
+
+  it('a refused share whose reply could not be posted gets it on the next run', async () => {
+    const root = newRoot()
+    const net = { zips: new Map([[1, share({ console: 'Fantasy Box' })]]) }
+    expect((await run(root, [issue(1)], { net, replyFails: true })).posted).toHaveLength(0)
+    const next = await run(root, [issue(1)], { net })
+    expect(next.posted).toHaveLength(1)
+    expect(next.replies[0]!.close).toBe(true)
   })
 
   it('an unfinished analysis is not clean: it waits', async () => {
