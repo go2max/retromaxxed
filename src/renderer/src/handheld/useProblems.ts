@@ -55,6 +55,7 @@ const UNDO_WORDS: Record<Extract<UndoOutcome, { status: 'failed' }>['reason'], s
   'changed-since-preview': 'Something on the card changed since, so nothing was put back.',
   'read-only': WRITE_PROTECTED,
   'card-removed': REMOVED_TEXT,
+  'no-room': 'The card is full, so nothing was put back.',
   other: FAILED_CHANGE_TEXT
 }
 
