@@ -265,6 +265,25 @@ d('the boot script with emulator settings', () => {
     expect(existsSync(join(fs, 'roms/rk3326-studio/handheld-changes.txt'))).toBe(false)
   })
 
+  it('a RetroArch config that is missing is named, nothing is written to it, and the other install is still set', () => {
+    rmSync(join(fs, RA32))
+    put(RA, `${ORIGINAL}savestate_auto_save = "false"\n`)
+    settingsConf(['set.auto_save=true'])
+    boot('before')
+    expect(existsSync(join(fs, RA32))).toBe(false)
+    expect(read(RA)).toContain('savestate_auto_save = "true"')
+    expect(notes()).toMatch(/retroarch32\/retroarch\.cfg/)
+  })
+
+  it('a RetroArch config that can not be read as settings is named, and left exactly as it was', () => {
+    put(RA, Buffer.from([0x00, 0xff, 0x10, 0x80, 0x0a, 0x00, 0x7f]).toString('latin1'))
+    const before = hash(RA)
+    settingsConf(['set.auto_save=true'])
+    boot('before')
+    expect(hash(RA)).toBe(before)
+    expect(notes()).toMatch(/retroarch\/retroarch\.cfg/)
+  })
+
   it('a setting the person changed after the app set it is left alone, at removal too', () => {
     settingsConf(['set.rewind=true'])
     boot('before')

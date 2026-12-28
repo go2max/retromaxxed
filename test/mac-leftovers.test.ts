@@ -2,7 +2,9 @@ import { createHash } from 'node:crypto'
 import { chmod, mkdir, mkdtemp, readdir, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ToolContext } from '../src/core/tool-types'
+import { tool } from '../src/main/tools/mac-leftovers'
 import { applyPlan, listChanges, planFiles, undoChange } from '../src/core/changes'
 import { DS_STORE_MARK, findMacLeftovers, MAX_APPLE_DOUBLE_BYTES, stillLeftover, type LeftoverScan } from '../src/core/mac-leftovers'
 import type { Drive } from '../src/core/types'
@@ -11,6 +13,35 @@ import type { Drive } from '../src/core/types'
 const APPLE = Buffer.from([0x00, 0x05, 0x16, 0x07, 0x00, 0x02, 0x00, 0x00, 0x41, 0x42, 0x43])
 /** Finder's marker, then some settings. */
 const DS = Buffer.concat([DS_STORE_MARK, Buffer.from('finder settings')])
+
+
+// When set, every write a move makes fails as a write-protected card does. Runs the same on every computer.
+const hooks = vi.hoisted(() => ({ readOnly: null as null | string }))
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:fs/promises')>()
+  const refuse = (op: string) => async () => {
+    if (hooks.readOnly) throw Object.assign(new Error(`${op}: write refused`), { code: hooks.readOnly })
+  }
+  return {
+    ...real,
+    mkdir: async (...args: Parameters<typeof real.mkdir>) => {
+      if (hooks.readOnly) await refuse('mkdir')()
+      return real.mkdir(...args)
+    },
+    rename: async (from: string, to: string) => {
+      if (hooks.readOnly) await refuse('rename')()
+      return real.rename(from, to)
+    },
+    unlink: async (path: string) => {
+      if (hooks.readOnly) await refuse('unlink')()
+      return real.unlink(path)
+    },
+    writeFile: async (...args: Parameters<typeof real.writeFile>) => {
+      if (hooks.readOnly) await refuse('writeFile')()
+      return real.writeFile(...args)
+    }
+  }
+})
 
 let root: string
 let games: string
@@ -340,6 +371,47 @@ describe('setting Mac leftover files aside', () => {
       if (path.startsWith('.rk3326-studio') || path === 'gba/._Alpha (USA)-image.png') continue
       expect(back.get(path), path).toBe(hash)
     }
+  })
+
+  it.each(['EROFS', 'EACCES', 'EPERM'])('a card that refuses writes (%s) reports nothing removed, and changes nothing', async (code) => {
+    const found = await findMacLeftovers(drive)
+    const plan = await planFiles(drive, found.files.map((f) => f.path), 'Set aside Mac leftover files')
+    hooks.readOnly = code
+    try {
+      expect(await applyPlan(drive, plan)).toEqual({ status: 'failed', reason: 'read-only' })
+    } finally {
+      hooks.readOnly = null
+    }
+    expect(await treeOf()).toEqual(before)
+  })
+
+  it('the move on a write-protected card says read-only to the window, and the leftovers stay', async () => {
+    const context = {
+      drive,
+      vault: root,
+      signal: new AbortController().signal,
+      progress() {},
+      async change<T>(task: () => Promise<T>) {
+        return task()
+      },
+      async record() {},
+      async askSave() {
+        return null
+      },
+      async askOpen() {
+        return []
+      }
+    } as ToolContext
+    await tool.actions.look!(context, undefined)
+    const previewed = (await tool.actions.preview!(context, undefined)) as { planId: string | null }
+    expect(previewed.planId).not.toBeNull()
+    hooks.readOnly = 'EROFS'
+    try {
+      expect(await tool.actions.move!(context, { planId: previewed.planId })).toEqual({ status: 'failed', reason: 'read-only' })
+    } finally {
+      hooks.readOnly = null
+    }
+    expect(await treeOf()).toEqual(before)
   })
 
   // Can't be set up when run as root, or on Windows: both ignore a folder's permission bits. It runs on GitHub's Linux.
