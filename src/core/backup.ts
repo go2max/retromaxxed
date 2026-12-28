@@ -1,7 +1,11 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { constants as fsConstants, createReadStream, createWriteStream, type WriteStream } from 'node:fs'
-import { copyFile, link, lstat, mkdir, readdir, readFile, realpath, rm, stat, unlink } from 'node:fs/promises'
-import { basename, dirname, join, resolve, sep } from 'node:path'
+import { copyFile, link, lstat, mkdir, readdir, readFile, rm, stat, unlink } from 'node:fs/promises'
+import { join, resolve, sep } from 'node:path'
+import { realpathOfNearest } from './real-path'
+
+/** Shared with bring-over and the flashing code, so every folder check compares the same way. */
+export { realpathOfNearest }
 import { Readable, Transform } from 'node:stream'
 import { once } from 'node:events'
 import { pipeline } from 'node:stream/promises'
@@ -450,23 +454,6 @@ async function isInsideCard(vaultFolder: string, drive: Drive): Promise<boolean>
     if (vault === mount || vault.startsWith(mount.endsWith(sep) ? mount : mount + sep)) return true
   }
   return false
-}
-
-/** Resolves links in the longest part of a path that exists, then adds the rest back on. */
-async function realpathOfNearest(path: string): Promise<string> {
-  let current = path
-  const rest: string[] = []
-  for (;;) {
-    try {
-      const real = await realpath(current)
-      return rest.length ? join(real, ...rest.reverse()) : real
-    } catch {
-      const parent = dirname(current)
-      if (parent === current) return path
-      rest.push(basename(current))
-      current = parent
-    }
-  }
 }
 
 async function cardGone(required: string[]): Promise<boolean> {
