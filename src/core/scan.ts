@@ -15,6 +15,7 @@ import {
   identifySystem,
   screenCloneHint
 } from './identify'
+import { identifyBoard } from './board'
 import { SECOND_CARD_NAME } from './card-kind'
 import type { BootOtherFile, CardLayout, CardReport, ConsoleSummary, Drive, DtbFile, DtbProblem, Partition } from './types'
 
@@ -81,6 +82,13 @@ export async function scanCard(drive: Drive, isSample = false): Promise<CardRepo
   else if (layout === 'games-only') notes.push('This looks like a second card that holds only games.')
 
   const screen = identifyScreen(dtbs)
+  const board = identifyBoard({
+    dtbs,
+    partitions: drive.partitions,
+    hasBootIni,
+    // A part that can't be read is a read failure, so the card is never called blank.
+    readFailed: unreadable !== null
+  })
   return {
     driveId: drive.id,
     title: drive.name,
@@ -93,6 +101,7 @@ export async function scanCard(drive: Drive, isSample = false): Promise<CardRepo
       hasStartUpPartition: boot !== undefined
     }),
     cloneHint: findCloneHint(dtbs) ?? screenCloneHint(screen),
+    board,
     screen,
     layout,
     dtbs,

@@ -27,6 +27,7 @@ import { useBackup } from './useBackup'
 import { useCardActions } from './useCardActions'
 import { useChanges } from './useChanges'
 import { useCheats } from './useCheats'
+import type { BoardResult } from '../../core/board'
 import { useArtwork } from './useArtwork'
 import { useChecks } from './useChecks'
 import { useGames } from './useGames'
@@ -93,8 +94,22 @@ function isGamesPartition(p: Partition): boolean {
 
 function screenValue({ status, panel }: ScreenResult): string {
   if (status === 'conflict') return 'The files disagree'
-  if (status === 'unknown') return 'Not recognised'
-  return panel ?? 'Recognised, no panel number'
+  if (status === 'unknown') return 'Unknown panel'
+  return panel ?? 'Known, no panel number'
+}
+
+/** The board line. Only a known board is named. "Can't tell" is never shown as genuine. */
+function boardValue(board: BoardResult | undefined): string {
+  switch (board?.answer) {
+    case 'known':
+      return board.board ?? "Can't tell"
+    case 'likely-clone':
+      return 'Likely a clone'
+    case 'blank':
+      return "Can't tell: blank card"
+    default:
+      return "Can't tell"
+  }
 }
 
 function modelsValue(models: string[]): string {
@@ -160,11 +175,19 @@ function Handheld({ report }: { report: CardReport }) {
     <section className="section">
       <h2>Handheld</h2>
       <ul className="rows">
-        <Row label="Screen" value={screenValue(screen)} />
+        <Row label="Board" value={boardValue(report.board)} />
+        <Row label="Panel" value={screenValue(screen)} />
         <Row label="Used in" value={modelsValue(screen.models)} />
         <Row label="System" value={named ? systemNameLine(named) : SYSTEMS[system.family]} />
         <Row label="This card holds" value={HOLDS[report.layout]} />
       </ul>
+      <p className="muted">
+        The board and panel show what this card is set up for. They may not be the screen that is actually fitted.
+      </p>
+      {report.board && report.board.basedOn.length > 0 && (
+        <p className="muted">Based on: {report.board.basedOn.join(', ')}.</p>
+      )}
+      {report.board && report.board.evidence.length > 0 && <p className="muted">{report.board.evidence.join(' ')}</p>}
       {screen.models.length > 0 && <p className="muted">This narrows it down, but doesn't prove which handheld you have.</p>}
       {system.evidence.length > 0 && <p className="muted">{system.evidence.join(' ')}</p>}
       {named && <p className="muted">{named.evidence.join(' ')}</p>}
@@ -362,6 +385,7 @@ function DtbRow({ file: d, line }: { file: DtbFile; line: ScreenFileLine | undef
 
 function HardwareFiles({ report }: { report: CardReport }) {
   const [shown, setShown] = useState({ dtbs: report.dtbs, otherFiles: report.otherFiles })
+  const speaker = report.board?.speakerWarning ?? null
   const [checking, setChecking] = useState(false)
   const [note, setNote] = useState<string | null>(null)
   const [list, setList] = useState<ListCheck | null>(null)
@@ -413,6 +437,7 @@ function HardwareFiles({ report }: { report: CardReport }) {
 
   return (
     <div className="hw">
+      {speaker && <p className="callout">{speaker}</p>}
       <p className="muted">
         These .dtb files tell the system which screen and parts the handheld has. Keep a copy of them before you change anything.
       </p>

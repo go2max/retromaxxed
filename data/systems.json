@@ -585,6 +585,9 @@
         "Installs from an SD card only. eMMC installation is not supported.",
         "The project gives no minimum card size. The 8 GB minimum here is the one the dArkOS project gives."
       ],
+      "cloneWarnings": [
+        "Some V20 clones are reported to risk permanent speaker damage under arkos4clone, so check the board before you use that image."
+      ],
       "boards": [],
       "sources": [
         {
