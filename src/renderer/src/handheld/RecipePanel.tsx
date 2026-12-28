@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { WHY_CHOICES, WHY_WORDS, type WhyChoice } from '../../../core/fix-recipe'
+import { WHY_CHOICES, WHY_WORDS, type WhyChoice } from '../../../core/fix-recipe-words'
 import type { ProblemRow, RecipeLook, RecipeOpen, RecipePreview } from '../../../preload/handheld-api'
 import type { ProblemsState } from './useProblems'
 import './handheld.css'
@@ -15,9 +15,9 @@ const ANSWER_WORDS: Record<Answer, string> = { yes: 'Yes', no: 'No', 'not-tried'
 
 function lookText(look: RecipeLook): string {
   if (look.status !== 'read') return look.reason
-  const parts = [`Size ${look.size.toLocaleString()} bytes.`]
-  parts.push(look.biosMissing ? 'A BIOS file is missing.' : 'No BIOS file is missing.')
-  parts.push(look.archiveDamaged ? 'The archive looks damaged.' : 'The archive looks fine.')
+  const parts = [`Size ${look.size.toLocaleString()} bytes. The file reads the same both times.`]
+  if (look.biosMissing) parts.push('A BIOS file this game needs is missing.')
+  if (look.archiveDamaged) parts.push('The archive looks damaged.')
   return parts.join(' ')
 }
 

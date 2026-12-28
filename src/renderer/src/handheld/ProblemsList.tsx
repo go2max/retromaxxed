@@ -137,7 +137,7 @@ function GameRow({ driveId, problem, view }: { driveId: string; problem: Problem
           )}
         </div>
       )}
-      <div className="inline-actions">
+      <div className="inline-actions breaks-later">
         <button type="button" className="link" aria-expanded={breaksLater} onClick={() => setBreaksLater(!breaksLater)}>
           It starts, but breaks later
         </button>
