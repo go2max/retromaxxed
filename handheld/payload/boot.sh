@@ -33,6 +33,12 @@ LOCALTIME="$FS/etc/localtime"
 #@@HANDHELD_TABLE@@
 declare -A CHOICES=()
 CHOICE_NOTES=()
+# The console list and sort order from the app (settings.conf "hidden=" and "sort=" lines). HIDDEN_SET is 1 when the line is there.
+HIDDEN_SET=0
+HIDDEN=""
+SORT=""
+# Every console folder the app knows, from data/consoles.json, written in when the app is built.
+#@@CONSOLE_FOLDERS@@
 
 # The games folder that holds Tools, settings and records ("roms" or "roms2"). Used for the card's own files only.
 HOME_NAME="${ROMS_ROOT#/}"
@@ -103,6 +109,9 @@ load_settings() {
   case "$size" in ''|*[!0-9]*) return 1;; esac
   [ "$size" -le 4096 ] || return 1
   CHOICES=()
+  HIDDEN_SET=0
+  HIDDEN=""
+  SORT=""
   while IFS= read -r line || [ -n "$line" ]; do
     line=${line%$'\r'}
     case "$line" in
@@ -132,6 +141,14 @@ load_settings() {
       recordGames=*)
         value=${line#recordGames=}
         case "$value" in 0|1) RECORD=$value;; esac
+        ;;
+      hidden=*)
+        value=${line#hidden=}
+        case "${value//;/}" in *[!a-z0-9_-]*) ;; *) HIDDEN_SET=1; HIDDEN=$value ;; esac
+        ;;
+      sort=*)
+        value=${line#sort=}
+        case "$value" in none|alpha|manufacturer|hardware|releaseDate) SORT=$value ;; esac
         ;;
     esac
   done < "$SETTINGS"
@@ -239,7 +256,7 @@ allowed_entry() { # kind group a b c d
       esac
       ;;
     added) is_system_file "$a" || return 1 ;;
-    mkdir) is_system_dir "$a" || return 1 ;;
+    mkdir) is_system_dir "$a" || is_rewind_dir "$a" || return 1 ;;
     cfile)
       case "$a" in "$ES_COLLECTIONS"/custom-*.cfg) ;; *) return 1 ;; esac
       case "${a#"$ES_COLLECTIONS"/custom-}" in */*) return 1 ;; esac
@@ -251,6 +268,11 @@ allowed_entry() { # kind group a b c d
       [ "$a" = "$ES_SETTINGS" ] || return 1
       case "$b" in ''|*,*) return 1 ;; esac
       case "$c" in created|existed) ;; *) return 1 ;; esac
+      ;;
+    ovnew) is_rewind_file "$a" || return 1 ;;
+    ovold)
+      is_rewind_file "$a" || return 1
+      case "$b" in "$ORIGINALS"/*) ;; *) return 1 ;; esac
       ;;
     link)
       [ "$group" = timezone ] && [ "$a" = "$LOCALTIME" ] || return 1
@@ -309,6 +331,24 @@ undo_entry() { # kind group a b c d
       ;;
     mkdir)
       rmdir -- "$a" 2>/dev/null
+      ;;
+    ovnew)
+      # Removed only while it still holds what the app wrote. A changed file is kept, and the entry is dropped.
+      [ -e "$a" ] || return 0
+      if [ "$(file_sha "$a")" = "$d" ]; then rm -f -- "$a" || return 1; return 0; fi
+      say "left alone a rewind file that was changed after the app made it"
+      ;;
+    ovold)
+      # Put back exactly from the copy kept before the change, only while the file still holds what the app wrote.
+      [ -f "$a" ] || return 0
+      if [ "$(file_sha "$a")" != "$d" ]; then
+        say "left alone a rewind file that was changed after the app set it"
+        return 0
+      fi
+      [ -f "$b" ] || return 1
+      tmp="$a.rk3326-tmp"
+      cp -p -- "$b" "$tmp" && flush "$tmp" && mv -f -- "$tmp" "$a" || { rm -f -- "$tmp"; return 1; }
+      rm -f -- "$b"
       ;;
     link)
       # Puts back the link that was there, or removes the one we made when there was none.
@@ -872,7 +912,7 @@ apply_emulator_settings() {
       CHOICE_NOTES+=("$tid: no PPSSPP settings file was found on the games cards (PPSSPP may not have been run yet), so nothing was changed.")
       continue
     fi
-    if [ "$tfile" != ppsspp ] && ! any_plain_file "${files[@]}"; then
+    if [ "$tfile" != ppsspp ] && [ "$tfile" != rewind_core ] && ! any_plain_file "${files[@]}"; then
       CHOICE_NOTES+=("$tid: $(emulator_name "$tfile") has no settings file yet (it may not have been run), so nothing was changed.")
       continue
     fi
@@ -911,6 +951,228 @@ write_choice_notes() {
   fi
   { printf '%s\n' "The handheld app could not do these emulator settings. Nothing else was changed." "${CHOICE_NOTES[@]}"; } > "$tmp" &&
     mv -f -- "$tmp" "$file" || rm -f -- "$tmp"
+}
+
+# ---- Consoles the menu shows or hides, and its sort order (set in the app) ----
+
+# The value of a key in EmulationStation's settings file. Prints nothing when the key is not there.
+es_value() { # key
+  key_line "$ES_SETTINGS" "$1" es | sed -n 's/.* value="\([^"]*\)".*/\1/p' | head -n 1
+}
+
+# Writes the menu's hidden list and sort order when the card asks for them. Runs only in the "before" stage, because
+# EmulationStation rewrites its settings when it closes. A name in the menu's list that the app does not know is kept
+# as it is, so a console hidden on the handheld stays hidden. Known names are set from the card. At least one console
+# that is on the card must stay visible. A missing key is never added: a note is written instead.
+apply_console_menu() {
+  local current entry f merged visible=0 present=0 sort_new other root
+  local -a out=() wanted=() entries=() roots=("$FS$ROMS_ROOT")
+  if [ "$HIDDEN_SET" = 1 ]; then
+    if ! es_file_ok "$ES_SETTINGS" || [ -z "$(key_line "$ES_SETTINGS" HiddenSystems es)" ]; then
+      CHOICE_NOTES+=("Consoles to hide: HiddenSystems is not in es_settings.cfg, so it was not added. Hide them in the menu instead.")
+    else
+      current=$(es_value HiddenSystems)
+      IFS=';' read -ra entries <<< "$current"
+      for entry in "${entries[@]}"; do
+        [ -n "$entry" ] && ! in_list "$entry" "$CONSOLE_FOLDERS" && out+=("$entry")
+      done
+      IFS=';' read -ra wanted <<< "$HIDDEN"
+      for entry in "${wanted[@]}"; do
+        [ -n "$entry" ] && in_list "$entry" "$CONSOLE_FOLDERS" && out+=("$entry")
+      done
+      merged=$(IFS=';'; printf '%s' "${out[*]}")
+      # Games can be on the second games card too. A folder with nothing in it has no games, so it does not count.
+      other=$(other_games_root) && roots+=("$FS/$other")
+      for root in "${roots[@]}"; do
+        for f in $CONSOLE_FOLDERS; do
+          [ -d "$root/$f" ] && [ -n "$(ls -A -- "$root/$f" 2>/dev/null)" ] || continue
+          present=$((present + 1))
+          in_list "$f" "${merged//;/ }" || visible=$((visible + 1))
+        done
+      done
+      if [ "$present" -eq 0 ]; then
+        CHOICE_NOTES+=("Consoles to hide: no console with games was found on the card, so the list is left as it is.")
+      elif [ "$visible" -eq 0 ]; then
+        CHOICE_NOTES+=("Consoles to hide: every console with games on the card would be hidden, so the list is left as it is.")
+      else
+        set_key consoles "$ES_SETTINGS" HiddenSystems es "<string name=\"HiddenSystems\" value=\"$merged\" />" ||
+          CHOICE_NOTES+=("Consoles to hide could not be set in es_settings.cfg. The file is left as it was.")
+      fi
+    fi
+  fi
+  if [ -n "$SORT" ]; then
+    if ! es_file_ok "$ES_SETTINGS" || [ -z "$(key_line "$ES_SETTINGS" SortSystems es)" ]; then
+      CHOICE_NOTES+=("Sort order: SortSystems is not in es_settings.cfg, so it was not added. Set it in the menu instead.")
+    else
+      sort_new=$SORT
+      [ "$SORT" = none ] && sort_new=""
+      set_key consoles "$ES_SETTINGS" SortSystems es "<string name=\"SortSystems\" value=\"$sort_new\" />" ||
+        CHOICE_NOTES+=("Sort order could not be set in es_settings.cfg. The file is left as it was.")
+    fi
+  fi
+  write_choice_notes
+  return 0
+}
+
+# ---- Rewind for older consoles: RetroArch's per-core override files ----
+
+# The cores this app may give rewind to. Each core's name is what RetroArch calls it (the corename in its info file).
+REWIND_CORES=("FCEUmm" "Snes9x" "Gambatte" "Genesis Plus GX")
+
+file_sha() { sha256sum -- "$1" 2>/dev/null | cut -d' ' -f1; }
+
+# The folder RetroArch keeps its per-core override files in, for one retroarch.cfg. Its rgui_config_directory is used
+# when it is an absolute path or ~/ path under /home/ark/.config/. Empty or "default" means RetroArch's own "config"
+# folder next to retroarch.cfg. Prints nothing when the value is anything else.
+rewind_config_dir() { # retroarch.cfg
+  local cfg="$1" raw dir
+  raw=$(sed -n 's/^rgui_config_directory[[:space:]]*=[[:space:]]*"\{0,1\}\([^"]*\)"\{0,1\}[[:space:]]*$/\1/p' "$cfg" | head -n 1)
+  case "$raw" in
+    ''|default) dir="${cfg%/*}/config" ;;
+    "~"/*) dir="$FS/home/ark/${raw#"~"/}" ;;
+    /*) dir="$FS$raw" ;;
+    *) return 0 ;;
+  esac
+  case "$dir" in *..*|*//*|*/) return 0 ;; esac
+  case "$dir" in "$FS/home/ark/.config/"?*) ;; *) return 0 ;; esac
+  printf '%s\n' "$dir"
+}
+
+# True for a per-core override file this app may write: <folder>/<core>/<core>.cfg for one of the cores above.
+is_rewind_file() {
+  local core
+  case "$1" in *..*) return 1 ;; "$FS"/home/ark/.config/*) ;; *) return 1 ;; esac
+  for core in "${REWIND_CORES[@]}"; do
+    if [ "$(basename -- "$1")" = "$core.cfg" ] && [ "$(basename -- "${1%/*}")" = "$core" ]; then
+      [ ! -L "$1" ] && [ ! -L "${1%/*}" ] && return 0
+      return 1
+    fi
+  done
+  return 1
+}
+
+# True for a folder under /home/ark/.config/ that this app may create for an override file (not a link).
+is_rewind_dir() {
+  case "$1" in *..*) return 1 ;; "$FS"/home/ark/.config/?*) ;; *) return 1 ;; esac
+  [ ! -L "$1" ]
+}
+
+# The journal's line for a file this app wrote (ovnew: it made the file; ovold: it changed one), for one group. Empty if none.
+rewind_record() { # group file
+  [ -r "$MANIFEST" ] || return 0
+  ENV_G="$1" ENV_F="$2" awk -F'\t' '
+    ($1 == "ovnew" || $1 == "ovold") && $2 == ENVIRON["ENV_G"] && $3 == ENVIRON["ENV_F"] { line = $0 }
+    END { if (line != "") print line }' "$MANIFEST"
+}
+
+# The text the override file should hold: the file as it is, with rewind_enable set and, when a buffer is given,
+# rewind_buffer_size set. A key that is already there is replaced in place; a missing key is added at the end.
+rewind_text() { # file enable buffer
+  local src="$1" en="$2" buf="$3"
+  [ -f "$src" ] || src=/dev/null
+  awk -v en="$en" -v buf="$buf" '
+    BEGIN { seen_en = 0; seen_buf = 0 }
+    /^rewind_enable[[:space:]]*=/ { if (!seen_en) print "rewind_enable = \"" en "\""; seen_en = 1; next }
+    /^rewind_buffer_size[[:space:]]*=/ {
+      if (buf != "") { if (!seen_buf) print "rewind_buffer_size = \"" buf "\""; seen_buf = 1; next }
+      seen_buf = 1
+    }
+    { print }
+    END {
+      if (!seen_en) print "rewind_enable = \"" en "\""
+      if (buf != "" && !seen_buf) print "rewind_buffer_size = \"" buf "\""
+    }' "$src"
+}
+
+# Turns rewind on for one core in one override file. Changes only that file, journals what it changes first, and
+# leaves the file alone when the person has changed it since the app wrote it.
+rewind_write() { # group folder core file buffer
+  local group="$1" dir="$2" core="$3" f="$4" buf="$5" rec kind copy tmp sha made
+  local -a folders=()
+  is_rewind_file "$f" || return 1
+  is_rewind_dir "$dir" || return 1
+  rec=$(rewind_record "$group" "$f")
+  if [ -n "$rec" ]; then
+    IFS=$'\t' read -r kind _ _ _ _ sha <<< "$rec"
+    if [ "$(file_sha "$f")" != "$sha" ]; then
+      CHOICE_NOTES+=("Rewind for $core: the file was changed after the app set it, so it is left as it is.")
+      return 0
+    fi
+    # Already ours: write the same text again, or do nothing when it is the same.
+    tmp="$f.rk3326-tmp"
+    rewind_text "$f" true "$buf" > "$tmp" && [ "$(file_sha "$tmp")" = "$sha" ] && { rm -f -- "$tmp"; return 0; }
+    rm -f -- "$tmp"
+    restore_matching "$group"
+  fi
+  if [ -f "$f" ] && [ ! -L "$f" ]; then
+    copy="$ORIGINALS/rewind-$(printf '%s' "$group" | tr -c 'A-Za-z0-9' '_')"
+    tmp="$f.rk3326-tmp"
+    rewind_text "$f" true "$buf" > "$tmp" || { rm -f -- "$tmp"; return 1; }
+    [ "$(file_sha "$tmp")" = "$(file_sha "$f")" ] && { rm -f -- "$tmp"; return 0; }
+    mkdir -p "$ORIGINALS" 2>/dev/null
+    cp -p -- "$f" "$copy" && flush "$copy" || { rm -f -- "$tmp" "$copy"; return 1; }
+    journal ovold "$group" "$f" "$copy" - "$(file_sha "$tmp")" || { rm -f -- "$tmp"; return 1; }
+  else
+    [ -e "$f" ] || [ -L "$f" ] && return 1
+    folders=("$dir" "$dir/$core")
+    for made in "${folders[@]}"; do
+      if [ ! -e "$made" ]; then
+        mkdir -- "$made" || return 1
+        journal mkdir "$group" "$made" - - - || return 1
+      fi
+    done
+    [ -d "$dir/$core" ] && [ ! -L "$dir/$core" ] || return 1
+    tmp="$f.rk3326-tmp"
+    rewind_text "$f" true "$buf" > "$tmp" || { rm -f -- "$tmp"; return 1; }
+    journal ovnew "$group" "$f" - - "$(file_sha "$tmp")" || { rm -f -- "$tmp"; return 1; }
+  fi
+  flush "$tmp"
+  mv -f -- "$tmp" "$f" || { rm -f -- "$tmp"; return 1; }
+  return 0
+}
+
+# Sets rewind per console from the card's choices, in RetroArch's per-core override files, one set per RetroArch folder
+# (32-bit and 64-bit). Rewind is never turned on in retroarch.cfg itself. When the choice is off, what this app wrote is
+# put back. Waits while RetroArch runs (apply_emulator_settings says so).
+apply_rewind_overrides() {
+  local cfg tag dir core on want buf bufnow
+  if pgrep -x retroarch >/dev/null 2>&1 || pgrep -x retroarch32 >/dev/null 2>&1; then return 0; fi
+  on=""; want=""
+  [ "${CHOICES[rewind_cores]:-}" = true ] && on=true
+  case "${CHOICES[rewind_buffer]:-}" in 10|20|50) want=${CHOICES[rewind_buffer]} ;; esac
+  for cfg in "${RETROARCH_CFGS[@]}"; do
+    buf=$want # each folder decides for itself whether the buffer can be set
+    tag=${cfg%/retroarch.cfg}; tag=${tag##*/}
+    if [ ! -f "$cfg" ] || [ -L "$cfg" ] || [ ! -r "$cfg" ]; then
+      [ -n "$on" ] && CHOICE_NOTES+=("Rewind for $tag: its retroarch.cfg could not be read, so nothing was written.")
+      continue
+    fi
+    if [ -n "$on" ] && grep -q '^rewind_enable[[:space:]]*=[[:space:]]*"\{0,1\}true' "$cfg"; then
+      CHOICE_NOTES+=("Rewind is on for every system in $tag/retroarch.cfg. Turn Rewind off for all systems to keep it to older consoles.")
+    fi
+    if [ -n "$on" ] && [ -n "$buf" ]; then
+      bufnow=$(sed -n 's/^rewind_buffer_size[[:space:]]*=[[:space:]]*"\{0,1\}\([0-9]*\)"\{0,1\}[[:space:]]*$/\1/p' "$cfg" | head -n 1)
+      if [ -n "$bufnow" ] && [ "$bufnow" -gt 1000 ]; then
+        CHOICE_NOTES+=("The rewind buffer in $tag/retroarch.cfg is $bufnow, more than 1000, so the buffer size was left alone.")
+        buf=""
+      fi
+    fi
+    dir=$(rewind_config_dir "$cfg")
+    if [ -z "$dir" ]; then
+      [ -n "$on" ] && CHOICE_NOTES+=("Rewind for $tag: the config folder in $tag/retroarch.cfg is not one this app accepts, so nothing was written.")
+      continue
+    fi
+    for core in "${REWIND_CORES[@]}"; do
+      if [ -n "$on" ]; then
+        rewind_write "rewind:$tag:$core" "$dir" "$core" "$dir/$core/$core.cfg" "$buf" ||
+          CHOICE_NOTES+=("Rewind for $core could not be set in $tag. The file is left as it was.")
+      else
+        restore_matching "rewind:$tag:$core"
+      fi
+    done
+  done
+  write_choice_notes
+  return 0
 }
 
 # ---- Screensaver and RetroArch ----
@@ -1511,6 +1773,8 @@ before_stage() {
   load_settings || { [ "$clear_pending" = 1 ] && run_clear; return 0; }
   switch_dark_os_volume
   apply_emulator_settings
+  apply_console_menu
+  apply_rewind_overrides
   apply_timezone
   local theme="" use_pictures=0
   theme=$(theme_in_use)

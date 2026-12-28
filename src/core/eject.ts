@@ -98,7 +98,12 @@ async function ejectMac(id: string, runner: CommandRunner): Promise<EjectOutcome
   const result = await run(runner, '/usr/sbin/diskutil', ['eject', id])
   if (result.timedOut) return FAILED
   if (MAC_IN_USE.test(result.text)) return IN_USE
-  return result.ok ? DONE : FAILED
+  if (!result.ok) return FAILED
+  // diskutil said it worked. Check the mount table before saying so: no volume of this disk may still be listed.
+  const mounts = await run(runner, '/sbin/mount', [])
+  if (!mounts.ok || mounts.timedOut) return FAILED
+  const stillMounted = new RegExp(`^${id}s\\d+ on `, 'm').test(mounts.stdout)
+  return stillMounted ? FAILED : DONE
 }
 
 // ---- Linux ----
@@ -117,7 +122,13 @@ async function ejectLinux(id: string, runner: CommandRunner): Promise<EjectOutco
     if (!unmount.ok) return LINUX_IN_USE.test(unmount.text) ? IN_USE : FAILED
   }
 
-  // Every partition is unmounted now. If the power-off fails, the card is still safe to remove.
+  // udisksctl said every unmount worked. Look again: nothing on this disk may still be mounted.
+  const after = await run(runner, 'lsblk', ['--json', '--output', 'PATH,TYPE,MOUNTPOINTS', id])
+  if (!after.ok || after.timedOut) return FAILED
+  const still = mountedPartitions(after.stdout, id)
+  if (still === null || still.length > 0) return FAILED
+
+  // Every partition is confirmed unmounted. If the power-off fails, the card is still safe to remove.
   await run(runner, 'udisksctl', ['power-off', '-b', id])
   return DONE
 }

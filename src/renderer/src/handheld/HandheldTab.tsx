@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useId, useMemo, useState } from 'react'
 import type { HandheldStatus, ThemeBackgrounds } from '../../../core/handheld-types'
 import { plural, REMOVED_TEXT } from './text'
+import { ConsoleMenu } from './ConsoleMenu'
 import { SpeedPresets } from './SpeedPresets'
 import { EVERY_SETTING, type SettingEntry } from '../../../core/handheld-catalogue'
 import type { HandheldState, Note } from './useHandheld'
@@ -425,7 +426,7 @@ function LastPlayed({ view }: { view: HandheldState }) {
   )
 }
 
-export function HandheldTab({ view }: { view: HandheldState }) {
+export function HandheldTab({ view, driveId }: { view: HandheldState; driveId: string }) {
   const { ensureLoaded, read } = view
   useEffect(() => {
     ensureLoaded()
@@ -472,6 +473,8 @@ export function HandheldTab({ view }: { view: HandheldState }) {
           </p>
         )}
       </div>
+      {/* After the save bar, so the bar (sticky to the bottom of the window) never covers these rows. */}
+      <ConsoleMenu driveId={driveId} />
       <LastPlayed view={view} />
     </div>
   )
