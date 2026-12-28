@@ -105,11 +105,11 @@ describe('card check-up on a supported card', () => {
     expect(backup.action).toMatch(/Backup tab/)
   })
 
-  it('reads a complete backup on this computer as Fine', async () => {
+  it('never takes a good backup as proof that this card has one', async () => {
     const outcome = await createBackup(card, vault)
     expect(outcome.status).toBe('complete')
     const result = await run()
-    expect(find(result, 'backup').verdict).toBe('fine')
+    expect(find(result, 'backup')).toMatchObject({ verdict: 'look', sentence: expect.stringMatching(/files match.*can't tell which card/) })
   })
 
   it('shows an incomplete backup as a problem', async () => {

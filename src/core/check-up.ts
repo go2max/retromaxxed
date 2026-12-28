@@ -200,13 +200,13 @@ export async function runCheckUp(run: CheckUpRun, deps: CheckUpDeps = {}): Promi
   steps.push(await freeSpaceStep(boot, bootState, mountedGames[0] ?? null))
   tick()
 
-  steps.push(step('speed-test', 'Quick card test', 'later', 'The quick card test is not available yet.'))
+  steps.push(step('speed-test', 'Quick card test', 'later', 'Not part of this check yet. If your version has it, use "How fast is this card?" on the Tools tab.'))
   steps.push(
     step(
       'erase-test',
-      'Erasing capacity test',
+      'Card size test',
       'later',
-      'The erasing capacity test is not available yet. It will only be offered for spare or new empty cards.'
+      'Not part of this check yet. If your version has it, use "Is this card\'s size real?" on the Tools tab, on a new or empty card.'
     )
   )
   steps.push(step('image', 'Full image', 'later', 'Making a full image is not available yet. The Backup tab covers the files it can save.'))
@@ -228,7 +228,7 @@ async function backupStep(vault: string): Promise<CheckStep> {
       'backup',
       title,
       'look',
-      'No backup of this card is on this computer yet.',
+      'There is no backup on this computer yet.',
       'Make one on the Backup tab before you change anything on the card.'
     )
   }
@@ -239,9 +239,15 @@ async function backupStep(vault: string): Promise<CheckStep> {
   const check = await checkBackup(vault, newest.name).catch(() => null)
   if (check === null) return step('backup', title, 'unknown', 'The newest backup could not be checked.')
   if (check.status === 'good') {
-    return step('backup', title, 'fine', `A complete backup from ${day(newest.created)} is here, and its files match its list.`, null, [
-      `${check.files} files`
-    ])
+    // The backups on this computer are one list for every card, so a good one isn't proof that this card has one.
+    return step(
+      'backup',
+      title,
+      'look',
+      `A complete backup from ${day(newest.created)} is here, and its files match its list. The app can't tell which card it came from.`,
+      "If it isn't from this card, make one on the Backup tab first.",
+      [`${check.files} files`]
+    )
   }
   if (check.status === 'damaged') {
     return step('backup', title, 'look', 'The newest backup is damaged.', 'Make a new backup on the Backup tab.')
