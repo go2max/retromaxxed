@@ -342,8 +342,8 @@ describe('setting Mac leftover files aside', () => {
     }
   })
 
-  // Skipped, and listed as skipped, when run as root: root ignores folder permissions, so the check can't be made.
-  it.skipIf(process.getuid?.() === 0)('a card that is read-only reports nothing removed', async () => {
+  // Can't be set up when run as root, or on Windows: both ignore a folder's permission bits. It runs on GitHub's Linux.
+  it.skipIf(process.getuid?.() === 0 || process.platform === 'win32')('a card that is read-only reports nothing removed', async () => {
     const found = await findMacLeftovers(drive)
     const plan = await planFiles(drive, found.files.map((f) => f.path), 'Set aside Mac leftover files')
     await chmod(join(games, 'gba'), 0o555)
