@@ -28,6 +28,7 @@ export type LedgerAction =
   | 'new-card'
   | 'copy'
   | 'unpack'
+  | 'add'
   | 'speed-test'
   | 'saves'
 
@@ -92,6 +93,7 @@ const ACTION_LABELS: Record<LedgerAction, string> = {
   'new-card': 'New card',
   copy: 'Copy',
   unpack: 'Unpack',
+  add: 'Add',
   'speed-test': 'Speed test'
 }
 const RESULT_WORDS: Record<LedgerEntry['result'], string> = { done: 'Done', partly: 'Partly done', failed: 'Failed' }
