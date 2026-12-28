@@ -668,7 +668,7 @@ function validateEdits(id: string, raw: unknown): EditStep[] | null {
   for (const item of raw) {
     if (!isObject(item)) return null
     const { path, copy, origSha, origBytes, newSha, newBytes, created } = item
-    if (!isSafeRelative(path) || isStudioPath(path) || !EDITABLE.test(path)) return null
+    if (!isSafeRelative(path) || isStudioPath(path) || !isEditablePath(path)) return null
     if (seen.has(path.toLowerCase())) return null
     seen.add(path.toLowerCase())
     if (copy !== null && (typeof copy !== 'string' || copy !== prefix + path)) return null
@@ -684,6 +684,16 @@ function validateEdits(id: string, raw: unknown): EditStep[] | null {
 
 /** Files an edit may change: game lists, cue, gdi and m3u sheets. Never games, saves or anything else. */
 const EDITABLE = /\.(xml|cue|gdi|m3u)$/i
+/**
+ * The menu sounds of a theme: a .wav directly under themes/<theme>/ (or in a folder inside it). Only the sound
+ * replacement in src/core/theme-sounds.ts uses this, and it checks the file header before writing.
+ */
+const THEME_SOUND = /^themes\/[^/]+(\/[^/]+)*\.wav$/i
+function isEditablePath(rel: string): boolean {
+  if (EDITABLE.test(rel)) return true
+  const parts = rel.split('/')
+  return THEME_SOUND.test(rel) && parts.length <= 6 && !parts.some((part) => part.startsWith('.'))
+}
 
 /** Files an "add" record created. Each must be a small text file in a place that may be written. */
 function validateAdded(raw: unknown, kind: 'add' | 'unpack'): AddedFile[] | null {
@@ -1098,7 +1108,7 @@ async function runEdits(
   if (!Array.isArray(edits) || edits.length === 0 || edits.length > MAX_STEPS) return failed('other')
   const seen = new Set<string>()
   for (const e of edits) {
-    if (!isSafeRelative(e.path) || isStudioPath(e.path) || !EDITABLE.test(e.path) || isSaveFileName(baseName(e.path))) return failed('other')
+    if (!isSafeRelative(e.path) || isStudioPath(e.path) || !isEditablePath(e.path) || isSaveFileName(baseName(e.path))) return failed('other')
     if (seen.has(e.path.toLowerCase())) return failed('other')
     seen.add(e.path.toLowerCase())
     if (e.expectSha !== null && !SHA256.test(e.expectSha)) return failed('other')
