@@ -189,15 +189,15 @@ function activeNames(e: Evidence): string[] {
 }
 
 /**
- * The step that puts back a backed-up file. The app cannot copy a start-up file back for you: the card's start-up
- * partition has no undo yet. So this says which file, which backup, and how to do it by hand, keeping the file on the card.
+ * The step that puts back a backed-up file. It points at the Backup tab, where "Put start-up files back" shows a preview,
+ * checks the backup, and keeps each replaced file so one Undo puts the card back as it was.
  * The backup may hold the wrong file too, so it says when to trust it.
  */
 function restoreStep(backupDate: string, files: string[], missing = false): Step {
   const which = files.length > 0 ? files.join(', ') : 'the start-up files'
-  const keep = files.length > 0 ? `${files[0]}.old` : 'a .old copy'
+  const keep = missing ? '' : 'The file on the card is kept, so Undo can put it back. '
   return {
-    text: `Copy ${which} by hand from your backup of ${backupDate}, if the picture worked when you made that backup. ${missing ? '' : `First rename the file on the card to keep it (for example ${keep}). `}The app cannot do this step for you yet.`,
+    text: `On the Backup tab, put back ${which} from your backup of ${backupDate}, if the picture worked when you made that backup. ${keep}Check the preview first: the backup may hold the wrong file too.`,
     screen: 'backup'
   }
 }
