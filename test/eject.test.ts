@@ -57,6 +57,15 @@ function lsblk(parts: { path: string; mountpoints: (string | null)[] }[], disk =
   })
 }
 
+/** A runner's lsblk: the first answer shows the mounts; every later one (the check after the unmounts) shows none. */
+function lsblkBeforeAndAfter(parts: { path: string; mountpoints: (string | null)[] }[]): () => string {
+  let n = 0
+  return () => {
+    n++
+    return n === 1 ? lsblk(parts) : lsblk(parts.map((p) => ({ ...p, mountpoints: [null] })))
+  }
+}
+
 describe('ejecting: checks that come first', () => {
   it('refuses a drive that fails checkDrive, and runs nothing', async () => {
     const { runner, calls } = fakeRunner(() => ({ stdout: '', stderr: '' }))
@@ -104,7 +113,33 @@ describe('ejecting on macOS', () => {
   it('runs diskutil eject on the disk, with no shell and a 30 second timeout', async () => {
     const { runner, calls } = fakeRunner(() => ({ stdout: 'Disk /dev/disk4 ejected\n', stderr: '' }))
     expect(await ejectDrive(drive(MAC_ID), 'darwin', runner)).toEqual({ status: 'done' })
-    expect(calls).toEqual([{ file: '/usr/sbin/diskutil', args: ['eject', '/dev/disk4'], timeout: 30_000 }])
+    expect(calls).toEqual([
+      { file: '/usr/sbin/diskutil', args: ['eject', '/dev/disk4'], timeout: 30_000 },
+      { file: '/sbin/mount', args: [], timeout: 30_000 }
+    ])
+  })
+
+  it('does not say safe while a volume of the disk is still in the mount table', async () => {
+    const { runner } = fakeRunner((file) =>
+      file === '/sbin/mount'
+        ? { stdout: '/dev/disk4s1 on /Volumes/RK (msdos, local)\n/dev/disk5s1 on /Volumes/Other (msdos)\n', stderr: '' }
+        : { stdout: 'Disk /dev/disk4 ejected\n', stderr: '' }
+    )
+    expect(await ejectDrive(drive(MAC_ID), 'darwin', runner)).toEqual({ status: 'failed' })
+  })
+
+  it('does not match a different disk whose number starts the same way', async () => {
+    const { runner } = fakeRunner((file) =>
+      file === '/sbin/mount'
+        ? { stdout: '/dev/disk41s1 on /Volumes/Big (apfs, local)\n', stderr: '' }
+        : { stdout: '', stderr: '' }
+    )
+    expect(await ejectDrive(drive(MAC_ID), 'darwin', runner)).toEqual({ status: 'done' })
+  })
+
+  it('says failed when the mount table cannot be read, rather than saying safe', async () => {
+    const { runner } = fakeRunner((file) => (file === '/sbin/mount' ? failed('mount: failed') : { stdout: '', stderr: '' }))
+    expect(await ejectDrive(drive(MAC_ID), 'darwin', runner)).toEqual({ status: 'failed' })
   })
 
   it('says in-use when the output says the disk is in use', async () => {
@@ -130,17 +165,13 @@ describe('ejecting on macOS', () => {
 
 describe('ejecting on Linux', () => {
   it('unmounts each mounted partition, then powers off the drive', async () => {
+    const listing = lsblkBeforeAndAfter([
+      { path: '/dev/sdb1', mountpoints: ['/media/a'] },
+      { path: '/dev/sdb2', mountpoints: [null] },
+      { path: '/dev/sdb3', mountpoints: ['/media/b'] }
+    ])
     const { runner, calls } = fakeRunner((file) => {
-      if (file === 'lsblk') {
-        return {
-          stdout: lsblk([
-            { path: '/dev/sdb1', mountpoints: ['/media/a'] },
-            { path: '/dev/sdb2', mountpoints: [null] },
-            { path: '/dev/sdb3', mountpoints: ['/media/b'] }
-          ]),
-          stderr: ''
-        }
-      }
+      if (file === 'lsblk') return { stdout: listing(), stderr: '' }
       return { stdout: '', stderr: '' }
     })
     expect(await ejectDrive(drive(LINUX_ID), 'linux', runner)).toEqual({ status: 'done' })
@@ -148,8 +179,39 @@ describe('ejecting on Linux', () => {
       { file: 'lsblk', args: ['--json', '--output', 'PATH,TYPE,MOUNTPOINTS', '/dev/sdb'], timeout: 30_000 },
       { file: 'udisksctl', args: ['unmount', '-b', '/dev/sdb1'], timeout: 30_000 },
       { file: 'udisksctl', args: ['unmount', '-b', '/dev/sdb3'], timeout: 30_000 },
+      { file: 'lsblk', args: ['--json', '--output', 'PATH,TYPE,MOUNTPOINTS', '/dev/sdb'], timeout: 30_000 },
       { file: 'udisksctl', args: ['power-off', '-b', '/dev/sdb'], timeout: 30_000 }
     ])
+  })
+
+  it('says failed, and does not power off, when a partition is still mounted after every unmount said it worked', async () => {
+    let listings = 0
+    const { runner, calls } = fakeRunner((file, args) => {
+      if (file === 'lsblk') {
+        listings++
+        // The first listing shows the mount; the check after the unmount still shows it.
+        return { stdout: lsblk([{ path: '/dev/sdb1', mountpoints: ['/media/a'] }]), stderr: '' }
+      }
+      if (args[0] === 'unmount') return { stdout: 'Unmounted /dev/sdb1.', stderr: '' }
+      return { stdout: '', stderr: '' }
+    })
+    expect(await ejectDrive(drive(LINUX_ID), 'linux', runner)).toEqual({ status: 'failed' })
+    expect(listings).toBe(2)
+    expect(calls.some((c) => c.args[0] === 'power-off')).toBe(false)
+  })
+
+  it('says failed when the check after the unmounts cannot be read', async () => {
+    let listings = 0
+    const { runner } = fakeRunner((file, args) => {
+      if (file === 'lsblk') {
+        listings++
+        if (listings === 1) return { stdout: lsblk([{ path: '/dev/sdb1', mountpoints: ['/media/a'] }]), stderr: '' }
+        return failed('lsblk: gone')
+      }
+      if (args[0] === 'unmount') return { stdout: '', stderr: '' }
+      return { stdout: '', stderr: '' }
+    })
+    expect(await ejectDrive(drive(LINUX_ID), 'linux', runner)).toEqual({ status: 'failed' })
   })
 
   it('powers off when nothing is mounted', async () => {
@@ -158,6 +220,7 @@ describe('ejecting on Linux', () => {
     )
     expect(await ejectDrive(drive(LINUX_ID), 'linux', runner)).toEqual({ status: 'done' })
     expect(calls.map((c) => [c.file, ...c.args])).toEqual([
+      ['lsblk', '--json', '--output', 'PATH,TYPE,MOUNTPOINTS', '/dev/sdb'],
       ['lsblk', '--json', '--output', 'PATH,TYPE,MOUNTPOINTS', '/dev/sdb'],
       ['udisksctl', 'power-off', '-b', '/dev/sdb']
     ])
@@ -183,8 +246,9 @@ describe('ejecting on Linux', () => {
   })
 
   it('still says done when the power-off fails after every unmount worked', async () => {
+    const listing = lsblkBeforeAndAfter([{ path: '/dev/sdb1', mountpoints: ['/media/a'] }])
     const { runner } = fakeRunner((file, args) => {
-      if (file === 'lsblk') return { stdout: lsblk([{ path: '/dev/sdb1', mountpoints: ['/media/a'] }]), stderr: '' }
+      if (file === 'lsblk') return { stdout: listing(), stderr: '' }
       if (args[0] === 'power-off') return failed('Error', { stderr: 'Target is busy' })
       return { stdout: '', stderr: '' }
     })

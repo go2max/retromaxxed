@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { CardLayout, CardReport, DtbFile, DtbProblem, Partition, ScreenResult } from '../../core/types'
+import type { CardLayout, CardReport, ChangeCheck, DtbFile, DtbProblem, Partition, ScreenResult } from '../../core/types'
 import { BackupTab } from './Backup'
 import { GamesTab } from './Games'
 import { HistoryTab } from './History'
@@ -173,9 +173,47 @@ function Handheld({ report }: { report: CardReport }) {
   )
 }
 
-function Overview({ report, onMove }: { report: CardReport; onMove?: () => void }) {
+/**
+ * Reads the card's history once when the Overview opens. Never acts: it only says what it found.
+ * Null while the check is not known (a change is running, or the card can't be read).
+ */
+function useChangeCheck(driveId: string): ChangeCheck | null {
+  const [check, setCheck] = useState<ChangeCheck | null>(null)
+  useEffect(() => {
+    let live = true
+    window.studio
+      .checkChanges(driveId)
+      .then((result) => live && setCheck(result))
+      .catch(() => live && setCheck(null))
+    return () => {
+      live = false
+    }
+  }, [driveId])
+  return check
+}
+
+function Overview({ report, onMove, onShowHistory }: { report: CardReport; onMove?: () => void; onShowHistory: (changeId: string | null) => void }) {
+  const check = useChangeCheck(report.driveId)
   return (
     <>
+      {check && check.interrupted.length > 0 && (
+        <section className="callout change-note" aria-label="A change stopped partway">
+          <p>
+            A change stopped partway. History can finish putting it back.{' '}
+            <button type="button" className="link" onClick={() => onShowHistory(check.interrupted[0]!.id)}>
+              Open History
+            </button>
+          </p>
+        </section>
+      )}
+      {check && check.unreadable > 0 && (
+        <section className="callout change-note" aria-label="A history record couldn't be read">
+          <p>
+            {check.unreadable === 1 ? 'A history record on this card' : `${check.unreadable} history records on this card`} couldn&apos;t be read, so{' '}
+            {check.unreadable === 1 ? 'it is' : 'they are'} not shown. Nothing was changed. Undo can&apos;t use {check.unreadable === 1 ? 'it' : 'them'}.
+          </p>
+        </section>
+      )}
       <Handheld report={report} />
       <Storage partitions={report.partitions} />
       {onMove && report.system.family === 'arkos-family' && <MoveEntry onMove={onMove} />}
@@ -509,6 +547,11 @@ export function Report({ report, onEjected, onMove }: { report: CardReport; onEj
             The report couldn't be copied. Try again.
           </p>
         )}
+        {cardActions.eject === 'busy' && (
+          <p className="callout card-msg" role="status">
+            A change is still writing to the card. Wait for it to finish, then eject again. Nothing was ejected.
+          </p>
+        )}
         {cardActions.eject === 'in-use' && (
           <p className="callout card-msg" role="status">
             Something is still using the card. Close any open files or folders on it and try again.
@@ -545,7 +588,7 @@ export function Report({ report, onEjected, onMove }: { report: CardReport; onEj
         value={tab}
         onChange={setTab}
         panels={{
-          overview: <Overview report={report} onMove={onMove} />,
+          overview: <Overview report={report} onMove={onMove} onShowHistory={showHistory} />,
           games: (
             <GamesTab
               driveId={report.driveId}
@@ -559,7 +602,7 @@ export function Report({ report, onEjected, onMove }: { report: CardReport; onEj
             />
           ),
           saves: <SavesTab driveId={report.driveId} saves={saves} onOpenHistory={() => setTab('history')} />,
-          backup: <BackupTab view={backup} busy={changes.applying || changes.undoing !== null} checks={checks} />,
+          backup: <BackupTab driveId={report.driveId} view={backup} busy={changes.applying || changes.undoing !== null} checks={checks} />,
           handheld: <HandheldTab view={handheld} onOpenBackup={showBackup} />,
           play: <PlayTab view={play} onGoTo={() => setTab('handheld')} />,
           history: <HistoryTab changes={changes} repairs={repairs} />,
