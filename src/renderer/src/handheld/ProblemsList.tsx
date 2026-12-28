@@ -110,6 +110,7 @@ function GameRow({ problem, view }: { problem: ProblemRow; view: ProblemsState }
     <li className="problem-row">
       <div className="problem-text">
         <span className="row-name">{problem.title}</span>
+        <p className="muted small">{problem.sure ? 'Certainly broken' : 'Looks odd. Not certain.'}</p>
         <p className="small">{reasonOf(problem)}</p>
         {problem.advice[0] && <p className="muted small">{problem.advice[0]}</p>}
         {problem.details.length > 0 && (

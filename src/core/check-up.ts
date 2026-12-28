@@ -141,7 +141,8 @@ export async function runCheckUp(run: CheckUpRun, deps: CheckUpDeps = {}): Promi
       if (parts.length === folders.length) {
         listing = {
           games: parts.flatMap((p) => p.games),
-          notes: parts.flatMap((p) => p.notes)
+          notes: parts.flatMap((p) => p.notes),
+          unreadableFiles: parts.reduce((n, p) => n + p.unreadableFiles, 0)
         }
         gamesState = 'ok'
       } else gamesState = 'unreadable'

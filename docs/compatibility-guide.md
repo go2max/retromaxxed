@@ -13,7 +13,7 @@ The results are kept in the `data/compatibility/` folder. There is one file for 
 | **Poor** | The game runs very slowly or breaks often. It is hard to play, even if it can be finished. |
 | **Does not start** | The game does not start, or it closes before the first screen. |
 
-On the screen, a game with no result says **Not tested yet**. A game matched only by its name says **Matched by name**, because two files can share a name without being the same game.
+On the screen, a game with no result says **Not tested yet**. A result whose name is the game's name is shown as it is. A result found only by a similar name says **Probably this game**, because two files can share a name without being the same game.
 
 ## Add a result in a few steps
 
@@ -77,6 +77,13 @@ This is a made-up example to show the shape. It is not a result. Do not copy it 
   "source": "Own test"
 }
 ```
+
+## Other lists
+
+Other people keep their own lists. They are not copied into this guide, because each one needs its authors' permission first. Read them there:
+
+- [Compatibility Lists for Retro Handhelds](https://handhelds.wiki/Compatibility_Lists) on the handhelds wiki, RK3326 section.
+- [R36S-Game-Compatibility-Lists](https://github.com/GazousGit/R36S-Game-Compatibility-Lists) on GitHub. It has no licence that we could see, so ask its authors before any of its data is added here, and credit them if it is.
 
 ## The automatic check
 
