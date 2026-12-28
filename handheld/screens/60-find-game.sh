@@ -257,9 +257,9 @@ find_pick_console() { # model-file
     total=$((total + cnt)); keys+=("$key"); items+=("$text")
   done < "$1"
   [ "${#items[@]}" -gt 0 ] || return 0
-  choice=$(ui_menu "Show only one console. All shows every console. B goes back." "All ($total)" "${items[@]}") || return 0
+  choice=$(ui_menu "Show only one console. All consoles shows every console. B goes back." "All consoles ($total)" "${items[@]}") || return 0
   case "$choice" in
-    "All ("*) FIND_FILTER=""; return 0 ;;
+    "All consoles ("*) FIND_FILTER=""; return 0 ;;
   esac
   for i in "${!items[@]}"; do
     if [ "${items[$i]}" = "$choice" ]; then FIND_FILTER="${keys[$i]}"; return 0; fi
