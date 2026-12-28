@@ -226,6 +226,7 @@ is_key_file() {
     "$ES_SETTINGS"|"${RETROARCH_CFGS[0]}"|"${RETROARCH_CFGS[1]}") ;;
     "$FS"/roms/psp/ppsspp/PSP/SYSTEM/ppsspp.ini|"$FS"/roms/psp/ppsspp/PSP/SYSTEM/ppsspp.ini.sdl|\
     "$FS"/roms2/psp/ppsspp/PSP/SYSTEM/ppsspp.ini|"$FS"/roms2/psp/ppsspp/PSP/SYSTEM/ppsspp.ini.sdl) ;;
+    "$FS/home/ark/.config/mupen64plus/mupen64plus.cfg"|"$FS/home/ark/.config/flycast/emu.cfg") ;;
     *) return 1 ;;
   esac
   [ ! -L "$1" ]
@@ -247,12 +248,17 @@ allowed_entry() { # kind group a b c d
     mkdir) is_system_dir "$a" || return 1 ;;
     key)
       is_key_file "$a" || return 1
-      case "$b" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac
       case "$c" in
-        ra|es) ;;
+        ra|es) case "$b" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac ;;
         ini:*)
-          case "$a" in */psp/ppsspp/PSP/SYSTEM/ppsspp.ini|*/psp/ppsspp/PSP/SYSTEM/ppsspp.ini.sdl) ;; *) return 1 ;; esac
-          case "${c#ini:}" in ''|*[!A-Za-z0-9_.]*) return 1 ;; esac
+          # Dots are allowed in ini keys only (Flycast's rend.Resolution). Sections may have a hyphen (Video-Rice).
+          case "$b" in ''|*[!A-Za-z0-9_.]*) return 1 ;; esac
+          case "$a" in
+            */psp/ppsspp/PSP/SYSTEM/ppsspp.ini|*/psp/ppsspp/PSP/SYSTEM/ppsspp.ini.sdl) ;;
+            */home/ark/.config/mupen64plus/mupen64plus.cfg|*/home/ark/.config/flycast/emu.cfg) ;;
+            *) return 1 ;;
+          esac
+          case "${c#ini:}" in ''|*[!A-Za-z0-9_.-]*) return 1 ;; esac
           ;;
         *) return 1 ;;
       esac
@@ -299,6 +305,12 @@ undo_entry() { # kind group a b c d
       case "$a" in
         */psp/ppsspp/PSP/SYSTEM/ppsspp.ini|*/psp/ppsspp/PSP/SYSTEM/ppsspp.ini.sdl)
           ppsspp_running && { say "PPSSPP is running, so its settings are put back at the next start."; return 1; }
+          ;;
+        */home/ark/.config/mupen64plus/mupen64plus.cfg)
+          pgrep -x mupen64plus >/dev/null 2>&1 && { say "Mupen64Plus is running, so its settings are put back at the next start."; return 1; }
+          ;;
+        */home/ark/.config/flycast/emu.cfg)
+          pgrep -x flycast >/dev/null 2>&1 && { say "Flycast is running, so its settings are put back at the next start."; return 1; }
           ;;
       esac
       # A setting from the app goes back only while it still holds the value the app set. Otherwise the person changed
@@ -422,6 +434,25 @@ edit_ini_key() { # file key style new
 
 # PPSSPP's binary, which the launcher starts. While it runs, its settings files are not touched.
 ppsspp_running() { pgrep -x PPSSPPSDL >/dev/null 2>&1 || pgrep -x PPSSPP >/dev/null 2>&1; }
+
+# True while the emulator that reads this setting file is running. Its file is not written then.
+emulator_name() { # file
+  case "$1" in
+    ppsspp) printf 'PPSSPP' ;;
+    mupen64plus) printf 'Mupen64Plus' ;;
+    flycast) printf 'Flycast' ;;
+    *) printf 'The emulator' ;;
+  esac
+}
+
+emulator_busy() { # file
+  case "$1" in
+    ppsspp) ppsspp_running ;;
+    mupen64plus) pgrep -x mupen64plus >/dev/null 2>&1 ;;
+    flycast) pgrep -x flycast >/dev/null 2>&1 ;;
+    *) return 1 ;;
+  esac
+}
 
 # Sets one key line in a file, journaling the old line first. style is es, ra or ini:<Section>.
 set_key() { # group file key style new
@@ -623,6 +654,8 @@ setting_files() { # file
   case "$1" in
     retroarch) printf '%s\n' "${RETROARCH_CFGS[@]}" ;;
     es_settings) printf '%s\n' "$ES_SETTINGS" ;;
+    mupen64plus) printf '%s\n' "$FS/home/ark/.config/mupen64plus/mupen64plus.cfg" ;;
+    flycast) printf '%s\n' "$FS/home/ark/.config/flycast/emu.cfg" ;;
     ppsspp)
       # Both files: the launcher copies ppsspp.ini.sdl over ppsspp.ini at each start, and back on exit. Either card.
       for root in roms roms2; do
@@ -714,8 +747,8 @@ apply_emulator_settings() {
   done
   for row in "${HANDHELD_TABLE[@]}"; do
     IFS='|' read -r tid tfile tkey tstyle ttag tvalues <<< "$row"
-    if [ "$tfile" = ppsspp ] && ppsspp_running; then
-      CHOICE_NOTES+=("$tid: PPSSPP is running, so it is changed at the next start.")
+    if emulator_busy "$tfile"; then
+      CHOICE_NOTES+=("$tid: $(emulator_name "$tfile") is running, so it is changed at the next start.")
       continue
     fi
     want=${CHOICES[$tid]:-}
@@ -746,6 +779,10 @@ apply_emulator_settings() {
     [ -n "$want" ] || continue
     if [ "$tfile" = ppsspp ] && ! any_plain_file "${files[@]}"; then
       CHOICE_NOTES+=("$tid: no PPSSPP settings file was found on the games cards (PPSSPP may not have been run yet), so nothing was changed.")
+      continue
+    fi
+    if [ "$tfile" != ppsspp ] && ! any_plain_file "${files[@]}"; then
+      CHOICE_NOTES+=("$tid: $(emulator_name "$tfile") has no settings file yet (it may not have been run), so nothing was changed.")
       continue
     fi
     for f in "${files[@]}"; do
