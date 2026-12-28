@@ -50,7 +50,7 @@
     {
       "key": "black",
       "title": "The screen stays black",
-      "text": "If the model is wrong, choose it in the Hardware files tab. If the screen stays black, use the Black screen helper in the Tools tab.",
+      "text": "If the model is wrong, choose it in the Hardware tab. If the screen stays black, use the Black screen helper in the Tools tab.",
       "source": "app-advice"
     },
     {
@@ -167,7 +167,7 @@
       "id": "darkos",
       "parts": {
         "model": {
-          "text": "Download the image for your handheld. The project names its images by device, so choose the one for yours. This app can also choose the model for you in the Hardware files tab.",
+          "text": "Download the image for your handheld. The project names its images by device, so choose the one for yours. This app can also choose the model for you in the Hardware tab.",
           "source": [
             "darkos-wiki",
             "app-advice"
@@ -237,7 +237,7 @@
       "id": "darkosre",
       "parts": {
         "model": {
-          "text": "Before the first start, update the start-up files for your handheld. On Windows, run SELECT MODEL in the boot partition and enter the number for your device. On Mac or Linux, replace the .dtb files with the pair listed for your device in the guide's table. This app can also choose the model for you in the Hardware files tab.",
+          "text": "Before the first start, update the start-up files for your handheld. On Windows, run SELECT MODEL in the boot partition and enter the number for your device. On Mac or Linux, replace the .dtb files with the pair listed for your device in the guide's table. This app can also choose the model for you in the Hardware tab.",
           "source": [
             "darkosre-guide",
             "app-advice"
@@ -297,7 +297,7 @@
       "id": "darkosen",
       "parts": {
         "model": {
-          "text": "Run SELECT MODEL.bat on the card's boot partition and choose your exact R36 model. Do this after writing the card and before the first start. This app can also choose the model for you in the Hardware files tab.",
+          "text": "Run SELECT MODEL.bat on the card's boot partition and choose your exact R36 model. Do this after writing the card and before the first start. This app can also choose the model for you in the Hardware tab.",
           "source": [
             "darkosen-install",
             "darkosen-readme",
