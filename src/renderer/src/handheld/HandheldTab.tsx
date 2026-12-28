@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { HandheldStatus, ThemeBackgrounds } from '../../../core/handheld-types'
 import { CLOCK_WARNING_TEXT, clockTurningOn, plural, REMOVED_TEXT } from './text'
-import { MATCH_SAVED_TEXT } from '../../../core/clock-match'
+import { MATCH_SAVED_OPEN_ONCE_TEXT, MATCH_SAVED_TEXT } from '../../../core/clock-match'
 import { ConsoleMenu } from './ConsoleMenu'
 import { SpeedPresets } from './SpeedPresets'
 import { EVERY_SETTING, SHAPE_SETTINGS, type SettingEntry } from '../../../core/handheld-catalogue'
@@ -63,6 +63,9 @@ function HandheldApp({ view, status, toolName }: { view: HandheldState; status: 
             {view.helperBusy === 'removing' ? 'Asking…' : 'Remove the handheld app'}
           </button>
         )}
+        <button type="button" className="link" onClick={() => void window.studio.openHandheldSource()}>
+          See it on GitHub
+        </button>
       </div>
       {status.helper === 'waiting' && toolName !== '' && (
         <p>Put the card in your handheld, open Options, then Tools, and choose {toolName}. You only do this once.</p>
@@ -594,7 +597,7 @@ export function HandheldTab({ view, driveId, onOpenBackup }: { view: HandheldSta
       )}
       <div className="save-bar" role="region" aria-label="Save settings">
         <p className="save-state" aria-live="polite">
-          {view.dirty ? 'Not saved yet' : view.matchSaved ? MATCH_SAVED_TEXT : view.saveNote?.text ?? ''}
+          {view.dirty ? 'Not saved yet' : view.matchSaved ? (status.helper === 'ready' ? MATCH_SAVED_TEXT : MATCH_SAVED_OPEN_ONCE_TEXT) : view.saveNote?.text ?? ''}
         </p>
         <button
           type="button"

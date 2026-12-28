@@ -70,6 +70,12 @@ export function useHandheld(driveId: string) {
   const [askState, setAskState] = useState<'loading' | 'ask' | 'off' | 'unavailable'>('loading')
   /** Counts each time "Yes, match it" starts, so the screen shows the clock warning once per press. */
   const [matchTick, setMatchTick] = useState(0)
+  /** The card's clock and zone as the question saw them, before the Handheld page has read the card. */
+  const [clockCard, setClockCard] = useState<{ helperOnCard: boolean; setClock: boolean; timeZone: string | null } | null>(null)
+  /** "Not now": until this card is taken out, because the card's page and this state go with it. */
+  const [notNow, setNotNow] = useState(false)
+  /** "Yes" pressed before the settings were read: applied once they are here. */
+  const [wanted, setWanted] = useState<{ zone: string | null } | null>(null)
   /** Set after the save that came from "Yes, match it" went through. */
   const [matchSaved, setMatchSaved] = useState(false)
   const matchPending = useRef(false)
@@ -144,15 +150,23 @@ export function useHandheld(driveId: string) {
     started.current = true
     void reload()
     void window.studio.handheldToolName().then((name) => mounted.current && setToolName(name), () => undefined)
+  }, [reload])
+
+  /** What the clock question needs. Only looks at the card, so it may run as soon as the card is opened. */
+  const askStarted = useRef(false)
+  const ensureAsk = useCallback(() => {
+    if (askStarted.current) return
+    askStarted.current = true
     void window.studio.clockAskGet(driveId).then(
       (answer) => {
         if (!mounted.current) return
+        setClockCard(answer?.card ?? null)
         if (answer === null || !answer.remembered) setAskState('unavailable')
         else setAskState(answer.dontAsk ? 'off' : 'ask')
       },
       () => mounted.current && setAskState('unavailable')
     )
-  }, [reload, driveId])
+  }, [driveId])
 
   /** "Don't ask for this card", or back on. Kept on this computer only. */
   const setDontAsk = useCallback(
@@ -172,12 +186,20 @@ export function useHandheld(driveId: string) {
    * confirms the backup warning and then the existing save writes both together.
    */
   const startMatch = useCallback((zone: string | null) => {
-    setDraft((current) => (current ? { ...current, setClock: true, ...(zone !== null ? { timeZone: zone } : {}) } : current))
-    matchPending.current = true
     setMatchSaved(false)
     setSaveNote(null)
+    setWanted({ zone })
+    ensureLoaded()
+  }, [ensureLoaded])
+
+  useEffect(() => {
+    if (wanted === null || draft === null) return
+    const { zone } = wanted
+    setWanted(null)
+    setDraft((current) => (current ? { ...current, setClock: true, ...(zone !== null ? { timeZone: zone } : {}) } : current))
+    matchPending.current = true
     setMatchTick((n) => n + 1)
-  }, [])
+  }, [wanted, draft])
 
   const dirty =
     draft !== null && base !== null && (!sameSettings(draft, base.settings) || (draftChoices !== null && !sameChoices(draftChoices, base.choices)))
@@ -419,6 +441,10 @@ export function useHandheld(driveId: string) {
     removePicture: (id: string) => void removePicture(id),
     ensureLoaded,
     askState,
+    ensureAsk,
+    clockCard,
+    notNow,
+    sayNotNow: () => setNotNow(true),
     setDontAsk,
     matchTick,
     matchSaved,

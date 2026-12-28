@@ -89,10 +89,14 @@ export function askSentence(state: Extract<ClockAsk, { ask: true }>, computer: s
   }
   const city = zoneCity(computer)
   const base = `Match your handheld's clock to this computer? It is ${time} here, ${city} time.`
-  if (state.cardZone === null) return `${base} The handheld has no time zone set now.`
-  if (state.cardZone !== computer) return `${base} The handheld is set to ${zoneCity(state.cardZone).slice(0, 40)} time now.`
+  // No zone chosen on the card says nothing about the handheld's own zone, so nothing is claimed then.
+  if (state.cardZone !== null && state.cardZone !== computer) return `${base} The handheld is set to ${zoneCity(state.cardZone).slice(0, 40)} time now.`
   return base
 }
 
 /** Shown after the save, when the clock and zone were set through the question. */
 export const MATCH_SAVED_TEXT = 'Saved. The clock and time zone are set when the handheld next starts. The time is close, not exact.'
+
+/** The same, when the handheld app has never been opened on the handheld: until then nothing of it runs at a start. */
+export const MATCH_SAVED_OPEN_ONCE_TEXT =
+  'Saved. Open the handheld app once from Tools on the handheld. After that, the clock and time zone are set when it starts. The time is close, not exact.'

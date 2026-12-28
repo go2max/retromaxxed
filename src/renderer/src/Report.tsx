@@ -262,7 +262,6 @@ function Overview({
       {/* A games card has no start-up files, so there is nothing to say about the handheld, and nothing is wrong. */}
       {report.layout !== 'games-only' && <Handheld report={report} />}
       <ClockMatch
-        driveId={report.driveId}
         partitions={report.partitions}
         isSample={report.isSample}
         view={handheld}

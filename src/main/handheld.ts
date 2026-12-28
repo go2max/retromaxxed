@@ -347,9 +347,12 @@ export function registerHandheld(deps: HandheldDeps): void {
     const drive = await deps.findDrive(id)
     if (!drive) return null
     const fingerprint = fingerprintOf(drive)
-    if (fingerprint === null) return { remembered: false as const, dontAsk: false as const }
+    // Runs as soon as a card is opened, so it must never write to it: no themes refresh, no busy flag.
+    const { helper, settings } = await readHandheld(drive, { refreshThemes: false })
+    const card = { helperOnCard: helper !== 'not-installed', setClock: settings.setClock, timeZone: settings.timeZone }
+    if (fingerprint === null) return { remembered: false, dontAsk: false, card }
     const off = await readAsks(clockAsksFile())
-    return { remembered: true as const, dontAsk: off.has(fingerprint) }
+    return { remembered: true, dontAsk: off.has(fingerprint), card }
   })
   ipcMain.handle('handheld:clock-ask-set', async (_event, id: unknown, dontAsk: unknown) => {
     if (typeof dontAsk !== 'boolean') throw new Error('Invalid choice')
