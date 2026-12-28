@@ -142,21 +142,21 @@ function Storage({ partitions }: { partitions: Partition[] }) {
 
 function Handheld({ report }: { report: CardReport }) {
   const { screen, system } = report
+  // The exact system, only when something on the card points to one. Otherwise the family is all that's shown.
+  const found = report.systemName
+  const named = found && ['certain', 'most-likely', 'cant-tell'].includes(found.status) ? found : null
   return (
     <section className="section">
       <h3>Handheld</h3>
       <ul className="rows">
         <Row label="Screen" value={screenValue(screen)} />
         <Row label="Used in" value={modelsValue(screen.models)} />
-        <Row label="System" value={SYSTEMS[system.family]} />
-        {report.systemName && <Row label="Named as" value={systemNameLine(report.systemName)} />}
+        <Row label="System" value={named ? systemNameLine(named) : SYSTEMS[system.family]} />
         <Row label="This card holds" value={HOLDS[report.layout]} />
       </ul>
       {screen.models.length > 0 && <p className="muted">This narrows it down, but doesn't prove which handheld you have.</p>}
       {system.evidence.length > 0 && <p className="muted">{system.evidence.join(' ')}</p>}
-      {report.systemName && report.systemName.evidence.length > 0 && (
-        <p className="muted">{report.systemName.evidence.join(' ')}</p>
-      )}
+      {named && <p className="muted">{named.evidence.join(' ')}</p>}
       {screen.status === 'unknown' && !report.isSample && (
         <p>
           <ReportDeviceButton />
