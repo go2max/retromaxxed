@@ -262,6 +262,15 @@ const SAMPLE_LOG_TIMES = {
   port: Date.UTC(2026, 11, 25, 21, 40)
 }
 
+/** A small, real ArkOS-style settings archive (gzip + tar) of made-up settings. No Wi-Fi, no passwords. */
+const SAMPLE_SETTINGS_ARCHIVE =
+  'H4sIAAAAAAAC/+2XXWuDMBSGvfZXiD9ATY0VRj+u1l0VyhyDMUoJNrZhaZR8lP38xbUrm2UUihU2z3OTcHLhxctzzjHIS1Gw' +
+  'TSipliWR+TZ0WieypEnyeVqa5/kdocEQOV7idIBRmkj7eaefBGf5n25BXmxay3+I8e/527B/5h+nceR4EeR/c/ZsTctVYThX' +
+  'uaRUeGPP19JQ3z28qF1Z6m1dLQhXtuwA/9v/Y2FuKiqGeMGN+n6/pilc9B+lDf9TjBD43wVEVTTXtd/4Lga7++c/3RlONCuF' +
+  '9aA+QqpWimrNxEa1tAFc9B835z/GgwT874LR9H3HvT2VymY/9lEQ+dOJOzoMAS+cQEfox/yvKqWqKlxkizB7yZ7u58dKwAS7' +
+  'uf9x3PQ/Bv+74fWBCioJX7ozJpV+NPUfwKxe9cH8Pvm/Nvnb1wZwGv8tuH+l/ygB/7vxf06YWLrZMfLnwyJgewAC/wEAAAAA' +
+  'AAAAAAAAAADgr/MBJyNlqQAoAAA='
+
 /** Writes one start-up log, one settings log and one port log, each with its own time. Nothing here is a game. */
 async function writeSampleLogs(boot: string, games: string): Promise<void> {
   const logs: [string, string, number][] = [
@@ -340,7 +349,9 @@ export async function makeSampleCard(folder: string): Promise<Drive> {
     await writeFile(join(games, 'bios', name), 'sample bios')
   }
   await mkdir(join(games, 'backup'), { recursive: true })
-  await writeFile(join(games, 'backup', 'arkosbackup.tar.gz'), 'sample backup')
+  const archive = join(games, 'backup', 'arkosbackup.tar.gz')
+  await writeFile(archive, Buffer.from(SAMPLE_SETTINGS_ARCHIVE, 'base64'))
+  await utimes(archive, SAMPLE_LOG_TIMES.settings / 1000, SAMPLE_LOG_TIMES.settings / 1000)
   await writeSampleLogs(boot, games)
   return {
     id: 'sample',
