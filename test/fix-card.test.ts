@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { undoChange } from '../src/core/changes'
 import { emulatorChoices } from '../src/core/game-check'
 import { lookAtGame, planRecipePatch, tryEmulator, tryRecipePatch, fixedName } from '../src/core/fix-card'
+import { applyEmulatorChoice } from '../src/core/game-fix'
 import { sha256Hex, type FixRecipe } from '../src/core/fix-recipe'
 import type { Drive } from '../src/core/types'
 
@@ -177,6 +178,32 @@ describe('try an emulator (through the fix #175 already offers)', () => {
     expect(await readFile(join(games, 'nes', 'gamelist.xml'), 'utf8')).not.toBe(list)
     await undoChange(drive, out.undoId)
     expect(await readFile(join(games, 'nes', 'gamelist.xml'), 'utf8')).toBe(list)
+  })
+
+  it('sets an emulator for a healthy game (no problem offered), and undo puts the list back', async () => {
+    await mkdir(join(games, 'nes'), { recursive: true })
+    await writeFile(join(games, 'nes', 'Healthy.nes'), Buffer.alloc(20000, 0x22))
+    const choice = emulatorChoices('nes')[1]!
+    const out = await applyEmulatorChoice(drive, 'nes/Healthy.nes', choice.emulator, choice.core)
+    expect(out.status).toBe('done')
+    if (out.status !== 'done' || !out.undoId) return
+    expect(await readdir(join(games, 'nes'))).toContain('gamelist.xml')
+    await undoChange(drive, out.undoId)
+    expect(await readdir(join(games, 'nes'))).not.toContain('gamelist.xml')
+  })
+
+  it('refuses an emulator the app does not list for the console, for a healthy game', async () => {
+    await mkdir(join(games, 'nes'), { recursive: true })
+    await writeFile(join(games, 'nes', 'Healthy.nes'), Buffer.alloc(20000, 0x22))
+    expect(await applyEmulatorChoice(drive, 'nes/Healthy.nes', 'Made Up', null)).toEqual({ status: 'changed' })
+    expect(await readdir(join(games, 'nes'))).toEqual(['Healthy.nes'])
+  })
+
+  it('refuses a card file whose size differs from the recipe, before reading it', async () => {
+    await writeFile(join(games, 'gba', 'Game.gba'), GAME)
+    const recipe = recipeFor(Buffer.alloc(GAME.length + 1, 0x41), [{ offset: 1, hex: '58' }])
+    const planned = await planRecipePatch(drive, 'gba/Game.gba', recipe)
+    expect(planned).toEqual({ ok: false, reason: 'This is not the exact game file this fix is for, so nothing was changed.' })
   })
 
   it('does nothing for an emulator the checker does not offer for this game', async () => {

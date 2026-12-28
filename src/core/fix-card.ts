@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { readdir, readFile } from 'node:fs/promises'
+import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { crc32 } from 'node:zlib'
 import { applyStreamedFiles, undoChange, type StreamedFile } from './changes'
-import { applyGameFix } from './game-fix'
+import { applyEmulatorChoice, applyGameFix } from './game-fix'
 import { inspectGame, locate } from './game-check'
 import { compareReads, applyPatchPieces, type FixRecipe } from './fix-recipe'
 import type { GameFixOutcome } from './handheld-types'
@@ -84,7 +84,8 @@ export async function tryEmulator(drive: Drive, gameId: string, emulator: string
   const now = await inspectGame(drive, gameId).catch(() => null)
   if (!now) return { status: 'failed', reason: 'other' }
   const proposal = now.proposals.find((p) => p.payload.type === 'switch' && p.payload.emulator === emulator && p.payload.core === core)
-  if (!proposal) return { status: 'changed' }
+  // A game the checker offers nothing for (it starts, but breaks later): the person's choice, from the app's list.
+  if (!proposal) return applyEmulatorChoice(drive, gameId, emulator, core)
   return applyGameFix(drive, gameId, proposal.fix)
 }
 
@@ -116,9 +117,15 @@ export async function planRecipePatch(drive: Drive, gameId: string, recipe: FixR
   const located = locate(gamesPartitions(drive), gameId)
   if (!located) return { ok: false, reason: 'This game was not found on the card.' }
   const path = join(located.root, located.localId)
+  // Size first, so a huge file is refused before anything is read into memory.
+  const info = await stat(path).catch(() => null)
+  if (!info || !info.isFile()) return { ok: false, reason: "The game file couldn't be read, so nothing was changed." }
+  if (info.size > MAX_OUTPUT_BYTES) {
+    return { ok: false, reason: 'This game file is too large for this fix, so nothing was changed.' }
+  }
+  if (info.size !== recipe.file.size) return { ok: false, reason: 'This is not the exact game file this fix is for, so nothing was changed.' }
   const source = await readFile(path).catch(() => null)
   if (!source) return { ok: false, reason: "The game file couldn't be read, so nothing was changed." }
-  if (source.length > MAX_OUTPUT_BYTES) return { ok: false, reason: 'This game file is too large for this fix.' }
   const applied = applyPatchPieces(source, recipe.file, recipe.change)
   if (!applied.ok) return applied
 
@@ -138,7 +145,12 @@ export async function planRecipePatch(drive: Drive, gameId: string, recipe: FixR
   }
 }
 
-export type PatchTryOutcome = { status: 'done'; changeId: string; name: string } | { status: 'failed'; reason: string }
+export type PatchTryOutcome =
+  | { status: 'done'; changeId: string; name: string }
+  /** Nothing on the card was left changed. */
+  | { status: 'failed'; reason: string }
+  /** The copy was not finished, and some of it may be on the card. History can undo it. */
+  | { status: 'interrupted'; changeId: string; reason: string }
 
 /**
  * Writes the patched copy beside the game as one change, then checks the copy and the original by SHA-256. If the
@@ -157,14 +169,39 @@ export async function tryRecipePatch(drive: Drive, gameId: string, recipe: FixRe
     open: async () => chunksOf(plan.out)
   }
   const outcome = await applyStreamedFiles(drive, [file], `Patch copy: ${plan.name}`, () => {}, signal)
-  if (outcome.status !== 'done') return { status: 'failed', reason: 'The copy could not be saved, so nothing was left behind.' }
+  if (outcome.status === 'interrupted') {
+    return {
+      status: 'interrupted',
+      changeId: outcome.changeId,
+      reason: "The copy didn't finish, so part of it may be on the card. History can undo it."
+    }
+  }
+  if (outcome.status !== 'done') return { status: 'failed', reason: 'The copy could not be saved. Nothing was left changed on the card.' }
 
   const located = locate(gamesPartitions(drive), gameId)
-  const copyOk = located !== null && (await hashFile(join(located.root, plan.rel)).catch(() => null))?.sha256 === change.afterSha256
-  const originalOk = located !== null && (await hashFile(join(located.root, located.localId)).catch(() => null))?.sha256 === recipe.file.sha256
-  if (!copyOk || !originalOk) {
-    await undoChange(drive, outcome.changeId)
-    return { status: 'failed', reason: 'The copy did not check out, so it was taken back. The original was not changed.' }
+  if (!located) return { status: 'failed', reason: 'This game was not found on the card.' }
+  const copy = await hashFile(join(located.root, plan.rel)).catch(() => null)
+  const original = await hashFile(join(located.root, located.localId)).catch(() => null)
+  if (copy === null || original === null) {
+    // The check itself could not read the files. That says nothing about the game, so it is not called a bad copy.
+    const taken = await undoChange(drive, outcome.changeId)
+    return {
+      status: 'failed',
+      reason:
+        taken.status === 'done'
+          ? "The copy couldn't be read to check it, so it was taken back. The original was not changed."
+          : "The copy couldn't be read to check it, and it could not be taken back. History can undo it."
+    }
+  }
+  if (copy.sha256 !== change.afterSha256 || original.sha256 !== recipe.file.sha256) {
+    const taken = await undoChange(drive, outcome.changeId)
+    return {
+      status: 'failed',
+      reason:
+        taken.status === 'done'
+          ? 'The copy did not have the expected checksum, so it was taken back. The original was not changed.'
+          : 'The copy did not have the expected checksum, and it could not be taken back. History can undo it.'
+    }
   }
   return { status: 'done', changeId: outcome.changeId, name: plan.name }
 }

@@ -216,3 +216,8 @@
 .problem-row > .breaks-later,
 .problem-row > .recipe-panel { grid-column: 1 / -1; }
 .recipe-answer .check-line { display: flex; align-items: center; gap: 0.5rem; justify-content: flex-start; }
+.recipe-choices { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.recipe-choices button { width: auto; }
+.find-game { display: grid; gap: 0.5rem; margin: 0 0 1rem; }
+.find-game h3 { margin: 0; font-size: 14px; }
+.find-game-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.25rem; }

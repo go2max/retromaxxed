@@ -66,13 +66,24 @@ export type RecipeOpen =
   | { status: 'ok'; token: string; title: string; system: string; why: string; brokeAt: string; emulatorVersion: string; kind: string; changedBytes: number | null }
   | { status: 'failed'; reason: string }
   | { status: 'cancelled' }
-export type RecipeTry = { status: 'done'; undoId: string; name: string } | { status: 'failed'; reason: string }
+export type RecipeTry =
+  | { status: 'done'; undoId: string; name: string }
+  | { status: 'failed'; reason: string }
+  /** Part of the copy may be on the card. History can undo it. */
+  | { status: 'interrupted'; undoId: string; reason: string }
+export interface RecipeOptions {
+  systems: string[]
+  /** The system this card seems to be, from its layout. Null when not recognised. */
+  preselect: string | null
+  emulators: { emulator: string; core: string | null; label: string }[]
+}
+export type RecipeEmulatorTry = { status: 'done'; undoId: string } | { status: 'failed'; reason: string } | { status: 'busy' }
 export interface RecipeSaveInput {
   why: string
   brokeAt: string
   system: string
   emulatorVersion: string
-  fixId?: string
+  emulator?: { emulator: string; core: string | null }
   token?: string
 }
 export type RecipePreview = { status: 'ok'; token: string; text: string } | { status: 'failed'; reason: string }
@@ -90,6 +101,11 @@ export const handheldApi = {
   recipeLook: (id: string, gameId: string): Promise<RecipeLook | null> => ipcRenderer.invoke('recipe:look', id, gameId),
   /** Picks a fix file, checks it against this exact game, and keeps it here under a token. */
   recipeOpen: (id: string, gameId: string): Promise<RecipeOpen | null> => ipcRenderer.invoke('recipe:open', id, gameId),
+  /** The systems and emulators the panel offers for this game. */
+  recipeOptions: (id: string, gameId: string): Promise<RecipeOptions | null> => ipcRenderer.invoke('recipe:options', id, gameId),
+  /** Sets one emulator for this game (also a game the checker offers nothing for). One Undo puts it back. */
+  recipeTryEmulator: (id: string, gameId: string, emulator: string, core: string | null): Promise<RecipeEmulatorTry | null> =>
+    ipcRenderer.invoke('recipe:try-emulator', id, gameId, emulator, core),
   /** Tries an opened fix's patch as a new copy beside the game. One Undo puts it back. */
   recipeTryPatch: (id: string, gameId: string, token: string): Promise<RecipeTry | Busy | null> =>
     ipcRenderer.invoke('recipe:try-patch', id, gameId, token),

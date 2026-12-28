@@ -1,48 +1,69 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { WHY_CHOICES, WHY_WORDS, type WhyChoice } from '../../../core/fix-recipe-words'
-import type { ProblemRow, RecipeLook, RecipeOpen, RecipePreview } from '../../../preload/handheld-api'
-import type { ProblemsState } from './useProblems'
+import type { RecipeLook, RecipeOpen, RecipeOptions, RecipePreview } from '../../../preload/handheld-api'
 import './handheld.css'
 
 /*
- * "It starts, but breaks later": one step at a time, each with its own result. Only ids and typed words go to the
- * window. Recipe files are picked and read in the main process.
+ * "It starts, but breaks later": one step at a time, each with its own result. Used from a game row in the
+ * Problems list and from the search for any game on the card. Only ids and typed words go to the window.
  */
 
 type Answer = 'yes' | 'no' | 'not-tried'
+type Tried = { emulator: string; core: string | null }
 
 const ANSWER_WORDS: Record<Answer, string> = { yes: 'Yes', no: 'No', 'not-tried': 'Not tried yet' }
 
 function lookText(look: RecipeLook): string {
   if (look.status !== 'read') return look.reason
-  const parts = [`Size ${look.size.toLocaleString()} bytes. The file reads the same both times.`]
+  // Only what was checked. A file with no archive says nothing about one.
+  const parts = [`Size ${look.size.toLocaleString()} bytes. The two reads matched.`]
   if (look.biosMissing) parts.push('A BIOS file this game needs is missing.')
   if (look.archiveDamaged) parts.push('The archive looks damaged.')
   return parts.join(' ')
 }
 
-export function RecipePanel({ driveId, problem, view }: { driveId: string; problem: ProblemRow; view: ProblemsState }) {
+export function RecipePanel({ driveId, gameId, title, consoleName }: { driveId: string; gameId: string; title: string; consoleName: string }) {
+  const [options, setOptions] = useState<RecipeOptions | null>(null)
   const [where, setWhere] = useState('')
   const [look, setLook] = useState<RecipeLook | null>(null)
   const [recipe, setRecipe] = useState<Extract<RecipeOpen, { status: 'ok' }> | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [undoId, setUndoId] = useState<string | null>(null)
+  const [tried, setTried] = useState<Tried | null>(null)
   const [answer, setAnswer] = useState<Answer>('not-tried')
   const [why, setWhy] = useState<WhyChoice>('bad-file')
-  const [system, setSystem] = useState(problem.consoleName)
+  const [system, setSystem] = useState('')
   const [emulatorVersion, setEmulatorVersion] = useState('')
   const [preview, setPreview] = useState<RecipePreview | null>(null)
   const [saved, setSaved] = useState<string | null>(null)
 
-  const gameId = problem.gameId
-  const emulatorFixes = problem.fixes.filter((f) => f.kind === 'switch-emulator')
-  const tried = view.results[gameId]
-  const triedEmulator = tried?.state === 'done' && emulatorFixes.find((f) => f.label === tried.label)
+  useEffect(() => {
+    let live = true
+    void window.studio.recipeOptions(driveId, gameId).then((next) => {
+      if (!live || !next) return
+      setOptions(next)
+      setSystem(next.preselect ?? '')
+    })
+    return () => {
+      live = false
+    }
+  }, [driveId, gameId])
+
+  const busyText = 'Another job is running. Try again in a moment.'
 
   const doLook = async () => {
     setMessage(null)
-    const next = await window.studio.recipeLook(driveId, gameId)
-    setLook(next)
+    setLook(await window.studio.recipeLook(driveId, gameId))
+  }
+
+  const doTryEmulator = async (choice: { emulator: string; core: string | null; label: string }) => {
+    setMessage(null)
+    const out = await window.studio.recipeTryEmulator(driveId, gameId, choice.emulator, choice.core)
+    if (!out || out.status === 'busy') return setMessage(busyText)
+    if (out.status === 'failed') return setMessage(out.reason)
+    setTried({ emulator: choice.emulator, core: choice.core })
+    setUndoId(out.undoId)
+    setMessage(`Set to ${choice.label}. Undo puts the game list back.`)
   }
 
   const doOpen = async () => {
@@ -60,10 +81,10 @@ export function RecipePanel({ driveId, problem, view }: { driveId: string; probl
     if (!recipe) return
     setMessage(null)
     const out = await window.studio.recipeTryPatch(driveId, gameId, recipe.token)
-    if (!out || out.status === 'busy') return setMessage('Another job is running. Try again in a moment.')
+    if (!out || out.status === 'busy') return setMessage(busyText)
     if (out.status === 'failed') return setMessage(out.reason)
     setUndoId(out.undoId)
-    setMessage(`Copy made: ${out.name}. The original is unchanged.`)
+    setMessage(out.status === 'done' ? `Copy made: ${out.name}. The original is unchanged.` : out.reason)
   }
 
   const doUndo = async () => {
@@ -71,9 +92,9 @@ export function RecipePanel({ driveId, problem, view }: { driveId: string; probl
     const out = await window.studio.putBack(driveId, undoId)
     if (out && out.status === 'done') {
       setUndoId(null)
-      setMessage('Put back. The copy is gone.')
+      setMessage('Put back.')
     } else {
-      setMessage('The copy could not be put back, so nothing was changed.')
+      setMessage('This could not be put back, so nothing was changed. History can undo it.')
     }
   }
 
@@ -84,10 +105,10 @@ export function RecipePanel({ driveId, problem, view }: { driveId: string; probl
 
   const doPreview = async () => {
     setSaved(null)
-    const source = recipe ? { token: recipe.token } : triedEmulator ? { fixId: triedEmulator.id } : null
+    const source = recipe ? { token: recipe.token } : tried ? { emulator: tried } : null
     if (!source) return setPreview({ status: 'failed', reason: 'Try a fix that got past the spot first.' })
-    const out = await window.studio.recipePreviewSave(driveId, gameId, { why, brokeAt: where, system, emulatorVersion, ...source })
-    setPreview(out)
+    if (system === '') return setPreview({ status: 'failed', reason: 'Choose the system first.' })
+    setPreview(await window.studio.recipePreviewSave(driveId, gameId, { why, brokeAt: where, system, emulatorVersion, ...source }))
   }
 
   const doSave = async () => {
@@ -98,9 +119,11 @@ export function RecipePanel({ driveId, problem, view }: { driveId: string; probl
   }
 
   return (
-    <section className="recipe-panel" aria-label={`It starts, but breaks later: ${problem.title}`}>
+    <section className="recipe-panel" aria-label={`It starts, but breaks later: ${title}`}>
       <h4>It starts, but breaks later</h4>
-      <p className="muted small">Each step changes nothing until you choose it. Each change can be undone.</p>
+      <p className="muted small">
+        {title} · {consoleName}. Each step changes nothing until you choose it. Each change can be undone.
+      </p>
 
       <div className="recipe-step">
         <label className="recipe-label" htmlFor={`where-${gameId}`}>
@@ -119,13 +142,13 @@ export function RecipePanel({ driveId, problem, view }: { driveId: string; probl
         )}
       </div>
 
-      {emulatorFixes.length > 0 && (
+      {options && options.emulators.length > 0 && (
         <div className="recipe-step">
           <p className="recipe-label">Try another emulator for this game</p>
-          <div className="problem-actions" role="group" aria-label="Emulators for this game">
-            {emulatorFixes.map((fix) => (
-              <button key={fix.id} type="button" className="outline" disabled={view.fixing !== null} onClick={() => view.ask(gameId, fix.id)}>
-                {fix.label}
+          <div className="recipe-choices" role="group" aria-label="Emulators for this game">
+            {options.emulators.map((choice) => (
+              <button key={choice.label} type="button" className="outline" onClick={() => doTryEmulator(choice)}>
+                {choice.label}
               </button>
             ))}
           </div>
@@ -194,8 +217,12 @@ export function RecipePanel({ driveId, problem, view }: { driveId: string; probl
             System
           </label>
           <select id={`sys-${gameId}`} value={system} onChange={(e) => setSystem(e.target.value)}>
-            <option value={problem.consoleName}>{problem.consoleName}</option>
-            <option value="other">Other</option>
+            <option value="">Choose a system</option>
+            {(options?.systems ?? []).map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
           </select>
           <label className="recipe-label" htmlFor={`emu-${gameId}`}>
             Emulator version
@@ -218,7 +245,11 @@ export function RecipePanel({ driveId, problem, view }: { driveId: string; probl
               </div>
             </>
           )}
-          {saved && <p className="small" role="status">{saved}</p>}
+          {saved && (
+            <p className="small" role="status">
+              {saved}
+            </p>
+          )}
         </div>
       )}
     </section>

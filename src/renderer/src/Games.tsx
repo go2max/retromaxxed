@@ -219,7 +219,7 @@ export function GamesTab({ driveId, view, artwork, changes, cheats, problems, on
       ) : mode === 'artwork' ? (
         <ArtworkTab driveId={driveId} view={view} art={artwork} library={library.value} />
       ) : mode === 'problems' ? (
-        <ProblemsList driveId={driveId} view={problems} text={text} />
+        <ProblemsList driveId={driveId} games={library.value.games} view={problems} text={text} />
       ) : (
         <Listing driveId={driveId} library={library.value} view={view} changes={changes} cheats={cheats} onCheats={openCheats} />
       )}

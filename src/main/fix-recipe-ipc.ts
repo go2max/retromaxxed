@@ -1,10 +1,12 @@
 import { BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent, type OpenDialogOptions, type SaveDialogOptions } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { stat, readFile } from 'node:fs/promises'
-import { lookAtGame, tryRecipePatch } from '../core/fix-card'
+import { join } from 'node:path'
+import { lookAtGame, tryEmulator, tryRecipePatch } from '../core/fix-card'
 import { checkRecipeForSave, readRecipe, WHY_CHOICES, type FixRecipe, type RecipeContext, type WhyChoice } from '../core/fix-recipe'
-import { allConsoles } from '../core/consoles'
-import { emulatorChoices, inspectGame } from '../core/game-check'
+import { identifySystem } from '../core/identify'
+import { SYSTEMS } from '../core/systems'
+import { emulatorChoices } from '../core/game-check'
 import { isOnCard, writeExportFile } from '../core/library-export'
 import { checkDrive } from '../core/safety'
 import type { Drive } from '../core/types'
@@ -34,17 +36,53 @@ const opened = new Map<string, { gameId: string; recipe: FixRecipe }>()
 /** Exact texts waiting for a Save click. The window gets the text to show, then only the id back. */
 const pending = new Map<string, { gameId: string; text: string }>()
 
-function systemNames(): string[] {
-  return allConsoles().map((c) => c.name)
+/** The handheld's systems from data/systems.json, then ArkOS and "other". Each name appears once. */
+export function systemOptions(): string[] {
+  return [...new Set([...SYSTEMS.map((s) => s.name), 'ArkOS', 'other'])]
 }
 
 function contextFor(gameId: string, deps: RecipeIpcDeps): RecipeContext | null {
   const folder = deps.consoleOf(gameId).folder
   if (!folder) return null
-  return { console: folder, emulatorChoices: emulatorChoices(folder), systems: systemNames() }
+  return { console: folder, emulatorChoices: emulatorChoices(folder), systems: systemOptions() }
 }
 
 export function registerRecipeIpc(deps: RecipeIpcDeps): void {
+  /** The lists the panel shows for one game: handheld systems (with the one this card seems to be), emulators. */
+  ipcMain.handle('recipe:options', async (_event: IpcMainInvokeEvent, id: unknown, gameId: unknown) => {
+    if (typeof gameId !== 'string' || gameId.length > 1000) throw new Error('Invalid game')
+    const drive = await deps.findDrive(id)
+    const folder = deps.consoleOf(gameId).folder
+    let preselect: string | null = null
+    if (drive) {
+      const hasBootIni = (await Promise.all(drive.partitions.map((p) => (p.mountPath ? stat(join(p.mountPath, 'boot.ini')).then(() => true, () => false) : false)))).some(Boolean)
+      if (identifySystem(drive.partitions, hasBootIni).family === 'arkos-family') preselect = 'ArkOS'
+    }
+    return {
+      systems: systemOptions(),
+      preselect,
+      emulators: folder ? emulatorChoices(folder).map((c) => ({ emulator: c.emulator, core: c.core, label: `${c.emulator}${c.core ? ` (${c.core})` : ''}` })) : []
+    }
+  })
+
+  /** Tries one emulator for this game. Works for a game the checker offers nothing for. Undo is kept in the card's record. */
+  ipcMain.handle('recipe:try-emulator', (_event: IpcMainInvokeEvent, id: unknown, gameId: unknown, emulator: unknown, core: unknown) => {
+    if (typeof gameId !== 'string' || typeof emulator !== 'string' || (core !== null && typeof core !== 'string')) throw new Error('Invalid emulator')
+    return deps.run(async () => {
+      const drive = await deps.findDrive(id)
+      if (!drive) return { status: 'failed', reason: 'The card has gone.' }
+      const out = await tryEmulator(drive, gameId, emulator, core)
+      if (out.status === 'done' && out.undoId) {
+        await recordEntry(drive, deps.vaultFor(drive), 'repair', `Use ${emulator}: ${deps.titleOf(gameId)}`, 'done', [
+          { name: cardName(gameId), console: deps.consoleOf(gameId).name }
+        ], { undo: out.undoId })
+        return { status: 'done', undoId: out.undoId }
+      }
+      if (out.status === 'changed') return { status: 'failed', reason: 'This emulator is not one the app lists for this game, so nothing was changed.' }
+      return { status: 'failed', reason: 'The emulator could not be set, so nothing was changed.' }
+    })
+  })
+
   ipcMain.handle('recipe:look', async (_event: IpcMainInvokeEvent, id: unknown, gameId: unknown) => {
     if (typeof gameId !== 'string' || gameId.length > 1000) throw new Error('Invalid game')
     const drive = await deps.findDrive(id)
@@ -108,6 +146,7 @@ export function registerRecipeIpc(deps: RecipeIpcDeps): void {
         ], { undo: out.changeId })
         return { status: 'done', undoId: out.changeId, name: out.name }
       }
+      if (out.status === 'interrupted') return { status: 'interrupted', undoId: out.changeId, reason: out.reason }
       return { status: 'failed', reason: out.reason }
     })
   })
@@ -137,7 +176,7 @@ export function registerRecipeIpc(deps: RecipeIpcDeps): void {
       input: unknown
     ): Promise<{ status: 'ok'; token: string; text: string } | { status: 'failed'; reason: string }> => {
       if (typeof gameId !== 'string' || typeof input !== 'object' || input === null) throw new Error('Invalid fix')
-      const typed = input as { why?: unknown; brokeAt?: unknown; system?: unknown; emulatorVersion?: unknown; fixId?: unknown; token?: unknown }
+      const typed = input as { why?: unknown; brokeAt?: unknown; system?: unknown; emulatorVersion?: unknown; emulator?: unknown; token?: unknown }
       const drive = await deps.findDrive(id)
       if (!drive) return { status: 'failed', reason: 'The card has gone.' }
       const ctx = contextFor(gameId, deps)
@@ -149,16 +188,16 @@ export function registerRecipeIpc(deps: RecipeIpcDeps): void {
       if (typeof typed.token === 'string') {
         const entry = opened.get(typed.token)
         if (entry && entry.gameId === gameId) change = entry.recipe.change
-      } else if (typeof typed.fixId === 'string') {
-        const now = await inspectGame(drive, gameId).catch(() => null)
-        const proposal = now?.proposals.find((p) => p.fix.id === typed.fixId && p.payload.type === 'switch')
-        if (proposal && proposal.payload.type === 'switch') change = { type: 'emulator', emulator: proposal.payload.emulator, core: proposal.payload.core }
+      } else if (typed.emulator && typeof typed.emulator === 'object') {
+        // The emulator the person just tried and says got past the spot. readRecipe checks it is on the app's list.
+        const e = typed.emulator as { emulator?: unknown; core?: unknown }
+        if (typeof e.emulator === 'string' && (e.core === null || typeof e.core === 'string')) change = { type: 'emulator', emulator: e.emulator, core: e.core }
       }
       if (!change) return { status: 'failed', reason: 'Choose the fix that got past the spot first.' }
 
       const why = typeof typed.why === 'string' && (WHY_CHOICES as readonly string[]).includes(typed.why) ? (typed.why as WhyChoice) : null
       if (why === null) return { status: 'failed', reason: 'Choose a reason from the list.' }
-      if (typeof typed.system !== 'string' || (typed.system !== 'other' && !systemNames().includes(typed.system))) {
+      if (typeof typed.system !== 'string' || (typed.system !== 'other' && !systemOptions().includes(typed.system))) {
         return { status: 'failed', reason: 'Choose a system from the list.' }
       }
       if (typeof typed.brokeAt !== 'string' || typeof typed.emulatorVersion !== 'string') return { status: 'failed', reason: 'Fill in the words first.' }
