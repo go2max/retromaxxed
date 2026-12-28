@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { SaveKind } from '../../core/save-list'
-import type { RestoreItem, RestoreOutcome, RestoreRefusal } from '../../core/save-restore'
+import type { PartOutcome, RestoreItem, RestoreOutcome, RestoreRefusal } from '../../core/save-restore'
 import type { GoneRow, SaveRow } from '../../core/saves-view'
 import { formatSize } from './format'
 import type { PreviewState, SaveVersion, SavesState } from './useSaves'
@@ -55,6 +55,8 @@ export function SavesTab({ saves, onOpenHistory }: { saves: SavesState; onOpenHi
 
       <SaveList saves={saves} rows={data.saves} />
 
+      {data.notOnCard.length > 0 && <NotOnCard rows={data.notOnCard} saves={saves} />}
+
       <section className="section saves-keep" aria-labelledby="saves-keep-title">
         <h3 id="saves-keep-title">Copies on this computer</h3>
         <label className="switch-row">
@@ -83,7 +85,10 @@ export function SavesTab({ saves, onOpenHistory }: { saves: SavesState; onOpenHi
         ) : (
           <p className="muted">This card hasn't been read into the copies yet.</p>
         )}
-        {data.recovered && <p className="callout">{data.recovered}</p>}
+        {data.unidentified && (
+        <p className="callout">Couldn't tell which card this is, so no copies are kept for it. Nothing on the card was changed.</p>
+      )}
+      {data.recovered && <p className="callout">{data.recovered}</p>}
         {saves.keepOn === false && (
           <p>
             <button className="outline" disabled={saves.keeping} onClick={() => void saves.keepNow()}>
@@ -129,6 +134,16 @@ function Attention({ gone, empty, saves }: { gone: GoneRow[]; empty: GoneRow[]; 
           {empty.length === 1 ? '1 save is' : `${empty.length.toLocaleString()} saves are`} empty on the card now.
         </p>
       )}
+      {gone.length > 0 && (
+        <>
+          <p className="muted">Used another card of the same size? These may be from that one.</p>
+          <p className="actions">
+            <button className="outline" disabled={busy} onClick={() => void saves.dismiss('all')}>
+              I removed these on purpose
+            </button>
+          </p>
+        </>
+      )}
       {restorable.length > 0 && (
         <p>
           <button
@@ -164,6 +179,11 @@ function Attention({ gone, empty, saves }: { gone: GoneRow[]; empty: GoneRow[]; 
                   onClick={() => saves.previewRestore(row.title, [{ key: row.id, versionId: row.newestGoodId! }])}
                 >
                   Put back
+                </button>
+              )}
+              {!row.emptyNow && (
+                <button className="link" disabled={busy} onClick={() => void saves.dismiss([row.id])}>
+                  I removed this on purpose
                 </button>
               )}
             </span>
@@ -234,7 +254,14 @@ function SaveList({ saves, rows }: { saves: SavesState; rows: SaveRow[] }) {
 function SaveRowItem({ row, saves }: { row: SaveRow; saves: SavesState }) {
   const open = saves.openKey === row.id
   const versions = saves.versions[row.id]
-  const note = row.state === 'empty' ? 'Empty on the card' : row.state === 'unreadable' ? "Couldn't be read" : null
+  const note =
+    row.state === 'empty'
+      ? 'Empty on the card'
+      : row.state === 'unreadable'
+        ? "Couldn't be read"
+        : row.state === 'too-big'
+          ? 'Too big to keep here. Use the Backup tab.'
+          : null
   return (
     <li className="save-row">
       <div>
@@ -327,6 +354,18 @@ function PreviewBox({ state, saves }: { state: PreviewState; saves: SavesState }
     )
   }
   const { preview } = state
+  if (preview.tooLarge) {
+    return (
+      <section className="section callout saves-preview" role="status">
+        <p>These saves together are too big to put back at once, so nothing was planned. Choose fewer saves at a time.</p>
+        <p>
+          <button className="link" onClick={saves.cancelPreview}>
+            Close
+          </button>
+        </p>
+      </section>
+    )
+  }
   const replaced = preview.items.reduce((sum, item) => sum + item.replacedBytes, 0)
   const count = preview.items.length
   return (
@@ -416,31 +455,90 @@ function Refused({ refused, saves }: { refused: RestoreRefusal[]; saves: SavesSt
   )
 }
 
+/** The result of a put-back. A put-back can cover several games partitions, and each part is one change, so one may finish when another doesn't. */
 function ResultNote({ result, onOpenHistory }: { result: RestoreOutcome; onOpenHistory: () => void }) {
-  const outcome = result.outcome
-  if (outcome.status === 'done') {
+  const history = (
+    <button className="link" onClick={onOpenHistory}>
+      Open History
+    </button>
+  )
+  if (result.failure !== null || result.parts.length === 0) {
     return (
-      <p className="result" role="status">
-        Saves put back. You can undo this in History.{' '}
-        <button className="link" onClick={onOpenHistory}>
-          Open History
-        </button>
+      <p className="callout" role="status">
+        {FAILURES[result.failure ?? 'other'] ?? FAILURES.other}
       </p>
     )
   }
-  if (outcome.status === 'interrupted') {
+  const finished = result.parts.filter((p) => p.outcome.status === 'done')
+  const unfinished = result.parts.filter((p) => p.outcome.status !== 'done')
+  if (unfinished.length === 0) {
+    return (
+      <p className="result" role="status">
+        Saves put back. You can undo this in History. {history}
+      </p>
+    )
+  }
+  if (finished.length === 0) {
     return (
       <p className="callout" role="status">
-        Putting saves back stopped part way. Files that were finished are whole. Undo in History puts the rest back.{' '}
-        <button className="link" onClick={onOpenHistory}>
-          Open History
-        </button>
+        {unfinished.some((p) => p.outcome.status === 'interrupted')
+          ? 'Putting saves back stopped part way. Files that were finished are whole. Undo in History puts the rest back.'
+          : FAILURES[unfinishedReason(unfinished)] ?? FAILURES.other}{' '}
+        {history}
       </p>
     )
   }
   return (
     <p className="callout" role="status">
-      {FAILURES[outcome.reason] ?? FAILURES.other}
+      Part of this finished. {partWords(finished)} put back, but {partWords(unfinished)} {unfinished.length === 1 ? 'was' : 'were'} not.
+      Undo in History the part that finished, or put back the rest again. {history}
     </p>
+  )
+}
+
+function partWords(parts: PartOutcome[]): string {
+  const saves = parts.reduce((sum, p) => sum + p.saves, 0)
+  const where = parts.map((p) => p.label).join(', ')
+  return `${saves.toLocaleString()} ${saves === 1 ? 'save' : 'saves'} on ${where}`
+}
+
+function unfinishedReason(parts: PartOutcome[]): string {
+  const first = parts[0]!.outcome
+  return first.status === 'failed' ? first.reason : 'other'
+}
+
+/** Saves the person removed on purpose. Their copies are still here, so they can be put back. */
+function NotOnCard({ rows, saves }: { rows: GoneRow[]; saves: SavesState }) {
+  const busy = saves.applying || saves.preview?.status === 'loading'
+  return (
+    <section className="section" aria-labelledby="saves-not-on-card-title">
+      <h3 id="saves-not-on-card-title">Not on the card any more</h3>
+      <p className="muted">You said these were removed on purpose. Their copies are still kept here, so you can put one back.</p>
+      <ul className="rows">
+        {rows.map((row) => (
+          <li key={row.id} className="save-row">
+            <div>
+              <span className="row-name">{row.title}</span>
+              <span className="muted block">
+                {row.consoleName} · {KIND_WORDS[row.kind]} · last seen {dateOf(row.lastSeen)}
+              </span>
+            </div>
+            <span className="row-side">
+              {row.newestGoodId === null ? (
+                <span className="muted">No good copy here</span>
+              ) : (
+                <button
+                  className="outline"
+                  disabled={busy}
+                  onClick={() => saves.previewRestore(row.title, [{ key: row.id, versionId: row.newestGoodId! }])}
+                >
+                  Put back
+                </button>
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }

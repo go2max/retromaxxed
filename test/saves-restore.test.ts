@@ -28,6 +28,11 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 
 let fx: CardFixture
 
+/** The one change of a single-partition put-back. */
+function part(outcome: Awaited<ReturnType<typeof applyRestore>>) {
+  return outcome.parts[0]!.outcome
+}
+
 const sha = (text: string | Buffer) => createHash('sha256').update(text).digest('hex')
 const zelda = (rel = 'Zelda.srm') => join(fx.games, 'gba', rel)
 
@@ -90,7 +95,7 @@ describe('putting a save back', () => {
     expect(preview!.items[0]!.files.map((f) => f.action)).toEqual(['replace'])
 
     const restored = await applyRestore(fx.drive, fx.vault, preview!.planId)
-    expect(restored.outcome.status).toBe('done')
+    expect(part(restored).status).toBe('done')
     expect(await readFile(zelda(), 'utf8')).toBe('version ONE')
 
     // The replaced save is kept on the card (saves-before) and in the vault.
@@ -101,7 +106,7 @@ describe('putting a save back', () => {
     const versions = await versionsOf('Zelda.srm')
     expect(versions.some((v) => v.files[0]!.sha256 === sha('version TWO'))).toBe(true)
 
-    const changeId = (restored.outcome as { changeId: string }).changeId
+    const changeId = (part(restored) as { changeId: string }).changeId
     expect((await listChanges(fx.drive)).some((c) => c.id === changeId)).toBe(true)
     const undo = await undoChange(fx.drive, changeId)
     expect(undo.status).toBe('done')
@@ -115,7 +120,7 @@ describe('putting a save back', () => {
     await writeFile(zelda(), 'played since last keep')
     const preview = await planRestore(fx.drive, fx.vault, [{ key, versionId: v1.id }])
     const restored = await applyRestore(fx.drive, fx.vault, preview!.planId)
-    expect(restored.outcome.status).toBe('done')
+    expect(part(restored).status).toBe('done')
     const versions = await versionsOf('Zelda.srm')
     expect(versions.some((v) => v.files[0]!.sha256 === sha('played since last keep'))).toBe(true)
   })
@@ -127,7 +132,7 @@ describe('putting a save back', () => {
     const preview = await planRestore(fx.drive, fx.vault, [{ key, versionId: v1.id }])
     expect(preview!.items[0]!.files.every((f) => f.action === 'same')).toBe(true)
     const outcome = await applyRestore(fx.drive, fx.vault, preview!.planId)
-    expect(outcome.outcome).toMatchObject({ status: 'done', files: 0 })
+    expect(part(outcome)).toMatchObject({ status: 'done', files: 0 })
     // No change was made, so no record and no copy were written.
     await expect(stat(join(fx.games, '.rk3326-studio'))).rejects.toThrow()
   })
@@ -141,7 +146,7 @@ describe('putting a save back', () => {
     const preview = await planRestore(fx.drive, fx.vault, [{ key, versionId: v1.id }])
     await writeFile(zelda(), 'changed after preview')
     const outcome = await applyRestore(fx.drive, fx.vault, preview!.planId)
-    expect(outcome.outcome).toEqual({ status: 'failed', reason: 'changed-since-preview' })
+    expect(outcome.failure).toBe('changed-since-preview')
     expect(await readFile(zelda(), 'utf8')).toBe('changed after preview')
   })
 
@@ -153,7 +158,7 @@ describe('putting a save back', () => {
     const v1 = (await versionsOf('Zelda.srm'))[0]!
     const preview = await planRestore(fx.drive, fx.vault, [{ key, versionId: v1.id }])
     const restored = await applyRestore(fx.drive, fx.vault, preview!.planId)
-    const changeId = (restored.outcome as { changeId: string }).changeId
+    const changeId = (part(restored) as { changeId: string }).changeId
     await writeFile(zelda(), 'played after the put back')
     const undo = await undoChange(fx.drive, changeId)
     expect(undo.status).toBe('partial')
@@ -175,10 +180,10 @@ describe('putting a save back', () => {
     expect(preview!.refused).toEqual([])
     expect(preview!.items[0]!.files.map((f) => f.action).sort()).toEqual(['remove', 'replace', 'same'])
     const restored = await applyRestore(fx.drive, fx.vault, preview!.planId)
-    expect(restored.outcome.status).toBe('done')
+    expect(part(restored).status).toBe('done')
     expect(await readFile(join(fx.games, 'psp/PSP/SAVEDATA/ULUS10160/DATA.BIN'), 'utf8')).toBe('data one')
     await expect(stat(join(fx.games, 'psp/PSP/SAVEDATA/ULUS10160/EXTRA.BIN'))).rejects.toThrow()
-    const undo = await undoChange(fx.drive, (restored.outcome as { changeId: string }).changeId)
+    const undo = await undoChange(fx.drive, (part(restored) as { changeId: string }).changeId)
     expect(undo.status).toBe('done')
     expect(await readFile(join(fx.games, 'psp/PSP/SAVEDATA/ULUS10160/DATA.BIN'), 'utf8')).toBe('data two')
     expect(await readFile(join(fx.games, 'psp/PSP/SAVEDATA/ULUS10160/EXTRA.BIN'), 'utf8')).toBe('extra file')
@@ -236,7 +241,7 @@ describe('putting a save back', () => {
     let renames = 0
     hooks.rename = async (from, to, real) => {
       // Fail the second save's replacement (the card's own copy of a save is written first, so count only replacements).
-      if (to.endsWith(join('gba', 'Metroid.srm'))) {
+      if (to === join(fx.games, 'gba', 'Metroid.srm')) {
         renames++
         throw Object.assign(new Error('disk hiccup'), { code: 'EIO' })
       }
@@ -259,7 +264,7 @@ describe('putting a save back', () => {
     const items = [writeOf('gba/Zelda.srm', 'zelda NEW'), writeOf('gba/Metroid.srm', 'metroid NEW')]
     const parked = `${fx.games}-unplugged`
     hooks.rename = async (from, to, real) => {
-      if (to.endsWith(join('gba', 'Metroid.srm'))) {
+      if (to === join(fx.games, 'gba', 'Metroid.srm')) {
         // The card comes out: its folder is gone for a moment, then it is back.
         await realRename(fx.games, parked)
         try {
@@ -280,6 +285,38 @@ describe('putting a save back', () => {
       expect(undo.status).toBe('done')
       expect(await readFile(zelda(), 'utf8')).toBe('version ONE')
     }
+  })
+
+  it('keeps the record when a failure comes after the file was already replaced, so undo still works', async () => {
+    const target = join(fx.games, 'gba', 'Zelda.srm')
+    hooks.rename = async (from, to, real) => {
+      if (to === target) {
+        await real(from, to)
+        throw Object.assign(new Error('failed after the rename'), { code: 'EIO' })
+      }
+      return real(from, to)
+    }
+    const outcome = await applySaves(fx.drive, [writeOf('gba/Zelda.srm', 'zelda NEW')], 'late', () => {})
+    hooks.rename = null
+    expect(outcome.status).toBe('interrupted')
+    expect(await readFile(zelda(), 'utf8')).toBe('zelda NEW')
+    expect((await listChanges(fx.drive)).some((c) => c.id === (outcome as { changeId: string }).changeId)).toBe(true)
+    const undo = await undoChange(fx.drive, (outcome as { changeId: string }).changeId)
+    expect(undo.status).toBe('done')
+    expect(await readFile(zelda(), 'utf8')).toBe('version ONE')
+  })
+
+  it('drops the record when a failure comes before any file was changed', async () => {
+    const target = join(fx.games, 'gba', 'Zelda.srm')
+    hooks.rename = async (from, to, real) => {
+      if (to === target) throw Object.assign(new Error('failed before the rename'), { code: 'EIO' })
+      return real(from, to)
+    }
+    const outcome = await applySaves(fx.drive, [writeOf('gba/Zelda.srm', 'zelda NEW')], 'early', () => {})
+    hooks.rename = null
+    expect(outcome.status).toBe('failed')
+    expect(await readFile(zelda(), 'utf8')).toBe('version ONE')
+    expect(await listChanges(fx.drive)).toEqual([])
   })
 
   it('never leaves a temporary file in a save folder', async () => {
@@ -314,9 +351,9 @@ describe('keeping the card copy before a put back', () => {
     await rm(join(dir, 'objects'), { recursive: true, force: true })
     await writeFile(join(dir, 'objects'), 'not a folder')
     const outcome = await applyRestore(fx.drive, fx.vault, preview!.planId)
-    expect(outcome.outcome.status).toBe('failed')
+    expect(outcome.failure).toBe('other')
     expect(await readFile(zelda(), 'utf8')).toBe('version TWO')
-    expect(outcome.skipped.length + (outcome.outcome.status === 'failed' ? 1 : 0)).toBeGreaterThan(0)
+    expect(outcome.parts).toEqual([])
   })
 })
 

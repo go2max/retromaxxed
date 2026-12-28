@@ -20,9 +20,14 @@ import type { Drive } from './types'
  *     damaged/                    anything unreadable, moved aside (never deleted)
  *
  * Nothing here deletes anything. Every write goes to a temporary file, is read back and checked, then renamed.
- * A card is identified by its name and layout (its fingerprint). Two different cards with the same name and layout
- * would share a folder, so the Saves tab always shows which card and date a comparison is with, and nothing is restored
- * without the person choosing it.
+ *
+ * Which card: the fingerprint is made only from the card's size and its partitions' sizes, sorted. The name, the labels
+ * and the formats are left out, because a reader names a card and a person can rename one. A folder is found by its
+ * fingerprint at the end of its name. Two cards of the same layout therefore share copies. That is safe, because
+ * nothing here removes a copy or puts one back by itself.
+ *
+ * Every read and write of one card's index goes through a lock on that card's folder, so a keep, a view and a
+ * put-back never see or write a half-made index.
  */
 
 const FORMAT = 1
@@ -32,6 +37,8 @@ const MAX_INDEX_BYTES = 64 * 1024 * 1024
 const MAX_VERSION_RECORD_BYTES = 4 * 1024 * 1024
 const MAX_FILES_PER_VERSION = 500
 const MAX_KEY_CHARS = 600
+/** Most bytes one put-back may load into memory. A bigger preview is refused, and the person is asked for fewer saves. */
+export const MAX_RESTORE_BYTES = 256 * 1024 * 1024
 
 /** One file inside a version. `rel` is its path inside the console folder. */
 export interface FileRef {
@@ -66,6 +73,8 @@ export interface SaveRecord {
   /** ISO 8601 of the last keep that saw it on the card, or null. */
   lastSeen: string | null
   versions: VersionRef[]
+  /** Set by "I removed these on purpose". Hides the save from the top of the Saves tab. Cleared when it is seen again. */
+  dismissed?: boolean
   /** Notes and details about the save, for a later version of the app. Kept as written, never interpreted here. */
   about?: Record<string, unknown>
   [extra: string]: unknown
@@ -91,43 +100,78 @@ export interface KeepOutcome {
   missing: number
   /** Saves that couldn't be read this time. Their records are left as they were. */
   unreadable: number
+  /** Saves too big to keep here. They are on the card, so they are never counted as missing. */
+  tooBig: number
   source: IndexSource
+  /** Why nothing was kept, when it wasn't: the card couldn't be told apart from others, or the index is from a newer app. */
+  reason?: 'unknown-card' | 'newer-app'
 }
 
-/** Identifies a card by its name and layout. Two cards that match here share a vault folder; see the note above. */
-export function fingerprintOf(drive: Drive): string {
-  return createHash('sha256')
-    .update(
-      JSON.stringify({
-        name: String(drive.name ?? ''),
-        size: drive.size ?? null,
-        partitions: drive.partitions.map((p) => [p.label, p.filesystem, p.size])
-      })
-    )
-    .digest('hex')
-    .slice(0, 12)
+/**
+ * The card's fingerprint: a hash of its size and its partitions' sizes, sorted. Null when any size is unknown, because
+ * then it can't be told which card this is, and nothing is kept for it.
+ */
+export function fingerprintOf(drive: Drive): string | null {
+  const sizes = [drive.size, ...drive.partitions.map((p) => p.size)]
+  if (!sizes.every((n): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n > 0)) return null
+  return createHash('sha256').update(JSON.stringify([...sizes].sort((a, b) => a - b))).digest('hex').slice(0, 12)
 }
 
-/** The vault folder name for one card: its name, then its fingerprint. */
-export function cardFolderName(drive: Drive): string {
+/** A readable name for a card's folder. Only the readable part: the fingerprint is what finds it. */
+function readableName(drive: Drive): string {
   const label = Array.from(String(drive.name ?? '').replace(/[^\p{L}\p{Nd} _-]/gu, '').replace(/\s+/g, ' ').trim())
     .slice(0, 40)
     .join('')
     .trim()
-  return `${label || 'Card'} ${fingerprintOf(drive)}`
+  return label || 'Card'
 }
 
-/** Creates the folders for one card in the vault, refusing any link on the way. */
-async function cardDir(vault: string, drive: Drive): Promise<string> {
-  const saves = join(vault, 'saves')
-  const dir = join(saves, cardFolderName(drive))
-  await mkdir(dir, { recursive: true })
-  for (const folder of [vault, saves, dir, join(dir, 'objects'), join(dir, 'versions'), join(dir, 'damaged')]) {
+/** The folder name for one card: its readable name, then its fingerprint. */
+export function cardFolderName(drive: Drive): string {
+  return `${readableName(drive)} ${fingerprintOf(drive) ?? 'unknown'}`
+}
+
+/** The card's existing folder in the vault, found by its fingerprint whatever the readable part says. Null when there is none. */
+async function existingCardFolder(vault: string, drive: Drive): Promise<string | null> {
+  const fp = fingerprintOf(drive)
+  if (fp === null) return null
+  const names = await readdir(join(vault, 'saves')).catch(() => [] as string[])
+  for (const name of names.filter((n) => n === fp || n.endsWith(` ${fp}`)).sort()) {
+    const abs = join(vault, 'saves', name)
+    const info = await lstat(abs).catch(() => null)
+    if (info?.isDirectory() && !info.isSymbolicLink()) return abs
+  }
+  return null
+}
+
+/** Creates the folders for one card in the vault, refusing any link on the way. Null when the card can't be told apart. */
+async function cardDir(vault: string, drive: Drive): Promise<string | null> {
+  if (fingerprintOf(drive) === null) return null
+  const existing = await existingCardFolder(vault, drive)
+  const dir = existing ?? join(vault, 'saves', cardFolderName(drive))
+  for (const folder of [vault, join(vault, 'saves'), dir, join(dir, 'objects'), join(dir, 'versions'), join(dir, 'damaged')]) {
     await mkdir(folder, { recursive: true }).catch(() => {})
     const info = await lstat(folder)
     if (info.isSymbolicLink() || !info.isDirectory()) throw new Error('unsafe vault folder')
   }
   return dir
+}
+
+/** One queue per card folder: every read and write of its index runs in turn. */
+const queues = new Map<string, Promise<unknown>>()
+
+function locked<T>(dir: string, task: () => Promise<T>): Promise<T> {
+  const previous = queues.get(dir) ?? Promise.resolve()
+  const run = previous.then(task, task)
+  const tail = run.then(
+    () => undefined,
+    () => undefined
+  )
+  queues.set(dir, tail)
+  void tail.then(() => {
+    if (queues.get(dir) === tail) queues.delete(dir)
+  })
+  return run
 }
 
 function newVersionId(now: Date): string {
@@ -237,7 +281,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** A file ref or version ref from an untrusted file. Every field is checked. Null when anything is wrong. */
+/** A path inside a console folder: "/" separated, no "." or "..", no drive letters, no control characters. */
+export function validRel(rel: string): boolean {
+  if (rel.length === 0 || rel.length > 1000 || /[\\:\u0000-\u001f]/.test(rel) || rel.startsWith('/')) return false
+  return rel.split('/').every((part) => part !== '' && part !== '.' && part !== '..')
+}
+
+/** A file ref from an untrusted file. Every field is checked, and fields this app doesn't know are kept. */
 function parseFile(raw: unknown): FileRef | null {
   if (!isRecord(raw)) return null
   const { rel, sha256, bytes } = raw
@@ -245,12 +295,6 @@ function parseFile(raw: unknown): FileRef | null {
   if (typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes < 0 || bytes > SAVE_MAX_FILE_BYTES) return null
   if (!validRel(rel)) return null
   return { ...raw, rel, sha256, bytes }
-}
-
-/** A path inside a console folder: "/" separated, no "." or "..", no drive letters, no control characters. */
-export function validRel(rel: string): boolean {
-  if (rel.length === 0 || rel.length > 1000 || /[\\:\u0000-\u001f]/.test(rel) || rel.startsWith('/')) return false
-  return rel.split('/').every((part) => part !== '' && part !== '.' && part !== '..')
 }
 
 function parseVersion(raw: unknown): VersionRef | null {
@@ -275,6 +319,7 @@ function parseRecord(key: string, raw: unknown): SaveRecord | null {
   if (!consoleInfo(folder) || !validRel(group)) return null
   if (keyOf(partition, folder, group) !== key) return null
   if (raw.about !== undefined && raw.about !== null && !isRecord(raw.about)) return null
+  if (raw.dismissed !== undefined && typeof raw.dismissed !== 'boolean') return null
   const parsed = versions.map(parseVersion)
   if (parsed.some((v) => v === null)) return null
   return {
@@ -321,7 +366,6 @@ function emptyIndex(card: { name: string; fingerprint: string }): VaultIndex {
 }
 
 interface VersionFile {
-  card: { fingerprint: string }
   key: string
   partition: string
   folder: string
@@ -339,7 +383,6 @@ function parseVersionFile(raw: unknown, card: { fingerprint: string }): VersionF
   if (!consoleInfo(raw.folder) || !validRel(raw.group)) return null
   if (keyOf(raw.partition, raw.folder, raw.group) !== raw.key) return null
   return {
-    card: { fingerprint: card.fingerprint },
     key: raw.key,
     partition: raw.partition,
     folder: raw.folder,
@@ -368,6 +411,7 @@ async function versionRecords(dir: string, card: { fingerprint: string }): Promi
 /**
  * Reads the index: the current one, else the previous one, else the rebuilt one. A damaged file is moved aside,
  * never replaced silently by an empty index. When it falls back, the version records are merged in, so nothing kept is lost.
+ * Callers hold the card's lock.
  */
 async function loadIndex(dir: string, card: { name: string; fingerprint: string }): Promise<{ index: VaultIndex; source: IndexSource }> {
   const current = await readJsonFile(join(dir, 'index.json'), (d) => parseIndex(d, card), MAX_INDEX_BYTES)
@@ -406,6 +450,7 @@ async function loadIndex(dir: string, card: { name: string; fingerprint: string 
 /**
  * Writes the index: a temporary file, read back and checked, then the old index moves to index.previous.json and the
  * new one takes its name. A crash between the two renames leaves index.previous.json, which loads cleanly.
+ * A newer app's index is never written over.
  */
 async function writeIndex(dir: string, index: VaultIndex): Promise<void> {
   if (index.newer) throw new Error('a newer index is never written over')
@@ -423,103 +468,109 @@ async function writeIndex(dir: string, index: VaultIndex): Promise<void> {
   await fsyncDir(dir)
 }
 
-/** Stores again any object of a version that is missing or doesn't match its hash, from the card's copy, which is checked first. */
-async function healObjects(dir: string, version: VersionRef, save: SaveEntry, mount: string | null): Promise<void> {
-  if (mount === null) return
-  for (const file of version.files) {
-    if ((await readObject(dir, file.sha256)) !== null) continue
-    const live = save.files.find((f) => f.rel.toLowerCase() === file.rel.toLowerCase())
-    if (!live || live.sha256 !== file.sha256) continue
-    try {
-      const data = await readFile(join(mount, save.folder, ...file.rel.split('/')))
-      if (sha256Of(data) === file.sha256) await writeObject(dir, data, file.sha256)
-    } catch {
-      /* Not healed this time. The version is still refused when it is put back. */
-    }
-  }
+function cardOf(drive: Drive): { name: string; fingerprint: string } {
+  return { name: drive.name, fingerprint: fingerprintOf(drive) ?? 'unknown' }
 }
 
-/** Reads the card's saves and adds a version for each save that has changed. Only reads the card. Never deletes. */
+/**
+ * Reads the card's saves and adds a version for each save that has changed. Only reads the card. Never deletes.
+ * It does not hold the busy flag, so other jobs can run beside it. `shouldStop` is asked before each save; when it
+ * says stop, the keep stops there, keeping everything it has already done, and the missing list is not updated.
+ */
 export async function keepSaves(
   drive: Drive,
   vault: string,
-  options: { signal?: AbortSignal } = {}
+  options: { signal?: AbortSignal; shouldStop?: () => boolean } = {}
 ): Promise<KeepOutcome> {
-  if (!checkDrive(drive).ok || gamesPartitions(drive).length === 0) {
-    return { status: 'skipped', added: 0, missing: 0, unreadable: 0, source: 'current' }
-  }
+  const none = (status: KeepOutcome['status'], reason?: KeepOutcome['reason']): KeepOutcome => ({
+    status,
+    added: 0,
+    missing: 0,
+    unreadable: 0,
+    tooBig: 0,
+    source: 'current',
+    ...(reason ? { reason } : {})
+  })
+  if (fingerprintOf(drive) === null) return none('skipped', 'unknown-card')
+  if (!checkDrive(drive).ok || gamesPartitions(drive).length === 0) return none('skipped')
+  if (options.signal?.aborted || options.shouldStop?.()) return none('interrupted')
   const listing = await readSaves(drive)
-  if (options.signal?.aborted) return { status: 'interrupted', added: 0, missing: 0, unreadable: 0, source: 'current' }
-  let dir: string
+  let dir: string | null
   try {
     dir = await cardDir(vault, drive)
   } catch {
-    // The vault can't be used (a link, or a file where a folder should be). Nothing is written, and nothing is called missing.
-    return { status: 'failed', added: 0, missing: 0, unreadable: 0, source: 'current' }
+    return none('failed')
   }
-  const card = cardOf(drive)
-  const { index, source } = await loadIndex(dir, card)
-  // A newer app's copies are read, never written over: nothing is added or changed here.
-  if (source === 'newer') return { status: 'skipped', added: 0, missing: 0, unreadable: 0, source }
-  const now = new Date()
-  const stamp = now.toISOString()
+  if (dir === null) return none('skipped', 'unknown-card')
   const mounts = new Map(drive.partitions.map((p) => [p.label, p.mountPath] as const))
 
-  let added = 0
-  let unreadable = 0
-  let interrupted = false
-  const seen = new Set<string>()
-  for (const save of listing.saves) {
-    seen.add(save.key)
-    if (save.state === 'unreadable') {
-      unreadable++
-      continue
+  return locked(dir, async () => {
+    const card = cardOf(drive)
+    const { index, source } = await loadIndex(dir, card)
+    if (source === 'newer') return { ...none('skipped', 'newer-app'), source }
+    const now = new Date()
+    const stamp = now.toISOString()
+    // Every save the card shows, before anything is looked at: a stop part way must not mark an unread save as missing.
+    const seen = new Set(listing.saves.map((s) => s.key))
+    let added = 0
+    let unreadable = 0
+    let tooBig = 0
+    let interrupted = false
+    for (const save of listing.saves) {
+      if (options.signal?.aborted || options.shouldStop?.()) {
+        interrupted = true
+        break
+      }
+      if (save.state === 'unreadable') {
+        unreadable++
+        continue
+      }
+      const record = index.saves[save.key] ?? recordFor(save)
+      record.partition = save.partition
+      record.folder = save.folder
+      record.group = save.group
+      record.kind = save.kind
+      record.game = save.game
+      record.present = true
+      record.lastSeen = stamp
+      delete record.dismissed
+      index.saves[save.key] = record
+      if (save.state === 'too-big') {
+        tooBig++
+        continue
+      }
+      const latest = record.versions[record.versions.length - 1]
+      if (latest && sameFiles(latest.files, save)) {
+        // The card matches the newest version. If that version's bytes were damaged in the vault, the card's copy repairs them.
+        await healObjects(dir, latest, save, mounts.get(save.partition) ?? null)
+        continue
+      }
+      const version = await addVersion(dir, card.fingerprint, record, save, mounts.get(save.partition) ?? null, now)
+      if (version) {
+        record.versions.push(version)
+        added++
+      } else {
+        unreadable++
+      }
     }
-    if (options.signal?.aborted) {
-      interrupted = true
-      break
+    if (!interrupted) {
+      for (const record of Object.values(index.saves)) {
+        if (seen.has(record.key) || !record.present) continue
+        if (!folderReadable(listing, record.partition, record.folder)) continue
+        record.present = false
+      }
     }
-    const record = index.saves[save.key] ?? recordFor(save)
-    record.partition = save.partition
-    record.folder = save.folder
-    record.group = save.group
-    record.kind = save.kind
-    record.game = save.game
-    record.present = true
-    record.lastSeen = stamp
-    index.saves[save.key] = record
-    const latest = record.versions[record.versions.length - 1]
-    if (latest && sameFiles(latest.files, save)) {
-      // The card matches the newest version. If that version's bytes were damaged in the vault, the card's copy repairs them.
-      await healObjects(dir, latest, save, mounts.get(save.partition) ?? null)
-      continue
+    // Written even when stopped: every version added so far is in the index, so nothing is added twice.
+    await writeIndex(dir, index)
+    return {
+      status: interrupted ? 'interrupted' : 'kept',
+      added,
+      missing: countMissing(index),
+      unreadable,
+      tooBig,
+      source
     }
-    const version = await addVersion(dir, card.fingerprint, record, save, mounts.get(save.partition) ?? null, now)
-    if (version) {
-      record.versions.push(version)
-      added++
-    } else {
-      unreadable++
-    }
-  }
-  for (const record of Object.values(index.saves)) {
-    if (seen.has(record.key) || !record.present) continue
-    if (!folderReadable(listing, record.partition, record.folder)) continue
-    record.present = false
-  }
-  // Written even when interrupted: every version added so far is in the index, so nothing is added twice.
-  await writeIndex(dir, index)
-  return {
-    status: interrupted ? 'interrupted' : 'kept',
-    added,
-    missing: countMissing(index),
-    unreadable,
-    source
-  }
-}
-
-function cardOf(drive: Drive): { name: string; fingerprint: string } {
-  return { name: drive.name, fingerprint: fingerprintOf(drive) }
+  })
 }
 
 function recordFor(save: SaveEntry): SaveRecord {
@@ -544,6 +595,22 @@ function sameFiles(files: FileRef[], save: SaveEntry): boolean {
   if (files.length !== save.files.length) return false
   const now = new Map(save.files.map((f) => [f.rel.toLowerCase(), f.sha256]))
   return files.every((f) => now.get(f.rel.toLowerCase()) === f.sha256) && files.length === now.size
+}
+
+/** Stores again any object of a version that is missing or doesn't match its hash, from the card's copy, which is checked first. */
+async function healObjects(dir: string, version: VersionRef, save: SaveEntry, mount: string | null): Promise<void> {
+  if (mount === null) return
+  for (const file of version.files) {
+    if ((await readObject(dir, file.sha256)) !== null) continue
+    const live = save.files.find((f) => f.rel.toLowerCase() === file.rel.toLowerCase())
+    if (!live || live.sha256 !== file.sha256) continue
+    try {
+      const data = await readFile(join(mount, save.folder, ...file.rel.split('/')))
+      if (sha256Of(data) === file.sha256) await writeObject(dir, data, file.sha256)
+    } catch {
+      /* Not healed this time. The version is still refused when it is put back. */
+    }
+  }
 }
 
 /**
@@ -606,39 +673,61 @@ export type LoadedVersion =
   | { status: 'damaged'; record: SaveRecord; version: VersionRef }
   | { status: 'missing' }
 
-/** Loads one version of a save from the vault. Every object's hash is checked. Nothing is written. */
-export async function loadVersion(vault: string, drive: Drive, key: string, versionId: string): Promise<LoadedVersion> {
-  const dir = join(vault, 'saves', cardFolderName(drive))
-  const card = cardOf(drive)
-  const info = await stat(dir).catch(() => null)
-  if (!info?.isDirectory()) return { status: 'missing' }
-  const { index } = await loadIndex(dir, card)
-  const record = index.saves[key]
+/** A card's vault as read once: its folder, and its index. Planning uses one of these for every save. */
+export interface VaultSnapshot {
+  dir: string
+  index: VaultIndex
+  source: IndexSource
+}
+
+/** Reads the card's index once, under its lock. Null when the card has no copies yet or can't be told apart. */
+export async function vaultSnapshot(drive: Drive, vault: string): Promise<VaultSnapshot | null> {
+  const dir = await existingCardFolder(vault, drive)
+  if (dir === null) return null
+  return locked(dir, async () => {
+    const { index, source } = await loadIndex(dir, cardOf(drive))
+    return { dir, index, source }
+  })
+}
+
+/** One version from an index already read. The objects' hashes are checked. Nothing is written. */
+export async function versionFrom(snapshot: VaultSnapshot, key: string, versionId: string): Promise<LoadedVersion> {
+  const record = snapshot.index.saves[key]
   const version = record?.versions.find((v) => v.id === versionId)
   if (!record || !version) return { status: 'missing' }
   const files: { rel: string; data: Buffer }[] = []
   for (const file of version.files) {
-    const data = await readObject(dir, file.sha256)
+    const data = await readObject(snapshot.dir, file.sha256)
     if (data === null || data.length !== file.bytes) return { status: 'damaged', record, version }
     files.push({ rel: file.rel, data })
   }
   return { status: 'ok', record, files, version }
 }
 
-/** The newest version older than `versionId` whose files are all intact and that is not empty. Null when there is none. */
-export async function nextGoodVersion(vault: string, drive: Drive, key: string, versionId: string): Promise<string | null> {
-  const dir = join(vault, 'saves', cardFolderName(drive))
-  const { index } = await loadIndex(dir, cardOf(drive))
-  const record = index.saves[key]
+/** The newest version older than `versionId` whose files are all intact and that is not empty, from an index already read. */
+export async function nextGoodFrom(snapshot: VaultSnapshot, key: string, versionId: string): Promise<string | null> {
+  const record = snapshot.index.saves[key]
   if (!record) return null
   const at = record.versions.findIndex((v) => v.id === versionId)
   for (let i = at - 1; i >= 0; i--) {
     const candidate = record.versions[i]!
     if (candidate.empty) continue
-    const loaded = await loadVersion(vault, drive, key, candidate.id)
+    const loaded = await versionFrom(snapshot, key, candidate.id)
     if (loaded.status === 'ok') return candidate.id
   }
   return null
+}
+
+/** Loads one version of a save from the vault. Every object's hash is checked. Nothing is written. */
+export async function loadVersion(vault: string, drive: Drive, key: string, versionId: string): Promise<LoadedVersion> {
+  const snapshot = await vaultSnapshot(drive, vault)
+  return snapshot ? versionFrom(snapshot, key, versionId) : { status: 'missing' }
+}
+
+/** The newest intact, non-empty version older than `versionId`, or null. */
+export async function nextGoodVersion(vault: string, drive: Drive, key: string, versionId: string): Promise<string | null> {
+  const snapshot = await vaultSnapshot(drive, vault)
+  return snapshot ? nextGoodFrom(snapshot, key, versionId) : null
 }
 
 /** Summary for the Saves tab: which card and date a comparison is with, the saves gone, and how big the vault is. */
@@ -648,21 +737,24 @@ export interface VaultSummary {
   lastSeen: string | null
   sizeBytes: number
   saves: number
-  /** Saves that were on the card last time and aren't now. Only saves on a card that was read this time. */
+  /** Saves that were on the card last time and aren't now, including ones the person removed on purpose. */
   missing: SaveRecord[]
   source: IndexSource
-  /** Plain sentence when the index had to be recovered. */
+  /** Plain sentence when the index had to be recovered, or came from a newer app. */
   recovered: string | null
+  /** True when the card's size can't be read, so no copies are kept for it. */
+  unidentified: boolean
 }
 
 /** Reads the vault for one card and compares it with the card as read now. Only reads. */
 export async function vaultSummary(drive: Drive, vault: string, listing: SaveListing): Promise<VaultSummary> {
-  const dir = join(vault, 'saves', cardFolderName(drive))
-  const info = await stat(dir).catch(() => null)
-  if (!info?.isDirectory()) {
-    return { cardName: drive.name, lastSeen: null, sizeBytes: 0, saves: 0, missing: [], source: 'new', recovered: null }
+  const base = { cardName: drive.name, lastSeen: null, sizeBytes: 0, saves: 0, missing: [] as SaveRecord[], source: 'new' as IndexSource, recovered: null }
+  if (fingerprintOf(drive) === null) {
+    return { ...base, unidentified: true, recovered: "Couldn't tell which card this is, so no copies are kept for it." }
   }
-  const { index, source } = await loadIndex(dir, cardOf(drive))
+  const snapshot = await vaultSnapshot(drive, vault)
+  if (snapshot === null) return { ...base, unidentified: false }
+  const { index, source, dir } = snapshot
   const seen = new Set(listing.saves.map((s) => s.key))
   // Missing: seen on the card at some time, not on it now, and its folder was read this time.
   const missing = Object.values(index.saves).filter(
@@ -679,7 +771,8 @@ export async function vaultSummary(drive: Drive, vault: string, listing: SaveLis
     saves: Object.keys(index.saves).length,
     missing: missing.sort((a, b) => (b.lastSeen ?? '').localeCompare(a.lastSeen ?? '')),
     source,
-    recovered: recoveredText(source)
+    recovered: recoveredText(source),
+    unidentified: false
   }
 }
 
@@ -694,10 +787,31 @@ export function recoveredText(source: IndexSource): string | null {
 
 /** The index of one card, as read now. Used by the Saves tab for version lists. */
 export async function vaultIndexOf(drive: Drive, vault: string): Promise<{ index: VaultIndex; source: IndexSource } | null> {
-  const dir = join(vault, 'saves', cardFolderName(drive))
-  const info = await stat(dir).catch(() => null)
-  if (!info?.isDirectory()) return null
-  return loadIndex(dir, cardOf(drive))
+  const snapshot = await vaultSnapshot(drive, vault)
+  return snapshot ? { index: snapshot.index, source: snapshot.source } : null
+}
+
+/**
+ * "I removed these on purpose": sets the flag on missing saves only, given by key, or on all of them with 'all'.
+ * The copies stay. Returns how many were marked, or null when there is nothing to mark on.
+ */
+export async function setDismissed(drive: Drive, vault: string, keys: string[] | 'all'): Promise<number | null> {
+  const dir = await existingCardFolder(vault, drive)
+  if (dir === null) return null
+  return locked(dir, async () => {
+    const { index, source } = await loadIndex(dir, cardOf(drive))
+    if (source === 'newer') return null
+    const wanted = keys === 'all' ? null : new Set(keys)
+    let count = 0
+    for (const record of Object.values(index.saves)) {
+      if (record.present || record.lastSeen === null) continue
+      if (wanted !== null && !wanted.has(record.key)) continue
+      if (record.dismissed !== true) count++
+      record.dismissed = true
+    }
+    await writeIndex(dir, index)
+    return count
+  })
 }
 
 /** Total size of everything in one card's vault folder. Only reads sizes. */
@@ -713,7 +827,7 @@ async function sizeOf(dir: string): Promise<number> {
   return total
 }
 
-/** True when a save's version and the card's files match in name and content. Exposed for the restore step. */
+/** True when a save's version and the card's files match in name and content. */
 export function versionMatches(version: VersionRef, files: { rel: string; sha256: string | null }[]): boolean {
   if (version.files.length !== files.length) return false
   const now = new Map(files.map((f) => [f.rel.toLowerCase(), f.sha256]))
@@ -727,4 +841,9 @@ export function versionPathsRefusal(folder: string, version: VersionRef): string
     if (refusal !== null) return refusal
   }
   return null
+}
+
+/** Bytes a version holds, from its own record. Used to refuse a put-back that would be too big to hold in memory. */
+export function versionBytes(version: VersionRef): number {
+  return version.files.reduce((sum, f) => sum + f.bytes, 0)
 }

@@ -1,18 +1,19 @@
 import { app, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { assertNoFlash } from '../core/flash/lock'
+import { assertNoFlash, isFlashRunning } from '../core/flash/lock'
 import type { BackupProgress, Drive } from '../core/types'
 import { recordEntry } from './record'
 import { cardName } from './card-name'
 import { buildSavesView, type SavesView } from '../core/saves-view'
-import { keepSaves, vaultIndexOf, type KeepOutcome, type VersionRef } from '../core/save-vault'
+import { keepSaves, setDismissed, vaultIndexOf, type KeepOutcome, type VersionRef } from '../core/save-vault'
 import { applyRestore, planRestore, type RestoreOutcome, type RestorePreview, type RestoreTarget } from '../core/save-restore'
 import type { LedgerItem } from '../core/ledger'
 
 /*
- * The Saves tab's handlers. The window sends ids and save keys only, never paths. Writes share the busy flag with
- * every other card action. Keeping copies only reads the card, and steps aside when anything else is running.
+ * The Saves tab's handlers. The window sends ids and save keys only, never paths. Putting saves back shares the busy
+ * flag with every other card action. Keeping copies does NOT take the busy flag: it stops when another job claims the
+ * flag or a card is being written, so other work is never held up by it.
  */
 
 export interface SavesDeps {
@@ -20,6 +21,8 @@ export interface SavesDeps {
   vaultFor: (drive: Drive) => string | null
   claimBusy: () => boolean
   releaseBusy: () => void
+  /** True while another card job holds the busy flag. */
+  isBusy: () => boolean
 }
 
 /** One version of a save, as the Saves tab lists it. */
@@ -30,8 +33,6 @@ export interface SaveVersionInfo {
   bytes: number
   files: number
 }
-
-export type KeepResult = KeepOutcome | { status: 'busy' }
 
 const KEY = /^[^\n\r]{1,600}$/
 const VERSION_ID = /^\d{8}-\d{6}-[0-9a-f]{6}$/
@@ -121,12 +122,12 @@ export function registerSaveHandlers(deps: SavesDeps): void {
     return drive && vault ? buildSavesView(drive, vault) : null
   })
 
-  ipcMain.handle('saves:keep', async (_event, id: unknown): Promise<KeepResult | null> => {
+  // Copies are kept without the busy flag. The keep stops before each save if another job has the flag or a card is being written.
+  ipcMain.handle('saves:keep', async (_event, id: unknown): Promise<KeepOutcome | null> => {
     const drive = await deps.findDrive(id)
     const vault = drive && deps.vaultFor(drive)
     if (!drive || !vault) return null
-    const result = await locked(deps, () => keepSaves(drive, vault))
-    return result
+    return keepSaves(drive, vault, { shouldStop: () => deps.isBusy() || isFlashRunning() })
   })
 
   ipcMain.handle('saves:setting-get', async (): Promise<boolean> => (await readSavesSettings()).keepOnPlug)
@@ -165,26 +166,37 @@ export function registerSaveHandlers(deps: SavesDeps): void {
   ipcMain.handle('saves:apply', async (event, id: unknown, planId: unknown): Promise<RestoreOutcome | { status: 'busy' } | null> => {
     if (typeof planId !== 'string' || !PLAN_ID.test(planId)) throw new Error('Invalid preview')
     const progress = progressSender(event.sender, 'saves:progress')
-    const result = await locked(deps, async () => {
+    return locked(deps, async () => {
       try {
         const drive = await deps.findDrive(id)
         const vault = drive && deps.vaultFor(drive)
         if (!drive || !vault) return null
-        const outcome = await applyRestore(drive, vault, planId, progress.send)
-        await recordRestore(drive, vault, outcome)
-        return outcome
+        const restore = await applyRestore(drive, vault, planId, progress.send)
+        await recordRestore(drive, vault, restore)
+        return restore
       } finally {
         progress.flush()
       }
     })
-    return result
+  })
+
+  // "I removed these on purpose": flags missing saves only. Their copies stay.
+  ipcMain.handle('saves:dismiss', async (_event, id: unknown, keys: unknown): Promise<number | { status: 'busy' } | null> => {
+    if (keys !== 'all' && (!Array.isArray(keys) || keys.length > MAX_TARGETS || !keys.every(isKey))) throw new Error('Invalid saves')
+    return locked(deps, async () => {
+      const drive = await deps.findDrive(id)
+      const vault = drive && deps.vaultFor(drive)
+      if (!drive || !vault) return null
+      return setDismissed(drive, vault, keys === 'all' ? 'all' : (keys as string[]))
+    })
   })
 }
 
 /** Every put-back is written to the repair ledger, as the other changes are. Names are card-relative, never computer paths. */
 async function recordRestore(drive: Drive, vault: string, restore: RestoreOutcome): Promise<void> {
-  const { outcome } = restore
-  const result = outcome.status === 'done' ? 'done' : outcome.status === 'interrupted' ? 'partly' : 'failed'
+  if (restore.parts.length === 0) return
+  const results = restore.parts.map((p) => (p.outcome.status === 'done' ? 'done' : p.outcome.status === 'interrupted' ? 'partly' : 'failed'))
+  const result = results.every((r) => r === 'done') ? 'done' : results.every((r) => r === 'failed') ? 'failed' : 'partly'
   const items: LedgerItem[] = restore.titles.slice(0, 200).map((title) => ({ name: cardName(title) }))
-  await recordEntry(drive, vault, 'saves', 'Put back saves from the computer\'s copies', result, items)
+  await recordEntry(drive, vault, 'saves', "Put back saves from the computer's copies", result, items)
 }

@@ -1815,7 +1815,7 @@ async function removeEmptyArchive(root: string, record: StoredRecord): Promise<v
 
 const SAVES_BEFORE = `${STUDIO}/saves-before`
 /** Most bytes one save file may hold to be written back. Saves are a few KB to a few MB. */
-export const SAVE_MAX_FILE_BYTES = 16 * 1024 * 1024
+export const SAVE_MAX_FILE_BYTES = 64 * 1024 * 1024
 /** Most save files one change may write. */
 const MAX_SAVE_FILES = 500
 /** Spare room asked for on top of the copies and the new files. */
@@ -1943,7 +1943,6 @@ async function runApplySaves(
   }
 
   // 4: keep the card's old copy, then write the new file. Stop at the first problem. Finished files stay whole.
-  let wrote = 0
   let failure: ChangeFailure | null = null
   for (let i = 0; i < steps.length; i++) {
     const step = steps[i]!
@@ -1959,7 +1958,6 @@ async function runApplySaves(
         const data = writes[i]!.data
         if (data === null) await removeExpecting(root, step.path, step.beforeSha!)
         else await writeReplacing(root, step.path, data, step.beforeSha)
-        wrote++
       }
       onProgress({ done: i + 1, total: steps.length })
     } catch (error) {
@@ -1976,12 +1974,32 @@ async function runApplySaves(
     }
     return { status: 'done', changeId: id, files: steps.filter((s) => s.changed).length }
   }
-  // Nothing was replaced: there is nothing to undo, so the record goes. Otherwise the record stays for undo.
-  if (wrote === 0) {
+  // The record goes only when every changed file is exactly as it was before. A failure can come after a file was
+  // already replaced (a late read-back or sync), so each file is looked at again. If that can't be told, the record stays.
+  if (await everyFileUnchanged(root, steps)) {
     await unlink(absOf(root, `${STUDIO}/history/${id}.json`)).catch(() => {})
     return failed(failure)
   }
   return { status: 'interrupted', changeId: id, reason: failure }
+}
+
+/** True only when every changed save file still has exactly its content from before the change. Any doubt is false. */
+async function everyFileUnchanged(root: string, steps: SaveStep[]): Promise<boolean> {
+  for (const step of steps) {
+    if (!step.changed) continue
+    try {
+      const info = await entryAt(root, step.path)
+      if (info === null) {
+        if (step.existed) return false
+        continue
+      }
+      if (!info.isFile()) return false
+      if (sha256Of(await readFile(absOf(root, step.path))) !== step.beforeSha) return false
+    } catch {
+      return false
+    }
+  }
+  return true
 }
 
 /** Removes a file that must still have exactly `expectSha`. Nothing is removed otherwise. */

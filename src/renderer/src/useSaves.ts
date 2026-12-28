@@ -28,6 +28,8 @@ export interface SavesState {
   keeping: boolean
   /** Adds the card's changed saves to the computer's copies. Runs by itself when the card's report opens, if the switch is on. */
   keepNow: () => Promise<void>
+  /** Hides missing saves from the top of the tab, by key, or all of them with 'all'. Their copies stay. */
+  dismiss: (keys: string[] | 'all') => Promise<void>
   /** The save whose versions are open, or null. */
   openKey: string | null
   openSave: (key: string | null) => void
@@ -42,6 +44,11 @@ export interface SavesState {
   /** Confirms the open preview. */
   apply: () => void
   announcement: string
+}
+
+/** An outcome for a put-back that wrote nothing. */
+function failedOutcome(failure: 'changed-since-preview' | 'other'): RestoreOutcome {
+  return { parts: [], failure, titles: [], skipped: [] }
 }
 
 /** Saves tab state. Held in the report, so switching tabs doesn't read the card again. */
@@ -104,7 +111,7 @@ export function useSaves(driveId: string, onChanged: () => Promise<void> | void)
     try {
       const outcome = await window.studio.keepSaves(driveId)
       if (!mounted.current) return
-      if (outcome && outcome.status !== 'busy' && outcome.added > 0) {
+      if (outcome && outcome.added > 0) {
         setAnnouncement(`Kept ${outcome.added} new ${outcome.added === 1 ? 'copy' : 'copies'} of saves on this computer.`)
       }
     } catch {
@@ -114,6 +121,14 @@ export function useSaves(driveId: string, onChanged: () => Promise<void> | void)
       await reload()
     }
   }, [driveId, reload])
+
+  const dismiss = useCallback(
+    async (keys: string[] | 'all') => {
+      await window.studio.dismissSaves(driveId, keys).catch(() => null)
+      await reload()
+    },
+    [driveId, reload]
+  )
 
   const setKeepOn = useCallback((on: boolean) => {
     setKeepOnState(on)
@@ -174,17 +189,18 @@ export function useSaves(driveId: string, onChanged: () => Promise<void> | void)
       .then(async (outcome) => {
         if (!mounted.current) return
         if (outcome === null || 'status' in outcome) {
-          setResult({ outcome: { outcome: { status: 'failed', reason: 'other' }, titles: [], skipped: [] }, at: Date.now() })
+          setResult({ outcome: failedOutcome('other'), at: Date.now() })
         } else {
           setResult({ outcome, at: Date.now() })
-          setAnnouncement(outcome.outcome.status === 'done' ? 'Saves put back.' : 'Putting saves back did not finish.')
+          const finished = outcome.parts.length > 0 && outcome.parts.every((p) => p.outcome.status === 'done')
+          setAnnouncement(finished ? 'Saves put back.' : 'Putting saves back did not finish.')
         }
         setPreview(null)
         await reload()
         await onChangedRef.current()
       })
       .catch(() => {
-        if (mounted.current) setResult({ outcome: { outcome: { status: 'failed', reason: 'other' }, titles: [], skipped: [] }, at: Date.now() })
+        if (mounted.current) setResult({ outcome: failedOutcome('other'), at: Date.now() })
       })
       .finally(() => {
         stop()
@@ -202,6 +218,7 @@ export function useSaves(driveId: string, onChanged: () => Promise<void> | void)
     setKeepOn,
     keeping,
     keepNow,
+    dismiss,
     openKey,
     openSave,
     versions,

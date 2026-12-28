@@ -732,7 +732,8 @@ registerSaveHandlers({
   },
   releaseBusy: () => {
     busy = false
-  }
+  },
+  isBusy: () => busy
 })
 
 // Games that won't start, the handheld helper, Last Played, Play and the repair ledger. They share the busy flag above.

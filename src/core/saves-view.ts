@@ -1,5 +1,5 @@
 import { consoleName } from './consoles'
-import { readSaves, type SaveKind, type SaveListing } from './save-list'
+import { readSaves, type SaveEntry, type SaveKind, type SaveListing } from './save-list'
 import { vaultIndexOf, vaultSummary, type SaveRecord, type VersionRef } from './save-vault'
 import type { Drive } from './types'
 
@@ -13,7 +13,7 @@ export interface SaveRow {
   title: string
   consoleName: string
   kind: SaveKind
-  state: 'ok' | 'empty' | 'unreadable'
+  state: SaveEntry['state']
   files: number
   bytes: number
   /** ISO 8601 of the newest file, or null. */
@@ -34,6 +34,8 @@ export interface GoneRow {
   newestGoodId: string | null
   /** True when the save is on the card now but empty. False when it is missing. */
   emptyNow: boolean
+  /** True when the person removed this save on purpose. It is listed under "Not on the card any more". */
+  dismissed: boolean
 }
 
 export interface SavesView {
@@ -44,9 +46,14 @@ export interface SavesView {
   recovered: string | null
   /** Plain sentences about saves that couldn't be read. */
   notes: string[]
+  /** Missing saves the person hasn't dismissed. */
   gone: GoneRow[]
+  /** Missing saves the person removed on purpose, with their copies still there. */
+  notOnCard: GoneRow[]
   empty: GoneRow[]
   saves: SaveRow[]
+  /** True when the card's size can't be read, so no copies are kept for it. */
+  unidentified: boolean
   vaultBytes: number
   /** Count of saves the computer knows about, on this card or not. */
   known: number
@@ -95,22 +102,29 @@ export async function buildSavesView(drive: Drive, vault: string): Promise<Saves
       kind: row.kind,
       lastSeen: summary.lastSeen,
       newestGoodId: row.newestGoodId,
-      emptyNow: true
+      emptyNow: true,
+      dismissed: false
     }))
 
-  const gone: GoneRow[] = summary.missing.map((record) => ({
+  const missing: GoneRow[] = summary.missing.map((record) => ({
     id: record.key,
     title: record.game ?? record.group,
     consoleName: consoleName(record.folder),
     kind: record.kind,
     lastSeen: record.lastSeen,
     newestGoodId: newestGood(record)?.id ?? null,
-    emptyNow: false
+    emptyNow: false,
+    dismissed: record.dismissed === true
   }))
+  const gone = missing.filter((row) => !row.dismissed)
+  const notOnCard = missing.filter((row) => row.dismissed)
 
   const notes = [...listing.notes]
   if (listing.saves.some((s) => s.state === 'unreadable')) {
     notes.push("Some saves on the card couldn't be read, so they are not counted as missing.")
+  }
+  if (listing.saves.some((s) => s.state === 'too-big')) {
+    notes.push('Some saves are too big to keep copies of here. Use the Backup tab to copy them.')
   }
   return {
     cardName: drive.name,
@@ -118,8 +132,10 @@ export async function buildSavesView(drive: Drive, vault: string): Promise<Saves
     recovered: summary.recovered,
     notes,
     gone,
+    notOnCard,
     empty,
     saves,
+    unidentified: summary.unidentified,
     vaultBytes: summary.sizeBytes,
     known: summary.saves
   }

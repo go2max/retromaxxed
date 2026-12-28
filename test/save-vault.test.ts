@@ -92,12 +92,14 @@ describe('keepSaves', () => {
     expect(summary.missing.map((m) => m.folder)).toEqual(['psx'])
   })
 
-  it('never calls a save missing when it could not be read this time', async () => {
+  it('never calls a save missing when it is too big or unreadable this time', async () => {
     await keepSaves(fx.drive, fx.vault)
     const file = join(fx.games, 'gba', 'Zelda.srm')
-    await truncate(file, 17 * 1024 * 1024)
+    // Over the keep limit: on the card, so not missing, and not counted as unreadable either.
+    await truncate(file, 65 * 1024 * 1024)
     const outcome = await keepSaves(fx.drive, fx.vault)
-    expect(outcome.unreadable).toBe(1)
+    expect(outcome.tooBig).toBe(1)
+    expect(outcome.unreadable).toBe(0)
     expect(outcome.missing).toBe(0)
     const summary = await vaultSummary(fx.drive, fx.vault, await readSaves(fx.drive))
     expect(summary.missing).toHaveLength(0)
