@@ -289,8 +289,8 @@ function SaveRowItem({ row, saves, share }: { row: SaveRow; saves: SavesState; s
           {Array.isArray(versions) && versions.length === 0 && <p className="muted">No copies of this save are kept on this computer yet.</p>}
           {Array.isArray(versions) && versions.length > 0 && (
             <ul className="rows">
-              {versions.map((version, index) => (
-                <VersionRowItem key={version.id} version={version} title={row.title} isNewest={index === 0} saves={saves} rowKey={row.id} />
+              {versions.map((version) => (
+                <VersionRowItem key={version.id} version={version} title={row.title} isNewest={version.id === row.newestGoodId} saves={saves} rowKey={row.id} />
               ))}
             </ul>
           )}
@@ -319,7 +319,13 @@ function VersionRowItem({
         <span className="row-name">{dateOf(version.seen)}</span>
         <span className="muted block">
           {formatSize(version.bytes)}
-          {version.empty ? ' · empty, so never put back as the good copy' : isNewest ? ' · newest good copy' : ''}
+          {version.shared
+            ? ' · From a shared file. Only put back when you choose it.'
+            : version.empty
+              ? ' · empty, so never put back as the good copy'
+              : isNewest
+                ? ' · newest good copy'
+                : ''}
         </span>
       </div>
       <span className="row-side">

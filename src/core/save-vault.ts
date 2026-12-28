@@ -57,6 +57,8 @@ export interface VersionRef {
   /** True when every file was empty or all zero bytes. Such a version is a sighting, never the newest good copy. */
   empty: boolean
   files: FileRef[]
+  /** 'shared' for a copy that came from a shared file. Only chosen when the person picks it. */
+  from?: 'shared'
   [extra: string]: unknown
 }
 
@@ -477,6 +479,14 @@ function cardOf(drive: Drive): { name: string; fingerprint: string } {
  * It does not hold the busy flag, so other jobs can run beside it. `shouldStop` is asked before each save; when it
  * says stop, the keep stops there, keeping everything it has already done, and the missing list is not updated.
  */
+/**
+ * A version the person made or kept from their own card. Versions from a shared file are never the newest copy for
+ * keeping, putting back or sharing. They are chosen only when the person picks them.
+ */
+export function isOwnVersion(version: VersionRef): boolean {
+  return version.from !== 'shared'
+}
+
 export async function keepSaves(
   drive: Drive,
   vault: string,
@@ -539,7 +549,7 @@ export async function keepSaves(
         tooBig++
         continue
       }
-      const latest = record.versions[record.versions.length - 1]
+      const latest = record.versions.filter(isOwnVersion).at(-1)
       if (latest && sameFiles(latest.files, save)) {
         // The card matches the newest version. If that version's bytes were damaged in the vault, the card's copy repairs them.
         await healObjects(dir, latest, save, mounts.get(save.partition) ?? null)
@@ -711,7 +721,7 @@ export async function nextGoodFrom(snapshot: VaultSnapshot, key: string, version
   const at = record.versions.findIndex((v) => v.id === versionId)
   for (let i = at - 1; i >= 0; i--) {
     const candidate = record.versions[i]!
-    if (candidate.empty) continue
+    if (candidate.empty || !isOwnVersion(candidate)) continue
     const loaded = await versionFrom(snapshot, key, candidate.id)
     if (loaded.status === 'ok') return candidate.id
   }

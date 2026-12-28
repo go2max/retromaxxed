@@ -25,9 +25,10 @@
 
 ## Not done or not tested
 - Two folder names for one console (an alias table) does not exist, so that case is not handled.
+- Versions from a shared file are never chosen automatically (keep, put back, share, newest good copy). Only a version the person picks is used. When the card really holds the shared save, the next keep adds it as the person's own version.
 - The "Add a save…" file picker and the opened-file panel were not seen on screen (native dialog). The share preview and CSV preview were checked at 1080px light and 640px dark.
 - The game-file checksum is only computed for games up to 64 MB.
-- Undo after a replace was not tested; undo after an add was.
+- Undo after a replace is tested end to end (open, add, preview, put back, undo; card's save files byte-identical).
 
 ## If this breaks, look at
 - Refused shared files: `openSharedFile` in `src/core/save-share.ts`, then `parseShareDoc` in `src/core/share-format.ts`.

@@ -153,11 +153,11 @@ export function readZip(zip: Buffer, limits: ZipLimits): ZipRead {
       // maxOutputLength stops an entry that unpacks bigger than it claims, before it fills memory.
       data = head.method === 0 ? Buffer.from(raw) : inflateRawSync(raw, { maxOutputLength: head.size + 1 })
     } catch {
-      return { ok: false, reason: `The file "${head.name}" is damaged or unpacks to more than it says.` }
+      return { ok: false, reason: 'A file in it is damaged, or unpacks to more than it says.' }
     }
-    if (data.length !== head.size) return { ok: false, reason: `The file "${head.name}" doesn't match its size.` }
+    if (data.length !== head.size) return { ok: false, reason: "A file in it doesn't match its size." }
     if (data.length > limits.maxFileBytes) return { ok: false, reason: 'A file in it is too big to open.' }
-    if (crc32(data) !== head.crc) return { ok: false, reason: `The file "${head.name}" is damaged.` }
+    if (crc32(data) !== head.crc) return { ok: false, reason: 'A file in it is damaged.' }
     total += data.length
     if (total > limits.maxTotalBytes) return { ok: false, reason: 'The file unpacks to more than this app will open.' }
     entries.push({ name: head.name, data })

@@ -48,7 +48,7 @@ export const savesApi = {
   keepSavesOnPlug: (): Promise<boolean> => ipcRenderer.invoke('saves:setting-get'),
   setKeepSavesOnPlug: (on: boolean): Promise<boolean> => ipcRenderer.invoke('saves:setting-set', on),
   /** The versions of one save, newest first. */
-  saveVersions: (id: string, key: string): Promise<{ id: string; seen: string; empty: boolean; bytes: number; files: number }[] | null> =>
+  saveVersions: (id: string, key: string): Promise<{ id: string; seen: string; empty: boolean; shared: boolean; bytes: number; files: number }[] | null> =>
     ipcRenderer.invoke('saves:versions', id, key),
   /** Works out what putting these saves back would do. Writes nothing. */
   planSaves: (id: string, targets: RestoreTarget[]): Promise<RestorePreview | null> => ipcRenderer.invoke('saves:plan', id, targets),

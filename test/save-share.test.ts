@@ -8,6 +8,7 @@ import { keyOf } from '../src/core/save-list'
 import { keepSaves, vaultIndexOf } from '../src/core/save-vault'
 import {
   addSharedToCard,
+  checkSharedBytes,
   forgetPlanned,
   openSharedFile,
   planNote,
@@ -18,8 +19,9 @@ import {
   type OpenView
 } from '../src/core/save-share'
 import { buildZip, crc32, readZip } from '../src/core/share-zip'
+import { buildSavesView } from '../src/core/saves-view'
 import { csvCell, noteProblem, normalizeTitle, parseShareDoc, SHARE_FORMAT } from '../src/core/share-format'
-import { cleanup, makeCard, put, type CardFixture } from './saves-helpers'
+import { cleanup, makeCard, paramSfo, put, type CardFixture } from './saves-helpers'
 
 /*
  * Sharing a save: the zip reader, the file's rules, the spreadsheet, and the whole way through two cards. Every card
@@ -455,4 +457,175 @@ describe('sharing one save and taking it back', () => {
     const plan = await planShare(a.drive, a.vault, keyOnCard(a, 'gba', 'Zelda.srm'))
     expect(plan.ok).toBe(true)
   }, 120_000)
+})
+
+describe('the rules added after review', () => {
+  // A stranger's save added to a card where the person has their own save of the same game.
+  async function sharedOverOwn() {
+    const a = await cardWithSave()
+    const plan = await planShare(a.drive, a.vault, keyOnCard(a, 'gba', 'Zelda.srm'))
+    if (!plan.ok) throw new Error(plan.reason)
+    const zip = await writePrepared(a, plan.preview.planId)
+    const b = await card('Card B')
+    await put(b.games, 'gba/Zelda.gba', ROM)
+    await put(b.games, 'gba/Zelda.srm', Buffer.from('my own save'))
+    expect((await keepSaves(b.drive, b.vault)).status).toBe('kept')
+    const opened = await openSharedFile(b.drive, zip)
+    if (!opened.ok) throw new Error(opened.reason)
+    const added = await addSharedToCard(b.drive, b.vault, opened.view.openId, false)
+    if (!added.ok) throw new Error(added.reason)
+    return { b, key: added.key, versionId: added.versionId }
+  }
+
+  it('never picks a version from a shared file on its own: sharing and the Saves tab keep the person\'s own save', async () => {
+    const { b, key, versionId } = await sharedOverOwn()
+    // The shared version is the newest one in the vault, but the person's own save is still what gets shared.
+    const newest = (await vaultIndexOf(b.drive, b.vault))!.index.saves[key]!.versions.at(-1)!
+    expect(newest.id).toBe(versionId)
+    expect(newest.from).toBe('shared')
+    const plan = await planShare(b.drive, b.vault, key)
+    if (!plan.ok) throw new Error(plan.reason)
+    const shared = JSON.parse(plan.preview.json)
+    expect(shared.save.files[0].sha256).toBe(sha(Buffer.from('my own save')))
+    const view = await buildSavesView(b.drive, b.vault)
+    expect(view!.saves.find((r) => r.id === key)!.newestGoodId).not.toBe(versionId)
+  })
+
+  it('keeps the card\'s own save when the card holds the shared one, and adds it as the person\'s own version', async () => {
+    const { b, key, versionId } = await sharedOverOwn()
+    // The card still holds the person's own save, so keeping changes nothing.
+    expect((await keepSaves(b.drive, b.vault)).added).toBe(0)
+    // Put the shared save on the card, then keep: the card now holds it, and it is added as the person's own.
+    const previewed = await planRestore(b.drive, b.vault, [{ key, versionId }])
+    expect((await applyRestore(b.drive, b.vault, previewed!.planId)).parts[0]!.outcome.status).toBe('done')
+    expect((await keepSaves(b.drive, b.vault)).added).toBe(1)
+    const own = (await vaultIndexOf(b.drive, b.vault))!.index.saves[key]!.versions.filter((v) => v.from !== 'shared')
+    expect(own.at(-1)!.files[0]!.sha256).toBe(sha(SAVE1))
+  })
+
+  it('refuses a file whose name only starts like the game: "Zelda" with "Zelda 2.srm" belongs to another game', () => {
+    const base = (files: { rel: string; bytes: number; sha256: string }[]) =>
+      JSON.stringify({
+        format: 1,
+        kind: 'save-share',
+        made: '2026-01-02T03:04:05.678Z',
+        console: 'Game Boy Advance',
+        game: { title: 'Zelda', bytes: null, sha256: null },
+        save: { kind: 'in-game', stem: 'Zelda', files }
+      })
+    const file = (rel: string) => ({ rel, bytes: 1, sha256: 'a'.repeat(64) })
+    expect(parseShareDoc(base([file('Zelda 2.srm')])).ok).toBe(false)
+    expect(parseShareDoc(base([file('Zelda.srm')])).ok).toBe(true)
+    // Kinds come from the names, and only known kinds are read.
+    const withKind = (kind: string, rel: string) =>
+      JSON.stringify({ format: 1, kind: 'save-share', made: '2026-01-02T03:04:05.678Z', console: 'Game Boy Advance', game: { title: 'Zelda', bytes: null, sha256: null }, save: { kind, stem: 'Zelda', files: [file(rel)] } })
+    expect(parseShareDoc(withKind('save-state', 'Zelda.srm')).ok).toBe(false)
+    expect(parseShareDoc(withKind('weird', 'Zelda.srm')).ok).toBe(false)
+    // Two files that belong to two different saves are refused.
+    expect(parseShareDoc(base([file('Zelda.srm'), file('Zelda.state1')])).ok).toBe(false)
+  })
+
+  it('refuses a PSP save with no readable PARAM.SFO, deeper folders than PSP saves use, and program files', () => {
+    const folder = 'ULUS12345'
+    const make = (saves: { rel: string; data: Buffer }[]) =>
+      handMade(
+        { format: 1, kind: 'save-share', made: '2026-01-02T03:04:05.678Z', console: 'PSP', game: { title: 'Game', bytes: null, sha256: null }, save: { kind: 'psp-save', folder, files: saves.map((s) => ({ rel: s.rel, bytes: s.data.length, sha256: sha(s.data) })) } },
+        saves
+      )
+    const { readZip: read } = { readZip }
+    void read
+    const sfo = paramSfo('Game')
+    const ok = checkSharedBytes(make([{ rel: `${folder}/PARAM.SFO`, data: sfo }, { rel: `${folder}/DATA.BIN`, data: Buffer.from('save data') }]))
+    expect(ok.ok).toBe(true)
+    expect(checkSharedBytes(make([{ rel: `${folder}/DATA.BIN`, data: Buffer.from('save data') }])).ok).toBe(false)
+    expect(checkSharedBytes(make([{ rel: `${folder}/PARAM.SFO`, data: Buffer.from('not sfo') }])).ok).toBe(false)
+    expect(checkSharedBytes(make([{ rel: `${folder}/PARAM.SFO`, data: sfo }, { rel: `${folder}/a/b/c/d.bin`, data: Buffer.from('x') }])).ok).toBe(false)
+    expect(checkSharedBytes(make([{ rel: `${folder}/PARAM.SFO`, data: sfo }, { rel: `${folder}/run.pbp`, data: Buffer.from('x') }])).ok).toBe(false)
+    expect(checkSharedBytes(make([{ rel: `${folder}/PARAM.SFO`, data: sfo }, { rel: `${folder}/DATA.BIN`, data: Buffer.from('\x7fELF program') }])).ok).toBe(false)
+  })
+
+  it('refuses a file made by something that is not toISOString, and never shows a name from the zip in a message', async () => {
+    const json = (made: string) => JSON.stringify({ format: 1, kind: 'save-share', made, console: 'Game Boy Advance', game: { title: 'Zelda', bytes: null, sha256: null }, save: { kind: 'in-game', stem: 'Zelda', files: [{ rel: 'Zelda.srm', bytes: 1, sha256: 'a'.repeat(64) }] } })
+    expect(parseShareDoc(json('Tuesday, a long comment')).ok).toBe(false)
+    expect(parseShareDoc(json('2026-01-02')).ok).toBe(false)
+    expect(parseShareDoc(json('2026-01-02T03:04:05.678Z')).ok).toBe(true)
+
+    const zip = buildZip([{ name: 'secret-name.srm', data: Buffer.from('damaged data here '.repeat(20)) }])
+    zip[40] = zip[40]! ^ 0xff
+    const fx = await card('Name card')
+    const path = await fileOf(fx, 'named.zip', zip)
+    const opened = await openSharedFile(null, path)
+    expect(opened.ok).toBe(false)
+    if (!opened.ok) expect(opened.reason).not.toContain('secret-name')
+  })
+
+  it('refuses a shared file that the app would not be able to open, before it is written', async () => {
+    const a = await cardWithSave()
+    const big = Buffer.alloc(17 * 1024 * 1024)
+    for (let i = 0; i < big.length; i += 4) big.writeUInt32LE((Math.random() * 0xffffffff) >>> 0, i)
+    await put(a.games, 'gba/Zelda.srm', big)
+    expect((await keepSaves(a.drive, a.vault)).status).toBe('kept')
+    const plan = await planShare(a.drive, a.vault, keyOnCard(a, 'gba', 'Zelda.srm'))
+    expect(plan.ok).toBe(false)
+  }, 120_000)
+
+  it('treats a game of a different size as a different file, without needing the checksum', async () => {
+    const a = await cardWithSave()
+    const plan = await planShare(a.drive, a.vault, keyOnCard(a, 'gba', 'Zelda.srm'))
+    if (!plan.ok) throw new Error(plan.reason)
+    const zip = await writePrepared(a, plan.preview.planId)
+    const b = await card('Card B')
+    await put(b.games, 'gba/Zelda.gba', 'much longer game file than before, so the sizes differ')
+    const opened = await openSharedFile(b.drive, zip)
+    if (!opened.ok) throw new Error(opened.reason)
+    expect(opened.view.card.state === 'present' && opened.view.card.checksum).toBe('different')
+  })
+
+  it('shows only the details this version knows, and writes a new note with plain extras only', async () => {
+    const a = await cardWithSave()
+    const plan = await planShare(a.drive, a.vault, keyOnCard(a, 'gba', 'Zelda.srm'))
+    if (!plan.ok) throw new Error(plan.reason)
+    const doc = JSON.parse(plan.preview.json)
+    doc.details = { emulator: 'mGBA', future: { nested: 1 }, short: 'kept', count: 3, flag: true, markup: '<b>', long: 'x'.repeat(300) }
+    const zip = handMade(doc, [{ rel: 'Zelda.srm', data: SAVE1 }])
+    const path = await fileOf(a, 'unknown.zip', zip)
+    const opened = await openSharedFile(null, path)
+    if (!opened.ok) throw new Error(opened.reason)
+    expect(opened.view.unknownDetails).toBe(6)
+    expect(Object.keys(opened.view.details).sort()).toEqual(['count', 'emulator', 'flag', 'future', 'long', 'markup', 'short'].sort())
+    const note = planNote(opened.view.openId, 'Sam', 'hello', '2026-03-01')
+    if (!note.ok) throw new Error(note.reason)
+    const written = JSON.parse(note.preview.json)
+    expect(written.details.short).toBe('kept')
+    expect(written.details.count).toBe(3)
+    expect(written.details.flag).toBe(true)
+    expect(written.details.markup).toBe('<b>')
+    expect(written.details.future).toBeUndefined()
+    expect(written.details.long).toBeUndefined()
+  })
+
+  it('puts a save back, undoes it, and leaves the card\'s save files byte-identical to before', async () => {
+    const a = await cardWithSave()
+    const plan = await planShare(a.drive, a.vault, keyOnCard(a, 'gba', 'Zelda.srm'))
+    if (!plan.ok) throw new Error(plan.reason)
+    const zip = await writePrepared(a, plan.preview.planId)
+    const b = await card('Card B')
+    await put(b.games, 'gba/Zelda.gba', ROM)
+    await put(b.games, 'gba/Zelda.srm', Buffer.from('my own save'))
+    expect((await keepSaves(b.drive, b.vault)).status).toBe('kept')
+    const before = await snapshotOf(join(b.games, 'gba'))
+    const opened = await openSharedFile(b.drive, zip)
+    if (!opened.ok) throw new Error(opened.reason)
+    const added = await addSharedToCard(b.drive, b.vault, opened.view.openId, false)
+    if (!added.ok) throw new Error(added.reason)
+    const previewed = await planRestore(b.drive, b.vault, [{ key: added.key, versionId: added.versionId }])
+    expect(previewed!.items[0]!.files[0]!.action).toBe('replace')
+    const restored = await applyRestore(b.drive, b.vault, previewed!.planId)
+    const outcome = restored.parts[0]!.outcome
+    expect(outcome.status).toBe('done')
+    expect(await readFile(join(b.games, 'gba', 'Zelda.srm'))).toEqual(SAVE1)
+    const changeId = (outcome as { changeId: string }).changeId
+    expect((await undoChange(b.drive, changeId)).status).toBe('done')
+    expect(await snapshotOf(join(b.games, 'gba'))).toEqual(before)
+  })
 })

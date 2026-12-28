@@ -31,6 +31,8 @@ export interface SaveVersionInfo {
   id: string
   seen: string
   empty: boolean
+  /** True for a version that came from a shared file. Never chosen automatically. */
+  shared: boolean
   bytes: number
   files: number
 }
@@ -152,6 +154,7 @@ export function registerSaveHandlers(deps: SavesDeps): void {
       id: v.id,
       seen: v.seen,
       empty: v.empty,
+      shared: v.from === 'shared',
       bytes: v.files.reduce((sum, f) => sum + f.bytes, 0),
       files: v.files.length
     }))

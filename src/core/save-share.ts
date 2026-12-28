@@ -1,7 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
 import { join, posix } from 'node:path'
-import { nameProblem } from './archives'
 import { addImportedVersion, loadVersion, setSaveAbout, vaultIndexOf, type ImportTarget } from './save-vault'
 import { buildSavesView, newestGood, type SaveRow } from './saves-view'
 import { consoleInfo, consoleName } from './consoles'
@@ -9,10 +8,15 @@ import { saveRefusal } from './changes'
 import { listGamesIn } from './listing'
 import { checkDrive } from './safety'
 import { gamesPartitions } from './scan'
-import { keyOf, readSaves, splitSaveName, type SaveKind } from './save-list'
+import { keyOf, readSaves, readSfoTitle, splitSaveName, type SaveKind } from './save-list'
 import { buildZip, readZip, type ZipEntry } from './share-zip'
 import {
   csvLine,
+  KNOWN_DETAIL_KEYS,
+  KNOWN_NOTE_KEYS,
+  KNOWN_TOP_KEYS,
+  keepPlainExtras,
+  programProblem,
   NOTE_DATE,
   noteProblem,
   plainTextProblem,
@@ -34,6 +38,10 @@ import type { Drive } from './types'
  * here writes to the card. Putting a save on the card is done by the Saves tab's own preview and put-back, after the
  * save is kept in the computer's copies. Nothing here sends a path to the window: ids only.
  */
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
 
 const PLAN_LIMIT = 10
 const OPEN_LIMIT = 5
@@ -110,6 +118,7 @@ interface CardGame {
   folder: string
   fileName: string
   title: string
+  bytes: number
   sha256: string | null
 }
 
@@ -119,8 +128,8 @@ type GameFind =
   | { status: 'many' }
   | { status: 'unavailable' }
 
-/** The one game on the card with this console and title. A tie is settled by checksum when one is recorded. */
-async function findCardGame(drive: Drive, console: string, title: string, sha: string | null): Promise<GameFind> {
+/** The one game on the card with this console and title. A tie is settled by size, then by checksum, when one is recorded. */
+async function findCardGame(drive: Drive, console: string, title: string, sha: string | null, bytes: number | null = null): Promise<GameFind> {
   const want = normalizeTitle(title)
   const hits: CardGame[] = []
   for (const partition of gamesPartitions(drive)) {
@@ -136,6 +145,7 @@ async function findCardGame(drive: Drive, console: string, title: string, sha: s
         folder: game.consoleFolder,
         fileName: game.fileName,
         title: game.title,
+        bytes: game.bytes,
         sha256: null
       })
     }
@@ -143,19 +153,19 @@ async function findCardGame(drive: Drive, console: string, title: string, sha: s
   const checksumOf = async (game: CardGame) => sha256File(join(game.mount, ...game.id.split('/')), SAVE_MAX_FILE_BYTES)
   if (hits.length === 0) return { status: 'none' }
   let chosen = hits
-  if (hits.length > 1) {
-    if (sha === null) return { status: 'many' }
-    for (const game of hits) game.sha256 = await checksumOf(game)
-    chosen = hits.filter((g) => g.sha256 === sha)
-    if (chosen.length !== 1) return { status: 'many' }
+  if (hits.length > 1 && bytes !== null) chosen = hits.filter((g) => g.bytes === bytes)
+  if (chosen.length > 1 && sha !== null) {
+    for (const game of chosen) game.sha256 = await checksumOf(game)
+    chosen = chosen.filter((g) => g.sha256 === sha)
   }
+  if (chosen.length !== 1) return { status: 'many' }
   const game = chosen[0]!
+  // A different size is a different game file, so the checksum is not needed for that.
+  if (bytes !== null && game.bytes !== bytes) return { status: 'one', game, checksum: 'different' }
   if (game.sha256 === null) game.sha256 = await checksumOf(game)
-  let checksum: 'same' | 'different' | 'unknown' | 'not-recorded'
-  if (sha === null) checksum = 'not-recorded'
-  else if (game.sha256 === null) checksum = 'unknown'
-  else checksum = game.sha256 === sha ? 'same' : 'different'
-  return { status: 'one', game, checksum }
+  if (sha === null) return { status: 'one', game, checksum: 'not-recorded' }
+  if (game.sha256 === null) return { status: 'one', game, checksum: 'unknown' }
+  return { status: 'one', game, checksum: game.sha256 === sha ? 'same' : 'different' }
 }
 
 /* ---------- Sharing one of the person's saves ---------- */
@@ -231,17 +241,12 @@ export async function planShare(drive: Drive, vault: string, key: string): Promi
 
 /** Checks the text the file will hold, then keeps the exact bytes for the save step. Null when it can't be written. */
 function finishPreview(json: string, files: { rel: string; data: Buffer }[], title: string, warnings: string[]): ShareResult<{ preview: SharePreview }> {
-  const parsed = parseShareDoc(json)
-  if (!parsed.ok) return { ok: false, reason: `This can't be shared: ${parsed.reason}` }
-  for (const file of files) {
-    const problem = nameProblem(file.rel)
-    if (problem !== null) return { ok: false, reason: 'A file name in this save is not allowed, so it was not shared.' }
-  }
   const entries: ZipEntry[] = [{ name: SHARE_JSON, data: Buffer.from(json, 'utf8') }, ...files.map((f) => ({ name: SAVE_PREFIX + f.rel, data: f.data }))]
-  const total = entries.reduce((sum, e) => sum + e.data.length, 0)
-  if (total > SHARE_LIMITS.unpackedBytes || entries.length > SHARE_LIMITS.entries) return { ok: false, reason: 'This save is too big to share as one file.' }
-  const planId = newId()
   const bytes = buildZip(entries)
+  // The file is only written if the same reader and rules that open a shared file accept it.
+  const check = checkSharedBytes(bytes)
+  if (!check.ok) return { ok: false, reason: `This can't be shared: ${check.reason}` }
+  const planId = newId()
   plans.set(planId, { bytes, title, createdMs: Date.now() })
   sweep(plans, PLAN_LIMIT)
   return {
@@ -271,6 +276,8 @@ export interface OpenView {
   kind: string
   made: string
   details: Record<string, unknown>
+  /** How many details this version doesn't know. They are not shown as known. */
+  unknownDetails: number
   notes: ShareNote[]
   files: number
   bytes: number
@@ -293,13 +300,12 @@ function cardCheckFrom(find: GameFind): CardCheck {
   return { state: 'present', checksum: find.checksum, message: messages[find.checksum] }
 }
 
-/** Opens a shared file: checks it all, then holds it for the preview. Only reads. The file on disk is never changed. */
-export async function openSharedFile(drive: Drive | null, path: string): Promise<ShareResult<{ view: OpenView }>> {
-  const info = await stat(path).catch(() => null)
-  if (!info || !info.isFile()) return { ok: false, reason: "This file couldn't be read." }
-  if (info.size > SHARE_LIMITS.zipBytes) return { ok: false, reason: 'This file is too big to be a shared save, so it was refused.' }
-  const zip = await readFile(path).catch(() => null)
-  if (zip === null) return { ok: false, reason: "This file couldn't be read." }
+/**
+ * Checks a whole shared file: its size, its zip, its details, its save files against the list and their checksums,
+ * the names, and the program rules. Only reads. Used when a file is opened and before a file is written.
+ */
+export function checkSharedBytes(zip: Buffer): ShareResult<{ doc: ShareDoc; files: { rel: string; data: Buffer }[] }> {
+  if (zip.length > SHARE_LIMITS.zipBytes) return { ok: false, reason: 'This file is too big to be a shared save, so it was refused.' }
   const read = readZip(zip, SHARE_ZIP_LIMITS)
   if (!read.ok) return { ok: false, reason: `${read.reason} Nothing was added.` }
   const jsonEntry = read.entries.find((e) => e.name === SHARE_JSON)
@@ -320,8 +326,27 @@ export async function openSharedFile(drive: Drive | null, path: string): Promise
     if (entry.data.length !== want.bytes || sha !== want.sha256) {
       return { ok: false, reason: 'A file in this save does not match its checksum. The whole file was refused, and nothing was added.' }
     }
+    const program = programProblem(want.rel, entry.data)
+    if (program !== null) return { ok: false, reason: `${program} Nothing was added.` }
     files.push({ rel: want.rel, data: entry.data })
   }
+  if (doc.save.kind === 'psp-save') {
+    const sfo = files.find((f) => f.rel.toLowerCase().endsWith('/param.sfo') && f.rel.split('/').length === 2)
+    if (!sfo || readSfoTitle(sfo.data) === null) return { ok: false, reason: "This PSP save has no PARAM.SFO that this app can read, so it was refused. Nothing was added." }
+  }
+  return { ok: true, doc, files }
+}
+
+/** Opens a shared file: checks it all, then holds it for the preview. Only reads. The file on disk is never changed. */
+export async function openSharedFile(drive: Drive | null, path: string): Promise<ShareResult<{ view: OpenView }>> {
+  const info = await stat(path).catch(() => null)
+  if (!info || !info.isFile()) return { ok: false, reason: "This file couldn't be read." }
+  if (info.size > SHARE_LIMITS.zipBytes) return { ok: false, reason: 'This file is too big to be a shared save, so it was refused.' }
+  const zip = await readFile(path).catch(() => null)
+  if (zip === null) return { ok: false, reason: "This file couldn't be read." }
+  const checked = checkSharedBytes(zip)
+  if (!checked.ok) return checked
+  const { doc, files } = checked
 
   const warnings: string[] = [
     'The app cannot prove who wrote a note. Notes are typed by people and are shown as they were typed.'
@@ -329,12 +354,13 @@ export async function openSharedFile(drive: Drive | null, path: string): Promise
   if (doc.save.kind === 'save-state') warnings.push('A save state often needs the same emulator and the same version of the game.')
   if (doc.format > SHARE_FORMAT) warnings.push('This file was made by a newer version of this app. Details this version does not know are kept.')
   const card: CardCheck = drive
-    ? cardCheckFrom(await findCardGame(drive, doc.console, doc.game.title, doc.game.sha256))
+    ? cardCheckFrom(await findCardGame(drive, doc.console, doc.game.title, doc.game.sha256, doc.game.bytes))
     : { state: 'unavailable', message: 'No card is chosen, so it is not known whether this game is on it.' }
 
   const openId = newId()
   opened.set(openId, { doc, files, createdMs: Date.now() })
   sweep(opened, OPEN_LIMIT)
+  const unknownDetails = Object.keys(doc.details).filter((k) => !(KNOWN_DETAIL_KEYS as readonly string[]).includes(k)).length
   return {
     ok: true,
     view: {
@@ -344,6 +370,7 @@ export async function openSharedFile(drive: Drive | null, path: string): Promise
       kind: doc.save.kind,
       made: doc.made,
       details: doc.details,
+      unknownDetails,
       notes: doc.notes,
       files: files.length,
       bytes: files.reduce((sum, f) => sum + f.data.length, 0),
@@ -364,7 +391,14 @@ export function planNote(openId: string, nick: string, text: string, date: strin
   const note = { nick: nick.trim(), date, text }
   const problem = noteProblem(note)
   if (problem) return { ok: false, reason: `Your note ${problem}.` }
-  const next = { ...held.doc.raw, notes: [...(Array.isArray(held.doc.raw.notes) ? held.doc.raw.notes : []), note] }
+  const raw = held.doc.raw
+  const oldNotes = Array.isArray(raw.notes) ? raw.notes : []
+  // Unknown keys are kept only when they are plain short text, numbers or true/false. Anything else is dropped.
+  const next = {
+    ...keepPlainExtras(raw, KNOWN_TOP_KEYS),
+    details: isRecord(raw.details) ? keepPlainExtras(raw.details, KNOWN_DETAIL_KEYS) : {},
+    notes: [...oldNotes.map((n) => (isRecord(n) ? keepPlainExtras(n, KNOWN_NOTE_KEYS) : n)), note]
+  }
   const json = JSON.stringify(next, null, 2)
   return finishPreview(json, held.files, held.doc.game.title, [
     'The app cannot prove who wrote a note. Your name is shown as you typed it.'
@@ -385,7 +419,7 @@ export async function addSharedToCard(drive: Drive, vault: string, openId: strin
   if (!held) return { ok: false, reason: 'This file was closed. Open it again to add it.' }
   const { doc } = held
   if (!checkDrive(drive).ok) return { ok: false, reason: "The card isn't ready, so nothing was added." }
-  const find = await findCardGame(drive, doc.console, doc.game.title, doc.game.sha256)
+  const find = await findCardGame(drive, doc.console, doc.game.title, doc.game.sha256, doc.game.bytes)
   if (find.status === 'unavailable') return { ok: false, reason: "The card couldn't be read, so nothing was added." }
   if (find.status === 'none') return { ok: false, reason: "This game isn't on the card, so the save wasn't added." }
   if (find.status === 'many') return { ok: false, reason: 'More than one game on this card has this name, so the save wasn’t added.' }

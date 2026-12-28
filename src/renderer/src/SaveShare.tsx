@@ -313,7 +313,8 @@ function OpenedPanel({ share, panel }: { share: ShareState; panel: Extract<Panel
   const { view } = panel
   const set = (patch: Partial<Extract<Panel, { kind: 'opened' }>>) => share.setPanel((current) => (current?.kind === 'opened' ? { ...current, ...patch } : current))
   const canPut = view.card.state === 'present'
-  const detailRows = Object.entries(view.details)
+  // Only the details this version knows are shown. Others are counted, never shown as if they were known.
+  const detailRows = Object.entries(view.details).filter(([key]) => key in DETAIL_WORDS)
   return (
     <div className="share-panel">
       <h4>{view.title}</h4>
@@ -327,11 +328,16 @@ function OpenedPanel({ share, panel }: { share: ShareState; panel: Extract<Panel
         <dl className="share-details">
           {detailRows.map(([key, value]) => (
             <div key={key}>
-              <dt>{DETAIL_WORDS[key] ?? key}</dt>
+              <dt>{DETAIL_WORDS[key]}</dt>
               <dd>{Array.isArray(value) ? value.map(String).join(', ') : String(value)}</dd>
             </div>
           ))}
         </dl>
+      )}
+      {view.unknownDetails > 0 && (
+        <p className="muted">
+          There {view.unknownDetails === 1 ? 'is one other detail' : `are ${view.unknownDetails} other details`} this version of the app doesn't know. They are kept in the file and not shown.
+        </p>
       )}
       <h5>Notes</h5>
       {view.notes.length === 0 ? (

@@ -1,5 +1,6 @@
 import { isSaveFileName } from './saves'
 import { nameProblem } from './archives'
+import { groupOf, splitSaveName, type SaveKind } from './save-list'
 
 /*
  * The shared save file's format, and the rules for everything in it that came from a person. Pure: no disk, no
@@ -13,6 +14,47 @@ import { nameProblem } from './archives'
 export const SHARE_FORMAT = 1
 export const SHARE_JSON = 'share.json'
 export const SAVE_PREFIX = 'save/'
+
+/** The kinds of save the app works out from file names. A shared file may only say one of these. */
+export const KNOWN_KINDS: ReadonlySet<string> = new Set<SaveKind>(['in-game', 'save-state', 'memory-card', 'psp-save', 'other'])
+/** The only shape toISOString writes: 2026-01-02T03:04:05.678Z. */
+const MADE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/
+
+/** Top-level and detail keys this version knows. Anything else is kept, but never shown as if it were known. */
+export const KNOWN_TOP_KEYS = ['format', 'kind', 'made', 'console', 'game', 'save', 'details', 'notes'] as const
+export const KNOWN_DETAIL_KEYS = ['date', 'emulator', 'timePlayed', 'progress', 'tags'] as const
+export const KNOWN_NOTE_KEYS = ['nick', 'date', 'text'] as const
+
+/** Programs are never saves. Refused by name, and by their first bytes whatever they are called. */
+const PROGRAM_NAME = /\.(pbp|prx|elf|sh|exe|bat|cmd|com|js|py|dll|so|bin)$/i
+
+/** A reason when a save file looks like a program, otherwise null. DATA.BIN in a PSP save is fine: it has no program header. */
+export function programProblem(rel: string, data: Buffer): string | null {
+  const head = data.subarray(0, 4).toString('latin1')
+  const startsLikeProgram = head.startsWith('\x7fELF') || head.startsWith('MZ') || head.startsWith('#!') || head.startsWith('\0PBP')
+  if (PROGRAM_NAME.test(rel) && !(rel.toLowerCase().endsWith('.bin') && !startsLikeProgram)) return 'A file in this save looks like a program, so it was refused.'
+  if (startsLikeProgram) return 'A file in this save looks like a program, so it was refused.'
+  return null
+}
+
+/** Keeps only the extra keys that are short plain text, finite numbers or booleans, at most 20. The rest are dropped. */
+export function keepPlainExtras(value: Record<string, unknown>, known: readonly string[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  let kept = 0
+  for (const [key, v] of Object.entries(value)) {
+    if (known.includes(key)) {
+      out[key] = v
+      continue
+    }
+    if (kept >= 20) continue
+    const plainText = typeof v === 'string' && Array.from(v).length <= 200 && plainTextProblem(v, false) === null
+    if (plainText || (typeof v === 'number' && Number.isFinite(v)) || typeof v === 'boolean') {
+      out[key] = v
+      kept++
+    }
+  }
+  return out
+}
 
 export const SHARE_LIMITS = {
   zipBytes: 16 * 1024 * 1024,
@@ -119,7 +161,7 @@ export function parseShareDoc(text: string): { ok: true; doc: ShareDoc } | { ok:
   const { format, kind, made, console: consoleName, game, save, details, notes } = raw
   if (typeof format !== 'number' || !Number.isSafeInteger(format) || format < 1) return { ok: false, reason: 'This file has no valid format number.' }
   if (kind !== 'save-share') return { ok: false, reason: 'This is not a shared save.' }
-  if (typeof made !== 'string' || Number.isNaN(Date.parse(made))) return { ok: false, reason: 'The date this file was made is not valid.' }
+  if (typeof made !== 'string' || !MADE.test(made) || Number.isNaN(Date.parse(made))) return { ok: false, reason: 'The date this file was made is not valid.' }
   if (typeof consoleName !== 'string' || consoleName.length === 0 || chars(consoleName) > SHARE_LIMITS.title) {
     return { ok: false, reason: "The console isn't named in this file." }
   }
@@ -134,6 +176,7 @@ export function parseShareDoc(text: string): { ok: true; doc: ShareDoc } | { ok:
   if (gameSha !== null && (typeof gameSha !== 'string' || !SHA256.test(gameSha))) return { ok: false, reason: "The game's checksum is not valid." }
 
   if (!isRecord(save) || typeof save.kind !== 'string' || !Array.isArray(save.files)) return { ok: false, reason: 'The save in this file is not described.' }
+  if (!KNOWN_KINDS.has(save.kind)) return { ok: false, reason: 'This kind of save is not one this app knows.' }
   if (save.files.length === 0 || save.files.length > SHARE_LIMITS.saveFiles) return { ok: false, reason: 'The save in this file has no files, or too many.' }
   const files: ShareFile[] = []
   for (const f of save.files) {
@@ -148,12 +191,20 @@ export function parseShareDoc(text: string): { ok: true; doc: ShareDoc } | { ok:
   if (!psp) {
     const stem = typeof save.stem === 'string' ? save.stem : null
     if (stem === null || stem.length === 0 || stem.includes('/') || nameProblem(stem) !== null) return { ok: false, reason: 'The save name in this file is not allowed.' }
+    // The app works out each file's save from its name. Every file must give this save's stem, this kind, and one group.
+    const group = groupOf('x', [files[0]!.rel])
     for (const f of files) {
-      if (f.rel.includes('/') || !f.rel.startsWith(stem) || !isSaveFileName(f.rel)) return { ok: false, reason: 'A file name in this save does not match its game.' }
+      if (f.rel.includes('/') || !isSaveFileName(f.rel)) return { ok: false, reason: 'A file name in this save is not a save.' }
+      if (splitSaveName(f.rel).stem !== stem) return { ok: false, reason: 'A file name in this save does not match its game.' }
+      if (groupOf('x', [f.rel]).group !== group.group) return { ok: false, reason: 'The files in this save belong to more than one save.' }
     }
+    if (group.kind !== save.kind) return { ok: false, reason: 'The kind of this save does not match its files.' }
   } else {
     if (typeof save.folder !== 'string' || save.folder.includes('/') || nameProblem(save.folder) !== null) return { ok: false, reason: 'The PSP save folder name is not allowed.' }
-    for (const f of files) if (!f.rel.startsWith(save.folder + '/')) return { ok: false, reason: 'A file in this PSP save is outside its folder.' }
+    for (const f of files) {
+      if (!f.rel.startsWith(save.folder + '/')) return { ok: false, reason: 'A file in this PSP save is outside its folder.' }
+      if (f.rel.split('/').length > 3) return { ok: false, reason: 'A file in this PSP save is in a folder deeper than PSP saves use.' }
+    }
   }
 
   const detailsRaw = details === undefined ? {} : details
