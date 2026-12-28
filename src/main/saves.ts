@@ -8,6 +8,8 @@ import { cardName } from './card-name'
 import { buildSavesView, type SavesView } from '../core/saves-view'
 import { keepSaves, setDismissed, vaultIndexOf, type KeepOutcome, type VersionRef } from '../core/save-vault'
 import { applyRestore, planRestore, type RestoreOutcome, type RestorePreview, type RestoreTarget } from '../core/save-restore'
+import { applyBackupRestore, planBackupRestore, type BackupRestoreOutcome, type BackupRestorePreview, type PartitionAssignment } from '../core/backup-restore'
+import { listBackups } from '../core/backup'
 import { applyRetention, KEEP_CHOICES, planRetention, setVersionKept, type KeepChoice, type RetentionOutcome, type RetentionPreview } from '../core/save-prune'
 import type { LedgerItem } from '../core/ledger'
 import { registerShareHandlers } from './save-share'
@@ -71,6 +73,11 @@ async function writeSavesSettings(settings: SavesSettings): Promise<void> {
   const temp = `${path}.${process.pid}.tmp`
   await writeFile(temp, JSON.stringify(settings, null, 2), 'utf8')
   await rename(temp, path)
+}
+
+function isAssignment(value: unknown): value is PartitionAssignment {
+  const v = value as PartitionAssignment
+  return typeof value === 'object' && value !== null && Number.isSafeInteger(v.from) && v.from >= 0 && v.from < 50 && Number.isSafeInteger(v.to) && v.to >= 0 && v.to < 50
 }
 
 function isKey(value: unknown): value is string {
@@ -193,6 +200,41 @@ export function registerSaveHandlers(deps: SavesDeps): void {
     })
   })
 
+  // Saves from one listed backup. The window sends the backup's listed name and save keys only; never a path.
+  ipcMain.handle(
+    'backuprestore:plan',
+    async (_event, id: unknown, name: unknown, assign: unknown = []): Promise<BackupRestorePreview | null> => {
+      if (typeof name !== 'string' || /[\\/\0]/.test(name) || name.length === 0) throw new Error('Not a listed backup')
+      if (!Array.isArray(assign) || assign.length > 50 || !assign.every(isAssignment)) throw new Error('Invalid choice')
+      const drive = await deps.findDrive(id)
+      const vault = drive && deps.vaultFor(drive)
+      if (!drive || !vault) return null
+      if (!(await listBackups(vault)).some((b) => b.name === name)) throw new Error('Not a listed backup')
+      return planBackupRestore(drive, vault, name, assign as PartitionAssignment[])
+    }
+  )
+
+  ipcMain.handle(
+    'backuprestore:apply',
+    async (event, id: unknown, planId: unknown, chosen: unknown): Promise<BackupRestoreOutcome | { status: 'busy' } | null> => {
+      if (typeof planId !== 'string' || !PLAN_ID.test(planId)) throw new Error('Invalid preview')
+      if (!Array.isArray(chosen) || chosen.length > MAX_TARGETS || !chosen.every(isKey)) throw new Error('Invalid saves')
+      const progress = progressSender(event.sender, 'saves:progress')
+      return locked(deps, async () => {
+        try {
+          const drive = await deps.findDrive(id)
+          const vault = drive && deps.vaultFor(drive)
+          if (!drive || !vault) return null
+          const restore = await applyBackupRestore(drive, vault, planId, chosen as string[], progress.send)
+          await recordRestore(drive, vault, restore, 'Put back saves from a backup')
+          return restore
+        } finally {
+          progress.flush()
+        }
+      })
+    }
+  )
+
   // "Keep" marks one version: it is then never removed. Writes the vault's index only; the card is not touched.
   ipcMain.handle('saves:keep-version', async (_event, id: unknown, key: unknown, versionId: unknown, keep: unknown): Promise<boolean | { status: 'busy' } | null> => {
     if (!isKey(key) || typeof versionId !== 'string' || !VERSION_ID.test(versionId) || typeof keep !== 'boolean') throw new Error('Invalid version')
@@ -235,10 +277,10 @@ export function registerSaveHandlers(deps: SavesDeps): void {
 }
 
 /** Every put-back is written to the repair ledger, as the other changes are. Names are card-relative, never computer paths. */
-async function recordRestore(drive: Drive, vault: string, restore: RestoreOutcome): Promise<void> {
+async function recordRestore(drive: Drive, vault: string, restore: RestoreOutcome, what = "Put back saves from the computer's copies"): Promise<void> {
   if (restore.parts.length === 0) return
   const results = restore.parts.map((p) => (p.outcome.status === 'done' ? 'done' : p.outcome.status === 'interrupted' ? 'partly' : 'failed'))
   const result = results.every((r) => r === 'done') ? 'done' : results.every((r) => r === 'failed') ? 'failed' : 'partly'
   const items: LedgerItem[] = restore.titles.slice(0, 200).map((title) => ({ name: cardName(title) }))
-  await recordEntry(drive, vault, 'saves', "Put back saves from the computer's copies", result, items)
+  await recordEntry(drive, vault, 'saves', what, result, items)
 }
