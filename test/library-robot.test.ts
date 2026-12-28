@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildZip, readZip } from '../src/core/share-zip'
-import { CONSOLES, parseForm, attachmentUrl, saveIdentity, verdict, REASONS, LATER_TEXT, PUBLISHED_TEXT, STOPPED_TEXT, THANKS_TEXT } from '../library/robot/src/check'
-import { finish, prepare, reply, virusTotal, type QueueIssue, type Reply } from '../library/robot/src/main'
+import { CONSOLES, parseForm, attachmentUrl, saveIdentity, verdict, REASONS, PUBLISHED_TEXT, STOPPED_TEXT, THANKS_TEXT } from '../library/robot/src/check'
+import { finish, prepare, reply, virusTotal, writeStatus, type QueueIssue, type Reply } from '../library/robot/src/main'
 import { buildRobot } from '../library/robot/build.mjs'
 
 /*
@@ -78,6 +78,9 @@ function issueBody(n: number, o: { console?: string; malware?: boolean; names?: 
   ].join('\n')
 }
 
+/** The status sentence for a save that is first in the queue and waiting. */
+const WAITING_1 = 'Somebody already sent this. It is number 1 in the queue.'
+
 const CLEAN = { malicious: 0, suspicious: 0, harmless: 50, undetected: 20, timeout: 0 }
 const FLAGGED = { malicious: 1, suspicious: 0, harmless: 40, undetected: 20, timeout: 0 }
 
@@ -121,7 +124,7 @@ function fakeNet(o: NetOpts): typeof fetch {
 
 function newRoot(config: Record<string, unknown> = {}): string {
   const root = mkdtempSync(join(tmpdir(), 'library-robot-'))
-  for (const f of ['index.json', 'removed.json', 'state/limits.json', 'state/queue.json']) {
+  for (const f of ['index.json', 'removed.json', 'status.json', 'state/limits.json', 'state/queue.json']) {
     mkdirSync(join(root, f, '..'), { recursive: true })
     writeFileSync(join(root, f), readFileSync(join(LIB, f)))
   }
@@ -172,6 +175,7 @@ function snapshot(root: string) {
     queue: readFileSync(join(root, 'state/queue.json'), 'utf8'),
     limits: readFileSync(join(root, 'state/limits.json'), 'utf8'),
     index: readFileSync(join(root, 'index.json'), 'utf8'),
+    status: readFileSync(join(root, 'status.json'), 'utf8'),
     files: readdirSync(join(root, 'files'))
   }
 }
@@ -179,6 +183,7 @@ function restore(root: string, s: ReturnType<typeof snapshot>) {
   writeFileSync(join(root, 'state/queue.json'), s.queue)
   writeFileSync(join(root, 'state/limits.json'), s.limits)
   writeFileSync(join(root, 'index.json'), s.index)
+  writeFileSync(join(root, 'status.json'), s.status)
   for (const f of readdirSync(join(root, 'files'))) if (!s.files.includes(f)) rmSync(join(root, 'files', f))
 }
 
@@ -296,7 +301,7 @@ describe('library robot: the same save is listed once', () => {
     const again = await run(root, [issue(2, 'other')], {
       net: { zips: new Map([[2, share({ rel: 'other-name.sav', notes: [{ nick: 'b', date: '2026-02-03', text: 'two, different' }] })]]) }
     })
-    expect(again.replies[0]!.kind).toBe('already')
+    expect(again.replies[0]!.kind).toBe('held')
     expect(indexOf(root).items).toHaveLength(1)
     expect(again.posted[0]!.body).toBe(THANKS_TEXT + '\n')
   })
@@ -308,7 +313,7 @@ describe('library robot: the same save is listed once', () => {
     const id = saveIdentity('gba', [{ sha256: sha(data) }])
     writeFileSync(join(root, 'removed.json'), JSON.stringify({ format: 1, removed: [{ id: id.slice(0, 16), save: id, sha256: sha(zip) }] }))
     const r = await run(root, [issue(1)], { net: { zips: new Map([[1, share({ notes: [{ nick: 'z', date: '2026-05-05', text: 'new note' }] })]]) } })
-    expect(r.replies[0]!.kind).toBe('refused')
+    expect(r.replies[0]).toMatchObject({ kind: 'held', close: true, label: false })
     expect(readFileSync(join(root, 'robot-out/1/reply.md'), 'utf8')).toBe(REASONS.removed + '\n')
     expect(indexOf(root).items).toHaveLength(0)
   })
@@ -440,7 +445,7 @@ describe('library robot: VirusTotal and the queue', () => {
     const root = newRoot()
     const r = await run(root, [issue(1)], { net: { zips: new Map([[1, share()]]), lookup: 'down' } })
     expect(r.replies[0]).toMatchObject({ kind: 'later', close: false, label: true })
-    expect(r.posted[0]!.body).toBe(LATER_TEXT + '\n')
+    expect(r.posted[0]!.body).toBe(WAITING_1 + '\n')
     expect(indexOf(root).items).toHaveLength(0)
   })
 
@@ -453,7 +458,7 @@ describe('library robot: VirusTotal and the queue', () => {
       const r = await run(root, issues, { net })
       for (const p of r.posted) comments.push({ kind: r.replies.find((x) => x.number === p.number)!.kind, body: p.body })
     }
-    expect(comments.map((c) => c.body)).toEqual([LATER_TEXT + '\n', STOPPED_TEXT + '\n'])
+    expect(comments.map((c) => c.body)).toEqual([WAITING_1 + '\n', STOPPED_TEXT + '\n'])
     const queue = read(root, 'state/queue.json') as Record<string, { tries: number; stop: boolean }>
     expect(queue['1']).toMatchObject({ tries: 5, stop: true })
   })
@@ -588,5 +593,73 @@ describe('library robot: the size list and the format', () => {
   it('the format document names every key the index and the removal list use', () => {
     const doc = readFileSync(join(LIB, 'docs/library-format.md'), 'utf8')
     for (const key of ['"format"', 'sha256', 'save', 'removed', 'progress', 'emulator', 'bytes']) expect(doc).toContain(key)
+  })
+})
+
+describe('library robot: one status per save, one queue place', () => {
+  it('a second issue with the same save while the first waits is answered with its status and closed', async () => {
+    const root = newRoot()
+    const zips = new Map([[1, share()], [2, share({ rel: 'other.sav', notes: [{ nick: 'b', date: '2026-02-02', text: 'again' }] })]])
+    const r = await run(root, [issue(1, 'a'), issue(2, 'b')], { net: { zips, lookup: 'down' } })
+    expect(r.replies.map((x) => [x.number, x.kind, x.close])).toEqual([[1, 'later', false], [2, 'held', true]])
+    expect(r.posted.map((p) => p.body)).toEqual([WAITING_1 + '\n', WAITING_1 + '\n'])
+    const status = read(root, 'status.json') as { entries: { status: string; issue: number }[] }
+    expect(status.entries).toEqual([expect.objectContaining({ status: 'waiting', issue: 1 })])
+  })
+
+  it('the second issue gets the denial reason of the first, and is closed', async () => {
+    const root = newRoot()
+    const zips = new Map([[1, share()], [2, share()]])
+    const r = await run(root, [issue(1, 'a'), issue(2, 'b')], { net: { zips, lookup: { stats: FLAGGED } } })
+    expect(r.replies.map((x) => [x.kind, x.close])).toEqual([['refused', true], ['held', true]])
+    expect(r.posted[1]!.body).toBe(REASONS.flagged + '\n')
+  })
+
+  it('a denial that was not about the file never blocks that file: the same save is accepted later', async () => {
+    const root = newRoot({ sharesPerDay: 0 })
+    const net = { zips: new Map([[1, share()], [2, share()]]) }
+    const first = await run(root, [issue(1)], { net })
+    expect(first.replies[0]).toMatchObject({ kind: 'refused', close: true })
+    const status1 = read(root, 'status.json') as { entries: Record<string, unknown>[] }
+    expect(status1.entries).toEqual([expect.objectContaining({ status: 'denied', reason: 'limit-total', resend: true })])
+    writeFileSync(join(root, 'config.json'), JSON.stringify({ ...(read(root, 'config.json') as object), sharesPerDay: 50 }))
+    const second = await run(root, [issue(2, 'b')], { net })
+    expect(second.replies[0]).toMatchObject({ number: 2, kind: 'published' })
+    expect(indexOf(root).items).toHaveLength(1)
+  })
+
+  it('a denial about the file blocks it: the same save is answered with the reason, not sent again', async () => {
+    const root = newRoot()
+    await run(root, [issue(1)], { net: { zips: new Map([[1, share()]]), lookup: { stats: FLAGGED } } })
+    const status = read(root, 'status.json') as { entries: Record<string, unknown>[] }
+    expect(status.entries).toEqual([expect.objectContaining({ status: 'denied', reason: 'flagged', resend: false })])
+    const again = await run(root, [issue(2, 'b')], { net: { zips: new Map([[2, share()]]) } })
+    expect(again.replies[0]).toMatchObject({ kind: 'held', close: true })
+    expect(again.posted[0]!.body).toBe(REASONS.flagged + '\n')
+  })
+
+  it('an accepted save answers the next issue with the thank-you sentence, and the status file says accepted', async () => {
+    const root = newRoot()
+    await run(root, [issue(1)], { net: { zips: new Map([[1, share()]]) } })
+    const status = read(root, 'status.json') as { entries: Record<string, unknown>[] }
+    expect(status.entries).toEqual([expect.objectContaining({ status: 'accepted', day: DAY, item: indexOf(root).items[0]!.sha256.slice(0, 16) })])
+  })
+
+  it('a failed push leaves the committed status file exactly as it was', async () => {
+    const root = newRoot()
+    const before = readFileSync(join(root, 'status.json'), 'utf8')
+    await run(root, [issue(1)], { net: { zips: new Map([[1, share()]]) }, push: 'fail' })
+    expect(readFileSync(join(root, 'status.json'), 'utf8')).toBe(before)
+  })
+
+  it('status.json is rebuilt from index, removed and the queue alone: deleting it and rebuilding gives the same bytes', async () => {
+    const root = newRoot()
+    const zips = new Map([[1, share({ data: save(8192, 1) })], [2, share({ data: save(512, 2) })], [3, share({ data: save(256, 3) })]])
+    await run(root, [issue(1, 'a'), issue(2, 'b'), issue(3, 'c')], { net: { zips } })
+    const live = readFileSync(join(root, 'status.json'), 'utf8')
+    rmSync(join(root, 'status.json'))
+    writeStatus(root)
+    expect(readFileSync(join(root, 'status.json'), 'utf8')).toBe(live)
+    expect((read(root, 'status.json') as { entries: unknown[] }).entries).toHaveLength(3)
   })
 })

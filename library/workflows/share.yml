@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: false
 
 # Nothing is granted by default. The job asks for the two things it needs, and why:
-# contents: write  - commit the new file, index.json, the counts and the queue state, then push them.
+# contents: write  - commit the new file, index.json, status.json, the counts and the queue state, then push them.
 # issues: write   - post the fixed replies, add the check-later label and close finished issues.
 permissions: {}
 
@@ -74,7 +74,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          git add index.json files state
+          git add index.json files state status.json status
           if git diff --cached --quiet; then
             echo "Nothing to save."
             exit 0

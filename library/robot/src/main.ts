@@ -3,9 +3,12 @@ import { join } from 'node:path'
 import {
   attachmentUrl, consoleByName, downloadAttachment, emptyLedger, finishPublish, formTextProblem, freshLedger,
   gateProblem, itemFor, LATER_TEXT, libraryProblem, parseForm, personProblem, PUBLISHED_TEXT, readShare, rebuildZip,
-  REASONS, saveIdentity, saveProblem, sha256, STOPPED_TEXT, THANKS_TEXT, verdict, type Code, type Config, type Item,
+  REASONS, saveIdentity, saveProblem, sha256, STOPPED_TEXT, verdict, type Code, type Config, type Item,
   type Ledger, type Stats
 } from './check'
+import {
+  admit, buildStatus, holders, move, positions, sentence, serializeStatus, start, type Kind, type Rec, type Status, type StatusFile
+} from './status'
 
 /*
  * The robot works through every open library-share issue, oldest first, in four steps. Run from the library's root.
@@ -14,6 +17,8 @@ import {
  *   finish   publishes, writes the index and the counts, and writes the replies to post. No key.
  *   reply    posts the replies and labels or closes the issues. Runs only after the push worked.
  * Everything is kept per issue in robot-out/<number>/, so one bad issue never stops the others.
+ * status.json is written last, from index.json, removed.json and the records in state/queue.json. It is never the
+ * only copy of anything, so a failed run leaves the last committed status in place.
  */
 
 const OUT = 'robot-out'
@@ -26,10 +31,12 @@ export interface QueueIssue {
   body: string
   login: string
 }
-export type Outcome = 'continue' | 'published' | 'already' | 'refused' | 'later' | 'stopped'
+export type Outcome = 'continue' | 'published' | 'held' | 'refused' | 'later' | 'stopped'
 export interface Result {
   outcome: Outcome
   code?: Code
+  /** For "held": the save the issue was answered about. */
+  save?: string
 }
 interface QueueEntry {
   tries: number
@@ -39,6 +46,8 @@ interface QueueEntry {
   stop: boolean
   /** Not tried again before this time (ISO). Each wait is longer, so a full daily limit has time to clear. */
   after?: string
+  /** This issue's place for its save, once the save is known. */
+  record?: Rec
 }
 type Queue = Record<string, QueueEntry>
 
@@ -55,6 +64,38 @@ function freshEntry(): QueueEntry {
   return { tries: 0, personCounted: false, libCounted: false, lastReply: '', stop: false }
 }
 
+/** Moves a record to a new status. A record already there stays as it is. A refused move is a bug: it throws. */
+function settle(rec: Rec, to: Status, day: string, reason?: Code, item?: string): Rec {
+  if (rec.status === to) return rec
+  const step = move(rec, to, { day, reason, item })
+  if (!step.ok) throw new Error(step.why)
+  return step.rec
+}
+
+/** A new open place for this issue, or the same place again when the issue retries it. */
+function openPlace(prev: Rec | undefined, save: string, issue: number, day: string): Rec {
+  if (prev && prev.save === save && prev.issue === issue) {
+    if (prev.status === 'checking') return prev
+    if (prev.status === 'waiting' || prev.status === 'needs-person') return settle(prev, 'checking', day)
+  }
+  const step = start(save, 'save' as Kind, issue, day)
+  if (!step.ok) throw new Error(step.why)
+  return step.rec
+}
+
+/** The record after an issue's final result. Held issues keep no place of their own. */
+function recordFor(rec: Rec | undefined, result: Result, day: string, item?: string): Rec | undefined {
+  if (!rec) return undefined
+  switch (result.outcome) {
+    case 'published': return settle(rec, 'accepted', day, undefined, item)
+    case 'held': return undefined
+    case 'refused': return settle(rec, 'denied', day, result.code ?? 'form')
+    case 'later': return settle(rec, 'waiting', day)
+    case 'stopped': return settle(rec, 'needs-person', day)
+    default: return rec
+  }
+}
+
 async function accountCreated(login: string, fetchFn: typeof fetch): Promise<Date | null> {
   if (!LOGIN.test(login)) return null
   const res = await fetchFn(`https://api.github.com/users/${login}`, { headers: { accept: 'application/vnd.github+json' } })
@@ -69,7 +110,7 @@ interface Ctx {
   now: Date
   ledger: Ledger
   index: { format: number; items: Item[] }
-  removed: { removed: { save: string }[] }
+  statuses: Map<string, Rec>
   fetchFn: typeof fetch
 }
 
@@ -101,13 +142,19 @@ async function prepareOne(ctx: Ctx, issue: QueueIssue, entry: QueueEntry, dir: s
   if (!share.ok) return { outcome: 'refused', code: share.code }
   const info = consoleByName(share.share.doc.console)
   if (!info || info.name.toLowerCase() !== form.console.toLowerCase()) return { outcome: 'refused', code: info ? 'form' : 'console' }
-  const problem = saveProblem(share.share, info)
-  if (problem) return { outcome: 'refused', code: problem }
 
   // The save's identity decides duplicates and removals, so a new note or file name does not get it listed again.
+  // Whoever holds the save answers first: a second issue gets that status instead, and is closed.
   const identity = saveIdentity(info.folder, share.share.doc.save.files)
-  if (ctx.removed.removed.some((r) => r.save === identity)) return { outcome: 'refused', code: 'removed' }
-  if (ctx.index.items.some((i) => i.save === identity)) return { outcome: 'already' }
+  const day = dayUtc(ctx.now)
+  const admitted = admit(ctx.statuses, identity, issue.number)
+  if (admitted.held) return { outcome: 'held', save: identity }
+  const rec = openPlace(entry.record, identity, issue.number, day)
+  entry.record = rec
+  ctx.statuses.set(identity, rec)
+
+  const problem = saveProblem(share.share, info)
+  if (problem) return { outcome: 'refused', code: problem }
 
   // Only a share that passes the file check counts towards the library's total, and only once.
   if (!entry.libCounted) {
@@ -135,17 +182,19 @@ export async function prepare(root: string, now: Date, fetchFn: typeof fetch = f
   mkdirSync(out, { recursive: true })
   const config = readJson<Config>(at('config.json'), null as never)
   const issues = readJson<QueueIssue[]>(join(out, 'issues.json'), [])
+  const queue = readJson<Queue>(at('state/queue.json'), {})
+  const index = readJson<{ format: number; items: Item[] }>(at('index.json'), { format: 1, items: [] })
+  const removed = readJson<{ removed: { save: string }[] }>(at('removed.json'), { removed: [] })
   const day = dayUtc(now)
   const ctx: Ctx = {
     root,
     config,
     now,
     ledger: freshLedger(readJson<Ledger>(at('state/limits.json'), emptyLedger()), day),
-    index: readJson(at('index.json'), { format: 1, items: [] }),
-    removed: readJson(at('removed.json'), { removed: [] }),
+    index,
+    statuses: holders(index, removed, Object.values(queue).flatMap((e) => (e.record ? [e.record] : []))),
     fetchFn
   }
-  const queue = readJson<Queue>(at('state/queue.json'), {})
   const batch: { number: number }[] = []
   let picked = 0
   // While publishing is off, nothing is tried or counted, so waiting shares are still there when it is on again.
@@ -171,6 +220,12 @@ export async function prepare(root: string, now: Date, fetchFn: typeof fetch = f
       result = { outcome: 'stopped' }
       entry.stop = true
     }
+    if (result.outcome === 'held') entry.record = undefined
+    try {
+      if (entry.record) entry.record = recordFor(entry.record, result, day)
+    } catch {
+      // The record keeps its last status; the next run tries again.
+    }
     writeJson(join(dir, 'result.json'), result)
     queue[key] = entry
     if (result.outcome === 'continue') batch.push({ number: issue.number })
@@ -178,6 +233,7 @@ export async function prepare(root: string, now: Date, fetchFn: typeof fetch = f
   writeJson(at('state/queue.json'), queue)
   writeJson(at('state/limits.json'), ctx.ledger)
   writeJson(join(out, 'vt-batch.json'), batch)
+  writeStatus(root)
 }
 
 /* ---------- VirusTotal: hash lookup first, upload only for an unknown file with consent ---------- */
@@ -252,15 +308,17 @@ async function checkOne(
   return 'later'
 }
 
-/* ---------- Finish: publish, decide the replies, keep the counts ---------- */
+/* ---------- Finish: publish, decide the replies, keep the counts and the statuses ---------- */
 
-function replyText(outcome: Outcome, code?: Code): string {
-  switch (outcome) {
+/** The reply for one issue. Held and waiting replies use the status sentences, so every person sees the same words. */
+function replyText(result: Result, rec: Rec | undefined, statuses: Map<string, Rec>, pos: Map<string, number>): string {
+  switch (result.outcome) {
     case 'published': return PUBLISHED_TEXT
-    case 'already': return THANKS_TEXT
-    case 'later': return LATER_TEXT
+    case 'held': return sentence(result.save ? statuses.get(result.save) : undefined, result.save ? pos.get(result.save) : undefined)
+    case 'refused': return REASONS[result.code ?? 'form']
     case 'stopped': return STOPPED_TEXT
-    default: return REASONS[code ?? 'form']
+    case 'later': return rec && rec.status === 'waiting' ? sentence(rec, pos.get(rec.save)) : LATER_TEXT
+    default: return LATER_TEXT
   }
 }
 
@@ -277,9 +335,9 @@ export function finish(root: string, now: Date, config: Config): void {
   const at = (rel: string) => join(root, rel)
   const day = dayUtc(now)
   const queue = readJson<Queue>(at('state/queue.json'), {})
-  let ledger = freshLedger(readJson<Ledger>(at('state/limits.json'), emptyLedger()), day)
+  const ledger = freshLedger(readJson<Ledger>(at('state/limits.json'), emptyLedger()), day)
   let vtRequests = 0
-  const replies: Reply[] = []
+  const done: { key: string; number: number; result: Result; rec?: Rec }[] = []
 
   const numbers = readdirSync(out).filter((n) => NUMBER.test(n)).sort((a, b) => Number(a) - Number(b))
   for (const key of numbers) {
@@ -287,6 +345,7 @@ export function finish(root: string, now: Date, config: Config): void {
     const resultFile = join(dir, 'result.json')
     if (!existsSync(resultFile)) continue
     let result = readJson<Result>(resultFile, { outcome: 'later' })
+    const entry = queue[key] ?? freshEntry()
     if (result.outcome === 'continue') {
       try {
         const vt = readJson<{ verdict: string; requests: number }>(join(dir, 'vt.json'), { verdict: 'later', requests: 0 })
@@ -300,19 +359,38 @@ export function finish(root: string, now: Date, config: Config): void {
       }
       writeJson(resultFile, result)
     }
-    const number = Number(key)
-    const entry = queue[key] ?? { tries: 0, personCounted: false, libCounted: false, lastReply: '', stop: false }
     if (result.outcome === 'later' && entry.tries >= config.maxTries) {
       result = { outcome: 'stopped' }
       entry.stop = true
     }
+    const item = result.outcome === 'published' ? readJson<{ item: Item }>(join(dir, 'pending-item.json'), null as never)?.item.id : undefined
+    try {
+      entry.record = recordFor(entry.record, result, day, item)
+    } catch {
+      // The record keeps its last status; nothing is posted as if it had moved.
+    }
     queue[key] = entry
-    const close = result.outcome === 'published' || result.outcome === 'already' || result.outcome === 'refused'
+    done.push({ key, number: Number(key), result, rec: entry.record })
+  }
+
+  writeJson(at('state/limits.json'), { ...ledger, vtDay: day, vtToday: ledger.vtToday + vtRequests })
+  writeJson(at('state/queue.json'), queue)
+  const statuses = holders(
+    readJson(at('index.json'), { format: 1, items: [] }),
+    readJson(at('removed.json'), { removed: [] }),
+    Object.values(queue).flatMap((e) => (e.record ? [e.record] : []))
+  )
+  const pos = positions(statuses)
+
+  const replies: Reply[] = []
+  for (const { key, number, result, rec } of done) {
+    const entry = queue[key]!
+    const close = result.outcome === 'published' || result.outcome === 'held' || result.outcome === 'refused'
     // One comment per outcome, not one per try. An issue that should be closed but is still open never got its reply.
     if (entry.lastReply === result.outcome && !close) continue
     entry.lastReply = result.outcome
-    const file = join(dir, 'reply.md')
-    writeFileSync(file, replyText(result.outcome, result.code) + '\n')
+    const file = join(out, key, 'reply.md')
+    writeFileSync(file, replyText(result, rec, statuses, pos) + '\n')
     replies.push({
       number,
       kind: result.outcome,
@@ -321,14 +399,12 @@ export function finish(root: string, now: Date, config: Config): void {
       file: join(OUT, key, 'reply.md')
     })
   }
-
-  ledger = { ...ledger, vtDay: day, vtToday: ledger.vtToday + vtRequests }
-  writeJson(at('state/limits.json'), ledger)
   writeJson(at('state/queue.json'), queue)
   writeJson(join(out, 'replies.json'), replies)
+  writeStatus(root)
 }
 
-/** Publishes one clean item. Returns "already" if its save got listed while this was waiting. */
+/** Publishes one clean item. Returns "held" if its save got listed while this was waiting. */
 function publishOne(root: string, dir: string): Result {
   const pending = readJson<{ item: Item }>(join(dir, 'pending-item.json'), null as never)
   const bytes = readFileSync(join(dir, 'publish.zip'))
@@ -336,10 +412,31 @@ function publishOne(root: string, dir: string): Result {
   const indexFile = join(root, 'index.json')
   const index = readJson<{ format: number; items: Item[] }>(indexFile, { format: 1, items: [] })
   const next = finishPublish(index, pending.item)
-  if (!next.ok) return { outcome: 'already' }
+  if (!next.ok) return { outcome: 'held', save: pending.item.save }
   writeFileSync(join(root, pending.item.path), bytes)
   writeJson(indexFile, next.index)
   return { outcome: 'published' }
+}
+
+/* ---------- status.json: built from index.json, removed.json and the queue's records ---------- */
+
+/** Writes status.json (and status/<c>.json when it is over 5 MB) from the three files that are the truth. */
+export function writeStatus(root: string): StatusFile {
+  const index = readJson<{ items: { save: string; id: string; date: string }[] }>(join(root, 'index.json'), { items: [] } as never)
+  const removed = readJson<{ removed: { save: string }[] }>(join(root, 'removed.json'), { removed: [] })
+  const queue = readJson<Queue>(join(root, 'state/queue.json'), {})
+  const records = Object.values(queue).flatMap((e) => (e.record ? [e.record] : []))
+  const file = buildStatus(index, removed, records)
+  const files = serializeStatus(file)
+  const dir = join(root, 'status')
+  if (existsSync(dir)) {
+    for (const f of readdirSync(dir)) if (/^[0-9a-f]\.json$/.test(f) && !files.has(`status/${f}`)) rmSync(join(dir, f))
+  }
+  for (const [rel, text] of files) {
+    mkdirSync(join(root, rel, '..'), { recursive: true })
+    writeFileSync(join(root, rel), text)
+  }
+  return file
 }
 
 /* ---------- Reply: only after the push worked ---------- */
@@ -375,5 +472,6 @@ if (process.argv[1] && /check-share\.mjs$/.test(process.argv[1])) {
   else if (mode === 'vt') await virusTotal('.', config, fetch, undefined, now)
   else if (mode === 'finish') finish('.', now, config)
   else if (mode === 'reply') await reply('.', postToGitHub)
-  else throw new Error('Use prepare, vt, finish or reply.')
+  else if (mode === 'status') writeStatus('.')
+  else throw new Error('Use prepare, vt, finish, reply or status.')
 }

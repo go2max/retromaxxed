@@ -25,6 +25,10 @@ This folder is the whole content of the public library repository. Copy it into 
 - Daily limits are in `config.json`. The counts are in `state/limits.json`, which the robot commits.
 - To remove an item, add its `id` and `sha256` to `removed.json` and commit it. Also delete `files/<sha256>.zip`.
 
+## Submission status
+
+`status.json` says, for every save, whether it is waiting in the queue (with its number), being checked, needs a person, accepted, denied (with the reason, and whether it can be sent again) or removed. The robot writes it on every run, after the other files, and it is in the same commit. If it is ever wrong, delete it and run `node robot/check-share.mjs status` from this folder: it is rebuilt from `index.json`, `removed.json` and `state/queue.json`. Over 5 MB it is split into `status/<c>.json` by the first hex character. Details: `docs/library-format.md`.
+
 ## Rebuilding the robot
 
 `robot/check-share.mjs` is built from the app's code. It is never edited by hand. To rebuild it, run `node library/robot/build.mjs` in the app repository, then copy the new file here. The app's tests fail if the two differ.

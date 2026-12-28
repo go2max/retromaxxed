@@ -6803,7 +6803,7 @@ readSystems(systems_default);
 * Signs come from data/board-signs.json. Nothing here is guessed: a card with no matching sign is "can't tell",
 * never "genuine". Only reads; it never changes the card.
 */
-const KINDS = [
+const KINDS$1 = [
 	"dtb-name",
 	"partition-label",
 	"dtb-sha256"
@@ -6824,7 +6824,7 @@ function readBoardSigns(raw) {
 		if (typeof item !== "object" || item === null) continue;
 		const s = item;
 		const id = text(s.id);
-		const kind = KINDS.find((k) => k === s.kind);
+		const kind = KINDS$1.find((k) => k === s.kind);
 		const value = text(s.value);
 		const note = text(s.note);
 		const src = s.source;
@@ -7707,6 +7707,230 @@ function finishPublish(index, item) {
 		}
 	};
 }
+// library/robot/src/status.ts
+const KINDS = [
+	"save",
+	"fix",
+	"game"
+];
+const HEX64$1 = /^[0-9a-f]{64}$/;
+const HEX16 = /^[0-9a-f]{16}$/;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** Reasons that were not about the file. A denial with one of these never blocks the file. */
+const NOT_THE_FILE = /* @__PURE__ */ new Set([
+	"form",
+	"attachment",
+	"download",
+	"age",
+	"limit-person",
+	"limit-day",
+	"limit-total",
+	"paused",
+	"consent"
+]);
+/** The only moves a record may make. accepted never goes back; removed is only ever reached from accepted. */
+const MOVES = {
+	waiting: [
+		"checking",
+		"needs-person",
+		"denied"
+	],
+	checking: [
+		"waiting",
+		"needs-person",
+		"accepted",
+		"denied"
+	],
+	"needs-person": [
+		"checking",
+		"accepted",
+		"denied"
+	],
+	accepted: ["removed"],
+	denied: [],
+	removed: []
+};
+function canMove(from, to) {
+	return MOVES[from].includes(to);
+}
+function canResend(reason) {
+	return NOT_THE_FILE.has(reason);
+}
+function isOpen(status) {
+	return status === "waiting" || status === "checking" || status === "needs-person";
+}
+function fail(why) {
+	return {
+		ok: false,
+		why
+	};
+}
+/** A new save from a new issue. It starts as "being checked". */
+function start(save, kind, issue, day) {
+	if (!HEX64$1.test(save)) return fail("bad identity");
+	if (!KINDS.includes(kind)) return fail("bad kind");
+	if (!Number.isSafeInteger(issue) || issue < 1) return fail("bad issue");
+	if (!DAY.test(day)) return fail("bad day");
+	return {
+		ok: true,
+		rec: {
+			save,
+			kind,
+			status: "checking",
+			issue,
+			day
+		}
+	};
+}
+/** The one way a record changes. Refuses any move the table does not allow, and any missing detail. */
+function move(rec, to, change) {
+	if (!canMove(rec.status, to)) return fail(`cannot go from ${rec.status} to ${to}`);
+	if (!DAY.test(change.day)) return fail("bad day");
+	const base = {
+		save: rec.save,
+		kind: rec.kind,
+		status: to,
+		issue: rec.issue,
+		day: change.day
+	};
+	if (to === "denied") {
+		if (!change.reason) return fail("a denial needs a reason");
+		return {
+			ok: true,
+			rec: {
+				...base,
+				reason: change.reason,
+				resend: canResend(change.reason)
+			}
+		};
+	}
+	if (to === "accepted") {
+		if (!change.item || !HEX16.test(change.item)) return fail("an accepted save needs its item id");
+		return {
+			ok: true,
+			rec: {
+				...base,
+				item: change.item
+			}
+		};
+	}
+	if (to === "removed") return {
+		ok: true,
+		rec: {
+			...base,
+			reason: "removed",
+			item: rec.item
+		}
+	};
+	return {
+		ok: true,
+		rec: base
+	};
+}
+/**
+* Who holds each save: removed.json first, then accepted items, then the records oldest issue first.
+* The first open issue keeps its place. A denial that can be sent again is replaced by a later record.
+*/
+function holders(index, removed, records) {
+	const map = /* @__PURE__ */ new Map();
+	for (const r of removed.removed) map.set(r.save, {
+		save: r.save,
+		kind: "save",
+		status: "removed",
+		reason: "removed"
+	});
+	for (const i of index.items) if (!map.has(i.save)) map.set(i.save, {
+		save: i.save,
+		kind: "save",
+		status: "accepted",
+		item: i.id,
+		day: i.date
+	});
+	const sorted = [...records].sort((a, b) => (a.issue ?? 0) - (b.issue ?? 0));
+	for (const r of sorted) {
+		const cur = map.get(r.save);
+		if (!cur || cur.status === "denied" && cur.resend) map.set(r.save, r);
+	}
+	return map;
+}
+/**
+* Whether an issue may queue this save. Anything already holding it answers with its status instead, closed.
+* The same issue asking again (a retry) always keeps its own place.
+*/
+function admit(map, save, issue) {
+	const cur = map.get(save);
+	if (!cur) return { held: false };
+	if (cur.issue !== void 0 && cur.issue === issue && cur.status !== "accepted" && cur.status !== "removed") return { held: false };
+	if (cur.status === "denied" && cur.resend) return { held: false };
+	return {
+		held: true,
+		holder: cur
+	};
+}
+/** Position in the queue (waiting and being checked), counted from order: 1 is first. Not stored anywhere. */
+function positions(map) {
+	const queue = [...map.values()].filter((r) => r.status === "waiting" || r.status === "checking").sort((a, b) => (a.issue ?? 0) - (b.issue ?? 0) || (a.save < b.save ? -1 : a.save > b.save ? 1 : 0));
+	return new Map(queue.map((r, i) => [r.save, i + 1]));
+}
+/** The fixed sentences a person sees. Nothing they wrote is copied in. */
+function sentence(rec, position) {
+	if (!rec) return REASONS.form;
+	switch (rec.status) {
+		case "waiting": return `Somebody already sent this. It is number ${position ?? 1} in the queue.`;
+		case "checking": return "This is being checked right now.";
+		case "needs-person": return "The robot was not sure. A maintainer will look.";
+		case "accepted": return THANKS_TEXT;
+		case "denied": return REASONS[rec.reason ?? "form"] + (rec.resend ? " You can send a changed file." : "");
+		case "removed": return REASONS.removed;
+	}
+}
+/** A line of status.json: public fields only, in a fixed order. */
+function publicLine(r) {
+	const out = {
+		save: r.save,
+		kind: r.kind,
+		status: r.status
+	};
+	if (isOpen(r.status) && r.issue !== void 0) out.issue = r.issue;
+	if (r.status === "denied") {
+		out.reason = r.reason;
+		out.resend = r.resend;
+	}
+	if (r.status === "removed") out.reason = "removed";
+	if (r.day !== void 0) out.day = r.day;
+	if (r.status === "accepted" && r.item !== void 0) out.item = r.item;
+	return out;
+}
+function buildStatus(index, removed, records) {
+	return {
+		format: 1,
+		entries: [...holders(index, removed, records).values()].sort((a, b) => a.save < b.save ? -1 : a.save > b.save ? 1 : 0).map(publicLine)
+	};
+}
+function render(entries) {
+	const lines = entries.map((e) => "    " + JSON.stringify(e));
+	return `{\n  "format": 1,\n  "entries": [${lines.length ? "\n" + lines.join(",\n") + "\n  " : ""}]\n}\n`;
+}
+/** Returns the files to write, by path from the library's root. Over the limit, status.json points to status/<c>.json. */
+function serializeStatus(file) {
+	const one = render(file.entries);
+	if (Buffer.byteLength(one) <= 5242880) return /* @__PURE__ */ new Map([["status.json", one]]);
+	const groups = /* @__PURE__ */ new Map();
+	for (const c of "0123456789abcdef") groups.set(c, []);
+	for (const e of file.entries) groups.get(e.save[0] ?? "0").push(e);
+	const files = /* @__PURE__ */ new Map();
+	const names = {};
+	for (const [c, list] of groups) {
+		names[c] = `status/${c}.json`;
+		files.set(`status/${c}.json`, render(list));
+	}
+	files.set("status.json", JSON.stringify({
+		format: 1,
+		split: "first-hex",
+		files: names
+	}, null, 2) + "\n");
+	return files;
+}
 // library/robot/src/main.ts
 const OUT = "robot-out";
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -7729,6 +7953,39 @@ function freshEntry() {
 		lastReply: "",
 		stop: false
 	};
+}
+/** Moves a record to a new status. A record already there stays as it is. A refused move is a bug: it throws. */
+function settle(rec, to, day, reason, item) {
+	if (rec.status === to) return rec;
+	const step = move(rec, to, {
+		day,
+		reason,
+		item
+	});
+	if (!step.ok) throw new Error(step.why);
+	return step.rec;
+}
+/** A new open place for this issue, or the same place again when the issue retries it. */
+function openPlace(prev, save, issue, day) {
+	if (prev && prev.save === save && prev.issue === issue) {
+		if (prev.status === "checking") return prev;
+		if (prev.status === "waiting" || prev.status === "needs-person") return settle(prev, "checking", day);
+	}
+	const step = start(save, "save", issue, day);
+	if (!step.ok) throw new Error(step.why);
+	return step.rec;
+}
+/** The record after an issue's final result. Held issues keep no place of their own. */
+function recordFor(rec, result, day, item) {
+	if (!rec) return void 0;
+	switch (result.outcome) {
+		case "published": return settle(rec, "accepted", day, void 0, item);
+		case "held": return;
+		case "refused": return settle(rec, "denied", day, result.code ?? "form");
+		case "later": return settle(rec, "waiting", day);
+		case "stopped": return settle(rec, "needs-person", day);
+		default: return rec;
+	}
 }
 async function accountCreated(login, fetchFn) {
 	if (!LOGIN.test(login)) return null;
@@ -7786,17 +8043,20 @@ async function prepareOne(ctx, issue, entry, dir) {
 		outcome: "refused",
 		code: info ? "form" : "console"
 	};
+	const identity = saveIdentity(info.folder, share.share.doc.save.files);
+	const day = dayUtc(ctx.now);
+	if (admit(ctx.statuses, identity, issue.number).held) return {
+		outcome: "held",
+		save: identity
+	};
+	const rec = openPlace(entry.record, identity, issue.number, day);
+	entry.record = rec;
+	ctx.statuses.set(identity, rec);
 	const problem = saveProblem(share.share, info);
 	if (problem) return {
 		outcome: "refused",
 		code: problem
 	};
-	const identity = saveIdentity(info.folder, share.share.doc.save.files);
-	if (ctx.removed.removed.some((r) => r.save === identity)) return {
-		outcome: "refused",
-		code: "removed"
-	};
-	if (ctx.index.items.some((i) => i.save === identity)) return { outcome: "already" };
 	if (!entry.libCounted) {
 		const lp = libraryProblem(ctx.ledger, ctx.config);
 		if (lp) return {
@@ -7825,20 +8085,22 @@ async function prepare(root, now, fetchFn = fetch) {
 	mkdirSync(out, { recursive: true });
 	const config = readJson(at("config.json"), null);
 	const issues = readJson(join(out, "issues.json"), []);
+	const queue = readJson(at("state/queue.json"), {});
+	const index = readJson(at("index.json"), {
+		format: 1,
+		items: []
+	});
+	const removed = readJson(at("removed.json"), { removed: [] });
 	const day = dayUtc(now);
 	const ctx = {
 		root,
 		config,
 		now,
 		ledger: freshLedger(readJson(at("state/limits.json"), emptyLedger()), day),
-		index: readJson(at("index.json"), {
-			format: 1,
-			items: []
-		}),
-		removed: readJson(at("removed.json"), { removed: [] }),
+		index,
+		statuses: holders(index, removed, Object.values(queue).flatMap((e) => e.record ? [e.record] : [])),
 		fetchFn
 	};
-	const queue = readJson(at("state/queue.json"), {});
 	const batch = [];
 	let picked = 0;
 	for (const issue of config.publishing ? issues : []) {
@@ -7866,6 +8128,10 @@ async function prepare(root, now, fetchFn = fetch) {
 			result = { outcome: "stopped" };
 			entry.stop = true;
 		}
+		if (result.outcome === "held") entry.record = void 0;
+		try {
+			if (entry.record) entry.record = recordFor(entry.record, result, day);
+		} catch {}
 		writeJson(join(dir, "result.json"), result);
 		queue[key] = entry;
 		if (result.outcome === "continue") batch.push({ number: issue.number });
@@ -7873,6 +8139,7 @@ async function prepare(root, now, fetchFn = fetch) {
 	writeJson(at("state/queue.json"), queue);
 	writeJson(at("state/limits.json"), ctx.ledger);
 	writeJson(join(out, "vt-batch.json"), batch);
+	writeStatus(root);
 }
 const VT = "https://www.virustotal.com/api/v3";
 async function virusTotal(root, config, fetchFn = fetch, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = /* @__PURE__ */ new Date()) {
@@ -7948,13 +8215,15 @@ async function checkOne(dir, config, call, sleep) {
 	}
 	return "later";
 }
-function replyText(outcome, code) {
-	switch (outcome) {
+/** The reply for one issue. Held and waiting replies use the status sentences, so every person sees the same words. */
+function replyText(result, rec, statuses, pos) {
+	switch (result.outcome) {
 		case "published": return PUBLISHED_TEXT;
-		case "already": return THANKS_TEXT;
-		case "later": return LATER_TEXT;
+		case "held": return sentence(result.save ? statuses.get(result.save) : void 0, result.save ? pos.get(result.save) : void 0);
+		case "refused": return REASONS[result.code ?? "form"];
 		case "stopped": return STOPPED_TEXT;
-		default: return REASONS[code ?? "form"];
+		case "later": return rec && rec.status === "waiting" ? sentence(rec, pos.get(rec.save)) : LATER_TEXT;
+		default: return LATER_TEXT;
 	}
 }
 function finish(root, now, config) {
@@ -7962,15 +8231,16 @@ function finish(root, now, config) {
 	const at = (rel) => join(root, rel);
 	const day = dayUtc(now);
 	const queue = readJson(at("state/queue.json"), {});
-	let ledger = freshLedger(readJson(at("state/limits.json"), emptyLedger()), day);
+	const ledger = freshLedger(readJson(at("state/limits.json"), emptyLedger()), day);
 	let vtRequests = 0;
-	const replies = [];
+	const done = [];
 	const numbers = readdirSync(out).filter((n) => NUMBER.test(n)).sort((a, b) => Number(a) - Number(b));
 	for (const key of numbers) {
 		const dir = join(out, key);
 		const resultFile = join(dir, "result.json");
 		if (!existsSync(resultFile)) continue;
 		let result = readJson(resultFile, { outcome: "later" });
+		const entry = queue[key] ?? freshEntry();
 		if (result.outcome === "continue") {
 			try {
 				const vt = readJson(join(dir, "vt.json"), {
@@ -7993,24 +8263,41 @@ function finish(root, now, config) {
 			}
 			writeJson(resultFile, result);
 		}
-		const number = Number(key);
-		const entry = queue[key] ?? {
-			tries: 0,
-			personCounted: false,
-			libCounted: false,
-			lastReply: "",
-			stop: false
-		};
 		if (result.outcome === "later" && entry.tries >= config.maxTries) {
 			result = { outcome: "stopped" };
 			entry.stop = true;
 		}
+		const item = result.outcome === "published" ? readJson(join(dir, "pending-item.json"), null)?.item.id : void 0;
+		try {
+			entry.record = recordFor(entry.record, result, day, item);
+		} catch {}
 		queue[key] = entry;
-		const close = result.outcome === "published" || result.outcome === "already" || result.outcome === "refused";
+		done.push({
+			key,
+			number: Number(key),
+			result,
+			rec: entry.record
+		});
+	}
+	writeJson(at("state/limits.json"), {
+		...ledger,
+		vtDay: day,
+		vtToday: ledger.vtToday + vtRequests
+	});
+	writeJson(at("state/queue.json"), queue);
+	const statuses = holders(readJson(at("index.json"), {
+		format: 1,
+		items: []
+	}), readJson(at("removed.json"), { removed: [] }), Object.values(queue).flatMap((e) => e.record ? [e.record] : []));
+	const pos = positions(statuses);
+	const replies = [];
+	for (const { key, number, result, rec } of done) {
+		const entry = queue[key];
+		const close = result.outcome === "published" || result.outcome === "held" || result.outcome === "refused";
 		if (entry.lastReply === result.outcome && !close) continue;
 		entry.lastReply = result.outcome;
-		const file = join(dir, "reply.md");
-		writeFileSync(file, replyText(result.outcome, result.code) + "\n");
+		const file = join(out, key, "reply.md");
+		writeFileSync(file, replyText(result, rec, statuses, pos) + "\n");
 		replies.push({
 			number,
 			kind: result.outcome,
@@ -8019,16 +8306,11 @@ function finish(root, now, config) {
 			file: join(OUT, key, "reply.md")
 		});
 	}
-	ledger = {
-		...ledger,
-		vtDay: day,
-		vtToday: ledger.vtToday + vtRequests
-	};
-	writeJson(at("state/limits.json"), ledger);
 	writeJson(at("state/queue.json"), queue);
 	writeJson(join(out, "replies.json"), replies);
+	writeStatus(root);
 }
-/** Publishes one clean item. Returns "already" if its save got listed while this was waiting. */
+/** Publishes one clean item. Returns "held" if its save got listed while this was waiting. */
 function publishOne(root, dir) {
 	const pending = readJson(join(dir, "pending-item.json"), null);
 	const bytes = readFileSync(join(dir, "publish.zip"));
@@ -8038,10 +8320,30 @@ function publishOne(root, dir) {
 		format: 1,
 		items: []
 	}), pending.item);
-	if (!next.ok) return { outcome: "already" };
+	if (!next.ok) return {
+		outcome: "held",
+		save: pending.item.save
+	};
 	writeFileSync(join(root, pending.item.path), bytes);
 	writeJson(indexFile, next.index);
 	return { outcome: "published" };
+}
+/** Writes status.json (and status/<c>.json when it is over 5 MB) from the three files that are the truth. */
+function writeStatus(root) {
+	const index = readJson(join(root, "index.json"), { items: [] });
+	const removed = readJson(join(root, "removed.json"), { removed: [] });
+	const queue = readJson(join(root, "state/queue.json"), {});
+	const file = buildStatus(index, removed, Object.values(queue).flatMap((e) => e.record ? [e.record] : []));
+	const files = serializeStatus(file);
+	const dir = join(root, "status");
+	if (existsSync(dir)) {
+		for (const f of readdirSync(dir)) if (/^[0-9a-f]\.json$/.test(f) && !files.has(`status/${f}`)) rmSync(join(dir, f));
+	}
+	for (const [rel, text] of files) {
+		mkdirSync(join(root, rel, ".."), { recursive: true });
+		writeFileSync(join(root, rel), text);
+	}
+	return file;
 }
 async function reply(root, post) {
 	const replies = readJson(join(root, OUT, "replies.json"), []);
@@ -8084,6 +8386,7 @@ if (process.argv[1] && /check-share\.mjs$/.test(process.argv[1])) {
 	else if (mode === "vt") await virusTotal(".", config, fetch, void 0, now);
 	else if (mode === "finish") finish(".", now, config);
 	else if (mode === "reply") await reply(".", postToGitHub);
-	else throw new Error("Use prepare, vt, finish or reply.");
+	else if (mode === "status") writeStatus(".");
+	else throw new Error("Use prepare, vt, finish, reply or status.");
 }
-export { finish, prepare, reply, virusTotal };
+export { finish, prepare, reply, virusTotal, writeStatus };
