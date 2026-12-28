@@ -26,6 +26,45 @@ RETROARCH_CFGS=("$FS/home/ark/.config/retroarch/retroarch.cfg" "$FS/home/ark/.co
 LOG_DIR="/dev/shm/rk3326-studio-log"
 CLOCK_OK_AFTER=1704067200
 
+# The games folder that holds Tools, settings and records ("roms" or "roms2"). Used for the card's own files only.
+HOME_NAME="${ROMS_ROOT#/}"
+
+# A folder holds a console when it has at least one plain sub-folder that is not a Tools, theme, BIOS or settings folder.
+has_console_folder() {
+  local d
+  for d in "$1"/*/; do
+    [ -d "$d" ] && [ ! -L "${d%/}" ] || continue
+    case "${d%/}" in
+      */tools|*/themes|*/bios|*/rk3326-studio) continue ;;
+    esac
+    return 0
+  done
+  return 1
+}
+
+# A games folder other than the home one, only when it is really there: a plain folder (not a link), mounted where
+# mountpoint can tell (not in a test root), and holding a console. An empty mount folder, with the card out, is "no card":
+# nothing is read from it or written into it.
+games_card_ok() {
+  local p="$1"
+  [ -d "$p" ] && [ ! -L "$p" ] || return 1
+  if [ -z "$FS" ] && command -v mountpoint >/dev/null 2>&1; then mountpoint -q "$p" || return 1; fi
+  has_console_folder "$p"
+}
+
+# Prints "roms" or "roms2" for the other games folder when it is there. Returns 1 when there is none, or when it is the
+# same folder as the home one.
+other_games_root() {
+  local name p
+  for name in roms roms2; do
+    [ "$name" = "$HOME_NAME" ] && continue
+    p="$FS/$name"
+    if [ -e "$p" ] && [ "$p" -ef "$FS$ROMS_ROOT" ]; then continue; fi
+    if games_card_ok "$p"; then printf '%s' "$name"; return 0; fi
+  done
+  return 1
+}
+
 VOLUME=""
 BACKGROUNDS=off
 SCREENSAVER=0
@@ -338,8 +377,10 @@ safe_rel() {
 
 # Finds the theme folder on the card. Only real folders under the games partitions' themes folders qualify.
 theme_dir() {
-  local name="$1" base
-  for base in "$FS$ROMS_ROOT/themes" "$FS/roms/themes" "$FS/roms2/themes"; do
+  local name="$1" base other=""
+  local -a bases=("$FS$ROMS_ROOT/themes")
+  other=$(other_games_root) && bases+=("$FS/$other/themes")
+  for base in "${bases[@]}"; do
     [ -d "$base" ] && [ ! -L "$base" ] || continue
     if [ -d "$base/$name" ] && [ ! -L "$base/$name" ]; then
       printf '%s\n' "$base/$name"
@@ -475,7 +516,8 @@ LAST_PLAYED_REQUEST="$CARD/last-played-request"
 LAST_PLAYED_TIME_LIMIT=15
 KEEP_COPIES=3
 
-# Turns plays.jsonl and plays-totals.jsonl into the game names they hold, one per line, unescaped.
+# Turns plays.jsonl and plays-totals.jsonl into "root<TAB>game" lines, one per game, unescaped. A line without a root
+# field is on the home card (HOMEN).
 KEEP_AWK='
 function unesc(s,   out, i, n, c, d) {
   out = ""; n = length(s)
@@ -486,7 +528,13 @@ function unesc(s,   out, i, n, c, d) {
   }
   return out
 }
-match($0, /"game":"(([^"\\]|\\.)*)"/) { print unesc(substr($0, RSTART + 8, RLENGTH - 9)) }'
+match($0, /"game":"(([^"\\]|\\.)*)"/) {
+  g = unesc(substr($0, RSTART + 8, RLENGTH - 9))
+  r = HOMEN
+  if (index($0, ",\"root\":\"roms2\"}") > 0) r = "roms2"
+  else if (index($0, ",\"root\":\"roms\"}") > 0) r = "roms"
+  print r "\t" g
+}'
 
 # One gamelist.xml: each <game> block is one record (split on </game>). Blocks for kept games, and blocks with
 # nothing to clear, are copied exactly. Only the playcount and lastplayed lines of the others are removed.
@@ -507,12 +555,17 @@ function emit(rec,   p, key, out) {
   if (match(rec, /<path>[^<]*<\/path>/)) {
     p = unxml(substr(rec, RSTART + 6, RLENGTH - 13)); sub(/^\.\//, "", p)
     key = SYS "/" p
-    if (!(key in keep)) out = strip(rec)
+    # CARDN names the card this list is on. Empty (recovery copies) keeps a game kept on any card.
+    if (CARDN == "" ? !(key in keepany) : !((CARDN "\t" key) in keep)) out = strip(rec)
   } else out = strip(rec)
   if (out != rec) changed++
   printf "%s", out
 }
-BEGIN { changed = 0; while ((getline k < KEEPF) > 0) keep[k] = 1; close(KEEPF); RS = "</game>"; ORS = "" }
+BEGIN {
+  changed = 0
+  while ((getline k < KEEPF) > 0) { keep[k] = 1; keepany[substr(k, index(k, "\t") + 1)] = 1 }
+  close(KEEPF); RS = "</game>"; ORS = ""
+}
 NR > 1 { emit(pending); printf "</game>" }
 { pending = $0 }
 END { if (NR > 0) emit(pending); print changed + 0 > "/dev/stderr" }'
@@ -535,15 +588,16 @@ prune_copies() { # prefix dir
 }
 
 # Clears one gamelist.xml (or recovery copy). `sys` is the real console name, used to match kept games. `prefix` names
-# the dated copy. Writes a dated copy first, then a temporary file, checks it, and renames it. A stop leaves whole files.
-clear_one_list() { # file console keep-file copy-dir copy-prefix
-  local file="$1" sys="$2" keep="$3" copies="$4" copy_prefix="$5" tmp old_games new_games old_size new_size changed prefix stamp
+# the dated copy, and `cardn` is the card the list is on ("roms" or "roms2"; empty for recovery copies, which match a
+# kept game on any card). Writes a dated copy first, then a temporary file, checks it, and renames it. A stop leaves whole files.
+clear_one_list() { # file console keep-file copy-dir copy-prefix card
+  local file="$1" sys="$2" keep="$3" copies="$4" copy_prefix="$5" cardn="$6" tmp old_games new_games old_size new_size changed prefix stamp
   tmp="$file.rk3326-tmp"
   rm -f -- "$tmp"
   [ -f "$file" ] && [ ! -L "$file" ] || return 0
   old_games=$(grep -o '<game>' "$file" | wc -l | tr -d ' ')
   old_size=$(wc -c < "$file" | tr -d ' ')
-  awk -v KEEPF="$keep" -v SYS="$sys" "$GAMELIST_AWK" "$file" > "$tmp" 2> "$tmp.count"
+  awk -v KEEPF="$keep" -v SYS="$sys" -v CARDN="$cardn" "$GAMELIST_AWK" "$file" > "$tmp" 2> "$tmp.count"
   changed=$(tail -n 1 "$tmp.count" 2>/dev/null)
   rm -f -- "$tmp.count"
   case "$changed" in ''|*[!0-9]*) changed=0 ;; esac
@@ -569,32 +623,35 @@ clear_one_list() { # file console keep-file copy-dir copy-prefix
 }
 
 clear_last_played() {
-  local root_card="$FS$ROMS_ROOT" copies keep dir sub f total=0 files=0 rec="$FS/home/ark/.emulationstation/recovery"
+  local root_card="$FS$ROMS_ROOT" copies keep dir sub f sys other total=0 files=0 rec="$FS/home/ark/.emulationstation/recovery"
+  local -a dirs=("$root_card")
   mkdir -p "$STATE" || return 0
   copies="$root_card/.rk3326-studio/last-played"
   keep="$STATE/last-played-keep.txt"
   : > "$keep"
   for f in "$CARD/plays.jsonl" "$CARD/plays-totals.jsonl"; do
-    [ -f "$f" ] && [ ! -L "$f" ] && awk "$KEEP_AWK" "$f" >> "$keep" 2>/dev/null
+    [ -f "$f" ] && [ ! -L "$f" ] && awk -v HOMEN="$HOME_NAME" "$KEEP_AWK" "$f" >> "$keep" 2>/dev/null
   done
   rm -f -- "$STATE/last-played-count.txt"
-  for dir in "$FS/roms" "$FS/roms2"; do
+  # The other games folder is only touched when it is really there (see games_card_ok).
+  other=$(other_games_root) && dirs+=("$FS/$other")
+  for dir in "${dirs[@]}"; do
     [ -d "$dir" ] && [ ! -L "$dir" ] || continue
     for sub in "$dir"/*/; do
       [ -d "$sub" ] && [ ! -L "${sub%/}" ] || continue
-      clear_one_list "${sub}gamelist.xml" "$(basename "${sub%/}")" "$keep" "$copies" "$(basename "${sub%/}")"
+      clear_one_list "${sub}gamelist.xml" "$(basename "${sub%/}")" "$keep" "$copies" "$(basename "${sub%/}")" "${dir##*/}"
     done
   done
   if [ -d "$rec" ] && [ ! -L "$rec" ]; then
     for f in "$rec"/*.xml; do
       [ -f "$f" ] && [ ! -L "$f" ] || continue
       sys=$(basename "$f" .xml)
-      clear_one_list "$f" "$sys" "$keep" "$copies" "recovery-$sys"
+      clear_one_list "$f" "$sys" "$keep" "$copies" "recovery-$sys" ""
     done
     for sub in "$rec"/*/; do
       [ -d "$sub" ] && [ ! -L "${sub%/}" ] || continue
       sys=$(basename "${sub%/}")
-      clear_one_list "${sub}gamelist.xml" "$sys" "$keep" "$copies" "recovery-$sys"
+      clear_one_list "${sub}gamelist.xml" "$sys" "$keep" "$copies" "recovery-$sys" ""
     done
   fi
   if [ -f "$STATE/last-played-count.txt" ]; then

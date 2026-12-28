@@ -21,9 +21,9 @@ Everything is inside the games partition (`/roms`, or `/roms2` on a second card)
 | `rk3326-studio/tags.json` | app | game tags, 2 MB max: `{"format":1,"tags":[{"id","name","color"}],"games":[{"path","tags":[ids]}]}`. Paths are from the games partition with `/` (`snes/Game.sfc`). A newer `format` is ignored. The version before the last save is kept in `.rk3326-studio/` |
 | `rk3326-studio/state/` | boot stage | last picture, and temporary files |
 | `/var/lib/rk3326-studio/` (root, 0700) | handheld app, start-up script | the undo list (`changes.tsv`) and originals of system files; not on the card |
-| `rk3326-studio/games.jsonl` | game-end hook | quick exits (under 20 s): `{"v":1,"t","game","s","oom":false,"log"}`; a worked game after one: `{"v":1,"t","game","ok":true}` |
-| `rk3326-studio/plays.jsonl` | game-end hook | one line per play of 20 s or more |
-| `rk3326-studio/plays-totals.jsonl` | game-end hook | older plays, folded into one line per game |
+| `rk3326-studio/games.jsonl` | game-end hook | quick exits (under 20 s): `{"v":1,"t","game","s","oom":false,"log"}`; a worked game after one: `{"v":1,"t","game","ok":true}`. A game on the other games folder adds `"root":"roms2"` (or `"roms"`) at the end |
+| `rk3326-studio/plays.jsonl` | game-end hook | one line per play of 20 s or more; the same `"root"` field as above when the game is on the other folder |
+| `rk3326-studio/plays-totals.jsonl` | game-end hook | older plays, folded into one line per game and root (the same path on two cards is two lines) |
 | `rk3326-studio/badges.txt`, `what-next.txt` | app | first line is the app's marker; never shown or picked |
 | `rk3326-studio/last-played-request` | Clean up Last Played screen | asks the start-up script to clear last-played once |
 | `rk3326-studio/handheld-changes.txt` | boot stage | plain lines of what the clear did |
@@ -37,6 +37,25 @@ Everything is inside the games partition (`/roms`, or `/roms2` on a second card)
 The Tools menu runs the scripts from `/opt/system/Tools`, which is `/roms/tools` or `/roms2/tools` bind-mounted there.
 So each script compares folders (`-ef`), not paths: `/roms2/tools` first, then `/roms/tools`; otherwise the folder above
 the script. Tested with a symlink standing in for the bind mount.
+
+## Two games cards
+
+On dArkOSRE, Tools can stay on the system card while the games are on a second card. The home folder (the card with
+Tools) keeps the settings, pictures, state and records, as before. The games are found at each run, never stored, so a
+card can be added or taken out in the menu:
+
+- The other folder (`/roms2`, or `/roms` when Tools is on `/roms2`) is used only when it is a real folder (not a link),
+  it holds at least one console folder, and, where `mountpoint` is there, it is mounted. An empty mount folder with the
+  card out reads as "no games card": nothing is read from it or written into it. When both names are the same folder,
+  one is used.
+- A game is recorded with its path under the folder it is in (`snes/Game.sfc`). A game on the other folder adds
+  `"root":"roms2"` (or `"roms"`) to its line. A line without the field is on the home card, so old records still work.
+  The app reads a line with an unknown field as before.
+- The leaderboard, What next and Clean up Last Played look in the gamelists of each folder that is there. Titles come
+  from the gamelist of the folder the game is on, and fall back to the path.
+- The units wait only for the home folder (`RequiresMountsFor`). Nothing waits for the second card.
+- Status shows two lines: where the settings are ("this card, with Tools") and where the games are.
+- In the desktop app, a record with a `root` is read as a game on the other games partition (when there are two).
 
 ## Escaped menu paths
 
@@ -154,13 +173,16 @@ smaller file), then renamed. Each line removed is counted; a line is written to 
 ## Leaderboard
 
 Longest played, most sessions, total time, the badges, and "What next?" (one random line of `what-next.txt`; the
-marker line is skipped; it only suggests). Reads only.
+marker line is skipped; it only suggests). Reads only. Each game is shown with its title from its own folder's gamelist.
 
 ## Tests
 
 - `test/handheld-script.test.ts`: install twice, boot stages, shell-looking settings, bad and huge settings, missing
   theme, removal to the exact tree (hashed), interruption at three points (the fake `systemctl` kills the helper),
   a full card (`cp` shim), 200 pictures under 2 s for the before stage, the game hooks' guards.
+- `test/handheld-two-cards.test.ts`: the same path on both cards, the root field, titles from each card, empty and
+  linked second folders, the card taken out at play end and in the middle of a clear, switching cards, Remove, and the
+  desktop reader with two partitions.
 - `test/handheld-played.test.ts`: play lines, wrong clock, sleep, short runs, rotation with the sum of play time
   checked, leaderboard and what-next with marker lines, clear-up request and boot clear, one-line files, quotes,
   ampersands and accents, and 20 consoles with 10,000 games in the time limit.

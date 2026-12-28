@@ -30,6 +30,9 @@ for candidate in "$FS/roms2" "$FS/roms"; do
 done
 [ -n "$ROOT_ABS" ] || ROOT_ABS=$(dirname "$TOOLS_DIR")
 ROMS_ROOT="${ROOT_ABS#"$FS"}"
+# The folder that holds Tools, settings and records ("roms" or "roms2"). The other games folder is looked for at each
+# run (see other_games_root), never stored, so a card can be added or taken out in the menu.
+HOME_NAME="${ROMS_ROOT#/}"
 CARD="$ROOT_ABS/rk3326-studio"
 SETTINGS="$CARD/settings.conf"
 STATE="$CARD/state"
@@ -59,6 +62,50 @@ UI_W=45
 GPTK_PID=""
 ORIG_FONT=""
 FONT_SET=0
+
+# ---- Games folders. Tools, settings and records stay on the home folder. The other one (roms2 or roms) is read only
+# when it is really there: a plain folder (not a link), mounted where mountpoint can tell, and holding a console.
+# With the card out, its mount folder is empty, which reads as "no games card": nothing is read from it or written to it.
+
+# A folder holds a console when it has a plain sub-folder that is not a Tools, theme, BIOS or settings folder.
+has_console_folder() {
+  local d
+  for d in "$1"/*/; do
+    [ -d "$d" ] && [ ! -L "${d%/}" ] || continue
+    case "${d%/}" in
+      */tools|*/themes|*/bios|*/rk3326-studio) continue ;;
+    esac
+    return 0
+  done
+  return 1
+}
+
+games_card_ok() { # folder
+  local p="$1"
+  [ -d "$p" ] && [ ! -L "$p" ] || return 1
+  if [ -z "$FS" ] && command -v mountpoint >/dev/null 2>&1; then mountpoint -q "$p" || return 1; fi
+  has_console_folder "$p"
+}
+
+# Prints "roms" or "roms2" for the other games folder when it is there. Returns 1 otherwise, or when it is the home folder.
+other_games_root() {
+  local name p
+  for name in roms roms2; do
+    [ "$name" = "$HOME_NAME" ] && continue
+    p="$FS/$name"
+    if [ -e "$p" ] && [ "$p" -ef "$FS$ROMS_ROOT" ]; then continue; fi
+    if games_card_ok "$p"; then printf '%s' "$name"; return 0; fi
+  done
+  return 1
+}
+
+# The folders that hold games right now: the home one, then the other one when it is there. One per line.
+games_folders() {
+  printf '%s\n' "$FS$ROMS_ROOT"
+  local other
+  other=$(other_games_root) && printf '%s\n' "$FS/$other"
+  return 0
+}
 
 # ---- The menu. Each screen file adds one line: screen_entry "Name" function ----
 

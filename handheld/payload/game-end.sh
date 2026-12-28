@@ -10,6 +10,8 @@
 #     game had a quick exit before, a line {"v":1,"t":...,"game":"...","ok":true} clears it in games.jsonl.
 # Length is measured with /proc/uptime, not the clock. /proc/uptime counts time asleep as well (it is CLOCK_BOOTTIME,
 # and CLOCK_MONOTONIC is not exposed under /proc), so a session during which the suspend counter moved is not recorded.
+# A game on the other games folder (the second card, when Tools is on the first) carries one more field at the end of its
+# line: "root":"roms2" (or "roms"). Lines without it are on the home card, as before. Records stay on the home card.
 # plays.jsonl keeps up to 2 MB. Its oldest half is folded into plays-totals.jsonl, and only then removed. A stop at any
 # point is finished or undone by the next run (see rotate_plays). Not read: out-of-memory kills (the kernel log needs root).
 
@@ -51,10 +53,23 @@ json_string() {
     awk 'BEGIN { printf "\"" } { if (NR > 1) printf "\\n"; printf "%s", $0 } END { printf "\"" }'
 }
 
-# The path relative to the games folder, or just the name when it is outside it.
-rel=${game#"$FS$ROMS_ROOT"/}
-[ "$rel" != "$game" ] || rel=${game##*/}
+# The path relative to the games folder it is under, and which folder that is when it is not the home one.
+# Outside both folders, just the name, as before.
+rel=""
+root=""
+for name in roms roms2; do
+  case "$game" in
+    "$FS/$name"/*)
+      rel=${game#"$FS/$name"/}
+      [ "$name" = "${ROMS_ROOT#/}" ] || root=$name
+      break
+      ;;
+  esac
+done
+[ -n "$rel" ] || rel=${game##*/}
 [ -n "$rel" ] || exit 0
+root_field=""
+if [ -n "$root" ]; then root_field=",\"root\":\"$root\""; fi
 
 game_json=$(printf '%s' "$rel" | json_string)
 t=null
@@ -74,7 +89,8 @@ append_line() { # file, line
 
 # ---- Folding plays into totals, safe to stop at any point ----
 
-# Folds plays into one totals line per game. Input: the totals file (TOT), then plays. Output: totals lines.
+# Folds plays into one totals line per game and root. Input: the totals file (TOT), then plays. Output: totals lines.
+# The key is the root (empty for the home card) and the game, so the same path on two cards is never merged.
 TOTALS_AWK='
 function between(s, a, b,   i, j) {
   i = index(s, a); if (i == 0) return ""
@@ -83,27 +99,34 @@ function between(s, a, b,   i, j) {
   return substr(s, 1, j - 1)
 }
 function whole(v) { return (v ~ /^[0-9]+$/) ? v + 0 : "" }
-function earliest(g, v) { if (v != "" && (F[g] == "" || v < F[g])) F[g] = v }
-function latest(g, v) { if (v != "" && (L[g] == "" || v > L[g])) L[g] = v }
+function earliest(k, v) { if (v != "" && (F[k] == "" || v < F[k])) F[k] = v }
+function latest(k, v) { if (v != "" && (L[k] == "" || v > L[k])) L[k] = v }
+function keyof(g, r) { G[r SUBSEP g] = g; R[r SUBSEP g] = r; return r SUBSEP g }
 FILENAME == TOT {
   g = between($0, "\"game\":\"", "\",\"s\":"); if (g == "") next
-  S[g] += between($0, "\"s\":", ",\"n\":") + 0
-  N[g] += between($0, "\"n\":", ",\"max\":") + 0
-  m = between($0, "\"max\":", ",\"first\":") + 0; if (m > M[g]) M[g] = m
-  earliest(g, whole(between($0, "\"first\":", ",\"last\":")))
-  latest(g, whole(between($0, "\"last\":", "}")))
+  k = keyof(g, between($0, ",\"root\":\"", "\"}"))
+  S[k] += between($0, "\"s\":", ",\"n\":") + 0
+  N[k] += between($0, "\"n\":", ",\"max\":") + 0
+  m = between($0, "\"max\":", ",\"first\":") + 0; if (m > M[k]) M[k] = m
+  earliest(k, whole(between($0, "\"first\":", ",\"last\":")))
+  l = between($0, "\"last\":", "}"); sub(/,.*/, "", l)
+  latest(k, whole(l))
   next
 }
 {
   g = between($0, "\"game\":\"", "\",\"t\":"); if (g == "") next
-  s = between($0, "\"s\":", "}") + 0
-  S[g] += s; N[g] += 1; if (s > M[g]) M[g] = s
+  k = keyof(g, between($0, ",\"root\":\"", "\"}"))
+  s = between($0, "\"s\":", "}"); sub(/,.*/, "", s); s = s + 0
+  S[k] += s; N[k] += 1; if (s > M[k]) M[k] = s
   t = whole(between($0, "\"t\":", ",\"s\":"))
-  earliest(g, t); latest(g, t)
+  earliest(k, t); latest(k, t)
 }
 END {
-  for (g in S) printf "{\"v\":1,\"game\":\"%s\",\"s\":%d,\"n\":%d,\"max\":%d,\"first\":%s,\"last\":%s}\n", \
-    g, S[g], N[g], M[g], (F[g] == "" ? "null" : F[g]), (L[g] == "" ? "null" : L[g])
+  for (k in S) {
+    extra = R[k] == "" ? "" : ",\"root\":\"" R[k] "\""
+    printf "{\"v\":1,\"game\":\"%s\",\"s\":%d,\"n\":%d,\"max\":%d,\"first\":%s,\"last\":%s%s}\n", \
+      G[k], S[k], N[k], M[k], (F[k] == "" ? "null" : F[k]), (L[k] == "" ? "null" : L[k]), extra
+  }
 }'
 
 # Checksum of a file as "crc size", or "none" when there is no file. Used to tell whether a fold was saved.
@@ -166,7 +189,7 @@ if [ "$seconds" -lt "$SHORT_RUN_SECONDS" ]; then
   else
     log_json='""'
   fi
-  append_line games.jsonl "{\"v\":1,\"t\":$t,\"game\":$game_json,\"s\":$seconds,\"oom\":false,\"log\":$log_json}"
+  append_line games.jsonl "{\"v\":1,\"t\":$t,\"game\":$game_json,\"s\":$seconds,\"oom\":false,\"log\":$log_json$root_field}"
   exit 0
 fi
 
@@ -176,11 +199,15 @@ if [ "$end_susp" != "$started_susp" ]; then
 fi
 
 # A game that worked after a quick exit clears that exit in the app's record.
-last=$(grep -F "\"game\":$game_json," "$CARD/games.jsonl" 2>/dev/null | tail -n 1)
+# Only a quick exit from the same folder (same root, or both on the home card) counts for this game.
+root_filter() {
+  if [ -n "$root" ]; then grep -F "\"root\":\"$root\"}"; else grep -v -F '"root":'; fi
+}
+last=$(grep -F "\"game\":$game_json," "$CARD/games.jsonl" 2>/dev/null | root_filter | tail -n 1)
 case "$last" in
-  *'"s":'*) append_line games.jsonl "{\"v\":1,\"t\":$t,\"game\":$game_json,\"ok\":true}" ;;
+  *'"s":'*) append_line games.jsonl "{\"v\":1,\"t\":$t,\"game\":$game_json,\"ok\":true$root_field}" ;;
 esac
 
-append_line plays.jsonl "{\"v\":1,\"game\":$game_json,\"t\":$t,\"s\":$seconds}"
+append_line plays.jsonl "{\"v\":1,\"game\":$game_json,\"t\":$t,\"s\":$seconds$root_field}"
 rotate_plays
 exit 0

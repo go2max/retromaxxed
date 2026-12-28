@@ -4,7 +4,8 @@
 #
 # The five longest-played games, the five with most sessions, and the total time. Reads play records only.
 
-# Every play, folded per game: "total<TAB>sessions<TAB>longest<TAB>game". Totals are included.
+# Every play, folded per game and folder: "total<TAB>sessions<TAB>longest<TAB>root<TAB>game". Totals are included. The
+# root is empty for the home folder, or "roms2"/"roms" for a game on the other one, so one path on two cards stays two games.
 fold_plays() {
   # A missing file would stop awk, so an empty placeholder stands in for it.
   local totals="$CARD/plays-totals.jsonl" plays="$CARD/plays.jsonl"
@@ -26,37 +27,77 @@ fold_plays() {
       j = index(s, b); if (j == 0) return ""
       return substr(s, 1, j - 1)
     }
+    function keyof(g, r) { G[r SUBSEP g] = g; R[r SUBSEP g] = r; return r SUBSEP g }
     FILENAME ~ /plays-totals/ {
       if (!match($0, /"game":"(([^"\\]|\\.)*)"/)) next
-      g = unesc(substr($0, RSTART + 8, RLENGTH - 9))
-      S[g] += field($0, "\"s\":", ",\"n\":") + 0
-      N[g] += field($0, "\"n\":", ",\"max\":") + 0
-      m = field($0, "\"max\":", ",\"first\":") + 0; if (m > M[g]) M[g] = m
+      k = keyof(unesc(substr($0, RSTART + 8, RLENGTH - 9)), field($0, ",\"root\":\"", "\"}"))
+      S[k] += field($0, "\"s\":", ",\"n\":") + 0
+      N[k] += field($0, "\"n\":", ",\"max\":") + 0
+      m = field($0, "\"max\":", ",\"first\":") + 0; if (m > M[k]) M[k] = m
       next
     }
     {
       if (!match($0, /"game":"(([^"\\]|\\.)*)"/)) next
-      g = unesc(substr($0, RSTART + 8, RLENGTH - 9))
+      k = keyof(unesc(substr($0, RSTART + 8, RLENGTH - 9)), field($0, ",\"root\":\"", "\"}"))
       s = field($0, "\"s\":", "}") + 0
-      S[g] += s; N[g] += 1; if (s > M[g]) M[g] = s
+      S[k] += s; N[k] += 1; if (s > M[k]) M[k] = s
     }
-    END { for (g in S) printf "%d\t%d\t%d\t%s\n", S[g], N[g], M[g], g }
+    END { for (k in S) printf "%d\t%d\t%d\t%s\t%s\n", S[k], N[k], M[k], R[k], G[k] }
   ' "$totals" "$plays" 2>/dev/null
 }
 
+# The titles in one games folder: "root<TAB>system/path<TAB>name" for each game whose gamelist has a name.
+# The root is "" for the home folder. Reads gamelists only.
+titles_in() { # root-name folder
+  local rname="$1" base="$2" f
+  for f in "$base"/*/gamelist.xml; do
+    [ -f "$f" ] && [ ! -L "$f" ] || continue
+    awk -v R="$rname" -v SYS="$(basename "$(dirname "$f")")" '
+      function unxml(s) {
+        gsub(/&lt;/, "<", s); gsub(/&gt;/, ">", s); gsub(/&quot;/, "\"", s); gsub(/&apos;/, "\047", s); gsub(/&amp;/, "\\&", s)
+        return s
+      }
+      BEGIN { RS = "</game>" }
+      {
+        if (!match($0, /<path>[^<]*<\/path>/)) next
+        p = unxml(substr($0, RSTART + 6, RLENGTH - 13)); sub(/^\.\//, "", p)
+        if (!match($0, /<name>[^<]*<\/name>/)) next
+        name = unxml(substr($0, RSTART + 6, RLENGTH - 13))
+        gsub(/[\t\n\r]/, " ", name); gsub(/[\t\n\r]/, " ", p)
+        if (name != "") printf "%s\t%s/%s\t%s\n", R, SYS, p, name
+      }' "$f" 2>/dev/null
+  done
+}
+
+# The title for each game in the fold, from the gamelist on its own folder. Without a title, the path is shown, as before.
+# Input: fold rows. Output: the same rows with the title in place of the path: total, sessions, longest, title.
+with_titles() {
+  local tf="$FS/dev/shm/rk3326-studio-titles.$$" other=""
+  mkdir -p "$FS/dev/shm" 2>/dev/null
+  {
+    titles_in "" "$FS$ROMS_ROOT"
+    other=$(other_games_root) && titles_in "$other" "$FS/$other"
+  } > "$tf"
+  awk -F'\t' -v TF="$tf" '
+    BEGIN { while ((getline line < TF) > 0) { n = split(line, a, "\t"); if (n >= 3) T[a[1] "\t" a[2]] = a[3] }; close(TF) }
+    { t = T[$4 "\t" $5]; if (t == "") t = $5; printf "%s\t%s\t%s\t%s\n", $1, $2, $3, t }'
+  rm -f -- "$tf"
+}
+
 leaderboard_text() {
-  local data total sessions
+  local data rows total sessions
   data=$(fold_plays)
   if [ -z "$data" ]; then
     printf '%s\n' "Play something first." "" "Games that run for 20 seconds or more" "are counted here."
     return 0
   fi
+  rows=$(printf '%s\n' "$data" | with_titles)
   total=$(printf '%s\n' "$data" | awk -F'\t' '{ s += $1 } END { print s + 0 }')
   sessions=$(printf '%s\n' "$data" | awk -F'\t' '{ n += $2 } END { print n + 0 }')
   printf '%s\n' "Longest played"
-  printf '%s\n' "$data" | sort -t$'\t' -k1,1nr | head -n 5 | awk -F'\t' '{ g = $4; gsub(/[\t\n\r]/, " ", g); printf " %d. %-26.26s %s\n", NR, g, sprintf("%dh %02dm", int($1 / 3600), int(($1 % 3600) / 60)) }'
+  printf '%s\n' "$rows" | sort -t$'\t' -k1,1nr | head -n 5 | awk -F'\t' '{ g = $4; gsub(/[\t\n\r]/, " ", g); printf " %d. %-26.26s %s\n", NR, g, sprintf("%dh %02dm", int($1 / 3600), int(($1 % 3600) / 60)) }'
   printf '\n%s\n' "Most sessions"
-  printf '%s\n' "$data" | sort -t$'\t' -k2,2nr | head -n 5 | awk -F'\t' '{ g = $4; gsub(/[\t\n\r]/, " ", g); printf " %d. %-26.26s %s\n", NR, g, $2 " sessions" }'
+  printf '%s\n' "$rows" | sort -t$'\t' -k2,2nr | head -n 5 | awk -F'\t' '{ g = $4; gsub(/[\t\n\r]/, " ", g); printf " %d. %-26.26s %s\n", NR, g, $2 " sessions" }'
   printf '\n%s %dh %02dm  (%s sessions)\n' "Total played:" "$((total / 3600))" "$(((total % 3600) / 60))" "$sessions"
 }
 
