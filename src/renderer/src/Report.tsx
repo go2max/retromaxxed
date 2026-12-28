@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CardCleanup } from './CardCleanup'
 import { matchSectionShortcut, shortcutLines } from '../../core/shortcuts'
 import type { CardLayout, CardReport, ChangeCheck, DtbFile, DtbProblem, Partition, ScreenResult } from '../../core/types'
@@ -23,6 +23,7 @@ import { KindSection } from './CardKind'
 import type { Pairing } from '../../core/card-kind'
 import { Tabs, type TabId } from './Tabs'
 import { ToolsTab } from './tools'
+import { LEAVE_TEXT } from './tools/edit-details/fields'
 import { SavesTab } from './Saves'
 import { useSaves } from './useSaves'
 import { useBackup } from './useBackup'
@@ -536,6 +537,13 @@ export function Report({
   kind?: KindProps
 }) {
   const [tab, setTab] = useState<TabId>('overview')
+  // Set by the open tool while it holds choices. Its state is dropped when the tab changes, so ask first.
+  const toolsUnsaved = useRef(false)
+  const changeTab = (next: TabId) => {
+    if (next === tab) return
+    if (tab === 'tools' && toolsUnsaved.current && !window.confirm(LEAVE_TEXT)) return
+    setTab(next)
+  }
   // Tool screens ask for a tab by name (for example the Backup button in Card health history). No tool gets a path.
   useEffect(() => {
     const open = (event: Event) => {
@@ -688,7 +696,7 @@ export function Report({
 
       <Tabs
         value={tab}
-        onChange={setTab}
+        onChange={changeTab}
         panels={{
           overview: (
             <Overview
@@ -719,7 +727,7 @@ export function Report({
           play: <PlayTab view={play} onGoTo={() => setTab('handheld')} />,
           history: <HistoryTab changes={changes} repairs={repairs} />,
           logs: <LogsTab view={logs} onGoTo={(tab) => setTab(tab)} />,
-          tools: <ToolsTab driveId={report.driveId} />,
+          tools: <ToolsTab driveId={report.driveId} unsaved={toolsUnsaved} />,
           files: <HardwareFiles report={report} />
         }}
       />
