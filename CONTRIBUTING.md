@@ -70,7 +70,7 @@ Put the issue number at the end when it helps, and add a `Refs #50` line in the 
 git push -u origin 50-mac-file-cleaner
 ```
 
-GitHub will show a button to open a pull request. Choose `main` as the target and fill in the form. Write `Closes #50` in the description if it completes the issue, or `Refs #50` if it only covers part of it.
+GitHub will show a button to open a pull request. Start the title with the kind of change, like `fix(saves): keep the list after a refresh` or `feat(games): add a filter`. A check tells you if it's off. Choose `main` as the target and fill in the form. Write `Closes #50` in the description if it completes the issue, or `Refs #50` if it only covers part of it.
 
 ### 6. Review
 
