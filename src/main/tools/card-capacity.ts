@@ -18,6 +18,7 @@ import {
   type StopReason
 } from '../../core/card-capacity'
 import { checkDrive } from '../../core/safety'
+import { recordCapacityJudgement } from './card-health'
 import type { MainTool, ToolAction, ToolContext } from '../../core/tool-types'
 import type { Drive } from '../../core/types'
 
@@ -171,6 +172,7 @@ const verify: ToolAction = async (context) =>
     else await store.save({ ...run, phase: 'leftover' })
     const text = describeJudgement(outcome.judgement)
     await recordRun(context, outcome.judgement.kind === 'pass' ? 'done' : 'partly', text.heading)
+    await recordCapacityJudgement(context.drive, outcome.judgement)
     return {
       status: 'finished',
       kind: outcome.judgement.kind,

@@ -9,6 +9,7 @@ import { readLibrary } from '../src/core/library'
 import { makeSampleCard } from '../src/core/sample'
 import { searchGames } from '../src/core/search'
 import type { Drive } from '../src/core/types'
+import { makeTarGz } from './tar-fixtures'
 
 let root: string
 let card: Drive
@@ -122,7 +123,8 @@ describe('bios and settings on the sample card', () => {
   it('backs up BIOS files and ArkOS settings next to the saves, whatever the sample card holds', async () => {
     await put('bios/own-bios.bin', 'own bios')
     await mkdir(join(cardFolder, 'EASYROMS', 'backup'), { recursive: true })
-    await writeFile(join(cardFolder, 'EASYROMS', 'backup', 'arkosbackup.tar.gz'), 'own settings')
+    const archive = makeTarGz([{ name: '.config/retroarch/retroarch.cfg', data: Buffer.from('own settings') }])
+    await writeFile(join(cardFolder, 'EASYROMS', 'backup', 'arkosbackup.tar.gz'), archive)
     const plan = await planBackup(card)
     expect(plan.bios.files).toBeGreaterThanOrEqual(1)
     expect(plan.settings.files).toBeGreaterThanOrEqual(1)
@@ -131,7 +133,7 @@ describe('bios and settings on the sample card', () => {
     expect(outcome.status).toBe('complete')
     const zip = await readZip(join(vault, (outcome as { name: string }).name))
     expect(zip.get('bios/EASYROMS/own-bios.bin')?.toString()).toBe('own bios')
-    expect(zip.get('settings/EASYROMS/arkosbackup.tar.gz')?.toString()).toBe('own settings')
+    expect(zip.get('settings/EASYROMS/arkosbackup.tar.gz')).toEqual(archive)
     expect(outcome).toMatchObject({ files: plan.boot.files + plan.bios.files + plan.settings.files + plan.saves.files })
   })
 })
