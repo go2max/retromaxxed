@@ -57,10 +57,19 @@ describe('listing', () => {
   it('lists only FAT32 and exFAT partitions, with positions and no paths', () => {
     const list = listCheckable(windowsCard, 'win32')
     expect(list).toEqual([
-      { index: 0, label: 'BOOT', filesystem: 'FAT32', size: 256e6 },
-      { index: 1, label: 'EASYROMS', filesystem: 'exFAT', size: 60e9 }
+      { index: 0, label: 'BOOT', shown: 'BOOT', filesystem: 'FAT32', size: 256e6 },
+      { index: 1, label: 'EASYROMS', shown: 'EASYROMS', filesystem: 'exFAT', size: 60e9 }
     ])
-    for (const item of list) expect(Object.keys(item).sort()).toEqual(['filesystem', 'index', 'label', 'size'])
+    for (const item of list) expect(Object.keys(item).sort()).toEqual(['filesystem', 'index', 'label', 'shown', 'size'])
+  })
+
+  it('shows the card\'s own name (ROMS2) while the stored label stays EASYROMS', () => {
+    const roms2 = {
+      ...windowsCard,
+      partitions: [{ ...windowsCard.partitions[1]!, label: 'EASYROMS', realLabel: 'ROMS2' }]
+    }
+    const [item] = listCheckable(roms2, 'win32')
+    expect(item).toMatchObject({ label: 'EASYROMS', shown: 'ROMS2' })
   })
 
   it('maps Linux filesystem names too', () => {
@@ -194,7 +203,8 @@ describe('macOS', () => {
     const result = await checkPartition(linuxCard, 0, deps('darwin', run), open)
     expect(result).toMatchObject({ answer: 'could-not-check', message: `Could not check. ${MAC_NOTE}` })
     expect(calls).toEqual([])
-    expect(listCheckable(linuxCard, 'darwin')).toEqual([])
+    // Mac partitions are listed for the First Aid steps; the check itself never runs.
+    expect(listCheckable(linuxCard, 'darwin').length).toBeGreaterThan(0)
   })
 })
 
