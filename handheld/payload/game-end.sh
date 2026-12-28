@@ -30,6 +30,25 @@ CLOCK_OK_AFTER=1704067200
 PENDING="$CARD/plays-rotate.pending"
 
 [ -f "$CARD/settings.conf" ] && [ ! -L "$CARD/settings.conf" ] || exit 0
+
+# With the clock choice on, the time now is kept as the last time seen, so a power-off that sets the clock back cannot
+# take it back at the next start (boot.sh uses the later of this and the saved time). It only ever moves forward, and
+# costs one small read and at most one small write, and only when a game ends.
+record_clock_seen() {
+  local seen="$CARD/state/clock-seen.txt" now prev="" tmp="$CARD/state/clock-seen.txt.tmp"
+  grep -q '^clock=[0-9]' "$CARD/settings.conf" || return 0
+  now=$(date +%s 2>/dev/null) || return 0
+  case "$now" in ''|*[!0-9]*|?????????????*) return 0 ;; esac
+  [ "$now" -ge "$CLOCK_OK_AFTER" ] 2>/dev/null || return 0
+  if [ -f "$seen" ] && [ ! -L "$seen" ]; then prev=$(head -c 13 "$seen" 2>/dev/null | tr -d '\r\n'); fi
+  case "$prev" in ''|*[!0-9]*) prev=0 ;; esac
+  [ "$now" -gt "$prev" ] 2>/dev/null || return 0
+  [ -L "$CARD/state" ] && return 0
+  mkdir -p "$CARD/state" 2>/dev/null || return 0
+  printf '%s\n' "$now" > "$tmp" && sync -- "$tmp" 2>/dev/null; mv -f -- "$tmp" "$seen" 2>/dev/null || rm -f -- "$tmp"
+}
+record_clock_seen
+
 grep -qx 'recordGames=1' "$CARD/settings.conf" || exit 0
 [ -f "$SHM/current" ] || exit 0
 

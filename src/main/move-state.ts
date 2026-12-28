@@ -7,6 +7,7 @@ import { checkDrive } from '../core/safety'
 import type { CardIdentity } from '../core/bring-over'
 import { matchesGamesCard, type CardShape } from '../core/games-card'
 import type { FlashRefusal, FlashTarget, PartitionInImage } from '../core/move-types'
+import type { HashOutcome } from '../core/os-image'
 import type { CardReport, Drive, Partition } from '../core/types'
 
 export const MOVE_STEP_COUNT = 7
@@ -44,6 +45,8 @@ export interface ImageRecord {
   partitions: PartitionInImage[]
   /** True when the image is a practice image made by this app. */
   practice: boolean
+  /** The image's last-modified time when it was checked. Written again only if it is still the same. */
+  mtimeMs?: number
 }
 
 export interface CopyRecord {
@@ -73,6 +76,10 @@ export interface MoveState {
   image: ImageRecord | null
   /** The practice run that passed for this card and image. A write needs one for the same card, size and image. */
   practiceOk: { cardId: string; cardSize: number | null; imageSha256: string } | null
+  /** The last hash comparison for the image, kept for the write gate. Cleared when another image is checked. */
+  hashCheck?: { imageSha256: string; status: 'matches' | 'does-not-match'; outcome: HashOutcome } | null
+  /** The SHA-256 of the image the person ticked to go on without a check. */
+  uncheckedOk?: string | null
   /** The new card. "app": written by this app. "rufus": the person wrote it with Rufus, so the app can't check the image. */
   written: { card: CardRef; imageSha256: string; by: 'app' | 'rufus' } | null
   /** The handheld folder that was applied to the new card last. */
@@ -100,6 +107,10 @@ export interface MoveView {
   systemId: string | null
   image: { name: string; size: number; sha256: string; practice: boolean } | null
   practiceOk: MoveState['practiceOk']
+  /** The last hash comparison for this image, for the download step. Null when none was made. */
+  hash: { status: HashOutcome['status'] | 'not-checked'; algorithm: string | null; note: string | null; warning: string | null; computed: HashOutcome['computed'] } | null
+  /** True when the person ticked that they understand the image is not checked. */
+  uncheckedOk: boolean
   written: { cardName: string; cardSize: number | null; imageSha256: string; by: 'app' | 'rufus' } | null
   model: MoveState['model']
   tried: MoveState['tried']
@@ -279,6 +290,8 @@ export function viewOf(state: MoveState, allowCardWriting: boolean, flashingEnab
     systemId: state.systemId,
     image: state.image ? { name: state.image.name, size: state.image.size, sha256: state.image.sha256, practice: state.image.practice } : null,
     practiceOk: state.practiceOk,
+    hash: hashViewOf(state),
+    uncheckedOk: !!state.image && state.uncheckedOk === state.image.sha256,
     written: state.written
       ? { cardName: state.written.card.name, cardSize: state.written.card.size, imageSha256: state.written.imageSha256, by: state.written.by }
       : null,
@@ -290,6 +303,15 @@ export function viewOf(state: MoveState, allowCardWriting: boolean, flashingEnab
     allowCardWriting,
     flashingEnabled
   }
+}
+
+/** The hash result the window shows. A match is shown only for a real match; a file never compared shows as not checked. */
+function hashViewOf(state: MoveState): MoveView['hash'] {
+  const record = state.hashCheck
+  if (!state.image || !record || record.imageSha256 !== state.image.sha256) return null
+  const o = record.outcome
+  if (o.status === 'nothing-to-compare') return null
+  return { status: o.status, algorithm: o.algorithm, note: o.note, warning: o.warning, computed: o.computed }
 }
 
 function viewOfGames(games: GamesCardChoice | null): GamesCardView | null {
