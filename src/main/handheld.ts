@@ -6,7 +6,7 @@ import { applyGameFix } from '../core/game-fix'
 import { checkGamesWithStats } from '../core/game-check'
 import { cleanLastPlayed, planLastPlayed } from '../core/last-played'
 import { consoleInfo, consoleName } from '../core/consoles'
-import { addBackground, HELPER_FILE, installHelper, readHandheld, removeBackground, requestRemoval, saveSettings } from '../core/handheld'
+import { addBackground, HELPER_FILE, installHelper, isZoneName, readHandheld, removeBackground, requestRemoval, saveSettings } from '../core/handheld'
 import type { GameCheckReport, GameFix, HandheldSettings } from '../core/handheld-types'
 import { playReport, readPlays, suggestNext, writeBadges, writeSuggestions } from '../core/play'
 import { readLedger } from '../core/ledger'
@@ -37,7 +37,7 @@ export interface HandheldDeps {
 }
 
 const FIX_KINDS = new Set(['switch-emulator', 'fix-track-names', 'move-to-folder', 'set-aside'])
-const SETTING_KEYS = ['startupVolume', 'backgrounds', 'screensaver', 'recordGames'] as const
+const SETTING_KEYS = ['startupVolume', 'timeZone', 'backgrounds', 'screensaver', 'recordGames'] as const
 const PICTURE_ID = /^bg-[0-9a-f]{12}-[A-Za-z0-9_-]{0,40}\.(png|jpg)$/
 const MAX_PICTURE_BYTES = 2 * 1024 * 1024
 const MAX_SOURCE_BYTES = 25 * 1024 * 1024
@@ -109,7 +109,8 @@ function isSettings(value: unknown): value is HandheldSettings {
   if (typeof value !== 'object' || value === null) return false
   const s = value as Record<string, unknown>
   const volumeOk = s.startupVolume === null || (typeof s.startupVolume === 'number' && Number.isInteger(s.startupVolume) && s.startupVolume >= 0 && s.startupVolume <= 100)
-  return volumeOk && (s.backgrounds === 'off' || s.backgrounds === 'every-start' || s.backgrounds === 'every-day') && typeof s.screensaver === 'boolean' && typeof s.recordGames === 'boolean'
+  const zoneOk = s.timeZone === null || isZoneName(s.timeZone)
+  return volumeOk && zoneOk && (s.backgrounds === 'off' || s.backgrounds === 'every-start' || s.backgrounds === 'every-day') && typeof s.screensaver === 'boolean' && typeof s.recordGames === 'boolean'
 }
 
 /** The console a game id belongs to: the first path part that is a known console folder. */
