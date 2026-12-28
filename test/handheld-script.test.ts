@@ -257,8 +257,13 @@ d('start-up helper scripts', () => {
   })
 
   afterEach(() => {
-    spawnSync('pkill', ['-f', fs])
-  rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+    // A script stopped on purpose can leave a helper running that still writes its log. It is ended without a last
+    // word, and waited for, so nothing writes into the folder while it is being removed.
+    for (let i = 0; i < 50; i++) {
+      spawnSync('pkill', ['-KILL', '-f', base])
+      if (spawnSync('pgrep', ['-f', base]).status !== 0) break
+    }
+    rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   })
 
   it('installs on first start, and running it again changes nothing', async () => {
