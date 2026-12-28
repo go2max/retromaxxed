@@ -10,8 +10,11 @@ asks for a console only when a file type fits more than one, then copies. Copies
   the sheet readers (.cue, .gdi, .m3u).
 - `src/main/tools/game-importer.ts`: the tool. Holds computer paths; the window gets only names, sizes and reasons.
 - `src/renderer/src/tools/game-importer/tool.tsx`: the screen.
-- `src/core/ledger.ts`: adds the `import` action label.
-- `test/game-import.test.ts`: 27 tests, including copy, undo, a 300 MB cut-off, card removed, and a bad CRC.
+- `src/core/ledger.ts`: adds the `import` action label. `tool.css` beside the screen: the calm layout.
+- `test/game-import.test.ts`: planner and copy tests, including undo, a 300 MB cut-off, card removed, a bad CRC, and
+  playlists (missing track, loop, shared disc, third level).
+- `test/game-importer-tool.test.ts`: the tool with a fake file dialog: wrong plan id, changed choices, source changed,
+  card swapped, cancel halfway, a link, and no computer path in any result or ledger entry.
 
 ## Decisions
 - Copies go through `applyStreamedFiles` in `changes.ts`, which already streams, reads back, and removes partial files.
@@ -24,12 +27,13 @@ asks for a console only when a file type fits more than one, then copies. Copies
 
 ## Not done
 - Drag and drop. The window can't send paths safely, so only "Choose files" works.
-- Folders. The picker takes files only.
 - Looking inside .zip, .chd or .iso files to work out the console. The person always chooses.
-- A sheet that can't be read refuses only itself; its track files are not linked to it.
+- A sheet that can't be read refuses only itself; its track files are not linked to it, so they can still be copied alone.
+- Two levels only: a playlist, its discs, their tracks. Deeper nesting is refused.
+- Folders picked whole, and dropping files.
 - The duplicate check by content (same game, another region).
 - Two-partition cards: the person chooses, but this is not tested on a real card.
-- No test of the tool wiring itself, no screenshot of the screen, and no test on a real SD card.
+- Screens were checked only in the sample card in the Electron app (light 1080, dark 640). Not on a real SD card or handheld.
 
 ## If this breaks, look at
 - Refusals that look wrong: `planImport` in `src/core/game-import.ts`, in its numbered steps.

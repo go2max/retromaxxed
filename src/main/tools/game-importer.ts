@@ -225,6 +225,17 @@ const planAction: ToolAction = async (context, args) => {
   return shown
 }
 
+/** "1 file" or "3 files". Never "file(s)". */
+function files(count: number): string {
+  return `${count} ${count === 1 ? 'file' : 'files'}`
+}
+
+/** At most ten names, then "and N more". */
+export function listNames(names: string[]): string {
+  const shown = names.slice(0, 10).join(', ')
+  return names.length > 10 ? `${shown}, and ${names.length - 10} more` : shown
+}
+
 function failureText(reason: string): string {
   switch (reason) {
     case 'changed-since-preview':
@@ -265,7 +276,7 @@ const copy: ToolAction = async (context, args) => {
       }
     }
   })
-  const title = `Imported ${ready.length} ${ready.length === 1 ? 'file' : 'files'}`
+  const title = `Imported ${files(ready.length)}`
   const outcome = await context.change(() =>
     applyStreamedFiles(single, streamed, title, (p) => context.progress(p.done, p.total), context.signal)
   )
@@ -282,7 +293,7 @@ const copy: ToolAction = async (context, args) => {
   if (outcome.status === 'done') {
     await context.record({ action: 'import', title, items, result: 'done' })
     sessions.delete(drive.id)
-    return { status: 'done', copied: copiedNames.length, notCopied: [], message: `${copiedNames.length} file(s) copied.` }
+    return { status: 'done', copied: copiedNames.length, notCopied: [], message: `${files(copiedNames.length)} copied.` }
   }
   const reason = failureText(outcome.reason)
   await context.record({ action: 'import', title, items: items.filter((i) => copiedNames.includes(i.name)), result: copiedNames.length === 0 ? 'failed' : 'partly', reason })
@@ -291,7 +302,7 @@ const copy: ToolAction = async (context, args) => {
     status: copiedNames.length === 0 ? 'failed' : 'partly',
     copied: copiedNames.length,
     notCopied,
-    message: `${reason} ${notCopied.length} file(s) did not copy: ${notCopied.join(', ')}.`,
+    message: notCopied.length === 0 ? reason : `${reason} ${files(notCopied.length)} did not copy: ${listNames(notCopied)}.`,
     undo: outcome.status === 'interrupted' ? 'Some files are on the card and could not be taken back yet. Open History to finish undoing.' : null
   }
 }

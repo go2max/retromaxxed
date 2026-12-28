@@ -134,7 +134,6 @@ export function namesInSheet(ext: string, text: string): string[] {
   return out
 }
 
-const SHEET_EXTS = new Set(['.cue', '.gdi', '.m3u'])
 
 /**
  * Works out where each file goes and whether it can be copied. Pure: the caller reads the computer and the card,
@@ -182,58 +181,135 @@ export function planImport(input: PlanInput): ImportPlan {
     else item.status = 'needs-choice'
   })
 
-  // Step 2: sheets. A sheet and the files it names go together, and take the sheet's console. A problem refuses the
-  // sheet, and the files it had already matched too (step 5 does that).
-  items.forEach((sheet, i) => {
-    if (!SHEET_EXTS.has(extAt(i)) || sheet.status === 'refused') return
-    const text = input.files[i]!.text
-    if (text === null) return refuse(sheet, 'is a game sheet that could not be read, or is too big to check.')
-    const key = baseAt(i).toLowerCase()
-    const members: number[] = []
-    let problem: string | null = null
-    for (const raw of namesInSheet(extAt(i), text)) {
-      if (raw.includes('/') || raw.includes('\\') || raw === '..' || raw === '.') {
-        problem = `points at "${raw}", which is outside its own folder.`
-        break
-      }
-      const want = raw.toLowerCase()
-      const j = input.files.findIndex((f, k) => k !== i && baseOf(f.name).toLowerCase() === want && items[k]!.status !== 'refused')
-      if (j < 0) {
-        problem = `needs ${raw}, which is not in the selection. Choose it too.`
-        break
-      }
-      if (SHEET_EXTS.has(extAt(j))) {
-        problem = `lists ${raw}, which is another game sheet.`
-        break
-      }
-      if (items[j]!.group !== null && items[j]!.group !== key) {
-        problem = `shares ${raw} with another game sheet.`
-        break
-      }
-      members.push(j)
+  // Step 2: sets. A playlist (.m3u) may list disc sheets (.cue, .gdi) and single files. A disc sheet lists only
+  // single files. Two levels at most: a playlist, its discs, their tracks. A sheet that stands alone is a set too.
+  // Each file belongs to one set. A file that two sets claim makes every one of them refused.
+  const keyOf = (i: number) => baseAt(i).toLowerCase()
+  const ext = (i: number) => extAt(i)
+  const isPlaylist = (i: number) => ext(i) === '.m3u'
+  const isDisc = (i: number) => ext(i) === '.cue' || ext(i) === '.gdi'
+  const owner = new Map<number, string>()
+  const failed = new Map<string, string>()
+  // The first problem for a set is the one reported. Every member is still claimed, so all of it is refused together.
+  const fail = (set: string, reason: string) => {
+    if (!failed.has(set)) failed.set(set, reason)
+  }
+  const clash = new Set<string>()
+  const claim = (j: number, key: string) => {
+    const cur = owner.get(j)
+    if (cur === undefined) owner.set(j, key)
+    else if (cur !== key) {
+      clash.add(cur)
+      clash.add(key)
     }
-    sheet.group = key
-    for (const j of members) items[j]!.group = key
-    if (problem !== null) refuse(sheet, problem)
-  })
+  }
+  const usable = (i: number) => items[i]!.status !== 'refused'
+  // Resolves the names a sheet points at. Records the first problem for the set and returns null.
+  const resolve = (set: string, from: number, raw: string): number | null => {
+    if (raw.includes('/') || raw.includes('\\') || raw === '..' || raw === '.') {
+      fail(set, `points at "${raw}", which is outside its own folder.`)
+      return null
+    }
+    const want = raw.toLowerCase()
+    const j = input.files.findIndex((f, k) => k !== from && baseOf(f.name).toLowerCase() === want && usable(k))
+    if (j < 0) {
+      fail(set, `needs ${raw}, which is not in the selection. Choose it too.`)
+      return null
+    }
+    return j
+  }
+  const playlists = items.map((_, i) => i).filter((i) => isPlaylist(i) && usable(i))
+  for (const i of playlists) {
+    const key = keyOf(i)
+    const text = input.files[i]!.text
+    if (text === null) {
+      fail(key, 'is a game sheet that could not be read, or is too big to check.')
+      continue
+    }
+    owner.set(i, key)
+    for (const raw of namesInSheet('.m3u', text)) {
+      const j = resolve(key, i, raw)
+      if (j === null) continue
+      if (j === i || isPlaylist(j)) {
+        fail(key, `lists ${raw}, which is a playlist. Playlists can't list playlists.`)
+        break
+      }
+      if (isDisc(j)) {
+        const discText = input.files[j]!.text
+        if (discText === null) {
+          fail(key, `needs ${raw}, which could not be read, or is too big to check.`)
+          continue
+        }
+        claim(j, key)
+        for (const track of namesInSheet(ext(j), discText)) {
+              const k = resolve(key, j, track)
+          if (k === null) continue
+          if (k === i || k === j || isPlaylist(k) || isDisc(k)) {
+            fail(key, `${raw} lists ${track}, which is a sheet or a loop. Two levels at most.`)
+            break
+          }
+          claim(k, key)
+        }
+      } else {
+        claim(j, key)
+      }
+    }
+  }
+  for (const i of items.map((_, n) => n)) {
+    if (!isDisc(i) || !usable(i) || owner.has(i)) continue
+    const key = keyOf(i)
+    const text = input.files[i]!.text
+    if (text === null) {
+      fail(key, 'is a game sheet that could not be read, or is too big to check.')
+      continue
+    }
+    claim(i, key)
+    for (const track of namesInSheet(ext(i), text)) {
+      const k = resolve(key, i, track)
+      if (k === null) continue
+      if (k === i || isPlaylist(k) || isDisc(k)) {
+        fail(key, `lists ${track}, which is a sheet or a loop. Two levels at most.`)
+        break
+      }
+      claim(k, key)
+    }
+  }
+  for (const [j, key] of owner) items[j]!.group = key
+  for (const key of new Set([...clash, ...failed.keys()])) {
+    const reason = clash.has(key)
+      ? "is listed by more than one game sheet, so the sets can't be copied."
+      : failed.get(key)!
+    for (const item of items) {
+      if (item.group === key && item.status !== 'refused') refuse(item, reason)
+    }
+    const own = items.findIndex((_, n) => keyOf(n) === key && (isPlaylist(n) || isDisc(n)))
+    if (own >= 0 && items[own]!.status !== 'refused') refuse(items[own]!, reason)
+  }
+  for (const key of clash) {
+    for (const item of items) if (item.group === key) refuse(item, "is listed by more than one game sheet, so the sets can't be copied.")
+  }
 
-  // Step 3: folders for the files in a sheet's set come from the sheet.
-  const sheetByKey = new Map<string, ImportItem>()
+  // Step 3: the set's console. The top sheet's choice (asked once) is used for every file in the set.
+  const topByKey = new Map<string, ImportItem>()
   items.forEach((item, i) => {
-    if (item.group !== null && SHEET_EXTS.has(extAt(i))) sheetByKey.set(item.group, item)
+    if (item.group !== null && keyOf(i) === item.group) topByKey.set(item.group, item)
   })
   items.forEach((item) => {
     if (item.group === null || item.status === 'refused') return
-    const sheet = sheetByKey.get(item.group)
-    if (!sheet || sheet.status === 'refused') return
-    if (sheet.folder === null) {
-      item.status = 'needs-choice'
-      item.reason = `waits for ${sheet.name}, which needs a console chosen.`
+    const top = topByKey.get(item.group)
+    if (!top || top.status === 'refused') return
+    if (top.folder === null) {
+      if (item !== top) {
+        item.status = 'needs-choice'
+        item.reason = `waits for ${top.name}, which needs a console chosen.`
+      }
       return
     }
-    item.folder = sheet.folder
-    item.status = 'ready'
-    item.reason = null
+    item.folder = top.folder
+    if (item !== top) {
+      item.status = 'ready'
+      item.reason = null
+    }
   })
 
   // Step 4: the card. A name already there, a duplicate in this batch, and FAT's size limit.
@@ -263,7 +339,7 @@ export function planImport(input: PlanInput): ImportPlan {
   const needMap = new Map<string, NeedChoice>()
   items.forEach((item, i) => {
     if (item.status !== 'needs-choice') return
-    if (item.group !== null && !SHEET_EXTS.has(extAt(i))) return
+    if (item.group !== null && item.group !== keyOf(i)) return
     const ext = extAt(i)
     const options = consolesForExt(ext, consoles)
     const entry = needMap.get(ext) ?? { ext, options: options.map((o) => ({ folder: o.folder, name: o.name })), files: 0 }

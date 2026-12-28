@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { ToolScreen, ToolScreenProps } from '../index'
+import './tool.css'
 
 interface PlanItem {
   id: number
@@ -41,7 +42,9 @@ interface Outcome {
   undo?: string | null
 }
 
-const mb = (bytes: number) => `${Math.ceil(bytes / 1e6)} MB`
+/** Sizes a person reads: KB under 1 MB, MB under 1 GB, GB after that. */
+const mb = (bytes: number) =>
+  bytes < 1e6 ? `${Math.max(1, Math.ceil(bytes / 1e3))} KB` : bytes < 1e9 ? `${Math.ceil(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`
 
 function Screen({ driveId, run, progress }: ToolScreenProps) {
   const [plan, setPlan] = useState<PlanView | null>(null)
@@ -173,11 +176,13 @@ function Screen({ driveId, run, progress }: ToolScreenProps) {
           <ul className="importer-list">
             {plan.items.map((item) => (
               <li key={item.id} className={`importer-item importer-${item.status}`}>
-                <span className="importer-name">{item.name}</span>
-                <span className="muted small">
-                  {mb(item.bytes)}
-                  {item.group ? ` · goes with ${item.group}` : ''}
-                </span>
+                <div className="importer-head">
+                  <span className="importer-name">{item.name}</span>
+                  <span className="muted small">
+                    {mb(item.bytes)}
+                    {item.group ? ` · in ${item.group}` : ''}
+                  </span>
+                </div>
                 <span className="small">
                   {item.status === 'ready' && `Goes to ${item.console} (${item.to}).`}
                   {item.status === 'needs-choice' && (item.reason ?? 'Needs a console chosen above.')}
@@ -199,9 +204,6 @@ function Screen({ driveId, run, progress }: ToolScreenProps) {
         <section className="importer-step" role="status">
           <h3>{outcome.status === 'done' ? 'Copied' : 'Not finished'}</h3>
           <p>{outcome.message}</p>
-          {outcome.notCopied && outcome.notCopied.length > 0 && outcome.status !== 'done' && (
-            <p className="muted small">Not on the card: {outcome.notCopied.join(', ')}</p>
-          )}
           {outcome.undo && <p className="muted small">{outcome.undo}</p>}
         </section>
       )}

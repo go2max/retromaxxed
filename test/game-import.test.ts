@@ -138,7 +138,7 @@ describe('planImport: files that belong together', () => {
     expect(plan.items[0]!.status).toBe('refused')
     expect(plan.items[0]!.reason).toContain('Game (Track 2).bin')
     expect(plan.items[1]!.status).toBe('refused')
-    expect(plan.items[1]!.reason).toContain('goes with')
+    expect(plan.items[1]!.reason).toContain('Track 2')
     expect(plan.readyCount).toBe(0)
   })
 
@@ -310,5 +310,83 @@ describe('copying through applyStreamedFiles', () => {
     planImport(base({ files: [file('Mario.gba')], existing: new Set() }))
     expect((await readdir(card, { recursive: true })).sort()).toEqual(before)
     expect((await stat(join(card, 'gba', 'Other.gba'))).size).toBe(1)
+  })
+})
+
+describe('planImport: playlists with discs (two levels at most)', () => {
+  const m3u = 'Disc 1.cue\nDisc 2.cue\n'
+  const disc = (n: number, tracks: number[]) =>
+    tracks.map((t) => `FILE "D${n} T${t}.img" BINARY`).join('\n') + '\n'
+  const cueText = (n: number, tracks = [1, 2]) => disc(n, tracks)
+  const set = (over: Partial<PlanInput> = {}) =>
+    base({
+      choices: { '.m3u': 'psx' },
+      files: [
+        file('Game.m3u', 50, { text: m3u }),
+        file('Disc 1.cue', 50, { text: cueText(1) }),
+        file('Disc 2.cue', 50, { text: cueText(2) }),
+        file('D1 T1.img', 10),
+        file('D1 T2.img', 10),
+        file('D2 T1.img', 10),
+        file('D2 T2.img', 10)
+      ],
+      ...over
+    })
+
+  it('copies a playlist, its two discs and four tracks as one set, into one console', () => {
+    const plan = planImport(set())
+    expect(plan.items.every((i) => i.status === 'ready')).toBe(true)
+    expect(new Set(plan.items.map((i) => i.folder))).toEqual(new Set(['psx']))
+    expect(plan.readyCount).toBe(7)
+    expect(plan.needChoice).toEqual([])
+  })
+
+  it('refuses the whole set and names the missing track', () => {
+    const plan = planImport(set({ files: set().files.filter((f) => f.name !== 'D2 T2.img') }))
+    expect(plan.items.every((i) => i.status === 'refused')).toBe(true)
+    expect(plan.items[0]!.reason).toContain('D2 T2.img')
+    expect(plan.readyCount).toBe(0)
+  })
+
+  it('refuses a loop: a disc that lists its own playlist', () => {
+    const files = set().files
+    files[1] = file('Disc 1.cue', 50, { text: 'FILE "Game.m3u" BINARY\n' })
+    const plan = planImport(set({ files }))
+    expect(plan.items.slice(0, 3).every((i) => i.status === 'refused')).toBe(true)
+    expect(plan.items[1]!.reason).toContain('loop')
+  })
+
+  it('refuses both playlists when a disc is shared by two of them', () => {
+    const files = [...set().files, file('Other.m3u', 20, { text: 'Disc 1.cue\n' })]
+    const plan = planImport(set({ files }))
+    expect(plan.items.every((i) => i.status === 'refused')).toBe(true)
+    expect(plan.items.find((i) => i.name === 'Game.m3u')!.reason).toContain('more than one game sheet')
+    expect(plan.items.find((i) => i.name === 'Other.m3u')!.reason).toContain('more than one game sheet')
+  })
+
+  it('refuses a playlist that lists another playlist', () => {
+    const files = [...set().files, file('More.m3u', 20, { text: 'Game.m3u\n' })]
+    const plan = planImport(set({ files, choices: { '.m3u': 'psx' } }))
+    expect(plan.items.find((i) => i.name === 'More.m3u')!.status).toBe('refused')
+  })
+
+  it('refuses a third level: a track that is itself a sheet', () => {
+    const files = set().files
+    files[1] = file('Disc 1.cue', 50, { text: 'FILE "Disc 2.cue" BINARY\n' })
+    const plan = planImport(set({ files }))
+    expect(plan.items.slice(0, 3).every((i) => i.status === 'refused')).toBe(true)
+  })
+
+  it('asks for the console once, for the playlist, and the discs wait for it', () => {
+    const plan = planImport(set({ choices: {} }))
+    expect(plan.needChoice.map((n) => n.ext)).toEqual(['.m3u'])
+    expect(plan.items[1]!.status).toBe('needs-choice')
+    expect(plan.items[3]!.status).toBe('needs-choice')
+  })
+
+  it('copies a chd disc listed by a playlist as a single file in the set', () => {
+    const files = [file('Game.m3u', 20, { text: 'Disc A.chd\n' }), file('Disc A.chd', 100)]
+    const plan = planImport(base({ files, choices: { '.m3u': 'psx' } }))
+    expect(plan.items.map((i) => i.status)).toEqual(['ready', 'ready'])
   })
 })
