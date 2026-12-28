@@ -4,6 +4,8 @@ import { defineConfig } from 'electron-vite'
 
 export default defineConfig({
   main: {
+    // The commit this copy is built from, so "See it on GitHub" opens exactly that code. Empty for a copy built by hand.
+    define: { __BUILD_COMMIT__: JSON.stringify(process.env['GITHUB_SHA'] ?? '') },
     build: {
       rollupOptions: {
         input: {
