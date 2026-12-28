@@ -25,3 +25,18 @@
 **Tested.** tsc passes. The DTB, scan, identify, black-screen, report-text, systems, check-up and hardware-compare tests pass. Mutation check: making empty files read as fine fails the new "says why" test. Screenshots: 1080px light and 640px dark, with 33 files; Details open; no sideways scroll.
 
 **If this breaks, look at.** `problemOf` and `otherBootFiles` in `src/core/scan.ts`; `DtbRow` and `HardwareFiles` in `src/renderer/src/Report.tsx`. If a card shows "No DTB found" while a file is there, check `isDtb` (case, `._` names) and the boot partition choice in `findBootPartition`.
+
+## #3 Known-file check on the same tab
+
+**What it does.** Each readable file is checked against the community list (`data/dtb-signatures.json`) by its SHA-256, in the main process, through the Hardware tool's `screenFiles` action. The line says "Known: <device>" or "Not in the list". Details list every match with screen, system, name in the source, source link and who checked it. A damaged list is shown as "couldn't be read", never as "Not in the list".
+
+**Decisions.**
+- Reused the existing lookup (`lookupBytes`) and `screenFiles` instead of a second one. Added `matches` to its lines.
+- The list format rejects a hash listed twice, so one file can only show one device today. The window already takes a list, so several devices will show once the format allows it. Not changed here.
+- The real list is still empty, so the tests use a made-up table in the test file, never `data/`.
+
+**Not done.** Several devices for one hash (see above). Screenshots show "Not in the list" only; the "Known" line was checked in tests, not on screen.
+
+**If this breaks, look at.** `screenFileStatuses` in `src/main/tools/hardware-compare.ts`; the `DtbRow` match line in `src/renderer/src/Report.tsx`; tests in `test/dtb-signatures.test.ts` (block "lookup in the main process").
+
+**Also in this round.** Folders on BOOT that couldn't be listed are named in one plain note on the card report.

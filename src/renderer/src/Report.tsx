@@ -219,8 +219,34 @@ function CopyButton({ text }: { text: string }) {
   )
 }
 
+/** One device a file's hash is listed for, as the list gives it. */
+interface DeviceMatch {
+  board: string
+  screen: string
+  system: string
+  file: string
+  source: string
+  confirmedBy: string
+}
+/** One line of the signature check, from the Hardware tool's screenFiles action, by file name. */
+interface ScreenFileLine {
+  name: string
+  status: 'known' | 'unknown' | 'unreadable'
+  matches?: DeviceMatch[]
+}
+/** The signature check for the whole card, or why it could not be made. */
+type ListCheck = { ok: true; byName: Record<string, ScreenFileLine> } | { ok: false; reason: string }
+
+const LIST_TEXT: Record<string, string> = {
+  database: "The list of known files couldn't be read. No file was compared with it, so none is shown as known or unknown.",
+  'card-unreadable': "The start-up partition couldn't be read, so the files couldn't be checked against the list.",
+  'card-gone': 'The card was taken out. Put it back in and check again.',
+  busy: 'Something else is using the card. Wait for it to finish, then check again.'
+}
+
 /** One line per file. Everything longer sits in Details, closed. */
-function DtbRow({ file: d }: { file: DtbFile }) {
+function DtbRow({ file: d, line }: { file: DtbFile; line: ScreenFileLine | undefined }) {
+  const matches = line?.status === 'known' ? line.matches ?? [] : []
   return (
     <li className="file hw-file">
       <div className="hw-line">
@@ -231,6 +257,12 @@ function DtbRow({ file: d }: { file: DtbFile }) {
         </span>
         {d.active && <span className="muted small">In use</span>}
         {d.problem && <span className="warn-text small">{PROBLEM_TEXT[d.problem]}</span>}
+        {d.problem === null && line?.status === 'known' && (
+          <span className="small hw-match">
+            Known: {matches.map((m) => m.board).join(', ')}
+          </span>
+        )}
+        {d.problem === null && line?.status === 'unknown' && <span className="muted small">Not in the list</span>}
       </div>
       {d.problem === null && (
         <details>
@@ -245,6 +277,29 @@ function DtbRow({ file: d }: { file: DtbFile }) {
               <code className="hw-hash">{d.sha256}</code> <CopyButton text={d.sha256} />
             </dd>
           </dl>
+          {matches.length > 0 && (
+            <div className="hw-matches">
+              <p className="muted small">Listed as the same file:</p>
+              {matches.map((m, i) => (
+                <dl key={i}>
+                  <dt>Device</dt>
+                  <dd>{m.board}</dd>
+                  <dt>Screen</dt>
+                  <dd>{m.screen}</dd>
+                  <dt>System</dt>
+                  <dd>{m.system}</dd>
+                  <dt>Name in the source</dt>
+                  <dd>{m.file}</dd>
+                  <dt>Source</dt>
+                  <dd>
+                    <code className="hw-hash">{m.source}</code>
+                  </dd>
+                  <dt>Checked by</dt>
+                  <dd>{m.confirmedBy}</dd>
+                </dl>
+              ))}
+            </div>
+          )}
         </details>
       )}
     </li>
@@ -255,11 +310,32 @@ function HardwareFiles({ report }: { report: CardReport }) {
   const [shown, setShown] = useState({ dtbs: report.dtbs, otherFiles: report.otherFiles })
   const [checking, setChecking] = useState(false)
   const [note, setNote] = useState<string | null>(null)
+  const [list, setList] = useState<ListCheck | null>(null)
+
+  // Compares the files with the community list in the main process. Only names and text come back.
+  const checkList = async (driveId: string): Promise<ListCheck> => {
+    try {
+      const result = await window.studio.runTool(driveId, 'hardware-compare', 'screenFiles')
+      if (!result.ok) return { ok: false, reason: result.reason }
+      const lines = (result.value as { lines: ScreenFileLine[] }).lines
+      return { ok: true, byName: Object.fromEntries(lines.map((l) => [l.name, l])) }
+    } catch {
+      return { ok: false, reason: 'failed' }
+    }
+  }
 
   // A different card, or a new scan of this one, replaces what was shown.
   useEffect(() => {
+    let alive = true
     setShown({ dtbs: report.dtbs, otherFiles: report.otherFiles })
     setNote(null)
+    setList(null)
+    void checkList(report.driveId).then((result) => {
+      if (alive) setList(result)
+    })
+    return () => {
+      alive = false
+    }
   }, [report])
 
   const checkAgain = async () => {
@@ -271,6 +347,7 @@ function HardwareFiles({ report }: { report: CardReport }) {
       if (!next) setNote('That card is no longer connected. Plug it back in to check again.')
       else {
         setShown({ dtbs: next.dtbs, otherFiles: next.otherFiles })
+        setList(await checkList(next.driveId))
         setNote('Checked again. Nothing on the card was changed.')
       }
     } catch {
@@ -295,13 +372,14 @@ function HardwareFiles({ report }: { report: CardReport }) {
           </span>
         )}
       </p>
+      {list && !list.ok && <p className="warn-text small">{LIST_TEXT[list.reason] ?? "The files couldn't be checked against the list. Try again."}</p>}
       {shown.dtbs.length === 0 ? (
         <p>No DTB found.</p>
       ) : (
         <div className="hw-list" role="region" aria-label="Hardware files" tabIndex={0}>
           <ul className="rows">
             {shown.dtbs.map((d) => (
-              <DtbRow key={d.name} file={d} />
+              <DtbRow key={d.name} file={d} line={list?.ok ? list.byName[d.name] : undefined} />
             ))}
           </ul>
         </div>
