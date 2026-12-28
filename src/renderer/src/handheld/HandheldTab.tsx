@@ -1,7 +1,7 @@
-import { Fragment, useEffect, useId, useState } from 'react'
+import { Fragment, useEffect, useId, useMemo, useState } from 'react'
 import type { HandheldStatus, ThemeBackgrounds } from '../../../core/handheld-types'
 import { plural, REMOVED_TEXT } from './text'
-import { ALL_SETTINGS, type SettingEntry } from '../../../core/handheld-catalogue'
+import { EVERY_SETTING, type SettingEntry } from '../../../core/handheld-catalogue'
 import type { HandheldState, Note } from './useHandheld'
 import './handheld.css'
 
@@ -96,6 +96,122 @@ function Volume({ view }: { view: HandheldState }) {
           <output htmlFor={sliderId}>{draft.startupVolume ?? 50}</output>
         </div>
       )}
+    </section>
+  )
+}
+
+/** The zones this computer's system knows. Empty when the system can't list them. */
+function allZones(): string[] {
+  try {
+    return Intl.supportedValuesOf('timeZone')
+  } catch {
+    return []
+  }
+}
+
+/** This computer's own zone. Offered as a suggestion only; it is never chosen for the person. */
+function computerZone(): string | null {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || null
+  } catch {
+    return null
+  }
+}
+
+const ZONE_SHOWN = 60
+
+function TimeZone({ view }: { view: HandheldState }) {
+  const draft = view.draft!
+  const groupName = useId()
+  const searchId = useId()
+  const listName = useId()
+  const zones = useMemo(allZones, [])
+  const here = useMemo(computerZone, [])
+  // Whether the person chose a zone. Kept apart from the draft, so choosing the list does not pick a zone for them.
+  const [choosing, setChoosing] = useState(draft.timeZone !== null)
+  const [query, setQuery] = useState('')
+  const search = query.trim().toLowerCase()
+  const matches = zones.filter((zone) => zone.toLowerCase().includes(search))
+  const shown = matches.slice(0, ZONE_SHOWN)
+  const suggest = here !== null && draft.timeZone !== here
+  return (
+    <section className="section" aria-labelledby="hh-zone">
+      <h2 id="hh-zone">Time zone</h2>
+      <p className="muted">The time zone is applied at the next start of the handheld. Save it to the card, then turn the handheld on.</p>
+      <fieldset className="segmented">
+        <legend className="sr-only">Time zone</legend>
+        <label>
+          <input
+            type="radio"
+            name={groupName}
+            checked={!choosing}
+            onChange={() => {
+              setChoosing(false)
+              view.updateDraft({ timeZone: null })
+            }}
+          />
+          <span>Leave as it is</span>
+        </label>
+        <label>
+          <input type="radio" name={groupName} checked={choosing} onChange={() => setChoosing(true)} />
+          <span>Choose a time zone</span>
+        </label>
+      </fieldset>
+      {choosing && (
+        <>
+          {suggest && (
+            <p className="small">
+              This computer is set to {here}.{' '}
+              <button type="button" className="link" onClick={() => view.updateDraft({ timeZone: here })}>
+                Use {here}
+              </button>
+            </p>
+          )}
+          {zones.length === 0 ? (
+            <p className="callout">This computer can't list its time zones, so none can be chosen here.</p>
+          ) : (
+            <>
+              <label htmlFor={searchId} className="block">
+                Search time zones
+              </label>
+              <input
+                id={searchId}
+                type="search"
+                className="zone-search"
+                value={query}
+                placeholder="For example London or Tokyo"
+                onChange={(event) => setQuery(event.target.value)}
+                autoComplete="off"
+              />
+              <p className="muted small" aria-live="polite">
+                {matches.length === 0
+                  ? 'No time zone matches.'
+                  : `${plural(matches.length, 'time zone')} match.${matches.length > ZONE_SHOWN ? ` Showing the first ${ZONE_SHOWN}. Type more to narrow the list.` : ''}`}
+              </p>
+              <ul className="zone-list" aria-labelledby={listName}>
+                {shown.map((zone) => (
+                  <li key={zone}>
+                    <label className="check-line">
+                      <input
+                        type="radio"
+                        name={`${listName}-zone`}
+                        value={zone}
+                        checked={draft.timeZone === zone}
+                        onChange={() => view.updateDraft({ timeZone: zone })}
+                      />
+                      <span>{zone}</span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              <span id={listName} className="sr-only">
+                Time zones
+              </span>
+            </>
+          )}
+        </>
+      )}
+      <p className="muted small">This sets the zone, not the clock. If the time is wrong after the handheld has been off, put it online once.</p>
     </section>
   )
 }
@@ -217,9 +333,9 @@ function EmulatorSettings({ view }: { view: HandheldState }) {
     <section className="section" aria-labelledby="hh-emulator">
       <h2 id="hh-emulator">Emulator settings</h2>
       <p className="muted">These apply at the next start of the handheld, not while a game is running. “Leave as it is” keeps the handheld's own setting.</p>
-      {ALL_SETTINGS.map((entry, index) => (
+      {EVERY_SETTING.map((entry, index) => (
         <Fragment key={entry.id}>
-          {entry.group !== ALL_SETTINGS[index - 1]?.group && <h3 className="sub">{entry.group}</h3>}
+          {entry.group !== EVERY_SETTING[index - 1]?.group && <h3 className="sub">{entry.group}</h3>}
           <EmulatorSetting entry={entry} value={choices[entry.id]} onChange={(value) => view.updateChoice(entry.id, value)} />
         </Fragment>
       ))}
@@ -335,6 +451,7 @@ export function HandheldTab({ view }: { view: HandheldState }) {
       <p className="muted">These settings are kept on the card. The handheld app reads them at each start.</p>
       <HandheldApp view={view} status={status} toolName={view.toolName} />
       <Volume view={view} />
+      <TimeZone view={view} />
       <Backgrounds view={view} status={status} />
       <Recording view={view} />
       <EmulatorSettings view={view} />

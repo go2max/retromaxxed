@@ -28,7 +28,9 @@ function dtb(name: string, screenKey: string | null, active: boolean): DtbFile {
     model: null,
     screenKey,
     active,
-    readable: true
+    readable: true,
+    modified: null,
+    problem: null
   }
 }
 

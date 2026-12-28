@@ -1,10 +1,10 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { dtbsNamedInBootIni } from '../src/core/identify'
 import { makeDtb, makeSampleCard } from '../src/core/sample'
-import { findGamesPartition, scanCard, withGamesPartition } from '../src/core/scan'
+import { findGamesPartition, scanBoot, scanCard, withGamesPartition } from '../src/core/scan'
 import type { Drive } from '../src/core/types'
 
 let folder: string
@@ -207,5 +207,83 @@ describe('withGamesPartition', () => {
   it('leaves a drive with no console-folder partition as it is', async () => {
     const drive: Drive = { ...card, partitions: [{ label: 'DATA', filesystem: 'exFAT', size: 1e9, mountPath: null }] }
     expect(await withGamesPartition(drive)).toBe(drive)
+  })
+})
+
+describe('hardware files on BOOT', () => {
+  const good = () => makeDtb('Test handheld', ['rockchip,rk3326'])
+
+  it('gives each file its size and changed date', async () => {
+    await utimes(boot('rk3326-r35s-linux.dtb'), new Date(2025, 2, 4, 12), new Date(2025, 2, 4, 12))
+    const report = await scanCard(card)
+    expect(report.dtbs[0]).toMatchObject({ name: 'rk3326-r35s-linux.dtb', modified: '2025-03-04', problem: null, readable: true })
+    expect(report.dtbs[0]!.size).toBeGreaterThan(0)
+  })
+
+  it('says why a damaged, empty or renamed file is not usable, and goes on with the rest', async () => {
+    await writeFile(boot('empty.dtb'), Buffer.alloc(0))
+    await writeFile(boot('renamed.dtb'), 'this is a text file, not a device tree, and it is long enough to pass the size check')
+    const cut = Buffer.alloc(64)
+    cut.writeUInt32BE(0xd00dfeed, 0)
+    cut.writeUInt32BE(100_000, 4) // says it is 100,000 bytes long; this file is 64
+    await writeFile(boot('cut.dtb'), cut)
+    const report = await scanCard(card)
+    const byName = Object.fromEntries(report.dtbs.map((d) => [d.name, d]))
+    expect(byName['empty.dtb']).toMatchObject({ problem: 'empty', readable: false })
+    expect(byName['renamed.dtb']).toMatchObject({ problem: 'not-a-device-tree', readable: false })
+    expect(byName['cut.dtb']).toMatchObject({ problem: 'cut-off', readable: false })
+    expect(byName['rk3326-r35s-linux.dtb']).toMatchObject({ problem: null, readable: true, active: true })
+  })
+
+  it('flags a file over the size limit as too large, not unreadable', async () => {
+    await writeFile(boot('huge.dtb'), Buffer.alloc(4 * 1024 * 1024 + 1))
+    const report = await scanCard(card)
+    expect(report.dtbs.find((d) => d.name === 'huge.dtb')).toMatchObject({ problem: 'too-large', sha256: '' })
+  })
+
+  it('lists .orig, .tony and boot.ini and sub-folder .dtb files without reading them as hardware', async () => {
+    await writeFile(boot('rk3326-r35s-linux.dtb.orig'), good())
+    await writeFile(boot('old.TONY'), 'x')
+    await writeFile(boot('._rk3326-r35s-linux.dtb'), good())
+    await mkdir(join(boot(''), 'extra'), { recursive: true })
+    await writeFile(join(boot(''), 'extra', 'panel.DTB'), good())
+    const { dtbs, otherFiles } = await scanBoot(join(folder, 'BOOT'))
+    expect(dtbs.map((d) => d.name)).toEqual(['rk3326-r35s-linux.dtb'])
+    expect(otherFiles.map((f) => [f.path, f.kind])).toEqual([
+      ['boot.ini', 'boot.ini'],
+      ['extra/panel.DTB', 'dtb'],
+      ['old.TONY', 'tony'],
+      ['rk3326-r35s-linux.dtb.orig', 'orig']
+    ])
+  })
+
+  it('says so, in a note, for a folder it would not look into, instead of showing nothing', async () => {
+    await mkdir(join(boot(''), 'd1', 'd2', 'd3', 'd4', 'd5'), { recursive: true })
+    await writeFile(join(boot(''), 'd1', 'd2', 'd3', 'd4', 'd5', 'deep.orig'), 'x')
+    const report = await scanCard(card)
+    expect(report.otherFiles.some((f) => f.path.endsWith('deep.orig'))).toBe(false)
+    expect(report.notes.join(' ')).toContain('"d1/d2/d3/d4/d5"')
+  })
+
+  it('shows no DTB as none, and a card with many files still lists them all', async () => {
+    await rm(boot('rk3326-r35s-linux.dtb'))
+    expect((await scanCard(card)).dtbs).toEqual([])
+    for (let i = 0; i < 30; i++) await writeFile(boot(`panel-${i}.dtb`), good())
+    expect((await scanCard(card)).dtbs).toHaveLength(30)
+  })
+
+  it('leaves the card exactly as it was', async () => {
+    const listing = async () => {
+      const names = (await readdir(join(folder, 'BOOT'))).sort()
+      const out: string[] = []
+      for (const n of names) {
+        const info = await stat(boot(n))
+        out.push(`${n}:${info.size}:${info.mtimeMs}`)
+      }
+      return out.join('\n')
+    }
+    const before = await listing()
+    await scanCard(card)
+    expect(await listing()).toBe(before)
   })
 })

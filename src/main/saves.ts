@@ -10,6 +10,7 @@ import { keepSaves, setDismissed, vaultIndexOf, type KeepOutcome, type VersionRe
 import { applyRestore, planRestore, type RestoreOutcome, type RestorePreview, type RestoreTarget } from '../core/save-restore'
 import { applyBackupRestore, planBackupRestore, type BackupRestoreOutcome, type BackupRestorePreview, type PartitionAssignment } from '../core/backup-restore'
 import { listBackups } from '../core/backup'
+import { applyRetention, KEEP_CHOICES, planRetention, setVersionKept, type KeepChoice, type RetentionOutcome, type RetentionPreview } from '../core/save-prune'
 import type { LedgerItem } from '../core/ledger'
 import { registerShareHandlers } from './save-share'
 
@@ -37,6 +38,8 @@ export interface SaveVersionInfo {
   shared: boolean
   bytes: number
   files: number
+  /** True when the person marked this version Keep. It is never removed. */
+  kept: boolean
 }
 
 const KEY = /^[^\n\r]{1,600}$/
@@ -79,6 +82,10 @@ function isAssignment(value: unknown): value is PartitionAssignment {
 
 function isKey(value: unknown): value is string {
   return typeof value === 'string' && KEY.test(value)
+}
+
+function isChoice(value: unknown): value is KeepChoice {
+  return value === 'all' || (typeof value === 'number' && (KEEP_CHOICES as readonly number[]).includes(value))
 }
 
 function isTargets(value: unknown): value is RestoreTarget[] {
@@ -163,7 +170,8 @@ export function registerSaveHandlers(deps: SavesDeps): void {
       empty: v.empty,
       shared: v.from === 'shared',
       bytes: v.files.reduce((sum, f) => sum + f.bytes, 0),
-      files: v.files.length
+      files: v.files.length,
+      kept: v.keep === true
     }))
   })
 
@@ -226,6 +234,35 @@ export function registerSaveHandlers(deps: SavesDeps): void {
       })
     }
   )
+
+  // "Keep" marks one version: it is then never removed. Writes the vault's index only; the card is not touched.
+  ipcMain.handle('saves:keep-version', async (_event, id: unknown, key: unknown, versionId: unknown, keep: unknown): Promise<boolean | { status: 'busy' } | null> => {
+    if (!isKey(key) || typeof versionId !== 'string' || !VERSION_ID.test(versionId) || typeof keep !== 'boolean') throw new Error('Invalid version')
+    return locked(deps, async () => {
+      const drive = await deps.findDrive(id)
+      const vault = drive && deps.vaultFor(drive)
+      if (!drive || !vault) return null
+      return setVersionKept(drive, vault, key, versionId, keep)
+    })
+  })
+
+  // Lowering the count: a preview first. Reads the card and the vault; removes nothing and takes no busy flag.
+  ipcMain.handle('saves:retention-plan', async (_event, id: unknown, key: unknown, choice: unknown): Promise<RetentionPreview | null> => {
+    if (!isKey(key) || !isChoice(choice)) throw new Error('Invalid keep count')
+    const drive = await deps.findDrive(id)
+    const vault = drive && deps.vaultFor(drive)
+    if (!drive || !vault) return null
+    return planRetention(drive, vault, key, choice)
+  })
+
+  // Carries out a preview. Removes only the files the index no longer names. Takes no busy flag: it writes only the vault.
+  ipcMain.handle('saves:retention-apply', async (_event, id: unknown, planId: unknown): Promise<RetentionOutcome | null> => {
+    if (typeof planId !== 'string' || !PLAN_ID.test(planId)) throw new Error('Invalid preview')
+    const drive = await deps.findDrive(id)
+    const vault = drive && deps.vaultFor(drive)
+    if (!drive || !vault) return null
+    return applyRetention(drive, vault, planId)
+  })
 
   // "I removed these on purpose": flags missing saves only. Their copies stay.
   ipcMain.handle('saves:dismiss', async (_event, id: unknown, keys: unknown): Promise<number | { status: 'busy' } | null> => {
