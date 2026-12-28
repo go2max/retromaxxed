@@ -10,7 +10,86 @@ import type { Drive } from '../src/core/types'
 
 // Play recording, the leaderboard, and clearing last-played, run in bash against a fake root.
 // Skipped on Windows, where bash is not the handheld's shell.
-const unix = process.platform !== 'win32'
+// What the hooks really wrote on the handheld's Linux (game-start, then game-end), kept here as a sample. The test that
+// reads it runs on every system, so the join between the hooks and the app is checked on macOS and Windows too.
+const HOOK_SAMPLE_GAMES = String.raw`{"v":1,"t":1798413981,"game":"snes/Game.sfc","s":4,"oom":false,"log":"line \"one\"\nback\\slash"}
+{"v":1,"t":1798413981,"game":"snes/Game.sfc","ok":true}`
+const HOOK_SAMPLE_PLAYS = String.raw`{"v":1,"game":"snes/Game.sfc","t":1798413981,"s":96}`
+
+describe('what the hooks wrote, read by the app (every system)', () => {
+  it('the app reads the saved sample as a quick exit, a worked game, and a play', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rk3326-sample-'))
+    try {
+      mkdirSync(join(dir, 'rk3326-studio'))
+      writeFileSync(join(dir, 'rk3326-studio', 'games.jsonl'), HOOK_SAMPLE_GAMES + '\n')
+      writeFileSync(join(dir, 'rk3326-studio', 'plays.jsonl'), HOOK_SAMPLE_PLAYS + '\n')
+      const sample: Drive = {
+        id: 'card', name: 'Card', size: 16e9, bus: 'usb', removable: true, system: false,
+        partitions: [{ label: 'EASYROMS', filesystem: 'exfat', size: 16e9, mountPath: dir }]
+      }
+      const read = await readPlays(sample, 1798414000)
+      expect(read.outcomes).toEqual(expect.arrayContaining([
+        expect.objectContaining({ game: 'snes/Game.sfc', kind: 'quick', seconds: 4 }),
+        expect.objectContaining({ game: 'snes/Game.sfc', kind: 'ok' })
+      ]))
+      expect(read.sessions).toEqual([expect.objectContaining({ game: 'snes/Game.sfc', seconds: 96 })])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+// The handheld scripts run with bash 5 on the handheld's Linux. Only the tests that run them are Linux-only: macOS ships
+// bash 3.2 with different awk, sed and stat, and the scripts are not written for those.
+const linux = process.platform === 'linux'
+
+// Stands in for dialog, as in handheld-script.test.ts: logs each call, answers from FAKE_DIALOG_ANSWERS in order.
+const FAKE_DIALOG = `#!/bin/bash
+kind=""
+for a in "$@"; do
+  case "$a" in
+    --menu) kind=menu; break ;;
+    --yesno) kind=yesno; break ;;
+    --msgbox) kind=msgbox; break ;;
+    --textbox) kind=textbox; break ;;
+  esac
+done
+{ printf '%s' "$kind"; for a in "$@"; do printf '\t%s' "$a"; done; printf '\n'; } >> "$FAKE_DIALOG_LOG"
+echo "dialog $kind" >> "$FAKE_LOG"
+prev=""
+if [ "$kind" = textbox ]; then
+  for a in "$@"; do
+    if [ "$prev" = --textbox ]; then { cat -- "$a"; printf '\n'; } >> "$FAKE_DIALOG_LOG"; fi
+    prev=$a
+  done
+fi
+ans=""
+if [ -s "$FAKE_DIALOG_ANSWERS" ]; then
+  ans=$(head -n 1 "$FAKE_DIALOG_ANSWERS")
+  tail -n +2 "$FAKE_DIALOG_ANSWERS" > "$FAKE_DIALOG_ANSWERS.next" && mv -f "$FAKE_DIALOG_ANSWERS.next" "$FAKE_DIALOG_ANSWERS"
+fi
+[ "$ans" = crash ] && exit 5
+if [ "$ans" = hang ]; then sleep 60 & wait $!; exit 1; fi
+case "$kind" in
+  menu)
+    case "$ans" in
+      ''|cancel) exit 1 ;;
+      esc) exit 255 ;;
+    esac
+    want=\${ans#menu:}
+    args=("$@"); n=\${#args[@]}
+    for (( j = 0; j < n; j++ )); do [ "\${args[j]}" = --menu ] && break; done
+    k=$((j + 5))
+    while [ $((k + 1)) -lt "$n" ]; do
+      if [ "\${args[k+1]}" = "$want" ]; then printf '%s' "\${args[k]}" >&2; exit 0; fi
+      k=$((k + 2))
+    done
+    exit 1 ;;
+  yesno) [ "$ans" = no ] && exit 1; exit 0 ;;
+  msgbox) [ "$ans" = back ] && exit 3; [ "$ans" = esc ] && exit 255; exit 0 ;;
+  *) exit 0 ;;
+esac
+`
 
 const STAMP_BADGES = '[rk3326_studio] badges'
 const STAMP_NEXT = '[rk3326_studio] what next'
@@ -40,13 +119,50 @@ function read(rel: string): string {
   return readFileSync(join(fs, rel), 'utf8')
 }
 
+// Stands in for gptokeyb: logs its start, the key file it was given, and its stop; runs until it is stopped.
+const FAKE_GPTOKEYB = `#!/bin/bash
+keys=""; prev=""
+for a in "$@"; do [ "$prev" = -c ] && keys=$a; prev=$a; done
+echo "gptokeyb start" >> "$FAKE_LOG"
+if [ -n "$keys" ]; then { echo "gptokeyb keys"; cat -- "$keys"; echo "gptokeyb keys end"; } >> "$FAKE_LOG"; fi
+trap 'echo "gptokeyb stop" >> "$FAKE_LOG"; exit 0' TERM INT
+while :; do sleep 1 & wait $!; done
+`
+// Stands in for setfont: logs each call (the query for the current font is not a change, so it is not logged).
+const FAKE_SETFONT = `#!/bin/bash
+case "$1" in -v) exit 0 ;; esac
+echo "setfont $*" >> "$FAKE_LOG"
+`
+// Stands in for stty: reports the screen size the test sets, as stty size does.
+const FAKE_STTY = `#!/bin/bash
+echo "\${FAKE_STTY_SIZE:-24 64}"
+`
+
+/** Puts the screen, the uinput device, gptokeyb and the font and size tools in the fake root and on the path. */
+function writeFakeInput(): void {
+  mkdirSync(join(fs, 'dev'), { recursive: true })
+  writeFileSync(join(fs, 'dev', 'tty1'), '')
+  writeFileSync(join(fs, 'dev', 'uinput'), '')
+  mkdirSync(join(fs, 'opt', 'inttools'), { recursive: true })
+  writeFileSync(join(fs, 'opt', 'inttools', 'gptokeyb'), FAKE_GPTOKEYB)
+  chmodSync(join(fs, 'opt', 'inttools', 'gptokeyb'), 0o755)
+  for (const [name, text] of [['setfont', FAKE_SETFONT], ['stty', FAKE_STTY]] as const) {
+    writeFileSync(join(bin, name), text)
+    chmodSync(join(bin, name), 0o755)
+  }
+}
+
 function env(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
-  return { ...process.env, RK3326_STUDIO_TEST_ROOT: fs, PATH: `${bin}:${process.env.PATH ?? ''}`, HOME: join(fs, 'home/ark'), FAKE_LOG: join(base, 'log'), ...extra }
+  return { ...process.env, RK3326_STUDIO_TEST_ROOT: fs, PATH: `${bin}:${process.env.PATH ?? ''}`, HOME: join(fs, 'home/ark'), FAKE_LOG: join(base, 'log'), FAKE_DIALOG_LOG: join(base, 'dialog.log'), FAKE_DIALOG_ANSWERS: join(base, 'answers'), ...extra }
 }
 
 /** Everything the tool printed, on either stream. Menus and suggestions go to stderr in the text mode. */
-function out(r: { stdout: string; stderr: string }): string {
-  return r.stdout + r.stderr
+/** Runs the app with these dialog answers, in order. Returns the exit status and everything the fake dialog logged. */
+function runApp(answers: string[]) {
+  writeFileSync(join(base, 'answers'), answers.join('\n') + (answers.length ? '\n' : ''))
+  writeFileSync(join(base, 'dialog.log'), '')
+  const r = spawnSync('bash', [join(fs, 'roms/tools/RK3326 Studio.sh')], { env: env(), encoding: 'utf8', timeout: 60000 })
+  return { status: r.status, out: r.stdout + r.stderr, log: readFileSync(join(base, 'dialog.log'), 'utf8') }
 }
 
 function bashFile(file: string, args: string[], extra: Record<string, string> = {}, input?: string) {
@@ -56,9 +172,6 @@ function bashFile(file: string, args: string[], extra: Record<string, string> = 
 const hookStart = () => join(fs, 'home/ark/.emulationstation/scripts/game-start/rk3326-studio.sh')
 const hookEnd = () => join(fs, 'home/ark/.emulationstation/scripts/game-end/rk3326-studio.sh')
 const boot = () => join(fs, 'usr/local/bin/rk3326-studio-boot')
-const tool = (name: string) => join(fs, 'roms/tools', name)
-const LEADER = 'RK3326 Studio Leaderboard.sh'
-const CLEANUP = 'RK3326 Studio Clean Up Last Played.sh'
 
 /** One play, timed by /proc/uptime as the handheld would show it. */
 function playGame(game: string, seconds: number, opts: { suspendsAtEnd?: number; clock?: string } = {}): void {
@@ -97,7 +210,7 @@ function expectedCleared(text: string): string {
     .replace(/<lastplayed>[^<]*<\/lastplayed>/g, '')
 }
 
-describe.skipIf(!unix)('plays, leaderboard and clearing last played', () => {
+describe.skipIf(!linux)('plays, leaderboard and clearing last played', () => {
   beforeEach(async () => {
     base = mkdtempSync(join(tmpdir(), 'rk3326-played-'))
     fs = join(base, 'fs')
@@ -109,6 +222,9 @@ describe.skipIf(!unix)('plays, leaderboard and clearing last played', () => {
     }
     const realDate = spawnSync('bash', ['-c', 'command -v date'], { encoding: 'utf8' }).stdout.trim()
     writeFileSync(join(bin, 'date'), SHIM(realDate, 'date'))
+    writeFileSync(join(bin, 'dialog'), FAKE_DIALOG)
+    chmodSync(join(bin, 'dialog'), 0o755)
+    writeFakeInput()
     chmodSync(join(bin, 'date'), 0o755)
     for (const dir of ['roms/tools', 'roms2', 'proc', 'sys/power/suspend_stats', 'dev/shm', 'usr/local/bin', 'etc/systemd/system', 'home/ark/.config/retroarch', 'var/lib']) {
       mkdirSync(join(fs, dir), { recursive: true })
@@ -117,13 +233,19 @@ describe.skipIf(!unix)('plays, leaderboard and clearing last played', () => {
     writeFileSync(join(fs, 'sys/power/suspend_stats/success'), '3\n')
     put('home/ark/.emulationstation/es_settings.cfg', '<string name="ThemeSet" value="none" />\n')
     expect(await installHelper(drive())).toEqual({ status: 'done' })
-    const r = bashFile(join(fs, 'roms/tools/RK3326 Studio Helper.sh'), [])
+    const r = bashFile(join(fs, 'roms/tools/RK3326 Studio.sh'), [])
     expect(r.status).toBe(0)
     put('roms/rk3326-studio/settings.conf', 'format=1\nvolume=\nbackgrounds=off\nscreensaver=0\nrecordGames=1\n')
   })
 
   afterEach(() => {
-    rmSync(base, { recursive: true, force: true })
+    // A script stopped on purpose can leave a helper running that still writes its log. It is ended without a last
+    // word, and waited for, so nothing writes into the folder while it is being removed.
+    for (let i = 0; i < 50; i++) {
+      spawnSync('pkill', ['-KILL', '-f', base])
+      if (spawnSync('pgrep', ['-f', base]).status !== 0) break
+    }
+    rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   })
 
   it('a play of 20 seconds or more is written to plays.jsonl, with the name escaped', () => {
@@ -170,8 +292,8 @@ describe.skipIf(!unix)('plays, leaderboard and clearing last played', () => {
   })
 
   it('the leaderboard says play something first when there is no data', () => {
-    const r = bashFile(tool(LEADER), [], {}, '1\n4\n')
-    expect(out(r)).toContain('Play something first.')
+    const r = runApp(['menu:Leaderboard', 'ok', 'cancel'])
+    expect(r.log).toContain('Play something first.')
   })
 
   it('the leaderboard shows the top games, sessions, total, and badges, and never the marker line', () => {
@@ -182,27 +304,28 @@ describe.skipIf(!unix)('plays, leaderboard and clearing last played', () => {
     playGame(join(fs, 'roms/nes/Many "Q" & é.nes'), 90)
     put('roms/rk3326-studio/badges.txt', `${STAMP_BADGES}\nFirst win\n`)
     put('roms/rk3326-studio/what-next.txt', `${STAMP_NEXT}\nZelda (SNES)\n`)
-    const r = bashFile(tool(LEADER), [], {}, '1\n2\n4\n')
+    const r = runApp(['menu:Leaderboard', 'ok', 'menu:Badges', 'ok', 'menu:What next?', 'back', 'cancel'])
     expect(r.status).toBe(0)
-    expect(out(r)).toContain('Longest played')
-    expect(out(r)).toContain('Long')
-    expect(out(r)).toContain('Many "Q" & é')
-    expect(out(r)).toContain('Total played:')
-    expect(out(r)).toContain('First win')
-    expect(out(r)).not.toContain('[rk3326_studio]')
+    expect(r.log).toContain('Longest played')
+    expect(r.log).toContain('Long')
+    expect(r.log).toContain('Many "Q" & é')
+    expect(r.log).toContain('Total played:')
+    expect(r.log).toContain('First win')
+    expect(r.log).toContain('Zelda (SNES)')
+    expect(r.log).not.toContain('[rk3326_studio]')
   })
 
   it('what next picks only from the list, never the marker, and says so when there is no list', () => {
     put('roms/rk3326-studio/what-next.txt', `${STAMP_NEXT}\nOnly One (NES)\n`)
-    const r = bashFile(tool(LEADER), [], {}, '3\nn\n4\n')
-    expect(out(r)).toContain('Only One (NES)')
-    expect(out(r)).not.toContain('[rk3326_studio]')
+    const r = runApp(['menu:What next?', 'back', 'cancel'])
+    expect(r.log).toContain('Only One (NES)')
+    expect(r.log).not.toContain('[rk3326_studio]')
     rmSync(join(fs, 'roms/rk3326-studio/what-next.txt'))
-    const none = bashFile(tool(LEADER), [], {}, '3\nn\n4\n')
-    expect(out(none)).toContain('Open RK3326 Studio on your computer once')
+    const none = runApp(['menu:What next?', 'back', 'cancel'])
+    expect(none.log).toContain('Open the desktop app once')
   })
 
-  it('the clear-up tool lists games with counts, asks, writes the request, and the boot stage clears them', () => {
+  it('the clear-up screen lists games with counts, asks, writes the request, and the boot stage clears them', () => {
     const kept = 'nes/Kept.nes'
     playGame(join(fs, 'roms', kept), 30)
     const listed = gamelist([
@@ -211,10 +334,11 @@ describe.skipIf(!unix)('plays, leaderboard and clearing last played', () => {
       { path: 'Never.nes', name: 'Never', count: 0 }
     ])
     put('roms/nes/gamelist.xml', listed)
-    const r = bashFile(tool(CLEANUP), [], {}, 'YES\nn\n')
-    expect(out(r)).toContain('Ami & "Q" é')
+    // list (text box), confirm, decline the restart, acknowledge
+    const r = runApp(['menu:Clean up Last Played', 'ok', 'yes', 'no', 'ok', 'cancel'])
+    expect(r.log).toContain('Ami & "Q" é')
+    expect(r.log).not.toContain('[rk3326_studio]')
     expect(read('roms/rk3326-studio/last-played-request')).toBe('clear\n')
-    expect(out(r)).not.toContain('[rk3326_studio]')
 
     const b = bashFile(boot(), ['before'])
     expect(b.status).toBe(0)
@@ -231,7 +355,7 @@ describe.skipIf(!unix)('plays, leaderboard and clearing last played', () => {
 
   it('declining the clear-up writes no request', () => {
     put('roms/nes/gamelist.xml', gamelist([{ path: 'A.nes', name: 'A', count: 2, last: '20250101T100000' }]))
-    bashFile(tool(CLEANUP), [], {}, 'no\n')
+    runApp(['menu:Clean up Last Played', 'ok', 'no', 'cancel'])
     expect(existsSync(join(fs, 'roms/rk3326-studio/last-played-request'))).toBe(false)
   })
 
