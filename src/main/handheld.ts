@@ -337,26 +337,39 @@ export function registerHandheld(deps: HandheldDeps): void {
     })
   })
 
-  ipcMain.handle('handheld:save', (_event, id: unknown, settings: unknown, version: unknown) => {
+  ipcMain.handle('handheld:save', (_event, id: unknown, settings: unknown, version: unknown, choices: unknown) => {
     if (!isSettings(settings) || (version !== null && typeof version !== 'string')) throw new Error('Invalid settings')
+    if (typeof choices !== 'object' || choices === null || Array.isArray(choices)) throw new Error('Invalid settings')
+    const chosen = choices as Record<string, string>
     return locked(deps, async () => {
       const drive = await deps.findDrive(id)
       if (!drive) return null
       const before = await readHandheld(drive)
-      const outcome = await saveSettings(drive, settings, version)
+      const outcome = await saveSettings(drive, settings, version, chosen)
       if (outcome.status === 'done') {
         const changed = SETTING_KEYS.filter((key) => JSON.stringify(before.settings[key]) !== JSON.stringify(settings[key]))
+        const choiceIds = [...new Set([...Object.keys(before.choices), ...Object.keys(chosen)])].filter(
+          (id) => before.choices[id] !== chosen[id]
+        )
+        const all = [...changed, ...choiceIds.map((id) => `set.${id}`)]
         await recordEntry(
           drive,
           deps.vaultFor(drive),
           'settings',
-          changed.length === 0 ? 'Saved handheld settings' : `Changed handheld settings: ${changed.join(', ')}`,
+          all.length === 0 ? 'Saved handheld settings' : `Changed handheld settings: ${all.join(', ')}`,
           'done',
-          changed.map((key) => ({
-            name: `${cardName('rk3326-studio/settings.conf')}: ${key}`,
-            from: String(before.settings[key]),
-            to: String(settings[key])
-          }))
+          [
+            ...changed.map((key) => ({
+              name: `${cardName('rk3326-studio/settings.conf')}: ${key}`,
+              from: String(before.settings[key]),
+              to: String(settings[key])
+            })),
+            ...choiceIds.map((id) => ({
+              name: `${cardName('rk3326-studio/settings.conf')}: set.${id}`,
+              from: before.choices[id] ?? 'left as it is',
+              to: chosen[id] ?? 'left as it is'
+            }))
+          ]
         )
       } else if (outcome.status === 'failed') {
         await recordEntry(drive, deps.vaultFor(drive), 'settings', 'Saving handheld settings failed', 'failed', [{ name: cardName('rk3326-studio/settings.conf') }])
