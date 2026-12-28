@@ -30,10 +30,11 @@ export interface GameListEntry {
   playcount: TagSpan | null
   lastplayed: TagSpan | null
   name: TagSpan | null
+  hidden: TagSpan | null
 }
 
 /** The tags this module knows how to set or remove inside an entry. */
-export type GameTag = 'emulator' | 'core' | 'playcount' | 'lastplayed' | 'name'
+export type GameTag = 'emulator' | 'core' | 'playcount' | 'lastplayed' | 'name' | 'hidden'
 
 export interface TagChange {
   tag: GameTag
@@ -41,7 +42,7 @@ export interface TagChange {
   value: string | null
 }
 
-const ENTRY_TAGS = ['path', 'emulator', 'core', 'playcount', 'lastplayed', 'name'] as const
+const ENTRY_TAGS = ['path', 'emulator', 'core', 'playcount', 'lastplayed', 'name', 'hidden'] as const
 
 /**
  * Finds every <game> entry in a gamelist.xml text, at any depth. Comments, CDATA and declarations are skipped,
@@ -80,6 +81,7 @@ export function scanGameList(text: string): GameListEntry[] {
     entry.playcount = tags.playcount ?? null
     entry.lastplayed = tags.lastplayed ?? null
     entry.name = tags.name ?? null
+    entry.hidden = tags.hidden ?? null
     entry.path = normalisePath(entry.pathTag?.value ?? '')
     out.push(entry)
     i = close.end
@@ -88,7 +90,7 @@ export function scanGameList(text: string): GameListEntry[] {
 }
 
 function emptyEntry(start: number, end: number, openEnd: number): GameListEntry {
-  return { path: '', start, end, openEnd, pathTag: null, emulator: null, core: null, playcount: null, lastplayed: null, name: null }
+  return { path: '', start, end, openEnd, pathTag: null, emulator: null, core: null, playcount: null, lastplayed: null, name: null, hidden: null }
 }
 
 /**
