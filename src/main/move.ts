@@ -647,10 +647,12 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
   ipcMain.handle('move:systems', async (_e, driveId: unknown) => {
     const state = await loadState(isPractice(driveId))
     if (!state) return null
+    // The speaker warning is added only when the card's signs point to a V20 clone (issue #5).
+    const v20 = state.oldCard.report.board?.v20Clone === true
     return {
       board: state.oldCard.board,
       systems: suggestSystems(state.oldCard.report, state.oldCard.board).map((s) => ({
-        system: s.system,
+        system: v20 ? { ...s.system, warnings: [...s.system.warnings, ...s.system.cloneWarnings] } : s.system,
         reason: s.reason,
         confirmed: s.confirmed,
         boards: s.boards

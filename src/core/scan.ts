@@ -15,6 +15,7 @@ import {
   identifySystem,
   screenCloneHint
 } from './identify'
+import { identifyBoard } from './board'
 import type { BootOtherFile, CardReport, ConsoleSummary, Drive, DtbFile, DtbProblem, Partition } from './types'
 
 const BOOT_LABELS = new Set(['BOOT', 'EMUELEC'])
@@ -37,10 +38,12 @@ export async function scanCard(drive: Drive, isSample = false): Promise<CardRepo
   let hasBootIni = false
   let startUpFiles: string[] | null = null
   let unlisted: string[] = []
+  let readFailed = false
   if (boot?.mountPath) {
     try {
       ;({ dtbs, hasBootIni, otherFiles, files: startUpFiles, unlisted } = await scanBoot(boot.mountPath))
     } catch {
+      readFailed = true
       notes.push("The start-up partition couldn't be read.")
     }
     if (unlisted.length > 0) {
@@ -59,6 +62,7 @@ export async function scanCard(drive: Drive, isSample = false): Promise<CardRepo
     try {
       consoles = await scanGames(games.mountPath)
     } catch {
+      readFailed = true
       notes.push("The games partition couldn't be read.")
     }
   } else {
@@ -66,6 +70,16 @@ export async function scanCard(drive: Drive, isSample = false): Promise<CardRepo
   }
 
   const screen = identifyScreen(dtbs)
+  // A mounted partition whose root can't be listed is a read failure, so the card is never called blank.
+  const unlistable = await Promise.all(
+    drive.partitions.map((p) => (p.mountPath ? readdir(p.mountPath).then(() => false, () => true) : false))
+  )
+  const board = identifyBoard({
+    dtbs,
+    partitions: drive.partitions,
+    hasBootIni,
+    readFailed: readFailed || unlistable.some(Boolean)
+  })
   return {
     driveId: drive.id,
     title: drive.name,
@@ -78,6 +92,7 @@ export async function scanCard(drive: Drive, isSample = false): Promise<CardRepo
       hasStartUpPartition: boot !== undefined
     }),
     cloneHint: findCloneHint(dtbs) ?? screenCloneHint(screen),
+    board,
     screen,
     layout,
     dtbs,
