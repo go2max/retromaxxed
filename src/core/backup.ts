@@ -727,6 +727,30 @@ export async function checkBackup(vaultFolder: string, name: string): Promise<Ba
   return { status: 'damaged', problems: limitProblems(problems) }
 }
 
+/**
+ * The SHA-256 of each top-level start-up file (boot/...) in a backup, keyed by lower-case file name.
+ * Reads the backup's manifest only, not the files. Null when the backup isn't listed or its manifest can't be read.
+ */
+export async function bootFileHashes(vaultFolder: string, name: string): Promise<Map<string, string> | null> {
+  if (!isPlainName(name)) return null
+  const listed = await listBackups(vaultFolder)
+  if (!listed.some((b) => b.name === name)) return null
+  let expected: ManifestFile[]
+  try {
+    expected = await readManifest(join(vaultFolder, name))
+  } catch {
+    return null
+  }
+  const hashes = new Map<string, string>()
+  for (const file of expected) {
+    if (!file.path.startsWith('boot/')) continue
+    const base = file.path.slice('boot/'.length)
+    if (base.length === 0 || base.includes('/')) continue
+    hashes.set(base.toLowerCase(), file.sha256)
+  }
+  return hashes
+}
+
 function isPlainName(name: string): boolean {
   return name.length > 0 && name !== '.' && name !== '..' && !/[\\/\0]/.test(name)
 }
