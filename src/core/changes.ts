@@ -1137,12 +1137,17 @@ async function runApply(drive: Drive, plan: ChangePlan, onProgress: OnProgress):
   const steps = valid.steps
   const created: string[] = []
   const moved: MoveStep[] = []
+  // Steps whose file was already gone before its turn. They are left out of the record, so undo never looks for them.
+  const gone = new Set<MoveStep>()
+  // Only plain-file changes (this tool's kind): game moves keep their strict checks.
+  const setAside = kind === 'files'
+  const recorded = (): MoveStep[] => steps.filter((step) => !gone.has(step))
   const record = (state: StoredRecord['state']): StoredRecord => ({
     id,
     title: valid.title,
     created: createdAt,
     state,
-    steps,
+    steps: recorded(),
     ...(kind === 'move' ? { kind: 'move' as const } : {})
   })
   const createdAt = new Date().toISOString()
@@ -1150,7 +1155,8 @@ async function runApply(drive: Drive, plan: ChangePlan, onProgress: OnProgress):
   // 1 to 3: check every step, then write the record as "running", before anything moves.
   try {
     await checkRoot(root)
-    await preflight(root, steps, id)
+    for (const step of await preflight(root, steps, id, setAside)) gone.add(step)
+    if (gone.size === steps.length) throw new Stop('changed-since-preview')
     if (Buffer.byteLength(serialise(record('running'))) > MAX_RECORD_BYTES) throw new Stop('other')
     await writeRecord(root, record('running'), created)
   } catch (error) {
@@ -1166,6 +1172,12 @@ async function runApply(drive: Drive, plan: ChangePlan, onProgress: OnProgress):
     const step = steps[i]!
     try {
       await checkRoot(root)
+      if (setAside && (await entryAt(root, step.from)) === null && (await entryAt(root, step.to)) === null) {
+        // Gone by itself before its turn (for example, a Mac removed it). Nothing to move, and not an error.
+        gone.add(step)
+        onProgress({ done: i + 1, total })
+        continue
+      }
       await ensureDirs(root, step.to.split('/').slice(0, -1), created)
       if ((await entryAt(root, step.to)) !== null) throw new Stop('changed-since-preview')
       try {
@@ -1186,11 +1198,14 @@ async function runApply(drive: Drive, plan: ChangePlan, onProgress: OnProgress):
     }
   }
 
+  // Every file went away by itself. There is nothing to undo, so no record is kept.
+  if (failure === null && moved.length === 0) failure = 'changed-since-preview'
+
   // 6: everything moved. Mark the record done.
   if (failure === null) {
     try {
       await writeRecord(root, record('done'), created)
-      return { status: 'done', changeId: id, files: total }
+      return { status: 'done', changeId: id, files: moved.length }
     } catch (error) {
       return { status: 'interrupted', changeId: id, reason: await failureOf(error, root) }
     }
@@ -1255,17 +1270,27 @@ function validateMoveSteps(raw: unknown): MoveStep[] | null {
 }
 
 /** Step 2: every file is still as previewed, and nothing is in the way. Changes nothing. */
-async function preflight(root: string, steps: MoveStep[], id: string): Promise<void> {
+/**
+ * Checks every step before anything moves. For a set-aside change, a file that is already gone (and not yet at its
+ * new place) is not an error: it is returned so the change can leave it out. Other changes still stop.
+ */
+async function preflight(root: string, steps: MoveStep[], id: string, setAside: boolean): Promise<MoveStep[]> {
+  const absent: MoveStep[] = []
   if ((await entryAt(root, `${STUDIO}/history/${id}.json`)) !== null) throw new Stop('other')
   for (const step of steps) {
     await checkRoot(root)
     const from = await entryAt(root, step.from)
+    if (setAside && from === null && (await entryAt(root, step.to)) === null) {
+      absent.push(step)
+      continue
+    }
     if (!from || !from.isFile()) throw new Stop('changed-since-preview')
     if (from.size !== step.bytes || Math.abs(from.mtimeMs - step.modifiedMs) > MTIME_TOLERANCE_MS) {
       throw new Stop('changed-since-preview')
     }
     if ((await entryAt(root, step.to)) !== null) throw new Stop('changed-since-preview')
   }
+  return absent
 }
 
 async function hasMoved(root: string, step: MoveStep): Promise<boolean> {
