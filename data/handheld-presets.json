@@ -1,0 +1,80 @@
+{
+  "format": 1,
+  "note": "Speed presets for the emulator settings in handheld-settings.json. A preset only fills in the choices on the screen; nothing is saved until the person presses Save to card. Every value needs a short reason and a link to the source it came from. Not measured on a handheld yet.",
+  "presets": [
+    {
+      "id": "smoother",
+      "name": "Smoother games",
+      "summary": "Makes slow games run a little faster with the smallest loss in picture. Most of the picture stays as it is.",
+      "values": [
+        {
+          "setting": "psp_skip_buffer",
+          "value": "true",
+          "reason": "Skips some screen-effect drawing that PPSSPP does for each frame. Only some effects are lost. The PPSSPP default is off.",
+          "source": { "label": "PPSSPP Core/Config.cpp (default off, line 993)", "url": "https://github.com/hrydgard/ppsspp/blob/master/Core/Config.cpp" }
+        },
+        {
+          "setting": "dc_auto_skip",
+          "value": "1",
+          "reason": "Skips fewer frames than Maximum. The dArkOS default file for Flycast ships with Maximum. Normal skips a little, and only when a game is slow.",
+          "source": { "label": "dArkOS flycast/config/emu.cfg (pvr.AutoSkipFrame = 2)", "url": "https://github.com/christianhaitian/dArkOS/blob/master/flycast/config/emu.cfg" }
+        }
+      ]
+    },
+    {
+      "id": "fastest",
+      "name": "Fastest",
+      "summary": "Trades picture quality for speed. The picture looks worse in several ways, listed on each choice.",
+      "values": [
+        {
+          "setting": "psp_frame_skip",
+          "value": "2",
+          "reason": "Draws fewer frames, so motion looks choppy. The PPSSPP default is off. The dArkOS file for the rgb10 uses 2 with automatic frame skipping.",
+          "source": { "label": "dArkOS ppsspp.ini.go.rgb10 (FrameSkip = 2)", "url": "https://github.com/christianhaitian/dArkOS/blob/master/ppsspp/configs/PSP/SYSTEM/ppsspp.ini.go.rgb10" }
+        },
+        {
+          "setting": "psp_auto_frame_skip",
+          "value": "true",
+          "reason": "PPSSPP skips frames on its own when a game slows down, so motion can look uneven. The default is off. Turning it on also turns off skip buffer effects.",
+          "source": { "label": "PPSSPP Core/Config.cpp (AutoFrameSkip default false, line 1013; turns off SkipBufferEffects, line 1850)", "url": "https://github.com/hrydgard/ppsspp/blob/master/Core/Config.cpp" }
+        },
+        {
+          "setting": "psp_resolution",
+          "value": "1",
+          "reason": "Draws the game at its own size. Larger sizes look sharper but need a faster chip. This is the fastest choice.",
+          "source": { "label": "PPSSPP Core/Config.cpp (DefaultInternalResolution, 1x outside the large-screen platforms)", "url": "https://github.com/hrydgard/ppsspp/blob/master/Core/Config.cpp" }
+        },
+        {
+          "setting": "dc_resolution",
+          "value": "240",
+          "reason": "Draws the game at half size inside Flycast. It is faster but the picture is softer. The default is native (480).",
+          "source": { "label": "Flycast core/cfg/option.cpp (rend.Resolution default 480, line 110)", "url": "https://github.com/flyinghead/flycast/blob/master/core/cfg/option.cpp" }
+        },
+        {
+          "setting": "dc_auto_skip",
+          "value": "2",
+          "reason": "Skips more frames when a game slows down, so motion can look uneven. The dArkOS default file ships with this.",
+          "source": { "label": "dArkOS flycast/config/emu.cfg (pvr.AutoSkipFrame = 2)", "url": "https://github.com/christianhaitian/dArkOS/blob/master/flycast/config/emu.cfg" }
+        },
+        {
+          "setting": "dc_shadows",
+          "value": "no",
+          "reason": "Turns off the shadows some games draw, which saves work. Shadows will be missing. The Flycast default is on.",
+          "source": { "label": "Flycast core/cfg/option.cpp (rend.ModifierVolumes default true, line 75)", "url": "https://github.com/flyinghead/flycast/blob/master/core/cfg/option.cpp" }
+        },
+        {
+          "setting": "n64_rice_skip",
+          "value": "true",
+          "reason": "Draws every other frame, so motion looks choppy. Only works with the Rice plugin. The Rice default is off.",
+          "source": { "label": "mupen64plus-video-rice src/Config.cpp (SkipFrame default FALSE)", "url": "https://github.com/mupen64plus/mupen64plus-video-rice/blob/master/src/Config.cpp" }
+        },
+        {
+          "setting": "n64_glide_skip",
+          "value": "1",
+          "reason": "Skips one frame each time, so motion looks choppy. Only works with the Glide64 plugin. The default is 0.",
+          "source": { "label": "mupen64plus-video-glide64mk2 src/Glide64/Main.cpp (maxframeskip default 0, line 382)", "url": "https://github.com/mupen64plus/mupen64plus-video-glide64mk2/blob/master/src/Glide64/Main.cpp" }
+        }
+      ]
+    }
+  ]
+}

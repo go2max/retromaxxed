@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useId, useState } from 'react'
 import type { HandheldStatus, ThemeBackgrounds } from '../../../core/handheld-types'
 import { plural, REMOVED_TEXT } from './text'
+import { SpeedPresets } from './SpeedPresets'
 import { EVERY_SETTING, type SettingEntry } from '../../../core/handheld-catalogue'
 import type { HandheldState, Note } from './useHandheld'
 import './handheld.css'
@@ -337,6 +338,7 @@ export function HandheldTab({ view }: { view: HandheldState }) {
       <Volume view={view} />
       <Backgrounds view={view} status={status} />
       <Recording view={view} />
+      <SpeedPresets view={view} />
       <EmulatorSettings view={view} />
       <div className="save-bar" role="region" aria-label="Save settings">
         <p className="save-state" aria-live="polite">
