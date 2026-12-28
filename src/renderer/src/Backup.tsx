@@ -174,7 +174,7 @@ function Backups({
 
   return (
     <section className="section">
-      <h3>Earlier backups</h3>
+      <h2>Earlier backups</h2>
       {!list || list.status === 'loading' ? (
         <p className="muted">Looking for earlier backups…</p>
       ) : list.status === 'error' ? (
@@ -275,7 +275,7 @@ export function BackupTab({ view, busy, checks }: { view: BackupView; busy: bool
       <p className="muted">To see each save, keep its earlier versions or put one back, use the Saves tab.</p>
 
       <section className="section">
-        <h3>What will be copied</h3>
+        <h2>What will be copied</h2>
         {!plan || plan.status === 'loading' ? (
           <p className="muted">Reading the card…</p>
         ) : plan.status === 'error' ? (

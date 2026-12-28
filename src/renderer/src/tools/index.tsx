@@ -1,4 +1,4 @@
-import { useState, type ComponentType } from 'react'
+import { useEffect, useRef, useState, type ComponentType } from 'react'
 import { matchesText } from '../../../core/search'
 import type { ToolResult } from '../../../core/tool-types'
 import './tools.css'
@@ -45,6 +45,28 @@ export function ToolsTab({ driveId }: { driveId: string }) {
   const [openId, setOpenId] = useState<string | null>(null)
   const [progress, setProgress] = useState<ToolScreenProps['progress']>(null)
   const [text, setText] = useState('')
+  // The "Open" button of the tool that is shown, so focus can go back to it when the tool closes.
+  const openers = useRef<Record<string, HTMLButtonElement | null>>({})
+  const lastOpened = useRef<string | null>(null)
+  const toolRef = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    if (openId === null && lastOpened.current !== null) {
+      openers.current[lastOpened.current]?.focus()
+      lastOpened.current = null
+    } else if (openId !== null) {
+      // A new tool starts at its heading, so a screen reader reads its title.
+      toolRef.current?.querySelector('h2')?.focus()
+    }
+  }, [openId])
+  // Escape leaves an open tool, wherever focus is. A control inside the tool that already used Escape calls preventDefault.
+  useEffect(() => {
+    if (openId === null) return
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) setOpenId(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [openId])
   const open = tools.find((tool) => tool.id === openId)
   const shown = tools.filter((tool) => matchesText([tool.title, tool.summary], text))
 
@@ -62,14 +84,14 @@ export function ToolsTab({ driveId }: { driveId: string }) {
       }
     }
     return (
-      <section>
+      <section ref={toolRef}>
         <div className="tool-head">
           <p>
             <button type="button" className="link" onClick={() => setOpenId(null)}>
               Back to tools
             </button>
           </p>
-          <h2>{open.title}</h2>
+          <h2 tabIndex={-1} className="tool-title">{open.title}</h2>
           <p className="muted">{open.summary}</p>
         </div>
         <open.Screen driveId={driveId} run={run} cancel={() => void window.studio.cancelTool(open.id)} progress={progress} />
@@ -120,7 +142,18 @@ export function ToolsTab({ driveId }: { driveId: string }) {
                     <span className="row-name">{tool.title}</span>
                     <span className="muted small block">{tool.summary}</span>
                   </div>
-                  <button type="button" className="link" onClick={() => setOpenId(tool.id)} aria-label={`Open ${tool.title}`}>
+                  <button
+                    type="button"
+                    className="link"
+                    ref={(el) => {
+                      openers.current[tool.id] = el
+                    }}
+                    onClick={() => {
+                      lastOpened.current = tool.id
+                      setOpenId(tool.id)
+                    }}
+                    aria-label={`Open ${tool.title}`}
+                  >
                     Open
                   </button>
                 </li>
