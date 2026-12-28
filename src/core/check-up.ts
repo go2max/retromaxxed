@@ -252,6 +252,9 @@ async function backupStep(vault: string): Promise<CheckStep> {
   if (check.status === 'damaged') {
     return step('backup', title, 'look', 'The newest backup is damaged.', 'Make a new backup on the Backup tab.')
   }
+  if (check.status === 'no-record') {
+    return step('backup', title, 'look', 'The newest backup has no list inside it, so its files could not be checked.', 'Make a new backup on the Backup tab.')
+  }
   return step('backup', title, 'look', 'The newest backup could not be found again.', 'Make a new backup on the Backup tab.')
 }
 

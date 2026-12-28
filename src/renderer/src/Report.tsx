@@ -12,6 +12,7 @@ import { useRepairs } from './handheld/useRepairs'
 import { LogsTab } from './Logs'
 import { MoveEntry } from './move/MoveEntry'
 import { formatSize } from './format'
+import { hasUnreadablePart, UNREADABLE_NOTE } from './card-notes'
 import { Tabs, type TabId } from './Tabs'
 import { ToolsTab } from './tools'
 import { SavesTab } from './Saves'
@@ -112,7 +113,10 @@ function Storage({ partitions }: { partitions: Partition[] }) {
     <section className="section">
       <h3>Storage</h3>
       {partitions.length === 0 ? (
-        <p className="muted">No partitions found.</p>
+        <>
+          <p className="muted">This computer can't open any part of this card.</p>
+          <p className="muted">{UNREADABLE_NOTE}</p>
+        </>
       ) : (
         <>
           <div className="storage" aria-hidden="true">
@@ -135,6 +139,7 @@ function Storage({ partitions }: { partitions: Partition[] }) {
               </li>
             ))}
           </ul>
+          {hasUnreadablePart(partitions) && <p className="muted">{UNREADABLE_NOTE}</p>}
         </>
       )}
     </section>

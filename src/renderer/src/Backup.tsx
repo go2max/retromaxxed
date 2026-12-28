@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import type { BackupOutcome, BackupPlan, BackupSummary } from '../../core/types'
+import type { BackupCheckRecord, BackupOutcome, BackupPlan, BackupSummary } from '../../core/types'
 import { formatSize } from './format'
 import type { CheckState, ChecksView } from './useChecks'
 import type { BackupView, Loaded } from './useBackup'
@@ -106,6 +106,20 @@ function CheckResult({ state }: { state: CheckState | undefined }) {
       </p>
     )
   }
+  if (result.status === 'no-record') {
+    return (
+      <div className="callout check-result" role="status">
+        <p>There is no list inside this backup, so its files can't be checked. It isn't shown as intact.</p>
+      </div>
+    )
+  }
+  if (result.status === 'stopped') {
+    return (
+      <p className="muted check-result" role="status">
+        Check stopped. Nothing was changed.
+      </p>
+    )
+  }
   if (result.status === 'damaged') {
     return (
       <div className="callout check-result" role="status">
@@ -125,6 +139,12 @@ function CheckResult({ state }: { state: CheckState | undefined }) {
   return null
 }
 
+const LAST_CHECK: Record<BackupCheckRecord['status'], string> = {
+  good: 'intact',
+  damaged: 'damaged',
+  'no-record': 'no record'
+}
+
 function Backups({
   list,
   onOpen,
@@ -141,6 +161,8 @@ function Backups({
   const gone = Object.entries(checks.checks).some(
     ([name, state]) => state.status === 'done' && state.result.status === 'missing' && !shownNames.has(name)
   )
+  const { current } = checks
+  const checkDisabled = disabled || checks.running
 
   return (
     <section className="section">
@@ -152,33 +174,66 @@ function Backups({
       ) : shown.length === 0 ? (
         <p className="muted">None yet.</p>
       ) : (
-        <ul className="rows">
-          {shown.map((b) => {
-            const state = checks.checks[b.name]
-            const checking = state?.status === 'checking'
-            const when = WHEN.format(new Date(b.created))
-            return (
-              <li key={b.name} className="backup-row">
-                <div>
-                  <span className="row-name">{when}</span>
-                  {!b.complete && <span className="warn-text"> Incomplete</span>}
-                  <CheckResult state={state} />
-                </div>
-                <span className="row-side">
-                  <span className="figure">{formatSize(b.bytes)}</span>
-                  <button
-                    className="outline"
-                    disabled={checking || disabled}
-                    aria-label={`Check backup from ${when}`}
-                    onClick={() => checks.check(b.name)}
-                  >
-                    {checking ? 'Checking…' : 'Check'}
-                  </button>
-                </span>
-              </li>
-            )
-          })}
-        </ul>
+        <>
+          <div className="verify-all">
+            {checks.running ? (
+              <button className="outline" disabled={checks.stopping} onClick={checks.stop}>
+                {checks.stopping ? 'Stopping…' : 'Stop'}
+              </button>
+            ) : (
+              <button className="outline" disabled={checkDisabled} onClick={() => checks.checkAll(shown.map((b) => b.name))}>
+                Verify all
+              </button>
+            )}
+          </div>
+          {current && (
+            <div className="backup-progress check-progress">
+              {current.progress ? (
+                <progress max={current.progress.total || 1} value={current.progress.done} aria-label="Check progress" />
+              ) : (
+                <progress aria-label="Check progress" />
+              )}
+              <p className="muted">
+                {current.progress
+                  ? `Checking ${current.name}: ${formatSize(current.progress.done)} of ${formatSize(current.progress.total)} read.`
+                  : `Checking ${current.name}…`}
+              </p>
+            </div>
+          )}
+          <ul className="rows">
+            {shown.map((b) => {
+              const state = checks.checks[b.name]
+              const checking = state?.status === 'checking'
+              const when = WHEN.format(new Date(b.created))
+              const record = checks.last[b.name]
+              return (
+                <li key={b.name} className="backup-row">
+                  <div>
+                    <span className="row-name">{when}</span>
+                    {!b.complete && <span className="warn-text"> Incomplete</span>}
+                    {!state && record && (
+                      <p className="muted check-result">
+                        Last checked {WHEN.format(new Date(record.checkedAt))}: {LAST_CHECK[record.status]}.
+                      </p>
+                    )}
+                    <CheckResult state={state} />
+                  </div>
+                  <span className="row-side">
+                    <span className="figure">{formatSize(b.bytes)}</span>
+                    <button
+                      className="outline"
+                      disabled={checking || checkDisabled}
+                      aria-label={`Verify backup from ${when}`}
+                      onClick={() => checks.check(b.name)}
+                    >
+                      {checking ? 'Verifying…' : 'Verify'}
+                    </button>
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+        </>
       )}
       {gone && (
         <p className="muted check-result" role="status">
@@ -245,7 +300,7 @@ export function BackupTab({ view, busy, checks }: { view: BackupView; busy: bool
         </p>
       </section>
 
-      <Backups list={backups} onOpen={openFolder} checks={checks} disabled={running || busy} />
+      <Backups list={backups} onOpen={openFolder} checks={checks} disabled={busy} />
 
       <p className="muted">Backups can include personal details, such as Wi-Fi names or passwords. Check before sharing one.</p>
     </>

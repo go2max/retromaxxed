@@ -17,6 +17,7 @@ import type {
   GameCheats,
   ArtReport,
   BackupCheck,
+  BackupCheckRecord,
   BackupOutcome,
   BackupPlan,
   BackupProgress,
@@ -107,6 +108,18 @@ const api = {
   openBackupFolder: (id: string): Promise<void> => ipcRenderer.invoke('backup:open-folder', id),
   /** Re-reads an earlier backup against its own list. Null when the card has gone. Rejects while another job is moving files. */
   checkBackup: (id: string, name: string): Promise<BackupCheck | null> => ipcRenderer.invoke('backup:check', id, name),
+  /** Asks the running check to stop. It finishes its current chunk and reports "stopped". */
+  stopBackupCheck: (): Promise<void> => ipcRenderer.invoke('backup:check-stop'),
+  /** The last finished check of each backup in this folder. Null when the card has gone. */
+  lastBackupChecks: (id: string): Promise<BackupCheckRecord[] | null> => ipcRenderer.invoke('backup:checks', id),
+  /** Returns a function that stops listening. */
+  onBackupCheckProgress: (callback: (progress: BackupProgress) => void): (() => void) => {
+    const listener = (_event: IpcRendererEvent, progress: BackupProgress) => callback(progress)
+    ipcRenderer.on('backup:check-progress', listener)
+    return () => {
+      ipcRenderer.removeListener('backup:check-progress', listener)
+    }
+  },
   /** Finishes writing and lets go of the card. */
   ejectCard: (id: string): Promise<EjectOutcome> => ipcRenderer.invoke('cards:eject', id),
   /** Builds the help report in the main process and puts it on the clipboard. Returns false if that failed. */

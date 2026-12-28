@@ -100,6 +100,20 @@ class StreamFailed extends Error {
   }
 }
 
+/** The person pressed Stop during a check. Not a damage result. */
+class CheckStopped extends Error {
+  constructor() {
+    super('stopped')
+  }
+}
+
+export interface CheckOptions {
+  /** Aborting stops the check between chunks. */
+  signal?: AbortSignal
+  /** Bytes read so far, out of the total the backup's list promises. */
+  onProgress?: (progress: BackupProgress) => void
+}
+
 /** Counts what a backup would hold. Only reads. */
 export async function planBackup(drive: Drive): Promise<BackupPlan> {
   const notes: string[] = []
@@ -653,7 +667,13 @@ function nextEntry(zip: yauzl.ZipFile): Promise<yauzl.Entry | null> {
  * Reads one zip entry, hashing it as it goes. Stops as soon as it passes `limit` bytes, so a zip bomb
  * can't fill memory or run on forever. `keep` also returns the bytes, for small entries such as the manifest.
  */
-function readEntry(zip: yauzl.ZipFile, entry: yauzl.Entry, limit: number, keep: boolean): Promise<EntryRead> {
+function readEntry(
+  zip: yauzl.ZipFile,
+  entry: yauzl.Entry,
+  limit: number,
+  keep: boolean,
+  onChunk?: (bytes: number) => boolean
+): Promise<EntryRead> {
   return new Promise((resolvePromise, reject) => {
     zip.openReadStream(entry, (error, stream) => {
       if (error || !stream) return reject(error ?? new Error('entry could not be opened'))
@@ -671,6 +691,11 @@ function readEntry(zip: yauzl.ZipFile, entry: yauzl.Entry, limit: number, keep: 
       stream.on('data', (chunk: Buffer) => {
         if (settled) return
         size += chunk.length
+        if (onChunk && !onChunk(chunk.length)) {
+          settle(() => reject(new CheckStopped()))
+          stream.destroy()
+          return
+        }
         if (size > limit) {
           settle(() => resolvePromise({ size, sha256: '', tooBig: true, data: null }))
           stream.destroy()
@@ -721,8 +746,11 @@ function parseStamp(name: string): Date | null {
 
 // ---- Checking an earlier backup ----
 
-/** Re-reads an earlier backup and compares every file with the list inside it. `name` comes from listBackups. Only reads. */
-export async function checkBackup(vaultFolder: string, name: string): Promise<BackupCheck> {
+/**
+ * Re-reads an earlier backup and compares every file with the list inside it. `name` comes from listBackups.
+ * Only reads: never writes to the backup or the card. Stops between chunks when `options.signal` is aborted.
+ */
+export async function checkBackup(vaultFolder: string, name: string, options: CheckOptions = {}): Promise<BackupCheck> {
   if (!isPlainName(name)) return { status: 'missing' }
   const listed = await listBackups(vaultFolder)
   if (!listed.some((b) => b.name === name)) return { status: 'missing' }
@@ -730,21 +758,30 @@ export async function checkBackup(vaultFolder: string, name: string): Promise<Ba
   const info = await lstat(path).catch(() => null)
   if (!info?.isFile()) return { status: 'missing' }
 
-  let expected: ManifestFile[]
   try {
-    expected = await readManifest(path)
-  } catch {
-    return { status: 'damaged', problems: [CANT_OPEN] }
-  }
+    if (options.signal?.aborted) return { status: 'stopped' }
+    let expected: ManifestFile[]
+    try {
+      expected = await readManifest(path)
+    } catch (error) {
+      if (error instanceof CheckStopped) throw error
+      if (error instanceof Error && error.message === 'no manifest') return { status: 'no-record' }
+      return { status: 'damaged', problems: [CANT_OPEN] }
+    }
 
-  let problems: string[]
-  try {
-    problems = await compareEntries(path, expected)
-  } catch {
-    return { status: 'damaged', problems: [CANT_OPEN] }
+    let problems: string[]
+    try {
+      problems = await compareEntries(path, expected, options)
+    } catch (error) {
+      if (error instanceof CheckStopped) throw error
+      return { status: 'damaged', problems: [CANT_OPEN] }
+    }
+    if (problems.length === 0) return { status: 'good', files: expected.length }
+    return { status: 'damaged', problems: limitProblems(problems) }
+  } catch (error) {
+    if (error instanceof CheckStopped) return { status: 'stopped' }
+    throw error
   }
-  if (problems.length === 0) return { status: 'good', files: expected.length }
-  return { status: 'damaged', problems: limitProblems(problems) }
 }
 
 /**
@@ -825,14 +862,23 @@ function parseManifest(text: string): ManifestFile[] {
 }
 
 /** Compares every zip entry with the manifest. Returns plain sentences, one per problem. Throws if the zip can't be read as a whole. */
-async function compareEntries(path: string, expected: ManifestFile[]): Promise<string[]> {
+async function compareEntries(path: string, expected: ManifestFile[], options: CheckOptions): Promise<string[]> {
   const wanted = new Map(expected.map((f) => [f.path, f]))
   const seen = new Set<string>()
   const problems: string[] = []
   let manifestSeen = false
+  const total = expected.reduce((sum, f) => sum + f.size, 0)
+  let done = 0
+  const onChunk = (bytes: number): boolean => {
+    if (options.signal?.aborted) return false
+    done += bytes
+    options.onProgress?.({ done, total })
+    return true
+  }
   const zip = await openZip(path)
   try {
     for (let entry = await nextEntry(zip); entry; entry = await nextEntry(zip)) {
+      if (options.signal?.aborted) throw new CheckStopped()
       const name = entry.fileName
       if (name.endsWith('/')) continue
       if (name === 'manifest.json' && !manifestSeen) {
@@ -852,8 +898,9 @@ async function compareEntries(path: string, expected: ManifestFile[]): Promise<s
 
       let read: EntryRead
       try {
-        read = await readEntry(zip, entry, want.size, false)
-      } catch {
+        read = await readEntry(zip, entry, want.size, false, onChunk)
+      } catch (error) {
+        if (error instanceof CheckStopped) throw error
         problems.push(`"${name}" can't be read.`)
         continue
       }
