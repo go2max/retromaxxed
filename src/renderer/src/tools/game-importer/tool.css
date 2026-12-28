@@ -1,0 +1,64 @@
+/* Calm layout: one column, space between blocks, hairlines between files. Colours come from the text colour, so light and dark both work. */
+.importer {
+  display: flex;
+  flex-direction: column;
+  gap: 2rem;
+  max-width: 44rem;
+}
+.importer-step {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.importer-step h3 {
+  margin: 0;
+}
+.importer-step p {
+  margin: 0;
+}
+.importer .warning {
+  border-left: 3px solid currentColor;
+  padding-left: 0.75rem;
+}
+.importer button,
+.importer select {
+  align-self: flex-start;
+}
+.importer-partitions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  align-items: flex-start;
+}
+.importer-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+.importer-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid rgba(127, 127, 127, 0.35);
+}
+.importer-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.75rem 0;
+  border-bottom: 1px solid rgba(127, 127, 127, 0.35);
+}
+.importer-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+}
+.importer-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.importer-refused .importer-name {
+  color: inherit;
+}
