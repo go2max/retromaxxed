@@ -30,6 +30,7 @@ export type LedgerAction =
   | 'unpack'
   | 'add'
   | 'speed-test'
+  | 'replace-sound'
   | 'saves'
   | 'collections'
 
@@ -96,6 +97,7 @@ const ACTION_LABELS: Record<LedgerAction, string> = {
   unpack: 'Unpack',
   add: 'Add',
   'speed-test': 'Speed test',
+  'replace-sound': 'Menu sound',
   collections: 'Collections'
 }
 const RESULT_WORDS: Record<LedgerEntry['result'], string> = { done: 'Done', partly: 'Partly done', failed: 'Failed' }

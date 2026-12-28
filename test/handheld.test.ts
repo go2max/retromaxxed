@@ -7,6 +7,7 @@ import {
   addBackground,
   buildApp,
   buildHelper,
+  DEFAULT_SETTINGS,
   formatSettings,
   HELPER_FILE,
   HELPER_VERSION,
@@ -58,17 +59,30 @@ afterEach(async () => {
 describe('settings file', () => {
   it('reads plain key=value lines, keeps defaults for bad values, and never runs anything', () => {
     const parsed = parseSettings('format=1\nvolume=$(rm -rf x)\nvolume=150\nvolume=42\nbackgrounds=every-day\nscreensaver=yes\nrecordGames=1\nremove=1\n')
-    expect(parsed.settings).toEqual({ startupVolume: 42, backgrounds: 'every-day', screensaver: false, recordGames: true })
+    expect(parsed.settings).toEqual({ startupVolume: 42, timeZone: null, backgrounds: 'every-day', screensaver: false, recordGames: true })
     expect(parsed.removeRequested).toBe(true)
   })
 
   it('writes what it reads, and keeps a removal request', () => {
-    const text = formatSettings({ startupVolume: null, backgrounds: 'every-start', screensaver: true, recordGames: false }, true)
+    const text = formatSettings({ startupVolume: null, timeZone: null, backgrounds: 'every-start', screensaver: true, recordGames: false }, true)
     expect(parseSettings(text)).toEqual({
-      settings: { startupVolume: null, backgrounds: 'every-start', screensaver: true, recordGames: false },
+      settings: { startupVolume: null, timeZone: null, backgrounds: 'every-start', screensaver: true, recordGames: false },
       removeRequested: true
     })
     expect(text).toContain('volume=\n')
+  })
+
+  it('reads and writes the time zone, and refuses a name that could leave the zone folder', () => {
+    expect(parseSettings('format=1\ntimezone=Europe/London\n').settings.timeZone).toBe('Europe/London')
+    expect(parseSettings('timezone=../../etc/passwd\n').settings.timeZone).toBeNull()
+    expect(parseSettings('timezone=/etc/localtime\n').settings.timeZone).toBeNull()
+    expect(parseSettings('timezone=Europe/London/..\n').settings.timeZone).toBeNull()
+    expect(parseSettings('timezone=-x\n').settings.timeZone).toBeNull()
+    expect(parseSettings('timezone=$(rm -rf x)\n').settings.timeZone).toBeNull()
+    const text = formatSettings({ ...DEFAULT_SETTINGS, timeZone: 'America/Port-au-Prince' }, false)
+    expect(text).toContain('timezone=America/Port-au-Prince\n')
+    expect(parseSettings(text).settings.timeZone).toBe('America/Port-au-Prince')
+    expect(formatSettings(DEFAULT_SETTINGS, false)).toContain('timezone=\n')
   })
 })
 
