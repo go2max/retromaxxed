@@ -11,6 +11,7 @@ import { usePlay } from './handheld/usePlay'
 import { useRepairs } from './handheld/useRepairs'
 import { LogsTab } from './Logs'
 import { MoveEntry } from './move/MoveEntry'
+import { StockCardBanner } from './StockCardBanner'
 import { formatSize } from './format'
 import { Tabs, type TabId } from './Tabs'
 import { ToolsTab } from './tools'
@@ -161,9 +162,10 @@ function Handheld({ report }: { report: CardReport }) {
   )
 }
 
-function Overview({ report, onMove }: { report: CardReport; onMove?: () => void }) {
+function Overview({ report, onMove, onBackup }: { report: CardReport; onMove?: () => void; onBackup: () => void }) {
   return (
     <>
+      <StockCardBanner driveId={report.driveId} onBackup={onBackup} />
       <Handheld report={report} />
       <Storage partitions={report.partitions} />
       {onMove && report.system.family === 'arkos-family' && <MoveEntry onMove={onMove} />}
@@ -340,7 +342,7 @@ export function Report({ report, onEjected, onMove }: { report: CardReport; onEj
         value={tab}
         onChange={setTab}
         panels={{
-          overview: <Overview report={report} onMove={onMove} />,
+          overview: <Overview report={report} onMove={onMove} onBackup={showBackup} />,
           games: (
             <GamesTab
               driveId={report.driveId}
