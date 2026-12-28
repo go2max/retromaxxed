@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { ToolScreen, ToolScreenProps } from '../index'
 import type { CheckStep, CheckUpResult, Verdict } from '../../../../core/check-up-types'
 import { GENUINE_NOTE, HANDHELD_CHECKS, VERDICT_WORD } from '../../../../core/check-up-types'
@@ -6,16 +6,29 @@ import './check-up.css'
 
 type Ticks = Partial<Record<string, boolean>>
 
+/** What the quick test will write, from the main process. Numbers and an id only. */
+interface SpeedPreview {
+  previewId: string
+  testMegabytes: number
+  freeMegabytes: number
+  freeAfterMegabytes: number
+}
+
 const SAVED_TEXT: Record<string, string> = {
   saved: 'Report saved.',
   cancelled: 'Saving was stopped. Nothing was saved.'
+}
+
+const BUSY_TEXT: Record<string, string> = {
+  backup: 'Making a backup. This can take a while. Nothing on the card is changed.',
+  speed: 'Running the quick test. It removes its temporary file when it ends.'
 }
 
 function verdictClass(verdict: Verdict): string {
   return verdict === 'look' ? 'check-verdict check-verdict-look' : 'check-verdict'
 }
 
-function StepRow({ step }: { step: CheckStep }) {
+function StepRow({ step, children }: { step: CheckStep; children?: ReactNode }) {
   return (
     <li className="check-step">
       <div>
@@ -30,6 +43,7 @@ function StepRow({ step }: { step: CheckStep }) {
             ))}
           </ul>
         )}
+        {children}
       </div>
     </li>
   )
@@ -37,19 +51,69 @@ function StepRow({ step }: { step: CheckStep }) {
 
 function Screen({ run, cancel, progress }: ToolScreenProps) {
   const [result, setResult] = useState<CheckUpResult | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const [ticks, setTicks] = useState<Ticks>({})
   const [saved, setSaved] = useState<string | null>(null)
+  const [preview, setPreview] = useState<SpeedPreview | null>(null)
 
-  const start = async () => {
-    setBusy(true)
+  /** Runs one action with its busy text. The steps are read again afterwards, so the report shows what was done. */
+  const act = async (label: string, action: string, args?: unknown) => {
+    setBusy(label)
+    const outcome = await run(action, args)
+    setBusy(null)
+    return outcome
+  }
+
+  const read = async (action: 'run' | 'look') => {
     setProblem(null)
     setSaved(null)
-    const outcome = await run('run')
-    setBusy(false)
+    const outcome = await act('check', action)
     if (outcome.ok) setResult(outcome.value as CheckUpResult)
     else setProblem(outcome.reason === 'cancelled' ? 'Stopped. Nothing was checked.' : problemFor(outcome.reason))
+  }
+
+  const start = () => {
+    setPreview(null)
+    return read('run')
+  }
+
+  const makeBackup = async () => {
+    setProblem(null)
+    const outcome = await act('backup', 'backup')
+    if (!outcome.ok) {
+      setProblem(outcome.reason === 'cancelled' ? 'Stopped. The backup may be incomplete, so make it again.' : problemFor(outcome.reason))
+      return
+    }
+    await read('look')
+  }
+
+  /** Shows what the quick test will write. Nothing is written until the person presses Start the test. */
+  const askSpeed = async () => {
+    setProblem(null)
+    const outcome = await run('speedPreview')
+    const value = outcome.ok ? (outcome.value as { status: string } & Partial<SpeedPreview>) : null
+    if (value?.status === 'ready' && value.previewId) {
+      setPreview(value as SpeedPreview)
+    } else {
+      setProblem(outcome.ok ? refusedText(outcome.value) : problemFor(outcome.reason))
+    }
+  }
+
+  const startSpeed = async () => {
+    if (!preview) return
+    setProblem(null)
+    const outcome = await act('speed', 'speedStart', { previewId: preview.previewId })
+    setPreview(null)
+    if (!outcome.ok) {
+      setProblem(outcome.reason === 'cancelled' ? 'Stopped.' : problemFor(outcome.reason))
+      return
+    }
+    const value = outcome.value as { status?: string }
+    const ran = value.status === 'done' || value.status === 'mismatch' || value.status === 'stopped'
+    // Read the steps again first: reading clears the message line, so a refusal is set after it.
+    await read('look')
+    if (!ran) setProblem(refusedText(outcome.value))
   }
 
   const save = async () => {
@@ -63,12 +127,11 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
   if (busy) {
     const done = progress?.done ?? 0
     const total = progress?.total ?? 11
+    const text = busy === 'check' ? `Checking the card… ${done} of ${total}` : (BUSY_TEXT[busy] ?? 'Working…')
     return (
       <section aria-live="polite">
-        <p>
-          Checking the card… {done} of {total}
-        </p>
-        <progress value={done} max={total} aria-label="Check-up progress" />
+        <p>{text}</p>
+        {busy === 'check' && <progress value={done} max={total} aria-label="Check-up progress" />}
         <p>
           <button type="button" className="outline" onClick={cancel}>
             Cancel
@@ -81,9 +144,7 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
   if (!result) {
     return (
       <section>
-        <p>
-          Plug in the stock card and leave it as it is. If Windows offers to format it, do not click Format.
-        </p>
+        <p>Plug in the stock card and leave it as it is. If Windows offers to format it, do not click Format.</p>
         <p className="muted">This check only reads the card. Nothing on it is changed.</p>
         {problem && <p role="alert">{problem}</p>}
         <p>
@@ -98,22 +159,34 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
   const tickedCount = HANDHELD_CHECKS.filter((c) => ticks[c] === true).length
   return (
     <section>
-      {result.warning && (
-        <p className="check-warning" role="alert">
-          {result.warning}
+      {result.warnings.map((warning) => (
+        <p key={warning} className="check-warning" role="alert">
+          {warning}
         </p>
-      )}
+      ))}
       <ul className="rows check-steps">
         {result.steps.map((step) => (
-          <StepRow key={step.id} step={step} />
+          <StepRow key={step.id} step={step}>
+            {step.id === 'speed-test' && step.verdict === 'not-run' && (
+              <SpeedOffer preview={preview} onAsk={askSpeed} onStart={startSpeed} onNotNow={() => setPreview(null)} />
+            )}
+            {step.id === 'backup' && step.verdict !== 'fine' && (
+              <p className="check-offer">
+                <button type="button" className="outline" onClick={makeBackup}>
+                  Make a backup now
+                </button>
+                <span className="muted small"> Copies the card's start-up files, saves, BIOS files and settings to this computer. The card is not changed.</span>
+              </p>
+            )}
+          </StepRow>
         ))}
       </ul>
 
       <p className="muted small check-genuine">{GENUINE_NOTE}</p>
 
-      <h3>On the handheld</h3>
+      <h3>Your own answers</h3>
       <p className="muted small">
-        Try each one yourself and tick it when it works. Ticks stay in this window and go into the saved report.
+        This app cannot test buttons, the screen or sound. Try each one yourself and tick it if it works. These ticks are your answers, not checks by this app.
       </p>
       <div className="check-ticks">
         {HANDHELD_CHECKS.map((check) => (
@@ -143,6 +216,50 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
   )
 }
 
+/** The quick test offer: a button, then what it will write, then Start or Not now. Nothing runs before Start. */
+function SpeedOffer({
+  preview,
+  onAsk,
+  onStart,
+  onNotNow
+}: {
+  preview: SpeedPreview | null
+  onAsk: () => void
+  onStart: () => void
+  onNotNow: () => void
+}) {
+  if (!preview) {
+    return (
+      <p className="check-offer">
+        <button type="button" className="outline" onClick={onAsk}>
+          Run the quick test
+        </button>
+      </p>
+    )
+  }
+  return (
+    <div className="check-offer">
+      <p className="small">
+        This writes one temporary file of {preview.testMegabytes} MB to the card, reads it back and removes it. Free space is{' '}
+        {preview.freeMegabytes} MB now and about {preview.freeAfterMegabytes} MB after the test. Start only if you agree.
+      </p>
+      <p>
+        <button type="button" className="primary" onClick={onStart}>
+          Start the test
+        </button>{' '}
+        <button type="button" className="outline" onClick={onNotNow}>
+          Not now
+        </button>
+      </p>
+    </div>
+  )
+}
+
+function refusedText(value: unknown): string {
+  const reason = (value as { reason?: unknown } | null)?.reason
+  return typeof reason === 'string' ? reason : "That didn't work. Check the card is still in, then try again."
+}
+
 function problemFor(reason: string): string {
   if (reason === 'card-gone') return 'The card was taken out. Put it back in and try again.'
   if (reason === 'busy') return 'Something else is using the card. Wait for it to finish, then try again.'
@@ -152,7 +269,7 @@ function problemFor(reason: string): string {
 export const tool: ToolScreen = {
   id: 'check-up',
   title: "Check a new handheld's card",
-  summary: 'A read-only first-day check of the card, ending in a short report you can save.',
+  summary: 'A first-day check of the card, ending in a short report you can save.',
   group: 'Check and repair',
   Screen
 }

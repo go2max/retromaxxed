@@ -69,6 +69,18 @@
   accent-color: var(--accent);
 }
 
+.zone-search { width: 100%; max-width: 320px; margin: 0.25rem 0 0.5rem; }
+.zone-list {
+  list-style: none;
+  margin: 0.25rem 0 0.75rem;
+  padding: 0;
+  max-height: 14rem;
+  overflow-y: auto;
+  border-top: 1px solid var(--line);
+}
+.zone-list li { border-bottom: 1px solid var(--line); }
+.zone-list .check-line { margin: 0; padding: 0.35rem 0; }
+
 .pictures {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
