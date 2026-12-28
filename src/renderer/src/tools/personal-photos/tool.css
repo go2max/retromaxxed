@@ -1,0 +1,38 @@
+.photo-block {
+  margin-bottom: 2rem;
+  padding-bottom: 1.5rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.photo-block h3 {
+  margin: 0 0 0.5rem;
+}
+
+.photo-fit {
+  border: 0;
+  margin: 1rem 0;
+  padding: 0;
+}
+
+.photo-fit label {
+  display: block;
+  margin: 0.4rem 0;
+  cursor: pointer;
+}
+
+.photo-rows li {
+  align-items: center;
+}
+
+.photo-pick {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  flex: 1;
+  cursor: pointer;
+}
+
+.photo-status {
+  margin: 0 0 1.5rem;
+}
