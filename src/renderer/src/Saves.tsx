@@ -279,6 +279,7 @@ function SaveRowItem({ row, saves }: { row: SaveRow; saves: SavesState }) {
       </span>
       {open && (
         <div className="versions">
+          <KeepCount row={row} saves={saves} />
           {versions === 'loading' && <p className="muted">Reading versions…</p>}
           {versions === 'error' && <p className="muted">Couldn't read the versions of this save.</p>}
           {Array.isArray(versions) && versions.length === 0 && <p className="muted">No copies of this save are kept on this computer yet.</p>}
@@ -292,6 +293,51 @@ function SaveRowItem({ row, saves }: { row: SaveRow; saves: SavesState }) {
         </div>
       )}
     </li>
+  )
+}
+
+const KEEP_CHOICE_WORDS: { value: string; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: '5', label: '5' },
+  { value: '10', label: '10' },
+  { value: '20', label: '20' },
+  { value: '50', label: '50' }
+]
+
+/** How many versions of this save to keep. Lowering it shows what would go and asks first. */
+function KeepCount({ row, saves }: { row: SaveRow; saves: SavesState }) {
+  const plan = saves.keepPlan?.key === row.id ? saves.keepPlan.preview : null
+  const id = `keep-${row.id.replace(/[^a-zA-Z0-9]/g, '').slice(-40)}`
+  return (
+    <div className="keep-count">
+      <label htmlFor={id}>Versions to keep</label>{' '}
+      <select id={id} value={row.keepLast === null ? 'all' : String(row.keepLast)} onChange={(event) => void saves.chooseKeepCount(row.id, event.target.value === 'all' ? 'all' : Number(event.target.value))}>
+        {KEEP_CHOICE_WORDS.map((choice) => (
+          <option key={choice.value} value={choice.value}>
+            {choice.label}
+          </option>
+        ))}
+      </select>
+      <p className="muted">
+        The newest version, the newest good copy, kept versions, shared versions and any copy the card holds are never removed.
+      </p>
+      {plan && (
+        <div className="keep-plan" role="alert">
+          <p>
+            {plan.count === 0
+              ? 'Nothing would be removed.'
+              : `${plan.count} older ${plan.count === 1 ? 'version' : 'versions'} would be removed, freeing ${formatSize(plan.bytes)} on this computer.`}
+          </p>
+          {plan.blocked && <p className="muted">{plan.blocked}</p>}
+          <div className="row-side">
+            <button onClick={() => void saves.confirmKeepPlan()}>Remove them</button>{' '}
+            <button className="outline" onClick={saves.cancelKeepPlan}>
+              Keep them
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -314,10 +360,14 @@ function VersionRowItem({
         <span className="row-name">{dateOf(version.seen)}</span>
         <span className="muted block">
           {formatSize(version.bytes)}
+          {version.kept ? ' · kept, never removed' : ''}
           {version.empty ? ' · empty, so never put back as the good copy' : isNewest ? ' · newest good copy' : ''}
         </span>
       </div>
       <span className="row-side">
+        <button className="outline" aria-pressed={version.kept} onClick={() => void saves.setVersionKept(rowKey, version.id, !version.kept)}>
+          {version.kept ? 'Kept' : 'Keep'}
+        </button>{' '}
         {!version.empty && (
           <button
             className="outline"

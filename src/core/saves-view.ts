@@ -22,6 +22,8 @@ export interface SaveRow {
   /** The newest version that is not empty, or null. */
   newestGoodId: string | null
   newestGoodSeen: string | null
+  /** The count of versions to keep, or null for All. */
+  keepLast: number | null
 }
 
 export interface GoneRow {
@@ -89,7 +91,8 @@ export async function buildSavesView(drive: Drive, vault: string): Promise<Saves
       modified: save.modifiedMs > 0 ? new Date(save.modifiedMs).toISOString() : null,
       versions: record?.versions.length ?? 0,
       newestGoodId: good?.id ?? null,
-      newestGoodSeen: good?.seen ?? null
+      newestGoodSeen: good?.seen ?? null,
+      keepLast: record?.keepLast ?? null
     }
   })
 
