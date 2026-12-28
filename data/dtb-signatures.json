@@ -1,0 +1,5 @@
+{
+  "$note": "Community list of DTB files (SHA-256). See docs/dtb-signatures.md for the format and how to add an entry. Only add entries that point to a public source stating the hash itself.",
+  "version": 1,
+  "entries": []
+}
