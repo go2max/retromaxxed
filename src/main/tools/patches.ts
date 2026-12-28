@@ -16,9 +16,9 @@ import { ToolBusyError, type MainTool, type ToolContext } from '../../core/tool-
 const PATCH_TYPES = ['ips', 'bps', 'ups', 'xdelta', 'xd3', 'vcdiff', 'delta', '*']
 const MAX_KEPT = 20
 /** Checked pairs are kept here, by id, until they are saved or pushed out by newer ones. */
-const kept = new Map<string, { prepared: PreparedPatch; gameId: string; driveId: string }>()
+const kept = new Map<string, { prepared: PreparedPatch; gameId: string; consoleName: string; driveId: string }>()
 
-function keep(entry: { prepared: PreparedPatch; gameId: string; driveId: string }): string {
+function keep(entry: { prepared: PreparedPatch; gameId: string; consoleName: string; driveId: string }): string {
   const id = randomBytes(8).toString('hex')
   kept.set(id, entry)
   if (kept.size > MAX_KEPT) kept.delete(kept.keys().next().value!)
@@ -70,7 +70,7 @@ export const tool: MainTool = {
       try {
         const gamePath = join(root, ...game.id.split('/'))
         const prepared = await preparePatch(gamePath, patchPath)
-        return { id: keep({ prepared, gameId: game.id, driveId: context.drive.id }), preview: prepared.preview }
+        return { id: keep({ prepared, gameId: game.id, consoleName: game.consoleName, driveId: context.drive.id }), preview: prepared.preview }
       } catch (error) {
         if (error instanceof PatchError) return problem(error.message)
         return problem("Those files couldn't be checked. Nothing was changed.")
@@ -85,7 +85,7 @@ export const tool: MainTool = {
       const entry = typeof value.id === 'string' ? kept.get(value.id) : undefined
       if (!entry || entry.driveId !== context.drive.id) return problem('Choose the game and the patch again.')
       if (context.signal.aborted) return { cancelled: true }
-      const { prepared, gameId } = entry
+      const { prepared, gameId, consoleName } = entry
       const stem = copyStem(prepared.preview.game, value.name, prepared.preview.suggestedName)
       if (!stem.ok) return problem(stem.reason)
       try {
@@ -98,7 +98,7 @@ export const tool: MainTool = {
           await context.record({
             action: 'patch',
             title,
-            items: [{ name: copy.name, console: prepared.preview.game, to: copy.rel }],
+            items: [{ name: copy.name, console: consoleName, to: copy.rel }],
             result: 'done',
             undo: 'open History and press Undo on this change'
           })
