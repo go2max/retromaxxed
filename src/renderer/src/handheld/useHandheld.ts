@@ -1,0 +1,356 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { HandheldSettings, HandheldStatus, LastPlayedPlan } from '../../../core/handheld-types'
+import type { Busy, PictureOutcome } from '../../../preload/handheld-api'
+import { BUSY_TEXT, FAILED_TEXT, REMOVED_TEXT, isBusy } from './text'
+
+export type ReadState = { status: 'loading' } | { status: 'ready'; value: HandheldStatus } | { status: 'busy' } | { status: 'error' }
+
+export interface Note {
+  tone: 'good' | 'warn'
+  text: string
+}
+
+export interface LastPlayedView {
+  /** Idle until "Clean up" is pressed. */
+  status: 'idle' | 'loading' | 'ready' | 'error' | 'busy'
+  plan: LastPlayedPlan | null
+  /** Games ticked for clearing. */
+  picked: ReadonlySet<string>
+  cleaning: boolean
+  note: Note | null
+  /** Set after a clear, so the person can put it back. */
+  undoId: string | null
+  open: () => void
+  close: () => void
+  toggle: (gameId: string) => void
+  setAll: (value: boolean) => void
+  clean: () => void
+  putBack: () => void
+}
+
+const PICTURE_MESSAGES: Record<Extract<PictureOutcome, { status: 'failed' }>['reason'], string> = {
+  'not-picture': "That file isn't a PNG or JPEG picture.",
+  'too-large': 'That picture is too large to use. Try a smaller one.',
+  unreadable: "That file couldn't be read.",
+  'card-full': 'The card is full, so the picture was not added.',
+  'card-removed': REMOVED_TEXT,
+  'not-supported': "This card can't take pictures from this app.",
+  invalid: FAILED_TEXT,
+  other: FAILED_TEXT
+}
+
+function sameSettings(a: HandheldSettings, b: HandheldSettings): boolean {
+  return a.startupVolume === b.startupVolume && a.backgrounds === b.backgrounds && a.screensaver === b.screensaver && a.recordGames === b.recordGames
+}
+
+/** Everything on the Handheld tab: the helper, the settings draft, pictures, and Last Played. Held per card. */
+export function useHandheld(driveId: string) {
+  const [read, setRead] = useState<ReadState>({ status: 'loading' })
+  // The settings as read from the card, and the draft the person is editing. The draft is only replaced by the card on the first read.
+  const [base, setBase] = useState<{ settings: HandheldSettings; version: string | null } | null>(null)
+  const [draft, setDraft] = useState<HandheldSettings | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [saveNote, setSaveNote] = useState<Note | null>(null)
+  const [helperBusy, setHelperBusy] = useState<'installing' | 'removing' | null>(null)
+  const [helperNote, setHelperNote] = useState<Note | null>(null)
+  /** The name the handheld's Tools menu gives the app. Empty until it is known. */
+  const [toolName, setToolName] = useState('')
+  const [pictureNote, setPictureNote] = useState<Note | null>(null)
+  const [picking, setPicking] = useState(false)
+  const [thumbs, setThumbs] = useState<Record<string, string>>({})
+  const [lastPlayed, setLastPlayed] = useState<Omit<LastPlayedView, 'open' | 'close' | 'toggle' | 'setAll' | 'clean' | 'putBack'>>({
+    status: 'idle',
+    plan: null,
+    picked: new Set(),
+    cleaning: false,
+    note: null,
+    undoId: null
+  })
+  const mounted = useRef(true)
+  const started = useRef(false)
+  const thumbUrls = useRef<Map<string, string>>(new Map())
+  const lastPlayedRun = useRef(0)
+
+  useEffect(() => {
+    mounted.current = true
+    const urls = thumbUrls.current
+    return () => {
+      mounted.current = false
+      for (const url of urls.values()) URL.revokeObjectURL(url)
+      urls.clear()
+    }
+  }, [])
+
+  /** Reads the card again. Keeps the draft the person is editing; only a first read sets it. */
+  const reload = useCallback(async () => {
+    let result: HandheldStatus | Busy | null
+    try {
+      result = await window.studio.readHandheld(driveId)
+    } catch {
+      if (mounted.current) setRead({ status: 'error' })
+      return
+    }
+    if (!mounted.current) return
+    if (result === null) {
+      setRead({ status: 'error' })
+      return
+    }
+    if (isBusy(result)) {
+      setRead({ status: 'busy' })
+      return
+    }
+    const next: HandheldStatus = result
+    setRead({ status: 'ready', value: next })
+    setBase({ settings: next.settings, version: next.version })
+    setDraft((current) => current ?? next.settings)
+    // Thumbnails for pictures not yet loaded. Pictures that are gone lose theirs.
+    const ids = new Set(next.backgrounds.map((p) => p.id))
+    for (const [id, url] of thumbUrls.current) {
+      if (!ids.has(id)) {
+        URL.revokeObjectURL(url)
+        thumbUrls.current.delete(id)
+      }
+    }
+    for (const picture of next.backgrounds) {
+      if (thumbUrls.current.has(picture.id)) continue
+      const image = await window.studio.pictureImage(driveId, picture.id).catch(() => null)
+      if (!mounted.current || !image) continue
+      const url = URL.createObjectURL(new Blob([new Uint8Array(image.data)], { type: image.type }))
+      thumbUrls.current.set(picture.id, url)
+      setThumbs((current) => ({ ...current, [picture.id]: url }))
+    }
+  }, [driveId])
+
+  const ensureLoaded = useCallback(() => {
+    if (started.current) return
+    started.current = true
+    void reload()
+    void window.studio.handheldToolName().then((name) => mounted.current && setToolName(name), () => undefined)
+  }, [reload])
+
+  const dirty = draft !== null && base !== null && !sameSettings(draft, base.settings)
+
+  const updateDraft = useCallback((patch: Partial<HandheldSettings>) => {
+    setDraft((current) => (current ? { ...current, ...patch } : current))
+    setSaveNote(null)
+  }, [])
+
+  const save = useCallback(async () => {
+    if (!draft || !base || saving) return
+    setSaving(true)
+    setSaveNote(null)
+    try {
+      const outcome = await window.studio.saveHandheld(driveId, draft, base.version)
+      if (!mounted.current) return
+      if (outcome === null) setSaveNote({ tone: 'warn', text: REMOVED_TEXT })
+      else if (isBusy(outcome)) setSaveNote({ tone: 'warn', text: BUSY_TEXT })
+      else if (outcome.status === 'done') {
+        setSaveNote({ tone: 'good', text: 'Saved to the card.' })
+        await reload()
+      } else if (outcome.status === 'changed') {
+        setSaveNote({
+          tone: 'warn',
+          text: 'The settings changed on the card since they were read. Nothing was saved. Look again, then save.'
+        })
+        await reload()
+      } else if (outcome.status === 'failed') {
+        setSaveNote({
+          tone: 'warn',
+          text: outcome.reason === 'invalid' ? "Those settings can't be saved. Check the volume and try again." : FAILED_TEXT
+        })
+      }
+    } catch {
+      if (mounted.current) setSaveNote({ tone: 'warn', text: FAILED_TEXT })
+    } finally {
+      if (mounted.current) setSaving(false)
+    }
+  }, [draft, base, saving, driveId, reload])
+
+  const runHelper = useCallback(
+    async (kind: 'installing' | 'removing') => {
+      if (helperBusy) return
+      setHelperBusy(kind)
+      setHelperNote(null)
+      try {
+        const outcome = kind === 'installing' ? await window.studio.installHelper(driveId) : await window.studio.requestHelperRemoval(driveId)
+        if (!mounted.current) return
+        if (outcome === null) setHelperNote({ tone: 'warn', text: REMOVED_TEXT })
+        else if (isBusy(outcome)) setHelperNote({ tone: 'warn', text: BUSY_TEXT })
+        else if (outcome.status === 'failed') {
+          setHelperNote({
+            tone: 'warn',
+            text: outcome.reason === 'card-removed' ? REMOVED_TEXT : outcome.reason === 'card-full' ? 'The card is full, so the handheld app was not copied.' : FAILED_TEXT
+          })
+        } else if (kind === 'installing') {
+          setHelperNote({ tone: 'good', text: 'Added to the card.' })
+        } else {
+          setHelperNote({
+            tone: 'good',
+            text: 'Asked. The next time you run the app from the handheld\'s Tools menu, it removes itself.'
+          })
+        }
+        await reload()
+      } catch {
+        if (mounted.current) setHelperNote({ tone: 'warn', text: FAILED_TEXT })
+      } finally {
+        if (mounted.current) setHelperBusy(null)
+      }
+    },
+    [driveId, helperBusy, reload]
+  )
+
+  const addPicture = useCallback(async () => {
+    if (picking) return
+    setPicking(true)
+    setPictureNote(null)
+    try {
+      const outcome = await window.studio.pickPicture(driveId)
+      if (!mounted.current) return
+      if (outcome === null) setPictureNote({ tone: 'warn', text: REMOVED_TEXT })
+      else if (outcome.status === 'cancelled') setPictureNote(null)
+      else if (isBusy(outcome)) setPictureNote({ tone: 'warn', text: BUSY_TEXT })
+      else if (outcome.status === 'added') {
+        setPictureNote({ tone: 'good', text: `Added ${outcome.name}. It was fitted to the screen size.` })
+        await reload()
+      } else setPictureNote({ tone: 'warn', text: PICTURE_MESSAGES[outcome.reason] })
+    } catch {
+      if (mounted.current) setPictureNote({ tone: 'warn', text: FAILED_TEXT })
+    } finally {
+      if (mounted.current) setPicking(false)
+    }
+  }, [driveId, picking, reload])
+
+  const removePicture = useCallback(
+    async (pictureId: string) => {
+      setPictureNote(null)
+      try {
+        const outcome = await window.studio.removePicture(driveId, pictureId)
+        if (!mounted.current) return
+        if (outcome === null) setPictureNote({ tone: 'warn', text: REMOVED_TEXT })
+        else if (isBusy(outcome)) setPictureNote({ tone: 'warn', text: BUSY_TEXT })
+        else if (outcome.status === 'done') {
+          setPictureNote({ tone: 'good', text: 'Taken out of the rotation. It was moved to the card\'s archive folder, not deleted.' })
+          await reload()
+        } else setPictureNote({ tone: 'warn', text: FAILED_TEXT })
+      } catch {
+        if (mounted.current) setPictureNote({ tone: 'warn', text: FAILED_TEXT })
+      }
+    },
+    [driveId, reload]
+  )
+
+  /* Last played */
+
+  const loadPlan = useCallback(async () => {
+    const run = ++lastPlayedRun.current
+    setLastPlayed((s) => ({ ...s, status: 'loading', note: null, undoId: null }))
+    try {
+      const plan = await window.studio.lastPlayedPlan(driveId)
+      if (!mounted.current || run !== lastPlayedRun.current) return
+      if (plan === null) {
+        setLastPlayed((s) => ({ ...s, status: 'error', plan: null }))
+        return
+      }
+      setLastPlayed((s) => ({
+        ...s,
+        status: 'ready',
+        plan,
+        picked: new Set(plan.games.filter((g) => !g.recordedHere).map((g) => g.gameId))
+      }))
+    } catch {
+      if (mounted.current) setLastPlayed((s) => ({ ...s, status: 'error', plan: null }))
+    }
+  }, [driveId])
+
+  const clean = useCallback(async () => {
+    const plan = lastPlayed.plan
+    const ids = [...lastPlayed.picked]
+    if (!plan || ids.length === 0 || lastPlayed.cleaning) return
+    setLastPlayed((s) => ({ ...s, cleaning: true, note: null, undoId: null }))
+    try {
+      const outcome = await window.studio.cleanLastPlayed(driveId, ids, plan.version)
+      if (!mounted.current) return
+      if (outcome === null) setLastPlayed((s) => ({ ...s, note: { tone: 'warn', text: REMOVED_TEXT } }))
+      else if (isBusy(outcome)) setLastPlayed((s) => ({ ...s, note: { tone: 'warn', text: BUSY_TEXT } }))
+      else if (outcome.status === 'done') {
+        setLastPlayed((s) => ({
+          ...s,
+          note: { tone: 'good', text: `Cleared ${ids.length === 1 ? '1 game' : `${ids.length} games`} from Last Played.` },
+          undoId: outcome.undoId
+        }))
+        await loadPlan()
+      } else if (outcome.status === 'changed') {
+        setLastPlayed((s) => ({ ...s, note: { tone: 'warn', text: 'The list changed since you opened it, so nothing was cleared. Open it again.' } }))
+      } else {
+        setLastPlayed((s) => ({ ...s, note: { tone: 'warn', text: FAILED_TEXT } }))
+      }
+    } catch {
+      if (mounted.current) setLastPlayed((s) => ({ ...s, note: { tone: 'warn', text: FAILED_TEXT } }))
+    } finally {
+      if (mounted.current) setLastPlayed((s) => ({ ...s, cleaning: false }))
+    }
+  }, [driveId, lastPlayed.plan, lastPlayed.picked, lastPlayed.cleaning, loadPlan])
+
+  const putBackLastPlayed = useCallback(async () => {
+    const undoId = lastPlayed.undoId
+    if (!undoId) return
+    try {
+      const outcome = await window.studio.putBack(driveId, undoId)
+      if (!mounted.current) return
+      if (outcome !== null && !isBusy(outcome) && outcome.status === 'done') {
+        setLastPlayed((s) => ({ ...s, note: { tone: 'good', text: 'Put back. Last Played is as it was.' }, undoId: null }))
+        await loadPlan()
+      } else {
+        setLastPlayed((s) => ({ ...s, note: { tone: 'warn', text: outcome !== null && isBusy(outcome) ? BUSY_TEXT : FAILED_TEXT } }))
+      }
+    } catch {
+      if (mounted.current) setLastPlayed((s) => ({ ...s, note: { tone: 'warn', text: FAILED_TEXT } }))
+    }
+  }, [driveId, lastPlayed.undoId, loadPlan])
+
+  const lastPlayedView: LastPlayedView = {
+    ...lastPlayed,
+    open: () => void loadPlan(),
+    close: () => setLastPlayed((s) => ({ ...s, status: 'idle', plan: null, note: null, undoId: null })),
+    toggle: (gameId) =>
+      setLastPlayed((s) => {
+        const picked = new Set(s.picked)
+        if (picked.has(gameId)) picked.delete(gameId)
+        else picked.add(gameId)
+        return { ...s, picked }
+      }),
+    setAll: (value) =>
+      setLastPlayed((s) => ({
+        ...s,
+        picked: value ? new Set(s.plan?.games.map((g) => g.gameId) ?? []) : new Set()
+      })),
+    clean: () => void clean(),
+    putBack: () => void putBackLastPlayed()
+  }
+
+  return {
+    read,
+    base,
+    draft,
+    dirty,
+    updateDraft,
+    save,
+    saving,
+    saveNote,
+    helperBusy,
+    helperNote,
+    toolName,
+    installHelper: () => void runHelper('installing'),
+    removeHelper: () => void runHelper('removing'),
+    pictureNote,
+    picking,
+    thumbs,
+    addPicture: () => void addPicture(),
+    removePicture: (id: string) => void removePicture(id),
+    ensureLoaded,
+    reload: () => void reload(),
+    lastPlayed: lastPlayedView
+  }
+}
+
+export type HandheldState = ReturnType<typeof useHandheld>
