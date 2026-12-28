@@ -226,7 +226,11 @@ const api = {
     set: (choice: ThemeChoice): Promise<ThemeChoice> => ipcRenderer.invoke('theme:set', choice)
   },
   openProject: (): Promise<void> => ipcRenderer.invoke('links:project'),
-  reportDevice: (): Promise<void> => ipcRenderer.invoke('links:report-device')
+  /** Opens the report form with these answers filled in. The address is built in the main process. */
+  reportDevice: (fields: Record<string, string>): Promise<{ status: 'opened' | 'refused' | 'failed' }> =>
+    ipcRenderer.invoke('links:report-device', fields),
+  /** Names of this computer (kept out of the report text) and the app version. */
+  deviceContext: (): Promise<{ privateWords: string[]; appVersion: string }> => ipcRenderer.invoke('links:device-context')
 }
 
 export type StudioApi = typeof api

@@ -12,6 +12,8 @@ import { useRepairs } from './handheld/useRepairs'
 import { LogsTab } from './Logs'
 import { MoveEntry } from './move/MoveEntry'
 import { formatSize } from './format'
+import { needsDeviceReport } from '../../core/device-report'
+import { DeviceReportButton } from './DeviceReport'
 import { systemNameLine } from '../../core/system-name'
 import { hasUnreadablePart, UNREADABLE_NOTE } from './card-notes'
 import { Tabs, type TabId } from './Tabs'
@@ -101,14 +103,6 @@ function Row({ label, value }: { label: string; value: string }) {
   )
 }
 
-function ReportDeviceButton() {
-  return (
-    <button className="outline" onClick={() => void window.studio.reportDevice()}>
-      Tell the project about this handheld
-    </button>
-  )
-}
-
 function Storage({ partitions }: { partitions: Partition[] }) {
   return (
     <section className="section">
@@ -164,10 +158,10 @@ function Handheld({ report }: { report: CardReport }) {
       {screen.models.length > 0 && <p className="muted">This narrows it down, but doesn't prove which handheld you have.</p>}
       {system.evidence.length > 0 && <p className="muted">{system.evidence.join(' ')}</p>}
       {named && <p className="muted">{named.evidence.join(' ')}</p>}
-      {screen.status === 'unknown' && !report.isSample && (
-        <p>
-          <ReportDeviceButton />
-        </p>
+      {needsDeviceReport(report) && (
+        <div>
+          <DeviceReportButton report={report} />
+        </div>
       )}
     </section>
   )
@@ -441,10 +435,10 @@ function HardwareFiles({ report }: { report: CardReport }) {
           </div>
         </section>
       )}
-      {!report.isSample && (
-        <p>
-          <ReportDeviceButton />
-        </p>
+      {needsDeviceReport(report) && (
+        <div>
+          <DeviceReportButton report={report} />
+        </div>
       )}
     </div>
   )

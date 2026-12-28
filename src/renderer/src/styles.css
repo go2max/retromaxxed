@@ -841,3 +841,14 @@ button.outline.danger { border-color: var(--red); color: var(--red); }
 .versions { flex-basis: 100%; padding: 0.25rem 0 0.5rem 0.75rem; border-left: 1px solid var(--line); }
 .versions .rows li { padding: 0.375rem 0; }
 .saves-refused .rows li { flex-wrap: wrap; }
+
+/* Tell the project about this handheld: the review under the button. */
+.device-report { display: grid; gap: 1rem; border-top: 1px solid var(--line); padding-top: 1rem; margin-top: 1rem; min-width: 0; }
+.device-report h4 { margin: 0; }
+.device-report h5 { margin: 0.5rem 0 0; font-weight: 600; }
+.device-report p { margin: 0; }
+.device-report .inline-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.device-report select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 0.375rem 0.5rem; }
+.device-report input:focus,
+.device-report select:focus { outline: 2px solid var(--focus-ring); outline-offset: 0; border-color: var(--accent); }
+.device-report .callout { margin: 0; }

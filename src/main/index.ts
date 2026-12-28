@@ -1,7 +1,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, net, shell, type OpenDialogOptions, type WebContents } from 'electron'
 import { randomBytes } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
-import { release, tmpdir } from 'node:os'
+import { homedir, hostname, release, tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { biosTotals, checkBackup, createBackup, listBackups, planBackup } from '../core/backup'
 import { readCheckRecords, saveCheckRecord } from '../core/backup-checks'
@@ -28,6 +28,8 @@ import { ejectDrive } from '../core/eject'
 import { readLibrary } from '../core/library'
 import { logText, readLogFile, readLogs } from '../core/logs'
 import { reportText } from '../core/report-text'
+import { privateWordsFrom } from '../core/device-report'
+import { openDeviceForm } from './device-report'
 import { checkDrive } from '../core/safety'
 import { registerMoveHandlers } from './move'
 import { registerHandheld } from './handheld'
@@ -887,7 +889,13 @@ ipcMain.handle('cheats:save', async (_event, id: unknown, gameId: unknown, codes
 registerThemeHandlers()
 
 ipcMain.handle('links:project', () => shell.openExternal(SITE))
-ipcMain.handle('links:report-device', () => shell.openExternal(`${SITE}/issues/new?template=device-report.yml`))
+// The window sends field texts only. The address is built in src/main/device-report.ts from a fixed base.
+ipcMain.handle('links:report-device', (_event, fields: unknown) => openDeviceForm(fields, (url) => shell.openExternal(url)))
+// Names of this computer (kept out of the report text) and the app version.
+ipcMain.handle('links:device-context', () => ({
+  privateWords: privateWordsFrom({ username: userInfo().username, hostname: hostname(), home: homedir() }),
+  appVersion: app.getVersion()
+}))
 
 // Move to a new system. The flow's handlers share the busy flag above, so no copy, backup or write can overlap another.
 const move = registerMoveHandlers(
