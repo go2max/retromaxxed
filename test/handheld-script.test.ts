@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { chmodSync, chownSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, chownSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
@@ -776,6 +776,113 @@ d('start-up helper scripts', () => {
     await new Promise((resolve) => child.on('exit', resolve))
     expect(readFileSync(log, 'utf8')).toContain('gptokeyb stop')
     expect(existsSync(join(fs, 'dev', 'shm', 'rk3326-studio-keys.gptk'))).toBe(false)
+  })
+
+  // ---- Time zone (the zone the app asks for is a link to /usr/share/zoneinfo, as dArkOS sets it) ----
+
+  const localtime = () => join(fs, 'etc', 'localtime')
+  const zoneinfo = (name: string) => put(`usr/share/zoneinfo/${name}`, `TZif ${name}`)
+  const isLink = (path: string) => existsSync(path) || lstatExists(path) ? lstatSync(path).isSymbolicLink() : false
+  const lstatExists = (path: string) => { try { lstatSync(path); return true } catch { return false } }
+  const zoneLink = () => (isLink(localtime()) ? readlinkSync(localtime()) : null)
+  // The zone's own lines of the undo list (the install writes its own lines too).
+  const journal = () => (existsSync(join(fs, 'var/lib/rk3326-studio/changes.tsv')) ? read('var/lib/rk3326-studio/changes.tsv').split('\n').filter((l) => l.includes('\ttimezone\t') || l.startsWith('replaced\ttimezone')).join('\n') + '' : '')
+  const setZone = (zone: string) =>
+    put('roms/rk3326-studio/settings.conf', `format=1\nvolume=\ntimezone=${zone}\nbackgrounds=off\nscreensaver=0\nrecordGames=0\n`)
+  const zoneNote = () => (exists('roms/rk3326-studio/handheld-changes.txt') ? read('roms/rk3326-studio/handheld-changes.txt') : '')
+
+  it('sets the zone as a link to the zone file, and a second start changes nothing', async () => {
+    zoneinfo('Europe/London')
+    await installed()
+    setZone('Europe/London')
+    expect(boot('before').status).toBe(0)
+    expect(zoneLink()).toBe('/usr/share/zoneinfo/Europe/London')
+    expect(journal()).toBe(`link\ttimezone\t${localtime()}\t-\t/usr/share/zoneinfo/Europe/London`)
+    expect(boot('before').status).toBe(0)
+    expect(zoneLink()).toBe('/usr/share/zoneinfo/Europe/London')
+    expect(journal()).toBe(`link\ttimezone\t${localtime()}\t-\t/usr/share/zoneinfo/Europe/London`)
+    expect(zoneNote()).toBe('')
+  })
+
+  it('a zone that is not a plain file under zoneinfo leaves the old setting, and writes a note', async () => {
+    zoneinfo('Europe/London')
+    mkdirSync(join(fs, 'usr/share/zoneinfo/US'), { recursive: true })
+    symlinkSync('../Europe/London', join(fs, 'usr/share/zoneinfo/US/Pacific'))
+    mkdirSync(join(fs, 'etc'), { recursive: true })
+    symlinkSync('/usr/share/zoneinfo/UTC', localtime())
+    // A plain file that "../../etc/passwd" would reach from the zone folder, so only the name check stops it.
+    put('usr/etc/passwd', 'root:x:0:0\n')
+    await installed()
+    for (const zone of ['Mars/Olympus', '../../etc/passwd', 'Europe', 'US/Pacific', 'Europe/London/', '-x', 'Europe//London']) {
+      rmSync(join(fs, 'roms/rk3326-studio/handheld-changes.txt'), { force: true })
+      setZone(zone)
+      boot('before')
+      expect(zoneLink(), zone).toBe('/usr/share/zoneinfo/UTC')
+      expect(zoneNote(), zone).toContain('was left as it was')
+    }
+    expect(journal()).toBe('')
+  })
+
+  it('with no zoneinfo folder at all, the zone is left alone and the note says so', async () => {
+    await installed()
+    symlinkSync('/usr/share/zoneinfo/UTC', localtime())
+    setZone('Europe/London')
+    expect(boot('before').status).toBe(0)
+    expect(zoneLink()).toBe('/usr/share/zoneinfo/UTC')
+    expect(zoneNote()).toContain('was left as it was')
+  })
+
+  it('a plain file where the link should be is kept once, and undo gives the file back exactly', async () => {
+    zoneinfo('Europe/London')
+    put('etc/localtime', 'OLD ZONE FILE')
+    await installed()
+    setZone('Europe/London')
+    boot('before')
+    expect(zoneLink()).toBe('/usr/share/zoneinfo/Europe/London')
+    expect(readFileSync(join(fs, 'var/lib/rk3326-studio/originals/localtime.rk3326-original'), 'utf8')).toBe('OLD ZONE FILE')
+    boot('before')
+    expect(readFileSync(join(fs, 'var/lib/rk3326-studio/originals/localtime.rk3326-original'), 'utf8')).toBe('OLD ZONE FILE')
+    expect(boot('undo').status).toBe(0)
+    expect(isLink(localtime())).toBe(false)
+    expect(read('etc/localtime')).toBe('OLD ZONE FILE')
+    expect(journal()).toBe('')
+  })
+
+  it('undo puts back a link that was there, with its own target, and removes a link made where there was none', async () => {
+    zoneinfo('Europe/London')
+    zoneinfo('UTC')
+    mkdirSync(join(fs, 'etc'), { recursive: true })
+    symlinkSync('/usr/share/zoneinfo/UTC', localtime())
+    await installed()
+    setZone('Europe/London')
+    boot('before')
+    expect(zoneLink()).toBe('/usr/share/zoneinfo/Europe/London')
+    boot('undo')
+    expect(zoneLink()).toBe('/usr/share/zoneinfo/UTC')
+    rmSync(localtime())
+    setZone('Europe/London')
+    boot('before')
+    boot('undo')
+    expect(lstatExists(localtime())).toBe(false)
+  })
+
+  it('a zone that someone changed by hand comes back at the next start, and "leave as it is" gives back the original', async () => {
+    zoneinfo('Europe/London')
+    zoneinfo('Asia/Tokyo')
+    zoneinfo('UTC')
+    mkdirSync(join(fs, 'etc'), { recursive: true })
+    symlinkSync('/usr/share/zoneinfo/UTC', localtime())
+    await installed()
+    setZone('Europe/London')
+    boot('before')
+    rmSync(localtime())
+    symlinkSync('/usr/share/zoneinfo/Asia/Tokyo', localtime())
+    boot('before')
+    expect(zoneLink()).toBe('/usr/share/zoneinfo/Europe/London')
+    setZone('')
+    boot('before')
+    expect(zoneLink()).toBe('/usr/share/zoneinfo/UTC')
+    expect(journal()).toBe('')
   })
 
   it('the engine save refuses a stale version', async () => {

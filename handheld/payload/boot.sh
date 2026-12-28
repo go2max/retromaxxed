@@ -25,6 +25,8 @@ ASOUNDRC="$FS/home/ark/.asoundrc"
 RETROARCH_CFGS=("$FS/home/ark/.config/retroarch/retroarch.cfg" "$FS/home/ark/.config/retroarch32/retroarch.cfg")
 LOG_DIR="/dev/shm/rk3326-studio-log"
 CLOCK_OK_AFTER=1704067200
+ZONEINFO="$FS/usr/share/zoneinfo"
+LOCALTIME="$FS/etc/localtime"
 
 # Emulator settings from the catalogue (data/handheld-settings.json), written in when the app is built. Fields:
 # id|file|key|style|tag|values. The card can only pick an id from here and one of its values.
@@ -84,6 +86,7 @@ other_games_root() {
 }
 
 VOLUME=""
+TIMEZONE=""
 BACKGROUNDS=off
 SCREENSAVER=0
 RECORD=0
@@ -114,6 +117,9 @@ load_settings() {
       volume=*)
         value=${line#volume=}
         case "$value" in ''|[0-9]|[0-9][0-9]|100) VOLUME=$value;; esac
+        ;;
+      timezone=*)
+        TIMEZONE=${line#timezone=}
         ;;
       backgrounds=*)
         value=${line#backgrounds=}
@@ -214,11 +220,15 @@ is_key_file() {
 
 # True when the entry names only what this app may change. Anything else stays in the journal, untouched.
 allowed_entry() { # kind group a b c d
-  local kind="$1" a="$3" b="$4"
+  local kind="$1" group="$2" a="$3" b="$4"
   case "$a$b" in *..*|*//*) return 1 ;; esac
   case "$kind" in
     replaced)
-      is_theme_picture "$a" || return 1
+      if [ "$group" = timezone ]; then
+        [ "$a" = "$LOCALTIME" ] || return 1
+      else
+        is_theme_picture "$a" || return 1
+      fi
       case "$b" in
         "$ORIGINALS"/*) ;;
         *) is_theme_picture "$b" || return 1 ;;
@@ -226,6 +236,10 @@ allowed_entry() { # kind group a b c d
       ;;
     added) is_system_file "$a" || return 1 ;;
     mkdir) is_system_dir "$a" || return 1 ;;
+    link)
+      [ "$group" = timezone ] && [ "$a" = "$LOCALTIME" ] || return 1
+      case "$b" in -) ;; ''|*[!A-Za-z0-9_./+-]*) return 1 ;; esac
+      ;;
     key)
       is_key_file "$a" || return 1
       case "$b" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac
@@ -266,6 +280,16 @@ undo_entry() { # kind group a b c d
       ;;
     mkdir)
       rmdir -- "$a" 2>/dev/null
+      ;;
+    link)
+      # Puts back the link that was there, or removes the one we made when there was none.
+      if [ "$b" = - ]; then
+        if [ -L "$a" ]; then rm -f -- "$a" || return 1; fi
+      else
+        tmp="$a.rk3326-tmp"
+        rm -f -- "$tmp"
+        ln -s -- "$b" "$tmp" && mv -f -- "$tmp" "$a" || { rm -f -- "$tmp"; return 1; }
+      fi
       ;;
     key)
       [ -f "$a" ] || return 0
@@ -386,6 +410,63 @@ switch_dark_os_volume() {
   else
     restore_matching volume
   fi
+}
+
+# ---- Time zone chosen in the app ----
+
+# A zone name the handheld can use: letters, digits, _ + - and / only, no "..", and a plain file under the zone folder
+# with no link on the way. The name is never run or echoed; a bad one is only reported.
+zone_name_ok() { # name
+  local name="$1" acc="$ZONEINFO" part
+  case "$name" in ''|/*|-*|*..*|*//*|*/) return 1 ;; esac
+  printf '%s\n' "$name" | grep -qE '^[A-Za-z0-9_+/-]{1,80}$' || return 1
+  local IFS=/
+  for part in $name; do
+    acc="$acc/$part"
+    [ ! -L "$acc" ] || return 1
+  done
+  [ -f "$acc" ]
+}
+
+# Makes /etc/localtime a link to the zone the card asks for, the way dArkOS sets it: the link is written next to it and
+# then renamed over it. The original is journaled first (a link's target, or a copy of a plain file), so removal puts
+# it back. Nothing is done when the zone is already the one asked for. An empty setting gives back the original.
+apply_timezone() {
+  local name="$TIMEZONE" target old="" tmp journaled=0 link="$LOCALTIME"
+  if [ -z "$name" ]; then
+    restore_matching timezone
+    return 0
+  fi
+  if ! zone_name_ok "$name"; then
+    CHOICE_NOTES+=("The time zone in settings.conf is not one this handheld has, so the handheld's time zone was left as it was.")
+    write_choice_notes
+    return 0
+  fi
+  target="/usr/share/zoneinfo/$name"
+  if [ -L "$link" ]; then
+    old=$(readlink -- "$link") || old=""
+    [ "$old" = "$target" ] && return 0
+  fi
+  mkdir -p "$ORIGINALS" 2>/dev/null
+  entry_exists timezone link "$link" && journaled=1
+  entry_exists timezone replaced "$link" && journaled=1
+  if [ -e "$link" ] && [ ! -L "$link" ]; then
+    keep_original timezone "$link" "$ORIGINALS/localtime.rk3326-original" ||
+      { CHOICE_NOTES+=("The handheld's time zone could not be set: its original could not be kept. It was left as it was."); write_choice_notes; return 0; }
+  elif [ "$journaled" = 0 ]; then
+    journal link timezone "$link" "${old:--}" "$target" ||
+      { CHOICE_NOTES+=("The handheld's time zone could not be set. It was left as it was."); write_choice_notes; return 0; }
+  fi
+  tmp="$link.rk3326-tmp"
+  rm -f -- "$tmp"
+  if ln -s -- "$target" "$tmp" && mv -f -- "$tmp" "$link"; then
+    flush "${link%/*}"
+  else
+    rm -f -- "$tmp"
+    CHOICE_NOTES+=("The handheld's time zone could not be set. It was left as it was.")
+    write_choice_notes
+  fi
+  return 0
 }
 
 # ---- Backgrounds ----
@@ -893,6 +974,7 @@ before_stage() {
   load_settings || { [ "$clear_pending" = 1 ] && run_clear; return 0; }
   switch_dark_os_volume
   apply_emulator_settings
+  apply_timezone
   local theme="" use_pictures=0
   theme=$(theme_in_use)
 
