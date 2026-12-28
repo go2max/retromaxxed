@@ -140,7 +140,7 @@ describe('first-start data', () => {
     const plan = firstStartFor('darkos')
     expect(plan.troubles.map((t) => t.key)).toEqual(['black', 'stuck', 'games-space'])
     const black = plan.troubles.find((t) => t.key === 'black')!
-    expect(black.text).toMatch(/Hardware files tab/)
+    expect(black.text).toMatch(/Hardware tab/)
     expect(black.text).toMatch(/Black screen helper in the Tools tab/)
     expect(black.links).toEqual([])
     expect(plan.troubles.find((t) => t.key === 'games-space')!.notes.map((n) => n.text).join(' ')).toMatch(/GParted/)

@@ -12,6 +12,7 @@ const UNDO_FAILURES: Record<Extract<UndoOutcome, { status: 'failed' }>['reason']
   'changed-since-preview': 'Something on the card changed, so nothing was put back.',
   'read-only': 'This card is write-protected, so nothing was put back. Check for a small lock switch on the card adapter.',
   'card-removed': 'The card was unplugged. Plug it back in, then try again.',
+  'no-room': 'The card doesn\'t have enough free room, so nothing was put back. Free some space and try again.',
   other: 'Something went wrong. Nothing was put back.'
 }
 
