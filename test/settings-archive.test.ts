@@ -1,14 +1,17 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
   DAMAGE_TEXT,
+  LISTING_TEXT,
   MAX_ENTRIES,
   MAX_NAME_BYTES,
+  MAX_UNPACKED_BYTES,
   cleanName,
   groupEntries,
+  isDamage,
   oldReasons,
   readSettingsArchive,
   type ArchiveEntry
@@ -145,10 +148,30 @@ describe('readSettingsArchive: damaged or cut-off archives', () => {
     expect(await readSettingsArchive(path)).toEqual({ status: 'damaged', reason: 'bad-header' })
   })
 
-  it('reports a size that would unpack to more than the limit, without reading it', async () => {
-    const tar = tarBytes([{ name: 'huge.cfg', sizeField: 300 * 1024 * 1024 }])
+  it('lists a size over the unpacked limit as unlisted (copied), without reading it', async () => {
+    const tar = tarBytes([{ name: 'huge.cfg', sizeField: MAX_UNPACKED_BYTES + 1024 }])
     const path = await fileWith('huge.tar.gz', gzipSync(tar))
-    expect(await readSettingsArchive(path)).toEqual({ status: 'damaged', reason: 'too-big' })
+    expect(await readSettingsArchive(path)).toEqual({ status: 'unlisted', reason: 'too-big' })
+  })
+
+  it('stops when cancelled, and reports progress while it reads', async () => {
+    const path = await fileWith('progress.tar.gz', goodArchive())
+    const seen: number[] = []
+    const ok = await readSettingsArchive(path, { onProgress: (done) => seen.push(done) })
+    expect(ok.status).toBe('ok')
+    expect(seen.length).toBeGreaterThan(0)
+    expect(seen[seen.length - 1]).toBe((await stat(path)).size)
+    const controller = new AbortController()
+    controller.abort()
+    expect(await readSettingsArchive(path, { signal: controller.signal })).toEqual({ status: 'stopped' })
+  })
+
+  it('keeps damage and listing problems apart', () => {
+    expect(isDamage('checksum')).toBe(true)
+    expect(isDamage('cut-off')).toBe(true)
+    expect(isDamage('unsafe-name')).toBe(false)
+    expect(isDamage('too-many-entries')).toBe(false)
+    expect(isDamage('unreadable')).toBe(false)
   })
 })
 
@@ -157,32 +180,38 @@ describe('readSettingsArchive: limits and names', () => {
     const path = await fileWith('limit-ok.tar.gz', makeTarGz(manyEntries(MAX_ENTRIES)))
     const result = await readSettingsArchive(path)
     expect(result.status === 'ok' && result.entries.length).toBe(MAX_ENTRIES)
+  }, 120_000)
+
+  it('does not list an archive with one entry more than the limit, but reports it as unlisted', async () => {
+    const path = await fileWith('many.tar.gz', makeTarGz(manyEntries(MAX_ENTRIES + 1)))
+    expect(await readSettingsArchive(path)).toEqual({ status: 'unlisted', reason: 'too-many-entries' })
+  }, 120_000)
+
+  it('does not list a name longer than the limit, but reports it as unlisted', async () => {
+    const path = await fileWith('very-long.tar.gz', makeTarGz([{ name: `${'a'.repeat(5000)}.cfg`, data: Buffer.from('x') }]))
+    expect(await readSettingsArchive(path)).toEqual({ status: 'unlisted', reason: 'name-too-long' })
   })
 
-  it('refuses an archive of 100,000 entries', async () => {
-    const path = await fileWith('many.tar.gz', makeTarGz(manyEntries(100_000)))
-    expect(await readSettingsArchive(path)).toEqual({ status: 'damaged', reason: 'too-many-entries' })
-  }, 60_000)
-
-  it('refuses a name longer than the limit', async () => {
-    const path = await fileWith('very-long.tar.gz', makeTarGz([{ name: `${'a'.repeat(5000)}.cfg`, data: Buffer.from('x') }]))
-    expect(await readSettingsArchive(path)).toEqual({ status: 'damaged', reason: 'name-too-long' })
+  it('lists names with a backslash or a leading slash, as Linux allows them', async () => {
+    const path = await fileWith('odd-names.tar.gz', makeTarGz([
+      { name: 'back\\slash.cfg', data: Buffer.from('x') },
+      { name: '/etc/absolute.cfg', data: Buffer.from('x') }
+    ]))
+    const result = await readSettingsArchive(path)
+    expect(result.status === 'ok' && result.entries.map((e) => e.name)).toEqual(['back\\slash.cfg', 'etc/absolute.cfg'])
   })
 
   it.each([
     ['../../etc/shadow-like.cfg'],
-    ['retroarch/../../outside.cfg'],
-    ['/etc/outside.cfg'],
-    ['C:/outside.cfg'],
-    ['back\\slash.cfg']
-  ])('refuses a name that points outside the archive: %s', async (name) => {
+    ['retroarch/../../outside.cfg']
+  ])('does not list a name with ".." in it: %s', async (name) => {
     const path = await fileWith('unsafe.tar.gz', makeTarGz([{ name, data: Buffer.from('x') }]))
-    expect(await readSettingsArchive(path)).toEqual({ status: 'damaged', reason: 'unsafe-name' })
+    expect(await readSettingsArchive(path)).toEqual({ status: 'unlisted', reason: 'unsafe-name' })
   })
 
-  it('refuses a pax path with "../"', async () => {
+  it('does not list a pax path with "../", but reports it as unlisted', async () => {
     const path = await fileWith('pax-unsafe.tar.gz', makeTarGz([{ name: 'x.cfg', paxPath: '../x.cfg', data: Buffer.from('x') }]))
-    expect(await readSettingsArchive(path)).toEqual({ status: 'damaged', reason: 'unsafe-name' })
+    expect(await readSettingsArchive(path)).toEqual({ status: 'unlisted', reason: 'unsafe-name' })
   })
 
   it('cleans "./" from names and skips the bare "./" root entry', () => {
@@ -192,10 +221,10 @@ describe('readSettingsArchive: limits and names', () => {
     expect(() => cleanName('x'.repeat(MAX_NAME_BYTES + 1))).toThrow()
   })
 
-  it('gives every damage reason a plain sentence', () => {
-    for (const text of Object.values(DAMAGE_TEXT)) {
+  it('gives every damage and listing reason a plain sentence', () => {
+    for (const text of [...Object.values(DAMAGE_TEXT), ...Object.values(LISTING_TEXT)]) {
       expect(text.length).toBeGreaterThan(10)
-      expect(text).not.toMatch(/\.\.|\/home|\/etc/)
+      expect(text).not.toMatch(/\/home|\/etc/)
     }
   })
 })

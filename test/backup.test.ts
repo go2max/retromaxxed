@@ -7,7 +7,7 @@ import * as yauzl from 'yauzl'
 import * as yazl from 'yazl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { biosTotals, checkBackup, createBackup, listBackups, planBackup } from '../src/core/backup'
-import { makeTarGz } from './tar-fixtures'
+import { makeTarGz, manyEntries } from './tar-fixtures'
 import { isSaveFileName } from '../src/core/saves'
 import { makeSampleCard } from '../src/core/sample'
 import type { Drive } from '../src/core/types'
@@ -1097,5 +1097,47 @@ describe('ArkOS settings archive: what the plan says and what the backup keeps',
     const before = await snapshot(cardFolder)
     await planBackup(card)
     expect(await snapshot(cardFolder)).toEqual(before)
+  })
+})
+
+describe('unusual settings archives are copied byte for byte; only damaged ones are left out', () => {
+  const archivePath = () => join(EASY(), 'backup', 'arkosbackup.tar.gz')
+  const cases: { reason: 'too-many-entries' | 'too-big' | 'name-too-long' | 'unsafe-name' | 'unreadable'; bytes: () => Buffer }[] = [
+    { reason: 'too-many-entries', bytes: () => makeTarGz(manyEntries(200_001)) },
+    { reason: 'too-big', bytes: () => makeTarGz([{ name: 'huge.cfg', sizeField: 5 * 1024 ** 3 }]) },
+    { reason: 'name-too-long', bytes: () => makeTarGz([{ name: `${'n'.repeat(5000)}.cfg`, data: Buffer.from('x') }]) },
+    { reason: 'unsafe-name', bytes: () => makeTarGz([{ name: '../outside.cfg', data: Buffer.from('x') }]) },
+    { reason: 'unreadable', bytes: () => settingsArchive() }
+  ]
+
+  it.each(cases)('a "$reason" archive is copied byte for byte, counted, and reported as not listed', async ({ reason, bytes }) => {
+    const archive = bytes()
+    await put(archivePath(), archive)
+    if (reason === 'unreadable') fsState.failReads.add(archivePath())
+    const plan = await planBackup(card)
+    const found = plan.settings.archives.find((a) => a.label === 'EASYROMS')
+    expect(found).toMatchObject({ state: 'unlisted', damage: null, groups: [] })
+    expect(found?.listing).toMatch(/^[a-z]/)
+    expect(plan.settings.files).toBeGreaterThanOrEqual(1)
+
+    const outcome = await createBackup(card, vault)
+    expect(outcome.status).toBe('complete')
+    const zip = await readZip(await zipOf((outcome as { name: string }).name))
+    expect(zip.get('settings/EASYROMS/arkosbackup.tar.gz')).toEqual(archive)
+  }, 120_000)
+
+  it('a damaged archive is left out, and when it is the only thing on the card the result says so', async () => {
+    // Keep only the settings archive on the card: no saves, BIOS files or start-up files.
+    for (const folder of [EASY(), BOOT()]) {
+      for (const name of await readdir(folder)) {
+        if (folder === EASY() && name === 'backup') continue
+        await rm(join(folder, name), { recursive: true, force: true })
+      }
+    }
+    const whole = settingsArchive()
+    await put(archivePath(), whole.subarray(0, Math.floor(whole.length / 2)))
+    const outcome = await createBackup(card, vault)
+    expect(outcome).toEqual({ status: 'failed', reason: 'only-damaged-settings' })
+    expect((await listBackups(vault)).filter((b) => b.complete)).toEqual([])
   })
 })

@@ -148,12 +148,18 @@ export interface SettingsArchive {
   oldReasons: OldReason[]
   /** ISO 8601 date of the newest save on the card, or null when there are no saves. */
   newestSave: string | null
-  state: 'ok' | 'damaged'
-  /** Why it is damaged, as a plain sentence. Null when it is fine. */
+  /**
+   * ok: listed. unlisted: whole, copied and counted, but its names could not be listed (see listing).
+   * damaged: broken, left out of the backup and reported (see damage).
+   */
+  state: 'ok' | 'unlisted' | 'damaged'
+  /** Why it is damaged, as a plain sentence. Null otherwise. */
   damage: string | null
-  /** Empty when the archive is damaged. */
+  /** Why its names could not be listed, as a plain sentence after "We couldn't list what's inside: ". Null otherwise. */
+  listing: string | null
+  /** Empty unless the archive is listed. */
   groups: SettingsGroup[]
-  /** How many files and folders the archive lists. */
+  /** How many files and folders the archive lists. Zero when its names could not be listed. */
   entries: number
 }
 
@@ -167,7 +173,8 @@ export type BackupOutcome =
   /** Some files could not be read. What could be read is kept, and the file name says "incomplete". */
   | { status: 'incomplete'; name: string; files: number; bytes: number; missed: string[] }
   | { status: 'nothing' }
-  | { status: 'failed'; reason: 'card-removed' | 'disk-full' | 'unsafe-folder' | 'other' }
+  /** only-damaged-settings: the card's only backup-worthy item was a damaged settings archive. */
+  | { status: 'failed'; reason: 'card-removed' | 'disk-full' | 'unsafe-folder' | 'only-damaged-settings' | 'other' }
 
 export interface BackupSummary {
   name: string

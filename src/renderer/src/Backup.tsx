@@ -28,6 +28,8 @@ const FAILURES: Record<FailureReason, string> = {
   'card-removed': 'The card was unplugged, so no backup was saved. Plug it back in and try again.',
   'disk-full': 'This computer ran out of space, so no backup was saved.',
   'unsafe-folder': 'The backup folder is on the card itself, so nothing was saved. A backup needs to be on your computer.',
+  'only-damaged-settings':
+    'The only thing on this card to back up was a damaged settings backup, which was left out. Nothing was saved. Make a new settings backup on the handheld.',
   other: "Something went wrong and no backup was saved. Your card wasn't changed."
 }
 
@@ -182,6 +184,19 @@ function GroupsView({ groups }: { groups: SettingsGroup[] }) {
 function ArchiveView({ archive }: { archive: SettingsArchive }) {
   const madeOn = WHEN.format(new Date(archive.madeOn))
   const old = archive.oldReasons.length > 0
+  if (archive.state === 'unlisted') {
+    return (
+      <div className="settings-archive">
+        <p>
+          <span className="row-name">Made on {madeOn}</span> <span className="muted small">(the date of the file on the card)</span>
+        </p>
+        <div className="callout" role="status">
+          <p>We couldn't list what's inside: {archive.listing}</p>
+          <p className="muted">The file is copied byte for byte and counted. Only the list of its files is missing.</p>
+        </div>
+      </div>
+    )
+  }
   if (archive.state === 'damaged') {
     return (
       <div className="settings-archive">

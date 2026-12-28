@@ -1,4 +1,5 @@
 import { createReadStream } from 'node:fs'
+import { stat } from 'node:fs/promises'
 import { pipeline } from 'node:stream/promises'
 import { createGunzip } from 'node:zlib'
 import type { OldReason, SettingsGroup } from './types'
@@ -9,12 +10,12 @@ import type { OldReason, SettingsGroup } from './types'
  * the bodies are skipped. The archive can hold Wi-Fi passwords, so callers must never show or log its contents.
  */
 
-/** A listed archive can have at most this many entries. Bigger ones are not counted. */
-export const MAX_ENTRIES = 20_000
-/** Names longer than this, in UTF-8 bytes, are refused. */
+/** More entries than this and the names are not listed. A whole RetroArch and EmulationStation setup fits well under it. */
+export const MAX_ENTRIES = 200_000
+/** Names longer than this, in UTF-8 bytes, are not listed. */
 export const MAX_NAME_BYTES = 4096
-/** The whole archive, once un-gzipped, can be at most this many bytes. */
-export const MAX_UNPACKED_BYTES = 256 * 1024 * 1024
+/** The whole archive, once un-gzipped, can be at most this many bytes. More than this and the names are not listed. */
+export const MAX_UNPACKED_BYTES = 4 * 1024 * 1024 * 1024
 /** Each group keeps this many names. The counts stay exact. */
 export const MAX_LISTED_NAMES = 200
 /** Pax headers (the long-name and size records that some tars use) can be this big at most. */
@@ -23,17 +24,18 @@ const BLOCK = 512
 /** A settings backup older than this is called old. */
 export const OLD_AFTER_MS = 30 * 24 * 60 * 60 * 1000
 
-export type DamageReason =
-  | 'not-gzip'
-  | 'cut-off'
-  | 'corrupt'
-  | 'checksum'
-  | 'bad-header'
-  | 'too-many-entries'
-  | 'name-too-long'
-  | 'unsafe-name'
-  | 'too-big'
-  | 'unreadable'
+/** Faults that make the archive damaged. It is left out of the backup and reported. */
+export type DamageReason = 'not-gzip' | 'cut-off' | 'corrupt' | 'checksum' | 'bad-header'
+
+/** Limits hit or names not allowed through. The archive is still copied byte for byte and counted; only the list is missing. */
+export type ListingReason = 'too-many-entries' | 'too-big' | 'name-too-long' | 'unsafe-name' | 'unreadable'
+
+export type ArchiveProblemReason = DamageReason | ListingReason
+
+const DAMAGE_REASONS = new Set<string>(['not-gzip', 'cut-off', 'corrupt', 'checksum', 'bad-header'])
+export function isDamage(reason: ArchiveProblemReason): reason is DamageReason {
+  return DAMAGE_REASONS.has(reason)
+}
 
 /** Plain sentences for the window. Never includes a file name. */
 export const DAMAGE_TEXT: Record<DamageReason, string> = {
@@ -41,12 +43,16 @@ export const DAMAGE_TEXT: Record<DamageReason, string> = {
   'cut-off': 'The file ends before it should. It was probably cut off.',
   corrupt: 'The compressed data is damaged.',
   checksum: 'A file header fails its check, so the archive is damaged.',
-  'bad-header': 'A file header is not valid, so the archive is damaged.',
-  'too-many-entries': `It lists more than ${MAX_ENTRIES.toLocaleString()} files, which is more than a settings backup holds.`,
-  'name-too-long': `A file name is longer than ${MAX_NAME_BYTES.toLocaleString()} characters.`,
-  'unsafe-name': 'A file name points outside the archive, so the archive is not used.',
-  'too-big': 'It would unpack to more than 256 MB, which is more than a settings backup holds.',
-  unreadable: "The file can't be read."
+  'bad-header': 'A file header is not valid, so the archive is damaged.'
+}
+
+/** Shown after "We couldn't list what's inside: ". The archive itself is still copied. */
+export const LISTING_TEXT: Record<ListingReason, string> = {
+  'too-many-entries': `it holds more than ${MAX_ENTRIES.toLocaleString()} files.`,
+  'too-big': `it would unpack to more than ${(MAX_UNPACKED_BYTES / 1024 ** 3).toLocaleString()} GB.`,
+  'name-too-long': `a file name is longer than ${MAX_NAME_BYTES.toLocaleString()} characters.`,
+  'unsafe-name': 'a file name goes up a folder with "..".',
+  unreadable: 'the file could not be read while its names were listed.'
 }
 
 export interface ArchiveEntry {
@@ -58,30 +64,57 @@ export interface ArchiveEntry {
 
 export type SettingsArchiveRead =
   | { status: 'ok'; entries: ArchiveEntry[]; unpackedBytes: number }
+  /** Broken: left out of the backup. */
   | { status: 'damaged'; reason: DamageReason }
+  /** Whole, but its names can't be listed: copied and counted, with no list. */
+  | { status: 'unlisted'; reason: ListingReason }
+  /** The caller cancelled. Nothing was decided about the archive. */
+  | { status: 'stopped' }
+
+export interface ReadOptions {
+  signal?: AbortSignal
+  /** Compressed bytes read so far, out of the archive's size on the card. */
+  onProgress?: (done: number, total: number) => void
+}
 
 class ArchiveProblem extends Error {
-  constructor(readonly reason: DamageReason) {
+  constructor(readonly reason: ArchiveProblemReason) {
     super(reason)
   }
 }
 
-/** Reads the archive from start to end. Never throws: a damaged archive comes back as 'damaged'. */
-export async function readSettingsArchive(path: string): Promise<SettingsArchiveRead> {
+class ListingStopped extends Error {}
+
+/**
+ * Reads the archive from start to end. Never throws: a damaged archive comes back as 'damaged', one whose names
+ * can't be listed as 'unlisted'. Stops between chunks when options.signal is aborted.
+ */
+export async function readSettingsArchive(path: string, options: ReadOptions = {}): Promise<SettingsArchiveRead> {
   const scanner = new TarScanner()
+  const total = await stat(path).then((s) => s.size).catch(() => 0)
+  let done = 0
   try {
-    await pipeline(createReadStream(path), createGunzip(), async (source: AsyncIterable<Buffer>) => {
-      for await (const chunk of source) scanner.write(chunk)
+    await pipeline(createReadStream(path), async function* (source: AsyncIterable<Buffer>) {
+      for await (const chunk of source) {
+        if (options.signal?.aborted) throw new ListingStopped()
+        done += chunk.length
+        options.onProgress?.(done, total)
+        yield chunk
+      }
+    }, createGunzip(), async (unzipped: AsyncIterable<Buffer>) => {
+      for await (const chunk of unzipped) scanner.write(chunk)
       scanner.finish()
     })
   } catch (error) {
+    if (error instanceof ListingStopped) return { status: 'stopped' }
     // The scanner's own reason wins: the stream can wrap a sink's error in another one.
-    return { status: 'damaged', reason: scanner.failure ?? reasonOf(error) }
+    const reason = scanner.failure ?? reasonOf(error)
+    return isDamage(reason) ? { status: 'damaged', reason } : { status: 'unlisted', reason }
   }
   return { status: 'ok', entries: scanner.entries, unpackedBytes: scanner.total }
 }
 
-function reasonOf(error: unknown): DamageReason {
+function reasonOf(error: unknown): ArchiveProblemReason {
   if (error instanceof ArchiveProblem) return error.reason
   const e = error as NodeJS.ErrnoException & { errno?: number }
   if (typeof e.code === 'string' && e.code.startsWith('Z_')) {
@@ -97,7 +130,7 @@ class TarScanner {
   readonly entries: ArchiveEntry[] = []
   total = 0
   /** Set when the scanner finds a fault. The reason is kept here as well as thrown. */
-  failure: DamageReason | null = null
+  failure: ArchiveProblemReason | null = null
   private buf: Buffer = Buffer.alloc(0)
   private skipLeft = 0
   private collecting: { type: string; left: number; parts: Buffer[] } | null = null
@@ -291,12 +324,12 @@ function paxFields(data: Buffer): Map<string, string> {
 }
 
 /**
- * Returns the cleaned name, or null for entries that name nothing (such as "./"). Throws for names that are too long
- * or that point outside the archive: a leading "/", a drive letter, a backslash, or any ".." part.
+ * Returns the listed name, or null for entries that name nothing (such as "./"). Backslashes are legal file-name
+ * characters on Linux and a leading "/" (tar -P) is only a prefix, so both are listed. Only a ".." part is refused,
+ * and nothing is ever extracted, so a refused name is just not listed. Throws for names that are too long.
  */
 export function cleanName(raw: string): string | null {
   if (Buffer.byteLength(raw, 'utf8') > MAX_NAME_BYTES) throw new ArchiveProblem('name-too-long')
-  if (raw.includes('\\') || raw.startsWith('/') || /^[A-Za-z]:/.test(raw)) throw new ArchiveProblem('unsafe-name')
   const parts = raw.split('/').filter((p) => p !== '' && p !== '.')
   if (parts.includes('..')) throw new ArchiveProblem('unsafe-name')
   return parts.length === 0 ? null : parts.join('/')

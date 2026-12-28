@@ -14,7 +14,7 @@ import * as yazl from 'yazl'
 import { consoleName } from './consoles'
 import { findBootPartition, gamesPartitions } from './scan'
 import { isSaveFileName } from './saves'
-import { DAMAGE_TEXT, groupEntries, oldReasons, readSettingsArchive } from './settings-archive'
+import { DAMAGE_TEXT, LISTING_TEXT, groupEntries, isDamage, oldReasons, readSettingsArchive, type ReadOptions } from './settings-archive'
 import type {
   BackupCheck,
   BackupOutcome,
@@ -97,7 +97,7 @@ interface EntryRead {
 }
 
 class Failure extends Error {
-  constructor(readonly reason: 'card-removed' | 'disk-full' | 'unsafe-folder' | 'other') {
+  constructor(readonly reason: 'card-removed' | 'disk-full' | 'unsafe-folder' | 'only-damaged-settings' | 'other') {
     super(reason)
   }
 }
@@ -123,10 +123,17 @@ export interface CheckOptions {
   onProgress?: (progress: BackupProgress) => void
 }
 
-/** Counts what a backup would hold. Only reads. */
-export async function planBackup(drive: Drive): Promise<BackupPlan> {
+/** Thrown when the caller cancels a plan while an archive is being listed. Nothing was decided. */
+export class PlanStopped extends Error {
+  constructor() {
+    super('stopped')
+  }
+}
+
+/** Counts what a backup would hold. Only reads. Stops between chunks of an archive when options.signal is aborted. */
+export async function planBackup(drive: Drive, options: ReadOptions = {}): Promise<BackupPlan> {
   const notes: string[] = []
-  const collected = await collect(drive)
+  const collected = await collect(drive, options)
   if (collected.missed.length > 0) {
     notes.push("Some folders on this card couldn't be read, so these counts may be low.")
   }
@@ -270,7 +277,10 @@ async function attempt(
     }
     if (await cardGone(required)) throw new Failure('card-removed')
     // Nothing usable came off the card: no zip at all.
-    if (included.length === 0) throw new Failure('other')
+    if (included.length === 0) {
+      // Only a damaged settings archive was on the card: say so, rather than a general failure.
+      throw new Failure(collected.damagedSettings.length > 0 ? 'only-damaged-settings' : 'other')
+    }
 
     const manifest = {
       version: MANIFEST_VERSION,
@@ -361,7 +371,7 @@ async function requiredFolders(drive: Drive): Promise<string[]> {
  * Lists everything a backup would take. Folders and files that can't be read, or are over the file
  * limit, go to `missed`. Nothing here throws for them. Only reads.
  */
-async function collect(drive: Drive): Promise<Collected> {
+async function collect(drive: Drive, options: ReadOptions = {}): Promise<Collected> {
   const missed: string[] = []
   const items: Item[] = []
 
@@ -376,7 +386,7 @@ async function collect(drive: Drive): Promise<Collected> {
   }
 
   const games = await collectGameFiles(drive, { bios: true, settings: true })
-  const settings = await checkSettingsArchives([...items, ...games.items])
+  const settings = await checkSettingsArchives([...items, ...games.items], options)
   return {
     items: settings.items,
     missed: [...missed, ...games.missed],
@@ -389,7 +399,10 @@ async function collect(drive: Drive): Promise<Collected> {
  * Reads each ArkOS settings archive once, to see whether it is whole. A damaged archive, and its log, are left out
  * of the backup and named in `damaged`. Each archive's date is its file's date; "old" is worked out from it.
  */
-async function checkSettingsArchives(all: Item[]): Promise<{ items: Item[]; damaged: string[]; archives: SettingsArchive[] }> {
+async function checkSettingsArchives(
+  all: Item[],
+  options: ReadOptions
+): Promise<{ items: Item[]; damaged: string[]; archives: SettingsArchive[] }> {
   const saves = all.filter((i) => i.kind === 'save')
   const newestSave = saves.length === 0 ? null : Math.max(...saves.map((i) => i.modified))
   const now = Date.now()
@@ -399,7 +412,8 @@ async function checkSettingsArchives(all: Item[]): Promise<{ items: Item[]; dama
   for (const item of all) {
     if (item.kind !== 'settings' || !item.zipPath.endsWith(`/${SETTINGS_FILES[0]}`)) continue
     const label = item.zipPath.split('/')[1]!
-    const read = await readSettingsArchive(item.abs)
+    const read = await readSettingsArchive(item.abs, options)
+    if (read.status === 'stopped') throw new PlanStopped()
     const base = {
       label,
       madeOn: new Date(item.modified).toISOString(),
@@ -407,9 +421,28 @@ async function checkSettingsArchives(all: Item[]): Promise<{ items: Item[]; dama
       newestSave: newestSave === null ? null : new Date(newestSave).toISOString()
     }
     if (read.status === 'ok') {
-      archives.push({ ...base, state: 'ok', damage: null, groups: groupEntries(read.entries), entries: read.entries.length })
+      archives.push({
+        ...base,
+        state: 'ok',
+        damage: null,
+        listing: null,
+        groups: groupEntries(read.entries),
+        entries: read.entries.length
+      })
+    } else if (read.status === 'unlisted') {
+      // Whole, so it is copied byte for byte and counted. Only its list is missing.
+      archives.push({
+        ...base,
+        state: 'unlisted',
+        damage: null,
+        listing: LISTING_TEXT[read.reason],
+        groups: [],
+        entries: 0
+      })
     } else {
-      archives.push({ ...base, state: 'damaged', damage: DAMAGE_TEXT[read.reason], groups: [], entries: 0 })
+      // Broken: left out, and reported.
+      if (!isDamage(read.reason)) throw new Error('unexpected archive reason')
+      archives.push({ ...base, state: 'damaged', damage: DAMAGE_TEXT[read.reason], listing: null, groups: [], entries: 0 })
       // The archive and its log go together: a log without its archive is not a settings backup either.
       for (const other of all) {
         if (other.kind === 'settings' && other.zipPath.startsWith(`settings/${label}/`)) {
