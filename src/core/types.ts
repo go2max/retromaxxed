@@ -183,6 +183,8 @@ export type ChangeFailure =
   | 'changed-since-preview'
   | 'read-only'
   | 'card-removed'
+  /** The card doesn't have room for the copies and the new files. Nothing was written. */
+  | 'no-room'
   | 'other'
 
 export type ApplyOutcome =
