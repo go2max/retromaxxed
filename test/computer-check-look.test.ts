@@ -1,7 +1,7 @@
 import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 // Hooks the tests switch on for one case. Off (null) means the real call is used.
@@ -199,7 +199,7 @@ describe('the unpacker', () => {
 
   it('the real bundled 7za starts, on every system (a copy is made in the test folder when the bit is missing)', async () => {
     const real = defaultSevenZipPath()
-    const testCopy = join(root, 'real-7za')
+    const testCopy = join(root, basename(real)) // keeps ".exe", which Windows needs
     await copyFile(real, testCopy)
     await chmod(testCopy, 0o755)
     const u = await lookUnpacker({ path: testCopy })
