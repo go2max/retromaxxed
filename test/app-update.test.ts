@@ -30,9 +30,12 @@ vi.mock('electron', () => ({
   shell: { openExternal: (url: string) => (hoisted.openExternal ? hoisted.openExternal(url) : Promise.resolve()) },
   ipcMain: { handle: () => undefined }
 }))
+// Shaped like the real package: CommonJS, so everything is on the default export and nothing is a named one.
 vi.mock('electron-updater', () => ({
-  get autoUpdater() {
-    return hoisted.fakeUpdater
+  default: {
+    get autoUpdater() {
+      return hoisted.fakeUpdater
+    }
   }
 }))
 
