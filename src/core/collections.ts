@@ -1,5 +1,5 @@
 import { readTagScreen, cleanPath } from './game-tags'
-import { archiveCollectionList, readCollectionFiles, saveCollectionList, type CollectionFile } from './handheld'
+import { archiveCollectionList, helperOnCard, readCollectionFiles, saveCollectionList, type CollectionFile } from './handheld'
 import type { HandheldOutcome } from './handheld-types'
 import type { LedgerItem } from './ledger'
 import { searchGames } from './search'
@@ -112,6 +112,8 @@ export interface CollectionView {
 export interface CollectionScreen {
   ready: boolean
   reason: string | null
+  /** False on a games-only card: its lists are saved, but the handheld shows them only from the system card. */
+  helperOnCard: boolean
   tags: { id: string; name: string; count: number }[]
   lists: CollectionView[]
   /** The handheld's notes from its last start, as plain lines. */
@@ -156,9 +158,10 @@ function viewOf(file: CollectionFile, present: Set<string>, tagsById: Map<string
 export async function collectionScreen(drive: Drive): Promise<CollectionScreen> {
   const tagScreen = await readTagScreen(drive)
   if (!tagScreen.ready) {
-    return { ready: false, reason: tagScreen.reason, tags: [], lists: [], notes: [], tooMany: false, listsReason: null }
+    return { ready: false, reason: tagScreen.reason, helperOnCard: false, tags: [], lists: [], notes: [], tooMany: false, listsReason: null }
   }
   const read = await readCollectionFiles(drive)
+  const onCard = await helperOnCard(drive)
   const present = new Set(tagScreen.games.map((game) => game.id))
   const tagsById = new Map(tagScreen.tags.map((tag) => [tag.id, tag.name]))
   const tagged = new Map<string, string[]>()
@@ -169,6 +172,7 @@ export async function collectionScreen(drive: Drive): Promise<CollectionScreen> 
     return {
       ready: true,
       reason: null,
+      helperOnCard: onCard,
       tags: tagScreen.tags.map((tag) => ({ id: tag.id, name: tag.name, count: tag.count })),
       lists: [],
       notes: [],
@@ -179,9 +183,11 @@ export async function collectionScreen(drive: Drive): Promise<CollectionScreen> 
   return {
     ready: true,
     reason: null,
+    helperOnCard: onCard,
     tags: tagScreen.tags.map((tag) => ({ id: tag.id, name: tag.name, count: tag.count })),
     lists: read.files.map((file) => viewOf(file, present, tagsById, tagged)),
-    notes: read.notes.split('\n').filter((line) => line.trim() !== ''),
+    // The handheld writes its notes on the system card only. Another card's notes file is never shown.
+    notes: onCard ? read.notes.split('\n').filter((line) => line.trim() !== '') : [],
     tooMany: read.tooMany,
     listsReason: null
   }

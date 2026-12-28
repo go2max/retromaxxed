@@ -743,3 +743,18 @@ export async function archiveCollectionList(drive: Drive, name: string, version:
     await rename(join(dir, file), target)
   })
 }
+
+/**
+ * Whether this card holds the handheld app (tools/RK3326 Studio.sh). The handheld reads collections only from the
+ * system card, so a games-only card's lists show there only once the app is on the system card.
+ */
+export async function helperOnCard(drive: Drive): Promise<boolean> {
+  try {
+    const card = await cardFor(drive)
+    if (!card.ok) return false
+    const tool = await readFileSafely(join(card.root, TOOLS, HELPER_FILE), MAX_HELPER_BYTES)
+    return tool.kind === 'file' && tool.text.includes(MARKER)
+  } catch {
+    return false
+  }
+}

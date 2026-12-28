@@ -187,6 +187,12 @@ function CollectionsScreen({ run, progress }: ToolScreenProps) {
         <p>Nothing is written to the card until you save.</p>
       </div>
 
+      {!screen.helperOnCard && (
+        <p role="status" className="co-note">
+          The handheld app has to be on your system card for this to show.
+        </p>
+      )}
+
       {screen.notes.length > 0 && (
         <section className="co-section" aria-labelledby="co-notes">
           <h2 id="co-notes">From the handheld's last start</h2>

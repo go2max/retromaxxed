@@ -244,6 +244,7 @@ allowed_entry() { # kind group a b c d
       case "$a" in "$ES_COLLECTIONS"/custom-*.cfg) ;; *) return 1 ;; esac
       case "${a#"$ES_COLLECTIONS"/custom-}" in */*) return 1 ;; esac
       case "$b" in ''|*[!0-9a-f]*) return 1 ;; esac
+      case "$c" in ''|roms|roms2) ;; *) return 1 ;; esac
       [ ! -L "$a" ] || return 1
       ;;
     clist)
@@ -1080,10 +1081,11 @@ journal_drop() { # kind path [second]
   ' "$MANIFEST" > "$tmp" && mv -f -- "$tmp" "$MANIFEST" || rm -f -- "$tmp"
 }
 
-# The journal's hash for a collection file we made, or nothing.
-journal_cfile_hash() { # cfg
+# The journal's entry for a collection file we made: "hash<TAB>root", where root is the games folder the list came from.
+# Prints nothing when the journal has no such file.
+journal_cfile_entry() { # cfg
   [ -r "$MANIFEST" ] || return 0
-  JA="$1" awk -F'\t' '$1 == "cfile" && $2 == "collections" && $3 == ENVIRON["JA"] { h = $4 } END { if (h != "") print h }' "$MANIFEST"
+  JA="$1" awk -F'\t' '$1 == "cfile" && $2 == "collections" && $3 == ENVIRON["JA"] { h = $4; r = $5; f = 1 } END { if (f) printf "%s\t%s\n", h, r }' "$MANIFEST"
 }
 
 # The journal's "created" or "existed" for the name, or nothing when this code never listed it.
@@ -1126,27 +1128,40 @@ retire_collection() { # cfg hash
   return 0
 }
 
+# A games folder other than the home one can be missing at a start (its card is out). Its lists are then not read,
+# and nothing that came from it is taken away. The home folder is always there while this runs.
+collection_root_ready() { # root
+  [ "$1" = "$HOME_NAME" ] && return 0
+  games_card_ok "$FS/$1"
+}
+
 # Makes the collections the app asked for, and takes away the ones it no longer asks for. Runs at every start, changes
 # only what is different, and writes its notes to a file only when they change. Nothing here waits.
+# Lists are read from the home games folder first, then from the other one. A name on both: the home one is used.
 apply_collections() {
-  local f base name lower rel text left count=0 cfg tmp hash_old hash_new line kind group a b c d
-  local -A want=() text_of=() left_of=() seen=()
+  local root dir f base name lower rel text left count=0 cfg tmp hash_old hash_new entry root_old line a b c
+  local other="" n
+  local -A want=() text_of=() left_of=() seen=() seen_root=() there=() source_of=() kept_old=()
   local -a old=() wanted_names=()
-  local other=""
   COLLECTION_NOTE_LINES=()
   command -v sha256sum >/dev/null 2>&1 || return 0
+  other=$(other_games_root) || other=""
 
-  # 1. What the app asked for. Reading only; nothing is changed yet.
-  if [ -d "$COLLECTIONS_CARD" ] && [ ! -L "$COLLECTIONS_CARD" ]; then
-    other=$(other_games_root) || other=""
-    for f in "$COLLECTIONS_CARD"/*.list; do
+  # 1. What the app asked for, on each games folder. Reading only; nothing is changed yet.
+  for root in "$HOME_NAME" "$other"; do
+    [ -n "$root" ] || continue
+    [ -d "$FS/$root/rk3326-studio" ] && [ ! -L "$FS/$root/rk3326-studio" ] || continue
+    dir="$FS/$root/rk3326-studio/collections"
+    [ -d "$dir" ] && [ ! -L "$dir" ] || continue
+    for f in "$dir"/*.list; do
       [ -f "$f" ] && [ ! -L "$f" ] || continue
       count=$((count + 1))
       if [ "$count" -gt "$COLLECTION_MAX_LISTS" ]; then
         COLLECTION_NOTE_LINES+=("More than $COLLECTION_MAX_LISTS lists: the rest were skipped.")
-        break
+        break 2
       fi
       base=$(basename -- "$f" .list)
+      there[$base]=1
       if ! read_collection_list "$f"; then
         COLLECTION_NOTE_LINES+=("A list file could not be read (damaged or too big), so it was skipped.")
         continue
@@ -1158,10 +1173,15 @@ apply_collections() {
       fi
       lower=${name,,}
       if [ -n "${seen[$lower]:-}" ]; then
-        COLLECTION_NOTE_LINES+=("$name: another list has the same name ignoring capitals, so this one was skipped.")
+        if [ "${seen_root[$lower]}" = "$root" ]; then
+          COLLECTION_NOTE_LINES+=("$name: another list has the same name ignoring capitals, so this one was skipped.")
+        else
+          COLLECTION_NOTE_LINES+=("$name: the same list is on both games folders. The copy on the second one is not used.")
+        fi
         continue
       fi
       seen[$lower]=1
+      seen_root[$lower]=$root
       text=""; left=0
       for rel in "${LIST_RELS[@]}"; do
         if collection_game_path "$rel" "$other"; then text+="$GAME_PATH"$'\n'; else left=$((left + 1)); fi
@@ -1169,11 +1189,12 @@ apply_collections() {
       want[$name]=1
       text_of[$name]=$text
       left_of[$name]=$left
+      source_of[$name]=$root
     done
-  fi
+  done
 
   # The menu's settings and the journal decide what may be touched.
-  mapfile -t old < <(awk -F'\t' '$1 == "cfile" && $2 == "collections" { print $3 "\t" $4 }' "$MANIFEST" 2>/dev/null)
+  mapfile -t old < <(awk -F'\t' '$1 == "cfile" && $2 == "collections" { print $3 "\t" $4 "\t" $5 }' "$MANIFEST" 2>/dev/null)
   if [ "${#want[@]}" -eq 0 ] && [ "${#old[@]}" -eq 0 ]; then
     write_collection_notes
     return 0
@@ -1184,13 +1205,14 @@ apply_collections() {
     return 0
   fi
 
-  # 2. Takes away collections whose list is gone (archived or removed on the card).
+  # 2. Takes away a collection only when its list is gone from the games folder it came from, and that folder is there.
   for line in "${old[@]}"; do
-    a=${line%%$'\t'*}
-    b=${line#*$'\t'}
+    IFS=$'\t' read -r a b c <<< "$line"
     name=${a##*/custom-}
     name=${name%.cfg}
     [ -n "${want[$name]:-}" ] && continue
+    [ -n "${there[$name]:-}" ] && continue
+    collection_root_ready "${c:-$HOME_NAME}" || continue
     retire_collection "$a" "$b" || COLLECTION_NOTE_LINES+=("$name: could not be taken off the handheld; it will be tried again at the next start.")
   done
 
@@ -1205,7 +1227,10 @@ apply_collections() {
   for name in "${wanted_names[@]}"; do
     cfg="$ES_COLLECTIONS/custom-$name.cfg"
     tmp="$ES_COLLECTIONS/.custom-$name.rk3326-tmp"
-    hash_old=$(journal_cfile_hash "$cfg")
+    entry=$(journal_cfile_entry "$cfg")
+    hash_old=${entry%%$'\t'*}
+    root_old=${entry#*$'\t'}
+    [ -n "$entry" ] || root_old=""
     hash_new=$(printf '%s' "${text_of[$name]}" | sha256sum | awk 'NR == 1 { print $1 }')
     if [ -n "$hash_old" ]; then
       if [ -f "$cfg" ] && [ ! -L "$cfg" ] && [ "$(collection_hash "$cfg")" != "$hash_old" ]; then
@@ -1216,15 +1241,22 @@ apply_collections() {
       COLLECTION_NOTE_LINES+=("$name: a collection with this name already exists and was not made here, so this list was skipped.")
       continue
     fi
+    if [ -z "${text_of[$name]}" ] && [ -n "$hash_old" ] && [ -f "$cfg" ]; then
+      kept_old[$name]=1
+      continue
+    fi
     if [ "$hash_new" != "$hash_old" ] || [ ! -f "$cfg" ]; then
       [ -n "$hash_old" ] && journal_drop cfile "$cfg"
-      journal cfile collections "$cfg" "$hash_new"
+      journal cfile collections "$cfg" "$hash_new" "${source_of[$name]}"
       if ! write_collection_file "$tmp" "$cfg" "${text_of[$name]}"; then
         journal_drop cfile "$cfg"
-        [ -n "$hash_old" ] && journal cfile collections "$cfg" "$hash_old"
+        [ -n "$hash_old" ] && journal cfile collections "$cfg" "$hash_old" "$root_old"
         COLLECTION_NOTE_LINES+=("$name: could not be written, so it was not changed.")
         continue
       fi
+    elif [ "$root_old" != "${source_of[$name]}" ]; then
+      journal_drop cfile "$cfg"
+      journal cfile collections "$cfg" "$hash_old" "${source_of[$name]}"
     fi
     if [ -z "$hash_old" ] && ! custom_list_has "$name"; then
       if custom_list_line_exists; then c=existed; else c=created; fi
@@ -1237,7 +1269,11 @@ apply_collections() {
   for name in "${wanted_names[@]}"; do
     left=${left_of[$name]}
     [ "$left" -gt 0 ] && COLLECTION_NOTE_LINES+=("$name: $left game(s) are not on the card, so they are left out.")
-    [ -n "${text_of[$name]}" ] || COLLECTION_NOTE_LINES+=("$name: none of its games are on the card, so the menu shows nothing for it.")
+    if [ -n "${kept_old[$name]:-}" ]; then
+      COLLECTION_NOTE_LINES+=("$name: none of its games are on the card now, so the menu file is kept as it was.")
+    elif [ -z "${text_of[$name]}" ]; then
+      COLLECTION_NOTE_LINES+=("$name: none of its games are on the card, so the menu shows nothing for it.")
+    fi
   done
   write_collection_notes
   return 0

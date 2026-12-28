@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -204,6 +204,80 @@ d('collections on the handheld (boot.sh, fake root)', () => {
     expect(read(ES)).toBe(ORIGINAL_ES)
     undo()
     expect(read(ES)).toBe(ORIGINAL_ES)
+  })
+
+  describe('lists on the second games card', () => {
+    /** A list on the given games folder (roms or roms2), as the app writes it there. */
+    function listOn(root: string, name: string, paths: string[]): void {
+      put(`${root}/rk3326-studio/collections/${name}.list`, serialiseList(name, null, paths))
+    }
+
+    it('reads a list that is only on the second card, and uses the second card path for it', () => {
+      twoCards()
+      listOn('roms2', 'Card two', ['snes/Game.sfc'])
+      start()
+      expect(read(`${CFG_DIR}/custom-Card two.cfg`)).toBe('/roms2/snes/Game.sfc\n')
+      expect(read(ES)).toContain('value="Favorites,Card two"')
+    })
+
+    it('a name on both cards: the home card wins, and the note says so', () => {
+      twoCards()
+      put('roms/snes/Home.sfc', 'h')
+      listOn('roms', 'Both', ['snes/Home.sfc'])
+      listOn('roms2', 'Both', ["psp/Zelda & Co's Café.iso"])
+      start()
+      expect(read(`${CFG_DIR}/custom-Both.cfg`)).toBe('/roms/snes/Home.sfc\n')
+      expect(read('roms/rk3326-studio/collections-notes.txt')).toContain('both games folders')
+    })
+
+    it('card two out at a start takes nothing away; back in, nothing changes', () => {
+      twoCards()
+      listOn('roms2', 'Card two', ['snes/Game.sfc'])
+      start()
+      const cfg = read(`${CFG_DIR}/custom-Card two.cfg`)
+      const games = join(fs, 'roms2')
+      const saved = join(base, 'roms2-saved')
+      renameSync(games, saved)
+      start()
+      expect(read(`${CFG_DIR}/custom-Card two.cfg`)).toBe(cfg)
+      expect(read(ES)).toContain('value="Favorites,Card two"')
+      renameSync(saved, games)
+      const before = treeHash()
+      start()
+      expect(treeHash()).toBe(before)
+    })
+
+    it('a list removed on card two is taken off the menu, while card two is in', () => {
+      twoCards()
+      listOn('roms2', 'Card two', ['snes/Game.sfc'])
+      start()
+      rmSync(join(fs, 'roms2/rk3326-studio/collections/Card two.list'))
+      start()
+      expect(exists(`${CFG_DIR}/custom-Card two.cfg`)).toBe(false)
+      expect(read(ES)).toBe(ORIGINAL_ES)
+    })
+
+    it('a list moved to the archive on card two (Remove) is taken off the menu at the next start', () => {
+      twoCards()
+      listOn('roms2', 'Card two', ['snes/Game.sfc'])
+      start()
+      mkdirSync(join(fs, 'roms2/.rk3326-studio/archive/collections'), { recursive: true })
+      renameSync(join(fs, 'roms2/rk3326-studio/collections/Card two.list'), join(fs, 'roms2/.rk3326-studio/archive/collections/Card two.list'))
+      start()
+      expect(exists(`${CFG_DIR}/custom-Card two.cfg`)).toBe(false)
+      expect(read(ES)).toBe(ORIGINAL_ES)
+    })
+
+    it('when none of a list’s games can be found, the old menu file is kept, with a note, not emptied', () => {
+      twoCards()
+      listOn('roms2', 'Card two', ['snes/Game.sfc'])
+      start()
+      const cfg = read(`${CFG_DIR}/custom-Card two.cfg`)
+      rmSync(join(fs, 'roms2/snes'), { recursive: true, force: true })
+      start()
+      expect(read(`${CFG_DIR}/custom-Card two.cfg`)).toBe(cfg)
+      expect(read('roms/rk3326-studio/collections-notes.txt')).toContain('the menu file is kept')
+    })
   })
 
   it('a damaged list is skipped with a note, and nothing is written for it', () => {

@@ -206,6 +206,20 @@ describe('the card', () => {
     expect(found.games.map((g) => g.id)).toEqual([a])
   })
 
+  it('a games-only card: saves and removes lists, says the app must be on the system card, and shows no notes', async () => {
+    const a = await addGame('snes', 'A.sfc')
+    await mkdir(join(games, 'rk3326-studio'), { recursive: true })
+    await writeFile(join(games, 'rk3326-studio', 'collections-notes.txt'), 'left over from another card\n')
+    const saved = await saveCollection(drive(), { name: 'Here', tagId: null, ids: [a], version: null })
+    expect(saved.status).toBe('done')
+    const screen = await collectionScreen(drive())
+    expect(screen.helperOnCard).toBe(false)
+    expect(screen.notes).toEqual([])
+    expect(screen.lists[0]?.name).toBe('Here')
+    const removed = await removeCollection(drive(), 'Here', screen.lists[0]!.version!)
+    expect(removed.status).toBe('done')
+  })
+
   it('searches and reads a card with 10,000 games without listing them all', async () => {
     for (let i = 0; i < 10_000; i++) await mkdir(join(games, 'snes'), { recursive: true }).then(() => writeFile(join(games, 'snes', `Game ${i}.sfc`), ''))
     const found = await findGames(drive(), 'game 9999', [])
