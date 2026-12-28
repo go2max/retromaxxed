@@ -615,7 +615,7 @@ function statusText(value: { status: string; reason?: string }): string {
 export const tool: ToolScreen = {
   id: 'edit-details',
   title: 'Edit game details',
-  summary: 'Change genre, players, year or tidy titles for chosen games in one console. Shows a preview first.',
+  summary: 'Change genre, players, year, rating, favourite or hidden for chosen games in one console, or tidy titles. Shows a preview first.',
   group: 'Games',
   Screen: EditDetails
 }
