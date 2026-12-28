@@ -14,10 +14,12 @@ const hooks = vi.hoisted(() => ({
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:fs/promises')>()
+  // The hooks always see "/", also on Windows, so they can match a card path. Windows accepts both.
+  const slashes = (path: string) => path.replace(/\\/g, '/')
   return {
     ...real,
-    unlink: (path: string) => (hooks.unlink ? hooks.unlink(path, real.unlink) : real.unlink(path)),
-    rename: (from: string, to: string) => (hooks.rename ? hooks.rename(from, to, real.rename) : real.rename(from, to))
+    unlink: (path: string) => (hooks.unlink ? hooks.unlink(slashes(path), real.unlink) : real.unlink(path)),
+    rename: (from: string, to: string) => (hooks.rename ? hooks.rename(slashes(from), slashes(to), real.rename) : real.rename(from, to))
   }
 })
 
