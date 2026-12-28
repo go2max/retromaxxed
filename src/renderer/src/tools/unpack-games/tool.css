@@ -31,3 +31,18 @@
   margin: 0.25rem 0;
   overflow-wrap: anywhere;
 }
+
+.set-aside {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.set-aside h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.set-aside .inline-actions {
+  margin-top: 0.75rem;
+}
