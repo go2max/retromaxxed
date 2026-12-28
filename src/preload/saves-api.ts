@@ -3,6 +3,7 @@ import type { BackupProgress } from '../core/types'
 import type { KeepOutcome } from '../core/save-vault'
 import type { RestoreOutcome, RestorePreview, RestoreTarget } from '../core/save-restore'
 import type { SavesView } from '../core/saves-view'
+import type { BackupRestoreOutcome, BackupRestorePreview } from '../core/backup-restore'
 
 /*
  * The bridge for the Saves tab. Only card ids, save keys, version ids and a preview id go out. Paths are worked out
@@ -28,6 +29,11 @@ export const savesApi = {
   planSaves: (id: string, targets: RestoreTarget[]): Promise<RestorePreview | null> => ipcRenderer.invoke('saves:plan', id, targets),
   /** Carries out a preview. Rejects while another card job runs. */
   applySaves: (id: string, planId: string): Promise<ApplyReply | null> => ipcRenderer.invoke('saves:apply', id, planId),
+  /** Works out what putting the saves of one listed backup back would do. Writes nothing. Null when the card has gone. */
+  planBackupRestore: (id: string, name: string): Promise<BackupRestorePreview | null> => ipcRenderer.invoke('backuprestore:plan', id, name),
+  /** Puts back the ticked saves from a preview. Rejects while another card job runs. */
+  applyBackupRestore: (id: string, planId: string, chosen: string[]): Promise<BackupRestoreOutcome | { status: 'busy' } | null> =>
+    ipcRenderer.invoke('backuprestore:apply', id, planId, chosen),
   /** Progress for putting saves back. Returns a function that stops listening. */
   onSavesProgress: (callback: (progress: BackupProgress) => void): (() => void) => {
     const listener = (_event: IpcRendererEvent, progress: BackupProgress) => callback(progress)

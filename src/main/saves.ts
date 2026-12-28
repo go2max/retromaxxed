@@ -8,6 +8,8 @@ import { cardName } from './card-name'
 import { buildSavesView, type SavesView } from '../core/saves-view'
 import { keepSaves, setDismissed, vaultIndexOf, type KeepOutcome, type VersionRef } from '../core/save-vault'
 import { applyRestore, planRestore, type RestoreOutcome, type RestorePreview, type RestoreTarget } from '../core/save-restore'
+import { applyBackupRestore, planBackupRestore, type BackupRestoreOutcome, type BackupRestorePreview } from '../core/backup-restore'
+import { listBackups } from '../core/backup'
 import type { LedgerItem } from '../core/ledger'
 
 /*
@@ -180,6 +182,37 @@ export function registerSaveHandlers(deps: SavesDeps): void {
     })
   })
 
+  // Saves from one listed backup. The window sends the backup's listed name and save keys only; never a path.
+  ipcMain.handle('backuprestore:plan', async (_event, id: unknown, name: unknown): Promise<BackupRestorePreview | null> => {
+    if (typeof name !== 'string' || /[\\/\0]/.test(name) || name.length === 0) throw new Error('Not a listed backup')
+    const drive = await deps.findDrive(id)
+    const vault = drive && deps.vaultFor(drive)
+    if (!drive || !vault) return null
+    if (!(await listBackups(vault)).some((b) => b.name === name)) throw new Error('Not a listed backup')
+    return planBackupRestore(drive, vault, name)
+  })
+
+  ipcMain.handle(
+    'backuprestore:apply',
+    async (event, id: unknown, planId: unknown, chosen: unknown): Promise<BackupRestoreOutcome | { status: 'busy' } | null> => {
+      if (typeof planId !== 'string' || !PLAN_ID.test(planId)) throw new Error('Invalid preview')
+      if (!Array.isArray(chosen) || chosen.length > MAX_TARGETS || !chosen.every(isKey)) throw new Error('Invalid saves')
+      const progress = progressSender(event.sender, 'saves:progress')
+      return locked(deps, async () => {
+        try {
+          const drive = await deps.findDrive(id)
+          const vault = drive && deps.vaultFor(drive)
+          if (!drive || !vault) return null
+          const restore = await applyBackupRestore(drive, vault, planId, chosen as string[], progress.send)
+          await recordRestore(drive, vault, restore, 'Put back saves from a backup')
+          return restore
+        } finally {
+          progress.flush()
+        }
+      })
+    }
+  )
+
   // "I removed these on purpose": flags missing saves only. Their copies stay.
   ipcMain.handle('saves:dismiss', async (_event, id: unknown, keys: unknown): Promise<number | { status: 'busy' } | null> => {
     if (keys !== 'all' && (!Array.isArray(keys) || keys.length > MAX_TARGETS || !keys.every(isKey))) throw new Error('Invalid saves')
@@ -193,10 +226,10 @@ export function registerSaveHandlers(deps: SavesDeps): void {
 }
 
 /** Every put-back is written to the repair ledger, as the other changes are. Names are card-relative, never computer paths. */
-async function recordRestore(drive: Drive, vault: string, restore: RestoreOutcome): Promise<void> {
+async function recordRestore(drive: Drive, vault: string, restore: RestoreOutcome, what = "Put back saves from the computer's copies"): Promise<void> {
   if (restore.parts.length === 0) return
   const results = restore.parts.map((p) => (p.outcome.status === 'done' ? 'done' : p.outcome.status === 'interrupted' ? 'partly' : 'failed'))
   const result = results.every((r) => r === 'done') ? 'done' : results.every((r) => r === 'failed') ? 'failed' : 'partly'
   const items: LedgerItem[] = restore.titles.slice(0, 200).map((title) => ({ name: cardName(title) }))
-  await recordEntry(drive, vault, 'saves', "Put back saves from the computer's copies", result, items)
+  await recordEntry(drive, vault, 'saves', what, result, items)
 }

@@ -369,7 +369,7 @@ export function Report({ report, onEjected, onMove }: { report: CardReport; onEj
             />
           ),
           saves: <SavesTab saves={saves} onOpenHistory={() => setTab('history')} />,
-          backup: <BackupTab view={backup} busy={changes.applying || changes.undoing !== null} checks={checks} />,
+          backup: <BackupTab driveId={report.driveId} view={backup} busy={changes.applying || changes.undoing !== null} checks={checks} />,
           handheld: <HandheldTab view={handheld} />,
           play: <PlayTab view={play} onGoTo={() => setTab('handheld')} />,
           history: <HistoryTab changes={changes} repairs={repairs} />,

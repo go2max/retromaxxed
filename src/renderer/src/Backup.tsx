@@ -1,8 +1,9 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import type { BackupCheckRecord, BackupOutcome, BackupPlan, BackupSummary } from '../../core/types'
 import { formatSize } from './format'
 import type { CheckState, ChecksView } from './useChecks'
 import type { BackupView, Loaded } from './useBackup'
+import { BackupRestorePanel } from './BackupRestore'
 
 const WHEN = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const SHOWN_MISSED = 10
@@ -146,16 +147,19 @@ const LAST_CHECK: Record<BackupCheckRecord['status'], string> = {
 }
 
 function Backups({
+  driveId,
   list,
   onOpen,
   checks,
   disabled
 }: {
+  driveId: string
   list: Loaded<BackupSummary[]> | null
   onOpen: () => void
   checks: ChecksView
   disabled: boolean
 }) {
+  const [restoring, setRestoring] = useState<string | null>(null)
   const shown = list?.status === 'ready' ? list.value : []
   const shownNames = new Set(shown.map((b) => b.name))
   const gone = Object.entries(checks.checks).some(
@@ -228,11 +232,27 @@ function Backups({
                     >
                       {checking ? 'Verifying…' : 'Verify'}
                     </button>
+                    <button
+                      className="outline"
+                      disabled={checking || checkDisabled || restoring !== null}
+                      aria-label={`Put saves back from backup of ${when}`}
+                      onClick={() => setRestoring(b.name)}
+                    >
+                      Put saves back
+                    </button>
                   </span>
                 </li>
               )
             })}
           </ul>
+          {restoring && shown.find((b) => b.name === restoring) && (
+            <BackupRestorePanel
+              driveId={driveId}
+              name={restoring}
+              when={WHEN.format(new Date(shown.find((b) => b.name === restoring)!.created))}
+              onClose={() => setRestoring(null)}
+            />
+          )}
         </>
       )}
       {gone && (
@@ -249,7 +269,17 @@ function Backups({
   )
 }
 
-export function BackupTab({ view, busy, checks }: { view: BackupView; busy: boolean; checks: ChecksView }) {
+export function BackupTab({
+  driveId,
+  view,
+  busy,
+  checks
+}: {
+  driveId: string
+  view: BackupView
+  busy: boolean
+  checks: ChecksView
+}) {
   const { ensureLoaded } = view
   useEffect(() => {
     ensureLoaded()
@@ -300,7 +330,7 @@ export function BackupTab({ view, busy, checks }: { view: BackupView; busy: bool
         </p>
       </section>
 
-      <Backups list={backups} onOpen={openFolder} checks={checks} disabled={busy} />
+      <Backups driveId={driveId} list={backups} onOpen={openFolder} checks={checks} disabled={busy} />
 
       <p className="muted">Backups can include personal details, such as Wi-Fi names or passwords. Check before sharing one.</p>
     </>
