@@ -1,4 +1,4 @@
-import { applyPlan, MAX_STEPS, planFiles } from '../../core/changes'
+import { applyPlan, MAX_CHANGE_FILES, planFiles } from '../../core/changes'
 import type { LedgerItem } from '../../core/ledger'
 import { findMacLeftovers, stillLeftover, type LeftoverFile } from '../../core/mac-leftovers'
 import type { ChangePlan } from '../../core/types'
@@ -42,7 +42,7 @@ const preview: ToolAction = async (context) => {
   const files = lastLook.get(context.drive.id)
   if (!files) throw new Error('Look first')
   // One change holds at most MAX_STEPS files. The first group goes now; the rest need another change.
-  const group = files.slice(0, MAX_STEPS)
+  const group = files.slice(0, MAX_CHANGE_FILES)
   const left = files.length - group.length
   const { paths, dropped } = await stillLeftover(context.drive, group)
   const notes = dropped > 0 ? [`${dropped.toLocaleString()} file${dropped === 1 ? ' has' : 's have'} changed since the look, so ${dropped === 1 ? 'it was' : 'they were'} left out.`] : []
