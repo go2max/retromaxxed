@@ -260,3 +260,20 @@ export function differenceWords(kinds: string[]): string {
   return `These work the same apart from ${list}.`
 }
 
+
+/* Step 7: where the games go */
+
+export const GAMES_QUESTION = 'Where should your games go?'
+export const GAMES_QUESTION_HELP = 'A second card holds only games and saves. The system card can hold them too.'
+export const GAMES_CHOICE_SAME = 'On the new system card'
+export const GAMES_CHOICE_SAME_HELP = 'Games and saves go on the card that holds the system. This is the simplest choice.'
+export const GAMES_CHOICE_SEPARATE = 'On a second card, just for games'
+export const GAMES_CHOICE_SEPARATE_HELP = 'Games and saves go on their own card. The system card stays on its own.'
+export const GAMES_PICK_LINE = 'Put the games card in the reader. If your computer has only one reader, take the other card out first.'
+export const GAMES_PICK_NONE = 'No card is plugged in.'
+/** The two lines that follow a copy to a second card. The menu names are the dArkOSRE ones. */
+export const TWO_CARDS_NEXT = [
+  'Put both cards in the handheld: the system card in the first slot, the games card in the second.',
+  'Then open Options, Advanced and choose "Switch to SD2 for Roms".'
+] as const
+export const MENU_NAMES_NOTE = 'The menu names come from dArkOSRE and may differ on another system.'
