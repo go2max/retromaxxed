@@ -11,6 +11,7 @@ import { applyRestore, planRestore, type RestoreOutcome, type RestorePreview, ty
 import { applyBackupRestore, planBackupRestore, type BackupRestoreOutcome, type BackupRestorePreview, type PartitionAssignment } from '../core/backup-restore'
 import { listBackups } from '../core/backup'
 import type { LedgerItem } from '../core/ledger'
+import { registerShareHandlers } from './save-share'
 
 /*
  * The Saves tab's handlers. The window sends ids and save keys only, never paths. Putting saves back shares the busy
@@ -32,6 +33,8 @@ export interface SaveVersionInfo {
   id: string
   seen: string
   empty: boolean
+  /** True for a version that came from a shared file. Never chosen automatically. */
+  shared: boolean
   bytes: number
   files: number
 }
@@ -123,6 +126,7 @@ function progressSender(sender: WebContents, channel: string) {
 }
 
 export function registerSaveHandlers(deps: SavesDeps): void {
+  registerShareHandlers(deps)
   ipcMain.handle('saves:view', async (_event: IpcMainInvokeEvent, id: unknown): Promise<SavesView | null> => {
     const drive = await deps.findDrive(id)
     const vault = drive && deps.vaultFor(drive)
@@ -157,6 +161,7 @@ export function registerSaveHandlers(deps: SavesDeps): void {
       id: v.id,
       seen: v.seen,
       empty: v.empty,
+      shared: v.from === 'shared',
       bytes: v.files.reduce((sum, f) => sum + f.bytes, 0),
       files: v.files.length
     }))

@@ -4,6 +4,12 @@ import type { KeepOutcome } from '../core/save-vault'
 import type { RestoreOutcome, RestorePreview, RestoreTarget } from '../core/save-restore'
 import type { SavesView } from '../core/saves-view'
 import type { BackupRestoreOutcome, BackupRestorePreview, PartitionAssignment } from '../core/backup-restore'
+import type { SharePreview } from '../core/save-share'
+
+/** What a shared file holds, once it has been checked. Nothing here is a path. */
+export type ShareOpen = { ok: true; view: OpenViewShape } | { ok: false; reason: string }
+export type ShareReply<T = object> = ({ ok: true } & T) | { ok: false; reason: string }
+type OpenViewShape = import('../core/save-share').OpenView
 
 /*
  * The bridge for the Saves tab. Only card ids, save keys, version ids and a preview id go out. Paths are worked out
@@ -13,6 +19,26 @@ import type { BackupRestoreOutcome, BackupRestorePreview, PartitionAssignment } 
 type ApplyReply = RestoreOutcome | { status: 'busy' }
 
 export const savesApi = {
+  /** Works out the file a save would become. Writes nothing; the file is written only by shareWrite. */
+  sharePlan: (id: string, key: string): Promise<ShareReply<{ preview: SharePreview }> | null> => ipcRenderer.invoke('saves:share-plan', id, key),
+  /** Opens a shared file the person picks. Shows its details and notes; nothing on the card changes. Null when they cancel. */
+  shareOpen: (id: string): Promise<ShareOpen | null> => ipcRenderer.invoke('saves:share-open', id),
+  /** A copy of an opened file with one note added at the end. Earlier notes stay. */
+  shareNote: (openId: string, nick: string, text: string): Promise<ShareReply<{ preview: SharePreview }>> =>
+    ipcRenderer.invoke('saves:share-note', openId, nick, text),
+  /** Keeps an opened save in the computer's copies, then the Saves tab previews putting it back. Nothing on the card changes here. */
+  shareAdd: (id: string, openId: string, acceptDifferent: boolean): Promise<ShareReply<{ key: string; versionId: string; title: string }> | null> =>
+    ipcRenderer.invoke('saves:share-add', id, openId, acceptDifferent),
+  /** Writes a previewed file to a place the person picks. */
+  shareWrite: (planId: string): Promise<{ status: 'saved' | 'cancelled' | 'gone' }> => ipcRenderer.invoke('saves:share-write', planId),
+  /** The save list as a spreadsheet file, previewed first. */
+  csvPlan: (id: string): Promise<{ planId: string; text: string; rows: number } | null> => ipcRenderer.invoke('saves:csv-plan', id),
+  csvWrite: (planId: string): Promise<{ status: 'saved' | 'cancelled' | 'gone' }> => ipcRenderer.invoke('saves:csv-write', planId),
+  /** The details and notes the person wrote about one of their saves. */
+  saveAboutGet: (id: string, key: string): Promise<{ details: Record<string, unknown>; notes: { nick: string; date: string; text: string }[] } | null> =>
+    ipcRenderer.invoke('saves:about-get', id, key),
+  saveAboutSet: (id: string, key: string, about: { details: Record<string, unknown>; notes: { nick: string; date: string; text: string }[] }): Promise<ShareReply | null> =>
+    ipcRenderer.invoke('saves:about-set', id, key, about),
   /** The Saves tab's view of a card: saves, the ones gone or empty, and the computer's copies. Null when the card has gone. */
   savesView: (id: string): Promise<SavesView | null> => ipcRenderer.invoke('saves:view', id),
   /** Adds the card's changed saves to the computer's copies. Runs beside other work and stops when another job needs the card. */
@@ -23,7 +49,7 @@ export const savesApi = {
   keepSavesOnPlug: (): Promise<boolean> => ipcRenderer.invoke('saves:setting-get'),
   setKeepSavesOnPlug: (on: boolean): Promise<boolean> => ipcRenderer.invoke('saves:setting-set', on),
   /** The versions of one save, newest first. */
-  saveVersions: (id: string, key: string): Promise<{ id: string; seen: string; empty: boolean; bytes: number; files: number }[] | null> =>
+  saveVersions: (id: string, key: string): Promise<{ id: string; seen: string; empty: boolean; shared: boolean; bytes: number; files: number }[] | null> =>
     ipcRenderer.invoke('saves:versions', id, key),
   /** Works out what putting these saves back would do. Writes nothing. */
   planSaves: (id: string, targets: RestoreTarget[]): Promise<RestorePreview | null> => ipcRenderer.invoke('saves:plan', id, targets),

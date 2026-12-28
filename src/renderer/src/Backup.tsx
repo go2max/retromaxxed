@@ -13,6 +13,14 @@ function files(count: number): string {
   return count === 1 ? '1 file' : `${count.toLocaleString()} files`
 }
 
+/** What the earlier-backups row says about BIOS files. An unreadable manifest is said so, not shown as none. */
+function biosLine(bios: BackupSummary['bios']): string {
+  if (bios === undefined) return ''
+  if (bios === 'unreadable') return "BIOS files: couldn't be read from this backup."
+  if (bios.files === 0) return 'BIOS files: none.'
+  return `BIOS files: ${files(bios.files)}, ${formatSize(bios.bytes)}.`
+}
+
 type FailureReason = Extract<BackupOutcome, { status: 'failed' }>['reason']
 
 const FAILURES: Record<FailureReason, string> = {
@@ -215,6 +223,7 @@ function Backups({
                   <div>
                     <span className="row-name">{when}</span>
                     {!b.complete && <span className="warn-text"> Incomplete</span>}
+                    <p className="muted small">{biosLine(b.bios)}</p>
                     {!state && record && (
                       <p className="muted check-result">
                         Last checked {WHEN.format(new Date(record.checkedAt))}: {LAST_CHECK[record.status]}.

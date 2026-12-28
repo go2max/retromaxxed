@@ -6,6 +6,7 @@ import {
   fingerprintOf,
   keepSaves,
   MAX_RESTORE_BYTES,
+  isOwnVersion,
   nextGoodFrom,
   vaultIndexOf,
   vaultSnapshot,
@@ -279,10 +280,10 @@ export async function applyRestore(
   const keepOk = (write: PlannedWrite): boolean => {
     if (write.previousSha === null) return true
     const record = found.index.saves[write.key]
-    const latest = record?.versions[record.versions.length - 1]
+    const latest = record?.versions.filter(isOwnVersion).at(-1)
     if (!latest) return false
     const want = write.path.toLowerCase()
-    const folder = record.folder.toLowerCase()
+    const folder = record!.folder.toLowerCase()
     return latest.files.some((f) => `${folder}/${f.rel}`.toLowerCase() === want && f.sha256 === write.previousSha)
   }
   const badKeys = new Set(stored.writes.filter((w) => !keepOk(w)).map((w) => w.key))
