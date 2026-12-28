@@ -130,7 +130,7 @@ describe('start-up files restore', () => {
     const preview = await planBootRestore(drive, vault, 'same.zip')
     expect(preview?.files.map((f) => f.action)).toEqual(['same', 'same'])
     const outcome = await applyBootRestore(drive, preview!.planId, { secondConfirm: false })
-    expect(outcome).toEqual({ status: 'done', changeId: null, files: 0 })
+    expect(outcome).toEqual({ status: 'done', changeId: null, files: 0, check: null })
     expect(await readFile(join(boot, 'screen-a.dtb'))).toEqual(SCREEN_A)
   })
 
@@ -242,5 +242,68 @@ describe('start-up files restore', () => {
     other.size = SIZE * 2
     const outcome = await applyBootRestore(other, preview!.planId, { secondConfirm: true })
     expect(outcome).toEqual({ status: 'failed', reason: 'changed-since-preview' })
+  })
+})
+
+describe('start-up files restore: removal, limit, fresh start', () => {
+  // Rename calls in one restore of screen-a (replace) and boot.ini (add): 1 the running record, 2 the copy of the old
+  // screen file, 3 the new screen file, 4 boot.ini, 5 the final record.
+  const steps: [number, string][] = [
+    [2, 'before the copy'],
+    [3, 'after the copy'],
+    [4, 'after the first file'],
+    [5, 'before the final record']
+  ]
+  it.each(steps)('a card pulled out %i (%s) is reported as interrupted, never done', async (call) => {
+    await rm(join(boot, 'boot.ini'))
+    await backupOf('pulled.zip', goodFiles().map((f) => (f.path.endsWith('screen-a.dtb') ? { ...f, data: SCREEN_B } : f)))
+    const preview = await planBootRestore(drive, vault, 'pulled.zip')
+    let count = 0
+    hooks.rename = async (from, to, real) => {
+      count++
+      if (count === call) {
+        await rm(boot, { recursive: true, force: true })
+        throw Object.assign(new Error('card gone'), { code: 'ENOENT' })
+      }
+      await real(from, to)
+    }
+    const outcome = await applyBootRestore(drive, preview!.planId, { secondConfirm: false })
+    expect(outcome.status).toBe('interrupted')
+    hooks.rename = null
+  })
+
+  it('caps the restore at 64 start-up files and says how many were left out in the preview', async () => {
+    const files = Array.from({ length: 66 }, (_, i) => ({ path: `boot/screen-${String(i).padStart(3, '0')}.dtb`, data: Buffer.from(`dtb ${i}`) }))
+    await backupOf('many.zip', files)
+    const preview = await planBootRestore(drive, vault, 'many.zip')
+    expect(preview?.overLimit).toBe(2)
+    expect(preview?.files).toHaveLength(64)
+    expect(preview?.refused.filter((r) => /Only 64/.test(r.reason))).toHaveLength(2)
+  })
+
+  it('reports the start-up check result after a write', async () => {
+    await backupOf('check.zip', goodFiles())
+    await rm(join(boot, 'boot.ini'))
+    const preview = await planBootRestore(drive, vault, 'check.zip')
+    const outcome = await applyBootRestore(drive, preview!.planId, { secondConfirm: false })
+    expect(outcome.status).toBe('done')
+    if (outcome.status === 'done') expect(outcome.check?.lines.length).toBeGreaterThan(0)
+  })
+
+  it('Undo works from a fresh start of the app, with nothing kept in memory', async () => {
+    await put(boot, 'screen-a.dtb', 'dtb screen A OLD')
+    await backupOf('fresh.zip', [{ path: 'boot/screen-a.dtb', data: SCREEN_B }])
+    const before = await bootFiles()
+    const preview = await planBootRestore(drive, vault, 'fresh.zip')
+    const outcome = await applyBootRestore(drive, preview!.planId, { secondConfirm: false })
+    expect(outcome.status).toBe('done')
+    const changeId = outcome.status === 'done' ? outcome.changeId : null
+    expect(changeId).not.toBeNull()
+    // A fresh module load: every in-memory map and busy flag is new, as after restarting the app.
+    vi.resetModules()
+    const fresh = await import('../src/core/changes')
+    const undone = await fresh.undoChange(drive, changeId!)
+    expect(undone.status).toBe('done')
+    expect(await bootFiles()).toEqual(before)
   })
 })

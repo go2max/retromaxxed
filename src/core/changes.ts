@@ -2634,7 +2634,7 @@ function validateBootSteps(id: string, raw: unknown): SaveStep[] | null {
 }
 
 /** Most start-up files one change may write. */
-const MAX_BOOT_FILES = 8
+export const MAX_BOOT_FILES = 64
 
 /**
  * Writes start-up files on the BOOT partition as one undoable change. Refuses anything that is not a boot.ini or a

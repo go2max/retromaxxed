@@ -5,6 +5,7 @@ import './backup-settings.css'
 import type { CheckState, ChecksView } from './useChecks'
 import type { BackupView, Loaded } from './useBackup'
 import { BackupRestorePanel } from './BackupRestore'
+import { StartUpRestorePanel } from './StartUpRestore'
 
 const WHEN = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const SHOWN_MISSED = 10
@@ -340,6 +341,7 @@ function Backups({
   disabled: boolean
 }) {
   const [restoring, setRestoring] = useState<string | null>(null)
+  const [bootRestoring, setBootRestoring] = useState<string | null>(null)
   const shown = list?.status === 'ready' ? list.value : []
   const shownNames = new Set(shown.map((b) => b.name))
   const gone = Object.entries(checks.checks).some(
@@ -421,11 +423,27 @@ function Backups({
                     >
                       Put saves back
                     </button>
+                    <button
+                      className="outline"
+                      disabled={checking || checkDisabled || restoring !== null || bootRestoring !== null}
+                      aria-label={`Put start-up files back from backup of ${when}`}
+                      onClick={() => setBootRestoring(b.name)}
+                    >
+                      Put start-up files back
+                    </button>
                   </span>
                 </li>
               )
             })}
           </ul>
+          {bootRestoring && shown.find((b) => b.name === bootRestoring) && (
+            <StartUpRestorePanel
+              driveId={driveId}
+              name={bootRestoring}
+              when={WHEN.format(new Date(shown.find((b) => b.name === bootRestoring)!.created))}
+              onClose={() => setBootRestoring(null)}
+            />
+          )}
           {restoring && shown.find((b) => b.name === restoring) && (
             <BackupRestorePanel
               driveId={driveId}

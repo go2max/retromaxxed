@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { lstat, readdir, readFile } from 'node:fs/promises'
-import { applyBootFiles, bootPartitions, bootRefusal } from './changes'
+import { applyBootFiles, bootPartitions, bootRefusal, MAX_BOOT_FILES } from './changes'
+import { checkStartUpFolder } from './start-up-check'
 import { checkBackup, listBackups, readBackupFiles, readBackupIdentity } from './backup'
 import { checkDrive } from './safety'
 import { fingerprintOf, fingerprintOfSizes } from './save-vault'
@@ -56,11 +57,20 @@ export interface BootRestorePreview {
   blocked: string | null
   files: BootFileLine[]
   refused: BootRefusedLine[]
+  /** Files past MAX_BOOT_FILES, counted here so the preview can say so. */
+  overLimit: number
   notes: string[]
 }
 
+/** What the start-up check says about the card after the write. */
+export interface BootCheckLine {
+  complete: boolean
+  /** Plain sentences: each problem the check found, or "Looks complete." */
+  lines: string[]
+}
+
 export type BootRestoreOutcome =
-  | { status: 'done'; changeId: string | null; files: number }
+  | { status: 'done'; changeId: string | null; files: number; check: BootCheckLine | null }
   | { status: 'interrupted'; changeId: string; reason: ChangeFailure }
   | { status: 'refused'; reason: string }
   | { status: 'failed'; reason: ChangeFailure }
@@ -108,12 +118,24 @@ function remember(plan: StoredPlan): string {
 }
 
 function blocked(name: string, created: string | null, reason: string, sameCard = false): BootRestorePreview {
-  return { planId: '', backupName: name, created, sameCard, sameBoard: null, blocked: reason, files: [], refused: [], notes: NOTES }
+  return { planId: '', backupName: name, created, sameCard, sameBoard: null, blocked: reason, files: [], refused: [], overLimit: 0, notes: NOTES }
 }
 
 /** The screen file names (.dtb) in a list, lower-cased, sorted. */
 function dtbNames(names: string[]): string[] {
   return names.filter((n) => /\.dtb$/i.test(n)).map((n) => n.toLowerCase()).sort()
+}
+
+/** Runs the app's start-up check on the card's BOOT folder and says what it found, in plain sentences. */
+async function checkCard(mount: string): Promise<BootCheckLine | null> {
+  try {
+    const report = await checkStartUpFolder(mount, 'card')
+    const problems = report.findings.filter((f) => f.severity === 'error')
+    if (problems.length === 0) return { complete: true, lines: ['Looks complete.'] }
+    return { complete: false, lines: problems.map((f) => (f.file ? `${f.file}: ${f.message}` : f.message)) }
+  } catch {
+    return { complete: false, lines: ["The start-up check couldn't read the card, so it couldn't tell whether it is complete."] }
+  }
 }
 
 /** Compares a backup's start-up files with the card's BOOT partition. Only reads. Nothing is written here. */
@@ -146,6 +168,11 @@ export async function planBootRestore(drive: Drive, vault: string, name: string)
     if (why !== null) refused.push({ name: base, reason: `This start-up file ${why}, so it wasn't put back.` })
     else if (data.length === 0 || data.every((b) => b === 0)) refused.push({ name: base, reason: "This file is empty in the backup, so it wasn't put back." })
     else backupFiles.push({ name: base, data })
+  }
+  // At most MAX_BOOT_FILES are put back at once. The rest are counted and named in the preview, not left to fail at the end.
+  const overLimit = Math.max(0, backupFiles.length - MAX_BOOT_FILES)
+  for (const extra of backupFiles.splice(MAX_BOOT_FILES)) {
+    refused.push({ name: extra.name, reason: `Only ${MAX_BOOT_FILES} start-up files can be put back at once, so this one wasn't put back.` })
   }
   if (backupFiles.length === 0) return blocked(name, created, 'This backup holds no start-up files. Nothing would be put back.', sameCard)
 
@@ -207,6 +234,7 @@ export async function planBootRestore(drive: Drive, vault: string, name: string)
     blocked: null,
     files,
     refused,
+    overLimit,
     notes: NOTES
   }
 }
@@ -252,10 +280,12 @@ export async function applyBootRestore(
     if (now !== file.previousSha) return { status: 'failed', reason: 'changed-since-preview' }
     if (file.action !== 'same') writes.push({ path: file.name, sha256: file.sha256, data: file.data })
   }
-  if (writes.length === 0) return { status: 'done', changeId: null, files: 0 }
+  if (writes.length === 0) return { status: 'done', changeId: null, files: 0, check: null }
 
   const outcome: ApplyOutcome = await applyBootFiles(drive, writes, `Put back ${writes.length} start-up ${writes.length === 1 ? 'file' : 'files'} from a backup`, onProgress, signal)
-  if (outcome.status === 'done') return { status: 'done', changeId: outcome.changeId ?? null, files: outcome.files }
+  if (outcome.status === 'done') {
+    return { status: 'done', changeId: outcome.changeId ?? null, files: outcome.files, check: await checkCard(mount) }
+  }
   if (outcome.status === 'interrupted') return { status: 'interrupted', changeId: outcome.changeId, reason: outcome.reason }
   return { status: 'failed', reason: outcome.reason }
 }
