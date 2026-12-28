@@ -219,6 +219,35 @@ function TimeZone({ view }: { view: HandheldState }) {
   )
 }
 
+function Clock({ view, onOpenBackup }: { view: HandheldState; onOpenBackup: () => void }) {
+  const draft = view.draft!
+  return (
+    <section className="section" aria-labelledby="hh-clock">
+      <h2 id="hh-clock">Clock</h2>
+      <p className="muted">
+        Many handhelds lose the time when they are switched off, so games that show the time of day can be stuck. This sets
+        the handheld's clock from this computer's time at each start.
+      </p>
+      <p className="callout">
+        Some games use a real clock, such as some Pokémon games. Changing the clock can change what they show or when events happen.
+        Make a save backup before you turn this on.{' '}
+        <button type="button" className="link" onClick={onOpenBackup}>
+          Go to Backup
+        </button>
+      </p>
+      <label className="check-line">
+        <input type="checkbox" checked={draft.setClock} onChange={(event) => view.updateDraft({ setClock: event.target.checked })} />
+        <span>Set the clock from this card</span>
+      </label>
+      <p className="muted small">
+        The time will be close, not exact. The handheld can't know how long it was off, so it uses the later of the time saved on
+        this card and the last time a game ended on the handheld. The clock only moves forward, and the hardware clock is not changed.
+        Turning this off, or removing the handheld app, removes the setting and the last-seen time. The clock itself stays as it is.
+      </p>
+    </section>
+  )
+}
+
 function Backgrounds({ view, status }: { view: HandheldState; status: HandheldStatus }) {
   const draft = view.draft!
   const groupName = useId()
@@ -471,7 +500,7 @@ function LastPlayed({ view }: { view: HandheldState }) {
   )
 }
 
-export function HandheldTab({ view, driveId }: { view: HandheldState; driveId: string }) {
+export function HandheldTab({ view, driveId, onOpenBackup }: { view: HandheldState; driveId: string; onOpenBackup: () => void }) {
   const { ensureLoaded, read } = view
   useEffect(() => {
     ensureLoaded()
@@ -499,6 +528,7 @@ export function HandheldTab({ view, driveId }: { view: HandheldState; driveId: s
       <HandheldApp view={view} status={status} toolName={view.toolName} />
       <Volume view={view} />
       <TimeZone view={view} />
+      <Clock view={view} onOpenBackup={onOpenBackup} />
       <Backgrounds view={view} status={status} />
       <Recording view={view} />
       <SpeedPresets view={view} />

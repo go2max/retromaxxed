@@ -62,7 +62,7 @@ export function SavesTab({ driveId, saves, onOpenHistory }: { driveId: string; s
       {data.notOnCard.length > 0 && <NotOnCard rows={data.notOnCard} saves={saves} />}
 
       <section className="section saves-keep" aria-labelledby="saves-keep-title">
-        <h3 id="saves-keep-title">Copies on this computer</h3>
+        <h2 id="saves-keep-title">Copies on this computer</h2>
         <label className="switch-row">
           <input
             type="checkbox"
@@ -129,7 +129,7 @@ function Attention({ gone, empty, saves }: { gone: GoneRow[]; empty: GoneRow[]; 
   const busy = saves.applying || saves.preview?.status === 'loading'
   return (
     <section className="section saves-attention" aria-labelledby="saves-attention-title">
-      <h3 id="saves-attention-title">Saves to check</h3>
+      <h2 id="saves-attention-title">Saves to check</h2>
       {gone.length > 0 && (
         <p className="callout">{goneSentence(gone.length, latestGone)}</p>
       )}
@@ -218,7 +218,7 @@ function SaveList({ saves, rows, share }: { saves: SavesState; rows: SaveRow[]; 
 
   return (
     <section className="section" aria-labelledby="saves-list-title">
-      <h3 id="saves-list-title">Saves on this card</h3>
+      <h2 id="saves-list-title">Saves on this card</h2>
       {rows.length === 0 ? (
         <p className="muted">
           No saves were found on this card. Some emulators keep saves in a place this computer can't look, so an empty list isn't
@@ -239,9 +239,9 @@ function SaveList({ saves, rows, share }: { saves: SavesState; rows: SaveRow[]; 
           {shown.length === 0 && <p className="muted">No saves match “{query.trim()}”.</p>}
           {groups.map(([console, list]) => (
             <div className="console-group" key={console}>
-              <h4>
+              <h3>
                 {console} <span className="muted">{plural(list.length, 'save', 'saves')}</span>
-              </h4>
+              </h3>
               <ul className="rows">
                 {list.map((row) => (
                   <SaveRowItem key={row.id} row={row} saves={saves} share={share} />
@@ -431,7 +431,7 @@ function PreviewBox({ state, saves }: { state: PreviewState; saves: SavesState }
   const count = preview.items.length
   return (
     <section className="section saves-preview" aria-labelledby="saves-preview-title">
-      <h3 id="saves-preview-title">Preview: {state.label}</h3>
+      <h2 id="saves-preview-title">Preview: {state.label}</h2>
       {count === 0 ? (
         <p className="muted">Nothing would change. The card already has these saves.</p>
       ) : (
@@ -573,7 +573,7 @@ function NotOnCard({ rows, saves }: { rows: GoneRow[]; saves: SavesState }) {
   const busy = saves.applying || saves.preview?.status === 'loading'
   return (
     <section className="section" aria-labelledby="saves-not-on-card-title">
-      <h3 id="saves-not-on-card-title">Not on the card any more</h3>
+      <h2 id="saves-not-on-card-title">Not on the card any more</h2>
       <p className="muted">You said these were removed on purpose. Their copies are still kept here, so you can put one back.</p>
       <ul className="rows">
         {rows.map((row) => (

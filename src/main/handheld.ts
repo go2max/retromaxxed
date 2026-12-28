@@ -1,10 +1,12 @@
-import { BrowserWindow, clipboard, dialog, ipcMain, nativeImage, shell, type IpcMainInvokeEvent, type NativeImage, type OpenDialogOptions, type WebContents } from 'electron'
+import { BrowserWindow, clipboard, dialog, ipcMain, nativeImage, shell, type IpcMainInvokeEvent, type NativeImage, type OpenDialogOptions, type SaveDialogOptions, type WebContents } from 'electron'
 import { lstat, mkdir, readdir, readFile, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { applyGameFix } from '../core/game-fix'
 import { checkGamesWithStats } from '../core/game-check'
 import { cleanLastPlayed, planLastPlayed } from '../core/last-played'
+import { buildMenuCsv, readMenuStats } from '../core/menu-stats'
+import { isOnCard, writeExportFile } from '../core/library-export'
 import { allConsoles, consoleInfo, consoleName } from '../core/consoles'
 import { addBackground, HELPER_FILE, installHelper, isZoneName, readConsoleMenu, readHandheld, removeBackground, requestRemoval, saveConsoleMenu, saveSettings, type ConsoleMenuStatus } from '../core/handheld'
 import type { GameCheckReport, GameFix, HandheldSettings } from '../core/handheld-types'
@@ -37,7 +39,7 @@ export interface HandheldDeps {
 }
 
 const FIX_KINDS = new Set(['switch-emulator', 'fix-track-names', 'move-to-folder', 'set-aside'])
-const SETTING_KEYS = ['startupVolume', 'timeZone', 'backgrounds', 'screensaver', 'recordGames'] as const
+const SETTING_KEYS = ['startupVolume', 'timeZone', 'backgrounds', 'screensaver', 'recordGames', 'setClock'] as const
 const PICTURE_ID = /^bg-[0-9a-f]{12}-[A-Za-z0-9_-]{0,40}\.(png|jpg)$/
 const MAX_PICTURE_BYTES = 2 * 1024 * 1024
 const MAX_SOURCE_BYTES = 25 * 1024 * 1024
@@ -110,7 +112,7 @@ function isSettings(value: unknown): value is HandheldSettings {
   const s = value as Record<string, unknown>
   const volumeOk = s.startupVolume === null || (typeof s.startupVolume === 'number' && Number.isInteger(s.startupVolume) && s.startupVolume >= 0 && s.startupVolume <= 100)
   const zoneOk = s.timeZone === null || isZoneName(s.timeZone)
-  return volumeOk && zoneOk && (s.backgrounds === 'off' || s.backgrounds === 'every-start' || s.backgrounds === 'every-day') && typeof s.screensaver === 'boolean' && typeof s.recordGames === 'boolean'
+  return volumeOk && zoneOk && (s.backgrounds === 'off' || s.backgrounds === 'every-start' || s.backgrounds === 'every-day') && typeof s.screensaver === 'boolean' && typeof s.recordGames === 'boolean' && typeof s.setClock === 'boolean'
 }
 
 /** The console a game id belongs to: the first path part that is a known console folder. */
@@ -259,6 +261,37 @@ export function registerHandheld(deps: HandheldDeps): void {
       if (!drive) return null
       return undoAndRecord(drive, deps.vaultFor(drive), changeId, () => {})
     })
+  })
+
+  /* -- Menu counts (play stats) -- */
+
+  ipcMain.handle('menustats:read', async (_event, id: unknown) => {
+    const drive = await deps.findDrive(id)
+    return drive ? readMenuStats(drive) : null
+  })
+
+  /** Reads the menu's counts and saves them as CSV to a folder the person picks. The card is only read. */
+  ipcMain.handle('menustats:save', async (event: IpcMainInvokeEvent, id: unknown) => {
+    const drive = await deps.findDrive(id)
+    if (!drive) return { status: 'failed', reason: 'card-removed' }
+    const stats = await readMenuStats(drive)
+    if (!stats) return { status: 'failed', reason: 'other' }
+    if (stats.rows.length === 0) return { status: 'nothing' }
+    const owner = BrowserWindow.fromWebContents(event.sender)
+    const options: SaveDialogOptions = {
+      title: 'Save play counts',
+      defaultPath: 'menu-play-counts.csv',
+      filters: [{ name: 'Spreadsheet', extensions: ['csv'] }]
+    }
+    const picked = owner ? await dialog.showSaveDialog(owner, options) : await dialog.showSaveDialog(options)
+    if (picked.canceled || !picked.filePath) return { status: 'cancelled' }
+    if (isOnCard(picked.filePath, drive)) return { status: 'failed', reason: 'on-card' }
+    try {
+      await writeExportFile(picked.filePath, Buffer.from(buildMenuCsv(stats.rows), 'utf8'))
+    } catch {
+      return { status: 'failed', reason: 'write' }
+    }
+    return { status: 'saved', games: stats.rows.length }
   })
 
   /* -- Last played -- */
