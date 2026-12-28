@@ -188,9 +188,10 @@ export async function applyPictureChange(drive: Drive, raw: unknown, png: Uint8A
   const planned = await plan(drive, request.value, png)
   if (!planned.ok) return planned.reason === 'changed' ? { status: 'changed' } : { status: 'failed', reason: planned.reason }
   const title = `Change the picture of ${planned.name} in ${planned.folder}`.slice(0, MAX_TITLE)
+  // The picture is written first, so the list never names a file that isn't there yet.
   const edits: TextEdit[] = [
-    { path: `${planned.located.dir}/${planned.located.listName}`, next: Buffer.from(planned.next, 'utf8'), expectSha: planned.version },
-    { path: `${planned.located.dir}/${planned.newRel}`, next: Buffer.from(png), expectSha: null }
+    { path: `${planned.located.dir}/${planned.newRel}`, next: Buffer.from(png), expectSha: null },
+    { path: `${planned.located.dir}/${planned.located.listName}`, next: Buffer.from(planned.next, 'utf8'), expectSha: planned.version }
   ]
   const result = await applyPictureEdits(drive, { label: planned.located.label, title, edits })
   if (result.status === 'done') return { status: 'done', changeId: result.changeId }

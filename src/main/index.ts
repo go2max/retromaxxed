@@ -13,8 +13,10 @@ import {
   parsePictureRequest,
   pictureSize,
   previewPictureChange,
+  type ArtPictureOutcome,
   type PickedPicture
 } from '../core/picture-change'
+import { orientPixels, readPictureHeader } from '../core/personal-photos'
 import { allConsoles } from '../core/consoles'
 import { checkCode, parseCheatsDetailed, readGameCheats } from '../core/cheats'
 import { hasCheatIndex } from '../core/cheat-index'
@@ -27,7 +29,7 @@ import { reportText } from '../core/report-text'
 import { checkDrive } from '../core/safety'
 import { registerMoveHandlers } from './move'
 import { registerHandheld } from './handheld'
-import { applyAndRecord, saveCheatsAndRecord, undoAndRecord } from './record'
+import { applyAndRecord, cardName, recordEntry, saveCheatsAndRecord, undoAndRecord } from './record'
 import { addSampleHandheld } from './sample-handheld'
 import { makeSampleCard } from '../core/sample'
 import { scanCard, withGamesPartition } from '../core/scan'
@@ -687,9 +689,18 @@ async function preparePicture(driveId: string, path: string): Promise<PickedPict
   // Size and pixels are checked from the header first, so nothing huge is decoded.
   const check = checkSource(bytes)
   if (!check.ok) return { problem: check.reason }
-  const image = nativeImage.createFromBuffer(bytes)
+  const header = readPictureHeader(bytes)
+  const orientation = header && 'orientation' in header ? header.orientation : 1
+  let image = nativeImage.createFromBuffer(bytes)
   if (image.isEmpty()) return { problem: "This picture couldn't be opened." }
-  const size = image.getSize()
+  let size = image.getSize()
+  // A phone photo may be stored sideways with an EXIF orientation tag. Turn the pixels first, then resize.
+  if (orientation !== 1) {
+    const turned = orientPixels(image.toBitmap(), size.width, size.height, orientation)
+    image = nativeImage.createFromBitmap(Buffer.from(turned.px), { width: turned.width, height: turned.height })
+    size = { width: turned.width, height: turned.height }
+    if (image.isEmpty()) return { problem: "This picture couldn't be turned, so it wasn't used." }
+  }
   const to = fitWithin(size.width, size.height)
   const scaled = to.width === size.width && to.height === size.height ? image : image.resize({ width: to.width, height: to.height, quality: 'best' })
   const png = scaled.toPNG()
@@ -727,14 +738,30 @@ ipcMain.handle('art:picture-preview', async (_event, id: unknown, gameId: unknow
   return { ...result, newImage: { type: 'image/png' as const, data: new Uint8Array(pending.png) } }
 })
 
-ipcMain.handle('art:picture-apply', async (_event, id: unknown, gameId: unknown, version: unknown, token: unknown) => {
-  const drive = await findDrive(id)
-  const pending = typeof token === 'string' ? pendingPictures.get(token) : undefined
-  if (!drive || !pending || pending.driveId !== drive.id) return { status: 'failed', reason: 'Choose a picture first.' }
-  const outcome = await applyPictureChange(drive, { gameId, version }, pending.png)
-  if (outcome.status === 'done' || outcome.status === 'partly') pendingPictures.delete(token as string)
-  if (outcome.status !== 'failed') forgetArt(drive.id, false)
-  return outcome
+ipcMain.handle('art:picture-apply', async (_event, id: unknown, gameId: unknown, version: unknown, token: unknown): Promise<ArtPictureOutcome> => {
+  // Shares the busy flag with apply, undo and backup, and claims it before the first await.
+  if (busy) return { status: 'failed', reason: 'Another change is running on this computer. Nothing was changed. Try again in a moment.' }
+  busy = true
+  let touched: string | null = null
+  try {
+    const drive = await findDrive(id)
+    const pending = typeof token === 'string' ? pendingPictures.get(token) : undefined
+    if (!drive || !pending || pending.driveId !== drive.id) return { status: 'failed', reason: 'Choose a picture first.' }
+    touched = drive.id
+    const outcome = await applyPictureChange(drive, { gameId, version }, pending.png)
+    if (outcome.status === 'done' || outcome.status === 'partly') pendingPictures.delete(token as string)
+    // Every outcome that got as far as writing is recorded in the repair ledger, including a stop part way.
+    const result = outcome.status === 'done' ? 'done' : outcome.status === 'partly' ? 'partly' : 'failed'
+    const reason = outcome.status === 'failed' || outcome.status === 'partly' ? outcome.reason : outcome.status === 'changed' ? 'The list changed after the preview.' : undefined
+    const name = typeof gameId === 'string' ? gameId.split('/').slice(1).join('/') : ''
+    await recordEntry(drive, vaultFor(drive), 'repair', `Change picture: ${name}`, result, [{ name: cardName(String(gameId)) }], { reason })
+    return outcome
+  } catch {
+    return { status: 'failed', reason: 'The change could not be saved. Nothing was written.' }
+  } finally {
+    if (touched) forgetArt(touched, false)
+    busy = false
+  }
 })
 
 // Cheats. The window names a card and a game. Lists are worked out again here, and only https addresses in the Libretro folder are read.

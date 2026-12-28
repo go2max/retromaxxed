@@ -221,7 +221,7 @@ function ArtRow({
           <span className="muted small">No match in the list</span>
         )}
       </div>
-      <PictureChange driveId={driveId} game={game} onChanged={onChanged} />
+      <PictureChange driveId={driveId} game={game} onChanged={onChanged} quiet={entry.status === 'ok'} />
     </li>
   )
 }

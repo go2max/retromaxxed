@@ -35,7 +35,18 @@ function nowText(data: Preview, oldUrl: string | null): string {
 }
 
 /** Opens a picture from the computer and previews it against the game's current one. */
-export function PictureChange({ driveId, game, onChanged }: { driveId: string; game: Game; onChanged: (message: string) => void }) {
+export function PictureChange({
+  driveId,
+  game,
+  onChanged,
+  quiet
+}: {
+  driveId: string
+  game: Game
+  onChanged: (message: string) => void
+  /** Rows that already have a picture: the link shows on hover or keyboard focus only. */
+  quiet: boolean
+}) {
   const [stage, setStage] = useState<Stage>({ kind: 'idle' })
   const [urls, setUrls] = useState<{ old: string | null; next: string | null }>({ old: null, next: null })
   const previewRef = useRef<Preview | null>(null)
@@ -100,7 +111,7 @@ export function PictureChange({ driveId, game, onChanged }: { driveId: string; g
 
   if (stage.kind === 'idle') {
     return (
-      <div className="art-change">
+      <div className={quiet ? 'art-change art-change-quiet' : 'art-change'}>
         <button type="button" className="link" onClick={() => void choose()}>
           Change picture…
         </button>

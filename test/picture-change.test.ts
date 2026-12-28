@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { undoChange } from '../src/core/changes'
+import { applyPictureEdits, undoChange } from '../src/core/changes'
 import {
   applyPictureChange,
   checkSource,
@@ -235,4 +235,23 @@ describe('changing a picture', () => {
     expect(preview.ok).toBe(true)
     expect(Date.now() - started).toBeLessThan(20_000)
   }, 30_000)
+})
+
+describe('write order', () => {
+  it('writes the picture before the list, so a stop before the list leaves the list untouched', async () => {
+    await setUp()
+    const before = await readFile(listPath())
+    const list = await versionOf()
+    // The picture's folder is missing, so the first write (the picture) fails and the list is never reached.
+    const outcome = await applyPictureEdits(drive, {
+      label: 'EASYROMS',
+      title: 'Order test',
+      edits: [
+        { path: 'snes/images-gone/Zelda-new-000000.png', next: pngBytes(320, 240), expectSha: null },
+        { path: 'snes/gamelist.xml', next: Buffer.from(LIST.replace('Zelda', 'Changed'), 'utf8'), expectSha: list }
+      ]
+    })
+    expect(outcome.status).toBe('failed')
+    expect(await readFile(listPath())).toEqual(before)
+  })
 })
