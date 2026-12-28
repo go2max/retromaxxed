@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { ToolScreen, ToolScreenProps } from '../index'
 import { problemText } from '../index'
+import './tool.css'
 import type {
   AutoinstallFolder,
   AutoinstallStep,
@@ -36,7 +37,7 @@ function Launcher({ launcher, label }: { launcher: LauncherReport; label: string
   return (
     <div className="small">
       <p className="muted small">
-        {label}: <span className="block">{launcher.file}</span>
+        {label}: {launcher.file}
       </p>
       <p className="small">
         Network check: {NETWORK[launcher.network]}. <span className="muted">{launcher.networkNote}</span>
@@ -87,62 +88,63 @@ function FolderRow({ folder }: { folder: AutoinstallFolder }) {
   )
 }
 
-function Partition({ part }: { part: PartitionReport }) {
+function Partition({ part, named }: { part: PartitionReport; named: boolean }) {
+  const hasDetails = part.copies.length > 0 || part.looseLauncher !== null || part.autoinstall.length > 0
   return (
-    <section>
-      <h3>{part.name}</h3>
-      <p className={part.state === 'look' ? 'callout' : 'muted'}>{part.summary}</p>
+    <section className="pm-part">
+      {named && <h3>{part.name}</h3>}
+      <p className={part.state === 'look' ? 'callout' : undefined}>{part.summary}</p>
 
       {part.findings.length > 0 && (
-        <>
+        <div>
           <h3>Things to look at</h3>
-          <ul>
+          <ul className="rows pm-findings">
             {part.findings.map((finding, index) => (
               <li key={index}>{finding}</li>
             ))}
           </ul>
-        </>
+        </div>
       )}
-      {part.next && <p className="muted small">{part.next}</p>}
+      {part.next && <p className="muted">{part.next}</p>}
 
-      <h3>Details</h3>
-
-      {part.copies.length > 0 && (
-        <>
-          <h3>Copies on the card</h3>
-          <ul className="rows">
-            {part.copies.map((copy) => (
-              <li key={copy.path}>
-                <div>
-                  <span className="row-name">{copy.path}</span>
-                  <span className="muted small block">{copy.version ? `Version ${copy.version}` : 'Version unknown'}</span>
-                  <Launcher launcher={copy.launcher} label="Launcher" />
-                </div>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-
-      {part.copies.length > 0 && (
-        <>
-          <h3>Which copy the menu runs</h3>
-          <p>{part.menuCopy ? `Most likely ${part.menuCopy}.` : 'Not known from the card.'}</p>
-          <p className="muted small">{part.menuReason}</p>
-        </>
-      )}
-
-      {part.looseLauncher && <Launcher launcher={part.looseLauncher} label="Loose launcher next to the folder" />}
-
-      {part.autoinstall.length > 0 && (
-        <>
-          <h3>Autoinstall folders</h3>
-          <ul className="rows">
-            {part.autoinstall.map((folder) => (
-              <FolderRow key={folder.path} folder={folder} />
-            ))}
-          </ul>
-        </>
+      {hasDetails && (
+        <details className="pm-details">
+          <summary>What was read</summary>
+          {part.copies.length > 0 && (
+            <div>
+              <h3>Which copy the menu runs</h3>
+              <p>{part.menuCopy ?? 'Not known from the card.'}</p>
+              <p className="muted small">{part.menuReason}</p>
+            </div>
+          )}
+          {part.copies.length > 0 && (
+            <div>
+              <h3>Copies on the card</h3>
+              <ul className="rows">
+                {part.copies.map((copy) => (
+                  <li key={copy.path}>
+                    <div>
+                      <span className="row-name">{copy.path}</span>
+                      <span className="muted small block">{copy.version ? `Version ${copy.version}` : 'Version unknown'}</span>
+                      <Launcher launcher={copy.launcher} label="Launcher" />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {part.looseLauncher && <Launcher launcher={part.looseLauncher} label="Loose launcher next to the folder" />}
+          {part.autoinstall.length > 0 && (
+            <div>
+              <h3>Autoinstall folders</h3>
+              <ul className="rows">
+                {part.autoinstall.map((folder) => (
+                  <FolderRow key={folder.path} folder={folder} />
+                ))}
+              </ul>
+            </div>
+          )}
+        </details>
       )}
     </section>
   )
@@ -164,7 +166,7 @@ function Result({ outcome, onAgain }: { outcome: Outcome; onAgain: () => void })
   }
   const { report } = outcome
   return (
-    <div className="result" aria-live="polite">
+    <div className="result pm-result" aria-live="polite">
       {report.notes.map((note) => (
         <p key={note} className="muted">
           {note}
@@ -172,7 +174,7 @@ function Result({ outcome, onAgain }: { outcome: Outcome; onAgain: () => void })
       ))}
       {report.partitions.length === 0 && <p>Nothing was checked.</p>}
       {report.partitions.map((part) => (
-        <Partition key={part.name} part={part} />
+        <Partition key={part.name} part={part} named={report.partitions.length > 1} />
       ))}
       <p>
         <button type="button" className="outline" onClick={onAgain}>

@@ -582,6 +582,19 @@ describe('stub launchers that load utils/pm_launch.txt', () => {
     expect(part.findings.join('\n')).toMatch(/needs Wi-Fi/)
   })
 
+  it('only suggests putting PortMaster back when its launcher is the problem, not for a stray Mac file', async () => {
+    const good = {
+      'tools/PortMaster/version': '8.7.1',
+      'tools/PortMaster/PortMaster.sh': STUB_LAUNCHER,
+      'ports/autoinstall/._Game.zip': 10
+    }
+    await card({ ...good, 'tools/PortMaster/utils/pm_launch.txt': HELPER_WITH_AUTOINSTALL })
+    const stray = only(await check())
+    expect(stray.state).toBe('look')
+    expect(stray.findings).toHaveLength(1)
+    expect(stray.next).toBeNull()
+  })
+
   it('a stub whose helper is missing gives couldn\'t tell, and says the PortMaster looks incomplete', async () => {
     await card({
       'tools/PortMaster/version': '8.7.1',
@@ -595,6 +608,7 @@ describe('stub launchers that load utils/pm_launch.txt', () => {
     expect(launcher.network).toBe('couldnt-tell')
     expect(part.autoinstall[0]!.read).toBe('couldnt-tell')
     expect(part.findings.join('\n')).toMatch(/looks incomplete/)
+    expect(part.next).toMatch(/full offline installer/)
     expect(part.state).toBe('look')
   })
 
@@ -670,7 +684,7 @@ describe('where zips and runtime files need to be', () => {
     const folder = part.autoinstall.find((f) => f.path === 'ports/PortMaster/autoinstall')!
     expect(folder.read).toBe('no')
     expect(folder.neededIn).toBe('ports/autoinstall')
-    expect(part.findings.join('\n')).toMatch(/1 port zip in ports\/PortMaster\/autoinstall is most likely not read by the menu\. They would need to be in ports\/autoinstall\./)
+    expect(part.findings.join('\n')).toMatch(/1 port zip in ports\/PortMaster\/autoinstall is most likely not read by the menu\. It would need to be in ports\/autoinstall\./)
   })
 
   it('counts .squashfs runtimes apart from zips, and a Mac ._ squashfs as a Mac leftover', async () => {
@@ -708,7 +722,7 @@ describe('where zips and runtime files need to be', () => {
     })
     const part = only(await check())
     expect(part.findings.join('\n')).not.toMatch(/Couldn't tell whether this launcher needs Wi-Fi/)
-    expect(part.findings.join('\n')).toMatch(/More than one PortMaster copy is on this card: tools\/PortMaster and ports\/PortMaster\. Only one of them is used, which the menu most likely runs: tools\/PortMaster\. Changes to the other one won't reach the menu\./)
+    expect(part.findings.join('\n')).toMatch(/More than one PortMaster copy is on this card: tools\/PortMaster and ports\/PortMaster\. Only one of them is used, most likely tools\/PortMaster\. Changes to the other one won't reach the menu\./)
   })
 
   it('the report never contains a backslash in a card path', async () => {

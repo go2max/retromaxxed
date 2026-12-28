@@ -315,7 +315,7 @@ async function inspectPartition(root: string, name: string, multiple: boolean, s
         state === 'none'
           ? 'No PortMaster was found in the tools or ports folder on this games partition.'
           : "Part of this games partition couldn't be read, or a file is loose. This check can't say whether PortMaster is here.",
-      next: state === 'look' ? NEXT_STEP : null
+      next: looseLauncherReport ? NEXT_STEP : null
     }
   }
 
@@ -357,7 +357,7 @@ async function inspectPartition(root: string, name: string, multiple: boolean, s
     const list = copies.map((c) => c.found.rel).join(' and ')
     findings.push(
       menu
-        ? `More than one PortMaster copy is on this card: ${list}. Only one of them is used, which the menu most likely runs: ${menu.found.rel}. Changes to the other one won't reach the menu.`
+        ? `More than one PortMaster copy is on this card: ${list}. Only one of them is used, most likely ${menu.found.rel}. Changes to the other one won't reach the menu.`
         : `More than one PortMaster copy is on this card: ${list}. Only one of them is used by the menu, and this check can't say which.`
     )
   }
@@ -383,7 +383,7 @@ async function inspectPartition(root: string, name: string, multiple: boolean, s
       state === 'fine'
         ? 'One copy was found, and nothing wrong was found in what this check can read. That does not show that PortMaster works.'
         : 'Some things need a look. Each is listed below.',
-    next: state === 'look' ? NEXT_STEP : null
+    next: (menu ? [menu] : copies).some((c) => needsReplacing(c.launcher)) ? NEXT_STEP : null
   }
 }
 
@@ -392,6 +392,11 @@ function problemsOf(walk: Walk): string[] {
     ...walk.unreadable.map((p) => `${p === '' ? 'The games partition' : p} couldn't be read.`),
     ...walk.links.map((p) => `${p} is a link, so it wasn't checked.`)
   ]
+}
+
+/** Reinstalling is only the answer when the launcher itself is the problem, not for a stray file or a misplaced zip. */
+function needsReplacing(launcher: LauncherReport): boolean {
+  return !launcher.present || launcher.incomplete || launcher.network === 'needs-wifi' || launcher.autoinstall === 'no'
 }
 
 const NEXT_STEP =
@@ -607,7 +612,7 @@ function findingsFor(copies: Copy[], menu: Copy | null, multiple: boolean, folde
     findings.push(...fileFindings(folder, menu, 'zip'), ...fileFindings(folder, menu, 'runtime'))
     if (folder.macFiles > 0) {
       findings.push(
-        `${folder.macFiles} Mac leftover file${folder.macFiles === 1 ? '' : 's'} in ${folder.path}. Autoinstall can pick them up as zips or runtimes and fail on them. The "Mac leftover files" tool on the Tools tab sets them aside.`
+        `${folder.macFiles} Mac leftover file${folder.macFiles === 1 ? '' : 's'} in ${folder.path}. Autoinstall can try to install files like this and fail. The "Mac leftover files" tool on the Tools tab sets them aside.`
       )
     }
   }
@@ -622,12 +627,13 @@ function fileFindings(folder: AutoinstallFolder, menu: Copy | null, kind: 'zip' 
     kind === 'zip' ? (count === 1 ? 'port zip' : 'port zips') : count === 1 ? 'runtime file (.squashfs)' : 'runtime files (.squashfs)'
   const text = `${count} ${label} in ${folder.path}`
   const is = count === 1 ? 'is' : 'are'
+  const [They, them] = count === 1 ? ['It', 'it'] : ['They', 'them']
   if (folder.read === 'couldnt-tell') return [`${text}. Couldn't tell whether the menu's launcher reads this folder.`]
   if (folder.read === 'yes') return []
-  if (folder.neededIn) return [`${text} ${is} most likely not read by the menu. They would need to be in ${folder.neededIn}.`]
+  if (folder.neededIn) return [`${text} ${is} most likely not read by the menu. ${They} would need to be in ${folder.neededIn}.`]
   if (menu && menu.launcher.autoinstall === 'no') {
     return [
-      `${text} ${is} most likely not read by the menu, and its launcher (${menu.launcher.file}) has no autoinstall step. Moving them won't help until PortMaster is replaced.`
+      `${text} ${is} most likely not read by the menu, and its launcher (${menu.launcher.file}) has no autoinstall step. Moving ${them} won't help until PortMaster is replaced.`
     ]
   }
   return [`${text} ${is} most likely not read by the menu.`]
