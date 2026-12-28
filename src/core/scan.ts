@@ -5,6 +5,7 @@ import { readDtb } from './dtb'
 import { whyNotDtb } from './dtb-inspect'
 import { consoleInfo } from './consoles'
 import { listGamesIn } from './listing'
+import { identifyKnownSystem } from './system-name'
 import {
   dtbsNamedInBootIni,
   findCloneHint,
@@ -34,11 +35,18 @@ export async function scanCard(drive: Drive, isSample = false): Promise<CardRepo
   let dtbs: DtbFile[] = []
   let otherFiles: BootOtherFile[] = []
   let hasBootIni = false
+  let startUpFiles: string[] | null = null
+  let unlisted: string[] = []
   if (boot?.mountPath) {
     try {
-      ;({ dtbs, hasBootIni, otherFiles } = await scanBoot(boot.mountPath))
+      ;({ dtbs, hasBootIni, otherFiles, files: startUpFiles, unlisted } = await scanBoot(boot.mountPath))
     } catch {
       notes.push("The start-up partition couldn't be read.")
+    }
+    if (unlisted.length > 0) {
+      notes.push(
+        `Some folders on the start-up partition couldn't be listed, so their files are not shown: ${unlisted.map((f) => `"${f}"`).join(', ')}.`
+      )
     }
   } else if (layout === 'games-only') {
     notes.push('This looks like a second card that holds only games.')
@@ -64,6 +72,11 @@ export async function scanCard(drive: Drive, isSample = false): Promise<CardRepo
     partitions: drive.partitions,
     chip: identifyChip(dtbs),
     system: identifySystem(drive.partitions, hasBootIni),
+    systemName: identifyKnownSystem({
+      labels: drive.partitions.map((p) => p.label),
+      startUpFiles,
+      hasStartUpPartition: boot !== undefined
+    }),
     cloneHint: findCloneHint(dtbs) ?? screenCloneHint(screen),
     screen,
     layout,
@@ -166,16 +179,26 @@ const MAX_OTHER_FILES = 500
  * Lists the .orig, .tony and boot.ini files and the sub-folder .dtb files on BOOT. They are listed only:
  * they are not read, and they do not count towards what the handheld uses. Links are not followed.
  */
-async function otherBootFiles(folder: string, depth = 0, prefix = ''): Promise<BootOtherFile[]> {
+async function otherBootFiles(
+  folder: string,
+  depth = 0,
+  prefix = ''
+): Promise<{ files: BootOtherFile[]; unlisted: string[] }> {
   const found: BootOtherFile[] = []
-  const entries = await readdir(join(folder, prefix), { withFileTypes: true }).catch(() => [])
+  const unlisted: string[] = []
+  const entries = await readdir(join(folder, prefix), { withFileTypes: true }).catch(() => null)
+  if (!entries) return { files: [], unlisted: [prefix] }
   for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
     if (found.length >= MAX_OTHER_FILES) break
     if (entry.name.startsWith('._')) continue
     const path = prefix ? `${prefix}/${entry.name}` : entry.name
     const lower = entry.name.toLowerCase()
     if (entry.isDirectory()) {
-      if (depth < MAX_BOOT_DEPTH) found.push(...(await otherBootFiles(folder, depth + 1, path)))
+      if (depth < MAX_BOOT_DEPTH) {
+        const inside = await otherBootFiles(folder, depth + 1, path)
+        found.push(...inside.files)
+        unlisted.push(...inside.unlisted)
+      } else unlisted.push(path)
       continue
     }
     if (!entry.isFile()) continue
@@ -189,7 +212,7 @@ async function otherBootFiles(folder: string, depth = 0, prefix = ''): Promise<B
     if (!info?.isFile()) continue
     found.push({ path, size: info.size, modified: dateOf(info.mtime), kind })
   }
-  return found.slice(0, MAX_OTHER_FILES)
+  return { files: found.slice(0, MAX_OTHER_FILES), unlisted }
 }
 
 /** Works out why a hardware file can't be used, or null when it reads fine. */
@@ -203,7 +226,7 @@ function problemOf(size: number, bytes: Buffer | null, parsed: boolean): DtbProb
 
 export async function scanBoot(
   folder: string
-): Promise<{ dtbs: DtbFile[]; hasBootIni: boolean; otherFiles: BootOtherFile[] }> {
+): Promise<{ dtbs: DtbFile[]; hasBootIni: boolean; otherFiles: BootOtherFile[]; files: string[]; unlisted: string[] }> {
   const names = await readdir(folder)
   const iniName = names.find((n) => n.toLowerCase() === 'boot.ini')
   const ini = iniName ? await readFile(join(folder, iniName), 'utf8').catch(() => '') : ''
@@ -227,8 +250,8 @@ export async function scanBoot(
     if (parsed) Object.assign(file, parsed, { readable: true })
     dtbs.push(file)
   }
-  const otherFiles = await otherBootFiles(folder)
-  return { dtbs, hasBootIni: iniName !== undefined, otherFiles }
+  const { files: otherFiles, unlisted } = await otherBootFiles(folder)
+  return { dtbs, hasBootIni: iniName !== undefined, otherFiles, files: names, unlisted }
 }
 
 /** Counts games per known console in a games partition. Same rules as readLibrary, without reading titles. */

@@ -6,6 +6,8 @@
   --text: light-dark(#1a1b1e, #ececee);
   --muted: light-dark(#65686f, #a0a3aa);
   --line: light-dark(#e7e8ea, #2e3034);
+  /* Borders of controls (buttons, the select box): 3:1 against the page, as WCAG asks for. Hairlines keep --line. */
+  --control-line: light-dark(#7b7f87, #8b8f98);
   --hover: light-dark(#ebecee, #2a2c31);
   --accent: light-dark(#12734f, #4cc38a);
   --on-accent: light-dark(#ffffff, #0c1a12);
@@ -49,7 +51,7 @@ button.primary {
   padding: 0.5rem 1rem;
 }
 button.primary:hover { filter: brightness(1.06); }
-button.outline { border-color: var(--line); padding: 0.375rem 0.75rem; }
+button.outline { border-color: var(--control-line); padding: 0.375rem 0.75rem; }
 button.outline:hover { background: var(--hover); }
 button.link { padding: 0; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
 button.link:hover { color: var(--text); }
@@ -107,6 +109,9 @@ html, .side, .console-options { scrollbar-width: thin; scrollbar-color: var(--gr
   color: var(--muted);
 }
 .side-foot button.link { justify-self: start; font-size: 12px; }
+.theme-choice { display: grid; gap: 0.375rem; justify-items: start; }
+.theme-choice .segmented label { font-size: 12px; }
+.theme-choice p { color: var(--muted); }
 
 main {
   min-width: 0;
@@ -337,7 +342,7 @@ select {
   font: inherit;
   color: inherit;
   background: var(--bg);
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: 6px;
   padding: 0 0.5rem;
 }

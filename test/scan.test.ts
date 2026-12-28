@@ -257,6 +257,14 @@ describe('hardware files on BOOT', () => {
     ])
   })
 
+  it('says so, in a note, for a folder it would not look into, instead of showing nothing', async () => {
+    await mkdir(join(boot(''), 'd1', 'd2', 'd3', 'd4', 'd5'), { recursive: true })
+    await writeFile(join(boot(''), 'd1', 'd2', 'd3', 'd4', 'd5', 'deep.orig'), 'x')
+    const report = await scanCard(card)
+    expect(report.otherFiles.some((f) => f.path.endsWith('deep.orig'))).toBe(false)
+    expect(report.notes.join(' ')).toContain('"d1/d2/d3/d4/d5"')
+  })
+
   it('shows no DTB as none, and a card with many files still lists them all', async () => {
     await rm(boot('rk3326-r35s-linux.dtb'))
     expect((await scanCard(card)).dtbs).toEqual([])
