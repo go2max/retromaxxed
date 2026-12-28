@@ -396,7 +396,7 @@ export function finish(root: string, now: Date, config: Config): void {
       kind: result.outcome,
       close,
       label: result.outcome === 'later' || result.outcome === 'stopped',
-      file: join(OUT, key, 'reply.md')
+      file: `${OUT}/${key}/reply.md`
     })
   }
   writeJson(at('state/queue.json'), queue)
