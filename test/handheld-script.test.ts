@@ -807,13 +807,14 @@ d('start-up helper scripts', () => {
   it('a zone that is not a plain file under zoneinfo leaves the old setting, and writes a note', async () => {
     zoneinfo('Europe/London')
     mkdirSync(join(fs, 'usr/share/zoneinfo/US'), { recursive: true })
-    symlinkSync('../Europe/London', join(fs, 'usr/share/zoneinfo/US/Pacific'))
+    // A link that leaves the zone folder.
+    symlinkSync('../../../etc/other', join(fs, 'usr/share/zoneinfo/US/Pacific'))
     mkdirSync(join(fs, 'etc'), { recursive: true })
     symlinkSync('/usr/share/zoneinfo/UTC', localtime())
-    // A plain file that "../../etc/passwd" would reach from the zone folder, so only the name check stops it.
-    put('usr/etc/passwd', 'root:x:0:0\n')
+    // A plain file that "../../etc/other" would reach from the zone folder, so only the name check stops it.
+    put('usr/etc/other', 'not a zone\n')
     await installed()
-    for (const zone of ['Mars/Olympus', '../../etc/passwd', 'Europe', 'US/Pacific', 'Europe/London/', '-x', 'Europe//London']) {
+    for (const zone of ['Mars/Olympus', '../../etc/other', 'Europe', 'US/Pacific', 'Europe/London/', '-x', 'Europe//London']) {
       rmSync(join(fs, 'roms/rk3326-studio/handheld-changes.txt'), { force: true })
       setZone(zone)
       boot('before')
@@ -821,6 +822,17 @@ d('start-up helper scripts', () => {
       expect(zoneNote(), zone).toContain('was left as it was')
     }
     expect(journal()).toBe('')
+  })
+
+  it('accepts a zone that is a link to its newer name inside the zone folder', async () => {
+    zoneinfo('Asia/Kolkata')
+    symlinkSync('Kolkata', join(fs, 'usr/share/zoneinfo/Asia/Calcutta'))
+    mkdirSync(join(fs, 'etc'), { recursive: true })
+    symlinkSync('/usr/share/zoneinfo/UTC', localtime())
+    await installed()
+    setZone('Asia/Calcutta')
+    boot('before')
+    expect(zoneLink()).toBe('/usr/share/zoneinfo/Asia/Calcutta')
   })
 
   it('with no zoneinfo folder at all, the zone is left alone and the note says so', async () => {

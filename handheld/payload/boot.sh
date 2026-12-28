@@ -515,18 +515,15 @@ switch_dark_os_volume() {
 
 # ---- Time zone chosen in the app ----
 
-# A zone name the handheld can use: letters, digits, _ + - and / only, no "..", and a plain file under the zone folder
-# with no link on the way. The name is never run or echoed; a bad one is only reported.
+# A zone name the handheld can use: letters, digits, _ + - and / only, no "..", and a file inside the zone folder. Some
+# zones are links to a newer name (Asia/Calcutta is Asia/Kolkata), so a link is fine when it stays inside that folder.
+# The name is never run or echoed; a bad one is only reported.
 zone_name_ok() { # name
-  local name="$1" acc="$ZONEINFO" part
+  local name="$1" base real
   case "$name" in ''|/*|-*|*..*|*//*|*/) return 1 ;; esac
   printf '%s\n' "$name" | grep -qE '^[A-Za-z0-9_+/-]{1,80}$' || return 1
-  local IFS=/
-  for part in $name; do
-    acc="$acc/$part"
-    [ ! -L "$acc" ] || return 1
-  done
-  [ -f "$acc" ]
+  base=$(readlink -f -- "$ZONEINFO") && real=$(readlink -f -- "$ZONEINFO/$name") || return 1
+  case "$real" in "$base"/*) [ -f "$real" ] ;; *) return 1 ;; esac
 }
 
 # Makes /etc/localtime a link to the zone the card asks for, the way dArkOS sets it: the link is written next to it and

@@ -211,7 +211,7 @@ function TimeZone({ view }: { view: HandheldState }) {
           )}
         </>
       )}
-      <p className="muted small">These handhelds have no clock battery, so the time can still be wrong after the handheld has been off, until it has been online once.</p>
+      <p className="muted small">This sets the zone, not the clock. If the time is wrong after the handheld has been off, put it online once.</p>
     </section>
   )
 }
