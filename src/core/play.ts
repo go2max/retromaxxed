@@ -4,11 +4,11 @@ import { lstat, mkdir, open, readFile, rename, rmdir, unlink } from 'node:fs/pro
 import { join } from 'node:path'
 import badgeFile from '../../data/badges.json'
 import { consoleName } from './consoles'
-import type { Badge, GameStats, HandheldOutcome, PlayReport, PlaySession } from './handheld-types'
+import type { Badge, GameStats, GamesRoot, HandheldOutcome, PlayReport, PlaySession } from './handheld-types'
 import { readLibrary } from './library'
 import { stripExtension } from './listing'
 import { checkDrive } from './safety'
-import { gamesPartitions } from './scan'
+import { gamesPartitions, otherGamesRoots } from './scan'
 import type { Drive, Game } from './types'
 
 /*
@@ -59,6 +59,7 @@ export interface PlayTotal {
   longest: number
   first: number | null
   last: number | null
+  root?: GamesRoot
 }
 
 /** A line of games.jsonl: a quick exit (the game dropped back to the menu) or a clean start. */
@@ -67,6 +68,7 @@ export interface GameOutcome {
   kind: 'quick' | 'ok'
   t: number | null
   seconds: number
+  root?: GamesRoot
 }
 
 export interface PlayRead {
@@ -279,12 +281,17 @@ export function parsePlaysText(
   return { sessions, totals, skipped, truncated }
 }
 
+/** The games folder named by a record's "root" field. Anything else is ignored: the line is still read. */
+function rootOf(obj: Record<string, unknown>): { root?: GamesRoot } {
+  return obj.root === 'roms' || obj.root === 'roms2' ? { root: obj.root } : {}
+}
+
 function sessionOf(obj: Record<string, unknown>, now: number): PlaySession | null {
   const game = gameIdOf(obj.game)
   if (game === null || !isSeconds(obj.s)) return null
   const start = clockOf(obj.t, now)
   if (start === undefined) return null
-  return { game, start, seconds: obj.s }
+  return { game, start, seconds: obj.s, ...rootOf(obj) }
 }
 
 function totalOf(obj: Record<string, unknown>, now: number): PlayTotal | null {
@@ -298,7 +305,7 @@ function totalOf(obj: Record<string, unknown>, now: number): PlayTotal | null {
   const first = clockOf(obj.first, now)
   const last = clockOf(obj.last, now)
   if (first === undefined || last === undefined) return null
-  return { game, seconds: s, sessions: n, longest: max, first, last }
+  return { game, seconds: s, sessions: n, longest: max, first, last, ...rootOf(obj) }
 }
 
 export function parseGamesText(text: string, now: number): { outcomes: GameOutcome[]; skipped: number } {
@@ -326,9 +333,9 @@ export function parseGamesText(text: string, now: number): { outcomes: GameOutco
       continue
     }
     if (obj.ok === true) {
-      outcomes.push({ game, kind: 'ok', t, seconds: 0 })
+      outcomes.push({ game, kind: 'ok', t, seconds: 0, ...rootOf(obj) })
     } else if (typeof obj.s === 'number' && Number.isInteger(obj.s) && obj.s >= 0 && obj.s <= MAX_SESSION_SECONDS) {
-      outcomes.push({ game, kind: 'quick', t, seconds: obj.s })
+      outcomes.push({ game, kind: 'quick', t, seconds: obj.s, ...rootOf(obj) })
     } else {
       skipped++
     }
@@ -375,8 +382,15 @@ export async function readPlays(drive: Drive, now: number = nowSeconds()): Promi
   const labels = labelsOf(drive)
   let skipped = 0
   let outcomesSkipped = 0
+  let otherCardRecords = 0
   for (const partition of partitions) {
     const prefix = labels.length > 0 ? `${partition.label}/` : ''
+    // A record with a root is about a game on the other games folder: its label is the other partition's. With one
+    // partition, there is no other partition here, so the record is counted and not matched to a file.
+    const other = otherGamesRoots(partitions).has(partition.mountPath!)
+      ? partitions.find((p) => p !== partition)
+      : undefined
+    const prefixFor = (root: GamesRoot | undefined): string | null => (root === undefined ? prefix : other ? `${other.label}/` : null)
     try {
       const folder = join(partition.mountPath!, PLAYS_FOLDER)
       const info = await lstatOrNull(folder)
@@ -392,21 +406,33 @@ export async function readPlays(drive: Drive, now: number = nowSeconds()): Promi
         const parsed = parsePlaysText(plays.text, 'sessions', now)
         skipped += parsed.skipped
         if (parsed.truncated) notes.push(`${PLAYS_FILE} is longer than this app reads, so only its first part was used.`)
-        for (const s of parsed.sessions) read.sessions.push({ ...s, game: prefix + s.game })
+        for (const s of parsed.sessions) {
+          const p = prefixFor(s.root)
+          if (p === null) otherCardRecords++
+          else read.sessions.push({ ...s, game: p + s.game })
+        }
       }
       const totals = await readPlain(join(folder, TOTALS_FILE), MAX_PLAYS_BYTES)
       if (totals.kind === 'bad') notes.push(`${TOTALS_FILE} on the card couldn't be read, so it was skipped.`)
       if (totals.kind === 'ok') {
         const parsed = parsePlaysText(totals.text, 'totals', now)
         skipped += parsed.skipped
-        for (const t of parsed.totals) read.totals.push({ ...t, game: prefix + t.game })
+        for (const t of parsed.totals) {
+          const p = prefixFor(t.root)
+          if (p === null) otherCardRecords++
+          else read.totals.push({ ...t, game: p + t.game })
+        }
       }
       const games = await readPlain(join(folder, GAMES_FILE), MAX_PLAYS_BYTES)
       if (games.kind === 'bad') notes.push(`${GAMES_FILE} on the card couldn't be read, so it was skipped.`)
       if (games.kind === 'ok') {
         const parsed = parseGamesText(games.text, now)
         outcomesSkipped += parsed.skipped
-        for (const o of parsed.outcomes) read.outcomes.push({ ...o, game: prefix + o.game })
+        for (const o of parsed.outcomes) {
+          const p = prefixFor(o.root)
+          if (p === null) otherCardRecords++
+          else read.outcomes.push({ ...o, game: p + o.game })
+        }
       }
     } catch {
       notes.push(`The ${PLAYS_FOLDER} folder couldn't be read on one games partition.`)
@@ -414,6 +440,9 @@ export async function readPlays(drive: Drive, now: number = nowSeconds()): Promi
   }
   if (skipped > 0) notes.push(`${plural(skipped, 'play line')} skipped: damaged, or outside the range this app accepts.`)
   if (outcomesSkipped > 0) notes.push(`${plural(outcomesSkipped, 'start-up line')} skipped: damaged.`)
+  if (otherCardRecords > 0) {
+    notes.push(`${plural(otherCardRecords, 'play record')} for games on your other games card, which isn't in this computer, not shown.`)
+  }
   return read
 }
 

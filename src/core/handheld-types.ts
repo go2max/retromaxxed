@@ -97,7 +97,12 @@ export interface PlaySession {
   /** Seconds since 1970, or null when the handheld's clock was clearly wrong. */
   start: number | null
   seconds: number
+  /** "roms" or "roms2" when the game is on the other games folder of the handheld; absent for the home folder. */
+  root?: GamesRoot
 }
+
+/** The handheld's two games folders. A record names the one a game is on when it is not the home folder. */
+export type GamesRoot = 'roms' | 'roms2'
 
 export interface GameStats {
   game: string

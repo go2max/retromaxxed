@@ -7,10 +7,11 @@
 # exits, so the clearing happens at the next start, before EmulationStation: this screen only writes the request and
 # offers a restart. Games in the app's play records keep their counts.
 
-# Games with a play count over 0: "lastplayed<TAB>name<TAB>count<TAB>system", from every gamelist on the card.
+# Games with a play count over 0: "lastplayed<TAB>name<TAB>count<TAB>system", from every gamelist on the games folders (the other card only when it is there).
 list_played() {
-  local f
-  for f in "$FS/roms/"*/gamelist.xml "$FS/roms2/"*/gamelist.xml; do
+  local f d
+  while IFS= read -r d; do
+    for f in "$d"/*/gamelist.xml; do
     [ -f "$f" ] && [ ! -L "$f" ] || continue
     awk -v SYS="$(basename "$(dirname "$f")")" '
       function unxml(s) {
@@ -28,7 +29,8 @@ list_played() {
         gsub(/[\t\n\r]/, " ", name)
         printf "%s\t%s\t%d\t%s\n", last, name, count, SYS
       }' "$f" 2>/dev/null
-  done | LC_ALL=C sort -t$'\t' -k1,1r
+    done
+  done < <(games_folders) | LC_ALL=C sort -t$'\t' -k1,1r
 }
 
 screen_clean_up() {
