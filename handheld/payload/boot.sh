@@ -26,6 +26,12 @@ RETROARCH_CFGS=("$FS/home/ark/.config/retroarch/retroarch.cfg" "$FS/home/ark/.co
 LOG_DIR="/dev/shm/rk3326-studio-log"
 CLOCK_OK_AFTER=1704067200
 
+# Emulator settings from the catalogue (data/handheld-settings.json), written in when the app is built. Fields:
+# id|file|key|style|tag|values. The card can only pick an id from here and one of its values.
+#@@HANDHELD_TABLE@@
+declare -A CHOICES=()
+CHOICE_NOTES=()
+
 # The games folder that holds Tools, settings and records ("roms" or "roms2"). Used for the card's own files only.
 HOME_NAME="${ROMS_ROOT#/}"
 
@@ -88,14 +94,23 @@ say() { printf 'rk3326-studio: %s\n' "$*"; }
 
 # Reads the settings file. Returns non-zero (do nothing) when it is missing, linked, huge or unreadable.
 load_settings() {
-  local size line value
+  local size line value rest id
   [ -f "$SETTINGS" ] && [ ! -L "$SETTINGS" ] || return 1
   size=$(wc -c < "$SETTINGS" | tr -d ' ') || return 1
   case "$size" in ''|*[!0-9]*) return 1;; esac
   [ "$size" -le 4096 ] || return 1
+  CHOICES=()
   while IFS= read -r line || [ -n "$line" ]; do
     line=${line%$'\r'}
     case "$line" in
+      set.*=*)
+        rest=${line#set.}
+        id=${rest%%=*}
+        value=${rest#*=}
+        case "$id" in [a-z]*) ;; *) continue ;; esac
+        case "$id$value" in *[!a-z0-9_.-]*) continue ;; esac
+        CHOICES[$id]=$value
+        ;;
       volume=*)
         value=${line#volume=}
         case "$value" in ''|[0-9]|[0-9][0-9]|100) VOLUME=$value;; esac
@@ -254,6 +269,18 @@ undo_entry() { # kind group a b c d
       ;;
     key)
       [ -f "$a" ] || return 0
+      # A setting from the app goes back only while it still holds the value the app set. Otherwise the person changed
+      # it, and it is left alone; the journal entry is dropped so that removal can finish.
+      case "$group" in
+        handheld:*)
+          if ! handheld_ours "$group" "$a" "$b" "$c"; then
+            # The original is already there (a run stopped before the change): nothing to put back.
+            [ "$(key_line "$a" "$b" "$c")" = "$d" ] && return 0
+            say "left alone an emulator setting that was changed after the app set it"
+            return 0
+          fi
+          ;;
+      esac
       swap_key "$a" "$b" "$c" "$d" || return 1
       ;;
     service)
@@ -492,6 +519,144 @@ apply_backgrounds() { # theme
   done < <(places_for "$theme")
 }
 
+# ---- Emulator settings chosen in the app ----
+
+# Only table rows are used. A value is set only when the table lists it for that setting.
+table_row() { # id
+  local row
+  for row in "${HANDHELD_TABLE[@]}"; do
+    [ "${row%%|*}" = "$1" ] && { printf '%s\n' "$row"; return 0; }
+  done
+  return 1
+}
+
+# The files a table entry names. "retroarch" is both RetroArch folders, 32-bit and 64-bit.
+setting_files() { # file
+  case "$1" in
+    retroarch) printf '%s\n' "${RETROARCH_CFGS[@]}" ;;
+    es_settings) printf '%s\n' "$ES_SETTINGS" ;;
+  esac
+}
+
+# The line a value is written as, in the style of its file.
+setting_line() { # style tag key value
+  if [ "$1" = es ]; then printf '<%s name="%s" value="%s" />' "$2" "$3" "$4"
+  else printf '%s = "%s"' "$3" "$4"; fi
+}
+
+# The line that holds a key in a file now, or nothing when the file has no such key.
+key_line() { # file key style
+  if [ "$3" = es ]; then grep -m1 -F "name=\"$2\"" "$1"
+  else grep -m1 -E "^$2[[:space:]]*=" "$1"; fi
+}
+
+# True when the key in the file still holds the line the app set for this group (group is handheld:<id>:<value>).
+handheld_ours() { # group file key style
+  local rest id value row tid tfile tkey tstyle ttag tvalues
+  rest=${1#handheld:}
+  id=${rest%%:*}
+  value=${rest#*:}
+  row=$(table_row "$id") || return 1
+  IFS='|' read -r tid tfile tkey tstyle ttag tvalues <<< "$row"
+  [ "$tkey" = "$3" ] && [ "$tstyle" = "$4" ] || return 1
+  [ "$(key_line "$2" "$3" "$4")" = "$(setting_line "$tstyle" "$ttag" "$tkey" "$value")" ]
+}
+
+# The group of the journal's key entry for this file and key, when its group starts with the prefix. Prints nothing otherwise.
+journal_group() { # file key prefix
+  [ -r "$MANIFEST" ] || return 0
+  ENV_P="$1" ENV_K="$2" ENV_PFX="$3" awk -F'\t' '
+    $1 == "key" && $3 == ENVIRON["ENV_P"] && $4 == ENVIRON["ENV_K"] && index($2, ENVIRON["ENV_PFX"]) == 1 { print $2; exit }' "$MANIFEST"
+}
+
+# The original line the journal kept for this group, file and key. Prints nothing when there is no entry.
+journal_old() { # group file key
+  [ -r "$MANIFEST" ] || return 0
+  ENV_G="$1" ENV_P="$2" ENV_K="$3" awk -F'\t' '
+    $1 == "key" && $2 == ENVIRON["ENV_G"] && $3 == ENVIRON["ENV_P"] && $4 == ENVIRON["ENV_K"] { print $6; exit }' "$MANIFEST"
+}
+
+in_list() { # value list
+  local v
+  for v in $2; do [ "$v" = "$1" ] && return 0; done
+  return 1
+}
+
+# Sets, changes and takes away the emulator settings the card asks for. Nothing is added to a file that lacks the key:
+# that is written in handheld-changes.txt instead. Waits while RetroArch runs.
+apply_emulator_settings() {
+  local row tid tfile tkey tstyle ttag tvalues want f expected g blocked id
+  local -a files=()
+  CHOICE_NOTES=()
+  if pgrep -x retroarch >/dev/null 2>&1 || pgrep -x retroarch32 >/dev/null 2>&1; then
+    CHOICE_NOTES+=("RetroArch is running, so the emulator settings wait for the next start.")
+    write_choice_notes
+    return 0
+  fi
+  for id in "${!CHOICES[@]}"; do
+    table_row "$id" >/dev/null || CHOICE_NOTES+=("$id is not in the list of settings, so it is left alone.")
+  done
+  for row in "${HANDHELD_TABLE[@]}"; do
+    IFS='|' read -r tid tfile tkey tstyle ttag tvalues <<< "$row"
+    want=${CHOICES[$tid]:-}
+    if [ -n "$want" ] && ! in_list "$want" "$tvalues"; then
+      CHOICE_NOTES+=("$tid: $want is not one of its values, so it is left as it is.")
+      want=""
+    fi
+    expected=""
+    [ -n "$want" ] && expected=$(setting_line "$tstyle" "$ttag" "$tkey" "$want")
+    # A file whose setting was changed by the person after the app set it is left alone, now and at removal.
+    blocked="|"
+    files=()
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      files+=("$f")
+      g=$(journal_group "$f" "$tkey" "handheld:$tid:")
+      if [ -n "$g" ] && [ "$g" != "handheld:$tid:$want" ] && ! handheld_ours "$g" "$f" "$tkey" "$tstyle"; then
+        blocked="$blocked$f|"
+        CHOICE_NOTES+=("$tid: $tkey was changed in ${f#"$FS"} after the app set it, so it is left as it is.")
+      fi
+    done < <(setting_files "$tfile")
+    # Take back what was set for another value (only while it is still ours), then set the wanted one.
+    restore_matching "handheld:$tid:*" "handheld:$tid:$want"
+    [ -n "$want" ] || continue
+    for f in "${files[@]}"; do
+      case "$blocked" in *"|$f|"*) continue ;; esac
+      [ -f "$f" ] && [ ! -L "$f" ] || continue
+      if [ -z "$(key_line "$f" "$tkey" "$tstyle")" ]; then
+        CHOICE_NOTES+=("$tid: $tkey is not in ${f#"$FS"}, so it was not added. Set it in the emulator instead.")
+        continue
+      fi
+      # Already set by us: nothing to do. Our entry but the original line still there: a run stopped before the change,
+      # so the change is made now. Any other line: the person changed it, so it is left alone.
+      if entry_exists "handheld:$tid:$want" key "$f" "$tkey"; then
+        cur=$(key_line "$f" "$tkey" "$tstyle")
+        [ "$cur" = "$expected" ] && continue
+        if [ "$cur" != "$(journal_old "handheld:$tid:$want" "$f" "$tkey")" ] && [ "$(journal_old "handheld:$tid:$want" "$f" "$tkey")" != "-" ]; then
+          CHOICE_NOTES+=("$tid: $tkey was changed in ${f#"$FS"} after the app set it, so it is left as it is.")
+          continue
+        fi
+      fi
+      set_key "handheld:$tid:$want" "$f" "$tkey" "$tstyle" "$expected" ||
+        CHOICE_NOTES+=("$tid: could not be set in ${f#"$FS"}. The file is left as it was.")
+    done
+  done
+  write_choice_notes
+  return 0
+}
+
+# Writes what the app could not do to handheld-changes.txt on the card, in plain words. Removed when there is nothing to say.
+write_choice_notes() {
+  local file="$CARD/handheld-changes.txt" tmp="$CARD/handheld-changes.txt.rk3326-tmp"
+  [ -d "$CARD" ] && [ ! -L "$file" ] || return 0
+  if [ "${#CHOICE_NOTES[@]}" -eq 0 ]; then
+    [ -f "$file" ] && rm -f -- "$file"
+    return 0
+  fi
+  { printf '%s\n' "The handheld app could not do these emulator settings. Nothing else was changed." "${CHOICE_NOTES[@]}"; } > "$tmp" &&
+    mv -f -- "$tmp" "$file" || rm -f -- "$tmp"
+}
+
 # ---- Screensaver and RetroArch ----
 
 apply_screensaver() { # theme name in use
@@ -727,6 +892,7 @@ before_stage() {
   fi
   load_settings || { [ "$clear_pending" = 1 ] && run_clear; return 0; }
   switch_dark_os_volume
+  apply_emulator_settings
   local theme="" use_pictures=0
   theme=$(theme_in_use)
 
