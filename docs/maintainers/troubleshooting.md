@@ -28,7 +28,7 @@ Each entry names the file that does the work and the test that covers it. Start 
 ## The handheld app does nothing
 - Setup and the start-up script: `docs/handheld-helper.md`. Test: `test/handheld-script.test.ts`.
 - Games folder on the second card (`/roms2`, then `/roms`): `src/core/handheld-types.ts`. Test: `test/handheld-two-cards.test.ts`.
-- Handheld and the helper run: `src/core/flash/helper-run.ts`.
+- What the app puts on the card, and Remove: `src/core/handheld.ts`, `handheld/app.sh`. Test: `test/handheld.test.ts`.
 - Tags are not read by the handheld yet (issue 103).
 
 ## A download doesn't start
@@ -39,6 +39,6 @@ Each entry names the file that does the work and the test that covers it. Start 
 
 ## A check fails on GitHub
 - **Busy machines.** Timing limits can fail on a loaded runner. The 10,000-game tests assert a loose limit (for example the 5-second check in `test/numeric-prefixes.test.ts`), so a slow run is not automatically a logic bug. Re-run the job once before changing code.
-- **Mac machines.** The check matrix runs on macOS too (`.github/workflows/check.yml`). Card error checks are not offered on macOS (`src/core/card-errors.ts`; test `test/card-errors.test.ts`). A Mac-only failure usually means a symlink or path rule; look at the test named in the log.
+- **Mac machines.** GitHub often has none free, so the Mac job waits for hours or ends as "cancelled". That is not a failure: run it again later. The check matrix runs on macOS too (`.github/workflows/check.yml`). Card error checks are not offered on macOS (`src/core/card-errors.ts`; test `test/card-errors.test.ts`). A Mac-only failure usually means a symlink or path rule; look at the test named in the log.
 - **Skipped tests.** Tests that need a normal user (root can read locked folders) skip under root. Example: `test/portmaster-check.test.ts`. A skip is visible in the log, not a pass.
 - **GitGuardian false alarm.** GitGuardian may flag a made-up system file path used as test input in `test/handheld-script.test.ts` and `test/artwork.test.ts`. These are pretend strings that check the app refuses them; no real file is read or written and no secret is involved. Mark it as a false positive; do not change the test.
