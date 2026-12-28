@@ -12,6 +12,7 @@ import { useRepairs } from './handheld/useRepairs'
 import { LogsTab } from './Logs'
 import { MoveEntry } from './move/MoveEntry'
 import { formatSize } from './format'
+import { systemNameLine } from '../../core/system-name'
 import { Tabs, type TabId } from './Tabs'
 import { ToolsTab } from './tools'
 import { useBackup } from './useBackup'
@@ -148,10 +149,14 @@ function Handheld({ report }: { report: CardReport }) {
         <Row label="Screen" value={screenValue(screen)} />
         <Row label="Used in" value={modelsValue(screen.models)} />
         <Row label="System" value={SYSTEMS[system.family]} />
+        {report.systemName && <Row label="Named as" value={systemNameLine(report.systemName)} />}
         <Row label="This card holds" value={HOLDS[report.layout]} />
       </ul>
       {screen.models.length > 0 && <p className="muted">This narrows it down, but doesn't prove which handheld you have.</p>}
       {system.evidence.length > 0 && <p className="muted">{system.evidence.join(' ')}</p>}
+      {report.systemName && report.systemName.evidence.length > 0 && (
+        <p className="muted">{report.systemName.evidence.join(' ')}</p>
+      )}
       {screen.status === 'unknown' && !report.isSample && (
         <p>
           <ReportDeviceButton />

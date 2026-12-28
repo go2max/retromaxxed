@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { readDtb } from './dtb'
 import { consoleInfo } from './consoles'
 import { listGamesIn } from './listing'
+import { identifyKnownSystem } from './system-name'
 import {
   dtbsNamedInBootIni,
   findCloneHint,
@@ -32,9 +33,10 @@ export async function scanCard(drive: Drive, isSample = false): Promise<CardRepo
 
   let dtbs: DtbFile[] = []
   let hasBootIni = false
+  let startUpFiles: string[] | null = null
   if (boot?.mountPath) {
     try {
-      ;({ dtbs, hasBootIni } = await scanBoot(boot.mountPath))
+      ;({ dtbs, hasBootIni, files: startUpFiles } = await scanBoot(boot.mountPath))
     } catch {
       notes.push("The start-up partition couldn't be read.")
     }
@@ -62,6 +64,11 @@ export async function scanCard(drive: Drive, isSample = false): Promise<CardRepo
     partitions: drive.partitions,
     chip: identifyChip(dtbs),
     system: identifySystem(drive.partitions, hasBootIni),
+    systemName: identifyKnownSystem({
+      labels: drive.partitions.map((p) => p.label),
+      startUpFiles,
+      hasStartUpPartition: boot !== undefined
+    }),
     cloneHint: findCloneHint(dtbs) ?? screenCloneHint(screen),
     screen,
     layout,
@@ -147,7 +154,9 @@ function isDtb(name: string): boolean {
   return name.toLowerCase().endsWith('.dtb') && !name.startsWith('._')
 }
 
-export async function scanBoot(folder: string): Promise<{ dtbs: DtbFile[]; hasBootIni: boolean }> {
+export async function scanBoot(
+  folder: string
+): Promise<{ dtbs: DtbFile[]; hasBootIni: boolean; files: string[] }> {
   const names = await readdir(folder)
   const iniName = names.find((n) => n.toLowerCase() === 'boot.ini')
   const ini = iniName ? await readFile(join(folder, iniName), 'utf8').catch(() => '') : ''
@@ -172,7 +181,7 @@ export async function scanBoot(folder: string): Promise<{ dtbs: DtbFile[]; hasBo
     }
     dtbs.push(file)
   }
-  return { dtbs, hasBootIni: iniName !== undefined }
+  return { dtbs, hasBootIni: iniName !== undefined, files: names }
 }
 
 /** Counts games per known console in a games partition. Same rules as readLibrary, without reading titles. */
