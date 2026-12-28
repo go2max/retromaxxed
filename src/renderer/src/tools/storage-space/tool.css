@@ -1,0 +1,88 @@
+/* What's using the space. Uses the app's own colours, so light and dark both follow the app. */
+
+.space-tool { display: grid; gap: 0.75rem; }
+.space-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.space-actions button { white-space: nowrap; }
+.space-tool > p { margin: 0; }
+.space-warning { color: var(--amber); margin: 0; overflow-wrap: anywhere; }
+.space-disk p { margin: 0 0 0.25rem; overflow-wrap: anywhere; }
+.space-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+.space-progress progress { width: min(100%, 320px); accent-color: var(--accent); }
+.space-progress p { margin: 0; }
+
+.space-modes { display: flex; gap: 0.5rem; }
+.space-modes button[aria-pressed="true"] { border-color: var(--accent); color: var(--text); }
+
+.space-layout { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 900px) {
+  .space-layout { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+}
+
+.space-map {
+  position: relative;
+  width: 100%;
+  border: 1px solid var(--line);
+  background: var(--sidebar);
+  overflow: hidden;
+}
+.space-box {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 4px 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 2px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 0;
+  font-size: 12px;
+  line-height: 1.25;
+}
+.space-box:hover { background: var(--hover); }
+.space-box[aria-pressed="true"] {
+  border: 2px solid var(--accent);
+  padding: 3px 5px;
+}
+.space-box:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.space-box-name, .space-box-size {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.space-box-size { color: var(--muted); font-size: 11px; }
+
+.space-rows { margin: 0; }
+.space-row {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  min-width: 0;
+}
+.space-row:hover { text-decoration: underline; text-underline-offset: 3px; }
+.space-row[aria-pressed="true"] .row-name { text-decoration: underline; text-underline-offset: 3px; }
+.space-row .row-name { min-width: 0; overflow-wrap: anywhere; }
+.space-rows li > div { min-width: 0; overflow-wrap: anywhere; }
+.space-figure { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.space-file { display: block; overflow-wrap: anywhere; }
+
+.space-detail { margin-top: 1rem; }
+.space-detail h3, .space-detail h4 { margin: 0 0 0.25rem; }
+.space-detail h4 { margin-top: 0.75rem; font-size: 13px; color: var(--muted); font-weight: normal; }
+.space-detail p { margin: 0 0 0.25rem; overflow-wrap: anywhere; }
+.space-notes { margin: 0; padding-left: 1.1rem; }
