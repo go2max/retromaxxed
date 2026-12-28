@@ -9,7 +9,7 @@
  * - A look that failed or never answered is "couldn't tell". It is never shown as fine, missing or empty.
  * - No computer paths leave this module: lines name folders by their purpose, and disks by number.
  */
-import { SPACE_MARGIN } from './os-image'
+import { formatFreeUp, SPACE_MARGIN } from './space-words'
 import { SYSTEMS } from './systems'
 
 /** How long one look at the computer may take before it is "couldn't tell". */
@@ -119,12 +119,7 @@ export async function withLimit<T>(work: () => Promise<T>, giveUp: T, ms = LOOK_
   }
 }
 
-/** Decimal units, as Finder and formatSize show them: 1 GB = 1,000,000,000 bytes. Rounded up, so it never says less. */
-export function formatFreeUp(bytes: number): string {
-  const gb = 1e9
-  if (bytes >= gb) return `${(Math.ceil((bytes / gb) * 10) / 10).toFixed(1)} GB`
-  return `${Math.max(1, Math.ceil(bytes / 1e6))} MB`
-}
+export { formatFreeUp }
 
 /** The needs for the flow, from what is known now. Estimates are marked, and the unpack need includes its margin. */
 export function needFor(purpose: Purpose, bytes: number | null, known: boolean): Need {

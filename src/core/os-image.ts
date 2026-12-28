@@ -27,7 +27,8 @@ export type CheckFailure = Extract<ImageCheck, { ok: false }>['reason']
 
 export const MAX_UNPACKED_BYTES = 32 * 1024 ** 3
 /** Space kept free beyond the unpacked size. */
-export const SPACE_MARGIN = 256 * 1024 * 1024
+import { SPACE_MARGIN } from './space-words'
+export { SPACE_MARGIN }
 /** Deepest archive-inside-archive we follow, such as .img.xz.7z.001 (two levels). */
 const MAX_NESTING = 2
 const SECTOR = 512

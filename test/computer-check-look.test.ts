@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -40,8 +40,9 @@ vi.mock('../src/core/os-image', async (importOriginal) => {
   return { ...real, defaultSevenZipPath: () => hooks.sevenZip ?? real.defaultSevenZipPath() }
 })
 
-import { checkThisComputer, lookFolder, lookPower, lookUnpacker, lookUsedGames } from '../src/main/computer-check'
 import { ESTIMATE_SYSTEM_BYTES, needFor } from '../src/core/computer-check'
+import { checkThisComputer, lookFolder, lookPower, lookUnpacker, lookUsedGames } from '../src/main/computer-check'
+import { defaultSevenZipPath } from '../src/core/os-image'
 
 let root: string
 beforeAll(async () => {
@@ -157,57 +158,54 @@ describe('battery', () => {
 })
 
 describe('the unpacker', () => {
-  it('a 7za that is there and runnable starts', async () => {
-    const copy = join(root, 'good-7za')
-    await writeFile(copy, '#!/bin/sh\nexit 0\n')
-    await chmod(copy, 0o755)
-    hooks.sevenZip = copy
-    const u = await lookUnpacker()
-    hooks.sevenZip = null
-    expect(u.found).toBe(true)
-    expect(u.starts).toBe(true)
+  // A stand-in file. Its contents don't matter: the runner is a pretend program, so this works on every system.
+  const stand = async (name: string, executable: boolean) => {
+    const file = join(root, name)
+    await writeFile(file, 'stand-in')
+    await chmod(file, executable ? 0o755 : 0o644)
+    return file
+  }
+
+  it('starts when the runner says it started', async () => {
+    const u = await lookUnpacker({ path: await stand('ok-7za', true), run: async () => true })
+    expect(u).toEqual({ found: true, starts: true })
   })
 
-  it('a 7za that is there without the execute bit is fine: the app sets it up, and nothing is copied here', async () => {
-    const plain = join(root, 'plain-7za')
-    await writeFile(plain, 'not run')
-    await chmod(plain, 0o644)
-    hooks.sevenZip = plain
-    const u = await lookUnpacker()
-    hooks.sevenZip = null
+  it('does not start when the runner exits with an error', async () => {
+    const u = await lookUnpacker({ path: await stand('err-7za', true), run: async () => false })
+    expect(u).toEqual({ found: true, starts: false })
+  })
+
+  it('is "couldn\'t tell" when the runner never answers', async () => {
+    const u = await lookUnpacker({ path: await stand('slow-7za', true), run: async () => null })
+    expect(u).toEqual({ found: true, starts: null })
+  })
+
+  it('a missing unpacker is reported as missing and is not run', async () => {
+    let ran = false
+    const u = await lookUnpacker({ path: join(root, 'no-such-7za'), run: async () => ((ran = true), true) })
+    expect(u.found).toBe(false)
+    expect(ran).toBe(false)
+  })
+
+  it.skipIf(process.platform === 'win32')('a program without the execute bit is set up by the app, so it is fine, and nothing is copied', async () => {
+    const plain = await stand('plain-7za', false)
+    let ran = false
+    const u = await lookUnpacker({ path: plain, run: async () => ((ran = true), true) })
     expect(u.found).toBe(true)
     expect(u.setup).toBe(true)
+    expect(ran).toBe(false)
   })
 
-  it('a missing unpacker is reported as missing', async () => {
-    hooks.sevenZip = join(root, 'no-such-7za')
-    const u = await lookUnpacker()
-    hooks.sevenZip = null
-    expect(u.found).toBe(false)
-    expect(u.starts).toBeNull()
-  })
-
-  it('an unpacker that exits with an error does not start', async () => {
-    const bad = join(root, 'bad-7za')
-    await writeFile(bad, '#!/bin/sh\nexit 1\n')
-    await chmod(bad, 0o755)
-    hooks.sevenZip = bad
-    const u = await lookUnpacker()
-    hooks.sevenZip = null
+  it('the real bundled 7za starts, on every system (a copy is made in the test folder when the bit is missing)', async () => {
+    const real = defaultSevenZipPath()
+    const testCopy = join(root, 'real-7za')
+    await copyFile(real, testCopy)
+    await chmod(testCopy, 0o755)
+    const u = await lookUnpacker({ path: testCopy })
     expect(u.found).toBe(true)
-    expect(u.starts).toBe(false)
-  })
-
-  it('an unpacker that never answers is "couldn\'t tell", not "does not start"', async () => {
-    const slow = join(root, 'slow-7za')
-    await writeFile(slow, '#!/bin/sh\nsleep 30\n')
-    await chmod(slow, 0o755)
-    hooks.sevenZip = slow
-    const u = await lookUnpacker()
-    hooks.sevenZip = null
-    expect(u.found).toBe(true)
-    expect(u.starts).toBeNull()
-  }, 20_000)
+    expect(u.starts).toBe(true)
+  }, 60_000)
 })
 
 describe('used space on the old card', () => {

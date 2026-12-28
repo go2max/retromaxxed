@@ -104,8 +104,22 @@ export function lookPower(): 'battery' | 'mains' | null {
  * The unpacker: is the bundled 7za there, and does it start? `7za i` only lists the formats it knows, so it changes
  * nothing. A run that doesn't answer in time is "couldn't tell", not "doesn't start".
  */
-export async function lookUnpacker(): Promise<Facts['unpacker']> {
-  const path = defaultSevenZipPath()
+/** Runs the unpacker once, `i` only. True: it started. False: it exited with an error. Null: it didn't answer in time. */
+export type UnpackerRunner = (path: string) => Promise<boolean | null>
+
+export function runUnpacker(path: string): Promise<boolean | null> {
+  return new Promise<boolean | null>((resolveRun) => {
+    execFile(path, ['i'], { timeout: LOOK_LIMIT_MS, windowsHide: true, maxBuffer: 1024 * 1024 }, (error) => {
+      if (!error) resolveRun(true)
+      else resolveRun(error.killed ? null : false)
+    })
+  })
+}
+
+/** Tests pass their own path and runner. The app uses the bundled 7za and the real runner. */
+export async function lookUnpacker(options: { path?: string; run?: UnpackerRunner } = {}): Promise<Facts['unpacker']> {
+  const path = options.path ?? defaultSevenZipPath()
+  const run = options.run ?? runUnpacker
   const found = await withLimit<boolean | null>(
     () => access(path, fsConstants.F_OK).then(() => true, (e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? false : null)),
     null
@@ -118,17 +132,7 @@ export async function lookUnpacker(): Promise<Facts['unpacker']> {
     null
   )
   if (runnable !== true) return { found: true, starts: null, setup: true }
-  const starts = await withLimit<boolean | null>(
-    () =>
-      new Promise<boolean | null>((resolveRun) => {
-        execFile(path, ['i'], { timeout: LOOK_LIMIT_MS, windowsHide: true, maxBuffer: 1024 * 1024 }, (error) => {
-          if (!error) resolveRun(true)
-          else resolveRun(error.killed ? null : false)
-        })
-      }),
-    null,
-    LOOK_LIMIT_MS + 1000
-  )
+  const starts = await withLimit<boolean | null>(() => run(path), null, LOOK_LIMIT_MS + 1000)
   return { found: true, starts }
 }
 

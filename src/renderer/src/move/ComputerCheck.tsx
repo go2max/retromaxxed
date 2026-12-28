@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { CheckResult, DiskRow } from '../../../core/computer-check'
-import { formatFreeUp } from '../../../core/computer-check'
+import { formatFreeUp } from '../../../core/space-words'
 import { checkWord } from './text'
 import { move } from './useMove'
 
