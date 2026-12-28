@@ -7,3 +7,5 @@
 - Only repository admins can merge.
 
 GitHub enforces rules like this on public repositories, or on private ones with a paid plan.
+
+- [Work log](work-log/README.md): one note per merged change, and [troubleshooting](troubleshooting.md) by symptom.

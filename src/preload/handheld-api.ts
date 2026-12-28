@@ -78,9 +78,9 @@ export const handheldApi = {
   installHelper: (id: string): Promise<HandheldOutcome | Busy | null> => ipcRenderer.invoke('handheld:install', id),
   /** Asks the helper to remove itself the next time it runs. */
   requestHelperRemoval: (id: string): Promise<HandheldOutcome | Busy | null> => ipcRenderer.invoke('handheld:remove-helper', id),
-  /** Saves the settings. `version` is the one from the last read. */
-  saveHandheld: (id: string, settings: HandheldSettings, version: string | null): Promise<HandheldOutcome | Busy | null> =>
-    ipcRenderer.invoke('handheld:save', id, settings, version),
+  /** Saves the settings. `version` is the one from the last read. `choices` are the emulator settings (id to value). */
+  saveHandheld: (id: string, settings: HandheldSettings, version: string | null, choices: Record<string, string>): Promise<HandheldOutcome | Busy | null> =>
+    ipcRenderer.invoke('handheld:save', id, settings, version, choices),
   /** Lets the person choose a picture. It is cropped and sized here, then copied onto the card. */
   pickPicture: (id: string): Promise<PictureOutcome | null> => ipcRenderer.invoke('handheld:pick-picture', id),
   /** Moves a background picture out of the helper's list. Nothing is deleted. */
