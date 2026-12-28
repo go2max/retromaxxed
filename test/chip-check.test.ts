@@ -1,6 +1,6 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { identifyChip, RK3326_NAME } from '../src/core/identify'
 import { readChipMemory } from '../src/main/move-state'
@@ -122,5 +122,47 @@ describe('the saved chip memory', () => {
     expect(readChipMemory({ ...good, readOn: 'yesterday' })).toBeNull()
     expect(readChipMemory({ ...good, evidence: 'text' })).toBeNull()
     expect(readChipMemory({ ...good, found: 4 })).toBeNull()
+  })
+})
+
+/** Every file under a folder with its bytes and modified time, so any write or new file shows. */
+async function snapshotTree(dir: string): Promise<Map<string, string>> {
+  const out = new Map<string, string>()
+  const walk = async (current: string) => {
+    for (const name of await readdir(current)) {
+      const full = join(current, name)
+      const info = await stat(full)
+      if (info.isDirectory()) {
+        out.set(relative(dir, full) + '/', 'dir')
+        await walk(full)
+      } else {
+        out.set(relative(dir, full), `${info.size}:${info.mtimeMs}:${(await readFile(full)).toString('hex')}`)
+      }
+    }
+  }
+  await walk(dir)
+  return out
+}
+
+describe('the chip check writes nothing to the card', () => {
+  it('reads a card with a device tree, boot settings and an unknown file, and leaves every byte and time the same', async () => {
+    const boot = await bootWith([
+      ['rk3326-r36s.dtb', RK3326],
+      ['boot.ini', Buffer.from('setenv x 1\n')],
+      ['notes.txt', Buffer.from('left by someone')]
+    ])
+    const before = await snapshotTree(join(folder, 'BOOT'))
+    const { dtbs } = await scanBoot(boot)
+    identifyChip(dtbs)
+    const after = await snapshotTree(join(folder, 'BOOT'))
+    expect(dtbs.length).toBe(1)
+    expect(after).toEqual(before)
+  })
+
+  it('a card with nothing readable is still left alone', async () => {
+    const boot = await bootWith([['rk3326-bad.dtb', Buffer.from('not a device tree')]])
+    const before = await snapshotTree(join(folder, 'BOOT'))
+    identifyChip((await scanBoot(boot)).dtbs)
+    expect(await snapshotTree(join(folder, 'BOOT'))).toEqual(before)
   })
 })

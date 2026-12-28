@@ -267,6 +267,7 @@ describe('stars, favourites, hidden and three choices', () => {
       version: listing.version
     })
     expect(bad).toMatchObject({ status: 'failed' })
+    expect(bad).toMatchObject({ reason: expect.stringContaining('Rating must be from 0 to 5') })
     expect(await read()).toBe(original)
     const outcome = await applyDetails(drive, {
       folder: 'snes',
