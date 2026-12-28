@@ -8016,7 +8016,7 @@ function finish(root, now, config) {
 			kind: result.outcome,
 			close,
 			label: result.outcome === "later" || result.outcome === "stopped",
-			file: join(OUT, key, "reply.md")
+			file: `${OUT}/${key}/reply.md`
 		});
 	}
 	ledger = {
