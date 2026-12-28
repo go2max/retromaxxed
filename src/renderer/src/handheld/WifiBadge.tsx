@@ -43,7 +43,7 @@ export function wifiLines(view: WifiView): { word: string; state: HandheldWifi |
   } else {
     lines.push(`Checked on ${dayText(view.day)}.`)
   }
-  if (view.state === 'none') lines.push('Wi-Fi settings are folded away on the handheld. A USB Wi-Fi adapter can still be plugged in later.')
+  if (view.state === 'none') lines.push('No Wi-Fi was found when the handheld started. A USB Wi-Fi adapter can be plugged in later.')
   if (view.state === 'unknown') lines.push('The handheld could not look at its wireless devices. This is not the same as no Wi-Fi.')
   if (view.model) lines.push(`Checked by: ${view.model}. It came from the last handheld that started with this card.`)
   return { word, state: view.state, lines }
