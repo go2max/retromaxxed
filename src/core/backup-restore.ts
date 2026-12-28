@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { lstat } from 'node:fs/promises'
 import { applySaves, saveRefusal, type SaveWrite } from './changes'
+import { shownPartitionName } from './card-kind'
 import { checkBackup, listBackups, readBackupFiles } from './backup'
 import { consoleName } from './consoles'
 import { groupOf, keyOf, readSaves, type SaveEntry, type SaveListing } from './save-list'
@@ -420,7 +421,8 @@ export async function applyBackupRestore(
       onProgress,
       signal
     )
-    parts.push({ label, saves, outcome })
+    const onCard = drive.partitions.find((p) => p.label === label)
+    parts.push({ label, shown: onCard ? shownPartitionName(onCard) : label, saves, outcome })
   }
   const goKeys = new Set(go.map((w) => w.key))
   const titles = stored.items.filter((i) => goKeys.has(i.key)).map((i) => i.title)

@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { applySaves, type SaveWrite } from './changes'
 import { consoleName } from './consoles'
+import { shownPartitionName } from './card-kind'
 import { readSaves, type SaveEntry, type SaveKind } from './save-list'
 import {
   fingerprintOf,
@@ -224,7 +225,10 @@ function planItemWrites(
 
 /** What one games partition's part of a put-back did. */
 export interface PartOutcome {
+  /** The stored label. Keys use it, so it is never changed for display. */
   label: string
+  /** The name to show a person (ROMS2 where the app uses EASYROMS inside). Text only. */
+  shown: string
   saves: number
   outcome: ApplyOutcome
 }
@@ -306,7 +310,8 @@ export async function applyRestore(
       onProgress,
       signal
     )
-    parts.push({ label, saves, outcome })
+    const part = drive.partitions.find((p) => p.label === label)
+    parts.push({ label, shown: part ? shownPartitionName(part) : label, saves, outcome })
   }
   const titles = stored.items.filter((i) => !badKeys.has(i.key)).map((i) => i.title)
   return { parts, failure: null, titles, skipped }

@@ -18,6 +18,8 @@ Everything is inside the games partition (`/roms`, or `/roms2` on a second card)
 | `rk3326-studio/helper.json` | start-up script, at each start | version, system, screen, theme, time |
 | `rk3326-studio/themes.conf` | app | which theme pictures can be swapped (`high` / `medium`) |
 | `rk3326-studio/backgrounds/` | app | the pictures the start-up script rotates through (PNG or JPEG, 2 MB max) |
+| `rk3326-studio/collections/<name>.list` | app | one list per collection: `format=1`, `name=`, optional `tag=`, then card paths (`snes/Game.sfc`). The start-up script writes the menu's `custom-<name>.cfg` from it (full `/roms` or `/roms2` paths) and turns it on in `es_settings.cfg`. Removing a list moves it to `.rk3326-studio/archive/collections/` |
+| `rk3326-studio/collections-notes.txt` | start-up script | what the last start did with the lists (left-out games, clashes, changed files); written only when it changes |
 | `rk3326-studio/tags.json` | app | game tags, 2 MB max: `{"format":1,"tags":[{"id","name","color"}],"games":[{"path","tags":[ids]}]}`. Paths are from the games partition with `/` (`snes/Game.sfc`). A newer `format` is ignored. The version before the last save is kept in `.rk3326-studio/` |
 | `rk3326-studio/state/` | boot stage | last picture, and temporary files |
 | `/var/lib/rk3326-studio/` (root, 0700) | handheld app, start-up script | the undo list (`changes.tsv`) and originals of system files; not on the card |
