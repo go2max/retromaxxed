@@ -6,7 +6,7 @@ import { applyGameFix } from '../core/game-fix'
 import { checkGamesWithStats } from '../core/game-check'
 import { cleanLastPlayed, planLastPlayed } from '../core/last-played'
 import { consoleInfo, consoleName } from '../core/consoles'
-import { addBackground, HELPER_FILE, installHelper, readHandheld, removeBackground, requestRemoval, saveSettings } from '../core/handheld'
+import { addBackground, HELPER_FILE, installHelper, isZoneName, readHandheld, removeBackground, requestRemoval, saveSettings } from '../core/handheld'
 import type { GameCheckReport, GameFix, HandheldSettings } from '../core/handheld-types'
 import { playReport, readPlays, suggestNext, writeBadges, writeSuggestions } from '../core/play'
 import { readLedger } from '../core/ledger'
@@ -37,7 +37,7 @@ export interface HandheldDeps {
 }
 
 const FIX_KINDS = new Set(['switch-emulator', 'fix-track-names', 'move-to-folder', 'set-aside'])
-const SETTING_KEYS = ['startupVolume', 'backgrounds', 'screensaver', 'recordGames'] as const
+const SETTING_KEYS = ['startupVolume', 'timeZone', 'backgrounds', 'screensaver', 'recordGames'] as const
 const PICTURE_ID = /^bg-[0-9a-f]{12}-[A-Za-z0-9_-]{0,40}\.(png|jpg)$/
 const MAX_PICTURE_BYTES = 2 * 1024 * 1024
 const MAX_SOURCE_BYTES = 25 * 1024 * 1024
@@ -109,7 +109,8 @@ function isSettings(value: unknown): value is HandheldSettings {
   if (typeof value !== 'object' || value === null) return false
   const s = value as Record<string, unknown>
   const volumeOk = s.startupVolume === null || (typeof s.startupVolume === 'number' && Number.isInteger(s.startupVolume) && s.startupVolume >= 0 && s.startupVolume <= 100)
-  return volumeOk && (s.backgrounds === 'off' || s.backgrounds === 'every-start' || s.backgrounds === 'every-day') && typeof s.screensaver === 'boolean' && typeof s.recordGames === 'boolean'
+  const zoneOk = s.timeZone === null || isZoneName(s.timeZone)
+  return volumeOk && zoneOk && (s.backgrounds === 'off' || s.backgrounds === 'every-start' || s.backgrounds === 'every-day') && typeof s.screensaver === 'boolean' && typeof s.recordGames === 'boolean'
 }
 
 /** The console a game id belongs to: the first path part that is a known console folder. */
@@ -337,26 +338,39 @@ export function registerHandheld(deps: HandheldDeps): void {
     })
   })
 
-  ipcMain.handle('handheld:save', (_event, id: unknown, settings: unknown, version: unknown) => {
+  ipcMain.handle('handheld:save', (_event, id: unknown, settings: unknown, version: unknown, choices: unknown) => {
     if (!isSettings(settings) || (version !== null && typeof version !== 'string')) throw new Error('Invalid settings')
+    if (typeof choices !== 'object' || choices === null || Array.isArray(choices)) throw new Error('Invalid settings')
+    const chosen = choices as Record<string, string>
     return locked(deps, async () => {
       const drive = await deps.findDrive(id)
       if (!drive) return null
       const before = await readHandheld(drive)
-      const outcome = await saveSettings(drive, settings, version)
+      const outcome = await saveSettings(drive, settings, version, chosen)
       if (outcome.status === 'done') {
         const changed = SETTING_KEYS.filter((key) => JSON.stringify(before.settings[key]) !== JSON.stringify(settings[key]))
+        const choiceIds = [...new Set([...Object.keys(before.choices), ...Object.keys(chosen)])].filter(
+          (id) => before.choices[id] !== chosen[id]
+        )
+        const all = [...changed, ...choiceIds.map((id) => `set.${id}`)]
         await recordEntry(
           drive,
           deps.vaultFor(drive),
           'settings',
-          changed.length === 0 ? 'Saved handheld settings' : `Changed handheld settings: ${changed.join(', ')}`,
+          all.length === 0 ? 'Saved handheld settings' : `Changed handheld settings: ${all.join(', ')}`,
           'done',
-          changed.map((key) => ({
-            name: `${cardName('rk3326-studio/settings.conf')}: ${key}`,
-            from: String(before.settings[key]),
-            to: String(settings[key])
-          }))
+          [
+            ...changed.map((key) => ({
+              name: `${cardName('rk3326-studio/settings.conf')}: ${key}`,
+              from: String(before.settings[key]),
+              to: String(settings[key])
+            })),
+            ...choiceIds.map((id) => ({
+              name: `${cardName('rk3326-studio/settings.conf')}: set.${id}`,
+              from: before.choices[id] ?? 'left as it is',
+              to: chosen[id] ?? 'left as it is'
+            }))
+          ]
         )
       } else if (outcome.status === 'failed') {
         await recordEntry(drive, deps.vaultFor(drive), 'settings', 'Saving handheld settings failed', 'failed', [{ name: cardName('rk3326-studio/settings.conf') }])

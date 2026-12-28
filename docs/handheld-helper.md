@@ -129,14 +129,15 @@ To add a screen, for example search:
 - **before** (before EmulationStation): takes the clear request if there is one; reads settings (missing, broken or over 4 KB means do nothing); switches
   dArkOSen's volume service off when needed; applies the theme picture for the rotation (`every-start`, or
   `every-day` which keeps a picture for one day and falls back to every start when the clock is before 2024); sets
-  the slideshow screensaver when asked; sets RetroArch log keys when recording is on; writes `helper.json`.
+  the slideshow screensaver when asked; sets `/etc/localtime` to the time zone asked for (see the work log for issue 33);
+  sets RetroArch log keys when recording is on; writes `helper.json`.
   Turning a setting off, or changing theme, puts the originals back at the next start. The last step, when asked for,
   is the last-played clear (below), with a 15 s limit of its own.
 - **after** (after EmulationStation): sets the start-up volume, after a 2 s wait like dArkOSen's. Softvol and dmixer
   as in `current_volume`; nothing for Bluetooth.
 - **undo**: used by removal. Replays the journal backwards. Only the kinds and paths the app itself may change are
-  accepted (the boot script, its units, the two hooks, the two tools, `es_settings.cfg`, the two `retroarch.cfg`, and
-  pictures inside a `themes` folder). Anything else, a `..` or a link, is left in the journal and reported.
+  accepted (the boot script, its units, the two hooks, the two tools, `es_settings.cfg`, the two `retroarch.cfg`,
+  `/etc/localtime` for the time zone, and pictures inside a `themes` folder). Anything else, a `..` or a link, is left in the journal and reported.
 
 ## Removal
 

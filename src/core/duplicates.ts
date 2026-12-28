@@ -136,6 +136,8 @@ export function findDuplicates(games: Game[], preferredRegion?: string): Duplica
   for (const game of games) {
     const info = consoleInfo(game.consoleFolder)
     if (info?.arcade || game.consoleFolder.toLowerCase() === 'ports') continue
+    // Hacks sit in their own folder and are never copies of the original, whatever their name says.
+    if (game.id.split('/').some((part) => part.toLowerCase() === 'hacks')) continue
     const parsed = parse(game.consoleFolder, game.fileName)
     if (parsed.titleKey === '') continue
     const found = traits(parsed.tags)

@@ -33,12 +33,32 @@ const CONTROL = /[\u0000-\u001f\u007f\ufffe\uffff\ud800-\udfff]/
 const MIN_YEAR = 1950
 const MAX_YEAR = 2100
 
-export type DetailField = 'title' | 'genre' | 'players' | 'year'
+export type DetailField = 'title' | 'genre' | 'players' | 'year' | 'rating' | 'favourite' | 'hidden'
 
-/** The tag each field lives in. Titles use <name>, years use <releasedate>, which holds a full date. */
-const TAG: Record<DetailField, string> = { title: 'name', genre: 'genre', players: 'players', year: 'releasedate' }
-const FIELDS: DetailField[] = ['title', 'genre', 'players', 'year']
-const FIELD_WORDS: Record<DetailField, string> = { title: 'title', genre: 'genre', players: 'players', year: 'year' }
+/**
+ * The tag each field lives in. Titles use <name>, years use <releasedate>, which holds a full date. Rating is stored
+ * from 0 to 1 and shown as stars from 0 to 5. Favourite and hidden are "true" or "false" in the list.
+ */
+const TAG: Record<DetailField, string> = {
+  title: 'name',
+  genre: 'genre',
+  players: 'players',
+  year: 'releasedate',
+  rating: 'rating',
+  favourite: 'favorite',
+  hidden: 'hidden'
+}
+const FIELDS: DetailField[] = ['title', 'genre', 'players', 'year', 'rating', 'favourite', 'hidden']
+const FIELD_WORDS: Record<DetailField, string> = {
+  title: 'title',
+  genre: 'genre',
+  players: 'players',
+  year: 'year',
+  rating: 'rating',
+  favourite: 'favourite',
+  hidden: 'hidden'
+}
+const MAX_STARS = 5
 
 export interface ConsoleChoice {
   folder: string
@@ -54,6 +74,10 @@ export interface GameRow {
   genre: string
   players: string
   year: string
+  /** Stars from 0 to 5, with at most one decimal. Empty when the list has no rating. */
+  rating: string
+  favourite: string
+  hidden: string
 }
 
 export interface GameListing {
@@ -62,11 +86,20 @@ export interface GameListing {
   games: GameRow[]
 }
 
-/** Choices from the window. A missing or empty value means "leave as it is". */
+/** What to do with a text detail. Each game keeps its value when the detail is left out of the request. */
+export type TextChange = { mode: 'set'; value: string } | { mode: 'clear' }
+/** What to do with a yes or no detail. */
+export type FlagChange = 'set' | 'clear'
+
+/** Choices from the window. A missing choice means "leave as it is" for every game. */
 export interface DetailChanges {
-  genre?: string
-  players?: string
-  year?: string
+  genre?: TextChange
+  players?: TextChange
+  year?: TextChange
+  /** Stars from 0 to 5. "clear" removes the rating. */
+  rating?: TextChange
+  favourite?: FlagChange
+  hidden?: FlagChange
   tidy?: boolean
 }
 
@@ -89,6 +122,9 @@ export interface PreviewRow {
   genre: Pair
   players: Pair
   year: Pair
+  rating: Pair
+  favourite: Pair
+  hidden: Pair
   changed: boolean
 }
 
@@ -142,33 +178,66 @@ export function parseRequest(raw: unknown): RequestResult {
 }
 
 function parseChanges(raw: unknown): { ok: true; value: DetailChanges } | { ok: false; reason: string } {
-  if (!isObject(raw)) return refuse('Fill in at least one detail to change.')
+  if (!isObject(raw)) return refuse('Choose at least one change.')
   const out: DetailChanges = {}
-  const genre = optionalText(raw.genre)
-  if (genre === false) return refuse(`Genre must be plain text of up to ${MAX_GENRE} characters.`)
-  if (genre) out.genre = genre
-  const players = optionalText(raw.players)
-  if (players === false || (players && !/^\d{1,2}$/.test(players))) {
-    return refuse('Players must be a whole number from 1 to 99.')
-  }
-  if (players) {
-    const n = Number(players)
-    if (n < 1) return refuse('Players must be a whole number from 1 to 99.')
-    out.players = String(n)
-  }
-  const year = optionalText(raw.year)
-  if (year === false || (year && !/^\d{4}$/.test(year))) {
-    return refuse(`Year must be four digits, from ${MIN_YEAR} to ${MAX_YEAR}.`)
-  }
-  if (year) {
-    const n = Number(year)
-    if (n < MIN_YEAR || n > MAX_YEAR) return refuse(`Year must be four digits, from ${MIN_YEAR} to ${MAX_YEAR}.`)
-    out.year = String(n)
-  }
+  const genre = parseText(raw.genre, 'genre')
+  if (!genre.ok) return genre
+  if (genre.value) out.genre = genre.value
+  const players = parseText(raw.players, 'players')
+  if (!players.ok) return players
+  if (players.value) out.players = players.value
+  const year = parseText(raw.year, 'year')
+  if (!year.ok) return year
+  if (year.value) out.year = year.value
+  const rating = parseText(raw.rating, 'rating')
+  if (!rating.ok) return rating
+  if (rating.value) out.rating = rating.value
+  const favourite = parseFlag(raw.favourite, 'favourite')
+  if (!favourite.ok) return favourite
+  if (favourite.value) out.favourite = favourite.value
+  const hidden = parseFlag(raw.hidden, 'hidden')
+  if (!hidden.ok) return hidden
+  if (hidden.value) out.hidden = hidden.value
   if (raw.tidy !== undefined && typeof raw.tidy !== 'boolean') return refuse('Tidy titles must be yes or no.')
   if (raw.tidy === true) out.tidy = true
-  if (!out.genre && !out.players && !out.year && !out.tidy) return refuse('Fill in at least one detail to change.')
+  if (!out.genre && !out.players && !out.year && !out.rating && !out.favourite && !out.hidden && !out.tidy) {
+    return refuse('Choose at least one change.')
+  }
   return { ok: true, value: out }
+}
+
+type Parsed<T> = { ok: true; value: T | undefined } | { ok: false; reason: string }
+
+/** A text choice: absent means leave as it is, {mode:'clear'} empties it, {mode:'set', value} sets it. */
+function parseText(raw: unknown, field: 'genre' | 'players' | 'year' | 'rating'): Parsed<TextChange> {
+  if (raw === undefined || raw === null) return { ok: true, value: undefined }
+  if (!isObject(raw)) return refuse(`Choose what to do with ${FIELD_WORDS[field]}.`)
+  if (raw.mode === 'clear') return { ok: true, value: { mode: 'clear' } }
+  if (raw.mode !== 'set') return refuse(`Choose what to do with ${FIELD_WORDS[field]}.`)
+  const text = optionalText(raw.value)
+  if (text === false || text === '') return refuse(`Type a ${FIELD_WORDS[field]}, or choose clear.`)
+  if (field === 'genre') return { ok: true, value: { mode: 'set', value: text } }
+  if (field === 'players') {
+    if (!/^\d{1,2}$/.test(text) || Number(text) < 1) return refuse('Players must be a whole number from 1 to 99.')
+    return { ok: true, value: { mode: 'set', value: String(Number(text)) } }
+  }
+  if (field === 'year') {
+    if (!/^\d{4}$/.test(text)) return refuse(`Year must be four digits, from ${MIN_YEAR} to ${MAX_YEAR}.`)
+    const n = Number(text)
+    if (n < MIN_YEAR || n > MAX_YEAR) return refuse(`Year must be four digits, from ${MIN_YEAR} to ${MAX_YEAR}.`)
+    return { ok: true, value: { mode: 'set', value: String(n) } }
+  }
+  if (!/^\d{1,2}(\.\d{1,2})?$/.test(text) || Number(text) > MAX_STARS) {
+    return refuse(`Rating must be from 0 to ${MAX_STARS} stars, such as 3.5. Values outside that are not saved.`)
+  }
+  return { ok: true, value: { mode: 'set', value: String(Number(text)) } }
+}
+
+/** A yes or no choice: absent means leave as it is. */
+function parseFlag(raw: unknown, field: 'favourite' | 'hidden'): Parsed<FlagChange> {
+  if (raw === undefined || raw === null) return { ok: true, value: undefined }
+  if (raw === 'set' || raw === 'clear') return { ok: true, value: raw }
+  return refuse(`Choose yes, no or leave ${FIELD_WORDS[field]} as it is.`)
 }
 
 /** Trimmed text, '' when left empty, or false when it is not acceptable plain text. */
@@ -212,7 +281,7 @@ function shownTitle(entry: Entry): string {
 
 // ---- Reading the list ----
 
-interface Child {
+export interface Child {
   name: string
   start: number
   end: number
@@ -222,11 +291,13 @@ interface Child {
   value: string
 }
 
-interface Entry {
+export interface Entry {
   path: string
   /** Which entry with this path this is, counting from 0. */
   occurrence: number
   children: Child[]
+  /** Where the closing </game> starts. */
+  closeStart: number
 }
 
 interface ParsedList {
@@ -264,7 +335,7 @@ export function readList(text: string): ParsedList | null {
     if (path) {
       const occurrence = counts.get(path) ?? 0
       counts.set(path, occurrence + 1)
-      entries.push({ path, occurrence, children })
+      entries.push({ path, occurrence, children, closeStart })
     }
     pos = closeEnd + 1
   }
@@ -365,27 +436,56 @@ function characterOf(code: number): string | null {
   return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : null
 }
 
-function escapeValue(value: string): string {
+export function escapeValue(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
-function normalisePath(value: string): string {
+export function normalisePath(value: string): string {
   let p = value.trim().replace(/\\/g, '/')
   while (p.startsWith('./')) p = p.slice(2)
   return p
 }
 
 /** A stable id for an entry: its path and which copy it is. Changes only if the list changes. */
-function idOf(entry: Entry): string {
-  return createHash('sha256').update(`${entry.path}\u0000${entry.occurrence}`).digest('hex').slice(0, 16)
+function idOf(folder: string, entry: Entry): string {
+  return createHash('sha256').update(`${folder}\u0000${entry.path}\u0000${entry.occurrence}`).digest('hex').slice(0, 16)
 }
 
 // ---- Current values ----
 
+/** The value a person sees for a field. Yes or no for flags, stars for rating, the year alone for a date. */
 function valueOf(entry: Entry, field: DetailField): string {
   if (field === 'title') return shownTitle(entry)
-  if (field === 'year') return yearOf(firstChild(entry, TAG.year)?.value ?? '') ?? ''
-  return firstChild(entry, TAG[field])?.value ?? ''
+  const raw = firstChild(entry, TAG[field])?.value ?? ''
+  if (field === 'year') return yearOf(raw) ?? ''
+  if (field === 'rating') return starsOf(raw)
+  if (field === 'favourite' || field === 'hidden') return yesOrNo(raw)
+  return raw
+}
+
+/** Stars from a rating stored from 0 to 1: 0.7 shows as 3.5. Empty when the list has no number there. */
+function starsOf(raw: string): string {
+  const text = raw.trim()
+  if (!/^\d+(\.\d+)?$/.test(text)) return ''
+  return String(Math.round(Number(text) * MAX_STARS * 10) / 10)
+}
+
+/** The rating to store for stars, from 0 to 1 with two decimals. Empty clears it. */
+function ratingFileValue(stars: string): string {
+  return stars === '' ? '' : String(Math.round((Number(stars) / MAX_STARS) * 100) / 100)
+}
+
+function yesOrNo(raw: string): string {
+  const text = raw.trim().toLowerCase()
+  return text === 'true' || text === '1' ? 'yes' : 'no'
+}
+
+/** The text to write in the list for a shown value. Years keep their month and day, when the list had them. */
+function fileValueFor(field: DetailField, shown: string, current: string): string {
+  if (field === 'year') return shown === '' ? '' : dateWithYear(current, shown)
+  if (field === 'rating') return ratingFileValue(shown)
+  if (field === 'favourite' || field === 'hidden') return shown === 'yes' ? 'true' : 'false'
+  return shown
 }
 
 /** The year of a list date such as 19950312T000000, or a bare year. Null when the text isn't one of those. */
@@ -402,7 +502,7 @@ function dateWithYear(current: string, year: string): string {
 
 // ---- Locating a console's list ----
 
-interface Located {
+export interface Located {
   dir: string
   listName: string
   listPath: string
@@ -410,7 +510,7 @@ interface Located {
 }
 
 /** The one games partition's console folder and its gamelist.xml, by name. Null when there isn't exactly one. */
-async function locate(drive: Drive, folder: string): Promise<Located | null> {
+export async function locate(drive: Drive, folder: string): Promise<Located | null> {
   if (!checkDrive(drive).ok) return null
   const partitions = gamesPartitions(drive)
   if (partitions.length !== 1) return null
@@ -433,7 +533,7 @@ async function childDirectory(root: string, folder: string): Promise<string | nu
   return hit ? hit.name : null
 }
 
-async function readListBytes(path: string): Promise<Buffer | null> {
+export async function readListBytes(path: string): Promise<Buffer | null> {
   try {
     const info = await stat(path)
     if (!info.isFile() || info.size > MAX_LIST_BYTES) return null
@@ -444,7 +544,7 @@ async function readListBytes(path: string): Promise<Buffer | null> {
 }
 
 /** The text as UTF-8, or null when the bytes aren't valid UTF-8 (so they could not be written back unchanged). */
-function strictText(bytes: Buffer): string | null {
+export function strictText(bytes: Buffer): string | null {
   try {
     return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
   } catch {
@@ -491,13 +591,62 @@ export async function listGames(drive: Drive, rawFolder: unknown): Promise<GameL
     version,
     damaged: false,
     games: parsed.entries.map((entry) => ({
-      id: idOf(entry),
+      id: idOf(folder, entry),
       title: valueOf(entry, 'title'),
       genre: valueOf(entry, 'genre'),
       players: valueOf(entry, 'players'),
-      year: valueOf(entry, 'year')
+      year: valueOf(entry, 'year'),
+      rating: valueOf(entry, 'rating'),
+      favourite: valueOf(entry, 'favourite'),
+      hidden: valueOf(entry, 'hidden')
     }))
   }
+}
+
+// ---- Read only: the details of every game in one console, for tag rules ----
+
+export interface ConsoleDetail {
+  genre: string
+  players: string
+  year: string
+}
+
+/**
+ * "ok": the list was read; `entries` maps each game's path inside the console folder to its details.
+ * "none": there is no gamelist.xml for this console, so its games have no details at all.
+ * "unreadable": the list is there but could not be read or understood. Its games are not known to lack anything.
+ */
+export type ConsoleDetails =
+  | { status: 'ok'; entries: Map<string, ConsoleDetail> }
+  | { status: 'none' }
+  | { status: 'unreadable' }
+
+export function knownConsoleFolders(): string[] {
+  return allConsoles().map((info) => info.folder)
+}
+
+/** Reads one console's gamelist.xml. Reads only. Never writes, and never follows a link. */
+export async function readConsoleDetails(drive: Drive, folder: string): Promise<ConsoleDetails> {
+  if (!checkDrive(drive).ok || gamesPartitions(drive).length !== 1) return { status: 'unreadable' }
+  if (!FOLDER_PATTERN.test(folder) || !consoleInfo(folder)) return { status: 'none' }
+  const located = await locate(drive, folder)
+  if (!located) return { status: 'none' }
+  const bytes = await readListBytes(located.listPath)
+  if (bytes === null) return { status: 'unreadable' }
+  const text = strictText(bytes)
+  const parsed = text === null ? null : readList(text)
+  if (!parsed) return { status: 'unreadable' }
+  const entries = new Map<string, ConsoleDetail>()
+  for (const entry of parsed.entries) {
+    const rel = entry.path.replace(/^\.\//, '')
+    if (entries.has(rel)) continue
+    entries.set(rel, {
+      genre: valueOf(entry, 'genre').trim(),
+      players: valueOf(entry, 'players').trim(),
+      year: valueOf(entry, 'year').trim()
+    })
+  }
+  return { status: 'ok', entries }
 }
 
 // ---- Public: preview and apply ----
@@ -542,6 +691,11 @@ export async function applyDetails(drive: Drive, raw: unknown): Promise<DetailsO
   return { status: 'failed', reason: 'The card could not be changed. Nothing was written.' }
 }
 
+/** The shown text after a text choice: set puts the new text in, clear empties it. */
+function textAfter(change: TextChange): string {
+  return change.mode === 'clear' ? '' : change.value
+}
+
 function changeTitle(request: DetailRequest, preview: Preview): string {
   const fields = FIELDS.filter((f) => fieldRequested(request.changes, f)).map((f) => FIELD_WORDS[f]).join(', ')
   const games = `${preview.games} ${preview.games === 1 ? 'game' : 'games'}`
@@ -571,7 +725,7 @@ async function plan(drive: Drive, request: DetailRequest): Promise<Planned> {
   const parsed = text === null ? null : readList(text)
   if (text === null || parsed === null) return stop({ status: 'damaged' })
 
-  const byId = new Map(parsed.entries.map((entry) => [idOf(entry), entry] as const))
+  const byId = new Map(parsed.entries.map((entry) => [idOf(request.folder, entry), entry] as const))
   const selected: Entry[] = []
   for (const id of request.ids) {
     const entry = byId.get(id)
@@ -590,14 +744,18 @@ async function plan(drive: Drive, request: DetailRequest): Promise<Planned> {
   for (const entry of selected) {
     const before = Object.fromEntries(FIELDS.map((f) => [f, valueOf(entry, f)])) as Record<DetailField, string>
     const after: Record<DetailField, string> = { ...before }
-    if (request.changes.genre !== undefined) after.genre = request.changes.genre
-    if (request.changes.players !== undefined) after.players = request.changes.players
-    if (request.changes.year !== undefined) after.year = request.changes.year
-    if (request.changes.tidy) after.title = tidyTitle(before.title)
+    const c = request.changes
+    if (c.genre) after.genre = textAfter(c.genre)
+    if (c.players) after.players = textAfter(c.players)
+    if (c.year) after.year = textAfter(c.year)
+    if (c.rating) after.rating = textAfter(c.rating)
+    if (c.favourite) after.favourite = c.favourite === 'set' ? 'yes' : 'no'
+    if (c.hidden) after.hidden = c.hidden === 'set' ? 'yes' : 'no'
+    if (c.tidy) after.title = tidyTitle(before.title)
 
     const fields = FIELDS.filter((f) => after[f] !== before[f])
     const pairs = Object.fromEntries(FIELDS.map((f) => [f, { before: before[f], after: after[f] }])) as Record<DetailField, Pair>
-    rows.push({ id: idOf(entry), title: pairs.title, genre: pairs.genre, players: pairs.players, year: pairs.year, changed: fields.length > 0 })
+    rows.push({ id: idOf(request.folder, entry), ...pairs, changed: fields.length > 0 })
     expected.set(entry, after)
     if (fields.length === 0) continue
     fieldCount += fields.length
@@ -608,10 +766,13 @@ async function plan(drive: Drive, request: DetailRequest): Promise<Planned> {
     const inserts: string[] = []
     for (const field of fields) {
       const tag = TAG[field]
-      const value = field === 'year' ? dateWithYear(firstChild(entry, tag)?.value ?? '', after.year) : after[field]
-      if (field === 'year' && !/T\d{6}$/.test(firstChild(entry, tag)?.value ?? '')) notes.add('A year is stored as 1 January, because the list keeps a full date.')
+      const current = firstChild(entry, tag)?.value ?? ''
+      if (field === 'year' && after.year !== '' && !/T\d{6}$/.test(current)) {
+        notes.add('A year is stored as 1 January, because the list keeps a full date.')
+      }
+      const value = field === 'title' ? after.title : fileValueFor(field, after[field], current)
       const escaped = escapeValue(value)
-      const existing = entry.children.filter((c) => c.name === tag)
+      const existing = entry.children.filter((child) => child.name === tag)
       if (existing.length === 0) {
         inserts.push(`${eol}${indent}<${tag}>${escaped}</${tag}>`)
         continue

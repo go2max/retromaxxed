@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { CardLayout, CardReport, Partition, ScreenResult } from '../../core/types'
+import type { CardLayout, CardReport, DtbFile, DtbProblem, Partition, ScreenResult } from '../../core/types'
 import { BackupTab } from './Backup'
 import { GamesTab } from './Games'
 import { HistoryTab } from './History'
@@ -12,8 +12,12 @@ import { useRepairs } from './handheld/useRepairs'
 import { LogsTab } from './Logs'
 import { MoveEntry } from './move/MoveEntry'
 import { formatSize } from './format'
+import { systemNameLine } from '../../core/system-name'
+import { hasUnreadablePart, UNREADABLE_NOTE } from './card-notes'
 import { Tabs, type TabId } from './Tabs'
 import { ToolsTab } from './tools'
+import { SavesTab } from './Saves'
+import { useSaves } from './useSaves'
 import { useBackup } from './useBackup'
 import { useCardActions } from './useCardActions'
 import { useChanges } from './useChanges'
@@ -110,7 +114,10 @@ function Storage({ partitions }: { partitions: Partition[] }) {
     <section className="section">
       <h3>Storage</h3>
       {partitions.length === 0 ? (
-        <p className="muted">No partitions found.</p>
+        <>
+          <p className="muted">This computer can't open any part of this card.</p>
+          <p className="muted">{UNREADABLE_NOTE}</p>
+        </>
       ) : (
         <>
           <div className="storage" aria-hidden="true">
@@ -133,6 +140,7 @@ function Storage({ partitions }: { partitions: Partition[] }) {
               </li>
             ))}
           </ul>
+          {hasUnreadablePart(partitions) && <p className="muted">{UNREADABLE_NOTE}</p>}
         </>
       )}
     </section>
@@ -141,17 +149,21 @@ function Storage({ partitions }: { partitions: Partition[] }) {
 
 function Handheld({ report }: { report: CardReport }) {
   const { screen, system } = report
+  // The exact system, only when something on the card points to one. Otherwise the family is all that's shown.
+  const found = report.systemName
+  const named = found && ['certain', 'most-likely', 'cant-tell'].includes(found.status) ? found : null
   return (
     <section className="section">
       <h3>Handheld</h3>
       <ul className="rows">
         <Row label="Screen" value={screenValue(screen)} />
         <Row label="Used in" value={modelsValue(screen.models)} />
-        <Row label="System" value={SYSTEMS[system.family]} />
+        <Row label="System" value={named ? systemNameLine(named) : SYSTEMS[system.family]} />
         <Row label="This card holds" value={HOLDS[report.layout]} />
       </ul>
       {screen.models.length > 0 && <p className="muted">This narrows it down, but doesn't prove which handheld you have.</p>}
       {system.evidence.length > 0 && <p className="muted">{system.evidence.join(' ')}</p>}
+      {named && <p className="muted">{named.evidence.join(' ')}</p>}
       {screen.status === 'unknown' && !report.isSample && (
         <p>
           <ReportDeviceButton />
@@ -171,47 +183,232 @@ function Overview({ report, onMove }: { report: CardReport; onMove?: () => void 
   )
 }
 
-function HardwareFiles({ report }: { report: CardReport }) {
+const PROBLEM_TEXT: Record<DtbProblem, string> = {
+  unreadable: "Couldn't be read",
+  'too-large': 'Too large to be a hardware file. Not read',
+  empty: 'Empty. Not a hardware file',
+  'not-a-device-tree': 'Not a hardware file. Damaged or renamed',
+  'cut-off': 'Cut off. Shorter than its header says'
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [note, setNote] = useState<string | null>(null)
   return (
     <>
+      <button
+        type="button"
+        className="link small"
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(text)
+            setNote('Copied.')
+          } catch {
+            setNote("Couldn't copy. Select the text instead.")
+          }
+        }}
+      >
+        Copy
+      </button>
+      {note && (
+        <span className="muted small" role="status">
+          {' '}
+          {note}
+        </span>
+      )}
+    </>
+  )
+}
+
+/** One device a file's hash is listed for, as the list gives it. */
+interface DeviceMatch {
+  board: string
+  screen: string
+  system: string
+  file: string
+  source: string
+  confirmedBy: string
+}
+/** One line of the signature check, from the Hardware tool's screenFiles action, by file name. */
+interface ScreenFileLine {
+  name: string
+  status: 'known' | 'unknown' | 'unreadable'
+  matches?: DeviceMatch[]
+}
+/** The signature check for the whole card, or why it could not be made. */
+type ListCheck = { ok: true; byName: Record<string, ScreenFileLine> } | { ok: false; reason: string }
+
+const LIST_TEXT: Record<string, string> = {
+  database: "The list of known files couldn't be read. No file was compared with it, so none is shown as known or unknown.",
+  'card-unreadable': "The start-up partition couldn't be read, so the files couldn't be checked against the list.",
+  'card-gone': 'The card was taken out. Put it back in and check again.',
+  busy: 'Something else is using the card. Wait for it to finish, then check again.'
+}
+
+/** One line per file. Everything longer sits in Details, closed. */
+function DtbRow({ file: d, line }: { file: DtbFile; line: ScreenFileLine | undefined }) {
+  const matches = line?.status === 'known' ? line.matches ?? [] : []
+  return (
+    <li className="file hw-file">
+      <div className="hw-line">
+        <span className="row-name">{d.name}</span>
+        <span className="muted small">
+          {formatSize(d.size)}
+          {d.modified ? ` · changed ${d.modified}` : ''}
+        </span>
+        {d.active && <span className="muted small">In use</span>}
+        {d.problem && <span className="warn-text small">{PROBLEM_TEXT[d.problem]}</span>}
+        {d.problem === null && line?.status === 'known' && (
+          <span className="small hw-match">
+            Known: {matches.map((m) => m.board).join(', ')}
+          </span>
+        )}
+        {d.problem === null && line?.status === 'unknown' && <span className="muted small">Not in the list</span>}
+      </div>
+      {d.problem === null && (
+        <details>
+          <summary>Details</summary>
+          <dl>
+            <dt>Describes</dt>
+            <dd>{d.model ?? 'Not stated'}</dd>
+            <dt>Made for</dt>
+            <dd>{d.compatible.join(', ') || 'Not stated'}</dd>
+            <dt>SHA-256 of the whole file</dt>
+            <dd>
+              <code className="hw-hash">{d.sha256}</code> <CopyButton text={d.sha256} />
+            </dd>
+          </dl>
+          {matches.length > 0 && (
+            <div className="hw-matches">
+              <p className="muted small">Listed as the same file:</p>
+              {matches.map((m, i) => (
+                <dl key={i}>
+                  <dt>Device</dt>
+                  <dd>{m.board}</dd>
+                  <dt>Screen</dt>
+                  <dd>{m.screen}</dd>
+                  <dt>System</dt>
+                  <dd>{m.system}</dd>
+                  <dt>Name in the source</dt>
+                  <dd>{m.file}</dd>
+                  <dt>Source</dt>
+                  <dd>
+                    <code className="hw-hash">{m.source}</code>
+                  </dd>
+                  <dt>Checked by</dt>
+                  <dd>{m.confirmedBy}</dd>
+                </dl>
+              ))}
+            </div>
+          )}
+        </details>
+      )}
+    </li>
+  )
+}
+
+function HardwareFiles({ report }: { report: CardReport }) {
+  const [shown, setShown] = useState({ dtbs: report.dtbs, otherFiles: report.otherFiles })
+  const [checking, setChecking] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+  const [list, setList] = useState<ListCheck | null>(null)
+
+  // Compares the files with the community list in the main process. Only names and text come back.
+  const checkList = async (driveId: string): Promise<ListCheck> => {
+    try {
+      const result = await window.studio.runTool(driveId, 'hardware-compare', 'screenFiles')
+      if (!result.ok) return { ok: false, reason: result.reason }
+      const lines = (result.value as { lines: ScreenFileLine[] }).lines
+      return { ok: true, byName: Object.fromEntries(lines.map((l) => [l.name, l])) }
+    } catch {
+      return { ok: false, reason: 'failed' }
+    }
+  }
+
+  // A different card, or a new scan of this one, replaces what was shown.
+  useEffect(() => {
+    let alive = true
+    setShown({ dtbs: report.dtbs, otherFiles: report.otherFiles })
+    setNote(null)
+    setList(null)
+    void checkList(report.driveId).then((result) => {
+      if (alive) setList(result)
+    })
+    return () => {
+      alive = false
+    }
+  }, [report])
+
+  const checkAgain = async () => {
+    setChecking(true)
+    setNote(null)
+    try {
+      // The sample card isn't a real drive, so it is opened again instead.
+      const next = report.isSample ? await window.studio.openSample() : await window.studio.scanCard(report.driveId)
+      if (!next) setNote('That card is no longer connected. Plug it back in to check again.')
+      else {
+        setShown({ dtbs: next.dtbs, otherFiles: next.otherFiles })
+        setList(await checkList(next.driveId))
+        setNote('Checked again. Nothing on the card was changed.')
+      }
+    } catch {
+      setNote("That didn't work. Try again, and check the card is still in.")
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  return (
+    <div className="hw">
       <p className="muted">
         These .dtb files tell the system which screen and parts the handheld has. Keep a copy of them before you change anything.
       </p>
-      {report.dtbs.length === 0 && <p>None found.</p>}
-      {report.dtbs.length > 0 && (
-        <ul className="rows">
-          {report.dtbs.map((d) => (
-            <li key={d.name} className="file">
-              <div>
-                <span className="row-name">{d.name}</span>{' '}
-                {d.active && <span className="muted">In use</span>}
-                {!d.readable && <span className="warn-text">Couldn't be read</span>}
-                {d.sha256 && (
-                  <details>
-                    <summary>Details</summary>
-                    <dl>
-                      <dt>Describes</dt>
-                      <dd>{d.model ?? 'Not stated'}</dd>
-                      <dt>Made for</dt>
-                      <dd>{d.compatible.join(', ') || 'Not stated'}</dd>
-                      <dt>SHA-256</dt>
-                      <dd>
-                        <code>{d.sha256}</code>
-                      </dd>
-                    </dl>
-                  </details>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
+      <p className="hw-actions">
+        <button type="button" className="outline" disabled={checking} onClick={checkAgain}>
+          {checking ? 'Checking…' : 'Check again'}
+        </button>
+        {note && (
+          <span className="muted small" role="status">
+            {note}
+          </span>
+        )}
+      </p>
+      {list && !list.ok && <p className="warn-text small">{LIST_TEXT[list.reason] ?? "The files couldn't be checked against the list. Try again."}</p>}
+      {shown.dtbs.length === 0 ? (
+        <p>No DTB found.</p>
+      ) : (
+        <div className="hw-list" role="region" aria-label="Hardware files" tabIndex={0}>
+          <ul className="rows">
+            {shown.dtbs.map((d) => (
+              <DtbRow key={d.name} file={d} line={list?.ok ? list.byName[d.name] : undefined} />
+            ))}
+          </ul>
+        </div>
+      )}
+      {shown.otherFiles.length > 0 && (
+        <section className="hw-other" aria-label="Other files on the start-up partition">
+          <h3>Other files on BOOT</h3>
+          <p className="muted small">Listed so you can see them. They are not read.</p>
+          <div className="hw-list" role="region" aria-label="Other start-up files" tabIndex={0}>
+            <ul className="rows">
+              {shown.otherFiles.map((f) => (
+                <li key={f.path} className="file hw-line">
+                  <span className="row-name">{f.path}</span>
+                  <span className="muted small">
+                    {formatSize(f.size)}
+                    {f.modified ? ` · changed ${f.modified}` : ''}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
       )}
       {!report.isSample && (
         <p>
           <ReportDeviceButton />
         </p>
       )}
-    </>
+    </div>
   )
 }
 
@@ -249,6 +446,14 @@ export function Report({ report, onEjected, onMove }: { report: CardReport; onEj
   // Setting games aside: the selection, the preview and the history are kept here for the same reason.
   const changes = useChanges(report.driveId, games.reload)
   const cardActions = useCardActions(report.driveId, onEjected)
+  // Saves: the view, copies and putting back are kept here, so switching tabs doesn't read the card again.
+  const saves = useSaves(report.driveId, changes.refreshHistory)
+  const keepOnNow = saves.keepOn === true
+  // Copies of saves are kept when a card's report opens, if the switch is on. This only reads the card.
+  useEffect(() => {
+    if (keepOnNow) void saves.keepNow()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [report.driveId, keepOnNow])
   // Logs: the choices, search and opened logs are kept here too, so switching tabs doesn't read the card again.
   const logs = useLogs(report.driveId)
   // Cheats: the open game and its unsaved codes are kept here, so switching tabs keeps them.
@@ -353,6 +558,7 @@ export function Report({ report, onEjected, onMove }: { report: CardReport; onEj
               onShowHistory={showHistory}
             />
           ),
+          saves: <SavesTab driveId={report.driveId} saves={saves} onOpenHistory={() => setTab('history')} />,
           backup: <BackupTab view={backup} busy={changes.applying || changes.undoing !== null} checks={checks} />,
           handheld: <HandheldTab view={handheld} />,
           play: <PlayTab view={play} onGoTo={() => setTab('handheld')} />,

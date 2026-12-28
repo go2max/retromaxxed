@@ -5,6 +5,7 @@ import appSource from '../../handheld/app.sh?raw'
 import bootSource from '../../handheld/payload/boot.sh?raw'
 import gameEndSource from '../../handheld/payload/game-end.sh?raw'
 import gameStartSource from '../../handheld/payload/game-start.sh?raw'
+import { EVERY_SETTING, isChoice, settingById } from './handheld-catalogue'
 import type {
   BackgroundPicture,
   HandheldOutcome,
@@ -42,10 +43,13 @@ const MAX_PICTURE_BYTES = 2 * 1024 * 1024
 const MAX_PICTURES = 500
 const PICTURE_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,139}\.(png|jpe?g)$/i
 const SHA256 = /^[0-9a-f]{64}$/
+/** Zone names only: letters, digits, _ + - and /, no "..", no leading or trailing "/". The handheld checks the rest. */
+const ZONE_NAME = /^[A-Za-z0-9_+][A-Za-z0-9_+/-]{0,79}$/
 const SETTINGS_NOTE = '# RK3326 Studio settings. Read at every start. Plain key=value lines; nothing here is run.'
 
 export const DEFAULT_SETTINGS: HandheldSettings = {
   startupVolume: null,
+  timeZone: null,
   backgrounds: 'off',
   screensaver: false,
   recordGames: false
@@ -93,12 +97,15 @@ export function buildApp(): string {
   const template = withVersion(lf(appSource))
   if (template.split(screensMarker).length !== 2) throw new Error('The app has no single screens marker.')
   if (template.split(marker).length !== 2) throw new Error('The app has no single payload marker.')
+  const tableMarker = '#@@HANDHELD_TABLE@@'
+  const bootText = withVersion(lf(bootSource))
+  if (bootText.split(tableMarker).length !== 2) throw new Error('The boot script has no single settings table marker.')
   const blocks = [
-    ['PAYLOAD_BOOT', bootSource],
+    ['PAYLOAD_BOOT', bootText.replace(tableMarker, () => handheldTable())],
     ['PAYLOAD_GAME_START', gameStartSource],
     ['PAYLOAD_GAME_END', gameEndSource]
   ].map(([name, body]) => {
-    const text = withVersion(lf(body!)).replace(/\n+$/, '')
+    const text = (name === 'PAYLOAD_BOOT' ? body! : withVersion(lf(body!))).replace(/\n+$/, '')
     const end = `RK3326_STUDIO_EOF_${name}`
     if (text.split('\n').includes(end)) throw new Error(`${name} contains its own end marker.`)
     return `${name}=$(cat <<'${end}'\n${text}\n${end}\n)`
@@ -107,6 +114,18 @@ export function buildApp(): string {
   return template
     .replace(screensMarker, () => withVersion(screensBlock()))
     .replace(marker, () => blocks.join('\n'))
+}
+
+/**
+ * The emulator settings as a fixed table for the boot script: one row per setting, fields joined by "|". Built from
+ * data/handheld-settings.json, so the script on the card has no file, key or value of its own.
+ */
+export function handheldTable(): string {
+  const rows = EVERY_SETTING.map((entry) =>
+    // An ini setting's style carries its section: "ini:Graphics". Section names have no "|" in them (the catalogue checks).
+    [entry.id, entry.file, entry.key, entry.style === 'ini' ? `ini:${entry.section}` : entry.style, entry.tag ?? '-', entry.values.map((choice) => choice.value).join(' ')].join('|')
+  )
+  return ['HANDHELD_TABLE=(', ...rows.map((row) => `  '${row}'`), ')'].join('\n')
 }
 
 /** The same as buildApp: kept under its earlier name for the code that already calls it. */
@@ -125,18 +144,56 @@ export interface ParsedSettings {
   removeRequested: boolean
 }
 
+/** What the full read adds: the emulator settings the card asks for, and lines this version does not know. */
+export interface ParsedFull extends ParsedSettings {
+  /** Only catalogue ids with a listed value. */
+  choices: Record<string, string>
+  /** Kept exactly as they are when the settings are saved. */
+  kept: string[]
+}
+
+const KNOWN_KEYS = new Set(['format', 'volume', 'timezone', 'backgrounds', 'screensaver', 'recordGames', 'remove'])
+
+/** A zone name as the card may hold it: the same shape the handheld accepts, and no "..". */
+export function isZoneName(value: unknown): value is string {
+  return typeof value === 'string' && ZONE_NAME.test(value) && !value.includes('..') && !value.includes('//') && !value.endsWith('/')
+}
+const CHOICE_LINE = /^set\.([a-z][a-z0-9_]{0,39})=(.*)$/
+
 /** Reads the settings the way the helper does: line by line, nothing run. Bad values keep the default. */
 export function parseSettings(text: string): ParsedSettings {
+  const { settings, removeRequested } = parseFull(text)
+  return { settings, removeRequested }
+}
+
+/** As parseSettings, and also the emulator settings and the lines this version does not know. */
+export function parseFull(text: string): ParsedFull {
   const settings: HandheldSettings = { ...DEFAULT_SETTINGS }
   let removeRequested = false
+  const choices: Record<string, string> = {}
+  const kept: string[] = []
   for (const raw of text.split('\n')) {
     const line = raw.replace(/\r$/, '')
+    if (line.trim() === '' || line.startsWith('#')) continue
+    const choice = CHOICE_LINE.exec(line)
+    if (choice) {
+      const entry = settingById(choice[1]!)
+      if (entry && isChoice(entry, choice[2])) choices[entry.id] = choice[2]
+      else kept.push(line)
+      continue
+    }
     const eq = line.indexOf('=')
-    if (eq <= 0) continue
+    if (eq <= 0) {
+      kept.push(line)
+      continue
+    }
     const key = line.slice(0, eq)
     const value = line.slice(eq + 1)
+    if (!KNOWN_KEYS.has(key)) kept.push(line)
     if (key === 'volume' && (value === '' || /^(\d|\d\d|100)$/.test(value))) {
       settings.startupVolume = value === '' ? null : Number(value)
+    } else if (key === 'timezone' && (value === '' || isZoneName(value))) {
+      settings.timeZone = value === '' ? null : value
     } else if (key === 'backgrounds' && (value === 'off' || value === 'every-start' || value === 'every-day')) {
       settings.backgrounds = value
     } else if (key === 'screensaver' && (value === '0' || value === '1')) {
@@ -147,21 +204,44 @@ export function parseSettings(text: string): ParsedSettings {
       removeRequested = true
     }
   }
-  return { settings, removeRequested }
+  return { settings, removeRequested, choices, kept }
 }
 
 /** The settings file for these values. A removal request is kept when `removeRequested` is set. */
-export function formatSettings(settings: HandheldSettings, removeRequested: boolean): string {
+export function formatSettings(
+  settings: HandheldSettings,
+  removeRequested: boolean,
+  choices: Record<string, string> = {},
+  kept: string[] = []
+): string {
   const lines = [
     SETTINGS_NOTE,
     'format=1',
     `volume=${settings.startupVolume === null ? '' : String(settings.startupVolume)}`,
+    `timezone=${settings.timeZone ?? ''}`,
     `backgrounds=${settings.backgrounds}`,
     `screensaver=${settings.screensaver ? 1 : 0}`,
     `recordGames=${settings.recordGames ? 1 : 0}`
   ]
   if (removeRequested) lines.push('remove=1')
+  for (const entry of EVERY_SETTING) {
+    const value = choices[entry.id]
+    if (value !== undefined && isChoice(entry, value)) lines.push(`set.${entry.id}=${value}`)
+  }
+  lines.push(...kept)
   return lines.join('\n') + '\n'
+}
+
+/** Checks choices from the window: only catalogue ids and their listed values. Returns null when any is not.  */
+function validChoices(value: unknown): Record<string, string> | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  const out: Record<string, string> = {}
+  for (const [id, choice] of Object.entries(value as Record<string, unknown>)) {
+    const entry = settingById(id)
+    if (!entry || !isChoice(entry, choice)) return null
+    out[id] = choice
+  }
+  return out
 }
 
 function validSettings(value: unknown): HandheldSettings | null {
@@ -171,8 +251,10 @@ function validSettings(value: unknown): HandheldSettings | null {
   if (!(volume === null || (Number.isInteger(volume) && (volume as number) >= 0 && (volume as number) <= 100))) return null
   if (s.backgrounds !== 'off' && s.backgrounds !== 'every-start' && s.backgrounds !== 'every-day') return null
   if (typeof s.screensaver !== 'boolean' || typeof s.recordGames !== 'boolean') return null
+  if (!(s.timeZone === null || isZoneName(s.timeZone))) return null
   return {
     startupVolume: volume as number | null,
+    timeZone: s.timeZone,
     backgrounds: s.backgrounds,
     screensaver: s.screensaver,
     recordGames: s.recordGames
@@ -291,11 +373,13 @@ export async function readHandheld(drive: Drive): Promise<HandheldStatus> {
     let settings: HandheldSettings = { ...DEFAULT_SETTINGS }
     let version: string | null = null
     let removeRequested = false
+    let choices: Record<string, string> = {}
     const settingsFile = await readFileSafely(join(studio, SETTINGS), MAX_SETTINGS_BYTES)
     if (settingsFile.kind === 'file') {
-      const parsed = parseSettings(settingsFile.text)
+      const parsed = parseFull(settingsFile.text)
       settings = parsed.settings
       removeRequested = parsed.removeRequested
+      choices = parsed.choices
       version = settingsFile.version
     } else if (settingsFile.kind === 'big') {
       notes.push('The settings file is too big to be ours, so the handheld app does nothing with it. Saving settings will replace it.')
@@ -325,14 +409,14 @@ export async function readHandheld(drive: Drive): Promise<HandheldStatus> {
     if (settings.backgrounds !== 'off' && pictures.length === 0) notes.push('Backgrounds are on, but there are no pictures yet.')
 
     await refreshThemesConf(studio, scans, notes)
-    return { helper, settings, version, backgrounds: pictures, themes, notes }
+    return { helper, settings, choices, version, backgrounds: pictures, themes, notes }
   } catch {
     return emptyStatus(['The card could not be read safely. Nothing was changed.'])
   }
 }
 
 function emptyStatus(notes: string[]): HandheldStatus {
-  return { helper: 'not-installed', settings: { ...DEFAULT_SETTINGS }, version: null, backgrounds: [], themes: [], notes }
+  return { helper: 'not-installed', settings: { ...DEFAULT_SETTINGS }, choices: {}, version: null, backgrounds: [], themes: [], notes }
 }
 
 function themeNote(scan: ThemeScan): string {
@@ -448,19 +532,28 @@ export async function requestRemoval(drive: Drive): Promise<HandheldOutcome> {
     const studio = join(root, FOLDER)
     await ensureFolder(studio)
     const current = await readFileSafely(join(studio, SETTINGS), MAX_SETTINGS_BYTES)
-    const parsed = current.kind === 'file' ? parseSettings(current.text) : { settings: { ...DEFAULT_SETTINGS }, removeRequested: false }
-    if (parsed.removeRequested) return
-    await writeFileSafely(studio, SETTINGS, Buffer.from(formatSettings(parsed.settings, true), 'utf8'))
+    const parsed = current.kind === 'file' ? parseFull(current.text) : null
+    if (parsed?.removeRequested) return
+    const settings = parsed?.settings ?? { ...DEFAULT_SETTINGS }
+    await writeFileSafely(studio, SETTINGS, Buffer.from(formatSettings(settings, true, parsed?.choices, parsed?.kept), 'utf8'))
   })
 }
 
 /**
  * Saves the settings. `version` must be the one from the last read, or the save is refused as changed. A removal
- * request already on the card is kept.
+ * request already on the card is kept. `choices` are the emulator settings; leave it out to keep the card's own.
+ * Lines this version does not know are kept as they are.
  */
-export async function saveSettings(drive: Drive, settings: HandheldSettings, version: string | null): Promise<HandheldOutcome> {
+export async function saveSettings(
+  drive: Drive,
+  settings: HandheldSettings,
+  version: string | null,
+  choices?: Record<string, string>
+): Promise<HandheldOutcome> {
   const valid = validSettings(settings)
   if (valid === null) return { status: 'failed', reason: 'invalid' }
+  const chosen = choices === undefined ? undefined : validChoices(choices)
+  if (choices !== undefined && chosen === null) return { status: 'failed', reason: 'invalid' }
   if (version !== null && (typeof version !== 'string' || !SHA256.test(version))) return { status: 'failed', reason: 'invalid' }
   return writeCard(drive, async (root) => {
     const studio = join(root, FOLDER)
@@ -468,8 +561,13 @@ export async function saveSettings(drive: Drive, settings: HandheldSettings, ver
     const current = await readFileSafely(join(studio, SETTINGS), MAX_SETTINGS_BYTES)
     const currentVersion = current.kind === 'file' ? current.version : null
     if (currentVersion !== version) throw new Changed()
-    const removeRequested = current.kind === 'file' ? parseSettings(current.text).removeRequested : false
-    await writeFileSafely(studio, SETTINGS, Buffer.from(formatSettings(valid, removeRequested), 'utf8'))
+    const parsed = current.kind === 'file' ? parseFull(current.text) : null
+    const next = chosen === undefined || chosen === null ? parsed?.choices ?? {} : chosen
+    await writeFileSafely(
+      studio,
+      SETTINGS,
+      Buffer.from(formatSettings(valid, parsed?.removeRequested ?? false, next, parsed?.kept ?? []), 'utf8')
+    )
   })
 }
 

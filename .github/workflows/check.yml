@@ -20,7 +20,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # GitHub has few free Macs and drops a job that waits 15 minutes. So pull requests into main, and main itself, run
+        # on all three. Pull requests into a working branch run on two, and the Mac runs once on the combined branch.
+        os: ${{ fromJSON((github.event_name == 'pull_request' && github.base_ref != 'main') && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","windows-latest","macos-latest"]') }}
     steps:
       - uses: actions/checkout@v4
         with:

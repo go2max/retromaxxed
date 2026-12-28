@@ -40,15 +40,22 @@ const PICTURE_MESSAGES: Record<Extract<PictureOutcome, { status: 'failed' }>['re
 }
 
 function sameSettings(a: HandheldSettings, b: HandheldSettings): boolean {
-  return a.startupVolume === b.startupVolume && a.backgrounds === b.backgrounds && a.screensaver === b.screensaver && a.recordGames === b.recordGames
+  return a.startupVolume === b.startupVolume && a.timeZone === b.timeZone && a.backgrounds === b.backgrounds && a.screensaver === b.screensaver && a.recordGames === b.recordGames
+}
+
+function sameChoices(a: Record<string, string>, b: Record<string, string>): boolean {
+  const ids = new Set([...Object.keys(a), ...Object.keys(b)])
+  return [...ids].every((id) => a[id] === b[id])
 }
 
 /** Everything on the Handheld tab: the helper, the settings draft, pictures, and Last Played. Held per card. */
 export function useHandheld(driveId: string) {
   const [read, setRead] = useState<ReadState>({ status: 'loading' })
   // The settings as read from the card, and the draft the person is editing. The draft is only replaced by the card on the first read.
-  const [base, setBase] = useState<{ settings: HandheldSettings; version: string | null } | null>(null)
+  const [base, setBase] = useState<{ settings: HandheldSettings; version: string | null; choices: Record<string, string> } | null>(null)
   const [draft, setDraft] = useState<HandheldSettings | null>(null)
+  // The emulator settings: "leave as it is" is the absence of an id. Only the choices the person made are kept here.
+  const [draftChoices, setDraftChoices] = useState<Record<string, string> | null>(null)
   const [saving, setSaving] = useState(false)
   const [saveNote, setSaveNote] = useState<Note | null>(null)
   const [helperBusy, setHelperBusy] = useState<'installing' | 'removing' | null>(null)
@@ -101,8 +108,9 @@ export function useHandheld(driveId: string) {
     }
     const next: HandheldStatus = result
     setRead({ status: 'ready', value: next })
-    setBase({ settings: next.settings, version: next.version })
+    setBase({ settings: next.settings, version: next.version, choices: next.choices })
     setDraft((current) => current ?? next.settings)
+    setDraftChoices((current) => current ?? next.choices)
     // Thumbnails for pictures not yet loaded. Pictures that are gone lose theirs.
     const ids = new Set(next.backgrounds.map((p) => p.id))
     for (const [id, url] of thumbUrls.current) {
@@ -128,19 +136,32 @@ export function useHandheld(driveId: string) {
     void window.studio.handheldToolName().then((name) => mounted.current && setToolName(name), () => undefined)
   }, [reload])
 
-  const dirty = draft !== null && base !== null && !sameSettings(draft, base.settings)
+  const dirty =
+    draft !== null && base !== null && (!sameSettings(draft, base.settings) || (draftChoices !== null && !sameChoices(draftChoices, base.choices)))
 
   const updateDraft = useCallback((patch: Partial<HandheldSettings>) => {
     setDraft((current) => (current ? { ...current, ...patch } : current))
     setSaveNote(null)
   }, [])
 
+  /** Sets one emulator setting to a listed value, or back to "leave as it is" with null. */
+  const updateChoice = useCallback((id: string, value: string | null) => {
+    setDraftChoices((current) => {
+      if (!current) return current
+      const next = { ...current }
+      if (value === null) delete next[id]
+      else next[id] = value
+      return next
+    })
+    setSaveNote(null)
+  }, [])
+
   const save = useCallback(async () => {
-    if (!draft || !base || saving) return
+    if (!draft || !base || !draftChoices || saving) return
     setSaving(true)
     setSaveNote(null)
     try {
-      const outcome = await window.studio.saveHandheld(driveId, draft, base.version)
+      const outcome = await window.studio.saveHandheld(driveId, draft, base.version, draftChoices)
       if (!mounted.current) return
       if (outcome === null) setSaveNote({ tone: 'warn', text: REMOVED_TEXT })
       else if (isBusy(outcome)) setSaveNote({ tone: 'warn', text: BUSY_TEXT })
@@ -164,7 +185,7 @@ export function useHandheld(driveId: string) {
     } finally {
       if (mounted.current) setSaving(false)
     }
-  }, [draft, base, saving, driveId, reload])
+  }, [draft, base, draftChoices, saving, driveId, reload])
 
   const runHelper = useCallback(
     async (kind: 'installing' | 'removing') => {
@@ -332,6 +353,8 @@ export function useHandheld(driveId: string) {
     read,
     base,
     draft,
+    choices: draftChoices,
+    updateChoice,
     dirty,
     updateDraft,
     save,

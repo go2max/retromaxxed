@@ -4,6 +4,8 @@
 export interface HandheldSettings {
   /** 0 to 100, or null to leave the volume alone. */
   startupVolume: number | null
+  /** A zone name such as "Europe/London", or null to leave the handheld's own time zone alone. */
+  timeZone: string | null
   backgrounds: 'off' | 'every-start' | 'every-day'
   /** Use the same pictures for the menu's screensaver. */
   screensaver: boolean
@@ -15,6 +17,8 @@ export interface HandheldStatus {
   /** "waiting": copied to the card, but not yet run on the handheld. "outdated": an older version is there. */
   helper: 'not-installed' | 'waiting' | 'ready' | 'outdated'
   settings: HandheldSettings
+  /** The emulator settings chosen on the card: catalogue id to value. Missing ids mean "leave it as it is". */
+  choices: Record<string, string>
   /** Identifies the settings file as it was read. Saving needs the same value. */
   version: string | null
   backgrounds: BackgroundPicture[]
@@ -59,6 +63,11 @@ export type GameFix =
 export interface GameProblem {
   gameId: string
   kinds: GameProblemKind[]
+  /**
+   * True only when the file itself shows it is broken: 0 bytes, a damaged archive, a sheet whose file is missing,
+   * or a header that says it is not a game. False for "looks odd" and for anything the card failed to read.
+   */
+  sure: boolean
   /** Plain sentences: what is wrong and how sure we are. */
   details: string[]
   /** From the handheld's record. */
@@ -76,6 +85,11 @@ export interface GameCheckReport {
   /** Whether the handheld has been recording. */
   recording: boolean
   notes: string[]
+  /**
+   * True when the card gave several read errors. The check stopped early and offers no "Set aside" fix,
+   * because a failing card can make good games look broken.
+   */
+  cardFault: boolean
 }
 
 export type GameFixOutcome =

@@ -25,7 +25,8 @@ export const RATING_MEANING: Record<Rating, string> = {
 }
 
 export const NOT_TESTED = 'Not tested yet'
-export const MATCHED_BY_NAME = 'Matched by name'
+/** Shown above a result whose name is only similar to the game's name. */
+export const PROBABLY_THIS_GAME = 'Probably this game'
 /** Two sentences shown when the guide holds no results yet. */
 export const EMPTY_GUIDE_TEXT =
   'This guide lists how well games run on RK3326 handhelds, and which settings helped. To add a result, press Add a result, copy the text it makes, and send it as a pull request or an issue.'

@@ -1,0 +1,31 @@
+.theme-sounds-howto {
+  margin: 1.5rem 0;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.theme-sounds-theme {
+  margin-top: 2rem;
+}
+
+.theme-sounds-list li {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.theme-sounds-what {
+  flex: 1;
+  min-width: 0;
+}
+
+.theme-sounds-warn {
+  color: var(--amber);
+}
+
+.theme-sounds-restore-head {
+  margin-top: 2.5rem;
+}

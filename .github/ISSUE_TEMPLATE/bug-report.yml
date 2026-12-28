@@ -4,7 +4,7 @@ labels: ["bug", "needs triage"]
 body:
   - type: markdown
     attributes:
-      value: Thanks for reporting this. Please don't include games, BIOS files, passwords or personal information.
+      value: Thanks for reporting this. Please don't include games, BIOS files, passwords, Wi-Fi names or Wi-Fi passwords, or personal information.
   - type: textarea
     id: what_happened
     attributes:

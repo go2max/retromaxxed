@@ -1,3 +1,4 @@
+import type { SystemName } from './system-name'
 /** Shared shapes. Nothing in src/core may import Electron, so it can be tested on its own. */
 
 export interface Partition {
@@ -34,6 +35,22 @@ export interface DtbFile {
   /** True when boot.ini names this file. */
   active: boolean
   readable: boolean
+  /** Local date the file was last changed, as YYYY-MM-DD. Null when the system didn't say. */
+  modified: string | null
+  /** Why the file isn't read as a hardware file. Null when it is one. */
+  problem: DtbProblem | null
+}
+
+/** Why a start-up file couldn't be used as a hardware file. Each one gets its own plain sentence in the window. */
+export type DtbProblem = 'unreadable' | 'too-large' | 'empty' | 'not-a-device-tree' | 'cut-off'
+
+/** A start-up file that is listed but not read as a hardware file: .orig, .tony, boot.ini, or a .dtb in a sub-folder. */
+export interface BootOtherFile {
+  /** Path inside BOOT, with "/" between folders. */
+  path: string
+  size: number
+  modified: string | null
+  kind: 'orig' | 'tony' | 'boot.ini' | 'dtb'
 }
 
 export type Chip = 'rk3326' | 'other' | 'unknown'
@@ -80,10 +97,14 @@ export interface CardReport {
   partitions: Partition[]
   chip: ChipResult
   system: SystemResult
+  /** The named system, when the card matches one of our markers (issue #6). Optional so older reports still work. */
+  systemName?: SystemName
   cloneHint: string | null
   screen: ScreenResult
   layout: CardLayout
   dtbs: DtbFile[]
+  /** Other files on BOOT that the hardware tab lists: .orig, .tony, boot.ini and sub-folder .dtb files. */
+  otherFiles: BootOtherFile[]
   consoles: ConsoleSummary[]
   /** Plain sentences about anything we couldn't read. */
   notes: string[]
@@ -119,6 +140,13 @@ export interface BackupSummary {
   /** ISO 8601. */
   created: string
   complete: boolean
+  /** BIOS files in this backup. Filled in only when the list is asked for them; 'unreadable' when the manifest can't be read. */
+  bios?: BiosTotals | 'unreadable'
+}
+
+export interface BiosTotals {
+  files: number
+  bytes: number
 }
 
 /** One game as a person would count it: a disc game with many files is one entry. */
@@ -183,6 +211,8 @@ export type ChangeFailure =
   | 'changed-since-preview'
   | 'read-only'
   | 'card-removed'
+  /** The card doesn't have room for the copies and the new files. Nothing was written. */
+  | 'no-room'
   | 'other'
 
 export type ApplyOutcome =
@@ -215,6 +245,18 @@ export type BackupCheck =
   | { status: 'good'; files: number }
   | { status: 'damaged'; problems: string[] }
   | { status: 'missing' }
+  /** The backup has no list inside it, so there is nothing to compare its files with. */
+  | { status: 'no-record' }
+  /** The person pressed Stop. Nothing was decided about the backup. */
+  | { status: 'stopped' }
+
+/** The last finished check of one backup. Kept by the app, never in the backup folder. */
+export interface BackupCheckRecord {
+  name: string
+  /** ISO 8601. */
+  checkedAt: string
+  status: 'good' | 'damaged' | 'no-record'
+}
 
 export type EjectOutcome =
   | { status: 'done' }

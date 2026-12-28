@@ -111,7 +111,9 @@ export async function readLogs(drive: Drive): Promise<LogReport> {
   const logs: LogFile[] = []
   for (const { c } of sized) {
     const log = await readLogAt(c.abs, { id: c.id, name: c.name, fileName: fileNameOf(c.rel), place: c.place })
+    // Said out loud, so a log that could not be read is never taken for one that is empty or fine.
     if (log) logs.push(log)
+    else notes.push(`A ${c.name} log could not be read, so it is left out.`)
   }
   logs.sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0) || (a.id < b.id ? -1 : 1))
   if (logs.length === 0) notes.push('No logs were found on this card.')
@@ -470,17 +472,18 @@ function fillMeaning(meaning: string, captures: string[]): string {
 // ---------------------------------------------------------------- sharing
 
 /** Removes names, network details, keys and account names. Used on every line before text is shared. */
-function redact(text: string): string {
+export function redact(text: string): string {
   return text
     // Settings backups list one file per Wi-Fi network, named after the network.
     .replace(/(system-connections[\\/]+)[^\\/\r\n]+/gi, '$1[removed]')
     // Network names and passwords can hold spaces, so everything after them goes.
-    .replace(/\b(psk|ssid|passwd|password|passphrase)(\s*[=:]\s*)(?!["'])[^\r\n]+/gi, '$1$2[removed]')
-    .replace(/\bauthorization\s*:[^\r\n]*/gi, 'Authorization: [removed]')
-    .replace(/\b(?:set-)?cookie\s*:[^\r\n]*/gi, 'Cookie: [removed]')
-    .replace(/\bbearer\s+[\w.~+/=-]+/gi, 'Bearer [removed]')
+    .replace(/(?<![A-Za-z0-9])(psk|ssid|passwd|password|passphrase)(\s*[=:]\s*)(?!["'])[^\r\n]+/gi, '$1$2[removed]')
+    .replace(/(?<![A-Za-z0-9])authorization\s*:[^\r\n]*/gi, 'Authorization: [removed]')
+    .replace(/(?<![A-Za-z0-9])(?:set-)?cookie\s*:[^\r\n]*/gi, 'Cookie: [removed]')
+    .replace(/(?<![A-Za-z0-9])bearer\s+[\w.~+/=-]+/gi, 'Bearer [removed]')
+    // Lookbehind rather than \b, so names such as CHEEVOS_PASSWORD or wifi_psk are caught too.
     .replace(
-      /\b(psk|passwd|password|pwd|passphrase|ssid|wpa[\w-]*|token|secret|api[_-]?key|access[_-]?key|private[_-]?key|session[_-]?id|key)(\s*[=:]\s*)("[^"\r\n]*"|'[^'\r\n]*'|[^\s,;&"']+)/gi,
+      /(?<![A-Za-z0-9])(psk|passwd|password|pwd|passphrase|ssid|wpa[\w-]*|token|secret|api[_-]?key|access[_-]?key|private[_-]?key|session[_-]?id|key|cheevos[\w]*|username|user[_-]?name|serial(?:[_ -]?(?:no|num|number))?|s\/n)(\s*[=:#]\s*)("[^"\r\n]*"|'[^'\r\n]*'|[^\s,;&"']+)/gi,
       '$1$2[removed]'
     )
     .replace(/\beyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]{5,}/g, '[removed]')

@@ -2,10 +2,12 @@ import { randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { ListError, readChecksumList, type ChecksumList } from '../../core/checksum-lists'
-import { checkConsole, presentConsoles, type CheckMode } from '../../core/game-verify'
+import { applyRename, type RenameMoveIn, type RenameTextIn } from '../../core/changes'
+import { checkConsole, presentConsoles, type CheckMode, type FileResult } from '../../core/game-verify'
 import { defaultSevenZipPath } from '../../core/os-image'
 import { gamesPartitions, withGamesPartition } from '../../core/scan'
 import { checkDrive } from '../../core/safety'
+import { previewGameRename } from '../../core/rename-game'
 import type { MainTool, ToolAction, ToolContext } from '../../core/tool-types'
 
 /*
@@ -20,6 +22,25 @@ interface LoadedList {
 }
 
 let loaded: LoadedList | null = null
+
+/** The last console checked: which card path each file id is, so a rename can be previewed from an id. */
+let lastRun: { folder: string; paths: Record<number, string>; rows: Map<number, FileResult> } | null = null
+
+interface SavedPreview {
+  id: string
+  root: string
+  label: string | null
+  folder: string
+  title: string
+  fromName: string
+  toName: string
+  moves: RenameMoveIn[]
+  edits: RenameTextIn[]
+}
+
+/** Previews waiting for Confirm. Only the newest few are kept. A preview is used once. */
+const previews = new Map<string, SavedPreview>()
+const MAX_PREVIEWS = 10
 
 type Gate = { ok: true; root: string } | { ok: false; message: string }
 
@@ -88,7 +109,7 @@ const check: ToolAction = async (context, args) => {
   const folders = await presentConsoles(gate.root)
   const match = folders.find((f) => f.folder === parsed.folder)
   if (!match) return { ok: false, message: 'That console is not on this card.' }
-  const run = await checkConsole({
+  const { paths, ...run } = await checkConsole({
     gamesRoot: gate.root,
     folder: match.folder,
     list: loaded.list,
@@ -97,10 +118,109 @@ const check: ToolAction = async (context, args) => {
     signal: context.signal,
     progress: context.progress
   })
+  lastRun = { folder: match.folder, paths, rows: new Map(run.files.map((f) => [f.id, f])) }
   return { ok: true, ...run, fileName: loaded.fileName }
+}
+
+function parseRename(args: unknown): { listId: string; folder: string; fileId: number } | null {
+  if (typeof args !== 'object' || args === null) return null
+  const { listId, folder, fileId } = args as Record<string, unknown>
+  if (typeof listId !== 'string' || typeof folder !== 'string' || !/^[A-Za-z0-9_.-]{1,64}$/.test(folder)) return null
+  if (typeof fileId !== 'number' || !Number.isSafeInteger(fileId) || fileId < 0) return null
+  return { listId, folder, fileId }
+}
+
+/**
+ * Shows what a rename would change, from the last check. Writes nothing. Only a whole-file exact match, whose list
+ * name keeps the same kind of file, can be renamed. Anything else is refused with the reason.
+ */
+const renamePreview: ToolAction = async (context, args) => {
+  const parsed = parseRename(args)
+  if (!parsed) return { ok: false, message: 'Choose a game from the last check first.' }
+  if (!loaded || loaded.id !== parsed.listId) return { ok: false, message: 'That list is no longer loaded. Choose it again.' }
+  if (!lastRun || lastRun.folder !== parsed.folder) return { ok: false, message: 'Check this console again first.' }
+  const row = lastRun.rows.get(parsed.fileId)
+  const rel = lastRun.paths[parsed.fileId]
+  if (!row || !rel) return { ok: false, message: 'That game is not in the last check. Check the console again.' }
+  if (row.status !== 'other-name' || !row.listName || row.how !== 'Matches as is.' || (row.inner && row.inner.length > 0)) {
+    return { ok: false, message: 'Only a game that matches the list exactly, under another name, can be renamed.' }
+  }
+  const gate = await gamesRoot(context)
+  if (!gate.ok) return { ok: false, message: gate.message }
+  const drive = await withGamesPartition(context.drive)
+  const partition = gamesPartitions(drive)[0]
+  if (!partition?.mountPath) return { ok: false, message: 'No readable games partition was found on this card.' }
+  const preview = await previewGameRename({
+    root: partition.mountPath,
+    folder: parsed.folder,
+    file: rel,
+    newName: row.listName,
+    matchedAs: 'whole-file'
+  })
+  const { plan } = preview
+  let previewId: string | null = null
+  if (plan.ok) {
+    previewId = randomUUID()
+    const fromName = rel.slice(rel.lastIndexOf('/') + 1)
+    previews.set(previewId, {
+      id: previewId,
+      root: partition.mountPath,
+      label: partition.label,
+      folder: parsed.folder,
+      title: `Rename ${fromName} to ${row.listName}`,
+      fromName,
+      toName: row.listName,
+      moves: preview.moves,
+      edits: preview.edits
+    })
+    while (previews.size > MAX_PREVIEWS) previews.delete(previews.keys().next().value!)
+  }
+  return {
+    ok: true,
+    previewId,
+    refusals: plan.refusals,
+    notes: plan.notes,
+    moves: preview.summary.moves,
+    edits: preview.summary.edits,
+    listName: row.listName
+  }
+}
+
+/** Carries out a previewed rename as one change. Records it in the ledger. Undo is in History. */
+const renameApply: ToolAction = async (context, args) => {
+  const id = typeof args === 'object' && args !== null ? (args as Record<string, unknown>).previewId : undefined
+  const saved = typeof id === 'string' ? previews.get(id) : undefined
+  if (!saved) return { ok: false, message: 'That preview is no longer here. Preview the rename again.' }
+  previews.delete(saved.id)
+  const gate = await gamesRoot(context)
+  if (!gate.ok) return { ok: false, message: gate.message }
+  const drive = await withGamesPartition(context.drive)
+  const partition = gamesPartitions(drive)[0]
+  if (!partition?.mountPath || partition.mountPath !== saved.root || partition.label !== saved.label) {
+    return { ok: false, message: 'The card changed since the preview. Preview the rename again.' }
+  }
+  const outcome = await context.change(() =>
+    applyRename(drive, { label: saved.label, title: saved.title, moves: saved.moves, edits: saved.edits }, (p) =>
+      context.progress(p.done, p.total)
+    )
+  )
+  const result = outcome.status === 'done' ? 'done' : outcome.status === 'interrupted' ? 'partly' : 'failed'
+  await context.record({
+    action: 'repair',
+    title: saved.title,
+    items: [{ name: saved.fromName, console: saved.folder, from: saved.fromName, to: saved.toName }],
+    result,
+    reason: 'reason' in outcome ? outcome.reason : undefined
+  })
+  return {
+    ok: true,
+    status: outcome.status,
+    reason: 'reason' in outcome ? outcome.reason : undefined,
+    toName: saved.toName
+  }
 }
 
 export const tool: MainTool = {
   id: 'verify-games',
-  actions: { consoles, chooseList, check }
+  actions: { consoles, chooseList, check, renamePreview, renameApply }
 }

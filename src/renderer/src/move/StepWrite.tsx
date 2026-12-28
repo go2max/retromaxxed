@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { FlashPlan } from '../../../core/flash'
 import type { FlashOutcome } from '../../../core/move-types'
+import { UNREADABLE_NOTE } from '../card-notes'
 import { formatSize } from '../format'
 import { blockedText, flashOutcomeText, partitionFilesText, partitionLine, secondsLeft, stageText, timeLeftText } from './text'
 import { move, useSystemOptions, type MoveCard, type WriteResult } from './useMove'
@@ -38,6 +39,7 @@ export function StepWrite(props: StepProps) {
         {!rufusOnly && <AppWay props={props} onView={apply} />}
         <RufusWay props={props} onView={apply} />
       </div>
+      <p className="callout">{UNREADABLE_NOTE}</p>
       <NextStep props={props} step={4} />
     </div>
   )
@@ -263,10 +265,8 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
           <p className={outcomeLine.tone === 'bad' ? 'callout' : ''}>
             <strong>{outcomeLine.title}</strong> {outcomeLine.body} {outcomeLine.next}
           </p>
-          {outcome?.status === 'done' && <p className="muted small">If Windows asks to format the card, choose Cancel.</p>}
         </section>
       )}
-      <p className="muted small">If Windows asks to format the card, choose Cancel. Formatting would erase it.</p>
     </section>
   )
 }
@@ -319,7 +319,6 @@ function RufusWay({ props, onView }: { props: StepProps; onView: StepProps['appl
         <li>Start it, and wait until Rufus says it has finished.</li>
         <li>Come back here and choose the card below.</li>
       </ol>
-      <p className="callout">If Windows asks to format the card, choose Cancel.</p>
       <p>Choose the card you wrote:</p>
       <ul className="move-cards">
         {cards?.filter((c) => !c.isOld).map((c) => (

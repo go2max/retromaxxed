@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import * as yauzl from 'yauzl'
 import * as yazl from 'yazl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { checkBackup, createBackup, listBackups, planBackup } from '../src/core/backup'
+import { biosTotals, checkBackup, createBackup, listBackups, planBackup } from '../src/core/backup'
 import { isSaveFileName } from '../src/core/saves'
 import { makeSampleCard } from '../src/core/sample'
 import type { Drive } from '../src/core/types'
@@ -603,6 +603,7 @@ describe('planBackup', () => {
     const plan = await planBackup({ ...card, partitions: card.partitions.map((p) => ({ ...p, mountPath: null })) })
     expect(plan.notes).toEqual([
       'No start-up files were found on this card.',
+      'No BIOS files were found in a bios folder on this card.',
       "No saves were found. Some emulators may keep them where this computer can't look."
     ])
   })
@@ -643,6 +644,47 @@ describe('listBackups', () => {
 
   it('returns an empty list when the vault does not exist', async () => {
     expect(await listBackups(join(root, 'missing'))).toEqual([])
+  })
+})
+
+describe('BIOS files: the plan note and the earlier-backups list', () => {
+  it('notes when the bios folder is missing, and when it is empty, and says nothing when it has files', async () => {
+    await rm(join(EASY(), 'bios'), { recursive: true, force: true })
+    const missing = await planBackup(card)
+    expect(missing.bios.files).toBe(0)
+    expect(missing.notes).toContain('No BIOS files were found in a bios folder on this card.')
+
+    await mkdir(join(EASY(), 'bios'), { recursive: true })
+    const empty = await planBackup(card)
+    expect(empty.notes).toContain('No BIOS files were found in a bios folder on this card.')
+
+    await put(join(EASY(), 'bios', 'x.bin'), 'bios!')
+    const withFiles = await planBackup(card)
+    expect(withFiles.notes.some((n) => n.includes('BIOS'))).toBe(false)
+  })
+
+  it('an earlier backup reports its BIOS file count and size from its manifest', async () => {
+    await put(join(EASY(), 'bios', 'gb', 'boot.bin'), 'one')
+    await put(join(EASY(), 'bios', 'x.rom'), 'twotwo')
+    const plan = await planBackup(card)
+    const outcome = await createBackup(card, vault)
+    expect(outcome.status).toBe('complete')
+    const name = (outcome as { name: string }).name
+    expect(await biosTotals(vault, name)).toEqual({ files: plan.bios.files, bytes: plan.bios.bytes })
+  })
+
+  it('a backup with no BIOS files reports zero, not unreadable', async () => {
+    await rm(join(EASY(), 'bios'), { recursive: true, force: true })
+    const outcome = await createBackup(card, vault)
+    const name = (outcome as { name: string }).name
+    expect(await biosTotals(vault, name)).toEqual({ files: 0, bytes: 0 })
+  })
+
+  it('a backup whose manifest cannot be read says unreadable, never zero', async () => {
+    await mkdir(vault, { recursive: true })
+    await writeFile(join(vault, '2026-01-01 09.00.00 Card.zip'), 'not a zip')
+    expect(await biosTotals(vault, '2026-01-01 09.00.00 Card.zip')).toBe('unreadable')
+    expect(await biosTotals(vault, '../escape.zip')).toBe('unreadable')
   })
 })
 
@@ -846,7 +888,7 @@ describe('checking an old backup', () => {
     })
   })
 
-  it('a zip with no manifest, or a broken one, cannot be opened', async () => {
+  it('a zip with no manifest is "no record", and a broken one cannot be opened', async () => {
     await mkdir(vault, { recursive: true })
     await writeRawZip(join(vault, 'No list.zip'), [{ name: 'a.srm', data: Buffer.from('a') }])
     await writeRawZip(join(vault, 'Bad list.zip'), [
@@ -856,7 +898,8 @@ describe('checking an old backup', () => {
     await writeRawZip(join(vault, 'Wrong shape.zip'), [
       { name: 'manifest.json', data: Buffer.from('{"version":3,"files":[]}'), compress: true }
     ])
-    for (const name of ['No list.zip', 'Bad list.zip', 'Wrong shape.zip']) {
+    expect(await checkBackup(vault, 'No list.zip')).toEqual({ status: 'no-record' })
+    for (const name of ['Bad list.zip', 'Wrong shape.zip']) {
       expect(await checkBackup(vault, name), name).toEqual({
         status: 'damaged',
         problems: ["This backup can't be opened."]
@@ -899,3 +942,69 @@ describe('checking an old backup', () => {
     expect((await readdir(vault)).sort()).toEqual(['Still.zip'])
   })
 })
+
+describe('checking: stop, progress and the saved record', () => {
+  it('a check whose signal is already aborted reads nothing and says stopped', async () => {
+    await handMadeBackup('Stop first.zip')
+    const controller = new AbortController()
+    controller.abort()
+    expect(await checkBackup(vault, 'Stop first.zip', { signal: controller.signal })).toEqual({ status: 'stopped' })
+    expect((await readdir(vault)).sort()).toEqual(['Stop first.zip'])
+  })
+
+  it('stopping half-way says stopped, not damaged, and the backup is not changed', async () => {
+    const big = Buffer.alloc(2 * 1024 * 1024, 'a')
+    await mkdir(vault, { recursive: true })
+    const path = join(vault, 'Big.zip')
+    await writeRawZip(path, [
+      { name: 'saves/EASYROMS/gba/big.srm', data: big },
+      manifestEntry([{ path: 'saves/EASYROMS/gba/big.srm', data: big.toString() }])
+    ])
+    const before = await readFile(path)
+    const controller = new AbortController()
+    let calls = 0
+    const result = await checkBackup(vault, 'Big.zip', {
+      signal: controller.signal,
+      onProgress: () => {
+        calls++
+        controller.abort()
+      }
+    })
+    expect(result).toEqual({ status: 'stopped' })
+    // Stops between chunks: after the first chunk, no more are read. A 2 MB file is many chunks.
+    expect(calls).toBe(1)
+    expect((await readFile(path)).equals(before)).toBe(true)
+  })
+
+  it('progress goes up, never past the total, and ends at the total', async () => {
+    await mkdir(vault, { recursive: true })
+    const a = Buffer.alloc(300_000, 'a')
+    const b = Buffer.alloc(200_000, 'b')
+    await writeRawZip(join(vault, 'Two.zip'), [
+      { name: 'saves/EASYROMS/gba/a.srm', data: a },
+      { name: 'saves/EASYROMS/gba/b.srm', data: b },
+      manifestEntry([
+        { path: 'saves/EASYROMS/gba/a.srm', data: a.toString() },
+        { path: 'saves/EASYROMS/gba/b.srm', data: b.toString() }
+      ])
+    ])
+    const seen: { done: number; total: number }[] = []
+    expect(await checkBackup(vault, 'Two.zip', { onProgress: (p) => seen.push({ ...p }) })).toEqual({
+      status: 'good',
+      files: 2
+    })
+    expect(seen.length).toBeGreaterThan(0)
+    for (let i = 1; i < seen.length; i++) {
+      expect(seen[i]!.done).toBeGreaterThanOrEqual(seen[i - 1]!.done)
+    }
+    for (const p of seen) expect(p.done).toBeLessThanOrEqual(p.total)
+    expect(seen.at(-1)).toEqual({ done: 500_000, total: 500_000 })
+  })
+
+  it('a zip that was deleted is missing, never good', async () => {
+    const path = await handMadeBackup('Gone.zip')
+    await rm(path)
+    expect(await checkBackup(vault, 'Gone.zip')).toEqual({ status: 'missing' })
+  })
+})
+
