@@ -44,7 +44,8 @@ export function KindSection({
       <h3>This card</h3>
       {goesWith && holdsSystem && (
         <p>
-          Games, Saves and Artwork are on{' '}
+          {/* A card that starts the handheld can hold games as well, so don't say they are only on the other one. */}
+          {report.consoles.length > 0 ? 'This card has games too. Your games card is' : 'Games, Saves and Artwork are on'}{' '}
           <button className="link" onClick={() => onOpenCard(goesWith.partnerId)}>
             {goesWith.partnerName}
           </button>

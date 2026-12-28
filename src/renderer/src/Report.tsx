@@ -173,7 +173,7 @@ function Handheld({ report }: { report: CardReport }) {
       {screen.models.length > 0 && <p className="muted">This narrows it down, but doesn't prove which handheld you have.</p>}
       {system.evidence.length > 0 && <p className="muted">{system.evidence.join(' ')}</p>}
       {named && <p className="muted">{named.evidence.join(' ')}</p>}
-      {screen.status === 'unknown' && !report.isSample && report.layout !== 'games-only' && (
+      {screen.status === 'unknown' && !report.isSample && (
         <p>
           <ReportDeviceButton />
         </p>
@@ -234,7 +234,8 @@ function Overview({
           </p>
         </section>
       )}
-      <Handheld report={report} />
+      {/* A games card has no start-up files, so there is nothing to say about the handheld, and nothing is wrong. */}
+      {report.layout !== 'games-only' && <Handheld report={report} />}
       <Storage partitions={report.partitions} />
       {onMove && report.system.family === 'arkos-family' && <MoveEntry onMove={onMove} />}
     </>
