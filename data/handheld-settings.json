@@ -50,9 +50,9 @@
       "style": "ra",
       "values": [
         { "value": "0.00", "label": "No limit" },
-        { "value": "2.00", "label": "Twice normal speed" },
-        { "value": "3.00", "label": "Three times normal speed" },
-        { "value": "4.00", "label": "Four times normal speed" }
+        { "value": "2.00", "label": "2 times" },
+        { "value": "3.00", "label": "3 times" },
+        { "value": "4.00", "label": "4 times" }
       ]
     }
   ]
