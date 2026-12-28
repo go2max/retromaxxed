@@ -1575,6 +1575,28 @@ export async function applyPictureEdits(
   return exclusive(() => runEdits(drive, { ...options, pictures: true }, onProgress), failed)
 }
 
+/** Most pictures one batch change may write. One Undo takes back the whole batch. */
+export const MAX_PICTURE_BATCH = 200
+
+/**
+ * One change that writes many new PNGs and points gamelist.xml files at them (Find missing pictures). Every edit is
+ * either a new .png (must not exist yet) or a gamelist.xml (must still have the hash it was previewed with). Nothing
+ * is overwritten or deleted, and one Undo puts every file back. Same checks as applyPictureEdits, for many games.
+ */
+export async function applyPictureBatch(
+  drive: Drive,
+  options: { label: string | null; title: string; edits: TextEdit[] },
+  onProgress: OnProgress = () => {}
+): Promise<ApplyOutcome> {
+  const failed: ApplyOutcome = { status: 'failed', reason: 'other' }
+  if (!checkDrive(drive).ok || !Array.isArray(options.edits)) return failed
+  const pictures = options.edits.filter((e) => NEW_PICTURE.test(e.path) && e.expectSha === null)
+  const lists = options.edits.filter((e) => /(^|\/)gamelist\.xml$/i.test(e.path) && e.expectSha !== null)
+  if (pictures.length === 0 || pictures.length > MAX_PICTURE_BATCH) return failed
+  if (pictures.length + lists.length !== options.edits.length) return failed
+  return exclusive(() => runEdits(drive, { ...options, pictures: true }, onProgress), failed)
+}
+
 /** Keeps the first original of a file under .rk3326-studio/originals, once. Never overwritten. */
 async function keepFirstOriginal(root: string, rel: string, original: Buffer): Promise<void> {
   const keep = `${STUDIO}/originals/${rel}`

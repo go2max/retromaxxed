@@ -321,7 +321,7 @@ async function imagesFolderRel(consoleAbs: string): Promise<string> {
 }
 
 /** The list text with one entry's picture set to `value`. Only that tag's bytes move. Null when the shape isn't clear. */
-function pointAt(text: string, entry: Entry, value: string): string | null {
+export function pointAt(text: string, entry: Entry, value: string): string | null {
   const escaped = escapeValue(value)
   const eol = text.includes('\r\n') ? '\r\n' : '\n'
   const tag = entry.children.find((c) => c.name === 'image')
