@@ -206,6 +206,8 @@ export interface ChangeRecord {
   files: number
   bytes: number
   state: 'done' | 'undone' | 'interrupted'
+  /** True when undo removes files this change added (rather than putting moved files back). */
+  removes?: boolean
 }
 
 /** Result of re-reading an earlier backup and comparing it with its own list. */

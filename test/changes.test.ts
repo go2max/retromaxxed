@@ -4,7 +4,7 @@ import { lstat, mkdir, mkdtemp, readdir, readFile, readlink, rename as realRenam
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { applyPlan, listChanges, planArchive, undoChange } from '../src/core/changes'
+import { applyNewFiles, applyPlan, listChanges, planArchive, planFiles, undoChange } from '../src/core/changes'
 import { planBackup } from '../src/core/backup'
 import { listGamesIn } from '../src/core/listing'
 import { readLibrary } from '../src/core/library'
@@ -654,5 +654,263 @@ describe('the studio folder is never treated as games or saves', () => {
     expect(library.games.some((g) => g.id.includes(STUDIO) || g.fileName === 'Hidden.zip')).toBe(false)
     // Two saves on the fixture card: Alpha's and Odd's. The one in the archive is not counted.
     expect((await planBackup(drive)).saves.files).toBe(2)
+  })
+})
+
+describe('plain files set aside by path', () => {
+  it('sets chosen plain files aside, lists them with their reason, and puts them back exactly', async () => {
+    await put('gba/images/Old Game-image.png', 'old picture')
+    await put('gba/videos/Old Game-video.mp4', 'old video')
+    const before = await treeOf()
+    const plan = await planFiles(drive, ['gba/images/Old Game-image.png', 'gba/videos/Old Game-video.mp4'], 'Set aside 2 unused pictures and videos')
+    expect(plan.title).toBe('Set aside 2 unused pictures and videos')
+    expect(plan.skipped).toEqual([])
+    expect(plan.steps.map((s) => s.from)).toEqual(['gba/images/Old Game-image.png', 'gba/videos/Old Game-video.mp4'])
+
+    const outcome = await applyPlan(drive, plan)
+    expect(outcome).toEqual({ status: 'done', changeId: plan.id, files: 2 })
+    expectMoved(before, await treeOf(), plan.steps)
+    const [record] = await listChanges(drive)
+    expect(record).toEqual({
+      id: plan.id,
+      title: 'Set aside 2 unused pictures and videos',
+      created: expect.any(String),
+      files: 2,
+      bytes: 'old picture'.length + 'old video'.length,
+      state: 'done'
+    })
+    expect(record).not.toHaveProperty('removes')
+
+    expect(await undoChange(drive, plan.id)).toEqual({ status: 'done', files: 2 })
+    expect(outside(await treeOf())).toEqual(outside(before))
+    expect((await listChanges(drive))[0]!.state).toBe('undone')
+  })
+
+  it('leaves saves, game lists, BIOS files, themes, studio folders, save folders, links and folders where they are, and says why', async () => {
+    await put('gba/gamelist.xml', '<gameList/>')
+    await put('psx/scph5501.bin', 'bios')
+    await put('bios/anything.bin', 'bios folder')
+    await put('themes/retro/theme.xml', 'theme')
+    await put('.rk3326-studio/notes.txt', 'mine')
+    await put('rk3326-studio/repairs.txt', 'ledger')
+    await put('gba/savedata/slot.dat', 'save')
+    await put('gba/images/Keep-image.png', 'picture')
+    const before = await treeOf()
+    const plan = await planFiles(
+      drive,
+      [
+        'gba/Alpha (USA).srm',
+        'gba/gamelist.xml',
+        'psx/scph5501.bin',
+        'bios/anything.bin',
+        'themes/retro/theme.xml',
+        '.rk3326-studio/notes.txt',
+        'rk3326-studio/repairs.txt',
+        'gba/savedata/slot.dat',
+        'gba',
+        'gba/missing.png',
+        'gba/images/Keep-image.png'
+      ],
+      'Set aside one picture'
+    )
+    expect(plan.steps.map((s) => s.from)).toEqual(['gba/images/Keep-image.png'])
+    expect(plan.skipped).toEqual([
+      'Alpha (USA).srm is save data or a game list, so it stays where it is.',
+      'gamelist.xml is save data or a game list, so it stays where it is.',
+      'scph5501.bin is a BIOS file, so it stays where it is.',
+      'anything.bin is in a folder this app never moves, so it stays where it is.',
+      'theme.xml is in a folder this app never moves, so it stays where it is.',
+      'notes.txt is in a folder this app never moves, so it stays where it is.',
+      'repairs.txt is in a folder this app never moves, so it stays where it is.',
+      'slot.dat is in a folder this app never moves, so it stays where it is.',
+      'gba is not a plain file, so it stays where it is.',
+      'missing.png is no longer on the card.'
+    ])
+    expect(await applyPlan(drive, plan)).toEqual({ status: 'done', changeId: plan.id, files: 1 })
+    expectMoved(outside(before), await treeOf(), plan.steps)
+  })
+
+  it('asks for a file that is not on the card, and a plan with nothing usable, and changes nothing', async () => {
+    const before = await treeOf()
+    const plan = await planFiles(drive, ['gba/none.png', '../outside.png', 7 as unknown as string], 'Nothing here')
+    expect(plan.steps).toEqual([])
+    expect(plan.skipped).toEqual([
+      "outside.png has a name this app can't move safely, so it stays where it is.",
+      'A file was not recognised, so it was left out.',
+      'none.png is no longer on the card.'
+    ])
+    expect(await applyPlan(drive, plan)).toEqual({ status: 'failed', reason: 'other' })
+    expect(await planFiles(drive, [], 'Nothing')).toMatchObject({ steps: [], skipped: ['No files were chosen.'] })
+    expect(await treeOf()).toEqual(before)
+  })
+
+  it('never sets aside a link, to a file or to a folder', async () => {
+    await put('gba/images/Real-image.png', 'real')
+    await put('gba/real-folder/inside.png', 'inside')
+    try {
+      await symlink(join(games, 'gba/images/Real-image.png'), join(games, 'gba/images/Link-image.png'))
+      await symlink(join(games, 'gba/real-folder'), join(games, 'gba/linked-folder'))
+    } catch {
+      return // this system gives no rights to make links
+    }
+    const plan = await planFiles(drive, ['gba/images/Link-image.png', 'gba/linked-folder/inside.png'], 'Links')
+    expect(plan.steps).toEqual([])
+    expect(plan.skipped).toEqual([
+      'Link-image.png is not a plain file, so it stays where it is.',
+      "inside.png couldn't be checked, so it stays where it is."
+    ])
+    expect((await lstat(join(games, 'gba/images/Link-image.png'))).isSymbolicLink()).toBe(true)
+  })
+
+  it('refuses the whole plan when a file changed after the preview, and changes nothing', async () => {
+    await put('gba/images/Changed-image.png', 'before')
+    const plan = await planFiles(drive, ['gba/images/Changed-image.png'], 'Changed')
+    const before = await treeOf()
+    await writeFile(join(games, 'gba/images/Changed-image.png'), 'a much longer picture now')
+    const changed = await treeOf()
+    expect(await applyPlan(drive, plan)).toEqual({ status: 'failed', reason: 'changed-since-preview' })
+    expect(await treeOf()).toEqual(changed)
+    expect(before.get('gba/images/Changed-image.png')).not.toEqual(changed.get('gba/images/Changed-image.png'))
+  })
+
+  it('works with two games partitions, using the label first as game ids do', async () => {
+    const second = join(root, 'EEROMS')
+    await mkdir(join(second, 'gba/images'), { recursive: true })
+    await writeFile(join(second, 'gba/images/Other-image.png'), 'other picture')
+    drive = cardWith([
+      { label: 'EASYROMS', mountPath: games },
+      { label: 'EEROMS', mountPath: second }
+    ])
+    const plan = await planFiles(drive, ['EEROMS/gba/images/Other-image.png', 'EASYROMS/gba/Beta (USA).zip'], 'Second card')
+    expect(plan.steps.map((s) => s.from)).toEqual(['gba/images/Other-image.png'])
+    expect(plan.skipped).toEqual(['Beta (USA).zip is on another games partition, so it is not in this change.'])
+    expect(await applyPlan(drive, plan)).toEqual({ status: 'done', changeId: plan.id, files: 1 })
+    expect(await readFile(join(second, plan.steps[0]!.to), 'utf8')).toBe('other picture')
+    expect(await readFile(join(games, 'gba/Beta (USA).zip'), 'utf8')).toBe('beta rom')
+  })
+})
+
+describe('small text files added', () => {
+  const exists = (path: string) => lstat(path).then(() => true, () => false)
+
+  it('writes new text files and the folders they need, and undo removes them and those folders again', async () => {
+    const before = await treeOf()
+    const outcome = await applyNewFiles(
+      drive,
+      [
+        { path: 'gba/notes/readme.txt', text: 'Hello\n' },
+        { path: 'gba/notes/deeper/list.md', text: '# List\n' }
+      ],
+      'Add two notes'
+    )
+    expect(outcome).toEqual({ status: 'done', changeId: expect.any(String), files: 2 })
+    const id = (outcome as { changeId: string }).changeId
+    expect(await readFile(join(games, 'gba/notes/readme.txt'), 'utf8')).toBe('Hello\n')
+    expect(await readFile(join(games, 'gba/notes/deeper/list.md'), 'utf8')).toBe('# List\n')
+    expect(await listChanges(drive)).toEqual([
+      {
+        id,
+        title: 'Add two notes',
+        created: expect.any(String),
+        files: 2,
+        bytes: Buffer.byteLength('Hello\n') + Buffer.byteLength('# List\n'),
+        state: 'done',
+        removes: true
+      }
+    ])
+
+    expect(await undoChange(drive, id)).toEqual({ status: 'done', files: 2 })
+    expect(outside(await treeOf())).toEqual(outside(before))
+    expect(await exists(join(games, 'gba/notes'))).toBe(false)
+    expect((await listChanges(drive))[0]!.state).toBe('undone')
+    expect(await undoChange(drive, id)).toEqual({ status: 'done', files: 0 })
+  })
+
+  it('refuses any path that is not a small text file, or is in a place this app never writes, and writes nothing', async () => {
+    const before = await treeOf()
+    const paths = [
+      '../escape.txt',
+      'gba/Alpha (USA).zip',
+      'gba/Alpha (USA).srm',
+      'gba/notes.xml',
+      'bios/new.txt',
+      'themes/new.txt',
+      '.rk3326-studio/new.txt',
+      'rk3326-studio/new.txt',
+      'gba/savedata/new.txt',
+      'gba/gamelist.xml'
+    ]
+    for (const path of paths) {
+      expect(await applyNewFiles(drive, [{ path, text: 'x' }], 'Refused')).toEqual({ status: 'failed', reason: 'other' })
+    }
+    expect(await treeOf()).toEqual(before)
+  })
+
+  it('refuses a file that already exists, and refuses bad lists, duplicates and oversize text', async () => {
+    await put('gba/readme.txt', 'already here')
+    const before = await treeOf()
+    expect(await applyNewFiles(drive, [{ path: 'gba/readme.txt', text: 'new' }], 'Over it')).toEqual({
+      status: 'failed',
+      reason: 'changed-since-preview'
+    })
+    expect(await applyNewFiles(drive, [], 'Nothing')).toEqual({ status: 'failed', reason: 'other' })
+    expect(
+      await applyNewFiles(drive, [{ path: 'a.txt', text: '1' }, { path: 'A.txt', text: '2' }], 'Twice')
+    ).toEqual({ status: 'failed', reason: 'other' })
+    expect(await applyNewFiles(drive, [{ path: 'big.txt', text: 'x'.repeat(64 * 1024 + 1) }], 'Big')).toEqual({
+      status: 'failed',
+      reason: 'other'
+    })
+    expect(await readFile(join(games, 'gba/readme.txt'), 'utf8')).toBe('already here')
+    expect(await treeOf()).toEqual(before)
+  })
+
+  it('refuses to add anything when the card has two games partitions', async () => {
+    await mkdir(join(root, 'EEROMS'), { recursive: true })
+    drive = cardWith([
+      { label: 'EASYROMS', mountPath: games },
+      { label: 'EEROMS', mountPath: join(root, 'EEROMS') }
+    ])
+    const before = await treeOf()
+    expect(await applyNewFiles(drive, [{ path: 'note.txt', text: 'x' }], 'Two cards')).toEqual({ status: 'failed', reason: 'other' })
+    expect(await treeOf()).toEqual(before)
+  })
+
+  it('when a write fails part way, takes back what it wrote and leaves no folder or record behind', async () => {
+    const before = await treeOf()
+    hooks.rename = (from, to, real) => (to.endsWith('second.txt') ? Promise.reject(fail('EIO')) : real(from, to))
+    const outcome = await applyNewFiles(
+      drive,
+      [
+        { path: 'gba/notes/first.txt', text: '1' },
+        { path: 'gba/notes/second.txt', text: '2' }
+      ],
+      'Two notes'
+    )
+    hooks.rename = null
+    expect(outcome).toEqual({ status: 'failed', reason: 'other' })
+    expect(await treeOf()).toEqual(before)
+    expect(await listChanges(drive)).toEqual([])
+  })
+
+  it('undo leaves an edited file alone, removes the rest, and says which file it left', async () => {
+    const outcome = await applyNewFiles(
+      drive,
+      [
+        { path: 'gba/notes/a.txt', text: 'A' },
+        { path: 'gba/notes/b.txt', text: 'B' }
+      ],
+      'Two'
+    )
+    const id = (outcome as { changeId: string }).changeId
+    await writeFile(join(games, 'gba/notes/a.txt'), 'edited by someone')
+    expect(await undoChange(drive, id)).toEqual({
+      status: 'partial',
+      files: 1,
+      left: [{ path: 'gba/notes/a.txt', reason: 'This file has changed since it was added, so it was left alone.' }]
+    })
+    expect(await readFile(join(games, 'gba/notes/a.txt'), 'utf8')).toBe('edited by someone')
+    expect(await exists(join(games, 'gba/notes/b.txt'))).toBe(false)
+    expect((await listChanges(drive))[0]!.state).toBe('done')
   })
 })
