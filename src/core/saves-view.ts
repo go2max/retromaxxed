@@ -1,6 +1,6 @@
 import { consoleName } from './consoles'
 import { readSaves, type SaveEntry, type SaveKind, type SaveListing } from './save-list'
-import { vaultIndexOf, vaultSummary, type SaveRecord, type VersionRef } from './save-vault'
+import { isOwnVersion, vaultIndexOf, vaultSummary, type SaveRecord, type VersionRef } from './save-vault'
 import type { Drive } from './types'
 
 /*
@@ -22,6 +22,8 @@ export interface SaveRow {
   /** The newest version that is not empty, or null. */
   newestGoodId: string | null
   newestGoodSeen: string | null
+  /** The count of versions to keep, or null for All. */
+  keepLast: number | null
 }
 
 export interface GoneRow {
@@ -63,7 +65,8 @@ export interface SavesView {
 export function newestGood(record: SaveRecord | undefined): VersionRef | null {
   if (!record) return null
   for (let i = record.versions.length - 1; i >= 0; i--) {
-    if (!record.versions[i]!.empty) return record.versions[i]!
+    const v = record.versions[i]!
+    if (!v.empty && isOwnVersion(v)) return v
   }
   return null
 }
@@ -87,9 +90,10 @@ export async function buildSavesView(drive: Drive, vault: string): Promise<Saves
       files: save.files.length,
       bytes: save.bytes,
       modified: save.modifiedMs > 0 ? new Date(save.modifiedMs).toISOString() : null,
-      versions: record?.versions.length ?? 0,
+      versions: record?.versions.filter(isOwnVersion).length ?? 0,
       newestGoodId: good?.id ?? null,
-      newestGoodSeen: good?.seen ?? null
+      newestGoodSeen: good?.seen ?? null,
+      keepLast: record?.keepLast ?? null
     }
   })
 

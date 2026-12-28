@@ -57,6 +57,10 @@ export interface VersionRef {
   /** True when every file was empty or all zero bytes. Such a version is a sighting, never the newest good copy. */
   empty: boolean
   files: FileRef[]
+  /** Set by "Keep": this version is never removed. Absent means not kept. */
+  keep?: boolean
+  /** 'shared' for a copy that came from a shared file. Only chosen when the person picks it. */
+  from?: 'shared'
   [extra: string]: unknown
 }
 
@@ -73,6 +77,8 @@ export interface SaveRecord {
   /** ISO 8601 of the last keep that saw it on the card, or null. */
   lastSeen: string | null
   versions: VersionRef[]
+  /** How many versions to keep: a number, or null/absent for All. Only ever applied by an explicit, confirmed action. */
+  keepLast?: number | null
   /** Set by "I removed these on purpose". Hides the save from the top of the Saves tab. Cleared when it is seen again. */
   dismissed?: boolean
   /** Notes and details about the save, for a later version of the app. Kept as written, never interpreted here. */
@@ -102,6 +108,8 @@ export interface KeepOutcome {
   unreadable: number
   /** Saves too big to keep here. They are on the card, so they are never counted as missing. */
   tooBig: number
+  /** True when the run did not finish cleanly: a save was interrupted, could not be copied, or the index could not be written. */
+  incomplete: boolean
   source: IndexSource
   /** Why nothing was kept, when it wasn't: the card couldn't be told apart from others, or the index is from a newer app. */
   reason?: 'unknown-card' | 'newer-app'
@@ -303,9 +311,15 @@ function parseVersion(raw: unknown): VersionRef | null {
   if (typeof id !== 'string' || !VERSION_ID.test(id)) return null
   if (typeof seen !== 'string' || Number.isNaN(Date.parse(seen))) return null
   if (typeof empty !== 'boolean' || !Array.isArray(files) || files.length > MAX_FILES_PER_VERSION) return null
+  if (raw.keep !== undefined && typeof raw.keep !== 'boolean') return null
   const parsed = files.map(parseFile)
   if (parsed.some((f) => f === null)) return null
   return { ...raw, id, seen, empty, files: parsed as FileRef[] }
+}
+
+/** A keep count the Saves tab offers: a whole number from 1 to 100000. */
+export function isKeepLast(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= 100000
 }
 
 function parseRecord(key: string, raw: unknown): SaveRecord | null {
@@ -320,6 +334,7 @@ function parseRecord(key: string, raw: unknown): SaveRecord | null {
   if (keyOf(partition, folder, group) !== key) return null
   if (raw.about !== undefined && raw.about !== null && !isRecord(raw.about)) return null
   if (raw.dismissed !== undefined && typeof raw.dismissed !== 'boolean') return null
+  if (raw.keepLast !== undefined && raw.keepLast !== null && !isKeepLast(raw.keepLast)) return null
   const parsed = versions.map(parseVersion)
   if (parsed.some((v) => v === null)) return null
   return {
@@ -425,7 +440,8 @@ async function loadIndex(dir: string, card: { name: string; fingerprint: string 
   const index = previous.state === 'ok' ? previous.value : emptyIndex(card)
   const source: IndexSource =
     previous.state === 'ok' ? 'previous' : records.length > 0 || current.state === 'damaged' || previous.state === 'damaged' ? 'rebuilt' : 'new'
-  // Every version kept on disk is in the index, whichever copy was used. Versions are never lost.
+  // Only when a copy is used instead of the current index (it returned above otherwise) is every version record on disk merged in.
+  // A current index is never merged with the records, so a version removed on purpose can't come back from a left-behind record.
   for (const file of records) {
     const record = index.saves[file.key] ?? {
       key: file.key,
@@ -477,6 +493,14 @@ function cardOf(drive: Drive): { name: string; fingerprint: string } {
  * It does not hold the busy flag, so other jobs can run beside it. `shouldStop` is asked before each save; when it
  * says stop, the keep stops there, keeping everything it has already done, and the missing list is not updated.
  */
+/**
+ * A version the person made or kept from their own card. Versions from a shared file are never the newest copy for
+ * keeping, putting back or sharing. They are chosen only when the person picks them.
+ */
+export function isOwnVersion(version: VersionRef): boolean {
+  return version.from !== 'shared'
+}
+
 export async function keepSaves(
   drive: Drive,
   vault: string,
@@ -488,6 +512,7 @@ export async function keepSaves(
     missing: 0,
     unreadable: 0,
     tooBig: 0,
+    incomplete: status !== 'kept',
     source: 'current',
     ...(reason ? { reason } : {})
   })
@@ -539,7 +564,7 @@ export async function keepSaves(
         tooBig++
         continue
       }
-      const latest = record.versions[record.versions.length - 1]
+      const latest = record.versions.filter(isOwnVersion).at(-1)
       if (latest && sameFiles(latest.files, save)) {
         // The card matches the newest version. If that version's bytes were damaged in the vault, the card's copy repairs them.
         await healObjects(dir, latest, save, mounts.get(save.partition) ?? null)
@@ -560,16 +585,17 @@ export async function keepSaves(
         record.present = false
       }
     }
+    const outcome = { added, missing: countMissing(index), unreadable, tooBig, source }
     // Written even when stopped: every version added so far is in the index, so nothing is added twice.
-    await writeIndex(dir, index)
-    return {
-      status: interrupted ? 'interrupted' : 'kept',
-      added,
-      missing: countMissing(index),
-      unreadable,
-      tooBig,
-      source
+    // A full disk or a failed write is reported as a failed run, never as a finished one.
+    try {
+      await writeIndex(dir, index)
+    } catch {
+      return { ...none('failed'), ...outcome, incomplete: true }
     }
+    // A run is incomplete when it stopped, when a save could not be read or copied. Nothing older is removed in that case.
+    const incomplete = interrupted || unreadable > 0
+    return { ...none(interrupted ? 'interrupted' : 'kept'), ...outcome, incomplete }
   })
 }
 
@@ -711,7 +737,7 @@ export async function nextGoodFrom(snapshot: VaultSnapshot, key: string, version
   const at = record.versions.findIndex((v) => v.id === versionId)
   for (let i = at - 1; i >= 0; i--) {
     const candidate = record.versions[i]!
-    if (candidate.empty) continue
+    if (candidate.empty || !isOwnVersion(candidate)) continue
     const loaded = await versionFrom(snapshot, key, candidate.id)
     if (loaded.status === 'ok') return candidate.id
   }
@@ -846,4 +872,127 @@ export function versionPathsRefusal(folder: string, version: VersionRef): string
 /** Bytes a version holds, from its own record. Used to refuse a put-back that would be too big to hold in memory. */
 export function versionBytes(version: VersionRef): number {
   return version.files.reduce((sum, f) => sum + f.bytes, 0)
+}
+
+/**
+ * Runs one change to a card's index under the card's lock. Only a current index is changed: a copy used in place of a
+ * damaged one, or an index from a newer app, is refused (null). `task` returns the result and whether the index changed;
+ * a changed index is written first, and `afterWrite` runs next, still under the lock, so a file removal can follow it.
+ */
+export async function changeIndex<T>(
+  drive: Drive,
+  vault: string,
+  task: (index: VaultIndex, dir: string) => Promise<{ result: T; changed: boolean }>,
+  afterWrite?: (dir: string, index: VaultIndex) => Promise<void>
+): Promise<T | null> {
+  const dir = await existingCardFolder(vault, drive)
+  if (dir === null) return null
+  return locked(dir, async () => {
+    const { index, source } = await loadIndex(dir, cardOf(drive))
+    if (source !== 'current') return null
+    const { result, changed } = await task(index, dir)
+    if (changed) await writeIndex(dir, index)
+    if (afterWrite) await afterWrite(dir, index)
+    return result
+  })
+}
+
+/** Every object hash that a version of any save in the index names. */
+export function objectsNamedBy(index: VaultIndex): Set<string> {
+  const names = new Set<string>()
+  for (const record of Object.values(index.saves)) {
+    for (const version of record.versions) for (const file of version.files) names.add(file.sha256)
+  }
+  return names
+}
+
+/**
+ * Removes one object file, named by its hash. Only a plain file with a hash name is touched; a link or anything else is left.
+ * Returns true when the file is gone afterwards.
+ */
+export async function removeObjectFile(dir: string, sha: string): Promise<boolean> {
+  if (!SHA256.test(sha)) return false
+  const path = join(dir, 'objects', sha)
+  const info = await lstat(path).catch(() => null)
+  if (info === null) return true
+  if (!info.isFile()) return false
+  await unlink(path).catch(() => {})
+  return (await lstat(path).catch(() => null)) === null
+}
+
+/** Removes one version's record file, named by its version id. Same checks as removeObjectFile. */
+export async function removeVersionRecord(dir: string, id: string): Promise<boolean> {
+  if (!VERSION_ID.test(id)) return false
+  const path = join(dir, 'versions', `${id}.json`)
+  const info = await lstat(path).catch(() => null)
+  if (info === null) return true
+  if (!info.isFile()) return false
+  await unlink(path).catch(() => {})
+  return (await lstat(path).catch(() => null)) === null
+}
+
+/** Where a version that came from a shared file belongs. The card is not touched: this only adds the copy to the vault. */
+export interface ImportTarget {
+  key: string
+  partition: string
+  folder: string
+  group: string
+  kind: SaveKind
+  game: string | null
+}
+
+/**
+ * Keeps a save from a shared file as a new version in the vault, so the Saves tab can preview and put it back like any
+ * other copy. Nothing on the card changes here. The record is never marked as seen on the card, so it isn't listed as
+ * missing. Returns the new version's id, or null when it couldn't be kept.
+ */
+export async function addImportedVersion(drive: Drive, vault: string, target: ImportTarget, files: { rel: string; data: Buffer }[]): Promise<string | null> {
+  if (files.length === 0 || files.length > MAX_FILES_PER_VERSION) return null
+  const dir = await cardDir(vault, drive)
+  if (dir === null) return null
+  return locked(dir, async () => {
+    const { index, source } = await loadIndex(dir, cardOf(drive))
+    if (source === 'newer') return null
+    const now = new Date()
+    const id = newVersionId(now)
+    const refs: FileRef[] = []
+    for (const file of files) {
+      const sha = sha256Of(file.data)
+      await writeObject(dir, file.data, sha)
+      refs.push({ rel: file.rel, sha256: sha, bytes: file.data.length })
+    }
+    const empty = files.every((f) => f.data.length === 0 || f.data.every((b) => b === 0))
+    const version: VersionRef = { id, seen: now.toISOString(), empty, files: refs, from: 'shared' }
+    const record: SaveRecord = index.saves[target.key] ?? {
+      key: target.key,
+      partition: target.partition,
+      folder: target.folder,
+      group: target.group,
+      kind: target.kind,
+      game: target.game,
+      present: false,
+      lastSeen: null,
+      versions: []
+    }
+    await writeVersionRecord(dir, fingerprintOf(drive) ?? 'unknown', record, version)
+    record.versions.push(version)
+    index.saves[target.key] = record
+    await writeIndex(dir, index)
+    return id
+  })
+}
+
+/** Sets the details and notes the person wrote about one of their own saves. Only that save's record changes. */
+export async function setSaveAbout(drive: Drive, vault: string, key: string, about: Record<string, unknown>): Promise<boolean> {
+  const dir = await existingCardFolder(vault, drive)
+  if (dir === null) return false
+  return locked(dir, async () => {
+    const { index, source } = await loadIndex(dir, cardOf(drive))
+    if (source === 'newer') return false
+    const record = index.saves[key]
+    if (!record) return false
+    record.about = about
+    await writeIndex(dir, index)
+    return true
+  })
 }

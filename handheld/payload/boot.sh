@@ -25,6 +25,8 @@ ASOUNDRC="$FS/home/ark/.asoundrc"
 RETROARCH_CFGS=("$FS/home/ark/.config/retroarch/retroarch.cfg" "$FS/home/ark/.config/retroarch32/retroarch.cfg")
 LOG_DIR="/dev/shm/rk3326-studio-log"
 CLOCK_OK_AFTER=1704067200
+ZONEINFO="$FS/usr/share/zoneinfo"
+LOCALTIME="$FS/etc/localtime"
 
 # Emulator settings from the catalogue (data/handheld-settings.json), written in when the app is built. Fields:
 # id|file|key|style|tag|values. The card can only pick an id from here and one of its values.
@@ -84,6 +86,7 @@ other_games_root() {
 }
 
 VOLUME=""
+TIMEZONE=""
 BACKGROUNDS=off
 SCREENSAVER=0
 RECORD=0
@@ -114,6 +117,9 @@ load_settings() {
       volume=*)
         value=${line#volume=}
         case "$value" in ''|[0-9]|[0-9][0-9]|100) VOLUME=$value;; esac
+        ;;
+      timezone=*)
+        TIMEZONE=${line#timezone=}
         ;;
       backgrounds=*)
         value=${line#backgrounds=}
@@ -207,6 +213,9 @@ is_system_dir() {
 is_key_file() {
   case "$1" in
     "$ES_SETTINGS"|"${RETROARCH_CFGS[0]}"|"${RETROARCH_CFGS[1]}") ;;
+    "$FS"/roms/psp/ppsspp/PSP/SYSTEM/ppsspp.ini|"$FS"/roms/psp/ppsspp/PSP/SYSTEM/ppsspp.ini.sdl|\
+    "$FS"/roms2/psp/ppsspp/PSP/SYSTEM/ppsspp.ini|"$FS"/roms2/psp/ppsspp/PSP/SYSTEM/ppsspp.ini.sdl) ;;
+    "$FS/home/ark/.config/mupen64plus/mupen64plus.cfg"|"$FS/home/ark/.config/flycast/emu.cfg") ;;
     *) return 1 ;;
   esac
   [ ! -L "$1" ]
@@ -214,11 +223,15 @@ is_key_file() {
 
 # True when the entry names only what this app may change. Anything else stays in the journal, untouched.
 allowed_entry() { # kind group a b c d
-  local kind="$1" a="$3" b="$4"
+  local kind="$1" group="$2" a="$3" b="$4"
   case "$a$b" in *..*|*//*) return 1 ;; esac
   case "$kind" in
     replaced)
-      is_theme_picture "$a" || return 1
+      if [ "$group" = timezone ]; then
+        [ "$a" = "$LOCALTIME" ] || return 1
+      else
+        is_theme_picture "$a" || return 1
+      fi
       case "$b" in
         "$ORIGINALS"/*) ;;
         *) is_theme_picture "$b" || return 1 ;;
@@ -226,9 +239,26 @@ allowed_entry() { # kind group a b c d
       ;;
     added) is_system_file "$a" || return 1 ;;
     mkdir) is_system_dir "$a" || return 1 ;;
+    link)
+      [ "$group" = timezone ] && [ "$a" = "$LOCALTIME" ] || return 1
+      case "$b" in -) ;; ''|*[!A-Za-z0-9_./+-]*) return 1 ;; esac
+      ;;
     key)
       is_key_file "$a" || return 1
-      case "$b" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac
+      case "$c" in
+        ra|es) case "$b" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac ;;
+        ini:*)
+          # Dots are allowed in ini keys only (Flycast's rend.Resolution). Sections may have a hyphen (Video-Rice).
+          case "$b" in ''|*[!A-Za-z0-9_.]*) return 1 ;; esac
+          case "$a" in
+            */psp/ppsspp/PSP/SYSTEM/ppsspp.ini|*/psp/ppsspp/PSP/SYSTEM/ppsspp.ini.sdl) ;;
+            */home/ark/.config/mupen64plus/mupen64plus.cfg|*/home/ark/.config/flycast/emu.cfg) ;;
+            *) return 1 ;;
+          esac
+          case "${c#ini:}" in ''|*[!A-Za-z0-9_.-]*) return 1 ;; esac
+          ;;
+        *) return 1 ;;
+      esac
       ;;
     service)
       case "$a" in
@@ -267,8 +297,29 @@ undo_entry() { # kind group a b c d
     mkdir)
       rmdir -- "$a" 2>/dev/null
       ;;
+    link)
+      # Puts back the link that was there, or removes the one we made when there was none.
+      if [ "$b" = - ]; then
+        if [ -L "$a" ]; then rm -f -- "$a" || return 1; fi
+      else
+        tmp="$a.rk3326-tmp"
+        rm -f -- "$tmp"
+        ln -s -- "$b" "$tmp" && mv -f -- "$tmp" "$a" || { rm -f -- "$tmp"; return 1; }
+      fi
+      ;;
     key)
       [ -f "$a" ] || return 0
+      case "$a" in
+        */psp/ppsspp/PSP/SYSTEM/ppsspp.ini|*/psp/ppsspp/PSP/SYSTEM/ppsspp.ini.sdl)
+          ppsspp_running && { say "PPSSPP is running, so its settings are put back at the next start."; return 1; }
+          ;;
+        */home/ark/.config/mupen64plus/mupen64plus.cfg)
+          pgrep -x mupen64plus >/dev/null 2>&1 && { say "Mupen64Plus is running, so its settings are put back at the next start."; return 1; }
+          ;;
+        */home/ark/.config/flycast/emu.cfg)
+          pgrep -x flycast >/dev/null 2>&1 && { say "Flycast is running, so its settings are put back at the next start."; return 1; }
+          ;;
+      esac
       # A setting from the app goes back only while it still holds the value the app set. Otherwise the person changed
       # it, and it is left alone; the journal entry is dropped so that removal can finish.
       case "$group" in
@@ -330,6 +381,7 @@ es_file_ok() {
 
 # Writes the file with one key line replaced by `new` (or removed when new is "-"; appended when absent).
 edit_key() { # file key style new
+  case "$3" in ini:*) edit_ini_key "$1" "$2" "$3" "$4"; return ;; esac
   ENV_KEY="$2" ENV_STYLE="$3" ENV_NEW="$4" awk '
     BEGIN { k = ENVIRON["ENV_KEY"]; st = ENVIRON["ENV_STYLE"]; nl = ENVIRON["ENV_NEW"]; done = 0 }
     {
@@ -341,16 +393,89 @@ edit_key() { # file key style new
     END { if (!done && nl != "-") print nl }' "$1"
 }
 
-# Sets one key line in a file, journaling the old line first. style is es or ra.
+# ---- PPSSPP's ini: [Section] lines and Key = value lines ----
+
+# One awk program for reading and editing. Only the first key line in the named section counts; other sections and
+# other sections' keys are never touched. Line endings (CRLF) and a byte-order mark at the start of the file are kept.
+# ENV_MODE "print" prints the key's text (without CR) and stops; "edit" prints the whole file with the key replaced,
+# or removed when ENV_NEW is "-". A key that is not there changes nothing: nothing is ever added.
+INI_AWK='
+BEGIN { bom = ENVIRON["ENV_BOM"]; sec = ENVIRON["ENV_SEC"]; k = ENVIRON["ENV_KEY"]; nl = ENVIRON["ENV_NEW"]; mode = ENVIRON["ENV_MODE"]; cur = ""; done = 0 }
+{
+  body = $0; cr = ""; head = ""
+  if (substr(body, length(body), 1) == "\r") { cr = "\r"; body = substr(body, 1, length(body) - 1) }
+  if (NR == 1 && index(body, bom) == 1) { head = bom; body = substr(body, length(bom) + 1) }
+  if (body ~ /^\[.*\]$/) cur = substr(body, 2, length(body) - 2)
+  else if (!done && cur == sec && index(body, k) == 1 && substr(body, length(k) + 1) ~ /^[ \t]*=/) {
+    done = 1
+    if (mode == "print") { print body; exit }
+    if (nl != "-") print head nl cr
+    next
+  }
+  if (mode == "edit") print $0
+}'
+
+# The text of a key's line in an ini section, without its CR. Prints nothing when the key is not there.
+ini_key_line() { # file key style
+  LC_ALL=C ENV_BOM=$'\xef\xbb\xbf' ENV_SEC="${3#ini:}" ENV_KEY="$2" ENV_NEW="" ENV_MODE=print awk "$INI_AWK" "$1"
+}
+
+# True for a PPSSPP ini small enough to read, and a plain file (not a link).
+ini_file_ok() {
+  local size
+  [ -f "$1" ] && [ ! -L "$1" ] || return 1
+  size=$(wc -c < "$1" | tr -d ' ') || return 1
+  case "$size" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$size" -le 262144 ]
+}
+
+# Writes the ini file with one key replaced (or removed when new is "-"). Keeps a missing final newline missing.
+edit_ini_key() { # file key style new
+  local file="$1" key="$2" sec="${3#ini:}" new="$4" bom=$'\xef\xbb\xbf'
+  if [ -n "$(tail -c1 -- "$file")" ]; then
+    LC_ALL=C ENV_BOM="$bom" ENV_SEC="$sec" ENV_KEY="$key" ENV_NEW="$new" ENV_MODE=edit awk "$INI_AWK" "$file" | head -c -1
+  else
+    LC_ALL=C ENV_BOM="$bom" ENV_SEC="$sec" ENV_KEY="$key" ENV_NEW="$new" ENV_MODE=edit awk "$INI_AWK" "$file"
+  fi
+}
+
+# PPSSPP's binary, which the launcher starts. While it runs, its settings files are not touched.
+ppsspp_running() { pgrep -x PPSSPPSDL >/dev/null 2>&1 || pgrep -x PPSSPP >/dev/null 2>&1; }
+
+# True while the emulator that reads this setting file is running. Its file is not written then.
+emulator_name() { # file
+  case "$1" in
+    ppsspp) printf 'PPSSPP' ;;
+    mupen64plus) printf 'Mupen64Plus' ;;
+    flycast) printf 'Flycast' ;;
+    *) printf 'The emulator' ;;
+  esac
+}
+
+emulator_busy() { # file
+  case "$1" in
+    ppsspp) ppsspp_running ;;
+    mupen64plus) pgrep -x mupen64plus >/dev/null 2>&1 ;;
+    flycast) pgrep -x flycast >/dev/null 2>&1 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Sets one key line in a file, journaling the old line first. style is es, ra or ini:<Section>.
 set_key() { # group file key style new
   local group="$1" file="$2" key="$3" style="$4" new="$5" old
   [ -f "$file" ] && [ ! -L "$file" ] || return 0
-  if [ "$style" = es ]; then
-    es_file_ok "$file" || { say "$file is not in the expected form; left alone"; return 1; }
-    old=$(grep -m1 -F "name=\"$key\"" "$file")
-  else
-    old=$(grep -m1 -E "^$key[[:space:]]*=" "$file")
-  fi
+  case "$style" in
+    es)
+      es_file_ok "$file" || { say "$file is not in the expected form; left alone"; return 1; }
+      old=$(grep -m1 -F "name=\"$key\"" "$file")
+      ;;
+    ini:*)
+      ini_file_ok "$file" || { say "$file is not a size this app reads; left alone"; return 1; }
+      old=$(ini_key_line "$file" "$key" "$style")
+      ;;
+    *) old=$(grep -m1 -E "^$key[[:space:]]*=" "$file") ;;
+  esac
   [ -n "$old" ] || old="-"
   [ "$old" = "$new" ] && return 0
   entry_exists "$group" key "$file" "$key" || journal key "$group" "$file" "$key" "$style" "$old" || return 1
@@ -386,6 +511,60 @@ switch_dark_os_volume() {
   else
     restore_matching volume
   fi
+}
+
+# ---- Time zone chosen in the app ----
+
+# A zone name the handheld can use: letters, digits, _ + - and / only, no "..", and a file inside the zone folder. Some
+# zones are links to a newer name (Asia/Calcutta is Asia/Kolkata), so a link is fine when it stays inside that folder.
+# The name is never run or echoed; a bad one is only reported.
+zone_name_ok() { # name
+  local name="$1" base real
+  case "$name" in ''|/*|-*|*..*|*//*|*/) return 1 ;; esac
+  printf '%s\n' "$name" | grep -qE '^[A-Za-z0-9_+/-]{1,80}$' || return 1
+  base=$(readlink -f -- "$ZONEINFO") && real=$(readlink -f -- "$ZONEINFO/$name") || return 1
+  case "$real" in "$base"/*) [ -f "$real" ] ;; *) return 1 ;; esac
+}
+
+# Makes /etc/localtime a link to the zone the card asks for, the way dArkOS sets it: the link is written next to it and
+# then renamed over it. The original is journaled first (a link's target, or a copy of a plain file), so removal puts
+# it back. Nothing is done when the zone is already the one asked for. An empty setting gives back the original.
+apply_timezone() {
+  local name="$TIMEZONE" target old="" tmp journaled=0 link="$LOCALTIME"
+  if [ -z "$name" ]; then
+    restore_matching timezone
+    return 0
+  fi
+  if ! zone_name_ok "$name"; then
+    CHOICE_NOTES+=("The time zone in settings.conf is not one this handheld has, so the handheld's time zone was left as it was.")
+    write_choice_notes
+    return 0
+  fi
+  target="/usr/share/zoneinfo/$name"
+  if [ -L "$link" ]; then
+    old=$(readlink -- "$link") || old=""
+    [ "$old" = "$target" ] && return 0
+  fi
+  mkdir -p "$ORIGINALS" 2>/dev/null
+  entry_exists timezone link "$link" && journaled=1
+  entry_exists timezone replaced "$link" && journaled=1
+  if [ -e "$link" ] && [ ! -L "$link" ]; then
+    keep_original timezone "$link" "$ORIGINALS/localtime.rk3326-original" ||
+      { CHOICE_NOTES+=("The handheld's time zone could not be set: its original could not be kept. It was left as it was."); write_choice_notes; return 0; }
+  elif [ "$journaled" = 0 ]; then
+    journal link timezone "$link" "${old:--}" "$target" ||
+      { CHOICE_NOTES+=("The handheld's time zone could not be set. It was left as it was."); write_choice_notes; return 0; }
+  fi
+  tmp="$link.rk3326-tmp"
+  rm -f -- "$tmp"
+  if ln -s -- "$target" "$tmp" && mv -f -- "$tmp" "$link"; then
+    flush "${link%/*}"
+  else
+    rm -f -- "$tmp"
+    CHOICE_NOTES+=("The handheld's time zone could not be set. It was left as it was.")
+    write_choice_notes
+  fi
+  return 0
 }
 
 # ---- Backgrounds ----
@@ -532,22 +711,46 @@ table_row() { # id
 
 # The files a table entry names. "retroarch" is both RetroArch folders, 32-bit and 64-bit.
 setting_files() { # file
+  local root
   case "$1" in
     retroarch) printf '%s\n' "${RETROARCH_CFGS[@]}" ;;
     es_settings) printf '%s\n' "$ES_SETTINGS" ;;
+    mupen64plus) printf '%s\n' "$FS/home/ark/.config/mupen64plus/mupen64plus.cfg" ;;
+    flycast) printf '%s\n' "$FS/home/ark/.config/flycast/emu.cfg" ;;
+    ppsspp)
+      # Both files: the launcher copies ppsspp.ini.sdl over ppsspp.ini at each start, and back on exit. Either card.
+      for root in roms roms2; do
+        [ -d "$FS/$root/psp/ppsspp/PSP/SYSTEM" ] && [ ! -L "$FS/$root/psp/ppsspp/PSP/SYSTEM" ] || continue
+        mount_check "$FS/$root" || continue
+        printf '%s\n' "$FS/$root/psp/ppsspp/PSP/SYSTEM/ppsspp.ini" "$FS/$root/psp/ppsspp/PSP/SYSTEM/ppsspp.ini.sdl"
+      done
+      ;;
   esac
 }
 
 # The line a value is written as, in the style of its file.
 setting_line() { # style tag key value
-  if [ "$1" = es ]; then printf '<%s name="%s" value="%s" />' "$2" "$3" "$4"
-  else printf '%s = "%s"' "$3" "$4"; fi
+  case "$1" in
+    es) printf '<%s name="%s" value="%s" />' "$2" "$3" "$4" ;;
+    ini:*)
+      # PPSSPP writes its booleans as True and False. The card and the catalogue say true and false.
+      case "$4" in
+        true) printf '%s = True' "$3" ;;
+        false) printf '%s = False' "$3" ;;
+        *) printf '%s = %s' "$3" "$4" ;;
+      esac
+      ;;
+    *) printf '%s = "%s"' "$3" "$4" ;;
+  esac
 }
 
 # The line that holds a key in a file now, or nothing when the file has no such key.
 key_line() { # file key style
-  if [ "$3" = es ]; then grep -m1 -F "name=\"$2\"" "$1"
-  else grep -m1 -E "^$2[[:space:]]*=" "$1"; fi
+  case "$3" in
+    es) grep -m1 -F "name=\"$2\"" "$1" ;;
+    ini:*) ini_key_line "$1" "$2" "$3" ;;
+    *) grep -m1 -E "^$2[[:space:]]*=" "$1" ;;
+  esac
 }
 
 # True when the key in the file still holds the line the app set for this group (group is handheld:<id>:<value>).
@@ -576,6 +779,13 @@ journal_old() { # group file key
     $1 == "key" && $2 == ENVIRON["ENV_G"] && $3 == ENVIRON["ENV_P"] && $4 == ENVIRON["ENV_K"] { print $6; exit }' "$MANIFEST"
 }
 
+# True when one of the paths is a plain file (not a link).
+any_plain_file() {
+  local f
+  for f in "$@"; do [ -f "$f" ] && [ ! -L "$f" ] && return 0; done
+  return 1
+}
+
 in_list() { # value list
   local v
   for v in $2; do [ "$v" = "$1" ] && return 0; done
@@ -598,6 +808,10 @@ apply_emulator_settings() {
   done
   for row in "${HANDHELD_TABLE[@]}"; do
     IFS='|' read -r tid tfile tkey tstyle ttag tvalues <<< "$row"
+    if emulator_busy "$tfile"; then
+      CHOICE_NOTES+=("$tid: $(emulator_name "$tfile") is running, so it is changed at the next start.")
+      continue
+    fi
     want=${CHOICES[$tid]:-}
     if [ -n "$want" ] && ! in_list "$want" "$tvalues"; then
       CHOICE_NOTES+=("$tid: $want is not one of its values, so it is left as it is.")
@@ -617,9 +831,21 @@ apply_emulator_settings() {
         CHOICE_NOTES+=("$tid: $tkey was changed in ${f#"$FS"} after the app set it, so it is left as it is.")
       fi
     done < <(setting_files "$tfile")
+    # PPSSPP's two files move together: when the person changed one, neither is written.
+    if [ "$tfile" = ppsspp ] && [ "$blocked" != "|" ]; then
+      for f in "${files[@]}"; do blocked="$blocked$f|"; done
+    fi
     # Take back what was set for another value (only while it is still ours), then set the wanted one.
     restore_matching "handheld:$tid:*" "handheld:$tid:$want"
     [ -n "$want" ] || continue
+    if [ "$tfile" = ppsspp ] && ! any_plain_file "${files[@]}"; then
+      CHOICE_NOTES+=("$tid: no PPSSPP settings file was found on the games cards (PPSSPP may not have been run yet), so nothing was changed.")
+      continue
+    fi
+    if [ "$tfile" != ppsspp ] && ! any_plain_file "${files[@]}"; then
+      CHOICE_NOTES+=("$tid: $(emulator_name "$tfile") has no settings file yet (it may not have been run), so nothing was changed.")
+      continue
+    fi
     for f in "${files[@]}"; do
       case "$blocked" in *"|$f|"*) continue ;; esac
       [ -f "$f" ] && [ ! -L "$f" ] || continue
@@ -893,6 +1119,7 @@ before_stage() {
   load_settings || { [ "$clear_pending" = 1 ] && run_clear; return 0; }
   switch_dark_os_volume
   apply_emulator_settings
+  apply_timezone
   local theme="" use_pictures=0
   theme=$(theme_in_use)
 

@@ -8,7 +8,9 @@ import { cardName } from './card-name'
 import { buildSavesView, type SavesView } from '../core/saves-view'
 import { keepSaves, setDismissed, vaultIndexOf, type KeepOutcome, type VersionRef } from '../core/save-vault'
 import { applyRestore, planRestore, type RestoreOutcome, type RestorePreview, type RestoreTarget } from '../core/save-restore'
+import { applyRetention, KEEP_CHOICES, planRetention, setVersionKept, type KeepChoice, type RetentionOutcome, type RetentionPreview } from '../core/save-prune'
 import type { LedgerItem } from '../core/ledger'
+import { registerShareHandlers } from './save-share'
 
 /*
  * The Saves tab's handlers. The window sends ids and save keys only, never paths. Putting saves back shares the busy
@@ -30,8 +32,12 @@ export interface SaveVersionInfo {
   id: string
   seen: string
   empty: boolean
+  /** True for a version that came from a shared file. Never chosen automatically. */
+  shared: boolean
   bytes: number
   files: number
+  /** True when the person marked this version Keep. It is never removed. */
+  kept: boolean
 }
 
 const KEY = /^[^\n\r]{1,600}$/
@@ -69,6 +75,10 @@ async function writeSavesSettings(settings: SavesSettings): Promise<void> {
 
 function isKey(value: unknown): value is string {
   return typeof value === 'string' && KEY.test(value)
+}
+
+function isChoice(value: unknown): value is KeepChoice {
+  return value === 'all' || (typeof value === 'number' && (KEEP_CHOICES as readonly number[]).includes(value))
 }
 
 function isTargets(value: unknown): value is RestoreTarget[] {
@@ -116,6 +126,7 @@ function progressSender(sender: WebContents, channel: string) {
 }
 
 export function registerSaveHandlers(deps: SavesDeps): void {
+  registerShareHandlers(deps)
   ipcMain.handle('saves:view', async (_event: IpcMainInvokeEvent, id: unknown): Promise<SavesView | null> => {
     const drive = await deps.findDrive(id)
     const vault = drive && deps.vaultFor(drive)
@@ -150,8 +161,10 @@ export function registerSaveHandlers(deps: SavesDeps): void {
       id: v.id,
       seen: v.seen,
       empty: v.empty,
+      shared: v.from === 'shared',
       bytes: v.files.reduce((sum, f) => sum + f.bytes, 0),
-      files: v.files.length
+      files: v.files.length,
+      kept: v.keep === true
     }))
   })
 
@@ -178,6 +191,35 @@ export function registerSaveHandlers(deps: SavesDeps): void {
         progress.flush()
       }
     })
+  })
+
+  // "Keep" marks one version: it is then never removed. Writes the vault's index only; the card is not touched.
+  ipcMain.handle('saves:keep-version', async (_event, id: unknown, key: unknown, versionId: unknown, keep: unknown): Promise<boolean | { status: 'busy' } | null> => {
+    if (!isKey(key) || typeof versionId !== 'string' || !VERSION_ID.test(versionId) || typeof keep !== 'boolean') throw new Error('Invalid version')
+    return locked(deps, async () => {
+      const drive = await deps.findDrive(id)
+      const vault = drive && deps.vaultFor(drive)
+      if (!drive || !vault) return null
+      return setVersionKept(drive, vault, key, versionId, keep)
+    })
+  })
+
+  // Lowering the count: a preview first. Reads the card and the vault; removes nothing and takes no busy flag.
+  ipcMain.handle('saves:retention-plan', async (_event, id: unknown, key: unknown, choice: unknown): Promise<RetentionPreview | null> => {
+    if (!isKey(key) || !isChoice(choice)) throw new Error('Invalid keep count')
+    const drive = await deps.findDrive(id)
+    const vault = drive && deps.vaultFor(drive)
+    if (!drive || !vault) return null
+    return planRetention(drive, vault, key, choice)
+  })
+
+  // Carries out a preview. Removes only the files the index no longer names. Takes no busy flag: it writes only the vault.
+  ipcMain.handle('saves:retention-apply', async (_event, id: unknown, planId: unknown): Promise<RetentionOutcome | null> => {
+    if (typeof planId !== 'string' || !PLAN_ID.test(planId)) throw new Error('Invalid preview')
+    const drive = await deps.findDrive(id)
+    const vault = drive && deps.vaultFor(drive)
+    if (!drive || !vault) return null
+    return applyRetention(drive, vault, planId)
   })
 
   // "I removed these on purpose": flags missing saves only. Their copies stay.

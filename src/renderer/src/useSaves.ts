@@ -2,13 +2,23 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { BackupProgress } from '../../core/types'
 import type { RestoreOutcome, RestorePreview, RestoreTarget } from '../../core/save-restore'
 import type { SavesView } from '../../core/saves-view'
+import type { KeepChoice, RetentionOutcome, RetentionPreview } from '../../core/save-prune'
 
 export interface SaveVersion {
   id: string
   seen: string
   empty: boolean
+  /** From a shared file. Only chosen when the person picks it. */
+  shared: boolean
   bytes: number
   files: number
+  kept: boolean
+}
+
+/** A keep count waiting to be confirmed: lowering it would remove these older versions. */
+export interface KeepPlanState {
+  key: string
+  preview: RetentionPreview
 }
 
 export type SavesLoad = { status: 'loading' } | { status: 'ready'; view: SavesView } | { status: 'error' }
@@ -43,6 +53,14 @@ export interface SavesState {
   result: { outcome: RestoreOutcome; at: number } | null
   /** Confirms the open preview. */
   apply: () => void
+  /** Marks a version Keep, or clears it. Never removes anything. */
+  setVersionKept: (key: string, versionId: string, keep: boolean) => Promise<void>
+  /** Sets how many versions of one save to keep. Lowering it asks first, through keepPlan. */
+  chooseKeepCount: (key: string, choice: KeepChoice) => Promise<void>
+  keepPlan: KeepPlanState | null
+  cancelKeepPlan: () => void
+  /** Confirms a keep-count preview: removes the older versions it named. */
+  confirmKeepPlan: () => Promise<void>
   announcement: string
 }
 
@@ -63,6 +81,7 @@ export function useSaves(driveId: string, onChanged: () => Promise<void> | void)
   const [progress, setProgress] = useState<BackupProgress | null>(null)
   const [result, setResult] = useState<SavesState['result']>(null)
   const [announcement, setAnnouncement] = useState('')
+  const [keepPlan, setKeepPlan] = useState<KeepPlanState | null>(null)
   const mounted = useRef(true)
   const latest = useRef(0)
   const onChangedRef = useRef(onChanged)
@@ -92,6 +111,7 @@ export function useSaves(driveId: string, onChanged: () => Promise<void> | void)
     setResult(null)
     setOpenKey(null)
     setVersions({})
+    setKeepPlan(null)
     void reload()
   }, [reload])
 
@@ -113,6 +133,8 @@ export function useSaves(driveId: string, onChanged: () => Promise<void> | void)
       if (!mounted.current) return
       if (outcome && outcome.added > 0) {
         setAnnouncement(`Kept ${outcome.added} new ${outcome.added === 1 ? 'copy' : 'copies'} of saves on this computer.`)
+      } else if (outcome && outcome.incomplete) {
+        setAnnouncement("The copy of saves didn't finish. Some saves were not copied.")
       }
     } catch {
       /* A failed keep is not shown as an error here: the saves on the card are unchanged. */
@@ -135,15 +157,12 @@ export function useSaves(driveId: string, onChanged: () => Promise<void> | void)
     void window.studio.setKeepSavesOnPlug(on).catch(() => {})
   }, [])
 
-  const openSave = useCallback(
-    (key: string | null) => {
-      setOpenKey(key)
-      if (key === null) return
-      setVersions((current) => (current[key] ? current : { ...current, [key]: 'loading' }))
+  const loadVersions = useCallback(
+    (key: string) => {
+      setVersions((current) => (current[key] && current[key] !== 'error' ? current : { ...current, [key]: 'loading' }))
       void window.studio.saveVersions(driveId, key).then(
         (list) => {
-          if (!mounted.current) return
-          setVersions((current) => ({ ...current, [key]: list ?? 'error' }))
+          if (mounted.current) setVersions((current) => ({ ...current, [key]: list ?? 'error' }))
         },
         () => {
           if (mounted.current) setVersions((current) => ({ ...current, [key]: 'error' }))
@@ -152,6 +171,66 @@ export function useSaves(driveId: string, onChanged: () => Promise<void> | void)
     },
     [driveId]
   )
+
+  const openSave = useCallback(
+    (key: string | null) => {
+      setOpenKey(key)
+      if (key === null) return
+      setKeepPlan(null)
+      loadVersions(key)
+    },
+    [loadVersions]
+  )
+
+  const setVersionKept = useCallback(
+    async (key: string, versionId: string, keep: boolean) => {
+      await window.studio.setVersionKept(driveId, key, versionId, keep).catch(() => null)
+      loadVersions(key)
+    },
+    [driveId, loadVersions]
+  )
+
+  const chooseKeepCount = useCallback(
+    async (key: string, choice: KeepChoice) => {
+      const preview = await window.studio.planKeepCount(driveId, key, choice).catch(() => null)
+      if (!mounted.current) return
+      if (!preview || preview.refused) {
+        setAnnouncement(preview?.refused ?? "The card couldn't be read, so nothing was removed.")
+        return
+      }
+      // Raising the count, or nothing to remove: no question needed.
+      if (preview.count === 0) {
+        const outcome = await window.studio.applyKeepCount(driveId, preview.planId).catch(() => null)
+        if (!mounted.current) return
+        setKeepPlan(null)
+        setAnnouncement(outcome ? 'Keep count saved.' : "The keep count couldn't be saved.")
+        await reload()
+        loadVersions(key)
+        return
+      }
+      setKeepPlan({ key, preview })
+    },
+    [driveId, loadVersions, reload]
+  )
+
+  const cancelKeepPlan = useCallback(() => setKeepPlan(null), [])
+
+  const confirmKeepPlan = useCallback(async () => {
+    if (!keepPlan) return
+    const { key, preview } = keepPlan
+    const outcome: RetentionOutcome | null = await window.studio.applyKeepCount(driveId, preview.planId).catch(() => null)
+    if (!mounted.current) return
+    setKeepPlan(null)
+    setAnnouncement(
+      outcome === null
+        ? "Nothing was removed. Make the change again."
+        : outcome.status === 'done'
+          ? `Removed ${outcome.removed} older ${outcome.removed === 1 ? 'version' : 'versions'}.`
+          : `Stopped. ${outcome.removed} ${outcome.removed === 1 ? 'version was' : 'versions were'} removed from the list; ${outcome.filesLeft} file${outcome.filesLeft === 1 ? ' was' : 's were'} left in place.`
+    )
+    await reload()
+    loadVersions(key)
+  }, [driveId, keepPlan, loadVersions, reload])
 
   const previewRestore = useCallback(
     (label: string, targets: RestoreTarget[]) => {
@@ -229,6 +308,11 @@ export function useSaves(driveId: string, onChanged: () => Promise<void> | void)
     progress,
     result,
     apply,
+    setVersionKept,
+    chooseKeepCount,
+    keepPlan,
+    cancelKeepPlan,
+    confirmKeepPlan,
     announcement
   }
 }

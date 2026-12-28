@@ -1,0 +1,26 @@
+/* The shared-saves panel on the Saves tab. Hairlines and space; no icons. */
+.save-share .share-buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.75rem 0; }
+.share-panel { display: grid; gap: 0.75rem; border-top: 1px solid var(--line); padding-top: 1rem; margin-top: 0.5rem; }
+.share-panel h4 { margin: 0; font-size: 1.05rem; overflow-wrap: anywhere; }
+.share-panel h5 { margin: 0.5rem 0 0; font-size: 0.95rem; }
+.share-text {
+  margin: 0;
+  max-height: 16rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--line);
+  padding: 0.75rem;
+  font-size: 0.85rem;
+}
+.share-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.25rem; }
+.share-name { overflow-wrap: anywhere; }
+.share-details { margin: 0; display: grid; gap: 0.25rem; }
+.share-details div { display: grid; grid-template-columns: minmax(7rem, 1fr) 2fr; gap: 0.5rem; }
+.share-details dt { color: var(--muted); }
+.share-details dd { margin: 0; overflow-wrap: anywhere; }
+.share-notes { margin: 0; padding-left: 1.25rem; display: grid; gap: 0.75rem; }
+.share-notes li { display: grid; gap: 0.2rem; }
+.note-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.save-share .field { display: grid; gap: 0.25rem; }
+.save-share .field input, .save-share .field textarea { font: inherit; padding: 0.4rem; border: 1px solid var(--line); background: var(--bg); color: var(--text); max-width: 100%; }

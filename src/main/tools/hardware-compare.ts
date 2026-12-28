@@ -216,11 +216,23 @@ function isInside(child: string, parent: string): boolean {
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
 }
 
+/** One device a file's hash is listed for. Text only: the window shows it as it is. */
+export interface DeviceMatch {
+  board: string
+  screen: string
+  system: string
+  file: string
+  source: string
+  confirmedBy: string
+}
+
 export interface ScreenFileLine {
   name: string
   status: 'known' | 'unknown' | 'unreadable'
   board?: string
   screen?: string
+  /** Every device listed for this hash. Empty unless status is 'known'. */
+  matches?: DeviceMatch[]
   reason?: string
 }
 
@@ -246,7 +258,16 @@ export async function screenFileStatuses(drive: Drive, table: SignatureTable): P
     }
     const result: Lookup = lookupBytes(table, bytes)
     if (result.status === 'known') {
-      lines.push({ name, status: 'known', board: result.entry.board, screen: result.entry.screen })
+      const e = result.entry
+      const match: DeviceMatch = {
+        board: e.board,
+        screen: e.screen,
+        system: e.system,
+        file: e.file,
+        source: e.source,
+        confirmedBy: e.confirmed_by
+      }
+      lines.push({ name, status: 'known', board: e.board, screen: e.screen, matches: [match] })
     } else if (result.status === 'unknown') {
       lines.push({ name, status: 'unknown' })
     } else {
