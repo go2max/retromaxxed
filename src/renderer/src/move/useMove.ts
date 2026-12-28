@@ -1,0 +1,184 @@
+import { useCallback, useEffect, useState } from 'react'
+import type { MoveView } from '../../../main/move-state'
+import type { FlashPlan } from '../../../core/flash'
+import type { FlashOutcome, FlashRefusal } from '../../../core/move-types'
+import type { HashComparison } from '../../../core/os-image'
+import type { ReadyState } from '../../../core/bring-over'
+import type { BackupOutcome, Partition, EjectOutcome } from '../../../core/types'
+import type { Sample } from './text'
+
+export type { MoveView }
+
+export interface MoveCard {
+  id: string
+  name: string
+  size: number | null
+  isOld: boolean
+  verdict: { ok: true } | { ok: false; reason: string } | null
+  partitions: { label: string | null; filesystem: string | null; size: number | null; mounted: boolean; files: number | null }[]
+}
+
+/** A system the flow may offer, as data/systems.json gives it plus this board's match. */
+export interface SystemOption {
+  system: {
+    id: string
+    name: string
+    summary: string
+    releases: string
+    guide: string
+    publishedHash: { kind: 'sha1' | 'sha256'; of: 'image' | 'download' } | null
+    minCardBytes: number
+    writeWith?: 'rufus'
+    warnings: string[]
+  }
+  reason: string
+  confirmed: boolean
+  boards: { board: string; group: string; status: 'tested' | 'beta' | 'untested' }[]
+}
+
+export interface ModelRow {
+  folder: string
+  board: string
+  group: string | null
+  sameScreen: boolean
+  refusal: string | null
+  tried: boolean
+}
+
+export interface ModelGroupView {
+  kinds: string[]
+  folders: { folder: string; board: string; kinds: string[]; partial: boolean; likeOldCard: { matches: number; compared: number } | null }[]
+}
+
+export type ImageResult =
+  | { status: 'checked'; view: MoveView | null }
+  | { status: 'refused'; reason: string }
+  | { status: 'failed'; reason: 'tool' | 'other' }
+  | { status: 'cancelled' }
+
+export type WriteResult = { status: 'blocked'; why: string } | { status: 'outcome'; outcome: FlashOutcome }
+
+export type ProgressKind = 'copy' | 'bring' | 'backup' | 'image' | 'write'
+export interface Progress {
+  kind: ProgressKind
+  stage: string | null
+  done: number
+  total: number
+  samples: Sample[]
+}
+
+/** Typed wrapper over the bridge. Every call goes to the main process, which checks again. */
+export const move = {
+  view: (id: string) => window.studio.move.view(id) as Promise<MoveView | null>,
+  begin: (id: string) => window.studio.move.begin(id) as Promise<{ status: 'ok'; view: MoveView } | { status: 'not-arkos' } | { status: 'gone' }>,
+  startOver: (id: string) => window.studio.move.startOver(id),
+  go: (id: string, step: number) => window.studio.move.go(id, step) as Promise<MoveView | null>,
+  copyChoose: (id: string) => window.studio.move.copyChoose(id) as Promise<MoveView | null>,
+  copyPlan: (id: string) => window.studio.move.copyPlan(id) as Promise<CopyPlanView | null>,
+  copyStart: (id: string) => window.studio.move.copyStart(id) as Promise<MoveView | { status: 'failed'; why: string }>,
+  copySkip: (id: string) => window.studio.move.copySkip(id) as Promise<MoveView | null>,
+  backup: (id: string) => window.studio.move.backup(id) as Promise<BackupOutcome | { status: 'failed'; why: string } | null>,
+  pause: () => window.studio.move.pause(),
+  systems: (id: string) => window.studio.move.systems(id) as Promise<{ board: string | null; systems: SystemOption[] } | null>,
+  chooseSystem: (id: string, systemId: string) => window.studio.move.chooseSystem(id, systemId) as Promise<MoveView | null>,
+  openLink: (systemId: string, which: 'releases' | 'guide') => window.studio.move.openLink(systemId, which),
+  openRufus: () => window.studio.move.openRufus(),
+  pickImage: (id: string) => window.studio.move.pickImage(id) as Promise<ImageResult>,
+  practiceImage: (id: string) => window.studio.move.practiceImage(id) as Promise<ImageResult>,
+  cancelCheck: () => window.studio.move.cancelCheck(),
+  hashCheck: (id: string, typed: string) => window.studio.move.hashCheck(id, typed) as Promise<HashComparison | null>,
+  allowWriting: (on: boolean) => window.studio.move.allowWriting(on),
+  cards: (id: string) => window.studio.move.cards(id) as Promise<{ cards: MoveCard[] } | null>,
+  practiceRun: (id: string, cardId: string) => window.studio.move.practiceRun(id, cardId) as Promise<FlashPlan | { status: 'failed'; why: string } | null>,
+  write: (id: string, cardId: string, typed: string) => window.studio.move.write(id, cardId, typed) as Promise<WriteResult>,
+  cancelWrite: () => window.studio.move.cancelWrite(),
+  rufusCard: (id: string, cardId: string) => window.studio.move.rufusCard(id, cardId) as Promise<MoveView | { status: 'failed'; why: string }>,
+  models: (id: string) => window.studio.move.models(id) as Promise<ModelsView | null>,
+  modelPlan: (id: string, folder: string) => window.studio.move.modelPlan(id, folder) as Promise<ModelPlanView | null>,
+  modelApply: (id: string, folder: string) => window.studio.move.modelApply(id, folder) as Promise<ModelApplyView>,
+  started: (id: string, value: boolean) => window.studio.move.started(id, value) as Promise<MoveView | null>,
+  ejectNew: (id: string) => window.studio.move.ejectNew(id) as Promise<EjectOutcome>,
+  ready: (id: string) => window.studio.move.ready(id) as Promise<ReadyState | null>,
+  bringPlan: (id: string) => window.studio.move.bringPlan(id) as Promise<BringPlanView | null>,
+  bringStart: (id: string) => window.studio.move.bringStart(id) as Promise<MoveView | { status: 'failed'; why: string } | { status: 'not-ready'; ready: ReadyState }>
+}
+
+export interface CopyPlanView {
+  status: 'ok' | 'old-missing'
+  files?: number
+  bytes?: number
+  existing?: number
+  freeBytes?: number | null
+  tooBig?: string[]
+  refusal?: string | null
+  notes?: string[]
+}
+
+export interface ModelsView {
+  status: 'ok' | 'no-card' | 'no-start-part'
+  folders?: ModelRow[]
+  picked?: string | null
+  groups?: { reference: string | null; groups: ModelGroupView[] }
+  applied?: string | null
+}
+
+export interface ModelPlanView {
+  folder: string
+  board: string
+  group: string | null
+  writes: string[]
+  moveAside: string[]
+  bytes: number
+  freeBytes: number | null
+  refusal: string | null
+}
+
+export type ModelApplyView =
+  | { status: 'done'; copied: number; moved: string[] }
+  | { status: 'failed'; reason: string; restored: boolean; problems: string[] }
+  | { status: 'failed'; why: string }
+
+export interface BringPlanView {
+  status: 'ok' | 'no-card' | 'no-source'
+  from?: 'folder' | 'drive'
+  files?: number
+  bytes?: number
+  existing?: number
+  freeBytes?: number | null
+  tooBig?: string[]
+  refusal?: string | null
+  leftOut?: string[]
+  problems?: string[]
+}
+
+export type { Partition, FlashRefusal }
+
+/** Keeps the progress of one job and a few recent samples, so the time left can be worked out. */
+export function useProgress(): { progress: Progress | null; clear: (kind?: ProgressKind) => void } {
+  const [progress, setProgress] = useState<Progress | null>(null)
+  useEffect(() => {
+    return window.studio.move.onProgress((event) => {
+      const now = Date.now()
+      setProgress((current) => {
+        const same = current && current.kind === event.kind
+        const samples = same && event.done >= current.done ? [...current.samples, { at: now, done: event.done, total: event.total }].slice(-30) : [{ at: now, done: event.done, total: event.total }]
+        return { kind: event.kind, stage: event.stage ?? null, done: event.done, total: event.total, samples }
+      })
+    })
+  }, [])
+  const clear = useCallback((kind?: ProgressKind) => setProgress((current) => (kind && current?.kind !== kind ? current : null)), [])
+  return { progress, clear }
+}
+
+/** The systems offered for this card, and the one chosen (if any). */
+export function useSystemOptions(driveId: string, systemId: string | null): { systems: SystemOption[]; chosen: SystemOption | null } {
+  const [systems, setSystems] = useState<SystemOption[]>([])
+  useEffect(() => {
+    let alive = true
+    void move.systems(driveId).then((r) => alive && setSystems(r?.systems ?? []))
+    return () => {
+      alive = false
+    }
+  }, [driveId])
+  return { systems, chosen: systems.find((s) => s.system.id === systemId) ?? null }
+}
