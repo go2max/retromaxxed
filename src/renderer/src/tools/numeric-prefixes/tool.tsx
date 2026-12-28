@@ -11,6 +11,8 @@ interface Candidate {
   chosen: boolean
   allowed: boolean
   note: string | null
+  /** In "File names too" mode: what happens to the file, or why it is left alone. */
+  fileNote: string | null
 }
 interface FolderPlan {
   folder: string
@@ -20,13 +22,25 @@ interface FolderPlan {
   candidates: Candidate[]
 }
 interface Preview {
+  mode: Mode
+  previewId?: string
   note: string | null
   folders: FolderPlan[]
 }
-interface ApplyDone {
+type Mode = 'titles' | 'files'
+
+interface TitlesDone {
   status: 'done'
   changed: number
   skipped: string[]
+}
+interface FilesDone {
+  status: 'files'
+  total: number
+  renamed: number
+  done: { name: string; to: string }[]
+  skipped: { name: string; reason: string }[]
+  stopped: string | null
 }
 
 function isPreview(value: unknown): value is Preview {
@@ -34,17 +48,18 @@ function isPreview(value: unknown): value is Preview {
 }
 
 function Screen({ run, progress }: ToolScreenProps) {
+  const [mode, setMode] = useState<Mode>('titles')
   const [preview, setPreview] = useState<Preview | null>(null)
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
-  const [done, setDone] = useState<ApplyDone | null>(null)
+  const [done, setDone] = useState<TitlesDone | FilesDone | null>(null)
 
   const look = async () => {
     setBusy(true)
     setMessage(null)
     setDone(null)
-    const result = await run('preview')
+    const result = await run('preview', { mode })
     setBusy(false)
     if (!result.ok || !isPreview(result.value)) {
       setPreview(null)
@@ -52,7 +67,7 @@ function Screen({ run, progress }: ToolScreenProps) {
       return
     }
     setPreview(result.value)
-    setPicked(new Set(result.value.folders.flatMap((f) => f.candidates.filter((c) => c.chosen).map((c) => c.id))))
+    setPicked(new Set(result.value.folders.flatMap((f) => f.candidates.filter((c) => c.chosen && c.allowed).map((c) => c.id))))
   }
 
   const toggle = (id: string) => {
@@ -65,9 +80,10 @@ function Screen({ run, progress }: ToolScreenProps) {
   }
 
   const change = async () => {
+    if (!preview) return
     setBusy(true)
     setMessage(null)
-    const result = await run('apply', { picks: [...picked] })
+    const result = await run('apply', { mode: preview.mode, picks: [...picked], previewId: preview.previewId })
     setBusy(false)
     if (!result.ok) {
       setMessage(
@@ -77,9 +93,9 @@ function Screen({ run, progress }: ToolScreenProps) {
       )
       return
     }
-    const value = result.value as { status: string; changed?: number; skipped?: string[] }
-    if (value.status === 'done') {
-      setDone(value as ApplyDone)
+    const value = result.value as { status: string }
+    if (value.status === 'done' || value.status === 'files') {
+      setDone(value as TitlesDone | FilesDone)
       setPreview(null)
       setPicked(new Set())
       return
@@ -95,7 +111,21 @@ function Screen({ run, progress }: ToolScreenProps) {
 
   return (
     <div className="numeric-prefixes">
-      <p className="muted">Only the title the handheld shows changes. File names, saves and artwork stay as they are. Undo any change in History.</p>
+      <p className="muted">Each change can be undone in History.</p>
+
+      {!preview && !done && (
+        <fieldset className="prefix-mode">
+          <legend>What to change</legend>
+          <label className="prefix-choice">
+            <input type="radio" name="prefix-mode" checked={mode === 'titles'} onChange={() => setMode('titles')} disabled={busy} />
+            <span>Titles only. File names stay as they are.</span>
+          </label>
+          <label className="prefix-choice">
+            <input type="radio" name="prefix-mode" checked={mode === 'files'} onChange={() => setMode('files')} disabled={busy} />
+            <span>File names too. Saves and pictures move with each game.</span>
+          </label>
+        </fieldset>
+      )}
 
       {!preview && !done && (
         <p>
@@ -108,11 +138,33 @@ function Screen({ run, progress }: ToolScreenProps) {
       {busy && progress && <p className="muted small">Working… {progress.done} of {progress.total}</p>}
       {message && <p role="status">{message}</p>}
 
-      {done && (
+      {done && done.status === 'done' && (
         <p role="status">
           Changed {done.changed} {done.changed === 1 ? 'title' : 'titles'}. Undo it in History.
           {done.skipped.length > 0 && <span className="muted small block">{done.skipped.length} left alone. For example: {done.skipped[0]}</span>}
         </p>
+      )}
+
+      {done && done.status === 'files' && (
+        <section role="status">
+          <p>
+            Renamed {done.renamed} of {done.total} {done.total === 1 ? 'game' : 'games'}. Each one has its own Undo in History.
+          </p>
+          {done.stopped && <p>{done.stopped} Done so far: {done.renamed}.</p>}
+          {done.skipped.length > 0 && (
+            <>
+              <h3>Left alone</h3>
+              <ul className="rows">
+                {done.skipped.map((s, i) => (
+                  <li key={`${s.name}-${i}`}>
+                    <span className="row-name">{s.name}</span>
+                    <span className="muted small block">{s.reason}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
       )}
 
       {preview && (
@@ -128,13 +180,14 @@ function Screen({ run, progress }: ToolScreenProps) {
                   {folder.candidates.map((c) => (
                     <li key={c.id}>
                       <label className="prefix-row">
-                        <input type="checkbox" checked={picked.has(c.id)} onChange={() => toggle(c.id)} disabled={!c.allowed} />
+                        <input type="checkbox" checked={picked.has(c.id)} onChange={() => toggle(c.id)} disabled={!c.allowed || busy} />
                         <span>
                           <span className="row-name">{c.after}</span>
                           <span className="muted small block">
                             Was: {c.before}
                             {c.note && <> · {c.note}</>}
                           </span>
+                          {c.fileNote && <span className="muted small block">{c.fileNote}</span>}
                         </span>
                       </label>
                     </li>
@@ -145,7 +198,9 @@ function Screen({ run, progress }: ToolScreenProps) {
           ))}
           <p>
             <button type="button" onClick={change} disabled={busy || count === 0}>
-              {`Change ${count} ${count === 1 ? 'title' : 'titles'}`}
+              {preview.mode === 'files'
+                ? `Rename ${count} ${count === 1 ? 'game' : 'games'}`
+                : `Change ${count} ${count === 1 ? 'title' : 'titles'}`}
             </button>{' '}
             <button type="button" className="link" onClick={() => setPreview(null)} disabled={busy}>
               Cancel
@@ -160,7 +215,7 @@ function Screen({ run, progress }: ToolScreenProps) {
 export const tool: ToolScreen = {
   id: 'number-prefixes',
   title: 'Remove numbers from titles',
-  summary: 'Takes the number off the start of game titles the handheld shows.',
+  summary: 'Takes the number off the start of game titles, and optionally off the file names too.',
   group: 'Tidy up',
   Screen
 }
