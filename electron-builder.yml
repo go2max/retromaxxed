@@ -22,7 +22,15 @@ win:
       arch: [x64]
     - target: zip
       arch: [x64]
+    # The installer, per user (no administrator rights). Its file name has "Setup" in it, so it never looks like the portable .exe.
+    - target: nsis
+      arch: [x64]
   signAndEditExecutable: false
+nsis:
+  artifactName: RK3326-Studio-Setup-${version}-${os}-${arch}.${ext}
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
 mac:
   target:
     - target: zip

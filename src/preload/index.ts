@@ -10,6 +10,7 @@ import type { FlashOutcome } from '../core/move-types'
 import type { EjectOutcome as MoveEjectOutcome } from '../core/types'
 import type { MoveView } from '../main/move-state'
 import type { ThemeChoice } from '../core/theme'
+import type { UpdateState } from '../main/app-update'
 import { handheldApi } from './handheld-api'
 import { savesApi } from './saves-api'
 import type {
@@ -246,6 +247,14 @@ const api = {
   theme: {
     get: (): Promise<ThemeChoice> => ipcRenderer.invoke('theme:get'),
     set: (choice: ThemeChoice): Promise<ThemeChoice> => ipcRenderer.invoke('theme:set', choice)
+  },
+  /** The app's own update check. Only a state and a file name come back: never a path. */
+  update: {
+    get: (): Promise<UpdateState> => ipcRenderer.invoke('update:get'),
+    check: (): Promise<UpdateState> => ipcRenderer.invoke('update:check'),
+    setEnabled: (on: boolean): Promise<UpdateState> => ipcRenderer.invoke('update:set-enabled', on),
+    skip: (version: string): Promise<UpdateState> => ipcRenderer.invoke('update:skip', version),
+    show: (): Promise<boolean> => ipcRenderer.invoke('update:show')
   },
   openProject: (): Promise<void> => ipcRenderer.invoke('links:project'),
   /** Opens the report form with these answers filled in. The address is built in the main process. */

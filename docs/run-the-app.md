@@ -60,6 +60,10 @@ If it does not start with a message about FUSE, install the FUSE 2 library your 
 
 "Portable" here means that nothing is installed. It does not mean that writing a card needs no administrator rights. Writing a system to a memory card still asks for permission from your computer, and it only offers removable cards.
 
+## Updates
+
+When the app starts, it asks GitHub for a newer version. This contacts GitHub. The side panel says so, and you can switch the check off there, or press **Check now**. A new file is saved in your Downloads folder and checked against the release's SHA-256 list. Nothing is run or replaced by the app. Use **Skip this version** to stop seeing one version. Drafts and test versions are never offered.
+
 ## Settings, backups and history
 
-The app has no settings file of its own. Backups go to `Documents/RK3326 Studio/Backups` on this computer. The change history for a card is kept on that card, in its `.rk3326-studio` folder. These downloads work the same way as an installed copy.
+The only settings file is the update switch (`app-update.json` in the app's data folder). Backups go to `Documents/RK3326 Studio/Backups` on this computer. The change history for a card is kept on that card, in its `.rk3326-studio` folder. These downloads work the same way as an installed copy.

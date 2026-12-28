@@ -5,12 +5,12 @@ Release notes are built from the commit history, then saved as a **draft** relea
 ## Steps for a release
 
 1. Make sure the pull requests for the release are merged into the main branch.
-2. Push a version tag, for example `v1.2.0`.
-3. The **Release notes** workflow runs. It makes a draft release named after the tag.
+2. Push a version tag, for example `v1.2.0`. The tag must match the version in `package.json`.
+3. The **Release** workflow runs. It builds all downloads and the `SHA256SUMS.txt` list, and makes ONE draft release named after the tag. The notes come from the commits.
 4. Open the draft on GitHub. Add a short summary and any warnings at the top (replace the comment line).
 5. Check the entries and the **Card writing** section, then publish it by hand.
 
-If a draft already exists for the tag (for example from the downloads job in #93), the workflow leaves it alone. To draft notes again for an older tag, run the workflow by hand and type the tag name.
+The **Release notes** workflow is started by hand only (Run workflow, with the tag name). If a published release already exists for the tag, nothing is changed.
 
 ## Title format for pull requests
 

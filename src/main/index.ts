@@ -44,6 +44,7 @@ import { fingerprintOf } from '../core/save-vault'
 import type { CardLayout } from '../core/types'
 import { loadCorrections, saveCorrection, withKindApplied } from './card-kinds'
 import { runSelfCheckIfRequested } from './self-check'
+import { registerUpdateHandlers, startUpdateChecks } from './app-update'
 import { applySavedTheme, registerThemeHandlers, windowBackground } from './theme'
 import { registerTools } from './tools'
 import { registerSaveHandlers } from './saves'
@@ -1080,6 +1081,9 @@ void app.whenReady().then(() => {
   // The theme is set before the window exists, so the first paint already uses it.
   applySavedTheme()
   createWindow()
+  registerUpdateHandlers()
+  // An update check never runs during a card job or with a change plan open. It waits and tries again.
+  startUpdateChecks(() => !busy && storedPlan === null)
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
