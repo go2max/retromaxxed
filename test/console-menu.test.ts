@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { consoleFoldersTable, formatSettings, installHelper, parseFull, readConsoleMenu, saveConsoleMenu } from '../src/core/handheld'
+import { allConsoles } from '../src/core/consoles'
 import type { Drive } from '../src/core/types'
 
 // The console list in settings.conf: which consoles the handheld's menu hides, and its sort order. Real-shaped folders
@@ -162,6 +163,18 @@ describe('saving the console list', () => {
     if (again.status !== 'ok') throw new Error('expected ok')
     expect(again.hidden).toEqual(['snes'])
     expect(again.rows.find((r) => r.folder === 'snes')?.hidden).toBe(true)
+  })
+
+  it('with no games on this card, the save checks against every known console', async () => {
+    await rm(join(games, 'snes'), { recursive: true, force: true })
+    await rm(join(games, 'gba'), { recursive: true, force: true })
+    const version = await readConsoleMenu(drive())
+    if (version.status !== 'ok') throw new Error('expected ok')
+    expect(version.rows).toEqual([])
+    const everyKnown = allConsoles().map((c) => c.folder)
+    const all = everyKnown.filter((f) => f !== 'snes')
+    expect(await saveConsoleMenu(drive(), everyKnown, 'none', version.version, everyKnown)).toEqual({ status: 'failed', reason: 'all-hidden' })
+    expect(await saveConsoleMenu(drive(), all, 'none', version.version, everyKnown)).toEqual({ status: 'done' })
   })
 
   it('refuses when the games could not be counted before the save', async () => {

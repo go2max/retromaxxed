@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { applyGameFix } from '../core/game-fix'
 import { checkGamesWithStats } from '../core/game-check'
 import { cleanLastPlayed, planLastPlayed } from '../core/last-played'
-import { consoleInfo, consoleName } from '../core/consoles'
+import { allConsoles, consoleInfo, consoleName } from '../core/consoles'
 import { addBackground, HELPER_FILE, installHelper, readConsoleMenu, readHandheld, removeBackground, requestRemoval, saveConsoleMenu, saveSettings, type ConsoleMenuStatus } from '../core/handheld'
 import type { GameCheckReport, GameFix, HandheldSettings } from '../core/handheld-types'
 import { playReport, readPlays, suggestNext, writeBadges, writeSuggestions } from '../core/play'
@@ -390,7 +390,8 @@ export function registerHandheld(deps: HandheldDeps): void {
     const drive = await deps.findDrive(id)
     if (!drive) return null
     const before = await readConsoleMenu(drive)
-    const withGames = before.status === 'ok' ? before.rows.map((row) => row.folder) : null
+    // With no games on this card, every known console counts as showable: a second games card may hold them.
+    const withGames = before.status === 'ok' ? (before.rows.length > 0 ? before.rows.map((row) => row.folder) : allConsoles().map((c) => c.folder)) : null
     return locked(deps, async () => {
       const outcome = await saveConsoleMenu(drive, hidden, sort, version, withGames)
       if (outcome.status === 'done') {

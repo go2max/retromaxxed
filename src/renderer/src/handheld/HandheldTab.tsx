@@ -335,7 +335,6 @@ export function HandheldTab({ view, driveId }: { view: HandheldState; driveId: s
       <Volume view={view} />
       <Backgrounds view={view} status={status} />
       <Recording view={view} />
-      <ConsoleMenu driveId={driveId} />
       <EmulatorSettings view={view} />
       <div className="save-bar" role="region" aria-label="Save settings">
         <p className="save-state" aria-live="polite">
@@ -352,6 +351,8 @@ export function HandheldTab({ view, driveId }: { view: HandheldState; driveId: s
           </p>
         )}
       </div>
+      {/* After the save bar, so the bar (sticky to the bottom of the window) never covers these rows. */}
+      <ConsoleMenu driveId={driveId} />
       <LastPlayed view={view} />
     </div>
   )

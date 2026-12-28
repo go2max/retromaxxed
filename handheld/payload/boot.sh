@@ -686,8 +686,8 @@ es_value() { # key
 # as it is, so a console hidden on the handheld stays hidden. Known names are set from the card. At least one console
 # that is on the card must stay visible. A missing key is never added: a note is written instead.
 apply_console_menu() {
-  local current entry f merged visible=0 present=0 sort_new
-  local -a out=() wanted=() entries=()
+  local current entry f merged visible=0 present=0 sort_new other root
+  local -a out=() wanted=() entries=() roots=("$FS$ROMS_ROOT")
   if [ "$HIDDEN_SET" = 1 ]; then
     if ! es_file_ok "$ES_SETTINGS" || [ -z "$(key_line "$ES_SETTINGS" HiddenSystems es)" ]; then
       CHOICE_NOTES+=("Consoles to hide: HiddenSystems is not in es_settings.cfg, so it was not added. Hide them in the menu instead.")
@@ -702,11 +702,14 @@ apply_console_menu() {
         [ -n "$entry" ] && in_list "$entry" "$CONSOLE_FOLDERS" && out+=("$entry")
       done
       merged=$(IFS=';'; printf '%s' "${out[*]}")
-      # A folder with nothing in it has no games, and the menu hides it anyway, so it does not count.
-      for f in $CONSOLE_FOLDERS; do
-        [ -d "$FS$ROMS_ROOT/$f" ] && [ -n "$(ls -A -- "$FS$ROMS_ROOT/$f" 2>/dev/null)" ] || continue
-        present=$((present + 1))
-        in_list "$f" "${merged//;/ }" || visible=$((visible + 1))
+      # Games can be on the second games card too. A folder with nothing in it has no games, so it does not count.
+      other=$(other_games_root) && roots+=("$FS/$other")
+      for root in "${roots[@]}"; do
+        for f in $CONSOLE_FOLDERS; do
+          [ -d "$root/$f" ] && [ -n "$(ls -A -- "$root/$f" 2>/dev/null)" ] || continue
+          present=$((present + 1))
+          in_list "$f" "${merged//;/ }" || visible=$((visible + 1))
+        done
       done
       if [ "$present" -eq 0 ]; then
         CHOICE_NOTES+=("Consoles to hide: no console with games was found on the card, so the list is left as it is.")

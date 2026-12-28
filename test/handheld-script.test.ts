@@ -886,6 +886,39 @@ d('console list in the start-up script', () => {
     expect(read(es)).toBe(before)
   })
 
+  // The second games card (roms2) is counted too. Games can be on either card; the Tools card is roms.
+  function secondCard(...names: string[]): void {
+    for (const name of names) {
+      mkdirSync(join(fs, 'roms2', name), { recursive: true })
+      writeFileSync(join(fs, 'roms2', name, 'Game.bin'), 'game')
+    }
+  }
+
+  it('games only on the second card count: the menu keeps a console shown there', async () => {
+    secondCard('snes', 'gba')
+    await installed('hidden=snes\n')
+    expect(boot('before').status).toBe(0)
+    expect(esValue('HiddenSystems')).toBe('mystery-box;snes')
+  })
+
+  it('games on the Tools card only still work when the second card is there but empty', async () => {
+    folders('gba')
+    mkdirSync(join(fs, 'roms2', 'tools'), { recursive: true })
+    await installed('hidden=snes\n')
+    expect(boot('before').status).toBe(0)
+    expect(esValue('HiddenSystems')).toBe('mystery-box;snes')
+  })
+
+  it('every console with games hidden across both cards is refused', async () => {
+    folders('snes')
+    secondCard('gba')
+    await installed('hidden=gba;snes\n')
+    const before = read(es)
+    expect(boot('before').status).toBe(0)
+    expect(read(es)).toBe(before)
+    expect(read('roms/rk3326-studio/handheld-changes.txt')).toContain('every console with games on the card would be hidden')
+  })
+
   it('leaves the list alone when there is no console folder on the card', async () => {
     await installed('hidden=snes\n')
     const before = read(es)

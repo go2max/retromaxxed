@@ -30,6 +30,9 @@ const SAVE_TEXT: Record<string, string> = {
 
 type Read = ConsoleMenuStatus | 'loading' | 'removed'
 
+const HANDHELD_ONLY_TEXT =
+  'A console you hid on the handheld itself is shown again at the next start after you save this list, because the list on the card replaces it. The list on the card is kept for the consoles it names.'
+
 function sameSet(a: Set<string>, b: string[]): boolean {
   return a.size === b.length && b.every((name) => a.has(name))
 }
@@ -86,7 +89,9 @@ export function ConsoleMenu({ driveId }: { driveId: string }) {
   const toShow = savedHidden.filter((f) => !draft.has(f)).sort()
   const sortChanged = sort !== (loaded.sort ?? 'none')
   const dirty = !sameSet(draft, savedHidden) || sortChanged
-  const allHiddenNow = loaded.rows.length > 0 && loaded.rows.every((row) => draft.has(row.folder))
+  // With games, only consoles with games count. With none on this card, every known console does.
+  const showable = loaded.rows.length > 0 ? loaded.rows.map((row) => row.folder) : [...loaded.withoutGames]
+  const allHiddenNow = showable.length > 0 && showable.every((folder) => draft.has(folder))
   const names = (folders: string[]) => folders.map((f) => consoleName(f)).join(', ')
 
   function toggle(folder: string, showIt: boolean) {
@@ -133,10 +138,9 @@ export function ConsoleMenu({ driveId }: { driveId: string }) {
     <section className="section console-menu" aria-labelledby="hh-consoles">
       <h2 id="hh-consoles">Consoles in the menu</h2>
       <p>Choose which consoles the handheld&rsquo;s menu shows, and the order it lists them in. Games are not moved or deleted.</p>
-      {!read.saved && (
-        <p className="muted small">
-          The menu&rsquo;s list has not been set from this app yet. Consoles hidden only on the handheld are not shown here, and they stay hidden.
-        </p>
+      <p className="muted small">{HANDHELD_ONLY_TEXT}</p>
+      {read.rows.length === 0 && (
+        <p className="callout">This card has no games. If your games are on a second card, choose from the full list.</p>
       )}
       {read.notes.map((text) => (
         <p key={text} className="muted small">
@@ -145,7 +149,22 @@ export function ConsoleMenu({ driveId }: { driveId: string }) {
       ))}
 
       {read.rows.length === 0 ? (
-        <p className="muted">No console on this card has games yet.</p>
+        <ul className="console-rows" aria-label="Every console the app knows">
+          {loaded.withoutGames.map((folder) => {
+            const shown = !draft.has(folder)
+            return (
+              <li key={folder}>
+                <label className="console-row">
+                  <input type="checkbox" checked={shown} onChange={(event) => toggle(folder, event.target.checked)} />
+                  <span className="console-name">
+                    <span className="row-name">{consoleName(folder)}</span>
+                  </span>
+                  <span className="muted small console-state">{shown ? 'Shown' : 'Hidden'}</span>
+                </label>
+              </li>
+            )
+          })}
+        </ul>
       ) : (
         <ul className="console-rows" aria-label="Consoles on this card">
           {read.rows.map((row) => {
@@ -164,7 +183,7 @@ export function ConsoleMenu({ driveId }: { driveId: string }) {
           })}
         </ul>
       )}
-      {read.withoutGames.length > 0 && (
+      {read.rows.length > 0 && read.withoutGames.length > 0 && (
         <p className="muted small">
           {plural(read.withoutGames.length, 'console')} {read.withoutGames.length === 1 ? 'has' : 'have'} no games. The menu already hides consoles with no games.{' '}
           <button type="button" className="link" onClick={hideEmpty}>

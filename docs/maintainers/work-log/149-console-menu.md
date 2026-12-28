@@ -15,14 +15,18 @@
 - A custom order (`es_systems.cfg`) is not built. It would not survive system updates.
 - A name in the menu's list that the app does not know is kept, so a console hidden on the handheld stays hidden.
 - A missing `HiddenSystems` or `SortSystems` key is not added. A note goes to `handheld-changes.txt` instead.
-- At least one console with games must stay visible. The app checks this from its own game count; the boot script checks non-empty folders.
-- The game count is taken before the card is locked. The save only checks folder names.
+- At least one console with games must stay visible. The app checks this from its own game count. With no games on the Tools card, the app checks every known console, since a second games card may hold them. The boot script counts non-empty console folders on both games cards (roms and roms2, via `other_games_root`).
+- A count that fails is "couldn't be read", never "no games".
+- A console hidden on the handheld itself is shown again at the next start after the first save from the app, because the card's list replaces it. The screen says so before the first save and next to the list afterwards.
+- The section sits after the settings save bar in the page, so the sticky bar never covers its rows. Checked at 640x600.
+- The game count is taken before the card is locked; the save checks the list it is given, not the games.
 
 **Not done or not tested.**
 - Nothing has run on a real handheld. The dArkOS and ArkOS menus have not been checked on a card.
 - Undo restores the original line whatever the person changed since. The screensaver setting works the same way.
 - The page's sticky "Save to card" bar can cover the bottom of this section on a short window.
 - Custom order, and the "Also hide them in the list" button, are not tested on a card.
+- Two real cards (roms and roms2) are tested with a fake root only.
 
 **If this breaks, look at.**
 - `apply_console_menu` in `handheld/payload/boot.sh`, and the notes it writes to `rk3326-studio/handheld-changes.txt`.
