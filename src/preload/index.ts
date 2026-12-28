@@ -8,6 +8,7 @@ import type { FlashOutcome } from '../core/move-types'
 import type { EjectOutcome as MoveEjectOutcome } from '../core/types'
 import type { MoveView } from '../main/move-state'
 import { handheldApi } from './handheld-api'
+import { savesApi } from './saves-api'
 import type {
   ApplyOutcome,
   ArtImage,
@@ -95,6 +96,7 @@ const moveApi = {
 
 const api = {
   ...handheldApi,
+  ...savesApi,
   move: moveApi,
   listCards: (): Promise<Drive[]> => ipcRenderer.invoke('cards:list'),
   scanCard: (id: string): Promise<CardReport | null> => ipcRenderer.invoke('cards:scan', id),

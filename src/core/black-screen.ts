@@ -184,7 +184,7 @@ function names(list: string[]): string {
 /** The step that puts back a backed-up file. The backup may hold the wrong file too, so it says when to trust it. */
 function restoreStep(backupDate: string): Step {
   return {
-    text: `Hardware files tab: put back the copy from your backup of ${backupDate}, if the picture worked when you made this backup. The file on the card is kept.`,
+    text: `Hardware tab: put back the copy from your backup of ${backupDate}, if the picture worked when you made this backup. The file on the card is kept.`,
     screen: 'files'
   }
 }
@@ -386,13 +386,13 @@ function boardStep(e: Evidence, first: DtbFile | undefined, same?: LibraryFile[]
   const boards = [...new Set(matches.map((m) => m.board))]
   if (boards.length === 1) {
     return {
-      text: `Hardware files tab: choose ${boards[0]}, but only if the board printed inside your handheld is ${boards[0]}.`,
+      text: `Hardware tab: choose ${boards[0]}, but only if the board printed inside your handheld is ${boards[0]}.`,
       screen: 'files'
     }
   }
   if (boards.length > 1) {
     return {
-      text: 'Hardware files tab: several boards on this card share these files. Choose the one printed on the board inside your handheld.',
+      text: 'Hardware tab: several boards on this card share these files. Choose the one printed on the board inside your handheld.',
       screen: 'files'
     }
   }

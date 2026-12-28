@@ -23,6 +23,7 @@ import { makeSampleCard } from '../core/sample'
 import { scanCard, withGamesPartition } from '../core/scan'
 import { runSelfCheckIfRequested } from './self-check'
 import { registerTools } from './tools'
+import { registerSaveHandlers } from './saves'
 import type {
   ApplyOutcome,
   ArtImage,
@@ -754,6 +755,21 @@ const move = registerMoveHandlers(
   },
   join(import.meta.dirname, 'helper.js')
 )
+
+// The Saves tab: copies of saves on this computer, and putting them back. They share the busy flag above.
+registerSaveHandlers({
+  findDrive: (id) => findDrive(id),
+  vaultFor: (drive) => vaultFor(drive),
+  claimBusy: () => {
+    if (busy) return false
+    busy = true
+    return true
+  },
+  releaseBusy: () => {
+    busy = false
+  },
+  isBusy: () => busy
+})
 
 // Games that won't start, the handheld helper, Last Played, Play and the repair ledger. They share the busy flag above.
 registerHandheld({

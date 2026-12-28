@@ -43,11 +43,14 @@ const MAX_NAME_TRIES = 10_000
 const RM_OPTIONS = { force: true, maxRetries: 5, retryDelay: 100 } as const
 const CANT_OPEN = "This backup can't be opened."
 
+/** Temporary files written by this app end with this. They are never saves, so every walk skips them. */
+export const TEMP_SUFFIX = '.rk3326-tmp'
+
 /** Which part of the backup a file belongs to. Each kind has its own folder in the zip. */
-type Kind = 'boot' | 'save' | 'bios' | 'settings'
+export type Kind = 'boot' | 'save' | 'bios' | 'settings'
 
 /** One file the backup will try to copy. */
-interface Item {
+export interface Item {
   abs: string
   zipPath: string
   kind: Kind
@@ -57,7 +60,7 @@ interface Item {
   folder: string | null
 }
 
-interface Collected {
+export interface Collected {
   items: Item[]
   /** Paths that could not be listed or read. */
   missed: string[]
@@ -342,6 +345,23 @@ async function collect(drive: Drive): Promise<Collected> {
     }
   }
 
+  const games = await collectGameFiles(drive, { bios: true, settings: true })
+  return { items: [...items, ...games.items], missed: [...missed, ...games.missed] }
+}
+
+/** Which extra kinds collectGameFiles also lists. Saves are always listed. */
+export interface GameFileOptions {
+  bios: boolean
+  settings: boolean
+}
+
+/**
+ * Lists the save files of every games partition, and optionally BIOS files and ArkOS settings. The backup and the
+ * Saves tab both use this, so they always agree on what a save is. Only reads. Unreadable folders and files go to `missed`.
+ */
+export async function collectGameFiles(drive: Drive, options: GameFileOptions): Promise<Collected> {
+  const missed: string[] = []
+  const items: Item[] = []
   // BIOS paths already taken. Two folders that differ only in case would give the same zip path.
   const biosPaths = new Set<string>()
   for (const partition of gamesPartitions(drive)) {
@@ -360,7 +380,7 @@ async function collect(drive: Drive): Promise<Collected> {
         if (isSavePath(file.parts.slice(2))) {
           const item = await listed(file.abs, file.parts.join('/'), 'save', entry.name, missed)
           if (item) items.push(item)
-        } else if (isBios) {
+        } else if (isBios && options.bios) {
           const zipPath = ['bios', label, ...file.parts.slice(3)].join('/')
           if (biosPaths.has(zipPath)) {
             missed.push(zipPath)
@@ -373,7 +393,7 @@ async function collect(drive: Drive): Promise<Collected> {
       }
     }
 
-    for (const name of SETTINGS_FILES) {
+    for (const name of options.settings ? SETTINGS_FILES : []) {
       const abs = join(root, SETTINGS_FOLDER, name)
       // ArkOS's own settings backup is optional: a missing file is simply not there.
       if (!(await lstat(abs).catch(() => null))) continue
@@ -430,7 +450,7 @@ async function walk(
 }
 
 function skipName(name: string): boolean {
-  return name.startsWith('._') || name === '.DS_Store' || name === 'System Volume Information'
+  return name.startsWith('._') || name === '.DS_Store' || name === 'System Volume Information' || name.endsWith(TEMP_SUFFIX)
 }
 
 /** Top-level folders that are never save folders: Windows system folders and anything hidden. */

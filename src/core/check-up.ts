@@ -269,7 +269,7 @@ function chipStep(chip: ChipResult, bootState: 'absent' | 'unreadable' | 'ok'): 
       title,
       'look',
       `The hardware files are for ${chip.found ?? 'a different chip'}, not RK3326.`,
-      'Do not write a system to this card. The Hardware files tab shows what it holds.'
+      'Do not write a system to this card. The Hardware tab shows what it holds.'
     )
   }
   return step('chip', title, 'unknown', 'The hardware files do not show a chip we can name.')
@@ -285,7 +285,7 @@ function boardStep(dtbs: DtbFile[], bootState: 'absent' | 'unreadable' | 'ok'): 
       title,
       'look',
       'One of the hardware files is one often seen on clone handhelds.',
-      'Compare the Hardware files tab with what the seller listed before you rely on this card.'
+      'Compare the Hardware tab with what the seller listed before you rely on this card.'
     )
   }
   const active = dtbs.filter((d) => d.active)
@@ -304,7 +304,7 @@ function screenStep(dtbs: DtbFile[], bootState: 'absent' | 'unreadable' | 'ok'):
       title,
       'look',
       'The start-up files in use ask for different screens.',
-      'Check the Hardware files tab. The files in use should agree.'
+      'Check the Hardware tab. The files in use should agree.'
     )
   }
   if (screen.status === 'unknown') return step('screen', title, 'unknown', 'The screen does not match any screen we know yet.')
@@ -315,7 +315,7 @@ function screenStep(dtbs: DtbFile[], bootState: 'absent' | 'unreadable' | 'ok'):
       title,
       'look',
       'This screen is used by clone handhelds.',
-      'Check the Hardware files tab before you rely on this card.',
+      'Check the Hardware tab before you rely on this card.',
       models ? [`Used in: ${models}`] : []
     )
   }
