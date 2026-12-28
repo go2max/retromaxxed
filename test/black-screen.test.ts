@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
-import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
@@ -91,11 +92,11 @@ describe('diagnose: which cause wins', () => {
 
   it('gives the wrong-screen advice with the backup, and says when to trust it', () => {
     const d = diagnose(
-      evidence({ symptom: 'sound-only', recent: 'nothing', backup: { date: '2026-02-14', hashes: new Map([['rk3326-r35s-linux.dtb', SHA]]) } })
+      evidence({ symptom: 'sound-only', recent: 'nothing', backup: { date: '2026-02-14', hashes: new Map([['rk3326-r35s-linux.dtb', 'a'.repeat(64)]]) } })
     )
-    const files = d.steps.find((s) => s.screen === 'files')!
+    const files = d.steps.find((s) => s.screen === 'backup')!
     expect(files.text).toContain('2026-02-14')
-    expect(files.text).toContain('if the picture worked when you made this backup')
+    expect(files.text).toContain('if the picture worked when you made that backup')
   })
 
   it('offers no board for a complete card when the card names none', () => {
@@ -156,9 +157,10 @@ describe('diagnose: which cause wins', () => {
       })
     )
     expect(d.cause).toBe('missing-files')
-    const put = d.steps.find((s) => s.screen === 'files')
+    const put = d.steps.find((s) => s.screen === 'backup')
     expect(put?.text).toContain('2026-03-01')
-    expect(put?.text).toContain('The file on the card is kept')
+    expect(put?.text).toContain('by hand')
+    expect(put?.text).toContain('.old')
   })
 
   it('says there is no hardware file at all', () => {
@@ -179,7 +181,40 @@ describe('diagnose: which cause wins', () => {
     const d = diagnose(evidence({ backup: { date: '2026-02-14', hashes: new Map([['rk3326-r35s-linux.dtb', 'a'.repeat(64)]]) } }))
     expect(d.cause).toBe('changed')
     expect(d.sureness).toBe('likely')
-    expect(d.steps.find((s) => s.screen === 'files')?.text).toContain('2026-02-14')
+    expect(d.explanation.join(' ')).toContain('This file is different from your backup of 2026-02-14')
+    const restore = d.steps.find((s) => s.screen === 'backup')
+    expect(restore?.text).toContain('by hand')
+    expect(restore?.text).toContain('rk3326-r35s-linux.dtb')
+    expect(restore?.text).toContain('rk3326-r35s-linux.dtb.old')
+    expect(d.steps.some((s) => s.screen === 'files' && s.text.includes('2026-02-14'))).toBe(false)
+    expect(d.helpBundle).toBe(false)
+  })
+
+  it('says a healthy card is healthy only when every file in use matches the backup, and nothing is wrong', () => {
+    const matching = { date: '2026-02-14', hashes: new Map([['rk3326-r35s-linux.dtb', SHA]]) }
+    const d = diagnose(evidence({ symptom: 'nothing', recent: 'nothing', backup: matching }))
+    expect(d.cause).toBe('healthy')
+    expect(d.headline).toBe('Nothing looks wrong here.')
+    expect(d.steps.some((s) => s.screen === 'backup' || s.screen === 'files')).toBe(false)
+    expect(d.helpBundle).toBe(false)
+    expect(everything(d)).toContain('does not prove the screen fits')
+  })
+
+  it('never calls a card healthy after a new or copied image, or a logo or sound symptom', () => {
+    const matching = { date: '2026-02-14', hashes: new Map([['rk3326-r35s-linux.dtb', SHA]]) }
+    expect(causeOf({ symptom: 'nothing', recent: 'copied-files', backup: matching })).toBe('complete')
+    expect(causeOf({ symptom: 'nothing', recent: 'new-image', backup: matching })).toBe('complete')
+    expect(causeOf({ symptom: 'sound-only', recent: 'nothing', backup: matching })).toBe('complete')
+  })
+
+  it('does not say healthy when a file in use has no backup copy', () => {
+    expect(causeOf({ symptom: 'nothing', recent: 'nothing', backup: { date: '2026-02-14', hashes: new Map() } })).toBe('complete')
+  })
+
+  it('offers the help bundle only when nothing above fits', () => {
+    expect(diagnose(evidence({ symptom: 'nothing' })).helpBundle).toBe(true)
+    expect(diagnose(evidence({ screen: UNKNOWN })).helpBundle).toBe(true)
+    expect(diagnose(evidence({ dtbs: [] })).helpBundle).toBe(false)
   })
 
   it('treats a file that matches its backup as unchanged', () => {
@@ -396,7 +431,34 @@ describe('on real files', () => {
     ])
     const { diagnosis } = await checkBlackScreen(drive, vault, { symptom: 'logo-then-black', recent: 'copied-files' })
     expect(diagnosis.cause).toBe('changed')
-    expect(diagnosis.steps.find((s) => s.screen === 'files')?.text).toMatch(/backup of \d{4}-\d{2}-\d{2}, /)
+    expect(diagnosis.steps.find((s) => s.screen === 'backup')?.text).toMatch(/backup of \d{4}-\d{2}-\d{2}, /)
+  })
+
+  it('leaves the card byte for byte unchanged when it matches the newest backup, and says nothing is wrong', async () => {
+    const card = join(root, 'card')
+    const drive = await makeSampleCard(card)
+    const vault = join(root, 'vault')
+    await mkdir(vault)
+    const dtbBytes = await readFile(join(card, 'BOOT', 'rk3326-r35s-linux.dtb'))
+    const sha = createHash('sha256').update(dtbBytes).digest('hex')
+    await writeBackup(join(vault, 'Sample card 2026-01-05.zip'), [{ path: 'boot/rk3326-r35s-linux.dtb', sha256: sha, kind: 'boot' }])
+    const before = await listing(card)
+    const { diagnosis } = await checkBlackScreen(drive, vault, { symptom: 'nothing', recent: 'nothing' })
+    expect(diagnosis.cause).toBe('healthy')
+    expect(diagnosis.headline).toBe('Nothing looks wrong here.')
+    expect(await listing(card)).toEqual(before)
+    expect(await readFile(join(card, 'BOOT', 'rk3326-r35s-linux.dtb'))).toEqual(dtbBytes)
+  })
+
+  it('treats a damaged backup as no backup: no restore is offered', async () => {
+    const card = join(root, 'card')
+    const drive = await makeSampleCard(card)
+    const vault = join(root, 'vault')
+    await mkdir(vault)
+    await writeFile(join(vault, 'Sample card 2026-01-05.zip'), 'not a zip file at all')
+    const { diagnosis } = await checkBlackScreen(drive, vault, { symptom: 'nothing', recent: 'copied-files' })
+    expect(diagnosis.steps.some((s) => s.screen === 'backup')).toBe(false)
+    expect(diagnosis.cause).not.toBe('changed')
   })
 
   it('reads start-up files from boot.ini, ignoring case, and skips a missing one', async () => {

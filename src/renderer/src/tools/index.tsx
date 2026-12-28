@@ -10,6 +10,8 @@ export interface ToolScreenProps {
   cancel: () => void
   /** Progress of the running action, or null. */
   progress: { done: number; total: number } | null
+  /** Opens another tool by its id, such as the help bundle. */
+  openTool?: (id: string) => void
 }
 
 export interface ToolScreen {
@@ -72,7 +74,7 @@ export function ToolsTab({ driveId }: { driveId: string }) {
           <h2>{open.title}</h2>
           <p className="muted">{open.summary}</p>
         </div>
-        <open.Screen driveId={driveId} run={run} cancel={() => void window.studio.cancelTool(open.id)} progress={progress} />
+        <open.Screen driveId={driveId} run={run} cancel={() => void window.studio.cancelTool(open.id)} progress={progress} openTool={setOpenId} />
       </section>
     )
   }
