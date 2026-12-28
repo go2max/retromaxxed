@@ -2,8 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CardReport, Drive } from '../../core/types'
 import { Report } from './Report'
 import { MoveFlow } from './move/MoveFlow'
-import { cardLabels, hasUnreadablePart, UNREADABLE_NOTE } from './card-notes'
-import { formatSize } from './format'
+import { cardLabels, UNREADABLE_NOTE } from './card-notes'
 
 const POLL_MS = 4000
 
@@ -98,8 +97,7 @@ export function App() {
                     void open(() => window.studio.scanCard(card.id))
                   }}
                 >
-                  <span>{labels.get(card.id) ?? card.name}</span>{' '}
-                  <span className="muted">{formatSize(card.size)}</span>
+                  {labels.get(card.id) ?? card.name}
                 </button>
               </li>
             ))}
@@ -136,22 +134,20 @@ export function App() {
             <h1>It's safe to take the card out.</h1>
           </section>
         ) : (
-          <Welcome
-            onSample={() => void open(() => window.studio.openSample())}
-            showUnreadable={cards?.some((c) => hasUnreadablePart(c.partitions)) ?? false}
-          />
+          <Welcome onSample={() => void open(() => window.studio.openSample())} />
         )}
       </main>
     </div>
   )
 }
 
-function Welcome({ onSample, showUnreadable }: { onSample: () => void; showUnreadable: boolean }) {
+function Welcome({ onSample }: { onSample: () => void }) {
   return (
     <section className="welcome">
       <h1>Plug in your handheld's SD card</h1>
       <p>Turn the handheld off, take out the card, and put it in your computer or a card reader. It will open here by itself.</p>
-      {showUnreadable && <p className="callout">{UNREADABLE_NOTE}</p>}
+      {/* Always shown: the computer asks the moment a card goes in, before the app has read it. */}
+      <p className="callout">{UNREADABLE_NOTE}</p>
       <p>No card nearby?</p>
       <button className="primary" onClick={onSample}>
         Try a sample card

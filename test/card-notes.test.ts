@@ -23,8 +23,10 @@ describe('unreadable parts', () => {
     expect(hasUnreadablePart([part({ mountPath: 'E:\\' }), part({ mountPath: '/media/EASYROMS' })])).toBe(false)
   })
 
-  it('keeps the note to one sentence', () => {
-    expect(UNREADABLE_NOTE.match(/[.!?](\s|$)/g)?.length ?? 0).toBe(1)
+  it('says what to press on each computer, and what formatting would do', () => {
+    expect(UNREADABLE_NOTE).toMatch(/format the disk", choose Cancel\./)
+    expect(UNREADABLE_NOTE).toMatch(/not readable", choose Ignore\./)
+    expect(UNREADABLE_NOTE).toContain('Formatting would erase the card.')
   })
 })
 
