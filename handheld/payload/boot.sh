@@ -1679,13 +1679,18 @@ write_collection_notes() {
 # one word, the time of this start, and the model name to rk3326-studio/wifi-check.txt. The desktop app reads it.
 # Wireless devices: /sys/class/net/<name>/wireless or /sys/class/net/<name>/phy80211 (what the kernel's own tools use).
 # A device whose real path (readlink -f) runs through a USB bus is an adapter; any other one is built in.
+# It runs in the "after" stage, once the menu is up, so it cannot hold up the start, and its time is later than the status
+# file's. Drivers and USB adapters can appear late, so "none" is only said after looking again for some seconds.
+# (Not in the background of the "before" stage: systemd ends everything a oneshot unit leaves running.)
 WIFI_CHECK="$CARD/wifi-check.txt"
-BOOT_TIME=""
+WIFI_LOOKS=6
 
 probe_wifi() {
-  local sys="$FS/sys/class/net" n real state="unknown" model tmp="$WIFI_CHECK.tmp" found_builtin=0 found_usb=0
+  local sys="$FS/sys/class/net" n real state="unknown" model tmp="$WIFI_CHECK.tmp" found_builtin=0 found_usb=0 look
   model=$(tr -cd 'A-Za-z0-9 ._()-' < "$FS/sys/firmware/devicetree/base/model" 2>/dev/null | head -c 80)
   if [ -d "$sys" ] && [ -r "$sys" ]; then
+    for look in $(seq 1 "$WIFI_LOOKS"); do
+    [ "$look" = 1 ] || sleep 2
     for n in "$sys"/*; do
       [ -e "$n/wireless" ] || [ -e "$n/phy80211" ] || continue
       real=$(readlink -f -- "$n/device" 2>/dev/null)
@@ -1694,13 +1699,15 @@ probe_wifi() {
         *) found_builtin=1 ;;
       esac
     done
+    [ "$found_builtin$found_usb" = 00 ] || break
+    done
     if [ "$found_builtin" = 1 ]; then state=built-in
     elif [ "$found_usb" = 1 ]; then state=adapter
     else state=none
     fi
   fi
   mkdir -p -- "$CARD" 2>/dev/null || return 0
-  printf 'format=1\nstate=%s\ntime=%s\nmodel=%s\n' "$state" "${BOOT_TIME:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}" "$model" > "$tmp" \
+  printf 'format=1\nstate=%s\ntime=%s\nmodel=%s\n' "$state" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$model" > "$tmp" \
     && mv -f -- "$tmp" "$WIFI_CHECK" || rm -f -- "$tmp"
 }
 
@@ -1710,7 +1717,7 @@ write_status() { # theme
   local system screen time tmp="$CARD/helper.json.tmp"
   system=$(sed -n 's/^PRETTY_NAME="\(.*\)"$/\1/p' "$FS/etc/os-release" 2>/dev/null | tr -cd 'A-Za-z0-9 ._()-' | head -c 80)
   screen=$({ tr -cd '0-9,' < "$FS/sys/class/graphics/fb0/virtual_size"; } 2>/dev/null | head -c 20)
-  time="${BOOT_TIME:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
+  time=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   printf '{\n  "format": 1,\n  "version": "%s",\n  "system": "%s",\n  "screen": "%s",\n  "theme": "%s",\n  "backgrounds": "%s",\n  "screensaver": %s,\n  "recordGames": %s,\n  "time": "%s"\n}\n' \
     "$HELPER_VERSION" "$system" "$screen" "${1:-}" "$BACKGROUNDS" "$([ "$SCREENSAVER" = 1 ] && echo true || echo false)" \
     "$([ "$RECORD" = 1 ] && echo true || echo false)" "$time" > "$tmp" && mv -f -- "$tmp" "$CARD/helper.json"
@@ -1913,10 +1920,6 @@ run_clear() {
 # ---- The two start stages ----
 
 before_stage() {
-  # The start time is taken once, so the Wi-Fi check and the status file carry the same time.
-  BOOT_TIME=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  # The check runs in the background, with no output and no input, so it can never hold up or stop the start.
-  ( probe_wifi ) </dev/null >/dev/null 2>&1 &
   # A request is used up the moment it is read, so a failure cannot make it run again. The clear itself runs last,
   # after everything else, so a slow library cannot hold up the settings. It writes whole files only.
   local clear_pending=0
@@ -1961,10 +1964,12 @@ before_stage() {
 }
 
 after_stage() {
-  load_settings || return 0
-  [ -n "$VOLUME" ] || return 0
-  sleep 2
-  set_volume "$VOLUME"
+  if load_settings && [ -n "$VOLUME" ]; then
+    sleep 2
+    set_volume "$VOLUME"
+  fi
+  # Last, and within the unit's 20 seconds: the volume never waits for it.
+  probe_wifi
   return 0
 }
 

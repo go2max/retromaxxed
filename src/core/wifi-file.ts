@@ -53,6 +53,8 @@ export function checkWifiInput(input: WifiInput): string[] {
   if (ssid.length === 0) problems.push('Type the network name.')
   if (Buffer.byteLength(ssid, 'utf8') > MAX_SSID_BYTES) problems.push(`The network name is longer than ${MAX_SSID_BYTES} bytes.`)
   if (/["\\]/.test(ssid)) problems.push('The network name has a double quote or a backslash. The handheld cannot read those.')
+  // The name can come from a network nearby, and how the handheld reads the file is not confirmed: nothing a script could run.
+  if (/[$`]/.test(ssid)) problems.push('The network name has a dollar sign or a backtick. Type this network on the handheld instead.')
   if (/[\u0000-\u001f\u007f]/.test(ssid)) problems.push('The network name has a control character in it.')
   if (pass.length === 0) problems.push('Type the password. An empty password cannot be written.')
   if (pass.length > 0 && (pass.length < MIN_PASS || pass.length > MAX_PASS)) {
@@ -83,8 +85,9 @@ export async function wifiFileState(drive: Drive): Promise<WifiFileState> {
   const tools = await toolsFolder(root)
   if (tools === null) return { kind: 'no-tools' }
   const names = (await readdir(tools).catch(() => [] as string[])).map((n) => n.toLowerCase())
-  if (names.includes(WIFI_REFUSED_FILE)) return { kind: 'refused' }
+  // A new file beside an old refused one is what counts now.
   if (names.includes(WIFI_FILE)) return { kind: 'waiting' }
+  if (names.includes(WIFI_REFUSED_FILE)) return { kind: 'refused' }
   return { kind: 'none' }
 }
 
@@ -109,6 +112,9 @@ export async function wifiWriteProblem(drive: Drive): Promise<string | null> {
   if (root === null) return 'This card has no games folder that the app can write to. Nothing was changed.'
   if ((await toolsFolder(root)) === null) {
     return 'This card has no tools folder yet. Start the handheld once with this card, so it sets the card up, then try again.'
+  }
+  if ((await wifiFileState(drive)).kind === 'waiting') {
+    return 'A file is already waiting on this card. Undo it in History, or start the handheld once with this card, then try again.'
   }
   return null
 }

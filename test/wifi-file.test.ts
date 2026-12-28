@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { listChanges, undoChange } from '../src/core/changes'
 import { cleanName, currentNetwork, type CommandRunner } from '../src/core/computer-wifi'
-import { checkWifiInput, WIFI_FILE_PATH, wifiFileState, wifiFileText, writeWifiFile } from '../src/core/wifi-file'
+import { checkWifiInput, WIFI_FILE_PATH, wifiFileState, wifiFileText, wifiWriteProblem, writeWifiFile } from '../src/core/wifi-file'
 import type { Drive } from '../src/core/types'
 
 // Obviously fake words. They are not a real password or key, and never leave this file.
@@ -117,6 +117,10 @@ describe('the file on the card', () => {
   it('shows refused when the handheld left the .nogood file', async () => {
     await writeFile(join(games, 'tools', 'wifikeyfile.txt.nogood'), 'left by the handheld')
     expect(await wifiFileState(drive)).toEqual({ kind: 'refused' })
+    // A new file beside the refused one is the one that counts.
+    expect((await writeWifiFile(drive, { ssid: 'Fake Test Network', pass: 'x'.repeat(8) })).status).toBe('done')
+    expect(await wifiFileState(drive)).toEqual({ kind: 'waiting' })
+    expect(await wifiWriteProblem(drive)).toContain('already waiting')
   })
 
   it('shows "no file" after the handheld has used it, and never says "used" as a fact', async () => {

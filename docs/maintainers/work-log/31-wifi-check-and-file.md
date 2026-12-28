@@ -2,13 +2,13 @@
 
 ## What it does
 
-- **Check (handheld start):** the handheld app looks at its wireless devices at each start. It reads only `/sys`, loads no driver and switches nothing on. It writes one word (built in, USB adapter, none, or unknown), the start time and the model to `rk3326-studio/wifi-check.txt`. It runs in the background, so it cannot hold up the start.
+- **Check (handheld start):** the handheld app looks at its wireless devices at each start. It reads only `/sys`, loads no driver and switches nothing on. It writes one word (built in, USB adapter, none, or unknown), the time and the model to `rk3326-studio/wifi-check.txt`. It runs after the menu is up and looks up to 6 times over 10 seconds, because drivers and adapters can appear late. (A background job in the stage before the menu is ended by systemd, so it would often have written nothing.)
 - **Check (desktop):** the card report and the Handheld page show the answer: shape, word, colour, and the day. An answer older than the card's last start is shown with "before this card's last start", never as certain.
 - **Network file:** a tool, "Wi-Fi for the handheld", writes `tools/wifikeyfile.txt` with `ssid="..."` and `pass="..."`. It shows a preview (dots, with Show), then writes through the change system, so History can undo it. "Use this computer's network name" fills in the name only.
 
 ## Files
 
-- `handheld/payload/boot.sh`: `probe_wifi`, and the start time shared with the status file.
+- `handheld/payload/boot.sh`: `probe_wifi`, called last in `after_stage`.
 - `handheld/app.sh`: removal also deletes the check file.
 - `src/core/wifi-check.ts`, `src/core/handheld.ts`, `src/core/handheld-types.ts`: reading and judging the check.
 - `src/core/wifi-file.ts`, `src/core/computer-wifi.ts`: the file rules and the computer's network name.

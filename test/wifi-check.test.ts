@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { BUILD_EPOCH, handheldTable, readWifiCheck } from '../src/core/handheld'
 import { parseWifiCheck, wifiView, type WifiCheckFile } from '../src/core/wifi-check'
@@ -80,13 +80,16 @@ function materialise(text: string): string {
 d('Wi-Fi probe in the start script', () => {
   let fs: string
   let script: string
+  let whole: string
   beforeEach(() => {
     fs = mkdtempSync(join(tmpdir(), 'rk3326-wifi-probe-'))
     mkdirSync(join(fs, 'roms', 'rk3326-studio'), { recursive: true })
     // Everything before the stage runner: the functions and settings, without running a stage.
     const head = materialise(bootSource).split('\ncase "${1:-}" in')[0]!
     script = join(fs, 'probe.sh')
-    writeFileSync(script, head + '\nBOOT_TIME=2026-12-28T10:00:00Z\nprobe_wifi\n')
+    writeFileSync(script, head + '\nWIFI_LOOKS=${LOOKS:-1}\nprobe_wifi\n')
+    whole = join(fs, 'boot.sh')
+    writeFileSync(whole, materialise(bootSource))
   })
   afterEach(() => rmSync(fs, { recursive: true, force: true }))
 
@@ -125,7 +128,30 @@ d('Wi-Fi probe in the start script', () => {
   it('writes a file the desktop app reads back', () => {
     net('wlan0', 'sys/devices/platform/fake-sdio.0')
     const text = run()
-    expect(parseWifiCheck(text)).toEqual({ state: 'built-in', time: '2026-12-28T10:00:00Z', model: '' })
+    const file = parseWifiCheck(text)
+    expect(file).toMatchObject({ state: 'built-in', model: '' })
+    expect(Math.abs(Date.now() - Date.parse(file!.time))).toBeLessThan(60_000)
+  })
+  it('looks again before saying none: a driver that loads a moment later is found', async () => {
+    net('eth0', 'sys/devices/platform/fake-eth', false)
+    const done = new Promise<number | null>((resolve) => {
+      spawn('bash', [script], { env: { ...process.env, RK3326_STUDIO_TEST_ROOT: fs, LOOKS: '6' }, stdio: 'ignore' }).on('exit', resolve)
+    })
+    await new Promise((resolve) => setTimeout(resolve, 700))
+    net('wlan0', 'sys/devices/platform/fake-sdio.0')
+    expect(await done).toBe(0)
+    expect(readFileSync(join(fs, 'roms', 'rk3326-studio', 'wifi-check.txt'), 'utf8')).toContain('state=built-in')
+  }, 20_000)
+  it('runs in the stage after the menu is up, with no volume set, and never before it', () => {
+    net('wlan0', 'sys/devices/platform/fake-sdio.0')
+    writeFileSync(join(fs, 'roms', 'rk3326-studio', 'settings.conf'), 'format=1\nvolume=\n')
+    const stage = (name: string) =>
+      spawnSync('bash', [whole, name], { env: { ...process.env, RK3326_STUDIO_TEST_ROOT: fs }, encoding: 'utf8', timeout: 20_000 }).status
+    const check = join(fs, 'roms', 'rk3326-studio', 'wifi-check.txt')
+    expect(stage('before')).toBe(0)
+    expect(existsSync(check)).toBe(false)
+    expect(stage('after')).toBe(0)
+    expect(readFileSync(check, 'utf8')).toContain('state=built-in')
   })
 })
 
