@@ -540,19 +540,22 @@ function HardwareCompare({ run }: ToolScreenProps) {
         {screenCheck.state === 'done' && screenCheck.lines.length === 0 && (
           <p className="muted small">No start-up device trees on this card.</p>
         )}
-        {screenCheck.state === 'done' && screenCheck.lines.length > 0 && (
+        {screenCheck.state === 'done' && screenCheck.lines.some((line) => line.status !== 'unknown') && (
           <ul className="hc-lines">
-            {screenCheck.lines.map((line) => (
+            {screenCheck.lines.filter((line) => line.status !== 'unknown').map((line) => (
               <li key={line.name}>
                 <span className="hc-name">{line.name}</span>{' '}
                 {line.status === 'known' && <span>is in the community list: {[line.board, line.screen].filter(Boolean).join(', ')}.</span>}
-                {line.status === 'unknown' && (
-                  <span className="muted">is not in the community list yet. That is normal, and it does not mean the file is wrong.</span>
-                )}
                 {line.status === 'unreadable' && <span className="muted">could not be read, so we can&apos;t tell which screen it is for.</span>}
               </li>
             ))}
           </ul>
+        )}
+        {screenCheck.state === 'done' && screenCheck.lines.some((line) => line.status === 'unknown') && (
+          <p className="muted small">
+            Not in the community list yet: {screenCheck.lines.filter((line) => line.status === 'unknown').map((line) => line.name).join(', ')}. That is normal, and doesn&apos;t
+            mean anything is wrong.
+          </p>
         )}
       </section>
 
