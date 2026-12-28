@@ -1,4 +1,5 @@
 import type { CardLayout, CardReport, ConsoleSummary, DtbFile, Partition } from './types'
+import { systemNameLine } from './system-name'
 
 /** Characters allowed in a label or file name shown in the report. Anything else becomes "?". */
 const UNSAFE = /[^A-Za-z0-9 ._()+-]/g
@@ -110,6 +111,11 @@ export function reportText(
   }
 
   lines.push(`System: ${report.system.family === 'arkos-family' ? 'ArkOS family' : report.system.family === 'emuelec-family' ? 'EmuELEC family' : 'unknown'}`)
+  if (report.systemName) {
+    lines.push(`Named as: ${systemNameLine(report.systemName)}`)
+    for (const e of report.systemName.evidence) lines.push(`  ${e}`)
+    lines.push('Version: not read (it is on the Linux part of the card, which this computer can\'t read)')
+  }
   lines.push(`Layout: ${LAYOUT_TEXT[report.layout]}`)
   if (report.cloneHint) lines.push(`Clone hint: ${report.cloneHint}`)
 
