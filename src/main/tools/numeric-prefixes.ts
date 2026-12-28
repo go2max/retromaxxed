@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { stat } from 'node:fs/promises'
 import { applyEdits, applyRename, type RenameMoveIn, type RenameTextIn, type TextEdit } from '../../core/changes'
 import { setGameNames } from '../../core/gamelist-edit'
 import { applyNameEdits, planNumbers, type NameEdit, type NumberPlan } from '../../core/numeric-prefixes'
@@ -211,7 +212,8 @@ async function applyFiles(context: ToolContext, picks: string[], previewId: stri
       continue
     }
     const reason = outcome.status === 'failed' ? outcome.reason : 'other'
-    if (reason === 'card-removed' || outcome.status === 'interrupted') {
+    // A card pulled out can show up as any failure reason, so the folder itself is looked at too.
+    if (reason === 'card-removed' || outcome.status === 'interrupted' || !(await folderThere(root))) {
       stopped = 'The card was taken out partway. The rest was not done. Undo the changes in History if you want them back.'
       break
     }
@@ -224,6 +226,15 @@ async function applyFiles(context: ToolContext, picks: string[], previewId: stri
     done: renamed.map((r) => ({ name: r.name, to: r.to })),
     skipped,
     stopped
+  }
+}
+
+/** True when the games partition is still there as a folder. */
+async function folderThere(root: string): Promise<boolean> {
+  try {
+    return (await stat(root)).isDirectory()
+  } catch {
+    return false
   }
 }
 

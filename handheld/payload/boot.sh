@@ -1030,7 +1030,10 @@ apply_emulator_settings() {
     fi
     for f in "${files[@]}"; do
       case "$blocked" in *"|$f|"*) continue ;; esac
-      [ -f "$f" ] && [ ! -L "$f" ] || continue
+      if [ ! -f "$f" ] || [ -L "$f" ]; then
+        CHOICE_NOTES+=("$tid: ${f#"$FS"} is missing or is a link, so nothing was changed in it.")
+        continue
+      fi
       if [ -z "$(key_line "$f" "$tkey" "$tstyle")" ]; then
         CHOICE_NOTES+=("$tid: $tkey is not in ${f#"$FS"}, so it was not added. Set it in the emulator instead.")
         continue

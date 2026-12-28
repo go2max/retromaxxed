@@ -1,8 +1,8 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { undoChange } from '../src/core/changes'
+import { listChanges, undoChange } from '../src/core/changes'
 import { setGameNames, scanGameList } from '../src/core/gamelist-edit'
 import {
   matchPrefix,
@@ -371,5 +371,102 @@ describe('the change on a card', () => {
     const plan = await planNumbers({ ...drive, partitions: [] })
     expect(plan.folders).toEqual([])
     expect(plan.note).not.toBeNull()
+  })
+})
+
+describe('file renames that stop halfway', () => {
+  let root: string
+  let games: string
+  let drive: Drive
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'studio-numbers-halfway-'))
+    games = join(root, 'EASYROMS')
+    await mkdir(join(games, 'gba'), { recursive: true })
+    drive = {
+      id: 'test-card',
+      name: 'Test card',
+      size: 32_000_000_000,
+      bus: 'usb',
+      removable: true,
+      system: false,
+      partitions: [{ label: 'EASYROMS', filesystem: 'exFAT', size: 32_000_000_000, mountPath: games }]
+    }
+  })
+
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true })
+  })
+
+  it('a card pulled out partway: the finished rename stays in History with its own Undo, and the rest is not done', async () => {
+    const names = Array.from({ length: 4 }, (_, i) => `${String(i + 1).padStart(4, '0')} Game ${i + 1}.zip`)
+    const entries = names.map((n) => `  <game>\n    <path>./${n}</path>\n    <name>${n.replace(/\.zip$/, '')}</name>\n  </game>`).join('\n')
+    const listText = `<gameList>\n${entries}\n</gameList>\n`
+    await writeFile(join(games, 'gba', 'gamelist.xml'), listText, 'utf8')
+    for (const n of names) await writeFile(join(games, 'gba', n), `rom ${n}`)
+    const before = await readdir(join(games, 'gba'))
+
+    const records: { title: string; result: string; undo?: string }[] = []
+    let calls = 0
+    const context: ToolContext = {
+      drive,
+      vault: root,
+      signal: new AbortController().signal,
+      progress() {},
+      async change(task) {
+        calls++
+        if (calls === 2) {
+          // The card is pulled out just before the second rename and stays out until the apply call has returned.
+          await rename(games, `${games}.away`)
+          return task()
+        }
+        return task()
+      },
+      async record(entry) {
+        records.push({ title: entry.title, result: entry.result, undo: entry.undo })
+      },
+      async askSave() {
+        return null
+      },
+      async askOpen() {
+        return []
+      }
+    }
+
+    const preview = (await tool.actions.preview!(context, { mode: 'files' })) as {
+      previewId: string
+      folders: { folder: string; candidates: { id: string; allowed: boolean; chosen: boolean }[] }[]
+    }
+    const picks = preview.folders.find((f) => f.folder === 'gba')!.candidates.filter((c) => c.allowed && c.chosen).map((c) => c.id)
+    expect(picks).toHaveLength(4)
+
+    const result = (await tool.actions.apply!(context, { mode: 'files', picks, previewId: preview.previewId })) as {
+      status: string
+      renamed: number
+      stopped: string | null
+    }
+    // Put the card back only now, after the apply call has finished.
+    await rename(`${games}.away`, games)
+    expect(result.status).toBe('files')
+    // The first rename is done. The second was stopped by the removal, and the loop stopped there.
+    expect(result.renamed).toBe(1)
+    expect(result.stopped).toContain('taken out partway')
+    expect(calls).toBe(2)
+
+    // The log shows the one that was done, with an undo, and the one that failed, with no undo offered.
+    expect(records.map((r) => r.result)).toEqual(['done', 'failed'])
+    expect(records[0]!.undo).toContain('undo')
+    expect(records[1]!.undo).toBeUndefined()
+
+    // The first game is renamed on the card, and its list entry follows it.
+    expect(await readdir(join(games, 'gba'))).toContain('Game 1.zip')
+    expect(await readdir(join(games, 'gba'))).not.toContain('0001 Game 1.zip')
+
+    // Undo of the finished change brings the card back as it was before the rename.
+    const changes = await listChanges(drive)
+    const done = changes.filter((c) => c.state === 'done')
+    expect(done).toHaveLength(1)
+    expect((await undoChange(drive, done[0]!.id)).status).toBe('done')
+    expect((await readdir(join(games, 'gba'))).sort()).toEqual([...before].sort())
   })
 })
