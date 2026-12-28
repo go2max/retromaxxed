@@ -89,7 +89,7 @@ export function StartUpRestorePanel({
             ))}
           </div>
         )}
-        {outcome.status === 'done' && outcome.changeId && undo === null && (
+        {(outcome.status === 'done' || outcome.status === 'interrupted') && outcome.changeId && undo === null && (
           <p>
             <button className="outline" onClick={() => void undoIt(outcome.changeId!)}>
               Undo
@@ -175,7 +175,7 @@ export function StartUpRestorePanel({
           {note}
         </p>
       ))}
-      <p className="actions">
+      <div className="inline-actions">
         {!preview.blocked && preview.files.some((f) => f.action !== 'same') && (
           <button className="primary" disabled={busy || (needsSure && !sure)} onClick={() => void apply()}>
             {busy ? 'Putting back…' : 'Put start-up files back'}
@@ -184,7 +184,7 @@ export function StartUpRestorePanel({
         <button className="outline" disabled={busy} onClick={onClose}>
           Close
         </button>
-      </p>
+      </div>
     </section>
   )
 }

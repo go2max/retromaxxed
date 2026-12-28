@@ -96,8 +96,7 @@ const PLAN_MAX_AGE_MS = 60 * 60 * 1000
 const plans = new Map<string, StoredPlan>()
 
 const NOTES = [
-  'Only the start-up files are put back: the screen file (.dtb) and boot.ini. Nothing is removed.',
-  'The backup records the card sizes, not the board. A backup from another card is a board or system guess only.'
+  'Only the start-up files are put back: the screen file (.dtb) and boot.ini. Nothing is removed.'
 ]
 
 const REFUSED_BACKUP: Record<string, string> = {
