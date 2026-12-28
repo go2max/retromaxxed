@@ -22,6 +22,9 @@ export function KindSection({
   const holdsSystem = report.layout === 'system-and-games' || report.layout === 'system-only'
   const goesWith = pairing?.status === 'goes-with' ? pairing : null
 
+  // The sample card can't be corrected. With no second card to name either, there is nothing to show.
+  if (report.isSample && !pairing?.status.match(/goes-with|choose/) && report.layout !== 'system-only') return null
+
   async function choose(kind: string) {
     setSaving(true)
     setFailed(false)
@@ -38,7 +41,7 @@ export function KindSection({
 
   return (
     <section className="section">
-      <h3>Cards</h3>
+      <h3>This card</h3>
       {goesWith && holdsSystem && (
         <p>
           Games, Saves and Artwork are on{' '}
@@ -61,7 +64,7 @@ export function KindSection({
         </>
       )}
       {pairing?.status === 'choose' && (
-        <p className="muted">More than two cards are plugged in. Choose which card holds the games.</p>
+        <p className="muted">More than two cards are plugged in, so the app doesn't guess which ones go together.</p>
       )}
       {!report.isSample && (
         <label className="kind-choice">

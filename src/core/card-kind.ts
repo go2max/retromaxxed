@@ -65,6 +65,7 @@ export interface KindedCard {
 
 /**
  * How each card goes with the others. Two cards: one with a system and one with only games are paired.
+ * Two cards of the same kind (such as an old and a new system card) don't go together, so nothing is said.
  * Three or more cards: nothing is guessed, and every card that could hold a system or games is marked "choose".
  */
 export type Pairing =
@@ -89,8 +90,6 @@ export function pairCards(cards: KindedCard[]): Map<string, Pairing> {
     if (paired) {
       out.set(a.id, { status: 'goes-with', partnerId: b.id, partnerName: b.name })
       out.set(b.id, { status: 'goes-with', partnerId: a.id, partnerName: a.name })
-    } else {
-      for (const card of candidates) out.set(card.id, { status: 'choose' })
     }
   }
   return out
@@ -100,6 +99,5 @@ export function pairCards(cards: KindedCard[]): Map<string, Pairing> {
 export function pairingLine(pairing: Pairing | undefined): string | null {
   if (!pairing) return null
   if (pairing.status === 'goes-with') return `Goes with ${pairing.partnerName}`
-  if (pairing.status === 'choose') return 'Choose which card holds the games'
   return null
 }

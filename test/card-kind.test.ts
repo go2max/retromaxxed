@@ -106,7 +106,7 @@ describe('pairing', () => {
     expect(map.get('a')).toEqual({ status: 'choose' })
     expect(map.get('b')).toEqual({ status: 'choose' })
     expect(map.get('c')).toEqual({ status: 'choose' })
-    expect(pairingLine(map.get('a'))).toBe('Choose which card holds the games')
+    expect(pairingLine(map.get('a'))).toBeNull()
   })
 
   it('three cards with an unknown one still never guesses', () => {
@@ -116,9 +116,10 @@ describe('pairing', () => {
     expect(map.get('u')).toEqual({ status: 'none' })
   })
 
-  it('two system cards: the person picks', () => {
+  it('two system cards, such as an old and a new one, do not go together, so nothing is said', () => {
     const map = pairCards([sys, { ...sys, id: 'x', name: 'Card 2' }])
-    expect(map.get('a')).toEqual({ status: 'choose' })
+    expect(map.get('a')).toEqual({ status: 'none' })
+    expect(map.get('x')).toEqual({ status: 'none' })
   })
 })
 
@@ -128,6 +129,27 @@ describe('scan: what each card is', () => {
     const report = await scanCard(card, true)
     expect(report.layout).toBe('system-and-games')
     expect(report.notes.some((n) => /couldn't/.test(n))).toBe(false)
+  })
+
+  it('hidden folders that macOS and Windows add never make a card unknown', async () => {
+    const card = await makeSampleCard(folder)
+    const boot = card.partitions.find((p) => p.label === 'BOOT')!.mountPath!
+    // Nested deeper than the scan looks, which counts as "couldn't be listed" for an ordinary folder.
+    for (const name of ['.Spotlight-V100', '.Trashes', 'System Volume Information']) {
+      await mkdir(join(boot, name, 'a', 'b', 'c', 'd', 'e'), { recursive: true })
+    }
+    const report = await scanCard(card, true)
+    expect(report.layout).toBe('system-and-games')
+    expect(report.notes.join(' ')).not.toMatch(/couldn't/)
+  })
+
+  it('an ordinary start-up folder that is not listed is named, and the card keeps its kind', async () => {
+    const card = await makeSampleCard(folder)
+    const boot = card.partitions.find((p) => p.label === 'BOOT')!.mountPath!
+    await mkdir(join(boot, 'files', 'a', 'b', 'c', 'd', 'e'), { recursive: true })
+    const report = await scanCard(card, true)
+    expect(report.layout).toBe('system-and-games')
+    expect(report.notes.join(' ')).toMatch(/couldn't be listed/)
   })
 
   it('an empty card named ROMS2 is "a new games card, still empty", not broken', async () => {

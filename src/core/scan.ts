@@ -46,8 +46,6 @@ export async function scanCard(drive: Drive, isSample = false): Promise<CardRepo
       unreadable = "The start-up partition couldn't be read, so this card's kind is unknown."
     }
     if (unlisted.length > 0) {
-      // A start-up folder that can't be listed is unreadable: the card is unknown, not "fine".
-      unreadable ??= "Some folders on the start-up partition couldn't be listed, so this card's kind is unknown."
       notes.push(
         `Some folders on the start-up partition couldn't be listed, so their files are not shown: ${unlisted.map((f) => `"${f}"`).join(', ')}.`
       )
@@ -220,6 +218,7 @@ async function otherBootFiles(
     const path = prefix ? `${prefix}/${entry.name}` : entry.name
     const lower = entry.name.toLowerCase()
     if (entry.isDirectory()) {
+      if (isSystemFolder(entry.name)) continue
       if (depth < MAX_BOOT_DEPTH) {
         const inside = await otherBootFiles(folder, depth + 1, path)
         found.push(...inside.files)
@@ -239,6 +238,14 @@ async function otherBootFiles(
     found.push({ path, size: info.size, modified: dateOf(info.mtime), kind })
   }
   return { files: found.slice(0, MAX_OTHER_FILES), unlisted }
+}
+
+/**
+ * Folders that macOS and Windows put on every card they touch (".Trashes", "System Volume Information"). They often
+ * can't be opened, and never hold the card's own files, so they are passed over and never count as "couldn't be read".
+ */
+function isSystemFolder(name: string): boolean {
+  return name.startsWith('.') || name === 'System Volume Information' || name.toUpperCase() === '$RECYCLE.BIN'
 }
 
 /** Works out why a hardware file can't be used, or null when it reads fine. */
