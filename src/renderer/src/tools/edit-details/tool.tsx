@@ -19,6 +19,9 @@ interface GameRow {
   genre: string
   players: string
   year: string
+  rating: string
+  favourite: string
+  hidden: string
 }
 
 interface Listing {
@@ -38,6 +41,9 @@ interface PreviewRow {
   genre: Pair
   players: Pair
   year: Pair
+  rating: Pair
+  favourite: Pair
+  hidden: Pair
   changed: boolean
 }
 
@@ -49,16 +55,37 @@ interface Preview {
   notes: string[]
 }
 
+/** What to do with a text detail: leave it, set it to the typed text, or clear it. */
+type TextChoice = 'leave' | 'set' | 'clear'
+interface TextPick {
+  choice: TextChoice
+  value: string
+}
+/** What to do with a yes or no detail. Clear means no. */
+type FlagChoice = 'leave' | 'set' | 'clear'
+
 interface Fields {
-  genre: string
-  players: string
-  year: string
+  genre: TextPick
+  players: TextPick
+  year: TextPick
+  rating: TextPick
+  favourite: FlagChoice
+  hidden: FlagChoice
   tidy: boolean
 }
 
 type Sort = 'asc' | 'desc'
 
-const NO_FIELDS: Fields = { genre: '', players: '', year: '', tidy: false }
+const LEAVE: TextPick = { choice: 'leave', value: '' }
+const NO_FIELDS: Fields = {
+  genre: LEAVE,
+  players: LEAVE,
+  year: LEAVE,
+  rating: LEAVE,
+  favourite: 'leave',
+  hidden: 'leave',
+  tidy: false
+}
 
 /** A short, plain sentence for a result that is not ok. */
 function failureText(reason: string | undefined): string {
@@ -68,16 +95,50 @@ function failureText(reason: string | undefined): string {
   return "That didn't work. Try again, and check the card is still in."
 }
 
+/** A problem with a typed value, or null. Only checked when the choice is "set". */
 function validateFields(fields: Fields): string | null {
-  if (fields.genre.length > 100) return 'Genre can be at most 100 characters.'
-  if (fields.players && !/^\d{1,2}$/.test(fields.players.trim())) return 'Players must be a whole number from 1 to 99.'
-  if (fields.players && Number(fields.players) < 1) return 'Players must be a whole number from 1 to 99.'
-  if (fields.year && !/^\d{4}$/.test(fields.year.trim())) return 'Year must be four digits, such as 1995.'
+  const genre = fields.genre
+  if (genre.choice === 'set' && genre.value.trim() === '') return 'Type a genre, or choose clear.'
+  if (genre.choice === 'set' && genre.value.trim().length > 100) return 'Genre can be at most 100 characters.'
+  const players = fields.players
+  if (players.choice === 'set' && !/^\d{1,2}$/.test(players.value.trim())) return 'Players must be a whole number from 1 to 99.'
+  if (players.choice === 'set' && Number(players.value) < 1) return 'Players must be a whole number from 1 to 99.'
+  const year = fields.year
+  if (year.choice === 'set' && !/^\d{4}$/.test(year.value.trim())) return 'Year must be four digits, such as 1995.'
+  const rating = fields.rating
+  if (rating.choice === 'set' && !isStars(rating.value)) {
+    return 'Rating must be from 0 to 5 stars, such as 3.5. Values outside that are not saved.'
+  }
   return null
 }
 
+/** Stars from 0 to 5 with at most two decimals, such as 4 or 3.25. */
+function isStars(text: string): boolean {
+  const t = text.trim()
+  return /^\d{1,2}(\.\d{1,2})?$/.test(t) && Number(t) <= 5
+}
+
 function hasFields(fields: Fields): boolean {
-  return fields.genre.trim() !== '' || fields.players.trim() !== '' || fields.year.trim() !== '' || fields.tidy
+  return (
+    fields.genre.choice !== 'leave' ||
+    fields.players.choice !== 'leave' ||
+    fields.year.choice !== 'leave' ||
+    fields.rating.choice !== 'leave' ||
+    fields.favourite !== 'leave' ||
+    fields.hidden !== 'leave' ||
+    fields.tidy
+  )
+}
+
+/** The request part for one text detail. Leave sends nothing, so the game keeps its value. */
+function textPart(pick: TextPick): { mode: 'set'; value: string } | { mode: 'clear' } | undefined {
+  if (pick.choice === 'set') return { mode: 'set', value: pick.value.trim() }
+  if (pick.choice === 'clear') return { mode: 'clear' }
+  return undefined
+}
+
+function flagPart(choice: FlagChoice): 'set' | 'clear' | undefined {
+  return choice === 'leave' ? undefined : choice
 }
 
 function show(value: string): string {
@@ -167,19 +228,30 @@ export function EditDetails({ driveId, run, progress }: ToolScreenProps) {
 
   const fieldProblem = validateFields(fields)
   const canPreview = selected.size > 0 && hasFields(fields) && fieldProblem === null && !busy
+  const unsaved = hasFields(fields) || preview !== null
+
+  /** Asks before the choices on screen are dropped. */
+  function switchConsole(next: string) {
+    if (next === folder) return
+    if (unsaved && !window.confirm('Leave without applying? Your choices and preview will be dropped.')) return
+    void loadGames(next)
+  }
 
   function requestBody(version: string) {
-    return {
-      folder,
-      ids: [...selected],
-      changes: {
-        genre: fields.genre.trim(),
-        players: fields.players.trim(),
-        year: fields.year.trim(),
-        tidy: fields.tidy
-      },
-      version
-    }
+    const changes: Record<string, unknown> = { tidy: fields.tidy }
+    const genre = textPart(fields.genre)
+    const players = textPart(fields.players)
+    const year = textPart(fields.year)
+    const rating = textPart(fields.rating)
+    if (genre) changes.genre = genre
+    if (players) changes.players = players
+    if (year) changes.year = year
+    if (rating) changes.rating = rating
+    const favourite = flagPart(fields.favourite)
+    const hidden = flagPart(fields.hidden)
+    if (favourite) changes.favourite = favourite
+    if (hidden) changes.hidden = hidden
+    return { folder, ids: [...selected], changes, version }
   }
 
   async function makePreview() {
@@ -225,9 +297,12 @@ export function EditDetails({ driveId, run, progress }: ToolScreenProps) {
   const unchangedCount = preview ? preview.rows.length - changedRows.length : 0
   const cols = {
     title: fields.tidy,
-    genre: fields.genre.trim() !== '',
-    players: fields.players.trim() !== '',
-    year: fields.year.trim() !== ''
+    genre: fields.genre.choice !== 'leave',
+    players: fields.players.choice !== 'leave',
+    year: fields.year.choice !== 'leave',
+    rating: fields.rating.choice !== 'leave',
+    favourite: fields.favourite !== 'leave',
+    hidden: fields.hidden !== 'leave'
   }
 
   return (
@@ -239,7 +314,7 @@ export function EditDetails({ driveId, run, progress }: ToolScreenProps) {
 
       <div className="details-field">
         <label htmlFor="details-console">Console</label>
-        <select id="details-console" value={folder} onChange={(e) => void loadGames(e.target.value)} disabled={busy}>
+        <select id="details-console" value={folder} onChange={(e) => switchConsole(e.target.value)} disabled={busy}>
           <option value="">Choose a console</option>
           {consoles!.map((c) => (
             <option key={c.folder} value={c.folder}>
@@ -288,6 +363,9 @@ export function EditDetails({ driveId, run, progress }: ToolScreenProps) {
                   <th scope="col">Genre</th>
                   <th scope="col">Players</th>
                   <th scope="col">Year</th>
+                  <th scope="col">Stars</th>
+                  <th scope="col">Favourite</th>
+                  <th scope="col">Hidden</th>
                 </tr>
               </thead>
               <tbody>
@@ -305,6 +383,9 @@ export function EditDetails({ driveId, run, progress }: ToolScreenProps) {
                     <td>{row.genre || <span className="muted">none</span>}</td>
                     <td>{row.players || <span className="muted">none</span>}</td>
                     <td>{row.year || <span className="muted">none</span>}</td>
+                    <td>{row.rating || <span className="muted">none</span>}</td>
+                    <td>{row.favourite === 'yes' ? 'Yes' : 'No'}</td>
+                    <td>{row.hidden === 'yes' ? 'Yes' : 'No'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -322,42 +403,57 @@ export function EditDetails({ driveId, run, progress }: ToolScreenProps) {
 
           <fieldset className="details-fields">
             <legend>Change the selected games</legend>
-            <p className="muted small">Leave a field empty to keep what each game has now.</p>
+            <p className="muted small">
+              Leave a detail as it is to keep what each game has now. Set puts in the same value for every selected game.
+              Clear removes it.
+            </p>
+            <TextRow id="genre" label="Genre" pick={fields.genre} maxLength={100} onPick={(pick) => changeFields({ ...fields, genre: pick })} />
+            <TextRow
+              id="players"
+              label="Players"
+              pick={fields.players}
+              maxLength={2}
+              inputMode="numeric"
+              placeholder="1 to 99"
+              onPick={(pick) => changeFields({ ...fields, players: pick })}
+            />
+            <TextRow
+              id="year"
+              label="Year"
+              pick={fields.year}
+              maxLength={4}
+              inputMode="numeric"
+              placeholder="such as 1995"
+              onPick={(pick) => changeFields({ ...fields, year: pick })}
+            />
+            <TextRow
+              id="rating"
+              label="Stars"
+              pick={fields.rating}
+              maxLength={4}
+              inputMode="decimal"
+              placeholder="0 to 5, such as 3.5"
+              onPick={(pick) => changeFields({ ...fields, rating: pick })}
+            />
             <div className="details-field">
-              <label htmlFor="details-genre">Genre</label>
-              <input
-                id="details-genre"
-                type="text"
-                maxLength={100}
-                value={fields.genre}
-                onChange={(e) => changeFields({ ...fields, genre: e.target.value })}
-              />
+              <label htmlFor="details-favourite">Favourite</label>
+              <select
+                id="details-favourite"
+                value={fields.favourite}
+                onChange={(e) => changeFields({ ...fields, favourite: e.target.value as FlagChoice })}
+              >
+                <option value="leave">Leave as it is</option>
+                <option value="set">Mark as favourite</option>
+                <option value="clear">Remove favourite</option>
+              </select>
             </div>
             <div className="details-field">
-              <label htmlFor="details-players">Players</label>
-              <input
-                id="details-players"
-                type="text"
-                inputMode="numeric"
-                maxLength={2}
-                placeholder="1 to 99"
-                value={fields.players}
-                onChange={(e) => changeFields({ ...fields, players: e.target.value })}
-                aria-invalid={fields.players !== '' && !/^\d{1,2}$/.test(fields.players.trim()) ? true : undefined}
-              />
-            </div>
-            <div className="details-field">
-              <label htmlFor="details-year">Year</label>
-              <input
-                id="details-year"
-                type="text"
-                inputMode="numeric"
-                maxLength={4}
-                placeholder="such as 1995"
-                value={fields.year}
-                onChange={(e) => changeFields({ ...fields, year: e.target.value })}
-                aria-invalid={fields.year !== '' && !/^\d{4}$/.test(fields.year.trim()) ? true : undefined}
-              />
+              <label htmlFor="details-hidden">Hidden</label>
+              <select id="details-hidden" value={fields.hidden} onChange={(e) => changeFields({ ...fields, hidden: e.target.value as FlagChoice })}>
+                <option value="leave">Leave as it is</option>
+                <option value="set">Hide</option>
+                <option value="clear">Show</option>
+              </select>
             </div>
             <label className="details-tidy">
               <input type="checkbox" checked={fields.tidy} onChange={(e) => changeFields({ ...fields, tidy: e.target.checked })} />
@@ -403,6 +499,9 @@ export function EditDetails({ driveId, run, progress }: ToolScreenProps) {
                     {cols.genre && <th scope="col">Genre</th>}
                     {cols.players && <th scope="col">Players</th>}
                     {cols.year && <th scope="col">Year</th>}
+                    {cols.rating && <th scope="col">Stars</th>}
+                    {cols.favourite && <th scope="col">Favourite</th>}
+                    {cols.hidden && <th scope="col">Hidden</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -413,6 +512,9 @@ export function EditDetails({ driveId, run, progress }: ToolScreenProps) {
                       {cols.genre && <td>{changeText(row.genre)}</td>}
                       {cols.players && <td>{changeText(row.players)}</td>}
                       {cols.year && <td>{changeText(row.year)}</td>}
+                      {cols.rating && <td>{changeText(row.rating)}</td>}
+                      {cols.favourite && <td>{changeText(row.favourite, yesNo)}</td>}
+                      {cols.hidden && <td>{changeText(row.hidden, yesNo)}</td>}
                     </tr>
                   ))}
                 </tbody>
@@ -444,8 +546,62 @@ export function EditDetails({ driveId, run, progress }: ToolScreenProps) {
 }
 
 /** "before → after", or just the value when nothing changes. */
-function changeText(pair: Pair): string {
-  return pair.before === pair.after ? show(pair.after) : `${show(pair.before)} → ${show(pair.after)}`
+function changeText(pair: Pair, words: (value: string) => string = show): string {
+  return pair.before === pair.after ? words(pair.after) : `${words(pair.before)} → ${words(pair.after)}`
+}
+
+function yesNo(value: string): string {
+  return value === 'yes' ? 'Yes' : 'No'
+}
+
+/** One text detail: leave, set to typed text, or clear. Three separate choices, never one empty box. */
+function TextRow(props: {
+  id: string
+  label: string
+  pick: TextPick
+  maxLength: number
+  inputMode?: 'numeric' | 'decimal'
+  placeholder?: string
+  onPick: (pick: TextPick) => void
+}) {
+  const { id, label, pick, onPick } = props
+  return (
+    <div className="details-field">
+      <label htmlFor={`details-${id}`}>{label}</label>
+      <div className="details-pick">
+        <select
+          id={`details-${id}`}
+          value={pick.choice}
+          onChange={(e) => onPick({ choice: e.target.value as TextChoice, value: pick.value })}
+        >
+          <option value="leave">Leave as it is</option>
+          <option value="set">Set to</option>
+          <option value="clear">Clear</option>
+        </select>
+        {pick.choice === 'set' && (
+          <input
+            id={`details-${id}-value`}
+            aria-label={`${label} to set`}
+            type="text"
+            maxLength={props.maxLength}
+            inputMode={props.inputMode}
+            placeholder={props.placeholder}
+            value={pick.value}
+            onChange={(e) => onPick({ choice: 'set', value: e.target.value })}
+            aria-invalid={pick.value !== '' && validateOne(id, pick.value) ? true : undefined}
+          />
+        )}
+      </div>
+    </div>
+  )
+}
+
+/** Whether one typed value is still wrong, for the mark on its box. */
+function validateOne(id: string, value: string): boolean {
+  if (id === 'players') return !/^\d{1,2}$/.test(value.trim())
+  if (id === 'year') return !/^\d{4}$/.test(value.trim())
+  if (id === 'rating') return !isStars(value)
+  return value.trim() === ''
 }
 
 function statusText(value: { status: string; reason?: string }): string {
