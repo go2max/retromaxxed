@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { ToolResult } from '../core/tool-types'
 import type { CodeCheck } from '../core/cheats'
-import type { HashComparison } from '../core/os-image'
+import type { HashOutcome } from '../core/os-image'
 import type { SameContentResult } from '../core/duplicate-content'
 import type { ReadyState } from '../core/bring-over'
 import type { PickedPicture, PictureChangePreview, ArtPictureOutcome } from '../core/picture-change'
@@ -71,7 +71,8 @@ const moveApi = {
   pickImage: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:pick-image', driveId),
   practiceImage: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:practice-image', driveId),
   cancelCheck: (): Promise<boolean> => ipcRenderer.invoke('move:cancel-job'),
-  hashCheck: (driveId: string, typed: string): Promise<HashComparison | null> => ipcRenderer.invoke('move:hash-check', driveId, typed),
+  hashCheck: (driveId: string, typed: string): Promise<HashOutcome | null> => ipcRenderer.invoke('move:hash-check', driveId, typed),
+  acknowledgeUnchecked: (driveId: string, on: boolean): Promise<MoveView | null> => ipcRenderer.invoke('move:acknowledge-unchecked', driveId, on),
   allowWriting: (on: boolean): Promise<boolean> => ipcRenderer.invoke('move:allow-writing', on),
   cards: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:cards', driveId),
   practiceRun: (driveId: string, cardId: string): Promise<FlashPlan | { status: 'failed'; why: string } | null> =>

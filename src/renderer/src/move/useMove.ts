@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { MoveView } from '../../../main/move-state'
 import type { FlashPlan } from '../../../core/flash'
 import type { FlashOutcome, FlashRefusal } from '../../../core/move-types'
-import type { HashComparison } from '../../../core/os-image'
+import type { HashOutcome } from '../../../core/os-image'
 import type { ReadyState } from '../../../core/bring-over'
 import type { CheckResult } from '../../../core/computer-check'
 import type { BackupOutcome, Partition, EjectOutcome } from '../../../core/types'
@@ -27,7 +27,7 @@ export interface SystemOption {
     summary: string
     releases: string
     guide: string
-    publishedHash: { kind: 'sha1' | 'sha256'; of: 'image' | 'download' } | null
+    publishedHash: { kind: 'sha1' | 'sha256' | 'md5'; of: 'image' | 'download' } | null
     minCardBytes: number
     writeWith?: 'rufus'
     warnings: string[]
@@ -87,7 +87,8 @@ export const move = {
   pickImage: (id: string) => window.studio.move.pickImage(id) as Promise<ImageResult>,
   practiceImage: (id: string) => window.studio.move.practiceImage(id) as Promise<ImageResult>,
   cancelCheck: () => window.studio.move.cancelCheck(),
-  hashCheck: (id: string, typed: string) => window.studio.move.hashCheck(id, typed) as Promise<HashComparison | null>,
+  hashCheck: (id: string, typed: string) => window.studio.move.hashCheck(id, typed) as Promise<HashOutcome | null>,
+  acknowledgeUnchecked: (id: string, on: boolean) => window.studio.move.acknowledgeUnchecked(id, on) as Promise<MoveView | null>,
   allowWriting: (on: boolean) => window.studio.move.allowWriting(on),
   cards: (id: string) => window.studio.move.cards(id) as Promise<{ cards: MoveCard[] } | null>,
   practiceRun: (id: string, cardId: string) => window.studio.move.practiceRun(id, cardId) as Promise<FlashPlan | { status: 'failed'; why: string } | null>,
