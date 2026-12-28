@@ -13,9 +13,9 @@ Each card is one of: system and games, system only, games only, unknown. The car
 - Pairing only runs on exactly two cards. Anything more is "choose".
 
 ## Not done or not tested
-- Screenshots (light 1080, dark 640) NOT taken: the starter script only opens one sample card, so two cards cannot be shown without faking the drive list.
-- Not tried with two real cards.
-- Saves summary and the card-errors list still show EASYROMS for a ROMS2 card. Changing them needs the save listing to carry the shown name separately from its stored key.
+- Screenshots (light 1080, dark 640) were taken with the test app's card handlers replaced by made-up cards (src unchanged). Not tried with two real cards.
+- The picker: "the user picks which games folder to use" is met as a link. On the system card, "Games, Saves and Artwork are on ROMS2" opens that card, which is enough. The app does not pick a games folder by itself, and nothing is chosen for the person.
+- Saves summary and the card-errors list show the card's own name (ROMS2) through `shown`, a display-only field. Stored keys and backups still use the EASYROMS label.
 - The corrections file: the read and write logic in `src/main/card-kinds.ts` is not unit-tested (it needs Electron). The "survives a restart" test checks the saved text reads back the same.
 - Backup and History names were not checked by hand.
 

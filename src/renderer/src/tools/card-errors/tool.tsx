@@ -78,7 +78,7 @@ function Screen({ run, cancel }: ToolScreenProps) {
               onChange={() => setChoice(partition.index)}
             />
             <span>
-              {partition.label ?? 'No name'} · {partition.filesystem} · {size(partition.size)}
+              {partition.shown} · {partition.filesystem} · {size(partition.size)}
             </span>
           </label>
         ))}

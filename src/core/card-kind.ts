@@ -5,7 +5,7 @@
  * keyed by the card's fingerprint (the same one the Saves vault uses: size and partition sizes, never a name or path).
  * A damaged corrections file means no corrections, never a crash.
  */
-import type { CardLayout } from './types'
+import type { CardLayout, Partition } from './types'
 
 export const KIND_CHOICES: readonly CardLayout[] = ['system-and-games', 'system-only', 'games-only', 'unknown']
 
@@ -17,6 +17,11 @@ export const KIND_WORDS: Record<CardLayout, string> = {
   'system-only': 'System only',
   'games-only': 'Games only',
   unknown: 'Unknown'
+}
+
+/** The name a person sees for a partition: the card's own name when the app used another inside, else the label. Text only. */
+export function shownPartitionName(p: Pick<Partition, 'label' | 'realLabel'>): string {
+  return p.realLabel ?? p.label ?? 'No name'
 }
 
 export function isKindChoice(value: unknown): value is CardLayout {
