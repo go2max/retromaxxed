@@ -30,6 +30,7 @@ export function RecipePanel({ driveId, gameId, title, consoleName }: { driveId: 
   const [message, setMessage] = useState<string | null>(null)
   const [undoId, setUndoId] = useState<string | null>(null)
   const [tried, setTried] = useState<Tried | null>(null)
+  const [pick, setPick] = useState(-1)
   const [answer, setAnswer] = useState<Answer>('not-tried')
   const [why, setWhy] = useState<WhyChoice>('bad-file')
   const [system, setSystem] = useState('')
@@ -61,6 +62,9 @@ export function RecipePanel({ driveId, gameId, title, consoleName }: { driveId: 
     const out = await window.studio.recipeTryEmulator(driveId, gameId, choice.emulator, choice.core)
     if (!out || out.status === 'busy') return setMessage(busyText)
     if (out.status === 'failed') return setMessage(out.reason)
+    // The last thing tried is what gets saved, never an earlier fix file.
+    setRecipe(null)
+    setPreview(null)
     setTried({ emulator: choice.emulator, core: choice.core })
     setUndoId(out.undoId)
     setMessage(`Set to ${choice.label}. Undo puts the game list back.`)
@@ -73,6 +77,7 @@ export function RecipePanel({ driveId, gameId, title, consoleName }: { driveId: 
     if (next.status === 'cancelled') return
     if (next.status === 'failed') return setMessage(next.reason)
     setRecipe(next)
+    setTried(null)
     setPreview(null)
     setSaved(null)
   }
@@ -145,13 +150,20 @@ export function RecipePanel({ driveId, gameId, title, consoleName }: { driveId: 
       {options && options.emulators.length > 0 && (
         <div className="recipe-step">
           <p className="recipe-label">Try another emulator for this game</p>
-          <div className="recipe-choices" role="group" aria-label="Emulators for this game">
-            {options.emulators.map((choice) => (
-              <button key={choice.label} type="button" className="outline" onClick={() => doTryEmulator(choice)}>
-                {choice.label}
-              </button>
-            ))}
+          <div className="inline-actions">
+            <select aria-label="Emulator" value={pick} onChange={(e) => setPick(Number(e.target.value))}>
+              <option value={-1}>Choose one</option>
+              {options.emulators.map((choice, i) => (
+                <option key={choice.label} value={i}>
+                  {choice.label}
+                </option>
+              ))}
+            </select>
+            <button type="button" className="outline" disabled={!options.emulators[pick]} onClick={() => void doTryEmulator(options.emulators[pick]!)}>
+              Try it
+            </button>
           </div>
+          <p className="muted small">Try one, play to that spot, then come back. If you don't know which, go from the top.</p>
         </div>
       )}
 
