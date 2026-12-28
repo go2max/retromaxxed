@@ -31,8 +31,8 @@
 **What it does.** Each readable file is checked against the community list (`data/dtb-signatures.json`) by its SHA-256, in the main process, through the Hardware tool's `screenFiles` action. The line says "Known: <device>" or "Not in the list". Details list every match with screen, system, name in the source, source link and who checked it. A damaged list is shown as "couldn't be read", never as "Not in the list".
 
 **Decisions.**
-- Reused the existing lookup (`lookupBytes`) and `screenFiles` instead of a second one. Added `matches` to its lines.
-- The list format rejects a hash listed twice, so one file can only show one device today. The window already takes a list, so several devices will show once the format allows it. Not changed here.
+- Reused the existing `lookupBytes` and `screenFiles`; added `matches` to their lines.
+- The list format rejects a hash listed twice, so one file shows one device today. Not changed here.
 - The real list is empty, so tests use a made-up table in the test file, never `data/`.
 - Folders on BOOT that can't be listed get one plain note on the card report.
 
