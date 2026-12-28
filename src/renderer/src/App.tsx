@@ -4,6 +4,7 @@ import { Report } from './Report'
 import { MoveFlow } from './move/MoveFlow'
 import { ThemeChoiceControl } from './ThemeChoice'
 import { cardLabels, UNREADABLE_NOTE } from './card-notes'
+import { MyCards } from './my-cards/MyCards'
 
 const POLL_MS = 4000
 
@@ -138,6 +139,10 @@ export function App() {
         ) : (
           <Welcome onSample={() => void open(() => window.studio.openSample())} />
         )}
+        {/* Always mounted, so a card plugged in while a report is open is still read in the background (#139). */}
+        <div hidden={moving !== null || scanning || report !== null || ejectedId !== null}>
+          <MyCards drives={cards} />
+        </div>
       </main>
     </div>
   )
