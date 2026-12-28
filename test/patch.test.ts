@@ -206,7 +206,7 @@ describe('IPS', () => {
     const info = describePatch(ips(ipsRecord(0, [1])))
     expect(info.label).toBe('IPS')
     expect(info.sourceCrc).toBeNull()
-    expect(info.checkNote).toContain('cannot be checked')
+    expect(info.checkNote).toContain("can't be checked")
   })
 
   it('refuses a patch that stops in the middle of a record', () => {

@@ -690,6 +690,127 @@ async function writeNew(dir: string, name: string, bytes: Buffer): Promise<void>
   }
 }
 
+/* ---- Collections: one list per collection the handheld shows in its menu (see boot.sh, "Collections") ---- */
+
+const COLLECTIONS = 'collections'
+const COLLECTIONS_ARCHIVE = join('.rk3326-studio', 'archive', 'collections')
+const LIST_SUFFIX = '.list'
+const COLLECTION_NOTES_FILE = 'collections-notes.txt'
+export const MAX_LIST_BYTES = 512 * 1024
+export const MAX_LISTS = 50
+const MAX_NOTES_BYTES = 8 * 1024
+/** A collection's file name: no path parts, no commas, no control characters, no leading dot. Checked again on save. */
+const LIST_NAME = /^[^./\\:*?"<>|,\u0000-\u001f\u007f-\u009f][^/\\:*?"<>|,\u0000-\u001f\u007f-\u009f]{0,159}$/
+
+/** One list file as it is on the card. `text` is null when it could not be read safely or is too big. */
+export interface CollectionFile {
+  name: string
+  text: string | null
+  version: string | null
+}
+
+export type CollectionsRead =
+  | { ok: true; files: CollectionFile[]; notes: string; tooMany: boolean }
+  | { ok: false; reason: string }
+
+/** Reads every list the app wrote, and the notes the handheld left. Nothing is changed. */
+export async function readCollectionFiles(drive: Drive): Promise<CollectionsRead> {
+  try {
+    const card = await cardFor(drive)
+    if (!card.ok) return { ok: false, reason: card.reason }
+    const dir = join(card.root, FOLDER, COLLECTIONS)
+    const kind = await kindOf(dir)
+    const files: CollectionFile[] = []
+    let tooMany = false
+    if (kind === 'folder') {
+      const names = (await readdir(dir)).filter((n) => n.endsWith(LIST_SUFFIX) && !n.startsWith('.')).sort()
+      tooMany = names.length > MAX_LISTS
+      for (const entry of names.slice(0, MAX_LISTS)) {
+        const name = entry.slice(0, -LIST_SUFFIX.length)
+        try {
+          const file = await readFileSafely(join(dir, entry), MAX_LIST_BYTES)
+          if (file.kind === 'file') files.push({ name, text: file.text, version: file.version })
+          else files.push({ name, text: null, version: null })
+        } catch {
+          files.push({ name, text: null, version: null })
+        }
+      }
+    } else if (kind !== 'missing') {
+      return { ok: false, reason: 'The collections folder on the card is not a normal folder, so nothing was read from it.' }
+    }
+    const notesFile = await readFileSafely(join(card.root, FOLDER, COLLECTION_NOTES_FILE), MAX_NOTES_BYTES).catch(() => ({ kind: 'missing' as const }))
+    const notes = notesFile.kind === 'file' ? notesFile.text : ''
+    return { ok: true, files, notes, tooMany }
+  } catch {
+    return { ok: false, reason: 'The card could not be read safely. Nothing was changed.' }
+  }
+}
+
+/**
+ * Writes one list as `collections/<name>.list`. `version` is the one the screen last read for this list, or null for
+ * a new one. A new list never replaces a file, including one whose name differs only in capitals.
+ */
+export async function saveCollectionList(drive: Drive, name: string, text: string, version: string | null): Promise<HandheldOutcome> {
+  const bytes = Buffer.from(text, 'utf8')
+  if (!LIST_NAME.test(name) || bytes.length > MAX_LIST_BYTES) return { status: 'failed', reason: 'invalid' }
+  if (version !== null && !SHA256.test(version)) return { status: 'failed', reason: 'invalid' }
+  return writeCard(drive, async (root) => {
+    const studio = join(root, FOLDER)
+    await ensureFolder(studio)
+    const dir = join(studio, COLLECTIONS)
+    await ensureFolder(dir)
+    const file = `${name}${LIST_SUFFIX}`
+    const current = await readFileSafely(join(dir, file), MAX_LIST_BYTES)
+    if (version === null) {
+      if (current.kind !== 'missing') throw new Changed()
+      const taken = (await readdir(dir)).some((n) => n.toLowerCase() === file.toLowerCase())
+      if (taken) throw new Changed()
+    } else if (current.kind !== 'file' || current.version !== version) {
+      throw new Changed()
+    }
+    await writeFileSafely(dir, file, bytes)
+  })
+}
+
+/**
+ * Takes a list off the card by moving it to the archive, where it can be found again. Nothing is deleted. The
+ * handheld removes the collection it made from that list at its next start.
+ */
+export async function archiveCollectionList(drive: Drive, name: string, version: string): Promise<HandheldOutcome> {
+  if (!LIST_NAME.test(name) || !SHA256.test(version)) return { status: 'failed', reason: 'invalid' }
+  return writeCard(drive, async (root) => {
+    const dir = join(root, FOLDER, COLLECTIONS)
+    const file = `${name}${LIST_SUFFIX}`
+    const current = await readFileSafely(join(dir, file), MAX_LIST_BYTES)
+    if (current.kind !== 'file' || current.version !== version) throw new Changed()
+    let folder = root
+    for (const part of COLLECTIONS_ARCHIVE.split(/[\\/]/)) {
+      folder = join(folder, part)
+      await ensureFolder(folder)
+    }
+    let target = join(root, COLLECTIONS_ARCHIVE, file)
+    if ((await kindOf(target)) !== 'missing') {
+      target = join(root, COLLECTIONS_ARCHIVE, `${name}-${randomBytes(3).toString('hex')}${LIST_SUFFIX}`)
+    }
+    await rename(join(dir, file), target)
+  })
+}
+
+/**
+ * Whether this card holds the handheld app (tools/RK3326 Studio.sh). The handheld reads collections only from the
+ * system card, so a games-only card's lists show there only once the app is on the system card.
+ */
+export async function helperOnCard(drive: Drive): Promise<boolean> {
+  try {
+    const card = await cardFor(drive)
+    if (!card.ok) return false
+    const tool = await readFileSafely(join(card.root, TOOLS, HELPER_FILE), MAX_HELPER_BYTES)
+    return tool.kind === 'file' && tool.text.includes(MARKER)
+  } catch {
+    return false
+  }
+}
+
 /* ---- Consoles to show or hide, and their order ---- */
 
 /** The sort orders the menu supports, as its SortSystems values. "none" is the menu's own order (an empty value). */
