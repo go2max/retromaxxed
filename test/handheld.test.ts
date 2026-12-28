@@ -5,8 +5,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { applyPlan, listChanges, planArchive, undoChange } from '../src/core/changes'
 import {
   addBackground,
+  buildApp,
   buildHelper,
   formatSettings,
+  HELPER_FILE,
   HELPER_VERSION,
   installHelper,
   parseSettings,
@@ -70,7 +72,7 @@ describe('settings file', () => {
   })
 })
 
-describe('the bundled helper', () => {
+describe('the bundled app', () => {
   it('carries the version on every script and matches the app', () => {
     const helper = buildHelper()
     expect(helper).toContain(`# Version: ${HELPER_VERSION}\n`)
@@ -78,18 +80,16 @@ describe('the bundled helper', () => {
     // The payloads carry the same number, filled in at build time.
     expect(helper).toContain(`HELPER_VERSION="${HELPER_VERSION}"`)
     expect(helper.split('#@@PAYLOADS@@').length).toBe(1)
-    for (const name of ['PAYLOAD_BOOT', 'PAYLOAD_GAME_START', 'PAYLOAD_GAME_END', 'PAYLOAD_TOOL_LEADERBOARD', 'PAYLOAD_TOOL_CLEANUP']) {
+    for (const name of ['PAYLOAD_BOOT', 'PAYLOAD_GAME_START', 'PAYLOAD_GAME_END']) {
       expect(helper).toContain(`${name}=$(cat <<'RK3326_STUDIO_EOF_${name}'`)
     }
     expect(helper).not.toContain('\r')
   })
 
-  it('keeps every script file with LF line endings and the project name on the first lines', async () => {
+  it('keeps every script file with LF line endings and the project name, licence and version lines', async () => {
     const dir = join(__dirname, '..', 'handheld')
-    const files = [
-      join(dir, 'helper.sh'), join(dir, 'payload', 'boot.sh'), join(dir, 'payload', 'game-start.sh'),
-      join(dir, 'payload', 'game-end.sh'), join(dir, 'tools', 'leaderboard.sh'), join(dir, 'tools', 'clean-up-last-played.sh')
-    ]
+    const screens = (await readdir(join(dir, 'screens'))).map((n) => join(dir, 'screens', n))
+    const files = [join(dir, 'app.sh'), join(dir, 'payload', 'boot.sh'), join(dir, 'payload', 'game-start.sh'), join(dir, 'payload', 'game-end.sh'), ...screens]
     for (const file of files) {
       const text = await readFile(file, 'utf8')
       expect(text, file).not.toContain('\r')
@@ -97,6 +97,24 @@ describe('the bundled helper', () => {
       expect(text, file).toMatch(/Licence: GPL-3\.0-only/)
       expect(text, file).toContain('# Version: @@HELPER_VERSION@@')
     }
+  })
+
+  it('builds one app with the version filled in everywhere, and one entry line per screen', async () => {
+    const app = buildApp()
+    expect(app).not.toContain('@@HELPER_VERSION@@')
+    expect(app).not.toContain('#@@SCREENS@@')
+    expect(app).not.toContain('#@@PAYLOADS@@')
+    expect(app).toContain(`APP_VERSION="${HELPER_VERSION}"`)
+    const dir = join(__dirname, '..', 'handheld', 'screens')
+    const names = (await readdir(dir)).sort()
+    expect(names.length).toBeGreaterThanOrEqual(5)
+    for (const name of names) {
+      const text = await readFile(join(dir, name), 'utf8')
+      expect(text.match(/^screen_entry /gm) ?? [], name).toHaveLength(1)
+    }
+    // Every screen is in the app, and the menu is filled in the order of the file names.
+    const entries = [...app.matchAll(/^screen_entry "([^"]+)" (\S+)$/gm)].map((m) => m[1])
+    expect(entries).toEqual(['Leaderboard', 'Badges', 'What next?', 'Clean up Last Played', 'Status'])
   })
 })
 
@@ -115,7 +133,7 @@ describe('readHandheld', () => {
     await mkdir(join(games, 'rk3326-studio'), { recursive: true })
     await writeFile(join(games, 'rk3326-studio', 'helper.json'), JSON.stringify({ format: 1, version: HELPER_VERSION }))
     expect((await readHandheld(drive())).helper).toBe('ready')
-    const tool = join(games, 'tools', 'RK3326 Studio Helper.sh')
+    const tool = join(games, 'tools', HELPER_FILE)
     await writeFile(tool, (await readFile(tool, 'utf8')).replace(`# Version: ${HELPER_VERSION}`, '# Version: 0.0.1'))
     expect((await readHandheld(drive())).helper).toBe('outdated')
   })
@@ -133,6 +151,22 @@ describe('readHandheld', () => {
     const status = await readHandheld(cardWith([{ label: 'EASYROMS', mountPath: games }], { system: true }))
     expect(status.helper).toBe('not-installed')
     expect(status.notes.join(' ')).toContain('runs your computer')
+  })
+})
+
+describe('installing on the card', () => {
+  it('puts one app in the tools folder under the name the Tools menu shows', async () => {
+    await mkdir(join(games, 'tools'), { recursive: true })
+    expect(await installHelper(drive())).toEqual({ status: 'done' })
+    expect(await readdir(join(games, 'tools'))).toEqual([HELPER_FILE])
+    expect(HELPER_FILE).toBe('RK3326 Studio.sh')
+  })
+
+  it('a different file with the same name is never replaced', async () => {
+    await mkdir(join(games, 'tools'), { recursive: true })
+    await writeFile(join(games, 'tools', HELPER_FILE), '#!/bin/bash\necho mine\n')
+    expect(await installHelper(drive())).toEqual({ status: 'failed', reason: 'other' })
+    expect(await readFile(join(games, 'tools', HELPER_FILE), 'utf8')).toContain('echo mine')
   })
 })
 
