@@ -1,4 +1,4 @@
-import { useState, type ComponentType } from 'react'
+import { useEffect, useRef, useState, type ComponentType } from 'react'
 import { matchesText } from '../../../core/search'
 import type { ToolResult } from '../../../core/tool-types'
 import './tools.css'
@@ -10,6 +10,8 @@ export interface ToolScreenProps {
   cancel: () => void
   /** Progress of the running action, or null. */
   progress: { done: number; total: number } | null
+  /** Opens another tool by its id, such as the help bundle. */
+  openTool?: (id: string) => void
 }
 
 export interface ToolScreen {
@@ -45,34 +47,60 @@ export function ToolsTab({ driveId }: { driveId: string }) {
   const [openId, setOpenId] = useState<string | null>(null)
   const [progress, setProgress] = useState<ToolScreenProps['progress']>(null)
   const [text, setText] = useState('')
+  // The "Open" button of the tool that is shown, so focus can go back to it when the tool closes.
+  const openers = useRef<Record<string, HTMLButtonElement | null>>({})
+  const lastOpened = useRef<string | null>(null)
+  const toolRef = useRef<HTMLElement | null>(null)
+  // How many requests the open tool is waiting for. Escape must not leave a tool that is still working.
+  const running = useRef(0)
+  useEffect(() => {
+    if (openId === null && lastOpened.current !== null) {
+      openers.current[lastOpened.current]?.focus()
+      lastOpened.current = null
+    } else if (openId !== null) {
+      // A new tool starts at its heading, so a screen reader reads its title.
+      toolRef.current?.querySelector('h2')?.focus()
+    }
+  }, [openId])
+  // Escape leaves an open tool, wherever focus is. A control inside the tool that already used Escape calls preventDefault.
+  useEffect(() => {
+    if (openId === null) return
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && running.current === 0) setOpenId(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [openId])
   const open = tools.find((tool) => tool.id === openId)
   const shown = tools.filter((tool) => matchesText([tool.title, tool.summary], text))
 
   if (open) {
     const run = async (action: string, args?: unknown) => {
       setProgress(null)
+      running.current++
       const stop = window.studio.onToolProgress((id, value) => id === open.id && setProgress(value))
       try {
         return await window.studio.runTool(driveId, open.id, action, args)
       } catch {
         return { ok: false, reason: 'failed' } as const
       } finally {
+        running.current--
         stop()
         setProgress(null)
       }
     }
     return (
-      <section>
+      <section ref={toolRef}>
         <div className="tool-head">
           <p>
             <button type="button" className="link" onClick={() => setOpenId(null)}>
               Back to tools
             </button>
           </p>
-          <h2>{open.title}</h2>
+          <h2 tabIndex={-1} className="tool-title">{open.title}</h2>
           <p className="muted">{open.summary}</p>
         </div>
-        <open.Screen driveId={driveId} run={run} cancel={() => void window.studio.cancelTool(open.id)} progress={progress} />
+        <open.Screen driveId={driveId} run={run} cancel={() => void window.studio.cancelTool(open.id)} progress={progress} openTool={setOpenId} />
       </section>
     )
   }
@@ -120,7 +148,18 @@ export function ToolsTab({ driveId }: { driveId: string }) {
                     <span className="row-name">{tool.title}</span>
                     <span className="muted small block">{tool.summary}</span>
                   </div>
-                  <button type="button" className="link" onClick={() => setOpenId(tool.id)} aria-label={`Open ${tool.title}`}>
+                  <button
+                    type="button"
+                    className="link"
+                    ref={(el) => {
+                      openers.current[tool.id] = el
+                    }}
+                    onClick={() => {
+                      lastOpened.current = tool.id
+                      setOpenId(tool.id)
+                    }}
+                    aria-label={`Open ${tool.title}`}
+                  >
                     Open
                   </button>
                 </li>

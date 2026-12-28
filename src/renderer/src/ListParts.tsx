@@ -93,12 +93,12 @@ export function ConsoleHeading({
   onToggle: (open: boolean) => void
 }) {
   return (
-    <h3 className="console-head">
+    <h2 className="console-head">
       <button type="button" className="console-toggle" aria-expanded={open} aria-controls={controls} onClick={() => onToggle(!open)}>
         <span className="row-name">{name}</span>
         <span className="muted figure">{count.toLocaleString()}</span>
       </button>
-    </h3>
+    </h2>
   )
 }
 

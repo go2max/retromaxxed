@@ -21,6 +21,7 @@ import { fingerprintOf } from '../../core/save-vault'
 import { checkDrive } from '../../core/safety'
 import type { MainTool, ToolContext } from '../../core/tool-types'
 import type { Drive, Partition } from '../../core/types'
+import { recordCheckResult } from './card-health'
 
 function partitionAt(drive: Drive, index: number): Partition | undefined {
   return Number.isSafeInteger(index) ? drive.partitions[index] : undefined
@@ -53,6 +54,7 @@ export function actionsFor(platform: NodeJS.Platform): MainTool['actions'] {
       const index = typeof raw === 'number' ? raw : -1
       const result = await context.change(() => checkPartition(context.drive, index, realDeps(), context.signal))
       const partition = partitionAt(context.drive, index)
+      await recordCheckResult(context.drive, result, listCheckable(context.drive, platform).find((p) => p.index === index)?.filesystem ?? 'this partition')
       const steps = result.answer === 'errors-found' && partition ? repairSteps(platform, partition) : []
       const fp = fingerprintOf(context.drive)
       const saved =
