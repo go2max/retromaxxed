@@ -57,6 +57,13 @@ git add .
 git commit -m "Add Mac leftover file cleaner"
 ```
 
+Commit messages are one plain sentence in the imperative, such as the examples in the project's history:
+
+- `Add Mac leftover file cleaner`
+- `Remove numbers from titles (#44)`
+
+Put the issue number at the end when it helps, and add a `Refs #50` line in the body if the commit is part of an issue. Describe what the change does, not how you got there.
+
 ### 5. Push and open a pull request
 
 ```bash
@@ -92,7 +99,13 @@ The project uses the [GPL-3.0 license](LICENSE). By opening a pull request, you 
 
 ## Code setup
 
-You need [Node.js](https://nodejs.org) 22.12 or newer. In the project folder, install what the app uses:
+You need [Node.js](https://nodejs.org) 22.12 or newer. Check with:
+
+```bash
+node --version
+```
+
+In the project folder, install what the app uses:
 
 ```bash
 npm install
@@ -116,7 +129,13 @@ If you changed how the app looks, retake the screenshots:
 npm run screenshots
 ```
 
-The app is built with Electron, React and TypeScript. [This page](docs/decisions/001-electron.md) explains why, and what's in each folder.
+The app is built with Electron, React and TypeScript. [This page](docs/decisions/001-electron.md) explains why.
+
+For a tour of the code and the rules for touching a card, read the [code map](docs/code-map.md). The [worked examples](docs/worked-examples.md) show a real console entry, a screen entry, and how to make a pretend card for a test. To run only one test file while you work:
+
+```bash
+npx vitest run test/<file>.test.ts
+```
 
 **An easy first change:** add a missing console to [`data/consoles.json`](data/consoles.json). Each entry has the folder name, the name people know it by, and its game file types.
 
