@@ -560,7 +560,7 @@ export function Report({ report, onEjected, onMove }: { report: CardReport; onEj
           ),
           saves: <SavesTab driveId={report.driveId} saves={saves} onOpenHistory={() => setTab('history')} />,
           backup: <BackupTab view={backup} busy={changes.applying || changes.undoing !== null} checks={checks} />,
-          handheld: <HandheldTab view={handheld} />,
+          handheld: <HandheldTab view={handheld} onOpenBackup={showBackup} />,
           play: <PlayTab view={play} onGoTo={() => setTab('handheld')} />,
           history: <HistoryTab changes={changes} repairs={repairs} />,
           logs: <LogsTab view={logs} onGoTo={(tab) => setTab(tab)} />,

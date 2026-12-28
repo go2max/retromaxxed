@@ -45,6 +45,9 @@ const PICTURE_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,139}\.(png|jpe?g)$/i
 const SHA256 = /^[0-9a-f]{64}$/
 /** Zone names only: letters, digits, _ + - and /, no "..", no leading or trailing "/". The handheld checks the rest. */
 const ZONE_NAME = /^[A-Za-z0-9_+][A-Za-z0-9_+/-]{0,79}$/
+/** The helper's own state folder on the card, and the file that keeps the last time seen at the end of a game. */
+const STATE_FOLDER = 'state'
+const CLOCK_SEEN = 'clock-seen.txt'
 const SETTINGS_NOTE = '# RK3326 Studio settings. Read at every start. Plain key=value lines; nothing here is run.'
 
 export const DEFAULT_SETTINGS: HandheldSettings = {
@@ -52,7 +55,8 @@ export const DEFAULT_SETTINGS: HandheldSettings = {
   timeZone: null,
   backgrounds: 'off',
   screensaver: false,
-  recordGames: false
+  recordGames: false,
+  setClock: false
 }
 
 /** Set when a path on the card is a link, a special file, or otherwise not something this app will touch. */
@@ -66,6 +70,14 @@ class Unsafe extends Error {}
  */
 /** The placeholder in the scripts in handheld/ that is replaced by HELPER_VERSION when the app is built. */
 export const VERSION_MARK = '@@HELPER_VERSION@@'
+
+/**
+ * The moment the app was started, in seconds. The helper refuses a saved clock time more than five years after it.
+ * The code has no build date of its own, so this is the closest it can get; the five-year margin covers the difference.
+ */
+export const BUILD_EPOCH = Math.floor(Date.now() / 1000)
+/** The placeholder in the boot script that is replaced by BUILD_EPOCH. */
+export const BUILD_EPOCH_MARK = '@@BUILD_EPOCH@@'
 
 /** Each screen of the app: one file in handheld/screens, joined in the order of its name. */
 const screenSources: Record<string, string> = import.meta.glob('../../handheld/screens/*.sh', {
@@ -98,7 +110,7 @@ export function buildApp(): string {
   if (template.split(screensMarker).length !== 2) throw new Error('The app has no single screens marker.')
   if (template.split(marker).length !== 2) throw new Error('The app has no single payload marker.')
   const tableMarker = '#@@HANDHELD_TABLE@@'
-  const bootText = withVersion(lf(bootSource))
+  const bootText = withVersion(lf(bootSource)).split(BUILD_EPOCH_MARK).join(String(BUILD_EPOCH))
   if (bootText.split(tableMarker).length !== 2) throw new Error('The boot script has no single settings table marker.')
   const blocks = [
     ['PAYLOAD_BOOT', bootText.replace(tableMarker, () => handheldTable())],
@@ -152,7 +164,9 @@ export interface ParsedFull extends ParsedSettings {
   kept: string[]
 }
 
-const KNOWN_KEYS = new Set(['format', 'volume', 'timezone', 'backgrounds', 'screensaver', 'recordGames', 'remove'])
+const KNOWN_KEYS = new Set(['format', 'volume', 'timezone', 'backgrounds', 'screensaver', 'recordGames', 'clock', 'remove'])
+/** The clock line: the computer's time in UTC, as whole seconds. Only digits, 1 to 12 of them. */
+const CLOCK_VALUE = /^[0-9]{1,12}$/
 
 /** A zone name as the card may hold it: the same shape the handheld accepts, and no "..". */
 export function isZoneName(value: unknown): value is string {
@@ -200,6 +214,8 @@ export function parseFull(text: string): ParsedFull {
       settings.screensaver = value === '1'
     } else if (key === 'recordGames' && (value === '0' || value === '1')) {
       settings.recordGames = value === '1'
+    } else if (key === 'clock' && CLOCK_VALUE.test(value)) {
+      settings.setClock = true
     } else if (key === 'remove' && value === '1') {
       removeRequested = true
     }
@@ -212,7 +228,8 @@ export function formatSettings(
   settings: HandheldSettings,
   removeRequested: boolean,
   choices: Record<string, string> = {},
-  kept: string[] = []
+  kept: string[] = [],
+  nowSeconds: number = Math.floor(Date.now() / 1000)
 ): string {
   const lines = [
     SETTINGS_NOTE,
@@ -223,6 +240,8 @@ export function formatSettings(
     `screensaver=${settings.screensaver ? 1 : 0}`,
     `recordGames=${settings.recordGames ? 1 : 0}`
   ]
+  // Written at each save while the choice is on: the computer's time, which is the one to set the handheld's clock to.
+  if (settings.setClock) lines.push(`clock=${nowSeconds}`)
   if (removeRequested) lines.push('remove=1')
   for (const entry of EVERY_SETTING) {
     const value = choices[entry.id]
@@ -252,12 +271,14 @@ function validSettings(value: unknown): HandheldSettings | null {
   if (s.backgrounds !== 'off' && s.backgrounds !== 'every-start' && s.backgrounds !== 'every-day') return null
   if (typeof s.screensaver !== 'boolean' || typeof s.recordGames !== 'boolean') return null
   if (!(s.timeZone === null || isZoneName(s.timeZone))) return null
+  if (typeof s.setClock !== 'boolean') return null
   return {
     startupVolume: volume as number | null,
     timeZone: s.timeZone,
     backgrounds: s.backgrounds,
     screensaver: s.screensaver,
-    recordGames: s.recordGames
+    recordGames: s.recordGames,
+    setClock: s.setClock
   }
 }
 
@@ -568,6 +589,8 @@ export async function saveSettings(
       SETTINGS,
       Buffer.from(formatSettings(valid, parsed?.removeRequested ?? false, next, parsed?.kept ?? []), 'utf8')
     )
+    // Turning the clock choice off removes the last-seen time as well, so nothing is left behind.
+    if (!valid.setClock) await removeFileIfThere(join(studio, STATE_FOLDER, CLOCK_SEEN))
   })
 }
 
@@ -615,6 +638,14 @@ function pictureKind(bytes: Uint8Array): 'png' | 'jpg' | null {
   if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'png'
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpg'
   return null
+}
+
+/** Removes a plain file when it is there. A link or a folder is refused, and nothing is removed then. */
+async function removeFileIfThere(path: string): Promise<void> {
+  const kind = await kindOf(path)
+  if (kind === 'missing') return
+  if (kind !== 'file') throw new Unsafe()
+  await unlink(path)
 }
 
 /** Writes a file under a new random name. Never replaces anything. */

@@ -40,7 +40,7 @@ const PICTURE_MESSAGES: Record<Extract<PictureOutcome, { status: 'failed' }>['re
 }
 
 function sameSettings(a: HandheldSettings, b: HandheldSettings): boolean {
-  return a.startupVolume === b.startupVolume && a.timeZone === b.timeZone && a.backgrounds === b.backgrounds && a.screensaver === b.screensaver && a.recordGames === b.recordGames
+  return a.startupVolume === b.startupVolume && a.timeZone === b.timeZone && a.backgrounds === b.backgrounds && a.screensaver === b.screensaver && a.recordGames === b.recordGames && a.setClock === b.setClock
 }
 
 function sameChoices(a: Record<string, string>, b: Record<string, string>): boolean {
