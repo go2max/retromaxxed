@@ -20,6 +20,8 @@ const fsState = vi.hoisted(() => ({
   failWrites: false,
   /** Reads from these paths fail straight away. */
   failReads: new Set<string>(),
+  /** Whole-file reads (small files) of these paths fail. Kept apart: a file can fail as a stream and still be copied. */
+  failWholeReads: new Set<string>(),
   /** Each of these paths is cut to this many bytes once its first chunk has been read. */
   shrinkAfterFirstChunk: new Map<string, number>(),
   /** Each of these paths gets this many bytes added once its first chunk has been read. */
@@ -30,7 +32,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   return {
     ...real,
     readFile: (path: unknown, options?: unknown) => {
-      if (fsState.failReads.has(String(path))) {
+      if (fsState.failWholeReads.has(String(path))) {
         return Promise.reject(Object.assign(new Error('input/output error'), { code: 'EIO' }))
       }
       return (real.readFile as (p: unknown, o?: unknown) => Promise<Buffer>)(path, options)
@@ -95,6 +97,7 @@ afterEach(async () => {
   vi.useRealTimers()
   fsState.failWrites = false
   fsState.failReads.clear()
+  fsState.failWholeReads.clear()
   fsState.shrinkAfterFirstChunk.clear()
   fsState.growAfterFirstChunk.clear()
   await rm(root, { recursive: true, force: true })
@@ -443,7 +446,7 @@ describe('big files are streamed and checked', () => {
     const small = join(EASY(), 'snes', 'Caf\u00e9 Zelda.state1')
     await put(small, 'state bytes')
     await put(join(EASY(), 'snes', 'Other.srm'), 'other bytes')
-    fsState.failReads.add(small)
+    fsState.failWholeReads.add(small)
     const outcome = await createBackup(card, vault)
     expect(outcome).toMatchObject({ status: 'incomplete', missed: ['saves/EASYROMS/snes/Caf\u00e9 Zelda.state1'] })
     const [backup] = await listBackups(vault)
