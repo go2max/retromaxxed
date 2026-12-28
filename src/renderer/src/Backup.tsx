@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
-import type { BackupCheckRecord, BackupOutcome, BackupPlan, BackupSummary } from '../../core/types'
+import type { BackupCheckRecord, BackupOutcome, BackupPlan, BackupSummary, SettingsArchive, SettingsGroup } from '../../core/types'
 import { formatSize } from './format'
+import './backup-settings.css'
 import type { CheckState, ChecksView } from './useChecks'
 import type { BackupView, Loaded } from './useBackup'
 
@@ -37,10 +38,17 @@ function Result({ outcome }: { outcome: BackupOutcome }) {
           Backup finished and checked. {files(outcome.files)}, {formatSize(outcome.bytes)}.
         </p>
       )
-    case 'incomplete':
+    case 'incomplete': {
+      const settingsDamaged = outcome.missed.some((name) => name.startsWith('settings/'))
       return (
         <div className="callout result" role="status">
           <p>Some files couldn't be read, so this backup is incomplete.</p>
+          {settingsDamaged && (
+            <p>
+              The handheld settings on this card are damaged or cut off. They were left out, so they are not in this backup.
+              Make a new settings backup on the handheld.
+            </p>
+          )}
           <ul className="missed">
             {outcome.missed.slice(0, SHOWN_MISSED).map((name) => (
               <li key={name}>
@@ -53,6 +61,7 @@ function Result({ outcome }: { outcome: BackupOutcome }) {
           )}
         </div>
       )
+    }
     case 'nothing':
       return <p className="result">There was nothing to back up on this card.</p>
     case 'failed':
@@ -77,15 +86,8 @@ function PlanRows({ plan }: { plan: BackupPlan }) {
           <span className="figure">{files(plan.boot.files)}</span>
         </li>
         <li>
-          <div>
-            <span className="row-name">Handheld settings</span>
-            {plan.settings.files === 0 && (
-              <p className="muted">
-                None yet. On the handheld, choose Options, Advanced, Backup ArkOS Settings, then come back.
-              </p>
-            )}
-          </div>
-          {plan.settings.files > 0 && <span className="figure">{files(plan.settings.files)}</span>}
+          <span className="row-name">Handheld settings</span>
+          <span className="figure">{files(plan.settings.files)}</span>
         </li>
       </ul>
       {plan.notes.map((note) => (
@@ -94,6 +96,161 @@ function PlanRows({ plan }: { plan: BackupPlan }) {
         </p>
       ))}
     </>
+  )
+}
+
+/** The steps to make a settings backup on the handheld. Menu names are confirmed for ArkOS and dArkOS only. */
+function MakeSteps() {
+  return (
+    <>
+      <ol className="steps">
+        <li>On the handheld, open Options.</li>
+        <li>Choose Advanced.</li>
+        <li>
+          Choose Backup ArkOS Settings. On dArkOS, the item is called Backup dArkOS Settings.
+        </li>
+        <li>Wait until it says it has finished. The file is saved as backup/arkosbackup.tar.gz on the games card (EASYROMS).</li>
+        <li>Put the card back in this computer, then open this tab again.</li>
+      </ol>
+      <p className="muted small">
+        The menu names are confirmed for ArkOS and dArkOS. They are not confirmed for dArkOSRE, so look for a similar Backup item
+        under Advanced there.
+      </p>
+    </>
+  )
+}
+
+/** The steps to put the archive back. Restoring an ArkOS archive on dArkOS is not confirmed, so the window says so. */
+function RestoreSteps() {
+  return (
+    <>
+      <ol className="steps">
+        <li>
+          Copy arkosbackup.tar.gz into the backup folder on the games card (EASYROMS, backup). Do not unzip it.
+        </li>
+        <li>
+          Put the card in the handheld. Choose Options, then Advanced, then Restore ArkOS Settings. On dArkOS, the item is called
+          Restore dArkOS Settings. Older ArkOS instructions call it Restore Settings.
+        </li>
+        <li>Follow the screens, and restart the handheld when it asks.</li>
+      </ol>
+      <p className="muted small">
+        Restoring an ArkOS archive on dArkOS is not confirmed. If you are not sure, try it on a spare card first.
+      </p>
+    </>
+  )
+}
+
+function GroupsView({ groups }: { groups: SettingsGroup[] }) {
+  const withFiles = groups.filter((g) => g.files > 0)
+  return (
+    <>
+      <ul className="rows">
+        {groups.map((g) => (
+          <li key={g.id}>
+            <span className="row-name">{g.label}</span>
+            <span className="figure">{g.files === 0 ? 'None found' : `${files(g.files)}, ${formatSize(g.bytes)}`}</span>
+          </li>
+        ))}
+      </ul>
+      <details>
+        <summary>Show file names</summary>
+        {withFiles.map((g) => (
+          <div key={g.id} className="settings-names">
+            <p className="muted small">{g.label}</p>
+            <ul className="names">
+              {g.names.map((n, i) => (
+                <li key={`${i}-${n.name}`}>
+                  <code>{n.name}</code> <span className="muted small">{formatSize(n.size)}</span>
+                </li>
+              ))}
+            </ul>
+            {g.files > g.names.length && (
+              <p className="muted small">and {(g.files - g.names.length).toLocaleString()} more</p>
+            )}
+          </div>
+        ))}
+      </details>
+      <p className="muted small">
+        The groups are worked out from file names, so they are a best guess. No file's contents are shown.
+      </p>
+    </>
+  )
+}
+
+function ArchiveView({ archive }: { archive: SettingsArchive }) {
+  const madeOn = WHEN.format(new Date(archive.madeOn))
+  const old = archive.oldReasons.length > 0
+  if (archive.state === 'damaged') {
+    return (
+      <div className="settings-archive">
+        <p className="muted">On {archive.label}. The file is dated {madeOn}.</p>
+        <div className="callout" role="status">
+          <p>This settings backup is damaged or cut off. It isn't counted, and it was left out of the backup.</p>
+          <p className="muted">{archive.damage}</p>
+        </div>
+        <details open>
+          <summary>How to make a new one on the handheld</summary>
+          <MakeSteps />
+        </details>
+      </div>
+    )
+  }
+  return (
+    <div className="settings-archive">
+      <p>
+        <span className="row-name">Made on {madeOn}</span> <span className="muted small">(the date of the file on the card)</span>
+      </p>
+      {old && (
+        <div className="callout" role="status">
+          <p>This is old.</p>
+          <ul>
+            {archive.oldReasons.includes('older-than-30-days') && <li>It is more than 30 days old.</li>}
+            {archive.oldReasons.includes('older-than-newest-save') && archive.newestSave && (
+              <li>It is older than the newest save on this card, which is dated {WHEN.format(new Date(archive.newestSave))}.</li>
+            )}
+          </ul>
+          <p>Make a new one on the handheld before you rely on it.</p>
+        </div>
+      )}
+      <GroupsView groups={archive.groups} />
+      <details open={old}>
+        <summary>How to make a new one on the handheld</summary>
+        <MakeSteps />
+      </details>
+    </div>
+  )
+}
+
+function SettingsSection({ plan }: { plan: Loaded<BackupPlan> | null }) {
+  const archives = plan?.status === 'ready' ? plan.value.settings.archives : []
+  return (
+    <section className="section">
+      <h3>Handheld settings</h3>
+      <p className="muted">
+        The settings archive is private. It can hold Wi-Fi names and passwords. Don't share it, and check it before you copy it
+        anywhere.
+      </p>
+      {!plan || plan.status === 'loading' ? (
+        <p className="muted">Reading the card…</p>
+      ) : plan.status === 'error' ? (
+        <p className="muted">Couldn't look for the settings backup on this card.</p>
+      ) : archives.length === 0 ? (
+        <>
+          <p>No settings backup is on this card yet.</p>
+          <details open>
+            <summary>How to make one on the handheld</summary>
+            <MakeSteps />
+          </details>
+        </>
+      ) : (
+        archives.map((archive) => <ArchiveView key={archive.label} archive={archive} />)
+      )}
+      <details>
+        <summary>How to put it back on the handheld</summary>
+        <RestoreSteps />
+      </details>
+    </section>
   )
 }
 
@@ -284,6 +441,8 @@ export function BackupTab({ view, busy, checks }: { view: BackupView; busy: bool
           <PlanRows plan={plan.value} />
         )}
       </section>
+
+      <SettingsSection plan={plan} />
 
       <section className="section">
         <div>

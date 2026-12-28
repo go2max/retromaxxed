@@ -116,10 +116,45 @@ export interface BackupPlan {
   boot: { files: number; bytes: number }
   /** The bios folder on the games partition. */
   bios: { files: number; bytes: number }
-  /** ArkOS's own settings backup, if the owner has made one on the handheld. It can hold Wi-Fi passwords. */
-  settings: { files: number; bytes: number }
+  /**
+   * ArkOS's own settings backup, if the owner has made one on the handheld. It can hold Wi-Fi passwords.
+   * files and bytes count only readable archives. A damaged one is listed in archives and left out of the backup.
+   */
+  settings: { files: number; bytes: number; archives: SettingsArchive[] }
   saves: { files: number; bytes: number; byConsole: { folder: string; name: string; files: number }[] }
   notes: string[]
+}
+
+/** Why a settings backup is old. */
+export type OldReason = 'older-than-30-days' | 'older-than-newest-save'
+
+/** What a settings archive holds, in one group. Names and sizes only. Contents are never shown. */
+export interface SettingsGroup {
+  id: 'wifi' | 'retroarch' | 'menu' | 'emulators' | 'other'
+  label: string
+  files: number
+  bytes: number
+  /** The first names in the archive, at most 200. The counts above are exact. */
+  names: { name: string; size: number }[]
+}
+
+/** One settings archive on a games partition. */
+export interface SettingsArchive {
+  /** The games partition's label, such as EASYROMS. */
+  label: string
+  /** ISO 8601 date of the file on the card. Most likely when the handheld made it. */
+  madeOn: string
+  /** Empty when the archive is not old. */
+  oldReasons: OldReason[]
+  /** ISO 8601 date of the newest save on the card, or null when there are no saves. */
+  newestSave: string | null
+  state: 'ok' | 'damaged'
+  /** Why it is damaged, as a plain sentence. Null when it is fine. */
+  damage: string | null
+  /** Empty when the archive is damaged. */
+  groups: SettingsGroup[]
+  /** How many files and folders the archive lists. */
+  entries: number
 }
 
 export interface BackupProgress {

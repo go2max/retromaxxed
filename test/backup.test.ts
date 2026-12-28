@@ -7,6 +7,7 @@ import * as yauzl from 'yauzl'
 import * as yazl from 'yazl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { biosTotals, checkBackup, createBackup, listBackups, planBackup } from '../src/core/backup'
+import { makeTarGz } from './tar-fixtures'
 import { isSaveFileName } from '../src/core/saves'
 import { makeSampleCard } from '../src/core/sample'
 import type { Drive } from '../src/core/types'
@@ -140,6 +141,11 @@ async function snapshot(folder: string): Promise<Map<string, string>> {
 async function put(path: string, content: string | Buffer = `data:${path}`) {
   await mkdir(join(path, '..'), { recursive: true })
   await writeFile(path, content)
+}
+
+/** A small settings archive, as ArkOS makes it. Its file names are plain; no secrets. */
+function settingsArchive(): Buffer {
+  return makeTarGz([{ name: '.config/retroarch/retroarch.cfg', data: Buffer.from('video_smooth = "false"\n') }])
 }
 
 /** How many files a backup of the card would hold right now. Taken before a test adds its own files. */
@@ -355,12 +361,13 @@ describe('BIOS files and ArkOS settings', () => {
   })
 
   it('takes settings from backup/arkosbackup.tar.gz and .log on each games partition, and ignores other files', async () => {
-    await put(join(EASY(), 'backup', 'arkosbackup.tar.gz'), 'tarball')
+    const archive = settingsArchive()
+    await put(join(EASY(), 'backup', 'arkosbackup.tar.gz'), archive)
     await put(join(EASY(), 'backup', 'arkosbackup.log'), 'log')
     await put(join(EASY(), 'backup', 'other.txt'), 'not a settings file')
     const outcome = await createBackup(card, vault)
     const zip = await readZip(await zipOf((outcome as { name: string }).name))
-    expect(zip.get('settings/EASYROMS/arkosbackup.tar.gz')?.toString()).toBe('tarball')
+    expect(zip.get('settings/EASYROMS/arkosbackup.tar.gz')).toEqual(archive)
     expect(zip.get('settings/EASYROMS/arkosbackup.log')?.toString()).toBe('log')
     expect([...zip.keys()].some((k) => k.endsWith('other.txt'))).toBe(false)
   })
@@ -368,13 +375,13 @@ describe('BIOS files and ArkOS settings', () => {
   it('counts BIOS and settings files in the plan, from the card as it is now', async () => {
     const before = await planBackup(card)
     await put(join(EASY(), 'bios', 'x.bin'), 'bios!')
-    await put(join(EASY(), 'backup', 'arkosbackup.tar.gz'), 'tar')
+    await put(join(EASY(), 'backup', 'arkosbackup.tar.gz'), settingsArchive())
     const after = await planBackup(card)
     // The sample card may already hold BIOS and settings files, so compare against the count before.
     expect(after.bios.files).toBe(before.bios.files + 1)
     expect(after.bios.bytes).toBe(before.bios.bytes + 5)
     const settingsBefore = before.settings.files
-    expect(after.settings.files).toBe(settingsBefore + (settingsBefore === 0 ? 1 : 0))
+    expect(after.settings.files).toBe(settingsBefore + (settingsBefore === 0 ? 2 : 0))
   })
 })
 
@@ -1008,3 +1015,87 @@ describe('checking: stop, progress and the saved record', () => {
   })
 })
 
+
+describe('ArkOS settings archive: what the plan says and what the backup keeps', () => {
+  const DAY = 24 * 60 * 60 * 1000
+  const archivePath = () => join(EASY(), 'backup', 'arkosbackup.tar.gz')
+  const logPath = () => join(EASY(), 'backup', 'arkosbackup.log')
+  const settingsOf = async () => (await planBackup(card)).settings.archives.find((a) => a.label === 'EASYROMS')
+
+  it('shows the file date, and lists the RetroArch, menu and emulator files and the Wi-Fi group', async () => {
+    await put(archivePath(), makeTarGz([
+      { name: '.config/retroarch/retroarch.cfg', data: Buffer.from('a') },
+      { name: '.config/retroarch/config/x.cfg', data: Buffer.from('bb') },
+      { name: '.emulationstation/es_settings.cfg', data: Buffer.from('ccc') },
+      { name: '.config/ppsspp/PSP/SYSTEM/ppsspp.ini', data: Buffer.from('d') },
+      { name: 'etc/wpa_supplicant/wpa_supplicant.conf', data: Buffer.from('e') }
+    ]))
+    const when = new Date(Date.now() - DAY)
+    await utimes(archivePath(), when, when)
+    const found = await settingsOf()
+    expect(found).toMatchObject({ state: 'ok', damage: null, entries: 5 })
+    // The file's date is kept to the millisecond by the file system, so allow for rounding.
+    expect(Math.abs(Date.parse(found!.madeOn) - when.getTime())).toBeLessThan(1000)
+    const byId = Object.fromEntries(found!.groups.map((g) => [g.id, g]))
+    expect(byId.retroarch).toMatchObject({ files: 2, bytes: 3 })
+    expect(byId.menu).toMatchObject({ files: 1, bytes: 3 })
+    expect(byId.emulators).toMatchObject({ files: 1, bytes: 1 })
+    expect(byId.wifi).toMatchObject({ files: 1, bytes: 1 })
+  })
+
+  it('says "old" when the file is more than 30 days old', async () => {
+    await put(archivePath(), settingsArchive())
+    const when = new Date(Date.now() - 31 * DAY)
+    await utimes(archivePath(), when, when)
+    // The sample saves are newer than this archive, so it is old for both reasons.
+    expect((await settingsOf())?.oldReasons).toContain('older-than-30-days')
+  })
+
+  it('says "old" when the file is older than the newest save on the card', async () => {
+    await put(archivePath(), settingsArchive())
+    const archived = new Date(Date.now() - 2 * DAY)
+    await utimes(archivePath(), archived, archived)
+    await put(join(EASY(), 'gba', 'new-save.srm'), 'save')
+    const now = new Date()
+    await utimes(join(EASY(), 'gba', 'new-save.srm'), now, now)
+    expect((await settingsOf())?.oldReasons).toEqual(['older-than-newest-save'])
+  })
+
+  it('a damaged archive is listed as damaged, is not counted, and is left out of the backup with its log', async () => {
+    const whole = settingsArchive()
+    await put(archivePath(), whole.subarray(0, Math.floor(whole.length / 2)))
+    await put(logPath(), 'log')
+    const found = await settingsOf()
+    expect(found).toMatchObject({ state: 'damaged', groups: [] })
+    expect(found?.damage).toMatch(/cut off/)
+
+    const plan = await planBackup(card)
+    const withoutDamage = plan.settings.files
+    expect(withoutDamage).toBe(0)
+
+    const outcome = await createBackup(card, vault)
+    expect(outcome).toMatchObject({ status: 'incomplete' })
+    const missed = (outcome as { missed: string[] }).missed
+    expect(missed).toEqual(expect.arrayContaining(['settings/EASYROMS/arkosbackup.tar.gz', 'settings/EASYROMS/arkosbackup.log']))
+    const zip = await readZip(await zipOf((outcome as { name: string }).name))
+    expect([...zip.keys()].filter((k) => k.startsWith('settings/'))).toEqual([])
+  })
+
+  it('a good archive is copied unchanged, and the rest of the backup still goes on', async () => {
+    const good = settingsArchive()
+    await put(archivePath(), good)
+    await put(join(EASY(), 'gba', 'kept.srm'), 'kept save')
+    const outcome = await createBackup(card, vault)
+    expect(outcome.status).toBe('complete')
+    const zip = await readZip(await zipOf((outcome as { name: string }).name))
+    expect(zip.get('settings/EASYROMS/arkosbackup.tar.gz')).toEqual(good)
+    expect(zip.get('saves/EASYROMS/gba/kept.srm')?.toString()).toBe('kept save')
+  })
+
+  it('looking at the card does not change it', async () => {
+    await put(archivePath(), settingsArchive())
+    const before = await snapshot(cardFolder)
+    await planBackup(card)
+    expect(await snapshot(cardFolder)).toEqual(before)
+  })
+})
