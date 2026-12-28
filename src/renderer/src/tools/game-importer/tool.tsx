@@ -1,0 +1,218 @@
+import { useState } from 'react'
+import type { ToolScreen, ToolScreenProps } from '../index'
+
+interface PlanItem {
+  id: number
+  name: string
+  bytes: number
+  status: 'ready' | 'needs-choice' | 'refused'
+  reason: string | null
+  console: string | null
+  to: string | null
+  group: string | null
+}
+
+interface NeedChoice {
+  ext: string
+  options: { folder: string; name: string }[]
+  files: number
+}
+
+interface PlanView {
+  planId: string
+  partition: string
+  items: PlanItem[]
+  needChoice: NeedChoice[]
+  readyCount: number
+  readyBytes: number
+  neededBytes: number
+  freeBytes: number
+  blocked: string | null
+  notes: string[]
+}
+
+interface Outcome {
+  status: string
+  reason?: string
+  message?: string
+  partitions?: { index: number; label: string; size: number | null }[]
+  copied?: number
+  notCopied?: string[]
+  undo?: string | null
+}
+
+const mb = (bytes: number) => `${Math.ceil(bytes / 1e6)} MB`
+
+function Screen({ driveId, run, progress }: ToolScreenProps) {
+  const [plan, setPlan] = useState<PlanView | null>(null)
+  const [partitions, setPartitions] = useState<Outcome['partitions']>()
+  const [choices, setChoices] = useState<Record<string, string>>({})
+  const [message, setMessage] = useState<string | null>(null)
+  const [outcome, setOutcome] = useState<Outcome | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const explain = (result: { ok: boolean; value?: unknown; reason?: string }): Outcome | null => {
+    if (!result.ok) {
+      setMessage(result.reason === 'busy' ? 'Something else is using the card. Wait for it to finish, then try again.' : 'Nothing was done. Try again.')
+      return null
+    }
+    return result.value as Outcome
+  }
+
+  const choose = async (partition: number | null) => {
+    setBusy(true)
+    setMessage(null)
+    setOutcome(null)
+    const value = explain(await run('choose', partition === null ? {} : { partition }))
+    setBusy(false)
+    if (!value) return
+    if (value.status === 'choose-partition') {
+      setPartitions(value.partitions)
+      setPlan(null)
+      return
+    }
+    setPartitions(undefined)
+    if (value.status === 'ok') {
+      setPlan(value as unknown as PlanView)
+      setChoices({})
+      return
+    }
+    setPlan(null)
+    setMessage(value.reason ?? (value.status === 'cancelled' ? null : 'Nothing was chosen.'))
+  }
+
+  const replan = async (next: Record<string, string>) => {
+    if (!plan) return
+    setBusy(true)
+    const value = explain(await run('plan', { planId: plan.planId, choices: next }))
+    setBusy(false)
+    if (value?.status === 'ok') setPlan(value as unknown as PlanView)
+    else if (value) setMessage(value.reason ?? 'The files could not be planned.')
+  }
+
+  const pick = (ext: string, folder: string) => {
+    const next = { ...choices, [ext]: folder }
+    setChoices(next)
+    void replan(next)
+  }
+
+  const copy = async () => {
+    if (!plan) return
+    setBusy(true)
+    setMessage(null)
+    const value = explain(await run('copy', { planId: plan.planId, choices }))
+    setBusy(false)
+    if (!value) return
+    if (value.status === 'refused') {
+      setMessage(value.reason ?? 'Nothing was copied.')
+      return
+    }
+    setOutcome(value)
+    setPlan(null)
+  }
+
+  const readyNames = plan?.items.filter((i) => i.status === 'ready') ?? []
+
+  return (
+    <div className="importer">
+      <section className="importer-step">
+        <h3>Choose files</h3>
+        <p className="muted">
+          Pick the game files you own. They are copied to the right console folder on the card. Your originals stay where they are.
+        </p>
+        <p className="warning">
+          If Windows offers to format the card, do not click Format. Format would erase the games.
+        </p>
+        <p className="muted small">Dropping files here is not supported yet. Use the button.</p>
+        <button type="button" onClick={() => void choose(null)} disabled={busy || progress !== null}>
+          Choose files
+        </button>
+        {partitions && (
+          <div className="importer-partitions">
+            <p>This card has two games partitions. Which one should the files go to?</p>
+            {partitions.map((p) => (
+              <button key={p.index} type="button" onClick={() => void choose(p.index)} disabled={busy}>
+                {p.label}
+                {p.size ? `, ${mb(p.size)}` : ''}
+              </button>
+            ))}
+          </div>
+        )}
+        {progress && <p className="muted small">Reading {mb(progress.done)} of {mb(progress.total)}…</p>}
+        {message && (
+          <p role="status" className="importer-message">
+            {message}
+          </p>
+        )}
+      </section>
+
+      {plan && (
+        <section className="importer-step" aria-label="Preview">
+          <h3>Preview</h3>
+          <p className="muted">
+            Games partition: {plan.partition}. Free space {mb(plan.freeBytes)}. The copy needs {mb(plan.neededBytes)}, including 64 MB kept free.
+          </p>
+          {plan.blocked && <p className="warning">{plan.blocked}</p>}
+          {plan.needChoice.map((need) => (
+            <div key={need.ext} className="importer-choice">
+              <label htmlFor={`type-${need.ext}`}>
+                {need.files === 1 ? 'One' : need.files} {need.ext} file{need.files === 1 ? '' : 's'}: which console is this?
+              </label>
+              <select id={`type-${need.ext}`} value={choices[need.ext] ?? ''} onChange={(e) => pick(need.ext, e.target.value)}>
+                <option value="" disabled>
+                  Choose a console
+                </option>
+                {need.options.map((o) => (
+                  <option key={o.folder} value={o.folder}>
+                    {o.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ))}
+          <ul className="importer-list">
+            {plan.items.map((item) => (
+              <li key={item.id} className={`importer-item importer-${item.status}`}>
+                <span className="importer-name">{item.name}</span>
+                <span className="muted small">
+                  {mb(item.bytes)}
+                  {item.group ? ` · goes with ${item.group}` : ''}
+                </span>
+                <span className="small">
+                  {item.status === 'ready' && `Goes to ${item.console} (${item.to}).`}
+                  {item.status === 'needs-choice' && (item.reason ?? 'Needs a console chosen above.')}
+                  {item.status === 'refused' && `Not copied: ${item.reason}`}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="muted small">
+            {plan.readyCount} of {plan.items.length} ready to copy.
+          </p>
+          <button type="button" onClick={() => void copy()} disabled={busy || plan.readyCount === 0 || plan.blocked !== null || plan.needChoice.length > 0}>
+            Copy {readyNames.length} {readyNames.length === 1 ? 'file' : 'files'}
+          </button>
+        </section>
+      )}
+
+      {outcome && (
+        <section className="importer-step" role="status">
+          <h3>{outcome.status === 'done' ? 'Copied' : 'Not finished'}</h3>
+          <p>{outcome.message}</p>
+          {outcome.notCopied && outcome.notCopied.length > 0 && outcome.status !== 'done' && (
+            <p className="muted small">Not on the card: {outcome.notCopied.join(', ')}</p>
+          )}
+          {outcome.undo && <p className="muted small">{outcome.undo}</p>}
+        </section>
+      )}
+    </div>
+  )
+}
+
+export const tool: ToolScreen = {
+  id: 'game-importer',
+  title: 'Add games from this computer',
+  summary: 'Copy game files you own into the right console folder on the card.',
+  group: 'Games',
+  Screen
+}
