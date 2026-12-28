@@ -207,6 +207,28 @@ d('the boot script with N64 and Dreamcast settings', () => {
     expect(notes()).toMatch(/dc_auto_skip: pvr\.AutoSkipFrame was changed/)
   })
 
+  it('matches a key with a dot as plain text, so rend.Resolution never matches rendXResolution', () => {
+    put(DC, '[config]\nrendXResolution = 999\nrend.Resolution = 480\n')
+    settingsConf(['set.dc_resolution=240'])
+    expect(boot().status).toBe(0)
+    expect(read(DC)).toBe('[config]\nrendXResolution = 999\nrend.Resolution = 240\n')
+    // A file with only the look-alike key: nothing is changed, and nothing is added.
+    put(DC, '[config]\nrendXResolution = 999\n')
+    expect(boot().status).toBe(0)
+    expect(read(DC)).toBe('[config]\nrendXResolution = 999\n')
+  })
+
+  it('matches a section name with a hyphen exactly, so Video-Rice never matches VideoXRice', () => {
+    put(N64, '[VideoXRice]\nSkipFrame = False\n\n[Video-Rice]\nSkipFrame = False\n')
+    settingsConf(['set.n64_rice_skip=true'])
+    expect(boot().status).toBe(0)
+    expect(read(N64)).toBe('[VideoXRice]\nSkipFrame = False\n\n[Video-Rice]\nSkipFrame = True\n')
+    // Only the look-alike section: nothing is changed.
+    put(N64, '[VideoXRice]\nSkipFrame = False\n')
+    expect(boot().status).toBe(0)
+    expect(read(N64)).toBe('[VideoXRice]\nSkipFrame = False\n')
+  })
+
   it('leaves a file alone when it is a link, too large, or not in the expected place', () => {
     mkdirSync(join(fs, 'home/ark/.config/flycast'), { recursive: true })
     put('elsewhere/emu.cfg', DC_SAMPLE)
