@@ -1,11 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import type { UpdateState } from '../../main/app-update'
 
-/** Shows the app's own update check in the side panel. One quiet block: no pop-up, no question, nothing installed here. */
+/**
+ * The app's own update line in the side panel. One quiet block: a line of text, the buttons that fit the state, and the
+ * switch for the check on start. "Check for updates" always works, even with the switch off.
+ */
 export function AppUpdateLine() {
   const [state, setState] = useState<UpdateState | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
-  const isMac = navigator.userAgent.includes('Mac')
+  const switchId = useId()
 
   useEffect(() => {
     let stopped = false
@@ -22,52 +25,50 @@ export function AppUpdateLine() {
     }
   }, [])
 
-  const run = (job: () => Promise<UpdateState | boolean>) => {
+  const run = (job: () => Promise<UpdateState | void>, failed: string) => {
     setProblem(null)
     job()
       .then((next) => {
-        if (typeof next !== 'boolean') setState(next)
-        else if (!next) setProblem("Couldn't open the folder. The file is still in Downloads.")
+        if (next) setState(next)
       })
-      .catch(() => setProblem("Couldn't do that. Try again."))
+      .catch(() => setProblem(failed))
   }
 
   if (!state) return <p className="update-line">{problem ?? 'Updates…'}</p>
 
-  const enabled = state.kind !== 'off'
-  const version = 'version' in state ? state.version : null
+  const off = state.kind === 'off'
+  const busyWords = state.kind === 'waiting' || (state.kind === 'ready' && state.busy)
 
   return (
     <div className="update-line">
-      <p>{wordsFor(state, isMac)}</p>
-      {state.kind === 'ready' && isMac && (
-        <ol className="update-steps">
-          <li>Unzip the file in Downloads.</li>
-          <li>Drag the app into Applications, then open it the way the Downloads guide explains.</li>
-        </ol>
-      )}
-      {state.kind === 'ready' && !isMac && <p>Close this app, then run the new file from Downloads.</p>}
+      <p>{wordsFor(state)}</p>
       <div className="update-actions">
         {state.kind === 'ready' && (
-          <button className="link" onClick={() => run(() => window.studio.update.show())}>
-            Show in {isMac ? 'Finder' : 'folder'}
+          <button className="link" onClick={() => run(() => window.studio.update.restart(), "Couldn't restart. Try again.")}>
+            Restart now
           </button>
         )}
-        {(state.kind === 'ready' || state.kind === 'no-file') && version && (
-          <button className="link" onClick={() => run(() => window.studio.update.skip(version))}>
+        {state.kind === 'available' && (
+          <button className="link" onClick={() => run(() => window.studio.update.openPage(), "Couldn't open GitHub. Try again.")}>
+            Open on GitHub
+          </button>
+        )}
+        {state.kind === 'available' && (
+          <button className="link" onClick={() => run(() => window.studio.update.skip(state.version), "Couldn't save that. Try again.")}>
             Skip this version
           </button>
         )}
-        <button className="link" disabled={!enabled} onClick={() => run(() => window.studio.update.check())}>
-          Check now
+        <button className="link" disabled={busyWords} onClick={() => run(() => window.studio.update.check(), "Couldn't check. Try again.")}>
+          Check for updates
         </button>
       </div>
-      <label className="update-switch">
+      <label className="update-switch" htmlFor={switchId}>
         <input
+          id={switchId}
           type="checkbox"
           role="switch"
-          checked={enabled}
-          onChange={(e) => run(() => window.studio.update.setEnabled(e.target.checked))}
+          checked={!off}
+          onChange={(e) => run(() => window.studio.update.setEnabled(e.target.checked), "Couldn't save that. Try again.")}
         />
         <span>Check for updates when the app starts</span>
       </label>
@@ -76,24 +77,30 @@ export function AppUpdateLine() {
   )
 }
 
-function wordsFor(state: UpdateState, isMac: boolean): string {
+function wordsFor(state: UpdateState): string {
   switch (state.kind) {
     case 'off':
-      return 'Updates are off. This app does not contact GitHub.'
+      return 'Updates are off. The app does not check on its own.'
     case 'idle':
       return 'This app checks GitHub for a newer version when it starts.'
     case 'checking':
-      return 'Checking for an update…'
+      return 'Checking GitHub…'
     case 'waiting':
-      return 'The app is busy. It will check again when it is free.'
+      return 'The app is busy. Try again when it is free.'
     case 'current':
       return 'You have the newest version.'
+    case 'none-published':
+      return 'No version has been published yet.'
     case 'skipped':
       return `Version ${state.version} is skipped. You will see the next one.`
+    case 'available':
+      return `Version ${state.version} is out.`
+    case 'downloading':
+      return `Downloading version ${state.version}…`
     case 'ready':
-      return `Version ${state.version} is in your Downloads folder as ${state.fileName}. Its checksum matched. Nothing was run or replaced.`
-    case 'no-file':
-      return `Version ${state.version} is out, but there is no file for this ${isMac ? 'Mac' : 'computer'} yet. See the project page.`
+      return state.busy
+        ? `Version ${state.version} is ready. It installs when the app is free.`
+        : `Version ${state.version} is ready. It installs when you restart or close the app.`
     case 'failed':
       return state.reason
   }

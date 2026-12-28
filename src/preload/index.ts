@@ -248,13 +248,14 @@ const api = {
     get: (): Promise<ThemeChoice> => ipcRenderer.invoke('theme:get'),
     set: (choice: ThemeChoice): Promise<ThemeChoice> => ipcRenderer.invoke('theme:set', choice)
   },
-  /** The app's own update check. Only a state and a file name come back: never a path. */
+  /** The app's own update check. Only states, versions and fixed words come back: never a path. */
   update: {
     get: (): Promise<UpdateState> => ipcRenderer.invoke('update:get'),
     check: (): Promise<UpdateState> => ipcRenderer.invoke('update:check'),
     setEnabled: (on: boolean): Promise<UpdateState> => ipcRenderer.invoke('update:set-enabled', on),
     skip: (version: string): Promise<UpdateState> => ipcRenderer.invoke('update:skip', version),
-    show: (): Promise<boolean> => ipcRenderer.invoke('update:show')
+    restart: (): Promise<UpdateState> => ipcRenderer.invoke('update:restart'),
+    openPage: (): Promise<void> => ipcRenderer.invoke('update:open-page')
   },
   openProject: (): Promise<void> => ipcRenderer.invoke('links:project'),
   /** Opens the report form with these answers filled in. The address is built in the main process. */

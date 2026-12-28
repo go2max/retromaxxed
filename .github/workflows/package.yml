@@ -156,6 +156,9 @@ jobs:
             dist/*.exe
             dist/*.zip
             dist/*.AppImage
+            dist/*.blockmap
+            dist/latest*.yml
+            dist/win-unpacked/resources/app-update.yml
             smoke/*.json
           if-no-files-found: warn
           retention-days: 14

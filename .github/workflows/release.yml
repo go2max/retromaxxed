@@ -74,14 +74,15 @@ jobs:
           pattern: RK3326-Studio-*
           path: builds
 
-      - name: Gather the release files and write SHA256SUMS.txt
+      - name: Gather the release files, check the update files and write SHA256SUMS.txt
         env:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           mkdir -p release
-          # Only the downloads themselves: the smoke reports are not released.
-          find builds -path '*/dist/*' -type f \( -name 'RK3326-Studio-*.exe' -o -name 'RK3326-Studio-*.zip' -o -name 'RK3326-Studio-*.AppImage' \) -exec cp {} release/ \;
+          # The downloads, their blockmaps, the latest*.yml update files and app-update.yml. Smoke reports are not released.
+          find builds -path '*/dist/*' -type f \( -name 'RK3326-Studio-*.exe' -o -name 'RK3326-Studio-*.zip' -o -name 'RK3326-Studio-*.AppImage' -o -name 'RK3326-Studio-*.blockmap' -o -name 'latest*.yml' \) -exec cp {} release/ \;
+          find builds -path '*win-unpacked/resources/app-update.yml' -type f -exec cp {} release/ \;
           version="${TAG#v}"
           # Every file this release must have. A missing one stops the release.
           for name in \
@@ -89,12 +90,15 @@ jobs:
             "RK3326-Studio-${version}-mac-x64.zip" \
             "RK3326-Studio-${version}-win-x64.exe" \
             "RK3326-Studio-Setup-${version}-win-x64.exe" \
+            "RK3326-Studio-Setup-${version}-win-x64.exe.blockmap" \
             "RK3326-Studio-${version}-win-x64.zip" \
-            "RK3326-Studio-${version}-linux-x64.AppImage"; do
+            "RK3326-Studio-${version}-linux-x64.AppImage" \
+            "latest.yml" "latest-linux.yml" "latest-mac.yml" "app-update.yml"; do
             if [ ! -f "release/$name" ]; then echo "Missing from the builds: $name"; exit 1; fi
           done
+          node scripts/check-update-files.mjs release
           cd release
-          sha256sum RK3326-Studio-* > SHA256SUMS.txt
+          sha256sum RK3326-Studio-* latest*.yml app-update.yml > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Write the notes

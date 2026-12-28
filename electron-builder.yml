@@ -1,5 +1,6 @@
-# Packaging for the portable and installer-free downloads. Run with: npm run package.
-# Nothing here is signed by a known developer, notarized, published or self-updating. Expect warnings; see docs/run-the-app.md.
+# Packaging for the downloads. Run with: npm run package (which never publishes).
+# Nothing here is signed by a known developer or notarized. Expect warnings; see docs/run-the-app.md.
+# The publish block only names where the in-place updates come from (latest*.yml files); nothing is uploaded from here.
 appId: io.github.go2max.rk3326-studio
 productName: RK3326 Studio
 artifactName: RK3326-Studio-${version}-${os}-${arch}.${ext}
@@ -15,7 +16,11 @@ files:
 asar: false
 npmRebuild: false
 afterPack: scripts/after-pack.cjs
-publish: null
+publish:
+  provider: github
+  owner: go2max
+  repo: rk3326-studio
+  releaseType: draft
 win:
   target:
     - target: portable
@@ -42,6 +47,8 @@ mac:
   hardenedRuntime: false
   category: public.app-category.utilities
 linux:
+  # Spelled out: the AppImage would otherwise be named x86_64, and the release check expects x64.
+  artifactName: RK3326-Studio-${version}-${os}-x64.${ext}
   target:
     - target: AppImage
       arch: [x64]

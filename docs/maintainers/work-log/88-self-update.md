@@ -1,37 +1,34 @@
 # 88: The app checks for a newer version itself
 
 ## What it does
-- When the app starts, a little after the window opens (20 seconds), it asks GitHub for the newest published release.
-- A newer release, for this system, is downloaded and checked: its size and SHA-256 must match the release's `SHA256SUMS.txt`. Then it is saved in the Downloads folder under its own name. It never over-writes a file; a second copy becomes `name (2).ext`.
-- Mac, Windows (portable, zip and installer) and Linux (AppImage) all use this same path. Nothing is run, nothing is replaced and the Mac quarantine mark is not touched.
-- The side panel has one quiet block: a line of text, "Check now", "Skip this version" (after a version is found), "Show in Finder" or "Show in folder" (after a save), and a switch for the checks. The switch is on by default.
+- On start (20 s after the window opens) it asks GitHub for the newest published release. Off means no request by itself.
+- **Installed Windows and a writable AppImage** install in place with electron-updater 6.8.11 (exact pin; MIT licence; it pairs with electron-builder 26.18.0). It downloads only after our own rules say yes, checks SHA-512 from latest.yml, and installs when you press **Restart now** or close the app, but only while the app is free.
+- **Mac, Windows portable and zip, unwritable AppImage**: nothing is downloaded. The line says "Version X is out" with **Open on GitHub** (fixed releases page).
+- **Check for updates** always works, even with the switch off.
 
 ## Files
-- `src/core/app-update.ts`: the rules, with no Electron. Versions, release JSON, file names, checksum list, https and GitHub-host check, download with redirects by hand, size and stall limits, hash check.
-- `src/main/app-update.ts`: settings file, start timer, busy check, saving to Downloads, IPC.
-- `src/preload/index.ts`, `src/main/index.ts`: bridge and start-up call (after the self-check exit, so the self-check never contacts GitHub).
-- `src/renderer/src/AppUpdateLine.tsx`, `src/renderer/src/App.tsx`, `src/renderer/src/styles.css`: the line.
-- `test/app-update.test.ts`: 37 tests against a fake GitHub (newer, same, older, draft, pre-release, broken JSON, wrong hash, half download, redirect to another host, offline, slow, too large, switched off, busy, skipped version, no file for this system).
-- `.github/workflows/release.yml` (new), `package.yml` (adds `workflow_call`, smoke test ignores the Setup program), `release-notes.yml` (now started by hand only), `electron-builder.yml` (NSIS per-user installer).
+- `src/core/app-update.ts`: rules, no Electron. Versions, release JSON, https and GitHub-host check, reading with a size limit and a stall limit.
+- `src/main/app-update.ts`: check, mode choice, electron-updater events, busy checks, install on quit, Restart now.
+- `src/main/index.ts`: `updateIsFree()` (covers every job, see below); handlers registered before the window.
+- `scripts/check-update-files.mjs`: release check. Every latest*.yml, app-update.yml, SHA-512 and size, blockmaps.
+- `.github/workflows/release.yml`, `package.yml`: uploads and gathers the update files, runs the check, one draft.
+- `electron-builder.yml`: `publish: github` names the source (nothing is uploaded from here; `--publish never` stays). AppImage named `linux-x64`.
 
 ## Decisions and why
-- No electron-updater. The brief says no new packages. The download and check are our own small code, so the same rules cover all three systems.
-- Installed Windows and AppImage: the file is saved and checked, but NOT installed in place. Installing in place needs electron-updater or its own replacement code. Not built here.
-- Busy or a change plan open: no download, no save, no notice. The check waits 10 minutes and tries again. A manual check shows "The app is busy".
-- Drafts and pre-releases are never offered. Only `releases/latest` is read, and the JSON is checked again.
-- Release text (the notes) is never shown in the app. Only the version and file name are.
-- The release workflow makes ONE draft: it is started by the tag, calls the Package workflow, and does the notes itself. The tag trigger was removed from release-notes.yml, so two workflows cannot race to make the draft.
-- New action pins use full commit SHAs (checkout, setup-node, download-artifact at v4). package.yml still uses tags, as before.
+- electron-updater's own quit listener would start a pending install on any quit, busy or not (`BaseUpdater.addQuitHandler`, node_modules/electron-updater/out/BaseUpdater.js). So `autoInstallOnAppQuit` is off, and our quit hook calls `install` only when `isFree()` and exit code 0.
+- `quitAndInstall` closes windows before its quit (its docs, AppUpdater.d.ts). It is only called from Restart now, and only when free.
+- Installed Windows is found by the uninstaller the NSIS installer writes beside the app (`Uninstall RK3326 Studio.exe`, electron-builder templates/nsis/common.nsh). Not by a folder name. The portable launcher sets PORTABLE_EXECUTABLE_FILE, which is checked first.
+- Electron's `net.fetch` rejects `redirect: 'manual'` ("Redirect was cancelled"). Proved in the real Electron 45 here with a local 302. `'error'` refuses the redirect, and `'follow'` resolves. So our reads use `'error'`, as the app's other calls do.
+- Each start is a fresh check. Nothing is saved and nothing is over-written.
+- `isFree()` covers: busy flag, change plan, card check, compare, art check, tool runs, handheld check, move steps and hashing, flash. Open previews in tool maps are not counted: an apply takes the busy flag, so a preview alone cannot write.
 
 ## Not done or not tested
-- A real update on Windows, Mac and Linux. There is no published release to test against. Tested only with the fake GitHub.
-- "After an update, show what changed": needs the in-place install first.
-- Windows SmartScreen and Mac Gatekeeper behaviour on the downloaded files: not tried.
-- The release workflow has not been run. It is only checked for valid YAML.
-- Screenshots: idle state only. Other states are covered by tests, not pictures.
+- A real update on Windows, Mac and Linux (no published release to install from here). Electron's in-place install was not run.
+- electron-builder NSIS and the Mac/Windows builds were not run here. Only the Linux AppImage build was run. Its latest-linux.yml and embedded block map were checked; a separate blockmap file for the NSIS installer is assumed, not seen.
+- app-update.yml is written into each app folder (`*-unpacked/resources`), not as a standalone download. Release carries a copy from the Windows unpacked folder.
+- "Show what changed after an update": not built.
 
 ## If this breaks, look at
-- The check is `doCheck` in `src/main/app-update.ts`. The rules it uses are in `src/core/app-update.ts`.
-- Nothing shows up: `startUpdateChecks` in `src/main/index.ts` (it runs only after the window opens) and the settings file `app-update.json` in the app data folder.
-- A file is refused: `checkDownload` and `downloadBytes` in `src/core/app-update.ts`. The message is in `refusalText`.
-- The release has two drafts or no files: `.github/workflows/release.yml`, the "Gather the release files" step.
+- The check: `doCheck` in `src/main/app-update.ts`. The rules: `src/core/app-update.ts`.
+- Nothing installs: `onAppQuit` and `restartNow` (busy?), and `updateIsFree()` in `src/main/index.ts`.
+- Release: `scripts/check-update-files.mjs` and the "Gather the release files" step.
