@@ -455,8 +455,10 @@ describe('rotation, sizes and volume', () => {
     expect(read?.entries).toBe(500)
     expect(read?.differs).toBe(false)
     expect(read?.notes).toEqual([])
-    expect(Date.now() - started).toBeLessThan(60_000)
-  }, 90_000)
+    // Every entry is synced and read back in two places, so this measures the disk: about 5 s on Linux, 27 to 30 s on
+    // GitHub's Windows machines, and over 60 s on a slow one of those. The limit only catches a real slowdown.
+    expect(Date.now() - started).toBeLessThan(180_000)
+  }, 200_000)
 })
 
 describe('two games partitions', () => {
