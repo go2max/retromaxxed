@@ -17,13 +17,28 @@ const KNOWN_HEADER = 'odroidgoa-uboot-config'
 /** A line that must exist, so the file looks like a kernel-loading boot.ini. */
 const KNOWN_IMAGE_LOAD = 'load mmc 1:1 ${loadaddr} Image'
 
-/** The block body, with no line endings. Every line stays inside the markers. */
+/**
+ * The block body, with no line endings. It uses no variables, so it does not
+ * depend on anything set later in the file.
+ *
+ * The request file is one byte: ASCII "1" asks for a share. The block reads it
+ * into RAM at 0x02000000, and only when it is exactly "1" does it write "0"
+ * back. ums runs only after that write has worked, so a request is used up
+ * before sharing starts. A leftover "0", a missing file or a failed write all
+ * skip ums and boot on normally.
+ */
+const REQUEST_ADDR = '0x02000000'
 const BLOCK_BODY: readonly string[] = [
   BLOCK_BEGIN,
-  '# Added by RK3326 Studio. Does nothing unless the request file exists.',
+  '# Added by RK3326 Studio. Acts only when the request file holds the byte 1.',
   '# To remove this block, put the original boot.ini back.',
-  `if fatsize mmc 1:1 ${REQUEST_FILE}; then`,
+  `if fatload mmc 1:1 ${REQUEST_ADDR} ${REQUEST_FILE} 1; then`,
+  `if itest.b *${REQUEST_ADDR} == 0x31; then`,
+  `mw.b ${REQUEST_ADDR} 0x30 1`,
+  `if fatwrite mmc 1:1 ${REQUEST_ADDR} ${REQUEST_FILE} 1; then`,
   'ums 0 mmc 1',
+  'fi',
+  'fi',
   'fi',
   BLOCK_END,
 ]
