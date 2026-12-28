@@ -3,6 +3,7 @@ import type { SaveKind } from '../../core/save-list'
 import type { PartOutcome, RestoreItem, RestoreOutcome, RestoreRefusal } from '../../core/save-restore'
 import type { GoneRow, SaveRow } from '../../core/saves-view'
 import { formatSize } from './format'
+import { ShareButtons, ShareSection, useShare, type ShareState } from './SaveShare'
 import type { PreviewState, SaveVersion, SavesState } from './useSaves'
 
 const WHEN = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
@@ -39,7 +40,8 @@ function plural(count: number, one: string, many: string): string {
   return `${count.toLocaleString()} ${count === 1 ? one : many}`
 }
 
-export function SavesTab({ saves, onOpenHistory }: { saves: SavesState; onOpenHistory: () => void }) {
+export function SavesTab({ driveId, saves, onOpenHistory }: { driveId: string; saves: SavesState; onOpenHistory: () => void }) {
+  const share = useShare(driveId, saves)
   const { view } = saves
   if (view.status === 'loading') return <p className="muted">Reading the saves on this card…</p>
   if (view.status === 'error') {
@@ -53,7 +55,9 @@ export function SavesTab({ saves, onOpenHistory }: { saves: SavesState; onOpenHi
 
       {(data.gone.length > 0 || data.empty.length > 0) && <Attention gone={data.gone} empty={data.empty} saves={saves} />}
 
-      <SaveList saves={saves} rows={data.saves} />
+      <ShareSection share={share} />
+
+      <SaveList saves={saves} rows={data.saves} share={share} />
 
       {data.notOnCard.length > 0 && <NotOnCard rows={data.notOnCard} saves={saves} />}
 
@@ -195,7 +199,7 @@ function Attention({ gone, empty, saves }: { gone: GoneRow[]; empty: GoneRow[]; 
 }
 
 /** Searchable list of saves, grouped by console. A save opens to show its versions. */
-function SaveList({ saves, rows }: { saves: SavesState; rows: SaveRow[] }) {
+function SaveList({ saves, rows, share }: { saves: SavesState; rows: SaveRow[]; share: ShareState }) {
   const [query, setQuery] = useState('')
   const needle = query.trim().toLowerCase()
   const shown = useMemo(
@@ -240,7 +244,7 @@ function SaveList({ saves, rows }: { saves: SavesState; rows: SaveRow[] }) {
               </h4>
               <ul className="rows">
                 {list.map((row) => (
-                  <SaveRowItem key={row.id} row={row} saves={saves} />
+                  <SaveRowItem key={row.id} row={row} saves={saves} share={share} />
                 ))}
               </ul>
             </div>
@@ -251,7 +255,7 @@ function SaveList({ saves, rows }: { saves: SavesState; rows: SaveRow[] }) {
   )
 }
 
-function SaveRowItem({ row, saves }: { row: SaveRow; saves: SavesState }) {
+function SaveRowItem({ row, saves, share }: { row: SaveRow; saves: SavesState; share: ShareState }) {
   const open = saves.openKey === row.id
   const versions = saves.versions[row.id]
   const note =
@@ -279,19 +283,66 @@ function SaveRowItem({ row, saves }: { row: SaveRow; saves: SavesState }) {
       </span>
       {open && (
         <div className="versions">
+          <KeepCount row={row} saves={saves} />
+          <ShareButtons share={share} rowId={row.id} title={row.title} />
           {versions === 'loading' && <p className="muted">Reading versions…</p>}
           {versions === 'error' && <p className="muted">Couldn't read the versions of this save.</p>}
           {Array.isArray(versions) && versions.length === 0 && <p className="muted">No copies of this save are kept on this computer yet.</p>}
           {Array.isArray(versions) && versions.length > 0 && (
             <ul className="rows">
-              {versions.map((version, index) => (
-                <VersionRowItem key={version.id} version={version} title={row.title} isNewest={index === 0} saves={saves} rowKey={row.id} />
+              {versions.map((version) => (
+                <VersionRowItem key={version.id} version={version} title={row.title} isNewest={version.id === row.newestGoodId} saves={saves} rowKey={row.id} />
               ))}
             </ul>
           )}
         </div>
       )}
     </li>
+  )
+}
+
+const KEEP_CHOICE_WORDS: { value: string; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: '5', label: '5' },
+  { value: '10', label: '10' },
+  { value: '20', label: '20' },
+  { value: '50', label: '50' }
+]
+
+/** How many versions of this save to keep. Lowering it shows what would go and asks first. */
+function KeepCount({ row, saves }: { row: SaveRow; saves: SavesState }) {
+  const plan = saves.keepPlan?.key === row.id ? saves.keepPlan.preview : null
+  const id = `keep-${row.id.replace(/[^a-zA-Z0-9]/g, '').slice(-40)}`
+  return (
+    <div className="keep-count">
+      <label htmlFor={id}>Versions to keep</label>{' '}
+      <select id={id} value={row.keepLast === null ? 'all' : String(row.keepLast)} onChange={(event) => void saves.chooseKeepCount(row.id, event.target.value === 'all' ? 'all' : Number(event.target.value))}>
+        {KEEP_CHOICE_WORDS.map((choice) => (
+          <option key={choice.value} value={choice.value}>
+            {choice.label}
+          </option>
+        ))}
+      </select>
+      <p className="muted">
+        The newest version, the newest good copy, kept versions, shared versions and any copy the card holds are never removed.
+      </p>
+      {plan && (
+        <div className="keep-plan" role="alert">
+          <p>
+            {plan.count === 0
+              ? 'Nothing would be removed.'
+              : `${plan.count} older ${plan.count === 1 ? 'version' : 'versions'} would be removed, freeing ${formatSize(plan.bytes)} on this computer.`}
+          </p>
+          {plan.blocked && <p className="muted">{plan.blocked}</p>}
+          <div className="row-side">
+            <button onClick={() => void saves.confirmKeepPlan()}>Remove them</button>{' '}
+            <button className="outline" onClick={saves.cancelKeepPlan}>
+              Keep them
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -314,10 +365,20 @@ function VersionRowItem({
         <span className="row-name">{dateOf(version.seen)}</span>
         <span className="muted block">
           {formatSize(version.bytes)}
-          {version.empty ? ' · empty, so never put back as the good copy' : isNewest ? ' · newest good copy' : ''}
+          {version.kept ? ' · kept, never removed' : ''}
+          {version.shared
+            ? ' · From a shared file. Only put back when you choose it.'
+            : version.empty
+              ? ' · empty, so never put back as the good copy'
+              : isNewest
+                ? ' · newest good copy'
+                : ''}
         </span>
       </div>
       <span className="row-side">
+        <button className="outline" aria-pressed={version.kept} onClick={() => void saves.setVersionKept(rowKey, version.id, !version.kept)}>
+          {version.kept ? 'Kept' : 'Keep'}
+        </button>{' '}
         {!version.empty && (
           <button
             className="outline"

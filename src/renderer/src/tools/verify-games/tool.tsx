@@ -64,7 +64,29 @@ function valueOf<T extends { ok: boolean; message?: string }>(result: ToolResult
   return { value }
 }
 
-function Results({ check }: { check: CheckValue }) {
+interface RenamePreviewValue {
+  previewId: string | null
+  refusals: string[]
+  notes: string[]
+  moves: { from: string; to: string }[]
+  edits: string[]
+  listName: string
+  fileName: string
+}
+
+/** Plain words for why a rename was not carried out. Nothing was changed in any of these. */
+const RENAME_FAILED: Record<string, string> = {
+  'no-room': 'There is not enough free space on the card for the copies, so nothing was changed. Free some space and try again.',
+  'changed-since-preview': 'Something on the card changed since this preview, so nothing was changed. Make a new preview.',
+  'card-removed': 'The card was removed, so nothing was changed.'
+}
+
+/** Only a whole-file match under another name can be renamed. The window still asks the app to check it. */
+function canOfferRename(row: FileRow): boolean {
+  return row.status === 'other-name' && !!row.listName && row.how === 'Matches as is.' && !(row.inner && row.inner.length > 0)
+}
+
+function Results({ check, onRename, busy }: { check: CheckValue; onRename: (row: FileRow) => void; busy: boolean }) {
   const [shown, setShown] = useState<Partial<Record<Status, number>>>({})
   const total = check.files.length
   return (
@@ -105,6 +127,13 @@ function Results({ check }: { check: CheckValue }) {
                     )}
                     {row.how && <span className="muted small block">{row.how}</span>}
                     {row.reason && <span className="muted small block">{row.reason}</span>}
+                    {canOfferRename(row) && (
+                      <span className="block">
+                        <button type="button" className="outline" disabled={busy} onClick={() => onRename(row)}>
+                          {`Rename to "${row.listName}"…`}
+                        </button>
+                      </span>
+                    )}
                     {row.inner && row.inner.length > 0 && (
                       <ul className="verify-inner">
                         {row.inner.map((inner, i) => (
@@ -142,6 +171,8 @@ function VerifyGames({ run, cancel, progress }: ToolScreenProps) {
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const [result, setResult] = useState<CheckValue | null>(null)
+  const [preview, setPreview] = useState<RenamePreviewValue | null>(null)
+  const [renamed, setRenamed] = useState<string | null>(null)
 
   useEffect(() => {
     let alive = true
@@ -174,11 +205,38 @@ function VerifyGames({ run, cancel, progress }: ToolScreenProps) {
     setResult(null)
   }
 
+  const previewRename = async (row: FileRow) => {
+    if (!list || !folder) return
+    setProblem(null)
+    setRenamed(null)
+    const got = valueOf<RenamePreviewValue & { ok: boolean }>(await run('renamePreview', { listId: list.listId, folder, fileId: row.id }))
+    if ('problem' in got) return setProblem(got.problem)
+    setPreview({ ...got.value, fileName: row.name })
+  }
+
+  const applyRename = async () => {
+    if (!preview?.previewId) return
+    setBusy(true)
+    setProblem(null)
+    const got = valueOf<{ ok: boolean; status: string; reason?: string; toName: string }>(
+      await run('renameApply', { previewId: preview.previewId })
+    )
+    setBusy(false)
+    setPreview(null)
+    if ('problem' in got) return setProblem(got.problem)
+    if (got.value.status === 'done') setRenamed(`Renamed to "${got.value.toName}". The change is in History, where you can undo it.`)
+    else if (got.value.status === 'interrupted') setProblem('Some files moved and could not be put back yet. Undo it in History.')
+    else setProblem(RENAME_FAILED[got.value.reason ?? ''] ?? 'Nothing was changed. Make a new preview and try again.')
+    setResult(null)
+  }
+
   const checkGames = async () => {
     if (!list || !folder) return
     setBusy(true)
     setProblem(null)
     setResult(null)
+    setPreview(null)
+    setRenamed(null)
     const got = valueOf<CheckValue & { ok: boolean }>(await run('check', { listId: list.listId, folder, mode }))
     setBusy(false)
     if ('problem' in got) return setProblem(got.problem)
@@ -281,7 +339,53 @@ function VerifyGames({ run, cancel, progress }: ToolScreenProps) {
         )}
       </section>
 
-      {result && <Results check={result} />}
+      {renamed && <p className="verify-done">{renamed}</p>}
+      {result && <Results check={result} busy={busy} onRename={previewRename} />}
+      {preview && (
+        <section className="verify-step verify-rename" aria-label="Rename preview">
+          <h3>Rename preview</h3>
+          {preview.refusals.length > 0 ? (
+            <ul className="rows">
+              {preview.refusals.map((r) => (
+                <li key={r}>{r}</li>
+              ))}
+            </ul>
+          ) : (
+            <>
+              <p className="muted small">{`Nothing is changed until you press Rename. This moves ${preview.moves.length} ${preview.moves.length === 1 ? 'file' : 'files'} and changes ${preview.edits.length} ${preview.edits.length === 1 ? 'list' : 'lists'}, as one change with one Undo.`}</p>
+              <ul className="rows">
+                {preview.moves.map((m) => (
+                  <li key={m.from}>
+                    <span className="row-name">{m.from}</span>
+                    <span className="muted small block">{`becomes ${m.to}`}</span>
+                  </li>
+                ))}
+                {preview.edits.map((e) => (
+                  <li key={e}>
+                    <span className="row-name">{e}</span>
+                    <span className="muted small block">The entries or lines that name the game are changed.</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {preview.notes.map((n) => (
+            <p key={n} className="muted small">
+              {n}
+            </p>
+          ))}
+          <p className="verify-actions">
+            {preview.previewId && (
+              <button type="button" onClick={applyRename} disabled={busy}>
+                Rename
+              </button>
+            )}{' '}
+            <button type="button" className="outline" onClick={() => setPreview(null)} disabled={busy}>
+              {preview.previewId ? 'Cancel' : 'Close'}
+            </button>
+          </p>
+        </section>
+      )}
     </div>
   )
 }

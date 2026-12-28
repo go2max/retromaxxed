@@ -4,6 +4,8 @@
 export interface HandheldSettings {
   /** 0 to 100, or null to leave the volume alone. */
   startupVolume: number | null
+  /** A zone name such as "Europe/London", or null to leave the handheld's own time zone alone. */
+  timeZone: string | null
   backgrounds: 'off' | 'every-start' | 'every-day'
   /** Use the same pictures for the menu's screensaver. */
   screensaver: boolean

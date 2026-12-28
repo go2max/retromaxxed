@@ -67,8 +67,10 @@ interface StoredRecord {
   created: string
   state: 'running' | 'done' | 'undone'
   steps: MoveStep[]
-  kind?: 'move' | 'edit' | 'add' | 'unpack' | 'saves'
+  kind?: 'move' | 'edit' | 'add' | 'unpack' | 'saves' | 'rename'
   edits?: EditStep[]
+  /** "rename" records: the moves, applied before the edits. Undo reads each one from the card, not from memory. */
+  renames?: MoveStep[]
   /** "saves" records: one entry per save file the change writes. */
   saves?: SaveStep[]
   /** "add" records: small text files this change created. Undo removes each one that is still unchanged. */
@@ -786,6 +788,12 @@ function parseRecord(text: string, expectedId: string): StoredRecord | null {
     if (saves === null) return null
     return { id: expectedId, title, created, state: data.state, steps: [], kind: 'saves', saves }
   }
+  if (data.kind === 'rename') {
+    const renames = validateRenames(data.renames)
+    const edits = Array.isArray(data.edits) && data.edits.length === 0 ? [] : validateEdits(expectedId, data.edits)
+    if (renames === null || edits === null) return null
+    return { id: expectedId, title, created, state: data.state, steps: [], kind: 'rename', renames, edits }
+  }
   if (data.kind === 'move') {
     const steps = validateMoveSteps(data.steps)
     if (steps === null) return null
@@ -817,7 +825,7 @@ function validateEdits(id: string, raw: unknown): EditStep[] | null {
     const { path, copy, origSha, origBytes, newSha, newBytes, created } = item
     // A picture is allowed only as a file this change created (no saved copy), so undo can only remove it.
     const newPicture = created === true && copy === null && typeof path === 'string' && NEW_PICTURE.test(path)
-    if (!isSafeRelative(path) || isStudioPath(path) || !(EDITABLE.test(path) || newPicture)) return null
+    if (!isSafeRelative(path) || isStudioPath(path) || !(isEditablePath(path) || newPicture)) return null
     if (seen.has(path.toLowerCase())) return null
     seen.add(path.toLowerCase())
     if (copy !== null && (typeof copy !== 'string' || copy !== prefix + path)) return null
@@ -833,6 +841,16 @@ function validateEdits(id: string, raw: unknown): EditStep[] | null {
 
 /** Files an edit may change: game lists, cue, gdi and m3u sheets. Never games, saves or anything else. */
 const EDITABLE = /\.(xml|cue|gdi|m3u)$/i
+/**
+ * The menu sounds of a theme: a .wav directly under themes/<theme>/ (or in a folder inside it). Only the sound
+ * replacement in src/core/theme-sounds.ts uses this, and it checks the file header before writing.
+ */
+const THEME_SOUND = /^themes\/[^/]+(\/[^/]+)*\.wav$/i
+function isEditablePath(rel: string): boolean {
+  if (EDITABLE.test(rel)) return true
+  const parts = rel.split('/')
+  return THEME_SOUND.test(rel) && parts.length <= 6 && !parts.some((part) => part.startsWith('.'))
+}
 
 /** Files an "add" record created. Each must be a small text file in a place that may be written. */
 function validateAdded(raw: unknown, kind: 'add' | 'unpack'): AddedFile[] | null {
@@ -868,6 +886,11 @@ function serialise(record: StoredRecord): string {
   if (record.kind) data.kind = record.kind
   data.steps = record.steps.map((s) => ({ from: s.from, to: s.to, bytes: s.bytes, modifiedMs: s.modifiedMs }))
   if (record.kind === 'edit') data.edits = record.edits
+  if (record.kind === 'rename') {
+    data.renames = record.renames
+    data.edits = record.edits ?? []
+    data.steps = []
+  }
   if (isAddKind(record.kind)) data.added = record.added
   if (record.kind === 'unpack' && record.guards?.length) data.guards = record.guards
   if (record.kind === 'saves') data.saves = record.saves
@@ -882,9 +905,20 @@ function toChangeRecord(record: StoredRecord): ChangeRecord {
     id: record.id,
     title: record.title,
     created: record.created,
-    files: record.kind === 'edit' ? edits.length : isAddKind(record.kind) ? added.length : record.kind === 'saves' ? saves.length : record.steps.length,
+    files:
+      record.kind === 'rename'
+        ? (record.renames ?? []).length + edits.length
+        : record.kind === 'edit'
+          ? edits.length
+          : isAddKind(record.kind)
+            ? added.length
+            : record.kind === 'saves'
+              ? saves.length
+              : record.steps.length,
     bytes:
-      record.kind === 'edit'
+      record.kind === 'rename'
+        ? edits.reduce((sum, e) => sum + e.newBytes, 0) + (record.renames ?? []).reduce((sum, s) => sum + s.bytes, 0)
+        : record.kind === 'edit'
         ? edits.reduce((sum, e) => sum + e.newBytes, 0)
         : isAddKind(record.kind)
           ? added.reduce((sum, a) => sum + a.newBytes, 0)
@@ -1278,7 +1312,7 @@ async function runEdits(
   const seen = new Set<string>()
   for (const e of edits) {
     const picture = options.pictures === true && e.expectSha === null && NEW_PICTURE.test(e.path)
-    if (!isSafeRelative(e.path) || isStudioPath(e.path) || !(EDITABLE.test(e.path) || picture) || isSaveFileName(baseName(e.path))) return failed('other')
+    if (!isSafeRelative(e.path) || isStudioPath(e.path) || !(isEditablePath(e.path) || picture) || isSaveFileName(baseName(e.path))) return failed('other')
     if (seen.has(e.path.toLowerCase())) return failed('other')
     seen.add(e.path.toLowerCase())
     if (e.expectSha !== null && !SHA256.test(e.expectSha)) return failed('other')
@@ -1917,6 +1951,7 @@ async function runUndo(drive: Drive, id: string, onProgress: OnProgress): Promis
   const { root, record } = found
   if (record.state === 'undone') return { status: 'done', files: 0 }
   if (record.kind === 'edit') return runUndoEdits(root, record, onProgress)
+  if (record.kind === 'rename') return runUndoRename(root, record, onProgress)
   if (isAddKind(record.kind)) {
     const held = await heldArchives(root, record)
     if (held.length > 0) {
@@ -2331,4 +2366,373 @@ async function runUndoSaves(root: string, record: StoredRecord, onProgress: OnPr
     return { status: 'failed', reason: await failureOf(error, root) }
   }
   return { status: 'done', files: saves.filter((s) => s.changed).length }
+}
+
+// ---- Rename: moves and text edits as ONE change ----
+
+/** One file to rename. The sizes and times are from the preview; if the file has changed, nothing moves. */
+export interface RenameMoveIn {
+  from: string
+  to: string
+  expectSize: number
+  expectMtimeMs: number
+}
+
+/** One text file to write, with the content the preview was based on (null when the file must not exist yet). */
+export interface RenameTextIn {
+  path: string
+  next: Buffer
+  expectSha: string | null
+}
+
+/**
+ * A rename of one game and everything tied to its name, as one change with one Undo. Order: the record is
+ * written as "running" with every step BEFORE the first move; then original copies; then moves; then text edits.
+ * A failure undoes what was done, in reverse. If all of it is back, the record is "undone" and nothing changed.
+ * If some of it can't be put back, the record stays "running" and Undo finishes the job.
+ */
+export async function applyRename(
+  drive: Drive,
+  options: { label: string | null; title: string; moves: RenameMoveIn[]; edits: RenameTextIn[] },
+  onProgress: OnProgress = () => {}
+): Promise<ApplyOutcome> {
+  if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
+  return exclusive(() => runRename(drive, options, onProgress), { status: 'failed', reason: 'other' })
+}
+
+/** Paths a rename may touch: the game, its saves and art (saves are allowed here), never studio, BIOS, themes or links. */
+function renameRefusal(rel: string): string | null {
+  if (!isSafeRelative(rel) || isStudioPath(rel)) return 'path'
+  const parts = rel.split('/')
+  if (parts.some((p) => RESTRICTED_FOLDERS.has(p.toLowerCase()) || PROTECTED_FOLDERS.has(p.toLowerCase()))) return 'folder'
+  if (isBiosFile(baseName(rel))) return 'bios'
+  return null
+}
+
+function validateRenames(raw: unknown): MoveStep[] | null {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_STEPS) return null
+  const froms = new Set<string>()
+  const tos = new Set<string>()
+  const out: MoveStep[] = []
+  for (const item of raw) {
+    if (!isObject(item)) return null
+    const { from, to, bytes, modifiedMs } = item
+    if (typeof from !== 'string' || typeof to !== 'string') return null
+    if (renameRefusal(from) !== null || renameRefusal(to) !== null) return null
+    if (from.toLowerCase() === to.toLowerCase()) return null
+    if (typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes < 0) return null
+    if (typeof modifiedMs !== 'number' || !Number.isFinite(modifiedMs)) return null
+    if (froms.has(from.toLowerCase()) || tos.has(to.toLowerCase())) return null
+    froms.add(from.toLowerCase())
+    tos.add(to.toLowerCase())
+    out.push({ from, to, bytes, modifiedMs })
+  }
+  if ([...tos].some((t) => froms.has(t))) return null
+  return out
+}
+
+/** The names in a folder, lower-cased, or null when the folder isn't there. */
+async function namesLower(root: string, dir: string): Promise<Set<string> | null> {
+  const info = await entryAt(root, dir)
+  if (info === null) return null
+  if (!info.isDirectory()) throw new Stop('other')
+  return new Set((await readdir(absOf(root, dir))).map((n) => n.toLowerCase()))
+}
+
+/** Read-only checks for a rename: every source as previewed, every target free (also ignoring capitals), and room for the copies. */
+async function preflightRename(
+  root: string,
+  moves: MoveStep[],
+  edits: { path: string; next: Buffer; expectSha: string | null }[],
+  originals: (Buffer | null)[],
+  recordBytes: number
+): Promise<void> {
+  await checkRoot(root)
+  for (const step of moves) {
+    const from = await entryAt(root, step.from)
+    if (!from || !from.isFile()) throw new Stop('changed-since-preview')
+    if (from.size !== step.bytes || Math.abs(from.mtimeMs - step.modifiedMs) > MTIME_TOLERANCE_MS) throw new Stop('changed-since-preview')
+    if ((await entryAt(root, step.to)) !== null) throw new Stop('changed-since-preview')
+    const names = await namesLower(root, step.to.split('/').slice(0, -1).join('/'))
+    if (names?.has(baseName(step.to).toLowerCase())) throw new Stop('changed-since-preview')
+  }
+  let need = recordBytes + 1024 * 1024
+  for (const e of edits) need += e.next.length
+  for (const o of originals) if (o) need += o.length
+  const s = await statfs(root)
+  if (Number(s.bavail) * Number(s.bsize) < need) throw new Stop('no-room')
+}
+
+async function runRename(
+  drive: Drive,
+  options: { label: string | null; title: string; moves: RenameMoveIn[]; edits: RenameTextIn[] },
+  onProgress: OnProgress
+): Promise<ApplyOutcome> {
+  const failed = (reason: ChangeFailure): ApplyOutcome => ({ status: 'failed', reason })
+  if (!isObject(options)) return failed('other')
+  const title = titleText(options.title)
+  if (title === null) return failed('other')
+  const partitions = gamesPartitions(drive)
+  const partition = partitions.length === 1 && options.label === null ? partitions[0] : partitions.find((p) => p.label === options.label)
+  if (!partition?.mountPath) return failed('other')
+  const root = partition.mountPath
+  const { moves: rawMoves, edits: rawEdits } = options
+  if (!Array.isArray(rawMoves) || !Array.isArray(rawEdits)) return failed('other')
+  if (rawMoves.length + rawEdits.length === 0 || rawMoves.length + rawEdits.length > MAX_STEPS) return failed('other')
+
+  const steps: MoveStep[] = []
+  for (const m of rawMoves) {
+    if (!isObject(m)) return failed('other')
+    const { from, to, expectSize, expectMtimeMs } = m
+    if (typeof from !== 'string' || typeof to !== 'string') return failed('other')
+    if (renameRefusal(from) !== null || renameRefusal(to) !== null || from.toLowerCase() === to.toLowerCase()) return failed('other')
+    if (typeof expectSize !== 'number' || !Number.isSafeInteger(expectSize) || expectSize < 0) return failed('other')
+    if (typeof expectMtimeMs !== 'number' || !Number.isFinite(expectMtimeMs)) return failed('other')
+    steps.push({ from, to, bytes: expectSize, modifiedMs: expectMtimeMs })
+  }
+  if (validateRenames(steps) === null) return failed('other')
+
+  const edits: RenameTextIn[] = []
+  const seenEdit = new Set<string>()
+  for (const e of rawEdits) {
+    if (!isObject(e)) return failed('other')
+    const { path, next, expectSha } = e as unknown as RenameTextIn
+    if (!isSafeRelative(path) || isStudioPath(path) || !EDITABLE.test(path) || isSaveFileName(baseName(path))) return failed('other')
+    if (seenEdit.has(path.toLowerCase())) return failed('other')
+    seenEdit.add(path.toLowerCase())
+    if (expectSha !== null && (typeof expectSha !== 'string' || !SHA256.test(expectSha))) return failed('other')
+    if (!Buffer.isBuffer(next) || next.length > MAX_EDIT_BYTES) return failed('other')
+    edits.push({ path, next, expectSha })
+  }
+
+  const id = newChangeId()
+  const createdAt = new Date().toISOString()
+  const created: string[] = []
+  const archiveBase = `${STUDIO}/archive/${id}`
+  const applied: { index: number; original: Buffer | null; step: EditStep }[] = []
+  const moved: MoveStep[] = []
+  let editSteps: EditStep[] = []
+  const originals: (Buffer | null)[] = []
+  const record = (state: StoredRecord['state']): StoredRecord => ({
+    id,
+    title,
+    created: createdAt,
+    state,
+    steps: [],
+    kind: 'rename',
+    renames: steps,
+    edits: editSteps
+  })
+
+  // 1: read and check everything. Nothing on the card changes here.
+  try {
+    for (const e of edits) {
+      const info = await entryAt(root, e.path)
+      if (e.expectSha === null) {
+        if (info !== null) throw new Stop('changed-since-preview')
+        originals.push(null)
+        continue
+      }
+      if (!info || !info.isFile()) throw new Stop('changed-since-preview')
+      const buf = await readFile(absOf(root, e.path))
+      if (sha256Of(buf) !== e.expectSha) throw new Stop('changed-since-preview')
+      originals.push(buf)
+    }
+    editSteps = edits.map((e, i) => {
+      const original = originals[i] ?? null
+      return {
+        path: e.path,
+        copy: original ? `${archiveBase}/${e.path}` : null,
+        origSha: original ? sha256Of(original) : null,
+        origBytes: original ? original.length : 0,
+        newSha: sha256Of(e.next),
+        newBytes: e.next.length,
+        created: original === null
+      }
+    })
+    const bytes = Buffer.byteLength(serialise(record('running')))
+    if (bytes > MAX_RECORD_BYTES) throw new Stop('other')
+    await preflightRename(root, steps, edits, originals, bytes)
+    for (const s of editSteps) {
+      if (s.copy && (await entryAt(root, s.copy)) !== null) throw new Stop('other')
+    }
+    // 2: the record, with every step, is on the card before anything moves.
+    await writeRecord(root, record('running'), created)
+  } catch (error) {
+    await removeCreated(root, created)
+    return failed(await failureOf(error, root))
+  }
+
+  // 3: keep the original of each edited file in the archive.
+  let failure: ChangeFailure | null = null
+  try {
+    for (let i = 0; i < edits.length; i++) {
+      const original = originals[i]
+      if (!original) continue
+      await checkRoot(root)
+      await ensureDirs(root, editSteps[i]!.copy!.split('/').slice(0, -1), created)
+      await writeFileAtomic(root, editSteps[i]!.copy!, original, false, created)
+    }
+  } catch (error) {
+    failure = await failureOf(error, root)
+  }
+
+  // 4: moves, then 5: text edits. Stop at the first problem.
+  if (failure === null) {
+    for (let i = 0; i < steps.length && failure === null; i++) {
+      const step = steps[i]!
+      try {
+        await checkRoot(root)
+        await ensureDirs(root, step.to.split('/').slice(0, -1), created)
+        if ((await entryAt(root, step.to)) !== null) throw new Stop('changed-since-preview')
+        try {
+          await rename(absOf(root, step.from), absOf(root, step.to))
+        } catch (error) {
+          if (await hasMoved(root, step)) moved.push(step)
+          throw error
+        }
+        moved.push(step)
+        const landed = await entryAt(root, step.to)
+        if (!landed || !landed.isFile() || landed.size !== step.bytes) throw new Stop('other')
+        if ((await entryAt(root, step.from)) !== null) throw new Stop('other')
+        onProgress({ done: i + 1, total: steps.length + edits.length })
+      } catch (error) {
+        failure = await failureOf(error, root)
+      }
+    }
+  }
+  for (let i = 0; i < edits.length && failure === null; i++) {
+    const e = edits[i]!
+    const step = editSteps[i]!
+    const original = originals[i] ?? null
+    try {
+      await checkRoot(root)
+      applied.push({ index: i, original, step })
+      await writeFileAtomic(root, e.path, e.next, original !== null, [])
+      const back = await readFile(absOf(root, e.path))
+      if (sha256Of(back) !== step.newSha) throw new Stop('other')
+      onProgress({ done: steps.length + i + 1, total: steps.length + edits.length })
+    } catch (error) {
+      failure = await failureOf(error, root)
+    }
+  }
+
+  if (failure === null) {
+    try {
+      await writeRecord(root, record('done'), created)
+      return { status: 'done', changeId: id, files: steps.length + edits.length }
+    } catch (error) {
+      return { status: 'interrupted', changeId: id, reason: await failureOf(error, root) }
+    }
+  }
+
+  // 6: put back the text edits (newest first), then the moves (newest first). Try every one.
+  let allBack = true
+  for (const item of [...applied].reverse()) {
+    try {
+      const now = await entryAt(root, item.step.path)
+      const data = now && now.isFile() ? await readFile(absOf(root, item.step.path)) : null
+      if (item.step.created) {
+        if (data !== null && sha256Of(data) === item.step.newSha) await unlink(absOf(root, item.step.path))
+      } else if (item.original && (data === null || sha256Of(data) !== item.step.origSha)) {
+        await writeFileAtomic(root, item.step.path, item.original, true, [])
+      }
+    } catch {
+      allBack = false
+    }
+  }
+  for (const step of [...moved].reverse()) {
+    try {
+      await putBack(root, step)
+    } catch {
+      allBack = false
+    }
+  }
+  if (!allBack) return { status: 'interrupted', changeId: id, reason: failure }
+  // Everything is back. Mark the record undone, so it reads as a change that did nothing.
+  try {
+    await writeRecord(root, record('undone'), created)
+  } catch (error) {
+    return { status: 'interrupted', changeId: id, reason: await failureOf(error, root) }
+  }
+  return failed(failure)
+}
+
+/** Undo for a rename: works from the card. Each file is put back only where it is free to go. */
+async function runUndoRename(root: string, record: StoredRecord, onProgress: OnProgress): Promise<UndoOutcome> {
+  const renames = record.renames ?? []
+  const edits = record.edits ?? []
+  const total = renames.length + edits.length
+  const left: { path: string; reason: string }[] = []
+  let done = 0
+  // A killed write can leave its own temporary file beside an edited file. Remove only those, by their exact pattern.
+  for (const e of edits) {
+    try {
+      await removeStaleTemps(root, e.path)
+    } catch {
+      /* left for the next Undo */
+    }
+  }
+  // Text edits first (they were made last), then moves, newest first.
+  for (const e of [...edits].reverse()) {
+    try {
+      const reason = await undoEdit(root, e)
+      if (reason !== null) left.push({ path: e.path, reason })
+    } catch {
+      if (!(await rootPresent(root))) return { status: 'failed', reason: 'card-removed' }
+      left.push({ path: e.path, reason: MOVE_FAILED })
+    }
+    onProgress({ done: ++done, total })
+  }
+  // A text file that can't go back (changed since) means the list still names the new file. Moving the file
+  // back then would break the game, so nothing is moved and the change stays as it is.
+  if (left.length > 0) return { status: 'partial', files: total - left.length, left }
+  for (const step of [...renames].reverse()) {
+    try {
+      const reason = await undoRenameStep(root, step)
+      if (reason !== null) left.push({ path: step.from, reason })
+    } catch {
+      if (!(await rootPresent(root))) return { status: 'failed', reason: 'card-removed' }
+      left.push({ path: step.from, reason: MOVE_FAILED })
+    }
+    onProgress({ done: ++done, total })
+  }
+  if (left.length > 0) return { status: 'partial', files: total - left.length, left }
+  try {
+    await writeRecord(root, { ...record, state: 'undone' }, [])
+  } catch (error) {
+    return { status: 'failed', reason: await failureOf(error, root) }
+  }
+  return { status: 'done', files: total }
+}
+
+/** Moves one renamed file back to its old name, only when the old name is free. Null when it is back. */
+async function undoRenameStep(root: string, step: MoveStep): Promise<string | null> {
+  await checkRoot(root)
+  const from = await entryAt(root, step.from)
+  const to = await entryAt(root, step.to)
+  if (from !== null && to !== null) return 'Both the old and the new name are on the card, so this file was left alone.'
+  if (from === null && to === null) return 'This file is missing from the card.'
+  if (from !== null) return null
+  if (!to!.isFile()) return MOVE_FAILED
+  await ensureDirs(root, step.from.split('/').slice(0, -1), [])
+  if ((await entryAt(root, step.from)) !== null) return 'Another file with this name is there now.'
+  await rename(absOf(root, step.to), absOf(root, step.from))
+  const back = await entryAt(root, step.from)
+  if (!back || !back.isFile()) throw new Stop('other')
+  return null
+}
+
+/** Removes temporary files that writeFileAtomic left behind (".<name>.<8 hex>.tmp") beside one file. */
+async function removeStaleTemps(root: string, rel: string): Promise<void> {
+  const dir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : ''
+  const name = baseName(rel)
+  if (dir !== '' && (await ancestorState(root, dir.split('/'))) === 'missing') return
+  const names = await readdir(absOf(root, dir || '.'))
+  for (const other of names) {
+    const match = /^\.(.+)\.[0-9a-f]{8}\.tmp$/.exec(other)
+    if (!match || match[1] !== name) continue
+    const info = await lstatOrNull(absOf(root, dir ? `${dir}/${other}` : other))
+    if (info && info.isFile()) await unlink(absOf(root, dir ? `${dir}/${other}` : other))
+  }
 }

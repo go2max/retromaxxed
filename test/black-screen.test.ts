@@ -34,6 +34,8 @@ function dtb(over: Partial<DtbFile> = {}): DtbFile {
     screenKey: SAMPLE_KEY,
     active: true,
     readable: true,
+    modified: null,
+    problem: null,
     ...over
   }
 }
