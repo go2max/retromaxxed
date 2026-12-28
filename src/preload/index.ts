@@ -27,6 +27,7 @@ import type {
   BackupSummary,
   CardReport,
   ChangePlan,
+  ChangeCheck,
   ChangeRecord,
   Drive,
   EjectOutcome,
@@ -142,6 +143,8 @@ const api = {
   /** Carries out the newest preview for this card. The window can't send a plan of its own. */
   applyPlan: (id: string, planId: string): Promise<ApplyOutcome | null> => ipcRenderer.invoke('changes:apply', id, planId),
   listChanges: (id: string): Promise<ChangeRecord[] | null> => ipcRenderer.invoke('changes:list', id),
+  /** Changes that stopped partway, and how many records can't be read. Null while a change runs or the card can't be read. */
+  checkChanges: (id: string): Promise<ChangeCheck | null> => ipcRenderer.invoke('changes:check', id),
   /** Compares the contents of copies, byte for byte, for files of equal size. Only reads. Null while another run or the card is missing. */
   compareCopies: (id: string, gameIds: string[]): Promise<SameContentResult | null> =>
     ipcRenderer.invoke('duplicates:compare', id, gameIds),

@@ -83,6 +83,12 @@ interface StoredRecord {
   /** "add" records: small text files this change created. Undo removes each one that is still unchanged. */
   added?: AddedFile[]
   /**
+   * "unpack" records: every file the unpack may write, with its size, CRC-32 and the folders it may create, written
+   * before the first byte. A kill can stop it after a file is in place but before its entry in `added` is saved, so undo
+   * uses this list to remove exactly what was written (same size and CRC-32 only) and any temporary copy.
+   */
+  planned?: PlannedFile[]
+  /**
    * "unpack" records: the archives this unpack read from. Undo of the unpack is refused while any of them is not
    * at its place on the card, so the person is never left with neither the archive nor its files.
    */
@@ -298,10 +304,20 @@ export async function applyPlan(drive: Drive, plan: ChangePlan, onProgress: OnPr
 
 /** Changes made to this card, newest first. */
 export async function listChanges(drive: Drive): Promise<ChangeRecord[]> {
+  const read = await readChanges(drive)
+  return read?.records ?? []
+}
+
+/**
+ * What History knows about this card: every readable change, and how many records could not be read. A record that
+ * can't be read is never dropped silently: the caller says so. Null when the card can't be read at all.
+ */
+export async function readChanges(drive: Drive): Promise<{ records: ChangeRecord[]; unreadable: number } | null> {
   try {
-    if (!checkDrive(drive).ok) return []
+    if (!checkDrive(drive).ok) return null
     const seen = new Set<string>()
     const out: ChangeRecord[] = []
+    let unreadable = 0
     let scanned = 0
     for (const partition of gamesPartitions(drive)) {
       const dir = await historyFolder(partition.mountPath!)
@@ -310,25 +326,42 @@ export async function listChanges(drive: Drive): Promise<ChangeRecord[]> {
       try {
         names = await readdir(dir)
       } catch {
+        unreadable++
         continue
       }
       for (const name of names) {
         const match = RECORD_FILE.exec(name)
         if (!match) continue
-        if (scanned >= MAX_RECORDS) break
+        if (scanned >= MAX_RECORDS) {
+          unreadable++
+          break
+        }
         scanned++
         const id = match[1]!
         if (seen.has(id)) continue
         const record = await readRecordAt(join(dir, name), id)
-        if (!record) continue
+        if (!record) {
+          unreadable++
+          continue
+        }
         seen.add(id)
         out.push(toChangeRecord(record))
       }
     }
-    return out.sort((a, b) => Date.parse(b.created) - Date.parse(a.created) || (a.id < b.id ? 1 : -1))
+    return { records: out.sort((a, b) => Date.parse(b.created) - Date.parse(a.created) || (a.id < b.id ? 1 : -1)), unreadable }
   } catch {
-    return []
+    return null
   }
+}
+
+/**
+ * The changes on this card that stopped partway (their record says "running"), and how many records couldn't be read.
+ * Only reads. Null when the card can't be read.
+ */
+export async function checkChanges(drive: Drive): Promise<{ interrupted: ChangeRecord[]; unreadable: number } | null> {
+  const read = await readChanges(drive)
+  if (!read) return null
+  return { interrupted: read.records.filter((r) => r.state === 'interrupted'), unreadable: read.unreadable }
 }
 
 /** Puts a change's files back. Never overwrites. Safe to run again after a failure. */
@@ -793,12 +826,24 @@ function parseRecord(text: string, expectedId: string): StoredRecord | null {
     return { id: expectedId, title, created, state, steps: [], kind: 'edit', edits }
   }
   if (data.kind === 'add' || data.kind === 'unpack') {
-    const added = validateAdded(data.added, data.kind)
+    // An unpack that was stopped before its first file has no files recorded yet: that is still a readable record.
+    const added = validateAdded(data.added, data.kind, data.kind === 'unpack' && data.state === 'running')
     if (added === null) return null
     if (data.kind === 'add') return { id: expectedId, title, created, state, steps: [], kind: 'add', added }
     const guards = validateGuards(data.guards)
-    if (guards === null) return null
-    return { id: expectedId, title, created, state, steps: [], kind: 'unpack', added, ...(guards.length > 0 ? { guards } : {}) }
+    const planned = validatePlanned(data.planned)
+    if (guards === null || planned === null) return null
+    return {
+      id: expectedId,
+      title,
+      created,
+      state,
+      steps: [],
+      kind: 'unpack',
+      added,
+      ...(guards.length > 0 ? { guards } : {}),
+      ...(planned.length > 0 ? { planned } : {})
+    }
   }
   if (data.kind === 'saves') {
     const saves = validateSaveSteps(expectedId, data.saves)
@@ -881,10 +926,64 @@ function isEditablePath(rel: string): boolean {
   return THEME_SOUND.test(rel) && parts.length <= 6 && !parts.some((part) => part.startsWith('.'))
 }
 
+interface PlannedFile {
+  path: string
+  bytes: number
+  crc32: number
+  dirs: string[]
+}
+
+/** The files an unpack may write. Absent means none. */
+function validatePlanned(raw: unknown): PlannedFile[] | null {
+  if (raw === undefined) return []
+  if (!Array.isArray(raw) || raw.length > MAX_UNPACK_FILES) return null
+  const out: PlannedFile[] = []
+  for (const item of raw) {
+    if (!isObject(item)) return null
+    const { path, bytes, crc32: sum, dirs } = item
+    if (typeof path !== 'string' || !isSafeRelative(path) || fileRefusal(path) !== null) return null
+    if (typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes < 0) return null
+    if (typeof sum !== 'number' || !Number.isSafeInteger(sum) || sum < 0 || sum > 0xffffffff) return null
+    if (!Array.isArray(dirs) || dirs.length > MAX_UNPACK_FILES) return null
+    if (!dirs.every((d) => typeof d === 'string' && isSafeRelative(d) && fileRefusal(d) === null)) return null
+    out.push({ path, bytes, crc32: sum, dirs: dirs as string[] })
+  }
+  return out
+}
+
+/**
+ * What an unpack will write, from the card as it is now. Every file must be new. Folders that are missing are listed once,
+ * under the first file that needs them. Only reads.
+ */
+async function plannedFilesFor(root: string, files: { path: string; bytes: number; crc32: number }[]): Promise<PlannedFile[]> {
+  const out: PlannedFile[] = []
+  const seenDirs = new Set<string>()
+  for (const f of files) {
+    if ((await entryAt(root, f.path)) !== null) throw new Stop('changed-since-preview')
+    const dirs: string[] = []
+    let rel = ''
+    let missing = false
+    for (const part of f.path.split('/').slice(0, -1)) {
+      rel = rel ? `${rel}/${part}` : part
+      if (!missing) {
+        const info = await lstatOrNull(absOf(root, rel))
+        if (info === null) missing = true
+        else if (info.isSymbolicLink() || !info.isDirectory()) throw new Stop('other')
+      }
+      if (missing && !seenDirs.has(rel)) {
+        seenDirs.add(rel)
+        dirs.push(rel)
+      }
+    }
+    out.push({ path: f.path, bytes: f.bytes, crc32: f.crc32, dirs })
+  }
+  return out
+}
+
 /** Files an "add" record created. Each must be a small text file in a place that may be written. */
-function validateAdded(raw: unknown, kind: 'add' | 'unpack'): AddedFile[] | null {
+function validateAdded(raw: unknown, kind: 'add' | 'unpack', allowEmpty = false): AddedFile[] | null {
   const most = kind === 'unpack' ? MAX_UNPACK_FILES : MAX_NEW_FILES
-  if (!Array.isArray(raw) || raw.length === 0 || raw.length > most) return null
+  if (!Array.isArray(raw) || (raw.length === 0 && !allowEmpty) || raw.length > most) return null
   const seen = new Set<string>()
   const out: AddedFile[] = []
   for (const item of raw) {
@@ -923,6 +1022,7 @@ function serialise(record: StoredRecord): string {
   }
   if (isAddKind(record.kind)) data.added = record.added
   if (record.kind === 'unpack' && record.guards?.length) data.guards = record.guards
+  if (record.kind === 'unpack' && record.planned?.length) data.planned = record.planned
   if (record.kind === 'saves') data.saves = record.saves
   return JSON.stringify(data, null, 2) + '\n'
 }
@@ -1743,6 +1843,7 @@ async function runStreamedFiles(
   const createdAt = new Date().toISOString()
   const created: string[] = []
   const added: AddedFile[] = []
+  let planned: PlannedFile[] = []
   const unpackRecord = (state: StoredRecord['state']): StoredRecord => ({
     id,
     title,
@@ -1751,15 +1852,14 @@ async function runStreamedFiles(
     steps: [],
     kind: 'unpack',
     added,
-    ...(guards.length > 0 ? { guards } : {})
+    ...(guards.length > 0 ? { guards } : {}),
+    ...(planned.length > 0 ? { planned } : {})
   })
 
-  // Every file must be new before anything is written. The record starts as "running" with no files, then grows.
+  // Every file must be new before anything is written. The record starts as "running" with the planned files, then grows.
   try {
     await checkRoot(root)
-    for (const f of files) {
-      if ((await entryAt(root, f.path)) !== null) throw new Stop('changed-since-preview')
-    }
+    planned = await plannedFilesFor(root, files.map((f) => ({ path: f.path, bytes: f.bytes, crc32: f.crc32 })))
     await writeRecord(root, unpackRecord('running'), created)
   } catch (error) {
     await removeCreated(root, created)
@@ -1922,9 +2022,39 @@ async function undoAdded(root: string, step: AddedFile): Promise<string | null> 
   return null
 }
 
+/** Removes a planned file that was written but never recorded, if it is exactly the file this change wrote. */
+async function undoPlanned(root: string, file: PlannedFile): Promise<string | null> {
+  await checkRoot(root)
+  const now = await entryAt(root, file.path)
+  if (now !== null) {
+    const changed = 'This file has changed since it was added, so it was left alone.'
+    if (!now.isFile() || now.size !== file.bytes) return changed
+    if ((await crc32OfFile(absOf(root, file.path))) !== file.crc32) return changed
+    await unlink(absOf(root, file.path))
+  }
+  await removeCreated(root, file.dirs)
+  return null
+}
+
+async function crc32OfFile(abs: string): Promise<number> {
+  let sum = 0
+  for await (const chunk of createReadStream(abs, { highWaterMark: HASH_CHUNK })) sum = crc32(chunk, sum)
+  return sum
+}
+
 async function runUndoAdded(root: string, record: StoredRecord, onProgress: OnProgress): Promise<UndoOutcome> {
   const added = record.added ?? []
   const left: { path: string; reason: string }[] = []
+  // A kill can leave a temporary copy of a file this change was writing. Remove it by the planned names. Only files named
+  // "." + name + ".<8 hex>.tmp" beside a planned name are touched.
+  const names = record.planned ? record.planned.map((p) => p.path) : added.map((a) => a.path)
+  for (const path of names) {
+    try {
+      await removeStaleTemps(root, path)
+    } catch {
+      left.push({ path, reason: MOVE_FAILED })
+    }
+  }
   // Newest first, so a folder that several files share is empty by the time its first file's turn comes to remove it.
   for (let n = 0; n < added.length; n++) {
     const step = added[added.length - 1 - n]!
@@ -1936,6 +2066,17 @@ async function runUndoAdded(root: string, record: StoredRecord, onProgress: OnPr
       left.push({ path: step.path, reason: MOVE_FAILED })
     }
     onProgress({ done: n + 1, total: added.length })
+  }
+  // Files written but not yet in the record: removed only if they are exactly what this change was writing.
+  const recorded = new Set(added.map((a) => a.path))
+  for (const file of record.planned ?? []) {
+    if (recorded.has(file.path)) continue
+    try {
+      const reason = await undoPlanned(root, file)
+      if (reason !== null) left.push({ path: file.path, reason })
+    } catch {
+      left.push({ path: file.path, reason: MOVE_FAILED })
+    }
   }
   if (left.length > 0) return { status: 'partial', files: added.length - left.length, left }
   try {
