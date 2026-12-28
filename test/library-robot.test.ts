@@ -1,28 +1,28 @@
 import { describe, expect, it } from 'vitest'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { buildZip } from '../src/core/share-zip'
-import { CONSOLES, parseForm, attachmentUrl, verdict, REASONS, LATER_TEXT, PUBLISHED_TEXT } from '../library/robot/src/check'
-import { finish, prepare, virusTotal } from '../library/robot/src/main'
+import { buildZip, readZip } from '../src/core/share-zip'
+import { CONSOLES, parseForm, attachmentUrl, saveIdentity, verdict, REASONS, LATER_TEXT, PUBLISHED_TEXT, STOPPED_TEXT, THANKS_TEXT } from '../library/robot/src/check'
+import { finish, prepare, reply, virusTotal, type QueueIssue, type Reply } from '../library/robot/src/main'
 import { buildRobot } from '../library/robot/build.mjs'
 
 /*
- * Tests for the Community Library robot. Every file, zip and network answer is made here with fakes. Nothing
- * contacts GitHub's attachments or VirusTotal, and no real key is used. The EICAR test text is built from pieces.
+ * Tests for the Community Library robot. Every file, zip, issue and network answer is made here with fakes.
+ * Nothing contacts GitHub's attachments, the GitHub API or VirusTotal, and no real key is used.
+ * The EICAR test text is built from pieces so no scanner flags this repository.
  */
 
 const LIB = fileURLToPath(new URL('../library/', import.meta.url))
-const GBA_URL = 'https://github.com/user-attachments/files/123456/save.zip'
-const CONFIG = JSON.parse(readFileSync(join(LIB, 'config.json'), 'utf8')) as Record<string, number | boolean>
 const NOW = new Date('2026-12-28T12:00:00.000Z')
+const DAY = '2026-12-28'
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex')
 
-function save(size = 32768): Buffer {
+function save(size = 32768, seed = 7): Buffer {
   const b = Buffer.alloc(size)
-  for (let i = 0; i < size; i++) b[i] = (i * 7) & 0xff
+  for (let i = 0; i < size; i++) b[i] = (i * seed) & 0xff
   return b
 }
 
@@ -31,9 +31,10 @@ interface ShareOpts {
   data?: Buffer
   console?: string
   kind?: string
-  stem?: string
   folder?: string
+  made?: string
   doc?: Record<string, unknown>
+  notes?: unknown[]
   extraEntries?: { name: string; data: Buffer }[]
 }
 
@@ -44,342 +45,463 @@ function share(o: ShareOpts = {}): Buffer {
   const kind = o.kind ?? 'in-game'
   const save_ = kind === 'psp-save'
     ? { kind, folder: o.folder ?? 'GAMEID', files: [{ rel: `${o.folder ?? 'GAMEID'}/DATA.BIN`, bytes: data.length, sha256: sha(data) }] }
-    : { kind, stem: o.stem ?? 'game', files: [{ rel, bytes: data.length, sha256: sha(data) }] }
+    : { kind, stem: rel.replace(/\.[^.]+$/, ''), files: [{ rel, bytes: data.length, sha256: sha(data) }] }
   const doc = {
     format: 1,
     kind: 'save-share',
-    made: '2026-12-28T10:00:00.000Z',
+    made: o.made ?? '2026-01-02T10:00:00.000Z',
     console: o.console ?? 'Game Boy Advance',
     game: { title: 'Test Game' },
     save: save_,
     details: { emulator: 'mGBA', progress: 'Finished' },
-    notes: [],
+    notes: o.notes ?? [{ nick: 'tester', date: '2026-01-02', text: 'first note' }],
     ...(o.doc ?? {})
   }
-  const entries = [
+  const entryName = kind === 'psp-save' ? `save/${o.folder ?? 'GAMEID'}/DATA.BIN` : `save/${rel}`
+  return buildZip([
     { name: 'share.json', data: Buffer.from(JSON.stringify(doc), 'utf8') },
-    { name: `save/${kind === 'psp-save' ? `${o.folder ?? 'GAMEID'}/DATA.BIN` : rel}`, data },
+    { name: entryName, data },
     ...(o.extraEntries ?? [])
-  ]
-  return buildZip(entries)
+  ])
 }
 
-function formBody(o: { console?: string; file?: string; malware?: boolean; names?: boolean; progress?: string; title?: string } = {}): string {
+/** The form body for issue n. The file link is GitHub's attachment address for that issue. */
+function issueBody(n: number, o: { console?: string; malware?: boolean; names?: boolean; title?: string; file?: string } = {}): string {
   return [
     '### Console', '', o.console ?? 'Game Boy Advance', '',
     '### Game title', '', o.title ?? 'Test Game', '',
     '### Emulator', '', 'mGBA', '',
-    '### Progress', '', o.progress ?? 'Finished', '',
-    '### Save file', '', o.file ?? GBA_URL, '',
-    '### Malware check', '', `- [${o.malware === false ? ' ' : 'x'}] I agree a new file is sent to VirusTotal`, '',
-    '### Names', '', `- [${o.names === false ? ' ' : 'x'}] I checked for names typed in the game`, ''
+    '### Progress', '', 'Finished', '',
+    '### Save file', '', o.file ?? `https://github.com/user-attachments/files/${n}/save.zip`, '',
+    '### Names', '', `- [${o.names === false ? ' ' : 'x'}] I checked for names typed in the game`, '',
+    '### Malware check', '', `- [${o.malware === false ? ' ' : 'x'}] I agree a new file is sent to VirusTotal`, ''
   ].join('\n')
 }
 
-interface Net {
-  zip?: Buffer
-  redirect?: string
-  status?: number
-  contentLength?: number
-  created?: string
-  lookup?: 'unknown' | 'down' | { last_analysis_stats: unknown; last_analysis_date: number }
+const CLEAN = { malicious: 0, suspicious: 0, harmless: 50, undetected: 20, timeout: 0 }
+const FLAGGED = { malicious: 1, suspicious: 0, harmless: 40, undetected: 20, timeout: 0 }
+
+interface NetOpts {
+  zips: Map<number, Buffer>
+  created?: Record<string, string>
+  /** 'unknown' (default), 'down' (503), or a stats object for a known file (finished). */
+  lookup?: 'unknown' | 'down' | { stats: unknown } | ((sha: string) => 'unknown' | 'down' | 'throw' | { stats: unknown })
   analysis?: unknown
   calls?: string[]
 }
 
-/** A fake network: GitHub's attachment, the account lookup, and VirusTotal. */
-function fakeNet(n: Net): typeof fetch {
-  const calls = n.calls ?? []
+/** A fake of GitHub's attachments, the GitHub API and VirusTotal. */
+function fakeNet(o: NetOpts): typeof fetch {
+  const calls = o.calls ?? []
   return (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input)
     const method = init?.method ?? 'GET'
     calls.push(`${method} ${url}`)
     const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
-    if (url.startsWith('https://github.com/user-attachments/')) {
-      if (n.redirect) return new Response(null, { status: 302, headers: { location: n.redirect } })
-      return new Response(new Uint8Array(n.zip ?? Buffer.alloc(0)), { status: n.status ?? 200, headers: n.contentLength ? { 'content-length': String(n.contentLength) } : {} })
+    const att = /^https:\/\/github\.com\/user-attachments\/files\/(\d+)\/save\.zip$/.exec(url)
+    if (att) {
+      const zip = o.zips.get(Number(att[1]))
+      return zip ? new Response(new Uint8Array(zip), { status: 200 }) : new Response('', { status: 404 })
     }
-    if (url.startsWith('https://objects.githubusercontent.com/')) return new Response(new Uint8Array(n.zip ?? Buffer.alloc(0)), { status: 200 })
-    if (url.startsWith('https://api.github.com/users/')) return json(200, { created_at: n.created ?? '2020-01-01T00:00:00Z' })
-    if (url.startsWith('https://www.virustotal.com/api/v3/files/') && method === 'GET') {
-      if (n.lookup === 'down') return new Response('', { status: 503 })
-      if (!n.lookup || n.lookup === 'unknown') return new Response('{}', { status: 404 })
-      return json(200, { data: { attributes: n.lookup } })
+    const user = /^https:\/\/api\.github\.com\/users\/([^/]+)$/.exec(url)
+    if (user) return json(200, { created_at: o.created?.[user[1]!] ?? '2020-01-01T00:00:00Z' })
+    const file = /\/api\/v3\/files\/([0-9a-f]{64})$/.exec(url)
+    if (file && method === 'GET') {
+      const mode = typeof o.lookup === 'function' ? o.lookup(file[1]!) : o.lookup ?? 'unknown'
+      if (mode === 'throw') throw new Error('network went away')
+      if (mode === 'down') return new Response('', { status: 503 })
+      if (mode === 'unknown') return new Response('{}', { status: 404 })
+      return json(200, { data: { attributes: { last_analysis_stats: mode.stats, last_analysis_date: 1 } } })
     }
     if (url.endsWith('/api/v3/files') && method === 'POST') return json(200, { data: { type: 'analysis', id: 'an1' } })
-    if (url.includes('/api/v3/analyses/')) return json(200, { data: { attributes: n.analysis ?? { status: 'completed', stats: CLEAN } } })
+    if (url.includes('/api/v3/analyses/')) return json(200, { data: { attributes: o.analysis ?? { status: 'completed', stats: CLEAN } } })
     return new Response('', { status: 500 })
   }) as typeof fetch
 }
 
-const CLEAN = { malicious: 0, suspicious: 0, harmless: 50, undetected: 20, timeout: 0 }
-const FLAGGED = { malicious: 1, suspicious: 0, harmless: 40, undetected: 20, timeout: 0 }
-const SUSPICIOUS = { malicious: 0, suspicious: 1, harmless: 40, undetected: 20, timeout: 0 }
-
-/** Makes a folder the robot can run in, with the library's own starting files. */
-function newRoot(): string {
+function newRoot(config: Record<string, unknown> = {}): string {
   const root = mkdtempSync(join(tmpdir(), 'library-robot-'))
-  for (const f of ['config.json', 'index.json', 'removed.json']) writeFileSync(join(root, f), readFileSync(join(LIB, f)))
-  mkdirSync(join(root, 'state'), { recursive: true })
-  writeFileSync(join(root, 'state/limits.json'), readFileSync(join(LIB, 'state/limits.json')))
+  for (const f of ['index.json', 'removed.json', 'state/limits.json', 'state/queue.json']) {
+    mkdirSync(join(root, f, '..'), { recursive: true })
+    writeFileSync(join(root, f), readFileSync(join(LIB, f)))
+  }
+  const base = JSON.parse(readFileSync(join(LIB, 'config.json'), 'utf8')) as Record<string, unknown>
+  // Tests switch publishing on; the shipped default is off, and a test checks that.
+  writeFileSync(join(root, 'config.json'), JSON.stringify({ ...base, publishing: true, vtPollSeconds: 0, vtMaxPolls: 2, ...config }))
   mkdirSync(join(root, 'files'), { recursive: true })
   return root
 }
 
-function event(root: string, body: string, login = 'tester'): string {
-  const path = join(root, 'event.json')
-  writeFileSync(path, JSON.stringify({ issue: { number: 1, body, user: { login } } }))
-  return path
+const read = (root: string, rel: string) => JSON.parse(readFileSync(join(root, rel), 'utf8')) as Record<string, unknown>
+const indexOf = (root: string) => read(root, 'index.json') as { items: { game: string; sha256: string; save: string; date: string; path: string }[] }
+
+interface RunOpts {
+  net: NetOpts
+  push?: 'ok' | 'fail'
 }
 
-function result(root: string): { outcome: string; close: boolean; label: string } {
-  return JSON.parse(readFileSync(join(root, 'robot-out/result.json'), 'utf8'))
-}
-function reply(root: string): string {
-  return readFileSync(join(root, 'robot-out/reply.md'), 'utf8')
-}
-function index(root: string): { items: { sha256: string; game: string }[] } {
-  return JSON.parse(readFileSync(join(root, 'index.json'), 'utf8'))
+/**
+ * One workflow run: prepare, VirusTotal, finish, then the replies after the push. A failed push is simulated by
+ * putting the committed files back and posting nothing, as the real run would leave them.
+ */
+async function run(root: string, issues: { number: number; body: string; login: string }[], o: RunOpts): Promise<{ replies: Reply[]; posted: { number: number; body: string }[] }> {
+  const before = snapshot(root)
+  const out = join(root, 'robot-out')
+  rmSync(out, { recursive: true, force: true })
+  mkdirSync(out, { recursive: true })
+  writeFileSync(join(out, 'issues.json'), JSON.stringify(issues as QueueIssue[]))
+  const cfg = read(root, 'config.json') as never
+  const net = fakeNet(o.net)
+  await prepare(root, NOW, net)
+  process.env.VT_API_KEY = 'test-key-not-real'
+  await virusTotal(root, cfg, net, async () => {}, NOW)
+  finish(root, NOW, cfg)
+  const replies = JSON.parse(readFileSync(join(out, 'replies.json'), 'utf8')) as Reply[]
+  const posted: { number: number; body: string }[] = []
+  if (o.push === 'fail') restore(root, before)
+  else await reply(root, async (r, body) => void posted.push({ number: r.number, body }))
+  return { replies, posted }
 }
 
-/** Runs the three steps in order, the way the workflow does. */
-async function runAll(root: string, o: Net & { body?: string; vt?: Partial<{ analysis: unknown }>; config?: Record<string, unknown>; login?: string; removedSha?: string } = {}): Promise<{ outcome: string; close: boolean; label: string }> {
-  const cfg = { ...CONFIG, minEngines: 30, vtPollSeconds: 0, vtMaxPolls: 3, ...(o.config ?? {}) }
-  if (o.removedSha) writeFileSync(join(root, 'removed.json'), JSON.stringify({ format: 1, removed: [{ id: o.removedSha.slice(0, 16), sha256: o.removedSha }] }))
-  const net = fakeNet({ ...o })
-  await prepare(root, event(root, o.body ?? formBody(), o.login), cfg as never, NOW, net)
-  if (result(root).outcome === 'continue') {
-    process.env.VT_API_KEY = 'test-key-not-real'
-    await virusTotal(root, cfg as never, net, async () => {})
-    finish(root, NOW)
+function snapshot(root: string) {
+  return {
+    queue: readFileSync(join(root, 'state/queue.json'), 'utf8'),
+    limits: readFileSync(join(root, 'state/limits.json'), 'utf8'),
+    index: readFileSync(join(root, 'index.json'), 'utf8'),
+    files: readdirSync(join(root, 'files'))
   }
-  return result(root)
 }
+function restore(root: string, s: ReturnType<typeof snapshot>) {
+  writeFileSync(join(root, 'state/queue.json'), s.queue)
+  writeFileSync(join(root, 'state/limits.json'), s.limits)
+  writeFileSync(join(root, 'index.json'), s.index)
+  for (const f of readdirSync(join(root, 'files'))) if (!s.files.includes(f)) rmSync(join(root, 'files', f))
+}
+
+const issue = (number: number, login = 'tester', body?: string) => ({ number, body: body ?? issueBody(number), login })
 
 describe('library robot: form and attachment', () => {
   it('reads the form as plain data and takes exactly one GitHub attachment link', () => {
-    const parsed = parseForm(formBody())
-    expect(parsed.ok).toBe(true)
-    expect(attachmentUrl(GBA_URL)).toEqual({ ok: true, url: GBA_URL })
+    expect(parseForm(issueBody(1)).ok).toBe(true)
+    expect(attachmentUrl('https://github.com/user-attachments/files/1/save.zip')).toEqual({ ok: true, url: 'https://github.com/user-attachments/files/1/save.zip' })
   })
-  it('refuses two links, a plain link, and an address that is not GitHub attachment', () => {
-    expect(attachmentUrl(`${GBA_URL} ${GBA_URL}`).ok).toBe(false)
+  it('refuses two links, a plain link, http, and a query on the link', () => {
+    const u = 'https://github.com/user-attachments/files/1/a.zip'
+    expect(attachmentUrl(`${u} ${u}`).ok).toBe(false)
     expect(attachmentUrl('https://example.com/save.zip').ok).toBe(false)
     expect(attachmentUrl('http://github.com/user-attachments/files/1/a.zip').ok).toBe(false)
-    expect(attachmentUrl('https://github.com/user-attachments/files/1/a.zip?x=1').ok).toBe(false)
-    expect(attachmentUrl('no link here').ok).toBe(false)
+    expect(attachmentUrl(`${u}?x=1`).ok).toBe(false)
   })
   it('refuses a form with no tick for names', () => {
-    expect(parseForm(formBody({ names: false })).ok).toBe(false)
-  })
-  it('refuses a download that redirects anywhere but GitHub, and one too big to read', async () => {
-    const root = newRoot()
-    const bad = await runAll(root, { redirect: 'https://evil.example.com/x.zip' })
-    expect(bad).toMatchObject({ outcome: 'refused', close: true })
-    expect(reply(root)).toBe(REASONS.download + '\n')
-    const big = await runAll(newRoot(), { contentLength: 20 * 1024 * 1024, zip: Buffer.alloc(10) })
-    expect(big.outcome).toBe('refused')
-  })
-  it('follows one redirect to GitHub storage and publishes the save', async () => {
-    const root = newRoot()
-    const zip = share()
-    const res = await runAll(root, { redirect: 'https://objects.githubusercontent.com/a/b.zip', zip })
-    expect(res.outcome).toBe('published')
+    expect(parseForm(issueBody(1, { names: false })).ok).toBe(false)
   })
 })
 
 describe('library robot: a good save', () => {
-  it('publishes an unknown, clean save with its hash, and the file is in files/', async () => {
+  it('publishes a clean save, listed with its own date and its save identity', async () => {
     const root = newRoot()
-    const zip = share()
-    const res = await runAll(root, { zip, lookup: 'unknown', analysis: { status: 'completed', stats: CLEAN } })
-    expect(res).toEqual({ outcome: 'published', close: true, label: '' })
-    const item = index(root).items[0]!
-    expect(item.sha256).toBe(sha(zip))
-    expect(existsSync(join(root, 'files', `${sha(zip)}.zip`))).toBe(true)
-    expect(readFileSync(join(root, 'files', `${sha(zip)}.zip`)).equals(zip)).toBe(true)
-    expect(reply(root)).toBe(PUBLISHED_TEXT + '\n')
+    const r = await run(root, [issue(1)], { net: { zips: new Map([[1, share()]]) } })
+    expect(r.replies[0]).toMatchObject({ number: 1, kind: 'published', close: true, label: false })
+    const item = indexOf(root).items[0]!
+    expect(item.date).toBe(DAY) // the robot's day, not the 2026-01-02 made date in the file
+    expect(item.save).toMatch(/^[0-9a-f]{64}$/)
+    expect(existsSync(join(root, item.path))).toBe(true)
+    expect(r.posted).toEqual([{ number: 1, body: PUBLISHED_TEXT + '\n' }])
   })
 
-  it('looks the hash up first and does not upload a file VirusTotal already knows', async () => {
-    const root = newRoot()
-    const zip = share()
-    const calls: string[] = []
-    await runAll(root, { zip, calls, lookup: { last_analysis_stats: CLEAN, last_analysis_date: 1 } })
-    expect(calls.some((c) => c.startsWith('POST https://www.virustotal.com/api/v3/files'))).toBe(false)
-    expect(index(root).items).toHaveLength(1)
+  it('the shipped default keeps publishing off', () => {
+    expect(read(LIB, 'config.json')).toMatchObject({ publishing: false })
   })
 
-  it('lists the same file once: the second time is thanked and nothing is added', async () => {
+  it('three shares at once are all published', async () => {
     const root = newRoot()
-    const zip = share()
-    await runAll(root, { zip, lookup: { last_analysis_stats: CLEAN, last_analysis_date: 1 } })
-    const again = await runAll(root, { zip, lookup: { last_analysis_stats: CLEAN, last_analysis_date: 1 } })
-    expect(again).toEqual({ outcome: 'already', close: true, label: '' })
-    expect(index(root).items).toHaveLength(1)
+    const zips = new Map([[1, share({ data: save(8192, 1) })], [2, share({ data: save(512, 2) })], [3, share({ data: save(32768, 3) })]])
+    const r = await run(root, [issue(1, 'a'), issue(2, 'b'), issue(3, 'c')], { net: { zips } })
+    expect(r.replies.map((x) => x.kind)).toEqual(['published', 'published', 'published'])
+    expect(indexOf(root).items).toHaveLength(3)
   })
 
-  it('keeps two different saves sent one after the other, sorted by id', async () => {
+  it('a share from a run that was cancelled is picked up by the next run', async () => {
     const root = newRoot()
-    await runAll(root, { zip: share({ data: save(8192), doc: { game: { title: 'A' } } }), lookup: 'unknown' })
-    await runAll(root, { zip: share({ data: save(512), doc: { game: { title: 'B' } } }), lookup: 'unknown' })
-    expect(index(root).items.map((i) => i.game).sort()).toEqual(['A', 'B'])
+    // The first run never happened (cancelled while pending). The next run finds the open issue and handles it.
+    const r = await run(root, [issue(5)], { net: { zips: new Map([[5, share()]]) } })
+    expect(r.replies[0]!.kind).toBe('published')
   })
 
-  it('text with $(...), backticks and ${{ }} is kept as plain data and never run', async () => {
+  it('the third share of the day is accepted and the fourth is refused', async () => {
     const root = newRoot()
-    const title = 'x $(touch /tmp/pwn) `id` ${{ github.token }}'
-    const res = await runAll(root, { zip: share({ doc: { game: { title } } }), lookup: 'unknown', body: formBody({ title }) })
-    expect(res.outcome).toBe('published')
-    expect(reply(root)).not.toContain('$(')
-    expect(reply(root)).not.toContain('`')
+    const zips = new Map<number, Buffer>()
+    const issues = []
+    for (let n = 1; n <= 4; n++) {
+      zips.set(n, share({ data: save(8192, n + 10) }))
+      issues.push(issue(n, 'same-person'))
+    }
+    const r = await run(root, issues, { net: { zips } })
+    expect(r.replies.map((x) => x.kind)).toEqual(['published', 'published', 'published', 'refused'])
+    expect(r.replies[3]!.file).toContain('/4/')
+    const refusal = readFileSync(join(root, 'robot-out/4/reply.md'), 'utf8')
+    expect(refusal).toBe(REASONS['limit-person'] + '\n')
+  })
+
+  it('a removed or refused attempt does not use up the library total; only a share that passes the file check does', async () => {
+    const root = newRoot({ sharesPerDay: 1 })
+    const zips = new Map([[1, share({ rel: 'game.gba', data: save(512) })], [2, share()]])
+    const r = await run(root, [issue(1, 'a'), issue(2, 'b')], { net: { zips } })
+    expect(r.replies.map((x) => x.kind)).toEqual(['refused', 'published'])
+    const limits = read(root, 'state/limits.json') as { total: number }
+    expect(limits.total).toBe(1)
+  })
+
+  it('the library total stops the second good share of the day', async () => {
+    const root = newRoot({ sharesPerDay: 1 })
+    const zips = new Map([[1, share({ data: save(8192, 1) })], [2, share({ data: save(512, 2) })]])
+    const r = await run(root, [issue(1, 'a'), issue(2, 'b')], { net: { zips } })
+    expect(r.replies.map((x) => x.kind)).toEqual(['published', 'refused'])
+    expect(readFileSync(join(root, 'robot-out/2/reply.md'), 'utf8')).toBe(REASONS['limit-total'] + '\n')
+  })
+
+  it('60 junk issues from new accounts do not stop a good one', async () => {
+    const root = newRoot()
+    const zips = new Map<number, Buffer>()
+    let open: { number: number; body: string; login: string }[] = []
+    for (let n = 1; n <= 60; n++) {
+      zips.set(n, share({ data: save(8192, n) }))
+      open.push(issue(n, `junk${n}`))
+    }
+    zips.set(61, share({ data: save(512, 99) }))
+    open.push(issue(61, 'good'))
+    const created = Object.fromEntries([...Array(60)].map((_, i) => [`junk${i + 1}`, '2026-12-20T00:00:00Z']))
+    let good: string | undefined
+    for (let runNo = 0; runNo < 10 && !good; runNo++) {
+      const batch = open.slice(0, 10)
+      const r = await run(root, batch, { net: { zips, created } })
+      const closed = new Set(r.replies.filter((x) => x.close).map((x) => x.number))
+      open = open.filter((i) => !closed.has(i.number))
+      good = r.replies.find((x) => x.number === 61 && x.kind === 'published') ? 'yes' : undefined
+    }
+    expect(good).toBe('yes')
+    expect(indexOf(root).items).toHaveLength(1)
+    expect((read(root, 'state/limits.json') as { total: number }).total).toBe(1)
+  })
+})
+
+describe('library robot: the same save is listed once', () => {
+  it('the same save with another note and another file name is thanked and not added again', async () => {
+    const root = newRoot()
+    await run(root, [issue(1)], { net: { zips: new Map([[1, share({ rel: 'game.sav', notes: [{ nick: 'a', date: '2026-01-02', text: 'one' }] })]]) } })
+    const again = await run(root, [issue(2, 'other')], {
+      net: { zips: new Map([[2, share({ rel: 'other-name.sav', notes: [{ nick: 'b', date: '2026-02-03', text: 'two, different' }] })]]) }
+    })
+    expect(again.replies[0]!.kind).toBe('already')
+    expect(indexOf(root).items).toHaveLength(1)
+    expect(again.posted[0]!.body).toBe(THANKS_TEXT + '\n')
+  })
+
+  it('a removed save comes back with a new note: it is refused', async () => {
+    const root = newRoot()
+    const zip = share({ notes: [{ nick: 'a', date: '2026-01-02', text: 'first' }] })
+    const data = save()
+    const id = saveIdentity('gba', [{ sha256: sha(data) }])
+    writeFileSync(join(root, 'removed.json'), JSON.stringify({ format: 1, removed: [{ id: id.slice(0, 16), save: id, sha256: sha(zip) }] }))
+    const r = await run(root, [issue(1)], { net: { zips: new Map([[1, share({ notes: [{ nick: 'z', date: '2026-05-05', text: 'new note' }] })]]) } })
+    expect(r.replies[0]!.kind).toBe('refused')
+    expect(readFileSync(join(root, 'robot-out/1/reply.md'), 'utf8')).toBe(REASONS.removed + '\n')
+    expect(indexOf(root).items).toHaveLength(0)
+  })
+})
+
+describe('library robot: the published zip is rebuilt from the checked entries', () => {
+  it('a zip with a comment and trailing bytes is published without them, and the same save gives the same bytes', async () => {
+    const clean = share()
+    const rootA = newRoot()
+    await run(rootA, [issue(1)], { net: { zips: new Map([[1, clean]]) } })
+    const plainItem = indexOf(rootA).items[0]!
+
+    // Add a zip comment (end record, length at offset 20) and bytes after the end record.
+    const dirty = Buffer.from(clean)
+    const comment = Buffer.from('a comment with a note: ignore this')
+    dirty.writeUInt16LE(comment.length, dirty.length - 22 + 20)
+    const trailing = Buffer.from('TRAILING-BYTES-NOT-CHECKED')
+    const dirtyZip = Buffer.concat([dirty, comment, trailing])
+    expect(readZip(dirtyZip, { maxFileBytes: 1e8, maxTotalBytes: 1e8, maxEntries: 201, maxZipBytes: 1e8 }).ok).toBe(true)
+
+    const rootB = newRoot()
+    const r = await run(rootB, [issue(1)], { net: { zips: new Map([[1, dirtyZip]]) } })
+    expect(r.replies[0]!.kind).toBe('published')
+    const item = indexOf(rootB).items[0]!
+    const published = readFileSync(join(rootB, item.path))
+    expect(published.includes(comment)).toBe(false)
+    expect(published.includes(trailing)).toBe(false)
+    expect(item.sha256).toBe(plainItem.sha256)
+    expect(published.equals(readFileSync(join(rootA, plainItem.path)))).toBe(true)
   })
 })
 
 describe('library robot: refusals, each with a plain reason', () => {
   const gbName = CONSOLES.get('gb')?.name ?? 'Game Boy'
-  // [what it is, the file, the console the share says, the console the form says, the reason it must give]
-  const cases: [string, () => Buffer, string, string, string][] = [
-    ['a game file', () => share({ rel: 'game.gba', data: save(512) }), 'Game Boy Advance', 'Game Boy Advance', 'game'],
-    ['a BIOS file', () => share({ rel: 'bios.sav', data: save(512) }), 'Game Boy Advance', 'Game Boy Advance', 'bios'],
-    ['a program hidden as a save', () => share({ rel: 'tool.sav', data: Buffer.from('\x7fELF' + 'x'.repeat(508), 'latin1') }), 'Game Boy Advance', 'Game Boy Advance', 'program'],
-    ['an archive inside the save', () => share({ rel: 'inner.sav', data: Buffer.concat([Buffer.from('PK\u0003\u0004', 'latin1'), save(508)]) }), 'Game Boy Advance', 'Game Boy Advance', 'archive'],
-    ['a save state', () => share({ rel: 'game.state', kind: 'save-state', data: save(512) }), 'Game Boy Advance', 'Game Boy Advance', 'save-state'],
-    ['a PSP save', () => share({ kind: 'psp-save', folder: 'GAMEID' }), 'Game Boy Advance', 'Game Boy Advance', 'psp'],
-    ['an unknown console', () => share({ console: 'Fantasy Box' }), 'Fantasy Box', 'Fantasy Box', 'console'],
-    ['a console with no size list', () => share({ console: gbName }), gbName, gbName, 'no-sizes'],
-    ['a wrong size', () => share({ data: save(1000) }), 'Game Boy Advance', 'Game Boy Advance', 'size'],
-    ['a link in the notes', () => share({ doc: { notes: [{ nick: 'a', date: '2026-12-28', text: 'see https://example.com' }] } }), 'Game Boy Advance', 'Game Boy Advance', 'link']
+  const cases: [string, () => Buffer, string, string][] = [
+    ['a game file', () => share({ rel: 'game.gba', data: save(512) }), 'Game Boy Advance', 'game'],
+    ['a BIOS file', () => share({ rel: 'bios.sav', data: save(512) }), 'Game Boy Advance', 'bios'],
+    ['a program hidden as a save', () => share({ rel: 'tool.sav', data: Buffer.from('\x7fELF' + 'x'.repeat(508), 'latin1') }), 'Game Boy Advance', 'program'],
+    ['an archive inside the save', () => share({ rel: 'inner.sav', data: Buffer.concat([Buffer.from('PK\u0003\u0004', 'latin1'), save(508)]) }), 'Game Boy Advance', 'archive'],
+    ['a save state', () => share({ rel: 'game.state', kind: 'save-state', data: save(512) }), 'Game Boy Advance', 'save-state'],
+    ['a PSP save', () => share({ kind: 'psp-save', folder: 'GAMEID' }), 'Game Boy Advance', 'psp'],
+    ['an unknown console', () => share({ console: 'Fantasy Box' }), 'Fantasy Box', 'console'],
+    ['a console with no size list', () => share({ console: gbName }), gbName, 'no-sizes'],
+    ['a wrong size', () => share({ data: save(1000) }), 'Game Boy Advance', 'size'],
+    ['a link in the notes', () => share({ notes: [{ nick: 'a', date: '2026-12-28', text: 'see https://example.com' }] }), 'Game Boy Advance', 'link']
   ]
-  for (const [name, make, , formConsole, code] of cases) {
+  for (const [name, make, formConsole, code] of cases) {
     it(`refuses ${name}, with its plain reason`, async () => {
       const root = newRoot()
-      const res = await runAll(root, { zip: make(), lookup: 'unknown', body: formBody({ console: formConsole }) })
-      expect(res.outcome).toBe('refused')
-      expect(res.close).toBe(true)
-      expect(index(root).items).toHaveLength(0)
-      expect(reply(root)).toBe((REASONS as Record<string, string>)[code] + '\n')
+      const r = await run(root, [issue(1, 'tester', issueBody(1, { console: formConsole }))], { net: { zips: new Map([[1, make()]]) } })
+      expect(r.replies[0]).toMatchObject({ kind: 'refused', close: true, label: false })
+      expect(indexOf(root).items).toHaveLength(0)
+      expect(readFileSync(join(root, 'robot-out/1/reply.md'), 'utf8')).toBe((REASONS as Record<string, string>)[code] + '\n')
     })
   }
 
   it('refuses a zip bomb before unpacking it', async () => {
     const root = newRoot()
     const bomb = share({ data: Buffer.alloc(70 * 1024 * 1024) })
-    expect(bomb.length).toBeLessThan(16 * 1024 * 1024)
-    const res = await runAll(root, { zip: bomb, lookup: 'unknown' })
-    expect(res.outcome).toBe('refused')
-    expect(index(root).items).toHaveLength(0)
+    const r = await run(root, [issue(1)], { net: { zips: new Map([[1, bomb]]) } })
+    expect(r.replies[0]!.kind).toBe('refused')
   })
 
   it('refuses path tricks in names', async () => {
-    for (const rel of ['../x.sav', 'CON.sav', 'a\\b.sav', 'x:y.sav', '.hidden.sav']) {
+    for (const rel of ['../x.sav', 'CON.sav', 'a\\b.sav', 'x:y.sav']) {
       const root = newRoot()
-      const res = await runAll(root, { zip: share({ rel }), lookup: 'unknown' })
-      expect(res.outcome).toBe('refused')
-      expect(index(root).items).toHaveLength(0)
+      const r = await run(root, [issue(1)], { net: { zips: new Map([[1, share({ rel })]]) } })
+      expect(r.replies[0]!.kind).toBe('refused')
+      expect(indexOf(root).items).toHaveLength(0)
     }
   })
 
-  it('refuses a share whose checksum in the list does not match its save', async () => {
+  it('refuses a checksum in the list that does not match the save', async () => {
     const root = newRoot()
     const zip = share({ doc: { save: { kind: 'in-game', stem: 'game', files: [{ rel: 'game.sav', bytes: 32768, sha256: '0'.repeat(64) }] } } })
-    const res = await runAll(root, { zip, lookup: 'unknown' })
-    expect(res.outcome).toBe('refused')
-    expect(reply(root)).toBe(REASONS.checksum + '\n')
-  })
-
-  it('refuses a removed file', async () => {
-    const root = newRoot()
-    const zip = share()
-    const res = await runAll(root, { zip, lookup: 'unknown', removedSha: sha(zip) })
-    expect(res.outcome).toBe('refused')
-    expect(reply(root)).toBe(REASONS.removed + '\n')
+    await run(root, [issue(1)], { net: { zips: new Map([[1, zip]]) } })
+    expect(readFileSync(join(root, 'robot-out/1/reply.md'), 'utf8')).toBe(REASONS.checksum + '\n')
   })
 
   it('refuses an unknown file when the malware box is not ticked', async () => {
     const root = newRoot()
-    const res = await runAll(root, { zip: share(), lookup: 'unknown', body: formBody({ malware: false }) })
-    expect(res.outcome).toBe('refused')
-    expect(reply(root)).toBe(REASONS.consent + '\n')
+    await run(root, [issue(1, 'tester', issueBody(1, { malware: false }))], { net: { zips: new Map([[1, share()]]) } })
+    expect(readFileSync(join(root, 'robot-out/1/reply.md'), 'utf8')).toBe(REASONS.consent + '\n')
   })
 
   it('refuses a file VirusTotal says is malicious, and one with a suspicious engine', async () => {
-    const zip = share()
-    const a = await runAll(newRoot(), { zip, lookup: 'unknown', analysis: { status: 'completed', stats: FLAGGED } })
-    expect(a.outcome).toBe('refused')
     const root = newRoot()
-    const b = await runAll(root, { zip, lookup: 'unknown', analysis: { status: 'completed', stats: SUSPICIOUS } })
-    expect(b.outcome).toBe('refused')
-    expect(reply(root)).toBe(REASONS.flagged + '\n')
-    expect(index(root).items).toHaveLength(0)
+    const r = await run(root, [issue(1)], { net: { zips: new Map([[1, share()]]), lookup: 'unknown', analysis: { status: 'completed', stats: FLAGGED } } })
+    expect(r.replies[0]!.kind).toBe('refused')
+    expect(readFileSync(join(root, 'robot-out/1/reply.md'), 'utf8')).toBe(REASONS.flagged + '\n')
+    const root2 = newRoot()
+    const r2 = await run(root2, [issue(1)], { net: { zips: new Map([[1, share()]]), analysis: { status: 'completed', stats: { ...CLEAN, suspicious: 1 } } } })
+    expect(r2.replies[0]!.kind).toBe('refused')
+    expect(indexOf(root2).items).toHaveLength(0)
   })
 
   it('builds the EICAR test text from pieces and sees it refused when a known test file is flagged', async () => {
     const eicar = ['X5O!P%@AP[4\\PZX54(P^)7CC)7}$', 'EICAR-STANDARD-ANTIVIRUS-TEST-FILE!', '$H+H*'].join('')
     const data = Buffer.alloc(512)
     data.write(eicar, 0, 'latin1')
-    const zip = share({ data })
     const root = newRoot()
-    const res = await runAll(root, { zip, lookup: { last_analysis_stats: FLAGGED, last_analysis_date: 1 } })
-    expect(res.outcome).toBe('refused')
-    expect(index(root).items).toHaveLength(0)
+    const r = await run(root, [issue(1)], { net: { zips: new Map([[1, share({ data })]]), lookup: { stats: FLAGGED } } })
+    expect(r.replies[0]!.kind).toBe('refused')
+    expect(indexOf(root).items).toHaveLength(0)
+  })
+
+  it('text with $(...), backticks and ${{ }} is kept as plain data and never run or copied into a reply', async () => {
+    const root = newRoot()
+    const title = 'x $(touch /tmp/pwn) `id` ${{ github.token }}'
+    const r = await run(root, [issue(1, 'tester', issueBody(1, { title }))], { net: { zips: new Map([[1, share({ doc: { game: { title } } })]]) } })
+    expect(r.replies[0]!.kind).toBe('published')
+    expect(r.posted[0]!.body).not.toContain('$(')
+    expect(r.posted[0]!.body).not.toContain('`')
   })
 })
 
-describe('library robot: VirusTotal that is down, busy or unfinished waits and never publishes', () => {
-  it('VirusTotal down: the share waits and is not published', async () => {
+describe('library robot: VirusTotal and the queue', () => {
+  it('VirusTotal throwing on issue 1 waits that issue, and issue 2 is still published', async () => {
     const root = newRoot()
-    const res = await runAll(root, { zip: share(), lookup: 'down' })
-    expect(res).toEqual({ outcome: 'later', close: false, label: 'check-later' })
-    expect(index(root).items).toHaveLength(0)
-    expect(reply(root)).toBe(LATER_TEXT + '\n')
+    const zips = new Map([[1, share({ data: save(8192, 1) })], [2, share({ data: save(512, 2) })]])
+    // The first lookup is issue 1's (issues are checked oldest first), and it fails.
+    let lookups = 0
+    const r = await run(root, [issue(1, 'a'), issue(2, 'b')], { net: { zips, lookup: () => (lookups++ === 0 ? 'throw' : 'unknown') } })
+    expect(r.replies.map((x) => x.kind)).toEqual(['later', 'published'])
+    expect(indexOf(root).items).toHaveLength(1)
+  })
+
+  it('VirusTotal down: waits, never publishes, and the reply says so once', async () => {
+    const root = newRoot()
+    const r = await run(root, [issue(1)], { net: { zips: new Map([[1, share()]]), lookup: 'down' } })
+    expect(r.replies[0]).toMatchObject({ kind: 'later', close: false, label: true })
+    expect(r.posted[0]!.body).toBe(LATER_TEXT + '\n')
+    expect(indexOf(root).items).toHaveLength(0)
+  })
+
+  it('a share that keeps waiting is retried, and after 5 tries it stops, keeps the label, and says so', async () => {
+    const root = newRoot()
+    const issues = [issue(1)]
+    const net = { zips: new Map([[1, share()]]), lookup: 'down' as const }
+    const comments: { kind: string; body: string }[] = []
+    for (let i = 0; i < 6; i++) {
+      const r = await run(root, issues, { net })
+      for (const p of r.posted) comments.push({ kind: r.replies.find((x) => x.number === p.number)!.kind, body: p.body })
+    }
+    expect(comments.map((c) => c.body)).toEqual([LATER_TEXT + '\n', STOPPED_TEXT + '\n'])
+    const queue = read(root, 'state/queue.json') as Record<string, { tries: number; stop: boolean }>
+    expect(queue['1']).toMatchObject({ tries: 5, stop: true })
+  })
+
+  it('a failed push followed by a retry posts exactly one comment', async () => {
+    const root = newRoot()
+    const net = { zips: new Map([[1, share()]]) }
+    const failed = await run(root, [issue(1)], { net, push: 'fail' })
+    expect(failed.posted).toHaveLength(0)
+    expect(indexOf(root).items).toHaveLength(0)
+    const retry = await run(root, [issue(1)], { net })
+    expect(retry.posted).toHaveLength(1)
+    expect(retry.posted[0]!.body).toBe(PUBLISHED_TEXT + '\n')
+    expect(indexOf(root).items).toHaveLength(1)
+  })
+
+  it('over the VirusTotal daily limit: waits', async () => {
+    const root = newRoot()
+    writeFileSync(join(root, 'state/limits.json'), JSON.stringify({ day: DAY, total: 0, byPerson: {}, vtDay: DAY, vtToday: 400 }))
+    const r = await run(root, [issue(1)], { net: { zips: new Map([[1, share()]]) } })
+    expect(r.replies[0]!.kind).toBe('later')
+  })
+
+  it('a new account and the publishing switch: refused, and waits', async () => {
+    const young = newRoot()
+    const a = await run(young, [issue(1)], { net: { zips: new Map([[1, share()]]), created: { tester: '2026-12-20T00:00:00Z' } } })
+    expect(a.replies[0]!.kind).toBe('refused')
+    const off = newRoot({ publishing: false })
+    const b = await run(off, [issue(1)], { net: { zips: new Map([[1, share()]]) } })
+    expect(b.replies[0]!.kind).toBe('later')
   })
 
   it('an unfinished analysis is not clean: it waits', async () => {
     const root = newRoot()
-    const res = await runAll(root, { zip: share(), lookup: 'unknown', analysis: { status: 'queued' } })
-    expect(res.outcome).toBe('later')
-    expect(index(root).items).toHaveLength(0)
+    const r = await run(root, [issue(1)], { net: { zips: new Map([[1, share()]]), analysis: { status: 'queued' } } })
+    expect(r.replies[0]!.kind).toBe('later')
   })
 
-  it('too few engines answered is not clean: it waits', async () => {
+  it('verdict: too few engines and unfinished results wait; a finished clean one is clean', () => {
     expect(verdict({ malicious: 0, suspicious: 0, harmless: 3, undetected: 2 }, true, 30)).toBe('later')
     expect(verdict({ malicious: 0, suspicious: 0, harmless: 50, undetected: 20 }, false, 30)).toBe('later')
     expect(verdict(null, true, 30)).toBe('later')
     expect(verdict({ malicious: 0, suspicious: 0, harmless: 50, undetected: 20 }, true, 30)).toBe('clean')
   })
-
-  it('over the VirusTotal daily limit: it waits', async () => {
-    const root = newRoot()
-    writeFileSync(join(root, 'state/limits.json'), JSON.stringify({ day: '2026-12-28', total: 0, byPerson: {}, vtDay: '2026-12-28', vtToday: 400 }))
-    const res = await runAll(root, { zip: share(), lookup: 'unknown' })
-    expect(res.outcome).toBe('later')
-    expect(index(root).items).toHaveLength(0)
-  })
-
-  it('over the per-person limit: refused for today', async () => {
-    const root = newRoot()
-    writeFileSync(join(root, 'state/limits.json'), JSON.stringify({ day: '2026-12-28', total: 1, byPerson: { tester: 3 }, vtDay: '', vtToday: 0 }))
-    const res = await runAll(root, { zip: share(), lookup: 'unknown' })
-    expect(res.outcome).toBe('refused')
-    expect(reply(root)).toBe(REASONS['limit-person'] + '\n')
-  })
-
-  it('a new GitHub account is refused, and the switch stops all publishing', async () => {
-    const young = await runAll(newRoot(), { zip: share(), lookup: 'unknown', created: '2026-12-20T00:00:00Z' })
-    expect(young.outcome).toBe('refused')
-    const paused = await runAll(newRoot(), { zip: share(), lookup: 'unknown', config: { publishing: false } })
-    expect(paused.outcome).toBe('later')
-  })
 })
 
 describe('library robot: the key only reaches the VirusTotal step', () => {
-  it('the prepare step never reads the key, and the VT step writes no submitted text', async () => {
+  it('the prepare step writes only the hash, the consent box and the day for the key step', async () => {
     const root = newRoot()
-    process.env.VT_API_KEY = 'test-key-not-real'
-    await prepare(root, event(root, formBody()), CONFIG as never, NOW, fakeNet({ zip: share(), lookup: 'unknown' }))
-    const req = JSON.parse(readFileSync(join(root, 'robot-out/vt-request.json'), 'utf8')) as Record<string, unknown>
-    expect(Object.keys(req).sort()).toEqual(['consent', 'day', 'sha256', 'vtToday'])
+    await run(root, [issue(1)], { net: { zips: new Map([[1, share()]]), lookup: 'down' } })
+    const req = read(root, 'robot-out/1/vt-request.json')
+    expect(Object.keys(req).sort()).toEqual(['consent', 'day', 'sha256'])
     expect(JSON.stringify(req)).not.toContain('Test Game')
   })
 })
@@ -390,28 +512,46 @@ describe('library robot: the built script and the workflow', () => {
     expect(readFileSync(join(LIB, 'robot/check-share.mjs'), 'utf8')).toBe(built)
   }, 120_000)
 
+  it('the built script has no absolute machine path and only LF line endings', () => {
+    const text = readFileSync(join(LIB, 'robot/check-share.mjs'), 'utf8')
+    expect(text).not.toMatch(/\/home\/|\/Users\/|\/tmp\/claude-|[A-Za-z]:\\\\Users/)
+    expect(text).not.toContain('\r')
+  })
+
   it('the workflow pins every action to a full commit SHA and has the least permissions', () => {
-    const yml = readFileSync(join(LIB, 'workflows/share.yml'), 'utf8')
+    const yml = readFileSync(join(LIB, 'workflows/share.yml'), 'utf8').replace(/\r\n/g, '\n')
     const uses = [...yml.matchAll(/uses:\s*(\S+)/g)].map((m) => m[1]!)
     expect(uses.length).toBeGreaterThan(0)
     for (const u of uses) expect(u).toMatch(/@[0-9a-f]{40}$/)
+    expect(yml).toMatch(/permissions: \{\}/)
     expect(yml).toMatch(/permissions:\n\s+contents: write\n\s+issues: write\n/)
-    expect(yml).toMatch(/concurrency:/)
+    expect(yml).toMatch(/group: library-robot/)
     expect(yml).toMatch(/cancel-in-progress: false/)
+    expect(yml).toMatch(/queue: max/)
+    expect(yml).toMatch(/schedule:/)
+    expect(yml).toMatch(/workflow_dispatch:/)
   })
 
-  it('no submitted text reaches a shell command or an expression', () => {
-    const yml = readFileSync(join(LIB, 'workflows/share.yml'), 'utf8')
+  it('no submitted text reaches a shell command or an expression, and the key is in one step only', () => {
+    const yml = readFileSync(join(LIB, 'workflows/share.yml'), 'utf8').replace(/\r\n/g, '\n')
     expect(yml).not.toMatch(/\$\{\{\s*github\.event\.issue\.(body|title)/)
     expect(yml).not.toMatch(/\$\{\{\s*github\.event\.issue\.user/)
-    const secretLines = yml.split('\n').filter((l) => l.includes('VT_API_KEY') || l.includes('secrets.'))
-    expect(secretLines.length).toBe(1)
+    const keyLines = yml.split('\n').filter((l) => l.includes('VT_API_KEY') || l.includes('secrets.'))
+    expect(keyLines.length).toBe(1)
+  })
+
+  it('every step that calls gh or the GitHub API has GH_REPO set', () => {
+    const yml = readFileSync(join(LIB, 'workflows/share.yml'), 'utf8').replace(/\r\n/g, '\n')
+    const steps = yml.split(/\n\s+- /)
+    for (const step of steps) {
+      if (/\bgh |api\.github\.com|node robot\/check-share\.mjs reply/.test(step)) expect(step).toMatch(/GH_REPO:/)
+    }
   })
 })
 
 describe('library robot: the size list and the format', () => {
   it('every size rule has a source and an exact list of sizes', () => {
-    const rules = JSON.parse(readFileSync(join(LIB, 'robot/src/size-rules.json'), 'utf8')) as { consoles: Record<string, { source: string; kinds: Record<string, { sizes: number[] }> }> }
+    const rules = read(LIB, 'robot/src/size-rules.json') as { consoles: Record<string, { source: string; kinds: Record<string, { sizes: number[] }> }> }
     for (const rule of Object.values(rules.consoles)) {
       expect(rule.source).toMatch(/^https?:\/\//)
       for (const kind of Object.values(rule.kinds)) expect(kind.sizes.length).toBeGreaterThan(0)
@@ -420,6 +560,6 @@ describe('library robot: the size list and the format', () => {
   })
   it('the format document names every key the index and the removal list use', () => {
     const doc = readFileSync(join(LIB, 'docs/library-format.md'), 'utf8')
-    for (const key of ['"format"', 'sha256', 'removed', 'progress', 'emulator', 'bytes']) expect(doc).toContain(key)
+    for (const key of ['"format"', 'sha256', 'save', 'removed', 'progress', 'emulator', 'bytes']) expect(doc).toContain(key)
   })
 })

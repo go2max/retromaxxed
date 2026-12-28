@@ -23,7 +23,15 @@ export async function buildRobot() {
   const chunk = output.find((o) => o.type === 'chunk')
   if (!chunk || chunk.type !== 'chunk') throw new Error('The build made no script.')
   await bundle.close()
-  return chunk.code
+  // The bundler writes a comment with each module's path, relative to where it was built. Those paths depend on
+  // the machine, so they are removed. Line endings are always LF.
+  const MODULE_MARKER = /^\/\/ (?:(?:\.\.\/)+|src\/|data\/|\S*node_modules\/)\S*$/
+  const code = chunk.code
+    .split(/\r?\n/)
+    .filter((line) => !MODULE_MARKER.test(line))
+    .join('\n')
+  if (/\/home\/[a-z0-9_.-]+\/|\/Users\/[A-Za-z0-9_.-]+\/|\/tmp\/claude-/.test(code)) throw new Error('The build still has a machine path in it.')
+  return code
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

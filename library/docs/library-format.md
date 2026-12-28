@@ -16,6 +16,7 @@ The library is a public repository. The app reads two small JSON files and downl
       "progress": "Finished",
       "bytes": 2048,
       "sha256": "64 lower-case hex characters",
+      "save": "64 lower-case hex characters",
       "date": "2026-12-28",
       "path": "files/<sha256>.zip"
     }
@@ -30,8 +31,9 @@ The library is a public repository. The app reads two small JSON files and downl
 - `emulator`: plain text, up to 80 letters.
 - `progress`: plain text, up to 200 letters. Usual values: Started, Halfway, Finished, Other.
 - `bytes`: the size of the file in `files/`, a whole number.
-- `sha256`: the SHA-256 of that file. The app checks it before use.
-- `date`: the day the share was made, `YYYY-MM-DD`. No time.
+- `sha256`: the SHA-256 of that file. The app checks it before use. The file is rebuilt by the robot, so this is the file's own hash.
+- `save`: the save's identity: SHA-256 of the console folder, a line break, then the sorted SHA-256s of the save files, one per line. File names and notes are not part of it, so the same save is listed once.
+- `date`: the day the robot listed the save, `YYYY-MM-DD`. No time. The date inside the file is not used.
 - `path`: always `files/<sha256>.zip`. Never another folder, never `..`, never a backslash.
 - `hidden` (optional, true or false): set by a maintainer. A hidden item is not shown.
 
@@ -43,12 +45,12 @@ Unknown fields are kept but never shown as known. A missing optional field is th
 {
   "format": 1,
   "removed": [
-    { "id": "4f2a9c01d3b87e65", "sha256": "64 lower-case hex characters" }
+    { "id": "4f2a9c01d3b87e65", "save": "64 lower-case hex characters", "sha256": "64 lower-case hex characters" }
   ]
 }
 ```
 
-The app removes every item listed here from its list at the next refresh, and never downloads it again. The robot also refuses any new share with a listed SHA-256.
+The app removes every item listed here from its list at the next refresh, and never downloads it again. The robot refuses any new share whose `save` is listed, so a removed save can't come back with a new note or name.
 
 ## files/
 
@@ -62,6 +64,7 @@ These are in `config.json` and can be changed there:
 - `sharesPerPersonPerDay` and `sharesPerDay`: counted per UTC day in `state/limits.json`.
 - `vtPerMinute` and `vtPerDay`: VirusTotal requests. Each request counts, polls included.
 - `minEngines`: how many engines must answer before a file counts as checked.
-- `publishing`: false stops all publishing. Waiting shares stay waiting.
+- `publishing`: false stops all publishing. Waiting shares stay waiting. It is false in the shipped file.
+- `maxPerRun`: how many open shares one run works through. `maxTries`: how many runs a waiting share gets before it stops (5).
 
-Reports and hidden items: three different people reporting one item hides it until a maintainer looks. (The report form is not in this version.)
+Reports and hidden items: three different people reporting one item hides it until a maintainer looks. Not in this version.

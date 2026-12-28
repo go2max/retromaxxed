@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { readZip } from '../../../src/core/share-zip'
+import { buildZip, readZip } from '../../../src/core/share-zip'
 import { parseShareDoc, programProblem, SAVE_PREFIX, SHARE_JSON, SHARE_LIMITS, type ShareDoc } from '../../../src/core/share-format'
 import { saveKindOf } from '../../../src/core/saves'
 import { nameProblem } from '../../../src/core/archives'
@@ -55,11 +55,14 @@ export const REASONS: Record<Code, string> = {
 export const LATER_TEXT = 'The check could not finish yet. A maintainer will look at it again.'
 export const THANKS_TEXT = 'Thank you. This exact file is already in the library, so nothing was added.'
 export const PUBLISHED_TEXT = 'Thank you. Your save has been added to the library.'
+export const STOPPED_TEXT = 'The check has stopped after several tries. A maintainer will look at it.'
 
 /* ---------- Settings and the size list ---------- */
 
 export interface Config {
   publishing: boolean
+  maxPerRun: number
+  maxTries: number
   minAccountDays: number
   sharesPerPersonPerDay: number
   sharesPerDay: number
@@ -292,15 +295,6 @@ export function freshLedger(ledger: Ledger, day: string): Ledger {
   return ledger.day === day ? ledger : { ...emptyLedger(), day, vtDay: ledger.vtDay === day ? ledger.vtDay : '', vtToday: ledger.vtDay === day ? ledger.vtToday : 0 }
 }
 
-export function submissionLimit(ledger: Ledger, login: string, accountCreated: Date, now: Date, config: Config): Code | null {
-  if (!config.publishing) return 'paused'
-  const ageDays = (now.getTime() - accountCreated.getTime()) / 86_400_000
-  if (!(ageDays >= config.minAccountDays)) return 'age'
-  if ((ledger.byPerson[login] ?? 0) >= config.sharesPerPersonPerDay) return 'limit-person'
-  if (ledger.total >= config.sharesPerDay) return 'limit-total'
-  return null
-}
-
 /* ---------- VirusTotal ---------- */
 
 export interface Stats {
@@ -327,6 +321,67 @@ export function verdict(stats: Stats | null, finished: boolean, minEngines: numb
   return 'clean'
 }
 
+/* ---------- Limits, in the order they apply ---------- */
+
+/** Checked before any count. A paused library or a new account is never counted. */
+export function gateProblem(login: string, accountCreated: Date | null, now: Date, config: Config): Code | 'later' | null {
+  if (!config.publishing) return 'later'
+  if (!accountCreated) return 'later'
+  const ageDays = (now.getTime() - accountCreated.getTime()) / 86_400_000
+  if (!(ageDays >= config.minAccountDays)) return 'age'
+  return null
+}
+
+/** The person's attempts today, checked before counting this one. */
+export function personProblem(ledger: Ledger, login: string, config: Config): Code | null {
+  return (ledger.byPerson[login] ?? 0) >= config.sharesPerPersonPerDay ? 'limit-person' : null
+}
+
+/** The library's total for today, checked before a share that passed the file check is counted. */
+export function libraryProblem(ledger: Ledger, config: Config): Code | null {
+  return ledger.total >= config.sharesPerDay ? 'limit-total' : null
+}
+
+/* ---------- Identity of a save, and the rebuilt zip ---------- */
+
+/**
+ * The save's identity: the console folder plus the sorted SHA-256s of its save files. File names and notes are not
+ * part of it, so the same save with another note or another name is the same save.
+ */
+export function saveIdentity(folder: string, files: { sha256: string }[]): string {
+  const sorted = files.map((f) => f.sha256).sort()
+  return createHash('sha256').update(folder + '\n' + sorted.join('\n')).digest('hex')
+}
+
+/** The share file as it will be published: only the checked fields, in a fixed order. */
+export function canonicalShareJson(doc: ShareDoc): string {
+  const details: Record<string, unknown> = {}
+  for (const k of ['date', 'emulator', 'timePlayed', 'progress', 'tags'] as const) if (doc.details[k] !== undefined) details[k] = doc.details[k]
+  const save: Record<string, unknown> = { kind: doc.save.kind }
+  if (doc.save.kind === 'psp-save') save.folder = doc.save.folder
+  else save.stem = doc.save.stem
+  save.files = [...doc.save.files].sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0)).map((f) => ({ rel: f.rel, bytes: f.bytes, sha256: f.sha256 }))
+  return JSON.stringify({
+    format: doc.format,
+    kind: doc.kind,
+    made: doc.made,
+    console: doc.console,
+    game: { title: doc.game.title, bytes: doc.game.bytes, sha256: doc.game.sha256 },
+    save,
+    details,
+    notes: doc.notes.map((n) => ({ nick: n.nick, date: n.date, text: n.text }))
+  })
+}
+
+/** The zip to publish and to send to VirusTotal: rebuilt from the checked entries only, always the same bytes. */
+export function rebuildZip(share: CheckedShare): Buffer {
+  const entries = [...share.files.entries()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+  return buildZip([
+    { name: SHARE_JSON, data: Buffer.from(canonicalShareJson(share.doc), 'utf8') },
+    ...entries.map(([rel, data]) => ({ name: SAVE_PREFIX + rel, data }))
+  ])
+}
+
 /* ---------- The listed item ---------- */
 
 /** Text typed in the form is only used when the file has none. It gets the same plain-text rules. */
@@ -348,28 +403,31 @@ export interface Item {
   progress: string
   bytes: number
   sha256: string
+  save: string
   date: string
   path: string
 }
 
-export function itemFor(share: CheckedShare, form: Form, consoleInfo: ConsoleInfo, zipBytes: number): Item {
-  const sha = share.sha256
+/** The date is the day the robot listed the save, not the date inside the file. */
+export function itemFor(share: CheckedShare, form: Form, consoleInfo: ConsoleInfo, publish: Buffer, now: Date): Item {
+  const sha = sha256(publish)
   return {
     id: sha.slice(0, 16),
     console: consoleInfo.folder,
     game: share.doc.game.title,
     emulator: share.doc.details.emulator ?? form.emulator,
     progress: share.doc.details.progress ?? form.progress,
-    bytes: zipBytes,
+    bytes: publish.length,
     sha256: sha,
-    date: share.doc.made.slice(0, 10),
+    save: saveIdentity(consoleInfo.folder, share.doc.save.files),
+    date: now.toISOString().slice(0, 10),
     path: `files/${sha}.zip`
   }
 }
 
-/** Adds the item unless its SHA-256 is already listed. Keeps the list sorted by id, so diffs stay small. */
+/** Adds the item unless its save is already listed. Keeps the list sorted by id, so diffs stay small. */
 export function finishPublish(index: { format: number; items: Item[] }, item: Item): { ok: true; index: { format: number; items: Item[] } } | { ok: false } {
-  if (index.items.some((i) => i.sha256 === item.sha256)) return { ok: false }
+  if (index.items.some((i) => i.save === item.save)) return { ok: false }
   const items = [...index.items, item].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
   return { ok: true, index: { format: 1, items } }
 }

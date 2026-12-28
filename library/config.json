@@ -1,5 +1,7 @@
 {
-  "publishing": true,
+  "publishing": false,
+  "maxPerRun": 10,
+  "maxTries": 5,
   "minAccountDays": 30,
   "sharesPerPersonPerDay": 3,
   "sharesPerDay": 50,

@@ -1,22 +1,44 @@
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   attachmentUrl, consoleByName, downloadAttachment, emptyLedger, finishPublish, formTextProblem, freshLedger,
-  itemFor, LATER_TEXT, parseForm, PUBLISHED_TEXT, readShare, REASONS, saveProblem, sha256, submissionLimit,
-  THANKS_TEXT, verdict, type Code, type Config, type Item, type Ledger, type Stats
+  gateProblem, itemFor, LATER_TEXT, libraryProblem, parseForm, personProblem, PUBLISHED_TEXT, readShare, rebuildZip,
+  REASONS, saveIdentity, saveProblem, sha256, STOPPED_TEXT, THANKS_TEXT, verdict, type Code, type Config, type Item,
+  type Ledger, type Stats
 } from './check'
 
 /*
- * The robot, in three steps. Run from the library's root folder.
- *   prepare  reads the issue and the file. Has no VirusTotal key.
- *   vt       asks VirusTotal about the hash only. Has the key. Never reads the issue or the file's text.
- *   finish   writes the index, the file and the reply. Has no key.
- * Each step writes its results into robot-out/, which is never committed as-is.
+ * The robot works through every open library-share issue, oldest first, in four steps. Run from the library's root.
+ *   prepare  reads each issue's form and file, applies the rules, and writes what will be published. No key.
+ *   vt       asks VirusTotal about the published bytes only. The only step with the key.
+ *   finish   publishes, writes the index and the counts, and writes the replies to post. No key.
+ *   reply    posts the replies and labels or closes the issues. Runs only after the push worked.
+ * Everything is kept per issue in robot-out/<number>/, so one bad issue never stops the others.
  */
 
 const OUT = 'robot-out'
 const HEX64 = /^[0-9a-f]{64}$/
 const LOGIN = /^[A-Za-z0-9-]{1,39}$/
+const NUMBER = /^[0-9]{1,9}$/
+
+export interface QueueIssue {
+  number: number
+  body: string
+  login: string
+}
+export type Outcome = 'continue' | 'published' | 'already' | 'refused' | 'later' | 'stopped'
+export interface Result {
+  outcome: Outcome
+  code?: Code
+}
+interface QueueEntry {
+  tries: number
+  personCounted: boolean
+  libCounted: boolean
+  lastReply: string
+  stop: boolean
+}
+type Queue = Record<string, QueueEntry>
 
 function readJson<T>(path: string, fallback: T): T {
   return existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as T) : fallback
@@ -27,18 +49,8 @@ function writeJson(path: string, value: unknown): void {
 function dayUtc(now: Date): string {
   return now.toISOString().slice(0, 10)
 }
-
-/** The reply and what happens to the issue. Only fixed sentences are written. */
-function outcome(out: string, kind: 'published' | 'already' | 'refused' | 'later', code?: Code): void {
-  mkdirSync(out, { recursive: true })
-  const text =
-    kind === 'published' ? PUBLISHED_TEXT
-    : kind === 'already' ? THANKS_TEXT
-    : kind === 'later' ? LATER_TEXT
-    : REASONS[code ?? 'form']
-  const close = kind === 'published' || kind === 'already' || kind === 'refused'
-  writeFileSync(join(out, 'reply.md'), text + '\n')
-  writeJson(join(out, 'result.json'), { outcome: kind, close, label: kind === 'later' ? 'check-later' : '' })
+function freshEntry(): QueueEntry {
+  return { tries: 0, personCounted: false, libCounted: false, lastReply: '', stop: false }
 }
 
 async function accountCreated(login: string, fetchFn: typeof fetch): Promise<Date | null> {
@@ -49,138 +61,304 @@ async function accountCreated(login: string, fetchFn: typeof fetch): Promise<Dat
   return typeof body.created_at === 'string' ? new Date(body.created_at) : null
 }
 
-export async function prepare(root: string, eventPath: string, config: Config, now: Date, fetchFn: typeof fetch = fetch): Promise<void> {
-  const out = join(root, OUT)
-  const at = (rel: string) => join(root, rel)
-  const event = JSON.parse(readFileSync(eventPath, 'utf8')) as { issue: { body?: string; user: { login: string } } }
-  const body = event.issue.body ?? ''
-  const login = event.issue.user.login
-  const day = dayUtc(now)
-  const indexFile = readJson<{ items: Item[] }>(at('index.json'), { items: [] })
-  const removed = readJson<{ removed: { sha256: string }[] }>(at('removed.json'), { removed: [] })
-  let ledger: Ledger = freshLedger(readJson<Ledger>(at('state/limits.json'), emptyLedger()), day)
-  // Every attempt counts, before any download, so a bad file can't be tried again and again for free.
-  ledger = { ...ledger, total: ledger.total + 1, byPerson: { ...ledger.byPerson, [login]: (ledger.byPerson[login] ?? 0) + 1 } }
-  writeJson(at('state/limits.json'), ledger)
-  mkdirSync(out, { recursive: true })
-
-  const parsed = parseForm(body)
-  if (!parsed.ok) return outcome(out, 'refused', parsed.code)
-  const form = parsed.form
-  const formProblem = formTextProblem(form)
-  if (formProblem) return outcome(out, 'refused', formProblem)
-  const created = await accountCreated(login, fetchFn)
-  if (!created) return outcome(out, 'later')
-  const limit = submissionLimit(ledger, login, created, now, config)
-  if (limit) return outcome(out, limit === 'paused' ? 'later' : 'refused', limit)
-  const url = attachmentUrl(form.file)
-  if (!url.ok) return outcome(out, 'refused', url.code)
-  const got = await downloadAttachment(url.url, fetchFn)
-  if (!got.ok) return outcome(out, 'refused', got.code)
-  const share = readShare(got.data)
-  if (!share.ok) return outcome(out, 'refused', share.code)
-  const info = consoleByName(share.share.doc.console)
-  if (!info || info.name.toLowerCase() !== form.console.toLowerCase()) return outcome(out, 'refused', info ? 'form' : 'console')
-  const problem = saveProblem(share.share, info)
-  if (problem) return outcome(out, 'refused', problem)
-  const sha = share.share.sha256
-  if (!HEX64.test(sha)) return outcome(out, 'later')
-  if (indexFile.items.some((i) => i.sha256 === sha)) return outcome(out, 'already')
-  if (removed.removed.some((r) => r.sha256 === sha)) return outcome(out, 'refused', 'removed')
-
-  writeFileSync(join(out, 'share.zip'), got.data)
-  writeJson(join(out, 'vt-request.json'), { sha256: sha, consent: form.consentVirusTotal, vtToday: ledger.vtDay === day ? ledger.vtToday : 0, day })
-  writeJson(join(out, 'pending-item.json'), { item: itemFor(share.share, form, info, got.data.length) })
-  writeJson(join(out, 'vt.json'), { verdict: 'later', requests: 0 })
-  writeJson(join(out, 'result.json'), { outcome: 'continue', close: false, label: '' })
-  console.log('prepare: waiting for the malware check')
+interface Ctx {
+  root: string
+  config: Config
+  now: Date
+  ledger: Ledger
+  index: { format: number; items: Item[] }
+  removed: { removed: { save: string }[] }
+  fetchFn: typeof fetch
 }
 
-/* ---------- VirusTotal: hash first, upload only for an unknown file with consent ---------- */
+/** One issue, from its form to "ready for VirusTotal" or a final answer. Throws only for problems it did not expect. */
+async function prepareOne(ctx: Ctx, issue: QueueIssue, entry: QueueEntry, dir: string): Promise<Result> {
+  const parsed = parseForm(issue.body)
+  if (!parsed.ok) return { outcome: 'refused', code: parsed.code }
+  const form = parsed.form
+  const formProblem = formTextProblem(form)
+  if (formProblem) return { outcome: 'refused', code: formProblem }
+
+  const created = await accountCreated(issue.login, ctx.fetchFn)
+  const gate = gateProblem(issue.login, created, ctx.now, ctx.config)
+  if (gate === 'later') return { outcome: 'later' }
+  if (gate) return { outcome: 'refused', code: gate }
+  // A person's attempt counts once. A retry is not a new attempt.
+  if (!entry.personCounted) {
+    const p = personProblem(ctx.ledger, issue.login, ctx.config)
+    if (p) return { outcome: 'refused', code: p }
+    ctx.ledger.byPerson[issue.login] = (ctx.ledger.byPerson[issue.login] ?? 0) + 1
+    entry.personCounted = true
+  }
+
+  const url = attachmentUrl(form.file)
+  if (!url.ok) return { outcome: 'refused', code: url.code }
+  const got = await downloadAttachment(url.url, ctx.fetchFn)
+  if (!got.ok) return { outcome: 'refused', code: got.code }
+  const share = readShare(got.data)
+  if (!share.ok) return { outcome: 'refused', code: share.code }
+  const info = consoleByName(share.share.doc.console)
+  if (!info || info.name.toLowerCase() !== form.console.toLowerCase()) return { outcome: 'refused', code: info ? 'form' : 'console' }
+  const problem = saveProblem(share.share, info)
+  if (problem) return { outcome: 'refused', code: problem }
+
+  // The save's identity decides duplicates and removals, so a new note or file name does not get it listed again.
+  const identity = saveIdentity(info.folder, share.share.doc.save.files)
+  if (ctx.removed.removed.some((r) => r.save === identity)) return { outcome: 'refused', code: 'removed' }
+  if (ctx.index.items.some((i) => i.save === identity)) return { outcome: 'already' }
+
+  // Only a share that passes the file check counts towards the library's total, and only once.
+  if (!entry.libCounted) {
+    const lp = libraryProblem(ctx.ledger, ctx.config)
+    if (lp) return { outcome: 'refused', code: lp }
+    ctx.ledger.total += 1
+    entry.libCounted = true
+  }
+
+  // The bytes that will be published, rebuilt from the checked entries. VirusTotal gets exactly these.
+  const publish = rebuildZip(share.share)
+  const recheck = readShare(publish)
+  if (!recheck.ok) return { outcome: 'later' }
+  const item = itemFor(share.share, form, info, publish, ctx.now)
+  if (!HEX64.test(item.sha256)) return { outcome: 'later' }
+  writeFileSync(join(dir, 'publish.zip'), publish)
+  writeJson(join(dir, 'vt-request.json'), { sha256: item.sha256, consent: form.consentVirusTotal, day: dayUtc(ctx.now) })
+  writeJson(join(dir, 'pending-item.json'), { item })
+  return { outcome: 'continue' }
+}
+
+export async function prepare(root: string, now: Date, fetchFn: typeof fetch = fetch): Promise<void> {
+  const out = join(root, OUT)
+  const at = (rel: string) => join(root, rel)
+  mkdirSync(out, { recursive: true })
+  const config = readJson<Config>(at('config.json'), null as never)
+  const issues = readJson<QueueIssue[]>(join(out, 'issues.json'), [])
+  const day = dayUtc(now)
+  const ctx: Ctx = {
+    root,
+    config,
+    now,
+    ledger: freshLedger(readJson<Ledger>(at('state/limits.json'), emptyLedger()), day),
+    index: readJson(at('index.json'), { format: 1, items: [] }),
+    removed: readJson(at('removed.json'), { removed: [] }),
+    fetchFn
+  }
+  const queue = readJson<Queue>(at('state/queue.json'), {})
+  const batch: { number: number }[] = []
+  let picked = 0
+  for (const issue of issues) {
+    if (!Number.isSafeInteger(issue.number) || !NUMBER.test(String(issue.number))) continue
+    if (picked >= config.maxPerRun) break
+    const key = String(issue.number)
+    const entry = queue[key] ?? freshEntry()
+    if (entry.stop) continue
+    picked++
+    entry.tries += 1
+    const dir = join(out, key)
+    rmSync(dir, { recursive: true, force: true })
+    mkdirSync(dir, { recursive: true })
+    let result: Result
+    try {
+      result = await prepareOne(ctx, issue, entry, dir)
+    } catch {
+      result = { outcome: 'later' }
+    }
+    if (result.outcome === 'later' && entry.tries >= config.maxTries) {
+      result = { outcome: 'stopped' }
+      entry.stop = true
+    }
+    writeJson(join(dir, 'result.json'), result)
+    queue[key] = entry
+    if (result.outcome === 'continue') batch.push({ number: issue.number })
+  }
+  writeJson(at('state/queue.json'), queue)
+  writeJson(at('state/limits.json'), ctx.ledger)
+  writeJson(join(out, 'vt-batch.json'), batch)
+}
+
+/* ---------- VirusTotal: hash lookup first, upload only for an unknown file with consent ---------- */
 
 const VT = 'https://www.virustotal.com/api/v3'
 
-export async function virusTotal(root: string, config: Config, fetchFn: typeof fetch = fetch, sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms))): Promise<void> {
+export async function virusTotal(root: string, config: Config, fetchFn: typeof fetch = fetch, sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)), now: Date = new Date()): Promise<void> {
   const out = join(root, OUT)
-  const req = readJson<{ sha256: string; consent: boolean; vtToday: number; day: string }>(join(out, 'vt-request.json'), null as never)
+  const ledger = readJson<Ledger>(join(root, 'state/limits.json'), emptyLedger())
+  const base = ledger.vtDay === dayUtc(now) ? ledger.vtToday : 0
+  const batch = readJson<{ number: number }[]>(join(out, 'vt-batch.json'), [])
   const key = process.env.VT_API_KEY ?? ''
-  mkdirSync(out, { recursive: true })
-  let requests = 0
-  let lastAt = 0
   const spacing = Math.ceil(60_000 / config.vtPerMinute)
-  const budgetLeft = () => req.vtToday + requests < config.vtPerDay
+  let lastAt = 0
+  let used = 0
 
-  // Every request goes through here, so the per-minute and per-day limits hold for every call.
-  const call = async (url: string, init: RequestInit = {}): Promise<{ status: number; body: unknown } | null> => {
-    if (!budgetLeft()) return null
-    const wait = lastAt + spacing - Date.now()
-    if (wait > 0) await sleep(wait)
-    lastAt = Date.now()
-    requests++
-    const res = await fetchFn(url, { ...init, headers: { 'x-apikey': key, ...(init.headers as Record<string, string> | undefined) }, signal: AbortSignal.timeout(60_000) })
-    const body = res.status === 200 ? await res.json().catch(() => null) : null
-    return { status: res.status, body }
-  }
-  const done = (v: 'clean' | 'flagged' | 'later' | 'consent'): void => {
-    writeJson(join(out, 'vt.json'), { verdict: v, requests })
-  }
-
-  if (!HEX64.test(req.sha256) || !key) return done('later')
-  const known = await call(`${VT}/files/${req.sha256}`)
-  if (!known) return done('later')
-  if (known.status === 200) {
-    const attrs = ((known.body as { data?: { attributes?: Record<string, unknown> } })?.data?.attributes ?? {}) as Record<string, unknown>
-    const stats = (attrs.last_analysis_stats ?? null) as Stats | null
-    return done(verdict(stats, typeof attrs.last_analysis_date === 'number', config.minEngines))
-  }
-  if (known.status !== 404) return done('later')
-  if (!req.consent) return done('consent')
-
-  // Unknown file, consent given: upload the saved copy under a fixed name, then wait for the finished result.
-  const form = new FormData()
-  form.append('file', new Blob([readFileSync(join(out, 'share.zip'))]), 'share.zip')
-  const up = await call(`${VT}/files`, { method: 'POST', body: form })
-  const analysisId = (up?.body as { data?: { id?: unknown } } | null)?.data?.id
-  if (up?.status !== 200 || typeof analysisId !== 'string' || !/^[A-Za-z0-9_=-]{1,200}$/.test(analysisId)) return done('later')
-  for (let poll = 0; poll < config.vtMaxPolls; poll++) {
-    const res = await call(`${VT}/analyses/${analysisId}`)
-    if (!res) return done('later')
-    const attrs = ((res.body as { data?: { attributes?: Record<string, unknown> } })?.data?.attributes ?? {}) as Record<string, unknown>
-    if (res.status === 200 && attrs.status === 'completed') {
-      return done(verdict((attrs.stats ?? null) as Stats | null, true, config.minEngines))
+  for (const { number } of batch) {
+    const dir = join(out, String(number))
+    let requests = 0
+    // Every request goes through here: the per-minute spacing and the per-day budget hold for every call.
+    const call = async (url: string, init: RequestInit = {}): Promise<{ status: number; body: unknown } | null> => {
+      if (base + used + requests >= config.vtPerDay) return null
+      const wait = lastAt + spacing - Date.now()
+      if (wait > 0) await sleep(wait)
+      lastAt = Date.now()
+      requests++
+      const res = await fetchFn(url, { ...init, headers: { 'x-apikey': key, ...(init.headers as Record<string, string> | undefined) }, signal: AbortSignal.timeout(60_000) })
+      const body = res.status === 200 ? await res.json().catch(() => null) : null
+      return { status: res.status, body }
     }
-    await sleep(config.vtPollSeconds * 1000)
+    let v: 'clean' | 'flagged' | 'later' | 'consent' = 'later'
+    try {
+      v = await checkOne(dir, config, call, sleep)
+    } catch {
+      v = 'later'
+    }
+    used += requests
+    writeJson(join(dir, 'vt.json'), { verdict: v, requests })
   }
-  done('later')
 }
 
-/* ---------- Finish: publish, or reply and wait ---------- */
+async function checkOne(
+  dir: string,
+  config: Config,
+  call: (url: string, init?: RequestInit) => Promise<{ status: number; body: unknown } | null>,
+  sleep: (ms: number) => Promise<void>
+): Promise<'clean' | 'flagged' | 'later' | 'consent'> {
+  const req = readJson<{ sha256: string; consent: boolean }>(join(dir, 'vt-request.json'), null as never)
+  if (!HEX64.test(req.sha256) || !process.env.VT_API_KEY) return 'later'
+  const known = await call(`${VT}/files/${req.sha256}`)
+  if (!known) return 'later'
+  if (known.status === 200) {
+    const attrs = ((known.body as { data?: { attributes?: Record<string, unknown> } })?.data?.attributes ?? {}) as Record<string, unknown>
+    return verdict((attrs.last_analysis_stats ?? null) as Stats | null, typeof attrs.last_analysis_date === 'number', config.minEngines)
+  }
+  if (known.status !== 404) return 'later'
+  if (!req.consent) return 'consent'
 
-export function finish(root: string, now: Date): void {
+  // Unknown file, consent given: upload the exact published bytes under a fixed name, then wait for the finished result.
+  const form = new FormData()
+  form.append('file', new Blob([readFileSync(join(dir, 'publish.zip'))]), 'share.zip')
+  const up = await call(`${VT}/files`, { method: 'POST', body: form })
+  const analysisId = (up?.body as { data?: { id?: unknown } } | null)?.data?.id
+  if (up?.status !== 200 || typeof analysisId !== 'string' || !/^[A-Za-z0-9_=-]{1,200}$/.test(analysisId)) return 'later'
+  for (let poll = 0; poll < config.vtMaxPolls; poll++) {
+    const res = await call(`${VT}/analyses/${analysisId}`)
+    if (!res) return 'later'
+    const attrs = ((res.body as { data?: { attributes?: Record<string, unknown> } })?.data?.attributes ?? {}) as Record<string, unknown>
+    if (res.status === 200 && attrs.status === 'completed') return verdict((attrs.stats ?? null) as Stats | null, true, config.minEngines)
+    await sleep(config.vtPollSeconds * 1000)
+  }
+  return 'later'
+}
+
+/* ---------- Finish: publish, decide the replies, keep the counts ---------- */
+
+function replyText(outcome: Outcome, code?: Code): string {
+  switch (outcome) {
+    case 'published': return PUBLISHED_TEXT
+    case 'already': return THANKS_TEXT
+    case 'later': return LATER_TEXT
+    case 'stopped': return STOPPED_TEXT
+    default: return REASONS[code ?? 'form']
+  }
+}
+
+export interface Reply {
+  number: number
+  kind: Outcome
+  close: boolean
+  label: boolean
+  file: string
+}
+
+export function finish(root: string, now: Date, config: Config): void {
   const out = join(root, OUT)
   const at = (rel: string) => join(root, rel)
   const day = dayUtc(now)
-  const result = readJson<{ outcome: string }>(join(out, 'result.json'), { outcome: 'later' })
-  const vt = readJson<{ verdict: string; requests: number }>(join(out, 'vt.json'), { verdict: 'later', requests: 0 })
+  const queue = readJson<Queue>(at('state/queue.json'), {})
   let ledger = freshLedger(readJson<Ledger>(at('state/limits.json'), emptyLedger()), day)
-  ledger = { ...ledger, vtDay: day, vtToday: ledger.vtToday + (vt.requests ?? 0) }
+  let vtRequests = 0
+  const replies: Reply[] = []
+
+  const numbers = readdirSync(out).filter((n) => NUMBER.test(n)).sort((a, b) => Number(a) - Number(b))
+  for (const key of numbers) {
+    const dir = join(out, key)
+    const resultFile = join(dir, 'result.json')
+    if (!existsSync(resultFile)) continue
+    let result = readJson<Result>(resultFile, { outcome: 'later' })
+    if (result.outcome === 'continue') {
+      try {
+        const vt = readJson<{ verdict: string; requests: number }>(join(dir, 'vt.json'), { verdict: 'later', requests: 0 })
+        vtRequests += vt.requests ?? 0
+        if (vt.verdict === 'consent') result = { outcome: 'refused', code: 'consent' }
+        else if (vt.verdict === 'flagged') result = { outcome: 'refused', code: 'flagged' }
+        else if (vt.verdict !== 'clean') result = { outcome: 'later' }
+        else result = publishOne(root, dir)
+      } catch {
+        result = { outcome: 'later' }
+      }
+      writeJson(resultFile, result)
+    }
+    const number = Number(key)
+    const entry = queue[key] ?? { tries: 0, personCounted: false, libCounted: false, lastReply: '', stop: false }
+    if (result.outcome === 'later' && entry.tries >= config.maxTries) {
+      result = { outcome: 'stopped' }
+      entry.stop = true
+    }
+    queue[key] = entry
+    // One comment per outcome, not one per try.
+    if (entry.lastReply === result.outcome) continue
+    entry.lastReply = result.outcome
+    const file = join(dir, 'reply.md')
+    writeFileSync(file, replyText(result.outcome, result.code) + '\n')
+    replies.push({
+      number,
+      kind: result.outcome,
+      close: result.outcome === 'published' || result.outcome === 'already' || result.outcome === 'refused',
+      label: result.outcome === 'later' || result.outcome === 'stopped',
+      file: join(OUT, key, 'reply.md')
+    })
+  }
+
+  ledger = { ...ledger, vtDay: day, vtToday: ledger.vtToday + vtRequests }
   writeJson(at('state/limits.json'), ledger)
+  writeJson(at('state/queue.json'), queue)
+  writeJson(join(out, 'replies.json'), replies)
+}
 
-  if (result.outcome !== 'continue') return
-  if (vt.verdict === 'consent') return outcome(out, 'refused', 'consent')
-  if (vt.verdict === 'flagged') return outcome(out, 'refused', 'flagged')
-  if (vt.verdict !== 'clean') return outcome(out, 'later')
-
-  const pending = readJson<{ item: Item }>(join(out, 'pending-item.json'), null as never)
-  const bytes = readFileSync(join(out, 'share.zip'))
-  if (sha256(bytes) !== pending.item.sha256 || !HEX64.test(pending.item.sha256)) return outcome(out, 'later')
-  const index = readJson<{ format: number; items: Item[] }>(at('index.json'), { format: 1, items: [] })
+/** Publishes one clean item. Returns "already" if its save got listed while this was waiting. */
+function publishOne(root: string, dir: string): Result {
+  const pending = readJson<{ item: Item }>(join(dir, 'pending-item.json'), null as never)
+  const bytes = readFileSync(join(dir, 'publish.zip'))
+  if (sha256(bytes) !== pending.item.sha256 || !HEX64.test(pending.item.sha256)) return { outcome: 'later' }
+  const indexFile = join(root, 'index.json')
+  const index = readJson<{ format: number; items: Item[] }>(indexFile, { format: 1, items: [] })
   const next = finishPublish(index, pending.item)
-  if (!next.ok) return outcome(out, 'already')
-  writeFileSync(at(pending.item.path), bytes)
-  writeJson(at('index.json'), next.index)
-  outcome(out, 'published')
-  console.log('finish: published', pending.item.id)
+  if (!next.ok) return { outcome: 'already' }
+  writeFileSync(join(root, pending.item.path), bytes)
+  writeJson(indexFile, next.index)
+  return { outcome: 'published' }
+}
+
+/* ---------- Reply: only after the push worked ---------- */
+
+export async function reply(root: string, post: (r: Reply, body: string) => Promise<void>): Promise<void> {
+  const replies = readJson<Reply[]>(join(root, OUT, 'replies.json'), [])
+  for (const r of replies) {
+    const body = readFileSync(join(root, r.file), 'utf8')
+    await post(r, body)
+  }
+}
+
+async function postToGitHub(r: Reply, body: string): Promise<void> {
+  const repo = process.env.GH_REPO ?? ''
+  const token = process.env.GH_TOKEN ?? ''
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) || !token) throw new Error('GH_REPO and GH_TOKEN are needed.')
+  const headers = { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'content-type': 'application/json' }
+  const base = `https://api.github.com/repos/${repo}/issues/${r.number}`
+  const ok = async (res: Response) => {
+    if (!res.ok) throw new Error(`GitHub answered ${res.status}`)
+  }
+  await ok(await fetch(`${base}/comments`, { method: 'POST', headers, body: JSON.stringify({ body }) }))
+  if (r.label) await ok(await fetch(`${base}/labels`, { method: 'POST', headers, body: JSON.stringify({ labels: ['check-later'] }) }))
+  if (r.close) await ok(await fetch(base, { method: 'PATCH', headers, body: JSON.stringify({ state: 'closed' }) }))
 }
 
 const mode = process.argv[2]
@@ -188,8 +366,9 @@ const mode = process.argv[2]
 if (process.argv[1] && /check-share\.mjs$/.test(process.argv[1])) {
   const config = readJson<Config>('config.json', null as never)
   const now = new Date()
-  if (mode === 'prepare') await prepare('.', process.env.GITHUB_EVENT_PATH ?? '', config, now)
-  else if (mode === 'vt') await virusTotal('.', config)
-  else if (mode === 'finish') finish('.', now)
-  else throw new Error('Use prepare, vt or finish.')
+  if (mode === 'prepare') await prepare('.', now)
+  else if (mode === 'vt') await virusTotal('.', config, fetch, undefined, now)
+  else if (mode === 'finish') finish('.', now, config)
+  else if (mode === 'reply') await reply('.', postToGitHub)
+  else throw new Error('Use prepare, vt, finish or reply.')
 }

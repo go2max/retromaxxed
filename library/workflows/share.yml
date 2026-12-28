@@ -1,32 +1,38 @@
 # Copy this file to .github/workflows/share.yml in the library repository (see README.md).
-# It runs when someone submits the "Share a save" form. Three steps check the file; only one step has the key.
+# It runs for a new issue, every 30 minutes, and by hand. Each run works through every open "library-share" issue
+# that has no final answer, oldest first, so a run that was cancelled is picked up by the next one.
 name: Library robot
 
 on:
   issues:
     types: [opened]
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
 
-# Nothing is granted by default. The job asks for the two things it needs, and why:
-# contents: write  - commit the new file, index.json and state/limits.json, then push them.
-# issues: write   - post the fixed reply, add the check-later label and close the issue.
-permissions: {}
-
-# One run at a time, so two shares can't overwrite the index. Runs are queued, never cancelled.
+# GitHub's default queue keeps only ONE pending run and cancels older pending runs. "queue: max" keeps up to 100
+# pending runs, and none is cancelled while it waits (cancel-in-progress must stay false with queue: max).
+# Runs go one at a time, so two runs can't overwrite the index.
+# See https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency
 concurrency:
   group: library-robot
+  queue: max
   cancel-in-progress: false
+
+# Nothing is granted by default. The job asks for the two things it needs, and why:
+# contents: write  - commit the new file, index.json, the counts and the queue state, then push them.
+# issues: write   - post the fixed replies, add the check-later label and close finished issues.
+permissions: {}
 
 jobs:
   check:
-    # Only issues made by the form. The label is set by the form template.
-    if: contains(github.event.issue.labels.*.name, 'library-share')
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: write
       issues: write
     steps:
-      # Pinned to a full commit SHA (actions/checkout v4.3.1). Not persisting the token: only the push step uses it.
+      # Pinned to a full commit SHA (actions/checkout v4.3.1). The token is not kept in the clone: only the push uses it.
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           persist-credentials: false
@@ -36,26 +42,37 @@ jobs:
         with:
           node-version: 22
 
-      # Reads the form and the file, and checks them. No key here. Submitted text is read only by the script, never by shell.
-      - name: Read and check the save (no key)
+      # Writes the open library-share issues, oldest first, to a file. The text is only written to the file, never run.
+      - name: List open share issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir -p robot-out
+          gh api --method GET "repos/${GH_REPO}/issues" -f labels=library-share -f state=open -f sort=created -f direction=asc -f per_page=100 \
+            --jq '[.[] | select(has("pull_request") | not) | {number, body: (.body // ""), login: .user.login}]' > robot-out/issues.json
+
+      # Reads each form and file, and checks them. No key here.
+      - name: Read and check the saves (no key)
+        env:
+          GH_REPO: ${{ github.repository }}
         run: node robot/check-share.mjs prepare
 
-      # The only step with the key. It reads only the hash, the consent box and today's count, never the form text.
+      # The only step with the key. It asks VirusTotal about the published bytes only, never the form text.
       - name: Ask VirusTotal (key)
-        if: hashFiles('robot-out/vt-request.json') != ''
         env:
           VT_API_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
         run: node robot/check-share.mjs vt
 
-      # Writes the new file, the index and the counts. No key here.
-      - name: Publish or wait (no key)
-        if: hashFiles('robot-out/result.json') != ''
+      # Publishes, keeps the counts and the queue, and writes the replies to post. No key here.
+      - name: Publish and decide the replies (no key)
         run: node robot/check-share.mjs finish
 
       # Commits only the library's own files, then pushes with the token. No force push.
       - name: Save to the repository
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           git add index.json files state
           if git diff --cached --quiet; then
@@ -63,18 +80,11 @@ jobs:
             exit 0
           fi
           git -c user.name="library-robot" -c user.email="library-robot@users.noreply.github.com" commit -m "Library robot: update the library"
-          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:${GITHUB_REF_NAME}"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GH_REPO}.git" "HEAD:${GITHUB_REF_NAME}"
 
-      # Fixed sentences only. The issue number is a number from GitHub, not submitted text.
+      # Runs only after the push worked: posts the fixed replies, adds the label, closes the finished issues.
       - name: Reply, label or close
         env:
           GH_TOKEN: ${{ github.token }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
-        run: |
-          gh issue comment "$ISSUE_NUMBER" --body-file robot-out/reply.md
-          if [ "$(jq -r .label robot-out/result.json)" = "check-later" ]; then
-            gh issue edit "$ISSUE_NUMBER" --add-label check-later
-          fi
-          if [ "$(jq -r .close robot-out/result.json)" = "true" ]; then
-            gh issue close "$ISSUE_NUMBER"
-          fi
+          GH_REPO: ${{ github.repository }}
+        run: node robot/check-share.mjs reply

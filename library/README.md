@@ -15,11 +15,13 @@ This folder is the whole content of the public library repository. Copy it into 
 6. **Put the key in a repository secret.** Go to Settings, then Secrets and variables, then Actions, then New repository secret. Name it exactly `VIRUSTOTAL_API_KEY` and paste the key. Never paste the key in an issue, a file, a commit or a chat. It is read only by the "Ask VirusTotal (key)" step.
 7. **Allow the robot to push.** Go to Settings, then Actions, then General. Under Workflow permissions, leave the default read permission. The workflow asks for write permission for itself, so nothing else needs changing.
 8. **Check the size list.** Open `robot/src/size-rules.json`. Each console lists exact sizes and a source. Keep only sizes you have checked yourself.
-9. **Run a test.** Open the form (Issues, then New issue, then "Share a save") with a real save from the app, and watch the Actions tab.
+9. **Keep publishing off until it is ready.** `config.json` ships with `"publishing": false`. Turn it on only after one real attachment has gone through the robot and the report button exists (that comes in a later change).
+10. **Run a test.** Open the form (Issues, then New issue, then "Share a save") with a real save from the app, and watch the Actions tab. Runs also start every 30 minutes and by hand (Actions, then Library robot, then Run workflow); each run works through every open share.
 
 ## The switch and the limits
 
 - To stop all publishing at once, change `"publishing"` to `false` in `config.json` and commit it. Waiting shares stay waiting.
+- A share that can't be checked yet (VirusTotal down, over its limit, or unfinished) gets the `check-later` label and is retried by the next run. After 5 tries it stops, keeps the label, and a maintainer looks at it.
 - Daily limits are in `config.json`. The counts are in `state/limits.json`, which the robot commits.
 - To remove an item, add its `id` and `sha256` to `removed.json` and commit it. Also delete `files/<sha256>.zip`.
 
@@ -30,5 +32,6 @@ This folder is the whole content of the public library repository. Copy it into 
 ## Known gaps
 
 - Only Game Boy Advance saves are listed for now.
+- The workflow's queue is `queue: max`. GitHub's default keeps only one pending run; the schedule would still pick up work either way.
 - The attachment link pattern is the one GitHub's user-attachments addresses use. Check it with a real attachment before you open the library, and change the pattern in `robot/src/check.ts` if it differs.
-- A maintainer must look at any item that the check says is "check-later". Nothing waits forever in silence: each one has a label.
+- A maintainer must look at any item with the `check-later` label after it has stopped. Nothing waits forever in silence.
