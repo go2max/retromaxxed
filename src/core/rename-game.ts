@@ -78,9 +78,11 @@ export async function previewGameRename(options: {
   folder: string
   file: string
   newName: string
-  matchedAs: MatchKind
+  /** Set when the list matched the file's bytes. Leave out when the name comes from the file's own name. */
+  matchedAs?: MatchKind
+  nameFrom?: 'checksum' | 'number-prefix'
 }): Promise<RenamePreview> {
-  const { root, folder, file, newName, matchedAs } = options
+  const { root, folder, file, newName, matchedAs, nameFrom } = options
   const empty = (refusal: string): RenamePreview => ({
     plan: { ok: false, refusals: [refusal], moves: [], edits: [], notes: [] },
     moves: [],
@@ -123,6 +125,7 @@ export async function previewGameRename(options: {
     file,
     newStem,
     matchedAs,
+    nameFrom,
     files: walked.files,
     gamelist: gamelist ? gamelist.toString('utf8') : null,
     sheets
