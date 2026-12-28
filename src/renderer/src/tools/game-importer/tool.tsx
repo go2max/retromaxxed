@@ -123,18 +123,14 @@ function Screen({ driveId, run, progress }: ToolScreenProps) {
         <p className="muted">
           Pick the game files you own. They are copied to the right console folder on the card. Your originals stay where they are.
         </p>
-        <p className="warning">
-          If Windows offers to format the card, do not click Format. Format would erase the games.
-        </p>
-        <p className="muted small">Dropping files here is not supported yet. Use the button.</p>
-        <button type="button" onClick={() => void choose(null)} disabled={busy || progress !== null}>
+        <button type="button" className={plan ? 'outline' : 'primary'} onClick={() => void choose(null)} disabled={busy || progress !== null}>
           Choose files
         </button>
         {partitions && (
           <div className="importer-partitions">
             <p>This card has two games partitions. Which one should the files go to?</p>
             {partitions.map((p) => (
-              <button key={p.index} type="button" onClick={() => void choose(p.index)} disabled={busy}>
+              <button key={p.index} type="button" className="outline" onClick={() => void choose(p.index)} disabled={busy}>
                 {p.label}
                 {p.size ? `, ${mb(p.size)}` : ''}
               </button>
@@ -153,7 +149,7 @@ function Screen({ driveId, run, progress }: ToolScreenProps) {
         <section className="importer-step" aria-label="Preview">
           <h3>Preview</h3>
           <p className="muted">
-            Games partition: {plan.partition}. Free space {mb(plan.freeBytes)}. The copy needs {mb(plan.neededBytes)}, including 64 MB kept free.
+            Games partition: {plan.partition}. Free space {mb(plan.freeBytes)}.{plan.readyCount > 0 && ` The copy needs ${mb(plan.neededBytes)}, including 64 MB kept free.`}
           </p>
           {plan.blocked && <p className="warning">{plan.blocked}</p>}
           {plan.needChoice.map((need) => (
@@ -194,9 +190,11 @@ function Screen({ driveId, run, progress }: ToolScreenProps) {
           <p className="muted small">
             {plan.readyCount} of {plan.items.length} ready to copy.
           </p>
-          <button type="button" onClick={() => void copy()} disabled={busy || plan.readyCount === 0 || plan.blocked !== null || plan.needChoice.length > 0}>
-            Copy {readyNames.length} {readyNames.length === 1 ? 'file' : 'files'}
-          </button>
+          {plan.readyCount > 0 && (
+            <button type="button" className="primary" onClick={() => void copy()} disabled={busy || plan.blocked !== null || plan.needChoice.length > 0}>
+              Copy {readyNames.length} {readyNames.length === 1 ? 'file' : 'files'}
+            </button>
+          )}
         </section>
       )}
 
