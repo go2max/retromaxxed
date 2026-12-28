@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { Colour, GameView, MissingView, TagScreen, TagView } from '../../../../core/game-tags'
+import type { Colour, GameView, MissingView, RuleField, TagScreen, TagView } from '../../../../core/game-tags'
 import type { ToolResult } from '../../../../core/tool-types'
 import type { ToolScreen, ToolScreenProps } from '../index'
 import './tool.css'
@@ -60,6 +60,294 @@ function ConfirmRow({ text, action, onConfirm, onCancel, busy }: { text: string;
         </button>
       </p>
     </div>
+  )
+}
+
+/* Rules: the window's copy of the names. The core checks every choice again before it is saved. */
+const RULE_LABEL: Record<RuleField, string> = {
+  console: 'Console',
+  genre: 'Genre',
+  region: 'Region in the file name',
+  players: 'Players',
+  year: 'Year'
+}
+const LACK_WORD: Record<RuleField, string> = { console: 'console', genre: 'genre', region: 'region', players: 'players', year: 'year' }
+const RULE_NOTE: Record<RuleField, string> = {
+  console: 'The console the game is in.',
+  genre: 'Matches any genre that contains these letters, so "Role" finds "Role playing game".',
+  region: 'Read from the file name, such as (USA). Many files have none.',
+  players: 'Read from gamelist.xml.',
+  year: 'Read from gamelist.xml.'
+}
+
+interface RuleOptionSet {
+  values: { value: string; count: number }[]
+  lacking: number
+  unreadable: number
+}
+type RuleOptions = Record<RuleField, RuleOptionSet>
+interface RuleSummary {
+  changed: number
+  matched: number
+  alreadyTagged: number
+  skippedByHand: number
+  lacking: number
+  unreadable: number
+}
+interface RulePreview {
+  key: string
+  summary: RuleSummary | null
+  sample: { name: string; console: string }[]
+}
+
+function RulesPanel({
+  screen,
+  editable,
+  busy,
+  run,
+  change
+}: {
+  screen: TagScreen
+  editable: boolean
+  busy: boolean
+  run: ToolScreenProps['run']
+  change: (action: string, args?: Record<string, unknown>) => Promise<{ status: string; reason?: string; report?: RuleSummary | null } | null>
+}) {
+  const [options, setOptions] = useState<RuleOptions | null>(null)
+  const [optionsError, setOptionsError] = useState<string | null>(null)
+  const [field, setField] = useState<RuleField>('console')
+  const [value, setValue] = useState('')
+  const [tagId, setTagId] = useState('')
+  const [preview, setPreview] = useState<RulePreview | null>(null)
+  const [result, setResult] = useState<string | null>(null)
+  const [previewing, setPreviewing] = useState(false)
+  const [deleteAsk, setDeleteAsk] = useState<string | null>(null)
+
+  const loadOptions = async () => {
+    try {
+      const outcome = await run('ruleOptions')
+      if (!outcome.ok) return setOptionsError('The choices could not be read. Nothing was changed.')
+      setOptions((outcome.value as { options: RuleOptions }).options)
+      setOptionsError(null)
+    } catch {
+      setOptionsError('The choices could not be read. Nothing was changed.')
+    }
+  }
+
+  useEffect(() => {
+    void loadOptions()
+    // Read once when the panel opens, and again after each change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screen.version])
+
+  const key = `${tagId}|${field}|${value}`
+  useEffect(() => setPreview(null), [key])
+  useEffect(() => setValue(''), [field])
+  useEffect(() => {
+    if (!tagId && screen.tags.length > 0) setTagId(screen.tags[0]!.id)
+  }, [screen.tags, tagId])
+
+  const consoleName = new Map(screen.consoles.map((c) => [c.folder, c.name]))
+  const tagName = new Map(screen.tags.map((t) => [t.id, t.name]))
+  const choices = options?.[field]
+  const chosenValue = value || choices?.values[0]?.value || ''
+  const canUse = editable && screen.tags.length > 0 && chosenValue !== ''
+  const nameOf = (v: string) => (field === 'console' ? consoleName.get(v) ?? v : v)
+
+  const doPreview = async () => {
+    if (!canUse) return
+    setPreviewing(true)
+    setResult(null)
+    try {
+      const outcome = await run('previewRule', { version: screen.version, tagId, field, value: chosenValue })
+      if (!outcome.ok) return setResult('The preview could not be made. Nothing was changed.')
+      const v = outcome.value as { status: string; reason?: string; summary?: RuleSummary | null; sample?: { name: string; console: string }[] }
+      if (v.status !== 'done') return setResult(v.reason ?? 'The file changed since it was read, so it has been reloaded. Check it and try again.')
+      setPreview({ key, summary: v.summary ?? null, sample: v.sample ?? [] })
+    } catch {
+      setResult('The preview could not be made. Nothing was changed.')
+    } finally {
+      setPreviewing(false)
+    }
+  }
+
+  const save = async () => {
+    const outcome = await change('saveRule', { tagId, field, value: chosenValue })
+    if (outcome?.status === 'done') {
+      setResult(`Saved the rule. It tagged ${plural(outcome.report?.changed ?? 0, 'game')}.`)
+      setPreview(null)
+      void loadOptions()
+    }
+  }
+
+  const runAll = async () => {
+    const outcome = await change('runRules')
+    if (outcome?.status === 'done') setResult(`Ran the rules again. It tagged ${plural(outcome.report?.changed ?? 0, 'game')}.`)
+  }
+
+  const remove = async (ruleId: string) => {
+    setDeleteAsk(null)
+    const outcome = await change('deleteRule', { ruleId })
+    if (outcome?.status === 'done') setResult('Deleted the rule. The tag stays on the games. Undo can put it back.')
+  }
+
+  const lackingOf = (f: RuleField) => options?.[f].lacking ?? 0
+  const unreadableOf = (f: RuleField) => options?.[f].unreadable ?? 0
+
+  return (
+    <section className="gt-section" aria-labelledby="gt-rules-head">
+      <h2 id="gt-rules-head">Rules</h2>
+      <p className="muted small">
+        A rule puts one tag on every game that matches. It only adds tags. It never removes one, and it never puts back a
+        tag you took off a game by hand.
+      </p>
+      {optionsError && <p className="gt-problem">{optionsError}</p>}
+      {editable && screen.tags.length === 0 && <p className="muted small">Make a tag first, then write a rule for it.</p>}
+
+      {editable && screen.tags.length > 0 && options && (
+        <div className="gt-rule">
+          <label>
+            <span>Field</span>
+            <select value={field} onChange={(e) => setField(e.target.value as RuleField)} disabled={busy}>
+              {(Object.keys(RULE_LABEL) as RuleField[]).map((f) => (
+                <option key={f} value={f}>
+                  {RULE_LABEL[f]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span>Is</span>
+            {field === 'genre' ? (
+              <>
+                <input
+                  type="text"
+                  list="gt-rule-genres"
+                  value={value}
+                  maxLength={100}
+                  placeholder={choices?.values[0]?.value ?? ''}
+                  onChange={(e) => setValue(e.target.value)}
+                  disabled={busy}
+                />
+                <datalist id="gt-rule-genres">
+                  {choices?.values.map((v) => (
+                    <option key={v.value} value={v.value} />
+                  ))}
+                </datalist>
+              </>
+            ) : (
+              <select value={chosenValue} onChange={(e) => setValue(e.target.value)} disabled={busy || !choices?.values.length}>
+                {choices?.values.length ? (
+                  choices.values.map((v) => (
+                    <option key={v.value} value={v.value}>
+                      {nameOf(v.value)} ({v.count.toLocaleString()})
+                    </option>
+                  ))
+                ) : (
+                  <option value="">Nothing to choose</option>
+                )}
+              </select>
+            )}
+          </label>
+          <label>
+            <span>Give the tag</span>
+            <select value={tagId} onChange={(e) => setTagId(e.target.value)} disabled={busy}>
+              {screen.tags.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="muted small">{RULE_NOTE[field]}</p>
+          {field !== 'console' && (
+            <p className="muted small" aria-live="polite">
+              {plural(lackingOf(field), 'game')} have no {LACK_WORD[field]} detail, so they are not matched.
+              {unreadableOf(field) > 0 &&
+                ` ${plural(unreadableOf(field), 'game')} are in a console whose list could not be read, so they are not matched either.`}
+            </p>
+          )}
+          <p className="gt-actions">
+            <button type="button" className="outline" onClick={doPreview} disabled={busy || previewing || !canUse}>
+              Preview
+            </button>
+          </p>
+
+          {preview && preview.key === key && preview.summary && (
+            <div className="gt-preview" aria-live="polite">
+              <p>
+                <strong>This would tag {plural(preview.summary.changed, 'game')}.</strong>{' '}
+                <span className="muted small">
+                  {plural(preview.summary.alreadyTagged, 'game')} already have it. {plural(preview.summary.skippedByHand, 'game')} were
+                  taken off by hand, so they are left out.
+                </span>
+              </p>
+              {preview.sample.length > 0 && (
+                <ul className="gt-sample" aria-label="Games this rule would tag">
+                  {preview.sample.slice(0, 20).map((g, i) => (
+                    <li key={`${g.console}/${g.name}/${i}`}>
+                      {g.name} <span className="muted small">{g.console}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {preview.sample.length > 20 && (
+                <p className="muted small">and {plural(preview.summary.changed - 20, 'more game')}</p>
+              )}
+              <p className="gt-actions">
+                <button type="button" onClick={save} disabled={busy}>
+                  Save the rule and tag now
+                </button>
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {result && (
+        <p className="muted small" role="status">
+          {result}
+        </p>
+      )}
+
+      {screen.rules.length > 0 && (
+        <>
+          <h3 className="gt-subhead">Saved rules</h3>
+          <ul className="gt-rules">
+            {screen.rules.map((rule) => (
+              <li key={rule.id}>
+                <span>
+                  <strong>{tagName.get(rule.tagId) ?? rule.tagName}</strong>: {RULE_LABEL[rule.field]} is "
+                  {rule.field === 'console' ? consoleName.get(rule.value) ?? rule.value : rule.value}"
+                </span>
+                {editable && deleteAsk !== rule.id && (
+                  <button type="button" className="link" onClick={() => setDeleteAsk(rule.id)} disabled={busy}>
+                    Delete rule
+                  </button>
+                )}
+                {editable && deleteAsk === rule.id && (
+                  <ConfirmRow
+                    text="Delete this rule? The tag stays on the games that have it."
+                    action="Delete rule"
+                    busy={busy}
+                    onConfirm={() => remove(rule.id)}
+                    onCancel={() => setDeleteAsk(null)}
+                  />
+                )}
+              </li>
+            ))}
+          </ul>
+          {editable && (
+            <p className="gt-actions">
+              <button type="button" className="outline" onClick={runAll} disabled={busy}>
+                Run all rules again
+              </button>
+              <span className="muted small">Tags games added to the card since the rules were saved. Adds only.</span>
+            </p>
+          )}
+        </>
+      )}
+    </section>
   )
 }
 
@@ -412,6 +700,8 @@ export function TagsScreen({ run }: ToolScreenProps) {
           </ul>
         )}
       </section>
+
+      <RulesPanel screen={screen} editable={editable} busy={busy} run={run} change={change} />
 
       <section className="gt-section" aria-labelledby="gt-games-head">
         <h2 id="gt-games-head">Games</h2>

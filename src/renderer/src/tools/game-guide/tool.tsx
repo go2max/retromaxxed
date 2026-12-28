@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { GuideView, ViewConsole, ViewGame } from '../../../../core/compatibility'
-import { EMPTY_GUIDE_TEXT, MATCHED_BY_NAME, NOT_TESTED } from '../../../../core/compatibility-format'
+import { EMPTY_GUIDE_TEXT, NOT_TESTED, PROBABLY_THIS_GAME } from '../../../../core/compatibility-format'
 import { normaliseText } from '../../../../core/search'
 import type { ToolScreen, ToolScreenProps } from '../index'
 import { AddResult, type GameChoice } from './AddResult'
@@ -35,9 +35,9 @@ function GameRow({ game, folder, consoleName, onAdd }: { game: ViewGame; folder:
         </button>
       </div>
       {game.matched === 'none' && <p className="muted small">{NOT_TESTED}</p>}
-      {game.matched === 'name' && <p className="muted small">{MATCHED_BY_NAME}</p>}
       {game.results.map((r, i) => (
         <div key={i} className="guide-result">
+          {r.match === 'similar' && <p className="muted small">{PROBABLY_THIS_GAME}</p>}
           <p>
             <strong>{r.ratingLabel}</strong>
             <span className="muted"> · {r.system} · tested {r.date} · {r.tester}</span>
