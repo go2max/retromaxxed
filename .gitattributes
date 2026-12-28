@@ -3,3 +3,6 @@
 
 handheld/** text eol=lf
 library/** text eol=lf
+
+# Start-up files are compared byte for byte, so Windows must not change their line endings.
+test/fixtures/usb-boot/*.ini text eol=lf

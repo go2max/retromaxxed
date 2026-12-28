@@ -1,6 +1,6 @@
-import { Fragment, useEffect, useId, useMemo, useState } from 'react'
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { HandheldStatus, ThemeBackgrounds } from '../../../core/handheld-types'
-import { plural, REMOVED_TEXT } from './text'
+import { CLOCK_WARNING_TEXT, clockTurningOn, plural, REMOVED_TEXT } from './text'
 import { ConsoleMenu } from './ConsoleMenu'
 import { SpeedPresets } from './SpeedPresets'
 import { EVERY_SETTING, SHAPE_SETTINGS, type SettingEntry } from '../../../core/handheld-catalogue'
@@ -228,6 +228,16 @@ function Clock({ view, onOpenBackup }: { view: HandheldState; onOpenBackup: () =
         Many handhelds lose the time when they are switched off, so games that show the time of day can be stuck. This sets
         the handheld's clock from this computer's time at each start.
       </p>
+      <div className="clock-routes">
+        <p className="muted small">There are two ways to set the time:</p>
+        <ul>
+          <li>
+            With Wi-Fi: put the handheld online once, then check its clock. Many systems set the time by themselves when they are
+            online.
+          </li>
+          <li>Without Wi-Fi: turn on the choice below. The handheld sets the time from this card at each start.</li>
+        </ul>
+      </div>
       <p className="callout">
         Some games use a real clock, such as some Pokémon games. Changing the clock can change what they show or when events happen.
         Make a save backup before you turn this on.{' '}
@@ -502,6 +512,12 @@ function LastPlayed({ view }: { view: HandheldState }) {
 
 export function HandheldTab({ view, driveId, onOpenBackup }: { view: HandheldState; driveId: string; onOpenBackup: () => void }) {
   const { ensureLoaded, read } = view
+  const [clockAsk, setClockAsk] = useState(false)
+  const clockAskRef = useRef<HTMLElement>(null)
+  // The warning sits above the sticky save bar: bring it into view, so it is read before the save.
+  useEffect(() => {
+    if (clockAsk) clockAskRef.current?.scrollIntoView({ block: 'center' })
+  }, [clockAsk])
   useEffect(() => {
     ensureLoaded()
   }, [ensureLoaded])
@@ -522,6 +538,7 @@ export function HandheldTab({ view, driveId, onOpenBackup }: { view: HandheldSta
 
   const status = read.value
   const helperReady = status.helper === 'ready'
+  const clockOn = clockTurningOn(view.base.settings, view.draft)
   return (
     <div className="handheld">
       <p className="muted">These settings are kept on the card. The handheld app reads them at each start.</p>
@@ -533,11 +550,44 @@ export function HandheldTab({ view, driveId, onOpenBackup }: { view: HandheldSta
       <Recording view={view} />
       <SpeedPresets view={view} />
       <EmulatorSettings view={view} />
+      {clockOn && clockAsk && (
+        <section className="clock-ask" ref={clockAskRef} tabIndex={-1} aria-labelledby="hh-clock-ask">
+          <h2 id="hh-clock-ask">Before you change the clock</h2>
+          <p>{CLOCK_WARNING_TEXT}</p>
+          <p className="clock-ask-buttons">
+            <button type="button" className="link" onClick={onOpenBackup}>
+              Go to Backup
+            </button>
+            <button type="button" onClick={() => setClockAsk(false)}>
+              Not now
+            </button>
+            <button
+              type="button"
+              className="primary"
+              onClick={() => {
+                setClockAsk(false)
+                void view.save()
+              }}
+            >
+              Save and set the clock
+            </button>
+          </p>
+        </section>
+      )}
       <div className="save-bar" role="region" aria-label="Save settings">
         <p className="save-state" aria-live="polite">
           {view.dirty ? 'Not saved yet' : view.saveNote?.text ?? ''}
         </p>
-        <button type="button" className="primary" disabled={!view.dirty || view.saving} onClick={view.save}>
+        <button
+          type="button"
+          className="primary"
+          disabled={!view.dirty || view.saving}
+          onClick={() => {
+            // The clock is changed only by this save: ask first, so the warning and the backup offer come before any change.
+            if (clockOn) setClockAsk(true)
+            else void view.save()
+          }}
+        >
           {view.saving ? 'Saving…' : 'Save to card'}
         </button>
         {!helperReady && (
