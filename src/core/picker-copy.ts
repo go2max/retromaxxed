@@ -263,6 +263,7 @@ export async function copyPicks(input: CopyInput): Promise<CopyOutcome> {
     }
     if (signal.aborted) stop = 'cancelled'
     let reason: NotCopiedReason | null = null
+    const own: { key: string; path: string }[] = []
     for (const file of pick.files) {
       if (doneKeys.has(file.key)) continue
       if (signal.aborted) {
@@ -284,6 +285,7 @@ export async function copyPicks(input: CopyInput): Promise<CopyOutcome> {
         else {
           written.push(dst)
           doneKeys.add(file.key)
+          own.push({ key: file.key, path: dst })
         }
       } catch (error) {
         if (!(await cardStillThere(pick.root))) reason = 'card-removed'
@@ -294,6 +296,12 @@ export async function copyPicks(input: CopyInput): Promise<CopyOutcome> {
       input.progress(Math.min(done, total), total)
     }
     if (reason) {
+      // A game missing one of its discs doesn't work, so the files this game did get are taken away again. They are
+      // only ever files this copy has just made, by exact path. A file a finished game already uses isn't in this list.
+      for (const file of own) {
+        await rm(file.path, { force: true }).catch(() => {})
+        doneKeys.delete(file.key)
+      }
       notCopied.push({ id: pick.id, title: pick.title, reason })
       if (reason === 'card-removed' || reason === 'disk-full' || reason === 'cancelled') stop = reason
     } else {

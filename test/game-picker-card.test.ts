@@ -369,6 +369,20 @@ describe('copying the set', () => {
     expect(await leftovers(join(out, outcome.folder))).toEqual([])
   })
 
+  it('leaves no half of a game with several discs behind', async () => {
+    const { picks, choices } = await scanAndPick({ always: ['gba/Beta.gba', 'psx/Disc Game.m3u'], totalBytes: 60_000 })
+    const outcome = (await copyPicks(
+      copyArgs(picks, out, choices, {
+        beforeFile: (path: string) => {
+          if (path === 'psx/Disc Game (Disc 2).cue') return Object.assign(new Error('no space left'), { code: 'ENOSPC' })
+        }
+      })
+    )) as Extract<CopyOutcome, { notCopied: unknown }>
+    expect(outcome.notCopied.map((n) => n.id)).toContain('psx/Disc Game.m3u')
+    expect(await readdir(join(out, outcome.folder, 'psx')).catch(() => [])).toEqual([])
+    expect(await readdir(join(out, outcome.folder, 'gba'))).toContain('Beta.gba')
+  })
+
   it('when the person cancels, lists what was not copied', async () => {
     const { picks, choices } = await scanAndPick({ always: ['gba/Beta.gba', 'gba/Gamma.gba'], totalBytes: 60_000 })
     const controller = new AbortController()
