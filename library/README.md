@@ -1,0 +1,34 @@
+# Community library: the owner's setup
+
+This folder is the whole content of the public library repository. Copy it into a new, **public** repository (the library must be public, so the app can read it without a password).
+
+## Steps
+
+1. **Create the repository.** On GitHub, make a new public repository, for example `rk3326-library`. Do not add a README there.
+2. **Copy this folder in.** Copy everything in this `library/` folder to the top of the new repository, so `robot/`, `index.json`, `files/` and the rest sit at the top level. Keep the `.gitkeep` file in `files/`.
+3. **Copy the two templates.**
+   - `workflows/share.yml` to `.github/workflows/share.yml`
+   - `issue-template/share.yml` to `.github/ISSUE_TEMPLATE/share.yml`
+   Make the folders if they are not there.
+4. **Make the label.** In the repository, go to Issues, then Labels, and create `library-share` (the form adds it) and `check-later` (the robot adds it when a check must wait).
+5. **Create a VirusTotal key.** Sign in to VirusTotal, open your account's API key, and copy it. Use a free key only for this project; the free key has a daily limit of 500 requests and must not be used for a commercial product. Read VirusTotal's terms before you use it.
+6. **Put the key in a repository secret.** Go to Settings, then Secrets and variables, then Actions, then New repository secret. Name it exactly `VIRUSTOTAL_API_KEY` and paste the key. Never paste the key in an issue, a file, a commit or a chat. It is read only by the "Ask VirusTotal (key)" step.
+7. **Allow the robot to push.** Go to Settings, then Actions, then General. Under Workflow permissions, leave the default read permission. The workflow asks for write permission for itself, so nothing else needs changing.
+8. **Check the size list.** Open `robot/src/size-rules.json`. Each console lists exact sizes and a source. Keep only sizes you have checked yourself.
+9. **Run a test.** Open the form (Issues, then New issue, then "Share a save") with a real save from the app, and watch the Actions tab.
+
+## The switch and the limits
+
+- To stop all publishing at once, change `"publishing"` to `false` in `config.json` and commit it. Waiting shares stay waiting.
+- Daily limits are in `config.json`. The counts are in `state/limits.json`, which the robot commits.
+- To remove an item, add its `id` and `sha256` to `removed.json` and commit it. Also delete `files/<sha256>.zip`.
+
+## Rebuilding the robot
+
+`robot/check-share.mjs` is built from the app's code. It is never edited by hand. To rebuild it, run `node library/robot/build.mjs` in the app repository, then copy the new file here. The app's tests fail if the two differ.
+
+## Known gaps
+
+- Only Game Boy Advance saves are listed for now.
+- The attachment link pattern is the one GitHub's user-attachments addresses use. Check it with a real attachment before you open the library, and change the pattern in `robot/src/check.ts` if it differs.
+- A maintainer must look at any item that the check says is "check-later". Nothing waits forever in silence: each one has a label.

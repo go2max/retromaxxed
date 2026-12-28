@@ -1,0 +1,80 @@
+# Copy this file to .github/workflows/share.yml in the library repository (see README.md).
+# It runs when someone submits the "Share a save" form. Three steps check the file; only one step has the key.
+name: Library robot
+
+on:
+  issues:
+    types: [opened]
+
+# Nothing is granted by default. The job asks for the two things it needs, and why:
+# contents: write  - commit the new file, index.json and state/limits.json, then push them.
+# issues: write   - post the fixed reply, add the check-later label and close the issue.
+permissions: {}
+
+# One run at a time, so two shares can't overwrite the index. Runs are queued, never cancelled.
+concurrency:
+  group: library-robot
+  cancel-in-progress: false
+
+jobs:
+  check:
+    # Only issues made by the form. The label is set by the form template.
+    if: contains(github.event.issue.labels.*.name, 'library-share')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      # Pinned to a full commit SHA (actions/checkout v4.3.1). Not persisting the token: only the push step uses it.
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          persist-credentials: false
+
+      # Pinned to a full commit SHA (actions/setup-node v4.4.0).
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+
+      # Reads the form and the file, and checks them. No key here. Submitted text is read only by the script, never by shell.
+      - name: Read and check the save (no key)
+        run: node robot/check-share.mjs prepare
+
+      # The only step with the key. It reads only the hash, the consent box and today's count, never the form text.
+      - name: Ask VirusTotal (key)
+        if: hashFiles('robot-out/vt-request.json') != ''
+        env:
+          VT_API_KEY: ${{ secrets.VIRUSTOTAL_API_KEY }}
+        run: node robot/check-share.mjs vt
+
+      # Writes the new file, the index and the counts. No key here.
+      - name: Publish or wait (no key)
+        if: hashFiles('robot-out/result.json') != ''
+        run: node robot/check-share.mjs finish
+
+      # Commits only the library's own files, then pushes with the token. No force push.
+      - name: Save to the repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add index.json files state
+          if git diff --cached --quiet; then
+            echo "Nothing to save."
+            exit 0
+          fi
+          git -c user.name="library-robot" -c user.email="library-robot@users.noreply.github.com" commit -m "Library robot: update the library"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:${GITHUB_REF_NAME}"
+
+      # Fixed sentences only. The issue number is a number from GitHub, not submitted text.
+      - name: Reply, label or close
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          gh issue comment "$ISSUE_NUMBER" --body-file robot-out/reply.md
+          if [ "$(jq -r .label robot-out/result.json)" = "check-later" ]; then
+            gh issue edit "$ISSUE_NUMBER" --add-label check-later
+          fi
+          if [ "$(jq -r .close robot-out/result.json)" = "true" ]; then
+            gh issue close "$ISSUE_NUMBER"
+          fi

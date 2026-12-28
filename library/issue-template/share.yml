@@ -1,0 +1,61 @@
+# Copy this file to .github/ISSUE_TEMPLATE/share.yml in the library repository (see README.md).
+name: Share a save
+description: Send one save to the library. A robot checks it before anything is listed.
+labels: ["library-share"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Only save files are accepted. Games, BIOS files, programs, archives, save states and PSP saves are refused.
+        A save can hold a name typed in a game. Check it before you send it.
+  - type: dropdown
+    id: console
+    attributes:
+      label: Console
+      options:
+        - Game Boy Advance
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Game title
+      description: Up to 200 letters.
+    validations:
+      required: true
+  - type: input
+    id: emulator
+    attributes:
+      label: Emulator
+      description: Up to 80 letters, such as mGBA.
+  - type: dropdown
+    id: progress
+    attributes:
+      label: Progress
+      options:
+        - Started
+        - Halfway
+        - Finished
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: file
+    attributes:
+      label: Save file
+      description: Drag the .zip made by the app's Share button into this box. Keep only the one link GitHub adds.
+    validations:
+      required: true
+  - type: checkboxes
+    id: names
+    attributes:
+      label: Names
+      options:
+        - label: I checked for names typed in the game
+          required: true
+  - type: checkboxes
+    id: malware
+    attributes:
+      label: Malware check
+      options:
+        - label: I agree that a new file is sent to VirusTotal
