@@ -1,0 +1,25 @@
+.theme-section {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.theme-section h2 {
+  font-size: 1rem;
+  margin: 0 0 0.5rem;
+}
+
+.theme-warning {
+  border-left: 2px solid var(--line);
+  padding-left: 0.75rem;
+}
+
+.theme-list li {
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.theme-list li > div {
+  flex: 1;
+  min-width: 0;
+}

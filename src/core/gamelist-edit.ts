@@ -207,6 +207,35 @@ export function setGameNames(text: string, values: Map<string, string>): { text:
   return { text: next, paths: [...values.keys()] }
 }
 
+/**
+ * Removes the <video> tag of every entry whose video file `isGone` says is being set aside. `isGone` gets the video
+ * path as the list writes it, without "./" (such as "videos/Alpha.mp4"). Only those tag lines are removed. Returns
+ * the new text and how many tags went, or null when the result doesn't read back as intended. Nothing else changes.
+ */
+export function removeVideoTags(text: string, isGone: (videoPath: string) => boolean): { text: string; removed: number } | null {
+  const edits: { start: number; end: number; insert: string }[] = []
+  const gone: { path: string; tag: TagSpan }[] = []
+  for (const entry of scanGameList(text)) {
+    const tag = findTag(text, entry.openEnd, entry.end, 'video')
+    if (!tag) continue
+    if (!isGone(normalisePath(tag.value))) continue
+    edits.push({ start: lineStartIfBlank(text, tag.start), end: tagLineEnd(text, tag.end), insert: '' })
+    gone.push({ path: entry.path, tag })
+  }
+  if (edits.length === 0) return { text, removed: 0 }
+  const next = applyEdits(text, edits)
+  if (next === null) return null
+  // Read back: the same entries are there, and none of the removed videos is still named.
+  const before = scanGameList(text)
+  const after = scanGameList(next)
+  if (after.length !== before.length) return null
+  for (const entry of after) {
+    const tag = findTag(next, entry.openEnd, entry.end, 'video')
+    if (tag && isGone(normalisePath(tag.value))) return null
+  }
+  return { text: next, removed: gone.length }
+}
+
 /** Adds a new entry for a path before </gameList>. Null when the file has no such closing tag. */
 function addEntry(text: string, path: string, changes: TagChange[], eol: string): string | null {
   const close = text.lastIndexOf('</gameList>')
