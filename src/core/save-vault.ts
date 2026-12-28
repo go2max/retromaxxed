@@ -57,6 +57,8 @@ export interface VersionRef {
   /** True when every file was empty or all zero bytes. Such a version is a sighting, never the newest good copy. */
   empty: boolean
   files: FileRef[]
+  /** 'shared' for a copy that came from a shared file. Only chosen when the person picks it. */
+  from?: 'shared'
   [extra: string]: unknown
 }
 
@@ -477,6 +479,14 @@ function cardOf(drive: Drive): { name: string; fingerprint: string } {
  * It does not hold the busy flag, so other jobs can run beside it. `shouldStop` is asked before each save; when it
  * says stop, the keep stops there, keeping everything it has already done, and the missing list is not updated.
  */
+/**
+ * A version the person made or kept from their own card. Versions from a shared file are never the newest copy for
+ * keeping, putting back or sharing. They are chosen only when the person picks them.
+ */
+export function isOwnVersion(version: VersionRef): boolean {
+  return version.from !== 'shared'
+}
+
 export async function keepSaves(
   drive: Drive,
   vault: string,
@@ -539,7 +549,7 @@ export async function keepSaves(
         tooBig++
         continue
       }
-      const latest = record.versions[record.versions.length - 1]
+      const latest = record.versions.filter(isOwnVersion).at(-1)
       if (latest && sameFiles(latest.files, save)) {
         // The card matches the newest version. If that version's bytes were damaged in the vault, the card's copy repairs them.
         await healObjects(dir, latest, save, mounts.get(save.partition) ?? null)
@@ -711,7 +721,7 @@ export async function nextGoodFrom(snapshot: VaultSnapshot, key: string, version
   const at = record.versions.findIndex((v) => v.id === versionId)
   for (let i = at - 1; i >= 0; i--) {
     const candidate = record.versions[i]!
-    if (candidate.empty) continue
+    if (candidate.empty || !isOwnVersion(candidate)) continue
     const loaded = await versionFrom(snapshot, key, candidate.id)
     if (loaded.status === 'ok') return candidate.id
   }
@@ -846,4 +856,70 @@ export function versionPathsRefusal(folder: string, version: VersionRef): string
 /** Bytes a version holds, from its own record. Used to refuse a put-back that would be too big to hold in memory. */
 export function versionBytes(version: VersionRef): number {
   return version.files.reduce((sum, f) => sum + f.bytes, 0)
+}
+
+/** Where a version that came from a shared file belongs. The card is not touched: this only adds the copy to the vault. */
+export interface ImportTarget {
+  key: string
+  partition: string
+  folder: string
+  group: string
+  kind: SaveKind
+  game: string | null
+}
+
+/**
+ * Keeps a save from a shared file as a new version in the vault, so the Saves tab can preview and put it back like any
+ * other copy. Nothing on the card changes here. The record is never marked as seen on the card, so it isn't listed as
+ * missing. Returns the new version's id, or null when it couldn't be kept.
+ */
+export async function addImportedVersion(drive: Drive, vault: string, target: ImportTarget, files: { rel: string; data: Buffer }[]): Promise<string | null> {
+  if (files.length === 0 || files.length > MAX_FILES_PER_VERSION) return null
+  const dir = await cardDir(vault, drive)
+  if (dir === null) return null
+  return locked(dir, async () => {
+    const { index, source } = await loadIndex(dir, cardOf(drive))
+    if (source === 'newer') return null
+    const now = new Date()
+    const id = newVersionId(now)
+    const refs: FileRef[] = []
+    for (const file of files) {
+      const sha = sha256Of(file.data)
+      await writeObject(dir, file.data, sha)
+      refs.push({ rel: file.rel, sha256: sha, bytes: file.data.length })
+    }
+    const empty = files.every((f) => f.data.length === 0 || f.data.every((b) => b === 0))
+    const version: VersionRef = { id, seen: now.toISOString(), empty, files: refs, from: 'shared' }
+    const record: SaveRecord = index.saves[target.key] ?? {
+      key: target.key,
+      partition: target.partition,
+      folder: target.folder,
+      group: target.group,
+      kind: target.kind,
+      game: target.game,
+      present: false,
+      lastSeen: null,
+      versions: []
+    }
+    await writeVersionRecord(dir, fingerprintOf(drive) ?? 'unknown', record, version)
+    record.versions.push(version)
+    index.saves[target.key] = record
+    await writeIndex(dir, index)
+    return id
+  })
+}
+
+/** Sets the details and notes the person wrote about one of their own saves. Only that save's record changes. */
+export async function setSaveAbout(drive: Drive, vault: string, key: string, about: Record<string, unknown>): Promise<boolean> {
+  const dir = await existingCardFolder(vault, drive)
+  if (dir === null) return false
+  return locked(dir, async () => {
+    const { index, source } = await loadIndex(dir, cardOf(drive))
+    if (source === 'newer') return false
+    const record = index.saves[key]
+    if (!record) return false
+    record.about = about
+    await writeIndex(dir, index)
+    return true
+  })
 }

@@ -5,7 +5,7 @@ import appSource from '../../handheld/app.sh?raw'
 import bootSource from '../../handheld/payload/boot.sh?raw'
 import gameEndSource from '../../handheld/payload/game-end.sh?raw'
 import gameStartSource from '../../handheld/payload/game-start.sh?raw'
-import { isChoice, SETTINGS_CATALOGUE, settingById } from './handheld-catalogue'
+import { ALL_SETTINGS, isChoice, settingById } from './handheld-catalogue'
 import type {
   BackgroundPicture,
   HandheldOutcome,
@@ -121,8 +121,9 @@ export function buildApp(): string {
  * data/handheld-settings.json, so the script on the card has no file, key or value of its own.
  */
 export function handheldTable(): string {
-  const rows = SETTINGS_CATALOGUE.map((entry) =>
-    [entry.id, entry.file, entry.key, entry.style, entry.tag ?? '-', entry.values.map((choice) => choice.value).join(' ')].join('|')
+  const rows = ALL_SETTINGS.map((entry) =>
+    // An ini setting's style carries its section: "ini:Graphics". Section names have no "|" in them (the catalogue checks).
+    [entry.id, entry.file, entry.key, entry.style === 'ini' ? `ini:${entry.section}` : entry.style, entry.tag ?? '-', entry.values.map((choice) => choice.value).join(' ')].join('|')
   )
   return ['HANDHELD_TABLE=(', ...rows.map((row) => `  '${row}'`), ')'].join('\n')
 }
@@ -223,7 +224,7 @@ export function formatSettings(
     `recordGames=${settings.recordGames ? 1 : 0}`
   ]
   if (removeRequested) lines.push('remove=1')
-  for (const entry of SETTINGS_CATALOGUE) {
+  for (const entry of ALL_SETTINGS) {
     const value = choices[entry.id]
     if (value !== undefined && isChoice(entry, value)) lines.push(`set.${entry.id}=${value}`)
   }

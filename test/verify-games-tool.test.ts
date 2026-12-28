@@ -36,7 +36,16 @@ const card: Drive = {
 describe('the Check game files tool', () => {
   it('has the id and group the Tools tab expects', () => {
     expect(tool.id).toBe('verify-games')
-    expect(Object.keys(tool.actions).sort()).toEqual(['check', 'chooseList', 'consoles'])
+    expect(Object.keys(tool.actions).sort()).toEqual(['check', 'chooseList', 'consoles', 'renameApply', 'renamePreview'])
+  })
+
+  it('refuses a rename preview or apply with made-up ids, and changes nothing', async () => {
+    const preview = (await tool.actions.renamePreview!(contextFor(card), { listId: 'made-up', folder: 'nes', fileId: 1 })) as { ok: boolean }
+    expect(preview.ok).toBe(false)
+    const apply = (await tool.actions.renameApply!(contextFor(card), { previewId: 'made-up' })) as { ok: boolean }
+    expect(apply.ok).toBe(false)
+    const junk = (await tool.actions.renameApply!(contextFor(card), { previewId: { path: '/etc/passwd' } })) as { ok: boolean }
+    expect(junk.ok).toBe(false)
   })
 
   it('refuses a drive that runs the computer, before looking at anything on it', async () => {

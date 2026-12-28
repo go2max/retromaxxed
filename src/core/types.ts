@@ -1,3 +1,4 @@
+import type { SystemName } from './system-name'
 /** Shared shapes. Nothing in src/core may import Electron, so it can be tested on its own. */
 
 export interface Partition {
@@ -80,6 +81,8 @@ export interface CardReport {
   partitions: Partition[]
   chip: ChipResult
   system: SystemResult
+  /** The named system, when the card matches one of our markers (issue #6). Optional so older reports still work. */
+  systemName?: SystemName
   cloneHint: string | null
   screen: ScreenResult
   layout: CardLayout
@@ -119,6 +122,13 @@ export interface BackupSummary {
   /** ISO 8601. */
   created: string
   complete: boolean
+  /** BIOS files in this backup. Filled in only when the list is asked for them; 'unreadable' when the manifest can't be read. */
+  bios?: BiosTotals | 'unreadable'
+}
+
+export interface BiosTotals {
+  files: number
+  bytes: number
 }
 
 /** One game as a person would count it: a disc game with many files is one entry. */
