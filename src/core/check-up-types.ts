@@ -21,7 +21,7 @@ export type BackupCheckWord = 'good' | 'damaged' | 'no-record' | 'missing' | 'st
 export type BackupMade =
   | { kind: 'checked'; files: number; check: BackupCheckWord }
   | { kind: 'incomplete'; files: number; check: BackupCheckWord }
-  | { kind: 'failed'; reason: 'disk-full' | 'unsafe-folder' | 'card-removed' | 'other' }
+  | { kind: 'failed'; reason: 'disk-full' | 'unsafe-folder' | 'card-removed' | 'only-damaged-settings' | 'other' }
   | { kind: 'nothing' }
 
 /** The quick card test run during this check. Numbers and words only. */

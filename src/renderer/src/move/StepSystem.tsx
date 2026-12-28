@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { formatSize } from '../format'
 import { imageReasonText, toolText } from './text'
 import { move, type ImageResult, type SystemOption } from './useMove'
+import type { HashOutcome } from '../../../core/os-image'
 import { JobProgress, NextStep, type StepProps } from './MoveFlow'
 
 /** Loads the systems that suit this card, with the board the card gives (or none). */
@@ -113,9 +114,11 @@ export function StepDownload(props: StepProps) {
   const [result, setResult] = useState<ImageResult | null>(null)
   const [busy, setBusy] = useState(false)
   const [typed, setTyped] = useState('')
-  const [compare, setCompare] = useState<string | null>(null)
+  const [comparing, setComparing] = useState(false)
+  const [compare, setCompare] = useState<HashOutcome | null>(null)
   const checking = progressFor('image')
   const system = data?.systems.find((s) => s.system.id === view.systemId) ?? null
+  const published = system?.system.publishedHash ?? null
 
   const pick = async (practice: boolean) => {
     setBusy(true)
@@ -135,11 +138,31 @@ export function StepDownload(props: StepProps) {
   const doCompare = async () => {
     const text = typed.trim()
     if (!text) return
-    const outcome = await move.hashCheck(driveId, text)
-    setCompare(outcome ? outcome.note : 'Nothing to compare.')
+    setComparing(true)
+    setCompare(null)
+    try {
+      setCompare(await move.hashCheck(driveId, text))
+      const fresh = await move.view(driveId)
+      if (fresh) apply(fresh)
+    } catch {
+      setCompare({ status: 'nothing-to-compare', algorithm: null, matched: null, note: "The hash couldn't be compared. Nothing was changed.", warning: null, computed: [] })
+    } finally {
+      setComparing(false)
+      clearProgress('image')
+    }
+  }
+
+  const tickUnchecked = async (on: boolean) => {
+    const fresh = await move.acknowledgeUnchecked(driveId, on)
+    if (fresh) apply(fresh)
   }
 
   if (!view.systemId) return <p>Choose a system in step 2 first.</p>
+
+  // The last comparison made now, or the one kept for this file. Only a real match is ever called a match.
+  const shown = compare ?? view.hash
+  const matched = shown?.status === 'matches'
+  const refused = shown?.status === 'does-not-match'
 
   return (
     <div className="move-step-body">
@@ -178,29 +201,78 @@ export function StepDownload(props: StepProps) {
           </button>
         )}
       </p>
-      <JobProgress progress={checking} label="Checking the file" />
+      <JobProgress progress={checking} label={comparing ? 'Computing the hash' : 'Checking the file'} />
       {result?.status === 'refused' && <p className="callout">{imageReasonText(result.reason)}</p>}
       {result?.status === 'cancelled' && <p className="muted">{imageReasonText('cancelled')}</p>}
       {result?.status === 'failed' && <p className="callout">{result.reason === 'tool' ? toolText() : imageReasonText('other')}</p>}
-      {system?.system.publishedHash && (
+      {view.image && (
         <section className="section">
-          <h3>Compare with the published hash (optional)</h3>
+          <h3>Check the file</h3>
           <p className="muted">
-            The project publishes a {system.system.publishedHash.kind.toUpperCase()} hash of {system.system.publishedHash.of === 'download' ? 'the download' : 'the image'}. Paste it here to check the file.
+            {published
+              ? `The project publishes a ${published.kind === 'sha1' ? 'SHA-1' : published.kind === 'sha256' ? 'SHA-256' : 'MD5'} hash of ${published.of === 'download' ? 'the download' : 'the image'}. Paste it here.`
+              : 'The project publishes no hash. You can paste one from another source, or go on without a check.'}{' '}
+            SHA-256 and SHA-1 are the usual ones. An MD5 is compared only when a project publishes nothing else, and it catches a bad download, not a tampered one.
           </p>
           <label className="block">
-            <span className="row-name">Published hash</span>
+            <span className="row-name">Hash</span>
             <input className="search" value={typed} onChange={(e) => setTyped(e.target.value)} spellCheck={false} />
           </label>
           <p>
-            <button className="outline" disabled={!typed.trim() || !view.image} onClick={() => void doCompare()}>
+            <button className="outline" disabled={!typed.trim() || comparing || busy} onClick={() => void doCompare()}>
               Compare
             </button>
           </p>
-          {compare && (
-            <p className="muted" role="status">
-              {compare}
+
+          {matched && (
+            <p role="status">
+              <strong>Matches.</strong> {shown?.note}
             </p>
+          )}
+          {refused && (
+            <p className="callout" role="status">
+              <strong>Does not match.</strong> {shown?.note} This file can't be written. Download it again, then check it.
+            </p>
+          )}
+          {shown && !matched && !refused && (
+            <p className="muted" role="status">
+              {shown.note}
+            </p>
+          )}
+          {!shown && (
+            <p className="muted" role="status">
+              Not checked. Nothing has been compared with a hash yet.
+            </p>
+          )}
+          {shown?.warning && <p className="muted">{shown.warning}</p>}
+
+          {shown && shown.computed.length > 0 && (
+            <div>
+              <p className="muted">The hashes of the file, to compare by hand:</p>
+              {shown.computed.map((f) => (
+                <div key={f.role + f.name} className="hairline-block">
+                  <p>
+                    <span className="row-name">{f.role === 'image' ? 'The .img file' : 'The file you downloaded'}</span> {f.name}
+                  </p>
+                  <p>
+                    <span className="muted">SHA-256</span> <code className="hw-hash">{f.hashes.sha256}</code>
+                  </p>
+                  <p>
+                    <span className="muted">SHA-1</span> <code className="hw-hash">{f.hashes.sha1}</code>
+                  </p>
+                  <p>
+                    <span className="muted">MD5</span> <code className="hw-hash">{f.hashes.md5}</code>
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {!matched && !refused && (
+            <label className="check">
+              <input type="checkbox" checked={view.uncheckedOk} onChange={(e) => void tickUnchecked(e.target.checked)} />
+              <span>I understand this file is not checked against a published hash, and I still want to go on.</span>
+            </label>
           )}
         </section>
       )}

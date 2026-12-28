@@ -51,7 +51,7 @@ function toEntry(item: unknown): SystemEntry | null {
   let publishedHash: SystemInfo['publishedHash'] = null
   if (s.publishedHash !== null) {
     const h = s.publishedHash as Record<string, unknown> | undefined
-    if (!h || (h.kind !== 'sha1' && h.kind !== 'sha256') || (h.of !== 'image' && h.of !== 'download')) return null
+    if (!h || (h.kind !== 'sha1' && h.kind !== 'sha256' && h.kind !== 'md5') || (h.of !== 'image' && h.of !== 'download')) return null
     publishedHash = { kind: h.kind, of: h.of }
   }
 

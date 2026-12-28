@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { PlayReport, Suggestion } from '../../../preload/handheld-api'
+import type { MenuStats } from '../../../core/menu-counts'
 import { isBusy } from './text'
 
 export interface PlayState {
@@ -9,8 +10,13 @@ export interface PlayState {
   /** True once the card has no more games to offer. */
   noSuggestion: boolean
   suggesting: boolean
+  /** The menu's own start counts. Kept apart from play times. */
+  menu: MenuStats | null
+  menuStatus: 'loading' | 'ready' | 'error'
   ensureLoaded: () => void
   anotherOne: () => void
+  /** Saves the menu counts as CSV. Resolves to the status text, or null when nothing was saved. */
+  saveMenu: () => Promise<string | null>
 }
 
 /**
@@ -27,6 +33,8 @@ export function usePlay(driveId: string): PlayState {
   const mounted = useRef(true)
   const started = useRef(false)
   const suggestingRef = useRef(false)
+  const [menu, setMenu] = useState<MenuStats | null>(null)
+  const [menuStatus, setMenuStatus] = useState<PlayState['menuStatus']>('loading')
 
   useEffect(() => {
     mounted.current = true
@@ -69,6 +77,15 @@ export function usePlay(driveId: string): PlayState {
       } catch {
         if (mounted.current) setStatus('error')
       }
+      try {
+        const counts = await window.studio.readMenuStats(driveId)
+        if (mounted.current) {
+          setMenu(counts)
+          setMenuStatus(counts ? 'ready' : 'error')
+        }
+      } catch {
+        if (mounted.current) setMenuStatus('error')
+      }
       // Quiet: badges and suggestions are written only if recording is on, and never over another card action.
       void window.studio.syncPlays(driveId).catch(() => null)
       void pickOne()
@@ -81,7 +98,18 @@ export function usePlay(driveId: string): PlayState {
     suggestion,
     noSuggestion,
     suggesting,
+    menu,
+    menuStatus,
     ensureLoaded,
-    anotherOne: () => void pickOne()
+    anotherOne: () => void pickOne(),
+    saveMenu: async () => {
+      const result = await window.studio.saveMenuStats(driveId)
+      if (!result) return 'That did not work. Check the card is still in.'
+      if (result.status === 'saved') return `Saved ${Number(result.games).toLocaleString()} games. The card was not changed.`
+      if (result.status === 'nothing') return 'There were no counts to save.'
+      if (result.status === 'cancelled') return null
+      if (result.reason === 'on-card') return 'Choose a folder on your computer. Saving to the card is not allowed here.'
+      return 'The file could not be saved. Try another folder.'
+    }
   }
 }

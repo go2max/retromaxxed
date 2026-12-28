@@ -9,18 +9,22 @@ import { ZipFile } from 'yazl'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
   checkImage,
-  compareHash,
+  compareTyped,
   hashFile,
   defaultSevenZipPath,
-  normaliseTypedHash,
+  MD5_WARNING,
   parseListing,
+  parseTypedHash,
+  refuseTyped,
+  rolesToHash,
   readMbrPartitions,
   isSafeEntryName,
   ToolUnavailableError,
   unpackedPath
 } from '../src/core/os-image'
 import { SYSTEMS, type SystemEntry } from '../src/core/systems'
-import type { ImageCheck, SystemInfo } from '../src/core/move-types'
+import { hashGate, sameFile } from '../src/core/hash-gate'
+import type { FileHashes } from '../src/core/os-image'
 
 const IS_WINDOWS = process.platform === 'win32'
 const SECTOR = 512
@@ -477,77 +481,178 @@ describe('parseListing and entry names', () => {
   })
 })
 
-describe('compareHash', () => {
+describe('parseTypedHash', () => {
+  const hex = 'ab'.repeat(20)
+  it('reads a hash in the forms people paste, and says which type it is by its length', () => {
+    expect(parseTypedHash(hex)).toEqual({ ok: true, hash: hex, algorithm: 'SHA-1' })
+    expect(parseTypedHash(hex.toUpperCase())).toEqual({ ok: true, hash: hex, algorithm: 'SHA-1' })
+    expect(parseTypedHash(hex.match(/../g)!.join(':'))).toEqual({ ok: true, hash: hex, algorithm: 'SHA-1' })
+    expect(parseTypedHash(`sha1: ${hex}`)).toEqual({ ok: true, hash: hex, algorithm: 'SHA-1' })
+    expect(parseTypedHash(`${hex}  dArkOS-test.img`)).toEqual({ ok: true, hash: hex, algorithm: 'SHA-1' })
+    expect(parseTypedHash(`  ${hex}\n`)).toEqual({ ok: true, hash: hex, algorithm: 'SHA-1' })
+    const long = 'cd'.repeat(32)
+    expect(parseTypedHash(long)).toEqual({ ok: true, hash: long, algorithm: 'SHA-256' })
+    expect(parseTypedHash('e'.repeat(32))).toEqual({ ok: true, hash: 'e'.repeat(32), algorithm: 'MD5' })
+  })
+
+  it('says plainly what is wrong with a hash of the wrong length', () => {
+    expect(parseTypedHash('ab'.repeat(31))).toMatchObject({ ok: false, reason: expect.stringContaining('62 characters') })
+    expect(parseTypedHash('ab'.repeat(15))).toMatchObject({ ok: false, reason: expect.stringContaining('30 characters') })
+  })
+
+  it('refuses empty text, and text with no hash in it', () => {
+    expect(parseTypedHash('   ')).toMatchObject({ ok: false, reason: 'Type or paste the hash first.' })
+    expect(parseTypedHash('not a hash at all')).toMatchObject({ ok: false, reason: expect.stringContaining('No hash was found') })
+  })
+})
+
+describe('compareTyped', () => {
   const data = Buffer.from('an image for comparing hashes')
-  const check: ImageCheck = { ok: true, path: '/work/dArkOS-test.img', size: data.length, sha256: sha(data, 'sha256'), sha1: sha(data, 'sha1'), partitions: [] }
-  const sha1Only: SystemInfo = { ...SYSTEMS[0]!, publishedHash: { kind: 'sha1', of: 'image' } }
-  const none: SystemInfo = { ...SYSTEMS[0]!, publishedHash: null }
-  const download: SystemInfo = { ...SYSTEMS[0]!, publishedHash: { kind: 'sha256', of: 'download' } }
+  const hashesOf = (bytes: Buffer, path: string): FileHashes => ({
+    path,
+    size: bytes.length,
+    sha256: sha(bytes, 'sha256'),
+    sha1: sha(bytes, 'sha1'),
+    md5: createHash('md5').update(bytes).digest('hex')
+  })
+  const image = { role: 'image' as const, name: 'dArkOS-test.img', hashes: hashesOf(data, '/work/dArkOS-test.img') }
+  const archiveBytes = Buffer.from('the archive that holds the image')
+  const archive = { role: 'download' as const, name: 'dArkOS-test.img.xz', hashes: hashesOf(archiveBytes, '/dl/dArkOS-test.img.xz') }
 
-  it('matches pasted SHA-256 and SHA-1 in the forms people paste, and says which it compared', () => {
-    const s256 = sha(data, 'sha256')
-    const s1 = sha(data, 'sha1')
-    const colons = s256.match(/.{2}/g)!.join(':')
-    const spaced = s256.match(/.{4}/g)!.join(' ')
-    const pasted = [
-      s256,
-      s256.toUpperCase(),
-      colons,
-      spaced,
-      `SHA256: ${s256}`,
-      `sha-256 = ${s256}`,
-      `${s256}  dArkOS-test.img`,
-      `  ${s256}\n`
-    ]
-    for (const p of pasted) {
-      const r = compareHash(check, none, p)
-      expect(r.status, p).toBe('matches')
-      expect(r.algorithm).toBe('SHA-256')
-      expect(r.note).toMatch(/Compared the SHA-256 of dArkOS-test\.img/)
-    }
-    expect(compareHash(check, sha1Only, s1)).toMatchObject({ status: 'matches', algorithm: 'SHA-1' })
-    expect(compareHash(check, sha1Only, s1.toUpperCase())).toMatchObject({ status: 'matches', algorithm: 'SHA-1' })
+  it('matches a SHA-256 and says which type and which file', () => {
+    const r = compareTyped(sha(data, 'sha256'), 'sha256', 'image', [image])
+    expect(r).toMatchObject({ status: 'matches', algorithm: 'SHA-256', matched: 'image', warning: null })
+    expect(r.note).toContain('SHA-256')
+    expect(r.note).toContain('the .img file')
   })
 
-  it('reports a different hash as does-not-match, with the algorithm it used', () => {
-    expect(compareHash(check, sha1Only, '0'.repeat(40))).toMatchObject({ status: 'does-not-match', algorithm: 'SHA-1' })
-    expect(compareHash(check, none, '1'.repeat(64))).toMatchObject({ status: 'does-not-match', algorithm: 'SHA-256' })
+  it('checks an image hash against the .img only, never the archive', () => {
+    // The archive's own SHA-1 is typed, but the project publishes it for the image: no match.
+    const r = compareTyped(archive.hashes.sha1, 'sha1', 'image', [image])
+    expect(r).toMatchObject({ status: 'does-not-match', algorithm: 'SHA-1', matched: null })
+    expect(rolesToHash('image', false)).toEqual(['image'])
+    expect(rolesToHash('download', false)).toEqual(['download'])
+    expect(rolesToHash(null, false)).toEqual(['download', 'image'])
+    expect(rolesToHash(null, true)).toEqual(['image'])
   })
 
-  it('has nothing to compare for empty, unreadable or wrongly sized text', () => {
-    for (const text of ['', 'please see the release page', 'ab12']) {
-      expect(compareHash(check, sha1Only, text)).toMatchObject({ status: 'nothing-to-compare', algorithm: null })
-    }
+  it('matches an archive hash against the archive, and says so', () => {
+    const r = compareTyped(archive.hashes.sha256, 'sha256', 'download', [archive])
+    expect(r).toMatchObject({ status: 'matches', matched: 'download' })
+    expect(r.note).toContain('the file you downloaded')
   })
 
-  it('has nothing to compare when the image was not checked', () => {
-    expect(compareHash({ ok: false, reason: 'damaged' }, sha1Only, sha(data, 'sha1'))).toMatchObject({ status: 'nothing-to-compare', algorithm: null })
+  it('shows the hashes of each file it computed, so they can be compared by hand', () => {
+    const r = compareTyped('0'.repeat(64), null, null, [image, archive])
+    expect(r.status).toBe('does-not-match')
+    expect(r.computed.map((c) => c.hashes.sha256)).toEqual([image.hashes.sha256, archive.hashes.sha256])
   })
 
-  it('does not compare an image with a project hash of the download, and says to hash the download', () => {
-    const r = compareHash(check, download, sha(data, 'sha256'))
-    expect(r.status).toBe('nothing-to-compare')
-    expect(r.note).toMatch(/Hash the downloaded file/)
+  it('compares an MD5 only when the project publishes nothing else, and warns about what it shows', () => {
+    const md5 = image.hashes.md5
+    expect(compareTyped(md5, null, null, [image])).toMatchObject({ status: 'matches', algorithm: 'MD5', warning: MD5_WARNING })
+    expect(compareTyped(md5, 'md5', 'image', [image])).toMatchObject({ status: 'matches', algorithm: 'MD5' })
+    expect(compareTyped(md5, 'sha1', 'image', [image])).toMatchObject({ status: 'nothing-to-compare', algorithm: null })
+    expect(refuseTyped(md5, 'sha256')).toMatchObject({ status: 'nothing-to-compare' })
+    expect(refuseTyped(sha(data, 'sha256'), 'sha1')).toBeNull()
   })
 
-  it('compares a downloaded file hashed with hashFile, against the project hash of the download', async () => {
-    const dir = await newDir()
-    const download_ = join(dir, 'release.7z')
-    await writeFile(download_, data)
-    const hashes = await hashFile(download_)
-    expect(hashes).not.toBe('cancelled')
-    if (hashes === 'cancelled') return
-    const r = compareHash(hashes, download, sha(data, 'sha256'))
-    expect(r).toMatchObject({ status: 'matches', algorithm: 'SHA-256' })
-    expect(r.note).toMatch(/release\.7z/)
-    expect(compareHash(hashes, download, sha(data, 'sha1'))).toMatchObject({ status: 'matches', algorithm: 'SHA-1' })
+  it('has nothing to compare when the text is not a hash, or there is no file', () => {
+    expect(compareTyped('', null, null, [image])).toMatchObject({ status: 'nothing-to-compare' })
+    expect(compareTyped(sha(data, 'sha1'), null, null, [])).toMatchObject({ status: 'nothing-to-compare' })
+  })
+})
+
+describe('the write gate and the file identity', () => {
+  const sha256 = 'f'.repeat(64)
+
+  it('blocks a hash that does not match, and no acknowledgement gets past it', () => {
+    expect(hashGate(sha256, { imageSha256: sha256, status: 'does-not-match' }, null)).toEqual({ ok: false, why: 'hash-mismatch' })
+    expect(hashGate(sha256, { imageSha256: sha256, status: 'does-not-match' }, sha256)).toEqual({ ok: false, why: 'hash-mismatch' })
   })
 
-  it('normalises typed text', () => {
-    expect(normaliseTypedHash('  AB:cd ')).toBeNull()
-    const hex = '0a'.repeat(20)
-    expect(normaliseTypedHash(hex.toUpperCase())).toBe(hex)
-    expect(normaliseTypedHash(`${hex}  file.img`)).toBe(hex)
+  it('lets a match through', () => {
+    expect(hashGate(sha256, { imageSha256: sha256, status: 'matches' }, null)).toEqual({ ok: true })
+  })
+
+  it('says "not checked" with no result, and lets it go on only after the acknowledgement for this image', () => {
+    expect(hashGate(sha256, null, null)).toEqual({ ok: false, why: 'not-checked' })
+    expect(hashGate(sha256, undefined, 'e'.repeat(64))).toEqual({ ok: false, why: 'not-checked' })
+    expect(hashGate(sha256, null, sha256)).toEqual({ ok: true })
+  })
+
+  it('ignores a result kept for another image', () => {
+    expect(hashGate(sha256, { imageSha256: 'a'.repeat(64), status: 'matches' }, null)).toEqual({ ok: false, why: 'not-checked' })
+    expect(hashGate(sha256, { imageSha256: 'a'.repeat(64), status: 'does-not-match' }, null)).toEqual({ ok: false, why: 'not-checked' })
+  })
+
+  it('counts a file as the same only when size, time and SHA-256 are all the same', () => {
+    const checked = { size: 10, mtimeMs: 1000, sha256 }
+    expect(sameFile(checked, { size: 10, mtimeMs: 1000 }, sha256)).toBe(true)
+    expect(sameFile(checked, { size: 11, mtimeMs: 1000 }, sha256)).toBe(false)
+    expect(sameFile(checked, { size: 10, mtimeMs: 1001 }, sha256)).toBe(false)
+    expect(sameFile(checked, { size: 10, mtimeMs: 1000 }, 'e'.repeat(64))).toBe(false)
+    expect(sameFile(checked, { size: 10, mtimeMs: undefined }, sha256)).toBe(false)
+    expect(sameFile({ size: 10, mtimeMs: Number.NaN, sha256 }, { size: 10, mtimeMs: 1000 }, sha256)).toBe(false)
+  })
+})
+
+describe('a changed image, through the real check', () => {
+  // One changed byte in the first, middle and last block (each hash block is 1 MB; the test image is 8 MB).
+  it.each([
+    ['first', 1000],
+    ['middle', SIZE / 2],
+    ['last', SIZE - 1]
+  ])('fails the comparison and blocks writing when one byte in the %s block changed', async (_block, at) => {
+    const original = buildImage()
+    const { img } = await sourceFolder(original)
+    const published = await hashFile(img)
+    if (published === 'cancelled') throw new Error('unexpected')
+
+    const changed = Buffer.from(original)
+    changed[at] = changed[at]! ^ 0x01
+    await writeFile(img, changed)
+    const work = await newDir()
+    const check = await checkImage(img, work)
+    if (!check.ok) throw new Error(`the changed image should still be readable: ${check.reason}`)
+    const now = await hashFile(check.path)
+    if (now === 'cancelled') throw new Error('unexpected')
+
+    const outcome = compareTyped(published.sha256, 'sha256', 'image', [{ role: 'image', name: basename(img), hashes: now }])
+    expect(outcome.status).toBe('does-not-match')
+    expect(hashGate(check.sha256, { imageSha256: check.sha256, status: 'does-not-match' }, null)).toEqual({ ok: false, why: 'hash-mismatch' })
+  })
+
+  it('lets the same, unchanged image match', async () => {
+    const original = buildImage()
+    const { img } = await sourceFolder(original)
+    const published = await hashFile(img)
+    if (published === 'cancelled') throw new Error('unexpected')
+    const check = await checkImage(img, await newDir())
+    if (!check.ok) throw new Error('unreadable')
+    const now = await hashFile(check.path)
+    if (now === 'cancelled') throw new Error('unexpected')
+    const outcome = compareTyped(published.sha256, 'sha256', 'image', [{ role: 'image', name: basename(img), hashes: now }])
+    expect(outcome).toMatchObject({ status: 'matches', matched: 'image' })
+  })
+
+  it('refuses an archive that was cut off, so nothing can be compared or written from it', async () => {
+    const archive = join(await newDir(), 'dArkOS-test.zip')
+    await writeZip(archive, [{ name: 'dArkOS-test.img', data: buildImage() }])
+    const whole = await readFile(archive)
+    await writeFile(archive, whole.subarray(0, Math.floor(whole.length / 2)))
+    const work = await newDir()
+    const result = await checkImage(archive, work, { sevenZipPath: packer })
+    expect(result.ok).toBe(false)
+    expect(await jobFolders(work)).toEqual([])
+  })
+
+  it('stops a hash part-way when cancelled, and reports it as cancelled', async () => {
+    const file = join(await newDir(), 'big.bin')
+    await writeFile(file, randomBytes(4 * 1024 * 1024))
+    const c = new AbortController()
+    const result = await hashFile(file, c.signal, () => c.abort())
+    expect(result).toBe('cancelled')
   })
 })
 
@@ -559,7 +664,7 @@ describe('hashFile', () => {
     await writeFile(file, body)
     const seen: number[] = []
     const h = await hashFile(file, undefined, (done) => seen.push(done))
-    expect(h).toEqual({ path: file, size: body.length, sha256: sha(body, 'sha256'), sha1: sha(body, 'sha1') })
+    expect(h).toEqual({ path: file, size: body.length, sha256: sha(body, 'sha256'), sha1: sha(body, 'sha1'), md5: createHash('md5').update(body).digest('hex') })
     expect(seen[seen.length - 1]).toBe(body.length)
   })
 
