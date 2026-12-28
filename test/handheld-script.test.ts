@@ -724,6 +724,19 @@ d('start-up helper scripts', () => {
     expect(keys).not.toContain('b = backspace')
   })
 
+  it('a held d-pad direction repeats, and a held A, B or Start does not repeat', async () => {
+    await installHelper(drive())
+    runApp(['ok', 'no', 'ok'])
+    const lines = readFileSync(log, 'utf8').split('\n')
+    const keys = lines.slice(lines.indexOf('gptokeyb keys') + 1, lines.indexOf('gptokeyb keys end'))
+    for (const dir of ['up', 'down', 'left', 'right']) {
+      expect(keys).toContain(`${dir} = repeat`)
+    }
+    expect(keys).not.toContain('a = repeat')
+    expect(keys).not.toContain('b = repeat')
+    expect(keys).not.toContain('start = repeat')
+  })
+
   it('box sizes follow the measured screen: 45 by 17 gives 41 by 15, and 64 by 24 gives 60 by 16', async () => {
     await installHelper(drive())
     const small = runApp(['ok', 'no', 'ok'], 'roms/tools/RK3326 Studio.sh', { FAKE_STTY_SIZE: '17 45' })

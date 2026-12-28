@@ -77,3 +77,16 @@
   .gt-game { grid-template-columns: 1fr; }
   .gt-colour-name { margin-left: 0; }
 }
+
+/* Rules: one field per line, the label above it, so it reads at 640px and with a keyboard. */
+.gt-rule { display: grid; gap: 0.9rem; max-width: 420px; }
+.gt-rule label { display: grid; gap: 0.3rem; }
+.gt-rule label > span { font-size: 12px; color: var(--muted); }
+.gt-rule label select, .gt-rule label input[type='text'] { width: 100%; }
+.gt-rule input[type='text'] { min-width: 0; flex: none; }
+.gt-preview { display: grid; gap: 0.6rem; padding: 0.75rem 0 0.75rem 0.75rem; border-left: 2px solid var(--line); }
+.gt-sample { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.25rem; max-height: 14rem; overflow: auto; }
+.gt-subhead { font-size: 14px; margin: 0.5rem 0 0; }
+.gt-rules { list-style: none; margin: 0; padding: 0; display: grid; }
+.gt-rules li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.9rem; padding: 0.5rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.gt-rules li > span { min-width: 0; }

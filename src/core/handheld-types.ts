@@ -64,6 +64,11 @@ export type GameFix =
 export interface GameProblem {
   gameId: string
   kinds: GameProblemKind[]
+  /**
+   * True only when the file itself shows it is broken: 0 bytes, a damaged archive, a sheet whose file is missing,
+   * or a header that says it is not a game. False for "looks odd" and for anything the card failed to read.
+   */
+  sure: boolean
   /** Plain sentences: what is wrong and how sure we are. */
   details: string[]
   /** From the handheld's record. */
@@ -81,6 +86,11 @@ export interface GameCheckReport {
   /** Whether the handheld has been recording. */
   recording: boolean
   notes: string[]
+  /**
+   * True when the card gave several read errors. The check stopped early and offers no "Set aside" fix,
+   * because a failing card can make good games look broken.
+   */
+  cardFault: boolean
 }
 
 export type GameFixOutcome =
