@@ -1,7 +1,8 @@
-import { useEffect, useMemo, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useState, type KeyboardEvent } from 'react'
 import type { GameFix } from '../../../core/handheld-types'
 import type { ProblemRow } from '../../../preload/handheld-api'
 import { daySeconds, FIX_SHORT, KIND_WORDS, plural } from './text'
+import { RecipePanel } from './RecipePanel'
 import type { FixResult, ProblemsState } from './useProblems'
 import './handheld.css'
 
@@ -102,7 +103,8 @@ function ResultLine({ result, onUndo }: { result: FixResult; onUndo: () => void 
   }
 }
 
-function GameRow({ problem, view }: { problem: ProblemRow; view: ProblemsState }) {
+function GameRow({ driveId, problem, view }: { driveId: string; problem: ProblemRow; view: ProblemsState }) {
+  const [breaksLater, setBreaksLater] = useState(false)
   const result = view.results[problem.gameId]
   const asking = (fix: GameFix) => view.asking === `${problem.gameId}\n${fix.id}`
   const busy = view.fixing !== null || view.checking
@@ -135,6 +137,12 @@ function GameRow({ problem, view }: { problem: ProblemRow; view: ProblemsState }
           )}
         </div>
       )}
+      <div className="inline-actions">
+        <button type="button" className="link" aria-expanded={breaksLater} onClick={() => setBreaksLater(!breaksLater)}>
+          It starts, but breaks later
+        </button>
+      </div>
+      {breaksLater && <RecipePanel driveId={driveId} problem={problem} view={view} />}
       {problem.fixes.map((fix) =>
         asking(fix) ? (
           <Confirm key={fix.id} fix={fix} onYes={() => view.apply(problem, fix)} onNo={view.cancelAsk} />
@@ -145,7 +153,7 @@ function GameRow({ problem, view }: { problem: ProblemRow; view: ProblemsState }
   )
 }
 
-export function ProblemsList({ view, text }: { view: ProblemsState; text: string }) {
+export function ProblemsList({ driveId, view, text }: { driveId: string; view: ProblemsState; text: string }) {
   const { ensureChecked } = view
   useEffect(() => {
     ensureChecked()
@@ -230,7 +238,7 @@ export function ProblemsList({ view, text }: { view: ProblemsState; text: string
                     </li>
                   )}
                   {group.games.map((problem) => (
-                    <GameRow key={problem.gameId} problem={problem} view={view} />
+                    <GameRow key={problem.gameId} driveId={driveId} problem={problem} view={view} />
                   ))}
                 </ul>
               </section>

@@ -59,6 +59,24 @@ const progressListener = (channel: string) => (callback: (progress: BackupProgre
   }
 }
 
+export type RecipeLook =
+  | { status: 'unreadable' | 'differs'; reason: string }
+  | { status: 'read'; size: number; biosMissing: boolean; archiveDamaged: boolean; notes: string[] }
+export type RecipeOpen =
+  | { status: 'ok'; token: string; title: string; system: string; why: string; brokeAt: string; emulatorVersion: string; kind: string; changedBytes: number | null }
+  | { status: 'failed'; reason: string }
+  | { status: 'cancelled' }
+export type RecipeTry = { status: 'done'; undoId: string; name: string } | { status: 'failed'; reason: string }
+export interface RecipeSaveInput {
+  why: string
+  brokeAt: string
+  system: string
+  emulatorVersion: string
+  fixId?: string
+  token?: string
+}
+export type RecipePreview = { status: 'ok'; token: string; text: string } | { status: 'failed'; reason: string }
+
 export const handheldApi = {
   /** Finds games that may not start. Only reads. Null when the card has gone. */
   checkProblems: (id: string, deep: boolean): Promise<ProblemsCheck | null> => ipcRenderer.invoke('problems:check', id, deep),
@@ -68,6 +86,21 @@ export const handheldApi = {
   /** Applies one fix the checker offered for the game. The fix is looked up again before anything changes. */
   applyProblemFix: (id: string, gameId: string, fix: GameFix, deep: boolean): Promise<ProblemsFix | null> =>
     ipcRenderer.invoke('problems:fix', id, gameId, fix, deep),
+  /** Reads a game twice and says what it finds. Sends no path or checksum back. */
+  recipeLook: (id: string, gameId: string): Promise<RecipeLook | null> => ipcRenderer.invoke('recipe:look', id, gameId),
+  /** Picks a fix file, checks it against this exact game, and keeps it here under a token. */
+  recipeOpen: (id: string, gameId: string): Promise<RecipeOpen | null> => ipcRenderer.invoke('recipe:open', id, gameId),
+  /** Tries an opened fix's patch as a new copy beside the game. One Undo puts it back. */
+  recipeTryPatch: (id: string, gameId: string, token: string): Promise<RecipeTry | Busy | null> =>
+    ipcRenderer.invoke('recipe:try-patch', id, gameId, token),
+  /** Keeps "yes" or "no" in the card's record. "Not tried yet" is not sent. */
+  recipeAnswer: (id: string, gameId: string, answer: 'yes' | 'no' | 'not-tried'): Promise<{ status: string } | null> =>
+    ipcRenderer.invoke('recipe:answer', id, gameId, answer),
+  /** Builds the fix's exact text for the person to read. Writes nothing. */
+  recipePreviewSave: (id: string, gameId: string, input: RecipeSaveInput): Promise<RecipePreview | null> =>
+    ipcRenderer.invoke('recipe:preview-save', id, gameId, input),
+  /** Asks where to save the shown text, and writes it on this computer. */
+  recipeSave: (id: string, token: string): Promise<{ status: string; reason?: string } | null> => ipcRenderer.invoke('recipe:save', id, token),
   /** Puts one change back. Used by the Problems, Last Played and Repairs screens. */
   putBack: (id: string, changeId: string): Promise<UndoOutcome | Busy | null> => ipcRenderer.invoke('repairs:undo', id, changeId),
   /** The games the menu lists as played. Only reads. */

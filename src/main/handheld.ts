@@ -3,6 +3,7 @@ import { lstat, mkdir, readdir, readFile, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { applyGameFix } from '../core/game-fix'
+import { registerRecipeIpc } from './fix-recipe-ipc'
 import { checkGamesWithStats } from '../core/game-check'
 import { cleanLastPlayed, planLastPlayed } from '../core/last-played'
 import { buildMenuCsv, readMenuStats } from '../core/menu-stats'
@@ -252,6 +253,14 @@ export function registerHandheld(deps: HandheldDeps): void {
       }
       return outcome
     })
+  })
+
+  registerRecipeIpc({
+    findDrive: deps.findDrive,
+    vaultFor: deps.vaultFor,
+    run: (task) => locked(deps, task),
+    titleOf,
+    consoleOf
   })
 
   ipcMain.handle('repairs:undo', (_event, id: unknown, changeId: unknown) => {
