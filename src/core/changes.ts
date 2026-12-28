@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { crc32 } from 'node:zlib'
 import rawBios from '../../data/bios.json'
 import { TEMP_SUFFIX } from './backup'
-import { consoleInfo, consoleName } from './consoles'
+import { allConsoles, consoleInfo, consoleName } from './consoles'
 import { listGamesIn, type ListedFile } from './listing'
 import { isSaveFileName, PSP_SAVE_FOLDERS } from './saves'
 import { gamesPartitions } from './scan'
@@ -384,6 +384,12 @@ export async function planMoveToFolder(drive: Drive, gameId: string, folder: str
 
   const owner = ownerOf(gamesPartitions(drive), gameId)
   if (!owner) return emptyPlan(id, ['That game is no longer on the card.'])
+  // Arcade sets depend on files beside each other (parent and BIOS sets), so a single file never moves into or out of one.
+  const fromId = owner.localId.toLowerCase()
+  const fromArcade = allConsoles().some((c) => c.arcade && (fromId === c.folder || fromId.startsWith(`${c.folder}/`)))
+  if (info.arcade || fromArcade) {
+    return emptyPlan(id, ['Arcade sets depend on files beside each other, so this game is not moved between folders.'])
+  }
   const root = owner.partition.mountPath!
   let listing
   try {

@@ -314,7 +314,7 @@ export async function checkArcadeSets(root: string, list: SetList | null, option
   const notes: string[] = []
   const rootEntries = await readdir(root, { withFileTypes: true })
   const folderNames = new Map(rootEntries.filter((e) => e.isDirectory()).map((e) => [e.name.toLowerCase(), e.name]))
-  const arcadeFolders = allConsoles().filter((c) => c.arcade || c.folder === 'neogeo')
+  const arcadeFolders = allConsoles().filter((c) => c.arcade)
 
   const sites: ZipSite[] = []
   const folders: SetReport['folders'] = []
