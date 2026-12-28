@@ -74,7 +74,7 @@ interface StoredRecord {
   steps: MoveStep[]
   /** Freed records: what was kept in the archive folder, and why. */
   freeKept?: FreeKept[]
-  kind?: 'move' | 'edit' | 'add' | 'unpack' | 'saves' | 'rename'
+  kind?: 'move' | 'edit' | 'add' | 'unpack' | 'saves' | 'rename' | 'boot'
   edits?: EditStep[]
   /** "rename" records: the moves, applied before the edits. Undo reads each one from the card, not from memory. */
   renames?: MoveStep[]
@@ -319,7 +319,7 @@ export async function readChanges(drive: Drive): Promise<{ records: ChangeRecord
     const out: ChangeRecord[] = []
     let unreadable = 0
     let scanned = 0
-    for (const partition of gamesPartitions(drive)) {
+    for (const partition of [...gamesPartitions(drive), ...bootPartitions(drive)]) {
       const dir = await historyFolder(partition.mountPath!)
       if (dir === null) continue
       let names: string[]
@@ -856,6 +856,11 @@ function parseRecord(text: string, expectedId: string): StoredRecord | null {
     if (saves === null) return null
     return { id: expectedId, title, created, state, steps: [], kind: 'saves', saves }
   }
+  if (data.kind === 'boot') {
+    const boot = validateBootSteps(expectedId, data.saves)
+    if (boot === null) return null
+    return { id: expectedId, title, created, state, steps: [], kind: 'boot', saves: boot }
+  }
   if (data.kind === 'rename') {
     const renames = validateRenames(data.renames)
     const edits = Array.isArray(data.edits) && data.edits.length === 0 ? [] : validateEdits(expectedId, data.edits)
@@ -1029,7 +1034,7 @@ function serialise(record: StoredRecord): string {
   if (isAddKind(record.kind)) data.added = record.added
   if (record.kind === 'unpack' && record.guards?.length) data.guards = record.guards
   if (record.kind === 'unpack' && record.planned?.length) data.planned = record.planned
-  if (record.kind === 'saves') data.saves = record.saves
+  if (record.kind === 'saves' || record.kind === 'boot') data.saves = record.saves
   return JSON.stringify(data, null, 2) + '\n'
 }
 
@@ -1037,6 +1042,7 @@ function toChangeRecord(record: StoredRecord): ChangeRecord {
   const edits = record.edits ?? []
   const added = record.added ?? []
   const saves = (record.saves ?? []).filter((s) => s.changed)
+  const savesKind = record.kind === 'saves' || record.kind === 'boot'
   return {
     id: record.id,
     title: record.title,
@@ -1048,7 +1054,7 @@ function toChangeRecord(record: StoredRecord): ChangeRecord {
           ? edits.length
           : isAddKind(record.kind)
             ? added.length
-            : record.kind === 'saves'
+            : savesKind
               ? saves.length
               : record.steps.length,
     bytes:
@@ -1058,7 +1064,7 @@ function toChangeRecord(record: StoredRecord): ChangeRecord {
         ? edits.reduce((sum, e) => sum + e.newBytes, 0)
         : isAddKind(record.kind)
           ? added.reduce((sum, a) => sum + a.newBytes, 0)
-          : record.kind === 'saves'
+          : savesKind
             ? saves.reduce((sum, s) => sum + s.writtenBytes, 0)
             : record.steps.reduce((sum, s) => sum + s.bytes, 0),
     state: record.state === 'running' ? 'interrupted' : record.state,
@@ -2121,7 +2127,8 @@ async function findRecord(
   drive: Drive,
   id: string
 ): Promise<{ root: string; record: StoredRecord } | { reason: ChangeFailure }> {
-  const partitions = gamesPartitions(drive)
+  // The BOOT partition is searched too: a start-up files restore keeps its record there (see applyBootFiles).
+  const partitions = [...gamesPartitions(drive), ...bootPartitions(drive)]
   if (partitions.length === 0) return { reason: 'card-removed' }
   const found: { root: string; text: string }[] = []
   for (const partition of partitions) {
@@ -2167,7 +2174,7 @@ async function runUndo(drive: Drive, id: string, onProgress: OnProgress): Promis
     return runUndoAdded(root, record, onProgress)
   }
   if (isAddKind(record.kind)) return runUndoAdded(root, record, onProgress)
-  if (record.kind === 'saves') return runUndoSaves(root, record, onProgress)
+  if (record.kind === 'saves' || record.kind === 'boot') return runUndoSaves(root, record, onProgress)
 
   const total = record.steps.length
   const left: { path: string; reason: string }[] = []
@@ -2568,6 +2575,179 @@ async function runUndoSaves(root: string, record: StoredRecord, onProgress: OnPr
     return { status: 'failed', reason: await failureOf(error, root) }
   }
   return { status: 'done', files: saves.filter((s) => s.changed).length }
+}
+
+// ---- Start-up files (BOOT partition) ----
+//
+// Puts back the screen file (.dtb) and boot.ini, and nothing else, on the BOOT partition. Each file is copied first
+// (under the studio folder on BOOT), then written by a temporary file and a rename, read back and compared. Its record
+// is kind "boot", so undoSave and runUndoSaves put each one back exactly. Files are added or replaced, never removed.
+
+/** The BOOT partition's name on the card. */
+const BOOT_LABEL = 'BOOT'
+const BOOT_BEFORE = `${STUDIO}/boot-before`
+/** A start-up file name: boot.ini, or one .dtb file in the top folder. Nothing in a sub-folder. */
+const BOOT_NAME = /^(boot\.ini|[^\\/\0]+\.dtb)$/i
+
+/** The card's BOOT partitions that can be written to: labelled BOOT and opened. */
+export function bootPartitions(drive: Drive): Partition[] {
+  return drive.partitions.filter((p) => p.label?.toUpperCase() === BOOT_LABEL && !!p.mountPath)
+}
+
+/** Why a start-up file name can't be written, or null when it can. Only boot.ini and .dtb files in the BOOT top folder. */
+export function bootRefusal(rel: string): string | null {
+  if (!isSafeRelative(rel) || isStudioPath(rel) || rel.includes('/')) return "has a name this app can't write to"
+  if (!BOOT_NAME.test(rel)) return 'is not a start-up file'
+  return null
+}
+
+function validateBootSteps(id: string, raw: unknown): SaveStep[] | null {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_BOOT_FILES) return null
+  const seen = new Set<string>()
+  const out: SaveStep[] = []
+  for (const item of raw) {
+    if (!isObject(item)) return null
+    const { path, existed, beforeSha, beforeBytes, copy, writtenSha, writtenBytes, changed } = item
+    if (typeof path !== 'string' || bootRefusal(path) !== null) return null
+    if (seen.has(path.toLowerCase())) return null
+    seen.add(path.toLowerCase())
+    if (typeof existed !== 'boolean' || typeof changed !== 'boolean') return null
+    if (beforeSha !== null && (typeof beforeSha !== 'string' || !SHA256.test(beforeSha))) return null
+    if (existed !== (beforeSha !== null)) return null
+    if (typeof writtenSha !== 'string' || !SHA256.test(writtenSha)) return null
+    if (typeof beforeBytes !== 'number' || !Number.isSafeInteger(beforeBytes) || beforeBytes < 0) return null
+    if (typeof writtenBytes !== 'number' || !Number.isSafeInteger(writtenBytes) || writtenBytes < 0) return null
+    if (copy !== null && (typeof copy !== 'string' || copy !== `${BOOT_BEFORE}/${id}/${path}`)) return null
+    if (changed && existed && copy === null) return null
+    out.push({
+      path,
+      existed,
+      beforeSha: beforeSha as string | null,
+      beforeBytes: beforeBytes as number,
+      copy: copy as string | null,
+      writtenSha,
+      writtenBytes: writtenBytes as number,
+      changed
+    })
+  }
+  return out
+}
+
+/** Most start-up files one change may write. */
+const MAX_BOOT_FILES = 8
+
+/**
+ * Writes start-up files on the BOOT partition as one undoable change. Refuses anything that is not a boot.ini or a
+ * .dtb file in the top folder, any file with bytes that don't match their hash, and any card with no single BOOT
+ * partition. Each file that differs is copied first, then written, read back and compared. The record stays "running"
+ * if a step fails part way, so undo can finish the job.
+ */
+export async function applyBootFiles(
+  drive: Drive,
+  items: { path: string; sha256: string; data: Buffer }[],
+  reason: string,
+  onProgress: OnProgress = () => {},
+  signal?: AbortSignal
+): Promise<ApplyOutcome> {
+  if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
+  return exclusive(() => runApplyBoot(drive, items, reason, onProgress, signal), { status: 'failed', reason: 'other' })
+}
+
+async function runApplyBoot(
+  drive: Drive,
+  items: { path: string; sha256: string; data: Buffer }[],
+  reason: string,
+  onProgress: OnProgress,
+  signal: AbortSignal | undefined
+): Promise<ApplyOutcome> {
+  const failed = (reason: ChangeFailure): ApplyOutcome => ({ status: 'failed', reason })
+  const title = titleText(reason)
+  if (title === null) return failed('other')
+  const boots = bootPartitions(drive)
+  if (boots.length !== 1 || !Array.isArray(items) || items.length === 0 || items.length > MAX_BOOT_FILES) return failed('other')
+  const root = boots[0]!.mountPath!
+  const seen = new Set<string>()
+  for (const item of items) {
+    if (bootRefusal(item.path) !== null || !Buffer.isBuffer(item.data) || item.data.length > SAVE_MAX_FILE_BYTES) return failed('other')
+    if (sha256Of(item.data) !== item.sha256 || seen.has(item.path.toLowerCase())) return failed('other')
+    seen.add(item.path.toLowerCase())
+  }
+
+  const id = newChangeId()
+  const createdAt = new Date().toISOString()
+  const created: string[] = []
+  const steps: SaveStep[] = []
+  const currents = new Map<string, Buffer>()
+
+  try {
+    await checkRoot(root)
+    for (const w of items) {
+      const info = await entryAt(root, w.path)
+      if (info !== null && !info.isFile()) throw new Stop('other')
+      let current: Buffer | null = null
+      if (info !== null) {
+        if (info.size > SAVE_MAX_FILE_BYTES) throw new Stop('other')
+        current = await readFile(absOf(root, w.path))
+        if (current.length !== info.size) throw new Stop('changed-since-preview')
+        currents.set(w.path, current)
+      }
+      const beforeSha = current === null ? null : sha256Of(current)
+      const changed = beforeSha !== w.sha256
+      steps.push({
+        path: w.path,
+        existed: current !== null,
+        beforeSha,
+        beforeBytes: current?.length ?? 0,
+        copy: current !== null && changed ? `${BOOT_BEFORE}/${id}/${w.path}` : null,
+        writtenSha: w.sha256,
+        writtenBytes: w.data.length,
+        changed
+      })
+    }
+    if (steps.every((s) => !s.changed)) return { status: 'done', changeId: id, files: 0 }
+    const needed = steps.reduce((sum, s) => sum + (s.changed ? s.writtenBytes + s.beforeBytes : 0), 0) + ROOM_MARGIN_BYTES
+    if (!(await roomOn(root, needed))) return failed('no-room')
+    const record: StoredRecord = { id, title, created: createdAt, state: 'running', steps: [], kind: 'boot', saves: steps }
+    if (Buffer.byteLength(serialise(record)) > MAX_RECORD_BYTES) throw new Stop('other')
+    await writeRecord(root, record, created)
+  } catch (error) {
+    await removeCreated(root, created)
+    return failed(await failureOf(error, root))
+  }
+
+  let failure: ChangeFailure | null = null
+  for (let i = 0; i < steps.length; i++) {
+    const step = steps[i]!
+    try {
+      if (signal?.aborted) throw new Stop('other')
+      await checkRoot(root)
+      if (step.changed) {
+        if (step.copy !== null) {
+          await ensureDirs(root, step.copy.split('/').slice(0, -1), created)
+          await writeReplacing(root, step.copy, currents.get(step.path)!, null)
+        }
+        await writeReplacing(root, step.path, items[i]!.data, step.beforeSha)
+      }
+      onProgress({ done: i + 1, total: steps.length })
+    } catch (error) {
+      failure = signal?.aborted ? 'other' : await failureOf(error, root)
+      break
+    }
+  }
+
+  if (failure === null) {
+    try {
+      await writeRecord(root, { id, title, created: createdAt, state: 'done', steps: [], kind: 'boot', saves: steps }, created)
+    } catch (error) {
+      return { status: 'interrupted', changeId: id, reason: await failureOf(error, root) }
+    }
+    return { status: 'done', changeId: id, files: steps.filter((s) => s.changed).length }
+  }
+  if (await everyFileUnchanged(root, steps)) {
+    await unlink(absOf(root, `${STUDIO}/history/${id}.json`)).catch(() => {})
+    return failed(failure)
+  }
+  return { status: 'interrupted', changeId: id, reason: failure }
 }
 
 // ---- Freeing space ----
