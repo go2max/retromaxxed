@@ -25,7 +25,7 @@ describe('data/compatibility files', () => {
 
   it('has an example in the contributor guide that passes the check, without becoming a result', () => {
     const doc = readFileSync(join(ROOT, 'docs', 'compatibility-guide.md'), 'utf8')
-    const block = /```json\n([\s\S]*?)\n```/.exec(doc)
+    const block = /```json\r?\n([\s\S]*?)\r?\n```/.exec(doc)
     expect(block).not.toBeNull()
     const example = JSON.parse(block![1]!) as unknown
     expect(entryProblems(example, 'n64')).toEqual([])
