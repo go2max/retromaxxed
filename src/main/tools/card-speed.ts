@@ -12,12 +12,12 @@ import {
   previewTokens,
   removeLeftover,
   runSpeedCheck,
+  testMount,
   SMALL_FILE_COUNT,
   type SpeedOutcome
 } from '../../core/card-speed'
 import { checkDrive } from '../../core/safety'
-import { gamesPartitions } from '../../core/scan'
-import type { MainTool, ToolContext } from '../../core/tool-types'
+import type { MainTool } from '../../core/tool-types'
 
 /*
  * The card-speed tool. The window sends action names, ids and a preview token only. Paths stay in this process.
@@ -32,11 +32,6 @@ function computerFolders(): string[] {
   return [app.getPath('home'), app.getPath('documents'), app.getPath('desktop'), app.getPath('downloads')]
 }
 
-/** The games part of the card, open on this computer, or null. Only read. */
-function gamesMount(context: ToolContext): string | null {
-  return gamesPartitions(context.drive)[0]?.mountPath ?? null
-}
-
 function refused(reason: string) {
   return { status: 'refused' as const, reason }
 }
@@ -47,7 +42,7 @@ export const tool: MainTool = {
     /** Test files a stopped run left on this card. Only the names saved on this computer are offered. */
     async status(context) {
       if (!checkDrive(context.drive).ok || context.drive.id === 'sample') return { leftovers: [] }
-      const mount = gamesMount(context)
+      const mount = testMount(context.drive)
       if (!mount) return { leftovers: [] }
       const runs = await fileStore(context.vault).load().catch(() => [])
       const found = await findLeftovers(runs, mount, files)
@@ -111,7 +106,7 @@ export const tool: MainTool = {
     async removeLeftover(context, args) {
       const id = (args as { id?: unknown } | null)?.id
       if (!isSpeedId(id)) return refused('That test is not one this app can remove.')
-      const mount = gamesMount(context)
+      const mount = testMount(context.drive)
       if (!mount || !checkDrive(context.drive).ok) return refused('The card is not open on this computer.')
       const store = fileStore(context.vault)
       const runs = await store.load()

@@ -270,6 +270,18 @@ describe('checkCard refusals', () => {
     expect(await checkCard({ drive: DRIVE, computerFolders: computer, files: card })).toEqual({ ok: true, mount: MOUNT })
   })
 
+  it('accepts a brand-new card that has no games partition yet, and uses its biggest open partition', async () => {
+    const card = new FakeCard({ free: 1024 * MB })
+    const blank: Drive = {
+      ...DRIVE,
+      partitions: [
+        { label: null, filesystem: 'FAT32', size: 100, mountPath: join('/', 'media', 'small') },
+        { label: null, filesystem: 'exFAT', size: 64_000_000_000, mountPath: MOUNT }
+      ]
+    }
+    expect(await checkCard({ drive: blank, computerFolders: computer, files: card })).toEqual({ ok: true, mount: MOUNT })
+  })
+
   it('refuses a drive that fails checkDrive, the sample card, and a card with no open games part', async () => {
     const card = new FakeCard({ free: 1024 * MB })
     const before = card.snapshot()

@@ -250,7 +250,18 @@ function codeOf(error: unknown): string | undefined {
 
 export type CardCheck = { ok: true; mount: string } | { ok: false; reason: string }
 
-/** Refuses a drive that fails checkDrive, the sample card, a folder on this computer, a card with no open games part, and a locked card. */
+/**
+ * Where the test file goes: the games partition, or on any other card, such as a new and empty one, the biggest
+ * partition this computer has open. Null when none is open.
+ */
+export function testMount(drive: Drive): string | null {
+  const games = gamesPartitions(drive)[0]?.mountPath
+  if (games) return games
+  const open = drive.partitions.filter((p) => p.mountPath)
+  return open.sort((a, b) => (b.size ?? 0) - (a.size ?? 0))[0]?.mountPath ?? null
+}
+
+/** Refuses a drive that fails checkDrive, the sample card, a folder on this computer, a card with no open partition, and a locked card. */
 export async function checkCard(input: {
   drive: Drive
   computerFolders: string[]
@@ -260,9 +271,9 @@ export async function checkCard(input: {
   const safe = checkDrive(drive)
   if (!safe.ok) return { ok: false, reason: safe.reason }
   if (drive.id === 'sample') return { ok: false, reason: 'The sample card is not a real card, so it has no speed to test.' }
-  const mount = gamesPartitions(drive)[0]?.mountPath
+  const mount = testMount(drive)
   if (!mount) {
-    return { ok: false, reason: 'The games part of this card is not open on this computer. On Windows, the card needs a drive letter.' }
+    return { ok: false, reason: 'No part of this card is open on this computer. On Windows, the card needs a drive letter.' }
   }
   if (isOnThisComputer(mount, input.computerFolders)) {
     return { ok: false, reason: 'This is a folder on this computer, not a card. Nothing was tested.' }
@@ -450,7 +461,8 @@ function sha256(data: Buffer): string {
 }
 
 function mbps(bytes: number, ms: number): number {
-  return bytes / MB / Math.max(ms, 1) * 1000
+  // Millions of bytes, as card makers print it.
+  return bytes / 1e6 / Math.max(ms, 1) * 1000
 }
 
 /**
