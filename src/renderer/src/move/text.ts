@@ -156,6 +156,10 @@ export function blockedText(why: string): string {
       return 'Something else is using the card work. Wait for it to finish.'
     case 'no-card':
       return 'That card is no longer there. Look at the card list again.'
+    case 'other-chip':
+      return "Writing is blocked. The handheld's own card is for a different chip, not RK3326 or PX30, so a new system won't run on this handheld. Nothing was changed."
+    case 'unknown-chip':
+      return "Tick the box about the unknown chip first. We couldn't tell which chip the handheld has. Nothing was changed."
     default:
       return 'The write could not start. Nothing was changed.'
   }

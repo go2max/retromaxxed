@@ -4,7 +4,7 @@ import type { FlashOutcome } from '../../../core/move-types'
 import { UNREADABLE_NOTE } from '../card-notes'
 import { formatSize } from '../format'
 import { blockedText, flashOutcomeText, partitionFilesText, partitionLine, secondsLeft, stageText, timeLeftText } from './text'
-import { move, useSystemOptions, type MoveCard, type WriteResult } from './useMove'
+import { move, useSystemOptions, type MoveCard, type MoveView, type WriteResult } from './useMove'
 import { JobProgress, NextStep, type StepProps } from './MoveFlow'
 
 const TYPED = 'ERASE'
@@ -45,6 +45,51 @@ export function StepWrite(props: StepProps) {
   )
 }
 
+/** The handheld's chip, read from its own card. Plain words; the evidence is shown under it. */
+function HandheldChipNote({ handheld }: { handheld: MoveView['handheld'] }) {
+  if (handheld.chip === 'other') {
+    return (
+      <div className="callout problem" role="alert">
+        <p>
+          <strong>The handheld's card is for {handheld.found ?? 'a different chip'}, not RK3326 or PX30.</strong>
+        </p>
+        <p>A new system won't run on this handheld, so this app won't write a card for it.</p>
+        <Evidence lines={handheld.evidence} />
+      </div>
+    )
+  }
+  if (handheld.chip === 'unknown') {
+    return (
+      <div className="callout problem" role="alert">
+        <p>
+          <strong>We couldn't tell which chip your handheld has.</strong>
+        </p>
+        <p>A new system may not start on it. Check the model of your handheld before you write.</p>
+        <Evidence lines={handheld.evidence} />
+      </div>
+    )
+  }
+  return (
+    <div>
+      <p>
+        <strong>The handheld's card is for RK3326 or PX30.</strong>
+      </p>
+      <Evidence lines={handheld.evidence} />
+    </div>
+  )
+}
+
+function Evidence({ lines }: { lines: string[] }) {
+  if (lines.length === 0) return null
+  return (
+    <ul className="muted small">
+      {lines.map((line, i) => (
+        <li key={i}>{line}</li>
+      ))}
+    </ul>
+  )
+}
+
 function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'] }) {
   const { driveId, view } = props
   const [writing, setWriting] = useState(props.progressFor('write') !== null)
@@ -55,7 +100,13 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
   const [outcome, setOutcome] = useState<FlashOutcome | null>(null)
   const [blocked, setBlocked] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [acceptUnknown, setAcceptUnknown] = useState(false)
   const progress = props.progressFor('write')
+  const handheld = view.handheld
+  const otherChip = handheld.chip === 'other'
+  const unknownChip = handheld.chip === 'unknown'
+  // Writing needs the box ticked when the chip is not known. A different chip blocks writing altogether.
+  const chipAllows = !otherChip && (!unknownChip || acceptUnknown)
 
   const loadCards = useCallback(() => {
     void move.cards(driveId).then((r) => setCards(r?.cards ?? []))
@@ -106,7 +157,7 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
     setBlocked(null)
     setOutcome(null)
     try {
-      const result: WriteResult = await move.write(driveId, card.id, typed)
+      const result: WriteResult = await move.write(driveId, card.id, typed, acceptUnknown)
       if (result.status === 'blocked') {
         setBlocked(blockedText(result.why))
       } else {
@@ -128,6 +179,7 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
   return (
     <section className="section move-way" aria-labelledby="way-app">
       <h3 id="way-app">Write it with this app</h3>
+      <HandheldChipNote handheld={handheld} />
       <label className="check">
         <input type="checkbox" checked={allowed} disabled={writing} onChange={(e) => void toggleSetting(e.target.checked)} />
         <span>Card writing is new and hasn't been tried on many computers. I'm using a card I can afford to lose.</span>
@@ -217,8 +269,15 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
             <span>Type {TYPED} to confirm</span>
             <input className="search" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
           </label>
+          {unknownChip && (
+            <label className="check">
+              <input type="checkbox" checked={acceptUnknown} disabled={busy} onChange={(e) => setAcceptUnknown(e.target.checked)} />
+              <span>I know the chip of my handheld isn't known. I still want to write this card.</span>
+            </label>
+          )}
+          {otherChip && <p className="callout problem">This app won't write this card, because the handheld's own card is for a different chip.</p>}
           <p>
-            <button className="outline danger" disabled={busy || typed !== TYPED || !allowed} onClick={() => void write()}>
+            <button className="outline danger" disabled={busy || typed !== TYPED || !allowed || !chipAllows} onClick={() => void write()}>
               Write {card.name}
             </button>
           </p>

@@ -7,7 +7,7 @@ import { checkDrive } from '../core/safety'
 import type { CardIdentity } from '../core/bring-over'
 import { matchesGamesCard, type CardShape } from '../core/games-card'
 import type { FlashRefusal, FlashTarget, PartitionInImage } from '../core/move-types'
-import type { CardReport, Drive, Partition } from '../core/types'
+import type { CardReport, Chip, Drive, Partition } from '../core/types'
 
 export const MOVE_STEP_COUNT = 7
 /** The flow's version on disk. A file with another version is ignored, so an old file can't break a newer app. */
@@ -108,6 +108,23 @@ export interface MoveView {
   gamesCard: GamesCardView | null
   allowCardWriting: boolean
   flashingEnabled: boolean
+  /** The chip the handheld's own (old) card is for. Read from the old card only, never the new one. */
+  handheld: HandheldChipView
+}
+
+/** The old card's chip as the window may see it: words only. */
+export interface HandheldChipView {
+  chip: Chip
+  /** "RK3326 or PX30" or the other chip's name, when known. */
+  found: string | null
+  evidence: string[]
+}
+
+/** Used when the old card isn't here, or its start-up part can't be read. */
+export const UNKNOWN_HANDHELD: HandheldChipView = {
+  chip: 'unknown',
+  found: null,
+  evidence: ["The handheld's card isn't in this computer, so its chip can't be checked."]
 }
 
 // ---- Telling the cards apart ----
@@ -269,7 +286,13 @@ export function newMoveState(practice: boolean, oldCard: OldCardRecord, now: Dat
 }
 
 /** The part of the state that the window may see. */
-export function viewOf(state: MoveState, allowCardWriting: boolean, flashingEnabled: boolean, oldPresent: boolean): MoveView {
+export function viewOf(
+  state: MoveState,
+  allowCardWriting: boolean,
+  flashingEnabled: boolean,
+  oldPresent: boolean,
+  handheld: HandheldChipView = UNKNOWN_HANDHELD
+): MoveView {
   return {
     practice: state.practice,
     step: state.step,
@@ -288,7 +311,8 @@ export function viewOf(state: MoveState, allowCardWriting: boolean, flashingEnab
     bring: state.bring,
     gamesCard: viewOfGames(state.gamesCard),
     allowCardWriting,
-    flashingEnabled
+    flashingEnabled,
+    handheld
   }
 }
 

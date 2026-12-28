@@ -39,9 +39,9 @@ describe('scanCard', () => {
     expect((await scanCard(card)).chip).toMatchObject({ chip: 'other', found: 'an Allwinner chip' })
   })
 
-  it('goes by the file in use when a card holds several', async () => {
+  it('says unknown when a card holds files for two chips, even when one is in use', async () => {
     await writeFile(boot('spare.dtb'), makeDtb('Spare', ['allwinner,sun8i-a33']))
-    expect((await scanCard(card)).chip.chip).toBe('rk3326')
+    expect((await scanCard(card)).chip.chip).toBe('unknown')
   })
 
   it('says unknown when files disagree and none is marked as in use', async () => {

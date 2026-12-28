@@ -56,7 +56,7 @@ export type ImageResult =
   | { status: 'failed'; reason: 'tool' | 'other' }
   | { status: 'cancelled' }
 
-export type WriteResult = { status: 'blocked'; why: string } | { status: 'outcome'; outcome: FlashOutcome }
+export type WriteResult = { status: 'blocked'; why: string; found?: string | null } | { status: 'outcome'; outcome: FlashOutcome }
 
 export type ProgressKind = 'copy' | 'bring' | 'backup' | 'image' | 'write'
 export interface Progress {
@@ -90,7 +90,8 @@ export const move = {
   allowWriting: (on: boolean) => window.studio.move.allowWriting(on),
   cards: (id: string) => window.studio.move.cards(id) as Promise<{ cards: MoveCard[] } | null>,
   practiceRun: (id: string, cardId: string) => window.studio.move.practiceRun(id, cardId) as Promise<FlashPlan | { status: 'failed'; why: string } | null>,
-  write: (id: string, cardId: string, typed: string) => window.studio.move.write(id, cardId, typed) as Promise<WriteResult>,
+  write: (id: string, cardId: string, typed: string, acceptUnknown: boolean) =>
+    window.studio.move.write(id, cardId, typed, acceptUnknown) as Promise<WriteResult>,
   cancelWrite: () => window.studio.move.cancelWrite(),
   rufusCard: (id: string, cardId: string) => window.studio.move.rufusCard(id, cardId) as Promise<MoveView | { status: 'failed'; why: string }>,
   models: (id: string) => window.studio.move.models(id) as Promise<ModelsView | null>,

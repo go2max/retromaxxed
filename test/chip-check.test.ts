@@ -1,0 +1,97 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { identifyChip, RK3326_NAME } from '../src/core/identify'
+import { scanBoot } from '../src/core/scan'
+import { makeDtb } from '../src/core/sample'
+import type { DtbFile } from '../src/core/types'
+
+// Issue #113: what the start-up files of a card say about its chip. Pure answers from scanBoot's own output.
+
+let folder: string
+beforeEach(async () => {
+  folder = await mkdtemp(join(tmpdir(), 'studio-chip-'))
+})
+afterEach(() => rm(folder, { recursive: true, force: true }))
+
+/** A start-up folder holding the given hardware files. Each is [file name, bytes]. */
+async function bootWith(files: [string, Buffer][]): Promise<string> {
+  const boot = join(folder, 'BOOT')
+  await mkdir(boot, { recursive: true })
+  for (const [name, bytes] of files) await writeFile(join(boot, name), bytes)
+  return boot
+}
+
+const RK3326 = makeDtb('Board', ['rockchip,rk3326'])
+const ALLWINNER = makeDtb('Board', ['allwinner,sun50i-a33'])
+
+/** A file as scanBoot reports it, for the pure answer. */
+function fake(name: string, compatible: string[], active = false): DtbFile {
+  return { name, size: 100, sha256: '0'.repeat(64), compatible, model: null, screenKey: null, active, readable: true, modified: null, problem: null }
+}
+
+describe('identifyChip on what scanBoot found', () => {
+  it('known: an RK3326 card says RK3326 or PX30, with the file named as evidence', async () => {
+    const { dtbs } = await scanBoot(await bootWith([['rk3326-r36s.dtb', RK3326]]))
+    const chip = identifyChip(dtbs)
+    expect(chip.chip).toBe('rk3326')
+    expect(RK3326_NAME).toBe('RK3326 or PX30')
+    expect(chip.evidence[0]).toBe('rk3326-r36s.dtb says it is for RK3326 or PX30.')
+  })
+
+  it('known: a PX30 file counts as the same family', () => {
+    expect(identifyChip([fake('px.dtb', ['rockchip,px30'])]).chip).toBe('rk3326')
+  })
+
+  it('other chip: a file that names an Allwinner chip is a different chip, and the answer says which', async () => {
+    const { dtbs } = await scanBoot(await bootWith([['a33-board.dtb', ALLWINNER]]))
+    expect(identifyChip(dtbs)).toMatchObject({ chip: 'other', found: 'an Allwinner chip' })
+  })
+
+  it('other chip: a RK3566 file is another chip', () => {
+    expect(identifyChip([fake('r35.dtb', ['rockchip,rk3566'])])).toMatchObject({ chip: 'other', found: 'a Rockchip RK3566' })
+  })
+
+  it('mixed: files for two chips on one card are unknown, never a different chip', async () => {
+    const { dtbs } = await scanBoot(await bootWith([['rk3326-r36s.dtb', RK3326], ['spare.dtb', ALLWINNER]]))
+    const chip = identifyChip(dtbs)
+    expect(chip.chip).toBe('unknown')
+    expect(chip.found).toBeNull()
+    expect(chip.evidence[0]).toContain('name different chips')
+  })
+
+  it('mixed: an RK3326 file that is in use is still unknown when a spare file names another chip', () => {
+    const chip = identifyChip([fake('in-use.dtb', ['rockchip,rk3326'], true), fake('spare.dtb', ['allwinner,a33'], false)])
+    expect(chip.chip).toBe('unknown')
+  })
+
+  it('mixed: one file that names two chips is unknown', () => {
+    expect(identifyChip([fake('both.dtb', ['rockchip,rk3326', 'allwinner,a33'])]).chip).toBe('unknown')
+  })
+
+  it('blank: a start-up part with no hardware files is unknown, with the reason', async () => {
+    const { dtbs } = await scanBoot(await bootWith([['boot.ini', Buffer.from('odroidgoa\n')]]))
+    expect(identifyChip(dtbs)).toEqual({ chip: 'unknown', found: null, evidence: ['No hardware files (.dtb) were found on the card.'] })
+  })
+
+  it('unreadable: a hardware file that is not a device tree is unknown, never a guess', async () => {
+    const { dtbs } = await scanBoot(await bootWith([['junk.dtb', Buffer.from('this is not a device tree at all')]]))
+    expect(identifyChip(dtbs).chip).toBe('unknown')
+  })
+
+  it('broken partition: an empty hardware file is unknown, never a guess', async () => {
+    const { dtbs } = await scanBoot(await bootWith([['empty.dtb', Buffer.alloc(0)]]))
+    expect(identifyChip(dtbs).chip).toBe('unknown')
+  })
+
+  it('broken partition: a cut-off device tree is unknown', async () => {
+    const cut = RK3326.subarray(0, 60)
+    const { dtbs } = await scanBoot(await bootWith([['cut.dtb', cut]]))
+    expect(identifyChip(dtbs).chip).toBe('unknown')
+  })
+
+  it('no files at all is unknown', () => {
+    expect(identifyChip([])).toMatchObject({ chip: 'unknown', found: null })
+  })
+})

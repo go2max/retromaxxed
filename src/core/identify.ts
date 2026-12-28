@@ -8,49 +8,55 @@ const OTHER_CHIPS: [RegExp, string][] = [
   [/^(mediatek|hichip),/, 'a different chip']
 ]
 
-type Vote = { chip: 'rk3326' } | { chip: 'other'; found: string } | null
+/** The name the window shows for a RK3326 card. PX30 is the RK3326's sibling. */
+export const RK3326_NAME = 'RK3326 or PX30'
 
-function vote(dtb: DtbFile): Vote {
-  // PX30 is the RK3326's sibling. Some RK3326 device files use either name.
-  if (dtb.compatible.some((c) => /^rockchip,(rk3326|px30)(-|$)/.test(c))) return { chip: 'rk3326' }
+/**
+ * The chip names one hardware file says it is for, each in plain words. Only the file's own "compatible" text counts.
+ * A file that names no chip we know gives nothing. A file naming two different chips gives both, which makes the card mixed.
+ */
+function chipsNamedBy(dtb: DtbFile): string[] {
+  const names: string[] = []
+  // Some RK3326 device files use the PX30 name.
+  if (dtb.compatible.some((c) => /^rockchip,(rk3326|px30)(-|$)/.test(c))) names.push(RK3326_NAME)
   for (const c of dtb.compatible) {
     const match = OTHER_CHIPS.find(([pattern]) => pattern.test(c))
-    if (match) return { chip: 'other', found: match[1] }
+    if (match && !names.includes(match[1])) names.push(match[1])
   }
-  return null
+  return names
 }
 
 /**
- * Works out which chip a card was made for (issue #113).
+ * Turns what scanBoot found into one answer about the card (issue #113): RK3326 or PX30, a different chip, or unknown.
+ * Positive evidence only. A different chip is named only when a hardware file's own "compatible" text names it.
+ * Files for more than one chip on one card are "unknown", never "different", because some system cards hold several.
+ * Unreadable files are left out; when none can be read the answer is unknown.
  * This describes the card, not the handheld: someone may have flashed the wrong card.
  */
 export function identifyChip(dtbs: DtbFile[]): ChipResult {
   if (dtbs.length === 0) {
     return { chip: 'unknown', found: null, evidence: ['No hardware files (.dtb) were found on the card.'] }
   }
-  // Prefer the file the card actually starts with. Fall back to all of them.
-  const active = dtbs.filter((d) => d.active)
-  const considered = active.length > 0 ? active : dtbs
-  const votes = considered.map((dtb) => ({ dtb, vote: vote(dtb) }))
-  const known = votes.filter((v) => v.vote !== null)
-  const answers = new Set(known.map((v) => v.vote!.chip))
-
-  if (answers.size === 1) {
-    const first = known[0]!
-    const evidence = known.slice(0, 3).map((v) => `${v.dtb.name} declares ${v.dtb.compatible.join(', ')}.`)
-    return first.vote!.chip === 'rk3326'
-      ? { chip: 'rk3326', found: null, evidence }
-      : { chip: 'other', found: (first.vote as { found: string }).found, evidence }
+  const named = dtbs.map((dtb) => ({ name: dtb.name, chips: chipsNamedBy(dtb) })).filter((f) => f.chips.length > 0)
+  if (named.length === 0) {
+    return {
+      chip: 'unknown',
+      found: null,
+      evidence: ['The hardware files could not be read, or name a chip we do not know yet.']
+    }
   }
-  return {
-    chip: 'unknown',
-    found: null,
-    evidence: [
-      answers.size > 1
-        ? 'The hardware files on this card name different chips.'
-        : 'The hardware files could not be read, or name a chip we do not know yet.'
-    ]
+  const distinct = [...new Set(named.flatMap((f) => f.chips))]
+  const evidence = named.slice(0, 3).map((f) => `${f.name} says it is for ${f.chips.join(' and ')}.`)
+  if (distinct.length > 1) {
+    return {
+      chip: 'unknown',
+      found: null,
+      evidence: [`The hardware files on this card name different chips: ${distinct.join(', ')}. That can't tell us which one the handheld uses.`]
+    }
   }
+  return distinct[0] === RK3326_NAME
+    ? { chip: 'rk3326', found: null, evidence }
+    : { chip: 'other', found: distinct[0]!, evidence }
 }
 
 /** Names seen on EmuELEC-type clones. Source: https://handhelds.wiki/R36S_Clones */
