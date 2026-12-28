@@ -3,6 +3,8 @@ import type { BackupProgress } from '../core/types'
 import type { KeepOutcome } from '../core/save-vault'
 import type { RestoreOutcome, RestorePreview, RestoreTarget } from '../core/save-restore'
 import type { SavesView } from '../core/saves-view'
+import type { BackupRestoreOutcome, BackupRestorePreview, PartitionAssignment } from '../core/backup-restore'
+import type { KeepChoice, RetentionOutcome, RetentionPreview } from '../core/save-prune'
 import type { SharePreview } from '../core/save-share'
 
 /** What a shared file holds, once it has been checked. Nothing here is a path. */
@@ -48,12 +50,25 @@ export const savesApi = {
   keepSavesOnPlug: (): Promise<boolean> => ipcRenderer.invoke('saves:setting-get'),
   setKeepSavesOnPlug: (on: boolean): Promise<boolean> => ipcRenderer.invoke('saves:setting-set', on),
   /** The versions of one save, newest first. */
-  saveVersions: (id: string, key: string): Promise<{ id: string; seen: string; empty: boolean; shared: boolean; bytes: number; files: number }[] | null> =>
+  saveVersions: (id: string, key: string): Promise<{ id: string; seen: string; empty: boolean; shared: boolean; bytes: number; files: number; kept: boolean }[] | null> =>
     ipcRenderer.invoke('saves:versions', id, key),
+  /** Marks one version Keep (true) or clears it (false). Never removes anything. Null when the vault's index can't be changed. */
+  setVersionKept: (id: string, key: string, versionId: string, keep: boolean): Promise<boolean | { status: 'busy' } | null> =>
+    ipcRenderer.invoke('saves:keep-version', id, key, versionId, keep),
+  /** Works out what a keep count would remove from one save. Removes nothing. `'all'` removes nothing. */
+  planKeepCount: (id: string, key: string, choice: KeepChoice): Promise<RetentionPreview | null> => ipcRenderer.invoke('saves:retention-plan', id, key, choice),
+  /** Carries out a keep-count preview: removes the older versions it named, if they are still not protected. */
+  applyKeepCount: (id: string, planId: string): Promise<RetentionOutcome | null> => ipcRenderer.invoke('saves:retention-apply', id, planId),
   /** Works out what putting these saves back would do. Writes nothing. */
   planSaves: (id: string, targets: RestoreTarget[]): Promise<RestorePreview | null> => ipcRenderer.invoke('saves:plan', id, targets),
   /** Carries out a preview. Rejects while another card job runs. */
   applySaves: (id: string, planId: string): Promise<ApplyReply | null> => ipcRenderer.invoke('saves:apply', id, planId),
+  /** Works out what putting the saves of one listed backup back would do. Writes nothing. Null when the card has gone. */
+  planBackupRestore: (id: string, name: string, assign: PartitionAssignment[] = []): Promise<BackupRestorePreview | null> =>
+    ipcRenderer.invoke('backuprestore:plan', id, name, assign),
+  /** Puts back the ticked saves from a preview. Rejects while another card job runs. */
+  applyBackupRestore: (id: string, planId: string, chosen: string[]): Promise<BackupRestoreOutcome | { status: 'busy' } | null> =>
+    ipcRenderer.invoke('backuprestore:apply', id, planId, chosen),
   /** Progress for putting saves back. Returns a function that stops listening. */
   onSavesProgress: (callback: (progress: BackupProgress) => void): (() => void) => {
     const listener = (_event: IpcRendererEvent, progress: BackupProgress) => callback(progress)

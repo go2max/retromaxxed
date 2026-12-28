@@ -881,6 +881,57 @@ export async function bootFileHashes(vaultFolder: string, name: string): Promise
   return hashes
 }
 
+export type BackupFilesResult =
+  | { status: 'ok'; files: Map<string, Buffer> }
+  | { status: 'refused'; reason: 'missing' | 'no-record' | 'damaged' | 'too-big' }
+
+/**
+ * Reads the bytes of the listed files whose paths pass `keep`, from one backup. Each file is checked against the
+ * manifest's size and SHA-256 as it is read; any mismatch refuses the whole read. Refuses when the selected files
+ * add up to more than `maxBytes`. Only reads. The caller checks the whole backup first with checkBackup.
+ */
+export async function readBackupFiles(
+  vaultFolder: string,
+  name: string,
+  keep: (path: string) => boolean,
+  maxBytes: number
+): Promise<BackupFilesResult> {
+  if (!isPlainName(name)) return { status: 'refused', reason: 'missing' }
+  const listed = await listBackups(vaultFolder)
+  if (!listed.some((b) => b.name === name)) return { status: 'refused', reason: 'missing' }
+  const path = join(vaultFolder, name)
+  let expected: ManifestFile[]
+  try {
+    expected = await readManifest(path)
+  } catch (error) {
+    if (error instanceof Error && error.message === 'no manifest') return { status: 'refused', reason: 'no-record' }
+    return { status: 'refused', reason: 'damaged' }
+  }
+  const wanted = new Map(expected.filter((f) => keep(f.path)).map((f) => [f.path, f]))
+  const total = [...wanted.values()].reduce((sum, f) => sum + f.size, 0)
+  if (total > maxBytes) return { status: 'refused', reason: 'too-big' }
+  const files = new Map<string, Buffer>()
+  let zip: yauzl.ZipFile | null = null
+  try {
+    zip = await openZip(path)
+    for (let entry = await nextEntry(zip); entry; entry = await nextEntry(zip)) {
+      const want = wanted.get(entry.fileName)
+      if (!want || files.has(entry.fileName)) continue
+      const read = await readEntry(zip, entry, want.size, true)
+      if (read.tooBig || read.size !== want.size || read.sha256 !== want.sha256 || !read.data) {
+        return { status: 'refused', reason: 'damaged' }
+      }
+      files.set(entry.fileName, read.data)
+    }
+  } catch {
+    return { status: 'refused', reason: 'damaged' }
+  } finally {
+    if (zip) closeZip(zip)
+  }
+  if (files.size !== wanted.size) return { status: 'refused', reason: 'damaged' }
+  return { status: 'ok', files }
+}
+
 function isPlainName(name: string): boolean {
   return name.length > 0 && name !== '.' && name !== '..' && !/[\\/\0]/.test(name)
 }
