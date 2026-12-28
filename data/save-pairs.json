@@ -1,0 +1,17 @@
+{
+  "note": "Save files that can be used in another emulator, and only where the same bytes are known to work under another name. Each pair needs a public source that was opened. Sizes are the only sizes the pair accepts. Nothing here is tried on a handheld: every pair says so.",
+  "pairs": [
+    {
+      "id": "gba-sav-srm",
+      "folder": "gba",
+      "extensions": [".sav", ".srm"],
+      "sizes": [512, 8192, 32768, 65536, 131072],
+      "how": "The file is the same. Only the name changes: a .sav can be renamed to .srm, and back.",
+      "source": "https://github.com/libretro/gpsp/issues/228",
+      "sourceSays": "The gpSP author: \"The format is literally the same. You can just rename the .sav to .srm and back.\" Compressed save files are not covered.",
+      "sizesSource": "http://problemkaputt.de/gbatek-gba-cart-backup-ids.htm",
+      "sizesSays": "GBA backup chips: EEPROM 512 bytes or 8 Kbytes, SRAM 32 Kbytes, FLASH 64 Kbytes, FLASH 128 Kbytes (1 Mbit).",
+      "status": "Not tried on a handheld"
+    }
+  ]
+}
