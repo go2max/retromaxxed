@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { release, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checkBackup, createBackup, listBackups, planBackup } from '../core/backup'
+import { readCheckRecords, saveCheckRecord } from '../core/backup-checks'
 import { checkArtwork, openArtReader, type ArtReader } from '../core/artwork'
 import {
   applyPictureChange,
@@ -21,6 +22,7 @@ import { allConsoles } from '../core/consoles'
 import { checkCode, parseCheatsDetailed, readGameCheats } from '../core/cheats'
 import { hasCheatIndex } from '../core/cheat-index'
 import { listChanges, planArchive } from '../core/changes'
+import { compareCopiesOnCard, type SameContentResult } from '../core/duplicate-content'
 import { listDrives } from '../core/drives'
 import { ejectDrive } from '../core/eject'
 import { readLibrary } from '../core/library'
@@ -35,6 +37,7 @@ import { makeSampleCard } from '../core/sample'
 import { scanCard, withGamesPartition } from '../core/scan'
 import { runSelfCheckIfRequested } from './self-check'
 import { registerTools } from './tools'
+import { registerSaveHandlers } from './saves'
 import type {
   ApplyOutcome,
   ArtImage,
@@ -44,6 +47,7 @@ import type {
   ArtReference,
   ArtReport,
   BackupCheck,
+  BackupCheckRecord,
   BackupOutcome,
   BackupPlan,
   BackupProgress,
@@ -480,18 +484,51 @@ ipcMain.handle('backup:list', async (_event, id: unknown): Promise<BackupSummary
   return vault ? listBackups(vault) : null
 })
 
-// Re-reads one earlier backup. Uses the shared busy flag, so it can't run during a backup, apply or undo.
-ipcMain.handle('backup:check', async (_event, id: unknown, name: unknown): Promise<BackupCheck | null> => {
-  if (typeof name !== 'string' || /[\\/]/.test(name)) throw new Error('Invalid backup')
-  if (busy) throw new Error('Busy')
-  busy = true
+// Re-reads one earlier backup. Only reads, so it doesn't take the busy flag: a backup can run while a check reads an older zip.
+// One check at a time. The window sends a name from the list only; anything else is refused.
+let checkStop: AbortController | null = null
+
+/** Where the last-check results live. Outside the backup folder, so checking never touches a backup. */
+function checkRecordsFile(drive: Drive): string {
+  return join(app.getPath('userData'), drive.id === 'sample' ? 'backup-checks-sample.json' : 'backup-checks.json')
+}
+
+ipcMain.handle('backup:check', async (event, id: unknown, name: unknown): Promise<BackupCheck | null> => {
+  if (typeof name !== 'string' || name.length === 0 || /[\\/\0]/.test(name)) throw new Error('Not a listed backup')
+  if (checkStop) throw new Error('Busy')
+  // Claimed before anything is awaited, so a second press can't start a second check.
+  const controller = new AbortController()
+  checkStop = controller
+  const progress = progressSender(event.sender, 'backup:check-progress')
   try {
     const drive = await findDrive(id)
     const vault = drive && vaultFor(drive)
-    return vault ? await checkBackup(vault, name) : null
+    if (!drive || !vault) return null
+    if (!(await listBackups(vault)).some((b) => b.name === name)) throw new Error('Not a listed backup')
+    const result = await checkBackup(vault, name, { signal: controller.signal, onProgress: progress.send })
+    if (result.status === 'good' || result.status === 'damaged' || result.status === 'no-record') {
+      await saveCheckRecord(checkRecordsFile(drive), {
+        name,
+        checkedAt: new Date().toISOString(),
+        status: result.status
+      }).catch(() => {})
+    }
+    return result
   } finally {
-    busy = false
+    progress.flush()
+    checkStop = null
   }
+})
+
+ipcMain.handle('backup:check-stop', (): void => {
+  checkStop?.abort()
+})
+
+/** The last finished check of each backup in this folder. Null when the card has gone. */
+ipcMain.handle('backup:checks', async (_event, id: unknown): Promise<BackupCheckRecord[] | null> => {
+  const drive = await findDrive(id)
+  if (!drive || !vaultFor(drive)) return null
+  return Object.values(await readCheckRecords(checkRecordsFile(drive)))
 })
 
 ipcMain.handle('backup:create', async (event, id: unknown): Promise<BackupOutcome | null> => {
@@ -563,6 +600,33 @@ ipcMain.handle('changes:apply', async (event, id: unknown, planId: unknown): Pro
     if (touched) forgetArt(touched, false)
     busy = false
   }
+})
+
+// Byte-for-byte comparison of copies. Reads only. The window sends game ids and gets ids back, never paths.
+let compareRun: AbortController | null = null
+ipcMain.handle('duplicates:compare', async (event, id: unknown, gameIds: unknown): Promise<SameContentResult | null> => {
+  if (!isGameIdList(gameIds)) throw new Error('Invalid game list')
+  // Its own flag: a long read must not block set-aside, apply or undo.
+  if (compareRun) return null
+  // Claimed before anything is awaited, so a second press can't start a second read.
+  const run = new AbortController()
+  compareRun = run
+  try {
+    const drive = await findDrive(id)
+    if (!drive) return null
+    return await compareCopiesOnCard(drive, gameIds, {
+      signal: run.signal,
+      onProgress: (progress) => {
+        if (!event.sender.isDestroyed()) event.sender.send('duplicates:progress', progress)
+      }
+    })
+  } finally {
+    compareRun = null
+  }
+})
+
+ipcMain.handle('duplicates:stop', (): void => {
+  compareRun?.abort()
 })
 
 ipcMain.handle('changes:list', async (_event, id: unknown): Promise<ChangeRecord[] | null> => {
@@ -828,6 +892,21 @@ const move = registerMoveHandlers(
   },
   join(import.meta.dirname, 'helper.js')
 )
+
+// The Saves tab: copies of saves on this computer, and putting them back. They share the busy flag above.
+registerSaveHandlers({
+  findDrive: (id) => findDrive(id),
+  vaultFor: (drive) => vaultFor(drive),
+  claimBusy: () => {
+    if (busy) return false
+    busy = true
+    return true
+  },
+  releaseBusy: () => {
+    busy = false
+  },
+  isBusy: () => busy
+})
 
 // Games that won't start, the handheld helper, Last Played, Play and the repair ledger. They share the busy flag above.
 registerHandheld({

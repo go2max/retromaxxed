@@ -10,6 +10,7 @@ const FAILURES: Record<ChangeFailure, string> = {
   'changed-since-preview': 'Something on the card changed since this preview, so nothing was moved. Make a new preview.',
   'read-only': 'This card is write-protected, so nothing was moved. Check for a small lock switch on the card adapter.',
   'card-removed': 'The card was unplugged. Plug it back in, then check History.',
+  'no-room': 'The card doesn\'t have enough free room for this, so nothing was changed. Free some space and try again.',
   other: 'Something went wrong. Nothing was moved.'
 }
 

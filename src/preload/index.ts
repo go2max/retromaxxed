@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { ToolResult } from '../core/tool-types'
 import type { CodeCheck } from '../core/cheats'
 import type { HashComparison } from '../core/os-image'
+import type { SameContentResult } from '../core/duplicate-content'
 import type { ReadyState } from '../core/bring-over'
 import type { PickedPicture, PictureChangePreview, ArtPictureOutcome } from '../core/picture-change'
 import type { FlashPlan } from '../core/flash'
@@ -9,6 +10,7 @@ import type { FlashOutcome } from '../core/move-types'
 import type { EjectOutcome as MoveEjectOutcome } from '../core/types'
 import type { MoveView } from '../main/move-state'
 import { handheldApi } from './handheld-api'
+import { savesApi } from './saves-api'
 import type {
   ApplyOutcome,
   ArtImage,
@@ -17,6 +19,7 @@ import type {
   GameCheats,
   ArtReport,
   BackupCheck,
+  BackupCheckRecord,
   BackupOutcome,
   BackupPlan,
   BackupProgress,
@@ -95,6 +98,7 @@ const moveApi = {
 
 const api = {
   ...handheldApi,
+  ...savesApi,
   move: moveApi,
   listCards: (): Promise<Drive[]> => ipcRenderer.invoke('cards:list'),
   scanCard: (id: string): Promise<CardReport | null> => ipcRenderer.invoke('cards:scan', id),
@@ -106,6 +110,18 @@ const api = {
   openBackupFolder: (id: string): Promise<void> => ipcRenderer.invoke('backup:open-folder', id),
   /** Re-reads an earlier backup against its own list. Null when the card has gone. Rejects while another job is moving files. */
   checkBackup: (id: string, name: string): Promise<BackupCheck | null> => ipcRenderer.invoke('backup:check', id, name),
+  /** Asks the running check to stop. It finishes its current chunk and reports "stopped". */
+  stopBackupCheck: (): Promise<void> => ipcRenderer.invoke('backup:check-stop'),
+  /** The last finished check of each backup in this folder. Null when the card has gone. */
+  lastBackupChecks: (id: string): Promise<BackupCheckRecord[] | null> => ipcRenderer.invoke('backup:checks', id),
+  /** Returns a function that stops listening. */
+  onBackupCheckProgress: (callback: (progress: BackupProgress) => void): (() => void) => {
+    const listener = (_event: IpcRendererEvent, progress: BackupProgress) => callback(progress)
+    ipcRenderer.on('backup:check-progress', listener)
+    return () => {
+      ipcRenderer.removeListener('backup:check-progress', listener)
+    }
+  },
   /** Finishes writing and lets go of the card. */
   ejectCard: (id: string): Promise<EjectOutcome> => ipcRenderer.invoke('cards:eject', id),
   /** Builds the help report in the main process and puts it on the clipboard. Returns false if that failed. */
@@ -123,6 +139,19 @@ const api = {
   /** Carries out the newest preview for this card. The window can't send a plan of its own. */
   applyPlan: (id: string, planId: string): Promise<ApplyOutcome | null> => ipcRenderer.invoke('changes:apply', id, planId),
   listChanges: (id: string): Promise<ChangeRecord[] | null> => ipcRenderer.invoke('changes:list', id),
+  /** Compares the contents of copies, byte for byte, for files of equal size. Only reads. Null while another run or the card is missing. */
+  compareCopies: (id: string, gameIds: string[]): Promise<SameContentResult | null> =>
+    ipcRenderer.invoke('duplicates:compare', id, gameIds),
+  /** Stops a running comparison. Results so far are kept by the window. */
+  stopCompare: (): Promise<void> => ipcRenderer.invoke('duplicates:stop'),
+  /** Progress for a comparison. Returns a function that stops listening. */
+  onCompareProgress: (callback: (progress: { done: number; total: number }) => void): (() => void) => {
+    const listener = (_event: IpcRendererEvent, progress: { done: number; total: number }) => callback(progress)
+    ipcRenderer.on('duplicates:progress', listener)
+    return () => {
+      ipcRenderer.removeListener('duplicates:progress', listener)
+    }
+  },
   undoChange: (id: string, changeId: string): Promise<UndoOutcome | null> => ipcRenderer.invoke('changes:undo', id, changeId),
   /** Progress for applying and undoing. Returns a function that stops listening. */
   onChangeProgress: (callback: (progress: BackupProgress) => void): (() => void) => {

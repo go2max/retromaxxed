@@ -251,3 +251,95 @@ describe('the disc playlists tool', () => {
     await expect(apply(ctx(), { ids: ['s99'] })).rejects.toThrow()
   })
 })
+
+/** Every file in a folder as raw bytes, so undo is checked byte for byte. */
+async function bytesOf(dir: string): Promise<Record<string, string>> {
+  const out: Record<string, string> = {}
+  for (const name of (await readdir(dir)).sort()) out[name] = sha(await readFile(join(dir, name)))
+  return out
+}
+
+const GAMELIST_CRLF =
+  '<?xml version="1.0"?>\r\n<gameList>\r\n\t<!-- keep me -->\r\n' +
+  '\t<game>\r\n\t\t<path>./Glass (Disc 1).chd</path>\r\n\t\t<name>Glass</name>\r\n\t</game>\r\n' +
+  '\t<game>\r\n\t\t<path>./Glass (Disc 2).chd</path>\r\n\t\t<name>Glass</name>\r\n\t</game>\r\n' +
+  '\t<game>\r\n\t\t<path>./Other (USA).chd</path>\r\n\t\t<name>Other</name>\r\n\t</game>\r\n</gameList>\r\n'
+
+describe('hiding single-disc entries with the playlist', () => {
+  it('hides both disc entries, keeps every other byte, and one undo gives back the same files', async () => {
+    await put('psx/Glass (Disc 1).chd', 'one')
+    await put('psx/Glass (Disc 2).chd', 'two')
+    await put('psx/gamelist.xml', GAMELIST_CRLF)
+    const before = await bytesOf(join(games, 'psx'))
+
+    const context = ctx()
+    await scan(context, undefined)
+    const result = (await apply(context, { ids: ['s1'], hide: true })) as { made: string[]; hidden: string[] }
+    expect(result.made).toEqual(['Glass.m3u'])
+    expect(result.hidden.sort()).toEqual(['Glass (Disc 1).chd', 'Glass (Disc 2).chd'])
+    expect(context.record).toHaveBeenCalledTimes(1)
+
+    const list = await readFile(join(games, 'psx', 'gamelist.xml'), 'utf8')
+    expect(list.match(/<hidden>true<\/hidden>/g)).toHaveLength(2)
+    expect(list).not.toContain('<hidden>true</hidden>\r\n\t\t<name>Other')
+    // Taking the new tags out gives back the original text exactly.
+    expect(list.replace(/\r\n\t\t<hidden>true<\/hidden>/g, '')).toBe(GAMELIST_CRLF)
+
+    const changes = await listChanges(drive)
+    expect(changes).toHaveLength(1)
+    expect(await undoChange(drive, changes[0]!.id)).toMatchObject({ status: 'done' })
+    expect(await bytesOf(join(games, 'psx'))).toEqual(before)
+  })
+
+  it('makes the playlist and leaves gamelist.xml alone when hiding is turned off', async () => {
+    await put('psx/Glass (Disc 1).chd')
+    await put('psx/Glass (Disc 2).chd')
+    await put('psx/gamelist.xml', GAMELIST_CRLF)
+    const context = ctx()
+    await scan(context, undefined)
+    await apply(context, { ids: ['s1'], hide: false })
+    expect(await readFile(join(games, 'psx', 'gamelist.xml'), 'utf8')).toBe(GAMELIST_CRLF)
+  })
+
+  it('says a disc with no entry will still show, and adds no entry for it', async () => {
+    await put('psx/Glass (Disc 1).chd')
+    await put('psx/Glass (Disc 2).chd')
+    await put('psx/gamelist.xml', GAMELIST_CRLF.replace(/<game>\r\n\t\t<path>\.\/Glass \(Disc 2\)[\s\S]*?<\/game>\r\n/, ''))
+    const scanned = (await scan(ctx(), undefined)) as { sets: { id: string; hideNote: string }[] }
+    expect(scanned.sets[0]!.hideNote).toContain('Glass (Disc 2).chd has no entry in gamelist.xml')
+    expect(scanned.sets[0]!.hideNote).toContain('Hides 1 single-disc entry')
+  })
+
+  it('reports an unreadable gamelist.xml as unreadable, not as missing or fine, and still makes the playlist', async () => {
+    await put('psx/Glass (Disc 1).chd')
+    await put('psx/Glass (Disc 2).chd')
+    await writeFile(join(games, 'psx', 'gamelist.xml'), Buffer.from([0x3c, 0x67, 0xff, 0xfe, 0x3e]))
+    const before = await bytesOf(join(games, 'psx'))
+    const context = ctx()
+    const scanned = (await scan(context, undefined)) as { sets: { id: string; hideNote: string }[] }
+    expect(scanned.sets[0]!.hideNote).toContain("couldn't be read")
+    expect(scanned.sets[0]!.hideNote).not.toContain('no entry')
+    const result = (await apply(context, { ids: ['s1'], hide: true })) as { made: string[]; hidden: string[] }
+    expect(result.made).toEqual(['Glass.m3u'])
+    expect(result.hidden).toEqual([])
+    expect(await bytesOf(join(games, 'psx'))).toEqual({ ...before, 'Glass.m3u': sha('Glass (Disc 1).chd\nGlass (Disc 2).chd\n') })
+  })
+
+  it('says there is no gamelist.xml when the console has none', async () => {
+    await put('psx/Glass (Disc 1).chd')
+    await put('psx/Glass (Disc 2).chd')
+    const scanned = (await scan(ctx(), undefined)) as { sets: { hideNote: string }[] }
+    expect(scanned.sets[0]!.hideNote).toBe('There is no gamelist.xml here, so the discs will still show in the menu.')
+  })
+
+  it('says discs already hidden are left as they are', async () => {
+    await put('psx/Glass (Disc 1).chd')
+    await put('psx/Glass (Disc 2).chd')
+    await put(
+      'psx/gamelist.xml',
+      '<gameList>\n<game><path>./Glass (Disc 1).chd</path><hidden>true</hidden></game>\n<game><path>./Glass (Disc 2).chd</path><hidden>true</hidden></game>\n</gameList>\n'
+    )
+    const scanned = (await scan(ctx(), undefined)) as { sets: { hideNote: string }[] }
+    expect(scanned.sets[0]!.hideNote).toBe('The discs are already hidden in the menu.')
+  })
+})
