@@ -1,0 +1,5 @@
+.pi-screen { display: grid; gap: 1.5rem; }
+.pi-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; }
+.pi-list li { border-top: 1px solid currentColor; padding-top: 0.75rem; overflow-wrap: anywhere; }
+.pi-list input { display: block; width: 100%; max-width: 40rem; margin-top: 0.25rem; }
+.pi-path { font-family: monospace; overflow-wrap: anywhere; }

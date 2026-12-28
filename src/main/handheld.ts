@@ -51,6 +51,10 @@ const RECENT_PICKS = 30
 
 /** Shared with nothing else: one check at a time, and its stop button. */
 let checkRun: { driveId: string | null; controller: AbortController } | null = null
+/** True while a card check runs. The update check waits for it. */
+export function handheldChecking(): boolean {
+  return checkRun !== null
+}
 /** Games offered recently, per card, so "Another one" doesn't repeat itself. */
 const recentPicks = new Map<string, string[]>()
 

@@ -4,6 +4,7 @@ import type { KeepOutcome } from '../core/save-vault'
 import type { RestoreOutcome, RestorePreview, RestoreTarget } from '../core/save-restore'
 import type { SavesView } from '../core/saves-view'
 import type { BackupRestoreOutcome, BackupRestorePreview, PartitionAssignment } from '../core/backup-restore'
+import type { BootRestoreOutcome, BootRestorePreview } from '../core/boot-restore'
 import type { KeepChoice, RetentionOutcome, RetentionPreview } from '../core/save-prune'
 import type { SharePreview } from '../core/save-share'
 
@@ -69,6 +70,11 @@ export const savesApi = {
   /** Puts back the ticked saves from a preview. Rejects while another card job runs. */
   applyBackupRestore: (id: string, planId: string, chosen: string[]): Promise<BackupRestoreOutcome | { status: 'busy' } | null> =>
     ipcRenderer.invoke('backuprestore:apply', id, planId, chosen),
+  /** Works out what putting the start-up files of one listed backup back would do. Writes nothing. */
+  planBootRestore: (id: string, name: string): Promise<BootRestorePreview | null> => ipcRenderer.invoke('bootrestore:plan', id, name),
+  /** Puts back the start-up files from a preview. secondConfirm is the person's yes to a different card or board. */
+  applyBootRestore: (id: string, planId: string, secondConfirm: boolean): Promise<BootRestoreOutcome | { status: 'busy' } | null> =>
+    ipcRenderer.invoke('bootrestore:apply', id, planId, secondConfirm),
   /** Progress for putting saves back. Returns a function that stops listening. */
   onSavesProgress: (callback: (progress: BackupProgress) => void): (() => void) => {
     const listener = (_event: IpcRendererEvent, progress: BackupProgress) => callback(progress)
