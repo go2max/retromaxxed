@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
-  analyseLauncher,
+  analyseText,
   checkPortMaster,
   NAMES_SHOWN,
   parseVersion,
@@ -12,6 +12,25 @@ import {
   type PartitionReport,
   type PortMasterReport
 } from '../src/core/portmaster-check'
+
+/** Running as root lets chmod-ed folders be read, so the unreadable-folder test can only prove itself as a normal user. */
+const CAN_MAKE_UNREADABLE = process.platform !== 'win32' && !(process.getuid && process.getuid() === 0)
+/** A stub launcher that loads the shared helper, as the newer PortMaster does. Written for these tests. */
+const STUB_LAUNCHER = [
+  '#!/bin/bash',
+  'controlfolder=/opt/system/Tools/PortMaster',
+  'source "$controlfolder/utils/pm_launch.txt"',
+  'exit $?',
+  ''
+].join('\n')
+/** A short helper with an autoinstall step and no network check. Written for these tests. */
+const HELPER_WITH_AUTOINSTALL = [
+  '# helper',
+  'find "$controlfolder/autoinstall" -maxdepth 1 -iname \'*.zip\' -o -iname \'*.squashfs\'',
+  ''
+].join('\n')
+const HELPER_PLAIN = ['# helper', 'echo starting', ''].join('\n')
+
 import type { Drive } from '../src/core/types'
 
 // What the issue describes: the old launcher checks for a default route and has no autoinstall step.
@@ -137,7 +156,7 @@ describe('the card from the issue', () => {
     expect(old.file).toBe('tools/PortMaster/PortMaster.sh')
     expect(old.network).toBe('needs-wifi')
     expect(old.autoinstall).toBe('no')
-    expect(part.findings.join('\n')).toMatch(/tools\/PortMaster\/PortMaster\.sh checks for a default network route/)
+    expect(part.findings.join('\n')).toMatch(/tools\/PortMaster\/PortMaster\.sh line 3 checks for a default network route/)
   })
 
   it('says the zips in the unread copy are not read, and where they would need to be', async () => {
@@ -146,9 +165,10 @@ describe('the card from the issue', () => {
     expect(unread.read).toBe('no')
     expect(unread.zipCount).toBe(2)
     expect(unread.zips).toEqual(['Fallout 2.zip', 'Stardew Valley.zip'])
-    expect(unread.neededIn).toBe('tools/PortMaster/autoinstall')
-    expect(part.findings.join('\n')).toMatch(/2 port zips in ports\/PortMaster\/autoinstall aren't read/)
-    expect(part.findings.join('\n')).toMatch(/no autoinstall step/)
+    // The 6.51 launcher has no autoinstall step, so moving zips won't help until PortMaster is replaced.
+    expect(unread.neededIn).toBeNull()
+    expect(part.findings.join('\n')).toMatch(/2 port zips in ports\/PortMaster\/autoinstall are most likely not read by the menu/)
+    expect(part.findings.join('\n')).toMatch(/has no autoinstall step\. Moving them won't help until PortMaster is replaced/)
   })
 
   it('counts the Mac leftover files, and never counts them as zips', async () => {
@@ -241,7 +261,10 @@ describe('copies and the menu', () => {
     const part = only(await check())
     expect(part.looseLauncher?.file).toBe('tools/PortMaster.sh')
     expect(part.looseLauncher?.network).toBe('needs-wifi')
-    expect(part.copies[0]!.launcher.network).toBe('no-check-found')
+    // Both launchers are judged, and the one with the check is named.
+    expect(part.copies[0]!.launcher.network).toBe('needs-wifi')
+    expect(part.copies[0]!.launcher.networkNote).toMatch(/tools\/PortMaster\.sh line 3/)
+    expect(part.findings.join('\n')).toMatch(/tools\/PortMaster\.sh line 3 checks for a default network route/)
     expect(part.findings.join('\n')).toMatch(/tools\/PortMaster\.sh is not the same file as tools\/PortMaster\/PortMaster\.sh/)
     expect(part.state).toBe('look')
   })
@@ -315,14 +338,14 @@ describe('the network check', () => {
   })
 
   it('reads a launcher that mentions autoinstall only in a comment as having no autoinstall step', () => {
-    expect(analyseLauncher(Buffer.from('# autoinstall later\necho hi\n'), false).autoinstall).toBe('no')
-    expect(analyseLauncher(Buffer.from('echo hi\n'), true).autoinstall).toBe('couldnt-tell')
-    expect(analyseLauncher(Buffer.from('ls autoinstall\n'), true).autoinstall).toBe('yes')
+    expect(analyseText(Buffer.from('# autoinstall later\necho hi\n'), false, 'x.sh').autoinstall).toBe('no')
+    expect(analyseText(Buffer.from('echo hi\n'), true, 'x.sh').autoinstall).toBe('couldnt-tell')
+    expect(analyseText(Buffer.from('ls autoinstall\n'), true, 'x.sh').autoinstall).toBe('yes')
   })
 
   it('reads a launcher with no line ending', () => {
-    expect(analyseLauncher(Buffer.from('ip route default'), false).network).toBe('needs-wifi')
-    expect(analyseLauncher(Buffer.from(''), false).network).toBe('no-check-found')
+    expect(analyseText(Buffer.from('ip route default'), false, 'x.sh').network).toBe('needs-wifi')
+    expect(analyseText(Buffer.from(''), false, 'x.sh').network).toBe('no-check-found')
   })
 })
 
@@ -387,6 +410,44 @@ describe('links, unreadable folders and safety', () => {
     expect(part.state).toBe('look')
   })
 
+  it('a link inside an autoinstall folder gives look, not fine', async () => {
+    await card({
+      'tools/PortMaster/version': '8.7.1',
+      'tools/PortMaster/PortMaster.sh': NEW_LAUNCHER,
+      'tools/PortMaster/autoinstall/Game.zip': 10,
+      'elsewhere/Secret.zip': 10
+    })
+    try {
+      await symlink(join(games, 'elsewhere', 'Secret.zip'), join(games, 'tools', 'PortMaster', 'autoinstall', 'Linked.zip'))
+    } catch {
+      return
+    }
+    const part = only(await check())
+    expect(part.state).toBe('look')
+    expect(part.findings.join('\n')).toMatch(/tools\/PortMaster\/autoinstall\/Linked\.zip is a link, so it wasn't checked/)
+    expect(part.autoinstall[0]!.zips).toEqual(['Game.zip'])
+  })
+
+  it.skipIf(!CAN_MAKE_UNREADABLE)('an unreadable autoinstall folder gives look, not fine', async () => {
+    await card({
+      'tools/PortMaster/version': '8.7.1',
+      'tools/PortMaster/PortMaster.sh': NEW_LAUNCHER,
+      'tools/PortMaster/autoinstall/Game.zip': 10
+    })
+    await chmod(join(games, 'tools', 'PortMaster', 'autoinstall'), 0o000)
+    try {
+      expect(only(await check()).state).toBe('look')
+    } finally {
+      await chmod(join(games, 'tools', 'PortMaster', 'autoinstall'), 0o755)
+    }
+  })
+
+  it('a card taken out while it is read gives a failure, not no PortMaster', async () => {
+    await card({ 'tools/PortMaster/PortMaster.sh': OLD_LAUNCHER })
+    await rm(games, { recursive: true, force: true })
+    await expect(checkPortMaster(oneGames())).rejects.toThrow(/no longer there/)
+  })
+
   it('does not read a launcher that is a link', async () => {
     await card({ 'tools/PortMaster/version': '6.51', 'elsewhere/secret.sh': 'ip route default\n' })
     try {
@@ -405,8 +466,7 @@ describe('links, unreadable folders and safety', () => {
     expect(outcome.status).toBe('refused')
   })
 
-  it('says a folder that cannot be read is not known, rather than fine', async () => {
-    if (process.platform === 'win32' || (process.getuid && process.getuid() === 0)) return
+  it.skipIf(!CAN_MAKE_UNREADABLE)('says a folder that cannot be read is not known, rather than fine', async () => {
     await card({
       'ports/PortMaster/version': '8.7.1',
       'ports/PortMaster/PortMaster.sh': NEW_LAUNCHER,
@@ -438,10 +498,10 @@ describe('autoinstall folders', () => {
     await card({
       'tools/PortMaster/version': '8.7.1',
       'tools/PortMaster/PortMaster.sh': NEW_LAUNCHER,
-      'tools/PortMaster/autoinstall/<img src=x onerror=alert(1)>.zip': 1
+      "tools/PortMaster/autoinstall/Pokémon & 'Friends' %20 $(x) &lt;b&gt; [!].zip": 1
     })
     const folder = only(await check()).autoinstall[0]!
-    expect(folder.zips).toEqual(['<img src=x onerror=alert(1)>.zip'])
+    expect(folder.zips).toEqual(["Pokémon & 'Friends' %20 $(x) &lt;b&gt; [!].zip"])
   })
 })
 
@@ -475,5 +535,210 @@ describe('no games partition', () => {
     const report = await check(driveFor([{ label: 'BOOT', mountPath: games }]))
     expect(report.partitions).toEqual([])
     expect(report.notes.join(' ')).toMatch(/nothing was checked/)
+  })
+})
+
+describe('stub launchers that load utils/pm_launch.txt', () => {
+  it('judges the stub together with its helper, in the folder layout', async () => {
+    await card({
+      'tools/PortMaster/version': '8.7.1',
+      'tools/PortMaster/PortMaster.sh': STUB_LAUNCHER,
+      'tools/PortMaster/utils/pm_launch.txt': HELPER_WITH_AUTOINSTALL,
+      'tools/PortMaster/autoinstall/Game.zip': 10
+    })
+    const part = only(await check())
+    const launcher = part.copies[0]!.launcher
+    expect(launcher.autoinstall).toBe('yes')
+    expect(launcher.autoinstallNote).toMatch(/tools\/PortMaster\/utils\/pm_launch\.txt line 2 mentions autoinstall/)
+    expect(launcher.network).toBe('no-check-found')
+    expect(launcher.networkNote).toMatch(/tools\/PortMaster\/utils\/pm_launch\.txt/)
+    expect(part.autoinstall[0]!.read).toBe('yes')
+    expect(part.autoinstall[0]!.zipCount).toBe(1)
+    expect(part.state).toBe('fine')
+  })
+
+  it('judges a stub in the ports layout, and the menu falls back to it', async () => {
+    await card({
+      'ports/PortMaster/version': '8.7.1',
+      'ports/PortMaster/PortMaster.sh': STUB_LAUNCHER,
+      'ports/PortMaster/utils/pm_launch.txt': HELPER_WITH_AUTOINSTALL,
+      'ports/PortMaster/autoinstall/Game.zip': 10
+    })
+    const part = only(await check())
+    expect(part.menuCopy).toBe('ports/PortMaster')
+    expect(part.copies[0]!.launcher.autoinstall).toBe('yes')
+    expect(part.state).toBe('fine')
+  })
+
+  it('finds a route check in the helper, and names the helper and line', async () => {
+    await card({
+      'tools/PortMaster/version': '8.7.1',
+      'tools/PortMaster/PortMaster.sh': STUB_LAUNCHER,
+      'tools/PortMaster/utils/pm_launch.txt': 'echo hi\nif ! ip route | grep -q default; then exit 1; fi\n'
+    })
+    const part = only(await check())
+    expect(part.copies[0]!.launcher.network).toBe('needs-wifi')
+    expect(part.copies[0]!.launcher.networkNote).toMatch(/tools\/PortMaster\/utils\/pm_launch\.txt line 2/)
+    expect(part.findings.join('\n')).toMatch(/needs Wi-Fi/)
+  })
+
+  it('a stub whose helper is missing gives couldn\'t tell, and says the PortMaster looks incomplete', async () => {
+    await card({
+      'tools/PortMaster/version': '8.7.1',
+      'tools/PortMaster/PortMaster.sh': STUB_LAUNCHER,
+      'tools/PortMaster/autoinstall/Game.zip': 10
+    })
+    const part = only(await check())
+    const launcher = part.copies[0]!.launcher
+    expect(launcher.incomplete).toBe(true)
+    expect(launcher.autoinstall).toBe('couldnt-tell')
+    expect(launcher.network).toBe('couldnt-tell')
+    expect(part.autoinstall[0]!.read).toBe('couldnt-tell')
+    expect(part.findings.join('\n')).toMatch(/looks incomplete/)
+    expect(part.state).toBe('look')
+  })
+
+  it('a stub whose helper has no autoinstall step is judged as no autoinstall, from the helper', async () => {
+    await card({
+      'tools/PortMaster/version': '8.7.1',
+      'tools/PortMaster/PortMaster.sh': STUB_LAUNCHER,
+      'tools/PortMaster/utils/pm_launch.txt': HELPER_PLAIN,
+      'tools/PortMaster/autoinstall/Game.zip': 10
+    })
+    const part = only(await check())
+    expect(part.copies[0]!.launcher.autoinstall).toBe('no')
+    expect(part.copies[0]!.launcher.autoinstallNote).toMatch(/pm_launch\.txt doesn't mention autoinstall/)
+  })
+
+  it('loose-only layout: the loose launcher is the copy launcher, with no finding about it', async () => {
+    await card({
+      'tools/PortMaster/version': '8.7.1',
+      'tools/PortMaster/utils/pm_launch.txt': HELPER_WITH_AUTOINSTALL,
+      'tools/PortMaster/autoinstall/Game.zip': 10,
+      'tools/PortMaster.sh': STUB_LAUNCHER
+    })
+    const part = only(await check())
+    expect(part.copies.map((c) => c.path)).toEqual(['tools/PortMaster'])
+    expect(part.copies[0]!.launcher.kind).toBe('loose')
+    expect(part.copies[0]!.launcher.file).toBe('tools/PortMaster.sh')
+    expect(part.copies[0]!.launcher.present).toBe(true)
+    expect(part.copies[0]!.launcher.autoinstall).toBe('yes')
+    expect(part.menuCopy).toBe('tools/PortMaster')
+    expect(part.state).toBe('fine')
+    expect(part.findings).toEqual([])
+  })
+
+  it('both launchers differ: the route check in either is named, and disagreement on autoinstall is couldn\'t tell', async () => {
+    await card({
+      'tools/PortMaster/version': '8.7.1',
+      'tools/PortMaster/PortMaster.sh': OLD_LAUNCHER,
+      'tools/PortMaster.sh': STUB_LAUNCHER,
+      'tools/PortMaster/utils/pm_launch.txt': HELPER_WITH_AUTOINSTALL,
+      'tools/PortMaster/autoinstall/Game.zip': 10
+    })
+    const part = only(await check())
+    const launcher = part.copies[0]!.launcher
+    expect(launcher.network).toBe('needs-wifi')
+    expect(launcher.networkNote).toMatch(/tools\/PortMaster\/PortMaster\.sh line 3/)
+    expect(launcher.autoinstall).toBe('couldnt-tell')
+    expect(launcher.autoinstallNote).toMatch(/disagree about autoinstall/)
+    expect(part.autoinstall[0]!.read).toBe('couldnt-tell')
+    expect(part.findings.join('\n')).toMatch(/Couldn't tell whether the menu's launcher reads this folder/)
+  })
+
+  it('a loose launcher that needs Wi-Fi is mentioned when the in-folder one is fine', async () => {
+    await card({
+      'tools/PortMaster/version': '8.7.1',
+      'tools/PortMaster/PortMaster.sh': NEW_LAUNCHER,
+      'tools/PortMaster.sh': OLD_LAUNCHER
+    })
+    const part = only(await check())
+    expect(part.findings.join('\n')).toMatch(/tools\/PortMaster\.sh line 3 checks for a default network route/)
+    expect(part.state).toBe('look')
+  })
+})
+
+describe('where zips and runtime files need to be', () => {
+  it('points at ports/autoinstall when the menu launcher reads autoinstall', async () => {
+    await card({
+      'tools/PortMaster/version': '8.7.1',
+      'tools/PortMaster/PortMaster.sh': STUB_LAUNCHER,
+      'tools/PortMaster/utils/pm_launch.txt': HELPER_WITH_AUTOINSTALL,
+      'ports/PortMaster/autoinstall/Game.zip': 10
+    })
+    const part = only(await check())
+    const folder = part.autoinstall.find((f) => f.path === 'ports/PortMaster/autoinstall')!
+    expect(folder.read).toBe('no')
+    expect(folder.neededIn).toBe('ports/autoinstall')
+    expect(part.findings.join('\n')).toMatch(/1 port zip in ports\/PortMaster\/autoinstall is most likely not read by the menu\. They would need to be in ports\/autoinstall\./)
+  })
+
+  it('counts .squashfs runtimes apart from zips, and a Mac ._ squashfs as a Mac leftover', async () => {
+    await card({
+      'tools/PortMaster/version': '8.7.1',
+      'tools/PortMaster/PortMaster.sh': STUB_LAUNCHER,
+      'tools/PortMaster/utils/pm_launch.txt': HELPER_WITH_AUTOINSTALL,
+      'tools/PortMaster/autoinstall/mono-6.12.0.122-aarch64.squashfs': 10,
+      'tools/PortMaster/autoinstall/Game.zip': 10,
+      'tools/PortMaster/autoinstall/._mono.squashfs': APPLE
+    })
+    const folder = only(await check()).autoinstall[0]!
+    expect(folder.zipCount).toBe(1)
+    expect(folder.runtimeCount).toBe(1)
+    expect(folder.runtimes).toEqual(['mono-6.12.0.122-aarch64.squashfs'])
+    expect(folder.macFiles).toBe(1)
+  })
+
+  it('uses plain "most likely" wording for what the menu reads, never a flat claim', async () => {
+    await card({
+      'tools/PortMaster/version': '6.51',
+      'tools/PortMaster/PortMaster.sh': OLD_LAUNCHER,
+      'ports/PortMaster/autoinstall/Game.zip': 10
+    })
+    const part = only(await check())
+    expect(part.findings.join('\n')).not.toMatch(/aren't read|isn't read/)
+    expect(part.findings.join('\n')).toMatch(/most likely not read/)
+  })
+
+  it('a non-menu copy never gets a could-not-tell Wi-Fi finding', async () => {
+    await card({
+      'tools/PortMaster/version': '8.7.1',
+      'tools/PortMaster/PortMaster.sh': NEW_LAUNCHER,
+      'ports/PortMaster/version': '6.51'
+    })
+    const part = only(await check())
+    expect(part.findings.join('\n')).not.toMatch(/Couldn't tell whether this launcher needs Wi-Fi/)
+    expect(part.findings.join('\n')).toMatch(/More than one PortMaster copy is on this card: tools\/PortMaster and ports\/PortMaster\. Only one of them is used, which the menu most likely runs: tools\/PortMaster\. Changes to the other one won't reach the menu\./)
+  })
+
+  it('the report never contains a backslash in a card path', async () => {
+    await card({
+      'tools/PortMaster/version': '6.51',
+      'tools/PortMaster/PortMaster.sh': OLD_LAUNCHER,
+      'tools/PortMaster/autoinstall/Game.zip': 10
+    })
+    expect(JSON.stringify(await check())).not.toContain('\\')
+  })
+
+  it('the report never contains a backslash when the copy has no launcher inside', async () => {
+    await card({
+      'tools/PortMaster/version': '8.7.1',
+      'tools/PortMaster.sh': STUB_LAUNCHER,
+      'tools/PortMaster/utils/pm_launch.txt': HELPER_WITH_AUTOINSTALL,
+      'ports/PortMaster/version': '6.51',
+      'ports/PortMaster/autoinstall/Game.zip': 10
+    })
+    const report = await check()
+    expect(JSON.stringify(report)).not.toContain('\\')
+    const part = only(report)
+    expect(part.copies[0]!.launcher.file).toBe('tools/PortMaster.sh')
+    expect(part.copies[1]!.launcher.file).toBe('ports/PortMaster/PortMaster.sh')
+  })
+
+  it('a copy with no launcher inside gives a card-relative launcher path with "/"', async () => {
+    await card({ 'ports/PortMaster/version': '8.7.1', 'ports/PortMaster/autoinstall/Game.zip': 10 })
+    const launcher = only(await check()).copies[0]!.launcher
+    expect(launcher.file).toBe('ports/PortMaster/PortMaster.sh')
+    expect(launcher.present).toBe(false)
   })
 })

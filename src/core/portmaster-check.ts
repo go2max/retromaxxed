@@ -1,11 +1,12 @@
 /**
  * "Check PortMaster". Reads the games partition and says what it can see about PortMaster: which copies are
- * there, which one the menu most likely runs, whether that launcher seems to need a network connection, and where
- * port zips and Mac leftover files sit that autoinstall may never read. Only reads. Nothing is written, run,
- * unpacked or moved, and nothing goes online.
+ * there, which one the menu most likely runs, whether its launcher seems to need a network connection, and where
+ * port zips, runtime files (.squashfs) and Mac leftover files sit that autoinstall may never read. Only reads.
+ * Nothing is written, run, unpacked or moved, and nothing goes online.
  *
- * The rules come from issue #210 and are not confirmed on a handheld. Every answer says how sure it is. Paths in
- * the report are card paths (relative to the games partition, with "/"), never computer paths.
+ * The rules come from issue #210 and PortMaster's public files, and are not confirmed on a handheld. Every answer
+ * says how sure it is, and names the file (and line) it came from. Paths in the report are card paths (relative to
+ * the games partition, always with "/"), never computer paths.
  */
 import { createHash } from 'node:crypto'
 import { constants, type Dirent, type Stats } from 'node:fs'
@@ -15,38 +16,45 @@ import { checkDrive } from './safety'
 import { gamesPartitions } from './scan'
 import type { Drive } from './types'
 
-/** The launcher is read as text up to this size. Anything bigger is only partly seen. */
+/** A launcher or helper file is read as text up to this size. Anything bigger is only partly seen. */
 export const SCRIPT_MAX_BYTES = 256 * 1024
 /** A version file bigger than this is not a short version string. */
 export const VERSION_MAX_BYTES = 4 * 1024
-/** Names listed per autoinstall folder. The count is always the full count. */
+/** Names listed per list (zips, runtimes). The counts are always the full counts. */
 export const NAMES_SHOWN = 200
+const AUTOINSTALL = 'autoinstall'
 
-/** A short version such as "6.51", "8.7.1" or "v2024.1". Anything else is "version unknown". */
+/** A short version such as "6.51", "8.7.1" or "2024.1". Anything else is "version unknown". */
 const VERSION_SHAPE = /^v?\d{1,4}(?:\.\d{1,4}){1,3}[A-Za-z0-9._-]{0,12}$/
 const VERSION_MAX_CHARS = 24
 /** A line that calls ip route. Only a line that also says "default" is taken as a default-route check. */
 const ROUTE_CALL = /\bip\s+(?:-[46]\s+)?route\b/
 const DEFAULT_WORD = /\bdefault\b/
 const AUTOINSTALL_WORD = /autoinstall/i
+/** A launcher that loads the shared helper. The helper holds the real autoinstall step in the newer launcher. */
+const LOADS_HELPER = /pm_launch\.txt/
 
 export type CheckResult = { status: 'refused'; reason: string } | { status: 'checked'; report: PortMasterReport }
 
 /** "needs-wifi": a default-route check was found in the text. "couldnt-tell": not clear either way. */
 export type NetworkAnswer = 'needs-wifi' | 'no-check-found' | 'couldnt-tell'
-/** "yes": the launcher mentions autoinstall. "no": it doesn't. "couldnt-tell": it wasn't read in full. */
+/** "yes": the text mentions autoinstall. "no": it doesn't. "couldnt-tell": not read in full, or the texts disagree. */
 export type AutoinstallStep = 'yes' | 'no' | 'couldnt-tell'
 
 export interface LauncherReport {
-  /** Card path of the launcher file, or where it would be if missing. */
+  /** Card path of the launcher file that was read first, or where it would be if missing. */
   file: string
   /** "in-copy": inside the PortMaster folder. "loose": tools/PortMaster.sh, next to that folder. */
   kind: 'in-copy' | 'loose'
   present: boolean
   network: NetworkAnswer
-  /** A plain sentence saying how the answer was reached, or why it couldn't be. */
+  /** A plain sentence naming the file and line the answer came from, or why it couldn't be told. */
   networkNote: string
   autoinstall: AutoinstallStep
+  /** A plain sentence naming the file and line the answer came from, or why it couldn't be told. */
+  autoinstallNote: string
+  /** True when the launcher loads utils/pm_launch.txt and that file is missing or can't be read. */
+  incomplete: boolean
 }
 
 export interface CopyReport {
@@ -67,8 +75,11 @@ export interface AutoinstallFolder {
   zipCount: number
   /** At most NAMES_SHOWN names, sorted. Names are untrusted text. */
   zips: string[]
+  /** .squashfs runtime files. Counted apart from port zips. */
+  runtimeCount: number
+  runtimes: string[]
   macFiles: number
-  /** The folder the zips would need to be in for the menu to install them. Null when not needed or not known. */
+  /** The folder the zips and runtimes would need to be in for the menu to read them. Null when not useful. */
   neededIn: string | null
 }
 
@@ -94,6 +105,14 @@ export interface PortMasterReport {
   notes: string[]
 }
 
+/** The games partition went away while it was being read. The tool framework reports this as a failure. */
+export class CardGone extends Error {
+  constructor() {
+    super('The games partition is no longer there.')
+    this.name = 'CardGone'
+  }
+}
+
 interface Walk {
   signal?: AbortSignal
   /** Card paths that couldn't be read. "" is the games partition itself. */
@@ -108,13 +127,40 @@ interface Found {
   rel: string
 }
 
+/** What one text says, judged on its own. `file` is the card path, so notes can name it. */
+export interface TextReport {
+  file: string
+  network: NetworkAnswer
+  networkNote: string
+  autoinstall: AutoinstallStep
+  autoinstallNote: string
+  loadsHelper: boolean
+  /** True for a helper the launcher loads that is missing or unreadable. */
+  incomplete: boolean
+}
+
+interface Verdict {
+  network: NetworkAnswer
+  networkNote: string
+  autoinstall: AutoinstallStep
+  autoinstallNote: string
+  incomplete: boolean
+}
+
+interface Source {
+  file: string
+  digest: string | null
+  texts: TextReport[]
+}
+
 interface Copy {
   place: 'tools' | 'ports'
   found: Found
   autoinstall: Found[]
   version: string | null
   launcher: LauncherReport
-  digest: string | null
+  inCopyDigest: string | null
+  looseDigest: string | null
 }
 
 /** Looks at the card and describes PortMaster on it. Only reads. */
@@ -140,51 +186,66 @@ export async function checkPortMaster(drive: Drive, options: { signal?: AbortSig
 }
 
 /**
- * Reads the launcher text the way the rules in issue #210 describe. Comment lines are ignored. Text with a NUL byte
- * is not treated as a script. Exported for tests.
+ * Reads one launcher or helper text. Comment lines are ignored. Text with a NUL byte is not treated as a script.
+ * Exported for tests.
  */
-export function analyseLauncher(
-  bytes: Buffer,
-  truncated: boolean
-): { network: NetworkAnswer; networkNote: string; autoinstall: AutoinstallStep } {
+export function analyseText(bytes: Buffer, truncated: boolean, file: string): TextReport {
   if (bytes.includes(0)) {
-    return { network: 'couldnt-tell', networkNote: "It isn't a text file, so it couldn't be checked.", autoinstall: 'couldnt-tell' }
+    return {
+      file,
+      network: 'couldnt-tell',
+      networkNote: `${file} isn't a text file, so it couldn't be checked.`,
+      autoinstall: 'couldnt-tell',
+      autoinstallNote: `${file} isn't a text file, so it couldn't be checked for autoinstall.`,
+      loadsHelper: false,
+      incomplete: false
+    }
   }
   const lines = bytes.toString('utf8').split(/\r?\n/).map(liveText)
   let routeLine = -1
   let unclearLine = -1
-  let mentionsAutoinstall = false
+  let autoLine = -1
+  let helperLine = -1
   lines.forEach((line, index) => {
     if (ROUTE_CALL.test(line)) {
       if (DEFAULT_WORD.test(line)) {
         if (routeLine < 0) routeLine = index
       } else if (unclearLine < 0) unclearLine = index
     }
-    if (AUTOINSTALL_WORD.test(line)) mentionsAutoinstall = true
+    if (autoLine < 0 && AUTOINSTALL_WORD.test(line)) autoLine = index
+    if (helperLine < 0 && LOADS_HELPER.test(line)) helperLine = index
   })
-  const autoinstall: AutoinstallStep = mentionsAutoinstall ? 'yes' : truncated ? 'couldnt-tell' : 'no'
+
+  let autoinstall: AutoinstallStep
+  let autoinstallNote: string
+  if (autoLine >= 0) {
+    autoinstall = 'yes'
+    autoinstallNote = `${file} line ${autoLine + 1} mentions autoinstall.`
+  } else if (truncated) {
+    autoinstall = 'couldnt-tell'
+    autoinstallNote = `${file} is too big to read in full, so autoinstall couldn't be ruled out.`
+  } else {
+    autoinstall = 'no'
+    autoinstallNote = `${file} doesn't mention autoinstall.`
+  }
+
+  let network: NetworkAnswer
+  let networkNote: string
   if (routeLine >= 0) {
-    return { network: 'needs-wifi', networkNote: `Line ${routeLine + 1} checks for a default network route.`, autoinstall }
+    network = 'needs-wifi'
+    networkNote = `${file} line ${routeLine + 1} checks for a default network route.`
+  } else if (truncated) {
+    network = 'couldnt-tell'
+    networkNote = `${file} is too big to read in full, so every check in it could not be seen.`
+  } else if (unclearLine >= 0) {
+    network = 'couldnt-tell'
+    networkNote = `${file} line ${unclearLine + 1} uses ip route, but it isn't clearly a default-route check.`
+  } else {
+    network = 'no-check-found'
+    networkNote = `No default-route check was found in ${file}. The text was searched, not run.`
   }
-  if (truncated) {
-    return {
-      network: 'couldnt-tell',
-      networkNote: 'The file is too big to read in full, so every check in it could not be seen.',
-      autoinstall
-    }
-  }
-  if (unclearLine >= 0) {
-    return {
-      network: 'couldnt-tell',
-      networkNote: `Line ${unclearLine + 1} uses ip route, but it isn't clearly a default-route check.`,
-      autoinstall
-    }
-  }
-  return {
-    network: 'no-check-found',
-    networkNote: 'No default-route check was found in the text. The text was searched, not run.',
-    autoinstall
-  }
+
+  return { file, network, networkNote, autoinstall, autoinstallNote, loadsHelper: helperLine >= 0, incomplete: false }
 }
 
 /** The line without its comment. A line that starts with # is empty. */
@@ -206,37 +267,40 @@ async function inspectPartition(root: string, name: string, multiple: boolean, s
   const rootEntries = await entriesOf(root, '', walk)
   const toolsDirs = findNamed(rootEntries, root, '', 'tools', 'dir', walk)
   const portsDirs = findNamed(rootEntries, root, '', 'ports', 'dir', walk)
+  const portsRel = portsDirs[0]?.rel ?? 'ports'
 
-  const copies: Copy[] = []
-  const looseFound: Found[] = []
+  // The loose launcher sits in tools/ and belongs to the first tools copy.
+  const toolsCopies: Found[] = []
+  let looseFound: Found | null = null
   for (const tools of toolsDirs) {
     const entries = await entriesOf(tools.abs, tools.rel, walk)
-    for (const pm of findNamed(entries, tools.abs, tools.rel, 'portmaster', 'dir', walk)) {
-      copies.push(await loadCopy('tools', pm, walk))
-    }
-    looseFound.push(...findNamed(entries, tools.abs, tools.rel, 'portmaster.sh', 'file', walk))
+    toolsCopies.push(...findNamed(entries, tools.abs, tools.rel, 'portmaster', 'dir', walk))
+    looseFound ??= findNamed(entries, tools.abs, tools.rel, 'portmaster.sh', 'file', walk)[0] ?? null
+  }
+  const looseSource = looseFound ? await readSource(looseFound, toolsCopies[0] ?? null, walk) : null
+
+  const copies: Copy[] = []
+  for (const [index, found] of toolsCopies.entries()) {
+    copies.push(await loadCopy('tools', found, index === 0 ? looseSource : null, walk))
   }
   const portsAutoinstall: Found[] = []
   for (const ports of portsDirs) {
     const entries = await entriesOf(ports.abs, ports.rel, walk)
     for (const pm of findNamed(entries, ports.abs, ports.rel, 'portmaster', 'dir', walk)) {
-      copies.push(await loadCopy('ports', pm, walk))
+      copies.push(await loadCopy('ports', pm, null, walk))
     }
-    portsAutoinstall.push(...findNamed(entries, ports.abs, ports.rel, 'autoinstall', 'dir', walk))
+    portsAutoinstall.push(...findNamed(entries, ports.abs, ports.rel, AUTOINSTALL, 'dir', walk))
   }
 
-  const looseResult = looseFound[0] ? await readLauncher(looseFound[0], 'loose', null, walk) : null
-  const looseLauncherReport = looseResult?.report ?? null
-  const problems = [
-    ...walk.unreadable.map((p) => `${p === '' ? 'The games partition' : p} couldn't be read.`),
-    ...walk.links.map((p) => `${p} is a link, so it wasn't checked.`)
-  ]
+  const looseLauncherReport = looseSource ? judgeSources([looseSource], 'loose', true) : null
 
   if (copies.length === 0) {
-    const findings = [...problems]
+    const findings: string[] = []
     if (looseLauncherReport) {
-      findings.unshift(`${looseLauncherReport.file} is here, but there is no PortMaster folder next to it.`)
+      findings.push(`${looseLauncherReport.file} is here, but there is no PortMaster folder next to it.`)
+      if (looseLauncherReport.network === 'needs-wifi') findings.push(`${looseLauncherReport.networkNote} So this launcher needs Wi-Fi.`)
     }
+    findings.push(...problemsOf(walk))
     const state: PartitionReport['state'] = findings.length > 0 ? 'look' : 'none'
     return {
       name,
@@ -250,7 +314,7 @@ async function inspectPartition(root: string, name: string, multiple: boolean, s
       summary:
         state === 'none'
           ? 'No PortMaster was found in the tools or ports folder on this games partition.'
-          : "Part of this games partition couldn't be read, so this check can't say whether PortMaster is here.",
+          : "Part of this games partition couldn't be read, or a file is loose. This check can't say whether PortMaster is here.",
       next: state === 'look' ? NEXT_STEP : null
     }
   }
@@ -274,27 +338,36 @@ async function inspectPartition(root: string, name: string, multiple: boolean, s
     menuReason = 'No PortMaster copy was found.'
   }
 
-  // Every autoinstall folder, with whether the menu's launcher reads it. Null owner = ports/autoinstall.
+  // Every autoinstall folder, with whether the menu's launcher most likely reads it. Null owner = ports/autoinstall.
   const folders: AutoinstallFolder[] = []
   const owned: { found: Found; owner: Copy | null }[] = [
     ...copies.flatMap((copy) => copy.autoinstall.map((found) => ({ found, owner: copy }))),
     ...portsAutoinstall.map((found) => ({ found, owner: null }))
   ]
+  const target = `${portsRel}/${AUTOINSTALL}`
   for (const { found, owner } of owned) {
     const read = readStepFor(owner, menu, multiple)
-    const neededIn = neededFor(menu, read, owner !== null && owner === menu)
-    folders.push(await describeFolder(found, read, neededIn, walk))
+    folders.push(await describeFolder(found, read, neededFor(menu, read, target), walk))
   }
   folders.sort((a, b) => byCodeUnit(a.path, b.path))
 
+  // Built only now, after every read: problems inside autoinstall folders and helpers must count too.
   const findings: string[] = []
-  if (looseResult && looseLauncherReport && menu?.digest && looseResult.digest && looseResult.digest !== menu.digest) {
+  if (copies.length > 1) {
+    const list = copies.map((c) => c.found.rel).join(' and ')
     findings.push(
-      `${looseLauncherReport.file} is not the same file as ${menu.launcher.file}. The menu may open either one, and the card alone does not show which.`
+      menu
+        ? `More than one PortMaster copy is on this card: ${list}. Only one of them is used, which the menu most likely runs: ${menu.found.rel}. Changes to the other one won't reach the menu.`
+        : `More than one PortMaster copy is on this card: ${list}. Only one of them is used by the menu, and this check can't say which.`
     )
   }
-  findings.push(...findingsFor(copies, menu, folders, multiple))
-  findings.push(...problems)
+  findings.push(...findingsFor(copies, menu, multiple, folders))
+  if (toolsCopy?.inCopyDigest && toolsCopy.looseDigest && toolsCopy.inCopyDigest !== toolsCopy.looseDigest) {
+    findings.push(
+      `${looseSource?.file ?? 'tools/PortMaster.sh'} is not the same file as ${toolsCopy.launcher.file}. The menu may open either one, and the card alone does not show which.`
+    )
+  }
+  findings.push(...problemsOf(walk))
   const state: PartitionReport['state'] = findings.length > 0 ? 'look' : 'fine'
 
   return {
@@ -314,11 +387,18 @@ async function inspectPartition(root: string, name: string, multiple: boolean, s
   }
 }
 
+function problemsOf(walk: Walk): string[] {
+  return [
+    ...walk.unreadable.map((p) => `${p === '' ? 'The games partition' : p} couldn't be read.`),
+    ...walk.links.map((p) => `${p} is a link, so it wasn't checked.`)
+  ]
+}
+
 const NEXT_STEP =
   "This app can't repair PortMaster yet. Putting it back needs PortMaster's full offline installer from the PortMaster project. Nothing has been changed."
 
 /**
- * Whether the menu's launcher reads a folder. A folder under another copy is never read by the menu's copy.
+ * Whether the menu's launcher most likely reads a folder. A folder under another copy is not read by the menu's copy.
  * ports/autoinstall (owner null) is read as the menu's launcher reads it. Two games partitions: unknown.
  */
 function readStepFor(owner: Copy | null, menu: Copy | null, multiple: boolean): AutoinstallStep {
@@ -329,71 +409,145 @@ function readStepFor(owner: Copy | null, menu: Copy | null, multiple: boolean): 
 }
 
 /**
- * Where zips would need to be: the menu copy's own autoinstall folder. That is only useful once the menu's launcher
- * has an autoinstall step, which the message says when it doesn't. Null for the menu's own folder and when unknown.
+ * Where zips and runtimes would need to be: ports/autoinstall, the folder PortMaster's guide names. Null when the
+ * folder is read, or when the menu's launcher has no autoinstall step, since moving files won't help then.
  */
-function neededFor(menu: Copy | null, read: AutoinstallStep, own: boolean): string | null {
-  if (!menu || read !== 'no' || own) return null
-  return `${menu.found.rel}/autoinstall`
+function neededFor(menu: Copy | null, read: AutoinstallStep, target: string): string | null {
+  if (!menu || read !== 'no') return null
+  if (menu.launcher.autoinstall === 'no') return null
+  return target
 }
 
-async function loadCopy(place: 'tools' | 'ports', found: Found, walk: Walk): Promise<Copy> {
+async function loadCopy(place: 'tools' | 'ports', found: Found, looseSource: Source | null, walk: Walk): Promise<Copy> {
   const entries = await entriesOf(found.abs, found.rel, walk)
   const versionFile = findNamed(entries, found.abs, found.rel, 'version', 'file', walk)[0]
   const launcherFile = findNamed(entries, found.abs, found.rel, 'portmaster.sh', 'file', walk)[0]
-  const autoinstall = findNamed(entries, found.abs, found.rel, 'autoinstall', 'dir', walk)
+  const autoinstall = findNamed(entries, found.abs, found.rel, AUTOINSTALL, 'dir', walk)
   let version: string | null = null
   if (versionFile) {
     const read = await readBounded(versionFile.abs, versionFile.rel, VERSION_MAX_BYTES, walk)
     if (read) version = parseVersion(read.bytes, read.size)
   }
-  const launcher = await readLauncher(launcherFile ?? null, 'in-copy', join(found.rel, 'PortMaster.sh'), walk, version)
-  return { place, found, autoinstall, version, launcher: launcher.report, digest: launcher.digest }
-}
-
-async function readLauncher(
-  file: Found | null,
-  kind: LauncherReport['kind'],
-  fallbackPath: string | null,
-  walk: Walk,
-  version: string | null = null
-): Promise<{ report: LauncherReport; digest: string | null }> {
-  const path = file?.rel ?? fallbackPath ?? 'tools/PortMaster.sh'
-  if (!file) {
-    return {
-      report: {
-        file: path,
-        kind,
-        present: false,
-        network: 'couldnt-tell',
-        networkNote: 'There is no PortMaster.sh here, or it is a link, so it could not be checked.',
-        autoinstall: 'couldnt-tell'
-      },
-      digest: null
+  const inCopy = launcherFile ? await readSource(launcherFile, found, walk) : null
+  const sources = [inCopy, looseSource].filter((s): s is Source => s !== null)
+  // With no launcher inside the folder, the loose one is the copy's launcher (PortMaster's installer moves it up a level).
+  let launcher: LauncherReport
+  if (sources.length === 0) {
+    launcher = {
+      file: `${found.rel}/PortMaster.sh`,
+      kind: 'in-copy',
+      present: false,
+      network: 'couldnt-tell',
+      networkNote: 'There is no PortMaster.sh in this folder, so it could not be checked.',
+      autoinstall: 'couldnt-tell',
+      autoinstallNote: 'There is no PortMaster.sh in this folder, so autoinstall could not be checked.',
+      incomplete: false
+    }
+  } else {
+    launcher = judgeSources(sources, inCopy ? 'in-copy' : 'loose', true)
+    if (version && launcher.network === 'couldnt-tell') {
+      launcher.networkNote += ` The copy is version ${version}, but the version number alone does not show whether it checks the network.`
     }
   }
+  return { place, found, autoinstall, version, launcher, inCopyDigest: inCopy?.digest ?? null, looseDigest: looseSource?.digest ?? null }
+}
+
+/**
+ * Reads a launcher file, and the shared helper it loads when it loads one. `folder` is the PortMaster folder the
+ * helper is read from.
+ */
+async function readSource(file: Found, folder: Found | null, walk: Walk): Promise<Source> {
   const read = await readBounded(file.abs, file.rel, SCRIPT_MAX_BYTES, walk)
   if (!read) {
     return {
-      report: {
-        file: path,
-        kind,
-        present: true,
-        network: 'couldnt-tell',
-        networkNote: `${file.rel} couldn't be read, so it could not be checked.`,
-        autoinstall: 'couldnt-tell'
-      },
-      digest: null
+      file: file.rel,
+      digest: null,
+      texts: [
+        {
+          file: file.rel,
+          network: 'couldnt-tell',
+          networkNote: `${file.rel} couldn't be read, so it could not be checked.`,
+          autoinstall: 'couldnt-tell',
+          autoinstallNote: `${file.rel} couldn't be read, so autoinstall could not be checked.`,
+          loadsHelper: false,
+          incomplete: false
+        }
+      ]
     }
   }
-  const analysis = analyseLauncher(read.bytes, read.size > SCRIPT_MAX_BYTES)
-  let networkNote = analysis.networkNote
-  if (analysis.network === 'couldnt-tell' && version) {
-    networkNote += ` The copy is version ${version}, but the version number alone does not show whether it checks the network.`
+  const text = analyseText(read.bytes, read.size > SCRIPT_MAX_BYTES, file.rel)
+  const texts: TextReport[] = [text]
+  if (text.loadsHelper) texts.push(await readHelper(folder, file.rel, walk))
+  return { file: file.rel, digest: createHash('sha256').update(read.bytes).digest('hex'), texts }
+}
+
+/** The utils/pm_launch.txt that a launcher loads. Missing or unreadable is reported as incomplete. */
+async function readHelper(folder: Found | null, launcherRel: string, walk: Walk): Promise<TextReport> {
+  const helperPath = folder ? `${folder.rel}/utils/pm_launch.txt` : 'utils/pm_launch.txt'
+  const incomplete = (why: string): TextReport => ({
+    file: helperPath,
+    network: 'couldnt-tell',
+    networkNote: `${why}, so ${launcherRel} couldn't be checked in full.`,
+    autoinstall: 'couldnt-tell',
+    autoinstallNote: `${why}, so autoinstall couldn't be checked in full.`,
+    loadsHelper: false,
+    incomplete: folder !== null
+  })
+  if (!folder) return incomplete(`There is no PortMaster folder to read ${helperPath} from`)
+  const entries = await entriesOf(folder.abs, folder.rel, walk)
+  const utils = findNamed(entries, folder.abs, folder.rel, 'utils', 'dir', walk)[0]
+  const helper = utils ? findNamed(await entriesOf(utils.abs, utils.rel, walk), utils.abs, utils.rel, 'pm_launch.txt', 'file', walk)[0] : undefined
+  if (!helper) return incomplete(`${helperPath} is missing`)
+  const read = await readBounded(helper.abs, helper.rel, SCRIPT_MAX_BYTES, walk)
+  if (!read) return incomplete(`${helper.rel} couldn't be read`)
+  return analyseText(read.bytes, read.size > SCRIPT_MAX_BYTES, helper.rel)
+}
+
+/** One verdict for one source file and its helper. */
+function verdictOf(texts: TextReport[]): Verdict {
+  const needs = texts.find((t) => t.network === 'needs-wifi')
+  const unclear = texts.find((t) => t.network === 'couldnt-tell')
+  const none = texts.filter((t) => t.network === 'no-check-found')
+  const yes = texts.find((t) => t.autoinstall === 'yes')
+  const autoUnclear = texts.find((t) => t.autoinstall === 'couldnt-tell')
+  const noAuto = texts.filter((t) => t.autoinstall === 'no')
+  const network: NetworkAnswer = needs ? 'needs-wifi' : unclear ? 'couldnt-tell' : 'no-check-found'
+  const networkNote =
+    (needs ?? unclear)?.networkNote ?? `No default-route check was found in ${none.map((t) => t.file).join(' or ')}. The text was searched, not run.`
+  const autoinstall: AutoinstallStep = yes ? 'yes' : autoUnclear ? 'couldnt-tell' : 'no'
+  const autoinstallNote = (yes ?? autoUnclear)?.autoinstallNote ?? `${noAuto.map((t) => t.file).join(' or ')} doesn't mention autoinstall.`
+  return { network, networkNote, autoinstall, autoinstallNote, incomplete: texts.some((t) => t.incomplete) }
+}
+
+/**
+ * Judges one or more launcher sources together. Where the sources disagree about autoinstall, the answer is
+ * "couldn't tell". A check found in any of them counts, and the note says which file.
+ */
+function judgeSources(sources: Source[], kind: LauncherReport['kind'], present: boolean): LauncherReport {
+  const verdicts = sources.map((s) => verdictOf(s.texts))
+  const needs = verdicts.find((v) => v.network === 'needs-wifi')
+  const unclear = verdicts.find((v) => v.network === 'couldnt-tell')
+  const network: NetworkAnswer = needs ? 'needs-wifi' : unclear ? 'couldnt-tell' : 'no-check-found'
+  const networkNote = (needs ?? unclear ?? verdicts[0]!).networkNote
+  const autos = [...new Set(verdicts.map((v) => v.autoinstall))]
+  let autoinstall: AutoinstallStep
+  let autoinstallNote: string
+  if (autos.length > 1) {
+    autoinstall = 'couldnt-tell'
+    autoinstallNote = `${sources.map((s) => s.file).join(' and ')} disagree about autoinstall, so it couldn't be told.`
+  } else {
+    autoinstall = autos[0]!
+    autoinstallNote = verdicts.map((v) => v.autoinstallNote).join(' ')
   }
   return {
-    report: { file: path, kind, present: true, network: analysis.network, networkNote, autoinstall: analysis.autoinstall },
-    digest: createHash('sha256').update(read.bytes).digest('hex')
+    file: sources[0]!.file,
+    kind,
+    present,
+    network,
+    networkNote,
+    autoinstall,
+    autoinstallNote,
+    incomplete: verdicts.some((v) => v.incomplete)
   }
 }
 
@@ -402,6 +556,7 @@ async function describeFolder(found: Found, read: AutoinstallStep, neededIn: str
   const entries = await entriesOf(found.abs, found.rel, walk)
   let macFiles = 0
   const zips: string[] = []
+  const runtimes: string[] = []
   for (const entry of entries) {
     throwIfStopped(walk.signal)
     const rel = `${found.rel}/${entry.name}`
@@ -410,62 +565,72 @@ async function describeFolder(found: Found, read: AutoinstallStep, neededIn: str
       continue
     }
     if (!entry.isFile()) continue
+    const lower = entry.name.toLowerCase()
     if (entry.name.startsWith('._')) macFiles++
-    else if (entry.name.toLowerCase().endsWith('.zip')) zips.push(entry.name)
+    else if (lower.endsWith('.zip')) zips.push(entry.name)
+    else if (lower.endsWith('.squashfs')) runtimes.push(entry.name)
   }
   zips.sort(byCodeUnit)
+  runtimes.sort(byCodeUnit)
   return {
     path: found.rel,
     readable: walk.unreadable.length === unreadableBefore,
     read,
     zipCount: zips.length,
     zips: zips.slice(0, NAMES_SHOWN),
+    runtimeCount: runtimes.length,
+    runtimes: runtimes.slice(0, NAMES_SHOWN),
     macFiles,
     neededIn
   }
 }
 
-function findingsFor(copies: Copy[], menu: Copy | null, folders: AutoinstallFolder[], multiple: boolean): string[] {
+function findingsFor(copies: Copy[], menu: Copy | null, multiple: boolean, folders: AutoinstallFolder[]): string[] {
   const findings: string[] = []
-  if (copies.length > 1) {
-    findings.push(`More than one PortMaster copy is on this card: ${copies.map((c) => c.found.rel).join(', ')}.`)
-  }
   for (const copy of copies) {
     const launcher = copy.launcher
-    const who = menu === copy ? ' The menu most likely runs this one.' : ''
-    if (launcher.network === 'needs-wifi') {
-      findings.push(`${launcher.file} checks for a default network route, so this launcher needs Wi-Fi.${who}`)
-    } else if (launcher.network === 'couldnt-tell') {
-      findings.push(`Couldn't tell whether ${launcher.file} needs Wi-Fi. ${launcher.networkNote}${who}`)
+    if (launcher.incomplete) {
+      findings.push(
+        `This PortMaster looks incomplete: ${launcher.file} loads utils/pm_launch.txt, which is missing or can't be read. ${copy.found.rel} may not work.`
+      )
     }
-  }
-  if (menu && menu.launcher.autoinstall === 'couldnt-tell' && !multiple) {
-    findings.push(`Couldn't tell whether ${menu.launcher.file} has an autoinstall step.`)
+    // Only the copy the menu most likely runs gets a network warning. Every copy does when there are two partitions.
+    if (!(multiple || copy === menu)) continue
+    const who = copy === menu ? ' The menu most likely runs this one.' : ''
+    if (launcher.network === 'needs-wifi') {
+      findings.push(`${launcher.networkNote} So this launcher needs Wi-Fi.${who}`)
+    } else if (launcher.network === 'couldnt-tell') {
+      findings.push(`Couldn't tell whether this launcher needs Wi-Fi. ${launcher.networkNote}${who}`)
+    }
   }
   for (const folder of folders) {
-    if (folder.zipCount > 0) {
-      const count = `${folder.zipCount} port zip${folder.zipCount === 1 ? '' : 's'}`
-      const notRead = folder.zipCount === 1 ? "isn't read" : "aren't read"
-      const noStep = menu !== null && menu.launcher.autoinstall === 'no'
-      if (folder.read === 'no' && folder.neededIn) {
-        const launcherNote = noStep ? ` The menu's launcher (${menu?.launcher.file}) has no autoinstall step, so it installs none of them yet.` : ''
-        findings.push(`${count} in ${folder.path} ${notRead} by the menu's launcher. They would need to be in ${folder.neededIn}.${launcherNote}`)
-      } else if (folder.read === 'no') {
-        const reason = noStep
-          ? `the menu's launcher (${menu?.launcher.file}) has no autoinstall step, so it installs none of them`
-          : 'the menu copy does not read this folder'
-        findings.push(`${count} in ${folder.path} ${notRead}: ${reason}.`)
-      } else if (folder.read === 'couldnt-tell') {
-        findings.push(`${count} in ${folder.path}. Couldn't tell whether the menu's launcher reads this folder.`)
-      }
-    }
+    findings.push(...fileFindings(folder, menu, 'zip'), ...fileFindings(folder, menu, 'runtime'))
     if (folder.macFiles > 0) {
       findings.push(
-        `${folder.macFiles} Mac leftover file${folder.macFiles === 1 ? '' : 's'} in ${folder.path}. Autoinstall can pick them up as zips and fail on them. The "Mac leftover files" tool on the Tools tab sets them aside.`
+        `${folder.macFiles} Mac leftover file${folder.macFiles === 1 ? '' : 's'} in ${folder.path}. Autoinstall can pick them up as zips or runtimes and fail on them. The "Mac leftover files" tool on the Tools tab sets them aside.`
       )
     }
   }
   return findings
+}
+
+/** The finding for port zips or runtime files in one folder, worded with the certainty the evidence allows. */
+function fileFindings(folder: AutoinstallFolder, menu: Copy | null, kind: 'zip' | 'runtime'): string[] {
+  const count = kind === 'zip' ? folder.zipCount : folder.runtimeCount
+  if (count === 0) return []
+  const label =
+    kind === 'zip' ? (count === 1 ? 'port zip' : 'port zips') : count === 1 ? 'runtime file (.squashfs)' : 'runtime files (.squashfs)'
+  const text = `${count} ${label} in ${folder.path}`
+  const is = count === 1 ? 'is' : 'are'
+  if (folder.read === 'couldnt-tell') return [`${text}. Couldn't tell whether the menu's launcher reads this folder.`]
+  if (folder.read === 'yes') return []
+  if (folder.neededIn) return [`${text} ${is} most likely not read by the menu. They would need to be in ${folder.neededIn}.`]
+  if (menu && menu.launcher.autoinstall === 'no') {
+    return [
+      `${text} ${is} most likely not read by the menu, and its launcher (${menu.launcher.file}) has no autoinstall step. Moving them won't help until PortMaster is replaced.`
+    ]
+  }
+  return [`${text} ${is} most likely not read by the menu.`]
 }
 
 function copyReport(copy: Copy): CopyReport {
@@ -507,12 +672,17 @@ async function readBounded(abs: string, rel: string, cap: number, walk: Walk): P
   }
 }
 
-/** The entries of a folder. A folder that can't be read is recorded, and treated as empty. */
+/**
+ * The entries of a folder. A folder that can't be read is recorded and treated as empty. If the games partition
+ * itself has gone (the card was taken out), throws CardGone so the tool framework reports a failure.
+ */
 async function entriesOf(dir: string, rel: string, walk: Walk): Promise<Dirent[]> {
   throwIfStopped(walk.signal)
   try {
     return await readdir(dir, { withFileTypes: true })
-  } catch {
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    if (rel === '' && (code === 'ENOENT' || code === 'ENODEV' || code === 'ENXIO')) throw new CardGone()
     walk.unreadable.push(rel)
     return []
   }

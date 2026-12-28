@@ -27,8 +27,8 @@ const AUTOINSTALL: Record<AutoinstallStep, string> = {
 }
 
 const READ: Record<AutoinstallStep, string> = {
-  yes: 'Yes, the menu reads it',
-  no: 'No, the menu does not read it',
+  yes: 'Most likely read by the menu',
+  no: 'Most likely not read by the menu',
   'couldnt-tell': "Couldn't tell whether the menu reads it"
 }
 
@@ -41,33 +41,47 @@ function Launcher({ launcher, label }: { launcher: LauncherReport; label: string
       <p className="small">
         Network check: {NETWORK[launcher.network]}. <span className="muted">{launcher.networkNote}</span>
       </p>
-      <p className="small">Mentions autoinstall: {AUTOINSTALL[launcher.autoinstall]}</p>
+      <p className="small">
+        Autoinstall: {AUTOINSTALL[launcher.autoinstall]}. <span className="muted">{launcher.autoinstallNote}</span>
+      </p>
+      {launcher.incomplete && <p className="small warn-text">This PortMaster looks incomplete.</p>}
     </div>
   )
 }
 
+function NameList({ names, count, noun }: { names: string[]; count: number; noun: string }) {
+  if (count === 0) return null
+  return (
+    <details className="small">
+      <summary>
+        {count.toLocaleString()} {noun}
+        {count === 1 ? '' : 's'}: show names
+      </summary>
+      <ul>
+        {names.map((name, index) => (
+          <li key={`${index}-${name}`}>{name}</li>
+        ))}
+        {count > names.length && <li className="muted">and {(count - names.length).toLocaleString()} more</li>}
+      </ul>
+    </details>
+  )
+}
+
 function FolderRow({ folder }: { folder: AutoinstallFolder }) {
-  const shown = folder.zips.length
+  const parts = [
+    folder.readable ? `${folder.zipCount} port zip${folder.zipCount === 1 ? '' : 's'}` : "Couldn't be read",
+    folder.runtimeCount > 0 ? `${folder.runtimeCount} runtime file${folder.runtimeCount === 1 ? '' : 's'} (.squashfs)` : null,
+    folder.macFiles > 0 ? `${folder.macFiles} Mac leftover file${folder.macFiles === 1 ? '' : 's'}` : null
+  ].filter(Boolean)
   return (
     <li>
       <div>
         <span className="row-name">{folder.path}</span>
-        <span className="muted small block">
-          {folder.readable ? `${folder.zipCount} port zip${folder.zipCount === 1 ? '' : 's'}` : "Couldn't be read"}
-          {folder.macFiles > 0 ? ` · ${folder.macFiles} Mac leftover file${folder.macFiles === 1 ? '' : 's'}` : ''}
-        </span>
-        <span className="muted small block">Read by the menu: {READ[folder.read]}</span>
-        {folder.neededIn && (
-          <span className="muted small block">Would need to be in: {folder.neededIn}</span>
-        )}
-        {shown > 0 && (
-          <ul className="small">
-            {folder.zips.map((name, index) => (
-              <li key={`${index}-${name}`}>{name}</li>
-            ))}
-            {folder.zipCount > shown && <li className="muted">and {(folder.zipCount - shown).toLocaleString()} more</li>}
-          </ul>
-        )}
+        <span className="muted small block">{parts.join(' · ')}</span>
+        <span className="muted small block">{READ[folder.read]}</span>
+        {folder.neededIn && <span className="muted small block">Would need to be in: {folder.neededIn}</span>}
+        <NameList names={folder.zips} count={folder.zipCount} noun="port zip" />
+        <NameList names={folder.runtimes} count={folder.runtimeCount} noun="runtime file" />
       </div>
     </li>
   )
@@ -78,6 +92,20 @@ function Partition({ part }: { part: PartitionReport }) {
     <section>
       <h3>{part.name}</h3>
       <p className={part.state === 'look' ? 'callout' : 'muted'}>{part.summary}</p>
+
+      {part.findings.length > 0 && (
+        <>
+          <h3>Things to look at</h3>
+          <ul>
+            {part.findings.map((finding, index) => (
+              <li key={index}>{finding}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {part.next && <p className="muted small">{part.next}</p>}
+
+      <h3>Details</h3>
 
       {part.copies.length > 0 && (
         <>
@@ -116,19 +144,6 @@ function Partition({ part }: { part: PartitionReport }) {
           </ul>
         </>
       )}
-
-      {part.findings.length > 0 && (
-        <>
-          <h3>Things to look at</h3>
-          <ul>
-            {part.findings.map((finding, index) => (
-              <li key={index}>{finding}</li>
-            ))}
-          </ul>
-        </>
-      )}
-
-      {part.next && <p className="muted small">{part.next}</p>}
     </section>
   )
 }
