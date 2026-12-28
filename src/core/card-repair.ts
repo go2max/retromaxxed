@@ -120,10 +120,37 @@ export async function saveCheck(
   }
 }
 
+const SAVE_FAILED =
+  "This app couldn't save this result, so the repair steps stay closed. Make a backup, then check again."
+
+/**
+ * A check result whose record could not be saved. The answer and message stay as the checker gave them, so a finding
+ * is never hidden. The steps stay closed, because the gate could otherwise match an older record.
+ */
+export function withSaveFailure<T extends { message: string; steps: RepairStep[] }>(result: T, saved: boolean): T & { recorded: boolean } {
+  if (saved) return { ...result, recorded: true }
+  return { ...result, message: `${result.message} ${SAVE_FAILED}`, steps: [], recorded: false }
+}
+
 /** Why the steps are closed, or that they are open and which backup opened them. */
 export type Gate =
   | { open: true; foundAt: string; backup: { name: string; created: string; files: number } }
   | { open: false; foundAt: string | null; reason: string }
+
+/** A start time for the gate, with the reason to show when no backup is after it. */
+export interface GateStart {
+  at: Date
+  reason: string
+}
+
+/** macOS has no check, so its steps open on a backup made in the last 24 hours instead of after an error. */
+export const MAC_WINDOW_MS = 24 * 60 * 60 * 1000
+export function macGateStart(now: Date): GateStart {
+  return {
+    at: new Date(now.getTime() - MAC_WINDOW_MS),
+    reason: 'No backup of this card was made in the last 24 hours. Make one with the Backup button.'
+  }
+}
 
 /** Most backups one gate check reads in full, newest first. */
 const MAX_GATE_READS = 3
@@ -132,14 +159,20 @@ const MAX_GATE_READS = 3
  * Decides whether the steps after the backup may open. Opens only for a good backup of THIS card (its sizes match),
  * made after the errors were last found. Reads each candidate's manifest, and checks at most MAX_GATE_READS in full.
  */
-export async function repairGate(drive: Drive, vault: string, recordFile: string): Promise<Gate> {
+export async function repairGate(drive: Drive, vault: string, recordFile: string, start?: GateStart): Promise<Gate> {
   const fp = fingerprintOf(drive)
   if (fp === null) return closed(null, "This card's sizes can't be read, so no backup can be matched to it.")
-  const read = await readRecord(recordFile)
-  if (!read.ok) return closed(null, "The record of this card's errors couldn't be read. Press Check again first.")
-  const entry = read.cards[fp]
-  if (!entry || entry.foundAt === null) return closed(null, 'No errors are recorded for this card. Check it first.')
-  const foundAt = entry.foundAt
+  let foundAt: string
+  if (start) {
+    // A start time given by the caller (macOS: the last 24 hours) replaces the record of errors.
+    foundAt = start.at.toISOString()
+  } else {
+    const read = await readRecord(recordFile)
+    if (!read.ok) return closed(null, "The record of this card's errors couldn't be read. Press Check again first.")
+    const entry = read.cards[fp]
+    if (!entry || entry.foundAt === null) return closed(null, 'No errors are recorded for this card. Check it first.')
+    foundAt = entry.foundAt
+  }
   const after = Date.parse(foundAt)
 
   const sizes = cardSizes(drive)
@@ -159,7 +192,7 @@ export async function repairGate(drive: Drive, vault: string, recordFile: string
     }
   }
   if (!matchedSomething) {
-    return closed(foundAt, 'No backup of this card was made after the errors were found. Make one with the Backup button.')
+    return closed(foundAt, start?.reason ?? 'No backup of this card was made after the errors were found. Make one with the Backup button.')
   }
   return closed(foundAt, 'The backups of this card made after the errors were found did not pass their check. Make a new backup.')
 }
@@ -223,8 +256,12 @@ export function repairSteps(platform: NodeJS.Platform, partition: Pick<Partition
   }
   if (platform === 'darwin') {
     return [
-      { text: 'Open Disk Utility. In the sidebar, select the volume for ' + which + ', under the card\'s name.' },
-      { text: 'Choose First Aid, then Run. If it says the volume could not be repaired, stop using the card.' }
+      { text: 'Open Disk Utility (Applications, then Utilities).' },
+      { text: `In the sidebar, select the volume for ${which}, under the card's name.` },
+      {
+        text: 'Click the First Aid button, then click Run. First Aid can repair the volume at once, not only check it, so the backup must come first. If it says the volume could not be repaired, stop using the card.'
+      },
+      { text: 'When it finishes, click Done. Then press Check again.' }
     ]
   }
   return []

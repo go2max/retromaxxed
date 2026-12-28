@@ -100,8 +100,7 @@ const WINDOWS_LETTER_ARG = /^[A-Z]:$/
 const LINUX_DISK = /^\/dev\/(?:(?:sd|vd)[a-z]{1,2}|mmcblk\d{1,2}|nvme\d{1,2}n\d{1,2})$/
 const LINUX_PARTITION_SUFFIX = /^(?:p)?\d{1,3}$/
 
-export const MAC_NOTE =
-  "Checking cards on a Mac isn't available in this version. Apple doesn't say which results mean errors, so this app can't read them yet."
+export const MAC_NOTE = "This app can't check a card's errors on a Mac."
 const RIGHTS_NOTE =
   "This computer won't let the app read this partition, and this version doesn't ask for administrator rights."
 const WINDOWS_RIGHTS_NOTE =
@@ -258,6 +257,11 @@ function cardFilesystem(platform: NodeJS.Platform, name: string | null): CardFil
   if (platform === 'win32') {
     if (value === 'fat32') return 'FAT32'
     if (value === 'exfat') return 'exFAT'
+  }
+  // diskutil names them "MS-DOS FAT32" and "ExFAT". Not yet confirmed on a Mac: see the work log.
+  if (platform === 'darwin') {
+    if (value.includes('fat32')) return 'FAT32'
+    if (value.includes('exfat')) return 'exFAT'
   }
   return null
 }

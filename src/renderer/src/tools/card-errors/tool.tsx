@@ -51,9 +51,7 @@ function Files({ title, list }: { title: string; list: Counted }) {
           <li key={path}>{path}</li>
         ))}
       </ul>
-      {list.count > list.paths.length && (
-        <p className="muted small">The first {list.paths.length} are shown.</p>
-      )}
+      {list.count > list.paths.length && <p className="muted small">The first {list.paths.length} are shown.</p>}
     </div>
   )
 }
@@ -70,6 +68,7 @@ function Screen({ run, cancel }: ToolScreenProps) {
   const [gate, setGate] = useState<Gate | null>(null)
   const [backup, setBackup] = useState<BackupView | null>(null)
   const [compare, setCompare] = useState<Compare | null>(null)
+  const [macSteps, setMacSteps] = useState<RepairStep[]>([])
 
   // Loads the list once. `run` changes on each render of the tab, so it is left out on purpose.
   useEffect(() => {
@@ -86,6 +85,21 @@ function Screen({ run, cancel }: ToolScreenProps) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  const mac = list?.platform === 'darwin'
+
+  // On a Mac the First Aid steps come from the app, for the partition picked. Other systems get them with the result.
+  useEffect(() => {
+    if (!mac || choice === null) return setMacSteps([])
+    let alive = true
+    void run('steps', { partition: choice }).then((outcome) => {
+      if (alive && outcome.ok) setMacSteps(outcome.value as RepairStep[])
+    })
+    return () => {
+      alive = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mac, choice])
 
   const refreshGate = async () => {
     const outcome = await run('gate')
@@ -132,18 +146,22 @@ function Screen({ run, cancel }: ToolScreenProps) {
 
   if (loadProblem) return <p className="muted">{loadProblem}</p>
   if (!list) return <p className="muted">Looking at the card…</p>
-  if (list.unavailable) return <p className="muted">{list.unavailable}</p>
   if (list.refusal) return <p className="callout">Could not check. {list.refusal}</p>
   if (list.partitions.length === 0) return <p className="muted">This card has no FAT32 or exFAT partitions to check.</p>
 
   const open = gate?.open === true
-  const showSteps = result?.answer === 'errors-found'
   const busy = doing !== null
+  const showErrors = result?.answer === 'errors-found'
+  // The repair steps show only when the result was saved. Otherwise the gate could match an older record.
+  const stepsOpen = open && result?.recorded === true
+  const steps = mac ? macSteps : (result?.steps ?? [])
 
   return (
     <div className="section">
+      {list.unavailable && <p className="muted">{list.unavailable}</p>}
+
       <fieldset className="card-errors-choices">
-        <legend className="muted small">Partition to check. This only reads it.</legend>
+        <legend className="muted small">{mac ? 'Partition to repair with First Aid.' : 'Partition to check. This only reads it.'}</legend>
         {list.partitions.map((partition) => (
           <label key={partition.index}>
             <input
@@ -164,7 +182,7 @@ function Screen({ run, cancel }: ToolScreenProps) {
         <p className="muted small">If Windows offers to format a drive, click Cancel. Never click Format.</p>
       )}
 
-      {doing === 'check' || doing === 'compare' || doing === 'backup' ? (
+      {doing && (
         <div className="status">
           <span className="muted">
             {doing === 'check' && 'Checking. This only reads the card.'}
@@ -175,7 +193,9 @@ function Screen({ run, cancel }: ToolScreenProps) {
             Cancel
           </button>
         </div>
-      ) : (
+      )}
+
+      {!mac && !doing && (
         <div>
           <button type="button" onClick={() => void check()} disabled={choice === null}>
             Check for errors
@@ -185,7 +205,7 @@ function Screen({ run, cancel }: ToolScreenProps) {
 
       {problem && <p className="muted">{problem}</p>}
 
-      {result && (
+      {!mac && result && (
         <section className="card-errors-result" aria-live="polite">
           <p className="status">
             <span className="dot" data-tone={TONE[result.answer]} aria-hidden="true" />
@@ -219,27 +239,29 @@ function Screen({ run, cancel }: ToolScreenProps) {
         </section>
       )}
 
-      {showSteps && (
-        <section className="card-repair" aria-label="Steps after the errors">
+      {(mac || showErrors) && (
+        <section className="card-repair" aria-label="Steps for repairing the card">
           <div className="card-repair-step">
             <h3>1. Make a backup</h3>
             <p className="muted small">
-              A repair can move or lose damaged files. The backup copies the card&apos;s start-up files, saves, BIOS files and
-              settings. It does not copy games.
+              {mac
+                ? 'First Aid can repair the card at once. Make a backup first.'
+                : 'A repair can move or lose damaged files. Make a backup first.'}{' '}
+              The backup copies the card&apos;s start-up files, saves, BIOS files and settings. It does not copy games.
             </p>
             <div>
               <button type="button" onClick={() => void makeBackup()} disabled={busy}>
-                Back up this card
+                Make a backup
               </button>
             </div>
             {backup && <BackupLine backup={backup} />}
           </div>
 
           <div className="card-repair-step">
-            <h3>2. Repair with your computer&apos;s own tool</h3>
-            {open ? (
+            <h3>2. {mac ? 'Repair with Disk Utility' : "Repair with your computer's own tool"}</h3>
+            {stepsOpen && steps.length > 0 ? (
               <ol className="card-repair-steps">
-                {result.steps.map((step, i) => (
+                {steps.map((step, i) => (
                   <li key={i}>
                     <p>{step.text}</p>
                     {step.command && (
@@ -251,37 +273,31 @@ function Screen({ run, cancel }: ToolScreenProps) {
                 ))}
               </ol>
             ) : (
-              <p className="muted small">Locked. {gate?.open === false ? gate.reason : 'Checking the backup…'}</p>
+              <p className="muted small">
+                Locked.{' '}
+                {gate?.open === false
+                  ? gate.reason
+                  : showErrors && result?.recorded === false
+                    ? 'The result could not be saved.'
+                    : 'Checking the backup…'}
+              </p>
             )}
           </div>
 
-          <div className="card-repair-step">
-            <h3>3. Check again</h3>
-            <p className="muted small">Runs the same read-only check. It changes nothing.</p>
-            <div>
-              <button type="button" onClick={() => void check()} disabled={!open || busy || choice === null}>
-                Check again
-              </button>
+          {!mac && (
+            <div className="card-repair-step">
+              <h3>3. Check again</h3>
+              <p className="muted small">Runs the same read-only check. It changes nothing.</p>
+              <div>
+                <button type="button" onClick={() => void check()} disabled={!stepsOpen || busy || choice === null}>
+                  Check again
+                </button>
+              </div>
             </div>
-          </div>
+          )}
 
           <div className="card-repair-step">
-            <h3>4. Compare with your backup</h3>
-            <p className="muted small">Lists the files that are missing, changed or new since the backup. It only reads.</p>
-            <div>
-              <button type="button" onClick={() => void runCompare()} disabled={!open || busy}>
-                Compare with your backup
-              </button>
-            </div>
-            {compare && <CompareView compare={compare} />}
-          </div>
-        </section>
-      )}
-
-      {!showSteps && result?.answer === 'no-errors' && open && (
-        <section className="card-repair" aria-label="Compare with your backup">
-          <div className="card-repair-step">
-            <h3>Compare with your backup</h3>
+            <h3>{mac ? '3' : '4'}. Compare with your backup</h3>
             <p className="muted small">Lists the files that are missing, changed or new since the backup. It only reads.</p>
             <div>
               <button type="button" onClick={() => void runCompare()} disabled={!open || busy}>

@@ -194,7 +194,8 @@ describe('macOS', () => {
     const result = await checkPartition(linuxCard, 0, deps('darwin', run), open)
     expect(result).toMatchObject({ answer: 'could-not-check', message: `Could not check. ${MAC_NOTE}` })
     expect(calls).toEqual([])
-    expect(listCheckable(linuxCard, 'darwin')).toEqual([])
+    // Mac partitions are listed for the First Aid steps; the check itself never runs.
+    expect(listCheckable(linuxCard, 'darwin').length).toBeGreaterThan(0)
   })
 })
 
