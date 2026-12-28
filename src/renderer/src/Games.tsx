@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { findDuplicates, REGIONS } from '../../core/duplicates'
-import { searchGames } from '../../core/search'
+import { describeFilters, searchGames } from '../../core/search'
 import type { DuplicateGroup, Game, Library } from '../../core/types'
 import { CheatsScreen } from './Cheats'
 import type { CheatsTarget, CheatsView } from './useCheats'
@@ -156,16 +156,23 @@ export function GamesTab({ driveId, view, artwork, changes, cheats, problems, on
         </p>
       )}
       <div className="games-top">
-        <input
-          ref={searchRef}
-          type="search"
-          className="search"
-          placeholder="Search games"
-          aria-label="Search games"
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={onSearchKey}
-        />
+        <div className="search-row">
+          <input
+            ref={searchRef}
+            type="search"
+            className="search"
+            placeholder="Search games"
+            aria-label="Search games"
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            onKeyDown={onSearchKey}
+          />
+          {text !== '' && (
+            <button type="button" className="link" onClick={() => setText('')}>
+              Clear
+            </button>
+          )}
+        </div>
         <fieldset className="segmented">
           <legend className="sr-only">Show</legend>
           <label>
@@ -338,6 +345,15 @@ function Listing({
       Clear search and filters
     </button>
   )
+  // Says what was searched for, so "no matches" tells the person why.
+  const noMatch = (
+    <div className="empty">
+      <p>
+        No games match {describeFilters(deferredText, consoles.map((f) => names.get(f) ?? f)) || 'these filters'}.
+      </p>
+      {clear}
+    </div>
+  )
 
   return (
     <>
@@ -378,20 +394,14 @@ function Listing({
 
       {mode === 'all' ? (
         result.total === 0 ? (
-          <div className="empty">
-            <p>No games match.</p>
-            {clear}
-          </div>
+          noMatch
         ) : (
           <AllGames sections={result.sections} view={view} filtering={filtering} cheats={cheats} onCheats={onCheats} />
         )
       ) : groups.length === 0 ? (
         <p>No extra copies found.</p>
       ) : visibleGroups.length === 0 ? (
-        <div className="empty">
-          <p>No games match.</p>
-          {clear}
-        </div>
+        noMatch
       ) : (
         <DuplicateList sections={dupSections} view={view} changes={changes} />
       )}

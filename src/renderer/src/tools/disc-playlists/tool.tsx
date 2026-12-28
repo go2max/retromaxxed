@@ -11,6 +11,7 @@ interface SetView {
   discs: string[]
   note: string
   saves: string[]
+  hideNote: string
 }
 
 interface ScanView {
@@ -21,6 +22,8 @@ interface ScanView {
 interface ApplyView {
   made: string[]
   skipped: string[]
+  hidden: string[]
+  hideNotes: string[]
   result: 'done' | 'partly' | 'none'
   notes: string[]
 }
@@ -33,6 +36,7 @@ function Screen({ run }: ToolScreenProps) {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const [applied, setApplied] = useState<ApplyView | null>(null)
+  const [hide, setHide] = useState(true)
 
   const readScan = async () => {
     const result = await run('scan')
@@ -55,7 +59,7 @@ function Screen({ run }: ToolScreenProps) {
 
   const make = async () => {
     setBusy(true)
-    const result = await run('apply', { ids: [...picked] })
+    const result = await run('apply', { ids: [...picked], hide })
     setBusy(false)
     if (!result.ok) {
       setMessage(FAILED)
@@ -95,13 +99,23 @@ function Screen({ run }: ToolScreenProps) {
           {applied.made.map((name) => (
             <p key={name}>{name}</p>
           ))}
+          {applied.hidden.length > 0 && (
+            <p>
+              Hidden in the menu: {applied.hidden.join(', ')}.
+            </p>
+          )}
           {applied.skipped.map((text) => (
             <p key={text} className="muted">
               {text}
             </p>
           ))}
+          {applied.hideNotes.map((text) => (
+            <p key={text} className="muted">
+              {text}
+            </p>
+          ))}
           <p className="muted small">
-            Each game now shows as one entry. The disc files were not moved, renamed or hidden, so they may still show in the handheld's menu. To undo, use History.
+            The disc files were not moved, renamed or changed. To undo the playlists and the menu change together, use History.
           </p>
         </section>
       )}
@@ -132,14 +146,23 @@ function Screen({ run }: ToolScreenProps) {
                       <li key={disc}>{disc}</li>
                     ))}
                   </ol>
+                  {set.hideNote && <p className="small muted">{set.hideNote}</p>}
                   {set.saves.length > 0 && (
                     <p className="small">
-                      Save files follow the playlist's name, so {set.saves.join(', ')} may not show under the new entry.
+                      A save already exists for one disc: {set.saves.join(', ')}. The playlist may use a different save name, so check the save still loads after the change.
                     </p>
                   )}
                 </li>
               ))}
             </ul>
+            {ready.length > 0 && (
+              <p>
+                <label>
+                  <input type="checkbox" checked={hide} onChange={() => setHide((on) => !on)} />{' '}
+                  Also hide the single-disc entries in the menu, so only the playlist shows
+                </label>
+              </p>
+            )}
             {ready.length > 0 && (
               <p>
                 <button type="button" onClick={make} disabled={busy || picked.size === 0}>
