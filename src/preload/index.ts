@@ -257,6 +257,10 @@ const api = {
     restart: (): Promise<UpdateState> => ipcRenderer.invoke('update:restart'),
     openPage: (): Promise<void> => ipcRenderer.invoke('update:open-page')
   },
+  /** One sentence about where settings are kept, or null. Fixed words only, never a folder. */
+  settingsPlace: {
+    note: (): Promise<string | null> => ipcRenderer.invoke('settings-place:note')
+  },
   openProject: (): Promise<void> => ipcRenderer.invoke('links:project'),
   /** Opens the handheld app's code on GitHub. The address is fixed in the main process. */
   openHandheldSource: (): Promise<void> => ipcRenderer.invoke('links:handheld-app'),

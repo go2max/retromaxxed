@@ -114,6 +114,8 @@ html, .side, .console-options { scrollbar-width: thin; scrollbar-color: var(--gr
 .theme-choice p { color: var(--muted); }
 .update-line { display: grid; gap: 0.375rem; justify-items: start; max-width: 18rem; }
 .update-line p { color: var(--muted); font-size: 12px; }
+.side-about { display: grid; gap: 0.5rem; max-width: 18rem; }
+.settings-place-note { margin: 0; color: var(--muted); font-size: 12px; }
 .update-line .update-steps { margin: 0; padding-left: 1.125rem; color: var(--muted); font-size: 12px; }
 .update-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; font-size: 12px; }
 .update-switch { display: flex; gap: 0.5rem; align-items: center; font-size: 12px; color: var(--muted); }

@@ -46,6 +46,7 @@ import type { CardLayout } from '../core/types'
 import { loadCorrections, saveCorrection, withKindApplied } from './card-kinds'
 import { runSelfCheckIfRequested } from './self-check'
 import { registerUpdateHandlers, startUpdateChecks } from './app-update'
+import { applySettingsPlace, registerSettingsPlaceHandlers } from './settings-place'
 import { isFlashRunning } from '../core/flash'
 import { moveReading } from './move'
 import { handheldChecking } from './handheld'
@@ -1082,6 +1083,9 @@ function updateIsFree(): boolean {
   return !busy && storedPlan === null && checkStop === null && compareRun === null && runningArtCheck === null && !toolsRunning() && !handheldChecking() && !moveReading() && !isFlashRunning()
 }
 
+// Where settings live is set before the lock (which uses the user data folder) and before any window.
+applySettingsPlace()
+
 // One window at a time. A second start brings the first one forward and exits.
 const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) app.quit()
@@ -1096,6 +1100,7 @@ void app.whenReady().then(() => {
   if (!gotLock) return
   // Handlers first: every window, the self-check's too, asks for the update state as soon as it loads.
   registerUpdateHandlers()
+  registerSettingsPlaceHandlers()
   if (runSelfCheckIfRequested()) return
   // The theme is set before the window exists, so the first paint already uses it.
   applySavedTheme()
