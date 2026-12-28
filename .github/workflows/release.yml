@@ -1,0 +1,128 @@
+name: Release
+
+# Started by a version tag such as v1.2.3. The tag must equal the version in package.json.
+# It builds the three systems (through the Package workflow), writes SHA256SUMS.txt and puts everything, with the
+# release notes, into ONE DRAFT release. It never publishes: a maintainer checks the draft and publishes it by hand.
+# release-notes.yml is now started by hand only, so there is never a second draft for the same tag.
+
+on:
+  push:
+    tags: ['v*']
+
+# Nothing by default. Each job asks for what it needs.
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check-tag:
+    name: Check the tag matches the version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Compare the tag with package.json
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "The tag must look like v1.2.3. Got: $TAG"
+            exit 1
+          fi
+          version=$(node -p "require('./package.json').version")
+          if [ "$TAG" != "v$version" ]; then
+            echo "The tag $TAG does not match package.json version $version."
+            exit 1
+          fi
+
+  package:
+    name: Build the downloads
+    needs: check-tag
+    uses: ./.github/workflows/package.yml
+    permissions:
+      contents: read
+
+  draft:
+    name: Make the one draft release
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # Full history and tags, so the notes are right.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Download the builds from the Package run
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: RK3326-Studio-*
+          path: builds
+
+      - name: Gather the release files, check the update files and write SHA256SUMS.txt
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          # The downloads, their blockmaps, the latest*.yml update files and app-update.yml. Smoke reports are not released.
+          find builds -path '*/dist/*' -type f \( -name 'RK3326-Studio-*.exe' -o -name 'RK3326-Studio-*.zip' -o -name 'RK3326-Studio-*.AppImage' -o -name 'RK3326-Studio-*.blockmap' -o -name 'latest*.yml' \) -exec cp {} release/ \;
+          find builds -path '*win-unpacked/resources/app-update.yml' -type f -exec cp {} release/ \;
+          version="${TAG#v}"
+          # Every file this release must have. A missing one stops the release.
+          for name in \
+            "RK3326-Studio-${version}-mac-arm64.zip" \
+            "RK3326-Studio-${version}-mac-x64.zip" \
+            "RK3326-Studio-${version}-win-x64.exe" \
+            "RK3326-Studio-Setup-${version}-win-x64.exe" \
+            "RK3326-Studio-Setup-${version}-win-x64.exe.blockmap" \
+            "RK3326-Studio-${version}-win-x64.zip" \
+            "RK3326-Studio-${version}-linux-x64.AppImage" \
+            "latest.yml" "latest-linux.yml" "latest-mac.yml" "app-update.yml"; do
+            if [ ! -f "release/$name" ]; then echo "Missing from the builds: $name"; exit 1; fi
+          done
+          node scripts/check-update-files.mjs release
+          cd release
+          sha256sum RK3326-Studio-* latest*.yml app-update.yml > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Write the notes
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          node scripts/release-notes.mjs --tag "$TAG" --out "$RUNNER_TEMP/notes.md"
+
+      - name: Put everything in the one draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # A release for this tag exists. It must still be a draft; a published one is never touched.
+            draft=$(gh release view "$TAG" --json isDraft --jq .isDraft)
+            if [ "$draft" != "true" ]; then
+              echo "A published release for $TAG already exists. Leaving it alone."
+              exit 1
+            fi
+            gh release upload "$TAG" release/* --clobber
+            gh release edit "$TAG" --draft --notes-file "$RUNNER_TEMP/notes.md"
+          else
+            gh release create "$TAG" release/* --draft --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+          fi

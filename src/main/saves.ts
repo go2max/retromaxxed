@@ -10,6 +10,7 @@ import { keepSaves, setDismissed, vaultIndexOf, type KeepOutcome, type VersionRe
 import { applyRestore, planRestore, type RestoreOutcome, type RestorePreview, type RestoreTarget } from '../core/save-restore'
 import { applyBackupRestore, planBackupRestore, type BackupRestoreOutcome, type BackupRestorePreview, type PartitionAssignment } from '../core/backup-restore'
 import { listBackups } from '../core/backup'
+import { applyBootRestore, planBootRestore, type BootRestoreOutcome, type BootRestorePreview } from '../core/boot-restore'
 import { applyRetention, KEEP_CHOICES, planRetention, setVersionKept, type KeepChoice, type RetentionOutcome, type RetentionPreview } from '../core/save-prune'
 import type { LedgerItem } from '../core/ledger'
 import { registerShareHandlers } from './save-share'
@@ -228,6 +229,33 @@ export function registerSaveHandlers(deps: SavesDeps): void {
           const restore = await applyBackupRestore(drive, vault, planId, chosen as string[], progress.send)
           await recordRestore(drive, vault, restore, 'Put back saves from a backup')
           return restore
+        } finally {
+          progress.flush()
+        }
+      })
+    }
+  )
+
+  // Start-up files (screen file and boot.ini) from one listed backup. Ids, the listed name and a yes or no only.
+  ipcMain.handle('bootrestore:plan', async (_event, id: unknown, name: unknown): Promise<BootRestorePreview | null> => {
+    if (typeof name !== 'string' || /[\\/\0]/.test(name) || name.length === 0) throw new Error('Not a listed backup')
+    const drive = await deps.findDrive(id)
+    const vault = drive && deps.vaultFor(drive)
+    if (!drive || !vault) return null
+    if (!(await listBackups(vault)).some((b) => b.name === name)) throw new Error('Not a listed backup')
+    return planBootRestore(drive, vault, name)
+  })
+
+  ipcMain.handle(
+    'bootrestore:apply',
+    async (event, id: unknown, planId: unknown, secondConfirm: unknown): Promise<BootRestoreOutcome | { status: 'busy' } | null> => {
+      if (typeof planId !== 'string' || !PLAN_ID.test(planId) || typeof secondConfirm !== 'boolean') throw new Error('Invalid preview')
+      const progress = progressSender(event.sender, 'saves:progress')
+      return locked(deps, async () => {
+        try {
+          const drive = await deps.findDrive(id)
+          if (!drive) return null
+          return await applyBootRestore(drive, planId, { secondConfirm }, progress.send)
         } finally {
           progress.flush()
         }

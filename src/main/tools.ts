@@ -17,6 +17,10 @@ export interface ToolHost {
 const modules = import.meta.glob<{ tool: MainTool }>('./tools/*.ts', { eager: true })
 const tools = new Map(Object.values(modules).map(({ tool }) => [tool.id, tool]))
 const running = new Map<string, AbortController>()
+/** True while any tool runs. The update check waits for it. */
+export function toolsRunning(): boolean {
+  return running.size > 0
+}
 
 export function registerTools(host: ToolHost): void {
   ipcMain.handle('tools:run', async (event, driveId: unknown, toolId: unknown, action: unknown, args: unknown): Promise<ToolResult> => {

@@ -44,6 +44,11 @@ import { fingerprintOf } from '../core/save-vault'
 import type { CardLayout } from '../core/types'
 import { loadCorrections, saveCorrection, withKindApplied } from './card-kinds'
 import { runSelfCheckIfRequested } from './self-check'
+import { registerUpdateHandlers, startUpdateChecks } from './app-update'
+import { isFlashRunning } from '../core/flash'
+import { moveReading } from './move'
+import { handheldChecking } from './handheld'
+import { toolsRunning } from './tools'
 import { applySavedTheme, registerThemeHandlers, windowBackground } from './theme'
 import { registerTools } from './tools'
 import { registerSaveHandlers } from './saves'
@@ -1064,6 +1069,15 @@ function createWindow(): void {
   else void window.loadFile(join(import.meta.dirname, '../renderer/index.html'))
 }
 
+/**
+ * True when no card job, change plan, reading check, compare, tool, move step or flash is running. The update check and
+ * its install wait for this. Open previews in the tool maps are not counted: nothing is written until an apply, and an
+ * apply takes the busy flag, so they cannot change a card on their own.
+ */
+function updateIsFree(): boolean {
+  return !busy && storedPlan === null && checkStop === null && compareRun === null && runningArtCheck === null && !toolsRunning() && !handheldChecking() && !moveReading() && !isFlashRunning()
+}
+
 // One window at a time. A second start brings the first one forward and exits.
 const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) app.quit()
@@ -1079,7 +1093,11 @@ void app.whenReady().then(() => {
   if (runSelfCheckIfRequested()) return
   // The theme is set before the window exists, so the first paint already uses it.
   applySavedTheme()
+  // Handlers first: the window can ask for the update state as soon as it loads.
+  registerUpdateHandlers()
   createWindow()
+  // An update install never starts while anything is written, read for a check, moved, flashed or planned.
+  void startUpdateChecks(updateIsFree)
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
