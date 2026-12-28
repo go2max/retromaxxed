@@ -13,7 +13,7 @@ import { appendFile, stat, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { Drive } from '../types'
 import { listDrives as realListDrives } from '../drives'
-import { checkFlash, type SourceCard } from './check'
+import { checkFlash, resolveForCheck, type SourceCard } from './check'
 import { FLASHING_ENABLED } from './switch'
 import { jobPaths, readJobFile, type FlashJob } from './job'
 import { afterHeadWrite, afterProof, openCard, prepareCard, runCommand, type CommandRunner } from './platform'
@@ -131,7 +131,8 @@ export async function runHelper(argv: string[], overrides: Partial<HelperDeps> =
       const firstList = await deps.listDrives(platform)
       const first = firstList.find((d) => d.id === job.targetId)
       if (!first) return { ok: false, outcome: { status: 'refused', reason: 'not-allowed' } }
-      const before = checkFlash(target, firstList, image, source, options)
+      const r1 = await resolveForCheck(firstList, image, options)
+      const before = checkFlash(target, r1.drives, r1.image, source, r1.options)
       if (!before.ok) return { ok: false, outcome: { status: 'refused', reason: before.reason } }
 
       // The first change. From here on, a failure reports cardTouched as the command left it.
@@ -148,7 +149,8 @@ export async function runHelper(argv: string[], overrides: Partial<HelperDeps> =
         if (after.partitions.length !== 0) return { ok: false, outcome: { status: 'failed', reason: 'other', cardTouched: true } }
         expected = { ...target, partitions: [] }
       }
-      const again = checkFlash(expected, afterList, image, source, options)
+      const r2 = await resolveForCheck(afterList, image, options)
+      const again = checkFlash(expected, r2.drives, r2.image, source, { ...r2.options, clearedByUs: platform === 'win32' })
       if (!again.ok) {
         if (prep.touched) return { ok: false, outcome: { status: 'failed', reason: 'other', cardTouched: true } }
         return { ok: false, outcome: { status: 'refused', reason: again.reason } }

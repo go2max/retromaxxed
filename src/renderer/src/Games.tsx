@@ -11,6 +11,8 @@ import type { ArtworkView } from './useArtwork'
 import { Preview } from './Preview'
 import type { ChangesView } from './useChanges'
 import type { GamesView } from './useGames'
+import { ProblemsList } from './handheld/ProblemsList'
+import type { ProblemsState } from './handheld/useProblems'
 
 /** Duplicate games shown per console before "Show all". */
 const GROUP_LIMIT = 50
@@ -44,11 +46,12 @@ interface GamesTabProps {
   artwork: ArtworkView
   changes: ChangesView
   cheats: CheatsView
+  problems: ProblemsState
   onOpenBackup: () => void
   onShowHistory: (changeId: string | null) => void
 }
 
-export function GamesTab({ driveId, view, artwork, changes, cheats, onOpenBackup, onShowHistory }: GamesTabProps) {
+export function GamesTab({ driveId, view, artwork, changes, cheats, problems, onOpenBackup, onShowHistory }: GamesTabProps) {
   const { ensureLoaded, library, mode, text, setText, setMode } = view
   const searchRef = useRef<HTMLInputElement>(null)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -180,6 +183,16 @@ export function GamesTab({ driveId, view, artwork, changes, cheats, onOpenBackup
             <span>Duplicates</span>
           </label>
           <label>
+            <input
+              type="radio"
+              name={radioName}
+              value="problems"
+              checked={mode === 'problems'}
+              onChange={() => setMode('problems')}
+            />
+            <span>Problems</span>
+          </label>
+          <label>
             <input type="radio" name={radioName} value="artwork" checked={mode === 'artwork'} onChange={() => setMode('artwork')} />
             <span>Artwork</span>
           </label>
@@ -197,6 +210,8 @@ export function GamesTab({ driveId, view, artwork, changes, cheats, onOpenBackup
         </>
       ) : mode === 'artwork' ? (
         <ArtworkTab driveId={driveId} view={view} art={artwork} library={library.value} />
+      ) : mode === 'problems' ? (
+        <ProblemsList view={problems} text={text} />
       ) : (
         <Listing library={library.value} view={view} changes={changes} cheats={cheats} onCheats={openCheats} />
       )}

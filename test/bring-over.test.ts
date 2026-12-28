@@ -404,6 +404,22 @@ describe('planSave and saveToComputer', () => {
     expect((await planSave(old.drive, otherInside, { otherDrives: [other.drive] })).refusal).toMatch(/on a card/)
   })
 
+  // Folders that don't exist yet are the case that used to slip past the check on Windows.
+  it.skipIf(WIN)('refuses a folder that does not exist yet, when it is reached through a link to a card (skipped on Windows: links need a privilege)', async () => {
+    const old = await makeOld()
+    const link = join(root, 'link-to-card')
+    await symlink(old.games, link)
+    const plan = await planSave(old.drive, join(link, 'not-made-yet'))
+    expect(plan.refusal).toMatch(/on a card/)
+    expect(await exists(join(old.games, 'not-made-yet'))).toBe(false)
+  })
+
+  it.skipIf(!(WIN || process.platform === 'darwin'))('refuses a folder on a card when the letter case differs (checked on Windows and macOS, where case does not count)', async () => {
+    const old = await makeOld()
+    const inside = join(old.games.toUpperCase(), 'Not Made Yet')
+    expect((await planSave(old.drive, inside)).refusal).toMatch(/on a card/)
+  })
+
   it('refuses a folder that is not a full path', async () => {
     const old = await makeOld()
     expect((await planSave(old.drive, 'relative/folder')).refusal).toMatch(/folder on this computer/)
@@ -719,6 +735,29 @@ describe('planBring and bringOver', () => {
     const outcome = await bringOver({ kind: 'drive', drive: old.drive }, fresh.drive)
     hooks.onRename = null
     expect(outcome).toMatchObject({ status: 'failed', reason: 'removed' })
+  })
+
+  it('when one file of a batch fails, the files placed before it still get their history lines', async () => {
+    const card = await makeCard({ ready: false, id: 'batch-fail' })
+    for (let i = 0; i < 6; i++) await put(card.games, `gba/f${i}.gba`, `rom ${i}`)
+    const fresh = await makeNew({ id: 'batch-fail-new' })
+    let renames = 0
+    hooks.onRename = async (to) => {
+      if (!to.startsWith(fresh.games)) return
+      renames++
+      if (renames === 4) throw Object.assign(new Error('disk trouble'), { code: 'EIO' })
+    }
+    const outcome = await bringOver({ kind: 'drive', drive: card.drive }, fresh.drive)
+    hooks.onRename = null
+    expect(outcome.status).toBe('failed')
+    const history = join(fresh.games, '.rk3326-studio', 'history')
+    const files = (await readdir(history)).filter((n) => n.startsWith('bring-'))
+    const lines = (await readFile(join(history, files[0]!), 'utf8')).trim().split('\n')
+    // Copies in one batch run at the same time, so which ones landed before the failure varies. Every file that
+    // landed must have its history line: the header, then one line per placed file.
+    const placed = (await readdir(join(fresh.games, 'gba'))).filter((n) => n.endsWith('.gba')).length
+    expect(placed).toBeGreaterThanOrEqual(1)
+    expect(lines.length - 1).toBe(placed)
   })
 
   it('stops when cancelled, leaves nothing partial, and carries on when run again', async () => {
