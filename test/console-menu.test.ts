@@ -77,7 +77,7 @@ describe('settings lines for the console list', () => {
 
   it('writes the lines it was given, after the other settings', () => {
     const text = formatSettings(
-      { startupVolume: 40, timeZone: null, backgrounds: 'off', screensaver: false, recordGames: false },
+      { startupVolume: 40, timeZone: null, backgrounds: 'off', screensaver: false, recordGames: false, setClock: false },
       false,
       {},
       ['some-other=1'],
@@ -171,7 +171,8 @@ describe('saving the console list', () => {
     const version = await readConsoleMenu(drive())
     if (version.status !== 'ok') throw new Error('expected ok')
     expect(version.rows).toEqual([])
-    const everyKnown = allConsoles().map((c) => c.folder)
+    // The handheld's menu holds single-part folder names only; nested folders such as pico-8/carts are not in it yet.
+    const everyKnown = allConsoles().map((c) => c.folder).filter((f) => !f.includes('/'))
     const all = everyKnown.filter((f) => f !== 'snes')
     expect(await saveConsoleMenu(drive(), everyKnown, 'none', version.version, everyKnown)).toEqual({ status: 'failed', reason: 'all-hidden' })
     expect(await saveConsoleMenu(drive(), all, 'none', version.version, everyKnown)).toEqual({ status: 'done' })

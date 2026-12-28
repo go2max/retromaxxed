@@ -336,7 +336,12 @@ describe('folders that are never unpacked', () => {
     ['scummvm', 'Game.scummvm'],
     ['cps2', 'game.bin'],
     ['mame', 'game.chd'],
-    ['arcade', 'game.bin']
+    ['arcade', 'game.bin'],
+    ['neogeo', 'game.neo'],
+    ['cps1', 'game.bin'],
+    ['naomi', 'game.bin'],
+    ['atomiswave', 'game.bin'],
+    ['dos', 'GAME.EXE']
   ])('never offers an archive in %s', async (folder, inside) => {
     await zipAt(`${folder}/Game.zip`, [{ name: inside, data: payload(64) }])
     const plan = await planUnpack(drive, { seven })
@@ -346,12 +351,15 @@ describe('folders that are never unpacked', () => {
   })
 
   it('treats Neo Geo, CPS, MAME and arcade consoles as never unpackable, whatever their types', () => {
-    for (const folder of ['neogeo', 'neogeocd', 'cps1', 'cps3', 'mame', 'mame2003', 'naomi', 'atomiswave', 'arcade']) {
+    for (const folder of ['neogeo', 'cps1', 'cps3', 'mame', 'mame2003', 'naomi', 'atomiswave', 'arcade', 'daphne', 'alg']) {
       const info = consoleInfo(folder)
       expect(info, folder).toBeDefined()
       expect(unpackableConsole(info!), folder).toBe(false)
     }
     expect(unpackableConsole(consoleInfo('psp')!)).toBe(true)
+    // Neo Geo CD is a disc console, not an arcade set. It is kept out of unpacking by its own flag in the data file.
+    expect(consoleInfo('neogeocd')!.arcade).toBe(false)
+    expect(unpackableConsole(consoleInfo('neogeocd')!)).toBe(false)
   })
 })
 

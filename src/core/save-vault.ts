@@ -2,7 +2,6 @@ import { createHash, randomBytes } from 'node:crypto'
 import { lstat, mkdir, open, readdir, readFile, rename, stat, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { TEMP_SUFFIX } from './backup'
-import { consoleInfo } from './consoles'
 import { SAVE_MAX_FILE_BYTES, saveRefusal } from './changes'
 import { checkDrive } from './safety'
 import { folderReadable, keyOf, readSaves, type SaveEntry, type SaveKind, type SaveListing } from './save-list'
@@ -289,6 +288,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/**
+ * A console folder name as the card has it: one plain name, so a save in a folder the app doesn't know (a bios folder, or
+ * a standalone emulator's folder) is kept in the index like any other. Dropping it would lose its versions from the index.
+ */
+export function validFolder(folder: string): boolean {
+  return validRel(folder) && !folder.includes('/')
+}
+
 /** A path inside a console folder: "/" separated, no "." or "..", no drive letters, no control characters. */
 export function validRel(rel: string): boolean {
   if (rel.length === 0 || rel.length > 1000 || /[\\:\u0000-\u001f]/.test(rel) || rel.startsWith('/')) return false
@@ -330,7 +337,7 @@ function parseRecord(key: string, raw: unknown): SaveRecord | null {
   if (game !== null && typeof game !== 'string') return null
   if (lastSeen !== null && (typeof lastSeen !== 'string' || Number.isNaN(Date.parse(lastSeen)))) return null
   if (!Array.isArray(versions)) return null
-  if (!consoleInfo(folder) || !validRel(group)) return null
+  if (!validFolder(folder) || !validRel(group)) return null
   if (keyOf(partition, folder, group) !== key) return null
   if (raw.about !== undefined && raw.about !== null && !isRecord(raw.about)) return null
   if (raw.dismissed !== undefined && typeof raw.dismissed !== 'boolean') return null
@@ -395,7 +402,7 @@ function parseVersionFile(raw: unknown, card: { fingerprint: string }): VersionF
   const version = parseVersion(raw.version)
   if (version === null || typeof raw.key !== 'string' || typeof raw.partition !== 'string') return null
   if (typeof raw.folder !== 'string' || typeof raw.group !== 'string' || typeof raw.kind !== 'string') return null
-  if (!consoleInfo(raw.folder) || !validRel(raw.group)) return null
+  if (!validFolder(raw.folder) || !validRel(raw.group)) return null
   if (keyOf(raw.partition, raw.folder, raw.group) !== raw.key) return null
   return {
     key: raw.key,

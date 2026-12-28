@@ -1,7 +1,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, net, shell, type OpenDialogOptions, type WebContents } from 'electron'
 import { randomBytes } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
-import { release, tmpdir } from 'node:os'
+import { homedir, hostname, release, tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { biosTotals, checkBackup, createBackup, listBackups, planBackup } from '../core/backup'
 import { readCheckRecords, saveCheckRecord } from '../core/backup-checks'
@@ -18,23 +18,31 @@ import {
   type PickedPicture
 } from '../core/picture-change'
 import { orientPixels, readPictureHeader } from '../core/personal-photos'
+import { artGeometry, parseArtMode, parseShotNumber } from '../core/screenshot-art'
+import { MAX_SHOT_BYTES, readShotBytes } from '../core/screenshots'
+import { shotForArt } from './tools/screenshots'
 import { allConsoles } from '../core/consoles'
 import { checkCode, parseCheatsDetailed, readGameCheats } from '../core/cheats'
 import { hasCheatIndex } from '../core/cheat-index'
-import { checkChanges, listChanges, planArchive } from '../core/changes'
+import { checkChanges, listChanges, planArchive, planFreeSpace } from '../core/changes'
 import { compareCopiesOnCard, type SameContentResult } from '../core/duplicate-content'
 import { listDrives } from '../core/drives'
 import { ejectDrive } from '../core/eject'
 import { readLibrary } from '../core/library'
 import { logText, readLogFile, readLogs } from '../core/logs'
 import { reportText } from '../core/report-text'
+import { privateWordsFrom } from '../core/device-report'
+import { openDeviceForm } from './device-report'
 import { checkDrive } from '../core/safety'
 import { registerMoveHandlers } from './move'
 import { registerHandheld } from './handheld'
-import { applyAndRecord, cardName, recordEntry, saveCheatsAndRecord, undoAndRecord } from './record'
+import { applyAndRecord, cardName, freeAndRecord, recordEntry, saveCheatsAndRecord, undoAndRecord } from './record'
 import { addSampleHandheld } from './sample-handheld'
 import { makeSampleCard } from '../core/sample'
 import { scanCard, withGamesPartition } from '../core/scan'
+import { fingerprintOf } from '../core/save-vault'
+import type { CardLayout } from '../core/types'
+import { loadCorrections, saveCorrection, withKindApplied } from './card-kinds'
 import { runSelfCheckIfRequested } from './self-check'
 import { applySavedTheme, registerThemeHandlers, windowBackground } from './theme'
 import { registerTools } from './tools'
@@ -61,7 +69,9 @@ import type {
   Library,
   LogFile,
   LogReport,
-  UndoOutcome
+  UndoOutcome,
+  FreeOutcome,
+  FreePreviewOutcome
 } from '../core/types'
 
 const SITE = 'https://github.com/go2max/rk3326-studio'
@@ -366,7 +376,28 @@ ipcMain.handle('cards:list', async (): Promise<Drive[]> => {
 ipcMain.handle('cards:scan', async (_event, id: unknown): Promise<CardReport | null> => {
   // Look the drive up again: cards get swapped, and drive names get reused.
   const drive = (await findCards()).find((d) => d.id === id)
-  return drive ? scanCard(drive) : null
+  if (!drive) return null
+  return withKindApplied(await scanCard(drive), drive, await loadCorrections())
+})
+
+// The kind of every card now plugged in, after the person's choices. Only ids, names and kinds go to the window.
+ipcMain.handle('cards:kinds', async (): Promise<{ id: string; name: string; kind: CardLayout }[]> => {
+  const saved = await loadCorrections()
+  const out: { id: string; name: string; kind: CardLayout }[] = []
+  for (const drive of await findCards()) {
+    const report = withKindApplied(await scanCard(drive), drive, saved)
+    out.push({ id: drive.id, name: drive.name, kind: report.layout })
+  }
+  return out
+})
+
+// The person's kind for one card, remembered by its fingerprint. Only a kind word comes from the window.
+ipcMain.handle('cards:set-kind', async (_event, id: unknown, kind: unknown): Promise<boolean> => {
+  const drive = await findRawDrive(id)
+  const fingerprint = drive ? fingerprintOf(drive) : null
+  if (!drive || fingerprint === null) return false
+  await saveCorrection(fingerprint, kind)
+  return true
 })
 
 ipcMain.handle('cards:sample', async (): Promise<CardReport> => {
@@ -639,6 +670,34 @@ ipcMain.handle('changes:list', async (_event, id: unknown): Promise<ChangeRecord
   return drive ? listChanges(drive) : null
 })
 
+// Freeing space: a preview (reads only) and the delete itself. The window sends the id and the typed word, never a path.
+ipcMain.handle('changes:freePreview', async (_event, id: unknown, changeId: unknown): Promise<FreePreviewOutcome | null> => {
+  if (typeof changeId !== 'string') throw new Error('Invalid change')
+  const drive = await findDrive(id)
+  if (!drive) return null
+  return planFreeSpace(drive, changeId)
+})
+
+ipcMain.handle('changes:free', async (event, id: unknown, changeId: unknown, typed: unknown): Promise<FreeOutcome | null> => {
+  if (typeof changeId !== 'string') throw new Error('Invalid change')
+  if (busy) return { status: 'failed', reason: 'other' }
+  busy = true
+  const progress = progressSender(event.sender, 'changes:progress')
+  let touched: string | null = null
+  try {
+    const drive = await findDrive(id)
+    if (!drive) return null
+    touched = drive.id
+    return await freeAndRecord(drive, vaultFor(drive), changeId, typed, progress.send)
+  } catch {
+    return { status: 'failed', reason: 'other' }
+  } finally {
+    progress.flush()
+    if (touched) forgetArt(touched, false)
+    busy = false
+  }
+})
+
 // Only reads. Skipped while a change is running, because its record is still "running" on purpose.
 ipcMain.handle('changes:check', async (_event, id: unknown) => {
   if (busy) return null
@@ -803,6 +862,35 @@ ipcMain.handle('art:pick-picture', async (event, id: unknown, gameId: unknown) =
   return preparePicture(drive.id, path)
 })
 
+// A screenshot as a game's picture. Only reads the screenshot; the window sends its number from the last scan and a mode.
+// The new picture goes into the same token store as a picture from the computer, so the preview and apply below are shared.
+async function prepareShotPicture(driveId: unknown, shotId: unknown, mode: unknown): Promise<PickedPicture> {
+  const number = parseShotNumber(shotId)
+  const chosen = parseArtMode(mode)
+  if (number === null || chosen === null) return { problem: 'Choose a screenshot and a way to fit it first.' }
+  const drive = await findDrive(driveId)
+  const shot = drive ? shotForArt(drive.id, number) : null
+  if (!drive || !shot) return { problem: 'That screenshot is no longer listed. Look for screenshots again.' }
+  const bytes = await readShotBytes(drive, shot.path, MAX_SHOT_BYTES)
+  if (!bytes) return { problem: "This screenshot couldn't be read, so nothing was changed." }
+  const check = checkSource(bytes)
+  if (!check.ok) return { problem: check.reason }
+  const image = nativeImage.createFromBuffer(Buffer.from(bytes))
+  if (image.isEmpty()) return { problem: "This screenshot couldn't be opened, so nothing was changed." }
+  const size = image.getSize()
+  const geometry = artGeometry(size.width, size.height, chosen)
+  let next = image
+  if (geometry.crop.width !== size.width || geometry.crop.height !== size.height) next = next.crop(geometry.crop)
+  if (geometry.to.width !== geometry.crop.width || geometry.to.height !== geometry.crop.height) {
+    next = next.resize({ width: geometry.to.width, height: geometry.to.height, quality: 'best' })
+  }
+  const png = next.toPNG()
+  if (pictureSize(png)?.type !== 'png') return { problem: 'This picture could not be prepared.' }
+  return { token: keepPicture(drive.id, png), from: { width: size.width, height: size.height }, to: geometry.to }
+}
+
+ipcMain.handle('art:shot-picture', (_event, id: unknown, shotId: unknown, mode: unknown) => prepareShotPicture(id, shotId, mode))
+
 ipcMain.handle('art:picture-preview', async (_event, id: unknown, gameId: unknown, token: unknown) => {
   const drive = await findDrive(id)
   const pending = typeof token === 'string' ? pendingPictures.get(token) : undefined
@@ -887,7 +975,13 @@ ipcMain.handle('cheats:save', async (_event, id: unknown, gameId: unknown, codes
 registerThemeHandlers()
 
 ipcMain.handle('links:project', () => shell.openExternal(SITE))
-ipcMain.handle('links:report-device', () => shell.openExternal(`${SITE}/issues/new?template=device-report.yml`))
+// The window sends field texts only. The address is built in src/main/device-report.ts from a fixed base.
+ipcMain.handle('links:report-device', (_event, fields: unknown) => openDeviceForm(fields, (url) => shell.openExternal(url)))
+// Names of this computer (kept out of the report text) and the app version.
+ipcMain.handle('links:device-context', () => ({
+  privateWords: privateWordsFrom({ username: userInfo().username, hostname: hostname(), home: homedir() }),
+  appVersion: app.getVersion()
+}))
 
 // Move to a new system. The flow's handlers share the busy flag above, so no copy, backup or write can overlap another.
 const move = registerMoveHandlers(

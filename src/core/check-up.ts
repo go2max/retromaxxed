@@ -7,7 +7,7 @@
  */
 import { access, statfs } from 'node:fs/promises'
 import { checkBackup, listBackups } from './backup'
-import { findCloneHint, identifyChip, identifyScreen } from './identify'
+import { findCloneHint, identifyChip, identifyScreen, RK3326_NAME } from './identify'
 import { listGamesIn, type PartitionListing } from './listing'
 import { findBootPartition, gamesPartitions, scanBoot, withGamesPartition } from './scan'
 import { identifyKnownSystem, type SystemName } from './system-name'
@@ -226,7 +226,7 @@ export async function runCheckUp(run: CheckUpRun, deps: CheckUpDeps = {}): Promi
   // The chip warning comes first, so a card for another chip is the first thing read.
   if (chip.chip === 'other') {
     warnings.unshift(
-      `This card is made for ${chip.found ?? 'a different chip'}, not an RK3326 handheld. Do not write a system to this card.`
+      `This card is made for ${chip.found ?? 'a different chip'}, not an RK3326 or PX30 handheld. Do not write a system to this card.`
     )
   }
   return { warnings, steps }
@@ -315,10 +315,11 @@ function madeBackupWarnings(made: BackupMade): string[] {
   return []
 }
 
-const FAILED_WORDS: Record<'disk-full' | 'unsafe-folder' | 'card-removed' | 'other', string> = {
+const FAILED_WORDS: Record<'disk-full' | 'unsafe-folder' | 'card-removed' | 'only-damaged-settings' | 'other', string> = {
   'disk-full': 'The computer is out of space',
   'unsafe-folder': 'The backup folder is on the card',
   'card-removed': 'The card was taken out',
+  'only-damaged-settings': 'The only settings backup on the card is damaged',
   other: 'Something went wrong'
 }
 
@@ -401,17 +402,17 @@ function chipStep(chip: ChipResult, bootState: 'absent' | 'unreadable' | 'ok'): 
   const title = 'Chip'
   if (bootState === 'absent') return step('chip', title, 'unknown', 'No hardware files were found on the card, so the chip is not known.')
   if (bootState === 'unreadable') return step('chip', title, 'unknown', 'The start-up partition could not be read, so the chip is not known.')
-  if (chip.chip === 'rk3326') return step('chip', title, 'fine', 'The hardware files are for an RK3326 chip.')
+  if (chip.chip === 'rk3326') return step('chip', title, 'fine', `The hardware files are for ${RK3326_NAME}.`)
   if (chip.chip === 'other') {
     return step(
       'chip',
       title,
       'look',
-      `The hardware files are for ${chip.found ?? 'a different chip'}, not RK3326.`,
+      `The hardware files are for ${chip.found ?? 'a different chip'}, not ${RK3326_NAME}.`,
       'Do not write a system to this card. The Hardware tab shows what it holds.'
     )
   }
-  return step('chip', title, 'unknown', 'The hardware files do not show a chip we can name.')
+  return step('chip', title, 'unknown', chip.evidence[0] ?? 'The hardware files do not show a chip we can name.')
 }
 
 function boardStep(dtbs: DtbFile[], bootState: 'absent' | 'unreadable' | 'ok'): CheckStep {

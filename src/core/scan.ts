@@ -3,8 +3,8 @@ import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { readDtb } from './dtb'
 import { whyNotDtb } from './dtb-inspect'
-import { consoleInfo } from './consoles'
-import { listGamesIn } from './listing'
+import { allConsoles, consoleInfo, isNonGameFolder } from './consoles'
+import { cardFolderFor, listGamesIn } from './listing'
 import { identifyKnownSystem } from './system-name'
 import {
   dtbsNamedInBootIni,
@@ -15,7 +15,9 @@ import {
   identifySystem,
   screenCloneHint
 } from './identify'
-import type { BootOtherFile, CardReport, ConsoleSummary, Drive, DtbFile, DtbProblem, Partition } from './types'
+import { identifyBoard } from './board'
+import { SECOND_CARD_NAME } from './card-kind'
+import type { BootOtherFile, CardLayout, CardReport, ConsoleSummary, Drive, DtbFile, DtbProblem, Partition } from './types'
 
 const BOOT_LABELS = new Set(['BOOT', 'EMUELEC'])
 const GAMES_LABELS = new Set(['EASYROMS', 'EEROMS'])
@@ -30,7 +32,8 @@ export async function scanCard(drive: Drive, isSample = false): Promise<CardRepo
   const notes: string[] = []
   const boot = await findBootPartition(drive)
   const games = await findGamesPartition(drive)
-  const layout = identifyLayout(boot !== undefined, games !== undefined)
+  // Set when a folder that should hold something can't be read. Such a card is "unknown", never "empty" or "fine".
+  let unreadable: string | null = null
 
   let dtbs: DtbFile[] = []
   let otherFiles: BootOtherFile[] = []
@@ -41,16 +44,14 @@ export async function scanCard(drive: Drive, isSample = false): Promise<CardRepo
     try {
       ;({ dtbs, hasBootIni, otherFiles, files: startUpFiles, unlisted } = await scanBoot(boot.mountPath))
     } catch {
-      notes.push("The start-up partition couldn't be read.")
+      unreadable = "The start-up partition couldn't be read, so this card's kind is unknown."
     }
     if (unlisted.length > 0) {
       notes.push(
         `Some folders on the start-up partition couldn't be listed, so their files are not shown: ${unlisted.map((f) => `"${f}"`).join(', ')}.`
       )
     }
-  } else if (layout === 'games-only') {
-    notes.push('This looks like a second card that holds only games.')
-  } else {
+  } else if (games === undefined) {
     notes.push('No readable start-up (BOOT) partition was found.')
   }
 
@@ -59,13 +60,35 @@ export async function scanCard(drive: Drive, isSample = false): Promise<CardRepo
     try {
       consoles = await scanGames(games.mountPath)
     } catch {
-      notes.push("The games partition couldn't be read.")
+      unreadable = "The games partition couldn't be read, so this card's kind is unknown."
     }
-  } else {
+    if (!unreadable && consoles.length === 0 && (games.label ?? '').toUpperCase() === SECOND_CARD_NAME) {
+      notes.push('This is a new games card, still empty.')
+    }
+  } else if (games === undefined) {
     notes.push('No readable games partition was found. On a two-card handheld, games may be on the other card.')
   }
 
+  // A mounted partition whose top folder can't be listed is unreadable, even when it isn't the games or start-up one.
+  for (const partition of drive.partitions) {
+    if (!partition.mountPath || unreadable) continue
+    const listed = await readdir(partition.mountPath).then(() => true, () => false)
+    if (!listed) unreadable = "A part of this card couldn't be listed, so this card's kind is unknown."
+  }
+  const layout: CardLayout = unreadable
+    ? 'unknown'
+    : identifyLayout(boot !== undefined, games !== undefined)
+  if (unreadable) notes.push(unreadable)
+  else if (layout === 'games-only') notes.push('This looks like a second card that holds only games.')
+
   const screen = identifyScreen(dtbs)
+  const board = identifyBoard({
+    dtbs,
+    partitions: drive.partitions,
+    hasBootIni,
+    // A part that can't be read is a read failure, so the card is never called blank.
+    readFailed: unreadable !== null
+  })
   return {
     driveId: drive.id,
     title: drive.name,
@@ -78,6 +101,7 @@ export async function scanCard(drive: Drive, isSample = false): Promise<CardRepo
       hasStartUpPartition: boot !== undefined
     }),
     cloneHint: findCloneHint(dtbs) ?? screenCloneHint(screen),
+    board,
     screen,
     layout,
     dtbs,
@@ -122,7 +146,12 @@ export function otherGamesRoots(partitions: Partition[]): Map<string, string> {
  * at least three known console folders. A second card for games may have any label.
  */
 export async function findGamesPartition(drive: Drive): Promise<Partition | undefined> {
-  return gamesPartitions(drive)[0] ?? (await findConsolePartition(drive))
+  return gamesPartitions(drive)[0] ?? secondCardPartition(drive) ?? (await findConsolePartition(drive))
+}
+
+/** A mounted partition named ROMS2 (the name the app suggests for a second card). Empty or not. */
+function secondCardPartition(drive: Drive): Partition | undefined {
+  return drive.partitions.find((p) => p.mountPath && (p.label ?? '').toUpperCase() === SECOND_CARD_NAME)
 }
 
 /**
@@ -132,9 +161,13 @@ export async function findGamesPartition(drive: Drive): Promise<Partition | unde
  */
 export async function withGamesPartition(drive: Drive): Promise<Drive> {
   if (gamesPartitions(drive).length > 0) return drive
-  const found = await findConsolePartition(drive)
+  const found = secondCardPartition(drive) ?? (await findConsolePartition(drive))
   if (!found) return drive
-  return { ...drive, partitions: drive.partitions.map((p) => (p === found ? { ...p, label: 'EASYROMS' } : p)) }
+  // realLabel keeps the card's own name (ROMS2) so the app can show it wherever a person looks.
+  return {
+    ...drive,
+    partitions: drive.partitions.map((p) => (p === found ? { ...p, label: 'EASYROMS', realLabel: p.label } : p))
+  }
 }
 
 /** A mounted partition with none of the known labels, no hardware files, and at least three known console folders at its root. */
@@ -194,6 +227,7 @@ async function otherBootFiles(
     const path = prefix ? `${prefix}/${entry.name}` : entry.name
     const lower = entry.name.toLowerCase()
     if (entry.isDirectory()) {
+      if (isSystemFolder(entry.name)) continue
       if (depth < MAX_BOOT_DEPTH) {
         const inside = await otherBootFiles(folder, depth + 1, path)
         found.push(...inside.files)
@@ -213,6 +247,14 @@ async function otherBootFiles(
     found.push({ path, size: info.size, modified: dateOf(info.mtime), kind })
   }
   return { files: found.slice(0, MAX_OTHER_FILES), unlisted }
+}
+
+/**
+ * Folders that macOS and Windows put on every card they touch (".Trashes", "System Volume Information"). They often
+ * can't be opened, and never hold the card's own files, so they are passed over and never count as "couldn't be read".
+ */
+function isSystemFolder(name: string): boolean {
+  return name.startsWith('.') || name === 'System Volume Information' || name.toUpperCase() === '$RECYCLE.BIN'
 }
 
 /** Works out why a hardware file can't be used, or null when it reads fine. */
@@ -252,6 +294,75 @@ export async function scanBoot(
   }
   const { files: otherFiles, unlisted } = await otherBootFiles(folder)
   return { dtbs, hasBootIni: iniName !== undefined, otherFiles, files: names, unlisted }
+}
+
+/** One row of the card's folder list. Unknown folders have no games and are never read. */
+export interface CardFolderRow {
+  /** The folder as the card spells it, with "/" between parts, such as "PICO-8/carts". */
+  folder: string
+  /** The console's name, or "Unknown" for a folder the data file doesn't list. */
+  name: string
+  known: boolean
+  games: number
+  bytes: number
+}
+
+export interface CardFolderScan {
+  /** Known folders first, by number of games; unknown folders last, by name. */
+  rows: CardFolderRow[]
+  /** One plain sentence when there is nothing to list or the games folder couldn't be read. Otherwise null. */
+  message: string | null
+}
+
+/**
+ * Lists the console folders on a games partition: each known folder with its name and game count, and each folder
+ * the data file doesn't know as "Unknown". Only reads: unknown folders are not opened. Never throws; a games
+ * folder that can't be read is said so, not shown as empty.
+ */
+export async function scanCardFolders(root: string): Promise<CardFolderScan> {
+  let top
+  try {
+    top = await readdir(root, { withFileTypes: true })
+  } catch {
+    return { rows: [], message: "The card's games folder couldn't be read, so its folders can't be listed." }
+  }
+  const topNames = new Map<string, string>()
+  for (const entry of top) if (entry.isDirectory()) topNames.set(entry.name.toLowerCase(), entry.name)
+
+  let listing
+  try {
+    listing = await listGamesIn(root, { titles: false })
+  } catch {
+    return { rows: [], message: "The card's games folder couldn't be read, so its folders can't be listed." }
+  }
+  const counts = new Map<string, { games: number; bytes: number }>()
+  for (const game of listing.games) {
+    const c = counts.get(game.consoleFolder) ?? { games: 0, bytes: 0 }
+    c.games++
+    c.bytes += game.bytes
+    counts.set(game.consoleFolder, c)
+  }
+
+  const rows: CardFolderRow[] = []
+  const claimed = new Set<string>()
+  for (const info of allConsoles()) {
+    const folder = await cardFolderFor(root, info, topNames)
+    if (folder === null) continue
+    claimed.add((folder.split('/')[0] ?? folder).toLowerCase())
+    const c = counts.get(folder) ?? { games: 0, bytes: 0 }
+    rows.push({ folder, name: info.name, known: true, games: c.games, bytes: c.bytes })
+  }
+  // A top-level folder that holds a known nested folder (such as pico-8 for pico-8/carts) is not unknown.
+  const parents = new Set(allConsoles().filter((c) => c.folder.includes('/')).map((c) => c.folder.split('/')[0] ?? ''))
+  for (const [lower, name] of [...topNames].sort((a, b) => a[1].localeCompare(b[1]))) {
+    if (claimed.has(lower) || parents.has(lower) || consoleInfo(name) || isNonGameFolder(name)) continue
+    rows.push({ folder: name, name: 'Unknown', known: false, games: 0, bytes: 0 })
+  }
+
+  const known = rows.filter((r) => r.known).sort((a, b) => b.games - a.games || a.name.localeCompare(b.name))
+  const unknown = rows.filter((r) => !r.known)
+  const message = known.length === 0 ? 'No known games folder was found on this card.' : null
+  return { rows: [...known, ...unknown], message }
 }
 
 /** Counts games per known console in a games partition. Same rules as readLibrary, without reading titles. */

@@ -18,6 +18,8 @@ export interface SystemEntry extends SystemInfo {
   sources: SystemSource[]
   /** ISO date (YYYY-MM-DD) the project pages were last checked. */
   checked: string
+  /** Shown only when the card's board matches a warning's condition (a V20 clone). Empty for most systems. */
+  cloneWarnings: string[]
 }
 
 const GROUPS: readonly BoardGroup[] = ['original', 'clone', 'soy-sauce']
@@ -49,7 +51,7 @@ function toEntry(item: unknown): SystemEntry | null {
   let publishedHash: SystemInfo['publishedHash'] = null
   if (s.publishedHash !== null) {
     const h = s.publishedHash as Record<string, unknown> | undefined
-    if (!h || (h.kind !== 'sha1' && h.kind !== 'sha256') || (h.of !== 'image' && h.of !== 'download')) return null
+    if (!h || (h.kind !== 'sha1' && h.kind !== 'sha256' && h.kind !== 'md5') || (h.of !== 'image' && h.of !== 'download')) return null
     publishedHash = { kind: h.kind, of: h.of }
   }
 
@@ -77,6 +79,7 @@ function toEntry(item: unknown): SystemEntry | null {
     publishedHash,
     minCardBytes: s.minCardBytes,
     warnings: [...s.warnings],
+    cloneWarnings: isStringArray(s.cloneWarnings) ? [...s.cloneWarnings] : [],
     boards,
     sources,
     checked: s.checked

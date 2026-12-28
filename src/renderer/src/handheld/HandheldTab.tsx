@@ -3,8 +3,9 @@ import type { HandheldStatus, ThemeBackgrounds } from '../../../core/handheld-ty
 import { plural, REMOVED_TEXT } from './text'
 import { ConsoleMenu } from './ConsoleMenu'
 import { SpeedPresets } from './SpeedPresets'
-import { EVERY_SETTING, type SettingEntry } from '../../../core/handheld-catalogue'
+import { EVERY_SETTING, SHAPE_SETTINGS, type SettingEntry } from '../../../core/handheld-catalogue'
 import type { HandheldState, Note } from './useHandheld'
+import { SHAPE_CAPTION, ShapeDrawing, type ShapeChoice } from './ShapeDrawing'
 import './handheld.css'
 
 const APP_STATE: Record<HandheldStatus['helper'], string> = {
@@ -218,6 +219,35 @@ function TimeZone({ view }: { view: HandheldState }) {
   )
 }
 
+function Clock({ view, onOpenBackup }: { view: HandheldState; onOpenBackup: () => void }) {
+  const draft = view.draft!
+  return (
+    <section className="section" aria-labelledby="hh-clock">
+      <h2 id="hh-clock">Clock</h2>
+      <p className="muted">
+        Many handhelds lose the time when they are switched off, so games that show the time of day can be stuck. This sets
+        the handheld's clock from this computer's time at each start.
+      </p>
+      <p className="callout">
+        Some games use a real clock, such as some Pokémon games. Changing the clock can change what they show or when events happen.
+        Make a save backup before you turn this on.{' '}
+        <button type="button" className="link" onClick={onOpenBackup}>
+          Go to Backup
+        </button>
+      </p>
+      <label className="check-line">
+        <input type="checkbox" checked={draft.setClock} onChange={(event) => view.updateDraft({ setClock: event.target.checked })} />
+        <span>Set the clock from this card</span>
+      </label>
+      <p className="muted small">
+        The time will be close, not exact. The handheld can't know how long it was off, so it uses the later of the time saved on
+        this card and the last time a game ended on the handheld. The clock only moves forward, and the hardware clock is not changed.
+        Turning this off, or removing the handheld app, removes the setting and the last-seen time. The clock itself stays as it is.
+      </p>
+    </section>
+  )
+}
+
 function Backgrounds({ view, status }: { view: HandheldState; status: HandheldStatus }) {
   const draft = view.draft!
   const groupName = useId()
@@ -329,19 +359,63 @@ function EmulatorSetting({ entry, value, onChange }: { entry: SettingEntry; valu
   )
 }
 
+/** One console's screen shape: a drawing and plain words for each choice. "Leave as it is" is the default. */
+function ShapeSetting({ entry, value, onChange }: { entry: SettingEntry; value: string | undefined; onChange: (value: string | null) => void }) {
+  const groupName = useId()
+  return (
+    <fieldset className="emulator-setting shape-setting">
+      <legend className="row-name">{entry.name}</legend>
+      <p className="muted small">{entry.help}</p>
+      <div className="shape-options">
+        <label className="shape-option">
+          <span className="shape-head">
+            <input type="radio" name={groupName} checked={value === undefined} onChange={() => onChange(null)} />
+            <span>Leave as it is</span>
+          </span>
+          <ShapeDrawing choice="leave" />
+          <span className="muted small">{SHAPE_CAPTION.leave}</span>
+        </label>
+        {entry.values.map((choice) => (
+          <label className="shape-option" key={choice.value}>
+            <span className="shape-head">
+              <input type="radio" name={groupName} value={choice.value} checked={value === choice.value} onChange={() => onChange(choice.value)} />
+              <span>{choice.label}</span>
+            </span>
+            <ShapeDrawing choice={choice.value as ShapeChoice} />
+            <span className="muted small">{SHAPE_CAPTION[choice.value as ShapeChoice]}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
+
 function EmulatorSettings({ view }: { view: HandheldState }) {
   const choices = view.choices ?? {}
+  const listed = EVERY_SETTING.filter((entry) => entry.file !== 'shape_core')
   return (
-    <section className="section" aria-labelledby="hh-emulator">
-      <h2 id="hh-emulator">Emulator settings</h2>
-      <p className="muted">These apply at the next start of the handheld, not while a game is running. “Leave as it is” keeps the handheld's own setting.</p>
-      {EVERY_SETTING.map((entry, index) => (
-        <Fragment key={entry.id}>
-          {entry.group !== EVERY_SETTING[index - 1]?.group && <h3 className="sub">{entry.group}</h3>}
-          <EmulatorSetting entry={entry} value={choices[entry.id]} onChange={(value) => view.updateChoice(entry.id, value)} />
-        </Fragment>
-      ))}
-    </section>
+    <>
+      <section className="section" aria-labelledby="hh-emulator">
+        <h2 id="hh-emulator">Emulator settings</h2>
+        <p className="muted">These apply at the next start of the handheld, not while a game is running. “Leave as it is” keeps the handheld's own setting.</p>
+        {listed.map((entry, index) => (
+          <Fragment key={entry.id}>
+            {entry.group !== listed[index - 1]?.group && <h3 className="sub">{entry.group}</h3>}
+            <EmulatorSetting entry={entry} value={choices[entry.id]} onChange={(value) => view.updateChoice(entry.id, value)} />
+          </Fragment>
+        ))}
+      </section>
+      <section className="section" aria-labelledby="hh-shape">
+        <h2 id="hh-shape">Screen shape</h2>
+        <p className="muted">
+          Each console is set on its own, and only RetroArch's NES, SNES, Game Boy and Mega Drive cores are changed. The drawings show a sample
+          picture on a 640 by 480 screen, the size this app fits pictures to. The handheld's own screen may be a different size.
+        </p>
+        {SHAPE_SETTINGS.map((entry) => (
+          <ShapeSetting key={entry.id} entry={entry} value={choices[entry.id]} onChange={(value) => view.updateChoice(entry.id, value)} />
+        ))}
+      </section>
+    </>
   )
 }
 
@@ -426,7 +500,7 @@ function LastPlayed({ view }: { view: HandheldState }) {
   )
 }
 
-export function HandheldTab({ view, driveId }: { view: HandheldState; driveId: string }) {
+export function HandheldTab({ view, driveId, onOpenBackup }: { view: HandheldState; driveId: string; onOpenBackup: () => void }) {
   const { ensureLoaded, read } = view
   useEffect(() => {
     ensureLoaded()
@@ -454,6 +528,7 @@ export function HandheldTab({ view, driveId }: { view: HandheldState; driveId: s
       <HandheldApp view={view} status={status} toolName={view.toolName} />
       <Volume view={view} />
       <TimeZone view={view} />
+      <Clock view={view} onOpenBackup={onOpenBackup} />
       <Backgrounds view={view} status={status} />
       <Recording view={view} />
       <SpeedPresets view={view} />

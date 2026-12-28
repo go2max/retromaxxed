@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { matchSectionShortcut, shortcutLines } from '../../core/shortcuts'
 import type { CardLayout, CardReport, ChangeCheck, DtbFile, DtbProblem, Partition, ScreenResult } from '../../core/types'
 import { BackupTab } from './Backup'
 import { GamesTab } from './Games'
@@ -12,8 +13,12 @@ import { useRepairs } from './handheld/useRepairs'
 import { LogsTab } from './Logs'
 import { MoveEntry } from './move/MoveEntry'
 import { formatSize } from './format'
+import { needsDeviceReport } from '../../core/device-report'
+import { DeviceReportButton } from './DeviceReport'
 import { systemNameLine } from '../../core/system-name'
 import { hasUnreadablePart, UNREADABLE_NOTE } from './card-notes'
+import { KindSection } from './CardKind'
+import type { Pairing } from '../../core/card-kind'
 import { Tabs, type TabId } from './Tabs'
 import { ToolsTab } from './tools'
 import { SavesTab } from './Saves'
@@ -22,6 +27,7 @@ import { useBackup } from './useBackup'
 import { useCardActions } from './useCardActions'
 import { useChanges } from './useChanges'
 import { useCheats } from './useCheats'
+import type { BoardResult } from '../../core/board'
 import { useArtwork } from './useArtwork'
 import { useChecks } from './useChecks'
 import { useGames } from './useGames'
@@ -35,9 +41,16 @@ const SYSTEMS = {
 
 const HOLDS: Record<CardLayout, string> = {
   'system-and-games': 'The system and games',
-  'system-only': 'The system. Games may be on a second card',
+  'system-only': 'The system only',
   'games-only': 'Only games',
   unknown: 'Not sure'
+}
+
+/** What the card list tells the report about the other card. Ids and kinds only. */
+export interface KindProps {
+  pairing: Pairing | undefined
+  onOpenCard: (id: string) => void
+  onChanged: () => void
 }
 
 const MAX_MODELS = 8
@@ -55,7 +68,7 @@ function verdict({ chip, layout }: CardReport): { line: string; next: string; to
   }
   if (chip.chip === 'rk3326') {
     return {
-      line: 'Set up for an RK3326 handheld',
+      line: 'Set up for an RK3326 or PX30 handheld',
       next: 'If your handheld starts with this card, it should be the kind this app is made for.',
       tone: 'good'
     }
@@ -63,7 +76,7 @@ function verdict({ chip, layout }: CardReport): { line: string; next: string; to
   if (chip.chip === 'other') {
     return {
       line: `Set up for ${chip.found}`,
-      next: "This card isn't for an RK3326 handheld. Don't install ArkOS or its successors on a handheld that starts with this card.",
+      next: "This card isn't for an RK3326 or PX30 handheld. Don't install ArkOS or its successors on a handheld that starts with this card.",
       tone: 'bad'
     }
   }
@@ -76,13 +89,27 @@ function verdict({ chip, layout }: CardReport): { line: string; next: string; to
 
 /** The partition that holds the games. */
 function isGamesPartition(p: Partition): boolean {
-  return /^(easyroms|eeroms)$/i.test(p.label ?? '')
+  return /^(easyroms|eeroms|roms2)$/i.test(p.label ?? '')
 }
 
 function screenValue({ status, panel }: ScreenResult): string {
   if (status === 'conflict') return 'The files disagree'
-  if (status === 'unknown') return 'Not recognised'
-  return panel ?? 'Recognised, no panel number'
+  if (status === 'unknown') return 'Unknown panel'
+  return panel ?? 'Known, no panel number'
+}
+
+/** The board line. Only a known board is named. "Can't tell" is never shown as genuine. */
+function boardValue(board: BoardResult | undefined): string {
+  switch (board?.answer) {
+    case 'known':
+      return board.board ?? "Can't tell"
+    case 'likely-clone':
+      return 'Likely a clone'
+    case 'blank':
+      return "Can't tell: blank card"
+    default:
+      return "Can't tell"
+  }
 }
 
 function modelsValue(models: string[]): string {
@@ -101,18 +128,10 @@ function Row({ label, value }: { label: string; value: string }) {
   )
 }
 
-function ReportDeviceButton() {
-  return (
-    <button className="outline" onClick={() => void window.studio.reportDevice()}>
-      Tell the project about this handheld
-    </button>
-  )
-}
-
 function Storage({ partitions }: { partitions: Partition[] }) {
   return (
     <section className="section">
-      <h3>Storage</h3>
+      <h2>Storage</h2>
       {partitions.length === 0 ? (
         <>
           <p className="muted">This computer can't open any part of this card.</p>
@@ -154,20 +173,28 @@ function Handheld({ report }: { report: CardReport }) {
   const named = found && ['certain', 'most-likely', 'cant-tell'].includes(found.status) ? found : null
   return (
     <section className="section">
-      <h3>Handheld</h3>
+      <h2>Handheld</h2>
       <ul className="rows">
-        <Row label="Screen" value={screenValue(screen)} />
+        <Row label="Board" value={boardValue(report.board)} />
+        <Row label="Panel" value={screenValue(screen)} />
         <Row label="Used in" value={modelsValue(screen.models)} />
         <Row label="System" value={named ? systemNameLine(named) : SYSTEMS[system.family]} />
         <Row label="This card holds" value={HOLDS[report.layout]} />
       </ul>
+      <p className="muted">
+        The board and panel show what this card is set up for. They may not be the screen that is actually fitted.
+      </p>
+      {report.board && report.board.basedOn.length > 0 && (
+        <p className="muted">Based on: {report.board.basedOn.join(', ')}.</p>
+      )}
+      {report.board && report.board.evidence.length > 0 && <p className="muted">{report.board.evidence.join(' ')}</p>}
       {screen.models.length > 0 && <p className="muted">This narrows it down, but doesn't prove which handheld you have.</p>}
       {system.evidence.length > 0 && <p className="muted">{system.evidence.join(' ')}</p>}
       {named && <p className="muted">{named.evidence.join(' ')}</p>}
-      {screen.status === 'unknown' && !report.isSample && (
-        <p>
-          <ReportDeviceButton />
-        </p>
+      {needsDeviceReport(report) && (
+        <div>
+          <DeviceReportButton report={report} />
+        </div>
       )}
     </section>
   )
@@ -192,10 +219,21 @@ function useChangeCheck(driveId: string): ChangeCheck | null {
   return check
 }
 
-function Overview({ report, onMove, onShowHistory }: { report: CardReport; onMove?: () => void; onShowHistory: (changeId: string | null) => void }) {
+function Overview({
+  report,
+  onMove,
+  onShowHistory,
+  kind
+}: {
+  report: CardReport
+  onMove?: () => void
+  onShowHistory: (changeId: string | null) => void
+  kind?: KindProps
+}) {
   const check = useChangeCheck(report.driveId)
   return (
     <>
+      {kind && <KindSection report={report} {...kind} />}
       {check && check.interrupted.length > 0 && (
         <section className="callout change-note" aria-label="A change stopped partway">
           <p>
@@ -214,7 +252,8 @@ function Overview({ report, onMove, onShowHistory }: { report: CardReport; onMov
           </p>
         </section>
       )}
-      <Handheld report={report} />
+      {/* A games card has no start-up files, so there is nothing to say about the handheld, and nothing is wrong. */}
+      {report.layout !== 'games-only' && <Handheld report={report} />}
       <Storage partitions={report.partitions} />
       {onMove && report.system.family === 'arkos-family' && <MoveEntry onMove={onMove} />}
     </>
@@ -346,6 +385,7 @@ function DtbRow({ file: d, line }: { file: DtbFile; line: ScreenFileLine | undef
 
 function HardwareFiles({ report }: { report: CardReport }) {
   const [shown, setShown] = useState({ dtbs: report.dtbs, otherFiles: report.otherFiles })
+  const speaker = report.board?.speakerWarning ?? null
   const [checking, setChecking] = useState(false)
   const [note, setNote] = useState<string | null>(null)
   const [list, setList] = useState<ListCheck | null>(null)
@@ -397,6 +437,7 @@ function HardwareFiles({ report }: { report: CardReport }) {
 
   return (
     <div className="hw">
+      {speaker && <p className="callout">{speaker}</p>}
       <p className="muted">
         These .dtb files tell the system which screen and parts the handheld has. Keep a copy of them before you change anything.
       </p>
@@ -424,7 +465,7 @@ function HardwareFiles({ report }: { report: CardReport }) {
       )}
       {shown.otherFiles.length > 0 && (
         <section className="hw-other" aria-label="Other files on the start-up partition">
-          <h3>Other files on BOOT</h3>
+          <h2>Other files on BOOT</h2>
           <p className="muted small">Listed so you can see them. They are not read.</p>
           <div className="hw-list" role="region" aria-label="Other start-up files" tabIndex={0}>
             <ul className="rows">
@@ -441,10 +482,10 @@ function HardwareFiles({ report }: { report: CardReport }) {
           </div>
         </section>
       )}
-      {!report.isSample && (
-        <p>
-          <ReportDeviceButton />
-        </p>
+      {needsDeviceReport(report) && (
+        <div>
+          <DeviceReportButton report={report} />
+        </div>
       )}
     </div>
   )
@@ -466,13 +507,47 @@ function rememberBoxNoteHidden(): void {
   }
 }
 
-export function Report({ report, onEjected, onMove }: { report: CardReport; onEjected: (driveId: string) => void; onMove: () => void }) {
+export function Report({
+  report,
+  onEjected,
+  onMove,
+  kind
+}: {
+  report: CardReport
+  onEjected: (driveId: string) => void
+  onMove: () => void
+  kind?: KindProps
+}) {
   const [tab, setTab] = useState<TabId>('overview')
+  // Tool screens ask for a tab by name (for example the Backup button in Card health history). No tool gets a path.
+  useEffect(() => {
+    const open = (event: Event) => {
+      const id = (event as CustomEvent<unknown>).detail
+      if (id === 'backup' || id === 'overview' || id === 'saves' || id === 'games') setTab(id)
+    }
+    window.addEventListener('studio:open-tab', open)
+    return () => window.removeEventListener('studio:open-tab', open)
+  }, [])
   const [boxNoteHidden, setBoxNoteHidden] = useState(readBoxNoteHidden)
   // Each card and each tab starts at the top of the page.
   useEffect(() => {
     window.scrollTo(0, 0)
   }, [tab, report.driveId])
+  // Ctrl+1 to Ctrl+4 (Cmd on Mac) jump to a section. Not while typing in a field.
+  useEffect(() => {
+    const isMac = navigator.platform.toLowerCase().includes('mac')
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      const target = event.target instanceof HTMLElement ? event.target : null
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
+      const id = matchSectionShortcut(event, isMac)
+      if (!id) return
+      event.preventDefault()
+      setTab(id)
+      document.getElementById(`tab-${id}`)?.focus()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   // Held here, not in the tab, so a backup keeps going and its result stays when the tab changes.
   const backup = useBackup(report.driveId)
   // Backup checks are kept here for the same reason.
@@ -584,11 +659,20 @@ export function Report({ report, onEjected, onMove }: { report: CardReport; onEj
         </p>
       ))}
 
+      <details className="shortcuts">
+        <summary>Keyboard shortcuts</summary>
+        <ul>
+          {shortcutLines(navigator.platform.toLowerCase().includes('mac')).map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      </details>
+
       <Tabs
         value={tab}
         onChange={setTab}
         panels={{
-          overview: <Overview report={report} onMove={onMove} onShowHistory={showHistory} />,
+          overview: <Overview report={report} onMove={onMove} onShowHistory={showHistory} kind={kind} />,
           games: (
             <GamesTab
               driveId={report.driveId}
@@ -603,7 +687,7 @@ export function Report({ report, onEjected, onMove }: { report: CardReport; onEj
           ),
           saves: <SavesTab driveId={report.driveId} saves={saves} onOpenHistory={() => setTab('history')} />,
           backup: <BackupTab driveId={report.driveId} view={backup} busy={changes.applying || changes.undoing !== null} checks={checks} />,
-          handheld: <HandheldTab view={handheld} driveId={report.driveId} />,
+          handheld: <HandheldTab view={handheld} driveId={report.driveId} onOpenBackup={showBackup} />,
           play: <PlayTab view={play} onGoTo={() => setTab('handheld')} />,
           history: <HistoryTab changes={changes} repairs={repairs} />,
           logs: <LogsTab view={logs} onGoTo={(tab) => setTab(tab)} />,

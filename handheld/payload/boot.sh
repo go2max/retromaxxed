@@ -25,6 +25,10 @@ ASOUNDRC="$FS/home/ark/.asoundrc"
 RETROARCH_CFGS=("$FS/home/ark/.config/retroarch/retroarch.cfg" "$FS/home/ark/.config/retroarch32/retroarch.cfg")
 LOG_DIR="/dev/shm/rk3326-studio-log"
 CLOCK_OK_AFTER=1704067200
+# The app's start date (see BUILD_EPOCH in src/core/handheld.ts), and how far past it a saved time may be.
+CLOCK_BUILD_EPOCH=@@BUILD_EPOCH@@
+CLOCK_AHEAD=157680000
+CLOCK_SEEN="$STATE/clock-seen.txt"
 ZONEINFO="$FS/usr/share/zoneinfo"
 LOCALTIME="$FS/etc/localtime"
 
@@ -93,6 +97,7 @@ other_games_root() {
 
 VOLUME=""
 TIMEZONE=""
+CLOCK_SAVED=""
 BACKGROUNDS=off
 SCREENSAVER=0
 RECORD=0
@@ -129,6 +134,9 @@ load_settings() {
         ;;
       timezone=*)
         TIMEZONE=${line#timezone=}
+        ;;
+      clock=*)
+        CLOCK_SAVED=${line#clock=}
         ;;
       backgrounds=*)
         value=${line#backgrounds=}
@@ -221,7 +229,8 @@ is_system_file() {
 is_system_dir() {
   case "$1" in
     "$FS/home/ark/.emulationstation"|"$FS/home/ark/.emulationstation/scripts"|\
-    "$FS/home/ark/.emulationstation/scripts/game-start"|"$FS/home/ark/.emulationstation/scripts/game-end") ;;
+    "$FS/home/ark/.emulationstation/scripts/game-start"|"$FS/home/ark/.emulationstation/scripts/game-end"|\
+    "$FS/home/ark/.emulationstation/collections") ;;
     *) return 1 ;;
   esac
   [ ! -L "$1" ]
@@ -255,10 +264,28 @@ allowed_entry() { # kind group a b c d
       esac
       ;;
     added) is_system_file "$a" || return 1 ;;
-    mkdir) is_system_dir "$a" || is_rewind_dir "$a" || return 1 ;;
-    ovnew) is_rewind_file "$a" || return 1 ;;
+    mkdir) is_system_dir "$a" || is_override_dir "$a" || return 1 ;;
+    cfile)
+      case "$a" in "$ES_COLLECTIONS"/custom-*.cfg) ;; *) return 1 ;; esac
+      case "${a#"$ES_COLLECTIONS"/custom-}" in */*) return 1 ;; esac
+      case "$b" in ''|*[!0-9a-f]*) return 1 ;; esac
+      case "$c" in ''|roms|roms2) ;; *) return 1 ;; esac
+      [ ! -L "$a" ] || return 1
+      ;;
+    clist)
+      [ "$a" = "$ES_SETTINGS" ] || return 1
+      case "$b" in ''|*,*) return 1 ;; esac
+      case "$c" in created|existed) ;; *) return 1 ;; esac
+      ;;
+    ovnew) is_override_file "$a" || return 1 ;;
+    ovkey)
+      is_override_file "$a" || return 1
+      case "$b" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac
+      case "$c" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac
+      case "$d" in nl|-) ;; *) return 1 ;; esac
+      ;;
     ovold)
-      is_rewind_file "$a" || return 1
+      is_override_file "$a" || return 1
       case "$b" in "$ORIGINALS"/*) ;; *) return 1 ;; esac
       ;;
     link)
@@ -295,7 +322,7 @@ allowed_entry() { # kind group a b c d
 
 # Undoes one journal entry. Returns non-zero when it could not be done, so it stays in the journal.
 undo_entry() { # kind group a b c d
-  local kind="$1" group="$2" a="$3" b="$4" c="$5" d="$6" tmp
+  local kind="$1" group="$2" a="$3" b="$4" c="$5" d="$6" tmp want was_last
   if ! allowed_entry "$kind" "$group" "$a" "$b" "$c" "$d"; then
     say "left alone a journal entry that names something this app may not change"
     return 1
@@ -320,10 +347,38 @@ undo_entry() { # kind group a b c d
       rmdir -- "$a" 2>/dev/null
       ;;
     ovnew)
-      # Removed only while it still holds what the app wrote. A changed file is kept, and the entry is dropped.
       [ -e "$a" ] || return 0
-      if [ "$(file_sha "$a")" = "$d" ]; then rm -f -- "$a" || return 1; return 0; fi
-      say "left alone a rewind file that was changed after the app made it"
+      if [ -n "$d" ] && [ "$d" != - ]; then
+        # Written by the rewind-only version: removed only while it still holds what the app wrote.
+        if [ "$(file_sha "$a")" = "$d" ]; then rm -f -- "$a" || return 1; return 0; fi
+        say "left alone a rewind file that was changed after the app made it"
+        return 0
+      fi
+      # Removed only when nothing is left in it. A file with the person's own lines in it is kept.
+      if [ -f "$a" ] && [ ! -L "$a" ] && ! grep -q '[^[:space:]]' "$a"; then rm -f -- "$a" || return 1; fi
+      ;;
+    ovkey)
+      # Takes back exactly the line the app added. A line the person changed is left alone and the entry is dropped.
+      [ -f "$a" ] || return 0
+      want="$b = \"$c\""
+      if ! grep -qxF -- "$want" "$a"; then
+        say "left alone a setting in an override file that was changed after the app set it"
+        return 0
+      fi
+      was_last=0
+      [ "$(tail -n 1 -- "$a")" = "$want" ] && was_last=1
+      tmp="$a.rk3326-tmp"
+      awk -v want="$want" '{ lines[NR] = $0 } END {
+        last = 0
+        for (i = 1; i <= NR; i++) if (lines[i] == want) last = i
+        for (i = 1; i <= NR; i++) if (i != last) print lines[i]
+      }' "$a" > "$tmp" || { rm -f -- "$tmp"; return 1; }
+      # The app added a line break before its line when the file had none at the end: that break goes too.
+      if [ "$d" = nl ] && [ "$was_last" = 1 ]; then
+        head -c -1 -- "$tmp" > "$tmp.2" && mv -f -- "$tmp.2" "$tmp" || { rm -f -- "$tmp" "$tmp.2"; return 1; }
+      fi
+      flush "$tmp"
+      mv -f -- "$tmp" "$a" || { rm -f -- "$tmp"; return 1; }
       ;;
     ovold)
       # Put back exactly from the copy kept before the change, only while the file still holds what the app wrote.
@@ -373,6 +428,23 @@ undo_entry() { # kind group a b c d
           ;;
       esac
       swap_key "$a" "$b" "$c" "$d" || return 1
+      ;;
+    cfile)
+      # A collection file goes only while it still has the bytes this app wrote. A changed one is kept, and the record ends.
+      if [ -f "$a" ] && [ ! -L "$a" ]; then
+        if [ "$(collection_hash "$a")" = "$b" ]; then
+          rm -f -- "$a" || return 1
+        else
+          say "kept a collection file that was changed on the handheld"
+        fi
+      fi
+      ;;
+    clist)
+      if [ -f "$a" ] && custom_list_has "$b"; then
+        es_file_ok "$a" || return 1
+        if [ "$c" = created ]; then edit_custom_list remove "$b" drop || return 1
+        else edit_custom_list remove "$b" keep || return 1; fi
+      fi
       ;;
     service)
       if [ "$b" = enabled ]; then
@@ -605,6 +677,75 @@ apply_timezone() {
     write_choice_notes
   fi
   return 0
+}
+
+# ---- Clock from this card ----
+
+# Only a saved time that is digits, at least 2024 and at most five years after the app's start date. Anything else is refused.
+clock_valid() { # epoch
+  case "$1" in ''|*[!0-9]*) return 1 ;; esac
+  [ "${#1}" -le 12 ] || return 1
+  [ "$1" -ge "$CLOCK_OK_AFTER" ] && [ "$1" -le $(( CLOCK_BUILD_EPOCH + CLOCK_AHEAD )) ]
+}
+
+# The last time seen at the end of a game, when the file is there and sound. Prints nothing otherwise.
+clock_read_seen() {
+  local v=""
+  [ -f "$CLOCK_SEEN" ] && [ ! -L "$CLOCK_SEEN" ] || return 0
+  v=$(head -c 13 "$CLOCK_SEEN" 2>/dev/null | tr -d '\r\n') || return 0
+  clock_valid "$v" && printf '%s' "$v"
+  return 0
+}
+
+# The time now, and the one call that changes the clock. Tests replace date; nothing else here touches the clock.
+clock_now() { date +%s 2>/dev/null; }
+clock_set() { date -u -s "@$1" >/dev/null 2>&1; }
+
+# Removes the last-seen time. Used when the choice is off, and by Undo and Remove. The clock itself stays as it is.
+clock_forget() {
+  rm -f -- "$CLOCK_SEEN" 2>/dev/null
+}
+
+# Sets the clock to the later of the saved time and the last time seen, and only when it is EARLIER than that. Once the
+# clock is past it, nothing is set. The result is checked: a clock that did not move is reported, never as success.
+apply_clock() {
+  local saved="$CLOCK_SAVED" seen="" target now after
+  if [ -z "$saved" ]; then
+    clock_forget
+    return 0
+  fi
+  if ! clock_valid "$saved"; then
+    CHOICE_NOTES+=("The saved clock time in settings.conf is not one this handheld can use, so the clock was left as it was.")
+    write_choice_notes
+    return 0
+  fi
+  seen=$(clock_read_seen)
+  target=$saved
+  if [ -n "$seen" ] && [ "$seen" -gt "$target" ]; then target=$seen; fi
+  # The clock may be far in the past (a clock with no battery), so only digits are checked here, not the range.
+  now=$(clock_now)
+  case "$now" in ''|*[!0-9]*|?????????????*) now="" ;; esac
+  if [ -z "$now" ]; then
+    CHOICE_NOTES+=("The handheld's clock could not be read, so it was left as it was.")
+    write_choice_notes
+    return 0
+  fi
+  [ "$now" -ge "$target" ] && return 0
+  clock_set "$target"
+  after=$(clock_now)
+  case "$after" in ''|*[!0-9]*) after=0 ;; esac
+  if [ "${#after}" -le 12 ] && [ "$after" -ge "$target" ]; then return 0; fi
+  CHOICE_NOTES+=("The handheld's clock could not be set from this card. It was left as it was.")
+  write_choice_notes
+  return 0
+}
+
+# Strips the clock line from settings.conf, for Undo and Remove. A link or a missing file is left alone.
+clock_remove_line() {
+  local tmp="$SETTINGS.rk3326-tmp"
+  [ -f "$SETTINGS" ] && [ ! -L "$SETTINGS" ] || return 0
+  grep -q '^clock=' "$SETTINGS" || return 0
+  grep -v '^clock=' "$SETTINGS" > "$tmp" && cat "$tmp" > "$SETTINGS" && rm -f -- "$tmp" || rm -f -- "$tmp"
 }
 
 # ---- Backgrounds ----
@@ -882,7 +1023,8 @@ apply_emulator_settings() {
       CHOICE_NOTES+=("$tid: no PPSSPP settings file was found on the games cards (PPSSPP may not have been run yet), so nothing was changed.")
       continue
     fi
-    if [ "$tfile" != ppsspp ] && [ "$tfile" != rewind_core ] && ! any_plain_file "${files[@]}"; then
+    # The per-console settings (rewind_core, shape_core) are written by apply_core_overrides, not by the file loop here.
+    if [ "$tfile" != ppsspp ] && [ "$tfile" != rewind_core ] && [ "$tfile" != shape_core ] && ! any_plain_file "${files[@]}"; then
       CHOICE_NOTES+=("$tid: $(emulator_name "$tfile") has no settings file yet (it may not have been run), so nothing was changed.")
       continue
     fi
@@ -984,17 +1126,20 @@ apply_console_menu() {
   return 0
 }
 
-# ---- Rewind for older consoles: RetroArch's per-core override files ----
+# ---- Per-console settings: RetroArch's per-core override files (rewind and screen shape) ----
 
-# The cores this app may give rewind to. Each core's name is what RetroArch calls it (the corename in its info file).
-REWIND_CORES=("FCEUmm" "Snes9x" "Gambatte" "Genesis Plus GX")
+# The cores this app may give per-console settings to. Each name is what RetroArch calls the core (the corename in its
+# info file). Only these cores have their override files written.
+OVERRIDE_CORES=("FCEUmm" "Snes9x" "Gambatte" "Genesis Plus GX")
+# The screen-shape setting for each core, as "setting id:core". The ids are in data/handheld-settings.json.
+SHAPE_CORES=("shape_nes:FCEUmm" "shape_snes:Snes9x" "shape_gb:Gambatte" "shape_md:Genesis Plus GX")
 
 file_sha() { sha256sum -- "$1" 2>/dev/null | cut -d' ' -f1; }
 
 # The folder RetroArch keeps its per-core override files in, for one retroarch.cfg. Its rgui_config_directory is used
 # when it is an absolute path or ~/ path under /home/ark/.config/. Empty or "default" means RetroArch's own "config"
 # folder next to retroarch.cfg. Prints nothing when the value is anything else.
-rewind_config_dir() { # retroarch.cfg
+override_config_dir() { # retroarch.cfg
   local cfg="$1" raw dir
   raw=$(sed -n 's/^rgui_config_directory[[:space:]]*=[[:space:]]*"\{0,1\}\([^"]*\)"\{0,1\}[[:space:]]*$/\1/p' "$cfg" | head -n 1)
   case "$raw" in
@@ -1009,10 +1154,10 @@ rewind_config_dir() { # retroarch.cfg
 }
 
 # True for a per-core override file this app may write: <folder>/<core>/<core>.cfg for one of the cores above.
-is_rewind_file() {
+is_override_file() {
   local core
   case "$1" in *..*) return 1 ;; "$FS"/home/ark/.config/*) ;; *) return 1 ;; esac
-  for core in "${REWIND_CORES[@]}"; do
+  for core in "${OVERRIDE_CORES[@]}"; do
     if [ "$(basename -- "$1")" = "$core.cfg" ] && [ "$(basename -- "${1%/*}")" = "$core" ]; then
       [ ! -L "$1" ] && [ ! -L "${1%/*}" ] && return 0
       return 1
@@ -1022,93 +1167,96 @@ is_rewind_file() {
 }
 
 # True for a folder under /home/ark/.config/ that this app may create for an override file (not a link).
-is_rewind_dir() {
+is_override_dir() {
   case "$1" in *..*) return 1 ;; "$FS"/home/ark/.config/?*) ;; *) return 1 ;; esac
   [ ! -L "$1" ]
 }
 
-# The journal's line for a file this app wrote (ovnew: it made the file; ovold: it changed one), for one group. Empty if none.
-rewind_record() { # group file
-  [ -r "$MANIFEST" ] || return 0
-  ENV_G="$1" ENV_F="$2" awk -F'\t' '
-    ($1 == "ovnew" || $1 == "ovold") && $2 == ENVIRON["ENV_G"] && $3 == ENVIRON["ENV_F"] { line = $0 }
-    END { if (line != "") print line }' "$MANIFEST"
+# The RetroArch keys for one screen shape, as "key=value" lines. "original" keeps the picture's own proportions (RetroArch's
+# default, and it uses the aspect ratio set in retroarch.cfg). "fill" stretches the picture to the whole screen. "integer"
+# scales in whole steps only. Keys: video_force_aspect and video_scale_integer (RetroArch configuration.c, and
+# settings/settings_def_video_output_misc.h); stretch is !video_force_aspect (gfx/video_driver.c).
+shape_pairs() { # original|fill|integer
+  case "$1" in
+    original) printf '%s\n' "video_force_aspect=true" "video_scale_integer=false" ;;
+    fill) printf '%s\n' "video_force_aspect=false" "video_scale_integer=false" ;;
+    integer) printf '%s\n' "video_force_aspect=true" "video_scale_integer=true" ;;
+  esac
 }
 
-# The text the override file should hold: the file as it is, with rewind_enable set and, when a buffer is given,
-# rewind_buffer_size set. A key that is already there is replaced in place; a missing key is added at the end.
-rewind_text() { # file enable buffer
-  local src="$1" en="$2" buf="$3"
-  [ -f "$src" ] || src=/dev/null
-  awk -v en="$en" -v buf="$buf" '
-    BEGIN { seen_en = 0; seen_buf = 0 }
-    /^rewind_enable[[:space:]]*=/ { if (!seen_en) print "rewind_enable = \"" en "\""; seen_en = 1; next }
-    /^rewind_buffer_size[[:space:]]*=/ {
-      if (buf != "") { if (!seen_buf) print "rewind_buffer_size = \"" buf "\""; seen_buf = 1; next }
-      seen_buf = 1
-    }
-    { print }
-    END {
-      if (!seen_en) print "rewind_enable = \"" en "\""
-      if (buf != "" && !seen_buf) print "rewind_buffer_size = \"" buf "\""
-    }' "$src"
-}
-
-# Turns rewind on for one core in one override file. Changes only that file, journals what it changes first, and
-# leaves the file alone when the person has changed it since the app wrote it.
-rewind_write() { # group folder core file buffer
-  local group="$1" dir="$2" core="$3" f="$4" buf="$5" rec kind copy tmp sha made
-  local -a folders=()
-  is_rewind_file "$f" || return 1
-  is_rewind_dir "$dir" || return 1
-  rec=$(rewind_record "$group" "$f")
-  if [ -n "$rec" ]; then
-    IFS=$'\t' read -r kind _ _ _ _ sha <<< "$rec"
-    if [ "$(file_sha "$f")" != "$sha" ]; then
-      CHOICE_NOTES+=("Rewind for $core: the file was changed after the app set it, so it is left as it is.")
-      return 0
-    fi
-    # Already ours: write the same text again, or do nothing when it is the same.
-    tmp="$f.rk3326-tmp"
-    rewind_text "$f" true "$buf" > "$tmp" && [ "$(file_sha "$tmp")" = "$sha" ] && { rm -f -- "$tmp"; return 0; }
-    rm -f -- "$tmp"
-    restore_matching "$group"
-  fi
-  if [ -f "$f" ] && [ ! -L "$f" ]; then
-    copy="$ORIGINALS/rewind-$(printf '%s' "$group" | tr -c 'A-Za-z0-9' '_')"
-    tmp="$f.rk3326-tmp"
-    rewind_text "$f" true "$buf" > "$tmp" || { rm -f -- "$tmp"; return 1; }
-    [ "$(file_sha "$tmp")" = "$(file_sha "$f")" ] && { rm -f -- "$tmp"; return 0; }
-    mkdir -p "$ORIGINALS" 2>/dev/null
-    cp -p -- "$f" "$copy" && flush "$copy" || { rm -f -- "$tmp" "$copy"; return 1; }
-    journal ovold "$group" "$f" "$copy" - "$(file_sha "$tmp")" || { rm -f -- "$tmp"; return 1; }
-  else
-    [ -e "$f" ] || [ -L "$f" ] && return 1
-    folders=("$dir" "$dir/$core")
-    for made in "${folders[@]}"; do
+# Adds the app's lines to one override file. Each line is journaled before it is written, so an undo can take exactly it
+# back. A key the person already set in the file is never changed: it is left as it is and reported.
+override_add() { # group folder core file tag key=value...
+  local group="$1" dir="$2" core="$3" f="$4" tag="$5" pair key val nl made tmp
+  shift 5
+  is_override_file "$f" || return 1
+  is_override_dir "$dir" || return 1
+  if [ ! -e "$f" ] && [ ! -L "$f" ]; then
+    for made in "$dir" "$dir/$core"; do
       if [ ! -e "$made" ]; then
         mkdir -- "$made" || return 1
         journal mkdir "$group" "$made" - - - || return 1
       fi
     done
     [ -d "$dir/$core" ] && [ ! -L "$dir/$core" ] || return 1
-    tmp="$f.rk3326-tmp"
-    rewind_text "$f" true "$buf" > "$tmp" || { rm -f -- "$tmp"; return 1; }
-    journal ovnew "$group" "$f" - - "$(file_sha "$tmp")" || { rm -f -- "$tmp"; return 1; }
+    journal ovnew "$group" "$f" - - - || return 1
+  elif [ ! -f "$f" ] || [ -L "$f" ]; then
+    return 1
   fi
-  flush "$tmp"
-  mv -f -- "$tmp" "$f" || { rm -f -- "$tmp"; return 1; }
+  for pair in "$@"; do
+    key=${pair%%=*}; val=${pair#*=}
+    if [ -f "$f" ] && grep -qE "^[[:space:]]*$key[[:space:]]*=" "$f"; then
+      CHOICE_NOTES+=("$tag: $key is already set in $core's override file, so it is left as it is.")
+      continue
+    fi
+    nl=-
+    if [ -s "$f" ] && [ -n "$(tail -c 1 -- "$f")" ]; then nl=nl; fi
+    journal ovkey "$group" "$f" "$key" "$val" "$nl" || return 1
+    tmp="$f.rk3326-tmp"
+    # Each step must work: a file that was only partly read must never take the place of the person's own.
+    : > "$tmp" || return 1
+    if [ -f "$f" ]; then cat -- "$f" > "$tmp" || { rm -f -- "$tmp"; return 1; }; fi
+    if [ "$nl" = nl ]; then printf '\n' >> "$tmp" || { rm -f -- "$tmp"; return 1; }; fi
+    printf '%s = "%s"\n' "$key" "$val" >> "$tmp" || { rm -f -- "$tmp"; return 1; }
+    flush "$tmp"
+    mv -f -- "$tmp" "$f" || { rm -f -- "$tmp"; return 1; }
+  done
   return 0
 }
 
-# Sets rewind per console from the card's choices, in RetroArch's per-core override files, one set per RetroArch folder
-# (32-bit and 64-bit). Rewind is never turned on in retroarch.cfg itself. When the choice is off, what this app wrote is
-# put back. Waits while RetroArch runs (apply_emulator_settings says so).
-apply_rewind_overrides() {
-  local cfg tag dir core on want buf bufnow
+# Sets the per-console settings for one core in one RetroArch folder, from what apply_core_overrides has taken back.
+apply_core_override() { # tag folder core on buffer
+  local tag="$1" dir="$2" core="$3" on="$4" buf="$5" group f entry sid choice
+  local -a pairs=() shape=()
+  group="ov:$tag:$core"; f="$dir/$core/$core.cfg"
+  if [ -n "$on" ]; then
+    pairs+=("rewind_enable=true")
+    [ -n "$buf" ] && pairs+=("rewind_buffer_size=$buf")
+  fi
+  for entry in "${SHAPE_CORES[@]}"; do
+    [ "${entry#*:}" = "$core" ] || continue
+    sid=${entry%%:*}
+    choice=${CHOICES[$sid]:-}
+    case "$choice" in original|fill|integer) ;; *) continue ;; esac
+    mapfile -t shape < <(shape_pairs "$choice")
+    pairs+=("${shape[@]}")
+  done
+  [ "${#pairs[@]}" -gt 0 ] || return 0
+  override_add "$group" "$dir" "$core" "$f" "$tag" "${pairs[@]}" ||
+    CHOICE_NOTES+=("$core could not be set in $tag. The file is left as it was.")
+}
+
+# Sets rewind and screen shape per console from the card's choices, in RetroArch's per-core override files, one set per
+# RetroArch folder (32-bit and 64-bit). Rewind is never turned on in retroarch.cfg itself, and no global key is changed.
+# Waits while RetroArch runs (apply_emulator_settings says so).
+apply_core_overrides() {
+  local cfg tag dir core on want buf bufnow any entry
   if pgrep -x retroarch >/dev/null 2>&1 || pgrep -x retroarch32 >/dev/null 2>&1; then return 0; fi
-  on=""; want=""
-  [ "${CHOICES[rewind_cores]:-}" = true ] && on=true
+  on=""; want=""; any=""
+  [ "${CHOICES[rewind_cores]:-}" = true ] && on=true && any=1
+  for entry in "${SHAPE_CORES[@]}"; do
+    case "${CHOICES[${entry%%:*}]:-}" in original|fill|integer) any=1 ;; esac
+  done
   case "${CHOICES[rewind_buffer]:-}" in 10|20|50) want=${CHOICES[rewind_buffer]} ;; esac
   for cfg in "${RETROARCH_CFGS[@]}"; do
     buf=$want # each folder decides for itself whether the buffer can be set
@@ -1127,18 +1275,17 @@ apply_rewind_overrides() {
         buf=""
       fi
     fi
-    dir=$(rewind_config_dir "$cfg")
+    dir=$(override_config_dir "$cfg")
     if [ -z "$dir" ]; then
-      [ -n "$on" ] && CHOICE_NOTES+=("Rewind for $tag: the config folder in $tag/retroarch.cfg is not one this app accepts, so nothing was written.")
+      [ -n "$any" ] && CHOICE_NOTES+=("Per-console settings for $tag: the config folder in $tag/retroarch.cfg is not one this app accepts, so nothing was written.")
       continue
     fi
-    for core in "${REWIND_CORES[@]}"; do
-      if [ -n "$on" ]; then
-        rewind_write "rewind:$tag:$core" "$dir" "$core" "$dir/$core/$core.cfg" "$buf" ||
-          CHOICE_NOTES+=("Rewind for $core could not be set in $tag. The file is left as it was.")
-      else
-        restore_matching "rewind:$tag:$core"
-      fi
+    # Everything this app wrote in this folder is taken back first, newest first, so the folders it made are removed too.
+    # Then the file always ends up with exactly what the card asks for now. A key the person set is never touched.
+    restore_matching "rewind:$tag:*" # written by the rewind-only version of this script; taken back once
+    restore_matching "ov:$tag:*"
+    for core in "${OVERRIDE_CORES[@]}"; do
+      apply_core_override "$tag" "$dir" "$core" "$on" "$buf"
     done
   done
   write_choice_notes
@@ -1160,6 +1307,368 @@ apply_record() {
     set_key retroarch "$f" log_dir ra "log_dir = \"$LOG_DIR\""
     set_key retroarch "$f" log_verbosity ra 'log_verbosity = "true"'
   done
+}
+
+# ---- Collections: the lists the app wrote, shown in the menu as custom collections ----
+# The app writes one list per collection in rk3326-studio/collections/<name>.list: "format=1", "name=<name>", an
+# optional "tag=" line, then card-relative paths (snes/Game.sfc). This writes the menu's own file, custom-<name>.cfg,
+# in the menu's collections folder, one full handheld path per line (/roms/... or /roms2/...), and adds the name to
+# CollectionSystemsCustom in es_settings.cfg. Only what this code made is ever changed: each file and each name is in
+# the journal, with the hash of the file as written. The menu's format: EmulationStation-fcamod, CollectionSystemManager.cpp.
+COLLECTIONS_CARD="$CARD/collections"
+COLLECTION_NOTES="$CARD/collections-notes.txt"
+ES_COLLECTIONS="$FS/home/ark/.emulationstation/collections"
+COLLECTION_MAX_LISTS=50
+COLLECTION_MAX_BYTES=524288
+COLLECTION_MAX_GAMES=5000
+# Names the menu uses for its own collections. A list may not take one of them, ignoring capitals.
+COLLECTION_RESERVED=(all recent favorites 2players 4players neverplayed arcade collections zcps1 zcps2 zcps3 zcave
+  zneogeo zsega zirem zmidway zcapcom ztecmo zsnk znamco ztaito zkonami zjaleco zatari znintendo zsammy zacclaim
+  zpsiko zkaneko zcoleco zatlus zbanpresto)
+COLLECTION_NOTE_LINES=()
+LIST_NAME=""
+LIST_RELS=()
+GAME_PATH=""
+
+# A name the menu accepts: short, no path parts, no commas (its list is comma-separated), no control characters, and
+# not one of the menu's own names. The app checks the same things; the card's copy is checked again here.
+collection_name_ok() {
+  local n="$1" low r
+  [ -n "$n" ] && [ "${#n}" -le 160 ] || return 1
+  case "$n" in .*|*/*|*,*|*..*|*'"'*|*'<'*|*'>'*) return 1 ;; esac
+  printf '%s' "$n" | LC_ALL=C grep -q '[[:cntrl:]]' && return 1
+  low=${n,,}
+  for r in "${COLLECTION_RESERVED[@]}"; do [ "$low" = "$r" ] && return 1; done
+  return 0
+}
+
+# The SHA-256 of a plain file, as text. Prints nothing when the file is not there or sha256sum is missing.
+collection_hash() {
+  [ -f "$1" ] && [ ! -L "$1" ] || return 1
+  sha256sum -- "$1" 2>/dev/null | awk 'NR == 1 { print $1 }'
+}
+
+# Reads a list the app wrote into LIST_NAME and LIST_RELS. Returns 1 when it is damaged, has no format line, or is too big.
+read_collection_list() { # file
+  local f="$1" line n=0 format=0
+  LIST_NAME=""
+  LIST_RELS=()
+  [ -f "$f" ] && [ ! -L "$f" ] || return 1
+  [ "$(wc -c < "$f" | tr -d ' ')" -le "$COLLECTION_MAX_BYTES" ] || return 1
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    case "$line" in
+      ''|'#'*) ;;
+      format=*) [ "$line" = format=1 ] || return 1; format=1 ;;
+      name=*) [ -z "$LIST_NAME" ] && LIST_NAME=${line#name=} ;;
+      tag=*) ;;
+      *) n=$((n + 1)); [ "$n" -le "$COLLECTION_MAX_GAMES" ] || return 1; LIST_RELS+=("$line") ;;
+    esac
+  done < "$f"
+  [ "$format" = 1 ] && [ -n "$LIST_NAME" ]
+}
+
+# Sets GAME_PATH to the device path of a card-relative game path: the home folder first, then the other games folder.
+# Returns 1 when the game is on neither, or the path is not a plain one. Only plain files in plain console folders count.
+collection_game_path() { # rel other
+  local rel="$1" other="$2" root base top
+  GAME_PATH=""
+  case "$rel" in ''|/*|*\\*|*:*|*$'\r'*) return 1 ;; esac
+  case "/$rel/" in */../*|*/./*|*//*) return 1 ;; esac
+  case "$rel" in */*) ;; *) return 1 ;; esac
+  top=${rel%%/*}
+  for root in "$HOME_NAME" "$other"; do
+    [ -n "$root" ] || continue
+    base="$FS/$root"
+    [ -d "$base/$top" ] && [ ! -L "$base/$top" ] || continue
+    if [ -f "$base/$rel" ] && [ ! -L "$base/$rel" ]; then
+      GAME_PATH="/$root/$rel"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# Adds the name to CollectionSystemsCustom ("add") or takes it out ("remove"). Only that one item of the comma list
+# changes; the other names keep their order and text. With "drop", a line that becomes empty is removed (used only
+# when this code wrote the line). The file is swapped in whole, keeping its owner and permissions.
+edit_custom_list() { # add|remove name drop|keep
+  local tmp="$ES_SETTINGS.rk3326-tmp"
+  cp -p -- "$ES_SETTINGS" "$tmp" || return 1
+  CL_MODE="$1" CL_NAME="$2" CL_DROP="$3" awk '
+    BEGIN { mode = ENVIRON["CL_MODE"]; name = ENVIRON["CL_NAME"]; drop = (ENVIRON["CL_DROP"] == "drop"); done = 0 }
+    {
+      if (done || index($0, "name=\"CollectionSystemsCustom\"") == 0) { print; next }
+      done = 1
+      s = index($0, "value=\"")
+      if (s == 0) { print; next }
+      pre = substr($0, 1, s + 6)
+      rest = substr($0, s + 7)
+      e = index(rest, "\"")
+      if (e == 0) { print; next }
+      val = substr(rest, 1, e - 1)
+      post = substr(rest, e)
+      n = split(val, items, ",")
+      if (n == 1 && items[1] == "") n = 0
+      found = 0; kept = 0; out = ""
+      for (i = 1; i <= n; i++) {
+        if (items[i] == name) { found = 1; continue }
+        out = (kept ? out "," : "") items[i]
+        kept++
+      }
+      if (mode == "add") {
+        if (found) { print; next }
+        print pre (n == 0 ? name : val "," name) post
+        next
+      }
+      if (!found) { print; next }
+      if (out == "" && drop) next
+      print pre out post
+    }
+    END {
+      if (!done && mode == "add") print "<string name=\"CollectionSystemsCustom\" value=\"" name "\" />"
+    }' "$ES_SETTINGS" > "$tmp" && flush "$tmp" && mv -f -- "$tmp" "$ES_SETTINGS" || { rm -f -- "$tmp"; return 1; }
+}
+
+# True when CollectionSystemsCustom lists the name. Exit status only; a missing or unreadable file is "no".
+custom_list_has() { # name
+  [ -f "$ES_SETTINGS" ] || return 1
+  CL_NAME="$1" awk '
+    BEGIN { found = 0; done = 0 }
+    !done && index($0, "name=\"CollectionSystemsCustom\"") > 0 {
+      done = 1
+      s = index($0, "value=\""); if (s == 0) next
+      rest = substr($0, s + 7); e = index(rest, "\""); if (e == 0) next
+      n = split(substr(rest, 1, e - 1), items, ",")
+      for (i = 1; i <= n; i++) if (items[i] == ENVIRON["CL_NAME"]) found = 1
+    }
+    END { exit (found ? 0 : 1) }' "$ES_SETTINGS"
+}
+
+# Whether the menu's settings file already has a CollectionSystemsCustom line (exit status only).
+custom_list_line_exists() {
+  [ -f "$ES_SETTINGS" ] && grep -q 'name="CollectionSystemsCustom"' "$ES_SETTINGS"
+}
+
+# Removes journal lines: kind, then the path ($3) and, when given, the second field ($4). Only the journal changes.
+journal_drop() { # kind path [second]
+  local tmp="$MANIFEST.tmp"
+  [ -r "$MANIFEST" ] || return 0
+  JK="$1" JA="$2" JB="${3:-}" awk -F'\t' '
+    BEGIN { OFS = "\t" }
+    !($1 == ENVIRON["JK"] && $2 == "collections" && $3 == ENVIRON["JA"] && (ENVIRON["JB"] == "" || $4 == ENVIRON["JB"])) { print }
+  ' "$MANIFEST" > "$tmp" && mv -f -- "$tmp" "$MANIFEST" || rm -f -- "$tmp"
+}
+
+# The journal's entry for a collection file we made: "hash<TAB>root", where root is the games folder the list came from.
+# Prints nothing when the journal has no such file.
+journal_cfile_entry() { # cfg
+  [ -r "$MANIFEST" ] || return 0
+  JA="$1" awk -F'\t' '$1 == "cfile" && $2 == "collections" && $3 == ENVIRON["JA"] { h = $4; r = $5; f = 1 } END { if (f) printf "%s\t%s\n", h, r }' "$MANIFEST"
+}
+
+# The journal's "created" or "existed" for the name, or nothing when this code never listed it.
+journal_clist_mode() { # name
+  [ -r "$MANIFEST" ] || return 0
+  JB="$1" awk -F'\t' '$1 == "clist" && $2 == "collections" && $4 == ENVIRON["JB"] { m = $5 } END { if (m != "") print m }' "$MANIFEST"
+}
+
+# Writes one collection file as text: a temporary name, a sync, then a rename over the file.
+write_collection_file() { # tmp cfg text
+  { printf '%s' "$3" > "$1" && flush "$1" && chown --reference="$ES_SETTINGS" -- "$1" 2>/dev/null; } || { rm -f -- "$1"; return 1; }
+  mv -f -- "$1" "$2" || { rm -f -- "$1"; return 1; }
+}
+
+# Takes a collection we made out of the menu, because its list is gone from the card. A file the owner has changed is
+# kept, and the journal stops tracking it. Only the name in the menu's list is taken out.
+retire_collection() { # cfg hash
+  local cfg="$1" hash="$2" name mode=keep owned=0
+  name=${cfg##*/custom-}
+  name=${name%.cfg}
+  if [ -f "$cfg" ] && [ ! -L "$cfg" ]; then
+    if [ "$(collection_hash "$cfg")" = "$hash" ]; then
+      rm -f -- "$cfg" || return 1
+      owned=1
+    else
+      COLLECTION_NOTE_LINES+=("$name: the file was changed on the handheld, so it is kept as it is.")
+    fi
+  elif [ -e "$cfg" ] || [ -L "$cfg" ]; then
+    COLLECTION_NOTE_LINES+=("$name: the file is not a plain file, so it is kept as it is.")
+  else
+    owned=1
+  fi
+  # The name leaves the menu's list only when the file was ours (or is already gone). Otherwise the owner's file stays enabled.
+  if [ "$owned" = 1 ] && custom_list_has "$name"; then
+    [ "$(journal_clist_mode "$name")" = created ] && mode=drop
+    edit_custom_list remove "$name" "$mode" || return 1
+  fi
+  journal_drop clist "$ES_SETTINGS" "$name"
+  journal_drop cfile "$cfg"
+  return 0
+}
+
+# A games folder other than the home one can be missing at a start (its card is out). Its lists are then not read,
+# and nothing that came from it is taken away. The home folder is always there while this runs.
+collection_root_ready() { # root
+  [ "$1" = "$HOME_NAME" ] && return 0
+  games_card_ok "$FS/$1"
+}
+
+# Makes the collections the app asked for, and takes away the ones it no longer asks for. Runs at every start, changes
+# only what is different, and writes its notes to a file only when they change. Nothing here waits.
+# Lists are read from the home games folder first, then from the other one. A name on both: the home one is used.
+apply_collections() {
+  local root dir f base name lower rel text left count=0 cfg tmp hash_old hash_new entry root_old line a b c
+  local other="" n
+  local -A want=() text_of=() left_of=() seen=() seen_root=() there=() source_of=() kept_old=()
+  local -a old=() wanted_names=()
+  COLLECTION_NOTE_LINES=()
+  command -v sha256sum >/dev/null 2>&1 || return 0
+  other=$(other_games_root) || other=""
+
+  # 1. What the app asked for, on each games folder. Reading only; nothing is changed yet.
+  for root in "$HOME_NAME" "$other"; do
+    [ -n "$root" ] || continue
+    [ -d "$FS/$root/rk3326-studio" ] && [ ! -L "$FS/$root/rk3326-studio" ] || continue
+    dir="$FS/$root/rk3326-studio/collections"
+    [ -d "$dir" ] && [ ! -L "$dir" ] || continue
+    for f in "$dir"/*.list; do
+      [ -f "$f" ] && [ ! -L "$f" ] || continue
+      count=$((count + 1))
+      if [ "$count" -gt "$COLLECTION_MAX_LISTS" ]; then
+        COLLECTION_NOTE_LINES+=("More than $COLLECTION_MAX_LISTS lists: the rest were skipped.")
+        break 2
+      fi
+      base=$(basename -- "$f" .list)
+      there[$base]=1
+      if ! read_collection_list "$f"; then
+        COLLECTION_NOTE_LINES+=("A list file could not be read (damaged or too big), so it was skipped.")
+        continue
+      fi
+      name=$LIST_NAME
+      if [ "$name" != "$base" ] || ! collection_name_ok "$name"; then
+        COLLECTION_NOTE_LINES+=("A list whose name the handheld does not accept was skipped.")
+        continue
+      fi
+      lower=${name,,}
+      if [ -n "${seen[$lower]:-}" ]; then
+        if [ "${seen_root[$lower]}" = "$root" ]; then
+          COLLECTION_NOTE_LINES+=("$name: another list has the same name ignoring capitals, so this one was skipped.")
+        else
+          COLLECTION_NOTE_LINES+=("$name: the same list is on both games folders. The copy on the second one is not used.")
+        fi
+        continue
+      fi
+      seen[$lower]=1
+      seen_root[$lower]=$root
+      text=""; left=0
+      for rel in "${LIST_RELS[@]}"; do
+        if collection_game_path "$rel" "$other"; then text+="$GAME_PATH"$'\n'; else left=$((left + 1)); fi
+      done
+      want[$name]=1
+      text_of[$name]=$text
+      left_of[$name]=$left
+      source_of[$name]=$root
+    done
+  done
+
+  # The menu's settings and the journal decide what may be touched.
+  mapfile -t old < <(awk -F'\t' '$1 == "cfile" && $2 == "collections" { print $3 "\t" $4 "\t" $5 }' "$MANIFEST" 2>/dev/null)
+  if [ "${#want[@]}" -eq 0 ] && [ "${#old[@]}" -eq 0 ]; then
+    write_collection_notes
+    return 0
+  fi
+  if ! es_file_ok "$ES_SETTINGS"; then
+    COLLECTION_NOTE_LINES+=("The menu's settings file can't be read, so no collection was changed.")
+    write_collection_notes
+    return 0
+  fi
+
+  # 2. Takes away a collection only when its list is gone from the games folder it came from, and that folder is there.
+  for line in "${old[@]}"; do
+    IFS=$'\t' read -r a b c <<< "$line"
+    name=${a##*/custom-}
+    name=${name%.cfg}
+    [ -n "${want[$name]:-}" ] && continue
+    [ -n "${there[$name]:-}" ] && continue
+    collection_root_ready "${c:-$HOME_NAME}" || continue
+    retire_collection "$a" "$b" || COLLECTION_NOTE_LINES+=("$name: could not be taken off the handheld; it will be tried again at the next start.")
+  done
+
+  # 3. Writes or updates the collections the app asked for, in name order. The journal is written before the file, so
+  # a file that is written is always on the record; if the write fails, the record goes back to what it was.
+  wanted_names=()
+  if [ "${#want[@]}" -gt 0 ]; then mapfile -t wanted_names < <(printf '%s\n' "${!want[@]}" | LC_ALL=C sort); fi
+  if [ "${#wanted_names[@]}" -gt 0 ] && [ ! -d "$ES_COLLECTIONS" ]; then
+    journal mkdir collections "$ES_COLLECTIONS" || return 0
+    mkdir -p -- "$ES_COLLECTIONS" || return 0
+  fi
+  for name in "${wanted_names[@]}"; do
+    cfg="$ES_COLLECTIONS/custom-$name.cfg"
+    tmp="$ES_COLLECTIONS/.custom-$name.rk3326-tmp"
+    entry=$(journal_cfile_entry "$cfg")
+    hash_old=${entry%%$'\t'*}
+    root_old=${entry#*$'\t'}
+    [ -n "$entry" ] || root_old=""
+    hash_new=$(printf '%s' "${text_of[$name]}" | sha256sum | awk 'NR == 1 { print $1 }')
+    if [ -n "$hash_old" ]; then
+      if [ -f "$cfg" ] && [ ! -L "$cfg" ] && [ "$(collection_hash "$cfg")" != "$hash_old" ]; then
+        COLLECTION_NOTE_LINES+=("$name: the file was changed on the handheld, so it is kept as it is.")
+        continue
+      fi
+    elif [ -e "$cfg" ] || [ -L "$cfg" ]; then
+      COLLECTION_NOTE_LINES+=("$name: a collection with this name already exists and was not made here, so this list was skipped.")
+      continue
+    fi
+    if [ -z "${text_of[$name]}" ] && [ -n "$hash_old" ] && [ -f "$cfg" ]; then
+      kept_old[$name]=1
+      continue
+    fi
+    if [ "$hash_new" != "$hash_old" ] || [ ! -f "$cfg" ]; then
+      [ -n "$hash_old" ] && journal_drop cfile "$cfg"
+      journal cfile collections "$cfg" "$hash_new" "${source_of[$name]}"
+      if ! write_collection_file "$tmp" "$cfg" "${text_of[$name]}"; then
+        journal_drop cfile "$cfg"
+        [ -n "$hash_old" ] && journal cfile collections "$cfg" "$hash_old" "$root_old"
+        COLLECTION_NOTE_LINES+=("$name: could not be written, so it was not changed.")
+        continue
+      fi
+    elif [ "$root_old" != "${source_of[$name]}" ]; then
+      journal_drop cfile "$cfg"
+      journal cfile collections "$cfg" "$hash_old" "${source_of[$name]}"
+    fi
+    if [ -z "$hash_old" ] && ! custom_list_has "$name"; then
+      if custom_list_line_exists; then c=existed; else c=created; fi
+      journal clist collections "$ES_SETTINGS" "$name" "$c"
+      edit_custom_list add "$name" keep || COLLECTION_NOTE_LINES+=("$name: could not be turned on in the menu's settings.")
+    fi
+  done
+
+  # 4. Notes, in name order. Left-out games are counted, never named.
+  for name in "${wanted_names[@]}"; do
+    left=${left_of[$name]}
+    [ "$left" -gt 0 ] && COLLECTION_NOTE_LINES+=("$name: $left game(s) are not on the card, so they are left out.")
+    if [ -n "${kept_old[$name]:-}" ]; then
+      COLLECTION_NOTE_LINES+=("$name: none of its games are on the card now, so the menu file is kept as it was.")
+    elif [ -z "${text_of[$name]}" ]; then
+      COLLECTION_NOTE_LINES+=("$name: none of its games are on the card, so the menu shows nothing for it.")
+    fi
+  done
+  write_collection_notes
+  return 0
+}
+
+# Writes the notes for the card, only when they differ from the file already there.
+write_collection_notes() {
+  local tmp="$CARD/.collections-notes.tmp" n
+  if [ "${#COLLECTION_NOTE_LINES[@]}" -eq 0 ]; then
+    [ -f "$COLLECTION_NOTES" ] && [ ! -L "$COLLECTION_NOTES" ] && rm -f -- "$COLLECTION_NOTES"
+    return 0
+  fi
+  mkdir -p -- "$CARD" 2>/dev/null || return 0
+  { for n in "${COLLECTION_NOTE_LINES[@]}"; do printf '%s\n' "$n"; done; } > "$tmp" || { rm -f -- "$tmp"; return 0; }
+  if [ -f "$COLLECTION_NOTES" ] && cmp -s -- "$tmp" "$COLLECTION_NOTES"; then rm -f -- "$tmp"; return 0; fi
+  mv -f -- "$tmp" "$COLLECTION_NOTES" || rm -f -- "$tmp"
 }
 
 # ---- Status for the app ----
@@ -1382,8 +1891,9 @@ before_stage() {
   switch_dark_os_volume
   apply_emulator_settings
   apply_console_menu
-  apply_rewind_overrides
+  apply_core_overrides
   apply_timezone
+  apply_clock
   local theme="" use_pictures=0
   theme=$(theme_in_use)
 
@@ -1407,6 +1917,7 @@ before_stage() {
     restore_matching retroarch
   fi
 
+  apply_collections
   write_status "$theme"
   [ "$clear_pending" = 1 ] && run_clear
   return 0
@@ -1423,7 +1934,7 @@ after_stage() {
 case "${1:-}" in
   before) before_stage ;;
   after) after_stage ;;
-  undo) restore_matching '*' ;;
+  undo) restore_matching '*'; clock_remove_line; clock_forget ;;
   clear-last-played) clear_last_played ;;
   *) say "usage: rk3326-studio-boot before|after|undo|clear-last-played" ;;
 esac

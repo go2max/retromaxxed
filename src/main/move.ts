@@ -10,7 +10,7 @@ import { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker, shell, type Open
 import { appendFile, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, isAbsolute, join, relative } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative } from 'node:path'
 import { createBackup } from '../core/backup'
 import { bringOver, cardIdentity, isReadyForGames, planBring, planSave, saveToComputer, type BringSource, type CopyProgress, type GamesBring, type ReadyState } from '../core/bring-over'
 import { gamesCardRef, gamesCardVerdict, gamesPartitionOf } from '../core/games-card'
@@ -20,10 +20,12 @@ import { ejectDrive } from '../core/eject'
 import { assertNoFlash, cancelFlash, defaultFlashDeps, FLASHING_ENABLED, planFlash, startFlash, type FlashDeps, type FlashPlan, type FlashRequest } from '../core/flash'
 import { jobPaths } from '../core/flash/job'
 import type { CommandRunner } from '../core/flash/platform'
-import { checkImage, compareHash, hashFile, ToolUnavailableError, type CheckProgress, type HashComparison } from '../core/os-image'
+import { checkImage, compareTyped, hashFile, refuseTyped, rolesToHash, ToolUnavailableError, type CheckProgress, type ComputedFile, type HashOutcome } from '../core/os-image'
+import { hashGate, sameFile } from '../core/hash-gate'
 import { needFor, type CheckResult } from '../core/computer-check'
 import { checkThisComputer, lookPower, lookUsedGames } from './computer-check'
 import { findBootPartition, scanBoot, scanCard } from '../core/scan'
+import { identifyChip } from '../core/identify'
 import { suggestSystems, SYSTEMS } from '../core/systems'
 import { applyModel, describeDifferences, listModels, pickModel, planModel, type ModelOutcome } from '../core/models'
 import { makeDtb, SAMPLE_PANEL_INIT } from '../core/sample'
@@ -35,8 +37,11 @@ import {
   findNewCard,
   findOldCard,
   forgetNewCard,
+  HandheldChipView,
   isOldCard,
+  localDateText,
   newMoveState,
+  UNKNOWN_HANDHELD,
   readMoveState,
   verdictFor,
   viewOf,
@@ -75,6 +80,8 @@ const PROGRESS = 'move:progress'
 let stateLock: Promise<unknown> = Promise.resolve()
 /** The one job that can be paused or cancelled: a copy, a check, or a write's pre-launch. */
 let currentAbort: AbortController | null = null
+/** The comparison of a typed hash with the file, if one is running. Stopped by the same Cancel button as the check. */
+let hashAbort: AbortController | null = null
 
 function serial<T>(run: () => Promise<T>): Promise<T> {
   const next = stateLock.then(run)
@@ -345,6 +352,56 @@ async function oldCardNow(host: MoveHost, state: MoveState): Promise<Drive | nul
   return found ? set.one(found.id) : null
 }
 
+/**
+ * Reads the chip of the old card's start-up part, without writing anything. `remember` is false when the read itself
+ * failed, so a failed read never replaces an earlier answer.
+ */
+async function readChipNow(old: Drive): Promise<{ view: HandheldChipView; remember: boolean }> {
+  try {
+    const boot = await findBootPartition(old)
+    if (!boot?.mountPath) {
+      return {
+        view: { chip: 'unknown', found: null, evidence: ["The handheld's card has no start-up part that can be read, so its chip can't be checked."], readOn: null },
+        remember: false
+      }
+    }
+    const { dtbs } = await scanBoot(boot.mountPath)
+    return { view: { ...identifyChip(dtbs), readOn: null }, remember: true }
+  } catch {
+    return {
+      view: { chip: 'unknown', found: null, evidence: ["The handheld's card could not be read, so its chip can't be checked."], readOn: null },
+      remember: false
+    }
+  }
+}
+
+/** Saves the answer in the flow's state, unless it is already saved for today. Tied to the old card the flow holds. */
+async function rememberChip(practice: boolean, view: HandheldChipView): Promise<void> {
+  const readOn = localDateText(new Date())
+  const current = (await loadState(practice))?.handheldChip
+  if (current && current.chip === view.chip && current.found === view.found && current.readOn === readOn && current.evidence.join('\n') === view.evidence.join('\n')) return
+  await updateState(practice, (s) => {
+    s.handheldChip = { chip: view.chip, found: view.found, evidence: view.evidence, readOn }
+  })
+}
+
+/**
+ * The chip the handheld's own card (the old card) is for. This is the chip that matters for a new system; the blank new
+ * card says nothing about the handheld. When the old card is here it is read now and remembered. When it is out, the
+ * remembered answer is used and its date is given. Unknown only when it was never read.
+ */
+async function handheldChipNow(host: MoveHost, state: MoveState): Promise<HandheldChipView> {
+  const old = await oldCardNow(host, state)
+  if (old) {
+    const { view, remember } = await readChipNow(old)
+    if (remember) await rememberChip(state.practice, view)
+    return view
+  }
+  const memory = state.handheldChip
+  if (!memory) return UNKNOWN_HANDHELD
+  return { chip: memory.chip, found: memory.found, evidence: memory.evidence, readOn: memory.readOn }
+}
+
 /** The new card, looked up now: the one the flow last wrote, never the old card. See findNewCard. */
 async function newCardNow(host: MoveHost, state: MoveState): Promise<Drive | null> {
   if (!state.written) return null
@@ -493,7 +550,7 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
   const viewFor = async (state: MoveState | null, practice: boolean): Promise<MoveView | null> => {
     if (!state) return null
     const old = await oldCardNow(host, state)
-    return viewOf(state, await cardWritingAllowed(), FLASHING_ENABLED, old !== null)
+    return viewOf(state, await cardWritingAllowed(), FLASHING_ENABLED, old !== null, await handheldChipNow(host, state))
   }
 
   /** Runs one card job in the busy slot. The job's own pause handle is set inside. */
@@ -622,6 +679,13 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
   })
 
   // Pausing stops the current copy, check or write's pre-launch. Carrying on runs it again: what is already there is kept.
+  // The Cancel button on the check and compare steps. Stops the running check or comparison; nothing is kept.
+  ipcMain.handle('move:cancel-job', (): boolean => {
+    const running = [currentAbort, hashAbort].filter((c): c is AbortController => c !== null)
+    for (const c of running) c.abort()
+    return running.length > 0
+  })
+
   ipcMain.handle('move:job-pause', (): boolean => {
     if (!currentAbort) return false
     currentAbort.abort()
@@ -647,10 +711,12 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
   ipcMain.handle('move:systems', async (_e, driveId: unknown) => {
     const state = await loadState(isPractice(driveId))
     if (!state) return null
+    // The speaker warning is added only when the card's signs point to a V20 clone (issue #5).
+    const v20 = state.oldCard.report.board?.v20Clone === true
     return {
       board: state.oldCard.board,
       systems: suggestSystems(state.oldCard.report, state.oldCard.board).map((s) => ({
-        system: s.system,
+        system: v20 ? { ...s.system, warnings: [...s.system.warnings, ...s.system.cloneWarnings] } : s.system,
         reason: s.reason,
         confirmed: s.confirmed,
         boards: s.boards
@@ -706,6 +772,7 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     if (previous && previous.path !== previous.original && isChildOf(previous.path, workFolder())) {
       await rm(dirname(previous.path), { recursive: true, force: true }).catch(() => undefined)
     }
+    const mtimeMs = await stat(result.path).then((st) => st.mtimeMs, () => undefined)
     const record: ImageRecord = {
       path: result.path,
       original: path,
@@ -714,11 +781,15 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
       sha256: result.sha256,
       sha1: result.sha1,
       partitions: result.partitions as PartitionInImage[],
-      practice
+      practice,
+      mtimeMs
     }
     const saved = await updateState(practice, (s) => {
       s.image = record
       s.practiceOk = null
+      // Results for the previous file don't carry over to this one.
+      s.hashCheck = null
+      s.uncheckedOk = null
       forgetNewCard(s)
     })
     return { status: 'checked' as const, view: await viewFor(saved, practice) }
@@ -747,17 +818,58 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     return checkChosen(event, await practiceImagePath(), true)
   })
 
-  ipcMain.handle('move:hash-check', async (_e, driveId: unknown, typed: unknown): Promise<HashComparison | null> => {
-    const state = await loadState(isPractice(driveId))
+  // Compares a typed or pasted hash with the file it belongs to. Each file is read once, with progress, and can be stopped.
+  // The busy flag is not held while reading: a comparison can take minutes.
+  ipcMain.handle('move:hash-check', async (event, driveId: unknown, typed: unknown): Promise<HashOutcome | null> => {
+    const practice = isPractice(driveId)
+    const state = await loadState(practice)
     const system = state ? chosenSystem(state) : null
     if (!state?.image || !system || typeof typed !== 'string') return null
     const image = state.image
-    if (system.publishedHash?.of === 'download') {
-      const hashes = await hashFile(image.original).catch(() => null)
-      if (!hashes || hashes === 'cancelled') return { status: 'nothing-to-compare', algorithm: null, note: "The downloaded file couldn't be read, so there is nothing to compare." }
-      return compareHash(hashes, system, typed)
+    const published = system.publishedHash?.kind ?? null
+    const of = system.publishedHash?.of ?? null
+    const early = refuseTyped(typed, published)
+    if (early) return early
+    const roles = rolesToHash(of, image.original === image.path)
+    const controller = new AbortController()
+    hashAbort = controller
+    const files: ComputedFile[] = []
+    try {
+      for (const role of roles) {
+        const path = role === 'image' ? image.path : image.original
+        const hashes = await hashFile(path, controller.signal, (done, total) =>
+          sendTo(event.sender, { kind: 'image', stage: 'hashing', done, total })
+        )
+        if (hashes === 'cancelled') {
+          return { status: 'nothing-to-compare', algorithm: null, matched: null, note: 'The check was stopped. Nothing was kept.', warning: null, computed: [] }
+        }
+        files.push({ role, name: basename(path), hashes })
+      }
+    } catch {
+      return { status: 'nothing-to-compare', algorithm: null, matched: null, note: "The file couldn't be read, so there is nothing to compare. Choose the file again.", warning: null, computed: [] }
+    } finally {
+      hashAbort = null
     }
-    return compareHash({ ok: true, path: image.path, size: image.size, sha256: image.sha256, sha1: image.sha1, partitions: image.partitions }, system, typed)
+    const outcome = compareTyped(typed, published, of, files)
+    if (outcome.status !== 'nothing-to-compare') {
+      const status = outcome.status === 'matches' ? 'matches' : outcome.status === 'does-not-match' ? 'does-not-match' : null
+      if (status) {
+        await updateState(practice, (s) => {
+          if (s.image?.sha256 === image.sha256) s.hashCheck = { imageSha256: image.sha256, status, outcome }
+        })
+      }
+    }
+    return outcome
+  })
+
+  // The person ticks that they go on without a check. Unticking takes it back.
+  ipcMain.handle('move:acknowledge-unchecked', async (_e, driveId: unknown, on: unknown): Promise<MoveView | null> => {
+    if (typeof on !== 'boolean') return null
+    const practice = isPractice(driveId)
+    const saved = await updateState(practice, (s) => {
+      if (s.image) s.uncheckedOk = on ? s.image.sha256 : null
+    })
+    return saved ? ((await viewFor(saved, practice)) as MoveView) : null
   })
 
   /* Step 4: write the new card */
@@ -822,7 +934,8 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
   })
 
   // Writes. Every check is made again here: the setting, the typed word, the practice run, and the card itself.
-  ipcMain.handle('move:write', async (event, driveId: unknown, cardId: unknown, typed: unknown, anyway: unknown) => {
+  // anyway: the battery question's "write anyway". acceptUnknown: the window's tick for "the chip is not known". Both are checked here.
+  ipcMain.handle('move:write', async (event, driveId: unknown, cardId: unknown, typed: unknown, anyway: unknown, acceptUnknown: unknown) => {
     const practice = isPractice(driveId)
     const state = await loadState(practice)
     if (!state?.image || typeof cardId !== 'string') return { status: 'blocked' as const, why: 'no-card' as const }
@@ -834,10 +947,25 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     const set = await cardSet(host, practice)
     const drive = await set.one(cardId)
     if (!system || !drive || isOldCard(state, drive)) return { status: 'blocked' as const, why: 'no-card' as const }
+    // The handheld's chip comes from the old card, never from the new one.
+    const handheld = await handheldChipNow(host, state)
+    if (handheld.chip === 'other') return { status: 'blocked' as const, why: 'other-chip' as const, found: handheld.found }
+    if (handheld.chip === 'unknown' && acceptUnknown !== true) return { status: 'blocked' as const, why: 'unknown-chip' as const }
     const pass = state.practiceOk
     if (!pass || pass.cardId !== cardId || pass.imageSha256 !== state.image.sha256 || pass.cardSize !== drive.size) {
       return { status: 'blocked' as const, why: 'no-practice' as const }
     }
+    // The hash result and the file's own identity. The file is read before the busy flag is taken.
+    const gate = hashGate(state.image.sha256, state.hashCheck, state.uncheckedOk)
+    if (!gate.ok) return { status: 'blocked' as const, why: gate.why }
+    const now = await stat(state.image.path).catch(() => null)
+    const again = now ? await hashFile(state.image.path).catch(() => null) : null
+    const unchanged =
+      now !== null &&
+      again !== null &&
+      again !== 'cancelled' &&
+      sameFile({ size: state.image.size, mtimeMs: state.image.mtimeMs ?? Number.NaN, sha256: state.image.sha256 }, { size: now.size, mtimeMs: now.mtimeMs }, again.sha256)
+    if (!unchanged) return { status: 'blocked' as const, why: 'image-changed' as const }
     if (!host.claimBusy()) return { status: 'blocked' as const, why: 'busy' as const }
     const blocker = powerSaveBlocker.start('prevent-app-suspension')
     try {
