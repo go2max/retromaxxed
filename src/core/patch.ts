@@ -127,7 +127,7 @@ export function describePatch(bytes: Buffer, maxBytes = MAX_OUTPUT_BYTES): Patch
       sourceSize: null,
       targetSize: null,
       checkNote:
-        'IPS patches have no checksum, so it cannot be checked that this is the right version of the game. Make sure the patch was made for this version.'
+        "This kind of patch can't be checked. IPS patches have no checksum, so nothing can confirm this is the right version of the game. Make sure the patch was made for this version."
     }
   }
   if (bytes.length < 19) throw damaged()

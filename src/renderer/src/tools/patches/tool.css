@@ -2,3 +2,8 @@
 .patch-facts li { justify-content: flex-start; }
 .patch-facts li > span:first-child { width: 6.5rem; flex: none; }
 .patch-note { margin-top: 0.75rem; }
+.patch-game { align-items: center; flex-wrap: wrap; }
+.patch-game .row-name { flex: 1 1 12rem; min-width: 0; }
+.patch-name { margin: 1rem 0 0.5rem; }
+.patch-name label { display: block; font-weight: 500; margin-bottom: 0.25rem; }
+.patch-name input { max-width: 24rem; }

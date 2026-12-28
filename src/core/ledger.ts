@@ -32,6 +32,7 @@ export type LedgerAction =
   | 'speed-test'
   | 'replace-sound'
   | 'saves'
+  | 'patch'
 
 export interface LedgerItem {
   name: string
@@ -96,7 +97,8 @@ const ACTION_LABELS: Record<LedgerAction, string> = {
   unpack: 'Unpack',
   add: 'Add',
   'speed-test': 'Speed test',
-  'replace-sound': 'Menu sound'
+  'replace-sound': 'Menu sound',
+  patch: 'Patch'
 }
 const RESULT_WORDS: Record<LedgerEntry['result'], string> = { done: 'Done', partly: 'Partly done', failed: 'Failed' }
 
