@@ -252,6 +252,21 @@ describe('reading the text of a log', () => {
     }
   })
 
+  it('opens a 20 MB log with its newest part and its error count, and leaves the file as it was', async () => {
+    const path = join(root, 'twenty.log')
+    const line = 'ERROR: could not load core file for this game, see the log above for details\n'
+    const body = line.repeat(Math.ceil((20 * 1024 * 1024) / line.length))
+    await writeFile(path, body)
+    const before = await stat(path)
+    const log = await readLogFile(path)
+    expect(log).not.toBeNull()
+    expect(log!.cut).toBe(true)
+    expect(log!.errors).toBeGreaterThan(0)
+    const after = await stat(path)
+    expect(after.size).toBe(before.size)
+    expect(after.mtimeMs).toBe(before.mtimeMs)
+  })
+
   it('returns null for a folder and for a missing file', async () => {
     expect(await readLogFile(card)).toBeNull()
     expect(await readLogFile(join(root, 'nope.log'))).toBeNull()

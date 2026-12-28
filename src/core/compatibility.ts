@@ -62,6 +62,8 @@ export function resultsFor(index: GuideIndex, game: Pick<Game, 'consoleFolder' |
 }
 
 export interface ViewResult {
+  /** "exact" when the guide's name is the game's name as written; "similar" when only the cleaned names agree. */
+  match: 'exact' | 'similar'
   rating: Rating
   ratingLabel: string
   emulator: string
@@ -80,8 +82,8 @@ export interface ViewResult {
 
 export interface ViewGame {
   title: string
-  /** "none" when no result matches. Results from name matching are marked "name". */
-  matched: 'none' | 'name'
+  /** "none" when no result matches. "exact" when a result's name is the game's name; otherwise "similar". */
+  matched: 'none' | 'exact' | 'similar'
   results: ViewResult[]
 }
 
@@ -101,6 +103,17 @@ export interface GuideView {
   consoles: ViewConsole[]
 }
 
+/** Lower case, single spaces: the only change that makes a name exact. Region tags and file endings still count as different. */
+function plainName(name: string): string {
+  return name.trim().replace(/\s+/g, ' ').toLowerCase()
+}
+
+/** True when the guide's name is the game's title or its file name without the ending. Anything else is a similar name. */
+function isExactMatch(entry: GuideEntry, game: Pick<Game, 'title' | 'fileName'>): boolean {
+  const guideName = plainName(entry.game)
+  return guideName === plainName(game.title) || guideName === plainName(game.fileName.replace(/\.[^.]+$/, ''))
+}
+
 /** Builds what the screen shows. Pure: reads the card's game list and the index, and changes neither. */
 export function buildGuideView(games: Game[], index: GuideIndex, cardFamily: SystemFamily): GuideView {
   const byConsole = new Map<string, ViewConsole>()
@@ -111,10 +124,11 @@ export function buildGuideView(games: Game[], index: GuideIndex, cardFamily: Sys
     const group =
       byConsole.get(game.consoleFolder) ?? { folder: game.consoleFolder, name: game.consoleName, games: [] }
     byConsole.set(game.consoleFolder, group)
+    const viewResults = results.map((entry) => ({ ...toViewResult(entry, cardFamily), match: isExactMatch(entry, game) ? ('exact' as const) : ('similar' as const) }))
     group.games.push({
       title: game.title,
-      matched: results.length > 0 ? 'name' : 'none',
-      results: results.map((entry) => toViewResult(entry, cardFamily))
+      matched: viewResults.length === 0 ? 'none' : viewResults.some((r) => r.match === 'exact') ? 'exact' : 'similar',
+      results: viewResults
     })
   }
   const consoles = [...byConsole.values()]
@@ -123,7 +137,7 @@ export function buildGuideView(games: Game[], index: GuideIndex, cardFamily: Sys
   return { gameCount: games.length, withResults, entryCount: index.entries.length, consoles }
 }
 
-function toViewResult(entry: GuideEntry, cardFamily: SystemFamily): ViewResult {
+function toViewResult(entry: GuideEntry, cardFamily: SystemFamily): Omit<ViewResult, 'match'> {
   const family = systemFamilyOf(entry.system)
   return {
     rating: entry.rating,
