@@ -150,7 +150,7 @@ export async function runHelper(argv: string[], overrides: Partial<HelperDeps> =
         expected = { ...target, partitions: [] }
       }
       const r2 = await resolveForCheck(afterList, image, options)
-      const again = checkFlash(expected, r2.drives, r2.image, source, r2.options)
+      const again = checkFlash(expected, r2.drives, r2.image, source, { ...r2.options, clearedByUs: platform === 'win32' })
       if (!again.ok) {
         if (prep.touched) return { ok: false, outcome: { status: 'failed', reason: 'other', cardTouched: true } }
         return { ok: false, outcome: { status: 'refused', reason: again.reason } }

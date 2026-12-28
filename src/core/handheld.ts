@@ -1,12 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { lstat, mkdir, open, readdir, readFile, rename, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
-import helperSource from '../../handheld/helper.sh?raw'
+import appSource from '../../handheld/app.sh?raw'
 import bootSource from '../../handheld/payload/boot.sh?raw'
 import gameEndSource from '../../handheld/payload/game-end.sh?raw'
 import gameStartSource from '../../handheld/payload/game-start.sh?raw'
-import cleanupSource from '../../handheld/tools/clean-up-last-played.sh?raw'
-import leaderboardSource from '../../handheld/tools/leaderboard.sh?raw'
 import type {
   BackgroundPicture,
   HandheldOutcome,
@@ -27,7 +25,7 @@ import type { Drive } from './types'
 
 /** The version of the helper and of the scripts it installs. The scripts carry the same number on their "Version" line. */
 export const HELPER_VERSION = '0.1.0'
-export const HELPER_FILE = 'RK3326 Studio Helper.sh'
+export const HELPER_FILE = 'RK3326 Studio.sh'
 const MARKER = 'RK3326 Studio'
 const TOOLS = 'tools'
 const FOLDER = 'rk3326-studio'
@@ -62,31 +60,58 @@ class Unsafe extends Error {}
  * The helper for the Tools menu: its template with the three scripts it installs written in, as heredocs.
  * Built from the files in handheld/ at build time, so the copy on the card is exactly the one that is tested.
  */
-/** The placeholder in the scripts in handheld/ that is replaced by HELPER_VERSION when the helper is built. */
+/** The placeholder in the scripts in handheld/ that is replaced by HELPER_VERSION when the app is built. */
 export const VERSION_MARK = '@@HELPER_VERSION@@'
+
+/** Each screen of the app: one file in handheld/screens, joined in the order of its name. */
+const screenSources: Record<string, string> = import.meta.glob('../../handheld/screens/*.sh', {
+  query: '?raw',
+  import: 'default',
+  eager: true
+}) as Record<string, string>
 
 function withVersion(text: string): string {
   return text.split(VERSION_MARK).join(HELPER_VERSION)
 }
 
-export function buildHelper(): string {
+/** The screens, in file-name order, as one block of the app. */
+export function screensBlock(): string {
+  return Object.keys(screenSources)
+    .sort()
+    .map((key) => lf(screenSources[key]!).replace(/\n+$/, ''))
+    .join('\n\n')
+}
+
+/**
+ * The handheld app: its script with the screens and the three scripts it installs written in, as heredocs.
+ * Built from the files in handheld/ at build time, so the copy on the card is exactly the one that is tested.
+ * Each screen file adds one entry line; see docs/handheld-helper.md "Adding a screen".
+ */
+export function buildApp(): string {
+  const screensMarker = '#@@SCREENS@@'
   const marker = '#@@PAYLOADS@@'
-  const template = withVersion(lf(helperSource))
-  if (template.split(marker).length !== 2) throw new Error('The helper template has no single payload marker.')
+  const template = withVersion(lf(appSource))
+  if (template.split(screensMarker).length !== 2) throw new Error('The app has no single screens marker.')
+  if (template.split(marker).length !== 2) throw new Error('The app has no single payload marker.')
   const blocks = [
     ['PAYLOAD_BOOT', bootSource],
     ['PAYLOAD_GAME_START', gameStartSource],
-    ['PAYLOAD_GAME_END', gameEndSource],
-    ['PAYLOAD_TOOL_LEADERBOARD', leaderboardSource],
-    ['PAYLOAD_TOOL_CLEANUP', cleanupSource]
+    ['PAYLOAD_GAME_END', gameEndSource]
   ].map(([name, body]) => {
     const text = withVersion(lf(body!)).replace(/\n+$/, '')
     const end = `RK3326_STUDIO_EOF_${name}`
     if (text.split('\n').includes(end)) throw new Error(`${name} contains its own end marker.`)
     return `${name}=$(cat <<'${end}'\n${text}\n${end}\n)`
   })
-  // A function, not a string: the scripts contain "$'" sequences that a string replacement would expand.
-  return template.replace(marker, () => blocks.join('\n'))
+  // Functions, not strings: the scripts contain "$'" sequences that a string replacement would expand.
+  return template
+    .replace(screensMarker, () => withVersion(screensBlock()))
+    .replace(marker, () => blocks.join('\n'))
+}
+
+/** The same as buildApp: kept under its earlier name for the code that already calls it. */
+export function buildHelper(): string {
+  return buildApp()
 }
 
 function lf(text: string): string {
@@ -164,7 +189,7 @@ async function cardFor(drive: Drive): Promise<Card> {
   if (!safety.ok) return { ok: false, reason: safety.reason }
   const partitions = gamesPartitions(await withGamesPartition(drive))
   if (partitions.length === 0) return { ok: false, reason: 'No games partition (EASYROMS) was found on this card.' }
-  if (partitions.length > 1) return { ok: false, reason: 'This card has more than one games partition, so the helper cannot choose one.' }
+  if (partitions.length > 1) return { ok: false, reason: 'This card has more than one games partition, so the handheld app cannot choose one.' }
   const root = partitions[0]!.mountPath
   if (!root) return { ok: false, reason: 'The games partition is not mounted.' }
   return { ok: true, root }
@@ -273,7 +298,7 @@ export async function readHandheld(drive: Drive): Promise<HandheldStatus> {
       removeRequested = parsed.removeRequested
       version = settingsFile.version
     } else if (settingsFile.kind === 'big') {
-      notes.push('The settings file is too big to be ours, so the helper does nothing with it. Saving settings will replace it.')
+      notes.push('The settings file is too big to be ours, so the handheld app does nothing with it. Saving settings will replace it.')
     }
 
     const tool = await readFileSafely(join(card.root, TOOLS, HELPER_FILE), MAX_HELPER_BYTES)
@@ -293,10 +318,10 @@ export async function readHandheld(drive: Drive): Promise<HandheldStatus> {
     const themes: ThemeBackgrounds[] = scans.map((scan) => ({ theme: scan.theme, places: scan.places.length }))
     for (const scan of scans) notes.push(themeNote(scan))
 
-    if (helper === 'not-installed') notes.push('The start-up helper is not on the card yet.')
-    if (helper === 'outdated') notes.push('The helper on the card is an older version. Install it again, then run it from the Tools menu.')
-    if (helper === 'waiting') notes.push('The helper is on the card. Run RK3326 Studio Helper once from the Tools menu on the handheld.')
-    if (removeRequested) notes.push('Removal is waiting. Run RK3326 Studio Helper from the Tools menu on the handheld.')
+    if (helper === 'not-installed') notes.push('The RK3326 Studio entry is not on the card yet. Use the desktop app to add it.')
+    if (helper === 'outdated') notes.push('The handheld app on the card is older than the desktop app. Use the desktop app to update it.')
+    if (helper === 'waiting') notes.push('The handheld app is on the card. Open RK3326 Studio once from the Tools menu on the handheld.')
+    if (removeRequested) notes.push('Removal is waiting. Open RK3326 Studio from the Tools menu on the handheld.')
     if (settings.backgrounds !== 'off' && pictures.length === 0) notes.push('Backgrounds are on, but there are no pictures yet.')
 
     await refreshThemesConf(studio, scans, notes)
