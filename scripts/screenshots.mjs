@@ -139,6 +139,62 @@ try {
   await page.getByText('Open backup folder').waitFor()
   await page.screenshot({ path: `${folder}/app-backup.png` })
 
+  // Problems: the Games tab's Problems choice. The first check runs on opening; nothing is fixed here.
+  await page.getByRole('tab', { name: 'Games' }).click()
+  await page.getByRole('radio', { name: 'Problems' }).check()
+  await page.getByText(/games? may not start\./).waitFor()
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: `${folder}/app-problems.png` })
+
+  // Handheld: the helper, startup volume, backgrounds, recording and Last played. Nothing is saved here.
+  await page.getByRole('tab', { name: 'Handheld' }).click()
+  await page.getByRole('heading', { name: 'Last played', exact: true }).waitFor()
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: `${folder}/app-handheld.png` })
+
+  // Play: total time, boards, what next, and badges from the sample card's made-up play history.
+  await page.getByRole('tab', { name: 'Play' }).click()
+  await page.getByRole('button', { name: 'Another one' }).waitFor()
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: `${folder}/app-play.png` })
+
+  // Move to a new system, practice only: the made-up cards and image, so the step list and the step 4 check can be shown.
+  await page.getByRole('tab', { name: 'Overview' }).click()
+  await page.getByRole('button', { name: 'Move to a new system' }).click()
+  await page.getByRole('heading', { name: 'Move to a new system' }).waitFor()
+  await page.getByRole('button', { name: 'Choose a folder' }).click()
+  await page.getByRole('button', { name: 'Check what will be copied' }).click()
+  await page.getByRole('button', { name: 'Copy now' }).click()
+  await page.getByText(/^Copied to/).waitFor({ timeout: 240000 })
+  await page.getByRole('button', { name: 'Next' }).click()
+  await page.getByRole('button', { name: 'Choose this system' }).first().click()
+  await page.getByText('Chosen', { exact: true }).first().waitFor()
+  await page.getByRole('button', { name: 'Next' }).click()
+  await page.getByRole('button', { name: 'Use the practice image' }).click()
+  await page.getByText(/^Checked:/).waitFor()
+  await page.getByRole('button', { name: 'Next' }).click()
+  await page.getByRole('checkbox', { name: /Card writing is new/ }).click()
+  await page.getByRole('radio', { name: /Practice card 16 GB/ }).check()
+  await page.getByRole('button', { name: 'Try a practice run' }).click()
+  await page.getByText('Nothing was changed.').waitFor()
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: `${folder}/app-move-write.png` })
+  await page.getByRole('button', { name: 'Back to the card' }).click()
+  await page.getByRole('tab', { name: 'Overview', selected: true }).waitFor()
+  await page.getByRole('button', { name: 'Move to a new system' }).click()
+  await page.getByRole('heading', { name: 'Move to a new system' }).waitFor()
+  await page.getByRole('button', { name: 'Start over' }).click()
+  await page.getByRole('button', { name: 'Clear my progress' }).click()
+  await page.getByRole('button', { name: 'Move to a new system' }).waitFor()
+  await page.getByRole('button', { name: 'Move to a new system' }).click()
+  await page.getByRole('heading', { name: 'Move to a new system' }).waitFor()
+  await page.screenshot({ path: `${folder}/app-move.png` })
+  await page.getByRole('button', { name: 'Back to the card' }).click()
+  await page.getByRole('tab', { name: 'Overview', selected: true }).waitFor()
+
   // Copy report: the text goes to the clipboard from the main process and must not name any game.
   // This runs after the last screenshot, and the "Copied" line is waited out before Eject.
   await page.getByRole('button', { name: 'Copy card report' }).click()

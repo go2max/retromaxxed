@@ -1,0 +1,542 @@
+#!/bin/bash
+# RK3326 Studio
+# Licence: GPL-3.0-only
+# Version: @@HELPER_VERSION@@
+#
+# The handheld app. One entry in the Tools menu (tools/RK3326 Studio.sh on the games card, /roms/tools or /roms2/tools).
+# The first time, it explains itself, asks yes or no, and installs the start-up parts. After that it opens its menu:
+# Leaderboard, Badges, What next?, Clean up Last Played, Status, and Update (only when this copy is newer than the
+# installed parts), and Remove (with a question, default No). Settings are changed in the desktop app; here they are
+# only shown. Everything works with a d-pad and two buttons: B or Escape always goes back.
+# Everything it changes is written down first, so removal puts every file back the way it was.
+# Safe to run twice. If it stops half-way, the handheld still starts normally.
+
+FS="${RK3326_STUDIO_TEST_ROOT:-}"
+APP_NAME="RK3326 Studio"
+APP_VERSION="@@HELPER_VERSION@@"
+HELPER_VERSION="@@HELPER_VERSION@@"
+MARKER="RK3326 Studio"
+SELF="$0"
+TOOLS_DIR=$(cd "$(dirname "$SELF")" 2>/dev/null && pwd)
+# The Tools menu runs this from /opt/system/Tools, which is /roms/tools or /roms2/tools bind-mounted there. So the
+# games folder is found by comparing folders (same directory, whatever the path): /roms2 first, then /roms.
+# If neither matches, the folder above the tools folder is used.
+ROOT_ABS=""
+for candidate in "$FS/roms2" "$FS/roms"; do
+  if [ -d "$candidate/tools" ] && [ "$candidate/tools" -ef "$TOOLS_DIR" ]; then
+    ROOT_ABS="$candidate"
+    break
+  fi
+done
+[ -n "$ROOT_ABS" ] || ROOT_ABS=$(dirname "$TOOLS_DIR")
+ROMS_ROOT="${ROOT_ABS#"$FS"}"
+CARD="$ROOT_ABS/rk3326-studio"
+SETTINGS="$CARD/settings.conf"
+STATE="$CARD/state"
+# The undo list and the originals of system files are root-only, not on the card.
+VARLIB="$FS/var/lib/rk3326-studio"
+MANIFEST="$VARLIB/changes.tsv"
+BOOT_BIN="$FS/usr/local/bin/rk3326-studio-boot"
+UNIT_DIR="$FS/etc/systemd/system"
+ARK_HOME="$FS/home/ark"
+HOOK_START="$ARK_HOME/.emulationstation/scripts/game-start/rk3326-studio.sh"
+HOOK_END="$ARK_HOME/.emulationstation/scripts/game-end/rk3326-studio.sh"
+# Names this app used before it became one file. Removed only when they carry our marker.
+OLD_TOOL_NAMES=("RK3326 Studio Helper.sh" "RK3326 Studio Leaderboard.sh" "RK3326 Studio Clean Up Last Played.sh")
+# The screen and the buttons. dialog reads the d-pad and buttons through gptokeyb; nothing here asks for typing.
+TTY1="$FS/dev/tty1"
+UINPUT="$FS/dev/uinput"
+INTTOOLS="$FS/opt/inttools"
+GPTK_BIN="$INTTOOLS/gptokeyb"
+KEYS_FILE="$FS/dev/shm/rk3326-studio-keys.gptk"
+UI_IN="$TTY1"
+[ -e "$UI_IN" ] || UI_IN=/dev/null
+UI_OUT="$TTY1"
+[ -e "$UI_OUT" ] || UI_OUT=/dev/null
+UI_STARTED=0
+UI_H=17
+UI_W=45
+GPTK_PID=""
+ORIG_FONT=""
+FONT_SET=0
+
+# ---- The menu. Each screen file adds one line: screen_entry "Name" function ----
+
+MENU_NAMES=()
+MENU_FUNCS=()
+screen_entry() { MENU_NAMES+=("$1"); MENU_FUNCS+=("$2"); }
+
+#@@SCREENS@@
+
+# ---- Buttons and screen, as the dArkOS tools set them up. Nothing here asks for typing. ----
+
+have_dialog() { command -v dialog >/dev/null 2>&1; }
+
+# Starts gptokeyb (buttons as keys) and sets the screen the way dArkOS's own tools do. Only when dialog is used.
+# Returns 1 when the buttons cannot be read (gptokeyb missing); the caller then leaves without opening a dialog.
+start_ui() {
+  have_dialog || return 1
+  [ "$UI_STARTED" = 1 ] && return 0
+  UI_STARTED=1
+  trap 'stop_ui; exit 130' INT
+  trap 'stop_ui; exit 143' TERM
+  trap 'stop_ui' EXIT
+  as_root chmod 666 "$TTY1" 2>/dev/null
+  [ -e "$UINPUT" ] && as_root chmod 666 "$UINPUT" 2>/dev/null
+  export SDL_GAMECONTROLLERCONFIG_FILE="$INTTOOLS/gamecontrollerdb.txt"
+  export TERM=linux
+  [ -e "$INTTOOLS/noshadows.dialogrc" ] && export DIALOGRC="$INTTOOLS/noshadows.dialogrc"
+  if grep -qs 190000004b4800000010000001010000 "$FS/etc/emulationstation/es_input.cfg" ||
+     [ -e "$FS/dev/input/by-path/platform-gameforce-gamepad-event-joystick" ]; then
+    export HOTKEY=l3
+  elif [ "$(tr -d '\0' < "$FS/home/ark/.config/.DEVICE" 2>/dev/null)" = MINILOONG ]; then
+    export HOTKEY=guide
+  fi
+  # Only our own gptokeyb is started, and only our own process is stopped later.
+  if [ ! -x "$GPTK_BIN" ]; then
+    return 1
+  fi
+  # Only this binary counts: another program's gptokeyb is left alone, and not stopped.
+  if ! pgrep -f "$GPTK_BIN" >/dev/null 2>&1; then
+    write_key_file
+    "$GPTK_BIN" -1 "RK3326 Studio" -c "$KEYS_FILE" >/dev/null 2>&1 &
+    GPTK_PID=$!
+    sleep 0.2
+  fi
+  if [ ! -e "$FS/dev/input/by-path/platform-odroidgo2-joypad-event-joystick" ]; then
+    ORIG_FONT=$(setfont -v 2>&1 | grep -o '/.*\.psf.*' | head -n 1)
+    as_root setfont "$FS/usr/share/consolefonts/Lat7-Terminus20x10.psf.gz" >/dev/null 2>&1 && FONT_SET=1
+  fi
+  # Boxes fit the screen as measured; with no measure, the smallest size we support.
+  local rows cols
+  read -r rows cols < <(stty size < "$TTY1" 2>/dev/null)
+  case "$rows" in ''|*[!0-9]*) rows=17 ;; esac
+  case "$cols" in ''|*[!0-9]*) cols=45 ;; esac
+  UI_H=$(( rows - 2 )); [ "$UI_H" -gt 16 ] && UI_H=16
+  UI_W=$(( cols - 4 )); [ "$UI_W" -gt 60 ] && UI_W=60
+  printf '\033c' > "$TTY1" 2>/dev/null
+  printf '\033[?25l' > "$TTY1" 2>/dev/null
+  return 0
+}
+
+# Puts the buttons, the screen and the cursor back, and stops only our gptokeyb. Safe to call twice.
+stop_ui() {
+  [ "$UI_STARTED" = 1 ] || return 0
+  UI_STARTED=0
+  trap - EXIT INT TERM
+  if [ -n "$GPTK_PID" ]; then
+    kill "$GPTK_PID" 2>/dev/null
+    wait "$GPTK_PID" 2>/dev/null
+    GPTK_PID=""
+  fi
+  rm -f -- "$KEYS_FILE"
+  if [ "$FONT_SET" = 1 ]; then
+    if [ -n "$ORIG_FONT" ]; then as_root setfont "$ORIG_FONT" >/dev/null 2>&1
+    else as_root setfont "$FS/usr/share/consolefonts/Lat7-Terminus20x10.psf.gz" >/dev/null 2>&1; fi
+    FONT_SET=0
+  fi
+  export DIALOGRC=
+  unset SDL_GAMECONTROLLERCONFIG_FILE HOTKEY
+  printf '\033c' > "$TTY1" 2>/dev/null
+  printf '\033[?25h' > "$TTY1" 2>/dev/null
+}
+
+# Our own key map, as keys.gptk writes it. Back (Select) and B are Escape: B always goes back.
+write_key_file() {
+  mkdir -p "$FS/dev/shm" 2>/dev/null
+  cat > "$KEYS_FILE" <<'KEYS'
+back = esc
+start = enter
+a = enter
+b = esc
+x = \"
+y = \"
+l1 = pageup
+l2 = \"
+l3 = \"
+r1 = pagedown
+r2 = \"
+r3 = \"
+up = up
+up = repeat
+down = down
+down = repeat
+left = left
+left = repeat
+right = right
+right = repeat
+left_analog_up = up
+left_analog_down = down
+left_analog_left = left
+left_analog_right = right
+right_analog_up = \"
+right_analog_down = \"
+right_analog_left = \"
+right_analog_right = \"
+KEYS
+}
+
+# A dialog that exits with anything but OK, Cancel, Escape or the extra button cannot be answered: leave now.
+ui_check() {
+  case "$1" in
+    0|1|3|255) return 0 ;;
+  esac
+  say "The screen could not be shown, so RK3326 Studio stops here. Nothing more was changed."
+  exit 1
+}
+
+# The buttons can't be read: say so for a moment, then leave. No question is asked.
+cannot_read_buttons() {
+  dialog --timeout 8 --backtitle "$APP_NAME" --title "$APP_NAME" \
+    --msgbox "The buttons can't be read on this screen, so RK3326 Studio can't be used here. Nothing was changed." 10 40 \
+    <"$UI_IN" >"$UI_OUT" 2>&1
+  return 0
+}
+
+# A message with an OK button. Text is printed as well when dialog is missing.
+ui_msg() {
+  local text="$1" rc
+  if have_dialog; then
+    dialog --backtitle "$APP_NAME" --title "$APP_NAME" --msgbox "$text" "$UI_H" "$UI_W" <"$UI_IN" >"$UI_OUT" 2>&1
+    rc=$?
+    ui_check "$rc"
+  else
+    printf '%s\n' "$text"
+  fi
+  return 0
+}
+
+# Yes or no. Returns 0 for yes. "no" as the second argument makes No the default. Without dialog the answer is no.
+ui_yesno() {
+  local text="$1" default="${2:-}" args=() rc
+  [ "$default" = no ] && args+=(--defaultno)
+  if have_dialog; then
+    dialog --backtitle "$APP_NAME" --title "$APP_NAME" "${args[@]}" --yesno "$text" "$UI_H" "$UI_W" <"$UI_IN" >"$UI_OUT" 2>&1
+    rc=$?
+    ui_check "$rc"
+    [ "$rc" = 0 ]
+    return $?
+  fi
+  printf '%s\n' "$text"
+  return 1
+}
+
+# Shows a text file, scrolled with the d-pad. Printed when dialog is missing.
+ui_textbox() { # title file
+  local rc
+  if have_dialog; then
+    dialog --backtitle "$APP_NAME" --title "$1" --textbox "$2" "$UI_H" "$UI_W" <"$UI_IN" >"$UI_OUT" 2>&1
+    rc=$?
+    ui_check "$rc"
+  else
+    cat -- "$2"
+  fi
+  return 0
+}
+
+# A list of choices. Prints the chosen name and returns 0; B, Escape or no dialog returns 1; 2 means the screen failed.
+ui_menu() { # text name...
+  local text="$1" choice rc i height
+  shift
+  local -a names=("$@") pairs=()
+  have_dialog || return 1
+  for i in "${!names[@]}"; do pairs+=("$((i + 1))" "${names[$i]}"); done
+  height=${#names[@]}; [ "$height" -gt $(( UI_H - 6 )) ] && height=$(( UI_H - 6 ))
+  choice=$(dialog --backtitle "$APP_NAME" --title "$APP_NAME" --menu "$text" "$UI_H" "$UI_W" "$height" "${pairs[@]}" 2>&1 1>"$UI_OUT" <"$UI_IN")
+  rc=$?
+  case "$rc" in
+    0) ;;
+    1|255) return 1 ;;
+    *) return 2 ;;
+  esac
+  case "$choice" in
+    ''|*[!0-9]*) return 1 ;;
+  esac
+  [ "$choice" -ge 1 ] && [ "$choice" -le "${#names[@]}" ] || return 1
+  printf '%s' "${names[$((choice - 1))]}"
+}
+
+# ---- Small helpers ----
+
+say() { printf '%s\n' "$@"; }
+
+# Runs a command as root on the handheld. Tests run in the fake root, which needs no sudo.
+as_root() {
+  if [ -n "$FS" ] || [ "$(id -u)" = 0 ]; then
+    "$@"
+  else
+    sudo -n "$@"
+  fi
+}
+
+# Version of the installed start-up script, or 0.0.0 when there is none.
+installed_version() {
+  local v
+  v=$(sed -n 's/^# Version: \(.*\)$/\1/p' "$BOOT_BIN" 2>/dev/null | head -n 1)
+  [ -n "$v" ] || v=0.0.0
+  printf '%s' "$v"
+}
+
+# True when version $1 is newer than $2 (dotted numbers).
+version_newer() {
+  local IFS=. i a b
+  local -a x=($1) y=($2)
+  for (( i = 0; i < 4; i++ )); do
+    a=$((10#${x[i]:-0})) 2>/dev/null || return 1
+    b=$((10#${y[i]:-0})) 2>/dev/null || return 1
+    if [ "$a" -gt "$b" ]; then return 0; fi
+    if [ "$a" -lt "$b" ]; then return 1; fi
+  done
+  return 1
+}
+
+installed() { [ -f "$BOOT_BIN" ] && [ ! -L "$BOOT_BIN" ] && grep -q "$MARKER" "$BOOT_BIN"; }
+
+# Writes one journal line before the change it describes. Fields are tab separated.
+journal() {
+  as_root mkdir -p "$VARLIB" && as_root chmod 700 "$VARLIB" || return 1
+  printf '%s\n' "$(IFS=$'\t'; printf '%s' "$*")" | as_root tee -a "$MANIFEST" >/dev/null
+}
+
+# Writes a file of ours from text. Only replaces a file that already carries our name, and never one that is not ours.
+put_file() { # text dest mode root(yes|no)
+  local text="$1" dest="$2" mode="$3" use_root="$4" dir tmp
+  if [ -e "$dest" ] && ! grep -q "$MARKER" "$dest" 2>/dev/null; then
+    say "Not changing $dest: it is not ours."
+    return 1
+  fi
+  mkdir -p "$CARD" || return 1
+  tmp="$CARD/app-tmp-$$-${dest##*/}"
+  printf '%s\n' "$text" | sed "s|@@ROMS_ROOT@@|$ROMS_ROOT|g" > "$tmp" || { rm -f "$tmp"; return 1; }
+  if [ -f "$dest" ] && cmp -s "$tmp" "$dest"; then
+    rm -f "$tmp"
+    return 0
+  fi
+  if [ ! -e "$dest" ]; then
+    dir=$(dirname "$dest")
+    local -a missing=()
+    while [ ! -d "$dir" ] && [ "$dir" != / ]; do
+      missing=("$dir" "${missing[@]}")
+      dir=$(dirname "$dir")
+    done
+    for dir in "${missing[@]}"; do
+      journal mkdir system "$dir" || { rm -f "$tmp"; return 1; }
+    done
+    if [ "${#missing[@]}" -gt 0 ]; then
+      if [ "$use_root" = yes ]; then as_root mkdir -p "${missing[-1]}"; else mkdir -p "${missing[-1]}"; fi
+    fi
+    journal added system "$dest" || { rm -f "$tmp"; return 1; }
+  fi
+  if [ "$use_root" = yes ]; then
+    as_root install -m "$mode" "$tmp" "$dest" || { rm -f "$tmp"; return 1; }
+  else
+    install -m "$mode" "$tmp" "$dest" || { rm -f "$tmp"; return 1; }
+  fi
+  rm -f "$tmp"
+  return 0
+}
+
+# The start-up units. Their text is part of this file.
+unit_before() {
+  cat <<'RK3326_STUDIO_UNIT'
+# RK3326 Studio: start-up units
+[Unit]
+Description=RK3326 Studio: backgrounds and screensaver, before EmulationStation
+Before=emulationstation.service
+After=local-fs.target
+RequiresMountsFor=@@ROMS_ROOT@@
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rk3326-studio-boot before
+TimeoutStartSec=45
+
+[Install]
+WantedBy=multi-user.target
+RK3326_STUDIO_UNIT
+}
+
+unit_volume() {
+  cat <<'RK3326_STUDIO_UNIT'
+# RK3326 Studio: start-up units
+[Unit]
+Description=RK3326 Studio: start-up volume, after EmulationStation
+After=emulationstation.service
+RequiresMountsFor=@@ROMS_ROOT@@
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rk3326-studio-boot after
+TimeoutStartSec=20
+
+[Install]
+WantedBy=emulationstation.service
+RK3326_STUDIO_UNIT
+}
+
+default_settings() {
+  cat <<'RK3326_STUDIO_SETTINGS'
+# RK3326 Studio settings. Read at every start. Plain key=value lines; nothing here is run.
+format=1
+volume=
+backgrounds=off
+screensaver=0
+recordGames=0
+RK3326_STUDIO_SETTINGS
+}
+
+# Puts the start-up parts in place. Safe to run again: files already right are left alone.
+install_payloads() {
+  local failed=0
+  mkdir -p "$CARD" "$STATE" || { say "The card could not be written."; return 1; }
+  [ -f "$SETTINGS" ] || { default_settings > "$SETTINGS.tmp" && mv -f "$SETTINGS.tmp" "$SETTINGS"; }
+  put_file "$PAYLOAD_BOOT" "$BOOT_BIN" 755 yes || failed=1
+  put_file "$(unit_before)" "$UNIT_DIR/rk3326-studio-before.service" 644 yes || failed=1
+  put_file "$(unit_volume)" "$UNIT_DIR/rk3326-studio-volume.service" 644 yes || failed=1
+  put_file "$PAYLOAD_GAME_START" "$HOOK_START" 755 no || failed=1
+  put_file "$PAYLOAD_GAME_END" "$HOOK_END" 755 no || failed=1
+  as_root systemctl daemon-reload >/dev/null 2>&1
+  as_root systemctl enable rk3326-studio-before.service rk3326-studio-volume.service >/dev/null 2>&1 || failed=1
+  write_status
+  return "$failed"
+}
+
+install_all() {
+  local failed=0
+  remove_old_names
+  install_payloads || failed=1
+  if [ "$failed" = 0 ]; then
+    say "RK3326 Studio installed. It takes effect at the next start."
+    return 0
+  fi
+  say "RK3326 Studio is partly installed. Open it again from the Tools menu to finish."
+  return 1
+}
+
+# Earlier versions left separate tools behind. They go, but only the ones that carry our marker.
+remove_old_names() {
+  local name
+  for name in "${OLD_TOOL_NAMES[@]}"; do
+    if [ -f "$TOOLS_DIR/$name" ] && grep -q "$MARKER" "$TOOLS_DIR/$name" 2>/dev/null; then
+      rm -f -- "$TOOLS_DIR/$name"
+    fi
+  done
+}
+
+write_status() {
+  local tmp="$CARD/helper.json.tmp"
+  mkdir -p "$CARD" || return 1
+  printf '{\n  "format": 1,\n  "version": "%s",\n  "installed": true\n}\n' "$HELPER_VERSION" > "$tmp" && mv -f -- "$tmp" "$CARD/helper.json"
+}
+
+remove_all() {
+  local payload failed=0
+  as_root systemctl disable rk3326-studio-before.service rk3326-studio-volume.service >/dev/null 2>&1
+  payload=$(mktemp "${TMPDIR:-/tmp}/rk3326-undo.XXXXXX") || { say "Could not make a temporary file."; return 1; }
+  printf '%s\n' "$PAYLOAD_BOOT" | sed "s|@@ROMS_ROOT@@|$ROMS_ROOT|g" > "$payload"
+  as_root bash "$payload" undo
+  rm -f -- "$payload"
+  if as_root sh -c '[ -s "$1" ]' sh "$MANIFEST"; then
+    say "Some changes could not be put back. Nothing else was removed. Open RK3326 Studio again to finish."
+    return 1
+  fi
+  as_root rm -f "$BOOT_BIN" "$UNIT_DIR/rk3326-studio-before.service" "$UNIT_DIR/rk3326-studio-volume.service" 2>/dev/null
+  remove_old_names
+  as_root systemctl daemon-reload >/dev/null 2>&1
+  rm -f -- "$CARD/settings.conf" "$CARD/helper.json" "$CARD/themes.conf" "$CARD/games.jsonl" \
+    "$CARD/worked.txt" 2>/dev/null
+  rm -rf -- "$STATE" 2>/dev/null
+  as_root rm -rf -- "$VARLIB" 2>/dev/null
+  rm -f -- "$FS/dev/shm/rk3326-studio/current" 2>/dev/null
+  rmdir -- "$CARD/backgrounds" 2>/dev/null
+  rmdir -- "$CARD" 2>/dev/null
+  say "RK3326 Studio removed."
+  rm -f -- "$SELF"
+  return "$failed"
+}
+
+# ---- The screens that the app itself shows ----
+
+screen_update() {
+  ui_yesno "A newer RK3326 Studio is on the card ($APP_VERSION). Update the start-up parts now?" no || return 0
+  if install_payloads; then
+    ui_msg "Updated. The new version takes effect at the next start."
+  else
+    ui_msg "The update did not finish. Try again from the menu."
+  fi
+  return 0
+}
+
+screen_remove() {
+  ui_yesno "Remove RK3326 Studio? Every change it made is put back. Your pictures and play records stay." no || return 0
+  remove_all
+  exit $?
+}
+
+# First run: one short screen, then a question.
+first_run() {
+  ui_msg "RK3326 Studio adds settings that apply at every start: start-up volume, background pictures, and recording of games that drop back to the menu. It also adds one entry to the Tools menu. Nothing changes until you say yes."
+  # The question's default is No: nothing is installed unless the person chooses Yes.
+  if ui_yesno "Install RK3326 Studio now?" no; then
+    if install_all; then
+      ui_msg "Installed. Your settings take effect at the next start. Settings are changed in the desktop app."
+    else
+      ui_msg "The install did not finish. Some parts may already be in place. Open RK3326 Studio again from the Tools menu to finish it."
+    fi
+  else
+    ui_msg "Nothing was installed."
+  fi
+  return 0
+}
+
+main_menu() {
+  local -a items
+  local choice i rc
+  while true; do
+    items=("${MENU_NAMES[@]}")
+    if version_newer "$APP_VERSION" "$(installed_version)"; then items+=("Update"); fi
+    items+=("Remove")
+    choice=$(ui_menu "Choose an item. B goes back." "${items[@]}")
+    rc=$?
+    [ "$rc" = 2 ] && return 1
+    [ "$rc" = 0 ] || return 0
+    case "$choice" in
+      Update) screen_update ;;
+      Remove) screen_remove ;;
+      *)
+        for i in "${!MENU_NAMES[@]}"; do
+          if [ "${MENU_NAMES[$i]}" = "$choice" ]; then "${MENU_FUNCS[$i]}"; fi
+        done
+        ;;
+    esac
+  done
+}
+
+main() {
+  case "$ROMS_ROOT" in
+    /roms|/roms2) ;;
+    *) say "RK3326 Studio: this must be run from the Tools menu of the games card."; return 1 ;;
+  esac
+  # Dialog needs the buttons. Without them, nothing is asked: say so briefly and leave.
+  if have_dialog && ! start_ui; then
+    cannot_read_buttons
+    return 1
+  fi
+  if [ -f "$SETTINGS" ] && [ ! -L "$SETTINGS" ] && grep -qx 'remove=1' "$SETTINGS"; then
+    if ui_yesno "RK3326 Studio was asked to remove itself. Remove it now?" no; then
+      remove_all
+      return $?
+    fi
+  fi
+  if ! installed; then
+    first_run
+    return 0
+  fi
+  main_menu
+  return 0
+}
+
+#@@PAYLOADS@@
+
+main
+exit $?
