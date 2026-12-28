@@ -193,11 +193,11 @@ function activeNames(e: Evidence): string[] {
  * partition has no undo yet. So this says which file, which backup, and how to do it by hand, keeping the file on the card.
  * The backup may hold the wrong file too, so it says when to trust it.
  */
-function restoreStep(backupDate: string, files: string[]): Step {
+function restoreStep(backupDate: string, files: string[], missing = false): Step {
   const which = files.length > 0 ? files.join(', ') : 'the start-up files'
   const keep = files.length > 0 ? `${files[0]}.old` : 'a .old copy'
   return {
-    text: `Copy ${which} by hand from your backup of ${backupDate}, if the picture worked when you made that backup. First rename the file on the card to keep it (for example ${keep}). The app cannot do this step for you yet.`,
+    text: `Copy ${which} by hand from your backup of ${backupDate}, if the picture worked when you made that backup. ${missing ? '' : `First rename the file on the card to keep it (for example ${keep}). `}The app cannot do this step for you yet.`,
     screen: 'backup'
   }
 }
@@ -234,7 +234,7 @@ export function diagnose(e: Evidence): Diagnosis {
       ],
       steps: [
         { text: 'Use the card that came with this handheld, or an image made for its board.', screen: null },
-        ...(e.backup ? [restoreStep(e.backup.date, e.startUp.missing.length > 0 ? e.startUp.missing : activeNames(e))] : [])
+        ...(e.backup ? [restoreStep(e.backup.date, e.startUp.missing.length > 0 ? e.startUp.missing : activeNames(e), e.startUp.missing.length > 0)] : [])
       ]
     })
   }
@@ -271,7 +271,7 @@ export function diagnose(e: Evidence): Diagnosis {
       headline: 'The start-up file list asks for files that are not on the card.',
       explanation: [`boot.ini loads ${names(missing)}, but ${missing.length === 1 ? 'it is' : 'they are'} not on the card.`],
       steps: [
-        ...(e.backup && missing.every((m) => e.backup!.hashes.has(m.toLowerCase())) ? [restoreStep(e.backup.date, missing)] : [boardStep(e, first)])
+        ...(e.backup && missing.every((m) => e.backup!.hashes.has(m.toLowerCase())) ? [restoreStep(e.backup.date, missing, true)] : [boardStep(e, first)])
       ]
     })
   }

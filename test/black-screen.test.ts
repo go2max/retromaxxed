@@ -160,7 +160,8 @@ describe('diagnose: which cause wins', () => {
     const put = d.steps.find((s) => s.screen === 'backup')
     expect(put?.text).toContain('2026-03-01')
     expect(put?.text).toContain('by hand')
-    expect(put?.text).toContain('.old')
+    // The file isn't on the card, so there is nothing to rename first.
+    expect(put?.text).not.toContain('.old')
   })
 
   it('says there is no hardware file at all', () => {
