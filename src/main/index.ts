@@ -20,6 +20,7 @@ import { applyAndRecord, saveCheatsAndRecord, undoAndRecord } from './record'
 import { addSampleHandheld } from './sample-handheld'
 import { makeSampleCard } from '../core/sample'
 import { scanCard, withGamesPartition } from '../core/scan'
+import { runSelfCheckIfRequested } from './self-check'
 import { registerTools } from './tools'
 import type {
   ApplyOutcome,
@@ -778,6 +779,7 @@ app.on('second-instance', () => {
 
 void app.whenReady().then(() => {
   if (!gotLock) return
+  if (runSelfCheckIfRequested()) return
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
