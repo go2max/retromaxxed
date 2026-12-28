@@ -2,8 +2,9 @@ import { Fragment, useEffect, useId, useMemo, useState } from 'react'
 import type { HandheldStatus, ThemeBackgrounds } from '../../../core/handheld-types'
 import { plural, REMOVED_TEXT } from './text'
 import { SpeedPresets } from './SpeedPresets'
-import { EVERY_SETTING, type SettingEntry } from '../../../core/handheld-catalogue'
+import { EVERY_SETTING, SHAPE_SETTINGS, type SettingEntry } from '../../../core/handheld-catalogue'
 import type { HandheldState, Note } from './useHandheld'
+import { SHAPE_CAPTION, ShapeDrawing, type ShapeChoice } from './ShapeDrawing'
 import './handheld.css'
 
 const APP_STATE: Record<HandheldStatus['helper'], string> = {
@@ -328,19 +329,63 @@ function EmulatorSetting({ entry, value, onChange }: { entry: SettingEntry; valu
   )
 }
 
+/** One console's screen shape: a drawing and plain words for each choice. "Leave as it is" is the default. */
+function ShapeSetting({ entry, value, onChange }: { entry: SettingEntry; value: string | undefined; onChange: (value: string | null) => void }) {
+  const groupName = useId()
+  return (
+    <fieldset className="emulator-setting shape-setting">
+      <legend className="row-name">{entry.name}</legend>
+      <p className="muted small">{entry.help}</p>
+      <div className="shape-options">
+        <label className="shape-option">
+          <span className="shape-head">
+            <input type="radio" name={groupName} checked={value === undefined} onChange={() => onChange(null)} />
+            <span>Leave as it is</span>
+          </span>
+          <ShapeDrawing choice="leave" />
+          <span className="muted small">{SHAPE_CAPTION.leave}</span>
+        </label>
+        {entry.values.map((choice) => (
+          <label className="shape-option" key={choice.value}>
+            <span className="shape-head">
+              <input type="radio" name={groupName} value={choice.value} checked={value === choice.value} onChange={() => onChange(choice.value)} />
+              <span>{choice.label}</span>
+            </span>
+            <ShapeDrawing choice={choice.value as ShapeChoice} />
+            <span className="muted small">{SHAPE_CAPTION[choice.value as ShapeChoice]}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
+
 function EmulatorSettings({ view }: { view: HandheldState }) {
   const choices = view.choices ?? {}
+  const listed = EVERY_SETTING.filter((entry) => entry.file !== 'shape_core')
   return (
-    <section className="section" aria-labelledby="hh-emulator">
-      <h2 id="hh-emulator">Emulator settings</h2>
-      <p className="muted">These apply at the next start of the handheld, not while a game is running. “Leave as it is” keeps the handheld's own setting.</p>
-      {EVERY_SETTING.map((entry, index) => (
-        <Fragment key={entry.id}>
-          {entry.group !== EVERY_SETTING[index - 1]?.group && <h3 className="sub">{entry.group}</h3>}
-          <EmulatorSetting entry={entry} value={choices[entry.id]} onChange={(value) => view.updateChoice(entry.id, value)} />
-        </Fragment>
-      ))}
-    </section>
+    <>
+      <section className="section" aria-labelledby="hh-emulator">
+        <h2 id="hh-emulator">Emulator settings</h2>
+        <p className="muted">These apply at the next start of the handheld, not while a game is running. “Leave as it is” keeps the handheld's own setting.</p>
+        {listed.map((entry, index) => (
+          <Fragment key={entry.id}>
+            {entry.group !== listed[index - 1]?.group && <h3 className="sub">{entry.group}</h3>}
+            <EmulatorSetting entry={entry} value={choices[entry.id]} onChange={(value) => view.updateChoice(entry.id, value)} />
+          </Fragment>
+        ))}
+      </section>
+      <section className="section" aria-labelledby="hh-shape">
+        <h2 id="hh-shape">Screen shape</h2>
+        <p className="muted">
+          Each console is set on its own, and only RetroArch's NES, SNES, Game Boy and Mega Drive cores are changed. The drawings show a sample
+          picture on a 640 by 480 screen, the size this app fits pictures to. The handheld's own screen may be a different size.
+        </p>
+        {SHAPE_SETTINGS.map((entry) => (
+          <ShapeSetting key={entry.id} entry={entry} value={choices[entry.id]} onChange={(value) => view.updateChoice(entry.id, value)} />
+        ))}
+      </section>
+    </>
   )
 }
 
