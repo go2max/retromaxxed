@@ -1,10 +1,12 @@
 import { useRef, type KeyboardEvent, type ReactNode } from 'react'
 
-export type TabId = 'overview' | 'games' | 'backup' | 'history' | 'logs' | 'tools' | 'files'
+export type TabId = 'overview' | 'games' | 'handheld' | 'play' | 'backup' | 'history' | 'logs' | 'tools' | 'files'
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'games', label: 'Games' },
+  { id: 'handheld', label: 'Handheld' },
+  { id: 'play', label: 'Play' },
   { id: 'backup', label: 'Backup' },
   { id: 'history', label: 'History' },
   { id: 'logs', label: 'Logs' },
