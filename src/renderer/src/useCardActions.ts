@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { EjectOutcome } from '../../core/types'
 
 export type CopyState = 'idle' | 'copied' | 'failed'
-export type EjectState = 'idle' | 'ejecting' | 'in-use' | 'failed'
+export type EjectState = 'idle' | 'ejecting' | 'busy' | 'in-use' | 'failed'
 
 /** Copy report and Eject for one card. Lives in Report, so it survives switching tabs. */
 export function useCardActions(driveId: string, onEjected: (driveId: string) => void) {
@@ -50,7 +50,7 @@ export function useCardActions(driveId: string, onEjected: (driveId: string) => 
       return
     }
     if (!mounted.current) return
-    setEject(outcome.status === 'in-use' ? 'in-use' : 'failed')
+    setEject(outcome.status === 'in-use' || outcome.status === 'busy' ? outcome.status : 'failed')
   }, [driveId, onEjected])
 
   return { copy, copyReport, eject, ejectCard }
