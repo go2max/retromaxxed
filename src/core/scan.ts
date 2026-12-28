@@ -3,8 +3,8 @@ import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { readDtb } from './dtb'
 import { whyNotDtb } from './dtb-inspect'
-import { consoleInfo } from './consoles'
-import { listGamesIn } from './listing'
+import { allConsoles, consoleInfo, isNonGameFolder } from './consoles'
+import { cardFolderFor, listGamesIn } from './listing'
 import { identifyKnownSystem } from './system-name'
 import {
   dtbsNamedInBootIni,
@@ -15,6 +15,7 @@ import {
   identifySystem,
   screenCloneHint
 } from './identify'
+import { identifyBoard } from './board'
 import { SECOND_CARD_NAME } from './card-kind'
 import type { BootOtherFile, CardLayout, CardReport, ConsoleSummary, Drive, DtbFile, DtbProblem, Partition } from './types'
 
@@ -81,6 +82,13 @@ export async function scanCard(drive: Drive, isSample = false): Promise<CardRepo
   else if (layout === 'games-only') notes.push('This looks like a second card that holds only games.')
 
   const screen = identifyScreen(dtbs)
+  const board = identifyBoard({
+    dtbs,
+    partitions: drive.partitions,
+    hasBootIni,
+    // A part that can't be read is a read failure, so the card is never called blank.
+    readFailed: unreadable !== null
+  })
   return {
     driveId: drive.id,
     title: drive.name,
@@ -93,6 +101,7 @@ export async function scanCard(drive: Drive, isSample = false): Promise<CardRepo
       hasStartUpPartition: boot !== undefined
     }),
     cloneHint: findCloneHint(dtbs) ?? screenCloneHint(screen),
+    board,
     screen,
     layout,
     dtbs,
@@ -285,6 +294,75 @@ export async function scanBoot(
   }
   const { files: otherFiles, unlisted } = await otherBootFiles(folder)
   return { dtbs, hasBootIni: iniName !== undefined, otherFiles, files: names, unlisted }
+}
+
+/** One row of the card's folder list. Unknown folders have no games and are never read. */
+export interface CardFolderRow {
+  /** The folder as the card spells it, with "/" between parts, such as "PICO-8/carts". */
+  folder: string
+  /** The console's name, or "Unknown" for a folder the data file doesn't list. */
+  name: string
+  known: boolean
+  games: number
+  bytes: number
+}
+
+export interface CardFolderScan {
+  /** Known folders first, by number of games; unknown folders last, by name. */
+  rows: CardFolderRow[]
+  /** One plain sentence when there is nothing to list or the games folder couldn't be read. Otherwise null. */
+  message: string | null
+}
+
+/**
+ * Lists the console folders on a games partition: each known folder with its name and game count, and each folder
+ * the data file doesn't know as "Unknown". Only reads: unknown folders are not opened. Never throws; a games
+ * folder that can't be read is said so, not shown as empty.
+ */
+export async function scanCardFolders(root: string): Promise<CardFolderScan> {
+  let top
+  try {
+    top = await readdir(root, { withFileTypes: true })
+  } catch {
+    return { rows: [], message: "The card's games folder couldn't be read, so its folders can't be listed." }
+  }
+  const topNames = new Map<string, string>()
+  for (const entry of top) if (entry.isDirectory()) topNames.set(entry.name.toLowerCase(), entry.name)
+
+  let listing
+  try {
+    listing = await listGamesIn(root, { titles: false })
+  } catch {
+    return { rows: [], message: "The card's games folder couldn't be read, so its folders can't be listed." }
+  }
+  const counts = new Map<string, { games: number; bytes: number }>()
+  for (const game of listing.games) {
+    const c = counts.get(game.consoleFolder) ?? { games: 0, bytes: 0 }
+    c.games++
+    c.bytes += game.bytes
+    counts.set(game.consoleFolder, c)
+  }
+
+  const rows: CardFolderRow[] = []
+  const claimed = new Set<string>()
+  for (const info of allConsoles()) {
+    const folder = await cardFolderFor(root, info, topNames)
+    if (folder === null) continue
+    claimed.add((folder.split('/')[0] ?? folder).toLowerCase())
+    const c = counts.get(folder) ?? { games: 0, bytes: 0 }
+    rows.push({ folder, name: info.name, known: true, games: c.games, bytes: c.bytes })
+  }
+  // A top-level folder that holds a known nested folder (such as pico-8 for pico-8/carts) is not unknown.
+  const parents = new Set(allConsoles().filter((c) => c.folder.includes('/')).map((c) => c.folder.split('/')[0] ?? ''))
+  for (const [lower, name] of [...topNames].sort((a, b) => a[1].localeCompare(b[1]))) {
+    if (claimed.has(lower) || parents.has(lower) || consoleInfo(name) || isNonGameFolder(name)) continue
+    rows.push({ folder: name, name: 'Unknown', known: false, games: 0, bytes: 0 })
+  }
+
+  const known = rows.filter((r) => r.known).sort((a, b) => b.games - a.games || a.name.localeCompare(b.name))
+  const unknown = rows.filter((r) => !r.known)
+  const message = known.length === 0 ? 'No known games folder was found on this card.' : null
+  return { rows: [...known, ...unknown], message }
 }
 
 /** Counts games per known console in a games partition. Same rules as readLibrary, without reading titles. */

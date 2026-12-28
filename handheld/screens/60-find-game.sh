@@ -1,0 +1,416 @@
+# RK3326 Studio screen: Find a game
+# Licence: GPL-3.0-only
+# Version: @@HELPER_VERSION@@
+#
+# Type letters: the games whose names contain them are listed under each console, with counts. Or browse by first
+# letter. Reads the games folders and their gamelist.xml files. Writes one thing: rk3326-studio/find-index.tsv, and only
+# when a console folder or a gamelist changed. Starting a game from here is not done: it shows where the game is.
+
+FIND_HEAD=$'H\trk3326-studio-find\t1'
+FIND_MAX=400
+FIND_LETTERS=""   # typed letters, lower case; the last search is forgotten when the screen closes
+FIND_BROWSE=""    # a first letter (or "#" for other names) when browsing; empty otherwise
+FIND_FILTER=""    # "root/folder" of the one console shown; empty is All
+
+# Console labels from the menu's own list (es_systems.cfg): "folder<TAB>full name". The folder is the last part of the
+# <path>, which is what the menu scans. A missing or unreadable file gives no labels; the folder name is shown instead.
+find_labels() {
+  local f="$FS/etc/emulationstation/es_systems.cfg"
+  [ -f "$f" ] && [ ! -L "$f" ] && [ -r "$f" ] || return 0
+  awk '
+    function tag(s, op, cl,   i, j) {
+      i = index(s, op); if (i == 0) return ""
+      s = substr(s, i + length(op)); j = index(s, cl); if (j == 0) return ""
+      return substr(s, 1, j - 1)
+    }
+    /<system>/ { p = ""; full = "" }
+    /<path>/ { p = tag($0, "<path>", "</path>") }
+    /<fullname>/ { full = tag($0, "<fullname>", "</fullname>") }
+    /<\/system>/ {
+      sub(/\/+$/, "", p); n = split(p, a, "/")
+      gsub(/&amp;/, "\\&", full); gsub(/&quot;/, "\"", full)
+      if (n > 0 && a[n] != "" && full != "") print a[n] "\t" full
+      p = ""; full = ""
+    }' "$f" 2>/dev/null
+  return 0
+}
+
+find_label_of() { # folder labels-file
+  local l=""
+  [ -n "$2" ] && [ -f "$2" ] && l=$(LABEL_FOLDER="$1" awk -F'\t' '$1 == ENVIRON["LABEL_FOLDER"] { print $2; exit }' "$2" 2>/dev/null)
+  [ -n "$l" ] || l="$1"
+  printf '%s' "$l"
+}
+
+# The games folders: "home<TAB>folder", and "other<TAB>folder" when the second card is there (see other_games_root).
+find_games_roots() {
+  printf '%s\t%s\n' home "$FS$ROMS_ROOT"
+  local other
+  other=$(other_games_root) && printf '%s\t%s\n' other "$FS/$other"
+  return 0
+}
+
+# The console folders of one games folder: plain sub-folders, not Tools, themes, BIOS or this app's folder.
+find_console_dirs() { # folder
+  local d n
+  for d in "$1"/*/; do
+    [ -d "$d" ] && [ ! -L "${d%/}" ] || continue
+    n="${d%/}"; n="${n##*/}"
+    case "$n" in tools|themes|bios|rk3326-studio) continue ;; esac
+    printf '%s\n' "$n"
+  done
+  return 0
+}
+
+# One line per console and games folder: a checksum of the folder's file names, sizes and times (to the fraction of a
+# second, so a change in the same second still counts), and a checksum of its gamelist. A changed line means the index
+# is stale. A missing gamelist is "none"; a link is "link" and is not followed; a folder that cannot be listed is "?".
+find_stamp() {
+  local root base sys d gl ds gs st
+  while IFS=$'\t' read -r root base; do
+    while IFS= read -r sys; do
+      d="$base/$sys"; gl="$d/gamelist.xml"
+      ds=$(find "$d" -mindepth 1 -maxdepth 1 -printf '%f\t%s\t%T@\n' 2>/dev/null); st=$?
+      if [ "$st" -ne 0 ]; then ds="?"; else ds=$(printf '%s' "$ds" | cksum); fi
+      if [ -L "$gl" ]; then gs="link"
+      elif [ -f "$gl" ]; then gs=$(cksum < "$gl" 2>/dev/null) || gs="?"
+      else gs="none"; fi
+      printf 'S\t%s\t%s\t%s\t%s\n' "$root" "$sys" "$ds" "$gs"
+    done < <(find_console_dirs "$base")
+  done < <(find_games_roots)
+  return 0
+}
+
+# Writes the whole index to stdout. Rows: H header, S stamps, C console labels, N notes, G games (root, folder, file,
+# name). A game is a plain file at the top of its console folder; its name is the gamelist's, else the file name
+# without its last extension. A folder or list that cannot be read gets an N note, never a silent empty list.
+find_build() { # labels-file
+  local root base sys d err files names gl gc ge ok=1 note
+  err="$FS/dev/shm/rk3326-studio-find-err.$$"
+  files="$FS/dev/shm/rk3326-studio-find-files.$$"
+  names="$FS/dev/shm/rk3326-studio-find-names.$$"
+  printf 'H\trk3326-studio-find\t1\n'
+  find_stamp
+  while IFS=$'\t' read -r root base; do
+    while IFS= read -r sys; do
+      d="$base/$sys"; gl="$d/gamelist.xml"; ok=1
+      printf 'C\t%s\t%s\t%s\n' "$root" "$sys" "$(find_label_of "$sys" "$1")"
+      if ! find "$d" -mindepth 1 -maxdepth 1 -type f -printf '%f\n' > "$files" 2> "$err"; then
+        ok=0
+        printf 'N\t%s\t%s\t%s\n' "$root" "$sys" "Its folder could not be read in full, so its games are not listed."
+      fi
+      : > "$names"
+      note=""
+      if [ -L "$gl" ]; then note="Its gamelist.xml is a link, which is not followed. Names are from the file names."
+      elif [ -e "$gl" ]; then
+        if [ ! -f "$gl" ] || [ ! -r "$gl" ]; then note="Its gamelist.xml could not be read. Names are from the file names."
+        else
+          titles_of_list "" "$sys" "$gl" > "$names"
+          gc=$(grep -c '<game[ >]' "$gl" 2>/dev/null); gc=${gc:-0}
+          ge=$(grep -c '</game>' "$gl" 2>/dev/null); ge=${ge:-0}
+          if [ "$gc" -eq 0 ] && [ -s "$gl" ]; then note="Its gamelist.xml has no games in it. Names are from the file names."
+          elif [ "$gc" != "$ge" ]; then note="Its gamelist.xml looks cut off. Some names are from the file names."
+          fi
+        fi
+      fi
+      [ -z "$note" ] || printf 'N\t%s\t%s\t%s\n' "$root" "$sys" "$note"
+      if [ "$ok" = 1 ]; then
+        NAMES_FILE="$names" ROOT_NAME="$root" SYS_NAME="$sys" awk -F'\t' '
+          FILENAME == ENVIRON["NAMES_FILE"] { if (NF >= 3) { p = substr($2, length(ENVIRON["SYS_NAME"]) + 2); if (!(p in N)) N[p] = $3 }; next }
+          {
+            f = $0
+            if (f == "" || substr(f, 1, 1) == "." || f == "gamelist.xml") next
+            if (f in N) nm = N[f]
+            else { nm = f; if (match(f, /\.[^.]+$/) && RSTART > 1) nm = substr(f, 1, RSTART - 1) }
+            gsub(/[\t\r\n]/, " ", nm); gsub(/[\t\r\n]/, " ", f)
+            if (nm == "") nm = f
+            printf "G\t%s\t%s\t%s\t%s\n", ENVIRON["ROOT_NAME"], ENVIRON["SYS_NAME"], f, nm
+          }' "$names" "$files"
+      fi
+    done < <(find_console_dirs "$base")
+  done < <(find_games_roots)
+  rm -f -- "$err" "$files" "$names"
+  return 0
+}
+
+# Makes the index on the home card when a console folder or list changed (or the index is missing or broken).
+# Returns 1 when it could not be made or saved; nothing is left behind in that case.
+find_setup() {
+  local idx="$CARD/find-index.tsv" tmp="$CARD/find-index.tmp" labels new status=0
+  mkdir -p -- "$CARD" "$FS/dev/shm" 2>/dev/null
+  new="$FS/dev/shm/rk3326-studio-find-stamp.$$"
+  labels="$FS/dev/shm/rk3326-studio-find-labels.$$"
+  find_stamp > "$new"
+  if [ -f "$idx" ] && [ ! -L "$idx" ] && [ "$(head -n 1 -- "$idx" 2>/dev/null)" = "$FIND_HEAD" ] &&
+     cmp -s <(grep '^S' -- "$idx" 2>/dev/null) "$new"; then
+    rm -f -- "$new"
+    return 0
+  fi
+  find_labels > "$labels"
+  if find_build "$labels" > "$tmp" && mv -f -- "$tmp" "$idx"; then status=0; else status=1; rm -f -- "$tmp"; fi
+  rm -f -- "$new" "$labels"
+  return $status
+}
+
+# The games whose names match, from the index, sorted by console and name. Rows: root, folder, label, name, file.
+# MODE "contains" matches the typed letters anywhere in the name. MODE "first" matches the first letter ("#" for other
+# names, which start with a digit, a symbol or a non-English letter).
+find_matches() { # text mode
+  local idx="$CARD/find-index.tsv"
+  [ -f "$idx" ] || return 0
+  LC_ALL=C awk -F'\t' -v Q="$1" -v MODE="$2" '
+    BEGIN { Q = tolower(Q) }
+    $1 == "C" { lab[$2 "\t" $3] = $4; next }
+    $1 == "G" {
+      n = tolower($5)
+      if (MODE == "first") {
+        if (Q == "#") { if (substr(n, 1, 1) ~ /[a-z]/) next }
+        else if (substr(n, 1, 1) != Q) next
+      } else if (Q != "" && index(n, Q) == 0) next
+      l = lab[$2 "\t" $3]; if (l == "") l = $3
+      print $2 "\t" $3 "\t" l "\t" $5 "\t" $4
+    }' "$idx" | LC_ALL=C sort -t $'\t' -k1,1 -k2,2 -k4,4f
+}
+
+# Counts for the letter menu: the total, then how many names would match each letter added to the typed ones.
+find_letter_counts() {
+  local idx="$CARD/find-index.tsv"
+  [ -f "$idx" ] || { printf '0'; for _ in $(seq 26); do printf ' 0'; done; printf '\n'; return 0; }
+  LC_ALL=C awk -F'\t' -v Q="$FIND_LETTERS" '
+    BEGIN { Q = tolower(Q); A = "abcdefghijklmnopqrstuvwxyz"; T = 0; for (i = 1; i <= 26; i++) C[i] = 0 }
+    $1 != "G" { next }
+    {
+      n = tolower($5)
+      if (Q != "" && index(n, Q) == 0) next
+      T++
+      for (i = 1; i <= 26; i++) if (index(n, Q substr(A, i, 1)) > 0) C[i]++
+    }
+    END { printf "%d", T; for (i = 1; i <= 26; i++) printf " %d", C[i]; printf "\n" }' "$idx"
+}
+
+# Counts for Browse by letter: other names first, then A to Z.
+find_first_counts() {
+  local idx="$CARD/find-index.tsv"
+  [ -f "$idx" ] || { printf '0'; for _ in $(seq 26); do printf ' 0'; done; printf '\n'; return 0; }
+  LC_ALL=C awk -F'\t' '
+    BEGIN { A = "abcdefghijklmnopqrstuvwxyz"; for (i = 1; i <= 26; i++) C[i] = 0; O = 0 }
+    $1 != "G" { next }
+    { c = tolower(substr($5, 1, 1)); p = index(A, c); if (c != "" && p > 0) C[p]++; else O++ }
+    END { printf "%d", O; for (i = 1; i <= 26; i++) printf " %d", C[i]; printf "\n" }' "$idx"
+}
+
+# The result menu's lines, from the sorted matches (stdin). Consoles get unique labels; a console with another
+# console's label gets its folder name added. Output lines:
+#   G key text count       every console with matches (for the console menu), in label order
+#   H key text             a heading, for each console shown (all, or FILT)
+#   R key n pos count label name   a game, numbered n across the screen, up to FIND_MAX
+#   M count                how many matches were left out (over FIND_MAX)
+find_model() { # filter
+  LC_ALL=C awk -F'\t' -v FILT="$1" -v MAX="$FIND_MAX" '
+    function fit(s, max,   cut, c) {
+      if (length(s) <= max) return s
+      cut = max
+      while (cut > 0) { c = substr(s, cut + 1, 1); if (c >= "\200" && c < "\300") cut--; else break }
+      return substr(s, 1, cut) ".."
+    }
+    {
+      key = $1 "/" $2
+      if (!(key in cnt)) { ng++; K[ng] = key; L[key] = $3; ROOT[key] = $1; SYS[key] = $2; cnt[key] = 0 }
+      cnt[key]++; NM[key, cnt[key]] = $4
+    }
+    END {
+      for (i = 1; i <= ng; i++) {
+        k = K[i]; d = fit(L[k], 30)
+        if (ROOT[k] == "other") d = d " (second card)"
+        D[k] = d; seen[d]++
+      }
+      for (i = 1; i <= ng; i++) { k = K[i]; if (seen[D[k]] > 1) D[k] = D[k] " (" SYS[k] ")" }
+      for (i = 1; i <= ng; i++) O[i] = K[i]
+      for (i = 2; i <= ng; i++) { v = O[i]; j = i - 1; while (j >= 1 && D[O[j]] > D[v]) { O[j + 1] = O[j]; j-- }; O[j + 1] = v }
+      for (i = 1; i <= ng; i++) { k = O[i]; printf "G\t%s\t%s (%d)\t%d\n", k, D[k], cnt[k], cnt[k] }
+      shown = 0; left = 0
+      for (i = 1; i <= ng; i++) {
+        k = O[i]; if (FILT != "" && k != FILT) continue
+        printf "H\t%s\t%s (%d)\n", k, D[k], cnt[k]
+        for (j = 1; j <= cnt[k]; j++) {
+          if (shown >= MAX) { left++; continue }
+          shown++
+          printf "R\t%s\t%d\t%d\t%d\t%s\t%s\n", k, shown, j, cnt[k], D[k], fit(NM[k, j], 32)
+        }
+      }
+      if (left > 0) printf "M\t%d\n", left
+    }'
+}
+
+# Shows the games for the current search: the typed letters (contains) or the browsed first letter.
+find_load() { # out-file
+  if [ -n "$FIND_BROWSE" ]; then find_matches "$FIND_BROWSE" first > "$1"
+  else find_matches "$FIND_LETTERS" contains > "$1"; fi
+}
+
+# The console menu: All, then each console that has a match, with its count. All brings every console back.
+find_pick_console() { # model-file
+  local -a items=() keys=()
+  local kind key text cnt total=0 choice i
+  while IFS=$'\t' read -r kind key text cnt; do
+    [ "$kind" = G ] || continue
+    total=$((total + cnt)); keys+=("$key"); items+=("$text")
+  done < "$1"
+  [ "${#items[@]}" -gt 0 ] || return 0
+  choice=$(ui_menu "Show only one console. All shows every console. B goes back." "All ($total)" "${items[@]}") || return 0
+  case "$choice" in
+    "All ("*) FIND_FILTER=""; return 0 ;;
+  esac
+  for i in "${!items[@]}"; do
+    if [ "${items[$i]}" = "$choice" ]; then FIND_FILTER="${keys[$i]}"; return 0; fi
+  done
+  return 0
+}
+
+# What one game is, and where it is in the menu's list. Starting it from here is not done.
+find_game_info() { # label pos count name
+  local msg
+  msg=$(printf '%s\n\n%s: place %s of %s when the list is sorted by name.\nThis is most likely; the menu may sort in another way.\n\nStarting a game from here is not done. Find it in the console'"'"'s list in the menu.' "$4" "$1" "$2" "$3")
+  ui_msg "$msg"
+}
+
+# The results menu, for the current search. The console and the letters are kept until the screen closes.
+# Items: a heading (a console; choosing it shows only that console), its notes, and its games, numbered across the
+# screen so each item text is unique. "Choose a console" opens the console menu.
+find_results() { # match-file
+  local model kind key a b c d e choice k where where2
+  local -a items=() note_lines=()
+  local -A head_key=() res_label=() res_pos=() res_cnt=() res_name=()
+  mapfile -t note_lines < <(awk -F'\t' '$1 == "N" { print $2 "/" $3 "\t" $4 }' "$CARD/find-index.tsv" 2>/dev/null)
+  model="$FS/dev/shm/rk3326-studio-find-model.$$"
+  while true; do
+    find_model "$FIND_FILTER" < "$1" > "$model"
+    items=(); head_key=(); where="All consoles"
+    while IFS=$'\t' read -r kind key a b c d e; do
+      case "$kind" in
+        G) [ "$key" = "$FIND_FILTER" ] && where="${a% (*}" ;;
+        H)
+          items+=("$a"); head_key["$a"]="$key"
+          for k in "${note_lines[@]}"; do
+            [ "${k%%$'\t'*}" = "$key" ] && items+=("Note: ${k#*$'\t'}")
+          done
+          ;;
+        R)
+          # fields: a = number across the screen, b = place in the console, c = console count, d = label, e = name
+          items+=("  $a. $e"); res_label[$a]="$d"; res_pos[$a]="$b"; res_cnt[$a]="$c"; res_name[$a]="$e"
+          ;;
+        M) items+=("More: $key matches are not shown. Type more letters to narrow the list.") ;;
+      esac
+    done < "$model"
+    if [ -n "$FIND_BROWSE" ]; then where2="starts with ${FIND_BROWSE^^}"
+    else where2="letters ${FIND_LETTERS^^}"; fi
+    choice=$(ui_menu "Games with $where2. Showing: $where. Press a console name to show only it." \
+      "Choose a console (now: $where)" "Change letters" "${items[@]}") || { rm -f -- "$model"; return 0; }
+    case "$choice" in
+      "Choose a console"*) find_pick_console "$model" ;;
+      "Change letters") rm -f -- "$model"; return 0 ;;
+      "  "[0-9]*)
+        k=${choice#  }; k=${k%%.*}
+        find_game_info "${res_label[$k]}" "${res_pos[$k]}" "${res_cnt[$k]}" "${res_name[$k]}"
+        ;;
+      Note:*) ui_msg "${choice#Note: }" ;;
+      More:*) ui_msg "$choice" ;;
+      *)
+        if [ -n "${head_key[$choice]+x}" ]; then FIND_FILTER="${head_key[$choice]}"; fi
+        ;;
+    esac
+  done
+}
+
+# Results for the current search, or a message when there are none.
+find_show() {
+  local match="$FS/dev/shm/rk3326-studio-find-match.$$" n
+  mkdir -p "$FS/dev/shm" 2>/dev/null
+  find_load "$match"
+  n=$(awk 'END { print NR + 0 }' "$match")
+  if [ "$n" = 0 ]; then
+    if [ -n "$FIND_BROWSE" ]; then
+      ui_msg "No game starts with ${FIND_BROWSE^^}. Pick another letter."
+    elif [ -n "$FIND_LETTERS" ]; then
+      if ui_yesno "No game has the letters ${FIND_LETTERS^^}. Remove the last letter to widen the search?" no; then
+        FIND_LETTERS=${FIND_LETTERS%?}; FIND_FILTER=""
+      fi
+    fi
+  else
+    find_results "$match"
+  fi
+  rm -f -- "$match"
+  return 0
+}
+
+FIND_ALPHABET="ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+find_browse() {
+  local counts choice i items=() c
+  counts=$(find_first_counts)
+  read -r -a c <<< "$counts"
+  for i in $(seq 26); do
+    items+=("${FIND_ALPHABET:i-1:1} (${c[$i]})")
+  done
+  items+=("Other (numbers, symbols) (${c[0]})")
+  choice=$(ui_menu "Browse: pick a first letter. B goes back." "${items[@]}") || return 0
+  case "$choice" in
+    Other*) FIND_BROWSE="#" ;;
+    *) FIND_BROWSE=$(printf '%s' "${choice%% *}" | tr 'A-Z' 'a-z') ;;
+  esac
+  FIND_LETTERS=""; FIND_FILTER=""
+  find_show
+  FIND_BROWSE=""
+  return 0
+}
+
+find_letters_menu() {
+  local counts total i choice text
+  local -a c items
+  while true; do
+    counts=$(find_letter_counts)
+    read -r -a c <<< "$counts"
+    total=${c[0]}
+    items=("Show results ($total)")
+    [ -n "$FIND_LETTERS" ] && items+=("Delete last letter")
+    items+=("Browse by letter")
+    for i in $(seq 26); do
+      items+=("${FIND_ALPHABET:i-1:1} (${c[$i]})")
+    done
+    if [ -n "$FIND_LETTERS" ]; then
+      text="Typed: ${FIND_LETTERS^^}. $total games have these letters. Press a letter to add it, or Show results."
+    else
+      text="Press a letter to add it. Two or three letters are usually enough. Show results is the first item."
+    fi
+    choice=$(ui_menu "$text" "${items[@]}") || return 0
+    case "$choice" in
+      "Show results ("*) find_show ;;
+      "Delete last letter") FIND_LETTERS=${FIND_LETTERS%?}; FIND_FILTER="" ;;
+      "Browse by letter") find_browse ;;
+      [A-Z]" ("*)
+        if [ "${#FIND_LETTERS}" -ge 12 ]; then
+          ui_msg "That is enough letters. Show results, or delete a letter."
+        else
+          FIND_LETTERS="$FIND_LETTERS$(printf '%s' "${choice%% *}" | tr 'A-Z' 'a-z')"; FIND_FILTER=""
+        fi
+        ;;
+    esac
+  done
+}
+
+screen_find_game() {
+  FIND_LETTERS=""; FIND_BROWSE=""; FIND_FILTER=""
+  if ! find_setup; then
+    ui_msg "The game list could not be made or saved on the card. Nothing was changed."
+    return 0
+  fi
+  if [ "$(grep -c '^G' -- "$CARD/find-index.tsv" 2>/dev/null)" = 0 ]; then
+    ui_msg "No games were found in the games folders. Check that the console folders are on the card."
+    return 0
+  fi
+  find_letters_menu
+  FIND_LETTERS=""; FIND_BROWSE=""; FIND_FILTER=""
+  return 0
+}
+
+screen_entry "Find a game" screen_find_game

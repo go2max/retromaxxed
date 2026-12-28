@@ -118,6 +118,14 @@ export function reportText(
   }
   lines.push(`Layout: ${LAYOUT_TEXT[report.layout]}`)
   if (report.cloneHint) lines.push(`Clone hint: ${report.cloneHint}`)
+  if (report.board) {
+    const b = report.board
+    const answer = b.answer === 'known' ? `Known board: ${b.board}` : b.answer === 'likely-clone' ? 'Likely a clone' : b.answer === 'blank' ? "Can't tell: blank card" : "Can't tell"
+    lines.push(`Board: ${answer}`)
+    if (b.basedOn.length > 0) lines.push(`  Based on: ${b.basedOn.join(', ')}`)
+    for (const e of b.evidence) lines.push(`  ${e}`)
+    if (b.speakerWarning) lines.push(`  ${b.speakerWarning}`)
+  }
 
   if (report.dtbs.length === 0) lines.push('Hardware files: none found')
   else {

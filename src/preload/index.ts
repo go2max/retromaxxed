@@ -78,8 +78,14 @@ const moveApi = {
   cards: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:cards', driveId),
   practiceRun: (driveId: string, cardId: string): Promise<FlashPlan | { status: 'failed'; why: string } | null> =>
     ipcRenderer.invoke('move:practice-run', driveId, cardId),
-  write: (driveId: string, cardId: string, typed: string, anyway?: boolean): Promise<{ status: 'blocked'; why: string } | { status: 'outcome'; outcome: FlashOutcome }> =>
-    ipcRenderer.invoke('move:write', driveId, cardId, typed, anyway === true),
+  write: (
+    driveId: string,
+    cardId: string,
+    typed: string,
+    anyway = false,
+    acceptUnknown = false
+  ): Promise<{ status: 'blocked'; why: string; found?: string | null } | { status: 'outcome'; outcome: FlashOutcome }> =>
+    ipcRenderer.invoke('move:write', driveId, cardId, typed, anyway === true, acceptUnknown === true),
   computerCheck: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:computer-check', driveId),
   cancelWrite: (): Promise<boolean> => ipcRenderer.invoke('move:write-cancel'),
   rufusCard: (driveId: string, cardId: string): Promise<unknown> => ipcRenderer.invoke('move:rufus-card', driveId, cardId),
@@ -226,6 +232,8 @@ const api = {
   runTool: (id: string, tool: string, action: string, args?: unknown): Promise<ToolResult> =>
     ipcRenderer.invoke('tools:run', id, tool, action, args),
   cancelTool: (tool: string): Promise<void> => ipcRenderer.invoke('tools:cancel', tool),
+  /** My cards (#139): the start screen's list and search. Ids only, never paths. */
+  myCards: (action: string, args?: unknown): Promise<unknown> => ipcRenderer.invoke('my-cards:run', action, args),
   /** Progress of a running tool. Returns a function that stops listening. */
   onToolProgress: (callback: (tool: string, progress: { done: number; total: number }) => void): (() => void) => {
     const listener = (_event: IpcRendererEvent, tool: string, progress: { done: number; total: number }) => callback(tool, progress)
@@ -240,7 +248,11 @@ const api = {
     set: (choice: ThemeChoice): Promise<ThemeChoice> => ipcRenderer.invoke('theme:set', choice)
   },
   openProject: (): Promise<void> => ipcRenderer.invoke('links:project'),
-  reportDevice: (): Promise<void> => ipcRenderer.invoke('links:report-device')
+  /** Opens the report form with these answers filled in. The address is built in the main process. */
+  reportDevice: (fields: Record<string, string>): Promise<{ status: 'opened' | 'refused' | 'failed' }> =>
+    ipcRenderer.invoke('links:report-device', fields),
+  /** Names of this computer (kept out of the report text) and the app version. */
+  deviceContext: (): Promise<{ privateWords: string[]; appVersion: string }> => ipcRenderer.invoke('links:device-context')
 }
 
 export type StudioApi = typeof api

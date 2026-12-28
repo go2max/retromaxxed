@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { crc32 } from 'node:zlib'
 import rawBios from '../../data/bios.json'
 import { TEMP_SUFFIX } from './backup'
-import { consoleInfo, consoleName } from './consoles'
+import { allConsoles, consoleInfo, consoleName } from './consoles'
 import { listGamesIn, type ListedFile } from './listing'
 import { isSaveFileName, PSP_SAVE_FOLDERS } from './saves'
 import { gamesPartitions } from './scan'
@@ -384,6 +384,12 @@ export async function planMoveToFolder(drive: Drive, gameId: string, folder: str
 
   const owner = ownerOf(gamesPartitions(drive), gameId)
   if (!owner) return emptyPlan(id, ['That game is no longer on the card.'])
+  // Arcade sets depend on files beside each other (parent and BIOS sets), so a single file never moves into or out of one.
+  const fromId = owner.localId.toLowerCase()
+  const fromArcade = allConsoles().some((c) => c.arcade && (fromId === c.folder || fromId.startsWith(`${c.folder}/`)))
+  if (info.arcade || fromArcade) {
+    return emptyPlan(id, ['Arcade sets depend on files beside each other, so this game is not moved between folders.'])
+  }
   const root = owner.partition.mountPath!
   let listing
   try {
@@ -1572,6 +1578,28 @@ export async function applyPictureEdits(
   const list = options.edits.filter((e) => /(^|\/)gamelist\.xml$/i.test(e.path) && e.expectSha !== null)
   const picture = options.edits.filter((e) => NEW_PICTURE.test(e.path) && e.expectSha === null)
   if (list.length !== 1 || picture.length !== 1) return failed
+  return exclusive(() => runEdits(drive, { ...options, pictures: true }, onProgress), failed)
+}
+
+/** Most pictures one batch change may write. One Undo takes back the whole batch. */
+export const MAX_PICTURE_BATCH = 200
+
+/**
+ * One change that writes many new PNGs and points gamelist.xml files at them (Find missing pictures). Every edit is
+ * either a new .png (must not exist yet) or a gamelist.xml (must still have the hash it was previewed with). Nothing
+ * is overwritten or deleted, and one Undo puts every file back. Same checks as applyPictureEdits, for many games.
+ */
+export async function applyPictureBatch(
+  drive: Drive,
+  options: { label: string | null; title: string; edits: TextEdit[] },
+  onProgress: OnProgress = () => {}
+): Promise<ApplyOutcome> {
+  const failed: ApplyOutcome = { status: 'failed', reason: 'other' }
+  if (!checkDrive(drive).ok || !Array.isArray(options.edits)) return failed
+  const pictures = options.edits.filter((e) => NEW_PICTURE.test(e.path) && e.expectSha === null)
+  const lists = options.edits.filter((e) => /(^|\/)gamelist\.xml$/i.test(e.path) && e.expectSha !== null)
+  if (pictures.length === 0 || pictures.length > MAX_PICTURE_BATCH) return failed
+  if (pictures.length + lists.length !== options.edits.length) return failed
   return exclusive(() => runEdits(drive, { ...options, pictures: true }, onProgress), failed)
 }
 

@@ -34,9 +34,6 @@ const SPLIT_PART = /\.(z\d{2}|\d{3})$/i
 const WINDOWS_BAD_CHARS = /[<>:"|?*]/
 const CONTROL_CHARS = /[\u0000-\u001f\u007f]/
 const RESERVED_NAME = /^(con|prn|aux|nul|com\d|lpt\d)$/i
-/** Consoles that never get archives unpacked, whatever their types: arcade sets and programs that aren't game files. */
-const NEVER_UNPACKED = new Set(['scummvm', 'dos', 'ports'])
-const ARCADE_FAMILY = /^(arcade|mame|cps|neogeo|atomiswave|naomi|daphne|alg)/
 
 /** An archive that can't be unpacked, with the reason in plain words. Never shows a card path. */
 export class ArchiveProblem extends Error {
@@ -107,10 +104,12 @@ export interface UnpackPlan {
 
 /* ---------- Which consoles and archives are looked at ---------- */
 
-/** Arcade sets, DOS, ScummVM and ports folders are never unpacked. */
+/**
+ * Arcade sets and programs that aren't game files (DOS, ScummVM, ports) are never unpacked. The flags come from
+ * data/consoles.json only; this file keeps no list of its own.
+ */
 export function unpackableConsole(info: ConsoleInfo): boolean {
-  if (info.arcade || NEVER_UNPACKED.has(info.folder) || ARCADE_FAMILY.test(info.folder)) return false
-  return true
+  return !info.arcade && !info.noUnpack
 }
 
 /** Whether the file system name is FAT (FAT12, FAT16, FAT32 or msdos). exFAT is not FAT for this rule. */

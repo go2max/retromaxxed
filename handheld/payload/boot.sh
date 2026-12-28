@@ -264,7 +264,7 @@ allowed_entry() { # kind group a b c d
       esac
       ;;
     added) is_system_file "$a" || return 1 ;;
-    mkdir) is_system_dir "$a" || is_rewind_dir "$a" || return 1 ;;
+    mkdir) is_system_dir "$a" || is_override_dir "$a" || return 1 ;;
     cfile)
       case "$a" in "$ES_COLLECTIONS"/custom-*.cfg) ;; *) return 1 ;; esac
       case "${a#"$ES_COLLECTIONS"/custom-}" in */*) return 1 ;; esac
@@ -277,9 +277,15 @@ allowed_entry() { # kind group a b c d
       case "$b" in ''|*,*) return 1 ;; esac
       case "$c" in created|existed) ;; *) return 1 ;; esac
       ;;
-    ovnew) is_rewind_file "$a" || return 1 ;;
+    ovnew) is_override_file "$a" || return 1 ;;
+    ovkey)
+      is_override_file "$a" || return 1
+      case "$b" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac
+      case "$c" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac
+      case "$d" in nl|-) ;; *) return 1 ;; esac
+      ;;
     ovold)
-      is_rewind_file "$a" || return 1
+      is_override_file "$a" || return 1
       case "$b" in "$ORIGINALS"/*) ;; *) return 1 ;; esac
       ;;
     link)
@@ -316,7 +322,7 @@ allowed_entry() { # kind group a b c d
 
 # Undoes one journal entry. Returns non-zero when it could not be done, so it stays in the journal.
 undo_entry() { # kind group a b c d
-  local kind="$1" group="$2" a="$3" b="$4" c="$5" d="$6" tmp
+  local kind="$1" group="$2" a="$3" b="$4" c="$5" d="$6" tmp want was_last
   if ! allowed_entry "$kind" "$group" "$a" "$b" "$c" "$d"; then
     say "left alone a journal entry that names something this app may not change"
     return 1
@@ -341,10 +347,38 @@ undo_entry() { # kind group a b c d
       rmdir -- "$a" 2>/dev/null
       ;;
     ovnew)
-      # Removed only while it still holds what the app wrote. A changed file is kept, and the entry is dropped.
       [ -e "$a" ] || return 0
-      if [ "$(file_sha "$a")" = "$d" ]; then rm -f -- "$a" || return 1; return 0; fi
-      say "left alone a rewind file that was changed after the app made it"
+      if [ -n "$d" ] && [ "$d" != - ]; then
+        # Written by the rewind-only version: removed only while it still holds what the app wrote.
+        if [ "$(file_sha "$a")" = "$d" ]; then rm -f -- "$a" || return 1; return 0; fi
+        say "left alone a rewind file that was changed after the app made it"
+        return 0
+      fi
+      # Removed only when nothing is left in it. A file with the person's own lines in it is kept.
+      if [ -f "$a" ] && [ ! -L "$a" ] && ! grep -q '[^[:space:]]' "$a"; then rm -f -- "$a" || return 1; fi
+      ;;
+    ovkey)
+      # Takes back exactly the line the app added. A line the person changed is left alone and the entry is dropped.
+      [ -f "$a" ] || return 0
+      want="$b = \"$c\""
+      if ! grep -qxF -- "$want" "$a"; then
+        say "left alone a setting in an override file that was changed after the app set it"
+        return 0
+      fi
+      was_last=0
+      [ "$(tail -n 1 -- "$a")" = "$want" ] && was_last=1
+      tmp="$a.rk3326-tmp"
+      awk -v want="$want" '{ lines[NR] = $0 } END {
+        last = 0
+        for (i = 1; i <= NR; i++) if (lines[i] == want) last = i
+        for (i = 1; i <= NR; i++) if (i != last) print lines[i]
+      }' "$a" > "$tmp" || { rm -f -- "$tmp"; return 1; }
+      # The app added a line break before its line when the file had none at the end: that break goes too.
+      if [ "$d" = nl ] && [ "$was_last" = 1 ]; then
+        head -c -1 -- "$tmp" > "$tmp.2" && mv -f -- "$tmp.2" "$tmp" || { rm -f -- "$tmp" "$tmp.2"; return 1; }
+      fi
+      flush "$tmp"
+      mv -f -- "$tmp" "$a" || { rm -f -- "$tmp"; return 1; }
       ;;
     ovold)
       # Put back exactly from the copy kept before the change, only while the file still holds what the app wrote.
@@ -989,7 +1023,8 @@ apply_emulator_settings() {
       CHOICE_NOTES+=("$tid: no PPSSPP settings file was found on the games cards (PPSSPP may not have been run yet), so nothing was changed.")
       continue
     fi
-    if [ "$tfile" != ppsspp ] && [ "$tfile" != rewind_core ] && ! any_plain_file "${files[@]}"; then
+    # The per-console settings (rewind_core, shape_core) are written by apply_core_overrides, not by the file loop here.
+    if [ "$tfile" != ppsspp ] && [ "$tfile" != rewind_core ] && [ "$tfile" != shape_core ] && ! any_plain_file "${files[@]}"; then
       CHOICE_NOTES+=("$tid: $(emulator_name "$tfile") has no settings file yet (it may not have been run), so nothing was changed.")
       continue
     fi
@@ -1091,17 +1126,20 @@ apply_console_menu() {
   return 0
 }
 
-# ---- Rewind for older consoles: RetroArch's per-core override files ----
+# ---- Per-console settings: RetroArch's per-core override files (rewind and screen shape) ----
 
-# The cores this app may give rewind to. Each core's name is what RetroArch calls it (the corename in its info file).
-REWIND_CORES=("FCEUmm" "Snes9x" "Gambatte" "Genesis Plus GX")
+# The cores this app may give per-console settings to. Each name is what RetroArch calls the core (the corename in its
+# info file). Only these cores have their override files written.
+OVERRIDE_CORES=("FCEUmm" "Snes9x" "Gambatte" "Genesis Plus GX")
+# The screen-shape setting for each core, as "setting id:core". The ids are in data/handheld-settings.json.
+SHAPE_CORES=("shape_nes:FCEUmm" "shape_snes:Snes9x" "shape_gb:Gambatte" "shape_md:Genesis Plus GX")
 
 file_sha() { sha256sum -- "$1" 2>/dev/null | cut -d' ' -f1; }
 
 # The folder RetroArch keeps its per-core override files in, for one retroarch.cfg. Its rgui_config_directory is used
 # when it is an absolute path or ~/ path under /home/ark/.config/. Empty or "default" means RetroArch's own "config"
 # folder next to retroarch.cfg. Prints nothing when the value is anything else.
-rewind_config_dir() { # retroarch.cfg
+override_config_dir() { # retroarch.cfg
   local cfg="$1" raw dir
   raw=$(sed -n 's/^rgui_config_directory[[:space:]]*=[[:space:]]*"\{0,1\}\([^"]*\)"\{0,1\}[[:space:]]*$/\1/p' "$cfg" | head -n 1)
   case "$raw" in
@@ -1116,10 +1154,10 @@ rewind_config_dir() { # retroarch.cfg
 }
 
 # True for a per-core override file this app may write: <folder>/<core>/<core>.cfg for one of the cores above.
-is_rewind_file() {
+is_override_file() {
   local core
   case "$1" in *..*) return 1 ;; "$FS"/home/ark/.config/*) ;; *) return 1 ;; esac
-  for core in "${REWIND_CORES[@]}"; do
+  for core in "${OVERRIDE_CORES[@]}"; do
     if [ "$(basename -- "$1")" = "$core.cfg" ] && [ "$(basename -- "${1%/*}")" = "$core" ]; then
       [ ! -L "$1" ] && [ ! -L "${1%/*}" ] && return 0
       return 1
@@ -1129,93 +1167,96 @@ is_rewind_file() {
 }
 
 # True for a folder under /home/ark/.config/ that this app may create for an override file (not a link).
-is_rewind_dir() {
+is_override_dir() {
   case "$1" in *..*) return 1 ;; "$FS"/home/ark/.config/?*) ;; *) return 1 ;; esac
   [ ! -L "$1" ]
 }
 
-# The journal's line for a file this app wrote (ovnew: it made the file; ovold: it changed one), for one group. Empty if none.
-rewind_record() { # group file
-  [ -r "$MANIFEST" ] || return 0
-  ENV_G="$1" ENV_F="$2" awk -F'\t' '
-    ($1 == "ovnew" || $1 == "ovold") && $2 == ENVIRON["ENV_G"] && $3 == ENVIRON["ENV_F"] { line = $0 }
-    END { if (line != "") print line }' "$MANIFEST"
+# The RetroArch keys for one screen shape, as "key=value" lines. "original" keeps the picture's own proportions (RetroArch's
+# default, and it uses the aspect ratio set in retroarch.cfg). "fill" stretches the picture to the whole screen. "integer"
+# scales in whole steps only. Keys: video_force_aspect and video_scale_integer (RetroArch configuration.c, and
+# settings/settings_def_video_output_misc.h); stretch is !video_force_aspect (gfx/video_driver.c).
+shape_pairs() { # original|fill|integer
+  case "$1" in
+    original) printf '%s\n' "video_force_aspect=true" "video_scale_integer=false" ;;
+    fill) printf '%s\n' "video_force_aspect=false" "video_scale_integer=false" ;;
+    integer) printf '%s\n' "video_force_aspect=true" "video_scale_integer=true" ;;
+  esac
 }
 
-# The text the override file should hold: the file as it is, with rewind_enable set and, when a buffer is given,
-# rewind_buffer_size set. A key that is already there is replaced in place; a missing key is added at the end.
-rewind_text() { # file enable buffer
-  local src="$1" en="$2" buf="$3"
-  [ -f "$src" ] || src=/dev/null
-  awk -v en="$en" -v buf="$buf" '
-    BEGIN { seen_en = 0; seen_buf = 0 }
-    /^rewind_enable[[:space:]]*=/ { if (!seen_en) print "rewind_enable = \"" en "\""; seen_en = 1; next }
-    /^rewind_buffer_size[[:space:]]*=/ {
-      if (buf != "") { if (!seen_buf) print "rewind_buffer_size = \"" buf "\""; seen_buf = 1; next }
-      seen_buf = 1
-    }
-    { print }
-    END {
-      if (!seen_en) print "rewind_enable = \"" en "\""
-      if (buf != "" && !seen_buf) print "rewind_buffer_size = \"" buf "\""
-    }' "$src"
-}
-
-# Turns rewind on for one core in one override file. Changes only that file, journals what it changes first, and
-# leaves the file alone when the person has changed it since the app wrote it.
-rewind_write() { # group folder core file buffer
-  local group="$1" dir="$2" core="$3" f="$4" buf="$5" rec kind copy tmp sha made
-  local -a folders=()
-  is_rewind_file "$f" || return 1
-  is_rewind_dir "$dir" || return 1
-  rec=$(rewind_record "$group" "$f")
-  if [ -n "$rec" ]; then
-    IFS=$'\t' read -r kind _ _ _ _ sha <<< "$rec"
-    if [ "$(file_sha "$f")" != "$sha" ]; then
-      CHOICE_NOTES+=("Rewind for $core: the file was changed after the app set it, so it is left as it is.")
-      return 0
-    fi
-    # Already ours: write the same text again, or do nothing when it is the same.
-    tmp="$f.rk3326-tmp"
-    rewind_text "$f" true "$buf" > "$tmp" && [ "$(file_sha "$tmp")" = "$sha" ] && { rm -f -- "$tmp"; return 0; }
-    rm -f -- "$tmp"
-    restore_matching "$group"
-  fi
-  if [ -f "$f" ] && [ ! -L "$f" ]; then
-    copy="$ORIGINALS/rewind-$(printf '%s' "$group" | tr -c 'A-Za-z0-9' '_')"
-    tmp="$f.rk3326-tmp"
-    rewind_text "$f" true "$buf" > "$tmp" || { rm -f -- "$tmp"; return 1; }
-    [ "$(file_sha "$tmp")" = "$(file_sha "$f")" ] && { rm -f -- "$tmp"; return 0; }
-    mkdir -p "$ORIGINALS" 2>/dev/null
-    cp -p -- "$f" "$copy" && flush "$copy" || { rm -f -- "$tmp" "$copy"; return 1; }
-    journal ovold "$group" "$f" "$copy" - "$(file_sha "$tmp")" || { rm -f -- "$tmp"; return 1; }
-  else
-    [ -e "$f" ] || [ -L "$f" ] && return 1
-    folders=("$dir" "$dir/$core")
-    for made in "${folders[@]}"; do
+# Adds the app's lines to one override file. Each line is journaled before it is written, so an undo can take exactly it
+# back. A key the person already set in the file is never changed: it is left as it is and reported.
+override_add() { # group folder core file tag key=value...
+  local group="$1" dir="$2" core="$3" f="$4" tag="$5" pair key val nl made tmp
+  shift 5
+  is_override_file "$f" || return 1
+  is_override_dir "$dir" || return 1
+  if [ ! -e "$f" ] && [ ! -L "$f" ]; then
+    for made in "$dir" "$dir/$core"; do
       if [ ! -e "$made" ]; then
         mkdir -- "$made" || return 1
         journal mkdir "$group" "$made" - - - || return 1
       fi
     done
     [ -d "$dir/$core" ] && [ ! -L "$dir/$core" ] || return 1
-    tmp="$f.rk3326-tmp"
-    rewind_text "$f" true "$buf" > "$tmp" || { rm -f -- "$tmp"; return 1; }
-    journal ovnew "$group" "$f" - - "$(file_sha "$tmp")" || { rm -f -- "$tmp"; return 1; }
+    journal ovnew "$group" "$f" - - - || return 1
+  elif [ ! -f "$f" ] || [ -L "$f" ]; then
+    return 1
   fi
-  flush "$tmp"
-  mv -f -- "$tmp" "$f" || { rm -f -- "$tmp"; return 1; }
+  for pair in "$@"; do
+    key=${pair%%=*}; val=${pair#*=}
+    if [ -f "$f" ] && grep -qE "^[[:space:]]*$key[[:space:]]*=" "$f"; then
+      CHOICE_NOTES+=("$tag: $key is already set in $core's override file, so it is left as it is.")
+      continue
+    fi
+    nl=-
+    if [ -s "$f" ] && [ -n "$(tail -c 1 -- "$f")" ]; then nl=nl; fi
+    journal ovkey "$group" "$f" "$key" "$val" "$nl" || return 1
+    tmp="$f.rk3326-tmp"
+    # Each step must work: a file that was only partly read must never take the place of the person's own.
+    : > "$tmp" || return 1
+    if [ -f "$f" ]; then cat -- "$f" > "$tmp" || { rm -f -- "$tmp"; return 1; }; fi
+    if [ "$nl" = nl ]; then printf '\n' >> "$tmp" || { rm -f -- "$tmp"; return 1; }; fi
+    printf '%s = "%s"\n' "$key" "$val" >> "$tmp" || { rm -f -- "$tmp"; return 1; }
+    flush "$tmp"
+    mv -f -- "$tmp" "$f" || { rm -f -- "$tmp"; return 1; }
+  done
   return 0
 }
 
-# Sets rewind per console from the card's choices, in RetroArch's per-core override files, one set per RetroArch folder
-# (32-bit and 64-bit). Rewind is never turned on in retroarch.cfg itself. When the choice is off, what this app wrote is
-# put back. Waits while RetroArch runs (apply_emulator_settings says so).
-apply_rewind_overrides() {
-  local cfg tag dir core on want buf bufnow
+# Sets the per-console settings for one core in one RetroArch folder, from what apply_core_overrides has taken back.
+apply_core_override() { # tag folder core on buffer
+  local tag="$1" dir="$2" core="$3" on="$4" buf="$5" group f entry sid choice
+  local -a pairs=() shape=()
+  group="ov:$tag:$core"; f="$dir/$core/$core.cfg"
+  if [ -n "$on" ]; then
+    pairs+=("rewind_enable=true")
+    [ -n "$buf" ] && pairs+=("rewind_buffer_size=$buf")
+  fi
+  for entry in "${SHAPE_CORES[@]}"; do
+    [ "${entry#*:}" = "$core" ] || continue
+    sid=${entry%%:*}
+    choice=${CHOICES[$sid]:-}
+    case "$choice" in original|fill|integer) ;; *) continue ;; esac
+    mapfile -t shape < <(shape_pairs "$choice")
+    pairs+=("${shape[@]}")
+  done
+  [ "${#pairs[@]}" -gt 0 ] || return 0
+  override_add "$group" "$dir" "$core" "$f" "$tag" "${pairs[@]}" ||
+    CHOICE_NOTES+=("$core could not be set in $tag. The file is left as it was.")
+}
+
+# Sets rewind and screen shape per console from the card's choices, in RetroArch's per-core override files, one set per
+# RetroArch folder (32-bit and 64-bit). Rewind is never turned on in retroarch.cfg itself, and no global key is changed.
+# Waits while RetroArch runs (apply_emulator_settings says so).
+apply_core_overrides() {
+  local cfg tag dir core on want buf bufnow any entry
   if pgrep -x retroarch >/dev/null 2>&1 || pgrep -x retroarch32 >/dev/null 2>&1; then return 0; fi
-  on=""; want=""
-  [ "${CHOICES[rewind_cores]:-}" = true ] && on=true
+  on=""; want=""; any=""
+  [ "${CHOICES[rewind_cores]:-}" = true ] && on=true && any=1
+  for entry in "${SHAPE_CORES[@]}"; do
+    case "${CHOICES[${entry%%:*}]:-}" in original|fill|integer) any=1 ;; esac
+  done
   case "${CHOICES[rewind_buffer]:-}" in 10|20|50) want=${CHOICES[rewind_buffer]} ;; esac
   for cfg in "${RETROARCH_CFGS[@]}"; do
     buf=$want # each folder decides for itself whether the buffer can be set
@@ -1234,18 +1275,17 @@ apply_rewind_overrides() {
         buf=""
       fi
     fi
-    dir=$(rewind_config_dir "$cfg")
+    dir=$(override_config_dir "$cfg")
     if [ -z "$dir" ]; then
-      [ -n "$on" ] && CHOICE_NOTES+=("Rewind for $tag: the config folder in $tag/retroarch.cfg is not one this app accepts, so nothing was written.")
+      [ -n "$any" ] && CHOICE_NOTES+=("Per-console settings for $tag: the config folder in $tag/retroarch.cfg is not one this app accepts, so nothing was written.")
       continue
     fi
-    for core in "${REWIND_CORES[@]}"; do
-      if [ -n "$on" ]; then
-        rewind_write "rewind:$tag:$core" "$dir" "$core" "$dir/$core/$core.cfg" "$buf" ||
-          CHOICE_NOTES+=("Rewind for $core could not be set in $tag. The file is left as it was.")
-      else
-        restore_matching "rewind:$tag:$core"
-      fi
+    # Everything this app wrote in this folder is taken back first, newest first, so the folders it made are removed too.
+    # Then the file always ends up with exactly what the card asks for now. A key the person set is never touched.
+    restore_matching "rewind:$tag:*" # written by the rewind-only version of this script; taken back once
+    restore_matching "ov:$tag:*"
+    for core in "${OVERRIDE_CORES[@]}"; do
+      apply_core_override "$tag" "$dir" "$core" "$on" "$buf"
     done
   done
   write_choice_notes
@@ -1851,7 +1891,7 @@ before_stage() {
   switch_dark_os_volume
   apply_emulator_settings
   apply_console_menu
-  apply_rewind_overrides
+  apply_core_overrides
   apply_timezone
   apply_clock
   local theme="" use_pictures=0

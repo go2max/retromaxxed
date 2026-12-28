@@ -83,9 +83,9 @@ export async function listGamesIn(root: string, options: ListOptions): Promise<P
   const gameFiles = new Map<string, ListedFile[]>()
   let unreadableFiles = 0
   for (const info of allConsoles()) {
-    const folder = folderNames.get(info.folder)
+    const folder = await cardFolderFor(root, info, folderNames)
     if (!folder) continue
-    const listing = await listConsole(join(root, folder), folder, info, options)
+    const listing = await listConsole(join(root, ...folder.split('/')), folder, info, options)
     games.push(...listing.games)
     notes.push(...listing.notes)
     unreadableFiles += listing.unreadable
@@ -93,6 +93,25 @@ export async function listGamesIn(root: string, options: ListOptions): Promise<P
   }
   games.sort((a, b) => a.consoleFolder.localeCompare(b.consoleFolder) || a.id.localeCompare(b.id))
   return options.files ? { games, notes, gameFiles, unreadableFiles } : { games, notes, unreadableFiles }
+}
+
+/**
+ * The folder for a known console, as the card spells it, with "/" between parts (such as "PICO-8/carts"), or null
+ * when the card has no such folder. Each part is matched without regard to letter case. Only reads directory names.
+ */
+export async function cardFolderFor(
+  root: string,
+  info: ConsoleInfo,
+  topNames: Map<string, string>
+): Promise<string | null> {
+  const [head, nested] = info.folder.split('/')
+  const first = topNames.get(head ?? '')
+  if (first === undefined) return null
+  if (nested === undefined) return first
+  const entries = await readdir(join(root, first), { withFileTypes: true }).catch(() => null)
+  if (!entries) return null
+  const second = entries.find((e) => e.isDirectory() && e.name.toLowerCase() === nested)
+  return second ? `${first}/${second.name}` : null
 }
 
 /** Lists one console folder. `folder` is the folder's name on the card. */
