@@ -559,7 +559,7 @@ function ResultNote({ result, onOpenHistory }: { result: RestoreOutcome; onOpenH
 
 function partWords(parts: PartOutcome[]): string {
   const saves = parts.reduce((sum, p) => sum + p.saves, 0)
-  const where = parts.map((p) => p.label).join(', ')
+  const where = parts.map((p) => p.shown).join(', ')
   return `${saves.toLocaleString()} ${saves === 1 ? 'save' : 'saves'} on ${where}`
 }
 
