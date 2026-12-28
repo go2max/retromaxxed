@@ -2,10 +2,51 @@
   "format": 1,
   "settings": [
     {
+      "id": "auto_save",
+      "name": "Save on quit",
+      "help": "Keeps a copy of the exact moment when you quit a game; it is not a replacement for saving in the game, and loading it can bring back an older moment.",
+      "group": "Saving",
+      "file": "retroarch",
+      "key": "savestate_auto_save",
+      "style": "ra",
+      "values": [
+        { "value": "true", "label": "On" },
+        { "value": "false", "label": "Off" }
+      ]
+    },
+    {
+      "id": "auto_load",
+      "name": "Start at the saved moment",
+      "help": "Starts a game again from the copy made when you quit; it is not a replacement for saving in the game, and it can bring back an older moment.",
+      "group": "Saving",
+      "file": "retroarch",
+      "key": "savestate_auto_load",
+      "style": "ra",
+      "values": [
+        { "value": "true", "label": "On" },
+        { "value": "false", "label": "Off" }
+      ]
+    },
+    {
+      "id": "autosave_interval",
+      "name": "Write in-game saves to the card",
+      "help": "Writes your in-game saves to the card every so often; a short interval writes to the card more often, and this is not a replacement for saving in the game.",
+      "group": "Saving",
+      "file": "retroarch",
+      "key": "autosave_interval",
+      "style": "ra",
+      "values": [
+        { "value": "0", "label": "Off" },
+        { "value": "60", "label": "Every minute" },
+        { "value": "300", "label": "Every 5 minutes" },
+        { "value": "600", "label": "Every 10 minutes" }
+      ]
+    },
+    {
       "id": "rewind",
       "name": "Rewind",
       "help": "Lets you step back a few seconds in a game. It uses a little more power.",
-      "group": "RetroArch",
+      "group": "Playing",
       "file": "retroarch",
       "key": "rewind_enable",
       "style": "ra",
@@ -18,7 +59,7 @@
       "id": "run_ahead",
       "name": "Run-ahead",
       "help": "Cuts the delay between a button press and the screen in some games. Older handhelds may slow down with it on.",
-      "group": "RetroArch",
+      "group": "Playing",
       "file": "retroarch",
       "key": "run_ahead_enabled",
       "style": "ra",
@@ -31,7 +72,7 @@
       "id": "shaders",
       "name": "Screen effects",
       "help": "Turns on the screen effect you picked in RetroArch. Pick it in RetroArch first; this only switches it on or off.",
-      "group": "RetroArch",
+      "group": "Playing",
       "file": "retroarch",
       "key": "video_shader_enable",
       "style": "ra",
@@ -44,7 +85,7 @@
       "id": "fast_forward",
       "name": "Fast-forward speed",
       "help": "How fast a game can run when you hold fast-forward.",
-      "group": "RetroArch",
+      "group": "Playing",
       "file": "retroarch",
       "key": "fastforward_ratio",
       "style": "ra",
@@ -53,6 +94,65 @@
         { "value": "2.00", "label": "2 times" },
         { "value": "3.00", "label": "3 times" },
         { "value": "4.00", "label": "4 times" }
+      ]
+    }
+  ],
+  "psp": [
+    {
+      "id": "psp_frame_skip",
+      "name": "Frame skipping",
+      "help": "Skips drawing some frames so slow games run faster. Skipped frames make motion look choppy.",
+      "group": "PSP (PPSSPP)",
+      "file": "ppsspp",
+      "section": "Graphics",
+      "key": "FrameSkip",
+      "style": "ini",
+      "values": [
+        { "value": "0", "label": "Off" },
+        { "value": "1", "label": "1 frame" },
+        { "value": "2", "label": "2 frames" }
+      ]
+    },
+    {
+      "id": "psp_resolution",
+      "name": "Screen size",
+      "help": "Draws the game larger inside PPSSPP. 1x is the game's own size and the fastest. 2x looks sharper but needs a faster chip.",
+      "group": "PSP (PPSSPP)",
+      "file": "ppsspp",
+      "section": "Graphics",
+      "key": "InternalResolution",
+      "style": "ini",
+      "values": [
+        { "value": "1", "label": "1x (the game's own size)" },
+        { "value": "2", "label": "2x (sharper, slower)" }
+      ]
+    },
+    {
+      "id": "psp_auto_frame_skip",
+      "name": "Automatic frame skipping",
+      "help": "PPSSPP skips frames on its own when a game slows down. Motion can look uneven. Turning it on turns off Skip buffer effects.",
+      "group": "PSP (PPSSPP)",
+      "file": "ppsspp",
+      "section": "Graphics",
+      "key": "AutoFrameSkip",
+      "style": "ini",
+      "values": [
+        { "value": "true", "label": "On" },
+        { "value": "false", "label": "Off" }
+      ]
+    },
+    {
+      "id": "psp_skip_buffer",
+      "name": "Skip buffer effects",
+      "help": "Skips some extra drawing PPSSPP uses for screen effects. Faster on slow handhelds. Some games may lose an effect or show a small glitch.",
+      "group": "PSP (PPSSPP)",
+      "file": "ppsspp",
+      "section": "Graphics",
+      "key": "SkipBufferEffects",
+      "style": "ini",
+      "values": [
+        { "value": "true", "label": "On" },
+        { "value": "false", "label": "Off" }
       ]
     }
   ]

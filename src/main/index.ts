@@ -1,10 +1,23 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, net, shell, type OpenDialogOptions, type WebContents } from 'electron'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, net, shell, type OpenDialogOptions, type WebContents } from 'electron'
+import { randomBytes } from 'node:crypto'
+import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { release, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checkBackup, createBackup, listBackups, planBackup } from '../core/backup'
 import { readCheckRecords, saveCheckRecord } from '../core/backup-checks'
 import { checkArtwork, openArtReader, type ArtReader } from '../core/artwork'
+import {
+  applyPictureChange,
+  checkSource,
+  fitWithin,
+  MAX_SOURCE_BYTES,
+  parsePictureRequest,
+  pictureSize,
+  previewPictureChange,
+  type ArtPictureOutcome,
+  type PickedPicture
+} from '../core/picture-change'
+import { orientPixels, readPictureHeader } from '../core/personal-photos'
 import { allConsoles } from '../core/consoles'
 import { checkCode, parseCheatsDetailed, readGameCheats } from '../core/cheats'
 import { hasCheatIndex } from '../core/cheat-index'
@@ -18,11 +31,12 @@ import { reportText } from '../core/report-text'
 import { checkDrive } from '../core/safety'
 import { registerMoveHandlers } from './move'
 import { registerHandheld } from './handheld'
-import { applyAndRecord, saveCheatsAndRecord, undoAndRecord } from './record'
+import { applyAndRecord, cardName, recordEntry, saveCheatsAndRecord, undoAndRecord } from './record'
 import { addSampleHandheld } from './sample-handheld'
 import { makeSampleCard } from '../core/sample'
 import { scanCard, withGamesPartition } from '../core/scan'
 import { runSelfCheckIfRequested } from './self-check'
+import { applySavedTheme, registerThemeHandlers, windowBackground } from './theme'
 import { registerTools } from './tools'
 import { registerSaveHandlers } from './saves'
 import type {
@@ -719,6 +733,102 @@ ipcMain.handle('art:open-reference', async (_event, id: unknown, gameId: unknown
   if (url) await shell.openExternal(url.href)
 })
 
+// Change one game's picture. The file is chosen in a dialog here; the window gets a token and sizes, never a path.
+// The new picture is resized here (nativeImage) and kept in memory until it is applied or dropped.
+const PICTURE_TOKENS = 4
+const pendingPictures = new Map<string, { driveId: string; png: Buffer }>()
+
+function keepPicture(driveId: string, png: Buffer): string {
+  const token = randomBytes(12).toString('hex')
+  pendingPictures.set(token, { driveId, png })
+  if (pendingPictures.size > PICTURE_TOKENS) pendingPictures.delete(pendingPictures.keys().next().value!)
+  return token
+}
+
+async function preparePicture(driveId: string, path: string): Promise<PickedPicture> {
+  const info = await stat(path).catch(() => null)
+  if (!info?.isFile()) return { problem: "That file couldn't be opened." }
+  if (info.size > MAX_SOURCE_BYTES) return { problem: 'This picture is too big to use.' }
+  const bytes = await readFile(path).catch(() => null)
+  if (!bytes) return { problem: "That file couldn't be opened." }
+  // Size and pixels are checked from the header first, so nothing huge is decoded.
+  const check = checkSource(bytes)
+  if (!check.ok) return { problem: check.reason }
+  const header = readPictureHeader(bytes)
+  const orientation = header && 'orientation' in header ? header.orientation : 1
+  let image = nativeImage.createFromBuffer(bytes)
+  if (image.isEmpty()) return { problem: "This picture couldn't be opened." }
+  let size = image.getSize()
+  // A phone photo may be stored sideways with an EXIF orientation tag. Turn the pixels first, then resize.
+  if (orientation !== 1) {
+    const turned = orientPixels(image.toBitmap(), size.width, size.height, orientation)
+    image = nativeImage.createFromBitmap(Buffer.from(turned.px), { width: turned.width, height: turned.height })
+    size = { width: turned.width, height: turned.height }
+    if (image.isEmpty()) return { problem: "This picture couldn't be turned, so it wasn't used." }
+  }
+  const to = fitWithin(size.width, size.height)
+  const scaled = to.width === size.width && to.height === size.height ? image : image.resize({ width: to.width, height: to.height, quality: 'best' })
+  const png = scaled.toPNG()
+  if (pictureSize(png)?.type !== 'png') return { problem: 'This picture could not be prepared.' }
+  return { token: keepPicture(driveId, png), from: { width: size.width, height: size.height }, to }
+}
+
+ipcMain.handle('art:pick-picture', async (event, id: unknown, gameId: unknown) => {
+  if (typeof gameId !== 'string') return { problem: 'Choose a game first.' }
+  const drive = await findDrive(id)
+  if (!drive) return { problem: 'That card is not on the computer.' }
+  const owner = BrowserWindow.fromWebContents(event.sender)
+  const options: OpenDialogOptions = {
+    title: 'Choose a picture',
+    properties: ['openFile'],
+    filters: [
+      { name: 'Pictures', extensions: ['png', 'jpg', 'jpeg'] },
+      { name: 'All files', extensions: ['*'] }
+    ]
+  }
+  const picked = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options)
+  const path = picked.filePaths[0]
+  if (picked.canceled || !path) return null
+  return preparePicture(drive.id, path)
+})
+
+ipcMain.handle('art:picture-preview', async (_event, id: unknown, gameId: unknown, token: unknown) => {
+  const drive = await findDrive(id)
+  const pending = typeof token === 'string' ? pendingPictures.get(token) : undefined
+  if (!drive || !pending || pending.driveId !== drive.id) return { ok: false, reason: 'Choose a picture first.' }
+  const request = parsePictureRequest({ gameId }, false)
+  if (!request.ok) return { ok: false, reason: request.reason }
+  const result = await previewPictureChange(drive, request.value, pending.png)
+  if (!result.ok) return result
+  return { ...result, newImage: { type: 'image/png' as const, data: new Uint8Array(pending.png) } }
+})
+
+ipcMain.handle('art:picture-apply', async (_event, id: unknown, gameId: unknown, version: unknown, token: unknown): Promise<ArtPictureOutcome> => {
+  // Shares the busy flag with apply, undo and backup, and claims it before the first await.
+  if (busy) return { status: 'failed', reason: 'Another change is running on this computer. Nothing was changed. Try again in a moment.' }
+  busy = true
+  let touched: string | null = null
+  try {
+    const drive = await findDrive(id)
+    const pending = typeof token === 'string' ? pendingPictures.get(token) : undefined
+    if (!drive || !pending || pending.driveId !== drive.id) return { status: 'failed', reason: 'Choose a picture first.' }
+    touched = drive.id
+    const outcome = await applyPictureChange(drive, { gameId, version }, pending.png)
+    if (outcome.status === 'done' || outcome.status === 'partly') pendingPictures.delete(token as string)
+    // Every outcome that got as far as writing is recorded in the repair ledger, including a stop part way.
+    const result = outcome.status === 'done' ? 'done' : outcome.status === 'partly' ? 'partly' : 'failed'
+    const reason = outcome.status === 'failed' || outcome.status === 'partly' ? outcome.reason : outcome.status === 'changed' ? 'The list changed after the preview.' : undefined
+    const name = typeof gameId === 'string' ? gameId.split('/').slice(1).join('/') : ''
+    await recordEntry(drive, vaultFor(drive), 'repair', `Change picture: ${name}`, result, [{ name: cardName(String(gameId)) }], { reason })
+    return outcome
+  } catch {
+    return { status: 'failed', reason: 'The change could not be saved. Nothing was written.' }
+  } finally {
+    if (touched) forgetArt(touched, false)
+    busy = false
+  }
+})
+
 // Cheats. The window names a card and a game. Lists are worked out again here, and only https addresses in the Libretro folder are read.
 ipcMain.handle('cheats:read', async (_event, id: unknown, gameId: unknown): Promise<GameCheats | null> => {
   if (typeof gameId !== 'string') return null
@@ -762,6 +872,8 @@ ipcMain.handle('cheats:save', async (_event, id: unknown, gameId: unknown, codes
     busy = false
   }
 })
+
+registerThemeHandlers()
 
 ipcMain.handle('links:project', () => shell.openExternal(SITE))
 ipcMain.handle('links:report-device', () => shell.openExternal(`${SITE}/issues/new?template=device-report.yml`))
@@ -821,6 +933,7 @@ function createWindow(): void {
     minHeight: 480,
     title: 'RK3326 Studio',
     autoHideMenuBar: true,
+    backgroundColor: windowBackground(),
     webPreferences: {
       preload: join(import.meta.dirname, '../preload/index.cjs'),
       contextIsolation: true,
@@ -859,6 +972,8 @@ app.on('second-instance', () => {
 void app.whenReady().then(() => {
   if (!gotLock) return
   if (runSelfCheckIfRequested()) return
+  // The theme is set before the window exists, so the first paint already uses it.
+  applySavedTheme()
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

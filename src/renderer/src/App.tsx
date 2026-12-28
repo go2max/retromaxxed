@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CardReport, Drive } from '../../core/types'
 import { Report } from './Report'
 import { MoveFlow } from './move/MoveFlow'
+import { ThemeChoiceControl } from './ThemeChoice'
 import { cardLabels, UNREADABLE_NOTE } from './card-notes'
 
 const POLL_MS = 4000
@@ -115,6 +116,7 @@ export function App() {
 
         <div className="side-foot">
           <p>Early version. Always asks before changing a card.</p>
+          <ThemeChoiceControl />
           <button className="link" onClick={() => void window.studio.openProject()}>
             Project page
           </button>
