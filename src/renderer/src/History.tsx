@@ -2,6 +2,8 @@ import { useEffect, useRef } from 'react'
 import type { ChangeRecord, UndoOutcome } from '../../core/types'
 import { fileCount, formatSize } from './format'
 import type { ChangesView } from './useChanges'
+import { RepairsSection } from './handheld/RepairsSection'
+import type { RepairsState } from './handheld/useRepairs'
 
 const WHEN = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const SHOWN_LEFT = 10
@@ -128,7 +130,7 @@ function Row({ change, changes }: { change: ChangeRecord; changes: ChangesView }
   )
 }
 
-export function HistoryTab({ changes }: { changes: ChangesView }) {
+export function HistoryTab({ changes, repairs }: { changes: ChangesView; repairs: RepairsState }) {
   const { ensureHistory, history, undoResult } = changes
   useEffect(() => {
     ensureHistory()
@@ -159,6 +161,8 @@ export function HistoryTab({ changes }: { changes: ChangesView }) {
           </ul>
         )}
       </section>
+
+      <RepairsSection view={repairs} />
     </>
   )
 }

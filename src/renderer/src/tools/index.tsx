@@ -1,5 +1,6 @@
 import { useState, type ComponentType } from 'react'
 import type { ToolResult } from '../../../core/tool-types'
+import './tools.css'
 
 export interface ToolScreenProps {
   driveId: string
@@ -59,13 +60,15 @@ export function ToolsTab({ driveId }: { driveId: string }) {
     }
     return (
       <section>
-        <p>
-          <button type="button" className="link" onClick={() => setOpenId(null)}>
-            Back to tools
-          </button>
-        </p>
-        <h2>{open.title}</h2>
-        <p className="muted">{open.summary}</p>
+        <div className="tool-head">
+          <p>
+            <button type="button" className="link" onClick={() => setOpenId(null)}>
+              Back to tools
+            </button>
+          </p>
+          <h2>{open.title}</h2>
+          <p className="muted">{open.summary}</p>
+        </div>
         <open.Screen driveId={driveId} run={run} cancel={() => void window.studio.cancelTool(open.id)} progress={progress} />
       </section>
     )
