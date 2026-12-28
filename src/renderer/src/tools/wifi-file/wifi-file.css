@@ -1,0 +1,9 @@
+/* Wi-Fi file: plain blocks with space between them, hairlines from the app's styles. */
+.wifi-file { display: grid; gap: 1.5rem; max-width: 680px; min-width: 0; }
+.wifi-form { display: grid; gap: 0.5rem; }
+.wifi-form label, .wifi-preview .wifi-label { font-weight: 600; }
+.wifi-form input { min-width: 0; max-width: 100%; }
+.wifi-problems { margin: 0; padding-left: 1.2rem; color: var(--red); }
+.wifi-dots { letter-spacing: 0.15em; overflow-wrap: anywhere; }
+.wifi-preview { display: grid; gap: 0.5rem; }
+.wifi-preview p { margin: 0; overflow-wrap: anywhere; }

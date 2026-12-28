@@ -1674,6 +1674,43 @@ write_collection_notes() {
   mv -f -- "$tmp" "$COLLECTION_NOTES" || rm -f -- "$tmp"
 }
 
+# ---- Wi-Fi check: does this handheld have Wi-Fi? Read-only: it looks at /sys and loads no driver, switches nothing on.
+# The system's own Wi-Fi menu is shown on every handheld, so the desktop app cannot tell from the card alone. This writes
+# one word, the time of this start, and the model name to rk3326-studio/wifi-check.txt. The desktop app reads it.
+# Wireless devices: /sys/class/net/<name>/wireless or /sys/class/net/<name>/phy80211 (what the kernel's own tools use).
+# A device whose real path (readlink -f) runs through a USB bus is an adapter; any other one is built in.
+# It runs in the "after" stage, once the menu is up, so it cannot hold up the start, and its time is later than the status
+# file's. Drivers and USB adapters can appear late, so "none" is only said after looking again for some seconds.
+# (Not in the background of the "before" stage: systemd ends everything a oneshot unit leaves running.)
+WIFI_CHECK="$CARD/wifi-check.txt"
+WIFI_LOOKS=6
+
+probe_wifi() {
+  local sys="$FS/sys/class/net" n real state="unknown" model tmp="$WIFI_CHECK.tmp" found_builtin=0 found_usb=0 look
+  model=$(tr -cd 'A-Za-z0-9 ._()-' < "$FS/sys/firmware/devicetree/base/model" 2>/dev/null | head -c 80)
+  if [ -d "$sys" ] && [ -r "$sys" ]; then
+    for look in $(seq 1 "$WIFI_LOOKS"); do
+    [ "$look" = 1 ] || sleep 2
+    for n in "$sys"/*; do
+      [ -e "$n/wireless" ] || [ -e "$n/phy80211" ] || continue
+      real=$(readlink -f -- "$n/device" 2>/dev/null)
+      case "$real" in
+        */usb[0-9]*|*/usb/*) found_usb=1 ;;
+        *) found_builtin=1 ;;
+      esac
+    done
+    [ "$found_builtin$found_usb" = 00 ] || break
+    done
+    if [ "$found_builtin" = 1 ]; then state=built-in
+    elif [ "$found_usb" = 1 ]; then state=adapter
+    else state=none
+    fi
+  fi
+  mkdir -p -- "$CARD" 2>/dev/null || return 0
+  printf 'format=1\nstate=%s\ntime=%s\nmodel=%s\n' "$state" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$model" > "$tmp" \
+    && mv -f -- "$tmp" "$WIFI_CHECK" || rm -f -- "$tmp"
+}
+
 # ---- Status for the app ----
 
 write_status() { # theme
@@ -1927,10 +1964,12 @@ before_stage() {
 }
 
 after_stage() {
-  load_settings || return 0
-  [ -n "$VOLUME" ] || return 0
-  sleep 2
-  set_volume "$VOLUME"
+  if load_settings && [ -n "$VOLUME" ]; then
+    sleep 2
+    set_volume "$VOLUME"
+  fi
+  # Last, and within the unit's 20 seconds: the volume never waits for it.
+  probe_wifi
   return 0
 }
 

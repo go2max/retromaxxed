@@ -3,6 +3,7 @@ import type { HandheldStatus, ThemeBackgrounds } from '../../../core/handheld-ty
 import { CLOCK_WARNING_TEXT, clockTurningOn, plural, REMOVED_TEXT } from './text'
 import { MATCH_SAVED_OPEN_ONCE_TEXT, MATCH_SAVED_TEXT } from '../../../core/clock-match'
 import { ConsoleMenu } from './ConsoleMenu'
+import { WifiBadge } from './WifiBadge'
 import { SpeedPresets } from './SpeedPresets'
 import { EVERY_SETTING, SHAPE_SETTINGS, type SettingEntry } from '../../../core/handheld-catalogue'
 import type { HandheldState, Note } from './useHandheld'
@@ -563,6 +564,10 @@ export function HandheldTab({ view, driveId, onOpenBackup }: { view: HandheldSta
   return (
     <div className="handheld">
       <p className="muted">These settings are kept on the card. The handheld app reads them at each start.</p>
+      <section className="section" aria-labelledby="hh-wifi">
+        <h2 id="hh-wifi">Wi-Fi</h2>
+        <WifiBadge driveId={driveId} />
+      </section>
       <HandheldApp view={view} status={status} toolName={view.toolName} />
       <Volume view={view} />
       <TimeZone view={view} />
