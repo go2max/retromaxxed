@@ -11,7 +11,8 @@
 import { extname } from 'node:path'
 import { FAT_MAX_FILE, nameProblem } from './archives'
 import { fileRefusal } from './changes'
-import { allConsoles, type ConsoleInfo } from './consoles'
+import { allConsoles, consoleInfo, type ConsoleInfo } from './consoles'
+import { describeName } from './duplicates'
 
 /** Free space the card keeps after an import, so it is never left completely full. */
 export const FULL_CARD_BYTES = 64 * 1024 * 1024
@@ -39,6 +40,8 @@ export interface PlanInput {
   consoles?: ConsoleInfo[]
   /** Files that already exist on the card, as lower-case paths with "/" separators, such as "gba/mario.gba". */
   existing: Set<string>
+  /** Names of the files in each console folder on the card, for the other-region check. Optional. */
+  cardGames?: { folder: string; fileName: string }[]
   freeBytes: number
   fat: boolean
 }
@@ -58,6 +61,8 @@ export interface ImportItem {
   rel: string | null
   /** Name of the sheet this file belongs to, or null. */
   group: string | null
+  /** A plain warning shown before the copy, such as "most likely the same game in another region". Null if none. */
+  warning: string | null
 }
 
 export interface NeedChoice {
@@ -150,7 +155,8 @@ export function planImport(input: PlanInput): ImportPlan {
     reason: null,
     folder: null,
     rel: null,
-    group: null
+    group: null,
+    warning: null
   }))
   const refuse = (item: ImportItem, reason: string) => {
     item.status = 'refused'
@@ -312,17 +318,21 @@ export function planImport(input: PlanInput): ImportPlan {
     }
   })
 
-  // Step 4: the card. A name already there, a duplicate in this batch, and FAT's size limit.
+  // Step 4: the card. A name already there, a duplicate in this batch, FAT's size limit, and the same game
+  // from another region (a warning only: the copy still goes ahead).
   const seenRel = new Set<string>()
   items.forEach((item) => {
     if (item.status !== 'ready' || item.folder === null) return
     const rel = `${item.folder}/${item.name}`
     const key = rel.toLowerCase()
     if (input.fat && item.bytes >= FAT_MAX_FILE) return refuse(item, "is 4 GB or more, and FAT32 can't hold a file that big.")
-    if (input.existing.has(key)) return refuse(item, 'is already on the card with this name. Nothing is replaced.')
+    if (input.existing.has(key)) {
+      return refuse(item, 'a file with this name is already on the card, so it will be skipped. Nothing is replaced.')
+    }
     if (seenRel.has(key)) return refuse(item, 'is picked twice, under the same name.')
     seenRel.add(key)
     item.rel = rel
+    item.warning = otherRegionWarning(item.name, item.folder, input.cardGames ?? [])
   })
 
   // Step 5: a set goes together or not at all.
@@ -354,7 +364,7 @@ export function planImport(input: PlanInput): ImportPlan {
   if (readyItems.length > 0 && neededBytes > input.freeBytes) {
     blocked = `There is not enough space on the card. The copy needs ${megabytes(neededBytes)} MB, including 64 MB kept free, and the card has ${megabytes(input.freeBytes)} MB.`
   }
-  const signature = JSON.stringify(items.map((i) => [i.name, i.bytes, i.status, i.rel]))
+  const signature = JSON.stringify(items.map((i) => [i.name, i.bytes, i.status, i.rel, i.warning]))
   if (readyItems.length === 0 && items.length > 0) notes.push('Nothing can be copied yet.')
   return {
     items,
@@ -367,6 +377,27 @@ export function planImport(input: PlanInput): ImportPlan {
     signature,
     notes
   }
+}
+
+/**
+ * A warning when the card already has this game from another region. Uses the same title and region reading as the
+ * duplicate finder, and only when both names give a region and the other tags match. Arcade and ports are skipped,
+ * as the duplicate finder skips them. Most likely only: the names are all we have.
+ */
+export function otherRegionWarning(name: string, folder: string, games: { folder: string; fileName: string }[]): string | null {
+  const info = consoleInfo(folder)
+  if (info?.arcade || folder.toLowerCase() === 'ports') return null
+  const mine = describeName(name, folder)
+  if (mine.region === null) return null
+  for (const game of games) {
+    if (game.folder !== folder || game.fileName.toLowerCase() === name.toLowerCase()) continue
+    const theirs = describeName(game.fileName, folder)
+    if (theirs.region === null || theirs.region === mine.region) continue
+    if (theirs.titleKey !== mine.titleKey) continue
+    if (theirs.differences.join('\u0000') !== mine.differences.join('\u0000')) continue
+    return `This is most likely the same game in another region. ${game.fileName} is already on the card. It will still be copied.`
+  }
+  return null
 }
 
 export function megabytes(bytes: number): number {
