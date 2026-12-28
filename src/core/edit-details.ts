@@ -601,6 +601,52 @@ export async function listGames(drive: Drive, rawFolder: unknown): Promise<GameL
   }
 }
 
+// ---- Read only: the details of every game in one console, for tag rules ----
+
+export interface ConsoleDetail {
+  genre: string
+  players: string
+  year: string
+}
+
+/**
+ * "ok": the list was read; `entries` maps each game's path inside the console folder to its details.
+ * "none": there is no gamelist.xml for this console, so its games have no details at all.
+ * "unreadable": the list is there but could not be read or understood. Its games are not known to lack anything.
+ */
+export type ConsoleDetails =
+  | { status: 'ok'; entries: Map<string, ConsoleDetail> }
+  | { status: 'none' }
+  | { status: 'unreadable' }
+
+export function knownConsoleFolders(): string[] {
+  return allConsoles().map((info) => info.folder)
+}
+
+/** Reads one console's gamelist.xml. Reads only. Never writes, and never follows a link. */
+export async function readConsoleDetails(drive: Drive, folder: string): Promise<ConsoleDetails> {
+  if (!checkDrive(drive).ok || gamesPartitions(drive).length !== 1) return { status: 'unreadable' }
+  if (!FOLDER_PATTERN.test(folder) || !consoleInfo(folder)) return { status: 'none' }
+  const located = await locate(drive, folder)
+  if (!located) return { status: 'none' }
+  const bytes = await readListBytes(located.listPath)
+  if (bytes === null) return { status: 'unreadable' }
+  const text = strictText(bytes)
+  const parsed = text === null ? null : readList(text)
+  if (!parsed) return { status: 'unreadable' }
+  const entries = new Map<string, ConsoleDetail>()
+  for (const entry of parsed.entries) {
+    const rel = entry.path.replace(/^\.\//, '')
+    if (entries.has(rel)) continue
+    entries.set(rel, {
+      genre: valueOf(entry, 'genre').trim(),
+      players: valueOf(entry, 'players').trim(),
+      year: valueOf(entry, 'year').trim()
+    })
+  }
+  return { status: 'ok', entries }
+}
+
 // ---- Public: preview and apply ----
 
 /** Works out, for each game ticked, what would change. Only reads. Refused when the list has changed since `version`. */

@@ -120,6 +120,48 @@ function Finding({ finding, view, onGoTo }: { finding: MergedFinding; view: Logs
   )
 }
 
+/**
+ * Shown when no log was found. The steps are RetroArch's own menu steps from the libretro docs. The menu
+ * names can differ on other systems, and this app can't tell which system the card is for, so it says so.
+ */
+function LogGuide() {
+  const headId = useId()
+  return (
+    <section className="logs-guide" aria-labelledby={headId}>
+      <h2 id={headId} className="logs-h">
+        How to turn on logging
+      </h2>
+      <p className="muted">
+        RetroArch keeps a log only when logging is on. Turn it on, play the game until it fails, then check again. Each
+        new start can overwrite the old log, so check straight after the failure.
+      </p>
+      <ol className="logs-steps">
+        <li>Open RetroArch and go to Settings.</li>
+        <li>Choose Logging.</li>
+        <li>Turn on Logging Verbosity.</li>
+        <li>Turn on Log to File.</li>
+      </ol>
+      <p className="muted">
+        The log is written to the system logs folder, which you can see under Directory in the same settings. This app can't tell which
+        system this card is for, so the menu names above are the general RetroArch ones. They can differ on your system.
+      </p>
+      <p>
+        <strong>Turn it off again:</strong> go back to Settings, then Logging, and turn off Log to File and Logging
+        Verbosity. A log written all the time wears the card.
+      </p>
+      <p className="muted small">
+        EmulationStation writes its own log, es_log.txt, with no setting to change. This app does not change it.
+      </p>
+      <p className="muted small">
+        Source:{' '}
+        <a href="https://docs.libretro.com/guides/generating-retroarch-logs/" target="_blank" rel="noreferrer">
+          Generating Logs, libretro docs
+        </a>
+      </p>
+    </section>
+  )
+}
+
 export function LogsTab({ view, onGoTo }: { view: LogsView; onGoTo: (tab: 'backup' | 'games') => void }) {
   const { ensureLoaded, report, logs, findings, notes, mode, setMode, selected, select, onlyProblems, query } = view
   const radioName = useId()
@@ -210,7 +252,10 @@ export function LogsTab({ view, onGoTo }: { view: LogsView; onGoTo: (tab: 'backu
       ) : failed ? (
         <p className="callout problem">Couldn't read the logs on this card. Your card wasn't changed.</p>
       ) : logs.length === 0 ? (
-        <p>No logs on this card yet.</p>
+        <>
+          <p>No logs on this card yet.</p>
+          <LogGuide />
+        </>
       ) : (
         <>
           {findings.length > 0 ? (

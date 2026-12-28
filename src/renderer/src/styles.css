@@ -271,6 +271,8 @@ code { font-family: ui-monospace, monospace; font-size: 12px; overflow-wrap: any
 }
 .search:focus { outline: 2px solid var(--focus-ring); outline-offset: 0; border-color: var(--accent); }
 .search::placeholder { color: var(--muted); }
+.search-row { display: flex; align-items: center; gap: 0.75rem; flex: 1 1 200px; min-width: 0; }
+.search-row .search { flex: 1 1 auto; }
 /* The built-in blue clear button is hidden. Escape clears the search. */
 .search::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; display: none; }
 .segmented {
@@ -577,6 +579,8 @@ select {
 .logs-buttons button, .logs-filters button { white-space: nowrap; }
 .logs-h { font-size: 14px; font-weight: 600; margin-bottom: 0.25rem; }
 .logs-found { display: grid; gap: 0.5rem; min-width: 0; }
+.logs-guide { display: grid; gap: 0.5rem; max-width: 60ch; }
+.logs-steps { margin: 0; padding-left: 1.25rem; }
 .logs-found > p:first-child { font-weight: 500; }
 
 /* Findings: one hairline block each, the same as the rows elsewhere */

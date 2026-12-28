@@ -4,7 +4,10 @@ labels: ["enhancement", "needs triage"]
 body:
   - type: markdown
     attributes:
-      value: Please [search the existing issues](https://github.com/go2max/rk3326-studio/issues) first. It may already be planned.
+      value: |
+        Please [search the existing issues](https://github.com/go2max/rk3326-studio/issues) first. It may already be planned.
+
+        Please don't include games, BIOS files, passwords, Wi-Fi names or Wi-Fi passwords, or personal information.
   - type: textarea
     id: problem
     attributes:
