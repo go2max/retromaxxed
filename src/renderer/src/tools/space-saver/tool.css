@@ -1,0 +1,40 @@
+.saver-total {
+  margin: 1.25rem 0 0.5rem;
+}
+
+.saver-notes {
+  margin: 0 0 1.5rem;
+  padding-left: 1.1rem;
+}
+
+.saver-notes li {
+  margin-bottom: 0.35rem;
+}
+
+.rows li.saver-row {
+  display: block;
+  padding: 0.9rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.saver-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.saver-size {
+  white-space: nowrap;
+}
+
+.rows li.saver-row p {
+  margin: 0.35rem 0 0;
+}
+
+@media (max-width: 700px) {
+  .saver-head {
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+}
