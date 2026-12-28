@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ComponentType } from 'react'
+import { useCallback, useEffect, useRef, useState, type ComponentType, type MutableRefObject } from 'react'
 import { matchesText } from '../../../core/search'
 import type { ToolResult } from '../../../core/tool-types'
+import { LEAVE_TEXT } from './edit-details/fields'
 import './tools.css'
 
 export interface ToolScreenProps {
@@ -12,6 +13,8 @@ export interface ToolScreenProps {
   progress: { done: number; total: number } | null
   /** Opens another tool by its id, such as the help bundle. */
   openTool?: (id: string) => void
+  /** Tells the Tools tab whether this tool holds choices that leaving would drop. Stable across renders. */
+  onUnsaved?: (unsaved: boolean) => void
 }
 
 export interface ToolScreen {
@@ -43,8 +46,14 @@ export function problemText(result: Exclude<ToolResult, { ok: true }>): string {
 }
 
 /** The Tools tab: a list by group, and one tool open at a time. Lives in Report, so an open tool survives switching tabs. */
-export function ToolsTab({ driveId }: { driveId: string }) {
+export function ToolsTab({ driveId, unsaved }: { driveId: string; unsaved: MutableRefObject<boolean> }) {
   const [openId, setOpenId] = useState<string | null>(null)
+  const setUnsaved = useCallback((value: boolean) => void (unsaved.current = value), [unsaved])
+  // Back and Escape ask first when the open tool holds choices that leaving would drop.
+  const leaveTool = () => {
+    if (unsaved.current && !window.confirm(LEAVE_TEXT)) return
+    setOpenId(null)
+  }
   const [progress, setProgress] = useState<ToolScreenProps['progress']>(null)
   const [text, setText] = useState('')
   // The "Open" button of the tool that is shown, so focus can go back to it when the tool closes.
@@ -66,7 +75,7 @@ export function ToolsTab({ driveId }: { driveId: string }) {
   useEffect(() => {
     if (openId === null) return
     const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented && running.current === 0) setOpenId(null)
+      if (event.key === 'Escape' && !event.defaultPrevented && running.current === 0) leaveTool()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -93,14 +102,14 @@ export function ToolsTab({ driveId }: { driveId: string }) {
       <section ref={toolRef}>
         <div className="tool-head">
           <p>
-            <button type="button" className="link" onClick={() => setOpenId(null)}>
+            <button type="button" className="link" onClick={leaveTool}>
               Back to tools
             </button>
           </p>
           <h2 tabIndex={-1} className="tool-title">{open.title}</h2>
           <p className="muted">{open.summary}</p>
         </div>
-        <open.Screen driveId={driveId} run={run} cancel={() => void window.studio.cancelTool(open.id)} progress={progress} openTool={setOpenId} />
+        <open.Screen driveId={driveId} run={run} cancel={() => void window.studio.cancelTool(open.id)} progress={progress} openTool={setOpenId} onUnsaved={setUnsaved} />
       </section>
     )
   }
