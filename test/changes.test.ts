@@ -359,7 +359,7 @@ describe('apply and undo', () => {
     hooks.rename = null
     // Three moved, two of them came back.
     expect(outcome).toEqual({ status: 'interrupted', changeId: plan.id, reason: 'other', moved: 1, planned: 4 })
-    const aside = [...(await treeOf()).keys()].filter((path) => path.includes(ARCHIVE) && /\.(zip|bin|cue)$/.test(path))
+    const aside = [...(await treeOf()).keys()].map((path) => path.replaceAll('\\', '/')).filter((path) => path.includes('.rk3326-studio/archive') && /\.(zip|bin|cue)$/.test(path))
     expect(aside).toHaveLength(1)
   })
 
