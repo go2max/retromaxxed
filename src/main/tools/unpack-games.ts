@@ -1,7 +1,10 @@
+import type { Stats } from 'node:fs'
 import { lstat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { applyStreamedFiles } from '../../core/changes'
+import { join } from 'node:path'
+import { applyPlan, applyStreamedFiles, planFiles } from '../../core/changes'
 import { freeBytesOf, openOffers, planUnpack, unpackTitle, type UnpackOffer, type UnpackPlan } from '../../core/archives'
+import type { ChangePlan } from '../../core/types'
 import type { LedgerItem } from '../../core/ledger'
 import { openSevenZip } from '../../core/os-image'
 import { gamesPartitions } from '../../core/scan'
@@ -17,8 +20,17 @@ const MAX_CHOSEN = 500
 /** Free space the card should keep after an unpack, so the card isn't left completely full. */
 const FULL_CARD_BYTES = 64 * 1024 * 1024
 
+/** Most remembered unpacks and set-aside previews. Old ones are forgotten first. */
+const MAX_REMEMBERED = 50
+
 /** The last scan for each card. Only that scan can be unpacked, and only once. */
 const plans = new Map<string, UnpackPlan>()
+
+/** Unpacks that finished and read back, by change id. Their original archives may be set aside, once, by the person. */
+const unpacked = new Map<string, UnpackOffer[]>()
+
+/** Set-aside previews waiting for the person's go-ahead. Each is used once. */
+const setAsides = new Map<string, { plan: ChangePlan; changeId: string; offers: UnpackOffer[] }>()
 
 const scan: ToolAction = async (context) => {
   const plan = await withSeven((seven) => planUnpack(context.drive, { signal: context.signal, seven }))
@@ -74,7 +86,13 @@ const unpack: ToolAction = async (context, args) => {
     await recordUnpack(context, chosen, title, outcome.status === 'done')
   }
   if (outcome.status === 'done') {
-    return { status: 'done', files, message: `Unpacked ${files} ${files === 1 ? 'file' : 'files'} (${formatBytes(total)}). The original archive is still on the card.` }
+    remember(unpacked, outcome.changeId, chosen)
+    return {
+      status: 'done',
+      files,
+      message: `Unpacked ${files} ${files === 1 ? 'file' : 'files'} (${formatBytes(total)}). The original archive is still on the card.`,
+      setAside: { changeId: outcome.changeId, archives: chosen.length }
+    }
   }
   if (outcome.status === 'interrupted') {
     return {
@@ -86,6 +104,101 @@ const unpack: ToolAction = async (context, args) => {
   return { status: 'failed', files: 0, message: await failureText(context, fault, outcome.reason) }
 }
 
+/**
+ * Offers the original archive of an unpack that finished. Nothing moves yet: the person first sees a preview,
+ * then presses Set aside. Each archive is moved only after its unpacked files were read back and still match.
+ */
+const previewSetAside: ToolAction = async (context, args) => {
+  const changeId = readChangeId(args)
+  const offers = unpacked.get(changeId)
+  if (!offers) throw new Error('Bad choice')
+  const root = gamesPartitions(context.drive)[0]?.mountPath
+  if (!root) return { status: 'failed', message: "The card's games folder couldn't be found. Nothing was set aside." }
+  const problem = await unpackedProblem(root, offers)
+  if (problem !== null) return { status: 'failed', message: `${problem} Nothing was set aside.` }
+  const plan = await planFiles(context.drive, offers.map((o) => o.archiveRel), setAsideTitle(offers.length))
+  if (plan.steps.length !== offers.length) {
+    return { status: 'failed', message: `Nothing was set aside. ${plan.skipped.join(' ')}`.trim() }
+  }
+  remember(setAsides, plan.id, { plan, changeId, offers })
+  return {
+    status: 'preview',
+    planId: plan.id,
+    archives: offers.map((o) => ({ console: o.consoleName, name: o.archiveName, bytes: o.bytes })),
+    bytes: plan.bytes
+  }
+}
+
+/** Moves the previewed archives into the archive folder. History can put them back. */
+const setAside: ToolAction = async (context, args) => {
+  const planId = readChangeId(args, 'planId')
+  const entry = setAsides.get(planId)
+  if (!entry) throw new Error('Preview again first')
+  setAsides.delete(planId)
+  const { plan, offers } = entry
+  const title = setAsideTitle(offers.length)
+  const outcome = await context.change(() => applyPlan(context.drive, plan))
+  if (context.signal.aborted && outcome.status !== 'done') throw new Error('cancelled')
+  const result = outcome.status === 'done' ? 'done' : outcome.status === 'interrupted' ? 'partly' : 'failed'
+  await context.record({
+    action: 'set-aside',
+    title,
+    items: offers.map((o) => ({ name: o.archiveName, console: o.consoleName })),
+    result,
+    undo: 'open History and press Undo on this change'
+  })
+  if (outcome.status === 'done') {
+    return { status: 'done', message: `Set aside ${offers.length === 1 ? 'the archive' : `${offers.length} archives`}. History can put ${offers.length === 1 ? 'it' : 'them'} back.` }
+  }
+  if (outcome.status === 'interrupted') {
+    return { status: 'interrupted', message: 'Some archives could not be put back in place yet. Open History and press Undo on this change to finish.' }
+  }
+  return { status: 'failed', message: 'Nothing was set aside. The archive is still in place.' }
+}
+
+/** Why the unpacked files or their archive are no longer as they were after the unpack, or null when all match. */
+async function unpackedProblem(root: string, offers: UnpackOffer[]): Promise<string | null> {
+  for (const offer of offers) {
+    const archive = await statOrNull(offer.archiveAbs)
+    if (archive === 'unreadable') return `${offer.archiveName} couldn't be checked.`
+    if (archive === null) return `${offer.archiveName} is no longer on the card.`
+    if (!archive.isFile() || archive.size !== offer.signature.size || archive.mtimeMs !== offer.signature.mtimeMs) {
+      return `${offer.archiveName} has changed since it was unpacked.`
+    }
+    for (const file of offer.files) {
+      const now = await statOrNull(join(root, ...file.rel.split('/')))
+      if (now === 'unreadable') return `${file.name} couldn't be checked.`
+      if (now === null || !now.isFile() || now.size !== file.bytes) return `${file.name} is not on the card as it was unpacked.`
+    }
+  }
+  return null
+}
+
+/** The file's details, null when it is not there, or 'unreadable' when it could not be looked at. */
+async function statOrNull(abs: string): Promise<Stats | null | 'unreadable'> {
+  try {
+    return await lstat(abs)
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? null : 'unreadable'
+  }
+}
+
+function setAsideTitle(count: number): string {
+  return `Set aside ${count === 1 ? 'the original archive' : `${count} original archives`} after unpacking`
+}
+
+function remember<T>(map: Map<string, T>, key: string, value: T): void {
+  map.set(key, value)
+  if (map.size > MAX_REMEMBERED) map.delete(map.keys().next().value!)
+}
+
+/** A change id from the window. Anything else is refused. */
+function readChangeId(args: unknown, field: 'changeId' | 'planId' = 'changeId'): string {
+  const value = (args as Record<string, unknown> | null)?.[field]
+  if (typeof value !== 'string' || !/^\d{8}-\d{6}-[0-9a-f]{6}$/.test(value)) throw new Error('Bad choice')
+  return value
+}
+
 async function runUnpack(
   context: ToolContext,
   chosen: UnpackOffer[],
@@ -95,7 +208,8 @@ async function runUnpack(
   return withSeven(async (seven) => {
     const opened = openOffers(chosen, { freeBytes: free, seven, signal: context.signal })
     try {
-      const outcome = await applyStreamedFiles(context.drive, opened.files, title, (p) => context.progress(p.done, p.total), context.signal)
+      const guards = chosen.map((o) => o.archiveRel)
+      const outcome = await applyStreamedFiles(context.drive, opened.files, title, (p) => context.progress(p.done, p.total), context.signal, guards)
       return { outcome, fault: opened.fault() }
     } finally {
       await opened.close()
@@ -175,5 +289,5 @@ function formatBytes(bytes: number): string {
 
 export const tool: MainTool = {
   id: 'unpack-games',
-  actions: { scan, unpack }
+  actions: { scan, unpack, previewSetAside, setAside }
 }

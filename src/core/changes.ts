@@ -68,6 +68,11 @@ interface StoredRecord {
   edits?: EditStep[]
   /** "add" records: small text files this change created. Undo removes each one that is still unchanged. */
   added?: AddedFile[]
+  /**
+   * "unpack" records: the archives this unpack read from. Undo of the unpack is refused while any of them is not
+   * at its place on the card, so the person is never left with neither the archive nor its files.
+   */
+  guards?: string[]
 }
 
 /** One small text file a change created. `dirs` are the folders the change made for it, parents first. */
@@ -644,7 +649,10 @@ function parseRecord(text: string, expectedId: string): StoredRecord | null {
   if (data.kind === 'add' || data.kind === 'unpack') {
     const added = validateAdded(data.added, data.kind)
     if (added === null) return null
-    return { id: expectedId, title, created, state: data.state, steps: [], kind: data.kind, added }
+    if (data.kind === 'add') return { id: expectedId, title, created, state: data.state, steps: [], kind: 'add', added }
+    const guards = validateGuards(data.guards)
+    if (guards === null) return null
+    return { id: expectedId, title, created, state: data.state, steps: [], kind: 'unpack', added, ...(guards.length > 0 ? { guards } : {}) }
   }
   if (data.kind === 'move') {
     const steps = validateMoveSteps(data.steps)
@@ -658,6 +666,13 @@ function parseRecord(text: string, expectedId: string): StoredRecord | null {
 }
 
 const SHA256 = /^[0-9a-f]{64}$/
+
+/** The archive paths an unpack record guards. Absent means none. */
+function validateGuards(raw: unknown): string[] | null {
+  if (raw === undefined) return []
+  if (!Array.isArray(raw) || raw.length > MAX_UNPACK_FILES) return null
+  return raw.every((g) => isSafeRelative(g)) ? (raw as string[]) : null
+}
 
 /** Edit steps from a record. Each file is a text file of a kind this app edits, and its copy sits in this change's archive. */
 function validateEdits(id: string, raw: unknown): EditStep[] | null {
@@ -720,6 +735,7 @@ function serialise(record: StoredRecord): string {
   data.steps = record.steps.map((s) => ({ from: s.from, to: s.to, bytes: s.bytes, modifiedMs: s.modifiedMs }))
   if (record.kind === 'edit') data.edits = record.edits
   if (isAddKind(record.kind)) data.added = record.added
+  if (record.kind === 'unpack' && record.guards?.length) data.guards = record.guards
   return JSON.stringify(data, null, 2) + '\n'
 }
 
@@ -1424,10 +1440,14 @@ export async function applyStreamedFiles(
   files: StreamedFile[],
   reason: string,
   onProgress: OnProgress = () => {},
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  guards: string[] = []
 ): Promise<ApplyOutcome> {
   if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
-  return exclusive(() => runStreamedFiles(drive, files, reason, onProgress, signal), { status: 'failed', reason: 'other' })
+  if (!Array.isArray(guards) || guards.length > MAX_UNPACK_FILES || !guards.every((g) => isSafeRelative(g))) {
+    return { status: 'failed', reason: 'other' }
+  }
+  return exclusive(() => runStreamedFiles(drive, files, reason, onProgress, signal, guards), { status: 'failed', reason: 'other' })
 }
 
 function isAddKind(kind: StoredRecord['kind']): boolean {
@@ -1446,7 +1466,8 @@ async function runStreamedFiles(
   files: StreamedFile[],
   reason: string,
   onProgress: OnProgress,
-  signal: AbortSignal | undefined
+  signal: AbortSignal | undefined,
+  guards: string[]
 ): Promise<ApplyOutcome> {
   const failed = (reason: ChangeFailure): ApplyOutcome => ({ status: 'failed', reason })
   const title = titleText(reason)
@@ -1472,6 +1493,16 @@ async function runStreamedFiles(
   const createdAt = new Date().toISOString()
   const created: string[] = []
   const added: AddedFile[] = []
+  const unpackRecord = (state: StoredRecord['state']): StoredRecord => ({
+    id,
+    title,
+    created: createdAt,
+    state,
+    steps: [],
+    kind: 'unpack',
+    added,
+    ...(guards.length > 0 ? { guards } : {})
+  })
 
   // Every file must be new before anything is written. The record starts as "running" with no files, then grows.
   try {
@@ -1479,7 +1510,7 @@ async function runStreamedFiles(
     for (const f of files) {
       if ((await entryAt(root, f.path)) !== null) throw new Stop('changed-since-preview')
     }
-    await writeRecord(root, { id, title, created: createdAt, state: 'running', steps: [], kind: 'unpack', added }, created)
+    await writeRecord(root, unpackRecord('running'), created)
   } catch (error) {
     await removeCreated(root, created)
     return failed(await failureOf(error, root))
@@ -1498,7 +1529,7 @@ async function runStreamedFiles(
       added.push({ path: f.path, newSha: sha, newBytes: f.bytes, dirs })
       done += f.bytes
       onProgress({ done, total: totalBytes })
-      await writeRecord(root, { id, title, created: createdAt, state: 'running', steps: [], kind: 'unpack', added }, created)
+      await writeRecord(root, unpackRecord('running'), created)
     } catch (error) {
       failure = signal?.aborted ? 'other' : await failureOf(error, root)
       break
@@ -1507,7 +1538,7 @@ async function runStreamedFiles(
 
   if (failure === null) {
     try {
-      await writeRecord(root, { id, title, created: createdAt, state: 'done', steps: [], kind: 'unpack', added }, created)
+      await writeRecord(root, unpackRecord('done'), created)
       return { status: 'done', changeId: id, files: added.length }
     } catch (error) {
       return { status: 'interrupted', changeId: id, reason: await failureOf(error, root) }
@@ -1701,7 +1732,17 @@ async function runUndo(drive: Drive, id: string, onProgress: OnProgress): Promis
   const { root, record } = found
   if (record.state === 'undone') return { status: 'done', files: 0 }
   if (record.kind === 'edit') return runUndoEdits(root, record, onProgress)
-  if (isAddKind(record.kind)) return runUndoAdded(root, record, onProgress)
+  if (isAddKind(record.kind)) {
+    const held = await heldArchives(root, record)
+    if (held.length > 0) {
+      const left = held.map((path) => ({
+        path,
+        reason: 'The original archive is not in its place, so these files were kept. Undo its set-aside in History first.'
+      }))
+      return { status: 'partial', files: 0, left }
+    }
+    return runUndoAdded(root, record, onProgress)
+  }
 
   const total = record.steps.length
   const left: { path: string; reason: string }[] = []
@@ -1731,6 +1772,17 @@ async function runUndo(drive: Drive, id: string, onProgress: OnProgress): Promis
   // Only set-aside records own their archive folders. A move never removes a console folder.
   if (record.kind === undefined) await removeEmptyArchive(root, record)
   return { status: 'done', files: total }
+}
+
+/** The guarded archives of an unpack that are not at their place on the card as plain files. */
+async function heldArchives(root: string, record: StoredRecord): Promise<string[]> {
+  const held: string[] = []
+  for (const path of record.guards ?? []) {
+    // A check that fails counts as held: the files are kept rather than risk leaving neither copy.
+    const info = await entryAt(root, path).catch(() => undefined)
+    if (info === null || info === undefined || !info.isFile()) held.push(path)
+  }
+  return held
 }
 
 /** Puts one file back. Returns a plain reason if it was left alone, or null when it is in its place. */
