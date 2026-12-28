@@ -36,12 +36,15 @@ export async function gamesCardVerdict(drive: Drive, old: CardShape, written: Ca
   if (!safety.ok) return refuse('not-allowed', safety.reason)
   // The old card is found by its size and layout, never by its drive id: with one reader both cards can share one.
   if (!isDifferentCard(old, drive)) return refuse('old-card', 'This is your old card. It stays exactly as it is.')
-  if (written && written.size === drive.size && !isDifferentCard(written, drive)) {
-    return refuse('written-card', 'This is the new system card this flow wrote. It stays as it is.')
-  }
   const parts = drive.partitions
   if (parts.length === 0) return refuse('partitions', 'This card has no partition. Format it on your computer as one exFAT partition, then look again.')
   if (parts.length > 1) {
+    // Only asked here. A card with one partition and no start-up files can't be the system card, and what was saved
+    // about the system card can be how it looked before it was written, so a second new card of the same size could
+    // match it exactly.
+    if (written && written.size === drive.size && !isDifferentCard(written, drive)) {
+      return refuse('written-card', 'This is the new system card this flow wrote. It stays as it is.')
+    }
     return refuse('partitions', `This card has ${parts.length} partitions. A games card has one exFAT partition.`)
   }
   const part = parts[0]!

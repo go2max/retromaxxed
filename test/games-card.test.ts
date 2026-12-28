@@ -218,8 +218,13 @@ describe('gamesCardVerdict', () => {
 
   it('refuses the card this flow wrote, by its size and layout', async () => {
     const dir = await folder()
-    const written = { size: 8 * GB, partitions: [{ label: 'ROMS2', filesystem: 'exFAT', size: 8 * GB - 16_000_000, mountPath: null }] }
-    expect(await gamesCardVerdict(gamesDrive('w', dir), { size: 32 * GB, partitions: [] }, written)).toMatchObject({ ok: false, reason: 'written-card' })
+    const partitions = [
+      { label: 'BOOT', filesystem: 'FAT32', size: 256_000_000, mountPath: dir },
+      { label: 'EASYROMS', filesystem: 'exFAT', size: 7 * GB, mountPath: dir }
+    ]
+    const system: Drive = { id: 'w', name: 'System card', size: 8 * GB, bus: 'usb', removable: true, system: false, partitions }
+    const written = { size: 8 * GB, partitions: partitions.map((p) => ({ ...p, mountPath: null })) }
+    expect(await gamesCardVerdict(system, { size: 32 * GB, partitions: [] }, written)).toMatchObject({ ok: false, reason: 'written-card' })
   })
 
   it('accepts an unwritten single-partition card of the same size as the written system card', async () => {
@@ -227,6 +232,17 @@ describe('gamesCardVerdict', () => {
     const dir = await folder()
     const written = { size: 8 * GB, partitions: [{ label: 'BOOT', filesystem: 'FAT32', size: 256_000_000, mountPath: null }, { label: 'EASYROMS', filesystem: 'ext4', size: 7 * GB, mountPath: null }] }
     expect(await gamesCardVerdict(gamesDrive('g', dir), { size: 32 * GB, partitions: [] }, written)).toEqual({ ok: true, notes: [] })
+  })
+
+  it('accepts the second of two identical new cards, even when the system card was saved as it looked before or during the write', async () => {
+    const dir = await folder()
+    const card = gamesDrive('g', dir)
+    const before = { size: card.size, partitions: card.partitions.map((p) => ({ ...p, mountPath: null })) }
+    const halfRead = { size: card.size, partitions: [] }
+    const unknownSizes = { size: card.size, partitions: [{ label: null, filesystem: null, size: null, mountPath: null }] }
+    for (const written of [before, halfRead, unknownSizes]) {
+      expect(await gamesCardVerdict(card, { size: 32 * GB, partitions: [] }, written)).toEqual({ ok: true, notes: [] })
+    }
   })
 
   it('refuses the written system card itself, which has two partitions', async () => {
