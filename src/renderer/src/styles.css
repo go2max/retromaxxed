@@ -811,3 +811,8 @@ button.outline.danger { border-color: var(--red); color: var(--red); }
 .versions { flex-basis: 100%; padding: 0.25rem 0 0.5rem 0.75rem; border-left: 1px solid var(--line); }
 .versions .rows li { padding: 0.375rem 0; }
 .saves-refused .rows li { flex-wrap: wrap; }
+
+/* Card kind: one line under each card, and a plain choice on the report. */
+.card-kind { font-size: 0.85em; padding: 0 0.75rem 0.4rem; }
+.kind-choice { display: grid; gap: 0.25rem; max-width: 22rem; margin-top: 0.75rem; }
+.kind-choice select { font: inherit; padding: 0.35rem 0.5rem; }
