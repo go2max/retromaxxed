@@ -39,6 +39,7 @@ For symptom-first help, see [`../troubleshooting.md`](../troubleshooting.md).
 | 125 | Battery helper | #195 | [125-battery-helper.md](125-battery-helper.md) | Written guidance for odd battery readings, with a safety message. |
 | 132 | Card capacity test | #199 | [132-card-capacity-test.md](132-card-capacity-test.md) | Fills free space and reads it back to check the real size. |
 | 143 | New device check-up | #209 | [143-new-device-check-up.md](143-new-device-check-up.md) | One read-only report over a new handheld's card. |
+| 144 | Buttons, screen and sound tester | #144 | [144-button-test.md](144-button-test.md) | A screen in the handheld app: buttons and sticks, colours, one tone, a small result file. |
 | 145 | Pick a smaller set of games | #207 | [145-pick-smaller-set.md](145-pick-smaller-set.md) | Chooses a size-limited set and copies it to the computer. |
 | 146 | Check game files | #198 | [146-check-game-files.md](146-check-game-files.md) | Matches game files to a checksum list the person supplies. |
 | 147 | Check arcade games | #197 | [147-arcade-set-checker.md](147-arcade-set-checker.md) | Explains arcade files missing or differing from a list. |
