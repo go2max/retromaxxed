@@ -1,6 +1,7 @@
 import { ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { LedgerReadResult } from '../core/ledger'
 import type { Badge, GameFix, GameFixOutcome, GameProblem, GameStats, HandheldOutcome, HandheldSettings, HandheldStatus, LastPlayedPlan, PlayReport, ThemeBackgrounds } from '../core/handheld-types'
+import type { WifiView } from '../core/wifi-check'
 import type { Suggestion } from '../core/play'
 import type { MenuStats } from '../core/menu-counts'
 import type { ConsoleMenuStatus, SortChoice } from '../core/handheld'
@@ -79,6 +80,8 @@ export const handheldApi = {
   handheldToolName: (): Promise<string> => ipcRenderer.invoke('handheld:tool-name'),
   /** What the helper and settings on the card are like now. */
   readHandheld: (id: string): Promise<HandheldStatus | Busy | null> => ipcRenderer.invoke('handheld:read', id),
+  /** Whether the handheld has Wi-Fi, as its last start wrote it. Only reads. */
+  readWifiCheck: (id: string): Promise<WifiView | null> => ipcRenderer.invoke('handheld:wifi', id),
   /** Copies the helper onto the card's Tools folder. */
   installHelper: (id: string): Promise<HandheldOutcome | Busy | null> => ipcRenderer.invoke('handheld:install', id),
   /** Asks the helper to remove itself the next time it runs. */
