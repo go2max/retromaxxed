@@ -35,3 +35,4 @@ Both reverted. Block-buffered fake evtest with and without a stdbuf shim. Unread
 
 **If this breaks, look at.** `tester_label_of` and `tester_line` (names and evtest's format), `tester_hold_check`,
 `tester_drain_queued` (post-tone), `tester_run`, and `tester_finish` (the result file).
+- gptokeyb types every press into the console while the test runs. Those keys are hidden and thrown away before the result shows; otherwise they would close it and press things in the menu. Checked on a real terminal pair, not on a handheld.

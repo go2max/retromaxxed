@@ -336,7 +336,7 @@ d('Test this handheld screen', () => {
     events([press(SELECT), press(START)])
     runApp(['menu:Test this handheld', 'ok', 'cancel'])
     const text = resultFile()
-    expect(text).toContain('Ended: Select and Start together, or Escape')
+    expect(text).toContain('Ended: Select and Start together')
     expect(text).toContain('Colours shown: none')
     expect(text).toContain('Skipped: colours, sound')
     expect(text).toContain('Sound: not reached')
@@ -434,7 +434,7 @@ d('Test this handheld screen', () => {
     runApp(['menu:Test this handheld', 'ok', 'cancel'])
     const text = resultFile()
     expect(text).toContain('Colours shown: red')
-    expect(text).toContain('Ended: Select and Start together, or Escape')
+    expect(text).toContain('Ended: Select and Start together')
   })
 
   it('presses that arrive during the tone are dropped, not counted', async () => {
@@ -501,5 +501,36 @@ d('Test this handheld screen', () => {
     runApp(['menu:Test this handheld', 'ok', 'cancel'])
     const added = snapshot().filter((p) => !before.includes(p))
     expect(added).toEqual(['/roms/rk3326-studio/handheld-test.txt'])
+  })
+})
+
+// A real terminal pair, because the point is what the console keeps. python3 is on GitHub's Linux machines.
+const PTY = `import os, pty, subprocess, sys, termios, time
+src = open(sys.argv[1]).read()
+part = src[src.index('TESTER_STTY=""\\n'):src.index('tester_stop() {')]
+master, slave = pty.openpty()
+name = os.ttyname(slave)
+before = termios.tcgetattr(slave)
+end = 'tester_keys_drop' if sys.argv[2] == 'drop' else ':'
+body = part + '\\nUI_IN=' + name + '\\ntester_keys_hide\\necho ready\\nread -r go\\n' + end + \\
+  '\\nif IFS= read -r -t 0.5 -n 1 k < "$UI_IN"; then echo left; else echo clean; fi\\n'
+p = subprocess.Popen(['bash', '-c', body], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+p.stdout.readline()
+os.write(master, b'\\n\\x1b[A\\x1b' * 20)
+time.sleep(0.2)
+out = p.communicate('go\\n')[0].strip()
+print(out, 'same' if termios.tcgetattr(slave) == before else 'changed')
+`
+
+d('presses typed into the console during the test', () => {
+  const run = (mode: string): string => {
+    const r = spawnSync('python3', ['-I', '-c', PTY, join(__dirname, '..', 'handheld', 'screens', '60-tester.sh'), mode], { encoding: 'utf8' })
+    return (r.stdout + r.stderr).trim()
+  }
+  it('are thrown away, and the console is set back, so they never reach the menu', () => {
+    expect(run('drop')).toBe('clean same')
+  })
+  it('would be left over without that step', () => {
+    expect(run('keep')).toBe('left changed')
   })
 })

@@ -4,7 +4,7 @@
 #
 # Three pages, in order: buttons and sticks (live; Start goes on), full-screen colours (a press goes to the next one),
 # and one short tone (A: heard, B: not heard, Start: play it again). The tone plays at the volume already set; this
-# never raises it. Select and Start together, or Escape on a keyboard, ends the test at any time. It also ends by
+# never raises it. Select and Start together ends the test at any time. It also ends by
 # itself after 30 seconds with no press, so a broken button can't trap anyone. When it ends, one small result file is
 # written in this app's folder. Nothing else on the card or the system is changed.
 # Needs evtest and timeout. Without them, or without a button device, one sentence says so and nothing is changed.
@@ -339,9 +339,26 @@ tester_abort() { # status
   exit "$1"
 }
 
+# gptokeyb keeps typing every press into the console while the test runs. Those keys are hidden during the test and
+# thrown away after it; otherwise they would close the result and then press things in the menu.
+TESTER_STTY=""
+tester_keys_hide() {
+  TESTER_STTY=$(stty -g < "$UI_IN" 2>/dev/null) || TESTER_STTY=""
+  if [ -n "$TESTER_STTY" ]; then stty -echo -icanon min 1 time 0 < "$UI_IN" 2>/dev/null; fi
+}
+tester_keys_drop() {
+  local junk n=0
+  [ -n "$TESTER_STTY" ] || return 0
+  # Stops at the first quiet moment; the limit is for a button that is stuck down.
+  while [ "$n" -lt 2000 ] && IFS= read -r -s -t 0.15 -n 1 -d '' junk < "$UI_IN" 2>/dev/null; do n=$((n + 1)); done
+  stty "$TESTER_STTY" < "$UI_IN" 2>/dev/null
+  TESTER_STTY=""
+}
+
 tester_stop() {
   [ "$T_ON" = 1 ] || return 0
   T_ON=0
+  tester_keys_drop
   if [ -n "$EVPID" ]; then
     kill "$EVPID" 2>/dev/null
     wait "$EVPID" 2>/dev/null
@@ -358,6 +375,7 @@ tester_begin() { # device
   exec {EVFD}< <(exec timeout 1800 $reader "$dev" 2>/dev/null)
   EVPID=$!
   T_ON=1
+  tester_keys_hide
   if [ -n "$FS" ] && [ -n "${RK3326_STUDIO_TEST_SCREEN:-}" ]; then TESTER_SCREEN=$RK3326_STUDIO_TEST_SCREEN; fi
   tester_trap_on
   local rows cols
@@ -396,7 +414,7 @@ tester_summary_lines() {
     if [ "${T_SEEN[$lb]:-0}" = 1 ]; then pressed+="${pressed:+, }$lb"; else missing+="${missing:+, }$lb"; fi
   done
   case "$END" in
-    quit) ended="Select and Start together, or Escape" ;;
+    quit) ended="Select and Start together" ;;
     idle) ended="no press for $(tester_idle_limit) seconds" ;;
     reader-stopped) ended="the button reader stopped" ;;
     finished) ended="finished" ;;
