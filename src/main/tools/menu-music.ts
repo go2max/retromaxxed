@@ -23,12 +23,12 @@ import type { ChangePlan } from '../../core/types'
 
 /** Previews kept at once. Each one is used once and then dropped. */
 const MAX_PREVIEWS = 20
-/** Files dropped in at once (their bytes come from the window; a dialog path never does). */
-const MAX_DROPPED_BYTES = 256 * 1024 * 1024
+/** The most that is read into memory for one add. */
+const MAX_TOTAL_BYTES = 256 * 1024 * 1024
 
 /** The names of the last list for each card, by track number. */
 const lastList = new Map<string, string[]>()
-/** Prepared adds waiting for "add", by plan id. */
+/** The prepared add waiting for "add". It holds the songs themselves, so only the latest one is kept. */
 const adds = new Map<string, { driveId: string; accepted: MusicAddFile[] }>()
 /** Removal previews waiting for "remove", by plan id. */
 const removals = new Map<string, { driveId: string; plan: ChangePlan }>()
@@ -53,17 +53,24 @@ const play: ToolAction = async (context, args) => {
 const chooseFiles: ToolAction = async (context) => {
   const picked = await context.askOpen(['mp3', 'ogg'], { many: true })
   const files: { name: string; data: Uint8Array | null }[] = []
+  const tooMany: { name: string; reason: string }[] = []
+  let total = 0
   for (const path of picked.slice(0, 51)) {
     const name = basename(path)
     try {
       const info = await stat(path)
       if (info.size > MAX_ADD_BYTES) files.push({ name, data: null })
-      else files.push({ name, data: await readFile(path) })
+      else if (total + info.size > MAX_TOTAL_BYTES) tooMany.push({ name, reason: 'Too much for one go. Add this one next.' })
+      else {
+        total += info.size
+        files.push({ name, data: await readFile(path) })
+      }
     } catch {
       files.push({ name, data: null })
     }
   }
-  return prepare(context, files)
+  const prepared = await prepare(context, files)
+  return { ...prepared, skipped: [...prepared.skipped, ...tooMany] }
 }
 
 /** Files dropped on the window. The window sends their names and bytes, never their paths. */
@@ -77,7 +84,7 @@ const dropped: ToolAction = async (context, args) => {
     if (!item || typeof item.name !== 'string') throw new Error('Bad choice')
     const data = item.data instanceof Uint8Array ? item.data : null
     total += data?.byteLength ?? 0
-    if (total > MAX_DROPPED_BYTES) throw new Error('Bad choice')
+    if (total > MAX_TOTAL_BYTES) throw new Error('Bad choice')
     files.push({ name: item.name, data })
   }
   return prepare(context, files)
@@ -97,8 +104,8 @@ async function prepare(context: ToolContext, files: { name: string; data: Uint8A
     return { planId: null, files: [], bytes: 0, skipped: check.refused ? [{ name: '', reason: check.refused }] : skipped }
   }
   const planId = randomUUID()
+  adds.clear()
   adds.set(planId, { driveId: context.drive.id, accepted: check.accepted })
-  while (adds.size > MAX_PREVIEWS) adds.delete(adds.keys().next().value!)
   return {
     planId,
     files: check.accepted.map((f) => ({ name: f.name, bytes: f.bytes })),
