@@ -20,6 +20,7 @@ import type {
   BackupPlan,
   BackupProgress,
   BackupSummary,
+  BiosTotals,
   Drive,
   Partition
 } from './types'
@@ -132,7 +133,11 @@ export async function planBackup(drive: Drive): Promise<BackupPlan> {
     byConsole.set(folder, entry)
   }
 
+  const bios = ofKind(collected.items, 'bios')
   if (boot.length === 0) notes.push('No start-up files were found on this card.')
+  if (bios.length === 0) {
+    notes.push('No BIOS files were found in a bios folder on this card.')
+  }
   if (saves.length === 0) {
     notes.push("No saves were found. Some emulators may keep them where this computer can't look.")
   }
@@ -286,6 +291,20 @@ async function attempt(
     }
     if (written) await written.catch(() => {})
     if (partial) await rm(partial, RM_OPTIONS).catch(() => {})
+  }
+}
+
+/**
+ * How many BIOS files an earlier backup holds, and their total size, from its manifest only.
+ * 'unreadable' when the manifest can't be read: that is not the same as zero files.
+ */
+export async function biosTotals(vaultFolder: string, name: string): Promise<BiosTotals | 'unreadable'> {
+  if (!isPlainName(name)) return 'unreadable'
+  try {
+    const files = (await readManifest(join(vaultFolder, name))).filter((f) => f.path.startsWith(`${BIOS_FOLDER}/`))
+    return { files: files.length, bytes: files.reduce((sum, f) => sum + f.size, 0) }
+  } catch {
+    return 'unreadable'
   }
 }
 
