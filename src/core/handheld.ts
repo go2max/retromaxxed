@@ -649,6 +649,37 @@ export async function saveSettings(
   })
 }
 
+/** The desktop's SSH request file (rk3326-studio/ssh-request.txt). Same safe write as the settings file. */
+export const SSH_REQUEST_FILE = 'ssh-request.txt'
+export const SSH_ANSWER_FILE = 'ssh-answer.txt'
+const SSH_FILE_LIMIT = 1024
+
+export async function saveSshRequest(drive: Drive, text: string): Promise<HandheldOutcome> {
+  if (Buffer.byteLength(text, 'utf8') > SSH_FILE_LIMIT) return { status: 'failed', reason: 'invalid' }
+  return writeCard(drive, async (root) => {
+    const studio = join(root, FOLDER)
+    await ensureFolder(studio)
+    await writeFileSafely(studio, SSH_REQUEST_FILE, Buffer.from(text, 'utf8'))
+  })
+}
+
+/**
+ * Reads one small SSH file the handheld or this app wrote: its text, null when it is not there, or "bad" when it is
+ * not a plain small file. Reads only.
+ */
+export async function readSshText(drive: Drive, name: string): Promise<string | null | 'bad'> {
+  try {
+    const card = await cardFor(drive)
+    if (!card.ok) return 'bad'
+    const read = await readFileSafely(join(card.root, FOLDER, name), SSH_FILE_LIMIT)
+    if (read.kind === 'missing') return null
+    if (read.kind !== 'file') return 'bad'
+    return read.text
+  } catch {
+    return 'bad'
+  }
+}
+
 /** Adds a picture for the helper to use. `bytes` must already be sized by the app: PNG or JPEG, at most 2 MB. */
 export async function addBackground(drive: Drive, name: string, bytes: Uint8Array): Promise<HandheldOutcome> {
   const kind = pictureKind(bytes)
