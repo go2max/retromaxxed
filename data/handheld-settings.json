@@ -1,0 +1,59 @@
+{
+  "format": 1,
+  "settings": [
+    {
+      "id": "rewind",
+      "name": "Rewind",
+      "help": "Lets you step back a few seconds in a game. It uses a little more power.",
+      "group": "RetroArch",
+      "file": "retroarch",
+      "key": "rewind_enable",
+      "style": "ra",
+      "values": [
+        { "value": "true", "label": "On" },
+        { "value": "false", "label": "Off" }
+      ]
+    },
+    {
+      "id": "run_ahead",
+      "name": "Run-ahead",
+      "help": "Cuts the delay between a button press and the screen in some games. Older handhelds may slow down with it on.",
+      "group": "RetroArch",
+      "file": "retroarch",
+      "key": "run_ahead_enabled",
+      "style": "ra",
+      "values": [
+        { "value": "true", "label": "On" },
+        { "value": "false", "label": "Off" }
+      ]
+    },
+    {
+      "id": "shaders",
+      "name": "Screen effects",
+      "help": "Turns on the screen effect you picked in RetroArch. Pick it in RetroArch first; this only switches it on or off.",
+      "group": "RetroArch",
+      "file": "retroarch",
+      "key": "video_shader_enable",
+      "style": "ra",
+      "values": [
+        { "value": "true", "label": "On" },
+        { "value": "false", "label": "Off" }
+      ]
+    },
+    {
+      "id": "fast_forward",
+      "name": "Fast-forward speed",
+      "help": "How fast a game can run when you hold fast-forward.",
+      "group": "RetroArch",
+      "file": "retroarch",
+      "key": "fastforward_ratio",
+      "style": "ra",
+      "values": [
+        { "value": "0.00", "label": "No limit" },
+        { "value": "2.00", "label": "2 times" },
+        { "value": "3.00", "label": "3 times" },
+        { "value": "4.00", "label": "4 times" }
+      ]
+    }
+  ]
+}

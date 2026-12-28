@@ -531,7 +531,7 @@ function titleFor(games: number): string {
 }
 
 /** Which partition an id belongs to. With one partition ids have no label; with two, each id starts with its label. */
-function ownerOf(partitions: Partition[], gameId: string): { partition: Partition; localId: string } | null {
+export function ownerOf(partitions: Partition[], gameId: string): { partition: Partition; localId: string } | null {
   if (partitions.length === 1) return { partition: partitions[0]!, localId: gameId }
   for (const partition of partitions) {
     const prefix = `${partition.label}/`
