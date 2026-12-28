@@ -12,7 +12,7 @@ import catalogueJson from '../../data/handheld-settings.json'
  * "rewind_core" means RetroArch's per-core override files for the cores the boot script lists. Those settings are
  * written by the boot script itself, not by the generic table, so this file name has no paths of its own.
  */
-export const SETTING_FILES = ['retroarch', 'es_settings', 'ppsspp', 'rewind_core'] as const
+export const SETTING_FILES = ['retroarch', 'es_settings', 'ppsspp', 'mupen64plus', 'flycast', 'rewind_core'] as const
 export type SettingFile = (typeof SETTING_FILES)[number]
 
 export interface SettingChoice {
@@ -45,23 +45,34 @@ export interface SettingsCatalogue {
   settings: SettingEntry[]
   /** The PSP (PPSSPP) settings. Kept in their own list so the RetroArch list above stays exactly as it was. */
   psp?: SettingEntry[]
+  /** The standalone N64 (Mupen64Plus) settings: mupen64plus.cfg, changed only inside their [Section]. */
+  n64?: SettingEntry[]
+  /** The standalone Dreamcast (Flycast) settings: emu.cfg, changed only inside [config]. */
+  dreamcast?: SettingEntry[]
 }
+
+/** The lists of ini settings, after the RetroArch list. Each is its own list so earlier tests keep their counts. */
+const INI_LISTS = ['psp', 'n64', 'dreamcast'] as const
+/** The files an ini setting may name. */
+const INI_FILES: readonly string[] = ['ppsspp', 'mupen64plus', 'flycast']
 
 const ID = /^[a-z][a-z0-9_]{0,39}$/
 const KEY = /^[A-Za-z0-9_]{1,60}$/
 const VALUE = /^[A-Za-z0-9._-]{1,40}$/
-const SECTION = /^[A-Za-z0-9_.]{1,40}$/
+const SECTION = /^[A-Za-z0-9_.-]{1,40}$/
+const INI_KEY = /^[A-Za-z0-9_.]{1,60}$/
 const TAGS = ['bool', 'string', 'int']
 
 /** Every problem with a catalogue, in plain words. An empty list means it is well formed. */
 export function catalogueProblems(catalogue: unknown): string[] {
   const problems: string[] = []
   const c = catalogue as Partial<SettingsCatalogue> | null
-  if (!c || c.format !== 1 || !Array.isArray(c.settings) || (c.psp !== undefined && !Array.isArray(c.psp))) {
+  if (!c || c.format !== 1 || !Array.isArray(c.settings) || INI_LISTS.some((name) => c[name] !== undefined && !Array.isArray(c[name]))) {
     return ['The catalogue must have format 1 and a list of settings.']
   }
   const ids = new Set<string>()
-  for (const entry of [...c.settings, ...(c.psp ?? [])] as Partial<SettingEntry>[]) {
+  const all = [...c.settings, ...INI_LISTS.flatMap((name) => c[name] ?? [])]
+  for (const entry of all as Partial<SettingEntry>[]) {
     const where = `Setting "${String(entry?.id)}"`
     if (typeof entry?.id !== 'string' || !ID.test(entry.id)) problems.push(`${where}: the id must be lower-case letters, digits and _.`)
     else if (ids.has(entry.id)) problems.push(`${where}: the id is used twice.`)
@@ -70,13 +81,14 @@ export function catalogueProblems(catalogue: unknown): string[] {
     if (typeof entry?.help !== 'string' || entry.help.trim() === '' || /[\r\n]/.test(entry.help)) problems.push(`${where}: needs a one-line help text.`)
     if (typeof entry?.group !== 'string' || entry.group.trim() === '') problems.push(`${where}: needs a group.`)
     if (!(SETTING_FILES as readonly string[]).includes(entry?.file as string)) problems.push(`${where}: the file must be one of ${SETTING_FILES.join(', ')}.`)
-    if (typeof entry?.key !== 'string' || !KEY.test(entry.key)) problems.push(`${where}: the key must be a plain word.`)
+    const keyOk = typeof entry?.key === 'string' && (entry.style === 'ini' ? INI_KEY : KEY).test(entry.key)
+    if (!keyOk) problems.push(`${where}: the key must be a plain word.`)
     if (entry?.style !== 'ra' && entry?.style !== 'es' && entry?.style !== 'ini') problems.push(`${where}: the style must be ra, es or ini.`)
     if (entry?.style === 'es' && !TAGS.includes(entry.tag as string)) problems.push(`${where}: an es setting needs a tag: bool, string or int.`)
     if (entry?.style !== 'es' && entry.tag !== undefined) problems.push(`${where}: only an es setting has a tag.`)
     if (entry?.style === 'ini' && (typeof entry.section !== 'string' || !SECTION.test(entry.section))) problems.push(`${where}: an ini setting needs a section name, such as Graphics.`)
     if (entry?.style !== 'ini' && entry?.section !== undefined) problems.push(`${where}: only an ini setting has a section.`)
-    if (entry?.style === 'ini' && entry.file !== 'ppsspp') problems.push(`${where}: an ini setting must use the ppsspp file.`)
+    if (entry?.style === 'ini' && !INI_FILES.includes(entry.file as string)) problems.push(`${where}: an ini setting must use ${INI_FILES.join(', ')}.`)
     if (!Array.isArray(entry?.values) || entry.values.length < 2) {
       problems.push(`${where}: needs at least two values.`)
     } else {
@@ -102,12 +114,21 @@ export const SETTINGS_CATALOGUE: SettingEntry[] = parsed.settings
 /** The PSP (PPSSPP) settings. */
 export const PSP_SETTINGS: SettingEntry[] = parsed.psp ?? []
 
-/** Every setting the handheld app can change, in the order the screen shows them. */
+/** The standalone N64 (Mupen64Plus) settings. */
+export const N64_SETTINGS: SettingEntry[] = parsed.n64 ?? []
+
+/** The standalone Dreamcast (Flycast) settings. */
+export const DREAMCAST_SETTINGS: SettingEntry[] = parsed.dreamcast ?? []
+
+/** The RetroArch, EmulationStation and PSP settings, in the order the screen shows them. */
 export const ALL_SETTINGS: SettingEntry[] = [...SETTINGS_CATALOGUE, ...PSP_SETTINGS]
+
+/** Every setting the handheld app can change, including the standalone N64 and Dreamcast ones. Used for the table and the screen. */
+export const EVERY_SETTING: SettingEntry[] = [...ALL_SETTINGS, ...N64_SETTINGS, ...DREAMCAST_SETTINGS]
 
 /** The entry with this id, or undefined. Only ids in the catalogue are ever used. */
 export function settingById(id: string): SettingEntry | undefined {
-  return ALL_SETTINGS.find((entry) => entry.id === id)
+  return EVERY_SETTING.find((entry) => entry.id === id)
 }
 
 /** True when this value is one of the choices of this setting. */

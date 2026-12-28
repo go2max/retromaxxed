@@ -11,6 +11,7 @@ import {
   SignatureDbError,
   type SignatureEntry
 } from '../src/core/dtb-signatures'
+import { inspect } from '../src/core/dtb-inspect'
 import { makeDtb, makeSampleCard, SAMPLE_PANEL_INIT } from '../src/core/sample'
 import { findBootPartition } from '../src/core/scan'
 import { screenFileStatuses } from '../src/main/tools/hardware-compare'
@@ -162,7 +163,22 @@ describe('screen file lines on a card', () => {
     const table = readSignatureDb(db([fakeEntry({ sha256: sha(sample), board: 'Made-up board', screen: 'Made-up screen' })]))
     const lines = await screenFileStatuses(card, table)
     expect(lines).toEqual([
-      { name: 'rk3326-r35s-linux.dtb', status: 'known', board: 'Made-up board', screen: 'Made-up screen' }
+      {
+        name: 'rk3326-r35s-linux.dtb',
+        status: 'known',
+        board: 'Made-up board',
+        screen: 'Made-up screen',
+        matches: [
+          {
+            board: 'Made-up board',
+            screen: 'Made-up screen',
+            system: 'Made-up system',
+            file: 'made-up-panel.dtb',
+            source: 'https://example.com/made-up',
+            confirmedBy: 'made-up-tester'
+          }
+        ]
+      }
     ])
   })
 })
@@ -171,3 +187,58 @@ async function readFileBytes(card: Drive): Promise<Buffer> {
   const boot = (await findBootPartition(card))!.mountPath!
   return readFile(join(boot, 'rk3326-r35s-linux.dtb'))
 }
+
+describe('lookup in the main process, with a made-up table', () => {
+  // SHA-256 of the three bytes "abc", from the standard test vectors (FIPS 180-2).
+  const ABC_SHA256 = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
+  const made = (hash: string, board = 'Made-up test board') =>
+    readSignatureDb({
+      version: 1,
+      entries: [
+        {
+          sha256: hash,
+          file: 'made-up.dtb',
+          board,
+          screen: 'Made-up screen',
+          system: 'Made-up system',
+          source: 'https://example.com/made-up',
+          confirmed_by: 'made-up'
+        }
+      ]
+    })
+
+  it('matches a file hashed with Node crypto against a fixed known SHA-256', () => {
+    expect(sha(Buffer.from('abc'))).toBe(ABC_SHA256)
+    expect(lookupHash(made(ABC_SHA256), ABC_SHA256)).toMatchObject({ status: 'known', entry: { board: 'Made-up test board' } })
+  })
+
+  it('finds a real device tree by its hash, and shows the source', () => {
+    const table = made(sha(TEST_DTB))
+    const hit = lookupBytes(table, TEST_DTB)
+    expect(hit).toMatchObject({ status: 'known', entry: { source: 'https://example.com/made-up', file: 'made-up.dtb' } })
+  })
+
+  it('reports a file with one changed byte as unknown, with no closest guess', () => {
+    const table = made(sha(TEST_DTB))
+    const changed = Buffer.from(TEST_DTB)
+    // The last byte of the names block is part of a name, so the file still reads as a device tree.
+    changed[changed.length - 2] = changed[changed.length - 2]! ^ 0x01
+    expect(inspect(changed, 'changed')).not.toBeNull()
+    expect(lookupBytes(table, changed)).toEqual({ status: 'unknown' })
+  })
+
+  it('says unknown for a file that is not in the list, and does not guess', () => {
+    expect(lookupBytes(made(sha(TEST_DTB)), OTHER_DTB)).toEqual({ status: 'unknown' })
+  })
+
+  it('says unreadable, not unknown, for an empty or cut-off file', () => {
+    const table = made(ABC_SHA256)
+    expect(lookupBytes(table, Buffer.alloc(0))).toEqual({ status: 'unreadable', reason: 'empty' })
+    expect(lookupBytes(table, Buffer.from('not a device tree at all, just words'))).toMatchObject({ status: 'unreadable' })
+  })
+
+  it('refuses a damaged list, so the window can say it could not be read', () => {
+    expect(() => readSignatureDb({ version: 1, entries: [{ sha256: 'NOT-A-HASH' }] })).toThrow(SignatureDbError)
+    expect(() => readSignatureDb({ version: 9, entries: [] })).toThrow(SignatureDbError)
+  })
+})
