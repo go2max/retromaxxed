@@ -576,6 +576,12 @@ export function Report({
   kind?: KindProps
 }) {
   const [tab, setTab] = useState<TabId>('overview')
+  // A card notice's "Back up this card" button asks for the Backup tab.
+  useEffect(() => {
+    const showBackup = () => setTab('backup')
+    window.addEventListener('studio:show-backup', showBackup)
+    return () => window.removeEventListener('studio:show-backup', showBackup)
+  }, [])
   // Set by the open tool while it holds choices. Its state is dropped when the tab changes, so ask first.
   const toolsUnsaved = useRef(false)
   const changeTab = (next: TabId) => {

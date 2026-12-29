@@ -72,7 +72,7 @@ export interface DiscScan {
   notes: string[]
 }
 
-interface FileRec {
+export interface FileRec {
   name: string
   /** Folder inside the console folder, "" for the top. */
   dir: string
@@ -395,7 +395,7 @@ async function readText(abs: string): Promise<string | null> {
 }
 
 /** Reads every regular file under a console folder, depth-limited. Links and dot names are skipped. */
-async function walk(abs: string, dir: string, depth: number, out: FileRec[]): Promise<boolean> {
+export async function walk(abs: string, dir: string, depth: number, out: FileRec[]): Promise<boolean> {
   let entries
   try {
     entries = await readdir(join(abs, dir), { withFileTypes: true })

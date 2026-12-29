@@ -107,6 +107,8 @@ export interface CardReport {
   board?: BoardResult
   screen: ScreenResult
   layout: CardLayout
+  /** True when every part was listed and holds nothing but hidden entries. Null when that can't be told. */
+  empty?: boolean | null
   dtbs: DtbFile[]
   /** Other files on BOOT that the hardware tab lists: .orig, .tony, boot.ini and sub-folder .dtb files. */
   otherFiles: BootOtherFile[]
@@ -114,6 +116,8 @@ export interface CardReport {
   /** Plain sentences about anything we couldn't read. */
   notes: string[]
   isSample: boolean
+  /** True for the quick first look: game counts come from names, and sizes are still being added up. */
+  sizesPending?: boolean
   /** What the scan found, before a person's correction. Only set when the person has corrected the kind. */
   detectedLayout?: CardLayout
 }
@@ -234,6 +238,8 @@ export interface DuplicateGroup {
   consoleFolder: string
   consoleName: string
   title: string
+  /** Why the suggested copy is kept, in plain words. For a tie, says the app couldn't tell. */
+  keepReason: string
   copies: { game: Game; region: string | null; suggestedKeep: boolean }[]
 }
 
@@ -258,6 +264,8 @@ export interface ChangePlan {
 
 export type ChangeFailure =
   | 'changed-since-preview'
+  /** The card's file list is damaged, so nothing was written. Back up the card first (see write-gate.ts). */
+  | 'card-file-list'
   | 'read-only'
   /** Freeing space: the typed word was not DELETE. Nothing was removed. */
   | 'not-confirmed'
@@ -333,6 +341,11 @@ export interface ChangeRecord {
   removes?: boolean
   /** True for set-aside changes, the only kind whose files can be freed. */
   freeable?: boolean
+  /**
+   * Set only when the whole group is on the card (every part present, checked when read). The parts are shown as one
+   * History entry with this title, and one Undo (undoGroup) that puts all parts back.
+   */
+  group?: { id: string; title: string; index: number; count: number }
 }
 
 /** One file that freeing space would delete, or that it keeps, with the reason in plain words. */

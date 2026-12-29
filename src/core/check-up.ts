@@ -12,6 +12,7 @@ import { listGamesIn, type PartitionListing } from './listing'
 import { findBootPartition, gamesPartitions, scanBoot, withGamesPartition } from './scan'
 import { identifyKnownSystem, type SystemName } from './system-name'
 import { cleanLines } from './help-bundle'
+import { BLOCK_DETAIL, BLOCK_SENTENCE, type PartitionCheck } from './write-gate'
 import type { ChipResult, Drive, DtbFile, Partition } from './types'
 import {
   GENUINE_NOTE,
@@ -60,6 +61,8 @@ export interface CheckUpRun {
   progress(done: number, total: number): void
   /** The backup and quick test already made in this check, if any. The main process keeps them. */
   made?: MadeThisCheck
+  /** The exFAT file-list checks of this card, read just now by the main process. Undefined when they were not run. */
+  cardFiles?: PartitionCheck[]
 }
 
 /** Keeps only characters that are safe to show. Card text is untrusted. */
@@ -102,6 +105,28 @@ async function attempt<T>(folder: string, task: () => Promise<T>): Promise<T | n
 
 function step(id: StepId, title: string, verdict: Verdict, sentence: string, action: string | null = null, details: string[] = []): CheckStep {
   return { id, title, verdict, sentence, action, details }
+}
+
+/** The first step: the card's file list (see exfat-check.ts). Names of files and folders are cut out of the lines. */
+export function cardFilesStep(checks: PartitionCheck[] | undefined): CheckStep {
+  const title = 'Card file list'
+  if (!checks) return step('card-files', title, 'unknown', "The card's file list was not checked.")
+  if (checks.length === 0) return step('card-files', title, 'fine', 'This card has no exFAT partition, so there is no file list to check.')
+  // The handheld reason is added once, below, so the check's own copy of it is left out here.
+  const details = checks
+    .flatMap((c) => c.lines)
+    .filter((line) => !line.startsWith('Your handheld may refuse to save on this card.'))
+    .map((line) => safe(line.replace(/ Affected: .*$/, ''), 200))
+  if (checks.some((c) => c.verdict === 'dont-write')) {
+    return step('card-files', title, 'look', BLOCK_SENTENCE, 'Make a full backup on the Backup tab before you change anything on this card.', [
+      BLOCK_DETAIL,
+      ...details
+    ])
+  }
+  if (checks.some((c) => c.verdict === 'could-not-check')) {
+    return step('card-files', title, 'unknown', "Couldn't check this card's file list.", null, details)
+  }
+  return step('card-files', title, 'fine', 'No problems found in how this card keeps its files.', null, details)
 }
 
 /** Runs the whole check. Only reads. Throws CardRemovedError if the card is taken out, and stops on cancel. */
@@ -163,6 +188,7 @@ export async function runCheckUp(run: CheckUpRun, deps: CheckUpDeps = {}): Promi
   const warnings: string[] = []
 
   stop()
+  steps.push(cardFilesStep(run.cardFiles))
   const backup = await backupStep(run.vault, run.made?.backup)
   steps.push(backup.step)
   warnings.push(...backup.warnings)

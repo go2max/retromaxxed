@@ -37,6 +37,7 @@ export interface MadeThisCheck {
 }
 
 export type StepId =
+  | 'card-files'
   | 'backup'
   | 'chip'
   | 'board'

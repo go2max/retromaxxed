@@ -5,6 +5,7 @@ import { shownPartitionName } from './card-kind'
 import { checkBackup, listBackups, readBackupFiles } from './backup'
 import { consoleName } from './consoles'
 import { groupOf, keyOf, readSaves, type SaveEntry, type SaveListing } from './save-list'
+import { newerCopy } from './save-fill'
 import { fingerprintOf, keepSaves, MAX_RESTORE_BYTES, vaultIndexOf } from './save-vault'
 import { checkDrive } from './safety'
 import { gamesPartitions } from './scan'
@@ -44,6 +45,14 @@ export interface BackupSaveItem {
   newer: boolean
   /** True when every file is already the same as the backup's. */
   unchanged: boolean
+  /**
+   * Which copy is newer, by the rule in save-fill.ts. 'ask' when the card's date can't be trusted (a handheld date with
+   * no clock proof): both copies are shown and nothing is ticked for the person. 'card' or 'backup' only when it can tell.
+   * Null when the card has no copy of this save.
+   */
+  newerVerdict: 'ask' | 'card' | 'backup' | null
+  /** Both copies' dates in words, when the card has a copy. Null otherwise. */
+  copies: { backup: string; card: string } | null
 }
 
 export interface BackupSaveRefusal {
@@ -56,6 +65,12 @@ export interface PartitionMapping {
   from: string
   to: string
   saves: number
+  /** Index into the list of the backup's games partitions, the same numbering `pick` uses. */
+  fromIndex: number
+  /** Index into the preview's `cardPartitions`. */
+  toIndex: number
+  /** Why this partition goes there, in plain words. "You chose this." when the person picked it. */
+  reason: string
 }
 
 export interface BackupRestorePreview {
@@ -80,6 +95,11 @@ export interface BackupRestorePreview {
   notPlanned: { label: string; saves: number }[]
   /** Plain sentences about what this restore leaves out or can't check. */
   notes: string[]
+}
+
+/** Dates in words for a person to compare, in this computer's time zone. */
+function dateWords(ms: number): string {
+  return new Date(ms).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
 }
 
 export interface BackupRestoreOutcome extends Omit<RestoreOutcome, 'failure'> {
@@ -159,12 +179,17 @@ function savePath(path: string): { label: string; folder: string; rel: string[] 
   return { label: parts[1]!, folder: parts[2]!, rel: parts.slice(3) }
 }
 
-/** Only reads, except that a backup's files are read into memory once. Null when the card can't be read or told apart. */
+/**
+ * Only reads, except that a backup's files are read into memory once. Null when the card can't be read or told apart.
+ * `assign` answers the choices the app couldn't make. `pick` is the person's Change: it sets where any backup partition
+ * goes, and wins over the app's own reason. Both use the numbers the last preview showed.
+ */
 export async function planBackupRestore(
   drive: Drive,
   vault: string,
   name: string,
-  assign: PartitionAssignment[] = []
+  assign: PartitionAssignment[] = [],
+  pick: PartitionAssignment[] = []
 ): Promise<BackupRestorePreview | null> {
   if (!checkDrive(drive).ok || fingerprintOf(drive) === null) return null
   const partitions = gamesPartitions(drive).filter((p): p is typeof p & { label: string; mountPath: string } => !!p.label && !!p.mountPath)
@@ -188,15 +213,35 @@ export async function planBackupRestore(
   const backupLabels = [...new Set([...read.files.keys()].map((p) => savePath(p)!.label))].sort()
   const cardLabels = partitions.map((p) => p.label)
   const mapTo = new Map<string, string>()
-  for (const label of backupLabels) if (cardLabels.includes(label)) mapTo.set(label, label)
+  const why = new Map<string, string>()
+  for (const label of backupLabels) {
+    if (cardLabels.includes(label)) {
+      mapTo.set(label, label)
+      why.set(label, `The card has a games partition named ${label}, the same as the backup's.`)
+    }
+  }
   const unmatched = backupLabels.filter((l) => !mapTo.has(l))
   if (cardLabels.length === 1) {
-    for (const label of unmatched) mapTo.set(label, cardLabels[0]!)
+    for (const label of unmatched) {
+      mapTo.set(label, cardLabels[0]!)
+      why.set(label, 'The card has one games partition, so these saves go to it.')
+    }
   } else {
-    for (const pick of assign) {
-      const from = unmatched[pick.from]
-      const to = cardLabels[pick.to]
-      if (from !== undefined && to !== undefined && !mapTo.has(from)) mapTo.set(from, to)
+    for (const choice of assign) {
+      const from = unmatched[choice.from]
+      const to = cardLabels[choice.to]
+      if (from !== undefined && to !== undefined && !mapTo.has(from)) {
+        mapTo.set(from, to)
+        why.set(from, 'You chose this.')
+      }
+    }
+  }
+  for (const change of pick) {
+    const from = backupLabels[change.from]
+    const to = cardLabels[change.to]
+    if (Number.isSafeInteger(change.from) && Number.isSafeInteger(change.to) && from !== undefined && to !== undefined) {
+      mapTo.set(from, to)
+      why.set(from, 'You chose this.')
     }
   }
   const countSaves = (label: string) => new Set([...read.files.keys()].filter((p) => savePath(p)!.label === label).map((p) => savePath(p)!.folder + '/' + groupOf(savePath(p)!.folder, savePath(p)!.rel).group)).size
@@ -207,7 +252,14 @@ export async function planBackupRestore(
   const notPlanned = choices.map((c) => ({ label: c.label, saves: c.saves }))
   const mappings: PartitionMapping[] = backupLabels
     .filter((l) => mapTo.has(l))
-    .map((from) => ({ from, to: mapTo.get(from)!, saves: countSaves(from) }))
+    .map((from) => ({
+      from,
+      to: mapTo.get(from)!,
+      saves: countSaves(from),
+      fromIndex: backupLabels.indexOf(from),
+      toIndex: cardLabels.indexOf(mapTo.get(from)!),
+      reason: why.get(from) ?? ''
+    }))
 
   const listing: SaveListing = await readSaves(drive)
   const cardSaves = new Map<string, SaveEntry>(listing.saves.map((s) => [s.key, s]))
@@ -309,8 +361,19 @@ export async function planBackupRestore(
       fail("A file with this name is on the card but couldn't be listed, so this save was left alone.")
       continue
     }
-    const newer = card !== null && card.modifiedMs > createdMs
+    // The backup's date is this computer's; the card's is the handheld's, so it is trusted only with a clock proof.
+    const verdict = card === null ? null : newerCopy(
+      { fileName: 'the backup', savedAt: createdMs, clock: 'computer' },
+      { fileName: 'the card', savedAt: card.modifiedMs, clock: 'handheld' },
+      Date.now(),
+      null
+    )
+    const newerVerdict: BackupSaveItem['newerVerdict'] =
+      verdict === null ? null : verdict.kind === 'filled' ? (verdict.value === 'the card' ? 'card' : 'backup') : verdict.kind === 'ask' ? 'ask' : null
     items.push({
+      newerVerdict,
+      newer: newerVerdict === 'ask' || newerVerdict === 'card',
+      copies: card === null ? null : { backup: dateWords(createdMs), card: dateWords(card.modifiedMs) },
       key: group.key,
       title,
       consoleName: consoleName(group.folder),
@@ -318,7 +381,6 @@ export async function planBackupRestore(
       from,
       files: lines,
       bytes: lines.reduce((sum, l) => sum + l.bytes, 0),
-      newer,
       unchanged: lines.every((l) => l.action === 'same')
     })
     writes.push(...saveWrites)

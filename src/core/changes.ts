@@ -1,16 +1,16 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream, type Stats } from 'node:fs'
-import { mkdir, open, readdir, readFile, rename, rmdir, statfs, unlink, lstat } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rename, rmdir, statfs, unlink, lstat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { crc32 } from 'node:zlib'
 import rawBios from '../../data/bios.json'
-import { TEMP_SUFFIX } from './backup'
 import { allConsoles, consoleInfo, consoleName } from './consoles'
 import { listGamesIn, type ListedFile } from './listing'
 import { isThemeName } from './theme-name'
 import { isSaveFileName, PSP_SAVE_FOLDERS } from './saves'
 import { gamesPartitions } from './scan'
 import { checkDrive } from './safety'
+import { WriteNotProven, writeVerified } from './verified-write'
 import type {
   ApplyOutcome,
   BackupProgress,
@@ -98,6 +98,62 @@ interface StoredRecord {
    * at its place on the card, so the person is never left with neither the archive nor its files.
    */
   guards?: string[]
+  /** Records made by one job, shown as one History entry with one Undo. Only ever set when checked (see validateGroupTag). */
+  group?: ChangeGroupTag
+}
+
+/**
+ * The group a change belongs to: `count` records made by one job, `index` is this record's place (0 first). Undo
+ * puts the whole group back, newest part first, and only after every part has been checked.
+ */
+export interface ChangeGroupTag {
+  id: string
+  title: string
+  index: number
+  count: number
+}
+
+const GROUP_ID = /^[0-9a-f]{16}$/
+const MAX_GROUP_COUNT = 10
+
+/** A new group of `count` records. Each record of the job gets `tag(index)`. */
+export function newChangeGroup(title: string, count: number): { id: string; tag: (index: number) => ChangeGroupTag } {
+  const id = randomBytes(8).toString('hex')
+  return { id, tag: (index) => ({ id, title, index, count }) }
+}
+
+/** A group tag as read from a record. Null when it is damaged in any way: the record is then shown as a single one. */
+function validateGroupTag(raw: unknown): ChangeGroupTag | null {
+  if (!isObject(raw)) return null
+  const { id, title, index, count } = raw
+  if (typeof id !== 'string' || !GROUP_ID.test(id)) return null
+  if (typeof title !== 'string' || title.length === 0 || title.length > 300) return null
+  if (!Number.isSafeInteger(count) || (count as number) < 2 || (count as number) > MAX_GROUP_COUNT) return null
+  if (!Number.isSafeInteger(index) || (index as number) < 0 || (index as number) >= (count as number)) return null
+  return { id, title, index: index as number, count: count as number }
+}
+
+/** Kinds whose undo a group knows: text edits, added files (unpack) and set-asides. Other kinds never carry a group. */
+function groupable(record: StoredRecord): boolean {
+  if (record.state === 'freeing' || record.state === 'freed') return false
+  return record.kind === 'edit' || record.kind === 'unpack' || record.kind === undefined
+}
+
+/**
+ * True when the records are exactly one whole group: every part of `count` present once, all with the same id,
+ * title and count. Anything else (missing, duplicated, mixed) is not a group.
+ */
+function completeGroup(parts: { group?: ChangeGroupTag }[]): boolean {
+  const first = parts[0]?.group
+  if (!first || parts.length !== first.count) return false
+  const seen = new Set<number>()
+  for (const part of parts) {
+    const g = part.group
+    if (!g || g.id !== first.id || g.title !== first.title || g.count !== first.count) return false
+    if (seen.has(g.index)) return false
+    seen.add(g.index)
+  }
+  return seen.size === first.count
 }
 
 /** One small text file a change created. `dirs` are the folders the change made for it, parents first. */
@@ -302,9 +358,14 @@ export async function planArchive(drive: Drive, gameIds: string[]): Promise<Chan
 }
 
 /** Carries out a plan exactly as previewed, or not at all. Never overwrites or deletes. */
-export async function applyPlan(drive: Drive, plan: ChangePlan, onProgress: OnProgress = () => {}): Promise<ApplyOutcome> {
+export async function applyPlan(
+  drive: Drive,
+  plan: ChangePlan,
+  onProgress: OnProgress = () => {},
+  group?: ChangeGroupTag
+): Promise<ApplyOutcome> {
   if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
-  return exclusive(() => runApply(drive, plan, onProgress), { status: 'failed', reason: 'other' })
+  return exclusive(() => runApply(drive, plan, onProgress, group), { status: 'failed', reason: 'other' })
 }
 
 /** Changes made to this card, newest first. */
@@ -320,8 +381,34 @@ export async function listChanges(drive: Drive): Promise<ChangeRecord[]> {
 export async function readChanges(drive: Drive): Promise<{ records: ChangeRecord[]; unreadable: number } | null> {
   const scan = await scanRecords(drive)
   if (!scan) return null
-  const out = scan.found.map((f) => toChangeRecord(f.record))
+  const out = applyGroups(scan.found.map((f) => toChangeRecord(f.record)))
   return { records: out.sort(newestFirst), unreadable: scan.unreadable }
+}
+
+/**
+ * Checks each group on the card. A complete group keeps its tag, and is one History entry. An incomplete or odd one
+ * loses its tag, so its records are shown as single ones. A complete group that was partly undone (a stopped undo)
+ * marks its parts still in place as interrupted, so the next open offers to finish it.
+ */
+function applyGroups(records: ChangeRecord[]): ChangeRecord[] {
+  const byId = new Map<string, ChangeRecord[]>()
+  for (const r of records) if (r.group) byId.set(r.group.id, [...(byId.get(r.group.id) ?? []), r])
+  const whole = new Set<string>()
+  const partlyUndone = new Set<string>()
+  for (const [id, parts] of byId) {
+    if (!completeGroup(parts)) continue
+    whole.add(id)
+    if (parts.some((p) => p.state === 'undone') && parts.some((p) => p.state !== 'undone')) partlyUndone.add(id)
+  }
+  return records.map((r) => {
+    if (!r.group) return r
+    if (!whole.has(r.group.id)) {
+      const { group: _single, ...single } = r
+      return single
+    }
+    const state = partlyUndone.has(r.group.id) && r.state === 'done' ? 'interrupted' : r.state
+    return { ...r, state, freeable: false }
+  })
 }
 
 /** Newest first; the id breaks a tie. */
@@ -534,7 +621,7 @@ async function isFolderOnCard(root: string, folder: string): Promise<boolean> {
  */
 export async function applyEdits(
   drive: Drive,
-  options: { label: string | null; title: string; edits: TextEdit[] },
+  options: { label: string | null; title: string; edits: TextEdit[]; group?: ChangeGroupTag },
   onProgress: OnProgress = () => {}
 ): Promise<ApplyOutcome> {
   if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
@@ -887,6 +974,14 @@ function parseRecord(text: string, expectedId: string): StoredRecord | null {
   } catch {
     return null
   }
+  const record = parseData(data, expectedId)
+  if (!record || !isObject(data)) return null
+  // A damaged group tag is dropped, not the record: the record is still shown (and undone) as a single one.
+  const group = validateGroupTag(data.group)
+  return group && groupable(record) ? { ...record, group } : record
+}
+
+function parseData(data: unknown, expectedId: string): StoredRecord | null {
   if (!isObject(data) || data.id !== expectedId) return null
   const title = typeof data.title === 'string' && data.title.length <= 300 ? data.title : null
   const created = typeof data.created === 'string' && !Number.isNaN(Date.parse(data.created)) ? data.created : null
@@ -1133,6 +1228,7 @@ function serialise(record: StoredRecord): string {
   if (record.kind === 'unpack' && record.planned?.length) data.planned = record.planned
   if (record.kind === 'saves' || record.kind === 'boot' || record.kind === 'model') data.saves = record.saves
   if (record.kind === 'bulk') data.list = record.list
+  if (record.group) data.group = record.group
   return JSON.stringify(data, null, 2) + '\n'
 }
 
@@ -1171,7 +1267,8 @@ function toChangeRecord(record: StoredRecord): ChangeRecord {
             : record.steps.reduce((sum, s) => sum + s.bytes, 0),
     state: record.state === 'running' ? 'interrupted' : record.state,
     ...(isAddKind(record.kind) || record.kind === 'bulk' ? { removes: true } : {}),
-    freeable: record.kind === undefined && (record.state === 'done' || record.state === 'freeing')
+    freeable: record.kind === undefined && (record.state === 'done' || record.state === 'freeing'),
+    ...(record.group ? { group: record.group } : {})
   }
 }
 
@@ -1254,45 +1351,23 @@ async function removeCreated(root: string, created: string[]): Promise<void> {
   }
 }
 
-async function fsyncFolder(dir: string): Promise<void> {
-  // Folders can't be synced on every system (Windows, some card readers). That is not an error.
-  try {
-    const handle = await open(dir, 'r')
-    try {
-      await handle.sync()
-    } finally {
-      await handle.close()
-    }
-  } catch {
-    /* ignored */
-  }
-}
-
 /** Writes a record in one step: a temp file, fsync, rename over the record, then fsync the folder. */
 async function writeRecord(root: string, record: StoredRecord, created: string[]): Promise<void> {
   await ensureDirs(root, [STUDIO, 'history'], created)
-  const dir = absOf(root, `${STUDIO}/history`)
-  const finalPath = join(dir, `${record.id}.json`)
-  const temp = join(dir, `.${record.id}.${randomBytes(4).toString('hex')}.tmp`)
-  try {
-    const handle = await open(temp, 'wx')
-    try {
-      await handle.writeFile(serialise(record), 'utf8')
-      await handle.sync()
-    } finally {
-      await handle.close()
-    }
-    await rename(temp, finalPath)
-  } catch (error) {
-    await unlink(temp).catch(() => {})
-    throw error
-  }
-  await fsyncFolder(dir)
+  const finalPath = absOf(root, `${STUDIO}/history/${record.id}.json`)
+  await writeVerified({ path: finalPath, data: Buffer.from(serialise(record), 'utf8'), overwrite: true })
 }
 
 /** Turns any error into one of the plain reasons. Read-only is detected from the error; a missing card from the root. */
 async function failureOf(error: unknown, root: string): Promise<ChangeFailure> {
   if (error instanceof Stop) return error.reason
+  if (error instanceof WriteNotProven) {
+    if (error.reason === 'no-space') return 'no-room'
+    if (error.reason === 'read-only') return 'read-only'
+    if (error.reason === 'exists') return 'changed-since-preview'
+    if (error.reason === 'card-removed' && !(await rootPresent(root))) return 'card-removed'
+    return 'other'
+  }
   const c = code(error)
   if (c === 'EROFS' || c === 'EACCES' || c === 'EPERM') return 'read-only'
   if (c === 'ENOSPC') return 'no-room'
@@ -1340,7 +1415,7 @@ async function readRecordAt(path: string, id: string): Promise<StoredRecord | nu
 
 // ---- Apply ----
 
-async function runApply(drive: Drive, plan: ChangePlan, onProgress: OnProgress): Promise<ApplyOutcome> {
+async function runApply(drive: Drive, plan: ChangePlan, onProgress: OnProgress, group?: ChangeGroupTag): Promise<ApplyOutcome> {
   const failed = (reason: ChangeFailure): ApplyOutcome => ({ status: 'failed', reason })
   const kind = previews.get(typeof (plan as { id?: unknown })?.id === 'string' ? (plan as { id: string }).id : '')?.kind ?? 'set-aside'
   const valid = validatePlan(plan, kind)
@@ -1364,7 +1439,8 @@ async function runApply(drive: Drive, plan: ChangePlan, onProgress: OnProgress):
     state,
     steps: recorded(),
     ...(kind === 'move' ? { kind: 'move' as const } : {}),
-    ...(kind === 'files-guarded' ? { guard: 'occupied' as const } : {})
+    ...(kind === 'files-guarded' ? { guard: 'occupied' as const } : {}),
+    ...(group ? { group } : {})
   })
   const createdAt = new Date().toISOString()
 
@@ -1545,7 +1621,7 @@ function sha256Of(data: Buffer): string {
 
 async function runEdits(
   drive: Drive,
-  options: { label: string | null; title: string; edits: TextEdit[]; pictures?: boolean; cheats?: boolean; resize?: boolean },
+  options: { label: string | null; title: string; edits: TextEdit[]; pictures?: boolean; cheats?: boolean; resize?: boolean; group?: ChangeGroupTag },
   onProgress: OnProgress
 ): Promise<ApplyOutcome> {
   const failed = (reason: ChangeFailure): ApplyOutcome => ({ status: 'failed', reason })
@@ -1606,7 +1682,16 @@ async function runEdits(
     for (const step of steps) {
       if (step.copy && (await entryAt(root, step.copy)) !== null) throw new Stop('other')
     }
-    const record: StoredRecord = { id, title: options.title, created: createdAt, state: 'running', steps: [], kind: 'edit', edits: steps }
+    const record: StoredRecord = {
+      id,
+      title: options.title,
+      created: createdAt,
+      state: 'running',
+      steps: [],
+      kind: 'edit',
+      edits: steps,
+      ...(options.group ? { group: options.group } : {})
+    }
     if (Buffer.byteLength(serialise(record)) > MAX_RECORD_BYTES) throw new Stop('other')
     await writeRecord(root, record, created)
   } catch (error) {
@@ -1642,7 +1727,8 @@ async function runEdits(
 
   if (failure === null) {
     try {
-      await writeRecord(root, { id, title: options.title, created: createdAt, state: 'done', steps: [], kind: 'edit', edits: steps }, created)
+      const done: StoredRecord = { id, title: options.title, created: createdAt, state: 'done', steps: [], kind: 'edit', edits: steps }
+      await writeRecord(root, options.group ? { ...done, group: options.group } : done, created)
       return { status: 'done', changeId: id, files: edits.length }
     } catch (error) {
       return { status: 'interrupted', changeId: id, reason: await failureOf(error, root) }
@@ -1791,25 +1877,9 @@ async function keepFirstOriginal(root: string, rel: string, original: Buffer): P
  * `overwrite` the rename is refused if the file is there. The caller reads it back to check.
  */
 async function writeFileAtomic(root: string, rel: string, data: Buffer, overwrite: boolean, created: string[]): Promise<void> {
-  const abs = absOf(root, rel)
-  const dir = join(abs, '..')
-  const temp = join(dir, `.${baseName(rel)}.${randomBytes(4).toString('hex')}.tmp`)
-  try {
-    const handle = await open(temp, 'wx')
-    try {
-      await handle.writeFile(data)
-      await handle.sync()
-    } finally {
-      await handle.close()
-    }
-    if (!overwrite && (await lstatOrNull(abs)) !== null) throw new Stop('changed-since-preview')
-    await rename(temp, abs)
-  } catch (error) {
-    await unlink(temp).catch(() => {})
-    throw error
-  }
   void created
-  await fsyncFolder(dir)
+  // Written, flushed, read back and compared (verified-write.ts). A difference throws, so the change is not recorded as done.
+  await writeVerified({ path: absOf(root, rel), data, overwrite })
 }
 
 /** Puts one edited file back the way it was. Returns a plain reason when it was left alone. */
@@ -1994,13 +2064,14 @@ export async function applyStreamedFiles(
   reason: string,
   onProgress: OnProgress = () => {},
   signal?: AbortSignal,
-  guards: string[] = []
+  guards: string[] = [],
+  group?: ChangeGroupTag
 ): Promise<ApplyOutcome> {
   if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
   if (!Array.isArray(guards) || guards.length > MAX_UNPACK_FILES || !guards.every((g) => isSafeRelative(g))) {
     return { status: 'failed', reason: 'other' }
   }
-  return exclusive(() => runStreamedFiles(drive, files, reason, onProgress, signal, guards), { status: 'failed', reason: 'other' })
+  return exclusive(() => runStreamedFiles(drive, files, reason, onProgress, signal, guards, group), { status: 'failed', reason: 'other' })
 }
 
 /**
@@ -2044,7 +2115,8 @@ async function runStreamedFiles(
   reason: string,
   onProgress: OnProgress,
   signal: AbortSignal | undefined,
-  guards: string[]
+  guards: string[],
+  group?: ChangeGroupTag
 ): Promise<ApplyOutcome> {
   const failed = (reason: ChangeFailure): ApplyOutcome => ({ status: 'failed', reason })
   const title = titleText(reason)
@@ -2080,7 +2152,8 @@ async function runStreamedFiles(
     kind: 'unpack',
     added,
     ...(guards.length > 0 ? { guards } : {}),
-    ...(planned.length > 0 ? { planned } : {})
+    ...(planned.length > 0 ? { planned } : {}),
+    ...(group ? { group } : {})
   })
 
   // Every file must be new before anything is written. The record starts as "running" with the planned files, then grows.
@@ -2176,47 +2249,16 @@ async function writeStreamedAtomic(
   /** Called with the bytes of this file written so far. */
   onBytes: (written: number) => void
 ): Promise<string> {
-  const abs = absOf(root, rel)
-  const dir = join(abs, '..')
-  const temp = join(dir, `.${baseName(rel)}.${randomBytes(4).toString('hex')}.tmp`)
-  let handle: Awaited<ReturnType<typeof open>> | null = null
-  try {
-    handle = await open(temp, 'wx')
-    const hash = createHash('sha256')
-    let written = 0
-    for await (const chunk of source) {
-      if (signal?.aborted) throw new Stop('other')
-      written += chunk.byteLength
-      if (written > expect.bytes) throw new Stop('other')
-      hash.update(chunk)
-      let at = 0
-      while (at < chunk.byteLength) at += (await handle.write(chunk, at, chunk.byteLength - at)).bytesWritten
-      onBytes(written)
-    }
-    if (written !== expect.bytes) throw new Stop('other')
-    await handle.sync()
-    await handle.close()
-    handle = null
-    const sha = hash.digest('hex')
-
-    // Read the temporary copy back: its CRC-32 and SHA-256 must match what was read from the archive.
-    let back = 0
-    let backSize = 0
-    for await (const chunk of createReadStream(temp, { highWaterMark: HASH_CHUNK })) {
-      back = crc32(chunk, back)
-      backSize += chunk.byteLength
-    }
-    if (backSize !== expect.bytes || back !== expect.crc32 || (await sha256OfFile(temp)) !== sha) throw new Stop('other')
-
-    if ((await lstatOrNull(abs)) !== null) throw new Stop('changed-since-preview')
-    await rename(temp, abs)
-    await fsyncFolder(dir)
-    return sha
-  } catch (error) {
-    if (handle !== null) await handle.close().catch(() => {})
-    await unlink(temp).catch(() => {})
-    throw error
-  }
+  // Streamed, flushed, read back once with CRC-32 and SHA-256 checked, then renamed (verified-write.ts).
+  const done = await writeVerified({
+    path: absOf(root, rel),
+    source,
+    expectBytes: expect.bytes,
+    expectCrc32: expect.crc32,
+    signal,
+    onBytes
+  })
+  return done.sha256
 }
 
 /** Removes one file this change wrote, if it is still exactly what was written. Returns false if it was left alone. */
@@ -2344,13 +2386,7 @@ function validateBulkList(raw: unknown): { sha256: string; count: number; bytes:
 }
 
 async function writeNewFile(abs: string, data: Buffer): Promise<void> {
-  const handle = await open(abs, 'wx')
-  try {
-    await handle.writeFile(data)
-    await handle.sync()
-  } finally {
-    await handle.close()
-  }
+  await writeVerified({ path: abs, data })
 }
 
 async function runBulkFiles(
@@ -2562,6 +2598,128 @@ async function runUndoBulk(root: string, record: StoredRecord, onProgress: OnPro
 }
 
 // ---- Undo ----
+
+/**
+ * Puts a whole group back. First every part is checked, read only, with the same checks its own undo makes. If any
+ * part can't be put back, nothing is touched and the reasons are returned. Then the parts are undone, newest part first.
+ * A stop part way leaves the rest as they are; the next open offers to finish (see applyGroups).
+ */
+export async function undoGroup(drive: Drive, groupId: string, onProgress: OnProgress = () => {}): Promise<UndoOutcome> {
+  if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
+  if (typeof groupId !== 'string' || !GROUP_ID.test(groupId)) return { status: 'failed', reason: 'other' }
+  return exclusive(() => runUndoGroup(drive, groupId, onProgress), { status: 'failed', reason: 'other' })
+}
+
+async function runUndoGroup(drive: Drive, groupId: string, onProgress: OnProgress): Promise<UndoOutcome> {
+  const scan = await scanRecords(drive)
+  if (!scan) return { status: 'failed', reason: 'other' }
+  const found = scan.found.filter((f) => f.record.group?.id === groupId)
+  const roots = new Set(found.map((f) => f.root))
+  if (found.length === 0 || roots.size !== 1) return { status: 'failed', reason: 'other' }
+  const root = found[0]!.root
+  const parts = found.map((f) => f.record).sort((a, b) => a.group!.index - b.group!.index)
+  const title = parts[0]!.group!.title
+  if (!completeGroup(parts)) {
+    return { status: 'partial', files: 0, left: [{ path: title, reason: 'Part of this group is missing or damaged, so nothing was put back.' }] }
+  }
+
+  // 1: check every part that is still to be undone. Nothing is touched while any part is refused.
+  const todo = parts.filter((p) => p.state !== 'undone')
+  const left: { path: string; reason: string }[] = []
+  for (const part of todo) {
+    if (part.state !== 'done' && part.state !== 'running') {
+      left.push({ path: pathOfRecord(part), reason: 'This part was freed, so it can\'t be put back.' })
+      continue
+    }
+    const reason = await checkUndoable(root, part).catch(() => MOVE_FAILED)
+    if (reason !== null) left.push({ path: pathOfRecord(part), reason })
+  }
+  if (left.length > 0) return { status: 'partial', files: 0, left }
+
+  // 2: undo the parts, newest first. Each part still runs its own checks.
+  let files = 0
+  for (let n = todo.length - 1; n >= 0; n--) {
+    const part = todo[n]!
+    const outcome = await runUndo(drive, part.id, () => {})
+    if (outcome.status !== 'done') {
+      const why = outcome.status === 'partial' ? outcome.left.map((l) => l.reason) : []
+      return {
+        status: 'partial',
+        files,
+        left: [{ path: pathOfRecord(part), reason: `Stopped part way. ${why[0] ?? 'Nothing more was put back.'} Undo this group again to finish.` }]
+      }
+    }
+    files += outcome.files
+    onProgress({ done: todo.length - n, total: todo.length })
+  }
+  return { status: 'done', files }
+}
+
+function pathOfRecord(record: StoredRecord): string {
+  return record.edits?.[0]?.path ?? record.added?.[0]?.path ?? record.steps[0]?.from ?? record.title
+}
+
+/**
+ * The read-only checks an undo of this record makes, in the same order and with the same reasons. Null when it can
+ * be undone now. Changes nothing.
+ */
+async function checkUndoable(root: string, record: StoredRecord): Promise<string | null> {
+  await checkRoot(root)
+  const changed = 'This file has changed since it was made, so nothing was put back.'
+  if (record.kind === 'edit') {
+    for (const e of record.edits ?? []) {
+      const info = await entryAt(root, e.path)
+      const now = info && info.isFile() ? await readFile(absOf(root, e.path)) : null
+      const nowSha = now === null ? null : sha256Of(now)
+      if (e.created) {
+        if (nowSha !== null && nowSha !== e.newSha) return 'This file has changed since it was edited.'
+        continue
+      }
+      if (nowSha === e.origSha) continue
+      if (nowSha !== e.newSha) return 'This file has changed since it was edited.'
+      if (!e.copy || e.origSha === null) return MOVE_FAILED
+      const copy = await readFile(absOf(root, e.copy)).catch(() => null)
+      if (copy === null || sha256Of(copy) !== e.origSha) {
+        return 'The saved copy of this file is missing or damaged, so the file was left alone.'
+      }
+    }
+    return null
+  }
+  if (record.kind === 'unpack') {
+    const held = await heldArchives(root, record)
+    if (held.length > 0) return 'The original archive is not in its place, so these files were kept. Undo its set-aside in History first.'
+    for (const step of record.added ?? []) {
+      const now = await entryAt(root, step.path)
+      if (now === null) continue
+      if (!now.isFile() || (await sha256OfFile(absOf(root, step.path))) !== step.newSha) {
+        return 'This file has changed since it was added, so it was left alone.'
+      }
+    }
+    const recorded = new Set((record.added ?? []).map((a) => a.path))
+    for (const file of record.planned ?? []) {
+      if (recorded.has(file.path)) continue
+      const now = await entryAt(root, file.path)
+      if (now === null) continue
+      if (!now.isFile() || now.size !== file.bytes || (await crc32OfFile(absOf(root, file.path))) !== file.crc32) {
+        return 'This file has changed since it was added, so it was left alone.'
+      }
+    }
+    return null
+  }
+  if (record.kind === undefined) {
+    for (const step of record.steps) {
+      const from = await entryAt(root, step.from)
+      const to = await entryAt(root, step.to)
+      if (from !== null && to !== null) return 'Another file with this name is there now.'
+      if (from === null && to === null) return 'This file is missing from the card.'
+      if (from !== null) continue
+      if (!to!.isFile()) return MOVE_FAILED
+      if (to!.size !== step.bytes) return 'This file has changed since it was set aside.'
+    }
+    return null
+  }
+  return changed
+}
 
 async function findRecord(
   drive: Drive,
@@ -2924,32 +3082,19 @@ async function roomOn(root: string, bytes: number): Promise<boolean> {
  */
 async function writeReplacing(root: string, rel: string, data: Buffer, expectSha: string | null): Promise<void> {
   const abs = absOf(root, rel)
-  const dir = join(abs, '..')
   const sha = sha256Of(data)
-  const temp = join(dir, `.${baseName(rel)}.${randomBytes(4).toString('hex')}${TEMP_SUFFIX}`)
-  try {
-    const handle = await open(temp, 'wx')
-    try {
-      await handle.writeFile(data)
-      await handle.sync()
-    } finally {
-      await handle.close()
-    }
-    if (sha256Of(await readFile(temp)) !== sha) throw new Stop('other')
-    const now = await lstatOrNull(abs)
-    if (expectSha === null) {
-      if (now !== null) throw new Stop('changed-since-preview')
-    } else {
-      if (now === null || !now.isFile()) throw new Stop('changed-since-preview')
-      if (sha256Of(await readFile(abs)) !== expectSha) throw new Stop('changed-since-preview')
-    }
-    await rename(temp, abs)
-    await fsyncFolder(dir)
-  } catch (error) {
-    await unlink(temp).catch(() => {})
-    throw error
+  // The old file must still be what the preview saw. Then the new one is written, read back and compared (verified-write.ts).
+  const now = await lstatOrNull(abs)
+  let old: Buffer | undefined
+  if (expectSha === null) {
+    if (now !== null) throw new Stop('changed-since-preview')
+  } else {
+    if (now === null || !now.isFile()) throw new Stop('changed-since-preview')
+    old = await readFile(abs)
+    if (sha256Of(old) !== expectSha) throw new Stop('changed-since-preview')
   }
-  if (sha256Of(await readFile(abs)) !== sha) throw new Stop('other')
+  // If the new file does not prove, the old bytes (read just above) are written back.
+  await writeVerified({ path: abs, data, expectSha256: sha, overwrite: expectSha !== null, restore: old })
 }
 
 function validateSaveSteps(id: string, raw: unknown): SaveStep[] | null {

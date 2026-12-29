@@ -1,6 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ToolScreen, ToolScreenProps } from '../index'
 import './tool.css'
+import { suggestPictureSide } from '../../../../core/picture-fill'
+import { useHelpLevel } from '../../help-level/useHelpLevel'
 
 /* What the main process sends. Names and paths come from the card: they are shown as text only. */
 type State = 'to-shrink' | 'damaged' | 'unreadable' | 'too-large' | 'missing' | 'not-a-file' | 'bigger'
@@ -73,6 +75,38 @@ function plural(n: number, word: string): string {
 
 function Screen({ run, cancel, progress }: ToolScreenProps) {
   const [size, setSize] = useState<320 | 480>(480)
+  const help = useHelpLevel()
+  const [sizeTyped, setSizeTyped] = useState(false)
+  // The handheld's screen, read from the card's files in use. Null when the card doesn't give it.
+  const [screen, setScreen] = useState<{ width: number; height: number } | null | undefined>(undefined)
+  useEffect(() => {
+    let live = true
+    void run('screen').then((result) => {
+      if (!live) return
+      const value = result.ok ? (result.value as { screen?: { width: number; height: number } | null }) : null
+      setScreen(value?.screen ?? null)
+    })
+    return () => {
+      live = false
+    }
+    // Read once when the tool opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const side = screen ? Math.max(screen.width, screen.height) : null
+  const fromScreen = side !== null && (SIZES as number[]).includes(side) ? suggestPictureSide(side) : null
+  // The card's screen size decides the suggestion when it is one of the two sizes here. Otherwise 480 is kept, and the reason says why.
+  const sizeReason = screen === undefined
+    ? ''
+    : fromScreen
+      ? fromScreen.reason
+      : side !== null
+        ? `Your handheld's screen, read from this card, is ${screen!.width} × ${screen!.height}. The sizes here are 320 and 480, so 480 is kept.`
+        : suggestPictureSide(null).reason
+  useEffect(() => {
+    if (fromScreen && !sizeTyped) setSize(fromScreen.side as 320 | 480)
+    // Only the card's size matters here; the person's pick is never replaced (sizeTyped).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fromScreen?.side])
   const [look, setLook] = useState<Look | null>(null)
   const [busy, setBusy] = useState<'looking' | 'making' | null>(null)
   const [message, setMessage] = useState<string | null>(null)
@@ -121,11 +155,12 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
         <legend>Largest side</legend>
         {SIZES.map((s) => (
           <label key={s} className="smp-size">
-            <input type="radio" name="smp-size" value={s} checked={size === s} onChange={() => setSize(s)} disabled={busy !== null} />
+            <input type="radio" name="smp-size" value={s} checked={size === s} onChange={() => { setSize(s); setSizeTyped(true) }} disabled={busy !== null} />
             {s} pixels
           </label>
         ))}
       </fieldset>
+      {help.level === 'auto' && !sizeTyped && <p className="muted small">{sizeReason}</p>}
 
       {message && <p role="status">{message}</p>}
 

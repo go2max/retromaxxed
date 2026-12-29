@@ -29,6 +29,8 @@ import { checkThisComputer, lookPower, lookUsedGames } from './computer-check'
 import { findBootPartition, scanBoot, scanCard } from '../core/scan'
 import { identifyChip } from '../core/identify'
 import { suggestSystems, SYSTEMS } from '../core/systems'
+import { decideSystemFill, PRACTICE_BOARD } from '../core/system-fill'
+import { currentHelpLevel } from './help-level'
 import { applyModel, describeDifferences, listModels, pickModel, planModel, type ModelOutcome } from '../core/models'
 import { makeDtb, SAMPLE_PANEL_INIT } from '../core/sample'
 import type { FlashOutcome, FlashProgress, ImageCheck, PartitionInImage, SystemInfo } from '../core/move-types'
@@ -59,6 +61,8 @@ import {
 export interface MoveHost {
   /** A real card by id, looked up again now. For the sample card, the sample. Null when it is not there. */
   findCard(id: string): Promise<Drive | null>
+  /** True when the card's file-list check says don't write. Changes that copy into a card ask it first. */
+  writeBlocked(drive: Drive): Promise<boolean>
   /** The same card with its games partition found, for backups. */
   findBackupDrive(id: string): Promise<Drive | null>
   /** Takes the app's one "busy" slot. False when another job has it. */
@@ -597,7 +601,8 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
       identity: await cardIdentity(drive),
       screenKeys: report.dtbs.map((d) => d.screenKey).filter((k): k is string => k !== null),
       // The practice card's model name is made up, so practice doesn't pretend to know a real board.
-      board: practice ? null : (report.dtbs.find((d) => d.active)?.model ?? null),
+      // The practice card reports the sample board only. A real card reads its own board and never this one.
+      board: practice ? PRACTICE_BOARD : (report.dtbs.find((d) => d.active)?.model ?? null),
       report
     }
     const state = newMoveState(practice, oldCard, new Date())
@@ -747,6 +752,40 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
           forgetNewCard(s)
         }
         s.systemId = systemId
+      }),
+      practice
+    )
+  })
+
+  // Fills in step 2 when the app can tell which system suits this card (Do it for me only). The window sends only the
+  // card id: the board, the choice and the answer are all read here, so a wrong value from the window can't reach the state.
+  ipcMain.handle('move:fill-system', async (_e, driveId: unknown): Promise<MoveView | null> => {
+    const practice = isPractice(driveId)
+    const state = await loadState(practice)
+    if (!state) return viewFor(state, practice)
+    const board = state.oldCard.board
+    const decision = decideSystemFill({
+      autoFill: currentHelpLevel() === 'auto',
+      board,
+      systemId: state.systemId,
+      filledFrom: state.systemFrom ?? null,
+      suggestions: suggestSystems(state.oldCard.report, board)
+    })
+    if (!decision.clear && !decision.fill) return viewFor(state, practice)
+    return viewFor(
+      await updateState(practice, (s) => {
+        if (decision.clear) {
+          // As for a new choice: an image, its practice run and a new card belong to one system.
+          s.systemId = null
+          s.systemFrom = null
+          s.image = null
+          s.practiceOk = null
+          forgetNewCard(s)
+        }
+        if (decision.fill) {
+          s.systemId = decision.fill.systemId
+          s.systemFrom = decision.fill.board
+        }
       }),
       practice
     )
@@ -1057,7 +1096,7 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     return {
       status: 'ok' as const,
       folders: folders.map((f, i) => ({ ...f, refusal: plans[i] ?? null, tried: state.tried.some((t) => t.folder === f.folder) })),
-      picked: pickModel(folders).status === 'picked' ? (pickModel(folders) as { folder: string }).folder : null,
+      picked: pickFolderOf(pickModel(folders, state.oldCard.board)),
       groups,
       applied: state.model?.folder ?? null
     }
@@ -1080,6 +1119,7 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     const state = await loadState(practice)
     if (!state || typeof folder !== 'string') return fail('other')
     const drive = await newCardNow(host, state)
+    if (drive && (await host.writeBlocked(drive))) return fail('other')
     const boot = drive ? await findBootPartition(drive) : undefined
     if (!drive || !boot?.mountPath) return fail('no-start-part')
     const known = await listModels(boot.mountPath, state.oldCard.screenKeys)
@@ -1136,6 +1176,7 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     const practice = isPractice(driveId)
     const state = await loadState(practice)
     const drive = state ? await newCardNow(host, state) : null
+    if (drive && (await host.writeBlocked(drive))) return fail('other')
     if (!drive || typeof planId !== 'string' || typeof secondConfirm !== 'boolean') return fail('other')
     return run(() => applyBootRestore(drive, planId, { secondConfirm })) as Promise<BootRestoreOutcome | Fail>
   })
@@ -1146,6 +1187,8 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     const practice = isPractice(driveId)
     const state = await loadState(practice)
     if (!state || typeof value !== 'boolean') return viewFor(state, practice)
+    // "It started" only means something once a handheld folder has been applied (step 5). Before that it is refused.
+    if (value && state.model === null) return viewFor(state, practice)
     if (practice && value) {
       const card = await newCardNow(host, state)
       if (card) await practiceFirstStart(card)
@@ -1285,6 +1328,7 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     const result = await run(async () => {
       const controller = new AbortController()
       currentAbort = controller
+      if (await host.writeBlocked(drive)) return fail('other')
       const outcome = await bringOver(source, drive, {
         signal: controller.signal,
         games,
@@ -1312,4 +1356,9 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
 /** Sends progress for the current job to the window that asked for it. */
 function sendTo(sender: WebContents, payload: unknown): void {
   if (!sender.isDestroyed()) sender.send(PROGRESS, payload)
+}
+
+/** The folder a pick names, or null when the person must choose from the list. */
+function pickFolderOf(pick: ReturnType<typeof pickModel>): string | null {
+  return pick.status === 'picked' ? pick.folder : null
 }
