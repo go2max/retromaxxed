@@ -13,6 +13,7 @@ import type { ThemeChoice } from '../core/theme'
 import type { UpdateState } from '../main/app-update'
 import { handheldApi } from './handheld-api'
 import { savesApi } from './saves-api'
+import { libraryApi } from './library-api'
 import type {
   ApplyOutcome,
   ArtImage,
@@ -113,6 +114,7 @@ const moveApi = {
 const api = {
   ...handheldApi,
   ...savesApi,
+  ...libraryApi,
   move: moveApi,
   listCards: (): Promise<Drive[]> => ipcRenderer.invoke('cards:list'),
   scanCard: (id: string): Promise<CardReport | null> => ipcRenderer.invoke('cards:scan', id),

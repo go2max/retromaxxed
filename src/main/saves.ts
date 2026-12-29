@@ -14,6 +14,7 @@ import { applyBootRestore, planBootRestore, type BootRestoreOutcome, type BootRe
 import { applyRetention, KEEP_CHOICES, planRetention, setVersionKept, type KeepChoice, type RetentionOutcome, type RetentionPreview } from '../core/save-prune'
 import type { LedgerItem } from '../core/ledger'
 import { registerShareHandlers } from './save-share'
+import { registerLibraryHandlers } from './library'
 
 /*
  * The Saves tab's handlers. The window sends ids and save keys only, never paths. Putting saves back shares the busy
@@ -135,6 +136,7 @@ function progressSender(sender: WebContents, channel: string) {
 
 export function registerSaveHandlers(deps: SavesDeps): void {
   registerShareHandlers(deps)
+  registerLibraryHandlers(deps)
   ipcMain.handle('saves:view', async (_event: IpcMainInvokeEvent, id: unknown): Promise<SavesView | null> => {
     const drive = await deps.findDrive(id)
     const vault = drive && deps.vaultFor(drive)
