@@ -1,0 +1,849 @@
+[
+  {
+    "id": "quit-to-save",
+    "kind": "word",
+    "title": "Quit a game so it saves",
+    "also": [
+      "quit",
+      "quit game",
+      "exit game",
+      "save and quit",
+      "menu quit"
+    ],
+    "short": "Leave a game from its own menu so it writes the save. Pulling the power can lose the newest save.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Open the menu inside the game, choose Quit, and wait for the game menu to return. Then shut down from the handheld's menu."
+      },
+      {
+        "type": "list",
+        "items": [
+          "Do not pull the power while a game is running.",
+          "Do not pull the power while the screen says it is saving.",
+          "Shut down with the menu: Quit, then Shutdown. On dArkOS: Options, then Quit, then Shutdown."
+        ]
+      }
+    ],
+    "where": "saves",
+    "links": [
+      "save-file",
+      "shutdown-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "shutdown-word",
+    "kind": "word",
+    "title": "Shut down with the menu",
+    "also": [
+      "shutdown",
+      "power off",
+      "switch off",
+      "turn off",
+      "safe shutdown"
+    ],
+    "short": "Switch the handheld off from its menu, and wait for the screen to go dark before you take the card out.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Switching off by holding the power button or pulling the power can lose the newest save. The menu route writes what the game and system still hold."
+      }
+    ],
+    "where": "handheld",
+    "links": [
+      "quit-to-save",
+      "eject"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "put-saves-back",
+    "kind": "word",
+    "title": "Put saves back",
+    "also": [
+      "restore saves",
+      "put back saves",
+      "restore",
+      "replace save"
+    ],
+    "short": "Copy saves from an older backup onto the card. You see a preview first, and the card's current saves are kept for Undo.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Each save shows Add, Replace, or Already the same as the card. Tick only the ones you want. When it is done, eject the card safely."
+      }
+    ],
+    "where": "backup",
+    "links": [
+      "backup-first",
+      "history-word",
+      "save-file"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "save-copies-word",
+    "kind": "word",
+    "title": "Save copies on this computer",
+    "also": [
+      "save copy",
+      "copies of saves",
+      "keep saves",
+      "old save",
+      "versions"
+    ],
+    "short": "Copies of your saves kept on your computer each time you open a card. An older copy can be put back if a save goes wrong.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Under Copies on this computer, the Saves tab shows whether copies are on. Turn copies off for this card stops them for that card."
+      },
+      {
+        "type": "p",
+        "text": "If there is not enough room on the computer, the app stops before it writes anything."
+      }
+    ],
+    "where": "saves",
+    "links": [
+      "put-saves-back",
+      "save-file"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "share-save",
+    "kind": "word",
+    "title": "Shared save",
+    "also": [
+      "send a save",
+      "save zip",
+      "share a save",
+      "friend save"
+    ],
+    "short": "One save sent to a friend as a zip file. Only use a save you made yourself, or that you are allowed to send.",
+    "body": [
+      {
+        "type": "p",
+        "text": "The app shows the save before it makes the zip. Check the zip before you send it."
+      }
+    ],
+    "where": "saves",
+    "links": [
+      "save-file",
+      "put-saves-back"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "region",
+    "kind": "word",
+    "title": "Region and revision",
+    "also": [
+      "europe",
+      "japan",
+      "usa",
+      "rev 1",
+      "rev 2",
+      "revision",
+      "version tag"
+    ],
+    "short": "Tags in a game's name, such as Europe, Japan, USA or Rev 1. Two copies can differ only by these tags.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Two copies with a region or revision tag can look like one game. Each keeps its own save, so starting the other one can look like a lost save."
+      }
+    ],
+    "where": "games",
+    "links": [
+      "duplicates-word",
+      "same-game-two-names"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "problems-tab",
+    "kind": "word",
+    "title": "Problems list",
+    "also": [
+      "problem games",
+      "games that may not start",
+      "problems"
+    ],
+    "short": "The Problems choice on the Games tab lists games the app thinks may not start, and shows how each was found.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Press Check now to look at the games on the card. The first look can take a while. Press Details on a game to see more."
+      }
+    ],
+    "where": "games",
+    "links": [
+      "game-breaks-word",
+      "games-menu-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "game-breaks-word",
+    "kind": "word",
+    "title": "A game that breaks partway",
+    "also": [
+      "black screen in game",
+      "crash",
+      "breaks later",
+      "stage 2",
+      "game crashes"
+    ],
+    "short": "A game starts but fails later, such as at one spot. The app can help find the cause, one step at a time.",
+    "body": [
+      {
+        "type": "p",
+        "text": "It reads the game file twice and says what it finds. It never changes a game without showing you first. Make a copy with a patch keeps the original."
+      }
+    ],
+    "where": "games",
+    "links": [
+      "patch",
+      "emulator",
+      "problems-tab"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "games-menu-word",
+    "kind": "word",
+    "title": "Drops back to the menu",
+    "also": [
+      "back to menu",
+      "returns to game list",
+      "game list again",
+      "menu again"
+    ],
+    "short": "A game that starts and then goes straight back to the main menu. The handheld can record each time it happens.",
+    "body": [
+      {
+        "type": "p",
+        "text": "The app only reports a problem when the file shows it. When it is unsure, it reports nothing."
+      }
+    ],
+    "where": "games",
+    "links": [
+      "play-record",
+      "cut-off-file",
+      "problems-tab"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "has-a-save",
+    "kind": "word",
+    "title": "Has a save",
+    "also": [
+      "save exists",
+      "with save",
+      "saved game"
+    ],
+    "short": "A game marked Has a save already holds progress on the card. Check these copies before you set anything aside.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Saves stay where they are. The duplicate preview says so."
+      }
+    ],
+    "where": "games",
+    "links": [
+      "duplicates-word",
+      "save-file"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "suggested-to-keep",
+    "kind": "word",
+    "title": "Suggested to keep",
+    "also": [
+      "prefer",
+      "keep this copy",
+      "best copy",
+      "preferred copy"
+    ],
+    "short": "The copy the app suggests keeping in a group of duplicates. You can change it with Prefer.",
+    "body": [
+      {
+        "type": "p",
+        "text": "The suggestion is made by name and a few rules. It is only a suggestion. Look at the copies before you choose."
+      }
+    ],
+    "where": "games",
+    "links": [
+      "duplicates-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "artwork-tab",
+    "kind": "word",
+    "title": "Artwork",
+    "also": [
+      "game artwork",
+      "pictures for games",
+      "gameplay pictures",
+      "stand-in picture",
+      "no picture"
+    ],
+    "short": "The Artwork choice on the Games tab shows games with no picture, or with a stand-in one.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Gameplay pictures can come from the internet, but only when you press Show gameplay pictures from the internet. Nothing else goes online."
+      }
+    ],
+    "where": "games",
+    "links": [
+      "box-art",
+      "picture-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "edit-details-word",
+    "kind": "word",
+    "title": "Game details",
+    "also": [
+      "genre",
+      "players",
+      "year",
+      "rating",
+      "publisher",
+      "developer",
+      "description"
+    ],
+    "short": "The facts the menu shows for a game, such as genre, players, year and rating. You can change them for chosen games.",
+    "body": [
+      {
+        "type": "p",
+        "text": "The Edit game details tool shows a preview first. Nothing changes until you apply it, and History can undo it."
+      }
+    ],
+    "where": "edit-details",
+    "links": [
+      "gamelist",
+      "favorite"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "filters",
+    "kind": "word",
+    "title": "Filters",
+    "also": [
+      "filter",
+      "more filters",
+      "find a game",
+      "search games",
+      "search"
+    ],
+    "short": "Limits on which games the Games tab shows, such as one console or one genre. Search finds a game by part of its name.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Searching changes nothing on the card. Press Clear to show every game again."
+      }
+    ],
+    "where": "games",
+    "links": [
+      "console-folder",
+      "edit-details-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "card-speed-word",
+    "kind": "word",
+    "title": "Card speed test",
+    "also": [
+      "speed test",
+      "how fast",
+      "read speed",
+      "write speed",
+      "test file"
+    ],
+    "short": "A short test that writes a file to the card, reads it back, and times both. It leaves a test file only if it stops early.",
+    "body": [
+      {
+        "type": "p",
+        "text": "A slow card can make games and menus slow. The result is a guide, not a grade. Test files are removed at the end of the check."
+      }
+    ],
+    "where": "card-speed",
+    "links": [
+      "card-health-word",
+      "card-size"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "card-health-word",
+    "kind": "word",
+    "title": "Card health",
+    "also": [
+      "card history",
+      "card wear",
+      "card warning",
+      "card getting worse"
+    ],
+    "short": "How this card has done in the speed, file and size tests over time. It warns when the results look worse.",
+    "body": [
+      {
+        "type": "p",
+        "text": "One result is not proof of a fault. Several results over time show a trend better."
+      }
+    ],
+    "where": "card-health",
+    "links": [
+      "card-speed-word",
+      "card-size",
+      "card-errors-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "card-size",
+    "kind": "word",
+    "title": "Real card size",
+    "also": [
+      "fake card",
+      "capacity",
+      "card capacity",
+      "size of card",
+      "fake sd"
+    ],
+    "short": "The space a card really holds. Some cards claim more room than they can keep. The size test fills free space and reads it back.",
+    "body": [
+      {
+        "type": "p",
+        "text": "The test writes test files to the card and checks them when it reads them back. It removes its test files at the end. Give it time: it fills the card."
+      }
+    ],
+    "where": "card-capacity",
+    "links": [
+      "card-speed-word",
+      "card-health-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "card-errors-word",
+    "kind": "word",
+    "title": "File system errors",
+    "also": [
+      "file system",
+      "errors on card",
+      "chkdsk",
+      "damaged card",
+      "fsck"
+    ],
+    "short": "Damage to the way files are arranged on a card. The check reads the card and reports any errors. It changes nothing.",
+    "body": [
+      {
+        "type": "p",
+        "text": "The card was open on this computer during the check, which can show errors that are not really there. Unplug it, plug it back in, and check again."
+      }
+    ],
+    "where": "card-errors",
+    "links": [
+      "fat32",
+      "exfat",
+      "card-health-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "arcade-parent",
+    "kind": "word",
+    "title": "Arcade parent set",
+    "also": [
+      "parent set",
+      "neo geo",
+      "mame",
+      "arcade bios",
+      "clone set"
+    ],
+    "short": "For arcade and Neo Geo games, a parent game and its clones can share files. The parent or a BIOS file may be missing.",
+    "body": [
+      {
+        "type": "p",
+        "text": "The Check arcade games tool explains why a game may not start. It names a missing parent or BIOS file, or files from another version."
+      }
+    ],
+    "where": "arcade-sets",
+    "links": [
+      "bios",
+      "rom"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "autoinstall",
+    "kind": "word",
+    "title": "Autoinstall folder",
+    "also": [
+      "portmaster autoinstall",
+      "autoinstall",
+      "install folder",
+      "port zips folder"
+    ],
+    "short": "A folder where PortMaster looks for port zips and installs them. Port zips you already have can be copied into it.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Copies are checked first, and the copy can be undone. The Check PortMaster tool only reads and shows which copy is likely to run."
+      }
+    ],
+    "where": "portmaster-install",
+    "links": [
+      "portmaster",
+      "port"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "tools-tab",
+    "kind": "word",
+    "title": "Tools tab",
+    "also": [
+      "tools",
+      "tool",
+      "tool list",
+      "utilities"
+    ],
+    "short": "The Tools tab lists every tool, grouped as Check and repair, Tidy up, Games, Pictures and sound, and Handheld. Search finds a tool by name.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Back to tools leaves an open tool. Escape also leaves it, unless the tool is still working."
+      }
+    ],
+    "where": "tools",
+    "links": [
+      "help-bundle-word",
+      "known-problems-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "hardware-tab",
+    "kind": "word",
+    "title": "Hardware tab",
+    "also": [
+      "files tab",
+      "hardware",
+      "hardware list",
+      "start-up files list"
+    ],
+    "short": "Shows the hardware files on the card, with a note on each. It is where you can pick the file for your screen.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Read the note on each file before you change it. A file for the wrong screen can look complete."
+      }
+    ],
+    "where": "files",
+    "links": [
+      "hardware-files",
+      "dtb"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "overview-tab",
+    "kind": "word",
+    "title": "Overview tab",
+    "also": [
+      "overview",
+      "summary",
+      "start page",
+      "home",
+      "report"
+    ],
+    "short": "The first tab. It shows the handheld, other files on the start-up part, storage and the system the card has.",
+    "body": [
+      {
+        "type": "p",
+        "text": "The Overview also holds Move to a new system and Make a games card, for systems the app can move you to."
+      }
+    ],
+    "where": "overview",
+    "links": [
+      "move-to-new-system",
+      "arkos",
+      "device-report"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "second-card-start",
+    "kind": "word",
+    "title": "Games card at first start",
+    "also": [
+      "second slot",
+      "tf2",
+      "slot two",
+      "remove second card"
+    ],
+    "short": "Take the games card out before the first start. Put it back only after the first start is finished.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Nobody has put two cards into a real handheld yet. The steps for doing so are written text only."
+      }
+    ],
+    "where": "first-start",
+    "links": [
+      "two-cards-word",
+      "first-start-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "tools-folder",
+    "kind": "word",
+    "title": "Tools folder",
+    "also": [
+      "tools",
+      "tools menu",
+      "tools on card",
+      "tools folder on card"
+    ],
+    "short": "The folder on the card that holds the handheld's Tools menu entries. Some tools need it to exist before they can write.",
+    "body": [
+      {
+        "type": "p",
+        "text": "If the card has no tools folder yet, start the handheld once with the card. Then write the file."
+      }
+    ],
+    "where": "wifi-file",
+    "links": [
+      "wifi-keyfile",
+      "handheld-app-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "what-handheld-is",
+    "kind": "word",
+    "title": "Which handheld do I have",
+    "also": [
+      "which handheld",
+      "my handheld",
+      "model",
+      "r36s",
+      "tekko",
+      "identify handheld"
+    ],
+    "short": "The name on the box does not prove what is inside. The card can show what the handheld most likely is.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Check a new handheld's card reads the hardware files and says whether they are for an RK3326 or a PX30. It does not change the card."
+      }
+    ],
+    "where": "check-up",
+    "links": [
+      "rk3326",
+      "px30",
+      "clone",
+      "hardware-files"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "ask-for-help-word",
+    "kind": "word",
+    "title": "Asking for help safely",
+    "also": [
+      "ask for help",
+      "help",
+      "post a question",
+      "device report form"
+    ],
+    "short": "Share only what helps. Never share games, BIOS files, saves or a password.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Use the short card report for a quick question, or make a help bundle. Read whatever you will share before you post it."
+      }
+    ],
+    "where": "help-bundle",
+    "links": [
+      "help-bundle-word",
+      "device-report",
+      "password-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "bring-over-games",
+    "kind": "word",
+    "title": "Copy games and saves to a new card",
+    "also": [
+      "bring over",
+      "copy games",
+      "move games",
+      "games to new card"
+    ],
+    "short": "The last step of a move: games and saves are copied to the new card, or to a second games card.",
+    "body": [
+      {
+        "type": "p",
+        "text": "The app copies games and saves to this computer first, as part of the move. It never changes your old card while it copies."
+      }
+    ],
+    "where": "overview",
+    "links": [
+      "backup-first",
+      "two-cards-word",
+      "move-to-new-system"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "move-to-new-system",
+    "kind": "word",
+    "title": "Move to a new system",
+    "also": [
+      "move",
+      "new system",
+      "change system",
+      "system card",
+      "new card"
+    ],
+    "short": "Steps the app takes you through to move from an old system to one that is still looked after, on a new card.",
+    "body": [
+      {
+        "type": "p",
+        "text": "The steps copy your games and saves to this computer, then write the new system. Each step has a Back button, and nothing is written before the last step."
+      }
+    ],
+    "where": "overview",
+    "links": [
+      "arkos",
+      "dark-os",
+      "bring-over-games",
+      "backup-first"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "card-check-word",
+    "kind": "word",
+    "title": "Start-up check",
+    "also": [
+      "boot check",
+      "start up check",
+      "boot files",
+      "wrong line endings"
+    ],
+    "short": "A read-only check of the start-up files for missing, empty or wrong files. It also looks at line endings.",
+    "body": [
+      {
+        "type": "p",
+        "text": "It changes nothing. A file that cannot be read is reported as unreadable, not as fine."
+      }
+    ],
+    "where": "start-up-check",
+    "links": [
+      "start-up-files",
+      "boot-ini"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "power-report",
+    "kind": "word",
+    "title": "Battery reading",
+    "also": [
+      "battery",
+      "battery level",
+      "charge",
+      "battery helper",
+      "odd battery"
+    ],
+    "short": "What the handheld says about its battery. Some readings look odd. The battery helper explains them in writing.",
+    "body": [
+      {
+        "type": "p",
+        "text": "The battery helper only shows written guidance. It changes nothing on the card or the handheld."
+      }
+    ],
+    "where": "battery",
+    "links": [
+      "shutdown-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "which-card-to-buy",
+    "kind": "word",
+    "title": "Which card to buy",
+    "also": [
+      "new card",
+      "buy a card",
+      "which sd card",
+      "card size",
+      "what card"
+    ],
+    "short": "For a new system card, the project advises a good-quality card of 64 GB or more. The app refuses a card too small for the system you choose.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Check the card you get with Is this card's size real? in the Tools tab. Some cards claim more room than they can keep."
+      },
+      {
+        "type": "p",
+        "text": "Keep your old card as it is until the new one works. Do not write to the old card while you choose a new one."
+      }
+    ],
+    "where": "card-capacity",
+    "links": [
+      "card-size",
+      "move-to-new-system",
+      "backup-first"
+    ],
+    "outside": [],
+    "tried": "no"
+  }
+]

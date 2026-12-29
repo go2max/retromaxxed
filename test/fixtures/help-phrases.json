@@ -1,0 +1,242 @@
+[
+  {
+    "phrase": "my save is gone",
+    "id": "problem-save-missing"
+  },
+  {
+    "phrase": "which card do I buy",
+    "id": "which-card-to-buy"
+  },
+  {
+    "phrase": "black screen",
+    "id": "job-black-screen"
+  },
+  {
+    "phrase": "screen goes black after the logo",
+    "id": "problem-black-after-logo"
+  },
+  {
+    "phrase": "no sound",
+    "id": "problem-no-sound"
+  },
+  {
+    "phrase": "wifi not connecting",
+    "id": "problem-wifi-not-joining"
+  },
+  {
+    "phrase": "how do I connect to wifi",
+    "id": "job-connect-wifi"
+  },
+  {
+    "phrase": "game not showing up",
+    "id": "problem-game-missing-from-menu"
+  },
+  {
+    "phrase": "game shows up twice",
+    "id": "same-game-two-names"
+  },
+  {
+    "phrase": "game starts from the beginning",
+    "id": "problem-game-starts-from-beginning"
+  },
+  {
+    "phrase": "card is full",
+    "id": "problem-card-full-message"
+  },
+  {
+    "phrase": "how do I free up space",
+    "id": "job-whats-using-space"
+  },
+  {
+    "phrase": "computer says format the disk",
+    "id": "problem-you-need-to-format"
+  },
+  {
+    "phrase": "card is read only",
+    "id": "problem-read-only-card"
+  },
+  {
+    "phrase": "card not detected",
+    "id": "problem-card-not-read"
+  },
+  {
+    "phrase": "how do I back up my card",
+    "id": "job-back-up-card"
+  },
+  {
+    "phrase": "undo a change",
+    "id": "job-undo-change"
+  },
+  {
+    "phrase": "restore saves from a backup",
+    "id": "job-put-saves-back"
+  },
+  {
+    "phrase": "what is a dtb",
+    "id": "dtb"
+  },
+  {
+    "phrase": "what is an rk3326",
+    "id": "rk3326"
+  },
+  {
+    "phrase": "what is exfat",
+    "id": "exfat"
+  },
+  {
+    "phrase": "where do I get games",
+    "id": "rom"
+  },
+  {
+    "phrase": "how do I add games",
+    "id": "job-add-game-from-computer"
+  },
+  {
+    "phrase": "cheat codes",
+    "id": "job-add-cheat-code"
+  },
+  {
+    "phrase": "change the boot logo",
+    "id": "job-change-start-picture"
+  },
+  {
+    "phrase": "time is wrong",
+    "id": "problem-wrong-time"
+  },
+  {
+    "phrase": "set the clock",
+    "id": "job-set-clock"
+  },
+  {
+    "phrase": "how do I shut down",
+    "id": "job-shut-down-safely"
+  },
+  {
+    "phrase": "power off without losing a save",
+    "id": "quit-to-save"
+  },
+  {
+    "phrase": "help me ask for help",
+    "id": "job-help-bundle"
+  },
+  {
+    "phrase": "what is a help bundle",
+    "id": "help-bundle-word"
+  },
+  {
+    "phrase": "port won't start",
+    "id": "ports-not-complete"
+  },
+  {
+    "phrase": "portmaster wifi",
+    "id": "portmaster-needs-wifi"
+  },
+  {
+    "phrase": "psp game not starting",
+    "id": "psp-game-in-psx"
+  },
+  {
+    "phrase": "memory card screen",
+    "id": "ps1-memory-card-screen"
+  },
+  {
+    "phrase": "mac hidden files",
+    "id": "mac-hidden-files"
+  },
+  {
+    "phrase": "make pictures smaller",
+    "id": "job-make-pictures-smaller"
+  },
+  {
+    "phrase": "big pictures slow the menu",
+    "id": "shrink-picture"
+  },
+  {
+    "phrase": "keep a copy of my saves",
+    "id": "job-keep-save-copies"
+  },
+  {
+    "phrase": "two copies of a game",
+    "id": "duplicates-word"
+  },
+  {
+    "phrase": "remove extra copies",
+    "id": "job-find-duplicates"
+  },
+  {
+    "phrase": "zipped game won't start",
+    "id": "job-unpack-zipped-game"
+  },
+  {
+    "phrase": "two disc game",
+    "id": "job-join-multi-disc"
+  },
+  {
+    "phrase": "apply a patch",
+    "id": "job-apply-patch"
+  },
+  {
+    "phrase": "tags for my games",
+    "id": "job-tag-games"
+  },
+  {
+    "phrase": "find one game",
+    "id": "job-search-games"
+  },
+  {
+    "phrase": "ssh into the handheld",
+    "id": "ssh"
+  },
+  {
+    "phrase": "usb wifi adapter not working",
+    "id": "problem-usb-wifi-not-found"
+  },
+  {
+    "phrase": "is my card fake",
+    "id": "job-card-size"
+  },
+  {
+    "phrase": "why is my card slow",
+    "id": "job-check-card-speed"
+  },
+  {
+    "phrase": "file system errors on card",
+    "id": "job-check-card-errors"
+  },
+  {
+    "phrase": "move to a new system",
+    "id": "job-move-new-system"
+  },
+  {
+    "phrase": "games only card",
+    "id": "job-make-games-card"
+  },
+  {
+    "phrase": "second sd card",
+    "id": "two-cards-word"
+  },
+  {
+    "phrase": "which handheld do I have",
+    "id": "job-check-new-handheld"
+  },
+  {
+    "phrase": "how much play time",
+    "id": "job-see-play-time"
+  },
+  {
+    "phrase": "button shortcuts",
+    "id": "job-button-shortcuts-sheet"
+  },
+  {
+    "phrase": "known problem fix",
+    "id": "job-find-known-problem"
+  },
+  {
+    "phrase": "card taken out while copying",
+    "id": "problem-card-taken-out"
+  },
+  {
+    "phrase": "first start checklist",
+    "id": "job-first-start-steps"
+  }
+]

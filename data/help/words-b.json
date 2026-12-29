@@ -1,0 +1,524 @@
+[
+  {
+    "id": "handheld-app-word",
+    "kind": "word",
+    "title": "Handheld app",
+    "also": ["companion app", "rk3326 studio app", "menu tool", "add it to this card"],
+    "short": "A small program the app can add to your card. It runs on the handheld and does the few jobs only the handheld can do.",
+    "body": [
+      { "type": "p", "text": "Nothing is put on the card until you press Add it to this card. The app says what it is for and that it can be removed." },
+      { "type": "p", "text": "Press See it on GitHub to read the code first. Its files go in your games folder, under rk3326-studio." }
+    ],
+    "where": "handheld",
+    "links": ["roms-folder", "clock-word", "startup-volume"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "wifi-word",
+    "kind": "word",
+    "title": "Wi-Fi on the handheld",
+    "also": ["wifi", "wi-fi", "network", "internet", "no wifi"],
+    "short": "Whether the handheld can join a network. Some handhelds have it built in. Others need a USB adapter.",
+    "body": [
+      { "type": "p", "text": "The Handheld tab shows Wi-Fi ready, Wi-Fi ready (USB adapter), No Wi-Fi, or Not checked yet. Not checked yet is not the same as no Wi-Fi." }
+    ],
+    "where": "handheld",
+    "links": ["wifi-keyfile", "wifi-adapter"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "wifi-keyfile",
+    "kind": "word",
+    "title": "Wi-Fi key file",
+    "also": ["wifikeyfile", "wifikeyfile.txt", "wifi password file", "network password"],
+    "short": "A small text file on the card with your Wi-Fi name and password. The handheld reads it when it starts.",
+    "body": [
+      { "type": "p", "text": "Anyone who can read the card can read the password until the handheld has used the file. Only use a card you trust." },
+      { "type": "p", "text": "The Wi-Fi for the handheld tool writes the file in the tools folder. If the tools folder is missing, start the handheld once with the card first." }
+    ],
+    "where": "wifi-file",
+    "links": ["wifi-word", "tools-folder"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "wifi-adapter",
+    "kind": "word",
+    "title": "USB Wi-Fi adapter",
+    "also": ["usb wifi", "usb dongle", "wifi dongle", "usb id"],
+    "short": "A small plug-in Wi-Fi part for a handheld that has none built in. Each one has a USB ID that identifies it.",
+    "body": [
+      { "type": "p", "text": "The Will this Wi-Fi adapter work? tool looks up an adapter by its USB ID or name. It works offline and only reads its own list." }
+    ],
+    "where": "wifi-adapters",
+    "links": ["wifi-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "ssh",
+    "kind": "word",
+    "title": "SSH",
+    "also": ["secure shell", "terminal connection", "ssh key", "remote login"],
+    "short": "A way for a computer to open a command line on the handheld over the network. It can use a key in place of a password.",
+    "body": [
+      { "type": "p", "text": "Let this computer connect sets up a key so this computer can connect. Read what it changes before you agree." },
+      { "type": "p", "text": "A fix for the SSH page is planned for version 0.3.0. The card app is version 0.2.0 until then." }
+    ],
+    "where": "ssh-switch",
+    "links": ["handheld-app-word", "password-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "password-word",
+    "kind": "word",
+    "title": "Password and keys",
+    "also": ["password", "key", "token", "secret", "serial"],
+    "short": "Private words that identify you or let someone sign in. The app never writes them to a help bundle.",
+    "body": [
+      { "type": "p", "text": "Never share a password, a key or a token. The help bundle leaves out any line with a private word, but read the zip before you share it." }
+    ],
+    "where": "help-bundle",
+    "links": ["help-bundle-word", "wifi-keyfile"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "time-zone",
+    "kind": "word",
+    "title": "Time zone",
+    "also": ["timezone", "zone", "local time", "time"],
+    "short": "The region whose clock time the handheld shows. The Time zone choice in the Handheld tab sets it.",
+    "body": [
+      { "type": "p", "text": "The app says whether time is kept after a full power-off. Check the handheld after a restart before you rely on the clock." }
+    ],
+    "where": "handheld",
+    "links": ["clock-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "clock-word",
+    "kind": "word",
+    "title": "Clock",
+    "also": ["clock battery", "date and time", "rtc", "set the clock"],
+    "short": "The handheld's time and date. Many handhelds have no clock battery, so the time can be wrong after a power-off.",
+    "body": [
+      { "type": "p", "text": "Before you change the clock, read the notes in the Handheld tab. Save dates can look strange when the clock is wrong." }
+    ],
+    "where": "handheld",
+    "links": ["time-zone", "handheld-app-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "startup-volume",
+    "kind": "word",
+    "title": "Startup volume",
+    "also": ["volume", "volume at start", "start volume", "sound level"],
+    "short": "The sound level the handheld uses when it starts. It needs the handheld app to set it.",
+    "body": [
+      { "type": "p", "text": "Set the volume at start-up is a choice in the Handheld tab. It takes effect at the next start." }
+    ],
+    "where": "handheld",
+    "links": ["handheld-app-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "menu-mode",
+    "kind": "word",
+    "title": "Menu mode",
+    "also": ["full menu", "kiosk", "kid mode", "kiosk mode", "menu style"],
+    "short": "How much the handheld's menu shows. Full shows everything. Kiosk shows fewer menus. Kid is a third choice.",
+    "body": [
+      { "type": "p", "text": "The mode is applied when the handheld starts, before the menu opens. Which menus are hidden in Kiosk has not been checked on a real handheld." }
+    ],
+    "where": "handheld",
+    "links": ["handheld-app-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "last-played",
+    "kind": "word",
+    "title": "Last played",
+    "also": ["recent games", "last played list", "clean up last played"],
+    "short": "The games the handheld shows as recently played. The app can clean up the list, and keeps the old one in a folder.",
+    "body": [
+      { "type": "p", "text": "Clean up Last Played copies the old list to a hidden folder on the card before it changes it." }
+    ],
+    "where": "handheld",
+    "links": ["play-record", "handheld-app-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "play-record",
+    "kind": "word",
+    "title": "Recording and play records",
+    "also": ["recording", "play time", "dropped back to the menu", "plays"],
+    "short": "When recording is on, the handheld app notes quick exits and play time. The Play and Games tabs read these notes.",
+    "body": [
+      { "type": "p", "text": "Recording only notes what happens. Turn it on in the Handheld tab, then play the games again to see what drops back to the menu." }
+    ],
+    "where": "handheld",
+    "links": ["games-menu-word", "play-time-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "play-time-word",
+    "kind": "word",
+    "title": "Play time and badges",
+    "also": ["total time", "badges", "badge", "games played"],
+    "short": "How long you have played, and the badges the handheld app has earned for this card.",
+    "body": [
+      { "type": "p", "text": "The Play tab only reads these numbers. Nothing on the card changes when you look." }
+    ],
+    "where": "play",
+    "links": ["play-record"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "collection",
+    "kind": "word",
+    "title": "Collection",
+    "also": ["collections", "game set", "list of games", "handheld collection"],
+    "short": "A list of games you pick, or games with one tag. The handheld shows it as a collection in its menu.",
+    "body": [
+      { "type": "p", "text": "Make lists of games from a tag or from games you pick. Collections are saved in the handheld app's folder on the card." }
+    ],
+    "where": "collections",
+    "links": ["tag-word", "favorite"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "tag-word",
+    "kind": "word",
+    "title": "Tag",
+    "also": ["tags", "label", "game label", "co-op", "kids"],
+    "short": "Your own label for a game, such as Co-op or Beaten. Tags are saved on the card and travel with it.",
+    "body": [
+      { "type": "p", "text": "Tags are kept in the tags file on the card. Removing a tag does not delete the game." }
+    ],
+    "where": "tags",
+    "links": ["collection"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "favorite",
+    "kind": "word",
+    "title": "Favorite",
+    "also": ["favourite", "favorites", "favourites", "star"],
+    "short": "A game you mark as a favourite. The Favorites tool shows them all in one list.",
+    "body": [
+      { "type": "p", "text": "The Favorites tool can clear some or all favourites, and remove repeated entries. It does not delete the games." }
+    ],
+    "where": "favorites",
+    "links": ["collection", "tag-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "screen-effect",
+    "kind": "word",
+    "title": "Screen effect and shape",
+    "also": ["screen shape", "scanlines", "effect", "pixel", "aspect"],
+    "short": "How the picture is drawn on the handheld's screen. The shape choice can fill the screen, keep the original, or use whole pixels.",
+    "body": [
+      { "type": "p", "text": "Integer scale makes each pixel a whole number of screen pixels, so they stay even. Black borders may show." }
+    ],
+    "where": "handheld",
+    "links": ["handheld-app-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "theme",
+    "kind": "word",
+    "title": "Theme",
+    "also": ["themes", "menu theme", "look", "skin", "theme folder"],
+    "short": "The pictures, layout and sounds the handheld menu uses. Each theme is a folder on the card.",
+    "body": [
+      { "type": "p", "text": "The Themes and video previews tool shows each theme folder with its size. A theme that is set aside can be put back with History." }
+    ],
+    "where": "theme-video",
+    "links": ["menu-sounds", "video-preview"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "video-preview",
+    "kind": "word",
+    "title": "Video preview",
+    "also": ["video", "preview video", "videos", "video folder"],
+    "short": "A short video the menu plays for a game while it is selected, if the theme has one.",
+    "body": [
+      { "type": "p", "text": "If some videos cannot be set aside, the app changes nothing and says so." }
+    ],
+    "where": "theme-video",
+    "links": ["theme"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "menu-sounds",
+    "kind": "word",
+    "title": "Menu sounds",
+    "also": ["sounds", "scroll sound", "select sound", "back sound", "sound effects"],
+    "short": "The short sounds the menu makes when you scroll, select and go back. You can hear, replace or silence them.",
+    "body": [
+      { "type": "p", "text": "Put the originals back returns the sounds a theme changed. Launch plays a sound so you can hear it." }
+    ],
+    "where": "theme-sounds",
+    "links": ["theme", "menu-music"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "menu-music",
+    "kind": "word",
+    "title": "Menu music",
+    "also": ["background music", "bgmusic", "music", "song"],
+    "short": "The music that plays in the handheld menu. The app keeps it in a bgmusic folder on the card.",
+    "body": [
+      { "type": "p", "text": "You can add, play and remove the background music. Read the tool note before you remove a track." }
+    ],
+    "where": "menu-music",
+    "links": ["menu-sounds"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "screenshot",
+    "kind": "word",
+    "title": "Screenshot",
+    "also": ["screenshots", "screen capture", "picture of the screen", "screen photo"],
+    "short": "A picture the handheld took of a game screen. The Screenshot gallery lists them by game.",
+    "body": [
+      { "type": "p", "text": "Copy some to your computer, or delete them. Undo brings back the ones you deleted." }
+    ],
+    "where": "screenshots",
+    "links": ["picture-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "picture-word",
+    "kind": "word",
+    "title": "Pictures on the card",
+    "also": ["box art", "artwork", "title screen", "in-game picture", "image", "photos"],
+    "short": "The pictures the menu shows for games and screens. They can be box art, title screens or in-game shots.",
+    "body": [
+      { "type": "p", "text": "The app keeps the file name and file type when it changes a picture. Each change can be undone in History." }
+    ],
+    "where": "shrink-pictures",
+    "links": ["shrink-picture", "box-art", "screenshot"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "shrink-picture",
+    "kind": "word",
+    "title": "Large pictures",
+    "also": ["big pictures", "picture size", "320 pixels", "480 pixels", "shrink"],
+    "short": "Pictures much bigger than the screen. They slow the menu down. The app can make them smaller, with the name kept.",
+    "body": [
+      { "type": "p", "text": "Look at pictures first. The app only looks until you press the button to make them smaller. Damaged pictures are listed and left alone." }
+    ],
+    "where": "shrink-pictures",
+    "links": ["picture-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "box-art",
+    "kind": "word",
+    "title": "Box art",
+    "also": ["cover", "boxart", "game cover", "missing picture"],
+    "short": "The picture of a game's box. The menu uses it when it is on the card, and a game without one shows a stand-in.",
+    "body": [
+      { "type": "p", "text": "Find missing pictures looks for box art, title screens or in-game shots from a public picture collection. Nothing changes until you add them." }
+    ],
+    "where": "find-missing-pictures",
+    "links": ["picture-word", "libretro"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "start-picture-word",
+    "kind": "word",
+    "title": "Start-up picture",
+    "also": ["boot picture", "splash", "logo picture", "start picture", "boot logo"],
+    "short": "The picture the handheld shows while it starts. It keeps the size and format the card already uses.",
+    "body": [
+      { "type": "p", "text": "Choose a picture, then Fit or Fill, then look at the preview. Write the picture only when you are happy with it." }
+    ],
+    "where": "start-picture",
+    "links": ["picture-word", "boot-partition"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "button-shortcuts",
+    "kind": "word",
+    "title": "Button shortcuts",
+    "also": ["hotkey", "hotkeys", "keyboard shortcut", "buttons", "controls"],
+    "short": "Key combinations on the handheld. They differ by firmware.",
+    "body": [
+      { "type": "p", "text": "The Button shortcuts tool makes a sheet for your firmware that you can print or read on a phone. Not every shortcut has been pressed on a real handheld yet." }
+    ],
+    "where": "hotkey-card",
+    "links": ["quit-to-save"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "device-report",
+    "kind": "word",
+    "title": "Device report",
+    "also": ["card report", "report", "device info", "short report"],
+    "short": "A short summary of the card and handheld the app read. It has no game names and no personal details.",
+    "body": [
+      { "type": "p", "text": "You can copy it to paste when you ask for help. Read it first, because the app reads the card and cannot tell everything." }
+    ],
+    "where": "overview",
+    "links": ["help-bundle-word", "ask-for-help-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "help-bundle-word",
+    "kind": "word",
+    "title": "Help bundle",
+    "also": ["zip for help", "bundle", "help zip", "technical details"],
+    "short": "A zip of technical details for asking for help. You read and untick each file before you save it.",
+    "body": [
+      { "type": "p", "text": "Nothing is sent anywhere. The app only saves the zip on your computer. Read the zip before you share it." }
+    ],
+    "where": "help-bundle",
+    "links": ["password-word", "ask-for-help-word", "device-report"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "known-problems-word",
+    "kind": "word",
+    "title": "Known problems",
+    "also": ["known issues", "fixes", "problem list", "known fixes"],
+    "short": "Problems found on real cards, with what the screen shows and how to undo the fix. Each one says how far it has been checked.",
+    "body": [
+      { "type": "p", "text": "Type the words you see to find a problem. A fix is shown first and changes nothing until you press its button." }
+    ],
+    "where": "known-problems",
+    "links": ["ports-not-complete", "same-game-two-names"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "log-word",
+    "kind": "word",
+    "title": "Log",
+    "also": ["logs", "log file", "log lines", "error log", "logging"],
+    "short": "A list of messages a program writes while it runs. Errors and warnings are in it.",
+    "body": [
+      { "type": "p", "text": "The Logs tab reads logs on your card and explains common problems in plain words. Only problems shows the lines that look like errors or warnings." },
+      { "type": "p", "text": "No problems we recognise means the app knows no problem in the log. It does not mean there is no problem." }
+    ],
+    "where": "logs",
+    "links": ["retroarch", "log-to-file"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "log-to-file",
+    "kind": "word",
+    "title": "Log to File",
+    "also": ["logging verbosity", "turn on logging", "logging on"],
+    "short": "A RetroArch setting that writes a log to the card. Some logs only appear after it is turned on.",
+    "body": [
+      { "type": "p", "text": "The Logs tab shows the steps. Open RetroArch, go to Settings, then turn on Log to File and Logging Verbosity." }
+    ],
+    "where": "logs",
+    "links": ["log-word", "retroarch"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "first-start-word",
+    "kind": "word",
+    "title": "First start",
+    "also": ["first boot", "first start checklist", "first run", "new card"],
+    "short": "The first time a freshly written card starts the handheld. Some systems need you to do a few steps first.",
+    "body": [
+      { "type": "p", "text": "The First start checklist says what to do and what to expect. Some systems say the first start needs the charger left out." }
+    ],
+    "where": "first-start",
+    "links": ["boot-partition", "second-card-start"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "space-saver-word",
+    "kind": "word",
+    "title": "Free space",
+    "also": ["space", "storage", "full card", "card is full", "room"],
+    "short": "The room left on the card. A save cannot be written when there is no room.",
+    "body": [
+      { "type": "p", "text": "Under about 16 MB free, the app counts the card as full. The Space Saver lists where room could be saved, biggest first. Looking changes nothing." }
+    ],
+    "where": "space-saver",
+    "links": ["storage-word", "save-file"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "storage-word",
+    "kind": "word",
+    "title": "What is using the space",
+    "also": ["storage space", "disk usage", "biggest folders", "space used"],
+    "short": "Which consoles, pictures, videos and saves take up the most room on a card or in a folder.",
+    "body": [
+      { "type": "p", "text": "The What's using the space tool only reads the card. It changes nothing." }
+    ],
+    "where": "storage-space",
+    "links": ["space-saver-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "unused-media",
+    "kind": "word",
+    "title": "Unused media",
+    "also": ["unused pictures", "unused videos", "orphan files", "not used by any game"],
+    "short": "Pictures and videos that no game uses now. The app sets them aside, and History can put them back.",
+    "body": [
+      { "type": "p", "text": "Look first. The tool shows what it would set aside before anything moves." }
+    ],
+    "where": "unused-media",
+    "links": ["set-aside", "picture-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "number-prefix",
+    "kind": "word",
+    "title": "Number at the start of a title",
+    "also": ["001", "numbers in titles", "number prefix", "numbered file"],
+    "short": "A number such as 001 at the start of a game's name. The menu can show it as part of the title.",
+    "body": [
+      { "type": "p", "text": "The Remove numbers from titles tool takes the number off the start of game titles. It can also change the file names, if you choose." }
+    ],
+    "where": "number-prefixes",
+    "links": ["rom", "gamelist"],
+    "outside": [],
+    "tried": "no"
+  }
+]
