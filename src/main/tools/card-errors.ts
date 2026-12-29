@@ -52,9 +52,10 @@ export function actionsFor(platform: NodeJS.Platform): MainTool['actions'] {
     async check(context: ToolContext, args: unknown) {
       const raw = typeof args === 'object' && args !== null ? (args as { partition?: unknown }).partition : undefined
       const index = typeof raw === 'number' ? raw : -1
+      const began = Date.now()
       const result = await context.change(() => checkPartition(context.drive, index, realDeps(), context.signal))
       const partition = partitionAt(context.drive, index)
-      await recordCheckResult(context.drive, result, listCheckable(context.drive, platform).find((p) => p.index === index)?.filesystem ?? 'this partition')
+      await recordCheckResult(context.drive, result, listCheckable(context.drive, platform).find((p) => p.index === index)?.filesystem ?? 'this partition', began)
       const steps = result.answer === 'errors-found' && partition ? repairSteps(platform, partition) : []
       const fp = fingerprintOf(context.drive)
       const saved =

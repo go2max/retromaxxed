@@ -32,7 +32,9 @@ export const SLOW_SHARE = 2 / 3
 /** A result this many times away from the middle value doesn't fit the card's history, so the app asks first. */
 export const FIT_FACTOR = 3
 
-export type HealthKind = 'speed' | 'check' | 'capacity'
+/** What a job was. Each kind is written by the main process when the job ends (see recordJob in main/tools/card-health.ts). */
+export type HealthKind = 'speed' | 'check' | 'capacity' | 'fill' | 'format'
+export const HEALTH_KINDS: readonly HealthKind[] = ['speed', 'check', 'capacity', 'fill', 'format']
 
 export interface HealthLine {
   /** Order the lines were recorded in. Always increases, even when the computer's clock goes backwards. */
@@ -50,6 +52,8 @@ export interface HealthLine {
   readMBps: number | null
   /** True when this line's date is earlier than the line before it. */
   clockBack: boolean
+  /** How long the job took, in whole seconds, or null when it was not timed. Optional: older files don't have it. */
+  seconds?: number | null
   /** Month summaries only: how many lines were folded in, and how many were errors. */
   count?: number
   errors?: number
@@ -85,9 +89,10 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 function validLine(v: unknown): v is HealthLine {
   if (!isObject(v)) return false
   if (!isNumber(v.seq) || typeof v.date !== 'string' || !DATE_RE.test(v.date)) return false
-  if (!(v.kind === 'speed' || v.kind === 'check' || v.kind === 'capacity' || v.kind === 'month')) return false
+  if (!(v.kind === 'month' || (HEALTH_KINDS as readonly string[]).includes(v.kind as string))) return false
   if (typeof v.error !== 'boolean' || typeof v.summary !== 'string' || typeof v.clockBack !== 'boolean') return false
   if (!isNullableString(v.reader) || !isNullableNumber(v.writeMBps) || !isNullableNumber(v.readMBps)) return false
+  if (v.seconds !== undefined && !isNullableNumber(v.seconds)) return false
   if (v.count !== undefined && !isNumber(v.count)) return false
   if (v.errors !== undefined && !isNumber(v.errors)) return false
   if (v.medianWriteMBps !== undefined && !isNullableNumber(v.medianWriteMBps)) return false
@@ -406,7 +411,7 @@ const isNewLine = (v: unknown): v is NewLine => {
   return (
     typeof v.date === 'string' &&
     DATE_RE.test(v.date) &&
-    (v.kind === 'speed' || v.kind === 'check' || v.kind === 'capacity') &&
+    (HEALTH_KINDS as readonly string[]).includes(v.kind as string) &&
     typeof v.error === 'boolean' &&
     typeof v.summary === 'string' &&
     isNullableString(v.reader) &&
@@ -532,6 +537,11 @@ export async function savePending(store: HealthStore, key: string, pending: Pend
 }
 
 /** The fingerprint for a drive, or null when the computer didn't report every size. Null means: keep nothing. */
+/** Whole seconds between a start time (from Date.now()) and now. Null when the start is unknown. */
+export function secondsSince(startMs: number | null): number | null {
+  return startMs === null ? null : Math.max(0, Math.round((Date.now() - startMs) / 1000))
+}
+
 export function keyFor(drive: Drive): string | null {
   return fingerprintOf(drive)
 }

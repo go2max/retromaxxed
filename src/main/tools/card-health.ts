@@ -20,9 +20,10 @@ import {
   warningForLine,
   warningsFor,
   type CardFile,
+  type HealthKind,
+  secondsSince,
   type HealthLine,
   type HealthStore,
-  type NewLine,
   type Held
 } from '../../core/card-health'
 import type { CheckResult } from '../../core/card-errors'
@@ -48,77 +49,95 @@ const readerOf = (drive: Drive): string | null => {
   return bus ? bus.slice(0, 60) : null
 }
 
-/** A speed test that finished. A stopped test has no result, so nothing is kept. */
-export async function recordSpeedOutcome(drive: Drive, outcome: SpeedOutcome): Promise<void> {
+/**
+ * The one way a finished job is kept in its card's history. Every job (speed test, check, capacity test, fill, format)
+ * calls this when it ends, with what it found in plain words and how long it took. It never throws and never changes
+ * how the job went: a failure to keep the result is ignored, because the job has already finished. A stopped job is
+ * not passed here at all.
+ */
+export async function recordJob(
+  drive: Drive,
+  job: { kind: HealthKind; summary: string; error: boolean; seconds: number | null; writeMBps?: number | null; readMBps?: number | null }
+): Promise<void> {
   try {
-    if (outcome.status === 'stopped') return
-    const line: NewLine =
-      outcome.status === 'done'
-        ? {
-            date: localDate(),
-            kind: 'speed',
-            error: false,
-            summary:
-              outcome.readMBps === null
-                ? `Speed test: writing ${outcome.writeMBps.toFixed(1)} MB per second. Read speed not measured.`
-                : `Speed test: writing ${outcome.writeMBps.toFixed(1)} MB per second, reading ${outcome.readMBps.toFixed(1)} MB per second.`,
-            reader: readerOf(drive),
-            writeMBps: outcome.writeMBps,
-            readMBps: outcome.readMBps
-          }
-        : {
-            date: localDate(),
-            kind: 'speed',
-            error: true,
-            summary: 'Speed test: the data read back did not match what was written.',
-            reader: readerOf(drive),
-            writeMBps: null,
-            readMBps: null
-          }
-    await addResult(healthStore(), drive, line)
+    await addResult(healthStore(), drive, {
+      date: localDate(),
+      kind: job.kind,
+      error: job.error,
+      summary: job.summary,
+      reader: readerOf(drive),
+      writeMBps: job.writeMBps ?? null,
+      readMBps: job.readMBps ?? null,
+      seconds: job.seconds
+    })
   } catch {
-    // The test has finished; a failure to keep its result must not change what the person sees from the test.
+    // The job has finished; a failure to keep its result must not change what the person sees from it.
+  }
+}
+
+/** A speed test that finished. A stopped test has no result, so nothing is kept. */
+export async function recordSpeedOutcome(drive: Drive, outcome: SpeedOutcome, startMs: number | null = null): Promise<void> {
+  if (outcome.status === 'stopped') return
+  const seconds = secondsSince(startMs)
+  if (outcome.status === 'done') {
+    await recordJob(drive, {
+      kind: 'speed',
+      error: false,
+      summary:
+        outcome.readMBps === null
+          ? `Speed test: writing ${outcome.writeMBps.toFixed(1)} MB per second. Read speed not measured.`
+          : `Speed test: writing ${outcome.writeMBps.toFixed(1)} MB per second, reading ${outcome.readMBps.toFixed(1)} MB per second.`,
+      seconds,
+      writeMBps: outcome.writeMBps,
+      readMBps: outcome.readMBps
+    })
+  } else {
+    await recordJob(drive, {
+      kind: 'speed',
+      error: true,
+      summary: 'Speed test: the data read back did not match what was written.',
+      seconds
+    })
   }
 }
 
 /** The card-errors check. "Could not check" is not a result, so nothing is kept for it. */
-export async function recordCheckResult(drive: Drive, result: CheckResult, filesystem: string): Promise<void> {
-  try {
-    if (result.answer === 'could-not-check') return
-    const found = result.answer === 'errors-found'
-    await addResult(healthStore(), drive, {
-      date: localDate(),
-      kind: 'check',
-      error: found,
-      summary: found
-        ? `File system check on ${filesystem}: errors found.`
-        : `File system check on ${filesystem}: no errors found.`,
-      reader: readerOf(drive),
-      writeMBps: null,
-      readMBps: null
-    })
-  } catch {
-    // See recordSpeedOutcome.
-  }
+export async function recordCheckResult(drive: Drive, result: CheckResult, filesystem: string, startMs: number | null = null): Promise<void> {
+  if (result.answer === 'could-not-check') return
+  const found = result.answer === 'errors-found'
+  await recordJob(drive, {
+    kind: 'check',
+    error: found,
+    summary: found ? `File system check on ${filesystem}: errors found.` : `File system check on ${filesystem}: no errors found.`,
+    seconds: secondsSince(startMs)
+  })
 }
 
 /** The capacity test's verify step. Anything other than a clean pass is an error the person should see. */
 /** Called only for a finished verify. Stopped, not-finished and couldn't-check runs never reach here, so they keep no result. */
-export async function recordCapacityJudgement(drive: Drive, judgement: Judgement): Promise<void> {
-  try {
-    const word = capacityOutcome(judgement.kind)
-    await addResult(healthStore(), drive, {
-      date: localDate(),
-      kind: 'capacity',
-      error: word.error,
-      summary: word.summary,
-      reader: readerOf(drive),
-      writeMBps: null,
-      readMBps: null
-    })
-  } catch {
-    // See recordSpeedOutcome.
-  }
+export async function recordCapacityJudgement(drive: Drive, judgement: Judgement, startMs: number | null = null): Promise<void> {
+  const word = capacityOutcome(judgement.kind)
+  await recordJob(drive, { kind: 'capacity', error: word.error, summary: word.summary, seconds: secondsSince(startMs) })
+}
+
+/** A card filled from a folder. Stopped or partly done fills say so; nothing about the card's quality. */
+export async function recordFill(drive: Drive, done: boolean, copied: number, startMs: number | null): Promise<void> {
+  await recordJob(drive, {
+    kind: 'fill',
+    error: !done,
+    summary: done ? `Filled from a folder: ${copied} file(s) copied.` : `Filling from a folder did not finish. ${copied} file(s) copied so far.`,
+    seconds: secondsSince(startMs)
+  })
+}
+
+/** A card made ready for games (format). The history is kept under the card as it was before the format. */
+export async function recordFormat(drive: Drive, ready: boolean, startMs: number | null): Promise<void> {
+  await recordJob(drive, {
+    kind: 'format',
+    error: !ready,
+    summary: ready ? 'Card made ready for games.' : 'Making the card ready for games did not finish.',
+    seconds: secondsSince(startMs)
+  })
 }
 
 // ---- The window's view. Numbers and words only. ----
