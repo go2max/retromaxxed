@@ -41,6 +41,7 @@ import { useArtwork } from './useArtwork'
 import { useChecks } from './useChecks'
 import { useGames } from './useGames'
 import { useLogs } from './useLogs'
+import { NewLifeLine } from './NewLifeLine'
 import { WifiBadge } from './handheld/WifiBadge'
 
 const SYSTEMS = {
@@ -831,6 +832,13 @@ export function Report({
         </ul>
       </details>
 
+      <NewLifeLine
+        driveId={report.driveId}
+        onOpen={() => {
+          setToolRequest({ id: 'card-health' })
+          setTab('tools')
+        }}
+      />
       <HelpWithPage page={tab} />
       <Tabs
         value={tab}
