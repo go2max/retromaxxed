@@ -18,6 +18,7 @@ import { allConsoles, consoleInfo, consoleName } from './consoles'
 import { checkDrive } from './safety'
 import { gamesPartitions, scanGames, withGamesPartition } from './scan'
 import { scanThemes, themesConf, type ThemeScan } from './themes'
+import { isThemeName } from './theme-name'
 import { MAX_WIFI_CHECK_BYTES, parseWifiCheck, WIFI_CHECK_FILE, wifiView, type WifiView } from './wifi-check'
 import type { ConsoleSummary, Drive } from './types'
 
@@ -182,9 +183,11 @@ export interface ParsedFull extends ParsedSettings {
   kept: string[]
   /** The console list the app wrote: null when the card has no "hidden" line, so the app has not set it. */
   menu: ConsoleMenuLines
+  /** The theme the handheld should use at its next start, or null for the menu's own theme. */
+  theme: string | null
 }
 
-const KNOWN_KEYS = new Set(['format', 'volume', 'timezone', 'backgrounds', 'screensaver', 'recordGames', 'clock', 'remove', 'hidden', 'sort'])
+const KNOWN_KEYS = new Set(['format', 'volume', 'timezone', 'backgrounds', 'screensaver', 'recordGames', 'clock', 'remove', 'hidden', 'sort', 'theme'])
 /** The clock line: the computer's time in UTC, as whole seconds. Only digits, 1 to 12 of them. */
 const CLOCK_VALUE = /^[0-9]{1,12}$/
 
@@ -193,6 +196,7 @@ export function isZoneName(value: unknown): value is string {
   return typeof value === 'string' && ZONE_NAME.test(value) && !value.includes('..') && !value.includes('//') && !value.endsWith('/')
 }
 const CHOICE_LINE = /^set\.([a-z][a-z0-9_]{0,39})=(.*)$/
+export { isThemeName } from './theme-name'
 
 /** Reads the settings the way the helper does: line by line, nothing run. Bad values keep the default. */
 export function parseSettings(text: string): ParsedSettings {
@@ -207,6 +211,7 @@ export function parseFull(text: string): ParsedFull {
   const choices: Record<string, string> = {}
   const kept: string[] = []
   const menu: ConsoleMenuLines = { hidden: null, sort: null }
+  let theme: string | null = null
   for (const raw of text.split('\n')) {
     const line = raw.replace(/\r$/, '')
     if (line.trim() === '' || line.startsWith('#')) continue
@@ -243,9 +248,11 @@ export function parseFull(text: string): ParsedFull {
       menu.hidden = folderList(value)
     } else if (key === 'sort' && (SORT_CHOICES as readonly string[]).includes(value)) {
       menu.sort = value as SortChoice
+    } else if (key === 'theme' && isThemeName(value)) {
+      theme = value
     }
   }
-  return { settings, removeRequested, choices, kept, menu }
+  return { settings, removeRequested, choices, kept, menu, theme }
 }
 
 /** The settings file for these values. A removal request is kept when `removeRequested` is set. */
@@ -255,7 +262,8 @@ export function formatSettings(
   choices: Record<string, string> = {},
   kept: string[] = [],
   menu: ConsoleMenuLines = { hidden: null, sort: null },
-  nowSeconds: number = Math.floor(Date.now() / 1000)
+  nowSeconds: number = Math.floor(Date.now() / 1000),
+  theme: string | null = null
 ): string {
   const lines = [
     SETTINGS_NOTE,
@@ -266,6 +274,8 @@ export function formatSettings(
     `screensaver=${settings.screensaver ? 1 : 0}`,
     `recordGames=${settings.recordGames ? 1 : 0}`
   ]
+  // The theme the handheld should use. Left out when the person chose the menu's own theme.
+  if (theme !== null) lines.push(`theme=${theme}`)
   // Written at each save while the choice is on: the computer's time, which is the one to set the handheld's clock to.
   if (settings.setClock) lines.push(`clock=${nowSeconds}`)
   if (removeRequested) lines.push('remove=1')
@@ -656,11 +666,82 @@ export async function saveSettings(
     await writeFileSafely(
       studio,
       SETTINGS,
-      Buffer.from(formatSettings(valid, parsed?.removeRequested ?? false, next, parsed?.kept ?? [], parsed?.menu), 'utf8')
+      Buffer.from(formatSettings(valid, parsed?.removeRequested ?? false, next, parsed?.kept ?? [], parsed?.menu, undefined, parsed?.theme ?? null), 'utf8')
     )
     // Turning the clock choice off removes the last-seen time as well, so nothing is left behind.
     if (!valid.setClock) await removeFileIfThere(join(studio, STATE_FOLDER, CLOCK_SEEN))
   })
+}
+
+/**
+ * Sets the theme the handheld uses at its next start, or the menu's own theme when `name` is null. Only the theme
+ * line changes; every other line is kept. The handheld checks that the theme is still on the card before it uses it.
+ */
+export async function saveTheme(drive: Drive, name: string | null): Promise<HandheldOutcome> {
+  if (name !== null && !isThemeName(name)) return { status: 'failed', reason: 'invalid' }
+  return writeCard(drive, async (root) => {
+    const studio = join(root, FOLDER)
+    await ensureFolder(studio)
+    const current = await readFileSafely(join(studio, SETTINGS), MAX_SETTINGS_BYTES)
+    if (current.kind === 'big') throw new Refused('settings-unreadable')
+    const parsed = current.kind === 'file' ? parseFull(current.text) : null
+    const settings = parsed?.settings ?? DEFAULT_SETTINGS
+    await writeFileSafely(
+      studio,
+      SETTINGS,
+      Buffer.from(formatSettings(settings, parsed?.removeRequested ?? false, parsed?.choices ?? {}, parsed?.kept ?? [], parsed?.menu, undefined, name), 'utf8')
+    )
+  })
+}
+
+/**
+ * The theme the card asks the handheld to use. `readable` is false when the card's settings could not be read, so
+ * the answer is "can't tell" rather than "none". Reads only.
+ */
+export async function chosenTheme(drive: Drive): Promise<{ name: string | null; readable: boolean }> {
+  const card = await cardFor(drive).catch(() => null)
+  if (card === null || !card.ok) return { name: null, readable: false }
+  try {
+    const current = await readFileSafely(join(card.root, FOLDER, SETTINGS), MAX_SETTINGS_BYTES)
+    if (current.kind === 'missing') return { name: null, readable: true }
+    if (current.kind !== 'file') return { name: null, readable: false }
+    return { name: parseFull(current.text).theme, readable: true }
+  } catch {
+    return { name: null, readable: false }
+  }
+}
+
+/** The desktop's SSH request file (rk3326-studio/ssh-request.txt). Same safe write as the settings file. */
+export const SSH_REQUEST_FILE = 'ssh-request.txt'
+export const SSH_ANSWER_FILE = 'ssh-answer.txt'
+const SSH_FILE_LIMIT = 1024
+
+export async function saveSshRequest(drive: Drive, text: string): Promise<HandheldOutcome> {
+  if (Buffer.byteLength(text, 'utf8') > SSH_FILE_LIMIT) return { status: 'failed', reason: 'invalid' }
+  return writeCard(drive, async (root) => {
+    const studio = join(root, FOLDER)
+    await ensureFolder(studio)
+    await writeFileSafely(studio, SSH_REQUEST_FILE, Buffer.from(text, 'utf8'))
+    // Every request removes the old answer, so an answer that is there later is for this request.
+    await removeFileIfThere(join(studio, SSH_ANSWER_FILE))
+  })
+}
+
+/**
+ * Reads one small SSH file the handheld or this app wrote: its text, null when it is not there, or "bad" when it is
+ * not a plain small file. Reads only.
+ */
+export async function readSshText(drive: Drive, name: string): Promise<string | null | 'bad'> {
+  try {
+    const card = await cardFor(drive)
+    if (!card.ok) return 'bad'
+    const read = await readFileSafely(join(card.root, FOLDER, name), SSH_FILE_LIMIT)
+    if (read.kind === 'missing') return null
+    if (read.kind !== 'file') return 'bad'
+    return read.text
+  } catch {
+    return 'bad'
+  }
 }
 
 /** Adds a picture for the helper to use. `bytes` must already be sized by the app: PNG or JPEG, at most 2 MB. */
@@ -988,7 +1069,7 @@ export async function saveConsoleMenu(drive: Drive, hidden: unknown, sort: unkno
     await writeFileSafely(
       studio,
       SETTINGS,
-      Buffer.from(formatSettings(parsed.settings, parsed.removeRequested, parsed.choices, parsed.kept, { hidden: list, sort: sort as SortChoice }), 'utf8')
+      Buffer.from(formatSettings(parsed.settings, parsed.removeRequested, parsed.choices, parsed.kept, { hidden: list, sort: sort as SortChoice }, undefined, parsed.theme), 'utf8')
     )
   })
 }

@@ -13,6 +13,8 @@ import type { DeviceHandle } from './write'
 export interface CommandOptions {
   timeout: number
   signal?: AbortSignal
+  /** Text written to the program's standard input, then closed. Used only where a program reads its layout from stdin. */
+  input?: string
 }
 export interface CommandResult {
   stdout: string
@@ -25,7 +27,7 @@ const MAX_OUTPUT = 1024 * 1024
 
 export const runCommand: CommandRunner = (file, args, options) =>
   new Promise((resolvePromise, reject) => {
-    execFile(
+    const child = execFile(
       file,
       args,
       { timeout: options.timeout, maxBuffer: MAX_OUTPUT, windowsHide: true, signal: options.signal },
@@ -34,6 +36,7 @@ export const runCommand: CommandRunner = (file, args, options) =>
         else resolvePromise({ stdout: String(stdout), stderr: String(stderr) })
       }
     )
+    if (options.input !== undefined) child.stdin?.end(options.input)
   })
 
 export interface PrivilegedPaths {

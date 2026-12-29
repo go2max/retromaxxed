@@ -511,7 +511,7 @@ describe('a card', () => {
     const id = 'snes/A (USA).sfc'
     expect(await prepareMissingPictures(drive, scan.plan, 'nope', rt, noConvert)).toEqual({ ok: false, reason: 'choose-games' })
     expect(await prepareMissingPictures(drive, scan.plan, [id, id], rt, noConvert)).toEqual({ ok: false, reason: 'choose-games' })
-    expect(await prepareMissingPictures(drive, scan.plan, ['../../etc/passwd'], rt, noConvert)).toEqual({ ok: false, reason: 'choose-games' })
+    expect(await prepareMissingPictures(drive, scan.plan, ['../../etc/hosts'], rt, noConvert)).toEqual({ ok: false, reason: 'choose-games' })
     const many = Array.from({ length: 201 }, (_, i) => `snes/x${i}.sfc`)
     expect(await prepareMissingPictures(drive, scan.plan, many, rt, noConvert)).toEqual({ ok: false, reason: 'choose-games' })
   })

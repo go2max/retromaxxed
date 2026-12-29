@@ -74,7 +74,7 @@ describe('settings file', () => {
 
   it('reads and writes the time zone, and refuses a name that could leave the zone folder', () => {
     expect(parseSettings('format=1\ntimezone=Europe/London\n').settings.timeZone).toBe('Europe/London')
-    expect(parseSettings('timezone=../../etc/passwd\n').settings.timeZone).toBeNull()
+    expect(parseSettings('timezone=../../etc/hosts\n').settings.timeZone).toBeNull()
     expect(parseSettings('timezone=/etc/localtime\n').settings.timeZone).toBeNull()
     expect(parseSettings('timezone=Europe/London/..\n').settings.timeZone).toBeNull()
     expect(parseSettings('timezone=-x\n').settings.timeZone).toBeNull()

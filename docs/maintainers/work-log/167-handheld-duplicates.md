@@ -30,7 +30,7 @@ Removing the app brings put-away games back.
 
 ## Not done, and not tested
 - Move to an archive folder: not built. Real handheld not tried; screens checked with the fake dialog only.
-- Names with a line break are left out of duplicates; never put away.
+- Names with a line break are left out, with a note in Find a game (as the index does); never put away.
 - Saves in sub-folders are not seen; sizes are the game file only.
 - "One per game" runs the grouping again on each list refresh (0.37 s here).
 
