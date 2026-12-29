@@ -230,7 +230,7 @@ is_system_dir() {
   case "$1" in
     "$FS/home/ark/.emulationstation"|"$FS/home/ark/.emulationstation/scripts"|\
     "$FS/home/ark/.emulationstation/scripts/game-start"|"$FS/home/ark/.emulationstation/scripts/game-end"|\
-    "$FS/home/ark/.emulationstation/collections") ;;
+    "$FS/home/ark/.emulationstation/collections"|"$FS/etc/systemd/system/emulationstation.service.wants") ;;
     *) return 1 ;;
   esac
   [ ! -L "$1" ]
@@ -2163,6 +2163,9 @@ ssh_turn_on() {
     grep -qF -- "$SSH_UNKNOWN" "$CARD/handheld-changes.txt" 2>/dev/null || ssh_note "$SSH_UNKNOWN"
     return 0
   fi
+  # sshd checks its privilege-separation folder even for its own tests. systemd makes that folder only when the ssh
+  # service starts, and /run is empty after every start, so it is made here. It lives in /run and is not journaled.
+  [ -d "$FS/run/sshd" ] || mkdir -m 755 -- "$FS/run/sshd" 2>/dev/null
   # The request holds one key. A key added for another computer goes first, so an old computer cannot keep connecting.
   if ssh_other_key_added; then ssh_turn_off; fi
   entry_exists ssh sshsvc ssh.service && was_on=1

@@ -455,6 +455,10 @@ install_payloads() {
   put_file "$PAYLOAD_GAME_START" "$HOOK_START" 755 no || failed=1
   put_file "$PAYLOAD_GAME_END" "$HOOK_END" 755 no || failed=1
   as_root systemctl daemon-reload >/dev/null 2>&1
+  # systemd makes this folder when the volume unit is first enabled into it. It is written down first, so removal
+  # takes it back too (only when it is empty). A folder that was already there is left alone.
+  wants="$UNIT_DIR/emulationstation.service.wants"
+  if [ ! -e "$wants" ] && [ ! -L "$wants" ]; then journal mkdir system "$wants" || failed=1; fi
   as_root systemctl enable rk3326-studio-before.service rk3326-studio-volume.service >/dev/null 2>&1 || failed=1
   write_status
   return "$failed"
@@ -503,7 +507,9 @@ remove_all() {
   remove_old_names
   as_root systemctl daemon-reload >/dev/null 2>&1
   rm -f -- "$CARD/settings.conf" "$CARD/helper.json" "$CARD/themes.conf" "$CARD/games.jsonl" \
-    "$CARD/worked.txt" "$CARD/wifi-check.txt" "$CARD/wifi-check.txt.tmp" 2>/dev/null
+    "$CARD/worked.txt" "$CARD/wifi-check.txt" "$CARD/wifi-check.txt.tmp" \
+    "$CARD/ssh-request.txt" "$CARD/ssh-answer.txt" "$CARD/ssh-answer.txt.rk3326-tmp" \
+    "$CARD/handheld-changes.txt" "$CARD/handheld-changes.txt.rk3326-tmp" 2>/dev/null
   rm -rf -- "$STATE" 2>/dev/null
   as_root rm -rf -- "$VARLIB" 2>/dev/null
   rm -f -- "$FS/dev/shm/rk3326-studio/current" 2>/dev/null

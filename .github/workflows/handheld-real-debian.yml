@@ -1,0 +1,48 @@
+name: handheld real Debian
+
+# Runs the handheld app in a real Debian system (scripts/handheld-real-debian/run.sh). It is slow and downloads a
+# Debian system, so it does not run on every push: start it by hand, or add the "handheld tests" label to a pull request.
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  real-debian:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'handheld tests'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install the tools the Debian test needs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mmdebstrap systemd-container debian-archive-keyring
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run the handheld app in a real Debian system
+        env:
+          HANDHELD_REAL_WORK: ${{ runner.temp }}/rk3326-real-debian
+        run: sudo --preserve-env=HANDHELD_REAL_WORK,PATH,HOME bash scripts/handheld-real-debian/run.sh
+
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: handheld-real-debian-report
+          path: |
+            ${{ runner.temp }}/rk3326-real-debian/report.txt
+            ${{ runner.temp }}/rk3326-real-debian/app/build.log
+            ${{ runner.temp }}/rk3326-real-debian/mmdebstrap.log
+          if-no-files-found: ignore
