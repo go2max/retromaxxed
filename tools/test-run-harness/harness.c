@@ -30,16 +30,6 @@
 #define MAX_FRAMES (10ULL * 60 * 60 * 60)
 #define BATCH 600
 
-#ifdef __APPLE__
-/*
- * On the macOS builds libmgba's config.c.o is linked without its mCoreConfigPortableIniPath definition, so the link
- * fails (seen on the macOS runner, issue #304). The harness never reads a portable.ini, so an empty answer, which
- * means "not portable", is the right one. Other platforms use the real function.
- */
-void mCoreConfigPortableIniPath(char* out, size_t outLength) {
-	if (outLength) out[0] = '\0';
-}
-#endif
 
 #ifdef _WIN32
 /* Windows has no RLIMIT: the engine's child heap limit is the only cap there. */

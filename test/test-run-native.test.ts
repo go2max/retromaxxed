@@ -23,7 +23,8 @@ const fixture = (sys: 'gb' | 'gba', name: string) => {
 const SECONDS = 60
 const FRAMES = SECONDS * FRAMES_PER_SECOND
 
-describe.skipIf(!HARNESS)('native libmgba harness (needs RK_TEST_RUN_HARNESS)', () => {
+// Windows runners are slower: a 60-second game run can take over 30 s, so the block gets 3 minutes per test.
+describe.skipIf(!HARNESS)('native libmgba harness (needs RK_TEST_RUN_HARNESS)', { timeout: 180_000 }, () => {
   it('title: starts, the picture moves, and it gets past the title after Start or A', async () => {
     const r = await runNative({ harnessPath: HARNESS, ...fixture('gb', 'title'), system: 'gb', presses: probePresses(FRAMES), frames: FRAMES })
     expect(r.verdict.headline).toBe('gets-past-title')
