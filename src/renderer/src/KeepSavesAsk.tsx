@@ -113,10 +113,10 @@ export function KeepSavesAsk({
         <section className="section keep-ask" aria-label="Copies on this computer">
           <p>{KEEP_NOTICE}</p>
           <div className="keep-ask-buttons">
-            <button type="button" className="button" onClick={onOpenSaves}>
+            <button type="button" className="outline" onClick={onOpenSaves}>
               See the saves
             </button>
-            <button type="button" className="button" onClick={() => void turnOff()}>
+            <button type="button" className="outline" onClick={() => void turnOff()}>
               Turn off for this card
             </button>
           </div>
@@ -129,7 +129,7 @@ export function KeepSavesAsk({
           ))}
           {result !== null && missingSentence(result.missing) !== null && (
             <p>
-              <button type="button" className="button" onClick={onOpenSaves}>
+              <button type="button" className="outline" onClick={onOpenSaves}>
                 See the saves
               </button>
             </p>
@@ -177,11 +177,11 @@ export function KeepChoiceLine({ driveId }: { driveId: string }) {
       {last !== null && <p className="muted">{last}</p>}
       <div className="keep-ask-buttons">
         {state.off ? (
-          <button type="button" className="button" onClick={() => void set(false)}>
+          <button type="button" className="outline" onClick={() => void set(false)}>
             Turn copies on
           </button>
         ) : (
-          <button type="button" className="button" onClick={() => void set(true)}>
+          <button type="button" className="outline" onClick={() => void set(true)}>
             Turn copies off for this card
           </button>
         )}
