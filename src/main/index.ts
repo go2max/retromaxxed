@@ -45,7 +45,8 @@ import { privateWordsFrom } from '../core/device-report'
 import { openDeviceForm } from './device-report'
 import { checkDrive } from '../core/safety'
 import type { AfterEject } from '../core/types'
-import { registerMoveHandlers } from './move'
+import { registerMoveHandlers, type MoveHost } from './move'
+import { registerFormatHandlers } from './format'
 import { registerHandheld } from './handheld'
 import { applyAndRecord, cardName, freeAndRecord, recordEntry, saveCheatsAndRecord, undoAndRecord } from './record'
 import { addSampleHandheld } from './sample-handheld'
@@ -1134,22 +1135,22 @@ ipcMain.handle('links:device-context', () => ({
 }))
 
 // Move to a new system. The flow's handlers share the busy flag above, so no copy, backup or write can overlap another.
-const move = registerMoveHandlers(
-  {
-    findCard: (id) => findRawDrive(id),
-    findBackupDrive: (id) => findDrive(id),
-    claimBusy: () => {
-      if (busy) return false
-      busy = true
-      return true
-    },
-    releaseBusy: () => {
-      busy = false
-    },
-    vaultFor: (drive) => vaultFor(drive)
+const moveHost: MoveHost = {
+  findCard: (id) => findRawDrive(id),
+  findBackupDrive: (id) => findDrive(id),
+  claimBusy: () => {
+    if (busy) return false
+    busy = true
+    return true
   },
-  join(import.meta.dirname, 'helper.js')
-)
+  releaseBusy: () => {
+    busy = false
+  },
+  vaultFor: (drive) => vaultFor(drive)
+}
+const move = registerMoveHandlers(moveHost, join(import.meta.dirname, 'helper.js'))
+// The games-card formatter shares the move flow's busy flag through the same host.
+registerFormatHandlers(moveHost, join(import.meta.dirname, 'helper.js'))
 
 // The Saves tab: copies of saves on this computer, and putting them back. They share the busy flag above.
 registerSaveHandlers({
