@@ -22,6 +22,8 @@ The app asks, once, how much it should do by itself: **Do it for me** or **Let m
 | `<FilledIn label value reason onChange>` | `src/renderer/src/help-level/FilledIn.tsx` | A filled-in field: value, reason in one line, and a **Change** button that opens a normal text field with the same value. It calls `onChange` only when the person types. |
 | `<MoreChoices title>` | `src/renderer/src/help-level/MoreChoices.tsx` | Technical choices under a plain title. Folded in "Do it for me", open in "Let me decide". Uses the native disclosure element. |
 
+A console is a choice from a list, so the importer uses its own select rather than `<FilledIn>` (which edits text). It shows the same reason line and a **Change** button. `folderReason(from, ext, console)` in `src/core/game-import.ts` gives the reason; each planned file says where its console came from: `your-choice`, `one-console` or `same-set`.
+
 ## The gate (main process)
 
 `installHelpGate()` in `src/main/help-level.ts` wraps `ipcMain.handle`. It is called in `src/main/index.ts` before the first handler that touches a card is registered. Every channel not listed in `OPEN_BEFORE_ANSWER` throws until the question is answered. Before adding a channel to that list, check that it reads and changes nothing on a card.
@@ -75,7 +77,7 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `tools/unpack-games/tool.tsx` | tools | 1 text | 195 | Typed by the person | Nothing is filled in yet |
 | `tools/find-missing-pictures/tool.tsx` | tools | 1 radio, 1 checkbox | 177, 323 | Typed by the person | Nothing is filled in yet |
 | `tools/hardware-compare/tool.tsx` | tools | 1 text, 1 checkbox | 211, 587 | Typed by the person | Nothing is filled in yet |
-| `tools/game-importer/tool.tsx` | tools | 1 select | 161 | Typed by the person | Nothing is filled in yet |
+| `tools/game-importer/tool.tsx` | tools | 1 select per file type, 1 Change button | 161, 175 | The console for a file type: the only console that uses that type (a file in a sheet's set takes the sheet's console). Shown with the reason and a Change button in "Do it for me". | A file type several consoles use (such as .zip): the app can't tell, so the person picks it. |
 | `tools/verify-games/tool.tsx` | tools | 1 select, 2 radio | 255, 305, 309 | Typed by the person | Nothing is filled in yet |
 | `tools/black-screen/tool.tsx` | tools | 1 radio | 53 | Typed by the person | Nothing is filled in yet |
 | `tools/hotkey-card/tool.tsx` | tools | 2 radio | 124, 141 | Typed by the person | Nothing is filled in yet |
