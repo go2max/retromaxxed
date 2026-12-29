@@ -1,6 +1,6 @@
 # Work log: several card readers at once (#370), part 1 of 3
 
-**Status:** parts 1 and 2 (a, b) done. Tools run per card (see `370-several-readers-state.md`). Still whole-app: formats, moves, saves copy, handheld writes, guided set-up, backup. Part 3 (window line per card, card hold) not done.
+**Status:** parts 1, 2 and most of 3. Sidebar line per card, Done / Needs a look, busy refusal with Open that card, help entry. Not done: the card hold for a page (see Not done).
 
 ## What it does
 `src/core/card-locks.ts` is a pure lock. A job claims what it uses, all at once or nothing:
@@ -29,12 +29,7 @@ Files: `src/core/card-locks.ts`, `test/card-locks.test.ts` (19 tests).
 | `src/main/index.ts` (`setSystemCheckAllowed`) | Computer's own card checks (diskutil, chkdsk) | Read: any card | None |
 
 ## Not done
-- Part 3: the window's per-card line and card hold. Tool progress is per card; the sidebar doesn't show it yet.
-- Real fill tool run twice at once is not driven end to end: the test uses the same claim and gate on real files.
-- `test/handheld-tester.test.ts` fails here (16 tests): this machine's `rm` is a guard. Same on the base branch.
-
-## Decisions
-- Shared things are always exclusive, even readers. A claim with no card and no shared thing is refused.
-
-## If this breaks, look at
-`clashes()` in `src/core/card-locks.ts`. The table test in `test/card-locks.test.ts` covers each pair of modes on one card and on two cards. Removing the write check there makes six tests fail.
+- Card hold: going back to a card does not restore its open tool page or result. The sidebar keeps the running job.
+- Two cards on one USB connection: not shown. Drive data has no hub or connection path, so this can't be told honestly.
+- Speed test and fill on the made test cards end to end in the app: the app needs a backup folder before a card can be used, so the screenshots show idle cards only.
+- `test/handheld-tester.test.ts` fails here: this machine's `rm` is a guard (same on base).

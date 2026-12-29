@@ -1,4 +1,5 @@
 import { afterPoll } from './tools/card-hold'
+import { cardJobLine, type JobStatusView } from './card-job-line'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CardLayout, CardReport, Drive } from '../../core/types'
 import { Report } from './Report'
@@ -25,6 +26,10 @@ const POLL_MS = 4000
 
 export function App() {
   const [cards, setCards] = useState<Drive[] | null>(null)
+  const [jobs, setJobs] = useState<JobStatusView | null>(null)
+  /** Said once when a card's job starts, ends or needs a look. Not every percent: screen readers would never stop. */
+  const [announce, setAnnounce] = useState('')
+  const lastStates = useRef(new Map<string, string>())
   const [listFailed, setListFailed] = useState(false)
   const [report, setReport] = useState<CardReport | null>(null)
   const [scanning, setScanning] = useState(false)
@@ -72,6 +77,7 @@ export function App() {
       stopped = true
     }
   }, [cardIds, kindVersion])
+  const jobLine = (id: string) => cardJobLine(jobs, id, Date.now())
   const kindedCards: KindedCard[] = (kinds ?? []).map((k) => ({ id: k.id, name: labels.get(k.id) ?? k.name, kind: k.kind }))
   const pairings = pairCards(kindedCards)
   // The ejected card doesn't open again by itself until it has been taken out (gone from the list) once.
@@ -169,6 +175,58 @@ export function App() {
     setReport((current) => (current?.driveId === id ? null : current))
   }, [])
 
+  // A tool's refusal offers to open the card in the way. The page opens it the same way the sidebar does.
+  useEffect(() => {
+    const onOpen = (event: Event) => {
+      const id = (event as CustomEvent<unknown>).detail
+      if (typeof id !== 'string') return
+      setMoving(null)
+      void window.studio.markCardSeen(id)
+      void open(() => window.studio.scanCard(id))
+    }
+    window.addEventListener('studio:open-card', onOpen)
+    return () => window.removeEventListener('studio:open-card', onOpen)
+  }, [open])
+
+  // What each card is doing, once a second. The card list is polled on its own.
+  useEffect(() => {
+    let stopped = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const tick = async () => {
+      try {
+        const view = await window.studio.jobStatus()
+        if (!stopped) setJobs(view)
+      } catch {
+        // The next tick tries again.
+      }
+      if (!stopped) timer = setTimeout(tick, 1000)
+    }
+    void tick()
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
+  }, [])
+
+  // Announces a card's change once: started, done, needs a look. Never the percent.
+  useEffect(() => {
+    const next = new Map<string, string>()
+    const said: string[] = []
+    for (const card of cards ?? []) {
+      const line = cardJobLine(jobs, card.id, Date.now())
+      const state = line ? line.state : 'idle'
+      next.set(card.id, state)
+      const before = lastStates.current.get(card.id)
+      if (before === undefined || before === state) continue
+      const name = labels.get(card.id) ?? card.name
+      if (state === 'running') said.push(`${name}: started.`)
+      else if (state === 'done') said.push(`${name}: done.`)
+      else if (state === 'needs-look') said.push(`${name}: needs a look.`)
+    }
+    lastStates.current = next
+    if (said.length > 0) setAnnounce(said.join(' '))
+  }, [jobs, cards, labels])
+
   useEffect(() => {
     let stopped = false
     let timer: ReturnType<typeof setTimeout>
@@ -253,6 +311,7 @@ export function App() {
 
         <nav className="cards" aria-label="Cards">
           <h2>Cards</h2>
+          <p className="sr-only" aria-live="polite">{announce}</p>
           <ul>
             {cards?.map((card) => (
               <li key={card.id}>
@@ -261,11 +320,13 @@ export function App() {
                   aria-current={report?.driveId === card.id}
                   onClick={() => {
                     setMoving(null)
+                    void window.studio.markCardSeen(card.id)
                     void open(() => window.studio.scanCard(card.id))
                   }}
                 >
                   {labels.get(card.id) ?? card.name}
                 </button>
+                {jobLine(card.id) && <span className="muted block card-job">{jobLine(card.id)?.text}</span>}
                 {kindedCards.some((k) => k.id === card.id) && (
                   <span className="muted block card-kind">
                     {[KIND_WORDS[kindedCards.find((k) => k.id === card.id)!.kind], pairingLine(pairings.get(card.id))]

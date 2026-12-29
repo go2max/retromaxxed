@@ -28,6 +28,31 @@ export function toolsRunning(): boolean {
   return running.size > 0
 }
 
+/** What a card is doing, for the sidebar: one line per card. Only changes are kept as outcomes; reading is not a job. */
+export interface JobLine {
+  driveId: string
+  toolId: string
+  done: number
+  total: number
+  startedAt: number
+  changed: boolean
+}
+const jobInfo = new Map<string, JobLine>()
+/** The last changed run per card: done, or needs a look. Cleared when the person opens the card. */
+const outcomes = new Map<string, 'done' | 'needs-look'>()
+
+export function jobStatus(): { running: JobLine[]; outcomes: Array<{ driveId: string; outcome: 'done' | 'needs-look' }> } {
+  return {
+    running: [...jobInfo.values()].map((j) => ({ ...j })),
+    outcomes: [...outcomes].map(([driveId, outcome]) => ({ driveId, outcome }))
+  }
+}
+
+/** The person opened the card: its "Done" or "Needs a look" is no longer news. */
+export function markCardSeen(driveId: string): void {
+  outcomes.delete(driveId)
+}
+
 /** The cards a tool is running on now (for quitting, and the window's per-card line). */
 export function toolRunsOn(): Array<{ toolId: string; driveId: string }> {
   return [...running.keys()].map((key) => {
@@ -62,6 +87,8 @@ export function registerTools(host: ToolHost): void {
     const controller = new AbortController()
     running.get(key)?.abort()
     running.set(key, controller)
+    const line: JobLine = { driveId: drive.id, toolId: tool.id, done: 0, total: 0, startedAt: Date.now(), changed: false }
+    jobInfo.set(key, line)
     const stop = () => controller.abort()
     event.sender.once('destroyed', stop)
     let lastSent = 0
@@ -73,6 +100,8 @@ export function registerTools(host: ToolHost): void {
       vault,
       signal: controller.signal,
       progress(done, total, files) {
+        line.done = done
+        line.total = total
         const now = Date.now()
         if (done < total && now - lastSent < 100) return
         lastSent = now
@@ -80,6 +109,7 @@ export function registerTools(host: ToolHost): void {
       },
       // The one way a tool changes the card: the card's check is asked first, then the claims are taken (see tool-change.ts).
       async change(task) {
+        line.changed = true
         // Checked before the claim, so a check that reads the card holds nothing.
         const others = cardsHolding(picked.all(), drive, await host.listCards())
         return runCardChange(task, {
@@ -113,18 +143,30 @@ export function registerTools(host: ToolHost): void {
         return chosen.filePaths
       }
     }
+    let finished: 'done' | 'needs-look' | null = null
     try {
-      return { ok: true, value: await run(context, args) }
+      const value = await run(context, args)
+      // A tool may finish without throwing and still say it failed or stopped: that is not "Done".
+      const said = value && typeof value === 'object' && 'status' in value ? (value as { status?: unknown }).status : undefined
+      finished = said === 'failed' || said === 'stopped' ? 'needs-look' : 'done'
+      return { ok: true, value }
     } catch (error) {
       if (controller.signal.aborted) return { ok: false, reason: 'cancelled' }
+      finished = 'needs-look'
       if (error instanceof CardBlockedError) return { ok: false, reason: 'failed', message: error.sentence }
-      if (error instanceof CardBusyError) return { ok: false, reason: 'busy', message: error.sentence }
+      if (error instanceof CardBusyError) return { ok: false, reason: 'busy', message: error.sentence, cardId: error.cardId }
       if (error instanceof ToolBusyError || (error instanceof Error && error.name === 'FlashBusyError')) return { ok: false, reason: 'busy' }
       return { ok: false, reason: 'failed' }
     } finally {
       event.sender.removeListener('destroyed', stop)
       if (running.get(key) === controller) running.delete(key)
+      if (jobInfo.get(key) === line) jobInfo.delete(key)
+      if (line.changed && finished) outcomes.set(drive.id, finished)
     }
+  })
+  ipcMain.handle('jobs:status', () => jobStatus())
+  ipcMain.handle('jobs:seen', (_event, driveId: unknown) => {
+    if (typeof driveId === 'string') markCardSeen(driveId)
   })
   ipcMain.handle('tools:cancel', (_event, driveId: unknown, toolId: unknown) => {
     if (typeof toolId === 'string' && typeof driveId === 'string') running.get(runKey(toolId, driveId))?.abort()
