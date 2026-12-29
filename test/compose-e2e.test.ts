@@ -162,8 +162,8 @@ describe.skipIf(MISSING.length > 0)('a made-up old card becomes a bigger new car
       minCardBytes: 0,
       verify: true
     })
-    closeSync(openSync(newCard, 'w'))
-    truncateSync(newCard, NEW_BYTES)
+    // The new card starts as junk everywhere, not zeros: the first 300 MB and the games area included.
+    writeJunk(newCard, NEW_BYTES)
     const folder = await createJobFolder(dir)
     if (typeof process.getuid === 'function' && process.getuid() === 0) chownSync(folder, 65534, 65534)
     const job = await writeComposedJob(folder, fields, 'linux')
@@ -180,6 +180,13 @@ describe.skipIf(MISSING.length > 0)('a made-up old card becomes a bigger new car
     expect(code).toBe(0)
     expect(result).toMatchObject({ status: 'done', checked: true })
     expect(result.leftAloneBytes as number).toBeGreaterThan(0)
+    // Junk is still there where the writer was told to leave it: the first junk byte in the free games space.
+    const freeAt = (GAMES_START + 2048 * 1) * 512 + 300 * MB
+    const probe = Buffer.alloc(1)
+    const pfd = openSync(newCard, 'r')
+    readSync(pfd, probe, 0, 1, freeAt)
+    closeSync(pfd)
+    expect(probe[0]).toBe(((freeAt) * 131 + (freeAt >>> 9) + 7) & 0xff)
 
     // 3. The new card's table: the same disk and the same starts, games at type 7 to the end.
     const newRead = async (o: number, l: number) => {
@@ -241,6 +248,18 @@ describe.skipIf(MISSING.length > 0)('a made-up old card becomes a bigger new car
     expect(statSync(newCard).size).toBe(NEW_BYTES)
   }, 300_000)
 })
+
+/** Fills a file with a non-zero pattern that differs in every block. */
+function writeJunk(file: string, size: number): void {
+  const fd = openSync(file, 'w')
+  const block = Buffer.alloc(4 * MB)
+  for (let off = 0; off < size; off += block.length) {
+    const n = Math.min(block.length, size - off)
+    for (let i = 0; i < n; i++) block[i] = ((off + i) * 131 + ((off + i) >>> 9) + 7) & 0xff
+    writeSync(fd, block, 0, n, off)
+  }
+  closeSync(fd)
+}
 
 /** Copies a window of a file into a new sparse file, skipping all-zero blocks so the result stays sparse. */
 function extract(src: string, offset: number, length: number, dst: string): string {

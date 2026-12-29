@@ -14,6 +14,7 @@ import { JOB_FILE, jobPaths, readJobFileWith, isRecord, isSafePath, safeInt, hex
 import { isInside, isValidDriveId } from './guard'
 import { partitionsMatch } from './check'
 import { copyCard, COPY_KIND, COPY_VERSION, type CopyOutcome, type ReadOnlyCard } from './copy-card'
+import { unmountForCopy } from './unmount'
 import { DEFAULTS, makeWatch, type HelperDeps } from './helper-run'
 import { createHash } from 'node:crypto'
 
@@ -26,12 +27,14 @@ export interface CopyJob {
   partitions: Partition[]
   destFolder: string
   baseName: string
+  /** true only when the person chose to copy past bad spots (they are filled with zeros and listed in the record). */
+  gapsAllowed: boolean
   token: string
   digest: string
 }
 
 type CopyFields = Omit<CopyJob, 'version' | 'kind' | 'digest'>
-const FIELD_KEYS = ['targetId', 'targetName', 'expectedSize', 'partitions', 'destFolder', 'baseName', 'token'] as const
+const FIELD_KEYS = ['targetId', 'targetName', 'expectedSize', 'partitions', 'destFolder', 'baseName', 'gapsAllowed', 'token'] as const
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/
 
 export function copyDigest(fields: CopyFields): string {
@@ -51,25 +54,28 @@ export function validateCopyJob(raw: unknown, platform: NodeJS.Platform): { ok: 
   if (!validPartitions(raw.partitions)) return { ok: false, reason: 'bad partitions' }
   if (typeof raw.destFolder !== 'string' || !isSafePath(raw.destFolder, process.platform)) return { ok: false, reason: 'bad folder' }
   if (typeof raw.baseName !== 'string' || !NAME.test(raw.baseName)) return { ok: false, reason: 'bad file name' }
+  if (typeof raw.gapsAllowed !== 'boolean') return { ok: false, reason: 'bad gaps choice' }
   if (!hex64(raw.token)) return { ok: false, reason: 'bad token' }
   if (typeof raw.digest !== 'string' || !hex64(raw.digest)) return { ok: false, reason: 'bad digest' }
   if (copyDigest(raw as unknown as CopyFields) !== raw.digest) return { ok: false, reason: 'job changed after it was written' }
   return { ok: true, job: raw as unknown as CopyJob }
 }
 
-export async function writeCopyJob(folder: string, fields: CopyFields): Promise<string> {
+export async function writeCopyJob(folder: string, fields: CopyFields, platform: NodeJS.Platform = process.platform): Promise<string> {
   const job = { version: COPY_VERSION, kind: COPY_KIND, ...fields, digest: copyDigest(fields) }
-  const verdict = validateCopyJob(job, process.platform)
+  const verdict = validateCopyJob(job, platform)
   if (!verdict.ok) throw new Error(`refusing to write an invalid copy job: ${verdict.reason}`)
   const path = join(folder, JOB_FILE)
   await writeFile(path, JSON.stringify(job), { flag: 'wx', mode: 0o600 })
   return path
 }
 
+/** remountFailed lists partitions the copy could not mount again: the person is told which, and why. */
+type Remount = { remountFailed: Array<{ mountPath: string; reason: string }> }
 type Result =
-  | { token: string; status: 'done'; path: string; recordPath: string; bytes: number; sha256: string }
-  | { token: string; status: 'refused'; reason: string }
-  | { token: string; status: 'incomplete'; reason: string; position: number | null; message: string }
+  | ({ token: string; status: 'done'; path: string; recordPath: string; bytes: number; sha256: string; gaps: Array<{ offset: number; length: number }> } & Remount)
+  | ({ token: string; status: 'refused'; reason: string; message?: string } & Remount)
+  | ({ token: string; status: 'incomplete'; reason: string; position: number | null; message: string } & Remount)
 
 export async function runCopyHelper(argv: string[], overrides: Partial<HelperDeps> = {}): Promise<number> {
   const deps: HelperDeps = { ...DEFAULTS, ...overrides }
@@ -88,10 +94,12 @@ export async function runCopyHelper(argv: string[], overrides: Partial<HelperDep
   }
   const job = verdict.job
   const paths = jobPaths(dirname(argv[0]!))
-  const finish = async (result: Result): Promise<number> => {
-    await writeFile(paths.result, JSON.stringify(result), { mode: 0o644 })
-    if (result.status === 'done') return 0
-    return result.status === 'refused' ? 3 : 4
+  type Body = Result extends infer R ? (R extends unknown ? Omit<R, 'remountFailed'> : never) : never
+  const finish = async (result: Body, remount: Remount = { remountFailed: [] }): Promise<number> => {
+    const full = { ...result, ...remount } as Result
+    await writeFile(paths.result, JSON.stringify(full), { mode: 0o644 })
+    if (full.status === 'done') return 0
+    return full.status === 'refused' ? 3 : 4
   }
 
   const controller = new AbortController()
@@ -115,29 +123,41 @@ export async function runCopyHelper(argv: string[], overrides: Partial<HelperDep
     const folderStat = await stat(job.destFolder).catch(() => null)
     const owner = process.getuid?.() === 0 && folderStat ? { uid: folderStat.uid, gid: folderStat.gid } : null
 
-    const outcome: CopyOutcome = await copyCard({
-      openCard: async (): Promise<ReadOnlyCard> => {
-        // Only the read purpose is ever asked for; the handle is wrapped so that only read and close exist.
-        const h = await deps.openDevice(job.targetId, 'read')
-        return { read: (b, o, l, p) => h.read(b, o, l, p), close: () => h.close() }
-      },
-      cardBytes: job.expectedSize,
-      partitions: job.partitions,
-      destFolder: job.destFolder,
-      baseName: job.baseName,
-      owner,
-      signal: controller.signal,
-      onProgress: (done, total, stage) => {
-        void appendFile(paths.progress, JSON.stringify({ token: job.token, stage, done, total }) + '\n', { mode: 0o644 }).catch(() => undefined)
-      }
-    })
+    // Unmount first, the way the write path does (no data changes). Stop if that is not possible: say what uses it.
+    const unmount = await unmountForCopy(deps.platform, drive, deps.runner)
+    if (!unmount.ok) return finish({ token: job.token, status: 'refused', reason: 'in-use', message: unmount.reason })
+
+    let outcome: CopyOutcome
+    let remount: Remount = { remountFailed: [] }
+    try {
+      outcome = await copyCard({
+        openCard: async (): Promise<ReadOnlyCard> => {
+          // Only the read purpose is ever asked for; the handle is wrapped so that only read and close exist.
+          const h = await deps.openDevice(job.targetId, 'read')
+          return { read: (b, o, l, p) => h.read(b, o, l, p), close: () => h.close() }
+        },
+        cardBytes: job.expectedSize,
+        partitions: job.partitions,
+        destFolder: job.destFolder,
+        baseName: job.baseName,
+        owner,
+        signal: controller.signal,
+        gapsAllowed: job.gapsAllowed,
+        onProgress: (done, total, stage) => {
+          void appendFile(paths.progress, JSON.stringify({ token: job.token, stage, done, total }) + '\n', { mode: 0o644 }).catch(() => undefined)
+        }
+      })
+    } finally {
+      // Mount again after a stop or an error too. Whatever fails here is reported in the result.
+      remount = { remountFailed: (await unmount.unmounted.remount()).failed }
+    }
     if (outcome.status === 'done') {
-      return finish({ token: job.token, status: 'done', path: outcome.path, recordPath: outcome.recordPath, bytes: outcome.bytes, sha256: outcome.sha256 })
+      return finish({ token: job.token, status: 'done', path: outcome.path, recordPath: outcome.recordPath, bytes: outcome.bytes, sha256: outcome.sha256, gaps: outcome.gaps }, remount)
     }
     if (outcome.reason === 'exists' || outcome.reason === 'too-little-room' || outcome.reason === 'bad-folder' || outcome.reason === 'bad-name' || outcome.reason === 'on-card') {
-      return finish({ token: job.token, status: 'refused', reason: outcome.reason })
+      return finish({ token: job.token, status: 'refused', reason: outcome.reason }, remount)
     }
-    return finish({ token: job.token, status: 'incomplete', reason: outcome.reason, position: outcome.position, message: outcome.message })
+    return finish({ token: job.token, status: 'incomplete', reason: outcome.reason, position: outcome.position, message: outcome.message }, remount)
   } finally {
     clearInterval(timer)
   }

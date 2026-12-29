@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, openSync, closeSync, writeSync, truncateSync, rmSync, statSync } from 'node:fs'
+import { mkdtempSync, openSync, closeSync, writeSync, readSync, truncateSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -204,4 +204,44 @@ describe('boot checksum', () => {
     // The second copy in the backup region is the same bytes.
     expect(v.pieces[1]?.bytes).toEqual(boot)
   })
+})
+
+/** Junk: a non-zero pattern that is different in every block, so no zero run can hide a missing write. */
+function junkFile(name: string, size: number): string {
+  const file = join(dir, name)
+  const fd = openSync(file, 'w')
+  const block = Buffer.alloc(4 * 1024 * 1024)
+  for (let off = 0; off < size; off += block.length) {
+    const n = Math.min(block.length, size - off)
+    for (let i = 0; i < n; i++) block[i] = ((off + i) * 131 + ((off + i) >>> 9) + 7) & 0xff
+    writeSync(fd, block, 0, n, off)
+  }
+  closeSync(fd)
+  return file
+}
+
+describe('made over junk, not zeros', () => {
+  it.each([1, 3])('%d GB of junk: the volume is written over it, fsck.exfat -n clean, free space left as junk', async (gb) => {
+    const size = gb * GB
+    const v = makeExfatVolume({ sizeBytes: size, startSector: 0, serial: 0x0bad1dea })
+    const file = junkFile(`junk-${gb}.img`, size)
+    const fd = openSync(file, 'r+')
+    for (const p of v.pieces) writeSync(fd, p.bytes, 0, p.bytes.length, p.offset)
+    closeSync(fd)
+    // A byte deep in the free heap is still junk: the writer leaves unused clusters alone.
+    const probe = v.geometry.heapOffsetSectors * 512 + (v.geometry.clusterCount - 2) * v.geometry.clusterBytes + 17
+    const expectedProbe = ((probe) * 131 + (probe >>> 9) + 7) & 0xff
+    const rfd = openSync(file, 'r')
+    const one = Buffer.alloc(1)
+    readSync(rfd, one, 0, 1, probe)
+    closeSync(rfd)
+    expect(one[0]).toBe(expectedProbe)
+    if (haveFsck) expect(spawnSync('fsck.exfat', ['-n', file], { encoding: 'utf8' }).status).toBe(0)
+    const opened = await openReadOnly(file, 0, size)
+    try {
+      expect((await checkExfat(opened.source)).verdict).toBe('fine')
+    } finally {
+      await opened.close()
+    }
+  }, 300_000)
 })

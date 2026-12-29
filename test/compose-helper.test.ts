@@ -45,6 +45,7 @@ const drive = (over: Partial<Drive> = {}): Drive => ({ id: '/dev/sdb', name: 'Re
 
 async function jobFor(over: Record<string, unknown> = {}) {
   writeFileSync(OLD, oldCard())
+  writeFileSync(join(WORK, 'old.json'), JSON.stringify({ format: 'rk3326-card-copy', version: 1, gaps: [] }))
   const fields = await prepareComposedFields({
     copyPath: OLD,
     copySize: OLD_BYTES,
