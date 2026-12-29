@@ -93,7 +93,7 @@ export type NewCardsEvent =
   | { type: 'start' }
   | { type: 'progress'; progress: CopyProgress }
   | { type: 'finished'; checked: boolean }
-  | { type: 'failed'; reason: 'read-error' | 'write-error' | 'check-mismatch' | 'no-room' | 'other' }
+  | { type: 'failed'; reason: 'read-error' | 'write-error' | 'check-mismatch' | 'no-room' | 'not-available' | 'other' }
   | { type: 'stop' }
   | { type: 'card-removed' }
   | { type: 'password-declined' }
@@ -211,7 +211,7 @@ export function nextState(state: NewCardsState, event: NewCardsEvent, ctx: NewCa
     const judged = judgeCard(s.step, event.card, ctx)
     if (!judged.ok) return { ...s, phase: 'card-refused', card: null, eraseTyped: false, reason: judged.why }
     const sameCardAgain = event.card.isAcceptedCard === true && s.card !== null && s.eraseTyped
-    if (sameCardAgain && (s.phase === 'stopped' || s.phase === 'declined' || s.phase === 'failed')) {
+    if (sameCardAgain && (s.phase === 'stopped' || s.phase === 'declined' || s.phase === 'failed' || s.phase === 'needs-erase' || s.phase === 'eject-failed')) {
       return { ...s, card: event.card, reason: judged.why }
     }
     if (s.step === 'old-card') {
@@ -221,7 +221,7 @@ export function nextState(state: NewCardsState, event: NewCardsEvent, ctx: NewCa
   }
 
   if (event.type === 'use-copy') {
-    if (s.step !== 'old-card') return s
+    if (s.step !== 'old-card' || (s.phase !== 'waiting-for-card' && s.phase !== 'card-refused')) return s
     if (!event.recordOk) return { ...s, reason: "This copy doesn't have a record that matches it. Choose another copy, or copy the old card again." }
     return { ...s, phase: 'done', oldCopyReady: true, card: null, reason: 'Your copy of the old card is ready. Its record was checked.' }
   }
@@ -280,6 +280,7 @@ export function nextState(state: NewCardsState, event: NewCardsEvent, ctx: NewCa
       'read-error': "I couldn't read the card all the way through. Nothing is used from it. Start again.",
       'write-error': 'The card could not be written. Start again with the same card.',
       'check-mismatch': 'The card did not match when it was read back. Start again.',
+      'not-available': 'Writing is switched off in this version of the app, so nothing was written. Nothing on the card was changed.',
       other: 'Something went wrong. The card is not used. Start again.'
     }[event.reason]
     return { ...s, phase: 'failed', progress: null, reason: why }

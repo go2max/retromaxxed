@@ -1,0 +1,329 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, describe, expect, it, vi } from 'vitest'
+
+vi.mock('electron', () => ({ ipcMain: { handle: () => undefined } }))
+
+import type { Drive, Partition } from '../src/core/types'
+import { initialState, type NewCardsState } from '../src/core/new-cards'
+import {
+  createNewCards,
+  parseWindowEvent,
+  readSaved,
+  writeSaved,
+  type NewCardsHost,
+  type NewCardsWork,
+  type SavedNewCards,
+  type WorkOutcome
+} from '../src/main/new-cards'
+
+const GB = 1024 * 1024 * 1024
+const root = mkdtempSync(join(tmpdir(), 'newcards-main-'))
+afterAll(() => rmSync(root, { recursive: true, force: true }))
+
+const twoParts: Partition[] = [
+  { label: 'boot', filesystem: 'vfat', size: 64 * 1024 * 1024, mountPath: null },
+  { label: 'roms', filesystem: 'exfat', size: 8 * GB, mountPath: null }
+]
+
+const drive = (id: string, size: number, partitions: Partition[] = twoParts): Drive => ({
+  id,
+  name: 'Card',
+  size,
+  bus: 'usb',
+  removable: true,
+  system: false,
+  partitions
+})
+
+/** A fake card world: a card has a size and a head (its first MB). The work engines just report what the test sets. */
+function world(opts: { heads: Record<string, string>; copyIsGood?: boolean } = { heads: {} }) {
+  const cards = new Map<string, Drive>()
+  const heads = { ...opts.heads }
+  const calls = { copy: 0, system: 0, games: 0, eject: 0, blocked: 0 }
+  const work: NewCardsWork & {
+    nextCopy: WorkOutcome
+    nextSystem: WorkOutcome
+    nextEject: boolean
+    gate: boolean
+    copyWait: Promise<void> | null
+  } = {
+    nextCopy: { status: 'done', checked: true, head: 'OLD', file: join(root, 'old-card.img') },
+    nextSystem: { status: 'done', checked: true, head: 'SYS' },
+    nextEject: true,
+    gate: false,
+    copyWait: null,
+    async headOf(d) {
+      return heads[d.id] ?? null
+    },
+    async copyIsGood() {
+      return opts.copyIsGood ?? true
+    },
+    async copyOld(_d, _folder, progress, signal) {
+      calls.copy++
+      progress({ stage: 'reading', done: 1, total: 2 })
+      if (this.copyWait) {
+        await new Promise<void>((resolve) => {
+          signal.addEventListener('abort', () => resolve(), { once: true })
+          void this.copyWait!.then(resolve)
+        })
+        if (signal.aborted) return { status: 'stopped' }
+      }
+      return this.nextCopy
+    },
+    async writeSystem(d) {
+      calls.system++
+      // After a real write the card's first MB is the system image's: the fake does the same.
+      if (this.nextSystem.status === 'done' && this.nextSystem.head) heads[d.id] = this.nextSystem.head
+      return this.nextSystem
+    },
+    async writeGames() {
+      calls.games++
+      return { status: 'not-available' }
+    },
+    async eject() {
+      calls.eject++
+      return this.nextEject
+    }
+  }
+  const host: NewCardsHost = {
+    findCard: async (id) => cards.get(id) ?? null,
+    writeBlocked: async () => {
+      calls.blocked++
+      return work.gate
+    },
+    claimBusy: () => true,
+    releaseBusy: () => undefined,
+    dataFolder: () => root,
+    copiesFolder: () => root,
+    freeBytes: async () => 10 * 1024 * GB,
+    context: () => ({ minSystemBytes: 4 * GB, minGamesBytes: 4 * GB }),
+    work
+  }
+  return { cards, heads, calls, work, host }
+}
+
+describe('new cards: what the window may send', () => {
+  it('accepts only the known choices, with the right fields', () => {
+    expect(parseWindowEvent({ type: 'check-card', driveId: 'sdb' })).toEqual({ type: 'check-card', driveId: 'sdb' })
+    expect(parseWindowEvent({ type: 'type-erase', text: 'ERASE' })).toEqual({ type: 'type-erase', text: 'ERASE' })
+    expect(parseWindowEvent({ type: 'start' })).toEqual({ type: 'start' })
+  })
+
+  it('refuses unknown choices, empty or long ids, and long text', () => {
+    expect(parseWindowEvent({ type: 'format-everything' })).toBeNull()
+    expect(parseWindowEvent({ type: 'check-card', driveId: '' })).toBeNull()
+    expect(parseWindowEvent({ type: 'check-card', driveId: 'x'.repeat(201) })).toBeNull()
+    expect(parseWindowEvent({ type: 'check-card' })).toBeNull()
+    expect(parseWindowEvent({ type: 'type-erase', text: 'E'.repeat(21) })).toBeNull()
+    expect(parseWindowEvent(null)).toBeNull()
+    expect(parseWindowEvent('start')).toBeNull()
+  })
+
+  it('ignores any path a window adds: only the id is read', () => {
+    expect(parseWindowEvent({ type: 'check-card', driveId: 'sdb', path: '/etc/passwd' })).toEqual({ type: 'check-card', driveId: 'sdb' })
+  })
+})
+
+describe('new cards: the saved steps', () => {
+  it('a missing file is an empty start, not damage', async () => {
+    const r = await readSaved(join(root, 'none', 'new-cards.json'))
+    expect(r.damaged).toBe(false)
+    expect(r.saved.state).toEqual(initialState())
+  })
+
+  it('a file that is not ours is reported as damaged, never as empty', async () => {
+    const path = join(root, 'bad.json')
+    writeFileSync(path, '{ not json')
+    expect((await readSaved(path)).damaged).toBe(true)
+    writeFileSync(path, JSON.stringify({ hello: 1 }))
+    expect((await readSaved(path)).damaged).toBe(true)
+  })
+
+  it('saves the step and the copy, but never the card or the typed ERASE', async () => {
+    const path = join(root, 'saved', 'new-cards.json')
+    const state: NewCardsState = { ...initialState(), step: 'system-card', phase: 'needs-erase', eraseTyped: true, card: { sizeBytes: GB, layout: 'empty', isOldCard: false, isSystemCardOfThisRun: false, readable: true } }
+    const saved: SavedNewCards = { state, copy: { file: '/x/copy.img', cardBytes: GB, head: 'H' }, systemHead: null }
+    await writeSaved(path, saved)
+    const text = readFileSync(path, 'utf8')
+    expect(text).not.toMatch(/"eraseTyped": true/)
+    expect(text).not.toMatch(/"sizeBytes"/)
+    const back = await readSaved(path)
+    expect(back.saved.state.phase).toBe('needs-erase')
+    expect(back.saved.state.eraseTyped).toBe(false)
+    expect(back.saved.state.card).toBeNull()
+    expect(back.saved.copy?.head).toBe('H')
+  })
+})
+
+describe('new cards: the whole flow with fakes', () => {
+  it('old card to two ready cards, with the old card refused as a new one and ERASE asked', async () => {
+    const w = world({ heads: { old: 'OLD', newA: 'NEWA', newB: 'NEWB' } })
+    w.cards.set('old', drive('old', 32 * GB))
+    w.cards.set('newA', drive('newA', 16 * GB))
+    w.cards.set('newB', drive('newB', 16 * GB))
+    const c = createNewCards(w.host, { state: initialState(), copy: null, systemHead: null }, false)
+
+    await c.event({ type: 'check-card', driveId: 'old' })
+    const copied = await c.event({ type: 'start' })
+    expect(w.calls.copy).toBe(1)
+    expect(copied.page.step).toBe('old-card')
+    expect(copied.page.button?.id).toBe('next')
+
+    // The copy is done; the step moves on.
+    await c.event({ type: 'next' })
+    expect(c.view().page.step).toBe('system-card')
+
+    // The old card is not accepted as the new system card.
+    const refused = await c.event({ type: 'check-card', driveId: 'old' })
+    expect(refused.page.lines.join(' ')).toMatch(/your old card/)
+
+    // A new card: needs ERASE; start alone writes nothing.
+    await c.event({ type: 'check-card', driveId: 'newA' })
+    await c.event({ type: 'start' })
+    expect(w.calls.system).toBe(0)
+    await c.event({ type: 'type-erase', text: 'ERASE' })
+    await c.event({ type: 'start' })
+    expect(w.calls.system).toBe(1)
+    expect(w.calls.eject).toBe(1)
+    expect(c.view().page.step).toBe('system-card')
+    expect(c.view().page.slots[0]).toMatch(/ready/)
+
+    // The games card: the system card is refused, a different new card is accepted.
+    await c.event({ type: 'next' })
+    let v = await c.event({ type: 'check-card', driveId: 'newA' })
+    expect(v.page.lines.join(' ')).toMatch(/system card we just made/)
+    v = await c.event({ type: 'check-card', driveId: 'newB' })
+    expect(v.page.lines.join(' ')).toMatch(/second new card/)
+  })
+
+  it('the write gate: a card the file-list check blocks is not written, and the page says so', async () => {
+    const w = world({ heads: { old: 'OLD', newA: 'NEWA' } })
+    w.work.gate = true
+    w.cards.set('old', drive('old', 32 * GB))
+    w.cards.set('newA', drive('newA', 16 * GB))
+    const c = createNewCards(w.host, { state: { ...initialState(), step: 'system-card', phase: 'waiting-for-card' }, copy: { file: join(root, 'c.img'), cardBytes: 32 * GB, head: 'OLD' }, systemHead: null }, false)
+    await c.event({ type: 'check-card', driveId: 'newA' })
+    await c.event({ type: 'type-erase', text: 'ERASE' })
+    const v = await c.event({ type: 'start' })
+    expect(w.calls.system).toBe(0)
+    expect(v.notice).toMatch(/file-list check/)
+  })
+
+  it('stop during the copy ends it as stopped, and nothing else is done', async () => {
+    const w = world({ heads: { old: 'OLD' } })
+    let release!: () => void
+    w.work.copyWait = new Promise<void>((r) => (release = r))
+    w.cards.set('old', drive('old', 32 * GB))
+    const c = createNewCards(w.host, { state: initialState(), copy: null, systemHead: null }, false)
+    await c.event({ type: 'check-card', driveId: 'old' })
+    const running = c.event({ type: 'start' })
+    await new Promise((r) => setTimeout(r, 5))
+    await c.event({ type: 'stop' })
+    await running
+    release()
+    await c.idle()
+    expect(c.view().page.step).toBe('old-card')
+    expect(c.view().page.lines.join(' ')).toMatch(/Start again|closed|Stopped|copy/i)
+    expect(w.calls.eject).toBe(0)
+  })
+
+  it('a card pulled during the copy is not used again until it is put back and ready', async () => {
+    const w = world({ heads: { old: 'OLD' } })
+    w.work.nextCopy = { status: 'pulled' }
+    w.cards.set('old', drive('old', 32 * GB))
+    const c = createNewCards(w.host, { state: initialState(), copy: null, systemHead: null }, false)
+    await c.event({ type: 'check-card', driveId: 'old' })
+    await c.event({ type: 'start' })
+    expect(c.view().page.lines.join(' ')).toMatch(/taken out/)
+  })
+
+  it('a card that disappears before the start is treated as taken out', async () => {
+    const w = world({ heads: { old: 'OLD' } })
+    w.cards.set('old', drive('old', 32 * GB))
+    const c = createNewCards(w.host, { state: initialState(), copy: null, systemHead: null }, false)
+    await c.event({ type: 'check-card', driveId: 'old' })
+    w.cards.delete('old')
+    await c.event({ type: 'start' })
+    expect(w.calls.copy).toBe(0)
+    expect(c.view().page.step).toBe('old-card')
+    expect(c.view().page.button?.id).not.toBe('stop')
+  })
+
+  it('eject that fails shows "try eject again", and the retry ejects', async () => {
+    const w = world({ heads: { old: 'OLD', newA: 'NEWA' } })
+    w.cards.set('newA', drive('newA', 16 * GB))
+    w.work.nextEject = false
+    const c = createNewCards(w.host, { state: { ...initialState(), step: 'system-card', phase: 'waiting-for-card' }, copy: { file: join(root, 'c.img'), cardBytes: 32 * GB, head: 'OLD' }, systemHead: null }, false)
+    await c.event({ type: 'check-card', driveId: 'newA' })
+    await c.event({ type: 'type-erase', text: 'ERASE' })
+    await c.event({ type: 'start' })
+    expect(c.view().page.button?.id).toBe('eject-again')
+    w.work.nextEject = true
+    await c.event({ type: 'eject-again' })
+    expect(w.calls.eject).toBe(2)
+    expect(c.view().page.lines.join(' ')).toMatch(/ready and ejected/)
+  })
+
+  it('a copy that is missing or changed is not used: the step stays, and the page says why', async () => {
+    const w = world({ heads: { old: 'OLD' }, copyIsGood: false })
+    const c = createNewCards(w.host, { state: { ...initialState(), step: 'old-card', phase: 'waiting-for-card' }, copy: { file: join(root, 'gone.img'), cardBytes: 32 * GB, head: 'OLD' }, systemHead: null }, false)
+    const v = await c.event({ type: 'use-copy' })
+    expect(v.page.step).toBe('old-card')
+    expect(v.notice).toMatch(/missing or changed/)
+  })
+
+  it('a damaged saved file shows damaged, and steps start again', async () => {
+    const w = world()
+    const c = createNewCards(w.host, { state: initialState(), copy: null, systemHead: null }, true)
+    expect(c.view().damaged).toBe(true)
+    expect(c.view().page.step).toBe('old-card')
+  })
+
+  it('the app closed while writing: the step opens as stopped, card not remembered', async () => {
+    const saved: SavedNewCards = {
+      state: { ...initialState(), step: 'system-card', phase: 'working', eraseTyped: true, progress: { stage: 'writing', done: 3, total: 10 } },
+      copy: { file: join(root, 'c.img'), cardBytes: 32 * GB, head: 'OLD' },
+      systemHead: null
+    }
+    const w = world()
+    const c = createNewCards(w.host, saved, false)
+    await c.idle()
+    expect(c.view().page.lines.join(' ')).toMatch(/closed|Go on/)
+    expect(c.view().page.canLeaveAlone).toBe(false)
+  })
+
+  it('a second job while one runs is refused: the busy slot is not held by reading', async () => {
+    const w = world({ heads: { old: 'OLD' } })
+    w.cards.set('old', drive('old', 32 * GB))
+    const host = { ...w.host, claimBusy: () => false }
+    const c = createNewCards(host, { state: initialState(), copy: null, systemHead: null }, false)
+    await c.event({ type: 'check-card', driveId: 'old' })
+    const v = await c.event({ type: 'start' })
+    expect(w.calls.copy).toBe(0)
+    expect(v.notice).toMatch(/Another job/)
+  })
+
+  it('a copy that would not fit the copies folder is refused before it starts', async () => {
+    const w = world({ heads: { old: 'OLD' } })
+    w.cards.set('old', drive('old', 32 * GB))
+    const host = { ...w.host, freeBytes: async () => GB }
+    const c = createNewCards(host, { state: initialState(), copy: null, systemHead: null }, false)
+    await c.event({ type: 'check-card', driveId: 'old' })
+    const v = await c.event({ type: 'start' })
+    expect(w.calls.copy).toBe(0)
+    expect(v.page.button?.id).toBe('choose-folder')
+  })
+
+  it('the page never shows a path or a card id', async () => {
+    const w = world({ heads: { old: 'OLD' } })
+    w.cards.set('old', drive('old', 32 * GB))
+    const c = createNewCards(w.host, { state: initialState(), copy: null, systemHead: null }, false)
+    await c.event({ type: 'check-card', driveId: 'old' })
+    const text = JSON.stringify(c.view())
+    expect(text).not.toContain(root)
+    expect(text).not.toContain('"old"')
+  })
+
+})

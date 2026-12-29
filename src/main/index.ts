@@ -52,6 +52,9 @@ import { checkDrive } from '../core/safety'
 import type { AfterEject } from '../core/types'
 import { registerMoveHandlers, type MoveHost } from './move'
 import { registerFormatHandlers } from './format'
+import { makeRealWork, registerNewCardsHandlers } from './new-cards'
+import { freeBytesOf } from '../core/flash/copy-card'
+import { SYSTEMS } from '../core/systems'
 import { registerHandheld } from './handheld'
 import { applyAndRecord, cardName, freeAndRecord, recordEntry, saveCheatsAndRecord, undoAndRecord, undoGroupAndRecord } from './record'
 import { addSampleHandheld } from './sample-handheld'
@@ -1278,6 +1281,24 @@ const moveHost: MoveHost = {
 const move = registerMoveHandlers(moveHost, join(import.meta.dirname, 'helper.js'))
 // The games-card formatter shares the move flow's busy flag through the same host.
 registerFormatHandlers(moveHost, join(import.meta.dirname, 'helper.js'))
+
+// Set up my new cards: the guided steps. The copy of the old card goes to the backup folder the person chose; the saved
+// steps go to the app's data folder. Only card ids come from the window. They share the busy flag above.
+registerNewCardsHandlers({
+  findCard: (id) => findRawDrive(id),
+  writeBlocked: cardWriteBlocked,
+  claimBusy: moveHost.claimBusy,
+  releaseBusy: moveHost.releaseBusy,
+  dataFolder: () => app.getPath('userData'),
+  copiesFolder: () => currentVault(),
+  freeBytes: (folder) => freeBytesOf(folder),
+  context: () => ({ minSystemBytes: Math.min(...SYSTEMS.map((s) => s.minCardBytes)), minGamesBytes: Math.min(...SYSTEMS.map((s) => s.minCardBytes)) }),
+  work: makeRealWork({
+    platform: process.platform,
+    helper: { platform: process.platform, execPath: process.execPath, helperPath: join(import.meta.dirname, 'helper.js') },
+    minCardBytes: Math.min(...SYSTEMS.map((s) => s.minCardBytes))
+  })
+})
 
 // The Saves tab: copies of saves on this computer, and putting them back. They share the busy flag above.
 registerSaveHandlers({
