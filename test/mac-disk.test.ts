@@ -7,6 +7,8 @@ import { isReadyForGames } from '../src/core/bring-over'
 import { allConsoles } from '../src/core/consoles'
 import { listMac } from '../src/core/drives'
 import { checkDrive } from '../src/core/safety'
+import { checkFormattedCard } from '../src/core/flash/format'
+import { macStep } from '../src/core/flash/format-plan'
 
 /*
  * Runs only on a Mac that asks for it (.github/workflows/mac-disk.yml): it makes a pretend card, a disk image file with
@@ -56,5 +58,21 @@ describe.runIf(ON)('a card on a real Mac', () => {
     expect(await isReadyForGames(inReader)).toBe('not-started-yet')
     for (const c of allConsoles()) mkdirSync(join('/Volumes/EASYROMS', c.folder), { recursive: true })
     expect(await isReadyForGames(inReader)).toBe('ready')
+  })
+
+  it('makes a games card with the exact command the app uses, and the app calls it ready', { timeout: 180_000 }, async () => {
+    attach(3000)
+    // Something is on it first, as on a used card.
+    execFileSync('diskutil', ['partitionDisk', disk, '1', 'MBRFormat', 'MS-DOS FAT32', 'OLD', 'R'])
+    writeFileSync('/Volumes/OLD/old.txt', 'old')
+    const [before] = await listMac(disk)
+    const step = macStep({ id: `/dev/${disk}`, label: 'ROMS2', size: before!.size! })
+    console.log(execFileSync(step.file, step.args, { encoding: 'utf8', timeout: step.timeout }))
+    const [after] = await listMac(disk)
+    expect(after!.partitions.map((p) => [p.label, p.filesystem, p.mountPath])).toEqual([['ROMS2', 'exFAT', '/Volumes/ROMS2']])
+    // MBR, not GPT: some handhelds can't read a games card with a GPT table.
+    expect(execFileSync('diskutil', ['list', disk], { encoding: 'utf8' })).toContain('FDisk_partition_scheme')
+    const ready = await checkFormattedCard(before!.id, before!.size!, 'ROMS2', ['gba', 'snes'], 'darwin', () => listMac(disk))
+    expect(ready).toEqual({ ok: true, text: 'The card is ready to be the games card.' })
   })
 })

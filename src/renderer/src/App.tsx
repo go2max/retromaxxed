@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CardLayout, CardReport, Drive } from '../../core/types'
 import { Report } from './Report'
 import { MoveFlow } from './move/MoveFlow'
+import { FormatCardScreen } from './format/FormatCardScreen'
 import { ThemeChoiceControl } from './ThemeChoice'
 import { AppUpdateLine } from './AppUpdateLine'
 import { SettingsPlaceNote } from './SettingsPlaceNote'
@@ -52,6 +53,7 @@ export function App() {
   const latest = useRef(0)
   // The move flow replaces the main area. While it is open, a newly plugged card doesn't open by itself.
   const [moving, setMoving] = useState<CardReport | null>(null)
+  const [formatting, setFormatting] = useState<CardReport | null>(null)
   const movingRef = useRef(false)
   movingRef.current = moving !== null
 
@@ -170,6 +172,8 @@ export function App() {
         {problem && <p className="callout problem" role="alert">{problem}</p>}
         {moving ? (
           <MoveFlow key={moving.driveId} card={moving} onExit={() => setMoving(null)} />
+        ) : formatting ? (
+          <FormatCardScreen key={formatting.driveId} systemDriveId={formatting.driveId} onExit={() => setFormatting(null)} />
         ) : scanning && !report ? (
           <p>Reading the card…</p>
         ) : report ? (
@@ -178,6 +182,7 @@ export function App() {
             report={report}
             onEjected={onEjected}
             onMove={() => setMoving(report)}
+            onFormat={() => setFormatting(report)}
             kind={{
               pairing: pairings.get(report.driveId),
               onOpenCard: (id) => {
