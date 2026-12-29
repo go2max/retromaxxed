@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -76,12 +76,13 @@ describe('the music pool, with the setting on', () => {
     expect(row.message).toBe('Random pick from 1 track in bgmusic/gb and 1 directly in bgmusic.')
   })
 
-  it('the folder must be named exactly as the theme (case matters on the handheld), so GB is not used for gb', async () => {
+  it("a folder named GB counts for gb only where the card's own file system ignores capitals, as exFAT does", async () => {
     await folder('gb')
     await put('bgmusic/GB/a.mp3', ID3)
     const row = rowFor((await consoleView(drive)).rows, 'gb')
-    expect(row.state).toBe('none')
-    expect(row.ownTracks).toEqual([])
+    const ignoresCapitals = existsSync(join(games, 'bgmusic', 'gb', 'a.mp3'))
+    expect(row.state).toBe(ignoresCapitals ? 'own' : 'none')
+    expect(row.ownTracks).toHaveLength(ignoresCapitals ? 1 : 0)
   })
 
   it('with nothing directly in bgmusic, no folder and no theme music, it says the console is most likely silent', async () => {
