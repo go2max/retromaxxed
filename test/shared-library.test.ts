@@ -249,6 +249,17 @@ describe('the check before sharing', () => {
     expect((await checkBeforeShare(fetchFn, BASE, SAVE_C)).allowed).toBe(false)
   })
 
+  it('a missing part of a split status is "couldn\'t check", never "not seen"', async () => {
+    const { fetchFn } = fakeLibrary({
+      'index.json': indexJson([]),
+      'removed.json': EMPTY_REMOVED,
+      'status.json': JSON.stringify({ format: 1, split: 'first-hex', files: {} })
+    })
+    const check = await checkBeforeShare(fetchFn, BASE, SAVE_B)
+    expect(check.allowed).toBe(false)
+    expect(check.text).toContain("Couldn't check")
+  })
+
   it('a split status reads only the one shard for the save', async () => {
     const { fetchFn, requests } = fakeLibrary({
       'index.json': indexJson([]),

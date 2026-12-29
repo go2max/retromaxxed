@@ -377,7 +377,8 @@ export async function statusFor(
     return { ok: true, entry: status.entries?.get(save), position: status.queuePos.get(save) ?? null }
   }
   const shard = await readLibFile(fetchFn, base, `status/${save[0]}.json`, LIBRARY_LIMITS.shardBytes)
-  if (!shard.ok) return shard.problem === 'not-found' ? { ok: true, entry: undefined, position: null } : shard
+  // The robot always writes all sixteen parts, also empty ones. A missing part means "couldn't check", never "not seen".
+  if (!shard.ok) return shard
   const parsed = parseShard(new TextDecoder().decode(shard.bytes))
   if (!parsed.ok) return { ok: false, problem: 'bad' }
   const entry = parsed.value.get(save)
