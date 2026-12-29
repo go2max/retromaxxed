@@ -20,3 +20,11 @@ export function networkNameFill(answer: ComputerNetwork | null): FilledValue | n
   if (answer.name.trim() === '' || /[\u0000-\u001f\u007f]/.test(answer.name)) return null
   return { value: answer.name, reason: COMPUTER_NAME_REASON }
 }
+
+/**
+ * True when the screen must forget what it typed or filled in: the card is new (or the first card seen). The same card
+ * keeps its values. Used by the Wi-Fi screen when the card changes.
+ */
+export function shouldResetFill(previousCard: string | null, nextCard: string): boolean {
+  return previousCard === null || previousCard !== nextCard
+}

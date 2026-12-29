@@ -43,3 +43,12 @@ describe('the main process refuses a wrong name whatever the window sends', () =
     expect(checkWifiInput({ ssid: 'x'.repeat(40), pass: 'FakeWordsOnly9', knownId: null, keep: false } as never).length).toBeGreaterThan(0)
   })
 })
+
+describe('the card-reset rule', () => {
+  it('resets for the first card and for any different card, and keeps values for the same card', async () => {
+    const { shouldResetFill } = await import('../src/core/wifi-fill')
+    expect(shouldResetFill(null, 'card-a')).toBe(true)
+    expect(shouldResetFill('card-a', 'card-b')).toBe(true)
+    expect(shouldResetFill('card-a', 'card-a')).toBe(false)
+  })
+})

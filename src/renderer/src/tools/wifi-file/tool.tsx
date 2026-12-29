@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ComputerNetwork } from '../../../../core/computer-wifi'
 import { fillIfUntyped } from '../../../../core/help-level'
-import { networkNameFill, type FilledValue } from '../../../../core/wifi-fill'
+import { networkNameFill, shouldResetFill, type FilledValue } from '../../../../core/wifi-fill'
 import { useHelpLevel } from '../../help-level/useHelpLevel'
 import type { KeptList, KeptView } from '../../../../core/known-networks'
 import type { WifiFileState } from '../../../../core/wifi-file'
@@ -60,6 +60,7 @@ function WifiFile({ driveId, run }: ToolScreenProps) {
   const { level } = useHelpLevel()
   const [nameTyped, setNameTyped] = useState(false)
   const [nameFilled, setNameFilled] = useState<FilledValue | null>(null)
+  const lastCard = useRef<string | null>(null)
 
   async function readFile() {
     const result = await run('status')
@@ -74,10 +75,13 @@ function WifiFile({ driveId, run }: ToolScreenProps) {
   useEffect(() => {
     let live = true
     // A new card starts with nothing typed and nothing filled in from the last one.
-    setNameTyped(false)
-    setNameFilled(null)
-    setSsid('')
-    setChosen(null)
+    if (shouldResetFill(lastCard.current, driveId)) {
+      lastCard.current = driveId
+      setNameTyped(false)
+      setNameFilled(null)
+      setSsid('')
+      setChosen(null)
+    }
     void readFile()
     void readKnown()
     void window.studio.readWifiCheck(driveId).then((next) => {
