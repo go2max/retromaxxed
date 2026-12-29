@@ -46,8 +46,12 @@ export function problemText(result: Exclude<ToolResult, { ok: true }>): string {
 }
 
 /** The Tools tab: a list by group, and one tool open at a time. Lives in Report, so an open tool survives switching tabs. */
-export function ToolsTab({ driveId, unsaved }: { driveId: string; unsaved: MutableRefObject<boolean> }) {
+export function ToolsTab({ driveId, unsaved, request = null }: { driveId: string; unsaved: MutableRefObject<boolean>; request?: { id: string } | null }) {
   const [openId, setOpenId] = useState<string | null>(null)
+  // Another screen asks for a tool to open (for example the Overview's black screen button). Only a known tool opens.
+  useEffect(() => {
+    if (request && tools.some((tool) => tool.id === request.id)) setOpenId(request.id)
+  }, [request])
   const setUnsaved = useCallback((value: boolean) => void (unsaved.current = value), [unsaved])
   // Back and Escape ask first when the open tool holds choices that leaving would drop.
   const leaveTool = () => {

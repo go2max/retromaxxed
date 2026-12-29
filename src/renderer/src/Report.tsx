@@ -251,11 +251,14 @@ function Overview({
   busy,
   onGoHandheld,
   hasSaves,
-  onOpenSaves
+  onOpenSaves,
+  onBlackScreen
 }: {
   report: CardReport
   onMove?: () => void
   onFormat?: () => void
+  /** Opens the black screen helper on the Tools tab. */
+  onBlackScreen: () => void
   onShowHistory: (changeId: string | null) => void
   /** Whether the card has saves. The keep-a-copy question is asked only then. */
   hasSaves: boolean
@@ -310,6 +313,15 @@ function Overview({
       />
       <KeepSavesAsk driveId={report.driveId} isSample={report.isSample} hasSaves={hasSaves} busy={busy} onOpenSaves={onOpenSaves} />
       <Storage partitions={report.partitions} />
+      <section className="section" aria-labelledby="black-entry">
+        <h3 id="black-entry">Screen stays black?</h3>
+        <p className="muted">Answer two questions and the helper says what is most likely wrong. It changes nothing.</p>
+        <p>
+          <button className="outline" onClick={onBlackScreen}>
+            Open the black screen helper
+          </button>
+        </p>
+      </section>
       {onMove && report.system.family === 'arkos-family' && <MoveEntry onMove={onMove} onFormat={onFormat} />}
     </>
   )
@@ -576,6 +588,12 @@ export function Report({
   kind?: KindProps
 }) {
   const [tab, setTab] = useState<TabId>('overview')
+  // Asks the Tools tab to open one tool. A new object each time, so asking again for the same tool works.
+  const [toolRequest, setToolRequest] = useState<{ id: string } | null>(null)
+  // A request is used once: leaving the Tools tab clears it, so coming back does not open the tool again.
+  useEffect(() => {
+    if (tab !== 'tools') setToolRequest(null)
+  }, [tab])
   // Set by the open tool while it holds choices. Its state is dropped when the tab changes, so ask first.
   const toolsUnsaved = useRef(false)
   const changeTab = (next: TabId) => {
@@ -744,6 +762,10 @@ export function Report({
               onGoHandheld={() => setTab('handheld')}
               hasSaves={saves.view.status === 'ready' && saves.view.view.saves.length > 0}
               onOpenSaves={() => setTab('saves')}
+              onBlackScreen={() => {
+                setToolRequest({ id: 'black-screen' })
+                setTab('tools')
+              }}
             />
           ),
           games: (
@@ -764,7 +786,7 @@ export function Report({
           play: <PlayTab view={play} onGoTo={() => setTab('handheld')} />,
           history: <HistoryTab changes={changes} repairs={repairs} />,
           logs: <LogsTab view={logs} onGoTo={(tab) => setTab(tab)} />,
-          tools: <ToolsTab driveId={report.driveId} unsaved={toolsUnsaved} />,
+          tools: <ToolsTab driveId={report.driveId} unsaved={toolsUnsaved} request={toolRequest} />,
           files: <HardwareFiles report={report} />
         }}
       />
