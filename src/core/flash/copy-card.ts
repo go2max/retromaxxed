@@ -309,6 +309,10 @@ export async function copyCard(opts: CopyOptions): Promise<CopyOutcome> {
         await cleanup()
         return fail('read-error', `The card could not be read the second time at byte ${again.at}. Nothing was kept.`, again.at)
       }
+      if (again.kind === 'file-error') {
+        await cleanup()
+        return fail('write-error', 'The copy could not be read back for the check. Nothing was kept.', null)
+      }
       if (again.kind === 'different') {
         await cleanup()
         return fail('card-changed', `A program changed the card while it was copied: the first difference is at byte ${again.at}. Nothing was kept. You can try again.`, again.at)
@@ -394,29 +398,49 @@ async function compareWithCard(
   total: number,
   block: number,
   cancelled: () => boolean
-): Promise<{ kind: 'same' } | { kind: 'different'; at: number } | { kind: 'read-error'; at: number } | { kind: 'cancelled'; at: number }> {
-  const card = await opts.openCard()
-  const file = await open(filePath, 'r')
+): Promise<
+  | { kind: 'same' }
+  | { kind: 'different'; at: number }
+  | { kind: 'read-error'; at: number }
+  | { kind: 'file-error' }
+  | { kind: 'cancelled'; at: number }
+> {
+  // The card is opened first and closed in the outer finally, whatever happens to the file handle.
+  let card: ReadOnlyCard
   try {
-    const a = Buffer.allocUnsafe(block)
-    const b = Buffer.allocUnsafe(block)
-    for (let off = 0; off < total; off += block) {
-      if (cancelled()) return { kind: 'cancelled', at: off }
-      const n = Math.min(block, total - off)
-      const got = await readRange(card, a, n, off)
-      if (!got.ok) return { kind: 'read-error', at: got.at }
-      const fr = await file.read(b, 0, n, off)
-      if (fr.bytesRead !== n) return { kind: 'different', at: off + Math.max(0, fr.bytesRead) }
-      if (!a.subarray(0, n).equals(b.subarray(0, n))) {
-        let i = 0
-        while (a[i] === b[i]) i++
-        return { kind: 'different', at: off + i }
-      }
-      opts.onProgress?.(off + n, total, 'card-check')
+    card = await opts.openCard()
+  } catch {
+    return { kind: 'read-error', at: 0 }
+  }
+  try {
+    let file: FileHandle
+    try {
+      file = await open(filePath, 'r')
+    } catch {
+      return { kind: 'file-error' }
     }
-    return { kind: 'same' }
+    try {
+      const a = Buffer.allocUnsafe(block)
+      const b = Buffer.allocUnsafe(block)
+      for (let off = 0; off < total; off += block) {
+        if (cancelled()) return { kind: 'cancelled', at: off }
+        const n = Math.min(block, total - off)
+        const got = await readRange(card, a, n, off)
+        if (!got.ok) return { kind: 'read-error', at: got.at }
+        const fr = await file.read(b, 0, n, off)
+        if (fr.bytesRead !== n) return { kind: 'different', at: off + Math.max(0, fr.bytesRead) }
+        if (!a.subarray(0, n).equals(b.subarray(0, n))) {
+          let i = 0
+          while (a[i] === b[i]) i++
+          return { kind: 'different', at: off + i }
+        }
+        opts.onProgress?.(off + n, total, 'card-check')
+      }
+      return { kind: 'same' }
+    } finally {
+      await file.close().catch(() => undefined)
+    }
   } finally {
-    await file.close()
     await card.close().catch(() => undefined)
   }
 }

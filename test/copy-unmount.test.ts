@@ -365,3 +365,38 @@ describe('Windows: the card stays mounted and is read twice', () => {
     expect(out).toMatchObject({ status: 'done', sha256: CARD_SHA })
   })
 })
+
+describe('the second read of a Windows copy', () => {
+  it('if the card cannot be opened the second time: says so, closes what it opened, keeps nothing', async () => {
+    let opens = 0
+    let closes = 0
+    const d = dest()
+    const out = await copyCard({
+      openCard: async () => {
+        opens++
+        if (opens === 2) throw Object.assign(new Error('denied'), { code: 'EACCES' })
+        const h = await open(CARD, 'r')
+        return {
+          read: (b: Buffer, o: number, l: number, p: number) => h.read(b, o, l, p),
+          close: async () => {
+            closes++
+            await h.close()
+          }
+        }
+      },
+      cardBytes: CARD_BYTES,
+      partitions: [],
+      destFolder: d,
+      baseName: 'second-open',
+      freeBytes: async () => 10 * 1024 * 1024 * 1024,
+      block: MB,
+      twoReads: true,
+      flush: async () => undefined
+    } as never)
+    expect(out).toMatchObject({ status: 'incomplete', reason: 'read-error' })
+    expect(String((out as { message: string }).message)).toMatch(/second time/)
+    expect(opens).toBe(2)
+    expect(closes).toBe(1)
+    expect(readdirSync(d)).toEqual([])
+  })
+})

@@ -9,7 +9,7 @@
  * device path of the platform. The app's drive gate is not run here: the gate refuses disk images, by design.
  */
 import { execFileSync } from 'node:child_process'
-import { closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, rmSync, writeSync, writeFileSync, existsSync } from 'node:fs'
+import { closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -33,14 +33,7 @@ const OLD_BYTES = (GAMES_START + 32768) * 512
 const LIMIT = { timeout: 120_000, killSignal: 'SIGKILL' as const }
 
 const WORK = mkdtempSync(join(tmpdir(), 'composed-disk-'))
-afterAll(() => {
-  // On Windows a VHD that is still attached cannot be deleted: say so, do not fail the suite for it.
-  try {
-    rmSync(WORK, { recursive: true, force: true })
-  } catch (e) {
-    console.log(`cleanup skipped: ${String(e)}`)
-  }
-})
+afterAll(() => rmSync(WORK, { recursive: true, force: true }))
 
 /** A made-up old card as a file: MBR, a FAT boot and a Linux root of junk bytes, an exFAT games partition. */
 function makeOldCard(path: string): void {
@@ -148,69 +141,64 @@ describe.runIf(ON && MAC)('a composed card on a Mac', () => {
 })
 
 /**
- * Windows copy of a card that stays mounted: a clean copy must match its second read; a card changed between the
- * reads (here: a byte in the free games space, changed while the copy waits between its two reads, and changed
- * back afterwards) must be reported with the byte where it differs, and nothing kept.
+ * Windows copy of a card that stays mounted. A clean copy must match its second read. Then a program writes a small
+ * file onto the mounted games volume between the two reads (the flush hook does it, as a real program would): the
+ * copy must report 'card-changed' at a byte inside the games partition, and keep nothing. Every card handle opened
+ * must be closed, and the test checks the counts.
  */
-async function copyWhileMounted(id: string, number: number, letter: string, ps: (s: string) => string): Promise<void> {
+async function copyWhileMounted(letter: string, ps: (s: string) => string): Promise<void> {
   const { copyCard } = await import('../src/core/flash/copy-card')
   const { open } = await import('node:fs/promises')
   const dir = join(WORK, 'copies')
   mkdirSync(dir)
+  const counts = { opened: 0, closed: 0 }
   const reader = async () => {
-    const h = await open(rawDevicePath(id, 'win32'), 'r')
-    return { read: (b: Buffer, o: number, l: number, p: number) => h.read(b, o, l, p), close: () => h.close() }
+    const h = await open(rawDevicePath(currentId, 'win32'), 'r')
+    counts.opened++
+    let closedOnce = false
+    return {
+      read: (b: Buffer, o: number, l: number, p: number) => h.read(b, o, l, p),
+      close: async () => {
+        if (closedOnce) return
+        closedOnce = true
+        counts.closed++
+        await h.close()
+      }
+    }
   }
   const flush = async () => {
     ps(`Write-VolumeCache -DriveLetter '${letter}'`)
   }
   const common = { openCard: reader, cardBytes: NEW_BYTES, partitions: [], freeBytes: async () => 10 * 1024 * 1024 * 1024, block: 4 * MB, twoReads: true, flush }
-  const t0 = Date.now()
-  const clean = await copyCard({ ...common, destFolder: dir, baseName: 'clean', onProgress: (d: number, _t: number, stage: string) => { if (d === NEW_BYTES || d === 0) console.log(`copy ${stage} ${d} at ${Date.now() - t0} ms`) } })
-  console.log(`clean copy: ${JSON.stringify(clean).slice(0, 200)}`)
-  expect(clean).toMatchObject({ status: 'done', bytes: NEW_BYTES })
 
-  // The changed card: a byte in the free games space changes between the reads, and is changed back after the copy.
-  // A raw disk is read and written in whole sectors: the byte is changed inside its 512-byte sector.
-  const X = GAMES_START * 512 + 5 * MB + 3
-  const SECTOR_AT = X - (X % 512)
-  const readSector = (): Buffer => {
-    const b = Buffer.alloc(512)
-    const fd = openSync(rawDevicePath(id, 'win32'), 'r')
-    try {
-      readSync(fd, b, 0, 512, SECTOR_AT)
-    } finally {
-      closeSync(fd)
-    }
-    return b
-  }
-  const original = readSector()[X % 512] ?? 0
-  const writeByte = (value: number) => {
-    const sector = readSector()
-    sector[X % 512] = value
-    ps(`Set-Disk -Number ${number} -IsOffline $true`)
-    const fd = openSync(rawDevicePath(id, 'win32'), 'r+')
-    try {
-      writeSync(fd, sector, 0, 512, SECTOR_AT)
-    } finally {
-      closeSync(fd)
-    }
-    ps(`Set-Disk -Number ${number} -IsOffline $false`)
-  }
-  const writeAt = writeByte
-  // The change happens after the first read and before the second one (the flush runs between them).
+  const clean = await copyCard({ ...common, destFolder: dir, baseName: 'clean' })
+  expect(clean).toMatchObject({ status: 'done', bytes: NEW_BYTES })
+  expect(counts.opened).toBe(counts.closed)
+
+  // A program writes onto the mounted games volume between the reads.
+  counts.opened = 0
+  counts.closed = 0
   const changed = await copyCard({
     ...common,
     destFolder: dir,
     baseName: 'changed',
     flush: async () => {
-      writeAt(original ^ 0xff)
+      writeFileSync(`${letter}:\\touch-by-program.txt`, Buffer.alloc(8192, 0x41))
+      await flush()
     }
   })
-  expect(changed).toMatchObject({ status: 'incomplete', reason: 'card-changed', position: X })
+  expect(changed).toMatchObject({ status: 'incomplete', reason: 'card-changed' })
+  const at = (changed as { position: number | null }).position ?? -1
+  expect(at).toBeGreaterThanOrEqual(GAMES_START * 512)
+  expect(at).toBeLessThan(NEW_BYTES)
   expect(readdirSync(dir).filter((n) => n.startsWith('changed'))).toEqual([])
-  writeAt(original) // put back what the test changed
+  expect(counts.opened).toBe(counts.closed)
+  expect(counts.opened).toBe(2)
 }
+
+let currentId = ''
+let currentLetter = ''
+const letter0 = () => currentLetter
 
 describe.runIf(ON && WIN)('a composed card on Windows', () => {
   it('writes the composed card onto a VHD, runs chkdsk on the games partition, writes a file, dismounts', { timeout: 300_000 }, async () => {
@@ -229,18 +217,29 @@ describe.runIf(ON && WIN)('a composed card on Windows', () => {
       expectTable(id)
       const letter = ps(`(Get-Partition -DiskNumber ${number} | Where-Object { $_.Type -notin 'Reserved' } | Get-Volume | Where-Object { $_.FileSystemLabel -eq 'EASYROMS' }).DriveLetter`)
       expect(letter).toMatch(/^[A-Z]$/)
+      currentLetter = letter
       const drive = `${letter}:`
       execFileSync('chkdsk', [drive], { ...LIMIT, stdio: 'inherit' })
       writeFileSync(join(`${drive}\\`, 'hello.txt'), 'written by the composed write test\r\n')
       expect(existsSync(join(`${drive}\\`, 'hello.txt'))).toBe(true)
       // The copy of the mounted card (Windows cannot unmount it): two reads, flush first, compare with the file.
-      await copyWhileMounted(id, number, letter, ps)
+      currentId = id
+      await copyWhileMounted(letter, ps)
     } finally {
-      try {
-      ps(`Set-Disk -Number ${number} -IsOffline $true -ErrorAction SilentlyContinue; Dismount-VHD -Path '${vhd}' -ErrorAction SilentlyContinue`)
-    } catch (e) {
-      console.log(`dismount: ${String(e)}`)
-    }
+      // Cleanup, one command at a time, each timed and logged. A disk that cannot be let go fails the test.
+      const timed = (label: string, script: string) => {
+        const t = Date.now()
+        try {
+          ps(script)
+          console.log(`cleanup ${label}: ok in ${Date.now() - t} ms`)
+          return true
+        } catch (e) {
+          console.log(`cleanup ${label}: failed after ${Date.now() - t} ms: ${String(e)}`)
+          return false
+        }
+      }
+      if (currentId) timed('Write-VolumeCache', `Write-VolumeCache -DriveLetter '${letter0()}'`)
+      if (!timed('Dismount-VHD', `Dismount-VHD -Path '${vhd}'`)) timed('Dismount-DiskImage', `Dismount-DiskImage -ImagePath '${vhd}'`)
     }
   })
 })
