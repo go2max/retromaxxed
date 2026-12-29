@@ -444,6 +444,35 @@ export class ExfatReader {
     }
   }
 
+  /**
+   * Random access to one file: read any range of it. The cluster list is read once, when the range is opened, so
+   * reads that jump around (the game check reads the start and the end of a file) don't walk the chain each time.
+   */
+  async openRange(file: ReadFile): Promise<{ size: number; read(offset: number, length: number): Promise<Uint8Array>; close(): Promise<void> }> {
+    const problem = await this.spaceProblem(file.first, file.size, file.noFatChain, false)
+    if (problem) throw new ExfatDamagedError(file.path, problem)
+    const cb = this.geo.clusterBytes
+    const clusters = file.noFatChain ? null : ((await this.volume.chain(file.first)).clusters)
+    const clusterAt = (index: number): number => (clusters ? (clusters[index] as number) : file.first + index)
+    const read = async (offset: number, length: number): Promise<Uint8Array> => {
+      if (offset < 0 || length < 0 || offset + length > file.size) throw new RangeError('read outside the file')
+      const out = new Uint8Array(length)
+      let done = 0
+      while (done < length) {
+        const at = offset + done
+        const index = Math.floor(at / cb)
+        const within = at % cb
+        const take = Math.min(cb - within, length - done)
+        const part = await this.volume.source.read(this.geo.heapOffset + (clusterAt(index) - 2) * cb + within, take)
+        for (let i = 0; i < take; i++) if (at + i >= file.validLength) part[i] = 0
+        out.set(part, done)
+        done += take
+      }
+      return out
+    }
+    return { size: file.size, read, close: async () => {} }
+  }
+
   /** The whole file in one buffer. Only for small files (default limit 64 MB). */
   async readAll(file: ReadFile, maxBytes = 64 * 1024 * 1024): Promise<Uint8Array> {
     if (file.size > maxBytes) throw new ExfatDamagedError(file.path, 'too-big')
