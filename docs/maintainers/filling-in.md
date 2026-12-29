@@ -222,3 +222,12 @@ Known-fix entries marked "idea", and any change the panel can't show, are for re
 ## Always asked
 
 Erasing, deleting, replacing, adding our software, sending anything and passwords are never answered in advance, in either way. A row marked **Always asked** has no suggestion: `suggestionFor` in `src/core/always-asked.ts` drops any suggestion for these kinds, and `test/always-asked.test.ts` checks that every such page is marked.
+
+## Games: duplicates, emulator, game fixes, save formats
+
+| Item | Suggestion and reason | Both ways? | Where it is tested | Why not (if not) |
+|---|---|---|---|---|
+| Duplicates (Games.tsx) | The copy to keep, with the rule that tells the copies apart, in one line | Yes: the reason line has no level check | `test/duplicates.test.ts` | — |
+| Emulator per game (handheld/RecipePanel.tsx) | The console's usual emulator, from `emulatorFill` (src/core/game-fill.ts), with its reason; a broken disc or PSP game gets no emulator and says why | Yes: the suggestion shows in both; "Let me decide" also opens every choice | `test/game-fill.test.ts` | — |
+| Game fixes (patches tool) | Not filled in. The fixes are matched by file and listed for the person to pick | No | — | A fix changes a game file. Picking one for the person would be a change they didn't ask for, so each one stays a choice (needs a real game to check the match). |
+| Save formats (save-convert) | The copy's name from the save's ending, with its reason; see the save-convert row above | Yes | `test/save-convert.test.ts` | — |
