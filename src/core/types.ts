@@ -234,6 +234,8 @@ export interface DuplicateGroup {
   consoleFolder: string
   consoleName: string
   title: string
+  /** Why the suggested copy is kept, in plain words. For a tie, says the app couldn't tell. */
+  keepReason: string
   copies: { game: Game; region: string | null; suggestedKeep: boolean }[]
 }
 

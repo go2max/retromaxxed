@@ -368,10 +368,11 @@ function Listing({
       ? `${result.total.toLocaleString()} ${plural(result.total, 'game matches', 'games match')}`
       : `${result.total.toLocaleString()} ${plural(result.total, 'game', 'games')} on ${result.sections.length} ${plural(result.sections.length, 'console', 'consoles')}`
   } else if (visibleGroups.length > 0) {
-    const extra = visibleGroups.reduce(
-      (sum, group) => sum + group.copies.reduce((s, c) => (c.suggestedKeep ? s : s + c.game.bytes), 0),
-      0
-    )
+    // One copy stays in each group: the suggested one, or the first when the app couldn't tell (a tie).
+    const extra = visibleGroups.reduce((sum, group) => {
+      const kept = Math.max(0, group.copies.findIndex((c) => c.suggestedKeep))
+      return sum + group.copies.reduce((s, c, index) => (index === kept ? s : s + c.game.bytes), 0)
+    }, 0)
     line = `${visibleGroups.length} ${plural(visibleGroups.length, 'game has', 'games have')} extra copies, using ${formatSize(extra)}`
   }
 
@@ -628,6 +629,7 @@ function DuplicateList({
             <div id={controls} hidden={!open}>
               {shown.map((group, index) => (
                 <div className="dup-group" key={`${index}-${group.title}`} role="group" aria-label={group.title}>
+                  <p className="muted small keep-reason">{group.keepReason}</p>
                   <ul className="copies">
                     {/* The suggested copy comes first, in normal text. The others are muted. */}
                     {[...group.copies]

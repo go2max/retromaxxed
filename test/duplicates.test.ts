@@ -142,10 +142,12 @@ describe('which copy to keep', () => {
     expect(findDuplicates(games)[0]!.copies[0]!.game.fileName).toBe('Tetra (USA) [!].gb')
   })
 
-  it('falls back to natural file name order', () => {
-    // Same title and region. The stock number is only a file name difference, so natural order decides.
+  it('asks, and suggests nothing, when nothing tells the copies apart', () => {
+    // Same title and region. The stock number is only a file name difference, so the app can't tell which to keep.
     const games = [game('gb', 'Tetra (USA).gb'), game('gb', '2 - Tetra (USA).gb'), game('gb', '10 - Tetra (USA).gb')]
-    expect(findDuplicates(games)[0]!.copies[0]!.game.fileName).toBe('2 - Tetra (USA).gb')
+    const group = findDuplicates(games)[0]!
+    expect(group.copies.filter((c) => c.suggestedKeep)).toHaveLength(0)
+    expect(group.keepReason).toMatch(/Pick one to keep/)
   })
 
   it('marks exactly one copy to keep in each group, and lists it first', () => {
@@ -181,5 +183,41 @@ describe('order of groups', () => {
       ['Nintendo (NES)', 'Beta'],
       ['Nintendo (NES)', 'Zed']
     ])
+  })
+})
+
+describe('why the copy is kept', () => {
+  it('gives the reason in plain words for a save, a region and a revision', () => {
+    expect(findDuplicates([game('gba', 'Racer (USA).zip'), game('gba', 'Racer (Europe).zip', true)])[0]!.keepReason).toBe(
+      'It has your save, so it stays.'
+    )
+    expect(findDuplicates([game('gb', 'Tetra (Japan).gb'), game('gb', 'Tetra (USA).gb')], 'Japan')[0]!.keepReason).toBe(
+      'It is from your chosen region, Japan.'
+    )
+    expect(findDuplicates([game('gb', 'Tetra (USA).gb'), game('gb', 'Tetra (USA) (Rev 2).gb')])[0]!.keepReason).toBe(
+      'It is a newer revision of the game.'
+    )
+  })
+
+  it('never suggests a copy with a save for putting away, even when it is the only copy with a save', () => {
+    const games = [game('gb', 'Tetra (Europe).gb', true), game('gb', 'Tetra (USA).gb'), game('gb', 'Tetra (Japan).gb')]
+    const group = findDuplicates(games)[0]!
+    const kept = group.copies.find((c) => c.suggestedKeep)!
+    expect(kept.game.hasSave).toBe(true)
+    expect(group.copies.filter((c) => !c.suggestedKeep).every((c) => !c.game.hasSave)).toBe(true)
+  })
+
+  it('treats two copies with saves as a tie, so neither is suggested for putting away', () => {
+    const games = [game('gb', 'Tetra (USA).gb', true), game('gb', '2 - Tetra (USA).gb', true)]
+    const group = findDuplicates(games)[0]!
+    expect(group.copies.some((c) => c.suggestedKeep)).toBe(false)
+  })
+
+  it('keeps the only whole copy over an empty file of the same name', () => {
+    const empty = { ...game('gb', 'Tetra (USA).gb'), bytes: 0 }
+    const whole = game('gb', 'Tetra (Japan).gb')
+    const group = findDuplicates([empty, whole])[0]!
+    expect(group.copies[0]!.game.fileName).toBe('Tetra (Japan).gb')
+    expect(group.keepReason).toBe('It is the only whole copy here. The others are empty files.')
   })
 })
