@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ToolResult } from '../../../../core/tool-types'
 import { useHelpLevel } from '../../help-level/useHelpLevel'
 import { MoreChoices } from '../../help-level/MoreChoices'
+import './safe-check.css'
 
 /** The window's view of the saved check. Words and numbers only; no paths. */
 interface Row {
@@ -133,8 +134,8 @@ export function SafeCheck({ driveId }: { driveId: string }) {
     <section className="safe-check block" aria-label="Check this card">
       <h3>Check this card</h3>
       <p className="muted small">
-        Looks at each game, port, program and archive with a free public service (VirusTotal). Programs are checked first, then archives,
-        then games. Only a checksum of each file is sent, never the file, its name or the card.
+        Looks at each game, port, program and archive with a free public service (VirusTotal). Only a checksum of each file is sent, never the
+        file, its name or the card.
       </p>
       {technical ? (
         <fieldset className="check-kinds">
@@ -205,11 +206,13 @@ export function SafeCheck({ driveId }: { driveId: string }) {
             <ul className="rows safe-check-rows">
               {view.items.slice(0, SHOWN).map((row) => (
                 <li key={row.index}>
-                  <span className="row-name">{row.name}</span>{' '}
-                  <span className="muted small">
-                    {row.kind === 'program' ? 'Program' : row.kind === 'archive' ? 'Archive' : 'Game'}
-                    {row.consoleName ? `, ${row.consoleName}` : ''}
-                  </span>
+                  <div className="safe-check-line">
+                    <span className="row-name">{row.name}</span>
+                    <span className="muted small">
+                      {row.kind === 'program' ? 'Program' : row.kind === 'archive' ? 'Archive' : 'Game'}
+                      {row.consoleName ? `, ${row.consoleName}` : ''}
+                    </span>
+                  </div>
                   <div className={row.warned ? 'check-verdict check-verdict-look' : 'muted small'}>{row.words}</div>
                   {technical && row.sha && <div className="muted small mono">SHA-256 {row.sha}</div>}
                   {row.lookUp && (

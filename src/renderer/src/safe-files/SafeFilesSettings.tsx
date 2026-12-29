@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import type { SafeFilesStatus } from '../../../main/safe-files-ipc'
 import { MoreChoices } from '../help-level/MoreChoices'
+import './safe-files.css'
 
 /**
  * The "Safe files" settings place (#362). Says what is sent and what is not, asks for a yes, and takes a free key once.
@@ -59,8 +60,8 @@ export function SafeFilesSettings({ onExit }: { onExit: () => void }) {
   }
 
   return (
-    <section className="safe-files">
-      <h1>Safe files</h1>
+    <section className="safe-files" aria-labelledby="safe-files-title">
+      <h1 id="safe-files-title">Safe files</h1>
       <p>
         Before a game, port or program goes on a card, the app can ask VirusTotal, a free public service, whether scanners have reported it as
         harmful. It is a check, not a promise: a file that is not known there is not the same as a safe file.
@@ -139,7 +140,7 @@ export function SafeFilesSettings({ onExit }: { onExit: () => void }) {
 
       {problem && <p className="callout problem" role="alert">{problem}</p>}
 
-      <p>
+      <p className="actions">
         <button onClick={onExit}>Back</button>
       </p>
     </section>
