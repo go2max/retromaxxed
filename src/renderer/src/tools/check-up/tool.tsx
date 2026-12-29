@@ -3,7 +3,9 @@ import type { ToolScreen, ToolScreenProps } from '../index'
 import type { CheckStep, CheckUpResult, Verdict } from '../../../../core/check-up-types'
 import { GENUINE_NOTE, HANDHELD_CHECKS, VERDICT_WORD } from '../../../../core/check-up-types'
 import { CompleteGames } from './CompleteGames'
+import { SafeCheck } from './SafeCheck'
 import './check-up.css'
+import { HelpWord } from '../../help/HelpWord'
 
 type Ticks = Partial<Record<string, boolean>>
 
@@ -51,7 +53,7 @@ function StepRow({ step, children }: { step: CheckStep; children?: ReactNode }) 
   )
 }
 
-function Screen({ run, cancel, progress }: ToolScreenProps) {
+function Screen({ driveId, run, cancel, progress }: ToolScreenProps) {
   const [result, setResult] = useState<CheckUpResult | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
@@ -175,6 +177,7 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
             Start the check
           </button>
         </p>
+        <SafeCheck driveId={driveId} />
       </section>
     )
   }
@@ -198,7 +201,7 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
                 <button type="button" className="outline" onClick={makeBackup}>
                   Make a backup now
                 </button>
-                <span className="muted small"> Copies the card's start-up files, saves, BIOS files and settings to this computer. The card is not changed.</span>
+                <span className="muted small"> Copies the card's start-up files, saves, <HelpWord id="bios">BIOS files</HelpWord> and settings to this computer. The card is not changed.</span>
               </p>
             )}
           </StepRow>
@@ -210,6 +213,8 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
       <DamageSection report={damage} onLook={lookForDamage} />
 
       <CompleteGames run={run} cancel={cancel} progress={progress} />
+
+      <SafeCheck driveId={driveId} />
 
       <h3>Your own answers</h3>
       <p className="muted small">

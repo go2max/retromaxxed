@@ -7,6 +7,7 @@ import { daySeconds, FIX_SHORT, KIND_WORDS, plural } from './text'
 import { RecipePanel } from './RecipePanel'
 import type { FixResult, ProblemsState } from './useProblems'
 import './handheld.css'
+import { HelpWord } from '../help/HelpWord'
 
 interface ConsoleGroup {
   folder: string
@@ -269,7 +270,7 @@ export function ProblemsList({ driveId, games, view, text }: { driveId: string; 
                     <li className="problem-row">
                       <div className="problem-text">
                         <span className="row-name">Missing BIOS file</span>
-                        <p className="small">A BIOS file this console needs is missing.</p>
+                        <p className="small">A <HelpWord id="bios">BIOS file</HelpWord> this console needs is missing.</p>
                         <p className="muted small">{group.biosGames[0]?.advice[0] ?? 'Copy the BIOS file to the console\'s bios folder, then check again.'}</p>
                         <p className="muted small">{plural(group.biosGames.length, 'game')} need it.</p>
                       </div>

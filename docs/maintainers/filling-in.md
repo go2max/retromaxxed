@@ -61,6 +61,8 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `History.tsx` | (top level) | 1 text | 147 | Typed by the person | Nothing is filled in yet |
 | `ListParts.tsx` | (top level) | 1 checkbox | 66 | Typed by the person | Nothing is filled in yet |
 | `Logs.tsx` | (top level) | 2 text, 1 radio, 1 checkbox | 220, 230, 283, 286 | Typed by the person | Nothing is filled in yet |
+| `SafeCheck.tsx` | (top level) | 3 checkbox (technical only) | 1 per kind | Nothing is filled in. In "Do it for me" all three kinds are checked, in order, and that is said in one line | Never filled in: "Let me decide" ticks which kinds to check, and the person ticks them |
+| `SafeFilesSettings.tsx` | (top level) | 1 password text | 1 | Nothing is filled in. The key is typed once and never shown again | Always typed by the person. The app never fills in a key |
 | `SaveShare.tsx` | (top level) | 1 select, 1 checkbox, 6 text, 2 textarea | 372, 466, 484, 488, 507, 511, 515, 519, 538, 542 | The game on the card a shared save goes to: the one game with the same name (tags ignored). Shown with its reason and a Change button in "Do it for me"; the Change list has every game of that console. | No game with the name, or more than one: the app can't tell, so the list is open. In "Let me decide" the list is always open. |
 | `Saves.tsx` | (top level) | 2 text, 1 select | 67, 230, 319 | Typed by the person | Nothing is filled in yet |
 | `SaveShare.tsx` | (top level) | 1 checkbox, 6 text, 2 textarea | 366, 384, 388, 407, 411, 415, 419, 438, 442 | Typed by the person | Nothing is filled in yet |
@@ -178,3 +180,9 @@ Known-fix entries marked "idea", and any change the panel can't show, are for re
 - Step 2 fills in a system the card doesn't suit: `decideSystemFill` in `src/core/system-fill.ts`, then the `move:fill-system` handler.
 - The start on the Cards page: `src/renderer/src/setup/SetUp.tsx`, then the rules above.
 - Polling opens a card on its own before the answer: `src/renderer/src/App.tsx`, the `answered` check in the poll.
+
+## Safe files (#362): the two ways
+
+- **Do it for me:** "Check this card" checks all three kinds (programs, then archives, then games) after one press. The per-file list and the technical details are folded under a plain title.
+- **Let me decide:** the same check, with a tick box for each kind (programs, archives, games), the list open, and each file's SHA-256 shown.
+- **Both ways:** the yes before any checksum is sent, the key typed by the person, the warned-file rule and the limit are the same. Only what is asked and shown changes.

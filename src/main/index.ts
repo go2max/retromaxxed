@@ -1,4 +1,5 @@
 import { secondStartSteps } from './second-start'
+import { openHelpLink } from './help-outside'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, net, shell, type OpenDialogOptions, type WebContents } from 'electron'
 import { handheldSourceUrl } from '../core/source-link'
 import { randomBytes } from 'node:crypto'
@@ -68,6 +69,7 @@ import { handheldChecking } from './handheld'
 import { toolsRunning } from './tools'
 import { applySavedTheme, registerThemeHandlers, windowBackground } from './theme'
 import { installHelpGate, loadHelpLevel, registerHelpLevelHandlers } from './help-level'
+import { registerSafeFilesHandlers } from './safe-files-ipc'
 import { registerTools } from './tools'
 import { gateCardWrite } from './write-gate'
 import { BLOCK_SENTENCE, fileListStatusOf, type FileListStatus } from '../core/write-gate'
@@ -1232,8 +1234,11 @@ ipcMain.handle('cheats:save', async (_event, id: unknown, gameId: unknown, codes
 
 registerThemeHandlers()
 registerHelpLevelHandlers()
+registerSafeFilesHandlers()
 
 ipcMain.handle('links:project', () => shell.openExternal(SITE))
+// Outside links from the Help tab. Only the allow list in src/core/help.ts can open (src/main/help-outside.ts).
+ipcMain.handle('help:outside', (_event, url: unknown) => openHelpLink(url))
 ipcMain.handle('links:handheld-app', () => shell.openExternal(handheldSourceUrl(__BUILD_COMMIT__)))
 // The window sends field texts only. The address is built in src/main/device-report.ts from a fixed base.
 ipcMain.handle('links:report-device', (_event, fields: unknown) => openDeviceForm(fields, (url) => shell.openExternal(url)))
