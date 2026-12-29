@@ -568,6 +568,39 @@ export async function readHandheld(drive: Drive, options: { refreshThemes: boole
   }
 }
 
+/**
+ * The facts the check-up list needs from the handheld app's report on the card (#356): the clock settings and whether
+ * in-game saves are only written on closing. Null when there is no settings report: the question is "not asked".
+ * Read only. The same file and the same reader as readHandheld.
+ */
+export interface HandheldReport {
+  helperOnCard: boolean
+  setClock: boolean
+  timeZone: string | null
+  /** True when the report says autosave=0 (saves only on closing); false when it says an interval; null when it says nothing. */
+  savesOnClose: boolean | null
+}
+
+export async function readHandheldReport(drive: Drive): Promise<HandheldReport | null> {
+  try {
+    const card = await cardFor(drive)
+    if (!card.ok) return null
+    const settingsFile = await readFileSafely(join(card.root, FOLDER, SETTINGS), MAX_SETTINGS_BYTES)
+    if (settingsFile.kind !== 'file') return null
+    const parsed = parseFull(settingsFile.text)
+    const autosave = parsed.kept.map((line) => /^autosave=([0-9]{1,6})$/.exec(line)).find((m) => m !== null)
+    const tool = await readFileSafely(join(card.root, TOOLS, HELPER_FILE), MAX_HELPER_BYTES)
+    return {
+      helperOnCard: tool.kind === 'file' && tool.text.includes(MARKER),
+      setClock: parsed.settings.setClock,
+      timeZone: parsed.settings.timeZone,
+      savesOnClose: autosave ? autosave[1] === '0' : null,
+    }
+  } catch {
+    return null
+  }
+}
+
 function emptyStatus(notes: string[]): HandheldStatus {
   return { helper: 'not-installed', settings: { ...DEFAULT_SETTINGS }, choices: {}, effects: null, version: null, backgrounds: [], themes: [], notes, wifi: { kind: 'not-checked' } }
 }

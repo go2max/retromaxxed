@@ -108,7 +108,15 @@ export class SafeFilesService {
     return this.state
   }
 
-  private async save(): Promise<void> {
+  /** Saves the queue. Saves run one after another: two at once would share one temporary file and fail. */
+  private save(): Promise<void> {
+    const run = this.saving.then(() => this.writeNow())
+    this.saving = run.catch(() => undefined)
+    return run
+  }
+  private saving: Promise<void> = Promise.resolve()
+
+  private async writeNow(): Promise<void> {
     const s = await this.load()
     await mkdir(dirname(this.opts.file), { recursive: true })
     const tmp = `${this.opts.file}.tmp`
@@ -232,14 +240,19 @@ export class SafeFilesService {
     s.entries[sha256] = { sha256, pending: true }
     await this.save()
 
-    try {
+    // One request at a time: two checks at once must not both pass the limit gate before either is counted.
+    return this.turn(async () => {
+      // Asked again inside the turn: another check may have answered this checksum while we waited.
+      const now = s.entries[sha256]
+      if (now?.verdict && now.verdict.kind !== 'couldnt-ask' && !now.pending) return { decision: copyDecision(kind, now.verdict), verdict: now.verdict }
       for (;;) {
+        if (signal.aborted) return this.finish(s, sha256, kind, { kind: 'couldnt-ask', reason: 'stopped' })
         const g = gate(s.rate, this.now())
         if (g.ok) break
-        await this.save()
         // A caller that shows its own pause (the check-up page) gets the time back now, and asks again later.
         if (!waitAtLimit) {
           const limited: Verdict = { kind: 'couldnt-ask', reason: 'limit' }
+          await this.save()
           return { decision: copyDecision(kind, limited), verdict: limited, resumeAt: g.resumeAt }
         }
         try {
@@ -248,8 +261,10 @@ export class SafeFilesService {
           return this.finish(s, sha256, kind, { kind: 'couldnt-ask', reason: 'stopped' })
         }
       }
-      const verdict = await this.request(sha256, key, signal)
+      // The slot is counted before the request, so a request that fails or hangs still uses it.
       s.rate = record(s.rate, this.now())
+      await this.save()
+      const verdict = await this.request(sha256, key, signal)
       const out = await this.finish(s, sha256, kind, verdict)
       if (verdict.kind === 'couldnt-ask' && verdict.reason === 'limit' && !waitAtLimit) {
         // The service said the limit is reached: say when to ask again (the minute or day gate, else a minute).
@@ -257,10 +272,19 @@ export class SafeFilesService {
         return { ...out, resumeAt: g.ok ? this.now() + 60_000 : g.resumeAt }
       }
       return out
-    } finally {
-      // nothing else to clear: check() does it
-    }
+    })
   }
+
+  /** Runs one network turn after the one before it. A failed turn does not block the next. */
+  private turn<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(task, task)
+    this.queue = run.then(
+      () => undefined,
+      () => undefined
+    )
+    return run
+  }
+  private queue: Promise<void> = Promise.resolve()
 
   private async finish(s: QueueFile, sha256: string, kind: FileKind, verdict: Verdict) {
     if (verdict.kind === 'couldnt-ask') {
