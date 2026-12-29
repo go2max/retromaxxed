@@ -172,7 +172,7 @@ const verify: ToolAction = async (context) =>
     else await store.save({ ...run, phase: 'leftover' })
     const text = describeJudgement(outcome.judgement)
     await recordRun(context, outcome.judgement.kind === 'pass' ? 'done' : 'partly', text.heading)
-    await recordCapacityJudgement(context.drive, outcome.judgement)
+    await recordCapacityJudgement(context.drive, outcome.judgement, Date.parse(run.startedAt) || null)
     return {
       status: 'finished',
       kind: outcome.judgement.kind,

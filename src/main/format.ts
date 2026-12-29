@@ -21,6 +21,7 @@ import { topLevelFolders } from '../core/flash/format-plan'
 import { defaultProtectedPaths } from '../core/flash/check'
 import { FLASHING_ENABLED } from '../core/flash/switch'
 import { loadCards, type RememberedCard } from '../core/my-cards'
+import { recordFormat } from './tools/card-health'
 import type { MoveHost } from './move'
 import { cardDisplayName } from '../core/card-name'
 import { countCardFiles, fileCountWords, type FileCount, type ListedEntry } from '../core/file-count'
@@ -139,6 +140,7 @@ export function registerFormatHandlers(host: MoveHost, helperPath: string): void
           return { status: 'refused', reason: 'card-file-list', text: FORMAT_DAMAGED_TEXT }
         }
         const systems = await rememberedSystems()
+        const began = Date.now()
         const outcome = await formatGamesCard(
           {
             target: { id: drive.id, name: drive.name, size: drive.size ?? 0, partitions: drive.partitions },
@@ -150,6 +152,10 @@ export function registerFormatHandlers(host: MoveHost, helperPath: string): void
           },
           { platform: process.platform, execPath: process.execPath, helperPath, protectedPaths: defaultProtectedPaths() }
         )
+        if (outcome.status === 'ready' || outcome.status === 'not-ready' || outcome.status === 'failed') {
+          // Kept under the card as it was before the format (its fingerprint may change; see My cards).
+          await recordFormat(drive, outcome.status === 'ready', began)
+        }
         // A made-new card has a new file list: the result stored for the old one no longer describes it.
         if (outcome.status === 'ready' || outcome.status === 'not-ready') await forgetCardCheck(drive, host.vaultFor(drive))
         // One ledger entry when the card was changed. Nothing is written for a refusal or a declined prompt.

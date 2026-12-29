@@ -11,8 +11,12 @@ import {
   addResult,
   answerPending,
   deleteCard,
+  carryCandidates,
+  carryHistory,
+  dropCarry,
   keyFor,
   loadCard,
+  markFormatted,
   nodeHealthStore,
   renameCard,
   middleWrite,
@@ -20,15 +24,16 @@ import {
   warningForLine,
   warningsFor,
   type CardFile,
+  type HealthKind,
   type HealthLine,
   type HealthStore,
-  type NewLine,
   type Held
 } from '../../core/card-health'
 import type { CheckResult } from '../../core/card-errors'
 import type { SpeedOutcome } from '../../core/card-speed'
 import type { Judgement } from '../../core/card-capacity'
 import { capacityOutcome } from '../../core/card-health'
+import { secondsSince } from '../../core/job-time'
 import type { MainTool, ToolContext } from '../../core/tool-types'
 import type { Drive } from '../../core/types'
 
@@ -48,77 +53,97 @@ const readerOf = (drive: Drive): string | null => {
   return bus ? bus.slice(0, 60) : null
 }
 
-/** A speed test that finished. A stopped test has no result, so nothing is kept. */
-export async function recordSpeedOutcome(drive: Drive, outcome: SpeedOutcome): Promise<void> {
+/**
+ * The one way a finished job is kept in its card's history. Every job (speed test, check, capacity test, fill, format)
+ * calls this when it ends, with what it found in plain words and how long it took. It never throws and never changes
+ * how the job went: a failure to keep the result is ignored, because the job has already finished. A stopped job is
+ * not passed here at all.
+ */
+export async function recordJob(
+  drive: Drive,
+  job: { kind: HealthKind; summary: string; error: boolean; seconds: number | null; writeMBps?: number | null; readMBps?: number | null }
+): Promise<void> {
   try {
-    if (outcome.status === 'stopped') return
-    const line: NewLine =
-      outcome.status === 'done'
-        ? {
-            date: localDate(),
-            kind: 'speed',
-            error: false,
-            summary:
-              outcome.readMBps === null
-                ? `Speed test: writing ${outcome.writeMBps.toFixed(1)} MB per second. Read speed not measured.`
-                : `Speed test: writing ${outcome.writeMBps.toFixed(1)} MB per second, reading ${outcome.readMBps.toFixed(1)} MB per second.`,
-            reader: readerOf(drive),
-            writeMBps: outcome.writeMBps,
-            readMBps: outcome.readMBps
-          }
-        : {
-            date: localDate(),
-            kind: 'speed',
-            error: true,
-            summary: 'Speed test: the data read back did not match what was written.',
-            reader: readerOf(drive),
-            writeMBps: null,
-            readMBps: null
-          }
-    await addResult(healthStore(), drive, line)
+    await addResult(healthStore(), drive, {
+      date: localDate(),
+      kind: job.kind,
+      error: job.error,
+      summary: job.summary,
+      reader: readerOf(drive),
+      writeMBps: job.writeMBps ?? null,
+      readMBps: job.readMBps ?? null,
+      seconds: job.seconds
+    })
   } catch {
-    // The test has finished; a failure to keep its result must not change what the person sees from the test.
+    // The job has finished; a failure to keep its result must not change what the person sees from it.
+  }
+}
+
+/** A speed test that finished. A stopped test has no result, so nothing is kept. */
+export async function recordSpeedOutcome(drive: Drive, outcome: SpeedOutcome, startMs: number | null = null): Promise<void> {
+  if (outcome.status === 'stopped') return
+  const seconds = secondsSince(startMs)
+  if (outcome.status === 'done') {
+    await recordJob(drive, {
+      kind: 'speed',
+      error: false,
+      summary:
+        outcome.readMBps === null
+          ? `Speed test: writing ${outcome.writeMBps.toFixed(1)} MB per second. Read speed not measured.`
+          : `Speed test: writing ${outcome.writeMBps.toFixed(1)} MB per second, reading ${outcome.readMBps.toFixed(1)} MB per second.`,
+      seconds,
+      writeMBps: outcome.writeMBps,
+      readMBps: outcome.readMBps
+    })
+  } else {
+    await recordJob(drive, {
+      kind: 'speed',
+      error: true,
+      summary: 'Speed test: the data read back did not match what was written.',
+      seconds
+    })
   }
 }
 
 /** The card-errors check. "Could not check" is not a result, so nothing is kept for it. */
-export async function recordCheckResult(drive: Drive, result: CheckResult, filesystem: string): Promise<void> {
-  try {
-    if (result.answer === 'could-not-check') return
-    const found = result.answer === 'errors-found'
-    await addResult(healthStore(), drive, {
-      date: localDate(),
-      kind: 'check',
-      error: found,
-      summary: found
-        ? `File system check on ${filesystem}: errors found.`
-        : `File system check on ${filesystem}: no errors found.`,
-      reader: readerOf(drive),
-      writeMBps: null,
-      readMBps: null
-    })
-  } catch {
-    // See recordSpeedOutcome.
-  }
+export async function recordCheckResult(drive: Drive, result: CheckResult, filesystem: string, startMs: number | null = null): Promise<void> {
+  if (result.answer === 'could-not-check') return
+  const found = result.answer === 'errors-found'
+  await recordJob(drive, {
+    kind: 'check',
+    error: found,
+    summary: found ? `File system check on ${filesystem}: errors found.` : `File system check on ${filesystem}: no errors found.`,
+    seconds: secondsSince(startMs)
+  })
 }
 
 /** The capacity test's verify step. Anything other than a clean pass is an error the person should see. */
 /** Called only for a finished verify. Stopped, not-finished and couldn't-check runs never reach here, so they keep no result. */
-export async function recordCapacityJudgement(drive: Drive, judgement: Judgement): Promise<void> {
-  try {
-    const word = capacityOutcome(judgement.kind)
-    await addResult(healthStore(), drive, {
-      date: localDate(),
-      kind: 'capacity',
-      error: word.error,
-      summary: word.summary,
-      reader: readerOf(drive),
-      writeMBps: null,
-      readMBps: null
-    })
-  } catch {
-    // See recordSpeedOutcome.
-  }
+export async function recordCapacityJudgement(drive: Drive, judgement: Judgement, startMs: number | null = null): Promise<void> {
+  const word = capacityOutcome(judgement.kind)
+  await recordJob(drive, { kind: 'capacity', error: word.error, summary: word.summary, seconds: secondsSince(startMs) })
+}
+
+/** A card filled from a folder. Stopped or partly done fills say so; nothing about the card's quality. */
+export async function recordFill(drive: Drive, done: boolean, copied: number, startMs: number | null): Promise<void> {
+  await recordJob(drive, {
+    kind: 'fill',
+    error: !done,
+    summary: done ? `Filled from a folder: ${copied} file(s) copied.` : `Filling from a folder did not finish. ${copied} file(s) copied so far.`,
+    seconds: secondsSince(startMs)
+  })
+}
+
+/** A card made ready for games (format). The history is kept under the card as it was before the format. */
+export async function recordFormat(drive: Drive, ready: boolean, startMs: number | null): Promise<void> {
+  await recordJob(drive, {
+    kind: 'format',
+    error: !ready,
+    summary: ready ? 'Card made ready for games.' : 'Making the card ready for games did not finish.',
+    seconds: secondsSince(startMs)
+  })
+  // A finished format may change the card's fingerprint. Leave a note so the app can ask once whether it is the same card.
+  if (ready) await markFormatted(healthStore(), drive, localDate()).catch(() => false)
 }
 
 // ---- The window's view. Numbers and words only. ----
@@ -134,7 +159,8 @@ function rowOf(line: HealthLine) {
     error: line.error,
     clockBack: line.clockBack,
     count: line.count ?? null,
-    errors: line.errors ?? null
+    errors: line.errors ?? null,
+    seconds: line.seconds ?? null
   }
 }
 
@@ -189,6 +215,8 @@ async function statusOf(context: ToolContext) {
     }
   }
   const loaded = await loadCard(healthStore(), key, localDate())
+  const candidates = await carryCandidates(healthStore(), context.drive).catch(() => [])
+  const carry = candidates[0] ? { oldKey: candidates[0].oldKey, date: candidates[0].date } : null
   const groups = loaded.pending?.groups ?? []
   const heldErrors = groups.flatMap((g) => g.lines.map(warningForLine).filter((w) => w !== null))
   const setAsideNote =
@@ -203,7 +231,8 @@ async function statusOf(context: ToolContext) {
     question: groups[0] ? questionView(groups[0]) : null,
     questions: groups.map(questionView),
     heldWarnings: heldErrors,
-    setAside: loaded.setAside
+    setAside: loaded.setAside,
+    carry
   }
 }
 
@@ -225,6 +254,23 @@ export const tool: MainTool = {
       if (key === null) return { status: 'unknown' as const, message: "This computer didn't report the card's sizes." }
       const outcome = await answerPending(healthStore(), context.drive, choice, localDate())
       return { ...outcome, view: await statusOf(context) }
+    },
+
+    /** "Yes, the same card with a new life": the history goes on under this card's new fingerprint. */
+    async carryYes(context, args) {
+      const oldKey = (args as { oldKey?: unknown } | null)?.oldKey
+      const candidates = await carryCandidates(healthStore(), context.drive).catch(() => [])
+      if (typeof oldKey !== 'string' || !candidates.some((c) => c.oldKey === oldKey)) return { status: 'failed' as const, message: 'That question is no longer waiting.', view: await statusOf(context) }
+      const outcome = await carryHistory(healthStore(), context.drive, oldKey, localDate())
+      return { ...outcome, view: await statusOf(context) }
+    },
+
+    /** "No, it is a different card": the old history stays where it was, and the question is not asked again. */
+    async carryNo(context, args) {
+      const oldKey = (args as { oldKey?: unknown } | null)?.oldKey
+      const candidates = await carryCandidates(healthStore(), context.drive).catch(() => [])
+      if (typeof oldKey === 'string' && candidates.some((c) => c.oldKey === oldKey)) await dropCarry(healthStore(), oldKey).catch(() => undefined)
+      return { status: 'done' as const, message: 'The new card starts its own history.', view: await statusOf(context) }
     },
 
     /** "This is a different card": moves the card's latest result to a new card with the same name. */

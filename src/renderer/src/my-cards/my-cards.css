@@ -40,3 +40,5 @@
 .my-cards-clashes { display: grid; gap: 0.5rem; }
 .my-cards-form { display: grid; gap: 0.5rem; }
 .my-cards-form input { width: 100%; }
+.my-cards-find { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+.my-cards-find input { min-width: 16rem; }

@@ -3,6 +3,7 @@ import type { Drive } from '../../core/types'
 import { markNeverIndex } from '../../core/never-index'
 import { checkFilled, forgetRows, planFill, planFillFromCopy, runFill, setAsideRows, type CheckRow, type FillPlan } from '../../core/fill-card'
 import { gamesPartitions } from '../../core/scan'
+import { recordFill } from './card-health'
 import type { MainTool, ToolAction, ToolContext } from '../../core/tool-types'
 
 /*
@@ -110,6 +111,7 @@ const run: ToolAction = async (context, args) => {
   if (!held || held.id !== planId || isDifferentCard(held.card, context.drive)) throw new Error('Preview again first')
   const known = new Set(held.plan.sections.map((s) => s.key))
   if (!sections.every((k) => known.has(k))) throw new Error('Bad choice')
+  const began = Date.now()
   const { outcome, doneEarlier } = await context.change(async () => {
     // Right after the card is mounted: keep Spotlight from indexing it. Only on macOS; a failure is not a reason to stop.
     const root = cardRoot(context)
@@ -123,6 +125,7 @@ const run: ToolAction = async (context, args) => {
   }
   )
   const done = outcome.status === 'done'
+  await recordFill(context.drive, done, outcome.copied ?? 0, began)
   await context.record({
     action: 'copy',
     title: 'Filled the card from a folder',
