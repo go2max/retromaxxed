@@ -99,7 +99,7 @@ export type NewCardsEvent =
   | { type: 'start' }
   | { type: 'progress'; progress: CopyProgress }
   | { type: 'finished'; checked: boolean }
-  | { type: 'failed'; reason: 'read-error' | 'write-error' | 'check-mismatch' | 'no-room' | 'not-available' | 'look-missing' | 'other' }
+  | { type: 'failed'; reason: 'read-error' | 'write-error' | 'check-mismatch' | 'no-room' | 'not-available' | 'look-missing' | 'source-card' | 'other' }
   | { type: 'stop' }
   | { type: 'card-removed' }
   | { type: 'password-declined' }
@@ -302,6 +302,7 @@ export function nextState(state: NewCardsState, event: NewCardsEvent, ctx: NewCa
       'write-error': 'The card could not be written. Start again with the same card.',
       'check-mismatch': 'The card did not match when it was read back. Start again.',
       'not-available': 'Writing is switched off in this version of the app, so nothing was written. Nothing on the card was changed.',
+      'source-card': 'This is your old card, so nothing was written to it. Put in a new card. Nothing on the card was changed.',
       'look-missing': "The look of the menu didn't copy completely: the themes are missing on the new card. It is not called ready. Start again with the same card.",
       other: 'Something went wrong. The card is not used. Start again.'
     }[event.reason]
