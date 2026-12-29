@@ -398,4 +398,15 @@ describe('cut-off games and a deterministic stop', () => {
     expect(again.doneEarlier).toBe(recorded.size)
     expect((await checkFilled(target)).rows.every((r) => r.status === 'fine')).toBe(true)
   }, 120_000)
+
+  it('copies the themes and BIOS files right after the saves, however big they are', async () => {
+    const root = `${base}/order/roms`
+    await put(`${root}/gb/small.gb`, Buffer.alloc(100))
+    await put(`${root}/gb/small.srm`, Buffer.alloc(10))
+    await put(`${root}/psx/middle.bin`, Buffer.alloc(5000))
+    await put(`${root}/themes/look/theme.xml`, Buffer.alloc(900_000))
+    await put(`${root}/bios/start.bin`, Buffer.alloc(50_000))
+    const plan = await planFill(root, await freshTarget('order'))
+    expect(plan.jobs.map((j) => j.rel)).toEqual(['gb/small.srm', 'themes/look/theme.xml', 'bios/start.bin', 'gb/small.gb', 'psx/middle.bin'])
+  })
 })

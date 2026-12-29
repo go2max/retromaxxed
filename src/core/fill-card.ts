@@ -5,7 +5,7 @@
  *
  *   planFill     reads the source and the target, changes nothing: what will be copied, what is left out and why,
  *                what is already on the card, and whether the files fit.
- *   runFill      copies the chosen sections. Saves and small sections come first. A file that finished is written to
+ *   runFill      copies the chosen sections. Saves, themes, BIOS files and small sections come first. A file that finished is written to
  *                .rk3326-studio/fill-state.jsonl with its size and SHA-256, so a stop, a pulled card or a restart
  *                carries on without copying it again.
  *   checkFilled  reads every finished file again and compares it with the stored SHA-256.
@@ -549,8 +549,12 @@ async function planFromWalk(input: PlanInput): Promise<FillPlan> {
     const knownDirs = new Set<string>()
     const ordered = [...bySection.keys()].sort()
     const sectionBytes = new Map<string, number>(ordered.map((k) => [k, (bySection.get(k) ?? []).reduce((s, e) => s + e.size, 0)]))
-    // Saves first (phase 0). Then each section, smallest first, so small systems are playable early.
-    const copyOrder = [...ordered].sort((a, b) => sectionBytes.get(a)! - sectionBytes.get(b)! || (a < b ? -1 : 1))
+    // Saves first (phase 0). Then what the handheld needs to look and work right: without the themes its menu cuts names
+    // off and shows no highlight, which looks broken (seen on a real Tekko). Then each section, smallest first, so small
+    // systems are playable early.
+    const needed = (key: string): number => ['themes', 'bios'].indexOf(key.toLowerCase())
+    const early = (key: string): number => (needed(key) === -1 ? 2 : needed(key))
+    const copyOrder = [...ordered].sort((a, b) => early(a) - early(b) || sectionBytes.get(a)! - sectionBytes.get(b)! || (a < b ? -1 : 1))
     let rank = 1
     const phaseOf = new Map<string, number>()
     for (const key of copyOrder) phaseOf.set(key, rank++)
