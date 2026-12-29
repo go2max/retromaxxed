@@ -289,6 +289,33 @@ export type UndoOutcome =
   | { status: 'failed'; reason: ChangeFailure }
 
 /** What the Overview needs: changes that stopped partway, and how many history records couldn't be read. */
+/**
+ * What the check after an eject found. `checked`: the last finished change's files were read (see the lists). `nothing`:
+ * no change has finished on this card. `unreadable`: the card's history couldn't be read, so nothing was compared.
+ * `skipped`: not run now (a job is running, or the card is not one the check can use); the mark stays for next time.
+ */
+export type AfterEject =
+  | { status: 'nothing' }
+  | { status: 'unreadable' }
+  | { status: 'skipped'; reason: string }
+  | {
+      status: 'checked'
+      changeId: string
+      title: string
+      total: number
+      /** Files not counted: the record keeps no hash for them (set-aside moves). */
+      unhashed: number
+      /** Names (card paths) that are no longer on the card. */
+      missing: string[]
+      /** Names whose size or contents are not what the change wrote. */
+      different: string[]
+      /** Names changed after the card was ejected: most likely on purpose, so not an error. */
+      changedSince: string[]
+      /** Names that could not be read, or not read before the time ran out. Never the same as different. */
+      couldNotCheck: string[]
+      timedOut: boolean
+    }
+
 export interface ChangeCheck {
   interrupted: ChangeRecord[]
   unreadable: number

@@ -26,6 +26,7 @@ import { allConsoles } from '../core/consoles'
 import { checkCode, parseCheatsDetailed, readGameCheats } from '../core/cheats'
 import { hasCheatIndex } from '../core/cheat-index'
 import { checkChanges, listChanges, planArchive, planFreeSpace } from '../core/changes'
+import { checkAfterEject, clearEjected, ejectedAt, markEjected } from '../core/after-eject'
 import { compareCopiesOnCard, type SameContentResult } from '../core/duplicate-content'
 import { listDrives } from '../core/drives'
 import { ejectDrive } from '../core/eject'
@@ -37,6 +38,7 @@ import { reportText } from '../core/report-text'
 import { privateWordsFrom } from '../core/device-report'
 import { openDeviceForm } from './device-report'
 import { checkDrive } from '../core/safety'
+import type { AfterEject } from '../core/types'
 import { registerMoveHandlers } from './move'
 import { registerHandheld } from './handheld'
 import { applyAndRecord, cardName, freeAndRecord, recordEntry, saveCheatsAndRecord, undoAndRecord } from './record'
@@ -441,6 +443,25 @@ async function clearLeftovers(drive: Drive): Promise<SweepOutcome> {
   return outcome
 }
 
+/** Which cards this computer ejected, and when. Kept in the app's data folder, never on a card. */
+const ejectMarkPath = (): string => join(app.getPath('userData'), 'after-eject.json')
+
+/**
+ * When a card this computer ejected comes back: compares the files of its last finished change with the hashes its
+ * record holds. Reads only, and never while a job runs. Keeps the mark when the check was skipped, so it runs next time.
+ */
+ipcMain.handle('changes:after-eject', async (_event, id: unknown): Promise<AfterEject | null> => {
+  if (id === 'sample') return null
+  const drive = await findDrive(id)
+  if (!drive) return null
+  const fingerprint = fingerprintOf(drive)
+  const at = await ejectedAt(ejectMarkPath(), fingerprint)
+  if (at === null || fingerprint === null) return null
+  const outcome = await checkAfterEject(drive, { blocked: () => cleanupBlocked(), ejectedAt: at })
+  if (outcome.status !== 'skipped') await clearEjected(ejectMarkPath(), fingerprint)
+  return outcome
+})
+
 ipcMain.handle('cards:cleanup-choice', async (): Promise<CleanChoice> => readCleanChoice(cleanChoicePath()))
 
 ipcMain.handle('cards:cleanup-choice-set', async (_event, choice: unknown): Promise<boolean> => {
@@ -492,6 +513,9 @@ ipcMain.handle('cards:eject', async (_event, id: unknown): Promise<EjectOutcome>
     if (outcome.status === 'done') {
       forgetArt(drive.id, true)
       artLookup = null
+      // Remembered so the check runs when this card comes back. A failed mark only means no check later.
+      const fingerprint = fingerprintOf(drive)
+      if (fingerprint) await markEjected(ejectMarkPath(), fingerprint, Date.now()).catch(() => false)
     }
     return outcome
   } catch {
