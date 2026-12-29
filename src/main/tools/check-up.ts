@@ -5,6 +5,7 @@ import { checkBackup, createBackup } from '../../core/backup'
 import { saveCheckRecord } from '../../core/backup-checks'
 import { readTicks, reportText, runCheckUp, type BackupMade, type SpeedMade } from '../../core/check-up'
 import { checkDrive } from '../../core/safety'
+import { refreshCardFiles } from '../write-gate'
 import { fingerprintOf } from '../../core/save-vault'
 import type { MainTool, ToolAction, ToolContext } from '../../core/tool-types'
 import type { Drive } from '../../core/types'
@@ -44,13 +45,16 @@ function keep(drive: Drive): Session {
   return session
 }
 
-function read(context: ToolContext) {
+async function read(context: ToolContext) {
+  // The file-list check runs first and is kept for this session, so a change after the check uses the same answer.
+  const cardFiles = await refreshCardFiles(context.drive, context.vault)
   return runCheckUp({
     drive: context.drive,
     vault: context.vault,
     signal: context.signal,
     progress: context.progress,
-    made: madeFor(context.drive)
+    made: madeFor(context.drive),
+    cardFiles
   })
 }
 

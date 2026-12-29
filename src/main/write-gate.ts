@@ -84,6 +84,13 @@ async function canRead(device: string): Promise<boolean> {
   )
 }
 
+/** Checks the card again and keeps the answer for this session, so the next change uses it. Used by the check-up. */
+export async function refreshCardFiles(drive: Drive, vault: string | null): Promise<PartitionCheck[]> {
+  const checks = await checkCardFiles(drive, vault)
+  session.set(gateKey(drive), checks)
+  return checks
+}
+
 /**
  * The gate for a change to this card. Asks the session first; the check runs only once per session per card.
  * `force` checks again (the check-up asks for this).
