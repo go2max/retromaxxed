@@ -19,6 +19,7 @@ const CARD = join(WORK, 'card.bin')
 const CARD_DATA = Buffer.alloc(CARD_BYTES)
 for (let i = 0; i < CARD_DATA.length; i++) CARD_DATA[i] = (i * 73 + (i >>> 12) + 1) & 0xff
 writeFileSync(CARD, CARD_DATA)
+const CARD_SHA = createHash('sha256').update(CARD_DATA).digest('hex')
 afterAll(() => rmSync(WORK, { recursive: true, force: true }))
 
 let counter = 0
@@ -34,6 +35,8 @@ const parts = (): Partition[] => [
   { filesystem: 'FAT', label: 'BOOT', mountPath: MOUNTS[0]!, size: 2 * MB },
   { filesystem: 'exFAT', label: 'GAMES', mountPath: MOUNTS[1]!, size: CARD_BYTES - 2 * MB }
 ]
+const WIN_MOUNT = 'E:\\'
+const winPartitions = (): Partition[] => [{ filesystem: 'exFAT', label: 'GAMES', mountPath: WIN_MOUNT, size: CARD_BYTES }]
 const drive = (): Drive => ({ id: '/dev/sdb', name: 'Reader', size: CARD_BYTES, bus: 'usb', removable: true, system: false, partitions: parts() })
 
 /** A stub runner: records every command, answers findmnt with a device, and can refuse one umount. */
@@ -64,7 +67,7 @@ async function runWith(over: Partial<HelperDeps> & { id?: string; listDrives?: H
     targetId: id,
     targetName: 'Reader',
     expectedSize: CARD_BYTES,
-    partitions: parts(),
+    partitions: over.platform === 'win32' ? winPartitions() : parts(),
     destFolder: d,
     baseName: 'card',
     gapsAllowed: copyOpts.gapsAllowed ?? false,
@@ -195,13 +198,6 @@ describe('the copy unmounts the card first and mounts it again', () => {
     }
   })
 
-  it('Windows: refused, because unmounting there would clear the card', async () => {
-    const r = recorder()
-    const out = await runWith({ runner: r.runner, platform: 'win32', id: '\\\\.\\PHYSICALDRIVE2' })
-    expect(out.code).toBe(3)
-    expect(out.result).toMatchObject({ reason: 'in-use' })
-    expect(r.calls).toEqual([])
-  })
 })
 
 describe('copies with gaps (only when the person chooses it)', () => {
@@ -261,5 +257,146 @@ describe('copies with gaps (only when the person chooses it)', () => {
     expect(gapsTouching(gaps, 0, 101)).toBe(true)
     expect(gapsTouching(gaps, 159, 1)).toBe(true)
     expect(gapsTouching(gaps, 160, 1000)).toBe(false)
+  })
+})
+
+describe('Windows: the card stays mounted and is read twice', () => {
+  const WIN_ID = '\\\\.\\PHYSICALDRIVE2'
+  const winDrive = (): Drive => ({ id: WIN_ID, name: 'Reader', size: CARD_BYTES, bus: 'usb', removable: true, system: false, partitions: winPartitions() })
+  /** Decodes the PowerShell the helper ran (the last argument, UTF-16LE base64). */
+  const scriptOf = (args: string[]): string => Buffer.from(args.at(-1) ?? '', 'base64').toString('utf16le')
+
+  it('the command list: only Write-VolumeCache runs; no unmount, clear, offline, format or partition command', async () => {
+    const r = recorder()
+    const out = await runWith({ runner: r.runner, platform: 'win32', id: WIN_ID, listDrives: async () => [winDrive()] }, {})
+    expect(out.result, JSON.stringify(out.result)).toMatchObject({ status: 'done' })
+    expect(out.code).toBe(0)
+    expect(out.result).toMatchObject({ status: 'done' })
+    const runs = r.calls.filter((c) => c.startsWith('powershell.exe'))
+    expect(runs.length).toBe(1)
+    const script = scriptOf(runs[0]!.split(' ').slice(1) as string[])
+    expect(script).toBe(`Write-VolumeCache -DriveLetter 'E'`)
+    expect(r.calls.some((c) => /umount|udisksctl|diskutil|Clear-Disk|Set-Disk|Format-Volume|Remove-Partition|diskpart|Initialize-Disk/i.test(c))).toBe(false)
+  })
+
+  it('the progress file says plainly that Windows takes two reads, and shows the second read', async () => {
+    const r = recorder()
+    const folder = await makeFolder(WORK)
+    if (typeof process.getuid === 'function' && process.getuid() === 0) await chown(folder, 65534, 65534)
+    await writeCopyJob(folder, { targetId: WIN_ID, targetName: 'Reader', expectedSize: CARD_BYTES, partitions: winPartitions(), destFolder: dest(), baseName: 'two', gapsAllowed: false, token: '7'.repeat(64) }, 'win32')
+    await runCopyHelper([jobPaths(folder).job], { platform: 'win32', flashingEnabled: true, listDrives: async () => [winDrive()], runner: r.runner, openDevice: async () => (await open(CARD, 'r')) as never, pollMs: 5 })
+    const lines = readFileSync(jobPaths(folder).progress, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { stage: string; text?: string })
+    expect(lines.find((l) => l.stage === 'note')?.text).toMatch(/Windows takes two reads/)
+    expect(lines.some((l) => l.stage === 'card-check')).toBe(true)
+  })
+
+  /** A card held in memory, so a test can change it while the copy runs. */
+  const liveCard = (data: Buffer) => async (): Promise<ReadOnlyCard> => ({
+    read: async (b, o, l, p) => {
+      data.copy(b, o, p, p + l)
+      return { bytesRead: l }
+    },
+    close: async () => undefined
+  })
+  const copyLive = (data: Buffer, extra: Record<string, unknown> = {}) =>
+    copyCard({
+      openCard: liveCard(data),
+      cardBytes: CARD_BYTES,
+      partitions: [],
+      destFolder: dest(),
+      baseName: 'live',
+      freeBytes: async () => 10 * 1024 * 1024 * 1024,
+      block: MB,
+      twoReads: true,
+      flush: async () => undefined,
+      ...extra
+    } as never)
+
+  it('the card changes between the reads: the first difference is reported; nothing is kept', async () => {
+    const data = Buffer.from(CARD_DATA)
+    const X = 3 * MB + 7
+    const o = copyLive(data, {
+      onProgress: (d: number, _t: number, stage: string) => {
+        if (stage === 'card-check' && d === MB) data[X] = (data[X] ?? 0) ^ 0xff
+      }
+    })
+    const out = await o
+    expect(out).toMatchObject({ status: 'incomplete', reason: 'card-changed', position: X })
+    expect(String((out as { message: string }).message)).toMatch(/first difference is at byte/)
+  })
+
+  it('the card changes and changes back before the second read: still found, because the copy kept the changed bytes', async () => {
+    const data = Buffer.from(CARD_DATA)
+    const X = 3 * MB + 7
+    const out = await copyLive(data, {
+      onProgress: (d: number, _t: number, stage: string) => {
+        if (stage === 'reading' && d === MB) data[X] = (data[X] ?? 0) ^ 0xff
+        if (stage === 'card-check' && d === MB) data[X] = CARD_DATA[X]!
+      }
+    })
+    expect(out).toMatchObject({ status: 'incomplete', reason: 'card-changed', position: X })
+  })
+
+  it('stop during the second read: stopped, nothing kept', async () => {
+    const data = Buffer.from(CARD_DATA)
+    const ctrl = new AbortController()
+    const d = dest()
+    const out = await copyCard({
+      openCard: liveCard(data),
+      cardBytes: CARD_BYTES,
+      partitions: [],
+      destFolder: d,
+      baseName: 'stop2',
+      freeBytes: async () => 10 * 1024 * 1024 * 1024,
+      block: MB,
+      twoReads: true,
+      flush: async () => undefined,
+      signal: ctrl.signal,
+      onProgress: (done: number, _t: number, stage: string) => {
+        if (stage === 'card-check' && done >= 2 * MB) ctrl.abort()
+      }
+    } as never)
+    expect(out).toMatchObject({ status: 'incomplete', reason: 'cancelled' })
+    expect(readdirSync(d)).toEqual([])
+  })
+
+  it('an unchanged card: the copy is kept, after the second read matched', async () => {
+    const out = await copyLive(Buffer.from(CARD_DATA))
+    expect(out).toMatchObject({ status: 'done', sha256: CARD_SHA })
+  })
+})
+
+describe('the second read of a Windows copy', () => {
+  it('if the card cannot be opened the second time: says so, closes what it opened, keeps nothing', async () => {
+    let opens = 0
+    let closes = 0
+    const d = dest()
+    const out = await copyCard({
+      openCard: async () => {
+        opens++
+        if (opens === 2) throw Object.assign(new Error('denied'), { code: 'EACCES' })
+        const h = await open(CARD, 'r')
+        return {
+          read: (b: Buffer, o: number, l: number, p: number) => h.read(b, o, l, p),
+          close: async () => {
+            closes++
+            await h.close()
+          }
+        }
+      },
+      cardBytes: CARD_BYTES,
+      partitions: [],
+      destFolder: d,
+      baseName: 'second-open',
+      freeBytes: async () => 10 * 1024 * 1024 * 1024,
+      block: MB,
+      twoReads: true,
+      flush: async () => undefined
+    } as never)
+    expect(out).toMatchObject({ status: 'incomplete', reason: 'read-error' })
+    expect(String((out as { message: string }).message)).toMatch(/second time/)
+    expect(opens).toBe(2)
+    expect(closes).toBe(1)
+    expect(readdirSync(d)).toEqual([])
   })
 })

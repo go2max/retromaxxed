@@ -42,6 +42,13 @@ export interface CopyOptions {
   destFolder: string
   /** File name without extension: letters, digits, dot, dash and underscore. */
   baseName: string
+  /**
+   * Windows: the card cannot be unmounted, so it is read while it stays mounted, and then read a second time. The
+   * second read is compared byte for byte with the file; any difference means a program changed the card.
+   */
+  twoReads?: boolean
+  /** Windows: flushes the card's buffers before the second read. Changes no data. */
+  flush?: () => Promise<void>
   /** Only when the person chose it: read past bad spots, fill what cannot be read with zeros, and list them as gaps. */
   gapsAllowed?: boolean
   /** Free bytes of the folder: a function, so tests can give a small number. */
@@ -52,7 +59,7 @@ export interface CopyOptions {
   owner?: { uid: number; gid: number } | null
   now?: () => Date
   signal?: AbortSignal
-  onProgress?: (done: number, total: number, stage: 'reading' | 'checking') => void
+  onProgress?: (done: number, total: number, stage: 'reading' | 'checking' | 'card-check') => void
   block?: number
 }
 
@@ -60,7 +67,7 @@ export type CopyOutcome =
   | { status: 'done'; path: string; recordPath: string; bytes: number; sha256: string; gaps: Gap[] }
   | {
       status: 'incomplete'
-      reason: 'read-error' | 'cancelled' | 'write-error' | 'check-mismatch' | 'record-missing' | 'exists' | 'too-little-room' | 'bad-name' | 'bad-folder' | 'on-card'
+      reason: 'read-error' | 'cancelled' | 'write-error' | 'check-mismatch' | 'record-missing' | 'exists' | 'too-little-room' | 'bad-name' | 'bad-folder' | 'on-card' | 'card-changed'
       /** Byte position of the read error, or of the first difference, when known. */
       position: number | null
       /** Room needed and room free, for 'too-little-room'. */
@@ -281,6 +288,37 @@ export async function copyCard(opts: CopyOptions): Promise<CopyOutcome> {
     }
     out = null
 
+    // 1b. Windows only: flush, then read the whole card a second time and compare it with the file, byte for byte.
+    // Any difference means something changed the card while it was being copied. Nothing is kept then.
+    if (opts.twoReads) {
+      if (cancelled()) {
+        await cleanup()
+        return fail('cancelled', 'The copy was stopped. Nothing was kept.', total)
+      }
+      try {
+        await opts.flush?.()
+      } catch {
+        // The flush is a courtesy: a failure to flush is not a change to the card.
+      }
+      const again = await compareWithCard(opts, imageTemp, total, block, cancelled)
+      if (again.kind === 'cancelled') {
+        await cleanup()
+        return fail('cancelled', 'The copy was stopped. Nothing was kept.', again.at)
+      }
+      if (again.kind === 'read-error') {
+        await cleanup()
+        return fail('read-error', `The card could not be read the second time at byte ${again.at}. Nothing was kept.`, again.at)
+      }
+      if (again.kind === 'file-error') {
+        await cleanup()
+        return fail('write-error', 'The copy could not be read back for the check. Nothing was kept.', null)
+      }
+      if (again.kind === 'different') {
+        await cleanup()
+        return fail('card-changed', `A program changed the card while it was copied: the first difference is at byte ${again.at}. Nothing was kept. You can try again.`, again.at)
+      }
+    }
+
     // 2. Read the file again and compare. A second look at the file, not at the card.
     if (cancelled()) {
       await cleanup()
@@ -347,6 +385,63 @@ async function writeAll(handle: FileHandle, bytes: Uint8Array, position: number)
     const r = await handle.write(bytes, done, bytes.length - done, position + done)
     if (r.bytesWritten <= 0) throw new Error('short write')
     done += r.bytesWritten
+  }
+}
+
+/**
+ * Reads the card again from the start and compares every block with the file. Stops at the first difference.
+ * Progress is reported as stage 'card-check'.
+ */
+async function compareWithCard(
+  opts: CopyOptions,
+  filePath: string,
+  total: number,
+  block: number,
+  cancelled: () => boolean
+): Promise<
+  | { kind: 'same' }
+  | { kind: 'different'; at: number }
+  | { kind: 'read-error'; at: number }
+  | { kind: 'file-error' }
+  | { kind: 'cancelled'; at: number }
+> {
+  // The card is opened first and closed in the outer finally, whatever happens to the file handle.
+  let card: ReadOnlyCard
+  try {
+    card = await opts.openCard()
+  } catch {
+    return { kind: 'read-error', at: 0 }
+  }
+  try {
+    let file: FileHandle
+    try {
+      file = await open(filePath, 'r')
+    } catch {
+      return { kind: 'file-error' }
+    }
+    try {
+      const a = Buffer.allocUnsafe(block)
+      const b = Buffer.allocUnsafe(block)
+      for (let off = 0; off < total; off += block) {
+        if (cancelled()) return { kind: 'cancelled', at: off }
+        const n = Math.min(block, total - off)
+        const got = await readRange(card, a, n, off)
+        if (!got.ok) return { kind: 'read-error', at: got.at }
+        const fr = await file.read(b, 0, n, off)
+        if (fr.bytesRead !== n) return { kind: 'different', at: off + Math.max(0, fr.bytesRead) }
+        if (!a.subarray(0, n).equals(b.subarray(0, n))) {
+          let i = 0
+          while (a[i] === b[i]) i++
+          return { kind: 'different', at: off + i }
+        }
+        opts.onProgress?.(off + n, total, 'card-check')
+      }
+      return { kind: 'same' }
+    } finally {
+      await file.close().catch(() => undefined)
+    }
+  } finally {
+    await card.close().catch(() => undefined)
   }
 }
 
