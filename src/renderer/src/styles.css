@@ -800,6 +800,8 @@ mark { background: var(--focus-ring); color: inherit; border-radius: 2px; }
 .move-step-body p { max-width: 62ch; }
 .move-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
 .move-way { min-width: 0; align-content: start; }
+.move-fold { border-top: 1px solid var(--line); padding-top: 0.75rem; min-width: 0; }
+.move-fold > summary { cursor: pointer; padding: 0.25rem 0; }
 .move-cards, .move-options { display: grid; gap: 0.75rem; min-width: 0; }
 .move-card, .move-option { border-top: 1px solid var(--line); padding-top: 0.625rem; min-width: 0; overflow-wrap: anywhere; }
 .move-card.refused { color: var(--muted); }

@@ -35,10 +35,12 @@ export function StepWrite(props: StepProps) {
           The project for {chosen?.system.name} only supports writing its cards with Rufus, so this app doesn't write the card itself. The app can't check that write, so it checks only that the card has a start-up part.
         </p>
       )}
-      <div className="move-grid">
-        {!rufusOnly && <AppWay props={props} onView={apply} />}
+      {/* One column: the card list comes first, and the Rufus steps are folded below it (open when Rufus is the only way). */}
+      {!rufusOnly && <AppWay props={props} onView={apply} />}
+      <details className="move-fold" open={rufusOnly}>
+        <summary>Use Rufus instead (Windows)</summary>
         <RufusWay props={props} onView={apply} />
-      </div>
+      </details>
       <p className="callout">{UNREADABLE_NOTE}</p>
       <NextStep props={props} step={4} />
     </div>
@@ -137,6 +139,7 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
   useEffect(() => {
     setWriting(progress !== null)
   }, [progress])
+
 
   const card = cards?.find((c) => c.id === picked) ?? null
   const practiced = view.practiceOk !== null && card !== null && view.practiceOk.cardId === card.id && view.practiceOk.imageSha256 === view.image?.sha256
