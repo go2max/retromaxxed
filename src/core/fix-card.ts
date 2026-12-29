@@ -4,6 +4,7 @@ import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { crc32 } from 'node:zlib'
 import { applyStreamedFiles, undoChange, type StreamedFile } from './changes'
+import { discFindingFor } from './ps1-cards'
 import { applyEmulatorChoice, applyGameFix } from './game-fix'
 import { inspectGame, locate } from './game-check'
 import { compareReads, applyPatchPieces, type FixRecipe } from './fix-recipe'
@@ -76,11 +77,43 @@ export async function lookAtGame(drive: Drive, gameId: string, readOnce: (path: 
   }
 }
 
+/** What the app says before any other emulator is suggested or tried for a game. Null when nothing blocks it. */
+export type DiscGate = { ok: true } | { ok: false; reason: string }
+
+/**
+ * The disc check comes first (#350). A disc that is cut off or won't start is a broken file: another emulator can't
+ * fix it, so none is suggested. A PSP game is not checked by the app yet, so it says that first and suggests nothing.
+ * Other consoles are not blocked here.
+ */
+export async function discGate(drive: Drive, gameId: string): Promise<DiscGate> {
+  const located = locate(gamesPartitions(drive), gameId)
+  if (!located) return { ok: true }
+  const slash = located.localId.indexOf('/')
+  if (slash <= 0) return { ok: true }
+  const folder = located.localId.slice(0, slash)
+  const fileName = located.localId.slice(located.localId.lastIndexOf('/') + 1)
+  if (folder === 'psp') {
+    return { ok: false, reason: "This is a PSP game. The app can't check the game file yet, so no other emulator is suggested." }
+  }
+  if (folder !== 'psx') return { ok: true }
+  const finding = await discFindingFor(join(located.root, folder), fileName).catch(() => null)
+  if (finding && (finding.verdict === 'wont-start' || finding.verdict === 'likely-menu')) {
+    const first = finding.reasons[0] ?? 'The disc file is not complete.'
+    return { ok: false, reason: `The disc file fails the disc check: ${first} Fix the file first. Another emulator won't help with a broken disc, so none is suggested.` }
+  }
+  return { ok: true }
+}
+
+/** What tryEmulator returns: the existing outcome, or a refusal with words for the person (the disc check said no). */
+export type EmulatorTry = GameFixOutcome | { status: 'refused'; reason: string }
+
 /**
  * Tries one emulator for this game only, through the fix the checker already offers (#175). Only an emulator the
- * checker offers for this game is used, so a recipe can't pick anything else.
+ * checker offers for this game is used, so a recipe can't pick anything else. The disc check runs first.
  */
-export async function tryEmulator(drive: Drive, gameId: string, emulator: string, core: string | null): Promise<GameFixOutcome> {
+export async function tryEmulator(drive: Drive, gameId: string, emulator: string, core: string | null): Promise<EmulatorTry> {
+  const gate = await discGate(drive, gameId)
+  if (!gate.ok) return { status: 'refused', reason: gate.reason }
   const now = await inspectGame(drive, gameId).catch(() => null)
   if (!now) return { status: 'failed', reason: 'other' }
   const proposal = now.proposals.find((p) => p.payload.type === 'switch' && p.payload.emulator === emulator && p.payload.core === core)

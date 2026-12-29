@@ -175,6 +175,17 @@ function imageFinding(path: string): DiscFinding {
 }
 
 /**
+ * The disc check for one disc file in a folder, by its name. Null for a file that is not a disc. Reads the folder's names
+ * (never links) and the disc's header only. Used before any emulator is filled in or changed.
+ */
+export async function discFindingFor(folder: string, fileName: string): Promise<DiscFinding | null> {
+  if (!DISC_EXT.includes(extOf(fileName))) return null
+  const names = await readdir(folder).catch(() => null)
+  if (!names) return { verdict: 'cannot-tell', reasons: ['The folder could not be read, so the disc could not be checked.'] }
+  return checkGame(folder, fileName, names, [])
+}
+
+/**
  * The verdict for one game from the files it names. Each type is checked for what can be seen in the file. The
  * handheld's file system is case-sensitive, so a name with other capitals is a miss there and is reported as one.
  */

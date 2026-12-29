@@ -78,6 +78,7 @@ export function registerRecipeIpc(deps: RecipeIpcDeps): void {
         ], { undo: out.undoId })
         return { status: 'done', undoId: out.undoId }
       }
+      if (out.status === 'refused') return { status: 'failed', reason: out.reason }
       if (out.status === 'changed') return { status: 'failed', reason: 'This emulator is not one the app lists for this game, so nothing was changed.' }
       return { status: 'failed', reason: 'The emulator could not be set, so nothing was changed.' }
     })
