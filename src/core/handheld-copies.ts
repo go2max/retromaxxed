@@ -332,7 +332,7 @@ async function readCopyData(storeMount: string, pick: CopyPick): Promise<Buffer 
 export interface CopyApplyOutcome {
   parts: { label: string; saves: number; outcome: ApplyOutcome }[]
   refused: string[]
-  failure: 'changed-since-preview' | 'other' | null
+  failure: 'changed-since-preview' | 'card-file-list' | 'other' | null
 }
 
 /** Puts back what a preview showed. Each games partition is one change that History can undo. */

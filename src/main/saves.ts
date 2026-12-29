@@ -9,7 +9,7 @@ import { buildSavesView, type SavesView } from '../core/saves-view'
 import { fingerprintOf, keepSaves, setDismissed, vaultIndexOf, type KeepOutcome, type VersionRef } from '../core/save-vault'
 import { markTold, readRecords, recordKeepRun, setCopyOff } from '../core/save-keep-choice'
 import { runInBackground } from './background'
-import { applyRestore, planRestore, type RestoreOutcome, type RestorePreview, type RestoreTarget } from '../core/save-restore'
+import { applyRestore, blockedRestore, planRestore, type RestoreOutcome, type RestorePreview, type RestoreTarget } from '../core/save-restore'
 import { applyBackupRestore, planBackupRestore, type BackupRestoreOutcome, type BackupRestorePreview, type PartitionAssignment } from '../core/backup-restore'
 import { listBackups } from '../core/backup'
 import { applyBootRestore, planBootRestore, type BootRestoreOutcome, type BootRestorePreview } from '../core/boot-restore'
@@ -264,7 +264,7 @@ export function registerSaveHandlers(deps: SavesDeps): void {
     if (typeof planId !== 'string' || !PLAN_ID.test(planId)) throw new Error('Invalid preview')
     return locked(deps, async () => {
       const drive = await deps.findDrive(id)
-      if (drive && (await deps.writeBlocked(drive))) return null
+      if (drive && (await deps.writeBlocked(drive))) return { parts: [], refused: [], failure: 'card-file-list' as const }
       return drive ? applyHandheldRestore(drive, planId) : null
     })
   })
@@ -283,7 +283,7 @@ export function registerSaveHandlers(deps: SavesDeps): void {
     return locked(deps, async () => {
       try {
         const drive = await deps.findDrive(id)
-        if (drive && (await deps.writeBlocked(drive))) return null
+        if (drive && (await deps.writeBlocked(drive))) return blockedRestore()
         const vault = drive && deps.vaultFor(drive)
         if (!drive || !vault) return null
         const restore = await applyRestore(drive, vault, planId, progress.send)
@@ -319,7 +319,7 @@ export function registerSaveHandlers(deps: SavesDeps): void {
       return locked(deps, async () => {
         try {
           const drive = await deps.findDrive(id)
-          if (drive && (await deps.writeBlocked(drive))) return null
+          if (drive && (await deps.writeBlocked(drive))) return blockedRestore()
           const vault = drive && deps.vaultFor(drive)
           if (!drive || !vault) return null
           const restore = await applyBackupRestore(drive, vault, planId, chosen as string[], progress.send)
@@ -350,7 +350,7 @@ export function registerSaveHandlers(deps: SavesDeps): void {
       return locked(deps, async () => {
         try {
           const drive = await deps.findDrive(id)
-          if (drive && (await deps.writeBlocked(drive))) return null
+          if (drive && (await deps.writeBlocked(drive))) return { status: 'failed', reason: 'card-file-list' }
           if (!drive) return null
           return await applyBootRestore(drive, planId, { secondConfirm }, progress.send)
         } finally {
