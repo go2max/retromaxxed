@@ -23,8 +23,7 @@ can't share one physical button.
 - No app screen yet: no picture editor, no preview (#39). Only the card file and the handheld side exist.
 - Not run on a handheld: the button numbers need an R36S check.
 - Precedence is RetroArch's rule; tests check the files written, not RetroArch's use of them.
-- Standalone emulators and sort-by-controller folders are not handled.
-- Issue #154 (borders) is not started.
+- Not handled: standalone emulators, sort-by-controller folders. Issue #154 (borders) is not started.
 
 ## Done when
 | Line | Status | Test |
