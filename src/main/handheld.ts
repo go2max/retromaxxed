@@ -401,7 +401,7 @@ export function registerHandheld(deps: HandheldDeps): void {
       const drive = await deps.findDrive(id)
       if (drive && (await deps.writeBlocked(drive))) return null
       if (!drive) return null
-      const outcome = await installHelper(drive)
+      const outcome = await installHelper(drive, currentHelpLevel())
       if (outcome.status !== 'changed') {
         await recordEntry(
           drive,

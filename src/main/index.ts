@@ -1,3 +1,5 @@
+import { secondStartSteps } from './second-start'
+import { openHelpLink } from './help-outside'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, net, shell, type OpenDialogOptions, type WebContents } from 'electron'
 import { handheldSourceUrl } from '../core/source-link'
 import { randomBytes } from 'node:crypto'
@@ -67,6 +69,7 @@ import { handheldChecking } from './handheld'
 import { toolsRunning } from './tools'
 import { applySavedTheme, registerThemeHandlers, windowBackground } from './theme'
 import { installHelpGate, loadHelpLevel, registerHelpLevelHandlers } from './help-level'
+import { registerSafeFilesHandlers } from './safe-files-ipc'
 import { registerTools } from './tools'
 import { gateCardWrite } from './write-gate'
 import { BLOCK_SENTENCE, fileListStatusOf, type FileListStatus, type RepairReply } from '../core/write-gate'
@@ -1240,8 +1243,11 @@ ipcMain.handle('cheats:save', async (_event, id: unknown, gameId: unknown, codes
 
 registerThemeHandlers()
 registerHelpLevelHandlers()
+registerSafeFilesHandlers()
 
 ipcMain.handle('links:project', () => shell.openExternal(SITE))
+// Outside links from the Help tab. Only the allow list in src/core/help.ts can open (src/main/help-outside.ts).
+ipcMain.handle('help:outside', (_event, url: unknown) => openHelpLink(url))
 ipcMain.handle('links:handheld-app', () => shell.openExternal(handheldSourceUrl(__BUILD_COMMIT__)))
 // The window sends field texts only. The address is built in src/main/device-report.ts from a fixed base.
 ipcMain.handle('links:report-device', (_event, fields: unknown) => openDeviceForm(fields, (url) => shell.openExternal(url)))
@@ -1379,10 +1385,22 @@ applySettingsPlace()
 const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) app.quit()
 app.on('second-instance', () => {
-  const window = BrowserWindow.getAllWindows()[0]
-  if (!window) return
-  if (window.isMinimized()) window.restore()
-  window.focus()
+  // The first window is brought back however it is: hidden, minimised, or closed while the app keeps running (macOS).
+  const windows = BrowserWindow.getAllWindows()
+  const steps = secondStartSteps(
+    windows.map((w) => ({ destroyed: w.isDestroyed(), minimized: w.isMinimized(), visible: w.isVisible() })),
+    process.platform,
+    app.isReady()
+  )
+  const window = windows.find((w) => !w.isDestroyed())
+  for (const step of steps) {
+    if (step === 'create-window') createWindow()
+    else if (!window) continue
+    else if (step === 'restore') window.restore()
+    else if (step === 'show') window.show()
+    else if (step === 'focus') window.focus()
+    else if (step === 'steal-focus') app.focus({ steal: true })
+  }
 })
 
 // A crash note is written for any error nothing else caught. Installed before the app is ready, so an early error is caught too.

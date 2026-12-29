@@ -24,6 +24,7 @@ import { freeBytesOf } from '../../core/archives'
 import { planFiles } from '../../core/changes'
 import { gamesPartitions } from '../../core/scan'
 import { checkPortMaster } from '../../core/portmaster-check'
+import { gateFile } from '../safe-files-gate'
 import {
   applyFullUpgrade,
   discardScratch,
@@ -95,7 +96,7 @@ function publicPlan(plan: PortPlan, planId: string, picks: Session['picks']) {
     planId,
     blocked: plan.blocked,
     folder: AUTOINSTALL,
-    rows: plan.rows.map((r) => ({ id: r.id, name: r.name, bytes: r.bytes, state: r.state, reason: r.reason, checked: r.checked })),
+    rows: plan.rows.map((r) => ({ id: r.id, name: r.name, bytes: r.bytes, state: r.state, reason: r.reason, checked: r.checked, note: r.note })),
     dotFiles: plan.dotFiles,
     freeBytes: plan.freeBytes,
     neededBytes: plan.neededBytes,
@@ -116,7 +117,9 @@ const choose: ToolAction = async (context) => {
       unreadable.push(nameOf(abs))
       continue
     }
-    picks.push({ name: nameOf(abs), ...measured, abs })
+    // Safe Files (#362): a program. It waits for its answer; a warned zip is not copied. Only a checksum is sent.
+    const safety = await gateFile(measured.sha256, 'program')
+    picks.push({ name: nameOf(abs), ...measured, abs, safety })
   }
   if (picks.length === 0) return { status: 'refused', reason: "None of these files could be read. Nothing was copied." }
   const planId = randomBytes(8).toString('hex')

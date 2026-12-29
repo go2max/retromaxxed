@@ -6,7 +6,7 @@
  * here and never sent out. Card paths are never sent out either: the window gets names, sizes and reasons.
  * Copies go through applyStreamedFiles in changes.ts, so History can undo them.
  */
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { lstat, open, readdir, readFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
@@ -25,6 +25,8 @@ import {
   type IncomingFile,
 } from '../../core/game-import'
 import { gamesPartitions } from '../../core/scan'
+import { kindOfName } from '../../core/safe-check'
+import { gateFile } from '../safe-files-gate'
 import { checkDrive } from '../../core/safety'
 import type { MainTool, ToolAction, ToolContext } from '../../core/tool-types'
 import type { Drive, Partition } from '../../core/types'
@@ -188,10 +190,12 @@ const choose: ToolAction = async (context, args) => {
     let crc = 0
     let seen = 0
     let unreadable = false
+    const sha = createHash('sha256')
     try {
       for await (const chunk of createReadStream(abs, { highWaterMark: CHUNK })) {
         if (context.signal.aborted) return { status: 'cancelled' }
         crc = crc32Update(crc, chunk as Uint8Array)
+        sha.update(chunk as Uint8Array)
         seen += chunk.length
         context.progress(seen, info.size)
       }
@@ -199,7 +203,9 @@ const choose: ToolAction = async (context, args) => {
       unreadable = true
     }
     const complete = unreadable || seen !== info.size ? null : await completeFor(abs, name, info.size)
-    files.push({ name, bytes: info.size, text, link: false, unreadable: unreadable || seen !== info.size, complete })
+    // Safe Files (#362): a checksum only. A warned file is not copied; a game with no answer goes on and says so.
+    const safety = unreadable || seen !== info.size ? null : await gateFile(sha.digest('hex'), kindOfName(name))
+    files.push({ name, bytes: info.size, text, link: false, unreadable: unreadable || seen !== info.size, complete, safety })
     picks.push({ abs, bytes: info.size, crc32: crc })
   }
 

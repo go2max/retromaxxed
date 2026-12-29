@@ -1,0 +1,96 @@
+[
+  {
+    "id": "job-get-free-virustotal-key",
+    "kind": "job",
+    "title": "How do I get a free VirusTotal key?",
+    "also": [
+      "virustotal key",
+      "api key",
+      "get key",
+      "free key",
+      "how get key"
+    ],
+    "short": "Make your own free account with VirusTotal, copy its key, then paste it in Safe files. The key is yours, not the app's.",
+    "body": [
+      {
+        "type": "list",
+        "items": [
+          "1. Open Safe files from the side panel.",
+          "2. Sign up with VirusTotal yourself, on its own website. The app does not make the account.",
+          "3. Copy your key from your account page.",
+          "4. Paste your key in Safe files and save it. Nothing is sent until you say yes."
+        ]
+      }
+    ],
+    "where": "safe-files",
+    "links": [
+      "free-key",
+      "virustotal"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-check-files-virustotal",
+    "kind": "job",
+    "title": "How do I check files on a card with VirusTotal?",
+    "also": [
+      "check files virustotal",
+      "safe files check",
+      "check this card",
+      "scan files"
+    ],
+    "short": "Say yes in Safe files, then choose the kinds of file and press Check this card. Nothing leaves this computer except checksums.",
+    "body": [
+      {
+        "type": "list",
+        "items": [
+          "1. Open Safe files from the side panel and read What is sent. Say yes.",
+          "2. Open the Tools tab, then Check a new handheld's card, and find the Safe files check.",
+          "3. Tick at least one kind of file to check, then press Check this card.",
+          "4. Read each result. Nothing known is not a pass."
+        ]
+      }
+    ],
+    "where": "check-up",
+    "links": [
+      "virustotal",
+      "nothing-known",
+      "problem-couldnt-ask-virustotal"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-free-card-after-repair",
+    "kind": "job",
+    "title": "How does a card become free again after a repair?",
+    "also": [
+      "card free again",
+      "after repair",
+      "card blocked",
+      "dont write",
+      "repaired card"
+    ],
+    "short": "The block stays until a new check says fine. Repair the card outside the app, after a backup, then check it again.",
+    "body": [
+      {
+        "type": "list",
+        "items": [
+          "1. Back up the whole card first. Do not repair before this.",
+          "2. Repair the card with a tool outside the app, or use a new card.",
+          "3. Put the card in and open the Tools tab, then Check the card for errors, or Check again.",
+          "4. If the answer is fine, changes can go on. If it is still Don't write to this card, do not change the card. Ask for help."
+        ]
+      }
+    ],
+    "where": "card-errors",
+    "links": [
+      "dont-write",
+      "damaged-file-list",
+      "problem-card-blocked"
+    ],
+    "outside": [],
+    "tried": "no"
+  }
+]

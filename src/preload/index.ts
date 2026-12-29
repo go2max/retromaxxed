@@ -12,6 +12,7 @@ import type { EjectOutcome as MoveEjectOutcome } from '../core/types'
 import type { MoveView } from '../main/move-state'
 import type { ThemeChoice } from '../core/theme'
 import type { HelpLevel } from '../core/help-level'
+import type { SafeFilesStatus } from '../main/safe-files-ipc'
 import type { UpdateState } from '../main/app-update'
 import { handheldApi } from './handheld-api'
 import { savesApi } from './saves-api'
@@ -68,7 +69,7 @@ const moveApi = {
     ipcRenderer.invoke('move:begin', driveId),
   startOver: (driveId: string): Promise<boolean> => ipcRenderer.invoke('move:start-over', driveId),
   go: (driveId: string, step: number): Promise<MoveView | null> => ipcRenderer.invoke('move:go', driveId, step),
-  copyChoose: (driveId: string): Promise<MoveView | null> => ipcRenderer.invoke('move:copy-choose', driveId),
+  copyChoose: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:copy-choose', driveId),
   copyPlan: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:copy-plan', driveId),
   copyStart: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:copy-start', driveId),
   copySkip: (driveId: string): Promise<MoveView | null> => ipcRenderer.invoke('move:copy-skip', driveId),
@@ -97,7 +98,9 @@ const moveApi = {
     skipCheck = false
   ): Promise<{ status: 'blocked'; why: string; found?: string | null } | { status: 'outcome'; outcome: FlashOutcome }> =>
     ipcRenderer.invoke('move:write', driveId, cardId, typed, anyway === true, acceptUnknown === true, skipCheck === true),
-  computerCheck: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:computer-check', driveId),
+  computerCheck: (driveId: string, fresh = false): Promise<unknown> => ipcRenderer.invoke('move:computer-check', driveId, fresh),
+  copyConsoles: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:copy-consoles', driveId),
+  copyChoice: (driveId: string, choice: unknown): Promise<unknown> => ipcRenderer.invoke('move:copy-choice', driveId, choice),
   cancelWrite: (): Promise<boolean> => ipcRenderer.invoke('move:write-cancel'),
   rufusCard: (driveId: string, cardId: string): Promise<unknown> => ipcRenderer.invoke('move:rufus-card', driveId, cardId),
   models: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:models', driveId),
@@ -317,6 +320,14 @@ const api = {
       ipcRenderer.removeListener('tools:progress', listener)
     }
   },
+  /** Safe Files (#362): the yes, the key (typed once, saved encrypted, never sent back) and the key page. No paths. */
+  safeFiles: {
+    status: (): Promise<SafeFilesStatus> => ipcRenderer.invoke('safe-files:status'),
+    consent: (yes: true): Promise<SafeFilesStatus> => ipcRenderer.invoke('safe-files:consent', yes),
+    saveKey: (key: string): Promise<{ ok: boolean; reason?: string; status: SafeFilesStatus }> => ipcRenderer.invoke('safe-files:save-key', key),
+    removeKey: (): Promise<SafeFilesStatus> => ipcRenderer.invoke('safe-files:remove-key'),
+    openKeyPage: (): Promise<void> => ipcRenderer.invoke('safe-files:open-key-page')
+  },
   /** The colour theme: System, Light or Dark. Saved on this computer. */
   theme: {
     get: (): Promise<ThemeChoice> => ipcRenderer.invoke('theme:get'),
@@ -336,6 +347,8 @@ const api = {
     note: (): Promise<string | null> => ipcRenderer.invoke('settings-place:note')
   },
   openProject: (): Promise<void> => ipcRenderer.invoke('links:project'),
+  /** Opens an outside link from the Help tab. The main process checks it against the allow list. */
+  openHelpLink: (url: string): Promise<boolean> => ipcRenderer.invoke('help:outside', url),
   /** Opens the handheld app's code on GitHub. The address is fixed in the main process. */
   openHandheldSource: (): Promise<void> => ipcRenderer.invoke('links:handheld-app'),
   /** Opens the report form with these answers filled in. The address is built in the main process. */

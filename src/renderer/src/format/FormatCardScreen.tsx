@@ -12,6 +12,8 @@ interface CardRow {
   isSystem: boolean
   verdict: { ok: boolean; text: string } | null
   filesOnCard: number | null
+  /** The file count in plain words, with no full stop at the end. Shown only for a card that can be used. */
+  filesText: string
   /** The server's decision: the name must be typed (the card may hold files, or can't be read). */
   needsName: boolean
   partitions: { label: string | null; filesystem: string | null; size: number | null; mounted: boolean }[]
@@ -36,12 +38,6 @@ const DEFAULT_LABEL = 'ROMS2'
 function gigabytes(bytes: number | null): string {
   if (bytes === null) return 'size unknown'
   return `${Math.round(bytes / 1e9)} GB`
-}
-
-function filesWords(card: CardRow): string {
-  if (card.filesOnCard === null) return "Couldn't count the files. Type the name to confirm."
-  if (card.filesOnCard === 0) return 'No files'
-  return `${card.filesOnCard} top-level ${card.filesOnCard === 1 ? 'item' : 'items'}`
 }
 
 /** Makes a card the games card. Warns first, then checks, then runs. Shows ready only when the check passed. */
@@ -174,12 +170,13 @@ export function FormatCardScreen({ systemDriveId, onExit }: { systemDriveId: str
                   />{' '}
                   <strong>{c.name}</strong> · {gigabytes(c.size)}
                 </label>
-                <p style={{ margin: '4px 0 0 24px' }}>
-                  {c.partitions.length} {c.partitions.length === 1 ? 'partition' : 'partitions'}. {filesWords(c)}.
-                </p>
-                {c.verdict && !c.verdict.ok && (
+                {c.verdict && !c.verdict.ok ? (
                   <p id={`why-${c.id}`} style={{ margin: '4px 0 0 24px' }}>
                     Not used: {c.verdict.text}
+                  </p>
+                ) : (
+                  <p style={{ margin: '4px 0 0 24px' }}>
+                    {c.partitions.length} {c.partitions.length === 1 ? 'partition' : 'partitions'}. {c.filesText}.
                   </p>
                 )}
               </li>

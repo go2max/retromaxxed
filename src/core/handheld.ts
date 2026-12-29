@@ -700,7 +700,7 @@ class Refused extends Error {
  * Copies the helper into the tools folder, and makes the settings file if there isn't one. The helper then runs once
  * from the Tools menu on the handheld. A different file with the same name is never replaced.
  */
-export async function installHelper(drive: Drive): Promise<HandheldOutcome> {
+export async function installHelper(drive: Drive, helpLevel: HelpLevel | null = null): Promise<HandheldOutcome> {
   return writeCard(drive, async (root) => {
     const tools = join(root, TOOLS)
     const studio = join(root, FOLDER)
@@ -710,7 +710,16 @@ export async function installHelper(drive: Drive): Promise<HandheldOutcome> {
     await ensureFolder(studio)
     await ensureFolder(join(studio, BACKGROUNDS)).catch(() => {})
     if ((await kindOf(join(studio, SETTINGS))) === 'missing') {
-      await writeFileSafely(studio, SETTINGS, Buffer.from(formatSettings(DEFAULT_SETTINGS, false), 'utf8'))
+      await writeFileSafely(studio, SETTINGS, Buffer.from(formatSettings(DEFAULT_SETTINGS, false, {}, [], undefined, undefined, null, helpLevel, false), 'utf8'))
+    } else if (helpLevel !== null) {
+      // An older card's settings get the answer too, and everything else in them is kept as it is.
+      const current = await readFileSafely(join(studio, SETTINGS), MAX_SETTINGS_BYTES)
+      if (current.kind === 'file') {
+        const parsed = parseFull(current.text)
+        if (parsed.helpLevel !== helpLevel) {
+          await writeFileSafely(studio, SETTINGS, Buffer.from(formatSettings(parsed.settings, parsed.removeRequested, parsed.choices, parsed.kept, parsed.menu, undefined, parsed.theme, helpLevel, false), 'utf8'))
+        }
+      }
     }
     const scans = await scanThemes(join(root, 'themes'))
     const themeText = Buffer.from(themesConf(scans), 'utf8')

@@ -47,6 +47,8 @@ UNIT_DIR="$FS/etc/systemd/system"
 ARK_HOME="$FS/home/ark"
 HOOK_START="$ARK_HOME/.emulationstation/scripts/game-start/rk3326-studio.sh"
 HOOK_END="$ARK_HOME/.emulationstation/scripts/game-end/rk3326-studio.sh"
+# The handheld's own answer to "How much should the app do for you?", used when settings.conf has none (see read_help_answer).
+HELP_FILE="$CARD/help-level.txt"
 # Names this app used before it became one file. Removed only when they carry our marker.
 OLD_TOOL_NAMES=("RK3326 Studio Helper.sh" "RK3326 Studio Leaderboard.sh" "RK3326 Studio Clean Up Last Played.sh")
 # The screen and the buttons. dialog reads the d-pad and buttons through gptokeyb; nothing here asks for typing.
@@ -320,7 +322,43 @@ ui_menu() { # text name...
 
 # ---- Small helpers ----
 
-say() { printf '%s\n' "$@"; }
+say() { printf '%s\n' "$@"; SAID="${SAID:+$SAID }$*"; }
+
+# Keeps a note of a failed step where it survives a power-off. On a card that refuses writes, the note goes to the Linux
+# side (/var/lib/rk3326-studio, when sudo works), then to the home folder. When the card takes writes again, the note is
+# copied there (see note_copy_to_card). Logs in /dev/shm are gone at the next start, so they are not used.
+note_failure() { # what
+  local what=$1 when ro line place
+  when=$(date '+%Y-%m-%d %H:%M' 2>/dev/null)
+  ro=$(awk -v m="$ROMS_ROOT" '$2 == m { print $4 }' "$FS/proc/mounts" 2>/dev/null | head -n 1)
+  line=$(printf '%s  %s did not finish: %s' "$when" "$what" "${SAID:-no reason given}")
+  [ -n "$ro" ] && line="$line
+  games card mount options: $ro"
+  if [ -n "$CARD_WRITE_REASON" ]; then
+    as_root mkdir -p "$VARLIB" 2>/dev/null && printf '%s\n' "$line" | as_root tee -a "$VARLIB/install-problem.txt" >/dev/null 2>&1 && { printf '%s' "$VARLIB/install-problem.txt"; return 0; }
+  fi
+  for place in "$CARD/install-problem.txt" "$ARK_HOME/rk3326-studio-install-problem.txt"; do
+    { printf '%s\n' "$line"; } >> "$place" 2>/dev/null && { printf '%s' "$place"; return 0; }
+  done
+  return 1
+}
+
+# When the card takes writes again, a note kept on the Linux side is copied to the card, then removed from there.
+note_copy_to_card() {
+  local src="$VARLIB/install-problem.txt"
+  [ -f "$src" ] || return 0
+  as_root cat "$src" 2>/dev/null >> "$CARD/install-problem.txt" 2>/dev/null && as_root rm -f -- "$src" 2>/dev/null
+  return 0
+}
+
+# Plain words for the screen: what the card said, in one sentence, and what to do.
+card_reason() {
+  case "$CARD_WRITE_REASON" in
+    "") printf '%s' "" ;;
+    "the card is read-only") printf '%s' "The games card is read-only right now. Turn the handheld off, put the card in your computer and use Check card in RK3326 Studio." ;;
+    *) printf 'The card: %s.' "$CARD_WRITE_REASON" ;;
+  esac
+}
 
 # Runs a command as root on the handheld. Tests run in the fake root, which needs no sudo.
 as_root() {
@@ -352,7 +390,49 @@ version_newer() {
   return 1
 }
 
-installed() { [ -f "$BOOT_BIN" ] && [ ! -L "$BOOT_BIN" ] && grep -q "$MARKER" "$BOOT_BIN"; }
+# Installed means the start-up script is ours AND the last install did not say it failed (helper.json "installed": false),
+# so a failed install is finished by opening the app again.
+installed() {
+  [ -f "$BOOT_BIN" ] && [ ! -L "$BOOT_BIN" ] && grep -q "$MARKER" "$BOOT_BIN" || return 1
+  [ -f "$CARD/helper.json" ] && [ ! -L "$CARD/helper.json" ] && grep -q '"installed": false' "$CARD/helper.json" && return 1
+  return 0
+}
+
+# Checks that this handheld can write to its card: a small file is written, read back and removed. Sets
+# CARD_WRITE_REASON (read-only, full, no permission, or "the write did not work") when it fails. Nothing else is touched.
+CARD_WRITE_REASON=""
+card_write_check() {
+  local t="$CARD/write-test.rk3326-tmp" err rc back
+  CARD_WRITE_REASON=""
+  err=$( { mkdir -p -- "$CARD" && printf 'rk3326 write test\n' > "$t"; } 2>&1 ); rc=$?
+  if [ "$rc" = 0 ]; then
+    back=$(cat -- "$t" 2>/dev/null)
+    [ "$back" = "rk3326 write test" ] || { rc=1; err="$err read back differently"; }
+  fi
+  rm -f -- "$t" 2>/dev/null
+  if [ "$rc" = 0 ] && [ -e "$t" ]; then rc=1; err="$err could not be removed Read-only"; fi
+  [ "$rc" = 0 ] && return 0
+  case "$err" in
+    *[Rr]ead-only*) CARD_WRITE_REASON="the card is read-only" ;;
+    *[Nn]o\ space*|*[Ff]ull*) CARD_WRITE_REASON="the card is full" ;;
+    *[Pp]ermission*|*[Dd]enied*) CARD_WRITE_REASON="this app has no permission to write to the card" ;;
+    *) CARD_WRITE_REASON="the write did not work" ;;
+  esac
+  return 1
+}
+
+# The part that failed in the last install (the first one), and the sentence that says so.
+INSTALL_PART=""
+note_part() { [ -n "$INSTALL_PART" ] || INSTALL_PART="$1"; SAID="${SAID:+$SAID; }The $1 could not be written."; }
+install_failure_text() {
+  local why ro
+  card_write_check
+  ro=$(awk -v m="$ROMS_ROOT" '$2 == m { print $4 }' "$FS/proc/mounts" 2>/dev/null | head -n 1)
+  case ",$ro," in *,ro,*) CARD_WRITE_REASON="the card is read-only" ;; esac
+  why=$(card_reason)
+  note_failure install >/dev/null
+  printf 'The install did not finish. The %s could not be written. %s Open RK3326 Studio again from the Tools menu to finish it.' "${INSTALL_PART:-start-up parts}" "$why"
+}
 
 # Writes one journal line before the change it describes. Fields are tab separated.
 journal() {
@@ -453,20 +533,22 @@ RK3326_STUDIO_SETTINGS
 # Puts the start-up parts in place. Safe to run again: files already right are left alone.
 install_payloads() {
   local failed=0
-  mkdir -p "$CARD" "$STATE" || { say "The card could not be written."; return 1; }
+  INSTALL_PART=""
+  mkdir -p "$CARD" "$STATE" || { note_part "card"; write_status false; return 1; }
   [ -f "$SETTINGS" ] || { default_settings > "$SETTINGS.tmp" && mv -f "$SETTINGS.tmp" "$SETTINGS"; }
-  put_file "$PAYLOAD_BOOT" "$BOOT_BIN" 755 yes || failed=1
-  put_file "$(unit_before)" "$UNIT_DIR/rk3326-studio-before.service" 644 yes || failed=1
-  put_file "$(unit_volume)" "$UNIT_DIR/rk3326-studio-volume.service" 644 yes || failed=1
-  put_file "$PAYLOAD_GAME_START" "$HOOK_START" 755 no || failed=1
-  put_file "$PAYLOAD_GAME_END" "$HOOK_END" 755 no || failed=1
+  put_file "$PAYLOAD_BOOT" "$BOOT_BIN" 755 yes || { failed=1; note_part "start-up script"; }
+  put_file "$(unit_before)" "$UNIT_DIR/rk3326-studio-before.service" 644 yes || { failed=1; note_part "first start-up service"; }
+  put_file "$(unit_volume)" "$UNIT_DIR/rk3326-studio-volume.service" 644 yes || { failed=1; note_part "volume start-up service"; }
+  put_file "$PAYLOAD_GAME_START" "$HOOK_START" 755 no || { failed=1; note_part "game-start script"; }
+  put_file "$PAYLOAD_GAME_END" "$HOOK_END" 755 no || { failed=1; note_part "game-end script"; }
   as_root systemctl daemon-reload >/dev/null 2>&1
   # systemd makes this folder when the volume unit is first enabled into it. It is written down first, so removal
   # takes it back too (only when it is empty). A folder that was already there is left alone.
   wants="$UNIT_DIR/emulationstation.service.wants"
-  if [ ! -e "$wants" ] && [ ! -L "$wants" ]; then journal mkdir system "$wants" || failed=1; fi
-  as_root systemctl enable rk3326-studio-before.service rk3326-studio-volume.service >/dev/null 2>&1 || failed=1
-  write_status
+  if [ ! -e "$wants" ] && [ ! -L "$wants" ]; then journal mkdir system "$wants" || { failed=1; note_part "start-up service list"; }; fi
+  as_root systemctl enable rk3326-studio-before.service rk3326-studio-volume.service >/dev/null 2>&1 || { failed=1; note_part "start-up services"; }
+  # helper.json says installed only when every part is in place.
+  if [ "$failed" = 0 ]; then write_status true; else write_status false; fi
   return "$failed"
 }
 
@@ -478,7 +560,7 @@ install_all() {
     say "RK3326 Studio installed. It takes effect at the next start."
     return 0
   fi
-  say "RK3326 Studio is partly installed. Open it again from the Tools menu to finish."
+  say "$(install_failure_text)"
   return 1
 }
 
@@ -492,10 +574,11 @@ remove_old_names() {
   done
 }
 
-write_status() {
-  local tmp="$CARD/helper.json.tmp"
+write_status() { # true or false: whether every part of the install is in place
+  local tmp="$CARD/helper.json.tmp" yes=true
+  [ "$1" = true ] || yes=false
   mkdir -p "$CARD" || return 1
-  printf '{\n  "format": 1,\n  "version": "%s",\n  "installed": true\n}\n' "$HELPER_VERSION" > "$tmp" && mv -f -- "$tmp" "$CARD/helper.json"
+  printf '{\n  "format": 1,\n  "version": "%s",\n  "installed": %s\n}\n' "$HELPER_VERSION" "$yes" > "$tmp" && mv -f -- "$tmp" "$CARD/helper.json"
 }
 
 remove_all() {
@@ -514,6 +597,7 @@ remove_all() {
   as_root systemctl daemon-reload >/dev/null 2>&1
   # Temporary files left by a power cut while a file was being written (names end in .tmp or .rk3326-tmp, or start with app-tmp-).
   rm -f -- "$CARD"/app-tmp-* "$CARD"/*.tmp "$CARD"/*.rk3326-tmp 2>/dev/null
+  rm -f -- "$HELP_FILE" "$HELP_FILE.tmp" 2>/dev/null
   rm -f -- "$CARD/settings.conf" "$CARD/helper.json" "$CARD/themes.conf" "$CARD/games.jsonl" \
     "$CARD/worked.txt" "$CARD/wifi-check.txt" "$CARD/wifi-check.txt.tmp" "$CARD/screen-effects.txt" "$CARD/screen-effects.txt.rk3326-tmp" \
     "$CARD/ssh-request.txt" "$CARD/ssh-answer.txt" "$CARD/ssh-answer.txt.rk3326-tmp" \
@@ -528,14 +612,81 @@ remove_all() {
   return "$failed"
 }
 
+# ---- How much the app does for you (docs/maintainers/filling-in.md) ----
+
+# Reads the answer into HELP_LEVEL ("auto" or "technical"). Returns 1 when there is none. The computer's answer is
+# the help= line in settings.conf; without one, the handheld's own answer in help-level.txt is used. A settings file
+# that is a link, too big, unreadable or has a help= line that is not one of the two words (or two of them) is damaged:
+# that counts as not answered, and the handheld's own answer is not used then.
+read_help_answer() {
+  local f="$SETTINGS" n=0 v="" line size
+  HELP_LEVEL=""
+  HELP_SOURCE=""
+  if [ -e "$f" ] || [ -L "$f" ]; then
+    [ -f "$f" ] && [ ! -L "$f" ] || return 1
+    size=$(wc -c < "$f" 2>/dev/null | tr -d ' ')
+    case "$size" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$size" -le 4096 ] || return 1
+    while IFS= read -r line || [ -n "$line" ]; do
+      case "$line" in help=*) n=$(( n + 1 )); v="${line#help=}" ;; esac
+    done < "$f"
+    if [ "$n" -gt 0 ]; then
+      [ "$n" = 1 ] || return 1
+      case "$v" in auto|technical) HELP_LEVEL="$v"; HELP_SOURCE=computer; return 0 ;; esac
+      return 1
+    fi
+  fi
+  f="$HELP_FILE"
+  [ -f "$f" ] && [ ! -L "$f" ] || return 1
+  line=$(head -n 1 "$f" 2>/dev/null)
+  case "$line" in
+    help=auto) HELP_LEVEL=auto; HELP_SOURCE=handheld ;;
+    help=technical) HELP_LEVEL=technical; HELP_SOURCE=handheld ;;
+    *) return 1 ;;
+  esac
+  return 0
+}
+
+# Saves the answer on the card, in a whole file swapped in at once. A power cut leaves the old answer or the new one.
+save_help_answer() { # auto|technical
+  local tmp="$HELP_FILE.tmp"
+  [ ! -L "$HELP_FILE" ] || return 1
+  mkdir -p "$CARD" || return 1
+  printf 'help=%s\n' "$1" > "$tmp" && sync "$tmp" 2>/dev/null; mv -f -- "$tmp" "$HELP_FILE" || { rm -f -- "$tmp"; return 1; }
+  sync 2>/dev/null
+  return 0
+}
+
+# Asks once, before anything else is touched. Only the answer is saved; B, Escape or "Not now" changes nothing.
+# The first choice is the suggested one ("Do it for me"); it is never picked for the person.
+ask_help_level() {
+  local choice rc word
+  have_dialog || return 1
+  choice=$(ui_menu "How much should the app do for you?
+You can change it later in the desktop app." "Do it for me" "Let me decide")
+  rc=$?
+  [ "$rc" = 0 ] || return 1
+  case "$choice" in
+    "Do it for me") word=auto ;;
+    "Let me decide") word=technical ;;
+    *) return 1 ;;
+  esac
+  save_help_answer "$word" || { say "The answer could not be saved, so nothing was changed."; return 1; }
+  HELP_LEVEL="$word"
+  HELP_SOURCE=handheld
+  return 0
+}
+
 # ---- The screens that the app itself shows ----
 
 screen_update() {
   ui_yesno "A newer RK3326 Studio is on the card ($APP_VERSION). Update the start-up parts now?" no || return 0
+  SAID=""
   if install_payloads; then
     ui_msg "Updated. The new version takes effect at the next start."
   else
-    ui_msg "The update did not finish. Try again from the menu."
+    note_failure update >/dev/null
+    ui_msg "The update did not finish. $(card_reason) Try again from the menu."
   fi
   return 0
 }
@@ -546,15 +697,28 @@ screen_remove() {
   exit $?
 }
 
-# First run: one short screen, then a question.
+# First run. "Do it for me" has one screen: the question, with Yes marked first. "Let me decide" shows the explanation first.
 first_run() {
+  if [ "$HELP_LEVEL" = auto ]; then
+    if ui_yesno "Adds start-up settings and one Tools entry. Nothing changes until you say yes. Install?"; then
+      if install_all; then
+        ui_msg "Installed. Settings take effect at the next start. Change them in the desktop app."
+      else
+        ui_msg "$(install_failure_text)"
+      fi
+    else
+      ui_msg "Nothing was installed."
+    fi
+    return 0
+  fi
   ui_msg "RK3326 Studio adds settings that apply at every start: start-up volume, background pictures, and recording of games that drop back to the menu. It also adds one entry to the Tools menu. Nothing changes until you say yes."
   # The question's default is No: nothing is installed unless the person chooses Yes.
   if ui_yesno "Install RK3326 Studio now?" no; then
+    SAID=""
     if install_all; then
       ui_msg "Installed. Your settings take effect at the next start. Settings are changed in the desktop app."
     else
-      ui_msg "The install did not finish. Some parts may already be in place. Open RK3326 Studio again from the Tools menu to finish it."
+      ui_msg "$(install_failure_text)"
     fi
   else
     ui_msg "Nothing was installed."
@@ -562,14 +726,36 @@ first_run() {
   return 0
 }
 
+# The usual jobs come first when the person chose "Do it for me": the first item is the one A opens. Other screens keep
+# their order. Only the order on the screen changes; each name still runs its own screen.
+USUAL_FIRST=("Find a game" "Bring back a save" "Test this handheld" "Status")
+menu_order() {
+  local want name i found
+  if [ "$HELP_LEVEL" != auto ]; then printf '%s\n' "${MENU_NAMES[@]}"; return 0; fi
+  for want in "${USUAL_FIRST[@]}"; do
+    for name in "${MENU_NAMES[@]}"; do [ "$name" = "$want" ] && printf '%s\n' "$name"; done
+  done
+  for name in "${MENU_NAMES[@]}"; do
+    found=0
+    for want in "${USUAL_FIRST[@]}"; do [ "$name" = "$want" ] && found=1; done
+    [ "$found" = 1 ] || printf '%s\n' "$name"
+  done
+}
+
 main_menu() {
   local -a items
   local choice i rc
   while true; do
-    items=("${MENU_NAMES[@]}")
+    items=()
+    while IFS= read -r i; do items+=("$i"); done < <(menu_order)
     if version_newer "$APP_VERSION" "$(installed_version)"; then items+=("Update"); fi
     items+=("Remove")
-    choice=$(ui_menu "Choose an item. B goes back." "${items[@]}")
+    # A longer list scrolls: say so, so Update and Remove at the bottom are found.
+    if [ "${#items[@]}" -gt $(( UI_H - 6 )) ]; then
+      choice=$(ui_menu "Choose an item. B goes back. More below: scroll down." "${items[@]}")
+    else
+      choice=$(ui_menu "Choose an item. B goes back." "${items[@]}")
+    fi
     rc=$?
     [ "$rc" = 2 ] && return 1
     [ "$rc" = 0 ] || return 0
@@ -594,6 +780,21 @@ main() {
   if have_dialog && ! start_ui; then
     cannot_read_buttons
     return 1
+  fi
+  # The card must take a write before anything else: a read-only or full card gets one screen, and nothing is tried.
+  if ! card_write_check; then
+    ui_msg "This handheld can't write to its card right now. Games can't save either.
+Reason: $CARD_WRITE_REASON.
+Take the card to your computer and open RK3326 Studio."
+    return 1
+  fi
+  note_copy_to_card
+  # The question comes first: until it is answered, nothing on the card is changed.
+  if ! read_help_answer; then
+    if ! ask_help_level; then
+      ui_msg "Nothing was changed. You will be asked again the next time you open RK3326 Studio."
+      return 0
+    fi
   fi
   if [ -f "$SETTINGS" ] && [ ! -L "$SETTINGS" ] && grep -qx 'remove=1' "$SETTINGS"; then
     if ui_yesno "RK3326 Studio was asked to remove itself. Remove it now?" no; then

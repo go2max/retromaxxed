@@ -3,6 +3,7 @@ import type { PlaceStatus } from '../../../core/types'
 import { SET_UP_STEPS, setUpStart } from '../../../core/set-up'
 import { roomCheck, roomWords, type RoomCheck } from '../../../core/backup-room'
 import { cardRoles } from '../../../core/card-roles'
+import { HelpWord } from '../help/HelpWord'
 
 export interface SetUpCard {
   id: string
@@ -70,7 +71,7 @@ export function SetUp({ cards, onPick }: { cards: SetUpCard[]; onPick: (driveId:
 
   return (
     <section className="set-up" aria-labelledby="set-up-title">
-      <h2 id="set-up-title">Set up my handheld</h2>
+      <h2 id="set-up-title"><HelpWord id="setup-my-handheld">Set up my handheld</HelpWord></h2>
 
       <h3>1. Back up your card first</h3>
       {placeFailed && <p className="callout problem" role="alert">The backup place couldn't be read. Nothing is changed.</p>}
@@ -134,7 +135,7 @@ export function SetUp({ cards, onPick }: { cards: SetUpCard[]; onPick: (driveId:
                 <li key={card.id}>
                   <span className="row-name">{card.name}</span>
                   <span className="value muted">
-                    {card.hasSystem === true ? 'Has a system' : card.hasSystem === false ? 'No system found' : 'System not read'}
+                    {card.hasSystem === true ? 'Has a system' : card.hasSystem === false ? <>No <HelpWord id="system">system</HelpWord> found</> : 'System not read'}
                     {card.size !== null ? `, ${roomWords(card.size)}` : ''}
                   </span>
                   <span className="value muted">

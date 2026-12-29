@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, type ComponentType, type Muta
 import { matchesText } from '../../../core/search'
 import type { ToolResult } from '../../../core/tool-types'
 import { LEAVE_TEXT } from './edit-details/fields'
+import { HelpWithPage, ToolProblemHelp } from '../help/HelpWord'
+import { PROBLEM_TEXT } from '../../../core/help-problems'
 import './tools.css'
 
 export interface ToolScreenProps {
@@ -33,21 +35,26 @@ const tools = Object.values(modules)
   .map(({ tool }) => tool)
   .sort((a, b) => a.title.localeCompare(b.title))
 
-const PROBLEMS: Record<Exclude<ToolResult, { ok: true }>['reason'], string> = {
-  busy: 'Something else is using the card. Wait for it to finish, then try again.',
-  'card-gone': 'The card was taken out. Put it back in and try again.',
-  cancelled: 'Stopped.',
-  failed: "That didn't work. Try again, and check the card is still in."
-}
-
 /** A plain sentence for a result that isn't ok. A card's own "don't write" sentence (from the main process) comes first. */
 export function problemText(result: Exclude<ToolResult, { ok: true }>): string {
-  return result.message ?? PROBLEMS[result.reason]
+  return result.message ?? PROBLEM_TEXT[result.reason]
 }
 
 /** The Tools tab: a list by group, and one tool open at a time. Lives in Report, so an open tool survives switching tabs. */
-export function ToolsTab({ driveId, unsaved }: { driveId: string; unsaved: MutableRefObject<boolean> }) {
-  const [openId, setOpenId] = useState<string | null>(null)
+export function ToolsTab({
+  driveId,
+  unsaved,
+  startTool = null
+}: {
+  driveId: string
+  unsaved: MutableRefObject<boolean>
+  /** A tool to open at once, asked for by the Help tab. */
+  startTool?: string | null
+}) {
+  const [openId, setOpenId] = useState<string | null>(startTool)
+  useEffect(() => {
+    if (startTool !== null) setOpenId(startTool)
+  }, [startTool])
   const setUnsaved = useCallback((value: boolean) => void (unsaved.current = value), [unsaved])
   // Back and Escape ask first when the open tool holds choices that leaving would drop.
   const leaveTool = () => {
@@ -109,6 +116,8 @@ export function ToolsTab({ driveId, unsaved }: { driveId: string; unsaved: Mutab
           <h2 tabIndex={-1} className="tool-title">{open.title}</h2>
           <p className="muted">{open.summary}</p>
         </div>
+        <HelpWithPage page={open.id} />
+        <ToolProblemHelp />
         <open.Screen driveId={driveId} run={run} cancel={() => void window.studio.cancelTool(open.id)} progress={progress} openTool={setOpenId} onUnsaved={setUnsaved} />
       </section>
     )

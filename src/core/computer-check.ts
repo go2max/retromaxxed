@@ -58,9 +58,14 @@ export interface Facts {
    * setup: the program is there but lost its execute bit (npm does this). The app sets that itself before use.
    */
   unpacker: { found: boolean | null; starts: boolean | null; setup?: boolean }
+  /** Looks still running. Their lines say "Looking…". Empty or missing when every look has answered. */
+  pending?: PendingKey[]
 }
 
-export type LineState = 'fine' | 'attention' | 'unknown'
+export type LineState = 'fine' | 'attention' | 'unknown' | 'looking'
+
+/** Keys of looks that are still running. A pending look is "Looking…", never "couldn't tell". */
+export type PendingKey = 'power' | 'folder:copy' | 'folder:download' | 'folder:unpack' | 'size:copy' | 'unpacker'
 
 export interface Line {
   id: string
@@ -97,6 +102,8 @@ export interface CheckResult {
   blocked: Blocked[]
   /** True on battery. The window asks to plug in before a card is written. */
   askPlugIn: boolean
+  /** True while some look hasn't answered yet. The window asks again in a moment. */
+  busy: boolean
 }
 
 const STEP_FOR: Record<Purpose, 1 | 3> = { copy: 1, download: 3, unpack: 3 }
@@ -141,9 +148,13 @@ export function decide(facts: Facts): CheckResult {
     if (known === undefined || (known === null && f.freeBytes !== null)) freeOf.set(f.disk, f.freeBytes)
   }
   const diskName = (key: string) => `Disk ${diskOrder.indexOf(key) + 1}`
+  const pending = new Set<PendingKey>(facts.pending ?? [])
+  const looking = (id: string, title: string): Line => ({ id, title, state: 'looking', text: 'Looking…' })
 
   // Power
-  if (facts.power === 'battery') {
+  if (pending.has('power')) {
+    lines.push(looking('power', 'Power'))
+  } else if (facts.power === 'battery') {
     lines.push({ id: 'power', title: 'Power', state: 'attention', text: 'This computer is on battery. Plug it in before a card is written.' })
   } else if (facts.power === 'mains') {
     lines.push({ id: 'power', title: 'Power', state: 'fine', text: 'Not on battery.' })
@@ -157,7 +168,9 @@ export function decide(facts: Facts): CheckResult {
     const id = `folder-${f.purpose}`
     // A folder not chosen yet has no line: it isn't a problem, and it is checked when it is chosen.
     if (!f.chosen) continue
-    if (f.writable === null) {
+    if (pending.has(`folder:${f.purpose}`)) {
+      lines.push(looking(id, title))
+    } else if (f.writable === null) {
       lines.push({ id, title, state: 'unknown', text: "Couldn't tell whether this account can write to the folder." })
     } else if (!f.writable) {
       lines.push({ id, title, state: 'attention', text: `This account can't write to ${PLACE[f.purpose]}.` })
@@ -179,16 +192,21 @@ export function decide(facts: Facts): CheckResult {
     let state: LineState
     let freeUp: string | null = null
     let text: string
+    const sizing = needsHere.some((n) => pending.has(`size:${n.purpose}` as PendingKey))
     if (free === null) {
       state = 'unknown'
       text = "Couldn't tell how much space is free."
+    } else if (sizing) {
+      state = 'looking'
+      text = `Looking at how big the games and saves are. ${formatFreeUp(free)} free.`
     } else if (known > free) {
       // A known need that doesn't fit: block the steps that need it, and say how much to free.
       state = 'attention'
       freeUp = formatFreeUp(known - free)
       text = `Needs ${formatFreeUp(known)} for sure, ${formatFreeUp(free)} free. Free about ${freeUp}.`
       for (const n of needsHere) {
-        if (n.known && n.bytes !== null) blocked.push({ step: STEP_FOR[n.purpose], text: `Not enough space on ${name}. Free about ${freeUp} to go ahead.` })
+        if (!(n.known && n.bytes !== null)) continue
+        blocked.push({ step: STEP_FOR[n.purpose], text: blockedText(n.purpose, name, n.bytes!, free) })
       }
     } else if (unknownNeed) {
       state = 'unknown'
@@ -214,7 +232,9 @@ export function decide(facts: Facts): CheckResult {
   }
 
   // Unpacker
-  if (facts.unpacker.found === true && facts.unpacker.setup) {
+  if (pending.has('unpacker')) {
+    lines.push(looking('unpacker', 'Unpacking program'))
+  } else if (facts.unpacker.found === true && facts.unpacker.setup) {
     lines.push({ id: 'unpacker', title: 'Unpacking program', state: 'fine', text: 'The program that unpacks systems is there. The app sets it up before it is used.' })
   } else if (facts.unpacker.found === null) {
     lines.push({ id: 'unpacker', title: 'Unpacking program', state: 'unknown', text: "Couldn't tell whether the program that unpacks systems is there." })
@@ -229,7 +249,18 @@ export function decide(facts: Facts): CheckResult {
   }
 
   const ready = lines.every((l) => l.state === 'fine')
-  return { ready, lines, disks, blocked: dedupeBlocked(blocked), askPlugIn: facts.power === 'battery' }
+  return { ready, lines, disks, blocked: dedupeBlocked(blocked), askPlugIn: facts.power === 'battery', busy: pending.size > 0 }
+}
+
+/**
+ * The words for a step that can't go ahead for lack of room. Plain: how much the games need, how much is free, and
+ * what the person can do. The copy's words name the three ways out. Other steps keep the short words.
+ */
+export function blockedText(purpose: Purpose, disk: string, need: number, free: number): string {
+  if (purpose === 'copy') {
+    return `The games and saves on the old card need ${formatFreeUp(need)}, and ${disk} has ${formatFreeUp(free)} free. Choose a folder on another drive, copy only the saves or the consoles you pick, or leave this step out if a copy already exists.`
+  }
+  return `Not enough space on ${disk}. Free about ${formatFreeUp(need - free)} to go ahead.`
 }
 
 function dedupeBlocked(items: Blocked[]): Blocked[] {

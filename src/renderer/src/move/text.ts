@@ -152,10 +152,12 @@ export function flashOutcomeText(outcome: FlashOutcome): { title: string; body: 
 }
 
 /** A line of "Check this computer", in plain words. */
-export function checkWord(state: 'fine' | 'attention' | 'unknown'): string {
+export function checkWord(state: 'fine' | 'attention' | 'unknown' | 'looking'): string {
   switch (state) {
     case 'fine':
       return 'Fine'
+    case 'looking':
+      return 'Looking…'
     case 'attention':
       return 'Needs attention'
     default:
