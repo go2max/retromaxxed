@@ -1,6 +1,6 @@
 # Work log: several card readers at once (#370), part 1 of 3
 
-**Status:** part 1 only. The lock exists and is tested. Nothing uses it yet, so the app still runs one job at a time.
+**Status:** parts 1 and 2 (a, b) done. Tools run per card (see `370-several-readers-state.md`). Still whole-app: formats, moves, saves copy, handheld writes, guided set-up, backup. Part 3 (window line per card, card hold) not done.
 
 ## What it does
 `src/core/card-locks.ts` is a pure lock. A job claims what it uses, all at once or nothing:
@@ -28,10 +28,10 @@ Files: `src/core/card-locks.ts`, `test/card-locks.test.ts` (19 tests).
 | `src/core/flash/lock.ts` | Write a card image (flash) | Write: target card. Read: source card | Whole app today (`assertNoFlash`) |
 | `src/main/index.ts` (`setSystemCheckAllowed`) | Computer's own card checks (diskutil, chkdsk) | Read: any card | None |
 
-## Not done (parts 2 and 3)
-- The busy flag and flash lock are still in place; part 2 replaces them at each row above.
-- Per-tool state (`running` in `src/main/tools.ts`, plans in `src/main/tools/*.ts`) is still per tool.
-- Window per-card line, quit message, card hold (part 3). No test runs two real fills yet.
+## Not done
+- Part 3: the window's per-card line and card hold. Tool progress is per card; the sidebar doesn't show it yet.
+- Real fill tool run twice at once is not driven end to end: the test uses the same claim and gate on real files.
+- `test/handheld-tester.test.ts` fails here (16 tests): this machine's `rm` is a guard. Same on the base branch.
 
 ## Decisions
 - Shared things are always exclusive, even readers. A claim with no card and no shared thing is refused.
