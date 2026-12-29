@@ -12,6 +12,7 @@ import { MyCards } from './my-cards/MyCards'
 import { useHelpLevel } from './help-level/useHelpLevel'
 import { HelpLevelAsk } from './help-level/HelpLevelAsk'
 import { HelpLevelControl } from './help-level/HelpLevelControl'
+import { SetUp, type SetUpCard } from './setup/SetUp'
 import { CrashBanner, CrashProbe, PageBoundary } from './CrashNotes'
 
 const POLL_MS = 4000
@@ -31,7 +32,7 @@ export function App() {
   answered.current = help.level !== null
   const labels = cardLabels(cards ?? [])
   // The kind of each listed card, as the scan and the person's choices give it. Null until it has been read.
-  const [kinds, setKinds] = useState<{ id: string; name: string; kind: CardLayout }[] | null>(null)
+  const [kinds, setKinds] = useState<{ id: string; name: string; kind: CardLayout; empty: boolean | null }[] | null>(null)
   const [kindVersion, setKindVersion] = useState(0)
   const cardIds = (cards ?? []).map((c) => c.id).join('\n')
   useEffect(() => {
@@ -63,6 +64,18 @@ export function App() {
   const [formatting, setFormatting] = useState<CardReport | null>(null)
   const movingRef = useRef(false)
   movingRef.current = moving !== null
+
+  // The one start: the card the person picked opens the existing move flow, which opens the first step not done.
+  const startSetUp = async (driveId: string) => {
+    setProblem(null)
+    const found = await window.studio.scanCard(driveId).catch(() => null)
+    if (!found) {
+      setProblem('That card is no longer connected. Plug it back in to try again.')
+      return
+    }
+    setReport(found)
+    setMoving(found)
+  }
 
   const open = useCallback(async (load: () => Promise<CardReport | null>) => {
     const ticket = ++latest.current
@@ -211,7 +224,10 @@ export function App() {
             <h1>It's safe to take the card out.</h1>
           </section>
         ) : (
-          <Welcome onSample={() => void open(() => window.studio.openSample())} />
+          <Welcome
+            onSample={() => void open(() => window.studio.openSample())}
+            setUp={{ cards: (cards ?? []).map((c) => setUpCard(c, labels.get(c.id) ?? c.name, kinds)), onPick: (id) => void startSetUp(id) }}
+          />
         )}
         {/* Always mounted, so a card plugged in while a report is open is still read in the background (#139). */}
         <div hidden={moving !== null || scanning || report !== null || ejectedId !== null}>
@@ -223,7 +239,7 @@ export function App() {
   )
 }
 
-function Welcome({ onSample }: { onSample: () => void }) {
+function Welcome({ onSample, setUp }: { onSample: () => void; setUp: { cards: SetUpCard[]; onPick: (id: string) => void } }) {
   return (
     <section className="welcome">
       <h1>Plug in your handheld's SD card</h1>
@@ -234,6 +250,14 @@ function Welcome({ onSample }: { onSample: () => void }) {
       <button className="primary" onClick={onSample}>
         Try a sample card
       </button>
+      <SetUp {...setUp} />
     </section>
   )
+}
+
+/** A listed card as the start sees it. "Has a system" and "empty" come from the scan (cards:kinds). */
+function setUpCard(card: Drive, name: string, kinds: { id: string; kind: CardLayout; empty: boolean | null }[] | null): SetUpCard {
+  const found = kinds?.find((k) => k.id === card.id)
+  const hasSystem = found === undefined ? null : found.kind === 'system-and-games' || found.kind === 'system-only'
+  return { id: card.id, name, size: card.size, hasSystem, empty: found?.empty ?? null }
 }

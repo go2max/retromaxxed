@@ -907,6 +907,28 @@ button.outline.danger { border-color: var(--red); color: var(--red); }
 .crash-page h2 { font-size: 1.1rem; margin: 0 0 0.75rem; }
 .crash-page p { margin: 0 0 1rem; color: var(--muted); }
 
+/* Set up my handheld (the start on the Cards page): space between the parts, so it reads calmly. */
+.set-up {
+  margin-top: 2.5rem;
+  display: grid;
+  gap: 0.75rem;
+}
+.set-up h2 {
+  font-size: 1.25rem;
+  margin: 0;
+}
+.set-up h3 {
+  font-size: 1rem;
+  margin: 1rem 0 0;
+}
+.set-up-steps {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+.set-up .rows li {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.75rem 0;
 /* The handheld's save copies on the Saves tab: one line per copy, with the button on the right. */
 .copies-list {
   list-style: none;
