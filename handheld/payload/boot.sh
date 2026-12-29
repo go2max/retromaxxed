@@ -117,6 +117,7 @@ load_settings() {
   HIDDEN_SET=0
   HIDDEN=""
   SORT=""
+  THEME_CHOICE=""
   while IFS= read -r line || [ -n "$line" ]; do
     line=${line%$'\r'}
     case "$line" in
@@ -157,6 +158,10 @@ load_settings() {
       sort=*)
         value=${line#sort=}
         case "$value" in none|alpha|manufacturer|hardware|releaseDate) SORT=$value ;; esac
+        ;;
+      theme=*)
+        value=${line#theme=}
+        case "$value" in ''|.*) ;; *) printf '%s\n' "$value" | grep -qE '^[A-Za-z0-9_][A-Za-z0-9._ -]{0,79}$' && THEME_CHOICE=$value ;; esac
         ;;
     esac
   done < "$SETTINGS"
@@ -796,6 +801,29 @@ clock_remove_line() {
   [ -f "$SETTINGS" ] && [ ! -L "$SETTINGS" ] || return 0
   grep -q '^clock=' "$SETTINGS" || return 0
   grep -v '^clock=' "$SETTINGS" > "$tmp" && cat "$tmp" > "$SETTINGS" && rm -f -- "$tmp" || rm -f -- "$tmp"
+}
+
+# ---- Theme: the menu's theme, chosen in the desktop app (settings.conf "theme=") ----
+
+# Sets the menu's ThemeSet only when the chosen theme is still on the card with a readable theme.xml. Otherwise the
+# menu's own theme is put back from the journal, so an earlier choice never stays behind. No "theme=" line means the
+# journal's original line goes back, exactly as it was before the app changed it.
+apply_theme() {
+  local name="$THEME_CHOICE" dir=""
+  if [ -z "$name" ]; then
+    restore_matching themeset
+    return 0
+  fi
+  dir=$(theme_dir "$name") || dir=""
+  if [ -n "$dir" ] && [ -f "$dir/theme.xml" ] && [ ! -L "$dir/theme.xml" ] && [ -r "$dir/theme.xml" ] && [ -s "$dir/theme.xml" ]; then
+    set_key themeset "$ES_SETTINGS" ThemeSet es "<string name=\"ThemeSet\" value=\"$name\" />" ||
+      { CHOICE_NOTES+=("The theme $name could not be set in es_settings.cfg. The menu keeps its own theme."); write_choice_notes; }
+  else
+    CHOICE_NOTES+=("The theme $name is not on the card with a readable theme.xml, so the menu keeps its own theme.")
+    restore_matching themeset
+    write_choice_notes
+  fi
+  return 0
 }
 
 # ---- Backgrounds ----
@@ -1763,13 +1791,28 @@ probe_wifi() {
 
 # ---- Status for the app ----
 
+# The system's own name: the title line of the plymouth theme file, when it is a plain file with a title that
+# needs no cleaning. Prints nothing otherwise (a link, a damaged or missing file, a title with odd characters).
+plymouth_title() {
+  local f="$FS/usr/share/plymouth/themes/text.plymouth" raw clean
+  [ -f "$f" ] && [ ! -L "$f" ] || return 0
+  raw=$(grep -m 1 '^title=' "$f" 2>/dev/null | cut -c 7-)
+  clean=$(printf '%s' "$raw" | tr -cd 'A-Za-z0-9 ._()-' | head -c 80)
+  [ -n "$clean" ] && [ "$clean" = "$raw" ] && printf '%s' "$clean"
+  return 0
+}
+
 write_status() { # theme
-  local system screen time tmp="$CARD/helper.json.tmp"
-  system=$(sed -n 's/^PRETTY_NAME="\(.*\)"$/\1/p' "$FS/etc/os-release" 2>/dev/null | tr -cd 'A-Za-z0-9 ._()-' | head -c 80)
+  local base system title screen time tmp="$CARD/helper.json.tmp"
+  # PRETTY_NAME says what the system is based on (Debian, Ubuntu). The name is the title in the plymouth theme file.
+  base=$(sed -n 's/^PRETTY_NAME="\(.*\)"$/\1/p' "$FS/etc/os-release" 2>/dev/null | tr -cd 'A-Za-z0-9 ._()-' | head -c 80)
+  system="$base"
+  title=$(plymouth_title)
+  [ -n "$title" ] && system="$title"
   screen=$({ tr -cd '0-9,' < "$FS/sys/class/graphics/fb0/virtual_size"; } 2>/dev/null | head -c 20)
   time=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  printf '{\n  "format": 1,\n  "version": "%s",\n  "system": "%s",\n  "screen": "%s",\n  "theme": "%s",\n  "backgrounds": "%s",\n  "screensaver": %s,\n  "recordGames": %s,\n  "time": "%s"\n}\n' \
-    "$HELPER_VERSION" "$system" "$screen" "${1:-}" "$BACKGROUNDS" "$([ "$SCREENSAVER" = 1 ] && echo true || echo false)" \
+  printf '{\n  "format": 1,\n  "version": "%s",\n  "system": "%s",\n  "base": "%s",\n  "screen": "%s",\n  "theme": "%s",\n  "backgrounds": "%s",\n  "screensaver": %s,\n  "recordGames": %s,\n  "time": "%s"\n}\n' \
+    "$HELPER_VERSION" "$system" "$base" "$screen" "${1:-}" "$BACKGROUNDS" "$([ "$SCREENSAVER" = 1 ] && echo true || echo false)" \
     "$([ "$RECORD" = 1 ] && echo true || echo false)" "$time" > "$tmp" && mv -f -- "$tmp" "$CARD/helper.json"
 }
 
@@ -2601,6 +2644,7 @@ before_stage() {
   apply_core_overrides
   apply_timezone
   apply_clock
+  apply_theme
   local theme="" use_pictures=0
   theme=$(theme_in_use)
 
