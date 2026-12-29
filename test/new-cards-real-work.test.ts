@@ -74,6 +74,7 @@ const deps = (runner: Runner, extra: Partial<HelperJobDeps> = {}) => ({
   minCardBytes: 4 * MB,
   computerFolders: [],
   dataFolder: root,
+  freeBytes: async () => 1000 * GB,
   writesEnabled: true,
   flashingEnabled: true,
   helper: {

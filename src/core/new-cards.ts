@@ -132,6 +132,13 @@ export function startedBefore(s: NewCardsState): boolean {
   return s.step !== 'old-card' || s.oldCopyReady || s.systemDone || s.gamesDone
 }
 
+/** What to say while the typed word isn't there yet. The word stays exact, so nobody confirms by accident. Null: nothing to say. */
+export function eraseHint(text: string): string | null {
+  const typed = text.trim()
+  if (typed === '' || typed === 'ERASE' || 'ERASE'.startsWith(typed)) return null
+  return typed.toUpperCase() === 'ERASE' ? 'Almost: use capital letters, ERASE.' : 'Type the word ERASE, in capital letters.'
+}
+
 export function initialState(): NewCardsState {
   return {
     step: 'old-card',

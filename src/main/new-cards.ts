@@ -479,10 +479,10 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
   /** Measures a new card's speed after its check. A card that can't be measured fairly shows a sentence, never a number. */
   const measureAfterCheck = async (drive: Drive, label: string): Promise<void> => {
     const fresh = (await host.findCard(drive.id)) ?? drive
-    const measured = await host.work.measureCard(fresh, label, (p) => {
+    // Its result goes to the card's history. A test that didn't run is no fault of the card, so the page doesn't mention it.
+    await host.work.measureCard(fresh, label, (p) => {
       saved_ = { ...saved_, state: { ...saved_.state, progress: p } }
-    }, new AbortController().signal).catch((): NewCardSpeed => ({ status: 'not-measured', reason: 'The speed test could not run.' }))
-    if (measured.status === 'not-measured') notice = [notice, `${label}: speed not measured. ${measured.reason}`].filter(Boolean).join(' ')
+    }, startAbort.signal).catch(() => undefined)
   }
 
   /** The look of the menu, copied onto the system card. Ends the step only when it is done; otherwise the look stays pending. */
@@ -796,6 +796,8 @@ export interface RealDeps {
    */
   listDrives?: (platform: NodeJS.Platform) => Promise<Drive[]>
   runner?: CommandRunner
+  /** Free room in a folder. Left out by the app; the tests don't depend on how full their computer is. */
+  freeBytes?: (folder: string) => Promise<number>
 }
 
 /** The copy helper's result, as its job writes it (src/core/flash/copy-helper.ts). */
@@ -916,7 +918,7 @@ export function makeRealWork(deps: RealDeps): NewCardsWork {
     },
     async copyOld(drive, folder, progress, signal) {
       if (!enabled) return { status: 'not-available' }
-      const free = await freeBytesOf(folder)
+      const free = await (deps.freeBytes ?? freeBytesOf)(folder)
       const needed = (drive.size ?? 0) + ROOM_MARGIN_BYTES
       if (free < needed) return { status: 'no-room', needed, free }
       const baseName = `old-card-${dateStamp(new Date())}`
