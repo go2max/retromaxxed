@@ -16,6 +16,7 @@ import {
   screenCloneHint
 } from './identify'
 import { identifyBoard } from './board'
+import { readHelperSystem } from './helper-system'
 import { SECOND_CARD_NAME } from './card-kind'
 import type { BootOtherFile, CardLayout, CardReport, ConsoleSummary, Drive, DtbFile, DtbProblem, Partition } from './types'
 
@@ -82,6 +83,7 @@ export async function scanCard(drive: Drive, isSample = false): Promise<CardRepo
   else if (layout === 'games-only') notes.push('This looks like a second card that holds only games.')
 
   const screen = identifyScreen(dtbs)
+  const helper = await readHelperSystem(games?.mountPath ?? null, boot?.mountPath ?? null)
   const board = identifyBoard({
     dtbs,
     partitions: drive.partitions,
@@ -98,7 +100,8 @@ export async function scanCard(drive: Drive, isSample = false): Promise<CardRepo
     systemName: identifyKnownSystem({
       labels: drive.partitions.map((p) => p.label),
       startUpFiles,
-      hasStartUpPartition: boot !== undefined
+      hasStartUpPartition: boot !== undefined,
+      helper: { state: helper.state, name: helper.name }
     }),
     cloneHint: findCloneHint(dtbs) ?? screenCloneHint(screen),
     board,

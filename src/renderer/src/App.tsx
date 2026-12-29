@@ -5,6 +5,7 @@ import { MoveFlow } from './move/MoveFlow'
 import { FormatCardScreen } from './format/FormatCardScreen'
 import { ThemeChoiceControl } from './ThemeChoice'
 import { AppUpdateLine } from './AppUpdateLine'
+import { SettingsPlaceNote } from './SettingsPlaceNote'
 import { cardLabels, UNREADABLE_NOTE } from './card-notes'
 import { KIND_WORDS, pairCards, pairingLine, type KindedCard } from '../../core/card-kind'
 import { MyCards } from './my-cards/MyCards'
@@ -151,7 +152,10 @@ export function App() {
         </nav>
 
         <div className="side-foot">
-          <p>Early version. Always asks before changing a card.</p>
+          <div className="side-about">
+            <p>Early version. Always asks before changing a card.</p>
+            <SettingsPlaceNote />
+          </div>
           <ThemeChoiceControl />
           <AppUpdateLine />
           <button className="link" onClick={() => void window.studio.openProject()}>
