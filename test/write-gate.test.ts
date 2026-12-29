@@ -201,3 +201,25 @@ describe('the main-process gate', () => {
     forgetGate(drive)
   })
 })
+
+describe('an unsafe drive is never read', () => {
+  it('reports "couldn\'t check" for an exFAT partition on a drive that is not safe to touch', async () => {
+    const built = buildVolume({ files: [{ path: 'a.bin', bytes: 10 }] })
+    const image = join(dir, 'unsafe-part.img')
+    writeFileSync(image, built.bytes)
+    const drive: Drive = {
+      id: '/dev/unsafe-test',
+      name: 'Hard disk',
+      size: built.bytes.length + 1000,
+      bus: 'sata',
+      removable: false,
+      system: true,
+      partitions: [{ label: 'EASYROMS', filesystem: 'exfat', size: built.bytes.length, mountPath: null, device: image }]
+    }
+    const checks = await checkCardFiles(drive, null, 'linux')
+    expect(checks).toHaveLength(1)
+    expect(checks[0]?.verdict).toBe('could-not-check')
+    expect(checks[0]?.direct).toBe(false)
+  })
+})
+

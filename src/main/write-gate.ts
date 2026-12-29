@@ -13,6 +13,7 @@ import { readStore, writeStore } from '../core/exfat-store'
 import { openReadOnly } from '../core/exfat-source'
 import { fingerprintOf } from '../core/save-vault'
 import { gateFor, partitionCheckOf, type PartitionCheck, type WriteGate } from '../core/write-gate'
+import { checkDrive } from '../core/safety'
 import type { Drive, Partition } from '../core/types'
 
 const session = new Map<string, PartitionCheck[]>()
@@ -32,6 +33,15 @@ const isExfat = (p: Partition): boolean => (p.filesystem ?? '').toLowerCase() ==
 /** Checks every exFAT partition of the card, and keeps the results for the card and for this session. */
 export async function checkCardFiles(drive: Drive, vault: string | null, platform: NodeJS.Platform = process.platform): Promise<PartitionCheck[]> {
   const when = new Date().toISOString()
+  // checkDrive comes first: a drive that isn't safe is never read, and is reported as "couldn't check".
+  const safe = checkDrive(drive)
+  if (!safe.ok) {
+    return drive.partitions.flatMap((p, index) =>
+      isExfat(p)
+        ? [{ index, label: p.label ?? p.realLabel ?? null, size: p.size, verdict: 'could-not-check' as const, headline: "Couldn't check this card.", lines: [safe.reason], when, direct: false }]
+        : []
+    )
+  }
   const fingerprint = fingerprintOf(drive)
   const stored = vault && fingerprint ? await readStore(vault, fingerprint) : null
   const checks: PartitionCheck[] = []

@@ -64,6 +64,7 @@ import { applySavedTheme, registerThemeHandlers, windowBackground } from './them
 import { installHelpGate, loadHelpLevel, registerHelpLevelHandlers } from './help-level'
 import { registerTools } from './tools'
 import { gateCardWrite } from './write-gate'
+import { BLOCK_SENTENCE } from '../core/write-gate'
 import { registerSaveHandlers } from './saves'
 import type {
   ApplyOutcome,
@@ -1079,6 +1080,7 @@ ipcMain.handle('art:picture-preview', async (_event, id: unknown, gameId: unknow
 ipcMain.handle('art:picture-apply', async (_event, id: unknown, gameId: unknown, version: unknown, token: unknown): Promise<ArtPictureOutcome> => {
   // Shares the busy flag with apply, undo and backup, and claims it before the first await.
   if (busy) return { status: 'failed', reason: 'Another change is running on this computer. Nothing was changed. Try again in a moment.' }
+  if (await writeBlocked(id)) return { status: 'failed', reason: BLOCK_SENTENCE }
   busy = true
   let touched: string | null = null
   try {
@@ -1132,6 +1134,7 @@ ipcMain.handle('cheats:folders', (): string[] => allConsoles().map((c) => c.fold
 // Saving shares the busy flag with apply, undo and backup, so a cheat file is never written while files are being moved.
 ipcMain.handle('cheats:save', async (_event, id: unknown, gameId: unknown, codes: unknown, version: unknown): Promise<CheatSaveOutcome> => {
   if (busy) return { status: 'failed', reason: 'other' }
+  if (await writeBlocked(id)) return { status: 'failed', reason: 'other' }
   busy = true
   try {
     if (typeof gameId !== 'string' || (version !== null && typeof version !== 'string')) return { status: 'failed', reason: 'invalid' }
