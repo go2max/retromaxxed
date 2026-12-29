@@ -63,7 +63,7 @@ function oldCardBytes(): Uint8Array {
 const OLD_CARD = oldCardBytes()
 /** The record a copy leaves next to it: no gaps unless a test says so. */
 function recordFor(copy: string, gaps: Array<{ offset: number; length: number }> = []): void {
-  writeFileSync(copy.replace(/\.img$/, '.json'), JSON.stringify({ format: 'rk3326-card-copy', version: 1, gaps, status: gaps.length ? 'with gaps' : 'complete' }))
+  writeFileSync(`${copy}.json`, JSON.stringify({ format: 'rk3326-card-copy', version: 1, gaps, status: gaps.length ? 'with gaps' : 'complete' }))
 }
 
 beforeAll(() => {

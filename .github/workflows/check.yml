@@ -36,6 +36,10 @@ jobs:
       - run: npm ci
       # The same as `npm run check`, with only this machine's part of the tests.
       - run: npm run typecheck
+      # Free tools that make and check card images. Without them the tests of whole made-up cards would be skipped.
+      - name: Card image tools (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -y && sudo apt-get install -y exfatprogs mtools dosfstools fdisk
       - run: npx vitest run --shard=${{ matrix.part }}
       - run: npm run build
       # The tests never start the app, so a module that can't be loaded would pass them all.
