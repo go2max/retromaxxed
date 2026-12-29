@@ -165,6 +165,17 @@ describe('release-notes CLI on a real repository', () => {
     expect(notes).toContain('- start (')
   })
 
+  it('puts a text written by hand first, and lets it stand alone for the first version', async () => {
+    await mkdir(join(repo, 'docs', 'releases'), { recursive: true })
+    await writeFile(join(repo, 'docs', 'releases', 'v1.0.0.md'), 'Hello, first version.\n')
+    await writeFile(join(repo, 'docs', 'releases', 'v1.1.0.md'), 'Hello, second version.\n')
+    const run = (tag: string) => execFileSync(process.execPath, [cli, '--tag', tag], { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+    expect(run('v1.0.0')).toBe('Hello, first version.\n')
+    const second = run('v1.1.0')
+    expect(second.startsWith('Hello, second version.\n')).toBe(true)
+    expect(second).toContain('## Card writing')
+  })
+
   it('refuses a tag name that could be read as an option', () => {
     expect(() => execFileSync(process.execPath, [cli, '--tag', '--evil'], { cwd: repo, stdio: ['ignore', 'pipe', 'pipe'] })).toThrow()
   })

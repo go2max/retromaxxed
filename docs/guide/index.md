@@ -6,7 +6,8 @@ This guide is for people who own a cheap handheld, such as an R36S, R36H or Tekk
 
 ## Before you start
 
-- The app is not released as a download yet. These pages say what the app's code does, so you know what to expect.
+- Get the app from the [releases page](https://github.com/go2max/rk3326-studio/releases). On a Mac, read [First start on a Mac](first-start-mac.md) before you open it.
+- This is an early version. Not everything on these pages has been tried on a real handheld yet; each page says so at the end.
 - Make a full copy of your card first. Only write to a card you can afford to lose.
 - Do not click **Format** on any message. [Read why](never-format.md).
 
