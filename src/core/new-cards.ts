@@ -552,7 +552,7 @@ function cardLines(state: NewCardsState): string[] {
     case 'card-refused':
       return [state.reason, 'Choose the card in the list below.']
     case 'needs-erase':
-      return [state.reason || `I see the ${label}.`, `Then press "${LABEL.write}". After that the card is written, and you will not be asked again.`]
+      return [state.reason || `I see the ${label}.`, `Type ERASE below, then press "${LABEL.write}". Your computer may ask for its password once; it goes to your computer, not to this app. After that you can walk away.`]
     case 'working':
       if (state.progress?.stage === 'look') return ['Copying the look of the menu, so the handheld starts and looks right.']
       if (state.progress?.stage === 'ejecting') return ['Ejecting the card. Wait until the light on the reader stops.']
