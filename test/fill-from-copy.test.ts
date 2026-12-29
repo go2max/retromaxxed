@@ -307,7 +307,8 @@ describe('the known list and the Spotlight marker', () => {
     try {
       const selected = plan.sections.map((s) => s.key)
       const saves = await runFill(plan, { selected, part: 'saves' })
-      expect(saves.outcome).toMatchObject({ status: 'done', copied: 1 })
+      // The tree has one save of its own, and the one added here.
+      expect(saves.outcome).toMatchObject({ status: 'done', copied: 2 })
       await runFill(plan, { selected, part: 'rest' })
       const list = await readList(plan.listFile!)
       expect(list.ok && list.entries.map((e) => e.path).sort()).toEqual(plan.jobs.map((j) => j.rel).sort())
