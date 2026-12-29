@@ -33,16 +33,22 @@ describe('the real list', () => {
       'portmaster-needs-wifi',
       'mac-hidden-files',
       'same-game-two-names',
-      'psp-game-in-psx'
+      'psp-game-in-psx',
+      'ports-not-complete'
     ])
   })
 
   it('marks idea entries as read only, and the entries confirmed on a copy as not read only', () => {
     const list = readPatchList(realList)
     const confirmed = list.entries.filter((e) => e.state === 'confirmed-on-copy')
-    expect(confirmed.map((e) => e.id).sort()).toEqual(['ps1-memory-card-screen', 'psp-game-in-psx', 'same-game-two-names'])
+    expect(confirmed.map((e) => e.id).sort()).toEqual(['ports-not-complete', 'ps1-memory-card-screen', 'psp-game-in-psx', 'same-game-two-names'])
     expect(list.entries.filter((e) => e.state === 'idea').every((e) => e.readOnly)).toBe(true)
     expect(confirmed.every((e) => !e.readOnly)).toBe(true)
+  })
+
+  it('finds the ports entry from a black screen that goes back to the menu', () => {
+    const list = readPatchList(realList)
+    expect(findEntries(list.entries, 'black screen, then back to the menu').map((e) => e.id)).toContain('ports-not-complete')
   })
 
   it('finds the PS1 menu entry from words on the screen', () => {
