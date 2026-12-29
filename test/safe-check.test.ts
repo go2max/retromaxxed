@@ -64,6 +64,13 @@ describe('the counts and the next file', () => {
     expect(nextToAsk(r)?.rel).toBe('gba/b.gba')
   })
 
+  it('a kind left out is not asked about, and the others still are', () => {
+    const r = run([raw('ports/a.sh', 'program'), raw('gba/b.gba', 'game'), raw('zz.zip', 'archive')])
+    expect(nextToAsk(r, ['game'])?.rel).toBe('gba/b.gba')
+    expect(nextToAsk(r, ['archive', 'program'])?.rel).toBe('ports/a.sh')
+    expect(nextToAsk(r, [])).toBeNull()
+  })
+
   it('never asks about an unreadable file', () => {
     const r = run([raw('gba/c.gba', 'game', { sha: null, unreadable: true })])
     expect(nextToAsk(r)).toBeNull()

@@ -79,11 +79,21 @@ export function tally(run: CheckRun): {
   return { total: run.items.length, checked, warned, unreadable, left }
 }
 
-/** The next file to ask about, in list order. Null when nothing is left to ask. */
-export function nextToAsk(run: CheckRun): CheckItem | null {
+/** The three kinds, in the order they are checked. */
+export const CHECK_KINDS: readonly FileKind[] = ['program', 'archive', 'game']
+
+/**
+ * The next file to ask about, in list order. Null when nothing is left to ask. `kinds` limits the question to some
+ * kinds (the "Let me decide" way can leave some out); the default is all three.
+ */
+export function nextToAsk(run: CheckRun, kinds: readonly FileKind[] = CHECK_KINDS): CheckItem | null {
   return (
     run.items.find(
-      (i) => !i.unreadable && i.sha !== null && (!i.verdict || i.verdict.kind === 'couldnt-ask' || i.verdict.kind === 'not-checked')
+      (i) =>
+        kinds.includes(i.kind) &&
+        !i.unreadable &&
+        i.sha !== null &&
+        (!i.verdict || i.verdict.kind === 'couldnt-ask' || i.verdict.kind === 'not-checked')
     ) ?? null
   )
 }

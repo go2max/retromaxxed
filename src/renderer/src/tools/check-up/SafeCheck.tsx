@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { ToolResult } from '../../../../core/tool-types'
+import { useHelpLevel } from '../../help-level/useHelpLevel'
+import { MoreChoices } from '../../help-level/MoreChoices'
 
 /** The window's view of the saved check. Words and numbers only; no paths. */
 interface Row {
@@ -10,6 +12,8 @@ interface Row {
   words: string
   warned: boolean
   lookUp: boolean
+  /** The file's SHA-256, shown in "Let me decide" only. Never a path. */
+  sha: string | null
 }
 interface View {
   counts: { total: number; checked: number; warned: number; unreadable: number; left: number }
@@ -24,10 +28,15 @@ interface Status {
 }
 
 const SHOWN = 300
-const KIND_WORD: Record<Row['kind'], string> = { program: 'Program', archive: 'Archive', game: 'Game' }
+const KIND_WORD: Record<Row['kind'], string> = { program: 'Programs', archive: 'Archives', game: 'Games' }
+const KINDS: Row['kind'][] = ['program', 'archive', 'game']
 
 /** "Check this card" (#362). Programs first, then archives, then games. Only checksums leave the computer, after a yes. */
 export function SafeCheck({ driveId }: { driveId: string }) {
+  const { level } = useHelpLevel()
+  const technical = level === 'technical'
+  // "Let me decide" can leave kinds out. "Do it for me" always checks all three, in order.
+  const [kinds, setKinds] = useState<Record<Row['kind'], boolean>>({ program: true, archive: true, game: true })
   const [status, setStatus] = useState<Status | null>(null)
   const [view, setView] = useState<View | null>(null)
   const [busy, setBusy] = useState<'start' | 'continue' | null>(null)
@@ -76,11 +85,15 @@ export function SafeCheck({ driveId }: { driveId: string }) {
     else if (value.status === 'refused') setNote((value as { reason?: string }).reason ?? null)
   }
 
+  const chosenKinds = (): Row['kind'][] => (technical ? KINDS.filter((k) => kinds[k]) : KINDS)
+
   const carryOn = async () => {
+    const chosen = chosenKinds()
+    if (chosen.length === 0) return setNote('Tick at least one kind of file to check.')
     setBusy('continue')
     setProgress(null)
     setNote(null)
-    const r = await call('continue')
+    const r = await call('continue', { kinds: chosen })
     setBusy(null)
     if (r.ok) finish(r.value as Parameters<typeof finish>[0])
     else setNote("That didn't work. Try again, and check the card is still in.")
@@ -123,6 +136,19 @@ export function SafeCheck({ driveId }: { driveId: string }) {
         Looks at each game, port, program and archive with a free public service (VirusTotal). Programs are checked first, then archives,
         then games. Only a checksum of each file is sent, never the file, its name or the card.
       </p>
+      {technical ? (
+        <fieldset className="check-kinds">
+          <legend className="muted small">Which files to check</legend>
+          {KINDS.map((k) => (
+            <label key={k} className="check">
+              <input type="checkbox" checked={kinds[k]} onChange={(e) => setKinds({ ...kinds, [k]: e.target.checked })} />
+              <span>{KIND_WORD[k]}</span>
+            </label>
+          ))}
+        </fieldset>
+      ) : (
+        <p className="muted small">It checks programs, then archives, then games. You can stop at any time.</p>
+      )}
 
       {!status.consent && (
         <div className="block">
@@ -175,24 +201,27 @@ export function SafeCheck({ driveId }: { driveId: string }) {
             {counts.unreadable > 0 && `${counts.unreadable} couldn't be read. `}
             {counts.left > 0 && `${counts.left} left.`}
           </p>
-          <ul className="rows safe-check-rows">
-            {view.items.slice(0, SHOWN).map((row) => (
-              <li key={row.index}>
-                <span className="row-name">{row.name}</span>{' '}
-                <span className="muted small">
-                  {KIND_WORD[row.kind]}
-                  {row.consoleName ? `, ${row.consoleName}` : ''}
-                </span>
-                <div className={row.warned ? 'check-verdict check-verdict-look' : 'muted small'}>{row.words}</div>
-                {row.lookUp && (
-                  <button className="link small" onClick={() => void lookUp(row.index)}>
-                    Look it up yourself
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-          {view.items.length > SHOWN && <p className="muted small">The first {SHOWN} of {view.items.length} files are shown. The counts above cover all of them.</p>}
+          <MoreChoices title={`Every file (${view.items.length})`}>
+            <ul className="rows safe-check-rows">
+              {view.items.slice(0, SHOWN).map((row) => (
+                <li key={row.index}>
+                  <span className="row-name">{row.name}</span>{' '}
+                  <span className="muted small">
+                    {row.kind === 'program' ? 'Program' : row.kind === 'archive' ? 'Archive' : 'Game'}
+                    {row.consoleName ? `, ${row.consoleName}` : ''}
+                  </span>
+                  <div className={row.warned ? 'check-verdict check-verdict-look' : 'muted small'}>{row.words}</div>
+                  {technical && row.sha && <div className="muted small mono">SHA-256 {row.sha}</div>}
+                  {row.lookUp && (
+                    <button className="link small" onClick={() => void lookUp(row.index)}>
+                      Look it up yourself
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+            {view.items.length > SHOWN && <p className="muted small">The first {SHOWN} of {view.items.length} files are shown. The counts above cover all of them.</p>}
+          </MoreChoices>
         </>
       )}
     </section>

@@ -5,8 +5,8 @@ import { gamesPartitions, withGamesPartition } from '../../core/scan'
 import { listGamesIn } from '../../core/listing'
 import { checkDrive } from '../../core/safety'
 import { fingerprintOf } from '../../core/save-vault'
-import { itemWords, kindOf, nextToAsk, orderItems, readRun, RUN_FILE, tally, type CheckItem, type CheckRun } from '../../core/safe-check'
-import { isSha256 } from '../../core/safe-files'
+import { CHECK_KINDS, itemWords, kindOf, nextToAsk, orderItems, readRun, RUN_FILE, tally, type CheckItem, type CheckRun } from '../../core/safe-check'
+import { isSha256, type FileKind } from '../../core/safe-files'
 import type { MainTool, ToolAction, ToolContext } from '../../core/tool-types'
 import type { Drive } from '../../core/types'
 import { SafeFilesService } from '../safe-files-service'
@@ -70,6 +70,7 @@ function viewOf(run: CheckRun | null, canLookUp: boolean) {
       kind: i.kind,
       words: itemWords(i),
       warned: i.verdict?.kind === 'warned',
+      sha: i.sha,
       // Without a key, each file gets its own button to look it up in the browser.
       lookUp: canLookUp && !!i.sha && !i.unreadable,
     })),
@@ -124,7 +125,16 @@ const start: ToolAction = async (context) => {
 }
 
 /** Asks about the files not answered yet, in list order. Stops at the free limit and says when it goes on. */
-const cont: ToolAction = async (context) => {
+const cont: ToolAction = async (context, args) => {
+  // The kinds to ask about: all three, or the ones the window chose (never anything else).
+  const raw = (args as { kinds?: unknown } | null)?.kinds
+  let kinds: FileKind[] = [...CHECK_KINDS]
+  if (raw !== undefined) {
+    if (!Array.isArray(raw) || raw.length === 0 || !raw.every((k) => (CHECK_KINDS as readonly string[]).includes(k))) {
+      return { status: 'refused', reason: 'Choose at least one kind of file.' }
+    }
+    kinds = CHECK_KINDS.filter((k) => (raw as string[]).includes(k))
+  }
   const card = cardKey(context.drive)
   const run = await loadRun(card)
   if (!run) return { status: 'refused', reason: 'Check this card first.' }
@@ -138,7 +148,7 @@ const cont: ToolAction = async (context) => {
   try {
     for (;;) {
       if (context.signal.aborted) break
-      const next = nextToAsk(run)
+      const next = nextToAsk(run, kinds)
       if (!next || !next.sha) break
       const out = await svc.check(next.sha, next.kind, { waitAtLimit: false })
       const v = out.verdict

@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react'
 import type { SafeFilesStatus } from '../../../main/safe-files-ipc'
+import { MoreChoices } from '../help-level/MoreChoices'
 
 /**
  * The "Safe files" settings place (#362). Says what is sent and what is not, asks for a yes, and takes a free key once.
@@ -71,6 +72,14 @@ export function SafeFilesSettings({ onExit }: { onExit: () => void }) {
         <li>Not sent: the file itself, its name, or your card.</li>
         <li>Who gets it: VirusTotal.</li>
       </ul>
+      <MoreChoices title="Technical details">
+        <ul className="plain small">
+          <li>One request per file: GET to www.virustotal.com, the checksum in the address, nothing else in the body.</li>
+          <li>The key goes only in the request header, and only to that one address.</li>
+          <li>Redirects to other addresses are refused, and an answer over 256 KB is refused.</li>
+          <li>Each request waits 15 seconds at most.</li>
+        </ul>
+      </MoreChoices>
 
       {status && !status.consent && (
         <div className="block">
