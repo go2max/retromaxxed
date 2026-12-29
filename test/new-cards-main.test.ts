@@ -14,6 +14,7 @@ import {
   writeSaved,
   type NewCardsHost,
   type NewCardsWork,
+  type LookOutcome,
   type SavedNewCards,
   type WorkOutcome
 } from '../src/main/new-cards'
@@ -47,12 +48,14 @@ function world(opts: { heads: Record<string, string>; copyIsGood?: boolean } = {
     nextCopy: WorkOutcome
     nextSystem: WorkOutcome
     nextEject: boolean
+    nextLook: LookOutcome
     gate: boolean
     copyWait: Promise<void> | null
   } = {
     nextCopy: { status: 'done', checked: true, head: 'OLD', file: join(root, 'old-card.img') },
     nextSystem: { status: 'done', checked: true, head: 'SYS' },
     nextEject: true,
+    nextLook: { status: 'done' },
     gate: false,
     copyWait: null,
     async headOf(d) {
@@ -60,6 +63,9 @@ function world(opts: { heads: Record<string, string>; copyIsGood?: boolean } = {
     },
     async copyIsGood() {
       return opts.copyIsGood ?? true
+    },
+    async copyLook() {
+      return this.nextLook
     },
     async layoutOf(d) {
       return layouts[d.id] ?? 'empty'
@@ -351,6 +357,20 @@ describe('new cards: the switch for real writes', () => {
     await c.event({ type: 'check-card', driveId: 'old' })
     await c.event({ type: 'start' })
     expect(w.calls.copy).toBe(1)
+  })
+})
+
+describe('new cards: the look of the menu before a system card is ready', () => {
+  it('a system card whose themes did not come across is never called ready', async () => {
+    const w = world({ heads: { old: 'OLD', newA: 'NEWA' } })
+    w.cards.set('newA', drive('newA', 16 * GB))
+    w.work.nextLook = { status: 'missing-themes' }
+    const c = createNewCards({ ...w.host, practice: true }, { state: { ...initialState(), step: 'system-card', phase: 'waiting-for-card' }, copy: { file: join(root, 'c.img'), cardBytes: 32 * GB, head: 'OLD' }, systemHead: null }, false)
+    await c.event({ type: 'check-card', driveId: 'newA' })
+    await c.event({ type: 'type-erase', text: 'ERASE' })
+    const v = await c.event({ type: 'start' })
+    expect(v.page.lines.join(' ')).toMatch(/themes are missing/)
+    expect(v.page.slots[0]).toMatch(/not yet/)
   })
 })
 

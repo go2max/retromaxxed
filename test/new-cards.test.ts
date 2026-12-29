@@ -426,3 +426,10 @@ describe('new cards: the card layout, from the app scan', () => {
   })
 })
 
+describe('new cards: started early', () => {
+  it('a finished system card says it is complete on its own while the games card is not done', () => {
+    const s = { ...initialState(), step: 'games-card' as const, phase: 'waiting-for-card' as const, systemDone: true }
+    expect(pageFor(s).lines.join(' ')).toMatch(/complete on its own/)
+  })
+})
+

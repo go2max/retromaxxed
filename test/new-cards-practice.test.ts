@@ -73,7 +73,7 @@ describe('practice cards: the whole run on files', () => {
     const { host } = practiceHost(folder)
     const c = createNewCards(host, { state: { ...initialState(), step: 'system-card' }, copy: { file: join(folder, 'practice-old-copy.img'), cardBytes: 8 * 1024 * 1024, head: 'x' }, systemHead: null }, false)
     const v = await c.event({ type: 'check-card', driveId: 'practice-small' })
-    expect(v.page.phase ?? v.page.lines.join(' ')).toMatch(/system|small|bigger|needs/i)
+    expect(v.page.lines.join(" ")).toMatch(/at least|bigger|system/i)
     expect(v.page.button?.id).not.toBe('start')
   })
 

@@ -65,7 +65,7 @@ export interface NewCardsContext {
 }
 
 export interface CopyProgress {
-  stage: 'reading' | 'checking' | 'writing' | 'erasing' | 'reading-back' | 'ejecting'
+  stage: 'reading' | 'checking' | 'writing' | 'erasing' | 'reading-back' | 'look' | 'ejecting'
   done: number
   total: number
 }
@@ -99,7 +99,7 @@ export type NewCardsEvent =
   | { type: 'start' }
   | { type: 'progress'; progress: CopyProgress }
   | { type: 'finished'; checked: boolean }
-  | { type: 'failed'; reason: 'read-error' | 'write-error' | 'check-mismatch' | 'no-room' | 'not-available' | 'other' }
+  | { type: 'failed'; reason: 'read-error' | 'write-error' | 'check-mismatch' | 'no-room' | 'not-available' | 'look-missing' | 'other' }
   | { type: 'stop' }
   | { type: 'card-removed' }
   | { type: 'password-declined' }
@@ -209,7 +209,7 @@ export function nextState(state: NewCardsState, event: NewCardsEvent, ctx: NewCa
 
   // Actions that stop everything on the card: the consent and the card are forgotten.
   if (event.type === 'card-removed') {
-    if (s.phase === 'working') return { ...s, phase: 'pulled', eraseTyped: false, card: null, progress: null, reason: 'The card was taken out while it was working. Nothing else was touched. Put the same card back in and press Go on to start it again.' }
+    if (s.phase === 'working') return { ...s, phase: 'pulled', eraseTyped: false, card: null, progress: null, reason: 'The card was taken out while it was working. Nothing else was touched. Put the same card back in and press Start again.' }
     return { ...s, phase: s.oldCopyReady && s.step === 'old-card' ? s.phase : 'waiting-for-card', card: null, eraseTyped: false, progress: null, reason: '' }
   }
   if (event.type === 'app-restarted') {
@@ -302,6 +302,7 @@ export function nextState(state: NewCardsState, event: NewCardsEvent, ctx: NewCa
       'write-error': 'The card could not be written. Start again with the same card.',
       'check-mismatch': 'The card did not match when it was read back. Start again.',
       'not-available': 'Writing is switched off in this version of the app, so nothing was written. Nothing on the card was changed.',
+      'look-missing': "The look of the menu didn't copy completely: the themes are missing on the new card. It is not called ready. Start again with the same card.",
       other: 'Something went wrong. The card is not used. Start again.'
     }[event.reason]
     return { ...s, phase: 'failed', progress: null, reason: why }
@@ -309,7 +310,7 @@ export function nextState(state: NewCardsState, event: NewCardsEvent, ctx: NewCa
 
   if (event.type === 'stop') {
     if (s.phase !== 'working') return s
-    return { ...s, phase: 'stopped', progress: null, eraseTyped: s.eraseTyped, reason: 'Stopped. Press Go on when you are ready. Nothing else is needed.' }
+    return { ...s, phase: 'stopped', progress: null, eraseTyped: s.eraseTyped, reason: 'Stopped. Nothing on the card was changed.' }
   }
 
   if (event.type === 'password-declined') {
@@ -439,13 +440,13 @@ function oldCardLines(state: NewCardsState): string[] {
     case 'waiting-for-card':
       return ['Put in your old card. The app makes one copy of the whole card and checks it. The old card is not changed.', state.reason].filter(Boolean)
     case 'card-refused':
-      return [state.reason, 'Put in the old card again.']
+      return [state.reason, 'Choose the old card in the reader, below.']
     case 'ready':
       return [state.reason, 'The copy will take a few minutes. Keep the old card in the reader until it is done.']
     case 'no-room':
       return [state.reason]
     case 'working':
-      return [progressText(state), 'Keep the old card in the reader.']
+      return ['Keep the old card in the reader.']
     case 'stopped':
     case 'pulled':
     case 'failed':
@@ -461,16 +462,19 @@ function cardLines(state: NewCardsState): string[] {
   const label = state.step === 'system-card' ? 'system card' : 'games card'
   switch (state.phase) {
     case 'waiting-for-card':
+      if (state.step === 'games-card' && state.systemDone) {
+        return ['The system card is complete on its own: it has the system, the tools, the BIOS, the themes and the studio. You can take it out now if you want to.', 'Put in your second new card. Everything on it will be removed.']
+      }
       return [
         state.step === 'system-card' ? 'Put in your first new card. Everything on it will be removed.' : 'Put in your second new card. Everything on it will be removed.',
         state.reason
       ].filter(Boolean)
     case 'card-refused':
-      return [state.reason, `Put in the ${label} again.`]
+      return [state.reason, 'Choose the card in the reader, below.']
     case 'needs-erase':
       return [state.reason || `I see the ${label}. Type ERASE to confirm. Everything on this card will be removed.`, 'Then the card is written. You will not be asked again.']
     case 'working':
-      return [progressText(state), 'Keep the card in the reader.']
+      return [state.progress?.stage === 'look' ? 'Copying the look of the menu: the tools, the BIOS and the themes, from your old card.' : 'Keep the card in the reader.']
     case 'stopped':
     case 'pulled':
     case 'declined':
@@ -487,19 +491,6 @@ function cardLines(state: NewCardsState): string[] {
   }
 }
 
-function progressText(state: NewCardsState): string {
-  const p = state.progress
-  if (!p) return 'Working…'
-  const names: Record<CopyProgress['stage'], string> = {
-    reading: 'Copying',
-    checking: 'Checking',
-    writing: 'Copying the system',
-    erasing: 'Preparing the card',
-    'reading-back': 'Reading everything back',
-    ejecting: 'Ejecting the card'
-  }
-  return `${names[p.stage]}${p.total > 0 ? `: ${Math.round((p.done / p.total) * 100)} %` : ''}`
-}
 
 function oldCardButton(state: NewCardsState): PageView['button'] {
   switch (state.phase) {
@@ -525,7 +516,7 @@ function oldCardButton(state: NewCardsState): PageView['button'] {
 function cardButton(state: NewCardsState): PageView['button'] {
   switch (state.phase) {
     case 'needs-erase':
-      return { id: 'erase', label: 'Type ERASE to confirm', enabled: true }
+      return { id: 'erase', label: 'Write this card', enabled: true }
     case 'working':
       return state.progress?.stage === 'ejecting' ? null : { id: 'stop', label: 'Stop', enabled: true }
     case 'stopped':
@@ -563,5 +554,5 @@ export const PRACTICE_CARDS = [
   { id: 'practice-old', name: 'Practice old card', bytes: 8 * 1024 * 1024 },
   { id: 'practice-new', name: 'Practice new card', bytes: 12 * 1024 * 1024 },
   { id: 'practice-second', name: 'Practice second card', bytes: 12 * 1024 * 1024 },
-  { id: 'practice-small', name: 'Practice small card', bytes: 512 * 1024 }
+  { id: 'practice-small', name: 'Practice small card', bytes: 1024 * 1024 }
 ] as const

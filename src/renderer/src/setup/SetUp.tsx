@@ -20,7 +20,7 @@ export interface SetUpCard {
  * room for each card, then the steps in order, then the cards. The person picks the handheld's card; nothing is picked
  * for them. A card without room can't be picked. The picked card opens the existing move flow.
  */
-export function SetUp({ cards, onPick }: { cards: SetUpCard[]; onPick: (driveId: string) => void }) {
+export function SetUp({ cards, onPick, onFocus }: { cards: SetUpCard[]; onPick: (driveId: string) => void; onFocus?: (on: boolean) => void }) {
   const [place, setPlace] = useState<PlaceStatus | null>(null)
   const [placeFailed, setPlaceFailed] = useState(false)
   const [asked, setAsked] = useState(false)
@@ -73,6 +73,11 @@ export function SetUp({ cards, onPick }: { cards: SetUpCard[]; onPick: (driveId:
       setNote("Couldn't change the place. It stays as it was.")
     }
   }
+
+  const showingNew = mode === 'practice' || (asked && mode === 'new')
+  useEffect(() => {
+    onFocus?.(showingNew)
+  }, [showingNew, onFocus])
 
   if (mode === 'practice') {
     return <NewCardsPage cards={[]} practice onMove={() => setMode('move')} />

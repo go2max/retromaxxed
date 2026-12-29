@@ -27,6 +27,7 @@ const STAGE_WORDS: Record<string, string> = {
   writing: 'Copying the system',
   erasing: 'Preparing the card',
   'reading-back': 'Reading everything back',
+  look: 'Copying the look of the menu',
   ejecting: 'Ejecting the card'
 }
 
@@ -97,11 +98,12 @@ export function NewCardsPage({ cards, onMove, practice = false }: { cards: NewCa
   }, [load])
 
   // While a step runs, the page asks again every half second, so the bar moves.
+  // The send for a step returns only when the step ends, so the local flag polls too.
   useEffect(() => {
-    if (!view?.busy) return
+    if (!view?.busy && !busy) return
     const timer = window.setInterval(() => void load(), 500)
     return () => window.clearInterval(timer)
-  }, [view?.busy, load])
+  }, [view?.busy, busy, load])
 
   const send = async (event: Record<string, unknown>) => {
     setBusy(true)
@@ -140,6 +142,8 @@ export function NewCardsPage({ cards, onMove, practice = false }: { cards: NewCa
     <section className="new-cards" aria-labelledby="new-cards-title">
       <h2 id="new-cards-title"><HelpWord id="set-up-new-cards">Set up my new cards</HelpWord></h2>
 
+      {practice && <p className="callout">Practice: made-up cards in a temporary folder. No real card is used.</p>}
+
       <ol className="new-cards-steps" aria-label="The steps">
         {NEW_CARD_STEPS.map((step, i) => (
           <li key={step} aria-current={i === stepIndex ? 'step' : undefined} className={i === stepIndex ? 'current' : 'folded'}>
@@ -173,10 +177,10 @@ export function NewCardsPage({ cards, onMove, practice = false }: { cards: NewCa
 
       {page.canLeaveAlone && <p className="new-cards-leave">You can leave this alone now. The app will say when it is done.</p>}
 
-      {practice && (
+      {practice && view.busy && (
         <div className="new-cards-practice">
-          <p className="callout">Practice: these are made-up cards in a temporary folder. No real card is used.</p>
-          <ul className="rows">
+          <p className="muted small">Practice: take a made-up card out while this runs, to see what the page says.</p>
+          <ul className="new-cards-chips">
             {shownCards.map((c) => (
               <li key={c.id}>
                 <button
@@ -223,7 +227,8 @@ export function NewCardsPage({ cards, onMove, practice = false }: { cards: NewCa
         <p className="new-cards-action">
           <button
             className={page.button.id === 'stop' ? 'outline' : 'primary'}
-            disabled={busy || !page.button.enabled || (page.button.id === 'erase' && erase.trim() !== 'ERASE')}
+            // Stop stays enabled while a step runs: it is the one thing that must always work.
+            disabled={(busy && page.button.id !== 'stop') || !page.button.enabled || (page.button.id === 'erase' && erase.trim() !== 'ERASE')}
             onClick={() => {
               switch (page.button!.id) {
                 case 'use-copy':

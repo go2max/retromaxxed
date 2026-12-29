@@ -6,6 +6,7 @@
  */
 import { existsSync, statSync } from 'node:fs'
 import { mkdir, open, readFile, writeFile } from 'node:fs/promises'
+
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import type { Drive } from '../core/types'
@@ -15,7 +16,7 @@ import { headHash } from './new-cards'
 
 const CHUNK = 1024 * 1024
 /** A pause between chunks, so the progress bar and a stop can be seen. */
-const PAUSE_MS = 60
+const PAUSE_MS = 250
 
 const PATTERN = 0x5a
 
@@ -34,18 +35,26 @@ export function practiceDrive(id: string): Drive | null {
   }
 }
 
-export const PRACTICE_CONTEXT: NewCardsContext = { minSystemBytes: 1024 * 1024, minGamesBytes: 1024 * 1024 }
+export const PRACTICE_CONTEXT: NewCardsContext = { minSystemBytes: 4 * 1024 * 1024, minGamesBytes: 4 * 1024 * 1024 }
 
 export function practiceFolderOf(tempRoot: string): string {
   return join(tempRoot, 'rk3326-new-cards-practice')
 }
 
-/** Creates the made-up cards that are not there yet. Each has a fixed content, so a copy can be checked. */
+/**
+ * Creates the made-up cards that are not there yet. Never rewrites one: the page asks again while a step runs, and a
+ * card being written has a size that is not final yet, so a size check here would overwrite the write in progress.
+ */
 export async function ensurePracticeCards(folder: string): Promise<void> {
   await mkdir(folder, { recursive: true })
+  // The old card's look: the menu's parts, as small folders. The new card gets a copy of each.
+  for (const part of ['tools', 'bios', 'themes', 'rk3326-studio']) {
+    await mkdir(join(folder, 'look-old', part), { recursive: true })
+    await writeFile(join(folder, 'look-old', part, 'made-up.txt'), `${part} of the old card\n`)
+  }
   for (const card of PRACTICE_CARDS) {
     const path = join(folder, `${card.id}.img`)
-    if (existsSync(path) && statSync(path).size === card.bytes) continue
+    if (existsSync(path)) continue
     const bytes = Buffer.alloc(card.bytes, PATTERN)
     // A different start for each card, so the copies can be told apart by their first MB.
     bytes.writeUInt32BE(card.bytes, 0)
@@ -82,7 +91,7 @@ async function chunkedCopy(
       await dst.write(buffer, 0, want, done)
       done += want
       progress({ stage, done, total: bytes } as Parameters<WorkProgress>[0])
-      await sleep(PAUSE_MS)
+      await sleep(PAUSE_MS * 2)
     }
     await dst.sync()
     return 'done'
@@ -92,9 +101,11 @@ async function chunkedCopy(
   }
 }
 
-async function fileHash(path: string): Promise<string | null> {
+/** SHA-256 of the first `bytes` of a file: the part that was written, not the rest of a bigger card. */
+async function fileHash(path: string, bytes?: number): Promise<string | null> {
   try {
-    return createHash('sha256').update(await readFile(path)).digest('hex')
+    const data = await readFile(path)
+    return createHash('sha256').update(bytes === undefined ? data : data.subarray(0, bytes)).digest('hex')
   } catch {
     return null
   }
@@ -133,7 +144,8 @@ export function makePracticeWork(folder: string, pulled: (id: string) => boolean
       if (pulled(drive.id)) return { status: 'pulled' }
       const result = await chunkedCopy(copyFile, pathOf(drive.id), copySize, 'writing', progress, signal, () => pulled(drive.id))
       if (result !== 'done') return result === 'pulled' ? { status: 'pulled' } : { status: 'stopped' }
-      const checked = (await fileHash(copyFile)) === (await fileHash(pathOf(drive.id)))
+      // Only the written part is compared: the card can be bigger than the copy.
+      const checked = (await fileHash(copyFile, copySize)) === (await fileHash(pathOf(drive.id), copySize))
       return { status: 'done', checked, head: await firstMbHash(pathOf(drive.id)) }
     },
     async writeGames(drive, _copyFile, progress, signal): Promise<WorkOutcome> {
@@ -143,8 +155,25 @@ export function makePracticeWork(folder: string, pulled: (id: string) => boolean
       await writeFile(games, Buffer.alloc(2 * CHUNK, 0x47))
       const result = await chunkedCopy(games, pathOf(drive.id), 2 * CHUNK, 'writing', progress, signal, () => pulled(drive.id))
       if (result !== 'done') return result === 'pulled' ? { status: 'pulled' } : { status: 'stopped' }
-      const checked = (await fileHash(games)) === (await fileHash(pathOf(drive.id)))
+      const checked = (await fileHash(games, 2 * CHUNK)) === (await fileHash(pathOf(drive.id), 2 * CHUNK))
       return { status: 'done', checked, head: await firstMbHash(pathOf(drive.id)) }
+    },
+    async copyLook(drive, _copyFile, progress, signal) {
+      // The practice look: the menu's parts are small made-up folders. Themes must come across too.
+      if (signal.aborted) return { status: 'stopped' }
+      progress({ stage: 'look', done: 0, total: 1 } as Parameters<WorkProgress>[0])
+      const from = join(folder, 'look-old')
+      const to = join(folder, `look-${drive.id}`)
+      const parts = ['tools', 'bios', 'themes', 'rk3326-studio']
+      await mkdir(to, { recursive: true })
+      for (const part of parts) {
+        if (!existsSync(join(from, part))) continue
+        await mkdir(join(to, part), { recursive: true })
+        await writeFile(join(to, part, 'made-up.txt'), `${part} copied for practice\n`)
+      }
+      progress({ stage: 'look', done: 1, total: 1 } as Parameters<WorkProgress>[0])
+      if (existsSync(join(from, 'themes')) && !existsSync(join(to, 'themes'))) return { status: 'missing-themes' }
+      return { status: 'done' }
     },
     async eject() {
       // Nothing to eject: a file.

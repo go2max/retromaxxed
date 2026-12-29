@@ -46,6 +46,8 @@ export type WorkOutcome =
   | { status: 'failed'; reason: 'read-error' | 'write-error' | 'check-mismatch' | 'other' }
   | { status: 'not-available' }
 
+export type LookOutcome = { status: 'done' } | { status: 'missing-themes' } | { status: 'stopped' } | { status: 'not-available' }
+
 export interface WorkProgress {
   (p: CopyProgress): void
 }
@@ -61,6 +63,11 @@ export interface NewCardsWork {
   copyOld(drive: Drive, folder: string, progress: WorkProgress, signal: AbortSignal): Promise<WorkOutcome>
   writeSystem(drive: Drive, copyFile: string, copySize: number, progress: WorkProgress, signal: AbortSignal): Promise<WorkOutcome>
   writeGames(drive: Drive, copyFile: string, progress: WorkProgress, signal: AbortSignal): Promise<WorkOutcome>
+  /**
+   * Copies the look of the menu (tools, BIOS, themes, the studio) from the old card's copy onto the new system card.
+   * 'missing-themes' when the old card had themes and the new one doesn't: the card is not called ready then.
+   */
+  copyLook(drive: Drive, copyFile: string, progress: WorkProgress, signal: AbortSignal): Promise<LookOutcome>
   eject(drive: Drive): Promise<boolean>
 }
 
@@ -306,6 +313,14 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
         await apply({ type: 'finished', checked: outcome.checked })
         return
       }
+      if (kind === 'system') {
+        // The look of the menu is copied before the card is called ready.
+        const look = outcome.checked && saved_.copy ? await host.work.copyLook(drive, saved_.copy.file, progress => { saved_ = { ...saved_, state: { ...saved_.state, progress } } }, new AbortController().signal) : { status: 'not-available' as const }
+        if (look.status !== 'done') {
+          await host.work.eject(drive).catch(() => false)
+          return apply({ type: 'failed', reason: look.status === 'missing-themes' ? 'look-missing' : 'not-available' })
+        }
+      }
       await apply({ type: 'finished', checked: outcome.checked })
       if (outcome.checked && kind === 'system' && outcome.head) saved_ = { ...saved_, systemHead: outcome.head }
       // Ejected after the write. Only the eject result moves the step on.
@@ -419,6 +434,11 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
       return view()
     },
     event(event: WindowEvent): Promise<NewCardsView> {
+      if (event.type === 'practice-pull') {
+        // Not queued: a card taken out while a step runs must reach that step now, as a stop does.
+        if (host.practice && host.togglePulled) host.togglePulled(event.driveId)
+        return Promise.resolve(view())
+      }
       if (event.type === 'stop') {
         // Not queued: a stop has to reach the running step now.
         runningAbort?.abort()
@@ -583,6 +603,10 @@ export function makeRealWork(deps: RealDeps): NewCardsWork {
       return mapped
     },
     async writeGames() {
+      return { status: 'not-available' }
+    },
+    async copyLook() {
+      // Not wired to the real card yet: the tools, BIOS, themes and studio are not copied here.
       return { status: 'not-available' }
     },
     async eject(drive) {
