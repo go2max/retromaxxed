@@ -20,6 +20,32 @@ export interface SystemEntry extends SystemInfo {
   checked: string
   /** Shown only when the card's board matches a warning's condition (a V20 clone). Empty for most systems. */
   cloneWarnings: string[]
+  /**
+   * The image files the app may download, in order. Each address is https and listed here, and nothing else is fetched.
+   * Two or more entries are numbered parts (.001, .002 ...). Empty when no direct address is listed: the browser button stays.
+   */
+  downloads: SystemDownload[]
+  /** Handheld names found in file names, with the chip each one is for and where that is stated. Empty when unknown. */
+  handhelds: HandheldPattern[]
+}
+
+export type HandheldChip = 'rk3326' | 'rk3566'
+
+export interface HandheldPattern {
+  /** A handheld's name as it appears in file names, such as RG351MP. Matched whole, without case. */
+  match: string
+  chip: HandheldChip
+  /** https address of the project's own file that states the chip. */
+  source: string
+}
+
+export interface SystemDownload {
+  /** The file name the part is saved under. Plain letters, digits, dots, hyphens, underscores. */
+  name: string
+  /** https address. */
+  url: string
+  /** SHA-256 of this file as GitHub gives it for the release. Proves the copy is complete and the same as on GitHub. Optional. */
+  sha256?: string | null
 }
 
 const GROUPS: readonly BoardGroup[] = ['original', 'clone', 'soy-sauce']
@@ -82,8 +108,52 @@ function toEntry(item: unknown): SystemEntry | null {
     cloneWarnings: isStringArray(s.cloneWarnings) ? [...s.cloneWarnings] : [],
     boards,
     sources,
-    checked: s.checked
+    checked: s.checked,
+    downloads: readDownloads(s.downloads),
+    handhelds: readHandhelds(s.handhelds)
   }
+}
+
+/** Handheld patterns with a sourced chip. Bad entries are dropped one by one. */
+function readHandhelds(raw: unknown): HandheldPattern[] {
+  if (!Array.isArray(raw)) return []
+  const out: HandheldPattern[] = []
+  for (const item of raw) {
+    const h = item as Record<string, unknown>
+    if (!isText(h?.match) || !/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$/.test(h.match)) continue
+    if (h.chip !== 'rk3326' && h.chip !== 'rk3566') continue
+    if (!isText(h.source) || !isHttpsAddress(h.source)) continue
+    out.push({ match: h.match, chip: h.chip, source: h.source })
+  }
+  return out
+}
+
+function isHttpsAddress(text: string): boolean {
+  try {
+    return new URL(text).protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+/** Direct file addresses. A malformed list is dropped (the system is kept, with no direct address). */
+function readDownloads(raw: unknown): SystemDownload[] {
+  if (!Array.isArray(raw)) return []
+  const out: SystemDownload[] = []
+  for (const item of raw) {
+    const d = item as Record<string, unknown>
+    if (!isText(d?.name) || !isText(d?.url)) return []
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(d.name)) return []
+    let url: URL
+    try {
+      url = new URL(d.url)
+    } catch {
+      return []
+    }
+    if (url.protocol !== 'https:' || url.username !== '' || url.password !== '') return []
+    out.push({ name: d.name, url: d.url })
+  }
+  return out
 }
 
 function isText(v: unknown): v is string {

@@ -6,6 +6,7 @@ import type { HashOutcome } from '../../../core/os-image'
 import { JobProgress, NextStep, type StepProps } from './MoveFlow'
 import { useHelpLevel } from '../help-level/useHelpLevel'
 import { MoreChoices } from '../help-level/MoreChoices'
+import { DownloadPanel } from './DownloadPanel'
 
 /** Loads the systems that suit this card, with the board the card gives (or none). */
 function useSystems(driveId: string) {
@@ -210,6 +211,7 @@ export function StepDownload(props: StepProps) {
               Open the release page
             </button>
           </p>
+          <DownloadPanel driveId={driveId} systemId={system.system.id} apply={apply} />
         </>
       ) : (
         <p className="muted">The system you chose isn't on the list for this card. Go back to step 2 and choose again.</p>
