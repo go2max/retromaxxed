@@ -1,0 +1,155 @@
+/**
+ * The practice run of "Set up my new cards": made-up cards as files in the app's own temporary folder.
+ * The same steps, the same judging and the same saved-state code as the real flow (src/main/new-cards.ts). Only the
+ * engines differ: a practice card is a file, so copy and write are chunked file copies with a pause between chunks,
+ * which lets a stop and a pulled card show. No drive, no helper, no password window.
+ */
+import { existsSync, statSync } from 'node:fs'
+import { mkdir, open, readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { createHash } from 'node:crypto'
+import type { Drive } from '../core/types'
+import { PRACTICE_CARDS, type NewCardsContext } from '../core/new-cards'
+import type { NewCardsWork, WorkOutcome, WorkProgress } from './new-cards'
+import { headHash } from './new-cards'
+
+const CHUNK = 1024 * 1024
+/** A pause between chunks, so the progress bar and a stop can be seen. */
+const PAUSE_MS = 60
+
+const PATTERN = 0x5a
+
+/** The made-up cards, as drives the flow can find. Only the id, size and partitions are used. */
+export function practiceDrive(id: string): Drive | null {
+  const card = PRACTICE_CARDS.find((c) => c.id === id)
+  if (!card) return null
+  return {
+    id,
+    name: card.name,
+    size: card.bytes,
+    bus: null,
+    removable: true,
+    system: false,
+    partitions: id === 'practice-old' ? [{ label: 'BOOT', filesystem: 'vfat', size: 1024 * 1024, mountPath: null }, { label: 'ROMS', filesystem: 'exfat', size: card.bytes - 1024 * 1024, mountPath: null }] : []
+  }
+}
+
+export const PRACTICE_CONTEXT: NewCardsContext = { minSystemBytes: 1024 * 1024, minGamesBytes: 1024 * 1024 }
+
+export function practiceFolderOf(tempRoot: string): string {
+  return join(tempRoot, 'rk3326-new-cards-practice')
+}
+
+/** Creates the made-up cards that are not there yet. Each has a fixed content, so a copy can be checked. */
+export async function ensurePracticeCards(folder: string): Promise<void> {
+  await mkdir(folder, { recursive: true })
+  for (const card of PRACTICE_CARDS) {
+    const path = join(folder, `${card.id}.img`)
+    if (existsSync(path) && statSync(path).size === card.bytes) continue
+    const bytes = Buffer.alloc(card.bytes, PATTERN)
+    // A different start for each card, so the copies can be told apart by their first MB.
+    bytes.writeUInt32BE(card.bytes, 0)
+    bytes.write(card.id, 8, 'utf8')
+    await writeFile(path, bytes)
+  }
+}
+
+async function sleep(ms: number): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+/** Copies `bytes` of `from` to `to` in chunks. Checks for a pulled card and a stop between chunks. */
+async function chunkedCopy(
+  from: string,
+  to: string,
+  bytes: number,
+  stage: 'reading' | 'writing',
+  progress: WorkProgress,
+  signal: AbortSignal,
+  pulled: () => boolean
+): Promise<'done' | 'stopped' | 'pulled'> {
+  const src = await open(from, 'r')
+  const dst = await open(to, 'w')
+  try {
+    const buffer = Buffer.alloc(CHUNK)
+    let done = 0
+    while (done < bytes) {
+      if (signal.aborted) return 'stopped'
+      if (pulled()) return 'pulled'
+      const want = Math.min(CHUNK, bytes - done)
+      const { bytesRead } = await src.read(buffer, 0, want, done)
+      if (bytesRead !== want) return 'stopped'
+      await dst.write(buffer, 0, want, done)
+      done += want
+      progress({ stage, done, total: bytes } as Parameters<WorkProgress>[0])
+      await sleep(PAUSE_MS)
+    }
+    await dst.sync()
+    return 'done'
+  } finally {
+    await src.close()
+    await dst.close()
+  }
+}
+
+async function fileHash(path: string): Promise<string | null> {
+  try {
+    return createHash('sha256').update(await readFile(path)).digest('hex')
+  } catch {
+    return null
+  }
+}
+
+/** The practice engines. `pulled` says whether the made-up card is out of the pretend reader right now. */
+export function makePracticeWork(folder: string, pulled: (id: string) => boolean): NewCardsWork {
+  const pathOf = (id: string): string => join(folder, `${id}.img`)
+  const copyPath = join(folder, 'practice-old-copy.img')
+  const firstMbHash = (path: string): Promise<string | null> => headHash(() => open(path, 'r'))
+  return {
+    async headOf(drive) {
+      if (pulled(drive.id)) return null
+      return firstMbHash(pathOf(drive.id))
+    },
+    async layoutOf(drive) {
+      return drive.id === 'practice-old' ? 'system' : 'empty'
+    },
+    async copyIsGood(copy) {
+      try {
+        if (statSync(copy.file).size !== copy.cardBytes) return false
+      } catch {
+        return false
+      }
+      return (await firstMbHash(copy.file)) === copy.head
+    },
+    async copyOld(drive, _folder, progress, signal): Promise<WorkOutcome> {
+      if (pulled(drive.id)) return { status: 'pulled' }
+      const result = await chunkedCopy(pathOf(drive.id), copyPath, drive.size ?? 0, 'reading', progress, signal, () => pulled(drive.id))
+      if (result !== 'done') return result === 'pulled' ? { status: 'pulled' } : { status: 'stopped' }
+      const head = await firstMbHash(copyPath)
+      const checked = (await fileHash(copyPath)) === (await fileHash(pathOf(drive.id)))
+      return { status: 'done', checked, head, file: copyPath }
+    },
+    async writeSystem(drive, copyFile, copySize, progress, signal): Promise<WorkOutcome> {
+      if (pulled(drive.id)) return { status: 'pulled' }
+      const result = await chunkedCopy(copyFile, pathOf(drive.id), copySize, 'writing', progress, signal, () => pulled(drive.id))
+      if (result !== 'done') return result === 'pulled' ? { status: 'pulled' } : { status: 'stopped' }
+      const checked = (await fileHash(copyFile)) === (await fileHash(pathOf(drive.id)))
+      return { status: 'done', checked, head: await firstMbHash(pathOf(drive.id)) }
+    },
+    async writeGames(drive, _copyFile, progress, signal): Promise<WorkOutcome> {
+      // The practice games card gets a small made-up games file, not the old card's content.
+      if (pulled(drive.id)) return { status: 'pulled' }
+      const games = join(folder, 'practice-games.bin')
+      await writeFile(games, Buffer.alloc(2 * CHUNK, 0x47))
+      const result = await chunkedCopy(games, pathOf(drive.id), 2 * CHUNK, 'writing', progress, signal, () => pulled(drive.id))
+      if (result !== 'done') return result === 'pulled' ? { status: 'pulled' } : { status: 'stopped' }
+      const checked = (await fileHash(games)) === (await fileHash(pathOf(drive.id)))
+      return { status: 'done', checked, head: await firstMbHash(pathOf(drive.id)) }
+    },
+    async eject() {
+      // Nothing to eject: a file.
+      return true
+    }
+  }
+}
+

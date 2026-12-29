@@ -52,7 +52,8 @@ import { checkDrive } from '../core/safety'
 import type { AfterEject } from '../core/types'
 import { registerMoveHandlers, type MoveHost } from './move'
 import { registerFormatHandlers } from './format'
-import { makeRealWork, registerNewCardsHandlers } from './new-cards'
+import { makeRealWork, registerNewCardsHandlers, type NewCardsHost } from './new-cards'
+import { makePracticeWork, practiceDrive, practiceFolderOf, PRACTICE_CONTEXT } from './new-cards-practice'
 import { freeBytesOf } from '../core/flash/copy-card'
 import { SYSTEMS } from '../core/systems'
 import { registerHandheld } from './handheld'
@@ -1284,7 +1285,7 @@ registerFormatHandlers(moveHost, join(import.meta.dirname, 'helper.js'))
 
 // Set up my new cards: the guided steps. The copy of the old card goes to the backup folder the person chose; the saved
 // steps go to the app's data folder. Only card ids come from the window. They share the busy flag above.
-registerNewCardsHandlers({
+const newCardsReal: NewCardsHost = {
   findCard: (id) => findRawDrive(id),
   writeBlocked: cardWriteBlocked,
   claimBusy: moveHost.claimBusy,
@@ -1298,7 +1299,27 @@ registerNewCardsHandlers({
     helper: { platform: process.platform, execPath: process.execPath, helperPath: join(import.meta.dirname, 'helper.js') },
     minCardBytes: Math.min(...SYSTEMS.map((s) => s.minCardBytes))
   })
-})
+}
+// The practice cards: files in the app's temporary folder. Same steps and saved-state code; no drive, no helper.
+const practiceFolder = practiceFolderOf(app.getPath('temp'))
+const pulledPractice = new Set<string>()
+const newCardsPractice: NewCardsHost = {
+  practice: true,
+  findCard: async (id) => (pulledPractice.has(id) ? null : practiceDrive(id)),
+  writeBlocked: async () => false,
+  claimBusy: moveHost.claimBusy,
+  releaseBusy: moveHost.releaseBusy,
+  dataFolder: () => practiceFolder,
+  copiesFolder: () => practiceFolder,
+  freeBytes: (folder) => freeBytesOf(folder),
+  context: () => PRACTICE_CONTEXT,
+  togglePulled: (id) => {
+    if (pulledPractice.has(id)) pulledPractice.delete(id)
+    else pulledPractice.add(id)
+  },
+  work: makePracticeWork(practiceFolder, (id) => pulledPractice.has(id))
+}
+registerNewCardsHandlers(newCardsReal, newCardsPractice)
 
 // The Saves tab: copies of saves on this computer, and putting them back. They share the busy flag above.
 registerSaveHandlers({

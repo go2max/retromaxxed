@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { NewCardsView } from '../../../main/new-cards'
 import type { CompareView } from '../../../core/new-cards-compare'
 import type { NewCardStep, PageView } from '../../../core/new-cards'
-import { NEW_CARD_STEPS, sizeText } from '../../../core/new-cards'
+import { NEW_CARD_STEPS, PRACTICE_CARDS, sizeText } from '../../../core/new-cards'
 import { HelpWord } from '../help/HelpWord'
 import './new-cards.css'
 
@@ -74,7 +74,10 @@ function CompareSection({ compare }: { compare: CompareView | null }) {
  * "Set up my new cards". One step at a time: the current step large, the others folded into one line.
  * The window sends a card id from the list it was given, or a choice. No paths, no formats, no jargon.
  */
-export function NewCardsPage({ cards, onMove }: { cards: NewCardsCard[]; onMove: () => void }) {
+export function NewCardsPage({ cards, onMove, practice = false }: { cards: NewCardsCard[]; onMove: () => void; practice?: boolean }) {
+  // Practice only: which made-up cards are taken out of the pretend reader. The main process keeps the same list.
+  const [out, setOut] = useState<Record<string, boolean>>({})
+  const shownCards: NewCardsCard[] = practice ? PRACTICE_CARDS.map((c) => ({ id: c.id, name: c.name, size: c.bytes })) : cards
   const [view, setView] = useState<NewCardsView | null>(null)
   const [failed, setFailed] = useState(false)
   const [erase, setErase] = useState('')
@@ -82,7 +85,7 @@ export function NewCardsPage({ cards, onMove }: { cards: NewCardsCard[]; onMove:
 
   const load = useCallback(async () => {
     try {
-      setView(await window.studio.newCards.view())
+      setView(await window.studio.newCards.view(practice))
       setFailed(false)
     } catch {
       setFailed(true)
@@ -103,7 +106,7 @@ export function NewCardsPage({ cards, onMove }: { cards: NewCardsCard[]; onMove:
   const send = async (event: Record<string, unknown>) => {
     setBusy(true)
     try {
-      setView(await window.studio.newCards.event(event))
+      setView(await window.studio.newCards.event({ ...event, practice }))
       setFailed(false)
     } catch {
       setFailed(true)
@@ -170,11 +173,32 @@ export function NewCardsPage({ cards, onMove }: { cards: NewCardsCard[]; onMove:
 
       {page.canLeaveAlone && <p className="new-cards-leave">You can leave this alone now. The app will say when it is done.</p>}
 
-      {page.needsCard && cards.length > 0 && (
+      {practice && (
+        <div className="new-cards-practice">
+          <p className="callout">Practice: these are made-up cards in a temporary folder. No real card is used.</p>
+          <ul className="rows">
+            {shownCards.map((c) => (
+              <li key={c.id}>
+                <button
+                  className="outline"
+                  onClick={() => {
+                    setOut((o) => ({ ...o, [c.id]: !o[c.id] }))
+                    void send({ type: 'practice-pull', driveId: c.id })
+                  }}
+                >
+                  {out[c.id] ? `Put back ${c.name}` : `Take out ${c.name}`}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {page.needsCard && shownCards.length > 0 && (
         <div className="new-cards-cards">
           <p className="muted">Which card is in the reader?</p>
           <ul className="rows">
-            {cards.map((card) => (
+            {shownCards.map((card) => (
               <li key={card.id}>
                 <button className="outline" disabled={busy} onClick={() => void send({ type: 'check-card', driveId: card.id })}>
                   {card.name}

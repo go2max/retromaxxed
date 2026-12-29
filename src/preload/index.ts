@@ -143,8 +143,8 @@ const helpLevelApi = {
 
 // Set up my new cards: the window sends a card id or a choice, and gets the page (no paths).
 const newCardsApi = {
-  view: (): Promise<NewCardsView> => ipcRenderer.invoke('newcards:view'),
-  event: (event: unknown): Promise<NewCardsView> => ipcRenderer.invoke('newcards:event', event)
+  view: (practice: boolean): Promise<NewCardsView> => ipcRenderer.invoke('newcards:view', { practice }),
+  event: (event: Record<string, unknown>): Promise<NewCardsView> => ipcRenderer.invoke('newcards:event', event)
 }
 
 const api = {

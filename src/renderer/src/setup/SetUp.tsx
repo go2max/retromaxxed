@@ -5,6 +5,7 @@ import { roomCheck, roomWords, type RoomCheck } from '../../../core/backup-room'
 import { cardRoles } from '../../../core/card-roles'
 import { HelpWord } from '../help/HelpWord'
 import { NewCardsPage } from '../new-cards/NewCardsPage'
+import { NEW_CARDS_WRITES_ENABLED } from '../../../core/new-cards'
 
 export interface SetUpCard {
   id: string
@@ -24,7 +25,8 @@ export function SetUp({ cards, onPick }: { cards: SetUpCard[]; onPick: (driveId:
   const [placeFailed, setPlaceFailed] = useState(false)
   const [asked, setAsked] = useState(false)
   // 'new' is the guided page for new cards (the first thing "Set up my handheld" leads to). 'move' is the older choice of a card for another system.
-  const [mode, setMode] = useState<'new' | 'move'>('new')
+  // While NEW_CARDS_WRITES_ENABLED is off, the new flow is shown only as a practice run, and the old flow stays as it was.
+  const [mode, setMode] = useState<'new' | 'move' | 'practice'>(NEW_CARDS_WRITES_ENABLED ? 'new' : 'move')
   const [note, setNote] = useState<string | null>(null)
   // What each card's files backup needs, from the plan. Undefined until it is worked out; null when it can't be told.
   const [needed, setNeeded] = useState<Record<string, number | null | undefined>>({})
@@ -72,6 +74,10 @@ export function SetUp({ cards, onPick }: { cards: SetUpCard[]; onPick: (driveId:
     }
   }
 
+  if (mode === 'practice') {
+    return <NewCardsPage cards={[]} practice onMove={() => setMode('move')} />
+  }
+
   if (asked && mode === 'new') {
     return <NewCardsPage cards={cards.map((c) => ({ id: c.id, name: c.name, size: c.size }))} onMove={() => setMode('move')} />
   }
@@ -79,6 +85,13 @@ export function SetUp({ cards, onPick }: { cards: SetUpCard[]; onPick: (driveId:
   return (
     <section className="set-up" aria-labelledby="set-up-title">
       <h2 id="set-up-title"><HelpWord id="setup-my-handheld">Set up my handheld</HelpWord></h2>
+      {!NEW_CARDS_WRITES_ENABLED && (
+        <p>
+          <button className="outline" onClick={() => setMode('practice')}>
+            Try it with practice cards
+          </button>
+        </p>
+      )}
 
       <h3>1. Back up your card first</h3>
       {placeFailed && <p className="callout problem" role="alert">The backup place couldn't be read. Nothing is changed.</p>}

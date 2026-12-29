@@ -554,3 +554,14 @@ export function stepLine(state: NewCardsState): string {
   const n = NEW_CARD_STEPS.indexOf(state.step) + 1
   return `${n} of ${NEW_CARD_STEPS.length} · ${TITLES[state.step]}`
 }
+
+/**
+ * The made-up cards of the practice run. Files in the app's temporary folder, never a drive. The sizes are small so
+ * that a practice run takes seconds. The ids are shared by the window and the main process.
+ */
+export const PRACTICE_CARDS = [
+  { id: 'practice-old', name: 'Practice old card', bytes: 8 * 1024 * 1024 },
+  { id: 'practice-new', name: 'Practice new card', bytes: 12 * 1024 * 1024 },
+  { id: 'practice-second', name: 'Practice second card', bytes: 12 * 1024 * 1024 },
+  { id: 'practice-small', name: 'Practice small card', bytes: 512 * 1024 }
+] as const

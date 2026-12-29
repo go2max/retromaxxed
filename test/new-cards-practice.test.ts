@@ -1,0 +1,112 @@
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, describe, expect, it, vi } from 'vitest'
+
+vi.mock('electron', () => ({ ipcMain: { handle: () => undefined } }))
+
+import { initialState, PRACTICE_CARDS } from '../src/core/new-cards'
+import { createNewCards, type NewCardsHost } from '../src/main/new-cards'
+import { ensurePracticeCards, makePracticeWork, practiceDrive, PRACTICE_CONTEXT } from '../src/main/new-cards-practice'
+
+const root = mkdtempSync(join(tmpdir(), 'newcards-practice-'))
+afterAll(() => rmSync(root, { recursive: true, force: true }))
+
+function practiceHost(folder: string) {
+  const pulled = new Set<string>()
+  const host: NewCardsHost = {
+    practice: true,
+    findCard: async (id) => (pulled.has(id) ? null : practiceDrive(id)),
+    writeBlocked: async () => false,
+    claimBusy: () => true,
+    releaseBusy: () => undefined,
+    dataFolder: () => folder,
+    copiesFolder: () => folder,
+    freeBytes: async () => 1024 * 1024 * 1024 * 1024,
+    context: () => PRACTICE_CONTEXT,
+    togglePulled: (id) => {
+      if (pulled.has(id)) pulled.delete(id)
+      else pulled.add(id)
+    },
+    work: makePracticeWork(folder, (id) => pulled.has(id))
+  }
+  return { host, pulled }
+}
+
+describe('practice cards: the whole run on files', () => {
+  it('makes the made-up cards with the sizes they are listed with', async () => {
+    const folder = join(root, 'a')
+    await ensurePracticeCards(folder)
+    for (const card of PRACTICE_CARDS) {
+      expect(readFileSync(join(folder, `${card.id}.img`)).length).toBe(card.bytes)
+    }
+  })
+
+  it('old card to two cards: copy, checked; system and games written and read back', async () => {
+    const folder = join(root, 'b')
+    await ensurePracticeCards(folder)
+    const { host } = practiceHost(folder)
+    const c = createNewCards(host, { state: initialState(), copy: null, systemHead: null }, false)
+    await c.event({ type: 'check-card', driveId: 'practice-old' })
+    await c.event({ type: 'start' })
+    expect(c.view().page.step).toBe('old-card')
+    expect(c.view().page.button?.id).toBe('next')
+    await c.event({ type: 'next' })
+    await c.event({ type: 'check-card', driveId: 'practice-new' })
+    await c.event({ type: 'type-erase', text: 'ERASE' })
+    await c.event({ type: 'start' })
+    expect(c.view().page.slots[0]).toMatch(/ready/)
+    await c.event({ type: 'next' })
+    const refused = await c.event({ type: 'check-card', driveId: 'practice-old' })
+    expect(refused.page.lines.join(' ')).toMatch(/old card/)
+    await c.event({ type: 'check-card', driveId: 'practice-second' })
+    await c.event({ type: 'type-erase', text: 'ERASE' })
+    await c.event({ type: 'start' })
+    expect(c.view().page.slots[1]).toMatch(/ready/)
+    await c.event({ type: 'next' })
+    expect(c.view().page.step).toBe('into-handheld')
+  })
+
+  it('a card too small is refused, nothing is copied to it', async () => {
+    const folder = join(root, 'c')
+    await ensurePracticeCards(folder)
+    const { host } = practiceHost(folder)
+    const c = createNewCards(host, { state: { ...initialState(), step: 'system-card' }, copy: { file: join(folder, 'practice-old-copy.img'), cardBytes: 8 * 1024 * 1024, head: 'x' }, systemHead: null }, false)
+    const v = await c.event({ type: 'check-card', driveId: 'practice-small' })
+    expect(v.page.phase ?? v.page.lines.join(' ')).toMatch(/system|small|bigger|needs/i)
+    expect(v.page.button?.id).not.toBe('start')
+  })
+
+  it('stop during the copy: stopped, and Start again copies from the beginning', async () => {
+    const folder = join(root, 'd')
+    await ensurePracticeCards(folder)
+    const { host } = practiceHost(folder)
+    const c = createNewCards(host, { state: initialState(), copy: null, systemHead: null }, false)
+    await c.event({ type: 'check-card', driveId: 'practice-old' })
+    const running = c.event({ type: 'start' })
+    await new Promise((r) => setTimeout(r, 120))
+    await c.event({ type: 'stop' })
+    await running
+    expect(c.view().page.button?.id).toBe('start')
+    expect(c.view().page.lines.join(' ')).toMatch(/Stopped|Start again/)
+    await c.event({ type: 'check-card', driveId: 'practice-old' })
+    const again = await c.event({ type: 'start' })
+    expect(again.page.button?.id).toBe('next')
+  })
+
+  it('a card taken out while it works: pulled; putting it back needs ERASE again on a write', async () => {
+    const folder = join(root, 'e')
+    await ensurePracticeCards(folder)
+    const { host, pulled } = practiceHost(folder)
+    const c = createNewCards(host, { state: initialState(), copy: null, systemHead: null }, false)
+    await c.event({ type: 'check-card', driveId: 'practice-old' })
+    const running = c.event({ type: 'start' })
+    await new Promise((r) => setTimeout(r, 120))
+    pulled.add('practice-old')
+    await running
+    expect(c.view().page.lines.join(' ')).toMatch(/taken out/)
+    pulled.delete('practice-old')
+    await c.event({ type: 'check-card', driveId: 'practice-old' })
+    expect(c.view().page.button?.id).toBe('copy')
+  })
+})

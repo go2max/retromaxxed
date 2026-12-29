@@ -32,6 +32,7 @@ import { scanCard } from '../core/scan'
 import { BLOCK_SENTENCE } from '../core/write-gate'
 import type { CompareView } from '../core/new-cards-compare'
 import { runHelperJob, type HelperJobDeps, type HelperJobResult } from './helper-job'
+import { ensurePracticeCards } from './new-cards-practice'
 
 /** The first MB of a card or a copy: the same bytes for the same card, used to tell cards apart. */
 export const HEAD_BYTES = 1024 * 1024
@@ -66,6 +67,8 @@ export interface NewCardsWork {
 export interface NewCardsHost {
   /** True for the practice cards (files in the app's temporary folder). Real cards: false. */
   practice?: boolean
+  /** Practice only: a card taken out of or put back into the pretend reader. */
+  togglePulled?: (driveId: string) => void
   /** A card by its id, looked up now. Null when it is no longer in the reader. */
   findCard(id: string): Promise<Drive | null>
   /** True when the card's file-list check says don't write. */
@@ -112,6 +115,7 @@ export type WindowEvent =
   | { type: 'skip' }
   | { type: 'next' }
   | { type: 'eject-again' }
+  | { type: 'practice-pull'; driveId: string }
 
 const SAVED_FILE = 'new-cards.json'
 
@@ -377,6 +381,9 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
       }
       case 'stop':
         return
+      case 'practice-pull':
+        if (host.practice && host.togglePulled) host.togglePulled(event.driveId)
+        return
     }
   }
 
@@ -430,7 +437,7 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
 
 export type NewCardsController = ReturnType<typeof createNewCards>
 
-const WINDOW_TYPES = new Set(['check-card', 'use-copy', 'type-erase', 'start', 'stop', 'skip', 'next', 'eject-again'])
+const WINDOW_TYPES = new Set(['check-card', 'use-copy', 'type-erase', 'start', 'stop', 'skip', 'next', 'eject-again', 'practice-pull'])
 
 /** Checks what the window sent. Unknown types and bad ids are refused. */
 export function parseWindowEvent(raw: unknown): WindowEvent | null {
@@ -438,24 +445,39 @@ export function parseWindowEvent(raw: unknown): WindowEvent | null {
   const r = raw as { type?: unknown; driveId?: unknown; text?: unknown }
   if (typeof r.type !== 'string' || !WINDOW_TYPES.has(r.type)) return null
   if (r.type === 'check-card') return typeof r.driveId === 'string' && r.driveId.length > 0 && r.driveId.length <= 200 ? { type: 'check-card', driveId: r.driveId } : null
+  if (r.type === 'practice-pull') return typeof r.driveId === 'string' && r.driveId.length <= 200 ? { type: 'practice-pull', driveId: r.driveId } : null
   if (r.type === 'type-erase') return typeof r.text === 'string' && r.text.length <= 20 ? { type: 'type-erase', text: r.text } : null
   return { type: r.type } as WindowEvent
 }
 
-let live: NewCardsController | null = null
+/** One controller per mode: the real cards and the practice cards keep separate steps. */
+const lives = new Map<boolean, NewCardsController>()
 
-/** Starts the live controller once, loading the saved steps. Called from index.ts. */
+/** Starts the controller for the mode once, loading its saved steps. */
 export async function startNewCards(host: NewCardsHost): Promise<NewCardsController> {
-  if (live) return live
+  const mode = host.practice === true
+  const existing = lives.get(mode)
+  if (existing) return existing
   const { saved, damaged } = await readSaved(join(host.dataFolder(), SAVED_FILE))
-  live = createNewCards(host, saved, damaged)
-  return live
+  const made = createNewCards(host, saved, damaged)
+  lives.set(mode, made)
+  return made
 }
 
-/** Registers the channels. The help gate (installHelpGate) wraps ipcMain.handle as for every other channel. */
-export function registerNewCardsHandlers(host: NewCardsHost): void {
-  ipcMain.handle('newcards:view', async (): Promise<NewCardsView> => (await startNewCards(host)).view())
+/**
+ * Registers the channels. The window says which mode it is in (practice or real). The help gate (installHelpGate)
+ * wraps ipcMain.handle as for every other channel.
+ */
+export function registerNewCardsHandlers(real: NewCardsHost, practice: NewCardsHost): void {
+  const hostFor = (raw: unknown): NewCardsHost => (typeof raw === 'object' && raw !== null && (raw as { practice?: unknown }).practice === true ? practice : real)
+  ipcMain.handle('newcards:view', async (_e, raw: unknown): Promise<NewCardsView> => {
+    const host = hostFor(raw)
+    if (host.practice) await ensurePracticeCards(host.dataFolder())
+    return (await startNewCards(host)).view()
+  })
   ipcMain.handle('newcards:event', async (_e, raw: unknown): Promise<NewCardsView> => {
+    const host = hostFor(raw)
+    if (host.practice) await ensurePracticeCards(host.dataFolder())
     const event = parseWindowEvent(raw)
     const controller = await startNewCards(host)
     if (!event) return { ...controller.view(), notice: 'That choice is not known. Nothing was changed.' }
