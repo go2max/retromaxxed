@@ -36,7 +36,7 @@ Job D ends at step 7 in `work/349/walk349counts.mjs`. Job A stops at its first s
 | 2 | "Screen stays black?" button on the Overview that opens the black screen helper | 2 clicks and 1,200 words of list in C | `src/renderer/src/Report.tsx`, `src/renderer/src/tools/index.tsx` | Built |
 | 3 | Say what to do when no card is in the reader in "Make a games card" (put the card in; the handheld's card is not needed) | Stops a dead end in A | `src/renderer/src/format/FormatCardScreen.tsx` | Built |
 | 4 | Show the folder that matches the old screen as chosen, with Apply as the only press | 0 (already done) | `src/renderer/src/move/StepHandheld.tsx` | Already in place |
-| 5 | Put a "Lost saves?" link on the Saves tab to History | 1 click in B | `src/renderer/src/saves/` | Not built: small gain |
+| 5 | Put a "Lost saves?" link on the Saves tab that goes to History | 1 click in B | `src/renderer/src/Saves.tsx` | Not built: small gain |
 | 6 | Make the Tools tab show the problem tools first ("Screen stays black", "Saves are gone") | Scanning 1,221 words in C | `src/renderer/src/tools/index.tsx` | Not built: needs a list of problems from the owner |
 | 7 | Shorter Backup tab text for a person who only wants their saves back | Reading in B (372 words) | `src/renderer/src/Backup.tsx` | Not built: the wording needs review |
 | 8 | Fold the Handheld tab into "Recommended" and "More" | Up to 41 decisions on one tab | `src/renderer/src/handheld/HandheldTab.tsx` | Not built: `handheld/` is left alone for other work |
