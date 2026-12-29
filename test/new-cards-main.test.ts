@@ -324,7 +324,7 @@ describe('new cards: the whole flow with fakes', () => {
     await c.event({ type: 'check-card', driveId: 'old' })
     const v = await c.event({ type: 'start' })
     expect(w.calls.copy).toBe(0)
-    expect(v.page.button?.id).toBe('choose-folder')
+    expect(v.page.button?.id).toBe('copy')
   })
 
   it('the page never shows a path or a card id', async () => {
@@ -370,7 +370,7 @@ describe('new cards: the look of the menu before a system card is ready', () => 
     await c.event({ type: 'type-erase', text: 'ERASE' })
     const v = await c.event({ type: 'start' })
     expect(v.page.lines.join(' ')).toMatch(/themes are missing/)
-    expect(v.page.slots[0]).toMatch(/not yet/)
+    expect(v.page.slots).toEqual([])
   })
 })
 

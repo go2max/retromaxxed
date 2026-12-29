@@ -124,6 +124,20 @@ export function initialState(): NewCardsState {
   }
 }
 
+/** Button names. The page and every text that names a button use these, so they can't drift apart. */
+export const LABEL = {
+  copy: 'Copy the old card',
+  use: 'Use a copy I already have',
+  write: 'Write this card',
+  start: 'Start again',
+  goOn: 'Go on',
+  stop: 'Stop',
+  eject: 'Try eject again',
+  finish: 'Finish',
+  leave: 'Leave for now',
+  skip: 'Skip this step'
+} as const
+
 const MB = 1024 * 1024
 const GB = 1024 * MB
 
@@ -195,11 +209,6 @@ export function hasRoom(needed: number, free: number): boolean {
   return free >= needed
 }
 
-const SLOT_TEXT = {
-  system: 'TF1 (the system card)',
-  games: 'TF2 (the games card)'
-} as const
-
 /**
  * The state after an event. Events that do not fit the current state change nothing: the same state comes back,
  * with the reason set where the person should see it.
@@ -209,7 +218,7 @@ export function nextState(state: NewCardsState, event: NewCardsEvent, ctx: NewCa
 
   // Actions that stop everything on the card: the consent and the card are forgotten.
   if (event.type === 'card-removed') {
-    if (s.phase === 'working') return { ...s, phase: 'pulled', eraseTyped: false, card: null, progress: null, reason: 'The card was taken out while it was working. Nothing else was touched. Put the same card back in and press Start again.' }
+    if (s.phase === 'working') return { ...s, phase: 'pulled', eraseTyped: false, card: null, progress: null, reason: 'The card was taken out while it was working. Nothing else was touched. Put the same card back in, then press the button on this page.' }
     return { ...s, phase: s.oldCopyReady && s.step === 'old-card' ? s.phase : 'waiting-for-card', card: null, eraseTyped: false, progress: null, reason: '' }
   }
   if (event.type === 'app-restarted') {
@@ -221,7 +230,8 @@ export function nextState(state: NewCardsState, event: NewCardsEvent, ctx: NewCa
       card: null,
       eraseTyped: false,
       progress: null,
-      reason: wasRunning ? 'The app was closed while it was working. Put the card in and press Go on. The card is checked again first.' : s.reason
+      // A card's "I see a card" reason goes with the card: nothing is chosen after a restart.
+      reason: wasRunning ? 'The app was closed while it was working. Nothing from before is trusted, so the card is checked again. Press the button on this page.' : s.phase === 'ready' || s.phase === 'needs-erase' || s.phase === 'card-refused' ? '' : s.reason
     }
   }
 
@@ -268,7 +278,7 @@ export function nextState(state: NewCardsState, event: NewCardsEvent, ctx: NewCa
   if (event.type === 'start') {
     if (!s.card) return s
     if (s.step === 'old-card') {
-      if (s.phase === 'ready' || s.phase === 'stopped' || s.phase === 'failed') {
+      if (s.phase === 'ready' || s.phase === 'stopped' || s.phase === 'failed' || s.phase === 'no-room') {
         return { ...s, phase: 'working', progress: { stage: 'reading', done: 0, total: 0 }, reason: '' }
       }
       return s
@@ -315,7 +325,7 @@ export function nextState(state: NewCardsState, event: NewCardsEvent, ctx: NewCa
 
   if (event.type === 'password-declined') {
     if (s.phase !== 'working') return s
-    return { ...s, phase: 'declined', progress: null, reason: 'No password was given, so nothing was written. Press Go on to try again.' }
+    return { ...s, phase: 'declined', progress: null, reason: `No password was given, so nothing was written. Press "${LABEL.goOn}" to try again.` }
   }
 
   if (event.type === 'eject') {
@@ -332,7 +342,9 @@ export function nextState(state: NewCardsState, event: NewCardsEvent, ctx: NewCa
   }
 
   if (event.type === 'next') {
-    if (s.phase !== 'done' && s.phase !== 'skipped') return s
+    // The handheld and compare steps have nothing to finish: "Go on" always moves them on.
+    const informational = s.step === 'into-handheld' || s.step === 'compare'
+    if (!informational && s.phase !== 'done' && s.phase !== 'skipped') return s
     const index = NEW_CARD_STEPS.indexOf(s.step)
     const step = NEW_CARD_STEPS[index + 1]
     if (!step) return s
@@ -347,15 +359,25 @@ export interface PageView {
   /** 1..5 for the short line of steps. */
   stepNumber: number
   title: string
-  /** Lines to show, in order. */
+  /** Lines to show, in order. Any button named in them is written with the same words as its button (see LABEL). */
   lines: string[]
-  /** The one main button, or null when there is nothing to press. */
-  button: { id: 'copy' | 'erase' | 'start' | 'stop' | 'next' | 'eject-again' | 'use-copy' | 'choose-folder' | 'skip'; label: string; enabled: boolean } | null
+  /** How long the step takes, and whether the person can walk away. Null when the step is over or has no timing. */
+  timing: string | null
+  /** The one main (green) button, or null when there is nothing to press. */
+  button: { id: 'copy' | 'erase' | 'start' | 'stop' | 'next' | 'eject-again' | 'use-copy' | 'skip'; label: string; enabled: boolean } | null
+  /** A quiet side route, shown as a link beside the main button. Null when none. */
+  side: { id: 'use-copy'; label: string } | null
+  /** True when the card put in was turned away: the page shows the reason beside the card that was tried. */
+  refused: boolean
+  /** The reason in plain words. Empty when none. */
+  reason: string
+  /** Shown only when the person chose "Let me decide": the technical steps of this part. */
+  details: string[]
   /** Shown when the person may leave this step and come back later. */
   canSkip: boolean
-  /** What happens if the app was closed now. */
+  /** What happens if the app was closed now. Names no button. */
   afterClosed: string
-  /** The two slots, as text. */
+  /** The two slots, as text. Only on the step that puts the cards into the handheld. */
   slots: string[]
   /** "You can leave this alone now": true only while the app works unattended on this step. */
   canLeaveAlone: boolean
@@ -371,19 +393,34 @@ const TITLES: Record<NewCardStep, string> = {
   compare: 'Old and new compared'
 }
 
-/** The page for the state. Plain words only. */
+/** Measured on one Mac with the owner's cards. "Roughly": the time depends on the card and the computer. */
+const TIMING = {
+  'old-card': 'About 40 minutes for a 58 GB card, measured on one Mac. You can walk away while it runs.',
+  system: 'About 5 minutes. You can walk away while it runs.',
+  games: 'About 25 minutes for 39 GB, measured on one Mac. You can walk away while it runs.'
+} as const
+
+/** The page for the state. Plain words only. Every quoted name is a button on this page (test/new-cards-page.test.ts). */
 export function pageFor(state: NewCardsState): PageView {
   const stepNumber = NEW_CARD_STEPS.indexOf(state.step) + 1
   const needsCard = (state.step === 'old-card' || state.step === 'system-card' || state.step === 'games-card') && (state.phase === 'waiting-for-card' || state.phase === 'card-refused')
-  const slots = slotsFor(state)
-  const base = { step: state.step, stepNumber, title: TITLES[state.step], slots }
+  const base = { step: state.step, stepNumber, title: TITLES[state.step], reason: state.reason }
   const afterClosed = afterClosedText(state)
+  const refused = state.phase === 'card-refused'
 
   if (state.step === 'old-card') {
     return {
       ...base,
       lines: oldCardLines(state),
+      timing: state.phase === 'done' ? null : TIMING['old-card'],
       button: oldCardButton(state),
+      slots: slotsFor(state),
+      side: state.phase === 'waiting-for-card' ? { id: 'use-copy', label: LABEL.use } : null,
+      refused,
+      details: state.phase === 'done' ? [] : [
+        'Reads the whole card into one copy file on this computer.',
+        'Reads the card again to check the copy. The old card is only read, never changed.'
+      ],
       canSkip: false,
       afterClosed,
       needsCard,
@@ -391,11 +428,15 @@ export function pageFor(state: NewCardsState): PageView {
     }
   }
   if (state.step === 'system-card' || state.step === 'games-card') {
-    const lines = cardLines(state)
     return {
       ...base,
-      lines,
+      lines: cardLines(state),
+      timing: state.phase === 'done' ? null : state.step === 'system-card' ? TIMING.system : TIMING.games,
       button: cardButton(state),
+      slots: slotsFor(state),
+      side: null,
+      refused,
+      details: cardDetails(state),
       canSkip: false,
       afterClosed,
       needsCard,
@@ -406,108 +447,148 @@ export function pageFor(state: NewCardsState): PageView {
     return {
       ...base,
       lines: [
-        'Put the system card in TF1, the first slot.',
-        'Put the games card in TF2, the second slot.',
-        'On the handheld: Options, Advanced, Switch to SD2 for Roms.'
+        'Put the system card in the slot called TF1, and the games card in the slot called TF2.',
+        'Then on the handheld, not on this computer: Options, Advanced, then Switch to SD2 for Roms.'
       ],
-      button: { id: 'next', label: 'Go on', enabled: true },
+      timing: null,
+      button: { id: 'next', label: LABEL.goOn, enabled: true },
+      side: null,
+      refused: false,
+      details: [],
+      slots: slotsFor(state),
       canSkip: true,
-      afterClosed: 'Nothing to do here. Press Go on when the cards are in the handheld.',
-      needsCard,
+      afterClosed: 'Nothing is lost if the app is closed here.',
+      needsCard: false,
       canLeaveAlone: false
     }
   }
   return {
     ...base,
-    lines: ['Two quick speed checks, one for each card, then one simple comparison.'],
-    button: { id: 'next', label: 'Finish', enabled: true },
+    lines: ['This step compares the speed of the old and the new card. Nothing is changed by it.'],
+    timing: null,
+    button: { id: 'next', label: LABEL.finish, enabled: true },
+    slots: [],
+    side: null,
+    refused: false,
+    details: [],
     canSkip: true,
-    afterClosed: 'Nothing to do here.',
-    needsCard,
-      canLeaveAlone: false
+    afterClosed: 'Nothing is lost if the app is closed here.',
+    needsCard: false,
+    canLeaveAlone: false
   }
 }
 
+/**
+ * The two slots, as text. A slot is named only once it means something: after the system card is written (TF1), and
+ * after the games card (TF2). On the handheld step both are named, ready or not yet.
+ */
 function slotsFor(state: NewCardsState): string[] {
-  return [
-    `${SLOT_TEXT.system}: ${state.systemDone ? 'ready' : 'not yet'}`,
-    `${SLOT_TEXT.games}: ${state.gamesDone ? 'ready' : 'not yet'}`
-  ]
+  if (state.step === 'into-handheld') {
+    return [`TF1: the system card, ${state.systemDone ? 'ready' : 'not made yet'}.`, `TF2: the games card, ${state.gamesDone ? 'ready' : 'not made yet'}.`]
+  }
+  const out: string[] = []
+  if (state.systemDone) out.push('TF1: the system card, ready.')
+  if (state.gamesDone) out.push('TF2: the games card, ready.')
+  return out
 }
 
 function oldCardLines(state: NewCardsState): string[] {
   switch (state.phase) {
     case 'waiting-for-card':
-      return ['Put in your old card. The app makes one copy of the whole card and checks it. The old card is not changed.', state.reason].filter(Boolean)
+      return ['Put in your old card. The app makes one copy of the whole card, then checks the copy. The old card is not changed.', ...reasonLine(state)]
     case 'card-refused':
-      return [state.reason, 'Choose the old card in the reader, below.']
+      return [state.reason, 'Choose your old card in the list below.']
     case 'ready':
-      return [state.reason, 'The copy will take a few minutes. Keep the old card in the reader until it is done.']
+      return [state.reason, `Press "${LABEL.copy}". Keep the old card in the reader until it is done.`]
     case 'no-room':
-      return [state.reason]
+      return [state.reason, `Make room on this computer, then press "${LABEL.copy}".`]
     case 'working':
-      return ['Keep the old card in the reader.']
+      return ['Keep the old card in the reader. Do not take it out.']
     case 'stopped':
     case 'pulled':
     case 'failed':
-      return [state.reason, 'Press Start again. The copy starts from the beginning.']
+      return [state.reason, `Press "${LABEL.start}". The copy starts from the beginning.`]
     case 'done':
-      return [state.reason, 'Next: the system card.']
+      return [state.reason, `Press "${LABEL.goOn}" for the next step.`]
     default:
       return [state.reason]
   }
 }
 
 function cardLines(state: NewCardsState): string[] {
-  const label = state.step === 'system-card' ? 'system card' : 'games card'
+  const second = state.step === 'games-card'
+  const label = second ? 'games card' : 'system card'
   switch (state.phase) {
-    case 'waiting-for-card':
-      if (state.step === 'games-card' && state.systemDone) {
-        return ['The system card is complete on its own: it has the system, the tools, the BIOS, the themes and the studio. You can take it out now if you want to.', 'Put in your second new card. Everything on it will be removed.']
+    case 'waiting-for-card': {
+      const lines = [second ? 'Put in your second new card. Everything on it will be removed.' : 'Put in your first new card. Everything on it will be removed.']
+      if (second && state.systemDone) {
+        lines.unshift('The system card is ready. It has everything your handheld needs to start and look right.')
       }
-      return [
-        state.step === 'system-card' ? 'Put in your first new card. Everything on it will be removed.' : 'Put in your second new card. Everything on it will be removed.',
-        state.reason
-      ].filter(Boolean)
+      return [...lines, ...reasonLine(state)]
+    }
     case 'card-refused':
-      return [state.reason, 'Choose the card in the reader, below.']
+      return [state.reason, 'Choose the card in the list below.']
     case 'needs-erase':
-      return [state.reason || `I see the ${label}. Type ERASE to confirm. Everything on this card will be removed.`, 'Then the card is written. You will not be asked again.']
+      return [state.reason || `I see the ${label}.`, `Then press "${LABEL.write}". After that the card is written, and you will not be asked again.`]
     case 'working':
-      return [state.progress?.stage === 'look' ? 'Copying the look of the menu: the tools, the BIOS and the themes, from your old card.' : 'Keep the card in the reader.']
+      if (state.progress?.stage === 'look') return ['Copying the look of the menu, so the handheld starts and looks right.']
+      if (state.progress?.stage === 'ejecting') return ['Ejecting the card. Wait until the light on the reader stops.']
+      return ['Keep the card in the reader. Do not take it out.']
     case 'stopped':
     case 'pulled':
     case 'declined':
     case 'failed':
-      return [state.reason, 'Press Go on. The card is checked again first.']
+      return [state.reason, `Press "${LABEL.goOn}". The card is checked again first.`]
     case 'no-room':
       return [state.reason]
     case 'eject-failed':
-      return [state.reason, 'Once it is out, press Go on.']
+      return [state.reason, `When the light on the reader has stopped, press "${LABEL.eject}".`]
     case 'done':
-      return [state.reason, state.step === 'system-card' ? 'Next: the games card.' : 'Next: put the cards into the handheld.']
+      return [state.reason, second ? `Press "${LABEL.goOn}" for the next step.` : `Press "${LABEL.goOn}" for the games card.`]
     default:
       return [state.reason]
   }
 }
 
+/** The "how it works" lines for "Let me decide". Plain, and only what the step really does. */
+function cardDetails(state: NewCardsState): string[] {
+  if (state.phase === 'done') return []
+  if (state.step === 'system-card') {
+    return [
+      'Writes the system part of your copy to the card.',
+      'Makes the last partition fill the rest of the card, so the games have room.',
+      'Reads everything back and compares it with the copy, then ejects the card.'
+    ]
+  }
+  return [
+    'Makes the card ready, copies the saves first, then the games.',
+    'Reads everything back and compares it with the source. A game known to be damaged is left out.',
+    'Then ejects the card.'
+  ]
+}
+
+function reasonLine(state: NewCardsState): string[] {
+  return state.reason ? [state.reason] : []
+}
 
 function oldCardButton(state: NewCardsState): PageView['button'] {
   switch (state.phase) {
     case 'waiting-for-card':
-      return { id: 'use-copy', label: 'Use a copy I already have', enabled: true }
+      // The main button is there from the start, but it copies only the card chosen in the list.
+      return { id: 'copy', label: LABEL.copy, enabled: false }
+    case 'card-refused':
+      return { id: 'copy', label: LABEL.copy, enabled: false }
     case 'ready':
-      return { id: 'copy', label: 'Copy the old card', enabled: true }
     case 'no-room':
-      return { id: 'choose-folder', label: 'Choose another folder', enabled: true }
+      return { id: 'copy', label: LABEL.copy, enabled: true }
     case 'working':
-      return { id: 'stop', label: 'Stop', enabled: true }
+      return { id: 'stop', label: LABEL.stop, enabled: true }
     case 'stopped':
     case 'pulled':
     case 'failed':
-      return { id: 'start', label: 'Start again', enabled: state.phase !== 'pulled' || state.card !== null }
+      return { id: 'start', label: LABEL.start, enabled: state.phase !== 'pulled' || state.card !== null }
     case 'done':
-      return { id: 'next', label: 'Go on', enabled: true }
+      return { id: 'next', label: LABEL.goOn, enabled: true }
     default:
       return null
   }
@@ -516,18 +597,18 @@ function oldCardButton(state: NewCardsState): PageView['button'] {
 function cardButton(state: NewCardsState): PageView['button'] {
   switch (state.phase) {
     case 'needs-erase':
-      return { id: 'erase', label: 'Write this card', enabled: true }
+      return { id: 'erase', label: LABEL.write, enabled: true }
     case 'working':
-      return state.progress?.stage === 'ejecting' ? null : { id: 'stop', label: 'Stop', enabled: true }
+      return state.progress?.stage === 'ejecting' ? null : { id: 'stop', label: LABEL.stop, enabled: true }
     case 'stopped':
     case 'pulled':
     case 'declined':
     case 'failed':
-      return { id: 'start', label: 'Go on', enabled: state.phase !== 'pulled' || state.card !== null }
+      return { id: 'start', label: LABEL.goOn, enabled: state.phase !== 'pulled' || state.card !== null }
     case 'eject-failed':
-      return { id: 'eject-again', label: 'Try eject again', enabled: true }
+      return { id: 'eject-again', label: LABEL.eject, enabled: true }
     case 'done':
-      return { id: 'next', label: 'Go on', enabled: true }
+      return { id: 'next', label: LABEL.goOn, enabled: true }
     default:
       return null
   }
@@ -535,9 +616,9 @@ function cardButton(state: NewCardsState): PageView['button'] {
 
 function afterClosedText(state: NewCardsState): string {
   if (state.step === 'into-handheld' || state.step === 'compare') return 'Nothing is lost if the app is closed here.'
-  if (state.phase === 'done') return 'This step is saved. Open the app any time and press Go on.'
-  if (state.phase === 'working') return 'If the app is closed now, open it and press Go on. The card is checked again first.'
-  return 'This step is saved. Open the app any time, press Go on, and the card is checked again first.'
+  if (state.phase === 'done') return 'This step is saved. Open the app any time, and it carries on from here.'
+  if (state.phase === 'working') return 'If the app is closed now, open it again. The card is checked again before anything else happens.'
+  return 'This step is saved. Open the app any time, and the card is checked again first.'
 }
 
 /** Text for the step line at the top of the page: "1 of 5 · The system card". */
