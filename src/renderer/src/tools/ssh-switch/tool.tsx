@@ -122,8 +122,6 @@ function SshSwitch({ driveId, run }: ToolScreenProps) {
 
   return (
     <div className="ssh-switch">
-      <p className="muted">Lets this computer reach the handheld over SSH (a key in place of a password), so a terminal on this computer can open it.</p>
-
       <section className="section" aria-label="State">
         <p role="status">{stateWords(view)}</p>
         {view?.kind === 'on' && view.address && (
@@ -240,7 +238,7 @@ function SshSwitch({ driveId, run }: ToolScreenProps) {
 export const tool: ToolScreen = {
   id: 'ssh-switch',
   title: 'Let this computer connect',
-  summary: 'Lets this computer reach the handheld over SSH (a key in place of a password). Turn it on, check the code, and copy the command.',
+  summary: 'Lets this computer connect to the handheld (SSH): a key in place of a password, so a terminal can open it.',
   group: 'Handheld',
   Screen: SshSwitch
 }

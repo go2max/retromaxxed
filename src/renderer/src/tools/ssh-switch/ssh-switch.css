@@ -6,3 +6,4 @@
 .ssh-field input { max-width: 24ch; }
 .ssh-tick { display: flex; gap: 0.5rem; align-items: center; margin: 0.5rem 0; }
 .ssh-command { font-family: ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; white-space: pre-wrap; border-top: 1px solid var(--line); padding-top: 0.5rem; }
+.ssh-switch .section { border-top: 1px solid var(--line); padding-top: 0.75rem; }
