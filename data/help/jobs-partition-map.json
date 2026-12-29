@@ -1,0 +1,19 @@
+[
+  {
+    "id": "job-partition-map",
+    "kind": "job",
+    "title": "How do I see the card's parts and any free space?",
+    "also": ["partitions", "partition map", "card parts", "free space at the end", "unused space", "gaps", "partition table"],
+    "short": "Run Map of the card. It draws the parts in order, to scale. It only looks.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then Map of the card, in the Check and repair group." },
+      { "type": "p", "text": "2. Read the bar, or the table under it. Each part shows its size, its format and what it is for." },
+      { "type": "p", "text": "3. To look at a copy of a card, press Open a copy of a card and pick the .img file. The card and the copy stay the same." },
+      { "type": "p", "text": "If the map says it couldn't read the card, nothing has been changed. Try the card again, or make a copy and open that." }
+    ],
+    "where": "partition-map",
+    "links": [],
+    "outside": [],
+    "tried": "no"
+  }
+]
