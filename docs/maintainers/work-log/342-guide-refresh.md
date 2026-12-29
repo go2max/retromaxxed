@@ -1,37 +1,36 @@
 # Issue 342: Bring the Guide, README and Photobook up to Date
 
 - PR: none. Branch `issue-342-guide-refresh`, pushed once for the coordinator.
-- Files: `docs/guide/*.md` (new: `find-games`, `save-copies`, `share-saves`, `shared-library`, `wifi-handheld`, `computer-connect`, `theme-change`, `game-breaks`, `handheld-app`; rewritten: `mac-files`; edited: `index`, `games-menu`, `what-handheld`), `README.md`, `docs/photobook.md`, `docs/code-map.md`, `scripts/screenshots.mjs`, `docs/images/app-saves*.png`, `app-wifi*.png`, `test/guide-names.test.ts` (new), `test/guide-links.test.ts`, `docs/maintainers/work-log/README.md`.
+- Files: `docs/guide/*.md` (new: games-card, pictures, ports, cheats, duplicates, play, logs, put-backup-back, app-closed, find-games, save-copies, share-saves, shared-library, wifi-handheld, computer-connect, theme-change, game-breaks, handheld-app; rewritten: mac-files, computer-connect, save-copies), `docs/guide/index.md`, `README.md`, `docs/photobook.md`, `docs/code-map.md`, `scripts/screenshots.mjs`, `docs/images/app-saves*.png`, `app-wifi*.png`, `test/guide-names.test.ts` (new), `test/guide-links.test.ts`, `docs/maintainers/work-log/README.md`.
 
 ## What it does
-- Adds guide pages for things built since the guide was written, in short steps with the exact button names.
-- Adds one page on the handheld app: what it adds to the card, every setting it can change, and how to remove it.
-- README: the "What works today" list now names the newer features in the app's own words.
-- Photobook: a Saves picture and a Wi-Fi picture, light and dark, from the sample card only.
-- Test: every **bold** name on a guide page must appear in the app's source or data, or be on a short allowed list with a reason.
+- Guide pages for the features in the app now, in short steps with the exact button and tab names.
+- SSH page: the Tools tool "Let this computer connect" (ssh-switch), with a note that a fix is planned for handheld app 0.3.0. Nothing tried on a real handheld.
+- Automatic save copies (#142) are described as on by default, per card, with "Turn copies off for this card".
+- README and the photobook: the new features, and two new pictures (Saves, Wi-Fi), light and dark.
+- `guide-names` test: each **bold** name on a guide page must be in the app's source or data, or on a short allowed list with a reason.
 
 ## Decisions and why
-- "Let this computer connect" says it is not in the app yet. Only the handheld's side is written (`src/core/ssh-access.ts`, `apply_ssh`).
-- "Shared library" says only that it is not open yet.
-- "Changing the theme" covers the app's Colours choice, the handheld's pictures and sounds, and the handheld app's backgrounds. Issue #34 has no note in the work log, so this is a best reading.
-- Check dates: pages not re-read against the code keep their old date. New and rewritten pages say 2026-12-29.
-- Quoted app sentences were corrected to match the code. The check said "RK3326 or PX30", not "an RK3326 chip".
+- Pictures are scrolled to the section each caption names; captions say only what is visible.
+- Pages not re-read against the code keep their old date. New and rewritten pages say 2026-12-29.
+- Practice move flow: the "Download it" step asks for a hash or a tick box. The script ticks the box. It is not stuck for a person.
 
 ## Not done or not tested
-- Nothing was run on a real card or a real handheld. Every new page says so.
-- Not covered, because they are not in the issue: Cheats, Duplicates set-aside, Logs sharing, Play, Hardware, Backup restore and the other Tools. These still have no guide page.
-- "Yes, add it" prompt for the handheld app is not in the app: the button is "Add it to this card" (see `HandheldTab.tsx`).
-- Pictures: the script was run in this environment. It now gets past the Artwork step (rows are scrolled before waiting for a picture; the Undo button choice is made by name). It still stops at the Move to a new system practice step (a Next button stays disabled), which is older code. Only `app-saves*.png` and `app-wifi*.png` were kept; the older pictures were regenerated but not reviewed, so they were restored to the committed ones. The two new pictures show the top of each tab only.
-- The bold-name test checks that a name appears in the source, not that it is on the same screen.
+- Nothing run on a real card or handheld. Each page says so.
+- Older pages were checked for names and tool titles, not sentence by sentence.
+- Not covered: the Hardware tab, Tools generally, Backup restore's full flow, Logs sharing.
+- The games-card page follows the app's text; the handheld steps are the app's own words.
+- The screenshot script was run through to the end on a fresh profile (exit 0).
 
 ## Done when
 | Line | Result | Test or check |
 |---|---|---|
-| Every page with more than one step has a guide page or doesn't need one, listed | Met for the issue's list. Pages not in the list are named above under "Not done". | Read by hand |
-| No page names something that was dropped | Met for bold names and the quotes fixed above. Not checked for every sentence. | `test/guide-names.test.ts` |
-| The link check passes | Met | `test/guide-links.test.ts` (22 pages) |
+| Pages for every feature on the issue's list | Met (games card, pictures, ports, cheats, duplicates, play, logs, put-back, app closing, filters, auto copies, SSH) | Read against source |
+| No page names something dropped | Met for bold names and the sentences fixed (password readable, tools folder, Advanced) | `test/guide-names.test.ts` |
+| The link check passes | Met (31 pages) | `test/guide-links.test.ts` |
+| Photobook pictures both themes, looked at | Met for the two new pictures; old ones restored, not reviewed | Looked at by eye |
 
 ## If this breaks, look at…
-- A guide button name no longer matches the app: `test/guide-names.test.ts`. Fix the page, or the allowed list with a reason.
-- A page does not build: `scripts/build-guide.mjs`. Nested bullets are refused; write steps flat.
-- Picture names changed: `scripts/screenshots.mjs` (the Saves and Wi-Fi blocks after the Backup picture).
+- A guide button name no longer matches: `test/guide-names.test.ts`. Fix the page or the allowed list.
+- A page does not build: `scripts/build-guide.mjs`. Write steps flat, with no nested bullets.
+- Pictures: `scripts/screenshots.mjs`. Use a new HOME folder per run, because the Move progress is kept.

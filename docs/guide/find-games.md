@@ -21,6 +21,20 @@ Press **Ctrl+F** (or **Cmd+F** on a Mac) to jump to the search box. Press **Esca
 - **Problems**: games the app thinks may not start.
 - **Artwork**: games with no picture, or with a stand-in picture.
 
+## More filters
+
+Press **More filters** for narrower choices. It has three groups:
+
+- **About the game**: genre, players, year, publisher, developer, rating, region, and whether the game has a picture or a description.
+- **On this card**: the console, the file type, and where to look.
+- **Played**: play count, last played, and never played.
+
+Each choice you make shows as a chip above the list. Press **Clear all** to remove them. A filter that finds nothing says which filter to loosen. Missing or unreadable details never match.
+
+Press **Save** to keep the filters you use, on this computer.
+
+Turn on **Also look inside the game files (takes longer)** if you want the app to read the header inside each game file. It is off by default.
+
 ## What the search looks at
 
 - The game's title, from the card's game list. If there is no title, the file name is used.

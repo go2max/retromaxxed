@@ -17,6 +17,10 @@ Only if you added it. Nothing is put on the card until you press **Add it to thi
 
 Press **See it on GitHub** to read the code first.
 
+Other tools ask the same question before they need the app. The question is always **Yes, add it**, **See it on GitHub** or **Not now**.
+
+A fix for the SSH page is planned for the next version of the handheld app, 0.3.0. Until then, the card's app is version 0.2.0.
+
 ## What it adds to your card
 
 Everything is in your games folder (`roms`, or `roms2` if you have a second card).

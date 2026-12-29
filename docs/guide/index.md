@@ -29,6 +29,21 @@ This guide is for people who own a cheap handheld, such as an R36S, R36H or Tekk
 - [Make heavy games smoother](smoother-games.md)
 - [Ask for help safely](ask-for-help.md)
 
+## Cards and pictures
+
+- [Make a games card](games-card.md) Set up one card for games only. Erases that card.
+- [Pictures on the card](pictures.md) The start-up picture, and making big pictures smaller.
+- [Ports](ports.md) What is on the card, and backing up or setting aside a port.
+
+## Games and saves
+
+- [Cheat codes for a game](cheats.md) Add, switch off and save codes for one game.
+- [Duplicates: extra copies](duplicates.md) Choose which copy to keep, and set the rest aside.
+- [Put saves back from a backup](put-backup-back.md) Preview first, then put saves back.
+- [The Play tab](play.md) Play times, games played and what next.
+- [The Logs tab](logs.md) Read the handheld's logs in plain words.
+- [When the app closes or a part stops](app-closed.md) What the notes and the banner mean.
+
 ## Everyday tasks
 
 - [Find a game](find-games.md) Search and filter the games on your card.
@@ -36,7 +51,7 @@ This guide is for people who own a cheap handheld, such as an R36S, R36H or Tekk
 - [Share a save with a friend](share-saves.md) Send one save as a zip file.
 - [The shared library](shared-library.md) Not open yet.
 - [Wi-Fi on the handheld](wifi-handheld.md) Write your Wi-Fi name and password to the card.
-- [Let this computer connect to the handheld](computer-connect.md) Not in the app yet.
+- [Let this computer connect to the handheld](computer-connect.md) Turn SSH on or off for this computer.
 - [Change the look](theme-change.md) The app's colours, and the handheld's pictures and sounds.
 - [Our small app on the handheld](handheld-app.md) What it is, what it changes and how to remove it.
 

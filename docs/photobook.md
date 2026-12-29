@@ -24,13 +24,13 @@ These use the built-in sample card.
 ![Cheat codes for one game, with one switched off](images/app-cheats.png)
 *Finding duplicates.*
 
-![The Saves tab of the sample card, from its top](images/app-saves.png)
-*The Saves tab. The copies switch is further down the same tab.*
+![The Saves tab, scrolled to Copies on this computer, with the tick box on](images/app-saves.png)
+*Saves. The sample card's copies are kept on this computer, and the tick box is on.*
 
-![The same Saves tab in dark mode](images/app-saves-dark.png)
+![The same part of the Saves tab in dark mode](images/app-saves-dark.png)
 
-![Wi-Fi for the handheld, at the top of the tool](images/app-wifi.png)
-*The Wi-Fi tool. The name and password boxes are further down.*
+![Wi-Fi for the handheld, scrolled to the write form](images/app-wifi.png)
+*The Wi-Fi tool on the sample card. It says the handheld has not been checked yet, and warns that the password is readable on the card.*
 
 ![The same Wi-Fi tool in dark mode](images/app-wifi-dark.png)
 

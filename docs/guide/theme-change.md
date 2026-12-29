@@ -26,6 +26,18 @@ Before a theme is set aside, the app checks whether the menu is using it. If it 
 - **Put the originals back** in **Menu sounds** returns the sounds the theme changed.
 - Nothing is deleted. A theme that is set aside is moved to the card's holding folder.
 
+## Add a theme from this computer
+
+You can add a theme you already have on your computer. Nothing is downloaded.
+
+1. Open the **Tools** tab, then **Themes and video previews**.
+2. Under **Add a theme from this computer**, press **Choose a theme zip** or **Choose a theme folder**.
+3. Press **Check name** if the app asks.
+4. Read what the app would add. It says whether the card has room.
+5. Press **Add theme**. Nothing else is changed. Undo in **History** removes exactly those files.
+
+Choosing a theme needs the handheld app on the card. If it is not there, the app asks **Yes, add it**, with **See it on GitHub** and **Not now**.
+
 ## 3. Background pictures in the handheld app
 
 If you have the handheld app, the **Handheld** tab has a **Backgrounds** section. Choose **Change the background**, then **Add a picture**. Pictures must be JPEG or PNG and under 2 MB. The handheld app picks one at each start, or once a day, as you choose. See [Our small app on the handheld](handheld-app.md).

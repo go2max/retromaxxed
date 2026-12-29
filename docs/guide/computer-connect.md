@@ -1,26 +1,40 @@
 # Let this computer connect to the handheld
 
-This is not in the desktop app yet. Only the handheld's side is written, and it has not been tried on a real handheld.
+This lets your computer open a terminal on the handheld, using a secret key on your computer instead of a password. Most people do not need it. Turn it on only if you know why you want it.
 
 *Checked against the app's code on 2026-12-29. Not tried on a real handheld yet.*
 
-## What is written
+**A fix is on the way in the next version of our handheld app, 0.3.0.** Until it is out, treat this page as written from the code only.
 
-The handheld can be set to accept a secure key from one computer. Then your computer can connect to it over the network, without a password. The app's rules for this are in `src/core/ssh-access.ts`.
+## Before you start
 
-When it is set up, the handheld:
+- The handheld app must be on the card. If it is not, the tool offers **Yes, add it**, **See it on GitHub** and **Not now**. Read [Our small app on the handheld](handheld-app.md) first.
+- Use a network you trust. See the warnings below.
 
-- adds the computer's key for its user, **ark**;
-- turns off password login and root login;
-- tests its own settings before it uses them, and takes everything back if the test fails;
-- writes an answer file on your card, with its address and port.
+## Turn it on
 
-## What you can do today
+1. Open the **Tools** tab, then **Let this computer connect**, in the **Handheld** group.
+2. Read the list under **Before you turn this on**:
+- This computer can then do anything on the handheld. The user **ark** has full rights.
+- Anyone who can use this computer's account can use it too.
+- Logging in with a password stops while it is on.
+- Other keys on the handheld keep working.
+- Only use it on a network you trust.
+3. Press **Turn on**. Tick the box that says "I understand, and I want this computer to connect", then press **Turn on** again.
+4. The handheld turns SSH on at its next start. The app says **Asked to turn on. Waiting for the handheld to start.**
 
-Nothing in the app asks the handheld to allow a computer yet. Use the [Wi-Fi page](wifi-handheld.md) to get the handheld online first.
+## Check the connection
 
-## What is not known yet
+1. Under **Check the connection**, leave the address empty, or type the handheld's address.
+2. Press **Check the connection**.
+3. Compare the code the app shows with the one in **Status** on the handheld. Go on only if they are the same. If the handheld's host key has changed, the app says so.
+4. To connect, copy the **Command for a terminal** with **Copy**, and paste it into a terminal on your computer.
 
-- Whether the handheld's firmware uses the settings the way we expect.
-- Whether a real handheld's host key is unique. Two handhelds may share one.
-- How the handheld's clock affects "until a date".
+## Turn it off, or forget this computer
+
+- **Turn off**: SSH stops at the handheld's next start.
+- **Forget this computer's key**: deletes this computer's key and its saved record. The handheld keeps the old key until SSH is turned off there and it has started once.
+
+## Not tried yet
+
+Nothing here has been tried on a real handheld. The rules are tested with fake parts only.

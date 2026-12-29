@@ -15,6 +15,11 @@ The handheld needs your Wi-Fi name and password to connect. The app can write th
 
 The answer is from the handheld's last start. If the card is older than that start, the app says so.
 
+## Read this first
+
+- The password is readable on the card until the handheld has used the file. Anyone who reads the card can read it. Only use a card you trust.
+- If the card has no **tools** folder yet, the app says so. Start the handheld once with this card first, then write the file.
+
 ## Write the Wi-Fi file
 
 1. Open the **Tools** tab, then **Wi-Fi for the handheld**.
@@ -24,7 +29,7 @@ The answer is from the handheld's last start. If the card is older than that sta
 5. Press **Preview before writing**. Read it.
 6. Press **Write the file to this card**.
 
-The app writes one file, `tools/wifikeyfile.txt`, in the tools folder of your card. The password is not kept in the app after it is written.
+The app writes one file, `tools/wifikeyfile.txt`, in the tools folder of your card. The password is not kept in the app after it is written. Nothing is kept on this computer.
 
 ## What you will see
 

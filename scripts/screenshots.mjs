@@ -143,8 +143,8 @@ try {
 
   // Saves: the copies switch and the save list on the sample card. Nothing is changed here.
   await page.getByRole('tab', { name: 'Saves' }).click()
-  await page.getByRole('heading', { name: 'Saves on this card' }).waitFor()
-  await page.evaluate(() => window.scrollTo(0, 0))
+  await page.getByRole('heading', { name: 'Copies on this computer' }).waitFor()
+  await page.getByRole('heading', { name: 'Copies on this computer' }).scrollIntoViewIfNeeded()
   await page.waitForTimeout(300)
   await page.screenshot({ path: `${folder}/app-saves.png` })
   await page.emulateMedia({ colorScheme: 'dark' })
@@ -155,7 +155,7 @@ try {
   await page.getByRole('tab', { name: 'Tools' }).click()
   await page.getByRole('button', { name: 'Open Wi-Fi for the handheld' }).click()
   await page.getByRole('heading', { name: 'Write the network name and password' }).waitFor()
-  await page.evaluate(() => window.scrollTo(0, 0))
+  await page.getByRole('heading', { name: 'Write the network name and password' }).scrollIntoViewIfNeeded()
   await page.waitForTimeout(300)
   await page.screenshot({ path: `${folder}/app-wifi.png` })
   await page.emulateMedia({ colorScheme: 'dark' })
@@ -200,6 +200,8 @@ try {
   await page.getByRole('button', { name: 'Next' }).click()
   await page.getByRole('button', { name: 'Use the practice image' }).click()
   await page.getByText(/^Checked:/).waitFor()
+  // The practice image has no published hash, so the page asks the person to go on without one. The script does the same.
+  await page.getByText('I understand this file is not checked against a published hash, and I still want to go on.').click()
   await page.getByRole('button', { name: 'Next' }).click()
   await page.getByRole('checkbox', { name: /Card writing is new/ }).click()
   await page.getByRole('radio', { name: /Practice card 16 GB/ }).check()
