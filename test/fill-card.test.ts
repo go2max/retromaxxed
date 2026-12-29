@@ -70,6 +70,9 @@ afterAll(async () => {
   if (base) await rm(base, { recursive: true, force: true })
 })
 
+/** 3,000 small files, each flushed to disk and read back: about 25 ms per file on GitHub's Windows, more on a busy day. */
+const SLOW = 400_000
+
 /** A fresh empty target folder (the games partition of a made-up card). */
 async function freshTarget(name: string): Promise<string> {
   const dir = `${base}/card-${name}/games`
@@ -196,7 +199,7 @@ describe('copying, checking and resuming', () => {
     expect(rows.every((r) => r.status === 'fine')).toBe(true)
     // Recorded for the next run. 3,000 small files should not be slow on this disk; the number is reported, not asserted.
     console.log(`fill test: ${plan.jobs.length} files in ${ms} ms`)
-  }, 120_000)
+  }, SLOW)
 
   it('after a stop, the next run carries on without copying finished files again', async () => {
     const target = await freshTarget('resume')
@@ -224,7 +227,7 @@ describe('copying, checking and resuming', () => {
     expect(again.doneEarlier).toBe(recorded.size)
     const rows = (await checkFilled(target)).rows
     expect(rows.every((r) => r.status === 'fine')).toBe(true)
-  }, 120_000)
+  }, SLOW)
 
   it('leaves a different file on the card alone, and reports it', async () => {
     const target = await freshTarget('keep')
@@ -408,7 +411,7 @@ describe('cut-off games and a deterministic stop', () => {
     expect(again.outcome.status).toBe('done')
     expect(again.doneEarlier).toBe(recorded.size)
     expect((await checkFilled(target)).rows.every((r) => r.status === 'fine')).toBe(true)
-  }, 120_000)
+  }, SLOW)
 
   it('copies the themes and BIOS files right after the saves, however big they are', async () => {
     const root = `${base}/order/roms`
