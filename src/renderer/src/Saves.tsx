@@ -4,6 +4,7 @@ import type { PartOutcome, RestoreItem, RestoreOutcome, RestoreRefusal } from '.
 import type { GoneRow, SaveRow } from '../../core/saves-view'
 import { formatSize } from './format'
 import { ShareButtons, ShareSection, useShare, type ShareState } from './SaveShare'
+import { LibraryPage } from './LibraryPage'
 import type { PreviewState, SaveVersion, SavesState } from './useSaves'
 
 const WHEN = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
@@ -42,6 +43,7 @@ function plural(count: number, one: string, many: string): string {
 
 export function SavesTab({ driveId, saves, onOpenHistory }: { driveId: string; saves: SavesState; onOpenHistory: () => void }) {
   const share = useShare(driveId, saves)
+  const [library, setLibrary] = useState(false)
   const { view } = saves
   if (view.status === 'loading') return <p className="muted">Reading the saves on this card…</p>
   if (view.status === 'error') {
@@ -56,6 +58,16 @@ export function SavesTab({ driveId, saves, onOpenHistory }: { driveId: string; s
       {(data.gone.length > 0 || data.empty.length > 0) && <Attention gone={data.gone} empty={data.empty} saves={saves} />}
 
       <ShareSection share={share} />
+
+      {library ? (
+        <LibraryPage driveId={driveId} share={share} onClose={() => setLibrary(false)} />
+      ) : (
+        <p>
+          <button className="outline" onClick={() => setLibrary(true)}>
+            Browse the shared saves library…
+          </button>
+        </p>
+      )}
 
       <SaveList saves={saves} rows={data.saves} share={share} />
 
