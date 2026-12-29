@@ -18,6 +18,8 @@ export interface ChangeDeps {
   claimBusy(): boolean
   releaseBusy(): void
   assertNoFlash(): void
+  /** Runs after the change, before the busy flag is released. Must not throw. */
+  afterChange?(): Promise<unknown>
 }
 
 export async function runCardChange<T>(task: () => Promise<T>, deps: ChangeDeps): Promise<T> {
@@ -28,6 +30,7 @@ export async function runCardChange<T>(task: () => Promise<T>, deps: ChangeDeps)
     deps.assertNoFlash()
     return await task()
   } finally {
+    await deps.afterChange?.()
     deps.releaseBusy()
   }
 }

@@ -147,7 +147,8 @@ describe('counting games marked for children', () => {
   it('counts 2,500 marked games out of 10,000 without changing the card', async () => {
     const names: string[] = []
     for (let i = 0; i < 10_000; i += 1) names.push(`Game ${String(i).padStart(5, '0')}.sfc`)
-    await Promise.all(names.map((name) => put(games, `psx/${name}`, '')))
+    // In portions: some systems allow only a few thousand open files at once.
+    for (let i = 0; i < names.length; i += 500) await Promise.all(names.slice(i, i + 500).map((name) => put(games, `psx/${name}`, '')))
     await writeFile(
       join(games, 'psx/gamelist.xml'),
       gamelist(names.map((name, i) => [name, i % 4 === 0] as [string, boolean]))

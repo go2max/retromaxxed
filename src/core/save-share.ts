@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
 import { join, posix } from 'node:path'
 import { addImportedVersion, loadVersion, setSaveAbout, vaultIndexOf, type ImportTarget } from './save-vault'
+import { matchSaveToGame } from './save-fill'
 import { buildSavesView, newestGood, type SaveRow } from './saves-view'
 import { consoleInfo, consoleName } from './consoles'
 import { saveRefusal } from './changes'
@@ -70,6 +71,8 @@ interface OpenedShare {
   doc: ShareDoc
   files: { rel: string; data: Buffer }[]
   createdMs: number
+  /** Every game on the card for this console when the file was opened. The numbers the window sends index this list. */
+  candidates: CardGame[]
 }
 
 const plans = new Map<string, StoredPlan>()
@@ -128,17 +131,16 @@ type GameFind =
   | { status: 'many' }
   | { status: 'unavailable' }
 
-/** The one game on the card with this console and title. A tie is settled by size, then by checksum, when one is recorded. */
-async function findCardGame(drive: Drive, console: string, title: string, sha: string | null, bytes: number | null = null): Promise<GameFind> {
-  const want = normalizeTitle(title)
-  const hits: CardGame[] = []
+/** Every game on the card for this console, in every games partition. Null when a partition can't be read. */
+async function listConsoleGames(drive: Drive, console: string): Promise<CardGame[] | null> {
+  const found: CardGame[] = []
   for (const partition of gamesPartitions(drive)) {
-    if (!partition.mountPath || partition.label === null) return { status: 'unavailable' }
+    if (!partition.mountPath || partition.label === null) return null
     const listing = await listGamesIn(partition.mountPath, { titles: true }).catch(() => null)
-    if (listing === null) return { status: 'unavailable' }
+    if (listing === null) return null
     for (const game of listing.games) {
-      if (consoleName(game.consoleFolder) !== console || normalizeTitle(game.title) !== want) continue
-      hits.push({
+      if (consoleName(game.consoleFolder) !== console) continue
+      found.push({
         partition: partition.label,
         mount: partition.mountPath,
         id: game.id,
@@ -150,22 +152,44 @@ async function findCardGame(drive: Drive, console: string, title: string, sha: s
       })
     }
   }
-  const checksumOf = async (game: CardGame) => sha256File(join(game.mount, ...game.id.split('/')), SAVE_MAX_FILE_BYTES)
+  return found
+}
+
+/** Checks one game file against the save's record: its size first, then its checksum when one is recorded. */
+async function checkCardGame(game: CardGame, sha: string | null, bytes: number | null): Promise<GameFind> {
+  // A different size is a different game file, so the checksum is not needed for that.
+  if (bytes !== null && game.bytes !== bytes) return { status: 'one', game, checksum: 'different' }
+  if (game.sha256 === null) game.sha256 = await sha256File(join(game.mount, ...game.id.split('/')), SAVE_MAX_FILE_BYTES)
+  if (sha === null) return { status: 'one', game, checksum: 'not-recorded' }
+  if (game.sha256 === null) return { status: 'one', game, checksum: 'unknown' }
+  return { status: 'one', game, checksum: game.sha256 === sha ? 'same' : 'different' }
+}
+
+/**
+ * The one game with this title among the candidates. The name rule is in save-fill.ts (one game with the same name, tags
+ * ignored). When several share the name, the file's size, then its checksum, can still tell them apart.
+ */
+async function pickCardGame(games: CardGame[], title: string, sha: string | null, bytes: number | null): Promise<GameFind> {
+  const fill = matchSaveToGame(title, games.map((game, index) => ({ id: String(index), fileName: game.title })))
+  if (fill.kind === 'filled') return checkCardGame(games[Number(fill.value.id)]!, sha, bytes)
+  const want = normalizeTitle(title)
+  const hits = games.filter((game) => normalizeTitle(game.title) === want)
   if (hits.length === 0) return { status: 'none' }
   let chosen = hits
   if (hits.length > 1 && bytes !== null) chosen = hits.filter((g) => g.bytes === bytes)
   if (chosen.length > 1 && sha !== null) {
-    for (const game of chosen) game.sha256 = await checksumOf(game)
+    for (const game of chosen) game.sha256 = await sha256File(join(game.mount, ...game.id.split('/')), SAVE_MAX_FILE_BYTES)
     chosen = chosen.filter((g) => g.sha256 === sha)
   }
   if (chosen.length !== 1) return { status: 'many' }
-  const game = chosen[0]!
-  // A different size is a different game file, so the checksum is not needed for that.
-  if (bytes !== null && game.bytes !== bytes) return { status: 'one', game, checksum: 'different' }
-  if (game.sha256 === null) game.sha256 = await checksumOf(game)
-  if (sha === null) return { status: 'one', game, checksum: 'not-recorded' }
-  if (game.sha256 === null) return { status: 'one', game, checksum: 'unknown' }
-  return { status: 'one', game, checksum: game.sha256 === sha ? 'same' : 'different' }
+  return checkCardGame(chosen[0]!, sha, bytes)
+}
+
+/** The one game on the card with this console and title. */
+async function findCardGame(drive: Drive, console: string, title: string, sha: string | null, bytes: number | null = null): Promise<GameFind> {
+  const games = await listConsoleGames(drive, console)
+  if (games === null) return { status: 'unavailable' }
+  return pickCardGame(games, title, sha, bytes)
 }
 
 /* ---------- Sharing one of the person's saves ---------- */
@@ -285,6 +309,13 @@ export interface OpenView {
   newerFormat: boolean
   card: CardCheck
   warnings: string[]
+  /**
+   * The game the app filled in: the one game on the card with this title. Null when it couldn't tell (none, or more than
+   * one). `n` is the number of that game in `candidates`.
+   */
+  filled: { n: number; reason: string } | null
+  /** Every game on the card for this console. The person may pick any of them: the checks run for the one picked. */
+  candidates: { n: number; title: string; fileName: string; partition: string }[]
 }
 
 function cardCheckFrom(find: GameFind): CardCheck {
@@ -353,12 +384,26 @@ export async function openSharedFile(drive: Drive | null, path: string): Promise
   ]
   if (doc.save.kind === 'save-state') warnings.push('A save state often needs the same emulator and the same version of the game.')
   if (doc.format > SHARE_FORMAT) warnings.push('This file was made by a newer version of this app. Details this version does not know are kept.')
-  const card: CardCheck = drive
-    ? cardCheckFrom(await findCardGame(drive, doc.console, doc.game.title, doc.game.sha256, doc.game.bytes))
-    : { state: 'unavailable', message: 'No card is chosen, so it is not known whether this game is on it.' }
+  let card: CardCheck = { state: 'unavailable', message: 'No card is chosen, so it is not known whether this game is on it.' }
+  let candidates: CardGame[] = []
+  let filled: OpenView['filled'] = null
+  if (drive) {
+    const games = await listConsoleGames(drive, doc.console)
+    if (games === null) {
+      card = { state: 'unavailable', message: "The card couldn't be read, so it isn't known whether this game is on it." }
+    } else {
+      candidates = games
+      const find = await pickCardGame(games, doc.game.title, doc.game.sha256, doc.game.bytes)
+      card = cardCheckFrom(find)
+      if (find.status === 'one') {
+        const n = games.indexOf(find.game)
+        filled = { n, reason: `Only one game on this card has the name ${find.game.title}. It is ${find.game.fileName} on ${find.game.partition}.` }
+      }
+    }
+  }
 
   const openId = newId()
-  opened.set(openId, { doc, files, createdMs: Date.now() })
+  opened.set(openId, { doc, files, createdMs: Date.now(), candidates })
   sweep(opened, OPEN_LIMIT)
   const unknownDetails = Object.keys(doc.details).filter((k) => !(KNOWN_DETAIL_KEYS as readonly string[]).includes(k)).length
   return {
@@ -376,9 +421,34 @@ export async function openSharedFile(drive: Drive | null, path: string): Promise
       bytes: files.reduce((sum, f) => sum + f.data.length, 0),
       newerFormat: doc.format > SHARE_FORMAT,
       card,
-      warnings
+      warnings,
+      filled,
+      candidates: candidates.map((game, n) => ({ n, title: game.title, fileName: game.fileName, partition: game.partition }))
     }
   }
+}
+
+/**
+ * The check for one game the person picked from `candidates`. Looks the game up again on the card, so a game that has
+ * gone since the file was opened is not checked as if it were still there. Only reads.
+ */
+export async function checkPickedGame(drive: Drive | null, openId: string, n: number): Promise<CardCheck> {
+  const held = opened.get(openId)
+  if (!held) return { state: 'unavailable', message: 'This file was closed. Open it again.' }
+  const pick = pickedOf(held, n)
+  if (pick === null) return { state: 'unavailable', message: 'That game is not in the list. Choose again.' }
+  if (!drive) return { state: 'unavailable', message: 'No card is chosen, so it is not known whether this game is on it.' }
+  const games = await listConsoleGames(drive, held.doc.console)
+  if (games === null) return { state: 'unavailable', message: "The card couldn't be read, so it isn't known whether this game is on it." }
+  const game = games.find((g) => g.partition === pick.partition && g.id === pick.id)
+  if (!game) return { state: 'missing', message: 'This game is no longer on the card. Choose another, or put it back first.' }
+  return cardCheckFrom(await checkCardGame(game, held.doc.game.sha256, held.doc.game.bytes))
+}
+
+/** The candidate the person picked, if the number is one the file was opened with. */
+function pickedOf(held: OpenedShare, n: number): CardGame | null {
+  if (!Number.isSafeInteger(n) || n < 0 || n >= held.candidates.length) return null
+  return held.candidates[n] ?? null
 }
 
 /* ---------- Adding a note ---------- */
@@ -414,12 +484,28 @@ export type AddResult = ShareResult<{ key: string; versionId: string; title: str
  * changes here. Refuses when the game isn't on the card, is ambiguous, or its file is different and the person hasn't
  * chosen to add it anyway.
  */
-export async function addSharedToCard(drive: Drive, vault: string, openId: string, acceptDifferent: boolean): Promise<AddResult> {
+export async function addSharedToCard(
+  drive: Drive,
+  vault: string,
+  openId: string,
+  acceptDifferent: boolean,
+  n: number | null = null
+): Promise<AddResult> {
   const held = opened.get(openId)
   if (!held) return { ok: false, reason: 'This file was closed. Open it again to add it.' }
   const { doc } = held
   if (!checkDrive(drive).ok) return { ok: false, reason: "The card isn't ready, so nothing was added." }
-  const find = await findCardGame(drive, doc.console, doc.game.title, doc.game.sha256, doc.game.bytes)
+  if (n !== null && pickedOf(held, n) === null) return { ok: false, reason: 'That game is not in the list, so the save wasn’t added. Choose again.' }
+  const games = await listConsoleGames(drive, doc.console)
+  if (games === null) return { ok: false, reason: "The card couldn't be read, so nothing was added." }
+  let find: GameFind
+  if (n === null) {
+    find = await pickCardGame(games, doc.game.title, doc.game.sha256, doc.game.bytes)
+  } else {
+    const pick = pickedOf(held, n)!
+    const again = games.find((g) => g.partition === pick.partition && g.id === pick.id)
+    find = again ? await checkCardGame(again, doc.game.sha256, doc.game.bytes) : { status: 'none' }
+  }
   if (find.status === 'unavailable') return { ok: false, reason: "The card couldn't be read, so nothing was added." }
   if (find.status === 'none') return { ok: false, reason: "This game isn't on the card, so the save wasn't added." }
   if (find.status === 'many') return { ok: false, reason: 'More than one game on this card has this name, so the save wasn’t added.' }
