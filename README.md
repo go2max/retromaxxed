@@ -2,94 +2,98 @@
 
 **A free, open-source desktop app for looking after your retro handheld.**
 
-If you own an R36S, R36H, Tekko or a similar handheld, you have probably found that simple things are harder than they should be. Which screen does mine have? Is it a clone? How do I add a game without breaking something? Why did my save disappear?
+Plug in your handheld's SD card. RK3326 Studio tells you what you have, keeps your saves safe, tidies your games and helps you move to a newer system. You never need the command line.
 
-RK3326 Studio aims to answer those questions and do the fiddly parts for you. Plug in your SD card, see what you have, back it up, and manage it from one place. No command line needed.
+It's made for the R36S, R36H, Tekko and other handhelds with the RK3326 chip.
 
 ![The app showing a sample card: "Set up for an RK3326 handheld"](docs/images/app-card-light.png)
 
+> [!IMPORTANT]
+> **This is an early version.**
+> The parts that erase and write a whole card have only been tried on practice cards, and the handheld app not on a real handheld. Copy your card to your computer first, and only write to a card you can afford to lose.
+
+## What it does
+
+### Know your card
+- Opens your SD card by itself when you plug it in.
+- Tells you which chip the card was made for, or says it isn't sure.
+- Remembers your cards by the names you give them, and works with several card readers at once.
+- Recognises about 40 screens, shows which handhelds use yours, and warns about likely clones.
+- Shows a map of the card's parts, and lists its hardware files with their fingerprints.
+- Copies a short card report to paste when you ask for help. It holds no game names or personal details.
+
+### Keep your saves safe
+- Copies your saves, BIOS files, settings and hardware files to your computer in one click, then checks the copy.
+- Keeps copies of your saves on this computer when you ask it to, and puts an older copy back after showing you a preview.
+- Shares one save as a zip file, and exports your save list as a spreadsheet.
+- Sets how often RetroArch saves your in-game progress, so a flat battery loses less.
+
+### Tidy your games
+- Searches your games, grouped by console, with a console filter.
+- Finds duplicate games and sets the extra copies aside, after showing you exactly what will move. It never deletes a game.
+- Finds games with no picture, or a stand-in such as a cartridge drawing, and can show the real gameplay beside it.
+- Changes a game's picture when you drop a new one onto it.
+- Joins and shrinks games that come on several discs.
+- Adds, switches off and removes Game Genie, GameShark, Action Replay and Code Breaker codes.
+
+### Fix problems
+- Gives you one list of what is wrong with a card, worst first, with what to do about each.
+- Lists games that drop back to the menu, and suggests repairs. For a game that breaks partway, it tries one step at a time on a copy.
+- Shows the logs this computer can open, explains common problems and suggests fixes.
+- Keeps a history of its changes on the card so you can undo them, and a plain text record of every repair.
+
+### Move to a newer system
+- Walks you through moving to a maintained system on new cards. It copies your games and saves, writes and checks the new cards, asks which handheld you have, and brings everything over.
+- Downloads the new system for you when its project publishes it on GitHub, and checks the file.
+- Your old card is left alone, and you can do a practice run first.
+
+### Everyday helpers
+- Writes your Wi-Fi name and password to the card, after a preview.
+- Sets Mac leftover files aside, and can do this each time you eject a card.
+- A Tools tab with small helpers: check whether a card's size is real, time the card, check BIOS and start-up files, tag games, make a printable button sheet, and more.
+- Ejects the card safely.
+
+## Try it
+
 **[Download it for Mac, Windows or Linux](https://github.com/go2max/rk3326-studio/releases)**, then follow the [first steps](docs/guide/index.md).
 
-> [!IMPORTANT]
-> **This is a very early version.**
-> The parts that erase and write a whole card, and the small app for the handheld, have been tested on computers, but hardly on real cards and handhelds. Copy everything off your card first, and only write to a card you can afford to lose. What comes next is written up as [open issues](https://github.com/go2max/rk3326-studio/issues) that anyone can pick up.
+There's a **sample card** built in, so you can look around without a handheld.
 
-## What works today
+To run it from the source code, install [Node.js](https://nodejs.org) 22.12 or newer and follow the [setup steps](CONTRIBUTING.md#code-setup). If you try it with your own card, [tell us what it said](https://github.com/go2max/rk3326-studio/issues/new?template=device-report.yml).
 
-**See what you have**
-
-- Opens your SD card by itself when you plug it in, and remembers your cards by the names you give them
-- Tells you which chip and screen the card was made for, or says it isn't sure
-- Shows a map of the card's parts, and one list of problems with what to do about each
-
-**Keep it safe**
-
-- Copies your saves, BIOS files, settings and hardware files to your computer, and checks every copy
-- Shows you each change first and keeps a history on the card, so you can undo it
-- Uses a separate job with your permission to write a card, and refuses your computer's own drives
-
-**Set up new cards**
-
-- Leads you from the old card to a card for the system and a card for the games, with a practice run first
-- Gets the newest system from the project's own page, or takes the file you downloaded
-- Fills a card from a folder or from a copy of your old card, and works on several cards at once
-
-**Look after your games**
-
-- Adds, sorts, tags and searches games, and sets extra copies aside
-- Joins and shrinks games with several discs
-- Finds missing pictures, and lets you drop a new one onto a game
-- Adds and switches cheat codes
-- Finds damaged games, games that drop back to the menu, and saves that didn't make it
-
-**On the handheld**
-
-- An optional small app sets the volume, brightness, clock and other settings when it starts. It is only added when you say so, and can be removed again
-
-**When you're stuck**
-
-- A Help tab explains about 250 words and problems without the internet
-- A sample card lets you try everything without a handheld
-
-If you try it, [tell us what it said](https://github.com/go2max/rk3326-studio/issues/new?template=device-report.yml).
-
-To run it from the source code, install [Node.js](https://nodejs.org) 22.12 or newer and follow the [setup steps](CONTRIBUTING.md#code-setup).
-
-## What we're building
-
-| | |
-|---|---|
-| **Know your device** | Identify the board, screen and system on your card, and say so honestly when it can't tell |
-| **Keep you safe** | Back up saves, BIOS and screen files first, and never touch your computer's own drives |
-| **Set up a new card** | Help you choose a system that supports your board, then flash and check the card |
-| **Manage your games** | Add, sort, tag and tidy games, box art, music and screenshots |
-| **Work over Wi-Fi** | Change games and settings without taking the card out |
-| **Fix problems** | Walk you through black screens, missing saves, wrong clocks and slow cards |
-| **Play together** | Set up a "LAN party" between handhelds in the same room |
-
-```mermaid
-flowchart LR
-    A[Plug in your card] --> B[See what you have]
-    B --> C[Back it up]
-    C --> D[Flash, fix or tidy]
-    D --> E[Play]
-```
-
-## Two apps, one project
-
-**The desktop app** runs on your computer and manages the card. **The handheld app** is an optional companion inside the handheld, for things that can only happen there, such as setting the volume at start-up or counting play time. It can set the startup volume, rotate background pictures, tidy Last Played and keep a leaderboard. It hasn't been tried on a real handheld yet. They share settings through a folder on your card, so no Wi-Fi is needed.
-
-The desktop app works fully on its own. [See what each one does](docs/how-it-fits-together.md).
+New to handhelds or GitHub? Start with the [plain-English guide](docs/guide/index.md).
 
 ## Will it work with my handheld?
 
-The app is for handhelds with the **RK3326** chip, running ArkOS, dArkOS or a related system.
+It's for handhelds with the **RK3326** chip running ArkOS, dArkOS or a related system.
 
-Handhelds that look the same can have different parts inside. Some units sold as "R36S" or "Tekko" use another chip that these systems don't support, so the name on the case is not proof. That's why the first thing the app does is check the card ([#113](https://github.com/go2max/rk3326-studio/issues/113)).
+The name on the case is not proof. Some units sold as "R36S" or "Tekko" use a different chip that these systems don't support. That's why the app checks the card first ([#113](https://github.com/go2max/rk3326-studio/issues/113)).
 
-**Just got one?** Before you play much, copy your SD card to a computer. The cards that come in the box often fail early. The [Handhelds Wiki](https://handhelds.wiki/R36S_Handheld_Wiki) is a good place to start.
+**Just got one?** Copy its SD card to your computer before you play much. The cards that come in the box often fail early. The [Handhelds Wiki](https://handhelds.wiki/R36S_Handheld_Wiki) is a good place to start.
 
-New to handhelds or GitHub? Start with the [plain-English guide](docs/guide/index.md).
+## Two apps, one project
+
+**The desktop app** runs on your computer and manages the card. It works fully on its own.
+
+**The handheld app** is an optional companion for things that can only happen on the handheld. It counts play time, sets the start-up volume, rotates background pictures, tidies Last Played and keeps a leaderboard. The desktop app adds it only when you say so, and can remove it again. It hasn't been tried on a real handheld yet.
+
+The two apps share settings through a folder on the card, so no Wi-Fi is needed. [See how they fit together](docs/how-it-fits-together.md).
+
+## What's next
+
+These are planned, not built yet. Ideas come from people testing on their own handhelds.
+
+| | |
+|---|---|
+| **One game, one copy** | Pick the best version of each game (a checked copy, the newest revision, your region), move its save next to it, and offer to set the rest aside |
+| **Saves that land in the right place** | After any copy or restore, check that each save sits next to the game the emulator loads, with the right name, type and size. Convert saves made by other emulators |
+| **Auto save on from the start** | Turn auto save on for every new card, so nobody has to find the setting |
+| **Fix damaged system files** | Put back broken stock scripts and tools from known good copies by themselves, and tell you afterwards |
+| **"Which version?" chooser** | When a search finds the same game on several consoles or versions, show each copy with its console, version, save and last played date |
+| **Play time in the desktop app** | Show the handheld's play time per game, what's playing now, and recent games by the days you actually played |
+| **After you play** | Ask whether you liked a new game: keep it, remove it or move it |
+
+The full plan is in the [open issues](https://github.com/go2max/rk3326-studio/issues), and anyone can pick one up.
 
 ## Want to help?
 
@@ -102,8 +106,6 @@ Yes please, and you don't need to be a programmer. You can test on your own hand
 
 A maintainer reviews every pull request and does the merging. Nobody commits straight to `main`. The [contributing guide](CONTRIBUTING.md) has the steps.
 
-## Photobook
-
 Screenshots of the app and photos of people's handhelds live in the [photobook](docs/photobook.md). Add yours!
 
 ## Our ground rules
@@ -111,13 +113,13 @@ Screenshots of the app and photos of people's handhelds live in the [photobook](
 - **No pirated games or BIOS files.** We don't host them, link to them or help find them. Bring your own. Homebrew games shared by the people who made them are welcome.
 - **Back up before changing anything**, and show people what will change first.
 - **Say "I don't know"** rather than guess about someone's hardware.
-- **Read the [content policy](docs/content-policy.md).** It says what may not be posted, what we do about it, and how to ask for something to be taken down.
-- **Credit the community.** This builds on years of work by the people behind ArkOS, dArkOS, its forks, arkos4clone, EmulationStation, RetroArch, the Libretro thumbnail and cheat code collections and the Handhelds Wiki.
+- **Follow the [content policy](docs/content-policy.md).** It says what may not be posted, what we do about it, and how to ask for something to be taken down.
+- **Credit the community.** This builds on years of work by the people behind ArkOS, dArkOS and its forks, arkos4clone, EmulationStation, RetroArch, the Libretro thumbnail and cheat code collections, and the Handhelds Wiki.
 
 ## Who runs this
 
-RK3326 Studio is maintained by [go2max](https://github.com/go2max). It is an independent community project and is not affiliated with any handheld maker, seller or firmware project.
+RK3326 Studio is maintained by [go2max](https://github.com/go2max). It's an independent community project, not connected to any handheld maker, seller or firmware project.
 
 ## License
 
-RK3326 Studio is free software under the [GNU General Public License v3.0](LICENSE). The libraries, programs and data we use, with their licences, are listed in [CREDITS.md](CREDITS.md). You can use, study, share and change it. If you share a changed version, it has to stay open source under the same license.
+RK3326 Studio is free software under the [GNU General Public License v3.0](LICENSE). You can use, study, share and change it. If you share a changed version, it has to stay open source under the same license. The libraries, programs and data it uses, with their licences, are listed in [CREDITS.md](CREDITS.md).
