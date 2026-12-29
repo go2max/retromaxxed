@@ -244,6 +244,7 @@ function useAfterEject(driveId: string): AfterEject | null {
 function Overview({
   report,
   onMove,
+  onFormat,
   onShowHistory,
   kind,
   handheld,
@@ -254,6 +255,7 @@ function Overview({
 }: {
   report: CardReport
   onMove?: () => void
+  onFormat?: () => void
   onShowHistory: (changeId: string | null) => void
   /** Whether the card has saves. The keep-a-copy question is asked only then. */
   hasSaves: boolean
@@ -308,7 +310,7 @@ function Overview({
       />
       <KeepSavesAsk driveId={report.driveId} isSample={report.isSample} hasSaves={hasSaves} busy={busy} onOpenSaves={onOpenSaves} />
       <Storage partitions={report.partitions} />
-      {onMove && report.system.family === 'arkos-family' && <MoveEntry onMove={onMove} />}
+      {onMove && report.system.family === 'arkos-family' && <MoveEntry onMove={onMove} onFormat={onFormat} />}
     </>
   )
 }
@@ -564,11 +566,13 @@ export function Report({
   report,
   onEjected,
   onMove,
+  onFormat,
   kind
 }: {
   report: CardReport
   onEjected: (driveId: string) => void
   onMove: () => void
+  onFormat?: () => void
   kind?: KindProps
 }) {
   const [tab, setTab] = useState<TabId>('overview')
@@ -732,6 +736,7 @@ export function Report({
             <Overview
               report={report}
               onMove={onMove}
+              onFormat={onFormat}
               onShowHistory={showHistory}
               kind={kind}
               handheld={handheld}

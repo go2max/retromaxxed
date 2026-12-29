@@ -46,7 +46,8 @@ function answer(fp: string, over: Partial<Record<string, string>> = {}): string 
   return `format=${v.format}\nstate=${v.state}\naddress=${v.address}\nport=${v.port}\nfingerprint=${v.fingerprint}\nday=${v.day}\n`
 }
 
-describe('the Status page and the answer file', () => {
+// The screen runs on the handheld (Linux, bash 5) only. A Mac's own bash is older and has no mapfile.
+describe.runIf(process.platform === 'linux')('the Status page and the answer file', () => {
   it('shows on, the address and the short code for a sound answer', () => {
     const fp = fingerprint()
     const out = lines((card) => writeFileSync(join(card, 'ssh-answer.txt'), answer(fp)))

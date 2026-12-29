@@ -218,33 +218,48 @@ export function orientPixels(
 }
 
 /** Where a picture of this size goes on the screen. x and y may be negative when the picture is cropped (fill). */
-export function placement(srcWidth: number, srcHeight: number, mode: FitMode): { width: number; height: number; x: number; y: number } {
-  const scale = mode === 'fill' ? Math.max(SCREEN_WIDTH / srcWidth, SCREEN_HEIGHT / srcHeight) : Math.min(SCREEN_WIDTH / srcWidth, SCREEN_HEIGHT / srcHeight)
+export function placement(
+  srcWidth: number,
+  srcHeight: number,
+  mode: FitMode,
+  canvas: Canvas = { width: SCREEN_WIDTH, height: SCREEN_HEIGHT }
+): { width: number; height: number; x: number; y: number } {
+  const scale = mode === 'fill' ? Math.max(canvas.width / srcWidth, canvas.height / srcHeight) : Math.min(canvas.width / srcWidth, canvas.height / srcHeight)
   const width = Math.max(1, Math.round(srcWidth * scale))
   const height = Math.max(1, Math.round(srcHeight * scale))
   return {
     width,
     height,
-    x: Math.floor((SCREEN_WIDTH - width) / 2),
-    y: Math.floor((SCREEN_HEIGHT - height) / 2)
+    x: Math.floor((canvas.width - width) / 2),
+    y: Math.floor((canvas.height - height) / 2)
   }
+}
+
+/** A picture's size in pixels. Used for the screen and for the start-up logo, which can be another size. */
+export interface Canvas {
+  width: number
+  height: number
 }
 
 /**
  * A screen-sized BGRA picture: `px` (already scaled to `place.width` by `place.height`) set at its place on black.
  * Transparent pixels turn black, because the copy is a JPG. Parts that fall off the screen are cut.
  */
-export function onBlackScreen(px: Uint8Array, place: { width: number; height: number; x: number; y: number }): Uint8Array {
-  const out = new Uint8Array(SCREEN_WIDTH * SCREEN_HEIGHT * 4)
+export function onBlackScreen(
+  px: Uint8Array,
+  place: { width: number; height: number; x: number; y: number },
+  canvas: Canvas = { width: SCREEN_WIDTH, height: SCREEN_HEIGHT }
+): Uint8Array {
+  const out = new Uint8Array(canvas.width * canvas.height * 4)
   for (let i = 3; i < out.length; i += 4) out[i] = 255
   for (let sy = 0; sy < place.height; sy++) {
     const dy = sy + place.y
-    if (dy < 0 || dy >= SCREEN_HEIGHT) continue
+    if (dy < 0 || dy >= canvas.height) continue
     for (let sx = 0; sx < place.width; sx++) {
       const dx = sx + place.x
-      if (dx < 0 || dx >= SCREEN_WIDTH) continue
+      if (dx < 0 || dx >= canvas.width) continue
       const from = (sy * place.width + sx) * 4
-      const to = (dy * SCREEN_WIDTH + dx) * 4
+      const to = (dy * canvas.width + dx) * 4
       const a = px[from + 3]!
       out[to] = Math.round((px[from]! * a) / 255)
       out[to + 1] = Math.round((px[from + 1]! * a) / 255)
