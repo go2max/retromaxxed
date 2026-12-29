@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { checkFilled, planFill, planFillFromCopy, runFill, type FillPlan } from '../src/core/fill-card'
+import { parseList, readList } from '../src/core/file-list'
 import { buildVolume, CLUSTER } from './exfat-image'
 
 /**
@@ -25,6 +26,7 @@ const FILES: { rel: string; bytes: number }[] = [
   { rel: 'ports/doom/doom.wad', bytes: 8192 },
   { rel: 'gb/._Tetris.gb', bytes: 3 },
   { rel: '.DS_Store', bytes: 2 },
+  { rel: '.metadata_never_index', bytes: 0 },
   { rel: 'System Volume Information/WPSettings.dat', bytes: 3 },
   { rel: 'gb/.Trashes/old.gb', bytes: 5 },
   { rel: 'tools/setup.sh', bytes: 12 },
@@ -253,6 +255,43 @@ describe('a copy that changes or is cut short during the copy', () => {
       expect(rows.some((r) => r.endsWith('.tmp'))).toBe(false)
       // Something was not copied, and the outcome says so rather than claiming a full copy.
       expect(rows.length).toBeLessThan(FILES.filter((f) => /^(gb|gba|psx|bios|themes|ports)\//.test(f.rel) && !f.rel.includes('/._') && !f.rel.includes('/.Trashes/')).length)
+    } finally {
+      await plan.closeSource?.()
+    }
+  })
+})
+
+describe('the known list and the Spotlight marker', () => {
+  it('the marker stays on the card, is never a game, and is never copied', async () => {
+    const target = await freshCard('marker')
+    const plan = await planFillFromCopy(copyFile, target)
+    try {
+      expect(plan.jobs.some((j) => j.rel.includes('metadata_never_index'))).toBe(false)
+      expect(plan.leftOut.some((l) => l.rel === '.metadata_never_index')).toBe(false)
+    } finally {
+      await plan.closeSource?.()
+    }
+  })
+
+  it('a copy run writes the list of what was placed, and the damaged files next to the copy', async () => {
+    const built = buildVolume({ files: FILES.map((f) => ({ path: f.rel, bytes: f.bytes })) })
+    new DataView(built.bytes.buffer).setUint16(built.entryOf('gba/game-0002.gba') + 2, 0x1234, true)
+    const file = join(base, 'listed.img')
+    await writeFile(file, built.bytes)
+    await writeFile(`${file}.json`, JSON.stringify({ format: 'rk3326-card-copy', version: 1, bytes: built.bytes.length, sha256: sha(built.bytes) }))
+    const target = await freshCard('listed')
+    const plan = await planFillFromCopy(file, target)
+    try {
+      await runFill(plan, { selected: plan.sections.map((s) => s.key), part: 'all' })
+      const list = await readList(plan.listFile!)
+      expect(list.ok).toBe(true)
+      if (!list.ok) return
+      const bad = list.entries.filter((e) => e.kind === 'damaged')
+      expect(bad.map((e) => e.path)).toEqual(['gba/game-0002.gba'])
+      const good = list.entries.filter((e) => e.kind === 'good')
+      expect(good.find((e) => e.path === 'gb/game-0000.gb')).toEqual({ kind: 'good', path: 'gb/game-0000.gb', size: 1024, sha256: sha(patternFor('gb/game-0000.gb', 1024)) })
+      expect(good.some((e) => e.path === 'gba/game-0002.gba')).toBe(false)
+      expect(parseList(await readFile(plan.listFile!, 'utf8')).ok).toBe(true)
     } finally {
       await plan.closeSource?.()
     }
