@@ -6,9 +6,6 @@ name: Test-run harness
 
 on:
   workflow_dispatch:
-  # TEMPORARY, for testing this branch only (remove when the four platforms are green): the same events as check.yml's push.
-  push:
-    branches: [issue-304-test-run-in-app]
   # Called by the Package workflow (package.yml) before it packages the downloads.
   workflow_call:
 
