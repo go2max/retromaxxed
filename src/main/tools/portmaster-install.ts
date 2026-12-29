@@ -20,7 +20,22 @@ import {
   type PickedPort,
   type PortPlan
 } from '../../core/portmaster-install'
+import { freeBytesOf } from '../../core/archives'
+import { planFiles } from '../../core/changes'
+import { gamesPartitions } from '../../core/scan'
+import { checkPortMaster } from '../../core/portmaster-check'
+import {
+  applyFullUpgrade,
+  discardScratch,
+  fileAt,
+  planFullUpgrade,
+  readInstaller,
+  RELEASES_PAGE,
+  type ReadArchive
+} from '../../core/portmaster-full'
 import type { MainTool, ToolAction } from '../../core/tool-types'
+import { tmpdir } from 'node:os'
+import { lstat as lstatFile } from 'node:fs/promises'
 
 const CHUNK = 1024 * 1024
 const PLAN_ID = /^[0-9a-f]{16}$/
@@ -210,7 +225,146 @@ const apply: ToolAction = async (context, args) => {
   }
 }
 
+// ---- Full offline PortMaster: one installer the person downloaded. Its own session, one at a time. ----
+
+interface FullSession {
+  planId: string
+  archive: ReadArchive
+}
+let fullSession: FullSession | null = null
+
+async function dropFullSession(): Promise<void> {
+  if (fullSession) await discardScratch(fullSession.archive.scratch)
+  fullSession = null
+}
+
+/** The window's view of an installer: names, sizes and checks. Never a computer path. */
+function fullFileView(archive: ReadArchive) {
+  return {
+    fileName: archive.fileName,
+    fileBytes: archive.fileBytes,
+    checks: archive.checks,
+    version: archive.version,
+    runtimeCount: archive.runtimeCount,
+    runtimeBytes: archive.runtimeBytes,
+    pmCount: archive.pmCount,
+    pmBytes: archive.pmBytes
+  }
+}
+
+const fullChoose: ToolAction = async (context) => {
+  const picked = await context.askOpen(['sh'])
+  if (picked.length !== 1) return { status: 'cancelled' }
+  const abs = picked[0]!
+  const info = await lstatFile(abs).catch(() => null)
+  if (info === null || !info.isFile() || info.isSymbolicLink()) return { status: 'refused', reason: 'That file could not be read as a plain file.' }
+  if (info.size > 2 * 1024 ** 3) return { status: 'refused', reason: 'This file is bigger than the installer. Choose Install.Full.PortMaster.sh.' }
+  const spare = await freeBytesOf(tmpdir())
+  if (spare === null || spare < info.size + 64 * 1024 * 1024) {
+    return { status: 'refused', reason: 'This computer needs about as much free space again to unpack the installer. Nothing was read.' }
+  }
+  const name = abs.split(/[\\/]/).pop() ?? ''
+  await dropFullSession()
+  const read = await readInstaller(abs, name, context.signal)
+  if (!('adds' in read)) {
+    if (read.scratch) await discardScratch(read.scratch)
+    return { status: 'refused', reason: read.reason }
+  }
+  fullSession = { planId: randomBytes(8).toString('hex'), archive: read }
+  return { status: 'chosen', planId: fullSession.planId, ...fullFileView(read), releasesPage: RELEASES_PAGE }
+}
+
+const fullPreview: ToolAction = async (context, args) => {
+  const a = (args ?? {}) as { planId?: unknown }
+  if (!fullSession || typeof a.planId !== 'string' || a.planId !== fullSession.planId) {
+    return { status: 'refused', reason: 'Choose the installer again.' }
+  }
+  const plan = await planFullUpgrade(context.drive, fullSession.archive)
+  return {
+    status: 'preview',
+    planId: fullSession.planId,
+    blocked: plan.blocked,
+    cardVersion: plan.cardVersion,
+    fileVersion: fullSession.archive.version,
+    menuNote: plan.menuNote,
+    setAside: plan.setAside,
+    setAsideCount: plan.setAsidePaths.length,
+    setAsideBytes: plan.setAsideBytes,
+    adds: plan.adds,
+    addCount: fullSession.archive.adds.length,
+    addBytes: plan.addBytes,
+    kept: plan.kept,
+    keptCount: plan.keptCount,
+    freeBytes: plan.freeBytes,
+    neededBytes: plan.neededBytes,
+    signature: plan.signature,
+    partitionSeen: gamesPartitions(context.drive).length
+  }
+}
+
+const fullApply: ToolAction = async (context, args) => {
+  const a = (args ?? {}) as { planId?: unknown; signature?: unknown }
+  if (!fullSession || typeof a.planId !== 'string' || a.planId !== fullSession.planId) {
+    return { status: 'refused', reason: 'Choose the installer again.' }
+  }
+  if (typeof a.signature !== 'string' || a.signature.length === 0) return { status: 'refused', reason: 'Preview again before installing.' }
+  const archive = fullSession.archive
+  const plan = await planFullUpgrade(context.drive, archive)
+  if (plan.blocked) return { status: 'refused', reason: plan.blocked }
+  if (plan.signature !== a.signature) {
+    return { status: 'refused', reason: 'The card changed after the preview. Nothing was changed. Preview again.' }
+  }
+  const root = plan.partition!.mountPath!
+  const setAside = plan.setAsidePaths.length > 0 ? await planFiles(context.drive, plan.setAsidePaths, 'Set aside the old PortMaster') : null
+  if (setAside && setAside.skipped.length > 0) {
+    return { status: 'refused', reason: `Some old files can't be set aside: ${setAside.skipped[0]}. Nothing was changed.` }
+  }
+
+  const title = 'Installed full offline PortMaster'
+  const result = await context.change(() =>
+    applyFullUpgrade(context.drive, setAside, archive, (done, total) => context.progress(done, total), context.signal)
+  )
+  // Record what happened. The ledger never throws.
+  if (setAside && setAside.steps.length > 0) {
+    await context.record({
+      action: 'set-aside',
+      title: 'Set aside the old PortMaster',
+      items: setAside.steps.map((s) => ({ name: s.from.split('/').pop() ?? s.from, from: s.from })),
+      result: result.setAsideId && !result.undone && result.status === 'done' ? 'done' : 'failed',
+      reason: result.status === 'done' ? undefined : result.reason
+    })
+  }
+  if (result.addId) {
+    await context.record({
+      action: 'add',
+      title,
+      items: archive.adds.map((a) => ({ name: a.path.split('/').pop() ?? a.path, to: a.path })),
+      result: result.status === 'done' ? 'done' : 'failed',
+      reason: result.status === 'done' ? undefined : result.reason
+    })
+  }
+  if (result.status !== 'done') {
+    await dropFullSession()
+    return { status: result.status, message: result.reason, setAsideUndone: result.undone }
+  }
+  // Every new file must be at its size on the card now.
+  const missing: string[] = []
+  for (const add of archive.adds) if (!(await fileAt(root, add.path, add.bytes))) missing.push(add.path)
+  const after = await checkPortMaster(context.drive)
+  const copy = after.status === 'checked' ? after.report.partitions[0]?.copies.find((c) => c.path === 'tools/PortMaster') : null
+  await dropFullSession()
+  return {
+    status: missing.length === 0 ? 'done' : 'failed',
+    message: missing.length === 0 ? 'PortMaster is installed. Open History to undo it.' : 'Some new files are not where they should be. Open History.',
+    missing,
+    cardVersion: copy?.version ?? null,
+    menuCopy: after.status === 'checked' ? after.report.partitions[0]?.menuCopy ?? null : null,
+    files: archive.adds.length,
+    setAsideCount: setAside?.steps.length ?? 0
+  }
+}
+
 export const tool: MainTool = {
   id: 'portmaster-install',
-  actions: { choose, preview, apply }
+  actions: { choose, preview, apply, fullChoose, fullPreview, fullApply }
 }
