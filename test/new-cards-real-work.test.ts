@@ -12,7 +12,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest'
 vi.mock('electron', () => ({ ipcMain: { handle: () => undefined } }))
 
 import type { Drive, Partition } from '../src/core/types'
-import { makeRealWork, printOf, systemWriteRefusal, isOldCardRefused, type CopyRef, type WorkOutcome } from '../src/main/new-cards'
+import { makeRealWork, printOf, systemWriteRefusal, isOldCardRefused, isOurGamesCard, type CopyRef, type WorkOutcome } from '../src/main/new-cards'
 import type { HelperJobDeps } from '../src/main/helper-job'
 
 const GB = 1024 * 1024 * 1024
@@ -249,5 +249,35 @@ describe('the games card on the real work', () => {
     const outcome = await work.writeGames(card('/dev/sdzq', 16 * GB), copy, { systemPrint: null, formatted: true, gamesPrint: printOf(card('/dev/sdzq', 16 * GB)) }, () => undefined, new AbortController().signal)
     expect(outcome.status).toBe('failed')
     expect(spy.calls).toHaveLength(0)
+  })
+})
+
+describe('the games card step never touches another card', () => {
+  const gamesCard = (over: Partial<Partition> = {}, size = 16 * GB) => card('/dev/sdb', size, [{ label: 'ROMS2', filesystem: 'exfat', size: size - 16 * MB, mountPath: '/media/x/ROMS2', ...over }])
+  const known = { gamesPrint: null, size: 16 * GB, oldCard: printOf(OLD) }
+
+  it('the old card in the reader, under the same disk id: refused before anything starts, also when going on', async () => {
+    const { copy } = makeCopy('games-old-card.img', 8 * GB, OLD)
+    for (const formatted of [false, true]) {
+      const spy = fakeHelper(() => ({ status: 'done' }))
+      const work = makeRealWork(deps(spy.runner))
+      const outcome = await work.writeGames(card('/dev/sdb', 8 * GB, parts), copy, { systemPrint: null, formatted, gamesPrint: formatted ? printOf(gamesCard()) : null }, () => undefined, new AbortController().signal)
+      expect(outcome).toEqual({ status: 'failed', reason: 'source-card' })
+      expect(spy.calls).toHaveLength(0)
+    }
+  })
+  it('right after the format: only a card of the same size with the one games partition gets the games', () => {
+    expect(isOurGamesCard(gamesCard(), known)).toBe(true)
+    expect(isOurGamesCard(gamesCard({}, 32 * GB), known)).toBe(false)
+    expect(isOurGamesCard(gamesCard({ label: 'PHOTOS' }), known)).toBe(false)
+    expect(isOurGamesCard(gamesCard({ filesystem: 'vfat' }), known)).toBe(false)
+    expect(isOurGamesCard(card('/dev/sdb', 16 * GB, parts), known)).toBe(false)
+    expect(isOurGamesCard(OLD, { ...known, size: OLD.size })).toBe(false)
+  })
+  it('going on: only the card as it was printed then', () => {
+    const print = printOf(gamesCard())
+    expect(isOurGamesCard(gamesCard(), { ...known, gamesPrint: print })).toBe(true)
+    expect(isOurGamesCard(gamesCard({ size: 15 * GB }), { ...known, gamesPrint: print })).toBe(false)
+    expect(isOurGamesCard(gamesCard({}, 32 * GB), { ...known, gamesPrint: print })).toBe(false)
   })
 })

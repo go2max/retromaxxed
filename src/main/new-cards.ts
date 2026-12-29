@@ -718,15 +718,26 @@ type CopyHelperResult =
   | { status: 'done'; path: string; remountFailed: Array<{ mountPath: string; reason: string }> }
   | { status: 'refused' | 'incomplete'; reason: string; position?: number | null; remountFailed: Array<{ mountPath: string; reason: string }> }
 
-/**
- * Whether the old card's print refuses the write to `drive`, using the flash rules (is-source-card, changed, too-small).
- * Same ids are not compared: with one reader every card has the same id. Checked before any helper is started.
- */
 /** The old card's own refusal: the card in the reader is the old card (same layout), or cannot be told apart from it. */
 export function isOldCardRefused(source: CardPrint, drive: Drive): boolean {
   return sameCard(source, drive) || !isDifferentCard(source, drive)
 }
 
+/**
+ * Whether the card in the reader is the games card this run made. Going on: the same card as printed then. Right after
+ * the format: the same size, one exFAT partition with the games label, and not the old card.
+ */
+export function isOurGamesCard(card: Drive, known: { gamesPrint: CardPrint | null; size: number | null; oldCard: CardPrint }): boolean {
+  if (sameCard(known.oldCard, card)) return false
+  if (known.gamesPrint) return sameCard(known.gamesPrint, card)
+  const only = card.partitions.length === 1 ? card.partitions[0]! : null
+  return known.size !== null && card.size === known.size && only !== null && only.label === DEFAULT_GAMES_LABEL && /exfat/i.test(only.filesystem ?? '')
+}
+
+/**
+ * Whether the old card's print refuses the write to `drive`, using the flash rules (is-source-card, changed, too-small).
+ * Same ids are not compared: with one reader every card has the same id. Checked before any helper is started.
+ */
 export function systemWriteRefusal(drive: Drive, copy: { file: string; cardBytes: number; source: CardPrint }, platform: NodeJS.Platform, minCardBytes: number): FlashRefusal | null {
   if (isOldCardRefused(copy.source, drive)) return 'is-source-card'
   const target = { id: drive.id, name: drive.name, size: drive.size ?? 0, partitions: drive.partitions }
@@ -737,7 +748,7 @@ export function systemWriteRefusal(drive: Drive, copy: { file: string; cardBytes
 /**
  * The real work. Nothing here reads the raw card: the copy and the system write go through the privileged helper
  * (the copy job and the composed job), and the app only reads the copy file and the OS's listing of the card.
- * The games card needs the format and fill engines, which are not wired to this page yet: 'not-available'.
+ * The games card is formatted by the app's own format path and filled from the copy file.
  */
 export function makeRealWork(deps: RealDeps): NewCardsWork {
   // Off while NEW_CARDS_WRITES_ENABLED is false: nothing is copied from or written to a card.
@@ -826,6 +837,8 @@ export function makeRealWork(deps: RealDeps): NewCardsWork {
     },
     async writeGames(drive, copy, opts, progress, signal) {
       if (!enabled) return { status: 'not-available' }
+      // The old card is never formatted, whatever the page thought it saw: refused here too, before anything starts.
+      if (isOldCardRefused(copy.source, drive)) return { status: 'failed', reason: 'source-card' }
       let print: CardPrint | null = opts.gamesPrint
       let mount: string | null = null
       if (!opts.formatted) {
@@ -850,6 +863,8 @@ export function makeRealWork(deps: RealDeps): NewCardsWork {
       // Looked up again after the format (or for the resumed games): the card's games part and its printed layout.
       const after = (await listDrives(deps.platform).catch(() => [] as Drive[])).find((d) => d.id === drive.id)
       if (!after) return { status: 'failed', reason: 'other', text: 'The games card is not listed, so its games could not be copied. Put it in again and press Go on.' }
+      // With one reader every card has the same id, so the card may have been swapped: games go only onto the card we made.
+      if (!isOurGamesCard(after, { gamesPrint: opts.formatted ? opts.gamesPrint : null, size: drive.size, oldCard: copy.source })) return { status: 'pulled' }
       mount = after.partitions[0]?.mountPath ?? null
       if (!mount) return { status: 'failed', reason: 'other', text: "The games card isn't mounted on this computer, so its games couldn't be copied. Put it in again and press Go on." }
       if (!opts.formatted) {
