@@ -162,30 +162,45 @@ async function copyWhileMounted(id: string, number: number, letter: string, ps: 
   expect(clean).toMatchObject({ status: 'done', bytes: NEW_BYTES })
 
   // The changed card: a byte in the free games space changes between the reads, and is changed back after the copy.
+  // A raw disk is read and written in whole sectors: the byte is changed inside its 512-byte sector.
   const X = GAMES_START * 512 + 5 * MB + 3
-  const original = Buffer.alloc(1)
-  const fdRead = openSync(rawDevicePath(id, 'win32'), 'r')
-  readSync(fdRead, original, 0, 1, X)
-  closeSync(fdRead)
-  const writeAt = (value: number) => {
+  const SECTOR_AT = X - (X % 512)
+  const readSector = (): Buffer => {
+    const b = Buffer.alloc(512)
+    const fd = openSync(rawDevicePath(id, 'win32'), 'r')
+    try {
+      readSync(fd, b, 0, 512, SECTOR_AT)
+    } finally {
+      closeSync(fd)
+    }
+    return b
+  }
+  const original = readSector()[X % 512] ?? 0
+  const writeByte = (value: number) => {
+    const sector = readSector()
+    sector[X % 512] = value
     ps(`Set-Disk -Number ${number} -IsOffline $true`)
     const fd = openSync(rawDevicePath(id, 'win32'), 'r+')
-    writeSync(fd, Buffer.from([value]), 0, 1, X)
-    closeSync(fd)
+    try {
+      writeSync(fd, sector, 0, 512, SECTOR_AT)
+    } finally {
+      closeSync(fd)
+    }
     ps(`Set-Disk -Number ${number} -IsOffline $false`)
   }
+  const writeAt = writeByte
   // The change happens after the first read and before the second one (the flush runs between them).
   const changed = await copyCard({
     ...common,
     destFolder: dir,
     baseName: 'changed',
     flush: async () => {
-      writeAt((original[0] ?? 0) ^ 0xff)
+      writeAt(original ^ 0xff)
     }
   })
   expect(changed).toMatchObject({ status: 'incomplete', reason: 'card-changed', position: X })
   expect(readdirSync(dir).filter((n) => n.startsWith('changed'))).toEqual([])
-  writeAt(original[0] ?? 0) // put back what the test changed
+  writeAt(original) // put back what the test changed
 }
 
 describe.runIf(ON && WIN)('a composed card on Windows', () => {
