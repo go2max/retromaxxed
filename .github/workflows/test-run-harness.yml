@@ -1,0 +1,93 @@
+name: Test-run harness
+
+# Builds the Game Test Run harness (tools/test-run-harness/) from the pinned mGBA source, once per platform, runs the
+# native tests against it on the made-up test games, and uploads it with its checksum. Package (package.yml) calls this
+# workflow and puts the matching program into the app's resources. Only the test-run tests are run here.
+
+on:
+  workflow_dispatch:
+  # Called by the Package workflow (package.yml) before it packages the downloads.
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-run-harness-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  harness:
+    name: Harness (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x64
+            os: ubuntu-24.04
+          - name: win-x64
+            os: windows-2025
+          - name: mac-arm64
+            os: macos-15
+          - name: mac-x64
+            os: macos-15-intel
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - run: npm ci
+
+      - name: Build (Linux and macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh tools/test-run-harness/build.sh harness-build
+
+      # The Windows image has MSYS2 at C:\msys64. Its MinGW tools are installed with pacman, not a third-party action.
+      - name: Build (Windows, MSYS2 MinGW)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          MSYS2_PATH_TYPE: inherit
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bash = 'C:\msys64\usr\bin\bash.exe'
+          & $bash -c "pacman -S --noconfirm --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-make mingw-w64-x86_64-zlib"
+          if ($LASTEXITCODE -ne 0) { throw 'pacman could not install the MinGW tools' }
+          & $bash -c "sh tools/test-run-harness/ci-windows.sh"
+          if ($LASTEXITCODE -ne 0) { throw 'the harness did not build' }
+
+      - name: Stage the program with its checksum and licence
+        shell: bash
+        run: |
+          set -euo pipefail
+          exe=""
+          if [ "$RUNNER_OS" = "Windows" ]; then exe=".exe"; fi
+          node tools/test-run-harness/stage.mjs "harness-build/harness$exe" harness-build/LICENSE-mGBA.txt harness-out \
+            0.11.0 d93e4449b8b2ed334e70bd1eb629d3a4484851cb
+
+      - name: Run the native test-run tests on the made-up games
+        shell: bash
+        run: |
+          set -euo pipefail
+          exe=""
+          if [ "$RUNNER_OS" = "Windows" ]; then exe=".exe"; fi
+          RK_TEST_RUN_HARNESS="$(node -p "require('path').resolve('harness-out', 'harness$exe')")" \
+            npx vitest run test/test-run-native.test.ts
+
+      - name: Upload the program and its checksum
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: test-run-harness-${{ matrix.name }}
+          path: harness-out/
+          if-no-files-found: error
+          retention-days: 5

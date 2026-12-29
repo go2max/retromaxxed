@@ -14,6 +14,11 @@ files:
 # 7za must be an ordinary executable. Both are simpler and safer as plain files than as entries of app.asar, which
 # the Electron-as-Node mode and the system programs cannot read. The app is still only its own folder.
 asar: false
+# The Game Test Run harness for this platform and arch (build/test-run/<os>-<arch>, filled by the Package workflow or by
+# tools/test-run-harness/stage.mjs). It ends up in resources/test-run. Without it the app says test runs aren't available.
+extraResources:
+  - from: build/test-run/${os}-${arch}
+    to: test-run
 npmRebuild: false
 afterPack: scripts/after-pack.cjs
 publish:

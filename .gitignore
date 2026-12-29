@@ -27,6 +27,10 @@ Thumbs.db
 node_modules/
 out/
 dist/
+# Test-run harness staging (built or downloaded for packaging; never committed)
+build/test-run/
+harness-build/
+harness-out/
 
 # The built guide site (npm run guide)
 _site/
