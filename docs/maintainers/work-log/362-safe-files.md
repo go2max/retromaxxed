@@ -43,3 +43,13 @@
 - **Fixed a real gap:** two checks at once (Add games and Check this card) could both pass the 4-a-minute gate before either was counted. Requests now run one at a time, the slot is counted before each request, and a checksum asked twice at once is asked of the server once. Queue saves also run one at a time (two saves shared one temporary file).
 - **Rules:** `docs/safe-files.md` quotes VirusTotal's public page (read 29 Dec 2026): 500 a day, 4 a minute, not in commercial products, not in business workflows that add no files. The app is free (GPL-3.0), for one person's own cards. The "business workflow" reading is a judgment; see the open question in that file.
 - Not done: a real key and a real VirusTotal call (never tried, by rule).
+
+## Done when (for the coordinator's pull request)
+| Line | Status | Test |
+|---|---|---|
+| Bad checksum stops the copy in "Do it for me" | met | `safe-copy-both-ways`: "Do it for me" |
+| Bad checksum stops the copy in "Let me decide" | met | `safe-copy-both-ways`: "Let me decide" |
+| `docs/safe-files.md` with the rules, link and day | met | (read page, 29 Dec 2026) |
+| No file content or name leaves the computer | met earlier | `safe-check-tool`, "the key is never in the window's view" and the service leak test |
+| Limit, no internet, wrong key, slow, odd answers handled calmly | met earlier | `safe-files-service`, `safe-check` |
+| Terms of the public service allow this use; source linked | met as a reading; open question in the doc | `docs/safe-files.md` |

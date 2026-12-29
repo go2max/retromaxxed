@@ -29,3 +29,11 @@
 ## If this breaks, look at
 - `buildProblemList` in `src/core/card-problems.ts`: ordering and the "ok" rule.
 - `problems` in `src/main/tools/check-up.ts`: `mergeHealth` and the null-on-failure path.
+
+## Done when (for the coordinator's pull request)
+| Line | Status | Test |
+|---|---|---|
+| Made-up card with all faults gives one list, worst first, each with what to do | met (list and tool; no screen yet) | `card-problems`: "a made-up card with every fault…"; `card-problems-tool` |
+| Healthy card with 40,000 files: no false alarm, stoppable | met | `card-problems`: "a healthy card with 40,000 files…" |
+| What could not be read is unknown, never fine | met | `card-problems`: "what could not be read is unknown…" |
+| Seen on the real stock card | not met (#305) | — |
