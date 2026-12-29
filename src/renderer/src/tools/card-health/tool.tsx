@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import type { ToolResult } from '../../../../core/tool-types'
+import { timeWords } from '../../../../core/job-time'
 import type { ToolScreen, ToolScreenProps } from '../index'
 import './tool.css'
 
 /** What the main process sends. Numbers and words only; no computer paths. */
 interface Row {
   date: string
-  kind: 'speed' | 'check' | 'capacity' | 'month'
+  kind: 'speed' | 'check' | 'capacity' | 'fill' | 'format' | 'month'
   summary: string
   reader: string | null
   writeMBps: number | null
@@ -15,6 +16,7 @@ interface Row {
   clockBack: boolean
   count: number | null
   errors: number | null
+  seconds: number | null
 }
 interface Card {
   slot: number
@@ -50,8 +52,11 @@ const KIND_WORD: Record<Row['kind'], string> = {
   speed: 'Speed test',
   check: 'File check',
   capacity: 'Real-size test',
+  fill: 'Filled from a folder',
+  format: 'Made ready for games',
   month: 'Earlier results'
 }
+
 
 const NAME_LIMIT = 60
 
@@ -89,33 +94,38 @@ function Chart({ rows, label }: { rows: Row[]; label: string }) {
   )
 }
 
+/** Newest first. Every number is written out as text here, so the chart above is never the only copy. */
 function HistoryTable({ rows }: { rows: Row[] }) {
   if (rows.length === 0) return <p className="muted">No results kept for this card yet.</p>
+  const newest = [...rows].reverse()
   return (
     <div className="health-table-wrap">
       <table className="health-table">
-        <caption className="sr-only">Results, oldest first</caption>
+        <caption className="sr-only">Results, newest first</caption>
         <thead>
           <tr>
-            <th scope="col">Date</th>
-            <th scope="col">Test</th>
-            <th scope="col">Write, MB/s</th>
-            <th scope="col">Read, MB/s</th>
-            <th scope="col">Reader</th>
+            <th scope="col">When</th>
+            <th scope="col">What</th>
+            <th scope="col">Speed, MB per second (write, read)</th>
+            <th scope="col">Time taken</th>
             <th scope="col">Result</th>
           </tr>
         </thead>
         <tbody>
-          {rows.map((row, i) => (
+          {newest.map((row, i) => (
             <tr key={`${row.date}-${i}`} className={row.error ? 'health-bad' : undefined}>
               <td>
                 {row.date}
                 {row.clockBack && <span className="muted"> (clock went back)</span>}
               </td>
-              <td>{KIND_WORD[row.kind]}</td>
-              <td className="num">{row.writeMBps === null ? '—' : row.writeMBps.toFixed(1)}</td>
-              <td className="num">{row.readMBps === null ? '—' : row.readMBps.toFixed(1)}</td>
-              <td>{row.reader ?? 'Not given'}</td>
+              <td>
+                {KIND_WORD[row.kind]}
+                {row.reader && <span className="muted"> · {row.reader}</span>}
+              </td>
+              <td className="num">
+                {row.writeMBps === null && row.readMBps === null ? '—' : `${row.writeMBps === null ? '—' : row.writeMBps.toFixed(1)}, ${row.readMBps === null ? '—' : row.readMBps.toFixed(1)}`}
+              </td>
+              <td className="num">{timeWords(row.seconds)}</td>
               <td>{row.summary}</td>
             </tr>
           ))}

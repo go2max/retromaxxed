@@ -29,3 +29,4 @@
 .health-name input { min-width: 14rem; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .health-warn button { justify-self: start; }
+.health-table td:first-child, .health-table td.num { white-space: nowrap; }

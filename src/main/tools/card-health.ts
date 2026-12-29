@@ -21,7 +21,6 @@ import {
   warningsFor,
   type CardFile,
   type HealthKind,
-  secondsSince,
   type HealthLine,
   type HealthStore,
   type Held
@@ -30,6 +29,7 @@ import type { CheckResult } from '../../core/card-errors'
 import type { SpeedOutcome } from '../../core/card-speed'
 import type { Judgement } from '../../core/card-capacity'
 import { capacityOutcome } from '../../core/card-health'
+import { secondsSince } from '../../core/job-time'
 import type { MainTool, ToolContext } from '../../core/tool-types'
 import type { Drive } from '../../core/types'
 
@@ -153,7 +153,8 @@ function rowOf(line: HealthLine) {
     error: line.error,
     clockBack: line.clockBack,
     count: line.count ?? null,
-    errors: line.errors ?? null
+    errors: line.errors ?? null,
+    seconds: line.seconds ?? null
   }
 }
 

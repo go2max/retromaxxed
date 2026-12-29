@@ -537,11 +537,6 @@ export async function savePending(store: HealthStore, key: string, pending: Pend
 }
 
 /** The fingerprint for a drive, or null when the computer didn't report every size. Null means: keep nothing. */
-/** Whole seconds between a start time (from Date.now()) and now. Null when the start is unknown. */
-export function secondsSince(startMs: number | null): number | null {
-  return startMs === null ? null : Math.max(0, Math.round((Date.now() - startMs) / 1000))
-}
-
 export function keyFor(drive: Drive): string | null {
   return fingerprintOf(drive)
 }

@@ -9,10 +9,10 @@ import {
   loadCard,
   nodeHealthStore,
   parseCardFile,
-  secondsSince,
   type HealthKind,
   type NewLine
 } from '../src/core/card-health'
+import { secondsSince, timeWords } from '../src/core/job-time'
 import type { Drive } from '../src/core/types'
 
 // Every job writes its history line through addResult (recordJob in main/tools/card-health.ts). These tests use the
@@ -90,5 +90,14 @@ describe('time taken', () => {
     const now = Date.now()
     expect(secondsSince(now - 4300)).toBe(4)
     expect(secondsSince(now + 60_000)).toBe(0)
+  })
+})
+
+describe('time taken in plain words', () => {
+  it('says seconds, then minutes and seconds, and says when a job was not timed', () => {
+    expect(timeWords(null)).toBe('Not timed')
+    expect(timeWords(0)).toBe('0 s')
+    expect(timeWords(45)).toBe('45 s')
+    expect(timeWords(200)).toBe('3 min 20 s')
   })
 })
