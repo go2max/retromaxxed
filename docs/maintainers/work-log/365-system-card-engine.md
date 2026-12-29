@@ -1,8 +1,8 @@
 # Issue 365: engine for "the same system on a bigger new card"
 
 ## What it does
-Makes a new card from a checked copy of the old card's system part, a new table whose last partition fills the card,
-and an empty exFAT volume. Also copies a whole card into one file, read only. No page or window code yet.
+Makes a new card from a checked copy of the old system part, a table whose last partition fills the card, and an
+empty exFAT volume. Also copies a whole card into one read-only file. No page or window code yet.
 
 ## Files
 - `src/core/exfat-make.ts`: empty exFAT volume as sparse pieces.
