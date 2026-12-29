@@ -1,0 +1,5 @@
+{
+  "format": 1,
+  "note": "Each entry needs system, emulator, core, version (the OS build it was run on) and tester (who ran it). Empty until someone has run it on a real handheld.",
+  "entries": []
+}
