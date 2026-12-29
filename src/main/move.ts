@@ -11,7 +11,9 @@ import { appendFile, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeF
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative } from 'node:path'
-import { createBackup } from '../core/backup'
+import { createBackup, listBackups } from '../core/backup'
+import { applyBootRestore, planBootRestore, type BootRestoreOutcome, type BootRestorePreview } from '../core/boot-restore'
+import { finishModelFiles, snapshotModelFiles } from '../core/changes'
 import { bringOver, cardIdentity, isReadyForGames, planBring, planSave, saveToComputer, type BringSource, type CopyProgress, type GamesBring, type ReadyState } from '../core/bring-over'
 import { gamesCardRef, gamesCardVerdict, gamesPartitionOf } from '../core/games-card'
 import { addToLedger, type LedgerEntry } from '../core/ledger'
@@ -1120,7 +1122,12 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     const known = await listModels(boot.mountPath, state.oldCard.screenKeys)
     const chosen = known.find((f) => f.folder === folder)
     if (!chosen) return fail('unknown-folder')
+    // The card's top-level files are recorded before the change, so one Undo in History gives back the exact originals.
+    const plan = await planModel(boot, folder)
+    const snap = await snapshotModelFiles(drive, boot, [...new Set([...plan.moveAside, ...plan.writes.map((w) => w.name)])], `Chose the handheld folder ${folder}`)
+    if (snap === null) return fail('other')
     const result = await run(() => applyModel(boot, folder))
+    await finishModelFiles(snap)
     if (isFail(result)) return result
     const outcome: ModelOutcome = result
     const board = chosen.board
@@ -1139,6 +1146,35 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     })
     if (outcome.status === 'done') return { status: 'done', copied: outcome.copied, moved: outcome.moved }
     return { status: 'failed', reason: outcome.reason, restored: outcome.restored, problems: outcome.problems }
+  })
+
+  // The start-up files backed up from the old card, for a new card with no folder for its board. Ids and listed names only.
+  ipcMain.handle('move:backups', async (_e, driveId: unknown) => {
+    const practice = isPractice(driveId)
+    const state = await loadState(practice)
+    const drive = state ? await newCardNow(host, state) : null
+    const vault = drive ? (practice ? (await getPractice()).vault : host.vaultFor(drive)) : null
+    if (!vault) return { status: 'no-vault' as const, backups: [] }
+    const backups = (await listBackups(vault)).map((b) => ({ name: b.name, created: b.created ?? null }))
+    return { status: 'ok' as const, backups }
+  })
+
+  ipcMain.handle('move:backup-plan', async (_e, driveId: unknown, name: unknown): Promise<BootRestorePreview | Fail | null> => {
+    const practice = isPractice(driveId)
+    const state = await loadState(practice)
+    const drive = state ? await newCardNow(host, state) : null
+    const vault = drive ? (practice ? (await getPractice()).vault : host.vaultFor(drive)) : null
+    if (!drive || !vault || typeof name !== 'string' || /[\\/\0]/.test(name)) return null
+    if (!(await listBackups(vault)).some((b) => b.name === name)) return null
+    return planBootRestore(drive, vault, name)
+  })
+
+  ipcMain.handle('move:backup-apply', async (_e, driveId: unknown, planId: unknown, secondConfirm: unknown): Promise<BootRestoreOutcome | Fail | null> => {
+    const practice = isPractice(driveId)
+    const state = await loadState(practice)
+    const drive = state ? await newCardNow(host, state) : null
+    if (!drive || typeof planId !== 'string' || typeof secondConfirm !== 'boolean') return fail('other')
+    return run(() => applyBootRestore(drive, planId, { secondConfirm })) as Promise<BootRestoreOutcome | Fail>
   })
 
   /* Step 6: the first start */

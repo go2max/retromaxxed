@@ -102,6 +102,9 @@ export const move = {
   models: (id: string) => window.studio.move.models(id) as Promise<ModelsView | null>,
   modelPlan: (id: string, folder: string) => window.studio.move.modelPlan(id, folder) as Promise<ModelPlanView | null>,
   modelApply: (id: string, folder: string) => window.studio.move.modelApply(id, folder) as Promise<ModelApplyView>,
+  backups: (id: string) => window.studio.move.backups(id) as Promise<BackupsView>,
+  backupPlan: (id: string, name: string) => window.studio.move.backupPlan(id, name) as Promise<BackupPreviewView | null>,
+  backupApply: (id: string, planId: string, sure: boolean) => window.studio.move.backupApply(id, planId, sure) as Promise<BackupOutcomeView | null>,
   started: (id: string, value: boolean) => window.studio.move.started(id, value) as Promise<MoveView | null>,
   ejectNew: (id: string) => window.studio.move.ejectNew(id) as Promise<EjectOutcome>,
   ready: (id: string) => window.studio.move.ready(id) as Promise<ReadyState | null>,
@@ -204,3 +207,30 @@ export function useSystemOptions(driveId: string, systemId: string | null): { sy
   }, [driveId])
   return { systems, chosen: systems.find((s) => s.system.id === systemId) ?? null }
 }
+
+/** The start-up files backed up from the old card, listed for the new card. */
+export interface BackupsView {
+  status: 'ok' | 'no-vault'
+  backups: { name: string; created: string | null }[]
+}
+
+/** A preview of putting a backup's start-up files back. Mirrors BootRestorePreview in core/boot-restore.ts. */
+export interface BackupPreviewView {
+  planId: string
+  backupName: string
+  created: string | null
+  sameCard: boolean
+  sameBoard: boolean | null
+  blocked: string | null
+  files: { name: string; action: 'add' | 'replace' | 'same'; card: { bytes: number; modified: string } | null; backup: { bytes: number; created: string | null } }[]
+  refused: { name: string; reason: string }[]
+  overLimit: number
+  notes: string[]
+}
+
+/** What putting a backup back did. Mirrors BootRestoreOutcome in core/boot-restore.ts. */
+export type BackupOutcomeView =
+  | { status: 'done'; changeId: string | null; files: number; check: { complete: boolean; lines: string[] } | null }
+  | { status: 'interrupted'; changeId: string; reason: string }
+  | { status: 'refused'; reason: string }
+  | { status: 'failed'; reason?: string; why?: string }

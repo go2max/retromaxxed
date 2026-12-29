@@ -429,7 +429,7 @@ RequiresMountsFor=@@ROMS_ROOT@@
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/rk3326-studio-boot after
-TimeoutStartSec=90
+TimeoutStartSec=150
 
 [Install]
 WantedBy=emulationstation.service
@@ -512,7 +512,7 @@ remove_all() {
   # Temporary files left by a power cut while a file was being written (names end in .tmp or .rk3326-tmp, or start with app-tmp-).
   rm -f -- "$CARD"/app-tmp-* "$CARD"/*.tmp "$CARD"/*.rk3326-tmp 2>/dev/null
   rm -f -- "$CARD/settings.conf" "$CARD/helper.json" "$CARD/themes.conf" "$CARD/games.jsonl" \
-    "$CARD/worked.txt" "$CARD/wifi-check.txt" "$CARD/wifi-check.txt.tmp" \
+    "$CARD/worked.txt" "$CARD/wifi-check.txt" "$CARD/wifi-check.txt.tmp" "$CARD/screen-effects.txt" "$CARD/screen-effects.txt.rk3326-tmp" \
     "$CARD/ssh-request.txt" "$CARD/ssh-answer.txt" "$CARD/ssh-answer.txt.rk3326-tmp" \
     "$CARD/handheld-changes.txt" "$CARD/handheld-changes.txt.rk3326-tmp" 2>/dev/null
   rm -rf -- "$STATE" 2>/dev/null

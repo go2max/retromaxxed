@@ -44,3 +44,22 @@ changes.ts                        makes the change, keeps the undo record
 - [Adding a tool](adding-a-tool.md): the four files a new tool needs.
 - [Worked examples](worked-examples.md): real entries from `data/`, and how to make a pretend card for a test.
 - [Run the app](run-the-app.md): how to run it from a download, without a build.
+
+## Where the newer parts live
+
+| What | Core (`src/core`) | Window (`src/renderer/src`) | Notes |
+|---|---|---|---|
+| Copies of saves on this computer, keep and limits | `save-vault.ts`, `save-prune.ts` | `Saves.tsx`, `useSaves.ts` | Keep and the copy count never remove a save by themselves. |
+| Share a save as a zip, add a note, save list | `save-share.ts`, `share-zip.ts`, `share-format.ts` | `SaveShare.tsx` | The window sends ids and text only. |
+| Wi-Fi file for the handheld | `wifi-file.ts`, `computer-wifi.ts`, `wifi-check.ts` | `tools/wifi-file/tool.tsx`, `handheld/WifiBadge.tsx` | The password is not kept after it is written. |
+| Mac leftover files, and clearing at eject | `mac-leftovers.ts`, `card-sweep.ts`, `cleanup-choice.ts` | `tools/mac-leftovers/tool.tsx` | The choice is kept in the app's data folder. |
+| Games that break partway (fix steps) | `fix-recipe.ts`, `fix-card.ts`, `game-fix.ts` | `handheld/RecipePanel.tsx`, `ProblemsList.tsx` | Fix files are read in `src/main/fix-recipe-ipc.ts`. |
+| Themes and video previews | `theme-video.ts` | `tools/theme-video/tool.tsx` | Sets a theme aside through `changes.ts` only. |
+| Search and filters | `search.ts` | `Games.tsx`, `tools/index.tsx` | |
+| Let this computer connect (handheld side only) | `ssh-access.ts` | none yet | The handheld's stage is `apply_ssh` in `handheld/payload/boot.sh`. |
+| The handheld app | `handheld.ts`, `handheld-types.ts`, `handheld-presets.ts` | `handheld/HandheldTab.tsx` | Scripts: `handheld/app.sh`, `handheld/screens/`, `handheld/payload/`. See [the handheld app](handheld-helper.md). |
+
+## The user guide and the pictures
+
+- `docs/guide/*.md` is the plain-English guide. `scripts/build-guide.mjs` turns it into a static site. `test/guide-links.test.ts` checks links and the allowed words. `test/guide-names.test.ts` checks that each **bold** name on a guide page is a name the app uses.
+- `docs/photobook.md` pictures come from `scripts/screenshots.mjs` (run with `npm run screenshots`). It uses the built-in sample card only.

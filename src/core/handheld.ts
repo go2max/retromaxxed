@@ -2,13 +2,17 @@ import { createHash, randomBytes } from 'node:crypto'
 import { lstat, mkdir, open, readdir, readFile, rename, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import appSource from '../../handheld/app.sh?raw'
+import { duplicateAwkDefinitions, duplicateRegionsShell } from './handheld-duplicates'
 import bootSource from '../../handheld/payload/boot.sh?raw'
 import gameEndSource from '../../handheld/payload/game-end.sh?raw'
 import gameStartSource from '../../handheld/payload/game-start.sh?raw'
-import { EVERY_SETTING, isChoice, settingById } from './handheld-catalogue'
+import saveTypes from '../../data/save-types.json'
+import { EFFECT_IDS, EVERY_SETTING, isChoice, isEffectName, settingById } from './handheld-catalogue'
 import { parseHelpLevel, type HelpLevel } from './help-level'
 import type {
   BackgroundPicture,
+  EffectList,
+  EffectOption,
   HandheldOutcome,
   HandheldSettings,
   HandheldStatus,
@@ -60,6 +64,7 @@ export const DEFAULT_SETTINGS: HandheldSettings = {
   backgrounds: 'off',
   screensaver: false,
   recordGames: false,
+  saveCopies: false,
   setClock: false
 }
 
@@ -118,8 +123,11 @@ export function buildApp(): string {
   const bootText = withVersion(lf(bootSource)).split(BUILD_EPOCH_MARK).join(String(BUILD_EPOCH))
   if (bootText.split(tableMarker).length !== 2) throw new Error('The boot script has no single settings table marker.')
   if (bootText.split(foldersMarker).length !== 2) throw new Error('The boot script has no single console folders marker.')
+  const extensionsMarker = '#@@SAVE_EXTENSIONS@@'
+  if (bootText.split(extensionsMarker).length !== 2) throw new Error('The boot script has no single save extensions marker.')
+  if (bootText.split(DUPLICATE_MARK).length !== 2) throw new Error('The boot script has no single duplicate tables marker.')
   const blocks = [
-    ['PAYLOAD_BOOT', bootText.replace(tableMarker, () => handheldTable()).replace(foldersMarker, () => consoleFoldersTable())],
+    ['PAYLOAD_BOOT', bootText.replace(tableMarker, () => handheldTable()).replace(foldersMarker, () => consoleFoldersTable()).replace(extensionsMarker, () => saveExtensionsLine()).replace(DUPLICATE_MARK, () => duplicateAwkDefinitions())],
     ['PAYLOAD_GAME_START', gameStartSource],
     ['PAYLOAD_GAME_END', gameEndSource]
   ].map(([name, body]) => {
@@ -130,8 +138,27 @@ export function buildApp(): string {
   })
   // Functions, not strings: the scripts contain "$'" sequences that a string replacement would expand.
   return template
-    .replace(screensMarker, () => withVersion(screensBlock()))
+    .replace(screensMarker, () => screensWithDuplicates())
     .replace(marker, () => blocks.join('\n'))
+}
+
+/** The save-file endings the boot script copies, from data/save-types.json: one shell line. Names have no spaces or quotes. */
+export function saveExtensionsLine(): string {
+  const endings = saveTypes.extensions.filter((ext) => /^\.[a-z0-9.]+$/.test(ext))
+  if (endings.length !== saveTypes.extensions.length) throw new Error('A save extension in data/save-types.json is not plain.')
+  return `SAVE_EXTENSIONS='${endings.join(' ')}'`
+}
+
+/** The placeholder in the boot script and the screens that is replaced by the duplicate tables (see handheld-duplicates.ts). */
+const DUPLICATE_MARK = '#@@DUPLICATE_DEFINITIONS@@'
+
+/** The screens, with the duplicate tables and the region list written in. Each marker must appear once in the screens. */
+function screensWithDuplicates(): string {
+  const text = withVersion(screensBlock())
+  const regionsMark = '#@@DUPLICATE_REGIONS@@'
+  if (text.split(DUPLICATE_MARK).length !== 2) throw new Error('The screens have no single duplicate tables marker.')
+  if (text.split(regionsMark).length !== 2) throw new Error('The screens have no single region list marker.')
+  return text.replace(DUPLICATE_MARK, () => duplicateAwkDefinitions()).replace(regionsMark, () => duplicateRegionsShell())
 }
 
 /**
@@ -176,7 +203,7 @@ export interface ParsedFull extends ParsedSettings {
   theme: string | null
 }
 
-const KNOWN_KEYS = new Set(['format', 'volume', 'timezone', 'backgrounds', 'screensaver', 'recordGames', 'clock', 'remove', 'hidden', 'sort', 'theme', 'help'])
+const KNOWN_KEYS = new Set(['format', 'volume', 'timezone', 'backgrounds', 'screensaver', 'recordGames', 'saveCopies', 'saveCopiesRemove', 'clock', 'remove', 'hidden', 'sort', 'theme', 'help'])
 /** The clock line: the computer's time in UTC, as whole seconds. Only digits, 1 to 12 of them. */
 const CLOCK_VALUE = /^[0-9]{1,12}$/
 
@@ -185,6 +212,12 @@ export function isZoneName(value: unknown): value is string {
   return typeof value === 'string' && ZONE_NAME.test(value) && !value.includes('..') && !value.includes('//') && !value.endsWith('/')
 }
 const CHOICE_LINE = /^set\.([a-z][a-z0-9_]{0,39})=(.*)$/
+/** A screen-effect line: effect.<console id>=<preset name>. The name is checked with isEffectName. */
+const EFFECT_LINE = /^effect\.([a-z][a-z0-9_]{0,39})=(.*)$/
+/** The list the handheld writes at each start: screen-effects.txt in the card's rk3326-studio folder. */
+export const EFFECT_FILE = 'screen-effects.txt'
+const MAX_EFFECT_LIST_BYTES = 64 * 1024
+const MAX_EFFECT_OPTIONS = 300
 export { isThemeName } from './theme-name'
 
 /** Reads the settings the way the helper does: line by line, nothing run. Bad values keep the default. */
@@ -212,6 +245,12 @@ export function parseFull(text: string): ParsedFull {
       else kept.push(line)
       continue
     }
+    const effect = EFFECT_LINE.exec(line)
+    if (effect) {
+      if (EFFECT_IDS.includes(effect[1]!) && isEffectName(effect[2])) choices[effect[1]!] = effect[2]
+      else kept.push(line)
+      continue
+    }
     const eq = line.indexOf('=')
     if (eq <= 0) {
       kept.push(line)
@@ -230,6 +269,8 @@ export function parseFull(text: string): ParsedFull {
       settings.screensaver = value === '1'
     } else if (key === 'recordGames' && (value === '0' || value === '1')) {
       settings.recordGames = value === '1'
+    } else if (key === 'saveCopies' && (value === '0' || value === '1')) {
+      settings.saveCopies = value === '1'
     } else if (key === 'clock' && CLOCK_VALUE.test(value)) {
       settings.setClock = true
     } else if (key === 'remove' && value === '1') {
@@ -256,7 +297,9 @@ export function formatSettings(
   menu: ConsoleMenuLines = { hidden: null, sort: null },
   nowSeconds: number = Math.floor(Date.now() / 1000),
   theme: string | null = null,
-  helpLevel: HelpLevel | null = null): string {
+  helpLevel: HelpLevel | null = null,
+  removeCopies: boolean = false
+): string {
   const lines = [
     SETTINGS_NOTE,
     'format=1',
@@ -264,12 +307,15 @@ export function formatSettings(
     `timezone=${settings.timeZone ?? ''}`,
     `backgrounds=${settings.backgrounds}`,
     `screensaver=${settings.screensaver ? 1 : 0}`,
-    `recordGames=${settings.recordGames ? 1 : 0}`
+    `recordGames=${settings.recordGames ? 1 : 0}`,
+    `saveCopies=${settings.saveCopies ? 1 : 0}`
   ]
   // The theme the handheld should use. Left out when the person chose the menu's own theme.
   if (theme !== null) lines.push(`theme=${theme}`)
   // The answer to the first question. Written only when there is one: an unknown value on the card stays "not answered".
   if (helpLevel !== null) lines.push(`help=${helpLevel}`)
+  // Asked for when the save copies are turned off and the person chose to remove them. The handheld removes its folder.
+  if (removeCopies && !settings.saveCopies) lines.push('saveCopiesRemove=1')
   // Written at each save while the choice is on: the computer's time, which is the one to set the handheld's clock to.
   if (settings.setClock) lines.push(`clock=${nowSeconds}`)
   if (removeRequested) lines.push('remove=1')
@@ -277,22 +323,72 @@ export function formatSettings(
     const value = choices[entry.id]
     if (value !== undefined && isChoice(entry, value)) lines.push(`set.${entry.id}=${value}`)
   }
+  for (const id of EFFECT_IDS) {
+    const value = choices[id]
+    if (value !== undefined && isEffectName(value)) lines.push(`effect.${id}=${value}`)
+  }
   if (menu.hidden !== null) lines.push(`hidden=${menu.hidden.join(';')}`)
   if (menu.sort !== null) lines.push(`sort=${menu.sort}`)
   lines.push(...kept)
   return lines.join('\n') + '\n'
 }
 
-/** Checks choices from the window: only catalogue ids and their listed values. Returns null when any is not.  */
+/**
+ * Checks choices from the window: catalogue ids with their listed values, and screen-effect ids with a preset name.
+ * A preset name is also checked against the card's list when it is saved. Returns null when any is not valid.
+ */
 function validChoices(value: unknown): Record<string, string> | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
   const out: Record<string, string> = {}
   for (const [id, choice] of Object.entries(value as Record<string, unknown>)) {
-    const entry = settingById(id)
-    if (!entry || !isChoice(entry, choice)) return null
-    out[id] = choice
+    if (EFFECT_IDS.includes(id)) {
+      if (!isEffectName(choice)) return null
+    } else {
+      const entry = settingById(id)
+      if (!entry || !isChoice(entry, choice)) return null
+    }
+    out[id] = choice as string
   }
   return out
+}
+
+/** The list the handheld wrote at its last start. null when it has not written one, or it cannot be read as ours. */
+export function parseEffectList(text: string): EffectList | null {
+  const lines = text.split('\n').map((line) => line.replace(/\r$/, ''))
+  if (!lines.includes('format=1')) return null
+  const options: EffectOption[] = []
+  let skipped = 0
+  let folders = 0
+  for (const line of lines) {
+    const skippedLine = /^skipped=([0-9]{1,6})$/.exec(line)
+    if (skippedLine) {
+      skipped = Number(skippedLine[1])
+      continue
+    }
+    const foldersLine = /^folders=([0-2])$/.exec(line)
+    if (foldersLine) {
+      folders = Number(foldersLine[1])
+      continue
+    }
+    if (!line.startsWith('effect=')) continue
+    const [name = '', passes = '', builds = ''] = line.slice('effect='.length).split('|')
+    if (!isEffectName(name)) {
+      skipped += 1
+      continue
+    }
+    const shown = /^[0-9]{1,4}$/.test(passes) ? Number(passes) : null
+    const where = builds.split(' ').filter((b): b is '64' | '32' => b === '64' || b === '32')
+    if (where.length === 0) {
+      skipped += 1
+      continue
+    }
+    if (options.length >= MAX_EFFECT_OPTIONS) {
+      skipped += 1
+      continue
+    }
+    options.push({ name, passes: shown, builds: [...new Set(where)] })
+  }
+  return { folders, options, skipped }
 }
 
 function validSettings(value: unknown): HandheldSettings | null {
@@ -301,7 +397,7 @@ function validSettings(value: unknown): HandheldSettings | null {
   const volume = s.startupVolume
   if (!(volume === null || (Number.isInteger(volume) && (volume as number) >= 0 && (volume as number) <= 100))) return null
   if (s.backgrounds !== 'off' && s.backgrounds !== 'every-start' && s.backgrounds !== 'every-day') return null
-  if (typeof s.screensaver !== 'boolean' || typeof s.recordGames !== 'boolean') return null
+  if (typeof s.screensaver !== 'boolean' || typeof s.recordGames !== 'boolean' || typeof s.saveCopies !== 'boolean') return null
   if (!(s.timeZone === null || isZoneName(s.timeZone))) return null
   if (typeof s.setClock !== 'boolean') return null
   return {
@@ -310,6 +406,7 @@ function validSettings(value: unknown): HandheldSettings | null {
     backgrounds: s.backgrounds,
     screensaver: s.screensaver,
     recordGames: s.recordGames,
+    saveCopies: s.saveCopies,
     setClock: s.setClock
   }
 }
@@ -463,15 +560,22 @@ export async function readHandheld(drive: Drive, options: { refreshThemes: boole
 
     // The only write in here. A card that has just been opened is only looked at, so the caller can leave it out.
     if (options.refreshThemes) await refreshThemesConf(studio, scans, notes)
+    const effects = await readEffectList(studio)
     const wifi = await readWifi(studio)
-    return { helper, settings, choices, version, backgrounds: pictures, themes, notes, wifi }
+    return { helper, settings, choices, effects, version, backgrounds: pictures, themes, notes, wifi }
   } catch {
     return emptyStatus(['The card could not be read safely. Nothing was changed.'])
   }
 }
 
 function emptyStatus(notes: string[]): HandheldStatus {
-  return { helper: 'not-installed', settings: { ...DEFAULT_SETTINGS }, choices: {}, version: null, backgrounds: [], themes: [], notes, wifi: { kind: 'not-checked' } }
+  return { helper: 'not-installed', settings: { ...DEFAULT_SETTINGS }, choices: {}, effects: null, version: null, backgrounds: [], themes: [], notes, wifi: { kind: 'not-checked' } }
+}
+
+/** The screen effects the handheld listed, read from its folder on the card. null when there is no list. */
+async function readEffectList(studio: string): Promise<EffectList | null> {
+  const file = await readFileSafely(join(studio, EFFECT_FILE), MAX_EFFECT_LIST_BYTES)
+  return file.kind === 'file' ? parseEffectList(file.text) : null
 }
 
 /** Only the Wi-Fi check, for the card's header. Reads two small files and changes nothing. */
@@ -587,7 +691,7 @@ class Changed extends Error {}
 
 /** A change the app will not make, with the plain reason it gives the person. */
 class Refused extends Error {
-  constructor(readonly reason: 'settings-unreadable' | 'all-hidden' | 'games-unreadable') {
+  constructor(readonly reason: 'settings-unreadable' | 'all-hidden' | 'games-unreadable' | 'effect-not-listed') {
     super(reason)
   }
 }
@@ -647,7 +751,8 @@ export async function saveSettings(
   settings: HandheldSettings,
   version: string | null,
   choices?: Record<string, string>,
-  helpLevel?: HelpLevel | null
+  helpLevel?: HelpLevel | null,
+  removeCopies: boolean = false
 ): Promise<HandheldOutcome> {
   const valid = validSettings(settings)
   if (valid === null) return { status: 'failed', reason: 'invalid' }
@@ -662,10 +767,19 @@ export async function saveSettings(
     if (currentVersion !== version) throw new Changed()
     const parsed = current.kind === 'file' ? parseFull(current.text) : null
     const next = chosen === undefined || chosen === null ? parsed?.choices ?? {} : chosen
+    // A screen effect can only be one the handheld listed at its last start. Any other name is refused, nothing is written.
+    const listed = await readEffectList(studio)
+    for (const id of EFFECT_IDS) {
+      const name = next[id]
+      if (name !== undefined && !listed?.options.some((option) => option.name === name)) throw new Refused('effect-not-listed')
+    }
     await writeFileSafely(
       studio,
       SETTINGS,
-      Buffer.from(formatSettings(valid, parsed?.removeRequested ?? false, next, parsed?.kept ?? [], parsed?.menu, undefined, parsed?.theme ?? null, helpLevel ?? parsed?.helpLevel ?? null), 'utf8')
+      Buffer.from(
+        formatSettings(valid, parsed?.removeRequested ?? false, next, parsed?.kept ?? [], parsed?.menu, undefined, parsed?.theme ?? null, helpLevel ?? parsed?.helpLevel ?? null, removeCopies === true),
+        'utf8'
+      )
     )
     // Turning the clock choice off removes the last-seen time as well, so nothing is left behind.
     if (!valid.setClock) await removeFileIfThere(join(studio, STATE_FOLDER, CLOCK_SEEN))
