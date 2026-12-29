@@ -27,7 +27,7 @@ import type { ConsoleSummary, Drive } from './types'
  */
 
 /** The version of the helper and of the scripts it installs. The scripts carry the same number on their "Version" line. */
-export const HELPER_VERSION = '0.2.0'
+export const HELPER_VERSION = '0.2.1'
 export const HELPER_FILE = 'RK3326 Studio.sh'
 const MARKER = 'RK3326 Studio'
 const TOOLS = 'tools'

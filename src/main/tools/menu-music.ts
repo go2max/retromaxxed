@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { applyPlan, applyStreamedFiles, planFiles, type StreamedFile } from '../../core/changes'
+import { readHandheld, saveSettings } from '../../core/handheld'
 import type { LedgerItem } from '../../core/ledger'
 import {
   checkMusicAdds,
@@ -36,6 +37,32 @@ const lastConsoles = new Map<string, ConsoleRow[]>()
 const adds = new Map<string, { driveId: string; folder: string | undefined; accepted: MusicAddFile[] }>()
 /** Removal previews waiting for "remove", by plan id. */
 const removals = new Map<string, { driveId: string; plan: ChangePlan }>()
+
+/** The handheld setting that makes the menu play only the console's own folder. Its id in the emulator settings table. */
+const SYSTEM_MUSIC_ID = 'persystem_music'
+const SYSTEM_MUSIC_VALUES = ['true', 'false'] as const
+
+/** What the card asks for the setting: "true", "false", or null when the card doesn't ask (the handheld keeps its own). */
+const systemMusic: ToolAction = async (context) => {
+  const status = await readHandheld(context.drive, { refreshThemes: false })
+  const value = status.choices[SYSTEM_MUSIC_ID] ?? null
+  return { helper: status.helper, value: value !== null && (SYSTEM_MUSIC_VALUES as readonly string[]).includes(value) ? value : null }
+}
+
+/**
+ * Sets or gives back the setting. `value` "true" or "false" writes it; null removes the card's line, so the handheld
+ * goes back to the value it had before the app first changed it. Only the choices line changes, through saveSettings.
+ */
+const setSystemMusic: ToolAction = async (context, args) => {
+  const value = (args as { value?: unknown } | null)?.value
+  if (value !== null && !(SYSTEM_MUSIC_VALUES as readonly unknown[]).includes(value)) throw new Error('Bad choice')
+  const status = await readHandheld(context.drive, { refreshThemes: false })
+  if (status.helper === 'not-installed') return { status: 'failed', reason: 'not-supported' }
+  const choices = { ...status.choices }
+  if (value === null) delete choices[SYSTEM_MUSIC_ID]
+  else choices[SYSTEM_MUSIC_ID] = String(value)
+  return saveSettings(context.drive, status.settings, status.version, choices)
+}
 
 const list: ToolAction = async (context) => {
   const result: TrackList = await listMusic(context.drive, context.signal)
@@ -243,7 +270,7 @@ const remove: ToolAction = async (context, args) => {
 
 export const tool: MainTool = {
   id: 'menu-music',
-  actions: { list, consoles, play, chooseFiles, dropped, add, previewRemove, previewConsoleRemove, remove }
+  actions: { list, consoles, systemMusic, setSystemMusic, play, chooseFiles, dropped, add, previewRemove, previewConsoleRemove, remove }
 }
 
 function planIdOf(args: unknown): string {

@@ -110,7 +110,7 @@ describe('what plays for each console', () => {
     expect(view.state).toBe('ok')
     const row = rowFor(view.rows, 'gb')
     expect(row.state).toBe('none')
-    expect(row.message).toMatch(/most likely plays nothing/)
+    expect(row.message).toMatch(/Most likely silent here/)
   })
 
   it('shows its own music from bgmusic/<theme>', async () => {
@@ -135,6 +135,7 @@ describe('what plays for each console', () => {
 
   it('shows music from the theme when the theme has music files and the console has no folder of its own', async () => {
     await folder('gb')
+    await put('themes/gb/theme.xml', '<theme><view name="system"><sound name="directory"><path>./music</path></sound></view></theme>')
     await put('themes/gb/music/loop.mp3', ID3)
     const row = rowFor((await consoleView(drive)).rows, 'gb')
     expect(row.state).toBe('theme')
@@ -145,10 +146,11 @@ describe('what plays for each console', () => {
   it('says the theme music may override the folder when both exist', async () => {
     await folder('gb')
     await put('bgmusic/gb/tune.mp3', ID3)
+    await put('themes/gb/theme.xml', '<theme><view name="system"><sound name="bgsound"><path>./loop.ogg</path></sound></view></theme>')
     await put('themes/gb/loop.ogg', OGG)
     const row = rowFor((await consoleView(drive)).rows, 'gb')
-    expect(row.state).toBe('own')
-    expect(row.message).toMatch(/may override/)
+    expect(row.state).toBe('theme')
+    expect(row.message).toMatch(/names its own music, which plays first/)
   })
 
   it('says it plays from the shared list when only files directly in bgmusic exist', async () => {

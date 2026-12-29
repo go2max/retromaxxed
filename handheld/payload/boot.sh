@@ -313,7 +313,11 @@ allowed_entry() { # kind group a b c d
     key)
       is_key_file "$a" || return 1
       case "$c" in
-        ra|es) case "$b" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac ;;
+        ra) case "$b" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac ;;
+        es)
+          # EmulationStation's own names may have a dot, such as audio.persystem.
+          case "$b" in ''|*[!A-Za-z0-9_.]*) return 1 ;; esac
+          ;;
         ini:*)
           # Dots are allowed in ini keys only (Flycast's rend.Resolution). Sections may have a hyphen (Video-Rice).
           case "$b" in ''|*[!A-Za-z0-9_.]*) return 1 ;; esac

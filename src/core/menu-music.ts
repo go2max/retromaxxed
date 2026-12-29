@@ -5,6 +5,7 @@ import { gamesPartitions } from './scan'
 import type { Drive } from './types'
 import consoleTable from '../../data/consoles.json'
 import themeTable from '../../data/console-themes.json'
+import { analyseThemeSounds, readThemeXml } from './themes'
 
 /*
  * Background music for the handheld's menu: the `bgmusic` folder on the games partition. Reads the card, never
@@ -353,7 +354,33 @@ async function countThemeMusic(dir: string, depth: number, budget: { left: numbe
   return count
 }
 
-/** Each theme folder on the card, with its music file count (null when it couldn't be counted). */
+/**
+ * The music each theme folder names in its "system" view, counted: files in a named folder, or one named file. Null
+ * when a named folder couldn't be counted. A theme with no folder named counts as 0.
+ */
+async function themeMusicCount(root: string, theme: string): Promise<number | null> {
+  const folder = `${root}/themes/${theme}`
+  const sounds = analyseThemeSounds(await readThemeXml(folder))
+  let total = 0
+  for (const sound of sounds) {
+    const abs = `${folder}/${sound.path}`
+    if (sound.kind === 'directory') {
+      const inside = await countThemeMusic(abs, 0, { left: THEME_SCAN_LIMIT })
+      if (inside === null) return null
+      total += inside
+    } else {
+      try {
+        const info = await lstat(abs)
+        if (!info.isSymbolicLink() && info.isFile() && typeOf(sound.path) !== null) total += 1
+      } catch {
+        // A named file that is not there plays nothing, so it counts as nothing.
+      }
+    }
+  }
+  return total
+}
+
+/** Each theme folder on the card, with the music it names (null when that couldn't be counted). */
 async function themesWithMusic(root: string): Promise<{ state: 'ok' | 'no-themes' | 'unreadable'; themes: Map<string, number | null> }> {
   const themes = new Map<string, number | null>()
   const dir = `${root}/themes`
@@ -373,7 +400,7 @@ async function themesWithMusic(root: string): Promise<{ state: 'ok' | 'no-themes
   }
   for (const entry of entries) {
     if (!entry.isDirectory() || entry.name.startsWith('.')) continue
-    themes.set(entry.name, await countThemeMusic(`${dir}/${entry.name}`, 0, { left: THEME_SCAN_LIMIT }))
+    themes.set(entry.name, await themeMusicCount(root, entry.name))
   }
   return { state: themes.size === 0 ? 'no-themes' : 'ok', themes }
 }
@@ -389,6 +416,7 @@ export async function consoleView(drive: Drive, signal?: AbortSignal): Promise<C
   const sharedKnown = shared.state === 'ok' || shared.state === 'no-folder'
   const themes = await themesWithMusic(root)
   const messages: string[] = []
+  messages.push("Rows assume the setting \"Only play system-specific music folder\" is on. Off: every track in bgmusic and all its subfolders is one random pool. The handheld's own value is not on the card. From ArkOS's EmulationStation source; dArkOS may differ. Not checked on a real handheld (#305).")
   if (themes.state === 'no-themes') messages.push('No theme folders were found on the card, so no theme music can be checked.')
   if (themes.state === 'unreadable') messages.push("The themes folder couldn't be read, so theme music isn't shown as missing.")
 
@@ -417,29 +445,30 @@ export async function consoleView(drive: Drive, signal?: AbortSignal): Promise<C
     const themeMusic = themes.themes.has(theme) ? themes.themes.get(theme)! : 0
     const ownPlaying = own.tracks.filter((t) => t.status === 'ok').length
     const row: ConsoleRow = { folder, name, theme, state: 'none', message: '', ownTracks: own.tracks, themeMusic, sharedPlaying }
+    // The rules of EmulationStation's music code, with the setting on (see the note in the screen and the work log).
+    // The theme's own music plays first when it names some; otherwise one random pool: the files directly in bgmusic
+    // and the console's folder, which is named after its theme.
     if (own.state === 'unknown') {
       row.state = 'unknown'
       row.message = "Its folder inside bgmusic couldn't be read, so it isn't shown as empty."
-    } else if (ownPlaying > 0) {
-      row.state = 'own'
-      row.message = `${ownPlaying} track${ownPlaying === 1 ? '' : 's'} in bgmusic/${theme}.`
-      if (themeMusic === null) row.message += " The theme's music couldn't be counted."
-      else if (themeMusic > 0) row.message += " The theme has music files too, which may override this folder."
     } else if (themeMusic === null) {
       row.state = 'unknown'
-      row.message = "The theme's folder couldn't be counted, so its music isn't shown as missing."
+      row.message = "The music the theme names couldn't be counted, so it isn't shown as missing."
     } else if (themeMusic > 0) {
       row.state = 'theme'
-      row.message = "The theme has music files. Most likely it plays from there, and the theme's music can override the bgmusic folder."
+      row.message = "The theme names its own music, which plays first. The bgmusic folders are not used while it has files, most likely."
     } else if (!sharedKnown) {
       row.state = 'unknown'
       row.message = "The shared list couldn't be read, so it isn't shown as empty."
+    } else if (ownPlaying > 0) {
+      row.state = 'own'
+      row.message = `Random pick from ${ownPlaying} track${ownPlaying === 1 ? '' : 's'} in bgmusic/${theme}${sharedPlaying > 0 ? ` and ${sharedPlaying} directly in bgmusic` : ''}.`
     } else if (sharedPlaying > 0) {
       row.state = 'shared'
-      row.message = `${sharedPlaying} file${sharedPlaying === 1 ? '' : 's'} directly in bgmusic, which every console can use.`
+      row.message = `Random pick from the ${sharedPlaying} file${sharedPlaying === 1 ? '' : 's'} directly in bgmusic. It has no folder of its own, so it uses these.`
     } else {
       row.state = 'none'
-      row.message = 'Its folder, its theme and the shared list are all empty, so the menu most likely plays nothing here. The computer cannot check what the handheld does.'
+      row.message = `Nothing to play: no files directly in bgmusic, none in bgmusic/${theme}, and the theme names no music. Most likely silent here.`
     }
     rows.push(row)
   }

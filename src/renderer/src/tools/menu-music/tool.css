@@ -68,3 +68,9 @@
 .menu-music-consoles .rows > li {
   display: block;
 }
+
+.menu-music-setting {
+  margin: 0.75rem 0 1rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid var(--line);
+}

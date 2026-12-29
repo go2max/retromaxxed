@@ -51,12 +51,14 @@ export interface SettingsCatalogue {
   dreamcast?: SettingEntry[]
   /** The screen shape per console (RetroArch's per-core override files). Shown in their own section on the Handheld tab. */
   shape?: SettingEntry[]
+  /** Menu sound and music settings in es_settings.cfg (EmulationStation's own names, such as audio.persystem). */
+  sound?: SettingEntry[]
 }
 
 /** The lists of ini settings, after the RetroArch list. Each is its own list so earlier tests keep their counts. */
 const INI_LISTS = ['psp', 'n64', 'dreamcast'] as const
 /** The lists of ordinary RetroArch settings after the main list. */
-const RA_LISTS = ['shape'] as const
+const RA_LISTS = ['shape', 'sound'] as const
 /** The files an ini setting may name. */
 const INI_FILES: readonly string[] = ['ppsspp', 'mupen64plus', 'flycast']
 
@@ -85,7 +87,7 @@ export function catalogueProblems(catalogue: unknown): string[] {
     if (typeof entry?.help !== 'string' || entry.help.trim() === '' || /[\r\n]/.test(entry.help)) problems.push(`${where}: needs a one-line help text.`)
     if (typeof entry?.group !== 'string' || entry.group.trim() === '') problems.push(`${where}: needs a group.`)
     if (!(SETTING_FILES as readonly string[]).includes(entry?.file as string)) problems.push(`${where}: the file must be one of ${SETTING_FILES.join(', ')}.`)
-    const keyOk = typeof entry?.key === 'string' && (entry.style === 'ini' ? INI_KEY : KEY).test(entry.key)
+    const keyOk = typeof entry?.key === 'string' && (entry.style === 'ini' || entry.style === 'es' ? INI_KEY : KEY).test(entry.key)
     if (!keyOk) problems.push(`${where}: the key must be a plain word.`)
     if (entry?.style !== 'ra' && entry?.style !== 'es' && entry?.style !== 'ini') problems.push(`${where}: the style must be ra, es or ini.`)
     if (entry?.style === 'es' && !TAGS.includes(entry.tag as string)) problems.push(`${where}: an es setting needs a tag: bool, string or int.`)
@@ -127,11 +129,14 @@ export const DREAMCAST_SETTINGS: SettingEntry[] = parsed.dreamcast ?? []
 /** The screen shape per console: one setting for each RetroArch core the boot script knows. */
 export const SHAPE_SETTINGS: SettingEntry[] = parsed.shape ?? []
 
+/** The menu's music setting: only the music folder of the console, or one pool. */
+export const SOUND_SETTINGS: SettingEntry[] = parsed.sound ?? []
+
 /** The RetroArch, EmulationStation and PSP settings, in the order the screen shows them. */
 export const ALL_SETTINGS: SettingEntry[] = [...SETTINGS_CATALOGUE, ...PSP_SETTINGS]
 
 /** Every setting the handheld app can change, including the standalone N64 and Dreamcast ones. Used for the table and the screen. */
-export const EVERY_SETTING: SettingEntry[] = [...ALL_SETTINGS, ...N64_SETTINGS, ...DREAMCAST_SETTINGS, ...SHAPE_SETTINGS]
+export const EVERY_SETTING: SettingEntry[] = [...ALL_SETTINGS, ...N64_SETTINGS, ...DREAMCAST_SETTINGS, ...SHAPE_SETTINGS, ...SOUND_SETTINGS]
 
 /** The entry with this id, or undefined. Only ids in the catalogue are ever used. */
 export function settingById(id: string): SettingEntry | undefined {

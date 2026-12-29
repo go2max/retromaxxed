@@ -88,6 +88,11 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
   const [consoleChosen, setConsoleChosen] = useState<Set<string>>(new Set())
   /** Where a new add goes: "shared" or the number of a console row. */
   const [target, setTarget] = useState('shared')
+  /** The card's setting: "true", "false", null (the card doesn't ask), or undefined before it is read. */
+  const [systemValue, setSystemValue] = useState<string | null | undefined>(undefined)
+  const [systemHelper, setSystemHelper] = useState<string>('')
+  /** What the setting was before the last change, so it can be given back. */
+  const [systemBefore, setSystemBefore] = useState<{ value: string | null } | null>(null)
   const [dragging, setDragging] = useState(false)
   const audio = useRef<HTMLAudioElement | null>(null)
 
@@ -107,6 +112,36 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
     setListing(result.value as Listing)
     if (consoleResult.ok) setConsoles(consoleResult.value as Consoles)
     else fail(consoleResult.reason)
+    const systemResult = await run('systemMusic')
+    if (systemResult.ok) {
+      const value = systemResult.value as { helper: string; value: string | null }
+      setSystemValue(value.value)
+      setSystemHelper(value.helper)
+    }
+  }
+
+  /** Sets the handheld setting on the card, or gives back the old value (null removes the card's line). */
+  const setSystem = async (value: string | null) => {
+    setBusy(true)
+    setMessage(null)
+    const previous = systemValue ?? null
+    const result = await run('setSystemMusic', { value })
+    setBusy(false)
+    if (!result.ok) return fail(result.reason)
+    const outcome = result.value as { status: string; reason?: string }
+    if (outcome.status === 'done' || outcome.status === 'changed') {
+      setSystemBefore({ value: previous })
+      setSystemValue(value)
+      setMessage(
+        value === null
+          ? 'The card no longer asks for this. The handheld goes back to the value it had before. It applies this at its next start.'
+          : 'Saved on the card. The handheld applies it at its next start.'
+      )
+    } else if (outcome.reason === 'not-supported') {
+      setMessage('Install the handheld helper first, on the Handheld tab. Nothing was changed.')
+    } else {
+      fail(outcome.reason ?? 'other')
+    }
   }
 
   /** The add's destination, sent as a console number only. The shared list sends nothing extra. */
@@ -314,10 +349,43 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
             <section className="menu-music-consoles">
               <h3>Each console</h3>
               {consoles.message && <p className="muted small">{consoles.message}</p>}
+              <div className="menu-music-setting">
+                <h4>Only play system-specific music folder</h4>
+                <p className="muted small">
+                  With this on, the menu plays the files directly in bgmusic and the folder for the console you are on. With it off, every track in bgmusic and
+                  its subfolders is one random pool. The name is from ArkOS's EmulationStation source (AudioManager.cpp); dArkOS may differ. It is in the
+                  handheld's Sound Settings.
+                </p>
+                <p className="small">
+                  {systemValue === undefined
+                    ? 'Reading the card…'
+                    : systemValue === null
+                      ? 'The card does not ask for this, so the handheld keeps its own value. Missing means off by default.'
+                      : systemValue === 'true'
+                        ? 'The card asks for this to be on.'
+                        : 'The card asks for this to be off.'}
+                </p>
+                {systemHelper === 'not-installed' && <p className="muted small">The handheld helper is not on the card yet, so this has no effect until it is.</p>}
+                <p className="inline-actions">
+                  <button type="button" onClick={() => setSystem('true')} disabled={busy || systemValue === 'true'}>
+                    Turn on
+                  </button>
+                  <button type="button" onClick={() => setSystem('false')} disabled={busy || systemValue === 'false'}>
+                    Turn off
+                  </button>
+                  <button type="button" className="link" onClick={() => setSystem(null)} disabled={busy || systemValue === null}>
+                    Give back the old value
+                  </button>
+                  {systemBefore && (
+                    <button type="button" className="link" onClick={() => setSystem(systemBefore.value)} disabled={busy}>
+                      Undo the last change
+                    </button>
+                  )}
+                </p>
+              </div>
               <p className="muted small">
-                The computer can't see the handheld's system or its settings. These folders are as they are on the card. To hear them, turn on Frontend
-                Music and "Only play system-specific music folder" in the handheld's Sound Settings. The app couldn't confirm that setting's name from a
-                source, so check it on the handheld.
+                The computer can't see the handheld's system or its own setting values. The rows below assume the setting is on. Not checked on a real handheld
+                yet (#305).
               </p>
               {consoles.state === 'ok' && consoles.rows.length === 0 && <p className="muted">No console folders were found on the card.</p>}
               <ul className="rows">
