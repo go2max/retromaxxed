@@ -88,6 +88,8 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `tools/portmaster-install/tool.tsx` | tools | 1 text | 139 | Typed by the person | Nothing is filled in yet |
 | `tools/numeric-prefixes/tool.tsx` | tools | 2 radio, 1 checkbox | 120, 124, 183 | Typed by the person | Nothing is filled in yet |
 | `tools/wifi-file/tool.tsx` | tools | 1 text (network name), 1 text (password, always typed), 1 checkbox | 292, 325, 341 | Network name: this computer's current Wi-Fi name, in "Do it for me" only, once per card, while the person has typed nothing. Password: always typed | Network name: when this computer can't tell it (hidden, not on Wi-Fi, unreadable). Password: always |
+| `tools/disc-playlists/tool.tsx` | tools | 4 radio per game, 1 checkbox, 1 button per action | per game | Filled in: the choice per game starts as join-and-shrink for a joinable set, shrink for a single disc (reason shown in the line above the choice) | Asked: the choice can be changed, and the hide-entries checkbox is typed by the person |
+| `tools/wifi-file/tool.tsx` | tools | 2 text | 143, 161 | Typed by the person | Nothing is filled in yet |
 | `tools/first-start/tool.tsx` | tools | 1 checkbox, 1 text | 39, 146 | Typed by the person | Nothing is filled in yet |
 | `tools/unpack-games/tool.tsx` | tools | 1 text | 195 | Typed by the person | Nothing is filled in yet |
 | `tools/find-missing-pictures/tool.tsx` | tools | 1 radio, 1 checkbox | 177, 323 | The picture for a game, by its file name, from the Libretro list (already in the tool, not new): the exact name is ticked; another region or version is offered, off until ticked. Shown with its reason. Nothing is sent until the Find button is pressed | Several pictures fit (asked, not picked), or the name matches none. Picking the kind of picture (box art, title, in-game) |
@@ -110,6 +112,7 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `tools/unused-media/tool.tsx` | tools | 1 text | 149 | Typed by the person | Nothing is filled in yet (moving unused pictures is always asked) |
 | `tools/start-picture/tool.tsx` | tools | 2 radio, 1 select | 203, 206, 210 | Typed by the person | Nothing is filled in yet. The turn and fit could come from the picture's shape; not built |
 | `tools/disc-playlists/tool.tsx` | tools | 2 checkbox | 138, 161 | Typed by the person | Nothing is filled in yet |
+| `tools/unused-media/tool.tsx` | tools | 1 text | 149 | Typed by the person | Nothing is filled in yet |
 | `tools/favorites/tool.tsx` | tools | 2 checkbox | 152, 169 | Typed by the person | Nothing is filled in yet |
 | `tools/battery/tool.tsx` | tools | 2 text | 53, 63 | Typed by the person | Nothing is filled in yet |
 | `tools/game-guide/AddResult.tsx` | tools | 6 text, 2 select, 3 textarea, 1 date | 79, 83, 94, 105, 109, 113, 117, 121, 125, 129, 133, 156 | Typed by the person | Nothing is filled in yet |

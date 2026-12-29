@@ -51,7 +51,7 @@ import type { AfterEject } from '../core/types'
 import { registerMoveHandlers, type MoveHost } from './move'
 import { registerFormatHandlers } from './format'
 import { registerHandheld } from './handheld'
-import { applyAndRecord, cardName, freeAndRecord, recordEntry, saveCheatsAndRecord, undoAndRecord } from './record'
+import { applyAndRecord, cardName, freeAndRecord, recordEntry, saveCheatsAndRecord, undoAndRecord, undoGroupAndRecord } from './record'
 import { addSampleHandheld } from './sample-handheld'
 import { makeSampleCard } from '../core/sample'
 import { findBootPartition, scanCard, withGamesPartition } from '../core/scan'
@@ -862,6 +862,27 @@ ipcMain.handle('changes:check', async (_event, id: unknown) => {
   if (busy) return null
   const drive = await findDrive(id)
   return drive ? checkChanges(drive) : null
+})
+
+// Puts back a whole group. The title is the one History shows; the group id is checked again by undoGroup.
+ipcMain.handle('changes:undoGroup', async (event, id: unknown, groupId: unknown, title: unknown): Promise<UndoOutcome | null> => {
+  if (typeof groupId !== 'string' || typeof title !== 'string' || title.length > 300) throw new Error('Invalid group')
+  if (busy) return { status: 'failed', reason: 'other' }
+  busy = true
+  const progress = progressSender(event.sender, 'changes:progress')
+  let touched: string | null = null
+  try {
+    const drive = await findDrive(id)
+    if (!drive) return null
+    touched = drive.id
+    return await undoGroupAndRecord(drive, vaultFor(drive), groupId, title, progress.send)
+  } catch {
+    return { status: 'failed', reason: 'other' }
+  } finally {
+    progress.flush()
+    if (touched) forgetArt(touched, false)
+    busy = false
+  }
 })
 
 ipcMain.handle('changes:undo', async (event, id: unknown, changeId: unknown): Promise<UndoOutcome | null> => {
