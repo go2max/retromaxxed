@@ -27,6 +27,8 @@ const VIRTUAL_BUSES = `'MMC','FileBackedVirtual','File Backed Virtual')`
 interface Ps {
   code: number
   out: string
+  /** What PowerShell complained about, so a failed check says why. */
+  err: string
 }
 
 /** Runs a PowerShell script the same way the app does: base64 of UTF-16, no shell. Returns the exit code and output. */
@@ -37,10 +39,10 @@ function ps(script: string): Ps {
       timeout: 5 * 60_000,
       windowsHide: true
     })
-    return { code: 0, out }
+    return { code: 0, out, err: '' }
   } catch (error) {
-    const e = error as { status?: number; stdout?: unknown }
-    return { code: typeof e.status === 'number' ? e.status : -1, out: String(e.stdout ?? '') }
+    const e = error as { status?: number; stdout?: unknown; stderr?: unknown }
+    return { code: typeof e.status === 'number' ? e.status : -1, out: String(e.stdout ?? ''), err: String(e.stderr ?? '').slice(0, 1500) }
   }
 }
 
@@ -159,7 +161,7 @@ describe.runIf(ON)('a virtual card on a real Windows machine', () => {
   it('2-4. with the bus list widened, it clears, partitions and formats a used card; the app lists it; the check says ready', { timeout: 240_000 }, async () => {
     await withCard('used', async (n) => {
       const r = ps(widenedScript(n))
-      expect(r.code).toBe(0)
+      expect(r.code, r.err).toBe(0)
       const markers = ['CLEARED', 'PARTITIONED', 'FORMATTED'].map((m) => r.out.indexOf(m))
       expect(markers.every((i) => i >= 0)).toBe(true)
       expect([...markers].sort((a, b) => a - b)).toEqual(markers)
@@ -192,7 +194,7 @@ describe.runIf(ON)('a virtual card on a real Windows machine', () => {
   it('6. a RAW disk with no partitions works too', { timeout: 240_000 }, async () => {
     await withCard('raw', async (n) => {
       const r = ps(widenedScript(n))
-      expect(r.code).toBe(0)
+      expect(r.code, r.err).toBe(0)
       expect(r.out).toContain('FORMATTED')
       const after = state(n)
       expect(after.style).toBe('MBR')

@@ -162,7 +162,9 @@ describe('exact commands per system', () => {
 
   it('Windows: a drive letter is given only after the format, so Explorer offers no format prompt', () => {
     const script = windowsScript({ id: WIN_CARD, label: 'ROMS2', size: CARD_SIZE })
-    expect(script).toContain('New-Partition -DiskNumber 2 -UseMaximumSize -NoDriveLetter')
+    expect(script).toMatch(/New-Partition -DiskNumber 2 -UseMaximumSize$/m)
+    // Real Windows has no such word: it stopped the format after the card was cleared.
+    expect(script).not.toContain('NoDriveLetter')
     expect(script.indexOf('Format-Volume')).toBeLessThan(script.indexOf('Add-PartitionAccessPath'))
     expect(script).toContain("catch { Write-Output 'NO-LETTER' }")
   })

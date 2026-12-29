@@ -168,11 +168,13 @@ export function windowsScript(spec: FormatSpec): string {
     '}',
     `if ([string](Get-Disk -Number ${disk}).PartitionStyle -ne 'MBR') { Write-Output 'FAILED-STYLE'; exit 4 }`,
     "Write-Output 'PARTITIONED'",
-    `$p = New-Partition -DiskNumber ${disk} -UseMaximumSize -NoDriveLetter`,
+    // Without -AssignDriveLetter Windows gives no letter here, so it doesn't offer to format the empty partition.
+    `$p = New-Partition -DiskNumber ${disk} -UseMaximumSize`,
     `Format-Volume -Partition $p -FileSystem exFAT -NewFileSystemLabel '${spec.label}' -Confirm:$false | Out-Null`,
     "Write-Output 'FORMATTED'",
     // No free drive letter is not a failure of the format: the check afterwards reports the card as not mounted.
-    `try { Add-PartitionAccessPath -DiskNumber ${disk} -PartitionNumber $p.PartitionNumber -AssignDriveLetter; Write-Output 'LETTERED' }`,
+    // Windows may have given one by itself already: a second one would be an error.
+    `try { if ([int](Get-Partition -DiskNumber ${disk} -PartitionNumber $p.PartitionNumber).DriveLetter -eq 0) { Add-PartitionAccessPath -DiskNumber ${disk} -PartitionNumber $p.PartitionNumber -AssignDriveLetter }; Write-Output 'LETTERED' }`,
     "catch { Write-Output 'NO-LETTER' }"
   ].join('\n')
 }
