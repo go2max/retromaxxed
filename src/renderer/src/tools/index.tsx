@@ -69,6 +69,8 @@ export function ToolsTab({
     setOpenId(null)
   }
   const [progress, setProgress] = useState<ToolScreenProps['progress']>(null)
+  /** A run refused because another job holds a card: the sentence and the card in the way. */
+  const [blocked, setBlocked] = useState<{ message: string; cardId: string } | null>(null)
   const [text, setText] = useState('')
   // The "Open" button of the tool that is shown, so focus can go back to it when the tool closes.
   const openers = useRef<Record<string, HTMLButtonElement | null>>({})
@@ -102,10 +104,14 @@ export function ToolsTab({
   if (open) {
     const run = async (action: string, args?: unknown) => {
       setProgress(null)
+      setBlocked(null)
       running.current++
-      const stop = window.studio.onToolProgress((id, value) => id === open.id && setProgress(value))
+      const stop = window.studio.onToolProgress((id, value, forDrive) => id === open.id && forDrive === driveId && setProgress(value))
       try {
-        return await window.studio.runTool(driveId, open.id, action, args)
+        const result = await window.studio.runTool(driveId, open.id, action, args)
+        // Refused because another job holds a card: say which card, and offer to open it.
+        setBlocked(!result.ok && result.reason === 'busy' && result.cardId ? { message: result.message ?? '', cardId: result.cardId } : null)
+        return result
       } catch {
         return { ok: false, reason: 'failed' } as const
       } finally {
@@ -123,11 +129,19 @@ export function ToolsTab({
             </button>
           </p>
           <h2 tabIndex={-1} className="tool-title">{open.title}</h2>
+          {blocked && (
+            <p className="callout">
+              {blocked.message}{' '}
+              <button type="button" className="outline" onClick={() => window.dispatchEvent(new CustomEvent('studio:open-card', { detail: blocked.cardId }))}>
+                Open that card
+              </button>
+            </p>
+          )}
           <p className="muted">{open.summary}</p>
         </div>
         <HelpWithPage page={open.id} />
         <ToolProblemHelp />
-        <open.Screen driveId={driveId} run={run} cancel={() => void window.studio.cancelTool(open.id)} progress={progress} openTool={setOpenId} onUnsaved={setUnsaved} />
+        <open.Screen driveId={driveId} run={run} cancel={() => void window.studio.cancelTool(driveId, open.id)} progress={progress} openTool={setOpenId} onUnsaved={setUnsaved} />
       </section>
     )
   }

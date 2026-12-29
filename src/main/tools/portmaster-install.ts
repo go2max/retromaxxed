@@ -236,11 +236,13 @@ interface FullSession {
   planId: string
   archive: ReadArchive
 }
-let fullSession: FullSession | null = null
+/** The installer read for each card. A second card's installer doesn't replace the first. */
+const fullSessions = new Map<string, FullSession>()
 
-async function dropFullSession(): Promise<void> {
-  if (fullSession) await discardScratch(fullSession.archive.scratch)
-  fullSession = null
+async function dropFullSession(driveId: string): Promise<void> {
+  const held = fullSessions.get(driveId)
+  if (held) await discardScratch(held.archive.scratch)
+  fullSessions.delete(driveId)
 }
 
 /** The window's view of an installer: names, sizes and checks. Never a computer path. */
@@ -291,18 +293,20 @@ async function fullFrom(context: Parameters<ToolAction>[0], abs: string) {
     return { status: 'refused', reason: 'This computer needs about as much free space again to unpack the installer. Nothing was read.' }
   }
   const name = abs.split(/[\\/]/).pop() ?? ''
-  await dropFullSession()
+  await dropFullSession(context.drive.id)
   const read = await readInstaller(abs, name, context.signal)
   if (!('adds' in read)) {
     if (read.scratch) await discardScratch(read.scratch)
     return { status: 'refused', reason: read.reason }
   }
-  fullSession = { planId: randomBytes(8).toString('hex'), archive: read }
-  return { status: 'chosen', planId: fullSession.planId, ...fullFileView(read), releasesPage: RELEASES_PAGE }
+  const made = { planId: randomBytes(8).toString('hex'), archive: read }
+  fullSessions.set(context.drive.id, made)
+  return { status: 'chosen', planId: made.planId, ...fullFileView(read), releasesPage: RELEASES_PAGE }
 }
 
 const fullPreview: ToolAction = async (context, args) => {
   const a = (args ?? {}) as { planId?: unknown }
+  const fullSession = fullSessions.get(context.drive.id)
   if (!fullSession || typeof a.planId !== 'string' || a.planId !== fullSession.planId) {
     return { status: 'refused', reason: 'Choose the installer again.' }
   }
@@ -333,6 +337,7 @@ const fullPreview: ToolAction = async (context, args) => {
 
 const fullApply: ToolAction = async (context, args) => {
   const a = (args ?? {}) as { planId?: unknown; signature?: unknown }
+  const fullSession = fullSessions.get(context.drive.id)
   if (!fullSession || typeof a.planId !== 'string' || a.planId !== fullSession.planId) {
     return { status: 'refused', reason: 'Choose the installer again.' }
   }
@@ -373,7 +378,7 @@ const fullApply: ToolAction = async (context, args) => {
     })
   }
   if (result.status !== 'done') {
-    await dropFullSession()
+    await dropFullSession(context.drive.id)
     return { status: result.status, message: result.reason, setAsideUndone: result.undone }
   }
   // Every new file must be at its size on the card now.
@@ -381,7 +386,7 @@ const fullApply: ToolAction = async (context, args) => {
   for (const add of archive.adds) if (!(await fileAt(root, add.path, add.bytes))) missing.push(add.path)
   const after = await checkPortMaster(context.drive)
   const copy = after.status === 'checked' ? after.report.partitions[0]?.copies.find((c) => c.path === 'tools/PortMaster') : null
-  await dropFullSession()
+  await dropFullSession(context.drive.id)
   return {
     status: missing.length === 0 ? 'done' : 'failed',
     message: missing.length === 0 ? 'PortMaster is installed. Open History to undo it.' : 'Some new files are not where they should be. Open History.',

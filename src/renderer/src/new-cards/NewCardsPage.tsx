@@ -3,7 +3,7 @@ import type { NewCardsView } from '../../../main/new-cards'
 import type { CompareView } from '../../../core/new-cards-compare'
 import type { PlaceStatus } from '../../../core/types'
 import type { NewCardStep, PageView } from '../../../core/new-cards'
-import { LABEL, NUMBERED_STEPS, PRACTICE_CARDS, sizeText } from '../../../core/new-cards'
+import { eraseHint, LABEL, NUMBERED_STEPS, PRACTICE_CARDS, sizeText } from '../../../core/new-cards'
 import { HelpWord } from '../help/HelpWord'
 import { useHelpLevel } from '../help-level/useHelpLevel'
 import './new-cards.css'
@@ -341,7 +341,8 @@ export function NewCardsPage({
       {main?.id === 'erase' && main.enabled && (
         <div className="new-cards-erase">
           <label htmlFor="new-cards-erase">Type ERASE to confirm. Everything on this card will be removed.</label>
-          <input id="new-cards-erase" value={erase} onChange={(e) => setErase(e.target.value)} autoComplete="off" spellCheck={false} />
+          <input id="new-cards-erase" value={erase} onChange={(e) => setErase(e.target.value)} autoComplete="off" autoCapitalize="characters" spellCheck={false} aria-describedby="new-cards-erase-hint" />
+          <p id="new-cards-erase-hint" role="status" className="muted">{eraseHint(erase)}</p>
         </div>
       )}
 

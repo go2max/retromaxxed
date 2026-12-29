@@ -21,10 +21,12 @@ interface LoadedList {
   fileName: string
 }
 
-let loaded: LoadedList | null = null
+/** The list chosen for each card. */
+const loaded = new Map<string, LoadedList>()
 
 /** The last console checked: which card path each file id is, so a rename can be previewed from an id. */
-let lastRun: { folder: string; paths: Record<number, string>; rows: Map<number, FileResult> } | null = null
+/** The last check per card. */
+const lastRuns = new Map<string, { folder: string; paths: Record<number, string>; rows: Map<number, FileResult> }>()
 
 interface SavedPreview {
   id: string
@@ -77,12 +79,12 @@ const chooseList: ToolAction = async (context) => {
   )
   const id = randomUUID()
   // Only the file's own name is kept and shown, never where it sits on the computer.
-  loaded = { id, list, fileName: basename(picked) }
+  loaded.set(context.drive.id, { id, list, fileName: basename(picked) })
   return {
     ok: true,
     cancelled: false,
     listId: id,
-    fileName: loaded.fileName,
+    fileName: loaded.get(context.drive.id)?.fileName,
     format: list.format === 'logiqx' ? 'Logiqx XML' : 'ClrMamePro text',
     source: list.header.name || list.header.description,
     version: list.header.version,
@@ -102,7 +104,8 @@ function parseCheck(args: unknown): { listId: string; folder: string; mode: Chec
 const check: ToolAction = async (context, args) => {
   const parsed = parseCheck(args)
   if (!parsed) return { ok: false, message: 'Choose a console and a list first.' }
-  if (!loaded || loaded.id !== parsed.listId) return { ok: false, message: 'That list is no longer loaded. Choose it again.' }
+  const held = loaded.get(context.drive.id)
+  if (!held || held.id !== parsed.listId) return { ok: false, message: 'That list is no longer loaded. Choose it again.' }
   const gate = await gamesRoot(context)
   if (!gate.ok) return { ok: false, message: gate.message }
   // The folder must be one the card really has, from the card's own names. Anything else is refused.
@@ -112,14 +115,14 @@ const check: ToolAction = async (context, args) => {
   const { paths, ...run } = await checkConsole({
     gamesRoot: gate.root,
     folder: match.folder,
-    list: loaded.list,
+    list: held.list,
     mode: parsed.mode,
     sevenZipPath: defaultSevenZipPath(),
     signal: context.signal,
     progress: context.progress
   })
-  lastRun = { folder: match.folder, paths, rows: new Map(run.files.map((f) => [f.id, f])) }
-  return { ok: true, ...run, fileName: loaded.fileName }
+  lastRuns.set(context.drive.id, { folder: match.folder, paths, rows: new Map(run.files.map((f) => [f.id, f])) })
+  return { ok: true, ...run, fileName: held.fileName }
 }
 
 function parseRename(args: unknown): { listId: string; folder: string; fileId: number } | null {
@@ -137,7 +140,9 @@ function parseRename(args: unknown): { listId: string; folder: string; fileId: n
 const renamePreview: ToolAction = async (context, args) => {
   const parsed = parseRename(args)
   if (!parsed) return { ok: false, message: 'Choose a game from the last check first.' }
-  if (!loaded || loaded.id !== parsed.listId) return { ok: false, message: 'That list is no longer loaded. Choose it again.' }
+  const held = loaded.get(context.drive.id)
+  if (!held || held.id !== parsed.listId) return { ok: false, message: 'That list is no longer loaded. Choose it again.' }
+  const lastRun = lastRuns.get(context.drive.id)
   if (!lastRun || lastRun.folder !== parsed.folder) return { ok: false, message: 'Check this console again first.' }
   const row = lastRun.rows.get(parsed.fileId)
   const rel = lastRun.paths[parsed.fileId]

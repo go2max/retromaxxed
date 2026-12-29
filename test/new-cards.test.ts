@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  eraseHint,
   NEW_CARD_STEPS,
   layoutFromScan,
   initialState,
@@ -145,6 +146,13 @@ describe('new cards: the system card', () => {
     const tried = run(ready, [{ type: 'start' }])
     expect(tried.phase).toBe('needs-erase')
     expect(tried.progress).toBeNull()
+  })
+
+  it('says what is missing while the word is not right, and nothing while it is being typed', () => {
+    for (const quiet of ['', 'E', 'ERAS', 'ERASE', ' ERASE ']) expect(eraseHint(quiet)).toBeNull()
+    expect(eraseHint('erase')).toMatch(/capital letters/)
+    expect(eraseHint('Erase')).toMatch(/capital letters/)
+    expect(eraseHint('yes')).toMatch(/Type the word ERASE/)
   })
 
   it('accepts only the exact word ERASE', () => {

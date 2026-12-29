@@ -13,7 +13,7 @@
 import { createHash } from 'node:crypto'
 import { lstat, readFile } from 'node:fs/promises'
 import type { Drive, Partition } from './types'
-import { hashFileStreamed, takeWrittenNotes, writeVerified, type WrittenNote } from './verified-write'
+import { hashFileStreamed, takeWrittenNotesWhere, writeVerified, type WrittenNote } from './verified-write'
 
 export const MAX_FILES = 5000
 const FORMAT = 1
@@ -110,7 +110,8 @@ async function readLog(path: string): Promise<{ log: WrittenLog | null; damaged:
  */
 export async function flushWrittenLog(drive: Drive, folder: string): Promise<number> {
   const card = cardKeyOf(drive)
-  const notes = takeWrittenNotes()
+  // Only this card's notes are taken. Another card's notes stay in the queue for that card's own flush.
+  const notes = takeWrittenNotesWhere((path) => partitionFor(drive, path) !== null)
   if (card === null || notes.length === 0) return 0
   const mine: Array<{ note: WrittenNote; where: { partition: Partition; name: string } }> = []
   for (const note of notes) {
@@ -118,8 +119,19 @@ export async function flushWrittenLog(drive: Drive, folder: string): Promise<num
     if (where) mine.push({ note, where })
   }
   if (mine.length === 0) return 0
+  const path = logPath(folder, card)
+  // Two cards with the same partition sizes share one log file: its writes run one after another, never at once.
+  const turn = logQueue.get(path) ?? Promise.resolve()
+  const done = turn.then(() => writeLogFile(path, card, mine))
+  logQueue.set(path, done.catch(() => undefined))
+  return done
+}
+
+/** The last write queued for each log file. */
+const logQueue = new Map<string, Promise<unknown>>()
+
+async function writeLogFile(path: string, card: string, mine: Array<{ note: WrittenNote; where: { partition: Partition; name: string } }>): Promise<number> {
   try {
-    const path = logPath(folder, card)
     const { log, damaged } = await readLog(path)
     // A damaged log is not merged into: the new notes start a fresh list (the old file is replaced after the proof).
     const base = log && !damaged ? log.files : []

@@ -3,16 +3,38 @@
     "id": "job-name-my-card",
     "kind": "job",
     "title": "How do I give a card a name?",
-    "also": ["friendly name", "name my card", "rename card", "many cards", "which card is which", "my cards"],
+    "also": [
+      "friendly name",
+      "name my card",
+      "rename card",
+      "many cards",
+      "which card is which",
+      "my cards"
+    ],
     "short": "Remember the card once, then give it a name. The name shows in the card list and wherever you pick a card.",
     "body": [
-      { "type": "p", "text": "1. Put the card in the reader. Look at My cards on the start page." },
-      { "type": "p", "text": "2. Press Remember this card. The box starts with a plain suggestion, such as Games card, 125 GB. Change it if you like." },
-      { "type": "p", "text": "3. Press Remember this card again to save it. To change a name later, press Rename on that card." },
-      { "type": "p", "text": "With many cards, type part of the name, a console such as gba, or a date such as 2026-12 in Find a card. The names and results are kept on this computer only." }
+      {
+        "type": "p",
+        "text": "1. Put the card in the reader. Look at My cards on the start page."
+      },
+      {
+        "type": "p",
+        "text": "2. Press Remember this card. The box starts with a plain suggestion, such as Games card, 125 GB. Change it if you like."
+      },
+      {
+        "type": "p",
+        "text": "3. Press Remember this card again to save it. To change a name later, press Rename on that card."
+      },
+      {
+        "type": "p",
+        "text": "With many cards, type part of the name, a console such as gba, or a date such as 2026-12 in Find a card. The names and results are kept on this computer only."
+      }
     ],
     "where": null,
-    "links": ["job-card-history-jobs", "job-card-new-life"],
+    "links": [
+      "job-card-history-jobs",
+      "job-card-new-life"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -20,15 +42,34 @@
     "id": "job-card-history-jobs",
     "kind": "job",
     "title": "What does a card's history keep?",
-    "also": ["card history", "results", "speed test results", "how fast", "time taken", "fill history"],
+    "also": [
+      "card history",
+      "results",
+      "speed test results",
+      "how fast",
+      "time taken",
+      "fill history"
+    ],
     "short": "Every finished speed test, file check, real-size test, fill from a folder and format is kept with its date, the time it took and its result.",
     "body": [
-      { "type": "p", "text": "The newest result is at the top. The chart shows write speed from oldest to newest, and every number is also written in the list." },
-      { "type": "p", "text": "A test that was stopped is not kept. Nothing is sent anywhere; the history stays on this computer and nothing is written to the card." },
-      { "type": "p", "text": "Each card keeps at most 500 lines. The oldest are folded into one line per month, so a long history stays small." }
+      {
+        "type": "p",
+        "text": "The newest result is at the top. The chart shows write speed from oldest to newest, and every number is also written in the list."
+      },
+      {
+        "type": "p",
+        "text": "A test that was stopped is not kept. Nothing is sent anywhere; the history stays on this computer and nothing is written to the card."
+      },
+      {
+        "type": "p",
+        "text": "Each card keeps at most 500 lines. The oldest are folded into one line per month, so a long history stays small."
+      }
     ],
     "where": "card-health",
-    "links": ["job-name-my-card", "job-card-new-life"],
+    "links": [
+      "job-name-my-card",
+      "job-card-new-life"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -36,15 +77,73 @@
     "id": "job-card-new-life",
     "kind": "job",
     "title": "The app asked if a formatted card is the same card",
-    "also": ["after format", "new life", "same card", "formatted card history", "format changed card"],
+    "also": [
+      "after format",
+      "new life",
+      "same card",
+      "formatted card history",
+      "format changed card"
+    ],
     "short": "Answer Yes if it is the same card you had before. Its earlier results then go on. Answer No if it is a different card.",
     "body": [
-      { "type": "p", "text": "Formatting can change the card's layout, so the app may no longer find its history. It asks once, on the card's page, and only asks when a formatted card has the same size as one with a history." },
-      { "type": "p", "text": "Yes moves the earlier results to this card. No keeps the old history where it was, and the new card starts its own." },
-      { "type": "p", "text": "If you are not sure, press No. Nothing is lost either way." }
+      {
+        "type": "p",
+        "text": "Formatting can change the card's layout, so the app may no longer find its history. It asks once, on the card's page, and only asks when a formatted card has the same size as one with a history."
+      },
+      {
+        "type": "p",
+        "text": "Yes moves the earlier results to this card. No keeps the old history where it was, and the new card starts its own."
+      },
+      {
+        "type": "p",
+        "text": "If you are not sure, press No. Nothing is lost either way."
+      }
     ],
     "where": "card-health",
-    "links": ["job-card-history-jobs", "job-name-my-card"],
+    "links": [
+      "job-card-history-jobs",
+      "job-name-my-card"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "several-cards-at-once",
+    "kind": "word",
+    "title": "Several cards at once",
+    "also": [
+      "two readers",
+      "two cards",
+      "more than one card",
+      "card readers",
+      "at the same time",
+      "side by side"
+    ],
+    "short": "With two or three readers, a job can run on each card at the same time. Each card's line in the list shows what runs there.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Each card has its own job. A fill on one card, a speed test on another, and a check on a third can all run together."
+      },
+      {
+        "type": "p",
+        "text": "The line under a card says what runs there, how far it is and about how long is left. When a job ends, the line says Done or Needs a look, until you open that card."
+      },
+      {
+        "type": "p",
+        "text": "If a job is refused because another job is using a card, the message says which card is in the way. Press Open that card to see it."
+      },
+      {
+        "type": "p",
+        "text": "These still run alone, one at a time, with nothing else on the computer changing cards: writing a whole card, copying a whole card, formatting a card, moving to a new system, and the guided steps to set up your new cards."
+      },
+      {
+        "type": "p",
+        "text": "Quitting names every card still being worked on. Stop and quit stops them all; a file already copied stays on its card."
+      }
+    ],
+    "where": null,
+    "links": [],
     "outside": [],
     "tried": "no"
   }

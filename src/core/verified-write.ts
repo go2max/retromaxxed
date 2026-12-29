@@ -74,6 +74,15 @@ export function takeWrittenNotes(): WrittenNote[] {
   return out
 }
 
+/** Takes only the notes the test accepts; the rest stay for the card that made them. Two cards can be written at once. */
+export function takeWrittenNotesWhere(accept: (path: string) => boolean): WrittenNote[] {
+  const taken: WrittenNote[] = []
+  const kept: WrittenNote[] = []
+  for (const entry of notes) (accept(entry.path) ? taken : kept).push(entry)
+  notes = kept
+  return taken
+}
+
 function note(entry: WrittenNote): void {
   if (notes.length < MAX_NOTES) notes.push(entry)
 }

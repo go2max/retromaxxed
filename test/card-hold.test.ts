@@ -73,7 +73,7 @@ describe('card hold (a tool open on a card keeps its page)', () => {
   })
   it('the app asks this rule after each poll, and remembers each card as listed', () => {
     const app = read('App.tsx')
-    expect(app).toMatch(/const choice = afterPoll\(\{/)
+    expect(app).toMatch(/let choice = afterPoll\(\{/)
     expect(app).toMatch(/lastSeen\.current\.set\(card\.id, card\)/)
   })
 

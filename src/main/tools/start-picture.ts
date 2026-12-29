@@ -25,7 +25,8 @@ import type { MainTool, ToolAction, ToolContext } from '../../core/tool-types'
  */
 
 /** The picture the person chose, decoded and turned upright. Only the latest is kept, for the card it was chosen for. */
-let picked: { driveId: string; pixels: Pixels } | null = null
+/** The last picture per card. A second card's pick doesn't replace the first. */
+const picked = new Map<string, { driveId: string; pixels: Pixels }>()
 
 function pngBase64(pixels: Pixels): string {
   const image = nativeImage.createFromBitmap(Buffer.from(pixels.px), { width: pixels.width, height: pixels.height })
@@ -53,7 +54,7 @@ const status: ToolAction = async (context) => {
 
 /** One picture from the computer, decoded and turned upright (its EXIF turn). Refused in plain words when it can't be read. */
 const choose: ToolAction = async (context: ToolContext) => {
-  picked = null
+  picked.delete(context.drive.id)
   const [path] = await context.askOpen(['jpg', 'jpeg', 'png'])
   if (!path) return { ok: false, reason: 'cancelled' }
   const name = basename(path)
@@ -76,7 +77,7 @@ const choose: ToolAction = async (context: ToolContext) => {
     return { ok: false, reason: 'unreadable', message: `${name} couldn't be read the same way twice.` }
   }
   const upright = orientPixels(image.toBitmap(), raw.width, raw.height, header.orientation)
-  picked = { driveId: context.drive.id, pixels: { px: upright.px, width: upright.width, height: upright.height } }
+  picked.set(context.drive.id, { driveId: context.drive.id, pixels: { px: upright.px, width: upright.width, height: upright.height } })
   return { ok: true, width: upright.width, height: upright.height }
 }
 
@@ -86,7 +87,8 @@ const preview: ToolAction = async (context, args) => {
   const turn = parseTurn((args as { turn?: unknown } | null)?.turn)
   const guess = (args as { guess?: unknown } | null)?.guess === true
   if (!fit || turn === null) throw new Error('Bad choice')
-  if (!picked || picked.driveId !== context.drive.id) throw new Error('Choose a picture first')
+  const held = picked.get(context.drive.id)
+  if (!held || held.driveId !== context.drive.id) throw new Error('Choose a picture first')
   const found = await readStartLogo(context.drive)
   if (found.state === 'no-boot' || found.state === 'unreadable' || found.state === 'refused') {
     return { blocked: found.state === 'no-boot' ? 'This card has no single BOOT partition, so nothing was changed.' : found.reason }
@@ -95,7 +97,7 @@ const preview: ToolAction = async (context, args) => {
     return { needsGuess: true, guess: GUESS_SHAPE, bmpsFolder: found.bmpsFolder, freeBytes: found.freeBytes }
   }
   const shape: LogoShape = found.state === 'found' ? found.shape : GUESS_SHAPE
-  const source = picked.pixels
+  const source = held.pixels
   const place = logoPlacement(source.width, source.height, fit, shape, turn)
   const scaled = nativeImage
     .createFromBitmap(Buffer.from(source.px), { width: source.width, height: source.height })
@@ -139,7 +141,7 @@ const apply: ToolAction = async (context, args) => {
       undo: 'open History and press Undo on this change'
     })
   }
-  picked = null
+  picked.delete(context.drive.id)
   return outcome
 }
 

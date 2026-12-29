@@ -11,7 +11,8 @@ import type { MainTool, ToolContext } from '../../core/tool-types'
 import type { ApplyOutcome, Drive, UndoOutcome } from '../../core/types'
 
 /** The sets from the last scan, by the id the window was given. Ids mean nothing outside this process. */
-let remembered: { driveId: string; sets: Map<string, DiscSet> } | null = null
+/** The last preview per card. Each card keeps its own, so a second card's preview doesn't replace the first. */
+const remembered = new Map<string, { driveId: string; sets: Map<string, DiscSet> }>()
 const MAX_CHOICES = 500
 
 /** What the window is sent: names and states only, never a computer path. */
@@ -45,7 +46,7 @@ export function setFreeSpaceForTests(fn: ((path: string) => Promise<number>) | n
 }
 
 /** The shrink games from the last shrink scan, by the id the window was given. */
-let shrinkRemembered: { driveId: string; games: Map<string, ShrinkGame> } | null = null
+const shrinkRemembered = new Map<string, { driveId: string; games: Map<string, ShrinkGame> }>()
 const MAX_SHRINK_CHOICES = 200
 
 /** What the window is sent for a shrink game: names, sizes and states. Never a computer path. */
@@ -101,7 +102,7 @@ export const tool: MainTool = {
         games.set(id, game)
         return shrinkView(game, id)
       })
-      shrinkRemembered = { driveId: context.drive.id, games }
+      shrinkRemembered.set(context.drive.id, { driveId: context.drive.id, games })
       return { games: views, notes: found.notes }
     },
 
@@ -112,10 +113,11 @@ export const tool: MainTool = {
      */
     async shrink(context: ToolContext, args: unknown) {
       const choices = shrinkChoices(args)
-      if (!shrinkRemembered || shrinkRemembered.driveId !== context.drive.id) throw new Error('No preview')
+      const kept = shrinkRemembered.get(context.drive.id)
+      if (!kept || kept.driveId !== context.drive.id) throw new Error('No preview')
       const results: { id: string; title: string; result: 'done' | 'refused' | 'cancelled'; reason: string }[] = []
       for (const { id, choice } of choices) {
-        const game = shrinkRemembered.games.get(id)
+        const game = kept.games.get(id)
         if (!game) throw new Error('Unknown choice')
         if (context.signal.aborted) {
           results.push({ id, title: game.title, result: 'cancelled', reason: 'Cancelled before it started. The card was not changed.' })
@@ -124,7 +126,7 @@ export const tool: MainTool = {
         const outcome = await shrinkOneGame(context, game, choice)
         results.push({ id, title: game.title, ...outcome })
       }
-      shrinkRemembered = null
+      shrinkRemembered.delete(context.drive.id)
       const free = await freeBytes(context.drive.partitions.find((p) => p.mountPath)?.mountPath ?? '/').catch(() => null)
       return { results, freeBytes: free }
     },
@@ -139,7 +141,7 @@ export const tool: MainTool = {
         sets.set(id, set)
         return view(set, id)
       })
-      remembered = { driveId: context.drive.id, sets }
+      remembered.set(context.drive.id, { driveId: context.drive.id, sets })
       return { sets: views, notes: found.notes }
     },
 
@@ -149,9 +151,10 @@ export const tool: MainTool = {
      */
     async apply(context: ToolContext, args: unknown) {
       const { ids, hide } = chosenIds(args)
-      if (!remembered || remembered.driveId !== context.drive.id) throw new Error('No preview')
+      const kept = remembered.get(context.drive.id)
+      if (!kept || kept.driveId !== context.drive.id) throw new Error('No preview')
       const picked = ids.map((id) => {
-        const set = remembered!.sets.get(id)
+        const set = kept.sets.get(id)
         if (!set) throw new Error('Unknown choice')
         return set
       })
@@ -220,7 +223,7 @@ async function writePlaylists(context: ToolContext, runs: DiscSet[], hide: boole
       result: partly || skipped.length > 0 ? 'partly' : 'done',
       undo: 'In History, undo this change. The disc files are never moved or changed.'
     })
-    remembered = null
+    remembered.delete(context.drive.id)
   }
   return {
     made: made.map((set) => set.playlist),

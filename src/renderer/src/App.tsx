@@ -1,4 +1,10 @@
 import { afterPoll } from './tools/card-hold'
+import { cardJobLine, type JobStatusView } from './card-job-line'
+import { isCardHeld, pagesToKeep } from './tools/card-hold'
+import { isDifferentCard } from '../../core/different-card'
+
+/** Pages kept on screen at once (the one shown included). The oldest without a running job goes first. */
+const KEPT_MAX = 6
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CardLayout, CardReport, Drive } from '../../core/types'
 import { Report } from './Report'
@@ -25,8 +31,20 @@ const POLL_MS = 4000
 
 export function App() {
   const [cards, setCards] = useState<Drive[] | null>(null)
+  const [jobs, setJobs] = useState<JobStatusView | null>(null)
+  /** Said once when a card's job starts, ends or needs a look. Not every percent: screen readers would never stop. */
+  const [announce, setAnnounce] = useState('')
+  const lastStates = useRef(new Map<string, string>())
   const [listFailed, setListFailed] = useState(false)
   const [report, setReport] = useState<CardReport | null>(null)
+  /** Card pages kept mounted (hidden) while a tool is open on them or a job runs there. Oldest first. */
+  const [kept, setKept] = useState<CardReport[]>([])
+  /** A card that was taken out while its page is open: its last result stays, and nothing can be written. */
+  const [takenOut, setTakenOut] = useState<string | null>(null)
+  /** Bumped when another card takes a card's place in the same reader: its old page is never reused. */
+  const epochs = useRef(new Map<string, number>())
+  const pagesRef = useRef<HTMLDivElement>(null)
+  const jobsRef = useRef<JobStatusView | null>(null)
   const [scanning, setScanning] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   // Set after a card has been ejected, until another card appears.
@@ -72,6 +90,7 @@ export function App() {
       stopped = true
     }
   }, [cardIds, kindVersion])
+  const jobLine = (id: string) => cardJobLine(jobs, id, Date.now())
   const kindedCards: KindedCard[] = (kinds ?? []).map((k) => ({ id: k.id, name: labels.get(k.id) ?? k.name, kind: k.kind }))
   const pairings = pairCards(kindedCards)
   // The ejected card doesn't open again by itself until it has been taken out (gone from the list) once.
@@ -169,6 +188,90 @@ export function App() {
     setReport((current) => (current?.driveId === id ? null : current))
   }, [])
 
+  // A tool's refusal offers to open the card in the way. The page opens it the same way the sidebar does.
+  useEffect(() => {
+    const onOpen = (event: Event) => {
+      const id = (event as CustomEvent<unknown>).detail
+      if (typeof id !== 'string') return
+      setMoving(null)
+      void window.studio.markCardSeen(id)
+      void open(() => window.studio.scanCard(id))
+    }
+    window.addEventListener('studio:open-card', onOpen)
+    return () => window.removeEventListener('studio:open-card', onOpen)
+  }, [open])
+
+  // The pages to render: the kept ones, and the one shown last (its object is the newest report).
+  jobsRef.current = jobs
+  const pages: CardReport[] = report ? [...kept.filter((p) => p.driveId !== report.driveId), report] : kept
+  const overlayOpen = moving !== null || formatting !== null || safeFilesOpen || guidedOpen || ejectedId !== null
+  const pageKey = (id: string) => `${id}#${epochs.current.get(id) ?? 0}`
+
+  // Keeps a page while a tool is open on its card or a job runs there; drops the rest, as before. At most KEPT_MAX pages:
+  // the oldest one without a running job goes first.
+  useEffect(() => {
+    const busy = (id: string) => isCardHeld(id) || (jobs?.running ?? []).some((j) => j.driveId === id && j.changed)
+    const running = (id: string) => (jobs?.running ?? []).some((j) => j.driveId === id && j.changed)
+    const shown = report?.driveId ?? null
+    setKept((prev) => {
+      const byId = new Map(prev.map((p) => [p.driveId, p]))
+      if (report) byId.set(report.driveId, report)
+      const ids = pagesToKeep({ prev: [...byId.keys()], shown, busy, running, max: KEPT_MAX })
+      return ids.map((id) => byId.get(id)!).filter(Boolean)
+    })
+  }, [report, jobs])
+
+  // The person's focus goes to the heading of the page they just opened, not to the page they left.
+  useEffect(() => {
+    if (!report) return
+    const heading = pagesRef.current?.querySelector<HTMLElement>(`[data-page="${CSS.escape(report.driveId)}"] h1, [data-page="${CSS.escape(report.driveId)}"] h2`)
+    if (heading) {
+      heading.tabIndex = -1
+      heading.focus()
+    }
+    // Only when the shown card changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [report?.driveId])
+
+  // What each card is doing, once a second. The card list is polled on its own.
+  useEffect(() => {
+    let stopped = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const tick = async () => {
+      try {
+        const view = await window.studio.jobStatus()
+        if (!stopped) setJobs(view)
+      } catch {
+        // The next tick tries again.
+      }
+      if (!stopped) timer = setTimeout(tick, 1000)
+    }
+    void tick()
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
+  }, [])
+
+  // Announces a card's change once: started, done, needs a look. Never the percent.
+  useEffect(() => {
+    const next = new Map<string, string>()
+    const said: string[] = []
+    for (const card of cards ?? []) {
+      const line = cardJobLine(jobs, card.id, Date.now())
+      const state = line ? line.state : 'idle'
+      next.set(card.id, state)
+      const before = lastStates.current.get(card.id)
+      if (before === undefined || before === state) continue
+      const name = labels.get(card.id) ?? card.name
+      if (state === 'running') said.push(`${name}: started.`)
+      else if (state === 'done') said.push(`${name}: done.`)
+      else if (state === 'needs-look') said.push(`${name}: needs a look.`)
+    }
+    lastStates.current = next
+    if (said.length > 0) setAnnounce(said.join(' '))
+  }, [jobs, cards, labels])
+
   useEffect(() => {
     let stopped = false
     let timer: ReturnType<typeof setTimeout>
@@ -186,13 +289,27 @@ export function App() {
         // A tool open on a card keeps its page: a card that drops out of one poll is not closed, and a card that comes
         // back is not opened again over the tool's result (see tools/card-hold.ts).
         const shown = reportRef.current
-        const choice = afterPoll({
+        // Another card in the same reader takes this card's place: its old page (and result) is never reused.
+        for (const card of found) {
+          const before = lastSeen.current.get(card.id)
+          if (before && isDifferentCard(before, card)) {
+            epochs.current.set(card.id, (epochs.current.get(card.id) ?? 0) + 1)
+            setKept((prev) => prev.filter((p) => p.driveId !== card.id))
+          }
+        }
+        // The shown card is not in the list: it was taken out. Its page stays (no writes) until the person leaves it.
+        const shownIsGone = shown !== null && !shown.isSample && !found.some((c) => c.id === shown.driveId)
+        setTakenOut((current) => (shownIsGone ? shown!.driveId : current === shown?.driveId && !shownIsGone ? null : current))
+        const busyHere = shown !== null && !shown.isSample && (isCardHeld(shown.driveId) || (jobsRef.current?.running ?? []).some((j) => j.driveId === shown.driveId && j.changed))
+        let choice = afterPoll({
           openId: shown && !shown.isSample ? shown.driveId : null,
           found,
           lastSeen: lastSeen.current,
           newId: added?.id ?? null,
-          mayOpen: answered.current && !movingRef.current && !guidedRef.current
+          // A new card never opens over a page with a job or a tool running on it.
+          mayOpen: answered.current && !movingRef.current && !guidedRef.current && !busyHere
         })
+        if (shownIsGone && choice === 'close') choice = 'keep'
         for (const card of found) lastSeen.current.set(card.id, card)
         if (choice === 'close') setReport((current) => (current && !current.isSample && current.driveId === shown?.driveId ? null : current))
         else if (choice !== 'keep') {
@@ -253,6 +370,7 @@ export function App() {
 
         <nav className="cards" aria-label="Cards">
           <h2>Cards</h2>
+          <p className="sr-only" aria-live="polite">{announce}</p>
           <ul>
             {cards?.map((card) => (
               <li key={card.id}>
@@ -261,11 +379,13 @@ export function App() {
                   aria-current={report?.driveId === card.id}
                   onClick={() => {
                     setMoving(null)
+                    void window.studio.markCardSeen(card.id)
                     void open(() => window.studio.scanCard(card.id))
                   }}
                 >
                   {labels.get(card.id) ?? card.name}
                 </button>
+                {jobLine(card.id) && <span className="muted block card-job">{jobLine(card.id)?.text}</span>}
                 {kindedCards.some((k) => k.id === card.id) && (
                   <span className="muted block card-kind">
                     {[KIND_WORDS[kindedCards.find((k) => k.id === card.id)!.kind], pairingLine(pairings.get(card.id))]
@@ -323,29 +443,7 @@ export function App() {
           <FormatCardScreen key={formatting} systemDriveId={formatting} cardsKey={(cards ?? []).map((c) => c.id).join('\n')} onExit={() => setFormatting(null)} onFill={(id) => void fillCard(id)} />
         ) : scanning && !report ? (
           <p>Reading the card…</p>
-        ) : report ? (
-          <Report
-            key={report.driveId}
-            report={report}
-            onEjected={onEjected}
-            onMove={() => setMoving(report)}
-            onFormat={() => setFormatting(report.system.family === 'arkos-family' ? report.driveId : NO_SYSTEM_CARD)}
-            onNewCards={() => makeNewCards(report.driveId)}
-            startTool={toolFor?.driveId === report.driveId ? toolFor.tool : null}
-            onStartToolUsed={() => setToolFor(null)}
-            kind={{
-              pairing: pairings.get(report.driveId),
-              onOpenCard: (id) => {
-                setMoving(null)
-                void open(() => window.studio.scanCard(id))
-              },
-              onChanged: () => {
-                setKindVersion((v) => v + 1)
-                void open(() => window.studio.scanCard(report.driveId))
-              }
-            }}
-          />
-        ) : ejectedId ? (
+        ) : report ? null : ejectedId ? (
           <section className="ejected">
             <h1>It's safe to take the card out.</h1>
           </section>
@@ -359,6 +457,46 @@ export function App() {
             onGuided={onGuided}
           />
         )}
+        {/* The card pages. Always mounted: a page that is not shown is hidden, never unmounted, so a running tool keeps
+            its state, and a tool that is open is not cancelled by a change of card. */}
+        <div ref={pagesRef} hidden={!report || overlayOpen}>
+          {pages.map((r) => {
+            const shown = report?.driveId === r.driveId
+            const gone = takenOut === r.driveId
+            return (
+              <div key={pageKey(r.driveId)} data-page={r.driveId} hidden={!shown}>
+                {gone && (
+                  <p className="callout" role="status">
+                    This card was taken out. Its last result stays here until you leave this page. Nothing can be written to it.
+                  </p>
+                )}
+                <fieldset className="page-fieldset" disabled={gone}>
+                  <Report
+                    report={r}
+                    name={r.isSample ? undefined : labels.get(r.driveId)}
+                    onEjected={onEjected}
+                    onMove={() => setMoving(r)}
+                    onFormat={() => setFormatting(r.system.family === 'arkos-family' ? r.driveId : NO_SYSTEM_CARD)}
+                    onNewCards={() => makeNewCards(r.driveId)}
+                    startTool={toolFor?.driveId === r.driveId ? toolFor.tool : null}
+                    onStartToolUsed={() => setToolFor(null)}
+                    kind={{
+                      pairing: pairings.get(r.driveId),
+                      onOpenCard: (id) => {
+                        setMoving(null)
+                        void open(() => window.studio.scanCard(id))
+                      },
+                      onChanged: () => {
+                        setKindVersion((v) => v + 1)
+                        void open(() => window.studio.scanCard(r.driveId))
+                      }
+                    }}
+                  />
+                </fieldset>
+              </div>
+            )
+          })}
+        </div>
         {/* Always mounted, so a card plugged in while a report is open is still read in the background (#139). */}
         <div hidden={moving !== null || formatting !== null || safeFilesOpen || scanning || report !== null || ejectedId !== null || guidedOpen}>
           <MyCards drives={cards} onPlugged={setRemembered} suggest={(id) => suggestName(kinds?.find((k) => k.id === id)?.kind ?? null, cards?.find((c) => c.id === id)?.size ?? null)} />

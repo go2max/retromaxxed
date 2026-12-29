@@ -211,7 +211,7 @@ function Screen({ driveId, run, cancel, progress }: ToolScreenProps) {
   return (
     <div className="fill-screen">
       <p className="fill-lead">
-        Copies the consoles from a folder on this computer onto this card. The folder is only read. Saves are copied first, so the card can be played early.
+        Copies the consoles from a folder on this computer onto this card. The folder is only read. Saves are copied first, so they are safe even if you stop.
       </p>
 
       {message && <p className="fill-message" role="alert">{message}</p>}
@@ -296,12 +296,12 @@ function Screen({ driveId, run, cancel, progress }: ToolScreenProps) {
 
       {stage === 'running' && (
         <section className="fill-block" aria-live="polite">
-          <p>{savesDone ? 'Saves are done. The card can be played now while the rest is copied.' : 'Copying the saves first.'}</p>
+          <p>{savesDone ? 'Your saves are on the card. Leave it in until the rest is copied.' : 'Copying the saves first.'}</p>
           {progress && (
             <p>
               {bytesText(progress.done)} of {bytesText(progress.total)}
               {progress.files && progress.files.total > 0 ? `, ${progress.files.done.toLocaleString('en-US')} of ${progress.files.total.toLocaleString('en-US')} files` : ''}
-              {remaining !== null ? `. ${timeLeft(remaining)}` : ''}
+              {remaining !== null ? `, ${timeLeft(remaining)}` : ''}
             </p>
           )}
           <button type="button" className="outline" onClick={() => void stop()}>
