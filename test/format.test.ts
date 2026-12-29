@@ -18,6 +18,7 @@ import {
   macStep,
   normalizeLabel,
   topLevelFolders,
+  WINDOWS_BUS_LINE,
   windowsScript,
   windowsStep
 } from '../src/core/flash/format-plan'
@@ -151,6 +152,28 @@ describe('exact commands per system', () => {
     expect(script).toContain('IsSystem -or $d.IsBoot')
     expect(script).toContain("Initialize-Disk -Number 2 -PartitionStyle MBR")
     expect(script).toContain("Format-Volume -Partition $p -FileSystem exFAT -NewFileSystemLabel 'ROMS2'")
+  })
+
+  it('Windows: the bus line is there once, so the virtual-disk test can widen it', () => {
+    const script = windowsScript({ id: WIN_CARD, label: 'ROMS2', size: CARD_SIZE })
+    expect(script.split(WINDOWS_BUS_LINE).length - 1).toBe(1)
+    expect(WINDOWS_BUS_LINE).toContain("@('USB','SD','MMC')")
+  })
+
+  it('Windows: a drive letter is given only after the format, so Explorer offers no format prompt', () => {
+    const script = windowsScript({ id: WIN_CARD, label: 'ROMS2', size: CARD_SIZE })
+    expect(script).toMatch(/New-Partition -DiskNumber 2 -UseMaximumSize$/m)
+    // Real Windows has no such word: it stopped the format after the card was cleared.
+    expect(script).not.toContain('NoDriveLetter')
+    expect(script.indexOf('Format-Volume')).toBeLessThan(script.indexOf('Add-PartitionAccessPath'))
+    expect(script).toContain("catch { Write-Output 'NO-LETTER' }")
+  })
+
+  it('Windows: the partition style is set only on a RAW disk, and checked after', () => {
+    const script = windowsScript({ id: WIN_CARD, label: 'ROMS2', size: CARD_SIZE })
+    expect(script).toContain("PartitionStyle -eq 'RAW') {\n  Initialize-Disk -Number 2 -PartitionStyle MBR")
+    expect(script).toContain("PartitionStyle -ne 'MBR') { Write-Output 'FAILED-STYLE'; exit 4 }")
+    expect(script).toContain("Write-Output 'REFUSED-STATE'")
   })
 
   it('Windows: the script travels as base64 of UTF-16, never as text on the command line', () => {

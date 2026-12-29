@@ -17,4 +17,4 @@ Your handheld's system part is one your computer cannot read. Formatting it eras
 
 ## If you already clicked Format
 
-Stop. Do not write anything else to the card. Look at your copy in the Documents folder, under **RK3326 Studio**, then **Backups**. Without a copy, the app has nothing to put back.
+Stop. Do not write anything else to the card. Look at your copy in the Documents folder, under **RK3326 Studio**, then **Backups** (or the folder shown under **Where backups are kept** in the **Backup** tab). Without a copy, the app has nothing to put back.
