@@ -103,6 +103,8 @@ const SENTENCES: Record<FindingKind, string> = {
   'unowned-used': 'Some space is marked as used but no file or folder uses it. This is harmless for now.',
   dirty: 'The card was not closed properly the last time it was used.'
 }
+/** The sentence for a card that was not closed properly (#356 reads it from the stored lines). */
+export const DIRTY_SENTENCE = SENTENCES.dirty
 
 export interface Finding {
   kind: FindingKind
