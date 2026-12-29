@@ -23,6 +23,7 @@ import type { Pairing } from '../../core/card-kind'
 import { Tabs, type TabId } from './Tabs'
 import { ToolsTab } from './tools'
 import { SavesTab } from './Saves'
+import { KeepSavesAsk } from './KeepSavesAsk'
 import { useSaves } from './useSaves'
 import { useBackup } from './useBackup'
 import { useCardActions } from './useCardActions'
@@ -228,11 +229,16 @@ function Overview({
   kind,
   handheld,
   busy,
-  onGoHandheld
+  onGoHandheld,
+  hasSaves,
+  onOpenSaves
 }: {
   report: CardReport
   onMove?: () => void
   onShowHistory: (changeId: string | null) => void
+  /** Whether the card has saves. The keep-a-copy question is asked only then. */
+  hasSaves: boolean
+  onOpenSaves: () => void
   kind?: KindProps
   handheld: HandheldState
   busy: boolean
@@ -269,6 +275,7 @@ function Overview({
         busy={busy}
         onGoHandheld={onGoHandheld}
       />
+      <KeepSavesAsk driveId={report.driveId} isSample={report.isSample} hasSaves={hasSaves} busy={busy} onOpenSaves={onOpenSaves} />
       <Storage partitions={report.partitions} />
       {onMove && report.system.family === 'arkos-family' && <MoveEntry onMove={onMove} />}
     </>
@@ -576,12 +583,7 @@ export function Report({
   const cardActions = useCardActions(report.driveId, onEjected)
   // Saves: the view, copies and putting back are kept here, so switching tabs doesn't read the card again.
   const saves = useSaves(report.driveId, changes.refreshHistory)
-  const keepOnNow = saves.keepOn === true
-  // Copies of saves are kept when a card's report opens, if the switch is on. This only reads the card.
-  useEffect(() => {
-    if (keepOnNow) void saves.keepNow()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [report.driveId, keepOnNow])
+  // Copies of saves are kept per card: only after the one question on the Overview says yes (see KeepSavesAsk).
   // Logs: the choices, search and opened logs are kept here too, so switching tabs doesn't read the card again.
   const logs = useLogs(report.driveId)
   // Cheats: the open game and its unsaved codes are kept here, so switching tabs keeps them.
@@ -697,6 +699,8 @@ export function Report({
               handheld={handheld}
               busy={changes.applying || changes.undoing !== null}
               onGoHandheld={() => setTab('handheld')}
+              hasSaves={saves.view.status === 'ready' && saves.view.view.saves.length > 0}
+              onOpenSaves={() => setTab('saves')}
             />
           ),
           games: (

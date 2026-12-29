@@ -1,3 +1,4 @@
+import { KeepChoiceLine } from './KeepSavesAsk'
 import { useMemo, useState } from 'react'
 import type { SaveKind } from '../../core/save-list'
 import type { PartOutcome, RestoreItem, RestoreOutcome, RestoreRefusal } from '../../core/save-restore'
@@ -52,6 +53,7 @@ export function SavesTab({ driveId, saves, onOpenHistory }: { driveId: string; s
     <div className="saves">
       {saves.preview && <PreviewBox state={saves.preview} saves={saves} />}
       {saves.result && <ResultNote result={saves.result.outcome} onOpenHistory={onOpenHistory} />}
+      <KeepChoiceLine driveId={driveId} isSample={false} />
 
       {(data.gone.length > 0 || data.empty.length > 0) && <Attention gone={data.gone} empty={data.empty} saves={saves} />}
 

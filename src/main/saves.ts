@@ -6,7 +6,8 @@ import type { BackupProgress, Drive } from '../core/types'
 import { recordEntry } from './record'
 import { cardName } from './card-name'
 import { buildSavesView, type SavesView } from '../core/saves-view'
-import { keepSaves, setDismissed, vaultIndexOf, type KeepOutcome, type VersionRef } from '../core/save-vault'
+import { fingerprintOf, keepSaves, setDismissed, vaultIndexOf, type KeepOutcome, type VersionRef } from '../core/save-vault'
+import { readChoices, recordKeepRun, setKeepChoice, type CardKeepChoice } from '../core/save-keep-choice'
 import { applyRestore, planRestore, type RestoreOutcome, type RestorePreview, type RestoreTarget } from '../core/save-restore'
 import { applyBackupRestore, planBackupRestore, type BackupRestoreOutcome, type BackupRestorePreview, type PartitionAssignment } from '../core/backup-restore'
 import { listBackups } from '../core/backup'
@@ -53,6 +54,19 @@ interface SavesSettings {
 }
 
 const DEFAULT_SETTINGS: SavesSettings = { keepOnPlug: true }
+
+/** The per-card "keep a copy each time" choices, in the app's data folder on this computer. */
+function keepChoiceFile(): string {
+  return join(app.getPath('userData'), 'save-keep-choices.json')
+}
+
+/** What the Saves tab and the Overview need to know about a card's choice. */
+export interface KeepChoiceView {
+  remembered: boolean
+  choice: CardKeepChoice | null
+  lastAt?: string | null
+  lastAdded?: number | null
+}
 
 function settingsPath(): string {
   return join(app.getPath('userData'), 'saves-settings.json')
@@ -146,7 +160,31 @@ export function registerSaveHandlers(deps: SavesDeps): void {
     const drive = await deps.findDrive(id)
     const vault = drive && deps.vaultFor(drive)
     if (!drive || !vault) return null
-    return keepSaves(drive, vault, { shouldStop: () => deps.isBusy() || isFlashRunning() })
+    const outcome = await keepSaves(drive, vault, { shouldStop: () => deps.isBusy() || isFlashRunning() })
+    // Only a run that finished is recorded, and only for a card that has a choice. Never written to the card.
+    const fingerprint = fingerprintOf(drive)
+    if (outcome.status === 'kept' && !outcome.incomplete && fingerprint) {
+      await recordKeepRun(keepChoiceFile(), fingerprint, new Date().toISOString(), outcome.added).catch(() => undefined)
+    }
+    return outcome
+  })
+
+  // "Keep a copy each time you put it in": one choice per card, kept in the app's data folder on this computer. Never on the card.
+  ipcMain.handle('saves:keep-choice-get', async (_event, id: unknown): Promise<KeepChoiceView | null> => {
+    const drive = await deps.findDrive(id)
+    if (!drive) return null
+    const fingerprint = fingerprintOf(drive)
+    if (fingerprint === null) return { remembered: false, choice: null }
+    const record = (await readChoices(keepChoiceFile())).get(fingerprint)
+    return { remembered: true, choice: record?.choice ?? null, lastAt: record?.lastAt ?? null, lastAdded: record?.lastAdded ?? null }
+  })
+  ipcMain.handle('saves:keep-choice-set', async (_event, id: unknown, choice: unknown): Promise<boolean | null> => {
+    if (choice !== 'yes' && choice !== 'off') throw new Error('Invalid choice')
+    const drive = await deps.findDrive(id)
+    const fingerprint = drive ? fingerprintOf(drive) : null
+    if (!drive || fingerprint === null) return null
+    await setKeepChoice(keepChoiceFile(), fingerprint, choice)
+    return true
   })
 
   ipcMain.handle('saves:setting-get', async (): Promise<boolean> => (await readSavesSettings()).keepOnPlug)
