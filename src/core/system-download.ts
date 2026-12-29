@@ -17,6 +17,7 @@
  */
 import { request as httpsRequest } from 'node:https'
 import { mkdir, open, readFile, rename, rm, stat, statfs, writeFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
 import type { ImageCheck } from './move-types'
 import { checkImage, compareTyped, hashFile, type CheckProgress, type HashOutcome, type ComputedFile, type PublishedKind } from './os-image'
 import { SPACE_MARGIN } from './space-words'
@@ -251,12 +252,19 @@ function validatorOf(reply: Reply): string | null {
 
 /** Bytes free in a folder, or null when the disk can't say. */
 export async function freeBytesIn(folder: string): Promise<number | null> {
-  try {
-    const s = await statfs(folder)
-    return Number(s.bavail) * Number(s.bsize)
-  } catch {
-    return null
+  // A folder not made yet is measured by the nearest folder that exists: that is the disk it will be on.
+  let here = folder
+  for (let i = 0; i < 64; i++) {
+    try {
+      const s = await statfs(here)
+      return Number(s.bavail) * Number(s.bsize)
+    } catch {
+      const up = dirname(here)
+      if (up === here) return null
+      here = up
+    }
   }
+  return null
 }
 
 async function sizeOf(path: string): Promise<number | null> {

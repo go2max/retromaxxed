@@ -150,8 +150,10 @@ export function DownloadPanel(props: {
     setStopped(null)
     setFinished(null)
     const r = (await api.start(driveId, systemId, { totalBytes: plan.sizeBytes, folderName: systemId })) as { ok: true } | { ok: false; text: string }
-    if (r.ok) setRunning(true)
-    else setMessage(r.text)
+    if (r.ok) {
+      setRunning(true)
+      setPlan(null)
+    } else setMessage(r.text)
   }
 
   const folderLabel = plan?.folderName ?? systemId
