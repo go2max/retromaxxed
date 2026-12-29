@@ -127,7 +127,7 @@ export function StepSystem(props: StepProps) {
       )}
       {filledOption ? (
         <>
-          <p className="muted">Chosen for you from this card. To pick another, use Other systems below.</p>
+          <p className="muted">Chosen for you {view.practice ? 'from the sample card' : 'from this card'}. To pick another, use Other systems below.</p>
           {renderOption(filledOption, true, 'filled')}
           <MoreChoices title="Other systems">
             <ul className="move-options">{others.map((option) => renderOption(option, false, 'list'))}</ul>
