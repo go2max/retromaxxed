@@ -395,7 +395,7 @@ async function cutOffSet(root: string, entries: ScanEntry[], walk: Walked, sourc
  * Lists a card copy the way the folder walk lists a folder: the same leftover rules, the same console-folder rule,
  * the same notes. A file that can't be read whole is noted with its reason; a save gets its own line.
  */
-async function walkCardCopy(source: FillSource): Promise<Walked> {
+async function walkCardCopy(source: FillSource, look = false): Promise<Walked> {
   const walk: Walked = { entries: [], leftOut: [], leftOutCount: 0, damaged: [] }
   const notedOnce = new Set<string>()
   for (const item of await source.list()) {
@@ -433,6 +433,21 @@ async function walkCardCopy(source: FillSource): Promise<Walked> {
       once(top, 'A computer leftover (not a game).')
       continue
     }
+    if (look) {
+      // The look: tools, BIOS, themes and the settings files of the handheld folder. Each file that is not part of it is named.
+      if (low === STUDIO_HANDHELD) {
+        if (parts.length === 2 && LOOK_STUDIO_FILES.has(lower(name))) {
+          walk.entries.push({ rel: name, abs: '', size: item.size, mtimeMs: item.mtimeMs ?? 0, section: low, kind: 'list' })
+        } else {
+          note(walk, item.rel, "Left out. The handheld folder's history and records belong to the old card, and the handheld app is added only when you say so.")
+        }
+        continue
+      }
+      if (!LOOK_TOP.has(low)) {
+        once(top, 'Games are not part of the look. They go on the games card, so this was left out.')
+        continue
+      }
+    }
     if (low === STUDIO) {
       once(top, "This card's own history. It belongs to that card, so it was left out.")
       continue
@@ -460,7 +475,24 @@ async function walkCardCopy(source: FillSource): Promise<Walked> {
 }
 
 /** Plans a fill from a card copy file. Changes nothing. The copy is read only; it stays open until closeSource runs. */
-export async function planFillFromCopy(copyFile: string, targetRoot: string): Promise<FillPlan> {
+/**
+ * The look of the menu, copied from an old card's copy onto a new system card (src/core/look-copy.ts). Only the
+ * tools, BIOS files, themes and a few settings of the handheld folder are planned; games are not.
+ */
+export const LOOK_TOP = new Set(['tools', 'bios', 'themes', 'rk3326-studio'])
+/**
+ * The handheld folder's files that carry the person's settings. Everything else in it (state, game lists, records,
+ * history, install problems, the handheld app itself) belongs to the old card or is added only when the person says so.
+ */
+export const LOOK_STUDIO_FILES = new Set(['settings.conf', 'themes.conf', 'screen-effects.txt', 'help-level.txt'])
+const STUDIO_HANDHELD = 'rk3326-studio'
+
+export interface PlanFromCopyOptions {
+  /** Plan the look only (LOOK_TOP and LOOK_STUDIO_FILES). The normal fill of games does not use it. */
+  look?: boolean
+}
+
+export async function planFillFromCopy(copyFile: string, targetRoot: string, options: PlanFromCopyOptions = {}): Promise<FillPlan> {
   const refuse = (refusal: string): FillPlan => ({
     refusal,
     sourceRoot: null,
@@ -482,10 +514,11 @@ export async function planFillFromCopy(copyFile: string, targetRoot: string): Pr
     if (!(await realpath(targetRoot).catch(() => null))) return refuse("The card's games folder couldn't be opened.")
     const record = await checkCopyRecord(copyFile)
     if (!record.ok) return refuse(record.reason)
-    const opened = await openGamesPartition(copyFile, (names) => names.some(isSectionName))
+    const look = options.look === true
+    const opened = await openGamesPartition(copyFile, (names) => names.some(isSectionName) || (look && names.some((n) => LOOK_TOP.has(lower(n)))))
     if ('refusal' in opened) return refuse(opened.refusal)
-    const walk = await walkCardCopy(opened)
-    const plan = await planFromWalk({ targetRoot, sourceRoot: dirname(copyFile), walk, cutRoot: null, source: opened })
+    const walk = await walkCardCopy(opened, look)
+    const plan = await planFromWalk({ targetRoot, sourceRoot: dirname(copyFile), walk, cutRoot: null, source: opened, look })
     return {
       ...plan,
       closeSource: () => opened.close(),
@@ -507,6 +540,8 @@ interface PlanInput {
   cutRoot: string | null
   /** A card copy. Its files are read through it (random reads for the check, streams for the copy). */
   source: FillSource | null
+  /** The look only: tools are wanted here, and the handheld folder contributes its settings files. */
+  look?: boolean
 }
 
 /** Plans a fill from a walked source. Changes nothing. Shared by the folder and the card copy. */
@@ -572,7 +607,7 @@ async function planFromWalk(input: PlanInput): Promise<FillPlan> {
         alreadyOnCard: 0,
         differentOnCard: 0,
         doneEarlier: 0,
-        leftOutReason: key === TOOLS ? 'The tools folder was made for the old system. The new system sets up its own.' : null,
+        leftOutReason: key === TOOLS && !input.look ? 'The tools folder was made for the old system. The new system sets up its own.' : null,
         isConsole: info !== undefined
       }
       for (const e of list) {
@@ -629,8 +664,9 @@ async function planFromWalk(input: PlanInput): Promise<FillPlan> {
       }
       sections.push(section)
     }
-    // Tools are not copied. Saves (phase 0) come first; the sort is stable, so each section keeps its order.
-    const paired = jobs.map((job, i) => ({ job, section: jobSection[i]! })).filter((x) => x.section !== TOOLS)
+    // Tools are not copied in a normal fill. Saves (phase 0) come first; the sort is stable, so each section keeps its order.
+    // The look (input.look) is the one place that copies tools: the system step asks for them explicitly (look-copy.ts).
+    const paired = jobs.map((job, i) => ({ job, section: jobSection[i]! })).filter((x) => x.section !== TOOLS || input.look === true)
     paired.sort((a, b) => a.job.phase - b.job.phase)
     const jobs2 = paired.map((x) => x.job)
     const jobSection2 = paired.map((x) => x.section)

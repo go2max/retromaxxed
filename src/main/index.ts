@@ -78,7 +78,7 @@ import { registerTools } from './tools'
 import { gateCardWrite } from './write-gate'
 import { setSystemCheckAllowed } from './system-check-run'
 import { BLOCK_SENTENCE, fileListStatusOf, type FileListStatus, type RepairReply } from '../core/write-gate'
-import { repairCardCheck } from './write-gate'
+import { forgetCardCheck, repairCardCheck } from './write-gate'
 import { registerSaveHandlers } from './saves'
 import type {
   ApplyOutcome,
@@ -1297,7 +1297,11 @@ const newCardsReal: NewCardsHost = {
   work: makeRealWork({
     platform: process.platform,
     helper: { platform: process.platform, execPath: process.execPath, helperPath: join(import.meta.dirname, 'helper.js') },
-    minCardBytes: Math.min(...SYSTEMS.map((s) => s.minCardBytes))
+    minCardBytes: Math.min(...SYSTEMS.map((s) => s.minCardBytes)),
+    // The card was formatted: the write gate's stored check for it no longer describes it.
+    afterFormat: (drive) => forgetCardCheck(drive, moveHost.vaultFor(drive)),
+    computerFolders: [app.getPath('home'), app.getPath('documents'), app.getPath('desktop'), app.getPath('downloads')],
+    dataFolder: app.getPath('userData')
   })
 }
 // The practice cards: files in the app's temporary folder. Same steps and saved-state code; no drive, no helper.

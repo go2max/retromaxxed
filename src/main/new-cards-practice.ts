@@ -11,8 +11,8 @@ import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import type { Drive } from '../core/types'
 import { PRACTICE_CARDS, type NewCardsContext } from '../core/new-cards'
-import type { NewCardsWork, WorkOutcome, WorkProgress } from './new-cards'
-import { headHash } from './new-cards'
+import type { NewCardsWork, WorkOutcome, WorkProgress, CopyRef } from './new-cards'
+import { headHash, isOldCardRefused } from './new-cards'
 
 const CHUNK = 1024 * 1024
 /** A pause between chunks, so the progress bar and a stop can be seen. */
@@ -20,10 +20,17 @@ const PAUSE_MS = 250
 
 const PATTERN = 0x5a
 
+/** Practice cards that have been written: they show a made-up system layout, as a written real card would. */
+const writtenPractice = new Set<string>()
+export function resetPracticeWritten(): void {
+  writtenPractice.clear()
+}
+
 /** The made-up cards, as drives the flow can find. Only the id, size and partitions are used. */
 export function practiceDrive(id: string): Drive | null {
   const card = PRACTICE_CARDS.find((c) => c.id === id)
   if (!card) return null
+  const hasLayout = id === 'practice-old' || writtenPractice.has(id)
   return {
     id,
     name: card.name,
@@ -31,7 +38,7 @@ export function practiceDrive(id: string): Drive | null {
     bus: null,
     removable: true,
     system: false,
-    partitions: id === 'practice-old' ? [{ label: 'BOOT', filesystem: 'vfat', size: 1024 * 1024, mountPath: null }, { label: 'ROMS', filesystem: 'exfat', size: card.bytes - 1024 * 1024, mountPath: null }] : []
+    partitions: hasLayout ? [{ label: 'BOOT', filesystem: 'vfat', size: 1024 * 1024, mountPath: null }, { label: 'ROMS', filesystem: 'exfat', size: card.bytes - 1024 * 1024, mountPath: null }] : []
   }
 }
 
@@ -117,12 +124,8 @@ export function makePracticeWork(folder: string, pulled: (id: string) => boolean
   const copyPath = join(folder, 'practice-old-copy.img')
   const firstMbHash = (path: string): Promise<string | null> => headHash(() => open(path, 'r'))
   return {
-    async headOf(drive) {
-      if (pulled(drive.id)) return null
-      return firstMbHash(pathOf(drive.id))
-    },
     async layoutOf(drive) {
-      return drive.id === 'practice-old' ? 'system' : 'empty'
+      return drive.partitions.length > 0 ? 'system' : 'empty'
     },
     async copyIsGood(copy) {
       try {
@@ -140,15 +143,19 @@ export function makePracticeWork(folder: string, pulled: (id: string) => boolean
       const checked = (await fileHash(copyPath)) === (await fileHash(pathOf(drive.id)))
       return { status: 'done', checked, head, file: copyPath }
     },
-    async writeSystem(drive, copyFile, copySize, progress, signal): Promise<WorkOutcome> {
+    async writeSystem(drive, copy: CopyRef, progress, signal): Promise<WorkOutcome> {
       if (pulled(drive.id)) return { status: 'pulled' }
-      const result = await chunkedCopy(copyFile, pathOf(drive.id), copySize, 'writing', progress, signal, () => pulled(drive.id))
+      // The same refusal as the real write (src/main/new-cards.ts): the old card is never written over.
+      // Practice ids are not device ids, so only the old-card rule is used here (the flash rules need device ids).
+      if (isOldCardRefused(copy.source, drive)) return { status: 'failed', reason: 'source-card' }
+      const result = await chunkedCopy(copy.file, pathOf(drive.id), copy.cardBytes, 'writing', progress, signal, () => pulled(drive.id))
       if (result !== 'done') return result === 'pulled' ? { status: 'pulled' } : { status: 'stopped' }
       // Only the written part is compared: the card can be bigger than the copy.
-      const checked = (await fileHash(copyFile, copySize)) === (await fileHash(pathOf(drive.id), copySize))
-      return { status: 'done', checked, head: await firstMbHash(pathOf(drive.id)) }
+      const checked = (await fileHash(copy.file, copy.cardBytes)) === (await fileHash(pathOf(drive.id), copy.cardBytes))
+      writtenPractice.add(drive.id)
+      return { status: 'done', checked, head: null }
     },
-    async writeGames(drive, _copyFile, progress, signal): Promise<WorkOutcome> {
+    async writeGames(drive, _copy, _opts, progress, signal): Promise<WorkOutcome> {
       // The practice games card gets a small made-up games file, not the old card's content.
       if (pulled(drive.id)) return { status: 'pulled' }
       const games = join(folder, 'practice-games.bin')
@@ -156,9 +163,9 @@ export function makePracticeWork(folder: string, pulled: (id: string) => boolean
       const result = await chunkedCopy(games, pathOf(drive.id), 2 * CHUNK, 'writing', progress, signal, () => pulled(drive.id))
       if (result !== 'done') return result === 'pulled' ? { status: 'pulled' } : { status: 'stopped' }
       const checked = (await fileHash(games, 2 * CHUNK)) === (await fileHash(pathOf(drive.id), 2 * CHUNK))
-      return { status: 'done', checked, head: await firstMbHash(pathOf(drive.id)) }
+      return { status: 'done', checked, head: null }
     },
-    async copyLook(drive, _copyFile, progress, signal) {
+    async copyLook(drive, _copy, progress, signal) {
       // The practice look: the menu's parts are small made-up folders. Themes must come across too.
       if (signal.aborted) return { status: 'stopped' }
       progress({ stage: 'look', done: 0, total: 1 } as Parameters<WorkProgress>[0])
@@ -173,11 +180,14 @@ export function makePracticeWork(folder: string, pulled: (id: string) => boolean
       }
       progress({ stage: 'look', done: 1, total: 1 } as Parameters<WorkProgress>[0])
       if (existsSync(join(from, 'themes')) && !existsSync(join(to, 'themes'))) return { status: 'missing-themes' }
-      return { status: 'done' }
+      return { status: 'done', notCopied: [] }
     },
     async eject() {
       // Nothing to eject: a file.
       return true
+    },
+    async measureCard() {
+      return { status: 'not-measured', reason: 'Practice cards are files, so their speed is not measured.' }
     }
   }
 }

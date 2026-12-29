@@ -48,6 +48,8 @@ export interface CardSeen {
   isOldCard: boolean | 'unknown'
   /** Is it the card already accepted as the system card in this run? Only relevant for the games card. */
   isSystemCardOfThisRun: boolean | 'unknown'
+  /** True when this is the games card the run formatted (its partitions as printed after the format). Optional: absent means not known. */
+  isGamesCardOfThisRun?: boolean | 'unknown'
   /** False when the card could not be read at all. */
   readable: boolean
   /**
@@ -62,6 +64,10 @@ export interface NewCardsContext {
   minSystemBytes: number
   /** The smallest games card we accept. */
   minGamesBytes: number
+  /** True when the system card is written but its look is not copied yet: the step resumes with the look only. */
+  lookPending?: boolean
+  /** True when the games card is formatted but its games are not all copied yet: going on fills it, never formats it again. */
+  gamesPending?: boolean
 }
 
 export interface CopyProgress {
@@ -99,7 +105,7 @@ export type NewCardsEvent =
   | { type: 'start' }
   | { type: 'progress'; progress: CopyProgress }
   | { type: 'finished'; checked: boolean }
-  | { type: 'failed'; reason: 'read-error' | 'write-error' | 'check-mismatch' | 'no-room' | 'not-available' | 'look-missing' | 'other' }
+  | { type: 'failed'; reason: 'read-error' | 'write-error' | 'check-mismatch' | 'no-room' | 'not-available' | 'look-missing' | 'source-card' | 'other' }
   | { type: 'stop' }
   | { type: 'card-removed' }
   | { type: 'password-declined' }
@@ -155,6 +161,10 @@ export function judgeCard(step: NewCardStep, card: CardSeen, ctx: NewCardsContex
     return { ok: true, why: `I see a card of ${sizeText(card.sizeBytes)}. I think it is your old card because it has our layout.` }
   }
   if (step === 'system-card') {
+    // Our own written card, whose look is still to be copied: it is the card to go on with, not a new one.
+    if (ctx.lookPending === true && card.isSystemCardOfThisRun === true && card.layout === 'system') {
+      return { ok: true, why: 'This is the system card we wrote. I will finish copying its look.' }
+    }
     if (card.layout === 'unknown') return { ok: false, why: "I can't tell what is on this card, so I won't use it as a new card. Nothing was changed on it." }
     if (card.layout !== 'empty') return { ok: false, why: 'This card has files on it, so it may be a system card. Put in an empty card for the system.' }
     if (card.sizeBytes < ctx.minSystemBytes) {
@@ -163,14 +173,18 @@ export function judgeCard(step: NewCardStep, card: CardSeen, ctx: NewCardsContex
     return { ok: true, why: `I see a card of ${sizeText(card.sizeBytes)}. I think it is a new card because it is not your old card.` }
   }
   if (step === 'games-card') {
+    // The games card we formatted, with games still to copy: it is the card to go on with. It is not formatted again.
+    if (ctx.gamesPending === true && card.isGamesCardOfThisRun === true) {
+      return { ok: true, why: 'This is the games card we made. I will finish copying its games.' }
+    }
     if (card.layout === 'unknown') return { ok: false, why: "I can't tell what is on this card, so I won't use it as a new card. Nothing was changed on it." }
-    if (card.layout === 'system') return { ok: false, why: 'This card has a system on it. Put in an empty card, or a card with only games.' }
     if (card.isSystemCardOfThisRun === 'unknown') {
       return { ok: false, why: "I couldn't tell whether this is the card we just made, so I won't use it. Nothing was changed on it." }
     }
     if (card.isSystemCardOfThisRun === true) {
       return { ok: false, why: 'This is the system card we just made. Put in the second new card for the games.' }
     }
+    if (card.layout === 'system') return { ok: false, why: 'This card has a system on it. Put in an empty card, or a card with only games.' }
     if (card.sizeBytes < ctx.minGamesBytes) {
       return { ok: false, why: `This card is ${sizeText(card.sizeBytes)}. The games card needs at least ${sizeText(ctx.minGamesBytes)}. Put in a bigger card.` }
     }
@@ -235,7 +249,7 @@ export function nextState(state: NewCardsState, event: NewCardsEvent, ctx: NewCa
     if (sameCardAgain && (s.phase === 'stopped' || s.phase === 'declined' || s.phase === 'failed' || s.phase === 'needs-erase' || s.phase === 'eject-failed')) {
       return { ...s, card: event.card, reason: judged.why }
     }
-    if (s.step === 'old-card') {
+    if (s.step === 'old-card' || (s.step === 'system-card' && ctx.lookPending === true) || (s.step === 'games-card' && ctx.gamesPending === true && event.card.isGamesCardOfThisRun === true)) {
       return { ...s, phase: 'ready', card: event.card, eraseTyped: false, reason: judged.why, progress: null }
     }
     return { ...s, phase: 'needs-erase', card: event.card, eraseTyped: false, reason: judged.why, progress: null }
@@ -274,6 +288,14 @@ export function nextState(state: NewCardsState, event: NewCardsEvent, ctx: NewCa
       return s
     }
     if (s.step !== 'system-card' && s.step !== 'games-card') return s
+    if (s.step === 'system-card' && ctx.lookPending === true && s.card.isSystemCardOfThisRun === true) {
+      if (s.phase === 'ready' || s.phase === 'stopped' || s.phase === 'failed') return { ...s, phase: 'working', progress: { stage: 'look', done: 0, total: 0 }, reason: '' }
+      return s
+    }
+    if (s.step === 'games-card' && ctx.gamesPending === true && s.card.isGamesCardOfThisRun === true) {
+      if (s.phase === 'ready' || s.phase === 'stopped' || s.phase === 'failed') return { ...s, phase: 'working', progress: { stage: 'writing', done: 0, total: 0 }, reason: '' }
+      return s
+    }
     if (s.phase === 'eject-failed') return { ...s, phase: 'working', progress: { stage: 'ejecting', done: 0, total: 0 }, reason: 'Ejecting the card.' }
     const canWrite = s.phase === 'needs-erase' || s.phase === 'declined' || s.phase === 'stopped' || s.phase === 'failed'
     if (!canWrite) return s
@@ -302,6 +324,7 @@ export function nextState(state: NewCardsState, event: NewCardsEvent, ctx: NewCa
       'write-error': 'The card could not be written. Start again with the same card.',
       'check-mismatch': 'The card did not match when it was read back. Start again.',
       'not-available': 'Writing is switched off in this version of the app, so nothing was written. Nothing on the card was changed.',
+      'source-card': 'This is your old card, so nothing was written to it. Put in a new card. Nothing on the card was changed.',
       'look-missing': "The look of the menu didn't copy completely: the themes are missing on the new card. It is not called ready. Start again with the same card.",
       other: 'Something went wrong. The card is not used. Start again.'
     }[event.reason]

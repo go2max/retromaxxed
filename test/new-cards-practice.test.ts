@@ -1,16 +1,18 @@
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('electron', () => ({ ipcMain: { handle: () => undefined } }))
 
 import { initialState, PRACTICE_CARDS } from '../src/core/new-cards'
 import { createNewCards, type NewCardsHost } from '../src/main/new-cards'
-import { ensurePracticeCards, makePracticeWork, practiceDrive, PRACTICE_CONTEXT } from '../src/main/new-cards-practice'
+import { ensurePracticeCards, makePracticeWork, practiceDrive, PRACTICE_CONTEXT, resetPracticeWritten } from '../src/main/new-cards-practice'
 
+const printOf = (d: NonNullable<ReturnType<typeof practiceDrive>>) => ({ id: d.id, size: d.size ?? 0, partitions: d.partitions })
 const root = mkdtempSync(join(tmpdir(), 'newcards-practice-'))
 afterAll(() => rmSync(root, { recursive: true, force: true }))
+beforeEach(() => resetPracticeWritten())
 
 function practiceHost(folder: string) {
   const pulled = new Set<string>()
@@ -46,7 +48,7 @@ describe('practice cards: the whole run on files', () => {
     const folder = join(root, 'b')
     await ensurePracticeCards(folder)
     const { host } = practiceHost(folder)
-    const c = createNewCards(host, { state: initialState(), copy: null, systemHead: null }, false)
+    const c = createNewCards(host, { state: initialState(), copy: null, systemPrint: null, lookPending: false, gamesPrint: null, gamesPending: false }, false)
     await c.event({ type: 'check-card', driveId: 'practice-old' })
     await c.event({ type: 'start' })
     expect(c.view().page.step).toBe('old-card')
@@ -71,7 +73,7 @@ describe('practice cards: the whole run on files', () => {
     const folder = join(root, 'c')
     await ensurePracticeCards(folder)
     const { host } = practiceHost(folder)
-    const c = createNewCards(host, { state: { ...initialState(), step: 'system-card' }, copy: { file: join(folder, 'practice-old-copy.img'), cardBytes: 8 * 1024 * 1024, head: 'x' }, systemHead: null }, false)
+    const c = createNewCards(host, { state: { ...initialState(), step: 'system-card' }, copy: { file: join(folder, 'practice-old-copy.img'), cardBytes: 8 * 1024 * 1024, head: 'x', source: printOf(practiceDrive('practice-old')!) }, systemPrint: null, lookPending: false, gamesPrint: null, gamesPending: false }, false)
     const v = await c.event({ type: 'check-card', driveId: 'practice-small' })
     expect(v.page.lines.join(" ")).toMatch(/at least|bigger|system/i)
     expect(v.page.button?.id).not.toBe('start')
@@ -81,7 +83,7 @@ describe('practice cards: the whole run on files', () => {
     const folder = join(root, 'd')
     await ensurePracticeCards(folder)
     const { host } = practiceHost(folder)
-    const c = createNewCards(host, { state: initialState(), copy: null, systemHead: null }, false)
+    const c = createNewCards(host, { state: initialState(), copy: null, systemPrint: null, lookPending: false, gamesPrint: null, gamesPending: false }, false)
     await c.event({ type: 'check-card', driveId: 'practice-old' })
     const running = c.event({ type: 'start' })
     await new Promise((r) => setTimeout(r, 120))
@@ -98,7 +100,7 @@ describe('practice cards: the whole run on files', () => {
     const folder = join(root, 'e')
     await ensurePracticeCards(folder)
     const { host, pulled } = practiceHost(folder)
-    const c = createNewCards(host, { state: initialState(), copy: null, systemHead: null }, false)
+    const c = createNewCards(host, { state: initialState(), copy: null, systemPrint: null, lookPending: false, gamesPrint: null, gamesPending: false }, false)
     await c.event({ type: 'check-card', driveId: 'practice-old' })
     const running = c.event({ type: 'start' })
     await new Promise((r) => setTimeout(r, 120))
