@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ToolScreen, ToolScreenProps } from '../index'
 import { problemText } from '../index'
 import './tool.css'
@@ -24,6 +24,12 @@ interface Preview {
   signature: string
 }
 
+interface CardInfo {
+  status: 'checked' | 'unknown'
+  reason?: string
+  partitions: { name: string; state: string; found: boolean; versions: (string | null)[]; menuFound: boolean; summary: string; next: string | null }[]
+}
+
 interface Chosen {
   planId: string
   files: { id: number; name: string; bytes: number }[]
@@ -43,6 +49,19 @@ function Screen({ run, cancel }: ToolScreenProps) {
   const [preview, setPreview] = useState<Preview | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
+  // What the card holds for PortMaster, read once when the screen opens. Read only: nothing is changed by looking.
+  const [cardInfo, setCardInfo] = useState<CardInfo | null>(null)
+  useEffect(() => {
+    let live = true
+    void run('cardStatus').then((result) => {
+      if (live && result.ok) setCardInfo(result.value as CardInfo)
+    })
+    return () => {
+      live = false
+    }
+    // Once per card: the screen is keyed to the card.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const call = async (action: string, args?: unknown): Promise<unknown | null> => {
     setBusy(true)
@@ -107,6 +126,26 @@ function Screen({ run, cancel }: ToolScreenProps) {
 
   return (
     <div className="pi-screen">
+      <section className="section" aria-label="PortMaster on this card">
+        <h3 className="sub">PortMaster on this card</h3>
+        {cardInfo === null && <p className="muted small">Reading the card…</p>}
+        {cardInfo?.status === 'unknown' && <p className="muted small">{cardInfo.reason}</p>}
+        {cardInfo?.status === 'checked' &&
+          cardInfo.partitions.map((part) => (
+            <div key={part.name} className="pi-card-part">
+              <p>
+                <span className="row-name">{part.name}</span>:{' '}
+                {part.found ? `found${part.versions.some((v) => v) ? `, version ${part.versions.filter(Boolean).join(', ')}` : ', version unknown'}` : 'not found'}
+              </p>
+              <p className="muted small">{part.summary}</p>
+              {part.next && (
+                <p className="small">
+                  Next step: {part.next} <span className="muted">From this card. Nothing is changed until you say so.</span>
+                </p>
+              )}
+            </div>
+          ))}
+      </section>
       {!busy && !chosen && !done && (
         <p>
           <button type="button" className="primary" onClick={() => void choose()}>

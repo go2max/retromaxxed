@@ -366,7 +366,28 @@ const fullApply: ToolAction = async (context, args) => {
   }
 }
 
+/**
+ * What the card holds for PortMaster, read only: found or not, the version, what is missing, and the next step. Filled
+ * in on the screen with the reason "from this card". Nothing is written. Card paths are not sent out.
+ */
+const cardStatus: ToolAction = async (context) => {
+  const result = await checkPortMaster(context.drive)
+  if (result.status !== 'checked') return { status: 'unknown', reason: 'Couldn\'t read PortMaster on this card. Nothing was changed.' }
+  return {
+    status: 'checked',
+    partitions: result.report.partitions.map((part) => ({
+      name: part.name,
+      state: part.state,
+      found: part.copies.length > 0,
+      versions: part.copies.map((copy) => copy.version),
+      menuFound: part.menuCopy !== null,
+      summary: part.summary,
+      next: part.next
+    }))
+  }
+}
+
 export const tool: MainTool = {
   id: 'portmaster-install',
-  actions: { choose, preview, apply, fullChoose, fullPreview, fullApply }
+  actions: { choose, preview, apply, fullChoose, fullPreview, fullApply, cardStatus }
 }
