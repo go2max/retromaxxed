@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import type { Drive } from '../core/types'
 
 /**
@@ -8,6 +9,8 @@ import type { Drive } from '../core/types'
 export function testCardDrives(isPackaged: boolean, folder: string | undefined): Drive[] {
   if (isPackaged || !folder) return []
   const root = folder.replace(/[\\/]+$/, '')
+  // Taking the folder away (renaming it) makes the made-up card disappear from the list, as a pulled card does.
+  if (!existsSync(root)) return []
   const size = 512_000_000_000
   return [
     {

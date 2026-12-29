@@ -1,13 +1,14 @@
 // The card is pulled out while a job runs. Every job must settle, say so calmly (never "fine"), and work again
 // when the card comes back. Pulling is simulated: after N file calls, calls on the card folder fail with ENOENT.
-import { mkdtemp, readdir, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, rm, stat } from 'node:fs/promises'
+import { join as pathJoin } from 'node:path'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeTestCard } from '../scripts/make-test-card.mjs'
 import { scanCard } from '../src/core/scan'
 import { readLibrary } from '../src/core/library'
-import { checkChanges } from '../src/core/changes'
+import { applyPlan, checkChanges, listChanges, planArchive, undoChange } from '../src/core/changes'
 import { createBackup } from '../src/core/backup'
 import type { Drive } from '../src/core/types'
 
@@ -142,4 +143,43 @@ describe('card pulled during a job', () => {
     const again = await createBackup(drive, vault)
     expect(again.status).toBe('complete')
   })
+
+  it('a change with several files, pulled half-way, is recorded as interrupted, and can be undone when the card returns', async () => {
+    const games = (await readLibrary(drive)).games.slice(0, 4).map((g) => g.id)
+    expect(games.length).toBe(4)
+    const plan = await planArchive(drive, games)
+    expect(plan.steps.length).toBeGreaterThanOrEqual(4)
+    const before = await treeOf(card)
+    pullAfter(40)
+    const outcome = await settles(() => applyPlan(drive, plan))
+    // Pulled after the first file has moved: some moved, the rest not.
+    expect(outcome.ok && outcome.value.status).toBe('interrupted')
+    returnCard()
+    const records = await listChanges(drive)
+    const mine = records.find((r) => r.id === plan.id)
+    expect(mine).toBeDefined()
+    expect(mine?.state).not.toBe('done')
+    const check = await checkChanges(drive)
+    expect(check?.interrupted.some((r) => r.id === plan.id)).toBe(true)
+    const undone = await undoChange(drive, plan.id)
+    expect(undone.status).toBe('done')
+    expect(await treeOf(card)).toEqual(before)
+  })
 })
+
+/** Every file under a folder, as "path size", sorted. Used to show nothing changed. */
+async function treeOf(root: string): Promise<string[]> {
+  const out: string[] = []
+  const walk = async (dir: string): Promise<void> => {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const full = pathJoin(dir, entry.name)
+      if (entry.isDirectory()) await walk(full)
+      else if (!full.split(/[\/]/).includes('.rk3326-studio')) {
+        // The change record lives in the app's own folder on the card. Game and save files are what must not change.
+        out.push(`${full.slice(root.length)} ${(await stat(full)).size}`)
+      }
+    }
+  }
+  await walk(root)
+  return out.sort()
+}

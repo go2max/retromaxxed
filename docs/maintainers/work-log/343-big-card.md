@@ -22,7 +22,9 @@ without sorting; one collator for natural sort. A test card maker and a file-cal
 **Done when**
 - Window never freezes > 200 ms: **met** on this card (0.18 s fast, 0.19 s slow; one run each). Not checked on a real GPU.
 - Overview ≤ 3 s, games ≤ 10 s, slow card: **met** (1.7 s, 6.2 s). The games list still waits for the full library read (not from names alone).
-- Pull the card during first scan, size pass, games list, check, backup: **tested** (test/pull-card.test.ts, one test each). Not tested: a change with several files.
+- Pull the card during first scan, size pass, games list, check, backup, and a change with several files: **tested** (test/pull-card.test.ts). The change stops after one of four files; its record says interrupted; the next check lists it; undo restores the game files exactly.
+- Real app, card taken away during the first look: the screen says "The card was taken out." and the card reopens when it returns after a longer absence (6 s). A card put back within one 4-second poll is not noticed; the user must pick it in the list. Not run: a change in the app.
+- Keyboard in the games list: Tab reaches console headings and buttons (sampled 6 stops). Arrow keys not tested. Search finds a game in a closed console ("Game 19990", 1 row).
 - Sizes second pass: **done for the quick look** (`sizesPending`). The overview shows no sizes, so there is no "Adding up sizes…" text yet.
 - Games list from names alone: **not done.**
 
