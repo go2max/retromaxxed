@@ -75,8 +75,8 @@ function Explain() {
 
 /**
  * One save. "Do it for me": the copy name is shown filled in, with its reason and a Change button. "Let me decide": the
- * choices are open and none is chosen. A choice stays until the list is looked at again. Preview is only offered once a
- * copy is chosen.
+ * choices are shown with the same copy checked, and its reason. A choice stays until the list is looked at again.
+ * Preview is only offered once a copy is chosen.
  */
 function RowItem({
   row,
@@ -106,7 +106,8 @@ function RowItem({
       </li>
     )
   }
-  const filled = auto && row.format.kind === 'filled' ? offer.pairId : null
+  // Both ways: the suggested copy is checked, with its reason. "Let me decide" shows the choices; "Do it for me" hides them until Change.
+  const filled = row.format.kind === 'filled' ? offer.pairId : null
   const shown = pick ?? filled
   const showChoices = !auto || changing || shown === null
   const group = `convert-${row.key}`
@@ -122,6 +123,7 @@ function RowItem({
       {showChoices ? (
         <fieldset className="convert-choice">
           <legend className="small">Copy this save?</legend>
+          {filled !== null && <p className="muted small">{offer.reason}</p>}
           <label className="small">
             <input
               type="radio"

@@ -102,8 +102,9 @@ describe('the crop fill waits for the person', () => {
     expect(shouldFillCrop({ ...base, personChose: true })).toBe(false)
   })
 
-  it('does nothing in Let me decide, or before the answer is loaded', () => {
-    expect(shouldFillCrop({ ...base, level: 'technical' })).toBe(false)
+  it('fills in the same part in Let me decide, and nothing before the answer', () => {
+    expect(shouldFillCrop({ ...base, level: 'technical' })).toBe(true)
+    expect(shouldFillCrop({ ...base, level: null })).toBe(false)
     expect(shouldFillCrop({ ...base, level: null })).toBe(false)
   })
 
