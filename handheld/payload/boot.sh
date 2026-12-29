@@ -173,6 +173,9 @@ load_settings() {
 journal() {
   mkdir -p "$VARLIB" && chmod 700 "$VARLIB" || return 1
   printf '%s\n' "$(IFS=$'\t'; printf '%s' "$*")" >> "$MANIFEST"
+  # Test only: a power cut right after journal line N. Honoured only with a test root (see scripts/handheld-real-debian).
+  if [ -n "$FS" ] && [ -n "${RK3326_STUDIO_TEST_CRASH_LINE:-}" ] && [ "$(wc -l < "$MANIFEST" | tr -d ' ')" = "$RK3326_STUDIO_TEST_CRASH_LINE" ]; then exit 137; fi
+  return 0
 }
 
 # True when the journal already has this entry (group, kind, path, and key when given).
@@ -2260,7 +2263,9 @@ ssh_turn_off() {
   [ -r "$MANIFEST" ] && awk -F'\t' '$2 == "ssh" { found = 1 } END { exit !found }' "$MANIFEST" && had=1
   SSH_RESTART_AFTER=0
   restore_matching ssh
+  ssh_crash off-restored
   ssh_after_undo
+  ssh_crash off-answer
   if [ "$had" = 1 ] || [ -f "$SSH_ANSWER" ]; then ssh_write_answer off; fi
   [ "$had" = 1 ] && ssh_note "SSH was turned off: our key line, our settings file and the service were put back."
   return 0

@@ -355,6 +355,9 @@ installed() { [ -f "$BOOT_BIN" ] && [ ! -L "$BOOT_BIN" ] && grep -q "$MARKER" "$
 journal() {
   as_root mkdir -p "$VARLIB" && as_root chmod 700 "$VARLIB" || return 1
   printf '%s\n' "$(IFS=$'\t'; printf '%s' "$*")" | as_root tee -a "$MANIFEST" >/dev/null
+  # Test only: a power cut right after journal line N. Honoured only with a test root (see scripts/handheld-real-debian).
+  if [ -n "$FS" ] && [ -n "${RK3326_STUDIO_TEST_CRASH_LINE:-}" ] && [ "$(wc -l < "$MANIFEST" | tr -d ' ')" = "$RK3326_STUDIO_TEST_CRASH_LINE" ]; then exit 137; fi
+  return 0
 }
 
 # Writes a file of ours from text. Only replaces a file that already carries our name, and never one that is not ours.
@@ -506,6 +509,8 @@ remove_all() {
   as_root rm -f "$BOOT_BIN" "$UNIT_DIR/rk3326-studio-before.service" "$UNIT_DIR/rk3326-studio-volume.service" 2>/dev/null
   remove_old_names
   as_root systemctl daemon-reload >/dev/null 2>&1
+  # Temporary files left by a power cut while a file was being written (names end in .tmp or .rk3326-tmp, or start with app-tmp-).
+  rm -f -- "$CARD"/app-tmp-* "$CARD"/*.tmp "$CARD"/*.rk3326-tmp 2>/dev/null
   rm -f -- "$CARD/settings.conf" "$CARD/helper.json" "$CARD/themes.conf" "$CARD/games.jsonl" \
     "$CARD/worked.txt" "$CARD/wifi-check.txt" "$CARD/wifi-check.txt.tmp" \
     "$CARD/ssh-request.txt" "$CARD/ssh-answer.txt" "$CARD/ssh-answer.txt.rk3326-tmp" \

@@ -87,30 +87,8 @@ DISPATCH
 } > "$APP"
 chmod 755 "$APP"
 
-# ---- helpers ----
-run_in() { # root command
-  # systemd-nspawn always prints one line about its own cleanup; it is not from the command, so it is dropped.
-  systemd-nspawn -q -D "$1" --register=no --keep-unit \
-    --bind-ro="$SHIM:/usr/local/sbin/systemctl" --bind="$SHIMLOG:/rk3326-shimlog" \
-    --setenv=LC_ALL=C.UTF-8 -- /bin/bash -c "$2" 2> >(grep -v 'Attempted to remove disk file system' >&2)
-}
-
-fresh_copy() { # from to
-  rm -rf "$2"
-  cp -a "$1" "$2"
-}
-
-# Writes one line per entry: path, type, numeric owner:group, mode, size (files only), link target; then one sha256
-# line per regular file. Compared line by line, so any change in paths, owners, rights or contents shows.
-snapshot() { # root out
-  local r="$1" out="$2" prune
-  # ./rk3326-test is the folder systemd-nspawn makes to hold the SSH check script; it is not part of the system.
-  prune=( \( -path ./proc -o -path ./sys -o -path ./dev -o -path ./run -o -path ./tmp -o -path ./var/cache \
-    -o -path ./var/lib/apt/lists -o -path ./var/log -o -path ./rk3326-test -o -path "./$EXCLUDE_REL" \) -prune -o )
-  ( cd "$r" && find . "${prune[@]}" -printf '%p\t%y\t%U:%G\t%m\t%s\t%l\n' | LC_ALL=C sort ) \
-    | awk -F'\t' 'BEGIN { OFS = "\t" } $2 == "d" { $5 = "-" } { print }' > "$out"
-  ( cd "$r" && find . "${prune[@]}" -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum ) >> "$out"
-}
+# ---- helpers (run_in, fresh_copy, snapshot) are in lib.sh ----
+source "$HERE/lib.sh"
 
 # ---- 3. Test root: setup (accounts, the games folder, RetroArch settings) ----
 fresh_copy "$BASE" "$ROOT"
@@ -130,6 +108,7 @@ cp "$APP" "$ROOT$APP_PATH"
 chmod 755 "$ROOT$APP_PATH"
 
 # ---- 4. Install ----
+fresh_copy "$ROOT" "$WORK/pre"   # the root before install: every power-cut case starts from it
 snapshot "$ROOT" "$WORK/before.meta"
 run_in "$ROOT" "bash '$APP_PATH' install"; rc=$?
 check "install exits 0" test "$rc" = 0
@@ -185,6 +164,25 @@ while IFS=$'\t' read -r id file style key value; do
 done <<< "$MATRIX"
 rm -rf "$CASE"
 
+# ---- 5b. An sshd too old to know Include, imitated: the same root with the Include line and sshd_config.d removed ----
+# This is an imitation. No old Ubuntu was built here; the note says so.
+fresh_copy "$INSTALLED" "$WORK/noinc"
+sed -i '/^Include /d' "$WORK/noinc/etc/ssh/sshd_config"
+rm -rf "$WORK/noinc/etc/ssh/sshd_config.d"
+snapshot "$WORK/noinc" "$WORK/noinc-start.meta"
+NKEY="$SHIMLOG/noinc-key"; ssh-keygen -q -t ed25519 -N '' -f "$NKEY" -C noinc
+printf 'format=1\nwish=on\nkey=%s\n' "$(cut -d' ' -f1,2 "$NKEY.pub")" > "$WORK/noinc/roms/rk3326-studio/ssh-request.txt"
+run_in "$WORK/noinc" "/usr/local/bin/rk3326-studio-boot after"; rc=$?
+run_in "$WORK/noinc" "/usr/local/bin/rk3326-studio-boot after"; rc2=$?
+snapshot "$WORK/noinc" "$WORK/noinc-end.meta"
+check "imitated old sshd: the after stage exits 0 twice" test "$rc" = 0 -a "$rc2" = 0
+check "imitated old sshd: nothing changed except the card's notes" bash -c \
+  'diff "$1" "$2" | grep "^[<>]" | grep -Ev "roms/rk3326-studio/(handheld-changes|wifi-check|ssh-request)\.txt" | grep -q . && exit 1; exit 0' _ \
+  "$WORK/noinc-start.meta" "$WORK/noinc-end.meta"
+check "imitated old sshd: the SSH sentence is written once (not at each start)" test \
+  "$(grep -c 'SSH could not be set up' "$WORK/noinc/roms/rk3326-studio/handheld-changes.txt")" = 1
+rm -rf "$WORK/noinc"
+
 # ---- 6. SSH switch: a real sshd and real key logins, in a copy of the installed root ----
 # The check runs in a container with its own network (127.0.0.1 only), so the test host's network is not used.
 fresh_copy "$INSTALLED" "$SSHROOT"
@@ -220,6 +218,89 @@ snapshot "$SSHROOT" "$WORK/ssh-after-remove.meta"
 check "remove after SSH on and off puts the root back as before install" diff -u "$WORK/before.meta" "$WORK/ssh-after-remove.meta"
 rm -rf "$SSHROOT"
 
+# ---- 6b. Power cuts and unit time limits (run at the same time) ----
+# A power cut is a stop (exit 137) right after journal line N, or at a named SSH step. Each cut is followed by the start
+# stage, then removal, then a comparison with the root before install. Cases run four at a time, each in its own copy.
+# Unit time limits run in a real systemd boot of a copy at the same time (section 8 at the end checks its result).
+unit_boot() {
+  local root="$WORK/unit-root"
+  fresh_copy "$INSTALLED" "$root"
+  cat > "$root/etc/systemd/system/rk3326-test-driver.service" <<'UNIT'
+[Unit]
+Description=RK3326 Studio test driver (test container only)
+After=rk3326-studio-before.service
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /rk3326-test/unit-check.sh
+TimeoutStartSec=120
+[Install]
+WantedBy=multi-user.target
+UNIT
+  ln -sf /etc/systemd/system/rk3326-test-driver.service "$root/etc/systemd/system/multi-user.target.wants/rk3326-test-driver.service"
+  timeout 300 systemd-nspawn -q -D "$root" --register=no --keep-unit -b \
+    --bind-ro="$LIB_DIR/unit-check.sh:/rk3326-test/unit-check.sh" --bind="$SHIMLOG:/rk3326-shimlog" \
+    > "$WORK/unit-boot.log" 2>&1
+  rm -rf "$root"
+}
+: > "$WORK/unit-check.txt"; rm -f "$SHIMLOG/unit-check.txt"
+unit_boot &
+UNIT_PID=$!
+
+# The cut cases use the test root "/." throughout, so their base is installed that way too (the journal records the
+# paths as they were written, and a root installed without the marker would not match).
+CUTBASE="$WORK/inst-dot"
+fresh_copy "$WORK/pre" "$CUTBASE"
+run_in "$CUTBASE" "bash '$APP_PATH' install" --setenv=RK3326_STUDIO_TEST_ROOT=/. >/dev/null; rc=$?
+check "install under the test root /. exits 0 (base for the cuts)" test "$rc" = 0
+
+# Clean SSH on, in a copy, to count the journal lines SSH on writes (and to start the SSH-off cases from).
+fresh_copy "$CUTBASE" "$WORK/on-root"
+KEY_ON="$SHIMLOG/cut-on-key"; ssh-keygen -q -t ed25519 -N '' -f "$KEY_ON" -C on
+printf 'format=1\nwish=on\nkey=%s\n' "$(cut -d' ' -f1,2 "$KEY_ON.pub")" > "$WORK/on-root/roms/rk3326-studio/ssh-request.txt"
+run_in "$WORK/on-root" "/usr/local/bin/rk3326-studio-boot after" --setenv=RK3326_STUDIO_TEST_ROOT=/. >/dev/null; rc=$?
+check "clean SSH on (the base for the SSH-off cuts) exits 0" test "$rc" = 0
+M=$(wc -l < "$CUTBASE/var/lib/rk3326-studio/changes.tsv")
+L=$(( $(wc -l < "$WORK/on-root/var/lib/rk3326-studio/changes.tsv") - M ))
+log "journal lines: install $M, SSH on $L"
+
+export WORK SHIMLOG HERE RESULTS="$WORK/cut/results.txt"
+mkdir -p "$WORK/cut"; : > "$WORK/cut/results.txt"
+CASES="$WORK/cut/cases.tsv"; : > "$CASES"
+for n in $(seq 1 "$M"); do printf 'install\tinstall-%s\t--setenv=RK3326_STUDIO_TEST_CRASH_LINE=%s\t%s\n' "$n" "$n" "$WORK/pre" >> "$CASES"; done
+for n in $(seq "$((M + 1))" "$((M + L))"); do printf 'ssh-on\tssh-line-%s\t--setenv=RK3326_STUDIO_TEST_CRASH_LINE=%s\t%s\n' "$n" "$n" "$CUTBASE" >> "$CASES"; done
+for step in key-journal key-written conf-journal conf-written test-passed svc-journal started; do
+  printf 'ssh-on\tssh-%s\t--setenv=RK3326_SSH_TEST_CRASH=%s\t%s\n' "$step" "$step" "$CUTBASE" >> "$CASES"
+done
+for step in off-restored off-answer; do
+  printf 'ssh-off\tssh-off-%s\t--setenv=RK3326_SSH_TEST_CRASH=%s\t%s\n' "$step" "$step" "$WORK/on-root" >> "$CASES"
+done
+run_case() { IFS=$'\t' read -r k l c s <<< "$1"; SRC="$s" bash "$HERE/power-cut-case.sh" "$k" "$l" "$c"; }
+export -f run_case
+xargs -P 4 -d '\n' -I{} bash -c 'run_case "$1"' _ {} < "$CASES"
+rm -rf "$WORK/on-root"
+
+NCASES=$(wc -l < "$CASES")
+NGOOD=$(awk -F'\t' '$2 == "cut=137" && $3 == "boot=0" && $4 == "remove=0" && $5 == "diff=0"' "$WORK/cut/results.txt" | wc -l)
+while IFS=$'\t' read -r label cutv bootv remv diffv; do
+  if [ "$cutv" = cut=137 ] && [ "$bootv" = boot=0 ] && [ "$remv" = remove=0 ] && [ "$diffv" = diff=0 ]; then
+    log "PASS  power cut $label: the start stage and removal give back the whole root"
+  else
+    log "FAIL  power cut $label: $cutv $bootv $remv $diffv"; FAILS=$((FAILS + 1)); CHECKS=$((CHECKS + 1))
+  fi
+done < <(sort -V "$WORK/cut/results.txt")
+[ "$(wc -l < "$WORK/cut/results.txt")" = "$NCASES" ] || { log "FAIL  power cuts: $NCASES cases were planned, $(wc -l < "$WORK/cut/results.txt") ran"; FAILS=$((FAILS + 1)); }
+
+wait "$UNIT_PID"
+# ---- 8. Unit time limits, real systemd (section 6b runs it) ----
+if [ -f "$SHIMLOG/unit-check.txt" ]; then
+  while IFS= read -r line; do
+    case "$line" in PASS*) log "PASS  units: ${line#PASS  }" ;; FAIL*) log "FAIL  units: ${line#FAIL  }"; FAILS=$((FAILS + 1)) ;; esac
+  done < "$SHIMLOG/unit-check.txt"
+  rm -f "$SHIMLOG/unit-check.txt"
+else
+  log "FAIL  units: the real-systemd boot wrote no result (see $WORK/unit-boot.log)"; FAILS=$((FAILS + 1))
+fi
+
 # ---- 7. Remove ----
 run_in "$ROOT" "bash '$APP_PATH' remove"; rc=$?
 rm -f -- "$ROOT$APP_PATH"
@@ -233,9 +314,7 @@ check "remove puts the whole root back (same paths, owners, rights, sizes and co
   diff -u "$WORK/before.meta" "$WORK/after-remove.meta"
 
 # ---- 7. Not done here ----
-NOT_DONE+=("Ubuntu 19.10-like root and an sshd without Include: not built")
-NOT_DONE+=("Power cut at each journal step: not simulated (only the SSH stage has a test crash point)")
-NOT_DONE+=("Start-unit time limits under a real systemd: systemd-analyze verify only; no unit was run")
+NOT_DONE+=("Ubuntu 19.10-like root: not built; the old sshd is an imitation (the same root without Include)")
 NOT_DONE+=("Screens with buttons (dialog + gptokeyb): the container has no buttons; install_all and remove_all were called directly")
 
 log ""

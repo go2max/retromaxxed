@@ -1,32 +1,36 @@
 # 336: Test the handheld app on a real Debian system
 
-**What it does.** `scripts/handheld-real-debian/run.sh` builds a Debian bookworm root (dArkOS is built on Debian), runs the
-handheld app in it with systemd-nspawn, and checks install, a second install, every setting value in
-`data/handheld-settings.json`, SSH on and off with real key logins, removal, and that the whole root matches the start.
-Runs by hand or on the "handheld tests" label (`.github/workflows/handheld-real-debian.yml`). About 2 minutes.
+**What it does.** `scripts/handheld-real-debian/run.sh` builds a Debian bookworm root, runs the app in it with
+systemd-nspawn, and checks: install and a second install; every setting value; an sshd without `Include` (imitated, see
+below); power cuts after every journal line of install and at every SSH step, each followed by the start stage, removal
+and a compare of the whole root; SSH on and off with real key logins; and unit time limits in a real systemd boot.
+Runs by hand or on the "handheld tests" label (`.github/workflows/handheld-real-debian.yml`). About 6 minutes.
 
-**Files.** `scripts/handheld-real-debian/` (run.sh, ssh-check.sh, systemctl-stand-in.sh), the workflow,
-`test/handheld-real-debian-build.test.ts`. Fixes in `handheld/app.sh`, `handheld/payload/boot.sh`, `docs/handheld-helper.md`.
+**Files.** `scripts/handheld-real-debian/`: `run.sh` (driver), `lib.sh`, `power-cut-case.sh`, `ssh-check.sh`,
+`unit-check.sh` (runs in the booted container), `systemctl-stand-in.sh` (used only for install and removal, not the boot).
+Fixes: `handheld/app.sh`, `handheld/payload/boot.sh`, `docs/handheld-helper.md`, `src/core/handheld.ts` (0.3.0).
 
-**Decisions.** systemd cannot run as PID 1 in the container, so systemctl is a stand-in (enable, disable, is-enabled, and
-ssh.service, which runs the real sshd). SSH is tested on 127.0.0.1 in the container's own network, so port 22 of the test
-host is not used. The button screens need a gamepad, so `install_all` and `remove_all` are called directly.
+**Decisions.** The power-cut hooks need a test root, so the cut cases use the root `/.` (`/` gives `//` paths that the
+app refuses). The install and SSH runs use the real root. An old Ubuntu was not built: the "old sshd" is the same
+Debian root with the Include line and `sshd_config.d` removed. This is an imitation.
 
 **Found and fixed.**
-1. Removal left `/etc/systemd/system/emulationstation.service.wants/` behind. Install now journals it.
-2. `sshd -t` refuses to run without `/run/sshd`, which is empty after each start. The SSH switch makes it first.
-3. Removal left `ssh-request.txt`, `ssh-answer.txt` and `handheld-changes.txt` on the card. Removal now deletes them.
+1. Removal left `emulationstation.service.wants/` behind. Install now journals it.
+2. `sshd -t` needs `/run/sshd`, which is empty after a start. The SSH switch makes it first.
+3. Removal left the SSH request, answer and change notes on the card. Removal deletes them now.
+4. A power cut while writing a file left a temp file. Removal now deletes temp files.
 
 **Done when**
 
 | Line | Result | Test |
 | --- | --- | --- |
-| Install and remove leave the system identical, apart from listed files | Met in the container (systemctl stand-in) | run.sh "remove puts the whole root back" |
-| Real SSH login by key works; password refused, while it is on | Met on 127.0.0.1 (root key login refused too) | ssh-check.sh "SSH on" lines |
-| A unit that takes too long is found | Not met: only `systemd-analyze verify` ran | none |
+| Install and remove leave the system identical | Met (all steps, incl. cuts) | run.sh "remove puts the whole root back" and "power cut" lines |
+| Real SSH key login works; password refused while on | Met on 127.0.0.1 | ssh-check.sh "SSH on" |
+| A unit that takes too long is found | Met in a real systemd boot | unit-check.sh: "ended at its limit" |
 
-**Not tested.** Ubuntu 19.10-like root and an sshd without `Include`; power cut at each journal step; unit time limits under
-real systemd; buttons, screens and sound (real handheld, see #305).
+**Not tested.** Ubuntu 19.10 itself; buttons, screens, sound (real handheld, #305, not edited).
 
-**If this breaks, look at** run.sh section 7 (its diff shows the exact line), then the journal in `install_payloads` and
-`remove_all` (handheld/app.sh), then `ssh_turn_on` (boot.sh).
+**Not run on GitHub yet.** The workflow has the same script and pinned actions, but has not run on GitHub.
+
+**If this breaks, look at** the "power cut" lines in run.sh's report, then `journal` in app.sh and boot.sh, then
+`ssh_turn_on` in boot.sh.
