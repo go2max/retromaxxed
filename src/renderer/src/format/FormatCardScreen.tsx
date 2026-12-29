@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { FilledIn } from '../help-level/FilledIn'
+import { SECOND_CARD_NAME_SUGGESTED } from '../../../core/games-card-plan'
 
 /** One card in the reader, as the formatter's view gives it. No paths. */
 interface CardRow {
@@ -150,11 +152,15 @@ export function FormatCardScreen({ systemDriveId, onExit }: { systemDriveId: str
               </p>
               {backupWords && <p aria-live="polite">{backupWords}</p>}
 
-              <label style={{ display: 'block', marginTop: 16 }}>
-                Name of the card
-                <br />
-                <input value={label} maxLength={11} onChange={(e) => setLabel(e.target.value)} style={{ width: 200 }} />
-              </label>
+              {/* The name is filled in with its reason. It is the one the dArkOS guide gives a second card, and the person can change it. */}
+              <div style={{ marginTop: 16 }}>
+                <FilledIn
+                  label="Name of the card"
+                  value={label}
+                  reason={`${SECOND_CARD_NAME_SUGGESTED} is the name the dArkOS guide gives a second card, so the two cards are not mixed up. Change it if your system needs another.`}
+                  onChange={setLabel}
+                />
+              </div>
               <p>Up to 11 letters, digits, “_” or “-”. Not EASYROMS, which is your system card’s name.</p>
 
               {needsTyped && (
