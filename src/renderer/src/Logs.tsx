@@ -250,7 +250,7 @@ export function LogsTab({ view, onGoTo }: { view: LogsView; onGoTo: (tab: 'backu
       {loading ? (
         <p className="muted">Reading the logs…</p>
       ) : failed ? (
-        <p className="callout problem">Couldn't read the logs on this card. Your card wasn't changed.</p>
+        <p className="callout problem" role="alert">Couldn't read the logs on this card. Your card wasn't changed.</p>
       ) : logs.length === 0 ? (
         <>
           <p>No logs on this card yet.</p>

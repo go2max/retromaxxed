@@ -5,10 +5,11 @@ Release notes are built from the commit history, then saved as a **draft** relea
 ## Steps for a release
 
 1. Make sure the pull requests for the release are merged into the main branch.
-2. Push a version tag, for example `v1.2.0`. The tag must match the version in `package.json`.
-3. The **Release** workflow runs. It builds all downloads, the update files (`latest*.yml`, blockmaps, `app-update.yml`), checks them, writes `SHA256SUMS.txt`, and makes ONE draft release named after the tag. The notes come from the commits.
-4. Open the draft on GitHub. Add a short summary and any warnings at the top (replace the comment line).
-5. Check the entries and the **Card writing** section, then publish it by hand.
+2. Check the handheld helper version. If anything under `handheld/` changed since the previous tag (`git log --oneline <previous-tag>..HEAD -- handheld/`), raise `HELPER_VERSION` in `src/core/handheld.ts` (for example `0.1.0` to `0.1.1`). The scripts take the number from that one constant when the app is built, so they need no other edit. If no change touched `handheld/`, leave it. If there is no previous tag, the first release ships the number already in the file.
+3. Push a version tag, for example `v1.2.0`. The tag must match the version in `package.json`.
+4. The **Release** workflow runs. It builds all downloads, the update files (`latest*.yml`, blockmaps, `app-update.yml`), checks them, writes `SHA256SUMS.txt`, and makes ONE draft release named after the tag. The notes come from the commits.
+5. Open the draft on GitHub. Add a short summary and any warnings at the top (replace the comment line).
+6. Check the entries and the **Card writing** section, then publish it by hand.
 
 The **Release notes** workflow is started by hand only (Run workflow, with the tag name). If a published release already exists for the tag, nothing is changed.
 
