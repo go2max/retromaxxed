@@ -21,6 +21,7 @@ import { consoleInfo, consoleName } from './consoles'
 import { isSaveFileName } from './saves'
 import { copyJobs, nameProblem, reservedNameProblem, STUDIO, toJob, type Job, type PlacedRecord, type SourceFile } from './bring-over'
 import type { CopyOutcome } from './move-types'
+import { checkCardGames, type CardGame } from './game-complete-card'
 
 // ---- Public types ----
 
@@ -84,6 +85,11 @@ export interface RunOptions {
   selected: string[]
   /** 'saves' copies only the saves (phase 0); 'rest' everything else; 'all' both. Lets the page say "Saves are done". */
   part?: 'saves' | 'rest' | 'all'
+  /**
+   * Test hook: stop after at least this many files have been placed (checked after each batch). Deterministic,
+   * unlike a stop from the window. Not used by the page.
+   */
+  stopAfterFiles?: number
   signal?: AbortSignal
   onProgress?: (p: { files: number; totalFiles: number; bytes: number; totalBytes: number }) => void
 }
@@ -343,6 +349,35 @@ function isInside(child: string, parent: string): boolean {
   return c === p || c.startsWith(p.endsWith(sep) ? p : p + sep)
 }
 
+/** Disc and image types the complete-game check can judge from their own bytes. */
+const CHECKABLE = /\.(bin|iso|img|cue|chd|cso|gdi|pbp|zip|7z)$/i
+const MAX_CHECKED = 10_000
+
+/**
+ * Runs the complete-game check on the source's game files that it can judge. A file called incomplete or damaged is
+ * left out and listed with the reason. "Can't tell" is copied and noted. Returns the set of leftover ids ("key/rel").
+ */
+async function cutOffSet(root: string, entries: ScanEntry[], walk: Walked): Promise<Set<string>> {
+  const games: CardGame[] = []
+  for (const e of entries) {
+    if (e.kind !== 'game' || !CHECKABLE.test(e.rel)) continue
+    if (games.length >= MAX_CHECKED) break
+    const name = e.rel.split('/').pop()!
+    games.push({ id: `${e.section}/${e.rel}`, consoleFolder: e.section, fileName: name, bytes: e.size })
+  }
+  const out = new Set<string>()
+  if (games.length === 0) return out
+  const result = await checkCardGames(root, games)
+  for (const row of result.rows) {
+    if (row.verdict === 'incomplete' || row.verdict === 'looks-damaged') {
+      out.add(row.id)
+      note(walk, row.id, `Looks cut off or damaged, so it was not copied (${row.reason})`)
+    }
+  }
+  if (result.couldNotOpen > 0) note(walk, '(checked games)', `${result.couldNotOpen} could not be opened to check, and were copied as can't tell.`)
+  return out
+}
+
 /**
  * Reads the source and the target and works out the copy. Changes nothing.
  * `targetRoot` is the games partition's folder. `sourceFolder` is the folder the person chose.
@@ -376,6 +411,8 @@ export async function planFill(sourceFolder: string, targetRoot: string): Promis
     }
     const walk = await walkSource(found.root)
     const state = await readState(targetRoot)
+    // Discs that the complete-game check calls incomplete or damaged are listed and not copied. Read only.
+    const cut = await cutOffSet(found.root, walk.entries, walk)
 
     const bySection = new Map<string, ScanEntry[]>()
     for (const e of walk.entries) {
@@ -417,6 +454,7 @@ export async function planFill(sourceFolder: string, targetRoot: string): Promis
         isConsole: info !== undefined
       }
       for (const e of list) {
+        if (cut.has(`${key}/${e.rel}`)) continue
         const parts = e.rel.split('/')
         const bad = parts.map(nameOk).find((p) => p !== null)
         if (bad) {
@@ -528,11 +566,24 @@ export async function runFill(plan: FillPlan, options: RunOptions): Promise<RunR
     job.sha256 = stored && stored.size === job.size ? stored.sha256 : null
     jobs.push(job)
   }
-  const outcome = await copyJobs(jobs, [], {
-    signal: options.signal,
-    onProgress: options.onProgress,
-    onPlaced: (records) => writeState(plan.targetRoot, records)
-  })
+  const stopper = new AbortController()
+  const onAbort = () => stopper.abort()
+  options.signal?.addEventListener('abort', onAbort)
+  let placed = 0
+  let outcome: CopyOutcome
+  try {
+    outcome = await copyJobs(jobs, [], {
+      signal: stopper.signal,
+      onProgress: options.onProgress,
+      onPlaced: async (records) => {
+        await writeState(plan.targetRoot, records)
+        placed += records.length
+        if (options.stopAfterFiles !== undefined && placed >= options.stopAfterFiles) stopper.abort()
+      }
+    })
+  } finally {
+    options.signal?.removeEventListener('abort', onAbort)
+  }
   return { outcome, doneEarlier }
 }
 

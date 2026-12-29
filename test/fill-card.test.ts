@@ -350,7 +350,7 @@ describe('fixes after review', () => {
     const big = `${base}/big/roms`
     for (let i = 0; i < 20000; i++) {
       const folder = i % 3 === 0 ? 'BIOS' : i % 3 === 1 ? 'Ports' : 'gb'
-      await put(`${big}/${folder}/f${i}.bin`, Buffer.alloc(10, 1))
+      await put(`${big}/${folder}/f${i}.gb`, Buffer.alloc(10, 1))
     }
     const target = await freshTarget('twenty')
     const t0 = Date.now()
@@ -364,4 +364,34 @@ describe('fixes after review', () => {
     console.log(`planFill 20,000 files: ${ms} ms`)
     expect(ms).toBeLessThan(5000)
   }, 180_000)
+})
+
+describe('cut-off games and a deterministic stop', () => {
+  it('lists a cut-off zip as left out with a reason, and does not copy it', async () => {
+    // A zip that starts like one but ends early: the check must call it not complete.
+    const cut = Buffer.concat([Buffer.from('PK\x03\x04', 'latin1'), Buffer.alloc(300, 0x41)])
+    await put(`${base}/cut/roms/gb/cut-game.zip`, cut)
+    await put(`${base}/cut/roms/gb/fine-game.gb`, Buffer.alloc(2048, 4))
+    const target = await freshTarget('cutoff')
+    const plan = await planFill(`${base}/cut/roms`, target)
+    expect(plan.refusal).toBeNull()
+    expect(plan.jobs.some((j) => j.rel.includes('cut-game.zip'))).toBe(false)
+    expect(plan.jobs.some((j) => j.rel === 'gb/fine-game.gb')).toBe(true)
+    expect(plan.leftOut.some((l) => l.rel.includes('cut-game.zip') && /cut off or damaged/.test(l.reason))).toBe(true)
+  })
+
+  it('stops after N files, keeps what finished, and carries on without copying them again', async () => {
+    const target = await freshTarget('stopn')
+    const plan = await planFill(`${base}/src/roms`, target)
+    const sections = plan.sections.map((s) => s.key).filter((k) => k !== 'tools')
+    const first = await runFill(plan, { selected: sections, stopAfterFiles: 500 })
+    expect(first.outcome.status).toBe('failed')
+    const recorded = await readState(target)
+    expect(recorded.size).toBeGreaterThanOrEqual(500)
+    expect(recorded.size).toBeLessThan(plan.jobs.length)
+    const again = await runFill(await planFill(`${base}/src/roms`, target), { selected: sections })
+    expect(again.outcome.status).toBe('done')
+    expect(again.doneEarlier).toBe(recorded.size)
+    expect((await checkFilled(target)).rows.every((r) => r.status === 'fine')).toBe(true)
+  }, 120_000)
 })
