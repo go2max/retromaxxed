@@ -8,7 +8,7 @@
  */
 import { randomBytes } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { lstat, readFile } from 'node:fs/promises'
+import { lstat, readdir, readFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { applyStreamedFiles } from '../../core/changes'
 import { freeBytesOf, isFat } from '../../core/archives'
@@ -75,19 +75,28 @@ function parseChoices(raw: unknown): Record<string, string> | null {
   return out
 }
 
-/** Card paths that already exist, using "/" between parts. Only names of the chosen type's consoles are looked at. */
-async function existingOn(root: string, files: IncomingFile[]): Promise<Set<string>> {
-  const found = new Set<string>()
-  for (const file of files) {
-    const ext = extname(file.name).toLowerCase()
-    for (const console of consolesForExt(ext)) {
-      const rel = `${console.folder}/${file.name}`
-      const abs = join(root, console.folder, file.name)
-      const info = await lstat(abs).catch(() => null)
-      if (info !== null) found.add(rel.toLowerCase())
+/**
+ * What is on the card in the console folders these files could go to. Card paths use "/" between parts, lower-cased
+ * in `existing`. Returns null when a folder can't be read or is not a plain folder, so nothing is shown as clear.
+ */
+async function cardListing(root: string, files: IncomingFile[]): Promise<{ existing: Set<string>; games: { folder: string; fileName: string }[] } | null> {
+  const folders = new Set<string>()
+  for (const file of files) for (const console of consolesForExt(extname(file.name).toLowerCase())) folders.add(console.folder)
+  const existing = new Set<string>()
+  const games: { folder: string; fileName: string }[] = []
+  for (const folder of folders) {
+    const dir = join(root, folder)
+    const info = await lstat(dir).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? 'missing' : null))
+    if (info === 'missing') continue
+    if (info === null || !info.isDirectory()) return null
+    const names = await readdir(dir).catch(() => null)
+    if (names === null) return null
+    for (const fileName of names) {
+      existing.add(`${folder}/${fileName}`.toLowerCase())
+      games.push({ folder, fileName })
     }
   }
-  return found
+  return { existing, games }
 }
 
 function publicPlan(plan: ImportPlan, planId: string, session: Session) {
@@ -105,7 +114,8 @@ function publicPlan(plan: ImportPlan, planId: string, session: Session) {
       console: i.folder ? consoleName(i.folder) : null,
       folder: i.folder,
       group: i.group,
-      to: i.rel
+      to: i.rel,
+      warning: i.warning
     })),
     needChoice: plan.needChoice,
     readyCount: plan.readyCount,
@@ -186,11 +196,12 @@ const choose: ToolAction = async (context, args) => {
   const freeBytes = await freeBytesOf(root)
   if (freeBytes === null) return { status: 'refused', reason: "The card's free space couldn't be measured. Nothing was copied." }
   const fat = isFat(partition.filesystem)
-  const existing = await existingOn(root, files)
+  const listing = await cardListing(root, files)
+  if (listing === null) return { status: 'refused', reason: "A console folder on the card couldn't be read, so nothing was checked or copied." }
   const planId = randomBytes(8).toString('hex')
-  const session: Session = { planId, partition, picks, files, existing, freeBytes, fat, lastSignature: null, lastChoices: null }
+  const session: Session = { planId, partition, picks, files, existing: listing.existing, freeBytes, fat, lastSignature: null, lastChoices: null }
   sessions.set(context.drive.id, session)
-  const first = planImport({ files, choices: {}, existing, freeBytes, fat })
+  const first = planImport({ files, choices: {}, existing: listing.existing, cardGames: listing.games, freeBytes, fat })
   return publicPlan(first, planId, session)
 }
 
@@ -210,8 +221,9 @@ async function replan(context: ToolContext, args: unknown): Promise<{ plan: Impo
   if (!root || !parts.some((p) => p.mountPath === root)) return { refused: 'The games partition has changed. Choose the files again.' }
   const freeNow = await freeBytesOf(root)
   if (freeNow === null) return { refused: "The card's free space couldn't be measured. Nothing was copied." }
-  const existingNow = await existingOn(root, session.files)
-  const plan = planImport({ files: session.files, choices, existing: existingNow, freeBytes: freeNow, fat: session.fat })
+  const listing = await cardListing(root, session.files)
+  if (listing === null) return { refused: "A console folder on the card couldn't be read. Nothing was copied." }
+  const plan = planImport({ files: session.files, choices, existing: listing.existing, cardGames: listing.games, freeBytes: freeNow, fat: session.fat })
   return { plan, session, choices }
 }
 
