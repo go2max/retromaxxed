@@ -234,13 +234,16 @@ describe('the first look at the card', () => {
     expect(checkFormatTarget({ ...targetFor('linux'), size: 4 * 1024 * GB }, [huge], [], 'linux', [])).toMatchObject({ reason: 'not-allowed' })
   })
 
-  it('refuses a card that holds the app or the home folder', async () => {
-    const mount = join(ROOT, 'inside-protected')
-    await mkdir(mount, { recursive: true })
-    const withMount = card(LINUX_CARD, 'SD Card Reader', CARD_SIZE, [part('SPARE', 'vfat', CARD_SIZE, mount)])
-    const t = { ...targetFor('linux'), partitions: [part('SPARE', 'vfat', CARD_SIZE, mount)] }
-    // The protected folder lies inside the card, so the card holds it.
-    expect(checkFormatTarget(t, [withMount], [], 'linux', [join(mount, 'home')])).toMatchObject({ reason: 'not-allowed' })
+  it.each([
+    ['linux', LINUX_CARD, '/media/ann/SPARE', '/media/ann/SPARE/home/ann', '/home/ann'],
+    ['darwin', MAC_CARD, '/Volumes/SPARE', '/volumes/spare/Users/ann', '/Users/ann'],
+    ['win32', WIN_CARD, 'E:\\', 'e:\\Users\\ann', 'C:\\Users\\ann']
+  ] as const)('refuses a card that holds the app or the home folder (%s)', (platform, id, mount, inside, elsewhere) => {
+    const parts = [part('SPARE', 'vfat', CARD_SIZE, mount)]
+    const withMount = card(id, 'SD Card Reader', CARD_SIZE, parts)
+    const t = { ...targetFor(platform), partitions: parts }
+    expect(checkFormatTarget(t, [withMount], [], platform, [inside])).toMatchObject({ reason: 'not-allowed' })
+    expect(checkFormatTarget(t, [withMount], [], platform, [elsewhere])).toMatchObject({ ok: true })
   })
 })
 

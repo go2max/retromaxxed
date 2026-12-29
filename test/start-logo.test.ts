@@ -337,7 +337,9 @@ describe('start-up picture on the card', () => {
     await rm(join(boot, 'logo.bmp'), { recursive: true })
     await put(boot, 'logo.bmp', makeBmp(8, 8, 24, false, stripes))
     await put(boot, 'LOGO.BMP', makeBmp(8, 8, 24, false, stripes))
-    expect(await readStartLogo(drive)).toMatchObject({ state: 'refused' })
+    // Windows and Mac disks can't hold both names: there the second one replaced the first, and one file is no problem.
+    const both = (await readdir(boot)).filter((n) => n.toLowerCase() === 'logo.bmp').length === 2
+    expect(await readStartLogo(drive)).toMatchObject({ state: both ? 'refused' : 'found' })
   })
 
   it('a full start-up partition leaves the old picture in place and says how much room is needed', async () => {
