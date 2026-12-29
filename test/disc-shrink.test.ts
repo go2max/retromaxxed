@@ -175,7 +175,7 @@ describe('scan', () => {
     expect(again.games.map((g) => g.title)).toEqual(['Solo Racer (Europe)'])
   })
 
-  it('offers a single raw image with no .cue, and says why a Dreamcast .gdi set is not converted', async () => {
+  it('offers a single raw image with no .cue, and refuses a Dreamcast .gdi set whose sheet is unreadable, saying why', async () => {
     await put('psx/Raw Image (USA).img', discBytes(40, 0, 0, 30))
     await put('dreamcast/Dream Set (Disc 1).gdi', 'x')
     await put('dreamcast/Dream Set (Disc 2).gdi', 'y')
@@ -183,8 +183,9 @@ describe('scan', () => {
     const raw = scan.games.find((g) => g.title === 'Raw Image (USA)')
     expect(raw?.ok, raw?.reason).toBe(true)
     expect(raw?.discs[0]?.chdName).toBe('Raw Image (USA).chd')
-    expect(scan.games.some((g) => g.title.startsWith('Dream Set'))).toBe(false)
-    expect(scan.notes.join(' ')).toMatch(/Dreamcast \.gdi discs are not converted yet/)
+    const dream = scan.games.find((g) => g.title.startsWith('Dream Set'))!
+    expect(dream.ok).toBe(false)
+    expect(dream.reason).toMatch(/track count/)
   })
 
   it('refuses a disc whose ISO 9660 header says it is bigger than the file', async () => {
