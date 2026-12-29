@@ -417,12 +417,12 @@ ipcMain.handle('cards:scan', async (_event, id: unknown): Promise<CardReport | n
 })
 
 // The kind of every card now plugged in, after the person's choices. Only ids, names and kinds go to the window.
-ipcMain.handle('cards:kinds', async (): Promise<{ id: string; name: string; kind: CardLayout }[]> => {
+ipcMain.handle('cards:kinds', async (): Promise<{ id: string; name: string; kind: CardLayout; empty: boolean | null }[]> => {
   const saved = await loadCorrections()
-  const out: { id: string; name: string; kind: CardLayout }[] = []
+  const out: { id: string; name: string; kind: CardLayout; empty: boolean | null }[] = []
   for (const drive of await findCards()) {
     const report = withKindApplied(await scanCard(drive), drive, saved)
-    out.push({ id: drive.id, name: drive.name, kind: report.layout })
+    out.push({ id: drive.id, name: drive.name, kind: report.layout, empty: report.empty ?? null })
   }
   return out
 })

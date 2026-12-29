@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cardRoles, TAKE_OUT_HELP, type RoleCard } from '../src/core/card-roles'
+import { cardRoles, emptyFact, TAKE_OUT_HELP, type RoleCard } from '../src/core/card-roles'
 
 const card = (id: string, over: Partial<RoleCard> = {}): RoleCard => ({ id, name: id, size: 64e9, hasSystem: null, empty: null, ...over })
 
@@ -36,5 +36,21 @@ describe('cardRoles', () => {
     expect(cardRoles(same).status).toBe('ask')
     const bad = [card('a', { hasSystem: true, empty: true }), card('a', { hasSystem: true, empty: true })]
     expect(cardRoles(bad).status).toBe('ask')
+  })
+})
+
+describe('emptyFact', () => {
+  it('is empty when every partition is listed and holds only hidden entries', () => {
+    expect(emptyFact([[], ['.Trashes', 'System Volume Information']])).toBe(true)
+  })
+
+  it('is not empty when any visible entry is there', () => {
+    expect(emptyFact([[], ['roms.txt']])).toBe(false)
+    expect(emptyFact([['EASYROMS']])).toBe(false)
+  })
+
+  it('is unknown, never empty, when a partition could not be listed or is not mounted', () => {
+    expect(emptyFact([[], null])).toBeNull()
+    expect(emptyFact([])).toBeNull()
   })
 })

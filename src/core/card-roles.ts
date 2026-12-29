@@ -38,3 +38,20 @@ export function cardRoles(cards: readonly RoleCard[]): CardRoles {
   const alike = cards.length === 2 && cards[0]!.size !== null && cards[0]!.size === cards[1]!.size && cards[0]!.hasSystem === cards[1]!.hasSystem
   return { status: 'ask', help: alike ? TAKE_OUT_HELP : null, ids }
 }
+
+/**
+ * Names the card keeps for itself: the system's and the computer's hidden or housekeeping entries. They don't make a card
+ * "not empty". Anything else does.
+ */
+export function isSystemHidden(name: string): boolean {
+  return name.startsWith('.') || /^(system volume information|\$recycle\.bin|lost\.dir|trashes)$/i.test(name)
+}
+
+/**
+ * Whether a card is empty: every mounted partition was listed and holds nothing but the system's hidden entries.
+ * A partition that can't be listed or isn't mounted is unknown (null), never "empty".
+ */
+export function emptyFact(listings: readonly (readonly string[] | null)[]): boolean | null {
+  if (listings.length === 0 || listings.some((l) => l === null)) return null
+  return listings.every((l) => l!.every(isSystemHidden))
+}

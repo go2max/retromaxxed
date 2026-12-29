@@ -18,6 +18,7 @@ import {
 import { identifyBoard } from './board'
 import { readHelperSystem } from './helper-system'
 import { SECOND_CARD_NAME } from './card-kind'
+import { emptyFact } from './card-roles'
 import type { BootOtherFile, CardLayout, CardReport, ConsoleSummary, Drive, DtbFile, DtbProblem, Partition } from './types'
 
 const BOOT_LABELS = new Set(['BOOT', 'EMUELEC'])
@@ -71,11 +72,18 @@ export async function scanCard(drive: Drive, isSample = false): Promise<CardRepo
   }
 
   // A mounted partition whose top folder can't be listed is unreadable, even when it isn't the games or start-up one.
+  // The names in each partition's top folder. They give the "empty" fact: a partition not listed is never "empty".
+  const listings: (string[] | null)[] = []
   for (const partition of drive.partitions) {
-    if (!partition.mountPath || unreadable) continue
-    const listed = await readdir(partition.mountPath).then(() => true, () => false)
-    if (!listed) unreadable = "A part of this card couldn't be listed, so this card's kind is unknown."
+    if (!partition.mountPath || unreadable) {
+      listings.push(null)
+      continue
+    }
+    const names = await readdir(partition.mountPath).then((list) => list.map(String), () => null)
+    if (names === null) unreadable = "A part of this card couldn't be listed, so this card's kind is unknown."
+    listings.push(names)
   }
+  const empty = unreadable ? null : emptyFact(listings)
   const layout: CardLayout = unreadable
     ? 'unknown'
     : identifyLayout(boot !== undefined, games !== undefined)
@@ -107,6 +115,7 @@ export async function scanCard(drive: Drive, isSample = false): Promise<CardRepo
     board,
     screen,
     layout,
+    empty,
     dtbs,
     otherFiles,
     consoles,

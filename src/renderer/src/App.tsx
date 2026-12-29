@@ -32,7 +32,7 @@ export function App() {
   answered.current = help.level !== null
   const labels = cardLabels(cards ?? [])
   // The kind of each listed card, as the scan and the person's choices give it. Null until it has been read.
-  const [kinds, setKinds] = useState<{ id: string; name: string; kind: CardLayout }[] | null>(null)
+  const [kinds, setKinds] = useState<{ id: string; name: string; kind: CardLayout; empty: boolean | null }[] | null>(null)
   const [kindVersion, setKindVersion] = useState(0)
   const cardIds = (cards ?? []).map((c) => c.id).join('\n')
   useEffect(() => {
@@ -255,9 +255,9 @@ function Welcome({ onSample, setUp }: { onSample: () => void; setUp: { cards: Se
   )
 }
 
-/** A listed card as the start sees it. "Has a system" comes from the card's kind, which the scan reads. Empty is not read yet. */
-function setUpCard(card: Drive, name: string, kinds: { id: string; kind: CardLayout }[] | null): SetUpCard {
-  const kind = kinds?.find((k) => k.id === card.id)?.kind
-  const hasSystem = kind === undefined ? null : kind === 'system-and-games' || kind === 'system-only'
-  return { id: card.id, name, size: card.size, hasSystem, empty: null }
+/** A listed card as the start sees it. "Has a system" and "empty" come from the scan (cards:kinds). */
+function setUpCard(card: Drive, name: string, kinds: { id: string; kind: CardLayout; empty: boolean | null }[] | null): SetUpCard {
+  const found = kinds?.find((k) => k.id === card.id)
+  const hasSystem = found === undefined ? null : found.kind === 'system-and-games' || found.kind === 'system-only'
+  return { id: card.id, name, size: card.size, hasSystem, empty: found?.empty ?? null }
 }
