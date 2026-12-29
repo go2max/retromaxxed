@@ -147,6 +147,18 @@ export class SafeFilesService {
     return !!(await this.load()).keyBase64
   }
 
+  /** Removes the stored key. The yes given before is kept; the person asked to remove only the key. */
+  async removeKey(): Promise<void> {
+    const s = await this.load()
+    delete s.keyBase64
+    await this.save()
+  }
+
+  /** Whether the system can protect a key right now. Asked before any key is typed in. */
+  canProtectKey(): boolean {
+    return this.opts.keyStore.isEncryptionAvailable()
+  }
+
   private readKey(s: QueueFile): string | null {
     if (!s.keyBase64) return null
     try {

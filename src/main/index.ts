@@ -67,6 +67,7 @@ import { handheldChecking } from './handheld'
 import { toolsRunning } from './tools'
 import { applySavedTheme, registerThemeHandlers, windowBackground } from './theme'
 import { installHelpGate, loadHelpLevel, registerHelpLevelHandlers } from './help-level'
+import { registerSafeFilesHandlers } from './safe-files-ipc'
 import { registerTools } from './tools'
 import { registerSaveHandlers } from './saves'
 import type {
@@ -1200,6 +1201,7 @@ ipcMain.handle('cheats:save', async (_event, id: unknown, gameId: unknown, codes
 
 registerThemeHandlers()
 registerHelpLevelHandlers()
+registerSafeFilesHandlers()
 
 ipcMain.handle('links:project', () => shell.openExternal(SITE))
 ipcMain.handle('links:handheld-app', () => shell.openExternal(handheldSourceUrl(__BUILD_COMMIT__)))
