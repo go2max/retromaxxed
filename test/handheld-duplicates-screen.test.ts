@@ -330,6 +330,8 @@ describe.skipIf(!linux)('Find duplicates', () => {
     expect(menus(before).flatMap((m) => m.items).filter((i) => i.includes('Super Game'))).toHaveLength(3)
     runApp(['menu:Find duplicates', 'menu:One per game in Find a game: off', 'menu:Back'])
     expect(readFileSync(join(cardDir(), 'duplicates.conf'), 'utf8')).toContain('one_per_game=1')
+    // The last search survives until the handheld restarts (it lives in /dev/shm): a restart is simulated.
+    rmSync(join(fs, 'dev/shm/rk3326-studio-find-state'), { force: true })
     const after = runApp(['menu:Find a game', 'menu:S (1)', 'menu:Show results (1)', 'cancel', 'cancel'])
     // With the switch on, the letter S counts only the copy to keep; then its results show it.
     expect(menus(after).find((m) => m.text.startsWith('Press a letter'))!.items).toContain('S (1)')
@@ -470,15 +472,13 @@ describe.skipIf(!linux)('the index that the duplicate groups read', () => {
     expect(texts(r).join('\n')).toContain('No copies of the same game were found.')
   })
 
-  it('a name split by a line break is not listed as a game with a size', () => {
+  it('a name split by a line break is left out, with a note, and is never grouped', () => {
     standardCard()
     game('snes', 'Line\nBreak (USA).sfc')
     runApp(['menu:Find a game', 'cancel'])
-    // The name is split into two lines by the find listing; the piece without a size has "-" for its size, so it is
-    // never grouped, and a put of either piece finds no such game on the card.
-    const rows = index().split('\n').filter((l) => l.startsWith('G\thome\tsnes\tLine'))
-    expect(rows).toHaveLength(1)
-    expect(rows[0]!.split('\t').slice(5)).toEqual(['-', '-'])
+    // The listing reads names one by one, so the name is seen whole and left out (not split into two games).
+    expect(index().split('\n').filter((l) => l.startsWith('G\thome\tsnes\tLine') || l.startsWith('G\thome\tsnes\tBreak'))).toEqual([])
+    expect(index()).toContain('have a line break in the name')
   })
 
   it('10,000 games: the groups are found in one pass, and the time is written down', () => {
