@@ -23,6 +23,10 @@ The app asks, once, how much it should do by itself: **Do it for me** or **Let m
 | `<MoreChoices title>` | `src/renderer/src/help-level/MoreChoices.tsx` | Technical choices under a plain title. Folded in "Do it for me", open in "Let me decide". Uses the native disclosure element. |
 | `decideSystemFill(input)` | `src/core/system-fill.ts` | Step 2 (which system): fills in the one confirmed, tested system for a known board, and clears a filled-in choice when the card's board changes. Never replaces a choice the person made. The main process passes in `autoFill` (from the answer); this file never reads the answer. |
 
+## The answer on the handheld's card
+
+When the handheld helper is on a card, the answer is also written to that card's `settings.conf`, as one line: `help=auto` or `help=technical`. It is written only inside the existing settings save (`saveSettings` in `src/core/handheld.ts`), and every other save carries the card's line forward unchanged. An unknown value (for example `help=someday`) reads as not answered, and the next save drops it. Nothing new is written to a card for this.
+
 ## The gate (main process)
 
 `installHelpGate()` in `src/main/help-level.ts` wraps `ipcMain.handle`. It is called in `src/main/index.ts` before the first handler that touches a card is registered. Every channel not listed in `OPEN_BEFORE_ANSWER` throws until the question is answered. Before adding a channel to that list, check that it reads and changes nothing on a card.
