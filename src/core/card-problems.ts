@@ -18,7 +18,7 @@ import type { SpaceLine, SpaceSaverReport } from './space-saver'
 import { clockAsk } from './clock-match'
 import type { PartitionCheck } from './write-gate'
 
-export type ProblemId = 'card-files' | 'damaged-files' | 'worth-a-look' | 'shut-down' | 'wrong-clock' | 'duplicates' | 'mac-leftovers' | 'card-read'
+export type ProblemId = 'card-files' | 'damaged-files' | 'worth-a-look' | 'shut-down' | 'wrong-clock' | 'duplicates' | 'mac-leftovers' | 'save-settings' | 'card-read'
 
 export interface ProblemLink {
   /** A tool id in src/main/tools. Null when no tool has a link yet. */
@@ -57,6 +57,8 @@ export interface ProblemInputs {
   space?: SpaceSaverReport | null
   /** Undefined: the clock was not asked here. Null: it could not be read. */
   clock?: ClockInput | null
+  /** Undefined: not asked. Null: no settings report on the card. savesOnClose null: the report does not say. */
+  saves?: { savesOnClose: boolean | null } | null
 }
 
 export interface ProblemList {
@@ -75,8 +77,9 @@ const RANK: Record<ProblemId, number> = {
   'wrong-clock': 3,
   duplicates: 4,
   'mac-leftovers': 5,
-  'worth-a-look': 6,
-  'card-read': 7,
+  'save-settings': 6,
+  'worth-a-look': 7,
+  'card-read': 8,
 }
 
 const MB = 1024 * 1024
@@ -87,9 +90,10 @@ const TITLES = {
   'wrong-clock': 'Clock',
   duplicates: 'Duplicate games',
   'mac-leftovers': 'Mac leftovers',
+  'save-settings': 'Save settings',
 } as const
 
-export const SAVE_SETTINGS_NOTE = 'Save settings are not in this list. Use "Why no save" for them.'
+export const SAVE_SETTINGS_NOTE = 'Save settings: the list says only whether the handheld app is set to write in-game saves as you play. "Why no save" checks the rest.'
 export const CLOCK_NOT_ASKED_NOTE = 'The clock is not in this list, because it was not asked here. Check it on the Handheld tab.'
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n.toLocaleString('en-US')} ${many}`)
@@ -151,7 +155,7 @@ export function buildProblemList(input: ProblemInputs): ProblemList {
         rank: RANK['damaged-files'],
         status: 'problem',
         title: TITLES['damaged-files'],
-        sentence: `${plural(damaged, 'file is', 'files are')} damaged: ${plural(damaged, 'it is', 'they are')} shorter, or not what the name says.`,
+        sentence: `${plural(damaged, 'file', 'files')} ${damaged === 1 ? 'is' : 'are'} damaged: shorter than the header says, or not what the name says.`,
         count: damaged,
         what: health.many
           ? `${MANY_DAMAGED}+ files are damaged. Back up what is on this card first. Install nothing more on it. Use a new card for anything else. Damaged files do not on their own prove the card is worn out or fake.`
@@ -211,6 +215,23 @@ export function buildProblemList(input: ProblemInputs): ProblemList {
     }
   }
 
+  // 5. Save settings: the handheld app's report says whether in-game saves are only written on closing.
+  if (input.saves === undefined) {
+    // not asked: nothing to say
+  } else if (input.saves === null || input.saves.savesOnClose === null) {
+    add(unknown('card-read', TITLES['save-settings'], "The handheld's settings do not say when in-game saves are written, so this is not known.", 'Open the Saves tab and read the note there. Until the settings say, this is not known to be fine.', { toolId: 'why-no-save', label: 'Why no save' }))
+  } else if (input.saves.savesOnClose) {
+    add({
+      id: 'save-settings',
+      rank: RANK['save-settings'],
+      status: 'problem',
+      title: TITLES['save-settings'],
+      sentence: 'In-game saves are only written to the card when you close the game. If the handheld stops suddenly, that progress can be lost.',
+      count: null,
+      what: 'Turn on "Write in-game saves to the card" in the handheld app\'s settings, under Saving.',
+      link: { toolId: 'why-no-save', label: 'Saves: the setting' },
+    })
+  } else ok.push(TITLES['save-settings'])
   notes.push(SAVE_SETTINGS_NOTE)
   items.sort((a, b) => {
     if (a.status !== b.status) return a.status === 'problem' ? -1 : 1
@@ -225,7 +246,7 @@ function unknown(id: ProblemId, title: string, sentence: string, what: string, l
 
 function spaceProblem(line: SpaceLine): Problem | null {
   const id: 'duplicates' | 'mac-leftovers' = line.id === 'mac-leftovers' ? 'mac-leftovers' : 'duplicates'
-  const size = `${(line.bytes / MB).toFixed(1)} MB`
+  const size = line.bytes >= MB ? `${(line.bytes / MB).toFixed(1)} MB` : `${Math.max(1, Math.round(line.bytes / 1024))} KB`
   if (line.status === 'unreadable') {
     return unknown('card-read', TITLES[id], `Couldn't read the ${id === 'duplicates' ? 'duplicate games' : 'Mac leftovers'} list, so it is not known. This is not the same as fine.`, 'Run Space Saver again.', { toolId: 'space-saver', label: 'Space Saver' })
   }

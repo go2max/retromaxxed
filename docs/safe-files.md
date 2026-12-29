@@ -19,7 +19,7 @@ The same page also says the Public API must not be used in commercial products o
 | Requests counted before they are sent | A slot is counted before each request, so a request that fails or hangs still uses it. | `checkOne()` in `src/main/safe-files-service.ts` |
 | One at a time | Checks run one after another, so two checks at once cannot both pass the limit. Saves of the queue also run one after another. | `turn()` and `save()` in the same file |
 | Not for commercial products | The app is free software (GPL-3.0, see `LICENSE`). It is for one person's own cards. | `LICENSE` |
-| Not for business workflows that add no files | The app does not upload files. It asks about a checksum a person chose to check, for their own cards. The app is not a business workflow. This is a judgment; see below. | this page |
+| Not for business workflows that add no files | The app is for private use only (see Use below). It does not upload files. | this page |
 | One key per person | The person types their own free key. The app never shares one and never makes accounts. | `src/main/safe-files-keys.ts` |
 
 ## What is sent
@@ -35,9 +35,8 @@ The same page also says the Public API must not be used in commercial products o
 - A limit reached: the app waits (for a program) or marks the file later (for a game or archive). It never asks more than the limits allow.
 - Without a key, the app only opens the file's VirusTotal page in the browser after a click.
 
-## Open question for the maintainers
-
-The page says business workflows that add no new files are not allowed. Safe Files is a checksum lookup for a person's own cards, so we read it as personal use. If the project ever has a business or school user, or is sold, this page needs a new reading first.
+## Use
+The app is for private use: one person, their own cards, free of charge. It is not for business or commercial use.
 
 ## How this was checked
 

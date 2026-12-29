@@ -13,6 +13,8 @@ import { checkDrive } from '../../core/safety'
 import { refreshCardFiles } from '../write-gate'
 import { checkCardHealth, MANY_DAMAGED, nodeHealthSource, type HealthResult } from '../../core/card-scan'
 import { buildProblemList } from '../../core/card-problems'
+import { readHandheldReport } from '../../core/handheld'
+import { computerZone, knownZones } from '../../core/clock-match'
 import { gatherSpaceSaver, summariseSpaceSaver } from '../../core/space-saver'
 import * as fsp from 'node:fs/promises'
 import { fingerprintOf } from '../../core/save-vault'
@@ -217,7 +219,13 @@ const problems: ToolAction = async (context) => {
   const health: HealthResult | null = failed || sections.length === 0 ? null : mergeHealth(sections)
   const space = summariseSpaceSaver(await gatherSpaceSaver(context.drive, context.signal))
   if (context.signal?.aborted) return { status: 'stopped' }
-  const list = buildProblemList({ partitions, health, space })
+  // The handheld app's report on the card: the clock question and the save setting. No report: not asked (clock) or unknown (saves).
+  const report = await readHandheldReport(context.drive)
+  const clock = report
+    ? { now: Date.now(), computer: computerZone(), known: knownZones(), setClock: report.setClock, cardZone: report.timeZone, helperOnCard: report.helperOnCard }
+    : undefined
+  const saves = report ? { savesOnClose: report.savesOnClose } : null
+  const list = buildProblemList({ partitions, health, space, clock, saves })
   return { status: 'done', ...list }
 }
 

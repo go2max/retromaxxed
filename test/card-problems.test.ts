@@ -71,7 +71,7 @@ describe('one list of a card\'s problems, worst first', () => {
     expect(problems.find((p) => p.id === 'wrong-clock')!.link).toBeNull()
     // No file name or path is shown in any sentence.
     expect(JSON.stringify(list)).not.toContain('made-up')
-    expect(list.notes.some((n) => /Save settings are not in this list/.test(n))).toBe(true)
+    expect(list.notes.some((n) => /Save settings:/.test(n))).toBe(true)
   })
 
   it('a healthy card with 40,000 files gives no false alarm, and the check can be stopped', async () => {
