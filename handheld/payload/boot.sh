@@ -1791,13 +1791,28 @@ probe_wifi() {
 
 # ---- Status for the app ----
 
+# The system's own name: the title line of the plymouth theme file, when it is a plain file with a title that
+# needs no cleaning. Prints nothing otherwise (a link, a damaged or missing file, a title with odd characters).
+plymouth_title() {
+  local f="$FS/usr/share/plymouth/themes/text.plymouth" raw clean
+  [ -f "$f" ] && [ ! -L "$f" ] || return 0
+  raw=$(grep -m 1 '^title=' "$f" 2>/dev/null | cut -c 7-)
+  clean=$(printf '%s' "$raw" | tr -cd 'A-Za-z0-9 ._()-' | head -c 80)
+  [ -n "$clean" ] && [ "$clean" = "$raw" ] && printf '%s' "$clean"
+  return 0
+}
+
 write_status() { # theme
-  local system screen time tmp="$CARD/helper.json.tmp"
-  system=$(sed -n 's/^PRETTY_NAME="\(.*\)"$/\1/p' "$FS/etc/os-release" 2>/dev/null | tr -cd 'A-Za-z0-9 ._()-' | head -c 80)
+  local base system title screen time tmp="$CARD/helper.json.tmp"
+  # PRETTY_NAME says what the system is based on (Debian, Ubuntu). The name is the title in the plymouth theme file.
+  base=$(sed -n 's/^PRETTY_NAME="\(.*\)"$/\1/p' "$FS/etc/os-release" 2>/dev/null | tr -cd 'A-Za-z0-9 ._()-' | head -c 80)
+  system="$base"
+  title=$(plymouth_title)
+  [ -n "$title" ] && system="$title"
   screen=$({ tr -cd '0-9,' < "$FS/sys/class/graphics/fb0/virtual_size"; } 2>/dev/null | head -c 20)
   time=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  printf '{\n  "format": 1,\n  "version": "%s",\n  "system": "%s",\n  "screen": "%s",\n  "theme": "%s",\n  "backgrounds": "%s",\n  "screensaver": %s,\n  "recordGames": %s,\n  "time": "%s"\n}\n' \
-    "$HELPER_VERSION" "$system" "$screen" "${1:-}" "$BACKGROUNDS" "$([ "$SCREENSAVER" = 1 ] && echo true || echo false)" \
+  printf '{\n  "format": 1,\n  "version": "%s",\n  "system": "%s",\n  "base": "%s",\n  "screen": "%s",\n  "theme": "%s",\n  "backgrounds": "%s",\n  "screensaver": %s,\n  "recordGames": %s,\n  "time": "%s"\n}\n' \
+    "$HELPER_VERSION" "$system" "$base" "$screen" "${1:-}" "$BACKGROUNDS" "$([ "$SCREENSAVER" = 1 ] && echo true || echo false)" \
     "$([ "$RECORD" = 1 ] && echo true || echo false)" "$time" > "$tmp" && mv -f -- "$tmp" "$CARD/helper.json"
 }
 

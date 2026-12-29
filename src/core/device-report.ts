@@ -172,3 +172,22 @@ export function pick(fields: Partial<DeviceFields>, keys: FormField[]): Partial<
 
 /** The answers the form's two dropdowns offer. An empty string means the person did not answer. */
 export const YES_NO_CHOICES = ['Yes', 'No', "I don't know"] as const
+
+/**
+ * Copies text with the given writer (the clipboard, in the window). Returns false when the writer refuses. Never throws.
+ */
+export async function copyText(text: string, write: (text: string) => Promise<void>): Promise<boolean> {
+  try {
+    await write(text)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** The one calm sentence shown when the browser did not open. It says where the report is, and never that anything was sent. */
+export function browserFallbackNote(copied: boolean): string {
+  return copied
+    ? "Your browser didn't open, so the report is on the clipboard: paste it into the GitHub form yourself."
+    : "Your browser didn't open, and the report couldn't be copied: select the text above and copy it yourself."
+}
