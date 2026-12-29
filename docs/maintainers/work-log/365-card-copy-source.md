@@ -19,23 +19,21 @@
   the raw DOS time).
 - `list()` checks each file's space too; `walk()` also checks cross-links (first item keeps the space).
 - The test image builder now writes names as UTF-16 units. It used to drop the low half of emoji.
-- Pushed after each step, as asked. No pull request.
-
 ## Not done
 - **planFill, runFill, checkFilled, the cut-off check and copyJobs still read the folder directly.** The source
   interface exists but nothing uses it yet. The "same plan from folder and image" test is therefore at listing level only.
 - The copy-file creation (whole old card into one file, checked by read-back) is not built.
 - The guided page, its window code and the .img choice in the tool are not built.
-- Known-list is not written during a copy yet (builder exists).
+- The known-list is not written during a copy yet (builder exists).
 - card-sweep does not remove `.metadata_never_index` (it would need its own empty-file rule).
 - No mount test: this container can't mount exFAT. Cross-check is with `mkfs.exfat` and `fsck.exfat`, empty volumes only.
-- No 512 GB test: the largest test volume is small. The 512 GB limit is in the code, not tested.
+- No 512 GB test (the limit is in the code only).
 - Read speed is measured in memory only (about 250 MB/s; 20,000 files walked in 115 ms). No card number.
 
 ## Tests
 - `test/exfat-read.test.ts` (30), `test/fill-source.test.ts` (6), `test/file-list.test.ts` (9),
   `test/speed-results.test.ts` (10), `test/never-index.test.ts` (8). Existing exFAT, eject, fill and bring-over suites pass.
-- Each main check was broken once (loop check, list-line check, retry, damaged listing), and a test failed each time.
+- Each main check was broken once; a test failed each time.
 
 ## If this breaks, look at…
 - Reading a card: `src/core/exfat-read.ts` (`spaceProblem`, `walk`, `stream`).
