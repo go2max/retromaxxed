@@ -368,30 +368,36 @@
   {
     "id": "setup-my-handheld",
     "kind": "word",
-    "title": "Set up my handheld",
+    "title": "The start page",
     "also": [
+      "start page",
       "set up my handheld",
       "setup",
       "new handheld setup",
       "first setup",
-      "start setup"
+      "start setup",
+      "first screen"
     ],
-    "short": "The first screen of the app for a new handheld. It leads you, one step at a time, from your old card to a new one.",
+    "short": "The first screen of the app. Plug a card in to look at it. Or pick one of three ways: new cards for your handheld, a new card for games, or another system on a card.",
     "body": [
       {
         "type": "p",
-        "text": "Step 1 is backing up your card. Step 2 shows the steps in order. Step 3 asks for your handheld's card. Plug in the handheld's card to start."
+        "text": "New cards for my handheld leads you, one step at a time, from your old card to two new cards. Set up my new cards starts it. Try it with practice cards first uses made-up cards."
       },
       {
         "type": "p",
-        "text": "Nothing is erased until you say yes at that step."
+        "text": "Only a new card for games makes one card for games. Put another system on a card is the older way, with its own steps and backup place."
+      },
+      {
+        "type": "p",
+        "text": "Steps saved part way are offered first, with Go on with my new cards and Start over. Start over keeps the copy of the old card and touches no card."
       }
     ],
     "where": "setup",
     "links": [
+      "job-set-up-two-cards",
       "which-card-is-which",
-      "backup-first",
-      "job-set-up-two-cards"
+      "backup-first"
     ],
     "outside": [],
     "tried": "no"

@@ -396,10 +396,11 @@ describe('new cards: the whole flow with fakes', () => {
 })
 
 describe('new cards: the switch for real writes', () => {
-  it('while NEW_CARDS_WRITES_ENABLED is false, a real card is never copied from or written to', async () => {
+  it('while writes are switched off (writesEnabled false), a real card is never copied from or written to', async () => {
     const w = world()
     w.cards.set('old', drive('old', 32 * GB))
-    const c = createNewCards({ ...w.host, practice: false }, { state: initialState(), copy: null, systemPrint: null, lookPending: false, gamesPrint: null, gamesPending: false }, false)
+    // The switch is passed as false here: the app's own value is true now, and this test keeps the off-switch working.
+    const c = createNewCards({ ...w.host, practice: false, writesEnabled: false }, { state: initialState(), copy: null, systemPrint: null, lookPending: false, gamesPrint: null, gamesPending: false }, false)
     await c.event({ type: 'check-card', driveId: 'old' })
     const v = await c.event({ type: 'start' })
     expect(w.calls.copy).toBe(0)

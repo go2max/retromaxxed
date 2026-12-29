@@ -249,6 +249,7 @@ function Overview({
   report,
   onMove,
   onFormat,
+  onNewCards,
   onShowHistory,
   kind,
   handheld,
@@ -262,6 +263,7 @@ function Overview({
   report: CardReport
   onMove?: () => void
   onFormat?: () => void
+  onNewCards?: () => void
   /** Opens the black screen helper on the Tools tab. */
   onBlackScreen: () => void
   /** Opens "Fill this card from a folder" on the Tools tab. */
@@ -329,6 +331,17 @@ function Overview({
           </button>
         </p>
       </section>
+      {onNewCards && !report.isSample && report.system.family !== 'unknown' && (
+        <section className="section" aria-labelledby="new-cards-from-this">
+          <h3 id="new-cards-from-this">New cards</h3>
+          <p className="muted">Make two new cards from this one: a system card and a games card. This card is only read.</p>
+          <p>
+            <button className="primary" onClick={onNewCards}>
+              Make new cards from this one
+            </button>
+          </p>
+        </section>
+      )}
       {onMove && report.system.family === 'arkos-family' && <MoveEntry onMove={onMove} onFormat={onFormat} />}
       {!report.isSample && report.system.family !== 'arkos-family' && (
         <section className="section" aria-labelledby="games-card-entry">
@@ -616,11 +629,14 @@ export function Report({
   onEjected,
   onMove,
   onFormat,
+  onNewCards,
   startTool: openTool = null,
   onStartToolUsed,
   kind
 }: {
   report: CardReport
+  /** Opens the guided "Set up my new cards" steps with this card in the first step. Not offered on a sample. */
+  onNewCards?: () => void
   /** A tool to open as soon as this report shows (the games card just made is filled next). Used once. */
   startTool?: string | null
   onStartToolUsed?: () => void
@@ -825,6 +841,7 @@ export function Report({
               report={report}
               onMove={onMove}
               onFormat={onFormat}
+              onNewCards={onNewCards}
               onShowHistory={showHistory}
               kind={kind}
               handheld={handheld}

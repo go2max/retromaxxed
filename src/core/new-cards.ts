@@ -14,10 +14,11 @@
  */
 
 /**
- * The switch for real writes in this flow (copy, system card, games card, eject). Off: the start page shows the flow
- * only as "Try it with practice cards". The main process checks this too, not only the window.
+ * The switch for real writes in this flow (copy, system card, games card, eject). On: the start page leads to the
+ * guided steps. Off: the flow runs only as "Try it with practice cards". The main process checks this too, not only the
+ * window. Real cards are new in this version and have been tried on few of them: the page says so.
  */
-export const NEW_CARDS_WRITES_ENABLED = false
+export const NEW_CARDS_WRITES_ENABLED = true
 
 export const NEW_CARD_STEPS = ['old-card', 'system-card', 'games-card', 'into-handheld', 'compare'] as const
 export type NewCardStep = (typeof NEW_CARD_STEPS)[number]
@@ -121,6 +122,14 @@ const STOPPED: Partial<Record<NewCardStep, string>> = {
   'old-card': 'Stopped. Nothing on the old card was changed.',
   'system-card': "Stopped. This card isn't finished, so don't use it in the handheld yet.",
   'games-card': "Stopped. This card isn't finished yet. What was copied so far stays on it."
+}
+
+/**
+ * True when the steps were started and are not at their beginning: a copy made, a card written, or a later step reached.
+ * The start page offers "Go on with my new cards" and "Start over" only then.
+ */
+export function startedBefore(s: NewCardsState): boolean {
+  return s.step !== 'old-card' || s.oldCopyReady || s.systemDone || s.gamesDone
 }
 
 export function initialState(): NewCardsState {
@@ -282,13 +291,19 @@ export function nextState(state: NewCardsState, event: NewCardsEvent, ctx: NewCa
 
   if (event.type === 'room') {
     if (s.phase !== 'ready' && s.phase !== 'no-room') return s
-    if (event.ok) return { ...s, phase: 'ready', roomNeeded: null, roomFree: null, reason: s.reason }
+    // The room is kept with the state, so the page can say it before the copy starts.
+    if (event.ok) {
+      // Out of room before and enough now (another place chosen): the page says so instead of the old reason.
+      const reason = s.phase === 'no-room' ? 'The backup place has room for the copy now.' : s.reason
+      return { ...s, phase: 'ready', roomNeeded: event.needed, roomFree: event.free, reason }
+    }
+    const missing = Math.max(0, event.needed - event.free)
     return {
       ...s,
       phase: 'no-room',
       roomNeeded: event.needed,
       roomFree: event.free,
-      reason: `There is not enough room. It needs ${sizeText(event.needed)} and ${sizeText(event.free)} is free. Choose a folder or drive with more room.`
+      reason: `There is not enough room in the backup place for the copy. It needs ${sizeText(event.needed)}, ${sizeText(event.free)} is free, so ${sizeText(missing)} more is needed. Choose another place, or make room, then check again.`
     }
   }
 
@@ -435,7 +450,11 @@ const TIMING = {
 /** The page for the state. Plain words only. Every quoted name is a button on this page (test/new-cards-page.test.ts). */
 export function pageFor(state: NewCardsState): PageView {
   const stepNumber = NEW_CARD_STEPS.indexOf(state.step) + 1
-  const needsCard = (state.step === 'old-card' || state.step === 'system-card' || state.step === 'games-card') && (state.phase === 'waiting-for-card' || state.phase === 'card-refused')
+  const cardStep = state.step === 'old-card' || state.step === 'system-card' || state.step === 'games-card'
+  // A step that was stopped, or whose card was taken out, has no card after the app was closed: the list is shown again,
+  // so the card can be put back in and chosen. Without it the page would have no way on.
+  const noCardYet = state.card === null && (state.phase === 'stopped' || state.phase === 'pulled' || state.phase === 'declined' || state.phase === 'failed')
+  const needsCard = cardStep && (state.phase === 'waiting-for-card' || state.phase === 'card-refused' || noCardYet)
   const base = { step: state.step, stepNumber, title: TITLES[state.step], reason: state.reason }
   const afterClosed = afterClosedText(state)
   const refused = state.phase === 'card-refused'
@@ -621,7 +640,8 @@ function oldCardButton(state: NewCardsState): PageView['button'] {
     case 'stopped':
     case 'pulled':
     case 'failed':
-      return { id: 'start', label: LABEL.start, enabled: state.phase !== 'pulled' || state.card !== null }
+      // Start again needs the card: after the app was closed there is none until one is chosen from the list.
+      return { id: 'start', label: LABEL.start, enabled: state.card !== null }
     case 'done':
       return { id: 'next', label: LABEL.goOn, enabled: true }
     default:
@@ -639,7 +659,8 @@ function cardButton(state: NewCardsState): PageView['button'] {
     case 'pulled':
     case 'declined':
     case 'failed':
-      return { id: 'start', label: LABEL.goOn, enabled: state.phase !== 'pulled' || state.card !== null }
+      // Go on needs the card: after the app was closed there is none until one is chosen from the list.
+      return { id: 'start', label: LABEL.goOn, enabled: state.card !== null }
     case 'eject-failed':
       return { id: 'eject-again', label: LABEL.eject, enabled: true }
     case 'done':

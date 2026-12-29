@@ -11,6 +11,8 @@ import { dirname, join } from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
 import type { Drive, Partition } from '../core/types'
 import {
+  sizeText,
+  startedBefore,
   NEW_CARDS_WRITES_ENABLED,
   initialState,
   nextState,
@@ -182,6 +184,8 @@ export interface NewCardsView {
   /** Shown above the page, for example when the write is refused by the file-list check. */
   notice: string | null
   busy: boolean
+  /** The room the copy of the old card needs and the backup place has free, once it has been checked. Null otherwise. */
+  room: { neededBytes: number; freeBytes: number } | null
 }
 
 export type WindowEvent =
@@ -194,6 +198,8 @@ export type WindowEvent =
   | { type: 'next' }
   | { type: 'eject-again' }
   | { type: 'finish' }
+  | { type: 'start-over' }
+  | { type: 'recheck-room' }
   | { type: 'practice-pull'; driveId: string }
 
 const SAVED_FILE = 'new-cards.json'
@@ -323,7 +329,11 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
     compare: null,
     damaged,
     notice,
-    busy: runningAbort !== null
+    busy: runningAbort !== null,
+    room:
+      saved_.state.step === 'old-card' && saved_.state.roomNeeded !== null && saved_.state.roomFree !== null
+        ? { neededBytes: saved_.state.roomNeeded, freeBytes: saved_.state.roomFree }
+        : null
   })
 
   const serial = <T>(job: () => Promise<T>): Promise<T> => {
@@ -345,6 +355,22 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
     }
   }
 
+  // The room in the backup place for the copy of this card, checked before the copy starts. Returns whether it is enough.
+  // The result is kept with the state (for the page) while the step is ready or out of room.
+  const roomFor = async (drive: Drive): Promise<boolean> => {
+    const folder = host.copiesFolder()
+    if (!folder) {
+      notice = "The backup place isn't ready. Choose another place, then check again."
+      return false
+    }
+    const needed = (drive.size ?? 0) + ROOM_MARGIN_BYTES
+    const free = await host.freeBytes(folder)
+    const ok = free >= needed
+    if (saved_.state.phase === 'ready' || saved_.state.phase === 'no-room') await apply({ type: 'room', ok, needed, free })
+    else if (!ok) notice = `There is not enough room in the backup place for the copy. It needs ${sizeText(needed)}, ${sizeText(free)} is free.`
+    return ok
+  }
+
   // Looks at the card the window named and sets its state. The id is used for this call only.
   const checkCard = async (driveId: string): Promise<void> => {
     const drive = await host.findCard(driveId)
@@ -355,6 +381,8 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
     const card = await seen(drive)
     acceptedDrive = card.readable ? { id: drive.id, size: drive.size ?? 0 } : null
     await apply({ type: 'card-seen', card })
+    // The old card is ready: its room is said now, before the copy starts.
+    if (saved_.state.step === 'old-card' && saved_.state.phase === 'ready') await roomFor(drive)
   }
 
   // The accepted card, found again without judging it: same id and size, or it is taken as removed.
@@ -508,6 +536,23 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
         acceptedDrive = null
         saved_ = { ...emptySaved(), copy: saved_.copy }
         return setState(saved_.state)
+      case 'recheck-room': {
+        // The person chose another backup place (or checks again): the room is looked at again for the card in the reader.
+        if (saved_.state.step !== 'old-card' || (saved_.state.phase !== 'ready' && saved_.state.phase !== 'no-room')) return
+        const drive = await findAccepted()
+        if (drive) await roomFor(drive)
+        return
+      }
+      case 'start-over': {
+        // The steps are forgotten and the page starts at the first one. The copy of the old card is kept; no card is touched.
+        if (runningAbort !== null || saved_.state.phase === 'working') {
+          notice = 'Wait until the step has stopped, then start over.'
+          return
+        }
+        acceptedDrive = null
+        saved_ = { ...emptySaved(), copy: saved_.copy }
+        return setState(saved_.state)
+      }
       case 'skip':
         return apply({ type: 'skip' })
       case 'next':
@@ -532,17 +577,10 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
         }
         const step = saved_.state.step
         if (step === 'old-card') {
-          const folder = host.copiesFolder()
-          if (!folder) {
-            notice = 'Choose a backup folder first (Settings, Backup). The copy of the old card goes there.'
-            return
-          }
           const drive = await resolveAccepted()
           if (!drive) return
-          // Room in the copies folder, checked before the copy starts.
-          const needed = (drive.size ?? 0) + ROOM_MARGIN_BYTES
-          const free = await host.freeBytes(folder)
-          if (free < needed) return apply({ type: 'room', ok: false, needed, free })
+          // Room in the backup place, checked before the copy starts. Not enough room: the step stops and says how much.
+          if (!(await roomFor(drive))) return
           return runStart(drive, 'old')
         }
         if (step === 'system-card' && saved_.lookPending) {
@@ -628,6 +666,10 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
       const drive = await host.findCard(acceptedDrive.id)
       return drive && drive.size === acceptedDrive.size ? drive : null
     },
+    /** Whether the steps were started and are not at their beginning. Read by the start page. */
+    status(): { halfway: boolean } {
+      return { halfway: startedBefore(saved_.state) }
+    },
     refuse(text: string): NewCardsView {
       notice = text
       return view()
@@ -671,7 +713,7 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
 
 export type NewCardsController = ReturnType<typeof createNewCards>
 
-const WINDOW_TYPES = new Set(['check-card', 'use-copy', 'type-erase', 'start', 'stop', 'skip', 'next', 'eject-again', 'finish', 'practice-pull'])
+const WINDOW_TYPES = new Set(['check-card', 'use-copy', 'type-erase', 'start', 'stop', 'skip', 'next', 'eject-again', 'finish', 'start-over', 'recheck-room', 'practice-pull'])
 
 /** Checks what the window sent. Unknown types and bad ids are refused. */
 export function parseWindowEvent(raw: unknown): WindowEvent | null {
@@ -709,6 +751,8 @@ export function registerNewCardsHandlers(real: NewCardsHost, practice: NewCardsH
     if (host.practice) await ensurePracticeCards(host.dataFolder())
     return (await startNewCards(host)).view()
   })
+  // The start page asks, before anything is shown: were the steps started and not finished? Read only, real cards only.
+  ipcMain.handle('newcards:status', async (): Promise<{ halfway: boolean }> => (await startNewCards(real)).status())
   ipcMain.handle('newcards:event', async (_e, raw: unknown): Promise<NewCardsView> => {
     const host = hostFor(raw)
     if (host.practice) await ensurePracticeCards(host.dataFolder())

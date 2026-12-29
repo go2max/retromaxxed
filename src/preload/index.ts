@@ -144,7 +144,9 @@ const helpLevelApi = {
 // Set up my new cards: the window sends a card id or a choice, and gets the page (no paths).
 const newCardsApi = {
   view: (practice: boolean): Promise<NewCardsView> => ipcRenderer.invoke('newcards:view', { practice }),
-  event: (event: Record<string, unknown>): Promise<NewCardsView> => ipcRenderer.invoke('newcards:event', event)
+  event: (event: Record<string, unknown>): Promise<NewCardsView> => ipcRenderer.invoke('newcards:event', event),
+  /** Read only: were the real steps started and not finished? The start page asks before it shows its choices. */
+  status: (): Promise<{ halfway: boolean }> => ipcRenderer.invoke('newcards:status')
 }
 
 const api = {
