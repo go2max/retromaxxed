@@ -205,6 +205,11 @@ function Screen({ driveId, run, progress }: ToolScreenProps) {
           <h3>{outcome.status === 'done' ? 'Copied' : 'Not finished'}</h3>
           <p>{outcome.message}</p>
           {outcome.undo && <p className="muted small">{outcome.undo}</p>}
+          {outcome.status === 'done' && (
+            <p className="muted small">
+              Before you switch the handheld off, close the game and use the handheld's own Shut down. Taking the card out while the handheld is on can lose files that were not yet written.
+            </p>
+          )}
         </section>
       )}
     </div>
