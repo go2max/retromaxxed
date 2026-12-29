@@ -5,10 +5,9 @@
 - The handheld takes "system" from the title line of `usr/share/plymouth/themes/text.plymouth` (the name). "base" is PRETTY_NAME (what it is based on, e.g. Debian or Ubuntu). A link, a damaged title or a missing file falls back to PRETTY_NAME.
 - A name that is only a general Linux name (Debian, Ubuntu, Armbian, GNU/Linux) is never shown as the system: "It is based on ...".
 - A note and a marker agree when the name part matches (no version, date, brackets or case): "dArkOSRE 2.0" agrees with "dArkOSRE". "dArkOS" and "dArkOSRE" differ: "can't tell".
-- Mac files (names starting with ".") in the start-up folder are skipped when comparing dates.
 - Uses it only when the start-up (BOOT) partition was not written after that start. Then the card says "as the handheld said at its last start".
 - Dates too close to tell apart, or files that can't be dated: "most likely", with the reason.
-- Stale, damaged or invalid notes are said so and not used.
+- Stale, damaged or invalid notes are said so and not used. Mac files (names starting with ".") are skipped when comparing dates.
 
 ## Files
 - `src/core/helper-system.ts` (new): reads and checks the note; decides current, stale, undecided, bad or none.
