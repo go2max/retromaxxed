@@ -231,3 +231,12 @@ Erasing, deleting, replacing, adding our software, sending anything and password
 | Emulator per game (handheld/RecipePanel.tsx) | The console's usual emulator, from `emulatorFill` (src/core/game-fill.ts), with its reason; a broken disc or PSP game gets no emulator and says why | Yes: the suggestion shows in both; "Let me decide" also opens every choice | `test/game-fill.test.ts` | — |
 | Game fixes (patches tool) | Not filled in. The fixes are matched by file and listed for the person to pick | No | — | A fix changes a game file. Picking one for the person would be a change they didn't ask for, so each one stays a choice (needs a real game to check the match). |
 | Save formats (save-convert) | The copy's name from the save's ending, with its reason; see the save-convert row above | Yes | `test/save-convert.test.ts` | — |
+
+## Connecting and PortMaster (#351)
+
+| Item | Suggestion and reason | Why not (if not) |
+|---|---|---|
+| SSH address (tools/ssh-switch) | Not filled in. The address is typed. | The handheld reports its address only after it has joined Wi-Fi and answered on the card. Before that there is no safe source on the card or the computer, so the app asks. Filling it in from the answer is not built yet. |
+| PortMaster version (tools/portmaster-install) | Shown as found or unknown per partition, read from the card only. Not filled in. | The version is read from the card's own files. Choosing the version to install would be a guess between the released zips, so the person picks. |
+| PortMaster file (tools/portmaster-install) | The official installer found in Downloads is offered by name and size, with the reason it was found. Nothing is installed without a yes after the preview. | Checksums and the choice of zips stay the person's own. |
+| Saved Wi-Fi password (#344) | Never filled in. | The owner's decision (#344). |
