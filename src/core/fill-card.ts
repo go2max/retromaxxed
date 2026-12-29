@@ -82,6 +82,8 @@ export interface FillPlan {
 export interface RunOptions {
   /** The section keys the person ticked. Anything else is not copied. */
   selected: string[]
+  /** 'saves' copies only the saves (phase 0); 'rest' everything else; 'all' both. Lets the page say "Saves are done". */
+  part?: 'saves' | 'rest' | 'all'
   signal?: AbortSignal
   onProgress?: (p: { files: number; totalFiles: number; bytes: number; totalBytes: number }) => void
 }
@@ -118,15 +120,7 @@ function lower(text: string): string {
 
 // ---- Time estimate ----
 
-/**
- * Seconds left, from the speed measured so far. Null until there is enough measured to be honest:
- * at least 3 seconds and 8 MB. Never a guess before that.
- */
-export function estimateSeconds(doneBytes: number, totalBytes: number, elapsedMs: number): number | null {
-  if (elapsedMs < 3000 || doneBytes < 8 * 1024 * 1024 || totalBytes <= doneBytes) return null
-  const bytesPerMs = doneBytes / elapsedMs
-  return Math.ceil((totalBytes - doneBytes) / bytesPerMs / 1000)
-}
+export { estimateSeconds } from './fill-estimate'
 
 // ---- Source scan (read only) ----
 
@@ -513,12 +507,16 @@ export async function planFill(sourceFolder: string, targetRoot: string): Promis
 export async function runFill(plan: FillPlan, options: RunOptions): Promise<RunResult> {
   if (plan.refusal) return { outcome: { status: 'failed', reason: 'not-allowed', copied: 0 }, doneEarlier: 0 }
   const chosen = new Set(options.selected)
+  const part = options.part ?? 'all'
   const state = await readState(plan.targetRoot)
   const jobs: Job[] = []
   let doneEarlier = 0
   for (let i = 0; i < plan.jobs.length; i++) {
     const job = plan.jobs[i]!
     if (!chosen.has(plan.jobSection[i]!)) continue
+    const isSave = job.phase === 0
+    if (part === 'saves' && !isSave) continue
+    if (part === 'rest' && isSave) continue
     const stored = state.get(job.rel)
     if (stored && stored.size === job.size) {
       const here = await lstat(join(job.root, ...job.rel.split('/'))).catch(() => null)
