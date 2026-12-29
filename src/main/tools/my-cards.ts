@@ -1,5 +1,5 @@
 import { ipcMain } from 'electron'
-import { DIR } from './my-cards-dir'
+import { DIR } from '../my-cards-dir'
 import {
   applySnapshot,
   cleanName,
@@ -27,7 +27,7 @@ import type { Drive } from '../../core/types'
  * through 'my-cards:run'. Neither kind ever takes a path from the window: records are found by their id only.
  */
 
-export { DIR } from './my-cards-dir'
+export { DIR } from '../my-cards-dir'
 const ID = /^[0-9a-f]{16}$/
 /** Drive ids the window has been shown, with the record each one matched on its last read. Memory only. */
 const pluggedBy = new Map<string, string>()
