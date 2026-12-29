@@ -192,6 +192,15 @@ export function findDuplicates(games: Game[], preferredRegion?: string): Duplica
   )
 }
 
+/**
+ * The copies that may be suggested for putting away: every copy except the suggested one and any copy with a save.
+ * A group with no suggested copy (a tie) gives none: the app doesn't guess which copies to set aside.
+ */
+export function extrasOf(group: DuplicateGroup): DuplicateGroup['copies'] {
+  if (!group.copies.some((c) => c.suggestedKeep)) return []
+  return group.copies.filter((c) => !c.suggestedKeep && !c.game.hasSave)
+}
+
 /** Position in the default region order. Unknown regions come last. */
 function orderOf(region: string): number {
   const at = rules.regionOrder.indexOf(region)

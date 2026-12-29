@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { findDuplicates, REGIONS } from '../src/core/duplicates'
+import { extrasOf, findDuplicates, REGIONS } from '../src/core/duplicates'
 import type { Game } from '../src/core/types'
 
 const NAMES: Record<string, string> = { gba: 'Game Boy Advance', gb: 'Game Boy', psx: 'PlayStation', mame: 'MAME', ports: 'Ports', nes: 'Nintendo (NES)' }
@@ -219,5 +219,19 @@ describe('why the copy is kept', () => {
     const group = findDuplicates([empty, whole])[0]!
     expect(group.copies[0]!.game.fileName).toBe('Tetra (Japan).gb')
     expect(group.keepReason).toBe('It is the only whole copy here. The others are empty files.')
+  })
+})
+
+describe('which copies may be set aside', () => {
+  it('suggests the copies that are not kept and have no save', () => {
+    const games = [game('gb', 'Tetra (USA).gb'), game('gb', 'Tetra (Europe).gb'), game('gb', 'Tetra (Japan).gb', true)]
+    const group = findDuplicates(games)[0]!
+    // The copy with a save is kept, so the other two are the extras. The save-holder is never one of them.
+    expect(extrasOf(group).map((c) => c.game.fileName).sort()).toEqual(['Tetra (Europe).gb', 'Tetra (USA).gb'])
+  })
+
+  it('suggests nothing for a tie, so a guess never sets copies aside', () => {
+    const group = findDuplicates([game('gb', 'Tetra (USA).gb'), game('gb', '2 - Tetra (USA).gb')])[0]!
+    expect(extrasOf(group)).toEqual([])
   })
 })
