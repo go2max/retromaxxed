@@ -1,5 +1,5 @@
 import { markNeverIndex } from '../../core/never-index'
-import { checkFilled, forgetRows, planFill, runFill, setAsideRows, type CheckRow, type FillPlan } from '../../core/fill-card'
+import { checkFilled, forgetRows, planFill, planFillFromCopy, runFill, setAsideRows, type CheckRow, type FillPlan } from '../../core/fill-card'
 import { gamesPartitions } from '../../core/scan'
 import type { MainTool, ToolAction, ToolContext } from '../../core/tool-types'
 
@@ -61,14 +61,28 @@ const MESSAGES: Record<string, string> = {
   other: "That didn't work. Files already copied are kept. Go on later to carry on."
 }
 
-const pick: ToolAction = async (context) => {
-  const [folder] = await context.askOpen([], { folder: true })
-  if (!folder) return { cancelled: true }
+/** What the person chose on the page: a folder on this computer, or a copy of the old card (a file, by content). */
+function pickKind(args: unknown): 'folder' | 'copy' {
+  if (args === undefined || args === null) return 'folder'
+  if (typeof args !== 'object') throw new Error('Bad request')
+  const kind = (args as Record<string, unknown>).kind
+  if (kind === undefined || kind === 'folder') return 'folder'
+  if (kind === 'copy') return 'copy'
+  throw new Error('Bad choice')
+}
+
+const pick: ToolAction = async (context, args) => {
+  const kind = pickKind(args)
   const root = cardRoot(context)
+  const chosen = kind === 'copy' ? await context.askOpen(['img', '*']) : await context.askOpen([], { folder: true })
+  const [picked] = chosen
+  if (!picked) return { cancelled: true }
   if (!root) {
     return { refusal: "The card's games folder couldn't be found. Plug the card in again.", sections: [], leftOut: [], leftOutCount: 0, notes: [], neededBytes: 0, freeBytes: null, marginBytes: 0, shortBytes: null }
   }
-  const plan = await planFill(folder, root)
+  // Release the copy of the plan being replaced, so no copy file stays open.
+  await plans.get(context.drive.id)?.plan.closeSource?.().catch(() => undefined)
+  const plan = kind === 'copy' ? await planFillFromCopy(picked, root) : await planFill(picked, root)
   const id = newId()
   plans.set(context.drive.id, { id, plan })
   lastCheck.delete(context.drive.id)

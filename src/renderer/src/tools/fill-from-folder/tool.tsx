@@ -130,9 +130,9 @@ function Screen({ driveId, run, cancel, progress }: ToolScreenProps) {
     return res.value as T
   }
 
-  async function chooseFolder() {
+  async function chooseFolder(kind: 'folder' | 'copy' = 'folder') {
     setMessage(null)
-    const got = await call<Picked>('pick')
+    const got = await call<Picked>('pick', { kind })
     if (!got || got.cancelled) return
     setPlanId(got.planId ?? null)
     setView(got)
@@ -202,8 +202,11 @@ function Screen({ driveId, run, cancel, progress }: ToolScreenProps) {
       {stage === 'start' && (
         <section className="fill-block">
           <p>{UNDO_NOTE}</p>
-          <button type="button" className="primary" onClick={() => void chooseFolder()}>
+          <button type="button" className="primary" onClick={() => void chooseFolder('folder')}>
             Choose the folder
+          </button>
+          <button type="button" className="outline" onClick={() => void chooseFolder('copy')}>
+            From a copy of my old card
           </button>
         </section>
       )}
