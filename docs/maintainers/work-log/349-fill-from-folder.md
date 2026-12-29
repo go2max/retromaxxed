@@ -1,40 +1,36 @@
-# 349: Fill this card from a folder (engine part)
+# 349: Fill this card from a folder
 
 ## What it does
-Copies console folders from a folder on this computer onto a card's games partition. The engine is built and tested.
-The page, its three entries, the write-gate channel and undo are NOT built.
+Copies console folders from a folder on this computer onto a card's games partition. Read-only on the source.
+Tool id `fill-from-folder` in the Tools tab (group Games). Actions: pick, run, check, again.
 
-- `planFill`: reads only. Finds the console folders (or the one folder inside that holds them, such as "roms").
-  Refuses a source inside the target or the reverse. Lists sections, counts saves, BIOS, artwork, themes, ports.
-  Lists leftovers (._ files, .DS_Store, System Volume Information, Trash, links) with the reason. Says what is already
-  on the card, and whether the files fit, with the shortfall. Tools is left out.
-- `runFill`: copies the ticked sections through the shared copy loop. Saves first, then sections smallest first.
-  Each finished file is recorded in `.rk3326-studio/fill-state.jsonl` (size and SHA-256).
-- `checkFilled`: reads every recorded file again and compares SHA-256. "unreadable" is never "fine".
-- `forgetRows`: drops records of differing or missing files, so the next run copies them again.
+- `planFill` (src/core/fill-card.ts): finds the console folders (or the one folder inside holding them, such as
+  "roms"). Refuses source/target overlap. Lists sections; counts saves, BIOS, artwork, themes, ports. Leftovers
+  (._ files, .DS_Store, System Volume Information, Trash, links) and cut-off or damaged discs (complete-game check,
+  game-complete-card.ts) are listed with the reason and not copied. Tools folder left out. Space counts whole clusters.
+- `runFill`: copies ticked sections through copyJobs (bring-over.ts). part = saves | rest | all. Each finished file is
+  recorded in .rk3326-studio/fill-state.jsonl (size, SHA-256, time).
+- `checkFilled`: reads recorded files, 4 at a time, with progress and stop. Saves and gamelists that differ, or files
+  newer than their copy, are "changed since copy", not faults.
+- `setAsideRows`: moves differing non-save files into .rk3326-studio/fill-set-aside/<stamp>/, then they copy again.
+  Saves and gamelists are asked, never moved.
 
-## Files
-- `src/core/fill-card.ts` (new). `test/fill-card.test.ts` (new, 17 tests).
-- `src/core/bring-over.ts`: copy loop moved unchanged into exported `copyJobs`; `bringOver` calls it.
-
-## Decisions
-- Reuse, not a second copier: same temporary name, sync, read-back, rename as "Move to a new system".
-- Resume: a recorded file of the same size is skipped without being read.
+## Files and decisions
+- Engine: src/core/fill-card.ts, fill-estimate.ts; copy loop reused from bring-over.ts (copyJobs).
+- Tool: src/main/tools/fill-from-folder.ts (writes go through context.change). Page: renderer tools/fill-from-folder/.
+- Entries: Add games ("A whole folder"); end of Make a games card.
+- Resume by stored size and SHA-256. No undo from History: the page says so, and to empty the card, make it new.
 
 ## Tested
-- Made-up tree: 3,000 small files, accented and emoji names, leftovers, BIOS, themes, ports, tools.
-- Source finding, refusals, order, different file kept, one changed byte found, missing file reported.
-- Break check: forcing the read-back to "fine" made the changed-byte test fail.
-- Speed here, per-file sync kept: 5,000 files of 64 KB in 18.9 s (265 files/s); 2 GB in 21.1 s (97 MB/s).
-  The 2 GB source was written just before, so the read may come from cache.
-- `tsc --noEmit` and `npm run build` pass.
+- 25 engine tests; full card (write limit mid-copy) test; 20,000 files planned in about 2.5 s.
+- Real app (sample card, "Do it for me", 501 files, Stop, Go on, read back 501 fine). Pictures looked at: 1080 light, 640 dark.
+- Speed, per-file sync kept: 5,000 files of 64 KB in 18.9 s (265 files/s); 2 GB in 21.1 s (97 MB/s).
+- tsc --noEmit and npm run build pass.
 
 ## Not done
-- Page, its three entries, "Do it for me" / "Let me decide", 1080 and 640 screens.
-- Main tool and write-gate channel. test/card-writers.test.ts already fails on the base
-  (move:copy-consoles, move:copy-choice are not in its lists).
-- History and undo for the fill, cut-off disc check, full-card test, mid-copy stop test (timing-dependent).
+- "Set up my handheld" entry: not wired (that screen is a separate wizard; needs App wiring).
+- "Let me decide" screen not pictured; "Copy these again" not run in the real app.
+- Eject tested only by code path. History undo not wired; the ledger records each copy.
 
 ## If this breaks, look at
-- `src/core/fill-card.ts`: `planFill` (source finding, leftovers), `runFill` (resume), `checkFilled` (read-back).
-- `src/core/bring-over.ts`: `copyJobs`, shared with "Move to a new system".
+- src/core/fill-card.ts (planFill, runFill, checkFilled); src/core/bring-over.ts (copyJobs).

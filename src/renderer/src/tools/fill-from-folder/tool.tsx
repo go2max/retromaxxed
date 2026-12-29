@@ -193,7 +193,6 @@ function Screen({ driveId, run, cancel, progress }: ToolScreenProps) {
 
   return (
     <div className="fill-screen">
-      <h2>Fill this card from a folder</h2>
       <p className="fill-lead">
         Copies the consoles from a folder on this computer onto this card. The folder is only read. Saves are copied first, so the card can be played early.
       </p>
@@ -295,6 +294,11 @@ function Screen({ driveId, run, cancel, progress }: ToolScreenProps) {
                 <li key={i}>{p}</li>
               ))}
             </ul>
+          )}
+          {result.status !== 'done' && (
+            <button type="button" className="primary" onClick={() => void copy()}>
+              Go on
+            </button>
           )}
           <button type="button" className="primary" onClick={() => void checkNow()}>
             Check the copy
