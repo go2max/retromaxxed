@@ -851,6 +851,7 @@ button.outline.danger { border-color: var(--red); color: var(--red); }
 .switch-row input { margin-top: 0.2rem; accent-color: var(--accent); }
 .saves-preview { display: grid; gap: 0.75rem; }
 .saves-preview .rows li { flex-wrap: wrap; }
+.saves-preview .switch-row > span { min-width: 0; overflow-wrap: anywhere; }
 .file-lines { display: grid; gap: 0.125rem; margin-top: 0.25rem; padding: 0; list-style: none; }
 .file-lines code { font-size: 12px; overflow-wrap: anywhere; }
 .saves .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }

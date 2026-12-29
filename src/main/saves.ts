@@ -266,14 +266,15 @@ export function registerSaveHandlers(deps: SavesDeps): void {
   // Saves from one listed backup. The window sends the backup's listed name and save keys only; never a path.
   ipcMain.handle(
     'backuprestore:plan',
-    async (_event, id: unknown, name: unknown, assign: unknown = []): Promise<BackupRestorePreview | null> => {
+    async (_event, id: unknown, name: unknown, assign: unknown = [], pick: unknown = []): Promise<BackupRestorePreview | null> => {
       if (typeof name !== 'string' || /[\\/\0]/.test(name) || name.length === 0) throw new Error('Not a listed backup')
       if (!Array.isArray(assign) || assign.length > 50 || !assign.every(isAssignment)) throw new Error('Invalid choice')
+      if (!Array.isArray(pick) || pick.length > 50 || !pick.every(isAssignment)) throw new Error('Invalid choice')
       const drive = await deps.findDrive(id)
       const vault = drive && deps.vaultFor(drive)
       if (!drive || !vault) return null
       if (!(await listBackups(vault)).some((b) => b.name === name)) throw new Error('Not a listed backup')
-      return planBackupRestore(drive, vault, name, assign as PartitionAssignment[])
+      return planBackupRestore(drive, vault, name, assign as PartitionAssignment[], pick as PartitionAssignment[])
     }
   )
 

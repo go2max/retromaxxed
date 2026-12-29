@@ -46,7 +46,7 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 |---|---|---|---|---|---|
 | `AppUpdateLine.tsx` | (top level) | 1 text | 66 | Typed by the person | Nothing is filled in yet |
 | `Artwork.tsx` | (top level) | 1 select, 1 checkbox | 364, 378 | Typed by the person | Nothing is filled in yet |
-| `BackupRestore.tsx` | (top level) | 1 select, 1 text | 121, 158 | Typed by the person | Nothing is filled in yet |
+| `BackupRestore.tsx` | (top level) | 2 select, 1 checkbox | 41, 185, 222 | The games partition a backup's saves go to: the card's partition with the same name, or the only one on the card. Shown with its reason and a Change button in "Do it for me". Which copy is newer: the card's copy is asked about (both dates shown) unless the card's date can be trusted. | A backup partition with no same-named partition on a card with several, and a save whose card copy has a date (the handheld's clock may be wrong). Both are open in "Let me decide". |
 | `CardKind.tsx` | (top level) | 1 select | 73 | Typed by the person | Nothing is filled in yet |
 | `Cheats.tsx` | (top level) | 4 text, 1 textarea, 1 checkbox | 120, 130, 150, 216, 277, 362 | Typed by the person | Nothing is filled in yet |
 | `DeviceReport.tsx` | (top level) | 3 text, 1 textarea, 1 select | 127, 136, 140, 169, 178 | Typed by the person | Nothing is filled in yet |
@@ -54,7 +54,7 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `History.tsx` | (top level) | 1 text | 147 | Typed by the person | Nothing is filled in yet |
 | `ListParts.tsx` | (top level) | 1 checkbox | 66 | Typed by the person | Nothing is filled in yet |
 | `Logs.tsx` | (top level) | 2 text, 1 radio, 1 checkbox | 220, 230, 283, 286 | Typed by the person | Nothing is filled in yet |
-| `SaveShare.tsx` | (top level) | 1 checkbox, 6 text, 2 textarea | 366, 384, 388, 407, 411, 415, 419, 438, 442 | Typed by the person | Nothing is filled in yet |
+| `SaveShare.tsx` | (top level) | 1 select, 1 checkbox, 6 text, 2 textarea | 372, 466, 484, 488, 507, 511, 515, 519, 538, 542 | The game on the card a shared save goes to: the one game with the same name (tags ignored). Shown with its reason and a Change button in "Do it for me"; the Change list has every game of that console. | No game with the name, or more than one: the app can't tell, so the list is open. In "Let me decide" the list is always open. |
 | `Saves.tsx` | (top level) | 2 text, 1 select | 67, 230, 319 | Typed by the person | Nothing is filled in yet |
 | `StartUpRestore.tsx` | (top level) | 1 checkbox | 167 | Typed by the person | Nothing is filled in yet |
 | `ThemeChoice.tsx` | (top level) | 1 radio | 59 | Typed by the person | Nothing is filled in yet |
@@ -107,18 +107,20 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 
 ## Saves and emulator per game (core rules)
 
-The rules for the save pages and the per-game emulator are in two pure modules. They are tested, but **no screen calls them yet**, so the field table above still reads "Typed by the person" for the save pages. Change those columns when a screen starts to use them.
+The rules for the save pages and the per-game emulator are in two pure modules, and they are tested. Which screen uses which rule is in the table below: **Shared saves** (`SaveShare.tsx`) uses the game rule, and **Putting saves back** (`BackupRestore.tsx`) uses the newer-copy rule and the partition reasons. The format rule, the copy-name rule, the typed-choice rule and the per-game emulator are **not used by any screen yet**.
 
 | Field on the page | Filled in from | Asked when | Reason said | Code |
 |---|---|---|---|---|
-| Which game a save belongs to | Exactly one game in the folder with the same name (tags ignored) | No game matches, or the same game is under two names (see `src/core/same-title.ts`) | "Only one game in this folder has the name …" | `matchSaveToGame` in `src/core/save-fill.ts` |
+| Which game a save belongs to | Exactly one game in the folder with the same name (tags ignored). **Used by Shared saves.** | No game matches, or the same game is under two names (see `src/core/same-title.ts`). When several share the name, the file's size and then its checksum still decide. | "Only one game in this folder has the name …" | `matchSaveToGame` in `src/core/save-fill.ts`; the size and checksum step in `pickCardGame` in `src/core/save-share.ts` |
 | Format of a save (ending) | `data/save-pairs.json` for that console folder and ending | The console or ending is not listed: shown as unknown | "Saves for gba use .sav or .srm (…)" | `formatFor` in `src/core/save-fill.ts` |
-| Which copy is newer | Both dates from this computer, or handheld dates later than the card's clock proof | A handheld date with no clock proof, or earlier than it (the clock may be wrong, e.g. 2019 and 2021 saves written in 2025), a date in the future or before 2000, or saves under a minute apart. Both dates are shown: "The handheld's clock may be wrong." | "The dates on the card say … is newer." | `newerCopy` in `src/core/save-fill.ts` |
+| Which copy is newer | Both dates from this computer, or handheld dates later than the card's clock proof. **Used by Putting saves back**, which shows both dates and the clock warning. | A handheld date with no clock proof, or earlier than it (the clock may be wrong, e.g. 2019 and 2021 saves written in 2025), a date in the future or before 2000, or saves under a minute apart. Both dates are shown: "The handheld's clock may be wrong." | "The dates on the card say … is newer." | `newerCopy` in `src/core/save-fill.ts`; the words on the page are in `src/core/backup-restore.ts` and `BackupRestore.tsx` |
 | Name for a copy | Refused if any file already has the name | Always: the old save is kept and nothing is replaced | "A file is already at this name…" | `saveTargetFree` in `src/core/save-fill.ts` |
 | Typed choice | Never overwritten while the card and the game stay the same. A new game or card clears it. | — | — | `shownValue` in `src/core/save-fill.ts` |
 | Emulator per game | A disc that fails `src/core/ps1-disc.ts` is reported first, with no other emulator suggested. Otherwise the game's own choice is kept, or the console's first choice in `data/emulators.json` is filled in. | A console with no list is left as it is | "The usual choice for psx in data/emulators.json is …" | `emulatorFill` in `src/core/game-fill.ts` |
 
 Game fixes matched by file (`data/patches.json`) are not filled in yet.
+
+**Known limit:** a card with one games partition has no partition choice to change, so the partition Change is hidden there. It is tested with two partitions in `test/backup-restore.test.ts`, not on a real card.
 
 ## If this breaks, look at
 
