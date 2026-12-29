@@ -9,7 +9,7 @@ import { cleanLastPlayed, planLastPlayed } from '../core/last-played'
 import { buildMenuCsv, readMenuStats } from '../core/menu-stats'
 import { isOnCard, writeExportFile } from '../core/library-export'
 import { allConsoles, consoleInfo, consoleName } from '../core/consoles'
-import { addBackground, HELPER_FILE, installHelper, isZoneName, readConsoleMenu, readHandheld, removeBackground, requestRemoval, saveConsoleMenu, saveSettings, type ConsoleMenuStatus } from '../core/handheld'
+import { addBackground, HELPER_FILE, installHelper, isZoneName, readConsoleMenu, readHandheld, readWifiCheck, removeBackground, requestRemoval, saveConsoleMenu, saveSettings, type ConsoleMenuStatus } from '../core/handheld'
 import type { GameCheckReport, GameFix, HandheldSettings } from '../core/handheld-types'
 import { playReport, readPlays, suggestNext, writeBadges, writeSuggestions } from '../core/play'
 import { readLedger } from '../core/ledger'
@@ -379,6 +379,12 @@ export function registerHandheld(deps: HandheldDeps): void {
       const drive = await deps.findDrive(id)
       return drive ? readHandheld(drive) : null
     })
+  })
+
+  // The Wi-Fi check only reads two small files, so it does not take the busy flag.
+  ipcMain.handle('handheld:wifi', async (_event, id: unknown) => {
+    const drive = await deps.findDrive(id)
+    return drive ? readWifiCheck(drive) : null
   })
 
   ipcMain.handle('handheld:install', (_event, id: unknown) => {
