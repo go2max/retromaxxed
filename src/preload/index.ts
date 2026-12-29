@@ -124,17 +124,17 @@ const moveApi = {
   }
 }
 
-/** The answer to "How much should the app do for you?". Null until the person has answered. */
-const helpLevelApi = {
-  get: (): Promise<HelpLevel | null> => ipcRenderer.invoke('help-level:get'),
-  set: (level: HelpLevel): Promise<HelpLevel> => ipcRenderer.invoke('help-level:set', level)
-}
-
 /** The games-card formatter. Ids and the typed name only. */
 const formatApi = {
   view: (systemDriveId: string): Promise<unknown> => ipcRenderer.invoke('format:view', systemDriveId),
   run: (systemDriveId: string, cardId: string, options: { label: string; typedName: string | null }): Promise<unknown> =>
     ipcRenderer.invoke('format:run', systemDriveId, cardId, options)
+}
+
+/** The answer to "How much should the app do for you?". Null until the person has answered. */
+const helpLevelApi = {
+  get: (): Promise<HelpLevel | null> => ipcRenderer.invoke('help-level:get'),
+  set: (level: HelpLevel): Promise<HelpLevel> => ipcRenderer.invoke('help-level:set', level)
 }
 
 const api = {
@@ -146,6 +146,15 @@ const api = {
   helpLevel: helpLevelApi,
   listCards: (): Promise<Drive[]> => ipcRenderer.invoke('cards:list'),
   scanCard: (id: string): Promise<CardReport | null> => ipcRenderer.invoke('cards:scan', id),
+  /** A quick first look at a card: names and layout now, sizes follow through onSizesReady. */
+  scanCardQuick: (id: string): Promise<CardReport | null> => ipcRenderer.invoke('cards:scan-quick', id),
+  onSizesReady: (callback: (report: CardReport) => void): (() => void) => {
+    const listener = (_event: IpcRendererEvent, report: CardReport) => callback(report)
+    ipcRenderer.on('cards:sizes-ready', listener)
+    return () => {
+      ipcRenderer.removeListener('cards:sizes-ready', listener)
+    }
+  },
   cardKinds: (): Promise<{ id: string; name: string; kind: CardLayout; empty: boolean | null }[]> => ipcRenderer.invoke('cards:kinds'),
   backupRoom: (id: string): Promise<{ neededBytes: number } | null> => ipcRenderer.invoke('backup:room', id),
   setCardKind: (id: string, kind: CardLayout): Promise<boolean> => ipcRenderer.invoke('cards:set-kind', id, kind),
@@ -225,6 +234,8 @@ const api = {
     }
   },
   undoChange: (id: string, changeId: string): Promise<UndoOutcome | null> => ipcRenderer.invoke('changes:undo', id, changeId),
+  undoGroup: (id: string, groupId: string, title: string): Promise<UndoOutcome | null> =>
+    ipcRenderer.invoke('changes:undoGroup', id, groupId, title),
   /** Freeing space: what would be deleted and what stays. Only reads. */
   freePreview: (id: string, changeId: string): Promise<FreePreviewOutcome | null> => ipcRenderer.invoke('changes:freePreview', id, changeId),
   /** Deletes the archive copies of one set-aside change. `typed` must be DELETE. */
@@ -254,6 +265,7 @@ const api = {
   cropArtPicture: (id: string, gameId: string, box: { x: number; y: number; width: number; height: number }): Promise<PickedPicture | { problem: string }> =>
     ipcRenderer.invoke('art:crop-picture', id, gameId, box),
   /** The box a crop preset gives for the game's picture, or null. */
+  cardScreenSize: (id: string): Promise<{ width: number; height: number } | null> => ipcRenderer.invoke('art:screen-size', id),
   cropPresetBox: (id: string, gameId: string, preset: 'whole' | 'square' | 'screen'): Promise<{ x: number; y: number; width: number; height: number } | null> =>
     ipcRenderer.invoke('art:crop-preset', id, gameId, preset),
   artPicturePreview: (id: string, gameId: string, token: string): Promise<PictureChangePreview> =>

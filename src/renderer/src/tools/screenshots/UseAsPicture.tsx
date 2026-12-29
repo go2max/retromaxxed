@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { matchesText } from '../../../../core/search'
 import type { Game, ArtImage } from '../../../../core/types'
 import type { PictureChangePreview, ArtPictureOutcome } from '../../../../core/picture-change'
+import { suggestPictureGame } from '../../../../core/picture-fill'
+import { useHelpLevel } from '../../help-level/useHelpLevel'
 
 /*
  * Use one screenshot as a game's picture. The window sends the screenshot's number and the game's id, never a path.
@@ -64,6 +66,14 @@ export function UseAsPicture({ driveId, shot, onChanged }: { driveId: string; sh
   const [urls, setUrls] = useState<{ old: string | null; next: string | null }>({ old: null, next: null })
 
   const guess = useMemo(() => (games ? guessGame(games, shot) : null), [games, shot])
+  const help = useHelpLevel()
+  const [changing, setChanging] = useState(false)
+  // The reason for the guess, in "Do it for me". Only when the game it names is the one the guess picked.
+  const guessReason = useMemo(() => {
+    if (!games || !guess || !shot.game) return null
+    const fill = suggestPictureGame(`${shot.game}.png`, shot.folder, games)
+    return fill.status === 'one' && fill.gameId === guess.id ? fill.reason : null
+  }, [games, guess, shot])
 
   // The game list is read when the panel opens. The guess is preselected only when it is the one clear match.
   useEffect(() => {
@@ -198,22 +208,36 @@ export function UseAsPicture({ driveId, shot, onChanged }: { driveId: string; sh
         ) : (
           <>
             {!guess && <p className="muted small">No game matches this screenshot exactly. Choose the game.</p>}
-            <label className="block small" htmlFor="shot-art-search">
-              Search for a game
-            </label>
-            <input id="shot-art-search" type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
-            <label className="block small" htmlFor="shot-art-game">
-              Game
-            </label>
-            <select id="shot-art-game" value={picked} onChange={(e) => setPicked(e.target.value)}>
-              <option value="">Choose a game</option>
-              {shown.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.title} ({g.consoleName})
-                </option>
-              ))}
-            </select>
-            {more && <p className="muted small">Showing the first {LIST_LIMIT}. Type more of the name to find the rest.</p>}
+            {guess && guessReason && help.level === 'auto' && !changing && picked === guess.id ? (
+              <div className="filled-in">
+                <p>
+                  <span>Game</span>: <strong>{guess.title}</strong> <span className="muted small">({guess.consoleName})</span>
+                </p>
+                <p className="muted small" id="shot-art-reason">{guessReason}</p>
+                <button type="button" className="link" aria-describedby="shot-art-reason" onClick={() => setChanging(true)}>
+                  Change
+                </button>
+              </div>
+            ) : (
+              <>
+                <label className="block small" htmlFor="shot-art-search">
+                  Search for a game
+                </label>
+                <input id="shot-art-search" type="search" value={search} onChange={(e) => setSearch(e.target.value)} />
+                <label className="block small" htmlFor="shot-art-game">
+                  Game
+                </label>
+                <select id="shot-art-game" value={picked} onChange={(e) => setPicked(e.target.value)}>
+                  <option value="">Choose a game</option>
+                  {shown.map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.title} ({g.consoleName})
+                    </option>
+                  ))}
+                </select>
+                {more && <p className="muted small">Showing the first {LIST_LIMIT}. Type more of the name to find the rest.</p>}
+              </>
+            )}
             <fieldset className="art-change-modes">
               <legend className="small">How to fit it</legend>
               <label className="small">

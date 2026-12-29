@@ -123,6 +123,9 @@ export function SpeedPresets({ view }: { view: HandheldState }) {
         A preset sets several emulator choices for slow games. It only fills them in here. Save to card keeps them. Frame rates are not measured on a handheld
         yet, so the presets make no promise about speed.
       </p>
+      <p className="small">
+        None is suggested for you. The app has no measurement that shows one preset suits this card or handheld, so you pick one if you want it.
+      </p>
       <div className="preset-choices">
         {SPEED_PRESETS.map((item) => (
           <div key={item.id} className="preset-option">

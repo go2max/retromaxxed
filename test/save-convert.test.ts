@@ -181,3 +181,14 @@ describe('looking changes nothing', () => {
     expect((await readdir(join(fx.games, 'gba'))).sort()).toEqual(['Odd.srm', 'Zelda.gba', 'Zelda.srm'])
   })
 })
+
+describe('offer reason', () => {
+  it('every offer says why its name was chosen, from the pairs data', async () => {
+    const { convertOptionsOf } = await import('../src/core/save-convert')
+    const save = { kind: 'in-game', state: 'ok', folder: 'gba', files: [{ rel: 'Zelda.srm', bytes: 32768 }], bytes: 32768 } as never
+    const { offers } = convertOptionsOf(save)
+    expect(offers).toHaveLength(1)
+    expect(offers[0]!.reason).toContain('Zelda.sav')
+    expect(offers[0]!.reason.length).toBeGreaterThan(20)
+  })
+})

@@ -109,7 +109,10 @@ describe('putting saves back from a backup', () => {
     expect(preview!.blocked).toBeNull()
     const zelda = preview!.items.find((i) => i.title === 'Zelda')!
     expect(zelda.files).toEqual([{ path: 'Zelda.srm', action: 'replace', bytes: 11 }])
-    expect(zelda.newer).toBe(false)
+    // The card's date is a handheld date with no clock proof, so the app can't tell which copy is newer: it asks.
+    expect(zelda.newerVerdict).toBe('ask')
+    expect(zelda.newer).toBe(true)
+    expect(zelda.copies).not.toBeNull()
 
     const outcome = await applyBackupRestore(fx.drive, fx.vault, preview!.planId, [zelda.key])
     expect(outcome.failure).toBeNull()
@@ -188,7 +191,7 @@ describe('putting saves back from a backup', () => {
     const zelda = preview!.items.find((i) => i.title === 'Zelda')!
     const mario = preview!.items.find((i) => i.title === 'Mario')!
     expect(zelda.newer).toBe(true)
-    expect(mario.newer).toBe(false)
+    expect(mario.newer).toBe(true)
 
     // Only Mario is chosen: Zelda stays as it is on the card.
     const outcome = await applyBackupRestore(fx.drive, fx.vault, preview!.planId, [mario.key])
@@ -269,7 +272,16 @@ describe('partitions, empty saves, unreadable folders and the card as a whole', 
     const newCard = cardOf('New card', [{ label: 'EEROMS', mountPath: second() }])
     await put(second(), 'gba/Pad.gba', 'rom')
     const preview = await planBackupRestore(newCard, fx.vault, name)
-    expect(preview!.mappings).toEqual([{ from: 'EASYROMS', to: 'EEROMS', saves: 2 }])
+    expect(preview!.mappings).toEqual([
+      {
+        from: 'EASYROMS',
+        to: 'EEROMS',
+        saves: 2,
+        fromIndex: 0,
+        toIndex: 0,
+        reason: 'The card has one games partition, so these saves go to it.'
+      }
+    ])
     expect(preview!.items.every((i) => i.partition === 'EEROMS' && i.from === 'EASYROMS')).toBe(true)
     expect(preview!.items.every((i) => i.key.startsWith('eeroms/'))).toBe(true)
     const outcome = await applyBackupRestore(newCard, fx.vault, preview!.planId, preview!.items.map((i) => i.key))
@@ -300,7 +312,7 @@ describe('partitions, empty saves, unreadable folders and the card as a whole', 
 
     const chosen = await planBackupRestore(card, fx.vault, name, [{ from: 0, to: 1 }])
     expect(chosen!.notPlanned).toEqual([])
-    expect(chosen!.mappings).toEqual([{ from: 'ROMS2', to: 'EEROMS', saves: 2 }])
+    expect(chosen!.mappings).toEqual([{ from: 'ROMS2', to: 'EEROMS', saves: 2, fromIndex: 0, toIndex: 1, reason: 'You chose this.' }])
     expect(chosen!.items.every((i) => i.partition === 'EEROMS' && i.from === 'ROMS2')).toBe(true)
     const outcome = await applyBackupRestore(card, fx.vault, chosen!.planId, chosen!.items.map((i) => i.key))
     expect(outcome.parts.map((p) => p.label)).toEqual(['EEROMS'])
@@ -427,3 +439,56 @@ describe('partitions, empty saves, unreadable folders and the card as a whole', 
     expect(await snapshot(fx.games)).toEqual(before)
   })
 })
+
+describe('what the app fills in for a restore, and the person changes', () => {
+  const second = () => join(fx.root, 'EEROMS')
+
+  it('a games partition the person changes goes where they chose, and the saves follow it', async () => {
+    const name = await backupNow()
+    await put(second(), 'gba/Pad.gba', 'rom')
+    const card = cardOf('Two partitions', [
+      { label: 'EASYROMS', mountPath: fx.games },
+      { label: 'EEROMS', mountPath: second() }
+    ])
+    const same = await planBackupRestore(card, fx.vault, name)
+    expect(same!.mappings[0]).toMatchObject({ from: 'EASYROMS', to: 'EASYROMS', fromIndex: 0, toIndex: 0 })
+    expect(same!.mappings[0]!.reason).toMatch(/same/)
+
+    const moved = await planBackupRestore(card, fx.vault, name, [], [{ from: 0, to: 1 }])
+    expect(moved!.mappings[0]).toMatchObject({ from: 'EASYROMS', to: 'EEROMS', toIndex: 1, reason: 'You chose this.' })
+    expect(moved!.items.every((i) => i.partition === 'EEROMS')).toBe(true)
+    const outcome = await applyBackupRestore(card, fx.vault, moved!.planId, moved!.items.map((i) => i.key))
+    expect(outcome.parts.map((p) => p.label)).toEqual(['EEROMS'])
+    expect(await readFile(join(second(), 'gba', 'Zelda.srm'), 'utf8')).toBe('version ONE')
+  })
+
+  it('a choice that names no partition on the card is ignored, not guessed at', async () => {
+    const name = await backupNow()
+    const preview = await planBackupRestore(fx.drive, fx.vault, name, [], [{ from: 0, to: 9 }, { from: 7, to: 0 }])
+    expect(preview!.mappings[0]).toMatchObject({ from: 'EASYROMS', to: 'EASYROMS', toIndex: 0 })
+  })
+
+  it('a save whose card copy has a date is never ticked by the app, and both copies are shown with their dates', async () => {
+    const name = await backupNow()
+    await put(fx.games, 'gba/Zelda.srm', 'version TWO')
+    await setCardTime('gba/Zelda.srm', -60_000)
+    const preview = await planBackupRestore(fx.drive, fx.vault, name)
+    const zelda = preview!.items.find((i) => i.title === 'Zelda')!
+    expect(zelda.newerVerdict).toBe('ask')
+    expect(zelda.copies!.backup).not.toBe(zelda.copies!.card)
+    expect(zelda.copies!.backup.length).toBeGreaterThan(5)
+    // Mario's card copy also has a date, so it is asked about the same way.
+    expect(preview!.items.find((i) => i.title === 'Mario')!.newerVerdict).toBe('ask')
+  })
+
+  it('a save the card does not hold has no copy to compare: nothing is asked, and it is ticked for the person', async () => {
+    const name = await backupNow()
+    await rm(join(fx.games, 'nes', 'Mario.sav'))
+    const preview = await planBackupRestore(fx.drive, fx.vault, name)
+    const mario = preview!.items.find((i) => i.title === 'Mario')!
+    expect(mario.newerVerdict).toBeNull()
+    expect(mario.copies).toBeNull()
+    expect(mario.newer).toBe(false)
+  })
+})
+

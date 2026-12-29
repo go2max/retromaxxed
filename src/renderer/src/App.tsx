@@ -96,6 +96,15 @@ export function App() {
     }
   }, [])
 
+  // The full listing (with sizes) arrives after the quick look. It replaces the quick one only for the same card.
+  useEffect(
+    () =>
+      window.studio.onSizesReady((full) => {
+        setReport((current) => (current && current.driveId === full.driveId && current.sizesPending ? full : current))
+      }),
+    []
+  )
+
   const onEjected = useCallback((id: string) => {
     suppressed.current = id
     setEjectedId(id)
@@ -117,7 +126,7 @@ export function App() {
         const added = found.find((c) => !seen.current.has(c.id) && c.id !== suppressed.current)
         seen.current = ids
         // A newly plugged-in card opens by itself. A removed one closes.
-        if (added && answered.current && !movingRef.current) void open(() => window.studio.scanCard(added.id))
+        if (added && answered.current && !movingRef.current) void open(() => window.studio.scanCardQuick(added.id))
         else setReport((current) => (current && !current.isSample && !ids.has(current.driveId) ? null : current))
       } catch {
         if (!stopped) setListFailed(true)
