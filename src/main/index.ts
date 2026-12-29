@@ -152,6 +152,11 @@ async function findDrive(id: unknown): Promise<Drive | null> {
   return found ? withGamesPartition(found) : null
 }
 
+/** The gate for handlers that already hold a drive. True means the card may not be written. */
+async function cardWriteBlocked(drive: Drive): Promise<boolean> {
+  return !(await gateCardWrite(drive, vaultFor(drive))).ok
+}
+
 /**
  * True when the card's file-list check says "don't write" (see write-gate.ts). Asked before a change claims the busy
  * flag, so the check's reading doesn't hold it. A card that can't be found is not "blocked": the handler answers that.
@@ -1166,6 +1171,7 @@ ipcMain.handle('links:device-context', () => ({
 const moveHost: MoveHost = {
   findCard: (id) => findRawDrive(id),
   findBackupDrive: (id) => findDrive(id),
+  writeBlocked: cardWriteBlocked,
   claimBusy: () => {
     if (busy) return false
     busy = true
@@ -1183,6 +1189,7 @@ registerFormatHandlers(moveHost, join(import.meta.dirname, 'helper.js'))
 // The Saves tab: copies of saves on this computer, and putting them back. They share the busy flag above.
 registerSaveHandlers({
   findDrive: (id) => findDrive(id),
+  writeBlocked: cardWriteBlocked,
   vaultFor: (drive) => vaultFor(drive),
   claimBusy: () => {
     if (busy) return false
@@ -1198,6 +1205,7 @@ registerSaveHandlers({
 // Games that won't start, the handheld helper, Last Played, Play and the repair ledger. They share the busy flag above.
 registerHandheld({
   findDrive: (id) => findDrive(id),
+  writeBlocked: cardWriteBlocked,
   vaultFor: (drive) => vaultFor(drive),
   claimBusy: () => {
     if (busy) return false

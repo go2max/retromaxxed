@@ -26,6 +26,8 @@ import { registerLibraryHandlers } from './library'
 
 export interface SavesDeps {
   findDrive: (id: unknown) => Promise<Drive | null>
+  /** True when the card's file-list check says don't write. Every change to the card asks it first. */
+  writeBlocked: (drive: Drive) => Promise<boolean>
   vaultFor: (drive: Drive) => string | null
   claimBusy: () => boolean
   releaseBusy: () => void
@@ -259,6 +261,7 @@ export function registerSaveHandlers(deps: SavesDeps): void {
     if (typeof planId !== 'string' || !PLAN_ID.test(planId)) throw new Error('Invalid preview')
     return locked(deps, async () => {
       const drive = await deps.findDrive(id)
+      if (drive && (await deps.writeBlocked(drive))) return null
       return drive ? applyHandheldRestore(drive, planId) : null
     })
   })
@@ -277,6 +280,7 @@ export function registerSaveHandlers(deps: SavesDeps): void {
     return locked(deps, async () => {
       try {
         const drive = await deps.findDrive(id)
+        if (drive && (await deps.writeBlocked(drive))) return null
         const vault = drive && deps.vaultFor(drive)
         if (!drive || !vault) return null
         const restore = await applyRestore(drive, vault, planId, progress.send)
@@ -311,6 +315,7 @@ export function registerSaveHandlers(deps: SavesDeps): void {
       return locked(deps, async () => {
         try {
           const drive = await deps.findDrive(id)
+          if (drive && (await deps.writeBlocked(drive))) return null
           const vault = drive && deps.vaultFor(drive)
           if (!drive || !vault) return null
           const restore = await applyBackupRestore(drive, vault, planId, chosen as string[], progress.send)
@@ -341,6 +346,7 @@ export function registerSaveHandlers(deps: SavesDeps): void {
       return locked(deps, async () => {
         try {
           const drive = await deps.findDrive(id)
+          if (drive && (await deps.writeBlocked(drive))) return null
           if (!drive) return null
           return await applyBootRestore(drive, planId, { secondConfirm }, progress.send)
         } finally {

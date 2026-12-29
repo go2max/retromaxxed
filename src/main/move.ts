@@ -59,6 +59,8 @@ import {
 export interface MoveHost {
   /** A real card by id, looked up again now. For the sample card, the sample. Null when it is not there. */
   findCard(id: string): Promise<Drive | null>
+  /** True when the card's file-list check says don't write. Changes that copy into a card ask it first. */
+  writeBlocked(drive: Drive): Promise<boolean>
   /** The same card with its games partition found, for backups. */
   findBackupDrive(id: string): Promise<Drive | null>
   /** Takes the app's one "busy" slot. False when another job has it. */
@@ -1080,6 +1082,7 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     const state = await loadState(practice)
     if (!state || typeof folder !== 'string') return fail('other')
     const drive = await newCardNow(host, state)
+    if (drive && (await host.writeBlocked(drive))) return fail('other')
     const boot = drive ? await findBootPartition(drive) : undefined
     if (!drive || !boot?.mountPath) return fail('no-start-part')
     const known = await listModels(boot.mountPath, state.oldCard.screenKeys)
@@ -1136,6 +1139,7 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     const practice = isPractice(driveId)
     const state = await loadState(practice)
     const drive = state ? await newCardNow(host, state) : null
+    if (drive && (await host.writeBlocked(drive))) return fail('other')
     if (!drive || typeof planId !== 'string' || typeof secondConfirm !== 'boolean') return fail('other')
     return run(() => applyBootRestore(drive, planId, { secondConfirm })) as Promise<BootRestoreOutcome | Fail>
   })
@@ -1285,6 +1289,7 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     const result = await run(async () => {
       const controller = new AbortController()
       currentAbort = controller
+      if (await host.writeBlocked(drive)) return fail('other')
       const outcome = await bringOver(source, drive, {
         signal: controller.signal,
         games,
