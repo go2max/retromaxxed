@@ -14,9 +14,10 @@
  * used as path parts after checks.
  */
 import { createHash } from 'node:crypto'
+import { checkCopyRecord, openGamesPartition, type FillSource } from './fill-source'
 import { createReadStream, type Stats } from 'node:fs'
 import { lstat, mkdir, open, readdir, readFile, realpath, rename, statfs } from 'node:fs/promises'
-import { isAbsolute, join, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { consoleInfo, consoleName } from './consoles'
 import { isSaveFileName } from './saves'
 import { copyJobs, nameProblem, reservedNameProblem, STUDIO, toJob, type Job, type PlacedRecord, type SourceFile } from './bring-over'
@@ -78,6 +79,8 @@ export interface FillPlan {
   jobs: Job[]
   /** Jobs' section key for each job index, for runFill to filter by. */
   jobSection: string[]
+  /** For a card copy: releases the copy file. The tool calls it when the plan is replaced. */
+  closeSource?: () => Promise<void>
 }
 
 export interface RunOptions {
@@ -105,7 +108,7 @@ export interface RunResult {
 /** Free space kept back on the card, on top of the files' own size. Same as the move flow. */
 export const FILL_MARGIN = 256 * 1024 * 1024
 /** Computer leftovers. Never copied, listed as left out. */
-const LEFTOVER_NAMES = new Set(['.ds_store', 'thumbs.db', 'desktop.ini', '.localized', '.trashes', '.spotlight-v100', '.fseventsd', '.temporaryitems'])
+const LEFTOVER_NAMES = new Set(['.ds_store', 'thumbs.db', 'desktop.ini', '.localized', '.trashes', '.spotlight-v100', '.fseventsd', '.temporaryitems', '.metadata_never_index'])
 const LEFTOVER_FOLDERS = new Set(['system volume information', '$recycle.bin', 'trash', '.trash', '.trashes', '.spotlight-v100', '.fseventsd', '.temporaryitems'])
 const SAVE_FOLDERS = new Set(['savedata', 'ppsspp_state', 'savestates'])
 const ARTWORK_FOLDERS = new Set(['downloaded_media', 'images', 'videos', 'covers', 'marquees', 'screenshots', 'media', 'artwork'])
@@ -357,7 +360,7 @@ const MAX_CHECKED = 10_000
  * Runs the complete-game check on the source's game files that it can judge. A file called incomplete or damaged is
  * left out and listed with the reason. "Can't tell" is copied and noted. Returns the set of leftover ids ("key/rel").
  */
-async function cutOffSet(root: string, entries: ScanEntry[], walk: Walked): Promise<Set<string>> {
+async function cutOffSet(root: string, entries: ScanEntry[], walk: Walked, source: FillSource | null = null): Promise<Set<string>> {
   const games: CardGame[] = []
   for (const e of entries) {
     if (e.kind !== 'game' || !CHECKABLE.test(e.rel)) continue
@@ -367,7 +370,7 @@ async function cutOffSet(root: string, entries: ScanEntry[], walk: Walked): Prom
   }
   const out = new Set<string>()
   if (games.length === 0) return out
-  const result = await checkCardGames(root, games)
+  const result = await checkCardGames(root, games, { source: source ?? undefined })
   for (const row of result.rows) {
     if (row.verdict === 'incomplete' || row.verdict === 'looks-damaged') {
       out.add(row.id)
@@ -379,10 +382,118 @@ async function cutOffSet(root: string, entries: ScanEntry[], walk: Walked): Prom
 }
 
 /**
- * Reads the source and the target and works out the copy. Changes nothing.
- * `targetRoot` is the games partition's folder. `sourceFolder` is the folder the person chose.
+ * Lists a card copy the way the folder walk lists a folder: the same leftover rules, the same console-folder rule,
+ * the same notes. A file that can't be read whole is noted with its reason; a save gets its own line.
  */
-export async function planFill(sourceFolder: string, targetRoot: string): Promise<FillPlan> {
+async function walkCardCopy(source: FillSource): Promise<Walked> {
+  const walk: Walked = { entries: [], leftOut: [], leftOutCount: 0 }
+  const notedOnce = new Set<string>()
+  for (const item of await source.list()) {
+    if (item.kind === 'damaged') {
+      if (item.rel === '') {
+        note(walk, '(the copy)', item.reason)
+      } else if (kindOfRel(item.rel) === 'save') {
+        note(walk, item.rel, `A save that can't be read whole, so it was NOT copied. ${item.reason}`)
+      } else {
+        note(walk, item.rel, `Can't be read whole, so it was left out. ${item.reason}`)
+      }
+      continue
+    }
+    const parts = item.rel.split('/')
+    const top = parts[0] ?? ''
+    const low = lower(top)
+    const name = parts[parts.length - 1] ?? ''
+    if (parts.length === 1) {
+      // Same order as the folder walk: a computer leftover is named as one, before the "top of the folder" rule.
+      const leftover = lower(top).startsWith('._') || LEFTOVER_NAMES.has(lower(top))
+      note(walk, item.rel, leftover ? 'A computer leftover (not a game).' : 'A file at the top of the folder, not inside a console folder, so it was left out.')
+      continue
+    }
+    // A folder is noted once, the way the folder walk notes it, not once per file inside it.
+    const once = (rel: string, reason: string): void => {
+      if (!notedOnce.has(rel)) {
+        notedOnce.add(rel)
+        note(walk, rel, reason)
+      }
+    }
+    if (LEFTOVER_FOLDERS.has(low) && parts.length > 1) {
+      once(top, 'A computer leftover (not a game).')
+      continue
+    }
+    if (low === STUDIO) {
+      once(top, "This card's own history. It belongs to that card, so it was left out.")
+      continue
+    }
+    if (!isSectionName(top)) {
+      once(top, 'Not a console folder this app knows, so it was left out.')
+      continue
+    }
+    if (lower(name).startsWith('._') || LEFTOVER_NAMES.has(lower(name))) {
+      note(walk, item.rel, 'A computer leftover (not a game).')
+      continue
+    }
+    const inner = parts.slice(1)
+    const leftoverFolder = inner.slice(0, -1).findIndex((p) => LEFTOVER_FOLDERS.has(lower(p)) || lower(p) === STUDIO)
+    if (leftoverFolder >= 0) {
+      // Same wording as the folder walk: a name on the leftover-name list is a plain leftover, the others are folders.
+      const hit = inner[leftoverFolder] ?? ''
+      const reason = LEFTOVER_NAMES.has(lower(hit)) ? 'A computer leftover (not a game).' : 'A computer leftover folder (not a game).'
+      once([top, ...inner.slice(0, leftoverFolder + 1)].join('/'), reason)
+      continue
+    }
+    walk.entries.push({ rel: inner.join('/'), abs: '', size: item.size, mtimeMs: item.mtimeMs ?? 0, section: low, kind: kindOf(low, parts, name) })
+  }
+  return walk
+}
+
+/** Plans a fill from a card copy file. Changes nothing. The copy is read only; it stays open until closeSource runs. */
+export async function planFillFromCopy(copyFile: string, targetRoot: string): Promise<FillPlan> {
+  const refuse = (refusal: string): FillPlan => ({
+    refusal,
+    sourceRoot: null,
+    targetRoot,
+    sections: [],
+    leftOut: [],
+    leftOutCount: 0,
+    notes: [],
+    neededBytes: 0,
+    freeBytes: null,
+    marginBytes: FILL_MARGIN,
+    shortBytes: null,
+    jobs: [],
+    jobSection: []
+  })
+  try {
+    if (!isAbsolute(targetRoot)) return refuse('The new card could not be found.')
+    if (!isAbsolute(copyFile)) return refuse('Choose the copy file again.')
+    if (!(await realpath(targetRoot).catch(() => null))) return refuse("The card's games folder couldn't be opened.")
+    const record = await checkCopyRecord(copyFile)
+    if (!record.ok) return refuse(record.reason)
+    const opened = await openGamesPartition(copyFile, (names) => names.some(isSectionName))
+    if ('refusal' in opened) return refuse(opened.refusal)
+    const walk = await walkCardCopy(opened)
+    const plan = await planFromWalk({ targetRoot, sourceRoot: dirname(copyFile), walk, cutRoot: null, source: opened })
+    return { ...plan, closeSource: () => opened.close() }
+  } catch {
+    return refuse("The copy couldn't be checked safely. Nothing was copied.")
+  }
+}
+
+/** What the planner needs about the source: its walk, and where its bytes come from. */
+interface PlanInput {
+  targetRoot: string
+  /** The folder the source's files sit in: for a folder, the chosen root; for a card copy, the copy file's folder. */
+  sourceRoot: string
+  walk: Walked
+  /** The folder for the cut-off check (folder source). Null when `source` is used instead. */
+  cutRoot: string | null
+  /** A card copy. Its files are read through it (random reads for the check, streams for the copy). */
+  source: FillSource | null
+}
+
+/** Plans a fill from a walked source. Changes nothing. Shared by the folder and the card copy. */
+async function planFromWalk(input: PlanInput): Promise<FillPlan> {
+  const { targetRoot, walk } = input
   const empty = (refusal: string, sourceRoot: string | null = null): FillPlan => ({
     refusal,
     sourceRoot,
@@ -399,20 +510,9 @@ export async function planFill(sourceFolder: string, targetRoot: string): Promis
     jobSection: []
   })
   try {
-    if (!isAbsolute(targetRoot)) return empty('The new card could not be found.')
-    const target = await realpath(targetRoot).catch(() => null)
-    if (!target) return empty("The card's games folder couldn't be opened.")
-    const found = await findSourceRoot(sourceFolder)
-    if (!found.root) return empty(found.refusal ?? 'Choose a folder.')
-    const source = await realpath(found.root).catch(() => null)
-    if (!source) return empty("That folder couldn't be opened.")
-    if (isInside(source, target) || isInside(target, source)) {
-      return empty('The folder and the card are the same place or one is inside the other. Choose a folder on this computer.')
-    }
-    const walk = await walkSource(found.root)
     const state = await readState(targetRoot)
     // Discs that the complete-game check calls incomplete or damaged are listed and not copied. Read only.
-    const cut = await cutOffSet(found.root, walk.entries, walk)
+    const cut = await cutOffSet(input.cutRoot ?? '', walk.entries, walk, input.source)
 
     const bySection = new Map<string, ScanEntry[]>()
     for (const e of walk.entries) {
@@ -481,7 +581,16 @@ export async function planFill(sourceFolder: string, targetRoot: string): Promis
         } else {
           neededBytes += roundedSize(e.size, cluster)
         }
-        const file: SourceFile = { rel: e.rel, abs: e.abs, srcRoot: join(found.root, key), size: e.size, mtimeMs: e.mtimeMs, sha256: null }
+        const file: SourceFile = {
+          rel: e.rel,
+          abs: e.abs,
+          srcRoot: input.source ? input.sourceRoot : join(input.sourceRoot, key),
+          size: e.size,
+          mtimeMs: e.mtimeMs,
+          sha256: null,
+          source: input.source ?? undefined,
+          sourceRel: `${key}/${e.rel}`
+        }
         const job = toJob(file, key, key, targetRoot, destRel)
         job.phase = e.kind === 'save' ? 0 : phaseOf.get(key)!
         jobs.push(job)
@@ -504,7 +613,7 @@ export async function planFill(sourceFolder: string, targetRoot: string): Promis
     const jobs2 = paired.map((x) => x.job)
     const jobSection2 = paired.map((x) => x.section)
 
-    if (sections.length === 0 || jobs2.length === 0) return empty('There are no games or saves to fill this card with.', found.root)
+    if (sections.length === 0 || jobs2.length === 0) return empty('There are no games or saves to fill this card with.', input.sourceRoot)
 
     let freeBytes: number | null = null
     try {
@@ -518,7 +627,7 @@ export async function planFill(sourceFolder: string, targetRoot: string): Promis
     notes.push('Files already on the card with the same size are checked before they are skipped. A different file is never overwritten.')
     return {
       refusal: null,
-      sourceRoot: found.root,
+      sourceRoot: input.sourceRoot,
       targetRoot,
       sections,
       leftOut: walk.leftOut,
@@ -531,6 +640,44 @@ export async function planFill(sourceFolder: string, targetRoot: string): Promis
       jobs: jobs2,
       jobSection: jobSection2
     }
+  } catch {
+    return empty("The folder couldn't be checked safely. Nothing was copied.")
+  }
+}
+
+/**
+ * Reads the source and the target and works out the copy. Changes nothing.
+ * `targetRoot` is the games partition's folder. `sourceFolder` is the folder the person chose.
+ */
+export async function planFill(sourceFolder: string, targetRoot: string): Promise<FillPlan> {
+  const empty = (refusal: string, sourceRoot: string | null = null): FillPlan => ({
+    refusal,
+    sourceRoot,
+    targetRoot,
+    sections: [],
+    leftOut: [],
+    leftOutCount: 0,
+    notes: [],
+    neededBytes: 0,
+    freeBytes: null,
+    marginBytes: FILL_MARGIN,
+    shortBytes: null,
+    jobs: [],
+    jobSection: []
+  })
+  try {
+    if (!isAbsolute(targetRoot)) return empty('The new card could not be found.')
+    const target = await realpath(targetRoot).catch(() => null)
+    if (!target) return empty("The card's games folder couldn't be opened.")
+    const found = await findSourceRoot(sourceFolder)
+    if (!found.root) return empty(found.refusal ?? 'Choose a folder.')
+    const source = await realpath(found.root).catch(() => null)
+    if (!source) return empty("That folder couldn't be opened.")
+    if (isInside(source, target) || isInside(target, source)) {
+      return empty('The folder and the card are the same place or one is inside the other. Choose a folder on this computer.')
+    }
+    const walk = await walkSource(found.root)
+    return planFromWalk({ targetRoot, sourceRoot: found.root, walk, cutRoot: found.root, source: null })
   } catch {
     return empty("The folder couldn't be checked safely. Nothing was copied.")
   }
