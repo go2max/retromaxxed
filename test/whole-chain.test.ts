@@ -14,11 +14,11 @@
  */
 import { execFileSync, spawnSync } from 'node:child_process'
 import { open } from 'node:fs/promises'
-import { createHash, randomBytes } from 'node:crypto'
-import { chownSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, readSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { chownSync, closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, readSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('electron', () => ({ ipcMain: { handle: () => undefined } }))
 
@@ -312,6 +312,8 @@ function makeWorld(platform: NodeJS.Platform): World {
 const REPO_HELPER = join(__dirname, '..', 'src', 'core', 'flash', 'helper.ts')
 
 interface Rig {
+  /** Helper runs that have not returned yet. A stopped write must bring this to 0. */
+  inFlight: number
   world: World
   /** The card in the reader, or null. Its id is always DRIVE_ID (one reader, as on a Mac). */
   current: Card | null
@@ -332,6 +334,7 @@ function makeRig(world: World): Rig {
   for (const d of [dataDir, copiesDir, jobsDir]) mkdirSync(d, { recursive: true })
   let busy = false
   const rig: Rig = {
+    inFlight: 0,
     world,
     current: null,
     calls: [],
@@ -365,6 +368,7 @@ function makeRig(world: World): Rig {
   // The launch: the same arguments as privilegedLaunch on Linux; the job file is the last one. The helper runs in process.
   const launch: CommandRunner = async (file, args) => {
     rig.calls.push(`launch ${file}`)
+    rig.inFlight++
     const jobPath = args[args.length - 1]!
     // In the app the job folder belongs to the user who made it, and the helper refuses a root folder. This test runs
     // as root, so the folder is given to a user (nobody) first, as the app's own folder would be.
@@ -380,10 +384,9 @@ function makeRig(world: World): Rig {
       code = await runHelperEntry([jobPath], rig.overrides())
     } finally {
       process.stdout.write = realWrite
+      rig.inFlight--
     }
-    console.log('DEBUG stdout', outs.join(''))
-    console.log('DEBUG helper code', code, readdirSync(dirname(jobPath)).join(','), (() => { try { return readFileSync(join(dirname(jobPath), 'result.json'), 'utf8') } catch (e) { return String(e) } })())
-    if (code !== 0) throw Object.assign(new Error(`helper exit ${code}`), { code, stdout: '', stderr: '' })
+    if (code !== 0) throw Object.assign(new Error(`helper exit ${code}: ${outs.join('').trim()}`), { code, stdout: outs.join(''), stderr: '' })
     return { stdout: '', stderr: '' }
   }
   rig.realDeps = {
@@ -470,200 +473,235 @@ const readRange = (file: string, offset: number, length: number): Buffer => {
   try {
     const b = Buffer.alloc(length)
     let done = 0
-    while (done < length) done += readSync(fd, b, done, length - done, offset + done)
-    return b
+    while (done < length) {
+      const n = readSync(fd, b, done, length - done, offset + done)
+      if (n === 0) break // end of file: what is there is what is hashed
+      done += n
+    }
+    return b.subarray(0, done)
   } finally {
     closeSync(fd)
   }
 }
 
-const sizeOf = (rel: string) => GAMES.find((g) => g.path === rel)?.bytes ?? THEME_BYTES[rel]!
 
 /** Relative path and SHA-256 of every file under a folder (sorted). */
 const treeHashes = (root: string) => walkFiles(root).map((rel) => `${rel} ${sha(readFileSync(join(root, rel)))}`)
+
+/** SHA-256 of the first `length` bytes of a card file: the part a write changes (the table, boot and root parts). */
+const headSha = (file: string, length = 100 * MB) => sha(readRange(file, 0, length))
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 type Stage = 'copy' | 'system' | 'look' | 'games'
 /** What the run does on top of the plain chain. */
 interface Plan {
   /** The app is closed and opened again after each step (a new controller from the saved steps). */
   restartEachStep: boolean
-  /** Each listed long stage is stopped once, while it shows progress, and then gone on with. */
-  stopIn: Stage[]
+  /** Stops pressed in the first moment of the step (the same tick as Start): copy, system, games. */
+  stopAtStart: Array<Exclude<Stage, 'look'>>
+  /** Stop once the look has started (after the system write, before the look is done). */
+  stopInLook: boolean
   /** The system card is pulled out while it is being written, then put back and written again. */
   pullSystemWrite: boolean
 }
 
-const STAGE: Record<Stage, { step: string; progress: string }> = {
-  copy: { step: 'old-card', progress: 'reading' },
-  system: { step: 'system-card', progress: 'writing' },
-  look: { step: 'system-card', progress: 'look' },
-  games: { step: 'games-card', progress: 'writing' }
-}
-
 /**
- * Runs the whole chain once. Every step's page is checked; the old card and the result are checked at the end.
- * A stop or a pull is armed for one stage; it fires once the stage shows progress, then the step is gone on with.
+ * Runs the whole chain once. Every page is checked; the old card and the result are checked at the end.
+ * A stop that is pressed at the first moment of a step must end the helper for good: after it, nothing may change on the
+ * card (its head is hashed again a moment later) and no helper run may still be in flight.
  */
 async function runChain(world: World, plan: Plan, label: string): Promise<void> {
   const rig = makeRig(world)
   let app = await openApp(rig)
   const lines = (v: { page: unknown }) => (v.page as { lines: string[] }).lines.join(' | ')
-  const buttonOf = (v: { page: unknown }) => (v.page as { button: { id: string } | null }).button?.id ?? null
-  const stepOf = (v: { page: unknown }) => (v.page as { step: string }).step
+  const button = () => (app.view().page as { button: { id: string } | null }).button?.id ?? null
+  const step = () => (app.view().page as { step: string }).step
   const log = (what: string, v: { page: unknown; notice: unknown }) => {
-    if (process.env.WHOLE_CHAIN_LOG) console.log(`CHAIN ${label} ${what}: ${lines(v)} [button ${buttonOf(v)}] notice=${JSON.stringify(v.notice)}`)
+    if (process.env.WHOLE_CHAIN_LOG) console.log(`CHAIN ${label} ${what}: ${lines(v)} [button ${button()}] notice=${JSON.stringify(v.notice)}`)
   }
-  const after = async (what: string, ev: WindowEvent) => {
-    const v = await app.event(ev)
+  const ev = async (what: string, e: WindowEvent) => {
+    const v = await app.event(e)
     log(what, v)
-    if (plan.restartEachStep) app = await openApp(rig)
     return v
   }
+  /** Between steps only: the app is closed and opened again (a card's acceptance is kept in memory, so not mid-step). */
+  const betweenSteps = async () => {
+    if (plan.restartEachStep) app = await openApp(rig)
+  }
+  /** Puts a card in the reader and checks it again; a restarted app needs this before Start. */
+  const put = async (card: Card | null, erase: boolean) => {
+    rig.current = card
+    await ev('check', { type: 'check-card', driveId: DRIVE_ID })
+    if (erase) await ev('erase', { type: 'type-erase', text: 'ERASE' })
+  }
+  /** After a stop: the helper has ended, the card does not change any more, and the page offers Start again. */
+  const expectStopped = async (file: string, what: string) => {
+    await app.idle()
+    expect(button(), `${what}: stopped page`).not.toBe('next')
+    const before = headSha(file)
+    await pause(400)
+    expect(rig.inFlight, `${what}: helper ended`).toBe(0)
+    expect(headSha(file), `${what}: nothing written after the stop`).toBe(before)
+  }
 
-  // Stops and pulls: armed for one stage, fired from the poll once that stage shows progress.
-  let armed: Stage | null = null
-  let fired: Stage[] = []
-  let pullArmed = plan.pullSystemWrite
-  let pulled = false
+  // Stop in the first moment of a step: Start and Stop go in the same tick, Stop is not queued behind Start.
+  const stopAtFirstMoment = async (what: string, startEvent: WindowEvent) => {
+    const started = app.event(startEvent)
+    void app.event({ type: 'stop' })
+    log(`${what} (stopped at once)`, await started)
+    if (plan.restartEachStep) app = await openApp(rig)
+  }
+
+  // A stop armed on a stage's progress (the poll fires it once the stage shows progress).
+  let stopOn: ((v: ReturnType<typeof app.view>) => boolean) | null = null
+  let stoppedBy: string | null = null
   const poll = setInterval(() => {
-    const v = app.view()
-    const p = v.progress
-    if (armed && stepOf(v) === STAGE[armed].step && p && p.stage === STAGE[armed].progress && p.done > 0) {
-      const stage = armed
-      armed = null
-      fired.push(stage)
+    if (!stopOn) return
+    if (stopOn(app.view())) {
+      stopOn = null
+      stoppedBy = 'progress'
       void app.event({ type: 'stop' })
     }
-    if (pullArmed && stepOf(v) === 'system-card' && p && p.stage === 'writing' && p.done > 0) {
-      pullArmed = false
-      pulled = true
-      rig.current = null
-    }
-  }, 2)
+  }, 1)
 
   try {
-    // 1. The old card is copied, and the copy is checked.
-    rig.current = world.old
-    armed = plan.stopIn.includes('copy') ? 'copy' : null
-    await after('old seen', { type: 'check-card', driveId: DRIVE_ID })
-    if (armed === 'copy') {
-      await after('old copy (stopped)', { type: 'start' })
-      expect(fired).toEqual(['copy'])
-      expect(buttonOf(app.view())).toBe('start')
-      rig.current = world.old
-      await after('old seen again', { type: 'check-card', driveId: DRIVE_ID })
+    // 1. The old card is copied and checked. First a stop at the first moment, then the copy again.
+    await put(world.old, false)
+    if (plan.stopAtStart.includes('copy')) {
+      await stopAtFirstMoment('old copy', { type: 'start' })
+      await expectStopped(world.old.image, 'copy')
+      expect(readdirSync(rig.copiesDir).filter((f) => f.endsWith('.img'))).toHaveLength(0)
+      await put(world.old, false)
     }
-    await after('old copy', { type: 'start' })
-    expect(buttonOf(app.view())).toBe('next')
+    await ev('old copy', { type: 'start' })
+    expect(button()).toBe('next')
     expect(readdirSync(rig.copiesDir).filter((f) => f.endsWith('.img'))).toHaveLength(1)
-    await after('old go on', { type: 'next' })
+    await ev('old go on', { type: 'next' })
+    await betweenSteps()
 
     // 2. The old card put in for the system step: refused, and not one byte of it changes.
-    await after('system: old card in', (rig.current = world.old, { type: 'check-card', driveId: DRIVE_ID }))
+    await put(world.old, false)
     expect(lines(app.view())).toMatch(/your old card/)
     expect(shaFile(world.old.image)).toBe(world.oldBytesBefore)
 
-    // 3. A new card for the system: erased (ERASE typed), written, its look copied, ejected.
-    rig.current = world.sys
-    await after('system: new card in', { type: 'check-card', driveId: DRIVE_ID })
-    const writeSystem = async () => {
-      await after('system: typed', { type: 'type-erase', text: 'ERASE' })
-      await after('system: start', { type: 'start' })
+    // 3. A new card for the system: erased, written, its look copied, ejected.
+    await put(world.sys, true)
+    if (plan.stopAtStart.includes('system')) {
+      await stopAtFirstMoment('system write', { type: 'start' })
+      await expectStopped(world.sys.image, 'system write')
+      await put(world.sys, true)
     }
-    await writeSystem()
-    if (pulled) {
-      // The card was pulled during the write: nothing is called ready, and the card is put back and written again.
-      expect(buttonOf(app.view())).not.toBe('next')
-      rig.current = world.sys
-      await after('system: put back', { type: 'check-card', driveId: DRIVE_ID })
-      await writeSystem()
+    if (plan.pullSystemWrite) {
+      // Pulled while the write runs: the card is gone from the reader, so the helper's next write fails.
+      let pulledAt = false
+      stopOn = null
+      const pullPoll = setInterval(() => {
+        const v = app.view()
+        if (!pulledAt && v.progress?.stage === 'writing' && v.progress.done > 0) {
+          pulledAt = true
+          rig.current = null
+        }
+      }, 1)
+      try {
+        await ev('system write (pulled)', { type: 'start' })
+      } finally {
+        clearInterval(pullPoll)
+      }
+      expect(pulledAt, 'the write was pulled').toBe(true)
+      expect(lines(app.view()), 'a pulled card is said to be pulled, not switched off').not.toMatch(/switched off/)
+      expect(lines(app.view())).toMatch(/taken out|reader|not plugged|put in/i)
+      expect(button(), 'a pulled write is not called ready').not.toBe('next')
+      await app.idle()
+      expect(rig.inFlight).toBe(0)
+      await put(world.sys, true)
     }
-    if (armed === 'system' || fired.includes('system')) {
-      // (the stop was armed for the write)
+    if (plan.stopInLook) {
+      // Stop between the write and the look: stopped while the look is copied, then the look is copied on Start.
+      stopOn = (v) => v.progress?.stage === 'look' && step() === 'system-card'
+      await ev('system write and look', { type: 'start' })
+      expect(stoppedBy).toBe('progress')
+      await app.idle()
+      expect(button(), 'stopped in the look').toBe('start')
+      const looksBefore = walkFiles(world.sys.games)
+      await pause(400)
+      expect(walkFiles(world.sys.games), 'nothing copied after the stop').toEqual(looksBefore)
+      expect(rig.inFlight).toBe(0)
+      await put(world.sys, false)
+      await ev('look go on', { type: 'start' })
+    } else {
+      await ev('system write and look', { type: 'start' })
     }
-    if (plan.stopIn.includes('system') && !fired.includes('system')) armed = 'system'
-    if (armed === 'system') {
-      await after('system: go on (stopped)', { type: 'start' })
-      expect(fired).toContain('system')
-    }
-    if (plan.stopIn.includes('look') && !fired.includes('look')) armed = 'look'
-    expect(buttonOf(app.view())).toBe('next')
-    expect(stepOf(app.view())).toBe('system-card')
-    await after('system: go on', { type: 'next' })
+    expect(button()).toBe('next')
+    expect(step()).toBe('system-card')
+    await ev('system go on', { type: 'next' })
+    await betweenSteps()
 
     // 4. The system card put in for the games step: refused, and nothing is written to it.
-    const sysBefore = shaFile(world.sys.image.replace(/\.img$/, '.img')) && readRange(world.sys.image, 0, 2048 * 512 + 100 * MB)
-    rig.current = world.sys
-    await after('games: system card in', { type: 'check-card', driveId: DRIVE_ID })
+    const sysHead = headSha(world.sys.image)
+    await put(world.sys, false)
     expect(lines(app.view())).toMatch(/system card we just made/)
-    expect(sha(readRange(world.sys.image, 0, 2048 * 512 + 100 * MB))).toBe(sha(sysBefore))
+    expect(headSha(world.sys.image)).toBe(sysHead)
 
     // 5. The second new card: formatted, filled from the copy, read back, ejected.
-    rig.current = world.games
-    await after('games: new card in', { type: 'check-card', driveId: DRIVE_ID })
-    await after('games: typed', { type: 'type-erase', text: 'ERASE' })
-    if (plan.stopIn.includes('games') && !fired.includes('games')) armed = 'games'
-    await after('games: start', { type: 'start' })
-    if (fired.includes('games')) {
-      expect(buttonOf(app.view())).toBe('start')
-      rig.current = world.games
-      await after('games: check again', { type: 'check-card', driveId: DRIVE_ID })
-      await after('games: typed again', { type: 'type-erase', text: 'ERASE' })
-      await after('games: go on again', { type: 'start' })
+    await put(world.games, true)
+    if (plan.stopAtStart.includes('games')) {
+      await stopAtFirstMoment('games format', { type: 'start' })
+      await expectStopped(world.games.image, 'games')
+      await put(world.games, true)
     }
-    expect(buttonOf(app.view())).toBe('next')
-    await after('games: go on', { type: 'next' })
+    await ev('games start', { type: 'start' })
+    expect(button()).toBe('next')
+    await ev('games go on', { type: 'next' })
+    await betweenSteps()
 
     // 6. The end page, then Finish: the next pair starts at the first step.
-    await after('end: next', { type: 'next' })
-    expect(stepOf(app.view())).toBe('compare')
-    await after('end: finish', { type: 'finish' })
-    expect(stepOf(app.view())).toBe('old-card')
+    await ev('end: next', { type: 'next' })
+    await ev('end: next again', { type: 'next' })
+    expect(step()).toBe('compare')
+    await ev('end: finish', { type: 'finish' })
+    await betweenSteps()
+    expect(step()).toBe('old-card')
   } finally {
     clearInterval(poll)
+    await app.idle().catch(() => undefined)
   }
+  expect(rig.inFlight).toBe(0)
 
-  // The stops and pulls that were asked for all happened.
-  for (const stage of plan.stopIn) expect(fired, `stop in ${stage}`).toContain(stage)
-  if (plan.pullSystemWrite) expect(pulled).toBe(true)
-
-  // Checks on the result. The old card is byte for byte as it was.
+  // The old card is byte for byte as it was.
   expect(shaFile(world.old.image)).toBe(world.oldBytesBefore)
   const oldParts = readMbr(world.old.image)
   const sysParts = readMbr(world.sys.image)
-  const sysSize = statSync(world.sys.image).size
   expect(sysParts.map((p) => p.type)).toEqual([0x0c, 0x83, 0x07])
   // The boot and root parts are the old ones, byte for byte.
   for (const i of [0, 1]) {
     expect(sysParts[i]!.sectors).toBe(oldParts[i]!.sectors)
-    const a = readRange(world.old.image, oldParts[i]!.start * 512, oldParts[i]!.sectors * 512)
-    const b = readRange(world.sys.image, sysParts[i]!.start * 512, sysParts[i]!.sectors * 512)
-    expect(sha(b)).toBe(sha(a))
+    expect(sha(readRange(world.sys.image, sysParts[i]!.start * 512, sysParts[i]!.sectors * 512))).toBe(
+      sha(readRange(world.old.image, oldParts[i]!.start * 512, oldParts[i]!.sectors * 512))
+    )
   }
   // The last part fills the card.
   const last = sysParts[2]!
-  expect((last.start + last.sectors) * 512).toBe(sysSize)
+  expect((last.start + last.sectors) * 512).toBe(statSync(world.sys.image).size)
   expect(probe(world.sys.image, last.start * 512).type).toBe('exfat')
   // The boot folder on the new card is the old one.
   expect(treeHashes(world.sys.boot)).toEqual(treeHashes(world.old.boot))
   // The look is on the new system card: themes, BIOS and tools.
   for (const rel of ['themes/Default/theme.cfg', 'themes/Default/bg.png', 'bios/gba_bios.bin', 'tools/fix-clock.sh']) {
-    expect(existsSync(join(world.sys.games, rel)), rel).toBe(true)
     expect(sha(readFileSync(join(world.sys.games, rel))), rel).toBe(sha(patternBytes(rel.split('/').pop()!, sizeOf(rel))))
   }
   // Every game and save is on the games card, with the same bytes.
   for (const g of GAMES.filter((g) => !g.path.startsWith('tools/') && !g.path.startsWith('rk3326-studio/'))) {
-    const file = join(world.games.games, g.path)
-    expect(existsSync(file), g.path).toBe(true)
-    expect(sha(readFileSync(file)), g.path).toBe(sha(patternBytes(g.path.split('/').pop()!, g.bytes)))
+    expect(sha(readFileSync(join(world.games.games, g.path))), g.path).toBe(sha(patternBytes(g.path.split('/').pop()!, g.bytes)))
   }
 }
 
+const sizeOf = (rel: string) => GAMES.find((g) => g.path === rel)?.bytes ?? THEME_BYTES[rel]!
+
 describe.skipIf(MISSING.length > 0)('the whole chain: old card to new system card to games card', () => {
   const cases: Array<[string, Plan]> = [
-    ['clean, the app closed and opened after each step', { restartEachStep: true, stopIn: [], pullSystemWrite: false }],
-    ['stopped in every long stage and gone on', { restartEachStep: false, stopIn: ['copy', 'system', 'look', 'games'], pullSystemWrite: false }],
-    ['the system card pulled out during its write', { restartEachStep: false, stopIn: [], pullSystemWrite: true }]
+    ['clean, the app closed and opened after each step', { restartEachStep: true, stopAtStart: [], stopInLook: false, pullSystemWrite: false }],
+    ['stops in the first moment of copy, system and games, and between the write and the look', { restartEachStep: false, stopAtStart: ['copy', 'system', 'games'], stopInLook: true, pullSystemWrite: false }],
+    ['the system card pulled out during its write', { restartEachStep: false, stopAtStart: [], stopInLook: false, pullSystemWrite: true }]
   ]
   for (const [label, plan] of cases) {
     it(label, async () => {
@@ -675,4 +713,27 @@ describe.skipIf(MISSING.length > 0)('the whole chain: old card to new system car
       }
     }, 120_000)
   }
+})
+
+/**
+ * The job shapes for the other systems: the copy job the app writes from a macOS listing (with the device name in each
+ * partition) must pass the helper's own check. Runs everywhere; the commands of macOS are not run here.
+ */
+describe('the job the app writes for a Mac card passes the helper check', () => {
+  it('a copy job from a macOS listing', async () => {
+    const { writeCopyJob, validateCopyJob } = await import('../src/core/flash/copy-helper')
+    const dir = mkdtempSync(join(tmpdir(), 'whole-chain-mac-'))
+    try {
+      const partitions: Partition[] = [{ label: 'BOOT', filesystem: 'vfat', size: 16 * MB, mountPath: '/Volumes/BOOT', device: '/dev/disk2s1' }]
+      const path = await writeCopyJob(
+        dir,
+        { targetId: '/dev/disk2', targetName: 'Reader', expectedSize: 8 * 1024 * MB, partitions, destFolder: dir, baseName: 'old-card', gapsAllowed: false, token: 'a'.repeat(64) },
+        'darwin'
+      )
+      const verdict = validateCopyJob(JSON.parse(readFileSync(path, 'utf8')), 'darwin')
+      expect(verdict.ok, verdict.ok ? '' : verdict.reason).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })

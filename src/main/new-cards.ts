@@ -1010,6 +1010,8 @@ function mapJob(outcome: Awaited<ReturnType<typeof runHelperJob>>): WorkOutcome 
   const r: HelperJobResult = outcome.result
   if (r.status === 'done') return { status: 'done', checked: r.checked === true, head: null }
   if (r.status === 'refused' && r.reason === 'not-allowed') return { status: 'not-available' }
+  // The card is not the one confirmed any more, or is no longer in the reader: it was taken out, nothing is called ready.
+  if (r.status === 'refused' && r.reason === 'changed') return { status: 'pulled' }
   if (r.status === 'refused') return { status: 'failed', reason: 'other' }
   return { status: 'failed', reason: 'write-error' }
 }
