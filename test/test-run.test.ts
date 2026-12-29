@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import type { ChildProcess } from 'node:child_process'
+import { EventEmitter } from 'node:events'
+import { PassThrough } from 'node:stream'
 import { fileURLToPath } from 'node:url'
 import {
   LIMITS,
@@ -13,7 +16,7 @@ import {
   type FrameSample,
   type Recording,
 } from '../src/core/test-run/rules'
-import { runTest } from '../src/core/test-run/engine'
+import { drive, runTest } from '../src/core/test-run/engine'
 
 const SIM = fileURLToPath(new URL('./fixtures/test-run/sim-core.mjs', import.meta.url))
 const NONSENSE_CHILD = fileURLToPath(new URL('./fixtures/test-run/nonsense-child.mjs', import.meta.url))
@@ -222,6 +225,19 @@ describe('engine', () => {
     const b = await run(game, rec)
     expect(a.status).toBe('passed')
     expect(a).toEqual(b)
+  })
+
+  it('reads the last lines of an engine that has already ended', async () => {
+    // A stand-in for a process: it ends first, and its last output arrives after that.
+    const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stdin: new PassThrough(), exitCode: 0, signalCode: null, kill: () => true })
+    const game = gameFor('good')
+    const driven = drive(child as unknown as ChildProcess, recordingFor(game, 1), [], {})
+    child.emit('exit', 0)
+    const h = '0'.repeat(16)
+    child.stdout.write(`{"t":"samples","items":[[0,"${h}","${h}","${h}",0]]}\n{"t":"done","frames":1}\n`)
+    await new Promise((r) => setImmediate(r))
+    child.emit('close', 0)
+    expect((await driven).outcome.status).toBe('passed')
   })
 
   it('refuses a game with the wrong SHA-256 without starting the engine', async () => {

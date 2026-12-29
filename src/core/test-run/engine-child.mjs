@@ -10,14 +10,26 @@
 //   {"t":"done","frames":N}
 // The parent checks every line. This file is not trusted to be right, only to be separate.
 import { createHash } from 'node:crypto'
-import { argv, stdin, stdout, exit } from 'node:process'
+import { writeSync } from 'node:fs'
+import { argv, stdin, exit } from 'node:process'
 import { pathToFileURL } from 'node:url'
 
 const MAX_HEADER = 1024 * 1024
 const MAX_GAME = 64 * 1024 * 1024
 
+// Written straight to the pipe, and only then does this process go on. process.stdout is not used: on macOS and Windows
+// it writes later, so exit() would cut off the last lines and a good run would look like a failed one.
 function send(obj) {
-  stdout.write(JSON.stringify(obj) + '\n')
+  const bytes = Buffer.from(JSON.stringify(obj) + '\n', 'utf8')
+  let at = 0
+  while (at < bytes.length) {
+    try {
+      at += writeSync(1, bytes, at)
+    } catch (error) {
+      if (error?.code !== 'EAGAIN') exit(3)
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2) // the pipe is full: give the reader 2 ms
+    }
+  }
 }
 
 function fail(reason) {
