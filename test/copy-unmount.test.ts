@@ -1,3 +1,4 @@
+import { unmountForCopy } from '../src/core/flash/unmount'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { open, chown } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -147,7 +148,51 @@ describe('the copy unmounts the card first and mounts it again', () => {
     const r = recorder()
     const out = await runWith({ runner: r.runner, platform: 'darwin', id: '/dev/disk4' })
     expect(out.code).toBe(0)
-    expect(r.calls).toEqual(['/usr/sbin/diskutil unmountDisk force /dev/disk4', '/usr/sbin/diskutil mountDisk /dev/disk4'])
+    expect(r.calls).toEqual(['/usr/sbin/diskutil unmountDisk /dev/disk4', '/usr/sbin/diskutil mountDisk /dev/disk4'])
+  })
+
+  /** diskutil on a Mac: refuses `times` unmounts and names what stands in the way. */
+  const macRunner = (dissent: string, times = Infinity) => {
+    const calls: string[] = []
+    let refused = 0
+    const runner: CommandRunner = async (_file, args) => {
+      calls.push(args.join(' '))
+      if (args[0] === 'unmountDisk' && args[1] !== 'force' && refused++ < times) {
+        throw Object.assign(new Error('x'), { stderr: `Unmount of disk4 failed: at least one volume could not be unmounted\nUnmount was ${dissent}` })
+      }
+      return { stdout: '', stderr: '' }
+    }
+    return { calls, runner }
+  }
+  const card = { id: '/dev/disk4', partitions: parts() }
+  const noWait = async () => undefined
+
+  it('macOS: a program that may be writing is never forced off the old card, and the card is put back', async () => {
+    const m = macRunner('dissented by PID 812 (/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder)')
+    const out = await unmountForCopy('darwin', card, m.runner, noWait)
+    expect(out.ok).toBe(false)
+    expect(!out.ok && out.reason).toContain('Finder')
+    expect(m.calls.some((c) => c.includes('force'))).toBe(false)
+    expect(m.calls.at(-1)).toBe('mountDisk /dev/disk4')
+  })
+  it('macOS: waits and tries again, because most programs let go after a moment', async () => {
+    const m = macRunner('dissented by PID 812 (/usr/bin/some-program)', 2)
+    expect((await unmountForCopy('darwin', card, m.runner, noWait)).ok).toBe(true)
+    expect(m.calls).toEqual(['unmountDisk /dev/disk4', 'unmountDisk /dev/disk4', 'unmountDisk /dev/disk4'])
+  })
+  it('macOS: Spotlight alone may be forced off; it only indexes the card', async () => {
+    const mds = '/System/Library/Frameworks/CoreServices.framework/Frameworks/Metadata.framework/Support/mds'
+    const m = macRunner(`dissented by PID 301 (${mds})`)
+    expect((await unmountForCopy('darwin', card, m.runner, noWait)).ok).toBe(true)
+    expect(m.calls.at(-1)).toBe('unmountDisk force /dev/disk4')
+  })
+  it('macOS: not when another program is in the way as well, or only sounds like Spotlight', async () => {
+    const mds = 'dissented by PID 301 (/System/Library/Support/mds)'
+    for (const d of [`${mds}\nUnmount was dissented by PID 9 (/usr/bin/cp)`, 'dissented by PID 9 (/Applications/mdsaver)', 'refused for another reason']) {
+      const m = macRunner(d)
+      expect((await unmountForCopy('darwin', card, m.runner, noWait)).ok, d).toBe(false)
+      expect(m.calls.some((c) => c.includes('force')), d).toBe(false)
+    }
   })
 
   it('Windows: refused, because unmounting there would clear the card', async () => {

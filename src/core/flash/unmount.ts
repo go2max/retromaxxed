@@ -1,6 +1,6 @@
 /**
  * Unmounts a card's partitions for a read-only copy, and mounts them again afterwards. Unmounting changes no data.
- * Only the commands the write path already uses for unmounting are run here (the same ones as prepareCard), plus
+ * The write path's unmount commands are run here, but without forcing a program off the card (see unmountMac), plus
  * findmnt to learn the device name before the unmount, and the desktop's own mount tools to mount again.
  * Nothing here clears, formats, writes or erases a card. The tests check the list of commands.
  *
@@ -27,7 +27,12 @@ function messageOf(error: unknown): string {
   return short(text)
 }
 
-export async function unmountForCopy(platform: NodeJS.Platform, card: { id: string; partitions: Partition[] }, runner: CommandRunner): Promise<UnmountResult> {
+export async function unmountForCopy(
+  platform: NodeJS.Platform,
+  card: { id: string; partitions: Partition[] },
+  runner: CommandRunner,
+  pause: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+): Promise<UnmountResult> {
   const mounted = card.partitions.filter((p) => p.mountPath)
   if (mounted.length === 0) return { ok: true, unmounted: { count: 0, remount: async () => ({ failed: [] }) } }
 
@@ -36,10 +41,11 @@ export async function unmountForCopy(platform: NodeJS.Platform, card: { id: stri
   }
 
   if (platform === 'darwin') {
-    try {
-      await runner('/usr/sbin/diskutil', ['unmountDisk', 'force', card.id], opts)
-    } catch (error) {
-      return { ok: false, reason: `The card could not be unmounted: ${messageOf(error)}. Close the programs that use it and try again.` }
+    const refused = await unmountMac(card.id, runner, pause)
+    if (refused !== null) {
+      // A part of the card may be unmounted already: put it back, so the card is as the person left it.
+      await runner('/usr/sbin/diskutil', ['mountDisk', card.id], opts).catch(() => undefined)
+      return { ok: false, reason: `The card is in use and could not be unmounted: ${refused}. Close the programs that use it and try again.` }
     }
     return {
       ok: true,
@@ -92,6 +98,40 @@ export async function unmountForCopy(platform: NodeJS.Platform, card: { id: stri
       remount: () => remountLinux(done, runner)
     }
   }
+}
+
+/** Spotlight's own programs. They only index the card, and can keep it busy for many minutes. */
+const SPOTLIGHT = /^dissented by PID \d+ \(\/System\/.*\/(mds|mds_stores|mdworker|mdworker_shared|mdsync)\)$/
+const TRIES = 3
+const WAIT_MS = 5_000
+
+/**
+ * Unmounts the old card on a Mac. Null when it worked, else what stands in the way.
+ *
+ * This is the card with the person's saves, so it is not forced out while a program may be writing to it: that would cut
+ * the program off in the middle. The one exception is Spotlight, and only when the system names it as the one in the way.
+ */
+async function unmountMac(id: string, runner: CommandRunner, pause: (ms: number) => Promise<void>): Promise<string | null> {
+  let last = ''
+  for (let n = 0; n < TRIES; n++) {
+    if (n > 0) await pause(WAIT_MS)
+    try {
+      await runner('/usr/sbin/diskutil', ['unmountDisk', id], opts)
+      return null
+    } catch (error) {
+      last = messageOf(error)
+    }
+  }
+  const named = last.match(/dissented by PID \d+ \([^)]*\)/g) ?? []
+  if (named.length > 0 && named.every((d) => SPOTLIGHT.test(d))) {
+    try {
+      await runner('/usr/sbin/diskutil', ['unmountDisk', 'force', id], opts)
+      return null
+    } catch (error) {
+      last = messageOf(error)
+    }
+  }
+  return last
 }
 
 async function remountLinux(list: Array<{ mountPath: string; source: string }>, runner: CommandRunner): Promise<{ failed: Array<{ mountPath: string; reason: string }> }> {
