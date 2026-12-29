@@ -1330,6 +1330,31 @@ d('theme in the start-up script', () => {
       expect(technical.log.indexOf('Leaderboard')).toBeLessThan(technical.log.indexOf('Find a game'))
     })
 
+    it('a card that cannot take a write gets one screen before anything else, and no install is tried', async () => {
+      expect(await installHelper(drive(), 'technical')).toEqual({ status: 'done' })
+      // The studio folder is a plain file: the app cannot write its files there.
+      rmSync(join(fs, 'roms', 'rk3326-studio'), { recursive: true, force: true })
+      put('roms/rk3326-studio', 'not a folder\n')
+      const before = treeHash()
+      const r = runApp(['ok'])
+      expect(r.status).toBe(1)
+      expect(r.log).toContain("This handheld can't write to its card right now. Games can't save either.")
+      expect(r.log).toContain('Take the card to your computer and open RK3326 Studio.')
+      expect(r.log).not.toContain('Install')
+      expect(exists('usr/local/bin/rk3326-studio-boot')).toBe(false)
+      expect(treeHash()).toBe(before)
+    })
+
+    it('a failed install names the part that failed and never says installed', async () => {
+      expect(await installHelper(drive(), 'technical')).toEqual({ status: 'done' })
+      // The start-up script's place is taken by a folder: it cannot be replaced, so the first part fails.
+      mkdirSync(join(fs, 'usr', 'local', 'bin', 'rk3326-studio-boot'), { recursive: true })
+      const r = runApp(['ok', 'yes', 'ok'])
+      expect(r.log).toContain('the start-up script could not be written')
+      expect(read('roms/rk3326-studio/helper.json')).toContain('"installed": false')
+      expect(read('roms/rk3326-studio/helper.json')).not.toContain('"installed": true')
+    })
+
     it('the answer is ignored by the start-up script, which still runs', async () => {
       await installed('volume=40\n')
       put(SETTINGS_REL, 'format=1\nhelp=auto\nvolume=40\nbackgrounds=every-start\nscreensaver=1\nrecordGames=1\n')

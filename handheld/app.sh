@@ -351,7 +351,45 @@ version_newer() {
   return 1
 }
 
-installed() { [ -f "$BOOT_BIN" ] && [ ! -L "$BOOT_BIN" ] && grep -q "$MARKER" "$BOOT_BIN"; }
+# Installed means the start-up script is ours AND the last install did not say it failed (helper.json "installed": false),
+# so a failed install is finished by opening the app again.
+installed() {
+  [ -f "$BOOT_BIN" ] && [ ! -L "$BOOT_BIN" ] && grep -q "$MARKER" "$BOOT_BIN" || return 1
+  [ -f "$CARD/helper.json" ] && [ ! -L "$CARD/helper.json" ] && grep -q '"installed": false' "$CARD/helper.json" && return 1
+  return 0
+}
+
+# Checks that this handheld can write to its card: a small file is written, read back and removed. Sets
+# CARD_WRITE_REASON (read-only, full, no permission, or "the write did not work") when it fails. Nothing else is touched.
+CARD_WRITE_REASON=""
+card_write_check() {
+  local t="$CARD/write-test.rk3326-tmp" err rc back
+  CARD_WRITE_REASON=""
+  err=$( { mkdir -p -- "$CARD" && printf 'rk3326 write test\n' > "$t"; } 2>&1 ); rc=$?
+  if [ "$rc" = 0 ]; then
+    back=$(cat -- "$t" 2>/dev/null)
+    [ "$back" = "rk3326 write test" ] || { rc=1; err="$err read back differently"; }
+  fi
+  rm -f -- "$t" 2>/dev/null
+  if [ "$rc" = 0 ] && [ -e "$t" ]; then rc=1; err="$err could not be removed Read-only"; fi
+  [ "$rc" = 0 ] && return 0
+  case "$err" in
+    *[Rr]ead-only*) CARD_WRITE_REASON="the card is read-only" ;;
+    *[Nn]o\ space*|*[Ff]ull*) CARD_WRITE_REASON="the card is full" ;;
+    *[Pp]ermission*|*[Dd]enied*) CARD_WRITE_REASON="this app has no permission to write to the card" ;;
+    *) CARD_WRITE_REASON="the write did not work" ;;
+  esac
+  return 1
+}
+
+# The part that failed in the last install (the first one), and the sentence that says so.
+INSTALL_PART=""
+note_part() { [ -n "$INSTALL_PART" ] || INSTALL_PART="$1"; }
+install_failure_text() {
+  local why=""
+  if ! card_write_check; then why=" The card: $CARD_WRITE_REASON."; fi
+  printf 'The install did not finish: the %s could not be written.%s Open RK3326 Studio again from the Tools menu to finish it.' "${INSTALL_PART:-start-up parts}" "$why"
+}
 
 # Writes one journal line before the change it describes. Fields are tab separated.
 journal() {
@@ -452,20 +490,22 @@ RK3326_STUDIO_SETTINGS
 # Puts the start-up parts in place. Safe to run again: files already right are left alone.
 install_payloads() {
   local failed=0
-  mkdir -p "$CARD" "$STATE" || { say "The card could not be written."; return 1; }
+  INSTALL_PART=""
+  mkdir -p "$CARD" "$STATE" || { note_part "card folder"; write_status false; return 1; }
   [ -f "$SETTINGS" ] || { default_settings > "$SETTINGS.tmp" && mv -f "$SETTINGS.tmp" "$SETTINGS"; }
-  put_file "$PAYLOAD_BOOT" "$BOOT_BIN" 755 yes || failed=1
-  put_file "$(unit_before)" "$UNIT_DIR/rk3326-studio-before.service" 644 yes || failed=1
-  put_file "$(unit_volume)" "$UNIT_DIR/rk3326-studio-volume.service" 644 yes || failed=1
-  put_file "$PAYLOAD_GAME_START" "$HOOK_START" 755 no || failed=1
-  put_file "$PAYLOAD_GAME_END" "$HOOK_END" 755 no || failed=1
+  put_file "$PAYLOAD_BOOT" "$BOOT_BIN" 755 yes || { failed=1; note_part "start-up script"; }
+  put_file "$(unit_before)" "$UNIT_DIR/rk3326-studio-before.service" 644 yes || { failed=1; note_part "first start-up service"; }
+  put_file "$(unit_volume)" "$UNIT_DIR/rk3326-studio-volume.service" 644 yes || { failed=1; note_part "volume start-up service"; }
+  put_file "$PAYLOAD_GAME_START" "$HOOK_START" 755 no || { failed=1; note_part "game-start script"; }
+  put_file "$PAYLOAD_GAME_END" "$HOOK_END" 755 no || { failed=1; note_part "game-end script"; }
   as_root systemctl daemon-reload >/dev/null 2>&1
   # systemd makes this folder when the volume unit is first enabled into it. It is written down first, so removal
   # takes it back too (only when it is empty). A folder that was already there is left alone.
   wants="$UNIT_DIR/emulationstation.service.wants"
-  if [ ! -e "$wants" ] && [ ! -L "$wants" ]; then journal mkdir system "$wants" || failed=1; fi
-  as_root systemctl enable rk3326-studio-before.service rk3326-studio-volume.service >/dev/null 2>&1 || failed=1
-  write_status
+  if [ ! -e "$wants" ] && [ ! -L "$wants" ]; then journal mkdir system "$wants" || { failed=1; note_part "start-up service list"; }; fi
+  as_root systemctl enable rk3326-studio-before.service rk3326-studio-volume.service >/dev/null 2>&1 || { failed=1; note_part "start-up services"; }
+  # helper.json says installed only when every part is in place.
+  if [ "$failed" = 0 ]; then write_status true; else write_status false; fi
   return "$failed"
 }
 
@@ -477,7 +517,7 @@ install_all() {
     say "RK3326 Studio installed. It takes effect at the next start."
     return 0
   fi
-  say "RK3326 Studio is partly installed. Open it again from the Tools menu to finish."
+  say "$(install_failure_text)"
   return 1
 }
 
@@ -491,10 +531,11 @@ remove_old_names() {
   done
 }
 
-write_status() {
-  local tmp="$CARD/helper.json.tmp"
+write_status() { # true or false: whether every part of the install is in place
+  local tmp="$CARD/helper.json.tmp" yes=true
+  [ "$1" = true ] || yes=false
   mkdir -p "$CARD" || return 1
-  printf '{\n  "format": 1,\n  "version": "%s",\n  "installed": true\n}\n' "$HELPER_VERSION" > "$tmp" && mv -f -- "$tmp" "$CARD/helper.json"
+  printf '{\n  "format": 1,\n  "version": "%s",\n  "installed": %s\n}\n' "$HELPER_VERSION" "$yes" > "$tmp" && mv -f -- "$tmp" "$CARD/helper.json"
 }
 
 remove_all() {
@@ -618,7 +659,7 @@ first_run() {
       if install_all; then
         ui_msg "Installed. Settings take effect at the next start. Change them in the desktop app."
       else
-        ui_msg "The install did not finish. Open RK3326 Studio again from the Tools menu to finish it."
+        ui_msg "$(install_failure_text)"
       fi
     else
       ui_msg "Nothing was installed."
@@ -631,7 +672,7 @@ first_run() {
     if install_all; then
       ui_msg "Installed. Your settings take effect at the next start. Settings are changed in the desktop app."
     else
-      ui_msg "The install did not finish. Some parts may already be in place. Open RK3326 Studio again from the Tools menu to finish it."
+      ui_msg "$(install_failure_text)"
     fi
   else
     ui_msg "Nothing was installed."
@@ -692,6 +733,13 @@ main() {
   # Dialog needs the buttons. Without them, nothing is asked: say so briefly and leave.
   if have_dialog && ! start_ui; then
     cannot_read_buttons
+    return 1
+  fi
+  # The card must take a write before anything else: a read-only or full card gets one screen, and nothing is tried.
+  if ! card_write_check; then
+    ui_msg "This handheld can't write to its card right now. Games can't save either.
+Reason: $CARD_WRITE_REASON.
+Take the card to your computer and open RK3326 Studio."
     return 1
   fi
   # The question comes first: until it is answered, nothing on the card is changed.

@@ -548,4 +548,12 @@ describe.skipIf(!linux)('Find a game', () => {
     const start = menus(r).find((m) => m.text.startsWith('Pick a first letter'))!
     expect(start.items.some((i) => i.startsWith('Played lately'))).toBe(false)
   })
+  it('Favourites come from the gamelist favourite flags, and are listed only when there are some', () => {
+    standardCard()
+    put('roms/snes/gamelist.xml', '<gameList>\n  <game>\n    <path>./Zelda.sfc</path>\n    <name>Zelda</name>\n    <favorite>true</favorite>\n  </game>\n  <game>\n    <path>./Mario Kart.smc</path>\n    <name>Mario Kart</name>\n    <favorite>false</favorite>\n  </game>\n</gameList>\n')
+    const r = runApp(['menu:Find a game', 'menu:Favourites (1)', 'cancel', 'cancel', 'cancel'])
+    expect(r.status).toBe(0)
+    const favs = menus(r).find((m) => m.text.startsWith('Favourites'))!
+    expect(favs.items).toEqual(['1. Zelda (Super Nintendo)'])
+  })
 })

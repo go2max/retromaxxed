@@ -457,14 +457,93 @@ find_played_count() {
   find_played_matches | awk 'END { print NR + 0 }'
 }
 
-# Results for the games played lately. A short message when there are none.
+# The games in one flat list: "Name (console)", numbered, and the first one marked as the newest when asked. Rows come in
+# as match rows (root, folder, label, name, file). Choosing one shows where it is; starting it is not done here.
+find_flat_list() { # title match-file newest-marked(1|0)
+  local title="$1" file="$2" mark="$3" n=0 root folder label name rel pre choice i
+  local -a items=() labels=() names=()
+  while IFS=$'\t' read -r root folder label name rel; do
+    n=$((n + 1)); pre="$n. "
+    if [ "$n" = 1 ] && [ "$mark" = 1 ]; then pre="Newest: "; fi
+    items+=("$pre$name ($label)"); labels+=("$label"); names+=("$name")
+  done < "$file"
+  while true; do
+    choice=$(ui_menu "$title" "${items[@]}") || return 0
+    for i in "${!items[@]}"; do
+      if [ "${items[$i]}" = "$choice" ]; then
+        ui_msg "${names[$i]}
+${labels[$i]}
+
+Starting a game from here is not done. Find it in the console's menu."
+        break
+      fi
+    done
+  done
+}
+
+# Results for the games played lately: one flat list, newest first, the newest marked. A short message when none.
 find_played_show() {
   local match="$FS/dev/shm/rk3326-studio-find-match.$$"
   mkdir -p "$FS/dev/shm" 2>/dev/null
   find_played_matches > "$match"
-  FIND_FILTER=""
-  if [ -s "$match" ]; then FIND_PLAYED=1; find_results "$match"; FIND_PLAYED=""
+  if [ -s "$match" ]; then find_flat_list "Played lately, newest first. B goes back." "$match" 1
   else ui_msg "No game has been played yet. A game shows here after 20 seconds of play."; fi
+  rm -f -- "$match"
+  return 0
+}
+
+# The favourites: each gamelist.xml's <game> with <favorite>true</favorite>, read where the list is (not followed if a
+# link). Rows root, folder, path; the path is the file name in the console folder (a "./" is dropped).
+find_favorite_paths() {
+  local root base sys gl
+  while IFS=$'\t' read -r root base; do
+    while IFS= read -r sys; do
+      gl="$base/$sys/gamelist.xml"
+      [ -f "$gl" ] && [ ! -L "$gl" ] && [ -r "$gl" ] || continue
+      awk -v R="$root" -v S="$sys" '
+        /<game[ >]/ { inside = 1; p = ""; fav = 0 }
+        inside && /<path>/ { p = $0; sub(/.*<path>/, "", p); sub(/<\/path>.*/, "", p) }
+        inside && /<favorite>true<\/favorite>/ { fav = 1 }
+        /<\/game>/ { if (inside && fav && p != "") { sub(/^\.\//, "", p); printf "%s\t%s\t%s\n", R, S, p }; inside = 0 }' "$gl" 2>/dev/null
+    done < <(find_console_dirs "$base")
+  done < <(find_games_roots)
+}
+
+# The favourites that are on the card's index, in index order, as match rows.
+find_favorites_matches() {
+  local idx="$CARD/find-index.tsv" favs="$FS/dev/shm/rk3326-studio-find-favs.$$"
+  [ -f "$idx" ] && [ ! -L "$idx" ] || return 0
+  mkdir -p "$FS/dev/shm" 2>/dev/null
+  find_favorite_paths > "$favs"
+  if [ -s "$favs" ]; then
+    LC_ALL=C awk -F'\t' -v FAVS="$favs" '
+      FILENAME == FAVS { fav[$1 "\t" $2 "/" $3] = 1; next }
+      $1 == "C" { lab[$2 "\t" $3] = $4; next }
+      $1 == "G" {
+        k = $2 "\t" $3 "/" $4
+        if (k in fav && !(k in done)) {
+          done[k] = 1
+          l = lab[$2 "\t" $3]; if (l == "") l = $3
+          printf "%s\t%s\t%s\t%s\t%s\n", $2, $3, l, $5, $4
+        }
+      }' "$favs" "$idx"
+  fi
+  rm -f -- "$favs"
+  return 0
+}
+
+# How many favourites are on the card (for the start menu's label).
+find_favorites_count() {
+  find_favorites_matches | awk 'END { print NR + 0 }'
+}
+
+# The favourites, as a flat list.
+find_favorites_show() {
+  local match="$FS/dev/shm/rk3326-studio-find-match.$$"
+  mkdir -p "$FS/dev/shm" 2>/dev/null
+  find_favorites_matches > "$match"
+  if [ -s "$match" ]; then find_flat_list "Favourites. B goes back." "$match" 0
+  else ui_msg "No favourites yet. Favourites are set in the games list of the handheld's menu."; fi
   rm -f -- "$match"
   return 0
 }
@@ -554,12 +633,14 @@ find_type_menu() {
 # The first screen. Played lately and the starting letters that really exist on this card, with their counts, are first;
 # "Type letters to search" is the last item. A search already typed goes straight to the typing screen.
 find_start_menu() {
-  local counts i played choice
+  local counts i played favs choice
   local -a c items=()
   counts=$(find_first_counts)
   read -r -a c <<< "$counts"
   played=$(find_played_count)
   [ "$played" -gt 0 ] && items+=("Played lately ($played)")
+  favs=$(find_favorites_count)
+  [ "$favs" -gt 0 ] && items+=("Favourites ($favs)")
   for i in $(seq 26); do
     [ "${c[$i]:-0}" -gt 0 ] && items+=("${FIND_ALPHABET:i-1:1} (${c[$i]})")
   done
@@ -568,6 +649,7 @@ find_start_menu() {
   choice=$(ui_menu "Pick a first letter, or Played lately. B goes back." "${items[@]}") || return 1
   case "$choice" in
     "Played lately ("*) find_played_show ;;
+    "Favourites ("*) find_favorites_show ;;
     "Type letters to search") find_type_menu; return 1 ;;
     "Other (numbers"*) FIND_BROWSE="#"; FIND_LETTERS=""; FIND_FILTER=""; find_show; FIND_BROWSE="" ;;
     [A-Z]" ("*) FIND_BROWSE=$(printf '%s' "${choice%% *}" | tr 'A-Z' 'a-z'); FIND_LETTERS=""; FIND_FILTER=""; find_show; FIND_BROWSE="" ;;
