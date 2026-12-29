@@ -21,11 +21,11 @@ Weekly checks for npm libraries and workflow actions, a production audit on each
 ## Tests and runs
 
 - 4 pass locally. The lodash test runs a real `npm audit` (needs the audit service; fails if unreachable). Broke the audit level once: test failed, restored. tsc and build pass.
-- GitHub: no new jobs; one step in the existing Linux job. Dependabot adds up to two pull requests a week, each running Check.
+- GitHub: one step in the existing Linux job, no new jobs. Dependabot: up to two pull requests a week.
 
 ## Not done or not tested
 
-- Dependabot and the new step have not run on GitHub. Electron and 7-Zip checks are by hand.
+- Dependabot and the new step have not run on GitHub; Electron and 7-Zip checks are by hand.
 
 ## Pull request text (not opened, per the owner's rule)
 
