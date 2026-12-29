@@ -22,6 +22,7 @@ const GATED: Record<string, string> = {
   'handheld:remove-helper': 'handheld.ts',
   'handheld:save': 'handheld.ts',
   'handheld:consoles-save': 'handheld.ts',
+  'handheld:cores-save': 'handheld.ts',
   'handheld:pick-picture': 'handheld.ts',
   'handheld:remove-picture': 'handheld.ts',
   'plays:sync': 'handheld.ts',
@@ -47,6 +48,15 @@ const ALLOWED_WHOLE_IMAGE: Record<string, string> = {
 }
 
 const NOT_CARD = new Set<string>([
+  // Downloads go into the app's own folder on the computer, never onto a card.
+  'download:look',
+  'download:newer',
+  'download:pause',
+  'download:plan',
+  'download:start',
+  'download:status',
+  'download:stop',
+  'links:removable-settings',
   // Reads what each card is doing for the sidebar, and forgets the "Done" the person has seen. Never writes the card.
   'jobs:status',
   'jobs:seen',
@@ -63,6 +73,7 @@ const NOT_CARD = new Set<string>([
   'art:check',
   'art:crop-picture',
   'art:crop-preset',
+  'art:drop-picture',
   'art:image',
   'art:open-reference',
   'art:pick-picture',
@@ -118,6 +129,7 @@ const NOT_CARD = new Set<string>([
   'handheld:clock-ask-get',
   'handheld:clock-ask-set',
   'handheld:consoles-read',
+  'handheld:cores-read',
   'handheld:kid-count',
   'handheld:picture',
   'handheld:read',

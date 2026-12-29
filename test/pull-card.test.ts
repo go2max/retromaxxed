@@ -18,12 +18,14 @@ import type { Drive } from '../src/core/types'
 const vanish = vi.hoisted(() => ({ root: '', after: Infinity, calls: 0 }))
 
 vi.mock('node:fs/promises', async (importOriginal) => {
+  // The app's own code joins paths with the system's separator, so Windows has both kinds. The card is gone for each.
+  const slashes = (path: string): string => path.replaceAll('\\', '/')
   const real = await importOriginal<typeof import('node:fs/promises')>()
   const guard = <F extends (...args: never[]) => unknown>(fn: F): F =>
     ((...args: unknown[]) => {
       vanish.calls++
       const first = args[0]
-      if (vanish.calls > vanish.after && typeof first === 'string' && vanish.root !== '' && first.startsWith(vanish.root)) {
+      if (vanish.calls > vanish.after && typeof first === 'string' && vanish.root !== '' && slashes(first).startsWith(slashes(vanish.root))) {
         return Promise.reject(Object.assign(new Error(`ENOENT: ${first}`), { code: 'ENOENT' }))
       }
       return (fn as unknown as (...a: unknown[]) => unknown)(...args)

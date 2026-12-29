@@ -532,10 +532,10 @@ export function registerHandheld(deps: HandheldDeps): void {
       if (typeof row.system !== 'string' || typeof row.emulator !== 'string' || typeof row.core !== 'string') throw new Error('Invalid console choice')
       return { system: row.system, emulator: row.emulator, core: row.core }
     })
-    const drive = await deps.findDrive(id)
-    if (drive && (await deps.writeBlocked(drive))) return { status: 'failed', reason: 'card-file-list' }
-    if (!drive) return null
     return locked(deps, async () => {
+      const drive = await deps.findDrive(id)
+      if (drive && (await deps.writeBlocked(drive))) return { status: 'failed', reason: 'card-file-list' }
+      if (!drive) return null
       const outcome = await saveConsoleCores(drive, clean, version)
       if (outcome.status === 'done') {
         await recordEntry(drive, deps.vaultFor(drive), 'settings', 'Chose the emulator per console', 'done', [
