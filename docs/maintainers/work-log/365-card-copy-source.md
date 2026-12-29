@@ -18,7 +18,6 @@
 
 ## Decisions
 - A damaged game is left out and listed. A damaged save is listed on its own line, "NOT copied".
-- The known list has no timestamps, so two runs give the same list.
 - The run's history file has a random name, so tests compare its records, not its bytes.
 - The fixture `test/fixtures/exfat-mounted.img.gz` was made with a real mount (exfat-fuse, installed here), fsck-clean.
 - The app run stubs the native open dialog (main process, screenshot run only). Product code is unchanged.
