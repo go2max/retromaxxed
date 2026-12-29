@@ -49,6 +49,7 @@ function summary(card: RememberedCard, plugged: boolean) {
     name: card.name,
     note: card.note,
     kind: kindLabel(s.kind),
+    consoles: s.consoles.map((c) => c.folder),
     kindCode: s.kind,
     games: s.games.length,
     saves: s.saves.length,

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { formatSize } from '../format'
+import { cardMatches, sortCards } from '../../../core/card-find'
+import { labelsFor } from '../../../core/card-label'
 import './my-cards.css'
 
 /* The window never imports the core. These shapes match src/core/my-cards.ts and src/main/tools/my-cards.ts. */
@@ -16,6 +18,8 @@ type Card = {
   lastUpdate: 'complete' | 'unfinished'
   problems: string[]
   plugged: boolean
+  consoles: string[]
+  rememberedAt: string
 }
 type Clash = {
   console: string
@@ -79,6 +83,8 @@ export function MyCards({
   const [clashes, setClashes] = useState<Clash[]>([])
   const [setAside, setSetAside] = useState(0)
   const [query, setQuery] = useState('')
+  const [find, setFind] = useState('')
+  const [sortBy, setSortBy] = useState<'name' | 'lastSeen'>('name')
   const [hits, setHits] = useState<{ list: Hit[]; total: number } | null>(null)
   const [unremembered, setUnremembered] = useState<Set<string>>(new Set())
   const [asks, setAsks] = useState<Ask[]>([])
@@ -193,6 +199,9 @@ export function MyCards({
   }
 
   const shown = hits?.list.slice(0, MAX_HITS_SHOWN) ?? []
+  const shownCards = sortCards(cards ?? [], sortBy).filter((c) => cardMatches(c, find))
+  // Cards with the same name are told apart by size, then by the day remembered (see core/card-label.ts).
+  const listed = labelsFor((cards ?? []).map((c) => ({ id: c.id, name: c.name, layout: null, sizeBytes: c.sizeBytes, since: c.rememberedAt.slice(0, 10) })))
 
   return (
     <section className="my-cards" aria-labelledby="my-cards-title">
@@ -305,11 +314,22 @@ export function MyCards({
       ) : cards.length === 0 ? (
         <p className="muted">No cards remembered yet. Plug one in, then press “Remember this card”.</p>
       ) : (
+        <>
+        <div className="my-cards-find">
+          <label htmlFor="my-cards-find">Find a card</label>
+          <input id="my-cards-find" type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Name, console or date" />
+          <label htmlFor="my-cards-sort">Order</label>
+          <select id="my-cards-sort" value={sortBy} onChange={(e) => setSortBy(e.target.value as 'name' | 'lastSeen')}>
+            <option value="name">By name</option>
+            <option value="lastSeen">Last seen, newest first</option>
+          </select>
+        </div>
+        {shownCards.length === 0 && <p className="muted" aria-live="polite">No card matches “{find.trim()}”.</p>}
         <ul className="my-cards-list cards">
-          {cards.map((card) => (
+          {shownCards.map((card) => (
             <li key={card.id}>
               <div className="my-cards-head">
-                <strong>{card.name}</strong>
+                <strong>{listed.get(card.id) ?? card.name}</strong>
                 <span className="muted">{card.plugged ? 'In the reader now' : 'Not plugged in'}</span>
               </div>
               <p className="muted">
@@ -384,6 +404,7 @@ export function MyCards({
             </li>
           ))}
         </ul>
+        </>
       )}
 
       {clashes.length > 0 && (
