@@ -6,6 +6,8 @@ import { ConsoleMenu } from './ConsoleMenu'
 import { WifiBadge } from './WifiBadge'
 import { SpeedPresets } from './SpeedPresets'
 import { EVERY_SETTING, SHAPE_SETTINGS, type SettingEntry } from '../../../core/handheld-catalogue'
+import { zoneFill } from '../../../core/clock-fill'
+import { useHelpLevel } from '../help-level/useHelpLevel'
 import type { HandheldState, Note } from './useHandheld'
 import { SHAPE_CAPTION, ShapeDrawing, type ShapeChoice } from './ShapeDrawing'
 import './handheld.css'
@@ -138,6 +140,19 @@ function TimeZone({ view }: { view: HandheldState }) {
   // Whether the person chose a zone. Kept apart from the draft, so choosing the list does not pick a zone for them.
   const [choosing, setChoosing] = useState(draft.timeZone !== null)
   const [query, setQuery] = useState('')
+  // "Do it for me": the computer's zone is filled in once, only while the card has no zone and the person has not chosen.
+  const { level } = useHelpLevel()
+  const [touched, setTouched] = useState(false)
+  const fill = useMemo(() => zoneFill(here, zones), [here, zones])
+  const [filled, setFilled] = useState(false)
+  const canFill = level === 'auto' && !touched && !filled && draft.timeZone === null && fill !== null
+  useEffect(() => {
+    if (!canFill || fill === null) return
+    setFilled(true)
+    setChoosing(true)
+    view.updateDraft({ timeZone: fill.value })
+    // Runs once for this screen: after the person changes anything, the fill is not used again.
+  }, [canFill])
   const search = query.trim().toLowerCase()
   const matches = zones.filter((zone) => zone.toLowerCase().includes(search))
   const shown = matches.slice(0, ZONE_SHOWN)
@@ -154,6 +169,7 @@ function TimeZone({ view }: { view: HandheldState }) {
             name={groupName}
             checked={!choosing}
             onChange={() => {
+              setTouched(true)
               setChoosing(false)
               view.updateDraft({ timeZone: null })
             }}
@@ -161,12 +177,25 @@ function TimeZone({ view }: { view: HandheldState }) {
           <span>Leave as it is</span>
         </label>
         <label>
-          <input type="radio" name={groupName} checked={choosing} onChange={() => setChoosing(true)} />
+          <input
+            type="radio"
+            name={groupName}
+            checked={choosing}
+            onChange={() => {
+              setTouched(true)
+              setChoosing(true)
+            }}
+          />
           <span>Choose a time zone</span>
         </label>
       </fieldset>
       {choosing && (
         <>
+          {filled && !touched && fill !== null && draft.timeZone === fill.value && (
+            <p className="small">
+              {fill?.reason} <span className="muted">Pick another below to change it.</span>
+            </p>
+          )}
           {suggest && (
             <p className="small">
               This computer is set to {here}.{' '}
