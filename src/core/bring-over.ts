@@ -108,7 +108,7 @@ type CopyFailure = Extract<CopyOutcome, { status: 'failed' }>['reason']
 
 // ---- Constants ----
 
-const STUDIO = '.rk3326-studio'
+export const STUDIO = '.rk3326-studio'
 const ARCHIVE = 'archive'
 const HISTORY = 'history'
 const BRING_TMP = 'bring-tmp'
@@ -303,14 +303,35 @@ async function guardedBring(source: BringSource, target: Drive, games?: GamesBri
 export async function bringOver(source: BringSource, target: Drive, options: BringOptions = {}): Promise<CopyOutcome> {
   const prep = await guardedBring(source, target, options.games)
   if (prep.refusal) return { status: 'failed', reason: prep.refusal.reason, copied: 0 }
-  const ctx = newCtx(prep.jobs, [STUDIO, BRING_TMP], options)
+  return copyJobs(prep.jobs, [...prep.plan.problems], options)
+}
+
+/** One copied file, as the copy reports it once it is whole and placed. */
+export interface PlacedRecord {
+  rel: string
+  size: number
+  sha256: string
+}
+
+export interface JobOptions extends CopyOptions {
+  /** Called after each batch with the files it placed (whole, read back and renamed). Used for resume records. */
+  onPlaced?: (records: PlacedRecord[]) => Promise<void> | void
+}
+
+/**
+ * The copy loop shared by bringOver and the fill-from-folder flow (src/core/fill-card.ts). Takes jobs that were
+ * already checked by the caller. Same rules as bringOver: temporary name, sync, read back, rename; an existing file
+ * is compared and never replaced; a stop leaves no partial file under a real name.
+ */
+export async function copyJobs(jobs: Job[], problemsIn: string[], options: JobOptions = {}): Promise<CopyOutcome> {
+  const ctx = newCtx(jobs, [STUDIO, BRING_TMP], options)
   const runId = newRunId()
   const records = new Map<string, boolean>()
-  const roots = [...new Set(prep.jobs.map((j) => j.root))]
+  const roots = [...new Set(jobs.map((j) => j.root))]
   let copied = 0
   let skipped = 0
   let bytes = 0
-  const problems: string[] = [...prep.plan.problems]
+  const problems: string[] = [...problemsIn]
   try {
     for (const root of roots) {
       await requireRoot(root)
@@ -318,7 +339,7 @@ export async function bringOver(source: BringSource, target: Drive, options: Bri
       await cleanStale(root, ctx.tmp)
     }
     report(ctx, true)
-    for (const batch of copyBatches(prep.jobs)) {
+    for (const batch of copyBatches(jobs)) {
       throwIfCancelled(ctx)
       for (const root of new Set(batch.map((j) => j.root))) await requireRoot(root)
       const { done: outcomes, error } = await runBatch(batch, ctx)
@@ -340,6 +361,9 @@ export async function bringOver(source: BringSource, target: Drive, options: Bri
       }
       // The history lines go down once per batch, after the files in it are whole and placed.
       if (copies.length) await recordAdded(copies, runId, records)
+      if (copies.length && options.onPlaced) {
+        await options.onPlaced(copies.map(({ job, sha256 }) => ({ rel: job.rel, size: job.size, sha256 })))
+      }
       if (error) throw error
       report(ctx)
     }
@@ -510,7 +534,7 @@ export function findCaseClashes(paths: string[]): string[] {
 
 // ---- Shared planning ----
 
-interface SourceFile {
+export interface SourceFile {
   /** Path inside the games partition, with "/". */
   rel: string
   abs: string
@@ -522,7 +546,7 @@ interface SourceFile {
   sha256: string | null
 }
 
-interface Job {
+export interface Job {
   phase: number
   /** Path inside the destination root, with "/". */
   rel: string
@@ -1492,7 +1516,7 @@ async function recordAdded(records: { job: Job; sha256: string }[], runId: strin
 
 // ---- Small helpers ----
 
-function toJob(file: SourceFile, labelText: string, folderName: string, root: string, rel: string): Job {
+export function toJob(file: SourceFile, labelText: string, folderName: string, root: string, rel: string): Job {
   return {
     phase: phaseOf(rel),
     rel,
@@ -1509,7 +1533,7 @@ function toJob(file: SourceFile, labelText: string, folderName: string, root: st
 }
 
 /** 0 for saves, 1 for BIOS files, 2 for everything else. Saves go first so they are never blocked. */
-function phaseOf(rel: string): number {
+export function phaseOf(rel: string): number {
   const parts = rel.split('/')
   const name = parts[parts.length - 1]!
   if (isSaveFileName(name) || parts.slice(0, -1).some((p) => SAVE_FOLDERS.has(lower(p)))) return 0
@@ -1622,7 +1646,7 @@ function formatBytes(bytes: number): string {
   return `${bytes} bytes`
 }
 
-function newRunId(now: Date = new Date()): string {
+export function newRunId(now: Date = new Date()): string {
   const two = (n: number) => String(n).padStart(2, '0')
   const day = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}`
   const time = `${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`
