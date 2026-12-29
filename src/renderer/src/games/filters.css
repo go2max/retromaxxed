@@ -241,3 +241,15 @@
     grid-template-columns: 1fr;
   }
 }
+
+.gf-inside {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.gf-inside label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}

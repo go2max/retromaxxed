@@ -1,41 +1,35 @@
 # 168 Advanced filters for the games list
 
-**What it does.** Adds a "More filters" panel to the Games tab. Filters on: console, own tags, region, file type,
-genre, developer, publisher, year from-to, players, rating, last played, play count, size, favourite, hidden, has or
-lacks (save, picture, description, gamelist entry, and detail fields), and words (names only, or names and details).
-Different filters narrow; values inside one filter widen. Active filters show as removable chips with Clear all and a
-count. A no-match result names the one filter to loosen. Filters can be saved on this computer, renamed and deleted.
-A filtered list can become a collection through the Collections tool.
+**What it does.** A "More filters" panel on the Games tab: about the game, on this card, played. Filters narrow
+between groups and widen inside one. Missing and unreadable details never match. Active filters show as chips,
+with Clear all, a count, and a no-match hint that names the filter to loosen. Filters can be saved on this computer.
+A filtered list can become a collection. "Also look inside the game files" reads the header inside each game file.
 
-**Files.** `src/core/game-filter.ts` (pure matching, checks from the window, labels, loosen hint, value readers),
-`src/core/game-facts.ts` (reads gamelist and own tags per game), `src/core/saved-filters.ts`,
-`src/core/edit-details.ts` (more gamelist fields; decoded file-name keys), `src/core/search.ts` (optional `allowed` ids),
-`src/main/tools/game-filter.ts`, `src/main/tools/saved-filters.ts`, `src/renderer/src/useGameFilters.ts`,
-`src/renderer/src/games/` (FilterPanel, SavedFilters, CollectionFromFilter, filters.css), `src/renderer/src/Games.tsx`,
-`src/renderer/src/useGames.ts`. Tests: `test/game-filter.test.ts`, `test/game-filter-tool.test.ts`,
-`test/game-facts.test.ts`, `test/saved-filters.test.ts`.
+**Files.** Core: `src/core/game-filter.ts`, `game-facts.ts`, `saved-filters.ts`, `rom-header.ts` (headers),
+`game-inner.ts` (walk over files). Main: `src/main/tools/game-filter.ts`, `saved-filters.ts`. Window:
+`src/renderer/src/useGameFilters.ts`, `games/*`. Tests: `test/game-filter*.test.ts`, `game-facts`, `saved-filters`,
+`rom-header`, `game-inner`.
 
 **Decisions.**
-- Missing data never matches "less than" and never counts as 0. Unknown (unreadable list, odd year such as "199X")
-  matches nothing, including "lacks".
-- `read` and `match` are one tool, and a call cancels the other. So the window only matches after a read has answered.
-  Saved filters are a separate tool for the same reason.
-- Only ids, counts and short labels reach the window. Matching runs in the main process.
-- The gamelist reader now also keys entries by the decoded file name, so "&amp;" in a list finds the real file. This
-  also changes the Tag rules reader, which now finds those games too.
+- Missing never equals 0 and never matches "less than". Unknown (unreadable list, bad header, odd year) matches nothing.
+- `read` and `match` are one tool and cancel each other, so the window matches only after a read answers.
+- Header layouts follow public docs: Pan Docs (Game Boy), GBATEK (GBA, DS, N64 byte orders), SNES internal header,
+  Sega Mega Drive and Master System notes. A header must pass its own check (logo and checksum, fixed byte and
+  complement, SNES checksum pair with map bit, "SEGA", DS CRC-16, "TMR SEGA" with BCD code). Otherwise "bad".
+- SNES: both places passing is "bad", not a guess. Copier header (size mod 1024 = 512) shifts by 512.
+- Header results are kept in `inner-titles.json` in the app data folder, by path, size and time.
+- Archives (zip, 7z) are counted as not looked into: the existing archive reader only lists names.
 
 **Not done.**
-- The title or code inside game files: no reader for it exists, so names-and-details does not look there.
-- "Picture" means the gamelist names a picture. It does not check that the file exists.
-- Not run on a Windows machine. Not run against a 10,000-game real card; the speed test uses 10,000 facts in memory.
-- Keyboard and screen-reader use not checked by hand; only native controls are used.
-- Version and translation are searched only through the name text, not as their own filters.
+- Zip and 7z contents; PS1 and PSP disc IDs; NES has no title, so it says "no title inside".
+- Not tested on real ROMs or a Windows machine; layouts are checked with headers built in tests.
+- The inner-title cache file is written only after a read with the switch on.
 
-**Tests.** 44 tests in game-filter, 7 in the tool, 9 in game-facts (real folder: damaged list, odd year, sub-folder,
-abort), 7 in saved-filters, plus the existing search, edit-details, tag-rules, game-tags and collections tests. One
-rule was broken on purpose (year range end) and the test failed; the rule was restored.
+**Tests.** game-filter (44), tool (7), game-facts (9), saved-filters (7), rom-header (28, one per console, wrong
+checks, cut-off, copier, byte orders, hostile bytes), game-inner (7: cancel at file 300 of 5,000, cache, links).
+One check was broken on purpose (Game Boy checksum) and its test failed; restored.
 
-**Screens.** Checked in the app on the sample card: panel, chips, no-match hint, 640 and 1080 wide, light and dark.
+**Screen.** Sample card, 1080 light: switch on, counts line shows, nothing crashes. Look at it on a real card.
 
-**If this breaks, look at.** `matchGame` and `missing`/`unknown` handling in `src/core/game-filter.ts`; `readFacts`
-in `src/core/game-facts.ts`; the stale check and read/match ordering in `src/renderer/src/useGameFilters.ts`.
+**If this breaks, look at.** `readInnerHeader` in `src/core/rom-header.ts`; `readInnerHeaders` in
+`src/core/game-inner.ts`; the read/match ordering in `src/renderer/src/useGameFilters.ts`.

@@ -15,6 +15,7 @@ import {
 } from './game-filter'
 import { readTagScreen } from './game-tags'
 import { regionsOf } from './tag-rules'
+import type { InnerHeader, InnerResult } from './rom-header'
 import type { Drive, Game } from './types'
 
 /*
@@ -58,7 +59,12 @@ function extOf(fileName: string): string {
 export async function readFacts(
   drive: Drive,
   games: Game[],
-  options: { signal: AbortSignal; progress?: (done: number, total: number) => void }
+  options: {
+    signal: AbortSignal
+    progress?: (done: number, total: number) => void
+    /** Headers read from inside the files, by game id. Absent when the switch is off. */
+    inner?: Map<string, InnerResult>
+  }
 ): Promise<FactsResult | null> {
   const { signal } = options
   const folders = [...new Map(games.map((g) => [g.consoleFolder, g.consoleName])).entries()]
@@ -90,7 +96,7 @@ export async function readFacts(
       options.progress?.(i, games.length)
       await new Promise<void>((resolve) => setImmediate(resolve))
     }
-    facts.push(factsFor(games[i]!, consoles.get(games[i]!.consoleFolder), tagsKnown, tagsOfGame.get(games[i]!.id) ?? []))
+    facts.push(factsFor(games[i]!, consoles.get(games[i]!.consoleFolder), tagsKnown, tagsOfGame.get(games[i]!.id) ?? [], options.inner))
   }
   if (signal.aborted) return null
   options.progress?.(games.length, games.length)
@@ -108,8 +114,22 @@ function factsFor(
   game: Game,
   console: { state: ConsoleState; entries: Map<string, ConsoleDetail> } | undefined,
   tagsKnown: boolean,
-  tagList: { id: string; name: string }[]
+  tagList: { id: string; name: string }[],
+  inner: Map<string, InnerResult> | undefined
 ): GameFacts {
+  const header = inner?.get(game.id)
+  const fromHeader = (pick: (h: InnerHeader) => string | null): Known<string> => {
+    if (!header) return UNKNOWN
+    if (header.state === 'read') {
+      const value = pick(header.header)
+      return value ? VALUE_OF(value) : MISSING
+    }
+    if (header.state === 'no-title') return MISSING
+    if (header.state === 'bad') return UNKNOWN
+    return UNKNOWN
+  }
+  const innerRegion = fromHeader((h) => h.region)
+  const fileRegions = regionsOf(game.fileName)
   const state: ConsoleState = console?.state ?? 'none'
   const rel = relativeIdOf(game)
   const detail = rel !== null ? console?.entries.get(rel) : undefined
@@ -135,7 +155,11 @@ function factsFor(
     bytes: game.bytes,
     hasSave: game.hasSave,
     ext: extOf(game.fileName),
-    regions: regionsOf(game.fileName),
+    regions: fileRegions.length > 0 || innerRegion.state !== 'value' ? fileRegions : [innerRegion.value],
+    innerTitle: fromHeader((h) => h.title),
+    innerCode: fromHeader((h) => h.code),
+    innerMaker: fromHeader((h) => h.maker),
+    innerRegion,
     tags: tagsKnown ? VALUE_OF(tagList) : UNKNOWN,
     entry,
     genre: pick(readText, detail?.genre),

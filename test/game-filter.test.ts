@@ -49,6 +49,10 @@ function game(id: string, over: Partial<GameFacts> = {}): GameFacts {
     picture: MISSING,
     favourite: MISSING,
     hidden: MISSING,
+    innerTitle: UNKNOWN,
+    innerCode: UNKNOWN,
+    innerMaker: UNKNOWN,
+    innerRegion: UNKNOWN,
     ...over
   }
 }

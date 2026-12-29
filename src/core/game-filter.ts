@@ -50,6 +50,11 @@ export interface GameFacts {
   picture: Known<true>
   favourite: Known<boolean>
   hidden: Known<boolean>
+  /** From the header inside the game file, when "look inside" is on. Unknown otherwise. */
+  innerTitle: Known<string>
+  innerCode: Known<string>
+  innerMaker: Known<string>
+  innerRegion: Known<string>
 }
 
 export type PlayedMode = { mode: 'never' } | { mode: 'recent'; days: number } | { mode: 'older'; days: number }
@@ -334,6 +339,9 @@ function textMatches(game: GameFacts, text: string, details: boolean): boolean {
       if (k.state === 'value') fields.push(k.value)
     }
     if (game.tags.state === 'value') fields.push(...game.tags.value.map((tag) => tag.name))
+    for (const k of [game.innerTitle, game.innerCode, game.innerMaker] as Known<string>[]) {
+      if (k.state === 'value') fields.push(k.value)
+    }
     fields.push(...game.regions)
   }
   const haystacks = fields.map(normaliseText)

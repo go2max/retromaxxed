@@ -22,6 +22,9 @@ export interface Summary {
   publishers: { options: OptionCount[]; total: number }
   regions: OptionCount[]
   fileTypes: OptionCount[]
+  /** Whether the header inside each file was read for this summary. */
+  inside: boolean
+  inner: { read: number; noTitle: number; unreadable: number; notLooked: number } | null
 }
 
 export interface MatchResult {
@@ -46,6 +49,9 @@ export interface GameFilters {
   clearAdvanced: () => void
   summary: Summary | null
   read: ReadState
+  /** Whether to read the header inside each game file. Off by default; takes longer. */
+  inside: boolean
+  setInside: (on: boolean) => void
   /** Starts reading the details, if not already read or reading. */
   ensureRead: () => void
   /** Reads again after a failed or stopped read. */
@@ -82,6 +88,9 @@ export function useGameFilters(driveId: string, library: Loaded<Library> | null)
   const [wanted, setWanted] = useState(false)
   const [reReading, setReReading] = useState(false)
   const [retry, setRetry] = useState(0)
+  const [inside, setInsideState] = useState(false)
+  // The switch the summary was read with.
+  const readInside = useRef(false)
   // Each read and match has a number. Only the newest may change the screen.
   const seq = useRef(0)
   const busy = useRef(false)
@@ -91,6 +100,8 @@ export function useGameFilters(driveId: string, library: Loaded<Library> | null)
   const readFor = useRef<Library | null>(null)
   const libraryNow = useRef<Library | null>(libraryValue)
   libraryNow.current = libraryValue
+  const insideWanted = useRef(false)
+  insideWanted.current = inside
 
   useEffect(() => {
     mounted.current = true
@@ -100,7 +111,7 @@ export function useGameFilters(driveId: string, library: Loaded<Library> | null)
   }, [])
 
   const doRead = useCallback(
-    (forLibrary: Library) => {
+    (forLibrary: Library, insideNow: boolean) => {
       if (busy.current) return
       busy.current = true
       const mine = ++seq.current
@@ -110,7 +121,7 @@ export function useGameFilters(driveId: string, library: Loaded<Library> | null)
         if (id === TOOL && mine === seq.current) setRead({ status: 'reading', done: value.done, total: value.total })
       })
       window.studio
-        .runTool(driveId, TOOL, 'read', {})
+        .runTool(driveId, TOOL, 'read', { inside: insideNow })
         .then((reply) => {
           if (!mounted.current || mine !== seq.current) return
           const value = unwrapReply(reply as ToolReply)
@@ -123,9 +134,10 @@ export function useGameFilters(driveId: string, library: Loaded<Library> | null)
             return
           }
           readFor.current = forLibrary
+          readInside.current = insideNow
           setSummary(value as unknown as Summary)
           setRead({ status: 'ready' })
-          setReReading(libraryNow.current !== forLibrary)
+          setReReading(libraryNow.current !== forLibrary || insideWanted.current !== insideNow)
         })
         .catch(() => {
           if (mounted.current && mine === seq.current) setRead({ status: 'failed' })
@@ -143,11 +155,11 @@ export function useGameFilters(driveId: string, library: Loaded<Library> | null)
     if (!libraryValue) return
     if (!wanted && !isActive(spec)) return
     if (busy.current) return
-    if (summary && readFor.current === libraryValue && !reReading) return
-    doRead(libraryValue)
+    if (summary && readFor.current === libraryValue && readInside.current === inside && !reReading) return
+    doRead(libraryValue, inside)
     // Keyed on the list and the choices, not on the read state, so a failed read does not start again by itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [libraryValue, wanted, spec, reReading, retry])
+  }, [libraryValue, wanted, spec, reReading, retry, inside])
 
   // Match once the read is ready and some choice is on. A stale reading starts a new read.
   useEffect(() => {
@@ -193,6 +205,7 @@ export function useGameFilters(driveId: string, library: Loaded<Library> | null)
   }, [spec, read.status, summary, driveId])
 
   const setSpec = useCallback((next: FilterSpec) => setSpecState(next), [])
+  const setInside = useCallback((on: boolean) => setInsideState(on), [])
   const clearAdvanced = useCallback(() => setSpecState({}), [])
   const ensureRead = useCallback(() => setWanted(true), [])
   const retryRead = useCallback(() => setRetry((n) => n + 1), [])
@@ -202,6 +215,8 @@ export function useGameFilters(driveId: string, library: Loaded<Library> | null)
 
   return {
     spec,
+    inside,
+    setInside,
     active: isActive(spec),
     setSpec,
     clearAdvanced,

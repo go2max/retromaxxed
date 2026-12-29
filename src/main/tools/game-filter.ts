@@ -1,7 +1,12 @@
-import { stat } from 'node:fs/promises'
+import { app } from 'electron'
+import { lstat, readFile, rename, writeFile } from 'node:fs/promises'
+import { ownerOf } from '../../core/changes'
 import { locate } from '../../core/edit-details'
-import { cleanSpec, criteriaOf, loosenHint, matchIds, optionCounts } from '../../core/game-filter'
+import { readInnerHeaders, type InnerCounts, type InnerGame } from '../../core/game-inner'
 import { readFacts, type FactsResult } from '../../core/game-facts'
+import { gamesPartitions } from '../../core/scan'
+import type { InnerResult } from '../../core/rom-header'
+import { cleanSpec, criteriaOf, loosenHint, matchIds, optionCounts } from '../../core/game-filter'
 import { readLibrary } from '../../core/library'
 import type { MainTool, ToolContext } from '../../core/tool-types'
 import type { Drive, Game } from '../../core/types'
@@ -22,14 +27,58 @@ interface Cached {
   signature: string
   games: Game[]
   facts: FactsResult
+  inside: boolean
+  inner: InnerCounts | null
+  innerResults: Map<string, InnerResult> | null
 }
 
 const cache = new Map<string, Cached>()
 const MAX_CHOICES = 50
+const MAX_SAVED_HEADERS = 50_000
+/** Header results by path, size and time, kept on this computer. Read once, then reused until the file changes. */
+let headerCache: Map<string, InnerResult> | null = null
+const HEADER_FILE = 'inner-titles.json'
+
+function headerFile(): string {
+  return `${app.getPath('userData')}/${HEADER_FILE}`
+}
+
+const RESULT_STATES = new Set(['read', 'no-title', 'bad'])
+
+/** Loads the saved header results. A damaged file is set aside, never deleted, and the cache starts empty. */
+async function loadHeaders(): Promise<Map<string, InnerResult>> {
+  if (headerCache) return headerCache
+  headerCache = new Map()
+  let text: string
+  try {
+    text = await readFile(headerFile(), 'utf8')
+  } catch {
+    return headerCache
+  }
+  try {
+    const data = JSON.parse(text) as { format?: unknown; entries?: unknown }
+    if (data.format !== 1 || typeof data.entries !== 'object' || data.entries === null) throw new Error('shape')
+    for (const [key, value] of Object.entries(data.entries as Record<string, unknown>)) {
+      const r = value as { state?: unknown }
+      if (typeof r?.state === 'string' && RESULT_STATES.has(r.state)) headerCache.set(key, value as InnerResult)
+    }
+  } catch {
+    headerCache = new Map()
+    await rename(headerFile(), `${app.getPath('userData')}/inner-titles-set-aside-${Date.now()}.json`).catch(() => {})
+  }
+  return headerCache
+}
+
+async function saveHeaders(map: Map<string, InnerResult>): Promise<void> {
+  const keep = [...map].slice(-MAX_SAVED_HEADERS)
+  const temp = `${headerFile()}.tmp`
+  await writeFile(temp, JSON.stringify({ format: 1, entries: Object.fromEntries(keep) }), 'utf8')
+  await rename(temp, headerFile())
+}
 
 /** A fingerprint of the things the details depend on: the games and each console's gamelist.xml (size and time). */
-async function signatureOf(drive: Drive, games: Game[]): Promise<string> {
-  const parts = [`games:${games.length}:${games.reduce((sum, g) => sum + g.bytes, 0)}`]
+async function signatureOf(drive: Drive, games: Game[], inside: boolean): Promise<string> {
+  const parts = [`games:${games.length}:${games.reduce((sum, g) => sum + g.bytes, 0)}`, `inside:${inside ? 1 : 0}`]
   const folders = [...new Set(games.map((g) => g.consoleFolder))].sort()
   for (const folder of folders) {
     const found = await locate(drive, folder)
@@ -37,10 +86,29 @@ async function signatureOf(drive: Drive, games: Game[]): Promise<string> {
       parts.push(`${folder}:none`)
       continue
     }
-    const info = await stat(found.listPath).catch(() => null)
+    const info = await lstat(found.listPath).catch(() => null)
     parts.push(info ? `${folder}:${info.size}:${info.mtimeMs}` : `${folder}:unreadable`)
   }
   return parts.join('|')
+}
+
+/** The games' file paths on the card, with "/" between parts, and each file's size and time. */
+async function innerGamesOf(drive: Drive, games: Game[]): Promise<InnerGame[]> {
+  const partitions = gamesPartitions(drive)
+  const out: InnerGame[] = []
+  for (const game of games) {
+    const owner = ownerOf(partitions, game.id)
+    const info = owner ? await lstat(`${owner.partition.mountPath}/${owner.localId}`).catch(() => null) : null
+    if (!owner || !info) continue
+    out.push({
+      id: game.id,
+      consoleFolder: game.consoleFolder,
+      bytes: info.size,
+      modified: info.mtimeMs,
+      path: `${owner.partition.mountPath}/${owner.localId}`
+    })
+  }
+  return out
 }
 
 function countsOf(values: string[]): { value: string; count: number }[] {
@@ -52,7 +120,7 @@ function countsOf(values: string[]): { value: string; count: number }[] {
     .slice(0, MAX_CHOICES)
 }
 
-function summary({ facts, games }: Cached) {
+function summary({ facts, games, inside, inner }: Cached) {
   const consoles = new Map<string, { folder: string; name: string; games: number }>()
   for (const g of games) {
     const entry = consoles.get(g.consoleFolder) ?? { folder: g.consoleFolder, name: g.consoleName, games: 0 }
@@ -74,21 +142,35 @@ function summary({ facts, games }: Cached) {
     publishers,
     regions: countsOf(facts.facts.flatMap((f) => f.regions)),
     fileTypes: countsOf(facts.facts.map((f) => f.ext).filter((e) => e !== '')),
+    inside,
+    inner: inside ? inner : null,
   }
 }
 
-async function read(context: ToolContext) {
+async function read(context: ToolContext, args: unknown) {
+  const inside = typeof args === 'object' && args !== null && (args as Record<string, unknown>).inside === true
   const library = await readLibrary(context.drive)
   const games = library.games
   if (context.signal.aborted) return { status: 'cancelled' as const }
-  const signature = await signatureOf(context.drive, games)
+  const signature = await signatureOf(context.drive, games, inside)
   const have = cache.get(context.drive.id)
   if (have && have.signature === signature) return summary(have)
 
   cache.delete(context.drive.id)
-  const facts = await readFacts(context.drive, games, { signal: context.signal, progress: (done, total) => context.progress(done, total) })
+  const progress = (done: number, total: number) => context.progress(done, total)
+  let innerResults: Map<string, InnerResult> | null = null
+  let inner: InnerCounts | null = null
+  if (inside) {
+    const saved = await loadHeaders()
+    const run = await readInnerHeaders(await innerGamesOf(context.drive, games), { signal: context.signal, cache: saved, progress })
+    if (!run || context.signal.aborted) return { status: 'cancelled' as const }
+    innerResults = run.results
+    inner = run.counts
+    await saveHeaders(saved).catch(() => {})
+  }
+  const facts = await readFacts(context.drive, games, { signal: context.signal, progress, inner: innerResults ?? undefined })
   if (!facts || context.signal.aborted) return { status: 'cancelled' as const }
-  const cached: Cached = { signature, games, facts }
+  const cached: Cached = { signature, games, facts, inside, inner, innerResults }
   cache.set(context.drive.id, cached)
   return summary(cached)
 }
@@ -100,7 +182,7 @@ async function match(context: ToolContext, args: unknown) {
   const have = cache.get(context.drive.id)
   if (!have) return { status: 'needs-read' as const }
   const now = Math.floor(Date.now() / 1000)
-  const signature = await signatureOf(context.drive, have.games)
+  const signature = await signatureOf(context.drive, have.games, have.inside)
   if (signature !== have.signature) {
     cache.delete(context.drive.id)
     return { status: 'stale' as const }

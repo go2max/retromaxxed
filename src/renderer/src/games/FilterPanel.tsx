@@ -240,6 +240,20 @@ export function FilterPanel({
         </div>
       )}
 
+      <div className="gf-inside">
+        <label>
+          <input type="checkbox" checked={filters.inside} onChange={(e) => filters.setInside(e.target.checked)} />
+          <span>Also look inside the game files (takes longer)</span>
+        </label>
+        {filters.inside && summary?.inner && (
+          <p className="muted small" role="status">
+            Looked inside {summary.inner.read.toLocaleString()} {summary.inner.read === 1 ? 'file' : 'files'}.{' '}
+            {summary.inner.noTitle.toLocaleString()} have no title in the file. {summary.inner.unreadable.toLocaleString()}{' '}
+            couldn't be read. {summary.inner.notLooked.toLocaleString()} are in folders that aren't looked into.
+          </p>
+        )}
+      </div>
+
       <div className="gf-groups">
         <div className="gf-group-block">
           <h3 className="gf-group-title">About the game</h3>
