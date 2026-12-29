@@ -485,7 +485,7 @@ function FilterStatus({ filters }: { filters: GameFilters }) {
   const { read, matchError } = filters
   if (matchError) {
     return (
-      <p className="callout problem">
+      <p className="callout problem" role="alert">
         {matchError}{' '}
         <button type="button" className="link" onClick={filters.retryRead}>
           Try again
@@ -508,7 +508,7 @@ function FilterStatus({ filters }: { filters: GameFilters }) {
   }
   if (read.status === 'failed' || read.status === 'cancelled') {
     return (
-      <p className="callout problem">
+      <p className="callout problem" role="alert">
         {read.status === 'cancelled' ? 'Reading was stopped. The list is not shown.' : "The game details couldn't be read. Your card wasn't changed."}{' '}
         <button type="button" className="link" onClick={filters.retryRead}>
           Read again
