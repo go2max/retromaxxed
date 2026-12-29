@@ -5,6 +5,8 @@ import { checkBackup, createBackup } from '../../core/backup'
 import { saveCheckRecord } from '../../core/backup-checks'
 import { readTicks, reportText, runCheckUp, type BackupMade, type SpeedMade } from '../../core/check-up'
 import { checkDrive } from '../../core/safety'
+import { checkCardHealth, MANY_DAMAGED, nodeHealthSource, type HealthResult } from '../../core/card-scan'
+import * as fsp from 'node:fs/promises'
 import { fingerprintOf } from '../../core/save-vault'
 import type { MainTool, ToolAction, ToolContext } from '../../core/tool-types'
 import type { Drive } from '../../core/types'
@@ -140,7 +142,44 @@ const save: ToolAction = async (context, args) => {
   return { status: 'saved' }
 }
 
+/** Looks over every mounted partition for damaged files. Read only. Returns partition names and folder paths inside them, never computer paths. */
+const damaged: ToolAction = async (context) => {
+  if (!checkDrive(context.drive).ok) return { status: 'unavailable' }
+  const parts = context.drive.partitions.filter((p) => p.mountPath)
+  if (parts.length === 0) return { status: 'unavailable' }
+  const source = nodeHealthSource(fsp)
+  const sections: { label: string; result: HealthResult }[] = []
+  for (const part of parts) {
+    const result = await checkCardHealth(source, part.mountPath!, {
+      signal: context.signal,
+      progress: (done) => context.progress(done, 0)
+    })
+    sections.push({ label: part.realLabel ?? part.label ?? 'Partition', result })
+    if (context.signal?.aborted) break
+  }
+  const findings = sections.flatMap((s) => s.result.findings.map((f) => ({ partition: s.label, ...f })))
+  const order = (a: { severity: string; cutOff?: boolean; path: string }, b: typeof a) => {
+    if (a.severity !== b.severity) return a.severity === 'damaged' ? -1 : 1
+    if (!!a.cutOff !== !!b.cutOff) return a.cutOff ? -1 : 1
+    return a.path < b.path ? -1 : a.path > b.path ? 1 : 0
+  }
+  findings.sort(order)
+  const damagedCount = findings.filter((f) => f.severity === 'damaged').length
+  return {
+    status: 'done',
+    checked: sections.reduce((n, s) => n + s.result.checked, 0),
+    stopped: sections.some((s) => s.result.stopped),
+    cancelled: context.signal?.aborted === true,
+    couldNotRead: sections.flatMap((s) => s.result.couldNotRead.map((path) => ({ partition: s.label, path }))),
+    findings,
+    many: damagedCount >= MANY_DAMAGED,
+    manyAdvice: damagedCount >= MANY_DAMAGED
+      ? 'Many files on this card are damaged. Back up what is on it first. Install nothing more on this card. Use a new card for anything else. Damaged files on a card do not on their own prove the card is worn out or fake.'
+      : null
+  }
+}
+
 export const tool: MainTool = {
   id: 'check-up',
-  actions: { run, look, backup, speedPreview, speedStart, save }
+  actions: { run, look, backup, speedPreview, speedStart, save, damaged }
 }
