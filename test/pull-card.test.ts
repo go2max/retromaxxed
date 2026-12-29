@@ -174,7 +174,7 @@ async function treeOf(root: string): Promise<string[]> {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
       const full = pathJoin(dir, entry.name)
       if (entry.isDirectory()) await walk(full)
-      else if (!full.split(/[\/]/).includes('.rk3326-studio')) {
+      else if (!full.split(/[\\/]/).includes('.rk3326-studio')) {
         // The change record lives in the app's own folder on the card. Game and save files are what must not change.
         out.push(`${full.slice(root.length)} ${(await stat(full)).size}`)
       }
