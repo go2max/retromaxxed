@@ -4,6 +4,7 @@ import type { PickedPicture, PictureChangePreview, ArtPictureOutcome } from '../
 import { CROP_PRESETS, type CropBox, type CropPreset } from '../../core/art-crop'
 import { shouldFillCrop, suggestCrop } from '../../core/picture-fill'
 import { useHelpLevel } from './help-level/useHelpLevel'
+import { formatSize } from './format'
 
 /*
  * Change one game's picture: choose a file, see the old and new pictures side by side, then save or cancel.
@@ -27,8 +28,7 @@ function urlFor(image: ArtImage | null): string | null {
 }
 
 function sizeText(width: number, height: number, bytes: number): string {
-  const kb = Math.max(1, Math.round(bytes / 1024))
-  return `${width} × ${height} px, ${kb.toLocaleString()} KB`
+  return `${width} × ${height} px, ${formatSize(bytes)}`
 }
 
 function nowText(data: Preview, oldUrl: string | null): string {

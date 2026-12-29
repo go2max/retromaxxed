@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { ToolScreenProps } from '../index'
 import { useHelpLevel } from '../../help-level/useHelpLevel'
+import { formatSize } from '../../format'
 
 /*
  * "Check that my games are complete". Reads every game's file in the main process, then lists only the games that
@@ -49,8 +50,7 @@ const VERDICT_WORD: Record<Row['verdict'], string> = {
 
 /** Bytes in plain words: KB under a megabyte, MB above. */
 function sizeWords(bytes: number): string {
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024)).toLocaleString()} KB`
-  return `${Math.round(bytes / (1024 * 1024)).toLocaleString()} MB`
+  return formatSize(bytes)
 }
 
 function refusalText(value: unknown): string {

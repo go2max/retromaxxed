@@ -321,7 +321,7 @@ const api = {
   /** My cards (#139): the start screen's list and search. Ids only, never paths. */
   myCards: (action: string, args?: unknown): Promise<unknown> => ipcRenderer.invoke('my-cards:run', action, args),
   /** Progress of a running tool. Returns a function that stops listening. */
-  onToolProgress: (callback: (tool: string, progress: { done: number; total: number }) => void): (() => void) => {
+  onToolProgress: (callback: (tool: string, progress: { done: number; total: number; files?: { done: number; total: number } }) => void): (() => void) => {
     const listener = (_event: IpcRendererEvent, tool: string, progress: { done: number; total: number }) => callback(tool, progress)
     ipcRenderer.on('tools:progress', listener)
     return () => {

@@ -12,8 +12,8 @@ export interface ToolScreenProps {
   /** Runs one of the tool's actions in the main process. */
   run: (action: string, args?: unknown) => Promise<ToolResult>
   cancel: () => void
-  /** Progress of the running action, or null. */
-  progress: { done: number; total: number } | null
+  /** Progress of the running action, or null. `files` is there when the tool counts files too. */
+  progress: { done: number; total: number; files?: { done: number; total: number } } | null
   /** Opens another tool by its id, such as the help bundle. */
   openTool?: (id: string) => void
   /** Tells the Tools tab whether this tool holds choices that leaving would drop. Stable across renders. */

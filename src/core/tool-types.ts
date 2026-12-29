@@ -9,7 +9,8 @@ export interface ToolContext {
   vault: string
   /** Stops when the person presses Cancel or the window closes. */
   signal: AbortSignal
-  progress(done: number, total: number): void
+  /** Bytes done and in total. `files` is optional: the files done and in total, for a time left from the real speed. */
+  progress(done: number, total: number, files?: { done: number; total: number }): void
   /**
    * Runs something that changes the card or writes many files. Holds the app's one busy flag, so nothing else can
    * change the card at the same time. Throws ToolBusyError when something else is running.

@@ -75,6 +75,8 @@ export interface FillPlan {
   freeBytes: number | null
   /** Space the copy keeps back on top of the files. */
   marginBytes: number
+  /** The card's block size: each file takes whole blocks, and so does each new folder. 0 when there is no plan. */
+  blockBytes: number
   /** Null when it fits. Otherwise how many bytes are missing, so the person can untick sections. */
   shortBytes: number | null
   /** Jobs, in copy order. Used by runFill; not for display. */
@@ -135,7 +137,7 @@ function lower(text: string): string {
 
 // ---- Time estimate ----
 
-export { estimateSeconds } from './fill-estimate'
+export { estimateSeconds, fillTimeRange, timeLeftSeconds } from './fill-estimate'
 
 // ---- Source scan (read only) ----
 
@@ -504,6 +506,7 @@ export async function planFillFromCopy(copyFile: string, targetRoot: string, opt
     neededBytes: 0,
     freeBytes: null,
     marginBytes: FILL_MARGIN,
+    blockBytes: 0,
     shortBytes: null,
     jobs: [],
     jobSection: []
@@ -558,6 +561,7 @@ async function planFromWalk(input: PlanInput): Promise<FillPlan> {
     neededBytes: 0,
     freeBytes: null,
     marginBytes: FILL_MARGIN,
+    blockBytes: 0,
     shortBytes: null,
     jobs: [],
     jobSection: []
@@ -694,6 +698,7 @@ async function planFromWalk(input: PlanInput): Promise<FillPlan> {
       neededBytes,
       freeBytes,
       marginBytes: FILL_MARGIN,
+      blockBytes: cluster,
       shortBytes,
       jobs: jobs2,
       jobSection: jobSection2
@@ -719,6 +724,7 @@ export async function planFill(sourceFolder: string, targetRoot: string): Promis
     neededBytes: 0,
     freeBytes: null,
     marginBytes: FILL_MARGIN,
+    blockBytes: 0,
     shortBytes: null,
     jobs: [],
     jobSection: []

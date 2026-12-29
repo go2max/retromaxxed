@@ -4,6 +4,7 @@ import type { Game, ArtImage } from '../../../../core/types'
 import type { PictureChangePreview, ArtPictureOutcome } from '../../../../core/picture-change'
 import { suggestPictureGame } from '../../../../core/picture-fill'
 import { useHelpLevel } from '../../help-level/useHelpLevel'
+import { formatSize } from '../../format'
 
 /*
  * Use one screenshot as a game's picture. The window sends the screenshot's number and the game's id, never a path.
@@ -53,8 +54,7 @@ function urlFor(image: ArtImage | null): string | null {
 }
 
 function sizeText(width: number, height: number, bytes: number): string {
-  const kb = Math.max(1, Math.round(bytes / 1024))
-  return `${width} × ${height} px, ${kb.toLocaleString()} KB`
+  return `${width} × ${height} px, ${formatSize(bytes)}`
 }
 
 export function UseAsPicture({ driveId, shot, onChanged }: { driveId: string; shot: ShotRef; onChanged: (message: string) => void }) {

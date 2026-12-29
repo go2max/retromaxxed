@@ -47,6 +47,7 @@ function viewOf(plan: FillPlan) {
     leftOutCount: plan.leftOutCount,
     notes: plan.notes,
     neededBytes: plan.neededBytes,
+    blockBytes: plan.blockBytes,
     freeBytes: plan.freeBytes,
     marginBytes: plan.marginBytes,
     shortBytes: plan.shortBytes
@@ -78,7 +79,7 @@ const pick: ToolAction = async (context, args) => {
   const [picked] = chosen
   if (!picked) return { cancelled: true }
   if (!root) {
-    return { refusal: "The card's games folder couldn't be found. Plug the card in again.", sections: [], leftOut: [], leftOutCount: 0, notes: [], neededBytes: 0, freeBytes: null, marginBytes: 0, shortBytes: null }
+    return { refusal: "The card's games folder couldn't be found. Plug the card in again.", sections: [], leftOut: [], leftOutCount: 0, notes: [], neededBytes: 0, blockBytes: 0, freeBytes: null, marginBytes: 0, shortBytes: null }
   }
   // Release the copy of the plan being replaced, so no copy file stays open.
   await plans.get(context.drive.id)?.plan.closeSource?.().catch(() => undefined)
@@ -114,7 +115,7 @@ const run: ToolAction = async (context, args) => {
       selected: sections,
       part,
       signal: context.signal,
-      onProgress: (p) => context.progress(p.bytes, p.totalBytes)
+      onProgress: (p) => context.progress(p.bytes, p.totalBytes, { done: p.files, total: p.totalFiles })
     })
   }
   )
