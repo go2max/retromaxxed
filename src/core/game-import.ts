@@ -49,6 +49,12 @@ export interface PlanInput {
 export type ItemStatus = 'ready' | 'needs-choice' | 'refused'
 
 /**
+ * File types that many files of other kinds share (notes, text). A single console using one of these is not enough to
+ * say where a file goes, so the person is asked. Never filled in.
+ */
+export const GENERIC_TYPES: ReadonlySet<string> = new Set(['.txt'])
+
+/**
  * Where a file's console came from. "your-choice": the person picked it for this file type. "one-console": only one
  * console uses this file type, so the app used it. "same-set": the console of the sheet the file belongs to. Null when
  * the file has no console yet.
@@ -209,7 +215,7 @@ export function planImport(input: PlanInput): ImportPlan {
     if (chosen !== undefined && options.some((o) => o.folder === chosen)) {
       item.folder = chosen
       item.folderFrom = 'your-choice'
-    } else if (options.length === 1) {
+    } else if (options.length === 1 && !GENERIC_TYPES.has(ext)) {
       item.folder = options[0]!.folder
       item.folderFrom = 'one-console'
     } else item.status = 'needs-choice'
