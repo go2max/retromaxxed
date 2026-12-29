@@ -12,3 +12,4 @@
 .help-problem { margin: 0.5rem 0 0; }
 .help-body p, .help-body ul { margin: 0 0 0.75rem; }
 .help-screen label { display: block; margin-bottom: 0.4rem; }
+.help-card { font-size: 0.95rem; font-weight: normal; line-height: 1.4; }

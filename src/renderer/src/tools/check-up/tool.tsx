@@ -4,6 +4,7 @@ import type { CheckStep, CheckUpResult, Verdict } from '../../../../core/check-u
 import { GENUINE_NOTE, HANDHELD_CHECKS, VERDICT_WORD } from '../../../../core/check-up-types'
 import { CompleteGames } from './CompleteGames'
 import './check-up.css'
+import { HelpWord } from '../../help/HelpWord'
 
 type Ticks = Partial<Record<string, boolean>>
 
@@ -198,7 +199,7 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
                 <button type="button" className="outline" onClick={makeBackup}>
                   Make a backup now
                 </button>
-                <span className="muted small"> Copies the card's start-up files, saves, BIOS files and settings to this computer. The card is not changed.</span>
+                <span className="muted small"> Copies the card's start-up files, saves, <HelpWord id="bios">BIOS files</HelpWord> and settings to this computer. The card is not changed.</span>
               </p>
             )}
           </StepRow>

@@ -24,13 +24,18 @@ under it stays as it was. Every page and tool shows "Help with this page" when a
 - The reader refuses the whole file, not single entries, so a half-read dictionary is never shown.
 - Outside links are plain buttons that the main process opens, checked against the same allow list.
 
+**Round 2.** Inline links `[[entry-id]]` in texts (the reader refuses unknown ids). `HelpWord` on first run (SD card),
+Report (DTB), move copy step, check-up and the handheld problem list (BIOS). Search: small synonyms, a light stemmer,
+a bonus for a multi-word name typed in full, question words lean to words or jobs. Problem messages moved
+to `src/core/help-problems.ts` with their help ids; `test/help-problems.test.ts` lists the ones without one.
+Tool ids moved to `help/tool-ids.ts` (a loop with HelpWord broke the app at start).
+
 **Not done or not tested.**
-- `<HelpWord>` is built but not used in any screen yet: there is no link markup in the texts yet.
-- Error messages: `ProblemHelp` is wired to the "card could not be read" message only. Tool messages are not wired.
-- "60 everyday phrases" test: 14 phrases are checked now (`test/help-search.test.ts`). The rest need the texts.
-- "Every page and tool has an entry": the test prints the missing ones; it fails only with `HELP_REQUIRE_ALL=1`.
-- Real run: the Help flow was run in the real app under xvfb, keyboard only, at 1080 light and 640 dark. HelpWord was
-  not in the run (not on any screen yet).
+- Error messages: `ProblemHelp` is wired to the "card could not be read" message only; the shared messages have ids in `help-problems.ts`.
+- The 60 phrases (`test/fixtures/help-phrases.json`): 58 of 60 are in the top three. Not met: "where do I get games"
+  and "power off without losing a save". Both are ranking ties; see the search test.
+- "Every page and tool has an entry": the coverage test now fails when one is missing (it was met in round 2).
+- Real run: keyboard only, five questions, HelpWord card on the first run; 1080 light and 640 dark screenshots taken.
 - "Once per section" for word cards is not built: it depends on the texts.
 
 **If this breaks, look at.** A blank Help screen with a red box: `src/renderer/src/help/entries.ts` (the reader's

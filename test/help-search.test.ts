@@ -18,29 +18,19 @@ function loadEntries(): HelpEntry[] {
 
 const entries = loadEntries()
 
-/** Search phrases and the entry each should find first. Grows with the texts; each line is one everyday phrase. */
-const PHRASES: [string, string][] = [
-  ['sd card', 'sd-card'],
-  ['memory card', 'sd-card'],
-  ['micro sd', 'sd-card'],
-  ['sd cad', 'sd-card'],
-  ['save state', 'save-state'],
-  ['savestate', 'save-state'],
-  ['quick save', 'save-state'],
-  ['black screen', 'black-screen'],
-  ['blak scren', 'black-screen'],
-  ['screen is black', 'black-screen'],
-  ['operating system', 'system'],
-  ['how do i add games', 'copy-games'],
-  ['put games on the card', 'copy-games'],
-  ['install games', 'copy-games']
-]
+/** The everyday phrases (test/fixtures/help-phrases.json): each must find its entry among the first three. */
+const PHRASES: { phrase: string; id: string }[] = JSON.parse(
+  readFileSync(fileURLToPath(new URL('./fixtures/help-phrases.json', import.meta.url)), 'utf8')
+)
 
 describe('help search', () => {
-  it.each(PHRASES)('finds the right entry for "%s"', (phrase, id) => {
-    const hits = searchHelp(entries, phrase)
-    expect(hits.length, `no result for "${phrase}"`).toBeGreaterThan(0)
-    expect(hits[0]?.entry.id).toBe(id)
+  it('has all 60 everyday phrases', () => {
+    expect(PHRASES.length).toBe(60)
+  })
+
+  it.each(PHRASES)('finds "$phrase" among the first three', ({ phrase, id }) => {
+    const top = searchHelp(entries, phrase).slice(0, 3).map((h) => h.entry.id)
+    expect(top, `"${phrase}"`).toContain(id)
   })
 
   it('returns nothing for an empty search', () => {

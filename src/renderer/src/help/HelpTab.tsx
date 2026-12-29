@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { atoZ, linkedFrom, searchHelp, topicsByKind } from '../../../core/help-search'
+import { inlineParts } from '../../../core/help'
 import type { HelpEntry } from '../../../core/help'
-import { canOpenPage, entryById, helpEntries, helpProblems } from './entries'
+import { entryById, helpEntries, helpProblems } from './entries'
+import { canOpenPage } from './tool-ids'
 import './help.css'
 
 /** What was typed and where the list was scrolled. Kept while the app runs, so a closed and reopened Help keeps them. */
@@ -188,6 +190,23 @@ export function HelpTab({ startId, hasCard, onClose, onOpenPage }: HelpTabProps)
   )
 }
 
+/** Text with [[entry-id]] shown as a link to that entry. The reader has checked every id exists. */
+function Inline({ text, onOpen }: { text: string; onOpen: (id: string) => void }) {
+  return (
+    <>
+      {inlineParts(text).map((part, index) =>
+        'id' in part ? (
+          <button key={index} type="button" className="link" onClick={() => onOpen(part.id)}>
+            {entryById(part.id)?.title ?? part.id}
+          </button>
+        ) : (
+          <span key={index}>{part.text}</span>
+        )
+      )}
+    </>
+  )
+}
+
 function EntryButton({ entry, onOpen }: { entry: HelpEntry; onOpen: (id: string) => void }) {
   return (
     <button type="button" className="link" onClick={() => onOpen(entry.id)}>
@@ -233,11 +252,15 @@ function EntryView({
         {entry.also.length > 0 && <p className="muted">Also called: {entry.also.join(', ')}</p>}
         {entry.body.map((block, index) =>
           block.type === 'p' ? (
-            <p key={index}>{block.text}</p>
+            <p key={index}>
+              <Inline text={block.text} onOpen={onOpen} />
+            </p>
           ) : (
             <ul key={index}>
               {block.items.map((item) => (
-                <li key={item}>{item}</li>
+                <li key={item}>
+                  <Inline text={item} onOpen={onOpen} />
+                </li>
               ))}
             </ul>
           )

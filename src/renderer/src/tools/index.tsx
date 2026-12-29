@@ -3,6 +3,7 @@ import { matchesText } from '../../../core/search'
 import type { ToolResult } from '../../../core/tool-types'
 import { LEAVE_TEXT } from './edit-details/fields'
 import { HelpWithPage } from '../help/HelpWord'
+import { PROBLEM_TEXT } from '../../../core/help-problems'
 import './tools.css'
 
 export interface ToolScreenProps {
@@ -34,16 +35,9 @@ const tools = Object.values(modules)
   .map(({ tool }) => tool)
   .sort((a, b) => a.title.localeCompare(b.title))
 
-const PROBLEMS: Record<Exclude<ToolResult, { ok: true }>['reason'], string> = {
-  busy: 'Something else is using the card. Wait for it to finish, then try again.',
-  'card-gone': 'The card was taken out. Put it back in and try again.',
-  cancelled: 'Stopped.',
-  failed: "That didn't work. Try again, and check the card is still in."
-}
-
 /** A plain sentence for a result that isn't ok. */
 export function problemText(result: Exclude<ToolResult, { ok: true }>): string {
-  return PROBLEMS[result.reason]
+  return PROBLEM_TEXT[result.reason]
 }
 
 /** The Tools tab: a list by group, and one tool open at a time. Lives in Report, so an open tool survives switching tabs. */

@@ -24,8 +24,8 @@ import { KindSection } from './CardKind'
 import type { Pairing } from '../../core/card-kind'
 import { Tabs, type TabId } from './Tabs'
 import { ToolsTab } from './tools'
-import { HelpWithPage } from './help/HelpWord'
-import { HELP_TOOL_IDS } from './help/entries'
+import { HelpWithPage, HelpWord } from './help/HelpWord'
+import { HELP_TOOL_IDS } from './help/tool-ids'
 import { OPEN_PAGE } from './help/help-events'
 import { isHelpTab } from '../../core/help-pages'
 import { LEAVE_TEXT } from './tools/edit-details/fields'
@@ -512,7 +512,7 @@ function HardwareFiles({ report }: { report: CardReport }) {
       </p>
       {list && !list.ok && <p className="warn-text small">{LIST_TEXT[list.reason] ?? "The files couldn't be checked against the list. Try again."}</p>}
       {shown.dtbs.length === 0 ? (
-        <p>No DTB found.</p>
+        <p>No <HelpWord id="dtb">DTB</HelpWord> found.</p>
       ) : (
         <div className="hw-list" role="region" aria-label="Hardware files" tabIndex={0}>
           <ul className="rows">

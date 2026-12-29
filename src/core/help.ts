@@ -183,6 +183,21 @@ export function readHelpFile(text: string, fileName: string): HelpReadResult {
   return { ok: true, entries }
 }
 
+/** Splits text into plain parts and inline links written as [[entry-id]]. The reader checks each id exists. */
+export const INLINE_LINK = /\[\[([a-z0-9]+(?:-[a-z0-9]+)*)\]\]/g
+
+export function inlineParts(text: string): ({ text: string } | { id: string })[] {
+  const parts: ({ text: string } | { id: string })[] = []
+  let last = 0
+  for (const match of text.matchAll(INLINE_LINK)) {
+    if (match.index > last) parts.push({ text: text.slice(last, match.index) })
+    parts.push({ id: match[1] ?? '' })
+    last = match.index + match[0].length
+  }
+  if (last < text.length) parts.push({ text: text.slice(last) })
+  return parts
+}
+
 /** Reads several files and checks that ids are unique across them. Problems come out in one list. */
 export function readHelpFiles(files: { name: string; text: string }[]): HelpReadResult {
   const entries: HelpEntry[] = []
@@ -195,6 +210,16 @@ export function readHelpFiles(files: { name: string; text: string }[]): HelpRead
   const seen = new Map<string, number>()
   for (const entry of entries) seen.set(entry.id, (seen.get(entry.id) ?? 0) + 1)
   for (const [id, count] of seen) if (count > 1) problems.push(`The id "${id}" is used ${count} times. Ids must be unique.`)
+  // Inline links must name an entry that exists; a link to nothing refuses the whole set.
+  const known = new Set(entries.map((e) => e.id))
+  for (const entry of entries) {
+    const texts = [entry.short, ...entry.body.flatMap((b) => (b.type === 'p' ? [b.text] : b.items))]
+    for (const text of texts) {
+      for (const part of inlineParts(text)) {
+        if ('id' in part && !known.has(part.id)) problems.push(`The entry "${entry.id}" links to "${part.id}", which does not exist.`)
+      }
+    }
+  }
   if (problems.length > 0) return { ok: false, problems }
   return { ok: true, entries }
 }

@@ -15,8 +15,8 @@ import { HelpLevelControl } from './help-level/HelpLevelControl'
 import { SetUp, type SetUpCard } from './setup/SetUp'
 import { CrashBanner, CrashProbe, PageBoundary } from './CrashNotes'
 import { HelpTab } from './help/HelpTab'
-import { ProblemHelp } from './help/HelpWord'
 import { OPEN_HELP, openHelp, openPage } from './help/help-events'
+import { HelpWord, ProblemHelp } from './help/HelpWord'
 
 const POLL_MS = 4000
 
@@ -295,7 +295,7 @@ export function App() {
 function Welcome({ onSample, setUp }: { onSample: () => void; setUp: { cards: SetUpCard[]; onPick: (id: string) => void } }) {
   return (
     <section className="welcome">
-      <h1>Plug in your handheld's SD card</h1>
+      <h1>Plug in your handheld's <HelpWord id="sd-card">SD card</HelpWord></h1>
       <p>Turn the handheld off, take out the card, and put it in your computer or a card reader. It will open here by itself.</p>
       {/* Always shown: the computer asks the moment a card goes in, before the app has read it. */}
       <p className="callout">{UNREADABLE_NOTE}</p>

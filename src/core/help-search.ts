@@ -17,8 +17,27 @@ export interface HelpHit {
 /** Small words that carry no meaning in a search. Ignored unless nothing else was typed. */
 export const HELP_STOP_WORDS = new Set([
   'a', 'an', 'the', 'my', 'is', 'it', 'i', 'im', 'me', 'to', 'of', 'on', 'in', 'at', 'for', 'and', 'or', 'do', 'does',
-  'how', 'what', 'which', 'where', 'why', 'when', 'be', 'this', 'that', 'with', 'so', 'not', 'no', 'there', 'are', 'was'
+  'how', 'what', 'which', 'where', 'why', 'when', 'be', 'this', 'that', 'with', 'so', 'not', 'no', 'there', 'are', 'was',
+  'get', 'got', 'up', 'shows', 'show', 'won', 'don', 'doesn', 'can', 'cant', 'wont', 'then', 'some', 'any', 't', 's', 'just'
 ])
+
+/** Words that mean the same thing here. Both sides of a match go through this, so "gone" finds "lost". */
+const SAME_AS: Record<string, string> = {
+  lost: 'lose', losing: 'lose', loses: 'lose', gone: 'lose', missing: 'lose', disappeared: 'lose', vanished: 'lose',
+  disappear: 'lose', vanish: 'lose'
+}
+
+/** A very small stemmer: "games" and "game", "losing" and "lose" meet. Applied to both sides of a match. */
+export function stem(word: string): string {
+  let w = SAME_AS[word] ?? word
+  for (const suffix of ['ing', 'ed', 'es', 's', 'e']) {
+    if (w.length > suffix.length + 2 && w.endsWith(suffix)) {
+      w = w.slice(0, -suffix.length)
+      break
+    }
+  }
+  return w
+}
 
 /** How many single-letter changes a typed word may have, by its length. Two-letter words must match exactly. */
 export function typoAllowance(length: number): number {
@@ -53,19 +72,23 @@ function nameWords(entry: HelpEntry): string[] {
 }
 
 /** Best (lowest) score for one typed word against one entry. Null when nothing matches. */
-function scoreWord(entry: HelpEntry, word: string): number | null {
+function scoreWord(entry: HelpEntry, typed: string): number | null {
   const names = [entry.title, ...entry.also].map(normaliseText)
   const idText = entry.id.replace(/-/g, ' ')
+  const word = typed
+  const root = stem(typed)
   if (names.includes(word) || idText === word) return 0
   if (names.some((name) => name.startsWith(word))) return 1
   const words = nameWords(entry)
   if (words.includes(word)) return 1
+  if (words.some((w) => stem(w) === root)) return 2
   if (word.length >= 3 && words.some((w) => w.startsWith(word))) return 2
   if (word.length >= 3 && words.some((w) => w.includes(word))) return 2
   const allowance = typoAllowance(word.length)
   if (allowance > 0 && words.some((w) => editDistance(w, word, allowance) <= allowance)) return 3
   const body = normaliseText([entry.short, ...entry.body.map((block) => (block.type === 'p' ? block.text : block.items.join(' ')))].join(' '))
   if (word.length >= 3 && body.includes(word)) return 4
+  if (word.length >= 3 && body.split(' ').some((w) => stem(w) === root)) return 4
   return null
 }
 
@@ -80,8 +103,17 @@ export function searchHelp(entries: readonly HelpEntry[], text: string, limit = 
   const content = allWords.filter((w) => !HELP_STOP_WORDS.has(w))
   const words = content.length > 0 ? content : allWords
   // A search with several words finds an entry that has most of them. One word must be found in full.
-  const needed = Math.max(1, Math.ceil(words.length * 0.6))
-  const hits: HelpHit[] = []
+  const needed = Math.max(1, Math.ceil(words.length * 0.5))
+  // A name the person typed in full (or inside the search) counts most: "black screen" finds the entry called that.
+  const padded = ` ${normal} `
+  // A question word leans the result: "what is" and "where" favour words, "how" favours jobs.
+  const asks = new Set(allWords)
+  const lean = (kind: HelpKind): number => {
+    if ((asks.has('what') || asks.has('where')) && kind === 'word') return -4
+    if (asks.has('how') && kind === 'job') return -1
+    return 0
+  }
+  const hits: { entry: HelpEntry; found: number; score: number }[] = []
   for (const entry of entries) {
     let total = 0
     let found = 0
@@ -96,10 +128,20 @@ export function searchHelp(entries: readonly HelpEntry[], text: string, limit = 
     }
     if (found < needed) continue
     // An entry that has every word counts above one that has most of them.
-    hits.push({ entry, score: total + (found === words.length ? 0 : 10) })
+    let bonus = 0
+    for (const name of [entry.title, ...entry.also].map(normaliseText)) {
+      const parts = name.split(" ").length
+      if (parts >= 2 && padded.includes(` ${name} `)) bonus = Math.max(bonus, 3 + parts)
+    }
+    hits.push({ entry, found, score: total + (found === words.length ? 0 : 10) - bonus + lean(entry.kind) })
   }
-  hits.sort((a, b) => a.score - b.score || a.entry.title.localeCompare(b.entry.title))
-  return hits.slice(0, limit)
+  // More of the typed words found comes first; then the lower score; then the title.
+  // Then the shorter name first: "ROM" before "Artwork tab" when both only share a word.
+  hits.sort(
+    (a, b) =>
+      b.found - a.found || a.score - b.score || a.entry.title.length - b.entry.title.length || a.entry.title.localeCompare(b.entry.title)
+  )
+  return hits.slice(0, limit).map(({ entry, score }) => ({ entry, score }))
 }
 
 export const HELP_KIND_TITLES: Record<HelpKind, string> = {
