@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { WHY_CHOICES, WHY_WORDS, type WhyChoice } from '../../../core/fix-recipe-words'
+import { useHelpLevel } from '../help-level/useHelpLevel'
 import type { RecipeLook, RecipeOpen, RecipeOptions, RecipePreview, RecipeSuggestion } from '../../../preload/handheld-api'
 import './handheld.css'
 
@@ -66,12 +67,15 @@ export function RecipePanel({ driveId, gameId, title, consoleName }: { driveId: 
   const [emulatorVersion, setEmulatorVersion] = useState('')
   const [preview, setPreview] = useState<RecipePreview | null>(null)
   const [saved, setSaved] = useState<string | null>(null)
-  /** "auto": the app's suggestion with Change. "manual": every choice open. The person's pick stays until the game or card changes. */
-  const [mode, setMode] = useState<'auto' | 'manual'>('auto')
+  // The shared "How much it does" answer: "Do it for me" shows the suggestion; "Let me decide" opens every choice.
+  const help = useHelpLevel()
+  /** Set by "Change" in "Do it for me" for this game and card only. Cleared when either changes. */
+  const [opened, setOpened] = useState(false)
+  const manual = help.level === 'technical' || opened
 
   useEffect(() => {
     let live = true
-    setMode('auto')
+    setOpened(false)
     setPick(-1)
     void window.studio.recipeOptions(driveId, gameId).then((next) => {
       if (!live || !next) return
@@ -195,9 +199,9 @@ export function RecipePanel({ driveId, gameId, title, consoleName }: { driveId: 
         )}
       </div>
 
-      {options && options.suggestion && mode === 'auto' && <SuggestionBlock suggestion={options.suggestion} onChange={() => setMode('manual')} onUse={(choice) => void doTryEmulator(choice)} />}
+      {options && options.suggestion && !manual && <SuggestionBlock suggestion={options.suggestion} onChange={() => setOpened(true)} onUse={(choice) => void doTryEmulator(choice)} />}
 
-      {options && options.emulators.length > 0 && (mode === 'manual' || !options.suggestion || options.suggestion.kind === 'problem' || options.suggestion.kind === 'leave') && (
+      {options && options.emulators.length > 0 && (manual || !options.suggestion || options.suggestion.kind === 'problem' || options.suggestion.kind === 'leave') && (
         <div className="recipe-step">
           <p className="recipe-label">Try another emulator for this game</p>
           <div className="inline-actions">
