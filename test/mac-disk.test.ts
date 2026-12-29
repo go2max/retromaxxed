@@ -1,11 +1,12 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { isReadyForGames } from '../src/core/bring-over'
 import { allConsoles } from '../src/core/consoles'
 import { listMac } from '../src/core/drives'
+import { checkDrive } from '../src/core/safety'
 
 /*
  * Runs only on a Mac that asks for it (.github/workflows/mac-disk.yml): it makes a pretend card, a disk image file with
@@ -45,8 +46,15 @@ describe.runIf(ON)('a card on a real Mac', () => {
       ['BOOT', 'FAT32', '/Volumes/BOOT'],
       ['EASYROMS', 'exFAT', '/Volumes/EASYROMS']
     ])
-    expect(await isReadyForGames(card!)).toBe('not-started-yet')
+    // The app refuses disk images, as it should. For the rest of this check the same card is said to be in a USB reader.
+    expect(checkDrive(card!).ok).toBe(false)
+    const inReader = { ...card!, bus: 'USB' }
+    expect(checkDrive(inReader).ok).toBe(true)
+    writeFileSync('/Volumes/BOOT/boot.ini', 'odroidgoa-uboot-config\n')
+    writeFileSync('/Volumes/BOOT/Image', 'x')
+    writeFileSync('/Volumes/BOOT/rk3326-r35s-linux.dtb', 'x')
+    expect(await isReadyForGames(inReader)).toBe('not-started-yet')
     for (const c of allConsoles()) mkdirSync(join('/Volumes/EASYROMS', c.folder), { recursive: true })
-    expect(await isReadyForGames(card!)).toBe('ready')
+    expect(await isReadyForGames(inReader)).toBe('ready')
   })
 })

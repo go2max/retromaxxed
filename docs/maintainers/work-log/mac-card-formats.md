@@ -9,6 +9,7 @@ It was found while reviewing the games card formatter (#29). No test had shown i
 `src/core/drives.ts`: the format of each partition comes from `diskutil info -plist` (`macFormat`). When it doesn't say, "Windows_NTFS" alone counts as "can't tell". The Mac's own disk is not asked about.
 
 ## Checked
+- On a real Mac (29 December 2026): `diskutil list` says "Windows_NTFS" for the exFAT part, the app now says exFAT.
 - Unit tests in `test/drives.test.ts`.
 - `.github/workflows/mac-disk.yml` runs `test/mac-disk.test.ts` on a real Mac: it makes a disk image with the partitions of a handheld card and reads it with the app's own code. Only when code that reads drives changes.
 - Not with a real card in a real reader: checklist #305.

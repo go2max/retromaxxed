@@ -64,6 +64,9 @@ function cardWith(files: Record<string, string>) {
   return { card, written, store }
 }
 
+/** Windows paths are written with forward slashes in an ssh config. */
+const asWritten = (path: string) => (process.platform === 'win32' ? path.replace(/\\/g, '/') : path)
+
 let dir: string
 let session: SshSession
 beforeEach(() => {
@@ -312,7 +315,7 @@ describe('the accept step and the fixed ssh call', () => {
     expect(readFileSync(join(dir, 'known_hosts'), 'utf8')).toBe(`192.168.1.20 ssh-ed25519 ${k.base64}\n`)
     const config = readFileSync(join(dir, 'ssh-config'), 'utf8')
     expect(config).toContain('HostName 192.168.1.20')
-    expect(config).toContain(`IdentityFile "${join(dir, 'id_ed25519')}"`)
+    expect(config).toContain(`IdentityFile "${asWritten(join(dir, 'id_ed25519'))}"`)
     const sshCall = fake.calls.find((c) => c.file === 'ssh')!
     expect(sshCall.args).toEqual(['-F', join(dir, 'ssh-config'), '-o', 'BatchMode=yes', 'handheld', 'true'])
   })
