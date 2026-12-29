@@ -203,3 +203,28 @@ describe('step 4 (write): wrong ids and values are refused before anything is wr
     expect(await call('move:allow-writing', 'yes')).toBe(false)
   })
 })
+
+describe('step 6 (start it) and step 7 (copy the games): wrong ids and values are refused', () => {
+  it('"it started" takes only true or false, and an unknown card gets nothing', async () => {
+    expect(await call('move:started', NOT_A_CARD, true)).toBeNull()
+    const view = await call('move:started', SAMPLE, 'yes')
+    expect(view.started).toBe(false)
+  })
+
+  it('"it started" is refused before a handheld folder has been applied (step 5)', async () => {
+    const view = await call('move:started', SAMPLE, true)
+    expect(view.started).toBe(false)
+  })
+
+  it('the copy in step 7 is never done for an unknown card, or before a games choice', async () => {
+    const unknown = await callFromWindow('move:bring-start', NOT_A_CARD)
+    expect(unknown?.status).not.toBe('done')
+    const noChoice = await callFromWindow('move:bring-start', SAMPLE)
+    expect(noChoice?.status).not.toBe('done')
+  })
+
+  it('the games choice is refused for a path used as a card id', async () => {
+    const view = await call('move:games-choice', SAMPLE, 'separate', WRONG_FOLDER)
+    expect(view === null || view?.status === 'refused' || view?.status === 'failed' || view?.gamesCard == null).toBe(true)
+  })
+})

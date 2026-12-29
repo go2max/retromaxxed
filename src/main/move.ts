@@ -1183,6 +1183,8 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     const practice = isPractice(driveId)
     const state = await loadState(practice)
     if (!state || typeof value !== 'boolean') return viewFor(state, practice)
+    // "It started" only means something once a handheld folder has been applied (step 5). Before that it is refused.
+    if (value && state.model === null) return viewFor(state, practice)
     if (practice && value) {
       const card = await newCardNow(host, state)
       if (card) await practiceFirstStart(card)
