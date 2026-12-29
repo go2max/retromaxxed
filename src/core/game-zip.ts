@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { crc32 } from 'node:zlib'
 import { openPromise, type Entry, type ZipFile } from 'yauzl'
 import { isMacExtra } from './archives'
 import { readInnerHeader, type ByteSource, type InnerResult } from './rom-header'
@@ -103,6 +105,77 @@ export async function inspectZip(path: string, folder: string, signal: AbortSign
   } catch (error) {
     if (error instanceof TooMany) return { state: 'skipped', why: 'too-many' }
     return { state: 'bad' }
+  } finally {
+    zip.close()
+  }
+}
+
+export type ZipGameHash =
+  | { state: 'ok'; name: string; size: number; crc: string; md5: string; sha1: string }
+  | { state: 'skipped'; why: 'folder' | 'no-game' | 'two-games' | 'password' | 'bad' | 'stopped' }
+
+/**
+ * CRC-32, MD5 and SHA-1 of the one game file inside a zip, for matching a checksum list. Reads that file in full,
+ * stops when `signal` is aborted. A zip with no game, two or more games, a password or a damaged listing is not hashed.
+ */
+export async function hashZipGame(path: string, folder: string, signal: AbortSignal): Promise<ZipGameHash> {
+  const extensions = INNER_ENDINGS[folder.toLowerCase()] ?? []
+  if (extensions.length === 0) return { state: 'skipped', why: 'folder' }
+  let zip: ZipFile
+  try {
+    zip = await openPromise(path, { lazyEntries: true, decodeStrings: true, validateEntrySizes: true, autoClose: false })
+  } catch {
+    return { state: 'skipped', why: 'bad' }
+  }
+  try {
+    const games: Entry[] = []
+    await new Promise<void>((resolve, reject) => {
+      zip.on('entry', (entry: Entry) => {
+        if (signal.aborted) return reject(new TooMany())
+        if (isGameEntry(entry.fileName, extensions)) games.push(entry)
+        zip.readEntry()
+      })
+      zip.on('end', () => resolve())
+      zip.on('error', () => reject(new Error('damaged')))
+      zip.readEntry()
+    })
+    if (games.length === 0) return { state: 'skipped', why: 'no-game' }
+    if (games.length > 1) return { state: 'skipped', why: 'two-games' }
+    const entry = games[0]!
+    if (entry.generalPurposeBitFlag & 0x1) return { state: 'skipped', why: 'password' }
+    const stream = await zip.openReadStreamPromise(entry)
+    const md5 = createHash('md5')
+    const sha1 = createHash('sha1')
+    let crc = 0
+    let size = 0
+    await new Promise<void>((resolve, reject) => {
+      const onAbort = () => stream.destroy(new TooMany())
+      signal.addEventListener('abort', onAbort, { once: true })
+      stream.on('data', (chunk: Buffer | string) => {
+        const bytes = typeof chunk === 'string' ? Buffer.from(chunk) : chunk
+        md5.update(bytes)
+        sha1.update(bytes)
+        crc = crc32(bytes, crc)
+        size += bytes.length
+      })
+      stream.on('error', reject)
+      stream.on('end', () => {
+        signal.removeEventListener('abort', onAbort)
+        resolve()
+      })
+    })
+    const name = entry.fileName.split('/').pop() ?? entry.fileName
+    return {
+      state: 'ok',
+      name,
+      size,
+      crc: (crc >>> 0).toString(16).padStart(8, '0'),
+      md5: md5.digest('hex'),
+      sha1: sha1.digest('hex')
+    }
+  } catch (error) {
+    if (error instanceof TooMany) return { state: 'skipped', why: 'stopped' }
+    return { state: 'skipped', why: 'bad' }
   } finally {
     zip.close()
   }

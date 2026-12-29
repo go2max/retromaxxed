@@ -408,13 +408,7 @@ export async function planSetAsideWithSaves(
     }
     const setAsideFile = baseName(owner.localId)
     const keptFile = baseName(keptOwner.localId)
-    const check = saveFollowFor(owner.localId.split('/')[0]!, f.saveName, setAsideFile, keptFile)
-    if (!check.ok) {
-      skipped.push(`${f.saveName} stays where it is: ${check.reason.charAt(0).toLowerCase()}${check.reason.slice(1)}`)
-      continue
-    }
     const from = folder === '' ? f.saveName : `${folder}/${f.saveName}`
-    const to = folder === '' ? check.newName : `${folder}/${check.newName}`
     const root = owner.partition.mountPath
     const dirParts = folder === '' ? [] : folder.split('/')
     let fromInfo: Stats
@@ -428,6 +422,12 @@ export async function planSetAsideWithSaves(
       skipped.push(`${f.saveName} stays where it is.`)
       continue
     }
+    const check = saveFollowFor(owner.localId.split('/')[0]!, f.saveName, fromInfo.size, setAsideFile, keptFile)
+    if (!check.ok) {
+      skipped.push(`${f.saveName} stays where it is: ${check.reason.charAt(0).toLowerCase()}${check.reason.slice(1)}`)
+      continue
+    }
+    const toName = folder === '' ? check.newName : `${folder}/${check.newName}`
     const siblings = await readdir(join(root, ...dirParts)).catch(() => null)
     if (siblings === null) {
       skipped.push(`${f.saveName} stays where it is: the folder couldn't be read.`)
@@ -440,7 +440,7 @@ export async function planSetAsideWithSaves(
       skipped.push(`${f.saveName} stays where it is: the kept copy already has a save.`)
       continue
     }
-    if (siblings.some((n) => n.toLowerCase() === check.newName.toLowerCase()) || used.has(from.toLowerCase()) || used.has(to.toLowerCase())) {
+    if (siblings.some((n) => n.toLowerCase() === check.newName.toLowerCase()) || used.has(from.toLowerCase()) || used.has(toName.toLowerCase())) {
       skipped.push(`${f.saveName} stays where it is: ${check.newName} is already there.`)
       continue
     }
@@ -449,9 +449,9 @@ export async function planSetAsideWithSaves(
       continue
     }
     used.add(from.toLowerCase())
-    used.add(to.toLowerCase())
+    used.add(toName.toLowerCase())
     label ??= owner.partition.label
-    steps.push({ from, to, bytes: fromInfo.size, modifiedMs: fromInfo.mtimeMs })
+    steps.push({ from, to: toName, bytes: fromInfo.size, modifiedMs: fromInfo.mtimeMs })
   }
   const allSkipped = [...setAside.skipped, ...skipped]
   if (steps.length === 0) return { setAside, saves: null, skipped: allSkipped }

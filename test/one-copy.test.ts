@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { crc32 } from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { applyPlan, listChanges, newChangeGroup, planSetAsideWithSaves, undoGroup } from '../src/core/changes'
-import { copiesOnList, hashesOfFile } from '../src/core/copy-list-match'
+import { copiesOnList, hashesOfFile, listCheck } from '../src/core/copy-list-match'
 import { saveFollowFor } from '../src/core/copy-save-check'
 import { candidatesOnCard } from '../src/core/duplicate-content'
 import { copyFacts, extrasOf, findDuplicates } from '../src/core/duplicates'
@@ -135,16 +135,20 @@ describe('the checksum list check on real files', () => {
 })
 
 describe('when a save may follow its copy', () => {
-  it('moves a battery save to the kept copy name in the name-keyed folders', () => {
-    expect(saveFollowFor('gb', 'Tetra (USA).sav', 'Tetra (USA).gb', 'Tetra (Europe).gb')).toEqual({ ok: true, newName: 'Tetra (Europe).sav' })
-    expect(saveFollowFor('gba', 'Alpha (USA).srm', 'Alpha (USA).gba', 'Alpha (Europe).gba')).toEqual({ ok: true, newName: 'Alpha (Europe).srm' })
+  it('moves a battery save to the kept copy name when save-place judges it fits there', () => {
+    expect(saveFollowFor('gb', 'Tetra (USA).sav', 8192, 'Tetra (USA).gb', 'Tetra (Europe).gb')).toEqual({ ok: true, newName: 'Tetra (Europe).sav' })
+    expect(saveFollowFor('gba', 'Alpha (USA).srm', 8192, 'Alpha (USA).gba', 'Alpha (Europe).gba')).toEqual({ ok: true, newName: 'Alpha (Europe).srm' })
   })
 
-  it('answers no for other folders, other extensions, names that are not the copy, and unsafe names', () => {
-    expect(saveFollowFor('psx', 'Quest.sav', 'Quest.bin', 'Quest (Europe).bin').ok).toBe(false)
-    expect(saveFollowFor('gb', 'Tetra (USA).state', 'Tetra (USA).gb', 'Tetra (Europe).gb').ok).toBe(false)
-    expect(saveFollowFor('gb', 'Other.sav', 'Tetra (USA).gb', 'Tetra (Europe).gb').ok).toBe(false)
-    expect(saveFollowFor('gb', 'Tetra (USA).sav', 'Tetra (USA).gb', 'a/b.gb').ok).toBe(false)
+  it('refuses a save whose size the save-place rules say this console does not use', () => {
+    const judged = saveFollowFor('gba', 'Alpha (USA).srm', 100, 'Alpha (USA).gba', 'Alpha (Europe).gba')
+    expect(judged.ok).toBe(false)
+  })
+
+  it('answers no for other extensions, names that are not the copy, and unsafe names', () => {
+    expect(saveFollowFor('gb', 'Tetra (USA).state', 8192, 'Tetra (USA).gb', 'Tetra (Europe).gb').ok).toBe(false)
+    expect(saveFollowFor('gb', 'Other.sav', 8192, 'Tetra (USA).gb', 'Tetra (Europe).gb').ok).toBe(false)
+    expect(saveFollowFor('gb', 'Tetra (USA).sav', 8192, 'Tetra (USA).gb', 'a/b.gb').ok).toBe(false)
   })
 })
 
@@ -264,4 +268,90 @@ describe('10,000 games', () => {
     // A loose bound: it catches a quadratic slowdown, not a slow machine.
     expect(elapsed).toBeLessThan(10_000)
   }, 60_000)
+})
+
+describe('zip copies on a checksum list', () => {
+  /** A zip with stored entries, built here from made-up bytes. */
+  function makeZip(files: { name: string; data: Buffer }[]): Buffer {
+    const locals: Buffer[] = []
+    const centrals: Buffer[] = []
+    let offset = 0
+    for (const f of files) {
+      const name = Buffer.from(f.name, 'utf8')
+      const crc = crc32(f.data)
+      const local = Buffer.alloc(30)
+      local.writeUInt32LE(0x04034b50, 0)
+      local.writeUInt16LE(20, 4)
+      local.writeUInt32LE(crc, 14)
+      local.writeUInt32LE(f.data.length, 18)
+      local.writeUInt32LE(f.data.length, 22)
+      local.writeUInt16LE(name.length, 26)
+      locals.push(local, name, f.data)
+      const central = Buffer.alloc(46)
+      central.writeUInt32LE(0x02014b50, 0)
+      central.writeUInt16LE(20, 4)
+      central.writeUInt16LE(20, 6)
+      central.writeUInt32LE(crc, 16)
+      central.writeUInt32LE(f.data.length, 20)
+      central.writeUInt32LE(f.data.length, 24)
+      central.writeUInt16LE(name.length, 28)
+      central.writeUInt32LE(offset, 42)
+      centrals.push(central, name)
+      offset += 30 + name.length + f.data.length
+    }
+    const centralBytes = Buffer.concat(centrals)
+    const end = Buffer.alloc(22)
+    end.writeUInt32LE(0x06054b50, 0)
+    end.writeUInt16LE(files.length, 8)
+    end.writeUInt16LE(files.length, 10)
+    end.writeUInt32LE(centralBytes.length, 12)
+    end.writeUInt32LE(offset, 16)
+    return Buffer.concat([...locals, centralBytes, end])
+  }
+
+  let dir: string
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), 'one-copy-zip-'))
+  })
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true })
+  })
+
+  const rom = Buffer.from('made-up game bytes for the zip test')
+  const sha1 = createHash('sha1').update(rom).digest('hex')
+  const md5 = createHash('md5').update(rom).digest('hex')
+  const crc = (crc32(rom) >>> 0).toString(16).padStart(8, '0')
+  const entry = { game: 'Zipped', rom: 'Zipped (USA).gb', size: rom.length, crc, md5, sha1 }
+  const list: ChecksumList = {
+    format: 'logiqx',
+    header: { name: 'test', description: '', version: '1', date: '' },
+    entries: [entry],
+    bySha1: new Map([[sha1, [entry]]]),
+    byMd5: new Map([[md5, [entry]]]),
+    byCrcSize: new Map([[`${crc}:${rom.length}`, [entry]]])
+  }
+
+  it('matches a zip holding one game file by the hashes of that file', async () => {
+    const path = join(dir, 'Zipped.zip')
+    await writeFile(path, makeZip([{ name: 'Zipped (USA).gb', data: rom }]))
+    const result = await listCheck(list, [{ id: 'gb/Zipped.zip', bytes: 1, path }])
+    expect([...result.matched]).toEqual(['gb/Zipped.zip'])
+    expect(result.notCompared.size).toBe(0)
+  })
+
+  it('compares nothing and says so when the zip holds two game files', async () => {
+    const path = join(dir, 'Two.zip')
+    await writeFile(path, makeZip([{ name: 'A.gb', data: rom }, { name: 'B.gb', data: rom }]))
+    const result = await listCheck(list, [{ id: 'gb/Two.zip', bytes: 1, path }])
+    expect(result.matched.size).toBe(0)
+    expect(result.notCompared.get('gb/Two.zip')).toMatch(/more than one game file/)
+  })
+
+  it('says so when the zip holds no game file', async () => {
+    const path = join(dir, 'Readme.zip')
+    await writeFile(path, makeZip([{ name: 'readme.txt', data: rom }]))
+    const result = await listCheck(list, [{ id: 'gb/Readme.zip', bytes: 1, path }])
+    expect(result.matched.size).toBe(0)
+    expect(result.notCompared.get('gb/Readme.zip')).toMatch(/no game file/)
+  })
 })

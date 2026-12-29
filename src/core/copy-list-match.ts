@@ -3,6 +3,7 @@ import { createReadStream } from 'node:fs'
 import { lstat } from 'node:fs/promises'
 import { crc32 } from 'node:zlib'
 import { findEntry } from './game-verify'
+import { hashZipGame } from './game-zip'
 import type { ChecksumList } from './checksum-lists'
 import type { ContentCandidate } from './duplicate-content'
 
@@ -43,22 +44,58 @@ export async function hashesOfFile(path: string): Promise<Hashes> {
   })
 }
 
+export interface ListCheck {
+  /** Ids whose file (or the one game file in their zip) matches an entry. */
+  matched: Set<string>
+  /** Ids that were not compared, with the reason in plain words. */
+  notCompared: Map<string, string>
+}
+
+const ZIP_REASON: Record<string, string> = {
+  'no-game': 'The zip holds no game file, so it was not compared.',
+  'two-games': 'The zip holds more than one game file, so it was not compared.',
+  password: 'The zip is password-protected, so it was not compared.',
+  bad: "The zip couldn't be read, so it was not compared.",
+  folder: 'This folder has no game endings the app knows, so it was not compared.',
+  stopped: 'The check was stopped, so this copy was not compared.'
+}
+
 /** The ids of the candidates whose file matches an entry of the list. Candidates with no path are skipped. */
 export async function copiesOnList(list: ChecksumList, candidates: ContentCandidate[], signal?: AbortSignal): Promise<Set<string>> {
+  return (await listCheck(list, candidates, signal)).matched
+}
+
+/** Like copiesOnList, and says why a zip with no single game file was not compared. */
+export async function listCheck(list: ChecksumList, candidates: ContentCandidate[], signal?: AbortSignal): Promise<ListCheck> {
+  const notCompared = new Map<string, string>()
   const sizes = new Set(list.entries.map((e) => e.size).filter((s): s is number => s !== null))
   const hasUnsized = list.entries.some((e) => e.size === null)
   const matched = new Set<string>()
   for (const c of candidates) {
+    if (c.path !== null && signal?.aborted) break
     if (signal?.aborted) break
     if (c.path === null) continue
-    if (!hasUnsized && !sizes.has(c.bytes)) continue
+    if (!/\.zip$/i.test(c.path) && !hasUnsized && !sizes.has(c.bytes)) continue
     try {
+      if (/\.zip$/i.test(c.path)) {
+        // A zip: the one game file inside is hashed. Zero or several game files are not compared.
+        const folder = c.id.split('/')[0] ?? ''
+        const inner = await hashZipGame(c.path, folder, signal ?? new AbortController().signal)
+        if (inner.state !== 'ok') {
+          notCompared.set(c.id, ZIP_REASON[inner.why] ?? ZIP_REASON.bad!)
+          continue
+        }
+        const entry = findEntry(list, inner, inner.name)
+        if (entry) matched.add(c.id)
+        continue
+      }
       const hashes = await hashesOfFile(c.path)
       const entry = findEntry(list, hashes, c.path.split(/[\\/]/).pop() ?? '')
       if (entry) matched.add(c.id)
     } catch {
       // Unreadable: not counted as matching.
+      notCompared.set(c.id, "The file couldn't be read, so it was not compared.")
     }
   }
-  return matched
+  return { matched, notCompared }
 }
