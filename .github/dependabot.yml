@@ -1,0 +1,25 @@
+# Weekly checks for the libraries the app ships with (npm) and for the workflow files (GitHub Actions).
+# Security updates are not held back by the schedule: GitHub opens them as soon as it knows about them.
+# Everything else is grouped, so each ecosystem gets one pull request a week, not one per library.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 1
+    groups:
+      npm-weekly:
+        patterns:
+          - "*"
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 1
+    groups:
+      actions-weekly:
+        patterns:
+          - "*"

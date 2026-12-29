@@ -329,8 +329,13 @@ function systemStep(name: SystemName): CheckStep {
   const title = 'System'
   if (name.status === 'certain' || name.status === 'most-likely') {
     const sentence =
-      name.status === 'certain' ? `The card matches ${name.system}.` : `Most likely ${name.system}, from the markers on the card.`
+      name.status === 'certain'
+        ? `The card matches ${name.system}.`
+        : `Most likely ${name.system}, ${name.fromNote ? 'from the handheld\'s note' : 'from the markers on the card'}.`
     return step('system', title, 'fine', sentence, null, name.evidence)
+  }
+  if (name.status === 'handheld-said') {
+    return step('system', title, 'fine', `The handheld said ${name.system} at its last start.`, null, name.evidence)
   }
   if (name.status === 'cant-tell') {
     return step('system', title, 'unknown', "Can't tell which system this card is for.", null, name.evidence)

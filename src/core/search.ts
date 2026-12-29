@@ -48,10 +48,15 @@ function rank(game: Searchable, text: string): number {
  * Finds games whose title or file name has every typed word, in any order.
  * An empty `consoles` list means all of them. Used by the window, so no Node features here.
  */
-export function searchGames(games: Game[], query: { text: string; consoles: string[] }): SearchResult {
+export function searchGames(
+  games: Game[],
+  query: { text: string; consoles: string[]; allowed?: ReadonlySet<string> | null }
+): SearchResult {
   const text = normaliseText(query.text)
   const words = text ? text.split(' ') : []
   const onlyConsoles = query.consoles.length > 0 ? new Set(query.consoles) : null
+  // Ids the advanced filters let through. Null means no advanced filter is on.
+  const allowed = query.allowed ?? null
 
   const countsMap = new Map<string, { folder: string; name: string; games: number }>()
   const sections = new Map<string, { folder: string; name: string; ranked: { game: Game; rank: number }[] }>()
@@ -59,7 +64,7 @@ export function searchGames(games: Game[], query: { text: string; consoles: stri
 
   for (const game of games) {
     const s = searchable(game)
-    const matches = words.every((w) => s.title.includes(w) || s.file.includes(w))
+    const matches = (allowed === null || allowed.has(game.id)) && words.every((w) => s.title.includes(w) || s.file.includes(w))
 
     const count = countsMap.get(game.consoleFolder) ?? { folder: game.consoleFolder, name: game.consoleName, games: 0 }
     countsMap.set(game.consoleFolder, count)

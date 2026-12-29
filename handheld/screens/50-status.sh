@@ -24,6 +24,36 @@ games_where_lines() {
   else printf '%s\n' "Games: no games folder found"; fi
 }
 
+# "This computer may connect" (issue #32). Read only from the answer file, after strict checks: six exact lines, state
+# on, an IPv4 address, a port, a SHA256 fingerprint, a day. Anything odd, a link, or an "off" answer shows nothing.
+# The short code (16 hex digits, four groups) comes from the same digest as the desktop's code, so the two can be compared.
+ssh_status_lines() {
+  local f="$CARD/ssh-answer.txt" addr port fp day digest short a b c d n mo dd
+  local re_ip='^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$' re_port='^[0-9]{1,5}$'
+  local re_fp='^SHA256:[A-Za-z0-9+/]{43}$' re_day='^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+  local -a L=() parts=()
+  [ -f "$f" ] && [ ! -L "$f" ] || return 0
+  [ -z "$(tail -c1 "$f" 2>/dev/null)" ] || return 0
+  mapfile -t L < "$f" 2>/dev/null || return 0
+  [ "${#L[@]}" = 6 ] || return 0
+  [ "${L[0]}" = format=1 ] && [ "${L[1]}" = state=on ] || return 0
+  [[ "${L[2]}" == address=* && "${L[3]}" == port=* && "${L[4]}" == fingerprint=* && "${L[5]}" == day=* ]] || return 0
+  addr=${L[2]#address=}; port=${L[3]#port=}; fp=${L[4]#fingerprint=}; day=${L[5]#day=}
+  [[ "$addr" =~ $re_ip && "$port" =~ $re_port && "$fp" =~ $re_fp && "$day" =~ $re_day ]] || return 0
+  # Each number 0-255 with no leading zero, and a private range only: 10/8, 172.16/12, 192.168/16, 169.254/16.
+  IFS=. read -r -a parts <<< "$addr"
+  for n in "${parts[@]}"; do [ "$n" -le 255 ] 2>/dev/null && [[ "$n" != 0?* ]] || return 0; done
+  a=${parts[0]}; b=${parts[1]}
+  if [ "$a" = 10 ] || { [ "$a" = 172 ] && [ "$b" -ge 16 ] && [ "$b" -le 31 ]; } || { [ "$a" = 192 ] && [ "$b" = 168 ]; } || { [ "$a" = 169 ] && [ "$b" = 254 ]; }; then :; else return 0; fi
+  # A real calendar month and day (the year is only checked for its shape).
+  mo=${day:5:2}; dd=${day:8:2}
+  [ "$((10#$mo))" -ge 1 ] && [ "$((10#$mo))" -le 12 ] && [ "$((10#$dd))" -ge 1 ] && [ "$((10#$dd))" -le 31 ] || return 0
+  digest=$(printf '%s=' "${fp#SHA256:}" | base64 -d 2>/dev/null | od -An -tx1 -N8 2>/dev/null | tr -d ' \n' | tr 'a-f' 'A-F') || return 0
+  [ "${#digest}" = 16 ] || return 0
+  short="${digest:0:4}-${digest:4:4}-${digest:8:4}-${digest:12:4}"
+  printf '%s\n' "This computer may connect: on" "Address: $addr" "Code: $short" "As of: $day"
+}
+
 status_text() {
   local volume backgrounds screensaver recording last
   volume=$(setting_of volume "")
@@ -43,6 +73,7 @@ status_text() {
   if [ "$screensaver" = 1 ]; then printf '%s\n' "Screensaver: pictures"; else printf '%s\n' "Screensaver: normal"; fi
   if [ "$recording" = 1 ]; then printf '%s\n' "Recording games: on"; else printf '%s\n' "Recording games: off"; fi
   if [ -n "$last" ]; then printf '%s\n' "Last start: $last"; else printf '%s\n' "Last start: not yet"; fi
+  ssh_status_lines
   printf '%s\n' "" "Change these in the desktop app."
 }
 
