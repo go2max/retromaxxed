@@ -131,6 +131,7 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `tools/known-problems/tool.tsx` | tools | 1 text | — | Typed by the person | Nothing is filled in yet |
 | `tools/ports/tool.tsx` | tools | 1 text | — | Typed by the person | Nothing is filled in yet |
 | `tools/retroachievements/tool.tsx` | tools | 1 text (name), 1 password | — | Nothing is filled in: the app has no source for the name | **Always asked** (password): it is typed each time, and the page says first that it lies readable on the card until the handheld has started once |
+| `tools/handheld-wifi-saves/tool.tsx` | tools | 1 text (address, optional) | — | The address the handheld reported on the card (read only) is filled in. The person can type another. Nothing is saved from it until Look at the saves finds the paired handheld | Never a guess: with no reported address the box stays empty and the person types it |
 | `tools/ssh-switch/tool.tsx` | tools | 1 checkbox, 1 text (address) | — | Nothing is filled in. The address is typed; the switch is never on by default and is confirmed with a tick | Always typed or ticked by the person: turning it on opens the handheld to the network |
 | `tools/theme-video/tool.tsx` | tools | 1 text | — | Typed by the person | Nothing is filled in yet |
 
@@ -238,6 +239,7 @@ Erasing, deleting, replacing, adding our software, sending anything and password
 
 | Item | Suggestion and reason | Why not (if not) |
 |---|---|---|
+| Wi-Fi copy address (tools/handheld-wifi-saves) | The address the handheld reported on the card, when it reported on. The box says so, and the person can type another. | Only used after the host key matches the one this computer was paired with. A different key stops with one sentence. |
 | SSH address (tools/ssh-switch) | Not filled in. The address is typed. | The handheld reports its address only after it has joined Wi-Fi and answered on the card. Before that there is no safe source on the card or the computer, so the app asks. Filling it in from the answer is not built yet. |
 | PortMaster version (tools/portmaster-install) | Shown as found or unknown per partition, read from the card only. Not filled in. | The version is read from the card's own files. Choosing the version to install would be a guess between the released zips, so the person picks. |
 | PortMaster file (tools/portmaster-install) | The official installer found in Downloads is offered by name and size, with the reason it was found. Nothing is installed without a yes after the preview. | Checksums and the choice of zips stay the person's own. |
