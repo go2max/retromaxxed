@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ComponentType, type Muta
 import { matchesText } from '../../../core/search'
 import type { ToolResult } from '../../../core/tool-types'
 import { LEAVE_TEXT } from './edit-details/fields'
+import { holdCard } from './card-hold'
 import { HelpWithPage, ToolProblemHelp } from '../help/HelpWord'
 import { PROBLEM_TEXT } from '../../../core/help-problems'
 import './tools.css'
@@ -93,6 +94,8 @@ export function ToolsTab({
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [openId])
+  // While a tool is open, its card stays on screen (see card-hold.ts): a card that drops out of one poll keeps its result.
+  useEffect(() => (openId === null ? undefined : holdCard(driveId)), [openId, driveId])
   const open = tools.find((tool) => tool.id === openId)
   const shown = tools.filter((tool) => matchesText([tool.title, tool.summary], text))
 

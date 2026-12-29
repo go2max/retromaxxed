@@ -1,3 +1,4 @@
+import { anyCardHeld, isCardHeld } from './tools/card-hold'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CardLayout, CardReport, Drive } from '../../core/types'
 import { Report } from './Report'
@@ -153,8 +154,10 @@ export function App() {
         const added = found.find((c) => !seen.current.has(c.id) && c.id !== suppressed.current)
         seen.current = ids
         // A newly plugged-in card opens by itself. A removed one closes.
-        if (added && answered.current && !movingRef.current) void open(() => window.studio.scanCardQuick(added.id))
-        else setReport((current) => (current && !current.isSample && !ids.has(current.driveId) ? null : current))
+        // A tool open on a card keeps its page: a card that drops out of one poll is not closed, and a card that comes
+        // back is not opened again over the tool's result (see tools/card-hold.ts).
+        if (added && answered.current && !movingRef.current && !anyCardHeld()) void open(() => window.studio.scanCardQuick(added.id))
+        else setReport((current) => (current && !current.isSample && !ids.has(current.driveId) && !isCardHeld(current.driveId) ? null : current))
       } catch {
         if (!stopped) setListFailed(true)
       }
