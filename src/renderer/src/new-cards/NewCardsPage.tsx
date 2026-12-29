@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { NewCardsView } from '../../../main/new-cards'
 import type { CompareView } from '../../../core/new-cards-compare'
 import type { NewCardStep, PageView } from '../../../core/new-cards'
-import { LABEL, NEW_CARD_STEPS, PRACTICE_CARDS, sizeText } from '../../../core/new-cards'
+import { LABEL, NUMBERED_STEPS, PRACTICE_CARDS, sizeText } from '../../../core/new-cards'
 import { HelpWord } from '../help/HelpWord'
 import { useHelpLevel } from '../help-level/useHelpLevel'
 import './new-cards.css'
@@ -20,7 +20,7 @@ const SHORT: Record<NewCardStep, string> = {
   'system-card': 'System',
   'games-card': 'Games',
   'into-handheld': 'Handheld',
-  compare: 'Compare'
+  compare: 'Ready'
 }
 
 const STAGE_WORDS: Record<string, string> = {
@@ -34,14 +34,7 @@ const STAGE_WORDS: Record<string, string> = {
 }
 
 /** The speed of the old and new cards, in words and bars. Numbers are text; the bars are a second cue. */
-function CompareSection({ compare }: { compare: CompareView | null }) {
-  if (!compare) {
-    return (
-      <div className="new-cards-compare">
-        <p>There are no speed results for these two cards yet. They appear here once the speed test has run on both.</p>
-      </div>
-    )
-  }
+function CompareSection({ compare }: { compare: CompareView }) {
   return (
     <div className="new-cards-compare">
       {compare.cardSentences.map((s) => (
@@ -152,7 +145,7 @@ export function NewCardsPage({ cards, onLeave, practice = false }: { cards: NewC
   if (!view) return <section className="new-cards" aria-busy="true"><p className="muted">Opening…</p></section>
 
   const page: PageView = view.page
-  const stepIndex = NEW_CARD_STEPS.indexOf(page.step)
+  const stepIndex = NUMBERED_STEPS.indexOf(page.step)
   const main = page.button
 
   return (
@@ -162,7 +155,7 @@ export function NewCardsPage({ cards, onLeave, practice = false }: { cards: NewC
       {practice && <p className="callout">Practice: made-up cards in a temporary folder. No real card is used.</p>}
 
       <ol className="new-cards-steps" aria-label="The steps">
-        {NEW_CARD_STEPS.map((step, i) => (
+        {NUMBERED_STEPS.map((step, i) => (
           <li key={step} aria-current={i === stepIndex ? 'step' : undefined} className={i === stepIndex ? 'current' : 'folded'}>
             {i + 1}. {i === stepIndex ? <strong>{SHORT[step]}</strong> : <span className="muted">{SHORT[step]}</span>}
           </li>
@@ -280,8 +273,8 @@ export function NewCardsPage({ cards, onLeave, practice = false }: { cards: NewC
                 case 'stop':
                   return void send({ type: 'stop' })
                 case 'next':
-                  // The last step ends here: the page goes back to the start, where the steps stay saved.
-                  if (page.step === 'compare') return onLeave()
+                  // The end: the steps start fresh for the next pair of cards, and the page goes back to the start.
+                  if (page.step === 'compare') return void send({ type: 'finish' }).then(() => onLeave())
                   return void send({ type: 'next' })
                 case 'eject-again':
                   return void send({ type: 'start' })
@@ -305,7 +298,7 @@ export function NewCardsPage({ cards, onLeave, practice = false }: { cards: NewC
         </p>
       )}
 
-      {page.step === 'compare' && <CompareSection compare={view.compare} />}
+      {page.step === 'compare' && view.compare && <CompareSection compare={view.compare} />}
 
       {page.slots.length > 0 && (
         <div className="new-cards-slots" aria-label="The two slots">

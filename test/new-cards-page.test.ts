@@ -130,10 +130,14 @@ describe('new cards page: every state', () => {
 })
 
 describe('new cards: moving on from the last two steps', () => {
-  it('"Go on" on the handheld step moves to the comparison, from any phase', () => {
+  it('"Go on" on the handheld step moves to the end page, from any phase', () => {
     let s: NewCardsState = { ...initialState(), step: 'into-handheld' }
     expect(pageFor(s).button?.id).toBe('next')
     s = nextStateFor(s, { type: 'next' })
     expect(s.step).toBe('compare')
+    const end = pageFor(s)
+    expect(end.title).toBe('Your cards are ready')
+    expect(end.lines.join(' ')).toMatch(/keep the old card/)
+    expect(end.button?.label).toBe('Finish')
   })
 })

@@ -21,6 +21,8 @@ export const NEW_CARDS_WRITES_ENABLED = false
 
 export const NEW_CARD_STEPS = ['old-card', 'system-card', 'games-card', 'into-handheld', 'compare'] as const
 export type NewCardStep = (typeof NEW_CARD_STEPS)[number]
+/** The steps with a number. The last page, 'compare', is the end: the cards are ready. */
+export const NUMBERED_STEPS: readonly NewCardStep[] = NEW_CARD_STEPS.filter((s) => s !== 'compare')
 
 /** Where the person is inside one step. */
 export type Phase =
@@ -413,7 +415,7 @@ const TITLES: Record<NewCardStep, string> = {
   'system-card': 'The system card',
   'games-card': 'The games card',
   'into-handheld': 'Into the handheld',
-  compare: 'Old and new compared'
+  compare: 'Your cards are ready'
 }
 
 /** Measured on one Mac with the owner's cards. "Roughly": the time depends on the card and the computer. */
@@ -487,14 +489,17 @@ export function pageFor(state: NewCardsState): PageView {
   }
   return {
     ...base,
-    lines: ['This step compares the speed of the old and the new card. Nothing is changed by it.'],
+    lines: [
+      'Start the handheld with the new cards and try a few games and saves.',
+      'Until you are sure everything is there, keep the old card and its copy on this computer. Neither was changed.'
+    ],
     timing: null,
     button: { id: 'next', label: LABEL.finish, enabled: true },
     slots: [],
     side: null,
     refused: false,
     details: [],
-    canSkip: true,
+    canSkip: false,
     afterClosed: 'Nothing is lost if the app is closed here.',
     needsCard: false,
     canLeaveAlone: false

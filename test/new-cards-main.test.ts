@@ -255,6 +255,29 @@ describe('new cards: the whole flow with fakes', () => {
     expect(w.calls.eject).toBe(0)
   })
 
+  it('"Finish" starts fresh for the next pair, keeps the old card known, and works only at the end', async () => {
+    const copy = { file: join(root, 'c.img'), cardBytes: 32 * GB, head: 'OLD', source: printOf(drive('old', 32 * GB)) }
+    const start = (step: 'games-card' | 'compare') => {
+      const w = world({ copyIsGood: true })
+      w.cards.set('old', drive('old', 32 * GB))
+      const print = printOf(drive('newA', 16 * GB))
+      return createNewCards(w.host, { state: { ...initialState(), step, oldCopyReady: true, systemDone: true, gamesDone: step === 'compare' }, copy, systemPrint: print, lookPending: false, gamesPrint: print, gamesPending: false }, false)
+    }
+    const middle = start('games-card')
+    expect((await middle.event({ type: 'finish' })).page.step).toBe('games-card')
+
+    const end = start('compare')
+    expect(end.view().page.title).toBe('Your cards are ready')
+    const fresh = await end.event({ type: 'finish' })
+    expect(fresh.page.step).toBe('old-card')
+    expect(fresh.page.slots.join(' ')).not.toMatch(/ready/)
+    // The copy can be used again, and the old card is still refused as a new card.
+    await end.event({ type: 'use-copy' })
+    if (end.view().page.step === 'old-card') await end.event({ type: 'next' })
+    expect(end.view().page.step).toBe('system-card')
+    expect((await end.event({ type: 'check-card', driveId: 'old' })).page.lines.join(' ')).toMatch(/your old card/)
+  })
+
   it('a card pulled during the copy is not used again until it is put back and ready', async () => {
     const w = world()
     w.work.nextCopy = { status: 'pulled' }

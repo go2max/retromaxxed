@@ -190,6 +190,7 @@ export type WindowEvent =
   | { type: 'skip' }
   | { type: 'next' }
   | { type: 'eject-again' }
+  | { type: 'finish' }
   | { type: 'practice-pull'; driveId: string }
 
 const SAVED_FILE = 'new-cards.json'
@@ -490,6 +491,13 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
       }
       case 'type-erase':
         return apply({ type: 'type-erase', text: event.text })
+      case 'finish':
+        // The end of the steps: the next pair of cards starts at the first step. The copy of the old card stays known, so
+        // it can be used again and the old card is still recognised. Only from the last page, never in the middle.
+        if (saved_.state.step !== 'compare') return
+        acceptedDrive = null
+        saved_ = { ...emptySaved(), copy: saved_.copy }
+        return setState(saved_.state)
       case 'skip':
         return apply({ type: 'skip' })
       case 'next':
@@ -638,7 +646,7 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
 
 export type NewCardsController = ReturnType<typeof createNewCards>
 
-const WINDOW_TYPES = new Set(['check-card', 'use-copy', 'type-erase', 'start', 'stop', 'skip', 'next', 'eject-again', 'practice-pull'])
+const WINDOW_TYPES = new Set(['check-card', 'use-copy', 'type-erase', 'start', 'stop', 'skip', 'next', 'eject-again', 'finish', 'practice-pull'])
 
 /** Checks what the window sent. Unknown types and bad ids are refused. */
 export function parseWindowEvent(raw: unknown): WindowEvent | null {
