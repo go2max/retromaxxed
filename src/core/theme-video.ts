@@ -446,3 +446,33 @@ async function lstatOrNull(path: string): Promise<Stats | null> {
     throw error
   }
 }
+
+/** The most a theme.xml may be for the handheld to be asked to use it. */
+const THEME_XML_MAX_BYTES = 1024 * 1024
+
+/**
+ * Whether a theme can be the one the handheld uses: a real folder on the card with a real, readable theme.xml. Only
+ * reads. Used before a theme is chosen, so the handheld never gets a name it cannot use.
+ */
+export async function themeReady(drive: Drive, name: string): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const safety = checkDrive(drive)
+  if (!safety.ok) return { ok: false, reason: safety.reason }
+  const partitions = gamesPartitions(drive)
+  const root = partitions[0]?.mountPath
+  if (partitions.length === 0 || !root) return { ok: false, reason: "The games partition couldn't be found." }
+  const unreadable = { ok: false as const, reason: `${name} couldn't be read, so it can't be used.` }
+  const noXml = { ok: false as const, reason: `${name} has no theme.xml that the handheld can read, so it can't be used.` }
+  try {
+    const dir = join(root, 'themes', name)
+    const folder = await lstatOrNull(dir)
+    if (folder === null) return { ok: false, reason: `${name} is not on the card any more.` }
+    if (!folder.isDirectory()) return { ok: false, reason: `${name} is not a theme folder, so it can't be used.` }
+    const xml = join(dir, 'theme.xml')
+    const info = await lstatOrNull(xml)
+    if (info === null || !info.isFile() || info.size === 0 || info.size > THEME_XML_MAX_BYTES) return noXml
+    await readFile(xml)
+    return { ok: true }
+  } catch {
+    return unreadable
+  }
+}
