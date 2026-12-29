@@ -240,3 +240,35 @@
 .effect-gone { opacity: 0.6; }
 /* Leave room on the right: four columns at 640 px would otherwise touch the edge of the card. */
 .effect-setting .shape-options { padding-right: 0.75rem; box-sizing: border-box; }
+
+/* Button layouts: the picture of the handheld's buttons. Plain outlines, text only, works with the keyboard. */
+.button-picture {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(3.5rem, 1fr));
+  grid-template-areas:
+    "l2 l r r2"
+    "up left right down"
+    "y x b a"
+    "select . . start"
+    "l3 . . r3";
+  gap: 0.5rem;
+  max-width: 28rem;
+  margin: 1.5rem 0;
+}
+.picture-button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0.5rem;
+  border: 1px solid currentColor;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.picture-button.is-picked {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.layout-target .layout-fields { margin-top: 0.75rem; }
+.layout-job { margin: 0.75rem 0; }

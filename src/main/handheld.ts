@@ -11,6 +11,8 @@ import { isOnCard, writeExportFile } from '../core/library-export'
 import { allConsoles, consoleInfo, consoleName } from '../core/consoles'
 import { countKidGames, kidSaveRefusal, type KidGamesCount } from '../core/kid-mode'
 import { readConsoleCores, saveConsoleCores, type ConsoleCoresRead } from '../core/console-cores-card'
+import { readButtonLayouts, saveButtonLayouts, type ButtonLayoutsRead } from '../core/button-layouts-card'
+import { checkLine, type LayoutLine } from '../core/button-layouts'
 import { addBackground, HELPER_FILE, installHelper, isZoneName, readConsoleMenu, readHandheld, readWifiCheck, removeBackground, requestRemoval, saveConsoleMenu, saveSettings, type ConsoleMenuStatus } from '../core/handheld'
 import type { GameCheckReport, GameFix, HandheldSettings } from '../core/handheld-types'
 import { playReport, readPlays, suggestNext, writeBadges, writeSuggestions } from '../core/play'
@@ -540,6 +542,37 @@ export function registerHandheld(deps: HandheldDeps): void {
       if (outcome.status === 'done') {
         await recordEntry(drive, deps.vaultFor(drive), 'settings', 'Chose the emulator per console', 'done', [
           ...clean.map((c) => ({ name: `${cardName('rk3326-studio/console-cores.txt')}: ${c.system}`, to: `${c.emulator} / ${c.core}` }))
+        ])
+      }
+      return outcome
+    })
+  })
+
+  // Button layouts: reading the card's choices, and saving them all at once (see src/core/button-layouts.ts).
+  ipcMain.handle('handheld:layouts-read', async (_event, id: unknown): Promise<ButtonLayoutsRead | null> => {
+    const drive = await deps.findDrive(id)
+    return drive ? readButtonLayouts(drive) : null
+  })
+
+  ipcMain.handle('handheld:layouts-save', async (_event, id: unknown, lines: unknown, version: unknown) => {
+    if (!Array.isArray(lines) || lines.length > 100 || (version !== null && typeof version !== 'string')) throw new Error('Invalid button layout')
+    const clean: LayoutLine[] = lines.map((raw) => {
+      const row = raw as { scope?: unknown; core?: unknown; target?: unknown; values?: unknown }
+      const scope = row.scope
+      if ((scope !== 'core' && scope !== 'folder' && scope !== 'game') || typeof row.core !== 'string' || typeof row.target !== 'string') throw new Error('Invalid button layout')
+      if (!Array.isArray(row.values) || !row.values.every((v) => typeof v === 'number')) throw new Error('Invalid button layout')
+      const line: LayoutLine = { scope, core: row.core, target: row.target, values: row.values as number[] }
+      if (!checkLine(line).ok) throw new Error('Invalid button layout')
+      return line
+    })
+    return locked(deps, async () => {
+      const drive = await deps.findDrive(id)
+      if (drive && (await deps.writeBlocked(drive))) return { status: 'failed', reason: 'card-file-list' }
+      if (!drive) return null
+      const outcome = await saveButtonLayouts(drive, clean, version)
+      if (outcome.status === 'done') {
+        await recordEntry(drive, deps.vaultFor(drive), 'settings', 'Set the button layouts', 'done', [
+          { name: cardName('rk3326-studio/button-layouts.txt'), to: `${clean.length} layout${clean.length === 1 ? '' : 's'}` }
         ])
       }
       return outcome

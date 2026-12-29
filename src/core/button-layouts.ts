@@ -128,3 +128,43 @@ export function parseLayoutFile(text: string): { ok: true; lines: LayoutLine[] }
   }
   return { ok: true, lines }
 }
+
+// What the person reads on screen for each RetroArch button.
+export const BUTTON_LABELS: Record<RemapButton, string> = {
+  b: 'B', y: 'Y', select: 'Select', start: 'Start', up: 'Up', down: 'Down', left: 'Left', right: 'Right',
+  a: 'A', x: 'X', l: 'L1', r: 'R1', l2: 'L2', r2: 'R2', l3: 'L3', r3: 'R3'
+}
+
+/** Where a layout comes from, when the card is asked for one game: its own, the console's, or none (the normal one). */
+export type LayoutSource = 'game' | 'console' | 'normal'
+
+/** The layout in effect for a game (or a console when no game is named): the game's line wins over the console's. */
+export function effectiveLayout(lines: LayoutLine[], core: string, game?: string): { values: number[]; source: LayoutSource } {
+  const gameLine = game ? lines.find((l) => l.scope === 'game' && l.core === core && l.target === game) : undefined
+  if (gameLine) return { values: gameLine.values, source: 'game' }
+  const consoleLine = lines.find((l) => l.scope === 'core' && l.core === core)
+  if (consoleLine) return { values: consoleLine.values, source: 'console' }
+  return { values: defaultValues(), source: 'normal' }
+}
+
+/** The card's lines with the one for this target replaced, or removed when `values` is null ("Back to normal"). */
+export function withTarget(lines: LayoutLine[], target: { scope: LayoutScope; core: string; target: string }, values: number[] | null): LayoutLine[] {
+  const rest = lines.filter((l) => !(l.scope === target.scope && l.core === target.core && l.target === target.target))
+  if (values === null) return rest
+  return [...rest, { scope: target.scope, core: target.core, target: target.target, values }]
+}
+
+/**
+ * Sentences for the preview, one per job that changed: "Pressing A now gives B." A job with no button says so. The
+ * names are the ones on the picture, which assume the handheld's letters match RetroArch's default (not checked yet).
+ */
+export function changeSentences(values: number[]): string[] {
+  const out: string[] = []
+  REMAP_BUTTONS.forEach((job, i) => {
+    const phys = values[i] ?? -1
+    if (phys === i) return
+    if (phys === -1) out.push(`${BUTTON_LABELS[job]} has no button.`)
+    else out.push(`Pressing ${BUTTON_LABELS[REMAP_BUTTONS[phys] ?? job]} now gives ${BUTTON_LABELS[job]}.`)
+  })
+  return out
+}

@@ -6,6 +6,8 @@ import type { Suggestion } from '../core/play'
 import type { MenuStats } from '../core/menu-counts'
 import type { ConsoleMenuStatus, SortChoice } from '../core/handheld'
 import type { ConsoleCoresRead, ConsoleCoresSave } from '../core/console-cores-card'
+import type { ButtonLayoutsRead, ButtonLayoutsSave } from '../core/button-layouts-card'
+import type { LayoutLine } from '../core/button-layouts'
 import type { KidGamesCount } from '../core/kid-mode'
 import type { BackupProgress, UndoOutcome } from '../core/types'
 
@@ -168,6 +170,11 @@ export const handheldApi = {
   /** Saves one emulator and core per console. `version` is the choice file's version from the last read. */
   saveConsoleCores: (id: string, choices: { system: string; emulator: string; core: string }[], version: string | null): Promise<ConsoleCoresSave | Busy | null> =>
     ipcRenderer.invoke('handheld:cores-save', id, choices, version),
+  /** The button layouts on the card. Only reads. */
+  readButtonLayouts: (id: string): Promise<ButtonLayoutsRead | null> => ipcRenderer.invoke('handheld:layouts-read', id),
+  /** Saves every button layout at once. `version` is the file's version from the last read. */
+  saveButtonLayouts: (id: string, lines: LayoutLine[], version: string | null): Promise<ButtonLayoutsSave | Busy | null> =>
+    ipcRenderer.invoke('handheld:layouts-save', id, lines, version),
   /** Lets the person choose a picture. It is cropped and sized here, then copied onto the card. */
   pickPicture: (id: string): Promise<PictureOutcome | null> => ipcRenderer.invoke('handheld:pick-picture', id),
   /** Moves a background picture out of the helper's list. Nothing is deleted. */

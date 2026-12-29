@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   REMAP_BUTTONS,
@@ -70,5 +72,21 @@ describe('button layouts', () => {
 
   it('a file over the size limit is refused before it is read', () => {
     expect(parseLayoutFile('x'.repeat(9000)).ok).toBe(false)
+  })
+})
+
+// The order of the 16 buttons must be the same in three places: RetroArch's libretro.h (RETRO_DEVICE_ID_JOYPAD_*,
+// values 0 to 15 in that file, lines 351 to 402 at libretro-common/include/libretro.h on master), the TypeScript list,
+// and the names boot.sh writes (REMAP_NAMES). This test reads boot.sh and compares.
+describe('button order matches RetroArch', () => {
+  const LIBRETRO_JOYPAD = ['B', 'Y', 'SELECT', 'START', 'UP', 'DOWN', 'LEFT', 'RIGHT', 'A', 'X', 'L', 'R', 'L2', 'R2', 'L3', 'R3']
+
+  it('REMAP_BUTTONS follows libretro.h, and boot.sh writes the same names in the same order', () => {
+    expect(REMAP_BUTTONS.map((n) => n.toUpperCase())).toEqual(LIBRETRO_JOYPAD)
+    const boot = readFileSync(join(process.cwd(), 'handheld/payload/boot.sh'), 'utf8')
+    const line = boot.split('\n').find((l) => l.startsWith('REMAP_NAMES=('))
+    expect(line).toBeDefined()
+    const names = (line ?? '').replace('REMAP_NAMES=(', '').replace(/\)$/, '').split(' ')
+    expect(names).toEqual([...REMAP_BUTTONS])
   })
 })
