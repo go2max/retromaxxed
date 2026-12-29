@@ -319,7 +319,43 @@ ui_menu() { # text name...
 
 # ---- Small helpers ----
 
-say() { printf '%s\n' "$@"; }
+say() { printf '%s\n' "$@"; SAID="${SAID:+$SAID }$*"; }
+
+# Keeps a note of a failed step where it survives a power-off. On a card that refuses writes, the note goes to the Linux
+# side (/var/lib/rk3326-studio, when sudo works), then to the home folder. When the card takes writes again, the note is
+# copied there (see note_copy_to_card). Logs in /dev/shm are gone at the next start, so they are not used.
+note_failure() { # what
+  local what=$1 when ro line place
+  when=$(date '+%Y-%m-%d %H:%M' 2>/dev/null)
+  ro=$(awk -v m="$ROMS_ROOT" '$2 == m { print $4 }' "$FS/proc/mounts" 2>/dev/null | head -n 1)
+  line=$(printf '%s  %s did not finish: %s' "$when" "$what" "${SAID:-no reason given}")
+  [ -n "$ro" ] && line="$line
+  games card mount options: $ro"
+  if [ -n "$CARD_WRITE_REASON" ]; then
+    as_root mkdir -p "$VARLIB" 2>/dev/null && printf '%s\n' "$line" | as_root tee -a "$VARLIB/install-problem.txt" >/dev/null 2>&1 && { printf '%s' "$VARLIB/install-problem.txt"; return 0; }
+  fi
+  for place in "$CARD/install-problem.txt" "$ARK_HOME/rk3326-studio-install-problem.txt"; do
+    { printf '%s\n' "$line"; } >> "$place" 2>/dev/null && { printf '%s' "$place"; return 0; }
+  done
+  return 1
+}
+
+# When the card takes writes again, a note kept on the Linux side is copied to the card, then removed from there.
+note_copy_to_card() {
+  local src="$VARLIB/install-problem.txt"
+  [ -f "$src" ] || return 0
+  as_root cat "$src" 2>/dev/null >> "$CARD/install-problem.txt" 2>/dev/null && as_root rm -f -- "$src" 2>/dev/null
+  return 0
+}
+
+# Plain words for the screen: what the card said, in one sentence, and what to do.
+card_reason() {
+  case "$CARD_WRITE_REASON" in
+    "") printf '%s' "" ;;
+    "the card is read-only") printf '%s' "The games card is read-only right now. Turn the handheld off, put the card in your computer and use Check card in RK3326 Studio." ;;
+    *) printf 'The card: %s.' "$CARD_WRITE_REASON" ;;
+  esac
+}
 
 # Runs a command as root on the handheld. Tests run in the fake root, which needs no sudo.
 as_root() {
@@ -384,11 +420,15 @@ card_write_check() {
 
 # The part that failed in the last install (the first one), and the sentence that says so.
 INSTALL_PART=""
-note_part() { [ -n "$INSTALL_PART" ] || INSTALL_PART="$1"; }
+note_part() { [ -n "$INSTALL_PART" ] || INSTALL_PART="$1"; SAID="${SAID:+$SAID; }The $1 could not be written."; }
 install_failure_text() {
-  local why=""
-  if ! card_write_check; then why=" The card: $CARD_WRITE_REASON."; fi
-  printf 'The install did not finish: the %s could not be written.%s Open RK3326 Studio again from the Tools menu to finish it.' "${INSTALL_PART:-start-up parts}" "$why"
+  local why ro
+  card_write_check
+  ro=$(awk -v m="$ROMS_ROOT" '$2 == m { print $4 }' "$FS/proc/mounts" 2>/dev/null | head -n 1)
+  case ",$ro," in *,ro,*) CARD_WRITE_REASON="the card is read-only" ;; esac
+  why=$(card_reason)
+  note_failure install >/dev/null
+  printf 'The install did not finish. The %s could not be written. %s Open RK3326 Studio again from the Tools menu to finish it.' "${INSTALL_PART:-start-up parts}" "$why"
 }
 
 # Writes one journal line before the change it describes. Fields are tab separated.
@@ -491,7 +531,7 @@ RK3326_STUDIO_SETTINGS
 install_payloads() {
   local failed=0
   INSTALL_PART=""
-  mkdir -p "$CARD" "$STATE" || { note_part "card folder"; write_status false; return 1; }
+  mkdir -p "$CARD" "$STATE" || { note_part "card"; write_status false; return 1; }
   [ -f "$SETTINGS" ] || { default_settings > "$SETTINGS.tmp" && mv -f "$SETTINGS.tmp" "$SETTINGS"; }
   put_file "$PAYLOAD_BOOT" "$BOOT_BIN" 755 yes || { failed=1; note_part "start-up script"; }
   put_file "$(unit_before)" "$UNIT_DIR/rk3326-studio-before.service" 644 yes || { failed=1; note_part "first start-up service"; }
@@ -638,10 +678,12 @@ You can change it later in the desktop app." "Do it for me" "Let me decide")
 
 screen_update() {
   ui_yesno "A newer RK3326 Studio is on the card ($APP_VERSION). Update the start-up parts now?" no || return 0
+  SAID=""
   if install_payloads; then
     ui_msg "Updated. The new version takes effect at the next start."
   else
-    ui_msg "The update did not finish. Try again from the menu."
+    note_failure update >/dev/null
+    ui_msg "The update did not finish. $(card_reason) Try again from the menu."
   fi
   return 0
 }
@@ -669,6 +711,7 @@ first_run() {
   ui_msg "RK3326 Studio adds settings that apply at every start: start-up volume, background pictures, and recording of games that drop back to the menu. It also adds one entry to the Tools menu. Nothing changes until you say yes."
   # The question's default is No: nothing is installed unless the person chooses Yes.
   if ui_yesno "Install RK3326 Studio now?" no; then
+    SAID=""
     if install_all; then
       ui_msg "Installed. Your settings take effect at the next start. Settings are changed in the desktop app."
     else
@@ -742,6 +785,7 @@ Reason: $CARD_WRITE_REASON.
 Take the card to your computer and open RK3326 Studio."
     return 1
   fi
+  note_copy_to_card
   # The question comes first: until it is answered, nothing on the card is changed.
   if ! read_help_answer; then
     if ! ask_help_level; then

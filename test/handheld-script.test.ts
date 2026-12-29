@@ -601,6 +601,22 @@ d('start-up helper scripts', () => {
     expect(exists('usr/local/bin/rk3326-studio-boot')).toBe(true)
   })
 
+  it('a first run that cannot write the card says why on screen, and keeps a note that survives a power-off', async () => {
+    expect(await installHelper(drive(), 'technical')).toEqual({ status: 'done' })
+    // The handheld switched the games card to read-only after an error; the state folder cannot be made.
+    writeFileSync(join(fs, 'roms', 'rk3326-studio', 'state'), 'not a folder')
+    mkdirSync(join(fs, 'proc'), { recursive: true })
+    writeFileSync(join(fs, 'proc', 'mounts'), '/dev/mmcblk0p3 /roms exfat ro,noatime,uid=1002 0 0\n')
+    const r = runApp(['ok', 'yes'])
+    expect(r.status).toBe(0)
+    expect(r.log).toContain('The install did not finish.')
+    expect(r.log).toContain('The games card is read-only right now.')
+    const note = readFileSync(join(fs, 'var', 'lib', 'rk3326-studio', 'install-problem.txt'), 'utf8')
+    expect(note).toContain('install did not finish: The card could not be written.')
+    expect(note).toContain('games card mount options: ro,noatime,uid=1002')
+    expect(exists('usr/local/bin/rk3326-studio-boot')).toBe(false)
+  })
+
   it('first run with no is left alone: nothing is installed', async () => {
     // The desktop app puts the one entry in the Tools menu first; the handheld then runs it.
     expect(await installHelper(drive(), 'technical')).toEqual({ status: 'done' })
@@ -1350,7 +1366,7 @@ d('theme in the start-up script', () => {
       // The start-up script's place is taken by a folder: it cannot be replaced, so the first part fails.
       mkdirSync(join(fs, 'usr', 'local', 'bin', 'rk3326-studio-boot'), { recursive: true })
       const r = runApp(['ok', 'yes', 'ok'])
-      expect(r.log).toContain('the start-up script could not be written')
+      expect(r.log).toContain('The start-up script could not be written.')
       expect(read('roms/rk3326-studio/helper.json')).toContain('"installed": false')
       expect(read('roms/rk3326-studio/helper.json')).not.toContain('"installed": true')
     })
