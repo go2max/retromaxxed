@@ -156,7 +156,7 @@ describe('CHD writer and reader (made-up discs)', () => {
     const bin = await writeBin('one.bin', Array.from({ length: 40 }, (_, i) => mode1Sector(i, true)))
     const plan = planDisc([track(1, 'MODE1_RAW', 0, 0, 40)])
     const { reader } = await roundTrip('one', [bin], plan)
-    expect(reader.info.tracks).toEqual([{ number: 1, type: 'MODE1_RAW', frames: 40, pregap: 0, pgType: 'MODE1' }])
+    expect(reader.info.tracks).toEqual([{ number: 1, type: 'MODE1_RAW', frames: 40, pregap: 0, pad: 0, pgType: 'MODE1' }])
     expect(reader.info.logicalBytes).toBe(40 * FRAME_BYTES)
     await reader.close()
   })
@@ -171,7 +171,7 @@ describe('CHD writer and reader (made-up discs)', () => {
       track(2, 'AUDIO', 0, 30, 32, { filePregap: 10 })
     ])
     const { reader } = await roundTrip('mix', [bin], plan)
-    expect(reader.info.tracks[1]).toEqual({ number: 2, type: 'AUDIO', frames: 32, pregap: 10, pgType: 'VAUDIO' })
+    expect(reader.info.tracks[1]).toEqual({ number: 2, type: 'AUDIO', frames: 32, pregap: 10, pad: 0, pgType: 'VAUDIO' })
     await reader.close()
   })
 

@@ -4,6 +4,7 @@ import { join, posix } from 'node:path'
 import { crc32 } from 'node:zlib'
 import { allConsoles, type ConsoleInfo } from './consoles'
 import { parseCue, planCue, type CueSheet } from './cd-cue'
+import { parseGdi, planGdi, type GdiSheet } from './gdi'
 import { assessImage, readCue, readImage } from './ps1-disc'
 import {
   ChdError,
@@ -38,6 +39,8 @@ const PVD_SECTOR = 16
 const SYNC = [0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00]
 const ISO_MAGIC = [0x01, 0x43, 0x44, 0x30, 0x30, 0x31] // \x01 "CD001"
 const MTIME_TOLERANCE_MS = 2000
+/** The start of a Dreamcast boot area, as its user data begins. */
+const DREAMCAST_HEADER = 'SEGA SEGAKATANA '
 
 export interface ShrinkDisc {
   /** The disc's own file name on the card: the .cue, or the raw image. */
@@ -58,12 +61,16 @@ export interface ShrinkDisc {
   /** About how big the .chd will be. Null when the disc is refused. */
   estimateBytes: number | null
   sheet: CueSheet | null
+  /** How the disc is read: from a .cue sheet, a raw image with no sheet, or a Dreamcast .gdi sheet. */
+  kind: 'cue' | 'raw' | 'gdi'
+  /** The parsed .gdi sheet, for a Dreamcast disc. Null otherwise. */
+  gdi: GdiSheet | null
   plan: DiscPlan | null
   ok: boolean
   reason: string
   /** Plain sentences that are not reasons to refuse. */
   notes: string[]
-  /** The .cue text the disc was read from, or "" for a raw image. */
+  /** The sheet text the disc was read from (the .cue or the .gdi), or "" for a raw image. */
   sheetText?: string
 }
 
@@ -148,33 +155,47 @@ export async function scanShrink(drive: Drive): Promise<ShrinkScan> {
 
     for (const set of sets) {
       // Discs that are already .chd files are the result of an earlier shrink, so they are not offered again.
-      // Dreamcast .gdi sets are not converted (the GD-ROM layout is not written here), and say so.
-      if (set.discs.some((d) => d.toLowerCase().endsWith('.gdi'))) {
-        notes.push(`${set.title}: Dreamcast .gdi discs are not converted yet. Not offered.`)
-        continue
-      }
-      if (set.discs.some((d) => !d.toLowerCase().endsWith('.cue'))) continue
+      // A set is all .cue sheets or all .gdi sheets; a mix is not offered.
+      const gdiSet = set.discs.length > 0 && set.discs.every((d) => d.toLowerCase().endsWith('.gdi'))
+      if (!gdiSet && set.discs.some((d) => !d.toLowerCase().endsWith('.cue'))) continue
       if (set.state === 'check') {
         notes.push(`${set.title}: check these discs by hand. Not offered.`)
         continue
       }
       const discs: ShrinkDisc[] = []
-      for (const name of set.discs) discs.push(await prepareCue(root, folderName, set.dir, name, measured < MEASURED_GAMES))
+      for (const name of set.discs) {
+        discs.push(
+          gdiSet
+            ? await prepareGdi(root, folderName, set.dir, name, measured < MEASURED_GAMES)
+            : await prepareCue(root, folderName, set.dir, name, measured < MEASURED_GAMES)
+        )
+      }
       measured++
       games.push(makeGame('set', set.title, info, folderName, discs, set, gamelist))
     }
 
     const cues = files.filter((f) => f.ext === '.cue' && !inSet.has(f.key))
+    const sheets = files.filter((f) => f.ext === '.gdi' && !inSet.has(f.key))
     const referenced = new Set<string>()
     for (const cue of cues) {
       const text = await readSmall(cue.abs, CUE_MAX_BYTES)
       const parsed = text === null ? null : parseCue(text)
       if (parsed?.ok) for (const f of parsed.sheet.files) referenced.add(posix.join(cue.dir, f.name).toLowerCase())
     }
+    for (const sheet of sheets) {
+      const text = await readSmall(sheet.abs, CUE_MAX_BYTES)
+      const parsed = text === null ? null : parseGdi(text)
+      if (parsed?.ok) for (const t of parsed.sheet.tracks) referenced.add(posix.join(sheet.dir, t.name).toLowerCase())
+    }
     for (const cue of cues) {
       const disc = await prepareCue(root, folderName, cue.dir, cue.name, measured < MEASURED_GAMES)
       measured++
       games.push(makeGame('single', titleOf(cue.name), info, folderName, [disc], null, gamelist))
+    }
+    for (const sheet of sheets) {
+      const disc = await prepareGdi(root, folderName, sheet.dir, sheet.name, measured < MEASURED_GAMES)
+      measured++
+      games.push(makeGame('single', titleOf(sheet.name), info, folderName, [disc], null, gamelist))
     }
     for (const file of files) {
       if (!['.bin', '.img', '.iso'].includes(file.ext) || !info.extensions.includes(file.ext)) continue
@@ -271,7 +292,7 @@ async function prepareCue(root: string, folderName: string, dir: string, name: s
 /** A raw single image with no .cue: one track, MODE1 or MODE2 by its sector's mode byte. */
 async function prepareRaw(root: string, folderName: string, file: FileRec, head: Buffer, measure = true): Promise<ShrinkDisc> {
   const rel = cardPath(folderName, file.dir, file.name)
-  const disc = blankDisc(file.name, rel, `${titleOf(file.name)}.chd`)
+  const disc = { ...blankDisc(file.name, rel, `${titleOf(file.name)}.chd`), kind: 'raw' as const }
   const sync = SYNC.every((b, i) => head[i] === b)
   const mode = head[15]
   const type = sync && mode === 1 ? 'MODE1/2352' : sync && mode === 2 ? 'MODE2/2352' : null
@@ -281,6 +302,28 @@ async function prepareRaw(root: string, folderName: string, file: FileRec, head:
   const sheet = parseCue(`FILE "${file.name}" BINARY\r\n  TRACK 01 ${type}\r\n    INDEX 01 00:00:00\r\n`)
   if (!sheet.ok) return refuse(disc, 'This file could not be read as a single track. Not converted.')
   return planAndMeasure(root, { ...disc, sheet: sheet.sheet, sheetText: '' }, [rel], [st], [], measure)
+}
+
+/** A Dreamcast disc named by a .gdi sheet: reads the sheet, checks every track file it names, and plans the disc. */
+async function prepareGdi(root: string, folderName: string, dir: string, name: string, measure = true): Promise<ShrinkDisc> {
+  const rel = cardPath(folderName, dir, name)
+  const disc = { ...blankDisc(name, rel), kind: 'gdi' as const }
+  const text = await readSmall(join(root, ...rel.split('/')), CUE_MAX_BYTES)
+  if (text === null) return refuse(disc, "The .gdi sheet couldn't be read, or it is too big. Not converted.")
+  const parsed = parseGdi(text)
+  if (!parsed.ok) return refuse(disc, `${parsed.reason} Not converted.`)
+  const files: string[] = []
+  const stats: Stats[] = []
+  for (const t of parsed.sheet.tracks) {
+    const fileRel = cardPath(folderName, dir, t.name)
+    const st = await lstat(join(root, ...fileRel.split('/'))).catch(() => null)
+    if (!st || !st.isFile()) return refuse(disc, `${t.name} is missing. Not converted.`)
+    files.push(fileRel)
+    stats.push(st)
+  }
+  const sheetStat = await lstat(join(root, ...rel.split('/'))).catch(() => null)
+  if (!sheetStat || !sheetStat.isFile()) return refuse(disc, "The .gdi sheet couldn't be read. Not converted.")
+  return planAndMeasure(root, { ...disc, gdi: parsed.sheet, sheetText: text }, files, stats, [{ rel, stat: sheetStat }], measure)
 }
 
 function blankDisc(name: string, rel: string, chdName = `${titleOf(name)}.chd`): ShrinkDisc {
@@ -293,6 +336,8 @@ function blankDisc(name: string, rel: string, chdName = `${titleOf(name)}.chd`):
     bytes: 0,
     estimateBytes: null,
     sheet: null,
+    kind: 'cue',
+    gdi: null,
     plan: null,
     ok: false,
     reason: '',
@@ -316,18 +361,19 @@ async function planAndMeasure(
   extra: { rel: string; stat: Stats }[] = [],
   measure = true
 ): Promise<ShrinkDisc> {
-  const sheet = disc.sheet!
   const guards = [...extra, ...files.map((rel, i) => ({ rel, stat: stats[i]! }))].map((g) => ({
     rel: g.rel,
     size: g.stat.size,
     mtime: g.stat.mtimeMs
   }))
   const withFiles: ShrinkDisc = { ...disc, files, guards, bytes: guards.reduce((n, g) => n + g.size, 0) }
-  const planned = planCue(sheet, stats.map((s) => s.size))
+  const sizes = stats.map((s) => s.size)
+  const gdrom = disc.kind === 'gdi'
+  const planned = gdrom ? planGdi(disc.gdi!, sizes) : planCue(disc.sheet!, sizes)
   if (!planned.ok) return refuse(withFiles, planned.reason)
   let plan: DiscPlan
   try {
-    plan = planDisc(planned.tracks)
+    plan = { ...planDisc(planned.tracks), gdrom }
   } catch (error) {
     return refuse(withFiles, error instanceof Error ? error.message : 'The disc could not be planned. Not converted.')
   }
@@ -336,21 +382,30 @@ async function planAndMeasure(
   if (source === null) return refuse(withFiles, 'A file of this disc could not be opened. Not converted.')
   try {
     const notes: string[] = []
-    // The disc check (ps1-disc.ts): a PSP game or a cut-off disc is refused and named; the rest are notes.
+    // The first track's start is read from the card once: a Dreamcast disc has its header there, a PS1 disc its own.
     const head = await readHead(join(root, ...files[0]!.split('/')), stats[0]!.size)
-    let finding
-    try {
-      finding = assessImage(readImage((offset, length) => head.subarray(offset, offset + length), stats[0]!.size), readCue(sheetText(disc)).problems)
-    } catch {
-      finding = { verdict: 'cannot-tell' as const, reasons: ["The disc's header couldn't be read, so it was not checked."] }
+    if (gdrom) {
+      // A Dreamcast disc starts with its boot header in the user data of sector 0 (byte 16 of a raw sector).
+      const header = Buffer.from(DREAMCAST_HEADER)
+      if (head.length < 16 + header.length || !head.subarray(16, 16 + header.length).equals(header)) {
+        return refuse({ ...withFiles, plan }, `${disc.name} doesn't start with the Dreamcast header, so it isn't read as a Dreamcast disc. Not converted.`)
+      }
+    } else {
+      // The disc check (ps1-disc.ts): a PSP game or a cut-off disc is refused and named; the rest are notes.
+      let finding
+      try {
+        finding = assessImage(readImage((offset, length) => head.subarray(offset, offset + length), stats[0]!.size), readCue(sheetText(disc)).problems)
+      } catch {
+        finding = { verdict: 'cannot-tell' as const, reasons: ["The disc's header couldn't be read, so it was not checked."] }
+      }
+      if (finding.psp) return refuse({ ...withFiles, plan }, `${disc.name} is a PSP game. It belongs in the psp folder, not here. Not converted.`)
+      if (finding.cutOff) return refuse({ ...withFiles, plan }, `${disc.name} is cut off: the file is shorter than its disc says. Not converted.`)
+      if (finding.verdict === 'likely-menu' || finding.verdict === 'wont-start') notes.push(`Most likely this disc won't start here: ${finding.reasons.join(' ')}`)
+      else if (finding.verdict === 'cannot-tell') notes.push(finding.reasons.join(' ') || "The disc's start couldn't be checked.")
+      const iso = await isoCheck(source.read, plan)
+      if (iso.problem) return refuse({ ...withFiles, plan }, iso.problem)
+      if (iso.note) notes.push(iso.note)
     }
-    if (finding.psp) return refuse({ ...withFiles, plan }, `${disc.name} is a PSP game. It belongs in the psp folder, not here. Not converted.`)
-    if (finding.cutOff) return refuse({ ...withFiles, plan }, `${disc.name} is cut off: the file is shorter than its disc says. Not converted.`)
-    if (finding.verdict === 'likely-menu' || finding.verdict === 'wont-start') notes.push(`Most likely this disc won't start here: ${finding.reasons.join(' ')}`)
-    else if (finding.verdict === 'cannot-tell') notes.push(finding.reasons.join(' ') || "The disc's start couldn't be checked.")
-    const iso = await isoCheck(source.read, plan)
-    if (iso.problem) return refuse({ ...withFiles, plan }, iso.problem)
-    if (iso.note) notes.push(iso.note)
     // The sample is measured for the first games only (MEASURED_GAMES), so a long list stays quick.
     if (!measure) return { ...withFiles, plan, ok: true, reason: '', estimateBytes: null, notes }
     const est = await estimateChd(plan, source.read)
