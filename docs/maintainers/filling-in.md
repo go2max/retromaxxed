@@ -21,6 +21,7 @@ The app asks, once, how much it should do by itself: **Do it for me** or **Let m
 | `useHelpLevel()` | `src/renderer/src/help-level/useHelpLevel.ts` | Reads the answer (`loaded`, `level`, `null` = not answered), changes it (`choose`), shows a failed save (`problem`). Every screen using it updates at once. |
 | `<FilledIn label value reason onChange>` | `src/renderer/src/help-level/FilledIn.tsx` | A filled-in field: value, reason in one line, and a **Change** button that opens a normal text field with the same value. It calls `onChange` only when the person types. |
 | `<MoreChoices title>` | `src/renderer/src/help-level/MoreChoices.tsx` | Technical choices under a plain title. Folded in "Do it for me", open in "Let me decide". Uses the native disclosure element. |
+| `decideSystemFill(input)` | `src/core/system-fill.ts` | Step 2 (which system): fills in the one confirmed, tested system for a known board, and clears a filled-in choice when the card's board changes. Never replaces a choice the person made. The main process passes in `autoFill` (from the answer); this file never reads the answer. |
 
 ## The gate (main process)
 
@@ -62,7 +63,7 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `handheld/SpeedPresets.tsx` | handheld | 1 checkbox | 44 | Typed by the person | Nothing is filled in yet |
 | `move/StepHandheld.tsx` | move | 1 text | 89 | Typed by the person | Nothing is filled in yet |
 | `move/StepStartGames.tsx` | move | 1 checkbox | 74 | Typed by the person | Nothing is filled in yet |
-| `move/StepSystem.tsx` | move | 1 text, 1 checkbox | 219, 273 | Typed by the person | Nothing is filled in yet |
+| `move/StepSystem.tsx` | move | 1 text, 1 checkbox | 219, 273 | Typed by the person. The system choice (step 2, buttons, no typed field): the card's board, in "Do it for me" only, when exactly one confirmed, tested system lists it | Asked when the board is unknown, when two systems or only untested ones list it, and in "Let me decide" |
 | `move/StepWrite.tsx` | move | 3 checkbox, 2 text | 204, 218, 290, 294, 299 | Typed by the person | Nothing is filled in yet |
 | `my-cards/MyCards.tsx` | my-cards | 1 search, 1 text | 238, 416 | Typed by the person | Nothing is filled in yet |
 | `tools/index.tsx` | tools | 1 text | 120 | Typed by the person | Nothing is filled in yet |
@@ -99,8 +100,17 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `tools/collections/tool.tsx` | tools | 1 text, 2 radio, 1 select, 1 search | 255, 272, 275, 283, 299 | Typed by the person | Nothing is filled in yet |
 | `tools/patches/tool.tsx` | tools | 2 text | 158, 227 | Typed by the person | Nothing is filled in yet |
 
+## Step 2: the system (first fill-in)
+
+- **From:** the card's board (`oldCard.board`, read from the card's active device-tree file). Only for an ArkOS card that isn't the practice card: the practice card never has a board, so it always asks.
+- **When:** "Do it for me", the board is known, and exactly one maintained system lists that board as confirmed and tested. Otherwise nothing is filled in and the list is shown as it is today.
+- **Shown:** "Chosen for you from this card", with "From this card: its board is …" and the system's own one-line reason. The other systems are under "Other systems" (folded).
+- **Changed:** when the card's board changes, the filled-in choice is cleared. A choice the person made is never cleared or replaced by the app.
+- **Where it's decided:** `move:fill-system` in `src/main/move.ts`. The window sends only the card's id.
+
 ## If this breaks, look at
 
 - A card opens with no answer: `installHelpGate` in `src/main/index.ts`, and the list in `OPEN_BEFORE_ANSWER`.
 - The question shows again after answering: `help-level.json` in the app's data folder, and `readHelpLevelFile`.
+- Step 2 fills in a system the card doesn't suit: `decideSystemFill` in `src/core/system-fill.ts`, then the `move:fill-system` handler.
 - Polling opens a card on its own before the answer: `src/renderer/src/App.tsx`, the `answered` check in the poll.

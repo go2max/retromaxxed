@@ -82,6 +82,8 @@ export const move = {
   pause: () => window.studio.move.pause(),
   systems: (id: string) => window.studio.move.systems(id) as Promise<{ board: string | null; systems: SystemOption[] } | null>,
   chooseSystem: (id: string, systemId: string) => window.studio.move.chooseSystem(id, systemId) as Promise<MoveView | null>,
+  /** "Do it for me" only: the app fills in the system when it can tell. The main process decides; the window sends the id only. */
+  fillSystem: (id: string) => window.studio.move.fillSystem(id) as Promise<MoveView | null>,
   openLink: (systemId: string, which: 'releases' | 'guide') => window.studio.move.openLink(systemId, which),
   openRufus: () => window.studio.move.openRufus(),
   pickImage: (id: string) => window.studio.move.pickImage(id) as Promise<ImageResult>,

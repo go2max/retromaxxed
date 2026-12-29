@@ -1,0 +1,48 @@
+/**
+ * When the app may fill in step 2 (which system) for the person. Electron-free, so the tests can load it.
+ *
+ * Rules (docs/maintainers/filling-in.md):
+ * - Only in "Do it for me". In "Let me decide" nothing is filled in, and the list is shown as today.
+ * - Only when the card's board is known AND exactly one maintained system lists that board, confirmed, with a tested
+ *   status. Anything else (no board, two systems, untested only) is a question, never a guess.
+ * - Only into an empty choice. A choice the person made (or one the app made from another board) is never replaced.
+ * - A filled-in choice is cleared when the card's board changes, so it can't follow a different card.
+ */
+import type { SystemSuggestion } from './systems'
+
+export interface SystemFillInput {
+  /** True only in "Do it for me". The main process reads the answer and passes this in; core never reads it. */
+  autoFill: boolean
+  /** The board the old card's files give now, or null when they don't give one. */
+  board: string | null
+  /** The chosen system now, or null. */
+  systemId: string | null
+  /** The board the chosen system was filled in from, or null when the person (or nothing) chose it. */
+  filledFrom: string | null
+  suggestions: SystemSuggestion[]
+}
+
+export type SystemFillDecision = {
+  /** True when a filled-in choice no longer fits this card and must be removed. */
+  clear: boolean
+  /** The system to fill in, or null when nothing is to be filled in. */
+  fill: { systemId: string; board: string } | null
+}
+
+export function decideSystemFill(input: SystemFillInput): SystemFillDecision {
+  const board = input.board === null || input.board.trim() === '' ? null : input.board.trim()
+  // A filled-in choice from another board (or from no board) goes. A choice the person made is never touched.
+  const clear = input.filledFrom !== null && input.filledFrom !== board
+  // Once cleared, the choice is empty: the same call may fill in this card's system.
+  const systemId = clear ? null : input.systemId
+  // Still filled in for this board, or chosen by the person: keep it.
+  if (systemId !== null) return { clear, fill: null }
+
+  if (!input.autoFill || board === null) return { clear, fill: null }
+
+  const confirmed = input.suggestions.filter((s) => s.confirmed)
+  if (confirmed.length !== 1) return { clear, fill: null }
+  const only = confirmed[0]!
+  if (!only.boards.some((b) => b.status === 'tested')) return { clear, fill: null }
+  return { clear, fill: { systemId: only.system.id, board } }
+}

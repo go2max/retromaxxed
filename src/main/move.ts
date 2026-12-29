@@ -27,6 +27,8 @@ import { checkThisComputer, lookPower, lookUsedGames } from './computer-check'
 import { findBootPartition, scanBoot, scanCard } from '../core/scan'
 import { identifyChip } from '../core/identify'
 import { suggestSystems, SYSTEMS } from '../core/systems'
+import { decideSystemFill } from '../core/system-fill'
+import { currentHelpLevel } from './help-level'
 import { applyModel, describeDifferences, listModels, pickModel, planModel, type ModelOutcome } from '../core/models'
 import { makeDtb, SAMPLE_PANEL_INIT } from '../core/sample'
 import type { FlashOutcome, FlashProgress, ImageCheck, PartitionInImage, SystemInfo } from '../core/move-types'
@@ -745,6 +747,40 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
           forgetNewCard(s)
         }
         s.systemId = systemId
+      }),
+      practice
+    )
+  })
+
+  // Fills in step 2 when the app can tell which system suits this card (Do it for me only). The window sends only the
+  // card id: the board, the choice and the answer are all read here, so a wrong value from the window can't reach the state.
+  ipcMain.handle('move:fill-system', async (_e, driveId: unknown): Promise<MoveView | null> => {
+    const practice = isPractice(driveId)
+    const state = await loadState(practice)
+    if (!state) return viewFor(state, practice)
+    const board = state.oldCard.board
+    const decision = decideSystemFill({
+      autoFill: currentHelpLevel() === 'auto',
+      board,
+      systemId: state.systemId,
+      filledFrom: state.systemFrom ?? null,
+      suggestions: suggestSystems(state.oldCard.report, board)
+    })
+    if (!decision.clear && !decision.fill) return viewFor(state, practice)
+    return viewFor(
+      await updateState(practice, (s) => {
+        if (decision.clear) {
+          // As for a new choice: an image, its practice run and a new card belong to one system.
+          s.systemId = null
+          s.systemFrom = null
+          s.image = null
+          s.practiceOk = null
+          forgetNewCard(s)
+        }
+        if (decision.fill) {
+          s.systemId = decision.fill.systemId
+          s.systemFrom = decision.fill.board
+        }
       }),
       practice
     )

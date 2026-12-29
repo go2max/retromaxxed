@@ -76,6 +76,7 @@ const moveApi = {
   pause: (): Promise<boolean> => ipcRenderer.invoke('move:job-pause'),
   systems: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:systems', driveId),
   chooseSystem: (driveId: string, systemId: string): Promise<MoveView | null> => ipcRenderer.invoke('move:choose-system', driveId, systemId),
+  fillSystem: (driveId: string): Promise<MoveView | null> => ipcRenderer.invoke('move:fill-system', driveId),
   openLink: (systemId: string, which: 'releases' | 'guide'): Promise<boolean> => ipcRenderer.invoke('move:open-link', systemId, which),
   openRufus: (): Promise<void> => ipcRenderer.invoke('move:open-rufus'),
   pickImage: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:pick-image', driveId),
