@@ -83,7 +83,7 @@ describe('finding the console folders', () => {
   it('uses the one folder inside (a card root with roms inside)', async () => {
     const r = await findSourceRoot(`${base}/src`)
     expect(r.refusal).toBeNull()
-    expect(r.root).toBe(`${base}/src/roms`)
+    expect(r.root).toBe(join(base, 'src', 'roms'))
   })
 
   it('refuses when two folders inside each hold consoles', async () => {
