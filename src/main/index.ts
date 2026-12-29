@@ -68,6 +68,7 @@ import { runSelfCheckIfRequested } from './self-check'
 import { onAppQuit, registerUpdateHandlers, startUpdateChecks } from './app-update'
 import { applySettingsPlace, registerSettingsPlaceHandlers } from './settings-place'
 import { isFlashRunning } from '../core/flash'
+import { appBusy, claimApp, releaseApp } from './app-busy'
 import { moveReading } from './move'
 import { handheldChecking } from './handheld'
 import { cancelAllTools, toolsRunning } from './tools'
@@ -127,10 +128,9 @@ let sampleFolder: string | null = null
 /** The sample card lives only in memory. Its backups go to a temporary folder that is removed on quit. */
 let sampleDrive: Drive | null = null
 let sampleBackupFolder: string | null = null
-/** One flag for backup, apply and undo: only one of them may move or copy files at a time. */
-let busy = false
+/** One whole-app claim for backup, apply and undo: only one of them may move or copy files at a time (see app-busy.ts). */
 // The computer's own card checks (diskutil, chkdsk) run only when no other job uses the card.
-setSystemCheckAllowed(() => !busy)
+setSystemCheckAllowed(() => !appBusy())
 /** The newest preview only. An apply runs only this plan, for the same card, and then it is dropped. */
 let storedPlan: { driveId: string; plan: ChangePlan } | null = null
 /** The newest artwork report per card. Gameplay pictures are looked up here, never taken from the window. */
@@ -379,12 +379,11 @@ function vaultFor(drive: Drive): string | null {
 
 registerBackupPlace({
   claim: () => {
-    if (busy) return false
-    busy = true
+    if (!claimApp()) return false
     return true
   },
   release: () => {
-    busy = false
+    releaseApp()
   }
 })
 
@@ -420,14 +419,14 @@ installHelpGate()
 
 // The window can only ask for these things. It never sends a file path, so it can't point us at a computer's own files.
 // Background jobs wait while the person's own work holds the computer.
-setUserBusy(() => busy || toolsRunning() || isFlashRunning() || handheldChecking())
+setUserBusy(() => appBusy() || toolsRunning() || isFlashRunning() || handheldChecking())
 
 registerTools({
   findDrive,
   vaultFor,
-  claimBusy: () => (busy ? false : (busy = true)),
+  claimBusy: () => claimApp(),
   releaseBusy: () => {
-    busy = false
+    releaseApp()
   }
 })
 
@@ -519,7 +518,7 @@ const cleanChoicePath = (): string => join(app.getPath('userData'), 'card-cleanu
 
 /** True when a job, plan, check or flash is running, so the card must not be changed now. */
 function cleanupBlocked(): boolean {
-  return busy || toolsRunning() || isFlashRunning() || handheldChecking()
+  return appBusy() || toolsRunning() || isFlashRunning() || handheldChecking()
 }
 
 /** Clears the leftovers from one card and writes one ledger line with the count. Caller holds the busy flag. */
@@ -584,13 +583,13 @@ ipcMain.handle('cards:cleanup-look', async (_event, id: unknown): Promise<{ foun
   return outcome?.status === 'done' ? { found: outcome.found } : null
 })
 
-/** Clears the leftovers now (asked for by the person). Takes the busy flag for the short clean only. */
+/** Clears the leftovers now (asked for by the person). Takes the whole-app claim for the short clean only. */
 ipcMain.handle('cards:cleanup-now', async (_event, id: unknown): Promise<{ status: string; removed: number }> => {
   if (id === 'sample') return { status: 'skipped', removed: 0 }
   if (cleanupBlocked()) return { status: 'busy', removed: 0 }
-  if (await writeBlocked(id)) return { status: 'card-file-list', removed: 0 }
-  busy = true
+  if (!claimApp()) return { status: 'busy', removed: 0 }
   try {
+    if (await writeBlocked(id)) return { status: 'card-file-list', removed: 0 }
     const drive = await findDrive(id)
     if (!drive) return { status: 'failed', removed: 0 }
     const outcome = await clearLeftovers(drive)
@@ -598,14 +597,13 @@ ipcMain.handle('cards:cleanup-now', async (_event, id: unknown): Promise<{ statu
   } catch {
     return { status: 'failed', removed: 0 }
   } finally {
-    busy = false
+    releaseApp()
   }
 })
 
 ipcMain.handle('cards:eject', async (_event, id: unknown): Promise<EjectOutcome> => {
-  if (busy) return { status: 'busy' }
   if (id === 'sample') return { status: 'done' }
-  busy = true
+  if (!claimApp()) return { status: 'busy' }
   try {
     const drive = await findDrive(id)
     if (!drive) return { status: 'failed' }
@@ -628,7 +626,7 @@ ipcMain.handle('cards:eject', async (_event, id: unknown): Promise<EjectOutcome>
   } catch {
     return { status: 'failed' }
   } finally {
-    busy = false
+    releaseApp()
   }
 })
 
@@ -769,8 +767,7 @@ ipcMain.handle('backup:checks', async (_event, id: unknown): Promise<BackupCheck
 })
 
 ipcMain.handle('backup:create', async (event, id: unknown): Promise<BackupOutcome | null> => {
-  if (busy) return { status: 'failed', reason: 'other' }
-  busy = true
+  if (!claimApp()) return { status: 'failed', reason: 'other' }
   const progress = progressSender(event.sender)
   try {
     const drive = await findDrive(id)
@@ -784,7 +781,7 @@ ipcMain.handle('backup:create', async (event, id: unknown): Promise<BackupOutcom
     return { status: 'failed', reason: 'other' }
   } finally {
     progress.flush()
-    busy = false
+    releaseApp()
   }
 })
 
@@ -817,13 +814,11 @@ ipcMain.handle('changes:plan', async (_event, id: unknown, gameIds: unknown): Pr
 
 ipcMain.handle('changes:apply', async (event, id: unknown, planId: unknown): Promise<ApplyOutcome | null> => {
   if (typeof planId !== 'string') throw new Error('Invalid plan')
-  if (busy) return { status: 'failed', reason: 'other' }
-  if (await writeBlocked(id)) return { status: 'failed', reason: 'card-file-list' }
-  // Claim the flag before the first await, so no backup or second apply can start in between.
-  busy = true
+  if (!claimApp()) return { status: 'failed', reason: 'other' }
   const progress = progressSender(event.sender, 'changes:progress')
   let touched: string | null = null
   try {
+    if (await writeBlocked(id)) return { status: 'failed', reason: 'card-file-list' }
     const drive = await findDrive(id)
     if (!drive) return null
     touched = drive.id
@@ -838,7 +833,7 @@ ipcMain.handle('changes:apply', async (event, id: unknown, planId: unknown): Pro
     progress.flush()
     // A change moves files, so the report and the reader for the card are out of date. Pictures are kept.
     if (touched) forgetArt(touched, false)
-    busy = false
+    releaseApp()
   }
 })
 
@@ -884,12 +879,11 @@ ipcMain.handle('changes:freePreview', async (_event, id: unknown, changeId: unkn
 
 ipcMain.handle('changes:free', async (event, id: unknown, changeId: unknown, typed: unknown): Promise<FreeOutcome | null> => {
   if (typeof changeId !== 'string') throw new Error('Invalid change')
-  if (busy) return { status: 'failed', reason: 'other' }
-  if (await writeBlocked(id)) return { status: 'failed', reason: 'card-file-list' }
-  busy = true
+  if (!claimApp()) return { status: 'failed', reason: 'other' }
   const progress = progressSender(event.sender, 'changes:progress')
   let touched: string | null = null
   try {
+    if (await writeBlocked(id)) return { status: 'failed', reason: 'card-file-list' }
     const drive = await findDrive(id)
     if (!drive) return null
     touched = drive.id
@@ -899,13 +893,13 @@ ipcMain.handle('changes:free', async (event, id: unknown, changeId: unknown, typ
   } finally {
     progress.flush()
     if (touched) forgetArt(touched, false)
-    busy = false
+    releaseApp()
   }
 })
 
 // Only reads. Skipped while a change is running, because its record is still "running" on purpose.
 ipcMain.handle('changes:check', async (_event, id: unknown) => {
-  if (busy) return null
+  if (appBusy()) return null
   const drive = await findDrive(id)
   return drive ? checkChanges(drive) : null
 })
@@ -913,12 +907,11 @@ ipcMain.handle('changes:check', async (_event, id: unknown) => {
 // Puts back a whole group. The title is the one History shows; the group id is checked again by undoGroup.
 ipcMain.handle('changes:undoGroup', async (event, id: unknown, groupId: unknown, title: unknown): Promise<UndoOutcome | null> => {
   if (typeof groupId !== 'string' || typeof title !== 'string' || title.length > 300) throw new Error('Invalid group')
-  if (busy) return { status: 'failed', reason: 'other' }
-  if (await writeBlocked(id)) return { status: 'failed', reason: 'card-file-list' }
-  busy = true
+  if (!claimApp()) return { status: 'failed', reason: 'other' }
   const progress = progressSender(event.sender, 'changes:progress')
   let touched: string | null = null
   try {
+    if (await writeBlocked(id)) return { status: 'failed', reason: 'card-file-list' }
     const drive = await findDrive(id)
     if (!drive) return null
     touched = drive.id
@@ -928,18 +921,17 @@ ipcMain.handle('changes:undoGroup', async (event, id: unknown, groupId: unknown,
   } finally {
     progress.flush()
     if (touched) forgetArt(touched, false)
-    busy = false
+    releaseApp()
   }
 })
 
 ipcMain.handle('changes:undo', async (event, id: unknown, changeId: unknown): Promise<UndoOutcome | null> => {
   if (typeof changeId !== 'string') throw new Error('Invalid change')
-  if (busy) return { status: 'failed', reason: 'other' }
-  if (await writeBlocked(id)) return { status: 'failed', reason: 'card-file-list' }
-  busy = true
+  if (!claimApp()) return { status: 'failed', reason: 'other' }
   const progress = progressSender(event.sender, 'changes:progress')
   let touched: string | null = null
   try {
+    if (await writeBlocked(id)) return { status: 'failed', reason: 'card-file-list' }
     const drive = await findDrive(id)
     if (!drive) return null
     touched = drive.id
@@ -950,7 +942,7 @@ ipcMain.handle('changes:undo', async (event, id: unknown, changeId: unknown): Pr
     progress.flush()
     // An undo moves files back, so the report and the reader for the card are out of date. Pictures are kept.
     if (touched) forgetArt(touched, false)
-    busy = false
+    releaseApp()
   }
 })
 
@@ -1178,11 +1170,10 @@ ipcMain.handle('art:picture-preview', async (_event, id: unknown, gameId: unknow
 
 ipcMain.handle('art:picture-apply', async (_event, id: unknown, gameId: unknown, version: unknown, token: unknown): Promise<ArtPictureOutcome> => {
   // Shares the busy flag with apply, undo and backup, and claims it before the first await.
-  if (busy) return { status: 'failed', reason: 'Another change is running on this computer. Nothing was changed. Try again in a moment.' }
-  if (await writeBlocked(id)) return { status: 'failed', reason: BLOCK_SENTENCE }
-  busy = true
+  if (!claimApp()) return { status: 'failed', reason: 'Another change is running on this computer. Nothing was changed. Try again in a moment.' }
   let touched: string | null = null
   try {
+    if (await writeBlocked(id)) return { status: 'failed', reason: BLOCK_SENTENCE }
     const drive = await findDrive(id)
     const pending = typeof token === 'string' ? pendingPictures.get(token) : undefined
     if (!drive || !pending || pending.driveId !== drive.id) return { status: 'failed', reason: 'Choose a picture first.' }
@@ -1199,7 +1190,7 @@ ipcMain.handle('art:picture-apply', async (_event, id: unknown, gameId: unknown,
     return { status: 'failed', reason: 'The change could not be saved. Nothing was written.' }
   } finally {
     if (touched) forgetArt(touched, false)
-    busy = false
+    releaseApp()
   }
 })
 
@@ -1232,10 +1223,9 @@ ipcMain.handle('cheats:folders', (): string[] => allConsoles().map((c) => c.fold
 
 // Saving shares the busy flag with apply, undo and backup, so a cheat file is never written while files are being moved.
 ipcMain.handle('cheats:save', async (_event, id: unknown, gameId: unknown, codes: unknown, version: unknown): Promise<CheatSaveOutcome> => {
-  if (busy) return { status: 'failed', reason: 'other' }
-  if (await writeBlocked(id)) return { status: 'failed', reason: 'card-file-list' }
-  busy = true
+  if (!claimApp()) return { status: 'failed', reason: 'other' }
   try {
+    if (await writeBlocked(id)) return { status: 'failed', reason: 'card-file-list' }
     if (typeof gameId !== 'string' || (version !== null && typeof version !== 'string')) return { status: 'failed', reason: 'invalid' }
     const drive = await findDrive(id)
     if (!drive) return { status: 'failed', reason: 'card-removed' }
@@ -1244,7 +1234,7 @@ ipcMain.handle('cheats:save', async (_event, id: unknown, gameId: unknown, codes
   } catch {
     return { status: 'failed', reason: 'other' }
   } finally {
-    busy = false
+    releaseApp()
   }
 })
 
@@ -1270,12 +1260,11 @@ const moveHost: MoveHost = {
   findBackupDrive: (id) => findDrive(id),
   writeBlocked: cardWriteBlocked,
   claimBusy: () => {
-    if (busy) return false
-    busy = true
+    if (!claimApp()) return false
     return true
   },
   releaseBusy: () => {
-    busy = false
+    releaseApp()
   },
   vaultFor: (drive) => vaultFor(drive)
 }
@@ -1331,14 +1320,13 @@ registerSaveHandlers({
   writeBlocked: cardWriteBlocked,
   vaultFor: (drive) => vaultFor(drive),
   claimBusy: () => {
-    if (busy) return false
-    busy = true
+    if (!claimApp()) return false
     return true
   },
   releaseBusy: () => {
-    busy = false
+    releaseApp()
   },
-  isBusy: () => busy
+  isBusy: () => appBusy()
 })
 
 // Games that won't start, the handheld helper, Last Played, Play and the repair ledger. They share the busy flag above.
@@ -1347,12 +1335,11 @@ registerHandheld({
   writeBlocked: cardWriteBlocked,
   vaultFor: (drive) => vaultFor(drive),
   claimBusy: () => {
-    if (busy) return false
-    busy = true
+    if (!claimApp()) return false
     return true
   },
   releaseBusy: () => {
-    busy = false
+    releaseApp()
   }
 })
 
@@ -1375,7 +1362,7 @@ function createWindow(): void {
   // Closing while files are moving would leave the card half-changed, so the app asks first: keep going, or stop at the
   // end of the file in hand and quit. Files already copied stay on the card.
   window.on('close', (event) => {
-    if (!busy) return
+    if (!appBusy()) return
     event.preventDefault()
     // A system quit does not wait for a person: askToQuitForSystem() stops the work and quits.
     if (systemQuit || stoppingForQuit || askingToQuit) return
@@ -1438,7 +1425,7 @@ function stopAndQuit(): void {
   stoppingForQuit = true
   cancelAllTools()
   const timer = setInterval(() => {
-    if (busy) return
+    if (appBusy()) return
     clearInterval(timer)
     app.quit()
   }, 250)
@@ -1452,7 +1439,7 @@ function stopAndQuit(): void {
 function askToQuitForSystem(): void {
   if (systemQuit) return
   systemQuit = true
-  if (!busy) {
+  if (!appBusy()) {
     app.quit()
     return
   }
@@ -1468,7 +1455,7 @@ process.on('SIGHUP', askToQuitForSystem)
  * apply takes the busy flag, so they cannot change a card on their own.
  */
 function updateIsFree(): boolean {
-  return !busy && storedPlan === null && checkStop === null && compareRun === null && runningArtCheck === null && !toolsRunning() && !handheldChecking() && !moveReading() && !isFlashRunning()
+  return !appBusy() && storedPlan === null && checkStop === null && compareRun === null && runningArtCheck === null && !toolsRunning() && !handheldChecking() && !moveReading() && !isFlashRunning()
 }
 
 // Where settings live is set before the lock (which uses the user data folder) and before any window.
@@ -1503,7 +1490,7 @@ installCrashGuard(cleanupBlocked)
 async function changeSentenceForBanner(): Promise<string> {
   let interrupted = 0
   let checked = 0
-  if (!busy) {
+  if (!appBusy()) {
     for (const drive of await findCards().catch((): Drive[] => [])) {
       const result = await checkChanges(await withGamesPartition(drive)).catch(() => null)
       if (result) {
