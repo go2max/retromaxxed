@@ -30,3 +30,9 @@
 - `apply_emulator_settings` and `handheld_ours` in `handheld/payload/boot.sh`.
 - The `handheld:` lines in `/var/lib/rk3326-studio/changes.tsv` on the handheld. They hold the id, file, key, style and original value.
 - `roms/rk3326-studio/handheld-changes.txt` on the card, which says what was not done and why.
+
+**Desk check.** Decision 002 now matches the code, with a table of affected issues (route and code place for each). New `test/decision-links.test.ts` fails when a `docs/decisions/...` path named in code or docs is missing.
+
+**Done when (desk part).** Decision merged: met on branch. Issues link to it: met in the document, issues not edited. Real-card results and one read/change/restore: not met, need a handheld. What a person must do on a card: install the app, save "Screen effects" or "Save on quit", start the handheld, check the RetroArch line and `handheld-changes.txt`, remove the app, check the original line is back.
+
+**Not tested here:** nothing on a handheld.

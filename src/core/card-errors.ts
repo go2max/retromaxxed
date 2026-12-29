@@ -269,7 +269,7 @@ function cardFilesystem(platform: NodeJS.Platform, name: string | null): CardFil
     if (value === 'fat32') return 'FAT32'
     if (value === 'exfat') return 'exFAT'
   }
-  // diskutil names them "MS-DOS FAT32" and "ExFAT". Not yet confirmed on a Mac: see the work log.
+  // The names drives.ts gives on a Mac (macFormat).
   if (platform === 'darwin') {
     if (value.includes('fat32')) return 'FAT32'
     if (value.includes('exfat')) return 'exFAT'

@@ -52,7 +52,7 @@ describe('kinds and corrections (pure)', () => {
   it('accepts only the four kind words', () => {
     expect(KIND_CHOICES).toEqual(['system-and-games', 'system-only', 'games-only', 'unknown'])
     expect(isKindChoice('games-only')).toBe(true)
-    expect(isKindChoice('../etc/passwd')).toBe(false)
+    expect(isKindChoice('../etc/hosts')).toBe(false)
     expect(isKindChoice(undefined)).toBe(false)
   })
 

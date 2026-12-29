@@ -1,0 +1,255 @@
+/* Advanced Games filters (issue #168). Hairlines, space between blocks, no icons. */
+
+.gf-panel {
+  display: grid;
+  gap: 1.5rem;
+  padding: 1rem 0 1.25rem;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.gf-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.gf-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.gf-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 2rem;
+}
+
+.gf-group-block {
+  display: grid;
+  gap: 1.25rem;
+  align-content: start;
+  min-width: 0;
+}
+
+.gf-group-title {
+  margin: 0 0 0.25rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.gf-group {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.gf-group > legend,
+.gf-radios > legend {
+  padding: 0;
+  margin-bottom: 0.25rem;
+  font-size: 0.875rem;
+}
+
+.gf-field {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.gf-field label,
+.gf-radios label {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.gf-field input,
+.gf-field select,
+.gf-panel input[type='search'] {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.gf-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.gf-radios {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+}
+
+.gf-radios label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--text);
+  font-size: 0.875rem;
+}
+
+.gf-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+  max-height: 16rem;
+  overflow: auto;
+}
+
+.gf-list li {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.gf-list label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.gf-problem {
+  color: var(--red);
+  font-size: 0.8125rem;
+}
+
+.gf-note {
+  margin: 0;
+  display: grid;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.gf-note p {
+  margin: 0;
+}
+
+.gf-chips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.gf-chip {
+  font-size: 0.8125rem;
+  padding: 0.25rem 0.625rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.gf-chip:hover {
+  background: var(--hover);
+}
+
+.gf-saved {
+  display: grid;
+  gap: 0.75rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.gf-saved-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.gf-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem 0.75rem;
+  margin: 0;
+}
+
+.gf-inline .gf-field {
+  flex: 1 1 180px;
+}
+
+.gf-use {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.gf-count {
+  margin: 0;
+}
+
+.gf-empty {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.gf-empty p {
+  margin: 0;
+}
+
+.gf-listing-top {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.gf-listing-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.gf-collection {
+  display: grid;
+  gap: 0.5rem;
+  padding-top: 0.5rem;
+}
+
+@media (max-width: 640px) {
+  .gf-row {
+    grid-template-columns: 1fr;
+  }
+  .gf-groups {
+    grid-template-columns: 1fr;
+  }
+}
+
+.gf-inside {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.gf-inside label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}

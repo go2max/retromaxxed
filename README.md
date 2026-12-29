@@ -93,6 +93,7 @@ Screenshots of the app and photos of people's handhelds live in the [photobook](
 - **No pirated games or BIOS files.** We don't host them, link to them or help find them. Bring your own. Homebrew games shared by the people who made them are welcome.
 - **Back up before changing anything**, and show people what will change first.
 - **Say "I don't know"** rather than guess about someone's hardware.
+- **Read the [content policy](docs/content-policy.md).** It says what may not be posted, what we do about it, and how to ask for something to be taken down.
 - **Credit the community.** This builds on years of work by the people behind ArkOS, dArkOS, its forks, arkos4clone, EmulationStation, RetroArch, the Libretro thumbnail and cheat code collections and the Handhelds Wiki.
 
 ## Who runs this
@@ -101,4 +102,4 @@ RK3326 Studio is maintained by [go2max](https://github.com/go2max). It is an ind
 
 ## License
 
-RK3326 Studio is free software under the [GNU General Public License v3.0](LICENSE). You can use, study, share and change it. If you share a changed version, it has to stay open source under the same license.
+RK3326 Studio is free software under the [GNU General Public License v3.0](LICENSE). The libraries, programs and data we use, with their licences, are listed in [CREDITS.md](CREDITS.md). You can use, study, share and change it. If you share a changed version, it has to stay open source under the same license.

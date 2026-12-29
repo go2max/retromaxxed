@@ -114,6 +114,8 @@ html, .side, .console-options { scrollbar-width: thin; scrollbar-color: var(--gr
 .theme-choice p { color: var(--muted); }
 .update-line { display: grid; gap: 0.375rem; justify-items: start; max-width: 18rem; }
 .update-line p { color: var(--muted); font-size: 12px; }
+.side-about { display: grid; gap: 0.5rem; max-width: 18rem; }
+.settings-place-note { margin: 0; color: var(--muted); font-size: 12px; }
 .update-line .update-steps { margin: 0; padding-left: 1.125rem; color: var(--muted); font-size: 12px; }
 .update-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; font-size: 12px; }
 .update-switch { display: flex; gap: 0.5rem; align-items: center; font-size: 12px; color: var(--muted); }
@@ -822,6 +824,14 @@ button.outline.danger { border-color: var(--red); color: var(--red); }
 .art-compare figure { margin: 0; display: grid; gap: 0.375rem; width: 14rem; max-width: 100%; }
 .art-compare-box { height: 10rem; border: 1px solid var(--line); display: grid; place-items: center; }
 .art-compare-box img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+.art-crop { max-width: 40rem; }
+.art-crop-stage { margin: 0.75rem 0; }
+.art-crop-frame { position: relative; display: inline-block; max-width: 100%; border: 1px solid var(--line); background: var(--panel, transparent); line-height: 0; }
+.art-crop-frame img { display: block; max-width: 100%; max-height: 16rem; width: auto; height: auto; }
+.art-crop-box { position: absolute; border: 2px solid var(--accent, currentColor); box-sizing: border-box; pointer-events: none; }
+.art-crop-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.5rem; margin: 0.5rem 0; }
+.art-crop-fields label { display: grid; gap: 0.25rem; }
+.art-crop-fields input { width: 100%; min-width: 0; }
 .art-change-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
 .art-notice { margin-bottom: 1rem; }
 /* Rows with a picture already: the link is there for Tab and screen readers, but only shows on hover or focus. */
@@ -883,3 +893,11 @@ button.outline.danger { border-color: var(--red); color: var(--red); }
 .more-choices { margin: 0.75rem 0; }
 .more-choices > summary { cursor: pointer; }
 .more-choices > summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.keep-ask-buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+/* Crash notes (#337): a hairline box for the start-up note, and a plain message when a page stops working. */
+.crash-banner { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 0.75rem 0; margin-bottom: 1.5rem; max-width: 680px; }
+.crash-banner p { margin: 0 0 0.5rem; }
+.crash-page { max-width: 680px; padding: 1.5rem 0; border-top: 1px solid var(--line); }
+.crash-page h2 { font-size: 1.1rem; margin: 0 0 0.75rem; }
+.crash-page p { margin: 0 0 1rem; color: var(--muted); }
