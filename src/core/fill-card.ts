@@ -105,7 +105,7 @@ export interface RunResult {
 /** Free space kept back on the card, on top of the files' own size. Same as the move flow. */
 export const FILL_MARGIN = 256 * 1024 * 1024
 /** Computer leftovers. Never copied, listed as left out. */
-const LEFTOVER_NAMES = new Set(['.ds_store', 'thumbs.db', 'desktop.ini', '.localized', '.trashes', '.spotlight-v100', '.fseventsd', '.temporaryitems'])
+const LEFTOVER_NAMES = new Set(['.ds_store', 'thumbs.db', 'desktop.ini', '.localized', '.trashes', '.spotlight-v100', '.fseventsd', '.temporaryitems', '.metadata_never_index'])
 const LEFTOVER_FOLDERS = new Set(['system volume information', '$recycle.bin', 'trash', '.trash', '.trashes', '.spotlight-v100', '.fseventsd', '.temporaryitems'])
 const SAVE_FOLDERS = new Set(['savedata', 'ppsspp_state', 'savestates'])
 const ARTWORK_FOLDERS = new Set(['downloaded_media', 'images', 'videos', 'covers', 'marquees', 'screenshots', 'media', 'artwork'])

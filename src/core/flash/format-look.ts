@@ -21,7 +21,7 @@ const LINUX_FILESYSTEMS = new Set(['ext2', 'ext3', 'ext4', 'linux', 'btrfs', 'xf
 /** File types a new games card is made of. A partition of one of these that can't be read needs the name typed. */
 const COMMON_TYPES = new Set(['vfat', 'fat32', 'exfat', 'fat16', 'fat', 'microsoft basic data'])
 /** Folders the computer adds to any card. They are not files the person put there, so they are not counted. */
-const HIDDEN_SYSTEM_NAMES = new Set(['system volume information', '.trashes', '.fseventsd', '.spotlight-v100', '$recycle.bin', 'desktop.ini', 'thumbs.db'])
+const HIDDEN_SYSTEM_NAMES = new Set(['system volume information', '.trashes', '.fseventsd', '.spotlight-v100', '$recycle.bin', 'desktop.ini', 'thumbs.db', '.metadata_never_index'])
 
 /** The names a person would count as files: hidden and system folders the computer makes are left out. */
 export function visibleNames(names: string[]): string[] {

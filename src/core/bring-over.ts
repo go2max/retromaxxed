@@ -133,7 +133,7 @@ const MAX_HISTORY_NAMES = 500
 /** Free space kept back on the target, on top of the files' own size. */
 const SPACE_MARGIN = 256 * 1024 * 1024
 /** Computer metadata, not game data. Skipped everywhere. */
-const JUNK = new Set(['system volume information', '.trashes', '.spotlight-v100', '.fseventsd'])
+const JUNK = new Set(['system volume information', '.trashes', '.spotlight-v100', '.fseventsd', '.metadata_never_index'])
 /** Folders that save data lives in on a PSP or in a save-state folder. Saves are copied first. */
 const SAVE_FOLDERS = new Set(['savedata', 'ppsspp_state', 'savestates'])
 const SETTINGS_BACKUP = 'arkosbackup.tar.gz'

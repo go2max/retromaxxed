@@ -1,3 +1,4 @@
+import { markNeverIndex } from '../../core/never-index'
 import { checkFilled, forgetRows, planFill, runFill, setAsideRows, type CheckRow, type FillPlan } from '../../core/fill-card'
 import { gamesPartitions } from '../../core/scan'
 import type { MainTool, ToolAction, ToolContext } from '../../core/tool-types'
@@ -91,13 +92,17 @@ const run: ToolAction = async (context, args) => {
   if (!held || held.id !== planId) throw new Error('Preview again first')
   const known = new Set(held.plan.sections.map((s) => s.key))
   if (!sections.every((k) => known.has(k))) throw new Error('Bad choice')
-  const { outcome, doneEarlier } = await context.change(() =>
-    runFill(held.plan, {
+  const { outcome, doneEarlier } = await context.change(async () => {
+    // Right after the card is mounted: keep Spotlight from indexing it. Only on macOS; a failure is not a reason to stop.
+    const root = cardRoot(context)
+    if (root) await markNeverIndex(root).catch(() => 'failed' as const)
+    return runFill(held.plan, {
       selected: sections,
       part,
       signal: context.signal,
       onProgress: (p) => context.progress(p.bytes, p.totalBytes)
     })
+  }
   )
   const done = outcome.status === 'done'
   await context.record({

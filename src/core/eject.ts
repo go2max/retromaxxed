@@ -15,6 +15,10 @@ const LINUX_PARTITION = /^\/dev\/(sd[a-z]{1,3}\d{1,3}|mmcblk\d{1,3}p\d{1,3}|nvme
 const WINDOWS_DISK = /^\\\\\.\\PHYSICALDRIVE(\d{1,3})$/
 
 const MAC_IN_USE = /in use|couldn['’]t be unmounted/i
+/** Wait before the one retry when a Mac says the card is in use. */
+const MAC_RETRY_MS = 5_000
+
+const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms))
 const LINUX_IN_USE = /target is busy/i
 
 /** What a command returned. `text` holds stdout, stderr and the error message, so the words can be searched. */
@@ -77,7 +81,8 @@ export async function ejectDrive(
   drive: Drive,
   platform: NodeJS.Platform = process.platform,
   runner: CommandRunner = runCommand,
-  beforeUnmount?: () => Promise<void>
+  beforeUnmount?: () => Promise<void>,
+  pause: (ms: number) => Promise<void> = sleep
 ): Promise<EjectOutcome> {
   if (!checkDrive(drive).ok) return FAILED
   if (drive.id === 'sample') return DONE
@@ -85,7 +90,7 @@ export async function ejectDrive(
   if (beforeUnmount) await beforeUnmount().catch(() => {})
   switch (platform) {
     case 'darwin':
-      return ejectMac(drive.id, runner)
+      return ejectMac(drive.id, runner, pause)
     case 'linux':
       return ejectLinux(drive.id, runner)
     case 'win32':
@@ -97,9 +102,21 @@ export async function ejectDrive(
 
 // ---- macOS ----
 
-async function ejectMac(id: string, runner: CommandRunner): Promise<EjectOutcome> {
+/** Plain words for the person when a Mac says the card is in use: the step that most often helps. */
+export const MAC_IN_USE_HINT =
+  'Close any Finder window that shows the card, then try again. If it still will not eject, wait a minute: Spotlight may be reading the card.'
+
+/**
+ * Asks macOS to eject. If something is using the card, waits 5 seconds and asks once more. It never forces an
+ * unmount: a card that is still in use stays mounted and the person is told to close what uses it.
+ */
+async function ejectMac(id: string, runner: CommandRunner, pause: (ms: number) => Promise<void>): Promise<EjectOutcome> {
   if (!MAC_DISK.test(id)) return FAILED
-  const result = await run(runner, '/usr/sbin/diskutil', ['eject', id])
+  let result = await run(runner, '/usr/sbin/diskutil', ['eject', id])
+  if (!result.timedOut && MAC_IN_USE.test(result.text)) {
+    await pause(MAC_RETRY_MS)
+    result = await run(runner, '/usr/sbin/diskutil', ['eject', id])
+  }
   if (result.timedOut) return FAILED
   if (MAC_IN_USE.test(result.text)) return IN_USE
   if (!result.ok) return FAILED
