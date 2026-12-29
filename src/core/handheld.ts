@@ -6,6 +6,7 @@ import bootSource from '../../handheld/payload/boot.sh?raw'
 import gameEndSource from '../../handheld/payload/game-end.sh?raw'
 import gameStartSource from '../../handheld/payload/game-start.sh?raw'
 import { EVERY_SETTING, isChoice, settingById } from './handheld-catalogue'
+import { parseHelpLevel, type HelpLevel } from './help-level'
 import type {
   BackgroundPicture,
   HandheldOutcome,
@@ -169,11 +170,13 @@ export interface ParsedFull extends ParsedSettings {
   kept: string[]
   /** The console list the app wrote: null when the card has no "hidden" line, so the app has not set it. */
   menu: ConsoleMenuLines
+  /** The answer to "How much should the app do for you?", as the card has it. Null when missing or unknown: not answered. */
+  helpLevel: HelpLevel | null
   /** The theme the handheld should use at its next start, or null for the menu's own theme. */
   theme: string | null
 }
 
-const KNOWN_KEYS = new Set(['format', 'volume', 'timezone', 'backgrounds', 'screensaver', 'recordGames', 'clock', 'remove', 'hidden', 'sort', 'theme'])
+const KNOWN_KEYS = new Set(['format', 'volume', 'timezone', 'backgrounds', 'screensaver', 'recordGames', 'clock', 'remove', 'hidden', 'sort', 'theme', 'help'])
 /** The clock line: the computer's time in UTC, as whole seconds. Only digits, 1 to 12 of them. */
 const CLOCK_VALUE = /^[0-9]{1,12}$/
 
@@ -197,6 +200,7 @@ export function parseFull(text: string): ParsedFull {
   const choices: Record<string, string> = {}
   const kept: string[] = []
   const menu: ConsoleMenuLines = { hidden: null, sort: null }
+  let helpLevel: HelpLevel | null = null
   let theme: string | null = null
   for (const raw of text.split('\n')) {
     const line = raw.replace(/\r$/, '')
@@ -236,9 +240,11 @@ export function parseFull(text: string): ParsedFull {
       menu.sort = value as SortChoice
     } else if (key === 'theme' && isThemeName(value)) {
       theme = value
+    } else if (key === 'help') {
+      helpLevel = parseHelpLevel(value)
     }
   }
-  return { settings, removeRequested, choices, kept, menu, theme }
+  return { settings, removeRequested, choices, kept, menu, theme, helpLevel }
 }
 
 /** The settings file for these values. A removal request is kept when `removeRequested` is set. */
@@ -249,8 +255,8 @@ export function formatSettings(
   kept: string[] = [],
   menu: ConsoleMenuLines = { hidden: null, sort: null },
   nowSeconds: number = Math.floor(Date.now() / 1000),
-  theme: string | null = null
-): string {
+  theme: string | null = null,
+  helpLevel: HelpLevel | null = null): string {
   const lines = [
     SETTINGS_NOTE,
     'format=1',
@@ -262,6 +268,8 @@ export function formatSettings(
   ]
   // The theme the handheld should use. Left out when the person chose the menu's own theme.
   if (theme !== null) lines.push(`theme=${theme}`)
+  // The answer to the first question. Written only when there is one: an unknown value on the card stays "not answered".
+  if (helpLevel !== null) lines.push(`help=${helpLevel}`)
   // Written at each save while the choice is on: the computer's time, which is the one to set the handheld's clock to.
   if (settings.setClock) lines.push(`clock=${nowSeconds}`)
   if (removeRequested) lines.push('remove=1')
@@ -621,7 +629,11 @@ export async function requestRemoval(drive: Drive): Promise<HandheldOutcome> {
     const parsed = current.kind === 'file' ? parseFull(current.text) : null
     if (parsed?.removeRequested) return
     const settings = parsed?.settings ?? { ...DEFAULT_SETTINGS }
-    await writeFileSafely(studio, SETTINGS, Buffer.from(formatSettings(settings, true, parsed?.choices, parsed?.kept, parsed?.menu), 'utf8'))
+    await writeFileSafely(
+      studio,
+      SETTINGS,
+      Buffer.from(formatSettings(settings, true, parsed?.choices, parsed?.kept, parsed?.menu, undefined, parsed?.theme ?? null, parsed?.helpLevel ?? null), 'utf8')
+    )
   })
 }
 
@@ -634,7 +646,8 @@ export async function saveSettings(
   drive: Drive,
   settings: HandheldSettings,
   version: string | null,
-  choices?: Record<string, string>
+  choices?: Record<string, string>,
+  helpLevel?: HelpLevel | null
 ): Promise<HandheldOutcome> {
   const valid = validSettings(settings)
   if (valid === null) return { status: 'failed', reason: 'invalid' }
@@ -652,7 +665,7 @@ export async function saveSettings(
     await writeFileSafely(
       studio,
       SETTINGS,
-      Buffer.from(formatSettings(valid, parsed?.removeRequested ?? false, next, parsed?.kept ?? [], parsed?.menu, undefined, parsed?.theme ?? null), 'utf8')
+      Buffer.from(formatSettings(valid, parsed?.removeRequested ?? false, next, parsed?.kept ?? [], parsed?.menu, undefined, parsed?.theme ?? null, helpLevel ?? parsed?.helpLevel ?? null), 'utf8')
     )
     // Turning the clock choice off removes the last-seen time as well, so nothing is left behind.
     if (!valid.setClock) await removeFileIfThere(join(studio, STATE_FOLDER, CLOCK_SEEN))
@@ -675,7 +688,7 @@ export async function saveTheme(drive: Drive, name: string | null): Promise<Hand
     await writeFileSafely(
       studio,
       SETTINGS,
-      Buffer.from(formatSettings(settings, parsed?.removeRequested ?? false, parsed?.choices ?? {}, parsed?.kept ?? [], parsed?.menu, undefined, name), 'utf8')
+      Buffer.from(formatSettings(settings, parsed?.removeRequested ?? false, parsed?.choices ?? {}, parsed?.kept ?? [], parsed?.menu, undefined, name, parsed?.helpLevel ?? null), 'utf8')
     )
   })
 }
@@ -1055,7 +1068,10 @@ export async function saveConsoleMenu(drive: Drive, hidden: unknown, sort: unkno
     await writeFileSafely(
       studio,
       SETTINGS,
-      Buffer.from(formatSettings(parsed.settings, parsed.removeRequested, parsed.choices, parsed.kept, { hidden: list, sort: sort as SortChoice }, undefined, parsed.theme), 'utf8')
+      Buffer.from(
+        formatSettings(parsed.settings, parsed.removeRequested, parsed.choices, parsed.kept, { hidden: list, sort: sort as SortChoice }, undefined, parsed.theme, parsed.helpLevel),
+        'utf8'
+      )
     )
   })
 }
