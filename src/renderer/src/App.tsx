@@ -7,6 +7,7 @@ import { AppUpdateLine } from './AppUpdateLine'
 import { cardLabels, UNREADABLE_NOTE } from './card-notes'
 import { KIND_WORDS, pairCards, pairingLine, type KindedCard } from '../../core/card-kind'
 import { MyCards } from './my-cards/MyCards'
+import { CrashBanner, CrashProbe, PageBoundary } from './CrashNotes'
 
 const POLL_MS = 4000
 
@@ -159,6 +160,9 @@ export function App() {
       </aside>
 
       <main aria-live="polite" aria-busy={scanning}>
+        <CrashBanner />
+        <PageBoundary>
+        <CrashProbe />
         {problem && <p className="callout problem" role="alert">{problem}</p>}
         {moving ? (
           <MoveFlow key={moving.driveId} card={moving} onExit={() => setMoving(null)} />
@@ -193,6 +197,7 @@ export function App() {
         <div hidden={moving !== null || scanning || report !== null || ejectedId !== null}>
           <MyCards drives={cards} />
         </div>
+        </PageBoundary>
       </main>
     </div>
   )
