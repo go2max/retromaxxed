@@ -64,7 +64,7 @@ export function parsePartitionChecks(list: unknown[]): PartitionCheck[] | null {
 
 export type WriteGate =
   | { ok: true; note: string | null }
-  | { ok: false; sentence: string; detail: string; lines: string[]; offerBackup: true }
+  | { ok: false; sentence: string; detail: string; lines: string[]; offerBackup: true; checkedOn: string }
 
 export function partitionCheckOf(index: number, label: string | null, size: number | null, result: ExfatCheck, when: string, direct: boolean): PartitionCheck {
   return { index, label, size, verdict: result.verdict, headline: result.headline, lines: result.lines, when, direct }
@@ -75,7 +75,8 @@ export function gateFor(checks: PartitionCheck[]): WriteGate {
   const blocked = checks.filter((c) => c.verdict === 'dont-write')
   if (blocked.length > 0) {
     const lines = blocked.flatMap((c) => c.lines)
-    return { ok: false, sentence: BLOCK_SENTENCE, detail: BLOCK_DETAIL, lines, offerBackup: true }
+    const checkedOn = blocked.map((c) => c.when).sort().pop() as string
+    return { ok: false, sentence: BLOCK_SENTENCE, detail: BLOCK_DETAIL, lines, offerBackup: true, checkedOn }
   }
   if (checks.some((c) => c.verdict === 'could-not-check')) return { ok: true, note: UNKNOWN_NOTE }
   return { ok: true, note: null }
@@ -92,10 +93,44 @@ export interface FileListStatus {
   sentence: string | null
   detail: string | null
   note: string | null
+  /** When the blocking check was made (ISO time), so the page can show its date. */
+  checkedOn: string | null
 }
 
 export function fileListStatusOf(gate: WriteGate): FileListStatus {
   return gate.ok
-    ? { blocked: false, sentence: null, detail: null, note: gate.note }
-    : { blocked: true, sentence: gate.sentence, detail: gate.detail, note: null }
+    ? { blocked: false, sentence: null, detail: null, note: gate.note, checkedOn: null }
+    : { blocked: true, sentence: gate.sentence, detail: gate.detail, note: null, checkedOn: gate.checkedOn }
 }
+
+/**
+ * What "I repaired this card" can do. A stored "don't write" is only lifted by a new check that the app made itself,
+ * after a full backup made since the stored result. Without that, the card stays blocked, with the reason and the date.
+ * `fresh` is the new check of the card, or null when this computer can't read the partitions itself.
+ */
+export type RepairOutcome =
+  | { kind: 'needs-backup'; text: string }
+  | { kind: 'still-blocked'; text: string; checkedOn: string | null }
+  | { kind: 'free'; text: string }
+
+export function repairDecision(input: { storedWhen: string | null; backupCreated: string | null; fresh: PartitionCheck[] | null }): RepairOutcome {
+  const checkedOn = input.storedWhen
+  if (!input.backupCreated || (input.storedWhen !== null && input.backupCreated <= input.storedWhen)) {
+    return {
+      kind: 'needs-backup',
+      text: 'Make a full backup first. Then the card is checked again. The old result stays until that check has been made.'
+    }
+  }
+  const stillBlocked = (text: string): RepairOutcome => ({ kind: 'still-blocked', text, checkedOn })
+  if (input.fresh === null) {
+    return stillBlocked(
+      `This computer can't read this card's file list itself, so it can't check the repair. The result from ${checkedOn ?? 'an earlier check'} still applies. Make the card new, or check it on a computer that can read it.`
+    )
+  }
+  if (input.fresh.some((c) => c.verdict === 'dont-write')) return stillBlocked('The new check still finds damage in the card\'s file list.')
+  if (input.fresh.some((c) => c.verdict === 'could-not-check')) return stillBlocked("The new check couldn't be finished, so the card stays blocked.")
+  return { kind: 'free', text: 'The new check finds no problems. Changes can go ahead again.' }
+}
+
+/** The answer of "I repaired this card": what happened, and when the result it started from was made. */
+export type RepairReply = RepairOutcome & { checkedOn: string | null }

@@ -81,7 +81,7 @@ export function SavesTab({ driveId, saves, onOpenHistory }: { driveId: string; s
   const data = view.view
   return (
     <div className="saves">
-      {fileList && <CardFileListNotice status={fileList} />}
+      {fileList && <CardFileListNotice status={fileList} driveId={driveId} />}
       {saves.preview && <PreviewBox state={saves.preview} saves={saves} />}
       {saves.result && <ResultNote result={saves.result.outcome} onOpenHistory={onOpenHistory} />}
       <SaveTimingNote />

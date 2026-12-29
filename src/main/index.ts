@@ -69,7 +69,8 @@ import { applySavedTheme, registerThemeHandlers, windowBackground } from './them
 import { installHelpGate, loadHelpLevel, registerHelpLevelHandlers } from './help-level'
 import { registerTools } from './tools'
 import { gateCardWrite } from './write-gate'
-import { BLOCK_SENTENCE, fileListStatusOf, type FileListStatus } from '../core/write-gate'
+import { BLOCK_SENTENCE, fileListStatusOf, type FileListStatus, type RepairReply } from '../core/write-gate'
+import { repairCardCheck } from './write-gate'
 import { registerSaveHandlers } from './saves'
 import type {
   ApplyOutcome,
@@ -555,6 +556,14 @@ ipcMain.handle('cards:file-list', async (_event, id: unknown): Promise<FileListS
   const drive = await findDrive(id)
   if (!drive) return null
   return fileListStatusOf(await gateCardWrite(drive, vaultFor(drive)))
+})
+
+/** "I repaired this card": a new check, and the old result is lifted only when that check is free (see repairDecision). */
+ipcMain.handle('cards:repaired', async (_event, id: unknown): Promise<RepairReply | null> => {
+  const drive = await findDrive(id)
+  if (!drive) return null
+  const { outcome, checkedOn } = await repairCardCheck(drive, vaultFor(drive))
+  return { ...outcome, checkedOn }
 })
 
 ipcMain.handle('cards:cleanup-look', async (_event, id: unknown): Promise<{ found: number } | null> => {

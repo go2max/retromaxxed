@@ -46,6 +46,8 @@ const ALLOWED_WHOLE_IMAGE: Record<string, string> = {
 }
 
 const NOT_CARD = new Set<string>([
+  // Writes only this computer's stored result (never the card): "I repaired this card" after a new check and a new backup.
+  'cards:repaired',
   // Read only (batch-7): scan, room and screen size readings, and a computer-side state update.
   'cards:scan-quick',
   'backup:room',

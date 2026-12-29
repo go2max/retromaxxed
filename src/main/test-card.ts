@@ -22,7 +22,7 @@ export function testCardDrives(isPackaged: boolean, folder: string | undefined):
       system: false,
       partitions: [
         { label: 'BOOT', filesystem: 'vfat', size: 64_000_000, mountPath: `${root}/BOOT`, device: '/test/full-card1' },
-        { label: 'EASYROMS', filesystem: 'vfat', size: size - 64_000_000, mountPath: `${root}/EASYROMS`, device: '/test/full-card2' }
+        { label: 'EASYROMS', filesystem: 'exFAT', size: size - 64_000_000, mountPath: `${root}/EASYROMS`, device: '/test/full-card2' }
       ]
     }
   ]
