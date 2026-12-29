@@ -7,9 +7,12 @@ import { runHelper } from './helper-run'
 import { runFormatHelper } from './format-helper'
 import { jobKind } from './format-job'
 import { FORMAT_KIND } from './format-job'
+import { COMPOSED_KIND } from './compose'
+import { runComposedHelper } from './compose-helper'
 
 async function main(argv: string[]): Promise<number> {
   if (argv.length === 1 && (await jobKind(argv[0]!)) === FORMAT_KIND) return runFormatHelper(argv)
+  if (argv.length === 1 && (await jobKind(argv[0]!)) === COMPOSED_KIND) return runComposedHelper(argv)
   return runHelper(argv)
 }
 

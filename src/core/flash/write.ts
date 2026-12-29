@@ -68,7 +68,7 @@ export interface WriteResult {
   firstMismatch: number | null
 }
 
-class Stop extends Error {
+export class Stop extends Error {
   readonly reason: 'cancelled' | 'card-removed' | 'did-not-match' | 'other'
   readonly touched: boolean
 
@@ -87,7 +87,7 @@ function codeOf(error: unknown): string | undefined {
 }
 
 /** Maps a failure on the card to card-removed or other. */
-function cardFailure(error: unknown, touched: boolean): Stop {
+export function cardFailure(error: unknown, touched: boolean): Stop {
   if (error instanceof Stop) return error
   const code = codeOf(error)
   return new Stop(code && REMOVAL_CODES.has(code) ? 'card-removed' : 'other', touched)
@@ -99,7 +99,7 @@ function failed(reason: 'card-removed' | 'did-not-match' | 'cancelled' | 'other'
 
 type Read = (buffer: Buffer, offset: number, length: number, position: number) => Promise<{ bytesRead: number }>
 
-async function readExact(read: Read, buffer: Buffer, length: number, position: number, device: boolean, touched: boolean): Promise<number> {
+export async function readExact(read: Read, buffer: Buffer, length: number, position: number, device: boolean, touched: boolean): Promise<number> {
   let got = 0
   while (got < length) {
     let result: { bytesRead: number }
@@ -114,7 +114,7 @@ async function readExact(read: Read, buffer: Buffer, length: number, position: n
   return got
 }
 
-async function writeExact(handle: DeviceHandle, buffer: Buffer, position: number, touched: boolean): Promise<void> {
+export async function writeExact(handle: DeviceHandle, buffer: Buffer, position: number, touched: boolean): Promise<void> {
   let done = 0
   while (done < buffer.length) {
     let result: { bytesWritten: number }
@@ -128,7 +128,7 @@ async function writeExact(handle: DeviceHandle, buffer: Buffer, position: number
   }
 }
 
-async function flush(handle: DeviceHandle, touched: boolean): Promise<void> {
+export async function flush(handle: DeviceHandle, touched: boolean): Promise<void> {
   try {
     await handle.sync()
   } catch (error) {
@@ -136,7 +136,7 @@ async function flush(handle: DeviceHandle, touched: boolean): Promise<void> {
   }
 }
 
-async function closeQuietly(handle: { close(): Promise<void> } | null): Promise<void> {
+export async function closeQuietly(handle: { close(): Promise<void> } | null): Promise<void> {
   await handle?.close().catch(() => undefined)
 }
 

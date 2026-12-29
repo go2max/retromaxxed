@@ -12,6 +12,8 @@ import { MAX_CARD_BYTES } from '../safety'
 import { isValidDriveId } from './guard'
 
 export const JOB_VERSION = 1
+/** Version 2: the composed job (see compose.ts). Its own strict validation; the digest covers its own fields. */
+export const COMPOSED_VERSION = 2
 export const FOLDER_PREFIX = 'rk3326-flash-'
 export const JOB_FILE = 'job.json'
 export const PROGRESS_FILE = 'progress.jsonl'
@@ -169,6 +171,15 @@ export async function writeJob(folder: string, fields: Omit<JobFields, 'token'> 
  * not owned by root when the helper runs as root; the file must be a plain file, not writable by others.
  */
 export async function readJobFile(path: string, platform: NodeJS.Platform = process.platform): Promise<Verdict> {
+  return readJobFileWith(path, platform, validateJob)
+}
+
+/** Same folder and file checks for any job version. The validator decides what the JSON must look like. */
+export async function readJobFileWith<T>(
+  path: string,
+  platform: NodeJS.Platform,
+  validate: (raw: unknown, platform: NodeJS.Platform) => { ok: true; job: T } | { ok: false; reason: string }
+): Promise<{ ok: true; job: T } | { ok: false; reason: string }> {
   if (!isSafePath(path, process.platform) || basename(path) !== JOB_FILE) return { ok: false, reason: 'bad job path' }
   const folder = dirname(path)
   if (!basename(folder).startsWith(FOLDER_PREFIX)) return { ok: false, reason: 'job is not in a flash folder' }
@@ -188,7 +199,7 @@ export async function readJobFile(path: string, platform: NodeJS.Platform = proc
       }
     }
     const raw = JSON.parse(await readFile(path, 'utf8')) as unknown
-    return validateJob(raw, platform)
+    return validate(raw, platform)
   } catch {
     return { ok: false, reason: 'job could not be read' }
   }

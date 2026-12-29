@@ -39,7 +39,7 @@ export interface HelperDeps {
   missedChecks: number
 }
 
-const DEFAULTS: HelperDeps = {
+export const DEFAULTS: HelperDeps = {
   platform: process.platform,
   listDrives: realListDrives,
   runner: runCommand,
