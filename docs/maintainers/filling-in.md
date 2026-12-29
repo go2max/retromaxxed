@@ -74,6 +74,7 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `tools/index.tsx` | tools | 1 text | 120 | Typed by the person | Nothing is filled in yet |
 | `tools/game-picker/tool.tsx` | tools | 1 search, 3 text, 1 number, 2 checkbox | 132, 306, 352, 431, 435, 441, 447 | Typed by the person | Nothing is filled in yet |
 | `tools/check-up/tool.tsx` | tools | 1 text | 194 | Typed by the person | Nothing is filled in yet |
+| `tools/check-up/CompleteGames.tsx` | tools | 1 checkbox per incomplete game | list of incomplete games | In "Do it for me" the incomplete games are ticked (the check's own result); in "Let me decide" none is ticked | Nothing is filled in yet in "Let me decide" |
 | `tools/portmaster-install/tool.tsx` | tools | 1 text | 139 | Typed by the person | Nothing is filled in yet |
 | `tools/numeric-prefixes/tool.tsx` | tools | 2 radio, 1 checkbox | 120, 124, 183 | Typed by the person | Nothing is filled in yet |
 | `tools/wifi-file/tool.tsx` | tools | 2 text | 143, 161 | Typed by the person | Nothing is filled in yet |
