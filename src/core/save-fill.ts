@@ -86,21 +86,30 @@ export function formatFor(consoleFolder: string, saveName: string, pairs: Format
 export interface SaveTime {
   fileName: string
   savedAt: number | null
+  /** 'computer' when the date was taken from this computer's clock; 'handheld' when it is the handheld's own date. */
+  clock: 'computer' | 'handheld'
 }
 
 function plainDate(ms: number): string {
   return new Date(ms).toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
 }
 
-function trusted(ms: number, nowMs: number): boolean {
-  return Number.isFinite(ms) && ms >= CLOCK_EARLIEST_MS && ms <= nowMs + CLOCK_FUTURE_SLACK_MS
+/**
+ * A date is trusted when it is from this computer, or when a handheld date is later than the newest date that proves the
+ * handheld's clock was right (`clockProof`, such as the app's own clock record on the card). A handheld date can look
+ * plausible and still be years off, so a plausible date alone is not enough.
+ */
+function trusted(save: SaveTime, ms: number, nowMs: number, clockProof: number | null): boolean {
+  if (!Number.isFinite(ms) || ms < CLOCK_EARLIEST_MS || ms > nowMs + CLOCK_FUTURE_SLACK_MS) return false
+  if (save.clock === 'computer') return true
+  return clockProof !== null && ms > clockProof
 }
 
 /**
  * Which copy has the newer save. Said only when both dates can be trusted. With a wrong or missing date the app shows
  * both dates and asks; it never calls one newer by a guess.
  */
-export function newerCopy(a: SaveTime, b: SaveTime, nowMs: number): Fill<string> {
+export function newerCopy(a: SaveTime, b: SaveTime, nowMs: number, clockProof: number | null = null): Fill<string> {
   if (a.savedAt === null && b.savedAt === null) {
     return { kind: 'unknown', reason: 'Neither copy has a save, so there is no newer one.' }
   }
@@ -112,10 +121,10 @@ export function newerCopy(a: SaveTime, b: SaveTime, nowMs: number): Fill<string>
       reason: `Only ${withSave.fileName} has a save, so it is the one to keep.`
     }
   }
-  if (!trusted(a.savedAt, nowMs) || !trusted(b.savedAt, nowMs)) {
+  if (!trusted(a, a.savedAt, nowMs, clockProof) || !trusted(b, b.savedAt, nowMs, clockProof)) {
     return {
       kind: 'ask',
-      reason: `The save dates look wrong (${a.fileName}: ${plainDate(a.savedAt)}; ${b.fileName}: ${plainDate(b.savedAt)}). A handheld's clock can be wrong. Check both and pick.`
+      reason: `The handheld's clock may be wrong: ${a.fileName} is dated ${plainDate(a.savedAt)} and ${b.fileName} ${plainDate(b.savedAt)}. Check both and pick.`
     }
   }
   if (Math.abs(a.savedAt - b.savedAt) < SAME_TIME_MS) {

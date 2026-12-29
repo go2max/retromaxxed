@@ -67,8 +67,8 @@ describe('formatFor', () => {
 describe('newerCopy', () => {
   it('can tell: both dates are trusted, so the newer is named with the reason', () => {
     const fill = newerCopy(
-      { fileName: 'a.srm', savedAt: NOW - 5 * DAY },
-      { fileName: 'b.srm', savedAt: NOW - 1 * DAY },
+      { fileName: 'a.srm', savedAt: NOW - 5 * DAY, clock: 'computer' },
+      { fileName: 'b.srm', savedAt: NOW - 1 * DAY, clock: 'computer' },
       NOW
     )
     expect(fill.kind).toBe('filled')
@@ -76,31 +76,59 @@ describe('newerCopy', () => {
   })
 
   it('wrong clock: a save dated 1970 or in the far future is never called newer; both dates are shown', () => {
-    const fill = newerCopy({ fileName: 'a.srm', savedAt: 0 }, { fileName: 'b.srm', savedAt: NOW - DAY }, NOW)
+    const fill = newerCopy({ fileName: 'a.srm', savedAt: 0, clock: 'handheld' }, { fileName: 'b.srm', savedAt: NOW - DAY, clock: 'computer' }, NOW)
     expect(fill.kind).toBe('ask')
     expect(fill.reason).toContain('a.srm')
     expect(fill.reason).toContain('b.srm')
-    const future = newerCopy({ fileName: 'a.srm', savedAt: NOW + 10 * DAY }, { fileName: 'b.srm', savedAt: NOW - DAY }, NOW)
+    const future = newerCopy({ fileName: 'a.srm', savedAt: NOW + 10 * DAY, clock: 'handheld' }, { fileName: 'b.srm', savedAt: NOW - DAY, clock: 'computer' }, NOW)
     expect(future.kind).toBe('ask')
   })
 
   it('a reset clock at the earliest trusted date is still asked', () => {
-    const fill = newerCopy({ fileName: 'a.srm', savedAt: CLOCK_EARLIEST_MS - 1 }, { fileName: 'b.srm', savedAt: NOW - DAY }, NOW)
+    const fill = newerCopy({ fileName: 'a.srm', savedAt: CLOCK_EARLIEST_MS - 1, clock: 'handheld' }, { fileName: 'b.srm', savedAt: NOW - DAY, clock: 'computer' }, NOW)
     expect(fill.kind).toBe('ask')
   })
 
+  it('a plausible handheld date that is years off is asked: saves from 2019 and 2021 with a 2025 clock proof', () => {
+    const proof = Date.UTC(2025, 5, 1)
+    const a = { fileName: 'a.srm', savedAt: Date.UTC(2019, 3, 1), clock: 'handheld' as const }
+    const b = { fileName: 'b.srm', savedAt: Date.UTC(2021, 3, 1), clock: 'handheld' as const }
+    const fill = newerCopy(a, b, NOW, proof)
+    expect(fill.kind).toBe('ask')
+    expect(fill.reason).toContain("The handheld's clock may be wrong")
+    expect(fill.reason).toContain('a.srm')
+    expect(fill.reason).toContain('b.srm')
+  })
+
+  it('a handheld date with no clock proof on the card is asked', () => {
+    const fill = newerCopy({ fileName: 'a.srm', savedAt: NOW - 5 * DAY, clock: 'handheld' }, { fileName: 'b.srm', savedAt: NOW - DAY, clock: 'handheld' }, NOW)
+    expect(fill.kind).toBe('ask')
+  })
+
+  it('handheld dates later than the clock proof are trusted', () => {
+    const proof = Date.UTC(2025, 5, 1)
+    const fill = newerCopy({ fileName: 'a.srm', savedAt: Date.UTC(2025, 6, 1), clock: 'handheld' }, { fileName: 'b.srm', savedAt: Date.UTC(2025, 8, 1), clock: 'handheld' }, NOW, proof)
+    expect(fill.kind).toBe('filled')
+    if (fill.kind === 'filled') expect(fill.value).toBe('b.srm')
+  })
+
+  it('computer dates are trusted without a clock proof', () => {
+    const fill = newerCopy({ fileName: 'a.srm', savedAt: NOW - 5 * DAY, clock: 'computer' }, { fileName: 'b.srm', savedAt: NOW - DAY, clock: 'computer' }, NOW)
+    expect(fill.kind).toBe('filled')
+  })
+
   it('only one copy has a save: that one is kept, with the reason', () => {
-    const fill = newerCopy({ fileName: 'a.srm', savedAt: null }, { fileName: 'b.srm', savedAt: NOW - DAY }, NOW)
+    const fill = newerCopy({ fileName: 'a.srm', savedAt: null, clock: 'handheld' }, { fileName: 'b.srm', savedAt: NOW - DAY, clock: 'computer' }, NOW)
     expect(fill.kind).toBe('filled')
     if (fill.kind === 'filled') expect(fill.value).toBe('b.srm')
   })
 
   it('neither copy has a save: unknown', () => {
-    expect(newerCopy({ fileName: 'a', savedAt: null }, { fileName: 'b', savedAt: null }, NOW).kind).toBe('unknown')
+    expect(newerCopy({ fileName: 'a', savedAt: null, clock: 'handheld' }, { fileName: 'b', savedAt: null, clock: 'handheld' }, NOW).kind).toBe('unknown')
   })
 
   it('saves within a minute of each other are asked', () => {
-    const fill = newerCopy({ fileName: 'a.srm', savedAt: NOW - DAY }, { fileName: 'b.srm', savedAt: NOW - DAY + 1000 }, NOW)
+    const fill = newerCopy({ fileName: 'a.srm', savedAt: NOW - DAY, clock: 'computer' }, { fileName: 'b.srm', savedAt: NOW - DAY + 1000, clock: 'computer' }, NOW)
     expect(fill.kind).toBe('ask')
   })
 })
