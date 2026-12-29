@@ -1,10 +1,10 @@
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { crc32, deflateRawSync } from 'node:zlib'
-import { listChanges, undoChange } from '../src/core/changes'
+import { listChanges, readChanges, undoChange } from '../src/core/changes'
 import {
   checkWritten,
   copyTheme,
@@ -13,7 +13,6 @@ import {
   readThemeFolder,
   readThemeZip,
   sanitizeName,
-  THEME_MAX_FILES,
   type Inspection,
   type PlanDeps,
   type SourceEntry,
@@ -155,6 +154,11 @@ async function looked(abs: string): Promise<{ source: Extract<ThemeSource, { ok:
   return { source, inspection }
 }
 
+function okWith(inspection: Inspection): Extract<Inspection, { ok: true }> {
+  if (!inspection.ok) throw new Error(`expected a theme, got a refusal: ${inspection.reason}`)
+  return inspection
+}
+
 function refusedWith(inspection: Inspection): string {
   if (inspection.ok) throw new Error('expected a refusal, got a theme')
   return inspection.reason
@@ -201,29 +205,55 @@ describe('refusals (pure checks on what a source holds)', () => {
     expect(refusedWith(inspectEntries({ baseName: 'T', entries: [THEME_XML, entry('CON.png')] }))).toMatch(/reserves/)
   })
 
-  it('refuses a program by its extension, and names the file', () => {
-    const r = refusedWith(inspectEntries({ baseName: 'T', entries: [THEME_XML, entry('tools/setup.exe')] }))
-    expect(r).toMatch(/"tools\/setup\.exe" is a program/)
+  it('leaves out a program by its extension, says so, and goes on', () => {
+    const r = okWith(inspectEntries({ baseName: 'T', entries: [THEME_XML, entry('bg.png'), entry('tools/setup.exe')] }))
+    expect(r.files.map((f) => f.rel).sort()).toEqual(['bg.png', 'theme.xml'])
+    expect(r.notes).toContain("1 file that isn't part of a theme was left out: tools/setup.exe.")
   })
 
-  it('refuses a script by its extension, and names the file', () => {
-    const r = refusedWith(inspectEntries({ baseName: 'T', entries: [THEME_XML, entry('install.sh')] }))
-    expect(r).toMatch(/"install\.sh" is a script/)
+  it('leaves out scripts, names the first few, and counts all of them', () => {
+    const r = okWith(
+      inspectEntries({
+        baseName: 'T',
+        entries: [THEME_XML, entry('bg.png'), entry('install.sh'), entry('build.sh'), entry('x/run.py'), entry('x/go.pl')]
+      })
+    )
+    expect(r.files.map((f) => f.rel).sort()).toEqual(['bg.png', 'theme.xml'])
+    expect(r.notes).toContain("4 files that aren't part of a theme were left out: install.sh, build.sh, x/run.py, ….")
   })
 
-  it('refuses a program by its first bytes even when the name looks like a picture', () => {
-    const r = refusedWith(inspectEntries({ baseName: 'T', entries: [THEME_XML, entry('bg.png', { head: Buffer.from([0x7f, 0x45, 0x4c, 0x46]) })] }))
-    expect(r).toMatch(/"bg\.png" is a program/)
+  it('leaves out a program by its first bytes even when the name looks like a picture', () => {
+    const r = okWith(inspectEntries({ baseName: 'T', entries: [THEME_XML, entry('bg.png', { head: Buffer.from([0x7f, 0x45, 0x4c, 0x46]) })] }))
+    expect(r.files.map((f) => f.rel)).toEqual(['theme.xml'])
+    expect(r.notes.join(' ')).toMatch(/"?bg\.png"?/)
   })
 
-  it('refuses a script by a "#!" line', () => {
-    const r = refusedWith(inspectEntries({ baseName: 'T', entries: [THEME_XML, entry('notes.txt', { head: Buffer.from('#!/b') })] }))
-    expect(r).toMatch(/"notes\.txt" is a script/)
+  it('leaves out a script by a "#!" line', () => {
+    const r = okWith(inspectEntries({ baseName: 'T', entries: [THEME_XML, entry('bg.png'), entry('notes.txt', { head: Buffer.from('#!/b') })] }))
+    expect(r.files.map((f) => f.rel).sort()).toEqual(['bg.png', 'theme.xml'])
+    expect(r.notes.join(' ')).toMatch(/notes\.txt/)
   })
 
-  it('refuses more than the most one change can hold, and says how many', () => {
-    const many = Array.from({ length: THEME_MAX_FILES + 1 }, (_, i) => entry(`a/${i}.png`))
-    expect(refusedWith(inspectEntries({ baseName: 'T', entries: [THEME_XML, ...many] }))).toMatch(/has 1.002 files/)
+  it('leaves out .git and .github folders, and keeps a link there refused', () => {
+    const r = okWith(
+      inspectEntries({
+        baseName: 'T',
+        entries: [THEME_XML, entry('bg.png'), entry('.git/config'), entry('.github/workflows/ci.yml'), entry('.git', { isDir: true })]
+      })
+    )
+    expect(r.files.map((f) => f.rel).sort()).toEqual(['bg.png', 'theme.xml'])
+    expect(r.notes.join(' ')).toMatch(/2 files that aren't part of a theme were left out: \.git\/config, \.github\/workflows\/ci\.yml/)
+    expect(refusedWith(inspectEntries({ baseName: 'T', entries: [THEME_XML, entry('.git/hook', { isLink: true })] }))).toMatch(/link/)
+  })
+
+  it('refuses more than 10,000 entries without going on to check them', () => {
+    const many = Array.from({ length: 10_000 }, (_, i) => entry(`a/${i}.png`))
+    expect(refusedWith(inspectEntries({ baseName: 'T', entries: [THEME_XML, ...many] }))).toMatch(/more than 10,000 entries/)
+  })
+
+  it('accepts 9,999 files in one theme, which one change can hold', () => {
+    const many = Array.from({ length: 9_999 }, (_, i) => entry(`a/${i}.png`))
+    expect(okWith(inspectEntries({ baseName: 'T', entries: [THEME_XML, ...many] })).files).toHaveLength(10_000)
   })
 
   it('refuses more than 10,000 entries without going on to check them', () => {
@@ -242,6 +272,10 @@ describe('refusals (pure checks on what a source holds)', () => {
 
   it('refuses names that differ only in letter case', () => {
     expect(refusedWith(inspectEntries({ baseName: 'T', entries: [THEME_XML, entry('BG.png'), entry('bg.png')] }))).toMatch(/letter case/)
+  })
+
+  it('refuses a theme with no files left after the rest is left out', () => {
+    expect(refusedWith(inspectEntries({ baseName: 'T', entries: [entry('run.sh')] }))).toMatch(/no theme files/)
   })
 
   it('refuses a folder with no theme.xml at its top, and says so', () => {
@@ -356,14 +390,21 @@ describe('installing', () => {
     expect((await checkWritten(drive, plan)).written).toBe(2)
   })
 
-  it('refuses a folder that holds a program, and names it', async () => {
-    const folder = join(sources, 'Bad Folder')
+  it('installs a folder that holds a script, leaving the script out and saying so', async () => {
+    const drive = await makeCard()
+    const folder = join(sources, 'Script Folder')
     await mkdir(folder, { recursive: true })
     await writeFile(join(folder, 'theme.xml'), '<theme/>')
+    await writeFile(join(folder, 'bg.png'), randomBytes(50))
     await writeFile(join(folder, 'run.sh'), '#!/bin/sh\n')
     const source = await readThemeFolder(folder)
     expect(source.ok).toBe(true)
-    if (source.ok) expect(refusedWith(inspectEntries(source))).toMatch(/"run\.sh" is a script/)
+    if (!source.ok) return
+    const inspection = okWith(inspectEntries(source))
+    expect(inspection.notes.join(' ')).toMatch(/1 file that isn't part of a theme was left out: run\.sh\./)
+    const plan = await planThemeInstall(drive, inspection, 'Script Folder', ROOM)
+    expect((await copyTheme(drive, source, plan, () => {})).outcome.status).toBe('done')
+    expect(await snapshot(join(card, 'themes', 'Script Folder'))).toEqual(['bg.png:' + (await readFile(join(folder, 'bg.png'))).toString('hex'), 'theme.xml:' + Buffer.from('<theme/>').toString('hex')])
   })
 
   it('sanitises a name from a file name, and never returns an empty one', () => {
@@ -514,5 +555,108 @@ describe('the write path', () => {
     const { inspection } = await looked(await zipFile('Slash.zip', themeEntries('Slash')))
     const plan = await planThemeInstall(drive, inspection, 'Slash', ROOM)
     for (const f of plan.files) expect(f.rel).not.toMatch(/\\/)
+  })
+})
+
+/* ---------- Many files as one change: the list file, Undo, and what is left alone ---------- */
+
+async function installed(name: string, entries: ZipSpec[], drive?: Drive): Promise<{ drive: Drive; id: string }> {
+  const d = drive ?? (await makeCard())
+  const { source, inspection } = await looked(await zipFile(`${name}.zip`, entries))
+  const plan = await planThemeInstall(d, inspection, name, ROOM)
+  expect(plan.blocked).toBeNull()
+  expect((await copyTheme(d, source, plan, () => {})).outcome.status).toBe('done')
+  const change = (await listChanges(d)).find((c) => c.title === `Added theme ${name}`)
+  expect(change).toBeDefined()
+  return { drive: d, id: change!.id }
+}
+
+const THREE = (theme: string): ZipSpec[] => [
+  { name: 'theme.xml', data: Buffer.from('<theme/>') },
+  { name: 'a.png', data: Buffer.from('aaaa') },
+  { name: 'art/b.png', data: Buffer.from('bbbb') }
+]
+
+describe('many files as one change', () => {
+  it('adds 5,000 tiny files, and one Undo gives the identical card', async () => {
+    const drive = await makeCard()
+    await writeFile(join(card, 'nes', 'Game.nes'), 'game')
+    const before = await snapshot(card)
+    const entries: ZipSpec[] = [
+      { name: 'theme.xml', data: Buffer.from('<theme/>') },
+      ...Array.from({ length: 5000 }, (_, i) => ({ name: `art/${i}.png`, data: Buffer.from(`${i}`) }))
+    ]
+    const { source, inspection } = await looked(await zipFile('Many.zip', entries))
+    const plan = await planThemeInstall(drive, inspection, 'Many', ROOM)
+    expect((await copyTheme(drive, source, plan, () => {})).outcome.status).toBe('done')
+    expect((await checkWritten(drive, plan)).written).toBe(5001)
+    const change = (await listChanges(drive)).find((c) => c.title === 'Added theme Many')!
+    expect(change.files).toBe(5001)
+    expect(await undoChange(drive, change.id)).toEqual({ status: 'done', files: 5001 })
+    expect(await snapshot(card)).toEqual(before)
+  }, 180_000)
+
+  it('a damaged or missing list file makes Undo refuse, and removes nothing', async () => {
+    const { drive, id } = await installed('Dmg', THREE('Dmg'))
+    const list = join(card, '.rk3326-studio', 'history', `${id}.list`)
+    const good = await readFile(list)
+    await writeFile(list, Buffer.concat([good, Buffer.from(' ')]))
+    const damaged = await undoChange(drive, id)
+    expect(damaged.status).toBe('partial')
+    expect(damaged.status === 'partial' && damaged.files).toBe(0)
+    expect(damaged.status === 'partial' && damaged.left[0]!.reason).toMatch(/missing or damaged, so nothing was removed/)
+    expect((await readdir(join(card, 'themes', 'Dmg'))).sort()).toEqual(['a.png', 'art', 'theme.xml'])
+    await rm(list)
+    expect((await undoChange(drive, id)).status).toBe('partial')
+    expect((await readdir(join(card, 'themes', 'Dmg'))).sort()).toEqual(['a.png', 'art', 'theme.xml'])
+  })
+
+  it('a list that names a path outside the theme folder is refused, and nothing is removed', async () => {
+    const { drive, id } = await installed('Outside', THREE('Outside'))
+    const history = join(card, '.rk3326-studio', 'history')
+    const listText = (await readFile(join(history, `${id}.list`))).toString('utf8')
+    const data = JSON.parse(listText) as { files: { path: string }[] }
+    data.files[0]!.path = 'nes/Game.nes'
+    const forged = JSON.stringify(data)
+    await writeFile(join(history, `${id}.list`), forged)
+    // The record names the forged list's checksum, so only the path rule can refuse it.
+    const record = JSON.parse(await readFile(join(history, `${id}.json`), 'utf8')) as { list: { sha256: string } }
+    record.list.sha256 = createHash('sha256').update(Buffer.from(forged, 'utf8')).digest('hex')
+    await writeFile(join(history, `${id}.json`), JSON.stringify(record))
+    const out = await undoChange(drive, id)
+    expect(out.status).toBe('partial')
+    expect(out.status === 'partial' && out.files).toBe(0)
+    expect((await readdir(join(card, 'themes', 'Outside'))).sort()).toEqual(['a.png', 'art', 'theme.xml'])
+  })
+
+  it('a record of a kind this version does not know is not undone', async () => {
+    const { drive, id } = await installed('Future', THREE('Future'))
+    const record = join(card, '.rk3326-studio', 'history', `${id}.json`)
+    const data = JSON.parse(await readFile(record, 'utf8')) as { kind: string }
+    data.kind = 'bulk-from-a-later-version'
+    await writeFile(record, JSON.stringify(data))
+    expect((await readChanges(drive))!.unreadable).toBe(1)
+    expect((await undoChange(drive, id)).status).toBe('failed')
+    expect((await readdir(join(card, 'themes', 'Future'))).sort()).toEqual(['a.png', 'art', 'theme.xml'])
+  })
+
+  it('Undo keeps a file the person added to the folder, and says so', async () => {
+    const { drive, id } = await installed('Kept', THREE('Kept'))
+    await writeFile(join(card, 'themes', 'Kept', 'mine.txt'), 'mine')
+    const out = await undoChange(drive, id)
+    expect(out.status).toBe('partial')
+    expect(out.status === 'partial' && out.left.map((l) => l.path)).toEqual(expect.arrayContaining(['themes/Kept']))
+    expect(await readFile(join(card, 'themes', 'Kept', 'mine.txt'), 'utf8')).toBe('mine')
+    expect((await readdir(join(card, 'themes', 'Kept'))).sort()).toEqual(['mine.txt'])
+  })
+
+  it('Undo keeps a file that was changed after it was added, and says so', async () => {
+    const { drive, id } = await installed('Changed', THREE('Changed'))
+    await writeFile(join(card, 'themes', 'Changed', 'a.png'), 'AAAA')
+    const out = await undoChange(drive, id)
+    expect(out.status).toBe('partial')
+    expect(out.status === 'partial' && out.left.find((l) => l.path === 'themes/Changed/a.png')?.reason).toMatch(/changed since it was added/)
+    expect(await readFile(join(card, 'themes', 'Changed', 'a.png'), 'utf8')).toBe('AAAA')
+    expect((await readdir(join(card, 'themes', 'Changed'))).sort()).toEqual(['a.png'])
   })
 })

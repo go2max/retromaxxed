@@ -14,7 +14,7 @@ import { join, posix } from 'node:path'
 import { crc32 } from 'node:zlib'
 import { XMLParser } from 'fast-xml-parser'
 import { openPromise, type Entry, type ZipFile } from 'yauzl'
-import { freeBytesOf, isMacExtra, nameProblem, openOffers, type UnpackOffer } from './archives'
+import { freeBytesOf, isMacExtra, nameProblem } from './archives'
 import { applyThemeFiles, type StreamedFile } from './changes'
 import { isThemeName } from './theme-name'
 import { isReadyForGames, type ReadyState } from './bring-over'
@@ -24,8 +24,8 @@ import type { ApplyOutcome, Drive, Partition } from './types'
 
 /** Most entries a source may hold before it is refused without reading further. */
 export const THEME_LISTED_MAX = 10_000
-/** Most files one theme may add. One change in History can hold this many (MAX_UNPACK_FILES). */
-export const THEME_MAX_FILES = 1000
+/** Most files one theme may add, in one change (one Undo removes all of them). */
+export const THEME_MAX_FILES = 10_000
 /** Most bytes a theme may unpack to. */
 export const THEME_MAX_BYTES = 1024 ** 3
 /** Free space kept on top of the theme's own size. */
@@ -236,21 +236,12 @@ export function inspectEntries(source: { baseName: string; entries: SourceEntry[
   const refuse = (reason: string): Inspection => ({ ok: false, reason })
 
   if (kept.length > THEME_LISTED_MAX) return refuse(`has more than ${THEME_LISTED_MAX.toLocaleString()} entries, so nothing was copied.`)
-  const all = kept.filter((e) => !e.isDir)
-  if (all.length > THEME_MAX_FILES) {
-    return refuse(
-      `has ${all.length.toLocaleString()} files. The most one theme can add at once is ${THEME_MAX_FILES.toLocaleString()}, so nothing was copied.`
-    )
-  }
-  if (all.length === 0) return refuse('has no files in it.')
   if (kept.some((e) => e.encrypted)) return refuse('is password-protected, so nothing was copied.')
-
   for (const e of kept) {
     if (e.isLink) return refuse(`${JSON.stringify(e.name)} is a link or special file. Links are not followed, so the theme was refused.`)
     const problem = nameProblem(e.name)
     if (problem !== null) return refuse(`${JSON.stringify(e.name)} ${problem}, so the theme was refused.`)
   }
-
   const lowerNames = new Map<string, string>()
   for (const e of kept) {
     const key = e.name.toLowerCase()
@@ -259,10 +250,29 @@ export function inspectEntries(source: { baseName: string; entries: SourceEntry[
     lowerNames.set(key, e.name)
   }
 
+  // Left out, not refused: version-control folders, and programs or scripts (a GitHub theme often has a build script).
+  const left: string[] = []
+  let leftFiles = 0
+  const leftOut = new Map<SourceEntry, true>()
+  for (const e of kept) {
+    if (e.isDir) continue
+    const inGit = e.name.split('/').some((part) => part === '.git' || part === '.github')
+    if (inGit || programWhy(e) !== null) {
+      leftFiles++
+      left.push(e.name)
+      leftOut.set(e, true)
+    }
+  }
+  const main = kept.filter((e) => !leftOut.has(e) && !(e.isDir && (e.name.split('/').some((p) => p === '.git' || p === '.github'))))
+
+  const all = main.filter((e) => !e.isDir)
+  if (all.length > THEME_MAX_FILES) {
+    return refuse(`has ${all.length.toLocaleString()} files. The most one theme can add at once is ${THEME_MAX_FILES.toLocaleString()}, so nothing was copied.`)
+  }
+  if (all.length === 0) return refuse('has no theme files in it, so nothing was copied.')
+
   let bytes = 0
   for (const e of all) {
-    const what = programWhy(e)
-    if (what !== null) return refuse(`${JSON.stringify(e.name)} is ${what}. A theme holds pictures, sounds, fonts and theme.xml, so the theme was refused.`)
     if (e.crc32 === null) return refuse(`has no checksum for ${JSON.stringify(e.name)}, so it can't be checked.`)
     if (!Number.isSafeInteger(e.bytes) || e.bytes < 0) return refuse(`lists a size for ${JSON.stringify(e.name)} that makes no sense.`)
     bytes += e.bytes
@@ -270,11 +280,11 @@ export function inspectEntries(source: { baseName: string; entries: SourceEntry[
   if (bytes > THEME_MAX_BYTES) return refuse('unpacks to more than 1 GB, so nothing was copied.')
 
   // Where the theme starts: at the top of the source, or one folder down (what GitHub zips hold).
-  const topFiles = kept.filter((e) => !e.isDir && !e.name.includes('/'))
+  const topFiles = main.filter((e) => !e.isDir && !e.name.includes('/'))
   const rootXml = topFiles.find((e) => e.name === 'theme.xml')
   let prefix = ''
   if (rootXml === undefined) {
-    const tops = new Set(kept.filter((e) => e.name.includes('/')).map((e) => e.name.split('/')[0]!))
+    const tops = new Set(main.filter((e) => e.name.includes('/')).map((e) => e.name.split('/')[0]!))
     if (topFiles.length > 0 || tops.size !== 1) {
       return refuse('has no theme.xml at its top, and it is not one theme folder. A theme needs theme.xml at its top, or one folder down.')
     }
@@ -313,6 +323,14 @@ export function inspectEntries(source: { baseName: string; entries: SourceEntry[
 
   const notes: string[] = []
   if (macSkipped > 0) notes.push(`${macSkipped} Mac leftover file${macSkipped === 1 ? '' : 's'} left out.`)
+  if (leftFiles > 0) {
+    const shown = left.slice(0, 3).join(', ') + (left.length > 3 ? ', …' : '')
+    notes.push(
+      leftFiles === 1
+        ? `1 file that isn't part of a theme was left out: ${shown}.`
+        : `${leftFiles} files that aren't part of a theme were left out: ${shown}.`
+    )
+  }
   const suggested = sanitizeName(prefix || source.baseName)
   return { ok: true, suggested, files, bytes, macSkipped, warnings, notes }
 }
@@ -473,30 +491,12 @@ export async function copyTheme(
   const target = `themes/${plan.name}`
 
   if (source.kind === 'zip') {
-    const offer: UnpackOffer = {
-      id: 0,
-      consoleFolder: 'themes',
-      consoleName: 'Themes',
-      archiveName: `${source.baseName}.zip`,
-      archiveRel: '',
-      archiveAbs: source.abs,
-      kind: 'zip',
-      signature: source.signature,
-      files: plan.files.map((f) => ({
-        rel: `${target}/${f.rel}`,
-        entry: f.entry,
-        name: posix.basename(f.rel),
-        bytes: f.bytes,
-        crc32: f.crc32
-      })),
-      bytes: plan.bytes
-    }
-    const opened = openOffers([offer], { freeBytes: plan.freeBytes ?? 0, seven: null, signal })
+    const zipped = zipFiles(source, plan.files, target)
     try {
-      const outcome = await applyThemeFiles(single, opened.files, title, (p) => onProgress(p.done, p.total), signal)
-      return { outcome, fault: opened.fault() }
+      const outcome = await applyThemeFiles(single, zipped.files, title, (p) => onProgress(p.done, p.total), signal)
+      return { outcome, fault: zipped.fault() }
     } finally {
-      await opened.close()
+      await zipped.close()
     }
   }
 
@@ -516,6 +516,83 @@ export async function copyTheme(
   })
   const outcome = await applyThemeFiles(single, files, title, (p) => onProgress(p.done, p.total), signal)
   return { outcome, fault: null }
+}
+
+/**
+ * The files of a checked zip, for the copy. The zip is opened once and read in the order the copy asks for them. Each
+ * file's size and CRC-32 are checked as it is read: more or less data than listed stops the copy. A zip that has
+ * changed since it was checked is not read at all.
+ */
+function zipFiles(
+  source: Extract<ThemeSource, { ok: true }>,
+  files: ThemeFile[],
+  target: string
+): { files: StreamedFile[]; close: () => Promise<void>; fault: () => string | null } {
+  let zip: ZipFile | null = null
+  const byName = new Map<string, Entry>()
+  let fault: string | null = null
+  const fail = (message: string): Error => {
+    fault ??= message
+    return new Error(message)
+  }
+  const open = async (): Promise<void> => {
+    if (zip !== null) return
+    const info = await lstat(source.abs).catch(() => null)
+    if (info === null || info.size !== source.signature.size || info.mtimeMs !== source.signature.mtimeMs) {
+      throw fail(`${source.baseName}.zip has changed since it was checked, so it was not copied.`)
+    }
+    const opened = await openPromise(source.abs, { lazyEntries: true, decodeStrings: true, validateEntrySizes: true, autoClose: false })
+    zip = opened
+    await new Promise<void>((resolve, reject) => {
+      opened.on('entry', (entry: Entry) => {
+        byName.set(entry.fileName, entry)
+        opened.readEntry()
+      })
+      opened.on('end', () => resolve())
+      opened.on('error', reject)
+      opened.readEntry()
+    }).catch(() => {
+      throw fail(`${source.baseName}.zip couldn't be read again, so it was not copied.`)
+    })
+  }
+  return {
+    files: files.map((f) => ({
+      path: `${target}/${f.rel}`,
+      bytes: f.bytes,
+      crc32: f.crc32,
+      open: async () => {
+        await open()
+        const entry = byName.get(f.entry)
+        if (!entry || entry.uncompressedSize !== f.bytes || entry.crc32 !== f.crc32) {
+          throw fail(`${f.entry} has changed since it was checked, so it was not copied.`)
+        }
+        return zipStream(zip!, entry, f, fail)
+      }
+    })),
+    close: async () => {
+      zip?.close()
+    },
+    fault: () => fault
+  }
+}
+
+async function* zipStream(zip: ZipFile, entry: Entry, f: ThemeFile, fail: (message: string) => Error): AsyncGenerator<Uint8Array> {
+  if (f.bytes === 0) return
+  let total = 0
+  let sum = 0
+  const stream = await zip.openReadStreamPromise(entry)
+  try {
+    for await (const chunk of stream) {
+      total += chunk.length
+      if (total > f.bytes) throw fail(`${f.entry} is damaged (more data than listed), so it was not copied.`)
+      sum = crc32(chunk, sum)
+      yield chunk
+    }
+    if (total !== f.bytes) throw fail(`${f.entry} is damaged (shorter than listed), so it was not copied.`)
+    if ((sum >>> 0) !== f.crc32) throw fail(`${f.entry} is damaged (checksum does not match), so it was not copied.`)
+  } finally {
+    stream.destroy()
+  }
 }
 
 /** Looks at the card after a copy: which of the planned files are there with their size. Names only. */
