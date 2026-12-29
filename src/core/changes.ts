@@ -986,7 +986,9 @@ function validateEdits(id: string, raw: unknown): EditStep[] | null {
     const newPicture = created === true && copy === null && typeof path === 'string' && NEW_PICTURE.test(path)
     // A cheat file is allowed here too: its saved copy and its path must still be checked the same way.
     const cheatPath = typeof path === 'string' && CHEAT_FILE.test(path)
-    if (!isSafeRelative(path) || isStudioPath(path) || !(isEditablePath(path) || newPicture || cheatPath)) return null
+    // A picture made smaller in place: it existed, so its saved copy and its hash must be there for undo to put it back.
+    const resizedPicture = created === false && typeof path === 'string' && PICTURE_FILE.test(path) && copy !== null && origSha !== null
+    if (!isSafeRelative(path) || isStudioPath(path) || !(isEditablePath(path) || newPicture || cheatPath || resizedPicture)) return null
     if (seen.has(path.toLowerCase())) return null
     seen.add(path.toLowerCase())
     if (copy !== null && (typeof copy !== 'string' || copy !== prefix + path)) return null
@@ -1523,7 +1525,7 @@ function sha256Of(data: Buffer): string {
 
 async function runEdits(
   drive: Drive,
-  options: { label: string | null; title: string; edits: TextEdit[]; pictures?: boolean; cheats?: boolean },
+  options: { label: string | null; title: string; edits: TextEdit[]; pictures?: boolean; cheats?: boolean; resize?: boolean },
   onProgress: OnProgress
 ): Promise<ApplyOutcome> {
   const failed = (reason: ChangeFailure): ApplyOutcome => ({ status: 'failed', reason })
@@ -1539,7 +1541,8 @@ async function runEdits(
   for (const e of edits) {
     const picture = options.pictures === true && e.expectSha === null && NEW_PICTURE.test(e.path)
     const cheat = options.cheats === true
-    if (!isSafeRelative(e.path) || isStudioPath(e.path) || !(isEditablePath(e.path) || picture || cheat) || isSaveFileName(baseName(e.path))) return failed('other')
+    const resized = options.resize === true && e.expectSha !== null && PICTURE_FILE.test(e.path)
+    if (!isSafeRelative(e.path) || isStudioPath(e.path) || !(isEditablePath(e.path) || picture || cheat || resized) || isSaveFileName(baseName(e.path))) return failed('other')
     if (seen.has(e.path.toLowerCase())) return failed('other')
     seen.add(e.path.toLowerCase())
     if (e.expectSha !== null && !SHA256.test(e.expectSha)) return failed('other')
@@ -1727,6 +1730,32 @@ export async function applyPictureBatch(
   if (pictures.length === 0 || pictures.length > MAX_PICTURE_BATCH) return failed
   if (pictures.length + lists.length !== options.edits.length) return failed
   return exclusive(() => runEdits(drive, { ...options, pictures: true }, onProgress), failed)
+}
+
+/** A picture file that applyPictureResize may overwrite in place. Only the picture bytes change; names and types stay. */
+const PICTURE_FILE = /\.(png|jpe?g)$/i
+
+/** Most pictures one resize change may replace. One Undo takes back the whole change. */
+export const MAX_RESIZE_BATCH = 500
+
+/**
+ * One change that replaces existing picture files (PNG or JPEG) with smaller copies of the same name and type.
+ * Every edit must still have the hash it was previewed with (expectSha), so a picture changed after the preview is
+ * refused and nothing is written. Each original is kept as a copy, and one Undo puts every original back byte for
+ * byte. gamelist.xml is never part of this change, so the lists need no edit.
+ */
+export async function applyPictureResize(
+  drive: Drive,
+  options: { label: string | null; title: string; edits: TextEdit[] },
+  onProgress: OnProgress = () => {}
+): Promise<ApplyOutcome> {
+  const failed: ApplyOutcome = { status: 'failed', reason: 'other' }
+  if (!checkDrive(drive).ok || !Array.isArray(options.edits)) return failed
+  if (options.edits.length === 0 || options.edits.length > MAX_RESIZE_BATCH) return failed
+  for (const e of options.edits) {
+    if (e.expectSha === null || !PICTURE_FILE.test(e.path) || /(^|\/)gamelist\.xml$/i.test(e.path)) return failed
+  }
+  return exclusive(() => runEdits(drive, { ...options, resize: true }, onProgress), failed)
 }
 
 /** Keeps the first original of a file under .rk3326-studio/originals, once. Never overwritten. */
