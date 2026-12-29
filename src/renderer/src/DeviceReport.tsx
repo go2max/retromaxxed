@@ -4,6 +4,8 @@ import {
   chooseFormFields,
   draftDeviceReport,
   pick,
+  browserFallbackNote,
+  copyText,
   reportAsText,
   YES_NO_CHOICES,
   type DeviceFields,
@@ -70,12 +72,19 @@ function DeviceReport({ report, onClose }: { report: CardReport; onClose: () => 
 
   async function copy() {
     if (!fields) return
-    try {
-      await navigator.clipboard.writeText(reportAsText(fields))
-      setNote({ tone: 'good', text: 'Copied. Paste it into a GitHub issue or send it to a person.' })
-    } catch {
-      setNote({ tone: 'warn', text: "Couldn't copy. Select the text in the boxes above and copy it yourself." })
-    }
+    const copied = await copyText(reportAsText(fields), (text) => navigator.clipboard.writeText(text))
+    setNote(
+      copied
+        ? { tone: 'good', text: 'Copied. Paste it into a GitHub issue or send it to a person.' }
+        : { tone: 'warn', text: "Couldn't copy. Select the text in the boxes above and copy it yourself." }
+    )
+  }
+
+  // The browser did not open: copy the same report so it can be pasted into the form by hand.
+  async function browserFallback() {
+    if (!fields) return
+    const copied = await copyText(reportAsText(fields), (text) => navigator.clipboard.writeText(text))
+    setNote({ tone: 'warn', text: browserFallbackNote(copied) })
   }
 
   async function openForm() {
@@ -104,12 +113,12 @@ function DeviceReport({ report, onClose }: { report: CardReport; onClose: () => 
           })
         }
       } else if (result.status === 'failed') {
-        setNote({ tone: 'warn', text: "Your browser didn't open. Use Copy to take the report to the form yourself." })
+        await browserFallback()
       } else {
         setNote({ tone: 'warn', text: "The report is too long to open in the browser. Use Copy instead." })
       }
     } catch {
-      setNote({ tone: 'warn', text: "Your browser didn't open. Use Copy to take the report to the form yourself." })
+      await browserFallback()
     } finally {
       setBusy(false)
     }
