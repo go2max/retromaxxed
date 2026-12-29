@@ -1,0 +1,32 @@
+{
+  "$comment": "Badges for the handheld. Data only: add one by adding an object to the list, with a measure the app already has. See docs/adding-a-badge.md. scope 'card' is for the whole card; scope 'game' appears once that game has been played. goal is in the measure's own unit (seconds, sessions, games, consoles, plays). Badges never expire or reset, and none reward long unbroken play.",
+  "badges": [
+    {"id": "first-game", "title": "First Game", "how": "Start your first game on this card.", "scope": "card", "measure": "sessions", "goal": 1},
+    {"id": "getting-comfortable", "title": "Getting Comfortable", "how": "Finish 10 play sessions.", "scope": "card", "measure": "sessions", "goal": 10},
+    {"id": "regular-visitor", "title": "Regular Visitor", "how": "Finish 50 play sessions.", "scope": "card", "measure": "sessions", "goal": 50},
+    {"id": "old-hand", "title": "Old Hand", "how": "Finish 200 play sessions.", "scope": "card", "measure": "sessions", "goal": 200},
+    {"id": "clocked-in", "title": "Clocked In", "how": "Play for one hour in total.", "scope": "card", "measure": "seconds", "goal": 3600},
+    {"id": "ten-hours-deep", "title": "Ten Hours Deep", "how": "Play for ten hours in total.", "scope": "card", "measure": "seconds", "goal": 36000},
+    {"id": "fifty-hour-club", "title": "Fifty Hour Club", "how": "Play for fifty hours in total.", "scope": "card", "measure": "seconds", "goal": 180000},
+    {"id": "ten-good-days", "title": "Ten Good Days", "how": "Play on ten different days.", "scope": "card", "measure": "different-days", "goal": 10},
+    {"id": "early-bird", "title": "Early Bird", "how": "Start five sessions between 5 and 9 am.", "scope": "card", "measure": "hour-of-day", "from": 5, "to": 9, "goal": 5},
+    {"id": "weekend-player", "title": "Weekend Player", "how": "Finish 10 sessions on a weekend.", "scope": "card", "measure": "weekend", "goal": 10},
+    {"id": "big-shelf", "title": "Big Shelf", "how": "Play 25 different games.", "scope": "card", "measure": "number-of-games", "goal": 25},
+    {"id": "three-systems", "title": "Three Systems", "how": "Play games on three consoles.", "scope": "card", "measure": "number-of-consoles", "goal": 3},
+    {"id": "five-systems", "title": "Five Systems", "how": "Play games on five consoles.", "scope": "card", "measure": "number-of-consoles", "goal": 5},
+    {"id": "ten-systems", "title": "Ten Systems", "how": "Play games on ten consoles.", "scope": "card", "measure": "number-of-consoles", "goal": 10},
+    {"id": "console-explorer", "title": "Console Explorer", "how": "Try games on 20 consoles.", "scope": "card", "measure": "number-of-consoles", "goal": 20},
+    {"id": "pocket-collection", "title": "Pocket Collection", "how": "Play ten different games from one console.", "scope": "card", "measure": "one-console-games", "console": "gb", "goal": 10},
+    {"id": "sequel-fan", "title": "Sequel Fan", "how": "Play three games with a number in the title.", "scope": "card", "measure": "one-series", "match": "\\b(II|III|IV|2|3|4)\\b", "goal": 3},
+    {"id": "three-regions", "title": "Three Regions", "how": "Play games from three different regions.", "scope": "card", "measure": "regions", "goal": 3},
+    {"id": "back-in-action", "title": "Back in Action", "how": "Get a game that used to drop back to the menu working.", "scope": "card", "measure": "recovered-games", "goal": 1},
+    {"id": "first-start", "title": "First Start", "how": "Start this game for the first time.", "scope": "game", "measure": "sessions", "goal": 1},
+    {"id": "five-visits", "title": "Five Visits", "how": "Play this game in five sessions.", "scope": "game", "measure": "sessions", "goal": 5},
+    {"id": "ten-visits", "title": "Ten Visits", "how": "Play this game in ten sessions.", "scope": "game", "measure": "sessions", "goal": 10},
+    {"id": "old-favourite", "title": "Old Favourite", "how": "Play this game in 20 sessions.", "scope": "game", "measure": "sessions", "goal": 20},
+    {"id": "hour-in", "title": "Hour In", "how": "Play this game for an hour in total.", "scope": "game", "measure": "seconds", "goal": 3600},
+    {"id": "five-hours-in", "title": "Five Hours In", "how": "Play this game for five hours in total.", "scope": "game", "measure": "seconds", "goal": 18000},
+    {"id": "ten-hours-in", "title": "Ten Hours In", "how": "Play this game for ten hours in total.", "scope": "game", "measure": "seconds", "goal": 36000},
+    {"id": "back-after-others", "title": "Welcome Back", "how": "Come back to it after 10 plays of other games.", "scope": "game", "measure": "returned-after-others", "goal": 10}
+  ]
+}

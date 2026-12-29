@@ -1,0 +1,92 @@
+/* Game tags. Colours come from light-dark() like the rest of the app. Every colour is also named in text. */
+.gt { max-width: 680px; display: grid; gap: 1.25rem; }
+.gt-section { display: grid; gap: 0.75rem; }
+.gt-section h2 { margin-top: 0.5rem; }
+.gt-panel { display: grid; gap: 0.5rem; padding: 0.75rem 0 0.75rem 0.75rem; border-left: 2px solid var(--line); }
+.gt-panel.callout { border-left-color: var(--amber); }
+.gt-problem { color: var(--red); max-width: 680px; }
+.gt-notice { min-height: 1.5em; color: var(--muted); }
+.gt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.gt-actions select, .gt-panel select { max-width: 100%; }
+.mono { font-family: ui-monospace, monospace; font-size: 12px; overflow-wrap: anywhere; }
+
+/* Form fields: hairline, no shadow. */
+.gt input[type='text'], .gt input[type='search'], .gt select {
+  font: inherit;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.35rem 0.5rem;
+  min-width: 0;
+}
+/* The app's own select rule sets the height, so extra padding would cut the text off. */
+.gt select { padding-block: 0; }
+.gt input[type='text'], .gt input[type='search'] { min-width: 12rem; flex: 1 1 12rem; }
+.gt input[type='checkbox'] { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+
+.gt-create, .gt-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.gt-starters { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.gt-starter { padding: 0.2rem 0.6rem; font-size: 12px; }
+
+/* Swatches: a dot with a hairline ring, so it shows on light and dark. The name is always written beside it. */
+.gt-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: none;
+  box-shadow: inset 0 0 0 1px var(--text);
+  background: var(--c);
+}
+.gt-red { --c: var(--tag-red); }
+.gt-orange { --c: var(--tag-orange); }
+.gt-green { --c: var(--tag-green); }
+.gt-teal { --c: var(--tag-teal); }
+.gt-blue { --c: var(--tag-blue); }
+.gt-purple { --c: var(--tag-purple); }
+.gt-pink { --c: var(--tag-pink); }
+.gt-grey { --c: var(--tag-grey); }
+
+.gt-row { display: grid; gap: 0.5rem; padding: 0.6rem 0; border-bottom: 1px solid var(--line); }
+.gt-row-main { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; min-width: 0; }
+.gt-row-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.gt-colour-name { margin-left: auto; }
+.gt-colours { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.gt-pick, .gt-chip { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 12px; padding: 0.25rem 0.6rem; }
+.gt-pick.on, .gt-chip.on { border-color: var(--accent); background: var(--hover); }
+.gt-missing .row-name { overflow-wrap: anywhere; }
+
+/* Games: one row per game, small text, windowed by the component (200 at a time). */
+.gt-games { border-top: 1px solid var(--line); }
+.gt-game {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.15rem 0.75rem;
+  padding: 0.45rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.gt-game label { display: flex; align-items: center; gap: 0.5rem; min-width: 0; cursor: pointer; }
+.gt-game-title { overflow-wrap: anywhere; }
+.gt-game-tags { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; padding-left: 1.5rem; color: var(--muted); }
+.gt-tag-name { display: inline-flex; align-items: center; gap: 0.3rem; }
+.gt-apply select { min-width: min(14rem, 100%); }
+.gt-apply { display: grid; gap: 0.4rem; padding: 0.5rem 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+
+@media (max-width: 640px) {
+  .gt-game { grid-template-columns: 1fr; }
+  .gt-colour-name { margin-left: 0; }
+}
+
+/* Rules: one field per line, the label above it, so it reads at 640px and with a keyboard. */
+.gt-rule { display: grid; gap: 0.9rem; max-width: 420px; }
+.gt-rule label { display: grid; gap: 0.3rem; }
+.gt-rule label > span { font-size: 12px; color: var(--muted); }
+.gt-rule label select, .gt-rule label input[type='text'] { width: 100%; }
+.gt-rule input[type='text'] { min-width: 0; flex: none; }
+.gt-preview { display: grid; gap: 0.6rem; padding: 0.75rem 0 0.75rem 0.75rem; border-left: 2px solid var(--line); }
+.gt-sample { margin: 0; padding: 0; list-style: none; display: grid; gap: 0.25rem; max-height: 14rem; overflow: auto; }
+.gt-subhead { font-size: 14px; margin: 0.5rem 0 0; }
+.gt-rules { list-style: none; margin: 0; padding: 0; display: grid; }
+.gt-rules li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.9rem; padding: 0.5rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.gt-rules li > span { min-width: 0; }

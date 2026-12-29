@@ -1,0 +1,242 @@
+/* Problems, Handheld, Play and Repairs. Same calm look as the rest: hairlines, muted text, one accent, no shadows. */
+
+.check-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  margin: 0.5rem 0;
+}
+.check-line input { margin-top: 0.25rem; accent-color: var(--accent); }
+
+.problems-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
+.console-problems { margin-top: 1.5rem; }
+.console-problems h3 { margin-bottom: 0.25rem; }
+/* Each game is one row with a line across the full width. Buttons sit in one column on the right, all the same width. */
+.problem-list { list-style: none; margin: 0; padding: 0; }
+.problem-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 12rem;
+  column-gap: 1.5rem;
+  row-gap: 0.5rem;
+  align-items: start;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 0;
+}
+.problem-text p { margin-top: 0.25rem; }
+.problem-actions {
+  grid-column: 2;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.problem-actions button { width: 100%; }
+.problem-row > .problem-confirm,
+.problem-row > .problem-result { grid-column: 1 / -1; }
+.problem-details summary { cursor: pointer; margin-top: 0.25rem; color: var(--muted); font-size: 12.5px; }
+.problem-details ul { margin: 0.25rem 0 0; padding-left: 1.25rem; color: var(--muted); font-size: 12.5px; }
+.problem-confirm { max-width: 560px; }
+@media (max-width: 639px) {
+  .problem-row { grid-template-columns: minmax(0, 1fr); }
+  .problem-actions { grid-column: 1; grid-row: auto; }
+}
+
+.handheld > section,
+.play > section,
+.repairs { margin-top: 1.75rem; }
+.handheld h3.sub { margin: 1rem 0 0.5rem; }
+.steps { padding-left: 1.25rem; margin: 0.5rem 0; }
+
+.slider-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.5rem 0;
+}
+.slider-row input[type='range'] {
+  flex: 1 1 200px;
+  max-width: 320px;
+  accent-color: var(--accent);
+}
+
+.zone-search { width: 100%; max-width: 320px; margin: 0.25rem 0 0.5rem; }
+.zone-list {
+  list-style: none;
+  margin: 0.25rem 0 0.75rem;
+  padding: 0;
+  max-height: 14rem;
+  overflow-y: auto;
+  border-top: 1px solid var(--line);
+}
+.zone-list li { border-bottom: 1px solid var(--line); }
+.zone-list .check-line { margin: 0; padding: 0.35rem 0; }
+
+.pictures {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 1rem;
+  margin: 0.5rem 0 1rem;
+}
+.pictures li { display: grid; gap: 0.25rem; justify-items: start; min-width: 0; }
+.pictures img,
+.thumb-empty {
+  display: block;
+  width: 100%;
+  max-width: 160px;
+  aspect-ratio: 4 / 3;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  object-fit: cover;
+  background: var(--sidebar);
+}
+.pictures .block { overflow-wrap: anywhere; }
+
+.themes li { padding: 0.25rem 0; }
+/* The background choice is only as wide as its words. */
+.background-choice { justify-self: start; width: max-content; }
+
+.save-bar {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1.75rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+.save-bar .save-state { flex: 1 1 200px; margin: 0; color: var(--muted); }
+.save-bar .muted { flex-basis: 100%; margin: 0; }
+
+.last-played-list > li { padding: 0.25rem 0; }
+
+.badges {
+  display: grid;
+  gap: 0.375rem;
+  margin-top: 0.5rem;
+}
+.badge { display: flex; flex-wrap: wrap; gap: 0.25rem 0.5rem; align-items: baseline; }
+.badge.earned .row-name { font-weight: 600; }
+
+.play-games { display: grid; }
+.play-game { padding: 0.75rem 0; border-top: 1px solid var(--line); }
+.play-game h3 { margin-bottom: 0.25rem; }
+.figure-large { font-size: 22px; font-weight: 600; line-height: 1.3; }
+.board { padding: 0; margin: 0; list-style: none; }
+.board li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.5rem; }
+.board .figure { margin-left: auto; }
+
+.ledger {
+  margin: 0.5rem 0 0.75rem;
+  padding: 0.75rem;
+  max-height: 22rem;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.empty { margin-top: 1rem; }
+
+@media (max-width: 639px) {
+  .pictures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.console-menu .console-rows { list-style: none; margin: 0.5rem 0; padding: 0; border-top: 1px solid var(--line); }
+.console-menu .console-rows li { border-bottom: 1px solid var(--line); }
+.console-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0.25rem 0.75rem;
+  margin: 0;
+  padding: 0.5rem 0;
+  cursor: pointer;
+}
+.console-row input { margin: 0.25rem 0 0; accent-color: var(--accent); }
+.console-name { min-width: 0; overflow-wrap: anywhere; }
+.console-state { white-space: nowrap; }
+.console-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+  padding: 0.75rem 0 0;
+  border-top: 1px solid var(--line);
+}
+.console-save-state { flex: 1 1 200px; margin: 0; color: var(--muted); }
+.sort-choice { border: 0; margin: 1rem 0 0; padding: 0; min-width: 0; }
+.sort-choice legend { font-weight: 600; margin-bottom: 0.25rem; }
+.console-menu .preview { margin: 1rem 0; padding-top: 0.5rem; border-top: 1px solid var(--line); }
+.console-menu .preview p { margin: 0.25rem 0; }
+/* Speed presets: each preset is a block with space around it; the preview lists the rows with hairlines between them. */
+.handheld .preset-option { margin: 0 0 1.25rem; }
+.handheld .preset-option p { margin: 0 0 0.25rem; }
+.handheld .preset-preview { margin: 1rem 0 1.5rem; }
+.handheld .preset-rows li { display: block; padding: 0.75rem 0; }
+.handheld .preset-pair { display: block; margin-top: 0.125rem; }
+.handheld .preset-reason { margin: 0.25rem 0 0 1.75rem; }
+
+/* Screen shape: one drawing and short words for each choice. Hairlines, no icons; colours follow the text. */
+.shape-setting { min-width: 0; }
+.shape-options { display: flex; flex-wrap: wrap; gap: 1.25rem 1rem; margin-top: 0.5rem; }
+.shape-option { display: flex; flex: 1 1 10rem; max-width: 100%; flex-direction: column; gap: 0.4rem; min-width: 0; overflow-wrap: anywhere; }
+.shape-head { display: flex; align-items: center; gap: 0.4rem; }
+.shape-drawing { width: 100%; max-width: 9rem; height: auto; display: block; color: inherit; }
+.shape-drawing .shape-screen { fill: none; stroke: currentColor; stroke-width: 2; opacity: 0.6; }
+.shape-drawing .shape-leave { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-dasharray: 8 8; opacity: 0.5; }
+.shape-drawing .shape-picture { fill: currentColor; fill-opacity: 0.18; }
+.shape-drawing .shape-pixel { stroke: currentColor; stroke-width: 1; opacity: 0.35; }
+
+/* "It starts, but breaks later": one step at a time, space between blocks, hairlines only. */
+.recipe-panel { margin: 0.75rem 0 0; padding: 0.75rem 0 0 0.75rem; border-left: 1px solid var(--line); display: grid; gap: 1rem; }
+.recipe-panel h4 { margin: 0; font-size: 14px; }
+.recipe-panel { min-width: 0; }
+.recipe-step { display: grid; gap: 0.4rem; min-width: 0; }
+.recipe-step input:not([type="radio"]):not([type="checkbox"]), .recipe-step select { max-width: 100%; width: 100%; box-sizing: border-box; min-width: 0; }
+.recipe-label { margin: 0; font-size: 12.5px; color: var(--muted); }
+.recipe-answer { border: 0; margin: 0; padding: 0; display: grid; gap: 0.25rem; }
+.recipe-answer legend { padding: 0; margin-bottom: 0.25rem; }
+.recipe-text { margin: 0; padding: 0.5rem; border: 1px solid var(--line); white-space: pre-wrap; word-break: break-word; font-size: 12px; max-height: 14rem; overflow: auto; }
+.problem-row > .breaks-later,
+.problem-row > .recipe-panel { grid-column: 1 / -1; }
+.recipe-answer .check-line { display: flex; align-items: center; gap: 0.5rem; justify-content: flex-start; }
+.find-game { display: grid; gap: 0.5rem; margin: 0 0 1rem; }
+.find-game h3 { margin: 0; font-size: 14px; }
+.find-game-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.25rem; }
+.clock-ask { margin: 24px 0; padding: 16px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.clock-ask h2 { margin: 0 0 8px; }
+.clock-ask p { margin: 0 0 12px; }
+.clock-ask-buttons { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.clock-routes { margin: 16px 0; }
+.clock-routes ul { margin: 8px 0 0; padding-left: 20px; }
+.clock-routes li { margin-bottom: 8px; }
+.clock-match { margin: 24px 0; padding: 16px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.clock-match p { margin: 0 0 12px; }
+.clock-match-buttons button { margin-bottom: 8px; }
+
+/* Screen effect: the same plain drawings as the screen shape, with a line for each effect. */
+.effect-drawing .effect-line { fill: none; stroke: currentColor; stroke-width: 1; opacity: 0.4; }
+.effect-drawing .effect-stairs { opacity: 0.5; }
+.effect-drawing .effect-curve { stroke-width: 2; opacity: 0.6; }
+.effect-drawing .effect-unknown { stroke-dasharray: 6 6; opacity: 0.5; }
+.effect-name { overflow-wrap: anywhere; }
+.effect-gone { opacity: 0.6; }
+/* Leave room on the right: four columns at 640 px would otherwise touch the edge of the card. */
+.effect-setting .shape-options { padding-right: 0.75rem; box-sizing: border-box; }

@@ -1,0 +1,12 @@
+.shortcut-tool fieldset { border: 0; padding: 0; margin: 0 0 1.25rem; }
+.shortcut-tool legend { font-weight: 600; margin-bottom: 0.35rem; padding: 0; }
+.shortcut-option { display: flex; gap: 0.6rem; align-items: flex-start; padding: 0.4rem 0; border-bottom: 1px solid var(--hairline); }
+.shortcut-option input { margin-top: 0.3rem; }
+.shortcut-preview h3 { font-size: 1rem; margin: 1.1rem 0 0.3rem; border-bottom: 1px solid var(--hairline); padding-bottom: 0.2rem; }
+.shortcut-hotkey { font-weight: 600; }
+.shortcut-table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+.shortcut-table th { text-align: left; font-weight: 500; color: var(--muted); font-size: 0.8rem; border-bottom: 1px solid var(--hairline); padding: 0.25rem 0.4rem 0.25rem 0; }
+.shortcut-table td { border-bottom: 1px solid var(--hairline); padding: 0.3rem 0.4rem 0.3rem 0; vertical-align: top; }
+.shortcut-keys { font-weight: 600; }
+.shortcut-save { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-end; margin-top: 1.25rem; }
+.shortcut-save fieldset { margin-bottom: 0; }

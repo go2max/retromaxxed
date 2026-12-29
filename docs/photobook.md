@@ -1,8 +1,54 @@
 # Photobook
 
-Photos of handhelds from the community, and screenshots of the app once there is one.
+Screenshots of the app, and photos of handhelds from the community.
 
-*Nothing here yet. Yours could be the first.*
+## The app
+
+These use the built-in sample card.
+
+![The welcome screen, asking you to plug in an SD card](images/app-welcome.png)
+*Waiting for a card.*
+
+![A card report in light mode](images/app-card-light.png)
+*What the app says about a card.*
+
+![Searching for a word, with results grouped under each console](images/app-games.png)
+*Search results, grouped by console.*
+
+![Copies of the same game from different regions, with one suggested to keep](images/app-duplicates.png)
+
+![Games that share the same stand-in cartridge picture](images/app-artwork.png)
+
+![Problems found in the handheld's logs, with things to try](images/app-logs.png)
+
+![Cheat codes for one game, with one switched off](images/app-cheats.png)
+*Finding duplicates.*
+
+![The Saves tab, scrolled to Copies on this computer, with the tick box on](images/app-saves.png)
+*Saves. The sample card's copies are kept on this computer, and the tick box is on.*
+
+![The same part of the Saves tab in dark mode](images/app-saves-dark.png)
+
+![Wi-Fi for the handheld, scrolled to the write form](images/app-wifi.png)
+*The Wi-Fi tool on the sample card. It says the handheld has not been checked yet, and warns that the password is readable on the card.*
+
+![The same Wi-Fi tool in dark mode](images/app-wifi-dark.png)
+
+![A preview listing the files that will move, with Set aside and Cancel buttons](images/app-preview.png)
+*A preview before anything changes.*
+
+![The History tab, with an Undo button beside a change](images/app-history.png)
+*Every change can be undone.*
+
+![The Backup tab after a finished backup](images/app-backup.png)
+*Backing up saves and hardware files.*
+
+![The same report in dark mode](images/app-card-dark.png)
+*The same card in dark mode. The app follows your computer's setting.*
+
+## Handhelds
+
+*No photos yet. Yours could be the first.*
 
 ## Adding a photo
 

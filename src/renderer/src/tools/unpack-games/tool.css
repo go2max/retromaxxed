@@ -1,0 +1,48 @@
+.unpack-row {
+  align-items: center;
+}
+
+.unpack-pick {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  min-width: 0;
+  flex: 1;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.unpack-pick input {
+  margin-top: 0.2rem;
+}
+
+.unpack-skipped-head {
+  margin-top: 1.25rem;
+  margin-bottom: 0.25rem;
+}
+
+.unpack-skipped {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.unpack-skipped li {
+  margin: 0.25rem 0;
+  overflow-wrap: anywhere;
+}
+
+.set-aside {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.set-aside h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.set-aside .inline-actions {
+  margin-top: 0.75rem;
+}

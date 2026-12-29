@@ -1,0 +1,11 @@
+.bs-form fieldset { border: 0; margin: 0 0 1.25rem; padding: 0; }
+.bs-form legend { font-weight: 600; margin-bottom: 0.4rem; padding: 0; }
+.bs-choice { display: flex; align-items: center; gap: 0.5rem; padding: 0.2rem 0; }
+.bs-result { border-top: 1px solid currentColor; margin-top: 1.5rem; padding-top: 1rem; }
+.bs-result h3 { margin: 0 0 0.25rem; }
+.bs-result h4 { margin: 1rem 0 0.25rem; }
+.bs-steps { padding-left: 1.25rem; margin: 0 0 0.75rem; }
+.bs-steps li { margin-bottom: 0.4rem; }
+.bs-warnings { padding-left: 1.1rem; margin: 0.5rem 0; }
+.bs-note { margin: 0.75rem 0; }
+.bs-help { border-top: 1px solid currentColor; margin-top: 1rem; padding-top: 0.75rem; }

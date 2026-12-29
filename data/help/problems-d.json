@@ -1,0 +1,146 @@
+[
+  {
+    "id": "problem-couldnt-ask-virustotal",
+    "kind": "problem",
+    "title": "Couldn't ask VirusTotal",
+    "also": [
+      "couldn't ask",
+      "could not ask",
+      "virustotal failed",
+      "no internet check",
+      "check stopped"
+    ],
+    "short": "The check did not get an answer for a file. The file is not known to be bad, and not known to be good.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Most likely reason: no internet, a free limit reached, the key was refused, or the service had a problem."
+      },
+      {
+        "type": "list",
+        "items": [
+          "No internet: press Continue when you are online.",
+          "Free limit reached: it goes on by itself.",
+          "Key refused: check the key in Safe files.",
+          "Anything else: press Continue to try again."
+        ]
+      }
+    ],
+    "where": "safe-files",
+    "links": [
+      "free-limit",
+      "free-key",
+      "nothing-known"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "problem-file-warned",
+    "kind": "problem",
+    "title": "A scanner warned about a file",
+    "also": [
+      "warned",
+      "virus warning",
+      "file warned",
+      "3 of 70",
+      "scanners warn"
+    ],
+    "short": "Some VirusTotal scanners warn about the file. Do not use it on the handheld until you have checked where it came from.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Most likely reason: one or more scanners on the list flag the file. A warning is a reason to be careful, not proof."
+      },
+      {
+        "type": "list",
+        "items": [
+          "Do not run or install the file.",
+          "Keep a copy of the card before you change anything.",
+          "The app does not delete files. Set the file aside with History if you need it out of the way.",
+          "Ask for help, without sharing the file, if you are not sure."
+        ]
+      }
+    ],
+    "where": "safe-files",
+    "links": [
+      "virustotal",
+      "nothing-known",
+      "set-aside"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "problem-not-enough-room-here",
+    "kind": "problem",
+    "title": "Not enough room on this computer",
+    "also": [
+      "not enough room",
+      "no room on computer",
+      "backup needs room",
+      "disk full computer",
+      "room for backup"
+    ],
+    "short": "The folder for the copy has too little free room on this computer. Nothing is copied when there is not enough room.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Most likely reason: the drive with the backup folder is too full for the copy."
+      },
+      {
+        "type": "list",
+        "items": [
+          "Choose another drive under Where backups are kept in the Backup tab.",
+          "Copy only the saves, from the Backup tab, if the whole card does not fit.",
+          "Pick a smaller set of games with Pick a smaller set of games in the Tools tab, and choose the consoles you want.",
+          "Then try again. Nothing on the card is changed by a failed copy."
+        ]
+      }
+    ],
+    "where": "backup",
+    "links": [
+      "backup-folder",
+      "backup-first",
+      "job-smaller-game-set"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "problem-card-blocked",
+    "kind": "problem",
+    "title": "Don't write to this card",
+    "also": [
+      "dont write",
+      "don't write to this card",
+      "card blocked",
+      "cannot change card",
+      "back up first"
+    ],
+    "short": "The app will not change this card, because the check of its file list shows damage. Nothing has been changed by the message.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Most likely reason: the card's file list is damaged, after a switch-off without a shutdown."
+      },
+      {
+        "type": "list",
+        "items": [
+          "Back up the whole card first.",
+          "Check it with Check the card for errors. It only reads.",
+          "Repair the card outside the app, or use a new card, only after the backup.",
+          "See How does a card become free again after a repair?"
+        ]
+      }
+    ],
+    "where": "card-errors",
+    "links": [
+      "dont-write",
+      "job-free-card-after-repair",
+      "damaged-file-list"
+    ],
+    "outside": [],
+    "tried": "no"
+  }
+]

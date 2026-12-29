@@ -1,0 +1,64 @@
+# Packaging for the downloads. Run with: npm run package (which never publishes).
+# Nothing here is signed by a known developer or notarized. Expect warnings; see docs/run-the-app.md.
+# The publish block only names where the in-place updates come from (latest*.yml files); nothing is uploaded from here.
+appId: io.github.go2max.rk3326-studio
+productName: RK3326 Studio
+artifactName: RK3326-Studio-${version}-${os}-${arch}.${ext}
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**/*
+  - package.json
+# asar off: the card writer (out/main/helper.js) is started as a separate program with administrator rights, and
+# 7za must be an ordinary executable. Both are simpler and safer as plain files than as entries of app.asar, which
+# the Electron-as-Node mode and the system programs cannot read. The app is still only its own folder.
+asar: false
+# The Game Test Run harness for this platform and arch (build/test-run/<os>-<arch>, filled by the Package workflow or by
+# tools/test-run-harness/stage.mjs). It ends up in resources/test-run. Without it the app says test runs aren't available.
+extraResources:
+  - from: build/test-run/${os}-${arch}
+    to: test-run
+npmRebuild: false
+afterPack: scripts/after-pack.cjs
+publish:
+  provider: github
+  owner: go2max
+  repo: rk3326-studio
+  releaseType: draft
+win:
+  target:
+    - target: portable
+      arch: [x64]
+    - target: zip
+      arch: [x64]
+    # The installer, per user (no administrator rights). Its file name has "Setup" in it, so it never looks like the portable .exe.
+    - target: nsis
+      arch: [x64]
+  signAndEditExecutable: false
+nsis:
+  artifactName: RK3326-Studio-Setup-${version}-${os}-${arch}.${ext}
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+mac:
+  target:
+    - target: zip
+      arch: [arm64, x64]
+  # "-" is an ad-hoc signature: it names nobody and costs nothing, but it seals the app's files. Without any seal, Apple
+  # silicon Macs call a downloaded app "damaged" and don't offer Open Anyway. The hardened runtime needs a real
+  # certificate to load the app's own framework, so it is off.
+  identity: '-'
+  # The game test program already has its own ad-hoc signature from the build. Signing it again would change the file, and
+  # its checksum (harness.sha256, compared before every run) would no longer match.
+  signIgnore:
+    - /test-run/harness$
+  hardenedRuntime: false
+  category: public.app-category.utilities
+linux:
+  # Spelled out: the AppImage would otherwise be named x86_64, and the release check expects x64.
+  artifactName: RK3326-Studio-${version}-${os}-x64.${ext}
+  target:
+    - target: AppImage
+      arch: [x64]
+  category: Utility

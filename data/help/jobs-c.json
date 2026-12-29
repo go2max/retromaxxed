@@ -1,0 +1,149 @@
+[
+  {
+    "id": "job-game-guide-settings",
+    "kind": "job",
+    "title": "How do I see how well games ran elsewhere?",
+    "also": [
+      "game guide",
+      "how well do games run",
+      "game settings",
+      "which settings help",
+      "smoother games",
+      "compatibility"
+    ],
+    "short": "Open How well do my games run? in the Tools tab. It shows how each game ran on other RK3326 handhelds, and which settings helped.",
+    "body": [
+      {
+        "type": "p",
+        "text": "1. Open the Tools tab, then How well do my games run?, in the Games group."
+      },
+      {
+        "type": "p",
+        "text": "2. Type part of a game's name in Find a game, then read the entry for it."
+      },
+      {
+        "type": "p",
+        "text": "These are reports from other people's handhelds. They are not tested on yours."
+      }
+    ],
+    "where": "game-guide",
+    "links": [
+      "games-menu-word",
+      "filters",
+      "known-problems-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-compare-hardware-files",
+    "kind": "job",
+    "title": "How do I look inside a hardware file?",
+    "also": [
+      "hardware compare",
+      "compare dtb",
+      "look inside hardware file",
+      "screen file compare",
+      "which hardware file"
+    ],
+    "short": "Open Look inside hardware files. It shows the files in a readable form and can compare two of them. Nothing is changed.",
+    "body": [
+      {
+        "type": "p",
+        "text": "1. Open the Tools tab, then Look inside hardware files, in the Check and repair group."
+      },
+      {
+        "type": "p",
+        "text": "2. Choose a file under Screen files on this card, or one from a backup."
+      },
+      {
+        "type": "p",
+        "text": "3. Choose a second file to compare. Read Differences. If the two files are the same, the tool says so."
+      }
+    ],
+    "where": "hardware-compare",
+    "links": [
+      "hardware-files",
+      "dtb",
+      "sha-256"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-add-own-pictures",
+    "kind": "job",
+    "title": "How do I add my own pictures to the handheld?",
+    "also": [
+      "personal photos",
+      "my pictures",
+      "photo loader",
+      "own pictures",
+      "add pictures to handheld"
+    ],
+    "short": "Open Personal photo loader. It makes your pictures fit the handheld screen, then copies them to the card.",
+    "body": [
+      {
+        "type": "p",
+        "text": "1. Open the Tools tab, then Personal photo loader, in the Pictures and sound group."
+      },
+      {
+        "type": "p",
+        "text": "2. Choose the pictures on your computer. Under Screen fit, choose how they should fit."
+      },
+      {
+        "type": "p",
+        "text": "3. Read Pictures already on the card before you copy. Press Copy pictures to the handheld only when you are happy."
+      }
+    ],
+    "where": "personal-photos",
+    "links": [
+      "picture-word",
+      "shrink-picture",
+      "backup-first"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-fill-from-folder",
+    "kind": "job",
+    "title": "How do I put a whole folder of games on a card?",
+    "also": [
+      "fill from a folder",
+      "whole folder of games",
+      "all my games at once",
+      "games folder",
+      "many games at once"
+    ],
+    "short": "Open Fill this card from a folder and choose the folder that holds your console folders. You see everything before it is copied.",
+    "body": [
+      {
+        "type": "p",
+        "text": "1. Put in the games card. A new card has to be made a games card first."
+      },
+      {
+        "type": "p",
+        "text": "2. Press Fill this card from a folder, on the Overview or in the Tools tab. Choose the folder that holds folders such as gb, snes or psx."
+      },
+      {
+        "type": "p",
+        "text": "3. Read the preview: what is copied, what is left out and why, and whether it fits. Untick what you do not want."
+      },
+      {
+        "type": "p",
+        "text": "4. Start. Saves are copied first. You can stop and go on later. A different file that is already on the card is never replaced."
+      },
+      {
+        "type": "p",
+        "text": "5. Let the app read everything back at the end. The surest check is after you take the card out and put it in again."
+      }
+    ],
+    "where": "fill-from-folder",
+    "links": [
+      "job-make-games-card"
+    ],
+    "outside": [],
+    "tried": "no"
+  }
+]

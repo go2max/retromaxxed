@@ -1,0 +1,540 @@
+[
+  {
+    "id": "damaged-file-list",
+    "kind": "word",
+    "title": "Damaged file list",
+    "also": [
+      "file list",
+      "file table",
+      "directory damaged",
+      "card file list",
+      "damaged card"
+    ],
+    "short": "The list of files and folders the card keeps for itself. If it is damaged, a computer can still read some files but the handheld may not write.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Most likely cause: the handheld was switched off without shutting down from its menu, while it was writing. That can leave the file list out of step with the files."
+      },
+      {
+        "type": "p",
+        "text": "The Check the card for errors tool only reads the card. Check again compares what the app wrote with the card as it is now. Neither one repairs anything."
+      }
+    ],
+    "where": "card-errors",
+    "links": [
+      "problem-handheld-cannot-write",
+      "card-errors-word",
+      "backup-first",
+      "shutdown-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "do-it-for-me",
+    "kind": "word",
+    "title": "Do it for me",
+    "also": [
+      "do it for me",
+      "easy mode",
+      "simple mode",
+      "suggested choices",
+      "less choices"
+    ],
+    "short": "The setting where the app fills in the technical choices for you, and shows short steps with one button.",
+    "body": [
+      {
+        "type": "p",
+        "text": "You still say yes before anything is erased, changed, added or sent. Each value the app fills in says why, and you can change it."
+      },
+      {
+        "type": "p",
+        "text": "Choose Let me decide to see every choice."
+      }
+    ],
+    "where": "overview",
+    "links": [
+      "let-me-decide",
+      "help-level-note"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "let-me-decide",
+    "kind": "word",
+    "title": "Let me decide",
+    "also": [
+      "let me decide",
+      "all choices",
+      "advanced",
+      "show every choice",
+      "i choose"
+    ],
+    "short": "The setting where every technical choice is shown open, and nothing is chosen for you.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Use it when you want to pick each option yourself. Nothing is filled in automatically in this setting."
+      },
+      {
+        "type": "p",
+        "text": "The setting is shown in the side panel as How much it does. Change it there at any time."
+      }
+    ],
+    "where": "overview",
+    "links": [
+      "do-it-for-me"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "help-level-note",
+    "kind": "word",
+    "title": "How much it does",
+    "also": [
+      "help level",
+      "how much the app does",
+      "side panel setting",
+      "level"
+    ],
+    "short": "A setting in the side panel that chooses how much the app fills in for you: Do it for me, or Let me decide.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Changing it takes effect at once and keeps anything you have typed."
+      }
+    ],
+    "where": "overview",
+    "links": [
+      "do-it-for-me",
+      "let-me-decide"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "complete-games",
+    "kind": "word",
+    "title": "Complete game",
+    "also": [
+      "complete",
+      "whole game",
+      "full game",
+      "not cut off"
+    ],
+    "short": "A game whose file is whole, as far as the app can check from the file itself.",
+    "body": [
+      {
+        "type": "p",
+        "text": "The Check that my games are complete tool reads every game file. A game it calls complete is not cut off, as far as the file shows."
+      },
+      {
+        "type": "p",
+        "text": "Complete does not prove the game works. It shows only what the file contains."
+      }
+    ],
+    "where": "check-up",
+    "links": [
+      "incomplete-games",
+      "cut-off-file"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "incomplete-games",
+    "kind": "word",
+    "title": "Incomplete game",
+    "also": [
+      "not complete",
+      "cut off game",
+      "partial game",
+      "looks damaged",
+      "can't tell"
+    ],
+    "short": "A game whose file stops before its end, or does not match what it should hold. The app lists these and sets nothing aside until you say so.",
+    "body": [
+      {
+        "type": "p",
+        "text": "The tool also shows Looks damaged and Can't tell. Games marked Looks damaged or Can't tell are not set aside by the app."
+      },
+      {
+        "type": "p",
+        "text": "A cut-off file cannot be repaired by the app. Get a new copy from your own disc or cartridge."
+      }
+    ],
+    "where": "check-up",
+    "links": [
+      "complete-games",
+      "cut-off-file",
+      "problems-tab"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "join-and-shrink",
+    "kind": "word",
+    "title": "Join and shrink",
+    "also": [
+      "join and shrink",
+      "join discs",
+      "shrink discs",
+      "both",
+      "two steps"
+    ],
+    "short": "For a game on several discs: join the discs into one menu entry, and shrink each disc to a smaller file. You can choose either or both.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Join means one playlist for the menu. Shrink makes each disc a smaller .chd file. Old discs are set aside, never deleted."
+      },
+      {
+        "type": "p",
+        "text": "Read the estimate before you choose. The app shows it as an approximate size."
+      }
+    ],
+    "where": "disc-playlists",
+    "links": [
+      "multi-disc",
+      "chd",
+      "playlist-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "chd",
+    "kind": "word",
+    "title": "CHD file",
+    "also": [
+      "chd",
+      "compressed disc",
+      "mame chd",
+      "chd image",
+      "smaller disc file"
+    ],
+    "short": "A smaller file that holds a CD game's tracks. The app can make one from a disc image.",
+    "body": [
+      {
+        "type": "p",
+        "text": "A CHD file starts with a fixed header. A file that does not start that way is reported as damaged."
+      },
+      {
+        "type": "p",
+        "text": "The app writes CHD files from the disc's own tracks and checks them. Keep the original disc files until you are sure the new file works. Set-aside files can be put back with History."
+      }
+    ],
+    "where": "disc-playlists",
+    "links": [
+      "disc-image",
+      "join-and-shrink",
+      "cut-off-file"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "second-save-copy",
+    "kind": "word",
+    "title": "Second copy of each save",
+    "also": [
+      "second copy",
+      "keep a second copy",
+      "two copies of saves",
+      "save copies on card",
+      "save backup on card"
+    ],
+    "short": "A setting in the Handheld tab that keeps a second copy of each save on the card, next to the first.",
+    "body": [
+      {
+        "type": "p",
+        "text": "It gives a spare copy of each save if the first one is lost. It uses more room on the card. Look at free space before you turn it on."
+      },
+      {
+        "type": "p",
+        "text": "This is a setting on the handheld side. It is not the same as save copies on this computer."
+      }
+    ],
+    "where": "handheld",
+    "links": [
+      "save-copies-word",
+      "space-saver-word",
+      "save-file"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "virustotal",
+    "kind": "word",
+    "title": "VirusTotal",
+    "also": [
+      "virus total",
+      "virustotal check",
+      "file check",
+      "safe files",
+      "scan files"
+    ],
+    "short": "A free public service that checks a file's fingerprint against its list of known files. The app sends only the fingerprint, and only after you say yes.",
+    "body": [
+      {
+        "type": "list",
+        "items": [
+          "What is sent: a checksum (SHA-256) of each file, one at a time.",
+          "What is not sent: the file itself, its name, or your card.",
+          "Who gets it: VirusTotal."
+        ]
+      },
+      {
+        "type": "p",
+        "text": "Each request waits 15 seconds at most. You can stop at any time. Nothing is sent until you say yes in Safe files."
+      }
+    ],
+    "where": "safe-files",
+    "links": [
+      "not-known-at-virustotal",
+      "free-key",
+      "checksum",
+      "problem-couldnt-ask-virustotal"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "not-known-at-virustotal",
+    "kind": "word",
+    "title": "Not known at VirusTotal",
+    "also": [
+      "not known",
+      "unknown to virustotal",
+      "not in virustotal",
+      "no result"
+    ],
+    "short": "The result when VirusTotal has no record of a file. That is not the same as safe.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Nobody reported a problem means no scanner flagged the file. Not known there means VirusTotal has no record of the file."
+      },
+      {
+        "type": "p",
+        "text": "Neither one means the file is safe. The app never says safe or clean. It says nothing known."
+      }
+    ],
+    "where": "safe-files",
+    "links": [
+      "virustotal",
+      "nothing-known"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "which-card-is-which",
+    "kind": "word",
+    "title": "Which card is which",
+    "also": [
+      "old card",
+      "system card",
+      "games card",
+      "new card",
+      "three cards",
+      "which card"
+    ],
+    "short": "When you set up with two new cards: the old card is the one you copy from, the system card gets the new system, and the games card holds games and saves.",
+    "body": [
+      {
+        "type": "list",
+        "items": [
+          "Old card: copy your games and saves from it. Do not write to it.",
+          "System card: the new card that gets the new system.",
+          "Games card: the card for games and saves. Read the warning on its step before you say yes."
+        ]
+      }
+    ],
+    "where": "setup",
+    "links": [
+      "two-cards-word",
+      "move-to-new-system",
+      "bring-over-games"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "setup-my-handheld",
+    "kind": "word",
+    "title": "The start page",
+    "also": [
+      "start page",
+      "set up my handheld",
+      "setup",
+      "new handheld setup",
+      "first setup",
+      "start setup",
+      "first screen"
+    ],
+    "short": "The first screen of the app. Plug a card in to look at it. Or pick one of three ways: new cards for your handheld, a new card for games, or another system on a card.",
+    "body": [
+      {
+        "type": "p",
+        "text": "New cards for my handheld leads you, one step at a time, from your old card to two new cards. Set up my new cards starts it. Try it with practice cards first uses made-up cards."
+      },
+      {
+        "type": "p",
+        "text": "Only a new card for games makes one card for games. Put another system on a card is the older way, with its own steps and backup place."
+      },
+      {
+        "type": "p",
+        "text": "Steps saved part way are offered first, with Go on with my new cards and Start over. Start over keeps the copy of the old card and touches no card."
+      }
+    ],
+    "where": "setup",
+    "links": [
+      "job-set-up-two-cards",
+      "which-card-is-which",
+      "backup-first"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "free-key",
+    "kind": "word",
+    "title": "Free VirusTotal key",
+    "also": [
+      "api key",
+      "virustotal key",
+      "key",
+      "free key",
+      "paste key"
+    ],
+    "short": "A key from your own free VirusTotal account. The app asks for it once, and keeps it on this computer.",
+    "body": [
+      {
+        "type": "p",
+        "text": "The key goes only in the request header, and only to one address."
+      },
+      {
+        "type": "p",
+        "text": "If this computer cannot keep a key safely, the app will not save one. Files are then not checked."
+      }
+    ],
+    "where": "safe-files",
+    "links": [
+      "job-get-free-virustotal-key",
+      "virustotal"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "free-limit",
+    "kind": "word",
+    "title": "Free limit reached",
+    "also": [
+      "limit reached",
+      "too many requests",
+      "free limit"
+    ],
+    "short": "The free key can only ask VirusTotal so many questions in a time. When the limit is hit, the check waits and goes on by itself.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Nothing is lost. Files not yet checked stay unchecked until the check goes on."
+      }
+    ],
+    "where": "safe-files",
+    "links": [
+      "problem-couldnt-ask-virustotal"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "nothing-known",
+    "kind": "word",
+    "title": "Nothing known",
+    "also": [
+      "nothing known",
+      "no result",
+      "not checked",
+      "unknown"
+    ],
+    "short": "The result when no list the app can see says anything about a file. It is not a pass.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Nothing known is shown in place of safe or clean. A file can be nothing known and still be harmful."
+      }
+    ],
+    "where": "safe-files",
+    "links": [
+      "not-known-at-virustotal",
+      "virustotal"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "dont-write",
+    "kind": "word",
+    "title": "Don't write to this card",
+    "also": [
+      "dont write",
+      "don't write",
+      "card blocked",
+      "write blocked",
+      "read only app"
+    ],
+    "short": "The app's answer when the card's file list shows damage. The app then blocks every change to the card until a new check says fine.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Back up the whole card first. The check only reads the card and changes nothing."
+      },
+      {
+        "type": "p",
+        "text": "The block is lifted only by a new check that says fine. The app does not repair cards."
+      }
+    ],
+    "where": "card-errors",
+    "links": [
+      "damaged-file-list",
+      "backup-first",
+      "job-free-card-after-repair"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "make-games-card",
+    "kind": "word",
+    "title": "Games card",
+    "also": [
+      "games card",
+      "make a games card",
+      "second card",
+      "games only card"
+    ],
+    "short": "A card set up for games and saves only. The second card in a two-card setup can be one.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Making one erases everything on the card you choose. Copy anything you want to keep first."
+      }
+    ],
+    "where": "overview",
+    "links": [
+      "two-cards-word",
+      "backup-first",
+      "job-make-games-card"
+    ],
+    "outside": [],
+    "tried": "no"
+  }
+]

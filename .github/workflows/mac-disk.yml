@@ -1,0 +1,49 @@
+name: Mac disk check
+
+# Reads a pretend card (a disk image file) with the app's own code on a real Mac, because macOS names card formats in its
+# own way. Runs only when code that reads or prepares drives changes. No secrets, nothing is published.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - src/core/drives.ts
+      - src/core/eject.ts
+      - src/core/flash/format*.ts
+      - src/core/flash/compose*.ts
+      - src/core/flash/copy*.ts
+      - src/core/flash/gate.ts
+      - src/core/flash/write.ts
+      - src/core/exfat-make.ts
+      - src/core/system-part.ts
+      - test/composed-disk.test.ts
+      - test/mac-disk.test.ts
+      - .github/workflows/mac-disk.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-disk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    name: Card formats on a Mac
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx vitest run test/mac-disk.test.ts test/drives.test.ts
+        env:
+          RK3326_MAC_DISK: '1'
+      - run: npx vitest run test/composed-disk.test.ts
+        env:
+          RK3326_COMPOSED_DISK: '1'

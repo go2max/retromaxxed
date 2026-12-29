@@ -1,0 +1,36 @@
+{
+  "$comment": "Save, memory-card and savestate file types, matched against the lower-case file name. 'extensions' match the end of the name. 'patterns' are regular expressions. Add a type here rather than in code. 'memory_card_extensions' are the memory-card files, the rest of 'extensions' are in-game saves or states. 'save_state_patterns' tell a save state (and its picture) from an in-game save. 'psp_save_folders' are the PSP folders whose whole contents are one save.",
+  "extensions": [
+    ".srm",
+    ".sav",
+    ".state",
+    ".state.auto",
+    ".dsv",
+    ".dss",
+    ".eep",
+    ".sra",
+    ".fla",
+    ".mpk",
+    ".mcr",
+    ".mcd",
+    ".rtc",
+    ".nv",
+    ".hi"
+  ],
+  "memory_card_extensions": [
+    ".mcr",
+    ".mcd"
+  ],
+  "save_state_patterns": [
+    "\\.state(\\.auto|\\d+)?$",
+    "\\.state.*\\.png$"
+  ],
+  "patterns": [
+    "\\.state\\d+$",
+    "\\.state.*\\.png$"
+  ],
+  "psp_save_folders": [
+    "savedata",
+    "ppsspp_state"
+  ]
+}

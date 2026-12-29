@@ -1,0 +1,12 @@
+.disc-playlists h3 { margin: 1.25rem 0 0.5rem; font-weight: 600; }
+.disc-playlists .disc-list { list-style: none; margin: 0; padding: 0; }
+.disc-playlists .disc-list > li { border-top: 1px solid currentColor; padding: 0.6rem 0; }
+.disc-playlists .disc-list > li:last-child { border-bottom: 1px solid currentColor; }
+.disc-playlists .disc-list label { display: block; cursor: pointer; }
+.disc-playlists .disc-list ol { margin: 0.4rem 0 0 1.5rem; padding: 0; }
+.disc-playlists .disc-list p { margin: 0.3rem 0 0; }
+.disc-playlists .level { margin: 0.75rem 0 0; }
+.disc-playlists .level .pressed { text-decoration: underline; font-weight: 600; background: none; border: 0; padding: 0; }
+.disc-playlists .choice { border: 0; margin: 0.4rem 0 0; padding: 0; }
+.disc-playlists .choice label { display: block; margin: 0.15rem 0; cursor: pointer; }
+.disc-playlists .progress { margin-top: 0.75rem; }

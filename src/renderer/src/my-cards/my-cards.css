@@ -1,0 +1,44 @@
+/* My cards (#139), on the start screen. Hairlines and space between blocks; no icons. */
+.my-cards {
+  display: grid;
+  gap: 1rem;
+  max-width: 44rem;
+  margin-top: 2.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--line);
+}
+.my-cards h2 { font-size: 1.1rem; margin: 0; }
+.my-cards h3 { font-size: 1rem; margin: 0 0 0.25rem; }
+.my-cards p { margin: 0; line-height: 1.5; }
+.my-cards-note { margin: 0; }
+.my-cards-search { display: grid; gap: 0.5rem; }
+.my-cards-search label,
+.my-cards-form label { font-weight: 600; }
+.my-cards input {
+  font: inherit;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--control-line);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text);
+  max-width: 28rem;
+}
+.my-cards-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.my-cards-list > li {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--line);
+}
+.my-cards-list > li:last-child { border-bottom: 1px solid var(--line); }
+.my-cards-game { font-weight: 600; overflow-wrap: anywhere; }
+.my-cards-head { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; align-items: baseline; }
+.my-cards-row-actions { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; }
+.my-cards-ask,
+.my-cards-remember,
+.my-cards-confirm,
+.my-cards-clashes { display: grid; gap: 0.5rem; }
+.my-cards-form { display: grid; gap: 0.5rem; }
+.my-cards-form input { width: 100%; }
+.my-cards-find { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+.my-cards-find input { min-width: 16rem; }

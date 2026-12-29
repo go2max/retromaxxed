@@ -1,0 +1,7 @@
+.ps1-cards { display: grid; gap: 24px; }
+.ps1-game, .ps1-card, .ps1-fix { border-top: 1px solid currentColor; padding-top: 12px; display: grid; gap: 6px; }
+.ps1-game h3, .ps1-card h3 { margin: 0; }
+.ps1-outcome { font-weight: 600; }
+.ps1-details summary { cursor: pointer; }
+.ps1-details { display: grid; gap: 4px; }
+.ps1-fix button, .ps1-game button { justify-self: start; }

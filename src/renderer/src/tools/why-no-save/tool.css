@@ -1,0 +1,68 @@
+.why-form,
+.why-result {
+  display: grid;
+  gap: 1.25rem;
+  max-width: 40rem;
+}
+
+.why-question {
+  display: grid;
+  gap: 0.375rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.why-question legend {
+  padding: 0;
+  margin-bottom: 0.375rem;
+  font-weight: 600;
+}
+
+.why-pick {
+  display: grid;
+  gap: 0.375rem;
+}
+
+.why-pick select {
+  width: 100%;
+}
+
+.why-result h3 {
+  margin: 1.5rem 0 0.375rem;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.why-result .result-verdict {
+  margin-top: 0.5rem;
+  font-size: 16px;
+}
+
+.why-result .findings {
+  display: grid;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.why-result .findings > li {
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.why-result .finding-meaning,
+.why-result .findings p {
+  margin: 0.25rem 0 0;
+}
+
+.why-result .plain-list {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0;
+  padding-left: 1.1rem;
+}
+.same-titles { display: grid; gap: 16px; }
+.same-title-row { border-top: 1px solid currentColor; padding-top: 10px; display: grid; gap: 6px; justify-items: start; }
+.same-title-row button { max-width: 100%; }
