@@ -3,14 +3,31 @@
     "id": "portmaster-needs-wifi",
     "kind": "problem",
     "title": "PortMaster stops and says it needs a network",
-    "also": ["portmaster wifi", "portmaster network", "portmaster install fails", "portmaster no internet", "portmaster stuck"],
+    "also": [
+      "portmaster wifi",
+      "portmaster network",
+      "portmaster install fails",
+      "portmaster no internet",
+      "portmaster stuck"
+    ],
     "short": "Most likely the installer or the launcher reaches for the network. This is not confirmed with Wi-Fi off on a handheld.",
     "body": [
-      { "type": "p", "text": "Most likely reason: the installer or the launcher tries to reach the network. The launcher check reads its scripts and reports whether they seem to need a network." },
-      { "type": "p", "text": "What to do: open Check PortMaster in the Tools tab. Then try the install with Wi-Fi off, if you can. This has not been tried on a real handheld with Wi-Fi off. It is on the checklist for issue 305." }
+      {
+        "type": "p",
+        "text": "Most likely reason: the installer or the launcher tries to reach the network. The launcher check reads its scripts and reports whether they seem to need a network."
+      },
+      {
+        "type": "p",
+        "text": "What to do: open Check PortMaster in the Tools tab. Then try the install with Wi-Fi off, if you can. This has not been tried on a real handheld with Wi-Fi off. It is on the checklist for issue 305."
+      }
     ],
     "where": "portmaster-check",
-    "links": ["portmaster", "portmaster-install-tool", "autoinstall", "known-problems-word"],
+    "links": [
+      "portmaster",
+      "portmaster-install-tool",
+      "autoinstall",
+      "known-problems-word"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -18,14 +35,30 @@
     "id": "portmaster-install-tool",
     "kind": "problem",
     "title": "Port zips I copied do not install through PortMaster",
-    "also": ["port zip not installing", "autoinstall not working", "port zips not showing", "portmaster offline install"],
+    "also": [
+      "port zip not installing",
+      "autoinstall not working",
+      "port zips not showing",
+      "portmaster offline install"
+    ],
     "short": "Most likely the zip is not in the autoinstall folder, or it is a copy that did not check out. The app checks the copies first.",
     "body": [
-      { "type": "p", "text": "Most likely reason: a zip was not copied, or it did not match its checksum. Checks run before any copy." },
-      { "type": "p", "text": "What to do: open Add port zips to PortMaster in the Tools tab and read the check. Undo is in History. Whether PortMaster installs without Wi-Fi is not yet confirmed on a real handheld." }
+      {
+        "type": "p",
+        "text": "Most likely reason: a zip was not copied, or it did not match its checksum. Checks run before any copy."
+      },
+      {
+        "type": "p",
+        "text": "What to do: open Add port zips to PortMaster in the Tools tab and read the check. Undo is in History. Whether PortMaster installs without Wi-Fi is not yet confirmed on a real handheld."
+      }
     ],
     "where": "portmaster-install",
-    "links": ["autoinstall", "checksum", "history-word", "known-problems-word"],
+    "links": [
+      "autoinstall",
+      "checksum",
+      "history-word",
+      "known-problems-word"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -33,14 +66,31 @@
     "id": "ports-not-complete",
     "kind": "problem",
     "title": "A port goes black, then returns to the game list",
-    "also": ["port black screen", "port returns to menu", "port won't start", "port not starting", "port loading then menu"],
+    "also": [
+      "port black screen",
+      "port returns to menu",
+      "port won't start",
+      "port not starting",
+      "port loading then menu"
+    ],
     "short": "Most likely the port was not installed completely. Switching the handheld off while it was still installing is the likely cause, not proven.",
     "body": [
-      { "type": "p", "text": "Most likely reason: the start scripts or most of the port's files are damaged or missing. On a copy of a real card, the scripts held zeros or random bytes. The app cannot prove why." },
-      { "type": "p", "text": "What to do: open Ports in the Tools tab and read the state of each port. Back up the port first, then get the port again from its own source." }
+      {
+        "type": "p",
+        "text": "Most likely reason: the start scripts or most of the port's files are damaged or missing. On a copy of a real card, the scripts held zeros or random bytes. The app cannot prove why."
+      },
+      {
+        "type": "p",
+        "text": "What to do: open Ports in the Tools tab and read the state of each port. Back up the port first, then get the port again from its own source."
+      }
     ],
     "where": "ports",
-    "links": ["port", "backup-first", "portmaster", "known-problems-word"],
+    "links": [
+      "port",
+      "backup-first",
+      "portmaster",
+      "known-problems-word"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -48,14 +98,30 @@
     "id": "problem-no-sound",
     "kind": "problem",
     "title": "There is no sound from the game or the menu",
-    "also": ["no audio", "silent", "mute", "no sound", "volume zero"],
+    "also": [
+      "no audio",
+      "silent",
+      "mute",
+      "no sound",
+      "volume zero"
+    ],
     "short": "Most likely the volume is down or muted in the handheld's menu. The app cannot test sound on a handheld.",
     "body": [
-      { "type": "p", "text": "Most likely reason: the volume is low or muted. Some menu sounds may be silenced by a theme." },
-      { "type": "p", "text": "What to do: check the volume in the handheld's own menu. Then open Menu sounds in the Tools tab to see whether the sounds were changed or silenced." }
+      {
+        "type": "p",
+        "text": "Most likely reason: the volume is low or muted in the handheld's own menu."
+      },
+      {
+        "type": "p",
+        "text": "What to do: check the volume in the handheld's menu. Then open Menu sounds in the Tools tab to see whether the sounds were changed or silenced."
+      }
     ],
     "where": "theme-sounds",
-    "links": ["menu-sounds", "startup-volume", "known-problems-word"],
+    "links": [
+      "menu-sounds",
+      "startup-volume",
+      "known-problems-word"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -63,14 +129,30 @@
     "id": "problem-wrong-time",
     "kind": "problem",
     "title": "The time or date is wrong after I switch off",
-    "also": ["clock wrong", "wrong date", "time reset", "date wrong", "time after restart"],
+    "also": [
+      "clock wrong",
+      "wrong date",
+      "time reset",
+      "date wrong",
+      "time after restart"
+    ],
     "short": "Most likely the handheld has no clock battery, so the time is not kept after a full power-off.",
     "body": [
-      { "type": "p", "text": "Most likely reason: the handheld does not keep time when it is off. Save dates can look strange because of this." },
-      { "type": "p", "text": "What to do: open the Handheld tab and read Before you change the clock. Set the time zone and clock there, then check the time after a restart." }
+      {
+        "type": "p",
+        "text": "Most likely reason: the handheld does not keep time when it is off. Save dates can look strange because of this."
+      },
+      {
+        "type": "p",
+        "text": "What to do: open the Handheld tab and read Before you change the clock. Set the time zone and clock there, then check the time after a restart."
+      }
     ],
     "where": "handheld",
-    "links": ["clock-word", "time-zone", "known-problems-word"],
+    "links": [
+      "clock-word",
+      "time-zone",
+      "known-problems-word"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -78,14 +160,29 @@
     "id": "problem-volume-not-kept",
     "kind": "problem",
     "title": "The volume is not the level I chose at start-up",
-    "also": ["startup volume wrong", "volume resets", "volume at start wrong", "volume after restart"],
+    "also": [
+      "startup volume wrong",
+      "volume resets",
+      "volume at start wrong",
+      "volume after restart"
+    ],
     "short": "Most likely the handheld app is not on the card, or the new level takes effect only at the next start.",
     "body": [
-      { "type": "p", "text": "Most likely reason: the setting needs the handheld app. It takes effect at the next start, not while the handheld is on." },
-      { "type": "p", "text": "What to do: check the Handheld app section in the Handheld tab. Then restart the handheld from its menu and check the volume again." }
+      {
+        "type": "p",
+        "text": "Most likely reason: the setting needs the handheld app. It takes effect at the next start, not while the handheld is on."
+      },
+      {
+        "type": "p",
+        "text": "What to do: check the Handheld app section in the Handheld tab. Then restart the handheld from its menu and check the volume again."
+      }
     ],
     "where": "handheld",
-    "links": ["startup-volume", "handheld-app-word", "known-problems-word"],
+    "links": [
+      "startup-volume",
+      "handheld-app-word",
+      "known-problems-word"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -93,14 +190,31 @@
     "id": "problem-wifi-not-joining",
     "kind": "problem",
     "title": "The handheld does not join my Wi-Fi",
-    "also": ["wifi not connecting", "no wifi", "cannot connect wifi", "wifi password wrong", "wifi file not working"],
+    "also": [
+      "wifi not connecting",
+      "no wifi",
+      "cannot connect wifi",
+      "wifi password wrong",
+      "wifi file not working"
+    ],
     "short": "Most likely the network name or password in the Wi-Fi file is wrong, or the handheld has no Wi-Fi of its own.",
     "body": [
-      { "type": "p", "text": "Most likely reason: a typing mistake in the name or password, or no Wi-Fi built in. The Handheld tab says which." },
-      { "type": "p", "text": "What to do: check the Handheld tab for Wi-Fi on this handheld. Then write the Wi-Fi file again with the Wi-Fi for the handheld tool, and start the handheld once." }
+      {
+        "type": "p",
+        "text": "Most likely reason: a typing mistake in the name or password, or no Wi-Fi built in. The Handheld tab says which."
+      },
+      {
+        "type": "p",
+        "text": "What to do: check the Handheld tab for Wi-Fi on this handheld. Then write the Wi-Fi file again with the Wi-Fi for the handheld tool, and start the handheld once."
+      }
     ],
     "where": "wifi-file",
-    "links": ["wifi-keyfile", "wifi-word", "password-word", "known-problems-word"],
+    "links": [
+      "wifi-keyfile",
+      "wifi-word",
+      "password-word",
+      "known-problems-word"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -108,14 +222,29 @@
     "id": "problem-usb-wifi-not-found",
     "kind": "problem",
     "title": "My USB Wi-Fi adapter is not found",
-    "also": ["usb wifi not working", "wifi dongle not detected", "adapter not found", "usb wifi no signal"],
+    "also": [
+      "usb wifi not working",
+      "wifi dongle not detected",
+      "adapter not found",
+      "usb wifi no signal"
+    ],
     "short": "Most likely the adapter is not on the app's list of working adapters, or it was plugged in after the handheld started.",
     "body": [
-      { "type": "p", "text": "Most likely reason: the handheld checks for adapters only when it starts. The app's list may not have this adapter." },
-      { "type": "p", "text": "What to do: look the adapter up in Will this Wi-Fi adapter work? by its USB ID or name. Then plug it in before you start the handheld." }
+      {
+        "type": "p",
+        "text": "Most likely reason: the handheld checks for adapters only when it starts. The app's list may not have this adapter."
+      },
+      {
+        "type": "p",
+        "text": "What to do: look the adapter up in Will this Wi-Fi adapter work? by its USB ID or name. Then plug it in before you start the handheld."
+      }
     ],
     "where": "wifi-adapters",
-    "links": ["wifi-adapter", "wifi-word", "known-problems-word"],
+    "links": [
+      "wifi-adapter",
+      "wifi-word",
+      "known-problems-word"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -123,14 +252,30 @@
     "id": "problem-no-logs",
     "kind": "problem",
     "title": "The Logs tab says there are no logs",
-    "also": ["no logs", "logs empty", "no log files", "nothing in logs"],
+    "also": [
+      "no logs",
+      "logs empty",
+      "no log files",
+      "nothing in logs"
+    ],
     "short": "Most likely the logs only appear after a game is played, or after logging is turned on in the emulator.",
     "body": [
-      { "type": "p", "text": "Most likely reason: logging is off, or no game has been played since it was turned on." },
-      { "type": "p", "text": "What to do: open RetroArch and go to Settings. Turn on Log to File and Logging Verbosity, play a game, then open the Logs tab again." }
+      {
+        "type": "p",
+        "text": "Most likely reason: logging is off, or no game has been played since it was turned on."
+      },
+      {
+        "type": "p",
+        "text": "What to do: open RetroArch and go to Settings. Turn on Log to File and Logging Verbosity, play a game, then open the Logs tab again."
+      }
     ],
     "where": "logs",
-    "links": ["log-word", "log-to-file", "retroarch", "known-problems-word"],
+    "links": [
+      "log-word",
+      "log-to-file",
+      "retroarch",
+      "known-problems-word"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -138,14 +283,30 @@
     "id": "problem-no-problem-recognised",
     "kind": "problem",
     "title": "The logs say No problems we recognise, but the game fails",
-    "also": ["no problems recognised", "log says fine", "log clean", "app says no problem"],
+    "also": [
+      "no problems recognised",
+      "log says fine",
+      "log clean",
+      "app says no problem"
+    ],
     "short": "Most likely the problem is not one the app knows. No problems we recognise is not the same as no problem.",
     "body": [
-      { "type": "p", "text": "Most likely reason: the log holds a message the app has no explanation for." },
-      { "type": "p", "text": "What to do: ask for help safely. Make a help bundle, read it, and share only the log lines you checked. Never share games, BIOS files, saves or a password." }
+      {
+        "type": "p",
+        "text": "Most likely reason: the log holds a message the app has no explanation for."
+      },
+      {
+        "type": "p",
+        "text": "What to do: ask for help safely. Make a help bundle, read it, and share only the log lines you checked. Never share games, BIOS files, saves or a password."
+      }
     ],
     "where": "logs",
-    "links": ["log-word", "help-bundle-word", "ask-for-help-word", "known-problems-word"],
+    "links": [
+      "log-word",
+      "help-bundle-word",
+      "ask-for-help-word",
+      "known-problems-word"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -153,14 +314,30 @@
     "id": "problem-bios-missing",
     "kind": "problem",
     "title": "The game says a BIOS file is missing",
-    "also": ["bios missing", "missing bios", "needs bios", "bios not found", "system file missing"],
+    "also": [
+      "bios missing",
+      "missing bios",
+      "needs bios",
+      "bios not found",
+      "system file missing"
+    ],
     "short": "Most likely the BIOS file for that console is not on the card. The app cannot supply it.",
     "body": [
-      { "type": "p", "text": "Most likely reason: a system file some emulators need is not on the card, or has the wrong name." },
-      { "type": "p", "text": "What to do: open BIOS files in the Tools tab to see which files are missing. The file must come from your own console. The app does not say where to get it." }
+      {
+        "type": "p",
+        "text": "Most likely reason: a system file some emulators need is not on the card, or has the wrong name."
+      },
+      {
+        "type": "p",
+        "text": "What to do: open BIOS files in the Tools tab to see which files are missing. The file must come from your own console. The app does not say where to get it."
+      }
     ],
     "where": "bios-check",
-    "links": ["bios", "backup-first", "known-problems-word"],
+    "links": [
+      "bios",
+      "backup-first",
+      "known-problems-word"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -168,14 +345,30 @@
     "id": "problem-arcade-not-starting",
     "kind": "problem",
     "title": "An arcade or Neo Geo game will not start",
-    "also": ["arcade won't start", "neo geo not starting", "mame game", "parent missing", "arcade game fails"],
+    "also": [
+      "arcade won't start",
+      "neo geo not starting",
+      "mame game",
+      "parent missing",
+      "arcade game fails"
+    ],
     "short": "Most likely a parent game or a BIOS file is missing, or the files are from another version.",
     "body": [
-      { "type": "p", "text": "Most likely reason: the parent game, a BIOS file, or the version of the files does not match." },
-      { "type": "p", "text": "What to do: open Check arcade games in the Tools tab. It names the missing parent or BIOS file. It does not say where to get them." }
+      {
+        "type": "p",
+        "text": "Most likely reason: the parent game, a BIOS file, or the version of the files does not match."
+      },
+      {
+        "type": "p",
+        "text": "What to do: open Check arcade games in the Tools tab. It names the missing parent or BIOS file. It does not say where to get them."
+      }
     ],
     "where": "arcade-sets",
-    "links": ["arcade-parent", "bios", "known-problems-word"],
+    "links": [
+      "arcade-parent",
+      "bios",
+      "known-problems-word"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -183,14 +376,31 @@
     "id": "problem-card-taken-out",
     "kind": "problem",
     "title": "A message says the card was taken out",
-    "also": ["card was taken out", "card unplugged", "card removed", "put it back in", "card gone"],
+    "also": [
+      "card was taken out",
+      "card unplugged",
+      "card removed",
+      "put it back in",
+      "card gone"
+    ],
     "short": "Most likely the card was pulled out while the app was reading or writing it. Nothing is written after that point.",
     "body": [
-      { "type": "p", "text": "Most likely reason: the card was unplugged or the reader was disturbed during the step." },
-      { "type": "p", "text": "What to do: put the card back in and try again. A change that did not finish is reported as not finished. Check the History tab for what was and was not changed." }
+      {
+        "type": "p",
+        "text": "Most likely reason: the card was unplugged or the reader was disturbed during the step."
+      },
+      {
+        "type": "p",
+        "text": "What to do: put the card back in and try again. A change that did not finish is reported as not finished. Check the History tab for what was and was not changed."
+      }
     ],
     "where": "history",
-    "links": ["unplugged-card", "history-word", "eject", "known-problems-word"],
+    "links": [
+      "unplugged-card",
+      "history-word",
+      "eject",
+      "known-problems-word"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -198,14 +408,31 @@
     "id": "problem-history-undo-gone",
     "kind": "problem",
     "title": "Undo is not offered for an old change",
-    "also": ["cannot undo", "undo not possible", "undo gone", "no undo", "undo won't work"],
+    "also": [
+      "cannot undo",
+      "undo not possible",
+      "undo gone",
+      "no undo",
+      "undo won't work"
+    ],
     "short": "Most likely a later change has replaced the same files, so the earlier one cannot be undone safely.",
     "body": [
-      { "type": "p", "text": "Most likely reason: a later change has been made to the same files, or the change is not one the app can undo." },
-      { "type": "p", "text": "What to do: read the note next to the change in History. Use a backup, from the Backup tab, if you need the older files back." }
+      {
+        "type": "p",
+        "text": "Most likely reason: a later change has been made to the same files, or the change is not one the app can undo."
+      },
+      {
+        "type": "p",
+        "text": "What to do: read the note next to the change in History. Use a backup, from the Backup tab, if you need the older files back."
+      }
     ],
     "where": "history",
-    "links": ["history-word", "backup-first", "put-saves-back", "known-problems-word"],
+    "links": [
+      "history-word",
+      "backup-first",
+      "put-saves-back",
+      "known-problems-word"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -213,14 +440,31 @@
     "id": "problem-file-system-errors",
     "kind": "problem",
     "title": "The card check reports file system errors",
-    "also": ["file system errors", "card errors", "disk errors", "errors on card", "corrupt card"],
+    "also": [
+      "file system errors",
+      "card errors",
+      "disk errors",
+      "errors on card",
+      "corrupt card"
+    ],
     "short": "Most likely the way files are arranged on the card has damage. A card open on this computer during the check can also show false errors.",
     "body": [
-      { "type": "p", "text": "Most likely reason: damage to the card's file arrangement, or the card was open on this computer during the check." },
-      { "type": "p", "text": "What to do: make a backup first. Then run Check the card for errors again, with the card left alone. Do not format the card to fix an error." }
+      {
+        "type": "p",
+        "text": "Most likely reason: damage to the card's file arrangement, or the card was open on this computer during the check."
+      },
+      {
+        "type": "p",
+        "text": "What to do: make a backup first. Then run Check the card for errors again, with the card left alone. Do not format the card to fix an error."
+      }
     ],
     "where": "card-errors",
-    "links": ["card-errors-word", "backup-first", "never-format", "known-problems-word"],
+    "links": [
+      "card-errors-word",
+      "backup-first",
+      "never-format",
+      "known-problems-word"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -228,14 +472,31 @@
     "id": "problem-card-smaller-than-label",
     "kind": "problem",
     "title": "The card holds less than its label says",
-    "also": ["fake card", "smaller than label", "card size wrong", "not as big as label", "capacity wrong"],
+    "also": [
+      "fake card",
+      "smaller than label",
+      "card size wrong",
+      "not as big as label",
+      "capacity wrong"
+    ],
     "short": "Most likely the card is not the size on its label. Some cards hold less than they claim.",
     "body": [
-      { "type": "p", "text": "Most likely reason: the card reports a larger size than it can keep. The size test shows how much it really holds." },
-      { "type": "p", "text": "What to do: back up anything on the card first. Then run Is this card's size real? in the Tools tab. Keep the card's receipt, and do not rely on a card that fails the test." }
+      {
+        "type": "p",
+        "text": "Most likely reason: the card reports a larger size than it can keep. The size test shows how much it really holds."
+      },
+      {
+        "type": "p",
+        "text": "What to do: back up anything on the card first. Then run Is this card's size real? in the Tools tab. Keep the card's receipt, and do not rely on a card that fails the test."
+      }
     ],
     "where": "card-capacity",
-    "links": ["card-size", "backup-first", "card-health-word", "known-problems-word"],
+    "links": [
+      "card-size",
+      "backup-first",
+      "card-health-word",
+      "known-problems-word"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -243,14 +504,29 @@
     "id": "problem-no-tools-folder",
     "kind": "problem",
     "title": "The app says the card has no tools folder yet",
-    "also": ["no tools folder", "tools folder missing", "tools folder not found", "cannot write wifi file"],
+    "also": [
+      "no tools folder",
+      "tools folder missing",
+      "tools folder not found",
+      "cannot write wifi file"
+    ],
     "short": "Most likely the handheld has not started with this card yet, so it has not made the tools folder.",
     "body": [
-      { "type": "p", "text": "Most likely reason: the handheld has not started with this card. Its first start makes the folder." },
-      { "type": "p", "text": "What to do: start the handheld once with this card, shut it down from its menu, put the card back in your computer, and try the tool again." }
+      {
+        "type": "p",
+        "text": "Most likely reason: the handheld has not started with this card. Its first start makes the folder."
+      },
+      {
+        "type": "p",
+        "text": "What to do: start the handheld once with this card, shut it down from its menu, put the card back in your computer, and try the tool again."
+      }
     ],
     "where": "wifi-file",
-    "links": ["tools-folder", "shutdown-word", "known-problems-word"],
+    "links": [
+      "tools-folder",
+      "shutdown-word",
+      "known-problems-word"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -258,14 +534,30 @@
     "id": "problem-theme-no-picture",
     "kind": "problem",
     "title": "A theme shows no picture, or a video is not set aside",
-    "also": ["theme no picture", "theme missing picture", "video not set aside", "theme video", "theme blank"],
+    "also": [
+      "theme no picture",
+      "theme missing picture",
+      "video not set aside",
+      "theme video",
+      "theme blank"
+    ],
     "short": "Most likely the theme has no picture, or the menu is using the video. The app does not set a video aside it cannot move.",
     "body": [
-      { "type": "p", "text": "Most likely reason: the theme has no picture, or the menu is using the video right now." },
-      { "type": "p", "text": "What to do: open Themes and video previews in the Tools tab. It marks a theme with no picture. If a video cannot be set aside, nothing is changed. Try again later." }
+      {
+        "type": "p",
+        "text": "Most likely reason: the theme has no picture, or the menu is using the video right now."
+      },
+      {
+        "type": "p",
+        "text": "What to do: open Themes and video previews in the Tools tab. It marks a theme with no picture. If a video cannot be set aside, nothing is changed. Try again later."
+      }
     ],
     "where": "theme-video",
-    "links": ["theme", "video-preview", "known-problems-word"],
+    "links": [
+      "theme",
+      "video-preview",
+      "known-problems-word"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -273,14 +565,30 @@
     "id": "problem-cheat-not-saved",
     "kind": "problem",
     "title": "My cheat code is not saved",
-    "also": ["cheat not saved", "cheat not working", "cheat gone", "cheat not applied", "cheat already in list"],
+    "also": [
+      "cheat not saved",
+      "cheat not working",
+      "cheat gone",
+      "cheat not applied",
+      "cheat already in list"
+    ],
     "short": "Most likely the change was not saved yet, the code is already listed, or the code was typed wrongly.",
     "body": [
-      { "type": "p", "text": "Most likely reason: nothing is saved until you press Save to card. A code can only be listed once." },
-      { "type": "p", "text": "What to do: check the code list for the game, press Save to card, then play again. Keep a copy of the cheat file before you change a lot." }
+      {
+        "type": "p",
+        "text": "Most likely reason: nothing is saved until you press Save to card. A code can only be listed once."
+      },
+      {
+        "type": "p",
+        "text": "What to do: check the code list for the game, press Save to card, then play again. Keep a copy of the cheat file before you change a lot."
+      }
     ],
     "where": "games",
-    "links": ["cheat-code", "backup-first", "known-problems-word"],
+    "links": [
+      "cheat-code",
+      "backup-first",
+      "known-problems-word"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -288,14 +596,31 @@
     "id": "problem-patched-game-wont-start",
     "kind": "problem",
     "title": "A patched copy of a game does not start",
-    "also": ["patch not working", "patched game fails", "patch wrong", "patched copy broken", "ips not working"],
+    "also": [
+      "patch not working",
+      "patched game fails",
+      "patch wrong",
+      "patched copy broken",
+      "ips not working"
+    ],
     "short": "Most likely the patch was made for another version of the game, or it does not match this file.",
     "body": [
-      { "type": "p", "text": "Most likely reason: the patch and the game do not match. A patch of the wrong type or for the wrong game will not apply." },
-      { "type": "p", "text": "What to do: the original game is never changed, so play it to check. Use Apply a patch to a game again with the right patch, or try the fix on a new copy." }
+      {
+        "type": "p",
+        "text": "Most likely reason: the patch and the game do not match. A patch of the wrong type or for the wrong game will not apply."
+      },
+      {
+        "type": "p",
+        "text": "What to do: the original game is never changed, so play it to check. Use Apply a patch to a game again with the right patch, or try the fix on a new copy."
+      }
     ],
     "where": "patches",
-    "links": ["patch", "ips-bps", "game-breaks-word", "known-problems-word"],
+    "links": [
+      "patch",
+      "ips-bps",
+      "game-breaks-word",
+      "known-problems-word"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -303,14 +628,28 @@
     "id": "problem-screenshots-missing",
     "kind": "problem",
     "title": "The screenshot gallery is empty",
-    "also": ["no screenshots", "screenshots missing", "screenshot folder empty", "no screenshots found"],
+    "also": [
+      "no screenshots",
+      "screenshots missing",
+      "screenshot folder empty",
+      "no screenshots found"
+    ],
     "short": "Most likely no screenshots have been taken on this card yet, or they are kept in another folder.",
     "body": [
-      { "type": "p", "text": "Most likely reason: no screenshots exist on this card, or the handheld saved them elsewhere." },
-      { "type": "p", "text": "What to do: take a screenshot on the handheld, then open the Screenshot gallery again. The app only shows what it finds on the card." }
+      {
+        "type": "p",
+        "text": "Most likely reason: no screenshots exist on this card, or the handheld saved them elsewhere."
+      },
+      {
+        "type": "p",
+        "text": "What to do: take a screenshot on the handheld, then open the Screenshot gallery again. The app only shows what it finds on the card."
+      }
     ],
     "where": "screenshots",
-    "links": ["screenshot", "known-problems-word"],
+    "links": [
+      "screenshot",
+      "known-problems-word"
+    ],
     "outside": [],
     "tried": "no"
   }

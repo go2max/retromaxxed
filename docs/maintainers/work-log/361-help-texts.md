@@ -1,8 +1,8 @@
 # 361: help texts (the words, jobs and problems)
 
-**What it does.** Writes the text of the Help dictionary in `data/help/`: 121 words, 58 jobs, 38 problems, plus the five examples in `start.json` (one of them had a `where` fixed, see below). The reader in `src/core/help.ts` reads them. No screen is built here.
+**What it does.** Writes the text of the Help dictionary in `data/help/`: 137 words, 68 jobs and 42 problems in total, counting the five examples in `start.json`. Round 2 added the batch-7 features (damaged file list, Do it for me / Let me decide, complete and incomplete games, Join and shrink, CHD, second save copy, Known problems, I see an error, Check again, Set up my handheld, copy time, checksum, VirusTotal) and merged the black-screen entries into one. The reader in `src/core/help.ts` reads them. No screen is built here.
 
-**Files.** `data/help/words-a.json`, `words-b.json`, `words-c.json`, `jobs-a.json`, `jobs-b.json`, `jobs-c.json`, `problems-a.json`, `problems-b.json`; `data/help/start.json` (one `where` changed from `library-page` to `games`, because its own body says "Open the Games page"); `test/help-coverage.test.ts`; `test/fixtures/help-phrases.json` (60 phrases, each with the entry id it should find).
+**Files.** `data/help/words-a.json`, `words-b.json`, `words-c.json`, `jobs-a.json`, `jobs-b.json`, `jobs-c.json`, `problems-a.json`, `problems-b.json`; `data/help/start.json` (one `where` changed from `library-page` to `games`, because its own body says "Open the Games page"); `test/help-coverage.test.ts`; `test/fixtures/help-phrases.json` (122 phrases with misspellings, each with the entry id it should find). The VirusTotal screen is not in the app yet, so its two words have no page (`where: null`).
 
 **Decisions.** Every entry has `tried: "no"`: nothing has been run on a real handheld. Known problems use the six ids from `data/patches.json`, so the links match. Entries with no single page use `where: null` (only `system`).
 
@@ -16,7 +16,7 @@
 |---|---|---|
 | Every page and tool has a link | met (59 targets, 0 without) | `help-coverage.test.ts` "gives every page and tool at least one entry" |
 | No link leads nowhere, no entry without a page or a reason | met | `help-coverage.test.ts` "points every where..." |
-| Search finds 60 everyday phrases | data only; search not built here | `help-coverage.test.ts` checks the fixture's ids |
+| Search finds at least 60 everyday phrases | data only; search not built here | `help-coverage.test.ts` checks the fixture's ids |
 | A person who doesn't know the words finds five answers offline | not met: needs a person | none |
 
 **Checks run.** `help-reader.test.ts` (8) and `help-coverage.test.ts` (4) pass. `npx tsc --noEmit` is clean. The coverage test was seen to fail on a bad `where` (a digit in a tool id, `ps1-cards`) before the regex was fixed.

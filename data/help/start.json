@@ -3,14 +3,31 @@
     "id": "sd-card",
     "kind": "word",
     "title": "SD card",
-    "also": ["memory card", "micro SD", "TF card", "card"],
+    "also": [
+      "memory card",
+      "micro SD",
+      "TF card",
+      "card"
+    ],
     "short": "The small memory card that the handheld starts from. Your games, saves and system files live on it.",
     "body": [
-      { "type": "p", "text": "The handheld reads its system and games from the card. If the card is missing or damaged, the handheld cannot start." },
-      { "type": "list", "items": ["Take the card out only when the handheld is switched off.", "Keep a copy of your saves before you change anything."] }
+      {
+        "type": "p",
+        "text": "The handheld reads its system and games from the card. If the card is missing or damaged, the handheld cannot start."
+      },
+      {
+        "type": "list",
+        "items": [
+          "Take the card out only when the handheld is switched off.",
+          "Keep a copy of your saves before you change anything."
+        ]
+      }
     ],
     "where": "card-health",
-    "links": ["system", "save-state"],
+    "links": [
+      "system",
+      "save-state"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -18,13 +35,23 @@
     "id": "system",
     "kind": "word",
     "title": "System",
-    "also": ["operating system", "OS", "firmware", "image"],
+    "also": [
+      "operating system",
+      "OS",
+      "firmware",
+      "image"
+    ],
     "short": "The software that makes the handheld start and run games, such as ArkOS, installed on the card.",
     "body": [
-      { "type": "p", "text": "The system is separate from your games. You can change or repair the system without losing the games on the card, but check first." }
+      {
+        "type": "p",
+        "text": "The system is separate from your games. You can change or repair the system without losing the games on the card, but check first."
+      }
     ],
     "where": null,
-    "links": ["sd-card"],
+    "links": [
+      "sd-card"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -32,13 +59,22 @@
     "id": "save-state",
     "kind": "word",
     "title": "Save state",
-    "also": ["quick save", "savestate", "suspend point"],
+    "also": [
+      "quick save",
+      "savestate",
+      "suspend point"
+    ],
     "short": "A snapshot of a game at one moment. It lets you carry on from that point, not from the game's own save.",
     "body": [
-      { "type": "p", "text": "A save state belongs to one game and one emulator. It may not work on another handheld or with another version of the emulator." }
+      {
+        "type": "p",
+        "text": "A save state belongs to one game and one emulator. It may not work on another handheld or with another version of the emulator."
+      }
     ],
     "where": "save-convert",
-    "links": ["sd-card"],
+    "links": [
+      "sd-card"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -46,14 +82,32 @@
     "id": "black-screen",
     "kind": "problem",
     "title": "The screen stays black",
-    "also": ["black screen", "no picture", "nothing shows"],
-    "short": "The handheld turns on but the screen stays black. Often the card or the start-up files are the cause.",
+    "also": [
+      "black screen",
+      "blank screen",
+      "no picture",
+      "screen black",
+      "nothing on screen",
+      "logo then black"
+    ],
+    "short": "The handheld turns on, but the screen stays black. Most likely a start-up file or the screen file is wrong. The app cannot prove which.",
     "body": [
-      { "type": "p", "text": "Check first that the card is pushed fully in and that it is the card the handheld starts from." },
-      { "type": "list", "items": ["Switch off, wait ten seconds, and switch on again.", "Open the Black screen tool to look at the start-up files."] }
+      {
+        "type": "p",
+        "text": "Most likely reason: a start-up file or the hardware file for the screen does not match the handheld. A black screen has many causes, so the app gives the most likely one only."
+      },
+      {
+        "type": "p",
+        "text": "What to do: follow the steps in How do I find out why the screen stays black? Do not pull the power only because it restarts."
+      }
     ],
     "where": "black-screen",
-    "links": ["sd-card"],
+    "links": [
+      "job-black-screen",
+      "hardware-files",
+      "start-up-files",
+      "known-problems-word"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -61,15 +115,37 @@
     "id": "copy-games",
     "kind": "job",
     "title": "Copy games to the card",
-    "also": ["add games", "put games on the card", "install games"],
+    "also": [
+      "add games",
+      "put games on the card",
+      "install games"
+    ],
     "short": "Put game files into the games folder of the card, one console at a time.",
     "body": [
-      { "type": "list", "items": ["Connect the card to the computer with a card reader.", "Open the Games page and choose the console.", "Add the files and check the preview before you confirm."] },
-      { "type": "p", "text": "Nothing is copied until you press the button. Every change can be undone in History." }
+      {
+        "type": "list",
+        "items": [
+          "Connect the card to the computer with a card reader.",
+          "Open the Games page and choose the console.",
+          "Add the files and check the preview before you confirm."
+        ]
+      },
+      {
+        "type": "p",
+        "text": "Nothing is copied until you press the button. Every change can be undone in History."
+      }
     ],
     "where": "games",
-    "links": ["sd-card", "black-screen"],
-    "outside": [{ "label": "Project on GitHub", "url": "https://github.com/go2max/rk3326-studio/" }],
+    "links": [
+      "sd-card",
+      "black-screen"
+    ],
+    "outside": [
+      {
+        "label": "Project on GitHub",
+        "url": "https://github.com/go2max/rk3326-studio/"
+      }
+    ],
     "tried": "no"
   }
 ]
