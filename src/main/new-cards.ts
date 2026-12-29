@@ -89,7 +89,7 @@ export type WorkOutcome =
   | { status: 'no-room'; needed: number; free: number; remountFailed?: string[] }
   /** Refused before anything changed, with the plain sentence to show. */
   | { status: 'refused'; text: string }
-  | { status: 'failed'; reason: 'read-error' | 'write-error' | 'check-mismatch' | 'source-card' | 'other'; remountFailed?: string[]; text?: string; games?: GamesReport }
+  | { status: 'failed'; reason: 'read-error' | 'write-error' | 'check-mismatch' | 'source-card' | 'not-permitted' | 'other'; remountFailed?: string[]; text?: string; games?: GamesReport }
   | { status: 'not-available' }
 
 export type LookOutcome =
@@ -926,6 +926,7 @@ export function makeRealWork(deps: RealDeps): NewCardsWork {
       const outcome = await runHelperJob({
         deps: deps.helper,
         token,
+        cardId: drive.id,
         writeJob: (job) =>
           writeCopyJob(job, { targetId: drive.id, targetName: drive.name, expectedSize: drive.size ?? 0, partitions: drive.partitions, destFolder: folder, baseName, gapsAllowed: false, token }, deps.platform),
         onProgress: (p) => progress({ stage: p.stage === 'checking' ? 'checking' : 'reading', done: p.done, total: p.total }),
@@ -933,6 +934,7 @@ export function makeRealWork(deps: RealDeps): NewCardsWork {
       })
       if (outcome.kind === 'declined') return { status: 'declined' }
       if (outcome.kind === 'cancelled') return { status: 'stopped' }
+      if (outcome.kind === 'not-permitted') return { status: 'failed', reason: 'not-permitted' }
       if (outcome.kind !== 'result') return { status: 'failed', reason: 'other' }
       const r = outcome.result as unknown as CopyHelperResult
       const remountFailed = r.remountFailed.map((f) => f.mountPath)
@@ -949,6 +951,7 @@ export function makeRealWork(deps: RealDeps): NewCardsWork {
       }
       if (r.reason === 'cancelled') return { status: 'stopped', remountFailed }
       if (r.reason === 'read-error') return { status: 'failed', reason: 'read-error', remountFailed }
+      if (r.reason === 'not-permitted') return { status: 'failed', reason: 'not-permitted', remountFailed }
       if (r.reason === 'check-mismatch') return { status: 'failed', reason: 'check-mismatch', remountFailed }
       return { status: 'failed', reason: 'other', remountFailed }
     },
@@ -976,6 +979,7 @@ export function makeRealWork(deps: RealDeps): NewCardsWork {
       const outcome = await runHelperJob({
         deps: deps.helper,
         token,
+        cardId: drive.id,
         writeJob: (folder) => writeComposedJob(folder, fields, deps.platform),
         onProgress: (p) => progress({ stage: stageOf(p.stage), done: p.done, total: p.total }),
         signal
@@ -1004,7 +1008,7 @@ export function makeRealWork(deps: RealDeps): NewCardsWork {
         )
         if (formatted.status === 'declined') return { status: 'declined' }
         if (formatted.status === 'refused') return { status: 'refused', text: formatted.text }
-        if (formatted.status === 'failed') return { status: 'failed', reason: 'other', text: formatted.text }
+        if (formatted.status === 'failed') return { status: 'failed', reason: formatted.reason === 'not-permitted' ? 'not-permitted' : 'other', text: formatted.text }
         if (formatted.status === 'not-ready') return { status: 'failed', reason: 'other', text: formatted.text }
       }
       // Looked up again after the format (or for the resumed games): the card's games part and its printed layout.
@@ -1116,12 +1120,15 @@ function mapJob(outcome: Awaited<ReturnType<typeof runHelperJob>>): WorkOutcome 
   if (outcome.kind === 'cancelled') return { status: 'stopped' }
   if (outcome.kind === 'busy') return { status: 'failed', reason: 'other' }
   if (outcome.kind === 'no-result') return { status: 'failed', reason: 'other' }
+  if (outcome.kind === 'not-permitted') return { status: 'failed', reason: 'not-permitted' }
   const r: HelperJobResult = outcome.result
   if (r.status === 'done') return { status: 'done', checked: r.checked === true, head: null }
   if (r.status === 'refused' && r.reason === 'not-allowed') return { status: 'not-available' }
   // The card is not the one confirmed any more, or is no longer in the reader: it was taken out, nothing is called ready.
   if (r.status === 'refused' && r.reason === 'changed') return { status: 'pulled' }
   if (r.status === 'refused') return { status: 'failed', reason: 'other' }
+  // A card the helper could not open (macOS removable-volume permission) is named as such, not as a write error.
+  if ((r.outcome as { reason?: unknown } | undefined)?.reason === 'not-permitted') return { status: 'failed', reason: 'not-permitted' }
   return { status: 'failed', reason: 'write-error' }
 }
 

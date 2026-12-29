@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { NOT_PERMITTED_TEXT } from '../src/core/flash/mac-access-words'
 import systems from '../data/systems.json'
 import {
   blockedText,
@@ -137,5 +138,15 @@ describe('step 7 wording for a second card', () => {
     expect(next).toContain('Options, Advanced and choose "Switch to SD2 for Roms"')
     expect(next).not.toMatch(/ready/i)
     expect(MENU_NAMES_NOTE).toContain('dArkOSRE')
+  })
+})
+
+describe('a Mac that did not let the app use the card', () => {
+  it('the write page says so, with the one sentence, and that nothing was written', () => {
+    const t = flashOutcomeText({ status: 'failed', reason: 'not-permitted', cardTouched: false })
+    expect(t.title).toBe('The card was not written.')
+    expect(t.body).toBe(NOT_PERMITTED_TEXT)
+    expect(t.body).toMatch(/Nothing was written\.$/)
+    expect(t.tone).toBe('bad')
   })
 })

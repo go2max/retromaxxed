@@ -1,6 +1,7 @@
 /** Plain words for the move flow. No React here, so the wording and the time estimate can be tested on their own. */
 import type { FlashOutcome, FlashRefusal } from '../../../core/move-types'
 import { formatSize } from '../format'
+import { NOT_PERMITTED_TEXT } from '../../../core/flash/mac-access-words'
 
 export const STEP_TITLES = [
   'Copy your games and saves to this computer',
@@ -129,6 +130,9 @@ export function flashOutcomeText(outcome: FlashOutcome): { title: string; body: 
           tone: 'bad'
         }
       : { title: 'Writing was cancelled.', body: 'It was stopped before the card changed.', next: 'Try again when you are ready.', tone: 'bad' }
+  }
+  if (outcome.reason === 'not-permitted') {
+    return { title: 'The card was not written.', body: NOT_PERMITTED_TEXT, next: 'The button below opens the setting.', tone: 'bad' }
   }
   if (outcome.reason === 'card-removed') {
     return {

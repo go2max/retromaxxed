@@ -54,6 +54,9 @@ mac:
   signIgnore:
     - /test-run/harness$
   hardenedRuntime: false
+  # macOS asks once for removable volumes; this sentence is the reason shown in that question (issue 365).
+  extendInfo:
+    NSRemovableVolumesUsageDescription: RK3326 Studio reads and writes the SD cards you choose.
   category: public.app-category.utilities
 linux:
   # Spelled out: the AppImage would otherwise be named x86_64, and the release check expects x64.

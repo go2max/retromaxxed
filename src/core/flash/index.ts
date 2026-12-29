@@ -11,6 +11,7 @@ import { checkFlash, resolveForCheck, type SourceCard } from './check'
 import { tryAcquireFlashLock } from './lock'
 import { createJobFolder, jobPaths, newToken, writeJob } from './job'
 import { privilegedLaunch, runCommand, type CommandRunner } from './platform'
+import { checkCardAccess, type RawOpen } from './mac-access'
 import { hashImageFile } from './write'
 import { FLASHING_ENABLED } from './switch'
 
@@ -41,6 +42,8 @@ export interface FlashDeps {
   jobRoot?: string
   protectedPaths?: string[]
   pollMs?: number
+  /** macOS card check (mac-access.ts). Tests inject it; the app uses the real open. */
+  rawOpen?: RawOpen
   /** How long the helper may run, including the wait for the password prompt. */
   launchTimeoutMs?: number
 }
@@ -55,7 +58,7 @@ export const defaultFlashDeps = (helperPath: string): FlashDeps => ({
 })
 
 const REFUSALS: FlashRefusal[] = ['not-allowed', 'too-small', 'image-on-card', 'is-source-card', 'changed']
-const FAILURES = ['card-removed', 'did-not-match', 'cancelled', 'other'] as const
+const FAILURES = ['card-removed', 'did-not-match', 'cancelled', 'not-permitted', 'other'] as const
 
 interface Running {
   folder: string
@@ -155,6 +158,16 @@ export async function startFlash(request: FlashRequest, deps: FlashDeps): Promis
     const paths = jobPaths(folder)
     const controller = new AbortController()
     running = { folder, controller }
+    // macOS: the removable-volume question comes first (the card check), then the password. Refused: nothing starts.
+    const access = await checkCardAccess(request.target.id, platform, deps.rawOpen)
+    if (access === 'not-permitted') {
+      running = null
+      return { status: 'failed', reason: 'not-permitted', cardTouched: false }
+    }
+    if (controller.signal.aborted) {
+      running = null
+      return { status: 'failed', reason: 'cancelled', cardTouched: false }
+    }
     request.onProgress?.({ stage: 'waiting-for-permission', done: 0, total: 0 })
 
     // The app says it is still here; the helper stops if this goes quiet.

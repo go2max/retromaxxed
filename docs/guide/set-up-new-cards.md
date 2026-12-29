@@ -31,6 +31,9 @@ The page says why, beside the card you chose. Examples: the card is your old car
 
 ## If something stops
 
+On a Mac, the page may say "Your Mac didn't let this app use the card". The button on the page opens System Settings at Removable Volumes. Turn it on for RK3326 Studio, then go on from the same step. Nothing was written. The same card goes on without a second ERASE, as after any other stop.
+
+
 - **Stop** stops a step at once. Nothing on the card is changed by the stop itself, and the step can be started again.
 - If the card is taken out while a step runs, put the same card back and press the button on the page.
 - If the app is closed while a step runs, open it again. The step is checked again before anything else happens.

@@ -68,11 +68,14 @@ export interface WriteResult {
   firstMismatch: number | null
 }
 
+/** Why a write failed. 'not-permitted': the card could not be opened (EPERM), e.g. macOS removable-volume permission. */
+export type WriteFailure = 'cancelled' | 'card-removed' | 'did-not-match' | 'not-permitted' | 'other'
+
 export class Stop extends Error {
-  readonly reason: 'cancelled' | 'card-removed' | 'did-not-match' | 'other'
+  readonly reason: WriteFailure
   readonly touched: boolean
 
-  constructor(reason: 'cancelled' | 'card-removed' | 'did-not-match' | 'other', touched: boolean) {
+  constructor(reason: WriteFailure, touched: boolean) {
     super(reason)
     this.reason = reason
     this.touched = touched
@@ -86,14 +89,15 @@ function codeOf(error: unknown): string | undefined {
   return typeof error === 'object' && error !== null && 'code' in error ? String((error as { code: unknown }).code) : undefined
 }
 
-/** Maps a failure on the card to card-removed or other. */
+/** Maps a failure on the card to card-removed, not-permitted (EPERM) or other. */
 export function cardFailure(error: unknown, touched: boolean): Stop {
   if (error instanceof Stop) return error
   const code = codeOf(error)
+  if (code === 'EPERM') return new Stop('not-permitted', touched)
   return new Stop(code && REMOVAL_CODES.has(code) ? 'card-removed' : 'other', touched)
 }
 
-function failed(reason: 'card-removed' | 'did-not-match' | 'cancelled' | 'other', touched: boolean, firstMismatch: number | null = null): WriteResult {
+function failed(reason: WriteFailure, touched: boolean, firstMismatch: number | null = null): WriteResult {
   return { outcome: { status: 'failed', reason, cardTouched: touched }, firstMismatch }
 }
 

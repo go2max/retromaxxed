@@ -6,6 +6,7 @@ import type { NewCardStep, PageView } from '../../../core/new-cards'
 import { eraseHint, LABEL, NUMBERED_STEPS, PRACTICE_CARDS, sizeText } from '../../../core/new-cards'
 import { HelpWord } from '../help/HelpWord'
 import { useHelpLevel } from '../help-level/useHelpLevel'
+import { MacSettingsButton } from '../move/MacSettingsButton'
 import './new-cards.css'
 
 /** A card in the reader, as the set-up start already lists it. The id is the app's own; the page never shows it. */
@@ -233,6 +234,7 @@ export function NewCardsPage({
       {page.lines.filter(Boolean).map((line) => (
         <p key={line}>{line}</p>
       ))}
+      {page.macSettings && <MacSettingsButton />}
 
       {!practice && page.step === 'old-card' && (
         <div className="new-cards-place">

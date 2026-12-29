@@ -389,6 +389,8 @@ const api = {
   openHelpLink: (url: string): Promise<boolean> => ipcRenderer.invoke('help:outside', url),
   /** Opens the handheld app's code on GitHub. The address is fixed in the main process. */
   openHandheldSource: (): Promise<void> => ipcRenderer.invoke('links:handheld-app'),
+  /** macOS: opens System Settings at Removable Volumes. The address is fixed in the main process. */
+  openRemovableSettings: (): Promise<void> => ipcRenderer.invoke('links:removable-settings'),
   /** Opens the report form with these answers filled in. The address is built in the main process. */
   reportDevice: (fields: Record<string, string>): Promise<{ status: 'opened' | 'refused' | 'failed' }> =>
     ipcRenderer.invoke('links:report-device', fields),

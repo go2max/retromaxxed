@@ -182,7 +182,7 @@ describe('the card from the issue', () => {
 
   it('says it cannot repair the card and needs the full offline installer', async () => {
     const part = only(await check())
-    expect(part.next).toMatch(/can't repair PortMaster yet/)
+    expect(part.next).toMatch(/full offline installer.*Add port zips to PortMaster/)
     expect(part.next).toMatch(/full offline installer/)
   })
 

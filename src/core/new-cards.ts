@@ -13,6 +13,8 @@
  * - Nothing is written unless a card has been accepted in the same state and ERASE is typed for it.
  */
 
+import { NOT_PERMITTED_TEXT } from './flash/mac-access-words'
+
 /**
  * The switch for real writes in this flow (copy, system card, games card, eject). On: the start page leads to the
  * guided steps. Off: the flow runs only as "Try it with practice cards". The main process checks this too, not only the
@@ -108,7 +110,7 @@ export type NewCardsEvent =
   | { type: 'start' }
   | { type: 'progress'; progress: CopyProgress }
   | { type: 'finished'; checked: boolean }
-  | { type: 'failed'; reason: 'read-error' | 'write-error' | 'check-mismatch' | 'no-room' | 'not-available' | 'look-missing' | 'source-card' | 'other' }
+  | { type: 'failed'; reason: 'read-error' | 'write-error' | 'check-mismatch' | 'no-room' | 'not-available' | 'look-missing' | 'source-card' | 'not-permitted' | 'other' }
   | { type: 'stop' }
   | { type: 'card-removed' }
   | { type: 'password-declined' }
@@ -368,6 +370,7 @@ export function nextState(state: NewCardsState, event: NewCardsEvent, ctx: NewCa
       'check-mismatch': 'The card did not match when it was read back. Start again.',
       'not-available': 'Writing is switched off in this version of the app, so nothing was written. Nothing on the card was changed.',
       'source-card': 'This is your old card, so nothing was written to it. Put in a new card. Nothing on the card was changed.',
+      'not-permitted': NOT_PERMITTED_TEXT,
       'look-missing': "The look of the menu didn't copy completely: the themes are missing on the new card. It is not called ready. Start again with the same card.",
       other: 'Something went wrong. The card is not used. Start again.'
     }[event.reason]
@@ -432,6 +435,8 @@ export interface PageView {
   refused: boolean
   /** The reason in plain words. Empty when none. */
   reason: string
+  /** True when the reason is the macOS removable-volume one: the page shows the button that opens System Settings. */
+  macSettings: boolean
   /** Shown only when the person chose "Let me decide": the technical steps of this part. */
   details: string[]
   /** Shown when the person may leave this step and come back later. */
@@ -469,7 +474,9 @@ export function pageFor(state: NewCardsState): PageView {
   // so the card can be put back in and chosen. Without it the page would have no way on.
   const noCardYet = state.card === null && (state.phase === 'stopped' || state.phase === 'pulled' || state.phase === 'declined' || state.phase === 'failed')
   const needsCard = cardStep && (state.phase === 'waiting-for-card' || state.phase === 'card-refused' || noCardYet)
-  const base = { step: state.step, stepNumber, title: TITLES[state.step], reason: state.reason }
+  // The Mac's removable-volume setting button shows only with the permission text on a failed step (mac-access-words.ts).
+  const macSettings = state.phase === 'failed' && state.reason === NOT_PERMITTED_TEXT
+  const base = { step: state.step, stepNumber, title: TITLES[state.step], reason: state.reason, macSettings }
   const afterClosed = afterClosedText(state)
   const refused = state.phase === 'card-refused'
 

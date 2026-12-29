@@ -26,6 +26,7 @@ Open **Move to a new system** in the app. It has seven steps. Do one step at a t
 - The app asks you to tick a box before it writes. Tick it only when you are sure the card in the list is the new card.
 - A practice run checks every step against the card. It changes nothing.
 - If the write stops part way, write it again to the same card before you use it.
+- On a Mac, the app may say "Your Mac didn't let this app use the card". Turn on Removable Volumes for RK3326 Studio in System Settings, Privacy & Security, Files and Folders, then try again. Nothing was written.
 - Some projects advise a particular tool. dArkOSRE advises Rufus on Windows, USB Image Tool, or Raspberry Pi Imager, and advises against balenaEtcher.
 
 ## Step 6: the first start
