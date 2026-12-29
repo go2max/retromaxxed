@@ -45,7 +45,7 @@ const parser = new XMLParser({
   htmlEntities: false,
   parseTagValue: false,
   trimValues: true,
-  isArray: (name) => ['view', 'image', 'include', 'variables'].includes(name)
+  isArray: (name) => ['view', 'image', 'include', 'variables', 'sound'].includes(name)
 })
 
 type Node = Record<string, unknown>
@@ -220,6 +220,86 @@ function textOf(value: unknown): string | null {
   if (typeof value === 'number') return String(value)
   if (Array.isArray(value)) return value.length === 1 ? textOf(value[0]) : null
   return null
+}
+
+/* ---- Music a theme names ---- */
+
+export interface ThemeSound {
+  /** "directory": a folder of music. "bgsound": one music file, played on its own. */
+  kind: 'directory' | 'bgsound'
+  /** Relative to the theme folder, "/" separated. */
+  path: string
+}
+
+/**
+ * The music a theme names in its "system" view: <sound name="directory"> (a folder) and <sound name="bgsound"> (one
+ * file), following <include>s. Only reads the XML text given. Paths that leave the theme or use unknown variables are
+ * left out. Pure: no disk access.
+ */
+export function analyseThemeSounds(xml: Map<string, string>): ThemeSound[] {
+  const out: ThemeSound[] = []
+  const unresolved = new Set<string>()
+  const unreadable = new Set<string>()
+  for (const entry of xml.keys()) {
+    const root = parseRoot(entry, xml, unreadable)
+    if (root === null) continue
+    const variables = new Map<string, string>()
+    collectVariables(root, variables)
+    collectSounds(entry, root, 0, { xml, variables, unresolved, unreadable, out, visiting: new Set([entry]) })
+  }
+  const seen = new Set<string>()
+  return out.filter((s) => {
+    const key = `${s.kind}\t${s.path}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  }).slice(0, 50)
+}
+
+interface SoundWalk {
+  xml: Map<string, string>
+  variables: Map<string, string>
+  unresolved: Set<string>
+  unreadable: Set<string>
+  out: ThemeSound[]
+  visiting: Set<string>
+}
+
+function collectSounds(entry: string, root: Node, depth: number, state: SoundWalk): void {
+  const dir = posix.dirname(entry)
+  for (const inc of asArray(root.include)) {
+    const target = textOf(inc)
+    if (target === null || depth >= THEME_LIMITS.maxIncludeDepth) continue
+    const rel = resolveRelative(dir, target, state.variables, state.unresolved)
+    if (rel === null || state.visiting.has(rel)) continue
+    const child = parseRoot(rel, state.xml, state.unreadable)
+    if (child === null) continue
+    collectVariables(child, state.variables)
+    state.visiting.add(rel)
+    collectSounds(rel, child, depth + 1, state)
+    state.visiting.delete(rel)
+  }
+  for (const view of asArray(root.view)) {
+    if (typeof view !== 'object' || view === null) continue
+    const names = String((view as Node)['@_name'] ?? '').split(',').map((s) => s.trim())
+    if (!names.includes('system')) continue
+    for (const sound of asArray((view as Node).sound)) {
+      if (typeof sound !== 'object' || sound === null) continue
+      const kind = String((sound as Node)['@_name'] ?? '')
+      if (kind !== 'directory' && kind !== 'bgsound') continue
+      const pathText = textOf((sound as Node).path)
+      if (pathText === null) continue
+      const rel = resolveRelative(dir, pathText, state.variables, state.unresolved)
+      if (rel !== null) state.out.push({ kind, path: rel })
+    }
+  }
+}
+
+/** The text of every XML file in a theme folder (not followed through links). Only reads. */
+export async function readThemeXml(folder: string): Promise<Map<string, string>> {
+  const xml = new Map<string, string>()
+  await gather(folder, '', 0, xml, new Set<string>(), [])
+  return xml
 }
 
 /* ---- The card ---- */

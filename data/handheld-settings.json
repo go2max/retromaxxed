@@ -316,5 +316,21 @@
         { "value": "integer", "label": "Sharp pixels" }
       ]
     }
+  ],
+  "sound": [
+    {
+      "id": "persystem_music",
+      "name": "Only play system-specific music folder",
+      "help": "The menu plays the music in bgmusic/ for the console you are on, plus files directly in bgmusic. Off plays every track in bgmusic and its subfolders as one random pool.",
+      "group": "Sound",
+      "file": "es_settings",
+      "key": "audio.persystem",
+      "style": "es",
+      "tag": "bool",
+      "values": [
+        { "value": "true", "label": "On" },
+        { "value": "false", "label": "Off" }
+      ]
+    }
   ]
 }
