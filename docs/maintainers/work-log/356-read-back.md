@@ -30,7 +30,7 @@ buffers and some card filesystems refuse it: not used. What works: fsync, then "
 re-mount (`src/core/eject.ts`). Most likely the read then comes from the card; not guaranteed.
 
 **Tests.** `test/verified-write.test.ts` (16), `test/written-log.test.ts` (10). Existing suites for changes, bring-over,
-boot, start-logo, saves, free space, cheats and format: 1,966 tests pass in 96 files after the helper was fixed
+boot, start-logo, saves, free space, cheats and format: 1,989 tests pass in 91 files after the merge
 (no existing test changed). Broke the compare once: 2 tests failed; restored.
 Speed (this container): 1,000 × 1 KB 1.3 s → 2.9 s; one 500 MB file 3.5 s → 3.4 s. Old numbers are a model of the old pattern.
 
