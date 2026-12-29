@@ -117,6 +117,7 @@ load_settings() {
   HIDDEN_SET=0
   HIDDEN=""
   SORT=""
+  THEME_CHOICE=""
   while IFS= read -r line || [ -n "$line" ]; do
     line=${line%$'\r'}
     case "$line" in
@@ -157,6 +158,10 @@ load_settings() {
       sort=*)
         value=${line#sort=}
         case "$value" in none|alpha|manufacturer|hardware|releaseDate) SORT=$value ;; esac
+        ;;
+      theme=*)
+        value=${line#theme=}
+        case "$value" in ''|.*) ;; *) printf '%s\n' "$value" | grep -qE '^[A-Za-z0-9_][A-Za-z0-9._ -]{0,79}$' && THEME_CHOICE=$value ;; esac
         ;;
     esac
   done < "$SETTINGS"
@@ -796,6 +801,29 @@ clock_remove_line() {
   [ -f "$SETTINGS" ] && [ ! -L "$SETTINGS" ] || return 0
   grep -q '^clock=' "$SETTINGS" || return 0
   grep -v '^clock=' "$SETTINGS" > "$tmp" && cat "$tmp" > "$SETTINGS" && rm -f -- "$tmp" || rm -f -- "$tmp"
+}
+
+# ---- Theme: the menu's theme, chosen in the desktop app (settings.conf "theme=") ----
+
+# Sets the menu's ThemeSet only when the chosen theme is still on the card with a readable theme.xml. Otherwise the
+# menu's own theme is put back from the journal, so an earlier choice never stays behind. No "theme=" line means the
+# journal's original line goes back, exactly as it was before the app changed it.
+apply_theme() {
+  local name="$THEME_CHOICE" dir=""
+  if [ -z "$name" ]; then
+    restore_matching themeset
+    return 0
+  fi
+  dir=$(theme_dir "$name") || dir=""
+  if [ -n "$dir" ] && [ -f "$dir/theme.xml" ] && [ ! -L "$dir/theme.xml" ] && [ -r "$dir/theme.xml" ] && [ -s "$dir/theme.xml" ]; then
+    set_key themeset "$ES_SETTINGS" ThemeSet es "<string name=\"ThemeSet\" value=\"$name\" />" ||
+      { CHOICE_NOTES+=("The theme $name could not be set in es_settings.cfg. The menu keeps its own theme."); write_choice_notes; }
+  else
+    CHOICE_NOTES+=("The theme $name is not on the card with a readable theme.xml, so the menu keeps its own theme.")
+    restore_matching themeset
+    write_choice_notes
+  fi
+  return 0
 }
 
 # ---- Backgrounds ----
@@ -2257,6 +2285,7 @@ before_stage() {
   apply_core_overrides
   apply_timezone
   apply_clock
+  apply_theme
   local theme="" use_pictures=0
   theme=$(theme_in_use)
 
