@@ -214,7 +214,8 @@ export function drive(
       }
     })
     child.on('error', () => finish({ status: 'failed', reason: 'engine-error' }))
-    child.on('exit', (code) => {
+    // 'close', not 'exit': a process can have ended while its last lines are still on their way here.
+    child.on('close', (code) => {
       if (settled) return
       if (killedBy === 'stopped') return finish({ status: 'failed', reason: 'stopped' })
       if (killedBy === 'timeout') return finish({ status: 'failed', reason: 'timeout' })

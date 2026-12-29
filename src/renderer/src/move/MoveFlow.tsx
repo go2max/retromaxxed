@@ -101,7 +101,29 @@ export function MoveFlow({ card, onExit }: { card: CardReport; onExit: () => voi
     onExit()
   }
 
-  if (status === 'loading') return <p>Getting ready…</p>
+  // The page shows at once. The card's own look (the flow's first read) may take a while on a big card, so the
+  // check at the top, which reads only disks and folders, is shown now and the steps come when they are ready.
+  const checkKey = view ? JSON.stringify([view.copy.folder, view.copy.choice ?? null, view.copy.done, view.copy.skipped, view.copy.plannedBytes ?? null, view.image !== null]) : ''
+  if (status === 'loading') {
+    return (
+      <section className="move" aria-labelledby="move-title">
+        <header className="move-head">
+          <div className="card-title">
+            <h1 id="move-title">Move to a new system</h1>
+            <div className="card-actions">
+              <button className="outline" onClick={onExit}>
+                Back to the card
+              </button>
+            </div>
+          </div>
+        </header>
+        <ComputerCheck driveId={driveId} refreshKey={checkKey} />
+        <p className="muted" role="status">
+          Looking at the card… the steps will show when this is done.
+        </p>
+      </section>
+    )
+  }
   if (status === 'gone') return <p className="callout problem" role="alert">That card is no longer connected. Plug it back in to try again.</p>
   if (status === 'error') return <p className="callout problem" role="alert">The move couldn't be started. Nothing was changed.</p>
   if (status === 'not-arkos' || !view) {

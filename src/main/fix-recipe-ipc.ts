@@ -31,6 +31,7 @@ function fixView(e: PatchEntry) {
 
 export interface RecipeIpcDeps {
   findDrive(id: unknown): Promise<Drive | null>
+  writeBlocked(drive: Drive): Promise<boolean>
   vaultFor(drive: Drive): string | null
   /** Runs a write under the shared busy flag. Reads don't use it. */
   run<R>(task: () => Promise<R>): Promise<R | Busy | { status: 'failed'; reason: 'other' }>
@@ -158,6 +159,7 @@ export function registerRecipeIpc(deps: RecipeIpcDeps): void {
     if (!entry || entry.gameId !== gameId) return { status: 'failed', reason: 'Open the fix again.' }
     return deps.run(async () => {
       const drive = await deps.findDrive(id)
+      if (drive && (await deps.writeBlocked(drive))) return { status: 'failed', reason: 'other' }
       if (!drive || !checkDrive(drive).ok) return { status: 'failed', reason: 'The card has gone.' }
       const out = await tryRecipePatch(drive, gameId, entry.recipe)
       if (out.status === 'done') {

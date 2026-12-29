@@ -68,7 +68,7 @@ const moveApi = {
     ipcRenderer.invoke('move:begin', driveId),
   startOver: (driveId: string): Promise<boolean> => ipcRenderer.invoke('move:start-over', driveId),
   go: (driveId: string, step: number): Promise<MoveView | null> => ipcRenderer.invoke('move:go', driveId, step),
-  copyChoose: (driveId: string): Promise<MoveView | null> => ipcRenderer.invoke('move:copy-choose', driveId),
+  copyChoose: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:copy-choose', driveId),
   copyPlan: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:copy-plan', driveId),
   copyStart: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:copy-start', driveId),
   copySkip: (driveId: string): Promise<MoveView | null> => ipcRenderer.invoke('move:copy-skip', driveId),
@@ -97,7 +97,9 @@ const moveApi = {
     skipCheck = false
   ): Promise<{ status: 'blocked'; why: string; found?: string | null } | { status: 'outcome'; outcome: FlashOutcome }> =>
     ipcRenderer.invoke('move:write', driveId, cardId, typed, anyway === true, acceptUnknown === true, skipCheck === true),
-  computerCheck: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:computer-check', driveId),
+  computerCheck: (driveId: string, fresh = false): Promise<unknown> => ipcRenderer.invoke('move:computer-check', driveId, fresh),
+  copyConsoles: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:copy-consoles', driveId),
+  copyChoice: (driveId: string, choice: unknown): Promise<unknown> => ipcRenderer.invoke('move:copy-choice', driveId, choice),
   cancelWrite: (): Promise<boolean> => ipcRenderer.invoke('move:write-cancel'),
   rufusCard: (driveId: string, cardId: string): Promise<unknown> => ipcRenderer.invoke('move:rufus-card', driveId, cardId),
   models: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:models', driveId),
@@ -127,7 +129,7 @@ const moveApi = {
 /** The games-card formatter. Ids and the typed name only. */
 const formatApi = {
   view: (systemDriveId: string): Promise<unknown> => ipcRenderer.invoke('format:view', systemDriveId),
-  run: (systemDriveId: string, cardId: string, options: { label: string; typedName: string | null }): Promise<unknown> =>
+  run: (systemDriveId: string, cardId: string, options: { label: string; typedName: string | null; backupMade?: boolean }): Promise<unknown> =>
     ipcRenderer.invoke('format:run', systemDriveId, cardId, options)
 }
 
@@ -146,6 +148,7 @@ const api = {
   helpLevel: helpLevelApi,
   listCards: (): Promise<Drive[]> => ipcRenderer.invoke('cards:list'),
   scanCard: (id: string): Promise<CardReport | null> => ipcRenderer.invoke('cards:scan', id),
+  cardFileList: (id: string): Promise<import('../core/write-gate').FileListStatus | null> => ipcRenderer.invoke('cards:file-list', id),
   /** A quick first look at a card: names and layout now, sizes follow through onSizesReady. */
   scanCardQuick: (id: string): Promise<CardReport | null> => ipcRenderer.invoke('cards:scan-quick', id),
   onSizesReady: (callback: (report: CardReport) => void): (() => void) => {

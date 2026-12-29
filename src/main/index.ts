@@ -1,3 +1,4 @@
+import { secondStartSteps } from './second-start'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, net, shell, type OpenDialogOptions, type WebContents } from 'electron'
 import { handheldSourceUrl } from '../core/source-link'
 import { randomBytes } from 'node:crypto'
@@ -68,6 +69,8 @@ import { toolsRunning } from './tools'
 import { applySavedTheme, registerThemeHandlers, windowBackground } from './theme'
 import { installHelpGate, loadHelpLevel, registerHelpLevelHandlers } from './help-level'
 import { registerTools } from './tools'
+import { gateCardWrite } from './write-gate'
+import { BLOCK_SENTENCE, fileListStatusOf, type FileListStatus } from '../core/write-gate'
 import { registerSaveHandlers } from './saves'
 import type {
   ApplyOutcome,
@@ -153,6 +156,21 @@ async function findRawDrive(id: unknown): Promise<Drive | null> {
 async function findDrive(id: unknown): Promise<Drive | null> {
   const found = await findRawDrive(id)
   return found ? withGamesPartition(found) : null
+}
+
+/** The gate for handlers that already hold a drive. True means the card may not be written. */
+async function cardWriteBlocked(drive: Drive): Promise<boolean> {
+  return !(await gateCardWrite(drive, vaultFor(drive))).ok
+}
+
+/**
+ * True when the card's file-list check says "don't write" (see write-gate.ts). Asked before a change claims the busy
+ * flag, so the check's reading doesn't hold it. A card that can't be found is not "blocked": the handler answers that.
+ */
+async function writeBlocked(id: unknown): Promise<boolean> {
+  const drive = await findDrive(id)
+  if (!drive) return false
+  return !(await gateCardWrite(drive, vaultFor(drive))).ok
 }
 
 /**
@@ -533,6 +551,13 @@ ipcMain.handle('cards:cleanup-choice-set', async (_event, choice: unknown): Prom
 })
 
 /** Only looks: how many leftover files are on the card. Changes nothing, so it doesn't take the busy flag. */
+/** What the card's file list says, for the pages that show it. Only reads. Null when the card isn't there. */
+ipcMain.handle('cards:file-list', async (_event, id: unknown): Promise<FileListStatus | null> => {
+  const drive = await findDrive(id)
+  if (!drive) return null
+  return fileListStatusOf(await gateCardWrite(drive, vaultFor(drive)))
+})
+
 ipcMain.handle('cards:cleanup-look', async (_event, id: unknown): Promise<{ found: number } | null> => {
   if (id === 'sample' || cleanupBlocked()) return null
   const drive = await findDrive(id)
@@ -545,6 +570,7 @@ ipcMain.handle('cards:cleanup-look', async (_event, id: unknown): Promise<{ foun
 ipcMain.handle('cards:cleanup-now', async (_event, id: unknown): Promise<{ status: string; removed: number }> => {
   if (id === 'sample') return { status: 'skipped', removed: 0 }
   if (cleanupBlocked()) return { status: 'busy', removed: 0 }
+  if (await writeBlocked(id)) return { status: 'failed', removed: 0 }
   busy = true
   try {
     const drive = await findDrive(id)
@@ -774,6 +800,7 @@ ipcMain.handle('changes:plan', async (_event, id: unknown, gameIds: unknown): Pr
 ipcMain.handle('changes:apply', async (event, id: unknown, planId: unknown): Promise<ApplyOutcome | null> => {
   if (typeof planId !== 'string') throw new Error('Invalid plan')
   if (busy) return { status: 'failed', reason: 'other' }
+  if (await writeBlocked(id)) return { status: 'failed', reason: 'other' }
   // Claim the flag before the first await, so no backup or second apply can start in between.
   busy = true
   const progress = progressSender(event.sender, 'changes:progress')
@@ -840,6 +867,7 @@ ipcMain.handle('changes:freePreview', async (_event, id: unknown, changeId: unkn
 ipcMain.handle('changes:free', async (event, id: unknown, changeId: unknown, typed: unknown): Promise<FreeOutcome | null> => {
   if (typeof changeId !== 'string') throw new Error('Invalid change')
   if (busy) return { status: 'failed', reason: 'other' }
+  if (await writeBlocked(id)) return { status: 'failed', reason: 'other' }
   busy = true
   const progress = progressSender(event.sender, 'changes:progress')
   let touched: string | null = null
@@ -868,6 +896,7 @@ ipcMain.handle('changes:check', async (_event, id: unknown) => {
 ipcMain.handle('changes:undoGroup', async (event, id: unknown, groupId: unknown, title: unknown): Promise<UndoOutcome | null> => {
   if (typeof groupId !== 'string' || typeof title !== 'string' || title.length > 300) throw new Error('Invalid group')
   if (busy) return { status: 'failed', reason: 'other' }
+  if (await writeBlocked(id)) return { status: 'failed', reason: 'other' }
   busy = true
   const progress = progressSender(event.sender, 'changes:progress')
   let touched: string | null = null
@@ -888,6 +917,7 @@ ipcMain.handle('changes:undoGroup', async (event, id: unknown, groupId: unknown,
 ipcMain.handle('changes:undo', async (event, id: unknown, changeId: unknown): Promise<UndoOutcome | null> => {
   if (typeof changeId !== 'string') throw new Error('Invalid change')
   if (busy) return { status: 'failed', reason: 'other' }
+  if (await writeBlocked(id)) return { status: 'failed', reason: 'other' }
   busy = true
   const progress = progressSender(event.sender, 'changes:progress')
   let touched: string | null = null
@@ -1131,6 +1161,7 @@ ipcMain.handle('art:picture-preview', async (_event, id: unknown, gameId: unknow
 ipcMain.handle('art:picture-apply', async (_event, id: unknown, gameId: unknown, version: unknown, token: unknown): Promise<ArtPictureOutcome> => {
   // Shares the busy flag with apply, undo and backup, and claims it before the first await.
   if (busy) return { status: 'failed', reason: 'Another change is running on this computer. Nothing was changed. Try again in a moment.' }
+  if (await writeBlocked(id)) return { status: 'failed', reason: BLOCK_SENTENCE }
   busy = true
   let touched: string | null = null
   try {
@@ -1184,6 +1215,7 @@ ipcMain.handle('cheats:folders', (): string[] => allConsoles().map((c) => c.fold
 // Saving shares the busy flag with apply, undo and backup, so a cheat file is never written while files are being moved.
 ipcMain.handle('cheats:save', async (_event, id: unknown, gameId: unknown, codes: unknown, version: unknown): Promise<CheatSaveOutcome> => {
   if (busy) return { status: 'failed', reason: 'other' }
+  if (await writeBlocked(id)) return { status: 'failed', reason: 'other' }
   busy = true
   try {
     if (typeof gameId !== 'string' || (version !== null && typeof version !== 'string')) return { status: 'failed', reason: 'invalid' }
@@ -1215,6 +1247,7 @@ ipcMain.handle('links:device-context', () => ({
 const moveHost: MoveHost = {
   findCard: (id) => findRawDrive(id),
   findBackupDrive: (id) => findDrive(id),
+  writeBlocked: cardWriteBlocked,
   claimBusy: () => {
     if (busy) return false
     busy = true
@@ -1232,6 +1265,7 @@ registerFormatHandlers(moveHost, join(import.meta.dirname, 'helper.js'))
 // The Saves tab: copies of saves on this computer, and putting them back. They share the busy flag above.
 registerSaveHandlers({
   findDrive: (id) => findDrive(id),
+  writeBlocked: cardWriteBlocked,
   vaultFor: (drive) => vaultFor(drive),
   claimBusy: () => {
     if (busy) return false
@@ -1247,6 +1281,7 @@ registerSaveHandlers({
 // Games that won't start, the handheld helper, Last Played, Play and the repair ledger. They share the busy flag above.
 registerHandheld({
   findDrive: (id) => findDrive(id),
+  writeBlocked: cardWriteBlocked,
   vaultFor: (drive) => vaultFor(drive),
   claimBusy: () => {
     if (busy) return false
@@ -1336,10 +1371,22 @@ applySettingsPlace()
 const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) app.quit()
 app.on('second-instance', () => {
-  const window = BrowserWindow.getAllWindows()[0]
-  if (!window) return
-  if (window.isMinimized()) window.restore()
-  window.focus()
+  // The first window is brought back however it is: hidden, minimised, or closed while the app keeps running (macOS).
+  const windows = BrowserWindow.getAllWindows()
+  const steps = secondStartSteps(
+    windows.map((w) => ({ destroyed: w.isDestroyed(), minimized: w.isMinimized(), visible: w.isVisible() })),
+    process.platform,
+    app.isReady()
+  )
+  const window = windows.find((w) => !w.isDestroyed())
+  for (const step of steps) {
+    if (step === 'create-window') createWindow()
+    else if (!window) continue
+    else if (step === 'restore') window.restore()
+    else if (step === 'show') window.show()
+    else if (step === 'focus') window.focus()
+    else if (step === 'steal-focus') app.focus({ steal: true })
+  }
 })
 
 // A crash note is written for any error nothing else caught. Installed before the app is ready, so an early error is caught too.

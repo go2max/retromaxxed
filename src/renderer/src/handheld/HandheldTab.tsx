@@ -1,3 +1,4 @@
+import { CardFileListNotice, useFileListStatus } from '../CardFileListNotice'
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { HandheldStatus, ThemeBackgrounds } from '../../../core/handheld-types'
 import type { KidGamesCount } from '../../../core/kid-mode'
@@ -798,6 +799,7 @@ export function HandheldTab({
 }) {
   const { ensureLoaded, read } = view
   const [clockAsk, setClockAsk] = useState(false)
+  const fileList = useFileListStatus(driveId)
   const clockAskRef = useRef<HTMLElement>(null)
   // The warning sits above the sticky save bar: bring it into view, so it is read before the save.
   useEffect(() => {
@@ -833,6 +835,7 @@ export function HandheldTab({
   const zoneChanged = view.draft.timeZone !== view.base.settings.timeZone
   return (
     <div className="handheld">
+      {fileList && <CardFileListNotice status={fileList} />}
       <p className="muted">These settings are kept on the card. The handheld app reads them at each start.</p>
       <section className="section" aria-labelledby="hh-wifi">
         <h2 id="hh-wifi">Wi-Fi</h2>

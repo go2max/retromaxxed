@@ -40,9 +40,9 @@ const PROBLEMS: Record<Exclude<ToolResult, { ok: true }>['reason'], string> = {
   failed: "That didn't work. Try again, and check the card is still in."
 }
 
-/** A plain sentence for a result that isn't ok. */
+/** A plain sentence for a result that isn't ok. A card's own "don't write" sentence (from the main process) comes first. */
 export function problemText(result: Exclude<ToolResult, { ok: true }>): string {
-  return PROBLEMS[result.reason]
+  return result.message ?? PROBLEMS[result.reason]
 }
 
 /** The Tools tab: a list by group, and one tool open at a time. Lives in Report, so an open tool survives switching tabs. */

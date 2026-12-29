@@ -10,6 +10,7 @@ const SHOWN_LEFT = 10
 
 const UNDO_FAILURES: Record<Extract<UndoOutcome, { status: 'failed' }>['reason'], string> = {
   'changed-since-preview': 'Something on the card changed, so nothing was put back.',
+  'card-file-list': 'Nothing was written. This card\'s file list is damaged. Back up this card first.',
   'read-only': 'This card is write-protected, so nothing was put back. Check for a small lock switch on the card adapter.',
   'card-removed': 'The card was unplugged. Plug it back in, then try again.',
   'no-room': 'The card doesn\'t have enough free room, so nothing was put back. Free some space and try again.',
@@ -22,6 +23,7 @@ const UNDO_FAILURES: Record<Extract<UndoOutcome, { status: 'failed' }>['reason']
 
 const FREE_FAILURES: Record<Extract<FreePreviewOutcome, { status: 'failed' }>['reason'], string> = {
   'changed-since-preview': 'Something on the card changed. Nothing was deleted. Look again.',
+  'card-file-list': 'Nothing was written. This card\'s file list is damaged. Back up this card first.',
   'read-only': 'This card is write-protected, so nothing was deleted.',
   'card-removed': 'The card was unplugged. Plug it back in, then try again. Nothing was deleted.',
   'no-room': 'Nothing was deleted.',

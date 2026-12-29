@@ -113,6 +113,7 @@ function host(): MoveHost {
   return {
     findCard: async (id) => (id === 'new-card' ? newDrive : id === 'old-card' && oldIn ? oldDrive : null),
     findBackupDrive: async () => null,
+    writeBlocked: async () => false,
     claimBusy: () => true,
     releaseBusy: () => undefined,
     vaultFor: () => join(folder, 'vault')

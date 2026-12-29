@@ -40,7 +40,7 @@ vi.mock('../src/core/os-image', async (importOriginal) => {
   return { ...real, defaultSevenZipPath: () => hooks.sevenZip ?? real.defaultSevenZipPath() }
 })
 
-import { ESTIMATE_SYSTEM_BYTES, needFor } from '../src/core/computer-check'
+import { ESTIMATE_SYSTEM_BYTES } from '../src/core/computer-check'
 import { checkThisComputer, lookFolder, lookPower, lookUnpacker, lookUsedGames } from '../src/main/computer-check'
 import { defaultSevenZipPath } from '../src/core/os-image'
 
@@ -61,7 +61,9 @@ afterAll(async () => {
 
 const baseInputs = (over: Partial<Parameters<typeof checkThisComputer>[0]> = {}) => ({
   copyFolder: join(root, 'copy'),
-  copyNeed: needFor('copy', 1024, true),
+  copyDone: false,
+  copyPlanned: 1024,
+  usedGames: async () => null,
   downloadFolder: join(root, 'copy'),
   unpackFolder: join(root, 'work'),
   imageHere: false,
@@ -133,7 +135,7 @@ describe('real folders on this computer', () => {
   })
 
   it('a system that is not chosen yet is an estimate, and never blocks', async () => {
-    const r = await checkThisComputer(baseInputs({ copyNeed: needFor('copy', null, false) }))
+    const r = await checkThisComputer(baseInputs({ copyPlanned: null, usedGames: async () => null }))
     expect(r.blocked.filter((b) => b.step === 3)).toEqual([])
     expect(ESTIMATE_SYSTEM_BYTES).toBeGreaterThan(0)
   })

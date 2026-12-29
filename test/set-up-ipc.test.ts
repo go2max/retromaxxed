@@ -52,6 +52,7 @@ function host(): MoveHost {
   return {
     findCard: async (id) => (id === SAMPLE ? sample : null),
     findBackupDrive: async () => null,
+    writeBlocked: async () => false,
     claimBusy: () => true,
     releaseBusy: () => undefined,
     vaultFor: () => join(folder, 'vault')

@@ -1,3 +1,4 @@
+import { CardFileListNotice, useFileListStatus } from './CardFileListNotice'
 import { KeepChoiceLine } from './KeepSavesAsk'
 import { MoreChoices } from './help-level/MoreChoices'
 import { HandheldCopies } from './HandheldCopies'
@@ -71,6 +72,7 @@ function SaveTimingNote() {
 export function SavesTab({ driveId, saves, onOpenHistory }: { driveId: string; saves: SavesState; onOpenHistory: () => void }) {
   const share = useShare(driveId, saves)
   const [library, setLibrary] = useState(false)
+  const fileList = useFileListStatus(driveId)
   const { view } = saves
   if (view.status === 'loading') return <p className="muted">Reading the saves on this card…</p>
   if (view.status === 'error') {
@@ -79,6 +81,7 @@ export function SavesTab({ driveId, saves, onOpenHistory }: { driveId: string; s
   const data = view.view
   return (
     <div className="saves">
+      {fileList && <CardFileListNotice status={fileList} />}
       {saves.preview && <PreviewBox state={saves.preview} saves={saves} />}
       {saves.result && <ResultNote result={saves.result.outcome} onOpenHistory={onOpenHistory} />}
       <SaveTimingNote />
