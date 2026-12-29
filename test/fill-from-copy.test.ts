@@ -296,4 +296,24 @@ describe('the known list and the Spotlight marker', () => {
       await plan.closeSource?.()
     }
   })
+
+  it('the list has the saves and the rest, also when they were copied in two runs', async () => {
+    const files = [...FILES, { rel: 'gb/game-0000.srm', bytes: 512 }]
+    const built = buildVolume({ files: files.map((f) => ({ path: f.rel, bytes: f.bytes })) })
+    const file = join(base, 'two-runs.img')
+    await writeFile(file, built.bytes)
+    await writeFile(`${file}.json`, JSON.stringify({ format: 'rk3326-card-copy', version: 1, bytes: built.bytes.length, sha256: sha(built.bytes) }))
+    const plan = await planFillFromCopy(file, await freshCard('two-runs'))
+    try {
+      const selected = plan.sections.map((s) => s.key)
+      const saves = await runFill(plan, { selected, part: 'saves' })
+      expect(saves.outcome).toMatchObject({ status: 'done', copied: 1 })
+      await runFill(plan, { selected, part: 'rest' })
+      const list = await readList(plan.listFile!)
+      expect(list.ok && list.entries.map((e) => e.path).sort()).toEqual(plan.jobs.map((j) => j.rel).sort())
+      expect(list.ok && list.entries.some((e) => e.path === 'gb/game-0000.srm')).toBe(true)
+    } finally {
+      await plan.closeSource?.()
+    }
+  })
 })
