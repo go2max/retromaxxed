@@ -74,6 +74,10 @@ export interface GameOutcome {
 export interface PlayRead {
   /** True when a plays file exists on the card. */
   recording: boolean
+  /** True when a file that should be there could not be read, so the picture may be incomplete. */
+  unreadable: boolean
+  /** Sessions whose time was clearly wrong (the handheld's clock). Their days are not shown. */
+  wrongClock: number
   sessions: PlaySession[]
   totals: PlayTotal[]
   outcomes: GameOutcome[]
@@ -369,14 +373,16 @@ function labelsOf(drive: Drive): string[] {
  */
 export async function readPlays(drive: Drive, now: number = nowSeconds()): Promise<PlayRead> {
   const notes: string[] = []
-  const read: PlayRead = { recording: false, sessions: [], totals: [], outcomes: [], notes }
+  const read: PlayRead = { recording: false, unreadable: false, wrongClock: 0, sessions: [], totals: [], outcomes: [], notes }
   if (!checkDrive(drive).ok) {
     notes.push("Play times can only be read from the handheld's SD card.")
+    read.unreadable = true
     return read
   }
   const partitions = gamesPartitions(drive)
   if (partitions.length === 0) {
     notes.push('No readable games partition was found, so no play times were read.')
+    read.unreadable = true
     return read
   }
   const labels = labelsOf(drive)
@@ -401,19 +407,26 @@ export async function readPlays(drive: Drive, now: number = nowSeconds()): Promi
       }
       const plays = await readPlain(join(folder, PLAYS_FILE), MAX_PLAYS_BYTES)
       if (plays.kind !== 'absent') read.recording = true
-      if (plays.kind === 'bad') notes.push(`${PLAYS_FILE} on the card couldn't be read, so it was skipped.`)
+      if (plays.kind === 'bad') {
+        read.unreadable = true
+        notes.push(`${PLAYS_FILE} on the card couldn't be read, so it was skipped.`)
+      }
       if (plays.kind === 'ok') {
         const parsed = parsePlaysText(plays.text, 'sessions', now)
         skipped += parsed.skipped
         if (parsed.truncated) notes.push(`${PLAYS_FILE} is longer than this app reads, so only its first part was used.`)
         for (const s of parsed.sessions) {
+          if (s.start === null) read.wrongClock++
           const p = prefixFor(s.root)
           if (p === null) otherCardRecords++
           else read.sessions.push({ ...s, game: p + s.game })
         }
       }
       const totals = await readPlain(join(folder, TOTALS_FILE), MAX_PLAYS_BYTES)
-      if (totals.kind === 'bad') notes.push(`${TOTALS_FILE} on the card couldn't be read, so it was skipped.`)
+      if (totals.kind === 'bad') {
+        read.unreadable = true
+        notes.push(`${TOTALS_FILE} on the card couldn't be read, so it was skipped.`)
+      }
       if (totals.kind === 'ok') {
         const parsed = parsePlaysText(totals.text, 'totals', now)
         skipped += parsed.skipped
@@ -424,7 +437,10 @@ export async function readPlays(drive: Drive, now: number = nowSeconds()): Promi
         }
       }
       const games = await readPlain(join(folder, GAMES_FILE), MAX_PLAYS_BYTES)
-      if (games.kind === 'bad') notes.push(`${GAMES_FILE} on the card couldn't be read, so it was skipped.`)
+      if (games.kind === 'bad') {
+        read.unreadable = true
+        notes.push(`${GAMES_FILE} on the card couldn't be read, so it was skipped.`)
+      }
       if (games.kind === 'ok') {
         const parsed = parseGamesText(games.text, now)
         outcomesSkipped += parsed.skipped
@@ -435,11 +451,21 @@ export async function readPlays(drive: Drive, now: number = nowSeconds()): Promi
         }
       }
     } catch {
+      read.unreadable = true
       notes.push(`The ${PLAYS_FOLDER} folder couldn't be read on one games partition.`)
     }
   }
-  if (skipped > 0) notes.push(`${plural(skipped, 'play line')} skipped: damaged, or outside the range this app accepts.`)
-  if (outcomesSkipped > 0) notes.push(`${plural(outcomesSkipped, 'start-up line')} skipped: damaged.`)
+  if (skipped > 0) {
+    read.unreadable = true
+    notes.push(`${plural(skipped, 'play line')} couldn't be read, so ${skipped === 1 ? 'it was' : 'they were'} skipped.`)
+  }
+  if (read.wrongClock > 0) {
+    notes.push(`The handheld's clock was wrong when ${plural(read.wrongClock, 'play')} ${read.wrongClock === 1 ? 'was' : 'were'} recorded, so days are not shown for ${read.wrongClock === 1 ? 'it' : 'them'}.`)
+  }
+  if (outcomesSkipped > 0) {
+    read.unreadable = true
+    notes.push(`${plural(outcomesSkipped, 'start-up line')} couldn't be read, so ${outcomesSkipped === 1 ? 'it was' : 'they were'} skipped.`)
+  }
   if (otherCardRecords > 0) {
     notes.push(`${plural(otherCardRecords, 'play record')} for games on your other games card, which isn't in this computer, not shown.`)
   }
@@ -920,10 +946,15 @@ export async function playReport(
     consoles.set(u.folder, c)
   }
 
+  // Days are shown only when no record had a clearly wrong time. Otherwise the boards say "day not known".
+  const clockTrusted = read.wrongClock === 0
   const thisWeek = new Map<string, number>()
-  for (const u of timed) {
-    if (u.day !== null && u.day >= weekStart && !u.event) thisWeek.set(u.game, (thisWeek.get(u.game) ?? 0) + u.seconds)
+  if (clockTrusted) {
+    for (const u of timed) {
+      if (u.day !== null && u.day >= weekStart && !u.event) thisWeek.set(u.game, (thisWeek.get(u.game) ?? 0) + u.seconds)
+    }
   }
+  const lastDay = (a: Agg): string => (clockTrusted && a.last !== null ? dateOf(a.last, zone) : 'day not known')
 
   const aggRow = (a: Agg, value: number, text: string): BoardRow => ({ game: a.game, title: a.title, console: a.console, value, text })
   const allAggs = [...aggs.values()]
@@ -957,6 +988,14 @@ export async function playReport(
         const a = aggs.get(game)!
         return aggRow(a, s, formatDuration(s))
       }))
+    },
+    {
+      id: 'recently-played',
+      title: 'Played most recently',
+      // Games with no usable day still count as played: they say "day not known", and sort last.
+      rows: rankRows(allAggs
+        .filter((a) => a.seconds > 0)
+        .map((a) => aggRow(a, a.last ?? 0, lastDay(a))))
     },
     {
       id: 'waiting-for-you',
@@ -1004,6 +1043,8 @@ export async function playReport(
     boards,
     badges: sortBadges(cardBadges),
     games,
+    clock: read.wrongClock > 0 ? 'wrong' : timed.length > 0 ? 'trusted' : 'unknown',
+    unreadable: read.unreadable,
     notes: finishNotes(notes, read)
   }
 }

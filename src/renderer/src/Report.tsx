@@ -892,7 +892,17 @@ export function Report({
           saves: <SavesTab driveId={report.driveId} saves={saves} onOpenHistory={() => setTab('history')} />,
           backup: <BackupTab driveId={report.driveId} view={backup} busy={changes.applying || changes.undoing !== null} checks={checks} />,
           handheld: <HandheldTab view={handheld} driveId={report.driveId} onOpenBackup={showBackup} onOpenGames={() => setTab('games')} />,
-          play: <PlayTab view={play} onGoTo={() => setTab('handheld')} />,
+          play: (
+            <PlayTab
+              view={play}
+              onGoTo={() => setTab('handheld')}
+              onSetAside={(game) => {
+                changes.previewGames([game])
+                setTab('games')
+              }}
+              onMove={() => setTab('games')}
+            />
+          ),
           history: <HistoryTab changes={changes} repairs={repairs} />,
           logs: <LogsTab view={logs} onGoTo={(tab) => setTab(tab)} />,
           tools: <ToolsTab driveId={report.driveId} unsaved={toolsUnsaved} startTool={startTool} request={toolRequest} />,

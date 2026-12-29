@@ -192,5 +192,9 @@ export interface PlayReport {
   badges: Badge[]
   /** Badges for each game. They appear the first time the game is played. */
   games: { stats: GameStats; badges: Badge[] }[]
+  /** "trusted": days are shown. "wrong": some record had a clearly wrong time, so no days. "unknown": no timed record. */
+  clock: 'trusted' | 'wrong' | 'unknown'
+  /** True when a play file couldn't be read. The totals may be short; an empty list then means "couldn't read", not "none". */
+  unreadable: boolean
   notes: string[]
 }

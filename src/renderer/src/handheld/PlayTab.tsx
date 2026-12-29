@@ -241,7 +241,14 @@ function ignoredSentences(menu: MenuStats): string[] {
   return out
 }
 
-export function PlayTab({ view, onGoTo }: { view: PlayState; onGoTo: () => void }) {
+export interface PlayActions {
+  /** Opens the existing set-aside preview for this game. Nothing is moved here. */
+  onSetAside: (game: string) => void
+  /** Goes to the Games tab, where a move is previewed. Nothing is moved here. */
+  onMove: () => void
+}
+
+export function PlayTab({ view, onGoTo, onSetAside, onMove }: { view: PlayState; onGoTo: () => void } & PlayActions) {
   const { ensureLoaded } = view
   useEffect(() => {
     ensureLoaded()
@@ -249,16 +256,90 @@ export function PlayTab({ view, onGoTo }: { view: PlayState; onGoTo: () => void 
   return (
     <>
       <MenuCounts menu={view.menu} status={view.menuStatus} saveMenu={view.saveMenu} />
-      <PlayRecorded view={view} onGoTo={onGoTo} />
+      <PlayRecorded view={view} onGoTo={onGoTo} onSetAside={onSetAside} onMove={onMove} />
     </>
   )
 }
 
-function PlayRecorded({ view, onGoTo }: { view: PlayState; onGoTo: () => void }) {
+/**
+ * One quiet line for a game played for the first time: keep it, set it aside, move it, or close. Each answer is
+ * kept on this computer, so the same game never comes twice. Setting aside and moving open the existing previews.
+ */
+function NewGameLine({ view, onSetAside, onMove }: { view: PlayState } & PlayActions) {
+  const { question, answerQuestion, setQuestionsOn } = view
+  if (question === null) return null
+  if (question.status === 'off') {
+    return (
+      <p className="muted small">
+        Questions about new games are off.{' '}
+        <button type="button" className="link" onClick={() => void setQuestionsOn(true)}>
+          Turn them on
+        </button>
+      </p>
+    )
+  }
+  if (question.status !== 'ask') return null
+  const game = question.game
+  return (
+    <p className="new-game-line" role="status">
+      New game: <span className="row-name">{question.title}</span> <span className="muted small">{question.console}</span>. Played for the first time.{' '}
+      <button type="button" className="link" onClick={() => void answerQuestion(game, 'keep')}>
+        Keep it
+      </button>
+      {' · '}
+      <button
+        type="button"
+        className="link"
+        onClick={() => {
+          void answerQuestion(game, 'aside')
+          onSetAside(game)
+        }}
+      >
+        Set it aside
+      </button>
+      {' · '}
+      <button
+        type="button"
+        className="link"
+        onClick={() => {
+          void answerQuestion(game, 'move')
+          onMove()
+        }}
+      >
+        Move it
+      </button>
+      {' · '}
+      <button type="button" className="link" onClick={() => void answerQuestion(game, 'close')}>
+        Close
+      </button>
+      {' · '}
+      <button type="button" className="link" onClick={() => void setQuestionsOn(false)}>
+        Don't ask about new games
+      </button>
+    </p>
+  )
+}
+
+function PlayRecorded({ view, onGoTo, onSetAside, onMove }: { view: PlayState; onGoTo: () => void } & PlayActions) {
   if (view.status === 'loading') return <p className="muted">Reading play times…</p>
   if (view.status === 'error' || view.report === null) return <p className="callout">Couldn't read play times from this card. Nothing was changed.</p>
 
   const report = view.report
+  // A card whose play file couldn't be read is not an empty card: say so, never "nothing recorded" or 0 minutes.
+  if (report.unreadable && report.games.length === 0) {
+    return (
+      <section className="section" aria-label="Couldn't read">
+        <p className="callout">Couldn't read the play times on this card. Nothing was changed.</p>
+        {report.notes.length > 0 && (
+          <ul className="muted small">
+            {report.notes.map((note) => (
+              <li key={note}>{note}</li>
+            ))}
+          </ul>
+        )}
+      </section>
+    )
+  }
   const empty = !report.recording || (report.games.length === 0 && report.totalSeconds === 0)
   if (empty) {
     return (
@@ -277,6 +358,14 @@ function PlayRecorded({ view, onGoTo }: { view: PlayState; onGoTo: () => void })
   return (
     <div className="play">
       <p className="muted">Play times, boards and badges, read from this card.</p>
+      {report.notes.length > 0 && (
+        <ul className="muted small" aria-label="Notes about this card">
+          {report.notes.map((note) => (
+            <li key={note}>{note}</li>
+          ))}
+        </ul>
+      )}
+      <NewGameLine view={view} onSetAside={onSetAside} onMove={onMove} />
       <Results report={report} suggestion={view.suggestion} noSuggestion={view.noSuggestion} suggesting={view.suggesting} anotherOne={view.anotherOne} />
     </div>
   )

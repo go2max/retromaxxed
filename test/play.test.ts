@@ -126,7 +126,7 @@ describe('parsing plays lines', () => {
     ].join('\n')
     const outcomes = parseGamesText(gamesText, NOW).outcomes
     expect(outcomes).toHaveLength(4)
-    const read: PlayRead = { recording: true, sessions: [], totals: [], outcomes, notes: [] }
+    const read: PlayRead = { recording: true, unreadable: false, wrongClock: 0, sessions: [], totals: [], outcomes, notes: [] }
     const states = startStates(read)
     expect(states.get('snes/Stuck.sfc')?.state).toBe('recovered')
     expect(states.get('snes/Dead.sfc')).toEqual({ state: 'not-starting', at: null })
@@ -448,7 +448,7 @@ describe('writing badges.txt', () => {
       id: `b${i}`, title: `Badge ${i}`, how: 'Earn this badge in a long way that wraps.', earned: true,
       earnedAt: NOW - i, progress: { now: 1, goal: 1 }
     }))
-    const report: PlayReport = { recording: true, totalSeconds: 0, boards: [], badges, games: [], notes: [] }
+    const report: PlayReport = { recording: true, totalSeconds: 0, boards: [], badges, games: [], clock: 'unknown', unreadable: false, notes: [] }
     const lines = badgeLines(report, 'UTC')
     expect(lines.length).toBeLessThanOrEqual(200)
     expect(lines.join('\n')).toMatch(/more not shown/)
@@ -590,5 +590,89 @@ describe('badges.json', () => {
     expect(defs.map((d) => d.id)).toEqual(['ok-one'])
     expect(problems).toHaveLength(6)
     expect(problems.join(' ')).toMatch(/id is used twice/)
+  })
+})
+
+describe("the handheld's clock, damaged records and the Play picture", () => {
+  it('a card with no plays file is not unreadable: it is simply nothing recorded yet', async () => {
+    const drive = await makeCard([{ label: 'EASYROMS', games: ['gba/A.gba'] }])
+    const report = await playReport(drive, NOW, 'UTC')
+    expect(report.recording).toBe(false)
+    expect(report.unreadable).toBe(false)
+    expect(report.games).toEqual([])
+  })
+
+  it("a plays file that can't be read is marked unreadable, with a note, and never shows as 0 minutes", async () => {
+    // A folder where the plays file should be: the file cannot be read as a file.
+    const drive = await makeCard([{ label: 'EASYROMS', games: ['gba/A.gba'] }])
+    const folder = join(drive.partitions[0]!.mountPath!, 'rk3326-studio', 'plays.jsonl')
+    await mkdir(folder, { recursive: true })
+    const report = await playReport(drive, NOW, 'UTC')
+    expect(report.unreadable).toBe(true)
+    expect(report.games).toEqual([])
+    expect(report.totalSeconds).toBe(0)
+    expect(report.notes.join(' ')).toMatch(/couldn't be read/)
+  })
+
+  it('damaged lines, lines too long to read and absurd durations are skipped and counted, and the rest still counts', async () => {
+    const huge = line('gba/Huge.gba', at('2026-12-01T10:00:00Z'), 600).replace('"gba/Huge.gba"', `"${'x'.repeat(2500)}"`)
+    const drive = await makeCard([{
+      label: 'EASYROMS',
+      files: {
+        'plays.jsonl': [
+          line('gba/Good.gba', at('2026-12-01T10:00:00Z'), 600),
+          '{"v":1,"game":"gba/Broken.gba","s":',
+          huge,
+          line('gba/Long.gba', at('2026-12-01T11:00:00Z'), 999_999_999),
+          '\u0000\u0001 garbage'
+        ].join('\n') + '\n'
+      }
+    }])
+    const report = await playReport(drive, NOW, 'UTC')
+    expect(report.unreadable).toBe(true)
+    expect(report.games.map((g) => g.stats.game)).toEqual(['gba/Good.gba'])
+    expect(report.totalSeconds).toBe(600)
+    expect(report.notes.join(' ')).toMatch(/4 play lines couldn't be read/)
+  })
+
+  it('a wrong clock shows no days: the week board is empty and recently played says the day is not known', async () => {
+    const drive = await makeCard([{
+      label: 'EASYROMS',
+      files: {
+        'plays.jsonl': [
+          line('gba/A.gba', at('2026-12-20T10:00:00Z'), 600),
+          line('gba/B.gba', null, 900)
+        ].join('\n') + '\n'
+      }
+    }])
+    const report = await playReport(drive, NOW, 'Europe/London')
+    expect(report.clock).toBe('wrong')
+    expect(report.totalSeconds).toBe(1500)
+    expect(report.boards.find((b) => b.id === 'this-week')!.rows).toEqual([])
+    const recent = report.boards.find((b) => b.id === 'recently-played')!
+    expect(recent.rows.map((r) => r.value)).toEqual(['day not known', 'day not known'])
+    expect(report.notes.join(' ')).toMatch(/clock was wrong/)
+  })
+
+  it('a trusted clock shows the real day in recently played', async () => {
+    const drive = await makeCard([{
+      label: 'EASYROMS',
+      files: { 'plays.jsonl': line('gba/A.gba', at('2026-12-20T10:00:00Z'), 600) + '\n' }
+    }])
+    const report = await playReport(drive, NOW, 'Europe/London')
+    expect(report.clock).toBe('trusted')
+    expect(report.boards.find((b) => b.id === 'recently-played')!.rows[0]!.value).toMatch(/2026/)
+    expect(report.notes.join(' ')).not.toMatch(/clock was wrong/)
+  })
+
+  it('10,000 records make a report quickly, with one row per game', async () => {
+    const lines: string[] = []
+    for (let i = 0; i < 10_000; i++) lines.push(line(`gba/Game ${i}.gba`, NOW - (i % 300) * DAY, 60 + (i % 500)))
+    const drive = await makeCard([{ label: 'EASYROMS', files: { 'plays.jsonl': lines.join('\n') + '\n' } }])
+    const started = performance.now()
+    const report = await playReport(drive, NOW, 'Europe/London')
+    expect(performance.now() - started).toBeLessThan(30_000)
+    expect(report.games).toHaveLength(10_000)
+    expect(report.clock).toBe('trusted')
   })
 })
