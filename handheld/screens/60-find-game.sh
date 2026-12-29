@@ -3,12 +3,14 @@
 # Version: @@HELPER_VERSION@@
 #
 # Type letters: the games whose names contain them are listed under each console, with counts. Or browse by first
-# letter. Reads the games folders and their gamelist.xml files. Writes one thing: rk3326-studio/find-index.tsv, and only
-# when a console folder or a gamelist changed. Starting a game from here is not done: it shows where the game is.
+# letter. Reads the games folders and their gamelist.xml files. Writes the index rk3326-studio/find-index.tsv, only
+# when a console folder or a gamelist changed, and the last search in /dev/shm (cleared at each restart). Starting a
+# game from here is not done: it shows where the game is.
 
 FIND_HEAD=$'H\trk3326-studio-find\t1'
 FIND_MAX=400
-FIND_LETTERS=""   # typed letters, lower case; the last search is forgotten when the screen closes
+FIND_STATE="$FS/dev/shm/rk3326-studio-find-state"  # the last search: letters, browse letter, console; see find_state_save
+FIND_LETTERS=""   # typed letters, lower case
 FIND_BROWSE=""    # a first letter (or "#" for other names) when browsing; empty otherwise
 FIND_FILTER=""    # "root/folder" of the one console shown; empty is All
 
@@ -85,8 +87,9 @@ find_stamp() {
 # name). A game is a plain file at the top of its console folder; its name is the gamelist's, else the file name
 # without its last extension. A folder or list that cannot be read gets an N note, never a silent empty list.
 find_build() { # labels-file
-  local root base sys d err files names gl gc ge ok=1 note
+  local root base sys d err files names raw gl gc ge ok=1 note f skip
   err="$FS/dev/shm/rk3326-studio-find-err.$$"
+  raw="$FS/dev/shm/rk3326-studio-find-raw.$$"
   files="$FS/dev/shm/rk3326-studio-find-files.$$"
   names="$FS/dev/shm/rk3326-studio-find-names.$$"
   printf 'H\trk3326-studio-find\t1\n'
@@ -95,9 +98,18 @@ find_build() { # labels-file
     while IFS= read -r sys; do
       d="$base/$sys"; gl="$d/gamelist.xml"; ok=1
       printf 'C\t%s\t%s\t%s\n' "$root" "$sys" "$(find_label_of "$sys" "$1")"
-      if ! find "$d" -mindepth 1 -maxdepth 1 -type f -printf '%f\n' > "$files" 2> "$err"; then
+      if ! find "$d" -mindepth 1 -maxdepth 1 -type f -printf '%f\0' > "$raw" 2> "$err"; then
         ok=0
         printf 'N\t%s\t%s\t%s\n' "$root" "$sys" "Its folder could not be read in full, so its games are not listed."
+      else
+        # Names are read one by one, NUL-ended, so a name with a line break is seen whole and left out, not split.
+        # The list is opened once for the whole loop: opening it per game takes seconds on a handheld.
+        skip=0
+        while IFS= read -r -d '' f; do
+          case "$f" in *$'\n'*|*$'\r'*) skip=$((skip + 1)); continue ;; esac
+          printf '%s\n' "$f"
+        done < "$raw" > "$files"
+        [ "$skip" -eq 0 ] || printf 'N\t%s\t%s\t%s\n' "$root" "$sys" "$skip game file name(s) have a line break in the name. They are not listed."
       fi
       : > "$names"
       note=""
@@ -129,7 +141,7 @@ find_build() { # labels-file
       fi
     done < <(find_console_dirs "$base")
   done < <(find_games_roots)
-  rm -f -- "$err" "$files" "$names"
+  rm -f -- "$err" "$files" "$names" "$raw"
   return 0
 }
 
@@ -345,6 +357,34 @@ find_show() {
 
 FIND_ALPHABET="ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
+# The last search survives leaving the app and opening it again, until the handheld restarts (/dev/shm is cleared
+# then). Three lines: letters, browse letter, console key. A link or a damaged file is ignored: the screen starts empty.
+# The console key is kept only if the index still has that console.
+find_state_save() {
+  local tmp="$FS/dev/shm/rk3326-studio-find-state.$$"
+  mkdir -p -- "$FS/dev/shm" 2>/dev/null || return 0
+  [ -L "$FIND_STATE" ] && return 0
+  if printf '%s\n%s\n%s\n' "$FIND_LETTERS" "$FIND_BROWSE" "$FIND_FILTER" > "$tmp" 2>/dev/null &&
+     mv -f -- "$tmp" "$FIND_STATE" 2>/dev/null; then :; else rm -f -- "$tmp"; fi
+  return 0
+}
+
+find_state_load() {
+  local l="" b="" k=""
+  FIND_LETTERS=""; FIND_BROWSE=""; FIND_FILTER=""
+  [ -f "$FIND_STATE" ] && [ ! -L "$FIND_STATE" ] || return 0
+  { IFS= read -r l; IFS= read -r b; IFS= read -r k; } < "$FIND_STATE" 2>/dev/null || true
+  case "$l" in *[!a-z]*) return 0 ;; esac
+  [ "${#l}" -le 12 ] || return 0
+  case "$b" in ""|"#"|[a-z]) ;; *) return 0 ;; esac
+  FIND_LETTERS="$l"; FIND_BROWSE="$b"
+  if [ -n "$k" ] && [ -f "$CARD/find-index.tsv" ] && [ ! -L "$CARD/find-index.tsv" ]; then
+    FIND_FILTER_KEY="$k" awk -F'\t' '$1 == "G" && $2 "/" $3 == ENVIRON["FIND_FILTER_KEY"] { found = 1; exit } END { exit !found }' \
+      "$CARD/find-index.tsv" 2>/dev/null && FIND_FILTER="$k"
+  fi
+  return 0
+}
+
 find_browse() {
   local counts choice i items=() c
   counts=$(find_first_counts)
@@ -399,7 +439,6 @@ find_letters_menu() {
 }
 
 screen_find_game() {
-  FIND_LETTERS=""; FIND_BROWSE=""; FIND_FILTER=""
   if ! find_setup; then
     ui_msg "The game list could not be made or saved on the card. Nothing was changed."
     return 0
@@ -408,8 +447,9 @@ screen_find_game() {
     ui_msg "No games were found in the games folders. Check that the console folders are on the card."
     return 0
   fi
+  find_state_load
   find_letters_menu
-  FIND_LETTERS=""; FIND_BROWSE=""; FIND_FILTER=""
+  find_state_save
   return 0
 }
 
