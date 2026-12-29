@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import type { CleanChoice } from '../core/card-sweep'
 import type { ToolResult } from '../core/tool-types'
 import type { CodeCheck } from '../core/cheats'
 import type { HashOutcome } from '../core/os-image'
@@ -84,9 +85,10 @@ const moveApi = {
     cardId: string,
     typed: string,
     anyway = false,
-    acceptUnknown = false
+    acceptUnknown = false,
+    skipCheck = false
   ): Promise<{ status: 'blocked'; why: string; found?: string | null } | { status: 'outcome'; outcome: FlashOutcome }> =>
-    ipcRenderer.invoke('move:write', driveId, cardId, typed, anyway === true, acceptUnknown === true),
+    ipcRenderer.invoke('move:write', driveId, cardId, typed, anyway === true, acceptUnknown === true, skipCheck === true),
   computerCheck: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:computer-check', driveId),
   cancelWrite: (): Promise<boolean> => ipcRenderer.invoke('move:write-cancel'),
   rufusCard: (driveId: string, cardId: string): Promise<unknown> => ipcRenderer.invoke('move:rufus-card', driveId, cardId),
@@ -140,6 +142,10 @@ const api = {
   },
   /** Finishes writing and lets go of the card. */
   ejectCard: (id: string): Promise<EjectOutcome> => ipcRenderer.invoke('cards:eject', id),
+  cleanupChoice: (): Promise<CleanChoice> => ipcRenderer.invoke('cards:cleanup-choice'),
+  setCleanupChoice: (choice: CleanChoice): Promise<boolean> => ipcRenderer.invoke('cards:cleanup-choice-set', choice),
+  cleanupLook: (id: string): Promise<{ found: number } | null> => ipcRenderer.invoke('cards:cleanup-look', id),
+  cleanupNow: (id: string): Promise<{ status: string; removed: number }> => ipcRenderer.invoke('cards:cleanup-now', id),
   /** Builds the help report in the main process and puts it on the clipboard. Returns false if that failed. */
   copyReport: (id: string): Promise<boolean> => ipcRenderer.invoke('cards:copy-report', id),
   /** Returns a function that stops listening. */

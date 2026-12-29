@@ -73,7 +73,13 @@ describe('time left', () => {
 
 describe('plain words', () => {
   it('names each write outcome and says whether the card changed', () => {
-    expect(flashOutcomeText({ status: 'done', bytes: 1 }).body).toMatch(/Nothing else was changed/)
+    expect(flashOutcomeText({ status: 'done', bytes: 1234, checked: true }).body).toMatch(/1,234 bytes were read back and match the image\. Nothing else was changed/)
+    // A skipped read-back is never shown as checked, verified or done-and-proven.
+    const unchecked = flashOutcomeText({ status: 'done', bytes: 1, checked: false })
+    expect(unchecked.title).toMatch(/not checked/)
+    expect(`${unchecked.title} ${unchecked.body}`).not.toMatch(/verified|matches the image\.$/i)
+    expect(unchecked.body).toMatch(/nothing shows that the card matches the image/)
+    expect(flashOutcomeText({ status: 'failed', reason: 'card-removed', cardTouched: true }).body).toMatch(/not verified/)
     const cancelledTouched = flashOutcomeText({ status: 'failed', reason: 'cancelled', cardTouched: true })
     expect(cancelledTouched.body).toMatch(/part-written/)
     expect(cancelledTouched.next).toMatch(/Write it again/)

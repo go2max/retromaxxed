@@ -159,7 +159,7 @@ export function App() {
       </aside>
 
       <main aria-live="polite" aria-busy={scanning}>
-        {problem && <p className="callout problem">{problem}</p>}
+        {problem && <p className="callout problem" role="alert">{problem}</p>}
         {moving ? (
           <MoveFlow key={moving.driveId} card={moving} onExit={() => setMoving(null)} />
         ) : scanning && !report ? (

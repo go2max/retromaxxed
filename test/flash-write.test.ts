@@ -127,7 +127,7 @@ describe('writeImage: a full write and read-back', () => {
     const image = await makeImage(IMAGE_SIZE)
     const card = await makeCard()
     const result = await writeImage(card, image.path, { cardBytes: CARD_SIZE, image: { size: IMAGE_SIZE, sha256: image.sha256 } })
-    expect(result).toEqual({ outcome: { status: 'done', bytes: IMAGE_SIZE }, firstMismatch: null })
+    expect(result).toEqual({ outcome: { status: 'done', bytes: IMAGE_SIZE, checked: true }, firstMismatch: null })
     expect(await hashFile(card)).not.toBe(sha256(Buffer.alloc(CARD_SIZE, 0xaa)))
     expect((await headOf(card, IMAGE_SIZE)).equals(await readFile(image.path))).toBe(true)
   })
@@ -140,7 +140,7 @@ describe('writeImage: a full write and read-back', () => {
       image: { size: IMAGE_SIZE, sha256: image.sha256 },
       blockBytes: MB
     })
-    expect(result.outcome).toEqual({ status: 'done', bytes: IMAGE_SIZE })
+    expect(result.outcome).toEqual({ status: 'done', bytes: IMAGE_SIZE, checked: true })
   })
 
   it('reports progress in order: preparing, writing, checking', async () => {
@@ -526,7 +526,7 @@ describe('writeImage: a 300 MB image in low memory', () => {
         peak = Math.max(peak, process.memoryUsage().arrayBuffers)
       }
     })
-    expect(result.outcome).toEqual({ status: 'done', bytes: size })
+    expect(result.outcome).toEqual({ status: 'done', bytes: size, checked: true })
     expect(log.maxRequest).toBeLessThanOrEqual(BLOCK_BYTES)
     // Peak external memory stays near the 4 MB block size plus the 1 MB head, not the 300 MB image.
     expect(peak).toBeLessThan(64 * MB)
@@ -594,7 +594,7 @@ describe('writeImage: the order of the two proofs and the prepare hook', () => {
         throw codeError('EIO', 'letters could not be given back')
       }
     })
-    expect(result.outcome).toEqual({ status: 'done', bytes: IMAGE_SIZE })
+    expect(result.outcome).toEqual({ status: 'done', bytes: IMAGE_SIZE, checked: true })
   })
 
   it('a bad image never reaches prepare: no changing command can run', async () => {
@@ -685,3 +685,56 @@ describe('writeImage: the order of the two proofs and the prepare hook', () => {
     expect(log.writes).toEqual([])
   })
 })
+
+describe('writeImage: the check can be skipped, and then nothing says it was checked', () => {
+  it('verify: false writes the whole image, reads nothing back, and reports checked: false', async () => {
+    const image = await makeImage(IMAGE_SIZE, 'skip')
+    const card = await makeCard()
+    const log = newLog()
+    const result = await writeImage(card, image.path, {
+      cardBytes: CARD_SIZE,
+      image: { size: IMAGE_SIZE, sha256: image.sha256 },
+      verify: false,
+      openDevice: fakeOpener(log)
+    })
+    expect(result).toEqual({ outcome: { status: 'done', bytes: IMAGE_SIZE, checked: false }, firstMismatch: null })
+    expect(log.reads).toBe(0)
+    expect((await headOf(card, IMAGE_SIZE)).equals(await readFile(image.path))).toBe(true)
+  })
+
+  it('verify: false does not notice a flipped byte, which is why the outcome must say not checked', async () => {
+    const image = await makeImage(IMAGE_SIZE, 'skipflip')
+    const card = await makeCard()
+    const result = await writeImage(card, image.path, {
+      cardBytes: CARD_SIZE,
+      image: { size: IMAGE_SIZE, sha256: image.sha256 },
+      verify: false,
+      openDevice: fakeOpener(newLog(), { flipReadAt: 5_000_000 })
+    })
+    expect(result.outcome).toEqual({ status: 'done', bytes: IMAGE_SIZE, checked: false })
+  })
+
+  it('verify: false still stops and reports a failure when the card is removed during the write, never done', async () => {
+    const image = await makeImage(IMAGE_SIZE, 'skipgone')
+    const card = await makeCard()
+    const result = await writeImage(card, image.path, {
+      cardBytes: CARD_SIZE,
+      image: { size: IMAGE_SIZE, sha256: image.sha256 },
+      verify: false,
+      openDevice: fakeOpener(newLog(), { failWriteAt: 2, failWriteError: codeError('EIO') })
+    })
+    expect(result.outcome).toEqual({ status: 'failed', reason: 'card-removed', cardTouched: true })
+  })
+
+  it('verify defaults to on: a flipped byte is still caught and the outcome is checked', async () => {
+    const image = await makeImage(IMAGE_SIZE, 'defaulton')
+    const card = await makeCard()
+    const result = await writeImage(card, image.path, {
+      cardBytes: CARD_SIZE,
+      image: { size: IMAGE_SIZE, sha256: image.sha256 },
+      openDevice: fakeOpener(newLog(), { flipReadAt: 5_000_000 })
+    })
+    expect(result.outcome).toEqual({ status: 'failed', reason: 'did-not-match', cardTouched: true })
+  })
+})
+

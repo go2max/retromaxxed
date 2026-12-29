@@ -533,6 +533,20 @@ async function childDirectory(root: string, folder: string): Promise<string | nu
   return hit ? hit.name : null
 }
 
+/**
+ * The console folder on the games partition, with or without a gamelist.xml inside it. `list` is null when the folder
+ * exists but has no list yet. Null when the folder itself isn't there. Reads only.
+ */
+export async function locateConsoleFolder(drive: Drive, folder: string): Promise<{ dir: string; label: string | null; list: Located | null } | null> {
+  if (!checkDrive(drive).ok) return null
+  const partitions = gamesPartitions(drive)
+  if (partitions.length !== 1 || !partitions[0]!.mountPath) return null
+  const partition = partitions[0]!
+  const dirName = await childDirectory(partition.mountPath!, folder)
+  if (dirName === null) return null
+  return { dir: dirName, label: partition.label, list: await locate(drive, folder) }
+}
+
 export async function readListBytes(path: string): Promise<Buffer | null> {
   try {
     const info = await stat(path)
