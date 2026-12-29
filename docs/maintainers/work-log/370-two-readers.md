@@ -14,11 +14,10 @@ Files: `src/core/two-readers.ts`, `test/two-readers.test.ts` (18 tests; fake car
 Job cases use `CardLocks`. Removing the `isDifferentCard` check fails 2 tests.
 
 ## Decisions
-- Sizes and partition layout are the only card identity the app has (see `different-card.ts`), so a swap for another card of
-  the same size and layout is NOT seen by `stillSameCard`. That case is left to the existing head-hash check in
-  `new-cards.ts`. This is why the proof refuses same-size cards.
+- Sizes and layout are the only card identity the app has (`different-card.ts`), so a swap for a same-size card is NOT
+  seen by `stillSameCard`; the head-hash check in `new-cards.ts` covers it. Hence same-size cards are refused.
 - Nothing waits: a clash is refused at once, so there is no deadlock.
-- Nothing is wired into the app yet. With one reader or unproven cards, behaviour is unchanged.
+- Not wired into the app yet: behaviour is unchanged.
 
 ## Tests (test/two-readers.test.ts)
 - Proof: different sizes accepted; same size, same id, shared folder (any case or separator), missing or shared device,
