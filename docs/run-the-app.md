@@ -37,12 +37,16 @@ Do not turn SmartScreen off to get past this. Only run the file if you downloade
 
 macOS may say **"RK3326 Studio" can't be opened because Apple cannot check it for malicious software**, or that the app is from an unidentified developer.
 
-On recent macOS versions:
+Apple's steps for an app that is not signed by Apple (checked on Apple's support page "Open a Mac app from an unknown developer", on 29 December 2026):
 
 1. Try to open the app once. Close the message.
-2. Open **System Settings**, then **Privacy & Security**. Scroll down to the message about RK3326 Studio and click **Open Anyway**. Confirm with your password or Touch ID.
+2. Open **System Settings**, then **Privacy & Security** in the sidebar. Scroll down.
+3. In the **Security** section, click **Open Anyway** next to the message about RK3326 Studio. The button stays available for about an hour after the first try. If it has gone, try to open the app again.
+4. Enter your login password, then click **OK**. Next time, double-clicking the app opens it.
 
-On older versions, right-click (or Control-click) the app and choose **Open**, then **Open** again.
+Only do this for an app you downloaded from the project's GitHub page. Do not turn off Gatekeeper or the security settings for every app. Apple advises against it.
+
+On older macOS versions, right-click (or Control-click) the app and choose **Open**, then **Open** again.
 
 Why it appears: Gatekeeper checks that apps are signed by a known developer and have been checked by Apple (notarized). This app is neither, because that costs money and this project does not pay for it. Gatekeeper cannot tell who made it. The message is about that. It does not mean the app is known to be harmful.
 

@@ -1,5 +1,5 @@
 import { app } from 'electron'
-import { applyPlan, freeSpace, listChanges, undoChange } from '../core/changes'
+import { applyPlan, freeSpace, listChanges, undoChange, undoGroup } from '../core/changes'
 import { saveGameCheats } from '../core/cheats'
 import { addToLedger, type LedgerAction, type LedgerEntry, type LedgerItem } from '../core/ledger'
 import type { ApplyOutcome, BackupProgress, CheatCode, CheatSaveOutcome, ChangePlan, Drive, FreeOutcome, UndoOutcome } from '../core/types'
@@ -79,6 +79,19 @@ export async function undoAndRecord(
 ): Promise<UndoOutcome> {
   const title = (await listChanges(drive).catch(() => [])).find((change) => change.id === changeId)?.title ?? 'a change'
   const outcome = await undoChange(drive, changeId, onProgress)
+  await recordUndo(drive, vault, title, outcome)
+  return outcome
+}
+
+/** Puts back a whole group (undoGroup) and records the outcome, the same way as one change. */
+export async function undoGroupAndRecord(
+  drive: Drive,
+  vault: string | null,
+  groupId: string,
+  title: string,
+  onProgress: (progress: BackupProgress) => void
+): Promise<UndoOutcome> {
+  const outcome = await undoGroup(drive, groupId, onProgress)
   await recordUndo(drive, vault, title, outcome)
   return outcome
 }

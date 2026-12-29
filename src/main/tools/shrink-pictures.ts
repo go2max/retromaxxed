@@ -15,6 +15,8 @@ import {
   type ShrinkSize
 } from '../../core/picture-shrink'
 import type { MainTool, ToolAction } from '../../core/tool-types'
+import { cardScreenSize } from '../../core/card-screen'
+import { findBootPartition } from '../../core/scan'
 
 /*
  * Make pictures smaller. The window sends a size (320 or 480) and a plan id from the last look. Plans stay here;
@@ -59,6 +61,13 @@ function planFor(driveId: string, raw: unknown): ShrinkPlan | null {
   if (typeof raw !== 'string') return null
   const saved = plans.get(raw)
   return saved && saved.driveId === driveId ? saved.plan : null
+}
+
+/** The handheld's screen size, read from the card's files in use. Null when it can't be read. Reads only. */
+const screen: ToolAction = async (context) => {
+  const boot = await findBootPartition(context.drive).catch(() => undefined)
+  if (!boot?.mountPath) return { screen: null }
+  return { screen: await cardScreenSize(boot.mountPath).catch(() => null) }
 }
 
 /** Preview: counts, the saving, the space check, and every picture left alone, with the reason. Reads only. */
@@ -134,5 +143,5 @@ const apply: ToolAction = async (context, args) => {
 
 export const tool: MainTool = {
   id: 'shrink-pictures',
-  actions: { scan, apply }
+  actions: { scan, apply, screen }
 }

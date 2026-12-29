@@ -13,9 +13,9 @@
  *   - No symbolic link is followed, in the source or in any folder on the target.
  *   - Only the temporary files this engine makes (exact name pattern, inside its own marker folder) are removed.
  */
+import { appendVerified } from './verified-write'
 import { createHash, randomBytes } from 'node:crypto'
 import {
-  appendFile,
   lstat,
   mkdir,
   open,
@@ -196,7 +196,7 @@ export async function saveToComputer(drive: Drive, folder: string, options: Save
       const manifest = await readManifest(manifestPath)
       if (!manifest.existed) {
         // The first line says what the old card was, so a later bring can recognise it (see cardIdentity).
-        await appendFile(manifestPath, JSON.stringify({ identity }) + '\n', 'utf8')
+        await appendVerified(manifestPath, JSON.stringify({ identity }) + '\n')
       }
       let groupOk = true
       for (const job of group.jobs) {
@@ -242,16 +242,15 @@ export async function saveToComputer(drive: Drive, folder: string, options: Save
           }
           ctx.stats.bytes += job.size
           if (!listed || result.kind === 'copied') {
-            await appendFile(
+            await appendVerified(
               manifestPath,
-              JSON.stringify({ path: job.partRel, size: job.size, sha256: result.sha256, mtimeMs: job.mtimeMs }) + '\n',
-              'utf8'
+              JSON.stringify({ path: job.partRel, size: job.size, sha256: result.sha256, mtimeMs: job.mtimeMs }) + '\n'
             )
           }
           report(ctx)
         }
       }
-      if (groupOk) await appendFile(manifestPath, JSON.stringify({ done: true }) + '\n', 'utf8')
+      if (groupOk) await appendVerified(manifestPath, JSON.stringify({ done: true }) + '\n')
     }
   } catch (error) {
     const stop = await toStop(error, folder)
@@ -1463,7 +1462,7 @@ async function recordAdded(records: { job: Job; sha256: string }[], runId: strin
       text = JSON.stringify({ format: 1, kind: 'bring-over', id: runId }) + '\n' + text
       started.set(root, true)
     }
-    await appendFile(file, text, 'utf8')
+    await appendVerified(file, text)
   }
 }
 

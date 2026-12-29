@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import type { ToolScreen, ToolScreenProps } from '../index'
 import type { CheckStep, CheckUpResult, Verdict } from '../../../../core/check-up-types'
 import { GENUINE_NOTE, HANDHELD_CHECKS, VERDICT_WORD } from '../../../../core/check-up-types'
+import { CompleteGames } from './CompleteGames'
 import './check-up.css'
 
 type Ticks = Partial<Record<string, boolean>>
@@ -21,7 +22,8 @@ const SAVED_TEXT: Record<string, string> = {
 
 const BUSY_TEXT: Record<string, string> = {
   backup: 'Making a backup. This can take a while. Nothing on the card is changed.',
-  speed: 'Running the quick test. It removes its temporary file when it ends.'
+  speed: 'Running the quick test. It removes its temporary file when it ends.',
+  damaged: 'Looking for damaged files. This only reads. Nothing on the card is changed.'
 }
 
 function verdictClass(verdict: Verdict): string {
@@ -56,6 +58,15 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
   const [ticks, setTicks] = useState<Ticks>({})
   const [saved, setSaved] = useState<string | null>(null)
   const [preview, setPreview] = useState<SpeedPreview | null>(null)
+  const [damage, setDamage] = useState<DamagedReport | null>(null)
+
+  /** Looks for damaged files. Read only; the list is shown in full, worst first. */
+  const lookForDamage = async () => {
+    setProblem(null)
+    const outcome = await act('damaged', 'damaged')
+    if (outcome.ok) setDamage(outcome.value as DamagedReport)
+    else setProblem(outcome.reason === 'cancelled' ? 'Stopped.' : problemFor(outcome.reason))
+  }
 
   /** Runs one action with its busy text. The steps are read again afterwards, so the report shows what was done. */
   const act = async (label: string, action: string, args?: unknown) => {
@@ -127,6 +138,18 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
   if (busy) {
     const done = progress?.done ?? 0
     const total = progress?.total ?? 11
+    if (busy === 'damaged') {
+      return (
+        <section aria-live="polite">
+          <p>{BUSY_TEXT.damaged} Files looked at so far: {done}.</p>
+          <p>
+            <button type="button" className="outline" onClick={cancel}>
+              Stop
+            </button>
+          </p>
+        </section>
+      )
+    }
     const text = busy === 'check' ? `Checking the card… ${done} of ${total}` : (BUSY_TEXT[busy] ?? 'Working…')
     return (
       <section aria-live="polite">
@@ -184,6 +207,10 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
 
       <p className="muted small check-genuine">{GENUINE_NOTE}</p>
 
+      <DamageSection report={damage} onLook={lookForDamage} />
+
+      <CompleteGames run={run} cancel={cancel} progress={progress} />
+
       <h3>Your own answers</h3>
       <p className="muted small">
         This app cannot test buttons, the screen or sound. Try each one yourself and tick it if it works. These ticks are your answers, not checks by this app.
@@ -212,6 +239,89 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
           Check again
         </button>
       </p>
+    </section>
+  )
+}
+
+interface DamagedFinding {
+  partition: string
+  path: string
+  severity: 'damaged' | 'worth-a-look'
+  cutOff?: boolean
+  reason: string
+  advice: string
+}
+
+interface DamagedReport {
+  checked: number
+  stopped: boolean
+  cancelled: boolean
+  couldNotRead: { partition: string; path: string }[]
+  findings: DamagedFinding[]
+  manyAdvice: string | null
+}
+
+/** The damaged-files section: a button, then one list, worst first. Shows "couldn't read" separately, never as fine. */
+function DamageSection({ report, onLook }: { report: DamagedReport | null; onLook: () => void }) {
+  return (
+    <section className="check-damage">
+      <h3>Damaged files</h3>
+      <p className="muted small">
+        Looks at the start and end of the card's files. It only reads. A file that looks wrong is not always lost, but copy it again from its original download if the game does not start.
+      </p>
+      <p>
+        <button type="button" className="outline" onClick={onLook}>
+          Look for damaged files
+        </button>
+      </p>
+      {report && (
+        <>
+          <p className="small" role="status">
+            {report.cancelled || report.stopped ? 'Stopped early. ' : ''}Looked at {report.checked} files. Found {report.findings.filter((f) => f.severity === 'damaged').length} damaged and {report.findings.filter((f) => f.severity === 'worth-a-look').length} worth a look.
+          </p>
+          {report.manyAdvice && (
+            <p className="check-warning" role="alert">
+              {report.manyAdvice}
+            </p>
+          )}
+          {report.findings.length === 0 && !report.stopped && report.couldNotRead.length === 0 && (
+            <p className="small">No damaged files were found in the files that were looked at.</p>
+          )}
+          {report.findings.length > 0 && (
+            <ul className="rows">
+              {report.findings.map((f) => (
+                <li key={`${f.partition}/${f.path}`} className="check-step">
+                  <div>
+                    <span className="row-name">{f.path}</span>
+                    <span className={f.severity === 'damaged' ? 'check-verdict check-verdict-look' : 'check-verdict'}>
+                      {f.severity === 'damaged' ? 'Damaged' : 'Worth a look'}
+                    </span>
+                    <p className="check-sentence small">
+                      {f.partition}: {f.reason}
+                    </p>
+                    <p className="check-action small">{f.advice}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          {report.couldNotRead.length > 0 && (
+            <>
+              <p className="small">Could not be read, so not checked ({report.couldNotRead.length}):</p>
+              <ul className="muted small">
+                {report.couldNotRead.map((c) => (
+                  <li key={`${c.partition}/${c.path}`}>
+                    {c.partition}: {c.path}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <p className="muted small">
+            Known problems with cards and games are listed on the Known problems tool.
+          </p>
+        </>
+      )}
     </section>
   )
 }

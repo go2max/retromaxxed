@@ -8,14 +8,16 @@
  */
 import { randomBytes } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { lstat, readdir, readFile } from 'node:fs/promises'
+import { lstat, open, readdir, readFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { applyStreamedFiles } from '../../core/changes'
 import { freeBytesOf, isFat } from '../../core/archives'
+import { checkComplete } from '../../core/game-complete'
 import { consoleInfo, consoleName } from '../../core/consoles'
 import {
   crc32Update,
   consolesForExt,
+  folderReason,
   MAX_IMPORT_FILES,
   MAX_SHEET_BYTES,
   planImport,
@@ -113,11 +115,18 @@ function publicPlan(plan: ImportPlan, planId: string, session: Session) {
       reason: i.reason,
       console: i.folder ? consoleName(i.folder) : null,
       folder: i.folder,
+      folderFrom: i.folderFrom,
+      folderReason: i.folder ? folderReason(i.folderFrom, extname(i.name).toLowerCase(), consoleName(i.folder)) : null,
       group: i.group,
       to: i.rel,
       warning: i.warning
     })),
     needChoice: plan.needChoice,
+    typeChoices: plan.typeChoices.map((t) => ({
+      ...t,
+      name: consoleName(t.folder),
+      reason: folderReason(t.from, t.ext, consoleName(t.folder))
+    })),
     readyCount: plan.readyCount,
     readyBytes: plan.readyBytes,
     neededBytes: plan.neededBytes,
@@ -189,7 +198,8 @@ const choose: ToolAction = async (context, args) => {
     } catch {
       unreadable = true
     }
-    files.push({ name, bytes: info.size, text, link: false, unreadable: unreadable || seen !== info.size })
+    const complete = unreadable || seen !== info.size ? null : await completeFor(abs, name, info.size)
+    files.push({ name, bytes: info.size, text, link: false, unreadable: unreadable || seen !== info.size, complete })
     picks.push({ abs, bytes: info.size, crc32: crc })
   }
 
@@ -203,6 +213,28 @@ const choose: ToolAction = async (context, args) => {
   sessions.set(context.drive.id, session)
   const first = planImport({ files, choices: {}, existing: listing.existing, cardGames: listing.games, freeBytes, fat })
   return publicPlan(first, planId, session)
+}
+
+/** Kinds of file the completeness check reads. Sheets are not here: they can't be checked without their files. */
+const COMPLETE_KINDS = new Set(['.zip', '.7z', '.iso', '.bin', '.img', '.chd', '.cso', '.pbp', '.nes', '.gb', '.gbc', '.md', '.gen', '.sfc', '.smc', '.z64', '.n64', '.v64', '.gba'])
+
+/** Checks one picked file before anything is copied. Reads only small parts, quick mode. Never throws. */
+async function completeFor(abs: string, name: string, size: number): Promise<IncomingFile['complete']> {
+  if (!COMPLETE_KINDS.has(extname(name).toLowerCase())) return null
+  const handle = await open(abs, 'r').catch(() => null)
+  if (!handle) return null
+  try {
+    const found = await checkComplete(name, size, async (offset, length) => {
+      const buf = Buffer.alloc(length)
+      const { bytesRead } = await handle.read(buf, 0, length, offset)
+      return buf.subarray(0, bytesRead)
+    })
+    return { verdict: found.verdict, reason: found.reason }
+  } catch {
+    return null
+  } finally {
+    await handle.close().catch(() => undefined)
+  }
 }
 
 /** Plans again with the choices given, reading the card afresh (never the computer's files again). */

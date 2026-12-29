@@ -4,6 +4,8 @@ import { imageReasonText, toolText } from './text'
 import { move, type ImageResult, type SystemOption } from './useMove'
 import type { HashOutcome } from '../../../core/os-image'
 import { JobProgress, NextStep, type StepProps } from './MoveFlow'
+import { useHelpLevel } from '../help-level/useHelpLevel'
+import { MoreChoices } from '../help-level/MoreChoices'
 
 /** Loads the systems that suit this card, with the board the card gives (or none). */
 function useSystems(driveId: string) {
@@ -27,6 +29,20 @@ export function StepSystem(props: StepProps) {
   const { driveId, view, apply } = props
   const { data, failed } = useSystems(driveId)
   const [busy, setBusy] = useState(false)
+  const { level, loaded } = useHelpLevel()
+
+  // "Do it for me": fill in the system when the app can tell (the main process decides; see move:fill-system).
+  useEffect(() => {
+    if (!loaded || level !== 'auto') return
+    let alive = true
+    move
+      .fillSystem(driveId)
+      .then((next) => alive && next && apply(next))
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [driveId, level, loaded, apply])
 
   const choose = async (systemId: string) => {
     setBusy(true)
@@ -37,12 +53,60 @@ export function StepSystem(props: StepProps) {
     }
   }
 
+  /** One system. The filled-in one gets its reason in one line; the others are listed as today. */
+  const renderOption = (option: SystemOption, chosen: boolean, kind: 'filled' | 'list') => {
+    return (
+          <li key={option.system.id} className="move-option">
+            <div className="move-option-head">
+              <h2>{option.system.name}</h2>
+              {chosen && <span className="accent">Chosen</span>}
+            </div>
+            <p>{option.system.summary}</p>
+            {kind === 'filled' && <p className="muted">{view.practice ? 'From the sample card' : 'From this card'}: its board is {view.systemFrom}.</p>}
+            <p className="muted">{option.reason}</p>
+            <ul className="rows">
+              {option.boards.map((b) => (
+                <li key={b.board}>
+                  <span className="row-name">{b.board}</span>
+                  <span className="value">Status: {b.status}</span>
+                </li>
+              ))}
+            </ul>
+            {option.system.warnings.map((w) => (
+              <p key={w} className="callout">
+                {w}
+              </p>
+            ))}
+            <p className="card-actions">
+              <button className="link" onClick={() => void move.openLink(option.system.id, 'releases')}>
+                Release page
+              </button>
+              <button className="link" onClick={() => void move.openLink(option.system.id, 'guide')}>
+                Guide
+              </button>
+            </p>
+            <p>
+              <button className={chosen ? 'outline' : 'primary'} disabled={busy || chosen} onClick={() => void choose(option.system.id)}>
+                {chosen ? 'Chosen' : 'Choose this system'}
+              </button>
+            </p>
+          </li>
+    )
+  }
+
   if (failed) return <p className="callout">The list of systems couldn't be read. Nothing was changed.</p>
   if (!data) return <p>Looking for systems that suit this card…</p>
 
+  const filledOption = level === 'auto' && view.systemFrom !== null ? data.systems.find((o) => o.system.id === view.systemId) ?? null : null
+  const others = filledOption ? data.systems.filter((o) => o.system.id !== filledOption.system.id) : data.systems
+
   return (
     <div className="move-step-body">
-      {data.board ? (
+      {data.board && view.practice ? (
+        <p>
+          The sample card's board is <strong>{data.board}</strong>. This is made up for practice: a real card's board is read from the card.
+        </p>
+      ) : data.board ? (
         <p>
           The board on this card is <strong>{data.board}</strong>.
         </p>
@@ -61,47 +125,17 @@ export function StepSystem(props: StepProps) {
             : "No system can be suggested from the card alone. Check the project's pages for your handheld."}
         </p>
       )}
-      <ul className="move-options">
-        {data.systems.map((option) => {
-          const chosen = view.systemId === option.system.id
-          return (
-            <li key={option.system.id} className="move-option">
-              <div className="move-option-head">
-                <h2>{option.system.name}</h2>
-                {chosen && <span className="accent">Chosen</span>}
-              </div>
-              <p>{option.system.summary}</p>
-              <p className="muted">{option.reason}</p>
-              <ul className="rows">
-                {option.boards.map((b) => (
-                  <li key={b.board}>
-                    <span className="row-name">{b.board}</span>
-                    <span className="value">Status: {b.status}</span>
-                  </li>
-                ))}
-              </ul>
-              {option.system.warnings.map((w) => (
-                <p key={w} className="callout">
-                  {w}
-                </p>
-              ))}
-              <p className="card-actions">
-                <button className="link" onClick={() => void move.openLink(option.system.id, 'releases')}>
-                  Release page
-                </button>
-                <button className="link" onClick={() => void move.openLink(option.system.id, 'guide')}>
-                  Guide
-                </button>
-              </p>
-              <p>
-                <button className={chosen ? 'outline' : 'primary'} disabled={busy || chosen} onClick={() => void choose(option.system.id)}>
-                  {chosen ? 'Chosen' : 'Choose this system'}
-                </button>
-              </p>
-            </li>
-          )
-        })}
-      </ul>
+      {filledOption ? (
+        <>
+          <p className="muted">Chosen for you {view.practice ? 'from the sample card' : 'from this card'}. To pick another, use Other systems below.</p>
+          {renderOption(filledOption, true, 'filled')}
+          <MoreChoices title="Other systems">
+            <ul className="move-options">{others.map((option) => renderOption(option, false, 'list'))}</ul>
+          </MoreChoices>
+        </>
+      ) : (
+        <ul className="move-options">{data.systems.map((option) => renderOption(option, view.systemId === option.system.id, 'list'))}</ul>
+      )}
       <NextStep props={props} step={2} />
     </div>
   )
