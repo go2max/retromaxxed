@@ -277,7 +277,7 @@ function fakeComputer(platform: NodeJS.Platform, opts: { mount?: string | null; 
       return { stdout: 'CLEARED\nPARTITIONED\nFORMATTED\n', stderr: '' }
     }
     if (file === '/usr/sbin/diskutil' && platform === 'darwin') {
-      state.partitions = [part('ROMS2', 'Microsoft Basic Data', CARD_SIZE - 2 * MB, opts.mount ?? null)]
+      state.partitions = [part('ROMS2', 'exFAT', CARD_SIZE - 2 * MB, opts.mount ?? null)]
     }
     return { stdout: '', stderr: '' }
   }
@@ -528,12 +528,23 @@ describe('the whole flow from the app, with the helper run in-process', () => {
     expect((outcome as { text: string }).text).toMatch(/not exFAT/)
   })
 
-  it('macOS: the format runs, but "exFAT" cannot be read back on the Mac, so the card is not shown ready', async () => {
+  it('macOS: the format reads back as exFAT (the name drives.ts gives), so the card is ready', async () => {
     const mount = join(ROOT, 'mac-mount')
     await mkdir(mount, { recursive: true })
     const fake = fakeComputer('darwin', { mount })
     const outcome = await formatGamesCard(requestFor('darwin'), await appDeps('darwin', fake))
-    expect(outcome).toMatchObject({ status: 'not-ready' })
+    expect(outcome).toMatchObject({ status: 'ready' })
+  })
+
+  it('the check only passes for exFAT: NTFS, FAT32 and Linux names are not ready', async () => {
+    const dir = join(ROOT, 'names')
+    await mkdir(dir, { recursive: true })
+    for (const fsName of ['NTFS', 'FAT32', 'Linux']) {
+      const list = async () => [card(LINUX_CARD, 'x', CARD_SIZE, [part('ROMS2', fsName, CARD_SIZE, dir, `${LINUX_CARD}1`)])]
+      expect(await checkFormattedCard(LINUX_CARD, CARD_SIZE, 'ROMS2', ['gba'], 'linux', list)).toMatchObject({ ok: false })
+    }
+    const ok = async () => [card(LINUX_CARD, 'x', CARD_SIZE, [part('ROMS2', 'exFAT', CARD_SIZE, dir, `${LINUX_CARD}1`)])]
+    expect(await checkFormattedCard(LINUX_CARD, CARD_SIZE, 'ROMS2', ['gba'], 'linux', ok)).toMatchObject({ ok: true })
   })
 
   it('checkFormattedCard refuses a card that is not mounted, and says why', async () => {

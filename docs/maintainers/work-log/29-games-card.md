@@ -1,37 +1,38 @@
 # 29: Make a card ready to be the games card
 
-**What it does.** Formats one card you choose as one exFAT partition on an MBR table, named ROMS2 by default, and creates the console folders. Then the app checks the card again (listed, exFAT, name, folders, a test file written and read back). The card is "ready" only if that check passes. Otherwise it says "not ready", or "the format did not finish" with what state the card may be in.
+**What it does.** Formats one card as one exFAT partition on an MBR table, named ROMS2 by default, with the console folders. The card is "ready" only when a check afterwards passes (listed, one partition, exFAT, name, folders, a test file written and read back). Otherwise "not ready", or "did not finish" with the card state.
 
-**Files.** `src/core/flash/format-plan.ts` (name and folder rules, the exact commands), `format-job.ts` (job file), `format-helper.ts` (privileged work), `format.ts` (checks, launch, after-check), `src/main/format.ts` (handlers, one ledger entry), `src/renderer/src/format/FormatCardScreen.tsx`. Small changes: `platform.ts` (optional stdin), `helper.ts` (dispatches format jobs by `kind`), `job.ts` and `check.ts` (exported helpers), `Report.tsx`, `MoveEntry.tsx`, `App.tsx`, `preload`, `main/index.ts`. Tests: `test/format.test.ts`.
+**Files.** `src/core/flash/format-plan.ts` (name rules, exact commands), `format-check.ts` (basic refusals), `format-look.ts` (system-card protection without the system card), `format-job.ts`, `format-helper.ts` (privileged work), `format.ts` (app side, after-check), `src/main/format.ts` (handlers, one ledger entry), `src/renderer/src/format/FormatCardScreen.tsx`. Small edits: `platform.ts` (stdin option), `helper.ts` (format jobs by `kind`), `job.ts`, `check.ts` (exports), `Report.tsx`, `MoveEntry.tsx`, `App.tsx`, preload, `main/index.ts`. Tests: `test/format.test.ts` (53 tests).
 
 **Decisions.**
-- Linux: `sfdisk --wipe always <disk>` with `label: dos` and `,,7` on stdin, then `partprobe`, then the new partition is listed and must be the expected one, then `mkfs.exfat -n <label> <partition>`. No shell.
-- macOS: one `diskutil partitionDisk <diskN> 1 MBRFormat ExFAT <label> R`.
-- Windows: one PowerShell script (base64): size, bus and system checks again, then clear, MBR, one partition, exFAT volume.
-- Refused before any change: missing `sfdisk` or `mkfs.exfat`, a card that changed, a system card, a bad name.
-- The name must be typed when the card holds files or its files can't be counted.
-- Only removable, non-system drives are listed. The card the handheld came from is refused by size and layout, never by drive id.
+- Most people have one reader, so the system card is often not plugged in. Then a card is refused when it LOOKS like a system card: a BOOT, EMUELEC, EASYROMS, ROOT or ROOTFS label; a Linux file system; more than two partitions; boot.ini, extlinux or a .dtb at the top of a mounted partition.
+- A card remembered as a system card (`my-cards`, kind system or both) is refused by fingerprint.
+- An unreadable partition: refused, except no partitions, or one common-type (FAT, exFAT) partition, which needs the typed name.
+- With the system card plugged in, it is still refused by size and layout, as before.
+- The helper repeats the look from its own fresh listing. The first look reads files; the second (after unmount) checks labels, file systems and identity only.
+- Hidden and system folders (System Volume Information, .Trashes, .fseventsd, .Spotlight-V100, dot names) are not files, so an empty card needs no typed name.
+- Linux: sfdisk with `label: dos` and `,,7`, partprobe, then mkfs.exfat on the expected partition. Mac: diskutil partitionDisk ... ExFAT. Windows: one PowerShell script.
+- Mac names come from the merged `fix-mac-format` branch (exFAT, FAT32, NTFS, Linux). The check compares exfat.
+- Folders: the console folders remembered for system cards, else all known.
 
 **Ways this could erase the wrong disk, and what stops each.**
-1. Card swapped after the check: the helper lists drives again right before the first change, and again after unmount. Test: "refuses a card swapped between the check and the format".
-2. The system card: it is refused by size and partition layout, and when those can't tell, it is refused too. Tests in the first-look block.
-3. A disk id that adds arguments: strict id patterns, and the Windows disk number is an integer. Tests.
-4. A label that adds arguments or breaks the script: `[A-Z0-9_-]{1,11}`, no EASYROMS. Tests.
-5. The partition is not the expected one: the helper checks the partition name before mkfs.
-6. History can't undo a format. The screen says so before the card is picked.
+1. Card swapped after the check: re-listed before the first change. Test: swapped card refused.
+2. A system card with no system card plugged in: look rules, remembered fingerprints, helper repeats the look. Tests in "without the system card".
+3. Disk id or label that adds arguments: strict patterns. Tests.
+4. Partition not the expected one: checked before mkfs.
+5. Removed history: format cannot be undone. Said on the screen first.
 
 **Not done or not tested.**
-- Not tried on a real card, a real handheld, or on macOS or Windows. The Mac check reads "exFAT" from the partition type, which the Mac may report differently, so a Mac card is most likely shown "not ready" (a safe error).
-- `sfdisk` and `mkfs.exfat` are not installed here, so no run on an image file. Nothing was installed.
-- The "remembered" system card is not used for folders; only the card the screen was opened from.
-- Windows keeps the drive letter Windows gives the new partition.
-- The real-app run shows only the empty state: no removable card is plugged in here.
-- The test file on the new card is removed after the check.
+- Not tried on real cards, a real handheld, real macOS or Windows. Mac names are from the other branch's tests only.
+- sfdisk and mkfs.exfat are not installed here: no image-file run.
+- Screenshots use fake cards by replacing the two IPC handlers in the running app (`work/29/fake-shots.mjs`). Not a real card reader.
+- Remembered cards are read but not written by this flow.
+- Windows keeps the letter Windows gives the new partition.
 
 **Done when** (from the issue)
-- Handheld mounts the new card and shows a game: needs a real handheld (listed in #305).
-- System drive and TF1 are never formatted: met by tests.
-- A card with files needs a second confirmation: met by tests.
-- A failed format is reported, not shown as ready: met by tests.
+- Handheld mounts the new card and shows a game: needs a real handheld (#305).
+- System drive and TF1 never formatted: met by tests.
+- Card with files needs a second confirmation: met by tests.
+- Failed format reported, not ready: met by tests.
 
-**If this breaks, look at** `checkFormatTarget` in `format.ts`, `formatInHelper` in `format-helper.ts`, and `linuxSteps` / `windowsScript` in `format-plan.ts`.
+**If this breaks, look at** `systemLook` and `decideFormat` in `format-look.ts`, `checkFormatTarget` in `format-check.ts`, `formatInHelper` in `format-helper.ts`, `linuxSteps` / `windowsScript` in `format-plan.ts`.
