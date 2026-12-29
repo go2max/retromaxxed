@@ -28,8 +28,15 @@ env:
   CSC_FOR_PULL_REQUEST: 'true'
 
 jobs:
+  # The Game Test Run harness for every platform (see test-run-harness.yml). Packaging waits for all four and stops if any fails.
+  test-run-harness:
+    name: Test-run harness
+    if: github.event_name != 'pull_request' || github.event.label.name == 'build downloads'
+    uses: ./.github/workflows/test-run-harness.yml
+
   package:
     name: Package and smoke test (${{ matrix.name }})
+    needs: test-run-harness
     if: github.event_name != 'pull_request' || github.event.label.name == 'build downloads'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -57,8 +64,36 @@ jobs:
 
       - run: npm run build
 
+      # Each platform's harness goes into build/test-run/<os>-<arch>, which electron-builder.yml copies into the app's
+      # resources. A missing or changed one stops the build here: nothing is packaged without its checksum match.
+      - name: Get the test-run harnesses
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: test-run-harness-*
+          path: build/test-run
+          merge-multiple: false
+
+      - name: Check the test-run harnesses
+        shell: bash
+        run: |
+          set -euo pipefail
+          for d in build/test-run/test-run-harness-*; do
+            mv "$d" "build/test-run/${d##*/test-run-harness-}"
+          done
+          for p in win-x64 mac-arm64 mac-x64 linux-x64; do
+            node tools/test-run-harness/stage.mjs --check "build/test-run/$p"
+          done
+
       - name: Package
         run: npm run package
+
+      - name: Check the apps carry their harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          found=$(find dist -path '*/resources/test-run/harness.sha256' | wc -l)
+          if [ "$found" -lt 1 ]; then echo "::error::no test-run harness was packaged"; exit 1; fi
+          find dist -path '*/resources/test-run/harness.sha256'
 
       - name: Smoke test (Windows portable .exe and zip)
         if: runner.os == 'Windows'

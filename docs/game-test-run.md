@@ -5,8 +5,17 @@ starts, gets past the title, or stops here. This page says what is built, what w
 known yet.
 
 **Status.** The engine runs the real emulator core (mGBA 0.11.0, built from its official source) in its own process,
-for Game Boy and GBA. Verdicts were checked with our own test games (below). Nothing is connected to the app yet:
-no screen, no card, no download, no background run.
+for Game Boy and GBA. Verdicts were checked with our own test games (below).
+
+**In the app (issue #304, in progress).** The harness is built per platform by `.github/workflows/test-run-harness.yml`
+(Linux x64, Windows x64, macOS arm64 and x64), tested on the made-up games there, and packed into the downloads
+(`.github/workflows/package.yml`, `electron-builder.yml` `extraResources`). The app finds it in `resources/test-run`
+(packaged) or `build/test-run/<os>-<arch>` (developer run), checks its SHA-256 against `harness.sha256`
+(`src/core/test-run/locate.ts`), and says "Test runs aren't available in this build" when that fails. The Tools tab
+has a "Game test run" screen that shows this. `src/core/test-run/quick.ts` runs the 60-second probe on a game and
+gives the plain words with the limit "Tested in mGBA on this computer, not on your handheld". **Not built yet:**
+the "Test this game" action on the card's games, the background run while copying, and the help-level options.
+No card is written by any of this code.
 
 ## What is built
 
@@ -138,11 +147,14 @@ Same recording, same results: two runs and four runs at once gave identical verd
 - **Files**: the harness opens the one game file it is given and no config (`mCoreInitConfig` gets a port name only,
   no file). Nothing stops it by force either; the OS does not limit it yet.
 - **Windows**: the engine's child start on Windows failed in pull request #306's check, because a bare absolute
-  path was given to `import()`. The fix (a file URL) is in this branch. It was not run on Windows here; the 9 tests
-  that failed there are the ones that depend on that start.
-- The native harness is not built on Windows or macOS here. Its tests run only when `RK_TEST_RUN_HARNESS` points at
-  a built harness, and are listed as skipped otherwise.
-- Not built: save states, replay on several cores from save states, the app screen, the card copy, packaging.
+  path was given to `import()`. The fix (a file URL) is in this branch. The native harness is built and tested on
+  Windows by the workflow; the result is in the run log, not in this file until it is checked.
+- The native harness tests run only when `RK_TEST_RUN_HARNESS` points at a built harness, and are listed as skipped
+  otherwise. The workflow sets it on all four platforms.
+- **Memory on Windows and macOS**: no address-space cap in the harness (`setrlimit` is Linux only here). The app's
+  child heap limit is the only cap there.
+- Not built: save states, replay on several cores from save states, the card's "Test this game" action, the
+  background run while copying.
 
 ## Shipping it
 
@@ -150,10 +162,11 @@ What shipping would take, if the owner says yes:
 
 - **Files**: one harness per system (Linux x64, Windows x64, macOS arm64 and x64). The Linux build is 1.4 MB stripped
   and links only the C library. The other builds are not made yet.
-- **Licence texts**: mGBA's MPL-2.0 licence (its source must stay available for the library files), this app's
-  GPL-3.0-only, and the notice for rgbds (MIT, not shipped). The MPL-2.0 licence allows combining with GPL-3.0.
+- **Licence texts**: each staged folder has mGBA's MPL-2.0 licence (`LICENSE-mGBA.txt`) and a source note
+  (`SOURCE.txt`) with the exact commit. This app's GPL-3.0-only, and the notice for rgbds (MIT, not shipped). The
+  MPL-2.0 licence allows combining with GPL-3.0.
 - **Who builds them for free**: GitHub's runners for public repositories, one job per platform, from the pinned tag
-  and commit above, with checksums published. No cost for the build itself.
+  and commit above, with a SHA-256 per program (`harness.sha256`).
 - **Signing**: macOS blocks an unsigned program downloaded from the internet. It needs a Developer ID signature and
   notarisation from an Apple Developer account, which costs money each year. Windows warns about unsigned programs;
   a code-signing certificate removes the warning and also costs money. Linux needs no signing. The owner's accounts
