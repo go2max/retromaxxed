@@ -3122,8 +3122,146 @@ after_stage() {
   # After the volume, so it never waits for these. The unit's time limit covers the longest run of all three.
   probe_wifi
   apply_ssh
+  retro_stage
   # Last, so a slow copy can never hold up the volume, the Wi-Fi check or SSH. It runs this script again, time-limited.
   timeout "$SAVE_TIME_LIMIT" "$0" copy-saves short >/dev/null 2>&1 || true
+  return 0
+}
+
+# ---- RetroAchievements login (issue #37) ----
+#
+# The desktop app writes retroachievements-request.txt on the games card: "format=1", then "wish=off" (two lines) or
+# "wish=on" with "username=" and "password=" (four lines). At each start, after the volume, this stage writes the three
+# lines (enable, username, password) into each RetroArch settings file that has them, or puts the old lines back for
+# "off". Every change is journalled first, under the group retroach:on, and a file is swapped in whole, so a stop at any
+# step leaves each file whole. Nothing is added to a file that lacks one of the three lines.
+#
+# The old password is never kept. The journal lives on the Linux partition, which is on the same card, so a copy there
+# would be a readable password too. When there was a password, the journal keeps an empty password line instead and the
+# handheld writes a note; "off" puts that empty line back. The new password is still plain text in RetroArch's file,
+# because RetroArch reads it from there; the desktop page says so.
+#
+# The request is removed after every run that reads it, whatever the outcome, so the password lies on the games card only
+# until the handheld has started once. While RetroArch runs, the request waits for the next start. Nothing here prints
+# a username or password: notes say only which file and which step.
+RETRO_REQUEST="$CARD/retroachievements-request.txt"
+RETRO_GROUP="retroach:on"
+RETRO_LIMIT=1024
+RETRO_USER=""
+RETRO_PASS=""
+RETRO_WISH=""
+
+# Test only: RK3326_RETRO_TEST_CRASH=<step> stops the stage at a named step, as a power cut would. Honoured only with a test root.
+retro_crash() {
+  if [ -n "$FS" ] && [ "${RK3326_RETRO_TEST_CRASH:-}" = "$1" ]; then exit 137; fi
+  return 0
+}
+
+retro_note() { # text (never a value from the request)
+  mkdir -p "$CARD" 2>/dev/null
+  printf '%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "RetroAchievements: $1" >> "$CARD/handheld-changes.txt"
+}
+
+# Reads the request into RETRO_WISH, RETRO_USER and RETRO_PASS. Returns 1 when there is no request, 2 when it is not
+# exactly the shape the desktop app writes (nothing is used then), 0 when it is good. Values are never printed.
+retro_read_request() {
+  local size user pass wish
+  local -a rl=()
+  local LC_ALL=C
+  RETRO_WISH=""; RETRO_USER=""; RETRO_PASS=""
+  [ -f "$RETRO_REQUEST" ] && [ ! -L "$RETRO_REQUEST" ] || return 1
+  size=$(wc -c < "$RETRO_REQUEST" | tr -d ' ') || return 2
+  case "$size" in ''|*[!0-9]*) return 2 ;; esac
+  [ "$size" -le "$RETRO_LIMIT" ] || return 2
+  [ "$(tail -c 1 -- "$RETRO_REQUEST" | wc -l | tr -d ' ')" = 1 ] || return 2
+  mapfile -t rl < "$RETRO_REQUEST"
+  [ "${rl[0]}" = "format=1" ] || return 2
+  case "${rl[1]}" in
+    wish=off) [ "${#rl[@]}" = 2 ] || return 2; RETRO_WISH=off; return 0 ;;
+    wish=on) ;;
+    *) return 2 ;;
+  esac
+  [ "${#rl[@]}" = 4 ] || return 2
+  user=${rl[2]}; pass=${rl[3]}
+  case "$user" in username=*) user=${user#username=} ;; *) return 2 ;; esac
+  case "$pass" in password=*) pass=${pass#password=} ;; *) return 2 ;; esac
+  # A RetroAchievements name: letters, digits, dot, dash and underscore. A password: printable ASCII, no quote or backslash,
+  # 1 to 256 characters, so it can sit inside the quotes of RetroArch's line unchanged.
+  case "$user" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9_.-]*) return 2 ;; esac
+  [ "${#user}" -le 40 ] || return 2
+  case "$pass" in ''|*[!' '-'~']*|*'"'*|*\\*) return 2 ;; esac
+  [ "${#pass}" -le 256 ] || return 2
+  RETRO_WISH=on; RETRO_USER=$user; RETRO_PASS=$pass
+  return 0
+}
+
+# True when the file has all three lines. Nothing is added to a file that lacks one.
+retro_lines_there() { # file
+  [ -n "$(key_line "$1" cheevos_enable ra)" ] && [ -n "$(key_line "$1" cheevos_username ra)" ] && [ -n "$(key_line "$1" cheevos_password ra)" ]
+}
+
+# Sets one line in one RetroArch file, journalling the old line first (never a password, see above).
+retro_set_line() { # file key new-line
+  local f="$1" key="$2" new="$3" old
+  old=$(key_line "$f" "$key" ra)
+  [ -n "$old" ] || return 1
+  [ "$old" = "$new" ] && return 0
+  if ! entry_exists "$RETRO_GROUP" key "$f" "$key"; then
+    if [ "$key" = cheevos_password ] && [ "$old" != 'cheevos_password = ""' ]; then
+      journal key "$RETRO_GROUP" "$f" "$key" ra 'cheevos_password = ""' || return 1
+      retro_note "the old password in ${f#"$FS"} was not kept, so it cannot be put back. Type it again in RetroArch if you need it."
+    else
+      journal key "$RETRO_GROUP" "$f" "$key" ra "$old" || return 1
+    fi
+  fi
+  retro_crash "journal-$key"
+  swap_key "$f" "$key" ra "$new" || return 1
+  retro_crash "swapped-$key"
+}
+
+retro_apply_on() {
+  local f done_count=0
+  for f in "${RETROARCH_CFGS[@]}"; do
+    if [ ! -f "$f" ] || [ -L "$f" ]; then
+      retro_note "${f#"$FS"} is missing or is a link, so nothing was changed in it."
+      continue
+    fi
+    if ! retro_lines_there "$f"; then
+      retro_note "${f#"$FS"} has no RetroAchievements lines, so none were added. Turn it on in RetroArch instead."
+      continue
+    fi
+    if retro_set_line "$f" cheevos_enable 'cheevos_enable = "true"' &&
+       retro_set_line "$f" cheevos_username "cheevos_username = \"$RETRO_USER\"" &&
+       retro_set_line "$f" cheevos_password "cheevos_password = \"$RETRO_PASS\""; then
+      done_count=$((done_count + 1))
+    else
+      retro_note "could not be set in ${f#"$FS"}. That file is left as it was."
+    fi
+  done
+  retro_note "turned on in $done_count of ${#RETROARCH_CFGS[@]} RetroArch settings files."
+}
+
+# The request is used once. It is removed in every case that reads it, so the password does not stay on the card.
+retro_stage() {
+  local rc
+  retro_read_request; rc=$?
+  [ "$rc" = 1 ] && return 0
+  if [ "$rc" = 2 ]; then
+    rm -f -- "$RETRO_REQUEST"
+    retro_note "the request was not in the form the app writes, so nothing was changed."
+    return 0
+  fi
+  if pgrep -x retroarch >/dev/null 2>&1 || pgrep -x retroarch32 >/dev/null 2>&1; then
+    retro_note "RetroArch is running, so the request waits for the next start."
+    return 0
+  fi
+  if [ "$RETRO_WISH" = off ]; then
+    restore_matching "$RETRO_GROUP"
+    retro_note "turned off, and the old lines are back."
+  else
+    retro_apply_on
+  fi
+  rm -f -- "$RETRO_REQUEST"
   return 0
 }
 
@@ -3435,7 +3573,7 @@ run_duplicates() {
 case "${1:-}" in
   before) before_stage ;;
   after) after_stage ;;
-  undo) restore_matching '*'; dup_undo_all; rm -f -- "$MENU_KID_STARTS" "$MENU_SAFETY"; ssh_after_undo; [ -f "$SSH_ANSWER" ] && ssh_write_answer off; clock_remove_line; clock_forget ;;
+  undo) restore_matching '*'; dup_undo_all; rm -f -- "$MENU_KID_STARTS" "$MENU_SAFETY"; ssh_after_undo; rm -f -- "$RETRO_REQUEST"; [ -f "$SSH_ANSWER" ] && ssh_write_answer off; clock_remove_line; clock_forget ;;
   clear-last-played) clear_last_played ;;
   copy-saves) copy_saves "${2:-full}" ;;
   save-list) save_list ;;
