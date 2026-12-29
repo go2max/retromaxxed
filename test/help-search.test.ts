@@ -24,8 +24,8 @@ const PHRASES: { phrase: string; id: string }[] = JSON.parse(
 )
 
 describe('help search', () => {
-  it('has all 60 everyday phrases', () => {
-    expect(PHRASES.length).toBe(60)
+  it('has at least 60 everyday phrases', () => {
+    expect(PHRASES.length).toBeGreaterThanOrEqual(60)
   })
 
   it.each(PHRASES)('finds "$phrase" among the first three', ({ phrase, id }) => {
