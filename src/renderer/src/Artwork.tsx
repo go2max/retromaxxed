@@ -4,22 +4,26 @@ import type { ArtEntry, ArtImage, ArtReport, ArtStatus, Game, Library } from '..
 import { ConsoleFilter, ConsoleHeading, LibraryNotes, plural, ROW_LIMIT } from './ListParts'
 import type { ArtFilter, ArtworkView } from './useArtwork'
 import type { GamesView } from './useGames'
+import { PictureChange } from './ArtPictureChange'
 
 const FILTERS: { id: ArtFilter; label: string }[] = [
   { id: 'needs', label: 'Needs a picture' },
-  { id: 'missing', label: 'Missing' },
+  { id: 'missing', label: 'No picture' },
   { id: 'placeholder', label: 'Stand-in picture' },
+  { id: 'unchecked', label: "Couldn't check" },
   { id: 'all', label: 'All games' }
 ]
 
 function matches(filter: ArtFilter, status: ArtStatus): boolean {
   switch (filter) {
     case 'needs':
-      return status !== 'ok'
+      return status !== 'ok' && status !== 'unchecked'
     case 'missing':
       return status === 'missing' || status === 'file-missing'
     case 'placeholder':
       return status === 'placeholder'
+    case 'unchecked':
+      return status === 'unchecked'
     case 'all':
       return true
   }
@@ -33,6 +37,8 @@ function emptyText(filter: ArtFilter): string {
       return 'No games are missing a picture.'
     case 'placeholder':
       return 'No games use a stand-in picture.'
+    case 'unchecked':
+      return 'Every picture could be checked.'
     case 'all':
       return 'No games to show.'
   }
@@ -45,6 +51,8 @@ function noteFor(entry: ArtEntry): string | null {
       return 'No picture'
     case 'file-missing':
       return 'Picture file is missing'
+    case 'unchecked':
+      return "Couldn't check this picture. It is not counted as missing."
     case 'placeholder': {
       // sharedBy counts this game too, so the others are one fewer.
       const others = Math.max(0, (entry.sharedBy ?? 1) - 1)
@@ -64,6 +72,8 @@ function resultLine(filter: ArtFilter, count: number, total: number): string {
       return `${of} games are missing a picture`
     case 'placeholder':
       return `${of} games use a stand-in picture`
+    case 'unchecked':
+      return `${of} games couldn't be checked`
     case 'all':
       return `${total.toLocaleString()} ${plural(total, 'game', 'games')}`
   }
@@ -181,12 +191,14 @@ function ArtRow({
   driveId,
   game,
   entry,
-  pictures
+  pictures,
+  onChanged
 }: {
   driveId: string
   game: Game
   entry: ArtEntry
   pictures: boolean
+  onChanged: (message: string) => void
 }) {
   const note = noteFor(entry)
   const reference = entry.reference
@@ -218,6 +230,13 @@ function ArtRow({
           <span className="muted small">No match in the list</span>
         )}
       </div>
+      <PictureChange
+        driveId={driveId}
+        game={game}
+        onChanged={onChanged}
+        quiet={entry.status === 'ok'}
+        canCrop={entry.status === 'ok' || entry.status === 'placeholder'}
+      />
     </li>
   )
 }
@@ -241,10 +260,15 @@ export function ArtworkTab({ driveId, view, art, library }: ArtworkTabProps) {
       <p className="muted art-intro">
         Finds games with no picture, or with the same stand-in picture as other games. Nothing on your card is changed.
       </p>
+      {art.notice && (
+        <p className="callout small art-notice" role="status">
+          {art.notice}
+        </p>
+      )}
       {check?.status === 'ready' ? (
         <ArtworkList driveId={driveId} view={view} art={art} library={library} report={check.report} />
       ) : check?.status === 'error' ? (
-        <div className="callout problem">
+        <div className="callout problem" role="alert">
           <p>Couldn't check the pictures on this card. Your card wasn't changed.</p>
           <p>
             <button type="button" className="link" onClick={ensureChecked}>
@@ -317,6 +341,8 @@ function ArtworkList({
   )
 
   const total = library.games.length
+  // Pictures that couldn't be checked. Shown apart: they are never counted as missing.
+  const unchecked = useMemo(() => report.entries.filter((e) => e.status === 'unchecked').length, [report])
   const line = filtering
     ? `${shown.total.toLocaleString()} ${plural(shown.total, 'game matches', 'games match')}`
     : resultLine(filter, candidates.length, total)
@@ -332,6 +358,11 @@ function ArtworkList({
       <div className="toolbar">
         <div className="toolbar-main">
           <p className="muted result-line">{line}</p>
+          {unchecked > 0 && filter !== 'unchecked' && (
+            <p className="muted small result-line">
+              {unchecked.toLocaleString()} {plural(unchecked, 'picture', 'pictures')} couldn't be checked. They are not counted as missing.
+            </p>
+          )}
         </div>
         <div className="toolbar-tools">
           <div className="prefer">
@@ -396,6 +427,7 @@ function ArtworkList({
                         game={game}
                         entry={entries.get(game.id)!}
                         pictures={pictures}
+                        onChanged={art.refresh}
                       />
                     ))}
                   </ul>

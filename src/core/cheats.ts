@@ -1,9 +1,10 @@
-import { createHash, randomBytes } from 'node:crypto'
-import { lstat, mkdir, open, readFile, rename, rmdir, unlink } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { lstat, readFile } from 'node:fs/promises'
 import type { Stats } from 'node:fs'
 import { join } from 'node:path'
 import { findCheatLists, hasCheatIndex } from './cheat-index'
 import { listGamesIn, stripExtension } from './listing'
+import { applyCheatFile } from './changes'
 import { checkDrive } from './safety'
 import { gamesPartitions } from './scan'
 import type { CheatCode, CheatSaveOutcome, Drive, Game, GameCheats } from './types'
@@ -350,24 +351,27 @@ export function checkCode(consoleFolder: string, typed: string): CodeCheck {
 /* ---- The card ---- */
 
 /** Finds the game in the current listing. Null when it isn't there. */
-async function locate(drive: Drive, gameId: string): Promise<{ root: string; game: Game } | null> {
+async function locate(drive: Drive, gameId: string): Promise<{ root: string; label: string | null; game: Game } | null> {
   const partitions = gamesPartitions(drive)
   if (partitions.length === 0) return null
   let root: string | null = null
+  let label: string | null = null
   let localId = gameId
   if (partitions.length === 1) {
     root = partitions[0]!.mountPath
+    label = partitions[0]!.label ?? null
   } else {
     const owner = partitions.find((p) => gameId.startsWith(`${p.label}/`))
     if (owner) {
       root = owner.mountPath
+      label = owner.label ?? null
       localId = gameId.slice(owner.label!.length + 1)
     }
   }
   if (root === null) return null
   const listing = await listGamesIn(root, { titles: true })
   const game = listing.games.find((g) => g.id === localId)
-  return game ? { root, game } : null
+  return game ? { root, label, game } : null
 }
 
 interface Paths {
@@ -439,7 +443,8 @@ export async function readGameCheats(drive: Drive, gameId: string): Promise<Game
       current = await readCurrent(paths.path)
     } catch (error) {
       if (error instanceof Unsafe) return { ...base, codes: [], version: null, locked: true }
-      throw error
+      // A file that is there but can't be read is never shown as missing or empty.
+      return { ...base, codes: [], version: null, locked: true, unreadable: true }
     }
     if (current.kind === 'absent') return { ...base, codes: [], version: null, locked: false }
     if (current.kind === 'blocked') return { ...base, codes: [], version: null, locked: true }
@@ -473,12 +478,12 @@ export async function saveGameCheats(
     if (version !== null && (typeof version !== 'string' || !HEX_VERSION.test(version))) return failed('invalid')
     const found = await locate(drive, gameId)
     if (!found || !hasCheatIndex(found.game.consoleFolder)) return failed('other')
-    const { root, game } = found
+    const { root, label, game } = found
     const paths = pathsFor(root, game)
     if (busy.has(paths.path)) return failed('other')
     busy.add(paths.path)
     try {
-      return await write(gameId, game, paths, list, version)
+      return await write(drive, gameId, label, game, paths, list, version)
     } finally {
       busy.delete(paths.path)
     }
@@ -501,7 +506,9 @@ function reasonOf(error: unknown): 'card-full' | 'card-removed' | 'other' {
 }
 
 async function write(
+  drive: Drive,
   gameId: string,
+  label: string | null,
   game: Game,
   paths: Paths,
   list: CheatCode[],
@@ -523,42 +530,24 @@ async function write(
   const bytes = Buffer.from(text, 'utf8')
   // A bigger file could never be opened again by this app.
   if (bytes.length > MAX_FILE_BYTES) return failed('invalid')
-  const created: string[] = []
-  const temp = join(paths.dir, `.rk3326-cheats-${randomBytes(8).toString('hex')}.tmp`)
-  let changed = false
-  try {
-    if ((await lstatOrNull(paths.cheatsDir)) === null) {
-      await mkdir(paths.cheatsDir)
-      created.push(paths.cheatsDir)
-    }
-    if ((await lstatOrNull(paths.dir)) === null) {
-      await mkdir(paths.dir)
-      created.push(paths.dir)
-    }
 
-    const handle = await open(temp, 'wx')
-    try {
-      await handle.writeFile(bytes)
-      await handle.sync()
-    } finally {
-      await handle.close()
+  // The write goes through the change log, so History can put back the exact old file (or remove a new one).
+  const outcome = await applyCheatFile(drive, {
+    label,
+    title: `Saved cheats for ${stripExtension(game.fileName)}`,
+    edit: {
+      path: paths.display,
+      next: bytes,
+      expectSha: before.kind === 'file' ? before.version : null
     }
-    if (!(await readFile(temp)).equals(bytes)) throw new Unsafe()
-
-    // Checked again just before the rename: the file must still be the one that was read.
-    const now = await readCurrent(paths.path)
-    const same = before.kind === 'absent' ? now.kind === 'absent' : now.kind === 'file' && now.version === before.version
-    if (!same) {
-      changed = true
-      throw new Unsafe()
-    }
-    await rename(temp, paths.path)
-  } catch (error) {
-    await unlink(temp).catch(() => {})
-    for (const folder of created.reverse()) await rmdir(folder).catch(() => {})
-    if (changed) return { status: 'changed' }
-    throw error
+  })
+  if (outcome.status === 'failed') {
+    if (outcome.reason === 'changed-since-preview') return { status: 'changed' }
+    if (outcome.reason === 'no-room') return failed('card-full')
+    if (outcome.reason === 'card-removed') return failed('card-removed')
+    return failed('other')
   }
+  if (outcome.status === 'interrupted') return failed('other')
 
   const saved = parseFile(text)
   return {

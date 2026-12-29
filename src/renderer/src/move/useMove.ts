@@ -2,8 +2,9 @@ import { useCallback, useEffect, useState } from 'react'
 import type { MoveView } from '../../../main/move-state'
 import type { FlashPlan } from '../../../core/flash'
 import type { FlashOutcome, FlashRefusal } from '../../../core/move-types'
-import type { HashComparison } from '../../../core/os-image'
+import type { HashOutcome } from '../../../core/os-image'
 import type { ReadyState } from '../../../core/bring-over'
+import type { CheckResult } from '../../../core/computer-check'
 import type { BackupOutcome, Partition, EjectOutcome } from '../../../core/types'
 import type { Sample } from './text'
 
@@ -26,7 +27,7 @@ export interface SystemOption {
     summary: string
     releases: string
     guide: string
-    publishedHash: { kind: 'sha1' | 'sha256'; of: 'image' | 'download' } | null
+    publishedHash: { kind: 'sha1' | 'sha256' | 'md5'; of: 'image' | 'download' } | null
     minCardBytes: number
     writeWith?: 'rufus'
     warnings: string[]
@@ -56,7 +57,13 @@ export type ImageResult =
   | { status: 'failed'; reason: 'tool' | 'other' }
   | { status: 'cancelled' }
 
-export type WriteResult = { status: 'blocked'; why: string } | { status: 'outcome'; outcome: FlashOutcome }
+export type WriteResult = { status: 'blocked'; why: string; found?: string | null } | { status: 'outcome'; outcome: FlashOutcome }
+
+/** A step that can't go ahead for a reason the person can act on. The words are for the screen. */
+export type Refused = { status: 'refused'; text: string }
+
+/** What the copy takes, as the window sends it. The main process checks it against the card. */
+export type CopyChoiceArg = { mode: 'all' } | { mode: 'saves' } | { mode: 'consoles'; consoles: string[] }
 
 export type ProgressKind = 'copy' | 'bring' | 'backup' | 'image' | 'write'
 export interface Progress {
@@ -73,29 +80,39 @@ export const move = {
   begin: (id: string) => window.studio.move.begin(id) as Promise<{ status: 'ok'; view: MoveView } | { status: 'not-arkos' } | { status: 'gone' }>,
   startOver: (id: string) => window.studio.move.startOver(id),
   go: (id: string, step: number) => window.studio.move.go(id, step) as Promise<MoveView | null>,
-  copyChoose: (id: string) => window.studio.move.copyChoose(id) as Promise<MoveView | null>,
+  copyChoose: (id: string) => window.studio.move.copyChoose(id) as Promise<MoveView | Refused | null>,
+  copyConsoles: (id: string) => window.studio.move.copyConsoles(id) as Promise<string[] | null>,
+  copyChoice: (id: string, choice: CopyChoiceArg) => window.studio.move.copyChoice(id, choice) as Promise<MoveView | Refused | { status: 'failed'; why: string } | null>,
   copyPlan: (id: string) => window.studio.move.copyPlan(id) as Promise<CopyPlanView | null>,
-  copyStart: (id: string) => window.studio.move.copyStart(id) as Promise<MoveView | { status: 'failed'; why: string }>,
+  copyStart: (id: string) => window.studio.move.copyStart(id) as Promise<MoveView | Refused | { status: 'failed'; why: string }>,
   copySkip: (id: string) => window.studio.move.copySkip(id) as Promise<MoveView | null>,
   backup: (id: string) => window.studio.move.backup(id) as Promise<BackupOutcome | { status: 'failed'; why: string } | null>,
   pause: () => window.studio.move.pause(),
   systems: (id: string) => window.studio.move.systems(id) as Promise<{ board: string | null; systems: SystemOption[] } | null>,
   chooseSystem: (id: string, systemId: string) => window.studio.move.chooseSystem(id, systemId) as Promise<MoveView | null>,
+  /** "Do it for me" only: the app fills in the system when it can tell. The main process decides; the window sends the id only. */
+  fillSystem: (id: string) => window.studio.move.fillSystem(id) as Promise<MoveView | null>,
   openLink: (systemId: string, which: 'releases' | 'guide') => window.studio.move.openLink(systemId, which),
   openRufus: () => window.studio.move.openRufus(),
   pickImage: (id: string) => window.studio.move.pickImage(id) as Promise<ImageResult>,
   practiceImage: (id: string) => window.studio.move.practiceImage(id) as Promise<ImageResult>,
   cancelCheck: () => window.studio.move.cancelCheck(),
-  hashCheck: (id: string, typed: string) => window.studio.move.hashCheck(id, typed) as Promise<HashComparison | null>,
+  hashCheck: (id: string, typed: string) => window.studio.move.hashCheck(id, typed) as Promise<HashOutcome | null>,
+  acknowledgeUnchecked: (id: string, on: boolean) => window.studio.move.acknowledgeUnchecked(id, on) as Promise<MoveView | null>,
   allowWriting: (on: boolean) => window.studio.move.allowWriting(on),
   cards: (id: string) => window.studio.move.cards(id) as Promise<{ cards: MoveCard[] } | null>,
   practiceRun: (id: string, cardId: string) => window.studio.move.practiceRun(id, cardId) as Promise<FlashPlan | { status: 'failed'; why: string } | null>,
-  write: (id: string, cardId: string, typed: string) => window.studio.move.write(id, cardId, typed) as Promise<WriteResult>,
+  write: (id: string, cardId: string, typed: string, anyway = false, acceptUnknown = false, skipCheck = false) =>
+    window.studio.move.write(id, cardId, typed, anyway, acceptUnknown, skipCheck) as Promise<WriteResult>,
+  computerCheck: (id: string, fresh = false) => window.studio.move.computerCheck(id, fresh) as Promise<CheckResult | null>,
   cancelWrite: () => window.studio.move.cancelWrite(),
   rufusCard: (id: string, cardId: string) => window.studio.move.rufusCard(id, cardId) as Promise<MoveView | { status: 'failed'; why: string }>,
   models: (id: string) => window.studio.move.models(id) as Promise<ModelsView | null>,
   modelPlan: (id: string, folder: string) => window.studio.move.modelPlan(id, folder) as Promise<ModelPlanView | null>,
   modelApply: (id: string, folder: string) => window.studio.move.modelApply(id, folder) as Promise<ModelApplyView>,
+  backups: (id: string) => window.studio.move.backups(id) as Promise<BackupsView>,
+  backupPlan: (id: string, name: string) => window.studio.move.backupPlan(id, name) as Promise<BackupPreviewView | null>,
+  backupApply: (id: string, planId: string, sure: boolean) => window.studio.move.backupApply(id, planId, sure) as Promise<BackupOutcomeView | null>,
   started: (id: string, value: boolean) => window.studio.move.started(id, value) as Promise<MoveView | null>,
   ejectNew: (id: string) => window.studio.move.ejectNew(id) as Promise<EjectOutcome>,
   ready: (id: string) => window.studio.move.ready(id) as Promise<ReadyState | null>,
@@ -198,3 +215,30 @@ export function useSystemOptions(driveId: string, systemId: string | null): { sy
   }, [driveId])
   return { systems, chosen: systems.find((s) => s.system.id === systemId) ?? null }
 }
+
+/** The start-up files backed up from the old card, listed for the new card. */
+export interface BackupsView {
+  status: 'ok' | 'no-vault'
+  backups: { name: string; created: string | null }[]
+}
+
+/** A preview of putting a backup's start-up files back. Mirrors BootRestorePreview in core/boot-restore.ts. */
+export interface BackupPreviewView {
+  planId: string
+  backupName: string
+  created: string | null
+  sameCard: boolean
+  sameBoard: boolean | null
+  blocked: string | null
+  files: { name: string; action: 'add' | 'replace' | 'same'; card: { bytes: number; modified: string } | null; backup: { bytes: number; created: string | null } }[]
+  refused: { name: string; reason: string }[]
+  overLimit: number
+  notes: string[]
+}
+
+/** What putting a backup back did. Mirrors BootRestoreOutcome in core/boot-restore.ts. */
+export type BackupOutcomeView =
+  | { status: 'done'; changeId: string | null; files: number; check: { complete: boolean; lines: string[] } | null }
+  | { status: 'interrupted'; changeId: string; reason: string }
+  | { status: 'refused'; reason: string }
+  | { status: 'failed'; reason?: string; why?: string }

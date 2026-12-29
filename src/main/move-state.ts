@@ -7,7 +7,8 @@ import { checkDrive } from '../core/safety'
 import type { CardIdentity } from '../core/bring-over'
 import { matchesGamesCard, type CardShape } from '../core/games-card'
 import type { FlashRefusal, FlashTarget, PartitionInImage } from '../core/move-types'
-import type { CardReport, Drive, Partition } from '../core/types'
+import type { HashOutcome } from '../core/os-image'
+import type { CardReport, Chip, Drive, Partition } from '../core/types'
 
 export const MOVE_STEP_COUNT = 7
 /** The flow's version on disk. A file with another version is ignored, so an old file can't break a newer app. */
@@ -44,6 +45,8 @@ export interface ImageRecord {
   partitions: PartitionInImage[]
   /** True when the image is a practice image made by this app. */
   practice: boolean
+  /** The image's last-modified time when it was checked. Written again only if it is still the same. */
+  mtimeMs?: number
 }
 
 export interface CopyRecord {
@@ -53,7 +56,17 @@ export interface CopyRecord {
   done: boolean
   copied: number
   problems: string[]
+  /**
+   * The exact size of what this copy will take, from the last planning with the chosen set (all, saves, or some
+   * consoles). Null until planned. Cleared when the folder changes or the set changes.
+   */
+  plannedBytes?: number | null
+  /** Which part of the card is copied: everything, only the saves, or only the consoles picked. Default: everything. */
+  choice?: CopyChoice
 }
+
+/** What the copy takes from the old card. "consoles" lists console folder names as the card has them. */
+export type CopyChoice = { mode: 'all' } | { mode: 'saves' } | { mode: 'consoles'; consoles: string[] }
 
 /**
  * Where the games go, chosen in step 7. Null until the person chooses. "same": the new system card. "separate": a
@@ -70,9 +83,15 @@ export interface MoveState {
   step: number
   copy: CopyRecord
   systemId: string | null
+  /** The board the system was filled in from by the app ("Do it for me"). Null when the person chose it, or nothing. */
+  systemFrom?: string | null
   image: ImageRecord | null
   /** The practice run that passed for this card and image. A write needs one for the same card, size and image. */
   practiceOk: { cardId: string; cardSize: number | null; imageSha256: string } | null
+  /** The last hash comparison for the image, kept for the write gate. Cleared when another image is checked. */
+  hashCheck?: { imageSha256: string; status: 'matches' | 'does-not-match'; outcome: HashOutcome } | null
+  /** The SHA-256 of the image the person ticked to go on without a check. */
+  uncheckedOk?: string | null
   /** The new card. "app": written by this app. "rufus": the person wrote it with Rufus, so the app can't check the image. */
   written: { card: CardRef; imageSha256: string; by: 'app' | 'rufus' } | null
   /** The handheld folder that was applied to the new card last. */
@@ -84,7 +103,21 @@ export interface MoveState {
   bring: { copied: number; skipped: number; bytes: number; problems: string[] } | null
   /** Where the games go. Null when not chosen yet, which includes files saved before this choice existed. */
   gamesCard: GamesCardChoice | null
+  /**
+   * The chip the old card was last read as, kept so the answer still stands when the old card is out (one card reader:
+   * the old card is usually out when the new one is written). Null when it was never read or the saved value was damaged.
+   */
+  handheldChip: ChipMemory | null
   updatedAt: string
+}
+
+/** What the old card said the last time it was in this computer. */
+export interface ChipMemory {
+  chip: Chip
+  found: string | null
+  evidence: string[]
+  /** The local date it was read, as YYYY-MM-DD. */
+  readOn: string
 }
 
 /** The games choice as the window may see it: no path, no layout, only the name and size. */
@@ -98,8 +131,14 @@ export interface MoveView {
   oldCard: { name: string; size: number | null; partitions: Partition[]; present: boolean }
   copy: CopyRecord
   systemId: string | null
+  /** The board the system was filled in from by the app. Null when the person chose it, or nothing. */
+  systemFrom: string | null
   image: { name: string; size: number; sha256: string; practice: boolean } | null
   practiceOk: MoveState['practiceOk']
+  /** The last hash comparison for this image, for the download step. Null when none was made. */
+  hash: { status: HashOutcome['status'] | 'not-checked'; algorithm: string | null; note: string | null; warning: string | null; computed: HashOutcome['computed'] } | null
+  /** True when the person ticked that they understand the image is not checked. */
+  uncheckedOk: boolean
   written: { cardName: string; cardSize: number | null; imageSha256: string; by: 'app' | 'rufus' } | null
   model: MoveState['model']
   tried: MoveState['tried']
@@ -108,6 +147,26 @@ export interface MoveView {
   gamesCard: GamesCardView | null
   allowCardWriting: boolean
   flashingEnabled: boolean
+  /** The chip the handheld's own (old) card is for. Read from the old card only, never the new one. */
+  handheld: HandheldChipView
+}
+
+/** The old card's chip as the window may see it: words only. */
+export interface HandheldChipView {
+  chip: Chip
+  /** "RK3326 or PX30" or the other chip's name, when known. */
+  found: string | null
+  evidence: string[]
+  /** Set when the answer comes from the memory, because the old card is out now. The date it was read, as YYYY-MM-DD. */
+  readOn: string | null
+}
+
+/** Used only when the old card was never read in this computer. */
+export const UNKNOWN_HANDHELD: HandheldChipView = {
+  chip: 'unknown',
+  found: null,
+  evidence: ['Put your old card in this computer, so its chip can be read.'],
+  readOn: null
 }
 
 // ---- Telling the cards apart ----
@@ -190,10 +249,33 @@ export function readMoveState(raw: unknown): MoveState | null {
   if (raw.tried === undefined) raw.tried = []
   if (!Array.isArray(raw.tried)) return null
   if (raw.systemId !== null && !isText(raw.systemId)) return null
+  // A file from before the fill-in has no field: that means the person chose it. A bad value counts as chosen by the person.
+  if (raw.systemFrom === undefined || !isText(raw.systemFrom)) raw.systemFrom = null
   // A file from before the games choice has no field: that means not chosen yet. A bad field fails the whole file.
   if (raw.gamesCard === undefined) raw.gamesCard = null
   if (raw.gamesCard !== null && !isGamesChoice(raw.gamesCard)) return null
+  // A damaged chip memory counts as never read. It does not fail the whole flow.
+  raw.handheldChip = readChipMemory(raw.handheldChip)
   return raw as unknown as MoveState
+}
+
+const CHIPS: readonly Chip[] = ['rk3326', 'other', 'unknown']
+const DATE_TEXT = /^\d{4}-\d{2}-\d{2}$/
+
+/** The saved chip memory, or null when it is missing or not in the right shape. */
+export function readChipMemory(v: unknown): ChipMemory | null {
+  if (!isObject(v)) return null
+  if (!CHIPS.includes(v.chip as Chip)) return null
+  if (v.found !== null && !isText(v.found)) return null
+  if (!Array.isArray(v.evidence) || v.evidence.length > 10 || !v.evidence.every(isText)) return null
+  if (!isText(v.readOn) || !DATE_TEXT.test(v.readOn)) return null
+  return { chip: v.chip as Chip, found: v.found, evidence: v.evidence as string[], readOn: v.readOn }
+}
+
+/** Today's local date as YYYY-MM-DD. */
+export function localDateText(now: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
 }
 
 function isGamesChoice(v: unknown): v is GamesCardChoice {
@@ -256,6 +338,7 @@ export function newMoveState(practice: boolean, oldCard: OldCardRecord, now: Dat
     step: 1,
     copy: { folder: null, skipped: false, done: false, copied: 0, problems: [] },
     systemId: null,
+    systemFrom: null,
     image: null,
     practiceOk: null,
     written: null,
@@ -264,12 +347,19 @@ export function newMoveState(practice: boolean, oldCard: OldCardRecord, now: Dat
     started: false,
     bring: null,
     gamesCard: null,
+    handheldChip: null,
     updatedAt: now.toISOString()
   }
 }
 
 /** The part of the state that the window may see. */
-export function viewOf(state: MoveState, allowCardWriting: boolean, flashingEnabled: boolean, oldPresent: boolean): MoveView {
+export function viewOf(
+  state: MoveState,
+  allowCardWriting: boolean,
+  flashingEnabled: boolean,
+  oldPresent: boolean,
+  handheld: HandheldChipView = UNKNOWN_HANDHELD
+): MoveView {
   return {
     practice: state.practice,
     step: state.step,
@@ -277,8 +367,11 @@ export function viewOf(state: MoveState, allowCardWriting: boolean, flashingEnab
     oldCard: { name: state.oldCard.name, size: state.oldCard.size, partitions: state.oldCard.partitions, present: oldPresent },
     copy: state.copy,
     systemId: state.systemId,
+    systemFrom: state.systemFrom ?? null,
     image: state.image ? { name: state.image.name, size: state.image.size, sha256: state.image.sha256, practice: state.image.practice } : null,
     practiceOk: state.practiceOk,
+    hash: hashViewOf(state),
+    uncheckedOk: !!state.image && state.uncheckedOk === state.image.sha256,
     written: state.written
       ? { cardName: state.written.card.name, cardSize: state.written.card.size, imageSha256: state.written.imageSha256, by: state.written.by }
       : null,
@@ -288,8 +381,18 @@ export function viewOf(state: MoveState, allowCardWriting: boolean, flashingEnab
     bring: state.bring,
     gamesCard: viewOfGames(state.gamesCard),
     allowCardWriting,
-    flashingEnabled
+    flashingEnabled,
+    handheld
   }
+}
+
+/** The hash result the window shows. A match is shown only for a real match; a file never compared shows as not checked. */
+function hashViewOf(state: MoveState): MoveView['hash'] {
+  const record = state.hashCheck
+  if (!state.image || !record || record.imageSha256 !== state.image.sha256) return null
+  const o = record.outcome
+  if (o.status === 'nothing-to-compare') return null
+  return { status: o.status, algorithm: o.algorithm, note: o.note, warning: o.warning, computed: o.computed }
 }
 
 function viewOfGames(games: GamesCardChoice | null): GamesCardView | null {

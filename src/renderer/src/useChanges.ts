@@ -1,5 +1,15 @@
+import { extrasOf } from '../../core/duplicates'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ApplyOutcome, BackupProgress, ChangePlan, ChangeRecord, DuplicateGroup, UndoOutcome } from '../../core/types'
+import type {
+  ApplyOutcome,
+  BackupProgress,
+  ChangePlan,
+  ChangeRecord,
+  DuplicateGroup,
+  FreeOutcome,
+  FreePreviewOutcome,
+  UndoOutcome
+} from '../../core/types'
 import { fileCount } from './format'
 import type { Loaded } from './useBackup'
 
@@ -17,6 +27,8 @@ export interface Notice {
 }
 
 export interface ChangesView {
+  /** Reloads the change list, for a change made from another tab (such as putting saves back). */
+  refreshHistory: () => Promise<void>
   /** Game ids ticked on the Duplicates view. */
   selected: ReadonlySet<string>
   /** Ticks or unticks one copy. `groupIds` are every copy in its group, so the last copy can't be ticked away. */
@@ -48,6 +60,14 @@ export interface ChangesView {
   apply: () => void
   ensureHistory: () => void
   undo: (changeId: string) => void
+  /** Puts back a whole group (one History entry). The key of its running undo is `group:<id>`. */
+  undoGroup: (groupId: string, title: string) => void
+  /** Freeing space: the change whose delete is running, if any, and the last result. */
+  freeing: string | null
+  freeResult: { changeId: string; outcome: FreeOutcome } | null
+  /** What freeing would delete and keep. Reads only. */
+  previewFree: (changeId: string) => Promise<FreePreviewOutcome>
+  free: (changeId: string, typed: string) => Promise<void>
 }
 
 /** Setting games aside: selection, preview, moving, and the change history. Held in Report, so it survives tab switches. */
@@ -64,6 +84,8 @@ export function useChanges(driveId: string, reloadLibrary: () => void): ChangesV
   const [undoing, setUndoing] = useState<string | null>(null)
   const [undoProgress, setUndoProgress] = useState<BackupProgress | null>(null)
   const [undoResult, setUndoResult] = useState<{ changeId: string; outcome: UndoOutcome } | null>(null)
+  const [freeing, setFreeing] = useState<string | null>(null)
+  const [freeResult, setFreeResult] = useState<{ changeId: string; outcome: FreeOutcome } | null>(null)
   const [focusChangeId, setFocusChangeId] = useState<string | null>(null)
   const [announcement, setAnnouncement] = useState('')
   const mounted = useRef(false)
@@ -114,7 +136,7 @@ export function useChanges(driveId: string, reloadLibrary: () => void): ChangesV
       const next = new Set(current)
       for (const group of groups) {
         const ids = group.copies.map((c) => c.game.id)
-        const extras = group.copies.filter((c) => !c.suggestedKeep && !c.game.hasSave).map((c) => c.game.id)
+        const extras = extrasOf(group).map((c) => c.game.id)
         for (const id of extras) next.add(id)
         // If that would tick every copy, leave the last extra unticked.
         if (extras.length > 0 && ids.every((id) => next.has(id))) next.delete(extras[extras.length - 1]!)
@@ -202,12 +224,13 @@ export function useChanges(driveId: string, reloadLibrary: () => void): ChangesV
     })()
   }, [driveId, preview, refreshHistory, reloadLibrary])
 
-  const undo = useCallback(
-    (changeId: string) => {
+  // One runner for a single change and for a group: the same busy flag, progress and result.
+  const runUndo = useCallback(
+    (key: string, call: () => Promise<UndoOutcome | null>) => {
       if (busy.current) return
       busy.current = true
       setConfirming(null)
-      setUndoing(changeId)
+      setUndoing(key)
       setUndoProgress(null)
       setUndoResult(null)
       setAnnouncement('Putting files back.')
@@ -217,7 +240,7 @@ export function useChanges(driveId: string, reloadLibrary: () => void): ChangesV
         })
         let result: UndoOutcome
         try {
-          result = (await window.studio.undoChange(driveId, changeId)) ?? { status: 'failed', reason: 'card-removed' }
+          result = (await call()) ?? { status: 'failed', reason: 'card-removed' }
         } catch {
           result = { status: 'failed', reason: 'other' }
         } finally {
@@ -227,7 +250,7 @@ export function useChanges(driveId: string, reloadLibrary: () => void): ChangesV
         if (!mounted.current) return
         setUndoing(null)
         setUndoProgress(null)
-        setUndoResult({ changeId, outcome: result })
+        setUndoResult({ changeId: key, outcome: result })
         reloadLibrary()
         void refreshHistory()
         setAnnouncement(
@@ -242,7 +265,64 @@ export function useChanges(driveId: string, reloadLibrary: () => void): ChangesV
     [driveId, refreshHistory, reloadLibrary]
   )
 
+  const undo = useCallback(
+    (changeId: string) => runUndo(changeId, () => window.studio.undoChange(driveId, changeId)),
+    [driveId, runUndo]
+  )
+
+  const undoGroup = useCallback(
+    (groupId: string, title: string) => runUndo(`group:${groupId}`, () => window.studio.undoGroup(driveId, groupId, title)),
+    [driveId, runUndo]
+  )
+
+  const previewFree = useCallback(
+    async (changeId: string): Promise<FreePreviewOutcome> => {
+      try {
+        return (await window.studio.freePreview(driveId, changeId)) ?? { status: 'failed', reason: 'card-removed' }
+      } catch {
+        return { status: 'failed', reason: 'other' }
+      }
+    },
+    [driveId]
+  )
+
+  const free = useCallback(
+    async (changeId: string, typed: string) => {
+      if (busy.current) return
+      busy.current = true
+      setFreeing(changeId)
+      setFreeResult(null)
+      setAnnouncement('Freeing space.')
+      let result: FreeOutcome
+      try {
+        result = (await window.studio.freeChange(driveId, changeId, typed)) ?? { status: 'failed', reason: 'card-removed' }
+      } catch {
+        result = { status: 'failed', reason: 'other' }
+      } finally {
+        busy.current = false
+      }
+      if (!mounted.current) return
+      setFreeing(null)
+      setFreeResult({ changeId, outcome: result })
+      reloadLibrary()
+      void refreshHistory()
+      setAnnouncement(
+        result.status === 'done'
+          ? `${fileCount(result.removed.length)} removed.`
+          : result.status === 'interrupted'
+            ? 'Freeing space stopped part way.'
+            : 'Nothing was removed.'
+      )
+    },
+    [driveId, refreshHistory, reloadLibrary]
+  )
+
   return {
+    refreshHistory,
+    freeing,
+    freeResult,
+    previewFree,
+    free,
     selected,
     toggle,
     selectExtras,
@@ -266,6 +346,7 @@ export function useChanges(driveId: string, reloadLibrary: () => void): ChangesV
     backToDuplicates,
     apply,
     ensureHistory,
-    undo
+    undo,
+    undoGroup
   }
 }

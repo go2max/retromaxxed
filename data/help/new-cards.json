@@ -1,0 +1,50 @@
+[
+  {
+    "id": "set-up-new-cards",
+    "kind": "job",
+    "title": "Set up my new cards",
+    "also": [
+      "new cards",
+      "two new cards",
+      "old card to two cards",
+      "set up cards",
+      "guided set up"
+    ],
+    "short": "One guided way from your old card to two new cards. One card at a time, one main button on each step, and you can leave it for now.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Real cards are new in this version and have not been tried yet. The old card is only read, never changed."
+      },
+      {
+        "type": "p",
+        "text": "You need the old card, two new cards (one for the system, one for games), a card reader, and free room on this computer about the size of the old card. About an hour and a half in all."
+      },
+      {
+        "type": "p",
+        "text": "First the app copies your old card into one file, checks the copy, and says where the copy goes and how much room it needs. If there is not enough room, it says how much is missing before it copies anything. You can choose another place on the page."
+      },
+      {
+        "type": "list",
+        "items": [
+          "System card: put in the first new card, type ERASE once, and press Write this card. The app writes the system, reads everything back and ejects the card. About 5 minutes.",
+          "Games card: put in the second new card, type ERASE once, and press Write this card. The app makes the card ready, copies the saves, then the games. About 25 minutes for 39 GB, measured on one Mac.",
+          "Into the handheld: the system card goes in the slot called TF1, the games card in TF2. Then on the handheld: Options, Advanced, Switch to SD2 for Roms."
+        ]
+      },
+      {
+        "type": "p",
+        "text": "You can leave for now at any step. The steps are saved, and the card is checked again before anything is done with it. Go on with my new cards on the start page picks them up again. Start over forgets the steps, keeps the copy of the old card, and touches no card."
+      },
+      {
+        "type": "p",
+        "text": "Putting another system on a card is not this way. It is the older way, behind Put another system on a card on the start page."
+      }
+    ],
+    "where": "setup",
+    "links": [
+      "setup-my-handheld"
+    ],
+    "tried": "no"
+  }
+]

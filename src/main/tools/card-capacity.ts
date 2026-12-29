@@ -18,6 +18,7 @@ import {
   type StopReason
 } from '../../core/card-capacity'
 import { checkDrive } from '../../core/safety'
+import { recordCapacityJudgement } from './card-health'
 import type { MainTool, ToolAction, ToolContext } from '../../core/tool-types'
 import type { Drive } from '../../core/types'
 
@@ -33,7 +34,8 @@ import type { Drive } from '../../core/types'
 const TOKEN_MS = 10 * 60_000
 /** Stops that leave the files in place and can be read again: the person puts the card back in and goes on. */
 const REPEATABLE: StopReason[] = ['cancelled', 'card-removed', 'read-errors']
-let pending: { token: string; driveId: string; mount: string; expires: number } | null = null
+/** The last check per card. A card's approval is used once and never by another card. */
+const pending = new Map<string, { token: string; driveId: string; mount: string; expires: number }>()
 
 function runStore(): RunStore {
   return fileRunStore(join(app.getPath('userData'), 'card-capacity'))
@@ -87,7 +89,7 @@ const preview: ToolAction = async (context) => {
   })
   if (result.status === 'refused') return result
   const token = randomBytes(16).toString('hex')
-  pending = { token, driveId: context.drive.id, mount: result.mount, expires: Date.now() + TOKEN_MS }
+  pending.set(context.drive.id, { token, driveId: context.drive.id, mount: result.mount, expires: Date.now() + TOKEN_MS })
   return {
     status: 'ready',
     token,
@@ -102,8 +104,8 @@ const preview: ToolAction = async (context) => {
 
 const start: ToolAction = async (context, args) => {
   const token = tokenOf(args)
-  const approved = pending
-  pending = null // one use only, whatever happens next
+  const approved = pending.get(context.drive.id)
+  pending.delete(context.drive.id) // one use only, whatever happens next
   if (!approved || token !== approved.token || Date.now() > approved.expires || approved.driveId !== context.drive.id) {
     return refused('Check the card again before starting.')
   }
@@ -171,6 +173,7 @@ const verify: ToolAction = async (context) =>
     else await store.save({ ...run, phase: 'leftover' })
     const text = describeJudgement(outcome.judgement)
     await recordRun(context, outcome.judgement.kind === 'pass' ? 'done' : 'partly', text.heading)
+    await recordCapacityJudgement(context.drive, outcome.judgement, Date.parse(run.startedAt) || null)
     return {
       status: 'finished',
       kind: outcome.judgement.kind,
@@ -193,12 +196,12 @@ const clean: ToolAction = async (context) =>
   })
 
 /** Clears the saved state on this computer only. Touches no card, so it works even when the card is gone for good. */
-const forget: ToolAction = async () => {
+const forget: ToolAction = async (context) => {
   const store = runStore()
   const run = await store.load()
   if (!run) return { status: 'nothing' }
   await store.save(null)
-  pending = null
+  pending.delete(context.drive.id)
   return { status: 'forgotten', folderName: run.folderName }
 }
 

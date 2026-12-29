@@ -56,11 +56,18 @@ export interface PartitionListing {
    * file first, then every file it hides. Used by the set-aside planner.
    */
   gameFiles?: Map<string, ListedFile[]>
+  /** How many files the card would not give a size for. They are left out of `games`, and each one is a read error. */
+  unreadableFiles: number
 }
 
 export interface ListOptions {
   titles: boolean
   files?: boolean
+  /**
+   * Names only: no file is checked for its size, no reference file is read, and no unreadable count is made.
+   * Sizes come out as 0. Used for the quick first look at a card; the full listing is still the one that decides.
+   */
+  quick?: boolean
 }
 
 /**
@@ -79,16 +86,37 @@ export async function listGamesIn(root: string, options: ListOptions): Promise<P
   const games: Game[] = []
   const notes: string[] = []
   const gameFiles = new Map<string, ListedFile[]>()
+  let unreadableFiles = 0
   for (const info of allConsoles()) {
-    const folder = folderNames.get(info.folder)
+    const folder = await cardFolderFor(root, info, folderNames)
     if (!folder) continue
-    const listing = await listConsole(join(root, folder), folder, info, options)
+    const listing = await listConsole(join(root, ...folder.split('/')), folder, info, options)
     games.push(...listing.games)
     notes.push(...listing.notes)
+    unreadableFiles += listing.unreadable
     for (const [id, files] of listing.files) gameFiles.set(id, files)
   }
   games.sort((a, b) => a.consoleFolder.localeCompare(b.consoleFolder) || a.id.localeCompare(b.id))
-  return options.files ? { games, notes, gameFiles } : { games, notes }
+  return options.files ? { games, notes, gameFiles, unreadableFiles } : { games, notes, unreadableFiles }
+}
+
+/**
+ * The folder for a known console, as the card spells it, with "/" between parts (such as "PICO-8/carts"), or null
+ * when the card has no such folder. Each part is matched without regard to letter case. Only reads directory names.
+ */
+export async function cardFolderFor(
+  root: string,
+  info: ConsoleInfo,
+  topNames: Map<string, string>
+): Promise<string | null> {
+  const [head, nested] = info.folder.split('/')
+  const first = topNames.get(head ?? '')
+  if (first === undefined) return null
+  if (nested === undefined) return first
+  const entries = await readdir(join(root, first), { withFileTypes: true }).catch(() => null)
+  if (!entries) return null
+  const second = entries.find((e) => e.isDirectory() && e.name.toLowerCase() === nested)
+  return second ? `${first}/${second.name}` : null
 }
 
 /** Lists one console folder. `folder` is the folder's name on the card. */
@@ -97,18 +125,19 @@ async function listConsole(
   folder: string,
   info: ConsoleInfo,
   options: ListOptions
-): Promise<{ games: Game[]; notes: string[]; files: [string, ListedFile[]][] }> {
+): Promise<{ games: Game[]; notes: string[]; files: [string, ListedFile[]][]; unreadable: number }> {
   const notes: string[] = []
   const listed: [string, ListedFile[]][] = []
   const unreadable = `${info.name} couldn't be read.`
   const files: Entry[] = []
   const walk = await walkFolder(abs, '', 0, files)
-  if (walk === 'root-unreadable') return { games: [], notes: [unreadable], files: listed }
+  if (walk === 'root-unreadable') return { games: [], notes: [unreadable], files: listed, unreadable: 0 }
   if (walk === 'partly-unreadable') notes.push(unreadable)
-  const sized = await withSizes(files)
+  const { sized, failed } = options.quick ? { sized: files.map((f) => ({ ...f, size: 0, mtimeMs: 0 })), failed: 0 } : await withSizes(files)
+  if (failed > 0) notes.push(`${failed === 1 ? '1 file' : `${failed} files`} in ${info.name} couldn't be read, so ${failed === 1 ? 'it is' : 'they are'} left out.`)
 
   const byKey = new Map(sized.map((f) => [f.key, f]))
-  const edges = buildEdges(sized, byKey, await readReferences(sized))
+  const edges = buildEdges(sized, byKey, options.quick ? new Map() : await readReferences(sized))
   const hidden = new Set<string>()
   for (const f of sized) {
     if (!edges.has(f.key)) continue
@@ -155,7 +184,7 @@ async function listConsole(
       listed.push([id, own])
     }
   }
-  return { games, notes, files: listed }
+  return { games, notes, files: listed, unreadable: failed }
 }
 
 /** Reads folders below `abs`. Returns what went wrong, if anything. */
@@ -206,17 +235,29 @@ function makeEntry(name: string, rel: string, abs: string): Entry {
 }
 
 /** Fills in each file's size, a batch at a time. Files that can't be stat'd are dropped. */
-async function withSizes(files: Entry[]): Promise<Entry[]> {
+async function withSizes(files: Entry[]): Promise<{ sized: Entry[]; failed: number }> {
   const out: Entry[] = []
+  let failed = 0
   for (let i = 0; i < files.length; i += STAT_BATCH) {
     const batch = files.slice(i, i + STAT_BATCH)
-    const infos = await Promise.all(batch.map((f) => stat(f.abs).catch(() => null)))
+    // A file that vanished is simply gone. Any other error means the card could not say what the file is.
+    const infos = await Promise.all(
+      batch.map((f) =>
+        stat(f.abs).then(
+          (info) => info,
+          (error: NodeJS.ErrnoException) => {
+            if (error?.code !== 'ENOENT') failed++
+            return null
+          }
+        )
+      )
+    )
     batch.forEach((f, j) => {
       const info = infos[j]
       if (info?.isFile()) out.push({ ...f, size: info.size, mtimeMs: info.mtimeMs })
     })
   }
-  return out
+  return { sized: out, failed }
 }
 
 /** Turns a reference written in a playlist or disc sheet into a lower-case path, or null if it leaves the console folder. */

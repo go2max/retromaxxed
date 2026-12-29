@@ -1,6 +1,10 @@
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { findDuplicates, REGIONS } from '../../core/duplicates'
-import { searchGames } from '../../core/search'
+import { describeFilters, matchGames, searchGames } from '../../core/search'
+import { FilterPanel, ActiveChips } from './games/FilterPanel'
+import { CollectionFromFilter } from './games/CollectionFromFilter'
+import type { GameFilters } from './useGameFilters'
+import { withoutCriterion } from '../../core/game-filter'
 import type { DuplicateGroup, Game, Library } from '../../core/types'
 import { CheatsScreen } from './Cheats'
 import type { CheatsTarget, CheatsView } from './useCheats'
@@ -12,6 +16,7 @@ import { Preview } from './Preview'
 import type { ChangesView } from './useChanges'
 import type { GamesView } from './useGames'
 import { ProblemsList } from './handheld/ProblemsList'
+import { CompareContents, type SameState } from './SameContent'
 import type { ProblemsState } from './handheld/useProblems'
 
 /** Duplicate games shown per console before "Show all". */
@@ -61,6 +66,8 @@ export function GamesTab({ driveId, view, artwork, changes, cheats, problems, on
   const cheatsFrom = useRef<{ gameId: string; scrollY: number } | null>(null)
   const radioName = useId()
   const cheatsOpen = cheats.target !== null
+  const [panelOpen, setPanelOpen] = useState(false)
+  const panelId = useId()
 
   useEffect(() => {
     ensureLoaded()
@@ -156,16 +163,23 @@ export function GamesTab({ driveId, view, artwork, changes, cheats, problems, on
         </p>
       )}
       <div className="games-top">
-        <input
-          ref={searchRef}
-          type="search"
-          className="search"
-          placeholder="Search games"
-          aria-label="Search games"
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={onSearchKey}
-        />
+        <div className="search-row">
+          <input
+            ref={searchRef}
+            type="search"
+            className="search"
+            placeholder="Search games"
+            aria-label="Search games"
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            onKeyDown={onSearchKey}
+          />
+          {text !== '' && (
+            <button type="button" className="link" onClick={() => setText('')}>
+              Clear
+            </button>
+          )}
+        </div>
         <fieldset className="segmented">
           <legend className="sr-only">Show</legend>
           <label>
@@ -197,12 +211,27 @@ export function GamesTab({ driveId, view, artwork, changes, cheats, problems, on
             <span>Artwork</span>
           </label>
         </fieldset>
+        <div className="more-filters-row">
+          <button
+            type="button"
+            className="outline"
+            aria-expanded={panelOpen}
+            aria-controls={panelId}
+            id={`${panelId}-button`}
+            onClick={() => {
+              if (!panelOpen) view.filters.ensureRead()
+              setPanelOpen((open) => !open)
+            }}
+          >
+            More filters{view.filters.active ? ' (on)' : ''}
+          </button>
+        </div>
       </div>
 
       {!library || library.status === 'loading' ? (
         <p className="muted">Listing your games…</p>
       ) : library.status === 'error' ? (
-        <p className="callout problem">Couldn't list the games on this card. Your card wasn't changed.</p>
+        <p className="callout problem" role="alert">Couldn't list the games on this card. Your card wasn't changed.</p>
       ) : library.value.games.length === 0 ? (
         <>
           <p>No games found on this card.</p>
@@ -211,9 +240,17 @@ export function GamesTab({ driveId, view, artwork, changes, cheats, problems, on
       ) : mode === 'artwork' ? (
         <ArtworkTab driveId={driveId} view={view} art={artwork} library={library.value} />
       ) : mode === 'problems' ? (
-        <ProblemsList view={problems} text={text} />
+        <ProblemsList driveId={driveId} games={library.value.games} view={problems} text={text} />
       ) : (
-        <Listing library={library.value} view={view} changes={changes} cheats={cheats} onCheats={openCheats} />
+        <Listing
+          driveId={driveId}
+          library={library.value}
+          view={view}
+          changes={changes}
+          cheats={cheats}
+          onCheats={openCheats}
+          panel={panelOpen ? { id: panelId, onClose: () => setPanelOpen(false) } : null}
+        />
       )}
 
       {showBar && (
@@ -234,42 +271,49 @@ export function GamesTab({ driveId, view, artwork, changes, cheats, problems, on
 }
 
 function Listing({
+  driveId,
   library,
   view,
   changes,
   cheats,
-  onCheats
+  onCheats,
+  panel
 }: {
+  driveId: string
   library: Library
   view: GamesView
   changes: ChangesView
   cheats: CheatsView
   onCheats: (game: Game) => void
+  panel: { id: string; onClose: () => void } | null
 }) {
   const { mode, text, consoles, region, setConsoles, setRegion, clearFilters } = view
+  const adv = view.filters
   const deferredText = useDeferredValue(text)
-  const filtering = deferredText.trim() !== '' || consoles.length > 0
+  const filtering = deferredText.trim() !== '' || consoles.length > 0 || adv.active
   const preferId = useId()
-
-  const result = useMemo(
-    () => searchGames(library.games, { text: deferredText, consoles }),
-    [library.games, deferredText, consoles]
-  )
-  // Games that match the search text alone, before the console filter. Used for the counts beside each console.
-  const textIds = useMemo(
-    () => new Set(searchGames(library.games, { text: deferredText, consoles: [] }).sections.flatMap((s) => s.games.map((g) => g.id))),
-    [library.games, deferredText]
-  )
+  // Ids the advanced filters let through. Null when none is on. While they are being read, nothing is listed.
+  const allowed = adv.active && adv.result ? adv.result.ids : null
   const names = useMemo(() => {
     const map = new Map<string, string>()
     for (const game of library.games) map.set(game.consoleFolder, game.consoleName)
     return map
   }, [library.games])
 
+  const result = useMemo(
+    () => searchGames(library.games, { text: deferredText, consoles, allowed }),
+    [library.games, deferredText, consoles, allowed]
+  )
+  // Games that match the search text alone, before the console filter. Used for the counts beside each console.
+  const textMatch = useMemo(() => matchGames(library.games, { text: deferredText, allowed }), [library.games, deferredText, allowed])
+  const textIds = textMatch.ids
   const groups = useMemo(
     () => (mode === 'duplicates' ? findDuplicates(library.games, region) : []),
     [library.games, mode, region]
   )
+  // Byte-for-byte results belong to the groups they were run on. A new list of groups clears them.
+  const [same, setSame] = useState<SameState | null>(null)
+  useEffect(() => setSame(null), [groups])
   const matchedIds = useMemo(
     () => new Set(result.sections.flatMap((section) => section.games.map((game) => game.id))),
     [result]
@@ -297,7 +341,7 @@ function Listing({
       const counts =
         consoles.length === 0
           ? result.countsByConsole
-          : searchGames(library.games, { text: deferredText, consoles: [] }).countsByConsole
+          : textMatch.countsByConsole
       return counts.filter((c) => c.games > 0 || consoles.includes(c.folder))
     }
     const byFolder = new Map<string, { folder: string; name: string; games: number }>()
@@ -311,7 +355,7 @@ function Listing({
       if (!byFolder.has(folder)) byFolder.set(folder, { folder, name: names.get(folder) ?? folder, games: 0 })
     }
     return [...byFolder.values()]
-  }, [mode, result, consoles, library.games, deferredText, groups, textIds, names])
+  }, [mode, result, consoles, library.games, deferredText, groups, textIds, names, allowed])
 
   let line = ''
   if (mode === 'all') {
@@ -319,10 +363,11 @@ function Listing({
       ? `${result.total.toLocaleString()} ${plural(result.total, 'game matches', 'games match')}`
       : `${result.total.toLocaleString()} ${plural(result.total, 'game', 'games')} on ${result.sections.length} ${plural(result.sections.length, 'console', 'consoles')}`
   } else if (visibleGroups.length > 0) {
-    const extra = visibleGroups.reduce(
-      (sum, group) => sum + group.copies.reduce((s, c) => (c.suggestedKeep ? s : s + c.game.bytes), 0),
-      0
-    )
+    // One copy stays in each group: the suggested one, or the first when the app couldn't tell (a tie).
+    const extra = visibleGroups.reduce((sum, group) => {
+      const kept = Math.max(0, group.copies.findIndex((c) => c.suggestedKeep))
+      return sum + group.copies.reduce((s, c, index) => (index === kept ? s : s + c.game.bytes), 0)
+    }, 0)
     line = `${visibleGroups.length} ${plural(visibleGroups.length, 'game has', 'games have')} extra copies, using ${formatSize(extra)}`
   }
 
@@ -338,12 +383,28 @@ function Listing({
       Clear search and filters
     </button>
   )
+  // Says what was searched for, so "no matches" tells the person why. With advanced filters, it names the one to loosen.
+  const described = describeFilters(deferredText, consoles.map((f) => names.get(f) ?? f))
+  const hint = adv.active ? adv.result?.hint ?? null : null
+  const noMatch = (
+    <div className="empty gf-empty">
+      <p>{described ? `No games match ${described}.` : 'No games match.'}</p>
+      {hint && (
+        <p>
+          Without ‘{hint.label}’ there {hint.count === 1 ? 'is 1' : `are ${hint.count.toLocaleString()}`}.
+        </p>
+      )}
+      {clear}
+    </div>
+  )
+  const visibleIds = useMemo(() => result.sections.flatMap((section) => section.games.map((game) => game.id)), [result])
 
   return (
     <>
       {mode === 'duplicates' && (
         <div className="dup-intro-row">
           <p className="muted dup-intro">Matched by name. Check before you set anything aside.</p>
+          <CompareContents driveId={driveId} groups={groups} onResult={setSame} />
           {visibleGroups.length > 0 && (
             <button type="button" className="link" onClick={() => changes.selectExtras(visibleGroups)}>
               Select suggested extras
@@ -376,29 +437,82 @@ function Listing({
         </div>
       </div>
 
-      {mode === 'all' ? (
-        result.total === 0 ? (
-          <div className="empty">
-            <p>No games match.</p>
-            {clear}
+      {panel && (
+        <div id={panel.id}>
+          <FilterPanel driveId={driveId} filters={adv} summary={adv.summary} names={names} onClose={panel.onClose} />
+        </div>
+      )}
+
+      {adv.active && (
+        <div className="gf-listing-top">
+          <div className="gf-listing-row">
+            <ActiveChips spec={adv.spec} names={names} onRemove={(key) => adv.setSpec(withoutCriterion(adv.spec, key))} />
+            <button type="button" className="link" onClick={adv.clearAdvanced}>
+              Clear all
+            </button>
           </div>
+          {adv.result && <CollectionFromFilter driveId={driveId} ids={visibleIds} />}
+        </div>
+      )}
+
+      {adv.active && !adv.result ? (
+        <FilterStatus filters={adv} />
+      ) : mode === 'all' ? (
+        result.total === 0 ? (
+          noMatch
         ) : (
           <AllGames sections={result.sections} view={view} filtering={filtering} cheats={cheats} onCheats={onCheats} />
         )
       ) : groups.length === 0 ? (
         <p>No extra copies found.</p>
       ) : visibleGroups.length === 0 ? (
-        <div className="empty">
-          <p>No games match.</p>
-          {clear}
-        </div>
+        noMatch
       ) : (
-        <DuplicateList sections={dupSections} view={view} changes={changes} />
+        <DuplicateList sections={dupSections} view={view} changes={changes} sameAs={same?.sameAs ?? null} />
       )}
 
       <LibraryNotes notes={library.notes} />
     </>
   )
+}
+
+/** Shows what the advanced filters are doing, instead of a list that could be half read. */
+function FilterStatus({ filters }: { filters: GameFilters }) {
+  const { read, matchError } = filters
+  if (matchError) {
+    return (
+      <p className="callout problem" role="alert">
+        {matchError}{' '}
+        <button type="button" className="link" onClick={filters.retryRead}>
+          Try again
+        </button>
+      </p>
+    )
+  }
+  if (read.status === 'reading') {
+    const pct = read.total > 0 ? Math.floor((read.done / read.total) * 100) : 0
+    return (
+      <div className="gf-listing-top" role="status">
+        <p className="muted">
+          Reading game details for these filters… {read.total > 0 ? `${pct}%` : ''}
+        </p>
+        <button type="button" className="link" onClick={filters.cancelRead}>
+          Stop reading
+        </button>
+      </div>
+    )
+  }
+  if (read.status === 'failed' || read.status === 'cancelled') {
+    return (
+      <p className="callout problem" role="alert">
+        {read.status === 'cancelled' ? 'Reading was stopped. The list is not shown.' : "The game details couldn't be read. Your card wasn't changed."}{' '}
+        <button type="button" className="link" onClick={filters.retryRead}>
+          Read again
+        </button>
+      </p>
+    )
+  }
+  return <p className="muted">Reading game details…</p>
 }
 
 function AllGames({
@@ -430,7 +544,10 @@ function AllGames({
               controls={controls}
               onToggle={(next) => view.setToggled(section.folder, next)}
             />
+            {/* Rows are drawn only for an open console. A closed one used to draw all its rows, hidden: 60 consoles, thousands of rows. */}
             <div id={controls} hidden={!open}>
+              {open && (
+                <>
               <ul className="rows">
                 {shown.map((game) => {
                   const folder = subfolderOf(game)
@@ -470,6 +587,8 @@ function AllGames({
                   </button>
                 </p>
               )}
+                </>
+              )}
             </div>
           </section>
         )
@@ -481,11 +600,13 @@ function AllGames({
 function DuplicateList({
   sections,
   view,
-  changes
+  changes,
+  sameAs
 }: {
   sections: { folder: string; name: string; groups: DuplicateGroup[] }[]
   view: GamesView
   changes: ChangesView
+  sameAs: Map<string, string> | null
 }) {
   return (
     <div className="games-list">
@@ -508,6 +629,7 @@ function DuplicateList({
             <div id={controls} hidden={!open}>
               {shown.map((group, index) => (
                 <div className="dup-group" key={`${index}-${group.title}`} role="group" aria-label={group.title}>
+                  <p className="muted small keep-reason">{group.keepReason}</p>
                   <ul className="copies">
                     {/* The suggested copy comes first, in normal text. The others are muted. */}
                     {[...group.copies]
@@ -522,7 +644,8 @@ function DuplicateList({
                           folder ? `in ${folder}` : null,
                           copy.region ?? 'Region unknown',
                           formatSize(copy.game.bytes),
-                          copy.game.hasSave && !ticked ? 'Has a save' : null
+                          copy.game.hasSave && !ticked ? 'Has a save' : null,
+                          sameAs?.has(copy.game.id) ? `Same file as ${sameAs.get(copy.game.id)}` : null
                         ]
                         return (
                           <li key={copy.game.id} className={copy.suggestedKeep ? 'copy keep' : 'copy'}>

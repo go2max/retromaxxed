@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -7,6 +7,7 @@ import {
   addBackground,
   buildApp,
   buildHelper,
+  DEFAULT_SETTINGS,
   formatSettings,
   HELPER_FILE,
   HELPER_VERSION,
@@ -58,17 +59,30 @@ afterEach(async () => {
 describe('settings file', () => {
   it('reads plain key=value lines, keeps defaults for bad values, and never runs anything', () => {
     const parsed = parseSettings('format=1\nvolume=$(rm -rf x)\nvolume=150\nvolume=42\nbackgrounds=every-day\nscreensaver=yes\nrecordGames=1\nremove=1\n')
-    expect(parsed.settings).toEqual({ startupVolume: 42, backgrounds: 'every-day', screensaver: false, recordGames: true })
+    expect(parsed.settings).toEqual({ startupVolume: 42, timeZone: null, backgrounds: 'every-day', screensaver: false, recordGames: true, saveCopies: false, setClock: false })
     expect(parsed.removeRequested).toBe(true)
   })
 
   it('writes what it reads, and keeps a removal request', () => {
-    const text = formatSettings({ startupVolume: null, backgrounds: 'every-start', screensaver: true, recordGames: false }, true)
+    const text = formatSettings({ startupVolume: null, timeZone: null, backgrounds: 'every-start', screensaver: true, recordGames: false, saveCopies: false, setClock: false }, true)
     expect(parseSettings(text)).toEqual({
-      settings: { startupVolume: null, backgrounds: 'every-start', screensaver: true, recordGames: false },
+      settings: { startupVolume: null, timeZone: null, backgrounds: 'every-start', screensaver: true, recordGames: false, saveCopies: false, setClock: false },
       removeRequested: true
     })
     expect(text).toContain('volume=\n')
+  })
+
+  it('reads and writes the time zone, and refuses a name that could leave the zone folder', () => {
+    expect(parseSettings('format=1\ntimezone=Europe/London\n').settings.timeZone).toBe('Europe/London')
+    expect(parseSettings('timezone=../../etc/hosts\n').settings.timeZone).toBeNull()
+    expect(parseSettings('timezone=/etc/localtime\n').settings.timeZone).toBeNull()
+    expect(parseSettings('timezone=Europe/London/..\n').settings.timeZone).toBeNull()
+    expect(parseSettings('timezone=-x\n').settings.timeZone).toBeNull()
+    expect(parseSettings('timezone=$(rm -rf x)\n').settings.timeZone).toBeNull()
+    const text = formatSettings({ ...DEFAULT_SETTINGS, timeZone: 'America/Port-au-Prince' }, false)
+    expect(text).toContain('timezone=America/Port-au-Prince\n')
+    expect(parseSettings(text).settings.timeZone).toBe('America/Port-au-Prince')
+    expect(formatSettings(DEFAULT_SETTINGS, false)).toContain('timezone=\n')
   })
 })
 
@@ -114,11 +128,32 @@ describe('the bundled app', () => {
     }
     // Every screen is in the app, and the menu is filled in the order of the file names.
     const entries = [...app.matchAll(/^screen_entry "([^"]+)" (\S+)$/gm)].map((m) => m[1])
-    expect(entries).toEqual(['Leaderboard', 'Badges', 'What next?', 'Clean up Last Played', 'Status'])
+    expect(entries).toEqual(['Leaderboard', 'Badges', 'What next?', 'Clean up Last Played', 'Bring back a save', 'Status', 'Find a game', 'Test this handheld', 'Find duplicates'])
   })
 })
 
 describe('readHandheld', () => {
+  it('only looks when a card has just been opened: not one file is written or changed', async () => {
+    await installHelper(drive(), 'technical')
+    const all = async () => {
+      const out: string[] = []
+      for (const name of (await readdir(games, { recursive: true })).sort()) {
+        const info = await stat(join(games, name))
+        out.push(`${name} ${info.isFile() ? (await readFile(join(games, name))).toString('base64') : ''} ${info.mtimeMs}`)
+      }
+      return out
+    }
+    // A theme added since: the ordinary read would write the themes list for the handheld app.
+    await mkdir(join(games, 'themes', 'es-theme-new'), { recursive: true })
+    await writeFile(join(games, 'themes', 'es-theme-new', 'theme.xml'), '<theme><view name="system"><image name="background"><path>./bg.png</path><pos>0 0</pos><size>1 1</size></image></view></theme>')
+    await writeFile(join(games, 'themes', 'es-theme-new', 'bg.png'), PNG)
+    const before = await all()
+    expect((await readHandheld(drive(), { refreshThemes: false })).helper).not.toBe('not-installed')
+    expect(await all()).toEqual(before)
+    await readHandheld(drive())
+    expect(await all()).not.toEqual(before)
+  })
+
   it('reports not installed on a card with no helper, and the pictures and themes it has', async () => {
     const status = await readHandheld(drive())
     expect(status.helper).toBe('not-installed')
@@ -128,7 +163,7 @@ describe('readHandheld', () => {
   })
 
   it('moves from waiting to ready once the helper has run, and to outdated when the card has an older one', async () => {
-    expect(await installHelper(drive())).toEqual({ status: 'done' })
+    expect(await installHelper(drive(), 'technical')).toEqual({ status: 'done' })
     expect((await readHandheld(drive())).helper).toBe('waiting')
     await mkdir(join(games, 'rk3326-studio'), { recursive: true })
     await writeFile(join(games, 'rk3326-studio', 'helper.json'), JSON.stringify({ format: 1, version: HELPER_VERSION }))
@@ -157,7 +192,7 @@ describe('readHandheld', () => {
 describe('installing on the card', () => {
   it('puts one app in the tools folder under the name the Tools menu shows', async () => {
     await mkdir(join(games, 'tools'), { recursive: true })
-    expect(await installHelper(drive())).toEqual({ status: 'done' })
+    expect(await installHelper(drive(), 'technical')).toEqual({ status: 'done' })
     expect(await readdir(join(games, 'tools'))).toEqual([HELPER_FILE])
     expect(HELPER_FILE).toBe('RK3326 Studio.sh')
   })
@@ -165,14 +200,14 @@ describe('installing on the card', () => {
   it('a different file with the same name is never replaced', async () => {
     await mkdir(join(games, 'tools'), { recursive: true })
     await writeFile(join(games, 'tools', HELPER_FILE), '#!/bin/bash\necho mine\n')
-    expect(await installHelper(drive())).toEqual({ status: 'failed', reason: 'other' })
+    expect(await installHelper(drive(), 'technical')).toEqual({ status: 'failed', reason: 'other' })
     expect(await readFile(join(games, 'tools', HELPER_FILE), 'utf8')).toContain('echo mine')
   })
 })
 
 describe('saving settings', () => {
   it('saves when the version matches, and says changed when it does not', async () => {
-    await installHelper(drive())
+    await installHelper(drive(), 'technical')
     const first = await readHandheld(drive())
     expect(await saveSettings(drive(), { ...first.settings, startupVolume: 30 }, 'a'.repeat(64))).toEqual({ status: 'changed' })
     expect(await saveSettings(drive(), { ...first.settings, startupVolume: 30 }, first.version)).toEqual({ status: 'done' })
@@ -182,7 +217,7 @@ describe('saving settings', () => {
   })
 
   it('refuses values that are not allowed', async () => {
-    await installHelper(drive())
+    await installHelper(drive(), 'technical')
     const s = (await readHandheld(drive())).settings
     expect(await saveSettings(drive(), { ...s, startupVolume: 101 }, null)).toEqual({ status: 'failed', reason: 'invalid' })
     expect(await saveSettings(drive(), { ...s, backgrounds: 'often' as never }, null)).toEqual({ status: 'failed', reason: 'invalid' })
@@ -190,7 +225,7 @@ describe('saving settings', () => {
   })
 
   it('keeps a removal request when settings are saved', async () => {
-    await installHelper(drive())
+    await installHelper(drive(), 'technical')
     const before = await readHandheld(drive())
     expect(await requestRemoval(drive())).toEqual({ status: 'done' })
     const asked = await readHandheld(drive())

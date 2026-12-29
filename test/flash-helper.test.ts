@@ -199,6 +199,7 @@ async function makeJob(f: Fixture, over: Partial<JobFields> = {}, owner: 'user' 
     imagePath: f.image.path,
     imageSize: IMAGE_SIZE,
     imageSha256: f.image.sha256,
+    verify: true,
     ...over
   }, platform)
   if (isRoot && owner === 'user') await chown(path, 65534, 65534)
@@ -285,7 +286,7 @@ describe('the helper: the drives are listed again and checked again', () => {
     expect(await runHelper([job], helperDeps(f))).toBe(0)
     expect(await prefixHash(f.card, IMAGE_SIZE)).toBe(f.image.sha256)
     const result = await resultOf(job)
-    expect(result).toEqual({ token, status: 'done', bytes: IMAGE_SIZE })
+    expect(result).toEqual({ token, status: 'done', bytes: IMAGE_SIZE, checked: true })
     const lines = (await readFile(jobPaths(join(job, '..')).progress, 'utf8')).split('\n').filter(Boolean).map((l) => JSON.parse(l) as { token: string; stage: string })
     expect(lines.every((l) => l.token === token)).toBe(true)
     expect(new Set(lines.map((l) => l.stage))).toEqual(new Set(['preparing', 'writing', 'checking']))
@@ -509,7 +510,7 @@ describe('the app side: startFlash', () => {
         return { stdout: '', stderr: '' }
       }
     }))
-    expect(outcome).toEqual({ status: 'done', bytes: IMAGE_SIZE })
+    expect(outcome).toEqual({ status: 'done', bytes: IMAGE_SIZE, checked: true })
     // Each system starts the helper its own way; on Windows the job path is inside base64, so decode it.
     expect(launches[0]![0]).toBe(IS_WIN ? 'powershell.exe' : HOST === 'darwin' ? '/usr/bin/osascript' : '/usr/bin/pkexec')
     if (IS_WIN) {
@@ -799,8 +800,30 @@ describe('the dry run changes nothing and says what would happen', () => {
 
 describe('the job digest', () => {
   it('is the same for the same fields whatever the key order', () => {
-    const base = { targetId: LINUX_CARD, targetName: 'R', expectedSize: 1, partitions: [], sourceCard: null, minCardBytes: 0, imagePath: '/a/b.img', imageSize: 1, imageSha256: 'a'.repeat(64), token: 'b'.repeat(64) } as JobFields
+    const base = { targetId: LINUX_CARD, targetName: 'R', expectedSize: 1, partitions: [], sourceCard: null, minCardBytes: 0, imagePath: '/a/b.img', imageSize: 1, imageSha256: 'a'.repeat(64), verify: true, token: 'b'.repeat(64) } as JobFields
     const reordered = Object.fromEntries(Object.entries(base).reverse()) as unknown as JobFields
     expect(digestOf(reordered)).toBe(digestOf(base))
+  })
+})
+
+describe('the helper: the skipped read-back', () => {
+  it('a job that skips the check writes the card, never opens it for reading, and reports checked: false', async () => {
+    const f = await fixture()
+    const job = await makeJob(f, { verify: false })
+    const purposes: string[] = []
+    const deps = helperDeps(f, { openDevice: (_id, purpose) => { purposes.push(purpose); return openFile(f.card, purpose) } })
+    expect(await runHelper([job], deps)).toBe(0)
+    expect(await resultOf(job)).toMatchObject({ status: 'done', bytes: IMAGE_SIZE, checked: false })
+    expect(purposes.includes('read')).toBe(false)
+    expect(await prefixHash(f.card, IMAGE_SIZE)).toBe(f.image.sha256)
+  })
+
+  it('a job without a verify flag of the right type is refused, so a skip cannot be made by accident', async () => {
+    const f = await fixture()
+    const job = await makeJob(f)
+    const raw = JSON.parse(await readFile(job, 'utf8')) as Record<string, unknown>
+    delete raw.verify
+    await writeFile(job, JSON.stringify(raw))
+    expect(await runHelper([job], helperDeps(f))).toBe(3)
   })
 })

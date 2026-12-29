@@ -1,0 +1,69 @@
+.smp-sizes {
+  border: 0;
+  padding: 0;
+  margin: 0 0 1.25rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+}
+
+.smp-sizes legend {
+  padding: 0;
+  margin-bottom: 0.5rem;
+  width: 100%;
+}
+
+.smp-size {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.smp-look,
+.smp-done {
+  margin-top: 1.25rem;
+}
+
+.smp-head {
+  margin: 1.75rem 0 0.4rem;
+  font-size: 1em;
+  font-weight: 600;
+}
+
+.smp-warn {
+  border-left: 1px solid currentColor;
+  padding-left: 0.75rem;
+}
+
+.smp-list {
+  list-style: none;
+  margin: 0.25rem 0 0;
+  padding: 0;
+}
+
+.smp-list li {
+  padding: 0.3rem 0;
+  border-bottom: 1px solid var(--hairline);
+  display: grid;
+  gap: 0.1rem;
+}
+
+.smp-name,
+.smp-path {
+  overflow-wrap: anywhere;
+}
+
+.smp-path {
+  font-size: 0.9em;
+  opacity: 0.85;
+}
+
+.smp-label {
+  font-weight: 600;
+  font-size: 0.9em;
+}
+
+.smp-why,
+.smp-note {
+  font-size: 0.9em;
+}

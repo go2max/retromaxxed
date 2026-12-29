@@ -1,0 +1,99 @@
+.fmp-intro {
+  max-width: 62ch;
+  margin-bottom: 1.5rem;
+}
+
+.fmp-kinds {
+  border: 0;
+  padding: 0;
+  margin: 0 0 1.25rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+}
+
+.fmp-kinds legend {
+  padding: 0;
+  margin-bottom: 0.5rem;
+  width: 100%;
+}
+
+.fmp-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.fmp-head {
+  margin: 1.75rem 0 0.4rem;
+  font-size: 1em;
+  font-weight: 600;
+}
+
+.fmp-list {
+  list-style: none;
+  margin: 0.25rem 0 0;
+  padding: 0;
+}
+
+.fmp-list li {
+  padding: 0.3rem 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.fmp-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.fmp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.fmp-row label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.fmp-name {
+  overflow-wrap: anywhere;
+}
+
+.fmp-thumb {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 96px;
+  height: 64px;
+  border: 1px solid var(--line);
+  background: var(--hover);
+}
+
+.fmp-thumb img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.fmp-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 2rem;
+  flex-wrap: wrap;
+}
+
+.fmp-result {
+  margin: 1.25rem 0;
+}

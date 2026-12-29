@@ -3,3 +3,7 @@
 .numeric-prefixes .prefix-row { display: flex; gap: 0.6rem; align-items: flex-start; cursor: pointer; }
 .numeric-prefixes .prefix-row input { margin-top: 0.3rem; }
 .numeric-prefixes .prefix-row input:disabled { cursor: not-allowed; }
+.numeric-prefixes .prefix-mode { border: 0; border-top: 1px solid currentColor; padding: 0.75rem 0 0; margin: 0 0 1rem; opacity: 0.9; }
+.numeric-prefixes .prefix-mode legend { padding: 0; margin-bottom: 0.4rem; }
+.numeric-prefixes .prefix-choice { display: flex; gap: 0.6rem; align-items: flex-start; cursor: pointer; margin: 0.35rem 0; }
+.numeric-prefixes .prefix-choice input { margin-top: 0.3rem; }

@@ -2,7 +2,10 @@ import { useEffect, useState } from 'react'
 import { formatSize } from '../format'
 import { imageReasonText, toolText } from './text'
 import { move, type ImageResult, type SystemOption } from './useMove'
+import type { HashOutcome } from '../../../core/os-image'
 import { JobProgress, NextStep, type StepProps } from './MoveFlow'
+import { useHelpLevel } from '../help-level/useHelpLevel'
+import { MoreChoices } from '../help-level/MoreChoices'
 
 /** Loads the systems that suit this card, with the board the card gives (or none). */
 function useSystems(driveId: string) {
@@ -26,6 +29,20 @@ export function StepSystem(props: StepProps) {
   const { driveId, view, apply } = props
   const { data, failed } = useSystems(driveId)
   const [busy, setBusy] = useState(false)
+  const { level, loaded } = useHelpLevel()
+
+  // "Do it for me": fill in the system when the app can tell (the main process decides; see move:fill-system).
+  useEffect(() => {
+    if (!loaded || level !== 'auto') return
+    let alive = true
+    move
+      .fillSystem(driveId)
+      .then((next) => alive && next && apply(next))
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [driveId, level, loaded, apply])
 
   const choose = async (systemId: string) => {
     setBusy(true)
@@ -36,12 +53,60 @@ export function StepSystem(props: StepProps) {
     }
   }
 
+  /** One system. The filled-in one gets its reason in one line; the others are listed as today. */
+  const renderOption = (option: SystemOption, chosen: boolean, kind: 'filled' | 'list') => {
+    return (
+          <li key={option.system.id} className="move-option">
+            <div className="move-option-head">
+              <h2>{option.system.name}</h2>
+              {chosen && <span className="accent">Chosen</span>}
+            </div>
+            <p>{option.system.summary}</p>
+            {kind === 'filled' && <p className="muted">{view.practice ? 'From the sample card' : 'From this card'}: its board is {view.systemFrom}.</p>}
+            <p className="muted">{option.reason}</p>
+            <ul className="rows">
+              {option.boards.map((b) => (
+                <li key={b.board}>
+                  <span className="row-name">{b.board}</span>
+                  <span className="value">Status: {b.status}</span>
+                </li>
+              ))}
+            </ul>
+            {option.system.warnings.map((w) => (
+              <p key={w} className="callout">
+                {w}
+              </p>
+            ))}
+            <p className="card-actions">
+              <button className="link" onClick={() => void move.openLink(option.system.id, 'releases')}>
+                Release page
+              </button>
+              <button className="link" onClick={() => void move.openLink(option.system.id, 'guide')}>
+                Guide
+              </button>
+            </p>
+            <p>
+              <button className={chosen ? 'outline' : 'primary'} disabled={busy || chosen} onClick={() => void choose(option.system.id)}>
+                {chosen ? 'Chosen' : 'Choose this system'}
+              </button>
+            </p>
+          </li>
+    )
+  }
+
   if (failed) return <p className="callout">The list of systems couldn't be read. Nothing was changed.</p>
   if (!data) return <p>Looking for systems that suit this card…</p>
 
+  const filledOption = level === 'auto' && view.systemFrom !== null ? data.systems.find((o) => o.system.id === view.systemId) ?? null : null
+  const others = filledOption ? data.systems.filter((o) => o.system.id !== filledOption.system.id) : data.systems
+
   return (
     <div className="move-step-body">
-      {data.board ? (
+      {data.board && view.practice ? (
+        <p>
+          The sample card's board is <strong>{data.board}</strong>. This is made up for practice: a real card's board is read from the card.
+        </p>
+      ) : data.board ? (
         <p>
           The board on this card is <strong>{data.board}</strong>.
         </p>
@@ -60,47 +125,17 @@ export function StepSystem(props: StepProps) {
             : "No system can be suggested from the card alone. Check the project's pages for your handheld."}
         </p>
       )}
-      <ul className="move-options">
-        {data.systems.map((option) => {
-          const chosen = view.systemId === option.system.id
-          return (
-            <li key={option.system.id} className="move-option">
-              <div className="move-option-head">
-                <h2>{option.system.name}</h2>
-                {chosen && <span className="accent">Chosen</span>}
-              </div>
-              <p>{option.system.summary}</p>
-              <p className="muted">{option.reason}</p>
-              <ul className="rows">
-                {option.boards.map((b) => (
-                  <li key={b.board}>
-                    <span className="row-name">{b.board}</span>
-                    <span className="value">Status: {b.status}</span>
-                  </li>
-                ))}
-              </ul>
-              {option.system.warnings.map((w) => (
-                <p key={w} className="callout">
-                  {w}
-                </p>
-              ))}
-              <p className="card-actions">
-                <button className="link" onClick={() => void move.openLink(option.system.id, 'releases')}>
-                  Release page
-                </button>
-                <button className="link" onClick={() => void move.openLink(option.system.id, 'guide')}>
-                  Guide
-                </button>
-              </p>
-              <p>
-                <button className={chosen ? 'outline' : 'primary'} disabled={busy || chosen} onClick={() => void choose(option.system.id)}>
-                  {chosen ? 'Chosen' : 'Choose this system'}
-                </button>
-              </p>
-            </li>
-          )
-        })}
-      </ul>
+      {filledOption ? (
+        <>
+          <p className="muted">Chosen for you {view.practice ? 'from the sample card' : 'from this card'}. To pick another, use Other systems below.</p>
+          {renderOption(filledOption, true, 'filled')}
+          <MoreChoices title="Other systems">
+            <ul className="move-options">{others.map((option) => renderOption(option, false, 'list'))}</ul>
+          </MoreChoices>
+        </>
+      ) : (
+        <ul className="move-options">{data.systems.map((option) => renderOption(option, view.systemId === option.system.id, 'list'))}</ul>
+      )}
       <NextStep props={props} step={2} />
     </div>
   )
@@ -113,9 +148,11 @@ export function StepDownload(props: StepProps) {
   const [result, setResult] = useState<ImageResult | null>(null)
   const [busy, setBusy] = useState(false)
   const [typed, setTyped] = useState('')
-  const [compare, setCompare] = useState<string | null>(null)
+  const [comparing, setComparing] = useState(false)
+  const [compare, setCompare] = useState<HashOutcome | null>(null)
   const checking = progressFor('image')
   const system = data?.systems.find((s) => s.system.id === view.systemId) ?? null
+  const published = system?.system.publishedHash ?? null
 
   const pick = async (practice: boolean) => {
     setBusy(true)
@@ -135,11 +172,31 @@ export function StepDownload(props: StepProps) {
   const doCompare = async () => {
     const text = typed.trim()
     if (!text) return
-    const outcome = await move.hashCheck(driveId, text)
-    setCompare(outcome ? outcome.note : 'Nothing to compare.')
+    setComparing(true)
+    setCompare(null)
+    try {
+      setCompare(await move.hashCheck(driveId, text))
+      const fresh = await move.view(driveId)
+      if (fresh) apply(fresh)
+    } catch {
+      setCompare({ status: 'nothing-to-compare', algorithm: null, matched: null, note: "The hash couldn't be compared. Nothing was changed.", warning: null, computed: [] })
+    } finally {
+      setComparing(false)
+      clearProgress('image')
+    }
+  }
+
+  const tickUnchecked = async (on: boolean) => {
+    const fresh = await move.acknowledgeUnchecked(driveId, on)
+    if (fresh) apply(fresh)
   }
 
   if (!view.systemId) return <p>Choose a system in step 2 first.</p>
+
+  // The last comparison made now, or the one kept for this file. Only a real match is ever called a match.
+  const shown = compare ?? view.hash
+  const matched = shown?.status === 'matches'
+  const refused = shown?.status === 'does-not-match'
 
   return (
     <div className="move-step-body">
@@ -178,29 +235,78 @@ export function StepDownload(props: StepProps) {
           </button>
         )}
       </p>
-      <JobProgress progress={checking} label="Checking the file" />
+      <JobProgress progress={checking} label={comparing ? 'Computing the hash' : 'Checking the file'} />
       {result?.status === 'refused' && <p className="callout">{imageReasonText(result.reason)}</p>}
       {result?.status === 'cancelled' && <p className="muted">{imageReasonText('cancelled')}</p>}
       {result?.status === 'failed' && <p className="callout">{result.reason === 'tool' ? toolText() : imageReasonText('other')}</p>}
-      {system?.system.publishedHash && (
+      {view.image && (
         <section className="section">
-          <h3>Compare with the published hash (optional)</h3>
+          <h3>Check the file</h3>
           <p className="muted">
-            The project publishes a {system.system.publishedHash.kind.toUpperCase()} hash of {system.system.publishedHash.of === 'download' ? 'the download' : 'the image'}. Paste it here to check the file.
+            {published
+              ? `The project publishes a ${published.kind === 'sha1' ? 'SHA-1' : published.kind === 'sha256' ? 'SHA-256' : 'MD5'} hash of ${published.of === 'download' ? 'the download' : 'the image'}. Paste it here.`
+              : 'The project publishes no hash. You can paste one from another source, or go on without a check.'}{' '}
+            SHA-256 and SHA-1 are the usual ones. An MD5 is compared only when a project publishes nothing else, and it catches a bad download, not a tampered one.
           </p>
           <label className="block">
-            <span className="row-name">Published hash</span>
+            <span className="row-name">Hash</span>
             <input className="search" value={typed} onChange={(e) => setTyped(e.target.value)} spellCheck={false} />
           </label>
           <p>
-            <button className="outline" disabled={!typed.trim() || !view.image} onClick={() => void doCompare()}>
+            <button className="outline" disabled={!typed.trim() || comparing || busy} onClick={() => void doCompare()}>
               Compare
             </button>
           </p>
-          {compare && (
-            <p className="muted" role="status">
-              {compare}
+
+          {matched && (
+            <p role="status">
+              <strong>Matches.</strong> {shown?.note}
             </p>
+          )}
+          {refused && (
+            <p className="callout" role="status">
+              <strong>Does not match.</strong> {shown?.note} This file can't be written. Download it again, then check it.
+            </p>
+          )}
+          {shown && !matched && !refused && (
+            <p className="muted" role="status">
+              {shown.note}
+            </p>
+          )}
+          {!shown && (
+            <p className="muted" role="status">
+              Not checked. Nothing has been compared with a hash yet.
+            </p>
+          )}
+          {shown?.warning && <p className="muted">{shown.warning}</p>}
+
+          {shown && shown.computed.length > 0 && (
+            <div>
+              <p className="muted">The hashes of the file, to compare by hand:</p>
+              {shown.computed.map((f) => (
+                <div key={f.role + f.name} className="hairline-block">
+                  <p>
+                    <span className="row-name">{f.role === 'image' ? 'The .img file' : 'The file you downloaded'}</span> {f.name}
+                  </p>
+                  <p>
+                    <span className="muted">SHA-256</span> <code className="hw-hash">{f.hashes.sha256}</code>
+                  </p>
+                  <p>
+                    <span className="muted">SHA-1</span> <code className="hw-hash">{f.hashes.sha1}</code>
+                  </p>
+                  <p>
+                    <span className="muted">MD5</span> <code className="hw-hash">{f.hashes.md5}</code>
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {!matched && !refused && (
+            <label className="check">
+              <input type="checkbox" checked={view.uncheckedOk} onChange={(e) => void tickUnchecked(e.target.checked)} />
+              <span>I understand this file is not checked against a published hash, and I still want to go on.</span>
+            </label>
           )}
         </section>
       )}

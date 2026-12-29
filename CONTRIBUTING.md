@@ -57,13 +57,20 @@ git add .
 git commit -m "Add Mac leftover file cleaner"
 ```
 
+Commit messages are one plain sentence in the imperative, such as the examples in the project's history:
+
+- `Add Mac leftover file cleaner`
+- `Remove numbers from titles (#44)`
+
+Put the issue number at the end when it helps, and add a `Refs #50` line in the body if the commit is part of an issue. Describe what the change does, not how you got there.
+
 ### 5. Push and open a pull request
 
 ```bash
 git push -u origin 50-mac-file-cleaner
 ```
 
-GitHub will show a button to open a pull request. Choose `main` as the target and fill in the form. Write `Closes #50` in the description if it completes the issue, or `Refs #50` if it only covers part of it.
+GitHub will show a button to open a pull request. Start the title with the kind of change, like `fix(saves): keep the list after a refresh` or `feat(games): add a filter`. A check tells you if it's off. Choose `main` as the target and fill in the form. Write `Closes #50` in the description if it completes the issue, or `Refs #50` if it only covers part of it.
 
 ### 6. Review
 
@@ -80,7 +87,8 @@ This app will work on people's SD cards and saves. Changes that break these rule
 3. If the app can't identify something, it says so. It never guesses.
 4. Test anything that writes to a card on a spare card, and say which handheld and system you used.
 5. Never include games, BIOS files, passwords or personal information, in code, screenshots or issues.
-6. Only include other people's files if their licence allows it, and credit them.
+6. Only include other people's files if their licence allows it, and credit them. The [content policy](docs/content-policy.md) says what is not allowed, and [CREDITS.md](CREDITS.md) lists the work we credit.
+7. Every new tool that changes files arrives with tests in `test/`, and the tests run with `npm test` on a computer with no card. Tests change files only in folders made under the system's temporary folder (`test/temp-folders.test.ts` checks this).
 
 ## Using AI tools
 
@@ -88,11 +96,17 @@ That's fine. You're still responsible for the result: read it, test it, and be r
 
 ## License
 
-The project uses the [GPL-3.0 license](LICENSE). By opening a pull request, you agree that your contribution can be shared under it.
+The project uses the [GPL-3.0 license](LICENSE). By opening a pull request, you agree that your contribution can be shared under it. Before you add a library, data file or program, add it to [CREDITS.md](CREDITS.md) with its licence and address.
 
 ## Code setup
 
-You need [Node.js](https://nodejs.org) 22.12 or newer. In the project folder, install what the app uses:
+You need [Node.js](https://nodejs.org) 22.12 or newer. Check with:
+
+```bash
+node --version
+```
+
+In the project folder, install what the app uses:
 
 ```bash
 npm install
@@ -116,7 +130,13 @@ If you changed how the app looks, retake the screenshots:
 npm run screenshots
 ```
 
-The app is built with Electron, React and TypeScript. [This page](docs/decisions/001-electron.md) explains why, and what's in each folder.
+The app is built with Electron, React and TypeScript. [This page](docs/decisions/001-electron.md) explains why.
+
+For a tour of the code and the rules for touching a card, read the [code map](docs/code-map.md). The [worked examples](docs/worked-examples.md) show a real console entry, a screen entry, and how to make a pretend card for a test. To run only one test file while you work:
+
+```bash
+npx vitest run test/<file>.test.ts
+```
 
 **An easy first change:** add a missing console to [`data/consoles.json`](data/consoles.json). Each entry has the folder name, the name people know it by, and its game file types.
 

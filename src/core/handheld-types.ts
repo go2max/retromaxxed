@@ -1,25 +1,66 @@
+import type { WifiView } from './wifi-check'
 /** Shared by the parts that change how the handheld behaves, and that find and fix games that won't start. */
 
 /** What the helper on the handheld reads from the card at every start. */
 export interface HandheldSettings {
   /** 0 to 100, or null to leave the volume alone. */
   startupVolume: number | null
+  /** A zone name such as "Europe/London", or null to leave the handheld's own time zone alone. */
+  timeZone: string | null
   backgrounds: 'off' | 'every-start' | 'every-day'
   /** Use the same pictures for the menu's screensaver. */
   screensaver: boolean
   /** Record games that start and drop back to the menu. */
   recordGames: boolean
+  /**
+   * Set the handheld's clock from this card at each start, to the computer's time at the last save. Only ever forward,
+   * and only an estimate: the handheld cannot know how long it was off. Off by default.
+   */
+  setClock: boolean
+  /**
+   * Keep a second copy of each save on the card, in the handheld app's own folder, so a save that goes missing can be
+   * brought back from the handheld. Off by default. See save-copies.ts.
+   */
+  saveCopies: boolean
+}
+
+/** One preset from RetroArch's shader folders on the handheld. Names only: no path and no content. */
+export interface EffectOption {
+  /** The preset's path inside the shader folder, such as "crt/crt-geom.glslp". Checked with isEffectName. */
+  name: string
+  /** The number of passes the preset itself lists. null when the file did not say. */
+  passes: number | null
+  /** Which RetroArch folders hold it: 64-bit, 32-bit or both. */
+  builds: ('64' | '32')[]
+}
+
+export interface EffectList {
+  /** How many of RetroArch's shader folders (64-bit, 32-bit) the handheld found. 0 means neither folder is there. */
+  folders: number
+  /** Lightest first: fewest passes, then by name. Unknown pass counts come last. */
+  options: EffectOption[]
+  /** Names left out because they could not be used (characters, length, or the list was full). */
+  skipped: number
 }
 
 export interface HandheldStatus {
   /** "waiting": copied to the card, but not yet run on the handheld. "outdated": an older version is there. */
   helper: 'not-installed' | 'waiting' | 'ready' | 'outdated'
   settings: HandheldSettings
+  /**
+   * The emulator settings chosen on the card: catalogue id to value. Missing ids mean "leave it as it is". The screen
+   * effects are in here too, as their preset name (see `effects`).
+   */
+  choices: Record<string, string>
+  /** The screen effects the handheld found, from its last start. null until the handheld has written the list. */
+  effects: EffectList | null
   /** Identifies the settings file as it was read. Saving needs the same value. */
   version: string | null
   backgrounds: BackgroundPicture[]
   themes: ThemeBackgrounds[]
   notes: string[]
+  /** Whether the handheld has Wi-Fi, as its last start wrote it. See wifi-check.ts. */
+  wifi: WifiView
 }
 
 export interface BackgroundPicture {
@@ -37,7 +78,10 @@ export interface ThemeBackgrounds {
 export type HandheldOutcome =
   | { status: 'done' }
   | { status: 'changed' }
-  | { status: 'failed'; reason: 'card-full' | 'card-removed' | 'not-supported' | 'invalid' | 'other' }
+  | {
+      status: 'failed'
+      reason: 'card-full' | 'card-removed' | 'not-supported' | 'invalid' | 'other' | 'settings-unreadable' | 'all-hidden' | 'games-unreadable' | 'no-kid-games' | 'effect-not-listed'
+    }
 
 export type GameProblemKind =
   | 'empty'
@@ -59,6 +103,11 @@ export type GameFix =
 export interface GameProblem {
   gameId: string
   kinds: GameProblemKind[]
+  /**
+   * True only when the file itself shows it is broken: 0 bytes, a damaged archive, a sheet whose file is missing,
+   * or a header that says it is not a game. False for "looks odd" and for anything the card failed to read.
+   */
+  sure: boolean
   /** Plain sentences: what is wrong and how sure we are. */
   details: string[]
   /** From the handheld's record. */
@@ -76,12 +125,17 @@ export interface GameCheckReport {
   /** Whether the handheld has been recording. */
   recording: boolean
   notes: string[]
+  /**
+   * True when the card gave several read errors. The check stopped early and offers no "Set aside" fix,
+   * because a failing card can make good games look broken.
+   */
+  cardFault: boolean
 }
 
 export type GameFixOutcome =
   | { status: 'done'; undoId: string | null }
   | { status: 'changed' }
-  | { status: 'failed'; reason: 'card-full' | 'card-removed' | 'not-supported' | 'other' }
+  | { status: 'failed'; reason: 'card-full' | 'card-removed' | 'not-supported' | 'card-file-list' | 'other' }
 
 /** Games the menu lists as played. Cards sold with games on them often carry someone else's history. */
 export interface LastPlayedPlan {

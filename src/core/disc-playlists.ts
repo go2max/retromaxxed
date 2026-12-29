@@ -1,9 +1,10 @@
-import { readdir, readFile, stat } from 'node:fs/promises'
+import { lstat, readdir, readFile, stat } from 'node:fs/promises'
 import { join, posix } from 'node:path'
 import { allConsoles, type ConsoleInfo } from './consoles'
 import { isSaveFileName } from './saves'
 import { gamesPartitions } from './scan'
 import { checkDrive } from './safety'
+import { scanGameList, setGameTags, type GameListEntry } from './gamelist-edit'
 import type { Drive } from './types'
 
 /*
@@ -24,6 +25,9 @@ const MAX_TITLE = 200
 /** Disc number tags such as "(Disc 1)", "[Disk 2]" or "(CD 3)". Only the first one counts. */
 const DISC_TAG = /[([]\s*(?:disc|disk|cd)\s*(\d{1,2})\s*[)\]]/i
 const SHEET_EXT = new Set(['.cue', '.gdi'])
+/** A game list over this size is not trusted, so its discs are reported as "couldn't be read". */
+const MAX_GAMELIST_BYTES = 16 * 1024 * 1024
+export const GAMELIST = 'gamelist.xml'
 const ZIPPED = new Set(['.zip', '.7z'])
 
 export type SetState = 'ready' | 'already' | 'missing' | 'other-exists' | 'check'
@@ -50,7 +54,17 @@ export interface DiscSet {
   saves: string[]
   /** Exact bytes the playlist will hold, for "ready" sets. Null otherwise. */
   content: string | null
+  /** Disc names whose single-disc entry in gamelist.xml will be hidden, for "ready" sets. */
+  hides: string[]
+  /** Plain sentence about the menu entries: what is hidden, and what is left showing and why. "" otherwise. */
+  hideNote: string
 }
+
+/** What is known about the console's gamelist.xml. Read once per console folder during a scan. */
+export type GameListRead =
+  | { status: 'missing' }
+  | { status: 'unreadable' }
+  | { status: 'ok'; text: string; raw: Buffer; byPath: Map<string, GameListEntry[]> }
 
 export interface DiscScan {
   sets: DiscSet[]
@@ -58,7 +72,7 @@ export interface DiscScan {
   notes: string[]
 }
 
-interface FileRec {
+export interface FileRec {
   name: string
   /** Folder inside the console folder, "" for the top. */
   dir: string
@@ -137,6 +151,7 @@ async function scanConsole(abs: string, folder: string, info: ConsoleInfo, label
   }
   const byDir = new Map<string, FileRec[]>()
   for (const file of files) byDir.set(file.dir, [...(byDir.get(file.dir) ?? []), file])
+  const gamelist = await readGameList(join(abs, GAMELIST))
 
   // Read every playlist once, so a set can be compared with the one already on the card.
   const playlistText = new Map<string, string | null>()
@@ -170,7 +185,7 @@ async function scanConsole(abs: string, folder: string, info: ConsoleInfo, label
   const sets: DiscSet[] = []
   for (const group of groups) {
     if (!group.members.some((m) => m.number !== null)) continue
-    const built = decide(group, foldersPerKey.get(group.key)!.size > 1, playlistText, folder, info, label)
+    const built = decide(group, foldersPerKey.get(group.key)!.size > 1, playlistText, folder, info, label, gamelist)
     if (built) sets.push(built)
   }
   return sets
@@ -183,7 +198,8 @@ function decide(
   playlistText: Map<string, string | null>,
   folder: string,
   info: ConsoleInfo,
-  label: string | null
+  label: string | null,
+  gamelist: GameListRead
 ): DiscSet | null {
   const members = [...group.members].sort(
     (a, b) => (a.number ?? Infinity) - (b.number ?? Infinity) || a.file.name.localeCompare(b.file.name)
@@ -194,7 +210,7 @@ function decide(
   const playlist = `${title}${PLAYLIST}`
   const saves = savesFor(members, group.folderFiles)
   const base = { partition: label, folder, consoleName: info.name, dir: group.dir, title, playlist, discs: names, saves }
-  const check = (note: string): DiscSet => ({ ...base, state: 'check', note, content: null })
+  const check = (note: string): DiscSet => ({ ...base, state: 'check', note, content: null, hides: [], hideNote: '' })
 
   const unnumbered = members.find((m) => m.number === null)
   if (unnumbered) return check(`${unnumbered.file.name} has no disc number, so it can't be placed. Not chosen.`)
@@ -212,8 +228,92 @@ function decide(
   if (names.some((n) => /[\r\n]/.test(n))) return check('A file name has a line break in it. Not chosen.')
 
   const existing = group.folderFiles.find((f) => f.lname === playlist.toLowerCase())
-  if (existing) return { ...base, ...compareExisting(existing, names, group.folderFiles, playlistText) }
-  return { ...base, state: 'ready', note: `Joins ${names.length} discs into one entry.`, content: names.join('\n') + '\n' }
+  if (existing) return { ...base, ...compareExisting(existing, names, group.folderFiles, playlistText), hides: [], hideNote: '' }
+  const plan = hidePlan(names, group.dir, gamelist)
+  return {
+    ...base,
+    state: 'ready',
+    note: `Joins ${names.length} discs into one entry.`,
+    content: names.join('\n') + '\n',
+    hides: plan.hides,
+    hideNote: plan.note
+  }
+}
+
+/** Which disc entries in gamelist.xml would be hidden. Never adds an entry: a disc without one is said so. */
+export function hidePlan(names: string[], dir: string, gamelist: GameListRead): { hides: string[]; note: string } {
+  if (gamelist.status === 'missing') {
+    return { hides: [], note: 'There is no gamelist.xml here, so the discs will still show in the menu.' }
+  }
+  if (gamelist.status === 'unreadable') {
+    return { hides: [], note: "gamelist.xml couldn't be read, so the discs will still show in the menu. Not changed." }
+  }
+  const hides: string[] = []
+  const noEntry: string[] = []
+  let alreadyHidden = 0
+  for (const name of names) {
+    const path = dir ? `${dir}/${name}` : name
+    const mine = gamelist.byPath.get(path) ?? []
+    if (mine.length === 0) noEntry.push(name)
+    else if (mine.every((e) => e.hidden !== null && e.hidden.value.toLowerCase() === 'true')) alreadyHidden++
+    else hides.push(name)
+  }
+  const parts: string[] = []
+  if (hides.length > 0) parts.push(`Hides ${hides.length} single-disc ${hides.length === 1 ? 'entry' : 'entries'} in the menu, so only the playlist shows.`)
+  if (alreadyHidden > 0 && hides.length === 0) parts.push('The discs are already hidden in the menu.')
+  if (noEntry.length > 0) {
+    parts.push(`${noEntry.join(', ')} ${noEntry.length === 1 ? 'has' : 'have'} no entry in gamelist.xml, so ${noEntry.length === 1 ? 'it' : 'they'} will still show. Not added.`)
+  }
+  return { hides, note: parts.join(' ') }
+}
+
+/**
+ * Hides the named discs' entries in a gamelist.xml text, one edit at a time, and reports which worked. Only the
+ * "hidden" tag of entries that exist and are not hidden yet is changed. Pure: the caller writes the result.
+ */
+export function hideInList(text: string, paths: string[]): { text: string; hidden: string[]; failed: string[] } {
+  let current = text
+  const hidden: string[] = []
+  const failed: string[] = []
+  for (const path of paths) {
+    const mine = scanGameList(current).filter((e) => e.path === path)
+    if (mine.length === 0 || mine.every((e) => e.hidden !== null && e.hidden.value.toLowerCase() === 'true')) continue
+    const next = setGameTags(current, path, [{ tag: 'hidden', value: 'true' }])
+    if (next === null) failed.push(path)
+    else {
+      current = next
+      hidden.push(path)
+    }
+  }
+  return { text: current, hidden, failed }
+}
+
+function groupByPath(entries: GameListEntry[]): Map<string, GameListEntry[]> {
+  const out = new Map<string, GameListEntry[]>()
+  for (const e of entries) out.set(e.path, [...(out.get(e.path) ?? []), e])
+  return out
+}
+
+/**
+ * Reads gamelist.xml for a console folder. Missing, a link, too big, or not valid UTF-8 are told apart, so a file
+ * that can't be read is never taken for a missing one. Only reads.
+ */
+export async function readGameList(abs: string): Promise<GameListRead> {
+  let info
+  try {
+    info = await lstat(abs)
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? { status: 'missing' } : { status: 'unreadable' }
+  }
+  if (!info.isFile() || info.size > MAX_GAMELIST_BYTES) return { status: 'unreadable' }
+  try {
+    const raw = await readFile(abs)
+    const text = raw.toString('utf8')
+    if (!Buffer.from(text, 'utf8').equals(raw)) return { status: 'unreadable' }
+    return { status: 'ok', text, raw, byPath: groupByPath(scanGameList(text)) }
+  } catch {
+    return { status: 'unreadable' }
+  }
 }
 
 /** Compares a playlist already on the card with the discs. Never changes it. */
@@ -295,7 +395,7 @@ async function readText(abs: string): Promise<string | null> {
 }
 
 /** Reads every regular file under a console folder, depth-limited. Links and dot names are skipped. */
-async function walk(abs: string, dir: string, depth: number, out: FileRec[]): Promise<boolean> {
+export async function walk(abs: string, dir: string, depth: number, out: FileRec[]): Promise<boolean> {
   let entries
   try {
     entries = await readdir(join(abs, dir), { withFileTypes: true })

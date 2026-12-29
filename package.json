@@ -20,10 +20,12 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "check": "npm run typecheck && npm test && npm run build",
-    "screenshots": "npm run build && node scripts/screenshots.mjs"
+    "screenshots": "npm run build && node scripts/screenshots.mjs",
+    "guide": "node scripts/build-guide.mjs"
   },
   "dependencies": {
     "7zip-bin": "5.2.0",
+    "electron-updater": "6.8.11",
     "fast-xml-parser": "^5.12.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

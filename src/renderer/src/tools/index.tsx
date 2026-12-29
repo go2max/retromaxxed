@@ -1,5 +1,10 @@
-import { useState, type ComponentType } from 'react'
+import { useCallback, useEffect, useRef, useState, type ComponentType, type MutableRefObject } from 'react'
+import { matchesText } from '../../../core/search'
 import type { ToolResult } from '../../../core/tool-types'
+import { LEAVE_TEXT } from './edit-details/fields'
+import { holdCard } from './card-hold'
+import { HelpWithPage, ToolProblemHelp } from '../help/HelpWord'
+import { PROBLEM_TEXT } from '../../../core/help-problems'
 import './tools.css'
 
 export interface ToolScreenProps {
@@ -7,8 +12,12 @@ export interface ToolScreenProps {
   /** Runs one of the tool's actions in the main process. */
   run: (action: string, args?: unknown) => Promise<ToolResult>
   cancel: () => void
-  /** Progress of the running action, or null. */
-  progress: { done: number; total: number } | null
+  /** Progress of the running action, or null. `files` is there when the tool counts files too. */
+  progress: { done: number; total: number; files?: { done: number; total: number } } | null
+  /** Opens another tool by its id, such as the help bundle. */
+  openTool?: (id: string) => void
+  /** Tells the Tools tab whether this tool holds choices that leaving would drop. Stable across renders. */
+  onUnsaved?: (unsaved: boolean) => void
 }
 
 export interface ToolScreen {
@@ -27,60 +36,152 @@ const tools = Object.values(modules)
   .map(({ tool }) => tool)
   .sort((a, b) => a.title.localeCompare(b.title))
 
-const PROBLEMS: Record<Exclude<ToolResult, { ok: true }>['reason'], string> = {
-  busy: 'Something else is using the card. Wait for it to finish, then try again.',
-  'card-gone': 'The card was taken out. Put it back in and try again.',
-  cancelled: 'Stopped.',
-  failed: "That didn't work. Try again, and check the card is still in."
-}
-
-/** A plain sentence for a result that isn't ok. */
+/** A plain sentence for a result that isn't ok. A card's own "don't write" sentence (from the main process) comes first. */
 export function problemText(result: Exclude<ToolResult, { ok: true }>): string {
-  return PROBLEMS[result.reason]
+  return result.message ?? PROBLEM_TEXT[result.reason]
 }
 
 /** The Tools tab: a list by group, and one tool open at a time. Lives in Report, so an open tool survives switching tabs. */
-export function ToolsTab({ driveId }: { driveId: string }) {
-  const [openId, setOpenId] = useState<string | null>(null)
+export function ToolsTab({
+  driveId,
+  unsaved,
+  startTool = null,
+  request = null
+}: {
+  driveId: string
+  unsaved: MutableRefObject<boolean>
+  /** A tool to open at once, asked for by the Help tab. */
+  startTool?: string | null
+  /** The same from another screen, as a new object each time. Only a known tool opens. */
+  request?: { id: string } | null
+}) {
+  const [openId, setOpenId] = useState<string | null>(startTool)
+  useEffect(() => {
+    if (startTool !== null) setOpenId(startTool)
+  }, [startTool])
+  useEffect(() => {
+    if (request && tools.some((tool) => tool.id === request.id)) setOpenId(request.id)
+  }, [request])
+  const setUnsaved = useCallback((value: boolean) => void (unsaved.current = value), [unsaved])
+  // Back and Escape ask first when the open tool holds choices that leaving would drop.
+  const leaveTool = () => {
+    if (unsaved.current && !window.confirm(LEAVE_TEXT)) return
+    setOpenId(null)
+  }
   const [progress, setProgress] = useState<ToolScreenProps['progress']>(null)
+  /** A run refused because another job holds a card: the sentence and the card in the way. */
+  const [blocked, setBlocked] = useState<{ message: string; cardId: string } | null>(null)
+  const [text, setText] = useState('')
+  // The "Open" button of the tool that is shown, so focus can go back to it when the tool closes.
+  const openers = useRef<Record<string, HTMLButtonElement | null>>({})
+  const lastOpened = useRef<string | null>(null)
+  const toolRef = useRef<HTMLElement | null>(null)
+  // How many requests the open tool is waiting for. Escape must not leave a tool that is still working.
+  const running = useRef(0)
+  useEffect(() => {
+    if (openId === null && lastOpened.current !== null) {
+      openers.current[lastOpened.current]?.focus()
+      lastOpened.current = null
+    } else if (openId !== null) {
+      // A new tool starts at its heading, so a screen reader reads its title.
+      toolRef.current?.querySelector('h2')?.focus()
+    }
+  }, [openId])
+  // Escape leaves an open tool, wherever focus is. A control inside the tool that already used Escape calls preventDefault.
+  useEffect(() => {
+    if (openId === null) return
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && running.current === 0) leaveTool()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [openId])
+  // While a tool is open, its card stays on screen (see card-hold.ts): a card that drops out of one poll keeps its result.
+  useEffect(() => (openId === null ? undefined : holdCard(driveId)), [openId, driveId])
   const open = tools.find((tool) => tool.id === openId)
+  const shown = tools.filter((tool) => matchesText([tool.title, tool.summary], text))
 
   if (open) {
     const run = async (action: string, args?: unknown) => {
       setProgress(null)
-      const stop = window.studio.onToolProgress((id, value) => id === open.id && setProgress(value))
+      setBlocked(null)
+      running.current++
+      const stop = window.studio.onToolProgress((id, value, forDrive) => id === open.id && forDrive === driveId && setProgress(value))
       try {
-        return await window.studio.runTool(driveId, open.id, action, args)
+        const result = await window.studio.runTool(driveId, open.id, action, args)
+        // Refused because another job holds a card: say which card, and offer to open it.
+        setBlocked(!result.ok && result.reason === 'busy' && result.cardId ? { message: result.message ?? '', cardId: result.cardId } : null)
+        return result
       } catch {
         return { ok: false, reason: 'failed' } as const
       } finally {
+        running.current--
         stop()
         setProgress(null)
       }
     }
     return (
-      <section>
+      <section ref={toolRef}>
         <div className="tool-head">
           <p>
-            <button type="button" className="link" onClick={() => setOpenId(null)}>
+            <button type="button" className="link" onClick={leaveTool}>
               Back to tools
             </button>
           </p>
-          <h2>{open.title}</h2>
+          <h2 tabIndex={-1} className="tool-title">{open.title}</h2>
+          {blocked && (
+            <p className="callout">
+              {blocked.message}{' '}
+              <button type="button" className="outline" onClick={() => window.dispatchEvent(new CustomEvent('studio:open-card', { detail: blocked.cardId }))}>
+                Open that card
+              </button>
+            </p>
+          )}
           <p className="muted">{open.summary}</p>
         </div>
-        <open.Screen driveId={driveId} run={run} cancel={() => void window.studio.cancelTool(open.id)} progress={progress} />
+        <HelpWithPage page={open.id} />
+        <ToolProblemHelp />
+        <open.Screen driveId={driveId} run={run} cancel={() => void window.studio.cancelTool(driveId, open.id)} progress={progress} openTool={setOpenId} onUnsaved={setUnsaved} />
       </section>
     )
   }
   if (tools.length === 0) return <p className="muted">No tools yet.</p>
   return (
     <>
-      {GROUPS.filter((group) => tools.some((tool) => tool.group === group)).map((group) => (
+      <div className="search-row tools-search">
+        <input
+          type="search"
+          className="search"
+          placeholder="Search tools"
+          aria-label="Search tools"
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape' && text !== '') {
+              event.preventDefault()
+              setText('')
+            }
+          }}
+        />
+        {text !== '' && (
+          <button type="button" className="link" onClick={() => setText('')}>
+            Clear
+          </button>
+        )}
+      </div>
+      {shown.length === 0 && (
+        <div className="empty">
+          <p>No tools match “{text.trim()}”.</p>
+          <button type="button" className="link" onClick={() => setText('')}>
+            Clear search
+          </button>
+        </div>
+      )}
+      {GROUPS.filter((group) => shown.some((tool) => tool.group === group)).map((group) => (
         <section key={group}>
           <h2>{group}</h2>
           <ul className="rows">
-            {tools
+            {shown
               .filter((tool) => tool.group === group)
               .map((tool) => (
                 <li key={tool.id}>
@@ -88,7 +189,18 @@ export function ToolsTab({ driveId }: { driveId: string }) {
                     <span className="row-name">{tool.title}</span>
                     <span className="muted small block">{tool.summary}</span>
                   </div>
-                  <button type="button" className="link" onClick={() => setOpenId(tool.id)} aria-label={`Open ${tool.title}`}>
+                  <button
+                    type="button"
+                    className="link"
+                    ref={(el) => {
+                      openers.current[tool.id] = el
+                    }}
+                    onClick={() => {
+                      lastOpened.current = tool.id
+                      setOpenId(tool.id)
+                    }}
+                    aria-label={`Open ${tool.title}`}
+                  >
                     Open
                   </button>
                 </li>

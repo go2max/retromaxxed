@@ -12,6 +12,8 @@ import { MAX_CARD_BYTES } from '../safety'
 import { isValidDriveId } from './guard'
 
 export const JOB_VERSION = 1
+/** Version 2: the composed job (see compose.ts). Its own strict validation; the digest covers its own fields. */
+export const COMPOSED_VERSION = 2
 export const FOLDER_PREFIX = 'rk3326-flash-'
 export const JOB_FILE = 'job.json'
 export const PROGRESS_FILE = 'progress.jsonl'
@@ -40,6 +42,8 @@ export interface JobFields {
   imagePath: string
   imageSize: number
   imageSha256: string
+  /** false when the user skipped the read-back. The helper then writes without reading the card back. */
+  verify: boolean
   /** Random, per job. The helper repeats it in every result so the app can match them up. */
   token: string
 }
@@ -51,7 +55,7 @@ export interface FlashJob extends JobFields {
 
 const FIELD_KEYS = [
   'targetId', 'targetName', 'expectedSize', 'partitions', 'sourceCard', 'minCardBytes',
-  'imagePath', 'imageSize', 'imageSha256', 'token'
+  'imagePath', 'imageSize', 'imageSha256', 'verify', 'token'
 ] as const
 
 export function newToken(): string {
@@ -59,7 +63,7 @@ export function newToken(): string {
 }
 
 /** A canonical form, so the digest does not depend on key order. */
-function canonical(value: unknown): string {
+export function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`
   if (value && typeof value === 'object') {
     const keys = Object.keys(value).sort()
@@ -76,10 +80,10 @@ export function digestOf(fields: JobFields): string {
 
 type Verdict = { ok: true; job: FlashJob } | { ok: false; reason: string }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
-const safeInt = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= min && v <= max
-const text = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max && !CONTROL.test(v)
-const hex64 = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v)
+export const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+export const safeInt = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= min && v <= max
+export const text = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max && !CONTROL.test(v)
+export const hex64 = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v)
 
 function validPartition(p: unknown): p is Partition {
   if (!isRecord(p)) return false
@@ -91,7 +95,15 @@ function validPartition(p: unknown): p is Partition {
     (p.size === null || safeInt(p.size, 0, MAX_CARD_BYTES))
 }
 
-function validPartitions(list: unknown): list is Partition[] {
+/**
+ * The partition fields a job carries: exactly the four the helper checks (validPartition). The OS listing adds more (the
+ * device name, the real label): those stay in the app, so a job the helper would refuse is never written.
+ */
+export function jobPartitions(list: Partition[]): Partition[] {
+  return list.map((p) => ({ label: p.label, filesystem: p.filesystem, size: p.size, mountPath: p.mountPath }))
+}
+
+export function validPartitions(list: unknown): list is Partition[] {
   return Array.isArray(list) && list.length <= MAX_PARTITIONS && list.every(validPartition)
 }
 
@@ -135,6 +147,7 @@ export function validateJob(raw: unknown, platform: NodeJS.Platform): Verdict {
   if (typeof raw.imagePath !== 'string' || !isSafePath(raw.imagePath, process.platform)) return { ok: false, reason: 'bad image path' }
   if (!safeInt(raw.imageSize, 1, MAX_IMAGE_BYTES)) return { ok: false, reason: 'bad image size' }
   if (!hex64(raw.imageSha256)) return { ok: false, reason: 'bad image hash' }
+  if (typeof raw.verify !== 'boolean') return { ok: false, reason: 'bad verify flag' }
   if (!hex64(raw.token)) return { ok: false, reason: 'bad token' }
   if (typeof raw.digest !== 'string' || !hex64(raw.digest)) return { ok: false, reason: 'bad digest' }
 
@@ -166,6 +179,15 @@ export async function writeJob(folder: string, fields: Omit<JobFields, 'token'> 
  * not owned by root when the helper runs as root; the file must be a plain file, not writable by others.
  */
 export async function readJobFile(path: string, platform: NodeJS.Platform = process.platform): Promise<Verdict> {
+  return readJobFileWith(path, platform, validateJob)
+}
+
+/** Same folder and file checks for any job version. The validator decides what the JSON must look like. */
+export async function readJobFileWith<T>(
+  path: string,
+  platform: NodeJS.Platform,
+  validate: (raw: unknown, platform: NodeJS.Platform) => { ok: true; job: T } | { ok: false; reason: string }
+): Promise<{ ok: true; job: T } | { ok: false; reason: string }> {
   if (!isSafePath(path, process.platform) || basename(path) !== JOB_FILE) return { ok: false, reason: 'bad job path' }
   const folder = dirname(path)
   if (!basename(folder).startsWith(FOLDER_PREFIX)) return { ok: false, reason: 'job is not in a flash folder' }
@@ -185,7 +207,7 @@ export async function readJobFile(path: string, platform: NodeJS.Platform = proc
       }
     }
     const raw = JSON.parse(await readFile(path, 'utf8')) as unknown
-    return validateJob(raw, platform)
+    return validate(raw, platform)
   } catch {
     return { ok: false, reason: 'job could not be read' }
   }

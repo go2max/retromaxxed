@@ -198,9 +198,9 @@ describe.skipIf(!linux)('a games card besides Tools (pretend folders)', () => {
     // The home card holds a console too, and so does the second card, as real cards would.
     put('roms/snes/Home.sfc', 'rom')
     put('roms2/snes/Game.sfc', 'rom')
-    expect(await installHelper(drive())).toEqual({ status: 'done' })
+    expect(await installHelper(drive(), 'technical')).toEqual({ status: 'done' })
     expect(bashFile(join(fs, 'roms/tools/RK3326 Studio.sh'), []).status).toBe(0)
-    put('roms/rk3326-studio/settings.conf', 'format=1\nvolume=\nbackgrounds=off\nscreensaver=0\nrecordGames=1\n')
+    put('roms/rk3326-studio/settings.conf', 'format=1\nhelp=technical\nvolume=\nbackgrounds=off\nscreensaver=0\nrecordGames=1\n')
   })
 
   afterEach(() => {

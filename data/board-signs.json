@@ -1,0 +1,46 @@
+{
+  "$comment": "Signs that tell a card's board apart. A clone sign is a file name or partition label seen on clone boards. A genuine sign is a SHA-256 of a DTB file that a public source ties to one named board. A file name alone is never enough for a genuine answer. Each sign has a source that was opened. One sign is weak evidence: the Handhelds Wiki says some clones use the same board as the original. Add a sign with no code change; see docs/maintainers/work-log/5-clone-check.md.",
+  "version": 1,
+  "signs": [
+    {
+      "id": "dtb-rk3326-evb-lp3-v12",
+      "kind": "dtb-name",
+      "value": "rk3326-evb-lp3-v12-linux.dtb",
+      "points": "clone",
+      "note": "This file is usually seen on EmuELEC-type clones.",
+      "source": { "title": "Handhelds Wiki, R36S Clones", "url": "https://handhelds.wiki/R36S_Clones" }
+    },
+    {
+      "id": "dtb-rf3536k4ka",
+      "kind": "dtb-name",
+      "value": "rf3536k4ka.dtb",
+      "points": "clone",
+      "note": "This file is usually seen on EmuELEC-type clones.",
+      "source": { "title": "Handhelds Wiki, R36S Clones", "url": "https://handhelds.wiki/R36S_Clones" }
+    },
+    {
+      "id": "dtb-rf3536k3ka",
+      "kind": "dtb-name",
+      "value": "rf3536k3ka.dtb",
+      "points": "clone",
+      "note": "This file is usually seen on EmuELEC-type clones.",
+      "source": { "title": "Handhelds Wiki, R36S Clones", "url": "https://handhelds.wiki/R36S_Clones" }
+    },
+    {
+      "id": "label-emuelec",
+      "kind": "partition-label",
+      "value": "EMUELEC",
+      "points": "clone",
+      "note": "EmuELEC-type clones sometimes use this partition name instead of EASYROMS.",
+      "source": { "title": "Handhelds Wiki, R36S Clones", "url": "https://handhelds.wiki/R36S_Clones" }
+    },
+    {
+      "id": "label-eeroms",
+      "kind": "partition-label",
+      "value": "EEROMS",
+      "points": "clone",
+      "note": "EmuELEC-type clones sometimes use this partition name instead of EASYROMS.",
+      "source": { "title": "Handhelds Wiki, R36S Clones", "url": "https://handhelds.wiki/R36S_Clones" }
+    }
+  ]
+}

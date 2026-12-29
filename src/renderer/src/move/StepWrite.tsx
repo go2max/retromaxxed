@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { FlashPlan } from '../../../core/flash'
 import type { FlashOutcome } from '../../../core/move-types'
+import { UNREADABLE_NOTE } from '../card-notes'
 import { formatSize } from '../format'
+import { onlyUsableCardId } from './auto-pick'
 import { blockedText, flashOutcomeText, partitionFilesText, partitionLine, secondsLeft, stageText, timeLeftText } from './text'
-import { move, useSystemOptions, type MoveCard, type WriteResult } from './useMove'
+import { move, useSystemOptions, type MoveCard, type MoveView, type WriteResult } from './useMove'
 import { JobProgress, NextStep, type StepProps } from './MoveFlow'
 
 const TYPED = 'ERASE'
@@ -34,12 +36,72 @@ export function StepWrite(props: StepProps) {
           The project for {chosen?.system.name} only supports writing its cards with Rufus, so this app doesn't write the card itself. The app can't check that write, so it checks only that the card has a start-up part.
         </p>
       )}
-      <div className="move-grid">
-        {!rufusOnly && <AppWay props={props} onView={apply} />}
+      {/* One column: the card list comes first, and the Rufus steps are folded below it (open when Rufus is the only way). */}
+      {!rufusOnly && <AppWay props={props} onView={apply} />}
+      <details className="move-fold" open={rufusOnly}>
+        <summary>Use Rufus instead (Windows)</summary>
         <RufusWay props={props} onView={apply} />
-      </div>
+      </details>
+      <p className="callout">{UNREADABLE_NOTE}</p>
       <NextStep props={props} step={4} />
     </div>
+  )
+}
+
+/** The handheld's chip, read from its own card. Plain words; the evidence is shown under it. */
+function HandheldChipNote({ handheld }: { handheld: MoveView['handheld'] }) {
+  if (handheld.readOn) {
+    return (
+      <div>
+        <p className="muted small">Read from your old card on {handheld.readOn}. Your old card isn't in this computer now.</p>
+        <HandheldChipText handheld={handheld} />
+      </div>
+    )
+  }
+  return <HandheldChipText handheld={handheld} />
+}
+
+function HandheldChipText({ handheld }: { handheld: MoveView['handheld'] }) {
+  if (handheld.chip === 'other') {
+    return (
+      <div className="callout problem" role="alert">
+        <p>
+          <strong>The handheld's card is for {handheld.found ?? 'a different chip'}, not RK3326 or PX30.</strong>
+        </p>
+        <p>A new system won't run on this handheld, so this app won't write a card for it.</p>
+        <Evidence lines={handheld.evidence} />
+      </div>
+    )
+  }
+  if (handheld.chip === 'unknown') {
+    return (
+      <div className="callout problem" role="alert">
+        <p>
+          <strong>We couldn't tell which chip your handheld has.</strong>
+        </p>
+        <p>A new system may not start on it. Check the model of your handheld before you write.</p>
+        <Evidence lines={handheld.evidence} />
+      </div>
+    )
+  }
+  return (
+    <div>
+      <p>
+        <strong>The handheld's card is for RK3326 or PX30.</strong>
+      </p>
+      <Evidence lines={handheld.evidence} />
+    </div>
+  )
+}
+
+function Evidence({ lines }: { lines: string[] }) {
+  if (lines.length === 0) return null
+  return (
+    <ul className="muted small">
+      {lines.map((line, i) => (
+        <li key={i}>{line}</li>
+      ))}
+    </ul>
   )
 }
 
@@ -48,12 +110,22 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
   const [writing, setWriting] = useState(props.progressFor('write') !== null)
   const [cards, setCards] = useState<MoveCard[] | null>(null)
   const [picked, setPicked] = useState<string | null>(null)
+  // True when the app chose the card itself (it was the only one that can take the image). Shown with the reason.
+  const [autoPicked, setAutoPicked] = useState(false)
   const [plan, setPlan] = useState<FlashPlan | { status: 'failed'; why: string } | null>(null)
   const [typed, setTyped] = useState('')
   const [outcome, setOutcome] = useState<FlashOutcome | null>(null)
   const [blocked, setBlocked] = useState<string | null>(null)
+  const [onBattery, setOnBattery] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [acceptUnknown, setAcceptUnknown] = useState(false)
+  const [skipCheck, setSkipCheck] = useState(false)
   const progress = props.progressFor('write')
+  const handheld = view.handheld
+  const otherChip = handheld.chip === 'other'
+  const unknownChip = handheld.chip === 'unknown'
+  // Writing needs the box ticked when the chip is not known. A different chip blocks writing altogether.
+  const chipAllows = !otherChip && (!unknownChip || acceptUnknown)
 
   const loadCards = useCallback(() => {
     void move.cards(driveId).then((r) => setCards(r?.cards ?? []))
@@ -70,6 +142,16 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
   useEffect(() => {
     setWriting(progress !== null)
   }, [progress])
+
+  // One usable card and nothing chosen yet: choose it, and say why. Nothing is written by choosing it.
+  useEffect(() => {
+    if (picked !== null || writing || cards === null) return
+    const only = onlyUsableCardId(cards)
+    if (only !== null) {
+      setPicked(only)
+      setAutoPicked(true)
+    }
+  }, [cards, picked, writing])
 
   const card = cards?.find((c) => c.id === picked) ?? null
   const practiced = view.practiceOk !== null && card !== null && view.practiceOk.cardId === card.id && view.practiceOk.imageSha256 === view.image?.sha256
@@ -98,16 +180,22 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
     }
   }
 
-  const write = async () => {
+  // "Write anyway" is only offered for the battery question. The typed word stays until the write really starts.
+  const write = async (anyway = false) => {
     if (!card) return
     setBusy(true)
     setBlocked(null)
     setOutcome(null)
+    let waiting = false
     try {
-      const result: WriteResult = await move.write(driveId, card.id, typed)
-      if (result.status === 'blocked') {
+      const result: WriteResult = await move.write(driveId, card.id, typed, anyway, acceptUnknown, skipCheck)
+      if (result.status === 'blocked' && result.why === 'battery') {
+        waiting = true
+        setOnBattery(true)
+      } else if (result.status === 'blocked') {
         setBlocked(blockedText(result.why))
       } else {
+        setOnBattery(false)
         setOutcome(result.outcome)
         onView(await move.view(driveId))
       }
@@ -115,7 +203,7 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
       setBlocked('The write could not start. Nothing was changed.')
     } finally {
       setBusy(false)
-      setTyped('')
+      if (!waiting) setTyped('')
       props.clearProgress('write')
     }
   }
@@ -126,6 +214,7 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
   return (
     <section className="section move-way" aria-labelledby="way-app">
       <h3 id="way-app">Write it with this app</h3>
+      <HandheldChipNote handheld={handheld} />
       <label className="check">
         <input type="checkbox" checked={allowed} disabled={writing} onChange={(e) => void toggleSetting(e.target.checked)} />
         <span>Card writing is new and hasn't been tried on many computers. I'm using a card I can afford to lose.</span>
@@ -149,6 +238,7 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
                   disabled={!usable || writing}
                   onChange={() => {
                     setPicked(c.id)
+                    setAutoPicked(false)
                     setPlan(null)
                     setOutcome(null)
                   }}
@@ -172,6 +262,7 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
           )
         })}
       </ul>
+      {autoPicked && picked !== null && <p className="muted small" role="status">Chosen for you: it is empty, and the only card here that can take the image. Pick another card to change it.</p>}
 
       {card && !writing && (
         <section className="section">
@@ -215,8 +306,24 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
             <span>Type {TYPED} to confirm</span>
             <input className="search" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
           </label>
+          {unknownChip && (
+            <label className="check">
+              <input type="checkbox" checked={acceptUnknown} disabled={busy} onChange={(e) => setAcceptUnknown(e.target.checked)} />
+              <span>I know the chip of my handheld isn't known. I still want to write this card.</span>
+            </label>
+          )}
+          <label className="check">
+            <input type="checkbox" checked={skipCheck} disabled={busy} onChange={(e) => setSkipCheck(e.target.checked)} />
+            <span>Skip the check after writing</span>
+          </label>
+          {skipCheck && (
+            <p className="callout problem" role="alert">
+              Without the check, this app doesn't read the card back. A bad or fake card can look written and still fail to start. The history will say "Not checked".
+            </p>
+          )}
+          {otherChip && <p className="callout problem" role="alert">This app won't write this card, because the handheld's own card is for a different chip.</p>}
           <p>
-            <button className="outline danger" disabled={busy || typed !== TYPED || !allowed} onClick={() => void write()}>
+            <button className="outline danger" disabled={busy || typed !== TYPED || !allowed || !chipAllows} onClick={() => void write()}>
               Write {card.name}
             </button>
           </p>
@@ -238,15 +345,26 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
       )}
 
       {blocked && <p className="callout" role="status">{blocked}</p>}
+      {onBattery && (
+        <div className="callout" role="alert">
+          <p>This computer is on battery. Plug it in before a card is written. If the battery runs out part way, the card is left half written.</p>
+          <p className="card-actions">
+            <button className="outline" disabled={busy} onClick={() => void write(true)}>
+              Write anyway
+            </button>
+            <button className="link" onClick={() => setOnBattery(false)}>
+              Plug in first
+            </button>
+          </p>
+        </div>
+      )}
       {outcomeLine && (
         <section className="section" role="status">
           <p className={outcomeLine.tone === 'bad' ? 'callout' : ''}>
             <strong>{outcomeLine.title}</strong> {outcomeLine.body} {outcomeLine.next}
           </p>
-          {outcome?.status === 'done' && <p className="muted small">If Windows asks to format the card, choose Cancel.</p>}
         </section>
       )}
-      <p className="muted small">If Windows asks to format the card, choose Cancel. Formatting would erase it.</p>
     </section>
   )
 }
@@ -299,7 +417,6 @@ function RufusWay({ props, onView }: { props: StepProps; onView: StepProps['appl
         <li>Start it, and wait until Rufus says it has finished.</li>
         <li>Come back here and choose the card below.</li>
       </ol>
-      <p className="callout">If Windows asks to format the card, choose Cancel.</p>
       <p>Choose the card you wrote:</p>
       <ul className="move-cards">
         {cards?.filter((c) => !c.isOld).map((c) => (

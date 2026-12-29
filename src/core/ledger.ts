@@ -18,6 +18,7 @@ import type { Drive } from './types'
  */
 
 export type LedgerAction =
+  | 'patch'
   | 'repair'
   | 'set-aside'
   | 'undo'
@@ -27,8 +28,15 @@ export type LedgerAction =
   | 'backgrounds'
   | 'new-card'
   | 'copy'
+  | 'import'
   | 'unpack'
+  | 'add'
   | 'speed-test'
+  | 'replace-sound'
+  | 'saves'
+  | 'free'
+  | 'collections'
+  | 'cleanup'
 
 export interface LedgerItem {
   name: string
@@ -44,7 +52,8 @@ export interface LedgerEntry {
   title: string
   items: LedgerItem[]
   reason?: string
-  result: 'done' | 'partly' | 'failed'
+  /** 'not-checked': written, but the read-back was skipped. It is never shown as done or verified. */
+  result: 'done' | 'partly' | 'failed' | 'not-checked'
   undo?: string
   appVersion: string
 }
@@ -80,19 +89,27 @@ const BOM = Buffer.from([0xef, 0xbb, 0xbf])
 const EMPTY = Buffer.alloc(0)
 
 const ACTION_LABELS: Record<LedgerAction, string> = {
+  patch: 'Patch',
   repair: 'Repair',
   'set-aside': 'Set aside',
+  saves: 'Saves',
   undo: 'Undo',
   cheats: 'Cheats',
   helper: 'Helper',
   settings: 'Settings',
   backgrounds: 'Backgrounds',
   'new-card': 'New card',
+  import: 'Import',
   copy: 'Copy',
   unpack: 'Unpack',
-  'speed-test': 'Speed test'
+  add: 'Add',
+  'speed-test': 'Speed test',
+  cleanup: 'Hidden files cleared',
+  free: 'Free space',
+  'replace-sound': 'Menu sound',
+  collections: 'Collections'
 }
-const RESULT_WORDS: Record<LedgerEntry['result'], string> = { done: 'Done', partly: 'Partly done', failed: 'Failed' }
+const RESULT_WORDS: Record<LedgerEntry['result'], string> = { done: 'Done', partly: 'Partly done', failed: 'Failed', 'not-checked': 'Not checked' }
 
 const HEADER = /^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2} [+-]\d{2}:\d{2}\] \S/
 const CHECKSUM_LINE = /^    #([0-9a-f]{8})$/

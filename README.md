@@ -18,7 +18,7 @@ RK3326 Studio aims to answer those questions and do the fiddly parts for you. Pl
 - Tells you which chip the card was made for, or says it isn't sure
 - Recognises about 40 screens, shows which handhelds use yours, and warns about likely clones
 - Copies your saves, BIOS files, settings and hardware files to your computer in one click, and checks the copy
-- Searches your games, grouped by console, with a console filter
+- Searches your games, grouped by console, with a console filter, and shows Duplicates, Problems and Artwork
 - Finds duplicate games and sets extra copies aside, after showing you exactly what will move
 - Keeps a history of its changes on the card, so you can undo them. It never deletes a game
 - Lists the card's hardware files with their fingerprints
@@ -26,7 +26,12 @@ RK3326 Studio aims to answer those questions and do the fiddly parts for you. Pl
 - Shows the logs this computer can open, one at a time or all at once, explains common problems and suggests fixes
 - Adds, switches off and removes Game Genie, GameShark, Action Replay and Code Breaker codes
 - Walks you through moving to a maintained system on a new card: copy your games and saves, write and check the new card, choose your handheld, and bring everything over. Your old card is left alone, and there's a practice run
-- Lists games that drop back to the menu, and suggests repairs
+- Lists games that drop back to the menu, and suggests repairs. For a game that breaks partway, it tries one step at a time on a copy
+- Keeps copies of your saves on this computer, when you ask it to, and puts an older copy back after a preview
+- Shares one save as a zip file, and exports your save list as a spreadsheet
+- Writes your Wi-Fi name and password to a file on the card, after a preview
+- Sets Mac leftover files aside, and can do this each time you eject a card
+- Adds a small companion app to the handheld, only when you say so, and removes it again
 - Keeps a plain text record on the card of every repair and change
 - Has a Tools tab with small helpers: test whether a card's size is real, time the card, check BIOS and start-up files, tidy leftovers, tag games, make a printable button sheet, and more
 - Ejects the card safely
@@ -71,6 +76,8 @@ Handhelds that look the same can have different parts inside. Some units sold as
 
 **Just got one?** Before you play much, copy your SD card to a computer. The cards that come in the box often fail early. The [Handhelds Wiki](https://handhelds.wiki/R36S_Handheld_Wiki) is a good place to start.
 
+New to handhelds or GitHub? Start with the [plain-English guide](docs/guide/index.md).
+
 ## Want to help?
 
 Yes please, and you don't need to be a programmer. You can test on your own handheld, write guides, share photos, report a device we don't know, or write code.
@@ -91,6 +98,7 @@ Screenshots of the app and photos of people's handhelds live in the [photobook](
 - **No pirated games or BIOS files.** We don't host them, link to them or help find them. Bring your own. Homebrew games shared by the people who made them are welcome.
 - **Back up before changing anything**, and show people what will change first.
 - **Say "I don't know"** rather than guess about someone's hardware.
+- **Read the [content policy](docs/content-policy.md).** It says what may not be posted, what we do about it, and how to ask for something to be taken down.
 - **Credit the community.** This builds on years of work by the people behind ArkOS, dArkOS, its forks, arkos4clone, EmulationStation, RetroArch, the Libretro thumbnail and cheat code collections and the Handhelds Wiki.
 
 ## Who runs this
@@ -99,4 +107,4 @@ RK3326 Studio is maintained by [go2max](https://github.com/go2max). It is an ind
 
 ## License
 
-RK3326 Studio is free software under the [GNU General Public License v3.0](LICENSE). You can use, study, share and change it. If you share a changed version, it has to stay open source under the same license.
+RK3326 Studio is free software under the [GNU General Public License v3.0](LICENSE). The libraries, programs and data we use, with their licences, are listed in [CREDITS.md](CREDITS.md). You can use, study, share and change it. If you share a changed version, it has to stay open source under the same license.

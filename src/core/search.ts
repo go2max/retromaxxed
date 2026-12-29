@@ -48,10 +48,15 @@ function rank(game: Searchable, text: string): number {
  * Finds games whose title or file name has every typed word, in any order.
  * An empty `consoles` list means all of them. Used by the window, so no Node features here.
  */
-export function searchGames(games: Game[], query: { text: string; consoles: string[] }): SearchResult {
+export function searchGames(
+  games: Game[],
+  query: { text: string; consoles: string[]; allowed?: ReadonlySet<string> | null }
+): SearchResult {
   const text = normaliseText(query.text)
   const words = text ? text.split(' ') : []
   const onlyConsoles = query.consoles.length > 0 ? new Set(query.consoles) : null
+  // Ids the advanced filters let through. Null means no advanced filter is on.
+  const allowed = query.allowed ?? null
 
   const countsMap = new Map<string, { folder: string; name: string; games: number }>()
   const sections = new Map<string, { folder: string; name: string; ranked: { game: Game; rank: number }[] }>()
@@ -59,7 +64,7 @@ export function searchGames(games: Game[], query: { text: string; consoles: stri
 
   for (const game of games) {
     const s = searchable(game)
-    const matches = words.every((w) => s.title.includes(w) || s.file.includes(w))
+    const matches = (allowed === null || allowed.has(game.id)) && words.every((w) => s.title.includes(w) || s.file.includes(w))
 
     const count = countsMap.get(game.consoleFolder) ?? { folder: game.consoleFolder, name: game.consoleName, games: 0 }
     countsMap.set(game.consoleFolder, count)
@@ -98,7 +103,61 @@ export function searchGames(games: Game[], query: { text: string; consoles: stri
   }
 }
 
+/**
+ * The same matching as searchGames, but only the ids that match and the counts per console. No ranking or sorting,
+ * so it is quick on a big list. Used where only the number or the set is needed.
+ */
+export function matchGames(
+  games: Game[],
+  query: { text: string; allowed?: ReadonlySet<string> | null }
+): { ids: Set<string>; countsByConsole: { folder: string; name: string; games: number }[] } {
+  const text = normaliseText(query.text)
+  const words = text ? text.split(' ') : []
+  const allowed = query.allowed ?? null
+  const ids = new Set<string>()
+  const countsMap = new Map<string, { folder: string; name: string; games: number }>()
+  for (const game of games) {
+    const s = searchable(game)
+    const count = countsMap.get(game.consoleFolder) ?? { folder: game.consoleFolder, name: game.consoleName, games: 0 }
+    countsMap.set(game.consoleFolder, count)
+    if ((allowed === null || allowed.has(game.id)) && words.every((w) => s.title.includes(w) || s.file.includes(w))) {
+      count.games++
+      ids.add(game.id)
+    }
+  }
+  return {
+    ids,
+    countsByConsole: [...countsMap.values()].sort((a, b) => b.games - a.games || a.name.localeCompare(b.name))
+  }
+}
+
 /** Numbers compare by value, so "Game 2" comes before "Game 10". */
+// One collator, built once: creating one per comparison made sorting thousands of games slow.
+const NATURAL = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
 export function compareNatural(a: string, b: string): number {
-  return a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' })
+  return NATURAL.compare(a, b)
+}
+
+/**
+ * True when every typed word is in at least one of the fields. Accents, capitals and punctuation are ignored,
+ * as for games. Empty text matches everything. Used by the Tools tab.
+ */
+export function matchesText(fields: string[], text: string): boolean {
+  const words = normaliseText(text).split(' ').filter(Boolean)
+  if (words.length === 0) return true
+  const haystacks = fields.map(normaliseText)
+  return words.every((w) => haystacks.some((h) => h.includes(w)))
+}
+
+/**
+ * A plain phrase for the filters on, for the "no matches" message. For example:
+ * `“zelda” on PlayStation and Game Boy`. Empty when nothing is on.
+ */
+export function describeFilters(text: string, consoleNames: string[]): string {
+  const parts: string[] = []
+  const typed = text.trim()
+  if (typed) parts.push(`“${typed}”`)
+  if (consoleNames.length === 1) parts.push(`on ${consoleNames[0]}`)
+  else if (consoleNames.length > 1) parts.push(`on ${consoleNames.slice(0, -1).join(', ')} and ${consoleNames[consoleNames.length - 1]}`)
+  return parts.join(' ')
 }

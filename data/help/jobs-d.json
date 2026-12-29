@@ -1,0 +1,283 @@
+[
+  {
+    "id": "job-set-up-two-cards",
+    "kind": "job",
+    "title": "How do I set up my handheld with two new cards?",
+    "also": [
+      "set up two cards",
+      "new cards setup",
+      "two new cards",
+      "new handheld two cards",
+      "setup my handheld"
+    ],
+    "short": "Use Set up my handheld on the first screen. It leads you through the steps, in order, and asks before any card is erased.",
+    "body": [
+      {
+        "type": "list",
+        "items": [
+          "1. Back up your old card first, in the Backup tab.",
+          "2. Open Set up my handheld. Follow the steps in order.",
+          "3. When it asks for your handheld's card, plug it in.",
+          "4. Read Which card is which before you say yes to any erase.",
+          "5. Keep the old card until the new one works."
+        ]
+      }
+    ],
+    "where": "setup",
+    "links": [
+      "setup-my-handheld",
+      "which-card-is-which",
+      "backup-first"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-how-long-copy",
+    "kind": "job",
+    "title": "How long does copying take, and why?",
+    "also": [
+      "how long copy",
+      "copy time",
+      "how long does it take",
+      "copying slow",
+      "progress time"
+    ],
+    "short": "Copying a whole card takes time because the app reads each file and checks the copy. The time left is an estimate.",
+    "body": [
+      {
+        "type": "p",
+        "text": "The app shows About N minutes left while it copies. It is close, not exact. Big cards and many small files take longer."
+      },
+      {
+        "type": "p",
+        "text": "Do not pull the card or the power while it says it is copying. Wait for the message that says it has finished and checked the copy."
+      }
+    ],
+    "where": "overview",
+    "links": [
+      "backup-first",
+      "bring-over-games",
+      "eject"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-i-see-an-error",
+    "kind": "job",
+    "title": "How do I find out what an error on the screen means?",
+    "also": [
+      "i see an error",
+      "error on screen",
+      "what does error mean",
+      "error message",
+      "screen error"
+    ],
+    "short": "Open Known problems in the Tools tab. Type the words on the screen, then press Find.",
+    "body": [
+      {
+        "type": "list",
+        "items": [
+          "1. Open the Tools tab, then Known problems.",
+          "2. Under I see an error, type the words on the screen.",
+          "3. Press Find. Read each entry that matches.",
+          "4. If nothing matches, the app says so. Make a help bundle and ask for help."
+        ]
+      }
+    ],
+    "where": "known-problems",
+    "links": [
+      "known-problems-word",
+      "help-bundle-word",
+      "job-find-known-problem"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-check-again",
+    "kind": "job",
+    "title": "How do I check the card again after copying?",
+    "also": [
+      "check again",
+      "compare card",
+      "after copy check",
+      "did it copy right",
+      "card matches"
+    ],
+    "short": "Run Check again. It compares what the app wrote to the card last time with the card as it is now. It changes nothing.",
+    "body": [
+      {
+        "type": "list",
+        "items": [
+          "1. Open the Tools tab, then Check again, in the Check and repair group.",
+          "2. Press the check button and read the result.",
+          "3. Any difference is shown by name. Nothing is changed."
+        ]
+      }
+    ],
+    "where": "check-again",
+    "links": [
+      "card-errors-word",
+      "bring-over-games",
+      "job-back-up-card"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-check-complete-games",
+    "kind": "job",
+    "title": "How do I check that my games are complete?",
+    "also": [
+      "complete games",
+      "check games complete",
+      "cut off games",
+      "incomplete games",
+      "damaged game files"
+    ],
+    "short": "Open Check that my games are complete on the Check up tool. It reads every game file and lists only the ones that are not complete.",
+    "body": [
+      {
+        "type": "list",
+        "items": [
+          "1. Open the Tools tab, then Check a new handheld's card, and use Check that my games are complete.",
+          "2. Read the list. Looks damaged and Can't tell are shown separately.",
+          "3. Nothing is set aside until you press Yes after a preview."
+        ]
+      }
+    ],
+    "where": "check-up",
+    "links": [
+      "complete-games",
+      "incomplete-games",
+      "cut-off-file"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-join-and-shrink",
+    "kind": "job",
+    "title": "How do I join or shrink a game on several discs?",
+    "also": [
+      "join discs",
+      "shrink discs",
+      "join and shrink",
+      "make chd",
+      "smaller disc game"
+    ],
+    "short": "Open Join multi-disc games. For each game, choose Join, Shrink, or Join and shrink, then read the preview.",
+    "body": [
+      {
+        "type": "list",
+        "items": [
+          "1. Open the Tools tab, then Join and shrink multi-disc games.",
+          "2. Look at each game's discs and its estimate.",
+          "3. Choose Join, Shrink each disc, or Join and shrink.",
+          "4. Read the preview. Old discs are set aside, never deleted. Undo is in History."
+        ]
+      }
+    ],
+    "where": "disc-playlists",
+    "links": [
+      "join-and-shrink",
+      "chd",
+      "multi-disc"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-second-save-copy",
+    "kind": "job",
+    "title": "How do I keep a second copy of each save on the card?",
+    "also": [
+      "second copy saves",
+      "keep two copies",
+      "save backup card",
+      "spare save"
+    ],
+    "short": "Turn on Keep a second copy of each save on the card in the Handheld tab. Check free space first.",
+    "body": [
+      {
+        "type": "list",
+        "items": [
+          "1. Open the Handheld tab and look at Save copies.",
+          "2. Turn on Keep a second copy of each save on the card.",
+          "3. Check the free space on the card, because the copies take room."
+        ]
+      }
+    ],
+    "where": "handheld",
+    "links": [
+      "second-save-copy",
+      "space-saver-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-check-game-files-checksum",
+    "kind": "job",
+    "title": "How do I check game files against a checksum list?",
+    "also": [
+      "checksum check",
+      "verify game files",
+      "checksum list",
+      "match checksum",
+      "hash check"
+    ],
+    "short": "Run Check game files. Choose a checksum list, and see which of your files match it. It changes nothing on the card.",
+    "body": [
+      {
+        "type": "list",
+        "items": [
+          "1. Open the Tools tab, then Check game files, in the Check and repair group.",
+          "2. Choose the checksum list you have.",
+          "3. Read which files match. A match means the file is the same as the list, not that it is good."
+        ]
+      }
+    ],
+    "where": "verify-games",
+    "links": [
+      "checksum",
+      "sha-256"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-damaged-card-check",
+    "kind": "job",
+    "title": "How do I check the card for damage without changing it?",
+    "also": [
+      "damaged card",
+      "card damaged",
+      "damaged files",
+      "check damaged files",
+      "card looks broken"
+    ],
+    "short": "Make a copy first. Then run Check the card for errors. It only reads the card.",
+    "body": [
+      {
+        "type": "list",
+        "items": [
+          "1. Back up the whole card first.",
+          "2. Open the Tools tab, then Check the card for errors.",
+          "3. Read the result. Use Check again to compare later.",
+          "4. Do not repair before the backup is made."
+        ]
+      }
+    ],
+    "where": "card-errors",
+    "links": [
+      "damaged-file-list",
+      "backup-first",
+      "job-check-again"
+    ],
+    "outside": [],
+    "tried": "no"
+  }
+]

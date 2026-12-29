@@ -2,21 +2,28 @@
  * The New Device Check-Up (issue #143): one read-only pass over a card, ending in a short report.
  * It only reads. It reuses the checks the app already has (identify, scan, listing, backup) and never writes to the card.
  *
- * Every step ends in one of five words: Fine, Look at this, Unknown, Run separately, Not available yet.
+ * Every step ends in one of six words: Fine, Look at this, Unknown, Run separately, Not run yet, Not available yet.
  * A step that can't be read is Unknown, never Fine. One unreadable part doesn't stop the others.
  */
 import { access, statfs } from 'node:fs/promises'
 import { checkBackup, listBackups } from './backup'
-import { findCloneHint, identifyChip, identifyScreen, identifySystem } from './identify'
+import { findCloneHint, identifyChip, identifyScreen, RK3326_NAME } from './identify'
 import { listGamesIn, type PartitionListing } from './listing'
 import { findBootPartition, gamesPartitions, scanBoot, withGamesPartition } from './scan'
+import { identifyKnownSystem, type SystemName } from './system-name'
+import { cleanLines } from './help-bundle'
+import { BLOCK_DETAIL, BLOCK_SENTENCE, type PartitionCheck } from './write-gate'
 import type { ChipResult, Drive, DtbFile, Partition } from './types'
 import {
   GENUINE_NOTE,
   HANDHELD_CHECKS,
   VERDICT_WORD,
+  type BackupCheckWord,
+  type BackupMade,
   type CheckStep,
   type CheckUpResult,
+  type MadeThisCheck,
+  type SpeedMade,
   type StepId,
   type Verdict
 } from './check-up-types'
@@ -40,7 +47,7 @@ export class CardRemovedError extends Error {
 
 export interface CheckUpDeps {
   /** Reads the start-up partition's hardware files. Tests replace it to inject a failure. */
-  readBoot?: (folder: string) => Promise<{ dtbs: DtbFile[]; hasBootIni: boolean }>
+  readBoot?: (folder: string) => Promise<{ dtbs: DtbFile[]; hasBootIni: boolean; files: string[] | null }>
   /** Lists games in one games partition. Tests replace it to inject a failure. */
   listGames?: (folder: string) => Promise<PartitionListing>
   /** The date to print in the report. Tests replace it. */
@@ -52,6 +59,10 @@ export interface CheckUpRun {
   vault: string
   signal: AbortSignal
   progress(done: number, total: number): void
+  /** The backup and quick test already made in this check, if any. The main process keeps them. */
+  made?: MadeThisCheck
+  /** The exFAT file-list checks of this card, read just now by the main process. Undefined when they were not run. */
+  cardFiles?: PartitionCheck[]
 }
 
 /** Keeps only characters that are safe to show. Card text is untrusted. */
@@ -96,6 +107,28 @@ function step(id: StepId, title: string, verdict: Verdict, sentence: string, act
   return { id, title, verdict, sentence, action, details }
 }
 
+/** The first step: the card's file list (see exfat-check.ts). Names of files and folders are cut out of the lines. */
+export function cardFilesStep(checks: PartitionCheck[] | undefined): CheckStep {
+  const title = 'Card file list'
+  if (!checks) return step('card-files', title, 'unknown', "The card's file list was not checked.")
+  if (checks.length === 0) return step('card-files', title, 'fine', 'This card has no exFAT partition, so there is no file list to check.')
+  // The handheld reason is added once, below, so the check's own copy of it is left out here.
+  const details = checks
+    .flatMap((c) => c.lines)
+    .filter((line) => !line.startsWith('Your handheld may refuse to save on this card.'))
+    .map((line) => safe(line.replace(/ Affected: .*$/, ''), 200))
+  if (checks.some((c) => c.verdict === 'dont-write')) {
+    return step('card-files', title, 'look', BLOCK_SENTENCE, 'Make a full backup on the Backup tab before you change anything on this card.', [
+      BLOCK_DETAIL,
+      ...details
+    ])
+  }
+  if (checks.some((c) => c.verdict === 'could-not-check')) {
+    return step('card-files', title, 'unknown', "Couldn't check this card's file list.", null, details)
+  }
+  return step('card-files', title, 'fine', 'No problems found in how this card keeps its files.', null, details)
+}
+
 /** Runs the whole check. Only reads. Throws CardRemovedError if the card is taken out, and stops on cancel. */
 export async function runCheckUp(run: CheckUpRun, deps: CheckUpDeps = {}): Promise<CheckUpResult> {
   const readBoot = deps.readBoot ?? scanBoot
@@ -106,10 +139,10 @@ export async function runCheckUp(run: CheckUpRun, deps: CheckUpDeps = {}): Promi
   const tick = () => run.progress(++done, total)
   const stop = () => run.signal.throwIfAborted()
 
-  // Hardware files: read once, used by chip, board, screen.
+  // Hardware files: read once, used by chip, board, screen and the system name.
   stop()
   const boot = drive.partitions.find((p) => START_LABELS.has(labelOf(p))) ?? (await findBootPartition(drive))
-  let hardware: { dtbs: DtbFile[]; hasBootIni: boolean } | null = null
+  let hardware: { dtbs: DtbFile[]; hasBootIni: boolean; files: string[] | null } | null = null
   let bootState: 'absent' | 'unreadable' | 'ok' = 'absent'
   if (boot) {
     if (!boot.mountPath) bootState = 'unreadable'
@@ -119,7 +152,8 @@ export async function runCheckUp(run: CheckUpRun, deps: CheckUpDeps = {}): Promi
     }
   }
   const dtbs = hardware?.dtbs ?? []
-  const hasBootIni = hardware?.hasBootIni ?? false
+  // Null when the start-up files could not be listed, so the system name is "Couldn't tell", not "Unknown".
+  const startUpFiles = hardware?.files ?? null
   tick()
 
   // Games listing: read once, used by games and saves.
@@ -141,7 +175,8 @@ export async function runCheckUp(run: CheckUpRun, deps: CheckUpDeps = {}): Promi
       if (parts.length === folders.length) {
         listing = {
           games: parts.flatMap((p) => p.games),
-          notes: parts.flatMap((p) => p.notes)
+          notes: parts.flatMap((p) => p.notes),
+          unreadableFiles: parts.reduce((n, p) => n + p.unreadableFiles, 0)
         }
         gamesState = 'ok'
       } else gamesState = 'unreadable'
@@ -150,9 +185,13 @@ export async function runCheckUp(run: CheckUpRun, deps: CheckUpDeps = {}): Promi
   tick()
 
   const steps: CheckStep[] = []
+  const warnings: string[] = []
 
   stop()
-  steps.push(await backupStep(run.vault))
+  steps.push(cardFilesStep(run.cardFiles))
+  const backup = await backupStep(run.vault, run.made?.backup)
+  steps.push(backup.step)
+  warnings.push(...backup.warnings)
   tick()
 
   // Chip.
@@ -173,14 +212,12 @@ export async function runCheckUp(run: CheckUpRun, deps: CheckUpDeps = {}): Promi
 
   // System and version.
   stop()
-  const system = identifySystem(drive.partitions, hasBootIni)
-  steps.push(
-    system.family === 'arkos-family'
-      ? step('system', 'System', 'fine', 'The card has the layout of an ArkOS-type system.')
-      : system.family === 'emuelec-family'
-        ? step('system', 'System', 'fine', 'The card has the layout of an EmuELEC-type system.')
-        : step('system', 'System', 'unknown', "The card's layout doesn't match one we recognise yet.")
-  )
+  const systemName = identifyKnownSystem({
+    labels: drive.partitions.map((p) => p.label),
+    startUpFiles,
+    hasStartUpPartition: boot !== undefined
+  })
+  steps.push(systemStep(systemName))
   steps.push(step('version', 'System version', 'later', 'Reading the exact system version is not available yet.'))
   tick()
 
@@ -200,76 +237,215 @@ export async function runCheckUp(run: CheckUpRun, deps: CheckUpDeps = {}): Promi
   steps.push(await freeSpaceStep(boot, bootState, mountedGames[0] ?? null))
   tick()
 
-  steps.push(step('speed-test', 'Quick card test', 'separate', 'This check only reads the card. To time it, use "How fast is this card?" on the Tools tab.'))
+  steps.push(speedStep(run.made?.speed))
   steps.push(
     step(
       'erase-test',
       'Card size test',
       'separate',
-      'This check only reads the card. To test its real size, use "Is this card\'s size real?" on the Tools tab. It is best on a new or empty card.'
+      'This check does not run it, because it fills the card and erases what is on it. Use "Is this card\'s size real?" on the Tools tab, and only on a spare or new empty card.'
     )
   )
   steps.push(step('image', 'Full image', 'later', 'Making a full image is not available yet. The Backup tab covers the files it can save.'))
   tick()
 
-  const warning =
-    chip.chip === 'other'
-      ? `This card is made for ${chip.found ?? 'a different chip'}, not an RK3326 handheld. Do not write a system to this card.`
-      : null
-  return { warning, steps }
+  // The chip warning comes first, so a card for another chip is the first thing read.
+  if (chip.chip === 'other') {
+    warnings.unshift(
+      `This card is made for ${chip.found ?? 'a different chip'}, not an RK3326 or PX30 handheld. Do not write a system to this card.`
+    )
+  }
+  return { warnings, steps }
 }
 
-async function backupStep(vault: string): Promise<CheckStep> {
-  const title = 'Backup on this computer'
+const BACKUP_TITLE = 'Backup on this computer'
+const MAKE_HINT = 'Make a backup now, below, before you change anything on the card.'
+
+/** Words for a backup that was checked and did not pass. Used at the top of the report and in the step. */
+function badCheckWords(check: BackupCheckWord): string {
+  if (check === 'damaged') return 'is damaged'
+  if (check === 'no-record') return 'has no list inside it, so its files could not be checked'
+  if (check === 'missing') return 'could not be found again'
+  return 'was stopped before it was checked'
+}
+
+/**
+ * The backup step. A backup made in this check is judged only by the #19 check: Fine only when that says good.
+ * Otherwise the newest backup already on this computer is judged the same way.
+ */
+async function backupStep(vault: string, made: BackupMade | undefined): Promise<{ step: CheckStep; warnings: string[] }> {
+  if (made) return { step: madeBackupStep(made), warnings: madeBackupWarnings(made) }
   const list = await listBackups(vault).catch(() => null)
-  if (list === null) return step('backup', title, 'unknown', 'The backups on this computer could not be read.')
+  if (list === null) return { step: step('backup', BACKUP_TITLE, 'unknown', 'The backups on this computer could not be read.'), warnings: [] }
   if (list.length === 0) {
-    return step(
-      'backup',
-      title,
-      'look',
-      'There is no backup on this computer yet.',
-      'Make one on the Backup tab before you change anything on the card.'
-    )
+    return { step: step('backup', BACKUP_TITLE, 'look', 'There is no backup on this computer yet.', MAKE_HINT), warnings: [] }
   }
   const newest = list.find((b) => b.complete)
   if (!newest) {
-    return step('backup', title, 'look', 'The only backups here are incomplete.', 'Make a new backup on the Backup tab.')
+    return { step: step('backup', BACKUP_TITLE, 'look', 'The only backups here are incomplete.', MAKE_HINT), warnings: [] }
   }
   const check = await checkBackup(vault, newest.name).catch(() => null)
-  if (check === null) return step('backup', title, 'unknown', 'The newest backup could not be checked.')
+  if (check === null) return { step: step('backup', BACKUP_TITLE, 'unknown', 'The newest backup could not be checked.'), warnings: [] }
   if (check.status === 'good') {
     // The backups on this computer are one list for every card, so a good one isn't proof that this card has one.
+    return {
+      step: step(
+        'backup',
+        BACKUP_TITLE,
+        'look',
+        `A complete backup from ${day(newest.created)} is here, and its files match its list. The app can't tell which card it came from.`,
+        "If it isn't from this card, make one now, below.",
+        [`${check.files} files`]
+      ),
+      warnings: []
+    }
+  }
+  if (check.status === 'stopped') {
+    return { step: step('backup', BACKUP_TITLE, 'unknown', 'Checking the newest backup was stopped.'), warnings: [] }
+  }
+  const words = badCheckWords(check.status)
+  const message = `The newest backup on this computer ${words}.`
+  return {
+    step: step('backup', BACKUP_TITLE, 'look', message, MAKE_HINT),
+    warnings: [message]
+  }
+}
+
+/** The step for a backup made in this check. Its check decides the verdict. */
+function madeBackupStep(made: BackupMade): CheckStep {
+  if (made.kind === 'nothing') {
+    return step('backup', BACKUP_TITLE, 'look', 'There was nothing on the card to back up.', 'Check the card on the Overview tab.')
+  }
+  if (made.kind === 'failed') {
+    return step('backup', BACKUP_TITLE, 'look', `The backup could not be made. ${FAILED_WORDS[made.reason]}.`, 'Fix the problem and make the backup again.')
+  }
+  if (made.kind === 'incomplete') {
+    return step('backup', BACKUP_TITLE, 'look', 'The backup is missing some files, so it is not complete.', 'Make the backup again.', [`${made.files} files saved`])
+  }
+  if (made.check === 'good') {
+    return step('backup', BACKUP_TITLE, 'fine', 'The backup made in this check is complete, and its files match its list.', null, [`${made.files} files`])
+  }
+  if (made.check === 'stopped') {
+    return step('backup', BACKUP_TITLE, 'unknown', 'Checking the backup made in this check was stopped.')
+  }
+  return step('backup', BACKUP_TITLE, 'look', `The backup made in this check ${badCheckWords(made.check)}.`, 'Make the backup again before you change anything on the card.')
+}
+
+/** Problems with a backup made in this check, for the top of the report. */
+function madeBackupWarnings(made: BackupMade): string[] {
+  if (made.kind === 'failed') return [`The backup made in this check failed. ${FAILED_WORDS[made.reason]}.`]
+  if (made.kind === 'incomplete') return ['The backup made in this check is missing some files.']
+  if (made.kind === 'checked' && made.check !== 'good' && made.check !== 'stopped') {
+    return [`The backup made in this check ${badCheckWords(made.check)}.`]
+  }
+  return []
+}
+
+const FAILED_WORDS: Record<'disk-full' | 'unsafe-folder' | 'card-removed' | 'only-damaged-settings' | 'place-missing' | 'place-unusable' | 'other', string> = {
+  'place-missing': 'The backup folder is not there',
+  'place-unusable': "The backup folder can't be used",
+  'disk-full': 'The computer is out of space',
+  'unsafe-folder': 'The backup folder is on the card',
+  'card-removed': 'The card was taken out',
+  'only-damaged-settings': 'The only settings backup on the card is damaged',
+  other: 'Something went wrong'
+}
+
+function systemStep(name: SystemName): CheckStep {
+  const title = 'System'
+  if (name.status === 'certain' || name.status === 'most-likely') {
+    const sentence =
+      name.status === 'certain'
+        ? `The card matches ${name.system}.`
+        : `Most likely ${name.system}, ${name.fromNote ? 'from the handheld\'s note' : 'from the markers on the card'}.`
+    return step('system', title, 'fine', sentence, null, name.evidence)
+  }
+  if (name.status === 'handheld-said') {
+    return step('system', title, 'fine', `The handheld said ${name.system} at its last start.`, null, name.evidence)
+  }
+  if (name.status === 'cant-tell') {
+    return step('system', title, 'unknown', "Can't tell which system this card is for.", null, name.evidence)
+  }
+  if (name.status === 'couldnt-tell') {
+    return step('system', title, 'unknown', "The start-up files could not be read, so the system's name is not known.", null, name.evidence)
+  }
+  return step('system', title, 'unknown', 'No marker for a named system was found on this card.', null, name.evidence)
+}
+
+const STOP_WORDS: Record<string, string> = {
+  cancelled: 'you stopped it',
+  'card-gone': 'the card was taken out',
+  full: 'the card is full',
+  'read-only': 'the card is read-only',
+  error: 'something went wrong'
+}
+
+/** The quick card test. It runs only from this check, after the person has agreed. Before that it is "Not run yet". */
+function speedStep(made: SpeedMade | undefined): CheckStep {
+  const title = 'Quick card test'
+  if (!made) {
     return step(
-      'backup',
+      'speed-test',
       title,
-      'look',
-      `A complete backup from ${day(newest.created)} is here, and its files match its list. The app can't tell which card it came from.`,
-      "If it isn't from this card, make one on the Backup tab first.",
-      [`${check.files} files`]
+      'not-run',
+      'This check does not write to the card yet. The quick test writes one temporary file, reads it back and removes it. It runs only if you agree.'
     )
   }
-  if (check.status === 'damaged') {
-    return step('backup', title, 'look', 'The newest backup is damaged.', 'Make a new backup on the Backup tab.')
+  if (made.kind === 'done') {
+    const read = made.readMBps === null ? 'Read speed not measured.' : `Read speed ${made.readMBps.toFixed(1)} MB/s.`
+    if (made.leftover > 0) {
+      return step(
+        'speed-test',
+        title,
+        'look',
+        `The quick test ran, but ${made.leftover} of its temporary files are still on the card.`,
+        'Remove them with "How fast is this card?" on the Tools tab.',
+        [`Wrote and read back ${made.testMegabytes} MB`]
+      )
+    }
+    return step('speed-test', title, 'fine', `Wrote and read back ${made.testMegabytes} MB. The temporary file was removed.`, null, [
+      `Write speed ${made.writeMBps.toFixed(1)} MB/s`,
+      read
+    ])
   }
-  return step('backup', title, 'look', 'The newest backup could not be found again.', 'Make a new backup on the Backup tab.')
+  if (made.kind === 'mismatch') {
+    return step(
+      'speed-test',
+      title,
+      'look',
+      'The data read back did not match what was written. The card may be faulty.',
+      'Do not trust this card with saves until it has been checked again.',
+      made.leftover > 0 ? [`${made.leftover} temporary file(s) still on the card`] : []
+    )
+  }
+  const why = STOP_WORDS[made.reason] ?? 'it did not finish'
+  if (made.leftover > 0) {
+    return step(
+      'speed-test',
+      title,
+      'look',
+      `The quick test stopped (${why}), and ${made.leftover} of its temporary files are still on the card.`,
+      'Remove them with "How fast is this card?" on the Tools tab.'
+    )
+  }
+  return step('speed-test', title, 'unknown', `The quick test stopped (${why}). Its temporary files were removed where possible.`)
 }
 
 function chipStep(chip: ChipResult, bootState: 'absent' | 'unreadable' | 'ok'): CheckStep {
   const title = 'Chip'
   if (bootState === 'absent') return step('chip', title, 'unknown', 'No hardware files were found on the card, so the chip is not known.')
   if (bootState === 'unreadable') return step('chip', title, 'unknown', 'The start-up partition could not be read, so the chip is not known.')
-  if (chip.chip === 'rk3326') return step('chip', title, 'fine', 'The hardware files are for an RK3326 chip.')
+  if (chip.chip === 'rk3326') return step('chip', title, 'fine', `The hardware files are for ${RK3326_NAME}.`)
   if (chip.chip === 'other') {
     return step(
       'chip',
       title,
       'look',
-      `The hardware files are for ${chip.found ?? 'a different chip'}, not RK3326.`,
-      'Do not write a system to this card. The Hardware files tab shows what it holds.'
+      `The hardware files are for ${chip.found ?? 'a different chip'}, not ${RK3326_NAME}.`,
+      'Do not write a system to this card. The Hardware tab shows what it holds.'
     )
   }
-  return step('chip', title, 'unknown', 'The hardware files do not show a chip we can name.')
+  return step('chip', title, 'unknown', chip.evidence[0] ?? 'The hardware files do not show a chip we can name.')
 }
 
 function boardStep(dtbs: DtbFile[], bootState: 'absent' | 'unreadable' | 'ok'): CheckStep {
@@ -282,7 +458,7 @@ function boardStep(dtbs: DtbFile[], bootState: 'absent' | 'unreadable' | 'ok'): 
       title,
       'look',
       'One of the hardware files is one often seen on clone handhelds.',
-      'Compare the Hardware files tab with what the seller listed before you rely on this card.'
+      'Compare the Hardware tab with what the seller listed before you rely on this card.'
     )
   }
   const active = dtbs.filter((d) => d.active)
@@ -301,7 +477,7 @@ function screenStep(dtbs: DtbFile[], bootState: 'absent' | 'unreadable' | 'ok'):
       title,
       'look',
       'The start-up files in use ask for different screens.',
-      'Check the Hardware files tab. The files in use should agree.'
+      'Check the Hardware tab. The files in use should agree.'
     )
   }
   if (screen.status === 'unknown') return step('screen', title, 'unknown', 'The screen does not match any screen we know yet.')
@@ -312,7 +488,7 @@ function screenStep(dtbs: DtbFile[], bootState: 'absent' | 'unreadable' | 'ok'):
       title,
       'look',
       'This screen is used by clone handhelds.',
-      'Check the Hardware files tab before you rely on this card.',
+      'Check the Hardware tab before you rely on this card.',
       models ? [`Used in: ${models}`] : []
     )
   }
@@ -409,7 +585,8 @@ function gamesStep(listing: PartitionListing | null, state: 'absent' | 'unreadab
   if (total === 0) {
     return step('games', title, 'fine', 'No games on this card yet. Empty console folders are not a fault.')
   }
-  return step('games', title, 'fine', `${total} games in ${rows.length} consoles.`, null, details)
+  const consoles = rows.length === 1 ? 'console' : 'consoles'
+  return step('games', title, 'fine', `${total} games in ${rows.length} ${consoles}.`, null, details)
 }
 
 function savesStep(listing: PartitionListing | null, state: 'absent' | 'unreadable' | 'ok'): CheckStep {
@@ -450,10 +627,9 @@ export function reportText(result: CheckUpResult, options: { ticks: Partial<Reco
   lines.push('RK3326 Studio card check-up')
   lines.push(`Made on ${day(options.now.toISOString())}.`)
   lines.push('')
-  if (result.warning) {
-    lines.push(result.warning)
-    lines.push('')
-  }
+  // Problems first, so a failed backup or a wrong chip is the first thing read.
+  for (const warning of result.warnings) lines.push(warning)
+  if (result.warnings.length > 0) lines.push('')
   lines.push('Steps')
   result.steps.forEach((s, i) => {
     lines.push(`${i + 1}. ${s.title}: ${VERDICT_WORD[s.verdict]}`)
@@ -463,11 +639,12 @@ export function reportText(result: CheckUpResult, options: { ticks: Partial<Reco
   })
   lines.push('')
   const ticked = HANDHELD_CHECKS.filter((c) => options.ticks[c] === true).length
-  lines.push(`On the handheld, ticked by hand (${ticked} of ${HANDHELD_CHECKS.length} ticked):`)
+  lines.push(`Your own answers (${ticked} of ${HANDHELD_CHECKS.length} ticked). This app cannot test these, so they are not checked:`)
   for (const check of HANDHELD_CHECKS) lines.push(`  [${options.ticks[check] === true ? 'x' : ' '}] ${check}`)
   lines.push('')
   lines.push(GENUINE_NOTE)
-  return lines.join('\n') + '\n'
+  // Private details, such as anything that looks like a key, are left out line by line.
+  return cleanLines(lines.join('\n') + '\n').text
 }
 
 /** Checks a ticks object from the window. Accepts only known names with true or false. Throws otherwise. */

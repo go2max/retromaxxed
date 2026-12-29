@@ -14,6 +14,7 @@
 # line: "root":"roms2" (or "roms"). Lines without it are on the home card, as before. Records stay on the home card.
 # plays.jsonl keeps up to 2 MB. Its oldest half is folded into plays-totals.jsonl, and only then removed. A stop at any
 # point is finished or undone by the next run (see rotate_plays). Not read: out-of-memory kills (the kernel log needs root).
+# With save copies on (saveCopies=1), the saves that changed are copied in the background (see boot.sh, copy_saves).
 
 FS="${RK3326_STUDIO_TEST_ROOT:-}"
 ROMS_ROOT="@@ROMS_ROOT@@"
@@ -30,6 +31,31 @@ CLOCK_OK_AFTER=1704067200
 PENDING="$CARD/plays-rotate.pending"
 
 [ -f "$CARD/settings.conf" ] && [ ! -L "$CARD/settings.conf" ] || exit 0
+
+# Save copies (when on, or when their removal was asked for) run in the background with a time limit, and only
+# the boot script's copy-saves does the work. They are not part of the play record below.
+if grep -qxE 'saveCopies=1|saveCopiesRemove=1' "$CARD/settings.conf" 2>/dev/null; then
+  ( timeout 120 "$FS/usr/local/bin/rk3326-studio-boot" copy-saves </dev/null >/dev/null 2>&1 & )
+fi
+
+# With the clock choice on, the time now is kept as the last time seen, so a power-off that sets the clock back cannot
+# take it back at the next start (boot.sh uses the later of this and the saved time). It only ever moves forward, and
+# costs one small read and at most one small write, and only when a game ends.
+record_clock_seen() {
+  local seen="$CARD/state/clock-seen.txt" now prev="" tmp="$CARD/state/clock-seen.txt.tmp"
+  grep -q '^clock=[0-9]' "$CARD/settings.conf" || return 0
+  now=$(date +%s 2>/dev/null) || return 0
+  case "$now" in ''|*[!0-9]*|?????????????*) return 0 ;; esac
+  [ "$now" -ge "$CLOCK_OK_AFTER" ] 2>/dev/null || return 0
+  if [ -f "$seen" ] && [ ! -L "$seen" ]; then prev=$(head -c 13 "$seen" 2>/dev/null | tr -d '\r\n'); fi
+  case "$prev" in ''|*[!0-9]*) prev=0 ;; esac
+  [ "$now" -gt "$prev" ] 2>/dev/null || return 0
+  [ -L "$CARD/state" ] && return 0
+  mkdir -p "$CARD/state" 2>/dev/null || return 0
+  printf '%s\n' "$now" > "$tmp" && sync -- "$tmp" 2>/dev/null; mv -f -- "$tmp" "$seen" 2>/dev/null || rm -f -- "$tmp"
+}
+record_clock_seen
+
 grep -qx 'recordGames=1' "$CARD/settings.conf" || exit 0
 [ -f "$SHM/current" ] || exit 0
 

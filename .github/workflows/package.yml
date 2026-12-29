@@ -2,22 +2,17 @@ name: Package
 
 # Builds the portable and zip downloads (Windows), the zip downloads (macOS, Apple silicon and Intel) and the
 # AppImage (Linux), then starts each packaged app with RK3326_SELF_CHECK=1. Nothing is signed by a known developer or published.
-# Downloads are kept as workflow artifacts for 14 days. See docs/run-the-app.md.
+# Downloads are kept as workflow artifacts for 5 days. See docs/run-the-app.md.
+# Built only when asked for: add the label "build downloads" to the pull request into main (take it off and add it again
+# for a new build). It used to run at every merge, which made dozens of downloads nobody needed.
 
 on:
   workflow_dispatch:
+  # Called by the Release workflow (release.yml) for a version tag. The same builds, the same smoke tests.
+  workflow_call:
   pull_request:
-    paths:
-      - 'package.json'
-      - 'package-lock.json'
-      - 'electron-builder.yml'
-      - 'electron.vite.config.ts'
-      - 'scripts/after-pack.cjs'
-      - 'scripts/check-self-report.cjs'
-      - '.github/workflows/package.yml'
-      - 'src/main/**'
-      - 'src/core/flash/**'
-      - 'src/core/os-image.ts'
+    branches: [main]
+    types: [labeled]
 
 permissions:
   contents: read
@@ -33,8 +28,16 @@ env:
   CSC_FOR_PULL_REQUEST: 'true'
 
 jobs:
+  # The Game Test Run harness for every platform (see test-run-harness.yml). Packaging waits for all four and stops if any fails.
+  test-run-harness:
+    name: Test-run harness
+    if: github.event_name != 'pull_request' || github.event.label.name == 'build downloads'
+    uses: ./.github/workflows/test-run-harness.yml
+
   package:
     name: Package and smoke test (${{ matrix.name }})
+    needs: test-run-harness
+    if: github.event_name != 'pull_request' || github.event.label.name == 'build downloads'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -48,11 +51,11 @@ jobs:
           - name: Linux
             os: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
@@ -61,8 +64,46 @@ jobs:
 
       - run: npm run build
 
+      # Each platform's harness goes into build/test-run/<os>-<arch>, which electron-builder.yml copies into the app's
+      # resources. A missing or changed one stops the build here: nothing is packaged without its checksum match.
+      - name: Get the test-run harnesses
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: test-run-harness-*
+          path: build/test-run
+          merge-multiple: false
+
+      - name: Check the test-run harnesses
+        shell: bash
+        run: |
+          set -euo pipefail
+          for d in build/test-run/test-run-harness-*; do
+            mv "$d" "build/test-run/${d##*/test-run-harness-}"
+          done
+          for p in win-x64 mac-arm64 mac-x64 linux-x64; do
+            node tools/test-run-harness/stage.mjs --check "build/test-run/$p"
+          done
+
       - name: Package
         run: npm run package
+
+      - name: Check the apps carry their harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          # On a Mac the folder is "Resources", so upper and lower case don't matter here.
+          found=$(find dist -ipath '*/resources/test-run/harness.sha256')
+          # One for each app: two on a Mac (Apple silicon and Intel), one elsewhere.
+          want=1; [ "$RUNNER_OS" != macOS ] || want=2
+          echo "$found"
+          if [ "$(printf '%s' "$found" | grep -c .)" -lt "$want" ]; then echo "::error::a packaged app has no test-run harness"; exit 1; fi
+          # Packaging and signing must leave the program as it was built: same checksum, and able to start.
+          while IFS= read -r sum; do
+            [ -n "$sum" ] || continue
+            # Windows and Linux have sha256sum, a Mac has shasum.
+            (cd "$(dirname "$sum")" && if command -v sha256sum >/dev/null; then sha256sum -c harness.sha256; else shasum -a 256 -c harness.sha256; fi)
+            if [ "$RUNNER_OS" != Windows ] && [ ! -x "$(dirname "$sum")/harness" ]; then echo "::error::the test-run harness can't be started"; exit 1; fi
+          done <<< "$found"
 
       - name: Smoke test (Windows portable .exe and zip)
         if: runner.os == 'Windows'
@@ -74,7 +115,8 @@ jobs:
           New-Item -ItemType Directory -Force smoke | Out-Null
           $report = Join-Path $env:TEMP 'rk3326-self-check.json'
 
-          $portable = Get-ChildItem dist -Filter '*-win-x64.exe' | Select-Object -First 1
+          # The setup program ("RK3326-Studio-Setup-...") ends in the same way, so it is left out here.
+          $portable = Get-ChildItem dist -Filter 'RK3326-Studio-*-win-x64.exe' | Where-Object { $_.Name -notlike 'RK3326-Studio-Setup-*' } | Select-Object -First 1
           $zip = Get-ChildItem dist -Filter '*-win-x64.zip' | Select-Object -First 1
           if (-not $portable -or -not $zip) { throw 'the Windows downloads were not built' }
           $unpacked = Join-Path $env:RUNNER_TEMP 'win-zip'
@@ -144,13 +186,16 @@ jobs:
 
       - name: Upload downloads and smoke reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: RK3326-Studio-${{ matrix.name }}
           path: |
             dist/*.exe
             dist/*.zip
             dist/*.AppImage
+            dist/*.blockmap
+            dist/latest*.yml
+            dist/win-unpacked/resources/app-update.yml
             smoke/*.json
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 5

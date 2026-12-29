@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ArtReport } from '../../core/types'
 
-/** "needs": no usable picture, or a stand-in picture. "missing": none, or the listed file isn't there. */
-export type ArtFilter = 'needs' | 'missing' | 'placeholder' | 'all'
+/** "needs": no usable picture, or a stand-in picture, not counting "couldn't check". "missing": none, or the listed file isn't there. */
+export type ArtFilter = 'needs' | 'missing' | 'placeholder' | 'unchecked' | 'all'
 
 const PICTURES_KEY = 'rk3326-studio.gameplayPictures'
 
@@ -30,6 +30,10 @@ export interface ArtworkView {
   check: ArtCheck | null
   /** Starts the check once. Also retries after a failed check. */
   ensureChecked: () => void
+  /** Checks again after a picture has changed. A message, if given, stays above the list until the next change. */
+  refresh: (message?: string) => void
+  /** The last change's message, or null. */
+  notice: string | null
   filter: ArtFilter
   setFilter: (filter: ArtFilter) => void
   /** Whether gameplay pictures may be loaded from the internet. Off by default. */
@@ -51,6 +55,7 @@ export function useArtwork(driveId: string): ArtworkView {
   const [check, setCheck] = useState<ArtCheck | null>(null)
   const [filter, setFilter] = useState<ArtFilter>('needs')
   const [pictures, setPicturesState] = useState<boolean>(readPictures)
+  const [notice, setNotice] = useState<string | null>(null)
   const [toggled, setToggledMap] = useState<Record<string, boolean>>({})
   const [showAll, setShowAllMap] = useState<Record<string, boolean>>({})
   const requested = useRef(false)
@@ -91,6 +96,14 @@ export function useArtwork(driveId: string): ArtworkView {
     ).finally(stop)
   }, [driveId])
 
+  // Checks again without leaving the list. The message is kept here, not in the row, because a saved game can leave the list.
+  const refresh = useCallback((message?: string) => {
+    if (message) setNotice(message)
+    window.studio.checkArtwork(driveId).then((report) => {
+      if (mounted.current && report) setCheck({ status: 'ready', report })
+    }, () => {})
+  }, [driveId])
+
   const setPictures = useCallback((on: boolean) => {
     setPicturesState(on)
     savePictures(on)
@@ -107,6 +120,8 @@ export function useArtwork(driveId: string): ArtworkView {
   return {
     check,
     ensureChecked,
+    refresh,
+    notice,
     filter,
     setFilter,
     pictures,

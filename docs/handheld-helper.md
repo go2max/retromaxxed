@@ -18,6 +18,8 @@ Everything is inside the games partition (`/roms`, or `/roms2` on a second card)
 | `rk3326-studio/helper.json` | start-up script, at each start | version, system, screen, theme, time |
 | `rk3326-studio/themes.conf` | app | which theme pictures can be swapped (`high` / `medium`) |
 | `rk3326-studio/backgrounds/` | app | the pictures the start-up script rotates through (PNG or JPEG, 2 MB max) |
+| `rk3326-studio/collections/<name>.list` | app | one list per collection: `format=1`, `name=`, optional `tag=`, then card paths (`snes/Game.sfc`). The start-up script writes the menu's `custom-<name>.cfg` from it (full `/roms` or `/roms2` paths) and turns it on in `es_settings.cfg`. Removing a list moves it to `.rk3326-studio/archive/collections/` |
+| `rk3326-studio/collections-notes.txt` | start-up script | what the last start did with the lists (left-out games, clashes, changed files); written only when it changes |
 | `rk3326-studio/tags.json` | app | game tags, 2 MB max: `{"format":1,"tags":[{"id","name","color"}],"games":[{"path","tags":[ids]}]}`. Paths are from the games partition with `/` (`snes/Game.sfc`). A newer `format` is ignored. The version before the last save is kept in `.rk3326-studio/` |
 | `rk3326-studio/state/` | boot stage | last picture, and temporary files |
 | `/var/lib/rk3326-studio/` (root, 0700) | handheld app, start-up script | the undo list (`changes.tsv`) and originals of system files; not on the card |
@@ -25,8 +27,14 @@ Everything is inside the games partition (`/roms`, or `/roms2` on a second card)
 | `rk3326-studio/plays.jsonl` | game-end hook | one line per play of 20 s or more; the same `"root"` field as above when the game is on the other folder |
 | `rk3326-studio/plays-totals.jsonl` | game-end hook | older plays, folded into one line per game and root (the same path on two cards is two lines) |
 | `rk3326-studio/badges.txt`, `what-next.txt` | app | first line is the app's marker; never shown or picked |
+| `rk3326-studio/find-index.tsv` | Find a game screen | its list of games, for the search and the duplicates. Rebuilt only when a console folder or a gamelist changed; the first line is its marker. A game row has its size and a save flag ("-" for both when the name has a tab) |
+| `rk3326-studio/duplicates.conf` | Find duplicates screen | the region to keep first, and the "one per game" switch: `region=`, `one_per_game=` |
+| `rk3326-studio/duplicates-request.txt` | Find duplicates screen | copies to put away or bring back, one per line: `put` or `back`, root (`home` or `other`), folder, file. The start-up stage uses it, then removes the lines it did |
+| `rk3326-studio/duplicates-put-away.tsv` | start-up stage | the games this app hid: `P` lines (root, folder, file, time). Only a game that was not hidden before is here |
+| `rk3326-studio/duplicates-backup/` | start-up stage | a copy of a gamelist before the app changes it (newest 3 per folder) |
 | `rk3326-studio/last-played-request` | Clean up Last Played screen | asks the start-up script to clear last-played once |
 | `rk3326-studio/handheld-changes.txt` | boot stage | plain lines of what the clear did |
+| `rk3326-studio/menu-full-request` | put here by hand (an empty file) | with menu mode Kid, after 5 starts this file turns Kid off and sets Full; then choose Full, then Kid again, on the computer to turn it back on |
 | `.rk3326-studio/last-played/` | boot stage | dated copies of each gamelist before a clear, on the home card; newest 3 per list. A list on the other games card is named with its folder (`roms2-snes.<time>.xml`). A copy is never written over an earlier one |
 | `.rk3326-studio/archive/backgrounds/` | app | pictures taken out of the list; never deleted |
 
@@ -80,6 +88,8 @@ for typing.
 - **Badges**: the badges the desktop app wrote.
 - **What next?**: one random suggestion (it never starts a game). Another one, or Back.
 - **Clean up Last Played**: lists the games, asks, writes the request, and offers a restart.
+- **Find a game**: type letters (one press each), see the games whose names contain them, grouped by console with counts. Choose a console to show only it, or Browse by letter with no typing. Names come from gamelist.xml, else the file name. Shows where a game is in the menu's list; starting a game from here is not done. The last search is kept until the screen closes. Reads only, apart from its index file. With "One per game" on, copies that are not kept are left out.
+- **Find duplicates**: copies of one game, by name and tags, with the rules the computer uses (`handheld/awk/` and `data/duplicate-rules.json`, written into the app at build time). Shows the copy to keep (a save first, then the region order or the chosen region). "Put away" hides the other copies (no save) in the menu at the next start, through the gamelist's hidden tag. "Put away games" brings them back. Nothing is deleted. Removing the app brings every put-away game back.
 - **Status**: the version, the start-up volume, backgrounds, screensaver, recording, and the last start. Settings are
   changed in the desktop app.
 - **Update**: only shown when the copy on the card is newer than the installed start-up script.
@@ -129,14 +139,15 @@ To add a screen, for example search:
 - **before** (before EmulationStation): takes the clear request if there is one; reads settings (missing, broken or over 4 KB means do nothing); switches
   dArkOSen's volume service off when needed; applies the theme picture for the rotation (`every-start`, or
   `every-day` which keeps a picture for one day and falls back to every start when the clock is before 2024); sets
-  the slideshow screensaver when asked; sets RetroArch log keys when recording is on; writes `helper.json`.
+  the slideshow screensaver when asked; sets `/etc/localtime` to the time zone asked for (see the work log for issue 33);
+  sets RetroArch log keys when recording is on; writes `helper.json`.
   Turning a setting off, or changing theme, puts the originals back at the next start. The last step, when asked for,
   is the last-played clear (below), with a 15 s limit of its own.
 - **after** (after EmulationStation): sets the start-up volume, after a 2 s wait like dArkOSen's. Softvol and dmixer
   as in `current_volume`; nothing for Bluetooth.
 - **undo**: used by removal. Replays the journal backwards. Only the kinds and paths the app itself may change are
-  accepted (the boot script, its units, the two hooks, the two tools, `es_settings.cfg`, the two `retroarch.cfg`, and
-  pictures inside a `themes` folder). Anything else, a `..` or a link, is left in the journal and reported.
+  accepted (the boot script, its units, the two hooks, the two tools, `es_settings.cfg`, the two `retroarch.cfg`,
+  `/etc/localtime` for the time zone, and pictures inside a `themes` folder). Anything else, a `..` or a link, is left in the journal and reported.
 
 ## Removal
 
@@ -145,7 +156,7 @@ The app sets `remove=1` in settings, or the person chooses Remove in the menu. T
 1. disables the two services;
 2. runs `undo`, which puts back every file, key and service recorded in the journal, newest first;
 3. deletes the boot script, units, hooks and tools it added, and the folders it created if they are empty;
-4. deletes its settings, status, theme list, and state. Pictures and play records are the person's data and stay.
+4. deletes its settings, status, theme list, state, the SSH request and answer files, and the change notes (`handheld-changes.txt`). Pictures and play records are the person's data and stay.
 5. deletes itself last.
 
 If any change cannot be put back, the journal stays and the app says so; opening it again finishes.
@@ -170,6 +181,14 @@ never counted twice and never lost (tested in each of the four states).
   so no play time is lost.
 - Nothing is read from the kernel log, so out-of-memory kills are not reported.
 
+## Save copies
+
+Off unless "Keep a second copy of each save on the card" is on in the desktop app. Then the last 5 versions of each save
+are kept in `rk3326-studio/save-copies/` (an index and one file per version, named by a counter). They are made at the end
+of a game (in the background, every save checked) and at start (200 saves in turn, so a start stays short). An empty or too big save is not copied. A much smaller save is kept as a copy beside the good one,
+and the good copy is never pushed out. Each copy has a record (`.sha`) that the desktop app and a bring-back check. "Bring back a save" in the app puts one back and keeps the save that was there. Turning copies off asks whether
+to delete them; only that folder is removed. See `boot.sh` (`copy_saves`, `restore_copy`).
+
 ## Clearing last-played
 
 The Clean up Last Played screen lists games with a play count, most recent first, asks, writes the request, and offers a restart.
@@ -182,6 +201,16 @@ left unchanged. **Remove does not undo a clear.** The counts stay cleared, and t
 `.rk3326-studio/last-played/` on the home card, so a list can be put back from one by hand. The result is written to a temporary name, checked (same number of games,
 smaller file), then renamed. Each line removed is counted; a line is written to `handheld-changes.txt`.
 
+## Test this handheld
+
+A screen of the same app (`handheld/screens/60-tester.sh`), so one menu entry as before. Three pages in order: buttons
+and sticks (live; Start goes on), full-screen colours (a press goes to the next), and one tone (A heard, B not heard).
+Select and Start together ends it at any time; 30 seconds without a press ends it too. Any button held for 2 seconds
+goes on. The keyboard is not read (gptokeyb turns B into Escape). Unknown button names show as "Other button". It
+needs `evtest` and `timeout` and a dArkOS joystick under `/dev/input/by-path`; without them one sentence says so.
+Each run writes `rk3326-studio/handheld-test.txt` on the card, in the app's folder, with what was seen and what was
+skipped. The tone plays at the current volume; the app never raises it. Not tried on a real handheld.
+
 ## Leaderboard
 
 Longest played, most sessions, total time, the badges, and "What next?" (one random line of `what-next.txt`; the
@@ -189,6 +218,7 @@ marker line is skipped; it only suggests). Reads only. Each game is shown with i
 
 ## Tests
 
+- `test/handheld-find.test.ts`: Find a game in bash against a fake root with a fake dialog: counts, consoles, browse, names with quotes, `$`, backticks, accents and Japanese, broken and linked gamelists, the second card, unchanged card, and 5,000 games.
 - `test/handheld-script.test.ts`: install twice, boot stages, shell-looking settings, bad and huge settings, missing
   theme, removal to the exact tree (hashed), interruption at three points (the fake `systemctl` kills the helper),
   a full card (`cp` shim), 200 pictures under 2 s for the before stage, the game hooks' guards.

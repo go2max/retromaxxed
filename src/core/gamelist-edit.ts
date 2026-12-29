@@ -30,10 +30,11 @@ export interface GameListEntry {
   playcount: TagSpan | null
   lastplayed: TagSpan | null
   name: TagSpan | null
+  hidden: TagSpan | null
 }
 
 /** The tags this module knows how to set or remove inside an entry. */
-export type GameTag = 'emulator' | 'core' | 'playcount' | 'lastplayed' | 'name'
+export type GameTag = 'emulator' | 'core' | 'playcount' | 'lastplayed' | 'name' | 'hidden'
 
 export interface TagChange {
   tag: GameTag
@@ -41,7 +42,7 @@ export interface TagChange {
   value: string | null
 }
 
-const ENTRY_TAGS = ['path', 'emulator', 'core', 'playcount', 'lastplayed', 'name'] as const
+const ENTRY_TAGS = ['path', 'emulator', 'core', 'playcount', 'lastplayed', 'name', 'hidden'] as const
 
 /**
  * Finds every <game> entry in a gamelist.xml text, at any depth. Comments, CDATA and declarations are skipped,
@@ -80,6 +81,7 @@ export function scanGameList(text: string): GameListEntry[] {
     entry.playcount = tags.playcount ?? null
     entry.lastplayed = tags.lastplayed ?? null
     entry.name = tags.name ?? null
+    entry.hidden = tags.hidden ?? null
     entry.path = normalisePath(entry.pathTag?.value ?? '')
     out.push(entry)
     i = close.end
@@ -88,7 +90,7 @@ export function scanGameList(text: string): GameListEntry[] {
 }
 
 function emptyEntry(start: number, end: number, openEnd: number): GameListEntry {
-  return { path: '', start, end, openEnd, pathTag: null, emulator: null, core: null, playcount: null, lastplayed: null, name: null }
+  return { path: '', start, end, openEnd, pathTag: null, emulator: null, core: null, playcount: null, lastplayed: null, name: null, hidden: null }
 }
 
 /**
@@ -205,6 +207,35 @@ export function setGameNames(text: string, values: Map<string, string>): { text:
     if (found.some((e) => e.name === null || e.name.value !== value.trim())) return null
   }
   return { text: next, paths: [...values.keys()] }
+}
+
+/**
+ * Removes the <video> tag of every entry whose video file `isGone` says is being set aside. `isGone` gets the video
+ * path as the list writes it, without "./" (such as "videos/Alpha.mp4"). Only those tag lines are removed. Returns
+ * the new text and how many tags went, or null when the result doesn't read back as intended. Nothing else changes.
+ */
+export function removeVideoTags(text: string, isGone: (videoPath: string) => boolean): { text: string; removed: number } | null {
+  const edits: { start: number; end: number; insert: string }[] = []
+  const gone: { path: string; tag: TagSpan }[] = []
+  for (const entry of scanGameList(text)) {
+    const tag = findTag(text, entry.openEnd, entry.end, 'video')
+    if (!tag) continue
+    if (!isGone(normalisePath(tag.value))) continue
+    edits.push({ start: lineStartIfBlank(text, tag.start), end: tagLineEnd(text, tag.end), insert: '' })
+    gone.push({ path: entry.path, tag })
+  }
+  if (edits.length === 0) return { text, removed: 0 }
+  const next = applyEdits(text, edits)
+  if (next === null) return null
+  // Read back: the same entries are there, and none of the removed videos is still named.
+  const before = scanGameList(text)
+  const after = scanGameList(next)
+  if (after.length !== before.length) return null
+  for (const entry of after) {
+    const tag = findTag(next, entry.openEnd, entry.end, 'video')
+    if (tag && isGone(normalisePath(tag.value))) return null
+  }
+  return { text: next, removed: gone.length }
 }
 
 /** Adds a new entry for a path before </gameList>. Null when the file has no such closing tag. */
@@ -354,4 +385,33 @@ function normalisePath(value: string): string {
   let p = value.trim().replace(/\\/g, '/')
   while (p.startsWith('./')) p = p.slice(2)
   return p
+}
+
+/**
+ * Changes the <path> of every entry whose path is a key of `changes` to the value (paths without "./", as the list
+ * reads them). Only the inner text of those path tags changes. Returns the new text and the paths changed, or null
+ * when the result doesn't read back as intended. A path with no entry is reported in `missing`, not guessed at.
+ */
+export function repointPaths(text: string, changes: Map<string, string>): { text: string; changed: string[]; missing: string[] } | null {
+  if (changes.size === 0) return { text, changed: [], missing: [] }
+  const edits: { start: number; end: number; insert: string }[] = []
+  const found = new Set<string>()
+  for (const entry of scanGameList(text)) {
+    const to = changes.get(entry.path)
+    if (to === undefined) continue
+    const tag = entry.pathTag
+    if (!tag || tag.innerStart === null || tag.innerEnd === null) return null
+    found.add(entry.path)
+    edits.push({ start: tag.innerStart, end: tag.innerEnd, insert: escapeValue('./' + to) })
+  }
+  const next = applyEdits(text, edits)
+  if (next === null) return null
+  const after = new Map<string, number>()
+  for (const entry of scanGameList(next)) after.set(entry.path, (after.get(entry.path) ?? 0) + 1)
+  for (const [from, to] of changes) {
+    if (!found.has(from)) continue
+    if (!after.has(to)) return null
+    if (after.has(from)) return null
+  }
+  return { text: next, changed: [...found], missing: [...changes.keys()].filter((k) => !found.has(k)) }
 }

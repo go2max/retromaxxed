@@ -17,6 +17,7 @@ import {
   type SpeedOutcome
 } from '../../core/card-speed'
 import { checkDrive } from '../../core/safety'
+import { recordSpeedOutcome } from './card-health'
 import type { MainTool } from '../../core/tool-types'
 
 /*
@@ -79,6 +80,7 @@ export const tool: MainTool = {
       if (!plan.ok) return refused(plan.reason)
       if (plan.bytes !== bytes) return refused('The free space on the card has changed. Look at the test again before starting it.')
 
+      const began = Date.now()
       const outcome: SpeedOutcome = await context.change(() =>
         runSpeedCheck({
           mount: check.mount,
@@ -90,6 +92,7 @@ export const tool: MainTool = {
           names: makeNames()
         })
       )
+      await recordSpeedOutcome(context.drive, outcome, began)
       if (outcome.status !== 'stopped' || outcome.phase !== 'setup') {
         await context.record({
           action: 'speed-test',

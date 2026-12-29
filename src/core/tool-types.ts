@@ -9,7 +9,8 @@ export interface ToolContext {
   vault: string
   /** Stops when the person presses Cancel or the window closes. */
   signal: AbortSignal
-  progress(done: number, total: number): void
+  /** Bytes done and in total. `files` is optional: the files done and in total, for a time left from the real speed. */
+  progress(done: number, total: number, files?: { done: number; total: number }): void
   /**
    * Runs something that changes the card or writes many files. Holds the app's one busy flag, so nothing else can
    * change the card at the same time. Throws ToolBusyError when something else is running.
@@ -37,4 +38,7 @@ export interface MainTool {
   actions: Record<string, ToolAction>
 }
 
-export type ToolResult = { ok: true; value: unknown } | { ok: false; reason: 'busy' | 'card-gone' | 'cancelled' | 'failed' }
+/** `message` is set only when the card's check stopped the change: one plain sentence the window can show. */
+export type ToolResult =
+  | { ok: true; value: unknown }
+  | { ok: false; reason: 'busy' | 'card-gone' | 'cancelled' | 'failed'; message?: string; /** For busy: the card in the way, to offer opening it. */ cardId?: string }

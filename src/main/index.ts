@@ -1,27 +1,87 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, net, shell, type OpenDialogOptions, type WebContents } from 'electron'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
-import { release, tmpdir } from 'node:os'
+import { secondStartSteps } from './second-start'
+import { openHelpLink } from './help-outside'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, net, shell, type OpenDialogOptions, type WebContents } from 'electron'
+import { handheldSourceUrl } from '../core/source-link'
+import { randomBytes } from 'node:crypto'
+import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { homedir, hostname, release, tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
-import { checkBackup, createBackup, listBackups, planBackup } from '../core/backup'
+import { currentVault, placeFailureReason, refreshPlace, registerBackupPlace } from './backup-place'
+import { biosTotals, checkBackup, createBackup, listBackups, planBackup } from '../core/backup'
+import { neededForFilesBackup } from '../core/backup-room'
+import { readCheckRecords, saveCheckRecord } from '../core/backup-checks'
 import { checkArtwork, openArtReader, type ArtReader } from '../core/artwork'
+import {
+  applyPictureChange,
+  checkSource,
+  fitWithin,
+  MAX_SOURCE_BYTES,
+  parsePictureRequest,
+  pictureSize,
+  previewPictureChange,
+  type ArtPictureOutcome,
+  type PickedPicture
+} from '../core/picture-change'
+import { orientPixels, readPictureHeader } from '../core/personal-photos'
+import { artGeometry, parseArtMode, parseShotNumber } from '../core/screenshot-art'
+import { checkCropBox, parseCropPreset, presetBox } from '../core/art-crop'
+import { cardScreenSize } from '../core/card-screen'
+import { MAX_SHOT_BYTES, readShotBytes } from '../core/screenshots'
+import { shotForArt } from './tools/screenshots'
 import { allConsoles } from '../core/consoles'
 import { checkCode, parseCheatsDetailed, readGameCheats } from '../core/cheats'
 import { hasCheatIndex } from '../core/cheat-index'
-import { listChanges, planArchive } from '../core/changes'
+import { checkChanges, listChanges, planArchive, planFreeSpace } from '../core/changes'
+import { changeSentence } from '../core/crash-note'
+import { installCrashGuard, rememberCardNames, registerCrashHandlers, runForcedCrash, watchWindow } from './crash-guard'
+import { checkAfterEject, clearEjected, ejectedAt, markEjected } from '../core/after-eject'
+import { compareCopiesOnCard, type SameContentResult } from '../core/duplicate-content'
 import { listDrives } from '../core/drives'
+import { testCardDrives } from './test-card'
+import { dropBackgroundFor, runInBackground, setUserBusy } from './background'
+import { scanShared } from './scan-share'
 import { ejectDrive } from '../core/eject'
+import { readCleanChoice, writeCleanChoice } from '../core/cleanup-choice'
+import { sweepCard, type CleanChoice, type SweepOutcome } from '../core/card-sweep'
 import { readLibrary } from '../core/library'
 import { logText, readLogFile, readLogs } from '../core/logs'
 import { reportText } from '../core/report-text'
+import { privateWordsFrom } from '../core/device-report'
+import { openDeviceForm } from './device-report'
 import { checkDrive } from '../core/safety'
-import { registerMoveHandlers } from './move'
+import type { AfterEject } from '../core/types'
+import { registerMoveHandlers, type MoveHost } from './move'
+import { registerFormatHandlers } from './format'
+import { makeRealWork, registerNewCardsHandlers, type NewCardsHost } from './new-cards'
+import { makePracticeWork, practiceDrive, practiceFolderOf, PRACTICE_CONTEXT } from './new-cards-practice'
+import { freeBytesOf } from '../core/flash/copy-card'
+import { SYSTEMS } from '../core/systems'
 import { registerHandheld } from './handheld'
-import { applyAndRecord, saveCheatsAndRecord, undoAndRecord } from './record'
+import { applyAndRecord, cardName, freeAndRecord, recordEntry, saveCheatsAndRecord, undoAndRecord, undoGroupAndRecord } from './record'
 import { addSampleHandheld } from './sample-handheld'
 import { makeSampleCard } from '../core/sample'
-import { scanCard, withGamesPartition } from '../core/scan'
+import { findBootPartition, scanCard, withGamesPartition } from '../core/scan'
+import { fingerprintOf } from '../core/save-vault'
+import type { CardLayout } from '../core/types'
+import { loadCorrections, saveCorrection, withKindApplied } from './card-kinds'
 import { runSelfCheckIfRequested } from './self-check'
+import { onAppQuit, registerUpdateHandlers, startUpdateChecks } from './app-update'
+import { applySettingsPlace, registerSettingsPlaceHandlers } from './settings-place'
+import { isFlashRunning } from '../core/flash'
+import { appBusy, appLocks, claimApp, releaseApp } from './app-busy'
+import { moveReading } from './move'
+import { handheldChecking } from './handheld'
+import { cancelAllTools, toolRunsOn, toolsRunning } from './tools'
+import { applySavedTheme, registerThemeHandlers, windowBackground } from './theme'
+import { installHelpGate, loadHelpLevel, registerHelpLevelHandlers } from './help-level'
+import { registerSafeFilesHandlers } from './safe-files-ipc'
 import { registerTools } from './tools'
+import { gateCardWrite } from './write-gate'
+import { setSystemCheckAllowed } from './system-check-run'
+import { BLOCK_SENTENCE, fileListStatusOf, type FileListStatus, type RepairReply } from '../core/write-gate'
+import { forgetCardCheck, repairCardCheck } from './write-gate'
+import { registerSaveHandlers } from './saves'
+import { recordSetUpStep } from './tools/card-health'
 import type {
   ApplyOutcome,
   ArtImage,
@@ -31,6 +91,7 @@ import type {
   ArtReference,
   ArtReport,
   BackupCheck,
+  BackupCheckRecord,
   BackupOutcome,
   BackupPlan,
   BackupProgress,
@@ -43,10 +104,14 @@ import type {
   Library,
   LogFile,
   LogReport,
-  UndoOutcome
+  UndoOutcome,
+  FreeOutcome,
+  FreePreviewOutcome
 } from '../core/types'
 
 const SITE = 'https://github.com/go2max/rk3326-studio'
+/** Filled in by electron.vite.config.ts. */
+declare const __BUILD_COMMIT__: string
 // Gameplay pictures come only from this folder of the Libretro collection.
 const ART_HOST = 'raw.githubusercontent.com'
 const ART_PATH = '/libretro-thumbnails/'
@@ -64,8 +129,9 @@ let sampleFolder: string | null = null
 /** The sample card lives only in memory. Its backups go to a temporary folder that is removed on quit. */
 let sampleDrive: Drive | null = null
 let sampleBackupFolder: string | null = null
-/** One flag for backup, apply and undo: only one of them may move or copy files at a time. */
-let busy = false
+/** One whole-app claim for backup, apply and undo: only one of them may move or copy files at a time (see app-busy.ts). */
+// The computer's own card checks (diskutil, chkdsk) run only when no other job uses the card.
+setSystemCheckAllowed(() => !appBusy())
 /** The newest preview only. An apply runs only this plan, for the same card, and then it is dropped. */
 let storedPlan: { driveId: string; plan: ChangePlan } | null = null
 /** The newest artwork report per card. Gameplay pictures are looked up here, never taken from the window. */
@@ -88,7 +154,9 @@ let artLookup: { at: number; drives: Drive[] } | null = null
 let artLookupRunning: Promise<Drive[]> | null = null
 
 async function findCards(): Promise<Drive[]> {
-  return (await listDrives()).filter((drive) => checkDrive(drive).ok)
+  const cards = (await listDrives()).filter((drive) => checkDrive(drive).ok)
+  rememberCardNames(cards.map((drive) => drive.name))
+  return [...cards, ...testCardDrives(app.isPackaged, process.env.RK3326_STUDIO_TEST_CARD)]
 }
 
 /** Looks the drive up again every time, so a swapped or unplugged card gives null. */
@@ -99,6 +167,21 @@ async function findRawDrive(id: unknown): Promise<Drive | null> {
 async function findDrive(id: unknown): Promise<Drive | null> {
   const found = await findRawDrive(id)
   return found ? withGamesPartition(found) : null
+}
+
+/** The gate for handlers that already hold a drive. True means the card may not be written. */
+async function cardWriteBlocked(drive: Drive): Promise<boolean> {
+  return !(await gateCardWrite(drive, vaultFor(drive))).ok
+}
+
+/**
+ * True when the card's file-list check says "don't write" (see write-gate.ts). Asked before a change claims the busy
+ * flag, so the check's reading doesn't hold it. A card that can't be found is not "blocked": the handler answers that.
+ */
+async function writeBlocked(id: unknown): Promise<boolean> {
+  const drive = await findDrive(id)
+  if (!drive) return false
+  return !(await gateCardWrite(drive, vaultFor(drive))).ok
 }
 
 /**
@@ -289,10 +372,21 @@ function computerName(): string {
   return 'Linux'
 }
 
+/** The backup and save-copy folder. Null while the chosen place is missing or not usable: nothing is written elsewhere. */
 function vaultFor(drive: Drive): string | null {
   if (drive.id === 'sample') return sampleBackupFolder
-  return join(app.getPath('documents'), 'RK3326 Studio', 'Backups')
+  return currentVault()
 }
+
+registerBackupPlace({
+  claim: () => {
+    if (!claimApp()) return false
+    return true
+  },
+  release: () => {
+    releaseApp()
+  }
+})
 
 /** Sends progress at most about ten times a second, and always the last one. */
 function progressSender(sender: WebContents, channel: string = 'backup:progress') {
@@ -321,20 +415,28 @@ function progressSender(sender: WebContents, channel: string = 'backup:progress'
   }
 }
 
+// Every card handler below goes through the help gate: nothing on a card is read until the person has answered the first question.
+installHelpGate()
+
 // The window can only ask for these things. It never sends a file path, so it can't point us at a computer's own files.
+// Background jobs wait while the person's own work holds the computer.
+setUserBusy((cardId) => cardBusy(cardId))
+
 registerTools({
   findDrive,
   vaultFor,
-  claimBusy: () => (busy ? false : (busy = true)),
-  releaseBusy: () => {
-    busy = false
-  }
+  listCards: () => findCards(),
+  prepare: () => refreshPlace().then(() => undefined)
 })
 
+let listedBefore = new Set<string>()
 ipcMain.handle('cards:list', async (): Promise<Drive[]> => {
   const drives = await findCards()
   // Art kept for a card that is no longer on the list is dropped. The sample card is never in the list, so it is kept.
   const present = new Set([...drives.map((d) => d.id), 'sample'])
+  // A card that was listed before and is gone now: its waiting background jobs are dropped.
+  for (const id of listedBefore) if (!present.has(id)) dropBackgroundFor(id)
+  listedBefore = new Set(drives.map((d) => d.id))
   const known = new Set([
     ...artReports.keys(),
     ...artReaders.keys(),
@@ -348,7 +450,55 @@ ipcMain.handle('cards:list', async (): Promise<Drive[]> => {
 ipcMain.handle('cards:scan', async (_event, id: unknown): Promise<CardReport | null> => {
   // Look the drive up again: cards get swapped, and drive names get reused.
   const drive = (await findCards()).find((d) => d.id === id)
-  return drive ? scanCard(drive) : null
+  if (!drive) return null
+  return withKindApplied(await scanShared(drive, () => scanCard(drive)), drive, await loadCorrections())
+})
+
+// The quick first look: names and layout at once. The full listing (with sizes) then runs as a background job and is
+// sent to the window, which replaces the quick one. Until then the report says sizesPending.
+ipcMain.handle('cards:scan-quick', async (_event, id: unknown): Promise<CardReport | null> => {
+  const drive = (await findCards()).find((d) => d.id === id)
+  if (!drive) return null
+  const quick = withKindApplied(await scanCard(drive, false, { quick: true }), drive, await loadCorrections())
+  void runInBackground(drive.id, 0, async () => {
+    const full = withKindApplied(await scanShared(drive, () => scanCard(drive)), drive, await loadCorrections())
+    const win = BrowserWindow.getAllWindows()[0]
+    if (win && !win.isDestroyed()) win.webContents.send('cards:sizes-ready', full)
+    return full
+  }).catch(() => undefined)
+  return quick
+})
+
+// The kind of every card now plugged in, after the person's choices. Only ids, names and kinds go to the window.
+ipcMain.handle('cards:kinds', async (): Promise<{ id: string; name: string; kind: CardLayout; empty: boolean | null }[]> => {
+  const saved = await loadCorrections()
+  const out: { id: string; name: string; kind: CardLayout; empty: boolean | null }[] = []
+  for (const drive of await findCards()) {
+    const report = withKindApplied(await scanShared(drive, () => scanCard(drive)), drive, saved)
+    out.push({ id: drive.id, name: drive.name, kind: report.layout, empty: report.empty ?? null })
+  }
+  return out
+})
+
+// The room a files backup of one card needs: its planned bytes plus the reserve. Read only. Null when it can't be told.
+ipcMain.handle('backup:room', async (_event, id: unknown): Promise<{ neededBytes: number } | null> => {
+  const drive = await findRawDrive(id)
+  if (!drive) return null
+  try {
+    const needed = neededForFilesBackup(await planBackup(drive))
+    return Number.isFinite(needed) ? { neededBytes: needed } : null
+  } catch {
+    return null
+  }
+})
+
+// The person's kind for one card, remembered by its fingerprint. Only a kind word comes from the window.
+ipcMain.handle('cards:set-kind', async (_event, id: unknown, kind: unknown): Promise<boolean> => {
+  const drive = await findRawDrive(id)
+  const fingerprint = drive ? fingerprintOf(drive) : null
+  if (!drive || fingerprint === null) return false
+  await saveCorrection(fingerprint, kind)
+  return true
 })
 
 ipcMain.handle('cards:sample', async (): Promise<CardReport> => {
@@ -362,23 +512,150 @@ ipcMain.handle('cards:sample', async (): Promise<CardReport> => {
 })
 
 // Ejecting: refused while anything else is moving files. The sample card isn't a real drive, so there is nothing to eject.
+// Mac leftover files: cleared from a card on this computer's own choice. The choice lives in the app's data folder.
+const cleanChoicePath = (): string => join(app.getPath('userData'), 'card-cleanup.json')
+
+/** True when a job, plan, check or flash is running, so the card must not be changed now. */
+/**
+ * True while a job holds this card, or the whole app, or the app is stopping. Background copies yield to this and to
+ * nothing else: a job on another card doesn't pause them.
+ */
+function cardBusy(cardId: string): boolean {
+  return (
+    appBusy() ||
+    appLocks.onCard(cardId).length > 0 ||
+    toolRunsOn().some((run) => run.driveId === cardId) ||
+    isFlashRunning() ||
+    handheldChecking() ||
+    stoppingForQuit
+  )
+}
+
+/** The names of the cards still being worked on, for the quit question. A whole-app job is named as the app. */
+async function cardsBeingWorked(): Promise<string[]> {
+  const ids = new Set<string>()
+  let wholeApp = false
+  for (const claim of appLocks.all()) {
+    if (claim.wholeApp) wholeApp = true
+    for (const use of claim.cards) ids.add(use.cardId)
+  }
+  for (const run of toolRunsOn()) ids.add(run.driveId)
+  const cards = await findCards()
+  const names = [...ids].map((id) => cards.find((d) => d.id === id)?.name ?? 'A card that is no longer plugged in')
+  if (wholeApp) names.unshift('Work that uses the whole app')
+  return [...new Set(names)]
+}
+
+function cleanupBlocked(): boolean {
+  return appBusy() || toolsRunning() || isFlashRunning() || handheldChecking()
+}
+
+/** Clears the leftovers from one card and writes one ledger line with the count. Caller holds the busy flag. */
+async function clearLeftovers(drive: Drive): Promise<SweepOutcome> {
+  const outcome = await sweepCard(drive)
+  if ((outcome.status === 'done' || outcome.status === 'timeout') && outcome.removed > 0) {
+    const count = outcome.removed
+    await recordEntry(drive, vaultFor(drive), 'cleanup', `Cleared ${count} hidden ${count === 1 ? 'file' : 'files'}`, 'done', [], {
+      reason: 'Mac leftover files that this computer left on the card. They were removed for good, so History cannot put them back.'
+    })
+  }
+  return outcome
+}
+
+/** Which cards this computer ejected, and when. Kept in the app's data folder, never on a card. */
+const ejectMarkPath = (): string => join(app.getPath('userData'), 'after-eject.json')
+
+/**
+ * When a card this computer ejected comes back: compares the files of its last finished change with the hashes its
+ * record holds. Reads only, and never while a job runs. Keeps the mark when the check was skipped, so it runs next time.
+ */
+ipcMain.handle('changes:after-eject', async (_event, id: unknown): Promise<AfterEject | null> => {
+  if (id === 'sample') return null
+  const drive = await findDrive(id)
+  if (!drive) return null
+  const fingerprint = fingerprintOf(drive)
+  const at = await ejectedAt(ejectMarkPath(), fingerprint)
+  if (at === null || fingerprint === null) return null
+  const outcome = await checkAfterEject(drive, { blocked: () => cleanupBlocked(), ejectedAt: at })
+  if (outcome.status !== 'skipped') await clearEjected(ejectMarkPath(), fingerprint)
+  return outcome
+})
+
+ipcMain.handle('cards:cleanup-choice', async (): Promise<CleanChoice> => readCleanChoice(cleanChoicePath()))
+
+ipcMain.handle('cards:cleanup-choice-set', async (_event, choice: unknown): Promise<boolean> => {
+  if (choice !== 'ask' && choice !== 'always' && choice !== 'never') return false
+  return writeCleanChoice(cleanChoicePath(), choice)
+})
+
+/** Only looks: how many leftover files are on the card. Changes nothing, so it doesn't take the busy flag. */
+/** What the card's file list says, for the pages that show it. Only reads. Null when the card isn't there. */
+ipcMain.handle('cards:file-list', async (_event, id: unknown): Promise<FileListStatus | null> => {
+  const drive = await findDrive(id)
+  if (!drive) return null
+  return fileListStatusOf(await gateCardWrite(drive, vaultFor(drive)))
+})
+
+/** "I repaired this card": a new check, and the old result is lifted only when that check is free (see repairDecision). */
+ipcMain.handle('cards:repaired', async (_event, id: unknown): Promise<RepairReply | null> => {
+  const drive = await findDrive(id)
+  if (!drive) return null
+  const { outcome, checkedOn } = await repairCardCheck(drive, vaultFor(drive))
+  return { ...outcome, checkedOn }
+})
+
+ipcMain.handle('cards:cleanup-look', async (_event, id: unknown): Promise<{ found: number } | null> => {
+  if (id === 'sample' || cleanupBlocked()) return null
+  const drive = await findDrive(id)
+  if (!drive) return null
+  const outcome = await runInBackground(drive.id, 3, () => sweepCard(drive, { look: true }))
+  return outcome?.status === 'done' ? { found: outcome.found } : null
+})
+
+/** Clears the leftovers now (asked for by the person). Takes the whole-app claim for the short clean only. */
+ipcMain.handle('cards:cleanup-now', async (_event, id: unknown): Promise<{ status: string; removed: number }> => {
+  if (id === 'sample') return { status: 'skipped', removed: 0 }
+  if (cleanupBlocked()) return { status: 'busy', removed: 0 }
+  if (!claimApp()) return { status: 'busy', removed: 0 }
+  try {
+    if (await writeBlocked(id)) return { status: 'card-file-list', removed: 0 }
+    const drive = await findDrive(id)
+    if (!drive) return { status: 'failed', removed: 0 }
+    const outcome = await clearLeftovers(drive)
+    return { status: outcome.status, removed: 'removed' in outcome ? outcome.removed : 0 }
+  } catch {
+    return { status: 'failed', removed: 0 }
+  } finally {
+    releaseApp()
+  }
+})
+
 ipcMain.handle('cards:eject', async (_event, id: unknown): Promise<EjectOutcome> => {
-  if (busy) return { status: 'in-use' }
   if (id === 'sample') return { status: 'done' }
-  busy = true
+  if (!claimApp()) return { status: 'busy' }
   try {
     const drive = await findDrive(id)
     if (!drive) return { status: 'failed' }
-    const outcome = await ejectDrive(drive)
+    // Only when the person chose "always". Runs inside the busy flag, before the card is unmounted.
+    const beforeUnmount = async () => {
+      if (toolsRunning() || isFlashRunning() || handheldChecking()) return
+      if ((await readCleanChoice(cleanChoicePath())) === 'always') {
+        await clearLeftovers(drive)
+      }
+    }
+    const outcome = await ejectDrive(drive, process.platform, undefined, beforeUnmount)
     if (outcome.status === 'done') {
       forgetArt(drive.id, true)
       artLookup = null
+      // Remembered so the check runs when this card comes back. A failed mark only means no check later.
+      const fingerprint = fingerprintOf(drive)
+      if (fingerprint) await markEjected(ejectMarkPath(), fingerprint, Date.now()).catch(() => false)
     }
     return outcome
   } catch {
     return { status: 'failed' }
   } finally {
-    busy = false
+    releaseApp()
   }
 })
 
@@ -464,38 +741,76 @@ ipcMain.handle('backup:plan', async (_event, id: unknown): Promise<BackupPlan | 
 ipcMain.handle('backup:list', async (_event, id: unknown): Promise<BackupSummary[] | null> => {
   const drive = await findDrive(id)
   const vault = drive && vaultFor(drive)
-  return vault ? listBackups(vault) : null
+  if (!vault) return null
+  const rows = await listBackups(vault)
+  // Each manifest is read in turn, so the list shows how many BIOS files each earlier backup holds.
+  for (const row of rows) row.bios = await biosTotals(vault, row.name)
+  return rows
 })
 
-// Re-reads one earlier backup. Uses the shared busy flag, so it can't run during a backup, apply or undo.
-ipcMain.handle('backup:check', async (_event, id: unknown, name: unknown): Promise<BackupCheck | null> => {
-  if (typeof name !== 'string' || /[\\/]/.test(name)) throw new Error('Invalid backup')
-  if (busy) throw new Error('Busy')
-  busy = true
+// Re-reads one earlier backup. Only reads, so it doesn't take the busy flag: a backup can run while a check reads an older zip.
+// One check at a time. The window sends a name from the list only; anything else is refused.
+let checkStop: AbortController | null = null
+
+/** Where the last-check results live. Outside the backup folder, so checking never touches a backup. */
+function checkRecordsFile(drive: Drive): string {
+  return join(app.getPath('userData'), drive.id === 'sample' ? 'backup-checks-sample.json' : 'backup-checks.json')
+}
+
+ipcMain.handle('backup:check', async (event, id: unknown, name: unknown): Promise<BackupCheck | null> => {
+  if (typeof name !== 'string' || name.length === 0 || /[\\/\0]/.test(name)) throw new Error('Not a listed backup')
+  if (checkStop) throw new Error('Busy')
+  // Claimed before anything is awaited, so a second press can't start a second check.
+  const controller = new AbortController()
+  checkStop = controller
+  const progress = progressSender(event.sender, 'backup:check-progress')
   try {
     const drive = await findDrive(id)
     const vault = drive && vaultFor(drive)
-    return vault ? await checkBackup(vault, name) : null
+    if (!drive || !vault) return null
+    if (!(await listBackups(vault)).some((b) => b.name === name)) throw new Error('Not a listed backup')
+    const result = await checkBackup(vault, name, { signal: controller.signal, onProgress: progress.send })
+    if (result.status === 'good' || result.status === 'damaged' || result.status === 'no-record') {
+      await saveCheckRecord(checkRecordsFile(drive), {
+        name,
+        checkedAt: new Date().toISOString(),
+        status: result.status
+      }).catch(() => {})
+    }
+    return result
   } finally {
-    busy = false
+    progress.flush()
+    checkStop = null
   }
 })
 
+ipcMain.handle('backup:check-stop', (): void => {
+  checkStop?.abort()
+})
+
+/** The last finished check of each backup in this folder. Null when the card has gone. */
+ipcMain.handle('backup:checks', async (_event, id: unknown): Promise<BackupCheckRecord[] | null> => {
+  const drive = await findDrive(id)
+  if (!drive || !vaultFor(drive)) return null
+  return Object.values(await readCheckRecords(checkRecordsFile(drive)))
+})
+
 ipcMain.handle('backup:create', async (event, id: unknown): Promise<BackupOutcome | null> => {
-  if (busy) return { status: 'failed', reason: 'other' }
-  busy = true
+  if (!claimApp()) return { status: 'failed', reason: 'other' }
   const progress = progressSender(event.sender)
   try {
     const drive = await findDrive(id)
     if (!drive) return null
+    // Look at the chosen folder now, so a folder that went away since the last look stops the backup.
+    if (drive.id !== 'sample' && (await refreshPlace()).kind !== 'ok') return { status: 'failed', reason: placeFailureReason() }
     const vault = vaultFor(drive)
-    if (!vault) return { status: 'failed', reason: 'other' }
+    if (!vault) return { status: 'failed', reason: placeFailureReason() }
     return await createBackup(drive, vault, progress.send)
   } catch {
     return { status: 'failed', reason: 'other' }
   } finally {
     progress.flush()
-    busy = false
+    releaseApp()
   }
 })
 
@@ -528,12 +843,11 @@ ipcMain.handle('changes:plan', async (_event, id: unknown, gameIds: unknown): Pr
 
 ipcMain.handle('changes:apply', async (event, id: unknown, planId: unknown): Promise<ApplyOutcome | null> => {
   if (typeof planId !== 'string') throw new Error('Invalid plan')
-  if (busy) return { status: 'failed', reason: 'other' }
-  // Claim the flag before the first await, so no backup or second apply can start in between.
-  busy = true
+  if (!claimApp()) return { status: 'failed', reason: 'other' }
   const progress = progressSender(event.sender, 'changes:progress')
   let touched: string | null = null
   try {
+    if (await writeBlocked(id)) return { status: 'failed', reason: 'card-file-list' }
     const drive = await findDrive(id)
     if (!drive) return null
     touched = drive.id
@@ -548,8 +862,35 @@ ipcMain.handle('changes:apply', async (event, id: unknown, planId: unknown): Pro
     progress.flush()
     // A change moves files, so the report and the reader for the card are out of date. Pictures are kept.
     if (touched) forgetArt(touched, false)
-    busy = false
+    releaseApp()
   }
+})
+
+// Byte-for-byte comparison of copies. Reads only. The window sends game ids and gets ids back, never paths.
+let compareRun: AbortController | null = null
+ipcMain.handle('duplicates:compare', async (event, id: unknown, gameIds: unknown): Promise<SameContentResult | null> => {
+  if (!isGameIdList(gameIds)) throw new Error('Invalid game list')
+  // Its own flag: a long read must not block set-aside, apply or undo.
+  if (compareRun) return null
+  // Claimed before anything is awaited, so a second press can't start a second read.
+  const run = new AbortController()
+  compareRun = run
+  try {
+    const drive = await findDrive(id)
+    if (!drive) return null
+    return await compareCopiesOnCard(drive, gameIds, {
+      signal: run.signal,
+      onProgress: (progress) => {
+        if (!event.sender.isDestroyed()) event.sender.send('duplicates:progress', progress)
+      }
+    })
+  } finally {
+    compareRun = null
+  }
+})
+
+ipcMain.handle('duplicates:stop', (): void => {
+  compareRun?.abort()
 })
 
 ipcMain.handle('changes:list', async (_event, id: unknown): Promise<ChangeRecord[] | null> => {
@@ -557,13 +898,69 @@ ipcMain.handle('changes:list', async (_event, id: unknown): Promise<ChangeRecord
   return drive ? listChanges(drive) : null
 })
 
-ipcMain.handle('changes:undo', async (event, id: unknown, changeId: unknown): Promise<UndoOutcome | null> => {
+// Freeing space: a preview (reads only) and the delete itself. The window sends the id and the typed word, never a path.
+ipcMain.handle('changes:freePreview', async (_event, id: unknown, changeId: unknown): Promise<FreePreviewOutcome | null> => {
   if (typeof changeId !== 'string') throw new Error('Invalid change')
-  if (busy) return { status: 'failed', reason: 'other' }
-  busy = true
+  const drive = await findDrive(id)
+  if (!drive) return null
+  return planFreeSpace(drive, changeId)
+})
+
+ipcMain.handle('changes:free', async (event, id: unknown, changeId: unknown, typed: unknown): Promise<FreeOutcome | null> => {
+  if (typeof changeId !== 'string') throw new Error('Invalid change')
+  if (!claimApp()) return { status: 'failed', reason: 'other' }
   const progress = progressSender(event.sender, 'changes:progress')
   let touched: string | null = null
   try {
+    if (await writeBlocked(id)) return { status: 'failed', reason: 'card-file-list' }
+    const drive = await findDrive(id)
+    if (!drive) return null
+    touched = drive.id
+    return await freeAndRecord(drive, vaultFor(drive), changeId, typed, progress.send)
+  } catch {
+    return { status: 'failed', reason: 'other' }
+  } finally {
+    progress.flush()
+    if (touched) forgetArt(touched, false)
+    releaseApp()
+  }
+})
+
+// Only reads. Skipped while a change is running, because its record is still "running" on purpose.
+ipcMain.handle('changes:check', async (_event, id: unknown) => {
+  if (appBusy()) return null
+  const drive = await findDrive(id)
+  return drive ? checkChanges(drive) : null
+})
+
+// Puts back a whole group. The title is the one History shows; the group id is checked again by undoGroup.
+ipcMain.handle('changes:undoGroup', async (event, id: unknown, groupId: unknown, title: unknown): Promise<UndoOutcome | null> => {
+  if (typeof groupId !== 'string' || typeof title !== 'string' || title.length > 300) throw new Error('Invalid group')
+  if (!claimApp()) return { status: 'failed', reason: 'other' }
+  const progress = progressSender(event.sender, 'changes:progress')
+  let touched: string | null = null
+  try {
+    if (await writeBlocked(id)) return { status: 'failed', reason: 'card-file-list' }
+    const drive = await findDrive(id)
+    if (!drive) return null
+    touched = drive.id
+    return await undoGroupAndRecord(drive, vaultFor(drive), groupId, title, progress.send)
+  } catch {
+    return { status: 'failed', reason: 'other' }
+  } finally {
+    progress.flush()
+    if (touched) forgetArt(touched, false)
+    releaseApp()
+  }
+})
+
+ipcMain.handle('changes:undo', async (event, id: unknown, changeId: unknown): Promise<UndoOutcome | null> => {
+  if (typeof changeId !== 'string') throw new Error('Invalid change')
+  if (!claimApp()) return { status: 'failed', reason: 'other' }
+  const progress = progressSender(event.sender, 'changes:progress')
+  let touched: string | null = null
+  try {
+    if (await writeBlocked(id)) return { status: 'failed', reason: 'card-file-list' }
     const drive = await findDrive(id)
     if (!drive) return null
     touched = drive.id
@@ -574,7 +971,7 @@ ipcMain.handle('changes:undo', async (event, id: unknown, changeId: unknown): Pr
     progress.flush()
     // An undo moves files back, so the report and the reader for the card are out of date. Pictures are kept.
     if (touched) forgetArt(touched, false)
-    busy = false
+    releaseApp()
   }
 })
 
@@ -655,6 +1052,177 @@ ipcMain.handle('art:open-reference', async (_event, id: unknown, gameId: unknown
   if (url) await shell.openExternal(url.href)
 })
 
+// Change one game's picture. The file is chosen in a dialog here; the window gets a token and sizes, never a path.
+// The new picture is resized here (nativeImage) and kept in memory until it is applied or dropped.
+const PICTURE_TOKENS = 4
+const pendingPictures = new Map<string, { driveId: string; png: Buffer }>()
+
+function keepPicture(driveId: string, png: Buffer): string {
+  const token = randomBytes(12).toString('hex')
+  pendingPictures.set(token, { driveId, png })
+  if (pendingPictures.size > PICTURE_TOKENS) pendingPictures.delete(pendingPictures.keys().next().value!)
+  return token
+}
+
+async function preparePicture(driveId: string, path: string): Promise<PickedPicture> {
+  const info = await stat(path).catch(() => null)
+  if (!info?.isFile()) return { problem: "That file couldn't be opened." }
+  if (info.size > MAX_SOURCE_BYTES) return { problem: 'This picture is too big to use.' }
+  const bytes = await readFile(path).catch(() => null)
+  if (!bytes) return { problem: "That file couldn't be opened." }
+  // Size and pixels are checked from the header first, so nothing huge is decoded.
+  const check = checkSource(bytes)
+  if (!check.ok) return { problem: check.reason }
+  const header = readPictureHeader(bytes)
+  const orientation = header && 'orientation' in header ? header.orientation : 1
+  let image = nativeImage.createFromBuffer(bytes)
+  if (image.isEmpty()) return { problem: "This picture couldn't be opened." }
+  let size = image.getSize()
+  // A phone photo may be stored sideways with an EXIF orientation tag. Turn the pixels first, then resize.
+  if (orientation !== 1) {
+    const turned = orientPixels(image.toBitmap(), size.width, size.height, orientation)
+    image = nativeImage.createFromBitmap(Buffer.from(turned.px), { width: turned.width, height: turned.height })
+    size = { width: turned.width, height: turned.height }
+    if (image.isEmpty()) return { problem: "This picture couldn't be turned, so it wasn't used." }
+  }
+  const to = fitWithin(size.width, size.height)
+  const scaled = to.width === size.width && to.height === size.height ? image : image.resize({ width: to.width, height: to.height, quality: 'best' })
+  const png = scaled.toPNG()
+  if (pictureSize(png)?.type !== 'png') return { problem: 'This picture could not be prepared.' }
+  return { token: keepPicture(driveId, png), from: { width: size.width, height: size.height }, to }
+}
+
+ipcMain.handle('art:pick-picture', async (event, id: unknown, gameId: unknown) => {
+  if (typeof gameId !== 'string') return { problem: 'Choose a game first.' }
+  const drive = await findDrive(id)
+  if (!drive) return { problem: 'That card is not on the computer.' }
+  const owner = BrowserWindow.fromWebContents(event.sender)
+  const options: OpenDialogOptions = {
+    title: 'Choose a picture',
+    properties: ['openFile'],
+    filters: [
+      { name: 'Pictures', extensions: ['png', 'jpg', 'jpeg'] },
+      { name: 'All files', extensions: ['*'] }
+    ]
+  }
+  const picked = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options)
+  const path = picked.filePaths[0]
+  if (picked.canceled || !path) return null
+  return preparePicture(drive.id, path)
+})
+
+// A screenshot as a game's picture. Only reads the screenshot; the window sends its number from the last scan and a mode.
+// The new picture goes into the same token store as a picture from the computer, so the preview and apply below are shared.
+async function prepareShotPicture(driveId: unknown, shotId: unknown, mode: unknown): Promise<PickedPicture> {
+  const number = parseShotNumber(shotId)
+  const chosen = parseArtMode(mode)
+  if (number === null || chosen === null) return { problem: 'Choose a screenshot and a way to fit it first.' }
+  const drive = await findDrive(driveId)
+  const shot = drive ? shotForArt(drive.id, number) : null
+  if (!drive || !shot) return { problem: 'That screenshot is no longer listed. Look for screenshots again.' }
+  const bytes = await readShotBytes(drive, shot.path, MAX_SHOT_BYTES)
+  if (!bytes) return { problem: "This screenshot couldn't be read, so nothing was changed." }
+  const check = checkSource(bytes)
+  if (!check.ok) return { problem: check.reason }
+  const image = nativeImage.createFromBuffer(Buffer.from(bytes))
+  if (image.isEmpty()) return { problem: "This screenshot couldn't be opened, so nothing was changed." }
+  const size = image.getSize()
+  const geometry = artGeometry(size.width, size.height, chosen)
+  let next = image
+  if (geometry.crop.width !== size.width || geometry.crop.height !== size.height) next = next.crop(geometry.crop)
+  if (geometry.to.width !== geometry.crop.width || geometry.to.height !== geometry.crop.height) {
+    next = next.resize({ width: geometry.to.width, height: geometry.to.height, quality: 'best' })
+  }
+  const png = next.toPNG()
+  if (pictureSize(png)?.type !== 'png') return { problem: 'This picture could not be prepared.' }
+  return { token: keepPicture(drive.id, png), from: { width: size.width, height: size.height }, to: geometry.to }
+}
+
+ipcMain.handle('art:shot-picture', (_event, id: unknown, shotId: unknown, mode: unknown) => prepareShotPicture(id, shotId, mode))
+
+// Crops a game's existing picture. Only the game id and the box (numbers) come from the window. The picture is read
+// from the card afresh; a missing or unreadable one is refused, never cropped. The result goes through the same
+// preview and save as "Change picture", so Undo is the same.
+/** The game's picture as the card shows it now, or null. Reads the card afresh. */
+async function readGameArt(drive: Drive, gameId: string): Promise<ArtImage | null> {
+  const reader = await artReaderFor(drive)
+  return reader ? reader(gameId).catch(() => null) : null
+}
+
+async function prepareCroppedPicture(driveId: unknown, gameId: unknown, box: unknown): Promise<PickedPicture> {
+  const drive = await findDrive(driveId)
+  if (!drive || typeof gameId !== 'string') return { problem: 'Choose a game first.' }
+  const image = await readGameArt(drive, gameId)
+  if (!image) return { problem: "This picture is missing or can't be read, so nothing was cropped." }
+  const decoded = nativeImage.createFromBuffer(Buffer.from(image.data))
+  if (decoded.isEmpty()) return { problem: "This picture couldn't be opened, so nothing was cropped." }
+  const size = decoded.getSize()
+  const checked = checkCropBox(box, size.width, size.height)
+  if (!checked.ok) return { problem: checked.reason }
+  let next = decoded
+  const { x, y, width, height } = checked.box
+  if (width !== size.width || height !== size.height) next = next.crop({ x, y, width, height })
+  const to = fitWithin(width, height)
+  if (to.width !== width || to.height !== height) next = next.resize({ width: to.width, height: to.height, quality: 'best' })
+  const png = next.toPNG()
+  if (pictureSize(png)?.type !== 'png') return { problem: 'This picture could not be prepared.' }
+  return { token: keepPicture(drive.id, png), from: { width: size.width, height: size.height }, to }
+}
+
+ipcMain.handle('art:crop-picture', (_event, id: unknown, gameId: unknown, box: unknown) => prepareCroppedPicture(id, gameId, box))
+// The screen size this card's files in use drive, or null. Reads only; the window shows it with its reason.
+ipcMain.handle('art:screen-size', async (_event, id: unknown): Promise<{ width: number; height: number } | null> => {
+  const drive = await findDrive(id)
+  const boot = drive ? await findBootPartition(drive).catch(() => undefined) : undefined
+  return boot?.mountPath ? await cardScreenSize(boot.mountPath).catch(() => null) : null
+})
+
+ipcMain.handle('art:crop-preset', async (_event, id: unknown, gameId: unknown, preset: unknown) => {
+  const chosen = parseCropPreset(preset)
+  const drive = await findDrive(id)
+  const image = drive && chosen && typeof gameId === 'string' ? await readGameArt(drive, gameId) : null
+  if (!image || !chosen) return null
+  const size = nativeImage.createFromBuffer(Buffer.from(image.data)).getSize()
+  return size.width > 0 && size.height > 0 ? presetBox(chosen, size.width, size.height) : null
+})
+
+ipcMain.handle('art:picture-preview', async (_event, id: unknown, gameId: unknown, token: unknown) => {
+  const drive = await findDrive(id)
+  const pending = typeof token === 'string' ? pendingPictures.get(token) : undefined
+  if (!drive || !pending || pending.driveId !== drive.id) return { ok: false, reason: 'Choose a picture first.' }
+  const request = parsePictureRequest({ gameId }, false)
+  if (!request.ok) return { ok: false, reason: request.reason }
+  const result = await previewPictureChange(drive, request.value, pending.png)
+  if (!result.ok) return result
+  return { ...result, newImage: { type: 'image/png' as const, data: new Uint8Array(pending.png) } }
+})
+
+ipcMain.handle('art:picture-apply', async (_event, id: unknown, gameId: unknown, version: unknown, token: unknown): Promise<ArtPictureOutcome> => {
+  // Shares the busy flag with apply, undo and backup, and claims it before the first await.
+  if (!claimApp()) return { status: 'failed', reason: 'Another change is running on this computer. Nothing was changed. Try again in a moment.' }
+  let touched: string | null = null
+  try {
+    if (await writeBlocked(id)) return { status: 'failed', reason: BLOCK_SENTENCE }
+    const drive = await findDrive(id)
+    const pending = typeof token === 'string' ? pendingPictures.get(token) : undefined
+    if (!drive || !pending || pending.driveId !== drive.id) return { status: 'failed', reason: 'Choose a picture first.' }
+    touched = drive.id
+    const outcome = await applyPictureChange(drive, { gameId, version }, pending.png)
+    if (outcome.status === 'done' || outcome.status === 'partly') pendingPictures.delete(token as string)
+    // Every outcome that got as far as writing is recorded in the repair ledger, including a stop part way.
+    const result = outcome.status === 'done' ? 'done' : outcome.status === 'partly' ? 'partly' : 'failed'
+    const reason = outcome.status === 'failed' || outcome.status === 'partly' ? outcome.reason : outcome.status === 'changed' ? 'The list changed after the preview.' : undefined
+    const name = typeof gameId === 'string' ? gameId.split('/').slice(1).join('/') : ''
+    await recordEntry(drive, vaultFor(drive), 'repair', `Change picture: ${name}`, result, [{ name: cardName(String(gameId)) }], { reason })
+    return outcome
+  } catch {
+    return { status: 'failed', reason: 'The change could not be saved. Nothing was written.' }
+  } finally {
+    if (touched) forgetArt(touched, false)
+    releaseApp()
+  }
+})
+
 // Cheats. The window names a card and a game. Lists are worked out again here, and only https addresses in the Libretro folder are read.
 ipcMain.handle('cheats:read', async (_event, id: unknown, gameId: unknown): Promise<GameCheats | null> => {
   if (typeof gameId !== 'string') return null
@@ -684,9 +1252,9 @@ ipcMain.handle('cheats:folders', (): string[] => allConsoles().map((c) => c.fold
 
 // Saving shares the busy flag with apply, undo and backup, so a cheat file is never written while files are being moved.
 ipcMain.handle('cheats:save', async (_event, id: unknown, gameId: unknown, codes: unknown, version: unknown): Promise<CheatSaveOutcome> => {
-  if (busy) return { status: 'failed', reason: 'other' }
-  busy = true
+  if (!claimApp()) return { status: 'failed', reason: 'other' }
   try {
+    if (await writeBlocked(id)) return { status: 'failed', reason: 'card-file-list' }
     if (typeof gameId !== 'string' || (version !== null && typeof version !== 'string')) return { status: 'failed', reason: 'invalid' }
     const drive = await findDrive(id)
     if (!drive) return { status: 'failed', reason: 'card-removed' }
@@ -695,42 +1263,113 @@ ipcMain.handle('cheats:save', async (_event, id: unknown, gameId: unknown, codes
   } catch {
     return { status: 'failed', reason: 'other' }
   } finally {
-    busy = false
+    releaseApp()
   }
 })
 
+registerThemeHandlers()
+registerHelpLevelHandlers()
+registerSafeFilesHandlers()
+
 ipcMain.handle('links:project', () => shell.openExternal(SITE))
-ipcMain.handle('links:report-device', () => shell.openExternal(`${SITE}/issues/new?template=device-report.yml`))
+// Outside links from the Help tab. Only the allow list in src/core/help.ts can open (src/main/help-outside.ts).
+ipcMain.handle('help:outside', (_event, url: unknown) => openHelpLink(url))
+ipcMain.handle('links:handheld-app', () => shell.openExternal(handheldSourceUrl(__BUILD_COMMIT__)))
+// The window sends field texts only. The address is built in src/main/device-report.ts from a fixed base.
+ipcMain.handle('links:report-device', (_event, fields: unknown) => openDeviceForm(fields, (url) => shell.openExternal(url)))
+// Names of this computer (kept out of the report text) and the app version.
+ipcMain.handle('links:device-context', () => ({
+  privateWords: privateWordsFrom({ username: userInfo().username, hostname: hostname(), home: homedir() }),
+  appVersion: app.getVersion()
+}))
 
 // Move to a new system. The flow's handlers share the busy flag above, so no copy, backup or write can overlap another.
-const move = registerMoveHandlers(
-  {
-    findCard: (id) => findRawDrive(id),
-    findBackupDrive: (id) => findDrive(id),
-    claimBusy: () => {
-      if (busy) return false
-      busy = true
-      return true
-    },
-    releaseBusy: () => {
-      busy = false
-    },
-    vaultFor: (drive) => vaultFor(drive)
+const moveHost: MoveHost = {
+  findCard: (id) => findRawDrive(id),
+  findBackupDrive: (id) => findDrive(id),
+  writeBlocked: cardWriteBlocked,
+  claimBusy: () => {
+    if (!claimApp()) return false
+    return true
   },
-  join(import.meta.dirname, 'helper.js')
-)
+  releaseBusy: () => {
+    releaseApp()
+  },
+  vaultFor: (drive) => vaultFor(drive)
+}
+const move = registerMoveHandlers(moveHost, join(import.meta.dirname, 'helper.js'))
+// The games-card formatter shares the move flow's busy flag through the same host.
+registerFormatHandlers(moveHost, join(import.meta.dirname, 'helper.js'))
+
+// Set up my new cards: the guided steps. The copy of the old card goes to the backup folder the person chose; the saved
+// steps go to the app's data folder. Only card ids come from the window. They share the busy flag above.
+const newCardsReal: NewCardsHost = {
+  findCard: (id) => findRawDrive(id),
+  writeBlocked: cardWriteBlocked,
+  claimBusy: moveHost.claimBusy,
+  releaseBusy: moveHost.releaseBusy,
+  dataFolder: () => app.getPath('userData'),
+  copiesFolder: () => currentVault(),
+  freeBytes: (folder) => freeBytesOf(folder),
+  context: () => ({ minSystemBytes: Math.min(...SYSTEMS.map((s) => s.minCardBytes)), minGamesBytes: Math.min(...SYSTEMS.map((s) => s.minCardBytes)) }),
+  work: makeRealWork({
+    platform: process.platform,
+    helper: { platform: process.platform, execPath: process.execPath, helperPath: join(import.meta.dirname, 'helper.js') },
+    minCardBytes: Math.min(...SYSTEMS.map((s) => s.minCardBytes)),
+    // The card was formatted: the write gate's stored check for it no longer describes it.
+    afterFormat: (drive) => forgetCardCheck(drive, moveHost.vaultFor(drive)),
+    afterStep: (step) => recordSetUpStep(step),
+    computerFolders: [app.getPath('home'), app.getPath('documents'), app.getPath('desktop'), app.getPath('downloads')],
+    dataFolder: app.getPath('userData')
+  })
+}
+// The practice cards: files in the app's temporary folder. Same steps and saved-state code; no drive, no helper.
+const practiceFolder = practiceFolderOf(app.getPath('temp'))
+const pulledPractice = new Set<string>()
+const newCardsPractice: NewCardsHost = {
+  practice: true,
+  findCard: async (id) => (pulledPractice.has(id) ? null : practiceDrive(id)),
+  writeBlocked: async () => false,
+  claimBusy: moveHost.claimBusy,
+  releaseBusy: moveHost.releaseBusy,
+  dataFolder: () => practiceFolder,
+  copiesFolder: () => practiceFolder,
+  freeBytes: (folder) => freeBytesOf(folder),
+  context: () => PRACTICE_CONTEXT,
+  togglePulled: (id) => {
+    if (pulledPractice.has(id)) pulledPractice.delete(id)
+    else pulledPractice.add(id)
+  },
+  work: makePracticeWork(practiceFolder, (id) => pulledPractice.has(id))
+}
+registerNewCardsHandlers(newCardsReal, newCardsPractice)
+
+// The Saves tab: copies of saves on this computer, and putting them back. They share the busy flag above.
+registerSaveHandlers({
+  findDrive: (id) => findDrive(id),
+  writeBlocked: cardWriteBlocked,
+  vaultFor: (drive) => vaultFor(drive),
+  claimBusy: () => {
+    if (!claimApp()) return false
+    return true
+  },
+  releaseBusy: () => {
+    releaseApp()
+  },
+  isBusy: (cardId) => cardBusy(cardId)
+})
 
 // Games that won't start, the handheld helper, Last Played, Play and the repair ledger. They share the busy flag above.
 registerHandheld({
   findDrive: (id) => findDrive(id),
+  writeBlocked: cardWriteBlocked,
   vaultFor: (drive) => vaultFor(drive),
   claimBusy: () => {
-    if (busy) return false
-    busy = true
+    if (!claimApp()) return false
     return true
   },
   releaseBusy: () => {
-    busy = false
+    releaseApp()
   }
 })
 
@@ -742,6 +1381,7 @@ function createWindow(): void {
     minHeight: 480,
     title: 'RK3326 Studio',
     autoHideMenuBar: true,
+    backgroundColor: windowBackground(),
     webPreferences: {
       preload: join(import.meta.dirname, '../preload/index.cjs'),
       contextIsolation: true,
@@ -749,16 +1389,18 @@ function createWindow(): void {
       sandbox: true
     }
   })
-  // Closing while files are moving would leave the card half-changed, so the window stays open until the work ends.
+  // Closing while files are moving would leave the card half-changed, so the app asks first: keep going, or stop at the
+  // end of the file in hand and quit. Files already copied stay on the card.
   window.on('close', (event) => {
+    const busy = appBusy()
     if (!busy) return
     event.preventDefault()
-    void dialog.showMessageBox(window, {
-      type: 'info',
-      message: 'RK3326 Studio is still moving files or writing a card. Wait for it to finish before closing, so nothing is left half-done.',
-      buttons: ['OK']
-    })
+    // A system quit does not wait for a person: askToQuitForSystem() stops the work and quits.
+    if (systemQuit || stoppingForQuit || askingToQuit) return
+    void askStopOrKeepGoing(window)
   })
+  watchWindow(window, cleanupBlocked)
+  window.webContents.once('did-finish-load', () => runForcedCrash(window))
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   window.webContents.on('will-navigate', (event) => event.preventDefault())
 
@@ -767,20 +1409,145 @@ function createWindow(): void {
   else void window.loadFile(join(import.meta.dirname, '../renderer/index.html'))
 }
 
+/** Set when the system asks the app to quit with a terminate or hangup signal. */
+let systemQuit = false
+/** Set once the person chose "Stop and quit": the work is stopped, then the app quits. */
+let stoppingForQuit = false
+/** True while the question is on screen, so a second close does not ask again. */
+let askingToQuit = false
+
+/**
+ * Asks in plain words while work is running. "Keep going" leaves everything as it is. "Stop and quit" stops the work at
+ * the end of the file in hand, then quits. What was copied stays on the card, and the rest can be copied later.
+ */
+async function askStopOrKeepGoing(window: BrowserWindow): Promise<void> {
+  askingToQuit = true
+  try {
+    const working = (await cardsBeingWorked()).join(', ')
+    if (!toolsRunning()) {
+      // Writing a whole card, a backup or a move: cutting it off could leave a card that doesn't start, so it is finished.
+      const wait = await dialog.showMessageBox(window, {
+        type: 'question',
+        message: 'A card is still being worked on.',
+        detail: `Still being worked on: ${working}. Stopping in the middle could leave the card half done. The app can close by itself as soon as it is finished.`,
+        buttons: ['Keep going', 'Quit when finished'],
+        defaultId: 0,
+        cancelId: 0
+      })
+      if (wait.response === 1) stopAndQuit()
+      return
+    }
+    const choice = await dialog.showMessageBox(window, {
+      type: 'question',
+      message: 'Files are still being copied.',
+      detail: `Still being worked on: ${working}. Keep going, or stop and quit? Files already copied stay on the card. The rest can be copied later.`,
+      buttons: ['Keep going', 'Stop and quit'],
+      defaultId: 0,
+      cancelId: 0
+    })
+    if (choice.response === 1) stopAndQuit()
+  } finally {
+    askingToQuit = false
+  }
+}
+
+/** Stops the running work, waits until nothing is written (the file in hand finishes), then quits. */
+function stopAndQuit(): void {
+  if (stoppingForQuit) return
+  stoppingForQuit = true
+  cancelAllTools()
+  const timer = setInterval(() => {
+    if (appLocks.busy() || toolsRunning() || isFlashRunning()) return
+    clearInterval(timer)
+    app.quit()
+  }, 250)
+}
+
+/**
+ * The system asks the app to quit. With nothing being written it quits at once. While a card is being written it waits for
+ * the current file to finish (the busy flag clears only then), and quits after that. It never shows a question, so the
+ * shutdown is not held up by a dialog.
+ */
+function askToQuitForSystem(): void {
+  if (systemQuit) return
+  systemQuit = true
+  if (!appBusy()) {
+    app.quit()
+    return
+  }
+  // The work is stopped at its next file, so a shutdown is not held up by a long copy.
+  stopAndQuit()
+}
+process.on('SIGTERM', askToQuitForSystem)
+process.on('SIGHUP', askToQuitForSystem)
+
+/**
+ * True when no card job, change plan, reading check, compare, tool, move step or flash is running. The update check and
+ * its install wait for this. Open previews in the tool maps are not counted: nothing is written until an apply, and an
+ * apply takes the busy flag, so they cannot change a card on their own.
+ */
+function updateIsFree(): boolean {
+  return !appBusy() && storedPlan === null && checkStop === null && compareRun === null && runningArtCheck === null && !toolsRunning() && !handheldChecking() && !moveReading() && !isFlashRunning()
+}
+
+// Where settings live is set before the lock (which uses the user data folder) and before any window.
+applySettingsPlace()
+
 // One window at a time. A second start brings the first one forward and exits.
 const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) app.quit()
 app.on('second-instance', () => {
-  const window = BrowserWindow.getAllWindows()[0]
-  if (!window) return
-  if (window.isMinimized()) window.restore()
-  window.focus()
+  // The first window is brought back however it is: hidden, minimised, or closed while the app keeps running (macOS).
+  const windows = BrowserWindow.getAllWindows()
+  const steps = secondStartSteps(
+    windows.map((w) => ({ destroyed: w.isDestroyed(), minimized: w.isMinimized(), visible: w.isVisible() })),
+    process.platform,
+    app.isReady()
+  )
+  const window = windows.find((w) => !w.isDestroyed())
+  for (const step of steps) {
+    if (step === 'create-window') createWindow()
+    else if (!window) continue
+    else if (step === 'restore') window.restore()
+    else if (step === 'show') window.show()
+    else if (step === 'focus') window.focus()
+    else if (step === 'steal-focus') app.focus({ steal: true })
+  }
 })
+
+// A crash note is written for any error nothing else caught. Installed before the app is ready, so an early error is caught too.
+installCrashGuard(cleanupBlocked)
+
+/** Whether the card's last change was finished. Reads the change log only; a busy app or no card gives "could not be checked". */
+async function changeSentenceForBanner(): Promise<string> {
+  let interrupted = 0
+  let checked = 0
+  if (!appBusy()) {
+    for (const drive of await findCards().catch((): Drive[] => [])) {
+      const result = await checkChanges(await withGamesPartition(drive)).catch(() => null)
+      if (result) {
+        checked++
+        interrupted += result.interrupted.length
+      }
+    }
+  }
+  return changeSentence(checked > 0 ? interrupted : null)
+}
 
 void app.whenReady().then(() => {
   if (!gotLock) return
+  // Handlers first: every window, the self-check's too, asks for the update state as soon as it loads.
+  registerUpdateHandlers()
+  registerCrashHandlers(cleanupBlocked, changeSentenceForBanner)
+  registerSettingsPlaceHandlers()
   if (runSelfCheckIfRequested()) return
+  // The answer to the first question is read before any card can be asked for.
+  loadHelpLevel()
+  // The theme is set before the window exists, so the first paint already uses it.
+  applySavedTheme()
   createWindow()
+  // An update install never starts while anything is written, read for a check, moved, flashed or planned.
+  void startUpdateChecks(updateIsFree)
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
@@ -800,5 +1567,10 @@ app.on('will-quit', (event) => {
   sampleBackupFolder = null
   sampleDrive = null
   event.preventDefault()
-  void Promise.allSettled([...folders.map((f) => rm(f, { recursive: true, force: true })), move.cleanup()]).finally(() => app.quit())
+  void Promise.allSettled([...folders.map((f) => rm(f, { recursive: true, force: true })), move.cleanup()]).finally(() => {
+    // Electron ignores a second app.quit() while this quit is still in progress, so the app stayed open with no window.
+    // The update-on-quit step runs here first (what the 'quit' listener would have done), then app.exit ends the process.
+    onAppQuit(0)
+    app.exit(0)
+  })
 })

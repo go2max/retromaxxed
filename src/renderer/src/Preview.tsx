@@ -8,8 +8,14 @@ const FILE_LIMIT = 50
 
 const FAILURES: Record<ChangeFailure, string> = {
   'changed-since-preview': 'Something on the card changed since this preview, so nothing was moved. Make a new preview.',
+  'card-file-list': 'Nothing was written. This card\'s file list is damaged. Back up this card first.',
   'read-only': 'This card is write-protected, so nothing was moved. Check for a small lock switch on the card adapter.',
   'card-removed': 'The card was unplugged. Plug it back in, then check History.',
+  'no-room': 'The card doesn\'t have enough free room for this, so nothing was changed. Free some space and try again.',
+  'not-confirmed': 'Nothing was moved.',
+  'not-freeable': 'Nothing was moved.',
+  freed: 'Nothing was moved.',
+  freeing: 'Nothing was moved.',
   other: 'Something went wrong. Nothing was moved.'
 }
 
@@ -49,7 +55,10 @@ function Result({ outcome, onShowHistory }: { outcome: ApplyOutcome; onShowHisto
   if (outcome.status === 'interrupted') {
     return (
       <p className="callout">
-        The move was interrupted, so some files are set aside and some aren't. Open History and choose Undo to put them back.{' '}
+        {outcome.moved !== undefined && outcome.planned !== undefined
+          ? `The move was interrupted. ${outcome.moved} of ${outcome.planned} files were set aside.${outcome.planned > outcome.moved ? ` The other ${outcome.planned - outcome.moved} are where they were.` : ''} `
+          : "The move was interrupted, so some files are set aside and some aren't. "}
+        Open History and choose Undo to put them back.{' '}
         <button type="button" className="link" onClick={() => onShowHistory(outcome.changeId)}>
           Open History
         </button>
@@ -96,7 +105,7 @@ export function Preview({
       </h2>
 
       {preview?.status === 'loading' && <p className="muted">Making a preview…</p>}
-      {preview?.status === 'error' && <p className="callout problem">{preview.message}</p>}
+      {preview?.status === 'error' && <p className="callout problem" role="alert">{preview.message}</p>}
 
       {plan && preview?.status === 'ready' && (
         <>

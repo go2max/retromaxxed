@@ -1,0 +1,206 @@
+{
+  "format": 1,
+  "note": "The list of fixes found on real cards. Form: docs/maintainers/patches.md. Every entry starts as an idea: shown to read, never offered as a fix, until it is repaired on a copy and then confirmed.",
+  "patches": [
+    {
+      "id": "ps1-memory-card-screen",
+      "title": "PS1 game opens the memory card screen instead of starting",
+      "seen": "The PlayStation memory card or CD player screen appears instead of the game.",
+      "words": [
+        "memory card",
+        "memory card screen",
+        "cd player",
+        "won't start",
+        "wont start",
+        "start menu",
+        "menu instead",
+        "doesn't start",
+        "does not start"
+      ],
+      "cause": "The game file is not complete.",
+      "proof": "Confirmed on a copy of a real card: the disc images were cut off, between 9 and 58 percent of the size their own header gives. The sheet files were fine. The app reads the file and says so.",
+      "system": "PlayStation (psx)",
+      "emulator": "RetroArch, PCSX ReARMed and DuckStation",
+      "file": null,
+      "change": {
+        "kind": "cue-names"
+      },
+      "check": "Start the game again. It should start the game, not the screen. A cut-off file is not fixed by the app: get a new copy from your own disc.",
+      "undo": "The app changes nothing for a cut-off file. Other changes are in History with Undo.",
+      "state": "confirmed-on-copy",
+      "sources": [
+        {
+          "title": "PSX-SPX: CD-ROM and disc layout (reference)",
+          "url": "https://problemkaputt.de/psx-spx.htm"
+        }
+      ]
+    },
+    {
+      "id": "portmaster-needs-wifi",
+      "title": "PortMaster needs Wi-Fi to install",
+      "seen": "PortMaster stops at its first screen, or says it needs a network connection.",
+      "words": [
+        "portmaster",
+        "wifi",
+        "wi-fi",
+        "network",
+        "no internet",
+        "install fails"
+      ],
+      "cause": "Most likely the installer or the launcher reaches for the network. Not confirmed with Wi-Fi off on a handheld.",
+      "proof": "The launcher check reads the scripts and reports whether they seem to need a network. Not run on a real handheld with Wi-Fi off; tracked on checklist #305.",
+      "system": "ArkOS (PortMaster)",
+      "emulator": "PortMaster",
+      "file": null,
+      "change": {
+        "kind": "open-tool",
+        "tool": "portmaster-check"
+      },
+      "check": "Run Check PortMaster. Then install with Wi-Fi off on a handheld and see if it finishes.",
+      "undo": "Nothing is changed by the check. Installs are removed by hand.",
+      "state": "idea",
+      "sources": [
+        {
+          "title": "Work log 210: PortMaster check",
+          "url": "https://github.com/go2max/rk3326-studio/blob/c-/ecstatic-volta-v4po0r/docs/maintainers/work-log/210-portmaster-check.md"
+        },
+        {
+          "title": "Work log 210: PortMaster install",
+          "url": "https://github.com/go2max/rk3326-studio/blob/c-/ecstatic-volta-v4po0r/docs/maintainers/work-log/210-portmaster-install.md"
+        }
+      ]
+    },
+    {
+      "id": "mac-hidden-files",
+      "title": "Hidden Mac files get in the way on the card",
+      "seen": "The handheld shows extra files, or a game list has entries with names starting ._ or .DS_Store.",
+      "words": [
+        "mac",
+        "._",
+        "ds_store",
+        "hidden files",
+        "extra files",
+        "game list",
+        "duplicate games"
+      ],
+      "cause": "Macs write hidden files (._ and .DS_Store) next to the files on a card. The handheld’s menus can read them as games or saves.",
+      "proof": "Found on real cards copied from a Mac. The app finds them by their marker and removes them only when the person says so.",
+      "system": "Any handheld card",
+      "emulator": "Any",
+      "file": null,
+      "change": {
+        "kind": "open-tool",
+        "tool": "mac-leftovers"
+      },
+      "check": "Open the card in the app and look at the list of Mac leftover files. The count should be zero after the clean.",
+      "undo": "The hidden files are not kept. Check first; the app only clears them when you choose.",
+      "state": "idea",
+      "sources": [
+        {
+          "title": "Work log 210: clear Mac leftover files when a card is ejected",
+          "url": "https://github.com/go2max/rk3326-studio/blob/c-/ecstatic-volta-v4po0r/docs/maintainers/work-log/210-clear-mac-leftovers-on-eject.md"
+        }
+      ]
+    },
+    {
+      "id": "same-game-two-names",
+      "title": "The same game is on the card twice under two names",
+      "seen": "The game starts from the beginning, or a save seems to be gone.",
+      "words": [
+        "lost save",
+        "save gone",
+        "save missing",
+        "starts from the beginning",
+        "two copies",
+        "same game twice",
+        "rev 1",
+        "rev 2"
+      ],
+      "cause": "Two copies of one game sit in one folder under two names that differ only by a region or revision tag. Each copy keeps its own save, so starting the other copy looks like a lost save.",
+      "proof": "Confirmed on a copy of a real card: the same title appeared twice in one folder, each with its own save.",
+      "system": "PlayStation (psx) and other consoles",
+      "emulator": "Any",
+      "file": null,
+      "change": {
+        "kind": "open-tool",
+        "tool": "why-no-save"
+      },
+      "check": "Open Why won't it save?, and look at the same game twice. The newer save is named. Keep that copy in the menu.",
+      "undo": "Hiding a copy is one change in History, with Undo. No save is merged, copied or deleted.",
+      "state": "confirmed-on-copy",
+      "sources": [
+        {
+          "title": "Handheld settings catalogue in this repository",
+          "url": "https://github.com/go2max/rk3326-studio/blob/c-/ecstatic-volta-v4po0r/data/handheld-settings.json"
+        }
+      ]
+    },
+    {
+      "id": "psp-game-in-psx",
+      "title": "A PSP game is in the PlayStation folder",
+      "seen": "A PSP game is listed under PlayStation, and it does not start.",
+      "words": [
+        "psp",
+        "wont start",
+        "won't start",
+        "not starting",
+        "wrong folder",
+        "psx folder"
+      ],
+      "cause": "The PSP game was copied into the PlayStation folder. PSP games belong in the psp folder.",
+      "proof": "Confirmed on a copy of a real card: a PSP disc image was in the psx folder. The app finds it by its folder inside the disc (PSP_GAME or UMD_DATA.BIN).",
+      "system": "PlayStation (psx) and PSP",
+      "emulator": "Any",
+      "file": null,
+      "change": {
+        "kind": "open-tool",
+        "tool": "ps1-cards"
+      },
+      "check": "Look again in PlayStation memory cards. The game should be listed under psp, not psx.",
+      "undo": "Moving the file is one change in History, with Undo. A cut-off file is not moved.",
+      "state": "confirmed-on-copy",
+      "sources": [
+        {
+          "title": "PSX-SPX: CD-ROM and disc layout (reference)",
+          "url": "https://problemkaputt.de/psx-spx.htm"
+        }
+      ]
+    },
+    {
+      "id": "ports-not-complete",
+      "title": "A port goes black, then returns to the game list",
+      "seen": "The port's screen goes black, as if it is loading, and then the game list comes back.",
+      "words": [
+        "black screen",
+        "black",
+        "back to the menu",
+        "returns to game list",
+        "goes back to menu",
+        "port",
+        "portmaster",
+        "loading",
+        "won't start",
+        "wont start",
+        "not starting"
+      ],
+      "cause": "The port was not installed completely. Its start script or its files are damaged or missing. Switching the handheld off while the port was still installing is the likely reason, not proven.",
+      "proof": "Confirmed on a copy of a real card: the start scripts held zeros or random bytes, and most of the port's files were missing. Switching off while installing is the likely cause; the app cannot prove it.",
+      "system": "ArkOS with PortMaster",
+      "emulator": "PortMaster",
+      "file": null,
+      "change": {
+        "kind": "open-tool",
+        "tool": "portmaster-check"
+      },
+      "check": "Run Check PortMaster. Under Ports that are not complete, the port should be gone. Install it again, then start it.",
+      "undo": "The check changes nothing. Installing again is done by hand, from an official zip you pick.",
+      "state": "confirmed-on-copy",
+      "sources": [
+        {
+          "title": "Work log 210: PortMaster check",
+          "url": "https://github.com/go2max/rk3326-studio/blob/c-/ecstatic-volta-v4po0r/docs/maintainers/work-log/210-portmaster-check.md"
+        }
+      ]
+    }
+  ]
+}

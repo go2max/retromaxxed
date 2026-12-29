@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react'
-import type { ChangeRecord, UndoOutcome } from '../../core/types'
+import { useEffect, useRef, useState } from 'react'
+import type { ChangeRecord, FreeOutcome, FreePreview, FreePreviewOutcome, UndoOutcome } from '../../core/types'
 import { fileCount, formatSize } from './format'
 import type { ChangesView } from './useChanges'
 import { RepairsSection } from './handheld/RepairsSection'
@@ -10,9 +10,172 @@ const SHOWN_LEFT = 10
 
 const UNDO_FAILURES: Record<Extract<UndoOutcome, { status: 'failed' }>['reason'], string> = {
   'changed-since-preview': 'Something on the card changed, so nothing was put back.',
+  'card-file-list': 'Nothing was written. This card\'s file list is damaged. Back up this card first.',
   'read-only': 'This card is write-protected, so nothing was put back. Check for a small lock switch on the card adapter.',
   'card-removed': 'The card was unplugged. Plug it back in, then try again.',
+  'no-room': 'The card doesn\'t have enough free room, so nothing was put back. Free some space and try again.',
+  freed: 'These files were deleted to free space, so they can\'t be put back.',
+  freeing: 'Freeing this space stopped part way, so it can\'t be put back. Finish freeing it first.',
+  'not-confirmed': 'Nothing was put back.',
+  'not-freeable': 'Nothing was put back.',
   other: 'Something went wrong. Nothing was put back.'
+}
+
+const FREE_FAILURES: Record<Extract<FreePreviewOutcome, { status: 'failed' }>['reason'], string> = {
+  'changed-since-preview': 'Something on the card changed. Nothing was deleted. Look again.',
+  'card-file-list': 'Nothing was written. This card\'s file list is damaged. Back up this card first.',
+  'read-only': 'This card is write-protected, so nothing was deleted.',
+  'card-removed': 'The card was unplugged. Plug it back in, then try again. Nothing was deleted.',
+  'no-room': 'Nothing was deleted.',
+  'not-confirmed': 'Type DELETE to confirm. Nothing was deleted.',
+  'not-freeable': 'This change can\'t be freed. Nothing was deleted.',
+  freed: 'The space for this change was already freed.',
+  freeing: 'Freeing this change stopped part way. Nothing more was deleted yet.',
+  other: 'Something went wrong. Nothing was deleted.'
+}
+
+const SHOWN_FREE = 10
+
+function FreeResult({ result }: { result: { changeId: string; outcome: FreeOutcome } }) {
+  const { outcome } = result
+  switch (outcome.status) {
+    case 'done':
+      return (
+        <div className="callout result">
+          <p>
+            {fileCount(outcome.removed.length)} removed, {formatSize(outcome.bytes)} freed.
+            {outcome.kept.length > 0 && ` ${outcome.kept.length.toLocaleString()} stayed.`}
+          </p>
+          <KeptList kept={outcome.kept} />
+        </div>
+      )
+    case 'interrupted':
+      return (
+        <div className="callout result">
+          <p className="warn-text">
+            Freeing stopped part way. {fileCount(outcome.removed.length)} removed. The rest is not gone yet: open this change
+            and finish freeing it.
+          </p>
+          <KeptList kept={outcome.kept} />
+        </div>
+      )
+    case 'failed':
+      return <p className="result">{FREE_FAILURES[outcome.reason as keyof typeof FREE_FAILURES] ?? FREE_FAILURES.other}</p>
+  }
+}
+
+function KeptList({ kept }: { kept: { path: string; reason: string }[] }) {
+  if (kept.length === 0) return null
+  return (
+    <>
+      <p className="muted">These stayed on the card:</p>
+      <ul className="missed">
+        {kept.slice(0, SHOWN_FREE).map((item) => (
+          <li key={item.path}>
+            <code>{item.path}</code>
+            <span className="muted block">{item.reason}</span>
+          </li>
+        ))}
+      </ul>
+      {kept.length > SHOWN_FREE && <p className="muted">and {(kept.length - SHOWN_FREE).toLocaleString()} more</p>}
+    </>
+  )
+}
+
+/** The free-space question for one change: what goes, what stays, and a typed DELETE before anything is removed. */
+function FreePanel({ changeId, changes, onClose }: { changeId: string; changes: ChangesView; onClose: () => void }) {
+  const [loaded, setLoaded] = useState<FreePreviewOutcome | null>(null)
+  const [typed, setTyped] = useState('')
+  const busy = changes.freeing !== null || changes.applying || changes.undoing !== null
+
+  useEffect(() => {
+    let alive = true
+    void changes.previewFree(changeId).then((outcome) => {
+      if (alive) setLoaded(outcome)
+    })
+    return () => {
+      alive = false
+    }
+    // Load once for this row; the hook's preview function is stable for this drive.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [changeId])
+
+  if (loaded === null) return <p className="muted">Looking at what would be removed…</p>
+  if (loaded.status === 'failed') {
+    return (
+      <div className="confirm">
+        <p>{FREE_FAILURES[loaded.reason as keyof typeof FREE_FAILURES] ?? FREE_FAILURES.other}</p>
+        <button type="button" className="outline" onClick={onClose}>
+          Close
+        </button>
+      </div>
+    )
+  }
+  const preview: FreePreview = loaded.preview
+  return (
+    <div
+      className="confirm"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          onClose()
+        }
+      }}
+    >
+      <p>
+        Free {formatSize(preview.bytes)} by deleting {fileCount(preview.files.length)} from this change.
+      </p>
+      <p className="warn-text">Undo won't be possible for this change afterwards.</p>
+      {preview.resuming && <p className="muted">An earlier try stopped part way. Finishing it removes the rest.</p>}
+      {preview.files.length > 0 && (
+        <>
+          <p className="muted small">To delete:</p>
+          <ul className="missed">
+            {preview.files.slice(0, SHOWN_FREE).map((file) => (
+              <li key={file.path}>
+                <code>{file.path}</code>
+                <span className="muted block">{formatSize(file.bytes)}</span>
+              </li>
+            ))}
+          </ul>
+          {preview.files.length > SHOWN_FREE && (
+            <p className="muted">and {(preview.files.length - SHOWN_FREE).toLocaleString()} more</p>
+          )}
+        </>
+      )}
+      <KeptList kept={preview.kept} />
+      <label className="block">
+        Type DELETE to confirm{' '}
+        <input
+          type="text"
+          value={typed}
+          autoComplete="off"
+          spellCheck={false}
+          onChange={(event) => setTyped(event.target.value)}
+          aria-describedby={`free-hint-${changeId}`}
+        />
+      </label>
+      <p className="muted small" id={`free-hint-${changeId}`}>
+        Only the files listed above are deleted. Nothing else on the card changes.
+      </p>
+      <div className="inline-actions">
+        <button
+          type="button"
+          className="primary"
+          disabled={busy || typed !== 'DELETE' || preview.files.length === 0}
+          onClick={() => {
+            void changes.free(changeId, typed)
+            onClose()
+          }}
+        >
+          Free space
+        </button>
+        <button type="button" className="outline" onClick={onClose}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  )
 }
 
 function UndoResult({ result }: { result: { changeId: string; outcome: UndoOutcome } }) {
@@ -45,13 +208,128 @@ function UndoResult({ result }: { result: { changeId: string; outcome: UndoOutco
   }
 }
 
-function Row({ change, changes }: { change: ChangeRecord; changes: ChangesView }) {
+/** A History entry: one change, or one whole group (its parts are shown folded inside, with one Undo). */
+type HistoryEntry =
+  | { kind: 'single'; change: ChangeRecord }
+  | { kind: 'group'; id: string; title: string; created: string; parts: ChangeRecord[] }
+
+function historyEntries(list: ChangeRecord[]): HistoryEntry[] {
+  const out: HistoryEntry[] = []
+  const groups = new Map<string, Extract<HistoryEntry, { kind: 'group' }>>()
+  for (const change of list) {
+    if (!change.group) {
+      out.push({ kind: 'single', change })
+      continue
+    }
+    let entry = groups.get(change.group.id)
+    if (!entry) {
+      entry = { kind: 'group', id: change.group.id, title: change.group.title, created: change.created, parts: [] }
+      groups.set(change.group.id, entry)
+      out.push(entry)
+    }
+    entry.parts.push(change)
+  }
+  // The parts read in the order they were made.
+  for (const entry of groups.values()) entry.parts.sort((a, b) => a.group!.index - b.group!.index)
+  return out
+}
+
+function GroupRow({ group, changes }: { group: Extract<HistoryEntry, { kind: 'group' }>; changes: ChangesView }) {
+  const [asking, setAsking] = useState(false)
+  const key = `group:${group.id}`
+  const running = changes.undoing === key
+  const locked = changes.applying || changes.undoing !== null || changes.freeing !== null
+  const files = group.parts.reduce((n, p) => n + p.files, 0)
+  const bytes = group.parts.reduce((n, p) => n + p.bytes, 0)
+  const state = group.parts.some((p) => p.state === 'interrupted')
+    ? 'interrupted'
+    : group.parts.every((p) => p.state === 'undone')
+      ? 'undone'
+      : 'done'
+  return (
+    <li>
+      <div>
+        <span className="row-name">{group.title}</span>
+        <span className="muted small block">
+          {WHEN.format(new Date(group.created))} · {fileCount(files)} · {formatSize(bytes)}
+        </span>
+        {asking && (
+          <div
+            className="confirm"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault()
+                setAsking(false)
+              }
+            }}
+          >
+            <p>{`Put ${fileCount(files)} back?`}</p>
+            <div className="inline-actions">
+              <button type="button" className="outline" autoFocus onClick={() => setAsking(false)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="primary"
+                disabled={locked}
+                onClick={() => {
+                  setAsking(false)
+                  changes.undoGroup(group.id, group.title)
+                }}
+              >
+                Put back
+              </button>
+            </div>
+          </div>
+        )}
+        {running && (
+          <div className="backup-progress">
+            {changes.undoProgress ? (
+              <progress max={group.parts.length} value={changes.undoProgress.done} aria-label="Putting files back" />
+            ) : (
+              <progress aria-label="Putting files back" />
+            )}
+            <p className="muted small">{changes.undoProgress ? 'Putting back the parts…' : 'Starting…'}</p>
+          </div>
+        )}
+        <details className="group-parts">
+          <summary>{`${group.parts.length} parts`}</summary>
+          <ul className="rows history">
+            {group.parts.map((part) => (
+              <Row key={part.id} change={part} changes={changes} folded />
+            ))}
+          </ul>
+        </details>
+      </div>
+      <div className="row-side">
+        {state === 'undone' && <span className="muted figure">Undone</span>}
+        {state === 'interrupted' && <span className="warn-text figure">Interrupted</span>}
+        {state !== 'undone' && !asking && !running && (
+          <button
+            type="button"
+            className="outline"
+            disabled={locked}
+            aria-label={`Undo ${group.title}`}
+            onClick={() => setAsking(true)}
+          >
+            Undo
+          </button>
+        )}
+      </div>
+    </li>
+  )
+}
+
+function Row({ change, changes, folded = false }: { change: ChangeRecord; changes: ChangesView; folded?: boolean }) {
   const undoButton = useRef<HTMLButtonElement>(null)
   const wasConfirming = useRef(false)
   const confirm = changes.confirming === change.id
   const running = changes.undoing === change.id
-  const locked = changes.applying || changes.undoing !== null
-  const canUndo = change.state === 'done' || change.state === 'interrupted'
+  const locked = changes.applying || changes.undoing !== null || changes.freeing !== null
+  // A part of a group is undone with its group, never by itself.
+  const canUndo = !folded && (change.state === 'done' || change.state === 'interrupted')
+  const [freeOpen, setFreeOpen] = useState(false)
+  const canFree = change.freeable === true && !running && !confirm
 
   // Once the question closes, focus goes back to the button that asked it.
   useEffect(() => {
@@ -86,15 +364,17 @@ function Row({ change, changes }: { change: ChangeRecord; changes: ChangesView }
           >
             <p>{change.removes ? `Remove ${fileCount(change.files)}?` : `Put ${fileCount(change.files)} back?`}</p>
             <div className="inline-actions">
-              <button type="button" className="primary" autoFocus disabled={locked} onClick={() => changes.undo(change.id)}>
-                {change.removes ? 'Remove' : 'Put back'}
-              </button>
-              <button type="button" className="outline" onClick={() => changes.setConfirming(null)}>
+              <button type="button" className="outline" autoFocus onClick={() => changes.setConfirming(null)}>
                 Cancel
+              </button>
+              <button type="button" className="primary" disabled={locked} onClick={() => changes.undo(change.id)}>
+                {change.removes ? 'Remove' : 'Put back'}
               </button>
             </div>
           </div>
         )}
+        {freeOpen && <FreePanel changeId={change.id} changes={changes} onClose={() => setFreeOpen(false)} />}
+        {changes.freeing === change.id && <p className="muted">Deleting…</p>}
         {running && (
           <div className="backup-progress">
             {changes.undoProgress ? (
@@ -113,7 +393,20 @@ function Row({ change, changes }: { change: ChangeRecord; changes: ChangesView }
       <div className="row-side">
         {change.state === 'undone' && <span className="muted figure">Undone</span>}
         {change.state === 'interrupted' && <span className="warn-text figure">Interrupted</span>}
-        {canUndo && !confirm && !running && (
+        {change.state === 'freed' && <span className="muted figure">Space freed</span>}
+        {change.state === 'freeing' && <span className="warn-text figure">Freeing stopped</span>}
+        {canFree && !freeOpen && (
+          <button
+            type="button"
+            className="outline"
+            disabled={locked}
+            aria-label={change.state === 'freeing' ? `Finish freeing ${change.title}` : `Free space from ${change.title}`}
+            onClick={() => setFreeOpen(true)}
+          >
+            {change.state === 'freeing' ? 'Finish freeing' : 'Free space'}
+          </button>
+        )}
+        {canUndo && !confirm && !running && !freeOpen && (
           <button
             ref={undoButton}
             type="button"
@@ -131,10 +424,16 @@ function Row({ change, changes }: { change: ChangeRecord; changes: ChangesView }
 }
 
 export function HistoryTab({ changes, repairs }: { changes: ChangesView; repairs: RepairsState }) {
-  const { ensureHistory, history, undoResult } = changes
+  const { ensureHistory, history, undoResult, freeResult } = changes
+  const { reload: reloadRepairs } = repairs
   useEffect(() => {
     ensureHistory()
   }, [ensureHistory])
+
+  // Freeing writes a repair entry, so the repairs text it shows is re-read.
+  useEffect(() => {
+    if (freeResult) reloadRepairs()
+  }, [freeResult, reloadRepairs])
 
   return (
     <>
@@ -143,6 +442,12 @@ export function HistoryTab({ changes, repairs }: { changes: ChangesView; repairs
       {undoResult && (
         <section className="section" aria-label="Result">
           <UndoResult result={undoResult} />
+        </section>
+      )}
+
+      {changes.freeResult && (
+        <section className="section" aria-label="Result">
+          <FreeResult result={changes.freeResult} />
         </section>
       )}
 
@@ -155,9 +460,13 @@ export function HistoryTab({ changes, repairs }: { changes: ChangesView; repairs
           <p className="muted">No changes yet.</p>
         ) : (
           <ul className="rows history">
-            {history.value.map((change) => (
-              <Row key={change.id} change={change} changes={changes} />
-            ))}
+            {historyEntries(history.value).map((entry) =>
+              entry.kind === 'single' ? (
+                <Row key={entry.change.id} change={entry.change} changes={changes} />
+              ) : (
+                <GroupRow key={`group:${entry.id}`} group={entry} changes={changes} />
+              )
+            )}
           </ul>
         )}
       </section>

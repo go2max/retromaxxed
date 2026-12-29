@@ -30,6 +30,8 @@ const MAX_DEEP_ENTRY_BYTES = 64 * 1024 * 1024
 /** Only the newest part of the handheld's record file is read. */
 const MAX_RECORD_BYTES = 2 * 1024 * 1024
 const MAX_RECORD_LINE = 8192
+/** After this many files the card would not read, the check stops and nothing is offered to set aside. */
+export const CARD_FAULT_READ_ERRORS = 3
 const MAX_LOG_TEXT = 4000
 const MAX_GAMELIST_BYTES = 20 * 1024 * 1024
 const MAX_WALK_DEPTH = 6
@@ -161,6 +163,7 @@ export async function checkGamesWithStats(drive: Drive, options: CheckOptions = 
   const notes: string[] = []
   const games: { gameId: string; root: string; localId: string; folder: string; info: ConsoleInfo }[] = []
   let recording = false
+  let readErrors = 0
   for (const partition of partitions) {
     const root = partition.mountPath!
     let listing
@@ -171,6 +174,7 @@ export async function checkGamesWithStats(drive: Drive, options: CheckOptions = 
       continue
     }
     notes.push(...listing.notes)
+    readErrors += listing.unreadableFiles
     recording = (await checker.hasRecordFile(root)) || recording
     const orphans = await checker.orphanRecordGames(root)
     if (orphans > 0) {
@@ -185,17 +189,35 @@ export async function checkGamesWithStats(drive: Drive, options: CheckOptions = 
 
   const problems: GameProblem[] = []
   let done = 0
-  await runPool(games, CONCURRENCY, options.signal, async (g) => {
-    const result = await checker.inspect(g.gameId, g.root, g.localId, g.folder, g.info)
-    done++
-    options.onProgress?.({ done, total: games.length })
-    if (result.problem) problems.push(result.problem)
-  })
+  let cardFault = readErrors >= CARD_FAULT_READ_ERRORS
+  await runPool(
+    games,
+    CONCURRENCY,
+    options.signal,
+    async (g) => {
+      const result = await checker.inspect(g.gameId, g.root, g.localId, g.folder, g.info)
+      done++
+      options.onProgress?.({ done, total: games.length })
+      if (result.problem?.kinds.includes('unreadable')) {
+        readErrors++
+        if (readErrors >= CARD_FAULT_READ_ERRORS) cardFault = true
+      }
+      if (result.problem) problems.push(result.problem)
+    },
+    () => cardFault
+  )
   if (options.signal?.aborted) notes.push('The check was stopped before every game was looked at.')
+  if (cardFault) {
+    // Several reads failed. Good games can look broken on a failing card, so nothing is offered to set aside.
+    for (const problem of problems) problem.fixes = problem.fixes.filter((fix) => fix.kind !== 'set-aside')
+    notes.push(
+      `${readErrors} files could not be read, so the card may be failing. The check stopped early and nothing is offered to set aside. Back up the card's saves and games before you change anything, then check again.`
+    )
+  }
   for (const note of checker.notes) notes.push(note)
   problems.sort((a, b) => (a.gameId < b.gameId ? -1 : a.gameId > b.gameId ? 1 : 0))
   return {
-    report: { checked: done, problems, recording, notes: [...new Set(notes)] },
+    report: { checked: done, problems, recording, notes: [...new Set(notes)], cardFault },
     bytesRead: checker.bytesRead
   }
 }
@@ -234,13 +256,19 @@ export function locate(partitions: Partition[], gameId: string): { root: string;
 }
 
 function emptyReport(notes: string[], recording: boolean): GameCheckReport {
-  return { checked: 0, problems: [], recording, notes }
+  return { checked: 0, problems: [], recording, notes, cardFault: false }
 }
 
-async function runPool<T>(items: T[], size: number, signal: AbortSignal | undefined, work: (item: T) => Promise<void>): Promise<void> {
+async function runPool<T>(
+  items: T[],
+  size: number,
+  signal: AbortSignal | undefined,
+  work: (item: T) => Promise<void>,
+  stop: () => boolean = () => false
+): Promise<void> {
   let next = 0
   const lanes = Array.from({ length: Math.min(size, items.length) }, async () => {
-    while (next < items.length && !signal?.aborted) {
+    while (next < items.length && !signal?.aborted && !stop()) {
       const item = items[next++]!
       await work(item)
     }
@@ -314,6 +342,8 @@ class Checker {
     let owner: { folder: string; name: string } | null = null
     let sheet: SheetCheck | null = null
     let stateKey: string
+    /** Set only by checks on the file's own bytes that prove it broken. */
+    let sure = false
 
     let handle: Handle | null = null
     let size: number
@@ -330,6 +360,7 @@ class Checker {
     try {
       if (size === 0) {
         kinds.add('empty')
+        sure = true
         details.push('The file is empty (0 bytes), so there is nothing to start.')
         advice.push('Copy this game to the card again from a copy you know works.')
       } else {
@@ -344,12 +375,14 @@ class Checker {
           const wrong = wrongType(head, ext, folder)
           if (wrong) {
             kinds.add('wrong-type')
+            sure = true
             details.push(`This file is ${wrong}, not a game.`)
             advice.push('Replace it with the real game file from your own copy.')
           } else if (ext === '.zip') {
             const reason = await this.checkZip(handle, size, consoleInfo(folder))
             if (reason) {
               kinds.add('damaged-archive')
+              sure = true
               details.push(reason)
               advice.push('Copy a fresh copy of this archive to the card, and check it opens on your computer first.')
             }
@@ -357,6 +390,7 @@ class Checker {
             const reason = await this.check7z(handle, size, head)
             if (reason) {
               kinds.add('damaged-archive')
+              sure = true
               details.push(reason)
               advice.push('Copy a fresh copy of this archive to the card, and check it opens on your computer first.')
             }
@@ -364,6 +398,7 @@ class Checker {
             sheet = await this.checkSheet(root, folder, rel, ext, abs, size)
             if (sheet) {
               kinds.add('missing-tracks')
+              sure = true
               details.push(sheet.detail)
               advice.push(sheet.advice)
               if (sheet.fix) stateKey += `|sheet:${sheet.fix.sourceSha}`
@@ -412,6 +447,7 @@ class Checker {
     const problem: GameProblem = {
       gameId,
       kinds: [...kinds],
+      sure,
       details,
       quickExits: record?.quickExits ?? 0,
       lastQuickExit: record?.lastQuickExit ?? null,
@@ -583,7 +619,11 @@ class Checker {
 
   private async checkSheet(root: string, folder: string, rel: string, ext: string, abs: string, size: number): Promise<SheetCheck | null> {
     if (size > MAX_SHEET_BYTES) return null
-    const text = await readFile(abs, 'utf8').catch(() => null)
+    // A sheet that vanished is not judged. Any other read error is passed up, so the file is reported as unreadable.
+    const text = await readFile(abs, 'utf8').catch((error: unknown) => {
+      if (code(error) === 'ENOENT') return null
+      throw error
+    })
     if (text === null) return null
     this.bytesRead += Buffer.byteLength(text)
     const index = await this.folderIndex(root, folder)
@@ -860,6 +900,7 @@ function unreadable(gameId: string): InspectResult {
     problem: {
       gameId,
       kinds: ['unreadable'],
+      sure: false,
       details: ["The card returned an error when this file was read, so it couldn't be checked."],
       quickExits: 0,
       lastQuickExit: null,

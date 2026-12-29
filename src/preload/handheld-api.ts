@@ -1,7 +1,11 @@
 import { ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { LedgerReadResult } from '../core/ledger'
 import type { Badge, GameFix, GameFixOutcome, GameProblem, GameStats, HandheldOutcome, HandheldSettings, HandheldStatus, LastPlayedPlan, PlayReport, ThemeBackgrounds } from '../core/handheld-types'
+import type { WifiView } from '../core/wifi-check'
 import type { Suggestion } from '../core/play'
+import type { MenuStats } from '../core/menu-counts'
+import type { ConsoleMenuStatus, SortChoice } from '../core/handheld'
+import type { KidGamesCount } from '../core/kid-mode'
 import type { BackupProgress, UndoOutcome } from '../core/types'
 
 /*
@@ -35,16 +39,19 @@ export type PictureOutcome =
   | { status: 'added'; name: string }
   | { status: 'cancelled' }
   | Busy
-  | { status: 'failed'; reason: 'not-picture' | 'too-large' | 'unreadable' | 'card-full' | 'card-removed' | 'not-supported' | 'invalid' | 'other' }
+  | {
+      status: 'failed'
+      reason: 'not-picture' | 'too-large' | 'unreadable' | 'card-full' | 'card-removed' | 'not-supported' | 'invalid' | 'other' | 'settings-unreadable' | 'all-hidden' | 'games-unreadable' | 'no-kid-games' | 'effect-not-listed' | 'card-file-list'
+    }
 
-export type PlaysSync = { status: 'written' } | { status: 'skipped' } | Busy
+export type PlaysSync = { status: 'written' } | { status: 'skipped' } | { status: 'failed'; reason: 'card-file-list' } | Busy
 
 export interface PictureImage {
   type: 'image/png' | 'image/jpeg'
   data: Uint8Array
 }
 
-export type { Badge, GameFix, GameFixOutcome, GameStats, HandheldOutcome, HandheldSettings, HandheldStatus, LastPlayedPlan, LedgerReadResult, PlayReport, Suggestion, ThemeBackgrounds, UndoOutcome }
+export type { ConsoleMenuStatus, SortChoice, Badge, GameFix, GameFixOutcome, GameStats, HandheldOutcome, HandheldSettings, HandheldStatus, LastPlayedPlan, LedgerReadResult, PlayReport, Suggestion, ThemeBackgrounds, UndoOutcome }
 
 const progressListener = (channel: string) => (callback: (progress: BackupProgress) => void) => {
   const listener = (_event: IpcRendererEvent, progress: BackupProgress) => callback(progress)
@@ -53,6 +60,45 @@ const progressListener = (channel: string) => (callback: (progress: BackupProgre
     ipcRenderer.removeListener(channel, listener)
   }
 }
+
+export type RecipeLook =
+  | { status: 'unreadable' | 'differs'; reason: string }
+  | { status: 'read'; size: number; biosMissing: boolean; archiveDamaged: boolean; notes: string[]; fixes?: RecipeKnownFixes }
+/** Known fixes for this exact file (matched by name, size and checksum). Words only: no paths or checksums. */
+export interface RecipeKnownFixView { id: string; title: string; seen: string; check: string; undo: string; readOnly: boolean }
+export interface RecipeKnownFixes { offer: RecipeKnownFixView[]; readOnly: RecipeKnownFixView[] }
+export type RecipeOpen =
+  | { status: 'ok'; token: string; title: string; system: string; why: string; brokeAt: string; emulatorVersion: string; kind: string; changedBytes: number | null }
+  | { status: 'failed'; reason: string }
+  | { status: 'cancelled' }
+export type RecipeTry =
+  | { status: 'done'; undoId: string; name: string }
+  | { status: 'failed'; reason: string }
+  /** Part of the copy may be on the card. History can undo it. */
+  | { status: 'interrupted'; undoId: string; reason: string }
+export interface RecipeOptions {
+  systems: string[]
+  /** The system this card seems to be, from its layout. Null when not recognised. */
+  preselect: string | null
+  emulators: { emulator: string; core: string | null; label: string }[]
+  /** The suggested emulator with its reason, or the words that say why none is suggested (a broken disc, a PSP game). */
+  suggestion: RecipeSuggestion | null
+}
+export type RecipeSuggestion =
+  | { kind: 'filled'; value: { emulator: string; core: string | null }; label: string; reason: string }
+  | { kind: 'kept'; value: { emulator: string; core: string | null }; label: string; reason: string }
+  | { kind: 'problem'; text: string }
+  | { kind: 'leave'; reason: string }
+export type RecipeEmulatorTry = { status: 'done'; undoId: string } | { status: 'failed'; reason: string } | { status: 'busy' }
+export interface RecipeSaveInput {
+  why: string
+  brokeAt: string
+  system: string
+  emulatorVersion: string
+  emulator?: { emulator: string; core: string | null }
+  token?: string
+}
+export type RecipePreview = { status: 'ok'; token: string; text: string } | { status: 'failed'; reason: string }
 
 export const handheldApi = {
   /** Finds games that may not start. Only reads. Null when the card has gone. */
@@ -63,6 +109,26 @@ export const handheldApi = {
   /** Applies one fix the checker offered for the game. The fix is looked up again before anything changes. */
   applyProblemFix: (id: string, gameId: string, fix: GameFix, deep: boolean): Promise<ProblemsFix | null> =>
     ipcRenderer.invoke('problems:fix', id, gameId, fix, deep),
+  /** Reads a game twice and says what it finds. Sends no path or checksum back. */
+  recipeLook: (id: string, gameId: string): Promise<RecipeLook | null> => ipcRenderer.invoke('recipe:look', id, gameId),
+  /** Picks a fix file, checks it against this exact game, and keeps it here under a token. */
+  recipeOpen: (id: string, gameId: string): Promise<RecipeOpen | null> => ipcRenderer.invoke('recipe:open', id, gameId),
+  /** The systems and emulators the panel offers for this game. */
+  recipeOptions: (id: string, gameId: string): Promise<RecipeOptions | null> => ipcRenderer.invoke('recipe:options', id, gameId),
+  /** Sets one emulator for this game (also a game the checker offers nothing for). One Undo puts it back. */
+  recipeTryEmulator: (id: string, gameId: string, emulator: string, core: string | null): Promise<RecipeEmulatorTry | null> =>
+    ipcRenderer.invoke('recipe:try-emulator', id, gameId, emulator, core),
+  /** Tries an opened fix's patch as a new copy beside the game. One Undo puts it back. */
+  recipeTryPatch: (id: string, gameId: string, token: string): Promise<RecipeTry | Busy | null> =>
+    ipcRenderer.invoke('recipe:try-patch', id, gameId, token),
+  /** Keeps "yes" or "no" in the card's record. "Not tried yet" is not sent. */
+  recipeAnswer: (id: string, gameId: string, answer: 'yes' | 'no' | 'not-tried'): Promise<{ status: string } | null> =>
+    ipcRenderer.invoke('recipe:answer', id, gameId, answer),
+  /** Builds the fix's exact text for the person to read. Writes nothing. */
+  recipePreviewSave: (id: string, gameId: string, input: RecipeSaveInput): Promise<RecipePreview | null> =>
+    ipcRenderer.invoke('recipe:preview-save', id, gameId, input),
+  /** Asks where to save the shown text, and writes it on this computer. */
+  recipeSave: (id: string, token: string): Promise<{ status: string; reason?: string } | null> => ipcRenderer.invoke('recipe:save', id, token),
   /** Puts one change back. Used by the Problems, Last Played and Repairs screens. */
   putBack: (id: string, changeId: string): Promise<UndoOutcome | Busy | null> => ipcRenderer.invoke('repairs:undo', id, changeId),
   /** The games the menu lists as played. Only reads. */
@@ -74,13 +140,28 @@ export const handheldApi = {
   handheldToolName: (): Promise<string> => ipcRenderer.invoke('handheld:tool-name'),
   /** What the helper and settings on the card are like now. */
   readHandheld: (id: string): Promise<HandheldStatus | Busy | null> => ipcRenderer.invoke('handheld:read', id),
+  /** Whether the handheld has Wi-Fi, as its last start wrote it. Only reads. */
+  readWifiCheck: (id: string): Promise<WifiView | null> => ipcRenderer.invoke('handheld:wifi', id),
+  /**
+   * What the clock question needs to know. Only reads the card. `remembered` is false when the card can't be told apart.
+   */
+  clockAskGet: (id: string): Promise<{ remembered: boolean; dontAsk: boolean; card: { helperOnCard: boolean; setClock: boolean; timeZone: string | null } } | null> => ipcRenderer.invoke('handheld:clock-ask-get', id),
+  /** Turns the clock question off, or back on, for this card on this computer. Never written to the card. */
+  clockAskSet: (id: string, dontAsk: boolean): Promise<true | null> => ipcRenderer.invoke('handheld:clock-ask-set', id, dontAsk),
   /** Copies the helper onto the card's Tools folder. */
   installHelper: (id: string): Promise<HandheldOutcome | Busy | null> => ipcRenderer.invoke('handheld:install', id),
   /** Asks the helper to remove itself the next time it runs. */
   requestHelperRemoval: (id: string): Promise<HandheldOutcome | Busy | null> => ipcRenderer.invoke('handheld:remove-helper', id),
-  /** Saves the settings. `version` is the one from the last read. */
-  saveHandheld: (id: string, settings: HandheldSettings, version: string | null): Promise<HandheldOutcome | Busy | null> =>
-    ipcRenderer.invoke('handheld:save', id, settings, version),
+  /** Saves the settings. `version` is the one from the last read. `choices` are the emulator settings (id to value). */
+  saveHandheld: (id: string, settings: HandheldSettings, version: string | null, choices: Record<string, string>, removeCopies: boolean = false): Promise<HandheldOutcome | Busy | null> =>
+    ipcRenderer.invoke('handheld:save', id, settings, version, choices, removeCopies),
+  /** How many games are marked for children (Kid mode). Only reads. Null when the card isn't there. */
+  readKidGames: (id: string): Promise<KidGamesCount | null> => ipcRenderer.invoke('handheld:kid-count', id),
+  /** The consoles with games on the card, the list the app saved, and the sort order. Only reads. */
+  readConsoleMenu: (id: string): Promise<ConsoleMenuStatus | null> => ipcRenderer.invoke('handheld:consoles-read', id),
+  /** Saves the folders to hide and the sort order. `version` is the one from the last read. */
+  saveConsoleMenu: (id: string, hidden: string[], sort: SortChoice, version: string | null): Promise<HandheldOutcome | Busy | null> =>
+    ipcRenderer.invoke('handheld:consoles-save', id, hidden, sort, version),
   /** Lets the person choose a picture. It is cropped and sized here, then copied onto the card. */
   pickPicture: (id: string): Promise<PictureOutcome | null> => ipcRenderer.invoke('handheld:pick-picture', id),
   /** Moves a background picture out of the helper's list. Nothing is deleted. */
@@ -94,6 +175,10 @@ export const handheldApi = {
   suggestPlay: (id: string): Promise<Suggestion | null | Busy> => ipcRenderer.invoke('plays:suggest', id),
   /** Writes badges and suggestions for the handheld to show, when recording is on. Quiet: it does nothing while another job runs. */
   syncPlays: (id: string): Promise<PlaysSync | null> => ipcRenderer.invoke('plays:sync', id),
+  /** The menu's own start counts and dates from each game list. Only reads. Kept apart from play times. */
+  readMenuStats: (id: string): Promise<MenuStats | null> => ipcRenderer.invoke('menustats:read', id),
+  /** Saves those counts as a CSV the person picks. The card is only read. */
+  saveMenuStats: (id: string): Promise<{ status: string; reason?: string; games?: number } | null> => ipcRenderer.invoke('menustats:save', id),
   /** The repair ledger from the card or this computer, whichever has more. */
   readRepairs: (id: string): Promise<LedgerReadResult | null> => ipcRenderer.invoke('repairs:read', id),
   /** Puts the ledger text on the clipboard. Returns false if that failed. */

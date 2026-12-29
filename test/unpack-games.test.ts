@@ -336,7 +336,12 @@ describe('folders that are never unpacked', () => {
     ['scummvm', 'Game.scummvm'],
     ['cps2', 'game.bin'],
     ['mame', 'game.chd'],
-    ['arcade', 'game.bin']
+    ['arcade', 'game.bin'],
+    ['neogeo', 'game.neo'],
+    ['cps1', 'game.bin'],
+    ['naomi', 'game.bin'],
+    ['atomiswave', 'game.bin'],
+    ['dos', 'GAME.EXE']
   ])('never offers an archive in %s', async (folder, inside) => {
     await zipAt(`${folder}/Game.zip`, [{ name: inside, data: payload(64) }])
     const plan = await planUnpack(drive, { seven })
@@ -346,12 +351,15 @@ describe('folders that are never unpacked', () => {
   })
 
   it('treats Neo Geo, CPS, MAME and arcade consoles as never unpackable, whatever their types', () => {
-    for (const folder of ['neogeo', 'neogeocd', 'cps1', 'cps3', 'mame', 'mame2003', 'naomi', 'atomiswave', 'arcade']) {
+    for (const folder of ['neogeo', 'cps1', 'cps3', 'mame', 'mame2003', 'naomi', 'atomiswave', 'arcade', 'daphne', 'alg']) {
       const info = consoleInfo(folder)
       expect(info, folder).toBeDefined()
       expect(unpackableConsole(info!), folder).toBe(false)
     }
     expect(unpackableConsole(consoleInfo('psp')!)).toBe(true)
+    // Neo Geo CD is a disc console, not an arcade set. It is kept out of unpacking by its own flag in the data file.
+    expect(consoleInfo('neogeocd')!.arcade).toBe(false)
+    expect(unpackableConsole(consoleInfo('neogeocd')!)).toBe(false)
   })
 })
 
@@ -597,20 +605,20 @@ describe('space and cancel', () => {
 
 /* ---------- The window's tool ---------- */
 
-describe('the tool', () => {
-  function contextFor(d: Drive): ToolContext {
-    return {
-      drive: d,
-      vault: root,
-      signal: new AbortController().signal,
-      progress: () => {},
-      change: async (task) => task(),
-      record: async () => {},
-      askSave: async () => null,
-      askOpen: async () => []
-    }
+function contextFor(d: Drive): ToolContext {
+  return {
+    drive: d,
+    vault: root,
+    signal: new AbortController().signal,
+    progress: () => {},
+    change: async (task) => task(),
+    record: async () => {},
+    askSave: async () => null,
+    askOpen: async () => []
   }
+}
 
+describe('the tool', () => {
   it('scans, then unpacks only the chosen numbers', async () => {
     await zipAt('psp/A.zip', [{ name: 'A.iso', data: payload(100) }])
     await zipAt('psp/B.zip', [{ name: 'B.iso', data: payload(100) }])
@@ -668,5 +676,133 @@ describe('progress', () => {
     expect(outcome.status).toBe('done')
     expect(seen).toEqual([1000, 2000, 3000, 4000, 5000, 5000])
     await rm(folder, { recursive: true, force: true })
+  })
+})
+
+/* ---------- Setting the original archive aside after an unpack ---------- */
+
+describe('setting the original archive aside', () => {
+  type Scanned = { planId: string; offers: { id: number; archive: string }[] }
+  type Unpacked = { status: string; files: number; setAside?: { changeId: string; archives: number } }
+
+  /** Unpacks one zipped PSP game through the tool, then returns the ids the window would hold. */
+  async function unpackOne(ctx: ToolContext): Promise<{ changeId: string }> {
+    const scanned = (await tool.actions.scan!(ctx, {})) as Scanned
+    const result = (await tool.actions.unpack!(ctx, { planId: scanned.planId, ids: [0] })) as Unpacked
+    expect(result.status).toBe('done')
+    expect(result.setAside?.archives).toBe(1)
+    return { changeId: result.setAside!.changeId }
+  }
+
+  async function setAsideOne(ctx: ToolContext) {
+    const preview = (await tool.actions.previewSetAside!(ctx, { changeId: (await listChanges(drive)).find((c) => c.title.startsWith('Unpack'))!.id })) as {
+      status: string
+      planId: string
+    }
+    expect(preview.status).toBe('preview')
+    return (await tool.actions.setAside!(ctx, { planId: preview.planId })) as { status: string }
+  }
+
+  async function setAsideRecordId(): Promise<string> {
+    const found = (await listChanges(drive)).find((c) => c.title.startsWith('Set aside'))
+    if (!found) throw new Error('no set-aside record')
+    return found.id
+  }
+
+  it('is never offered for an archive that the console reads without unpacking', async () => {
+    await zipAt('arcade/Game.zip', [{ name: 'game.bin', data: payload(100) }])
+    const ctx = contextFor(drive)
+    const scanned = (await tool.actions.scan!(ctx, {})) as Scanned
+    expect(scanned.offers).toHaveLength(0)
+  })
+
+  it('moves the archive into the archive folder after a read-back unpack, and puts it back on undo', async () => {
+    await zipAt('psp/Game.zip', [{ name: 'Game.iso', data: payload(3000) }])
+    const ctx = contextFor(drive)
+    const before = await snapshot()
+    await unpackOne(ctx)
+    expect(await setAsideOne(ctx)).toEqual({ status: 'done', message: expect.any(String) })
+    expect(existsSync(join(games, 'psp', 'Game.zip'))).toBe(false)
+    expect(existsSync(join(games, 'psp', 'Game.iso'))).toBe(true)
+
+    expect((await undoChange(drive, await setAsideRecordId())).status).toBe('done')
+    expect(existsSync(join(games, 'psp', 'Game.zip'))).toBe(true)
+    expect((await undoChange(drive, (await listChanges(drive)).find((c) => c.title.startsWith('Unpack'))!.id)).status).toBe('done')
+    expect(await snapshot()).toEqual(before)
+  })
+
+  it('never leaves the person with neither: undoing the unpack first is refused and keeps the files', async () => {
+    await zipAt('psp/Game.zip', [{ name: 'Game.iso', data: payload(3000) }])
+    const ctx = contextFor(drive)
+    const before = await snapshot()
+    const { changeId } = await unpackOne(ctx)
+    await setAsideOne(ctx)
+    const setAsideId = await setAsideRecordId()
+
+    const refused = await undoChange(drive, changeId)
+    expect(refused.status).toBe('partial')
+    expect(refused.status === 'partial' && refused.files).toBe(0)
+    expect(existsSync(join(games, 'psp', 'Game.iso'))).toBe(true)
+    expect(existsSync(join(games, '.rk3326-studio', 'archive', setAsideId, 'psp', 'Game.zip'))).toBe(true)
+
+    expect((await undoChange(drive, setAsideId)).status).toBe('done')
+    expect(existsSync(join(games, 'psp', 'Game.zip'))).toBe(true)
+    expect(existsSync(join(games, 'psp', 'Game.iso'))).toBe(true)
+    expect((await undoChange(drive, changeId)).status).toBe('done')
+    expect(await snapshot()).toEqual(before)
+  })
+
+  it('sets nothing aside when the unpack was undone after the preview', async () => {
+    await zipAt('psp/Game.zip', [{ name: 'Game.iso', data: payload(3000) }])
+    const ctx = contextFor(drive)
+    const { changeId } = await unpackOne(ctx)
+    const preview = (await tool.actions.previewSetAside!(ctx, { changeId })) as { planId: string }
+    expect((await undoChange(drive, changeId)).status).toBe('done')
+    const result = (await tool.actions.setAside!(ctx, { planId: preview.planId })) as { status: string }
+    expect(result.status).toBe('failed')
+    expect(existsSync(join(games, 'psp', 'Game.zip'))).toBe(true)
+  })
+
+  it('still undoes the set-aside alone, and then the unpack, with the card as it was', async () => {
+    await zipAt('psp/Game.zip', [{ name: 'Game.iso', data: payload(3000) }])
+    const ctx = contextFor(drive)
+    const before = await snapshot()
+    const { changeId } = await unpackOne(ctx)
+    await setAsideOne(ctx)
+    expect((await undoChange(drive, await setAsideRecordId())).status).toBe('done')
+    expect((await undoChange(drive, changeId)).status).toBe('done')
+    expect(await snapshot()).toEqual(before)
+  })
+
+  it('refuses to set aside when an unpacked file no longer matches, and moves nothing', async () => {
+    await zipAt('psp/Game.zip', [{ name: 'Game.iso', data: payload(3000) }])
+    const ctx = contextFor(drive)
+    const { changeId } = await unpackOne(ctx)
+    await writeFile(join(games, 'psp', 'Game.iso'), 'changed')
+    const preview = (await tool.actions.previewSetAside!(ctx, { changeId })) as { status: string; message: string }
+    expect(preview.status).toBe('failed')
+    expect(preview.message).toMatch(/Game\.iso/)
+    expect(existsSync(join(games, 'psp', 'Game.zip'))).toBe(true)
+  })
+
+  it('refuses to set aside when the archive has changed since the unpack', async () => {
+    await zipAt('psp/Game.zip', [{ name: 'Game.iso', data: payload(3000) }])
+    const ctx = contextFor(drive)
+    const { changeId } = await unpackOne(ctx)
+    await writeFile(join(games, 'psp', 'Game.zip'), 'something else entirely')
+    const preview = (await tool.actions.previewSetAside!(ctx, { changeId })) as { status: string }
+    expect(preview.status).toBe('failed')
+    expect(existsSync(join(games, 'psp', 'Game.zip'))).toBe(true)
+  })
+
+  it('takes only a change id from the window, and an id can be used once', async () => {
+    await zipAt('psp/Game.zip', [{ name: 'Game.iso', data: payload(3000) }])
+    const ctx = contextFor(drive)
+    await expect(tool.actions.previewSetAside!(ctx, { changeId: '../../etc' })).rejects.toThrow('Bad choice')
+    await expect(tool.actions.setAside!(ctx, { planId: 'x' })).rejects.toThrow('Bad choice')
+    const { changeId } = await unpackOne(ctx)
+    const preview = (await tool.actions.previewSetAside!(ctx, { changeId })) as { planId: string }
+    await tool.actions.setAside!(ctx, { planId: preview.planId })
+    await expect(tool.actions.setAside!(ctx, { planId: preview.planId })).rejects.toThrow('Preview again first')
   })
 })

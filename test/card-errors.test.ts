@@ -57,10 +57,19 @@ describe('listing', () => {
   it('lists only FAT32 and exFAT partitions, with positions and no paths', () => {
     const list = listCheckable(windowsCard, 'win32')
     expect(list).toEqual([
-      { index: 0, label: 'BOOT', filesystem: 'FAT32', size: 256e6 },
-      { index: 1, label: 'EASYROMS', filesystem: 'exFAT', size: 60e9 }
+      { index: 0, label: 'BOOT', shown: 'BOOT', filesystem: 'FAT32', size: 256e6 },
+      { index: 1, label: 'EASYROMS', shown: 'EASYROMS', filesystem: 'exFAT', size: 60e9 }
     ])
-    for (const item of list) expect(Object.keys(item).sort()).toEqual(['filesystem', 'index', 'label', 'size'])
+    for (const item of list) expect(Object.keys(item).sort()).toEqual(['filesystem', 'index', 'label', 'shown', 'size'])
+  })
+
+  it('shows the card\'s own name (ROMS2) while the stored label stays EASYROMS', () => {
+    const roms2 = {
+      ...windowsCard,
+      partitions: [{ ...windowsCard.partitions[1]!, label: 'EASYROMS', realLabel: 'ROMS2' }]
+    }
+    const [item] = listCheckable(roms2, 'win32')
+    expect(item).toMatchObject({ label: 'EASYROMS', shown: 'ROMS2' })
   })
 
   it('maps Linux filesystem names too', () => {
@@ -194,7 +203,8 @@ describe('macOS', () => {
     const result = await checkPartition(linuxCard, 0, deps('darwin', run), open)
     expect(result).toMatchObject({ answer: 'could-not-check', message: `Could not check. ${MAC_NOTE}` })
     expect(calls).toEqual([])
-    expect(listCheckable(linuxCard, 'darwin')).toEqual([])
+    // Mac partitions are listed for the First Aid steps; the check itself never runs.
+    expect(listCheckable(linuxCard, 'darwin').length).toBeGreaterThan(0)
   })
 })
 
@@ -239,6 +249,35 @@ describe('refusals and failures', () => {
   it('reports a checker that fails to run as could not check', async () => {
     const { run } = fakeRun({ kind: 'failed' })
     expect((await checkPartition(linuxCard, 1, deps('linux', run), open)).answer).toBe('could-not-check')
+  })
+})
+
+describe('a card that goes away, or has no rights', () => {
+  // Partition 0 of linuxCard is FAT32 (fsck.fat); partition 1 is exFAT (fsck.exfat).
+  it.each([
+    ['fsck.fat', 0],
+    ['fsck.exfat', 1]
+  ])('a card pulled out during %s (operational error, exit 8) is could not check, never no errors', async (tool, index) => {
+    const { run, calls } = fakeRun({ kind: 'exited', code: 8, output: 'fsck: unable to open device' })
+    const result = await checkPartition(linuxCard, index, deps('linux', run), open)
+    expect(calls[0]!.file).toBe(tool)
+    expect(result.answer).toBe('could-not-check')
+    expect(result.message).not.toMatch(/no errors/i)
+  })
+
+  it('a partition that has left the card is reported, and no checker is started', async () => {
+    const { run, calls } = fakeRun({ kind: 'exited', code: 0, output: '' })
+    const result = await checkPartition(linuxCard, 9, deps('linux', run), open)
+    expect(result.answer).toBe('could-not-check')
+    expect(calls).toEqual([])
+  })
+
+  it('Windows without the rights to check says so, and gives the command to run as administrator', async () => {
+    const { run } = fakeRun({ kind: 'exited', code: 2, output: 'Access is denied.' })
+    const result = await checkPartition(windowsCard, 1, deps('win32', run), open)
+    expect(result.answer).toBe('could-not-check')
+    expect(result.message).toMatch(/administrator/i)
+    expect(result.command).toMatch(/^chkdsk [A-Z]:$/)
   })
 })
 

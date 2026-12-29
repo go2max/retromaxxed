@@ -20,7 +20,7 @@ export interface SystemInfo {
   releases: string
   guide: string
   /** Hash the project publishes and what it covers, or null when it publishes none. */
-  publishedHash: { kind: 'sha1' | 'sha256'; of: 'image' | 'download' } | null
+  publishedHash: { kind: 'sha1' | 'sha256' | 'md5'; of: 'image' | 'download' } | null
   minCardBytes: number
   /** Set when the project only supports cards written with this program. The app then doesn't write the card itself. */
   writeWith?: 'rufus'
@@ -55,7 +55,8 @@ export interface FlashProgress {
 }
 
 export type FlashOutcome =
-  | { status: 'done'; bytes: number }
+  /** checked: false means the user skipped the read-back. The card was written, but nothing proves it matches the image. */
+  | { status: 'done'; bytes: number; checked: boolean }
   | { status: 'refused'; reason: FlashRefusal }
   /** Permission wasn't given. The card wasn't touched. */
   | { status: 'declined' }

@@ -1,0 +1,32 @@
+/* Collections for the handheld. Hairlines, space between blocks, text names every state (no colour alone). */
+.co { max-width: 680px; display: grid; gap: 1.5rem; }
+.co-section { display: grid; gap: 0.75rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.co-section h2 { margin: 0; font-size: 1rem; }
+.co-list { display: grid; gap: 0.75rem; margin: 0; padding: 0; list-style: none; }
+.co-row { display: grid; gap: 0.35rem; padding-bottom: 0.75rem; border-bottom: 1px solid var(--line); }
+.co-row:last-child { border-bottom: 0; }
+.co-row-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem 0.75rem; }
+.co-name { font-weight: 600; overflow-wrap: anywhere; }
+.co-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.co-note { color: var(--muted); margin: 0; }
+.co-stale { color: var(--amber); margin: 0; }
+.co-problem { color: var(--red); margin: 0; }
+.co-missing { margin: 0; padding-left: 1.25rem; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.co-form { display: grid; gap: 0.75rem; }
+.co-field { display: grid; gap: 0.3rem; }
+.co-field input[type='text'], .co-field input[type='search'], .co-field select {
+  font: inherit;
+  color: inherit;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.35rem 0.5rem;
+  min-width: 0;
+  max-width: 100%;
+}
+.co-field select { padding-block: 0; }
+.co-picks { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+.co-picks li, .co-results li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.35rem 0; border-bottom: 1px solid var(--line); }
+.co-results { display: grid; margin: 0; padding: 0; list-style: none; max-height: 16rem; overflow: auto; }
+.co-results li:last-child { border-bottom: 0; }
+.co-game-console { color: var(--muted); font-size: 13px; }

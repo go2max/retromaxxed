@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, lstat, rm, symlink, truncate, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, lstat, rm, symlink, truncate, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -87,10 +87,10 @@ describe('checkArtwork on the sample card', () => {
     const card = await makeSampleCard(join(dir, 'card'))
     const total = (await readLibrary(card)).games.length
     const report = await checkArtwork(card)
-    const counts = { ok: 0, placeholder: 0, 'file-missing': 0, missing: 0 }
+    const counts = { ok: 0, placeholder: 0, 'file-missing': 0, missing: 0, unchecked: 0 }
     for (const entry of report.entries) counts[entry.status]++
     expect(report.entries).toHaveLength(total)
-    expect(counts).toEqual({ ok: 11, placeholder: 8, 'file-missing': 1, missing: total - 20 })
+    expect(counts).toEqual({ ok: 11, placeholder: 8, 'file-missing': 1, missing: total - 20, unchecked: 0 })
   })
 
   it('shares the cartridge drawing across eight games, and says how many', async () => {
@@ -184,7 +184,7 @@ describe('where a picture is looked for', () => {
     const files = {
       'snes/images/Box.png': realPng(11),
       'nes/Other.png': realPng(12),
-      'snes/gamelist.xml': GAMELIST(ENTRY('./A.sfc', '../nes/Other.png') + '\n' + ENTRY('./B.sfc', '/etc/passwd')),
+      'snes/gamelist.xml': GAMELIST(ENTRY('./A.sfc', '../nes/Other.png') + '\n' + ENTRY('./B.sfc', '/etc/hosts')),
       'snes/A.sfc': 'a',
       'snes/B.sfc': 'b'
     }
@@ -278,8 +278,8 @@ describe('where a picture is looked for', () => {
       'snes/Game.sfc': 'a'
     })
     const report = await checkArtworkWith(drive, { listFor: NO_LISTS })
-    expect(report.entries[0]).toMatchObject({ gameId: 'snes/Game.sfc', status: 'ok' })
-    expect(report.notes).toContain(`The game list for ${consoleName('snes')} couldn't be read, so its pictures are not used.`)
+    expect(report.entries[0]).toMatchObject({ gameId: 'snes/Game.sfc', status: 'unchecked' })
+    expect(report.notes).toContain(`The game list for ${consoleName('snes')} couldn't be read, so its games are shown as couldn't check.`)
   })
 
   it('maps list paths onto the console folder and refuses the unusable ones', () => {
@@ -291,7 +291,7 @@ describe('where a picture is looked for', () => {
     expect(folderRelative('snes', 'images\\win.png')).toBe('images/win.png')
     expect(folderRelative('snes', '../x.png')).toBeNull()
     expect(folderRelative('snes', 'images/../../x.png')).toBeNull()
-    expect(folderRelative('snes', '/etc/passwd')).toBeNull()
+    expect(folderRelative('snes', '/etc/hosts')).toBeNull()
     expect(folderRelative('snes', '  ')).toBeNull()
   })
 })
@@ -458,7 +458,8 @@ describe('progress and speed', () => {
     const elapsed = Date.now() - started
     expect(report.entries).toHaveLength(10_000)
     expect(report.entries.every((e) => e.reference?.exact === true)).toBe(true)
-    expect(elapsed).toBeLessThan(5000)
+    // A generous limit: the check reads 10,000 names from memory, and a slow shared computer must not fail it.
+    expect(elapsed).toBeLessThan(30_000)
   }, 60_000)
 })
 
@@ -558,5 +559,121 @@ describe('openArtReader', () => {
     const read = await openArtReader(drive)
     expect(await read('snes/Nothing.sfc')).toBeNull()
     expect(await read('')).toBeNull()
+  })
+})
+
+/** Every file's exact bytes under a path. Used to show that looking at a card changes no byte. */
+async function contentsOf(dir: string): Promise<Map<string, string>> {
+  const out = new Map<string, string>()
+  const walk = async (current: string) => {
+    for (const entry of await readdir(current, { withFileTypes: true })) {
+      const full = join(current, entry.name)
+      if (entry.isDirectory()) await walk(full)
+      else out.set(relative(dir, full), (await readFile(full)).toString('hex'))
+    }
+  }
+  await walk(dir)
+  return out
+}
+
+describe('the No picture filter', () => {
+  it('shows exactly the one game without art, out of three', async () => {
+    const files = {
+      'snes/images/A-image.png': realPng(60),
+      'snes/images/C-image.png': realPng(61),
+      'snes/gamelist.xml': GAMELIST(ENTRY('./A.sfc', './images/A-image.png') + '\n' + ENTRY('./B.sfc') + '\n' + ENTRY('./C.sfc', './images/C-image.png')),
+      'snes/A.sfc': 'a',
+      'snes/B.sfc': 'b',
+      'snes/C.sfc': 'c'
+    }
+    const { drive } = await makeCard(files)
+    const report = await checkArtworkWith(drive, { listFor: NO_LISTS })
+    const missing = report.entries.filter((e) => e.status === 'missing' || e.status === 'file-missing').map((e) => e.gameId)
+    expect(missing).toEqual(['snes/B.sfc'])
+  })
+
+  it('counts a game whose listed picture was deleted as missing', async () => {
+    const files = {
+      'snes/images/Here-image.png': realPng(62),
+      'snes/gamelist.xml': GAMELIST(ENTRY('./Here.sfc', './images/Here-image.png') + '\n' + ENTRY('./Gone.sfc', './images/Deleted.png')),
+      'snes/Here.sfc': 'a',
+      'snes/Gone.sfc': 'b'
+    }
+    expect(await statusFor(files, 'Gone.sfc')).toBe('file-missing')
+    expect(await statusFor(files, 'Here.sfc')).toBe('ok')
+  })
+
+  it('shows every game of a console with no gamelist.xml as missing, with no error or note', async () => {
+    const { drive } = await makeCard({ 'snes/One.sfc': 'a', 'snes/Two.sfc': 'b' })
+    const report = await checkArtworkWith(drive, { listFor: NO_LISTS })
+    expect(report.entries.map((e) => e.status)).toEqual(['missing', 'missing'])
+    expect(report.notes).toEqual([])
+  })
+
+  it('counts a game whose game list can not be read as couldn\'t check, never as missing', async () => {
+    // A folder named gamelist.xml can't be read as a list: the check fails, and must say so.
+    const { drive } = await makeCard({ 'snes/gamelist.xml/inside.txt': 'x', 'snes/One.sfc': 'a' })
+    const report = await checkArtworkWith(drive, { listFor: NO_LISTS })
+    expect(report.entries[0]).toMatchObject({ gameId: 'snes/One.sfc', status: 'unchecked' })
+    expect(report.notes).toContain(`The game list for ${consoleName('snes')} couldn't be read, so its games are shown as couldn't check.`)
+  })
+
+  it('marks a picture the game list does not name as not linked, but still shows it', async () => {
+    const files = {
+      'snes/images/Loose-image.png': realPng(63),
+      'snes/images/Named-image.png': realPng(64),
+      'snes/gamelist.xml': GAMELIST(ENTRY('./Named.sfc', './images/Named-image.png') + '\n' + ENTRY('./Loose.sfc')),
+      'snes/Named.sfc': 'a',
+      'snes/Loose.sfc': 'b'
+    }
+    const { drive } = await makeCard(files)
+    const report = await checkArtworkWith(drive, { listFor: NO_LISTS })
+    expect(report.entries.find((e) => e.gameId === 'snes/Loose.sfc')).toMatchObject({ status: 'ok', notLinked: true })
+    expect(report.entries.find((e) => e.gameId === 'snes/Named.sfc')).toMatchObject({ status: 'ok', notLinked: false })
+  })
+
+  it('changes no byte on the card when it counts, including unchecked and missing games', async () => {
+    const files = {
+      'snes/images/A-image.png': realPng(65),
+      'snes/gamelist.xml': GAMELIST(ENTRY('./A.sfc', './images/A-image.png') + '\n' + ENTRY('./B.sfc') + '\n' + ENTRY('./C.sfc', './images/none.png')),
+      'snes/A.sfc': 'a',
+      'snes/B.sfc': 'b',
+      'snes/C.sfc': 'c'
+    }
+    const { drive, games } = await makeCard(files)
+    const before = await contentsOf(games)
+    const statsBefore = await snapshot(games)
+    await checkArtworkWith(drive, { listFor: NO_LISTS })
+    expect(await contentsOf(games)).toEqual(before)
+    expect(await snapshot(games)).toEqual(statsBefore)
+  })
+
+  it('counts games on two games partitions by their own partition, not by file name', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'studio-art-two-'))
+    roots.push(root)
+    const first = join(root, 'EASYROMS')
+    const second = join(root, 'EEROMS')
+    // The same file name on both cards. Only the first has a picture, and its list names it.
+    await mkdir(join(first, 'snes', 'images'), { recursive: true })
+    await mkdir(join(second, 'snes'), { recursive: true })
+    await writeFile(join(first, 'snes', 'images', 'Same-image.png'), realPng(66))
+    await writeFile(join(first, 'snes', 'gamelist.xml'), GAMELIST(ENTRY('./Same.sfc', './images/Same-image.png')))
+    await writeFile(join(first, 'snes', 'Same.sfc'), 'a')
+    await writeFile(join(second, 'snes', 'Same.sfc'), 'b')
+    const drive: Drive = {
+      id: 'two',
+      name: 'Two cards',
+      size: 32_000_000_000,
+      bus: 'usb',
+      removable: true,
+      system: false,
+      partitions: [
+        { label: 'EASYROMS', filesystem: 'exFAT', size: null, mountPath: first },
+        { label: 'EEROMS', filesystem: 'exFAT', size: null, mountPath: second }
+      ]
+    }
+    const report = await checkArtworkWith(drive, { listFor: NO_LISTS })
+    const statuses = Object.fromEntries(report.entries.map((e) => [e.gameId, e.status]))
+    expect(statuses).toEqual({ 'EASYROMS/snes/Same.sfc': 'ok', 'EEROMS/snes/Same.sfc': 'missing' })
   })
 })

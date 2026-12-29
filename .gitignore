@@ -20,8 +20,19 @@ Thumbs.db
 *.chd
 *.srm
 *.state
+# Two tiny files of made-up bytes, written by chdman for a test
+!test/fixtures/game-complete/made-by-chdman*.chd
+# A small exFAT volume with made-up files, written through a real mount, for the reader's tests
+!test/fixtures/exfat-mounted.img.gz
 
 # Built files
 node_modules/
 out/
 dist/
+# Test-run harness staging (built or downloaded for packaging; never committed)
+build/test-run/
+harness-build/
+harness-out/
+
+# The built guide site (npm run guide)
+_site/

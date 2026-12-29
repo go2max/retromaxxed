@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { HandheldSettings, HandheldStatus, LastPlayedPlan } from '../../../core/handheld-types'
 import type { Busy, PictureOutcome } from '../../../preload/handheld-api'
-import { BUSY_TEXT, FAILED_TEXT, REMOVED_TEXT, isBusy } from './text'
+import { BUSY_TEXT, FAILED_TEXT, REMOVED_TEXT, SAVE_COPIES_REMOVE_TEXT, isBusy } from './text'
 
 export type ReadState = { status: 'loading' } | { status: 'ready'; value: HandheldStatus } | { status: 'busy' } | { status: 'error' }
 
@@ -30,25 +30,38 @@ export interface LastPlayedView {
 
 const PICTURE_MESSAGES: Record<Extract<PictureOutcome, { status: 'failed' }>['reason'], string> = {
   'not-picture': "That file isn't a PNG or JPEG picture.",
+  'card-file-list': 'Nothing was changed. This card\'s file list is damaged. Back up this card first.',
   'too-large': 'That picture is too large to use. Try a smaller one.',
   unreadable: "That file couldn't be read.",
   'card-full': 'The card is full, so the picture was not added.',
   'card-removed': REMOVED_TEXT,
   'not-supported': "This card can't take pictures from this app.",
   invalid: FAILED_TEXT,
-  other: FAILED_TEXT
+  other: FAILED_TEXT,
+  'settings-unreadable': FAILED_TEXT,
+  'all-hidden': FAILED_TEXT,
+  'games-unreadable': FAILED_TEXT,
+  'no-kid-games': FAILED_TEXT,
+  'effect-not-listed': FAILED_TEXT
 }
 
 function sameSettings(a: HandheldSettings, b: HandheldSettings): boolean {
-  return a.startupVolume === b.startupVolume && a.backgrounds === b.backgrounds && a.screensaver === b.screensaver && a.recordGames === b.recordGames
+  return a.startupVolume === b.startupVolume && a.timeZone === b.timeZone && a.backgrounds === b.backgrounds && a.screensaver === b.screensaver && a.recordGames === b.recordGames && a.saveCopies === b.saveCopies && a.setClock === b.setClock
+}
+
+function sameChoices(a: Record<string, string>, b: Record<string, string>): boolean {
+  const ids = new Set([...Object.keys(a), ...Object.keys(b)])
+  return [...ids].every((id) => a[id] === b[id])
 }
 
 /** Everything on the Handheld tab: the helper, the settings draft, pictures, and Last Played. Held per card. */
 export function useHandheld(driveId: string) {
   const [read, setRead] = useState<ReadState>({ status: 'loading' })
   // The settings as read from the card, and the draft the person is editing. The draft is only replaced by the card on the first read.
-  const [base, setBase] = useState<{ settings: HandheldSettings; version: string | null } | null>(null)
+  const [base, setBase] = useState<{ settings: HandheldSettings; version: string | null; choices: Record<string, string> } | null>(null)
   const [draft, setDraft] = useState<HandheldSettings | null>(null)
+  // The emulator settings: "leave as it is" is the absence of an id. Only the choices the person made are kept here.
+  const [draftChoices, setDraftChoices] = useState<Record<string, string> | null>(null)
   const [saving, setSaving] = useState(false)
   const [saveNote, setSaveNote] = useState<Note | null>(null)
   const [helperBusy, setHelperBusy] = useState<'installing' | 'removing' | null>(null)
@@ -56,6 +69,19 @@ export function useHandheld(driveId: string) {
   /** The name the handheld's Tools menu gives the app. Empty until it is known. */
   const [toolName, setToolName] = useState('')
   const [pictureNote, setPictureNote] = useState<Note | null>(null)
+  /** Whether the clock question may be asked for this card. "unavailable": the card can't be told apart here. */
+  const [askState, setAskState] = useState<'loading' | 'ask' | 'off' | 'unavailable'>('loading')
+  /** Counts each time "Yes, match it" starts, so the screen shows the clock warning once per press. */
+  const [matchTick, setMatchTick] = useState(0)
+  /** The card's clock and zone as the question saw them, before the Handheld page has read the card. */
+  const [clockCard, setClockCard] = useState<{ helperOnCard: boolean; setClock: boolean; timeZone: string | null } | null>(null)
+  /** "Not now": until this card is taken out, because the card's page and this state go with it. */
+  const [notNow, setNotNow] = useState(false)
+  /** "Yes" pressed before the settings were read: applied once they are here. */
+  const [wanted, setWanted] = useState<{ zone: string | null } | null>(null)
+  /** Set after the save that came from "Yes, match it" went through. */
+  const [matchSaved, setMatchSaved] = useState(false)
+  const matchPending = useRef(false)
   const [picking, setPicking] = useState(false)
   const [thumbs, setThumbs] = useState<Record<string, string>>({})
   const [lastPlayed, setLastPlayed] = useState<Omit<LastPlayedView, 'open' | 'close' | 'toggle' | 'setAll' | 'clean' | 'putBack'>>({
@@ -101,8 +127,9 @@ export function useHandheld(driveId: string) {
     }
     const next: HandheldStatus = result
     setRead({ status: 'ready', value: next })
-    setBase({ settings: next.settings, version: next.version })
+    setBase({ settings: next.settings, version: next.version, choices: next.choices })
     setDraft((current) => current ?? next.settings)
+    setDraftChoices((current) => current ?? next.choices)
     // Thumbnails for pictures not yet loaded. Pictures that are gone lose theirs.
     const ids = new Set(next.backgrounds.map((p) => p.id))
     for (const [id, url] of thumbUrls.current) {
@@ -128,24 +155,92 @@ export function useHandheld(driveId: string) {
     void window.studio.handheldToolName().then((name) => mounted.current && setToolName(name), () => undefined)
   }, [reload])
 
-  const dirty = draft !== null && base !== null && !sameSettings(draft, base.settings)
+  /** What the clock question needs. Only looks at the card, so it may run as soon as the card is opened. */
+  const askStarted = useRef(false)
+  const ensureAsk = useCallback(() => {
+    if (askStarted.current) return
+    askStarted.current = true
+    void window.studio.clockAskGet(driveId).then(
+      (answer) => {
+        if (!mounted.current) return
+        setClockCard(answer?.card ?? null)
+        if (answer === null || !answer.remembered) setAskState('unavailable')
+        else setAskState(answer.dontAsk ? 'off' : 'ask')
+      },
+      () => mounted.current && setAskState('unavailable')
+    )
+  }, [driveId])
+
+  /** "Don't ask for this card", or back on. Kept on this computer only. */
+  const setDontAsk = useCallback(
+    (dontAsk: boolean) => {
+      void window.studio.clockAskSet(driveId, dontAsk).then(
+        (done) => {
+          if (mounted.current && done === true) setAskState(dontAsk ? 'off' : 'ask')
+        },
+        () => undefined
+      )
+    },
+    [driveId]
+  )
+
+  /**
+   * "Yes, match it": sets the clock choice on, and the zone when one is given. Nothing is written here: the person
+   * confirms the backup warning and then the existing save writes both together.
+   */
+  const startMatch = useCallback((zone: string | null) => {
+    setMatchSaved(false)
+    setSaveNote(null)
+    setWanted({ zone })
+    ensureLoaded()
+  }, [ensureLoaded])
+
+  useEffect(() => {
+    if (wanted === null || draft === null) return
+    const { zone } = wanted
+    setWanted(null)
+    setDraft((current) => (current ? { ...current, setClock: true, ...(zone !== null ? { timeZone: zone } : {}) } : current))
+    matchPending.current = true
+    setMatchTick((n) => n + 1)
+  }, [wanted, draft])
+
+  const dirty =
+    draft !== null && base !== null && (!sameSettings(draft, base.settings) || (draftChoices !== null && !sameChoices(draftChoices, base.choices)))
 
   const updateDraft = useCallback((patch: Partial<HandheldSettings>) => {
     setDraft((current) => (current ? { ...current, ...patch } : current))
     setSaveNote(null)
   }, [])
 
+  /** Sets one emulator setting to a listed value, or back to "leave as it is" with null. */
+  const updateChoice = useCallback((id: string, value: string | null) => {
+    setDraftChoices((current) => {
+      if (!current) return current
+      const next = { ...current }
+      if (value === null) delete next[id]
+      else next[id] = value
+      return next
+    })
+    setSaveNote(null)
+  }, [])
+
   const save = useCallback(async () => {
-    if (!draft || !base || saving) return
+    if (!draft || !base || !draftChoices || saving) return
+    // Turning the save copies off: ask whether the copies on the cards go too. Nothing is removed unless the answer is yes.
+    const removeCopies = base.settings.saveCopies && !draft.saveCopies && window.confirm(SAVE_COPIES_REMOVE_TEXT)
     setSaving(true)
     setSaveNote(null)
     try {
-      const outcome = await window.studio.saveHandheld(driveId, draft, base.version)
+      const outcome = await window.studio.saveHandheld(driveId, draft, base.version, draftChoices, removeCopies)
       if (!mounted.current) return
       if (outcome === null) setSaveNote({ tone: 'warn', text: REMOVED_TEXT })
       else if (isBusy(outcome)) setSaveNote({ tone: 'warn', text: BUSY_TEXT })
       else if (outcome.status === 'done') {
         setSaveNote({ tone: 'good', text: 'Saved to the card.' })
+        if (matchPending.current) {
+          matchPending.current = false
+          setMatchSaved(true)
+        }
         await reload()
       } else if (outcome.status === 'changed') {
         setSaveNote({
@@ -156,7 +251,16 @@ export function useHandheld(driveId: string) {
       } else if (outcome.status === 'failed') {
         setSaveNote({
           tone: 'warn',
-          text: outcome.reason === 'invalid' ? "Those settings can't be saved. Check the volume and try again." : FAILED_TEXT
+          text:
+            outcome.reason === 'invalid'
+              ? "Those settings can't be saved. Check the volume and try again."
+              : outcome.reason === 'no-kid-games'
+                ? 'No games are marked for children on this card, so Kid mode was not saved. Nothing was written.'
+                : outcome.reason === 'games-unreadable'
+                  ? "Some game lists on this card couldn't be read, so Kid mode was not saved. Nothing was written."
+                  : outcome.reason === 'effect-not-listed'
+                    ? 'One of the screen effects is not on the handheld any more, so nothing was saved. Pick another effect or None.'
+                    : FAILED_TEXT
         })
       }
     } catch {
@@ -164,7 +268,7 @@ export function useHandheld(driveId: string) {
     } finally {
       if (mounted.current) setSaving(false)
     }
-  }, [draft, base, saving, driveId, reload])
+  }, [draft, base, draftChoices, saving, driveId, reload])
 
   const runHelper = useCallback(
     async (kind: 'installing' | 'removing') => {
@@ -332,6 +436,8 @@ export function useHandheld(driveId: string) {
     read,
     base,
     draft,
+    choices: draftChoices,
+    updateChoice,
     dirty,
     updateDraft,
     save,
@@ -348,6 +454,15 @@ export function useHandheld(driveId: string) {
     addPicture: () => void addPicture(),
     removePicture: (id: string) => void removePicture(id),
     ensureLoaded,
+    askState,
+    ensureAsk,
+    clockCard,
+    notNow,
+    sayNotNow: () => setNotNow(true),
+    setDontAsk,
+    matchTick,
+    matchSaved,
+    startMatch,
     reload: () => void reload(),
     lastPlayed: lastPlayedView
   }

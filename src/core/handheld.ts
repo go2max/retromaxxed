@@ -2,20 +2,29 @@ import { createHash, randomBytes } from 'node:crypto'
 import { lstat, mkdir, open, readdir, readFile, rename, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import appSource from '../../handheld/app.sh?raw'
+import { duplicateAwkDefinitions, duplicateRegionsShell } from './handheld-duplicates'
 import bootSource from '../../handheld/payload/boot.sh?raw'
 import gameEndSource from '../../handheld/payload/game-end.sh?raw'
 import gameStartSource from '../../handheld/payload/game-start.sh?raw'
+import saveTypes from '../../data/save-types.json'
+import { EFFECT_IDS, EVERY_SETTING, isChoice, isEffectName, settingById } from './handheld-catalogue'
+import { parseHelpLevel, type HelpLevel } from './help-level'
 import type {
   BackgroundPicture,
+  EffectList,
+  EffectOption,
   HandheldOutcome,
   HandheldSettings,
   HandheldStatus,
   ThemeBackgrounds
 } from './handheld-types'
+import { allConsoles, consoleInfo, consoleName } from './consoles'
 import { checkDrive } from './safety'
-import { gamesPartitions, withGamesPartition } from './scan'
+import { gamesPartitions, scanGames, withGamesPartition } from './scan'
 import { scanThemes, themesConf, type ThemeScan } from './themes'
-import type { Drive } from './types'
+import { isThemeName } from './theme-name'
+import { MAX_WIFI_CHECK_BYTES, parseWifiCheck, WIFI_CHECK_FILE, wifiView, type WifiView } from './wifi-check'
+import type { ConsoleSummary, Drive } from './types'
 
 /*
  * The handheld side of the app: the helper that goes on the card's Tools menu, its settings file, and the background
@@ -24,7 +33,7 @@ import type { Drive } from './types'
  */
 
 /** The version of the helper and of the scripts it installs. The scripts carry the same number on their "Version" line. */
-export const HELPER_VERSION = '0.1.0'
+export const HELPER_VERSION = '0.3.0'
 export const HELPER_FILE = 'RK3326 Studio.sh'
 const MARKER = 'RK3326 Studio'
 const TOOLS = 'tools'
@@ -42,13 +51,21 @@ const MAX_PICTURE_BYTES = 2 * 1024 * 1024
 const MAX_PICTURES = 500
 const PICTURE_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,139}\.(png|jpe?g)$/i
 const SHA256 = /^[0-9a-f]{64}$/
+/** Zone names only: letters, digits, _ + - and /, no "..", no leading or trailing "/". The handheld checks the rest. */
+const ZONE_NAME = /^[A-Za-z0-9_+][A-Za-z0-9_+/-]{0,79}$/
+/** The helper's own state folder on the card, and the file that keeps the last time seen at the end of a game. */
+const STATE_FOLDER = 'state'
+const CLOCK_SEEN = 'clock-seen.txt'
 const SETTINGS_NOTE = '# RK3326 Studio settings. Read at every start. Plain key=value lines; nothing here is run.'
 
 export const DEFAULT_SETTINGS: HandheldSettings = {
   startupVolume: null,
+  timeZone: null,
   backgrounds: 'off',
   screensaver: false,
-  recordGames: false
+  recordGames: false,
+  saveCopies: false,
+  setClock: false
 }
 
 /** Set when a path on the card is a link, a special file, or otherwise not something this app will touch. */
@@ -62,6 +79,14 @@ class Unsafe extends Error {}
  */
 /** The placeholder in the scripts in handheld/ that is replaced by HELPER_VERSION when the app is built. */
 export const VERSION_MARK = '@@HELPER_VERSION@@'
+
+/**
+ * The moment the app was started, in seconds. The helper refuses a saved clock time more than five years after it.
+ * The code has no build date of its own, so this is the closest it can get; the five-year margin covers the difference.
+ */
+export const BUILD_EPOCH = Math.floor(Date.now() / 1000)
+/** The placeholder in the boot script that is replaced by BUILD_EPOCH. */
+export const BUILD_EPOCH_MARK = '@@BUILD_EPOCH@@'
 
 /** Each screen of the app: one file in handheld/screens, joined in the order of its name. */
 const screenSources: Record<string, string> = import.meta.glob('../../handheld/screens/*.sh', {
@@ -93,20 +118,59 @@ export function buildApp(): string {
   const template = withVersion(lf(appSource))
   if (template.split(screensMarker).length !== 2) throw new Error('The app has no single screens marker.')
   if (template.split(marker).length !== 2) throw new Error('The app has no single payload marker.')
+  const tableMarker = '#@@HANDHELD_TABLE@@'
+  const foldersMarker = '#@@CONSOLE_FOLDERS@@'
+  const bootText = withVersion(lf(bootSource)).split(BUILD_EPOCH_MARK).join(String(BUILD_EPOCH))
+  if (bootText.split(tableMarker).length !== 2) throw new Error('The boot script has no single settings table marker.')
+  if (bootText.split(foldersMarker).length !== 2) throw new Error('The boot script has no single console folders marker.')
+  const extensionsMarker = '#@@SAVE_EXTENSIONS@@'
+  if (bootText.split(extensionsMarker).length !== 2) throw new Error('The boot script has no single save extensions marker.')
+  if (bootText.split(DUPLICATE_MARK).length !== 2) throw new Error('The boot script has no single duplicate tables marker.')
   const blocks = [
-    ['PAYLOAD_BOOT', bootSource],
+    ['PAYLOAD_BOOT', bootText.replace(tableMarker, () => handheldTable()).replace(foldersMarker, () => consoleFoldersTable()).replace(extensionsMarker, () => saveExtensionsLine()).replace(DUPLICATE_MARK, () => duplicateAwkDefinitions())],
     ['PAYLOAD_GAME_START', gameStartSource],
     ['PAYLOAD_GAME_END', gameEndSource]
   ].map(([name, body]) => {
-    const text = withVersion(lf(body!)).replace(/\n+$/, '')
+    const text = (name === 'PAYLOAD_BOOT' ? body! : withVersion(lf(body!))).replace(/\n+$/, '')
     const end = `RK3326_STUDIO_EOF_${name}`
     if (text.split('\n').includes(end)) throw new Error(`${name} contains its own end marker.`)
     return `${name}=$(cat <<'${end}'\n${text}\n${end}\n)`
   })
   // Functions, not strings: the scripts contain "$'" sequences that a string replacement would expand.
   return template
-    .replace(screensMarker, () => withVersion(screensBlock()))
+    .replace(screensMarker, () => screensWithDuplicates())
     .replace(marker, () => blocks.join('\n'))
+}
+
+/** The save-file endings the boot script copies, from data/save-types.json: one shell line. Names have no spaces or quotes. */
+export function saveExtensionsLine(): string {
+  const endings = saveTypes.extensions.filter((ext) => /^\.[a-z0-9.]+$/.test(ext))
+  if (endings.length !== saveTypes.extensions.length) throw new Error('A save extension in data/save-types.json is not plain.')
+  return `SAVE_EXTENSIONS='${endings.join(' ')}'`
+}
+
+/** The placeholder in the boot script and the screens that is replaced by the duplicate tables (see handheld-duplicates.ts). */
+const DUPLICATE_MARK = '#@@DUPLICATE_DEFINITIONS@@'
+
+/** The screens, with the duplicate tables and the region list written in. Each marker must appear once in the screens. */
+function screensWithDuplicates(): string {
+  const text = withVersion(screensBlock())
+  const regionsMark = '#@@DUPLICATE_REGIONS@@'
+  if (text.split(DUPLICATE_MARK).length !== 2) throw new Error('The screens have no single duplicate tables marker.')
+  if (text.split(regionsMark).length !== 2) throw new Error('The screens have no single region list marker.')
+  return text.replace(DUPLICATE_MARK, () => duplicateAwkDefinitions()).replace(regionsMark, () => duplicateRegionsShell())
+}
+
+/**
+ * The emulator settings as a fixed table for the boot script: one row per setting, fields joined by "|". Built from
+ * data/handheld-settings.json, so the script on the card has no file, key or value of its own.
+ */
+export function handheldTable(): string {
+  const rows = EVERY_SETTING.map((entry) =>
+    // An ini setting's style carries its section: "ini:Graphics". Section names have no "|" in them (the catalogue checks).
+    [entry.id, entry.file, entry.key, entry.style === 'ini' ? `ini:${entry.section}` : entry.style, entry.tag ?? '-', entry.values.map((choice) => choice.value).join(' ')].join('|')
+  )
+  return ['HANDHELD_TABLE=(', ...rows.map((row) => `  '${row}'`), ')'].join('\n')
 }
 
 /** The same as buildApp: kept under its earlier name for the code that already calls it. */
@@ -125,43 +189,206 @@ export interface ParsedSettings {
   removeRequested: boolean
 }
 
+/** What the full read adds: the emulator settings the card asks for, and lines this version does not know. */
+export interface ParsedFull extends ParsedSettings {
+  /** Only catalogue ids with a listed value. */
+  choices: Record<string, string>
+  /** Kept exactly as they are when the settings are saved. */
+  kept: string[]
+  /** The console list the app wrote: null when the card has no "hidden" line, so the app has not set it. */
+  menu: ConsoleMenuLines
+  /** The answer to "How much should the app do for you?", as the card has it. Null when missing or unknown: not answered. */
+  helpLevel: HelpLevel | null
+  /** The theme the handheld should use at its next start, or null for the menu's own theme. */
+  theme: string | null
+}
+
+const KNOWN_KEYS = new Set(['format', 'volume', 'timezone', 'backgrounds', 'screensaver', 'recordGames', 'saveCopies', 'saveCopiesRemove', 'clock', 'remove', 'hidden', 'sort', 'theme', 'help'])
+/** The clock line: the computer's time in UTC, as whole seconds. Only digits, 1 to 12 of them. */
+const CLOCK_VALUE = /^[0-9]{1,12}$/
+
+/** A zone name as the card may hold it: the same shape the handheld accepts, and no "..". */
+export function isZoneName(value: unknown): value is string {
+  return typeof value === 'string' && ZONE_NAME.test(value) && !value.includes('..') && !value.includes('//') && !value.endsWith('/')
+}
+const CHOICE_LINE = /^set\.([a-z][a-z0-9_]{0,39})=(.*)$/
+/** A screen-effect line: effect.<console id>=<preset name>. The name is checked with isEffectName. */
+const EFFECT_LINE = /^effect\.([a-z][a-z0-9_]{0,39})=(.*)$/
+/** The list the handheld writes at each start: screen-effects.txt in the card's rk3326-studio folder. */
+export const EFFECT_FILE = 'screen-effects.txt'
+const MAX_EFFECT_LIST_BYTES = 64 * 1024
+const MAX_EFFECT_OPTIONS = 300
+export { isThemeName } from './theme-name'
+
 /** Reads the settings the way the helper does: line by line, nothing run. Bad values keep the default. */
 export function parseSettings(text: string): ParsedSettings {
+  const { settings, removeRequested } = parseFull(text)
+  return { settings, removeRequested }
+}
+
+/** As parseSettings, and also the emulator settings and the lines this version does not know. */
+export function parseFull(text: string): ParsedFull {
   const settings: HandheldSettings = { ...DEFAULT_SETTINGS }
   let removeRequested = false
+  const choices: Record<string, string> = {}
+  const kept: string[] = []
+  const menu: ConsoleMenuLines = { hidden: null, sort: null }
+  let helpLevel: HelpLevel | null = null
+  let theme: string | null = null
   for (const raw of text.split('\n')) {
     const line = raw.replace(/\r$/, '')
+    if (line.trim() === '' || line.startsWith('#')) continue
+    const choice = CHOICE_LINE.exec(line)
+    if (choice) {
+      const entry = settingById(choice[1]!)
+      if (entry && isChoice(entry, choice[2])) choices[entry.id] = choice[2]
+      else kept.push(line)
+      continue
+    }
+    const effect = EFFECT_LINE.exec(line)
+    if (effect) {
+      if (EFFECT_IDS.includes(effect[1]!) && isEffectName(effect[2])) choices[effect[1]!] = effect[2]
+      else kept.push(line)
+      continue
+    }
     const eq = line.indexOf('=')
-    if (eq <= 0) continue
+    if (eq <= 0) {
+      kept.push(line)
+      continue
+    }
     const key = line.slice(0, eq)
     const value = line.slice(eq + 1)
+    if (!KNOWN_KEYS.has(key)) kept.push(line)
     if (key === 'volume' && (value === '' || /^(\d|\d\d|100)$/.test(value))) {
       settings.startupVolume = value === '' ? null : Number(value)
+    } else if (key === 'timezone' && (value === '' || isZoneName(value))) {
+      settings.timeZone = value === '' ? null : value
     } else if (key === 'backgrounds' && (value === 'off' || value === 'every-start' || value === 'every-day')) {
       settings.backgrounds = value
     } else if (key === 'screensaver' && (value === '0' || value === '1')) {
       settings.screensaver = value === '1'
     } else if (key === 'recordGames' && (value === '0' || value === '1')) {
       settings.recordGames = value === '1'
+    } else if (key === 'saveCopies' && (value === '0' || value === '1')) {
+      settings.saveCopies = value === '1'
+    } else if (key === 'clock' && CLOCK_VALUE.test(value)) {
+      settings.setClock = true
     } else if (key === 'remove' && value === '1') {
       removeRequested = true
+    } else if (key === 'hidden') {
+      menu.hidden = folderList(value)
+    } else if (key === 'sort' && (SORT_CHOICES as readonly string[]).includes(value)) {
+      menu.sort = value as SortChoice
+    } else if (key === 'theme' && isThemeName(value)) {
+      theme = value
+    } else if (key === 'help') {
+      helpLevel = parseHelpLevel(value)
     }
   }
-  return { settings, removeRequested }
+  return { settings, removeRequested, choices, kept, menu, theme, helpLevel }
 }
 
 /** The settings file for these values. A removal request is kept when `removeRequested` is set. */
-export function formatSettings(settings: HandheldSettings, removeRequested: boolean): string {
+export function formatSettings(
+  settings: HandheldSettings,
+  removeRequested: boolean,
+  choices: Record<string, string> = {},
+  kept: string[] = [],
+  menu: ConsoleMenuLines = { hidden: null, sort: null },
+  nowSeconds: number = Math.floor(Date.now() / 1000),
+  theme: string | null = null,
+  helpLevel: HelpLevel | null = null,
+  removeCopies: boolean = false
+): string {
   const lines = [
     SETTINGS_NOTE,
     'format=1',
     `volume=${settings.startupVolume === null ? '' : String(settings.startupVolume)}`,
+    `timezone=${settings.timeZone ?? ''}`,
     `backgrounds=${settings.backgrounds}`,
     `screensaver=${settings.screensaver ? 1 : 0}`,
-    `recordGames=${settings.recordGames ? 1 : 0}`
+    `recordGames=${settings.recordGames ? 1 : 0}`,
+    `saveCopies=${settings.saveCopies ? 1 : 0}`
   ]
+  // The theme the handheld should use. Left out when the person chose the menu's own theme.
+  if (theme !== null) lines.push(`theme=${theme}`)
+  // The answer to the first question. Written only when there is one: an unknown value on the card stays "not answered".
+  if (helpLevel !== null) lines.push(`help=${helpLevel}`)
+  // Asked for when the save copies are turned off and the person chose to remove them. The handheld removes its folder.
+  if (removeCopies && !settings.saveCopies) lines.push('saveCopiesRemove=1')
+  // Written at each save while the choice is on: the computer's time, which is the one to set the handheld's clock to.
+  if (settings.setClock) lines.push(`clock=${nowSeconds}`)
   if (removeRequested) lines.push('remove=1')
+  for (const entry of EVERY_SETTING) {
+    const value = choices[entry.id]
+    if (value !== undefined && isChoice(entry, value)) lines.push(`set.${entry.id}=${value}`)
+  }
+  for (const id of EFFECT_IDS) {
+    const value = choices[id]
+    if (value !== undefined && isEffectName(value)) lines.push(`effect.${id}=${value}`)
+  }
+  if (menu.hidden !== null) lines.push(`hidden=${menu.hidden.join(';')}`)
+  if (menu.sort !== null) lines.push(`sort=${menu.sort}`)
+  lines.push(...kept)
   return lines.join('\n') + '\n'
+}
+
+/**
+ * Checks choices from the window: catalogue ids with their listed values, and screen-effect ids with a preset name.
+ * A preset name is also checked against the card's list when it is saved. Returns null when any is not valid.
+ */
+function validChoices(value: unknown): Record<string, string> | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
+  const out: Record<string, string> = {}
+  for (const [id, choice] of Object.entries(value as Record<string, unknown>)) {
+    if (EFFECT_IDS.includes(id)) {
+      if (!isEffectName(choice)) return null
+    } else {
+      const entry = settingById(id)
+      if (!entry || !isChoice(entry, choice)) return null
+    }
+    out[id] = choice as string
+  }
+  return out
+}
+
+/** The list the handheld wrote at its last start. null when it has not written one, or it cannot be read as ours. */
+export function parseEffectList(text: string): EffectList | null {
+  const lines = text.split('\n').map((line) => line.replace(/\r$/, ''))
+  if (!lines.includes('format=1')) return null
+  const options: EffectOption[] = []
+  let skipped = 0
+  let folders = 0
+  for (const line of lines) {
+    const skippedLine = /^skipped=([0-9]{1,6})$/.exec(line)
+    if (skippedLine) {
+      skipped = Number(skippedLine[1])
+      continue
+    }
+    const foldersLine = /^folders=([0-2])$/.exec(line)
+    if (foldersLine) {
+      folders = Number(foldersLine[1])
+      continue
+    }
+    if (!line.startsWith('effect=')) continue
+    const [name = '', passes = '', builds = ''] = line.slice('effect='.length).split('|')
+    if (!isEffectName(name)) {
+      skipped += 1
+      continue
+    }
+    const shown = /^[0-9]{1,4}$/.test(passes) ? Number(passes) : null
+    const where = builds.split(' ').filter((b): b is '64' | '32' => b === '64' || b === '32')
+    if (where.length === 0) {
+      skipped += 1
+      continue
+    }
+    if (options.length >= MAX_EFFECT_OPTIONS) {
+      skipped += 1
+      continue
+    }
+    options.push({ name, passes: shown, builds: [...new Set(where)] })
+  }
+  return { folders, options, skipped }
 }
 
 function validSettings(value: unknown): HandheldSettings | null {
@@ -170,12 +397,17 @@ function validSettings(value: unknown): HandheldSettings | null {
   const volume = s.startupVolume
   if (!(volume === null || (Number.isInteger(volume) && (volume as number) >= 0 && (volume as number) <= 100))) return null
   if (s.backgrounds !== 'off' && s.backgrounds !== 'every-start' && s.backgrounds !== 'every-day') return null
-  if (typeof s.screensaver !== 'boolean' || typeof s.recordGames !== 'boolean') return null
+  if (typeof s.screensaver !== 'boolean' || typeof s.recordGames !== 'boolean' || typeof s.saveCopies !== 'boolean') return null
+  if (!(s.timeZone === null || isZoneName(s.timeZone))) return null
+  if (typeof s.setClock !== 'boolean') return null
   return {
     startupVolume: volume as number | null,
+    timeZone: s.timeZone,
     backgrounds: s.backgrounds,
     screensaver: s.screensaver,
-    recordGames: s.recordGames
+    recordGames: s.recordGames,
+    saveCopies: s.saveCopies,
+    setClock: s.setClock
   }
 }
 
@@ -281,7 +513,7 @@ async function writeFileSafely(dir: string, name: string, bytes: Buffer): Promis
 /* ---- Reading the card ---- */
 
 /** Looks at the card and says what the helper has, what it is set to, and which pictures and themes it can use. Only reads it, except that it keeps themes.conf up to date. */
-export async function readHandheld(drive: Drive): Promise<HandheldStatus> {
+export async function readHandheld(drive: Drive, options: { refreshThemes: boolean } = { refreshThemes: true }): Promise<HandheldStatus> {
   const notes: string[] = []
   try {
     const card = await cardFor(drive)
@@ -291,11 +523,13 @@ export async function readHandheld(drive: Drive): Promise<HandheldStatus> {
     let settings: HandheldSettings = { ...DEFAULT_SETTINGS }
     let version: string | null = null
     let removeRequested = false
+    let choices: Record<string, string> = {}
     const settingsFile = await readFileSafely(join(studio, SETTINGS), MAX_SETTINGS_BYTES)
     if (settingsFile.kind === 'file') {
-      const parsed = parseSettings(settingsFile.text)
+      const parsed = parseFull(settingsFile.text)
       settings = parsed.settings
       removeRequested = parsed.removeRequested
+      choices = parsed.choices
       version = settingsFile.version
     } else if (settingsFile.kind === 'big') {
       notes.push('The settings file is too big to be ours, so the handheld app does nothing with it. Saving settings will replace it.')
@@ -324,15 +558,55 @@ export async function readHandheld(drive: Drive): Promise<HandheldStatus> {
     if (removeRequested) notes.push('Removal is waiting. Open RK3326 Studio from the Tools menu on the handheld.')
     if (settings.backgrounds !== 'off' && pictures.length === 0) notes.push('Backgrounds are on, but there are no pictures yet.')
 
-    await refreshThemesConf(studio, scans, notes)
-    return { helper, settings, version, backgrounds: pictures, themes, notes }
+    // The only write in here. A card that has just been opened is only looked at, so the caller can leave it out.
+    if (options.refreshThemes) await refreshThemesConf(studio, scans, notes)
+    const effects = await readEffectList(studio)
+    const wifi = await readWifi(studio)
+    return { helper, settings, choices, effects, version, backgrounds: pictures, themes, notes, wifi }
   } catch {
     return emptyStatus(['The card could not be read safely. Nothing was changed.'])
   }
 }
 
 function emptyStatus(notes: string[]): HandheldStatus {
-  return { helper: 'not-installed', settings: { ...DEFAULT_SETTINGS }, version: null, backgrounds: [], themes: [], notes }
+  return { helper: 'not-installed', settings: { ...DEFAULT_SETTINGS }, choices: {}, effects: null, version: null, backgrounds: [], themes: [], notes, wifi: { kind: 'not-checked' } }
+}
+
+/** The screen effects the handheld listed, read from its folder on the card. null when there is no list. */
+async function readEffectList(studio: string): Promise<EffectList | null> {
+  const file = await readFileSafely(join(studio, EFFECT_FILE), MAX_EFFECT_LIST_BYTES)
+  return file.kind === 'file' ? parseEffectList(file.text) : null
+}
+
+/** Only the Wi-Fi check, for the card's header. Reads two small files and changes nothing. */
+export async function readWifiCheck(drive: Drive): Promise<WifiView> {
+  try {
+    const card = await cardFor(drive)
+    if (!card.ok) return { kind: 'not-checked' }
+    return await readWifi(join(card.root, FOLDER))
+  } catch {
+    return wifiView('bad', null)
+  }
+}
+
+/** The Wi-Fi check the handheld wrote, judged against the card's last start (helper.json "time"). Unreadable is never "none". */
+async function readWifi(studio: string): Promise<WifiView> {
+  try {
+    const check = await readFileSafely(join(studio, WIFI_CHECK_FILE), MAX_WIFI_CHECK_BYTES)
+    if (check.kind === 'missing') return { kind: 'not-checked' }
+    if (check.kind !== 'file') return wifiView('bad', null)
+    const file = parseWifiCheck(check.text)
+    const status = await readFileSafely(join(studio, STATUS), MAX_STATUS_BYTES)
+    let startTime: string | null = null
+    if (status.kind === 'file') {
+      const data = JSON.parse(status.text) as unknown
+      const time = typeof data === 'object' && data !== null ? (data as Record<string, unknown>).time : undefined
+      startTime = typeof time === 'string' ? time : null
+    }
+    return wifiView(file ?? 'bad', startTime)
+  } catch {
+    return wifiView('bad', null)
+  }
 }
 
 function themeNote(scan: ThemeScan): string {
@@ -407,6 +681,7 @@ async function writeCard(drive: Drive, action: (root: string) => Promise<void>):
     return { status: 'done' }
   } catch (error) {
     if (error instanceof Changed) return { status: 'changed' }
+    if (error instanceof Refused) return { status: 'failed', reason: error.reason }
     return { status: 'failed', reason: reasonOf(error) }
   }
 }
@@ -414,11 +689,18 @@ async function writeCard(drive: Drive, action: (root: string) => Promise<void>):
 /** The settings on the card are not the ones that were read. */
 class Changed extends Error {}
 
+/** A change the app will not make, with the plain reason it gives the person. */
+class Refused extends Error {
+  constructor(readonly reason: 'settings-unreadable' | 'all-hidden' | 'games-unreadable' | 'effect-not-listed') {
+    super(reason)
+  }
+}
+
 /**
  * Copies the helper into the tools folder, and makes the settings file if there isn't one. The helper then runs once
  * from the Tools menu on the handheld. A different file with the same name is never replaced.
  */
-export async function installHelper(drive: Drive): Promise<HandheldOutcome> {
+export async function installHelper(drive: Drive, helpLevel: HelpLevel | null = null): Promise<HandheldOutcome> {
   return writeCard(drive, async (root) => {
     const tools = join(root, TOOLS)
     const studio = join(root, FOLDER)
@@ -428,7 +710,16 @@ export async function installHelper(drive: Drive): Promise<HandheldOutcome> {
     await ensureFolder(studio)
     await ensureFolder(join(studio, BACKGROUNDS)).catch(() => {})
     if ((await kindOf(join(studio, SETTINGS))) === 'missing') {
-      await writeFileSafely(studio, SETTINGS, Buffer.from(formatSettings(DEFAULT_SETTINGS, false), 'utf8'))
+      await writeFileSafely(studio, SETTINGS, Buffer.from(formatSettings(DEFAULT_SETTINGS, false, {}, [], undefined, undefined, null, helpLevel, false), 'utf8'))
+    } else if (helpLevel !== null) {
+      // An older card's settings get the answer too, and everything else in them is kept as it is.
+      const current = await readFileSafely(join(studio, SETTINGS), MAX_SETTINGS_BYTES)
+      if (current.kind === 'file') {
+        const parsed = parseFull(current.text)
+        if (parsed.helpLevel !== helpLevel) {
+          await writeFileSafely(studio, SETTINGS, Buffer.from(formatSettings(parsed.settings, parsed.removeRequested, parsed.choices, parsed.kept, parsed.menu, undefined, parsed.theme, helpLevel, false), 'utf8'))
+        }
+      }
     }
     const scans = await scanThemes(join(root, 'themes'))
     const themeText = Buffer.from(themesConf(scans), 'utf8')
@@ -448,19 +739,34 @@ export async function requestRemoval(drive: Drive): Promise<HandheldOutcome> {
     const studio = join(root, FOLDER)
     await ensureFolder(studio)
     const current = await readFileSafely(join(studio, SETTINGS), MAX_SETTINGS_BYTES)
-    const parsed = current.kind === 'file' ? parseSettings(current.text) : { settings: { ...DEFAULT_SETTINGS }, removeRequested: false }
-    if (parsed.removeRequested) return
-    await writeFileSafely(studio, SETTINGS, Buffer.from(formatSettings(parsed.settings, true), 'utf8'))
+    const parsed = current.kind === 'file' ? parseFull(current.text) : null
+    if (parsed?.removeRequested) return
+    const settings = parsed?.settings ?? { ...DEFAULT_SETTINGS }
+    await writeFileSafely(
+      studio,
+      SETTINGS,
+      Buffer.from(formatSettings(settings, true, parsed?.choices, parsed?.kept, parsed?.menu, undefined, parsed?.theme ?? null, parsed?.helpLevel ?? null), 'utf8')
+    )
   })
 }
 
 /**
  * Saves the settings. `version` must be the one from the last read, or the save is refused as changed. A removal
- * request already on the card is kept.
+ * request already on the card is kept. `choices` are the emulator settings; leave it out to keep the card's own.
+ * Lines this version does not know are kept as they are.
  */
-export async function saveSettings(drive: Drive, settings: HandheldSettings, version: string | null): Promise<HandheldOutcome> {
+export async function saveSettings(
+  drive: Drive,
+  settings: HandheldSettings,
+  version: string | null,
+  choices?: Record<string, string>,
+  helpLevel?: HelpLevel | null,
+  removeCopies: boolean = false
+): Promise<HandheldOutcome> {
   const valid = validSettings(settings)
   if (valid === null) return { status: 'failed', reason: 'invalid' }
+  const chosen = choices === undefined ? undefined : validChoices(choices)
+  if (choices !== undefined && chosen === null) return { status: 'failed', reason: 'invalid' }
   if (version !== null && (typeof version !== 'string' || !SHA256.test(version))) return { status: 'failed', reason: 'invalid' }
   return writeCard(drive, async (root) => {
     const studio = join(root, FOLDER)
@@ -468,9 +774,96 @@ export async function saveSettings(drive: Drive, settings: HandheldSettings, ver
     const current = await readFileSafely(join(studio, SETTINGS), MAX_SETTINGS_BYTES)
     const currentVersion = current.kind === 'file' ? current.version : null
     if (currentVersion !== version) throw new Changed()
-    const removeRequested = current.kind === 'file' ? parseSettings(current.text).removeRequested : false
-    await writeFileSafely(studio, SETTINGS, Buffer.from(formatSettings(valid, removeRequested), 'utf8'))
+    const parsed = current.kind === 'file' ? parseFull(current.text) : null
+    const next = chosen === undefined || chosen === null ? parsed?.choices ?? {} : chosen
+    // A screen effect can only be one the handheld listed at its last start. Any other name is refused, nothing is written.
+    const listed = await readEffectList(studio)
+    for (const id of EFFECT_IDS) {
+      const name = next[id]
+      if (name !== undefined && !listed?.options.some((option) => option.name === name)) throw new Refused('effect-not-listed')
+    }
+    await writeFileSafely(
+      studio,
+      SETTINGS,
+      Buffer.from(
+        formatSettings(valid, parsed?.removeRequested ?? false, next, parsed?.kept ?? [], parsed?.menu, undefined, parsed?.theme ?? null, helpLevel ?? parsed?.helpLevel ?? null, removeCopies === true),
+        'utf8'
+      )
+    )
+    // Turning the clock choice off removes the last-seen time as well, so nothing is left behind.
+    if (!valid.setClock) await removeFileIfThere(join(studio, STATE_FOLDER, CLOCK_SEEN))
   })
+}
+
+/**
+ * Sets the theme the handheld uses at its next start, or the menu's own theme when `name` is null. Only the theme
+ * line changes; every other line is kept. The handheld checks that the theme is still on the card before it uses it.
+ */
+export async function saveTheme(drive: Drive, name: string | null): Promise<HandheldOutcome> {
+  if (name !== null && !isThemeName(name)) return { status: 'failed', reason: 'invalid' }
+  return writeCard(drive, async (root) => {
+    const studio = join(root, FOLDER)
+    await ensureFolder(studio)
+    const current = await readFileSafely(join(studio, SETTINGS), MAX_SETTINGS_BYTES)
+    if (current.kind === 'big') throw new Refused('settings-unreadable')
+    const parsed = current.kind === 'file' ? parseFull(current.text) : null
+    const settings = parsed?.settings ?? DEFAULT_SETTINGS
+    await writeFileSafely(
+      studio,
+      SETTINGS,
+      Buffer.from(formatSettings(settings, parsed?.removeRequested ?? false, parsed?.choices ?? {}, parsed?.kept ?? [], parsed?.menu, undefined, name, parsed?.helpLevel ?? null), 'utf8')
+    )
+  })
+}
+
+/**
+ * The theme the card asks the handheld to use. `readable` is false when the card's settings could not be read, so
+ * the answer is "can't tell" rather than "none". Reads only.
+ */
+export async function chosenTheme(drive: Drive): Promise<{ name: string | null; readable: boolean }> {
+  const card = await cardFor(drive).catch(() => null)
+  if (card === null || !card.ok) return { name: null, readable: false }
+  try {
+    const current = await readFileSafely(join(card.root, FOLDER, SETTINGS), MAX_SETTINGS_BYTES)
+    if (current.kind === 'missing') return { name: null, readable: true }
+    if (current.kind !== 'file') return { name: null, readable: false }
+    return { name: parseFull(current.text).theme, readable: true }
+  } catch {
+    return { name: null, readable: false }
+  }
+}
+
+/** The desktop's SSH request file (rk3326-studio/ssh-request.txt). Same safe write as the settings file. */
+export const SSH_REQUEST_FILE = 'ssh-request.txt'
+export const SSH_ANSWER_FILE = 'ssh-answer.txt'
+const SSH_FILE_LIMIT = 1024
+
+export async function saveSshRequest(drive: Drive, text: string): Promise<HandheldOutcome> {
+  if (Buffer.byteLength(text, 'utf8') > SSH_FILE_LIMIT) return { status: 'failed', reason: 'invalid' }
+  return writeCard(drive, async (root) => {
+    const studio = join(root, FOLDER)
+    await ensureFolder(studio)
+    await writeFileSafely(studio, SSH_REQUEST_FILE, Buffer.from(text, 'utf8'))
+    // Every request removes the old answer, so an answer that is there later is for this request.
+    await removeFileIfThere(join(studio, SSH_ANSWER_FILE))
+  })
+}
+
+/**
+ * Reads one small SSH file the handheld or this app wrote: its text, null when it is not there, or "bad" when it is
+ * not a plain small file. Reads only.
+ */
+export async function readSshText(drive: Drive, name: string): Promise<string | null | 'bad'> {
+  try {
+    const card = await cardFor(drive)
+    if (!card.ok) return 'bad'
+    const read = await readFileSafely(join(card.root, FOLDER, name), SSH_FILE_LIMIT)
+    if (read.kind === 'missing') return null
+    if (read.kind !== 'file') return 'bad'
+    return read.text
+  } catch {
+    return 'bad'
+  }
 }
 
 /** Adds a picture for the helper to use. `bytes` must already be sized by the app: PNG or JPEG, at most 2 MB. */
@@ -519,6 +912,14 @@ function pictureKind(bytes: Uint8Array): 'png' | 'jpg' | null {
   return null
 }
 
+/** Removes a plain file when it is there. A link or a folder is refused, and nothing is removed then. */
+async function removeFileIfThere(path: string): Promise<void> {
+  const kind = await kindOf(path)
+  if (kind === 'missing') return
+  if (kind !== 'file') throw new Unsafe()
+  await unlink(path)
+}
+
 /** Writes a file under a new random name. Never replaces anything. */
 async function writeNew(dir: string, name: string, bytes: Buffer): Promise<void> {
   const target = join(dir, name)
@@ -538,4 +939,268 @@ async function writeNew(dir: string, name: string, bytes: Buffer): Promise<void>
     await unlink(temp).catch(() => {})
     throw error
   }
+}
+
+/* ---- Collections: one list per collection the handheld shows in its menu (see boot.sh, "Collections") ---- */
+
+const COLLECTIONS = 'collections'
+const COLLECTIONS_ARCHIVE = join('.rk3326-studio', 'archive', 'collections')
+const LIST_SUFFIX = '.list'
+const COLLECTION_NOTES_FILE = 'collections-notes.txt'
+export const MAX_LIST_BYTES = 512 * 1024
+export const MAX_LISTS = 50
+const MAX_NOTES_BYTES = 8 * 1024
+/** A collection's file name: no path parts, no commas, no control characters, no leading dot. Checked again on save. */
+const LIST_NAME = /^[^./\\:*?"<>|,\u0000-\u001f\u007f-\u009f][^/\\:*?"<>|,\u0000-\u001f\u007f-\u009f]{0,159}$/
+
+/** One list file as it is on the card. `text` is null when it could not be read safely or is too big. */
+export interface CollectionFile {
+  name: string
+  text: string | null
+  version: string | null
+}
+
+export type CollectionsRead =
+  | { ok: true; files: CollectionFile[]; notes: string; tooMany: boolean }
+  | { ok: false; reason: string }
+
+/** Reads every list the app wrote, and the notes the handheld left. Nothing is changed. */
+export async function readCollectionFiles(drive: Drive): Promise<CollectionsRead> {
+  try {
+    const card = await cardFor(drive)
+    if (!card.ok) return { ok: false, reason: card.reason }
+    const dir = join(card.root, FOLDER, COLLECTIONS)
+    const kind = await kindOf(dir)
+    const files: CollectionFile[] = []
+    let tooMany = false
+    if (kind === 'folder') {
+      const names = (await readdir(dir)).filter((n) => n.endsWith(LIST_SUFFIX) && !n.startsWith('.')).sort()
+      tooMany = names.length > MAX_LISTS
+      for (const entry of names.slice(0, MAX_LISTS)) {
+        const name = entry.slice(0, -LIST_SUFFIX.length)
+        try {
+          const file = await readFileSafely(join(dir, entry), MAX_LIST_BYTES)
+          if (file.kind === 'file') files.push({ name, text: file.text, version: file.version })
+          else files.push({ name, text: null, version: null })
+        } catch {
+          files.push({ name, text: null, version: null })
+        }
+      }
+    } else if (kind !== 'missing') {
+      return { ok: false, reason: 'The collections folder on the card is not a normal folder, so nothing was read from it.' }
+    }
+    const notesFile = await readFileSafely(join(card.root, FOLDER, COLLECTION_NOTES_FILE), MAX_NOTES_BYTES).catch(() => ({ kind: 'missing' as const }))
+    const notes = notesFile.kind === 'file' ? notesFile.text : ''
+    return { ok: true, files, notes, tooMany }
+  } catch {
+    return { ok: false, reason: 'The card could not be read safely. Nothing was changed.' }
+  }
+}
+
+/**
+ * Writes one list as `collections/<name>.list`. `version` is the one the screen last read for this list, or null for
+ * a new one. A new list never replaces a file, including one whose name differs only in capitals.
+ */
+export async function saveCollectionList(drive: Drive, name: string, text: string, version: string | null): Promise<HandheldOutcome> {
+  const bytes = Buffer.from(text, 'utf8')
+  if (!LIST_NAME.test(name) || bytes.length > MAX_LIST_BYTES) return { status: 'failed', reason: 'invalid' }
+  if (version !== null && !SHA256.test(version)) return { status: 'failed', reason: 'invalid' }
+  return writeCard(drive, async (root) => {
+    const studio = join(root, FOLDER)
+    await ensureFolder(studio)
+    const dir = join(studio, COLLECTIONS)
+    await ensureFolder(dir)
+    const file = `${name}${LIST_SUFFIX}`
+    const current = await readFileSafely(join(dir, file), MAX_LIST_BYTES)
+    if (version === null) {
+      if (current.kind !== 'missing') throw new Changed()
+      const taken = (await readdir(dir)).some((n) => n.toLowerCase() === file.toLowerCase())
+      if (taken) throw new Changed()
+    } else if (current.kind !== 'file' || current.version !== version) {
+      throw new Changed()
+    }
+    await writeFileSafely(dir, file, bytes)
+  })
+}
+
+/**
+ * Takes a list off the card by moving it to the archive, where it can be found again. Nothing is deleted. The
+ * handheld removes the collection it made from that list at its next start.
+ */
+export async function archiveCollectionList(drive: Drive, name: string, version: string): Promise<HandheldOutcome> {
+  if (!LIST_NAME.test(name) || !SHA256.test(version)) return { status: 'failed', reason: 'invalid' }
+  return writeCard(drive, async (root) => {
+    const dir = join(root, FOLDER, COLLECTIONS)
+    const file = `${name}${LIST_SUFFIX}`
+    const current = await readFileSafely(join(dir, file), MAX_LIST_BYTES)
+    if (current.kind !== 'file' || current.version !== version) throw new Changed()
+    let folder = root
+    for (const part of COLLECTIONS_ARCHIVE.split(/[\\/]/)) {
+      folder = join(folder, part)
+      await ensureFolder(folder)
+    }
+    let target = join(root, COLLECTIONS_ARCHIVE, file)
+    if ((await kindOf(target)) !== 'missing') {
+      target = join(root, COLLECTIONS_ARCHIVE, `${name}-${randomBytes(3).toString('hex')}${LIST_SUFFIX}`)
+    }
+    await rename(join(dir, file), target)
+  })
+}
+
+/**
+ * Whether this card holds the handheld app (tools/RK3326 Studio.sh). The handheld reads collections only from the
+ * system card, so a games-only card's lists show there only once the app is on the system card.
+ */
+export async function helperOnCard(drive: Drive): Promise<boolean> {
+  try {
+    const card = await cardFor(drive)
+    if (!card.ok) return false
+    const tool = await readFileSafely(join(card.root, TOOLS, HELPER_FILE), MAX_HELPER_BYTES)
+    return tool.kind === 'file' && tool.text.includes(MARKER)
+  } catch {
+    return false
+  }
+}
+
+/* ---- Consoles to show or hide, and their order ---- */
+
+/** The sort orders the menu supports, as its SortSystems values. "none" is the menu's own order (an empty value). */
+export const SORT_CHOICES = ['none', 'alpha', 'manufacturer', 'hardware', 'releaseDate'] as const
+export type SortChoice = (typeof SORT_CHOICES)[number]
+/** The two lines the app keeps for the menu. null means the line is not on the card. */
+export interface ConsoleMenuLines {
+  hidden: string[] | null
+  sort: SortChoice | null
+}
+/** A console folder name as the menu uses it: lower case, no dots or slashes. */
+const FOLDER_NAME = /^[a-z0-9][a-z0-9_-]{0,39}$/
+const MAX_HIDDEN = 200
+
+export interface ConsoleMenuRow {
+  folder: string
+  name: string
+  games: number
+  /** Hidden by the list the app saved. Consoles hidden on the handheld only are not known here. */
+  hidden: boolean
+}
+
+export type ConsoleMenuStatus =
+  | {
+      status: 'ok'
+      /** Consoles that have games on the card, by name. */
+      rows: ConsoleMenuRow[]
+      /** Known consoles with no games on the card. The menu already hides these. */
+      withoutGames: string[]
+      /** Every folder the saved list hides, including ones with no games. */
+      hidden: string[]
+      /** True when the card's settings file has a console list from the app. */
+      saved: boolean
+      sort: SortChoice | null
+      version: string | null
+      notes: string[]
+    }
+  | { status: 'failed'; reason: 'not-supported' | 'games-unreadable' }
+
+/** Folder names from a settings value: known consoles only, each once, in order. Anything else is dropped. */
+function folderList(value: string): string[] {
+  const names = new Set<string>()
+  for (const part of value.split(';')) {
+    if (FOLDER_NAME.test(part) && consoleInfo(part)) names.add(part)
+  }
+  return [...names].sort()
+}
+
+/** The folder names from a window's list, or null when any is not a known console or the list is too long. */
+function validHidden(value: unknown): string[] | null {
+  if (!Array.isArray(value) || value.length > MAX_HIDDEN) return null
+  for (const name of value) {
+    if (typeof name !== 'string' || !FOLDER_NAME.test(name) || !consoleInfo(name)) return null
+  }
+  return folderList((value as string[]).join(';'))
+}
+
+/** The console list and sort order the card has, with the game count of every console on it. Only reads. */
+export async function readConsoleMenu(drive: Drive): Promise<ConsoleMenuStatus> {
+  try {
+    const card = await cardFor(drive)
+    if (!card.ok) return { status: 'failed', reason: 'not-supported' }
+    const notes: string[] = []
+    const settingsFile = await readFileSafely(`${card.root}/${FOLDER}/${SETTINGS}`, MAX_SETTINGS_BYTES)
+    let menu: ConsoleMenuLines = { hidden: null, sort: null }
+    let version: string | null = null
+    if (settingsFile.kind === 'file') {
+      menu = parseFull(settingsFile.text).menu
+      version = settingsFile.version
+    } else if (settingsFile.kind === 'big') {
+      notes.push('The settings file is too big to be ours, so the console list cannot be read from it.')
+    } else {
+      notes.push('The handheld app is not on this card yet. Add it above, then save this list.')
+    }
+    // A count that fails must not look like "no games": the screen says it couldn't be read instead.
+    let summaries: ConsoleSummary[]
+    try {
+      summaries = await scanGames(card.root)
+    } catch {
+      return { status: 'failed', reason: 'games-unreadable' }
+    }
+    const hidden = new Set(menu.hidden ?? [])
+    const rows: ConsoleMenuRow[] = summaries.map((s) => ({ folder: s.folder, name: consoleName(s.folder), games: s.games, hidden: hidden.has(s.folder) }))
+    rows.sort((a, b) => a.name.localeCompare(b.name))
+    const counted = new Set(summaries.map((s) => s.folder))
+    const withoutGames = allConsoles().map((c) => c.folder).filter((f) => !counted.has(f))
+    return {
+      status: 'ok',
+      rows,
+      withoutGames,
+      hidden: menu.hidden ?? [],
+      saved: menu.hidden !== null || menu.sort !== null,
+      sort: menu.sort,
+      version,
+      notes
+    }
+  } catch {
+    return { status: 'failed', reason: 'not-supported' }
+  }
+}
+
+/**
+ * Saves which consoles the menu hides and its sort order. `hidden` is the full list of folders to hide; `version` is
+ * the one from the last read. `withGames` is the list of consoles that have games, from readConsoleMenu, counted
+ * before the card is locked; null when that count failed. Refuses, and changes nothing, when the settings can't be
+ * read, when the count is missing, or when no console with games would be left showing. Other settings lines are kept.
+ */
+export async function saveConsoleMenu(drive: Drive, hidden: unknown, sort: unknown, version: unknown, withGames: unknown): Promise<HandheldOutcome> {
+  const list = validHidden(hidden)
+  if (list === null || typeof sort !== 'string' || !(SORT_CHOICES as readonly string[]).includes(sort)) {
+    return { status: 'failed', reason: 'invalid' }
+  }
+  if (version !== null && (typeof version !== 'string' || !SHA256.test(version))) return { status: 'failed', reason: 'invalid' }
+  if (withGames !== null && validHidden(withGames) === null) return { status: 'failed', reason: 'invalid' }
+  return writeCard(drive, async (root) => {
+    const studio = `${root}/${FOLDER}`
+    const settingsPath = `${studio}/${SETTINGS}`
+    if ((await kindOf(studio)) !== 'folder') throw new Refused('settings-unreadable')
+    const current = await readFileSafely(settingsPath, MAX_SETTINGS_BYTES)
+    if (current.kind !== 'file') throw new Refused('settings-unreadable')
+    if (current.version !== version) throw new Changed()
+    // The menu hides consoles with no games, so only consoles with games count as "showing". The boot script checks too.
+    if (withGames === null) throw new Refused('games-unreadable')
+    const hiddenNow = new Set(list)
+    if (!(validHidden(withGames) as string[]).some((folder) => !hiddenNow.has(folder))) throw new Refused('all-hidden')
+    const parsed = parseFull(current.text)
+    await writeFileSafely(
+      studio,
+      SETTINGS,
+      Buffer.from(
+        formatSettings(parsed.settings, parsed.removeRequested, parsed.choices, parsed.kept, { hidden: list, sort: sort as SortChoice }, undefined, parsed.theme, parsed.helpLevel),
+        'utf8'
+      )
+    )
+  })
+}
+
+/** The folder list for the boot script: every known console folder, space-separated, in one line. */
+export function consoleFoldersTable(): string {
+  const folders = allConsoles().map((c) => c.folder).filter((f) => FOLDER_NAME.test(f))
+  return `CONSOLE_FOLDERS=' ${folders.join(' ')} '`
 }

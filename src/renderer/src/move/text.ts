@@ -98,10 +98,18 @@ const REFUSAL_WORDS: Record<FlashRefusal, string> = {
 
 /** What happened to the card after a write, in plain words, and what to do next. */
 export function flashOutcomeText(outcome: FlashOutcome): { title: string; body: string; next: string; tone: 'good' | 'bad' } {
+  if (outcome.status === 'done' && !outcome.checked) {
+    return {
+      title: 'The new card is written. It is not checked.',
+      body: 'You chose to skip the check, so nothing shows that the card matches the image. If the handheld does not start, write the card again and keep the check on.',
+      next: 'Next: choose your handheld.',
+      tone: 'bad'
+    }
+  }
   if (outcome.status === 'done') {
     return {
-      title: 'The new card is written.',
-      body: 'The card now holds the system. Nothing else was changed.',
+      title: 'The new card is written and checked.',
+      body: `${outcome.bytes.toLocaleString()} bytes were read back and match the image. Nothing else was changed.`,
       next: 'Next: choose your handheld.',
       tone: 'good'
     }
@@ -125,7 +133,7 @@ export function flashOutcomeText(outcome: FlashOutcome): { title: string; body: 
   if (outcome.reason === 'card-removed') {
     return {
       title: 'The card was taken out during the write.',
-      body: 'It may be part-written. Plug it back in.',
+      body: 'It may be part-written, and it was not verified. Plug it back in.',
       next: 'Write it again, to this card, before you use it.',
       tone: 'bad'
     }
@@ -143,9 +151,25 @@ export function flashOutcomeText(outcome: FlashOutcome): { title: string; body: 
     : { title: 'The write stopped before the card changed.', body: 'Nothing was written.', next: 'Try again when you are ready.', tone: 'bad' }
 }
 
+/** A line of "Check this computer", in plain words. */
+export function checkWord(state: 'fine' | 'attention' | 'unknown' | 'looking'): string {
+  switch (state) {
+    case 'fine':
+      return 'Fine'
+    case 'looking':
+      return 'Looking…'
+    case 'attention':
+      return 'Needs attention'
+    default:
+      return "Couldn't tell"
+  }
+}
+
 /** Why the app didn't start the write: the gate reasons from the main process. */
 export function blockedText(why: string): string {
   switch (why) {
+    case 'battery':
+      return 'This computer is on battery. Plug it in before a card is written, or choose Write anyway.'
     case 'setting-off':
       return 'Card writing is off. Tick the box above to turn it on, then try again.'
     case 'wrong-word':
@@ -154,8 +178,20 @@ export function blockedText(why: string): string {
       return 'Run the practice first, for this card and this image.'
     case 'busy':
       return 'Something else is using the card work. Wait for it to finish.'
+    case 'card-file-list':
+      return "This card's file list is damaged, so nothing was written. Back up this card first."
     case 'no-card':
       return 'That card is no longer there. Look at the card list again.'
+    case 'hash-mismatch':
+      return 'This file does not match the hash you checked it against, so it can\'t be written. Download it again, then check it.'
+    case 'not-checked':
+      return 'This file has not been checked. Tick the box on the download step to go on without a check.'
+    case 'image-changed':
+      return 'The file has changed since it was checked, so it can\'t be written. Choose it again so it can be checked.'
+    case 'other-chip':
+      return "Writing is blocked. The handheld's own card is for a different chip, not RK3326 or PX30, so a new system won't run on this handheld. Nothing was changed."
+    case 'unknown-chip':
+      return "Tick the box about the unknown chip first. We couldn't tell which chip the handheld has. Nothing was changed."
     default:
       return 'The write could not start. Nothing was changed.'
   }

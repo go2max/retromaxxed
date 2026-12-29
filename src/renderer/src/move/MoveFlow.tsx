@@ -8,6 +8,7 @@ import { StepSystem, StepDownload } from './StepSystem'
 import { StepWrite } from './StepWrite'
 import { StepHandheld } from './StepHandheld'
 import { StepStart, StepGames } from './StepStartGames'
+import { ComputerCheck } from './ComputerCheck'
 
 /** What every step gets. The step never sends a path or a folder: those come from dialogs in the main process. */
 export interface StepProps {
@@ -30,8 +31,9 @@ export function stepDone(view: MoveView, step: number): boolean {
       return view.copy.done || view.copy.skipped
     case 2:
       return view.systemId !== null
+    // Done only once the file is matched, or the person has ticked that it goes on unchecked. A mismatch is never done.
     case 3:
-      return view.image !== null
+      return view.image !== null && (view.hash?.status === 'matches' || view.uncheckedOk)
     case 4:
       return view.written !== null
     case 5:
@@ -99,13 +101,35 @@ export function MoveFlow({ card, onExit }: { card: CardReport; onExit: () => voi
     onExit()
   }
 
-  if (status === 'loading') return <p>Getting ready…</p>
-  if (status === 'gone') return <p className="callout problem">That card is no longer connected. Plug it back in to try again.</p>
-  if (status === 'error') return <p className="callout problem">The move couldn't be started. Nothing was changed.</p>
+  // The page shows at once. The card's own look (the flow's first read) may take a while on a big card, so the
+  // check at the top, which reads only disks and folders, is shown now and the steps come when they are ready.
+  const checkKey = view ? JSON.stringify([view.copy.folder, view.copy.choice ?? null, view.copy.done, view.copy.skipped, view.copy.plannedBytes ?? null, view.image !== null]) : ''
+  if (status === 'loading') {
+    return (
+      <section className="move" aria-labelledby="move-title">
+        <header className="move-head">
+          <div className="card-title">
+            <h1 id="move-title">Move to a new system</h1>
+            <div className="card-actions">
+              <button className="outline" onClick={onExit}>
+                Back to the card
+              </button>
+            </div>
+          </div>
+        </header>
+        <ComputerCheck driveId={driveId} refreshKey={checkKey} />
+        <p className="muted" role="status">
+          Looking at the card… the steps will show when this is done.
+        </p>
+      </section>
+    )
+  }
+  if (status === 'gone') return <p className="callout problem" role="alert">That card is no longer connected. Plug it back in to try again.</p>
+  if (status === 'error') return <p className="callout problem" role="alert">The move couldn't be started. Nothing was changed.</p>
   if (status === 'not-arkos' || !view) {
     return (
       <section className="move">
-        <p className="callout problem">This card doesn't hold ArkOS, so there is nothing to move from here.</p>
+        <p className="callout problem" role="alert">This card doesn't hold ArkOS, so there is nothing to move from here.</p>
         <p>
           <button className="outline" onClick={onExit}>
             Back to the card
@@ -138,6 +162,8 @@ export function MoveFlow({ card, onExit }: { card: CardReport; onExit: () => voi
           Work through the steps in order. Your progress is kept, so you can close the app and carry on later. Your old card is only read, and never changed.
         </p>
       </header>
+
+      <ComputerCheck driveId={driveId} />
 
       <ul className="move-steps">
         {STEP_TITLES.map((title, i) => {
@@ -228,7 +254,9 @@ export function NextStep({ props, step, label = 'Next' }: { props: StepProps; st
 /** A progress bar for one job. Shown only while that job runs. The time left comes from the samples kept for it. */
 export function JobProgress({ progress, label }: { progress: Progress | null; label: string }) {
   if (!progress) return null
-  const detail = progress.stage ? stageText(progress.stage) : null
+  // The stage is the label when the caller uses it as one: say it once, not twice.
+  const stage = progress.stage ? stageText(progress.stage) : null
+  const detail = stage !== null && stage !== label ? stage : null
   return (
     <div className="backup-progress" role="status" aria-live="polite">
       <span>
