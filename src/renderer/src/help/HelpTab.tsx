@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { atoZ, linkedFrom, searchHelp, topicsByKind } from '../../../core/help-search'
 import type { HelpEntry } from '../../../core/help'
 import { canOpenPage, entryById, helpEntries, helpProblems } from './entries'
 import './help.css'
 
-/** What the Help tab last showed. Kept while the app runs, so a closed and reopened Help is where it was. */
-const memory: { query: string; view: string | null; scroll: number } = { query: '', view: null, scroll: 0 }
+/** What was typed and where the list was scrolled. Kept while the app runs, so a closed and reopened Help keeps them. */
+const memory: { query: string; scroll: number } = { query: '', scroll: 0 }
 
 interface HelpTabProps {
   /** An entry to open at once (set when a word or error asks for one). */
@@ -24,7 +24,7 @@ interface HelpTabProps {
  */
 export function HelpTab({ startId, hasCard, onClose, onOpenPage }: HelpTabProps) {
   const [query, setQuery] = useState(memory.query)
-  const [viewId, setViewId] = useState<string | null>(startId ?? memory.view)
+  const [viewId, setViewId] = useState<string | null>(startId)
   const rootRef = useRef<HTMLElement>(null)
   const headRef = useRef<HTMLHeadingElement>(null)
 
@@ -34,13 +34,14 @@ export function HelpTab({ startId, hasCard, onClose, onOpenPage }: HelpTabProps)
   useEffect(() => {
     memory.query = query
   }, [query])
-  useEffect(() => {
-    memory.view = viewId
-  }, [viewId])
   // Coming back to the list puts the scroll where it was; a new entry starts at its heading.
   useEffect(() => {
-    if (viewId === null) window.scrollTo(0, memory.scroll)
-    else headRef.current?.focus()
+    if (viewId === null) {
+      window.scrollTo(0, memory.scroll)
+      document.getElementById('help-search')?.focus()
+    } else {
+      headRef.current?.focus()
+    }
   }, [viewId])
   useEffect(() => {
     const save = () => {
@@ -50,17 +51,22 @@ export function HelpTab({ startId, hasCard, onClose, onOpenPage }: HelpTabProps)
     return () => window.removeEventListener('scroll', save)
   }, [])
 
-  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key !== 'Escape') return
-    // Stops the Tools tab from also leaving a tool that is open underneath.
-    event.preventDefault()
-    if (viewId !== null) setViewId(null)
-    else onClose()
-  }
+  // Escape works wherever the focus is. It is caught before the page sees it, so the Tools tab underneath does not
+  // also leave a tool that is open.
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      event.preventDefault()
+      if (viewId !== null) setViewId(null)
+      else onClose()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [viewId, onClose])
 
   if (helpProblems.length > 0) {
     return (
-      <section className="help-screen" ref={rootRef} onKeyDown={onKeyDown}>
+      <section className="help-screen" ref={rootRef}>
         <h1 ref={headRef} tabIndex={-1}>Help</h1>
         <p className="callout problem" role="alert">
           The help texts could not be read, so none are shown. Nothing on the card was changed.
@@ -87,7 +93,7 @@ export function HelpTab({ startId, hasCard, onClose, onOpenPage }: HelpTabProps)
         hasCard={hasCard}
         headRef={headRef}
         rootRef={rootRef}
-        onKeyDown={onKeyDown}
+       
         onBack={() => setViewId(null)}
         onOpen={(id) => setViewId(id)}
         onOpenPage={onOpenPage}
@@ -97,7 +103,7 @@ export function HelpTab({ startId, hasCard, onClose, onOpenPage }: HelpTabProps)
 
   const hits = query.trim() ? searchHelp(helpEntries, query) : []
   return (
-    <section className="help-screen" ref={rootRef} onKeyDown={onKeyDown} aria-labelledby="help-title">
+    <section className="help-screen" ref={rootRef} aria-labelledby="help-title">
       <div>
         <h1 id="help-title" ref={headRef} tabIndex={-1}>
           Help
@@ -195,7 +201,6 @@ function EntryView({
   hasCard,
   headRef,
   rootRef,
-  onKeyDown,
   onBack,
   onOpen,
   onOpenPage
@@ -204,7 +209,6 @@ function EntryView({
   hasCard: boolean
   headRef: RefObject<HTMLHeadingElement | null>
   rootRef: RefObject<HTMLElement | null>
-  onKeyDown: (event: KeyboardEvent<HTMLElement>) => void
   onBack: () => void
   onOpen: (id: string) => void
   onOpenPage: (page: string) => void
@@ -215,7 +219,7 @@ function EntryView({
     (id, index, all) => all.indexOf(id) === index && id !== entry.id
   )
   return (
-    <section className="help-screen" ref={rootRef} onKeyDown={onKeyDown} aria-labelledby="help-entry-title">
+    <section className="help-screen" ref={rootRef} aria-labelledby="help-entry-title">
       <p>
         <button type="button" className="link" onClick={onBack}>
           Back to Help
