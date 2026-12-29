@@ -27,13 +27,12 @@ Job cases use `CardLocks`. Removing the `isDifferentCard` check fails 2 tests.
 - Two jobs, two cards: both claims held; one pulled (A releases, B keeps its card); one stopped (A releases, B untouched);
   one fails (finally releases A, B untouched); drive id changes hands (A stops, B untouched, the new card is judged from
   its own facts); a second job on A is refused while A is held.
-- Existing: card-locks, new-cards*, whole-chain: green (190 passed, 1 skipped as before).
 
 ## Not done
 - The parallel run: the guided set-up (`src/main/new-cards.ts`) still takes the whole-app claim (`claimApp`) and runs one
   step at a time through one queue and one saved step. Running a fill and a system write side by side needs that queue and
   the saved state split per card. Not built; the two jobs stay one after the other.
-- The set-up page: no reader-by-reader card list, no role swap, no per-card ERASE. Not built.
+- Set-up page: no reader list, no role swap, no per-card ERASE.
 - Not tested on a real reader or a hub with two cards on one connection.
 
 ## If this breaks, look at
