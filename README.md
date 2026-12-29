@@ -10,7 +10,7 @@ It's made for the R36S, R36H, Tekko and other handhelds with the RK3326 chip.
 
 > [!IMPORTANT]
 > **This is an early version, and there is no public download yet.**
-> The parts that change or write a card have only been tried on practice cards, not on a real one. Copy your card to your computer first, and only write to a card you can afford to lose.
+> Setting up new cards has been tested on three real cards in a Tekko, an R36S clone: a system card and a games card that both start and play, and a dArkOS card that is written and checked but not yet started. Those cards were made with the same steps the app is built on, run from the command line. The app's own buttons for writing a card have so far only run on practice cards. Copy your card to your computer first, and only write to a card you can afford to lose.
 
 ## What it does
 
