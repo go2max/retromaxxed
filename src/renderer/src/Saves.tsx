@@ -1,3 +1,4 @@
+import { SaveRepairs } from './SaveRepairs'
 import { CardFileListNotice, useFileListStatus } from './CardFileListNotice'
 import { KeepChoiceLine } from './KeepSavesAsk'
 import { MoreChoices } from './help-level/MoreChoices'
@@ -87,6 +88,7 @@ export function SavesTab({ driveId, saves, onOpenHistory }: { driveId: string; s
       {saves.result && <ResultNote result={saves.result.outcome} onOpenHistory={onOpenHistory} />}
       <SaveTimingNote />
       <KeepChoiceLine driveId={driveId} />
+      <SaveRepairs driveId={driveId} />
 
       {(data.gone.length > 0 || data.empty.length > 0) && <Attention gone={data.gone} empty={data.empty} saves={saves} />}
 

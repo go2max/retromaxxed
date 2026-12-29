@@ -65,7 +65,7 @@ describe('judgeSave (pure rules)', () => {
   it('reports a save with no game beside it as most likely not used', () => {
     const j = judgeSave(entry({ game: null }), [GBA_PAIR])
     expect(j.verdict).toBe('problem')
-    expect(j.reason).toContain('most likely not using it')
+    expect(j.reason).toContain('most likely looks beside the game')
   })
 
   it('reports a save whose files are all empty as having nothing to load', () => {
