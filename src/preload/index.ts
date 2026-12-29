@@ -14,6 +14,7 @@ import type { ThemeChoice } from '../core/theme'
 import type { UpdateState } from '../main/app-update'
 import { handheldApi } from './handheld-api'
 import { savesApi } from './saves-api'
+import { libraryApi } from './library-api'
 import type {
   ApplyOutcome,
   ArtImage,
@@ -30,6 +31,7 @@ import type {
   CardLayout,
   CardReport,
   ChangePlan,
+  AfterEject,
   ChangeCheck,
   ChangeRecord,
   Drive,
@@ -116,10 +118,19 @@ const moveApi = {
   }
 }
 
+/** The games-card formatter. Ids and the typed name only. */
+const formatApi = {
+  view: (systemDriveId: string): Promise<unknown> => ipcRenderer.invoke('format:view', systemDriveId),
+  run: (systemDriveId: string, cardId: string, options: { label: string; typedName: string | null }): Promise<unknown> =>
+    ipcRenderer.invoke('format:run', systemDriveId, cardId, options)
+}
+
 const api = {
   ...handheldApi,
   ...savesApi,
+  ...libraryApi,
   move: moveApi,
+  format: formatApi,
   listCards: (): Promise<Drive[]> => ipcRenderer.invoke('cards:list'),
   scanCard: (id: string): Promise<CardReport | null> => ipcRenderer.invoke('cards:scan', id),
   cardKinds: (): Promise<{ id: string; name: string; kind: CardLayout }[]> => ipcRenderer.invoke('cards:kinds'),
@@ -167,6 +178,7 @@ const api = {
   listChanges: (id: string): Promise<ChangeRecord[] | null> => ipcRenderer.invoke('changes:list', id),
   /** Changes that stopped partway, and how many records can't be read. Null while a change runs or the card can't be read. */
   checkChanges: (id: string): Promise<ChangeCheck | null> => ipcRenderer.invoke('changes:check', id),
+  afterEject: (id: string): Promise<AfterEject | null> => ipcRenderer.invoke('changes:after-eject', id),
   /** Compares the contents of copies, byte for byte, for files of equal size. Only reads. Null while another run or the card is missing. */
   compareCopies: (id: string, gameIds: string[]): Promise<SameContentResult | null> =>
     ipcRenderer.invoke('duplicates:compare', id, gameIds),
@@ -206,6 +218,12 @@ const api = {
   /** Makes a screenshot from the last scan into a picture, whole or filled. The screenshot is only read. */
   shotPicture: (id: string, shotId: number, mode: 'whole' | 'fill'): Promise<PickedPicture | { problem: string }> =>
     ipcRenderer.invoke('art:shot-picture', id, shotId, mode),
+  /** Crops the game's own picture to a box (numbers only). A missing or unreadable picture is refused. Same token as a new picture. */
+  cropArtPicture: (id: string, gameId: string, box: { x: number; y: number; width: number; height: number }): Promise<PickedPicture | { problem: string }> =>
+    ipcRenderer.invoke('art:crop-picture', id, gameId, box),
+  /** The box a crop preset gives for the game's picture, or null. */
+  cropPresetBox: (id: string, gameId: string, preset: 'whole' | 'square' | 'screen'): Promise<{ x: number; y: number; width: number; height: number } | null> =>
+    ipcRenderer.invoke('art:crop-preset', id, gameId, preset),
   artPicturePreview: (id: string, gameId: string, token: string): Promise<PictureChangePreview> =>
     ipcRenderer.invoke('art:picture-preview', id, gameId, token),
   /** Applies the previewed picture change. One Undo in History reverses it. */
@@ -267,12 +285,31 @@ const api = {
     restart: (): Promise<UpdateState> => ipcRenderer.invoke('update:restart'),
     openPage: (): Promise<void> => ipcRenderer.invoke('update:open-page')
   },
+  /** One sentence about where settings are kept, or null. Fixed words only, never a folder. */
+  settingsPlace: {
+    note: (): Promise<string | null> => ipcRenderer.invoke('settings-place:note')
+  },
   openProject: (): Promise<void> => ipcRenderer.invoke('links:project'),
   /** Opens the handheld app's code on GitHub. The address is fixed in the main process. */
   openHandheldSource: (): Promise<void> => ipcRenderer.invoke('links:handheld-app'),
   /** Opens the report form with these answers filled in. The address is built in the main process. */
   reportDevice: (fields: Record<string, string>): Promise<{ status: 'opened' | 'refused' | 'failed' }> =>
     ipcRenderer.invoke('links:report-device', fields),
+  /** Crash notes (#337): the start-up banner, hiding it, the test-only switch, and reports from the window. No paths come back. */
+  crash: {
+    banner: (): Promise<{ show: boolean; lines: string[] }> => ipcRenderer.invoke('crash:banner'),
+    dismiss: (): Promise<boolean> => ipcRenderer.invoke('crash:dismiss'),
+    forced: (): Promise<string | null> => ipcRenderer.invoke('crash:forced'),
+    report: (message: string, stack?: string): Promise<boolean> => ipcRenderer.invoke('crash:report', { message, stack }),
+    /** Called when the main process has kept a new note. Returns a function that stops listening. */
+    onNotice: (callback: () => void): (() => void) => {
+      const listener = (): void => callback()
+      ipcRenderer.on('crash:notice', listener)
+      return () => {
+        ipcRenderer.removeListener('crash:notice', listener)
+      }
+    }
+  },
   /** Names of this computer (kept out of the report text) and the app version. */
   deviceContext: (): Promise<{ privateWords: string[]; appVersion: string }> => ipcRenderer.invoke('links:device-context')
 }

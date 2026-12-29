@@ -62,14 +62,14 @@ export function parseRelease(json: unknown): ReleaseParse {
 }
 
 /** True when the address is https, on one of GitHub's own hosts, with no login details or odd port. */
-export function isAllowedUrl(text: string): boolean {
+export function isAllowedUrl(text: string, hosts: ReadonlySet<string> = ALLOWED_HOSTS): boolean {
   let url: URL
   try {
     url = new URL(text)
   } catch {
     return false
   }
-  return url.protocol === 'https:' && ALLOWED_HOSTS.has(url.hostname) && url.username === '' && url.password === '' && (url.port === '' || url.port === '443')
+  return url.protocol === 'https:' && hosts.has(url.hostname) && url.username === '' && url.password === '' && (url.port === '' || url.port === '443')
 }
 
 export interface AppUpdateSettings {
@@ -107,8 +107,13 @@ export type FetchLike = (url: string, init: { redirect: 'error'; credentials: 'o
  * there. GitHub's releases API answers without redirects, so nothing is lost. Stops at the size limit and when the body
  * goes quiet for too long.
  */
-export async function readChecked(fetchFn: FetchLike, url: string, limits: { maxBytes: number; stallMs: number; overallMs: number }): Promise<Uint8Array> {
-  if (!isAllowedUrl(url)) throw new DownloadRefused(/^https:\/\//i.test(url) ? 'host' : 'not-https')
+export async function readChecked(
+  fetchFn: FetchLike,
+  url: string,
+  limits: { maxBytes: number; stallMs: number; overallMs: number },
+  hosts: ReadonlySet<string> = ALLOWED_HOSTS
+): Promise<Uint8Array> {
+  if (!isAllowedUrl(url, hosts)) throw new DownloadRefused(/^https:\/\//i.test(url) ? 'host' : 'not-https')
   const controller = new AbortController()
   const overall = setTimeout(() => controller.abort(), limits.overallMs)
   try {

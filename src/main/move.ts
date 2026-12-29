@@ -169,10 +169,10 @@ interface Practice {
 let practiceWorld: Promise<Practice> | null = null
 
 /** Disk-shaped ids that pass the same checks as real ones. The fake writer never touches a device. */
-function practiceIds(): [string, string, string] {
-  if (process.platform === 'win32') return ['\\\\.\\PHYSICALDRIVE97', '\\\\.\\PHYSICALDRIVE98', '\\\\.\\PHYSICALDRIVE95']
-  if (process.platform === 'darwin') return ['/dev/disk97', '/dev/disk98', '/dev/disk95']
-  return ['/dev/sdy', '/dev/sdx', '/dev/sdw']
+function practiceIds(): [string, string, string, string] {
+  if (process.platform === 'win32') return ['\\\\.\\PHYSICALDRIVE97', '\\\\.\\PHYSICALDRIVE98', '\\\\.\\PHYSICALDRIVE95', '\\\\.\\PHYSICALDRIVE94']
+  if (process.platform === 'darwin') return ['/dev/disk97', '/dev/disk98', '/dev/disk95', '/dev/disk94']
+  return ['/dev/sdy', '/dev/sdx', '/dev/sdw', '/dev/sdv']
 }
 
 async function makePracticeCard(root: string, id: string, name: string, size: number, filled: boolean): Promise<{ drive: Drive; dir: string }> {
@@ -200,11 +200,13 @@ async function makePracticeGamesCard(root: string, id: string, name: string, siz
 function getPractice(): Promise<Practice> {
   practiceWorld ??= (async () => {
     const root = await mkdtemp(join(tmpdir(), 'rk3326-move-practice-'))
-    const [a, b, c] = practiceIds()
+    const [a, b, c, d] = practiceIds()
     const cards = new Map<string, { drive: Drive; dir: string }>()
     cards.set(a, await makePracticeCard(root, a, 'Practice card', 16_000_000_000, true))
     cards.set(b, await makePracticeCard(root, b, 'Practice small card', 2_000_000_000, false))
     cards.set(c, await makePracticeGamesCard(root, c, 'Practice games card', 8_000_000_000))
+    // A second empty games card, a different size, so the person has a real choice between two (as with two new cards).
+    cards.set(d, await makePracticeGamesCard(root, d, 'Practice second games card', 4_000_000_000))
     return { root, cards, saved: join(root, 'saved-games'), vault: join(root, 'backups') }
   })()
   return practiceWorld
