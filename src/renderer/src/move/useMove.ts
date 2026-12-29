@@ -59,6 +59,12 @@ export type ImageResult =
 
 export type WriteResult = { status: 'blocked'; why: string; found?: string | null } | { status: 'outcome'; outcome: FlashOutcome }
 
+/** A step that can't go ahead for a reason the person can act on. The words are for the screen. */
+export type Refused = { status: 'refused'; text: string }
+
+/** What the copy takes, as the window sends it. The main process checks it against the card. */
+export type CopyChoiceArg = { mode: 'all' } | { mode: 'saves' } | { mode: 'consoles'; consoles: string[] }
+
 export type ProgressKind = 'copy' | 'bring' | 'backup' | 'image' | 'write'
 export interface Progress {
   kind: ProgressKind
@@ -74,9 +80,11 @@ export const move = {
   begin: (id: string) => window.studio.move.begin(id) as Promise<{ status: 'ok'; view: MoveView } | { status: 'not-arkos' } | { status: 'gone' }>,
   startOver: (id: string) => window.studio.move.startOver(id),
   go: (id: string, step: number) => window.studio.move.go(id, step) as Promise<MoveView | null>,
-  copyChoose: (id: string) => window.studio.move.copyChoose(id) as Promise<MoveView | null>,
+  copyChoose: (id: string) => window.studio.move.copyChoose(id) as Promise<MoveView | Refused | null>,
+  copyConsoles: (id: string) => window.studio.move.copyConsoles(id) as Promise<string[] | null>,
+  copyChoice: (id: string, choice: CopyChoiceArg) => window.studio.move.copyChoice(id, choice) as Promise<MoveView | Refused | { status: 'failed'; why: string } | null>,
   copyPlan: (id: string) => window.studio.move.copyPlan(id) as Promise<CopyPlanView | null>,
-  copyStart: (id: string) => window.studio.move.copyStart(id) as Promise<MoveView | { status: 'failed'; why: string }>,
+  copyStart: (id: string) => window.studio.move.copyStart(id) as Promise<MoveView | Refused | { status: 'failed'; why: string }>,
   copySkip: (id: string) => window.studio.move.copySkip(id) as Promise<MoveView | null>,
   backup: (id: string) => window.studio.move.backup(id) as Promise<BackupOutcome | { status: 'failed'; why: string } | null>,
   pause: () => window.studio.move.pause(),
@@ -96,7 +104,7 @@ export const move = {
   practiceRun: (id: string, cardId: string) => window.studio.move.practiceRun(id, cardId) as Promise<FlashPlan | { status: 'failed'; why: string } | null>,
   write: (id: string, cardId: string, typed: string, anyway = false, acceptUnknown = false, skipCheck = false) =>
     window.studio.move.write(id, cardId, typed, anyway, acceptUnknown, skipCheck) as Promise<WriteResult>,
-  computerCheck: (id: string) => window.studio.move.computerCheck(id) as Promise<CheckResult | null>,
+  computerCheck: (id: string, fresh = false) => window.studio.move.computerCheck(id, fresh) as Promise<CheckResult | null>,
   cancelWrite: () => window.studio.move.cancelWrite(),
   rufusCard: (id: string, cardId: string) => window.studio.move.rufusCard(id, cardId) as Promise<MoveView | { status: 'failed'; why: string }>,
   models: (id: string) => window.studio.move.models(id) as Promise<ModelsView | null>,

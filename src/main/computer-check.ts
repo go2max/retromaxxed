@@ -21,14 +21,22 @@ import {
   type Facts,
   type FolderFact,
   type Need,
+  type PendingKey,
   type Purpose
 } from '../core/computer-check'
 
 export interface CheckInputs {
   /** The folder for the copy of the old card, or null when not chosen. */
   copyFolder: string | null
-  /** The copy's need: the planned size when known, else the most the old card's games partition can hold. */
-  copyNeed: Need
+  /** True when the copy is finished: it needs no space. */
+  copyDone: boolean
+  /** The copy's size when it has been planned (exact bytes). Null: the used space on the old card is measured. */
+  copyPlanned: number | null
+  /** Measures the used space of the old card's games partitions. Null when it can't be read. Slow on a big card. */
+  usedGames: () => Promise<number | null>
+  /** Test hooks: where the unpacker is, and how it is run. The app uses the bundled program. */
+  unpackerPath?: string
+  runUnpacker?: UnpackerRunner
   /** Downloads. Where the system download goes. */
   downloadFolder: string
   /** The folder where an archive is unpacked. */
@@ -156,19 +164,78 @@ export async function lookUsedGames(drive: Drive | null): Promise<number | null>
   return total
 }
 
-/** Looks at the computer and decides. Takes no busy flag and changes nothing. */
-export async function checkThisComputer(inputs: CheckInputs): Promise<CheckResult> {
-  const folders = await Promise.all([
-    lookFolder('copy', inputs.copyFolder),
-    lookFolder('download', inputs.downloadFolder),
-    lookFolder('unpack', inputs.unpackFolder)
-  ])
-  // A chosen image is already on this computer. Before one is chosen, the system's size is an estimate.
-  const needs: Need[] = [
-    inputs.copyNeed,
-    inputs.imageHere ? { purpose: 'download', bytes: 0, known: true } : needFor('download', ESTIMATE_SYSTEM_BYTES, false),
-    inputs.imageHere ? { purpose: 'unpack', bytes: 0, known: true } : needFor('unpack', ESTIMATE_SYSTEM_BYTES, false)
+/**
+ * Looks at the computer and reports. Every look runs at once. `onUpdate` is called at once with what is known (the
+ * rest says "Looking…") and again each time a look answers, so a slow look (a size count, the unpacker) never holds up
+ * the rest. Takes no busy flag and changes nothing. Resolves with the final result.
+ */
+export function checkThisComputer(inputs: CheckInputs, onUpdate: (r: CheckResult) => void = () => undefined): Promise<CheckResult> {
+  const folders: FolderFact[] = [
+    { purpose: 'copy', chosen: inputs.copyFolder !== null, disk: null, freeBytes: null, writable: null },
+    { purpose: 'download', chosen: true, disk: null, freeBytes: null, writable: null },
+    { purpose: 'unpack', chosen: true, disk: null, freeBytes: null, writable: null }
   ]
-  const unpacker = await lookUnpacker()
-  return decide({ folders, needs, power: lookPower(), unpacker })
+  const pending = new Set<PendingKey>()
+  const needs: Need[] = []
+  let unpacker: Facts['unpacker'] = { found: null, starts: null }
+  let power: Facts['power'] = null
+  let copyNeed: Need
+  if (inputs.copyDone) copyNeed = { purpose: 'copy', bytes: 0, known: true }
+  else if (inputs.copyPlanned !== null) copyNeed = { purpose: 'copy', bytes: inputs.copyPlanned, known: true }
+  else copyNeed = { purpose: 'copy', bytes: null, known: false }
+  needs.push(copyNeed)
+  needs.push(inputs.imageHere ? { purpose: 'download', bytes: 0, known: true } : needFor('download', ESTIMATE_SYSTEM_BYTES, false))
+  needs.push(inputs.imageHere ? { purpose: 'unpack', bytes: 0, known: true } : needFor('unpack', ESTIMATE_SYSTEM_BYTES, false))
+
+  const current = (): CheckResult => {
+    const pendingNow = [...pending]
+    return decide({ folders: [...folders], needs: [...needs], power, unpacker, pending: pendingNow })
+  }
+  const pendingOf = (key: PendingKey) => pending.add(key)
+  const done = (key: PendingKey) => {
+    pending.delete(key)
+    onUpdate(current())
+  }
+
+  // Folders: a folder not chosen has no look.
+  const purposes: Purpose[] = ['copy', 'download', 'unpack']
+  const targets: (string | null)[] = [inputs.copyFolder, inputs.downloadFolder, inputs.unpackFolder]
+  const looks: Promise<void>[] = []
+  purposes.forEach((purpose, i) => {
+    if (targets[i] === null) return
+    const key: PendingKey = `folder:${purpose}`
+    pendingOf(key)
+    looks.push(
+      lookFolder(purpose, targets[i]!).then((fact) => {
+        folders[i] = fact
+        done(key)
+      })
+    )
+  })
+  if (!inputs.copyDone && inputs.copyPlanned === null) {
+    pendingOf('size:copy')
+    looks.push(
+      withLimit<number | null>(() => inputs.usedGames(), null, LOOK_LIMIT_MS * 3).then((bytes) => {
+        needs[0] = { purpose: 'copy', bytes: bytes === null ? null : bytes, known: bytes !== null }
+        done('size:copy')
+      })
+    )
+  }
+  pendingOf('power')
+  power = lookPower()
+  pending.delete('power')
+  pendingOf('unpacker')
+  looks.push(
+    lookUnpacker({ path: inputs.unpackerPath, run: inputs.runUnpacker }).then((u) => {
+      unpacker = u
+      done('unpacker')
+    })
+  )
+
+  onUpdate(current())
+  return Promise.all(looks).then(() => {
+    const final = decide({ folders, needs, power, unpacker })
+    onUpdate(final)
+    return final
+  })
 }

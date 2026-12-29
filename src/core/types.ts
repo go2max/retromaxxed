@@ -17,7 +17,10 @@ export interface Partition {
 export interface Drive {
   /** The computer's own name for the drive, such as /dev/disk4 or \\.\PHYSICALDRIVE2. */
   id: string
+  /** The name shown on screen. A reader's generic name is replaced (see card-name.ts). */
   name: string
+  /** The computer's own name for the drive, as the reader reports it. For the details only. */
+  deviceName?: string
   size: number | null
   bus: string | null
   /** null means the computer didn't say. Treat that as "not safe". */
