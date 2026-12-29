@@ -14,6 +14,7 @@
  *   - Only the temporary files this engine makes (exact name pattern, inside its own marker folder) are removed.
  */
 import { appendVerified } from './verified-write'
+import { isSaveFileName } from './saves'
 import { createHash, randomBytes } from 'node:crypto'
 import {
   lstat,
@@ -32,7 +33,6 @@ import { consoleInfo } from './consoles'
 import { realpathOfNearest } from './real-path'
 import { identifyChip, identifySystem } from './identify'
 import { listGamesIn } from './listing'
-import { isSaveFileName } from './saves'
 import { checkDrive } from './safety'
 import { findBootPartition, gamesPartitions, scanBoot } from './scan'
 import { gamesCardVerdict, gamesPartitionOf, type CardShape } from './games-card'
@@ -71,9 +71,17 @@ export interface BringOptions extends CopyOptions {
   games?: GamesBring
 }
 
+/** The words for a folder with too little room. The check and the copy use the same words. */
+export const NO_ROOM_TEXT = 'There is not enough free space in that folder.'
+
 export interface SaveOptions extends CopyOptions {
   /** Also copy the set-aside games (.rk3326-studio/archive). They are left out unless asked for. */
   includeSetAside?: boolean
+  /**
+   * Narrow the copy to part of the card. savesOnly keeps only save files (and the save folders). consoles keeps only
+   * the console folders named (folder names as the card has them). Null: everything. Set by the person, never a path.
+   */
+  only?: { savesOnly: boolean; consoles: string[] | null }
   /** Every other drive the computer reports. A folder on any of them is refused. */
   otherDrives?: Drive[]
 }
@@ -161,7 +169,7 @@ async function guardedSave(drive: Drive, folder: string, options: SaveOptions): 
     return await prepareSave(drive, folder, options)
   } catch (error) {
     const stop = await toStop(error, folder)
-    const text = stop.reason === 'full' ? 'There is not enough free space in that folder.' : "This folder couldn't be checked safely."
+    const text = stop.reason === 'full' ? NO_ROOM_TEXT : "This folder couldn't be checked safely."
     return {
       plan: { files: 0, bytes: 0, existing: 0, freeBytes: null, tooBig: [], setAside: { games: 0, files: 0 }, refusal: text, notes: [] },
       refusal: { reason: stop.reason, text },
@@ -557,6 +565,21 @@ interface ManifestEntry {
 
 // ---- Save preparation ----
 
+/** The reason a path is left out by the person's choice of saves or consoles, or null to keep it. */
+export function narrowedOut(parts: string[], isDir: boolean, only: SaveOptions['only']): string | null {
+  if (!only) return null
+  if (only.consoles !== null && parts.length === 1) {
+    const keep = new Set(only.consoles.map((c) => lower(c)))
+    if (!keep.has(lower(parts[0]!))) return 'not chosen'
+  }
+  if (only.savesOnly && !isDir) {
+    const name = parts[parts.length - 1]!
+    const inSaveFolder = parts.slice(0, -1).some((p) => SAVE_FOLDERS.has(lower(p)))
+    if (!inSaveFolder && !isSaveFileName(name)) return 'not chosen'
+  }
+  return null
+}
+
 async function prepareSave(drive: Drive, folder: string, options: SaveOptions): Promise<SavePrep> {
   const notes: string[] = []
   const empty = (refusal: Refusal | null): SavePrep => ({
@@ -592,12 +615,13 @@ async function prepareSave(drive: Drive, folder: string, options: SaveOptions): 
       walk = await walkGames(part.mountPath!, (parts, isDir) => {
         const isArchive =
           isDir && parts.length === 2 && lower(parts[0]!) === STUDIO && lower(parts[1]!) === ARCHIVE
-        return isArchive && !options.includeSetAside ? 'set aside' : null
+        if (isArchive && !options.includeSetAside) return 'set aside'
+        return narrowedOut(parts, isDir, options.only)
       }, notes)
     } catch {
       return empty({ reason: 'other', text: "The games partition couldn't be read." })
     }
-    if (walk.pruned.length > 0) setAside = await countSetAside(part.mountPath!)
+    if (walk.pruned.some((p) => p.reason === 'set aside')) setAside = await countSetAside(part.mountPath!)
     for (const file of walk.files) {
       const problem = file.rel
         .split('/')
@@ -636,7 +660,7 @@ async function prepareSave(drive: Drive, folder: string, options: SaveOptions): 
     return { plan: { ...plan, refusal: text }, refusal: { reason: 'not-allowed', text }, jobs }
   }
   if (space.free < needed + SPACE_MARGIN) {
-    const text = 'There is not enough free space in that folder.'
+    const text = NO_ROOM_TEXT
     return { plan: { ...plan, refusal: text }, refusal: { reason: 'full', text }, jobs }
   }
   return { plan, refusal: null, jobs }

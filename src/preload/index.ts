@@ -68,7 +68,7 @@ const moveApi = {
     ipcRenderer.invoke('move:begin', driveId),
   startOver: (driveId: string): Promise<boolean> => ipcRenderer.invoke('move:start-over', driveId),
   go: (driveId: string, step: number): Promise<MoveView | null> => ipcRenderer.invoke('move:go', driveId, step),
-  copyChoose: (driveId: string): Promise<MoveView | null> => ipcRenderer.invoke('move:copy-choose', driveId),
+  copyChoose: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:copy-choose', driveId),
   copyPlan: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:copy-plan', driveId),
   copyStart: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:copy-start', driveId),
   copySkip: (driveId: string): Promise<MoveView | null> => ipcRenderer.invoke('move:copy-skip', driveId),
@@ -97,7 +97,9 @@ const moveApi = {
     skipCheck = false
   ): Promise<{ status: 'blocked'; why: string; found?: string | null } | { status: 'outcome'; outcome: FlashOutcome }> =>
     ipcRenderer.invoke('move:write', driveId, cardId, typed, anyway === true, acceptUnknown === true, skipCheck === true),
-  computerCheck: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:computer-check', driveId),
+  computerCheck: (driveId: string, fresh = false): Promise<unknown> => ipcRenderer.invoke('move:computer-check', driveId, fresh),
+  copyConsoles: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:copy-consoles', driveId),
+  copyChoice: (driveId: string, choice: unknown): Promise<unknown> => ipcRenderer.invoke('move:copy-choice', driveId, choice),
   cancelWrite: (): Promise<boolean> => ipcRenderer.invoke('move:write-cancel'),
   rufusCard: (driveId: string, cardId: string): Promise<unknown> => ipcRenderer.invoke('move:rufus-card', driveId, cardId),
   models: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:models', driveId),

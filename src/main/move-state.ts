@@ -56,7 +56,17 @@ export interface CopyRecord {
   done: boolean
   copied: number
   problems: string[]
+  /**
+   * The exact size of what this copy will take, from the last planning with the chosen set (all, saves, or some
+   * consoles). Null until planned. Cleared when the folder changes or the set changes.
+   */
+  plannedBytes?: number | null
+  /** Which part of the card is copied: everything, only the saves, or only the consoles picked. Default: everything. */
+  choice?: CopyChoice
 }
+
+/** What the copy takes from the old card. "consoles" lists console folder names as the card has them. */
+export type CopyChoice = { mode: 'all' } | { mode: 'saves' } | { mode: 'consoles'; consoles: string[] }
 
 /**
  * Where the games go, chosen in step 7. Null until the person chooses. "same": the new system card. "separate": a
