@@ -51,6 +51,16 @@ describe('the disc check runs before any emulator is suggested (#350)', () => {
     if (!gate.ok) expect(gate.reason).toMatch(/PSP game/)
   })
 
+  it('says a PSP disc kept in the psx folder belongs in the psp folder', async () => {
+    fixture = await makeCard('PSP disc in psx')
+    await mkdir(`${fixture.games}/psx`, { recursive: true })
+    await put(fixture.games, 'psx/Demo.bin', makeDisc({ psp: true }))
+    await put(fixture.games, 'psx/Demo.cue', 'FILE "Demo.bin" BINARY\r\n  TRACK 01 MODE2/2352\r\n    INDEX 01 00:00:00\r\n')
+    const gate = await discGate(driveOf(fixture), 'psx/Demo.cue')
+    expect(gate.ok).toBe(false)
+    if (!gate.ok) expect(gate.reason).toBe('This is a PSP game. It belongs in the psp folder. No other emulator is suggested for it here.')
+  })
+
   it('lets a whole disc through', async () => {
     fixture = await makeCard('Whole card')
     await mkdir(`${fixture.games}/psx`, { recursive: true })

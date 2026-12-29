@@ -99,6 +99,9 @@ export async function discGate(drive: Drive, gameId: string): Promise<DiscGate> 
   }
   if (folder !== 'psx') return { ok: true }
   const finding = await discFindingFor(join(located.root, folder), fileName).catch(() => null)
+  if (finding && finding.psp) {
+    return { ok: false, reason: 'This is a PSP game. It belongs in the psp folder. No other emulator is suggested for it here.' }
+  }
   if (finding && (finding.verdict === 'wont-start' || finding.verdict === 'likely-menu')) {
     const first = finding.reasons[0] ?? 'The disc file is not complete.'
     return { ok: false, reason: `The disc file fails the disc check: ${first} Fix the file first. Another emulator won't help with a broken disc, so none is suggested.` }
