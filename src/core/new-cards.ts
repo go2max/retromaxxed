@@ -13,6 +13,12 @@
  * - Nothing is written unless a card has been accepted in the same state and ERASE is typed for it.
  */
 
+/**
+ * The switch for real writes in this flow (copy, system card, games card, eject). Off: the start page shows the flow
+ * only as "Try it with practice cards". The main process checks this too, not only the window.
+ */
+export const NEW_CARDS_WRITES_ENABLED = false
+
 export const NEW_CARD_STEPS = ['old-card', 'system-card', 'games-card', 'into-handheld', 'compare'] as const
 export type NewCardStep = (typeof NEW_CARD_STEPS)[number]
 
@@ -36,8 +42,8 @@ export type Phase =
 export interface CardSeen {
   /** The card's size in bytes, from the drive. 0 when unknown. */
   sizeBytes: number
-  /** The layout as read: 'system' = our system layout, 'empty' = no partitions, 'other' = something else, 'unknown' = not read. */
-  layout: 'system' | 'empty' | 'other' | 'unknown'
+  /** The layout as the app's own scan reads it (see layoutFromScan). 'unknown' when the scan can't tell. */
+  layout: 'system' | 'games' | 'empty' | 'unknown'
   /** Is it the old card (same content at the start as the copy)? 'unknown' when that could not be checked. */
   isOldCard: boolean | 'unknown'
   /** Is it the card already accepted as the system card in this run? Only relevant for the games card. */
@@ -136,7 +142,7 @@ function trimNumber(n: number): string {
  * Pure: the caller supplies every fact.
  */
 export function judgeCard(step: NewCardStep, card: CardSeen, ctx: NewCardsContext): { ok: true; why: string } | { ok: false; why: string } {
-  if (!card.readable || card.layout === 'unknown') {
+  if (!card.readable) {
     return { ok: false, why: "I couldn't read this card. Nothing was changed on it. Take it out and put it in again." }
   }
   if (card.isOldCard === 'unknown') {
@@ -149,12 +155,16 @@ export function judgeCard(step: NewCardStep, card: CardSeen, ctx: NewCardsContex
     return { ok: true, why: `I see a card of ${sizeText(card.sizeBytes)}. I think it is your old card because it has our layout.` }
   }
   if (step === 'system-card') {
+    if (card.layout === 'unknown') return { ok: false, why: "I can't tell what is on this card, so I won't use it as a new card. Nothing was changed on it." }
+    if (card.layout !== 'empty') return { ok: false, why: 'This card has files on it, so it may be a system card. Put in an empty card for the system.' }
     if (card.sizeBytes < ctx.minSystemBytes) {
       return { ok: false, why: `This card is ${sizeText(card.sizeBytes)}. The system needs at least ${sizeText(ctx.minSystemBytes)}. Put in a bigger card.` }
     }
     return { ok: true, why: `I see a card of ${sizeText(card.sizeBytes)}. I think it is a new card because it is not your old card.` }
   }
   if (step === 'games-card') {
+    if (card.layout === 'unknown') return { ok: false, why: "I can't tell what is on this card, so I won't use it as a new card. Nothing was changed on it." }
+    if (card.layout === 'system') return { ok: false, why: 'This card has a system on it. Put in an empty card, or a card with only games.' }
     if (card.isSystemCardOfThisRun === 'unknown') {
       return { ok: false, why: "I couldn't tell whether this is the card we just made, so I won't use it. Nothing was changed on it." }
     }
@@ -167,6 +177,17 @@ export function judgeCard(step: NewCardStep, card: CardSeen, ctx: NewCardsContex
     return { ok: true, why: `I see a card of ${sizeText(card.sizeBytes)}. I think it is the second new card because it is not your old card or the system card.` }
   }
   return { ok: false, why: 'Nothing to check on this step.' }
+}
+
+/**
+ * The layout the app's own scan gives (src/core/scan.ts, scanCard): empty, games only, or anything with a system.
+ * Anything that may hold a system is 'system', so it is never offered as a new card. "Can't tell" is 'unknown'.
+ */
+export function layoutFromScan(s: { layout: 'system-and-games' | 'system-only' | 'games-only' | 'unknown'; empty: boolean | null | undefined; family: 'arkos-family' | 'emuelec-family' | 'unknown' }): CardSeen['layout'] {
+  if (s.layout === 'system-and-games' || s.layout === 'system-only' || s.family !== 'unknown') return 'system'
+  if (s.empty === true) return 'empty'
+  if (s.layout === 'games-only') return 'games'
+  return 'unknown'
 }
 
 /** The copy folder or the card has room for what is needed. */

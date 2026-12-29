@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   NEW_CARD_STEPS,
+  layoutFromScan,
   initialState,
   judgeCard,
   nextState,
@@ -398,3 +399,30 @@ describe('new cards: events in the wrong state change nothing', () => {
     expect(run(s, [{ type: 'type-erase', text: 'ERASE' }, { type: 'start' }]).phase).toBe('waiting-for-card')
   })
 })
+
+describe('new cards: the card layout, from the app scan', () => {
+  it('maps the scan to empty, games or system; anything that may hold a system is system', () => {
+    expect(layoutFromScan({ layout: 'unknown', empty: true, family: 'unknown' })).toBe('empty')
+    expect(layoutFromScan({ layout: 'games-only', empty: false, family: 'unknown' })).toBe('games')
+    expect(layoutFromScan({ layout: 'system-only', empty: false, family: 'arkos-family' })).toBe('system')
+    expect(layoutFromScan({ layout: 'unknown', empty: null, family: 'arkos-family' })).toBe('system')
+  })
+
+  it('says it cannot tell when the scan cannot, and never offers it as a new card', () => {
+    expect(layoutFromScan({ layout: 'unknown', empty: null, family: 'unknown' })).toBe('unknown')
+    const r = judgeCard('system-card', newCard({ layout: 'unknown' }), ctx)
+    expect(r.ok).toBe(false)
+    expect(r.ok === false && r.why).toMatch(/can't tell/)
+  })
+
+  it('a system card is never offered as a new card, for either new card step', () => {
+    expect(judgeCard('system-card', newCard({ layout: 'system' }), ctx).ok).toBe(false)
+    expect(judgeCard('games-card', newCard({ layout: 'system' }), ctx).ok).toBe(false)
+  })
+
+  it('the games card may be an empty card or a games-only card', () => {
+    expect(judgeCard('games-card', newCard({ layout: 'empty' }), ctx).ok).toBe(true)
+    expect(judgeCard('games-card', newCard({ layout: 'games' }), ctx).ok).toBe(true)
+  })
+})
+

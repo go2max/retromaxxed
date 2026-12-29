@@ -9,13 +9,15 @@ import { ipcMain } from 'electron'
 import { mkdir, open, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
-import type { Drive, Partition } from '../core/types'
+import type { Drive } from '../core/types'
 import {
+  NEW_CARDS_WRITES_ENABLED,
   initialState,
   nextState,
   pageFor,
   type CardSeen,
   type CopyProgress,
+  layoutFromScan,
   type NewCardsContext,
   type NewCardsEvent,
   type NewCardsState,
@@ -26,6 +28,7 @@ import { openCard } from '../core/flash/platform'
 import { prepareComposedFields, writeComposedJob } from '../core/flash/compose'
 import { FLASHING_ENABLED } from '../core/flash/switch'
 import { ejectDrive } from '../core/eject'
+import { scanCard } from '../core/scan'
 import { BLOCK_SENTENCE } from '../core/write-gate'
 import type { CompareView } from '../core/new-cards-compare'
 import { runHelperJob, type HelperJobDeps, type HelperJobResult } from './helper-job'
@@ -50,6 +53,8 @@ export interface WorkProgress {
 export interface NewCardsWork {
   /** SHA-256 of the first MB of the card, or null when it can't be read. */
   headOf(drive: Drive): Promise<string | null>
+  /** The card's layout from the app's own scan (layoutFromScan). */
+  layoutOf(drive: Drive): Promise<CardSeen['layout']>
   /** True when the saved copy is still there, has the card's size, and starts with the same MB. */
   copyIsGood(copy: { file: string; cardBytes: number; head: string }): Promise<boolean>
   copyOld(drive: Drive, folder: string, progress: WorkProgress, signal: AbortSignal): Promise<WorkOutcome>
@@ -59,6 +64,8 @@ export interface NewCardsWork {
 }
 
 export interface NewCardsHost {
+  /** True for the practice cards (files in the app's temporary folder). Real cards: false. */
+  practice?: boolean
   /** A card by its id, looked up now. Null when it is no longer in the reader. */
   findCard(id: string): Promise<Drive | null>
   /** True when the card's file-list check says don't write. */
@@ -151,13 +158,6 @@ export function writeSaved(path: string, saved: SavedNewCards): Promise<void> {
   return next
 }
 
-/** Layout as the app sees it from the partition list: 'empty', 'system' (a small first partition and more after it), or 'other'. */
-export function layoutOf(partitions: Partition[]): CardSeen['layout'] {
-  if (partitions.length === 0) return 'empty'
-  if (partitions.length >= 2) return 'system'
-  return 'other'
-}
-
 /** Builds the facts the pure steps judge from. Nothing here is a remembered disk number. */
 export async function seenFor(
   drive: Drive,
@@ -165,12 +165,13 @@ export async function seenFor(
 ): Promise<CardSeen> {
   const head = await ctx.work.headOf(drive)
   const readable = head !== null && drive.size !== null && drive.size > 0
+  const layout: CardSeen['layout'] = readable ? await ctx.work.layoutOf(drive) : 'unknown'
   const isOldCard: CardSeen['isOldCard'] = ctx.savedCopy === null ? false : head === null ? 'unknown' : head === ctx.savedCopy.head
   const isSystemCardOfThisRun: CardSeen['isSystemCardOfThisRun'] = ctx.systemHead === null ? false : head === null ? 'unknown' : head === ctx.systemHead
   const isAcceptedCard = ctx.acceptedId === drive.id && ctx.acceptedSize === drive.size
   return {
     sizeBytes: drive.size ?? 0,
-    layout: readable ? layoutOf(drive.partitions) : 'unknown',
+    layout,
     isOldCard,
     isSystemCardOfThisRun,
     readable,
@@ -343,6 +344,10 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
         return
       }
       case 'start': {
+        if (!NEW_CARDS_WRITES_ENABLED && !host.practice) {
+          notice = 'The guided set-up is not switched on in this version. Try it with practice cards.'
+          return
+        }
         const step = saved_.state.step
         if (step === 'old-card') {
           const folder = host.copiesFolder()
@@ -481,11 +486,17 @@ export interface RealDeps {
  * wired to this page yet: it reports 'not-available' so nothing is claimed.
  */
 export function makeRealWork(deps: RealDeps): NewCardsWork {
-  const enabled = deps.flashingEnabled ?? FLASHING_ENABLED
+  // Off while NEW_CARDS_WRITES_ENABLED is false: nothing is copied from or written to a card.
+  const enabled = NEW_CARDS_WRITES_ENABLED && (deps.flashingEnabled ?? FLASHING_ENABLED)
   const readerOf = (drive: Drive) => () => openCard(deps.platform, drive.id, 'read')
   return {
     async headOf(drive) {
       return headHash(readerOf(drive))
+    },
+    async layoutOf(drive) {
+      const report = await scanCard(drive, false, { quick: true }).catch(() => null)
+      if (!report) return 'unknown'
+      return layoutFromScan({ layout: report.layout, empty: report.empty, family: report.system.family })
     },
     async copyIsGood(copy) {
       try {

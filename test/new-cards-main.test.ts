@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest'
 vi.mock('electron', () => ({ ipcMain: { handle: () => undefined } }))
 
 import type { Drive, Partition } from '../src/core/types'
-import { initialState, type NewCardsState } from '../src/core/new-cards'
+import { initialState, type CardSeen, type NewCardsState } from '../src/core/new-cards'
 import {
   createNewCards,
   parseWindowEvent,
@@ -41,6 +41,7 @@ const drive = (id: string, size: number, partitions: Partition[] = twoParts): Dr
 function world(opts: { heads: Record<string, string>; copyIsGood?: boolean } = { heads: {} }) {
   const cards = new Map<string, Drive>()
   const heads = { ...opts.heads }
+  const layouts: Record<string, CardSeen['layout']> = {}
   const calls = { copy: 0, system: 0, games: 0, eject: 0, blocked: 0 }
   const work: NewCardsWork & {
     nextCopy: WorkOutcome
@@ -59,6 +60,9 @@ function world(opts: { heads: Record<string, string>; copyIsGood?: boolean } = {
     },
     async copyIsGood() {
       return opts.copyIsGood ?? true
+    },
+    async layoutOf(d) {
+      return layouts[d.id] ?? 'empty'
     },
     async copyOld(_d, _folder, progress, signal) {
       calls.copy++
@@ -88,6 +92,7 @@ function world(opts: { heads: Record<string, string>; copyIsGood?: boolean } = {
     }
   }
   const host: NewCardsHost = {
+    practice: true,
     findCard: async (id) => cards.get(id) ?? null,
     writeBlocked: async () => {
       calls.blocked++
@@ -327,3 +332,25 @@ describe('new cards: the whole flow with fakes', () => {
   })
 
 })
+
+describe('new cards: the switch for real writes', () => {
+  it('while NEW_CARDS_WRITES_ENABLED is false, a real card is never copied from or written to', async () => {
+    const w = world({ heads: { old: 'OLD' } })
+    w.cards.set('old', drive('old', 32 * GB))
+    const c = createNewCards({ ...w.host, practice: false }, { state: initialState(), copy: null, systemHead: null }, false)
+    await c.event({ type: 'check-card', driveId: 'old' })
+    const v = await c.event({ type: 'start' })
+    expect(w.calls.copy).toBe(0)
+    expect(v.notice).toMatch(/practice cards/)
+  })
+
+  it('practice cards still go through the same steps with the switch off', async () => {
+    const w = world({ heads: { old: 'OLD' } })
+    w.cards.set('old', drive('old', 32 * GB))
+    const c = createNewCards({ ...w.host, practice: true }, { state: initialState(), copy: null, systemHead: null }, false)
+    await c.event({ type: 'check-card', driveId: 'old' })
+    await c.event({ type: 'start' })
+    expect(w.calls.copy).toBe(1)
+  })
+})
+
