@@ -1,47 +1,46 @@
-# #349 Fill in by itself: cards, backup and moving (part: step 2, the system)
+# #349 Fill in by itself: setting up cards, backup and moving
 
 ## What it does
-In "Do it for me", step 2 of Move to a new system fills in the system when the app can tell: the card's board is known, and exactly one maintained system lists that board as confirmed and tested. The choice says where it came from ("From this card: its board is …") and the other systems sit under "Other systems". In "Let me decide" nothing is filled in and the list is as before.
+- **Set up my handheld** (Cards page): one start. It shows the backup place and room, then the six steps in order, then the cards. The person picks the handheld's card. The pick opens the existing move flow, which opens the first step not done.
+- **Backup first:** the place (the one chosen before, else the usual one) and its free space. Room is checked against the card's full size. Not enough: the missing amount is shown, the pick is blocked, and "Choose another place" is offered.
+- **Card roles:** old = the card with a system found; new = the empty one. Only from facts. Otherwise the start asks, and for two cards that look alike it shows "take one out and put it back".
+- **System (step 2):** in "Do it for me", filled in when exactly one system lists the board as tested. Other systems sit under "Other systems".
+- **Games card:** one card or two, from the system's own warnings; ROMS2 suggested for two.
+- **Handheld model (step 5):** picked only when board and screen both match one folder; otherwise the list.
+- **Practice board:** the sample card reports a labelled practice board, so the filled layout shows in a practice run.
 
 ## Files
-- `src/core/system-fill.ts`: the rule (`decideSystemFill`). Pure. It takes `autoFill` as a boolean, so core never reads the answer.
-- `src/main/move.ts`: `move:fill-system`. The window sends only the card id. The main process reads the board, the saved choice and the answer, then decides.
-- `src/main/move-state.ts`: optional `systemFrom` (the board a choice was filled from). Older saved flows read as "chosen by the person".
-- `src/preload/index.ts`, `src/renderer/src/move/useMove.ts`: one call, `fillSystem`.
-- `src/renderer/src/move/StepSystem.tsx`: the filled-in layout and the "Other systems" fold.
-- `test/system-fill.test.ts`: 16 tests. `docs/maintainers/filling-in.md`: the rule, the parts table and the field inventory row.
+src/core/set-up.ts, backup-room.ts, card-roles.ts, games-card-plan.ts, system-fill.ts, models.ts (pickModel), src/main/move.ts, move-state.ts, src/renderer/src/setup/SetUp.tsx, move/StepSystem.tsx, App.tsx, styles.css, docs/maintainers/filling-in.md.
 
 ## Decisions and why
-- Only one fill: the system. Backup, room check, card roles and the one "Set up my handheld" start are not built (see below).
-- Filled-in choices are stored in the move state (not only shown), so the step can continue later. They are cleared when the board changes.
-- A choice the person made is never replaced: `systemFrom` is null for it.
-- Untested-only or two-system matches are not filled in. Asking is safer than picking.
-- The practice card has no board by design (`move.ts`, the `board:` line). So the sample card always asks. The filled layout can only be seen on a real card.
+- No new IPC channel for the start. It uses the existing backup place calls and the existing scan and move.
+- Room uses the card's full size: a backup holds the card's files and there is no quick count. Safe, but it may ask for more room than a backup needs.
+- A system listed as untested doesn't count against a tested one. (A first real run showed the rule had refused a fill that was correct.)
+- The practice board is a real board name, so the layout can be seen. It is used only for the practice card.
+
+## Not done
+- Games card name is not yet shown in the move's games step; the rule is tested only.
+- "Empty" is not read by the scan, so card roles still ask on every run.
+- Backup, room and "Set up" have no pick-a-real-card run: no real card here.
 
 ## Tested
-- `npx tsc --noEmit`: passes. `npm run build`: passes.
-- `test/system-fill.test.ts`, `move-state`, `help-level`, `help-gate`: 50 pass.
-- Mutation: removing the "tested" check made one test fail. Restored.
-- Real app, sample card, step 2, both ways, 1080 and 640, light and dark (`work/349/*.png`). No page errors, no sideways overflow. The sample card says it can't tell which board it is for, so nothing is filled in either way.
-
-## Not tested or not done
-- The filled layout was not seen in the real app: no real card here. Only unit tests cover it.
-- A main-process test that calls the IPC handler: needs Electron. Covered instead by a source check (the handler takes only the card id) and by the decision tests.
-- Typed-value test: step 2 has no typed field, so only "a person's choice is kept" is tested.
-- Not built from the issue: backup first, room check, card roles, the games card's name, the handheld model, and "Set up my handheld". These are still typed.
-- The answer page is not on this branch, so the runs wrote `help-level.json` by hand.
+- Unit tests: system-fill, set-up, backup-room, card-roles, games-card-plan, model-pick, models, move-state, help-level, help-gate, help-level-card: 116 pass. tsc passes. Build passes.
+- Mutation: breaking the tested rule failed a test.
+- Real app, sample card, both ways, 1080 and 640, light and dark: pictures in work/349. No page errors, no sideways overflow.
+- IPC, real app: wrong card id, wrong system value, path-like folder: refused (null or unchanged). The check is in the run log.
 
 ## If this breaks, look at
-- Step 2 fills in the wrong system: `decideSystemFill` in `src/core/system-fill.ts`, then `suggestSystems` in `src/core/systems.ts`.
-- A chosen system disappears on reopen: `systemFrom` in `src/main/move-state.ts`, and the clear branch in `move:fill-system`.
-- "Chosen for you" shows in "Let me decide": `filledOption` in `StepSystem.tsx` (it needs `level === 'auto'`).
+- A system filled in wrongly: `decideSystemFill` in `src/core/system-fill.ts`.
+- Room wrong: `roomCheck` in `src/core/backup-room.ts`, and `place.freeBytes` from `backup-place:status`.
+- Old/new card wrong: `cardRoles` in `src/core/card-roles.ts`.
+- Model picked from the screen only: `pickModel` in `src/core/models.ts`, the `board` argument from `move:model-plan`.
 
 ## Done-when (#349)
-| Line | Status | Test or evidence |
+| Line | Status | Evidence |
 |---|---|---|
-| Normal old card and new one: start to ready needs no typing except erase guards | Not met | Only step 2 is filled in |
-| Two look-alike cards never told apart by a guess | Not changed here | Existing `pairCards` rules, untouched |
-| Every field on these pages is in the docs | Met for step 2 | `filling-in.md`, StepSystem row and rule |
-| "Let me decide" still shows every choice | Met for step 2 | `decideSystemFill` with `autoFill: false`; real run |
-| Tests: can tell, can't tell, wrong or damaged source, changed by the person | Partly | Can tell, can't tell, damaged saved field, changed card, person's choice kept |
-| Main refuses a wrong value whatever the window sends | Partly | Source test: handler takes only the card id; decision is in main |
+| Normal old and new card: start to ready needs no typing except erase guards | Not met | Only the start, backup, room, system and model steps are filled; the games name is not yet shown in the games step |
+| Two look-alike cards never told apart by a guess | Met | card-roles tests; take-out help |
+| Every field on these pages in the docs | Met | filling-in.md parts table and set-up section |
+| "Let me decide" still shows every choice | Met | system: autoFill false; real run shows the full list |
+| Tests: can tell, can't tell, wrong or damaged source, changed by the person | Partly | Can tell, can't tell, damaged saved fields, changed card, person's choice kept, bad values refused |
+| Main refuses wrong ids and values at each step | Partly | Real-app IPC run (bad id, bad system, bad folder) plus source tests. Not an automated Electron test in CI |
