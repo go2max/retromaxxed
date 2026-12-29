@@ -2,7 +2,7 @@
 
 This guide is for people who own a cheap handheld, such as an R36S, R36H or Tekko, and have never used GitHub. Each page is short. Each step is one thing to do.
 
-*Checked against the app's code on 2026-12-28. Not tried on a real handheld yet.*
+*Checked against the app's code on 2026-12-29. Not tried on a real handheld yet.*
 
 ## Before you start
 
@@ -25,8 +25,20 @@ This guide is for people who own a cheap handheld, such as an R36S, R36H or Tekk
 - [Black screen](black-screen.md)
 - [Games start and go back to the menu](games-menu.md)
 - [Hidden Mac files](mac-files.md)
+- [A game starts, then breaks partway](game-breaks.md)
 - [Make heavy games smoother](smoother-games.md)
 - [Ask for help safely](ask-for-help.md)
+
+## Everyday tasks
+
+- [Find a game](find-games.md) Search and filter the games on your card.
+- [Keep copies of your saves on this computer](save-copies.md) Put back an older save if one goes wrong.
+- [Share a save with a friend](share-saves.md) Send one save as a zip file.
+- [The shared library](shared-library.md) Not open yet.
+- [Wi-Fi on the handheld](wifi-handheld.md) Write your Wi-Fi name and password to the card.
+- [Let this computer connect to the handheld](computer-connect.md) Not in the app yet.
+- [Change the look](theme-change.md) The app's colours, and the handheld's pictures and sounds.
+- [Our small app on the handheld](handheld-app.md) What it is, what it changes and how to remove it.
 
 ## About this guide
 

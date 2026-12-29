@@ -24,6 +24,16 @@ These use the built-in sample card.
 ![Cheat codes for one game, with one switched off](images/app-cheats.png)
 *Finding duplicates.*
 
+![The Saves tab of the sample card, from its top](images/app-saves.png)
+*The Saves tab. The copies switch is further down the same tab.*
+
+![The same Saves tab in dark mode](images/app-saves-dark.png)
+
+![Wi-Fi for the handheld, at the top of the tool](images/app-wifi.png)
+*The Wi-Fi tool. The name and password boxes are further down.*
+
+![The same Wi-Fi tool in dark mode](images/app-wifi-dark.png)
+
 ![A preview listing the files that will move, with Set aside and Cancel buttons](images/app-preview.png)
 *A preview before anything changes.*
 

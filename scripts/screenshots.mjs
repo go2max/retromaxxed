@@ -69,6 +69,8 @@ try {
   await page.getByRole('checkbox', { name: 'Show gameplay pictures from the internet' }).waitFor()
   // The stand-in filter shows the games whose picture is the shared cartridge drawing on the sample card.
   await page.getByLabel('Show', { exact: true }).selectOption({ label: 'Stand-in picture' })
+  // Pictures load only when their row is on screen, so the first row is scrolled into view before waiting for a picture.
+  await page.locator('.art-box').first().scrollIntoViewIfNeeded()
   await page.locator('.art-box img').first().waitFor()
   // Pictures load when their row is near the screen, so each row is scrolled into view, then the page goes back to the top.
   for (const row of await page.locator('.art-rows li').all()) await row.scrollIntoViewIfNeeded()
@@ -108,10 +110,10 @@ try {
   await copy('Starlight Racer (Europe).zip').waitFor({ state: 'detached' })
 
   await page.getByRole('tab', { name: 'History' }).click()
-  await page.getByRole('button', { name: /^Undo / }).waitFor()
+  await page.getByRole('button', { name: /^Undo Set aside/ }).waitFor()
   await page.waitForTimeout(300)
   await page.screenshot({ path: `${folder}/app-history.png` })
-  await page.getByRole('button', { name: /^Undo / }).click()
+  await page.getByRole('button', { name: /^Undo Set aside/ }).click()
   await page.getByRole('button', { name: 'Put back' }).click()
   await page.locator('p.result', { hasText: '3 files put back.' }).waitFor()
 
@@ -138,6 +140,29 @@ try {
   await page.getByText(/^Backup finished and checked/).waitFor()
   await page.getByText('Open backup folder').waitFor()
   await page.screenshot({ path: `${folder}/app-backup.png` })
+
+  // Saves: the copies switch and the save list on the sample card. Nothing is changed here.
+  await page.getByRole('tab', { name: 'Saves' }).click()
+  await page.getByRole('heading', { name: 'Saves on this card' }).waitFor()
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: `${folder}/app-saves.png` })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.screenshot({ path: `${folder}/app-saves-dark.png` })
+  await page.emulateMedia({ colorScheme: 'light' })
+
+  // Wi-Fi for the handheld: the write form only. Nothing is typed, previewed or written.
+  await page.getByRole('tab', { name: 'Tools' }).click()
+  await page.getByRole('button', { name: 'Open Wi-Fi for the handheld' }).click()
+  await page.getByRole('heading', { name: 'Write the network name and password' }).waitFor()
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await page.waitForTimeout(300)
+  await page.screenshot({ path: `${folder}/app-wifi.png` })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.screenshot({ path: `${folder}/app-wifi-dark.png` })
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Open Wi-Fi for the handheld' }).waitFor()
 
   // Problems: the Games tab's Problems choice. The first check runs on opening; nothing is fixed here.
   await page.getByRole('tab', { name: 'Games' }).click()
