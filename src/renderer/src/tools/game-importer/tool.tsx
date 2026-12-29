@@ -11,6 +11,7 @@ interface PlanItem {
   console: string | null
   to: string | null
   group: string | null
+  warning: string | null
 }
 
 interface NeedChoice {
@@ -184,6 +185,7 @@ function Screen({ driveId, run, progress }: ToolScreenProps) {
                   {item.status === 'needs-choice' && (item.reason ?? 'Needs a console chosen above.')}
                   {item.status === 'refused' && `Not copied: ${item.reason}`}
                 </span>
+                {item.warning && <p className="warning small">{item.warning}</p>}
               </li>
             ))}
           </ul>

@@ -30,6 +30,7 @@ interface Listing {
   otherFiles: number
   cut: boolean
   message: string | null
+  viewing?: { folder: string; lines: string[]; steps: string[] }
 }
 
 interface RemovePreview {
@@ -56,6 +57,8 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
   const [fit, setFit] = useState<Fit>('fit')
   const [preview, setPreview] = useState<Preview | null>(null)
   const [listing, setListing] = useState<Listing | null>(null)
+  /** Kept apart from the list, so it stays on the page after a copy clears the list. */
+  const [viewing, setViewing] = useState<Listing['viewing'] | null>(null)
   const [chosen, setChosen] = useState<Set<number>>(new Set())
   const [removePreview, setRemovePreview] = useState<RemovePreview | null>(null)
   const [message, setMessage] = useState<string | null>(null)
@@ -70,6 +73,7 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
     if (!result.ok) return fail(result.reason)
     const value = result.value as Listing
     setListing(value)
+    if (value.viewing) setViewing(value.viewing)
     setChosen(new Set())
     setRemovePreview(null)
   }
@@ -267,11 +271,26 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
 
       <section className="photo-block">
         <h3>Seeing them on the handheld</h3>
-        <p className="muted small">
-          The copies go in the photos folder on the games partition. Showing them on the handheld has not been checked on a
-          real R36S yet, so this app does not set a slideshow. An image viewer, such as RetroArch's, may open them; try it
-          on your device first.
-        </p>
+        {viewing ? (
+          <>
+            {viewing.lines.map((line) => (
+              <p key={line} className="muted small">
+                {line}
+              </p>
+            ))}
+            {viewing.steps.length > 0 && (
+              <ol className="small">
+                {viewing.steps.map((step) => (
+                  <li key={step}>{step}</li>
+                ))}
+              </ol>
+            )}
+          </>
+        ) : (
+          <p className="muted small">
+            The copies go in the photos folder on the games partition. Look at the list to see what this card needs.
+          </p>
+        )}
       </section>
 
       {busy && (

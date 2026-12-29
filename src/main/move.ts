@@ -74,6 +74,8 @@ const isFail = (v: unknown): v is Fail => typeof v === 'object' && v !== null &&
 const SAMPLE_ID = 'sample'
 const RUFUS_URL = 'https://rufus.ie/'
 const TYPED_WORD = 'ERASE'
+/** Written to the history when the read-back was skipped. Never says the card was checked or verified. */
+const NOT_CHECKED_REASON = 'Written. Not checked: the card was not read back, so nothing shows it matches the image.'
 const MAX_CARDS = 60
 const PROGRESS = 'move:progress'
 
@@ -276,7 +278,7 @@ function practiceRunner(world: Practice): CommandRunner {
   return async (_file, args, options) => {
     const jobFile = args[args.length - 1]!
     const paths = jobPaths(dirname(jobFile))
-    const job = JSON.parse(readFileSync(jobFile, 'utf8')) as { token: string; targetId: string; imageSize: number }
+    const job = JSON.parse(readFileSync(jobFile, 'utf8')) as { token: string; targetId: string; imageSize: number; verify: boolean }
     const cancelled = () => existsSync(paths.cancel) || options.signal?.aborted === true
     const finish = (result: object) => writeFile(paths.result, JSON.stringify({ token: job.token, ...result }))
     const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -297,7 +299,7 @@ function practiceRunner(world: Practice): CommandRunner {
     }
     const entry = world.cards.get(job.targetId)
     if (entry) await practiceWrote(entry.dir, entry.drive)
-    await finish({ status: 'done', bytes: job.imageSize })
+    await finish({ status: 'done', bytes: job.imageSize, checked: job.verify })
     return { stdout: '', stderr: '' }
   }
 }
@@ -489,7 +491,7 @@ async function ledger(practice: boolean, host: MoveHost, drive: Drive | null, en
 }
 
 function outcomeWords(outcome: FlashOutcome): string {
-  if (outcome.status === 'done') return 'Written.'
+  if (outcome.status === 'done') return outcome.checked ? 'Written.' : NOT_CHECKED_REASON
   if (outcome.status === 'declined') return 'Permission was not given. The card was not touched.'
   if (outcome.status === 'refused') return 'The card was refused before anything changed.'
   return outcome.cardTouched ? 'The write stopped part-way. The card needs writing again.' : 'The write stopped before the card changed.'
@@ -939,7 +941,7 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
 
   // Writes. Every check is made again here: the setting, the typed word, the practice run, and the card itself.
   // anyway: the battery question's "write anyway". acceptUnknown: the window's tick for "the chip is not known". Both are checked here.
-  ipcMain.handle('move:write', async (event, driveId: unknown, cardId: unknown, typed: unknown, anyway: unknown, acceptUnknown: unknown) => {
+  ipcMain.handle('move:write', async (event, driveId: unknown, cardId: unknown, typed: unknown, anyway: unknown, acceptUnknown: unknown, skipCheck: unknown) => {
     const practice = isPractice(driveId)
     const state = await loadState(practice)
     if (!state?.image || typeof cardId !== 'string') return { status: 'blocked' as const, why: 'no-card' as const }
@@ -978,6 +980,8 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
       const outcome: FlashOutcome = await startFlash(
         {
           ...requestFor(state, drive, system, await oldCardNow(host, state)),
+          // skipCheck is the window's tick for "skip the check after writing". Only true skips; anything else checks.
+          verify: skipCheck !== true,
           onProgress: (p: FlashProgress) => sendTo(event.sender, { kind: 'write', ...p })
         },
         await flashDeps(practice, helperPath, async () => all)
@@ -996,8 +1000,8 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
         action: 'new-card',
         title: `Wrote ${system.name} to a new card`,
         items: [{ name: state.image.name }],
-        result: outcome.status === 'done' ? 'done' : 'failed',
-        reason: outcome.status === 'done' ? undefined : outcomeWords(outcome)
+        result: outcome.status === 'done' ? (outcome.checked ? 'done' : 'not-checked') : 'failed',
+        reason: outcome.status === 'done' && outcome.checked ? undefined : outcomeWords(outcome)
       })
       return { status: 'outcome' as const, outcome }
     } finally {

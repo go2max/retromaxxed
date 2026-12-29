@@ -59,11 +59,11 @@ function Confirm({ fix, onYes, onNo }: { fix: GameFix; onYes: () => void; onNo: 
     <div className="confirm problem-confirm" role="group" aria-label={`Confirm: ${shortLabel(fix)}`} onKeyDown={onKey}>
       <p>{fix.label}. Only this game's files change, and Undo puts them back.</p>
       <div className="inline-actions">
-        <button type="button" className="primary" autoFocus onClick={onYes}>
-          Make this change
-        </button>
-        <button type="button" className="outline" onClick={onNo}>
+        <button type="button" className="outline" autoFocus onClick={onNo}>
           Cancel
+        </button>
+        <button type="button" className="primary" onClick={onYes}>
+          Make this change
         </button>
       </div>
     </div>

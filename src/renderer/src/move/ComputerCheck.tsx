@@ -66,7 +66,7 @@ export function ComputerCheck({ driveId }: { driveId: string }) {
             </ul>
           )}
           {result.blocked.length > 0 && (
-            <ul className="callout problem" aria-label="Steps that can't go ahead yet">
+            <ul className="callout problem" role="alert" aria-label="Steps that can't go ahead yet">
               {result.blocked.map((b, i) => (
                 <li key={`${b.step}-${i}`}>
                   Step {b.step}: {b.text}

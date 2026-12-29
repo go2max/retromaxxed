@@ -40,6 +40,8 @@ export interface JobFields {
   imagePath: string
   imageSize: number
   imageSha256: string
+  /** false when the user skipped the read-back. The helper then writes without reading the card back. */
+  verify: boolean
   /** Random, per job. The helper repeats it in every result so the app can match them up. */
   token: string
 }
@@ -51,7 +53,7 @@ export interface FlashJob extends JobFields {
 
 const FIELD_KEYS = [
   'targetId', 'targetName', 'expectedSize', 'partitions', 'sourceCard', 'minCardBytes',
-  'imagePath', 'imageSize', 'imageSha256', 'token'
+  'imagePath', 'imageSize', 'imageSha256', 'verify', 'token'
 ] as const
 
 export function newToken(): string {
@@ -135,6 +137,7 @@ export function validateJob(raw: unknown, platform: NodeJS.Platform): Verdict {
   if (typeof raw.imagePath !== 'string' || !isSafePath(raw.imagePath, process.platform)) return { ok: false, reason: 'bad image path' }
   if (!safeInt(raw.imageSize, 1, MAX_IMAGE_BYTES)) return { ok: false, reason: 'bad image size' }
   if (!hex64(raw.imageSha256)) return { ok: false, reason: 'bad image hash' }
+  if (typeof raw.verify !== 'boolean') return { ok: false, reason: 'bad verify flag' }
   if (!hex64(raw.token)) return { ok: false, reason: 'bad token' }
   if (typeof raw.digest !== 'string' || !hex64(raw.digest)) return { ok: false, reason: 'bad digest' }
 

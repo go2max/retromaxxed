@@ -35,7 +35,7 @@ Each entry names the file that does the work and the test that covers it. Start 
 - Packaging steps: `scripts/after-pack.cjs`. The Package workflow is `.github/workflows/package.yml`.
 - Unsigned app warnings and how to get past them: `docs/run-the-app.md`.
 - Self-check that the packaged app starts: `src/main/self-check.ts` and `scripts/check-self-report.cjs`.
-- Downloads are kept 14 days, so an old run may have expired.
+- Downloads are kept 5 days, so an old run may have expired.
 
 ## A check fails on GitHub
 - **Busy machines.** Timing limits can fail on a loaded runner. The 10,000-game tests assert a loose limit (for example the 5-second check in `test/numeric-prefixes.test.ts`), so a slow run is not automatically a logic bug. Re-run the job once before changing code.
