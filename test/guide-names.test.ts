@@ -63,7 +63,11 @@ const ALLOWED: Record<string, string> = {
   "Couldn't read the check": 'a word the desktop app shows (src/renderer/src/handheld)',
   Waiting: 'a word the desktop app shows (src/renderer/src/tools/wifi-file)',
   'Preview setting aside': 'the start of a button label that ends in a count (src/renderer/src/tools/mac-leftovers)',
-  'Too big to keep here': 'a word the desktop app shows (src/renderer/src/Saves.tsx)'
+  'Too big to keep here': 'a word the desktop app shows (src/renderer/src/Saves.tsx)',
+  'System Settings': 'a name on macOS, not in this app',
+  'Privacy & Security': 'a name on macOS, not in this app',
+  'Security': 'a name on macOS, not in this app',
+  'Open Anyway': 'a name on macOS, not in this app'
 }
 
 /** Bold names that end in a full stop, comma, colon, question mark or exclamation mark are sentences. */
