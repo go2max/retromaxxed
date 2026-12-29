@@ -80,23 +80,24 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `tools/wifi-file/tool.tsx` | tools | 2 text | 143, 161 | Typed by the person | Nothing is filled in yet |
 | `tools/first-start/tool.tsx` | tools | 1 checkbox, 1 text | 39, 146 | Typed by the person | Nothing is filled in yet |
 | `tools/unpack-games/tool.tsx` | tools | 1 text | 195 | Typed by the person | Nothing is filled in yet |
-| `tools/find-missing-pictures/tool.tsx` | tools | 1 radio, 1 checkbox | 177, 323 | Typed by the person | Nothing is filled in yet |
+| `tools/find-missing-pictures/tool.tsx` | tools | 1 radio, 1 checkbox | 177, 323 | The picture for a game, by its file name, from the Libretro list (already in the tool, not new): the exact name is ticked; another region or version is offered, off until ticked. Shown with its reason. Nothing is sent until the Find button is pressed | Several pictures fit (asked, not picked), or the name matches none. Picking the kind of picture (box art, title, in-game) |
 | `tools/hardware-compare/tool.tsx` | tools | 1 text, 1 checkbox | 211, 587 | Typed by the person | Nothing is filled in yet |
 | `tools/game-importer/tool.tsx` | tools | 1 select per file type, 1 Change button | 161, 175 | The console for a file type: the only console that uses that type (a file in a sheet's set takes the sheet's console). Shown with the reason and a Change button in "Do it for me". | A file type several consoles use (such as .zip): the app can't tell, so the person picks it. |
 | `tools/verify-games/tool.tsx` | tools | 1 select, 2 radio | 255, 305, 309 | Typed by the person | Nothing is filled in yet |
 | `tools/black-screen/tool.tsx` | tools | 1 radio | 53 | Typed by the person | Nothing is filled in yet |
 | `tools/hotkey-card/tool.tsx` | tools | 2 radio | 124, 141 | Typed by the person | Nothing is filled in yet |
 | `tools/wifi-adapters/tool.tsx` | tools | 1 text | 103 | Typed by the person | Nothing is filled in yet |
-| `tools/personal-photos/tool.tsx` | tools | 2 radio, 1 checkbox | 154, 157, 227 | Typed by the person | Nothing is filled in yet |
+| `tools/personal-photos/tool.tsx` | tools | 2 radio, 1 checkbox | 154, 157, 227 | Typed by the person | Nothing is filled in yet. The fit could follow the picture's shape; not built |
 | `tools/help-bundle/tool.tsx` | tools | 1 checkbox | 121 | Typed by the person | Nothing is filled in yet |
-| `tools/screenshots/UseAsPicture.tsx` | tools | 1 search, 1 select, 2 radio | 204, 208, 220, 223 | Typed by the person | Nothing is filled in yet |
-| `tools/screenshots/tool.tsx` | tools | 1 text | 224 | Typed by the person | Nothing is filled in yet |
+| `tools/screenshots/UseAsPicture.tsx` | tools | 1 search, 1 select, 2 radio | 204, 208, 220, 223 | The game a screenshot was taken of: the one game in the same console with that name (the guess), shown with its reason and a Change button in "Do it for me". Only when the guess is also the one clear match by title | No game is the one clear match: the person picks. Whole picture or crop is the person's choice (no default is filled in) |
+| `tools/screenshots/tool.tsx` | tools | 1 text | 224 | Typed by the person | Nothing is filled in yet. Where to look first: the card's screenshot folder, which the scan already reads |
 | `tools/shrink-pictures/tool.tsx` | tools | 2 radio | 130 | Largest side, Do it for me: the usual 480 pixels, because the app can't read this handheld's screen size. Shown with the reason; a size picked by the person is never replaced | Largest side, Let me decide: both sizes shown with 480 selected, as before, no reason line. The screen size is not known, so the usual size is only suggested |
 | `tools/card-health/tool.tsx` | tools | 1 text | 183 | Typed by the person | Nothing is filled in yet |
 | `tools/card-errors/tool.tsx` | tools | 1 text | 168 | Typed by the person | Nothing is filled in yet |
 | `tools/edit-details/tool.tsx` | tools | 4 select, 1 search, 2 text, 1 checkbox | 270, 291, 328, 393, 405, 412, 525, 535 | Typed by the person | Nothing is filled in yet |
 | `tools/menu-music/tool.tsx` | tools | 1 text | 202 | Typed by the person | Nothing is filled in yet |
-| `tools/unused-media/tool.tsx` | tools | 1 text | 149 | Typed by the person | Nothing is filled in yet |
+| `tools/unused-media/tool.tsx` | tools | 1 text | 149 | Typed by the person | Nothing is filled in yet (moving unused pictures is always asked) |
+| `tools/start-picture/tool.tsx` | tools | 2 radio, 1 select | 203, 206, 210 | Typed by the person | Nothing is filled in yet. The turn and fit could come from the picture's shape; not built |
 | `tools/disc-playlists/tool.tsx` | tools | 2 checkbox | 138, 161 | Typed by the person | Nothing is filled in yet |
 | `tools/favorites/tool.tsx` | tools | 2 checkbox | 152, 169 | Typed by the person | Nothing is filled in yet |
 | `tools/battery/tool.tsx` | tools | 2 text | 53, 63 | Typed by the person | Nothing is filled in yet |

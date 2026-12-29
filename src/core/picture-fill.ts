@@ -98,3 +98,26 @@ export function suggestPictureGame(pictureFileName: string, consoleFolder: strin
 export function keepFill(filled: { cardId: string; gameId: string }, now: { cardId: string; gameIds: ReadonlySet<string> }): boolean {
   return filled.cardId === now.cardId && now.gameIds.has(filled.gameId)
 }
+
+/**
+ * The screen size from a DTB summary line, "Picture size: 640 × 480 pixels" (see dtb-inspect.ts). Null when no such
+ * line is there or the numbers are not usable: the size is then "not known".
+ */
+export function screenSizeFromSummary(lines: readonly string[]): { width: number; height: number } | null {
+  for (const line of lines) {
+    const m = /^Picture size: (\d+) × (\d+) pixels$/.exec(line.trim())
+    if (!m) continue
+    const width = Number(m[1])
+    const height = Number(m[2])
+    if (Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0) return { width, height }
+  }
+  return null
+}
+
+/**
+ * Whether "Do it for me" may fill in the part to keep now. Only once the picture's size is known, the level is
+ * "Do it for me", the person has not chosen a part, and it has not been filled in already.
+ */
+export function shouldFillCrop(state: { level: 'auto' | 'technical' | null; sizeKnown: boolean; personChose: boolean; alreadyFilled: boolean }): boolean {
+  return state.level === 'auto' && state.sizeKnown && !state.personChose && !state.alreadyFilled
+}

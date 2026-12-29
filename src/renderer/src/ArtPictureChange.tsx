@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ArtImage, Game } from '../../core/types'
 import type { PickedPicture, PictureChangePreview, ArtPictureOutcome } from '../../core/picture-change'
 import { CROP_PRESETS, type CropBox, type CropPreset } from '../../core/art-crop'
-import { suggestCrop } from '../../core/picture-fill'
+import { shouldFillCrop, suggestCrop } from '../../core/picture-fill'
 import { useHelpLevel } from './help-level/useHelpLevel'
 
 /*
@@ -290,7 +290,8 @@ function CropPanel({
   // Once the picture's size is known, "Do it for me" picks the part to keep, unless the person has already chosen.
   const autoDone = useRef(false)
   useEffect(() => {
-    if (!help.loaded || help.level !== 'auto' || !size || personChose || autoDone.current) return
+    if (!help.loaded || !shouldFillCrop({ level: help.level, sizeKnown: size !== null, personChose, alreadyFilled: autoDone.current })) return
+    if (!size) return
     autoDone.current = true
     const fill = suggestCrop(size.width, size.height)
     if (fill.preset === null) return

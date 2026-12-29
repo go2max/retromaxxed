@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { keepFill, suggestCrop, suggestPictureGame, suggestPictureSide, USUAL_PICTURE_SIDE } from '../src/core/picture-fill'
+import { keepFill, screenSizeFromSummary, shouldFillCrop, suggestCrop, suggestPictureGame, suggestPictureSide, USUAL_PICTURE_SIDE } from '../src/core/picture-fill'
 
 describe('picture size', () => {
   it('uses the screen size when the card says it', () => {
@@ -72,5 +72,46 @@ describe('a filled-in value is cleared when the card or game changes', () => {
 
   it('drops it when the game is gone', () => {
     expect(keepFill({ cardId: 'a', gameId: 'g1' }, { cardId: 'a', gameIds: new Set(['g2']) })).toBe(false)
+  })
+})
+
+describe("the screen's own size from the card's DTB", () => {
+  it('reads Picture size lines from the hardware summary', () => {
+    expect(screenSizeFromSummary(['Panel start-up data: 12 bytes', 'Picture size: 640 × 480 pixels'])).toEqual({ width: 640, height: 480 })
+  })
+
+  it("can't tell: no line, or a damaged one", () => {
+    expect(screenSizeFromSummary(['Panel start-up data: 12 bytes'])).toBeNull()
+    expect(screenSizeFromSummary(['Picture size: 0 × 480 pixels'])).toBeNull()
+    expect(screenSizeFromSummary(['Picture size: 640 × x pixels'])).toBeNull()
+  })
+
+  it('uses the card size in the size suggestion', () => {
+    expect(suggestPictureSide(screenSizeFromSummary(['Picture size: 720 × 720 pixels'])?.width ?? null)).toMatchObject({ side: 720, known: true })
+  })
+})
+
+describe('the crop fill waits for the person', () => {
+  const base = { level: 'auto' as const, sizeKnown: true, personChose: false, alreadyFilled: false }
+
+  it('fills in for Do it for me once the size is known', () => {
+    expect(shouldFillCrop(base)).toBe(true)
+  })
+
+  it("keeps the person's choice: never fills after they picked a part", () => {
+    expect(shouldFillCrop({ ...base, personChose: true })).toBe(false)
+  })
+
+  it('does nothing in Let me decide, or before the answer is loaded', () => {
+    expect(shouldFillCrop({ ...base, level: 'technical' })).toBe(false)
+    expect(shouldFillCrop({ ...base, level: null })).toBe(false)
+  })
+
+  it("does nothing while the size is not known", () => {
+    expect(shouldFillCrop({ ...base, sizeKnown: false })).toBe(false)
+  })
+
+  it('fills only once', () => {
+    expect(shouldFillCrop({ ...base, alreadyFilled: true })).toBe(false)
   })
 })
