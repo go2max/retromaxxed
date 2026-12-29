@@ -24,7 +24,11 @@ interface ConsoleItem {
   notes: string[]
 }
 
+type HelperState = 'not-installed' | 'waiting' | 'ready' | 'outdated'
+
 interface Scan {
+  /** The handheld app on the card. Only "ready" means a choice takes effect at the next start. */
+  helper: HelperState
   themes: ThemeItem[]
   /** The theme the handheld is set to use at its next start, or null for the menu's own. */
   chosen: string | null
@@ -75,6 +79,14 @@ const CONSOLE_STATUS: Record<ConsoleItem['status'], string> = {
   'too-many': 'Too many to check, left alone'
 }
 
+/** What follows a theme choice, by the handheld app's state. Only "ready" says the choice applies at the next start. */
+const HELPER_SENTENCE: Record<HelperState, string> = {
+  ready: 'It will be used the next time the handheld starts.',
+  waiting: 'Open the handheld app once on the handheld first, so the choice takes effect.',
+  outdated: 'Update the handheld app on the handheld first, so the choice takes effect.',
+  'not-installed': 'Add the handheld app first, so the choice takes effect.'
+}
+
 /** Words for a theme change. Only a change that was made says so. */
 function themeChangeMessage(result: ToolResult, done: string): string {
   if (!result.ok) return MESSAGES[result.reason] ?? MESSAGES.failed!
@@ -94,6 +106,7 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
   const [scan, setScan] = useState<Scan | null>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
   const [message, setMessage] = useState<string | null>(null)
+  const [appAsk, setAppAsk] = useState<'ask' | 'hidden'>('ask')
 
   const look = async () => {
     setStage('looking')
@@ -146,14 +159,21 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
     setMessage(null)
     const result = await run('useTheme', { id: theme.id })
     await look()
-    setMessage(themeChangeMessage(result, `${theme.name} will be used the next time the handheld starts.`))
+    setMessage(themeChangeMessage(result, `${theme.name} is saved.`))
   }
 
   const useMenuTheme = async () => {
     setMessage(null)
     const result = await run('useMenuTheme')
     await look()
-    setMessage(themeChangeMessage(result, "The handheld will use the menu's own theme the next time it starts."))
+    setMessage(themeChangeMessage(result, "The handheld will use the menu's own theme."))
+  }
+
+  const addApp = async () => {
+    setMessage(null)
+    const result = await run('addHandheld')
+    await look()
+    setMessage(themeChangeMessage(result, 'The handheld app is on the card. Open it once on the handheld to start.'))
   }
 
   return (
@@ -184,11 +204,34 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
           <section className="theme-section">
             <h2>Themes</h2>
             <p className="muted small">{scan.inUseNote}</p>
+            {scan.helper === 'not-installed' && appAsk === 'ask' && (
+              <section className="clock-match" aria-label="Add the handheld app">
+                <p>
+                  Choosing a theme needs our small handheld app on the card. It is free and open source, and you can remove it at any time.
+                  Do you want to add it?
+                </p>
+                <p className="clock-match-buttons">
+                  <button type="button" className="primary" disabled={busy} onClick={addApp}>
+                    Yes, add it
+                  </button>{' '}
+                  <button type="button" className="outline" onClick={() => void window.studio.openHandheldSource()}>
+                    See it on GitHub
+                  </button>{' '}
+                  <button type="button" className="outline" onClick={() => setAppAsk('hidden')}>
+                    Not now
+                  </button>
+                </p>
+              </section>
+            )}
+            {scan.helper !== 'ready' && scan.helper !== 'not-installed' && (
+              <p className="muted small">{HELPER_SENTENCE[scan.helper]}</p>
+            )}
             {!scan.chosenKnown ? (
               <p className="muted small">The card's settings can't be read, so the theme the handheld uses can't be shown.</p>
             ) : scan.chosen ? (
               <p>
-                The handheld is set to use <strong>{scan.chosen}</strong> the next time it starts.{' '}
+                {scan.helper === 'ready' ? 'The handheld is set to use' : 'Saved to use'} <strong>{scan.chosen}</strong>
+                {scan.helper === 'ready' ? ' the next time it starts.' : '.'}{' '}
                 <button type="button" className="link" disabled={busy} onClick={useMenuTheme}>
                   Use the menu's own theme
                 </button>
@@ -225,7 +268,7 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
                         ? formatSize(theme.bytes)
                         : ''}
                     </span>
-                    {theme.status === 'ok' && theme.name !== scan.chosen && (
+                    {theme.status === 'ok' && scan.helper !== 'not-installed' && theme.name !== scan.chosen && (
                       <button type="button" className="link" disabled={busy} onClick={() => useTheme(theme)}>
                         Use on handheld
                       </button>

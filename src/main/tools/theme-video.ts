@@ -1,5 +1,5 @@
 import { applyEdits, applyPlan, undoChange, type TextEdit } from '../../core/changes'
-import { chosenTheme, saveTheme } from '../../core/handheld'
+import { chosenTheme, installHelper, readHandheld, saveTheme } from '../../core/handheld'
 import type { LedgerItem } from '../../core/ledger'
 import type { MainTool, ToolAction, ToolContext } from '../../core/tool-types'
 import {
@@ -48,7 +48,10 @@ const scan: ToolAction = async (context) => {
     consoles: consoles.map((c) => ({ folder: c.folder, label: c.label }))
   })
   const chosen = await chosenTheme(context.drive)
+  // Only reads: the handheld app's state decides whether a choice can take effect yet.
+  const handheld = await readHandheld(context.drive, { refreshThemes: false })
   return {
+    helper: handheld.helper,
     themes: themes.themes.map((t, id) => ({ ...shapeTheme(t), id })),
     chosen: chosen.name,
     chosenKnown: chosen.readable,
@@ -105,6 +108,9 @@ const useTheme: ToolAction = async (context, args) => {
   if (name === undefined) throw new Error('Bad choice')
   const ready = await themeReady(context.drive, name)
   if (!ready.ok) return { status: 'refused', reason: ready.reason }
+  // Without the handheld app there is nothing to read the choice: the page asks for the app first.
+  const handheld = await readHandheld(context.drive, { refreshThemes: false })
+  if (handheld.helper === 'not-installed') return { status: 'refused', reason: 'The handheld app is not on the card yet.' }
   const outcome = await context.change(() => saveTheme(context.drive, name))
   if (outcome.status === 'done') {
     await context.record({
@@ -114,6 +120,15 @@ const useTheme: ToolAction = async (context, args) => {
       result: 'done',
       undo: 'Use the menu\'s own theme in this tool, or change it back here'
     })
+  }
+  return outcome
+}
+
+/** Puts the handheld app on the card, using the same install as the Handheld page. Nothing else changes. */
+const addHandheld: ToolAction = async (context) => {
+  const outcome = await context.change(() => installHelper(context.drive))
+  if (outcome.status === 'done') {
+    await context.record({ action: 'helper', title: 'Add the handheld app for theme choices', items: [], result: 'done', undo: 'Remove the handheld app on the Handheld page' })
   }
   return outcome
 }
@@ -184,7 +199,7 @@ const moveVideos: ToolAction = async (context, args) => {
 
 export const tool: MainTool = {
   id: 'theme-video',
-  actions: { scan, previewTheme, moveTheme, useTheme, useMenuTheme, previewVideos, moveVideos }
+  actions: { scan, previewTheme, moveTheme, useTheme, useMenuTheme, addHandheld, previewVideos, moveVideos }
 }
 
 // ---- Helpers ----
