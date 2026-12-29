@@ -157,30 +157,48 @@ export function findDuplicates(games: Game[], preferredRegion?: string): Duplica
     const scored = bucket.map((c) => ({
       ...c,
       preferred: preferred !== null && c.region !== null && c.region.toLowerCase() === preferred,
-      regionRank: c.region === null ? Infinity : orderOf(c.region)
+      regionRank: c.region === null ? Infinity : orderOf(c.region),
+      whole: c.game.bytes > 0
     }))
-    scored.sort(
-      (a, b) =>
-        Number(b.game.hasSave) - Number(a.game.hasSave) ||
-        Number(b.preferred) - Number(a.preferred) ||
-        rankOf(a.regionRank) - rankOf(b.regionRank) ||
-        b.revision - a.revision ||
-        Number(b.verified) - Number(a.verified) ||
-        compareNatural(a.game.fileName, b.game.fileName)
-    )
-    const keep = scored[0]!
-    const others = scored.slice(1).sort((a, b) => compareNatural(a.game.fileName, b.game.fileName))
+    // Each rule is a step in the order. The first step that tells two copies apart decides, and the reason says which.
+    const steps: { key: string; better: (a: (typeof scored)[number], b: (typeof scored)[number]) => number; why: (winner: (typeof scored)[number], other: (typeof scored)[number]) => string }[] = [
+      { key: 'save', better: (a, b) => Number(b.game.hasSave) - Number(a.game.hasSave), why: () => 'It has your save, so it stays.' },
+      { key: 'whole', better: (a, b) => Number(b.whole) - Number(a.whole), why: () => 'It is the only whole copy here. The others are empty files.' },
+      { key: 'preferred', better: (a, b) => Number(b.preferred) - Number(a.preferred), why: (w) => `It is from ${w.region}, the region you prefer.` },
+      { key: 'region', better: (a, b) => rankOf(a.regionRank) - rankOf(b.regionRank), why: (w) => `It is from ${w.region}, the first region in the order.` },
+      { key: 'revision', better: (a, b) => b.revision - a.revision, why: () => 'It is a newer revision of the game.' },
+      { key: 'verified', better: (a, b) => Number(b.verified) - Number(a.verified), why: () => 'It is marked as a verified good dump.' }
+    ]
+    const ranked = [...scored].sort((a, b) => steps.reduce((sum, step) => sum || step.better(a, b), 0))
+    const top = ranked[0]!
+    const next = ranked[1]
+    // A tie is asked, not guessed: when nothing tells the top two apart, no copy is suggested.
+    const decided = next ? steps.find((step) => step.better(top, next) !== 0) : undefined
+    const keep = decided ? top : null
+    const keepReason = keep && decided && next ? decided.why(top, next) : ''
+    const others = scored.filter((c) => c !== keep).sort((a, b) => compareNatural(a.game.fileName, b.game.fileName))
+    const ordered = keep ? [keep, ...others] : [...scored].sort((a, b) => compareNatural(a.game.fileName, b.game.fileName))
     groups.push({
-      consoleFolder: keep.game.consoleFolder,
-      consoleName: keep.game.consoleName,
-      title: keep.title,
-      copies: [keep, ...others].map((c) => ({ game: c.game, region: c.region, suggestedKeep: c === keep }))
+      consoleFolder: top.game.consoleFolder,
+      consoleName: top.game.consoleName,
+      title: top.title,
+      keepReason: keep ? keepReason : 'Couldn\u2019t tell which copy to keep: the app finds no difference between these. Pick one to keep.',
+      copies: ordered.map((c) => ({ game: c.game, region: c.region, suggestedKeep: c === keep }))
     })
   }
 
   return groups.sort(
     (a, b) => compareNatural(a.consoleName, b.consoleName) || compareNatural(a.title, b.title)
   )
+}
+
+/**
+ * The copies that may be suggested for putting away: every copy except the suggested one and any copy with a save.
+ * A group with no suggested copy (a tie) gives none: the app doesn't guess which copies to set aside.
+ */
+export function extrasOf(group: DuplicateGroup): DuplicateGroup['copies'] {
+  if (!group.copies.some((c) => c.suggestedKeep)) return []
+  return group.copies.filter((c) => !c.suggestedKeep && !c.game.hasSave)
 }
 
 /** Position in the default region order. Unknown regions come last. */

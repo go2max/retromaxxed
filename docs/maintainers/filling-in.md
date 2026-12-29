@@ -56,7 +56,8 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `CardKind.tsx` | (top level) | 1 select | 73 | Typed by the person | Nothing is filled in yet |
 | `Cheats.tsx` | (top level) | 4 text, 1 textarea, 1 checkbox | 120, 130, 150, 216, 277, 362 | Typed by the person | Nothing is filled in yet |
 | `DeviceReport.tsx` | (top level) | 3 text, 1 textarea, 1 select | 127, 136, 140, 169, 178 | Typed by the person | Nothing is filled in yet |
-| `Games.tsx` | (top level) | 4 text, 2 radio, 1 select | 161, 180, 184, 194, 204, 389, 549 | Typed by the person | Nothing is filled in yet |
+| `Games.tsx` | (top level) | 4 text, 2 radio, 1 select, 1 checkbox | 161, 180, 184, 194, 204, 389, 549, 432, 652 | Typed by the person for search. Duplicates: the copy to keep, from the first rule that tells the copies apart (a save, the only whole copy, the region you prefer, the region order, a newer revision, a verified dump), with that reason in one line | Nothing to keep by a rule: a tie (the app finds no difference), so no copy is suggested and the person picks |
+| `ArtPictureChange.tsx` | (top level) | 3 radio, 4 number | 365, 374 | Crop, Do it for me: the middle part in the screen's 4:3 shape (the card's screen when it is read and is 4:3), or the whole picture when it already has that shape. When the card's screen isn't 4:3, the person chooses. Shown with the reason and a Change button | Crop, Let me decide: all choices shown, with the whole picture kept, as before. A picture whose size can't be read: the person chooses the part to keep |
 | `History.tsx` | (top level) | 1 text | 147 | Typed by the person | Nothing is filled in yet |
 | `ListParts.tsx` | (top level) | 1 checkbox | 66 | Typed by the person | Nothing is filled in yet |
 | `Logs.tsx` | (top level) | 2 text, 1 radio, 1 checkbox | 220, 230, 283, 286 | Typed by the person | Nothing is filled in yet |
@@ -87,7 +88,7 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `tools/wifi-file/tool.tsx` | tools | 1 text (network name), 1 text (password, always typed), 1 checkbox | 292, 325, 341 | Network name: this computer's current Wi-Fi name, in "Do it for me" only, once per card, while the person has typed nothing. Password: always typed | Network name: when this computer can't tell it (hidden, not on Wi-Fi, unreadable). Password: always |
 | `tools/first-start/tool.tsx` | tools | 1 checkbox, 1 text | 39, 146 | Typed by the person | Nothing is filled in yet |
 | `tools/unpack-games/tool.tsx` | tools | 1 text | 195 | Typed by the person | Nothing is filled in yet |
-| `tools/find-missing-pictures/tool.tsx` | tools | 1 radio, 1 checkbox | 177, 323 | Typed by the person | Nothing is filled in yet |
+| `tools/find-missing-pictures/tool.tsx` | tools | 1 radio, 1 checkbox | 177, 323 | The picture for a game, by its file name, from the Libretro list (already in the tool, not new): the exact name is ticked; another region or version is offered, off until ticked. Shown with its reason. Nothing is sent until the Find button is pressed | Several pictures fit (asked, not picked), or the name matches none. Picking the kind of picture (box art, title, in-game) |
 | `tools/hardware-compare/tool.tsx` | tools | 1 text, 1 checkbox | 211, 587 | Typed by the person | Nothing is filled in yet |
 | `tools/save-convert/tool.tsx` | tools | 2 radio per save | 126, 138 | The copy's name, from the save's ending and data/save-pairs.json (`formatFor`), shown with its reason in "Do it for me". "Let me decide" leaves both choices open. | No listed format for the console or ending, or the file's size is not a listed size: nothing is offered and the reason is shown. |
 | `tools/game-importer/tool.tsx` | tools | 1 select per file type, 1 Change button | 161, 175 | The console for a file type: the only console that uses that type (a file in a sheet's set takes the sheet's console). Shown with the reason and a Change button in "Do it for me". | A file type several consoles use (such as .zip): the app can't tell, so the person picks it. |
@@ -95,15 +96,17 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `tools/black-screen/tool.tsx` | tools | 1 radio | 53 | Typed by the person | Nothing is filled in yet |
 | `tools/hotkey-card/tool.tsx` | tools | 2 radio | 124, 141 | Typed by the person | Nothing is filled in yet |
 | `tools/wifi-adapters/tool.tsx` | tools | 1 text | 103 | Typed by the person | Nothing is filled in yet |
-| `tools/personal-photos/tool.tsx` | tools | 2 radio, 1 checkbox | 154, 157, 227 | Typed by the person | Nothing is filled in yet |
+| `tools/personal-photos/tool.tsx` | tools | 2 radio, 1 checkbox | 154, 157, 227 | Typed by the person | Nothing is filled in yet. The fit could follow the picture's shape; not built |
 | `tools/help-bundle/tool.tsx` | tools | 1 checkbox | 121 | Typed by the person | Nothing is filled in yet |
-| `tools/screenshots/UseAsPicture.tsx` | tools | 1 search, 1 select, 2 radio | 204, 208, 220, 223 | Typed by the person | Nothing is filled in yet |
-| `tools/screenshots/tool.tsx` | tools | 1 text | 224 | Typed by the person | Nothing is filled in yet |
+| `tools/screenshots/UseAsPicture.tsx` | tools | 1 search, 1 select, 2 radio | 204, 208, 220, 223 | The game a screenshot was taken of: the one game in the same console with that name (the guess), shown with its reason and a Change button in "Do it for me". Only when the guess is also the one clear match by title | No game is the one clear match: the person picks. Whole picture or crop is the person's choice (no default is filled in) |
+| `tools/screenshots/tool.tsx` | tools | 1 text | 224 | Typed by the person | Nothing is filled in yet. Where to look first: the card's screenshot folder, which the scan already reads |
+| `tools/shrink-pictures/tool.tsx` | tools | 2 radio | 130 | Largest side, Do it for me: the handheld's screen, read from this card's files in use (Picture size in the start-up file). When that is 320 or 480 it is picked; otherwise 480 is kept, with the reason. Without a readable size: 480, marked as the usual size. A size the person picks is never replaced | Largest side, Let me decide: both sizes shown with 480 selected, as before, no reason line. The screen size is not known, so the usual size is only suggested |
 | `tools/card-health/tool.tsx` | tools | 1 text | 183 | Typed by the person | Nothing is filled in yet |
 | `tools/card-errors/tool.tsx` | tools | 1 text | 168 | Typed by the person | Nothing is filled in yet |
 | `tools/edit-details/tool.tsx` | tools | 4 select, 1 search, 2 text, 1 checkbox | 270, 291, 328, 393, 405, 412, 525, 535 | Typed by the person | Nothing is filled in yet |
 | `tools/menu-music/tool.tsx` | tools | 1 text | 202 | Typed by the person | Nothing is filled in yet |
-| `tools/unused-media/tool.tsx` | tools | 1 text | 149 | Typed by the person | Nothing is filled in yet |
+| `tools/unused-media/tool.tsx` | tools | 1 text | 149 | Typed by the person | Nothing is filled in yet (moving unused pictures is always asked) |
+| `tools/start-picture/tool.tsx` | tools | 2 radio, 1 select | 203, 206, 210 | Typed by the person | Nothing is filled in yet. The turn and fit could come from the picture's shape; not built |
 | `tools/disc-playlists/tool.tsx` | tools | 2 checkbox | 138, 161 | Typed by the person | Nothing is filled in yet |
 | `tools/favorites/tool.tsx` | tools | 2 checkbox | 152, 169 | Typed by the person | Nothing is filled in yet |
 | `tools/battery/tool.tsx` | tools | 2 text | 53, 63 | Typed by the person | Nothing is filled in yet |

@@ -1,3 +1,4 @@
+import { extrasOf } from '../../core/duplicates'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
   ApplyOutcome,
@@ -133,7 +134,7 @@ export function useChanges(driveId: string, reloadLibrary: () => void): ChangesV
       const next = new Set(current)
       for (const group of groups) {
         const ids = group.copies.map((c) => c.game.id)
-        const extras = group.copies.filter((c) => !c.suggestedKeep && !c.game.hasSave).map((c) => c.game.id)
+        const extras = extrasOf(group).map((c) => c.game.id)
         for (const id of extras) next.add(id)
         // If that would tick every copy, leave the last extra unticked.
         if (extras.length > 0 && ids.every((id) => next.has(id))) next.delete(extras[extras.length - 1]!)
