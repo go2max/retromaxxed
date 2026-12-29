@@ -1,0 +1,22 @@
+[
+  {
+    "id": "set-up-new-cards",
+    "kind": "job",
+    "title": "Set up my new cards",
+    "also": ["new cards", "two cards", "old card", "new card", "set up cards", "copy old card"],
+    "short": "One guided way from your old card to two new cards. You put in one card at a time, and the page says what to do next.",
+    "body": [
+      {"type": "p", "text": "First the app copies your old card into one file and checks the copy. Your old card is not changed."},
+      {"type": "list", "items": [
+        "System card: put in the first new card and type ERASE once. The app writes the system, reads everything back, and ejects the card.",
+        "Games card: put in the second new card and type ERASE once. In this version the games card is not written yet. The app says so and changes nothing on the card.",
+        "Into the handheld: TF1 is the system card and TF2 is the games card. On the handheld: Options, Advanced, Switch to SD2 for Roms."
+      ]},
+      {"type": "p", "text": "Every step can be stopped and gone on with later, also after the app was closed. A card is checked again before it is used, and a card that is not the one expected is never written."},
+      {"type": "p", "text": "If you want another system instead of the one you have, choose Move to a new system."}
+    ],
+    "where": "setup",
+    "links": ["setup-my-handheld"],
+    "tried": "no"
+  }
+]

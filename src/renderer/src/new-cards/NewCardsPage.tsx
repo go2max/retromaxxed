@@ -3,6 +3,7 @@ import type { NewCardsView } from '../../../main/new-cards'
 import type { CompareView } from '../../../core/new-cards-compare'
 import type { NewCardStep, PageView } from '../../../core/new-cards'
 import { NEW_CARD_STEPS, sizeText } from '../../../core/new-cards'
+import { HelpWord } from '../help/HelpWord'
 import './new-cards.css'
 
 /** A card in the reader, as the set-up start already lists it. The id is the app's own; the page never shows it. */
@@ -115,7 +116,7 @@ export function NewCardsPage({ cards, onMove }: { cards: NewCardsCard[]; onMove:
   if (failed && !view) {
     return (
       <section className="new-cards" aria-labelledby="new-cards-title">
-        <h2 id="new-cards-title">Set up my new cards</h2>
+        <h2 id="new-cards-title"><HelpWord id="set-up-new-cards">Set up my new cards</HelpWord></h2>
         <p className="callout problem" role="alert">
           The steps couldn't be opened. Nothing was changed. Try again in a moment.
         </p>
@@ -134,7 +135,7 @@ export function NewCardsPage({ cards, onMove }: { cards: NewCardsCard[]; onMove:
 
   return (
     <section className="new-cards" aria-labelledby="new-cards-title">
-      <h2 id="new-cards-title">Set up my new cards</h2>
+      <h2 id="new-cards-title"><HelpWord id="set-up-new-cards">Set up my new cards</HelpWord></h2>
 
       <ol className="new-cards-steps" aria-label="The steps">
         {NEW_CARD_STEPS.map((step, i) => (
