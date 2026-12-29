@@ -14,17 +14,17 @@
 - An untested listing doesn't count against a tested one (a real run showed the old rule refused a correct fill).
 - The practice board is a real board name, so the layout can be seen. Used only for the practice card.
 ## Not done
-- Games card name is not yet shown in the move's games step; the rule is tested only.
-- "Empty" is not read by the scan, so card roles still ask on every run.
+- Real-app walk covers steps 1-3 only (start, copy skip, system, practice image). Steps 4-7 (practice run and write, handheld, games) are not walked in a real run yet.
 - No pick-a-real-card run (no real card here).
+- Room for the backup is the plan's bytes plus a reserve; not run against a real full card.
 ## Tested
 - Unit tests: system-fill, set-up, backup-room, card-roles, games-card-plan, model-pick, models, move-state, help-level, help-gate, help-level-card: 116 pass. tsc passes. Build passes.
 - Real app, sample card, both ways, 1080 and 640, light and dark. No page errors, no sideways overflow.
 - IPC, real app: wrong card id, wrong system value, path-like folder: refused (null or unchanged). The check is in the run log.
 ## If this breaks, look at
 - A system filled in wrongly: `decideSystemFill` in `src/core/system-fill.ts`.
-- Room wrong: `roomCheck` in `src/core/backup-room.ts`, and `place.freeBytes` from `backup-place:status`.
-- Old/new card wrong: `cardRoles` in `src/core/card-roles.ts`.
+- Room wrong: `neededForFilesBackup` and `roomCheck` in `src/core/backup-room.ts`; `backup:room` in `src/main/index.ts`.
+- Old/new card wrong: `cardRoles` and `emptyFact` in `src/core/card-roles.ts`; the `empty` fact in `src/core/scan.ts`.
 - Model picked from the screen only: `pickModel` in `src/core/models.ts`, the `board` argument from `move:model-plan`.
 ## Done-when (#349)
 | Line | Status | Evidence |
