@@ -1,4 +1,5 @@
 import { KeepChoiceLine } from './KeepSavesAsk'
+import { MoreChoices } from './help-level/MoreChoices'
 import { HandheldCopies } from './HandheldCopies'
 import { useMemo, useState } from 'react'
 import type { SaveKind } from '../../core/save-list'
@@ -43,6 +44,28 @@ function plural(count: number, one: string, many: string): string {
   return `${count.toLocaleString()} ${count === 1 ? one : many}`
 }
 
+/**
+ * Says once that some games keep progress only when they are closed, and offers the handheld setting that writes
+ * in-game saves to the card. It only tells and offers: the app does not change the setting from here.
+ */
+function SaveTimingNote() {
+  return (
+    <section className="save-timing">
+      <p>
+        Some games save your progress to the card only when you close them. If the handheld stops suddenly, that progress can be lost.
+      </p>
+      <p className="muted small">
+        To write in-game saves to the card as you play, turn on <strong>Write in-game saves to the card</strong> in the handheld app's settings, under Saving. You can turn it off again there.
+      </p>
+      <MoreChoices title="Technical details">
+        <p className="muted small">
+          This is RetroArch's autosave setting. Off, or every 60, 300 or 600 seconds. A short interval writes to the card more often. It is not a replacement for saving in the game.
+        </p>
+      </MoreChoices>
+    </section>
+  )
+}
+
 export function SavesTab({ driveId, saves, onOpenHistory }: { driveId: string; saves: SavesState; onOpenHistory: () => void }) {
   const share = useShare(driveId, saves)
   const [library, setLibrary] = useState(false)
@@ -56,6 +79,7 @@ export function SavesTab({ driveId, saves, onOpenHistory }: { driveId: string; s
     <div className="saves">
       {saves.preview && <PreviewBox state={saves.preview} saves={saves} />}
       {saves.result && <ResultNote result={saves.result.outcome} onOpenHistory={onOpenHistory} />}
+      <SaveTimingNote />
       <KeepChoiceLine driveId={driveId} />
 
       {(data.gone.length > 0 || data.empty.length > 0) && <Attention gone={data.gone} empty={data.empty} saves={saves} />}
