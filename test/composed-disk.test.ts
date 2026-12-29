@@ -1,0 +1,161 @@
+/*
+ * Runs only on a real Mac or Windows machine that asks for it (RK3326_COMPOSED_DISK=1, from .github/workflows/mac-disk.yml
+ * or windows-disk.yml). It makes a small made-up old card as a file, copies it, and writes the composed card onto a
+ * virtual disk that this test created itself (a disk image on a Mac, a VHD on Windows). Then the operating system
+ * reads it: the games partition is checked (diskutil verifyVolume, or chkdsk), mounted, given a file, and ejected.
+ * It never touches a real drive: the only disk written is the one this test attached, and its number is checked first.
+ *
+ * The write uses the same composition and the same writer as the app (compose.ts, compose-write.ts) and the raw
+ * device path of the platform. The app's drive gate is not run here: the gate refuses disk images, by design.
+ */
+import { execFileSync } from 'node:child_process'
+import { closeSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, describe, expect, it } from 'vitest'
+import { listMac } from '../src/core/drives'
+import { prepareComposedFields, composeFor } from '../src/core/flash/compose'
+import { writeComposedCard } from '../src/core/flash/compose-write'
+import { rawDevicePath } from '../src/core/flash/guard'
+import { openReadOnly } from '../src/core/exfat-source'
+
+const MB = 1024 * 1024
+const MAC = process.platform === 'darwin'
+const WIN = process.platform === 'win32'
+const ON = (MAC || WIN) && process.env['RK3326_COMPOSED_DISK'] === '1'
+const NEW_BYTES = 1536 * MB
+const BOOT_START = 2048
+const ROOT_START = 18432
+const GAMES_START = 34816
+const OLD_BYTES = (GAMES_START + 32768) * 512
+
+const WORK = mkdtempSync(join(tmpdir(), 'composed-disk-'))
+afterAll(() => rmSync(WORK, { recursive: true, force: true }))
+
+/** A made-up old card as a file: MBR, a FAT boot and a Linux root of junk bytes, an exFAT games partition. */
+function makeOldCard(path: string): void {
+  const b = Buffer.alloc(OLD_BYTES)
+  for (let i = 0; i < b.length; i++) b[i] = (i * 31 + (i >>> 9)) & 0xff
+  const slot = (i: number, flag: number, type: number, start: number, count: number) => {
+    const at = 446 + i * 16
+    b[at] = flag
+    b[at + 4] = type
+    b.writeUInt32LE(start, at + 8)
+    b.writeUInt32LE(count, at + 12)
+  }
+  slot(0, 0x80, 0x0c, BOOT_START, ROOT_START - BOOT_START)
+  slot(1, 0, 0x83, ROOT_START, GAMES_START - ROOT_START)
+  slot(2, 0, 0x07, GAMES_START, 32768)
+  b.writeUInt32LE(0x5a3c9e21, 440)
+  b[510] = 0x55
+  b[511] = 0xaa
+  writeFileSync(path, b)
+  writeFileSync(path.replace(/\.img$/, '.json'), JSON.stringify({ format: 'rk3326-card-copy', version: 1, gaps: [], status: 'complete' }))
+}
+
+/** The copy's own checks, then the composed write onto the raw device of the disk this test attached. */
+async function writeOnto(device: string, copy: string): Promise<void> {
+  const fields = await prepareComposedFields({
+    copyPath: copy,
+    copySize: OLD_BYTES,
+    targetId: device,
+    targetName: 'Test disk',
+    expectedSize: NEW_BYTES,
+    partitions: [],
+    sourceCard: { id: 'old', size: OLD_BYTES, partitions: [] },
+    minCardBytes: 0,
+    verify: true
+  })
+  const opened = await openReadOnly(copy, 0, OLD_BYTES)
+  const comp = await composeFor(fields, opened.source)
+  await opened.close()
+  const result = await writeComposedCard(rawDevicePath(device, process.platform), copy, OLD_BYTES, fields.systemBytes, fields.systemSha256, comp, {
+    verify: true,
+    blockBytes: 4 * MB
+  })
+  expect(result.outcome).toEqual({ status: 'done', bytes: comp.writtenBytes, checked: true })
+  expect(result.leftAloneBytes).toBeGreaterThan(0)
+}
+
+/** The write itself is checked on the bytes too: the table of the new disk reads back. */
+function expectTable(device: string): void {
+  const raw = Buffer.alloc(512)
+  const fd = openSync(rawDevicePath(device, process.platform), 'r')
+  try {
+    readSync512(fd, raw)
+  } finally {
+    closeSync(fd)
+  }
+  expect(raw.readUInt32LE(440)).toBe(0x5a3c9e21)
+  const at = 446 + 2 * 16
+  expect(raw[at + 4]).toBe(0x07)
+  expect(raw.readUInt32LE(at + 8)).toBe(GAMES_START)
+}
+
+function readSync512(fd: number, buf: Buffer): void {
+  readSync(fd, buf, 0, 512, 0)
+}
+
+describe.runIf(ON && MAC)('a composed card on a Mac', () => {
+  it('writes the composed card onto a disk image, mounts the games partition, verifies it, writes a file, ejects', { timeout: 600_000 }, async () => {
+    const copy = join(WORK, 'old-card.img')
+    makeOldCard(copy)
+    const image = join(WORK, 'new-card.sparseimage')
+    execFileSync('hdiutil', ['create', '-size', '1536m', '-type', 'SPARSE', '-layout', 'NONE', join(WORK, 'new-card')], { stdio: 'ignore' })
+    const out = execFileSync('hdiutil', ['attach', '-nomount', image], { encoding: 'utf8' })
+    const device = /^\/dev\/(disk\d+)\b/m.exec(out)?.[1]
+    if (!device || device === 'disk0') throw new Error(`no image disk: ${out}`)
+    const id = `/dev/${device}`
+    try {
+      await writeOnto(id, copy)
+      execFileSync('hdiutil', ['detach', id, '-force'], { stdio: 'ignore' })
+      // Attach again so macOS reads the new partition table.
+      const again = execFileSync('hdiutil', ['attach', image], { encoding: 'utf8' })
+      const id2 = /^\/dev\/(disk\d+)\b/m.exec(again)?.[1]
+      expect(id2).toBeTruthy()
+      const [card] = await listMac(id2!)
+      const games = card!.partitions.find((p) => p.label === 'EASYROMS')
+      expect(games).toBeTruthy()
+      expect(games!.filesystem).toBe('exFAT')
+      expect(games!.mountPath).toBeTruthy()
+      execFileSync('diskutil', ['verifyVolume', games!.mountPath!], { stdio: 'inherit' })
+      writeFileSync(join(games!.mountPath!, 'hello.txt'), 'written by the composed write test\n')
+      execFileSync('sync')
+      expect(readFileSync(join(games!.mountPath!, 'hello.txt'), 'utf8')).toMatch(/composed write/)
+      execFileSync('diskutil', ['eject', `/dev/${id2}`], { stdio: 'inherit' })
+    } finally {
+      try {
+        execFileSync('hdiutil', ['detach', id, '-force'], { stdio: 'ignore' })
+      } catch {
+        // already detached
+      }
+    }
+  })
+})
+
+describe.runIf(ON && WIN)('a composed card on Windows', () => {
+  it('writes the composed card onto a VHD, runs chkdsk on the games partition, writes a file, dismounts', { timeout: 600_000 }, async () => {
+    const copy = join(WORK, 'old-card.img')
+    makeOldCard(copy)
+    const vhd = join(WORK, 'new-card.vhdx')
+    const ps = (script: string) => execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8' }).trim()
+    ps(`New-VHD -Path '${vhd}' -SizeBytes ${NEW_BYTES} -Dynamic | Out-Null; Mount-VHD -Path '${vhd}' | Out-Null`)
+    const number = Number(ps(`(Get-DiskImage -ImagePath '${vhd}' | Get-Disk).Number`))
+    expect(Number.isInteger(number)).toBe(true)
+    const id = `\\\\.\\PHYSICALDRIVE${number}`
+    try {
+      ps(`Set-Disk -Number ${number} -IsOffline $true`)
+      await writeOnto(id, copy)
+      ps(`Dismount-VHD -Path '${vhd}'; Mount-VHD -Path '${vhd}' | Out-Null; Set-Disk -Number ${number} -IsOffline $false`)
+      expectTable(id)
+      const letter = ps(`(Get-Partition -DiskNumber ${number} | Where-Object { $_.Type -notin 'Reserved' } | Get-Volume | Where-Object { $_.FileSystemLabel -eq 'EASYROMS' }).DriveLetter`)
+      expect(letter).toMatch(/^[A-Z]$/)
+      const drive = `${letter}:`
+      execFileSync('chkdsk', [drive], { stdio: 'inherit' })
+      writeFileSync(join(`${drive}\\`, 'hello.txt'), 'written by the composed write test\r\n')
+      expect(existsSync(join(`${drive}\\`, 'hello.txt'))).toBe(true)
+    } finally {
+      ps(`Dismount-VHD -Path '${vhd}' -ErrorAction SilentlyContinue`)
+    }
+  })
+})
