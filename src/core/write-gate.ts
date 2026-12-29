@@ -11,7 +11,7 @@ import type { ExfatCheck, Verdict } from './exfat-check'
 
 export const BLOCK_SENTENCE = "Don't write to this card: back up first."
 export const BLOCK_DETAIL = 'Your handheld may refuse to save on this card. Making a full backup is the first step.'
-export const UNKNOWN_NOTE = "Couldn't check this card's file list. Changes go ahead without that check. A full backup can check it."
+export const UNKNOWN_NOTE = "Couldn't check this card's file list. Changes go ahead without that check. Check the card on a computer that can read it, or make it new."
 
 /** One exFAT partition's check, as kept for the card. `when` is the local time the check finished, as text. */
 export interface PartitionCheck {
@@ -118,7 +118,7 @@ export function repairDecision(input: { storedWhen: string | null; backupCreated
   if (!input.backupCreated || (input.storedWhen !== null && input.backupCreated <= input.storedWhen)) {
     return {
       kind: 'needs-backup',
-      text: 'Make a full backup first. Then the card is checked again. The old result stays until that check has been made.'
+      text: 'Make a full backup first. Then the app checks the card again. The old result stays until that check has been made.'
     }
   }
   const stillBlocked = (text: string): RepairOutcome => ({ kind: 'still-blocked', text, checkedOn })

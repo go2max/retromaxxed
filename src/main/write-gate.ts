@@ -13,6 +13,8 @@ import { deleteStore, readStore, writeStore } from '../core/exfat-store'
 import { openReadOnly } from '../core/exfat-source'
 import { listBackups } from '../core/backup'
 import { fingerprintOf } from '../core/save-vault'
+import { macCheck, windowsCheck } from '../core/system-check'
+import { runSystemTool, systemCheckAllowed } from './system-check-run'
 import { checkDrive } from '../core/safety'
 import { gateFor, partitionCheckOf, repairDecision, type PartitionCheck, type RepairOutcome, type WriteGate } from '../core/write-gate'
 import type { Drive, Partition } from '../core/types'
@@ -38,10 +40,20 @@ async function canRead(device: string): Promise<boolean> {
   )
 }
 
-/** Reads one partition directly, if this process may. Null when it can't be read here. */
+/**
+ * Reads one partition: directly on Linux with rights, or with the computer's own read-only tool on macOS (diskutil
+ * verifyVolume) and Windows (chkdsk, no repair switch). Null when it can't be read here. A tool never runs while another
+ * job holds the card, and never with a repair switch.
+ */
 async function directCheck(drive: Drive, index: number, partition: Partition, platform: NodeJS.Platform, when: string): Promise<PartitionCheck | null> {
   const label = partition.label ?? partition.realLabel ?? null
   const size = partition.size
+  if (platform === 'darwin' || platform === 'win32') {
+    if (!systemCheckAllowed()) return null
+    if (platform === 'darwin') return macCheck(partition.device, label, runSystemTool, when, index, size)
+    const letter = partition.mountPath?.match(/^([A-Za-z]):\\$/)?.[1] ?? null
+    return windowsCheck(letter, runSystemTool, when, index, label, size, process.env.SystemRoot ?? 'C:\\Windows')
+  }
   if (platform !== 'linux' || !partition.device || size === null || !(await canRead(partition.device))) return null
   const opened = await openReadOnly(partition.device, 0, size).then(
     (o) => o,
@@ -110,7 +122,7 @@ export async function checkCardFiles(drive: Drive, vault: string | null, platfor
       lines: [
         otherCard
           ? "A result was kept for a card of this size, but this drive is not known to be that card, so it is not used. Check this card on a computer that can read it."
-          : "This computer doesn't let the app read this partition, and no earlier check is kept for it. A full backup can check it."
+          : "This computer doesn't let the app read this partition, and no earlier check is kept for it. Check the card on a computer that can read it, or make it new."
       ],
       when,
       direct: false

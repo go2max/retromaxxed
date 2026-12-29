@@ -1,3 +1,4 @@
+import { setSystemCheckAllowed } from '../src/main/system-check-run'
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -310,3 +311,29 @@ describe('repair, format and a second card', () => {
   })
 })
 
+
+describe('the computer\'s own check on macOS and Windows', () => {
+  const macDrive = {
+    id: '/dev/disk9',
+    name: 'Card',
+    size: 45_000_000_001,
+    bus: 'usb',
+    removable: true,
+    system: false,
+    partitions: [{ label: 'EASYROMS', filesystem: 'exfat', size: 45_000_000_000, mountPath: '/Volumes/EASYROMS', device: '/dev/disk9s3' }]
+  } as Drive
+
+  it('does not run while another job holds the card: the answer is "couldn\'t check"', async () => {
+    setSystemCheckAllowed(() => false)
+    const checks = await checkCardFiles(macDrive, null, 'darwin')
+    expect(checks[0]?.verdict).toBe('could-not-check')
+    expect(checks[0]?.direct).toBe(false)
+  })
+
+  it('when the tool is missing or cannot run, the answer is "couldn\'t check", never "don\'t write"', async () => {
+    setSystemCheckAllowed(() => true)
+    const checks = await checkCardFiles(macDrive, null, 'darwin')
+    expect(checks[0]?.verdict).not.toBe('dont-write')
+    setSystemCheckAllowed(() => false)
+  })
+})

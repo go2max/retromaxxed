@@ -72,6 +72,7 @@ import { installHelpGate, loadHelpLevel, registerHelpLevelHandlers } from './hel
 import { registerSafeFilesHandlers } from './safe-files-ipc'
 import { registerTools } from './tools'
 import { gateCardWrite } from './write-gate'
+import { setSystemCheckAllowed } from './system-check-run'
 import { BLOCK_SENTENCE, fileListStatusOf, type FileListStatus, type RepairReply } from '../core/write-gate'
 import { repairCardCheck } from './write-gate'
 import { registerSaveHandlers } from './saves'
@@ -124,6 +125,8 @@ let sampleDrive: Drive | null = null
 let sampleBackupFolder: string | null = null
 /** One flag for backup, apply and undo: only one of them may move or copy files at a time. */
 let busy = false
+// The computer's own card checks (diskutil, chkdsk) run only when no other job uses the card.
+setSystemCheckAllowed(() => !busy)
 /** The newest preview only. An apply runs only this plan, for the same card, and then it is dropped. */
 let storedPlan: { driveId: string; plan: ChangePlan } | null = null
 /** The newest artwork report per card. Gameplay pictures are looked up here, never taken from the window. */
