@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { lstat, mkdir, open, readdir, readFile, rename, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import appSource from '../../handheld/app.sh?raw'
+import { duplicateAwkDefinitions, duplicateRegionsShell } from './handheld-duplicates'
 import bootSource from '../../handheld/payload/boot.sh?raw'
 import gameEndSource from '../../handheld/payload/game-end.sh?raw'
 import gameStartSource from '../../handheld/payload/game-start.sh?raw'
@@ -124,8 +125,9 @@ export function buildApp(): string {
   if (bootText.split(foldersMarker).length !== 2) throw new Error('The boot script has no single console folders marker.')
   const extensionsMarker = '#@@SAVE_EXTENSIONS@@'
   if (bootText.split(extensionsMarker).length !== 2) throw new Error('The boot script has no single save extensions marker.')
+  if (bootText.split(DUPLICATE_MARK).length !== 2) throw new Error('The boot script has no single duplicate tables marker.')
   const blocks = [
-    ['PAYLOAD_BOOT', bootText.replace(tableMarker, () => handheldTable()).replace(foldersMarker, () => consoleFoldersTable()).replace(extensionsMarker, () => saveExtensionsLine())],
+    ['PAYLOAD_BOOT', bootText.replace(tableMarker, () => handheldTable()).replace(foldersMarker, () => consoleFoldersTable()).replace(extensionsMarker, () => saveExtensionsLine()).replace(DUPLICATE_MARK, () => duplicateAwkDefinitions())],
     ['PAYLOAD_GAME_START', gameStartSource],
     ['PAYLOAD_GAME_END', gameEndSource]
   ].map(([name, body]) => {
@@ -136,7 +138,7 @@ export function buildApp(): string {
   })
   // Functions, not strings: the scripts contain "$'" sequences that a string replacement would expand.
   return template
-    .replace(screensMarker, () => withVersion(screensBlock()))
+    .replace(screensMarker, () => screensWithDuplicates())
     .replace(marker, () => blocks.join('\n'))
 }
 
@@ -145,6 +147,18 @@ export function saveExtensionsLine(): string {
   const endings = saveTypes.extensions.filter((ext) => /^\.[a-z0-9.]+$/.test(ext))
   if (endings.length !== saveTypes.extensions.length) throw new Error('A save extension in data/save-types.json is not plain.')
   return `SAVE_EXTENSIONS='${endings.join(' ')}'`
+}
+
+/** The placeholder in the boot script and the screens that is replaced by the duplicate tables (see handheld-duplicates.ts). */
+const DUPLICATE_MARK = '#@@DUPLICATE_DEFINITIONS@@'
+
+/** The screens, with the duplicate tables and the region list written in. Each marker must appear once in the screens. */
+function screensWithDuplicates(): string {
+  const text = withVersion(screensBlock())
+  const regionsMark = '#@@DUPLICATE_REGIONS@@'
+  if (text.split(DUPLICATE_MARK).length !== 2) throw new Error('The screens have no single duplicate tables marker.')
+  if (text.split(regionsMark).length !== 2) throw new Error('The screens have no single region list marker.')
+  return text.replace(DUPLICATE_MARK, () => duplicateAwkDefinitions()).replace(regionsMark, () => duplicateRegionsShell())
 }
 
 /**
