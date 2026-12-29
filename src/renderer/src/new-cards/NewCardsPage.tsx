@@ -200,7 +200,7 @@ export function NewCardsPage({
       {practice && <p className="callout">Practice: made-up cards in a temporary folder. No real card is used.</p>}
       {!practice && (
         <p className="callout">
-          This is new. It has been tried on only a few real cards so far. The old card is only read, never changed.
+          This is new and has not been tried on real cards yet. The old card is only read, never changed.
         </p>
       )}
 
@@ -379,7 +379,7 @@ export function NewCardsPage({
           {page.side && (
             <>
               {' '}
-              <button className="link" disabled={busy} onClick={() => void send({ type: 'use-copy' })}>
+              <button className="link" disabled={busy} onClick={() => { if (page.side) void send({ type: page.side.id }) }}>
                 {page.side.label}
               </button>
             </>

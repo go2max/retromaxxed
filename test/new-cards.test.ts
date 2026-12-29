@@ -13,7 +13,7 @@ import {
   type NewCardsState
 } from '../src/core/new-cards'
 
-const GB = 1024 * 1024 * 1024
+const GB = 1e9
 const ctx: NewCardsContext = { minSystemBytes: 16 * GB, minGamesBytes: 8 * GB }
 
 const newCard = (over: Partial<CardSeen> = {}): CardSeen => ({
@@ -77,7 +77,7 @@ describe('new cards: judging a card', () => {
   it('sizes read in plain words', () => {
     expect(sizeText(128 * GB)).toBe('128 GB')
     expect(sizeText(7.2 * GB)).toBe('7.2 GB')
-    expect(sizeText(512 * 1024 * 1024)).toBe('512 MB')
+    expect(sizeText(512e6)).toBe('512 MB')
   })
 })
 
@@ -172,12 +172,25 @@ describe('new cards: the system card', () => {
     expect(bad.progress).toBeNull()
   })
 
+  it('only a card with a system is called the old card', () => {
+    const judge = (layout: CardSeen['layout']) => judgeCard('old-card', { sizeBytes: 58e9, layout, isOldCard: false, isSystemCardOfThisRun: false, readable: true } as CardSeen, ctx)
+    expect(judge('system')).toMatchObject({ ok: true, why: expect.stringMatching(/58 GB.*your old card/) as string })
+    expect(judge('empty')).toMatchObject({ ok: false, why: expect.stringMatching(/empty/) as string })
+    expect(judge('games')).toMatchObject({ ok: false, why: expect.stringMatching(/no system/) as string })
+    expect(judge('unknown')).toMatchObject({ ok: true, why: expect.stringMatching(/can't tell/) as string })
+  })
+
   it('a failed eject shows the card is ready and offers to try again, and keeps the card', () => {
     const failed = run(systemEjecting(), [{ type: 'eject', ok: false }])
     expect(failed.phase).toBe('eject-failed')
-    expect(failed.systemDone).toBe(false)
+    // It was written and read back: the card is done, only the eject isn't.
+    expect(failed.systemDone).toBe(true)
     expect(failed.card).not.toBeNull()
     expect(pageFor(failed).button?.id).toBe('eject-again')
+    expect(pageFor(failed).side?.id).toBe('next')
+    // Taken out by hand, also after the app was closed: the next step opens.
+    expect(run(failed, [{ type: 'next' }]).step).toBe('games-card')
+    expect(run(failed, [{ type: 'app-restarted' }, { type: 'next' }])).toMatchObject({ step: 'games-card', systemDone: true })
     const retry = run(failed, [{ type: 'start' }])
     expect(retry.phase).toBe('working')
     expect(retry.progress?.stage).toBe('ejecting')

@@ -2,7 +2,7 @@
 
 This page is the guided way to make two new cards from your old one. You do not need Terminal. You put in one card at a time, and the app says what to do next.
 
-*Checked against the app's code on 2026-12-29. Not tried on a real handheld yet. It is new in this version and has been tried on only a few real cards. The times are from one Mac with the owner's cards.*
+*Checked against the app's code on 2026-12-29. Not tried on a real handheld yet. It is new in this version and has not been tried on real cards yet. The times are from one Mac with the owner's cards.*
 
 **Where to find it:** on the start page, under **New cards for my handheld**, press **Set up my new cards**.
 

@@ -69,7 +69,8 @@ function world(opts: { copyIsGood?: boolean } = {}) {
       return this.nextLook
     },
     async layoutOf(d) {
-      return layouts[d.id] ?? 'empty'
+      // The card from the handheld has a system on it; the new ones are empty.
+      return layouts[d.id] ?? (d.id === 'old' ? 'system' : 'empty')
     },
     async copyOld(_d, _folder, progress, signal) {
       calls.copy++

@@ -157,18 +157,17 @@ export const LABEL = {
   goOn: 'Go on',
   stop: 'Stop',
   eject: 'Try eject again',
+  tookOut: 'I took it out',
   finish: 'Finish',
   leave: 'Leave for now',
   skip: 'Skip this step'
 } as const
 
-const MB = 1024 * 1024
-const GB = 1024 * MB
 
-/** Plain size, for the page. "128 GB", "7.2 GB", "512 MB". */
+/** Plain size, for the page, counted like card packages and macOS do (a "125 GB" card says 125 GB). "7.2 GB", "512 MB". */
 export function sizeText(bytes: number): string {
-  if (bytes >= GB) return `${trimNumber(bytes / GB)} GB`
-  return `${Math.max(1, Math.round(bytes / MB))} MB`
+  if (bytes >= 1e9) return `${trimNumber(bytes / 1e9)} GB`
+  return `${Math.max(1, Math.round(bytes / 1e6))} MB`
 }
 
 function trimNumber(n: number): string {
@@ -190,7 +189,10 @@ export function judgeCard(step: NewCardStep, card: CardSeen, ctx: NewCardsContex
     return { ok: false, why: 'This is your old card. Keep it safe and put in a new card.' }
   }
   if (step === 'old-card') {
-    return { ok: true, why: `I see a card of ${sizeText(card.sizeBytes)}. I think it is your old card because it has our layout.` }
+    if (card.layout === 'empty') return { ok: false, why: 'This card is empty, so it is not your old card. Put in the card from your handheld.' }
+    if (card.layout === 'games') return { ok: false, why: 'This card has games but no system. Put in the card your handheld starts from.' }
+    if (card.layout === 'unknown') return { ok: true, why: `I see a card of ${sizeText(card.sizeBytes)}. I can't tell what is on it. Go on only if it is the card from your handheld.` }
+    return { ok: true, why: `I see a card of ${sizeText(card.sizeBytes)} with a handheld's system on it. I think it is your old card.` }
   }
   if (step === 'system-card') {
     // Our own written card, whose look is still to be copied: it is the card to go on with, not a new one.
@@ -377,7 +379,12 @@ export function nextState(state: NewCardsState, event: NewCardsEvent, ctx: NewCa
 
   if (event.type === 'eject') {
     if (s.phase !== 'working' || s.progress?.stage !== 'ejecting') return s
-    if (!event.ok) return { ...s, phase: 'eject-failed', progress: null, reason: 'The card is ready, but it could not be ejected. Wait until the light on the reader stops, then take it out yourself.' }
+    if (!event.ok) {
+      // Written and read back, so the card is done. A computer that won't let go of it (Spotlight can take many minutes)
+      // must not keep the person on this step.
+      const done = s.step === 'system-card' ? { systemDone: true } : s.step === 'games-card' ? { gamesDone: true } : {}
+      return { ...s, ...done, phase: 'eject-failed', progress: null, reason: 'The card is ready, but this computer is still using it, so it could not be ejected.' }
+    }
     if (s.step === 'system-card') return { ...s, phase: 'done', systemDone: true, card: null, eraseTyped: false, progress: null, reason: 'The system card is ready and ejected.' }
     if (s.step === 'games-card') return { ...s, phase: 'done', gamesDone: true, card: null, eraseTyped: false, progress: null, reason: 'The games card is ready and ejected.' }
     return s
@@ -391,7 +398,7 @@ export function nextState(state: NewCardsState, event: NewCardsEvent, ctx: NewCa
   if (event.type === 'next') {
     // The handheld and compare steps have nothing to finish: "Go on" always moves them on.
     const informational = s.step === 'into-handheld' || s.step === 'compare'
-    if (!informational && s.phase !== 'done' && s.phase !== 'skipped') return s
+    if (!informational && s.phase !== 'done' && s.phase !== 'skipped' && s.phase !== 'eject-failed') return s
     const index = NEW_CARD_STEPS.indexOf(s.step)
     const step = NEW_CARD_STEPS[index + 1]
     if (!step) return s
@@ -413,7 +420,7 @@ export interface PageView {
   /** The one main (green) button, or null when there is nothing to press. */
   button: { id: 'copy' | 'erase' | 'start' | 'stop' | 'next' | 'eject-again' | 'use-copy' | 'skip'; label: string; enabled: boolean } | null
   /** A quiet side route, shown as a link beside the main button. Null when none. */
-  side: { id: 'use-copy'; label: string } | null
+  side: { id: 'use-copy' | 'next'; label: string } | null
   /** True when the card put in was turned away: the page shows the reason beside the card that was tried. */
   refused: boolean
   /** The reason in plain words. Empty when none. */
@@ -485,7 +492,7 @@ export function pageFor(state: NewCardsState): PageView {
       timing: state.phase === 'done' ? null : state.step === 'system-card' ? TIMING.system : TIMING.games,
       button: cardButton(state),
       slots: slotsFor(state),
-      side: null,
+      side: state.phase === 'eject-failed' ? { id: 'next', label: LABEL.tookOut } : null,
       refused,
       details: cardDetails(state),
       canSkip: false,
@@ -596,7 +603,7 @@ function cardLines(state: NewCardsState): string[] {
     case 'no-room':
       return [state.reason]
     case 'eject-failed':
-      return [state.reason, `When the light on the reader has stopped, press "${LABEL.eject}".`]
+      return [state.reason, `Wait a moment, then press "${LABEL.eject}". Or eject it on your computer, take it out, and press "${LABEL.tookOut}".`]
     case 'done':
       return [state.reason, second ? `Press "${LABEL.goOn}" for the next step.` : `Press "${LABEL.goOn}" for the games card.`]
     default:

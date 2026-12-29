@@ -40,7 +40,7 @@ function world(opts: { free: number; folder?: string | null }) {
       return { status: 'done', notCopied: [] }
     },
     async layoutOf() {
-      return 'empty'
+      return 'system'
     },
     async copyOld(): Promise<WorkOutcome> {
       calls.copy++
@@ -237,7 +237,7 @@ describe('the way in: the screens say what they must', () => {
 
   it('the real way says it is new and only reads the old card; the page names the two new cards', () => {
     const page = read('src/renderer/src/new-cards/NewCardsPage.tsx')
-    expect(page).toMatch(/This is new\. It has been tried on only a few real cards so far/)
+    expect(page).toMatch(/This is new and has not been tried on real cards yet/)
     expect(page).toMatch(/two new cards \(one for the system, one for games\)/)
     expect(page).toContain('Choose another place')
   })
