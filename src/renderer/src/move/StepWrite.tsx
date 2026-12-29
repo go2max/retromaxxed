@@ -3,6 +3,7 @@ import type { FlashPlan } from '../../../core/flash'
 import type { FlashOutcome } from '../../../core/move-types'
 import { UNREADABLE_NOTE } from '../card-notes'
 import { formatSize } from '../format'
+import { onlyUsableCardId } from './auto-pick'
 import { blockedText, flashOutcomeText, partitionFilesText, partitionLine, secondsLeft, stageText, timeLeftText } from './text'
 import { move, useSystemOptions, type MoveCard, type MoveView, type WriteResult } from './useMove'
 import { JobProgress, NextStep, type StepProps } from './MoveFlow'
@@ -109,6 +110,8 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
   const [writing, setWriting] = useState(props.progressFor('write') !== null)
   const [cards, setCards] = useState<MoveCard[] | null>(null)
   const [picked, setPicked] = useState<string | null>(null)
+  // True when the app chose the card itself (it was the only one that can take the image). Shown with the reason.
+  const [autoPicked, setAutoPicked] = useState(false)
   const [plan, setPlan] = useState<FlashPlan | { status: 'failed'; why: string } | null>(null)
   const [typed, setTyped] = useState('')
   const [outcome, setOutcome] = useState<FlashOutcome | null>(null)
@@ -140,6 +143,15 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
     setWriting(progress !== null)
   }, [progress])
 
+  // One usable card and nothing chosen yet: choose it, and say why. Nothing is written by choosing it.
+  useEffect(() => {
+    if (picked !== null || writing || cards === null) return
+    const only = onlyUsableCardId(cards)
+    if (only !== null) {
+      setPicked(only)
+      setAutoPicked(true)
+    }
+  }, [cards, picked, writing])
 
   const card = cards?.find((c) => c.id === picked) ?? null
   const practiced = view.practiceOk !== null && card !== null && view.practiceOk.cardId === card.id && view.practiceOk.imageSha256 === view.image?.sha256
@@ -226,6 +238,7 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
                   disabled={!usable || writing}
                   onChange={() => {
                     setPicked(c.id)
+                    setAutoPicked(false)
                     setPlan(null)
                     setOutcome(null)
                   }}
@@ -249,6 +262,7 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
           )
         })}
       </ul>
+      {autoPicked && picked !== null && <p className="muted small" role="status">Chosen for you: it is the only card here that can take the image. Pick another card to change it.</p>}
 
       {card && !writing && (
         <section className="section">
