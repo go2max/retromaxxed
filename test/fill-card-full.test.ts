@@ -12,7 +12,8 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     ...real,
     open: async (path: Parameters<typeof real.open>[0], flags?: Parameters<typeof real.open>[1], mode?: Parameters<typeof real.open>[2]) => {
       const handle = await real.open(path, flags as never, mode)
-      const p = String(path)
+      // Windows writes the same path with "\".
+      const p = String(path).replaceAll('\\', '/')
       if (!hooks.root || !p.startsWith(hooks.root) || !p.endsWith('.part')) return handle
       return new Proxy(handle, {
         get(target, prop) {
@@ -49,12 +50,14 @@ describe('the card runs out of room in the middle', () => {
   it('stops with "full", leaves no partial file, and the next run finishes after room is made', async () => {
     const target = `${base}/card/games`
     await mkdir(target, { recursive: true })
-    hooks.root = target
+    hooks.root = target.replaceAll('\\', '/')
     hooks.written = 0
     hooks.limit = 10 * 1024 * 1024
     const plan = await planFill(`${base}/src/roms`, target)
     expect(plan.refusal).toBeNull()
     const first = await runFill(plan, { selected: ['psx'] })
+    // The limit was really reached, so "done" can't pass by the limit never being used.
+    expect(hooks.written).toBeGreaterThan(0)
     expect(first.outcome.status).toBe('failed')
     if (first.outcome.status === 'failed') expect(first.outcome.reason).toBe('full')
     // No temporary file is left behind.
