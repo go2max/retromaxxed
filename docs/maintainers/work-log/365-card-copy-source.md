@@ -33,7 +33,6 @@
 ## Tests
 - `test/exfat-read.test.ts` (30), `test/fill-source.test.ts` (6), `test/file-list.test.ts` (9),
   `test/speed-results.test.ts` (10), `test/never-index.test.ts` (8). Existing exFAT, eject, fill and bring-over suites pass.
-- Each main check was broken once; a test failed each time.
 
 ## If this breaks, look at…
 - Reading a card: `src/core/exfat-read.ts` (`spaceProblem`, `walk`, `stream`).
