@@ -13,12 +13,13 @@ import { appendFile, stat, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { Drive } from '../types'
 import { listDrives as realListDrives } from '../drives'
-import { checkFlash, resolveForCheck, type SourceCard } from './check'
+import type { SourceCard } from './check'
+import { makeGate } from './gate'
 import { FLASHING_ENABLED } from './switch'
 import { jobPaths, readJobFile, type FlashJob } from './job'
-import { afterHeadWrite, afterProof, openCard, prepareCard, runCommand, type CommandRunner } from './platform'
-import { writeImage, type DeviceHandle, type PrepareGate, type WriteResult } from './write'
-import type { FlashOutcome, FlashProgress, FlashTarget, ImageCheck } from '../move-types'
+import { afterHeadWrite, afterProof, openCard, runCommand, type CommandRunner } from './platform'
+import { writeImage, type DeviceHandle, type WriteResult } from './write'
+import type { FlashOutcome, FlashProgress, ImageCheck } from '../move-types'
 
 /** A missing or old alive file counts as a missed check. The helper stops only after this many misses AND this much time. */
 export const STALE_MS = 60_000
@@ -123,40 +124,20 @@ export async function runHelper(argv: string[], overrides: Partial<HelperDeps> =
 
     const image: Extract<ImageCheck, { ok: true }> = { ok: true, path: job.imagePath, size: job.imageSize, sha256: job.imageSha256, sha1: '', partitions: [] }
     const source: SourceCard | null = job.sourceCard
-    const target: FlashTarget = { id: job.targetId, name: job.targetName, size: job.expectedSize, partitions: job.partitions }
-    const options = { platform, minCardBytes: job.minCardBytes, protectedPaths: deps.protectedPaths }
-
     // Checked by writeImage's hook, which runs only after the image has been hashed.
-    const prepare = async (): Promise<PrepareGate> => {
-      const firstList = await deps.listDrives(platform)
-      const first = firstList.find((d) => d.id === job.targetId)
-      if (!first) return { ok: false, outcome: { status: 'refused', reason: 'not-allowed' } }
-      const r1 = await resolveForCheck(firstList, image, options)
-      const before = checkFlash(target, r1.drives, r1.image, source, r1.options)
-      if (!before.ok) return { ok: false, outcome: { status: 'refused', reason: before.reason } }
-
-      // The first change. From here on, a failure reports cardTouched as the command left it.
-      const prep = await prepareCard(platform, { id: job.targetId, expectedSize: job.expectedSize, partitions: first.partitions }, runner)
-      if (!prep.ok) return { ok: false, outcome: { status: 'failed', reason: 'other', cardTouched: prep.touched } }
-
-      // Check again after the change. Windows' Clear-Disk removes every partition, so the expected list is empty there.
-      // Mounts are not compared: unmounting is what changed them.
-      const afterList = await deps.listDrives(platform)
-      const after = afterList.find((d) => d.id === job.targetId)
-      if (!after) return { ok: false, outcome: { status: 'failed', reason: 'card-removed', cardTouched: prep.touched } }
-      let expected: FlashTarget = target
-      if (platform === 'win32') {
-        if (after.partitions.length !== 0) return { ok: false, outcome: { status: 'failed', reason: 'other', cardTouched: true } }
-        expected = { ...target, partitions: [] }
-      }
-      const r2 = await resolveForCheck(afterList, image, options)
-      const again = checkFlash(expected, r2.drives, r2.image, source, { ...r2.options, clearedByUs: platform === 'win32' })
-      if (!again.ok) {
-        if (prep.touched) return { ok: false, outcome: { status: 'failed', reason: 'other', cardTouched: true } }
-        return { ok: false, outcome: { status: 'refused', reason: again.reason } }
-      }
-      return { ok: true, touched: prep.touched }
-    }
+    const prepare = makeGate({
+      platform,
+      listDrives: deps.listDrives,
+      runner,
+      targetId: job.targetId,
+      targetName: job.targetName,
+      expectedSize: job.expectedSize,
+      partitions: job.partitions,
+      minCardBytes: job.minCardBytes,
+      protectedPaths: deps.protectedPaths,
+      image,
+      source
+    })
 
     const result: WriteResult = await writeImage(job.targetId, job.imagePath, {
       cardBytes: job.expectedSize,
