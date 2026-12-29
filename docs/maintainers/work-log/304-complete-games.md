@@ -22,7 +22,7 @@
 **Format facts from memory.** The offsets for CHD v5, CSO, PBP, 7z, NES 2.0, Game Boy, Mega Drive, SNES and GBA were written from the public format notes, not re-checked online for this change. Check them against the sources listed at the top of `game-complete.ts` before relying on an "incomplete" verdict for CHD or CSO.
 
 **Not done or not tested.**
-- No real games were used; the app was not run on a card (see the report).
+- No real games were used. The app ran on the sample card copy with made-up games: check, preview, Yes, Undo (both ways, light 1080, dark 640). Not run on a real card.
 - Port check; full (CRC) button; .cue check with its files.
 
 **Tests.** `test/game-complete.test.ts` (each kind: whole, cut, trimmed, padded, hostile), `test/game-import-complete.test.ts`, `test/game-complete-card.test.ts` (stop, progress, 10,000 games), `test/game-complete-aside.test.ts` (set aside, saves kept, Undo gives identical files). A deliberate break of the padding rule made three tests fail; the rule was restored.

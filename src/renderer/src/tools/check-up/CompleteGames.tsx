@@ -47,6 +47,12 @@ const VERDICT_WORD: Record<Row['verdict'], string> = {
   'cannot-tell': "Can't tell"
 }
 
+/** Bytes in plain words: KB under a megabyte, MB above. */
+function sizeWords(bytes: number): string {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024)).toLocaleString()} KB`
+  return `${Math.round(bytes / (1024 * 1024)).toLocaleString()} MB`
+}
+
 function refusalText(value: unknown): string {
   const v = value as { reason?: unknown } | null
   return typeof v?.reason === 'string' ? v.reason : "That didn't work. Check the card is still in, then try again."
@@ -195,7 +201,6 @@ export function CompleteGames({ run, cancel, progress }: Pick<ToolScreenProps, '
                     <span className="check-verdict check-verdict-look">{VERDICT_WORD[r.verdict]}</span>
                     <p className="check-sentence small">
                       {r.consoleName}: {r.reason}
-                      {r.share !== null ? ` About ${Math.floor(r.share * 100)}% of it is there.` : ''}
                     </p>
                     {r.reinstall && (
                       <p className="check-action small">This program is not complete. It is not set aside. Install it again from its official file.</p>
@@ -222,7 +227,7 @@ export function CompleteGames({ run, cancel, progress }: Pick<ToolScreenProps, '
             <div className="check-preview">
               <p>
                 Put aside {preview.games} {preview.games === 1 ? 'game' : 'games'} ({preview.files} {preview.files === 1 ? 'file' : 'files'},{' '}
-                {Math.round(preview.bytes / (1024 * 1024)).toLocaleString()} MB). They move to the archive folder on the card, and can be put back.
+                {sizeWords(preview.bytes)}). They move to the archive folder on the card, and can be put back.
               </p>
               <ul className="muted small">
                 {preview.names.map((name) => (

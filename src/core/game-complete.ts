@@ -399,7 +399,7 @@ export async function checkComplete(name: string, size: number, read: CompleteRe
   const ext = /\.[^.]+$/.exec(lower)?.[0] ?? ''
   const folder = (opts.folder ?? '').toLowerCase()
   try {
-    if (size === 0) return finding('incomplete', 'The file is empty.', null, 0)
+    if (size === 0) return finding('incomplete', 'The file is empty.', null, null)
     if (ext === '.zip') return await checkZip(read, size, mode)
     if (ext === '.7z') return await check7z(read, size, mode)
     if (ext === '.cue') return checkCue(need(await read(0, Math.min(size, 1024 * 1024)), Math.min(size, 1024 * 1024), 'sheet').toString('utf8'), name, opts)
