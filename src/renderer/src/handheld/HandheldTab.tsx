@@ -8,7 +8,7 @@ import { WifiBadge } from './WifiBadge'
 import { SpeedPresets } from './SpeedPresets'
 import { EFFECT_SETTINGS, EVERY_SETTING, SHAPE_SETTINGS, UI_SETTINGS, type SettingEntry } from '../../../core/handheld-catalogue'
 import type { EffectList, EffectOption } from '../../../core/handheld-types'
-import { zoneFill } from '../../../core/clock-fill'
+import { clockFillAllowed, CLOCK_REASON, zoneFill } from '../../../core/clock-fill'
 import { useHelpLevel } from '../help-level/useHelpLevel'
 import type { HandheldState, Note } from './useHandheld'
 import { SHAPE_CAPTION, ShapeDrawing, type ShapeChoice } from './ShapeDrawing'
@@ -264,6 +264,18 @@ function TimeZone({ view }: { view: HandheldState }) {
 
 function Clock({ view, onOpenBackup }: { view: HandheldState; onOpenBackup: () => void }) {
   const draft = view.draft!
+  // "Do it for me": the clock is set to on once, with the reason, unless the person chose off for this card or touched it.
+  const { level } = useHelpLevel()
+  const [clockTouched, setClockTouched] = useState(false)
+  const [clockFilled, setClockFilled] = useState(false)
+  const canFillClock = level === 'auto' && !clockTouched && !clockFilled && !draft.setClock && view.askState !== 'off' && clockFillAllowed(Date.now())
+  useEffect(() => {
+    if (!canFillClock) return
+    setClockFilled(true)
+    view.updateDraft({ setClock: true })
+    // Once for this screen. Written only with Save to card.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canFillClock])
   return (
     <section className="section" aria-labelledby="hh-clock">
       <h2 id="hh-clock">Clock</h2>
@@ -289,9 +301,17 @@ function Clock({ view, onOpenBackup }: { view: HandheldState; onOpenBackup: () =
         </button>
       </p>
       <label className="check-line">
-        <input type="checkbox" checked={draft.setClock} onChange={(event) => view.updateDraft({ setClock: event.target.checked })} />
+        <input
+          type="checkbox"
+          checked={draft.setClock}
+          onChange={(event) => {
+            setClockTouched(true)
+            view.updateDraft({ setClock: event.target.checked })
+          }}
+        />
         <span>Set the clock from this card</span>
       </label>
+      {clockFilled && !clockTouched && draft.setClock && <p className="small">{CLOCK_REASON} <span className="muted">Untick to keep the clock as it is.</span></p>}
       <p className="muted small">
         The time will be close, not exact. The handheld can't know how long it was off, so it uses the later of the time saved on
         this card and the last time a game ended on the handheld. The clock only moves forward, and the hardware clock is not changed.

@@ -35,6 +35,8 @@ import {
 } from '../../core/portmaster-full'
 import type { MainTool, ToolAction } from '../../core/tool-types'
 import { tmpdir } from 'node:os'
+import { app } from 'electron'
+import { join } from 'node:path'
 import { lstat as lstatFile } from 'node:fs/promises'
 
 const CHUNK = 1024 * 1024
@@ -255,7 +257,29 @@ function fullFileView(archive: ReadArchive) {
 const fullChoose: ToolAction = async (context) => {
   const picked = await context.askOpen(['sh'])
   if (picked.length !== 1) return { status: 'cancelled' }
-  const abs = picked[0]!
+  return fullFrom(context, picked[0]!)
+}
+
+/** The official installer name, as PortMaster publishes it. Only this exact name in Downloads is offered. */
+const DOWNLOADED_INSTALLER = 'Install.Full.PortMaster.sh'
+
+/** Looks for the official installer in this computer's Downloads folder. Returns its name and size only, never its path. */
+const fullFindDownloaded: ToolAction = async () => {
+  const path = join(app.getPath('downloads'), DOWNLOADED_INSTALLER)
+  const info = await lstatFile(path).catch(() => null)
+  if (info === null || !info.isFile() || info.isSymbolicLink()) return { status: 'absent' }
+  return { status: 'found', name: DOWNLOADED_INSTALLER, bytes: info.size }
+}
+
+/** Reads the official installer from Downloads, after the person pressed "Use it". Same checks as a chosen file. */
+const fullUseDownloaded: ToolAction = async (context) => {
+  const path = join(app.getPath('downloads'), DOWNLOADED_INSTALLER)
+  const info = await lstatFile(path).catch(() => null)
+  if (info === null || !info.isFile() || info.isSymbolicLink()) return { status: 'refused', reason: 'The installer is no longer in Downloads.' }
+  return fullFrom(context, path)
+}
+
+async function fullFrom(context: Parameters<ToolAction>[0], abs: string) {
   const info = await lstatFile(abs).catch(() => null)
   if (info === null || !info.isFile() || info.isSymbolicLink()) return { status: 'refused', reason: 'That file could not be read as a plain file.' }
   if (info.size > 2 * 1024 ** 3) return { status: 'refused', reason: 'This file is bigger than the installer. Choose Install.Full.PortMaster.sh.' }
@@ -389,5 +413,5 @@ const cardStatus: ToolAction = async (context) => {
 
 export const tool: MainTool = {
   id: 'portmaster-install',
-  actions: { choose, preview, apply, fullChoose, fullPreview, fullApply, cardStatus }
+  actions: { choose, preview, apply, fullChoose, fullFindDownloaded, fullUseDownloaded, fullPreview, fullApply, cardStatus }
 }

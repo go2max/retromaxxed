@@ -22,3 +22,5 @@ export function zoneFill(computer: string | null, known: readonly string[]): Clo
 export function clockFillAllowed(now: number): boolean {
   return Number.isFinite(now) && now >= CLOCK_FLOOR_MS
 }
+
+export const CLOCK_REASON = 'The handheld has no clock of its own that keeps running, so games and saves get wrong dates.'

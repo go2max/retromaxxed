@@ -287,6 +287,20 @@ function FullInstall({ run, cancel }: Pick<ToolScreenProps, 'run' | 'cancel'>) {
   const [preview, setPreview] = useState<FullPreview | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
+  // The official installer, if it is in Downloads. Found by name and size only; nothing is read until "Use it".
+  const [downloaded, setDownloaded] = useState<{ name: string; bytes: number } | null>(null)
+  useEffect(() => {
+    let live = true
+    void run('fullFindDownloaded').then((result) => {
+      const value = result.ok ? (result.value as { status: string; name?: string; bytes?: number }) : null
+      if (live && value?.status === 'found' && value.name && typeof value.bytes === 'number') setDownloaded({ name: value.name, bytes: value.bytes })
+    })
+    return () => {
+      live = false
+    }
+    // Looked at once when the screen opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const call = async (action: string, args?: unknown): Promise<Record<string, unknown> | null> => {
     setBusy(true)
@@ -310,6 +324,17 @@ function FullInstall({ run, cancel }: Pick<ToolScreenProps, 'run' | 'cancel'>) {
     setDone(null)
     setPreview(null)
     const value = await call('fullChoose')
+    if (!value) return
+    if (value.status === 'refused') return setMessage(String(value.reason ?? 'Nothing was read.'))
+    if (value.status !== 'chosen') return
+    setRead(value as unknown as FullRead)
+  }
+
+  const useDownloaded = async () => {
+    setMessage(null)
+    setDone(null)
+    setPreview(null)
+    const value = await call('fullUseDownloaded')
     if (!value) return
     if (value.status === 'refused') return setMessage(String(value.reason ?? 'Nothing was read.'))
     if (value.status !== 'chosen') return
@@ -350,6 +375,15 @@ function FullInstall({ run, cancel }: Pick<ToolScreenProps, 'run' | 'cancel'>) {
   return (
     <section className="pi-block" aria-label="Full offline PortMaster" style={{ marginTop: '2.5rem' }}>
       <h3>Full offline PortMaster</h3>
+      {downloaded !== null && !read && !done && (
+        <p className="small">
+          The official installer is in Downloads: {downloaded.name} ({sizeText(downloaded.bytes)}). Next step: use it to add PortMaster
+          without Wi-Fi. <span className="muted">Nothing is installed until you say yes after the preview.</span>{' '}
+          <button type="button" className="outline" disabled={busy} onClick={() => void useDownloaded()}>
+            Use the file in Downloads
+          </button>
+        </p>
+      )}
       <p className="small">
         Use this when PortMaster says there is no network connection and quits. Download <span className="pi-path">Install.Full.PortMaster.sh</span> yourself from the
         PortMaster releases page, then choose it here. This app never downloads it and never runs it. The releases page is{' '}
