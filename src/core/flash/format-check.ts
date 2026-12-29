@@ -17,6 +17,8 @@ export interface FormatTarget {
 }
 
 export type FormatRefusal =
+  /** The card's file list is damaged. Making it new repairs that and erases everything: back up first. */
+  | 'card-file-list'
   | 'unreadable'
   | 'not-allowed'
   | 'changed'

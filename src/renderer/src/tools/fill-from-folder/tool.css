@@ -1,0 +1,41 @@
+/* Fill this card from a folder (#349). Hairlines and space between blocks; no icons. */
+.fill-screen {
+  max-width: 640px;
+  display: grid;
+  gap: 18px;
+}
+
+.fill-screen h2 {
+  margin: 0;
+}
+
+.fill-lead,
+.fill-note {
+  color: var(--muted, #555);
+}
+
+.fill-block {
+  display: grid;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--hairline, #ccc);
+}
+
+.fill-row {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  align-items: start;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--hairline, #ccc);
+}
+
+.fill-message {
+  color: var(--warning, #8a4b00);
+}
+
+.fill-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}

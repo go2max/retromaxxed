@@ -12,8 +12,10 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { readHelpFiles } from '../src/core/help.ts'
 
 export const GUIDE_DIR = fileURLToPath(new URL('../docs/guide/', import.meta.url))
+export const HELP_DIR = fileURLToPath(new URL('../data/help/', import.meta.url))
 export const CHECKED_TEXT = "Checked against the app's code on "
 export const NOT_TESTED_TEXT = 'Not tried on a real handheld yet.'
 /** The only outside address a page may link to. */
@@ -374,9 +376,36 @@ ${body}
 }
 
 /** Builds the site into outDir. Refuses, with every problem listed, when the guide is not sound. */
+/** The Help dictionary (data/help/*.json, issue #361) as Markdown: the same words the app shows. Throws when a file is wrong. */
+export function helpMarkdown(helpDir = HELP_DIR) {
+  const files = readdirSync(helpDir)
+    .filter((n) => n.endsWith('.json'))
+    .sort()
+    .map((name) => ({ name, text: readFileSync(resolve(helpDir, name), 'utf8') }))
+  const result = readHelpFiles(files)
+  if (!result.ok) throw new Error(`The help texts have ${result.problems.length} problem(s):\n${result.problems.join('\n')}`)
+  const sections = [...result.entries]
+    .sort((a, b) => a.title.localeCompare(b.title))
+    .map((e) => {
+      const lines = [`## ${e.title}`, '', e.short, '']
+      if (e.also.length > 0) lines.push(`Also called: ${e.also.join(', ')}`, '')
+      for (const block of e.body) {
+        if (block.type === 'p') lines.push(block.text, '')
+        else lines.push(...block.items.map((item) => `- ${item}`), '')
+      }
+      if (e.where) lines.push(`In the app: ${e.where}`, '')
+      if (e.tried === 'no') lines.push('Not tried on a real handheld yet.', '')
+      return lines.join('\n')
+    })
+  const checked = `*${CHECKED_TEXT}${new Date().toISOString().slice(0, 10)}. ${NOT_TESTED_TEXT}*`
+  return ['# Help', '', 'The same words as the Help tab in the app.', '', checked, '', ...sections].join('\n')
+}
+
 export function buildSite(outDir, guideDir = GUIDE_DIR) {
   const names = readdirSync(guideDir).filter((n) => n.endsWith('.md')).sort()
   const pages = names.map((name) => ({ name, slug: name.replace(/\.md$/, ''), source: readFileSync(resolve(guideDir, name), 'utf8') }))
+  // The help texts go on the site as one more page, from the same files the app reads.
+  pages.push({ name: 'help.md', slug: 'help', source: helpMarkdown() })
   for (const p of pages) p.title = parsePage(p.source).title
   const problems = collectProblems(pages)
   if (problems.length > 0) {
@@ -400,7 +429,15 @@ export function buildSite(outDir, guideDir = GUIDE_DIR) {
 }
 
 const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-if (isMain) {
+if (isMain && process.argv[2] === '--help') {
+  // Prints the Help entries as Markdown, for anyone who wants the same texts outside the site.
+  try {
+    process.stdout.write(helpMarkdown() + '\n')
+  } catch (err) {
+    console.error(err.message)
+    process.exit(1)
+  }
+} else if (isMain) {
   const out = resolve(process.argv[2] ?? '_site')
   try {
     const count = buildSite(out)

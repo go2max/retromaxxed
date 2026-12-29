@@ -20,11 +20,17 @@ Thumbs.db
 *.chd
 *.srm
 *.state
+# Two tiny files of made-up bytes, written by chdman for a test
+!test/fixtures/game-complete/made-by-chdman*.chd
 
 # Built files
 node_modules/
 out/
 dist/
+# Test-run harness staging (built or downloaded for packaging; never committed)
+build/test-run/
+harness-build/
+harness-out/
 
 # The built guide site (npm run guide)
 _site/

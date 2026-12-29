@@ -18,6 +18,7 @@ import {
   TWO_CARDS_NEXT
 } from './text'
 import { move, useSystemOptions, type BringPlanView, type GamesCardRow } from './useMove'
+import { cardPlanFor } from '../../../core/games-card-plan'
 import { JobProgress, NextStep, type StepProps } from './MoveFlow'
 import type { ReadyState } from '../../../core/bring-over'
 import type { MoveView } from '../../../main/move-state'
@@ -108,6 +109,9 @@ export function StepGames(props: StepProps) {
   // Re-checked when the choice changes: a new choice, or a card picked, starts the checks again.
   const choiceKey = JSON.stringify(choice)
   const picking = choice?.choice === 'separate' && choice.card === null
+  // The games card's name comes from the chosen system's own warnings (two cards: ROMS2 suggested). Never chosen for the person.
+  const { chosen } = useSystemOptions(driveId, view.systemId)
+  const gamesPlan = cardPlanFor(chosen?.system.warnings ?? [])
 
   const check = async () => {
     if (!choice || (choice.choice === 'separate' && !choice.card)) return
@@ -212,6 +216,11 @@ export function StepGames(props: StepProps) {
         <section className="section">
           <h3>{GAMES_QUESTION}</h3>
           <p className="muted">{GAMES_QUESTION_HELP}</p>
+          {gamesPlan.cards === 'two' && (
+            <p className="muted">
+              {gamesPlan.reason} The suggested name for the games card is <strong>{gamesPlan.suggestedName}</strong>.
+            </p>
+          )}
         </section>
         <div className="move-options">
           <div className="move-option">
@@ -257,6 +266,9 @@ export function StepGames(props: StepProps) {
                   <strong>{card.name}</strong>
                   <span className="muted small">{formatSize(card.size)}</span>
                 </div>
+                {gamesPlan.cards === 'two' && card.name.toUpperCase() === gamesPlan.suggestedName && (
+                  <p className="muted small">Named {gamesPlan.suggestedName}, as the guide suggests.</p>
+                )}
                 <p className="muted small">{card.partitions.map((p) => `${p.label ?? 'No name'}${p.filesystem ? `, ${p.filesystem}` : ''}`).join('; ') || 'No partition found'}</p>
                 {card.verdict.ok ? (
                   <>

@@ -313,6 +313,18 @@ snapshot "$ROOT" "$WORK/after-remove.meta"
 check "remove puts the whole root back (same paths, owners, rights, sizes and contents as before install)" \
   diff -u "$WORK/before.meta" "$WORK/after-remove.meta"
 
+# ---- 8. Read-only games card (its own image; skipped with a reason where exFAT cannot be mounted) ----
+RO_OUT="$WORK/readonly-case.txt"
+bash "$HERE/readonly-case.sh" "$ROOT" "$APP" "$WORK/readonly" > "$RO_OUT" 2>&1; ro_rc=$?
+while IFS= read -r line; do
+  case "$line" in
+    PASS*) log "PASS  read-only card: ${line#PASS  }" ;;
+    FAIL*) log "FAIL  read-only card: ${line#FAIL  }"; FAILS=$((FAILS + 1)) ;;
+    SKIP*) log "SKIP  read-only card: ${line#SKIP  }" ;;
+  esac
+done < "$RO_OUT"
+[ "$ro_rc" = 0 ] || { log "FAIL  read-only card: the case script exited $ro_rc"; FAILS=$((FAILS + 1)); }
+
 # ---- 7. Not done here ----
 NOT_DONE+=("Ubuntu 19.10-like root: not built; the old sshd is an imitation (the same root without Include)")
 NOT_DONE+=("Screens with buttons (dialog + gptokeyb): the container has no buttons; install_all and remove_all were called directly")

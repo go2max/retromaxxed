@@ -28,8 +28,15 @@ env:
   CSC_FOR_PULL_REQUEST: 'true'
 
 jobs:
+  # The Game Test Run harness for every platform (see test-run-harness.yml). Packaging waits for all four and stops if any fails.
+  test-run-harness:
+    name: Test-run harness
+    if: github.event_name != 'pull_request' || github.event.label.name == 'build downloads'
+    uses: ./.github/workflows/test-run-harness.yml
+
   package:
     name: Package and smoke test (${{ matrix.name }})
+    needs: test-run-harness
     if: github.event_name != 'pull_request' || github.event.label.name == 'build downloads'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -57,8 +64,46 @@ jobs:
 
       - run: npm run build
 
+      # Each platform's harness goes into build/test-run/<os>-<arch>, which electron-builder.yml copies into the app's
+      # resources. A missing or changed one stops the build here: nothing is packaged without its checksum match.
+      - name: Get the test-run harnesses
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: test-run-harness-*
+          path: build/test-run
+          merge-multiple: false
+
+      - name: Check the test-run harnesses
+        shell: bash
+        run: |
+          set -euo pipefail
+          for d in build/test-run/test-run-harness-*; do
+            mv "$d" "build/test-run/${d##*/test-run-harness-}"
+          done
+          for p in win-x64 mac-arm64 mac-x64 linux-x64; do
+            node tools/test-run-harness/stage.mjs --check "build/test-run/$p"
+          done
+
       - name: Package
         run: npm run package
+
+      - name: Check the apps carry their harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          # On a Mac the folder is "Resources", so upper and lower case don't matter here.
+          found=$(find dist -ipath '*/resources/test-run/harness.sha256')
+          # One for each app: two on a Mac (Apple silicon and Intel), one elsewhere.
+          want=1; [ "$RUNNER_OS" != macOS ] || want=2
+          echo "$found"
+          if [ "$(printf '%s' "$found" | grep -c .)" -lt "$want" ]; then echo "::error::a packaged app has no test-run harness"; exit 1; fi
+          # Packaging and signing must leave the program as it was built: same checksum, and able to start.
+          while IFS= read -r sum; do
+            [ -n "$sum" ] || continue
+            # Windows and Linux have sha256sum, a Mac has shasum.
+            (cd "$(dirname "$sum")" && if command -v sha256sum >/dev/null; then sha256sum -c harness.sha256; else shasum -a 256 -c harness.sha256; fi)
+            if [ "$RUNNER_OS" != Windows ] && [ ! -x "$(dirname "$sum")/harness" ]; then echo "::error::the test-run harness can't be started"; exit 1; fi
+          done <<< "$found"
 
       - name: Smoke test (Windows portable .exe and zip)
         if: runner.os == 'Windows'

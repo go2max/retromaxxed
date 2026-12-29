@@ -24,6 +24,7 @@ import { freeBytesOf } from '../../core/archives'
 import { planFiles } from '../../core/changes'
 import { gamesPartitions } from '../../core/scan'
 import { checkPortMaster } from '../../core/portmaster-check'
+import { gateFile } from '../safe-files-gate'
 import {
   applyFullUpgrade,
   discardScratch,
@@ -35,6 +36,8 @@ import {
 } from '../../core/portmaster-full'
 import type { MainTool, ToolAction } from '../../core/tool-types'
 import { tmpdir } from 'node:os'
+import { app } from 'electron'
+import { join } from 'node:path'
 import { lstat as lstatFile } from 'node:fs/promises'
 
 const CHUNK = 1024 * 1024
@@ -93,7 +96,7 @@ function publicPlan(plan: PortPlan, planId: string, picks: Session['picks']) {
     planId,
     blocked: plan.blocked,
     folder: AUTOINSTALL,
-    rows: plan.rows.map((r) => ({ id: r.id, name: r.name, bytes: r.bytes, state: r.state, reason: r.reason, checked: r.checked })),
+    rows: plan.rows.map((r) => ({ id: r.id, name: r.name, bytes: r.bytes, state: r.state, reason: r.reason, checked: r.checked, note: r.note })),
     dotFiles: plan.dotFiles,
     freeBytes: plan.freeBytes,
     neededBytes: plan.neededBytes,
@@ -114,7 +117,9 @@ const choose: ToolAction = async (context) => {
       unreadable.push(nameOf(abs))
       continue
     }
-    picks.push({ name: nameOf(abs), ...measured, abs })
+    // Safe Files (#362): a program. It waits for its answer; a warned zip is not copied. Only a checksum is sent.
+    const safety = await gateFile(measured.sha256, 'program')
+    picks.push({ name: nameOf(abs), ...measured, abs, safety })
   }
   if (picks.length === 0) return { status: 'refused', reason: "None of these files could be read. Nothing was copied." }
   const planId = randomBytes(8).toString('hex')
@@ -255,7 +260,29 @@ function fullFileView(archive: ReadArchive) {
 const fullChoose: ToolAction = async (context) => {
   const picked = await context.askOpen(['sh'])
   if (picked.length !== 1) return { status: 'cancelled' }
-  const abs = picked[0]!
+  return fullFrom(context, picked[0]!)
+}
+
+/** The official installer name, as PortMaster publishes it. Only this exact name in Downloads is offered. */
+const DOWNLOADED_INSTALLER = 'Install.Full.PortMaster.sh'
+
+/** Looks for the official installer in this computer's Downloads folder. Returns its name and size only, never its path. */
+const fullFindDownloaded: ToolAction = async () => {
+  const path = join(app.getPath('downloads'), DOWNLOADED_INSTALLER)
+  const info = await lstatFile(path).catch(() => null)
+  if (info === null || !info.isFile() || info.isSymbolicLink()) return { status: 'absent' }
+  return { status: 'found', name: DOWNLOADED_INSTALLER, bytes: info.size }
+}
+
+/** Reads the official installer from Downloads, after the person pressed "Use it". Same checks as a chosen file. */
+const fullUseDownloaded: ToolAction = async (context) => {
+  const path = join(app.getPath('downloads'), DOWNLOADED_INSTALLER)
+  const info = await lstatFile(path).catch(() => null)
+  if (info === null || !info.isFile() || info.isSymbolicLink()) return { status: 'refused', reason: 'The installer is no longer in Downloads.' }
+  return fullFrom(context, path)
+}
+
+async function fullFrom(context: Parameters<ToolAction>[0], abs: string) {
   const info = await lstatFile(abs).catch(() => null)
   if (info === null || !info.isFile() || info.isSymbolicLink()) return { status: 'refused', reason: 'That file could not be read as a plain file.' }
   if (info.size > 2 * 1024 ** 3) return { status: 'refused', reason: 'This file is bigger than the installer. Choose Install.Full.PortMaster.sh.' }
@@ -366,7 +393,28 @@ const fullApply: ToolAction = async (context, args) => {
   }
 }
 
+/**
+ * What the card holds for PortMaster, read only: found or not, the version, what is missing, and the next step. Filled
+ * in on the screen with the reason "from this card". Nothing is written. Card paths are not sent out.
+ */
+const cardStatus: ToolAction = async (context) => {
+  const result = await checkPortMaster(context.drive)
+  if (result.status !== 'checked') return { status: 'unknown', reason: 'Couldn\'t read PortMaster on this card. Nothing was changed.' }
+  return {
+    status: 'checked',
+    partitions: result.report.partitions.map((part) => ({
+      name: part.name,
+      state: part.state,
+      found: part.copies.length > 0,
+      versions: part.copies.map((copy) => copy.version),
+      menuFound: part.menuCopy !== null,
+      summary: part.summary,
+      next: part.next
+    }))
+  }
+}
+
 export const tool: MainTool = {
   id: 'portmaster-install',
-  actions: { choose, preview, apply, fullChoose, fullPreview, fullApply }
+  actions: { choose, preview, apply, fullChoose, fullFindDownloaded, fullUseDownloaded, fullPreview, fullApply, cardStatus }
 }

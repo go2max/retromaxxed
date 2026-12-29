@@ -60,7 +60,7 @@ describe('the real guide', () => {
         'ask-for-help'
       ])
     )
-    expect(names).toHaveLength(31)
+    expect(names).toHaveLength(32)
   })
 
   it('has no broken links, headings, forbidden links or unsupported Markdown', () => {
@@ -103,7 +103,8 @@ describe('the real guide', () => {
     const dir = mkdtempSync(resolve(tmpdir(), 'guide-test-'))
     made.push(dir)
     const count = buildSite(dir)
-    expect(count).toBe(31)
+    // Every guide page, plus the Help page built from data/help/ (issue #361).
+    expect(count).toBe(readdirSync(GUIDE_DIR).filter((n) => n.endsWith('.md')).length + 1)
     for (const name of ['index.html', 'black-screen.html', 'style.css', 'search.js', 'search-index.json']) {
       expect(existsSync(resolve(dir, name)), name).toBe(true)
     }

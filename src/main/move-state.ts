@@ -56,7 +56,17 @@ export interface CopyRecord {
   done: boolean
   copied: number
   problems: string[]
+  /**
+   * The exact size of what this copy will take, from the last planning with the chosen set (all, saves, or some
+   * consoles). Null until planned. Cleared when the folder changes or the set changes.
+   */
+  plannedBytes?: number | null
+  /** Which part of the card is copied: everything, only the saves, or only the consoles picked. Default: everything. */
+  choice?: CopyChoice
 }
+
+/** What the copy takes from the old card. "consoles" lists console folder names as the card has them. */
+export type CopyChoice = { mode: 'all' } | { mode: 'saves' } | { mode: 'consoles'; consoles: string[] }
 
 /**
  * Where the games go, chosen in step 7. Null until the person chooses. "same": the new system card. "separate": a
@@ -73,6 +83,8 @@ export interface MoveState {
   step: number
   copy: CopyRecord
   systemId: string | null
+  /** The board the system was filled in from by the app ("Do it for me"). Null when the person chose it, or nothing. */
+  systemFrom?: string | null
   image: ImageRecord | null
   /** The practice run that passed for this card and image. A write needs one for the same card, size and image. */
   practiceOk: { cardId: string; cardSize: number | null; imageSha256: string } | null
@@ -119,6 +131,8 @@ export interface MoveView {
   oldCard: { name: string; size: number | null; partitions: Partition[]; present: boolean }
   copy: CopyRecord
   systemId: string | null
+  /** The board the system was filled in from by the app. Null when the person chose it, or nothing. */
+  systemFrom: string | null
   image: { name: string; size: number; sha256: string; practice: boolean } | null
   practiceOk: MoveState['practiceOk']
   /** The last hash comparison for this image, for the download step. Null when none was made. */
@@ -235,6 +249,8 @@ export function readMoveState(raw: unknown): MoveState | null {
   if (raw.tried === undefined) raw.tried = []
   if (!Array.isArray(raw.tried)) return null
   if (raw.systemId !== null && !isText(raw.systemId)) return null
+  // A file from before the fill-in has no field: that means the person chose it. A bad value counts as chosen by the person.
+  if (raw.systemFrom === undefined || !isText(raw.systemFrom)) raw.systemFrom = null
   // A file from before the games choice has no field: that means not chosen yet. A bad field fails the whole file.
   if (raw.gamesCard === undefined) raw.gamesCard = null
   if (raw.gamesCard !== null && !isGamesChoice(raw.gamesCard)) return null
@@ -322,6 +338,7 @@ export function newMoveState(practice: boolean, oldCard: OldCardRecord, now: Dat
     step: 1,
     copy: { folder: null, skipped: false, done: false, copied: 0, problems: [] },
     systemId: null,
+    systemFrom: null,
     image: null,
     practiceOk: null,
     written: null,
@@ -350,6 +367,7 @@ export function viewOf(
     oldCard: { name: state.oldCard.name, size: state.oldCard.size, partitions: state.oldCard.partitions, present: oldPresent },
     copy: state.copy,
     systemId: state.systemId,
+    systemFrom: state.systemFrom ?? null,
     image: state.image ? { name: state.image.name, size: state.image.size, sha256: state.image.sha256, practice: state.image.practice } : null,
     practiceOk: state.practiceOk,
     hash: hashViewOf(state),

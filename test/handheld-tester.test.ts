@@ -254,7 +254,7 @@ const START = '315 (BTN_START)'
 
 /** Installs the app and leaves it at its main menu, ready to pick the test. */
 async function installed(): Promise<void> {
-  expect(await installHelper(drive())).toEqual({ status: 'done' })
+  expect(await installHelper(drive(), 'technical')).toEqual({ status: 'done' })
   // The first run: explain (OK), ask (yes), installed (OK).
   const first = runApp(['ok', 'yes', 'ok'], {}, false)
   expect(first.status, first.out).toBe(0)

@@ -61,7 +61,7 @@ status_text() {
   screensaver=$(setting_of screensaver 0)
   recording=$(setting_of recordGames 0)
   last=$(sed -n 's/.*"time": "\(.*\)".*/\1/p' "$CARD/helper.json" 2>/dev/null | head -n 1)
-  printf '%s\n' "RK3326 Studio $APP_VERSION" "Installed parts: $(installed_version)" ""
+  printf '%s\n' "RK3326 Studio $APP_VERSION" "Installed parts: $(installed_version)" "$(help_line)" ""
   games_where_lines
   printf '%s\n' ""
   if [ -n "$volume" ]; then printf '%s\n' "Start-up volume: $volume"; else printf '%s\n' "Start-up volume: left alone"; fi
@@ -77,12 +77,38 @@ status_text() {
   printf '%s\n' "" "Change these in the desktop app."
 }
 
+# One line: which way is chosen, and where it came from. Words only; the change itself is in screen_status.
+help_line() {
+  case "$HELP_LEVEL" in
+    auto) printf '%s\n' "How much it does: Do it for me" ;;
+    technical) printf '%s\n' "How much it does: Let me decide" ;;
+    *) printf '%s\n' "How much it does: not chosen yet" ;;
+  esac
+  if [ "$HELP_SOURCE" = computer ]; then printf '%s\n' "  (set on the computer)"
+  elif [ -n "$HELP_LEVEL" ]; then printf '%s\n' "  (chosen on this handheld)"; fi
+}
+
+# Offers a change when the answer was made on this handheld. "Not now" changes nothing. An answer set on the computer
+# is changed there: the computer's line is the one that is used, so it is not offered here.
+status_change_help() {
+  local choice
+  [ "$HELP_SOURCE" = computer ] && return 0
+  choice=$(ui_menu "Change how much it does? Nothing changes until you choose." "Do it for me" "Let me decide" "Not now") || return 0
+  case "$choice" in
+    "Do it for me") save_help_answer auto && HELP_LEVEL=auto && HELP_SOURCE=handheld ;;
+    "Let me decide") save_help_answer technical && HELP_LEVEL=technical && HELP_SOURCE=handheld ;;
+    *) return 0 ;;
+  esac
+  ui_msg "Saved. It takes effect at the next start."
+}
+
 screen_status() {
   local f="$FS/dev/shm/rk3326-studio-screen.$$"
   mkdir -p "$FS/dev/shm" 2>/dev/null
   status_text > "$f"
   ui_textbox "Status" "$f"
   rm -f -- "$f"
+  status_change_help
   return 0
 }
 

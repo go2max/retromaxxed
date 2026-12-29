@@ -1,13 +1,18 @@
+import { CardFileListNotice, useFileListStatus } from './CardFileListNotice'
 import { KeepChoiceLine } from './KeepSavesAsk'
+import { MoreChoices } from './help-level/MoreChoices'
 import { HandheldCopies } from './HandheldCopies'
 import { useMemo, useState } from 'react'
 import type { SaveKind } from '../../core/save-list'
 import type { PartOutcome, RestoreItem, RestoreOutcome, RestoreRefusal } from '../../core/save-restore'
 import type { GoneRow, SaveRow } from '../../core/saves-view'
+import { newerCopy, type Fill, type SaveTime } from '../../core/save-fill'
+import { useHelpLevel } from './help-level/useHelpLevel'
 import { formatSize } from './format'
 import { ShareButtons, ShareSection, useShare, type ShareState } from './SaveShare'
 import { LibraryPage } from './LibraryPage'
 import type { PreviewState, SaveVersion, SavesState } from './useSaves'
+import { HelpWord } from './help/HelpWord'
 
 const WHEN = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const DAY = new Intl.DateTimeFormat(undefined, { dateStyle: 'long' })
@@ -43,9 +48,32 @@ function plural(count: number, one: string, many: string): string {
   return `${count.toLocaleString()} ${count === 1 ? one : many}`
 }
 
+/**
+ * Says once that some games keep progress only when they are closed, and offers the handheld setting that writes
+ * in-game saves to the card. It only tells and offers: the app does not change the setting from here.
+ */
+function SaveTimingNote() {
+  return (
+    <section className="save-timing">
+      <p>
+        Some games save your progress to the card only when you close them. If the handheld stops suddenly, that progress can be lost.
+      </p>
+      <p className="muted small">
+        To write <HelpWord id="save-file">in-game saves</HelpWord> to the card as you play, turn on <strong>Write in-game saves to the card</strong> in the handheld app's settings, under Saving. You can turn it off again there.
+      </p>
+      <MoreChoices title="Technical details">
+        <p className="muted small">
+          This is RetroArch's autosave setting. Off, or every 60, 300 or 600 seconds. A short interval writes to the card more often. It is not a replacement for saving in the game.
+        </p>
+      </MoreChoices>
+    </section>
+  )
+}
+
 export function SavesTab({ driveId, saves, onOpenHistory }: { driveId: string; saves: SavesState; onOpenHistory: () => void }) {
   const share = useShare(driveId, saves)
   const [library, setLibrary] = useState(false)
+  const fileList = useFileListStatus(driveId)
   const { view } = saves
   if (view.status === 'loading') return <p className="muted">Reading the saves on this card…</p>
   if (view.status === 'error') {
@@ -54,8 +82,10 @@ export function SavesTab({ driveId, saves, onOpenHistory }: { driveId: string; s
   const data = view.view
   return (
     <div className="saves">
+      {fileList && <CardFileListNotice status={fileList} driveId={driveId} />}
       {saves.preview && <PreviewBox state={saves.preview} saves={saves} />}
       {saves.result && <ResultNote result={saves.result.outcome} onOpenHistory={onOpenHistory} />}
+      <SaveTimingNote />
       <KeepChoiceLine driveId={driveId} />
 
       {(data.gone.length > 0 || data.empty.length > 0) && <Attention gone={data.gone} empty={data.empty} saves={saves} />}
@@ -74,7 +104,7 @@ export function SavesTab({ driveId, saves, onOpenHistory }: { driveId: string; s
 
       <HandheldCopies driveId={driveId} onOpenHistory={onOpenHistory} />
 
-      <SaveList saves={saves} rows={data.saves} share={share} />
+      <SaveList key={driveId} saves={saves} rows={data.saves} share={share} />
 
       {data.notOnCard.length > 0 && <NotOnCard rows={data.notOnCard} saves={saves} />}
 
@@ -218,6 +248,8 @@ function Attention({ gone, empty, saves }: { gone: GoneRow[]; empty: GoneRow[]; 
 /** Searchable list of saves, grouped by console. A save opens to show its versions. */
 function SaveList({ saves, rows, share }: { saves: SavesState; rows: SaveRow[]; share: ShareState }) {
   const [query, setQuery] = useState('')
+  /** The copy the person chose, per save. Kept until the card changes (this list is keyed by card) or the save is gone. */
+  const [picks, setPicks] = useState<Record<string, CopyPick>>({})
   const needle = query.trim().toLowerCase()
   const shown = useMemo(
     () =>
@@ -261,7 +293,14 @@ function SaveList({ saves, rows, share }: { saves: SavesState; rows: SaveRow[]; 
               </h3>
               <ul className="rows">
                 {list.map((row) => (
-                  <SaveRowItem key={row.id} row={row} saves={saves} share={share} />
+                  <SaveRowItem
+                    key={row.id}
+                    row={row}
+                    saves={saves}
+                    share={share}
+                    pick={picks[row.id] ?? null}
+                    onPick={(value) => setPicks((prev) => ({ ...prev, [row.id]: value }))}
+                  />
                 ))}
               </ul>
             </div>
@@ -272,7 +311,19 @@ function SaveList({ saves, rows, share }: { saves: SavesState; rows: SaveRow[]; 
   )
 }
 
-function SaveRowItem({ row, saves, share }: { row: SaveRow; saves: SavesState; share: ShareState }) {
+function SaveRowItem({
+  row,
+  saves,
+  share,
+  pick,
+  onPick
+}: {
+  row: SaveRow
+  saves: SavesState
+  share: ShareState
+  pick: CopyPick | null
+  onPick: (value: CopyPick) => void
+}) {
   const open = saves.openKey === row.id
   const versions = saves.versions[row.id]
   const note =
@@ -305,6 +356,7 @@ function SaveRowItem({ row, saves, share }: { row: SaveRow; saves: SavesState; s
           {versions === 'loading' && <p className="muted">Reading versions…</p>}
           {versions === 'error' && <p className="muted">Couldn't read the versions of this save.</p>}
           {Array.isArray(versions) && versions.length === 0 && <p className="muted">No copies of this save are kept on this computer yet.</p>}
+          {row.newestGoodId !== null && <NewerCopy row={row} saves={saves} pick={pick} onPick={onPick} />}
           {Array.isArray(versions) && versions.length > 0 && (
             <ul className="rows">
               {versions.map((version) => (
@@ -325,6 +377,84 @@ const KEEP_CHOICE_WORDS: { value: string; label: string }[] = [
   { value: '20', label: '20' },
   { value: '50', label: '50' }
 ]
+
+/** Which copy the person keeps: the one on the card, or the newest good copy kept on this computer. */
+type CopyPick = 'card' | 'kept'
+const CARD_COPY = 'the copy on the card'
+const KEPT_COPY = 'the copy kept on this computer'
+
+/**
+ * The card's copy and the newest kept copy, side by side. The rules (save-fill) decide whether the newer one can be named.
+ * The card's dates come from the handheld's clock, so they are never called newer by themselves: then both copies are shown
+ * with their dates, and the person picks. Nothing changes until Put back is confirmed through the normal preview.
+ */
+function NewerCopy({ row, saves, pick, onPick }: { row: SaveRow; saves: SavesState; pick: CopyPick | null; onPick: (value: CopyPick) => void }) {
+  const { level } = useHelpLevel()
+  const auto = level !== 'technical'
+  const [changing, setChanging] = useState(false)
+  const card: SaveTime = { fileName: CARD_COPY, savedAt: row.modified === null ? null : Date.parse(row.modified), clock: 'handheld' }
+  const kept: SaveTime = { fileName: KEPT_COPY, savedAt: row.newestGoodSeen === null ? null : Date.parse(row.newestGoodSeen), clock: 'computer' }
+  const fill: Fill<string> = newerCopy(card, kept, Date.now(), null)
+  const filledPick: CopyPick | null = auto && fill.kind === 'filled' ? (fill.value === CARD_COPY ? 'card' : 'kept') : null
+  const shown = pick ?? filledPick
+  const label = (value: CopyPick) => (value === 'card' ? `The copy on the card, from ${dateOf(row.modified)}` : `The copy kept here, from ${dateOf(row.newestGoodSeen)}`)
+
+  if (!changing && shown !== null) {
+    return (
+      <div className="newer-copy filled-in">
+        <p>
+          <span>Keep</span>: <strong>{label(shown)}</strong>
+        </p>
+        <p className="muted small">{pick !== null ? 'You chose this.' : fill.kind === 'filled' ? fill.reason : ''}</p>
+        <button className="link" onClick={() => setChanging(true)}>
+          Change
+        </button>
+      </div>
+    )
+  }
+
+  return (
+    <div className="newer-copy">
+      <p className="small">Which copy should stay?</p>
+      <ul className="rows">
+        <li>
+          <span className="row-name">The copy on the card</span>
+          <span className="muted small block">{dateOf(row.modified)} (the handheld’s date)</span>
+        </li>
+        <li>
+          <span className="row-name">The copy kept on this computer</span>
+          <span className="muted small block">{dateOf(row.newestGoodSeen)}</span>
+        </li>
+      </ul>
+      {fill.kind !== 'filled' && <p className="muted small">{fill.reason}</p>}
+      <p className="actions">
+        <button
+          className="outline"
+          aria-pressed={shown === 'card'}
+          onClick={() => {
+            setChanging(false)
+            onPick('card')
+          }}
+        >
+          Keep the copy on the card
+        </button>{' '}
+        <button
+          className="outline"
+          aria-pressed={shown === 'kept'}
+          disabled={saves.applying || saves.preview?.status === 'loading' || row.newestGoodId === null}
+          onClick={() => {
+            setChanging(false)
+            onPick('kept')
+            saves.previewRestore(`${row.title} from ${dateOf(row.newestGoodSeen)}`, [{ key: row.id, versionId: row.newestGoodId! }])
+          }}
+        >
+          Put back the copy kept here
+        </button>
+      </p>
+      <p className="muted small">Nothing changes until you confirm the preview.</p>
+    </div>
+  )
+}
 
 /** How many versions of this save to keep. Lowering it shows what would go and asks first. */
 function KeepCount({ row, saves }: { row: SaveRow; saves: SavesState }) {

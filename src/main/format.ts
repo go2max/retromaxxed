@@ -1,3 +1,6 @@
+import { testCardDrives } from './test-card'
+import { FORMAT_DAMAGED_TEXT } from '../core/write-gate'
+import { forgetCardCheck } from './write-gate'
 /**
  * The games-card formatter's handlers. The window sends a card id and the typed name, never a path. Every check runs
  * again here, and again in the privileged helper. One ledger entry is written when a card was changed.
@@ -13,14 +16,21 @@ import { allConsoles } from '../core/consoles'
 import type { Drive } from '../core/types'
 import { checkDrive } from '../core/safety'
 import { formatGamesCard, type FormatOutcome } from '../core/flash/format'
-import { decideFormat, visibleNames } from '../core/flash/format-look'
+import { decideFormat } from '../core/flash/format-look'
 import { topLevelFolders } from '../core/flash/format-plan'
 import { defaultProtectedPaths } from '../core/flash/check'
 import { FLASHING_ENABLED } from '../core/flash/switch'
 import { loadCards, type RememberedCard } from '../core/my-cards'
 import type { MoveHost } from './move'
+import { cardDisplayName } from '../core/card-name'
+import { countCardFiles, fileCountWords, type FileCount, type ListedEntry } from '../core/file-count'
 
 type Fail = { status: 'failed'; why: string }
+
+/** The computer's drives, plus the made test card when RK3326_STUDIO_TEST_CARD names one (test only, see test-card.ts). */
+async function allCards() {
+  return [...(await listDrives(process.platform)), ...testCardDrives(app.isPackaged, process.env.RK3326_STUDIO_TEST_CARD)]
+}
 
 const CARDS_DIR = (): string => `${app.getPath('userData')}/my-cards`
 
@@ -38,21 +48,26 @@ function foldersFor(systems: RememberedCard[]): string[] {
   return topLevelFolders(pick).folders
 }
 
-/** The visible top-level file count of a card, for the screen's words. Null when any part can't be counted. */
-async function countFiles(drive: Drive): Promise<number | null> {
-  let total = 0
-  for (const p of drive.partitions) {
-    if (!p.mountPath) {
-      if ((p.size ?? 0) > 0) return null
-      continue
-    }
+/**
+ * The files on a card, counted down every folder (up to the cap). A partition the computer didn't mount is counted as
+ * unreadable: on a Mac, a Linux partition of a handheld card (ext4) is never mounted, so only the mounted partitions
+ * are counted. Nothing is written.
+ */
+async function countFiles(drive: Drive): Promise<FileCount> {
+  const list = async (path: string): Promise<ListedEntry[] | null> => {
     try {
-      total += visibleNames(await readdir(p.mountPath)).length
+      const entries = await readdir(path, { withFileTypes: true })
+      return entries.map((e) => ({ name: e.name, isDir: e.isDirectory(), isFile: e.isFile() }))
     } catch {
       return null
     }
   }
-  return total
+  return countCardFiles(drive.partitions.map((p) => ({ label: p.label, mountPath: p.mountPath, size: p.size })), list)
+}
+
+/** The number for the typed-name rule: null when any part couldn't be counted, so the name is always asked. */
+function fileCountOrNull(count: FileCount): number | null {
+  return count.unreadable.length > 0 ? null : count.files
 }
 
 export function registerFormatHandlers(host: MoveHost, helperPath: string): void {
@@ -62,12 +77,13 @@ export function registerFormatHandlers(host: MoveHost, helperPath: string): void
     const system = await host.findCard(systemDriveId)
     const systems = await rememberedSystems()
     const fingerprints = systems.map((c) => c.snapshot.fingerprint).filter((f): f is string => f !== null)
-    const all = await listDrives(process.platform)
+    const all = await allCards()
     const systemCards = system ? [{ size: system.size, partitions: system.partitions }] : []
     const removable = all.filter((d) => d.removable === true && !d.system)
     const cards = await Promise.all(
       removable.slice(0, 16).map(async (drive) => {
         const isSystem = system !== null && drive.id === system.id
+        const count = await countFiles(drive)
         let verdict: { ok: boolean; text: string }
         let needsName = false
         if (isSystem) verdict = { ok: false, text: 'This is your system card. It is never formatted here.' }
@@ -85,12 +101,14 @@ export function registerFormatHandlers(host: MoveHost, helperPath: string): void
         }
         return {
           id: drive.id,
-          name: drive.name,
+          name: cardDisplayName(drive),
+          deviceName: drive.name,
           size: drive.size,
           isSystem,
           verdict,
           needsName,
-          filesOnCard: await countFiles(drive),
+          filesOnCard: fileCountOrNull(count),
+          filesText: fileCountWords(count),
           partitions: drive.partitions.map((p) => ({ label: p.label, filesystem: p.filesystem, size: p.size, mounted: p.mountPath !== null }))
         }
       })
@@ -103,19 +121,23 @@ export function registerFormatHandlers(host: MoveHost, helperPath: string): void
     'format:run',
     async (_e, systemDriveId: unknown, cardId: unknown, options: unknown): Promise<FormatOutcome | Fail | null> => {
       if (typeof systemDriveId !== 'string' || typeof cardId !== 'string' || !options || typeof options !== 'object') return null
-      const opts = options as { label?: unknown; typedName?: unknown }
+      const opts = options as { label?: unknown; typedName?: unknown; backupMade?: unknown }
       if (typeof opts.label !== 'string') return { status: 'failed', why: 'no-label' }
       const typedName = typeof opts.typedName === 'string' ? opts.typedName : null
       if (!host.claimBusy()) return { status: 'failed', why: 'busy' }
       try {
         const system = await host.findCard(systemDriveId)
-        const all = await listDrives(process.platform)
+        const all = await allCards()
         const drive = all.find((d) => d.id === cardId)
         if (!drive) return { status: 'failed', why: 'no-card' }
         if (system && system.id === drive.id) {
           return { status: 'refused', reason: 'system-card', text: 'This is your system card. Nothing was changed.' }
         }
         if (!checkDrive(drive).ok) return { status: 'refused', reason: 'not-allowed', text: 'This card cannot be formatted here.' }
+        // A new image replaces the damaged list, so it is allowed; the person must say a full backup was made first.
+        if (opts.backupMade !== true && (await host.writeBlocked(drive))) {
+          return { status: 'refused', reason: 'card-file-list', text: FORMAT_DAMAGED_TEXT }
+        }
         const systems = await rememberedSystems()
         const outcome = await formatGamesCard(
           {
@@ -128,6 +150,8 @@ export function registerFormatHandlers(host: MoveHost, helperPath: string): void
           },
           { platform: process.platform, execPath: process.execPath, helperPath, protectedPaths: defaultProtectedPaths() }
         )
+        // A made-new card has a new file list: the result stored for the old one no longer describes it.
+        if (outcome.status === 'ready' || outcome.status === 'not-ready') await forgetCardCheck(drive, host.vaultFor(drive))
         // One ledger entry when the card was changed. Nothing is written for a refusal or a declined prompt.
         if (outcome.status === 'ready' || outcome.status === 'not-ready' || outcome.status === 'failed') {
           const entry: Omit<LedgerEntry, 'when' | 'appVersion'> = {

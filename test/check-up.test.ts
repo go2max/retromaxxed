@@ -58,9 +58,10 @@ async function snapshot(root: string): Promise<Map<string, string>> {
 }
 
 describe('card check-up on a supported card', () => {
-  it('gives a step for every item, in order, with the backup first', async () => {
+  it('gives a step for every item, in order: the card file list first, then the backup', async () => {
     const result = await run()
     expect(result.steps.map((s) => s.id)).toEqual([
+      'card-files',
       'backup',
       'chip',
       'board',

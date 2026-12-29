@@ -12,6 +12,7 @@ import type { EjectOutcome as MoveEjectOutcome } from '../core/types'
 import type { MoveView } from '../main/move-state'
 import type { ThemeChoice } from '../core/theme'
 import type { HelpLevel } from '../core/help-level'
+import type { SafeFilesStatus } from '../main/safe-files-ipc'
 import type { UpdateState } from '../main/app-update'
 import { handheldApi } from './handheld-api'
 import { savesApi } from './saves-api'
@@ -68,7 +69,7 @@ const moveApi = {
     ipcRenderer.invoke('move:begin', driveId),
   startOver: (driveId: string): Promise<boolean> => ipcRenderer.invoke('move:start-over', driveId),
   go: (driveId: string, step: number): Promise<MoveView | null> => ipcRenderer.invoke('move:go', driveId, step),
-  copyChoose: (driveId: string): Promise<MoveView | null> => ipcRenderer.invoke('move:copy-choose', driveId),
+  copyChoose: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:copy-choose', driveId),
   copyPlan: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:copy-plan', driveId),
   copyStart: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:copy-start', driveId),
   copySkip: (driveId: string): Promise<MoveView | null> => ipcRenderer.invoke('move:copy-skip', driveId),
@@ -76,6 +77,7 @@ const moveApi = {
   pause: (): Promise<boolean> => ipcRenderer.invoke('move:job-pause'),
   systems: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:systems', driveId),
   chooseSystem: (driveId: string, systemId: string): Promise<MoveView | null> => ipcRenderer.invoke('move:choose-system', driveId, systemId),
+  fillSystem: (driveId: string): Promise<MoveView | null> => ipcRenderer.invoke('move:fill-system', driveId),
   openLink: (systemId: string, which: 'releases' | 'guide'): Promise<boolean> => ipcRenderer.invoke('move:open-link', systemId, which),
   openRufus: (): Promise<void> => ipcRenderer.invoke('move:open-rufus'),
   pickImage: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:pick-image', driveId),
@@ -96,7 +98,9 @@ const moveApi = {
     skipCheck = false
   ): Promise<{ status: 'blocked'; why: string; found?: string | null } | { status: 'outcome'; outcome: FlashOutcome }> =>
     ipcRenderer.invoke('move:write', driveId, cardId, typed, anyway === true, acceptUnknown === true, skipCheck === true),
-  computerCheck: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:computer-check', driveId),
+  computerCheck: (driveId: string, fresh = false): Promise<unknown> => ipcRenderer.invoke('move:computer-check', driveId, fresh),
+  copyConsoles: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:copy-consoles', driveId),
+  copyChoice: (driveId: string, choice: unknown): Promise<unknown> => ipcRenderer.invoke('move:copy-choice', driveId, choice),
   cancelWrite: (): Promise<boolean> => ipcRenderer.invoke('move:write-cancel'),
   rufusCard: (driveId: string, cardId: string): Promise<unknown> => ipcRenderer.invoke('move:rufus-card', driveId, cardId),
   models: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:models', driveId),
@@ -123,17 +127,17 @@ const moveApi = {
   }
 }
 
+/** The games-card formatter. Ids and the typed name only. */
+const formatApi = {
+  view: (systemDriveId: string): Promise<unknown> => ipcRenderer.invoke('format:view', systemDriveId),
+  run: (systemDriveId: string, cardId: string, options: { label: string; typedName: string | null; backupMade?: boolean }): Promise<unknown> =>
+    ipcRenderer.invoke('format:run', systemDriveId, cardId, options)
+}
+
 /** The answer to "How much should the app do for you?". Null until the person has answered. */
 const helpLevelApi = {
   get: (): Promise<HelpLevel | null> => ipcRenderer.invoke('help-level:get'),
   set: (level: HelpLevel): Promise<HelpLevel> => ipcRenderer.invoke('help-level:set', level)
-}
-
-/** The games-card formatter. Ids and the typed name only. */
-const formatApi = {
-  view: (systemDriveId: string): Promise<unknown> => ipcRenderer.invoke('format:view', systemDriveId),
-  run: (systemDriveId: string, cardId: string, options: { label: string; typedName: string | null }): Promise<unknown> =>
-    ipcRenderer.invoke('format:run', systemDriveId, cardId, options)
 }
 
 const api = {
@@ -141,11 +145,23 @@ const api = {
   ...savesApi,
   ...libraryApi,
   move: moveApi,
-  helpLevel: helpLevelApi,
   format: formatApi,
+  helpLevel: helpLevelApi,
   listCards: (): Promise<Drive[]> => ipcRenderer.invoke('cards:list'),
   scanCard: (id: string): Promise<CardReport | null> => ipcRenderer.invoke('cards:scan', id),
-  cardKinds: (): Promise<{ id: string; name: string; kind: CardLayout }[]> => ipcRenderer.invoke('cards:kinds'),
+  cardFileList: (id: string): Promise<import('../core/write-gate').FileListStatus | null> => ipcRenderer.invoke('cards:file-list', id),
+  cardRepaired: (id: string): Promise<import('../core/write-gate').RepairReply | null> => ipcRenderer.invoke('cards:repaired', id),
+  /** A quick first look at a card: names and layout now, sizes follow through onSizesReady. */
+  scanCardQuick: (id: string): Promise<CardReport | null> => ipcRenderer.invoke('cards:scan-quick', id),
+  onSizesReady: (callback: (report: CardReport) => void): (() => void) => {
+    const listener = (_event: IpcRendererEvent, report: CardReport) => callback(report)
+    ipcRenderer.on('cards:sizes-ready', listener)
+    return () => {
+      ipcRenderer.removeListener('cards:sizes-ready', listener)
+    }
+  },
+  cardKinds: (): Promise<{ id: string; name: string; kind: CardLayout; empty: boolean | null }[]> => ipcRenderer.invoke('cards:kinds'),
+  backupRoom: (id: string): Promise<{ neededBytes: number } | null> => ipcRenderer.invoke('backup:room', id),
   setCardKind: (id: string, kind: CardLayout): Promise<boolean> => ipcRenderer.invoke('cards:set-kind', id, kind),
   openSample: (): Promise<CardReport> => ipcRenderer.invoke('cards:sample'),
   planBackup: (id: string): Promise<BackupPlan | null> => ipcRenderer.invoke('backup:plan', id),
@@ -223,6 +239,8 @@ const api = {
     }
   },
   undoChange: (id: string, changeId: string): Promise<UndoOutcome | null> => ipcRenderer.invoke('changes:undo', id, changeId),
+  undoGroup: (id: string, groupId: string, title: string): Promise<UndoOutcome | null> =>
+    ipcRenderer.invoke('changes:undoGroup', id, groupId, title),
   /** Freeing space: what would be deleted and what stays. Only reads. */
   freePreview: (id: string, changeId: string): Promise<FreePreviewOutcome | null> => ipcRenderer.invoke('changes:freePreview', id, changeId),
   /** Deletes the archive copies of one set-aside change. `typed` must be DELETE. */
@@ -252,6 +270,7 @@ const api = {
   cropArtPicture: (id: string, gameId: string, box: { x: number; y: number; width: number; height: number }): Promise<PickedPicture | { problem: string }> =>
     ipcRenderer.invoke('art:crop-picture', id, gameId, box),
   /** The box a crop preset gives for the game's picture, or null. */
+  cardScreenSize: (id: string): Promise<{ width: number; height: number } | null> => ipcRenderer.invoke('art:screen-size', id),
   cropPresetBox: (id: string, gameId: string, preset: 'whole' | 'square' | 'screen'): Promise<{ x: number; y: number; width: number; height: number } | null> =>
     ipcRenderer.invoke('art:crop-preset', id, gameId, preset),
   artPicturePreview: (id: string, gameId: string, token: string): Promise<PictureChangePreview> =>
@@ -301,6 +320,14 @@ const api = {
       ipcRenderer.removeListener('tools:progress', listener)
     }
   },
+  /** Safe Files (#362): the yes, the key (typed once, saved encrypted, never sent back) and the key page. No paths. */
+  safeFiles: {
+    status: (): Promise<SafeFilesStatus> => ipcRenderer.invoke('safe-files:status'),
+    consent: (yes: true): Promise<SafeFilesStatus> => ipcRenderer.invoke('safe-files:consent', yes),
+    saveKey: (key: string): Promise<{ ok: boolean; reason?: string; status: SafeFilesStatus }> => ipcRenderer.invoke('safe-files:save-key', key),
+    removeKey: (): Promise<SafeFilesStatus> => ipcRenderer.invoke('safe-files:remove-key'),
+    openKeyPage: (): Promise<void> => ipcRenderer.invoke('safe-files:open-key-page')
+  },
   /** The colour theme: System, Light or Dark. Saved on this computer. */
   theme: {
     get: (): Promise<ThemeChoice> => ipcRenderer.invoke('theme:get'),
@@ -320,6 +347,8 @@ const api = {
     note: (): Promise<string | null> => ipcRenderer.invoke('settings-place:note')
   },
   openProject: (): Promise<void> => ipcRenderer.invoke('links:project'),
+  /** Opens an outside link from the Help tab. The main process checks it against the allow list. */
+  openHelpLink: (url: string): Promise<boolean> => ipcRenderer.invoke('help:outside', url),
   /** Opens the handheld app's code on GitHub. The address is fixed in the main process. */
   openHandheldSource: (): Promise<void> => ipcRenderer.invoke('links:handheld-app'),
   /** Opens the report form with these answers filled in. The address is built in the main process. */

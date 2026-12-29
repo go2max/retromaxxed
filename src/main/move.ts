@@ -14,8 +14,9 @@ import { basename, dirname, isAbsolute, join, relative } from 'node:path'
 import { createBackup, listBackups } from '../core/backup'
 import { applyBootRestore, planBootRestore, type BootRestoreOutcome, type BootRestorePreview } from '../core/boot-restore'
 import { finishModelFiles, snapshotModelFiles } from '../core/changes'
-import { bringOver, cardIdentity, isReadyForGames, planBring, planSave, saveToComputer, type BringSource, type CopyProgress, type GamesBring, type ReadyState } from '../core/bring-over'
+import { bringOver, cardIdentity, isReadyForGames, NO_ROOM_TEXT, planBring, planSave, saveToComputer, type BringSource, type CopyProgress, type GamesBring, type ReadyState } from '../core/bring-over'
 import { gamesCardRef, gamesCardVerdict, gamesPartitionOf } from '../core/games-card'
+import { gamesPartitions } from '../core/scan'
 import { addToLedger, type LedgerEntry } from '../core/ledger'
 import { listDrives } from '../core/drives'
 import { ejectDrive } from '../core/eject'
@@ -24,11 +25,14 @@ import { jobPaths } from '../core/flash/job'
 import type { CommandRunner } from '../core/flash/platform'
 import { checkImage, compareTyped, hashFile, refuseTyped, rolesToHash, ToolUnavailableError, type CheckProgress, type ComputedFile, type HashOutcome } from '../core/os-image'
 import { hashGate, sameFile } from '../core/hash-gate'
-import { needFor, type CheckResult } from '../core/computer-check'
-import { checkThisComputer, lookPower, lookUsedGames } from './computer-check'
+import { blockedText, type CheckResult } from '../core/computer-check'
+import { onlyOf, roomShortOf, validChoice } from '../core/copy-choice'
+import { checkThisComputer, lookFolder, lookPower, lookUsedGames } from './computer-check'
 import { findBootPartition, scanBoot, scanCard } from '../core/scan'
 import { identifyChip } from '../core/identify'
 import { suggestSystems, SYSTEMS } from '../core/systems'
+import { decideSystemFill, PRACTICE_BOARD } from '../core/system-fill'
+import { currentHelpLevel } from './help-level'
 import { applyModel, describeDifferences, listModels, pickModel, planModel, type ModelOutcome } from '../core/models'
 import { makeDtb, SAMPLE_PANEL_INIT } from '../core/sample'
 import type { FlashOutcome, FlashProgress, ImageCheck, PartitionInImage, SystemInfo } from '../core/move-types'
@@ -48,6 +52,7 @@ import {
   verdictFor,
   viewOf,
   type CardRef,
+  type CopyChoice,
   type CardVerdict,
   type ImageRecord,
   type MoveState,
@@ -59,6 +64,8 @@ import {
 export interface MoveHost {
   /** A real card by id, looked up again now. For the sample card, the sample. Null when it is not there. */
   findCard(id: string): Promise<Drive | null>
+  /** True when the card's file-list check says don't write. Changes that copy into a card ask it first. */
+  writeBlocked(drive: Drive): Promise<boolean>
   /** The same card with its games partition found, for backups. */
   findBackupDrive(id: string): Promise<Drive | null>
   /** Takes the app's one "busy" slot. False when another job has it. */
@@ -70,6 +77,8 @@ export interface MoveHost {
 
 /** A failure the window shows in plain words. */
 type Fail = { status: 'failed'; why: string }
+/** A step that can't go ahead, with the words for the person. Nothing was changed. */
+type Refused = { status: 'refused'; text: string }
 const fail = (why: string): Fail => ({ status: 'failed', why })
 const isFail = (v: unknown): v is Fail => typeof v === 'object' && v !== null && (v as { status?: unknown }).status === 'failed' && typeof (v as { why?: unknown }).why === 'string'
 
@@ -532,6 +541,35 @@ function bringPlanView(source: BringSource, plan: Awaited<ReturnType<typeof plan
   }
 }
 
+/** What the copy takes from the old card. The check uses the planned size once a choice is planned. */
+function choiceOf(state: MoveState): CopyChoice {
+  return state.copy.choice ?? { mode: 'all' }
+}
+
+/** The console folder names on the old card's games partitions. Only folders are listed; nothing is read inside them. */
+async function consoleFoldersOf(old: Drive): Promise<string[]> {
+  const names = new Set<string>()
+  for (const part of gamesPartitions(old)) {
+    if (!part.mountPath) continue
+    const entries = await readdir(part.mountPath, { withFileTypes: true }).catch(() => [])
+    for (const e of entries) if (e.isDirectory() && !e.name.startsWith('.')) names.add(e.name)
+  }
+  return [...names].sort((a, b) => a.localeCompare(b))
+}
+
+/**
+ * The room check for a copy folder: null when the folder's disk has room for what the copy takes now, else the words
+ * for the person. The need is the planned size when planned, else the used space on the old card's games partitions.
+ */
+async function copyRoomFor(host: MoveHost, state: MoveState, practice: boolean, folder: string): Promise<string | null> {
+  const look = await lookFolder('copy', folder)
+  const old = await oldCardNow(host, state)
+  const need = state.copy.plannedBytes ?? (await lookUsedGames(old))
+  if (need === null || look.freeBytes === null) return null
+  if (!roomShortOf(need, look.freeBytes)) return null
+  return blockedText('copy', "that folder's disk", need, look.freeBytes)
+}
+
 /* ---------- Registration ---------- */
 
 /** Registers every move:* handler. The returned cleanup removes the practice folders on quit. */
@@ -540,21 +578,30 @@ function bringPlanView(source: BringSource, plan: Awaited<ReturnType<typeof plan
  * partitions (planning the copy would read every file and can't be stopped, so it isn't done here). A finished copy
  * needs no space.
  */
-async function checkFor(host: MoveHost, state: MoveState | null, practice: boolean, driveId: string): Promise<CheckResult> {
-  const drive = await (await cardSet(host, practice)).one(driveId)
+function checkFor(host: MoveHost, state: MoveState | null, practice: boolean, driveId: string, onUpdate: (r: CheckResult) => void): Promise<CheckResult> {
   const folder = state?.copy.folder ?? null
   const copyDone = state !== null && (state.copy.done || state.copy.skipped)
-  const copyNeed = copyDone
-    ? { purpose: 'copy' as const, bytes: 0, known: true }
-    : needFor('copy', await lookUsedGames(drive), false)
-  return checkThisComputer({
-    copyFolder: folder,
-    copyNeed,
-    downloadFolder: downloadsFolder(),
-    unpackFolder: workFolder(),
-    imageHere: state?.image != null
-  })
+  return checkThisComputer(
+    {
+      copyFolder: folder,
+      copyDone,
+      copyPlanned: state?.copy.plannedBytes ?? null,
+      // Looked up only when the look runs, so the page's first answer never waits for the card.
+      usedGames: async () => lookUsedGames(await (await cardSet(host, practice)).one(driveId)),
+      downloadFolder: downloadsFolder(),
+      unpackFolder: workFolder(),
+      imageHere: state?.image != null
+    },
+    onUpdate
+  )
 }
+
+/** One "Check this computer" run per card. The window asks again while a run is still looking. */
+interface CheckRun {
+  latest: CheckResult
+  finished: boolean
+}
+const checkRuns = new Map<string, CheckRun>()
 
 export function registerMoveHandlers(host: MoveHost, helperPath: string): { cleanup: () => Promise<void> } {
   const viewFor = async (state: MoveState | null, practice: boolean): Promise<MoveView | null> => {
@@ -590,14 +637,16 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     if (existing) return { status: 'ok', view: (await viewFor(existing, practice))! }
     const drive = await (await cardSet(host, practice)).one(driveId)
     if (!drive) return { status: 'gone' }
-    const report: CardReport = await scanCard(drive, practice)
+    // Quick: sizes are not counted here (the copy step counts them), so the first answer comes soon even on a full card.
+    const report: CardReport = await scanCard(drive, practice, { quick: true })
     if (report.system.family !== 'arkos-family') return { status: 'not-arkos' }
     const oldCard: OldCardRecord = {
       ...refOf(drive),
       identity: await cardIdentity(drive),
       screenKeys: report.dtbs.map((d) => d.screenKey).filter((k): k is string => k !== null),
       // The practice card's model name is made up, so practice doesn't pretend to know a real board.
-      board: practice ? null : (report.dtbs.find((d) => d.active)?.model ?? null),
+      // The practice card reports the sample board only. A real card reads its own board and never this one.
+      board: practice ? PRACTICE_BOARD : (report.dtbs.find((d) => d.active)?.model ?? null),
       report
     }
     const state = newMoveState(practice, oldCard, new Date())
@@ -620,7 +669,7 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
 
   /* Step 1: copy games and saves to this computer */
 
-  ipcMain.handle('move:copy-choose', async (event, driveId: unknown): Promise<MoveView | null> => {
+  ipcMain.handle('move:copy-choose', async (event, driveId: unknown): Promise<MoveView | Refused | null> => {
     const practice = isPractice(driveId)
     const state = await loadState(practice)
     if (!state || state.copy.done) return viewFor(state, practice)
@@ -634,7 +683,43 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     const picked = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options)
     const folder = picked.filePaths[0]
     if (picked.canceled || !folder) return viewFor(state, practice)
-    return viewFor(await updateState(practice, (s) => void (s.copy.folder = folder)), practice)
+    // The chosen disk is checked again here, before the folder is kept. A folder without room is not kept.
+    const room = await copyRoomFor(host, state, practice, folder)
+    if (room) return { status: 'refused', text: room }
+    return viewFor(await updateState(practice, (s) => {
+      s.copy.folder = folder
+      s.copy.plannedBytes = null
+    }), practice)
+  })
+
+  /** The console folders on the old card, by name as the card has them. The window shows these for a choice. */
+  ipcMain.handle('move:copy-consoles', async (_e, driveId: unknown): Promise<string[] | null> => {
+    const practice = isPractice(driveId)
+    const state = await loadState(practice)
+    if (!state) return null
+    const old = await oldCardNow(host, state)
+    return old ? consoleFoldersOf(old) : null
+  })
+
+  /** What the copy takes: everything, only the saves, or the consoles picked. Checked against the card, then planned. */
+  ipcMain.handle('move:copy-choice', async (_e, driveId: unknown, raw: unknown): Promise<MoveView | Fail | null> => {
+    const practice = isPractice(driveId)
+    const state = await loadState(practice)
+    if (!state || state.copy.done) return viewFor(state, practice)
+    const old = await oldCardNow(host, state)
+    if (!old) return fail('old-missing')
+    const choice = validChoice(raw, await consoleFoldersOf(old))
+    if (!choice) return fail('bad-choice')
+    const planned = state.copy.folder
+      ? await planSave(old, state.copy.folder, { otherDrives: await (await cardSet(host, practice)).all(), only: onlyOf(choice) })
+      : null
+    return viewFor(
+      await updateState(practice, (s) => {
+        s.copy.choice = choice
+        s.copy.plannedBytes = planned && planned.refusal === null ? planned.bytes : null
+      }),
+      practice
+    )
   })
 
   ipcMain.handle('move:copy-plan', async (_e, driveId: unknown) => {
@@ -643,7 +728,8 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     if (!state?.copy.folder) return null
     const old = await oldCardNow(host, state)
     if (!old) return { status: 'old-missing' as const }
-    const plan = await planSave(old, state.copy.folder, { otherDrives: await (await cardSet(host, practice)).all() })
+    const plan = await planSave(old, state.copy.folder, { otherDrives: await (await cardSet(host, practice)).all(), only: onlyOf(choiceOf(state)) })
+    await updateState(practice, (s) => void (s.copy.plannedBytes = plan.refusal === null ? plan.bytes : null))
     return {
       status: 'ok' as const,
       files: plan.files,
@@ -657,19 +743,23 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     }
   })
 
-  ipcMain.handle('move:copy-start', async (event, driveId: unknown): Promise<MoveView | Fail> => {
+  ipcMain.handle('move:copy-start', async (event, driveId: unknown): Promise<MoveView | Fail | Refused> => {
     const practice = isPractice(driveId)
     const state = await loadState(practice)
     if (!state?.copy.folder) return fail('no-folder')
     const old = await oldCardNow(host, state)
     if (!old) return fail('old-missing')
     const folder = state.copy.folder
+    // Checked again just before the copy: the room is said before anything starts, never found out in the middle.
+    const plan = await planSave(old, folder, { otherDrives: await (await cardSet(host, practice)).all(), only: onlyOf(choiceOf(state)) })
+    if (plan.refusal === NO_ROOM_TEXT) return { status: 'refused', text: plan.refusal }
     const result = await run(async () => {
       const controller = new AbortController()
       currentAbort = controller
       const outcome = await saveToComputer(old, folder, {
         signal: controller.signal,
         otherDrives: await (await cardSet(host, practice)).all(),
+        only: onlyOf(choiceOf(state)),
         onProgress: (p: CopyProgress) => sendTo(event.sender, { kind: 'copy', ...p })
       })
       if (outcome.status === 'done') {
@@ -747,6 +837,40 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
           forgetNewCard(s)
         }
         s.systemId = systemId
+      }),
+      practice
+    )
+  })
+
+  // Fills in step 2 when the app can tell which system suits this card (Do it for me only). The window sends only the
+  // card id: the board, the choice and the answer are all read here, so a wrong value from the window can't reach the state.
+  ipcMain.handle('move:fill-system', async (_e, driveId: unknown): Promise<MoveView | null> => {
+    const practice = isPractice(driveId)
+    const state = await loadState(practice)
+    if (!state) return viewFor(state, practice)
+    const board = state.oldCard.board
+    const decision = decideSystemFill({
+      autoFill: currentHelpLevel() === 'auto',
+      board,
+      systemId: state.systemId,
+      filledFrom: state.systemFrom ?? null,
+      suggestions: suggestSystems(state.oldCard.report, board)
+    })
+    if (!decision.clear && !decision.fill) return viewFor(state, practice)
+    return viewFor(
+      await updateState(practice, (s) => {
+        if (decision.clear) {
+          // As for a new choice: an image, its practice run and a new card belong to one system.
+          s.systemId = null
+          s.systemFrom = null
+          s.image = null
+          s.practiceOk = null
+          forgetNewCard(s)
+        }
+        if (decision.fill) {
+          s.systemId = decision.fill.systemId
+          s.systemFrom = decision.fill.board
+        }
       }),
       practice
     )
@@ -1017,10 +1141,22 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
   ipcMain.handle('move:write-cancel', async (): Promise<boolean> => cancelFlash())
 
   // "Check this computer". Looks only: no busy flag, no change to the computer or the card.
-  ipcMain.handle('move:computer-check', async (_e, driveId: unknown): Promise<CheckResult | null> => {
+  // Answers at once with what is known; the rest is "Looking…" until the window asks again. fresh starts a new run.
+  ipcMain.handle('move:computer-check', async (_e, driveId: unknown, fresh: unknown): Promise<CheckResult | null> => {
     if (typeof driveId !== 'string') return null
+    const existing = checkRuns.get(driveId)
+    if (existing && fresh !== true) return existing.latest
     const practice = isPractice(driveId)
-    return checkFor(host, await loadState(practice), practice, driveId)
+    const state = await loadState(practice)
+    const run: CheckRun = { latest: null as unknown as CheckResult, finished: false }
+    checkRuns.set(driveId, run)
+    void checkFor(host, state, practice, driveId, (r) => {
+      run.latest = r
+    }).then((r) => {
+      run.latest = r
+      run.finished = true
+    })
+    return run.latest
   })
 
   // A card written with Rufus. The app can't check the image, so this only checks the card has a start-up part.
@@ -1057,7 +1193,7 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     return {
       status: 'ok' as const,
       folders: folders.map((f, i) => ({ ...f, refusal: plans[i] ?? null, tried: state.tried.some((t) => t.folder === f.folder) })),
-      picked: pickModel(folders).status === 'picked' ? (pickModel(folders) as { folder: string }).folder : null,
+      picked: pickFolderOf(pickModel(folders, state.oldCard.board)),
       groups,
       applied: state.model?.folder ?? null
     }
@@ -1080,6 +1216,7 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     const state = await loadState(practice)
     if (!state || typeof folder !== 'string') return fail('other')
     const drive = await newCardNow(host, state)
+    if (drive && (await host.writeBlocked(drive))) return fail('card-file-list')
     const boot = drive ? await findBootPartition(drive) : undefined
     if (!drive || !boot?.mountPath) return fail('no-start-part')
     const known = await listModels(boot.mountPath, state.oldCard.screenKeys)
@@ -1136,6 +1273,7 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     const practice = isPractice(driveId)
     const state = await loadState(practice)
     const drive = state ? await newCardNow(host, state) : null
+    if (drive && (await host.writeBlocked(drive))) return fail('card-file-list')
     if (!drive || typeof planId !== 'string' || typeof secondConfirm !== 'boolean') return fail('other')
     return run(() => applyBootRestore(drive, planId, { secondConfirm })) as Promise<BootRestoreOutcome | Fail>
   })
@@ -1146,6 +1284,8 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     const practice = isPractice(driveId)
     const state = await loadState(practice)
     if (!state || typeof value !== 'boolean') return viewFor(state, practice)
+    // "It started" only means something once a handheld folder has been applied (step 5). Before that it is refused.
+    if (value && state.model === null) return viewFor(state, practice)
     if (practice && value) {
       const card = await newCardNow(host, state)
       if (card) await practiceFirstStart(card)
@@ -1285,6 +1425,7 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     const result = await run(async () => {
       const controller = new AbortController()
       currentAbort = controller
+      if (await host.writeBlocked(drive)) return fail('card-file-list')
       const outcome = await bringOver(source, drive, {
         signal: controller.signal,
         games,
@@ -1312,4 +1453,9 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
 /** Sends progress for the current job to the window that asked for it. */
 function sendTo(sender: WebContents, payload: unknown): void {
   if (!sender.isDestroyed()) sender.send(PROGRESS, payload)
+}
+
+/** The folder a pick names, or null when the person must choose from the list. */
+function pickFolderOf(pick: ReturnType<typeof pickModel>): string | null {
+  return pick.status === 'picked' ? pick.folder : null
 }

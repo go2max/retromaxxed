@@ -3,7 +3,7 @@ import type { LibraryRow } from '../../core/shared-library'
 import type { MineLine } from '../../preload/library-api'
 import { matchesText } from '../../core/search'
 import { formatSize } from './format'
-import type { ShareState } from './SaveShare'
+import { openedPanelFor, type ShareState } from './SaveShare'
 import './library-page.css'
 
 /*
@@ -49,7 +49,7 @@ export function LibraryPage({ driveId, share, onClose }: { driveId: string; shar
     setMessage(null)
     const reply = await window.studio.libraryTake(row.id, driveId)
     if (!reply.ok) return setMessage(reply.reason)
-    share.setPanel(() => ({ kind: 'opened', view: reply.view, accept: false, nick: '', text: '' }))
+    share.setPanel(() => openedPanelFor(reply.view))
   }
 
   const report = async (row: LibraryRow) => {

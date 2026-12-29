@@ -1,0 +1,510 @@
+[
+  {
+    "id": "problem-sound-no-picture",
+    "kind": "problem",
+    "title": "There is sound but no picture",
+    "also": [
+      "sound but no picture",
+      "audio no video",
+      "no display",
+      "screen dark with sound"
+    ],
+    "short": "Most likely the hardware file for the screen is wrong. The app cannot tell from the card alone.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Most likely reason: the screen file does not match the screen. A file for the wrong screen can look complete."
+      },
+      {
+        "type": "p",
+        "text": "What to do: open the Hardware tab and read the note on each screen file. Choose the one for your model, then run the Black screen helper if the picture is still missing."
+      }
+    ],
+    "where": "files",
+    "links": [
+      "hardware-files",
+      "dtb",
+      "black-screen",
+      "known-problems-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "problem-start-restarts",
+    "kind": "problem",
+    "title": "The handheld keeps restarting or waiting at start-up",
+    "also": [
+      "restarts again",
+      "restart loop",
+      "boot loop",
+      "keeps rebooting",
+      "stuck at start"
+    ],
+    "short": "Most likely a start-up file is missing, empty or damaged. Some systems also restart on purpose during first start.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Most likely reason: the start-up files are not complete. Some systems restart during the first start, which is normal for them."
+      },
+      {
+        "type": "p",
+        "text": "What to do: run Start-up files in the Tools tab. It lists missing or empty files and changes nothing. If the system's notes say to wait, wait for the time they give."
+      }
+    ],
+    "where": "start-up-check",
+    "links": [
+      "start-up-files",
+      "boot-partition",
+      "first-start-word",
+      "known-problems-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "problem-card-not-read",
+    "kind": "problem",
+    "title": "The app says it cannot read the card",
+    "also": [
+      "card not found",
+      "no card",
+      "cannot read card",
+      "card not detected",
+      "card not recognised"
+    ],
+    "short": "Most likely the card is not in the reader, the reader is not working, or the card was taken out while the app read it.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Most likely reason: the card was not seen by the computer. Nothing on the card was changed."
+      },
+      {
+        "type": "p",
+        "text": "What to do: check the card is in the reader, then unplug the reader, plug it back in and try again. Use a different slot or reader if it still fails."
+      }
+    ],
+    "where": "check-up",
+    "links": [
+      "unplugged-card",
+      "eject",
+      "known-problems-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "problem-you-need-to-format",
+    "kind": "problem",
+    "title": "My computer says I need to format the disk",
+    "also": [
+      "format the disk",
+      "you need to format",
+      "format disk",
+      "disk not readable",
+      "disk attached was not readable"
+    ],
+    "short": "Most likely the computer cannot read the handheld's system part. The card is not broken. Formatting would erase it.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Most likely reason: your computer cannot read one part of the card. The system part is one it cannot read."
+      },
+      {
+        "type": "p",
+        "text": "What to do: on Windows, choose Cancel. On a Mac, choose Ignore. Do not choose Format, Erase or Initialize. If you already chose Format, stop and do not write anything else to the card."
+      }
+    ],
+    "where": "overview",
+    "links": [
+      "never-format",
+      "backup-first",
+      "known-problems-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "problem-card-full-message",
+    "kind": "problem",
+    "title": "The card is full, or a save cannot be written",
+    "also": [
+      "card full",
+      "not enough space",
+      "no room",
+      "disk full",
+      "cannot save no space"
+    ],
+    "short": "Most likely the card has too little free space. Under about 16 MB free, the app counts the card as full.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Most likely reason: no free room left on the card. A save cannot be written with no room."
+      },
+      {
+        "type": "p",
+        "text": "What to do: make a backup first. Then run What's using the space in the Tools tab, and look at Space Saver. Move or set aside games you do not play."
+      }
+    ],
+    "where": "space-saver",
+    "links": [
+      "space-saver-word",
+      "storage-word",
+      "backup-first",
+      "known-problems-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "problem-read-only-card",
+    "kind": "problem",
+    "title": "The card will not take changes, or the handheld cannot write",
+    "also": [
+      "read only",
+      "write protected",
+      "locked card",
+      "lock switch",
+      "cannot write"
+    ],
+    "short": "Most likely the lock switch is on, or the card has a damaged file list. The card can still be read by a computer.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Most likely reason: a lock switch on an adapter is set, or the file list on the card is damaged. A microSD card has no lock switch."
+      },
+      {
+        "type": "p",
+        "text": "Play nothing important. Back up the whole card first. Then use Check the card for errors in the Tools tab, which only reads. Repair the card only after the backup, or use a new card. Never repair before the backup."
+      }
+    ],
+    "where": "card-errors",
+    "links": [
+      "problem-handheld-cannot-write",
+      "read-only-card",
+      "backup-first",
+      "known-problems-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "problem-save-missing",
+    "kind": "problem",
+    "title": "My save has gone",
+    "also": [
+      "save gone",
+      "lost save",
+      "save missing",
+      "progress gone",
+      "save disappeared",
+      "where did my save go"
+    ],
+    "short": "Most likely the save is in another copy of the game, or it was lost when the handheld was switched off wrongly.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Most likely reason: two copies of the game each keep their own save. Starting the other copy looks like a lost save. Or a switch-off without the menu lost the newest save."
+      },
+      {
+        "type": "p",
+        "text": "What to do: stop playing. Copy the card in the Backup tab. Open the Saves tab and look under Not on the card any more. Put back an older save from a backup if you need one."
+      }
+    ],
+    "where": "saves",
+    "links": [
+      "put-saves-back",
+      "save-copies-word",
+      "quit-to-save",
+      "known-problems-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "problem-game-starts-from-beginning",
+    "kind": "problem",
+    "title": "The game starts from the beginning",
+    "also": [
+      "starts from beginning",
+      "start again",
+      "progress lost",
+      "game starts over",
+      "lost progress"
+    ],
+    "short": "Most likely the copy you started has no save, or the game is using a different save file from the one you made.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Most likely reason: the game is a second copy with its own save, so the copy you started has no progress."
+      },
+      {
+        "type": "p",
+        "text": "What to do: open Why won't it save? in the Tools tab, or Duplicates on the Games tab, to see the copies. Keep the copy that has your save."
+      }
+    ],
+    "where": "games",
+    "links": [
+      "duplicates-word",
+      "has-a-save",
+      "same-game-two-names",
+      "known-problems-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "problem-game-wont-save",
+    "kind": "problem",
+    "title": "The game will not save",
+    "also": [
+      "won't save",
+      "save fails",
+      "saving does not work",
+      "save not written",
+      "save not working"
+    ],
+    "short": "Most likely the card is full or locked, a folder cannot be read, or the game saves only at set points.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Most likely reason: one of the usual causes in the Why won't it save? tool. The tool grades each clue and says which could stop saving."
+      },
+      {
+        "type": "p",
+        "text": "What to do: make a backup, then open Why won't it save? in the Tools tab and read the answer. It changes nothing."
+      }
+    ],
+    "where": "why-no-save",
+    "links": [
+      "job-why-no-save",
+      "read-only-card",
+      "space-saver-word",
+      "known-problems-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "problem-game-missing-from-menu",
+    "kind": "problem",
+    "title": "A game I copied is not in the menu",
+    "also": [
+      "game missing",
+      "not in menu",
+      "game not showing",
+      "game not in list",
+      "game gone"
+    ],
+    "short": "Most likely the game is in the wrong console folder, its file is damaged, or the game list has not been updated yet.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Most likely reason: the game is in a folder for another console, or the file is cut off."
+      },
+      {
+        "type": "p",
+        "text": "What to do: look at the Games tab with Search games. Check the console folder. A cut-off file cannot be repaired by the app. Get a new copy from your own disc or cartridge."
+      }
+    ],
+    "where": "games",
+    "links": [
+      "console-folder",
+      "cut-off-file",
+      "gamelist",
+      "known-problems-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "problem-game-returns-to-menu",
+    "kind": "problem",
+    "title": "A game starts, then goes straight back to the menu",
+    "also": [
+      "back to menu",
+      "returns to game list",
+      "drops back",
+      "game closes",
+      "game quits by itself"
+    ],
+    "short": "Most likely the game file is damaged, in the wrong folder, or missing a file its emulator needs.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Most likely reason: the file itself shows the problem, such as an empty file, a damaged archive, or a file of the wrong type."
+      },
+      {
+        "type": "p",
+        "text": "What to do: turn on recording in the Handheld tab, play again, then open the Games tab and read the games the app recorded. Problems only show when the file itself shows them."
+      }
+    ],
+    "where": "games",
+    "links": [
+      "games-menu-word",
+      "play-record",
+      "cut-off-file",
+      "known-problems-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "problem-game-breaks-later",
+    "kind": "problem",
+    "title": "A game starts, then breaks partway",
+    "also": [
+      "breaks later",
+      "crashes at stage",
+      "black screen in game",
+      "crash partway",
+      "stops at a spot"
+    ],
+    "short": "Most likely the emulator, the game file or a fix for the game is the cause. The app can help test one step at a time.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Most likely reason: the emulator or the game file. The app cannot tell which from the card alone."
+      },
+      {
+        "type": "p",
+        "text": "What to do: open the Games tab, choose Problems, then Details, then It starts, but breaks later. The app makes a copy for each try. The original game is kept."
+      }
+    ],
+    "where": "games",
+    "links": [
+      "game-breaks-word",
+      "problems-tab",
+      "emulator",
+      "known-problems-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "same-game-two-names",
+    "kind": "problem",
+    "title": "The same game is listed twice",
+    "also": [
+      "twice in list",
+      "duplicate game",
+      "two copies",
+      "same game twice",
+      "appears twice"
+    ],
+    "short": "Most likely two copies with different region or revision tags are on the card, such as Europe and Japan.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Most likely reason: two copies of one game are in one folder. Each keeps its own save."
+      },
+      {
+        "type": "p",
+        "text": "What to do: open Duplicates on the Games tab. Check the copies marked Has a save first. Set aside the one you do not want. History can put it back."
+      }
+    ],
+    "where": "games",
+    "links": [
+      "duplicates-word",
+      "set-aside",
+      "known-problems-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "ps1-memory-card-screen",
+    "kind": "problem",
+    "title": "PlayStation game opens the memory card screen",
+    "also": [
+      "memory card screen",
+      "cd player",
+      "won't start",
+      "start menu instead",
+      "ps1 memory card"
+    ],
+    "short": "Most likely the game file is cut off. The app checks disc images and says when one is cut off.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Most likely reason: the game file is not complete. The app found disc images cut off, between 9 and 58 percent of the size their own header gives, on a copy of a real card. The sheet files were fine. The memory card screen comes up when no complete game disc is found."
+      },
+      {
+        "type": "p",
+        "text": "What to do: check the game with the PlayStation games and memory cards tool. A cut-off file is not fixed by the app: get a new copy from your own disc."
+      }
+    ],
+    "where": "ps1-cards",
+    "links": [
+      "disc-image",
+      "cut-off-file",
+      "memory-card",
+      "known-problems-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "psp-game-in-psx",
+    "kind": "problem",
+    "title": "A PSP game is listed under PlayStation and does not start",
+    "also": [
+      "psp in psx",
+      "psp under playstation",
+      "psp game wrong folder",
+      "psp wont start",
+      "psx folder"
+    ],
+    "short": "Most likely the PSP game was copied into the PlayStation folder. PSP games belong in the psp folder.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Most likely reason: a PSP disc image is in the psx folder. Confirmed on a copy of a real card, where the app found it by the files inside the disc."
+      },
+      {
+        "type": "p",
+        "text": "What to do: open PlayStation games and memory cards in the Tools tab. The game should be listed under psp after the move. Moving the file is one change in History, with Undo."
+      }
+    ],
+    "where": "ps1-cards",
+    "links": [
+      "psp-folder",
+      "console-folder",
+      "known-problems-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "mac-hidden-files",
+    "kind": "problem",
+    "title": "Hidden Mac files get in the way on the card",
+    "also": [
+      "._ files",
+      "ds_store",
+      "extra files",
+      "mac extra entries",
+      "broken game entries",
+      "mac files show"
+    ],
+    "short": "Most likely the card was copied from a Mac, which left hidden files next to the games. They can show as broken games.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Most likely reason: a Mac wrote hidden files (._ and .DS_Store) on the card. The handheld's menus can read them as games or saves."
+      },
+      {
+        "type": "p",
+        "text": "What to do: open Mac leftover files in the Tools tab, look first, then set them aside if you are happy. The app never deletes them."
+      }
+    ],
+    "where": "mac-leftovers",
+    "links": [
+      "mac-leftovers-word",
+      "set-aside",
+      "known-problems-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  }
+]

@@ -3,7 +3,8 @@
  * The harness is found by the caller (path); this file never downloads or builds it.
  * The game bytes go into a fresh folder that is removed afterwards. Output is checked the same way as engine.ts.
  */
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
+import { once } from 'node:events'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -58,12 +59,13 @@ export async function runNative(opts: {
   if (opts.game.byteLength > LIMITS.maxGameBytes) throw new Error('game too large')
 
   const dir = await mkdtemp(join(tmpdir(), 'rk-test-run-'))
+  let child: ChildProcess | null = null
   const gamePath = join(dir, opts.system === 'gb' ? 'game.gb' : 'game.gba')
   try {
     await writeFile(gamePath, opts.game, { mode: 0o600 })
     const plan = [`frames ${frames}`]
     for (const p of opts.presses) plan.push(`P ${p.frame} ${KEY_BIT[p.button]} ${p.down ? 1 : 0}`)
-    const child = spawn(opts.harnessPath, [gamePath, opts.system], {
+    child = spawn(opts.harnessPath, [gamePath, opts.system], {
       stdio: ['pipe', 'pipe', 'ignore'],
       windowsHide: true,
       env: {},
@@ -79,7 +81,12 @@ export async function runNative(opts: {
     const verdict = judgeRun({ samples: driven.samples, presses: opts.presses, framesRun, stuck, coreError })
     return { outcome: driven.outcome, verdict }
   } finally {
-    await rm(dir, { recursive: true, force: true })
+    // Windows keeps the game file locked until the program has really exited, so the folder is removed after that,
+    // with a few retries.
+    if (child && child.exitCode === null && child.signalCode === null) {
+      await Promise.race([once(child, 'exit').catch(() => undefined), new Promise((r) => setTimeout(r, 5000).unref())])
+    }
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
   }
 }
 

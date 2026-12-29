@@ -53,6 +53,7 @@ function resultOf(outcome: ProblemsFix | null, label: string): FixResult {
 
 const UNDO_WORDS: Record<Extract<UndoOutcome, { status: 'failed' }>['reason'], string> = {
   'changed-since-preview': 'Something on the card changed since, so nothing was put back.',
+  'card-file-list': 'Nothing was written. This card\'s file list is damaged. Back up this card first.',
   'read-only': WRITE_PROTECTED,
   'card-removed': REMOVED_TEXT,
   'no-room': 'The card is full, so nothing was put back.',

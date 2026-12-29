@@ -37,4 +37,5 @@ export interface MainTool {
   actions: Record<string, ToolAction>
 }
 
-export type ToolResult = { ok: true; value: unknown } | { ok: false; reason: 'busy' | 'card-gone' | 'cancelled' | 'failed' }
+/** `message` is set only when the card's check stopped the change: one plain sentence the window can show. */
+export type ToolResult = { ok: true; value: unknown } | { ok: false; reason: 'busy' | 'card-gone' | 'cancelled' | 'failed'; message?: string }

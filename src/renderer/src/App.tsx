@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CardLayout, CardReport, Drive } from '../../core/types'
 import { Report } from './Report'
 import { MoveFlow } from './move/MoveFlow'
-import { FormatCardScreen } from './format/FormatCardScreen'
+import { FormatCardScreen, NO_SYSTEM_CARD } from './format/FormatCardScreen'
 import { ThemeChoiceControl } from './ThemeChoice'
 import { AppUpdateLine } from './AppUpdateLine'
 import { SettingsPlaceNote } from './SettingsPlaceNote'
@@ -12,7 +12,12 @@ import { MyCards } from './my-cards/MyCards'
 import { useHelpLevel } from './help-level/useHelpLevel'
 import { HelpLevelAsk } from './help-level/HelpLevelAsk'
 import { HelpLevelControl } from './help-level/HelpLevelControl'
+import { SafeFilesSettings } from './safe-files/SafeFilesSettings'
+import { SetUp, type SetUpCard } from './setup/SetUp'
 import { CrashBanner, CrashProbe, PageBoundary } from './CrashNotes'
+import { HelpTab } from './help/HelpTab'
+import { OPEN_HELP, openHelp, openPage } from './help/help-events'
+import { HelpWord, ProblemHelp } from './help/HelpWord'
 
 const POLL_MS = 4000
 
@@ -26,12 +31,15 @@ export function App() {
   const [ejectedId, setEjectedId] = useState<string | null>(null)
   const seen = useRef<Set<string>>(new Set())
   const help = useHelpLevel()
+  // The Help tab covers the main area; the screen under it stays mounted, so nothing typed or opened is lost.
+  const [helpView, setHelpView] = useState<{ id: string | null } | null>(null)
+  const helpScroll = useRef(0)
   // Until the question is answered, nothing opens by itself. The main process refuses card reads too.
   const answered = useRef(false)
   answered.current = help.level !== null
   const labels = cardLabels(cards ?? [])
   // The kind of each listed card, as the scan and the person's choices give it. Null until it has been read.
-  const [kinds, setKinds] = useState<{ id: string; name: string; kind: CardLayout }[] | null>(null)
+  const [kinds, setKinds] = useState<{ id: string; name: string; kind: CardLayout; empty: boolean | null }[] | null>(null)
   const [kindVersion, setKindVersion] = useState(0)
   const cardIds = (cards ?? []).map((c) => c.id).join('\n')
   useEffect(() => {
@@ -60,9 +68,25 @@ export function App() {
   const latest = useRef(0)
   // The move flow replaces the main area. While it is open, a newly plugged card doesn't open by itself.
   const [moving, setMoving] = useState<CardReport | null>(null)
-  const [formatting, setFormatting] = useState<CardReport | null>(null)
+  // The page "Make a games card": the handheld's card it was opened from, or NO_SYSTEM_CARD.
+  const [formatting, setFormatting] = useState<string | null>(null)
+  // A tool to open on the next report of this one card (the games card just made is filled next).
+  const [toolFor, setToolFor] = useState<{ driveId: string; tool: string } | null>(null)
+  const [safeFilesOpen, setSafeFilesOpen] = useState(false)
   const movingRef = useRef(false)
   movingRef.current = moving !== null
+
+  // The one start: the card the person picked opens the existing move flow, which opens the first step not done.
+  const startSetUp = async (driveId: string) => {
+    setProblem(null)
+    const found = await window.studio.scanCard(driveId).catch(() => null)
+    if (!found) {
+      setProblem('That card is no longer connected. Plug it back in to try again.')
+      return
+    }
+    setReport(found)
+    setMoving(found)
+  }
 
   const open = useCallback(async (load: () => Promise<CardReport | null>) => {
     const ticket = ++latest.current
@@ -82,6 +106,31 @@ export function App() {
       if (ticket === latest.current) setScanning(false)
     }
   }, [])
+
+  // The games card was just made: open that card (never the one the page was opened from) on the page that fills it.
+  // The computer needs a moment to show a new card, so it is looked for a few times.
+  const fillCard = async (driveId: string) => {
+    setToolFor({ driveId, tool: 'fill-from-folder' })
+    setReport(null)
+    setFormatting(null)
+    await open(async () => {
+      for (let n = 0; n < 10; n++) {
+        const found = await window.studio.scanCard(driveId)
+        if (found) return found
+        await new Promise((resolve) => window.setTimeout(resolve, 1000))
+      }
+      return null
+    })
+  }
+
+  // The full listing (with sizes) arrives after the quick look. It replaces the quick one only for the same card.
+  useEffect(
+    () =>
+      window.studio.onSizesReady((full) => {
+        setReport((current) => (current && current.driveId === full.driveId && current.sizesPending ? full : current))
+      }),
+    []
+  )
 
   const onEjected = useCallback((id: string) => {
     suppressed.current = id
@@ -104,7 +153,7 @@ export function App() {
         const added = found.find((c) => !seen.current.has(c.id) && c.id !== suppressed.current)
         seen.current = ids
         // A newly plugged-in card opens by itself. A removed one closes.
-        if (added && answered.current && !movingRef.current) void open(() => window.studio.scanCard(added.id))
+        if (added && answered.current && !movingRef.current) void open(() => window.studio.scanCardQuick(added.id))
         else setReport((current) => (current && !current.isSample && !ids.has(current.driveId) ? null : current))
       } catch {
         if (!stopped) setListFailed(true)
@@ -118,8 +167,39 @@ export function App() {
     }
   }, [open])
 
+  // Help opens from any screen, and from the question at the start (it opens no card).
+  useEffect(() => {
+    const onOpen = (event: Event) => {
+      const id = (event as CustomEvent<{ id: string | null } | undefined>).detail?.id ?? null
+      setHelpView((current) => {
+        if (current === null) helpScroll.current = window.scrollY
+        return { id }
+      })
+    }
+    window.addEventListener(OPEN_HELP, onOpen)
+    return () => window.removeEventListener(OPEN_HELP, onOpen)
+  }, [])
+  const closeHelp = () => {
+    setHelpView(null)
+    window.scrollTo(0, helpScroll.current)
+  }
+  // "Open this page in the app": Help closes, then the screen under it is asked for the page.
+  const openFromHelp = (page: string) => {
+    closeHelp()
+    window.setTimeout(() => openPage(page), 0)
+  }
+  const helpScreen = helpView && (
+    <HelpTab
+      key={helpView.id ?? 'list'}
+      startId={helpView.id}
+      hasCard={report !== null}
+      onClose={closeHelp}
+      onOpenPage={openFromHelp}
+    />
+  )
+
   if (!help.loaded) return null
-  if (help.level === null) return <HelpLevelAsk />
+  if (help.level === null) return helpScreen ?? <HelpLevelAsk />
 
   return (
     <div className="app">
@@ -163,12 +243,18 @@ export function App() {
         </nav>
 
         <div className="side-foot">
+          <button className="link" onClick={() => openHelp()}>
+            Help
+          </button>
           <div className="side-about">
             <p>Early version. Always asks before changing a card.</p>
             <SettingsPlaceNote />
           </div>
           <HelpLevelControl />
           <ThemeChoiceControl />
+          <button className="link" onClick={() => setSafeFilesOpen(true)}>
+            Safe files
+          </button>
           <AppUpdateLine />
           <button className="link" onClick={() => void window.studio.openProject()}>
             Project page
@@ -177,14 +263,19 @@ export function App() {
       </aside>
 
       <main aria-live="polite" aria-busy={scanning}>
+        {helpScreen}
+        <div hidden={helpView !== null}>
         <CrashBanner />
         <PageBoundary>
         <CrashProbe />
         {problem && <p className="callout problem" role="alert">{problem}</p>}
-        {moving ? (
+        {problem && <ProblemHelp id="sd-card" />}
+        {safeFilesOpen ? (
+          <SafeFilesSettings onExit={() => setSafeFilesOpen(false)} />
+        ) : moving ? (
           <MoveFlow key={moving.driveId} card={moving} onExit={() => setMoving(null)} />
         ) : formatting ? (
-          <FormatCardScreen key={formatting.driveId} systemDriveId={formatting.driveId} onExit={() => setFormatting(null)} />
+          <FormatCardScreen key={formatting} systemDriveId={formatting} cardsKey={(cards ?? []).map((c) => c.id).join('\n')} onExit={() => setFormatting(null)} onFill={(id) => void fillCard(id)} />
         ) : scanning && !report ? (
           <p>Reading the card…</p>
         ) : report ? (
@@ -193,7 +284,9 @@ export function App() {
             report={report}
             onEjected={onEjected}
             onMove={() => setMoving(report)}
-            onFormat={() => setFormatting(report)}
+            onFormat={() => setFormatting(report.system.family === 'arkos-family' ? report.driveId : NO_SYSTEM_CARD)}
+            startTool={toolFor?.driveId === report.driveId ? toolFor.tool : null}
+            onStartToolUsed={() => setToolFor(null)}
             kind={{
               pairing: pairings.get(report.driveId),
               onOpenCard: (id) => {
@@ -211,22 +304,27 @@ export function App() {
             <h1>It's safe to take the card out.</h1>
           </section>
         ) : (
-          <Welcome onSample={() => void open(() => window.studio.openSample())} />
+          <Welcome
+            onFormat={() => setFormatting(NO_SYSTEM_CARD)}
+            onSample={() => void open(() => window.studio.openSample())}
+            setUp={{ cards: (cards ?? []).map((c) => setUpCard(c, labels.get(c.id) ?? c.name, kinds)), onPick: (id) => void startSetUp(id) }}
+          />
         )}
         {/* Always mounted, so a card plugged in while a report is open is still read in the background (#139). */}
-        <div hidden={moving !== null || scanning || report !== null || ejectedId !== null}>
+        <div hidden={moving !== null || formatting !== null || safeFilesOpen || scanning || report !== null || ejectedId !== null}>
           <MyCards drives={cards} />
         </div>
         </PageBoundary>
+        </div>
       </main>
     </div>
   )
 }
 
-function Welcome({ onSample }: { onSample: () => void }) {
+function Welcome({ onSample, onFormat, setUp }: { onSample: () => void; onFormat: () => void; setUp: { cards: SetUpCard[]; onPick: (id: string) => void } }) {
   return (
     <section className="welcome">
-      <h1>Plug in your handheld's SD card</h1>
+      <h1>Plug in your handheld's <HelpWord id="sd-card">SD card</HelpWord></h1>
       <p>Turn the handheld off, take out the card, and put it in your computer or a card reader. It will open here by itself.</p>
       {/* Always shown: the computer asks the moment a card goes in, before the app has read it. */}
       <p className="callout">{UNREADABLE_NOTE}</p>
@@ -234,6 +332,25 @@ function Welcome({ onSample }: { onSample: () => void }) {
       <button className="primary" onClick={onSample}>
         Try a sample card
       </button>
+      <SetUp {...setUp} />
+      <section className="set-up" aria-labelledby="new-games-card">
+        <h2 id="new-games-card">Only a new card for games?</h2>
+        <p className="muted">
+          Make a new card the <HelpWord id="make-games-card">games card</HelpWord>, then fill it from a folder on this computer. Your handheld's card isn't needed for this.
+        </p>
+        <p>
+          <button className="outline" onClick={onFormat}>
+            Make a games card
+          </button>
+        </p>
+      </section>
     </section>
   )
+}
+
+/** A listed card as the start sees it. "Has a system" and "empty" come from the scan (cards:kinds). */
+function setUpCard(card: Drive, name: string, kinds: { id: string; kind: CardLayout; empty: boolean | null }[] | null): SetUpCard {
+  const found = kinds?.find((k) => k.id === card.id)
+  const hasSystem = found === undefined ? null : found.kind === 'system-and-games' || found.kind === 'system-only'
+  return { id: card.id, name, size: card.size, hasSystem, empty: found?.empty ?? null }
 }

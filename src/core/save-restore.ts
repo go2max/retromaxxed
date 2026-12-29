@@ -246,6 +246,11 @@ export interface RestoreOutcome {
 
 const NOTHING: Omit<RestoreOutcome, 'failure'> = { parts: [], titles: [], skipped: [] }
 
+/** A put-back refused because the card's file list is damaged: nothing was written. */
+export function blockedRestore(): RestoreOutcome {
+  return { ...NOTHING, failure: 'card-file-list' }
+}
+
 /**
  * Carries out a preview: checks the card still matches it, keeps the card's current saves in the vault, then writes
  * the files, one change per games partition. A part that fails leaves the other parts as they are, and each part can be undone.

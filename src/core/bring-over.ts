@@ -13,9 +13,10 @@
  *   - No symbolic link is followed, in the source or in any folder on the target.
  *   - Only the temporary files this engine makes (exact name pattern, inside its own marker folder) are removed.
  */
+import { appendVerified } from './verified-write'
+import { isSaveFileName } from './saves'
 import { createHash, randomBytes } from 'node:crypto'
 import {
-  appendFile,
   lstat,
   mkdir,
   open,
@@ -32,7 +33,6 @@ import { consoleInfo } from './consoles'
 import { realpathOfNearest } from './real-path'
 import { identifyChip, identifySystem } from './identify'
 import { listGamesIn } from './listing'
-import { isSaveFileName } from './saves'
 import { checkDrive } from './safety'
 import { findBootPartition, gamesPartitions, scanBoot } from './scan'
 import { gamesCardVerdict, gamesPartitionOf, type CardShape } from './games-card'
@@ -71,9 +71,17 @@ export interface BringOptions extends CopyOptions {
   games?: GamesBring
 }
 
+/** The words for a folder with too little room. The check and the copy use the same words. */
+export const NO_ROOM_TEXT = 'There is not enough free space in that folder.'
+
 export interface SaveOptions extends CopyOptions {
   /** Also copy the set-aside games (.rk3326-studio/archive). They are left out unless asked for. */
   includeSetAside?: boolean
+  /**
+   * Narrow the copy to part of the card. savesOnly keeps only save files (and the save folders). consoles keeps only
+   * the console folders named (folder names as the card has them). Null: everything. Set by the person, never a path.
+   */
+  only?: { savesOnly: boolean; consoles: string[] | null }
   /** Every other drive the computer reports. A folder on any of them is refused. */
   otherDrives?: Drive[]
 }
@@ -100,7 +108,7 @@ type CopyFailure = Extract<CopyOutcome, { status: 'failed' }>['reason']
 
 // ---- Constants ----
 
-const STUDIO = '.rk3326-studio'
+export const STUDIO = '.rk3326-studio'
 const ARCHIVE = 'archive'
 const HISTORY = 'history'
 const BRING_TMP = 'bring-tmp'
@@ -161,7 +169,7 @@ async function guardedSave(drive: Drive, folder: string, options: SaveOptions): 
     return await prepareSave(drive, folder, options)
   } catch (error) {
     const stop = await toStop(error, folder)
-    const text = stop.reason === 'full' ? 'There is not enough free space in that folder.' : "This folder couldn't be checked safely."
+    const text = stop.reason === 'full' ? NO_ROOM_TEXT : "This folder couldn't be checked safely."
     return {
       plan: { files: 0, bytes: 0, existing: 0, freeBytes: null, tooBig: [], setAside: { games: 0, files: 0 }, refusal: text, notes: [] },
       refusal: { reason: stop.reason, text },
@@ -196,7 +204,7 @@ export async function saveToComputer(drive: Drive, folder: string, options: Save
       const manifest = await readManifest(manifestPath)
       if (!manifest.existed) {
         // The first line says what the old card was, so a later bring can recognise it (see cardIdentity).
-        await appendFile(manifestPath, JSON.stringify({ identity }) + '\n', 'utf8')
+        await appendVerified(manifestPath, JSON.stringify({ identity }) + '\n')
       }
       let groupOk = true
       for (const job of group.jobs) {
@@ -242,16 +250,15 @@ export async function saveToComputer(drive: Drive, folder: string, options: Save
           }
           ctx.stats.bytes += job.size
           if (!listed || result.kind === 'copied') {
-            await appendFile(
+            await appendVerified(
               manifestPath,
-              JSON.stringify({ path: job.partRel, size: job.size, sha256: result.sha256, mtimeMs: job.mtimeMs }) + '\n',
-              'utf8'
+              JSON.stringify({ path: job.partRel, size: job.size, sha256: result.sha256, mtimeMs: job.mtimeMs }) + '\n'
             )
           }
           report(ctx)
         }
       }
-      if (groupOk) await appendFile(manifestPath, JSON.stringify({ done: true }) + '\n', 'utf8')
+      if (groupOk) await appendVerified(manifestPath, JSON.stringify({ done: true }) + '\n')
     }
   } catch (error) {
     const stop = await toStop(error, folder)
@@ -296,14 +303,35 @@ async function guardedBring(source: BringSource, target: Drive, games?: GamesBri
 export async function bringOver(source: BringSource, target: Drive, options: BringOptions = {}): Promise<CopyOutcome> {
   const prep = await guardedBring(source, target, options.games)
   if (prep.refusal) return { status: 'failed', reason: prep.refusal.reason, copied: 0 }
-  const ctx = newCtx(prep.jobs, [STUDIO, BRING_TMP], options)
+  return copyJobs(prep.jobs, [...prep.plan.problems], options)
+}
+
+/** One copied file, as the copy reports it once it is whole and placed. */
+export interface PlacedRecord {
+  rel: string
+  size: number
+  sha256: string
+}
+
+export interface JobOptions extends CopyOptions {
+  /** Called after each batch with the files it placed (whole, read back and renamed). Used for resume records. */
+  onPlaced?: (records: PlacedRecord[]) => Promise<void> | void
+}
+
+/**
+ * The copy loop shared by bringOver and the fill-from-folder flow (src/core/fill-card.ts). Takes jobs that were
+ * already checked by the caller. Same rules as bringOver: temporary name, sync, read back, rename; an existing file
+ * is compared and never replaced; a stop leaves no partial file under a real name.
+ */
+export async function copyJobs(jobs: Job[], problemsIn: string[], options: JobOptions = {}): Promise<CopyOutcome> {
+  const ctx = newCtx(jobs, [STUDIO, BRING_TMP], options)
   const runId = newRunId()
   const records = new Map<string, boolean>()
-  const roots = [...new Set(prep.jobs.map((j) => j.root))]
+  const roots = [...new Set(jobs.map((j) => j.root))]
   let copied = 0
   let skipped = 0
   let bytes = 0
-  const problems: string[] = [...prep.plan.problems]
+  const problems: string[] = [...problemsIn]
   try {
     for (const root of roots) {
       await requireRoot(root)
@@ -311,7 +339,7 @@ export async function bringOver(source: BringSource, target: Drive, options: Bri
       await cleanStale(root, ctx.tmp)
     }
     report(ctx, true)
-    for (const batch of copyBatches(prep.jobs)) {
+    for (const batch of copyBatches(jobs)) {
       throwIfCancelled(ctx)
       for (const root of new Set(batch.map((j) => j.root))) await requireRoot(root)
       const { done: outcomes, error } = await runBatch(batch, ctx)
@@ -333,6 +361,9 @@ export async function bringOver(source: BringSource, target: Drive, options: Bri
       }
       // The history lines go down once per batch, after the files in it are whole and placed.
       if (copies.length) await recordAdded(copies, runId, records)
+      if (copies.length && options.onPlaced) {
+        await options.onPlaced(copies.map(({ job, sha256 }) => ({ rel: job.rel, size: job.size, sha256 })))
+      }
       if (error) throw error
       report(ctx)
     }
@@ -503,7 +534,7 @@ export function findCaseClashes(paths: string[]): string[] {
 
 // ---- Shared planning ----
 
-interface SourceFile {
+export interface SourceFile {
   /** Path inside the games partition, with "/". */
   rel: string
   abs: string
@@ -515,7 +546,7 @@ interface SourceFile {
   sha256: string | null
 }
 
-interface Job {
+export interface Job {
   phase: number
   /** Path inside the destination root, with "/". */
   rel: string
@@ -558,6 +589,21 @@ interface ManifestEntry {
 
 // ---- Save preparation ----
 
+/** The reason a path is left out by the person's choice of saves or consoles, or null to keep it. */
+export function narrowedOut(parts: string[], isDir: boolean, only: SaveOptions['only']): string | null {
+  if (!only) return null
+  if (only.consoles !== null && parts.length === 1) {
+    const keep = new Set(only.consoles.map((c) => lower(c)))
+    if (!keep.has(lower(parts[0]!))) return 'not chosen'
+  }
+  if (only.savesOnly && !isDir) {
+    const name = parts[parts.length - 1]!
+    const inSaveFolder = parts.slice(0, -1).some((p) => SAVE_FOLDERS.has(lower(p)))
+    if (!inSaveFolder && !isSaveFileName(name)) return 'not chosen'
+  }
+  return null
+}
+
 async function prepareSave(drive: Drive, folder: string, options: SaveOptions): Promise<SavePrep> {
   const notes: string[] = []
   const empty = (refusal: Refusal | null): SavePrep => ({
@@ -593,12 +639,13 @@ async function prepareSave(drive: Drive, folder: string, options: SaveOptions): 
       walk = await walkGames(part.mountPath!, (parts, isDir) => {
         const isArchive =
           isDir && parts.length === 2 && lower(parts[0]!) === STUDIO && lower(parts[1]!) === ARCHIVE
-        return isArchive && !options.includeSetAside ? 'set aside' : null
+        if (isArchive && !options.includeSetAside) return 'set aside'
+        return narrowedOut(parts, isDir, options.only)
       }, notes)
     } catch {
       return empty({ reason: 'other', text: "The games partition couldn't be read." })
     }
-    if (walk.pruned.length > 0) setAside = await countSetAside(part.mountPath!)
+    if (walk.pruned.some((p) => p.reason === 'set aside')) setAside = await countSetAside(part.mountPath!)
     for (const file of walk.files) {
       const problem = file.rel
         .split('/')
@@ -637,7 +684,7 @@ async function prepareSave(drive: Drive, folder: string, options: SaveOptions): 
     return { plan: { ...plan, refusal: text }, refusal: { reason: 'not-allowed', text }, jobs }
   }
   if (space.free < needed + SPACE_MARGIN) {
-    const text = 'There is not enough free space in that folder.'
+    const text = NO_ROOM_TEXT
     return { plan: { ...plan, refusal: text }, refusal: { reason: 'full', text }, jobs }
   }
   return { plan, refusal: null, jobs }
@@ -1463,13 +1510,13 @@ async function recordAdded(records: { job: Job; sha256: string }[], runId: strin
       text = JSON.stringify({ format: 1, kind: 'bring-over', id: runId }) + '\n' + text
       started.set(root, true)
     }
-    await appendFile(file, text, 'utf8')
+    await appendVerified(file, text)
   }
 }
 
 // ---- Small helpers ----
 
-function toJob(file: SourceFile, labelText: string, folderName: string, root: string, rel: string): Job {
+export function toJob(file: SourceFile, labelText: string, folderName: string, root: string, rel: string): Job {
   return {
     phase: phaseOf(rel),
     rel,
@@ -1486,7 +1533,7 @@ function toJob(file: SourceFile, labelText: string, folderName: string, root: st
 }
 
 /** 0 for saves, 1 for BIOS files, 2 for everything else. Saves go first so they are never blocked. */
-function phaseOf(rel: string): number {
+export function phaseOf(rel: string): number {
   const parts = rel.split('/')
   const name = parts[parts.length - 1]!
   if (isSaveFileName(name) || parts.slice(0, -1).some((p) => SAVE_FOLDERS.has(lower(p)))) return 0
@@ -1599,7 +1646,7 @@ function formatBytes(bytes: number): string {
   return `${bytes} bytes`
 }
 
-function newRunId(now: Date = new Date()): string {
+export function newRunId(now: Date = new Date()): string {
   const two = (n: number) => String(n).padStart(2, '0')
   const day = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}`
   const time = `${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`

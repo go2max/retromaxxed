@@ -14,15 +14,17 @@ concurrency:
 
 jobs:
   check:
-    name: Check (${{ matrix.os }})
+    name: Check (${{ matrix.os }}${{ matrix.part != '1/1' && format(', part {0}', matrix.part) || '' }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         # GitHub has few free Macs and drops a job that waits 15 minutes. So pull requests into main, and main itself, run
         # on all three. Pull requests into a working branch run on two, and the Mac runs once on the combined branch.
-        os: ${{ fromJSON((github.event_name == 'pull_request' && github.base_ref != 'main') && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","windows-latest","macos-latest"]') }}
+        # The tests take longest on Windows, so they run there in two halves at the same time (vitest --shard). Every part
+        # has to pass; together they are all the tests.
+        include: ${{ fromJSON((github.event_name == 'pull_request' && github.base_ref != 'main') && '[{"os":"ubuntu-latest","part":"1/1"},{"os":"windows-latest","part":"1/2"},{"os":"windows-latest","part":"2/2"}]' || '[{"os":"ubuntu-latest","part":"1/1"},{"os":"windows-latest","part":"1/2"},{"os":"windows-latest","part":"2/2"},{"os":"macos-latest","part":"1/1"}]') }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -32,7 +34,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run check
+      # The same as `npm run check`, with only this machine's part of the tests.
+      - run: npm run typecheck
+      - run: npx vitest run --shard=${{ matrix.part }}
+      - run: npm run build
       # The tests never start the app, so a module that can't be loaded would pass them all.
       - name: The app opens (Windows and macOS)
         if: runner.os != 'Linux'

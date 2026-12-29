@@ -1,3 +1,4 @@
+import { CardFileListNotice, useFileListStatus } from '../CardFileListNotice'
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { HandheldStatus, ThemeBackgrounds } from '../../../core/handheld-types'
 import type { KidGamesCount } from '../../../core/kid-mode'
@@ -8,10 +9,13 @@ import { WifiBadge } from './WifiBadge'
 import { SpeedPresets } from './SpeedPresets'
 import { EFFECT_SETTINGS, EVERY_SETTING, SHAPE_SETTINGS, UI_SETTINGS, type SettingEntry } from '../../../core/handheld-catalogue'
 import type { EffectList, EffectOption } from '../../../core/handheld-types'
+import { clockFillAllowed, CLOCK_REASON, zoneFill } from '../../../core/clock-fill'
+import { useHelpLevel } from '../help-level/useHelpLevel'
 import type { HandheldState, Note } from './useHandheld'
 import { SHAPE_CAPTION, ShapeDrawing, type ShapeChoice } from './ShapeDrawing'
 import { EFFECT_KIND_CAPTION, EffectDrawing, effectKind } from './EffectDrawing'
 import './handheld.css'
+import { HelpWord } from '../help/HelpWord'
 
 const APP_STATE: Record<HandheldStatus['helper'], string> = {
   'not-installed': 'Not on this card yet.',
@@ -87,6 +91,12 @@ function Volume({ view }: { view: HandheldState }) {
     <section className="section" aria-labelledby="hh-volume">
       <h2 id="hh-volume">Startup volume</h2>
       <p className="muted">The handheld restarts at full volume. Set a volume here and it is applied at each start.</p>
+      <p className="muted small">
+        {view.base && view.base.settings.startupVolume !== null
+          ? `The card has ${view.base.settings.startupVolume} at start-up. Nothing is suggested here.`
+          : 'The card has no start-up volume. Nothing is suggested: the handheld keeps its own.'}{' '}
+        Brightness and sleep are not known to this app on any card, so they are not filled in or changed.
+      </p>
       <label className="check-line">
         <input type="checkbox" checked={set} onChange={(event) => view.updateDraft({ startupVolume: event.target.checked ? 50 : null })} />
         <span>Set the volume at start-up</span>
@@ -141,6 +151,19 @@ function TimeZone({ view }: { view: HandheldState }) {
   // Whether the person chose a zone. Kept apart from the draft, so choosing the list does not pick a zone for them.
   const [choosing, setChoosing] = useState(draft.timeZone !== null)
   const [query, setQuery] = useState('')
+  // "Do it for me": the computer's zone is filled in once, only while the card has no zone and the person has not chosen.
+  const { level } = useHelpLevel()
+  const [touched, setTouched] = useState(false)
+  const fill = useMemo(() => zoneFill(here, zones), [here, zones])
+  const [filled, setFilled] = useState(false)
+  const canFill = level === 'auto' && !touched && !filled && draft.timeZone === null && fill !== null
+  useEffect(() => {
+    if (!canFill || fill === null) return
+    setFilled(true)
+    setChoosing(true)
+    view.updateDraft({ timeZone: fill.value })
+    // Runs once for this screen: after the person changes anything, the fill is not used again.
+  }, [canFill])
   const search = query.trim().toLowerCase()
   const matches = zones.filter((zone) => zone.toLowerCase().includes(search))
   const shown = matches.slice(0, ZONE_SHOWN)
@@ -157,6 +180,7 @@ function TimeZone({ view }: { view: HandheldState }) {
             name={groupName}
             checked={!choosing}
             onChange={() => {
+              setTouched(true)
               setChoosing(false)
               view.updateDraft({ timeZone: null })
             }}
@@ -164,12 +188,25 @@ function TimeZone({ view }: { view: HandheldState }) {
           <span>Leave as it is</span>
         </label>
         <label>
-          <input type="radio" name={groupName} checked={choosing} onChange={() => setChoosing(true)} />
+          <input
+            type="radio"
+            name={groupName}
+            checked={choosing}
+            onChange={() => {
+              setTouched(true)
+              setChoosing(true)
+            }}
+          />
           <span>Choose a time zone</span>
         </label>
       </fieldset>
       {choosing && (
         <>
+          {filled && !touched && fill !== null && draft.timeZone === fill.value && (
+            <p className="small">
+              {fill?.reason} <span className="muted">Pick another below to change it.</span>
+            </p>
+          )}
           {suggest && (
             <p className="small">
               This computer is set to {here}.{' '}
@@ -229,6 +266,18 @@ function TimeZone({ view }: { view: HandheldState }) {
 
 function Clock({ view, onOpenBackup }: { view: HandheldState; onOpenBackup: () => void }) {
   const draft = view.draft!
+  // "Do it for me": the clock is set to on once, with the reason, unless the person chose off for this card or touched it.
+  const { level } = useHelpLevel()
+  const [clockTouched, setClockTouched] = useState(false)
+  const [clockFilled, setClockFilled] = useState(false)
+  const canFillClock = level === 'auto' && !clockTouched && !clockFilled && !draft.setClock && view.askState !== 'off' && clockFillAllowed(Date.now())
+  useEffect(() => {
+    if (!canFillClock) return
+    setClockFilled(true)
+    view.updateDraft({ setClock: true })
+    // Once for this screen. Written only with Save to card.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canFillClock])
   return (
     <section className="section" aria-labelledby="hh-clock">
       <h2 id="hh-clock">Clock</h2>
@@ -254,9 +303,17 @@ function Clock({ view, onOpenBackup }: { view: HandheldState; onOpenBackup: () =
         </button>
       </p>
       <label className="check-line">
-        <input type="checkbox" checked={draft.setClock} onChange={(event) => view.updateDraft({ setClock: event.target.checked })} />
+        <input
+          type="checkbox"
+          checked={draft.setClock}
+          onChange={(event) => {
+            setClockTouched(true)
+            view.updateDraft({ setClock: event.target.checked })
+          }}
+        />
         <span>Set the clock from this card</span>
       </label>
+      {clockFilled && !clockTouched && draft.setClock && <p className="small">{CLOCK_REASON} <span className="muted">Untick to keep the clock as it is.</span></p>}
       <p className="muted small">
         The time will be close, not exact. The handheld can't know how long it was off, so it uses the later of the time saved on
         this card and the last time a game ended on the handheld. The clock only moves forward, and the hardware clock is not changed.
@@ -553,7 +610,7 @@ function EffectSetting({ entry, value, list, onChange }: { entry: SettingEntry; 
             <span>None</span>
           </span>
           <ShapeDrawing choice="leave" />
-          <span className="muted small">Nothing is added for this system.</span>
+          <span className="muted small">Nothing is added for this <HelpWord id="system">system</HelpWord>.</span>
         </label>
         {list.options.map((option) => (
           <label className="shape-option" key={option.name}>
@@ -743,6 +800,7 @@ export function HandheldTab({
 }) {
   const { ensureLoaded, read } = view
   const [clockAsk, setClockAsk] = useState(false)
+  const fileList = useFileListStatus(driveId)
   const clockAskRef = useRef<HTMLElement>(null)
   // The warning sits above the sticky save bar: bring it into view, so it is read before the save.
   useEffect(() => {
@@ -778,6 +836,7 @@ export function HandheldTab({
   const zoneChanged = view.draft.timeZone !== view.base.settings.timeZone
   return (
     <div className="handheld">
+      {fileList && <CardFileListNotice status={fileList} driveId={driveId} />}
       <p className="muted">These settings are kept on the card. The handheld app reads them at each start.</p>
       <section className="section" aria-labelledby="hh-wifi">
         <h2 id="hh-wifi">Wi-Fi</h2>

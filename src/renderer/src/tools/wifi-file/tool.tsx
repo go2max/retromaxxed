@@ -1,5 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ComputerNetwork } from '../../../../core/computer-wifi'
+import { fillIfUntyped } from '../../../../core/help-level'
+import { networkNameFill, shouldResetFill, type FilledValue } from '../../../../core/wifi-fill'
+import { useHelpLevel } from '../../help-level/useHelpLevel'
 import type { KeptList, KeptView } from '../../../../core/known-networks'
 import type { WifiFileState } from '../../../../core/wifi-file'
 import type { WifiView } from '../../../../core/wifi-check'
@@ -53,6 +56,11 @@ function WifiFile({ driveId, run }: ToolScreenProps) {
   const [done, setDone] = useState<string | null>(null)
   const [network, setNetwork] = useState<ComputerNetwork | null>(null)
   const [confirm, setConfirm] = useState<Confirm>(null)
+  // The name is filled in only in "Do it for me". Once the person types a name, the filled one is never used.
+  const { level } = useHelpLevel()
+  const [nameTyped, setNameTyped] = useState(false)
+  const [nameFilled, setNameFilled] = useState<FilledValue | null>(null)
+  const lastCard = useRef<string | null>(null)
 
   async function readFile() {
     const result = await run('status')
@@ -66,6 +74,14 @@ function WifiFile({ driveId, run }: ToolScreenProps) {
 
   useEffect(() => {
     let live = true
+    // A new card starts with nothing typed and nothing filled in from the last one.
+    if (shouldResetFill(lastCard.current, driveId)) {
+      lastCard.current = driveId
+      setNameTyped(false)
+      setNameFilled(null)
+      setSsid('')
+      setChosen(null)
+    }
     void readFile()
     void readKnown()
     void window.studio.readWifiCheck(driveId).then((next) => {
@@ -76,6 +92,23 @@ function WifiFile({ driveId, run }: ToolScreenProps) {
     }
     // Reads once for each card. The screen re-reads after each write.
   }, [driveId])
+
+  // "Do it for me": fill in the name this computer is on, once per card, and only while the person has typed nothing.
+  useEffect(() => {
+    if (level !== 'auto' || nameTyped) return
+    let live = true
+    void run('network').then((result) => {
+      if (!live || !result.ok) return
+      const fill = networkNameFill(result.value as ComputerNetwork)
+      if (fill === null) return
+      setNameFilled(fill)
+      setSsid((current) => fillIfUntyped(current, fill.value, nameTyped))
+    })
+    return () => {
+      live = false
+    }
+    // Runs for each card once the answer is known. The person's typing stops it from being filled in later.
+  }, [driveId, level])
 
   function pickKept(network: KeptView) {
     setChosen(network)
@@ -266,17 +299,25 @@ function WifiFile({ driveId, run }: ToolScreenProps) {
               value={ssid}
               onChange={(event) => {
                 setSsid(event.target.value)
+                setNameTyped(true)
                 if (chosen) unpick()
               }}
               autoComplete="off"
               spellCheck={false}
               maxLength={64}
             />
-            <div className="inline-actions">
-              <button type="button" className="outline" disabled={busy || chosen !== null} onClick={() => void useComputerName()}>
-                Use this computer&apos;s network name
-              </button>
-            </div>
+            {nameFilled !== null && !nameTyped && ssid === nameFilled.value && (
+              <p className="muted small">
+                {nameFilled.reason} Type the password yourself.
+              </p>
+            )}
+            {(level !== 'auto' || nameFilled === null) && (
+              <div className="inline-actions">
+                <button type="button" className="outline" disabled={busy || chosen !== null} onClick={() => void useComputerName()}>
+                  Use this computer&apos;s network name
+                </button>
+              </div>
+            )}
             {network && network.status !== 'found' && <p className="muted small">{network.message}</p>}
             {network?.status === 'found' && <p className="muted small">Filled in the name only. Type the password yourself.</p>}
 

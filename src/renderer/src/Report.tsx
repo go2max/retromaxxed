@@ -24,6 +24,10 @@ import { KindSection } from './CardKind'
 import type { Pairing } from '../../core/card-kind'
 import { Tabs, type TabId } from './Tabs'
 import { ToolsTab } from './tools'
+import { HelpWithPage, HelpWord } from './help/HelpWord'
+import { HELP_TOOL_IDS } from './help/tool-ids'
+import { OPEN_PAGE } from './help/help-events'
+import { isHelpTab } from '../../core/help-pages'
 import { LEAVE_TEXT } from './tools/edit-details/fields'
 import { SavesTab } from './Saves'
 import { KeepSavesAsk } from './KeepSavesAsk'
@@ -251,11 +255,17 @@ function Overview({
   busy,
   onGoHandheld,
   hasSaves,
-  onOpenSaves
+  onOpenSaves,
+  onBlackScreen,
+  onFillCard
 }: {
   report: CardReport
   onMove?: () => void
   onFormat?: () => void
+  /** Opens the black screen helper on the Tools tab. */
+  onBlackScreen: () => void
+  /** Opens "Fill this card from a folder" on the Tools tab. */
+  onFillCard: () => void
   onShowHistory: (changeId: string | null) => void
   /** Whether the card has saves. The keep-a-copy question is asked only then. */
   hasSaves: boolean
@@ -310,9 +320,48 @@ function Overview({
       />
       <KeepSavesAsk driveId={report.driveId} isSample={report.isSample} hasSaves={hasSaves} busy={busy} onOpenSaves={onOpenSaves} />
       <Storage partitions={report.partitions} />
+      <section className="section" aria-labelledby="black-entry">
+        <h3 id="black-entry">Screen stays black?</h3>
+        <p className="muted">Answer two questions and the helper says what is most likely wrong. It changes nothing.</p>
+        <p>
+          <button className="outline" onClick={onBlackScreen}>
+            Open the black screen helper
+          </button>
+        </p>
+      </section>
       {onMove && report.system.family === 'arkos-family' && <MoveEntry onMove={onMove} onFormat={onFormat} />}
+      {!report.isSample && report.system.family !== 'arkos-family' && (
+        <section className="section" aria-labelledby="games-card-entry">
+          <h3 id="games-card-entry">Use this card for games</h3>
+          {isGamesOrEmpty(report) && (
+            <>
+              <p className="muted">Fill it from a folder on this computer: games, saves and pictures. You see everything before it is copied.</p>
+              <p>
+                <button className="primary" onClick={onFillCard}>
+                  Fill this card from a folder
+                </button>
+              </p>
+            </>
+          )}
+          {onFormat && (
+            <>
+              <p className="muted small">A new card has to be made a games card first. That erases it. You choose the card again on the next page.</p>
+              <p>
+                <button className="outline" onClick={onFormat}>
+                  Make a games card
+                </button>
+              </p>
+            </>
+          )}
+        </section>
+      )}
     </>
   )
+}
+
+/** A card that holds only games, or nothing yet: the one "Fill this card from a folder" is for. */
+function isGamesOrEmpty(report: CardReport): boolean {
+  return report.layout === 'games-only' || report.empty === true
 }
 
 const PROBLEM_TEXT: Record<DtbProblem, string> = {
@@ -508,7 +557,7 @@ function HardwareFiles({ report }: { report: CardReport }) {
       </p>
       {list && !list.ok && <p className="warn-text small">{LIST_TEXT[list.reason] ?? "The files couldn't be checked against the list. Try again."}</p>}
       {shown.dtbs.length === 0 ? (
-        <p>No DTB found.</p>
+        <p>No <HelpWord id="dtb">DTB</HelpWord> found.</p>
       ) : (
         <div className="hw-list" role="region" aria-label="Hardware files" tabIndex={0}>
           <ul className="rows">
@@ -567,15 +616,36 @@ export function Report({
   onEjected,
   onMove,
   onFormat,
+  startTool: openTool = null,
+  onStartToolUsed,
   kind
 }: {
   report: CardReport
+  /** A tool to open as soon as this report shows (the games card just made is filled next). Used once. */
+  startTool?: string | null
+  onStartToolUsed?: () => void
   onEjected: (driveId: string) => void
   onMove: () => void
   onFormat?: () => void
   kind?: KindProps
 }) {
-  const [tab, setTab] = useState<TabId>('overview')
+  const [tab, setTab] = useState<TabId>(openTool !== null ? 'tools' : 'overview')
+  // A card notice's "Back up this card" button asks for the Backup tab.
+  useEffect(() => {
+    const showBackup = () => setTab('backup')
+    window.addEventListener('studio:show-backup', showBackup)
+    return () => window.removeEventListener('studio:show-backup', showBackup)
+  }, [])
+  // Asks the Tools tab to open one tool. A new object each time, so asking again for the same tool works.
+  const [toolRequest, setToolRequest] = useState<{ id: string } | null>(openTool !== null ? { id: openTool } : null)
+  useEffect(() => {
+    if (openTool !== null) onStartToolUsed?.()
+    // Only when the report first shows.
+  }, [])
+  // A request is used once: leaving the Tools tab clears it, so coming back does not open the tool again.
+  useEffect(() => {
+    if (tab !== 'tools') setToolRequest(null)
+  }, [tab])
   // Set by the open tool while it holds choices. Its state is dropped when the tab changes, so ask first.
   const toolsUnsaved = useRef(false)
   const changeTab = (next: TabId) => {
@@ -591,6 +661,23 @@ export function Report({
     }
     window.addEventListener('studio:open-tab', open)
     return () => window.removeEventListener('studio:open-tab', open)
+  }, [])
+  // "Open this page in the app" from the Help tab: a card tab, or a tool (which opens on the Tools tab).
+  const [startTool, setStartTool] = useState<string | null>(null)
+  useEffect(() => {
+    const open = (event: Event) => {
+      const id = (event as CustomEvent<unknown>).detail
+      if (typeof id !== 'string') return
+      if (isHelpTab(id)) {
+        setStartTool(null)
+        setTab(id as TabId)
+      } else if (HELP_TOOL_IDS.includes(id)) {
+        setStartTool(id)
+        setTab('tools')
+      }
+    }
+    window.addEventListener(OPEN_PAGE, open)
+    return () => window.removeEventListener(OPEN_PAGE, open)
   }, [])
   const [boxNoteHidden, setBoxNoteHidden] = useState(readBoxNoteHidden)
   // Each card and each tab starts at the top of the page.
@@ -728,6 +815,7 @@ export function Report({
         </ul>
       </details>
 
+      <HelpWithPage page={tab} />
       <Tabs
         value={tab}
         onChange={changeTab}
@@ -744,6 +832,14 @@ export function Report({
               onGoHandheld={() => setTab('handheld')}
               hasSaves={saves.view.status === 'ready' && saves.view.view.saves.length > 0}
               onOpenSaves={() => setTab('saves')}
+              onBlackScreen={() => {
+                setToolRequest({ id: 'black-screen' })
+                setTab('tools')
+              }}
+              onFillCard={() => {
+                setToolRequest({ id: 'fill-from-folder' })
+                setTab('tools')
+              }}
             />
           ),
           games: (
@@ -764,7 +860,7 @@ export function Report({
           play: <PlayTab view={play} onGoTo={() => setTab('handheld')} />,
           history: <HistoryTab changes={changes} repairs={repairs} />,
           logs: <LogsTab view={logs} onGoTo={(tab) => setTab(tab)} />,
-          tools: <ToolsTab driveId={report.driveId} unsaved={toolsUnsaved} />,
+          tools: <ToolsTab driveId={report.driveId} unsaved={toolsUnsaved} startTool={startTool} request={toolRequest} />,
           files: <HardwareFiles report={report} />
         }}
       />

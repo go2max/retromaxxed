@@ -1,8 +1,9 @@
+import { BLOCKED_ACTION_TEXT } from '../core/write-gate'
 import { BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent, type OpenDialogOptions, type SaveDialogOptions } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { stat, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { lookAtGame, tryEmulator, tryRecipePatch } from '../core/fix-card'
+import { lookAtGame, suggestEmulator, tryEmulator, tryRecipePatch } from '../core/fix-card'
 import { checkRecipeForSave, readRecipe, WHY_CHOICES, type FixRecipe, type RecipeContext, type WhyChoice } from '../core/fix-recipe'
 import { identifySystem } from '../core/identify'
 import { SYSTEMS } from '../core/systems'
@@ -12,6 +13,16 @@ import { checkDrive } from '../core/safety'
 import type { Drive } from '../core/types'
 import type { Busy } from '../preload/handheld-api'
 import { recordEntry, cardName } from './record'
+import rawPatches from '../../data/patches.json'
+import { readPatchList, type PatchEntry } from '../core/patches-list'
+import { matchFixesForFile } from '../core/patches-match'
+
+const KNOWN_FIXES = readPatchList(JSON.stringify(rawPatches)).entries
+
+/** The words the panel shows for one known fix. No file names, paths or checksums. */
+function fixView(e: PatchEntry) {
+  return { id: e.id, title: e.title, seen: e.seen, check: e.check, undo: e.undo, readOnly: e.state === 'idea' }
+}
 
 /*
  * The window's side of a fix recipe. The window sends ids and typed words only. Recipe files are picked here,
@@ -21,6 +32,7 @@ import { recordEntry, cardName } from './record'
 
 export interface RecipeIpcDeps {
   findDrive(id: unknown): Promise<Drive | null>
+  writeBlocked(drive: Drive): Promise<boolean>
   vaultFor(drive: Drive): string | null
   /** Runs a write under the shared busy flag. Reads don't use it. */
   run<R>(task: () => Promise<R>): Promise<R | Busy | { status: 'failed'; reason: 'other' }>
@@ -58,9 +70,12 @@ export function registerRecipeIpc(deps: RecipeIpcDeps): void {
       const hasBootIni = (await Promise.all(drive.partitions.map((p) => (p.mountPath ? stat(join(p.mountPath, 'boot.ini')).then(() => true, () => false) : false)))).some(Boolean)
       if (identifySystem(drive.partitions, hasBootIni).family === 'arkos-family') preselect = 'ArkOS'
     }
+    // The suggestion is a starting value with its reason. Every try is checked again when it is applied.
+    const suggestion = drive && folder ? await suggestEmulator(drive, gameId).catch(() => null) : null
     return {
       systems: systemOptions(),
       preselect,
+      suggestion: suggestion && suggestion.kind === 'filled' ? { ...suggestion, label: `${suggestion.value.emulator}${suggestion.value.core ? ` (${suggestion.value.core})` : ''}` } : suggestion,
       emulators: folder ? emulatorChoices(folder).map((c) => ({ emulator: c.emulator, core: c.core, label: `${c.emulator}${c.core ? ` (${c.core})` : ''}` })) : []
     }
   })
@@ -78,6 +93,7 @@ export function registerRecipeIpc(deps: RecipeIpcDeps): void {
         ], { undo: out.undoId })
         return { status: 'done', undoId: out.undoId }
       }
+      if (out.status === 'refused') return { status: 'failed', reason: out.reason }
       if (out.status === 'changed') return { status: 'failed', reason: 'This emulator is not one the app lists for this game, so nothing was changed.' }
       return { status: 'failed', reason: 'The emulator could not be set, so nothing was changed.' }
     })
@@ -90,6 +106,12 @@ export function registerRecipeIpc(deps: RecipeIpcDeps): void {
     const result = await lookAtGame(drive, gameId)
     const out: Record<string, unknown> = {}
     for (const key of WINDOW_LOOK_KEYS) if (key in result) out[key] = (result as unknown as Record<string, unknown>)[key]
+    // Known fixes for this exact file: matched by name, size and checksum only (#350 step 4).
+    if (result.status === 'read') {
+      const name = gameId.slice(gameId.lastIndexOf('/') + 1)
+      const matched = matchFixesForFile(KNOWN_FIXES, { name, bytes: result.size, sha256: result.sha256 })
+      out.fixes = { offer: matched.offer.map(fixView), readOnly: matched.readOnly.map(fixView) }
+    }
     return out
   })
 
@@ -138,6 +160,7 @@ export function registerRecipeIpc(deps: RecipeIpcDeps): void {
     if (!entry || entry.gameId !== gameId) return { status: 'failed', reason: 'Open the fix again.' }
     return deps.run(async () => {
       const drive = await deps.findDrive(id)
+      if (drive && (await deps.writeBlocked(drive))) return { status: 'failed', reason: BLOCKED_ACTION_TEXT }
       if (!drive || !checkDrive(drive).ok) return { status: 'failed', reason: 'The card has gone.' }
       const out = await tryRecipePatch(drive, gameId, entry.recipe)
       if (out.status === 'done') {

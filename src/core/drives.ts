@@ -1,3 +1,4 @@
+import { cardDisplayName } from './card-name'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import type { Drive, Partition } from './types'
@@ -7,6 +8,12 @@ const OPTIONS = { timeout: 20_000, maxBuffer: 16 * 1024 * 1024, windowsHide: tru
 
 /** Lists every drive the computer reports. Callers must pass each one through checkDrive() before using it. */
 export async function listDrives(platform: NodeJS.Platform = process.platform): Promise<Drive[]> {
+  const drives = await listByPlatform(platform)
+  // A reader's generic name ("MassStorageClass") is replaced for every screen. The computer's own name stays in deviceName.
+  return drives.map((d) => ({ ...d, name: cardDisplayName(d), deviceName: d.name }))
+}
+
+async function listByPlatform(platform: NodeJS.Platform): Promise<Drive[]> {
   if (platform === 'win32') return listWindows()
   if (platform === 'darwin') return listMac()
   if (platform === 'linux') return listLinux()
@@ -213,7 +220,9 @@ export function parseMac(list: MacList, infos: MacInfo[]): Drive[] {
         label: p.VolumeName || null,
         filesystem: macFormat(p.Content, infos.find((i) => i.DeviceIdentifier === p.DeviceIdentifier)),
         size: p.Size ?? null,
-        mountPath: p.MountPoint || null
+        mountPath: p.MountPoint || null,
+        // The identifier the computer's own check is given (see system-check.ts). Only from this listing.
+        device: p.DeviceIdentifier ? `/dev/${p.DeviceIdentifier}` : null
       }))
     }
   })
