@@ -1,22 +1,67 @@
 /* Set up my new cards: calm, one step at a time. Colours come from the app's theme variables, so light and dark both hold. */
 
 .new-cards {
-  max-width: 40rem;
+  max-width: 44rem;
 }
 
+/* One line on a wide window; on a narrow one the same items wrap into a grid, never cut off. */
 .new-cards-steps {
   list-style: none;
   padding: 0;
   margin: 1rem 0 1.25rem;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem 1rem;
+  gap: 0.3rem 0.9rem;
   border-bottom: 1px solid var(--line);
   padding-bottom: 0.75rem;
 }
 
 .new-cards-steps li {
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .new-cards-steps {
+    display: grid;
+    grid-template-columns: repeat(3, auto);
+    justify-content: start;
+  }
+}
+
+.new-cards-timing {
+  font-weight: 600;
+  margin: 0.25rem 0 0.75rem;
+}
+
+.new-cards-card-reason {
+  margin: 0.25rem 0 0;
   font-size: 0.9rem;
+}
+
+.new-cards-details {
+  margin: 1rem 0;
+  padding-left: 0.75rem;
+  border-left: 1px solid var(--line);
+}
+
+.new-cards-details ul,
+.new-cards-slots ul {
+  margin: 0.4rem 0 0;
+  padding-left: 0;
+  list-style: none;
+}
+
+.new-cards-details li {
+  margin: 0.35rem 0;
+}
+
+.new-cards-slots {
+  margin: 1.25rem 0 0.5rem;
+}
+
+.new-cards-other {
+  margin-top: 2rem;
 }
 
 .new-cards-steps li.current {
