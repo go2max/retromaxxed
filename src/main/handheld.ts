@@ -9,6 +9,7 @@ import { cleanLastPlayed, planLastPlayed } from '../core/last-played'
 import { buildMenuCsv, readMenuStats } from '../core/menu-stats'
 import { isOnCard, writeExportFile } from '../core/library-export'
 import { allConsoles, consoleInfo, consoleName } from '../core/consoles'
+import { countKidGames, kidSaveRefusal, type KidGamesCount } from '../core/kid-mode'
 import { addBackground, HELPER_FILE, installHelper, isZoneName, readConsoleMenu, readHandheld, readWifiCheck, removeBackground, requestRemoval, saveConsoleMenu, saveSettings, type ConsoleMenuStatus } from '../core/handheld'
 import type { GameCheckReport, GameFix, HandheldSettings } from '../core/handheld-types'
 import { playReport, readPlays, suggestNext, writeBadges, writeSuggestions } from '../core/play'
@@ -425,6 +426,12 @@ export function registerHandheld(deps: HandheldDeps): void {
     return locked(deps, async () => {
       const drive = await deps.findDrive(id)
       if (!drive) return null
+      // Kid mode with no games marked for children would show an empty menu. It is refused before anything is written.
+      // A list that could not be read may hide marked games, so that is refused too, and never read as "none".
+      if (chosen.ui_mode === 'Kid') {
+        const refusal = kidSaveRefusal(await countKidGames(drive))
+        if (refusal !== null) return { status: 'failed', reason: refusal }
+      }
       const before = await readHandheld(drive)
       const outcome = await saveSettings(drive, settings, version, chosen)
       if (outcome.status === 'done') {
@@ -457,6 +464,12 @@ export function registerHandheld(deps: HandheldDeps): void {
       }
       return outcome
     })
+  })
+
+  // Reading only: how many games are marked for children. Kid mode is not saved without at least one.
+  ipcMain.handle('handheld:kid-count', async (_event, id: unknown): Promise<KidGamesCount | null> => {
+    const drive = await deps.findDrive(id)
+    return drive ? countKidGames(drive) : null
   })
 
   // Reading only: no busy flag, so a long count does not hold up other jobs on the card.

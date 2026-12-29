@@ -124,6 +124,23 @@
       ]
     }
   ],
+  "ui": [
+    {
+      "id": "ui_mode",
+      "name": "Which menu",
+      "help": "Full shows every menu. Kiosk shows fewer menus. Kid shows only the games marked for children. Applied when the handheld starts.",
+      "group": "Menu",
+      "file": "es_settings",
+      "key": "UIMode",
+      "style": "es",
+      "tag": "string",
+      "values": [
+        { "value": "Full", "label": "Full (every menu)" },
+        { "value": "Kiosk", "label": "Kiosk (fewer menus)" },
+        { "value": "Kid", "label": "Kid (only games marked for children)" }
+      ]
+    }
+  ],
   "psp": [
     {
       "id": "psp_frame_skip",

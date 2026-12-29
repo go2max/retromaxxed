@@ -51,7 +51,7 @@ export type HandheldOutcome =
   | { status: 'changed' }
   | {
       status: 'failed'
-      reason: 'card-full' | 'card-removed' | 'not-supported' | 'invalid' | 'other' | 'settings-unreadable' | 'all-hidden' | 'games-unreadable'
+      reason: 'card-full' | 'card-removed' | 'not-supported' | 'invalid' | 'other' | 'settings-unreadable' | 'all-hidden' | 'games-unreadable' | 'no-kid-games'
     }
 
 export type GameProblemKind =

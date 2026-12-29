@@ -30,6 +30,7 @@ Everything is inside the games partition (`/roms`, or `/roms2` on a second card)
 | `rk3326-studio/find-index.tsv` | Find a game screen | its list of games, for the search. Rebuilt only when a console folder or a gamelist changed; the first line is its marker |
 | `rk3326-studio/last-played-request` | Clean up Last Played screen | asks the start-up script to clear last-played once |
 | `rk3326-studio/handheld-changes.txt` | boot stage | plain lines of what the clear did |
+| `rk3326-studio/menu-full-request` | put here by hand (an empty file) | with menu mode Kid, after 5 starts this file turns Kid off and sets Full; then choose Full, then Kid again, on the computer to turn it back on |
 | `.rk3326-studio/last-played/` | boot stage | dated copies of each gamelist before a clear, on the home card; newest 3 per list. A list on the other games card is named with its folder (`roms2-snes.<time>.xml`). A copy is never written over an earlier one |
 | `.rk3326-studio/archive/backgrounds/` | app | pictures taken out of the list; never deleted |
 
