@@ -7,6 +7,7 @@ import gameEndSource from '../../handheld/payload/game-end.sh?raw'
 import gameStartSource from '../../handheld/payload/game-start.sh?raw'
 import saveTypes from '../../data/save-types.json'
 import { EVERY_SETTING, isChoice, settingById } from './handheld-catalogue'
+import { parseHelpLevel, type HelpLevel } from './help-level'
 import type {
   BackgroundPicture,
   HandheldOutcome,
@@ -182,9 +183,11 @@ export interface ParsedFull extends ParsedSettings {
   menu: ConsoleMenuLines
   /** The theme the handheld should use at its next start, or null for the menu's own theme. */
   theme: string | null
+  /** The answer to "How much should the app do for you?" that the computer carried here. Null when not there or damaged. */
+  helpLevel: HelpLevel | null
 }
 
-const KNOWN_KEYS = new Set(['format', 'volume', 'timezone', 'backgrounds', 'screensaver', 'recordGames', 'saveCopies', 'saveCopiesRemove', 'clock', 'remove', 'hidden', 'sort', 'theme'])
+const KNOWN_KEYS = new Set(['format', 'volume', 'timezone', 'backgrounds', 'screensaver', 'recordGames', 'saveCopies', 'saveCopiesRemove', 'clock', 'remove', 'hidden', 'sort', 'theme', 'help'])
 /** The clock line: the computer's time in UTC, as whole seconds. Only digits, 1 to 12 of them. */
 const CLOCK_VALUE = /^[0-9]{1,12}$/
 
@@ -209,6 +212,7 @@ export function parseFull(text: string): ParsedFull {
   const kept: string[] = []
   const menu: ConsoleMenuLines = { hidden: null, sort: null }
   let theme: string | null = null
+  let helpLevel: HelpLevel | null = null
   for (const raw of text.split('\n')) {
     const line = raw.replace(/\r$/, '')
     if (line.trim() === '' || line.startsWith('#')) continue
@@ -249,9 +253,11 @@ export function parseFull(text: string): ParsedFull {
       menu.sort = value as SortChoice
     } else if (key === 'theme' && isThemeName(value)) {
       theme = value
+    } else if (key === 'help') {
+      helpLevel = parseHelpLevel(value)
     }
   }
-  return { settings, removeRequested, choices, kept, menu, theme }
+  return { settings, removeRequested, choices, kept, menu, theme, helpLevel }
 }
 
 /** The settings file for these values. A removal request is kept when `removeRequested` is set. */
@@ -263,7 +269,8 @@ export function formatSettings(
   menu: ConsoleMenuLines = { hidden: null, sort: null },
   nowSeconds: number = Math.floor(Date.now() / 1000),
   theme: string | null = null,
-  removeCopies: boolean = false
+  removeCopies: boolean = false,
+  helpLevel: HelpLevel | null = null
 ): string {
   const lines = [
     SETTINGS_NOTE,
@@ -277,6 +284,8 @@ export function formatSettings(
   ]
   // The theme the handheld should use. Left out when the person chose the menu's own theme.
   if (theme !== null) lines.push(`theme=${theme}`)
+  // The computer's answer to "How much should the app do for you?". Left out until the person has answered on the computer.
+  if (helpLevel !== null) lines.push(`help=${helpLevel}`)
   // Asked for when the save copies are turned off and the person chose to remove them. The handheld removes its folder.
   if (removeCopies && !settings.saveCopies) lines.push('saveCopiesRemove=1')
   // Written at each save while the choice is on: the computer's time, which is the one to set the handheld's clock to.
@@ -606,7 +615,7 @@ class Refused extends Error {
  * Copies the helper into the tools folder, and makes the settings file if there isn't one. The helper then runs once
  * from the Tools menu on the handheld. A different file with the same name is never replaced.
  */
-export async function installHelper(drive: Drive): Promise<HandheldOutcome> {
+export async function installHelper(drive: Drive, helpLevel: HelpLevel | null = null): Promise<HandheldOutcome> {
   return writeCard(drive, async (root) => {
     const tools = join(root, TOOLS)
     const studio = join(root, FOLDER)
@@ -616,7 +625,16 @@ export async function installHelper(drive: Drive): Promise<HandheldOutcome> {
     await ensureFolder(studio)
     await ensureFolder(join(studio, BACKGROUNDS)).catch(() => {})
     if ((await kindOf(join(studio, SETTINGS))) === 'missing') {
-      await writeFileSafely(studio, SETTINGS, Buffer.from(formatSettings(DEFAULT_SETTINGS, false), 'utf8'))
+      await writeFileSafely(studio, SETTINGS, Buffer.from(formatSettings(DEFAULT_SETTINGS, false, {}, [], undefined, undefined, null, false, helpLevel), 'utf8'))
+    } else if (helpLevel !== null) {
+      // An older card's settings get the answer too, and everything else in them is kept as it is.
+      const current = await readFileSafely(join(studio, SETTINGS), MAX_SETTINGS_BYTES)
+      if (current.kind === 'file') {
+        const parsed = parseFull(current.text)
+        if (parsed.helpLevel !== helpLevel) {
+          await writeFileSafely(studio, SETTINGS, Buffer.from(formatSettings(parsed.settings, parsed.removeRequested, parsed.choices, parsed.kept, parsed.menu, undefined, parsed.theme, false, helpLevel), 'utf8'))
+        }
+      }
     }
     const scans = await scanThemes(join(root, 'themes'))
     const themeText = Buffer.from(themesConf(scans), 'utf8')
@@ -639,7 +657,7 @@ export async function requestRemoval(drive: Drive): Promise<HandheldOutcome> {
     const parsed = current.kind === 'file' ? parseFull(current.text) : null
     if (parsed?.removeRequested) return
     const settings = parsed?.settings ?? { ...DEFAULT_SETTINGS }
-    await writeFileSafely(studio, SETTINGS, Buffer.from(formatSettings(settings, true, parsed?.choices, parsed?.kept, parsed?.menu), 'utf8'))
+    await writeFileSafely(studio, SETTINGS, Buffer.from(formatSettings(settings, true, parsed?.choices, parsed?.kept, parsed?.menu, undefined, parsed?.theme ?? null, false, parsed?.helpLevel ?? null), 'utf8'))
   })
 }
 
@@ -653,7 +671,8 @@ export async function saveSettings(
   settings: HandheldSettings,
   version: string | null,
   choices?: Record<string, string>,
-  removeCopies: boolean = false
+  removeCopies: boolean = false,
+  helpLevel: HelpLevel | null = null
 ): Promise<HandheldOutcome> {
   const valid = validSettings(settings)
   if (valid === null) return { status: 'failed', reason: 'invalid' }
@@ -671,7 +690,7 @@ export async function saveSettings(
     await writeFileSafely(
       studio,
       SETTINGS,
-      Buffer.from(formatSettings(valid, parsed?.removeRequested ?? false, next, parsed?.kept ?? [], parsed?.menu, undefined, parsed?.theme ?? null, removeCopies === true), 'utf8')
+      Buffer.from(formatSettings(valid, parsed?.removeRequested ?? false, next, parsed?.kept ?? [], parsed?.menu, undefined, parsed?.theme ?? null, removeCopies === true, helpLevel ?? parsed?.helpLevel ?? null), 'utf8')
     )
     // Turning the clock choice off removes the last-seen time as well, so nothing is left behind.
     if (!valid.setClock) await removeFileIfThere(join(studio, STATE_FOLDER, CLOCK_SEEN))
@@ -694,7 +713,7 @@ export async function saveTheme(drive: Drive, name: string | null): Promise<Hand
     await writeFileSafely(
       studio,
       SETTINGS,
-      Buffer.from(formatSettings(settings, parsed?.removeRequested ?? false, parsed?.choices ?? {}, parsed?.kept ?? [], parsed?.menu, undefined, name), 'utf8')
+      Buffer.from(formatSettings(settings, parsed?.removeRequested ?? false, parsed?.choices ?? {}, parsed?.kept ?? [], parsed?.menu, undefined, name, false, parsed?.helpLevel ?? null), 'utf8')
     )
   })
 }
@@ -1074,7 +1093,7 @@ export async function saveConsoleMenu(drive: Drive, hidden: unknown, sort: unkno
     await writeFileSafely(
       studio,
       SETTINGS,
-      Buffer.from(formatSettings(parsed.settings, parsed.removeRequested, parsed.choices, parsed.kept, { hidden: list, sort: sort as SortChoice }, undefined, parsed.theme), 'utf8')
+      Buffer.from(formatSettings(parsed.settings, parsed.removeRequested, parsed.choices, parsed.kept, { hidden: list, sort: sort as SortChoice }, undefined, parsed.theme, false, parsed.helpLevel), 'utf8')
     )
   })
 }

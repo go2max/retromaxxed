@@ -44,6 +44,8 @@ UNIT_DIR="$FS/etc/systemd/system"
 ARK_HOME="$FS/home/ark"
 HOOK_START="$ARK_HOME/.emulationstation/scripts/game-start/rk3326-studio.sh"
 HOOK_END="$ARK_HOME/.emulationstation/scripts/game-end/rk3326-studio.sh"
+# The handheld's own answer to "How much should the app do for you?", used when settings.conf has none (see read_help_answer).
+HELP_FILE="$CARD/help-level.txt"
 # Names this app used before it became one file. Removed only when they carry our marker.
 OLD_TOOL_NAMES=("RK3326 Studio Helper.sh" "RK3326 Studio Leaderboard.sh" "RK3326 Studio Clean Up Last Played.sh")
 # The screen and the buttons. dialog reads the d-pad and buttons through gptokeyb; nothing here asks for typing.
@@ -511,6 +513,7 @@ remove_all() {
   as_root systemctl daemon-reload >/dev/null 2>&1
   # Temporary files left by a power cut while a file was being written (names end in .tmp or .rk3326-tmp, or start with app-tmp-).
   rm -f -- "$CARD"/app-tmp-* "$CARD"/*.tmp "$CARD"/*.rk3326-tmp 2>/dev/null
+  rm -f -- "$HELP_FILE" "$HELP_FILE.tmp" 2>/dev/null
   rm -f -- "$CARD/settings.conf" "$CARD/helper.json" "$CARD/themes.conf" "$CARD/games.jsonl" \
     "$CARD/worked.txt" "$CARD/wifi-check.txt" "$CARD/wifi-check.txt.tmp" \
     "$CARD/ssh-request.txt" "$CARD/ssh-answer.txt" "$CARD/ssh-answer.txt.rk3326-tmp" \
@@ -523,6 +526,69 @@ remove_all() {
   say "RK3326 Studio removed."
   rm -f -- "$SELF"
   return "$failed"
+}
+
+# ---- How much the app does for you (docs/maintainers/filling-in.md) ----
+
+# Reads the answer into HELP_LEVEL ("auto" or "technical"). Returns 1 when there is none. The computer's answer is
+# the help= line in settings.conf; without one, the handheld's own answer in help-level.txt is used. A settings file
+# that is a link, too big, unreadable or has a help= line that is not one of the two words (or two of them) is damaged:
+# that counts as not answered, and the handheld's own answer is not used then.
+read_help_answer() {
+  local f="$SETTINGS" n=0 v="" line size
+  HELP_LEVEL=""
+  if [ -e "$f" ] || [ -L "$f" ]; then
+    [ -f "$f" ] && [ ! -L "$f" ] || return 1
+    size=$(wc -c < "$f" 2>/dev/null | tr -d ' ')
+    case "$size" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$size" -le 4096 ] || return 1
+    while IFS= read -r line || [ -n "$line" ]; do
+      case "$line" in help=*) n=$(( n + 1 )); v="${line#help=}" ;; esac
+    done < "$f"
+    if [ "$n" -gt 0 ]; then
+      [ "$n" = 1 ] || return 1
+      case "$v" in auto|technical) HELP_LEVEL="$v"; return 0 ;; esac
+      return 1
+    fi
+  fi
+  f="$HELP_FILE"
+  [ -f "$f" ] && [ ! -L "$f" ] || return 1
+  line=$(head -n 1 "$f" 2>/dev/null)
+  case "$line" in
+    help=auto) HELP_LEVEL=auto ;;
+    help=technical) HELP_LEVEL=technical ;;
+    *) return 1 ;;
+  esac
+  return 0
+}
+
+# Saves the answer on the card, in a whole file swapped in at once. A power cut leaves the old answer or the new one.
+save_help_answer() { # auto|technical
+  local tmp="$HELP_FILE.tmp"
+  [ ! -L "$HELP_FILE" ] || return 1
+  mkdir -p "$CARD" || return 1
+  printf 'help=%s\n' "$1" > "$tmp" && sync "$tmp" 2>/dev/null; mv -f -- "$tmp" "$HELP_FILE" || { rm -f -- "$tmp"; return 1; }
+  sync 2>/dev/null
+  return 0
+}
+
+# Asks once, before anything else is touched. Only the answer is saved; B, Escape or "Not now" changes nothing.
+# The first choice is the suggested one ("Do it for me"); it is never picked for the person.
+ask_help_level() {
+  local choice rc word
+  have_dialog || return 1
+  choice=$(ui_menu "How much should the app do for you?
+You can change it later in the desktop app." "Do it for me" "Let me decide")
+  rc=$?
+  [ "$rc" = 0 ] || return 1
+  case "$choice" in
+    "Do it for me") word=auto ;;
+    "Let me decide") word=technical ;;
+    *) return 1 ;;
+  esac
+  save_help_answer "$word" || { say "The answer could not be saved, so nothing was changed."; return 1; }
+  HELP_LEVEL="$word"
+  return 0
 }
 
 # ---- The screens that the app itself shows ----
@@ -543,8 +609,20 @@ screen_remove() {
   exit $?
 }
 
-# First run: one short screen, then a question.
+# First run. "Do it for me" has one screen: the question, with Yes marked first. "Let me decide" shows the explanation first.
 first_run() {
+  if [ "$HELP_LEVEL" = auto ]; then
+    if ui_yesno "RK3326 Studio adds start-up settings and one Tools entry. Nothing changes until you say yes. Install now?"; then
+      if install_all; then
+        ui_msg "Installed. Settings take effect at the next start. Change them in the desktop app."
+      else
+        ui_msg "The install did not finish. Open RK3326 Studio again from the Tools menu to finish it."
+      fi
+    else
+      ui_msg "Nothing was installed."
+    fi
+    return 0
+  fi
   ui_msg "RK3326 Studio adds settings that apply at every start: start-up volume, background pictures, and recording of games that drop back to the menu. It also adds one entry to the Tools menu. Nothing changes until you say yes."
   # The question's default is No: nothing is installed unless the person chooses Yes.
   if ui_yesno "Install RK3326 Studio now?" no; then
@@ -566,7 +644,11 @@ main_menu() {
     items=("${MENU_NAMES[@]}")
     if version_newer "$APP_VERSION" "$(installed_version)"; then items+=("Update"); fi
     items+=("Remove")
-    choice=$(ui_menu "Choose an item. B goes back." "${items[@]}")
+    if [ "$HELP_LEVEL" = technical ]; then
+      choice=$(ui_menu "Choose an item. B goes back. Settings are changed in the desktop app." "${items[@]}")
+    else
+      choice=$(ui_menu "Choose an item. B goes back." "${items[@]}")
+    fi
     rc=$?
     [ "$rc" = 2 ] && return 1
     [ "$rc" = 0 ] || return 0
@@ -591,6 +673,13 @@ main() {
   if have_dialog && ! start_ui; then
     cannot_read_buttons
     return 1
+  fi
+  # The question comes first: until it is answered, nothing on the card is changed.
+  if ! read_help_answer; then
+    if ! ask_help_level; then
+      ui_msg "Nothing was changed. You will be asked again the next time you open RK3326 Studio."
+      return 0
+    fi
   fi
   if [ -f "$SETTINGS" ] && [ ! -L "$SETTINGS" ] && grep -qx 'remove=1' "$SETTINGS"; then
     if ui_yesno "RK3326 Studio was asked to remove itself. Remove it now?" no; then

@@ -223,9 +223,9 @@ function baseCard(): void {
 }
 
 async function installed(settings = 'volume=40\nbackgrounds=every-start\nscreensaver=1\nrecordGames=1\n'): Promise<void> {
-  const outcome = await installHelper(drive())
+  const outcome = await installHelper(drive(), 'technical')
   expect(outcome).toEqual({ status: 'done' })
-  put('roms/rk3326-studio/settings.conf', `# RK3326 Studio settings.\nformat=1\n${settings}`)
+  put('roms/rk3326-studio/settings.conf', `# RK3326 Studio settings.\nformat=1\nhelp=technical\n${settings}`)
   put('roms/rk3326-studio/backgrounds/one pic.png', png('PIC-ONE'))
   put('roms/rk3326-studio/backgrounds/two\'q "x".png', png('PIC-TWO'))
   // The installed helper must have been written from the bundle.
@@ -297,7 +297,7 @@ d('start-up helper scripts', () => {
     await installed()
     boot('before')
     for (const file of files) expect([statSync(file).uid, statSync(file).gid]).toEqual([1002, 1002])
-    put('roms/rk3326-studio/settings.conf', 'format=1\nvolume=\nbackgrounds=off\nscreensaver=0\nrecordGames=0\n')
+    put('roms/rk3326-studio/settings.conf', 'format=1\nhelp=technical\nvolume=\nbackgrounds=off\nscreensaver=0\nrecordGames=0\n')
     boot('before')
     expect(read('home/ark/.config/retroarch/retroarch.cfg')).toContain('log_to_file = "false"')
     for (const file of files) expect([statSync(file).uid, statSync(file).gid]).toEqual([1002, 1002])
@@ -311,7 +311,7 @@ d('start-up helper scripts', () => {
     rmSync(join(fs, 'var/lib/rk3326-studio'), { recursive: true })
     boot('before')
     expect(readFileSync(kept)).toEqual(png('ORIGINAL'))
-    put('roms/rk3326-studio/settings.conf', 'format=1\nvolume=\nbackgrounds=off\nscreensaver=0\nrecordGames=0\n')
+    put('roms/rk3326-studio/settings.conf', 'format=1\nhelp=technical\nvolume=\nbackgrounds=off\nscreensaver=0\nrecordGames=0\n')
     boot('before')
     expect(readFileSync(join(fs, 'roms/themes/es-theme-test/art/bg.png'))).toEqual(png('ORIGINAL'))
   })
@@ -400,7 +400,7 @@ d('start-up helper scripts', () => {
     rmSync(join(fs, 'roms/rk3326-studio/backgrounds'), { recursive: true, force: true })
     run(helperPath(), [])
     const before = treeHash()
-    expect(await installHelper(drive())).toEqual({ status: 'done' })
+    expect(await installHelper(drive(), 'technical')).toEqual({ status: 'done' })
     const r1 = run(helperPath(), [], { FAKE_KILL_ON: 'enable' })
     expect(r1.status).not.toBe(0)
     const r2 = run(helperPath(), [])
@@ -593,7 +593,7 @@ d('start-up helper scripts', () => {
 
   it('first run explains in one screen, asks yes or no, and says it takes effect at the next start', async () => {
     // The desktop app puts the one entry in the Tools menu first; the handheld then runs it.
-    expect(await installHelper(drive())).toEqual({ status: 'done' })
+    expect(await installHelper(drive(), 'technical')).toEqual({ status: 'done' })
     const r = runApp([])
     expect(r.status).toBe(0)
     expect(r.log).toContain('Install RK3326 Studio now?')
@@ -603,7 +603,7 @@ d('start-up helper scripts', () => {
 
   it('first run with no is left alone: nothing is installed', async () => {
     // The desktop app puts the one entry in the Tools menu first; the handheld then runs it.
-    expect(await installHelper(drive())).toEqual({ status: 'done' })
+    expect(await installHelper(drive(), 'technical')).toEqual({ status: 'done' })
     const before = treeHash()
     // The explanation is an OK screen; then the question is answered No.
     const r = runApp(['ok', 'no'])
@@ -638,7 +638,7 @@ d('start-up helper scripts', () => {
 
   it('each menu item is reached through the fake dialog and shows what it should', async () => {
     await installed()
-    put('roms/rk3326-studio/settings.conf', 'format=1\nvolume=40\nbackgrounds=every-start\nscreensaver=1\nrecordGames=0\n')
+    put('roms/rk3326-studio/settings.conf', 'format=1\nhelp=technical\nvolume=40\nbackgrounds=every-start\nscreensaver=1\nrecordGames=0\n')
     const r = runApp([
       'menu:Leaderboard', 'ok',
       'menu:Badges', 'ok',
@@ -685,7 +685,7 @@ d('start-up helper scripts', () => {
   })
 
   it('every route starts the buttons before the first dialog, and stops them at the end', async () => {
-    await installHelper(drive())
+    await installHelper(drive(), 'technical')
     const routes = [['ok', 'yes', 'ok', 'cancel'], ['menu:Leaderboard', 'ok', 'cancel'], ['menu:Status', 'ok', 'cancel'], ['menu:Remove', 'no', 'cancel']]
     for (const answers of routes) {
       const before = existsSync(log) ? readFileSync(log, 'utf8').length : 0
@@ -701,7 +701,7 @@ d('start-up helper scripts', () => {
   })
 
   it('a missing gptokeyb never leaves a dialog open for a person to answer', async () => {
-    await installHelper(drive())
+    await installHelper(drive(), 'technical')
     rmSync(join(fs, 'opt', 'inttools', 'gptokeyb'))
     const r = runApp(['cancel', 'cancel'])
     expect(r.status).toBe(1)
@@ -712,7 +712,7 @@ d('start-up helper scripts', () => {
   })
 
   it('the key file maps B and Back to Escape, and never the system map', async () => {
-    await installHelper(drive())
+    await installHelper(drive(), 'technical')
     runApp(['ok', 'no', 'ok'])
     const lines = readFileSync(log, 'utf8').split('\n')
     const keys = lines.slice(lines.indexOf('gptokeyb keys') + 1, lines.indexOf('gptokeyb keys end'))
@@ -725,7 +725,7 @@ d('start-up helper scripts', () => {
   })
 
   it('a held d-pad direction repeats, and a held A, B or Start does not repeat', async () => {
-    await installHelper(drive())
+    await installHelper(drive(), 'technical')
     runApp(['ok', 'no', 'ok'])
     const lines = readFileSync(log, 'utf8').split('\n')
     const keys = lines.slice(lines.indexOf('gptokeyb keys') + 1, lines.indexOf('gptokeyb keys end'))
@@ -738,7 +738,7 @@ d('start-up helper scripts', () => {
   })
 
   it('box sizes follow the measured screen: 45 by 17 gives 41 by 15, and 64 by 24 gives 60 by 16', async () => {
-    await installHelper(drive())
+    await installHelper(drive(), 'technical')
     const small = runApp(['ok', 'no', 'ok'], 'roms/tools/RK3326 Studio.sh', { FAKE_STTY_SIZE: '17 45' })
     expect(small.log).toMatch(/\t15\t41\n/)
     const big = runApp(['ok', 'no', 'ok'], 'roms/tools/RK3326 Studio.sh', { FAKE_STTY_SIZE: '24 64' })
@@ -746,7 +746,7 @@ d('start-up helper scripts', () => {
   })
 
   it('the font is set for the screen, and the 20 by 10 font is put back when it stops', async () => {
-    await installHelper(drive())
+    await installHelper(drive(), 'technical')
     runApp(['ok', 'no', 'ok'])
     const fonts = readFileSync(log, 'utf8').split('\n').filter((l) => l.startsWith('setfont '))
     expect(fonts[0]).toContain('Lat7-Terminus20x10.psf.gz')
@@ -755,7 +755,7 @@ d('start-up helper scripts', () => {
   })
 
   it('a dialog that exits with an unexpected code leaves cleanly, with the buttons stopped', async () => {
-    await installHelper(drive())
+    await installHelper(drive(), 'technical')
     const r = runApp(['crash'])
     expect(r.status).toBe(1)
     expect(r.out).toContain('could not be shown')
@@ -764,7 +764,7 @@ d('start-up helper scripts', () => {
   })
 
   it('a run that is killed stops its own buttons process, and removes its key file', async () => {
-    await installHelper(drive())
+    await installHelper(drive(), 'technical')
     writeFileSync(join(base, 'answers'), 'hang\n')
     writeFileSync(join(base, 'dialog.log'), '')
     const child = spawn('bash', [join(fs, 'roms/tools/RK3326 Studio.sh')], { env: env(), detached: true, stdio: 'ignore' })
@@ -788,7 +788,7 @@ d('start-up helper scripts', () => {
   // The zone's own lines of the undo list (the install writes its own lines too).
   const journal = () => (existsSync(join(fs, 'var/lib/rk3326-studio/changes.tsv')) ? read('var/lib/rk3326-studio/changes.tsv').split('\n').filter((l) => l.includes('\ttimezone\t') || l.startsWith('replaced\ttimezone')).join('\n') + '' : '')
   const setZone = (zone: string) =>
-    put('roms/rk3326-studio/settings.conf', `format=1\nvolume=\ntimezone=${zone}\nbackgrounds=off\nscreensaver=0\nrecordGames=0\n`)
+    put('roms/rk3326-studio/settings.conf', `format=1\nhelp=technical\nvolume=\ntimezone=${zone}\nbackgrounds=off\nscreensaver=0\nrecordGames=0\n`)
   const zoneNote = () => (exists('roms/rk3326-studio/handheld-changes.txt') ? read('roms/rk3326-studio/handheld-changes.txt') : '')
 
   it('sets the zone as a link to the zone file, and a second start changes nothing', async () => {
@@ -1101,7 +1101,7 @@ d('theme in the start-up script', () => {
     await installed('theme=es-theme-two\n')
     expect(boot('before').status).toBe(0)
     expect(esValue()).toBe('es-theme-two')
-    put('roms/rk3326-studio/settings.conf', 'format=1\nvolume=\nbackgrounds=off\nscreensaver=0\nrecordGames=0\n')
+    put('roms/rk3326-studio/settings.conf', 'format=1\nhelp=technical\nvolume=\nbackgrounds=off\nscreensaver=0\nrecordGames=0\n')
     expect(boot('before').status).toBe(0)
     expect(read(es)).toBe(esText)
   })
@@ -1133,5 +1133,165 @@ d('theme in the start-up script', () => {
     expect(boot('before').status).toBe(0)
     expect(read(es)).toBe(esText)
     expect(exists('roms/rk3326-studio/handheld-changes.txt')).toBe(false)
+  })
+
+  describe('how much the app does for you', () => {
+    const SETTINGS_REL = 'roms/rk3326-studio/settings.conf'
+    const ANSWER_REL = 'roms/rk3326-studio/help-level.txt'
+    const QUESTION = 'How much should the app do for you?'
+
+    /** Every path under the fake root (not the device folder), so two runs can be compared by name. */
+    function names(): string[] {
+      const out: string[] = []
+      const walk = (dir: string, prefix: string) => {
+        for (const name of readdirSync(dir).sort()) {
+          const rel = `${prefix}/${name}`
+          if (rel.startsWith('/dev')) continue
+          out.push(rel)
+          if (statSync(join(dir, name)).isDirectory()) walk(join(dir, name), rel)
+        }
+      }
+      walk(fs, '')
+      return out
+    }
+
+    it('a computer answer of Do it for me is carried on install: no question, and Yes is marked first', async () => {
+      expect(await installHelper(drive(), 'auto')).toEqual({ status: 'done' })
+      expect(read(SETTINGS_REL)).toContain('help=auto\n')
+      const r = runApp(['yes'])
+      expect(r.status).toBe(0)
+      expect(r.log).not.toContain(QUESTION)
+      expect(r.log).toContain('Install now?')
+      expect(r.log).not.toContain('--defaultno')
+      expect(exists('usr/local/bin/rk3326-studio-boot')).toBe(true)
+    })
+
+    it('a computer answer of Let me decide is carried on install: the explanation screen comes first', async () => {
+      expect(await installHelper(drive(), 'technical')).toEqual({ status: 'done' })
+      const r = runApp(['ok', 'yes', 'ok'])
+      expect(r.status).toBe(0)
+      expect(r.log).not.toContain(QUESTION)
+      expect(r.log).toContain('Install RK3326 Studio now?')
+      expect(r.log).toContain('--defaultno')
+    })
+
+    it('not answered: asked once with the buttons, and Not now changes nothing', async () => {
+      expect(await installHelper(drive())).toEqual({ status: 'done' })
+      const before = treeHash()
+      const r = runApp(['cancel'])
+      expect(r.status).toBe(0)
+      expect(r.log).toContain(QUESTION)
+      expect(r.log.indexOf('Do it for me')).toBeLessThan(r.log.indexOf('Let me decide'))
+      expect(r.log).toContain('Nothing was changed')
+      expect(exists(ANSWER_REL)).toBe(false)
+      expect(exists('usr/local/bin/rk3326-studio-boot')).toBe(false)
+      expect(treeHash()).toBe(before)
+    })
+
+    it('B or Escape on the question is the same as Not now', async () => {
+      expect(await installHelper(drive())).toEqual({ status: 'done' })
+      const before = treeHash()
+      const r = runApp(['esc'])
+      expect(r.status).toBe(0)
+      expect(r.log).toContain(QUESTION)
+      expect(treeHash()).toBe(before)
+    })
+
+    it('the answer is saved on the card, and the question is not asked again', async () => {
+      expect(await installHelper(drive())).toEqual({ status: 'done' })
+      const first = runApp(['menu:Do it for me', 'no'])
+      expect(first.log).toContain(QUESTION)
+      expect(read(ANSWER_REL)).toBe('help=auto\n')
+      const second = runApp(['no'])
+      expect(second.status).toBe(0)
+      expect(second.log).not.toContain(QUESTION)
+      expect(second.log).toContain('Install now?')
+    })
+
+    it('Let me decide is saved as technical and shows the two screens', async () => {
+      expect(await installHelper(drive())).toEqual({ status: 'done' })
+      const r = runApp(['menu:Let me decide', 'ok', 'no', 'ok'])
+      expect(r.status).toBe(0)
+      expect(read(ANSWER_REL)).toBe('help=technical\n')
+      expect(r.log).toContain('--defaultno')
+    })
+
+    it('a settings file with a damaged help line counts as not answered, and the saved answer is not used', async () => {
+      expect(await installHelper(drive())).toEqual({ status: 'done' })
+      put(ANSWER_REL, 'help=auto\n')
+      for (const text of ['format=1\nhelp=maybe\n', 'format=1\nhelp=auto\nhelp=technical\n', 'format=1\nhelp=\n']) {
+        put(SETTINGS_REL, text)
+        const before = treeHash()
+        const r = runApp(['cancel'])
+        expect(r.log).toContain(QUESTION)
+        expect(treeHash()).toBe(before)
+      }
+    })
+
+    it('a damaged saved answer is not an answer', async () => {
+      expect(await installHelper(drive())).toEqual({ status: 'done' })
+      put(ANSWER_REL, 'help=yes please\n')
+      const r = runApp(['cancel'])
+      expect(r.log).toContain(QUESTION)
+      expect(read(ANSWER_REL)).toBe('help=yes please\n')
+    })
+
+    it('a link where the settings file should be is not followed, and counts as not answered', async () => {
+      expect(await installHelper(drive())).toEqual({ status: 'done' })
+      put('elsewhere.conf', 'help=auto\n')
+      rmSync(join(fs, SETTINGS_REL))
+      symlinkSync(join(fs, 'elsewhere.conf'), join(fs, SETTINGS_REL))
+      const r = runApp(['cancel'])
+      expect(r.log).toContain(QUESTION)
+    })
+
+    it('a power cut half way through saving the answer leaves the old answer and no answer change', async () => {
+      expect(await installHelper(drive())).toEqual({ status: 'done' })
+      // What a cut leaves: a temporary file from the write, and no answer file yet.
+      put(`${ANSWER_REL}.tmp`, 'help=au')
+      const r = runApp(['cancel'])
+      expect(r.log).toContain(QUESTION)
+      expect(exists(ANSWER_REL)).toBe(false)
+      // The next run asks again, and the answer then replaces the leftover copy.
+      const again = runApp(['menu:Do it for me', 'no'])
+      expect(again.log).toContain(QUESTION)
+      expect(read(ANSWER_REL)).toBe('help=auto\n')
+      expect(exists(`${ANSWER_REL}.tmp`)).toBe(false)
+    })
+
+    it('removal leaves no answer file behind', async () => {
+      expect(await installHelper(drive())).toEqual({ status: 'done' })
+      expect(runApp(['menu:Do it for me', 'yes']).status).toBe(0)
+      expect(exists(ANSWER_REL)).toBe(true)
+      expect(runApp(['menu:Remove', 'yes']).status).toBe(0)
+      expect(exists(ANSWER_REL)).toBe(false)
+      expect(exists(`${ANSWER_REL}.tmp`)).toBe(false)
+      expect(exists(SETTINGS_REL)).toBe(false)
+    })
+
+    it('both ways install the same files', async () => {
+      const install = async (how: 'auto' | 'technical') => {
+        rmSync(join(fs, 'usr'), { recursive: true, force: true })
+        rmSync(join(fs, 'roms', 'rk3326-studio'), { recursive: true, force: true })
+        rmSync(join(fs, 'roms', 'tools', 'RK3326 Studio.sh'), { force: true })
+        rmSync(join(fs, 'home', 'ark', '.emulationstation'), { recursive: true, force: true })
+        expect(await installHelper(drive(), how)).toEqual({ status: 'done' })
+        const r = how === 'auto' ? runApp(['yes']) : runApp(['ok', 'yes', 'ok'])
+        expect(r.status).toBe(0)
+        return names()
+      }
+      const auto = await install('auto')
+      const technical = await install('technical')
+      expect(auto.length).toBeGreaterThan(0)
+      expect(auto).toEqual(technical)
+    })
+
+    it('the answer is ignored by the start-up script, which still runs', async () => {
+      await installed('volume=40\n')
+      put(SETTINGS_REL, 'format=1\nhelp=auto\nvolume=40\nbackgrounds=every-start\nscreensaver=1\nrecordGames=1\n')
+      expect(boot('before').status).toBe(0)
+      expect(boot('after').status).toBe(0)
+      expect(read(SETTINGS_REL)).toContain('help=auto')
+    })
   })
 })

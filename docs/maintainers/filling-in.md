@@ -99,8 +99,31 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `tools/collections/tool.tsx` | tools | 1 text, 2 radio, 1 select, 1 search | 255, 272, 275, 283, 299 | Typed by the person | Nothing is filled in yet |
 | `tools/patches/tool.tsx` | tools | 2 text | 158, 227 | Typed by the person | Nothing is filled in yet |
 
+## The handheld app's questions
+
+The handheld app (`handheld/app.sh`) asks on the handheld's own small screen with the buttons. Its answer is the same
+two words as on the computer. The computer's answer is written into `rk3326-studio/settings.conf` as `help=auto` or
+`help=technical` when the app is installed and each time settings are saved; the handheld's own answer, given when the
+computer had none, is kept in `rk3326-studio/help-level.txt`. Nothing is written before the answer. A settings file that
+is a link, too big, or has a `help=` line that is not one of the two words (or two of them) counts as not answered, and
+the handheld's own answer is not used then.
+
+| Question | Filled in from | Asked because | Always asked? |
+|---|---|---|---|
+| How much should the app do for you? (Do it for me / Let me decide) | Nothing: the answer is never guessed | No answer on the computer or on the handheld, or the file is damaged | Asked once. B or "Not now" changes nothing; the question comes back next time |
+| Install RK3326 Studio now? | Nothing | The app is not installed yet | Yes: adding our software. Yes is marked first in "Do it for me"; No is marked first in "Let me decide" |
+| Update the start-up parts now? | Nothing | A newer app is on the card | Yes: changes files. No is marked first |
+| Remove RK3326 Studio? | Nothing | The person chose Remove, or the computer asked for it | Yes: removes files. No is marked first |
+| Clean up Last Played, bring back a save, set a theme or a console list | Nothing new here: each screen's own question | The person chose the screen | Yes: changes files. Unchanged by this issue |
+
+"Do it for me" shows one screen at first start (the question and Install, with Yes marked first). "Let me decide" shows
+the explanation first, then the question. Both run the same checks, the same copies and the same undo records, and
+install the same files (`test/handheld-script.test.ts`, "how much the app does for you").
+
 ## If this breaks, look at
 
 - A card opens with no answer: `installHelpGate` in `src/main/index.ts`, and the list in `OPEN_BEFORE_ANSWER`.
 - The question shows again after answering: `help-level.json` in the app's data folder, and `readHelpLevelFile`.
 - Polling opens a card on its own before the answer: `src/renderer/src/App.tsx`, the `answered` check in the poll.
+- The handheld asks again after answering: `read_help_answer` and `save_help_answer` in `handheld/app.sh`, and `help-level.txt` on the card.
+- The computer's answer is missing on the card after install: `installHelper` and `saveSettings` in `src/core/handheld.ts` (the `help=` line).

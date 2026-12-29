@@ -134,7 +134,7 @@ describe('the bundled app', () => {
 
 describe('readHandheld', () => {
   it('only looks when a card has just been opened: not one file is written or changed', async () => {
-    await installHelper(drive())
+    await installHelper(drive(), 'technical')
     const all = async () => {
       const out: string[] = []
       for (const name of (await readdir(games, { recursive: true })).sort()) {
@@ -163,7 +163,7 @@ describe('readHandheld', () => {
   })
 
   it('moves from waiting to ready once the helper has run, and to outdated when the card has an older one', async () => {
-    expect(await installHelper(drive())).toEqual({ status: 'done' })
+    expect(await installHelper(drive(), 'technical')).toEqual({ status: 'done' })
     expect((await readHandheld(drive())).helper).toBe('waiting')
     await mkdir(join(games, 'rk3326-studio'), { recursive: true })
     await writeFile(join(games, 'rk3326-studio', 'helper.json'), JSON.stringify({ format: 1, version: HELPER_VERSION }))
@@ -192,7 +192,7 @@ describe('readHandheld', () => {
 describe('installing on the card', () => {
   it('puts one app in the tools folder under the name the Tools menu shows', async () => {
     await mkdir(join(games, 'tools'), { recursive: true })
-    expect(await installHelper(drive())).toEqual({ status: 'done' })
+    expect(await installHelper(drive(), 'technical')).toEqual({ status: 'done' })
     expect(await readdir(join(games, 'tools'))).toEqual([HELPER_FILE])
     expect(HELPER_FILE).toBe('RK3326 Studio.sh')
   })
@@ -200,14 +200,14 @@ describe('installing on the card', () => {
   it('a different file with the same name is never replaced', async () => {
     await mkdir(join(games, 'tools'), { recursive: true })
     await writeFile(join(games, 'tools', HELPER_FILE), '#!/bin/bash\necho mine\n')
-    expect(await installHelper(drive())).toEqual({ status: 'failed', reason: 'other' })
+    expect(await installHelper(drive(), 'technical')).toEqual({ status: 'failed', reason: 'other' })
     expect(await readFile(join(games, 'tools', HELPER_FILE), 'utf8')).toContain('echo mine')
   })
 })
 
 describe('saving settings', () => {
   it('saves when the version matches, and says changed when it does not', async () => {
-    await installHelper(drive())
+    await installHelper(drive(), 'technical')
     const first = await readHandheld(drive())
     expect(await saveSettings(drive(), { ...first.settings, startupVolume: 30 }, 'a'.repeat(64))).toEqual({ status: 'changed' })
     expect(await saveSettings(drive(), { ...first.settings, startupVolume: 30 }, first.version)).toEqual({ status: 'done' })
@@ -217,7 +217,7 @@ describe('saving settings', () => {
   })
 
   it('refuses values that are not allowed', async () => {
-    await installHelper(drive())
+    await installHelper(drive(), 'technical')
     const s = (await readHandheld(drive())).settings
     expect(await saveSettings(drive(), { ...s, startupVolume: 101 }, null)).toEqual({ status: 'failed', reason: 'invalid' })
     expect(await saveSettings(drive(), { ...s, backgrounds: 'often' as never }, null)).toEqual({ status: 'failed', reason: 'invalid' })
@@ -225,7 +225,7 @@ describe('saving settings', () => {
   })
 
   it('keeps a removal request when settings are saved', async () => {
-    await installHelper(drive())
+    await installHelper(drive(), 'technical')
     const before = await readHandheld(drive())
     expect(await requestRemoval(drive())).toEqual({ status: 'done' })
     const asked = await readHandheld(drive())

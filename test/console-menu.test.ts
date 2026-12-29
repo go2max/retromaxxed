@@ -143,7 +143,7 @@ describe('reading the console list', () => {
 
 describe('saving the console list', () => {
   beforeEach(async () => {
-    await installHelper(drive())
+    await installHelper(drive(), 'technical')
   })
 
   it('writes the hidden list and sort, and leaves the other settings as they were', async () => {

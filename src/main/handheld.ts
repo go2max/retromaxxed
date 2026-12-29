@@ -3,6 +3,7 @@ import { lstat, mkdir, readdir, readFile, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { applyGameFix } from '../core/game-fix'
+import { currentHelpLevel } from './help-level'
 import { registerRecipeIpc } from './fix-recipe-ipc'
 import { checkGamesWithStats } from '../core/game-check'
 import { cleanLastPlayed, planLastPlayed } from '../core/last-played'
@@ -391,7 +392,7 @@ export function registerHandheld(deps: HandheldDeps): void {
     return locked(deps, async () => {
       const drive = await deps.findDrive(id)
       if (!drive) return null
-      const outcome = await installHelper(drive)
+      const outcome = await installHelper(drive, currentHelpLevel())
       if (outcome.status !== 'changed') {
         await recordEntry(
           drive,
@@ -427,7 +428,7 @@ export function registerHandheld(deps: HandheldDeps): void {
       const drive = await deps.findDrive(id)
       if (!drive) return null
       const before = await readHandheld(drive)
-      const outcome = await saveSettings(drive, settings, version, chosen, removeCopies)
+      const outcome = await saveSettings(drive, settings, version, chosen, removeCopies, currentHelpLevel())
       if (outcome.status === 'done') {
         const changed = SETTING_KEYS.filter((key) => JSON.stringify(before.settings[key]) !== JSON.stringify(settings[key]))
         const choiceIds = [...new Set([...Object.keys(before.choices), ...Object.keys(chosen)])].filter(

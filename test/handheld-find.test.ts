@@ -191,7 +191,7 @@ beforeEach(async () => {
   writeFileSync(join(fs, 'proc/uptime'), '100.00 1.00\n')
   writeFileSync(join(fs, 'sys/power/suspend_stats/success'), '3\n')
   put('home/ark/.emulationstation/es_settings.cfg', '<string name="ThemeSet" value="none" />\n')
-  expect(await installHelper(drive())).toEqual({ status: 'done' })
+  expect(await installHelper(drive(), 'technical')).toEqual({ status: 'done' })
   // The first run of the app finishes the install (the menu's first-run dialog answers yes by default); later runs
   // open the menu.
   writeFileSync(join(base, 'answers'), '')
