@@ -147,6 +147,18 @@ export class SafeFilesService {
     return !!(await this.load()).keyBase64
   }
 
+  /** Removes the stored key. The yes given before is kept; the person asked to remove only the key. */
+  async removeKey(): Promise<void> {
+    const s = await this.load()
+    delete s.keyBase64
+    await this.save()
+  }
+
+  /** Whether the system can protect a key right now. Asked before any key is typed in. */
+  canProtectKey(): boolean {
+    return this.opts.keyStore.isEncryptionAvailable()
+  }
+
   private readKey(s: QueueFile): string | null {
     if (!s.keyBase64) return null
     try {
@@ -187,22 +199,32 @@ export class SafeFilesService {
    * Asks for one checksum. Remembers the answer with its date. No duplicates: a checksum already
    * answered is not asked again.
    */
-  async check(sha256: string, kind: FileKind): Promise<{ decision: CopyDecision; verdict: Verdict; resumeAt?: number }> {
+  async check(
+    sha256: string,
+    kind: FileKind,
+    options: { waitAtLimit?: boolean } = {}
+  ): Promise<{ decision: CopyDecision; verdict: Verdict; resumeAt?: number }> {
     // Made before any await, so the Stop button works from the first moment.
     const ctl = new AbortController()
     this.stopCtl = ctl
     try {
-      return await this.checkOne(sha256, kind, ctl.signal)
+      return await this.checkOne(sha256, kind, ctl.signal, options.waitAtLimit ?? true)
     } finally {
       if (this.stopCtl === ctl) this.stopCtl = null
     }
   }
 
-  private async checkOne(sha256: string, kind: FileKind, signal: AbortSignal): Promise<{ decision: CopyDecision; verdict: Verdict; resumeAt?: number }> {
+  private async checkOne(
+    sha256: string,
+    kind: FileKind,
+    signal: AbortSignal,
+    waitAtLimit: boolean
+  ): Promise<{ decision: CopyDecision; verdict: Verdict; resumeAt?: number }> {
     if (!isSha256(sha256)) return { decision: 'stop', verdict: { kind: 'couldnt-ask', reason: 'odd-answer' } }
     const s = await this.load()
     const known = s.entries[sha256]
-    if (known?.verdict && !known.pending) return { decision: copyDecision(kind, known.verdict), verdict: known.verdict }
+    // Only a real answer is final. "No internet", "limit reached" or a wrong key is asked again next time.
+    if (known?.verdict && known.verdict.kind !== 'couldnt-ask' && !known.pending) return { decision: copyDecision(kind, known.verdict), verdict: known.verdict }
     if (!s.consent) return { decision: copyDecision(kind, { kind: 'not-checked' }), verdict: { kind: 'not-checked' } }
     const key = this.readKey(s)
     if (!key) return { decision: copyDecision(kind, { kind: 'not-checked' }), verdict: { kind: 'not-checked' } }
@@ -215,6 +237,11 @@ export class SafeFilesService {
         const g = gate(s.rate, this.now())
         if (g.ok) break
         await this.save()
+        // A caller that shows its own pause (the check-up page) gets the time back now, and asks again later.
+        if (!waitAtLimit) {
+          const limited: Verdict = { kind: 'couldnt-ask', reason: 'limit' }
+          return { decision: copyDecision(kind, limited), verdict: limited, resumeAt: g.resumeAt }
+        }
         try {
           await this.sleep(Math.max(0, g.resumeAt - this.now()), signal)
         } catch {
@@ -223,14 +250,20 @@ export class SafeFilesService {
       }
       const verdict = await this.request(sha256, key, signal)
       s.rate = record(s.rate, this.now())
-      return this.finish(s, sha256, kind, verdict)
+      const out = await this.finish(s, sha256, kind, verdict)
+      if (verdict.kind === 'couldnt-ask' && verdict.reason === 'limit' && !waitAtLimit) {
+        // The service said the limit is reached: say when to ask again (the minute or day gate, else a minute).
+        const g = gate(s.rate, this.now())
+        return { ...out, resumeAt: g.ok ? this.now() + 60_000 : g.resumeAt }
+      }
+      return out
     } finally {
       // nothing else to clear: check() does it
     }
   }
 
   private async finish(s: QueueFile, sha256: string, kind: FileKind, verdict: Verdict) {
-    if (verdict.kind === 'couldnt-ask' && verdict.reason === 'stopped') {
+    if (verdict.kind === 'couldnt-ask') {
       s.entries[sha256] = { sha256, pending: true }
     } else {
       s.entries[sha256] = { sha256, pending: false, verdict, checkedAt: new Date(this.now()).toISOString() }

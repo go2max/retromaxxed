@@ -69,6 +69,7 @@ import { handheldChecking } from './handheld'
 import { toolsRunning } from './tools'
 import { applySavedTheme, registerThemeHandlers, windowBackground } from './theme'
 import { installHelpGate, loadHelpLevel, registerHelpLevelHandlers } from './help-level'
+import { registerSafeFilesHandlers } from './safe-files-ipc'
 import { registerTools } from './tools'
 import { gateCardWrite } from './write-gate'
 import { BLOCK_SENTENCE, fileListStatusOf, type FileListStatus } from '../core/write-gate'
@@ -1233,6 +1234,7 @@ ipcMain.handle('cheats:save', async (_event, id: unknown, gameId: unknown, codes
 
 registerThemeHandlers()
 registerHelpLevelHandlers()
+registerSafeFilesHandlers()
 
 ipcMain.handle('links:project', () => shell.openExternal(SITE))
 // Outside links from the Help tab. Only the allow list in src/core/help.ts can open (src/main/help-outside.ts).

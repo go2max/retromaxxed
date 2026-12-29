@@ -133,6 +133,17 @@ describe('answers from the service', () => {
     expect((await svc.check(SHA, 'program')).verdict).toEqual({ kind: 'couldnt-ask', reason: 'odd-answer' })
   })
 
+  it('a file that could not be asked about is asked again later, a real answer is not', async () => {
+    const { svc } = await ready('again')
+    mode = (_q, r) => { r.writeHead(503); r.end() }
+    expect((await svc.check(SHA, 'program')).verdict).toEqual({ kind: 'couldnt-ask', reason: 'server' })
+    mode = (_q, r) => { r.writeHead(200, { 'content-type': 'application/json' }); r.end(bad) }
+    expect((await svc.check(SHA, 'program')).verdict.kind).toBe('warned')
+    expect(hits).toHaveLength(2)
+    await svc.check(SHA, 'program')
+    expect(hits).toHaveLength(2)
+  })
+
   it('no internet is a calm "couldn\'t ask"', async () => {
     const { svc } = await ready('offline')
     const offline = new SafeFilesService({
