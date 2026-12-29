@@ -1,0 +1,45 @@
+import { useId, useState } from 'react'
+import { HELP_LEVEL_CHANGE_NOTE, HELP_LEVEL_WORDS, HELP_LEVELS, SUGGESTED_HELP_LEVEL, type HelpLevel } from '../../../core/help-level'
+import { useHelpLevel } from './useHelpLevel'
+
+/**
+ * The first page: how much the app should do. No card is read or changed until one of the two buttons is pressed.
+ * Neither button is picked for the person; the suggested one is only marked.
+ */
+export function HelpLevelAsk() {
+  const { choose, problem } = useHelpLevel()
+  const [busy, setBusy] = useState(false)
+  const headingId = useId()
+
+  const pick = async (next: HelpLevel) => {
+    setBusy(true)
+    await choose(next)
+    setBusy(false)
+  }
+
+  return (
+    <section className="help-ask" aria-labelledby={headingId}>
+      <h1 id={headingId}>How much should the app do for you?</h1>
+      <div className="help-ask-choices">
+        {HELP_LEVELS.map((value) => {
+          const words = HELP_LEVEL_WORDS[value]
+          const descId = `${headingId}-${value}`
+          const suggested = value === SUGGESTED_HELP_LEVEL
+          return (
+            <article key={value} className="help-ask-choice">
+              <button className="primary big" aria-describedby={descId} disabled={busy} onClick={() => void pick(value)}>
+                {words.name}
+              </button>
+              {suggested && <p className="muted">Suggested</p>}
+              <p id={descId}>
+                {words.line} {words.detail}
+              </p>
+            </article>
+          )
+        })}
+      </div>
+      <p className="muted">{HELP_LEVEL_CHANGE_NOTE}</p>
+      {problem && <p className="callout problem" role="alert">{problem}</p>}
+    </section>
+  )
+}

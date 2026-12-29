@@ -470,7 +470,8 @@ select {
   .cards ul { display: flex; flex-wrap: wrap; gap: 2px; }
   .cards ul li { min-width: 0; }
   .nav-item { width: auto; }
-  .side-foot { margin-top: 0; margin-left: auto; grid-auto-flow: column; align-items: center; padding: 0; gap: 0.75rem; }
+  /* Wraps, so the side panel's choices (How much it does, Colours) don't run into each other on a narrow window (#348). */
+  .side-foot { margin-top: 0; margin-left: auto; display: flex; flex-wrap: wrap; align-items: flex-start; padding: 0; gap: 0.75rem 1.25rem; }
   main { padding: 1.5rem 1rem; }
   .toolbar-tools { flex: 1 1 100%; justify-content: flex-start; margin-left: 0; }
   .console-options { left: 0; right: auto; }
@@ -867,3 +868,18 @@ button.outline.danger { border-color: var(--red); color: var(--red); }
 .card-kind { font-size: 0.85em; padding: 0 0.75rem 0.4rem; }
 .kind-choice { display: grid; gap: 0.25rem; max-width: 22rem; margin-top: 0.75rem; }
 .kind-choice select { font: inherit; box-sizing: border-box; height: auto; min-height: 2.5rem; line-height: 1.4; padding: 0.4rem 0.5rem; }
+
+/* How much the app does for you (#348). The question page, the side-panel choice, and the shared filled-in parts. */
+.help-ask { max-width: 760px; display: grid; gap: 1.5rem; padding: 2rem 0; }
+.help-ask-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1.5rem; }
+.help-ask-choice { display: grid; gap: 0.5rem; align-content: start; }
+.help-ask-choice button.big { font-size: 1.1rem; padding: 0.9rem 1rem; text-align: left; }
+.help-ask-choice p { margin: 0; }
+.help-level-choice { display: grid; gap: 0.375rem; justify-items: start; }
+.help-level-choice .segmented label { font-size: 12px; }
+.help-level-choice p { color: var(--muted); }
+.filled-in { display: grid; gap: 0.25rem; padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
+.filled-in p { margin: 0; }
+.more-choices { margin: 0.75rem 0; }
+.more-choices > summary { cursor: pointer; }
+.more-choices > summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
