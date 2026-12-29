@@ -20,7 +20,7 @@ function suggestion(id: string, status: 'tested' | 'beta' | 'untested', confirme
 }
 
 const ONE_TESTED = [suggestion('alpha', 'tested')]
-const BASE = { autoFill: true, board: 'Panel 4', systemId: null, filledFrom: null, suggestions: ONE_TESTED }
+const BASE = { board: 'Panel 4', systemId: null, filledFrom: null, suggestions: ONE_TESTED }
 
 describe('decideSystemFill: when the app fills in', () => {
   it('fills in the one confirmed, tested system for a known board in "Do it for me"', () => {
@@ -47,9 +47,8 @@ describe('decideSystemFill: when the app fills in', () => {
     expect(decideSystemFill({ ...BASE, suggestions: [suggestion('alpha', 'tested', false)] })).toEqual({ clear: false, fill: null })
   })
 
-  it('fills in nothing in "Let me decide", and nothing before the answer', () => {
-    expect(decideSystemFill({ ...BASE, autoFill: false })).toEqual({ clear: false, fill: null })
-    expect(decideSystemFill({ ...BASE, autoFill: false })).toEqual({ clear: false, fill: null })
+  it('fills in the same system in "Let me decide" as in "Do it for me" (the way is not an input)', () => {
+    expect(decideSystemFill({ ...BASE })).toEqual({ clear: false, fill: { systemId: 'alpha', board: 'Panel 4' } })
   })
 
   it('gives no value when there are no suggestions at all', () => {
@@ -87,9 +86,9 @@ describe('decideSystemFill: a changed card resets a filled-in choice', () => {
   })
 
   it('clears a filled-in choice in "Let me decide" too, because it no longer fits the card', () => {
-    expect(decideSystemFill({ ...BASE, autoFill: false, systemId: 'alpha', filledFrom: 'Panel 4', board: 'Panel 9' })).toEqual({
+    expect(decideSystemFill({ ...BASE, systemId: 'alpha', filledFrom: 'Panel 4', board: 'Panel 9' })).toEqual({
       clear: true,
-      fill: null
+      fill: { systemId: 'alpha', board: 'Panel 9' }
     })
   })
 })
@@ -129,12 +128,12 @@ describe('the main process decides the fill (the window sends only the card id)'
     expect(body.startsWith("ipcMain.handle('move:fill-system', async (_e, driveId: unknown)")).toBe(true)
     expect(body).not.toMatch(/systemId:\s*unknown|\(_e,\s*\w+,\s*\w+/)
     expect(body).toContain('decideSystemFill({')
-    expect(body).toContain("autoFill: currentHelpLevel() === 'auto'")
+    expect(body).not.toContain('autoFill')
   })
 
-  it('the window asks for the fill only in "Do it for me"', () => {
+  it('the window asks for the fill in both ways (the way only changes what is shown)', () => {
     const step = readFileSync(join(ROOT, 'src/renderer/src/move/StepSystem.tsx'), 'utf8')
-    expect(step).toContain("level !== 'auto'")
+    expect(step).not.toContain("level !== 'auto'")
     expect(step).toContain('move\n      .fillSystem(driveId)')
   })
 })
