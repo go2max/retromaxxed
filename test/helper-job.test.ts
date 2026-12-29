@@ -98,6 +98,7 @@ describe('helper job runner', () => {
         throw Object.assign(new Error('pkexec refused'), { code, stdout: '', stderr: '' })
       }),
       token: `T-pk-${code}`,
+      cardId: '/dev/sdb',
       writeJob
     })
     expect(r.kind).toBe('declined')
