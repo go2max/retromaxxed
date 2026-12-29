@@ -849,6 +849,16 @@ export async function saveSshRequest(drive: Drive, text: string): Promise<Handhe
   })
 }
 
+/** Writes the RetroAchievements request (retroachievements-request.txt). Its text is never logged or recorded by this code. */
+export async function saveRetroRequest(drive: Drive, text: string): Promise<HandheldOutcome> {
+  if (Buffer.byteLength(text, 'utf8') > 1024) return { status: 'failed', reason: 'invalid' }
+  return writeCard(drive, async (root) => {
+    const studio = join(root, FOLDER)
+    await ensureFolder(studio)
+    await writeFileSafely(studio, 'retroachievements-request.txt', Buffer.from(text, 'utf8'))
+  })
+}
+
 /**
  * Reads one small SSH file the handheld or this app wrote: its text, null when it is not there, or "bad" when it is
  * not a plain small file. Reads only.
