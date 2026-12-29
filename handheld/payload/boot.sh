@@ -101,6 +101,7 @@ other_games_root() {
 }
 
 VOLUME=""
+BRIGHT=""
 TIMEZONE=""
 CLOCK_SAVED=""
 BACKGROUNDS=off
@@ -147,6 +148,10 @@ load_settings() {
       volume=*)
         value=${line#volume=}
         case "$value" in ''|[0-9]|[0-9][0-9]|100) VOLUME=$value;; esac
+        ;;
+      brightness=*)
+        value=${line#brightness=}
+        case "$value" in 2[0-9]|[3-9][0-9]|100) BRIGHT=$value;; esac
         ;;
       timezone=*)
         TIMEZONE=${line#timezone=}
@@ -317,6 +322,14 @@ allowed_entry() { # kind group a b c d
       [ "$a" = ssh.service ] || return 1
       case "$b" in was-on|was-off) ;; *) return 1 ;; esac
       ;;
+    bright)
+      # The one brightness file under the backlight folder (see brightness_file). Its old value is a plain number.
+      case "$a" in "$BRIGHT_ROOT"/*) ;; *) return 1 ;; esac
+      case "${a#"$BRIGHT_ROOT"/}" in */brightness) ;; *) return 1 ;; esac
+      case "${a#"$BRIGHT_ROOT"/}" in */*/*|''|/*) return 1 ;; esac
+      case "$b" in ''|*[!0-9]*) return 1 ;; esac
+      case "$c" in -) ;; *) return 1 ;; esac
+      ;;
     ovnew) is_override_file "$a" || return 1 ;;
     ovkey)
       is_override_file "$a" || return 1
@@ -393,6 +406,11 @@ undo_entry() { # kind group a b c d
       ;;
     mkdir)
       rmdir -- "$a" 2>/dev/null
+      ;;
+    bright)
+      # Puts back the value the screen had before the handheld set it. A file that has gone is left alone.
+      [ -f "$a" ] || return 0
+      printf '%s' "$b" > "$a" 2>/dev/null || return 1
       ;;
     ovnew)
       [ -e "$a" ] || return 0
@@ -687,6 +705,51 @@ set_key() { # group file key style new
 }
 
 # ---- Start-up volume ----
+
+# ---- Starting brightness ----
+#
+# The screen's brightness is the backlight's own value in sysfs, from 0 to its maximum. The app sets it at each start,
+# after the volume, to a percentage of the maximum (20 to 100). Only one backlight folder is used: a board with none, or
+# two, is left alone and the card is told. The value the screen had is journalled before the write, so "off" or removing
+# the app puts it back. A value that cannot be read or written is left as it is, and the card is told.
+BRIGHT_ROOT="$FS/sys/class/backlight"
+
+bright_note() { # text
+  mkdir -p "$CARD" 2>/dev/null
+  printf '%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "Brightness: $1" >> "$CARD/handheld-changes.txt"
+}
+
+# Prints the one brightness file, or prints nothing and fails when there is not exactly one backlight folder with both files.
+brightness_file() {
+  local -a dirs=()
+  local dir
+  for dir in "$BRIGHT_ROOT"/*; do [ -d "$dir" ] && dirs+=("$dir"); done
+  [ "${#dirs[@]}" = 1 ] || return 1
+  [ -f "${dirs[0]}/brightness" ] && [ -f "${dirs[0]}/max_brightness" ] || return 1
+  printf '%s/brightness' "${dirs[0]}"
+}
+
+# Sets the screen to a percentage (20 to 100) of its maximum, journalling the old value first.
+set_brightness() { # percent
+  local pct="$1" path max old raw
+  path=$(brightness_file) || { bright_note "this handheld has no single backlight folder, so it is left as it is."; return 0; }
+  max=$(cat -- "${path%/brightness}/max_brightness" 2>/dev/null)
+  old=$(cat -- "$path" 2>/dev/null)
+  case "$max" in ''|*[!0-9]*) bright_note "the maximum could not be read, so it is left as it is."; return 0 ;; esac
+  case "$old" in ''|*[!0-9]*) bright_note "the current value could not be read, so it is left as it is."; return 0 ;; esac
+  [ "$max" -ge 10 ] || { bright_note "the maximum is too small to use, so it is left as it is."; return 0; }
+  raw=$(( (max * pct + 99) / 100 ))
+  [ "$raw" = "$old" ] && return 0
+  if ! entry_exists brightness bright "$path"; then journal bright brightness "$path" "$old" - || return 0; fi
+  if ! printf '%s' "$raw" > "$path" 2>/dev/null; then bright_note "could not be set. The old value stays."; return 0; fi
+  return 0
+}
+
+# Puts back the value the app set, when the card no longer asks for one. Does nothing when the journal has no such entry.
+brightness_back() {
+  [ -r "$MANIFEST" ] && grep -q "^bright"$'\t'"brightness"$'\t' "$MANIFEST" || return 0
+  restore_matching brightness
+}
 
 set_volume() {
   local v="$1" card
@@ -3118,6 +3181,10 @@ after_stage() {
   if load_settings && [ -n "$VOLUME" ]; then
     sleep 2
     set_volume "$VOLUME"
+  fi
+  # The brightness is set after the volume. Only when the settings were read: an unreadable card changes nothing.
+  if load_settings; then
+    if [ -n "$BRIGHT" ]; then set_brightness "$BRIGHT"; else brightness_back; fi
   fi
   # After the volume, so it never waits for these. The unit's time limit covers the longest run of all three.
   probe_wifi
