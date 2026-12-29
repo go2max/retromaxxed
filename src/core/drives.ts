@@ -131,7 +131,7 @@ interface MacList {
     VolumeName?: string
     MountPoint?: string
     Content?: string
-    Partitions?: { VolumeName?: string; MountPoint?: string; Content?: string; Size?: number }[]
+    Partitions?: { DeviceIdentifier?: string; VolumeName?: string; MountPoint?: string; Content?: string; Size?: number }[]
   }[]
 }
 
@@ -141,6 +141,29 @@ export interface MacInfo {
   RemovableMedia?: boolean
   BusProtocol?: string
   MediaName?: string
+  /** Only for a partition: the short name of its format, such as "exfat" or "msdos". */
+  FilesystemType?: string
+  /** Only for a partition: the full name of its format, such as "MS-DOS FAT32". */
+  FilesystemName?: string
+}
+
+/**
+ * A partition's format in the words the rest of the app uses. diskutil's list only gives the partition TYPE, and exFAT
+ * and NTFS share one ("Windows_NTFS"), so an exFAT card looked like NTFS. The format itself comes from `diskutil info`.
+ * When that doesn't say, only types with one meaning are named. "Windows_NTFS" alone is "can't tell", never a guess.
+ */
+export function macFormat(content: string | undefined, info: MacInfo | undefined): string | null {
+  const type = info?.FilesystemType?.toLowerCase() ?? ''
+  const name = info?.FilesystemName?.toLowerCase() ?? ''
+  if (type === 'exfat') return 'exFAT'
+  if (type === 'ntfs') return 'NTFS'
+  if (type === 'msdos') return /fat16|fat12/.test(name) ? 'FAT16' : /fat32/.test(name) ? 'FAT32' : 'FAT'
+  if (type !== '') return info?.FilesystemName || type
+  if (!content || content === 'Windows_NTFS') return null
+  if (/^(DOS|Windows)_FAT_32$/.test(content)) return 'FAT32'
+  if (/^(DOS|Windows)_FAT_1[26]$/.test(content)) return 'FAT16'
+  if (/^Linux/.test(content)) return 'Linux'
+  return content
 }
 
 async function plistToJson<T>(args: string[]): Promise<T> {
@@ -158,15 +181,16 @@ async function plistToJson<T>(args: string[]): Promise<T> {
   })
 }
 
-async function listMac(): Promise<Drive[]> {
-  // "physical" leaves out disk images and the virtual disks macOS itself runs from.
-  const list = await plistToJson<MacList>(['list', '-plist', 'physical'])
+/** "physical" leaves out disk images and the virtual disks macOS itself runs from. One disk's name is for the check on a real Mac. */
+export async function listMac(which = 'physical'): Promise<Drive[]> {
+  const list = await plistToJson<MacList>(['list', '-plist', which])
+  // The Mac's own disk is never offered, so its partitions are not asked about.
+  const asked = list.AllDisksAndPartitions.flatMap((d) => [
+    d.DeviceIdentifier,
+    ...(d.DeviceIdentifier === 'disk0' ? [] : (d.Partitions ?? []).flatMap((p) => (p.DeviceIdentifier ? [p.DeviceIdentifier] : [])))
+  ])
   const infos = await Promise.all(
-    list.AllDisksAndPartitions.map((d) =>
-      plistToJson<MacInfo>(['info', '-plist', d.DeviceIdentifier]).catch(() => ({
-        DeviceIdentifier: d.DeviceIdentifier
-      }))
-    )
+    asked.map((id) => plistToJson<MacInfo>(['info', '-plist', id]).catch((): MacInfo => ({ DeviceIdentifier: id })))
   )
   return parseMac(list, infos)
 }
@@ -187,7 +211,7 @@ export function parseMac(list: MacList, infos: MacInfo[]): Drive[] {
       system: d.DeviceIdentifier === 'disk0' || holdsSystem,
       partitions: parts.map((p) => ({
         label: p.VolumeName || null,
-        filesystem: p.Content || null,
+        filesystem: macFormat(p.Content, infos.find((i) => i.DeviceIdentifier === p.DeviceIdentifier)),
         size: p.Size ?? null,
         mountPath: p.MountPoint || null
       }))

@@ -5,6 +5,7 @@ import { bundleZip, gatherBundle, osText, parseSaveRequest, type BundleFile } fr
 import { writeExportFile, isOnCard } from '../../core/library-export'
 import { lastCheckOutput } from '../../core/card-repair'
 import { checkDrive } from '../../core/safety'
+import { crashNotesForBundle } from '../crash-guard'
 import type { MainTool, ToolAction } from '../../core/tool-types'
 
 /*
@@ -24,7 +25,8 @@ const preview: ToolAction = async (context) => {
     appVersion: app.getVersion(),
     computer: osText(type(), `${release()} ${arch()}`),
     now: new Date(),
-    checkOutput: await lastCheckOutput(context.drive, context.vault)
+    checkOutput: await lastCheckOutput(context.drive, context.vault),
+    crashNotes: await crashNotesForBundle()
   })
   if (context.signal.aborted) return { status: 'cancelled' }
   const token = randomBytes(16).toString('hex')

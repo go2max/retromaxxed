@@ -87,7 +87,7 @@ This app will work on people's SD cards and saves. Changes that break these rule
 3. If the app can't identify something, it says so. It never guesses.
 4. Test anything that writes to a card on a spare card, and say which handheld and system you used.
 5. Never include games, BIOS files, passwords or personal information, in code, screenshots or issues.
-6. Only include other people's files if their licence allows it, and credit them.
+6. Only include other people's files if their licence allows it, and credit them. The [content policy](docs/content-policy.md) says what is not allowed, and [CREDITS.md](CREDITS.md) lists the work we credit.
 7. Every new tool that changes files arrives with tests in `test/`, and the tests run with `npm test` on a computer with no card. Tests change files only in folders made under the system's temporary folder (`test/temp-folders.test.ts` checks this).
 
 ## Using AI tools
@@ -96,7 +96,7 @@ That's fine. You're still responsible for the result: read it, test it, and be r
 
 ## License
 
-The project uses the [GPL-3.0 license](LICENSE). By opening a pull request, you agree that your contribution can be shared under it.
+The project uses the [GPL-3.0 license](LICENSE). By opening a pull request, you agree that your contribution can be shared under it. Before you add a library, data file or program, add it to [CREDITS.md](CREDITS.md) with its licence and address.
 
 ## Code setup
 
