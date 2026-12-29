@@ -35,6 +35,13 @@ describe('quitting while a fill runs', () => {
     expect(ask).toMatch(/Files already copied stay on the card/)
   })
 
+  it('a card that is being written is not promised a stop: the app offers to quit when it is finished', () => {
+    const ask = between(index, 'async function askStopOrKeepGoing', '\n}\n')
+    const wait = between(ask, 'if (!toolsRunning()) {', 'return\n')
+    expect(wait).toMatch(/buttons: \['Keep going', 'Quit when finished'\]/)
+    expect(wait).toMatch(/could leave the card half done/)
+  })
+
   it('a close while work runs asks, and a second close does not ask again', () => {
     const close = between(index, "window.on('close', (event) => {", '\n  })')
     expect(close).toMatch(/if \(!busy\) return/)

@@ -77,6 +77,8 @@ export function SetUp({ cards, onPick, onFocus }: { cards: SetUpCard[]; onPick: 
   const showingNew = mode === 'practice' || (asked && mode === 'new')
   useEffect(() => {
     onFocus?.(showingNew)
+    // Also when this page goes away, such as for a card the person clicked.
+    return () => onFocus?.(false)
   }, [showingNew, onFocus])
 
   if (mode === 'practice') {

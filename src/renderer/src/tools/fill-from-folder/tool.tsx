@@ -237,7 +237,7 @@ function Screen({ driveId, run, cancel, progress }: ToolScreenProps) {
               <p>{UNDO_NOTE}</p>
               {!technical ? (
                 <p>
-                  Everything recognised is ticked. {view.sections.filter((s) => ticked[s.key]).length} folders will be copied.
+                  Everything recognised is ticked. {folderCount(view.sections.filter((s) => ticked[s.key]).length)} will be copied.
                 </p>
               ) : null}
               {view.sections.map((s) => (
@@ -396,6 +396,8 @@ function Screen({ driveId, run, cancel, progress }: ToolScreenProps) {
 function timeLeft(seconds: number): string {
   return timeText(seconds)
 }
+
+const folderCount = (n: number): string => (n === 1 ? '1 folder' : `${n} folders`)
 
 export const tool: ToolScreen = {
   id: 'fill-from-folder',

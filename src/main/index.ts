@@ -1405,9 +1405,22 @@ let askingToQuit = false
 async function askStopOrKeepGoing(window: BrowserWindow): Promise<void> {
   askingToQuit = true
   try {
+    if (!toolsRunning()) {
+      // Writing a whole card, a backup or a move: cutting it off could leave a card that doesn't start, so it is finished.
+      const wait = await dialog.showMessageBox(window, {
+        type: 'question',
+        message: 'A card is still being worked on.',
+        detail: 'Stopping in the middle could leave the card half done. The app can close by itself as soon as it is finished.',
+        buttons: ['Keep going', 'Quit when finished'],
+        defaultId: 0,
+        cancelId: 0
+      })
+      if (wait.response === 1) stopAndQuit()
+      return
+    }
     const choice = await dialog.showMessageBox(window, {
       type: 'question',
-      message: 'Files are still being copied or a card is still being written.',
+      message: 'Files are still being copied.',
       detail: 'Keep going, or stop and quit? Files already copied stay on the card. The rest can be copied later.',
       buttons: ['Keep going', 'Stop and quit'],
       defaultId: 0,

@@ -1,3 +1,6 @@
+import { isDifferentCard } from '../../../core/different-card'
+import type { Drive } from '../../../core/types'
+
 /**
  * Keeps a card's page on screen while a tool is open on it. The card list is polled every few seconds, and a card can
  * drop out of one poll (busy computer, a card being written) and come back: the page used to close on the first and
@@ -28,4 +31,22 @@ export function isCardHeld(id: string): boolean {
 /** True while any tool is open on any card. A new card does not open by itself then. */
 export function anyCardHeld(): boolean {
   return holds.size > 0
+}
+
+/** What a poll of the card list means for the open page. */
+export type PollChoice = 'keep' | 'close' | { open: string }
+
+/**
+ * Decides after each poll. `lastSeen` is each card as it was last listed; `openId` the card whose page is open.
+ * With one reader every card can have the same id, so a card that comes back is compared: another card in the same
+ * place always closes the old page, also when a tool holds it, so nothing planned for one card is done to another.
+ */
+export function afterPoll(input: { openId: string | null; found: Drive[]; lastSeen: Map<string, Drive>; newId: string | null; mayOpen: boolean }): PollChoice {
+  const { openId, found, lastSeen, newId, mayOpen } = input
+  const now = openId === null ? undefined : found.find((c) => c.id === openId)
+  const before = openId === null ? undefined : lastSeen.get(openId)
+  if (openId !== null && now && before && isDifferentCard(before, now)) return mayOpen ? { open: openId } : 'close'
+  if (newId !== null && mayOpen && !anyCardHeld()) return { open: newId }
+  if (openId !== null && !now && !isCardHeld(openId)) return 'close'
+  return 'keep'
 }

@@ -1,3 +1,5 @@
+import { isDifferentCard } from '../../core/different-card'
+import type { Drive } from '../../core/types'
 import { markNeverIndex } from '../../core/never-index'
 import { checkFilled, forgetRows, planFill, planFillFromCopy, runFill, setAsideRows, type CheckRow, type FillPlan } from '../../core/fill-card'
 import { gamesPartitions } from '../../core/scan'
@@ -14,7 +16,7 @@ import type { MainTool, ToolAction, ToolContext } from '../../core/tool-types'
  *   again   sets aside the chosen files that differ, so the next run copies them again. Saves are asked, not moved.
  */
 
-const plans = new Map<string, { id: string; plan: FillPlan }>()
+const plans = new Map<string, { id: string; plan: FillPlan; card: Drive }>()
 const lastCheck = new Map<string, CheckRow[]>()
 const MAX_LISTED = 200
 const MAX_CHOSEN = 20000
@@ -85,7 +87,7 @@ const pick: ToolAction = async (context, args) => {
   await plans.get(context.drive.id)?.plan.closeSource?.().catch(() => undefined)
   const plan = kind === 'copy' ? await planFillFromCopy(picked, root) : await planFill(picked, root)
   const id = newId()
-  plans.set(context.drive.id, { id, plan })
+  plans.set(context.drive.id, { id, plan, card: context.drive })
   lastCheck.delete(context.drive.id)
   return { cancelled: false, planId: id, ...viewOf(plan) }
 }
@@ -104,7 +106,8 @@ function readRunArgs(args: unknown): { planId: string; sections: string[]; part:
 const run: ToolAction = async (context, args) => {
   const { planId, sections, part } = readRunArgs(args)
   const held = plans.get(context.drive.id)
-  if (!held || held.id !== planId) throw new Error('Preview again first')
+  // With one reader every card can have the same id: a plan made for one card is never run on another.
+  if (!held || held.id !== planId || isDifferentCard(held.card, context.drive)) throw new Error('Preview again first')
   const known = new Set(held.plan.sections.map((s) => s.key))
   if (!sections.every((k) => known.has(k))) throw new Error('Bad choice')
   const { outcome, doneEarlier } = await context.change(async () => {

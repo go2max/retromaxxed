@@ -1,4 +1,4 @@
-import { anyCardHeld, isCardHeld } from './tools/card-hold'
+import { afterPoll } from './tools/card-hold'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CardLayout, CardReport, Drive } from '../../core/types'
 import { Report } from './Report'
@@ -31,6 +31,11 @@ export function App() {
   // Set after a card has been ejected, until another card appears.
   const [ejectedId, setEjectedId] = useState<string | null>(null)
   const seen = useRef<Set<string>>(new Set())
+  /** Each card as it was last listed, to notice another card in the same reader. */
+  const lastSeen = useRef<Map<string, Drive>>(new Map())
+  /** The report on screen, for the poll, which outlives a render. */
+  const reportRef = useRef<CardReport | null>(null)
+  reportRef.current = report
   const help = useHelpLevel()
   // The Help tab covers the main area; the screen under it stays mounted, so nothing typed or opened is lost.
   const [helpView, setHelpView] = useState<{ id: string | null } | null>(null)
@@ -78,6 +83,9 @@ export function App() {
   const [guidedOpen, setGuidedOpen] = useState(false)
   const movingRef = useRef(false)
   movingRef.current = moving !== null
+  // The guided steps ask for one card after the other: a card put in for a step must not open its own page over them.
+  const guidedRef = useRef(false)
+  guidedRef.current = guidedOpen
 
   // The one start: the card the person picked opens the existing move flow, which opens the first step not done.
   const startSetUp = async (driveId: string) => {
@@ -158,8 +166,21 @@ export function App() {
         // A newly plugged-in card opens by itself. A removed one closes.
         // A tool open on a card keeps its page: a card that drops out of one poll is not closed, and a card that comes
         // back is not opened again over the tool's result (see tools/card-hold.ts).
-        if (added && answered.current && !movingRef.current && !anyCardHeld()) void open(() => window.studio.scanCardQuick(added.id))
-        else setReport((current) => (current && !current.isSample && !ids.has(current.driveId) && !isCardHeld(current.driveId) ? null : current))
+        const shown = reportRef.current
+        const choice = afterPoll({
+          openId: shown && !shown.isSample ? shown.driveId : null,
+          found,
+          lastSeen: lastSeen.current,
+          newId: added?.id ?? null,
+          mayOpen: answered.current && !movingRef.current && !guidedRef.current
+        })
+        for (const card of found) lastSeen.current.set(card.id, card)
+        if (choice === 'close') setReport((current) => (current && !current.isSample && current.driveId === shown?.driveId ? null : current))
+        else if (choice !== 'keep') {
+          // Another card in the same place: its old page closes at once, before the new card is read.
+          if (choice.open === shown?.driveId) setReport(null)
+          void open(() => window.studio.scanCardQuick(choice.open))
+        }
       } catch {
         if (!stopped) setListFailed(true)
       }
