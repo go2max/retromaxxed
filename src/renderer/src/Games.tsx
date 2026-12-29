@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { findDuplicates, REGIONS } from '../../core/duplicates'
-import { describeFilters, searchGames } from '../../core/search'
+import { describeFilters, matchGames, searchGames } from '../../core/search'
 import { FilterPanel, ActiveChips } from './games/FilterPanel'
 import { CollectionFromFilter } from './games/CollectionFromFilter'
 import type { GameFilters } from './useGameFilters'
@@ -305,13 +305,8 @@ function Listing({
     [library.games, deferredText, consoles, allowed]
   )
   // Games that match the search text alone, before the console filter. Used for the counts beside each console.
-  const textIds = useMemo(
-    () =>
-      new Set(
-        searchGames(library.games, { text: deferredText, consoles: [], allowed }).sections.flatMap((s) => s.games.map((g) => g.id))
-      ),
-    [library.games, deferredText, allowed]
-  )
+  const textMatch = useMemo(() => matchGames(library.games, { text: deferredText, allowed }), [library.games, deferredText, allowed])
+  const textIds = textMatch.ids
   const groups = useMemo(
     () => (mode === 'duplicates' ? findDuplicates(library.games, region) : []),
     [library.games, mode, region]
@@ -346,7 +341,7 @@ function Listing({
       const counts =
         consoles.length === 0
           ? result.countsByConsole
-          : searchGames(library.games, { text: deferredText, consoles: [], allowed }).countsByConsole
+          : textMatch.countsByConsole
       return counts.filter((c) => c.games > 0 || consoles.includes(c.folder))
     }
     const byFolder = new Map<string, { folder: string; name: string; games: number }>()
@@ -548,7 +543,10 @@ function AllGames({
               controls={controls}
               onToggle={(next) => view.setToggled(section.folder, next)}
             />
+            {/* Rows are drawn only for an open console. A closed one used to draw all its rows, hidden: 60 consoles, thousands of rows. */}
             <div id={controls} hidden={!open}>
+              {open && (
+                <>
               <ul className="rows">
                 {shown.map((game) => {
                   const folder = subfolderOf(game)
@@ -587,6 +585,8 @@ function AllGames({
                     Show all {section.games.length.toLocaleString()}
                   </button>
                 </p>
+              )}
+                </>
               )}
             </div>
           </section>
