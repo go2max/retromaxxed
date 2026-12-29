@@ -30,3 +30,11 @@ No file under src/main/ changed. NEW_CARDS_WRITES_ENABLED stays false.
 **Tested.** tsc --noEmit, npm run build, and vitest for help-search, help-word-links, new-cards*, new-cards-page, guide-links, guide-names, game-guide-tool. Pictures: work/365/shots2 (1080 light, 640 dark, 360 for the handheld and compare steps), taken with the practice cards by work/365/walk3.mjs.
 
 **If this breaks, look at.** pageFor() in src/core/new-cards.ts (texts and the one button); the quoted-names test in test/new-cards-page.test.ts; the focus effect and send() in NewCardsPage.tsx; the guidedOpen state in App.tsx.
+
+## Done when (issue 365)
+
+| Line | State | Test or evidence |
+|---|---|---|
+| A made-up old card becomes two ready cards on test images, Linux, macOS, Windows | not met | Writes are off (NEW_CARDS_WRITES_ENABLED = false); the practice run only; no image comparison |
+| A wrong, small, swapped or pulled card is never written; stopping loses nothing | met in the page and state machine | test/new-cards.test.ts, test/new-cards-main.test.ts (existing, still green) |
+| A person who never used Terminal gets through with one reader | needs a real device, goes on #305 | not tried |
