@@ -333,6 +333,11 @@ export interface ChangeRecord {
   removes?: boolean
   /** True for set-aside changes, the only kind whose files can be freed. */
   freeable?: boolean
+  /**
+   * Set only when the whole group is on the card (every part present, checked when read). The parts are shown as one
+   * History entry with this title, and one Undo (undoGroup) that puts all parts back.
+   */
+  group?: { id: string; title: string; index: number; count: number }
 }
 
 /** One file that freeing space would delete, or that it keeps, with the reason in plain words. */

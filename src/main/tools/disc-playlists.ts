@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { lstat, rm } from 'node:fs/promises'
 import { join, posix } from 'node:path'
-import { applyEdits, applyPlan, applyStreamedFiles, planFiles, undoChange, type TextEdit } from '../../core/changes'
+import { applyEdits, applyPlan, applyStreamedFiles, newChangeGroup, planFiles, undoChange, type TextEdit } from '../../core/changes'
 import { repointPaths } from '../../core/gamelist-edit'
 import { GAMELIST, hideInList, playlistPath, readGameList, scanDiscSets, type DiscSet, type GameListRead } from '../../core/disc-playlists'
 import { convertDisc, freeBytes, gamelistRel, makeWorkFolder, recheckDisc, scanShrink, type ShrinkDisc, type ShrinkGame } from '../../core/disc-shrink'
@@ -327,6 +327,8 @@ async function shrinkOneGame(context: ToolContext, previewed: ShrinkGame, choice
   const work = await makeWorkFolder(context.vault, tag)
   const done: string[] = []
   const title = game.title
+  // A join is three records made by one job: they show as one History entry with one Undo. A shrink alone is not grouped.
+  const group = choice === 'both' ? newChangeGroup(`Joined and shrunk ${title}`, 3) : null
   try {
     if ((await freeSpaceOf(work)) < need) return { result: 'refused', reason: 'There is not enough room on this computer for the copies. Not changed.' }
     const totalFrames = game.discs.reduce((n, d) => n + (d.plan?.logicalFrames ?? 0), 0)
@@ -357,7 +359,9 @@ async function shrinkOneGame(context: ToolContext, previewed: ShrinkGame, choice
       crc32: l.crc,
       open: async () => createReadStream(l.local)
     }))
-    const a = await context.change(() => applyStreamedFiles(drive, files, `Shrink ${title}: add the .chd copies`, () => {}, context.signal))
+    const a = await context.change(() =>
+      applyStreamedFiles(drive, files, `Shrink ${title}: add the .chd copies`, () => {}, context.signal, [], group?.tag(0))
+    )
     if (a.status !== 'done') return refuseAfter(drive, done, 'The copies could not be added to the card.')
     done.push(a.changeId)
 
@@ -377,7 +381,9 @@ async function shrinkOneGame(context: ToolContext, previewed: ShrinkGame, choice
       edits.push({ path: game.playlistRel, next: Buffer.from(names.join('\n') + '\n', 'utf8'), expectSha: null })
     }
     if (edits.length > 0) {
-      const b = await context.change(() => applyEdits(drive, { label: null, title: `Shrink ${title}: menu and playlist`, edits }))
+      const b = await context.change(() =>
+        applyEdits(drive, { label: null, title: `Shrink ${title}: menu and playlist`, edits, group: group?.tag(1) })
+      )
       if (b.status !== 'done') return refuseAfter(drive, done, 'The menu or playlist could not be changed. The copies were taken back.')
       done.push(b.changeId)
     }
@@ -387,7 +393,7 @@ async function shrinkOneGame(context: ToolContext, previewed: ShrinkGame, choice
     const oldFiles = game.discs.flatMap((d) => d.guards.map((g) => g.rel))
     const plan = await planFiles(drive, oldFiles, `Set aside the old discs of ${title}`)
     if (plan.steps.length !== oldFiles.length) return refuseAfter(drive, done, `The old discs could not all be set aside: ${plan.skipped.join(' ')}`)
-    const c = await context.change(() => applyPlan(drive, plan))
+    const c = await context.change(() => applyPlan(drive, plan, undefined, group?.tag(2)))
     if (c.status !== 'done') return refuseAfter(drive, done, 'The old discs could not be set aside. The card was put back as it was.')
     done.push(c.changeId)
 
@@ -397,7 +403,7 @@ async function shrinkOneGame(context: ToolContext, previewed: ShrinkGame, choice
       items: game.discs.map((d) => ({ name: d.chdName, console: game.consoleName })),
       reason: 'The disc images were converted to a smaller format the handheld plays. The old discs were set aside, not deleted.',
       result: 'done',
-      undo: 'In History, undo the three entries for this game, newest first. The old discs come back.'
+      undo: 'In History, undo this game with its one Undo. The old discs come back.'
     })
     return { result: 'done', reason: `Made ${game.discs.length} .chd ${game.discs.length === 1 ? 'copy' : 'copies'}. The old discs are set aside.` }
   } catch {

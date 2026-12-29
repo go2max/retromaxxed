@@ -59,6 +59,8 @@ export interface ChangesView {
   apply: () => void
   ensureHistory: () => void
   undo: (changeId: string) => void
+  /** Puts back a whole group (one History entry). The key of its running undo is `group:<id>`. */
+  undoGroup: (groupId: string, title: string) => void
   /** Freeing space: the change whose delete is running, if any, and the last result. */
   freeing: string | null
   freeResult: { changeId: string; outcome: FreeOutcome } | null
@@ -221,12 +223,13 @@ export function useChanges(driveId: string, reloadLibrary: () => void): ChangesV
     })()
   }, [driveId, preview, refreshHistory, reloadLibrary])
 
-  const undo = useCallback(
-    (changeId: string) => {
+  // One runner for a single change and for a group: the same busy flag, progress and result.
+  const runUndo = useCallback(
+    (key: string, call: () => Promise<UndoOutcome | null>) => {
       if (busy.current) return
       busy.current = true
       setConfirming(null)
-      setUndoing(changeId)
+      setUndoing(key)
       setUndoProgress(null)
       setUndoResult(null)
       setAnnouncement('Putting files back.')
@@ -236,7 +239,7 @@ export function useChanges(driveId: string, reloadLibrary: () => void): ChangesV
         })
         let result: UndoOutcome
         try {
-          result = (await window.studio.undoChange(driveId, changeId)) ?? { status: 'failed', reason: 'card-removed' }
+          result = (await call()) ?? { status: 'failed', reason: 'card-removed' }
         } catch {
           result = { status: 'failed', reason: 'other' }
         } finally {
@@ -246,7 +249,7 @@ export function useChanges(driveId: string, reloadLibrary: () => void): ChangesV
         if (!mounted.current) return
         setUndoing(null)
         setUndoProgress(null)
-        setUndoResult({ changeId, outcome: result })
+        setUndoResult({ changeId: key, outcome: result })
         reloadLibrary()
         void refreshHistory()
         setAnnouncement(
@@ -259,6 +262,16 @@ export function useChanges(driveId: string, reloadLibrary: () => void): ChangesV
       })()
     },
     [driveId, refreshHistory, reloadLibrary]
+  )
+
+  const undo = useCallback(
+    (changeId: string) => runUndo(changeId, () => window.studio.undoChange(driveId, changeId)),
+    [driveId, runUndo]
+  )
+
+  const undoGroup = useCallback(
+    (groupId: string, title: string) => runUndo(`group:${groupId}`, () => window.studio.undoGroup(driveId, groupId, title)),
+    [driveId, runUndo]
   )
 
   const previewFree = useCallback(
@@ -332,6 +345,7 @@ export function useChanges(driveId: string, reloadLibrary: () => void): ChangesV
     backToDuplicates,
     apply,
     ensureHistory,
-    undo
+    undo,
+    undoGroup
   }
 }
