@@ -107,7 +107,7 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 
 ## Saves and emulator per game (core rules)
 
-The rules for the save pages and the per-game emulator are in two pure modules. They are tested, but **no screen calls them yet**, so the field table above still reads "Typed by the person" for the save pages. Change those columns when a screen starts to use them.
+The rules for the save pages and the per-game emulator are in pure modules. They are tested. The per-game emulator suggestion is used by the panel; the save pages are not yet called by a screen, so the field table above still reads "Typed by the person" for them.
 
 | Field on the page | Filled in from | Asked when | Reason said | Code |
 |---|---|---|---|---|
@@ -118,7 +118,10 @@ The rules for the save pages and the per-game emulator are in two pure modules. 
 | Typed choice | Never overwritten while the card and the game stay the same. A new game or card clears it. | — | — | `shownValue` in `src/core/save-fill.ts` |
 | Emulator per game | A disc that fails `src/core/ps1-disc.ts` is reported first, with no other emulator suggested. Otherwise the game's own choice is kept, or the console's first choice in `data/emulators.json` is filled in. | A console with no list is left as it is | "The usual choice for psx in data/emulators.json is …" | `emulatorFill` in `src/core/game-fill.ts` |
 
-Game fixes matched by file (`data/patches.json`) are not filled in yet.
+| Game fixes for this exact file | Name, size and SHA-256 of the game file all match an entry in `data/patches.json`. Titles and words never match a file. | No entry matches, or the file was not read (nothing is offered then) | "Known fixes for this file" in the panel | `matchFixesForFile` in `src/core/patches-match.ts` |
+| Emulator suggestion in the "It starts, but breaks later" panel | Same rule as above: the disc check first (`discGate` in `src/core/fix-card.ts`), then the console's first choice. Every try is checked again on apply. | Shown with "Change" to pick any emulator the app lists | Words from `emulatorFill` | `suggestEmulator` in `src/core/fix-card.ts` |
+
+Known-fix entries marked "idea", and any change the panel can't show, are for reading only. Nothing is applied from them.
 
 ## If this breaks, look at
 
