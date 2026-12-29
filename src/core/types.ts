@@ -116,6 +116,8 @@ export interface CardReport {
   /** Plain sentences about anything we couldn't read. */
   notes: string[]
   isSample: boolean
+  /** True for the quick first look: game counts come from names, and sizes are still being added up. */
+  sizesPending?: boolean
   /** What the scan found, before a person's correction. Only set when the person has corrected the kind. */
   detectedLayout?: CardLayout
 }

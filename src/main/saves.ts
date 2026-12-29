@@ -8,6 +8,7 @@ import { cardName } from './card-name'
 import { buildSavesView, type SavesView } from '../core/saves-view'
 import { fingerprintOf, keepSaves, setDismissed, vaultIndexOf, type KeepOutcome, type VersionRef } from '../core/save-vault'
 import { markTold, readRecords, recordKeepRun, setCopyOff } from '../core/save-keep-choice'
+import { runInBackground } from './background'
 import { applyRestore, planRestore, type RestoreOutcome, type RestorePreview, type RestoreTarget } from '../core/save-restore'
 import { applyBackupRestore, planBackupRestore, type BackupRestoreOutcome, type BackupRestorePreview, type PartitionAssignment } from '../core/backup-restore'
 import { listBackups } from '../core/backup'
@@ -175,7 +176,9 @@ export function registerSaveHandlers(deps: SavesDeps): void {
     const drive = await deps.findDrive(id)
     const vault = drive && deps.vaultFor(drive)
     if (!drive || !vault) return null
-    const outcome = await keepSaves(drive, vault, { shouldStop: () => deps.isBusy() || isFlashRunning() })
+    // Queued as a background job: one at a time, stopped at its next save when the person starts something.
+    const outcome = await runInBackground(drive.id, 1, (stop) => keepSaves(drive, vault, { shouldStop: () => stop() || deps.isBusy() || isFlashRunning() }))
+    if (!outcome) return null
     // Only a run that finished is recorded, and only for a card that has a choice. Never written to the card.
     const fingerprint = fingerprintOf(drive)
     if (outcome.status === 'kept' && !outcome.incomplete && fingerprint) {

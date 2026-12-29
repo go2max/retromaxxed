@@ -30,7 +30,7 @@ const MIN_CONSOLE_FOLDERS = 3
 const MAX_DTB_BYTES = 4 * 1024 * 1024
 
 /** Looks at a card and describes it. Only ever reads. */
-export async function scanCard(drive: Drive, isSample = false): Promise<CardReport> {
+export async function scanCard(drive: Drive, isSample = false, options: { quick?: boolean } = {}): Promise<CardReport> {
   const notes: string[] = []
   const boot = await findBootPartition(drive)
   const games = await findGamesPartition(drive)
@@ -60,7 +60,7 @@ export async function scanCard(drive: Drive, isSample = false): Promise<CardRepo
   let consoles: ConsoleSummary[] = []
   if (games?.mountPath) {
     try {
-      consoles = await scanGames(games.mountPath)
+      consoles = await scanGames(games.mountPath, options.quick === true)
     } catch {
       unreadable = "The games partition couldn't be read, so this card's kind is unknown."
     }
@@ -120,7 +120,8 @@ export async function scanCard(drive: Drive, isSample = false): Promise<CardRepo
     otherFiles,
     consoles,
     notes,
-    isSample
+    isSample,
+    sizesPending: options.quick === true
   }
 }
 
@@ -378,8 +379,8 @@ export async function scanCardFolders(root: string): Promise<CardFolderScan> {
 }
 
 /** Counts games per known console in a games partition. Same rules as readLibrary, without reading titles. */
-export async function scanGames(folder: string): Promise<ConsoleSummary[]> {
-  const { games } = await listGamesIn(folder, { titles: false })
+export async function scanGames(folder: string, quick = false): Promise<ConsoleSummary[]> {
+  const { games } = await listGamesIn(folder, { titles: false, quick })
   const byFolder = new Map<string, ConsoleSummary>()
   for (const game of games) {
     const summary = byFolder.get(game.consoleFolder) ?? {

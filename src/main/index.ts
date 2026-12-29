@@ -35,6 +35,9 @@ import { installCrashGuard, rememberCardNames, registerCrashHandlers, runForcedC
 import { checkAfterEject, clearEjected, ejectedAt, markEjected } from '../core/after-eject'
 import { compareCopiesOnCard, type SameContentResult } from '../core/duplicate-content'
 import { listDrives } from '../core/drives'
+import { testCardDrives } from './test-card'
+import { dropBackgroundFor, runInBackground, setUserBusy } from './background'
+import { scanShared } from './scan-share'
 import { ejectDrive } from '../core/eject'
 import { readCleanChoice, writeCleanChoice } from '../core/cleanup-choice'
 import { sweepCard, type CleanChoice, type SweepOutcome } from '../core/card-sweep'
@@ -139,7 +142,7 @@ let artLookupRunning: Promise<Drive[]> | null = null
 async function findCards(): Promise<Drive[]> {
   const cards = (await listDrives()).filter((drive) => checkDrive(drive).ok)
   rememberCardNames(cards.map((drive) => drive.name))
-  return cards
+  return [...cards, ...testCardDrives(app.isPackaged, process.env.RK3326_STUDIO_TEST_CARD)]
 }
 
 /** Looks the drive up again every time, so a swapped or unplugged card gives null. */
@@ -388,6 +391,9 @@ function progressSender(sender: WebContents, channel: string = 'backup:progress'
 installHelpGate()
 
 // The window can only ask for these things. It never sends a file path, so it can't point us at a computer's own files.
+// Background jobs wait while the person's own work holds the computer.
+setUserBusy(() => busy || toolsRunning() || isFlashRunning() || handheldChecking())
+
 registerTools({
   findDrive,
   vaultFor,
@@ -397,10 +403,14 @@ registerTools({
   }
 })
 
+let listedBefore = new Set<string>()
 ipcMain.handle('cards:list', async (): Promise<Drive[]> => {
   const drives = await findCards()
   // Art kept for a card that is no longer on the list is dropped. The sample card is never in the list, so it is kept.
   const present = new Set([...drives.map((d) => d.id), 'sample'])
+  // A card that was listed before and is gone now: its waiting background jobs are dropped.
+  for (const id of listedBefore) if (!present.has(id)) dropBackgroundFor(id)
+  listedBefore = new Set(drives.map((d) => d.id))
   const known = new Set([
     ...artReports.keys(),
     ...artReaders.keys(),
@@ -415,7 +425,22 @@ ipcMain.handle('cards:scan', async (_event, id: unknown): Promise<CardReport | n
   // Look the drive up again: cards get swapped, and drive names get reused.
   const drive = (await findCards()).find((d) => d.id === id)
   if (!drive) return null
-  return withKindApplied(await scanCard(drive), drive, await loadCorrections())
+  return withKindApplied(await scanShared(drive, () => scanCard(drive)), drive, await loadCorrections())
+})
+
+// The quick first look: names and layout at once. The full listing (with sizes) then runs as a background job and is
+// sent to the window, which replaces the quick one. Until then the report says sizesPending.
+ipcMain.handle('cards:scan-quick', async (_event, id: unknown): Promise<CardReport | null> => {
+  const drive = (await findCards()).find((d) => d.id === id)
+  if (!drive) return null
+  const quick = withKindApplied(await scanCard(drive, false, { quick: true }), drive, await loadCorrections())
+  void runInBackground(drive.id, 0, async () => {
+    const full = withKindApplied(await scanShared(drive, () => scanCard(drive)), drive, await loadCorrections())
+    const win = BrowserWindow.getAllWindows()[0]
+    if (win && !win.isDestroyed()) win.webContents.send('cards:sizes-ready', full)
+    return full
+  }).catch(() => undefined)
+  return quick
 })
 
 // The kind of every card now plugged in, after the person's choices. Only ids, names and kinds go to the window.
@@ -423,7 +448,7 @@ ipcMain.handle('cards:kinds', async (): Promise<{ id: string; name: string; kind
   const saved = await loadCorrections()
   const out: { id: string; name: string; kind: CardLayout; empty: boolean | null }[] = []
   for (const drive of await findCards()) {
-    const report = withKindApplied(await scanCard(drive), drive, saved)
+    const report = withKindApplied(await scanShared(drive, () => scanCard(drive)), drive, saved)
     out.push({ id: drive.id, name: drive.name, kind: report.layout, empty: report.empty ?? null })
   }
   return out
@@ -512,8 +537,8 @@ ipcMain.handle('cards:cleanup-look', async (_event, id: unknown): Promise<{ foun
   if (id === 'sample' || cleanupBlocked()) return null
   const drive = await findDrive(id)
   if (!drive) return null
-  const outcome = await sweepCard(drive, { look: true })
-  return outcome.status === 'done' ? { found: outcome.found } : null
+  const outcome = await runInBackground(drive.id, 3, () => sweepCard(drive, { look: true }))
+  return outcome?.status === 'done' ? { found: outcome.found } : null
 })
 
 /** Clears the leftovers now (asked for by the person). Takes the busy flag for the short clean only. */
