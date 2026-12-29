@@ -22,6 +22,8 @@ Thumbs.db
 *.state
 # Two tiny files of made-up bytes, written by chdman for a test
 !test/fixtures/game-complete/made-by-chdman*.chd
+# A small exFAT volume with made-up files, written through a real mount, for the reader's tests
+!test/fixtures/exfat-mounted.img.gz
 
 # Built files
 node_modules/

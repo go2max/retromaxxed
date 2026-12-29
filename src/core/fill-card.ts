@@ -14,7 +14,7 @@
  * used as path parts after checks.
  */
 import { createHash } from 'node:crypto'
-import { ListBuilder, pathProblem, writeList, type ListEntry } from './file-list'
+import { ListBuilder, pathProblem, readList, writeList, type ListEntry } from './file-list'
 import { checkCopyRecord, openGamesPartition, type FillSource } from './fill-source'
 import { createReadStream, type Stats } from 'node:fs'
 import { lstat, mkdir, open, readdir, readFile, realpath, rename, statfs } from 'node:fs/promises'
@@ -760,10 +760,16 @@ export async function runFill(plan: FillPlan, options: RunOptions): Promise<RunR
   return { outcome, doneEarlier }
 }
 
-/** Writes the known list. Entries with a path the list can't hold are left out, and a failed write is not a copy failure. */
+/**
+ * Writes the known list. A fill can take several runs (saves first, going on after a stop), so the list keeps what earlier
+ * runs found; for a file in both, this run counts. Entries with a path the list can't hold are left out, and a failed write is not a copy failure.
+ */
 async function writeListSafely(file: string, entries: ListEntry[]): Promise<void> {
-  const usable = entries.filter((e) => pathProblem(e.path) === null)
-  await writeList(file, usable).catch(() => undefined)
+  const all = new ListBuilder()
+  for (const e of entries) if (pathProblem(e.path) === null) all.add(e)
+  const before = await readList(file)
+  if (before.ok) for (const e of before.entries) all.add(e)
+  await writeList(file, all.entries()).catch(() => undefined)
 }
 
 // ---- Read back ----
