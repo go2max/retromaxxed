@@ -13,7 +13,13 @@ import type {
 } from '../../../../core/portmaster-check'
 import type { ToolResult } from '../../../../core/tool-types'
 
-type Outcome = { status: 'refused'; reason: string } | { status: 'failed'; reason: 'busy' | 'card-gone' | 'cancelled' | 'failed' } | { status: 'checked'; report: PortMasterReport }
+/** A port script or folder that is not complete, from the bytes on the card. Plain sentences only. */
+interface PortFinding {
+  file: string
+  problems: { code: string; text: string; hint: boolean }[]
+}
+
+type Outcome = { status: 'refused'; reason: string } | { status: 'failed'; reason: 'busy' | 'card-gone' | 'cancelled' | 'failed' } | { status: 'checked'; report: PortMasterReport; portFiles: PortFinding[] }
 
 const NETWORK: Record<NetworkAnswer, string> = {
   'needs-wifi': 'Needs Wi-Fi',
@@ -167,6 +173,23 @@ function Result({ outcome, onAgain }: { outcome: Outcome; onAgain: () => void })
   const { report } = outcome
   return (
     <div className="result pm-result" aria-live="polite">
+      {outcome.portFiles.length > 0 && (
+        <section aria-labelledby="pm-incomplete">
+          <h3 id="pm-incomplete">Ports that are not complete</h3>
+          {outcome.portFiles.map((finding) => (
+            <article key={finding.file} className="pm-finding">
+              <p>{finding.file}</p>
+              {finding.problems.map((p) => (
+                <p key={p.text} className="small">
+                  {p.hint ? <span className="muted">Hint only: </span> : null}
+                  {p.text}
+                </p>
+              ))}
+            </article>
+          ))}
+          <p className="muted small">The app does not download anything. The black screen can also be looked at with the Black screen tool.</p>
+        </section>
+      )}
       {report.notes.map((note) => (
         <p key={note} className="muted">
           {note}
@@ -204,7 +227,11 @@ function Screen({ run, cancel }: ToolScreenProps) {
       return
     }
     const value = result.value as CheckResult
-    setOutcome(value.status === 'refused' ? { status: 'refused', reason: value.reason } : { status: 'checked', report: value.report })
+    setOutcome(
+      value.status === 'refused'
+        ? { status: 'refused', reason: value.reason }
+        : { status: 'checked', report: value.report, portFiles: (value as { portFiles?: PortFinding[] }).portFiles ?? [] }
+    )
   }
 
   return (
