@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { ArtImage, Game } from '../../core/types'
 import type { PickedPicture, PictureChangePreview, ArtPictureOutcome } from '../../core/picture-change'
 import { CROP_PRESETS, type CropBox, type CropPreset } from '../../core/art-crop'
+import { suggestCrop } from '../../core/picture-fill'
+import { useHelpLevel } from './help-level/useHelpLevel'
 
 /*
  * Change one game's picture: choose a file, see the old and new pictures side by side, then save or cancel.
@@ -228,6 +230,11 @@ function CropPanel({
   onPreview: (picked: { token: string; from: { width: number; height: number }; to: { width: number; height: number } }) => void
 }) {
   const [preset, setPreset] = useState<CropPreset>('whole')
+  // "Do it for me" fills in the part to keep and says why. The person's own choice is never replaced by it.
+  const help = useHelpLevel()
+  const [filled, setFilled] = useState<{ reason: string } | null>(null)
+  const [revealed, setRevealed] = useState(false)
+  const [personChose, setPersonChose] = useState(false)
   const [box, setBox] = useState<CropBox | null>(null)
   const [size, setSize] = useState<{ width: number; height: number } | null>(null)
   const [url, setUrl] = useState<{ src: string | null; loaded: boolean }>({ src: null, loaded: false })
@@ -272,12 +279,26 @@ function CropPanel({
     }
   }, [driveId, game.id])
 
-  async function choose(next: CropPreset) {
+  async function choose(next: CropPreset, byPerson = true) {
     setPreset(next)
     setMessage(null)
+    if (byPerson) setPersonChose(true)
     const picked = await window.studio.cropPresetBox(driveId, game.id, next).catch(() => null)
     if (picked) setBox(picked)
   }
+
+  // Once the picture's size is known, "Do it for me" picks the part to keep, unless the person has already chosen.
+  const autoDone = useRef(false)
+  useEffect(() => {
+    if (!help.loaded || help.level !== 'auto' || !size || personChose || autoDone.current) return
+    autoDone.current = true
+    const fill = suggestCrop(size.width, size.height)
+    if (fill.preset === null) return
+    setFilled({ reason: fill.reason })
+    void choose(fill.preset, false)
+    // choose only reads the id and the preset; it is not a dependency of the fill.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [help.loaded, help.level, size, personChose])
 
   function setField(key: keyof CropBox, raw: string) {
     const value = Number(raw)
@@ -326,14 +347,26 @@ function CropPanel({
               )}
             </div>
           </div>
-          <fieldset className="art-change-modes">
-            <legend className="small">Keep</legend>
-            {CROP_PRESETS.map((p) => (
-              <label className="small" key={p.id}>
-                <input type="radio" name={`crop-${game.id}`} checked={preset === p.id} disabled={busy} onChange={() => void choose(p.id)} /> {p.label}
-              </label>
-            ))}
-          </fieldset>
+          {filled && !personChose && help.level === 'auto' && !revealed ? (
+            <div className="filled-in">
+              <p>
+                <span>Keep</span>: <strong>{CROP_PRESETS.find((p) => p.id === preset)?.label}</strong>
+              </p>
+              <p className="muted small" id={`crop-reason-${game.id}`}>{filled.reason}</p>
+              <button type="button" className="link" aria-describedby={`crop-reason-${game.id}`} onClick={() => setRevealed(true)}>
+                Change
+              </button>
+            </div>
+          ) : (
+            <fieldset className="art-change-modes">
+              <legend className="small">Keep</legend>
+              {CROP_PRESETS.map((p) => (
+                <label className="small" key={p.id}>
+                  <input type="radio" name={`crop-${game.id}`} checked={preset === p.id} disabled={busy} onChange={() => void choose(p.id)} /> {p.label}
+                </label>
+              ))}
+            </fieldset>
+          )}
           <div className="art-crop-fields">
             {(['x', 'y', 'width', 'height'] as const).map((key) => (
               <label className="small" key={key}>

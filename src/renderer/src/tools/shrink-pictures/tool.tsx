@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import type { ToolScreen, ToolScreenProps } from '../index'
 import './tool.css'
+import { suggestPictureSide } from '../../../../core/picture-fill'
+import { useHelpLevel } from '../../help-level/useHelpLevel'
 
 /* What the main process sends. Names and paths come from the card: they are shown as text only. */
 type State = 'to-shrink' | 'damaged' | 'unreadable' | 'too-large' | 'missing' | 'not-a-file' | 'bigger'
@@ -73,6 +75,10 @@ function plural(n: number, word: string): string {
 
 function Screen({ run, cancel, progress }: ToolScreenProps) {
   const [size, setSize] = useState<320 | 480>(480)
+  const help = useHelpLevel()
+  // The size is suggested with its reason. The screen size of the handheld is not known to the app, so it says so.
+  const sizeReason = suggestPictureSide(null).reason
+  const [sizeTyped, setSizeTyped] = useState(false)
   const [look, setLook] = useState<Look | null>(null)
   const [busy, setBusy] = useState<'looking' | 'making' | null>(null)
   const [message, setMessage] = useState<string | null>(null)
@@ -121,11 +127,12 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
         <legend>Largest side</legend>
         {SIZES.map((s) => (
           <label key={s} className="smp-size">
-            <input type="radio" name="smp-size" value={s} checked={size === s} onChange={() => setSize(s)} disabled={busy !== null} />
+            <input type="radio" name="smp-size" value={s} checked={size === s} onChange={() => { setSize(s); setSizeTyped(true) }} disabled={busy !== null} />
             {s} pixels
           </label>
         ))}
       </fieldset>
+      {help.level === 'auto' && !sizeTyped && <p className="muted small">{sizeReason}</p>}
 
       {message && <p role="status">{message}</p>}
 
