@@ -4,8 +4,8 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpath, rmSync, wri
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
-import "node:child_process";
 import "node:fs/promises";
+import "node:child_process";
 import { promisify } from "node:util";
 import "node:stream";
 import "node:events";
