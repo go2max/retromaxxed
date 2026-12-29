@@ -103,9 +103,39 @@ export function searchGames(
   }
 }
 
+/**
+ * The same matching as searchGames, but only the ids that match and the counts per console. No ranking or sorting,
+ * so it is quick on a big list. Used where only the number or the set is needed.
+ */
+export function matchGames(
+  games: Game[],
+  query: { text: string; allowed?: ReadonlySet<string> | null }
+): { ids: Set<string>; countsByConsole: { folder: string; name: string; games: number }[] } {
+  const text = normaliseText(query.text)
+  const words = text ? text.split(' ') : []
+  const allowed = query.allowed ?? null
+  const ids = new Set<string>()
+  const countsMap = new Map<string, { folder: string; name: string; games: number }>()
+  for (const game of games) {
+    const s = searchable(game)
+    const count = countsMap.get(game.consoleFolder) ?? { folder: game.consoleFolder, name: game.consoleName, games: 0 }
+    countsMap.set(game.consoleFolder, count)
+    if ((allowed === null || allowed.has(game.id)) && words.every((w) => s.title.includes(w) || s.file.includes(w))) {
+      count.games++
+      ids.add(game.id)
+    }
+  }
+  return {
+    ids,
+    countsByConsole: [...countsMap.values()].sort((a, b) => b.games - a.games || a.name.localeCompare(b.name))
+  }
+}
+
 /** Numbers compare by value, so "Game 2" comes before "Game 10". */
+// One collator, built once: creating one per comparison made sorting thousands of games slow.
+const NATURAL = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
 export function compareNatural(a: string, b: string): number {
-  return a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' })
+  return NATURAL.compare(a, b)
 }
 
 /**

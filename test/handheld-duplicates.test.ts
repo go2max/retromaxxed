@@ -13,7 +13,7 @@ import type { Game } from '../src/core/types'
 const linux = process.platform === 'linux'
 const CONSOLE_NAMES: Record<string, string> = { snes: 'Super Nintendo', gba: 'Game Boy Advance', nes: 'Nintendo (NES)', psx: 'PlayStation', mame: 'MAME', ports: 'Ports' }
 
-interface Row { group: string; console: string; file: string; save: boolean; keep: boolean }
+interface Row { group: string; console: string; file: string; save: boolean; keep: boolean; bytes: number }
 
 /** The shared table. Blank and "#" lines are skipped; the header line is skipped. */
 function table(): Row[] {
@@ -21,16 +21,16 @@ function table(): Row[] {
   const rows: Row[] = []
   for (const line of text.split('\n')) {
     if (line === '' || line.startsWith('#') || line.startsWith('group\t')) continue
-    const [group, console, file, save, keep] = line.split('\t')
+    const [group, console, file, save, keep, bytes] = line.split('\t')
     if (group === undefined || console === undefined || file === undefined || save === undefined || keep === undefined) {
       throw new Error(`The table line has the wrong number of columns: ${line}`)
     }
-    rows.push({ group, console, file, save: save === '1', keep: keep === '1' })
+    rows.push({ group, console, file, save: save === '1', keep: keep === '1', bytes: bytes === undefined ? 100 : Number(bytes) })
   }
   return rows
 }
 
-/** The groups the table expects: members (sorted) and the one copy to keep, by group name. */
+/** The groups the table expects: members (sorted) and the one copy to keep ('' for a tie, which is asked), by name. */
 function expectedGroups(rows: Row[]): { members: string[]; keep: string; name: string }[] {
   const byName = new Map<string, Row[]>()
   for (const row of rows) {
@@ -39,8 +39,8 @@ function expectedGroups(rows: Row[]): { members: string[]; keep: string; name: s
   }
   return [...byName.entries()].map(([name, members]) => {
     const keeps = members.filter((m) => m.keep)
-    if (keeps.length !== 1) throw new Error(`Group ${name} needs exactly one keep, has ${keeps.length}`)
-    return { name, members: members.map((m) => `${m.console}/${m.file}`).sort(), keep: `${keeps[0]!.console}/${keeps[0]!.file}` }
+    if (keeps.length > 1 || (keeps.length === 0 && !name.startsWith('tie'))) throw new Error(`Group ${name} has ${keeps.length} copies to keep`)
+    return { name, members: members.map((m) => `${m.console}/${m.file}`).sort(), keep: keeps[0] ? `${keeps[0].console}/${keeps[0].file}` : '' }
   })
 }
 
@@ -53,12 +53,12 @@ function desktopGroups(rows: Row[], preferred?: string): { members: string[]; ke
     consoleName: CONSOLE_NAMES[r.console] ?? r.console,
     fileName: r.file,
     title: r.file,
-    bytes: 100,
+    bytes: r.bytes,
     hasSave: r.save
   }))
   return findDuplicates(games, preferred).map((g) => ({
     members: g.copies.map((c) => c.game.id).sort(),
-    keep: g.copies.find((c) => c.suggestedKeep)!.game.id
+    keep: g.copies.find((c) => c.suggestedKeep)?.game.id ?? ''
   }))
 }
 
@@ -75,7 +75,7 @@ function handheldGroups(rows: Row[], preferred = ''): { members: string[]; keep:
   if (!workDir) workDir = mkdtempSync(join(tmpdir(), 'rk3326-dup-'))
   const index = join(workDir, `index-${rows.length}-${preferred || 'none'}.tsv`)
   // The index lists every plain file; the awk applies the game-extension rule itself.
-  writeFileSync(index, rows.map((r) => ['G', 'home', r.console, r.file, r.file, '100', r.save ? '1' : '0'].join('\t')).join('\n') + '\n')
+  writeFileSync(index, rows.map((r) => ['G', 'home', r.console, r.file, r.file, String(r.bytes), r.save ? '1' : '0'].join('\t')).join('\n') + '\n')
   const program = `${duplicateTablesAwk()}\n${duplicateGroupsAwk()}`
   const run = spawnSync('awk', ['-F\t', '-v', `PREF=${preferred}`, program, index], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } })
   if (run.status !== 0) throw new Error(`awk failed: ${run.stderr}`)

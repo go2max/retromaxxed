@@ -10,6 +10,7 @@
  * listModels only reads. planModel only reads. Only applyModel writes.
  */
 import { createHash } from 'node:crypto'
+import { normaliseBoard } from './systems'
 import { createReadStream, constants as fsConstants } from 'node:fs'
 import { copyFile, lstat, mkdir, open, readdir, readFile, rename, rm, rmdir, stat, statfs } from 'node:fs/promises'
 import { basename, join } from 'node:path'
@@ -129,7 +130,16 @@ export async function listModels(bootMountPath: string, oldScreenKeys: string[])
  * Chooses a folder without guessing. Exactly one matching screen picks that folder. Anything else returns the list
  * for the person to choose from. Even a single pick should be shown to the person before applyModel.
  */
-export function pickModel(folders: ModelFolder[]): ModelPick {
+export function pickModel(folders: ModelFolder[], cardBoard?: string | null): ModelPick {
+  // With the card's board given (the move passes it), a folder must match the board AND the screen. A card whose board
+  // isn't known is never picked from the screen alone: the list is shown instead.
+  if (cardBoard !== undefined) {
+    const wanted = cardBoard === null || cardBoard.trim() === '' ? null : normaliseBoard(cardBoard)
+    if (wanted === null) return { status: 'choose', folders }
+    const both = folders.filter((f) => f.sameScreen && normaliseBoard(f.board) === wanted)
+    if (both.length === 1) return { status: 'picked', folder: both[0]!.folder }
+    return { status: 'choose', folders }
+  }
   const matches = folders.filter((f) => f.sameScreen)
   if (matches.length === 1) return { status: 'picked', folder: matches[0]!.folder }
   return { status: 'choose', folders }
