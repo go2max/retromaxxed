@@ -7,6 +7,7 @@ import rawBios from '../../data/bios.json'
 import { TEMP_SUFFIX } from './backup'
 import { allConsoles, consoleInfo, consoleName } from './consoles'
 import { listGamesIn, type ListedFile } from './listing'
+import { isThemeName } from './theme-name'
 import { isSaveFileName, PSP_SAVE_FOLDERS } from './saves'
 import { gamesPartitions } from './scan'
 import { checkDrive } from './safety'
@@ -952,11 +953,11 @@ function validatePlanned(raw: unknown): PlannedFile[] | null {
   for (const item of raw) {
     if (!isObject(item)) return null
     const { path, bytes, crc32: sum, dirs } = item
-    if (typeof path !== 'string' || !isSafeRelative(path) || fileRefusal(path) !== null) return null
+    if (typeof path !== 'string' || !isSafeRelative(path) || unpackPathRefusal(path) !== null) return null
     if (typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes < 0) return null
     if (typeof sum !== 'number' || !Number.isSafeInteger(sum) || sum < 0 || sum > 0xffffffff) return null
     if (!Array.isArray(dirs) || dirs.length > MAX_UNPACK_FILES) return null
-    if (!dirs.every((d) => typeof d === 'string' && isSafeRelative(d) && fileRefusal(d) === null)) return null
+    if (!dirs.every((d) => typeof d === 'string' && isSafeRelative(d) && unpackPathRefusal(d) === null)) return null
     out.push({ path, bytes, crc32: sum, dirs: dirs as string[] })
   }
   return out
@@ -1000,7 +1001,8 @@ function validateAdded(raw: unknown, kind: 'add' | 'unpack', allowEmpty = false)
   for (const item of raw) {
     if (!isObject(item)) return null
     const { path, newSha, newBytes, dirs } = item
-    if (!isSafeRelative(path) || fileRefusal(path) !== null) return null
+    const refuse = kind === 'unpack' ? unpackPathRefusal : fileRefusal
+    if (!isSafeRelative(path) || refuse(path) !== null) return null
     if (kind === 'add' && !NEW_TEXT.test(path)) return null
     if (seen.has(path.toLowerCase())) return null
     seen.add(path.toLowerCase())
@@ -1008,7 +1010,7 @@ function validateAdded(raw: unknown, kind: 'add' | 'unpack', allowEmpty = false)
     const largest = kind === 'unpack' ? Number.MAX_SAFE_INTEGER : MAX_NEW_TEXT_BYTES
     if (typeof newBytes !== 'number' || !Number.isSafeInteger(newBytes) || newBytes < 0 || newBytes > largest) return null
     if (!Array.isArray(dirs) || dirs.length > most) return null
-    if (!dirs.every((d) => isSafeRelative(d) && fileRefusal(d) === null)) return null
+    if (!dirs.every((d) => isSafeRelative(d) && refuse(d) === null)) return null
     out.push({ path, newSha, newBytes, dirs: dirs as string[] })
   }
   return out
@@ -1831,7 +1833,37 @@ export async function applyStreamedFiles(
   if (!Array.isArray(guards) || guards.length > MAX_UNPACK_FILES || !guards.every((g) => isSafeRelative(g))) {
     return { status: 'failed', reason: 'other' }
   }
-  return exclusive(() => runStreamedFiles(drive, files, reason, onProgress, signal, guards), { status: 'failed', reason: 'other' })
+  return exclusive(() => runStreamedFiles(drive, files, reason, onProgress, signal, guards, fileRefusal), { status: 'failed', reason: 'other' })
+}
+
+/**
+ * Adds the files of one theme as one change (theme-install.ts). Same rules as applyStreamedFiles, except that files
+ * may go inside one theme folder (themes/<name>/...), which fileRefusal keeps out for every other change. Refused
+ * if any file exists already. Undo removes them exactly as for any unpack.
+ */
+export async function applyThemeFiles(
+  drive: Drive,
+  files: StreamedFile[],
+  reason: string,
+  onProgress: OnProgress = () => {},
+  signal?: AbortSignal
+): Promise<ApplyOutcome> {
+  if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
+  return exclusive(() => runStreamedFiles(drive, files, reason, onProgress, signal, [], themeRefusal), { status: 'failed', reason: 'other' })
+}
+
+/** A file inside one theme folder: themes/<name>/..., with a name isThemeName accepts and no other restricted part. */
+export function themeRefusal(rel: string): string | null {
+  const parts = rel.split('/')
+  if (parts.length < 2 || parts[0] !== 'themes' || !isThemeName(parts[1])) return 'is outside one theme folder'
+  return fileRefusal(parts.slice(1).join('/'))
+}
+
+/** Unpack records may hold a theme file (see themeRefusal) as well as what fileRefusal allows. */
+function unpackPathRefusal(rel: string): string | null {
+  // The themes folder itself may be a folder an unpack created (a theme's files sit in it).
+  if (rel === 'themes') return null
+  return fileRefusal(rel) === null || themeRefusal(rel) === null ? null : fileRefusal(rel)
 }
 
 function isAddKind(kind: StoredRecord['kind']): boolean {
@@ -1851,7 +1883,8 @@ async function runStreamedFiles(
   reason: string,
   onProgress: OnProgress,
   signal: AbortSignal | undefined,
-  guards: string[]
+  guards: string[],
+  refuse: (rel: string) => string | null
 ): Promise<ApplyOutcome> {
   const failed = (reason: ChangeFailure): ApplyOutcome => ({ status: 'failed', reason })
   const title = titleText(reason)
@@ -1864,7 +1897,7 @@ async function runStreamedFiles(
   let totalBytes = 0
   for (const f of files) {
     if (!isObject(f) || typeof f.path !== 'string' || typeof f.open !== 'function') return failed('other')
-    if (!isSafeRelative(f.path) || fileRefusal(f.path) !== null) return failed('other')
+    if (!isSafeRelative(f.path) || refuse(f.path) !== null) return failed('other')
     if (seen.has(f.path.toLowerCase())) return failed('other')
     seen.add(f.path.toLowerCase())
     if (!Number.isSafeInteger(f.bytes) || f.bytes < 0) return failed('other')
