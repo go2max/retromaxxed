@@ -331,6 +331,11 @@ allowed_entry() { # kind group a b c d
       case "$c" in -) ;; *) return 1 ;; esac
       ;;
     ovnew) is_override_file "$a" || return 1 ;;
+    rmpnew)
+      is_remap_file "$a" || return 1
+      case "$d" in ''|*[!0-9a-f]*) return 1 ;; esac
+      [ "${#d}" -eq 64 ] || return 1
+      ;;
     ovkey)
       is_override_file "$a" || return 1
       case "$b" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac
@@ -422,6 +427,16 @@ undo_entry() { # kind group a b c d
       fi
       # Removed only when nothing is left in it. A file with the person's own lines in it is kept.
       if [ -f "$a" ] && [ ! -L "$a" ] && ! grep -q '[^[:space:]]' "$a"; then rm -f -- "$a" || return 1; fi
+      ;;
+    rmpnew)
+      # Removed only while it still holds what the app wrote. A file the person changed is kept and reported.
+      # A copy left by a power cut before the swap (the .rk3326-tmp file) goes too, when it is the one the app wrote.
+      tmp="$a.rk3326-tmp"
+      if [ -f "$tmp" ] && [ ! -L "$tmp" ] && [ "$(file_sha "$tmp")" = "$d" ]; then rm -f -- "$tmp" || return 1; fi
+      [ -e "$a" ] || [ -L "$a" ] || return 0
+      if [ -f "$a" ] && [ ! -L "$a" ] && [ "$(file_sha "$a")" = "$d" ]; then rm -f -- "$a" || return 1; return 0; fi
+      say "left alone a remap file that was changed after the app made it"
+      return 0
       ;;
     ovkey)
       # Takes back exactly the line the app added. A line the person changed is left alone and the entry is dropped.
@@ -1766,6 +1781,139 @@ apply_core_overrides() {
     done
   done
   write_choice_notes
+  return 0
+}
+
+# ---- Button layouts (set in the app): RetroArch remap files, per console, per folder or per game ----
+
+# The card's layouts: one line per layout, "scope<TAB>core<TAB>target<TAB>v0,...,v15" (see src/core/button-layouts.ts).
+# Each file is config/remaps/<core>/<name>.rmp in every RetroArch folder: <core> for a console, the folder or the game
+# name for the others. RetroArch reads the game file first, then the folder, then the core.
+LAYOUT_CHOICE="$CARD/button-layouts.txt"
+REMAP_NAMES=(b y select start up down left right a x l r l2 r2 l3 r3)
+
+# A core name RetroArch uses (its corename), 1 to 41 characters: letters, digits, space, plus, underscore, dash.
+layout_core_ok() {
+  printf '%s' "$1" | grep -qE '^[A-Za-z0-9][A-Za-z0-9 +_-]{0,40}$'
+}
+
+# A folder or game name: starts with a letter or digit, no "..", at most 120 characters. No slash, no quote, no control.
+layout_target_ok() {
+  printf '%s' "$1" | grep -qE "^[A-Za-z0-9][A-Za-z0-9 ._()&'+-]{0,119}$" || return 1
+  case "$1" in *..*) return 1 ;; esac
+  return 0
+}
+
+# True for a remap file this app may write: <config>/remaps/<core>/<name>.rmp under /home/ark/.config/, not a link.
+is_remap_file() {
+  case "$1" in *..*) return 1 ;; "$FS"/home/ark/.config/*) ;; *) return 1 ;; esac
+  [ "$(basename -- "${1%/*/*}")" = remaps ] || return 1
+  case "$(basename -- "$1")" in *.rmp) ;; *) return 1 ;; esac
+  layout_core_ok "$(basename -- "${1%/*}")" || return 1
+  [ ! -L "$1" ] && [ ! -L "${1%/*}" ] && [ ! -L "${1%/*/*}" ]
+}
+
+# Writes one layout file for one RetroArch folder. A file that is already there is never replaced: it is reported and
+# left alone. The journal line is written before the file, with its checksum, so undo removes it only while it is unchanged.
+remap_write() { # config-dir core name group values
+  local dir="$1" core="$2" name="$3" group="$4" values="$5" f made tmp sha i
+  local -a vals=()
+  f="$dir/remaps/$core/$name.rmp"
+  IFS=, read -ra vals <<< "$values"
+  if [ -e "$f" ] || [ -L "$f" ]; then
+    CHOICE_NOTES+=("Button layout: $core already has a remap file for $name, so nothing was written for it. It is left as it is.")
+    return 0
+  fi
+  is_remap_file "$f" || return 1
+  is_override_dir "$dir" || return 1
+  for made in "$dir" "$dir/remaps" "$dir/remaps/$core"; do
+    if [ ! -e "$made" ]; then
+      mkdir -- "$made" || return 1
+      journal mkdir "$group" "$made" - - - || return 1
+    fi
+  done
+  [ -d "$dir/remaps/$core" ] && [ ! -L "$dir/remaps/$core" ] || return 1
+  tmp="$f.rk3326-tmp"
+  : > "$tmp" || return 1
+  for i in "${!REMAP_NAMES[@]}"; do
+    printf 'input_player1_btn_%s = "%s"\n' "${REMAP_NAMES[$i]}" "${vals[$i]}" >> "$tmp" || { rm -f -- "$tmp"; return 1; }
+  done
+  flush "$tmp"
+  sha=$(file_sha "$tmp")
+  journal rmpnew "$group" "$f" - - "$sha" || { rm -f -- "$tmp"; return 1; }
+  mv -f -- "$tmp" "$f" || { rm -f -- "$tmp"; return 1; }
+  return 0
+}
+
+# Applies button-layouts.txt. A missing file takes back every layout the app wrote. A damaged file, a line that is not
+# allowed, or a layout that leaves Select (the menu shortcut) or Start without a button changes nothing, and says why.
+apply_button_layouts() {
+  apply_button_layouts_card
+  write_choice_notes
+}
+
+apply_button_layouts_card() {
+  local line scope core target list cfg dir tag n name group
+  local -a rows=() vals=()
+  local -a seen=()
+  if [ ! -e "$LAYOUT_CHOICE" ] && [ ! -L "$LAYOUT_CHOICE" ]; then
+    restore_matching 'rmp:*'
+    return 0
+  fi
+  if [ -L "$LAYOUT_CHOICE" ] || [ ! -f "$LAYOUT_CHOICE" ] || [ "$(wc -c < "$LAYOUT_CHOICE" | tr -d ' ')" -gt 8192 ]; then
+    CHOICE_NOTES+=("Button layouts: button-layouts.txt is not a plain file this app reads, so nothing was changed.")
+    return 0
+  fi
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    [ -n "$line" ] || continue
+    IFS=$'\t' read -r scope core target list extra <<< "$line"
+    if [ -n "$extra" ] || [ -z "$list" ]; then
+      CHOICE_NOTES+=("Button layouts: a line in button-layouts.txt is not in the right form, so nothing was changed.")
+      return 0
+    fi
+    case "$scope" in core) [ "$target" = - ] || { CHOICE_NOTES+=("Button layouts: a console layout must have - as its target, so nothing was changed."); return 0; } ;;
+      folder|game) layout_target_ok "$target" || { CHOICE_NOTES+=("Button layouts: a name in button-layouts.txt is not allowed, so nothing was changed."); return 0; } ;;
+      *) CHOICE_NOTES+=("Button layouts: a scope in button-layouts.txt is not known, so nothing was changed."); return 0 ;;
+    esac
+    layout_core_ok "$core" || { CHOICE_NOTES+=("Button layouts: a core name in button-layouts.txt is not allowed, so nothing was changed."); return 0; }
+    IFS=, read -ra vals <<< "$list"
+    [ "${#vals[@]}" -eq 16 ] || { CHOICE_NOTES+=("Button layouts: a layout in button-layouts.txt needs 16 buttons, so nothing was changed."); return 0; }
+    n=0; seen=()
+    for v in "${vals[@]}"; do
+      case "$v" in -1) ;; ''|*[!0-9]*) n=-1; break ;; *) [ "$v" -le 15 ] || { n=-1; break; } ;; esac
+      if [ "$v" != -1 ]; then
+        case " ${seen[*]} " in *" $v "*) n=-1; break ;; esac
+        seen+=("$v")
+      fi
+    done
+    if [ "$n" = -1 ]; then
+      CHOICE_NOTES+=("Button layouts: a layout in button-layouts.txt has a button number that is not allowed, so nothing was changed.")
+      return 0
+    fi
+    if [ "${vals[2]}" = -1 ] || [ "${vals[3]}" = -1 ]; then
+      CHOICE_NOTES+=("Button layouts: a layout leaves Select (the menu shortcut) or Start without a button, so nothing was changed.")
+      return 0
+    fi
+    rows+=("$scope"$'\t'"$core"$'\t'"$target"$'\t'"$list")
+  done < "$LAYOUT_CHOICE"
+  # Everything the app wrote before is taken back, newest first, then the card's layouts are written.
+  restore_matching 'rmp:*'
+  for line in "${rows[@]}"; do
+    IFS=$'\t' read -r scope core target list <<< "$line"
+    if [ "$scope" = core ]; then name="$core"; else name="$target"; fi
+    for cfg in "${RETROARCH_CFGS[@]}"; do
+      tag=${cfg%/retroarch.cfg}; tag=${tag##*/}
+      dir=$(override_config_dir "$cfg")
+      if [ -z "$dir" ]; then
+        CHOICE_NOTES+=("Button layout for $name in $tag: the config folder in $tag/retroarch.cfg is not one this app accepts, so nothing was written.")
+        continue
+      fi
+      group="rmp:$tag:$scope:$core:$name"
+      remap_write "$dir" "$core" "$name" "$group" "$list" ||
+        CHOICE_NOTES+=("Button layout for $name in $tag could not be written. The file is left as it was.")
+    done
+  done
   return 0
 }
 
@@ -3354,6 +3502,7 @@ before_stage() {
   apply_ui_mode
   apply_console_menu
   apply_core_overrides
+  apply_button_layouts
   apply_timezone
   apply_clock
   apply_theme
