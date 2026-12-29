@@ -33,8 +33,8 @@ export const SLOW_SHARE = 2 / 3
 export const FIT_FACTOR = 3
 
 /** What a job was. Each kind is written by the main process when the job ends (see recordJob in main/tools/card-health.ts). */
-export type HealthKind = 'speed' | 'check' | 'capacity' | 'fill' | 'format'
-export const HEALTH_KINDS: readonly HealthKind[] = ['speed', 'check', 'capacity', 'fill', 'format']
+export type HealthKind = 'speed' | 'check' | 'capacity' | 'fill' | 'format' | 'setup' | 'problem'
+export const HEALTH_KINDS: readonly HealthKind[] = ['speed', 'check', 'capacity', 'fill', 'format', 'setup', 'problem']
 
 export interface HealthLine {
   /** Order the lines were recorded in. Always increases, even when the computer's clock goes backwards. */

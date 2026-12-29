@@ -33,6 +33,7 @@ import type { CheckResult } from '../../core/card-errors'
 import type { SpeedOutcome } from '../../core/card-speed'
 import type { Judgement } from '../../core/card-capacity'
 import { capacityOutcome } from '../../core/card-health'
+import type { SetUpStep } from '../new-cards'
 import { DIR as MY_CARDS_DIR, remember as rememberHere, rename as renameRecord } from './my-cards'
 import { loadCards } from '../../core/my-cards'
 import { countWords, secondsSince, speedChangeSentence } from '../../core/job-time'
@@ -124,6 +125,36 @@ export async function recordCheckResult(drive: Drive, result: CheckResult, files
 export async function recordCapacityJudgement(drive: Drive, judgement: Judgement, startMs: number | null = null): Promise<void> {
   const word = capacityOutcome(judgement.kind)
   await recordJob(drive, { kind: 'capacity', error: word.error, summary: word.summary, seconds: secondsSince(startMs) })
+}
+
+const SET_UP_STEP_WORDS: Record<SetUpStep['step'], string> = {
+  'copy-old': 'Copy of the old card',
+  'write-system': 'System card written',
+  'write-games': 'Games card written',
+  look: 'Look copied',
+  measure: 'Speed measured'
+}
+
+const SET_UP_STATUS_WORDS: Record<string, string> = {
+  done: 'finished',
+  measured: 'finished',
+  'not-available': 'not run (writing is off)',
+  'not-measured': 'not measured'
+}
+
+/** One guided set-up step: its own line with time and result, then one line per problem it found. Never throws. */
+export async function recordSetUpStep(step: SetUpStep): Promise<void> {
+  const finished = step.status in SET_UP_STATUS_WORDS
+  const status = SET_UP_STATUS_WORDS[step.status] ?? step.status.replace(/-/g, ' ')
+  await recordJob(step.drive, {
+    kind: 'setup',
+    error: !finished && step.status !== 'not-available',
+    summary: `Set-up: ${SET_UP_STEP_WORDS[step.step]}, ${status}.`,
+    seconds: secondsSince(step.startedMs)
+  })
+  for (const problem of step.problems) {
+    await recordJob(step.drive, { kind: 'problem', error: true, summary: problem, seconds: null })
+  }
 }
 
 /** A card filled from a folder. Stopped or partly done fills say so; nothing about the card's quality. */
