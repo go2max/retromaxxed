@@ -1211,6 +1211,8 @@ function createWindow(): void {
   window.on('close', (event) => {
     if (!busy) return
     event.preventDefault()
+    // A system quit does not wait for a person: askToQuitForSystem() quits when the write in progress is finished.
+    if (systemQuit) return
     void dialog.showMessageBox(window, {
       type: 'info',
       message: 'RK3326 Studio is still moving files or writing a card. Wait for it to finish before closing, so nothing is left half-done.',
@@ -1226,6 +1228,31 @@ function createWindow(): void {
   if (!app.isPackaged && devUrl) void window.loadURL(devUrl)
   else void window.loadFile(join(import.meta.dirname, '../renderer/index.html'))
 }
+
+/** Set when the system (shutdown, sign-out, a terminate signal) asks the app to quit. */
+let systemQuit = false
+
+/**
+ * The system asks the app to quit. With nothing being written it quits at once. While a card is being written it waits for
+ * the current file to finish (the busy flag clears only then), and quits after that. It never shows a question, so the
+ * shutdown is not held up by a dialog.
+ */
+function askToQuitForSystem(): void {
+  if (systemQuit) return
+  systemQuit = true
+  if (!busy) {
+    app.quit()
+    return
+  }
+  const timer = setInterval(() => {
+    if (busy) return
+    clearInterval(timer)
+    app.quit()
+  }, 500)
+}
+process.on('SIGTERM', askToQuitForSystem)
+process.on('SIGHUP', askToQuitForSystem)
+app.on('session-end', askToQuitForSystem)
 
 /**
  * True when no card job, change plan, reading check, compare, tool, move step or flash is running. The update check and
