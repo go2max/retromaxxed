@@ -895,6 +895,7 @@ button.outline.danger { border-color: var(--red); color: var(--red); }
 .help-level-choice p { color: var(--muted); }
 .filled-in { display: grid; gap: 0.25rem; padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
 .filled-in p { margin: 0; }
+.filled-in button.link { justify-self: start; }
 .more-choices { margin: 0.75rem 0; }
 .more-choices > summary { cursor: pointer; }
 .more-choices > summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }

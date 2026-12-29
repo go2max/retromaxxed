@@ -1,7 +1,8 @@
-import { useState } from 'react'
-import type { OpenView } from '../../core/save-share'
+import { useEffect, useState } from 'react'
+import type { CardCheck, OpenView } from '../../core/save-share'
 import type { SharePreview } from '../../core/save-share'
 import type { SavesState } from './useSaves'
+import { useHelpLevel } from './help-level/useHelpLevel'
 import type { LibraryCheck } from './library-check'
 import { formatSize } from './format'
 import './save-share.css'
@@ -31,7 +32,19 @@ type Panel =
   | null
   | { kind: 'message'; text: string }
   | { kind: 'preview'; heading: string; preview: SharePreview; openId?: string; check?: LibraryCheck }
-  | { kind: 'opened'; view: OpenView; accept: boolean; nick: string; text: string }
+  | {
+      kind: 'opened'
+      view: OpenView
+      /** The game on the card this save goes to: the one the app filled in, or the one the person picked. */
+      game: number | null
+      /** The check for `game`. */
+      gameCheck: CardCheck
+      /** True while the person has opened the game choice in "Do it for me". */
+      changing: boolean
+      accept: boolean
+      nick: string
+      text: string
+    }
   | { kind: 'csv'; planId: string; text: string; rows: number }
   | { kind: 'about'; rowId: string; title: string; about: About; emulator: string; time: string; progress: string; tags: string; nick: string; note: string; message: string | null }
 
@@ -42,6 +55,7 @@ export interface ShareState {
   open: () => Promise<void>
   addNote: () => Promise<void>
   putOnCard: () => Promise<void>
+  chooseGame: (n: number) => Promise<void>
   exportCsv: () => Promise<void>
   editAbout: (rowId: string, title: string) => Promise<void>
   saveAbout: () => Promise<void>
@@ -50,10 +64,17 @@ export interface ShareState {
   setPanel: (updater: (panel: Panel) => Panel) => void
 }
 
+/** The panel for an opened shared file: the game the app filled in, or none when it couldn't tell. */
+export function openedPanelFor(view: OpenView): Extract<Panel, { kind: 'opened' }> {
+  return { kind: 'opened', view, game: view.filled?.n ?? null, gameCheck: view.card, changing: false, accept: false, nick: '', text: '' }
+}
+
 /** The share panel's state. Held here so the Saves tab keeps one place for shared-file work. */
 export function useShare(driveId: string, saves: SavesState): ShareState {
   const [panel, setPanelState] = useState<Panel>(null)
   const [busy, setBusy] = useState(false)
+  // A choice made for one card never carries to another: the open file is closed when the card changes.
+  useEffect(() => setPanelState(null), [driveId])
   const setPanel = (updater: (panel: Panel) => Panel) => setPanelState((current) => updater(current))
   const message = (text: string) => setPanelState({ kind: 'message', text })
 
@@ -77,7 +98,7 @@ export function useShare(driveId: string, saves: SavesState): ShareState {
       const reply = await window.studio.shareOpen(driveId)
       if (reply === null) return
       if (!reply.ok) return message(reply.reason)
-      setPanelState({ kind: 'opened', view: reply.view, accept: false, nick: '', text: '' })
+      setPanelState(openedPanelFor(reply.view))
     } finally {
       setBusy(false)
     }
@@ -99,12 +120,25 @@ export function useShare(driveId: string, saves: SavesState): ShareState {
     if (panel?.kind !== 'opened') return
     setBusy(true)
     try {
-      const reply = await window.studio.shareAdd(driveId, panel.view.openId, panel.accept)
+      const reply = await window.studio.shareAdd(driveId, panel.view.openId, panel.accept, panel.game)
       if (reply === null) return message("The card couldn't be read, so nothing was added.")
       if (!reply.ok) return message(reply.reason)
       setPanelState(null)
       // The Saves tab's own preview: the current save is kept first, and Undo works.
       saves.previewRestore(`Put back "${reply.title}" from a shared file`, [{ key: reply.key, versionId: reply.versionId }])
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /** The person picked another game on the card. The checks run again for that game. The choice stays until they close the file. */
+  const chooseGame = async (n: number) => {
+    if (panel?.kind !== 'opened') return
+    const openId = panel.view.openId
+    setBusy(true)
+    try {
+      const gameCheck = await window.studio.shareCheck(driveId, openId, n)
+      setPanelState((current) => (current?.kind === 'opened' && current.view.openId === openId ? { ...current, game: n, gameCheck, accept: false } : current))
     } finally {
       setBusy(false)
     }
@@ -201,6 +235,7 @@ export function useShare(driveId: string, saves: SavesState): ShareState {
     open,
     addNote,
     putOnCard,
+    chooseGame,
     exportCsv,
     editAbout,
     saveAbout,
@@ -320,10 +355,62 @@ function PreviewPanel({ share, panel }: { share: ShareState; panel: Extract<Pane
   )
 }
 
-function OpenedPanel({ share, panel }: { share: ShareState; panel: Extract<Panel, { kind: 'opened' }> }) {
+function GameChoice({ share, panel }: { share: ShareState; panel: Extract<Panel, { kind: 'opened' }> }) {
   const { view } = panel
+  const help = useHelpLevel()
+  const technical = help.level !== 'auto'
   const set = (patch: Partial<Extract<Panel, { kind: 'opened' }>>) => share.setPanel((current) => (current?.kind === 'opened' ? { ...current, ...patch } : current))
-  const canPut = view.card.state === 'present'
+  const picked = panel.game === null ? null : view.candidates.find((c) => c.n === panel.game) ?? null
+  const reason = view.filled !== null && panel.game === view.filled.n ? view.filled.reason : 'You chose this game.'
+
+  if (view.candidates.length === 0) {
+    return <p className="muted">No {view.console} games are on this card, so there is no game to add this save to.</p>
+  }
+  const select = (
+    <label className="field">
+      <span>Game on the card</span>
+      <select value={panel.game ?? ''} disabled={share.busy} onChange={(event) => void share.chooseGame(Number(event.target.value))}>
+        <option value="" disabled>
+          Choose a game
+        </option>
+        {view.candidates.map((c) => (
+          <option key={c.n} value={c.n}>
+            {c.title} · {c.fileName} · {c.partition}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+  if (technical || panel.changing || view.filled === null) {
+    return (
+      <div>
+        {select}
+        {view.filled === null && !technical && <p className="muted">The app can't tell which game this save is for. Pick one.</p>}
+        {picked !== null && <p className="muted">{reason}</p>}
+      </div>
+    )
+  }
+  // "Do it for me": the value the app filled in, with its reason and a Change button.
+  return (
+    <div className="filled-in">
+      <p>
+        <span>Game on the card</span>: <strong>{picked?.title ?? ''}</strong>{' '}
+        <span className="muted">
+          ({picked?.fileName} · {picked?.partition})
+        </span>
+      </p>
+      <p className="muted">{reason}</p>
+      <button className="link" disabled={share.busy} onClick={() => set({ changing: true })}>
+        Change
+      </button>
+    </div>
+  )
+}
+
+function OpenedPanel({ share, panel }: { share: ShareState; panel: Extract<Panel, { kind: 'opened' }> }) {
+  const { view, gameCheck } = panel
+  const set = (patch: Partial<Extract<Panel, { kind: 'opened' }>>) => share.setPanel((current) => (current?.kind === 'opened' ? { ...current, ...patch } : current))
+  const canPut = gameCheck.state === 'present'
   // Only the details this version knows are shown. Others are counted, never shown as if they were known.
   const detailRows = Object.entries(view.details).filter(([key]) => key in DETAIL_WORDS)
   return (
@@ -332,6 +419,8 @@ function OpenedPanel({ share, panel }: { share: ShareState; panel: Extract<Panel
       <p className="muted">
         {view.console} · {KIND[view.kind] ?? 'Other'} · made {dateText(view.made)}
       </p>
+      <h5>Game</h5>
+      <GameChoice share={share} panel={panel} />
       <h5>Details</h5>
       {detailRows.length === 0 ? (
         <p className="muted">No details were written with this save.</p>
@@ -370,16 +459,16 @@ function OpenedPanel({ share, panel }: { share: ShareState; panel: Extract<Panel
           {warning}
         </p>
       ))}
-      <p className={view.card.state === 'present' && view.card.checksum !== 'different' ? 'muted' : 'callout'}>{view.card.message}</p>
+      <p className={gameCheck.state === 'present' && gameCheck.checksum !== 'different' ? 'muted' : 'callout'}>{gameCheck.message}</p>
 
-      {view.card.state === 'present' && view.card.checksum === 'different' && (
+      {gameCheck.state === 'present' && gameCheck.checksum === 'different' && (
         <label className="switch-row">
           <input type="checkbox" checked={panel.accept} onChange={(event) => set({ accept: event.target.checked })} />
           <span>Add anyway. I know the game file may be different.</span>
         </label>
       )}
       <p className="share-buttons">
-        <button className="primary" disabled={!canPut || share.busy || (view.card.state === 'present' && view.card.checksum === 'different' && !panel.accept)} onClick={() => void share.putOnCard()}>
+        <button className="primary" disabled={!canPut || share.busy || (gameCheck.state === 'present' && gameCheck.checksum === 'different' && !panel.accept)} onClick={() => void share.putOnCard()}>
           Put on card…
         </button>{' '}
         <button className="outline" onClick={share.close}>
