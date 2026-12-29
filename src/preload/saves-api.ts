@@ -48,7 +48,7 @@ export const savesApi = {
   /** "I removed these on purpose": hides missing saves from the top of the tab. Their copies stay. Null when nothing could be marked. */
   dismissSaves: (id: string, keys: string[] | 'all'): Promise<number | { status: 'busy' } | null> => ipcRenderer.invoke('saves:dismiss', id, keys),
   /** This card's copy setting: off or on (on by default), whether the one line was shown, and the last run. Null when the card has gone. */
-  keepChoiceGet: (id: string): Promise<{ remembered: boolean; off: boolean; told: boolean; lastAt?: string | null; lastAdded?: number | null } | null> =>
+  keepChoiceGet: (id: string): Promise<{ remembered: boolean; off: boolean; allOff: boolean; told: boolean; lastAt?: string | null; lastAdded?: number | null } | null> =>
     ipcRenderer.invoke('saves:keep-choice-get', id),
   /** Turns copying off (true) or back on (false) for this card. Never writes to the card. */
   keepChoiceSet: (id: string, off: boolean): Promise<boolean | null> => ipcRenderer.invoke('saves:keep-choice-set', id, off),

@@ -32,6 +32,13 @@ describe('keep-a-copy settings', () => {
     expect((await readRecords(file)).get(FP)?.off).toBe(false)
   })
 
+  it('an "off" pressed while a copy run ends is not lost', async () => {
+    await Promise.all([setCopyOff(file, FP, true), recordKeepRun(file, FP, '2026-12-28T10:00:00Z', 3), markTold(file, FP), setCopyOff(file, FP2, true)])
+    const records = await readRecords(file)
+    expect(records.get(FP)).toMatchObject({ off: true, told: true, lastAdded: 3 })
+    expect(records.get(FP2)?.off).toBe(true)
+  })
+
   it('keeps two cards apart by fingerprint only', async () => {
     await setCopyOff(file, FP, true)
     const both = await readRecords(file)

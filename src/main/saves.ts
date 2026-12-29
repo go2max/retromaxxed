@@ -64,8 +64,10 @@ function keepChoiceFile(): string {
 export interface KeepChoiceView {
   /** False when the card can't be told apart: no copies are kept for it. */
   remembered: boolean
-  /** True when copying is turned off for this card. Copying is on by default. */
+  /** True when nothing is copied for this card: turned off for it, or for every card. Copying is on by default. */
   off: boolean
+  /** True when copying is turned off for every card, with the tick box in the Saves tab. */
+  allOff: boolean
   /** True once the one calm line for this card has been shown. */
   told: boolean
   lastAt?: string | null
@@ -179,11 +181,13 @@ export function registerSaveHandlers(deps: SavesDeps): void {
     const drive = await deps.findDrive(id)
     if (!drive) return null
     const fingerprint = fingerprintOf(drive)
-    if (fingerprint === null) return { remembered: false, off: false, told: false }
+    const allOff = !(await readSavesSettings()).keepOnPlug
+    if (fingerprint === null) return { remembered: false, off: allOff, allOff, told: false }
     const record = (await readRecords(keepChoiceFile())).get(fingerprint)
     return {
       remembered: true,
-      off: record?.off ?? false,
+      off: allOff || (record?.off ?? false),
+      allOff,
       told: record?.told ?? false,
       lastAt: record?.lastAt ?? null,
       lastAdded: record?.lastAdded ?? null

@@ -4,6 +4,8 @@ import { KEEP_NOTICE, keptSentence, lastRunSentence, missingSentence, noRoomSent
 interface ChoiceState {
   remembered: boolean
   off: boolean
+  /** True when copying is turned off for every card, with the tick box in the Saves tab. */
+  allOff: boolean
   told: boolean
   lastAt?: string | null
   lastAdded?: number | null
@@ -37,6 +39,8 @@ export function KeepSavesAsk({
 }) {
   const [state, setState] = useState<ChoiceState | null>(null)
   const [result, setResult] = useState<RunResult | null>(null)
+  // The card the one line is being shown for. It stays until the person leaves the page or turns copying off.
+  const [noticeFor, setNoticeFor] = useState<string | null>(null)
   const ran = useRef<string | null>(null)
   const mounted = useRef(true)
 
@@ -49,6 +53,8 @@ export function KeepSavesAsk({
 
   useEffect(() => {
     setResult(null)
+    setState(null)
+    setNoticeFor(null)
     ran.current = null
     if (isSample) return
     void window.studio.keepChoiceGet(driveId).then(
@@ -71,13 +77,14 @@ export function KeepSavesAsk({
     )
   }, [driveId, isSample, busy, state])
 
-  // The one line is shown once for a card; showing it is recorded so it doesn't come back.
-  const showNotice = !isSample && !busy && state?.remembered === true && !state.told && hasSaves
+  // The one line is shown in one visit per card; showing it is recorded so it doesn't come back next time.
+  const firstTime = !isSample && !busy && state?.remembered === true && !state.off && !state.told && hasSaves
   useEffect(() => {
-    if (!showNotice) return
+    if (!firstTime) return
+    setNoticeFor(driveId)
     void window.studio.keepTold(driveId).catch(() => undefined)
     setState((s) => (s ? { ...s, told: true } : s))
-  }, [showNotice, driveId])
+  }, [firstTime, driveId])
 
   async function turnOff() {
     try {
@@ -90,44 +97,46 @@ export function KeepSavesAsk({
 
   if (isSample || busy || !state?.remembered) return null
 
-  if (showNotice) {
-    return (
-      <section className="section keep-ask" aria-label="Copies on this computer">
-        <p>{KEEP_NOTICE}</p>
-        <div className="keep-ask-buttons">
-          <button type="button" className="button" onClick={onOpenSaves}>
-            See the saves
-          </button>
-          <button type="button" className="button" onClick={() => void turnOff()}>
-            Turn off for this card
-          </button>
-        </div>
-      </section>
-    )
-  }
-
-  if (state.off || result === null) return null
-  const lines = [
+  if (state.off) return null
+  const showNotice = firstTime || noticeFor === driveId
+  const lines = (result === null ? [] : [
     result.status === 'failed' || result.status === 'interrupted' ? "The copy of saves didn't finish. Nothing on the card was changed." : null,
     result.status === 'no-room' && typeof result.neededBytes === 'number' ? noRoomSentence(result.neededBytes) : null,
     keptSentence(result.added),
     unreadableSentence(result.unreadable),
     missingSentence(result.missing)
-  ].filter((line): line is string => line !== null)
-  if (lines.length === 0) return null
+  ]).filter((line): line is string => line !== null)
+  if (lines.length === 0 && !showNotice) return null
   return (
-    <section className="section keep-result" aria-label="Copy of saves">
-      {lines.map((line) => (
-        <p key={line}>{line}</p>
-      ))}
-      {missingSentence(result.missing) !== null && (
-        <p>
-          <button type="button" className="button" onClick={onOpenSaves}>
-            See the saves
-          </button>
-        </p>
+    <>
+      {showNotice && (
+        <section className="section keep-ask" aria-label="Copies on this computer">
+          <p>{KEEP_NOTICE}</p>
+          <div className="keep-ask-buttons">
+            <button type="button" className="button" onClick={onOpenSaves}>
+              See the saves
+            </button>
+            <button type="button" className="button" onClick={() => void turnOff()}>
+              Turn off for this card
+            </button>
+          </div>
+        </section>
       )}
-    </section>
+      {lines.length > 0 && (
+        <section className="section keep-result" aria-label="Copy of saves">
+          {lines.map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+          {result !== null && missingSentence(result.missing) !== null && (
+            <p>
+              <button type="button" className="button" onClick={onOpenSaves}>
+                See the saves
+              </button>
+            </p>
+          )}
+        </section>
+      )}
+    </>
   )
 }
 
@@ -150,7 +159,8 @@ export function KeepChoiceLine({ driveId }: { driveId: string }) {
     )
   }, [driveId])
 
-  if (!state?.remembered) return null
+  // With copying off for every card, the tick box says it all.
+  if (!state?.remembered || state.allOff) return null
   const last = lastRunSentence(state.lastAt, state.lastAdded)
   async function set(off: boolean) {
     try {

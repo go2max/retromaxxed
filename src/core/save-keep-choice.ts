@@ -75,26 +75,38 @@ function current(records: KeepRecords, fingerprint: string): CardKeepRecord {
   return records.get(fingerprint) ?? { off: false, told: false }
 }
 
+/** One change at a time: a copy run that ends while the person turns copying off must not write the old choice back. */
+let queue: Promise<unknown> = Promise.resolve()
+function change(file: string, edit: (records: KeepRecords) => void): Promise<void> {
+  const next = queue.then(async () => {
+    const records = await readRecords(file)
+    edit(records)
+    await writeRecords(file, records)
+  })
+  queue = next.catch(() => undefined)
+  return next
+}
+
 /** Turns copying on or off for one card. Keeps the rest of its record. */
 export async function setCopyOff(file: string, fingerprint: string, off: boolean): Promise<void> {
   if (!FINGERPRINT.test(fingerprint)) throw new Error('Unknown card')
-  const records = await readRecords(file)
-  records.set(fingerprint, { ...current(records, fingerprint), off })
-  await writeRecords(file, records)
+  await change(file, (records) => {
+    records.set(fingerprint, { ...current(records, fingerprint), off })
+  })
 }
 
 /** Marks that the one calm line for this card has been shown. */
 export async function markTold(file: string, fingerprint: string): Promise<void> {
   if (!FINGERPRINT.test(fingerprint)) return
-  const records = await readRecords(file)
-  records.set(fingerprint, { ...current(records, fingerprint), told: true })
-  await writeRecords(file, records)
+  await change(file, (records) => {
+    records.set(fingerprint, { ...current(records, fingerprint), told: true })
+  })
 }
 
 /** Records when a copy run for a card last finished, and how many saves it kept. */
 export async function recordKeepRun(file: string, fingerprint: string, at: string, added: number): Promise<void> {
   if (!FINGERPRINT.test(fingerprint)) return
-  const records = await readRecords(file)
-  records.set(fingerprint, { ...current(records, fingerprint), lastAt: at, lastAdded: added })
-  await writeRecords(file, records)
+  await change(file, (records) => {
+    records.set(fingerprint, { ...current(records, fingerprint), lastAt: at, lastAdded: added })
+  })
 }
