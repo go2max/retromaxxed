@@ -1,35 +1,28 @@
-# Issue 150: Ports list (partial)
-
-- Status: partial. The list and its checks are built and tested. The screen, set-aside with Undo, and backup are NOT built.
-- Files: `src/core/ports.ts`, `test/ports.test.ts`, this note.
+# Issue 150: Ports
 
 ## What it does
-`listPorts(portsRoot)` reads the ports folder without following links. Each launch `.sh` in it is matched to a folder, in this order:
-1. A folder whose `port.json` lists the script in `items`.
-2. The folder the script names in `GAMEDIR`.
-3. A folder with the script's base name.
+New tool **Ports** (group "Check and repair"). Lists the ports on the card: name, size, file count, state ("Ready to run", "Needs your own game files", or "Unknown"), what is missing, and the port's own instructions as plain text. Each port can be backed up to this computer, or set aside. Updates stay with PortMaster on the handheld; the window says so.
 
-Each row gives: a cleaned name (port.json title, else the script name), folder size in bytes and file count, status (`ready`, `needs-files`, `unknown`), and problems (`no-folder`, `no-script`, `missing-items`, `port-json-unreadable`, `shared-folder`).
+## Files
+- `src/core/ports.ts`: listing and matching (script to folder, port.json, sizes, problems).
+- `src/core/ports-actions.ts`: set-aside plan, backup with read-back check, instructions text.
+- `src/main/tools/ports.ts`: the actions. `src/renderer/src/tools/ports/tool.tsx`, `tool.css`.
+- Tests: `test/ports.test.ts` (14), `test/ports-actions.test.ts` (11).
 
 ## Decisions
-- Size is `lstat` per file, summed. A folder that could not be fully read has `bytes: null`, never 0.
-- A script with no folder and no GAMEDIR is "unknown", not "broken". Only a GAMEDIR that names a missing folder is "broken".
-- A folder claimed by two scripts is flagged on both, so neither is set aside alone.
-- PortMaster, autoinstall, libs, runtimes, utils and harbourmaster are never listed as ports.
-- Names are cleaned: control and bidi characters and path separators become spaces, cut at 80 characters.
-- Files are read in groups of 200. Scripts and port.json are read at most 64 KB.
-- Damaged or oversized port.json is flagged, never treated as ready.
+- Set aside uses the existing `planFiles` and `applyPlan` (moves, exact undo in History). Not the bulk change: bulk only adds files. Merged `origin/issue-34-theme-install` first, as asked.
+- Refused, never split: unknown ports, unreadable port.json, links inside, and any port with save files (saves never move). A shared folder moves only its script.
+- Backup copies the script and every file in the folder, saves included. Each copy is read back and compared by size and SHA-256. A mismatch removes what this backup wrote. Never overwrites.
+- Backup does not hold the busy flag (it only writes to the computer).
 
-## Not done
-- No window or tool entry. No real handheld or sample-card screenshot.
-- No "remove" (set aside), no Undo, no backup. These need the bulk change from `origin/issue-34-theme-install` (38 commits ahead of this branch). That branch was not merged here.
-- No update check against PortMaster (issue says to point to PortMaster on the handheld).
-- The "ready to run" rule uses the `rtr` field only. Not checked against a real PortMaster card.
-
-## Tests
-`test/ports.test.ts`, 14 tests: sizes against the file system, deleted folder flagged broken, folder with no script, unknown script, port.json matching and missing items, shared folder, damaged port.json, odd names, 200 ports, PortMaster not listed, unreadable folder. Break check: disabling the GAMEDIR "broken" rule makes "flags a port whose folder was deleted as broken" fail.
+## Not done or not tested
+- Empty port folders stay on the card after a set-aside (moves don't remove folders). Test asserts this.
+- Only one games partition is supported. Two partitions are refused with a message.
+- The screen was checked in the real app with made-up ports (list only). The set-aside preview, apply and Undo were covered by tests, not by a screenshot.
+- Not run on a real handheld. "Ready to run" uses the port.json `rtr` field only.
 
 ## If this breaks, look at…
-- Wrong folder matched: `matchFor` loop in `listPorts` in `src/core/ports.ts`.
-- Sizes wrong: `measureFolder`.
-- Names look odd: `cleanName`.
+- Wrong port matched or missing: `listPorts` in `src/core/ports.ts`.
+- A port is set aside that should stay: `targetFor` in `src/core/ports-actions.ts`.
+- Backup says a copy didn't match: `backupPort` read-back step.
+- Window shows a stale list: `signatureOf` and `rowFor` in `src/main/tools/ports.ts`.
