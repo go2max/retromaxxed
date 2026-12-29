@@ -62,9 +62,9 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `ListParts.tsx` | (top level) | 1 checkbox | 66 | Typed by the person | Nothing is filled in yet |
 | `Logs.tsx` | (top level) | 2 text, 1 radio, 1 checkbox | 220, 230, 283, 286 | Typed by the person | Nothing is filled in yet |
 | `tools/check-up/SafeCheck.tsx` | tools | 3 checkbox (technical only) | 1 per kind | Nothing is filled in. In "Do it for me" all three kinds are checked, in order, and that is said in one line | Never filled in: "Let me decide" ticks which kinds to check, and the person ticks them |
-| `safe-files/SafeFilesSettings.tsx` | safe-files | 1 password text | 1 / — | Nothing is filled in. The key is typed once and never shown again | Always typed by the person. The app never fills in a key |
-| `SaveShare.tsx` | (top level) | 1 select, 1 checkbox, 6 text, 2 textarea / 1 checkbox, 6 text, 2 textarea | 372, 466, 484, 488, 507, 511, 515, 519, 538, 542 / 366, 384, 388, 407, 411, 415, 419, 438, 442 | The game on the card a shared save goes to: the one game with the same name (tags ignored). Shown with its reason and a Change button in "Do it for me"; the Change list has every game of that console. Typed by the person | No game with the name, or more than one: the app can't tell, so the list is open. In "Let me decide" the list is always open. Nothing is filled in yet |
-| `Saves.tsx` | (top level) | 2 text, 1 select / 1 checkbox, 1 text, 1 select | 67, 230, 319 / 83, 248, 435 | Typed by the person Typed by the person. The copy to keep (the card's or the one kept here) is a choice of buttons: filled in only when the dates can be trusted, else both are shown and asked. See the save rules below. | Nothing is filled in yet The dates can't be trusted (the handheld's clock), so both copies are shown and the person picks. |
+| `safe-files/SafeFilesSettings.tsx` | safe-files | 1 password text | 1 / — | Nothing is filled in. The key is typed once and never shown again | Always typed by the person. The app never fills in a key **Always asked** (password): no suggestion in either way. |
+| `SaveShare.tsx` | (top level) | 1 select, 1 checkbox, 6 text, 2 textarea / 1 checkbox, 6 text, 2 textarea | 372, 466, 484, 488, 507, 511, 515, 519, 538, 542 / 366, 384, 388, 407, 411, 415, 419, 438, 442 | The game on the card a shared save goes to: the one game with the same name (tags ignored). Shown with its reason and a Change button in "Do it for me"; the Change list has every game of that console. Typed by the person | No game with the name, or more than one: the app can't tell, so the list is open. In "Let me decide" the list is always open. Nothing is filled in yet **Always asked** (send): no suggestion in either way. |
+| `Saves.tsx` | (top level) | 2 text, 1 select / 1 checkbox, 1 text, 1 select | 67, 230, 319 / 83, 248, 435 | Typed by the person Typed by the person. The copy to keep (the card's or the one kept here) is a choice of buttons: filled in only when the dates can be trusted, else both are shown and asked. See the save rules below. | Nothing is filled in yet The dates can't be trusted (the handheld's clock), so both copies are shown and the person picks. **Always asked** (replace): no suggestion in either way. |
 | `StartUpRestore.tsx` | (top level) | 1 checkbox | 167 | Typed by the person | Nothing is filled in yet |
 | `ThemeChoice.tsx` | (top level) | 1 radio | 59 | Typed by the person | Nothing is filled in yet |
 | `help-level/FilledIn.tsx` | help-level | 1 text | 17 | Typed by the person | Nothing is filled in yet |
@@ -78,15 +78,15 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `move/StepHandheld.tsx` | move | 1 text | 89 | Typed by the person | Nothing is filled in yet |
 | `move/StepStartGames.tsx` | move | 1 checkbox | 74 | Typed by the person | Nothing is filled in yet |
 | `move/StepSystem.tsx` | move | 1 text, 1 checkbox | 219, 273 | Typed by the person. The system choice (step 2, buttons, no typed field): the card's board, in "Do it for me" only, when exactly one system lists it as tested | Asked when the board is unknown, when two systems or only untested ones list it, and in "Let me decide" |
-| `move/StepWrite.tsx` | move | 3 checkbox, 2 text | 204, 218, 290, 294, 299 | Typed by the person | Nothing is filled in yet |
+| `move/StepWrite.tsx` | move | 3 checkbox, 2 text | 204, 218, 290, 294, 299 | Typed by the person | Nothing is filled in yet **Always asked** (replace): no suggestion in either way. |
 | `my-cards/MyCards.tsx` | my-cards | 1 search, 1 text | 238, 416 | Typed by the person | Nothing is filled in yet |
 | `tools/index.tsx` | tools | 1 text | 120 | Typed by the person | Nothing is filled in yet |
 | `tools/game-picker/tool.tsx` | tools | 1 search, 3 text, 1 number, 2 checkbox | 132, 306, 352, 431, 435, 441, 447 | Typed by the person | Nothing is filled in yet |
 | `tools/check-up/tool.tsx` | tools | 1 text | 194 | Typed by the person | Nothing is filled in yet |
-| `tools/portmaster-install/tool.tsx` | tools | 1 text | 178 / 139 | Nothing typed here is filled in. The "PortMaster on this card" panel reads the card only (found or not, version, next step, from this card). The official installer in Downloads is offered by name and size; nothing is installed without a yes after the preview. Typed by the person | Checksums and the choice of zips: always the person's own Nothing is filled in yet |
+| `tools/portmaster-install/tool.tsx` | tools | 1 text | 178 / 139 | Nothing typed here is filled in. The "PortMaster on this card" panel reads the card only (found or not, version, next step, from this card). The official installer in Downloads is offered by name and size; nothing is installed without a yes after the preview. Typed by the person | Checksums and the choice of zips: always the person's own Nothing is filled in yet **Always asked** (add-software): no suggestion in either way. |
 | `tools/check-up/CompleteGames.tsx` | tools | 1 checkbox per incomplete game | list of incomplete games | Both ways: the incomplete games are ticked (the check's own result); programs to install again are never ticked | Nothing: the person unticks what they don't want |
 | `tools/numeric-prefixes/tool.tsx` | tools | 2 radio, 1 checkbox | 120, 124, 183 | Typed by the person | Nothing is filled in yet |
-| `tools/wifi-file/tool.tsx` | tools | 1 text (network name), 1 text (password, always typed), 1 checkbox / 2 text | 292, 325, 341 / 143, 161 | Network name: this computer's current Wi-Fi name, in both ways, once per card, while the person has typed nothing. Password: always typed Typed by the person | Network name: when this computer can't tell it (hidden, not on Wi-Fi, unreadable). Password: always Nothing is filled in yet |
+| `tools/wifi-file/tool.tsx` | tools | 1 text (network name), 1 text (password, always typed), 1 checkbox / 2 text | 292, 325, 341 / 143, 161 | Network name: this computer's current Wi-Fi name, in both ways, once per card, while the person has typed nothing. Password: always typed Typed by the person | Network name: when this computer can't tell it (hidden, not on Wi-Fi, unreadable). Password: always Nothing is filled in yet **Always asked** (password): no suggestion in either way. |
 | `tools/disc-playlists/tool.tsx` | tools | 4 radio per game, 1 checkbox, 1 button per action / 2 checkbox | per game / 138, 161 | Filled in: the choice per game starts as join-and-shrink for a joinable set, shrink for a single disc (reason shown in the line above the choice) Typed by the person | Asked: the choice can be changed, and the hide-entries checkbox is typed by the person Nothing is filled in yet |
 | `tools/first-start/tool.tsx` | tools | 1 checkbox, 1 text | 39, 146 | Typed by the person | Nothing is filled in yet |
 | `tools/unpack-games/tool.tsx` | tools | 1 text | 195 | Typed by the person | Nothing is filled in yet |
@@ -107,7 +107,7 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `tools/card-errors/tool.tsx` | tools | 1 text | 168 | Typed by the person | Nothing is filled in yet |
 | `tools/edit-details/tool.tsx` | tools | 4 select, 1 search, 2 text, 1 checkbox | 270, 291, 328, 393, 405, 412, 525, 535 | Typed by the person | Nothing is filled in yet |
 | `tools/menu-music/tool.tsx` | tools | 1 text | 202 | Typed by the person | Nothing is filled in yet |
-| `tools/unused-media/tool.tsx` | tools | 1 text | 149 | Typed by the person | Nothing is filled in yet (moving unused pictures is always asked) Nothing is filled in yet |
+| `tools/unused-media/tool.tsx` | tools | 1 text | 149 | Typed by the person | Nothing is filled in yet (moving unused pictures is always asked) Nothing is filled in yet **Always asked** (delete): no suggestion in either way. |
 | `tools/start-picture/tool.tsx` | tools | 2 radio, 1 select | 203, 206, 210 | Typed by the person | Nothing is filled in yet. The turn and fit could come from the picture's shape; not built |
 | `tools/favorites/tool.tsx` | tools | 2 checkbox | 152, 169 | Typed by the person | Nothing is filled in yet |
 | `tools/battery/tool.tsx` | tools | 2 text | 53, 63 | Typed by the person | Nothing is filled in yet |
@@ -118,14 +118,14 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `tools/collections/tool.tsx` | tools | 1 text, 2 radio, 1 select, 1 search | 255, 272, 275, 283, 299 | Typed by the person | Nothing is filled in yet |
 | `tools/patches/tool.tsx` | tools | 2 text | 158, 227 | Typed by the person | Nothing is filled in yet |
 | `LibraryPage.tsx` | (top level) | 1 text | — | Typed by the person | Nothing is filled in yet |
-| `format/FormatCardScreen.tsx` | format | 4 checkbox or text, 1 text (name of the games card) | 165, 195, 254, 259 | The games card's name, ROMS2 for a second card, from the system's own warnings (`cardPlanFor`), with the reason and a Change button. Backup and the erase confirmation are never filled in | Erasing a card is always typed by the person; the name is asked when the system's warnings don't say |
+| `format/FormatCardScreen.tsx` | format | 4 checkbox or text, 1 text (name of the games card) | 165, 195, 254, 259 | The games card's name, ROMS2 for a second card, from the system's own warnings (`cardPlanFor`), with the reason and a Change button. Backup and the erase confirmation are never filled in | Erasing a card is always typed by the person; the name is asked when the system's warnings don't say **Always asked** (erase): no suggestion in either way. |
 | `games/CollectionFromFilter.tsx` | games | 1 text | — | Typed by the person | Nothing is filled in yet |
 | `games/FilterPanel.tsx` | games | 20 text, numeric | — | Typed by the person | Nothing is filled in yet |
 | `games/SavedFilters.tsx` | games | 2 text | — | Typed by the person | Nothing is filled in yet |
 | `help/HelpTab.tsx` | help | 1 text | — | Typed by the person | Nothing is filled in yet |
 | `move/StepBackup.tsx` | move | 1 radio per backup, 1 checkbox | 91, 124 | The backup to use: the one the preview picks. The sure checkbox is typed by the person | Erasing and the confirmation are always asked |
 | `move/StepCopy.tsx` | move | 1 checkbox per item | 134 | Every item to copy is ticked to start; the person unticks what they don't want | Nothing is filled in yet beyond the ticks shown |
-| `new-cards/NewCardsPage.tsx` | new-cards | 1 text | — | Typed by the person | Nothing is filled in yet |
+| `new-cards/NewCardsPage.tsx` | new-cards | 1 text | — | Typed by the person | Nothing is filled in yet **Always asked** (erase): no suggestion in either way. |
 | `tools/fill-from-folder/tool.tsx` | tools | 2 text, 1 input per run | — | Typed by the person: the folder to read. The plan (which console each file goes to) is shown with its reason, and nothing moves before one Yes | Nothing is filled in by a choice here; the plan is the app's own, shown for the person to accept |
 | `tools/known-problems/tool.tsx` | tools | 1 text | — | Typed by the person | Nothing is filled in yet |
 | `tools/ports/tool.tsx` | tools | 1 text | — | Typed by the person | Nothing is filled in yet |
@@ -218,3 +218,7 @@ Known-fix entries marked "idea", and any change the panel can't show, are for re
 - **Both ways:** the yes before any checksum is sent, the key typed by the person, the warned-file rule and the limit are the same. Only what is asked and shown changes.
 - The handheld asks again after answering: `read_help_answer` and `save_help_answer` in `handheld/app.sh`, and `help-level.txt` on the card.
 - The computer's answer is missing on the card after install: `installHelper` and `saveSettings` in `src/core/handheld.ts` (the `help=` line).
+
+## Always asked
+
+Erasing, deleting, replacing, adding our software, sending anything and passwords are never answered in advance, in either way. A row marked **Always asked** has no suggestion: `suggestionFor` in `src/core/always-asked.ts` drops any suggestion for these kinds, and `test/always-asked.test.ts` checks that every such page is marked.
