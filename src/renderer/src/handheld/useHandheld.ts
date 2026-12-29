@@ -39,7 +39,9 @@ const PICTURE_MESSAGES: Record<Extract<PictureOutcome, { status: 'failed' }>['re
   other: FAILED_TEXT,
   'settings-unreadable': FAILED_TEXT,
   'all-hidden': FAILED_TEXT,
-  'games-unreadable': FAILED_TEXT
+  'games-unreadable': FAILED_TEXT,
+  'no-kid-games': FAILED_TEXT,
+  'effect-not-listed': FAILED_TEXT
 }
 
 function sameSettings(a: HandheldSettings, b: HandheldSettings): boolean {
@@ -248,7 +250,16 @@ export function useHandheld(driveId: string) {
       } else if (outcome.status === 'failed') {
         setSaveNote({
           tone: 'warn',
-          text: outcome.reason === 'invalid' ? "Those settings can't be saved. Check the volume and try again." : FAILED_TEXT
+          text:
+            outcome.reason === 'invalid'
+              ? "Those settings can't be saved. Check the volume and try again."
+              : outcome.reason === 'no-kid-games'
+                ? 'No games are marked for children on this card, so Kid mode was not saved. Nothing was written.'
+                : outcome.reason === 'games-unreadable'
+                  ? "Some game lists on this card couldn't be read, so Kid mode was not saved. Nothing was written."
+                  : outcome.reason === 'effect-not-listed'
+                    ? 'One of the screen effects is not on the handheld any more, so nothing was saved. Pick another effect or None.'
+                    : FAILED_TEXT
         })
       }
     } catch {

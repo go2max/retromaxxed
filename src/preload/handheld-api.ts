@@ -5,6 +5,7 @@ import type { WifiView } from '../core/wifi-check'
 import type { Suggestion } from '../core/play'
 import type { MenuStats } from '../core/menu-counts'
 import type { ConsoleMenuStatus, SortChoice } from '../core/handheld'
+import type { KidGamesCount } from '../core/kid-mode'
 import type { BackupProgress, UndoOutcome } from '../core/types'
 
 /*
@@ -40,7 +41,7 @@ export type PictureOutcome =
   | Busy
   | {
       status: 'failed'
-      reason: 'not-picture' | 'too-large' | 'unreadable' | 'card-full' | 'card-removed' | 'not-supported' | 'invalid' | 'other' | 'settings-unreadable' | 'all-hidden' | 'games-unreadable'
+      reason: 'not-picture' | 'too-large' | 'unreadable' | 'card-full' | 'card-removed' | 'not-supported' | 'invalid' | 'other' | 'settings-unreadable' | 'all-hidden' | 'games-unreadable' | 'no-kid-games' | 'effect-not-listed'
     }
 
 export type PlaysSync = { status: 'written' } | { status: 'skipped' } | Busy
@@ -144,6 +145,8 @@ export const handheldApi = {
   /** Saves the settings. `version` is the one from the last read. `choices` are the emulator settings (id to value). */
   saveHandheld: (id: string, settings: HandheldSettings, version: string | null, choices: Record<string, string>, removeCopies: boolean = false): Promise<HandheldOutcome | Busy | null> =>
     ipcRenderer.invoke('handheld:save', id, settings, version, choices, removeCopies),
+  /** How many games are marked for children (Kid mode). Only reads. Null when the card isn't there. */
+  readKidGames: (id: string): Promise<KidGamesCount | null> => ipcRenderer.invoke('handheld:kid-count', id),
   /** The consoles with games on the card, the list the app saved, and the sort order. Only reads. */
   readConsoleMenu: (id: string): Promise<ConsoleMenuStatus | null> => ipcRenderer.invoke('handheld:consoles-read', id),
   /** Saves the folders to hide and the sort order. `version` is the one from the last read. */

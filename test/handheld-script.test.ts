@@ -1161,7 +1161,7 @@ d('theme in the start-up script', () => {
       const r = runApp(['yes'])
       expect(r.status).toBe(0)
       expect(r.log).not.toContain(QUESTION)
-      expect(r.log).toContain('Install now?')
+      expect(r.log).toContain('Install?')
       expect(r.log).not.toContain('--defaultno')
       expect(exists('usr/local/bin/rk3326-studio-boot')).toBe(true)
     })
@@ -1205,7 +1205,7 @@ d('theme in the start-up script', () => {
       const second = runApp(['no'])
       expect(second.status).toBe(0)
       expect(second.log).not.toContain(QUESTION)
-      expect(second.log).toContain('Install now?')
+      expect(second.log).toContain('Install?')
     })
 
     it('Let me decide is saved as technical and shows the two screens', async () => {
@@ -1284,6 +1284,50 @@ d('theme in the start-up script', () => {
       const technical = await install('technical')
       expect(auto.length).toBeGreaterThan(0)
       expect(auto).toEqual(technical)
+    })
+
+    it('Status says which way is chosen and where it came from; a computer answer is not changed here', async () => {
+      await installed()
+      const r = runApp(['menu:Status', 'ok', 'cancel'])
+      expect(r.status).toBe(0)
+      expect(r.log).toContain('How much it does: Let me decide')
+      expect(r.log).toContain('(set on the computer)')
+      expect(r.log).not.toContain('Change how much it does?')
+    })
+
+    it('Status offers a change for an answer made here; Not now changes nothing', async () => {
+      await installed()
+      put(SETTINGS_REL, 'format=1\nvolume=40\nbackgrounds=every-start\nscreensaver=1\nrecordGames=1\n')
+      put(ANSWER_REL, 'help=auto\n')
+      const before = treeHash()
+      const r = runApp(['menu:Status', 'ok', 'menu:Not now', 'cancel'])
+      expect(r.status).toBe(0)
+      expect(r.log).toContain('How much it does: Do it for me')
+      expect(r.log).toContain('(chosen on this handheld)')
+      expect(r.log).toContain('Change how much it does?')
+      expect(read(ANSWER_REL)).toBe('help=auto\n')
+      expect(treeHash()).toBe(before)
+    })
+
+    it('Status changes an answer made here to Let me decide, and says when it takes effect', async () => {
+      await installed()
+      put(SETTINGS_REL, 'format=1\nvolume=40\nbackgrounds=every-start\nscreensaver=1\nrecordGames=1\n')
+      put(ANSWER_REL, 'help=auto\n')
+      const r = runApp(['menu:Status', 'ok', 'menu:Let me decide', 'ok', 'cancel'])
+      expect(r.status).toBe(0)
+      expect(read(ANSWER_REL)).toBe('help=technical\n')
+      expect(r.log).toContain('takes effect at the next start')
+    })
+
+    it('Do it for me lists the usual jobs first; Let me decide keeps the order it had', async () => {
+      await installed()
+      put(SETTINGS_REL, 'format=1\nhelp=auto\nvolume=40\nbackgrounds=every-start\nscreensaver=1\nrecordGames=1\n')
+      const auto = runApp(['cancel'])
+      expect(auto.log.indexOf('Find a game')).toBeLessThan(auto.log.indexOf('Leaderboard'))
+      expect(auto.log.indexOf('Bring back a save')).toBeLessThan(auto.log.indexOf('Leaderboard'))
+      put(SETTINGS_REL, 'format=1\nhelp=technical\nvolume=40\nbackgrounds=every-start\nscreensaver=1\nrecordGames=1\n')
+      const technical = runApp(['cancel'])
+      expect(technical.log.indexOf('Leaderboard')).toBeLessThan(technical.log.indexOf('Find a game'))
     })
 
     it('the answer is ignored by the start-up script, which still runs', async () => {

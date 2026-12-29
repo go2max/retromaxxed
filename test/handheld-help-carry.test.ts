@@ -50,8 +50,8 @@ describe('the computer answer in settings.conf', () => {
 
   it('is written by formatSettings only when there is an answer', () => {
     const settings = parseFull('').settings
-    expect(formatSettings(settings, false, {}, [], undefined, 0, null, false, 'auto')).toContain('help=auto\n')
-    expect(formatSettings(settings, false, {}, [], undefined, 0, null, false, null)).not.toContain('help=')
+    expect(formatSettings(settings, false, {}, [], undefined, 0, null, 'auto')).toContain('help=auto\n')
+    expect(formatSettings(settings, false, {}, [], undefined, 0, null, null)).not.toContain('help=')
   })
 
   it('installing writes the answer into new settings', async () => {
@@ -82,7 +82,7 @@ describe('the computer answer in settings.conf', () => {
     expect(settingsText()).toContain('help=auto\n')
     expect(settingsText()).toContain('volume=30\n')
     const fresh = await readHandheld(drive())
-    const again = await saveSettings(drive(), { ...fresh.settings, startupVolume: 30 }, fresh.version, undefined, false, 'technical')
+    const again = await saveSettings(drive(), { ...fresh.settings, startupVolume: 30 }, fresh.version, undefined, 'technical')
     expect(again.status).toBe('done')
     expect(settingsText()).toContain('help=technical\n')
     expect(settingsText()).not.toContain('help=auto')

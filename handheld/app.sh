@@ -515,7 +515,7 @@ remove_all() {
   rm -f -- "$CARD"/app-tmp-* "$CARD"/*.tmp "$CARD"/*.rk3326-tmp 2>/dev/null
   rm -f -- "$HELP_FILE" "$HELP_FILE.tmp" 2>/dev/null
   rm -f -- "$CARD/settings.conf" "$CARD/helper.json" "$CARD/themes.conf" "$CARD/games.jsonl" \
-    "$CARD/worked.txt" "$CARD/wifi-check.txt" "$CARD/wifi-check.txt.tmp" \
+    "$CARD/worked.txt" "$CARD/wifi-check.txt" "$CARD/wifi-check.txt.tmp" "$CARD/screen-effects.txt" "$CARD/screen-effects.txt.rk3326-tmp" \
     "$CARD/ssh-request.txt" "$CARD/ssh-answer.txt" "$CARD/ssh-answer.txt.rk3326-tmp" \
     "$CARD/handheld-changes.txt" "$CARD/handheld-changes.txt.rk3326-tmp" 2>/dev/null
   rm -rf -- "$STATE" 2>/dev/null
@@ -537,6 +537,7 @@ remove_all() {
 read_help_answer() {
   local f="$SETTINGS" n=0 v="" line size
   HELP_LEVEL=""
+  HELP_SOURCE=""
   if [ -e "$f" ] || [ -L "$f" ]; then
     [ -f "$f" ] && [ ! -L "$f" ] || return 1
     size=$(wc -c < "$f" 2>/dev/null | tr -d ' ')
@@ -547,7 +548,7 @@ read_help_answer() {
     done < "$f"
     if [ "$n" -gt 0 ]; then
       [ "$n" = 1 ] || return 1
-      case "$v" in auto|technical) HELP_LEVEL="$v"; return 0 ;; esac
+      case "$v" in auto|technical) HELP_LEVEL="$v"; HELP_SOURCE=computer; return 0 ;; esac
       return 1
     fi
   fi
@@ -555,8 +556,8 @@ read_help_answer() {
   [ -f "$f" ] && [ ! -L "$f" ] || return 1
   line=$(head -n 1 "$f" 2>/dev/null)
   case "$line" in
-    help=auto) HELP_LEVEL=auto ;;
-    help=technical) HELP_LEVEL=technical ;;
+    help=auto) HELP_LEVEL=auto; HELP_SOURCE=handheld ;;
+    help=technical) HELP_LEVEL=technical; HELP_SOURCE=handheld ;;
     *) return 1 ;;
   esac
   return 0
@@ -588,6 +589,7 @@ You can change it later in the desktop app." "Do it for me" "Let me decide")
   esac
   save_help_answer "$word" || { say "The answer could not be saved, so nothing was changed."; return 1; }
   HELP_LEVEL="$word"
+  HELP_SOURCE=handheld
   return 0
 }
 
@@ -612,7 +614,7 @@ screen_remove() {
 # First run. "Do it for me" has one screen: the question, with Yes marked first. "Let me decide" shows the explanation first.
 first_run() {
   if [ "$HELP_LEVEL" = auto ]; then
-    if ui_yesno "RK3326 Studio adds start-up settings and one Tools entry. Nothing changes until you say yes. Install now?"; then
+    if ui_yesno "Adds start-up settings and one Tools entry. Nothing changes until you say yes. Install?"; then
       if install_all; then
         ui_msg "Installed. Settings take effect at the next start. Change them in the desktop app."
       else
@@ -637,18 +639,31 @@ first_run() {
   return 0
 }
 
+# The usual jobs come first when the person chose "Do it for me": the first item is the one A opens. Other screens keep
+# their order. Only the order on the screen changes; each name still runs its own screen.
+USUAL_FIRST=("Find a game" "Bring back a save" "Test this handheld" "Status")
+menu_order() {
+  local want name i found
+  if [ "$HELP_LEVEL" != auto ]; then printf '%s\n' "${MENU_NAMES[@]}"; return 0; fi
+  for want in "${USUAL_FIRST[@]}"; do
+    for name in "${MENU_NAMES[@]}"; do [ "$name" = "$want" ] && printf '%s\n' "$name"; done
+  done
+  for name in "${MENU_NAMES[@]}"; do
+    found=0
+    for want in "${USUAL_FIRST[@]}"; do [ "$name" = "$want" ] && found=1; done
+    [ "$found" = 1 ] || printf '%s\n' "$name"
+  done
+}
+
 main_menu() {
   local -a items
   local choice i rc
   while true; do
-    items=("${MENU_NAMES[@]}")
+    items=()
+    while IFS= read -r i; do items+=("$i"); done < <(menu_order)
     if version_newer "$APP_VERSION" "$(installed_version)"; then items+=("Update"); fi
     items+=("Remove")
-    if [ "$HELP_LEVEL" = technical ]; then
-      choice=$(ui_menu "Choose an item. B goes back. Settings are changed in the desktop app." "${items[@]}")
-    else
-      choice=$(ui_menu "Choose an item. B goes back." "${items[@]}")
-    fi
+    choice=$(ui_menu "Choose an item. B goes back." "${items[@]}")
     rc=$?
     [ "$rc" = 2 ] && return 1
     [ "$rc" = 0 ] || return 0

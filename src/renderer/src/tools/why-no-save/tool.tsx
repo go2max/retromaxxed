@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useState, type FormEvent } from 'react'
 import type { ToolScreen, ToolScreenProps } from '../index'
+import { problemText } from '../index'
 import type {
   CardCheck,
   GameChoice,
@@ -162,6 +163,15 @@ function Result({ outcome, onAgain }: { outcome: Outcome; onAgain: () => void })
         </>
       )}
 
+      <h3>How saves are written</h3>
+      <p className="small">
+        Most games write their save when you save in the game, or when you close the game properly. If the handheld is switched
+        off while a game is open, whatever was not written yet is lost. On ArkOS, press Hotkey + X to open the emulator menu, close the game from there, then switch off. The button for closing is not on our list yet, so check it in a game.
+      </p>
+      <p className="small muted">
+        For PlayStation games, the handheld settings have a setting, "Write in-game saves to the card", that writes them every so often.
+      </p>
+
       <h3>What the check looked at</h3>
       <ul className="plain-list">
         {result.checked.map((line) => (
@@ -204,6 +214,64 @@ function Result({ outcome, onAgain }: { outcome: Outcome; onAgain: () => void })
           Check again
         </button>
       </p>
+    </section>
+  )
+}
+
+interface SameTitleRow {
+  console: string
+  members: { fileName: string; id: string; saved: boolean }[]
+  outcome: string
+  newest: string | null
+  can: string
+}
+
+/** The same game twice in one folder: which copy has the newer save, and hiding the other in the menu (one Undo). */
+function SameTitles({ run }: { run: ToolScreenProps['run'] }) {
+  const [rows, setRows] = useState<SameTitleRow[] | null>(null)
+  const [note, setNote] = useState<string | null>(null)
+  const load = () => {
+    void run('sameTitles').then((outcome) => {
+      if (outcome.ok && Array.isArray(outcome.value)) setRows(outcome.value as SameTitleRow[])
+      else setRows([])
+    })
+  }
+  useEffect(() => {
+    load()
+    // `run` changes on each render of the tab, so it is left out on purpose.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  if (rows === null || rows.length === 0) return null
+  return (
+    <section className="same-titles" aria-labelledby="same-titles-heading">
+      <h2 id="same-titles-heading">The same game is here twice</h2>
+      {note ? <p className="small" role="status">{note}</p> : null}
+      {rows.map((row) => {
+        const keep = row.newest ? row.members.find((m) => m.fileName === row.newest) : null
+        const hide = keep ? row.members.find((m) => m.id !== keep.id) : null
+        return (
+          <article key={row.console + row.members.map((m) => m.id).join('|')} className="same-title-row">
+            <p className="small">{row.outcome}</p>
+            <p className="small">{row.can}</p>
+            {keep && hide ? (
+              <button
+                type="button"
+                className="outline"
+                onClick={() =>
+                  void run('keepOne', { console: row.console, hideId: hide.id }).then((outcome) => {
+                    if (!outcome.ok) return setNote(problemText(outcome))
+                    const value = outcome.value as { status: string; reason?: string }
+                    setNote(value.status === 'done' ? `Hidden ${hide.fileName} in the menu. Undo is in History.` : value.reason ?? 'It did not finish.')
+                    load()
+                  })
+                }
+              >
+                Keep {keep.fileName} in the menu, hide {hide.fileName}
+              </button>
+            ) : null}
+          </article>
+        )
+      })}
     </section>
   )
 }
@@ -264,6 +332,8 @@ function Screen({ driveId, run, cancel, progress }: ToolScreenProps) {
   if (outcome) return <Result outcome={outcome} onAgain={() => setOutcome(null)} />
 
   return (
+    <>
+    <SameTitles run={run} />
     <form onSubmit={onSubmit} className="why-form">
       <p className="muted">
         This check only reads the card. It changes nothing, and it writes no test file. Before you start, make a backup
@@ -370,6 +440,7 @@ function Screen({ driveId, run, cancel, progress }: ToolScreenProps) {
         )}
       </p>
     </form>
+    </>
   )
 }
 

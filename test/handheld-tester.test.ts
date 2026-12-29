@@ -64,7 +64,11 @@ exit 0
 `
 
 // Stands in for evtest: prints the device's axis ranges as evtest does, then the lines of FAKE_EVENTS. A line
-// SLEEP:<seconds> waits. After the list it stays silent until it is stopped. Its pid goes to FAKE_EVTEST_PID.
+// SLEEP:<seconds> waits. A line SYNCPAGE:<text> waits until the app has drawn that text on the screen file: the
+// first frame ("Press each button") comes only after the start-up drain, and "Did you hear" only after the tone and
+// its queued presses are dropped. Presses after it are read as normal, so the test does not depend on how fast this
+// computer is. Waiting for the app, not a time, keeps the test the same
+// on a slow computer. After the list it stays silent until it is stopped. Its pid goes to FAKE_EVTEST_PID.
 const FAKE_EVTEST = `#!/bin/bash
 echo "evtest $*" >> "$FAKE_LOG"
 echo "$$" > "$FAKE_EVTEST_PID"
@@ -93,6 +97,7 @@ INFO
 while IFS= read -r l; do
   case "$l" in
     SLEEP:*) sleep "\${l#SLEEP:}" ;;
+    SYNCPAGE:*) for i in $(seq 1 300); do grep -qF "\${l#SYNCPAGE:}" "$FAKE_SCREEN" 2>/dev/null && break; sleep 0.1; done ;;
     *) printf '%s\\n' "$l" ;;
   esac
 done < "\${FAKE_EVENTS:-/dev/null}"
@@ -192,6 +197,7 @@ function env(extra: Record<string, string>, path: string): NodeJS.ProcessEnv {
     FAKE_DIALOG_ANSWERS: join(base, 'answers'),
     FAKE_EVTEST_PID: join(base, 'evtest.pid'),
     FAKE_EVENTS: join(base, 'events'),
+    FAKE_SCREEN: join(base, 'screen.out'),
     RK3326_STUDIO_TEST_SCREEN: join(base, 'screen.out'),
     HOME: join(fs, 'home', 'ark'),
     ...extra
@@ -218,9 +224,9 @@ function runApp(answers: string[], extra: Record<string, string> = {}, withEvtes
   return { status: r.status, out: readFileSync(out, 'utf8'), log: readFileSync(join(base, 'dialog.log'), 'utf8') }
 }
 
-/** The events the fake evtest sends. A short lead-in keeps them after the start-up drain, as a real pad would. */
+/** The events the fake evtest sends. By default they wait for the app's first frame, which comes after its start-up drain. */
 function events(lines: string[], lead = true): void {
-  writeFileSync(join(base, 'events'), (lead ? ['SLEEP:1.5'] : []).concat(lines).join('\n') + '\n')
+  writeFileSync(join(base, 'events'), (lead ? ['SYNCPAGE:Press each button'] : []).concat(lines).join('\n') + '\n')
 }
 
 function tty(): string {
@@ -310,7 +316,7 @@ d('Test this handheld screen', () => {
       press(A), press(A, 0),               // blue -> white
       press(A), press(A, 0),               // white -> black
       press(A), press(A, 0),               // black -> the tone page
-      'SLEEP:0.5',                         // the tone is played; the answer comes after it
+      'SYNCPAGE:Did you hear',             // the tone is played and the sound page is drawn; the answer comes after
       press(A), press(A, 0)                // heard
     ])
     const r = runApp(['menu:Test this handheld', 'ok', 'cancel'])
@@ -443,7 +449,7 @@ d('Test this handheld screen', () => {
       press(START), press(START, 0),
       press(A), press(A, 0), press(A), press(A, 0), press(A), press(A, 0), press(A), press(A, 0), press(A), press(A, 0),
       press(B), press(B, 0),           // queued while the tone plays (the fifth press started it): dropped
-      'SLEEP:1.5',                     // longer than the 1 s tone, so the answer comes after it
+      'SYNCPAGE:Did you hear',         // the sound page is drawn, so the tone and its queued presses are over
       press(A), press(A, 0)            // the answer: heard
     ])
     runApp(['menu:Test this handheld', 'ok', 'cancel'], { FAKE_TONE_SECONDS: '1' })
@@ -454,7 +460,7 @@ d('Test this handheld screen', () => {
 
   it('presses sent before evtest is up (start-up) are dropped', async () => {
     await installed()
-    events([press(START), press(START, 0), 'SLEEP:1.5', press(SELECT), press(START)], false)
+    events([press(START), press(START, 0), 'SYNCPAGE:Press each button', press(SELECT), press(START)], false)
     runApp(['menu:Test this handheld', 'ok', 'cancel'])
     const text = resultFile()
     expect(text).toContain('Buttons pressed: Select, Start')

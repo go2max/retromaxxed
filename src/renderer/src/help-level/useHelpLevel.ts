@@ -51,13 +51,14 @@ function snapshot(): Store {
 export function useHelpLevel(): HelpLevelState {
   const current = useSyncExternalStore(subscribe, snapshot, snapshot)
   const choose = useCallback(async (next: HelpLevel): Promise<boolean> => {
-    const before = store.level
-    setStore({ level: next, problem: null })
+    setStore({ problem: null })
     try {
+      // Saved first: the main process refuses card work until then, so no page may open before it.
       await window.studio.helpLevel.set(next)
+      setStore({ level: next })
       return true
     } catch {
-      setStore({ level: before, problem: "Couldn't save your choice. It stays as it was." })
+      setStore({ problem: "Couldn't save your choice. It stays as it was." })
       return false
     }
   }, [])

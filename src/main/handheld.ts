@@ -3,13 +3,13 @@ import { lstat, mkdir, readdir, readFile, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { applyGameFix } from '../core/game-fix'
-import { currentHelpLevel } from './help-level'
 import { registerRecipeIpc } from './fix-recipe-ipc'
 import { checkGamesWithStats } from '../core/game-check'
 import { cleanLastPlayed, planLastPlayed } from '../core/last-played'
 import { buildMenuCsv, readMenuStats } from '../core/menu-stats'
 import { isOnCard, writeExportFile } from '../core/library-export'
 import { allConsoles, consoleInfo, consoleName } from '../core/consoles'
+import { countKidGames, kidSaveRefusal, type KidGamesCount } from '../core/kid-mode'
 import { addBackground, HELPER_FILE, installHelper, isZoneName, readConsoleMenu, readHandheld, readWifiCheck, removeBackground, requestRemoval, saveConsoleMenu, saveSettings, type ConsoleMenuStatus } from '../core/handheld'
 import type { GameCheckReport, GameFix, HandheldSettings } from '../core/handheld-types'
 import { playReport, readPlays, suggestNext, writeBadges, writeSuggestions } from '../core/play'
@@ -29,6 +29,7 @@ function clockAsksFile(): string {
 /** What the Tools menu on the handheld calls the handheld app: the file name without ".sh". Never copied by hand. */
 export const TOOL_NAME = HELPER_FILE.replace(/\.sh$/i, '')
 import type { Busy, PictureOutcome, ProblemRow, ProblemsCheck, ProblemsFix, PlaysSync, ProblemsReport } from '../preload/handheld-api'
+import { currentHelpLevel } from './help-level'
 
 /*
  * Every handler for the Problems, Handheld, Play and Repairs screens. Registered by one call from index.ts.
@@ -427,8 +428,15 @@ export function registerHandheld(deps: HandheldDeps): void {
     return locked(deps, async () => {
       const drive = await deps.findDrive(id)
       if (!drive) return null
+      // Kid mode with no games marked for children would show an empty menu. It is refused before anything is written.
+      // A list that could not be read may hide marked games, so that is refused too, and never read as "none".
+      if (chosen.ui_mode === 'Kid') {
+        const refusal = kidSaveRefusal(await countKidGames(drive))
+        if (refusal !== null) return { status: 'failed', reason: refusal }
+      }
       const before = await readHandheld(drive)
-      const outcome = await saveSettings(drive, settings, version, chosen, removeCopies, currentHelpLevel())
+      // The answer to the first question goes into the same save, so the card's helper and the app agree.
+      const outcome = await saveSettings(drive, settings, version, chosen, currentHelpLevel(), removeCopies)
       if (outcome.status === 'done') {
         const changed = SETTING_KEYS.filter((key) => JSON.stringify(before.settings[key]) !== JSON.stringify(settings[key]))
         const choiceIds = [...new Set([...Object.keys(before.choices), ...Object.keys(chosen)])].filter(
@@ -459,6 +467,12 @@ export function registerHandheld(deps: HandheldDeps): void {
       }
       return outcome
     })
+  })
+
+  // Reading only: how many games are marked for children. Kid mode is not saved without at least one.
+  ipcMain.handle('handheld:kid-count', async (_event, id: unknown): Promise<KidGamesCount | null> => {
+    const drive = await deps.findDrive(id)
+    return drive ? countKidGames(drive) : null
   })
 
   // Reading only: no busy flag, so a long count does not hold up other jobs on the card.
