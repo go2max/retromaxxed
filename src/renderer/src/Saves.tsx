@@ -1,4 +1,5 @@
 import { KeepChoiceLine } from './KeepSavesAsk'
+import { HandheldCopies } from './HandheldCopies'
 import { useMemo, useState } from 'react'
 import type { SaveKind } from '../../core/save-list'
 import type { PartOutcome, RestoreItem, RestoreOutcome, RestoreRefusal } from '../../core/save-restore'
@@ -70,6 +71,8 @@ export function SavesTab({ driveId, saves, onOpenHistory }: { driveId: string; s
           </button>
         </p>
       )}
+
+      <HandheldCopies driveId={driveId} onOpenHistory={onOpenHistory} />
 
       <SaveList saves={saves} rows={data.saves} share={share} />
 

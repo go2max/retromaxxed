@@ -24,6 +24,16 @@ These use the built-in sample card.
 ![Cheat codes for one game, with one switched off](images/app-cheats.png)
 *Finding duplicates.*
 
+![The Saves tab, scrolled to Copies on this computer, with the tick box on](images/app-saves.png)
+*Saves. The sample card's copies are kept on this computer, and the tick box is on.*
+
+![The same part of the Saves tab in dark mode](images/app-saves-dark.png)
+
+![Wi-Fi for the handheld, scrolled to the write form](images/app-wifi.png)
+*The Wi-Fi tool on the sample card. It says the handheld has not been checked yet, and warns that the password is readable on the card.*
+
+![The same Wi-Fi tool in dark mode](images/app-wifi-dark.png)
+
 ![A preview listing the files that will move, with Set aside and Cancel buttons](images/app-preview.png)
 *A preview before anything changes.*
 

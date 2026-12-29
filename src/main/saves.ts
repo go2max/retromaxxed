@@ -15,6 +15,7 @@ import { listBackups } from '../core/backup'
 import { applyBootRestore, planBootRestore, type BootRestoreOutcome, type BootRestorePreview } from '../core/boot-restore'
 import { applyRetention, KEEP_CHOICES, planRetention, setVersionKept, type KeepChoice, type RetentionOutcome, type RetentionPreview } from '../core/save-prune'
 import type { LedgerItem } from '../core/ledger'
+import { readHandheldCopies, planHandheldRestore, applyHandheldRestore, type CopyPick } from '../core/handheld-copies'
 import { registerShareHandlers } from './save-share'
 import { registerLibraryHandlers } from './library'
 
@@ -109,6 +110,12 @@ function isKey(value: unknown): value is string {
 
 function isChoice(value: unknown): value is KeepChoice {
   return value === 'all' || (typeof value === 'number' && (KEEP_CHOICES as readonly number[]).includes(value))
+}
+
+function isCopyPicks(value: unknown): value is CopyPick[] {
+  return Array.isArray(value) && value.length > 0 && value.length <= 200 && value.every((p) =>
+    typeof p === 'object' && p !== null && typeof (p as CopyPick).store === 'string' && /^[A-Za-z0-9_-]{1,32}$/.test((p as CopyPick).store) &&
+    Number.isSafeInteger((p as CopyPick).id) && (p as CopyPick).id >= 0 && Number.isSafeInteger((p as CopyPick).counter) && (p as CopyPick).counter >= 0)
 }
 
 function isTargets(value: unknown): value is RestoreTarget[] {
@@ -239,6 +246,24 @@ export function registerSaveHandlers(deps: SavesDeps): void {
       files: v.files.length,
       kept: v.keep === true
     }))
+  })
+
+  // The handheld's save copies: shown from the card, and put back through the same change record (Undo in History).
+  ipcMain.handle('saves:copies-view', async (_event, id: unknown) => {
+    const drive = await deps.findDrive(id)
+    return drive ? readHandheldCopies(drive) : null
+  })
+  ipcMain.handle('saves:copies-plan', async (_event, id: unknown, picks: unknown) => {
+    if (!isCopyPicks(picks)) throw new Error('Invalid copies')
+    const drive = await deps.findDrive(id)
+    return drive ? planHandheldRestore(drive, picks) : null
+  })
+  ipcMain.handle('saves:copies-apply', async (_event, id: unknown, planId: unknown) => {
+    if (typeof planId !== 'string' || !PLAN_ID.test(planId)) throw new Error('Invalid preview')
+    return locked(deps, async () => {
+      const drive = await deps.findDrive(id)
+      return drive ? applyHandheldRestore(drive, planId) : null
+    })
   })
 
   ipcMain.handle('saves:plan', async (_event, id: unknown, targets: unknown): Promise<RestorePreview | null> => {

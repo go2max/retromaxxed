@@ -2,7 +2,7 @@
 
 This guide is for people who own a cheap handheld, such as an R36S, R36H or Tekko, and have never used GitHub. Each page is short. Each step is one thing to do.
 
-*Checked against the app's code on 2026-12-28. Not tried on a real handheld yet.*
+*Checked against the app's code on 2026-12-29. Not tried on a real handheld yet.*
 
 ## Before you start
 
@@ -25,8 +25,35 @@ This guide is for people who own a cheap handheld, such as an R36S, R36H or Tekk
 - [Black screen](black-screen.md)
 - [Games start and go back to the menu](games-menu.md)
 - [Hidden Mac files](mac-files.md)
+- [A game starts, then breaks partway](game-breaks.md)
 - [Make heavy games smoother](smoother-games.md)
 - [Ask for help safely](ask-for-help.md)
+
+## Cards and pictures
+
+- [Make a games card](games-card.md) Set up one card for games only. Erases that card.
+- [Pictures on the card](pictures.md) The start-up picture, and making big pictures smaller.
+- [Ports](ports.md) What is on the card, and backing up or setting aside a port.
+
+## Games and saves
+
+- [Cheat codes for a game](cheats.md) Add, switch off and save codes for one game.
+- [Duplicates: extra copies](duplicates.md) Choose which copy to keep, and set the rest aside.
+- [Put saves back from a backup](put-backup-back.md) Preview first, then put saves back.
+- [The Play tab](play.md) Play times, games played and what next.
+- [The Logs tab](logs.md) Read the handheld's logs in plain words.
+- [When the app closes or a part stops](app-closed.md) What the notes and the banner mean.
+
+## Everyday tasks
+
+- [Find a game](find-games.md) Search and filter the games on your card.
+- [Keep copies of your saves on this computer](save-copies.md) Put back an older save if one goes wrong.
+- [Share a save with a friend](share-saves.md) Send one save as a zip file.
+- [The shared library](shared-library.md) Not open yet.
+- [Wi-Fi on the handheld](wifi-handheld.md) Write your Wi-Fi name and password to the card.
+- [Let this computer connect to the handheld](computer-connect.md) Turn SSH on or off for this computer.
+- [Change the look](theme-change.md) The app's colours, and the handheld's pictures and sounds.
+- [Our small app on the handheld](handheld-app.md) What it is, what it changes and how to remove it.
 
 ## About this guide
 

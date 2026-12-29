@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -27,6 +27,8 @@ const VIRTUAL_BUSES = `'MMC','FileBackedVirtual','File Backed Virtual')`
 interface Ps {
   code: number
   out: string
+  /** What PowerShell complained about, so a failed check says why. */
+  err: string
 }
 
 /** Runs a PowerShell script the same way the app does: base64 of UTF-16, no shell. Returns the exit code and output. */
@@ -37,10 +39,10 @@ function ps(script: string): Ps {
       timeout: 5 * 60_000,
       windowsHide: true
     })
-    return { code: 0, out }
+    return { code: 0, out, err: '' }
   } catch (error) {
-    const e = error as { status?: number; stdout?: unknown }
-    return { code: typeof e.status === 'number' ? e.status : -1, out: String(e.stdout ?? '') }
+    const e = error as { status?: number; stdout?: unknown; stderr?: unknown }
+    return { code: typeof e.status === 'number' ? e.status : -1, out: String(e.stdout ?? ''), err: String(e.stderr ?? '').slice(0, 1500) }
   }
 }
 
@@ -82,7 +84,7 @@ ConvertTo-Json -InputObject $list -Depth 3 -Compress
   expect(r.code).toBe(0)
   const disks = asList(JSON.parse(r.out) as { number: number; location: string; boot: boolean; system: boolean; size: number }[])
   const mine = disks.filter((d) => d.location.toLowerCase() === vhdx.toLowerCase())
-  if (mine.length !== 1) throw new Error(`expected one disk for ${vhdx}, found ${mine.length}`)
+  if (mine.length !== 1) throw new Error(`expected one disk for ${vhdx}, found ${mine.length} among ${disks.map((d) => d.location).join(' | ')}`)
   const disk = mine[0]!
   if (disk.number === 0 || disk.boot || disk.system) throw new Error('the virtual disk looks like a system disk: stopping')
   if (Number(disk.size) !== SIZE) throw new Error(`the virtual disk is ${disk.size} bytes, expected ${SIZE}`)
@@ -106,7 +108,8 @@ function widenedScript(n: number, size = SIZE): string {
  * file on it first, as on a used card. "raw" leaves the disk with no partition table. Always detaches and deletes.
  */
 async function withCard(kind: 'raw' | 'used', check: (n: number) => void | Promise<void>): Promise<void> {
-  const folder = mkdtempSync(join(tmpdir(), 'win-card-'))
+  // The full name: the temp folder can be a short one (RUNNER~1), and Windows reports a disk's file by its long name.
+  const folder = realpathSync.native(mkdtempSync(join(tmpdir(), 'win-card-')))
   const vhdx = join(folder, 'card.vhdx')
   const attachFile = join(folder, 'attach.txt')
   let problem: unknown = null
@@ -158,7 +161,7 @@ describe.runIf(ON)('a virtual card on a real Windows machine', () => {
   it('2-4. with the bus list widened, it clears, partitions and formats a used card; the app lists it; the check says ready', { timeout: 240_000 }, async () => {
     await withCard('used', async (n) => {
       const r = ps(widenedScript(n))
-      expect(r.code).toBe(0)
+      expect(r.code, r.err).toBe(0)
       const markers = ['CLEARED', 'PARTITIONED', 'FORMATTED'].map((m) => r.out.indexOf(m))
       expect(markers.every((i) => i >= 0)).toBe(true)
       expect([...markers].sort((a, b) => a - b)).toEqual(markers)
@@ -191,7 +194,7 @@ describe.runIf(ON)('a virtual card on a real Windows machine', () => {
   it('6. a RAW disk with no partitions works too', { timeout: 240_000 }, async () => {
     await withCard('raw', async (n) => {
       const r = ps(widenedScript(n))
-      expect(r.code).toBe(0)
+      expect(r.code, r.err).toBe(0)
       expect(r.out).toContain('FORMATTED')
       const after = state(n)
       expect(after.style).toBe('MBR')

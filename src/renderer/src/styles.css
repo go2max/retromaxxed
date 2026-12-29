@@ -474,7 +474,8 @@ select {
   .cards ul { display: flex; flex-wrap: wrap; gap: 2px; }
   .cards ul li { min-width: 0; }
   .nav-item { width: auto; }
-  .side-foot { margin-top: 0; margin-left: auto; grid-auto-flow: column; align-items: center; padding: 0; gap: 0.75rem; }
+  /* Wraps, so the side panel's choices (How much it does, Colours) don't run into each other on a narrow window (#348). */
+  .side-foot { margin-top: 0; margin-left: auto; display: flex; flex-wrap: wrap; align-items: flex-start; padding: 0; gap: 0.75rem 1.25rem; }
   main { padding: 1.5rem 1rem; }
   .toolbar-tools { flex: 1 1 100%; justify-content: flex-start; margin-left: 0; }
   .console-options { left: 0; right: auto; }
@@ -880,6 +881,25 @@ button.outline.danger { border-color: var(--red); color: var(--red); }
 .kind-choice { display: grid; gap: 0.25rem; max-width: 22rem; margin-top: 0.75rem; }
 .kind-choice select { font: inherit; box-sizing: border-box; height: auto; min-height: 2.5rem; line-height: 1.4; padding: 0.4rem 0.5rem; }
 
+/* How much the app does for you (#348). The question page, the side-panel choice, and the shared filled-in parts. */
+.help-ask { max-width: 820px; margin: 0 auto; display: grid; gap: 1.25rem; padding: 4rem 1.5rem 2rem; }
+.help-ask h1, .help-ask > p { margin: 0; }
+.help-ask-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1.5rem; }
+.help-ask-choice { display: grid; gap: 0.75rem; grid-template-rows: auto 1fr auto; border: 1px solid var(--line); border-radius: 8px; padding: 1.25rem; }
+.help-ask-choice h2 { margin: 0; font-size: 1.1rem; }
+.help-ask-choice h2 .muted { font-weight: 400; font-size: 0.875rem; }
+.help-ask-about { display: grid; gap: 0.5rem; align-content: start; }
+.help-ask-about ul { margin: 0; padding-left: 1.1rem; display: grid; gap: 0.375rem; }
+.help-ask-choice button.big { font-size: 1.1rem; padding: 0.75rem 1rem; }
+.help-ask-choice p { margin: 0; }
+.help-level-choice { display: grid; gap: 0.375rem; justify-items: start; }
+.help-level-choice .segmented label { font-size: 12px; }
+.help-level-choice p { color: var(--muted); }
+.filled-in { display: grid; gap: 0.25rem; padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
+.filled-in p { margin: 0; }
+.more-choices { margin: 0.75rem 0; }
+.more-choices > summary { cursor: pointer; }
+.more-choices > summary:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .keep-ask-buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 
 /* Crash notes (#337): a hairline box for the start-up note, and a plain message when a page stops working. */
@@ -888,3 +908,25 @@ button.outline.danger { border-color: var(--red); color: var(--red); }
 .crash-page { max-width: 680px; padding: 1.5rem 0; border-top: 1px solid var(--line); }
 .crash-page h2 { font-size: 1.1rem; margin: 0 0 0.75rem; }
 .crash-page p { margin: 0 0 1rem; color: var(--muted); }
+
+/* The handheld's save copies on the Saves tab: one line per copy, with the button on the right. */
+.copies-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.copies-list > li {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.copies-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.copies-row > span {
+  min-width: 0;
+  flex: 1 1 260px;
+}
