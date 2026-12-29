@@ -436,8 +436,17 @@ describe('looking and copying', () => {
 
 describe('the link and the real sshd on 127.0.0.1', () => {
   const haveTool = (name: string) => (spawnSync(name, [], { encoding: 'utf8' }).error as NodeJS.ErrnoException | undefined)?.code !== 'ENOENT'
-  const canRun = process.platform !== 'win32' && existsSync('/usr/sbin/sshd') && ['ssh', 'ssh-keygen', 'ssh-keyscan'].every(haveTool)
-  const why = process.platform === 'win32' ? 'Windows: this real-sshd test runs on Linux and macOS only' : 'OpenSSH server (sshd) is not installed here'
+  // sshd refuses to start without its privilege-separation folder. The test does not create it (that is a system folder).
+  const privsepFolder = existsSync('/run/sshd')
+  const canRun = process.platform !== 'win32' && existsSync('/usr/sbin/sshd') && privsepFolder && ['ssh', 'ssh-keygen', 'ssh-keyscan'].every(haveTool)
+  const why =
+    process.platform === 'win32'
+      ? 'Windows: this real-sshd test runs on Linux and macOS only'
+      : !existsSync('/usr/sbin/sshd')
+        ? 'OpenSSH server (sshd) is not installed here'
+        : !privsepFolder
+          ? 'sshd needs its privilege-separation folder /run/sshd, which is missing here (mkdir -p /run/sshd lets it run)'
+          : 'an OpenSSH client tool is missing here'
 
   if (!canRun) {
     it.skip(`skipped, not run: ${why}`, () => {})

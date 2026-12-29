@@ -249,7 +249,7 @@ async function status(context: ToolContext, env: WifiSavesEnv): Promise<unknown>
   return { reportedAddress: reported?.address ?? null, paired }
 }
 
-export function wifiActions(env: WifiSavesEnv): Record<string, ToolAction> {
+export function wifiActions(env: WifiSavesEnv): { status: ToolAction; look: ToolAction; copy: ToolAction } {
   return {
     status: (context) => status(context, env),
     look: (context, args) => look(context, env, args),
