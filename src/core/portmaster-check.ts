@@ -400,7 +400,7 @@ function needsReplacing(launcher: LauncherReport): boolean {
 }
 
 const NEXT_STEP =
-  "This app can't repair PortMaster yet. Putting it back needs PortMaster's full offline installer from the PortMaster project. Nothing has been changed."
+  "PortMaster needs to be put back. Download the full offline installer from the PortMaster project, then open the tool “Add port zips to PortMaster” and choose that file. You see everything before it happens, and you can undo it. This check has changed nothing."
 
 /**
  * Whether the menu's launcher most likely reads a folder. A folder under another copy is not read by the menu's copy.
