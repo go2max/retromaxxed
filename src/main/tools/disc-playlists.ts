@@ -38,6 +38,12 @@ function chosenIds(args: unknown): { ids: string[]; hide: boolean } {
   return { ids: [...new Set(rawIds as string[])], hide: rawHide === true }
 }
 
+/** Free space on a path. The real check by default; tests replace it to simulate a full computer or card. */
+let freeSpaceOf: (path: string) => Promise<number> = freeBytes
+export function setFreeSpaceForTests(fn: ((path: string) => Promise<number>) | null): void {
+  freeSpaceOf = fn ?? freeBytes
+}
+
 /** The shrink games from the last shrink scan, by the id the window was given. */
 let shrinkRemembered: { driveId: string; games: Map<string, ShrinkGame> } | null = null
 const MAX_SHRINK_CHOICES = 200
@@ -322,7 +328,7 @@ async function shrinkOneGame(context: ToolContext, previewed: ShrinkGame, choice
   const done: string[] = []
   const title = game.title
   try {
-    if ((await freeBytes(work)) < need) return { result: 'refused', reason: 'There is not enough room on this computer for the copies. Not changed.' }
+    if ((await freeSpaceOf(work)) < need) return { result: 'refused', reason: 'There is not enough room on this computer for the copies. Not changed.' }
     const totalFrames = game.discs.reduce((n, d) => n + (d.plan?.logicalFrames ?? 0), 0)
     let frameBase = 0
     const locals: { disc: (typeof game.discs)[number]; local: string; bytes: number; crc: number }[] = []
@@ -341,7 +347,7 @@ async function shrinkOneGame(context: ToolContext, previewed: ShrinkGame, choice
       locals.push({ disc, local, bytes: res.bytes, crc: res.crc32 })
     }
     const sum = locals.reduce((n, l) => n + l.bytes, 0)
-    if ((await freeBytes(root)) < sum + 2 * 1024 * 1024) return { result: 'refused', reason: 'There is not enough room on the card for the copies. Not changed.' }
+    if ((await freeSpaceOf(root)) < sum + 2 * 1024 * 1024) return { result: 'refused', reason: 'There is not enough room on the card for the copies. Not changed.' }
     if (context.signal.aborted) return { result: 'cancelled', reason: 'Cancelled. The card was not changed.' }
 
     // 1: the .chd copies. The engine writes each through a temporary name, reads it back and checks size, CRC and SHA-256.

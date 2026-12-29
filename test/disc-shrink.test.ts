@@ -464,6 +464,73 @@ describe('a long list', () => {
   }, 600_000)
 })
 
+describe('room and set-aside checks', () => {
+  afterEach(async () => {
+    const { setFreeSpaceForTests } = await import('../src/main/tools/disc-playlists')
+    setFreeSpaceForTests(null)
+  })
+
+  it('a full computer is refused before anything is converted', async () => {
+    await fixture()
+    const { setFreeSpaceForTests } = await import('../src/main/tools/disc-playlists')
+    setFreeSpaceForTests(async (path) => (path.includes('shrink-work') ? 1024 : 1e12))
+    const cv = ctx()
+    const scanned = (await tool.actions.scanShrink!(cv, undefined)) as { games: { id: string; title: string }[] }
+    const single = scanned.games.find((g) => g.title.startsWith('Solo'))!
+    const before = await snapshot(games)
+    const result = (await tool.actions.shrink!(cv, { choices: [{ id: single.id, choice: 'shrink' }] })) as { results: { result: string; reason: string }[] }
+    expect(result.results[0]!.result).toBe('refused')
+    expect(result.results[0]!.reason).toMatch(/not enough room on this computer/)
+    expect(await snapshot(games)).toEqual(before)
+  })
+
+  it('a full card is refused before the copies are added, and nothing is left behind', async () => {
+    await fixture()
+    const { setFreeSpaceForTests } = await import('../src/main/tools/disc-playlists')
+    setFreeSpaceForTests(async (path) => (path.includes('shrink-work') ? 1e12 : 1024))
+    const cv = ctx()
+    const scanned = (await tool.actions.scanShrink!(cv, undefined)) as { games: { id: string; title: string }[] }
+    const single = scanned.games.find((g) => g.title.startsWith('Solo'))!
+    const before = await snapshot(games)
+    const result = (await tool.actions.shrink!(cv, { choices: [{ id: single.id, choice: 'shrink' }] })) as { results: { result: string; reason: string }[] }
+    expect(result.results[0]!.result).toBe('refused')
+    expect(result.results[0]!.reason).toMatch(/not enough room on the card/)
+    expect(await snapshot(games)).toEqual(before)
+  })
+
+  it('cancel while the old discs are being set aside: both earlier entries are undone and the card is as it was', async () => {
+    await fixture()
+    const controller = new AbortController()
+    const cv = phasedSetAside(controller)
+    const scanned = (await tool.actions.scanShrink!(cv, undefined)) as { games: { id: string; title: string }[] }
+    const single = scanned.games.find((g) => g.title.startsWith('Solo'))!
+    const before = await snapshot(games)
+    const result = (await tool.actions.shrink!(cv, { choices: [{ id: single.id, choice: 'shrink' }] })) as { results: { result: string }[] }
+    // The set-aside is one engine step: it finishes or puts itself back. A cancel during it never leaves half of it.
+    const after = await snapshot(games)
+    if (result.results[0]!.result === 'done') {
+      expect(after['psx/Solo Racer (Europe).cue']).toBeUndefined()
+      expect(after['psx/Solo Racer (Europe).chd']).toBeDefined()
+    } else {
+      expect(result.results[0]!.result).toBe('cancelled')
+      expect(after).toEqual(before)
+    }
+  })
+})
+
+function phasedSetAside(controller: AbortController): ToolContext & { record: ReturnType<typeof vi.fn> } {
+  const base = ctx(controller)
+  let call = 0
+  return {
+    ...base,
+    change: async <T>(task: () => Promise<T>): Promise<T> => {
+      call++
+      if (call === 3) controller.abort()
+      return task()
+    }
+  } as ToolContext & { record: ReturnType<typeof vi.fn> }
+}
+
 describe('repointing the menu entries', () => {
   it('changes only the path text, and says which entries it did not find', () => {
     const text = GAMELIST(['A (Disc 1).cue', 'B.cue'])
