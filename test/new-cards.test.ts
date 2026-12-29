@@ -86,7 +86,9 @@ describe('new cards: the old card', () => {
     const s = initialState()
     expect(s.step).toBe('old-card')
     expect(s.phase).toBe('waiting-for-card')
-    expect(pageFor(s).button?.id).toBe('use-copy')
+    expect(pageFor(s).button?.id).toBe('copy')
+    expect(pageFor(s).button?.enabled).toBe(false)
+    expect(pageFor(s).side?.id).toBe('use-copy')
   })
 
   it('an existing copy with a good record completes the first step', () => {
@@ -286,7 +288,7 @@ describe('new cards: the games card', () => {
     const done = run(ej, [{ type: 'eject', ok: true }])
     expect(done.gamesDone).toBe(true)
     expect(done.systemDone).toBe(true)
-    expect(pageFor(done).lines.join(' ')).toMatch(/Next: put the cards into the handheld/)
+    expect(pageFor(done).lines.join(' ')).toMatch(/Press "Go on" for the next step/)
   })
 
   it('a card that is too small is refused', () => {
@@ -374,14 +376,16 @@ describe('new cards: every page is readable and has no jargon', () => {
   })
 
   it('the picture of the slots names TF1 for the system card and TF2 for the games card', () => {
-    const p = pageFor(systemWorking())
+    const p = pageFor(run(systemEjecting(), [{ type: 'eject', ok: true }]))
     expect(p.slots[0]).toMatch(/TF1/)
-    expect(p.slots[1]).toMatch(/TF2/)
+    expect(p.slots).toHaveLength(1)
+    expect(pageFor(systemWorking()).slots).toEqual([])
+    expect(pageFor({ ...initialState(), step: 'into-handheld' as const }).slots[1]).toMatch(/TF2/)
   })
 
   it('the handheld step says where to find the switch in plain words', () => {
     const s = { ...initialState(), step: 'into-handheld' as const, phase: 'waiting-for-card' as const }
-    expect(pageFor(s).lines.join(' ')).toContain('Options, Advanced, Switch to SD2 for Roms')
+    expect(pageFor(s).lines.join(' ')).toContain('Options, Advanced, then Switch to SD2 for Roms')
   })
 })
 
@@ -429,7 +433,7 @@ describe('new cards: the card layout, from the app scan', () => {
 describe('new cards: started early', () => {
   it('a finished system card says it is complete on its own while the games card is not done', () => {
     const s = { ...initialState(), step: 'games-card' as const, phase: 'waiting-for-card' as const, systemDone: true }
-    expect(pageFor(s).lines.join(' ')).toMatch(/complete on its own/)
+    expect(pageFor(s).lines.join(' ')).toMatch(/The system card is ready\. It has everything your handheld needs to start and look right/)
   })
 })
 

@@ -74,6 +74,8 @@ export function App() {
   // A tool to open on the next report of this one card (the games card just made is filled next).
   const [toolFor, setToolFor] = useState<{ driveId: string; tool: string } | null>(null)
   const [safeFilesOpen, setSafeFilesOpen] = useState(false)
+  // The guided "Set up my new cards" steps are open: they have the whole area, and "My cards" is hidden under them.
+  const [guidedOpen, setGuidedOpen] = useState(false)
   const movingRef = useRef(false)
   movingRef.current = moving !== null
 
@@ -311,10 +313,12 @@ export function App() {
             onFormat={() => setFormatting(NO_SYSTEM_CARD)}
             onSample={() => void open(() => window.studio.openSample())}
             setUp={{ cards: (cards ?? []).map((c) => setUpCard(c, labels.get(c.id) ?? c.name, kinds)), onPick: (id) => void startSetUp(id) }}
+            guided={guidedOpen}
+            onGuided={setGuidedOpen}
           />
         )}
         {/* Always mounted, so a card plugged in while a report is open is still read in the background (#139). */}
-        <div hidden={moving !== null || formatting !== null || safeFilesOpen || scanning || report !== null || ejectedId !== null}>
+        <div hidden={moving !== null || formatting !== null || safeFilesOpen || scanning || report !== null || ejectedId !== null || guidedOpen}>
           <MyCards drives={cards} />
         </div>
         </PageBoundary>
@@ -324,10 +328,22 @@ export function App() {
   )
 }
 
-function Welcome({ onSample, onFormat, setUp }: { onSample: () => void; onFormat: () => void; setUp: { cards: SetUpCard[]; onPick: (id: string) => void } }) {
+function Welcome({
+  onSample,
+  onFormat,
+  setUp,
+  guided,
+  onGuided
+}: {
+  onSample: () => void
+  onFormat: () => void
+  setUp: { cards: SetUpCard[]; onPick: (id: string) => void }
+  guided: boolean
+  onGuided: (on: boolean) => void
+}) {
   // While the guided new-cards page is open, it has the whole area: the intro and the other choices are hidden (not
-  // unmounted, so the set-up keeps its place).
-  const [focused, setFocused] = useState(false)
+  // unmounted, so the set-up keeps its place). The state lives in App, which also hides "My cards" then.
+  const focused = guided
   return (
     <section className="welcome">
       <div hidden={focused}>
@@ -340,18 +356,21 @@ function Welcome({ onSample, onFormat, setUp }: { onSample: () => void; onFormat
           Try a sample card
         </button>
       </div>
-      <SetUp {...setUp} onFocus={setFocused} />
-      <section className="set-up" aria-labelledby="new-games-card" hidden={focused}>
-        <h2 id="new-games-card">Only a new card for games?</h2>
-        <p className="muted">
-          Make a new card the <HelpWord id="make-games-card">games card</HelpWord>, then fill it from a folder on this computer. Your handheld's card isn't needed for this.
-        </p>
-        <p>
-          <button className="outline" onClick={onFormat}>
-            Make a games card
-          </button>
-        </p>
-      </section>
+      <SetUp {...setUp} onFocus={onGuided} />
+      {/* Not rendered (not just hidden) while the guided steps are open: the class on it would show it anyway. */}
+      {!focused && (
+        <section className="set-up" aria-labelledby="new-games-card">
+          <h2 id="new-games-card">Only a new card for games?</h2>
+          <p className="muted">
+            Make a new card the <HelpWord id="make-games-card">games card</HelpWord>, then fill it from a folder on this computer. Your handheld's card isn't needed for this.
+          </p>
+          <p>
+            <button className="outline" onClick={onFormat}>
+              Make a games card
+            </button>
+          </p>
+        </section>
+      )}
     </section>
   )
 }
