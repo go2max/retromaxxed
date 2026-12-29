@@ -18,23 +18,23 @@ in `docs/maintainers/filling-in.md`. Tests: `test/handheld-script.test.ts` ("how
   (link, too big, a bad or doubled `help=` line) is no answer, and the handheld's own answer is not used then.
 - An answer made on the computer is changed there, not on the handheld: the handheld's change would not win.
 
-**Usual jobs, presses from the app's start (Do it for me; Let me decide in brackets).** Main menu: the first item is
-highlighted, so A opens it.
-- Find a game: 1 to open (7). Then "Show results" is 1 more, but a name is typed as letters: a letter at position n
-  of the alphabet costs about n+2 presses (M: 15). Not met; the find screen is another agent's (#166/#167).
-- Bring back a save: 2 to open (5), then game 1 press, copy 1, Yes/No 2 (No is marked), OK 1: about 7 for the first
-  game. Yes is not marked first; that screen belongs to 45-save-copies.sh.
-- Matching the clock: 0. There is no clock screen on the handheld; the clock is set in the desktop app (clock=).
+**Usual jobs, presses from the app's start, Do it for me (main menu: the first item is highlighted, so A opens it).**
+- Find a game: 1 to open (the first item). The first screen lists Played lately and the first letters that exist on
+  this card with counts. Played lately: 2 to open, then 1 for each step down to the game (its place in the list
+  grouped by console). Letter M: 2 (the second item). A game by its first letter: about 3 to open the letter, then
+  the console headings and games; the word search stays as "Type letters to search" (last item). Target not met for
+  "any of the ten in 3 presses": the most recent game is about 6 presses, because the list is grouped by console.
+- Bring back a save: 2 to open (5); Yes is marked now (1 press, was 2). About 4 for the first game.
+- Matching the clock: 0; no clock screen on the handheld (the desktop app sets it).
 - Button test: 3 to open (8), then its own steps.
-- Status: 4 to open (6).
+- Status: 4 to open (6). Let me decide keeps the old order (Find a game is 7 there). A long menu says "More below".
 
-**Not done.** Find a game under three presses (see above). Real handheld and screens at 480x320 (#305). Status and
+**Not done.** Played lately in 3 presses (see above); results grouped by console, not by recency. Real handheld and screens at 480x320 (#305). Status and
 the first screens are real `dialog` captures at 60x20 and 44x16 in scratchpad/work/352/screens/captures, and the
 question text fits both. At 44x16 the main menu scrolls, so Update and Remove are below the fold (existing layout).
 
 **Tests.** Fake root: carried answers; asked once, "Not now" changes nothing; damaged, doubled, empty or linked settings
 and a damaged saved answer count as not answered; a cut-off write; removal; both ways install the same names; Status;
 menu order. Mutation: the "two help lines" rule was broken and a test failed.
-
 **If this breaks, look at.** `read_help_answer` (which file counts), `ask_help_level` (the question), `menu_order`
 (the order), `status_change_help` (the change), and `parseFull` / `formatSettings` (the `help=` line).

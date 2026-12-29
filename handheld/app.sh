@@ -663,7 +663,12 @@ main_menu() {
     while IFS= read -r i; do items+=("$i"); done < <(menu_order)
     if version_newer "$APP_VERSION" "$(installed_version)"; then items+=("Update"); fi
     items+=("Remove")
-    choice=$(ui_menu "Choose an item. B goes back." "${items[@]}")
+    # A longer list scrolls: say so, so Update and Remove at the bottom are found.
+    if [ "${#items[@]}" -gt $(( UI_H - 6 )) ]; then
+      choice=$(ui_menu "Choose an item. B goes back. More below: scroll down." "${items[@]}")
+    else
+      choice=$(ui_menu "Choose an item. B goes back." "${items[@]}")
+    fi
     rc=$?
     [ "$rc" = 2 ] && return 1
     [ "$rc" = 0 ] || return 0

@@ -118,7 +118,8 @@ the handheld's own answer is not used then.
 | Install RK3326 Studio now? | Nothing | The app is not installed yet | Yes: adding our software. Yes is marked first in "Do it for me"; No is marked first in "Let me decide" |
 | Update the start-up parts now? | Nothing | A newer app is on the card | Yes: changes files. No is marked first |
 | Remove RK3326 Studio? | Nothing | The person chose Remove, or the computer asked for it | Yes: removes files. No is marked first |
-| Clean up Last Played, bring back a save, set a theme or a console list | Nothing new here: each screen's own question | The person chose the screen | Yes: changes files. Unchanged by this issue |
+| Bring back this copy of a game (Find a game and Save copies) | Nothing: the copy is picked by the person | The person picked a copy | Yes: changes a save. Yes is marked first; the save there now is kept as a copy first |
+| Clean up Last Played, set a theme or a console list | Nothing new here: each screen's own question | The person chose the screen | Yes: changes files. Unchanged by this issue |
 
 "Do it for me" shows one screen at first start (the question and Install, with Yes marked first). "Let me decide" shows
 the explanation first, then the question. "Do it for me" lists Find a game, Bring back a save, Test this handheld and Status first in the main menu. Status shows the way chosen and where it came from, and offers a change only for an answer made on the handheld. Both ways run the same checks, the same copies and the same undo records, and

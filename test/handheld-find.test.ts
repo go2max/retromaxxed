@@ -214,7 +214,7 @@ describe.skipIf(!linux)('Find a game', () => {
 
   it('"Show results" is the first item and counts the matches as letters are added', () => {
     standardCard()
-    const r = runApp(['menu:Find a game', 'menu:M (4)', 'menu:A (3)', 'menu:R (3)', 'cancel', 'cancel'])
+    const r = runApp(['menu:Find a game', 'menu:Type letters to search', 'menu:M (4)', 'menu:A (3)', 'menu:R (3)', 'cancel', 'cancel'])
     expect(r.status).toBe(0)
     const letters = menus(r).find((m) => m.text.startsWith('Press a letter'))!
     expect(letters.items[0]).toBe('Show results (5)')
@@ -228,7 +228,7 @@ describe.skipIf(!linux)('Find a game', () => {
 
   it('results are grouped by console with counts, and the console filter lists only consoles with a match', () => {
     standardCard()
-    const r = runApp(['menu:Find a game', 'menu:M (4)', 'menu:A (3)', 'menu:R (3)', 'menu:Show results (3)', 'menu:Choose a console (now: All consoles)', 'menu:All consoles (3)', 'cancel', 'cancel'])
+    const r = runApp(['menu:Find a game', 'menu:Type letters to search', 'menu:M (4)', 'menu:A (3)', 'menu:R (3)', 'menu:Show results (3)', 'menu:Choose a console (now: All consoles)', 'menu:All consoles (3)', 'cancel', 'cancel'])
     const filter = menus(r).find((m) => m.text.startsWith('Show only one console'))
     expect(filter).toBeDefined()
     expect(filter!.items).toEqual(['All consoles (3)', 'NES & Famicom (1)', 'Super Nintendo (2)'])
@@ -240,7 +240,7 @@ describe.skipIf(!linux)('Find a game', () => {
 
   it('choosing one console hides the others, and All brings them back', () => {
     standardCard()
-    const r = runApp(['menu:Find a game', 'menu:M (4)', 'menu:A (3)', 'menu:R (3)', 'menu:Show results (3)', 'menu:Choose a console (now: All consoles)', 'menu:NES & Famicom (1)', 'menu:Choose a console (now: NES & Famicom)', 'menu:All consoles (3)', 'cancel', 'cancel'])
+    const r = runApp(['menu:Find a game', 'menu:Type letters to search', 'menu:M (4)', 'menu:A (3)', 'menu:R (3)', 'menu:Show results (3)', 'menu:Choose a console (now: All consoles)', 'menu:NES & Famicom (1)', 'menu:Choose a console (now: NES & Famicom)', 'menu:All consoles (3)', 'cancel', 'cancel'])
     const shown = menus(r).filter((m) => m.items.some((i) => i.startsWith('  ')))
     // Once NES is chosen, only the NES group and its game are listed; the Super Nintendo heading is gone.
     const nesOnly = shown.find((m) => m.text.includes('Showing: NES & Famicom'))
@@ -256,7 +256,7 @@ describe.skipIf(!linux)('Find a game', () => {
 
   it('after looking at a game and going back, the search and the chosen console are still there', () => {
     standardCard()
-    const r = runApp(['menu:Find a game', 'menu:M (4)', 'menu:A (3)', 'menu:R (3)', 'menu:Show results (3)', 'menu:Choose a console (now: All consoles)', 'menu:NES & Famicom (1)', 'menu:  1. Mario Bros', 'ok', 'cancel', 'cancel'])
+    const r = runApp(['menu:Find a game', 'menu:Type letters to search', 'menu:M (4)', 'menu:A (3)', 'menu:R (3)', 'menu:Show results (3)', 'menu:Choose a console (now: All consoles)', 'menu:NES & Famicom (1)', 'menu:  1. Mario Bros', 'ok', 'cancel', 'cancel'])
     expect(r.status).toBe(0)
     const info = texts(r).find((t) => t.includes('Mario Bros'))
     expect(info).toBeDefined()
@@ -269,21 +269,21 @@ describe.skipIf(!linux)('Find a game', () => {
 
   it('nothing found: says so and offers to widen the search by removing the last letter', () => {
     standardCard()
-    const r = runApp(['menu:Find a game', 'menu:Z (1)', 'menu:X (0)', 'menu:Show results (0)', 'no', 'cancel', 'cancel'])
+    const r = runApp(['menu:Find a game', 'menu:Type letters to search', 'menu:Z (1)', 'menu:X (0)', 'menu:Show results (0)', 'no', 'cancel', 'cancel'])
     const yes = r.screens.find((s) => s.kind === 'yesno')
     expect(yes?.text).toMatch(/No game has the letters ZX\. Remove the last letter to widen the search\?/)
   })
 
   it('widening after nothing found removes the last letter', () => {
     standardCard()
-    const r = runApp(['menu:Find a game', 'menu:Z (1)', 'menu:X (0)', 'menu:Show results (0)', 'ok', 'cancel', 'cancel'])
+    const r = runApp(['menu:Find a game', 'menu:Type letters to search', 'menu:Z (1)', 'menu:X (0)', 'menu:Show results (0)', 'ok', 'cancel', 'cancel'])
     // Saying yes removes the last letter, so the letter menu comes back with Z alone.
     expect(menus(r).filter((m) => m.text.startsWith('Typed:')).at(-1)!.text.startsWith('Typed: Z.')).toBe(true)
   })
 
   it('Browse by letter needs no typing: pick a first letter, see those games', () => {
     standardCard()
-    const r = runApp(['menu:Find a game', 'menu:Browse by letter', 'menu:M (3)', 'cancel', 'cancel'])
+    const r = runApp(['menu:Find a game', 'menu:Type letters to search', 'menu:Browse by letter', 'menu:M (3)', 'cancel', 'cancel'])
     const browse = menus(r).find((m) => m.text.startsWith('Browse:'))
     expect(browse!.items).toContain('M (3)')
     const results = menus(r).find((m) => m.text.includes('starts with M'))
@@ -302,12 +302,12 @@ describe.skipIf(!linux)('Find a game', () => {
     ]
     for (const name of tricky) game('snes', name)
     game('nes', 'Japanese only 日本.nes')
-    const r = runApp(['menu:Find a game', 'menu:Browse by letter', 'menu:A (1)', 'cancel', 'cancel'])
+    const r = runApp(['menu:Find a game', 'menu:Type letters to search', 'menu:Browse by letter', 'menu:A (1)', 'cancel', 'cancel'])
     expect(r.status).toBe(0)
     expect(menus(r).flatMap((m) => m.items).join('\n')).toContain('Ami "Q" $HOME `id` Café')
-    const p = runApp(['menu:Find a game', 'menu:Browse by letter', 'menu:P (1)', 'cancel', 'cancel'])
+    const p = runApp(['menu:Find a game', 'menu:Type letters to search', 'menu:Browse by letter', 'menu:P (1)', 'cancel', 'cancel'])
     expect(menus(p).flatMap((m) => m.items).join('\n')).toContain('Pokémon Red (Japan)')
-    const j = runApp(['menu:Find a game', 'menu:Browse by letter', 'menu:Other (numbers, symbols) (1)', 'cancel', 'cancel'])
+    const j = runApp(['menu:Find a game', 'menu:Type letters to search', 'menu:Browse by letter', 'menu:Other (numbers, symbols) (1)', 'cancel', 'cancel'])
     expect(menus(j).flatMap((m) => m.items).join('\n')).toContain('東京 Story')
     // The index file keeps the name as text: no shell has read it.
     expect(index()).toContain('Ami "Q" $HOME `id` Café.sfc')
@@ -319,7 +319,7 @@ describe.skipIf(!linux)('Find a game', () => {
     game('snes', '東京 Story.sfc')
     game('snes', '2 Fast.sfc')
     game('snes', 'Zelda.sfc')
-    const r = runApp(['menu:Find a game', 'menu:Browse by letter', 'menu:Other (numbers, symbols) (2)', 'cancel', 'cancel'])
+    const r = runApp(['menu:Find a game', 'menu:Type letters to search', 'menu:Browse by letter', 'menu:Other (numbers, symbols) (2)', 'cancel', 'cancel'])
     const results = menus(r).find((m) => m.text.includes('starts with #'))
     expect(results).toBeDefined()
     expect(results!.items.join('\n')).toContain('2 Fast')
@@ -330,7 +330,7 @@ describe.skipIf(!linux)('Find a game', () => {
   it('names come from gamelist.xml where there is one, and from the file name where it is not', () => {
     standardCard()
     put('roms/nes/gamelist.xml', '<gameList>\n<game><path>./Mario Bros.nes</path><name>Mario Bros. (Japan) &amp; Friends</name></game>\n</gameList>\n')
-    const r = runApp(['menu:Find a game', 'menu:M (4)', 'menu:A (3)', 'menu:R (3)', 'menu:Show results (3)', 'cancel', 'cancel'])
+    const r = runApp(['menu:Find a game', 'menu:Type letters to search', 'menu:M (4)', 'menu:A (3)', 'menu:R (3)', 'menu:Show results (3)', 'cancel', 'cancel'])
     const all = menus(r).flatMap((m) => m.items).join('\n')
     expect(all).toContain('Mario Bros. (Japan) & Friends')
     expect(all).toContain('Mario Kart')
@@ -340,7 +340,7 @@ describe.skipIf(!linux)('Find a game', () => {
   it('a gamelist cut off part-way says so, and the names fall back to the file names', () => {
     standardCard()
     put('roms/snes/gamelist.xml', '<gameList>\n<game><path>./Zelda.sfc</path><name>Zelda Gold</name></game>\n<game><path>./Mario Kart.smc</path><name>Mario Ka')
-    const r = runApp(['menu:Find a game', 'menu:Z (1)', 'menu:Show results (1)', 'cancel', 'cancel'])
+    const r = runApp(['menu:Find a game', 'menu:Type letters to search', 'menu:Z (1)', 'menu:Show results (1)', 'cancel', 'cancel'])
     const all = menus(r).flatMap((m) => m.items).join('\n')
     expect(all).toContain('Note: Its gamelist.xml looks cut off')
     expect(all).toContain('Zelda Gold')
@@ -351,7 +351,7 @@ describe.skipIf(!linux)('Find a game', () => {
     rmSync(join(fs, 'roms/snes/gamelist.xml'), { force: true })
     writeFileSync(join(base, 'outside.xml'), '<gameList><game><path>./Zelda.sfc</path><name>Outside Name</name></game></gameList>')
     symlinkSync(join(base, 'outside.xml'), join(fs, 'roms/snes/gamelist.xml'))
-    const r = runApp(['menu:Find a game', 'menu:Z (1)', 'menu:Show results (1)', 'cancel', 'cancel'])
+    const r = runApp(['menu:Find a game', 'menu:Type letters to search', 'menu:Z (1)', 'menu:Show results (1)', 'cancel', 'cancel'])
     const all = menus(r).flatMap((m) => m.items).join('\n')
     expect(all).toContain('Note: Its gamelist.xml is a link')
     expect(all).not.toContain('Outside Name')
@@ -367,7 +367,7 @@ describe.skipIf(!linux)('Find a game', () => {
     expect(statSync(join(fs, 'roms/rk3326-studio/find-index.tsv')).mtimeMs).toBe(first)
     // A new game in a console folder changes the folder, so the next open rebuilds the index and finds it.
     game('snes', 'Kirby Super Star.sfc')
-    const r = runApp(['menu:Find a game', 'menu:K (2)', 'menu:Show results (2)', 'cancel', 'cancel'])
+    const r = runApp(['menu:Find a game', 'menu:Type letters to search', 'menu:K (2)', 'menu:Show results (2)', 'cancel', 'cancel'])
     expect(menus(r).flatMap((m) => m.items).join('\n')).toContain('Kirby Super Star')
   })
 
@@ -377,7 +377,7 @@ describe.skipIf(!linux)('Find a game', () => {
     mkdirSync(join(fs, 'roms2/snes'), { recursive: true })
     writeFileSync(join(fs, 'roms2/snes/Mario Other.sfc'), '')
     // Names with "mar" on the home card: Super Mario World, Mario Kart, Mario Party (3); on the second card: Mario Other.
-    const r = runApp(['menu:Find a game', 'menu:M (6)', 'menu:A (5)', 'menu:R (5)', 'menu:Show results (5)', 'menu:Choose a console (now: All consoles)', 'cancel', 'cancel'])
+    const r = runApp(['menu:Find a game', 'menu:Type letters to search', 'menu:M (6)', 'menu:A (5)', 'menu:R (5)', 'menu:Show results (5)', 'menu:Choose a console (now: All consoles)', 'cancel', 'cancel'])
     const filter = menus(r).find((m) => m.text.startsWith('Show only one console'))
     expect(filter!.items).toContain('Super Nintendo (second card) (1)')
     expect(filter!.items).toContain('Super Nintendo (3)')
@@ -398,14 +398,14 @@ describe.skipIf(!linux)('Find a game', () => {
       return out.sort().join('\n')
     }
     const before = snapshot()
-    runApp(['menu:Find a game', 'menu:M (4)', 'menu:Show results (4)', 'cancel', 'cancel'])
+    runApp(['menu:Find a game', 'menu:Type letters to search', 'menu:M (4)', 'menu:Show results (4)', 'cancel', 'cancel'])
     expect(snapshot()).toBe(before)
   })
 
   it('the last search is kept when the app is left and opened again, and starts empty after a restart', () => {
     standardCard()
     const state = join(fs, 'dev/shm/rk3326-studio-find-state')
-    runApp(['menu:Find a game', 'menu:M (4)', 'menu:A (3)', 'menu:Show results (3)', 'menu:Choose a console (now: All consoles)', 'menu:Super Nintendo (2)', 'cancel', 'cancel', 'cancel'])
+    runApp(['menu:Find a game', 'menu:Type letters to search', 'menu:M (4)', 'menu:A (3)', 'menu:Show results (3)', 'menu:Choose a console (now: All consoles)', 'menu:Super Nintendo (2)', 'cancel', 'cancel', 'cancel'])
     expect(readFileSync(state, 'utf8')).toBe('ma\n\nhome/snes\n')
     const again = runApp(['menu:Find a game', 'cancel', 'cancel', 'cancel'])
     const letters = menus(again).filter((m) => m.text.startsWith('Typed: MA')).at(-1)
@@ -417,7 +417,7 @@ describe.skipIf(!linux)('Find a game', () => {
     // A restart clears /dev/shm: the screen starts empty.
     rmSync(state)
     const after = runApp(['menu:Find a game', 'cancel', 'cancel', 'cancel'])
-    expect(menus(after).find((m) => m.text.startsWith('Press a letter'))).toBeDefined()
+    expect(menus(after).find((m) => m.text.startsWith('Pick a first letter'))).toBeDefined()
     expect(menus(after).some((m) => m.text.startsWith('Typed:'))).toBe(false)
   })
 
@@ -439,7 +439,7 @@ describe.skipIf(!linux)('Find a game', () => {
   it('a game file with a line break in its name is left out, and the results say how many', () => {
     standardCard()
     game('snes', 'Line\nMario.sfc')
-    const r = runApp(['menu:Find a game', 'menu:M (4)', 'menu:Show results (4)', 'cancel', 'cancel', 'cancel'])
+    const r = runApp(['menu:Find a game', 'menu:Type letters to search', 'menu:M (4)', 'menu:Show results (4)', 'cancel', 'cancel', 'cancel'])
     expect(index()).not.toContain('Line')
     expect(index()).not.toContain('Mario.sfc\tLine')
     expect(menus(r).flatMap((m) => m.items).some((i) => i.startsWith('Note: 1 game file name(s) have a line break'))).toBe(true)
@@ -455,7 +455,7 @@ describe.skipIf(!linux)('Find a game', () => {
 	</system>
 </systemList>
 `))
-    const r = runApp(['menu:Find a game', 'menu:M (4)', 'menu:Show results (4)', 'cancel', 'cancel', 'cancel'])
+    const r = runApp(['menu:Find a game', 'menu:Type letters to search', 'menu:M (4)', 'menu:Show results (4)', 'cancel', 'cancel', 'cancel'])
     const consoles = menus(r).find((m) => m.text.startsWith('Choose a console') || m.items.some((i) => i.startsWith('Super Nintendo')))
     expect(consoles).toBeDefined()
     expect(consoles!.items.filter((i) => i.startsWith('Super Nintendo (')).length).toBe(1)
@@ -464,7 +464,7 @@ describe.skipIf(!linux)('Find a game', () => {
 
   it('a card pulled out between two opens: the screen says there are no games, and shows no old list', () => {
     standardCard()
-    runApp(['menu:Find a game', 'menu:M (4)', 'menu:Show results (4)', 'cancel', 'cancel', 'cancel'])
+    runApp(['menu:Find a game', 'menu:Type letters to search', 'menu:M (4)', 'menu:Show results (4)', 'cancel', 'cancel', 'cancel'])
     for (const c of ['snes', 'nes', 'gba']) rmSync(join(fs, 'roms', c), { recursive: true, force: true })
     const r = runApp(['menu:Find a game'])
     expect(texts(r).some((t) => t.startsWith('No games were found'))).toBe(true)
@@ -473,7 +473,7 @@ describe.skipIf(!linux)('Find a game', () => {
 
   it('a long screen of results fits the 640 by 480 menu: names are cut, not wrapped', () => {
     game('snes', `${'A very long name '.repeat(8)}.sfc`)
-    const r = runApp(['menu:Find a game', 'menu:A (1)', 'menu:Show results (1)', 'cancel', 'cancel'])
+    const r = runApp(['menu:Find a game', 'menu:Type letters to search', 'menu:A (1)', 'menu:Show results (1)', 'cancel', 'cancel'])
     const item = menus(r).flatMap((m) => m.items).find((i) => i.startsWith('  1. A very long'))
     expect(item).toBeDefined()
     expect(Buffer.byteLength(item!, 'utf8')).toBeLessThanOrEqual(40)
@@ -481,7 +481,7 @@ describe.skipIf(!linux)('Find a game', () => {
 
   it('a long Japanese name is cut between characters, never in the middle of one', () => {
     game('snes', `${'東京都'.repeat(12)}.sfc`)
-    const r = runApp(['menu:Find a game', 'menu:Browse by letter', 'menu:Other (numbers, symbols) (1)', 'cancel', 'cancel'])
+    const r = runApp(['menu:Find a game', 'menu:Type letters to search', 'menu:Browse by letter', 'menu:Other (numbers, symbols) (1)', 'cancel', 'cancel'])
     const item = menus(r).flatMap((m) => m.items).find((i) => i.startsWith('  1. 東京都'))
     expect(item).toBeDefined()
     expect(item).toContain('..')
@@ -516,4 +516,36 @@ describe.skipIf(!linux)('Find a game', () => {
       if (process.env.FIND_TIMING_FILE) writeFileSync(process.env.FIND_TIMING_FILE, lines.join('\n') + '\n', { flag: 'a' })
     }, 300000)
   }
+  it('the first screen lists only the starting letters this card has, with counts, and Type letters last', () => {
+    standardCard()
+    const r = runApp(['menu:Find a game', 'cancel', 'cancel', 'cancel'])
+    const start = menus(r).find((m) => m.text.startsWith('Pick a first letter'))!
+    expect(start).toBeDefined()
+    // Super Mario World, Mario Kart, Mario Bros, Metroid Fusion, Zelda: M (3), S (1), Z (1). No letter with none.
+    expect(start.items).toEqual(['M (3)', 'S (1)', 'Z (1)', 'Type letters to search'])
+    expect(start.items.some((i) => i.startsWith('A ('))).toBe(false)
+  })
+
+  it('Played lately lists the newest plays first, only games on the card, and no more than ten', () => {
+    standardCard()
+    put('roms/rk3326-studio/plays.jsonl', [
+      '{"v":1,"game":"snes/Zelda.sfc","t":100,"s":60}',
+      '{"v":1,"game":"snes/Gone.sfc","t":300,"s":60}',
+      '{"v":1,"game":"gba/Metroid Fusion.gba","t":200,"s":30}',
+      ''
+    ].join('\n'))
+    const r = runApp(['menu:Find a game', 'menu:Played lately (2)', 'cancel', 'cancel', 'cancel'])
+    expect(r.status).toBe(0)
+    const shown = menus(r).map((m) => m.items.join('\n')).join('\n')
+    expect(shown.indexOf('Metroid Fusion')).toBeGreaterThan(-1)
+    expect(shown.indexOf('Metroid Fusion')).toBeLessThan(shown.indexOf('Zelda'))
+    expect(shown).not.toContain('Gone')
+  })
+
+  it('with nothing played there is no Played lately item and no list', () => {
+    standardCard()
+    const r = runApp(['menu:Find a game', 'cancel', 'cancel', 'cancel'])
+    const start = menus(r).find((m) => m.text.startsWith('Pick a first letter'))!
+    expect(start.items.some((i) => i.startsWith('Played lately'))).toBe(false)
+  })
 })

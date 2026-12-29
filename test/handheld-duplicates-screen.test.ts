@@ -326,13 +326,13 @@ describe.skipIf(!linux)('Find duplicates', () => {
     game('snes', 'Super Game (USA).sfc')
     game('snes', 'Super Game (Europe).sfc')
     game('snes', 'Super Game (Japan).sfc')
-    const before = runApp(['menu:Find a game', 'menu:S (3)', 'menu:Show results (3)', 'cancel', 'cancel'])
+    const before = runApp(['menu:Find a game', 'menu:Type letters to search', 'menu:S (3)', 'menu:Show results (3)', 'cancel', 'cancel'])
     expect(menus(before).flatMap((m) => m.items).filter((i) => i.includes('Super Game'))).toHaveLength(3)
     runApp(['menu:Find duplicates', 'menu:One per game in Find a game: off', 'menu:Back'])
     expect(readFileSync(join(cardDir(), 'duplicates.conf'), 'utf8')).toContain('one_per_game=1')
     // The last search survives until the handheld restarts (it lives in /dev/shm): a restart is simulated.
     rmSync(join(fs, 'dev/shm/rk3326-studio-find-state'), { force: true })
-    const after = runApp(['menu:Find a game', 'menu:S (1)', 'menu:Show results (1)', 'cancel', 'cancel'])
+    const after = runApp(['menu:Find a game', 'menu:Type letters to search', 'menu:S (1)', 'menu:Show results (1)', 'cancel', 'cancel'])
     // With the switch on, the letter S counts only the copy to keep; then its results show it.
     expect(menus(after).find((m) => m.text.startsWith('Press a letter'))!.items).toContain('S (1)')
     // Find a game shows the names without their extension, and the kept copy is the only one listed.
