@@ -119,7 +119,8 @@ export async function suggestEmulator(drive: Drive, gameId: string): Promise<Emu
   const fileName = located.localId.slice(located.localId.lastIndexOf('/') + 1)
   const gate = await discGate(drive, gameId)
   if (!gate.ok) return { kind: 'problem', text: gate.reason }
-  const finding = await discFindingFor(join(located.root, folder), fileName).catch(() => null)
+  // The disc check applies to PlayStation discs only. A zip or a cartridge file is not a disc, so nothing is said about it.
+  const finding = folder === 'psx' ? await discFindingFor(join(located.root, folder), fileName).catch(() => null) : null
   return emulatorFill({
     consoleFolder: folder,
     choices: emulatorChoices(folder),

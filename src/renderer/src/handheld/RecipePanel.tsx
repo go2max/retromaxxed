@@ -199,9 +199,9 @@ export function RecipePanel({ driveId, gameId, title, consoleName }: { driveId: 
         )}
       </div>
 
-      {options && options.suggestion && !manual && <SuggestionBlock suggestion={options.suggestion} onChange={() => setOpened(true)} onUse={(choice) => void doTryEmulator(choice)} />}
+      {options && options.suggestion && (!manual || options.suggestion.kind === 'problem') && <SuggestionBlock suggestion={options.suggestion} onChange={() => setOpened(true)} onUse={(choice) => void doTryEmulator(choice)} />}
 
-      {options && options.emulators.length > 0 && (manual || !options.suggestion || options.suggestion.kind === 'problem' || options.suggestion.kind === 'leave') && (
+      {options && options.emulators.length > 0 && (manual || !options.suggestion || options.suggestion.kind === 'leave') && (
         <div className="recipe-step">
           <p className="recipe-label">Try another emulator for this game</p>
           <div className="inline-actions">

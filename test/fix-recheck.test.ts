@@ -55,7 +55,7 @@ describe('a suggestion is checked again when it is applied (#350)', () => {
     await put(fixture.games, 'gba/Game.gba', Buffer.from('ABCDEFGHIJKLMNOP', 'latin1'))
     const s = await suggestEmulator(driveOf(fixture), 'gba/Game.gba')
     expect(s.kind).toBe('filled')
-    if (s.kind === 'filled') expect(s.reason).toMatch(/data\/emulators\.json/)
+    if (s.kind === 'filled') expect(s.reason).toMatch(/The usual choice for gba/)
   })
 
   it('says why none is suggested for a cut-off disc', async () => {

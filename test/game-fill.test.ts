@@ -12,7 +12,7 @@ describe('emulatorFill', () => {
     expect(fill.kind).toBe('filled')
     if (fill.kind === 'filled') {
       expect(fill.value.core).toBe('mgba')
-      expect(fill.reason).toContain('data/emulators.json')
+      expect(fill.reason).toContain('The usual choice for gba')
     }
   })
 

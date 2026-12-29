@@ -57,12 +57,12 @@ export function emulatorFill(input: EmulatorFillInput): EmulatorFill {
   }
   const usual = input.choices[0]
   if (!usual) {
-    return { kind: 'leave', reason: `${input.consoleFolder} has no emulator list in data/emulators.json. Leave it as it is.` }
+    return { kind: 'leave', reason: `The app has no emulator list for ${input.consoleFolder}, so nothing is suggested.` }
   }
   const couldNotCheck = input.discVerdict === 'cannot-tell' ? ' The disc could not be checked, so this is only the usual choice.' : ''
   return {
     kind: 'filled',
     value: usual,
-    reason: `The usual choice for ${input.consoleFolder} in data/emulators.json is ${label(usual)}.${couldNotCheck} Change to pick another.`
+    reason: `The usual choice for ${input.consoleFolder} is ${label(usual)}.${couldNotCheck} Change to pick another.`
   }
 }
