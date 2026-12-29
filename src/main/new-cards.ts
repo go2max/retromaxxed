@@ -785,6 +785,8 @@ export interface RealDeps {
   writesEnabled?: boolean
   /** Called with the formatted games card (the app's write-gate memory of the card is forgotten here). */
   afterFormat?: (drive: Drive) => Promise<void>
+  /** Called when one step of the set-up ends, for the card's history. Its failure never changes the set-up. */
+  afterStep?: (step: SetUpStep) => Promise<void>
   /** The folders of this computer (a card is never one of them), and the app's data folder for the speed results. */
   computerFolders: string[]
   dataFolder: string
@@ -833,10 +835,70 @@ export function systemWriteRefusal(drive: Drive, copy: { file: string; cardBytes
  * (the copy job and the composed job), and the app only reads the copy file and the OS's listing of the card.
  * The games card is formatted by the app's own format path and filled from the copy file.
  */
+/** One step of the guided set-up, as the history hears of it: which card, which step, what came of it, when it began. */
+export interface SetUpStep {
+  drive: Drive
+  step: 'copy-old' | 'write-system' | 'write-games' | 'look' | 'measure'
+  /** The step's own status word, as the set-up reports it (done, failed, refused, stopped, ...). */
+  status: string
+  /** Plain sentences about problems the step found: files left out, a failed read-back. */
+  problems: string[]
+  startedMs: number
+}
+
+/** Adds the afterStep hook to each step of the set-up. The steps' own answers are passed on unchanged. */
+export function withStepHistory(work: NewCardsWork, afterStep?: (step: SetUpStep) => Promise<void>): NewCardsWork {
+  if (!afterStep) return work
+  const tell = async (step: SetUpStep['step'], drive: Drive, startedMs: number, outcome: { status: string } & Partial<Record<'games' | 'reason', unknown>>) => {
+    const problems: string[] = []
+    if (outcome.status === 'failed' && outcome.reason === 'check-mismatch') problems.push('The read-back did not match what was written.')
+    if (outcome.status === 'failed' && outcome.reason === 'read-error') problems.push('Some data on the card could not be read.')
+    const games = outcome.games as GamesReport | undefined
+    if (games && games.notCopied.length > 0) {
+      const n = games.notCopied.length
+      problems.push(`${n === 1 ? '1 file' : `${n} files`} on the card ${n === 1 ? 'was' : 'were'} not copied.`)
+    }
+    await afterStep({ drive, step, status: outcome.status, problems, startedMs }).catch(() => undefined)
+  }
+  return {
+    ...work,
+    async copyOld(drive, folder, progress, signal) {
+      const began = Date.now()
+      const out = await work.copyOld(drive, folder, progress, signal)
+      await tell('copy-old', drive, began, out)
+      return out
+    },
+    async writeSystem(drive, copy, progress, signal) {
+      const began = Date.now()
+      const out = await work.writeSystem(drive, copy, progress, signal)
+      await tell('write-system', drive, began, out)
+      return out
+    },
+    async writeGames(drive, copy, opts, progress, signal) {
+      const began = Date.now()
+      const out = await work.writeGames(drive, copy, opts, progress, signal)
+      await tell('write-games', drive, began, out)
+      return out
+    },
+    async copyLook(drive, copy, progress, signal) {
+      const began = Date.now()
+      const out = await work.copyLook(drive, copy, progress, signal)
+      await tell('look', drive, began, out)
+      return out
+    },
+    async measureCard(drive, label, progress, signal) {
+      const began = Date.now()
+      const out = await work.measureCard(drive, label, progress, signal)
+      await tell('measure', drive, began, { status: out.status })
+      return out
+    }
+  }
+}
+
 export function makeRealWork(deps: RealDeps): NewCardsWork {
   // Off while NEW_CARDS_WRITES_ENABLED is false: nothing is copied from or written to a card.
   const enabled = (deps.writesEnabled ?? NEW_CARDS_WRITES_ENABLED) && (deps.flashingEnabled ?? FLASHING_ENABLED)
-  return {
+  const work: NewCardsWork = {
     async layoutOf(drive) {
       const report = await scanCard(drive, false, { quick: true }).catch(() => null)
       if (!report) return 'unknown'
@@ -985,6 +1047,7 @@ export function makeRealWork(deps: RealDeps): NewCardsWork {
       return measureNewCard({ drive, computerFolders: deps.computerFolders, dataFolder: deps.dataFolder, label, signal, progress: (done, total) => progress({ stage: 'writing', done, total }) })
     }
   }
+  return withStepHistory(work, deps.afterStep)
 }
 
 /**

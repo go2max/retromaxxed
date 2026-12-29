@@ -33,7 +33,10 @@ import type { CheckResult } from '../../core/card-errors'
 import type { SpeedOutcome } from '../../core/card-speed'
 import type { Judgement } from '../../core/card-capacity'
 import { capacityOutcome } from '../../core/card-health'
-import { secondsSince } from '../../core/job-time'
+import type { SetUpStep } from '../new-cards'
+import { DIR as MY_CARDS_DIR } from '../my-cards-dir'
+import { loadCards } from '../../core/my-cards'
+import { countWords, secondsSince, speedChangeSentence } from '../../core/job-time'
 import type { MainTool, ToolContext } from '../../core/tool-types'
 import type { Drive } from '../../core/types'
 
@@ -124,12 +127,42 @@ export async function recordCapacityJudgement(drive: Drive, judgement: Judgement
   await recordJob(drive, { kind: 'capacity', error: word.error, summary: word.summary, seconds: secondsSince(startMs) })
 }
 
+const SET_UP_STEP_WORDS: Record<SetUpStep['step'], string> = {
+  'copy-old': 'Copy of the old card',
+  'write-system': 'System card written',
+  'write-games': 'Games card written',
+  look: 'Look copied',
+  measure: 'Speed measured'
+}
+
+const SET_UP_STATUS_WORDS: Record<string, string> = {
+  done: 'finished',
+  measured: 'finished',
+  'not-available': 'not run (writing is off)',
+  'not-measured': 'not measured'
+}
+
+/** One guided set-up step: its own line with time and result, then one line per problem it found. Never throws. */
+export async function recordSetUpStep(step: SetUpStep): Promise<void> {
+  const finished = step.status in SET_UP_STATUS_WORDS
+  const status = SET_UP_STATUS_WORDS[step.status] ?? step.status.replace(/-/g, ' ')
+  await recordJob(step.drive, {
+    kind: 'setup',
+    error: !finished && step.status !== 'not-available',
+    summary: `Set-up: ${SET_UP_STEP_WORDS[step.step]}, ${status}.`,
+    seconds: secondsSince(step.startedMs)
+  })
+  for (const problem of step.problems) {
+    await recordJob(step.drive, { kind: 'problem', error: true, summary: problem, seconds: null })
+  }
+}
+
 /** A card filled from a folder. Stopped or partly done fills say so; nothing about the card's quality. */
 export async function recordFill(drive: Drive, done: boolean, copied: number, startMs: number | null): Promise<void> {
   await recordJob(drive, {
     kind: 'fill',
     error: !done,
-    summary: done ? `Filled from a folder: ${copied} file(s) copied.` : `Filling from a folder did not finish. ${copied} file(s) copied so far.`,
+    summary: done ? `Filled from a folder: ${copied} ${countWords(copied, 'file')} copied.` : `Filling from a folder did not finish. ${countWords(copied, 'file')} copied so far.`,
     seconds: secondsSince(startMs)
   })
 }
@@ -164,6 +197,16 @@ function rowOf(line: HealthLine) {
   }
 }
 
+/**
+ * The one name of a card: its My cards name. Found only when exactly one My cards record has this card's fingerprint AND
+ * this history has exactly one card. Otherwise nothing is guessed, and the history keeps its own label.
+ */
+async function rememberedName(key: string, singleCard: boolean): Promise<{ id: string; name: string } | null> {
+  if (!singleCard) return null
+  const same = (await loadCards(MY_CARDS_DIR())).cards.filter((c) => c.snapshot.fingerprint === key)
+  return same.length === 1 ? { id: same[0]!.id, name: same[0]!.name } : null
+}
+
 function cardView(file: CardFile) {
   const ordered = [...file.lines].sort((a, b) => a.seq - b.seq)
   return {
@@ -172,6 +215,11 @@ function cardView(file: CardFile) {
     names: file.names,
     middleWriteMBps: middleWrite(file),
     warnings: warningsFor(file),
+    changeNote: speedChangeSentence(
+      ordered
+        .filter((l) => l.kind === 'speed' && l.writeMBps !== null)
+        .map((l) => ({ date: l.date, writeMBps: l.writeMBps as number, reader: l.reader, error: l.error }))
+    ),
     rows: ordered.map(rowOf)
   }
 }
@@ -215,6 +263,7 @@ async function statusOf(context: ToolContext) {
     }
   }
   const loaded = await loadCard(healthStore(), key, localDate())
+  const remembered = await rememberedName(key, loaded.files.length === 1)
   const candidates = await carryCandidates(healthStore(), context.drive).catch(() => [])
   const carry = candidates[0] ? { oldKey: candidates[0].oldKey, date: candidates[0].date } : null
   const groups = loaded.pending?.groups ?? []
@@ -227,7 +276,7 @@ async function statusOf(context: ToolContext) {
   return {
     state: loaded.status === 'none' ? ('none' as const) : ('ok' as const),
     message: setAsideNote,
-    cards: loaded.files.map(cardView),
+    cards: loaded.files.map((f) => (remembered ? { ...cardView(f), label: remembered.name } : cardView(f))),
     question: groups[0] ? questionView(groups[0]) : null,
     questions: groups.map(questionView),
     heldWarnings: heldErrors,
@@ -288,6 +337,20 @@ export const tool: MainTool = {
       const key = keyFor(context.drive)
       if (slot === null || label === null || key === null) {
         return { status: 'failed' as const, message: 'That name is too long or has characters that are not allowed.' }
+      }
+      // One name per card: when this card is the only one in its history, the name is its My cards name. A card not
+      // remembered yet is remembered now, with this name.
+      const only = (await loadCard(healthStore(), key, localDate())).files.length === 1 && slot === 1
+      if (only) {
+        // Loaded here, not at the top: my-cards.ts registers its IPC handlers when it loads.
+        const { remember: rememberHere, rename: renameRecord } = await import('./my-cards')
+        const found = await rememberedName(key, true)
+        const result = found ? await renameRecord({ recordId: found.id, name: label }) : await rememberHere(context, { name: label })
+        const r = result as { ok?: boolean; value?: { status?: string } }
+        const status = r.value?.status
+        if (r.ok === true && status === 'ask') return { status: 'failed' as const, message: 'This card could be one you remembered. Answer that question on My cards first.', view: await statusOf(context) }
+        const ok = r.ok === true
+        return { status: ok ? ('done' as const) : ('failed' as const), message: ok ? 'Name saved.' : 'That name could not be saved.', view: await statusOf(context) }
       }
       const result = await renameCard(healthStore(), key, slot, label, localDate())
       return { status: result === 'done' ? ('done' as const) : ('failed' as const), message: result === 'done' ? 'Name saved.' : 'That card is not in this history.', view: await statusOf(context) }

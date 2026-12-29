@@ -22,13 +22,13 @@
 - A format leaves a note (old fingerprint, size, date). It matches by size only and needs a yes.
 
 ## Not done or not tested
-- Set-ups and problems found are not kept: no job calls them yet.
-- card-health has its own label; My cards has its own name. They are not joined.
+- Smaller-than-stated cards are not a set-up problem line yet (the real-size test keeps that result).
+- With two cards sharing one fingerprint, the history keeps its own label (no guess).
 - Made-up pictures, no real card (the sample has no speed to test). Not run on Windows.
 
 ## Done when
 - [x] Names in the card list, card choices and results (result screen uses its own label)
-- [~] Speed tests, checks, fills, formats kept; set-ups not yet
+- [x] Speed tests, checks, fills, formats and set-up steps kept
 - [x] 20 remembered cards searched and picked (card-find test)
 - [x] Formatted card asks if it is the same card (card-carry test)
 - [x] Look-alike cards not mixed up (card-label, card-carry tests)

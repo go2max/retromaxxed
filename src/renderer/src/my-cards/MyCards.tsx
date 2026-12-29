@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { formatSize } from '../format'
 import { cardMatches, sortCards } from '../../../core/card-find'
 import { labelsFor } from '../../../core/card-label'
+import { countWords } from '../../../core/job-time'
 import './my-cards.css'
 
 /* The window never imports the core. These shapes match src/core/my-cards.ts and src/main/tools/my-cards.ts. */
@@ -333,7 +334,8 @@ export function MyCards({
                 <span className="muted">{card.plugged ? 'In the reader now' : 'Not plugged in'}</span>
               </div>
               <p className="muted">
-                {card.kind} · {card.games} games · {card.saves} saves · {formatSize(card.sizeBytes)} · last seen {dateText(card.lastSeen)}
+                {card.kind} · {countWords(card.games, 'game')} · {countWords(card.saves, 'save')}
+                {listed.get(card.id)?.includes(formatSize(card.sizeBytes)) ? '' : ` · ${formatSize(card.sizeBytes)}`} · last seen {dateText(card.lastSeen)}
                 {card.note ? ` · ${card.note}` : ''}
               </p>
               {card.lastUpdate === 'unfinished' && (

@@ -67,7 +67,7 @@ describe('every kind of job lands in the card history', () => {
   })
 
   it('refuses a line with a kind it does not know, so the file is set aside instead of guessed at', () => {
-    const text = JSON.stringify({ version: 1, key: KEY, slot: 1, names: [], label: null, lines: [{ seq: 1, date: TODAY, kind: 'setup', error: false, summary: 'x', reader: null, writeMBps: null, readMBps: null, clockBack: false }] })
+    const text = JSON.stringify({ version: 1, key: KEY, slot: 1, names: [], label: null, lines: [{ seq: 1, date: TODAY, kind: 'bogus', error: false, summary: 'x', reader: null, writeMBps: null, readMBps: null, clockBack: false }] })
     expect(parseCardFile(text).ok).toBe(false)
   })
 })
