@@ -7,6 +7,7 @@ import rawBios from '../../data/bios.json'
 import { TEMP_SUFFIX } from './backup'
 import { allConsoles, consoleInfo, consoleName } from './consoles'
 import { listGamesIn, type ListedFile } from './listing'
+import { isThemeName } from './theme-name'
 import { isSaveFileName, PSP_SAVE_FOLDERS } from './saves'
 import { gamesPartitions } from './scan'
 import { checkDrive } from './safety'
@@ -74,7 +75,11 @@ interface StoredRecord {
   steps: MoveStep[]
   /** Freed records: what was kept in the archive folder, and why. */
   freeKept?: FreeKept[]
-  kind?: 'move' | 'edit' | 'add' | 'unpack' | 'saves' | 'rename'
+  kind?: 'move' | 'edit' | 'add' | 'unpack' | 'saves' | 'rename' | 'boot' | 'model' | 'bulk'
+  /** "bulk" records: the list file beside this record (`<id>.list`), its SHA-256, file count and total bytes. */
+  list?: { sha256: string; count: number; bytes: number }
+  /** "occupied": a set-aside that undo refuses, before moving anything, while a different file sits in an old place. */
+  guard?: 'occupied'
   edits?: EditStep[]
   /** "rename" records: the moves, applied before the edits. Undo reads each one from the card, not from memory. */
   renames?: MoveStep[]
@@ -156,7 +161,7 @@ export interface TextEdit {
 }
 
 /** "files" plans set aside plain files chosen by path (planFiles), with the same refusals as every other change. */
-type PlanKind = 'set-aside' | 'move' | 'files'
+type PlanKind = 'set-aside' | 'move' | 'files' | 'files-guarded'
 
 // ---- Concurrency ----
 
@@ -313,14 +318,28 @@ export async function listChanges(drive: Drive): Promise<ChangeRecord[]> {
  * can't be read is never dropped silently: the caller says so. Null when the card can't be read at all.
  */
 export async function readChanges(drive: Drive): Promise<{ records: ChangeRecord[]; unreadable: number } | null> {
+  const scan = await scanRecords(drive)
+  if (!scan) return null
+  const out = scan.found.map((f) => toChangeRecord(f.record))
+  return { records: out.sort(newestFirst), unreadable: scan.unreadable }
+}
+
+/** Newest first; the id breaks a tie. */
+function newestFirst(a: { id: string; created: string }, b: { id: string; created: string }): number {
+  return Date.parse(b.created) - Date.parse(a.created) || (a.id < b.id ? 1 : -1)
+}
+
+/** Every readable record on the card, with the root of the partition whose history folder holds it. Only reads. */
+async function scanRecords(drive: Drive): Promise<{ found: { record: StoredRecord; root: string }[]; unreadable: number } | null> {
   try {
     if (!checkDrive(drive).ok) return null
     const seen = new Set<string>()
-    const out: ChangeRecord[] = []
+    const found: { record: StoredRecord; root: string }[] = []
     let unreadable = 0
     let scanned = 0
-    for (const partition of gamesPartitions(drive)) {
-      const dir = await historyFolder(partition.mountPath!)
+    for (const partition of [...gamesPartitions(drive), ...bootPartitions(drive)]) {
+      const root = partition.mountPath!
+      const dir = await historyFolder(root)
       if (dir === null) continue
       let names: string[]
       try {
@@ -345,13 +364,65 @@ export async function readChanges(drive: Drive): Promise<{ records: ChangeRecord
           continue
         }
         seen.add(id)
-        out.push(toChangeRecord(record))
+        found.push({ record, root })
       }
     }
-    return { records: out.sort((a, b) => Date.parse(b.created) - Date.parse(a.created) || (a.id < b.id ? 1 : -1)), unreadable }
+    return { found, unreadable }
   } catch {
     return null
   }
+}
+
+/** One file a finished change wrote. `sha256` null means the change removed it. `abs` is where it sits on the card now. */
+export interface WrittenFile {
+  rel: string
+  abs: string
+  sha256: string | null
+  bytes: number
+}
+
+/**
+ * What the last finished change on a card left behind. `unhashed` counts steps whose record keeps no hash (set-aside
+ * moves), so they can't be compared.
+ */
+export interface FinishedChange {
+  id: string
+  title: string
+  created: string
+  files: WrittenFile[]
+  unhashed: number
+}
+
+/**
+ * The newest change on this card that finished ("done"), with the files it wrote and the hashes its record already
+ * holds. `unreadable` when the card's history can't be read at all, `none` when no change has finished. Only reads.
+ */
+export async function lastFinishedChange(drive: Drive): Promise<{ status: 'change'; change: FinishedChange } | { status: 'none' | 'unreadable' }> {
+  const scan = await scanRecords(drive)
+  if (!scan) return { status: 'unreadable' }
+  const done = scan.found.filter((f) => f.record.state === 'done').sort((a, b) => newestFirst(a.record, b.record))[0]
+  if (!done) return { status: 'none' }
+  return { status: 'change', change: finishedOf(done.record, done.root) }
+}
+
+function finishedOf(record: StoredRecord, root: string): FinishedChange {
+  const files: WrittenFile[] = []
+  let unhashed = 0
+  const take = (rel: string, sha256: string | null, bytes: number) => {
+    if (!isSafeRelative(rel)) unhashed++
+    else files.push({ rel, abs: absOf(root, rel), sha256, bytes })
+  }
+  if (isAddKind(record.kind)) {
+    for (const a of record.added ?? []) take(a.path, a.newSha, a.newBytes)
+  } else if (record.kind === 'edit' || record.kind === 'rename') {
+    for (const e of record.edits ?? []) take(e.path, e.newSha, e.newBytes)
+    unhashed += (record.renames ?? []).length
+  } else if (record.kind === 'saves' || record.kind === 'boot') {
+    for (const s of (record.saves ?? []).filter((x) => x.changed)) take(s.path, s.writtenSha, s.writtenBytes)
+  } else {
+    unhashed += record.steps.length
+  }
+  return { id: record.id, title: record.title, created: record.created, files, unhashed }
 }
 
 /**
@@ -476,7 +547,12 @@ export async function applyEdits(
  * Saves, game lists, BIOS files, themes, studio folders, links and folders are left where they are, and the
  * plan says why. Only reads.
  */
-export async function planFiles(drive: Drive, paths: string[], reason: string): Promise<ChangePlan> {
+export async function planFiles(
+  drive: Drive,
+  paths: string[],
+  reason: string,
+  options: { refuseOccupied?: boolean } = {}
+): Promise<ChangePlan> {
   const id = newChangeId()
   const title = titleText(reason) ?? 'Set aside files'
   const safety = checkDrive(drive)
@@ -545,7 +621,7 @@ export async function planFiles(drive: Drive, paths: string[], reason: string): 
     }
   }
   if (steps.length === 0) return { id, title, steps: [], bytes: 0, skipped }
-  remember(id, target.label, 'files')
+  remember(id, target.label, options.refuseOccupied ? 'files-guarded' : 'files')
   return { id, title, steps, bytes: steps.reduce((sum, s) => sum + s.bytes, 0), skipped }
 }
 
@@ -826,6 +902,16 @@ function parseRecord(text: string, expectedId: string): StoredRecord | null {
     if (steps === null) return null
     return { id: expectedId, title, created, state, steps, ...(freeKept ? { freeKept } : {}) }
   }
+  if (data.kind === 'bulk') {
+    const list = validateBulkList(data.list)
+    if (list === null) return null
+    return { id: expectedId, title, created, state, steps: [], kind: 'bulk', list }
+  }
+  if (data.kind === undefined && data.guard === 'occupied') {
+    const steps = validateSteps(expectedId, data.steps)
+    if (steps === null) return null
+    return { id: expectedId, title, created, state, steps, guard: 'occupied', ...(freeKept ? { freeKept } : {}) }
+  }
   if (data.kind === 'edit') {
     const edits = validateEdits(expectedId, data.edits)
     if (edits === null) return null
@@ -856,8 +942,19 @@ function parseRecord(text: string, expectedId: string): StoredRecord | null {
     if (saves === null) return null
     return { id: expectedId, title, created, state, steps: [], kind: 'saves', saves }
   }
+  if (data.kind === 'boot') {
+    const boot = validateBootSteps(expectedId, data.saves)
+    if (boot === null) return null
+    return { id: expectedId, title, created, state, steps: [], kind: 'boot', saves: boot }
+  }
+  if (data.kind === 'model') {
+    const model = validateModelSteps(expectedId, data.saves)
+    if (model === null) return null
+    return { id: expectedId, title, created, state, steps: [], kind: 'model', saves: model }
+  }
   if (data.kind === 'rename') {
-    const renames = validateRenames(data.renames)
+    // An edit-only change has no moves: an empty list is valid, so History can still read and undo it.
+    const renames = Array.isArray(data.renames) && data.renames.length === 0 ? [] : validateRenames(data.renames)
     const edits = Array.isArray(data.edits) && data.edits.length === 0 ? [] : validateEdits(expectedId, data.edits)
     if (renames === null || edits === null) return null
     return { id: expectedId, title, created, state, steps: [], kind: 'rename', renames, edits }
@@ -905,7 +1002,11 @@ function validateEdits(id: string, raw: unknown): EditStep[] | null {
     const { path, copy, origSha, origBytes, newSha, newBytes, created } = item
     // A picture is allowed only as a file this change created (no saved copy), so undo can only remove it.
     const newPicture = created === true && copy === null && typeof path === 'string' && NEW_PICTURE.test(path)
-    if (!isSafeRelative(path) || isStudioPath(path) || !(isEditablePath(path) || newPicture)) return null
+    // A cheat file is allowed here too: its saved copy and its path must still be checked the same way.
+    const cheatPath = typeof path === 'string' && CHEAT_FILE.test(path)
+    // A picture made smaller in place: it existed, so its saved copy and its hash must be there for undo to put it back.
+    const resizedPicture = created === false && typeof path === 'string' && PICTURE_FILE.test(path) && copy !== null && origSha !== null
+    if (!isSafeRelative(path) || isStudioPath(path) || !(isEditablePath(path) || newPicture || cheatPath || resizedPicture)) return null
     if (seen.has(path.toLowerCase())) return null
     seen.add(path.toLowerCase())
     if (copy !== null && (typeof copy !== 'string' || copy !== prefix + path)) return null
@@ -1020,6 +1121,7 @@ function serialise(record: StoredRecord): string {
   if (record.kind) data.kind = record.kind
   data.steps = record.steps.map((s) => ({ from: s.from, to: s.to, bytes: s.bytes, modifiedMs: s.modifiedMs }))
   if (record.freeKept) data.freeKept = record.freeKept
+  if (record.guard) data.guard = record.guard
   if (record.kind === 'edit') data.edits = record.edits
   if (record.kind === 'rename') {
     data.renames = record.renames
@@ -1029,7 +1131,8 @@ function serialise(record: StoredRecord): string {
   if (isAddKind(record.kind)) data.added = record.added
   if (record.kind === 'unpack' && record.guards?.length) data.guards = record.guards
   if (record.kind === 'unpack' && record.planned?.length) data.planned = record.planned
-  if (record.kind === 'saves') data.saves = record.saves
+  if (record.kind === 'saves' || record.kind === 'boot' || record.kind === 'model') data.saves = record.saves
+  if (record.kind === 'bulk') data.list = record.list
   return JSON.stringify(data, null, 2) + '\n'
 }
 
@@ -1037,32 +1140,37 @@ function toChangeRecord(record: StoredRecord): ChangeRecord {
   const edits = record.edits ?? []
   const added = record.added ?? []
   const saves = (record.saves ?? []).filter((s) => s.changed)
+  const savesKind = record.kind === 'saves' || record.kind === 'boot' || record.kind === 'model'
   return {
     id: record.id,
     title: record.title,
     created: record.created,
     files:
-      record.kind === 'rename'
+      record.kind === 'bulk'
+        ? (record.list?.count ?? 0)
+        : record.kind === 'rename'
         ? (record.renames ?? []).length + edits.length
         : record.kind === 'edit'
           ? edits.length
           : isAddKind(record.kind)
             ? added.length
-            : record.kind === 'saves'
+            : savesKind
               ? saves.length
               : record.steps.length,
     bytes:
-      record.kind === 'rename'
+      record.kind === 'bulk'
+        ? (record.list?.bytes ?? 0)
+        : record.kind === 'rename'
         ? edits.reduce((sum, e) => sum + e.newBytes, 0) + (record.renames ?? []).reduce((sum, s) => sum + s.bytes, 0)
         : record.kind === 'edit'
         ? edits.reduce((sum, e) => sum + e.newBytes, 0)
         : isAddKind(record.kind)
           ? added.reduce((sum, a) => sum + a.newBytes, 0)
-          : record.kind === 'saves'
+          : savesKind
             ? saves.reduce((sum, s) => sum + s.writtenBytes, 0)
             : record.steps.reduce((sum, s) => sum + s.bytes, 0),
     state: record.state === 'running' ? 'interrupted' : record.state,
-    ...(isAddKind(record.kind) ? { removes: true } : {}),
+    ...(isAddKind(record.kind) || record.kind === 'bulk' ? { removes: true } : {}),
     freeable: record.kind === undefined && (record.state === 'done' || record.state === 'freeing')
   }
 }
@@ -1187,6 +1295,7 @@ async function failureOf(error: unknown, root: string): Promise<ChangeFailure> {
   if (error instanceof Stop) return error.reason
   const c = code(error)
   if (c === 'EROFS' || c === 'EACCES' || c === 'EPERM') return 'read-only'
+  if (c === 'ENOSPC') return 'no-room'
   if ((c === 'ENOENT' || c === 'EIO' || c === 'ENXIO' || c === 'ENODEV') && !(await rootPresent(root))) {
     return 'card-removed'
   }
@@ -1246,7 +1355,7 @@ async function runApply(drive: Drive, plan: ChangePlan, onProgress: OnProgress):
   // Steps whose file was already gone before its turn. They are left out of the record, so undo never looks for them.
   const gone = new Set<MoveStep>()
   // Only plain-file changes (this tool's kind): game moves keep their strict checks.
-  const setAside = kind === 'files'
+  const setAside = kind === 'files' || kind === 'files-guarded'
   const recorded = (): MoveStep[] => steps.filter((step) => !gone.has(step))
   const record = (state: StoredRecord['state']): StoredRecord => ({
     id,
@@ -1254,7 +1363,8 @@ async function runApply(drive: Drive, plan: ChangePlan, onProgress: OnProgress):
     created: createdAt,
     state,
     steps: recorded(),
-    ...(kind === 'move' ? { kind: 'move' as const } : {})
+    ...(kind === 'move' ? { kind: 'move' as const } : {}),
+    ...(kind === 'files-guarded' ? { guard: 'occupied' as const } : {})
   })
   const createdAt = new Date().toISOString()
 
@@ -1313,26 +1423,26 @@ async function runApply(drive: Drive, plan: ChangePlan, onProgress: OnProgress):
       await writeRecord(root, record('done'), created)
       return { status: 'done', changeId: id, files: moved.length }
     } catch (error) {
-      return { status: 'interrupted', changeId: id, reason: await failureOf(error, root) }
+      return { status: 'interrupted', changeId: id, reason: await failureOf(error, root), moved: moved.length, planned: total }
     }
   }
 
   // 5: put back what moved, in reverse. Try every step, even after one fails.
-  let allBack = true
+  let stillMoved = 0
   for (let j = moved.length - 1; j >= 0; j--) {
     try {
       await putBack(root, moved[j]!)
     } catch {
-      allBack = false
+      stillMoved++
     }
   }
-  if (!allBack) return { status: 'interrupted', changeId: id, reason: failure }
+  if (stillMoved > 0) return { status: 'interrupted', changeId: id, reason: failure, moved: stillMoved, planned: total }
 
   // All back: remove the record and the folders we made. If the record can't be removed, leave it so undo can finish.
   try {
     await unlink(absOf(root, `${STUDIO}/history/${id}.json`))
   } catch (error) {
-    if (code(error) !== 'ENOENT') return { status: 'interrupted', changeId: id, reason: failure }
+    if (code(error) !== 'ENOENT') return { status: 'interrupted', changeId: id, reason: failure, moved: 0, planned: total }
   }
   await removeCreated(root, created)
   return failed(failure)
@@ -1345,7 +1455,7 @@ function validatePlan(plan: unknown, kind: PlanKind): { id: string; title: strin
   if (typeof title !== 'string' || title.length > 300) return null
   const steps = kind === 'move' ? validateMoveSteps(plan.steps) : validateSteps(id, plan.steps)
   if (steps === null) return null
-  if (kind === 'files' && steps.some((s) => fileRefusal(s.from) !== null)) return null
+  if ((kind === 'files' || kind === 'files-guarded') && steps.some((s) => fileRefusal(s.from) !== null)) return null
   return { id, title, steps }
 }
 
@@ -1435,7 +1545,7 @@ function sha256Of(data: Buffer): string {
 
 async function runEdits(
   drive: Drive,
-  options: { label: string | null; title: string; edits: TextEdit[]; pictures?: boolean },
+  options: { label: string | null; title: string; edits: TextEdit[]; pictures?: boolean; cheats?: boolean; resize?: boolean },
   onProgress: OnProgress
 ): Promise<ApplyOutcome> {
   const failed = (reason: ChangeFailure): ApplyOutcome => ({ status: 'failed', reason })
@@ -1447,9 +1557,12 @@ async function runEdits(
   if (typeof options.title !== 'string' || options.title.length > 300) return failed('other')
   if (!Array.isArray(edits) || edits.length === 0 || edits.length > MAX_STEPS) return failed('other')
   const seen = new Set<string>()
+  if (options.cheats === true && (edits.length !== 1 || !CHEAT_FILE.test(edits[0]!.path))) return failed('other')
   for (const e of edits) {
     const picture = options.pictures === true && e.expectSha === null && NEW_PICTURE.test(e.path)
-    if (!isSafeRelative(e.path) || isStudioPath(e.path) || !(isEditablePath(e.path) || picture) || isSaveFileName(baseName(e.path))) return failed('other')
+    const cheat = options.cheats === true
+    const resized = options.resize === true && e.expectSha !== null && PICTURE_FILE.test(e.path)
+    if (!isSafeRelative(e.path) || isStudioPath(e.path) || !(isEditablePath(e.path) || picture || cheat || resized) || isSaveFileName(baseName(e.path))) return failed('other')
     if (seen.has(e.path.toLowerCase())) return failed('other')
     seen.add(e.path.toLowerCase())
     if (e.expectSha !== null && !SHA256.test(e.expectSha)) return failed('other')
@@ -1516,6 +1629,7 @@ async function runEdits(
         await keepFirstOriginal(root, e.path, original)
       }
       applied.push({ step, original })
+      if (original === null && options.cheats === true) await ensureDirs(root, e.path.split('/').slice(0, -1), created)
       await writeFileAtomic(root, e.path, e.next, original !== null, created)
       const back = await readFile(absOf(root, e.path))
       if (sha256Of(back) !== step.newSha) throw new Stop('other')
@@ -1560,6 +1674,23 @@ async function runEdits(
   return failed(failure)
 }
 
+/** A RetroArch cheat file in the games partition: cheats/<console folder>/<game>.cht. Nothing else is written this way. */
+const CHEAT_FILE = /^cheats\/[^/]+\/[^/]+\.cht$/i
+
+/**
+ * Writes one cheat file as a change that undo can put back. The file must still have `expectSha` (null: must not exist
+ * yet). Undo puts back the exact old bytes, or removes a new file only while it is still exactly what was written.
+ */
+export async function applyCheatFile(
+  drive: Drive,
+  options: { label: string | null; title: string; edit: TextEdit },
+  onProgress: OnProgress = () => {}
+): Promise<ApplyOutcome> {
+  if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
+  const run = () => runEdits(drive, { label: options.label, title: options.title, edits: [options.edit], cheats: true }, onProgress)
+  return exclusive(run, { status: 'failed', reason: 'other' })
+}
+
 /** The only picture kind applyPictureEdits writes, and only as a file that does not exist yet. */
 const NEW_PICTURE = /\.png$/i
 
@@ -1576,6 +1707,24 @@ export async function applyPictureEdits(
   const failed: ApplyOutcome = { status: 'failed', reason: 'other' }
   if (!checkDrive(drive).ok || !Array.isArray(options.edits) || options.edits.length !== 2) return failed
   const list = options.edits.filter((e) => /(^|\/)gamelist\.xml$/i.test(e.path) && e.expectSha !== null)
+  const picture = options.edits.filter((e) => NEW_PICTURE.test(e.path) && e.expectSha === null)
+  if (list.length !== 1 || picture.length !== 1) return failed
+  return exclusive(() => runEdits(drive, { ...options, pictures: true }, onProgress), failed)
+}
+
+/**
+ * One change for a console that has no gamelist.xml yet: writes the new list and one new PNG beside it. Both must not
+ * exist yet. Undo removes both again, but only while they are still exactly what was written, so the card is back to
+ * how it was before the change (no list at all).
+ */
+export async function applyPictureNewList(
+  drive: Drive,
+  options: { label: string | null; title: string; edits: TextEdit[] },
+  onProgress: OnProgress = () => {}
+): Promise<ApplyOutcome> {
+  const failed: ApplyOutcome = { status: 'failed', reason: 'other' }
+  if (!checkDrive(drive).ok || !Array.isArray(options.edits) || options.edits.length !== 2) return failed
+  const list = options.edits.filter((e) => /(^|\/)gamelist\.xml$/i.test(e.path) && e.expectSha === null)
   const picture = options.edits.filter((e) => NEW_PICTURE.test(e.path) && e.expectSha === null)
   if (list.length !== 1 || picture.length !== 1) return failed
   return exclusive(() => runEdits(drive, { ...options, pictures: true }, onProgress), failed)
@@ -1601,6 +1750,32 @@ export async function applyPictureBatch(
   if (pictures.length === 0 || pictures.length > MAX_PICTURE_BATCH) return failed
   if (pictures.length + lists.length !== options.edits.length) return failed
   return exclusive(() => runEdits(drive, { ...options, pictures: true }, onProgress), failed)
+}
+
+/** A picture file that applyPictureResize may overwrite in place. Only the picture bytes change; names and types stay. */
+const PICTURE_FILE = /\.(png|jpe?g)$/i
+
+/** Most pictures one resize change may replace. One Undo takes back the whole change. */
+export const MAX_RESIZE_BATCH = 500
+
+/**
+ * One change that replaces existing picture files (PNG or JPEG) with smaller copies of the same name and type.
+ * Every edit must still have the hash it was previewed with (expectSha), so a picture changed after the preview is
+ * refused and nothing is written. Each original is kept as a copy, and one Undo puts every original back byte for
+ * byte. gamelist.xml is never part of this change, so the lists need no edit.
+ */
+export async function applyPictureResize(
+  drive: Drive,
+  options: { label: string | null; title: string; edits: TextEdit[] },
+  onProgress: OnProgress = () => {}
+): Promise<ApplyOutcome> {
+  const failed: ApplyOutcome = { status: 'failed', reason: 'other' }
+  if (!checkDrive(drive).ok || !Array.isArray(options.edits)) return failed
+  if (options.edits.length === 0 || options.edits.length > MAX_RESIZE_BATCH) return failed
+  for (const e of options.edits) {
+    if (e.expectSha === null || !PICTURE_FILE.test(e.path) || /(^|\/)gamelist\.xml$/i.test(e.path)) return failed
+  }
+  return exclusive(() => runEdits(drive, { ...options, resize: true }, onProgress), failed)
 }
 
 /** Keeps the first original of a file under .rk3326-studio/originals, once. Never overwritten. */
@@ -1827,6 +2002,30 @@ export async function applyStreamedFiles(
   }
   return exclusive(() => runStreamedFiles(drive, files, reason, onProgress, signal, guards), { status: 'failed', reason: 'other' })
 }
+
+/**
+ * Adds the files of one theme as one change (theme-install.ts). Up to MAX_BULK_FILES files. The list of files is kept
+ * in its own checked file, so the record stays small. Same rules as applyStreamedFiles, except that files may go inside
+ * one theme folder (see themeRefusal). Undo removes exactly the listed files that are still ours.
+ */
+export async function applyThemeFiles(
+  drive: Drive,
+  files: StreamedFile[],
+  reason: string,
+  onProgress: OnProgress = () => {},
+  signal?: AbortSignal
+): Promise<ApplyOutcome> {
+  if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
+  return exclusive(() => runBulkFiles(drive, files, reason, onProgress, signal, themeRefusal), { status: 'failed', reason: 'other' })
+}
+
+/** A file inside one theme folder: themes/<name>/..., with a name isThemeName accepts and no other restricted part. */
+export function themeRefusal(rel: string): string | null {
+  const parts = rel.split('/')
+  if (parts.length < 2 || parts[0] !== 'themes' || !isThemeName(parts[1])) return 'is outside one theme folder'
+  return fileRefusal(parts.slice(1).join('/'))
+}
+
 
 function isAddKind(kind: StoredRecord['kind']): boolean {
   return kind === 'add' || kind === 'unpack'
@@ -2115,13 +2314,261 @@ async function runUndoAdded(root: string, record: StoredRecord, onProgress: OnPr
   return { status: 'done', files: added.length }
 }
 
+/*
+ * "bulk" changes: many files as one change (a whole theme). The list of files is written to its own file, beside the
+ * record (`<id>.list`), before the first byte. The record keeps only the list's SHA-256, count and total bytes, so it
+ * stays small. Undo checks the list against that SHA-256 first. A list that is missing, damaged, or names a path outside
+ * the change's own folder is refused, and nothing is removed.
+ */
+export const MAX_BULK_FILES = 10_000
+const BULK_LIST_MAX_BYTES = 8 * 1024 * 1024
+
+function bulkListRel(id: string): string {
+  return `${STUDIO}/history/${id}.list`
+}
+
+/** Paths a bulk change may hold: inside its own theme folder (or the themes folder itself, for folders). */
+function bulkPathOk(rel: string, folder: boolean): boolean {
+  if (!isSafeRelative(rel)) return false
+  if (rel === 'themes') return folder
+  return themeRefusal(rel) === null
+}
+
+function validateBulkList(raw: unknown): { sha256: string; count: number; bytes: number } | null {
+  if (!isObject(raw)) return null
+  const { sha256, count, bytes } = raw
+  if (typeof sha256 !== 'string' || !SHA256.test(sha256)) return null
+  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 1 || count > MAX_BULK_FILES) return null
+  if (typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes < 0) return null
+  return { sha256, count, bytes }
+}
+
+async function writeNewFile(abs: string, data: Buffer): Promise<void> {
+  const handle = await open(abs, 'wx')
+  try {
+    await handle.writeFile(data)
+    await handle.sync()
+  } finally {
+    await handle.close()
+  }
+}
+
+async function runBulkFiles(
+  drive: Drive,
+  files: StreamedFile[],
+  reason: string,
+  onProgress: OnProgress,
+  signal: AbortSignal | undefined,
+  refuse: (rel: string) => string | null
+): Promise<ApplyOutcome> {
+  const failed = (reason: ChangeFailure): ApplyOutcome => ({ status: 'failed', reason })
+  const title = titleText(reason)
+  if (title === null || !Array.isArray(files) || files.length === 0 || files.length > MAX_BULK_FILES) return failed('other')
+  const partitions = gamesPartitions(drive)
+  if (partitions.length !== 1 || !partitions[0]!.mountPath) return failed('other')
+  const root = partitions[0]!.mountPath!
+
+  const seen = new Set<string>()
+  let totalBytes = 0
+  for (const f of files) {
+    if (!isObject(f) || typeof f.path !== 'string' || typeof f.open !== 'function') return failed('other')
+    if (!isSafeRelative(f.path) || refuse(f.path) !== null) return failed('other')
+    if (seen.has(f.path.toLowerCase())) return failed('other')
+    seen.add(f.path.toLowerCase())
+    if (!Number.isSafeInteger(f.bytes) || f.bytes < 0) return failed('other')
+    if (!Number.isSafeInteger(f.crc32) || f.crc32 < 0 || f.crc32 > 0xffffffff) return failed('other')
+    totalBytes += f.bytes
+  }
+  if (!Number.isSafeInteger(totalBytes)) return failed('other')
+
+  const id = newChangeId()
+  const createdAt = new Date().toISOString()
+  const created: string[] = []
+  const listRel = bulkListRel(id)
+  const list = { sha256: '', count: files.length, bytes: totalBytes }
+  const recordOf = (state: StoredRecord['state']): StoredRecord => ({
+    id,
+    title,
+    created: createdAt,
+    state,
+    steps: [],
+    kind: 'bulk',
+    list: { ...list }
+  })
+  let planned: PlannedFile[] = []
+
+  // Every file must be new. The list is written first, then the record says "running", then the files are written.
+  try {
+    await checkRoot(root)
+    planned = await plannedFilesFor(root, files.map((f) => ({ path: f.path, bytes: f.bytes, crc32: f.crc32 })))
+    const text = Buffer.from(JSON.stringify({ format: 1, files: planned }), 'utf8')
+    if (text.length > BULK_LIST_MAX_BYTES) throw new Stop('other')
+    list.sha256 = sha256Of(text)
+    await ensureDirs(root, [STUDIO, 'history'], created)
+    await writeNewFile(absOf(root, listRel), text)
+    await writeRecord(root, recordOf('running'), created)
+  } catch (error) {
+    await unlink(absOf(root, listRel)).catch(() => {})
+    await removeCreated(root, created)
+    return failed(await failureOf(error, root))
+  }
+
+  let done = 0
+  let failure: ChangeFailure | null = null
+  for (const f of files) {
+    try {
+      if (signal?.aborted) throw new Stop('other')
+      await checkRoot(root)
+      await ensureDirs(root, f.path.split('/').slice(0, -1), created)
+      const source = await f.open()
+      await writeStreamedAtomic(root, f.path, source, f, signal, (n) => onProgress({ done: done + n, total: totalBytes }))
+      done += f.bytes
+      onProgress({ done, total: totalBytes })
+    } catch (error) {
+      failure = signal?.aborted ? 'other' : await failureOf(error, root)
+      break
+    }
+  }
+
+  if (failure === null) {
+    try {
+      await writeRecord(root, recordOf('done'), created)
+      return { status: 'done', changeId: id, files: files.length }
+    } catch (error) {
+      return { status: 'interrupted', changeId: id, reason: await failureOf(error, root) }
+    }
+  }
+
+  // Take back what was written, using the list. Anything that no longer matches is left alone and the change stays.
+  let back: { left: { path: string; reason: string }[] }
+  try {
+    back = await removeBulkFiles(root, planned, () => {})
+  } catch {
+    return { status: 'interrupted', changeId: id, reason: failure }
+  }
+  if (back.left.length > 0) return { status: 'interrupted', changeId: id, reason: failure }
+  try {
+    await unlink(absOf(root, `${STUDIO}/history/${id}.json`))
+  } catch (error) {
+    if (code(error) !== 'ENOENT') return { status: 'interrupted', changeId: id, reason: failure }
+  }
+  await unlink(absOf(root, listRel)).catch(() => {})
+  return failed(failure)
+}
+
+/** Removes one listed file, only while it is exactly what the change wrote. Returns a plain reason when it was left. */
+async function bulkRemoveFile(root: string, file: PlannedFile): Promise<string | null> {
+  await checkRoot(root)
+  const now = await entryAt(root, file.path)
+  if (now === null) return null
+  if (!now.isFile() || now.size !== file.bytes) return 'This file has changed since it was added, so it was left alone.'
+  if ((await crc32OfFile(absOf(root, file.path))) !== file.crc32) return 'This file has changed since it was added, so it was left alone.'
+  await unlink(absOf(root, file.path))
+  return null
+}
+
+/**
+ * Removes the listed files that are still ours, then the folders the change made, deepest first. A folder with other
+ * files in it is kept and named in `keptFolders`. Returns the plain reasons for anything left.
+ */
+async function removeBulkFiles(
+  root: string,
+  files: PlannedFile[],
+  onFile: (done: number) => void
+): Promise<{ removed: number; left: { path: string; reason: string }[]; keptFolders: string[] }> {
+  const left: { path: string; reason: string }[] = []
+  let removed = 0
+  for (const [i, file] of files.entries()) {
+    try {
+      await removeStaleTemps(root, file.path)
+      const reason = await bulkRemoveFile(root, file)
+      if (reason === null) removed++
+      else left.push({ path: file.path, reason })
+    } catch {
+      if (!(await rootPresent(root))) throw new Stop('card-removed')
+      left.push({ path: file.path, reason: MOVE_FAILED })
+    }
+    onFile(i + 1)
+  }
+  const folders = [...new Set(files.flatMap((f) => f.dirs))].sort((a, b) => b.split('/').length - a.split('/').length)
+  const keptFolders: string[] = []
+  for (const dir of folders) {
+    try {
+      await rmdir(absOf(root, dir))
+    } catch (error) {
+      if (code(error) !== 'ENOENT') keptFolders.push(dir)
+    }
+  }
+  return { removed, left, keptFolders }
+}
+
+/** The list file of a bulk record, if it is present, is the SHA-256 the record names, and is a valid list. Else null. */
+async function readBulkList(root: string, record: StoredRecord): Promise<PlannedFile[] | null> {
+  if (!record.list) return null
+  const abs = absOf(root, bulkListRel(record.id))
+  const info = await lstatOrNull(abs).catch(() => null)
+  if (info === null || !info.isFile() || info.size > BULK_LIST_MAX_BYTES) return null
+  const bytes = await readFile(abs).catch(() => null)
+  if (bytes === null || sha256Of(bytes) !== record.list.sha256) return null
+  let data: unknown
+  try {
+    data = JSON.parse(bytes.toString('utf8'))
+  } catch {
+    return null
+  }
+  if (!isObject(data) || data.format !== 1 || !Array.isArray(data.files) || data.files.length !== record.list.count) return null
+  const out: PlannedFile[] = []
+  for (const item of data.files) {
+    if (!isObject(item)) return null
+    const { path, bytes: size, crc32: sum, dirs } = item
+    if (typeof path !== 'string' || !bulkPathOk(path, false)) return null
+    if (typeof size !== 'number' || !Number.isSafeInteger(size) || size < 0) return null
+    if (typeof sum !== 'number' || !Number.isSafeInteger(sum) || sum < 0 || sum > 0xffffffff) return null
+    if (!Array.isArray(dirs) || !dirs.every((d) => typeof d === 'string' && bulkPathOk(d, true))) return null
+    out.push({ path, bytes: size, crc32: sum, dirs: dirs as string[] })
+  }
+  return out
+}
+
+async function runUndoBulk(root: string, record: StoredRecord, onProgress: OnProgress): Promise<UndoOutcome> {
+  const planned = await readBulkList(root, record)
+  if (planned === null) {
+    return {
+      status: 'partial',
+      files: 0,
+      left: [{ path: 'The theme files', reason: 'The list of files this change added is missing or damaged, so nothing was removed.' }]
+    }
+  }
+  const total = planned.length
+  let result: Awaited<ReturnType<typeof removeBulkFiles>>
+  try {
+    result = await removeBulkFiles(root, planned, (n) => onProgress({ done: n, total }))
+  } catch (error) {
+    return { status: 'failed', reason: error instanceof Stop ? error.reason : 'other' }
+  }
+  const { removed, left, keptFolders } = result
+  const notes = [
+    ...left,
+    ...keptFolders.map((dir) => ({ path: dir, reason: 'This folder holds other files now, so it was kept.' }))
+  ]
+  if (notes.length > 0) return { status: 'partial', files: removed, left: notes }
+  try {
+    await writeRecord(root, { ...record, state: 'undone' }, [])
+  } catch (error) {
+    return { status: 'failed', reason: await failureOf(error, root) }
+  }
+  await unlink(absOf(root, bulkListRel(record.id))).catch(() => {})
+  return { status: 'done', files: total }
+}
+
 // ---- Undo ----
 
 async function findRecord(
   drive: Drive,
   id: string
 ): Promise<{ root: string; record: StoredRecord } | { reason: ChangeFailure }> {
-  const partitions = gamesPartitions(drive)
+  // The BOOT partition is searched too: a start-up files restore keeps its record there (see applyBootFiles).
+  const partitions = [...gamesPartitions(drive), ...bootPartitions(drive)]
   if (partitions.length === 0) return { reason: 'card-removed' }
   const found: { root: string; text: string }[] = []
   for (const partition of partitions) {
@@ -2153,6 +2600,7 @@ async function runUndo(drive: Drive, id: string, onProgress: OnProgress): Promis
   // Freed files were deleted on purpose, and a stopped free can't be put back part way: both are refused, with the reason.
   if (record.state === 'freed') return failed('freed')
   if (record.state === 'freeing') return failed('freeing')
+  if (record.kind === 'bulk') return runUndoBulk(root, record, onProgress)
   if (record.kind === 'edit') return runUndoEdits(root, record, onProgress)
   if (record.kind === 'rename') return runUndoRename(root, record, onProgress)
   if (isAddKind(record.kind)) {
@@ -2167,7 +2615,21 @@ async function runUndo(drive: Drive, id: string, onProgress: OnProgress): Promis
     return runUndoAdded(root, record, onProgress)
   }
   if (isAddKind(record.kind)) return runUndoAdded(root, record, onProgress)
-  if (record.kind === 'saves') return runUndoSaves(root, record, onProgress)
+  if (record.kind === 'saves' || record.kind === 'boot' || record.kind === 'model') return runUndoSaves(root, record, onProgress)
+
+  // A set-aside is never put back over a different file now in its old place (a newer change put one there). Only
+  // when both the old place and the set-aside copy are there is that clear. Checked first, so nothing moves.
+  if (record.guard === 'occupied' && record.steps.length > 0) {
+    const occupied: { path: string; reason: string }[] = []
+    for (const step of record.steps) {
+      const here = await entryAt(root, step.from).catch(() => null)
+      const kept = here === null ? null : await entryAt(root, step.to).catch(() => null)
+      if (here !== null && kept !== null) {
+        occupied.push({ path: step.from, reason: 'Something is in this place now, so nothing was put back. Undo the newer change that put it here first.' })
+      }
+    }
+    if (occupied.length > 0) return { status: 'partial', files: 0, left: occupied }
+  }
 
   const total = record.steps.length
   const left: { path: string; reason: string }[] = []
@@ -2255,7 +2717,7 @@ export const SAVE_MAX_FILE_BYTES = 64 * 1024 * 1024
 /** Most save files one change may write. */
 const MAX_SAVE_FILES = 500
 /** Spare room asked for on top of the copies and the new files. */
-const ROOM_MARGIN_BYTES = 1024 * 1024
+export const ROOM_MARGIN_BYTES = 1024 * 1024
 
 /**
  * Why a path can't be written as a save, as a sentence fragment, or null when it can. A save is a save file in a
@@ -2568,6 +3030,328 @@ async function runUndoSaves(root: string, record: StoredRecord, onProgress: OnPr
     return { status: 'failed', reason: await failureOf(error, root) }
   }
   return { status: 'done', files: saves.filter((s) => s.changed).length }
+}
+
+// ---- Start-up files (BOOT partition) ----
+//
+// Puts back the screen file (.dtb) and boot.ini, and nothing else, on the BOOT partition. Each file is copied first
+// (under the studio folder on BOOT), then written by a temporary file and a rename, read back and compared. Its record
+// is kind "boot", so undoSave and runUndoSaves put each one back exactly. Files are added or replaced, never removed.
+
+/** The BOOT partition's name on the card. */
+const BOOT_LABEL = 'BOOT'
+const BOOT_BEFORE = `${STUDIO}/boot-before`
+/** A start-up file name: boot.ini, or one .dtb file in the top folder. Nothing in a sub-folder. */
+const BOOT_NAME = /^(boot\.ini|[^\\/\0]+\.dtb)$/i
+
+/** The card's BOOT partitions that can be written to: labelled BOOT and opened. */
+export function bootPartitions(drive: Drive): Partition[] {
+  return drive.partitions.filter((p) => p.label?.toUpperCase() === BOOT_LABEL && !!p.mountPath)
+}
+
+/** Why a start-up file name can't be written, or null when it can. Only boot.ini and .dtb files in the BOOT top folder. */
+export function bootRefusal(rel: string): string | null {
+  if (!isSafeRelative(rel) || isStudioPath(rel) || rel.includes('/')) return "has a name this app can't write to"
+  if (!BOOT_NAME.test(rel)) return 'is not a start-up file'
+  return null
+}
+
+/** The start-up logo file on BOOT (issue #38). Only this one name is added to the writable names, and only for writes. */
+const BOOT_LOGO = /^logo\.bmp$/i
+
+/**
+ * Why a BOOT file name can't be written by the start-up writer, or null when it can: the same names as bootRefusal, plus
+ * logo.bmp. Restores from a backup still use bootRefusal alone, so they never write a logo.
+ */
+export function bootWriteRefusal(rel: string): string | null {
+  if (BOOT_LOGO.test(rel) && isSafeRelative(rel) && !rel.includes('/')) return null
+  return bootRefusal(rel)
+}
+
+function validateBootSteps(id: string, raw: unknown): SaveStep[] | null {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_BOOT_FILES) return null
+  const seen = new Set<string>()
+  const out: SaveStep[] = []
+  for (const item of raw) {
+    if (!isObject(item)) return null
+    const { path, existed, beforeSha, beforeBytes, copy, writtenSha, writtenBytes, changed } = item
+    if (typeof path !== 'string' || bootWriteRefusal(path) !== null) return null
+    if (seen.has(path.toLowerCase())) return null
+    seen.add(path.toLowerCase())
+    if (typeof existed !== 'boolean' || typeof changed !== 'boolean') return null
+    if (beforeSha !== null && (typeof beforeSha !== 'string' || !SHA256.test(beforeSha))) return null
+    if (existed !== (beforeSha !== null)) return null
+    if (typeof writtenSha !== 'string' || !SHA256.test(writtenSha)) return null
+    if (typeof beforeBytes !== 'number' || !Number.isSafeInteger(beforeBytes) || beforeBytes < 0) return null
+    if (typeof writtenBytes !== 'number' || !Number.isSafeInteger(writtenBytes) || writtenBytes < 0) return null
+    if (copy !== null && (typeof copy !== 'string' || copy !== `${BOOT_BEFORE}/${id}/${path}`)) return null
+    if (changed && existed && copy === null) return null
+    out.push({
+      path,
+      existed,
+      beforeSha: beforeSha as string | null,
+      beforeBytes: beforeBytes as number,
+      copy: copy as string | null,
+      writtenSha,
+      writtenBytes: writtenBytes as number,
+      changed
+    })
+  }
+  return out
+}
+
+/** Most start-up files one change may write. */
+export const MAX_BOOT_FILES = 64
+
+/**
+ * Writes start-up files on the BOOT partition as one undoable change. Refuses anything that is not a boot.ini or a
+ * .dtb file in the top folder, any file with bytes that don't match their hash, and any card with no single BOOT
+ * partition. Each file that differs is copied first, then written, read back and compared. The record stays "running"
+ * if a step fails part way, so undo can finish the job.
+ */
+export async function applyBootFiles(
+  drive: Drive,
+  items: { path: string; sha256: string; data: Buffer }[],
+  reason: string,
+  onProgress: OnProgress = () => {},
+  signal?: AbortSignal
+): Promise<ApplyOutcome> {
+  if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
+  return exclusive(() => runApplyBoot(drive, items, reason, onProgress, signal), { status: 'failed', reason: 'other' })
+}
+
+async function runApplyBoot(
+  drive: Drive,
+  items: { path: string; sha256: string; data: Buffer }[],
+  reason: string,
+  onProgress: OnProgress,
+  signal: AbortSignal | undefined
+): Promise<ApplyOutcome> {
+  const failed = (reason: ChangeFailure): ApplyOutcome => ({ status: 'failed', reason })
+  const title = titleText(reason)
+  if (title === null) return failed('other')
+  const boots = bootPartitions(drive)
+  if (boots.length !== 1 || !Array.isArray(items) || items.length === 0 || items.length > MAX_BOOT_FILES) return failed('other')
+  const root = boots[0]!.mountPath!
+  const seen = new Set<string>()
+  for (const item of items) {
+    if (bootWriteRefusal(item.path) !== null || !Buffer.isBuffer(item.data) || item.data.length > SAVE_MAX_FILE_BYTES) return failed('other')
+    if (sha256Of(item.data) !== item.sha256 || seen.has(item.path.toLowerCase())) return failed('other')
+    seen.add(item.path.toLowerCase())
+  }
+
+  const id = newChangeId()
+  const createdAt = new Date().toISOString()
+  const created: string[] = []
+  const steps: SaveStep[] = []
+  const currents = new Map<string, Buffer>()
+
+  try {
+    await checkRoot(root)
+    for (const w of items) {
+      const info = await entryAt(root, w.path)
+      if (info !== null && !info.isFile()) throw new Stop('other')
+      let current: Buffer | null = null
+      if (info !== null) {
+        if (info.size > SAVE_MAX_FILE_BYTES) throw new Stop('other')
+        current = await readFile(absOf(root, w.path))
+        if (current.length !== info.size) throw new Stop('changed-since-preview')
+        currents.set(w.path, current)
+      }
+      const beforeSha = current === null ? null : sha256Of(current)
+      const changed = beforeSha !== w.sha256
+      steps.push({
+        path: w.path,
+        existed: current !== null,
+        beforeSha,
+        beforeBytes: current?.length ?? 0,
+        copy: current !== null && changed ? `${BOOT_BEFORE}/${id}/${w.path}` : null,
+        writtenSha: w.sha256,
+        writtenBytes: w.data.length,
+        changed
+      })
+    }
+    if (steps.every((s) => !s.changed)) return { status: 'done', changeId: id, files: 0 }
+    const needed = steps.reduce((sum, s) => sum + (s.changed ? s.writtenBytes + s.beforeBytes : 0), 0) + ROOM_MARGIN_BYTES
+    if (!(await roomOn(root, needed))) return failed('no-room')
+    const record: StoredRecord = { id, title, created: createdAt, state: 'running', steps: [], kind: 'boot', saves: steps }
+    if (Buffer.byteLength(serialise(record)) > MAX_RECORD_BYTES) throw new Stop('other')
+    await writeRecord(root, record, created)
+  } catch (error) {
+    await removeCreated(root, created)
+    return failed(await failureOf(error, root))
+  }
+
+  let failure: ChangeFailure | null = null
+  for (let i = 0; i < steps.length; i++) {
+    const step = steps[i]!
+    try {
+      if (signal?.aborted) throw new Stop('other')
+      await checkRoot(root)
+      if (step.changed) {
+        if (step.copy !== null) {
+          await ensureDirs(root, step.copy.split('/').slice(0, -1), created)
+          await writeReplacing(root, step.copy, currents.get(step.path)!, null)
+        }
+        await writeReplacing(root, step.path, items[i]!.data, step.beforeSha)
+      }
+      onProgress({ done: i + 1, total: steps.length })
+    } catch (error) {
+      failure = signal?.aborted ? 'other' : await failureOf(error, root)
+      break
+    }
+  }
+
+  if (failure === null) {
+    try {
+      await writeRecord(root, { id, title, created: createdAt, state: 'done', steps: [], kind: 'boot', saves: steps }, created)
+    } catch (error) {
+      return { status: 'interrupted', changeId: id, reason: await failureOf(error, root) }
+    }
+    return { status: 'done', changeId: id, files: steps.filter((s) => s.changed).length }
+  }
+  if (await everyFileUnchanged(root, steps)) {
+    await unlink(absOf(root, `${STUDIO}/history/${id}.json`)).catch(() => {})
+    return failed(failure)
+  }
+  return { status: 'interrupted', changeId: id, reason: failure }
+}
+
+// ---- Handheld screen folder (models) ----
+//
+// Choosing a handheld folder (models.ts applyModel) moves the card's top-level files aside and writes the folder's
+// files. This change records every top-level file it may touch: the copy of each before (under the studio folder on
+// BOOT, as for start-up files), then the card's state after. Its record is kind "model", so undo uses the same
+// undoSave as start-up files: each file goes back to its exact bytes, and a file that was added is removed.
+// Only the top folder of the partition is used. Nothing is deleted here, and the originals folder is never touched.
+
+/** A top-level file name a model change may record. Nothing in a sub-folder, no studio files. */
+export function modelRefusal(rel: string): string | null {
+  if (!isSafeRelative(rel) || isStudioPath(rel) || rel.includes('/')) return "has a name this app can't write to"
+  return null
+}
+
+function validateModelSteps(id: string, raw: unknown): SaveStep[] | null {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_BOOT_FILES) return null
+  const seen = new Set<string>()
+  const out: SaveStep[] = []
+  for (const item of raw) {
+    if (!isObject(item)) return null
+    const { path, existed, beforeSha, beforeBytes, copy, writtenSha, writtenBytes, changed } = item
+    if (typeof path !== 'string' || modelRefusal(path) !== null) return null
+    if (seen.has(path.toLowerCase())) return null
+    seen.add(path.toLowerCase())
+    if (typeof existed !== 'boolean' || typeof changed !== 'boolean') return null
+    if (beforeSha !== null && (typeof beforeSha !== 'string' || !SHA256.test(beforeSha))) return null
+    if (existed !== (beforeSha !== null)) return null
+    // Null when the file is not on the card after the change (it was moved aside).
+    if (writtenSha !== null && (typeof writtenSha !== 'string' || !SHA256.test(writtenSha))) return null
+    if (typeof beforeBytes !== 'number' || !Number.isSafeInteger(beforeBytes) || beforeBytes < 0) return null
+    if (typeof writtenBytes !== 'number' || !Number.isSafeInteger(writtenBytes) || writtenBytes < 0) return null
+    if (copy !== null && (typeof copy !== 'string' || copy !== `${BOOT_BEFORE}/${id}/${path}`)) return null
+    if (changed && existed && copy === null) return null
+    out.push({
+      path,
+      existed,
+      beforeSha: beforeSha as string | null,
+      beforeBytes: beforeBytes as number,
+      copy: copy as string | null,
+      writtenSha: writtenSha as string | null,
+      writtenBytes: writtenBytes as number,
+      changed
+    })
+  }
+  return out
+}
+
+/** What a model change holds between its snapshot and its finish. Only changes made by snapshotModelFiles can be finished. */
+export interface ModelSnapshot {
+  id: string
+  title: string
+  createdAt: string
+  root: string
+  steps: SaveStep[]
+  created: string[]
+}
+
+/**
+ * Copies every top-level file a model may touch, before anything changes, and writes the change as running. Each file
+ * is marked changed, so a stop part way is undone as if it had changed. Null when the card is refused.
+ */
+export async function snapshotModelFiles(drive: Drive, boot: Partition, names: string[], reason: string): Promise<ModelSnapshot | null> {
+  if (!checkDrive(drive).ok || !boot.mountPath || !bootPartitions(drive).some((p) => p.mountPath === boot.mountPath)) return null
+  const title = titleText(reason)
+  if (title === null) return null
+  return exclusive(async () => {
+    const root = boot.mountPath!
+    const id = newChangeId()
+    const createdAt = new Date().toISOString()
+    const created: string[] = []
+    const steps: SaveStep[] = []
+    const seen = new Set<string>()
+    try {
+      await checkRoot(root)
+      for (const name of names) {
+        if (modelRefusal(name) !== null || seen.has(name.toLowerCase())) return null
+        seen.add(name.toLowerCase())
+        const info = await entryAt(root, name)
+        if (info !== null && (!info.isFile() || info.size > SAVE_MAX_FILE_BYTES)) return null
+        const current = info === null ? null : await readFile(absOf(root, name))
+        if (current !== null && current.length !== info!.size) return null
+        const beforeSha = current === null ? null : sha256Of(current)
+        const copy = current === null ? null : `${BOOT_BEFORE}/${id}/${name}`
+        if (current !== null) {
+          await ensureDirs(root, [STUDIO, 'boot-before', id], created)
+          await writeReplacing(root, copy!, current, null)
+          const back = await readFile(absOf(root, copy!))
+          if (sha256Of(back) !== beforeSha) throw new Stop('other')
+        }
+        steps.push({ path: name, existed: current !== null, beforeSha, beforeBytes: current?.length ?? 0, copy, writtenSha: null, writtenBytes: 0, changed: true })
+      }
+      const record: StoredRecord = { id, title, created: createdAt, state: 'running', steps: [], kind: 'model', saves: steps }
+      await writeRecord(root, record, created)
+    } catch (error) {
+      await removeCreated(root, created)
+      return null
+    }
+    return { id, title, createdAt, root, steps, created }
+  }, null)
+}
+
+/**
+ * Records the card's state after the model was applied, and marks the change done. A file that is the same as before
+ * is marked unchanged. If nothing changed, the change is dropped and its copies removed. Returns false when the card
+ * can't be read, and the change then stays running, so undo can finish it.
+ */
+export async function finishModelFiles(snap: ModelSnapshot): Promise<'done' | 'nothing' | 'interrupted'> {
+  return exclusive(async () => {
+    const root = snap.root
+    const steps: SaveStep[] = []
+    try {
+      for (const step of snap.steps) {
+        const info = await entryAt(root, step.path)
+        if (info !== null && !info.isFile()) return 'interrupted' as const
+        const now = info === null ? null : await readFile(absOf(root, step.path))
+        const nowSha = now === null ? null : sha256Of(now)
+        const changed = nowSha !== step.beforeSha
+        steps.push({ ...step, writtenSha: nowSha, writtenBytes: now?.length ?? 0, changed })
+      }
+    } catch {
+      return 'interrupted' as const
+    }
+    if (steps.every((s) => !s.changed)) {
+      await unlink(absOf(root, `${STUDIO}/history/${snap.id}.json`)).catch(() => {})
+      for (const step of steps) if (step.copy !== null) await unlink(absOf(root, step.copy)).catch(() => {})
+      await removeCreated(root, [...snap.created].reverse())
+      return 'nothing' as const
+    }
+    try {
+      await writeRecord(root, { id: snap.id, title: snap.title, created: snap.createdAt, state: 'done', steps: [], kind: 'model', saves: steps }, [])
+    } catch {
+      return 'interrupted' as const
+    }
+    return 'done' as const
+  }, 'interrupted' as const)
 }
 
 // ---- Freeing space ----
@@ -2908,7 +3692,8 @@ async function runRename(
     if (typeof expectMtimeMs !== 'number' || !Number.isFinite(expectMtimeMs)) return failed('other')
     steps.push({ from, to, bytes: expectSize, modifiedMs: expectMtimeMs })
   }
-  if (validateRenames(steps) === null) return failed('other')
+  // An edit-only change (no moves) is allowed; with moves, they are checked as before.
+  if (steps.length > 0 && validateRenames(steps) === null) return failed('other')
 
   const edits: RenameTextIn[] = []
   const seenEdit = new Set<string>()

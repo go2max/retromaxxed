@@ -52,7 +52,7 @@ describe('kinds and corrections (pure)', () => {
   it('accepts only the four kind words', () => {
     expect(KIND_CHOICES).toEqual(['system-and-games', 'system-only', 'games-only', 'unknown'])
     expect(isKindChoice('games-only')).toBe(true)
-    expect(isKindChoice('../etc/passwd')).toBe(false)
+    expect(isKindChoice('../etc/hosts')).toBe(false)
     expect(isKindChoice(undefined)).toBe(false)
   })
 
@@ -166,6 +166,23 @@ describe('scan: what each card is', () => {
     const report = await scanCard(cardWith('Kingston', [{ label: 'ROMS2', mountPath: roms2 }]))
     expect(report.layout).toBe('games-only')
     expect(report.partitions[0]!.label).toBe('ROMS2')
+  })
+
+  it('a games-only card labelled EASYROMS, with no start-up partition, is games only and not broken', async () => {
+    const games = await emptyDir('easyroms')
+    await withConsoles(games, ['gba', 'psx', 'snes'])
+    const report = await scanCard(cardWith('Kingston', [{ label: 'EASYROMS', mountPath: games }]))
+    expect(report.layout).toBe('games-only')
+    expect(report.notes.join(' ')).not.toMatch(/couldn't|No readable|kind is unknown/)
+    expect(report.notes).toContain('This looks like a second card that holds only games.')
+  })
+
+  it('a games-only card with any other label, found by its console folders, is games only too', async () => {
+    const games = await emptyDir('anyname')
+    await withConsoles(games, ['gba', 'psx', 'snes'])
+    const report = await scanCard(cardWith('SanDisk', [{ label: 'NO NAME', mountPath: games }]))
+    expect(report.layout).toBe('games-only')
+    expect(report.notes.join(' ')).not.toMatch(/couldn't|kind is unknown/)
   })
 
   it('a folder that can not be read makes the card unknown, with the reason', async () => {

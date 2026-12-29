@@ -1,25 +1,35 @@
-import { BrowserWindow, clipboard, dialog, ipcMain, nativeImage, shell, type IpcMainInvokeEvent, type NativeImage, type OpenDialogOptions, type SaveDialogOptions, type WebContents } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, shell, type IpcMainInvokeEvent, type NativeImage, type OpenDialogOptions, type SaveDialogOptions, type WebContents } from 'electron'
 import { lstat, mkdir, readdir, readFile, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { applyGameFix } from '../core/game-fix'
+import { registerRecipeIpc } from './fix-recipe-ipc'
 import { checkGamesWithStats } from '../core/game-check'
 import { cleanLastPlayed, planLastPlayed } from '../core/last-played'
 import { buildMenuCsv, readMenuStats } from '../core/menu-stats'
 import { isOnCard, writeExportFile } from '../core/library-export'
 import { allConsoles, consoleInfo, consoleName } from '../core/consoles'
-import { addBackground, HELPER_FILE, installHelper, isZoneName, readConsoleMenu, readHandheld, removeBackground, requestRemoval, saveConsoleMenu, saveSettings, type ConsoleMenuStatus } from '../core/handheld'
+import { countKidGames, kidSaveRefusal, type KidGamesCount } from '../core/kid-mode'
+import { addBackground, HELPER_FILE, installHelper, isZoneName, readConsoleMenu, readHandheld, readWifiCheck, removeBackground, requestRemoval, saveConsoleMenu, saveSettings, type ConsoleMenuStatus } from '../core/handheld'
 import type { GameCheckReport, GameFix, HandheldSettings } from '../core/handheld-types'
 import { playReport, readPlays, suggestNext, writeBadges, writeSuggestions } from '../core/play'
 import { readLedger } from '../core/ledger'
+import { readAsks, setAsk } from '../core/clock-asks'
+import { fingerprintOf } from '../core/save-vault'
 import { assertNoFlash } from '../core/flash/lock'
 import { gamesPartitions, withGamesPartition } from '../core/scan'
 import type { BackupProgress, Drive } from '../core/types'
 import { cardName, recordEntry, undoAndRecord } from './record'
 
+/** The clock questions this computer has been told not to ask again, one file in the app's data folder. */
+function clockAsksFile(): string {
+  return join(app.getPath('userData'), 'clock-asks.json')
+}
+
 /** What the Tools menu on the handheld calls the handheld app: the file name without ".sh". Never copied by hand. */
 export const TOOL_NAME = HELPER_FILE.replace(/\.sh$/i, '')
 import type { Busy, PictureOutcome, ProblemRow, ProblemsCheck, ProblemsFix, PlaysSync, ProblemsReport } from '../preload/handheld-api'
+import { currentHelpLevel } from './help-level'
 
 /*
  * Every handler for the Problems, Handheld, Play and Repairs screens. Registered by one call from index.ts.
@@ -39,7 +49,7 @@ export interface HandheldDeps {
 }
 
 const FIX_KINDS = new Set(['switch-emulator', 'fix-track-names', 'move-to-folder', 'set-aside'])
-const SETTING_KEYS = ['startupVolume', 'timeZone', 'backgrounds', 'screensaver', 'recordGames', 'setClock'] as const
+const SETTING_KEYS = ['startupVolume', 'timeZone', 'backgrounds', 'screensaver', 'recordGames', 'saveCopies', 'setClock'] as const
 const PICTURE_ID = /^bg-[0-9a-f]{12}-[A-Za-z0-9_-]{0,40}\.(png|jpg)$/
 const MAX_PICTURE_BYTES = 2 * 1024 * 1024
 const MAX_SOURCE_BYTES = 25 * 1024 * 1024
@@ -51,6 +61,10 @@ const RECENT_PICKS = 30
 
 /** Shared with nothing else: one check at a time, and its stop button. */
 let checkRun: { driveId: string | null; controller: AbortController } | null = null
+/** True while a card check runs. The update check waits for it. */
+export function handheldChecking(): boolean {
+  return checkRun !== null
+}
 /** Games offered recently, per card, so "Another one" doesn't repeat itself. */
 const recentPicks = new Map<string, string[]>()
 
@@ -112,7 +126,7 @@ function isSettings(value: unknown): value is HandheldSettings {
   const s = value as Record<string, unknown>
   const volumeOk = s.startupVolume === null || (typeof s.startupVolume === 'number' && Number.isInteger(s.startupVolume) && s.startupVolume >= 0 && s.startupVolume <= 100)
   const zoneOk = s.timeZone === null || isZoneName(s.timeZone)
-  return volumeOk && zoneOk && (s.backgrounds === 'off' || s.backgrounds === 'every-start' || s.backgrounds === 'every-day') && typeof s.screensaver === 'boolean' && typeof s.recordGames === 'boolean' && typeof s.setClock === 'boolean'
+  return volumeOk && zoneOk && (s.backgrounds === 'off' || s.backgrounds === 'every-start' || s.backgrounds === 'every-day') && typeof s.screensaver === 'boolean' && typeof s.recordGames === 'boolean' && typeof s.saveCopies === 'boolean' && typeof s.setClock === 'boolean'
 }
 
 /** The console a game id belongs to: the first path part that is a known console folder. */
@@ -254,6 +268,14 @@ export function registerHandheld(deps: HandheldDeps): void {
     })
   })
 
+  registerRecipeIpc({
+    findDrive: deps.findDrive,
+    vaultFor: deps.vaultFor,
+    run: (task) => locked(deps, task),
+    titleOf,
+    consoleOf
+  })
+
   ipcMain.handle('repairs:undo', (_event, id: unknown, changeId: unknown) => {
     if (typeof changeId !== 'string' || changeId.length > 200) throw new Error('Invalid change')
     return locked(deps, async () => {
@@ -331,6 +353,27 @@ export function registerHandheld(deps: HandheldDeps): void {
   /* -- Handheld -- */
 
   ipcMain.handle('handheld:tool-name', (): string => TOOL_NAME)
+  // "Don't ask for this card": kept in the app's data folder on this computer, keyed by the card's sizes. Never on the card.
+  ipcMain.handle('handheld:clock-ask-get', async (_event, id: unknown) => {
+    const drive = await deps.findDrive(id)
+    if (!drive) return null
+    const fingerprint = fingerprintOf(drive)
+    // Runs as soon as a card is opened, so it must never write to it: no themes refresh, no busy flag.
+    const { helper, settings } = await readHandheld(drive, { refreshThemes: false })
+    const card = { helperOnCard: helper !== 'not-installed', setClock: settings.setClock, timeZone: settings.timeZone }
+    if (fingerprint === null) return { remembered: false, dontAsk: false, card }
+    const off = await readAsks(clockAsksFile())
+    return { remembered: true, dontAsk: off.has(fingerprint), card }
+  })
+  ipcMain.handle('handheld:clock-ask-set', async (_event, id: unknown, dontAsk: unknown) => {
+    if (typeof dontAsk !== 'boolean') throw new Error('Invalid choice')
+    const drive = await deps.findDrive(id)
+    if (!drive) return null
+    const fingerprint = fingerprintOf(drive)
+    if (fingerprint === null) return null
+    await setAsk(clockAsksFile(), fingerprint, dontAsk)
+    return true
+  })
 
   ipcMain.handle('handheld:read', (_event, id: unknown) => {
     // Reading keeps the themes list on the card up to date, so it takes the flag too.
@@ -338,6 +381,12 @@ export function registerHandheld(deps: HandheldDeps): void {
       const drive = await deps.findDrive(id)
       return drive ? readHandheld(drive) : null
     })
+  })
+
+  // The Wi-Fi check only reads two small files, so it does not take the busy flag.
+  ipcMain.handle('handheld:wifi', async (_event, id: unknown) => {
+    const drive = await deps.findDrive(id)
+    return drive ? readWifiCheck(drive) : null
   })
 
   ipcMain.handle('handheld:install', (_event, id: unknown) => {
@@ -371,15 +420,23 @@ export function registerHandheld(deps: HandheldDeps): void {
     })
   })
 
-  ipcMain.handle('handheld:save', (_event, id: unknown, settings: unknown, version: unknown, choices: unknown) => {
+  ipcMain.handle('handheld:save', (_event, id: unknown, settings: unknown, version: unknown, choices: unknown, removeCopies: unknown) => {
     if (!isSettings(settings) || (version !== null && typeof version !== 'string')) throw new Error('Invalid settings')
+    if (typeof removeCopies !== 'boolean') throw new Error('Invalid settings')
     if (typeof choices !== 'object' || choices === null || Array.isArray(choices)) throw new Error('Invalid settings')
     const chosen = choices as Record<string, string>
     return locked(deps, async () => {
       const drive = await deps.findDrive(id)
       if (!drive) return null
+      // Kid mode with no games marked for children would show an empty menu. It is refused before anything is written.
+      // A list that could not be read may hide marked games, so that is refused too, and never read as "none".
+      if (chosen.ui_mode === 'Kid') {
+        const refusal = kidSaveRefusal(await countKidGames(drive))
+        if (refusal !== null) return { status: 'failed', reason: refusal }
+      }
       const before = await readHandheld(drive)
-      const outcome = await saveSettings(drive, settings, version, chosen)
+      // The answer to the first question goes into the same save, so the card's helper and the app agree.
+      const outcome = await saveSettings(drive, settings, version, chosen, currentHelpLevel(), removeCopies)
       if (outcome.status === 'done') {
         const changed = SETTING_KEYS.filter((key) => JSON.stringify(before.settings[key]) !== JSON.stringify(settings[key]))
         const choiceIds = [...new Set([...Object.keys(before.choices), ...Object.keys(chosen)])].filter(
@@ -410,6 +467,12 @@ export function registerHandheld(deps: HandheldDeps): void {
       }
       return outcome
     })
+  })
+
+  // Reading only: how many games are marked for children. Kid mode is not saved without at least one.
+  ipcMain.handle('handheld:kid-count', async (_event, id: unknown): Promise<KidGamesCount | null> => {
+    const drive = await deps.findDrive(id)
+    return drive ? countKidGames(drive) : null
   })
 
   // Reading only: no busy flag, so a long count does not hold up other jobs on the card.

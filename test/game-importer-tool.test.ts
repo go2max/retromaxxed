@@ -100,6 +100,27 @@ describe('game importer tool', () => {
     expect(ledger[0]!.title).toBe('Imported 1 file')
   })
 
+  it('warns about the same game from another region on the card, and a name clash, before copying', async () => {
+    await write(join(card, 'gba', 'Metroid Fusion (USA).gba'), 'usa bytes')
+    await write(join(card, 'gba', 'Mario.gba'), 'card mario')
+    await write(join(computer, 'Metroid Fusion (Europe).gba'), 'eu bytes')
+    await write(join(computer, 'Mario.gba'), 'new mario')
+    picks = [join(computer, 'Metroid Fusion (Europe).gba'), join(computer, 'Mario.gba')]
+    const chosen = await act('choose')
+    expect(chosen.status).toBe('ok')
+    const eu = chosen.items.find((i: { name: string }) => i.name.startsWith('Metroid'))
+    expect(eu).toMatchObject({ status: 'ready' })
+    expect(eu.warning).toContain('most likely the same game in another region')
+    const mario = chosen.items.find((i: { name: string }) => i.name === 'Mario.gba')
+    expect(mario.status).toBe('refused')
+    expect(mario.reason).toContain('will be skipped')
+    noComputerPath(chosen)
+    await act('plan', { planId: chosen.planId, choices: {} })
+    const copied = await act('copy', { planId: chosen.planId, choices: {} })
+    expect(copied.status).toBe('done')
+    expect(await readFile(join(card, 'gba', 'Mario.gba'), 'utf8')).toBe('card mario')
+  })
+
   it('refuses a wrong plan id, and copies nothing', async () => {
     await write(join(computer, 'Mario.gba'), 'x')
     picks = [join(computer, 'Mario.gba')]

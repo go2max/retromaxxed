@@ -60,7 +60,7 @@ describe('the real guide', () => {
         'ask-for-help'
       ])
     )
-    expect(names).toHaveLength(13)
+    expect(names).toHaveLength(31)
   })
 
   it('has no broken links, headings, forbidden links or unsupported Markdown', () => {
@@ -79,7 +79,7 @@ describe('the real guide', () => {
   it('says that the brand name does not prove the chip, on the handheld page', () => {
     const text = pages.find((p) => p.name === 'what-handheld.md')!.source
     expect(text).toMatch(/name on the box does not prove/i)
-    expect(text).toMatch(/not an RK3326 handheld/)
+    expect(text).toMatch(/not an RK3326 or PX30 handheld/)
   })
 
   it('links to no game, BIOS or download address', () => {
@@ -103,7 +103,7 @@ describe('the real guide', () => {
     const dir = mkdtempSync(resolve(tmpdir(), 'guide-test-'))
     made.push(dir)
     const count = buildSite(dir)
-    expect(count).toBe(13)
+    expect(count).toBe(31)
     for (const name of ['index.html', 'black-screen.html', 'style.css', 'search.js', 'search-index.json']) {
       expect(existsSync(resolve(dir, name)), name).toBe(true)
     }

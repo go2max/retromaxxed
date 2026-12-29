@@ -19,7 +19,7 @@ The downloads are built by the **Package** workflow in GitHub Actions.
 
 GitHub wraps each artifact in its own zip file. Unzip the artifact first, then unzip or run what is inside it.
 
-Artifacts are kept for 14 days. After that, run the workflow again from the **Actions** tab (**Run workflow**) to get new ones.
+Artifacts are kept for 5 days. After that, a maintainer can build new ones by adding the label "build downloads" to the pull request into main.
 
 Each artifact also has a small `smoke/*.json` report. It lists the checks the app passed on the build machine. It holds no personal data.
 
@@ -60,6 +60,10 @@ If it does not start with a message about FUSE, install the FUSE 2 library your 
 
 "Portable" here means that nothing is installed. It does not mean that writing a card needs no administrator rights. Writing a system to a memory card still asks for permission from your computer, and it only offers removable cards.
 
+## Updates
+
+The app can check GitHub for a newer version. When it starts it does this by itself, and the side panel says so. You can switch that off there. **Check for updates** always works. An installed Windows copy and an AppImage you can write to are updated by the app itself, when you press **Restart now** or close the app. Mac copies, Windows portable and zip copies get a line and an **Open on GitHub** button. Nothing is downloaded or run for you.
+
 ## Settings, backups and history
 
-The app has no settings file of its own. Backups go to `Documents/RK3326 Studio/Backups` on this computer. The change history for a card is kept on that card, in its `.rk3326-studio` folder. These downloads work the same way as an installed copy.
+The only settings file is the update switch (`app-update.json` in the app's data folder). Backups go to `Documents/RK3326 Studio/Backups` on this computer, unless you choose another folder in the Backup tab ("Where backups are kept"). Some sync folders (Dropbox, iCloud, Google Drive) are fine; a card or removable drive is refused. The change history for a card is kept on that card, in its `.rk3326-studio` folder. These downloads work the same way as an installed copy.

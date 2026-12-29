@@ -23,6 +23,8 @@ export interface FlashRequest {
   sourceCard: SourceCard | null
   /** From data/systems.json for the system being flashed. */
   minCardBytes: number
+  /** Default true. false: the user skipped the read-back; the write is reported as checked: false. */
+  verify?: boolean
   onProgress?: (progress: FlashProgress) => void
 }
 
@@ -88,7 +90,7 @@ async function readResult(path: string, token: string): Promise<unknown> {
 function toOutcome(raw: unknown): FlashOutcome | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as Record<string, unknown>
-  if (r.status === 'done') return { status: 'done', bytes: 0 }
+  if (r.status === 'done') return { status: 'done', bytes: 0, checked: r.checked === true }
   if (r.status === 'refused' && REFUSALS.includes(r.reason as FlashRefusal)) return { status: 'refused', reason: r.reason as FlashRefusal }
   if (r.status === 'failed') {
     const o = r.outcome as Record<string, unknown> | undefined
@@ -142,6 +144,7 @@ export async function startFlash(request: FlashRequest, deps: FlashDeps): Promis
         imagePath: request.image.path,
         imageSize: request.image.size,
         imageSha256: request.image.sha256,
+        verify: request.verify !== false,
         token
       },
       platform
@@ -200,7 +203,8 @@ export async function startFlash(request: FlashRequest, deps: FlashDeps): Promis
     if (outcome) {
       if (outcome.status === 'done') {
         const bytes = (result as { bytes?: number }).bytes
-        return { status: 'done', bytes: typeof bytes === 'number' ? bytes : request.image.size }
+        // Only a check that really ran counts as checked: the helper's flag must agree with the request.
+        return { status: 'done', bytes: typeof bytes === 'number' ? bytes : request.image.size, checked: request.verify !== false && outcome.checked }
       }
       return outcome
     }

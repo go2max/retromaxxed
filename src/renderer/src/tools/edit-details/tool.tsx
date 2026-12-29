@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ToolScreen, ToolScreenProps } from '../index'
 import './tool.css'
+import { hasFields, isStars, LEAVE_TEXT, validateFields, type Fields, type FlagChoice, type TextChoice, type TextPick } from './fields'
 
 /* The screen only shows and collects choices. The main process checks every value again and does the change. */
 
@@ -55,25 +56,6 @@ interface Preview {
   notes: string[]
 }
 
-/** What to do with a text detail: leave it, set it to the typed text, or clear it. */
-type TextChoice = 'leave' | 'set' | 'clear'
-interface TextPick {
-  choice: TextChoice
-  value: string
-}
-/** What to do with a yes or no detail. Clear means no. */
-type FlagChoice = 'leave' | 'set' | 'clear'
-
-interface Fields {
-  genre: TextPick
-  players: TextPick
-  year: TextPick
-  rating: TextPick
-  favourite: FlagChoice
-  hidden: FlagChoice
-  tidy: boolean
-}
-
 type Sort = 'asc' | 'desc'
 
 const LEAVE: TextPick = { choice: 'leave', value: '' }
@@ -95,41 +77,6 @@ function failureText(reason: string | undefined): string {
   return "That didn't work. Try again, and check the card is still in."
 }
 
-/** A problem with a typed value, or null. Only checked when the choice is "set". */
-function validateFields(fields: Fields): string | null {
-  const genre = fields.genre
-  if (genre.choice === 'set' && genre.value.trim() === '') return 'Type a genre, or choose clear.'
-  if (genre.choice === 'set' && genre.value.trim().length > 100) return 'Genre can be at most 100 characters.'
-  const players = fields.players
-  if (players.choice === 'set' && !/^\d{1,2}$/.test(players.value.trim())) return 'Players must be a whole number from 1 to 99.'
-  if (players.choice === 'set' && Number(players.value) < 1) return 'Players must be a whole number from 1 to 99.'
-  const year = fields.year
-  if (year.choice === 'set' && !/^\d{4}$/.test(year.value.trim())) return 'Year must be four digits, such as 1995.'
-  const rating = fields.rating
-  if (rating.choice === 'set' && !isStars(rating.value)) {
-    return 'Rating must be from 0 to 5 stars, such as 3.5. Values outside that are not saved.'
-  }
-  return null
-}
-
-/** Stars from 0 to 5 with at most two decimals, such as 4 or 3.25. */
-function isStars(text: string): boolean {
-  const t = text.trim()
-  return /^\d{1,2}(\.\d{1,2})?$/.test(t) && Number(t) <= 5
-}
-
-function hasFields(fields: Fields): boolean {
-  return (
-    fields.genre.choice !== 'leave' ||
-    fields.players.choice !== 'leave' ||
-    fields.year.choice !== 'leave' ||
-    fields.rating.choice !== 'leave' ||
-    fields.favourite !== 'leave' ||
-    fields.hidden !== 'leave' ||
-    fields.tidy
-  )
-}
-
 /** The request part for one text detail. Leave sends nothing, so the game keeps its value. */
 function textPart(pick: TextPick): { mode: 'set'; value: string } | { mode: 'clear' } | undefined {
   if (pick.choice === 'set') return { mode: 'set', value: pick.value.trim() }
@@ -145,7 +92,7 @@ function show(value: string): string {
   return value === '' ? 'none' : value
 }
 
-export function EditDetails({ driveId, run, progress }: ToolScreenProps) {
+export function EditDetails({ driveId, run, progress, onUnsaved }: ToolScreenProps) {
   const [consoles, setConsoles] = useState<ConsoleChoice[] | null>(null)
   const [consoleNote, setConsoleNote] = useState<string | null>(null)
   const [folder, setFolder] = useState('')
@@ -228,12 +175,18 @@ export function EditDetails({ driveId, run, progress }: ToolScreenProps) {
 
   const fieldProblem = validateFields(fields)
   const canPreview = selected.size > 0 && hasFields(fields) && fieldProblem === null && !busy
-  const unsaved = hasFields(fields) || preview !== null
+  const unsaved = hasFields(fields)
+
+  // Tell the Tools tab, so Back, Escape and switching tab ask first. Cleared when this screen goes away.
+  useEffect(() => {
+    onUnsaved?.(unsaved)
+  }, [unsaved, onUnsaved])
+  useEffect(() => () => onUnsaved?.(false), [onUnsaved])
 
   /** Asks before the choices on screen are dropped. */
   function switchConsole(next: string) {
     if (next === folder) return
-    if (unsaved && !window.confirm('Leave without applying? Your choices and preview will be dropped.')) return
+    if (unsaved && !window.confirm(LEAVE_TEXT)) return
     void loadGames(next)
   }
 

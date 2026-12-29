@@ -337,13 +337,30 @@ describe('apply and undo', () => {
       breakRenames({ atForward: k, breakRollback: true })
       const outcome = await applyPlan(drive, next)
       hooks.rename = null
-      expect(outcome).toEqual({ status: 'interrupted', changeId: next.id, reason: 'other' })
+      expect(outcome).toEqual({ status: 'interrupted', changeId: next.id, reason: 'other', moved: k, planned: next.steps.length })
       expect((await listChanges(drive)).find((c) => c.id === next.id)!.state).toBe('interrupted')
 
       expect(await undoChange(drive, next.id)).toEqual({ status: 'done', files: next.steps.length })
       expect(outside(await treeOf())).toEqual(outside(before))
       expect((await listChanges(drive)).find((c) => c.id === next.id)!.state).toBe('undone')
     }
+  })
+
+  it('counts only the files still set aside when some of them could be put back', async () => {
+    const plan = await planArchive(drive, ['psx/Glass (Disc 1).cue', 'gba/Alpha (USA).zip'])
+    let forward = 0
+    let back = 0
+    hooks.rename = async (from, to, real) => {
+      if (to.includes(ARCHIVE) && forward++ === 3) throw fail('EIO')
+      if (from.includes(ARCHIVE) && back++ === 0) throw fail('EIO')
+      return real(from, to)
+    }
+    const outcome = await applyPlan(drive, plan)
+    hooks.rename = null
+    // Three moved, two of them came back.
+    expect(outcome).toEqual({ status: 'interrupted', changeId: plan.id, reason: 'other', moved: 1, planned: 4 })
+    const aside = [...(await treeOf()).keys()].map((path) => path.replaceAll('\\', '/')).filter((path) => path.includes('.rk3326-studio/archive') && /\.(zip|bin|cue)$/.test(path))
+    expect(aside).toHaveLength(1)
   })
 
   it('refuses to write the record when the card is read-only, and moves nothing', async () => {
@@ -360,7 +377,7 @@ describe('apply and undo', () => {
     breakRenames({ atForward: 1, breakRollback: true, code: 'EROFS' })
     const outcome = await applyPlan(drive, plan)
     hooks.rename = null
-    expect(outcome).toEqual({ status: 'interrupted', changeId: plan.id, reason: 'read-only' })
+    expect(outcome).toMatchObject({ status: 'interrupted', changeId: plan.id, reason: 'read-only' })
   })
 
   it('reports card-removed when the card disappears part-way; undo then says so until the card is back', async () => {
@@ -373,7 +390,7 @@ describe('apply and undo', () => {
       rmSync(games, { recursive: true, force: true })
     })
     expect(outcome.status).not.toBe('done')
-    expect(outcome).toEqual({ status: 'interrupted', changeId: plan.id, reason: 'card-removed' })
+    expect(outcome).toMatchObject({ status: 'interrupted', changeId: plan.id, reason: 'card-removed' })
   })
 
   it('if only the final "done" record write fails, the files stay moved and undo still works', async () => {
@@ -385,7 +402,7 @@ describe('apply and undo', () => {
     }
     const outcome = await applyPlan(drive, plan)
     hooks.rename = null
-    expect(outcome).toEqual({ status: 'interrupted', changeId: plan.id, reason: 'other' })
+    expect(outcome).toMatchObject({ status: 'interrupted', changeId: plan.id, reason: 'other' })
     expect(await readFile(join(games, ARCHIVE, plan.id, 'gba', 'Beta (USA).zip'), 'utf8')).toBe('beta rom')
     expect((await listChanges(drive)).find((c) => c.id === plan.id)!.state).toBe('interrupted')
     expect(await undoChange(drive, plan.id)).toEqual({ status: 'done', files: 2 })
@@ -535,7 +552,7 @@ describe('untrusted plans', () => {
 
   const cases: [string, (p: ChangePlan) => ChangePlan][] = [
     ['a parent folder', (p) => ({ ...p, steps: [{ ...p.steps[0]!, from: '../escape.zip', to: `${STUDIO}/archive/${p.id}/../escape.zip` }] })],
-    ['an absolute path', (p) => ({ ...p, steps: [{ ...p.steps[0]!, from: '/etc/passwd', to: `${STUDIO}/archive/${p.id}//etc/passwd` }] })],
+    ['an absolute path', (p) => ({ ...p, steps: [{ ...p.steps[0]!, from: '/etc/hosts', to: `${STUDIO}/archive/${p.id}//etc/hosts` }] })],
     ['a backslash', (p) => ({ ...p, steps: [{ ...p.steps[0]!, from: 'gba\\Beta (USA).zip', to: `${STUDIO}/archive/${p.id}/gba\\Beta (USA).zip` }] })],
     ['a drive letter', (p) => ({ ...p, steps: [{ ...p.steps[0]!, from: 'C:/Beta.zip', to: `${STUDIO}/archive/${p.id}/C:/Beta.zip` }] })],
     ['a NUL byte', (p) => ({ ...p, steps: [{ ...p.steps[0]!, from: 'gba/Beta\u0000.zip', to: `${STUDIO}/archive/${p.id}/gba/Beta\u0000.zip` }] })],

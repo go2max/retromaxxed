@@ -5,6 +5,8 @@ import './backup-settings.css'
 import type { CheckState, ChecksView } from './useChecks'
 import type { BackupView, Loaded } from './useBackup'
 import { BackupRestorePanel } from './BackupRestore'
+import { StartUpRestorePanel } from './StartUpRestore'
+import { BackupPlace, useBackupPlace } from './BackupPlace'
 
 const WHEN = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const SHOWN_MISSED = 10
@@ -30,6 +32,9 @@ const FAILURES: Record<FailureReason, string> = {
   'unsafe-folder': 'The backup folder is on the card itself, so nothing was saved. A backup needs to be on your computer.',
   'only-damaged-settings':
     'The only thing on this card to back up was a damaged settings backup, which was left out. Nothing was saved. Make a new settings backup on the handheld.',
+  'place-missing':
+    "The backup folder isn't there, so nothing was saved and nothing was put in another folder. Plug the disk in or let the synced folder come back, then look again, or use the old place for now.",
+  'place-unusable': "The backup folder can't be used right now, so nothing was saved. Check where backups are kept above.",
   other: "Something went wrong and no backup was saved. Your card wasn't changed."
 }
 
@@ -340,6 +345,7 @@ function Backups({
   disabled: boolean
 }) {
   const [restoring, setRestoring] = useState<string | null>(null)
+  const [bootRestoring, setBootRestoring] = useState<string | null>(null)
   const shown = list?.status === 'ready' ? list.value : []
   const shownNames = new Set(shown.map((b) => b.name))
   const gone = Object.entries(checks.checks).some(
@@ -421,11 +427,27 @@ function Backups({
                     >
                       Put saves back
                     </button>
+                    <button
+                      className="outline"
+                      disabled={checking || checkDisabled || restoring !== null || bootRestoring !== null}
+                      aria-label={`Put start-up files back from backup of ${when}`}
+                      onClick={() => setBootRestoring(b.name)}
+                    >
+                      Put start-up files back
+                    </button>
                   </span>
                 </li>
               )
             })}
           </ul>
+          {bootRestoring && shown.find((b) => b.name === bootRestoring) && (
+            <StartUpRestorePanel
+              driveId={driveId}
+              name={bootRestoring}
+              when={WHEN.format(new Date(shown.find((b) => b.name === bootRestoring)!.created))}
+              onClose={() => setBootRestoring(null)}
+            />
+          )}
           {restoring && shown.find((b) => b.name === restoring) && (
             <BackupRestorePanel
               driveId={driveId}
@@ -467,6 +489,9 @@ export function BackupTab({
   }, [ensureLoaded])
 
   const { plan, backups, running, progress, outcome, announcement, start, openFolder } = view
+  const place = useBackupPlace()
+  // The sample card keeps its backups in its own temporary folder, so only real cards wait for the chosen place.
+  const placeReady = driveId === 'sample' || place.status === null || place.status.kind === 'ok'
 
   return (
     <>
@@ -475,6 +500,8 @@ export function BackupTab({
         included.
       </p>
       <p className="muted">To see each save, keep its earlier versions or put one back, use the Saves tab.</p>
+
+      <BackupPlace status={place.status} setStatus={place.setStatus} refresh={place.refresh} />
 
       <section className="section">
         <h2>What will be copied</h2>
@@ -491,7 +518,7 @@ export function BackupTab({
 
       <section className="section">
         <div>
-          <button className="primary" disabled={running || busy} onClick={() => void start()}>
+          <button className="primary" disabled={running || busy || !placeReady} onClick={() => void start()}>
             Back up now
           </button>
         </div>
@@ -513,7 +540,14 @@ export function BackupTab({
         </p>
       </section>
 
-      <Backups driveId={driveId} list={backups} onOpen={openFolder} checks={checks} disabled={busy} />
+      {placeReady ? (
+        <Backups driveId={driveId} list={backups} onOpen={openFolder} checks={checks} disabled={busy} />
+      ) : (
+        <section className="section">
+          <h2>Earlier backups</h2>
+          <p className="muted">They can't be listed while the backup folder is not available. Nothing was removed.</p>
+        </section>
+      )}
 
       <p className="muted">Backups can include personal details, such as Wi-Fi names or passwords. Check before sharing one.</p>
     </>

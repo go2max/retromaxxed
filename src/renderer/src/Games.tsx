@@ -1,6 +1,10 @@
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { findDuplicates, REGIONS } from '../../core/duplicates'
 import { describeFilters, searchGames } from '../../core/search'
+import { FilterPanel, ActiveChips } from './games/FilterPanel'
+import { CollectionFromFilter } from './games/CollectionFromFilter'
+import type { GameFilters } from './useGameFilters'
+import { withoutCriterion } from '../../core/game-filter'
 import type { DuplicateGroup, Game, Library } from '../../core/types'
 import { CheatsScreen } from './Cheats'
 import type { CheatsTarget, CheatsView } from './useCheats'
@@ -62,6 +66,8 @@ export function GamesTab({ driveId, view, artwork, changes, cheats, problems, on
   const cheatsFrom = useRef<{ gameId: string; scrollY: number } | null>(null)
   const radioName = useId()
   const cheatsOpen = cheats.target !== null
+  const [panelOpen, setPanelOpen] = useState(false)
+  const panelId = useId()
 
   useEffect(() => {
     ensureLoaded()
@@ -205,12 +211,27 @@ export function GamesTab({ driveId, view, artwork, changes, cheats, problems, on
             <span>Artwork</span>
           </label>
         </fieldset>
+        <div className="more-filters-row">
+          <button
+            type="button"
+            className="outline"
+            aria-expanded={panelOpen}
+            aria-controls={panelId}
+            id={`${panelId}-button`}
+            onClick={() => {
+              if (!panelOpen) view.filters.ensureRead()
+              setPanelOpen((open) => !open)
+            }}
+          >
+            More filters{view.filters.active ? ' (on)' : ''}
+          </button>
+        </div>
       </div>
 
       {!library || library.status === 'loading' ? (
         <p className="muted">Listing your games…</p>
       ) : library.status === 'error' ? (
-        <p className="callout problem">Couldn't list the games on this card. Your card wasn't changed.</p>
+        <p className="callout problem" role="alert">Couldn't list the games on this card. Your card wasn't changed.</p>
       ) : library.value.games.length === 0 ? (
         <>
           <p>No games found on this card.</p>
@@ -219,9 +240,17 @@ export function GamesTab({ driveId, view, artwork, changes, cheats, problems, on
       ) : mode === 'artwork' ? (
         <ArtworkTab driveId={driveId} view={view} art={artwork} library={library.value} />
       ) : mode === 'problems' ? (
-        <ProblemsList view={problems} text={text} />
+        <ProblemsList driveId={driveId} games={library.value.games} view={problems} text={text} />
       ) : (
-        <Listing driveId={driveId} library={library.value} view={view} changes={changes} cheats={cheats} onCheats={openCheats} />
+        <Listing
+          driveId={driveId}
+          library={library.value}
+          view={view}
+          changes={changes}
+          cheats={cheats}
+          onCheats={openCheats}
+          panel={panelOpen ? { id: panelId, onClose: () => setPanelOpen(false) } : null}
+        />
       )}
 
       {showBar && (
@@ -247,7 +276,8 @@ function Listing({
   view,
   changes,
   cheats,
-  onCheats
+  onCheats,
+  panel
 }: {
   driveId: string
   library: Library
@@ -255,27 +285,33 @@ function Listing({
   changes: ChangesView
   cheats: CheatsView
   onCheats: (game: Game) => void
+  panel: { id: string; onClose: () => void } | null
 }) {
   const { mode, text, consoles, region, setConsoles, setRegion, clearFilters } = view
+  const adv = view.filters
   const deferredText = useDeferredValue(text)
-  const filtering = deferredText.trim() !== '' || consoles.length > 0
+  const filtering = deferredText.trim() !== '' || consoles.length > 0 || adv.active
   const preferId = useId()
-
-  const result = useMemo(
-    () => searchGames(library.games, { text: deferredText, consoles }),
-    [library.games, deferredText, consoles]
-  )
-  // Games that match the search text alone, before the console filter. Used for the counts beside each console.
-  const textIds = useMemo(
-    () => new Set(searchGames(library.games, { text: deferredText, consoles: [] }).sections.flatMap((s) => s.games.map((g) => g.id))),
-    [library.games, deferredText]
-  )
+  // Ids the advanced filters let through. Null when none is on. While they are being read, nothing is listed.
+  const allowed = adv.active && adv.result ? adv.result.ids : null
   const names = useMemo(() => {
     const map = new Map<string, string>()
     for (const game of library.games) map.set(game.consoleFolder, game.consoleName)
     return map
   }, [library.games])
 
+  const result = useMemo(
+    () => searchGames(library.games, { text: deferredText, consoles, allowed }),
+    [library.games, deferredText, consoles, allowed]
+  )
+  // Games that match the search text alone, before the console filter. Used for the counts beside each console.
+  const textIds = useMemo(
+    () =>
+      new Set(
+        searchGames(library.games, { text: deferredText, consoles: [], allowed }).sections.flatMap((s) => s.games.map((g) => g.id))
+      ),
+    [library.games, deferredText, allowed]
+  )
   const groups = useMemo(
     () => (mode === 'duplicates' ? findDuplicates(library.games, region) : []),
     [library.games, mode, region]
@@ -310,7 +346,7 @@ function Listing({
       const counts =
         consoles.length === 0
           ? result.countsByConsole
-          : searchGames(library.games, { text: deferredText, consoles: [] }).countsByConsole
+          : searchGames(library.games, { text: deferredText, consoles: [], allowed }).countsByConsole
       return counts.filter((c) => c.games > 0 || consoles.includes(c.folder))
     }
     const byFolder = new Map<string, { folder: string; name: string; games: number }>()
@@ -324,7 +360,7 @@ function Listing({
       if (!byFolder.has(folder)) byFolder.set(folder, { folder, name: names.get(folder) ?? folder, games: 0 })
     }
     return [...byFolder.values()]
-  }, [mode, result, consoles, library.games, deferredText, groups, textIds, names])
+  }, [mode, result, consoles, library.games, deferredText, groups, textIds, names, allowed])
 
   let line = ''
   if (mode === 'all') {
@@ -351,15 +387,21 @@ function Listing({
       Clear search and filters
     </button>
   )
-  // Says what was searched for, so "no matches" tells the person why.
+  // Says what was searched for, so "no matches" tells the person why. With advanced filters, it names the one to loosen.
+  const described = describeFilters(deferredText, consoles.map((f) => names.get(f) ?? f))
+  const hint = adv.active ? adv.result?.hint ?? null : null
   const noMatch = (
-    <div className="empty">
-      <p>
-        No games match {describeFilters(deferredText, consoles.map((f) => names.get(f) ?? f)) || 'these filters'}.
-      </p>
+    <div className="empty gf-empty">
+      <p>{described ? `No games match ${described}.` : 'No games match.'}</p>
+      {hint && (
+        <p>
+          Without ‘{hint.label}’ there {hint.count === 1 ? 'is 1' : `are ${hint.count.toLocaleString()}`}.
+        </p>
+      )}
       {clear}
     </div>
   )
+  const visibleIds = useMemo(() => result.sections.flatMap((section) => section.games.map((game) => game.id)), [result])
 
   return (
     <>
@@ -399,7 +441,27 @@ function Listing({
         </div>
       </div>
 
-      {mode === 'all' ? (
+      {panel && (
+        <div id={panel.id}>
+          <FilterPanel driveId={driveId} filters={adv} summary={adv.summary} names={names} onClose={panel.onClose} />
+        </div>
+      )}
+
+      {adv.active && (
+        <div className="gf-listing-top">
+          <div className="gf-listing-row">
+            <ActiveChips spec={adv.spec} names={names} onRemove={(key) => adv.setSpec(withoutCriterion(adv.spec, key))} />
+            <button type="button" className="link" onClick={adv.clearAdvanced}>
+              Clear all
+            </button>
+          </div>
+          {adv.result && <CollectionFromFilter driveId={driveId} ids={visibleIds} />}
+        </div>
+      )}
+
+      {adv.active && !adv.result ? (
+        <FilterStatus filters={adv} />
+      ) : mode === 'all' ? (
         result.total === 0 ? (
           noMatch
         ) : (
@@ -416,6 +478,45 @@ function Listing({
       <LibraryNotes notes={library.notes} />
     </>
   )
+}
+
+/** Shows what the advanced filters are doing, instead of a list that could be half read. */
+function FilterStatus({ filters }: { filters: GameFilters }) {
+  const { read, matchError } = filters
+  if (matchError) {
+    return (
+      <p className="callout problem" role="alert">
+        {matchError}{' '}
+        <button type="button" className="link" onClick={filters.retryRead}>
+          Try again
+        </button>
+      </p>
+    )
+  }
+  if (read.status === 'reading') {
+    const pct = read.total > 0 ? Math.floor((read.done / read.total) * 100) : 0
+    return (
+      <div className="gf-listing-top" role="status">
+        <p className="muted">
+          Reading game details for these filters… {read.total > 0 ? `${pct}%` : ''}
+        </p>
+        <button type="button" className="link" onClick={filters.cancelRead}>
+          Stop reading
+        </button>
+      </div>
+    )
+  }
+  if (read.status === 'failed' || read.status === 'cancelled') {
+    return (
+      <p className="callout problem" role="alert">
+        {read.status === 'cancelled' ? 'Reading was stopped. The list is not shown.' : "The game details couldn't be read. Your card wasn't changed."}{' '}
+        <button type="button" className="link" onClick={filters.retryRead}>
+          Read again
+        </button>
+      </p>
+    )
+  }
+  return <p className="muted">Reading game details…</p>
 }
 
 function AllGames({

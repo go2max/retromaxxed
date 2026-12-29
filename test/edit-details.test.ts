@@ -99,7 +99,7 @@ describe('checking the request', () => {
   it('refuses paths, bad ids, bad years, bad players and nothing to change', () => {
     expect(parseRequest({ ...base, folder: '../snes', changes: { genre: { mode: 'set', value: 'A' } } }).ok).toBe(false)
     expect(parseRequest({ ...base, folder: 'nope', changes: { genre: { mode: 'set', value: 'A' } } }).ok).toBe(false)
-    expect(parseRequest({ ...base, ids: ['/etc/passwd'], changes: { genre: { mode: 'set', value: 'A' } } }).ok).toBe(false)
+    expect(parseRequest({ ...base, ids: ['/etc/hosts'], changes: { genre: { mode: 'set', value: 'A' } } }).ok).toBe(false)
     expect(parseRequest({ ...base, changes: { year: { mode: 'set', value: '1800' } } }).ok).toBe(false)
     expect(parseRequest({ ...base, changes: { year: { mode: 'set', value: '95' } } }).ok).toBe(false)
     expect(parseRequest({ ...base, changes: { players: { mode: 'set', value: '0' } } }).ok).toBe(false)
@@ -267,6 +267,7 @@ describe('stars, favourites, hidden and three choices', () => {
       version: listing.version
     })
     expect(bad).toMatchObject({ status: 'failed' })
+    expect(bad).toMatchObject({ reason: expect.stringContaining('Rating must be from 0 to 5') })
     expect(await read()).toBe(original)
     const outcome = await applyDetails(drive, {
       folder: 'snes',

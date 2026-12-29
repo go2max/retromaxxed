@@ -43,6 +43,8 @@ HIDDEN=""
 SORT=""
 # Every console folder the app knows, from data/consoles.json, written in when the app is built.
 #@@CONSOLE_FOLDERS@@
+# The duplicate rules as awk tables, from the same data as the desktop's (written in when the app is built).
+#@@DUPLICATE_DEFINITIONS@@
 
 # The games folder that holds Tools, settings and records ("roms" or "roms2"). Used for the card's own files only.
 HOME_NAME="${ROMS_ROOT#/}"
@@ -117,6 +119,7 @@ load_settings() {
   HIDDEN_SET=0
   HIDDEN=""
   SORT=""
+  THEME_CHOICE=""
   while IFS= read -r line || [ -n "$line" ]; do
     line=${line%$'\r'}
     case "$line" in
@@ -125,8 +128,18 @@ load_settings() {
         id=${rest%%=*}
         value=${rest#*=}
         case "$id" in [a-z]*) ;; *) continue ;; esac
-        case "$id$value" in *[!a-z0-9_.-]*) continue ;; esac
+        # Values may hold capitals (EmulationStation's UIMode is Full, Kiosk or Kid). Each one is still checked against the
+        # catalogue's list of values before it is used.
+        case "$id" in *[!a-z0-9_]*) continue ;; esac
+        case "$value" in *[!A-Za-z0-9_.-]*) continue ;; esac
         CHOICES[$id]=$value
+        ;;
+      effect.*=*)
+        rest=${line#effect.}
+        id=${rest%%=*}
+        value=${rest#*=}
+        case "$id" in shader_nes|shader_snes|shader_gb|shader_md) ;; *) continue ;; esac
+        effect_name_ok "$value" && CHOICES[$id]=$value
         ;;
       volume=*)
         value=${line#volume=}
@@ -158,6 +171,10 @@ load_settings() {
         value=${line#sort=}
         case "$value" in none|alpha|manufacturer|hardware|releaseDate) SORT=$value ;; esac
         ;;
+      theme=*)
+        value=${line#theme=}
+        case "$value" in ''|.*) ;; *) printf '%s\n' "$value" | grep -qE '^[A-Za-z0-9_][A-Za-z0-9._ -]{0,79}$' && THEME_CHOICE=$value ;; esac
+        ;;
     esac
   done < "$SETTINGS"
   return 0
@@ -168,6 +185,9 @@ load_settings() {
 journal() {
   mkdir -p "$VARLIB" && chmod 700 "$VARLIB" || return 1
   printf '%s\n' "$(IFS=$'\t'; printf '%s' "$*")" >> "$MANIFEST"
+  # Test only: a power cut right after journal line N. Honoured only with a test root (see scripts/handheld-real-debian).
+  if [ -n "$FS" ] && [ -n "${RK3326_STUDIO_TEST_CRASH_LINE:-}" ] && [ "$(wc -l < "$MANIFEST" | tr -d ' ')" = "$RK3326_STUDIO_TEST_CRASH_LINE" ]; then exit 137; fi
+  return 0
 }
 
 # True when the journal already has this entry (group, kind, path, and key when given).
@@ -230,7 +250,7 @@ is_system_dir() {
   case "$1" in
     "$FS/home/ark/.emulationstation"|"$FS/home/ark/.emulationstation/scripts"|\
     "$FS/home/ark/.emulationstation/scripts/game-start"|"$FS/home/ark/.emulationstation/scripts/game-end"|\
-    "$FS/home/ark/.emulationstation/collections") ;;
+    "$FS/home/ark/.emulationstation/collections"|"$FS/etc/systemd/system/emulationstation.service.wants") ;;
     *) return 1 ;;
   esac
   [ ! -L "$1" ]
@@ -250,7 +270,9 @@ is_key_file() {
 # True when the entry names only what this app may change. Anything else stays in the journal, untouched.
 allowed_entry() { # kind group a b c d
   local kind="$1" group="$2" a="$3" b="$4"
-  case "$a$b" in *..*|*//*) return 1 ;; esac
+  # The path checks apply to paths only. A key line in the journal is base64, which can contain "//"; it is checked by
+  # its own pattern below, and its path is an exact match.
+  if [ "$kind" != sshkey ]; then case "$a$b" in *..*|*//*) return 1 ;; esac; fi
   case "$kind" in
     replaced)
       if [ "$group" = timezone ]; then
@@ -272,16 +294,35 @@ allowed_entry() { # kind group a b c d
       case "$c" in ''|roms|roms2) ;; *) return 1 ;; esac
       [ ! -L "$a" ] || return 1
       ;;
+    nlend)
+      # Only for the menu mode's settings file: the line break added before an appended UIMode line.
+      [ "$a" = "$ES_SETTINGS" ] || return 1
+      ;;
     clist)
       [ "$a" = "$ES_SETTINGS" ] || return 1
       case "$b" in ''|*,*) return 1 ;; esac
       case "$c" in created|existed) ;; *) return 1 ;; esac
       ;;
+    sshkey)
+      [ "$a" = "$SSH_AUTH" ] || return 1
+      [[ "$b" =~ ^ssh-ed25519\ [A-Za-z0-9+/]{68}\ rk3326-studio$ ]] || return 1
+      case "$c" in nl|created|-) ;; *) return 1 ;; esac
+      ;;
+    sshdir) [ "$a" = "$SSH_DIR" ] || return 1 ;;
+    sshconf) [ "$a" = "$SSH_DROPIN" ] || return 1 ;;
+    sshsvc)
+      [ "$a" = ssh.service ] || return 1
+      case "$b" in was-on|was-off) ;; *) return 1 ;; esac
+      ;;
     ovnew) is_override_file "$a" || return 1 ;;
     ovkey)
       is_override_file "$a" || return 1
       case "$b" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac
-      case "$c" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac
+      if [ "$b" = video_shader ]; then
+        shader_device_path_ok "$c" || return 1
+      else
+        case "$c" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac
+      fi
       case "$d" in nl|-) ;; *) return 1 ;; esac
       ;;
     ovold)
@@ -295,7 +336,11 @@ allowed_entry() { # kind group a b c d
     key)
       is_key_file "$a" || return 1
       case "$c" in
-        ra|es) case "$b" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac ;;
+        ra) case "$b" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac ;;
+        es)
+          # EmulationStation's own names may have a dot, such as audio.persystem.
+          case "$b" in ''|*[!A-Za-z0-9_.]*) return 1 ;; esac
+          ;;
         ini:*)
           # Dots are allowed in ini keys only (Flycast's rend.Resolution). Sections may have a hyphen (Video-Rice).
           case "$b" in ''|*[!A-Za-z0-9_.]*) return 1 ;; esac
@@ -429,6 +474,13 @@ undo_entry() { # kind group a b c d
       esac
       swap_key "$a" "$b" "$c" "$d" || return 1
       ;;
+    nlend)
+      # Takes back the one line break the app added before its UIMode line, when the file still ends with a break.
+      [ -f "$a" ] && [ ! -L "$a" ] || return 0
+      [ -z "$(tail -c1 -- "$a")" ] || return 0
+      tmp="$a.rk3326-tmp"
+      head -c -1 -- "$a" > "$tmp" && flush "$tmp" && mv -f -- "$tmp" "$a" || { rm -f -- "$tmp"; return 1; }
+      ;;
     cfile)
       # A collection file goes only while it still has the bytes this app wrote. A changed one is kept, and the record ends.
       if [ -f "$a" ] && [ ! -L "$a" ]; then
@@ -445,6 +497,43 @@ undo_entry() { # kind group a b c d
         if [ "$c" = created ]; then edit_custom_list remove "$b" drop || return 1
         else edit_custom_list remove "$b" keep || return 1; fi
       fi
+      ;;
+    sshkey)
+      # Takes back exactly our line, the last copy of it. Other lines, including other keys, are kept as they are.
+      [ -f "$a" ] || return 0
+      grep -qxF -- "$b" "$a" || return 0
+      tmp="$a.rk3326-tmp"
+      was_last=0
+      [ "$(tail -n 1 -- "$a")" = "$b" ] && was_last=1
+      awk -v want="$b" '{ lines[NR] = $0 } END {
+        last = 0
+        for (i = 1; i <= NR; i++) if (lines[i] == want) last = i
+        for (i = 1; i <= NR; i++) if (i != last) print lines[i]
+      }' "$a" > "$tmp" || { rm -f -- "$tmp"; return 1; }
+      # The line break added before our line (for a file that had none at its end) goes too.
+      if [ "$c" = nl ] && [ "$was_last" = 1 ]; then
+        head -c -1 -- "$tmp" > "$tmp.2" && mv -f -- "$tmp.2" "$tmp" || { rm -f -- "$tmp" "$tmp.2"; return 1; }
+      fi
+      flush "$tmp"
+      # Written into the same file, so its owner and mode stay as they were.
+      cat -- "$tmp" > "$a" || { rm -f -- "$tmp"; return 1; }
+      rm -f -- "$tmp"
+      # A file this stage made, and that is now empty, goes too.
+      if [ "$c" = created ] && [ ! -s "$a" ]; then rm -f -- "$a" || return 1; fi
+      ;;
+    sshdir)
+      rmdir -- "$a" 2>/dev/null
+      ;;
+    sshconf)
+      # Only our own file goes; a file with another first line is left alone.
+      if [ -f "$a" ] && [ ! -L "$a" ] && head -n 1 -- "$a" | grep -qxF -- "$SSH_HEADER"; then
+        rm -f -- "$a" || return 1
+      fi
+      ;;
+    sshsvc)
+      # A service that was running before is restarted after the settings are back (see ssh_after_undo).
+      if [ "$b" = was-on ]; then SSH_RESTART_AFTER=1; return 0; fi
+      timeout 15 systemctl stop ssh.service >/dev/null 2>&1 || return 1
       ;;
     service)
       if [ "$b" = enabled ]; then
@@ -748,6 +837,29 @@ clock_remove_line() {
   grep -v '^clock=' "$SETTINGS" > "$tmp" && cat "$tmp" > "$SETTINGS" && rm -f -- "$tmp" || rm -f -- "$tmp"
 }
 
+# ---- Theme: the menu's theme, chosen in the desktop app (settings.conf "theme=") ----
+
+# Sets the menu's ThemeSet only when the chosen theme is still on the card with a readable theme.xml. Otherwise the
+# menu's own theme is put back from the journal, so an earlier choice never stays behind. No "theme=" line means the
+# journal's original line goes back, exactly as it was before the app changed it.
+apply_theme() {
+  local name="$THEME_CHOICE" dir=""
+  if [ -z "$name" ]; then
+    restore_matching themeset
+    return 0
+  fi
+  dir=$(theme_dir "$name") || dir=""
+  if [ -n "$dir" ] && [ -f "$dir/theme.xml" ] && [ ! -L "$dir/theme.xml" ] && [ -r "$dir/theme.xml" ] && [ -s "$dir/theme.xml" ]; then
+    set_key themeset "$ES_SETTINGS" ThemeSet es "<string name=\"ThemeSet\" value=\"$name\" />" ||
+      { CHOICE_NOTES+=("The theme $name could not be set in es_settings.cfg. The menu keeps its own theme."); write_choice_notes; }
+  else
+    CHOICE_NOTES+=("The theme $name is not on the card with a readable theme.xml, so the menu keeps its own theme.")
+    restore_matching themeset
+    write_choice_notes
+  fi
+  return 0
+}
+
 # ---- Backgrounds ----
 
 # The theme in use, from EmulationStation's settings. Prints nothing when it can't be read or is unsafe.
@@ -985,10 +1097,14 @@ apply_emulator_settings() {
     return 0
   fi
   for id in "${!CHOICES[@]}"; do
+    # Screen effects are not in the table: apply_core_overrides writes them, and checks each preset is on the handheld.
+    case "$id" in shader_nes|shader_snes|shader_gb|shader_md) continue ;; esac
     table_row "$id" >/dev/null || CHOICE_NOTES+=("$id is not in the list of settings, so it is left alone.")
   done
   for row in "${HANDHELD_TABLE[@]}"; do
     IFS='|' read -r tid tfile tkey tstyle ttag tvalues <<< "$row"
+    # The menu mode has its own step (apply_ui_mode), because a missing line there means Full, not "leave it out".
+    [ "$tfile" = es_settings ] && continue
     if emulator_busy "$tfile"; then
       CHOICE_NOTES+=("$tid: $(emulator_name "$tfile") is running, so it is changed at the next start.")
       continue
@@ -1030,7 +1146,10 @@ apply_emulator_settings() {
     fi
     for f in "${files[@]}"; do
       case "$blocked" in *"|$f|"*) continue ;; esac
-      [ -f "$f" ] && [ ! -L "$f" ] || continue
+      if [ ! -f "$f" ] || [ -L "$f" ]; then
+        CHOICE_NOTES+=("$tid: ${f#"$FS"} is missing or is a link, so nothing was changed in it.")
+        continue
+      fi
       if [ -z "$(key_line "$f" "$tkey" "$tstyle")" ]; then
         CHOICE_NOTES+=("$tid: $tkey is not in ${f#"$FS"}, so it was not added. Set it in the emulator instead.")
         continue
@@ -1063,6 +1182,88 @@ write_choice_notes() {
   fi
   { printf '%s\n' "The handheld app could not do these emulator settings. Nothing else was changed." "${CHOICE_NOTES[@]}"; } > "$tmp" &&
     mv -f -- "$tmp" "$file" || rm -f -- "$tmp"
+}
+
+# ---- Menu mode: Full, Kiosk or Kid (EmulationStation's UIMode, set in the app) ----
+
+# A missing UIMode line means Full, so Full never adds a line. Kiosk and Kid are written as a line when it is missing.
+# This step runs before the menu opens and never needs the Tools menu, which Kid mode can hide.
+# Safety net: after MENU_KID_LIMIT starts in Kid mode, a request file that someone put on the card by hand (see
+# docs/handheld-helper.md) turns Kid off. It stays off until the choice on the card is changed away from Kid.
+MENU_KID_LIMIT=5
+MENU_FULL_REQUEST="$CARD/menu-full-request"
+MENU_KID_STARTS="$STATE/menu-kid-starts.txt"
+MENU_SAFETY="$STATE/menu-safety.txt"
+
+# Writes a whole small file (a count or a marker) in one step, through a copy.
+write_small() { # path text
+  mkdir -p -- "${1%/*}" || return 1
+  printf '%s\n' "$2" > "$1.rk3326-tmp" && flush "$1.rk3326-tmp" && mv -f -- "$1.rk3326-tmp" "$1" || { rm -f -- "$1.rk3326-tmp"; return 1; }
+}
+
+apply_ui_mode() {
+  local want="${CHOICES[ui_mode]:-}" eff="" starts=0 cur expected old
+  if [ "$want" != Kid ]; then
+    rm -f -- "$MENU_KID_STARTS" "$MENU_SAFETY"
+  fi
+  if [ "$want" = Kid ] && [ -f "$MENU_SAFETY" ]; then
+    eff=Full
+    CHOICE_NOTES+=("Menu mode: Kid is off, because the safety net turned it off. Choose Full, then Kid again on the computer to turn it back on.")
+  elif [ "$want" = Kid ]; then
+    starts=$(cat -- "$MENU_KID_STARTS" 2>/dev/null | tr -cd '0-9' | head -c 6)
+    starts=$(( ${starts:-0} + 1 ))
+    if [ "$starts" -ge "$MENU_KID_LIMIT" ] && [ -f "$MENU_FULL_REQUEST" ] && [ ! -L "$MENU_FULL_REQUEST" ]; then
+      rm -f -- "$MENU_FULL_REQUEST"
+      write_small "$MENU_SAFETY" Kid || CHOICE_NOTES+=("Menu mode: the safety net could not be written, so Kid stays on this start.")
+      rm -f -- "$MENU_KID_STARTS"
+      eff=Full
+      CHOICE_NOTES+=("Menu mode: Kid was turned off after $starts starts, because the request file for Full was on the card. Choose Full, then Kid again on the computer to turn it back on.")
+    else
+      write_small "$MENU_KID_STARTS" "$starts" || CHOICE_NOTES+=("Menu mode: the start count could not be written. Kid is still applied.")
+      eff=Kid
+    fi
+  else
+    eff=$want
+  fi
+  if [ -z "$eff" ]; then
+    # No choice on the card: anything the app set is put back, as for the emulator settings.
+    restore_matching 'handheld:ui_mode:*'
+    write_choice_notes
+    return 0
+  fi
+  restore_matching 'handheld:ui_mode:*' "handheld:ui_mode:$eff"
+  if ! es_file_ok "$ES_SETTINGS"; then
+    CHOICE_NOTES+=("Menu mode: es_settings.cfg is missing, a link or not in the expected form, so nothing was changed.")
+    write_choice_notes
+    return 0
+  fi
+  cur=$(key_line "$ES_SETTINGS" UIMode es)
+  # Full with no line is the menu's own default: nothing to write.
+  if [ -z "$cur" ] && [ "$eff" = Full ]; then
+    write_choice_notes
+    return 0
+  fi
+  expected=$(setting_line es string UIMode "$eff")
+  [ "$cur" = "$expected" ] && { write_choice_notes; return 0; }
+  # The app set this before, and the line is neither what it set nor what was there first: the person changed it. A
+  # run that stopped before the change finds the original line (or none, which the journal keeps as "-") and finishes it.
+  if entry_exists "handheld:ui_mode:$eff" key "$ES_SETTINGS" UIMode; then
+    old=$(journal_old "handheld:ui_mode:$eff" "$ES_SETTINGS" UIMode)
+    [ "$old" = "-" ] && old=""
+    if [ "$cur" != "$old" ]; then
+      CHOICE_NOTES+=("Menu mode: UIMode was changed in es_settings.cfg after the app set it, so it is left as it is.")
+      write_choice_notes
+      return 0
+    fi
+  fi
+  # A file with no line break at its end gets one from the append: journaled first, so undo takes it back after the line.
+  if [ -z "$cur" ] && [ -n "$(tail -c1 -- "$ES_SETTINGS")" ] && ! entry_exists "handheld:ui_mode:$eff" key "$ES_SETTINGS" UIMode; then
+    journal nlend "handheld:ui_mode:$eff" "$ES_SETTINGS" || { CHOICE_NOTES+=("Menu mode: could not be set in es_settings.cfg. The file is left as it was."); write_choice_notes; return 0; }
+  fi
+  set_key "handheld:ui_mode:$eff" "$ES_SETTINGS" UIMode es "$expected" ||
+    CHOICE_NOTES+=("Menu mode: could not be set in es_settings.cfg. The file is left as it was.")
+  write_choice_notes
+  return 0
 }
 
 # ---- Consoles the menu shows or hides, and its sort order (set in the app) ----
@@ -1133,6 +1334,8 @@ apply_console_menu() {
 OVERRIDE_CORES=("FCEUmm" "Snes9x" "Gambatte" "Genesis Plus GX")
 # The screen-shape setting for each core, as "setting id:core". The ids are in data/handheld-settings.json.
 SHAPE_CORES=("shape_nes:FCEUmm" "shape_snes:Snes9x" "shape_gb:Gambatte" "shape_md:Genesis Plus GX")
+# The screen-effect setting for each core, as "setting id:core" (ids from data/handheld-settings.json, the "effect" list).
+SHADER_CORES=("shader_nes:FCEUmm" "shader_snes:Snes9x" "shader_gb:Gambatte" "shader_md:Genesis Plus GX")
 
 file_sha() { sha256sum -- "$1" 2>/dev/null | cut -d' ' -f1; }
 
@@ -1225,8 +1428,8 @@ override_add() { # group folder core file tag key=value...
 }
 
 # Sets the per-console settings for one core in one RetroArch folder, from what apply_core_overrides has taken back.
-apply_core_override() { # tag folder core on buffer
-  local tag="$1" dir="$2" core="$3" on="$4" buf="$5" group f entry sid choice
+apply_core_override() { # tag folder core on buffer shader-folder
+  local tag="$1" dir="$2" core="$3" on="$4" buf="$5" sdir="$6" group f entry sid choice rel
   local -a pairs=() shape=()
   group="ov:$tag:$core"; f="$dir/$core/$core.cfg"
   if [ -n "$on" ]; then
@@ -1241,6 +1444,18 @@ apply_core_override() { # tag folder core on buffer
     mapfile -t shape < <(shape_pairs "$choice")
     pairs+=("${shape[@]}")
   done
+  for entry in "${SHADER_CORES[@]}"; do
+    [ "${entry#*:}" = "$core" ] || continue
+    sid=${entry%%:*}
+    rel=${CHOICES[$sid]:-}
+    [ -n "$rel" ] || continue
+    # Only a preset that is on the handheld now is written. A missing one is reported, and nothing is written for it.
+    if shader_file_ok "$sdir" "$rel"; then
+      pairs+=("video_shader_enable=true" "video_shader=/home/ark/.config/$tag/shaders/$rel")
+    else
+      CHOICE_NOTES+=("The screen effect for $core in $tag is not on this handheld any more, so nothing was written for it.")
+    fi
+  done
   [ "${#pairs[@]}" -gt 0 ] || return 0
   override_add "$group" "$dir" "$core" "$f" "$tag" "${pairs[@]}" ||
     CHOICE_NOTES+=("$core could not be set in $tag. The file is left as it was.")
@@ -1250,12 +1465,15 @@ apply_core_override() { # tag folder core on buffer
 # RetroArch folder (32-bit and 64-bit). Rewind is never turned on in retroarch.cfg itself, and no global key is changed.
 # Waits while RetroArch runs (apply_emulator_settings says so).
 apply_core_overrides() {
-  local cfg tag dir core on want buf bufnow any entry
+  local cfg tag dir core on want buf bufnow any entry sdir
   if pgrep -x retroarch >/dev/null 2>&1 || pgrep -x retroarch32 >/dev/null 2>&1; then return 0; fi
   on=""; want=""; any=""
   [ "${CHOICES[rewind_cores]:-}" = true ] && on=true && any=1
   for entry in "${SHAPE_CORES[@]}"; do
     case "${CHOICES[${entry%%:*}]:-}" in original|fill|integer) any=1 ;; esac
+  done
+  for entry in "${SHADER_CORES[@]}"; do
+    [ -n "${CHOICES[${entry%%:*}]:-}" ] && any=1
   done
   case "${CHOICES[rewind_buffer]:-}" in 10|20|50) want=${CHOICES[rewind_buffer]} ;; esac
   for cfg in "${RETROARCH_CFGS[@]}"; do
@@ -1275,6 +1493,7 @@ apply_core_overrides() {
         buf=""
       fi
     fi
+    sdir="${cfg%/retroarch.cfg}/shaders"
     dir=$(override_config_dir "$cfg")
     if [ -z "$dir" ]; then
       [ -n "$any" ] && CHOICE_NOTES+=("Per-console settings for $tag: the config folder in $tag/retroarch.cfg is not one this app accepts, so nothing was written.")
@@ -1285,10 +1504,98 @@ apply_core_overrides() {
     restore_matching "rewind:$tag:*" # written by the rewind-only version of this script; taken back once
     restore_matching "ov:$tag:*"
     for core in "${OVERRIDE_CORES[@]}"; do
-      apply_core_override "$tag" "$dir" "$core" "$on" "$buf"
+      apply_core_override "$tag" "$dir" "$core" "$on" "$buf" "$sdir"
     done
   done
   write_choice_notes
+  return 0
+}
+
+# ---- Screen effects: the presets on this handheld, listed on the card for the desktop app ----
+
+EFFECT_LIST="$CARD/screen-effects.txt"
+EFFECT_LIMIT=300
+
+# A preset name the app may use. The same rules as isEffectName in src/core/handheld-catalogue.ts: letters, digits, space,
+# dot, dash and "/" only; no "..", no empty or dot-started part, at most three parts, a .glslp or .slangp name. Never run.
+effect_name_ok() { # name
+  local n="$1" part rest count=0 re='^[A-Za-z0-9][A-Za-z0-9 ._/-]*$'
+  [ "${#n}" -le 120 ] && [[ "$n" =~ $re ]] || return 1
+  case "$n" in *..*|*//*|*/) return 1 ;; esac
+  case "$n" in *.glslp|*.slangp) ;; *) return 1 ;; esac
+  rest="$n"
+  while :; do
+    part="${rest%%/*}"
+    case "$part" in ''|.*|*" ") return 1 ;; esac
+    count=$((count + 1))
+    case "$rest" in */*) rest="${rest#*/}" ;; *) break ;; esac
+  done
+  [ "$count" -le 3 ]
+}
+
+# True when a preset is a plain file inside a shader folder, with no link on the way down. Only then is it written.
+shader_file_ok() { # shader folder, preset name
+  local dir="$1" rest="$2" part path="$1"
+  [ -d "$dir" ] && [ ! -L "$dir" ] || return 1
+  while :; do
+    part="${rest%%/*}"
+    path="$path/$part"
+    [ ! -L "$path" ] || return 1
+    case "$rest" in */*) rest="${rest#*/}" ;; *) break ;; esac
+  done
+  [ -f "$path" ] && [ ! -L "$path" ]
+}
+
+# The value RetroArch's video_shader line may hold: a preset in one of the two RetroArch shader folders on the handheld.
+shader_device_path_ok() { # path
+  local re='^/home/ark/\.config/retroarch(32)?/shaders/[A-Za-z0-9][A-Za-z0-9 ._/-]*\.(glslp|slangp)$'
+  [[ "$1" =~ $re ]] || return 1
+  case "$1" in *..*|*//*) return 1 ;; esac
+  effect_name_ok "${1#/home/ark/.config/*/shaders/}"
+}
+
+# Writes screen-effects.txt on the card: one line per preset in RetroArch's shader folders (64-bit and 32-bit), lightest
+# first. Each line holds the name, the pass count the preset itself lists ("?" when it does not say) and which folders
+# hold it. Names only: nothing is run or edited. A name the app cannot use is left out and counted in skipped=. Plain
+# links and folders are not followed, the search is limited to three levels and five seconds, and the list to EFFECT_LIMIT names. Written
+# whole, through a temporary file. Nothing here can stop the start: a failure only means no new list.
+write_effect_list() {
+  local cfg dir tag b path rel passes p k n skipped=0 tmp
+  local -A seen=() pass=() build=()
+  [ -d "$CARD" ] && [ ! -L "$CARD" ] || return 0
+  for cfg in "${RETROARCH_CFGS[@]}"; do
+    dir="${cfg%/retroarch.cfg}/shaders"
+    tag=${cfg%/retroarch.cfg}; tag=${tag##*/}
+    case "$tag" in retroarch) b=64 ;; retroarch32) b=32 ;; *) continue ;; esac
+    [ -d "$dir" ] && [ ! -L "$dir" ] || continue
+    n=$((n + 1))
+    while IFS= read -r path; do
+      rel=${path#"$dir/"}
+      if ! effect_name_ok "$rel"; then skipped=$((skipped + 1)); continue; fi
+      if [ -z "${seen[$rel]+x}" ]; then
+        if [ "${#seen[@]}" -ge "$EFFECT_LIMIT" ]; then skipped=$((skipped + 1)); continue; fi
+        seen[$rel]=1
+        passes=$(head -c 65536 -- "$path" 2>/dev/null | sed -n 's/^[[:space:]]*shaders[[:space:]]*=[[:space:]]*"\{0,1\}\([0-9]\{1,4\}\)"\{0,1\}[[:space:]]*$/\1/p' | head -n 1)
+        pass[$rel]=${passes:-?}
+        build[$rel]=$b
+      else
+        case " ${build[$rel]} " in *" $b "*) ;; *) build[$rel]="${build[$rel]} $b" ;; esac
+      fi
+    done < <(timeout 5 find -P "$dir" -maxdepth 3 -type f \( -name '*.glslp' -o -name '*.slangp' \) 2>/dev/null)
+  done
+  tmp="$EFFECT_LIST.rk3326-tmp"
+  {
+    printf '%s\n' "# RK3326 Studio: screen effects found on this handheld at this start. Names only, written by the handheld."
+    printf '%s\n' "format=1" "folders=${n:-0}"
+    for rel in "${!seen[@]}"; do
+      p=${pass[$rel]}; k=9999
+      if [ "$p" != '?' ]; then k=$(printf '%04d' "$((10#$p))"); fi
+      printf '%s\t%s\t%s\t%s\n' "$k" "$rel" "$p" "${build[$rel]}"
+    done | sort | while IFS=$'\t' read -r k rel p b; do printf 'effect=%s|%s|%s\n' "$rel" "$p" "$b"; done
+    printf '%s\n' "skipped=$skipped"
+  } > "$tmp" 2>/dev/null || { rm -f -- "$tmp"; return 0; }
+  flush "$tmp"
+  mv -f -- "$tmp" "$EFFECT_LIST" 2>/dev/null || rm -f -- "$tmp"
   return 0
 }
 
@@ -1671,15 +1978,67 @@ write_collection_notes() {
   mv -f -- "$tmp" "$COLLECTION_NOTES" || rm -f -- "$tmp"
 }
 
+# ---- Wi-Fi check: does this handheld have Wi-Fi? Read-only: it looks at /sys and loads no driver, switches nothing on.
+# The system's own Wi-Fi menu is shown on every handheld, so the desktop app cannot tell from the card alone. This writes
+# one word, the time of this start, and the model name to rk3326-studio/wifi-check.txt. The desktop app reads it.
+# Wireless devices: /sys/class/net/<name>/wireless or /sys/class/net/<name>/phy80211 (what the kernel's own tools use).
+# A device whose real path (readlink -f) runs through a USB bus is an adapter; any other one is built in.
+# It runs in the "after" stage, once the menu is up, so it cannot hold up the start, and its time is later than the status
+# file's. Drivers and USB adapters can appear late, so "none" is only said after looking again for some seconds.
+# (Not in the background of the "before" stage: systemd ends everything a oneshot unit leaves running.)
+WIFI_CHECK="$CARD/wifi-check.txt"
+WIFI_LOOKS=6
+
+probe_wifi() {
+  local sys="$FS/sys/class/net" n real state="unknown" model tmp="$WIFI_CHECK.tmp" found_builtin=0 found_usb=0 look
+  model=$(tr -cd 'A-Za-z0-9 ._()-' < "$FS/sys/firmware/devicetree/base/model" 2>/dev/null | head -c 80)
+  if [ -d "$sys" ] && [ -r "$sys" ]; then
+    for look in $(seq 1 "$WIFI_LOOKS"); do
+    [ "$look" = 1 ] || sleep 2
+    for n in "$sys"/*; do
+      [ -e "$n/wireless" ] || [ -e "$n/phy80211" ] || continue
+      real=$(readlink -f -- "$n/device" 2>/dev/null)
+      case "$real" in
+        */usb[0-9]*|*/usb/*) found_usb=1 ;;
+        *) found_builtin=1 ;;
+      esac
+    done
+    [ "$found_builtin$found_usb" = 00 ] || break
+    done
+    if [ "$found_builtin" = 1 ]; then state=built-in
+    elif [ "$found_usb" = 1 ]; then state=adapter
+    else state=none
+    fi
+  fi
+  mkdir -p -- "$CARD" 2>/dev/null || return 0
+  printf 'format=1\nstate=%s\ntime=%s\nmodel=%s\n' "$state" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$model" > "$tmp" \
+    && mv -f -- "$tmp" "$WIFI_CHECK" || rm -f -- "$tmp"
+}
+
 # ---- Status for the app ----
 
+# The system's own name: the title line of the plymouth theme file, when it is a plain file with a title that
+# needs no cleaning. Prints nothing otherwise (a link, a damaged or missing file, a title with odd characters).
+plymouth_title() {
+  local f="$FS/usr/share/plymouth/themes/text.plymouth" raw clean
+  [ -f "$f" ] && [ ! -L "$f" ] || return 0
+  raw=$(grep -m 1 '^title=' "$f" 2>/dev/null | cut -c 7-)
+  clean=$(printf '%s' "$raw" | tr -cd 'A-Za-z0-9 ._()-' | head -c 80)
+  [ -n "$clean" ] && [ "$clean" = "$raw" ] && printf '%s' "$clean"
+  return 0
+}
+
 write_status() { # theme
-  local system screen time tmp="$CARD/helper.json.tmp"
-  system=$(sed -n 's/^PRETTY_NAME="\(.*\)"$/\1/p' "$FS/etc/os-release" 2>/dev/null | tr -cd 'A-Za-z0-9 ._()-' | head -c 80)
+  local base system title screen time tmp="$CARD/helper.json.tmp"
+  # PRETTY_NAME says what the system is based on (Debian, Ubuntu). The name is the title in the plymouth theme file.
+  base=$(sed -n 's/^PRETTY_NAME="\(.*\)"$/\1/p' "$FS/etc/os-release" 2>/dev/null | tr -cd 'A-Za-z0-9 ._()-' | head -c 80)
+  system="$base"
+  title=$(plymouth_title)
+  [ -n "$title" ] && system="$title"
   screen=$({ tr -cd '0-9,' < "$FS/sys/class/graphics/fb0/virtual_size"; } 2>/dev/null | head -c 20)
   time=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  printf '{\n  "format": 1,\n  "version": "%s",\n  "system": "%s",\n  "screen": "%s",\n  "theme": "%s",\n  "backgrounds": "%s",\n  "screensaver": %s,\n  "recordGames": %s,\n  "time": "%s"\n}\n' \
-    "$HELPER_VERSION" "$system" "$screen" "${1:-}" "$BACKGROUNDS" "$([ "$SCREENSAVER" = 1 ] && echo true || echo false)" \
+  printf '{\n  "format": 1,\n  "version": "%s",\n  "system": "%s",\n  "base": "%s",\n  "screen": "%s",\n  "theme": "%s",\n  "backgrounds": "%s",\n  "screensaver": %s,\n  "recordGames": %s,\n  "time": "%s"\n}\n' \
+    "$HELPER_VERSION" "$system" "$base" "$screen" "${1:-}" "$BACKGROUNDS" "$([ "$SCREENSAVER" = 1 ] && echo true || echo false)" \
     "$([ "$RECORD" = 1 ] && echo true || echo false)" "$time" > "$tmp" && mv -f -- "$tmp" "$CARD/helper.json"
 }
 
@@ -1877,23 +2236,851 @@ run_clear() {
   timeout "$LAST_PLAYED_TIME_LIMIT" bash "$0" clear-last-played
 }
 
+# ---- SSH for this computer (issue #32): our own key line, our own settings file, one service ----
+#
+# The desktop app writes a request on the card (ssh-request.txt). At each start, after EmulationStation, this stage
+# does what the request asks, or nothing when the request is missing or broken. Everything it changes is written in
+# the journal first, so "off" (and removing the app) can take back exactly those parts:
+#   sshkey  our one line in the ark user's authorized_keys (marked "rk3326-studio"); other keys are never touched
+#   sshdir  the ark user's .ssh folder, only when this stage made it
+#   sshconf our own file in sshd_config.d (no password login, no root login, only user ark)
+#   sshsvc  the ssh service: "was-off" means it is stopped on undo; "was-on" means it is restarted on undo
+# The system's own sshd_config is never edited: our file is read through its Include line, and checked with sshd's
+# own test before anything is restarted. A failed test takes everything back and leaves SSH off.
+SSH_REQUEST="$CARD/ssh-request.txt"
+SSH_ANSWER="$CARD/ssh-answer.txt"
+SSH_HOME="$FS/home/ark"
+SSH_DIR="$SSH_HOME/.ssh"
+SSH_AUTH="$SSH_DIR/authorized_keys"
+SSH_ETC="$FS/etc/ssh"
+SSH_MAIN="$SSH_ETC/sshd_config"
+SSH_DROPIN="$SSH_ETC/sshd_config.d/90-rk3326-studio.conf"
+SSH_TAG="rk3326-studio"
+SSH_HEADER="# Written by RK3326 Studio for the desktop app. Removed when SSH is turned off."
+SSH_RESTART_AFTER=0
+# How often to look for an address, 2 seconds apart: Wi-Fi often connects some seconds after the menu is up.
+SSH_LOOKS=8
+[ -n "$FS" ] && SSH_LOOKS="${RK3326_SSH_TEST_LOOKS:-1}"
+
+# Test-only: stops the stage at a named step, as a power cut would. Honoured only with a test root.
+ssh_crash() {
+  if [ -n "$FS" ] && [ "${RK3326_SSH_TEST_CRASH:-}" = "$1" ]; then exit 137; fi
+  return 0
+}
+
+ssh_note() { # text
+  mkdir -p "$CARD" 2>/dev/null
+  printf '%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" >> "$CARD/handheld-changes.txt"
+}
+
+# Reads the request. Returns 1 when there is none, or when it is not exactly the shape the desktop writes.
+# Sets SSH_WISH (on, off, or until) and SSH_UNTIL, and SSH_KEYLINE. Nothing is trusted beyond these checks.
+ssh_read_request() {
+  local size re_key re_until
+  local -a rl=()
+  local LC_ALL=C
+  SSH_WISH="" SSH_UNTIL="" SSH_KEYLINE=""
+  [ -f "$SSH_REQUEST" ] && [ ! -L "$SSH_REQUEST" ] || return 1
+  size=$(wc -c < "$SSH_REQUEST" | tr -d ' ') || return 1
+  case "$size" in ''|*[!0-9]*) return 1;; esac
+  [ "$size" -le 1024 ] || return 1
+  [ "$(tail -c 1 -- "$SSH_REQUEST" | wc -l | tr -d ' ')" = 1 ] || return 1
+  mapfile -t rl < "$SSH_REQUEST"
+  [ "${#rl[@]}" = 3 ] || return 1
+  [ "${rl[0]}" = "format=1" ] || return 1
+  re_until='^wish=until=([0-9]{4}-[0-9]{2}-[0-9]{2})$'
+  re_key='^key=(ssh-ed25519 [A-Za-z0-9+/]{68})$'
+  case "${rl[1]}" in
+    wish=on) SSH_WISH=on ;;
+    wish=off) SSH_WISH=off ;;
+    *)
+      [[ "${rl[1]}" =~ $re_until ]] || return 1
+      SSH_UNTIL="${BASH_REMATCH[1]}"
+      [ "$(date -u -d "$SSH_UNTIL" +%F 2>/dev/null)" = "$SSH_UNTIL" ] || return 1
+      SSH_WISH=until
+      ;;
+  esac
+  [[ "${rl[2]}" =~ $re_key ]] || return 1
+  SSH_KEYLINE="${BASH_REMATCH[1]}"
+  # Every ed25519 key starts with this text; the full blob is checked by the desktop app.
+  [ "${SSH_KEYLINE:12:20}" = "AAAAC3NzaC1lZDI1NTE5" ] || return 1
+  return 0
+}
+
+# True when the wish says SSH should be on today. An "until" date counts as on through that day.
+ssh_wish_on_today() {
+  case "$SSH_WISH" in
+    on) return 0 ;;
+    off) return 1 ;;
+    until) local today; today=$(date -u +%F 2>/dev/null) || return 1; [[ "$today" > "$SSH_UNTIL" ]] && return 1; return 0 ;;
+  esac
+  return 1
+}
+
+# The parts this stage needs are all there. A system that is not known (no sshd, no service unit, no Include line)
+# gets nothing written at all.
+ssh_system_known() {
+  command -v sshd >/dev/null 2>&1 || return 1
+  [ -f "$SSH_MAIN" ] && [ ! -L "$SSH_MAIN" ] || return 1
+  grep -Eq '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/\*\.conf' "$SSH_MAIN" || return 1
+  [ -d "$SSH_ETC/sshd_config.d" ] && [ ! -L "$SSH_ETC/sshd_config.d" ] || return 1
+  [ -f "$FS/lib/systemd/system/ssh.service" ] || [ -f "$FS/usr/lib/systemd/system/ssh.service" ] ||
+    [ -f "$FS/etc/systemd/system/ssh.service" ] || return 1
+  [ -d "$SSH_HOME" ] && [ ! -L "$SSH_HOME" ] || return 1
+  return 0
+}
+
+ssh_marked_line() { printf '%s %s' "$SSH_KEYLINE" "$SSH_TAG"; }
+
+ssh_key_present() {
+  [ -f "$SSH_AUTH" ] && grep -qxF -- "$(ssh_marked_line)" "$SSH_AUTH"
+}
+
+SSH_UNKNOWN="SSH could not be set up: this system does not have the parts it needs. Nothing was changed."
+
+# True when the journal has a key line of ours that is not the one in the request.
+ssh_other_key_added() {
+  [ -r "$MANIFEST" ] || return 1
+  ENV_WANT="$(ssh_marked_line)" awk -F'\t' '$1 == "sshkey" && $2 == "ssh" && $4 != ENVIRON["ENV_WANT"] { found = 1 }
+    END { exit !found }' "$MANIFEST"
+}
+
+# Adds our line to authorized_keys. Keeps the owner of the file and folder. A file with no final line break gets one
+# first, and the journal says so, so undo can take that break back too.
+ssh_add_key() {
+  local nl=- marked
+  marked=$(ssh_marked_line)
+  if [ -s "$SSH_AUTH" ] && [ "$(tail -c 1 -- "$SSH_AUTH" | wc -l | tr -d ' ')" = 0 ]; then nl=nl; fi
+  [ -e "$SSH_AUTH" ] || nl=created
+  journal sshkey ssh "$SSH_AUTH" "$marked" "$nl" || return 1
+  ssh_crash key-journal
+  if [ ! -e "$SSH_AUTH" ]; then
+    : > "$SSH_AUTH" || return 1
+    chown --reference="$SSH_HOME" -- "$SSH_AUTH" 2>/dev/null
+  fi
+  if [ "$nl" = nl ]; then printf '\n' >> "$SSH_AUTH" || return 1; fi
+  printf '%s\n' "$marked" >> "$SSH_AUTH" || return 1
+  flush "$SSH_AUTH"
+  ssh_crash key-written
+  return 0
+}
+
+ssh_write_dropin() {
+  local tmp="$SSH_DROPIN.rk3326-tmp"
+  journal sshconf ssh "$SSH_DROPIN" - - || return 1
+  ssh_crash conf-journal
+  {
+    printf '%s\n' "$SSH_HEADER"
+    printf '%s\n' 'PasswordAuthentication no' 'KbdInteractiveAuthentication no' 'PermitRootLogin no' \
+      'PubkeyAuthentication yes' 'AllowUsers ark'
+  } > "$tmp" || { rm -f -- "$tmp"; return 1; }
+  flush "$tmp"
+  mv -f -- "$tmp" "$SSH_DROPIN" || { rm -f -- "$tmp"; return 1; }
+  ssh_crash conf-written
+  return 0
+}
+
+# The effective settings, as sshd itself reads them with our file in place.
+ssh_effective_ok() {
+  local out
+  # Asked for user ark from another computer, so a Match block in the system's own file counts too.
+  out=$(timeout 10 sshd -T -f "$SSH_MAIN" -C user=ark,host=other,addr=192.0.2.1 2>/dev/null) || return 1
+  printf '%s\n' "$out" | grep -qx 'passwordauthentication no' || return 1
+  # The second way to type a password. Older versions of sshd call it by its older name.
+  printf '%s\n' "$out" | grep -Eqx '(kbdinteractive|challengeresponse)authentication no' || return 1
+  printf '%s\n' "$out" | grep -Eqx '(kbdinteractive|challengeresponse)authentication yes' && return 1
+  printf '%s\n' "$out" | grep -qx 'permitrootlogin no' || return 1
+  printf '%s\n' "$out" | grep -qx 'allowusers ark' || return 1
+  return 0
+}
+
+# Writes the answer the desktop app reads: state, address, port, the host key's fingerprint and the day. When the
+# address or fingerprint cannot be found, the old answer is removed rather than left to look current.
+ssh_write_answer() { # on|off
+  local state="$1" addr="" look fp day tmp="$SSH_ANSWER.rk3326-tmp" re_ip='^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$'
+  local re_fp='^SHA256:[A-Za-z0-9+/]{43}$'
+  if [ "$state" = off ]; then
+    day=$(date -u +%F 2>/dev/null)
+    [[ "$day" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { rm -f -- "$SSH_ANSWER"; return 0; }
+    printf 'format=1\nstate=off\naddress=-\nport=-\nfingerprint=-\nday=%s\n' "$day" > "$tmp" || { rm -f -- "$tmp"; return 1; }
+    flush "$tmp"
+    mv -f -- "$tmp" "$SSH_ANSWER"
+    return 0
+  fi
+  for look in $(seq 1 "$SSH_LOOKS"); do
+    [ "$look" = 1 ] || sleep 2
+    addr=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit } }')
+    [ -z "$addr" ] || break
+  done
+  fp=$(ssh-keygen -lf "$FS/etc/ssh/ssh_host_ed25519_key.pub" 2>/dev/null | awk '{ print $2 }')
+  day=$(date -u +%F 2>/dev/null)
+  if ! [[ "$addr" =~ $re_ip && "$fp" =~ $re_fp && "$day" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+    rm -f -- "$SSH_ANSWER"
+    ssh_note "SSH is on, but the address or host key could not be read, so the desktop app was not told."
+    return 0
+  fi
+  printf 'format=1\nstate=on\naddress=%s\nport=22\nfingerprint=%s\nday=%s\n' "$addr" "$fp" "$day" > "$tmp" || { rm -f -- "$tmp"; return 1; }
+  flush "$tmp"
+  mv -f -- "$tmp" "$SSH_ANSWER"
+  return 0
+}
+
+ssh_turn_on() {
+  local active=0 was_on=0
+  if ! ssh_system_known; then
+    # Said once, not at every start.
+    grep -qF -- "$SSH_UNKNOWN" "$CARD/handheld-changes.txt" 2>/dev/null || ssh_note "$SSH_UNKNOWN"
+    return 0
+  fi
+  # sshd checks its privilege-separation folder even for its own tests. systemd makes that folder only when the ssh
+  # service starts, and /run is empty after every start, so it is made here. It lives in /run and is not journaled.
+  [ -d "$FS/run/sshd" ] || mkdir -m 755 -- "$FS/run/sshd" 2>/dev/null
+  # The request holds one key. A key added for another computer goes first, so an old computer cannot keep connecting.
+  if ssh_other_key_added; then ssh_turn_off; fi
+  entry_exists ssh sshsvc ssh.service && was_on=1
+  if ! [ -d "$SSH_DIR" ]; then
+    journal sshdir ssh "$SSH_DIR" || return 0
+    mkdir -p -- "$SSH_DIR" || return 0
+    chmod 700 -- "$SSH_DIR" 2>/dev/null
+    chown --reference="$SSH_HOME" -- "$SSH_DIR" 2>/dev/null
+  fi
+  if ! ssh_key_present; then
+    ssh_add_key || { ssh_turn_off; return 0; }
+    [ -f "$SSH_AUTH" ] && chown --reference="$SSH_HOME" -- "$SSH_AUTH" 2>/dev/null
+    chmod 600 -- "$SSH_AUTH" 2>/dev/null
+  fi
+  if ! { [ -f "$SSH_DROPIN" ] && head -n 1 -- "$SSH_DROPIN" | grep -qxF -- "$SSH_HEADER"; }; then
+    ssh_write_dropin || { ssh_turn_off; return 0; }
+  fi
+  # sshd's own test of the whole configuration, before anything is restarted. Failing it puts everything back.
+  if ! timeout 10 sshd -t -f "$SSH_MAIN" >/dev/null 2>&1; then
+    ssh_note "The SSH settings did not pass sshd's own test, so SSH was left off."
+    ssh_turn_off
+    return 0
+  fi
+  if ! ssh_effective_ok; then
+    ssh_note "SSH did not start with password login off, so SSH was left off."
+    ssh_turn_off
+    return 0
+  fi
+  ssh_crash test-passed
+  if ! entry_exists ssh sshsvc ssh.service; then
+    systemctl is-active -q ssh.service 2>/dev/null && active=1
+    journal sshsvc ssh ssh.service "$([ "$active" = 1 ] && echo was-on || echo was-off)" || return 0
+  fi
+  ssh_crash svc-journal
+  if ! timeout 15 systemctl restart ssh.service >/dev/null 2>&1; then
+    ssh_note "The SSH service did not start, so SSH was left off."
+    ssh_turn_off
+    return 0
+  fi
+  ssh_crash started
+  ssh_write_answer on
+  [ "$was_on" = 1 ] || ssh_note "SSH is on for this computer's key, with password login off."
+  return 0
+}
+
+# Takes back everything this stage journaled for SSH, newest first. Other keys and other settings are not touched.
+ssh_turn_off() {
+  local had=0
+  [ -r "$MANIFEST" ] && awk -F'\t' '$2 == "ssh" { found = 1 } END { exit !found }' "$MANIFEST" && had=1
+  SSH_RESTART_AFTER=0
+  restore_matching ssh
+  ssh_crash off-restored
+  ssh_after_undo
+  ssh_crash off-answer
+  if [ "$had" = 1 ] || [ -f "$SSH_ANSWER" ]; then ssh_write_answer off; fi
+  [ "$had" = 1 ] && ssh_note "SSH was turned off: our key line, our settings file and the service were put back."
+  return 0
+}
+
+# Restarts the service once when it was running before SSH was turned on, so it runs without our settings.
+ssh_after_undo() {
+  if [ "$SSH_RESTART_AFTER" = 1 ]; then
+    timeout 15 systemctl restart ssh.service >/dev/null 2>&1
+    SSH_RESTART_AFTER=0
+  fi
+  return 0
+}
+
+# Decides from the request what to do. No request, or a broken one, changes nothing.
+apply_ssh() {
+  ssh_read_request || return 0
+  if ssh_wish_on_today; then
+    ssh_turn_on
+  else
+    ssh_turn_off
+  fi
+  return 0
+}
+
+# ---- Save copies: a second copy of each save, kept on the card by this app ----
+# Off unless settings say saveCopies=1. The copies sit in <games folder>/rk3326-studio/save-copies/ (see the desktop
+# app's save-copies.ts, which reads the same files):
+#   index.tsv        "#next<TAB>id<TAB>counter" first, then one line per save:
+#                    keyhex<TAB>root<TAB>id<TAB>source size<TAB>source mtime<TAB>last counter<TAB>last bytes
+#   s/<id>-<counter>.save   one file per version. Versions are ordered by the counter, never by date.
+# A save that is empty, much smaller than its last copy, or gone never replaces a copy. The oldest versions beyond
+# SAVE_KEEP are the only ones removed, and only these files. Each copy is written under a temporary name, synced,
+# compared with the save, then renamed. A stop leaves whole files, and the next run clears the temporary names.
+# The copies go on the other games card when there is one (a save on a card is copied to the other card).
+
+SAVE_KEEP=5
+SAVE_MAX_BYTES=4194304
+SAVE_LIMIT_BYTES=268435456
+SAVE_TIME_LIMIT=40
+# A start checks this many saves (the rest on later starts, in turn); the game-end pass checks every save.
+SAVE_SHORT_BATCH=200
+# The save-file endings from data/save-types.json, written in when the app is built.
+#@@SAVE_EXTENSIONS@@
+SAVE_STORE_NAME="save-copies"
+
+# The save-name pattern, built once from the endings above and the two state patterns (data/save-types.json).
+save_re_build() {
+  local e alt=""
+  for e in $SAVE_EXTENSIONS; do alt+="|${e//./\\.}"; done
+  SAVE_RE="(${alt#|})\$|\\.state[0-9]|\\.state.*\\.png\$"
+  # The same names for find, as -iname globs: a glob's * matches a new line in a name, a regular expression's "." does not.
+  FIND_ARGS=()
+  for e in $SAVE_EXTENSIONS; do FIND_ARGS+=(-iname "*$e" -o); done
+  FIND_ARGS+=(-iname '*.state[0-9]*' -o -iname '*.state*.png')
+}
+
+# True when the file name is a save (or save state, or its picture), as data/save-types.json says.
+save_name_ok() {
+  [[ ${1,,} =~ $SAVE_RE ]]
+}
+
+# Hex of a string, one byte at a time, in bash only. Sets HEX_OUT (no process per name).
+hex_of() {
+  local s="$1" out="" i c
+  local LC_ALL=C
+  for (( i = 0; i < ${#s}; i++ )); do
+    printf -v c '%02x' "'${s:i:1}"
+    out+=$c
+  done
+  HEX_OUT=$out
+}
+
+# The reverse of hex_of, for the restore screen. Prints nothing for a string that is not even hex.
+unhex() {
+  local h="$1" out="" i c
+  case "$h" in ''|*[!0-9a-f]*) return 1 ;; esac
+  [ $(( ${#h} % 2 )) -eq 0 ] || return 1
+  for (( i = 0; i < ${#h}; i += 2 )); do
+    printf -v c "\\x${h:i:2}"
+    out+=$c
+  done
+  printf '%s' "$out"
+}
+
+# A modification time as digits: whole seconds, then nine decimals. find's %T@ and this agree on it.
+# Sets MT_OUT (not printed: a subshell per save would cost more than the check).
+norm_mtime() { # raw
+  local int="${1%%.*}" frac=""
+  [ "$int" != "$1" ] && frac="${1#*.}"
+  frac="${frac}000000000"
+  MT_OUT="$int${frac:0:9}"
+}
+
+# Index of one store, loaded by index_read: IDX["root/keyhex"]="id srcsize srcmtime counter bytes".
+declare -A IDX=()
+IDX_NEXT_ID=1
+IDX_NEXT_CTR=1
+STORE_DIR=""
+
+index_read() { # store folder
+  local line k r id ss sm lc lb kd n=0
+  IDX=()
+  IDX_NEXT_ID=1
+  IDX_NEXT_CTR=1
+  STORE_DIR="$1"
+  [ -f "$STORE_DIR/index.tsv" ] && [ ! -L "$STORE_DIR/index.tsv" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    n=$((n + 1)); [ "$n" -le 20000 ] || break
+    case "$line" in
+      '#next'$'\t'*)
+        IFS=$'\t' read -r _ id lc <<< "$line"
+        case "$id$lc" in *[!0-9]*|'') ;; *) IDX_NEXT_ID=$id; IDX_NEXT_CTR=$lc ;; esac
+        ;;
+      *)
+        IFS=$'\t' set -- $line; IFS=$' \t\n'
+        k=$1 r=$2 id=$3 ss=$4 sm=$5 lc=$6 lb=$7 kd=${8:-}
+        case "$r" in roms|roms2) ;; *) continue ;; esac
+        case "$k" in ''|*[!0-9a-f]*) continue ;; esac
+        case "$id$ss$sm$lc$lb" in *[!0-9]*|'') continue ;; esac
+        # The kind column is new: an older index has none, and its saves count as in-game saves.
+        case "$kd" in s) ;; *) kd=i ;; esac
+        IDX["$r/$k"]="$id $ss $sm $lc $lb $kd"
+        ;;
+    esac
+  done < <(head -c 4194304 -- "$STORE_DIR/index.tsv")
+  # The counters must be ahead of every entry, whatever the header says.
+  for k in "${!IDX[@]}"; do
+    set -- ${IDX[$k]}; id=$1; lc=$4
+    [ "$id" -lt "$IDX_NEXT_ID" ] || IDX_NEXT_ID=$((id + 1))
+    [ "$lc" -lt "$IDX_NEXT_CTR" ] || IDX_NEXT_CTR=$((lc + 1))
+  done
+  return 0
+}
+
+index_write() {
+  local tmp="$STORE_DIR/index.tsv.tmp" k id ss sm lc lb kd
+  { printf '#next\t%s\t%s\n' "$IDX_NEXT_ID" "$IDX_NEXT_CTR"
+    for k in "${!IDX[@]}"; do
+      read -r id ss sm lc lb kd <<< "${IDX[$k]}"
+      printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "${k#*/}" "${k%%/*}" "$id" "$ss" "$sm" "$lc" "$lb" "${kd:-i}"
+    done
+  } > "$tmp" && sync -- "$tmp" 2>/dev/null && mv -f -- "$tmp" "$STORE_DIR/index.tsv" 2>/dev/null || rm -f -- "$tmp"
+  return 0
+}
+
+# Test stop points: RK3326_SAVECOPY_TEST_CRASH=<stage> ends the run at that step, as a power cut would (FS set only).
+save_crash() {
+  if [ -n "$FS" ] && [ "${RK3326_SAVECOPY_TEST_CRASH:-}" = "$1" ]; then exit 137; fi
+  return 0
+}
+
+# The file of one version: s/<id>-<counter>.save, both numbers padded so that names sort by counter.
+version_path() { # id counter
+  local a b
+  printf -v a '%06d' "$1"
+  printf -v b '%09d' "$2"
+  printf '%s/s/%s-%s.save' "$STORE_DIR" "$a" "$b"
+}
+
+# Removes the oldest versions of one save beyond SAVE_KEEP, each with its record. The good copy is never one of them:
+# the good copy is the newest version at least half as big as the biggest kept. A save may shrink on purpose (a new game
+# over an old one), so the small version is kept too, and the good copy stays beside it.
+prune_versions() { # id
+  local a f i n big=0 gi=-1 removed=0 size
+  local -a list=() sizes=()
+  printf -v a '%06d' "$1"
+  for f in "$STORE_DIR/s/$a-"*.save; do
+    [ -f "$f" ] && [ ! -L "$f" ] && list+=("$f")
+  done
+  n=${#list[@]}
+  [ "$n" -gt "$SAVE_KEEP" ] || return 0
+  for (( i = 0; i < n; i++ )); do
+    size=$(stat -c %s -- "${list[i]}" 2>/dev/null) || return 0
+    case "$size" in ''|*[!0-9]*) return 0 ;; esac
+    sizes[i]=$size
+    [ "$size" -gt "$big" ] && big=$size
+  done
+  for (( i = n - 1; i >= 0; i-- )); do
+    if [ $(( sizes[i] * 2 )) -ge "$big" ]; then gi=$i; break; fi
+  done
+  for (( i = 0; i < n && n - removed > SAVE_KEEP; i++ )); do
+    [ "$i" -eq "$gi" ] && continue
+    rm -f -- "${list[i]}" "${list[i]%.save}.sha"
+    PRUNED=1
+    removed=$((removed + 1))
+    save_crash pruned-one
+  done
+  return 0
+}
+
+# The record of one version: s/<id>-<counter>.sha, "sha256 bytes". The desktop app and a restore check the copy against it.
+# Order: copy under a temporary name, sync, compare with the save, record, rename the copy into place, then the index
+# (written by the caller). A stop leaves at most a temporary file or a record with no copy, and neither is ever read as one.
+# The file name of one version, without its folder.
+version_name() { # id counter
+  local a b
+  printf -v a '%06d' "$1"
+  printf -v b '%09d' "$2"
+  printf '%s-%s.save' "$a" "$b"
+}
+
+store_version() { # root keyhex id src size mtime kind
+  local root="$1" key="$2" id="$3" src="$4" size="$5" mtime="$6" kd="${7:-i}" ctr vp tmp sum recf
+  NEW_OK=0
+  PRUNED=0
+  NEW_CTR=0
+  ctr=$IDX_NEXT_CTR
+  vp=$(version_path "$id" "$ctr")
+  # A version a stop left without its index line is never written over: the counter moves past it.
+  while [ -e "$vp" ]; do ctr=$((ctr + 1)); vp=$(version_path "$id" "$ctr"); done
+  tmp="$vp.tmp"
+  recf="${vp%.save}.sha"
+  rm -f -- "$tmp"
+  cp -- "$src" "$tmp" 2>/dev/null || { rm -f -- "$tmp"; LAST_FAIL=read; return 0; }
+  save_crash copied
+  sync -- "$tmp" 2>/dev/null
+  if ! cmp -s -- "$src" "$tmp"; then rm -f -- "$tmp"; LAST_FAIL=read; return 0; fi
+  sum=$(sha256sum -- "$tmp" 2>/dev/null | cut -d' ' -f1)
+  case "$sum" in ''|*[!0-9a-f]*) rm -f -- "$tmp"; return 0 ;; esac
+  [ "${#sum}" -eq 64 ] || { rm -f -- "$tmp"; return 0; }
+  printf '%s %s %s\n' "$sum" "$size" "$kd" > "$recf.tmp" && sync -- "$recf.tmp" 2>/dev/null && mv -f -- "$recf.tmp" "$recf" 2>/dev/null || { rm -f -- "$tmp" "$recf.tmp"; return 0; }
+  save_crash recorded
+  if ! mv -f -- "$tmp" "$vp" 2>/dev/null; then rm -f -- "$tmp" "$recf"; return 0; fi
+  save_crash renamed
+  IDX_NEXT_CTR=$((ctr + 1))
+  IDX["$root/$key"]="$id $size $mtime $ctr $size $kd"
+  NEW_CTR=$ctr
+  NEW_OK=1
+  prune_versions "$id"
+  return 0
+}
+
+# Clears the copies of this app on both games folders, when the settings ask for it (turned off with the removal
+# answered yes on the desktop). Only the save-copies folder is removed.
+save_copies_remove() {
+  local r d
+  for r in roms roms2; do
+    d="$FS/$r/rk3326-studio/$SAVE_STORE_NAME"
+    [ -L "$d" ] && continue
+    [ -d "$d" ] || continue
+    rm -rf -- "$d"
+  done
+  return 0
+}
+
+# Room, in bytes. In-game saves and save states share SAVE_LIMIT_BYTES, but states may use at most SAVE_STATE_LIMIT_BYTES,
+# so a full card of states never crowds out in-game saves. Free space on the card is kept above SAVE_RESERVE_BYTES
+# (the larger of 200 MB and 2 % of the card); when it is not, nothing new is written.
+SAVE_STATE_LIMIT_BYTES=100663296
+SAVE_RESERVE_MIN_BYTES=209715200
+
+# Counters for the one status line the desktop shows (see write_save_status).
+SC_COPIED=0 SC_TOO_BIG=0 SC_EMPTY=0 SC_NO_ROOM=0 SC_READ=0 SC_WRITE=0 SC_STOPPED=0
+LAST_FAIL=""
+
+# The copies' own folder: size, and how much of it is free. Test hooks only when FS is set.
+store_space() { # store folder -> sets FREE_BYTES TOTAL_BYTES RESERVE_BYTES
+  local line total avail
+  if [ -n "$FS" ] && [ -n "${RK3326_SAVECOPY_TEST_FREE_KB:-}" ]; then
+    avail=$RK3326_SAVECOPY_TEST_FREE_KB; total=$(( RK3326_SAVECOPY_TEST_FREE_KB * 4 ))
+  else
+    line=$(df -Pk -- "$1" 2>/dev/null | awk 'NR == 2 { print $2, $4 }')
+    set -- $line
+    total=${1:-0}; avail=${2:-0}
+  fi
+  case "$total$avail" in *[!0-9]*|'') total=0; avail=0 ;; esac
+  FREE_BYTES=$(( avail * 1024 )); TOTAL_BYTES=$(( total * 1024 ))
+  RESERVE_BYTES=$(( TOTAL_BYTES / 50 ))
+  [ "$RESERVE_BYTES" -ge "$SAVE_RESERVE_MIN_BYTES" ] || RESERVE_BYTES=$SAVE_RESERVE_MIN_BYTES
+}
+
+# Kind of a save from its name: a save state (and its picture) or an in-game save.
+kind_of_name() { # name -> prints s or i
+  local n="${1,,}"
+  if [[ $n =~ \.state ]]; then printf s; else printf i; fi
+}
+
+# Usage of the copies folder: total bytes and state bytes, from the records (one awk, no per-version work).
+store_usage() {
+  local t st
+  set -- $(awk '{ t += $2; if ($3 == "s") st += $2 } END { print t + 0, st + 0 }' "$STORE_DIR"/s/*.sha 2>/dev/null)
+  USE_TOTAL=${1:-0}; USE_STATE=${2:-0}
+  case "$USE_TOTAL$USE_STATE" in *[!0-9]*|'') USE_TOTAL=0; USE_STATE=0 ;; esac
+  VERS_VALID=0
+  return 0
+}
+
+# The versions, oldest first, states first: "rank counter id size name" lines in VERS. Built only when room must be made.
+build_versions() {
+  local size name id ctr kd
+  VERS=()
+  declare -A kind_of_id=()
+  for k in "${!IDX[@]}"; do set -- ${IDX[$k]}; kind_of_id[$1]=${6:-i}; done
+  while IFS=$'\t' read -r size name; do
+    case "$name" in *.save) ;; *) continue ;; esac
+    case "${name:0:6}${name:7:9}" in *[!0-9]*|'') continue ;; esac
+    case "$size" in *[!0-9]*|'') continue ;; esac
+    id=$((10#${name:0:6})); ctr=$((10#${name:7:9}))
+    kd=${kind_of_id[$id]:-i}
+    if [ "$kd" = s ]; then VERS+=("0 $ctr $id $size $name"); else VERS+=("1 $ctr $id $size $name"); fi
+  done < <(find "$STORE_DIR/s" -maxdepth 1 -name '*.save' -printf '%s\t%f\n' 2>/dev/null)
+  if [ "${#VERS[@]}" -gt 0 ]; then mapfile -t VERS < <(printf '%s\n' "${VERS[@]}" | LC_ALL=C sort -k1,1n -k2,2n); fi
+  VERS_VALID=1
+  return 0
+}
+
+# Makes room for one new version of `kind` (s or i) of `size` bytes, by dropping old versions: states first, then the
+# oldest extra versions of other saves. The last version of every save is never dropped. Returns 1 when there is no room.
+make_room() { # kind size
+  local kind="$1" size="$2" line rank ctr id sz name gone=""
+  local -a keep=()
+  declare -A last=()
+  # The common case first: room is there, and nothing is listed or sorted.
+  if [ $(( USE_TOTAL + size )) -le "$SAVE_LIMIT_BYTES" ] && { [ "$kind" != s ] || [ $(( USE_STATE + size )) -le "$SAVE_STATE_LIMIT_BYTES" ]; } && [ $(( FREE_BYTES - size )) -ge "$RESERVE_BYTES" ]; then
+    return 0
+  fi
+  fits() {
+    [ $(( USE_TOTAL + size )) -le "$SAVE_LIMIT_BYTES" ] || return 1
+    [ "$kind" = s ] && [ $(( USE_STATE + size )) -gt "$SAVE_STATE_LIMIT_BYTES" ] && return 1
+    [ $(( FREE_BYTES - size )) -ge "$RESERVE_BYTES" ] || return 1
+    return 0
+  }
+  [ "$VERS_VALID" = 1 ] || build_versions
+  for line in "${VERS[@]}"; do
+    [ -n "$line" ] || continue
+    set -- $line
+    last[$3]=$(( $2 > ${last[$3]:-0} ? $2 : ${last[$3]:-0} ))
+  done
+  for line in "${VERS[@]}"; do
+    set -- $line; rank=$1; ctr=$2; id=$3; sz=$4; name=$5
+    # Never the last version of a save.
+    [ "$ctr" -eq "${last[$id]}" ] && continue
+    rm -f -- "$STORE_DIR/s/$name" "$STORE_DIR/s/${name%.save}.sha" || continue
+    USE_TOTAL=$(( USE_TOTAL - sz )); FREE_BYTES=$(( FREE_BYTES + sz ))
+    [ "$rank" = 0 ] && USE_STATE=$(( USE_STATE - sz ))
+    gone="$gone $name "
+    if fits; then break; fi
+  done
+  for line in "${VERS[@]}"; do
+    [ -n "$line" ] || continue
+    set -- $line
+    case "$gone" in *" $5 "*) continue ;; esac
+    keep+=("$line")
+  done
+  VERS=("${keep[@]}")
+  fits
+}
+
+# Writes the one status line the desktop shows, through a temporary name.
+write_save_status() {
+  local f="$STORE_DIR/status.txt" tmp="$STORE_DIR/status.txt.tmp"
+  printf 'checked %s of %s saves; copied %s; not copied: %s too big, %s empty, %s no room, %s could not be read, %s could not be written%s\n' \
+    "$SC_CHECKED" "$SC_OF" "$SC_COPIED" "$SC_TOO_BIG" "$SC_EMPTY" "$SC_NO_ROOM" "$SC_READ" "$SC_WRITE" "$([ "$SC_STOPPED" = 1 ] && printf '; stopped at the time limit, the rest on the next run')" > "$tmp" \
+    && mv -f -- "$tmp" "$f" 2>/dev/null || rm -f -- "$tmp"
+}
+
+# One pass over the saves of one games folder (src), keeping copies in the store on folder dst.
+# Every save is compared with the index on every pass: its size and time. A save whose size and time both match the
+# last one seen is skipped. Any other difference is checked against the last copy's bytes, so a clock that went back,
+# or was corrected, never hides a change. Only save names reach bash (find filters them).
+# The saves one pass looks at, into SEL: all of them for a full pass; for a short pass, the next SAVE_SHORT_BATCH in turn
+# (a cursor in the store). Sorted by path, so the turn is the same on every start.
+pick_saves() { # base store src mode
+  local n start i count c cursor_file
+  local -a ALL=()
+  mapfile -d '' -t ALL < <(find "$1" -mindepth 2 -maxdepth 8 \( -path "$1/tools" -o -path "$1/themes" -o -path "$1/bios" -o -path "$1/rk3326-studio" \) -prune -o -type f \( "${FIND_ARGS[@]}" \) -printf '%p\t%s\t%T@\0' 2>/dev/null | LC_ALL=C sort -z)
+  n=${#ALL[@]}
+  SEL=()
+  [ "$n" -gt 0 ] || return 0
+  if [ "$4" = short ]; then
+    cursor_file="$2/cursor-$3.txt"; c=0
+    [ -f "$cursor_file" ] && [ ! -L "$cursor_file" ] && read -r c < "$cursor_file"
+    case "$c" in ''|*[!0-9]*) c=0 ;; esac
+    start=$(( c % n )); count=$SAVE_SHORT_BATCH; [ "$count" -le "$n" ] || count=$n
+    for (( i = 0; i < count; i++ )); do SEL+=("${ALL[$(( (start + i) % n ))]}"); done
+    printf '%s\n' $(( (start + count) % n )) > "$cursor_file.tmp" && mv -f -- "$cursor_file.tmp" "$cursor_file" 2>/dev/null
+    SC_CHECKED=$count; SC_OF=$n
+  else
+    SEL=("${ALL[@]}")
+    SC_CHECKED=$n; SC_OF=$n
+  fi
+  return 0
+}
+
+copy_pass() { # src dst mode
+  local src="$1" dst="$2" mode="${3:-full}" base store rec size mtime path rel name key cur id ss sm lc lb kd dirty=0 rest
+  local start_marker
+  base="$FS/$src"
+  store="$FS/$dst/rk3326-studio/$SAVE_STORE_NAME"
+  [ -d "$base" ] && [ ! -L "$base" ] || return 0
+  [ -L "$FS/$dst/rk3326-studio" ] && return 0
+  mkdir -p -- "$store/s" 2>/dev/null || return 0
+  for rec in "$store/s/"*.tmp; do [ -f "$rec" ] && rm -f -- "$rec"; done
+  STORE_DIR=$store
+  # Test hook only (FS set): small room, "total state" in bytes, so the room rules can be shown with small files.
+  if [ -n "$FS" ] && [ -n "${RK3326_SAVECOPY_TEST_LIMITS:-}" ]; then read -r SAVE_LIMIT_BYTES SAVE_STATE_LIMIT_BYTES <<< "$RK3326_SAVECOPY_TEST_LIMITS"; fi
+  SC_COPIED=0 SC_TOO_BIG=0 SC_EMPTY=0 SC_NO_ROOM=0 SC_READ=0 SC_WRITE=0 SC_STOPPED=0 SC_CHECKED=0 SC_OF=0
+  # Unfinished bring-backs (a stop left "<name>.rk3326-tmp") from before this start are removed: they are ours and never
+  # a save. The marker is made first, so a file written by a bring-back during this pass is never removed.
+  start_marker="$store/pass.start"
+  : > "$start_marker" 2>/dev/null
+  while IFS= read -r -d '' rec; do
+    rm -f -- "$rec"
+  done < <(find "$base" -mindepth 2 -maxdepth 8 \( -path "$base/tools" -o -path "$base/themes" -o -path "$base/bios" -o -path "$base/rk3326-studio" \) -prune -o -type f -name '*.rk3326-tmp' ! -newer "$start_marker" -print0 2>/dev/null)
+  index_read "$store"
+  store_space "$store"
+  store_usage
+  pick_saves "$base" "$store" "$src" "$mode"
+  SECONDS=0
+  for rec in "${SEL[@]}"; do
+    [ "$SECONDS" -lt "$SAVE_TIME_LIMIT" ] || { SC_STOPPED=1; break; }
+    mtime=${rec##*$'\t'}; rest=${rec%$'\t'*}; size=${rest##*$'\t'}; path=${rest%$'\t'*}
+    norm_mtime "$mtime"; mtime=$MT_OUT
+    case "$size$mtime" in *[!0-9]*|'') continue ;; esac
+    [ "${path:0:$(( ${#base} + 1 ))}" = "$base/" ] || continue
+    rel=${path#"$base"/}
+    name=${path##*/}
+    [ -f "$path" ] && [ ! -L "$path" ] || continue
+    [ "$size" -le "$SAVE_MAX_BYTES" ] || { SC_TOO_BIG=$((SC_TOO_BIG + 1)); continue; }
+    hex_of "$rel"; key=$HEX_OUT
+    cur=${IDX["$src/$key"]:-}
+    if [ -n "$cur" ]; then
+      set -- $cur; id=$1 ss=$2 sm=$3 lc=$4 lb=$5
+      if [ "$ss" = "$size" ] && [ "$sm" = "$mtime" ]; then continue; fi
+    else
+      id=$IDX_NEXT_ID; IDX_NEXT_ID=$((id + 1)); lc=0; lb=0
+    fi
+    kd=$(kind_of_name "$name")
+    if [ "$size" -eq 0 ]; then SC_EMPTY=$((SC_EMPTY + 1)); continue; fi
+    # Same bytes as the last copy, whatever the time says: only the seen time and size move on.
+    if [ "$lc" -gt 0 ] && [ "$lb" = "$size" ] && cmp -s -- "$path" "$(version_path "$id" "$lc")"; then
+      IDX["$src/$key"]="$id $size $mtime $lc $lb $kd"
+      dirty=1
+      continue
+    fi
+    if ! make_room "$kd" "$size"; then SC_NO_ROOM=$((SC_NO_ROOM + 1)); continue; fi
+    LAST_FAIL=""
+    store_version "$src" "$key" "$id" "$path" "$size" "$mtime" "$kd"
+    if [ "$NEW_OK" = 1 ]; then
+      SC_COPIED=$((SC_COPIED + 1)); dirty=1
+      # The new version is counted in the usage; a version that was pruned for its save is counted out again.
+      if [ "$PRUNED" = 1 ]; then store_usage; else
+        USE_TOTAL=$(( USE_TOTAL + size )); [ "$kd" = s ] && USE_STATE=$(( USE_STATE + size ))
+        if [ "$VERS_VALID" = 1 ]; then
+          if [ "$kd" = s ]; then VERS+=("0 $NEW_CTR $id $size $(version_name "$id" "$NEW_CTR")"); else VERS+=("1 $NEW_CTR $id $size $(version_name "$id" "$NEW_CTR")"); fi
+        fi
+      fi
+      FREE_BYTES=$(( FREE_BYTES - size ))
+      [ $(( SC_COPIED % 50 )) -eq 0 ] && index_write
+    else
+      case "$LAST_FAIL" in
+        read) SC_READ=$((SC_READ + 1)) ;;
+        *) SC_WRITE=$((SC_WRITE + 1)) ;;
+      esac
+    fi
+  done
+  if [ "$dirty" = 1 ]; then index_write; save_crash indexed; fi
+  write_save_status
+  return 0
+}
+
+# Copies the saves that changed on each games folder. Runs at the end of a game (in the background, with a time limit)
+# and in the after stage. Does nothing unless the settings ask for copies, or for their removal.
+copy_saves() { # full|short: the game-end pass is full; a start checks a batch in turn (see pick_saves)
+  local other="" lock mode="${1:-full}"
+  if grep -qx 'saveCopiesRemove=1' "$SETTINGS" 2>/dev/null && ! grep -qx 'saveCopies=1' "$SETTINGS" 2>/dev/null; then
+    save_copies_remove
+    return 0
+  fi
+  grep -qx 'saveCopies=1' "$SETTINGS" 2>/dev/null || return 0
+  [ -f "$SETTINGS" ] && [ ! -L "$SETTINGS" ] || return 0
+  mkdir -p -- "$FS/dev/shm/rk3326-studio" 2>/dev/null
+  if command -v flock >/dev/null 2>&1; then
+    exec 8>"$FS/dev/shm/rk3326-studio/save-copies.lock" || return 0
+    flock -n 8 || return 0
+  fi
+  other=$(other_games_root) || other=""
+  save_re_build
+  if [ -n "$other" ]; then
+    copy_pass "$HOME_NAME" "$other" "$mode"
+    copy_pass "$other" "$HOME_NAME" "$mode"
+  else
+    copy_pass "$HOME_NAME" "$HOME_NAME" "$mode"
+  fi
+  return 0
+}
+
+# The versions of every save on both games folders, for the restore screen and the desktop app. One line each:
+#   store<TAB>source root<TAB>keyhex<TAB>id<TAB>counter<TAB>bytes<TAB>file time (seconds, the clock may be wrong)
+save_list() {
+  local t dir k id ctr bytes mt root key f name a b
+  local -A owner=()
+  for t in roms roms2; do
+    dir="$FS/$t/rk3326-studio/$SAVE_STORE_NAME"
+    [ -d "$dir" ] && [ ! -L "$dir" ] || continue
+    index_read "$dir"
+    owner=()
+    for k in "${!IDX[@]}"; do
+      read -r id _ _ _ _ <<< "${IDX[$k]}"
+      owner[$id]="${k%%/*}"$'\t'"${k#*/}"
+    done
+    while IFS=$'\t' read -r name bytes mt; do
+      case "$name" in *.save) ;; *) continue ;; esac
+      a=${name%%-*}; b=${name#*-}; b=${b%.save}
+      case "$a$b" in *[!0-9]*|'') continue ;; esac
+      [ -n "${owner[$((10#$a))]:-}" ] || continue
+      printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$t" "${owner[$((10#$a))]%%$'\t'*}" "${owner[$((10#$a))]#*$'\t'}" "$((10#$a))" "$((10#$b))" "$bytes" "${mt%%.*}"
+    done < <(find "$dir/s" -maxdepth 1 -name '*.save' -printf '%f\t%s\t%T@\n' 2>/dev/null)
+  done
+  return 0
+}
+
+# Puts one version back over the save it came from. The save there now is kept first, as a version of its own, so
+# nothing is lost. Prints "restored" or "not restored". Nothing is written unless the copy has been checked.
+restore_copy() { # store, id, counter
+  local t="$1" id="$2" ctr="$3" dir src k root key rel dest parent found="" tmp size mtime line cur lc lb recf want have
+  case "$t" in roms|roms2) ;; *) echo "not restored"; return 1 ;; esac
+  case "$id$ctr" in *[!0-9]*|'') echo "not restored"; return 1 ;; esac
+  dir="$FS/$t/rk3326-studio/$SAVE_STORE_NAME"
+  [ -d "$dir" ] && [ ! -L "$dir" ] || { echo "not restored"; return 1; }
+  index_read "$dir"
+  for k in "${!IDX[@]}"; do
+    read -r line _ _ _ _ <<< "${IDX[$k]}"
+    if [ "$((10#$line))" = "$((10#$id))" ]; then found="$k"; fi
+  done
+  [ -n "$found" ] || { echo "not restored"; return 1; }
+  root=${found%%/*}
+  key=${found#*/}
+  rel=$(unhex "$key") || { echo "not restored"; return 1; }
+  case "/$rel/" in *'//'*|*'/../'*|*'/./'*) echo "not restored"; return 1 ;; esac
+  case "$rel" in ''|/*) echo "not restored"; return 1 ;; esac
+  dest="$FS/$root/$rel"
+  parent="${dest%/*}"
+  [ -d "$parent" ] && [ ! -L "$parent" ] || { echo "not restored"; return 1; }
+  [ -L "$dest" ] && { echo "not restored"; return 1; }
+  src=$(version_path "$((10#$id))" "$((10#$ctr))")
+  [ -f "$src" ] && [ ! -L "$src" ] || { echo "not restored"; return 1; }
+  # Only a copy that matches its record goes back. A copy with no record, or a damaged one, is left alone.
+  recf="${src%.save}.sha"
+  [ -f "$recf" ] && [ ! -L "$recf" ] || { echo "no record"; echo "not restored"; return 1; }
+  read -r want _ < "$recf"
+  have=$(sha256sum -- "$src" 2>/dev/null | cut -d' ' -f1)
+  [ -n "$want" ] && [ "$have" = "$want" ] || { echo "damaged"; echo "not restored"; return 1; }
+  tmp="$dest.rk3326-tmp"
+  rm -f -- "$tmp"
+  cp -- "$src" "$tmp" 2>/dev/null && sync -- "$tmp" 2>/dev/null && cmp -s -- "$src" "$tmp" || { rm -f -- "$tmp"; echo "not restored"; return 1; }
+  if [ -f "$dest" ] && [ -s "$dest" ]; then
+    read -r size mtime < <(find "$dest" -maxdepth 0 -printf '%s %T@\n' 2>/dev/null)
+    norm_mtime "$mtime"; mtime=$MT_OUT
+    case "$size$mtime" in *[!0-9]*|'') rm -f -- "$tmp"; echo "not restored"; return 1 ;; esac
+    index_read "$dir"
+    # The save there now is kept, unless it is already the newest version.
+    cur=${IDX["$root/$key"]:-}
+    lc=0; lb=-1
+    [ -n "$cur" ] && read -r _ _ _ lc lb _ <<< "$cur"
+    if ! { [ "$lc" -gt 0 ] && [ "$lb" = "$size" ] && cmp -s -- "$dest" "$(version_path "$((10#$id))" "$lc")"; }; then
+      store_version "$root" "$key" "$((10#$id))" "$dest" "$size" "$mtime" "$(kind_of_name "${dest##*/}")"
+      if [ "$NEW_OK" != 1 ]; then rm -f -- "$tmp"; echo "not restored"; return 1; fi
+      index_write
+      save_crash restore-kept
+    fi
+  fi
+  if mv -f -- "$tmp" "$dest" 2>/dev/null; then save_crash restore-renamed; echo "restored"; return 0; fi
+  rm -f -- "$tmp"
+  echo "not restored"
+  return 1
+}
+
 # ---- The two start stages ----
 
 before_stage() {
   # A request is used up the moment it is read, so a failure cannot make it run again. The clear itself runs last,
   # after everything else, so a slow library cannot hold up the settings. It writes whole files only.
-  local clear_pending=0
+  local clear_pending=0 dup_pending=0
   if [ -f "$LAST_PLAYED_REQUEST" ]; then
     rm -f -- "$LAST_PLAYED_REQUEST"
     clear_pending=1
   fi
-  load_settings || { [ "$clear_pending" = 1 ] && run_clear; return 0; }
+  write_effect_list
+  # Put-away requests and the record are read before EmulationStation starts (they are kept until they are done).
+  if [ -f "$DUP_REQUEST" ] || [ -f "$DUP_PUT" ]; then dup_pending=1; fi
+  load_settings || { [ "$dup_pending" = 1 ] && run_duplicates; [ "$clear_pending" = 1 ] && run_clear; return 0; }
   switch_dark_os_volume
   apply_emulator_settings
+  apply_ui_mode
   apply_console_menu
   apply_core_overrides
   apply_timezone
   apply_clock
+  apply_theme
   local theme="" use_pictures=0
   theme=$(theme_in_use)
 
@@ -1919,23 +3106,339 @@ before_stage() {
 
   apply_collections
   write_status "$theme"
+  [ "$dup_pending" = 1 ] && run_duplicates
   [ "$clear_pending" = 1 ] && run_clear
   return 0
 }
 
 after_stage() {
-  load_settings || return 0
-  [ -n "$VOLUME" ] || return 0
-  sleep 2
-  set_volume "$VOLUME"
+  if load_settings && [ -n "$VOLUME" ]; then
+    sleep 2
+    set_volume "$VOLUME"
+  fi
+  # After the volume, so it never waits for these. The unit's time limit covers the longest run of all three.
+  probe_wifi
+  apply_ssh
+  # Last, so a slow copy can never hold up the volume, the Wi-Fi check or SSH. It runs this script again, time-limited.
+  timeout "$SAVE_TIME_LIMIT" "$0" copy-saves short >/dev/null 2>&1 || true
   return 0
+}
+
+# ---- Putting copies away and bringing them back (asked for from Find duplicates; made here, before EmulationStation) ----
+#
+# The request (duplicates-request.txt) has lines: put or back, root (home or other), folder, file. The record of what
+# this stage hid is duplicates-put-away.tsv: a header, then "P" lines (root, folder, file, time). A game is hidden by the
+# gamelist tag <hidden>true</hidden>. Only a game that was not hidden before is recorded, so bringing back takes off
+# only what this stage put on. For each folder: new record lines are written first, then the gamelist (copied first,
+# checked, renamed over), then a brought-back game leaves the record, then the request is rewritten. A stop at any
+# point is safe: the next start drops a record line whose game is not hidden, and the request is used again.
+DUP_REQUEST="$CARD/duplicates-request.txt"
+DUP_PUT="$CARD/duplicates-put-away.tsv"
+DUP_BACKUP="$CARD/duplicates-backup"
+DUP_TIME_LIMIT=20
+
+# Test only: RK3326_STUDIO_TEST_STOP=<step> ends the run right after that step, as a power cut would. Honoured only with
+# a test root, so it never does anything on a handheld.
+dup_stop_at() { # step
+  [ -n "${RK3326_STUDIO_TEST_ROOT:-}" ] && [ "${RK3326_STUDIO_TEST_STOP:-}" = "$1" ] && exit 99
+  return 0
+}
+
+# The games folder for a root name: "home" or "other". Fails when the folder is not there.
+dup_dir() { # root
+  local o
+  case "$1" in
+    home) printf '%s' "$FS$ROMS_ROOT" ;;
+    other) o=$(other_games_root) && printf '%s' "$FS/$o" || return 1 ;;
+    *) return 1 ;;
+  esac
+}
+
+# A request line is used only when its parts are plain: a known root, and a folder and a file that are each one name.
+dup_plain() { # root folder file
+  case "$1" in home|other) ;; *) return 1 ;; esac
+  case "$2" in ''|.|..|.*|*/*) return 1 ;; esac
+  case "$3" in ''|.|..|.*|*/*) return 1 ;; esac
+  return 0
+}
+
+# Is there a save beside this game? Yes (0) also when the folder cannot be read: a copy is then never put away.
+dup_has_save() { # folder file
+  local names
+  names=$(find "$1" -mindepth 1 -maxdepth 1 -type f -printf '%f\n' 2>/dev/null) || return 0
+  printf '%s\n' "$names" | DUP_FILE="$2" awk "$DUP_TABLES_AWK"$'\n'"$DUP_SAVE_AWK"
+}
+
+# The save rule as the desktop has it: a save file whose name starts with the game's stem and "." or "_".
+DUP_SAVE_AWK='
+BEGIN { g = tolower(ENVIRON["DUP_FILE"]); stem = g; if (match(g, /\.[^.]*$/) && RSTART > 1) stem = substr(g, 1, RSTART - 1); found = 0 }
+{ s = tolower($0); if (isSaveName(s) && (index(s, stem ".") == 1 || index(s, stem "_") == 1)) found = 1 }
+END { exit found ? 0 : 1 }'
+
+# Changes the gamelist entries named in the operations file (lines: put or back, a tab, the file name). Writes the new
+# gamelist to stdout, one line per matched entry (name, hidden before: 0 or 1) to DUP_REPORT, and the number of changed
+# entries to DUP_CHANGES. Each <game> block is kept exactly, except the hidden tag.
+DUP_EDIT_AWK='
+function unxml(s) {
+  gsub(/&lt;/, "<", s); gsub(/&gt;/, ">", s); gsub(/&quot;/, "\"", s); gsub(/&apos;/, "\047", s); gsub(/&amp;/, "\\&", s)
+  return s
+}
+# The tag goes in before the last white space of the block, so taking it off gives back the same text.
+function hide(rec,   t, tail) {
+  t = rec; tail = ""
+  if (match(t, /[ \t\r\n]+$/)) { tail = substr(t, RSTART); t = substr(t, 1, RSTART - 1) }
+  return t "\n\t\t<hidden>true</hidden>" tail
+}
+function show(rec) {
+  gsub(/\n[ \t\r]*<hidden>true<\/hidden>/, "", rec)
+  gsub(/<hidden>true<\/hidden>/, "", rec)
+  return rec
+}
+function emit(rec,   p, out, hid, op) {
+  out = rec
+  if (match(rec, /<path>[^<]*<\/path>/)) {
+    p = unxml(substr(rec, RSTART + 6, RLENGTH - 13)); sub(/^\.\//, "", p)
+    if (p in want) {
+      hid = (index(rec, "<hidden>true</hidden>") > 0) ? 1 : 0
+      printf "%s\t%d\n", p, hid > ENVIRON["DUP_REPORT"]
+      op = want[p]
+      if (op == "put" && !hid) { out = hide(rec); changed++ }
+      else if (op == "back" && hid) { out = show(rec); changed++ }
+    }
+  }
+  printf "%s", out
+}
+BEGIN {
+  # The operations are read first, with the normal line separator; the gamelist is then read by blocks.
+  while ((getline line < ENVIRON["DUP_OPS"]) > 0) { n = split(line, a, "\t"); if (n == 2) want[a[2]] = a[1] }
+  close(ENVIRON["DUP_OPS"])
+  RS = "</game>"; ORS = ""; changed = 0
+}
+NR > 1 { emit(pending); printf "</game>" }
+{ pending = $0 }
+END { if (NR > 0) emit(pending); print changed + 0 > ENVIRON["DUP_CHANGES"] }'
+
+# The names of the hidden games in one gamelist, one per line.
+DUP_HIDDEN_AWK='
+function unxml(s) {
+  gsub(/&lt;/, "<", s); gsub(/&gt;/, ">", s); gsub(/&quot;/, "\"", s); gsub(/&apos;/, "\047", s); gsub(/&amp;/, "\\&", s)
+  return s
+}
+BEGIN { RS = "</game>" }
+match($0, /<path>[^<]*<\/path>/) && index($0, "<hidden>true</hidden>") > 0 {
+  p = unxml(substr($0, RSTART + 6, RLENGTH - 13)); sub(/^\.\//, "", p); print p
+}'
+
+# Writes the record from a file of P lines: a header, then the lines. Whole file, by a rename.
+dup_record_write() { # lines-file
+  local tmp="$DUP_PUT.tmp"
+  mkdir -p -- "$CARD" 2>/dev/null || return 1
+  { printf 'H\trk3326-studio-put-away\t1\n'; cat -- "$1"; } > "$tmp" && flush "$tmp" && mv -f -- "$tmp" "$DUP_PUT" || { rm -f -- "$tmp"; return 1; }
+}
+
+# The P lines of the record, into the file $1 (empty when there is no record).
+dup_record_lines() { # out-file
+  : > "$1"
+  [ -f "$DUP_PUT" ] && [ ! -L "$DUP_PUT" ] || return 0
+  awk -F'\t' '$1 == "P" && NF >= 5' "$DUP_PUT" > "$1" 2>/dev/null
+  return 0
+}
+
+# At each start: a record line stays only while its game is still hidden in its gamelist. A line whose folder is not
+# there now is kept, to be checked when the folder is.
+dup_record_check() {
+  local keep="$STATE/dup-keep.txt" all="$STATE/dup-all.txt" hidden="$STATE/dup-hidden.txt" kind root folder file when dir gl cache="" changed=0
+  mkdir -p -- "$STATE" 2>/dev/null || return 0
+  dup_record_lines "$all"
+  [ -s "$all" ] || { rm -f -- "$all" "$keep" "$hidden"; return 0; }
+  : > "$keep"
+  while IFS=$'\t' read -r kind root folder file when; do
+    if ! dup_plain "$root" "$folder" "$file"; then changed=1; continue; fi
+    if ! dir=$(dup_dir "$root"); then printf 'P\t%s\t%s\t%s\t%s\n' "$root" "$folder" "$file" "$when" >> "$keep"; continue; fi
+    gl="$dir/$folder/gamelist.xml"
+    if [ "$gl" != "$cache" ]; then
+      cache="$gl"
+      if [ -f "$gl" ] && [ ! -L "$gl" ]; then awk "$DUP_HIDDEN_AWK" "$gl" > "$hidden" 2>/dev/null; else : > "$hidden"; fi
+    fi
+    if grep -Fxq -- "$file" "$hidden"; then
+      printf 'P\t%s\t%s\t%s\t%s\n' "$root" "$folder" "$file" "$when" >> "$keep"
+    else
+      changed=1
+    fi
+  done < "$all"
+  if [ "$changed" = 1 ]; then dup_record_write "$keep"; fi
+  rm -f -- "$all" "$keep" "$hidden"
+  return 0
+}
+
+# Removes the record lines of the folder's "back" requests (the games are no longer put away). Args: root, folder, ops.
+dup_drop_backs() {
+  local record="$STATE/dup-record.txt" back="$STATE/dup-back.txt"
+  dup_record_lines "$record"
+  awk -F'\t' -v OPS="$3" -v R="$1" -v D="$2" '
+    BEGIN { while ((getline l < OPS) > 0) { n = split(l, a, "\t"); if (n == 2 && a[1] == "back") gone[a[2]] = 1 } }
+    $1 == "P" && $2 == R && $3 == D && ($4 in gone) { next }
+    { print }' "$record" > "$back"
+  if ! cmp -s "$back" "$record"; then dup_record_write "$back"; fi
+  rm -f -- "$record" "$back"
+  return 0
+}
+
+# Applies one folder's requests. Args: root, folder, operations file (lines: op, file). Sets DUP_DONE to 1 when the folder
+# was looked at (0 when its folder is not there, so its lines stay in the request).
+dup_apply_folder() {
+  local root="$1" folder="$2" ops="$3" dir gl tmp rep cnt record="$STATE/dup-record.txt"
+  local op f changed=0 new_games old_games new_size old_size copy_to prefix stamp n
+  local log="$CARD/handheld-changes.txt" now
+  DUP_DONE=0
+  mkdir -p -- "$STATE" 2>/dev/null || return 0
+  dir=$(dup_dir "$root") || return 0
+  gl="$dir/$folder/gamelist.xml"
+  tmp="$gl.rk3326-tmp"; rep="$STATE/dup-report.txt"; cnt="$STATE/dup-changes.txt"
+  rm -f -- "$tmp" "$rep" "$cnt"
+  now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  DUP_DONE=1
+  if [ ! -f "$gl" ] || [ -L "$gl" ]; then
+    while IFS=$'\t' read -r op f; do
+      [ "$op" = put ] && printf '%s\t%s\tnot put away, its folder has no gamelist: %s\n' "$now" "$folder" "$f" >> "$log"
+    done < "$ops"
+    dup_drop_backs "$root" "$folder" "$ops"
+    return 0
+  fi
+  old_games=$(grep -o '<game>' "$gl" | wc -l | tr -d ' ')
+  old_size=$(wc -c < "$gl" | tr -d ' ')
+  # A back is only for a game this app put away (a game the user hid is never shown again by this stage).
+  dup_record_lines "$record"
+  awk -F'\t' -v R="$root" -v D="$folder" -v RECF="$record" '
+    BEGIN { while ((getline l < RECF) > 0) { n = split(l, f, "\t"); if (f[1] == "P" && f[2] == R && f[3] == D) mine[f[4]] = 1 } }
+    $1 == "put" || ($1 == "back" && ($2 in mine)) { print }' "$ops" > "$ops.mine"
+  DUP_OPS="$ops.mine" DUP_REPORT="$rep" DUP_CHANGES="$cnt" awk "$DUP_EDIT_AWK" "$gl" > "$tmp" 2>/dev/null || { rm -f -- "$tmp" "$rep" "$cnt" "$ops.mine"; DUP_DONE=0; return 0; }
+  rm -f -- "$ops.mine"
+  changed=$(tail -n 1 "$cnt" 2>/dev/null); case "$changed" in ''|*[!0-9]*) changed=0 ;; esac
+  # The record lines for this folder's puts that are new: found in the list, and not hidden before.
+  dup_record_lines "$record"
+  while IFS=$'\t' read -r op f; do
+    [ "$op" = put ] || continue
+    if ! awk -F'\t' -v F="$f" '$1 == F && $2 == "0" { found = 1 } END { exit !found }' "$rep" 2>/dev/null; then
+      printf '%s\t%s\tnot put away, not in its gamelist or already hidden: %s\n' "$now" "$folder" "$f" >> "$log"
+      continue
+    fi
+    grep -Fq -- "$(printf 'P\t%s\t%s\t%s\t' "$root" "$folder" "$f")" "$record" && continue
+    printf 'P\t%s\t%s\t%s\t%s\n' "$root" "$folder" "$f" "$now" >> "$record"
+  done < "$ops"
+  if [ "$changed" -gt 0 ]; then
+    new_games=$(grep -o '<game>' "$tmp" | wc -l | tr -d ' ')
+    new_size=$(wc -c < "$tmp" | tr -d ' ')
+    if [ ! -s "$tmp" ] || [ "$new_games" != "$old_games" ] || [ "$new_size" -eq "$old_size" ]; then
+      printf '%s\t%s\tthe list did not check out, so nothing in it was changed\n' "$now" "$folder" >> "$log"
+      rm -f -- "$tmp" "$rep" "$cnt"; changed=0
+    fi
+  fi
+  # Step 1: the record gets the new puts first.
+  if [ "$changed" -gt 0 ] && [ -s "$record" ]; then dup_record_write "$record" || { rm -f -- "$tmp" "$rep" "$cnt"; return 0; }; fi
+  dup_stop_at record
+  # Step 2: a copy of the list, then the list, renamed over.
+  if [ "$changed" -gt 0 ]; then
+    mkdir -p -- "$DUP_BACKUP" || { rm -f -- "$tmp" "$rep" "$cnt"; return 0; }
+    prefix=$(printf '%s-%s' "$root" "$folder" | tr -c 'A-Za-z0-9._-' '_')
+    stamp=$(date +%Y%m%d-%H%M%S)
+    copy_to="$DUP_BACKUP/$prefix.$stamp.xml"; n=2
+    while [ -e "$copy_to" ]; do copy_to="$DUP_BACKUP/$prefix.$stamp-$n.xml"; n=$((n + 1)); done
+    cp -p -- "$gl" "$copy_to" && flush "$copy_to" && flush "$tmp" || { rm -f -- "$copy_to" "$tmp" "$rep" "$cnt"; return 0; }
+    prune_copies "$prefix" "$DUP_BACKUP"
+    chown --reference="$gl" -- "$tmp" 2>/dev/null; chmod --reference="$gl" -- "$tmp" 2>/dev/null
+    mv -f -- "$tmp" "$gl" || { rm -f -- "$tmp"; return 0; }
+    printf '%s\t%s\thid or showed %s games\n' "$now" "$folder" "$changed" >> "$log"
+  fi
+  rm -f -- "$tmp"
+  dup_stop_at gamelist
+  # Step 3: a brought-back game leaves the record.
+  dup_drop_backs "$root" "$folder" "$ops"
+  rm -f -- "$rep" "$cnt"
+  return 0
+}
+
+# Applies the request. Lines are grouped by folder (in the order they first appear). A folder that is not there stays
+# in the request for the next start. The request is rewritten without the lines that were done.
+apply_duplicates() {
+  local dir ops_dir="$STATE/dup-ops" left="$STATE/dup-left.txt" all="$STATE/dup-all-req.txt" op root folder file key where
+  local -a keys=()
+  mkdir -p -- "$STATE" 2>/dev/null || return 0
+  # Left by a run that was stopped: this run starts its own folder lists.
+  rm -rf -- "$ops_dir" "$left" "$all"
+  dup_record_check
+  [ -f "$DUP_REQUEST" ] && [ ! -L "$DUP_REQUEST" ] || { rm -rf -- "$ops_dir" "$left" "$all"; return 0; }
+  mkdir -p -- "$ops_dir" || return 0
+  : > "$left"; : > "$all"
+  while IFS=$'\t' read -r op root folder file _; do
+    case "$op" in put|back) ;; *) continue ;; esac
+    dup_plain "$root" "$folder" "$file" || continue
+    printf '%s\t%s\t%s\t%s\n' "$op" "$root" "$folder" "$file" >> "$all"
+  done < "$DUP_REQUEST"
+  while IFS=$'\t' read -r op root folder file; do
+    if [ "$op" = put ] && dir=$(dup_dir "$root"); then
+      # Only a game that is on the card is put away, and a copy with a save never is (checked again here, as a save may
+      # have been made since the screen was used). A folder that is not there is left for the next start.
+      if [ ! -f "$dir/$folder/$file" ] || [ -L "$dir/$folder/$file" ]; then
+        printf '%s\t%s\tnot put away, no such game on the card: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$folder" "$file" >> "$CARD/handheld-changes.txt"
+        continue
+      fi
+      if dup_has_save "$dir/$folder" "$file"; then
+        printf '%s\t%s\tnot put away, it has a save: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$folder" "$file" >> "$CARD/handheld-changes.txt"
+        continue
+      fi
+    fi
+    key=$(printf '%s_%s' "$root" "$folder" | tr -c 'A-Za-z0-9._-' '_')
+    if [ ! -f "$ops_dir/$key.ops" ]; then keys+=("$key"); printf '%s\t%s\t%s\n' "$root" "$folder" "$key" > "$ops_dir/$key.where"; : > "$ops_dir/$key.ops"; fi
+    printf '%s\t%s\n' "$op" "$file" >> "$ops_dir/$key.ops"
+  done < "$all"
+  for key in "${keys[@]}"; do
+    IFS=$'\t' read -r root folder _ < "$ops_dir/$key.where"
+    dup_apply_folder "$root" "$folder" "$ops_dir/$key.ops"
+    if [ "$DUP_DONE" != 1 ]; then
+      awk -F'\t' -v R="$root" -v D="$folder" '$2 == R && $3 == D' "$all" >> "$left"
+    fi
+  done
+  # A line that the checks dropped (a save, a bad line) is done: it is not kept.
+  if [ -s "$left" ]; then
+    { cat -- "$left"; } > "$DUP_REQUEST.tmp" && flush "$DUP_REQUEST.tmp" && mv -f -- "$DUP_REQUEST.tmp" "$DUP_REQUEST"
+  else
+    rm -f -- "$DUP_REQUEST"
+  fi
+  dup_stop_at request
+  rm -rf -- "$ops_dir" "$left" "$all"
+  return 0
+}
+
+# Removing the app: every game this app put away is brought back (its record lines become back requests).
+dup_undo_all() {
+  local lines="$STATE/dup-undo.txt" root folder file when
+  mkdir -p -- "$STATE" 2>/dev/null || return 0
+  dup_record_lines "$lines.p"
+  [ -s "$lines.p" ] || { rm -f -- "$lines.p"; return 0; }
+  while IFS=$'\t' read -r _ root folder file _; do printf 'back\t%s\t%s\t%s\n' "$root" "$folder" "$file"; done < "$lines.p" > "$lines"
+  rm -f -- "$lines.p"
+  { [ -f "$DUP_REQUEST" ] && cat -- "$DUP_REQUEST"; cat -- "$lines"; } > "$DUP_REQUEST.tmp" && flush "$DUP_REQUEST.tmp" && mv -f -- "$DUP_REQUEST.tmp" "$DUP_REQUEST"
+  rm -f -- "$lines"
+  apply_duplicates
+}
+
+# Runs the record check and the request as their own process with a time limit, after the games card has been waited for.
+run_duplicates() {
+  wait_for_games_card
+  timeout "$DUP_TIME_LIMIT" bash "$0" apply-duplicates
 }
 
 case "${1:-}" in
   before) before_stage ;;
   after) after_stage ;;
-  undo) restore_matching '*'; clock_remove_line; clock_forget ;;
+  undo) restore_matching '*'; dup_undo_all; rm -f -- "$MENU_KID_STARTS" "$MENU_SAFETY"; ssh_after_undo; [ -f "$SSH_ANSWER" ] && ssh_write_answer off; clock_remove_line; clock_forget ;;
   clear-last-played) clear_last_played ;;
+  copy-saves) copy_saves "${2:-full}" ;;
+  save-list) save_list ;;
+  save-restore) restore_copy "${2:-}" "${3:-}" "${4:-}" ;;
+  save-remove) save_copies_remove ;;
+  apply-duplicates) apply_duplicates ;;
   *) say "usage: rk3326-studio-boot before|after|undo|clear-last-played" ;;
 esac
 exit 0

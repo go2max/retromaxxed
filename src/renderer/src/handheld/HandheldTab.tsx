@@ -1,11 +1,16 @@
-import { Fragment, useEffect, useId, useMemo, useState } from 'react'
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { HandheldStatus, ThemeBackgrounds } from '../../../core/handheld-types'
-import { plural, REMOVED_TEXT } from './text'
+import type { KidGamesCount } from '../../../core/kid-mode'
+import { CLOCK_WARNING_TEXT, clockTurningOn, plural, REMOVED_TEXT } from './text'
+import { MATCH_SAVED_OPEN_ONCE_TEXT, MATCH_SAVED_TEXT } from '../../../core/clock-match'
 import { ConsoleMenu } from './ConsoleMenu'
+import { WifiBadge } from './WifiBadge'
 import { SpeedPresets } from './SpeedPresets'
-import { EVERY_SETTING, SHAPE_SETTINGS, type SettingEntry } from '../../../core/handheld-catalogue'
+import { EFFECT_SETTINGS, EVERY_SETTING, SHAPE_SETTINGS, UI_SETTINGS, type SettingEntry } from '../../../core/handheld-catalogue'
+import type { EffectList, EffectOption } from '../../../core/handheld-types'
 import type { HandheldState, Note } from './useHandheld'
 import { SHAPE_CAPTION, ShapeDrawing, type ShapeChoice } from './ShapeDrawing'
+import { EFFECT_KIND_CAPTION, EffectDrawing, effectKind } from './EffectDrawing'
 import './handheld.css'
 
 const APP_STATE: Record<HandheldStatus['helper'], string> = {
@@ -62,6 +67,9 @@ function HandheldApp({ view, status, toolName }: { view: HandheldState; status: 
             {view.helperBusy === 'removing' ? 'Asking…' : 'Remove the handheld app'}
           </button>
         )}
+        <button type="button" className="link" onClick={() => void window.studio.openHandheldSource()}>
+          See it on GitHub
+        </button>
       </div>
       {status.helper === 'waiting' && toolName !== '' && (
         <p>Put the card in your handheld, open Options, then Tools, and choose {toolName}. You only do this once.</p>
@@ -228,6 +236,16 @@ function Clock({ view, onOpenBackup }: { view: HandheldState; onOpenBackup: () =
         Many handhelds lose the time when they are switched off, so games that show the time of day can be stuck. This sets
         the handheld's clock from this computer's time at each start.
       </p>
+      <div className="clock-routes">
+        <p className="muted small">There are two ways to set the time:</p>
+        <ul>
+          <li>
+            With Wi-Fi: put the handheld online once, then check its clock. Many systems set the time by themselves when they are
+            online.
+          </li>
+          <li>Without Wi-Fi: turn on the choice below. The handheld sets the time from this card at each start.</li>
+        </ul>
+      </div>
       <p className="callout">
         Some games use a real clock, such as some Pokémon games. Changing the clock can change what they show or when events happen.
         Make a save backup before you turn this on.{' '}
@@ -244,6 +262,16 @@ function Clock({ view, onOpenBackup }: { view: HandheldState; onOpenBackup: () =
         this card and the last time a game ended on the handheld. The clock only moves forward, and the hardware clock is not changed.
         Turning this off, or removing the handheld app, removes the setting and the last-seen time. The clock itself stays as it is.
       </p>
+      <label className="check-line">
+        <input
+          type="checkbox"
+          checked={view.askState === 'ask'}
+          disabled={view.askState !== 'ask' && view.askState !== 'off'}
+          onChange={(event) => view.setDontAsk(!event.target.checked)}
+        />
+        <span>Ask about matching this computer's clock and time zone for this card</span>
+      </label>
+      {view.askState === 'unavailable' && <p className="muted small">This card can't be told apart on this computer, so it is never asked about.</p>}
     </section>
   )
 }
@@ -336,6 +364,23 @@ function Recording({ view }: { view: HandheldState }) {
   )
 }
 
+function SaveCopies({ view }: { view: HandheldState }) {
+  const draft = view.draft!
+  return (
+    <section className="section" aria-labelledby="hh-save-copies">
+      <h2 id="hh-save-copies">Save copies</h2>
+      <label className="check-line">
+        <input type="checkbox" checked={draft.saveCopies} onChange={(event) => view.updateDraft({ saveCopies: event.target.checked })} />
+        <span>Keep a second copy of each save on the card</span>
+      </label>
+      <p className="muted small">
+        The handheld keeps the last 5 versions of each save in its own folder, so a save that goes missing can be brought
+        back from the handheld. Empty or much smaller saves never replace a good copy. Nothing is sent anywhere.
+      </p>
+    </section>
+  )
+}
+
 /** One setting: a plain name, one line of help, and the listed values. "Leave as it is" is the default. */
 function EmulatorSetting({ entry, value, onChange }: { entry: SettingEntry; value: string | undefined; onChange: (value: string | null) => void }) {
   const groupName = useId()
@@ -390,9 +435,193 @@ function ShapeSetting({ entry, value, onChange }: { entry: SettingEntry; value: 
   )
 }
 
+/** What the Kid count says, in plain words. Nothing is saved while the count is missing, unreadable or zero. */
+function KidCountNote({ state, onOpenGames }: { state: KidGamesCount | 'loading' | null; onOpenGames: () => void }) {
+  if (state === 'loading' || state === null) return <p className="muted" role="status">Counting the games marked for children…</p>
+  if (state.status === 'failed')
+    return <p className="callout" role="alert">The games on this card could not be counted. Kid mode will not be saved.</p>
+  if (state.unreadable > 0)
+    return (
+      <p className="callout" role="alert">
+        {plural(state.unreadable, 'game list', 'game lists')} on this card could not be read, so this count may be too low. Kid mode will not be saved
+        until they can be read.
+      </p>
+    )
+  if (state.marked === 0)
+    return (
+      <div className="callout" role="alert">
+        <p>No games are marked for children on this card. Kid mode would show an empty menu, so it will not be saved. Nothing is written.</p>
+        <p>
+          <button type="button" className="link" onClick={onOpenGames}>
+            Open the Games tab
+          </button>{' '}
+          to find the games. This app does not mark games for children yet (see #57), so the mark has to be added by hand for now.
+        </p>
+      </div>
+    )
+  return <p className="muted">{plural(state.marked, 'game is marked', 'games are marked')} for children. Kid mode shows only these.</p>
+}
+
+/**
+ * The handheld's menu mode: Full, Kiosk or Kid. Applied when the handheld starts, before the menu opens. Kid counts the
+ * marked games first (reading only), and is not saved without at least one.
+ */
+function MenuMode({ view, driveId, onOpenGames }: { view: HandheldState; driveId: string; onOpenGames: () => void }) {
+  const entry = UI_SETTINGS[0]
+  const [kids, setKids] = useState<KidGamesCount | 'loading' | null>(null)
+  const choice = entry ? (view.choices ?? {})[entry.id] : undefined
+  const wantsKid = choice === 'Kid'
+  // The count is read only while Kid is chosen, so the tab does not read every game list on each open.
+  useEffect(() => {
+    if (!wantsKid) return
+    let live = true
+    setKids('loading')
+    window.studio
+      .readKidGames(driveId)
+      .then((result) => {
+        if (live) setKids(result ?? { status: 'failed' })
+      })
+      .catch(() => {
+        if (live) setKids({ status: 'failed' })
+      })
+    return () => {
+      live = false
+    }
+  }, [driveId, wantsKid])
+  if (!entry) return null
+  return (
+    <section className="section" aria-labelledby="hh-menu">
+      <h2 id="hh-menu">Menu mode</h2>
+      <p className="muted">
+        The handheld's game menu can show fewer choices. The choice is applied when the handheld starts, before the menu opens. Choosing Full is meant
+        to bring the normal menus back at the next start, even when the Tools menu is hidden. That has not been tried on a handheld yet.
+      </p>
+      <p className="muted">
+        <strong>Full</strong>: every menu, as the handheld normally shows them.
+      </p>
+      <p className="muted">
+        <strong>Kiosk</strong>: fewer menus. Which ones are hidden has not been checked on a real handheld.
+      </p>
+      <p className="muted">
+        <strong>Kid</strong>: only the games marked for children. Needs at least one marked game.
+      </p>
+      <p className="muted">The computer can't read the handheld's own menu mode. This shows the choice saved on this card.</p>
+      <EmulatorSetting entry={entry} value={choice} onChange={(value) => view.updateChoice(entry.id, value)} />
+      {wantsKid && <KidCountNote state={kids} onOpenGames={onOpenGames} />}
+      <h3 className="sub">Unlock on the handheld</h3>
+      <p className="muted">
+        On the handheld, press these in order: Up, Up, Down, Down, Left, Right, Left, Right, B, A. This is EmulationStation's default. One person
+        reported that it did not work for them, so do not rely on it. Anyone with the card can change this setting back; it is not a lock.
+      </p>
+    </section>
+  )
+}
+
+/** Where the screen-effect list stands: still being read, the card could not be read, the handheld has not listed yet, or the list. */
+type EffectsState = { state: 'loading' } | { state: 'unreadable' } | { state: 'not-listed' } | { state: 'listed'; list: EffectList }
+
+function effectsState(view: HandheldState): EffectsState {
+  if (view.read.status === 'loading' || view.read.status === 'busy') return { state: 'loading' }
+  if (view.read.status === 'error') return { state: 'unreadable' }
+  const list = view.read.value.effects
+  return list === null ? { state: 'not-listed' } : { state: 'listed', list }
+}
+
+/** Plain words for the RetroArch folders a preset is in. */
+function foldersText(builds: EffectOption['builds']): string {
+  if (builds.length === 2) return 'Found in 64-bit and 32-bit RetroArch'
+  return builds[0] === '64' ? 'Found in 64-bit RetroArch' : 'Found in 32-bit RetroArch'
+}
+
+function passesText(passes: number | null): string {
+  if (passes === null) return 'Pass count not stated'
+  return passes === 1 ? '1 pass' : `${passes} passes`
+}
+
+/** One console's screen effect: "None", then the presets the handheld listed, each with a drawing. */
+function EffectSetting({ entry, value, list, onChange }: { entry: SettingEntry; value: string | undefined; list: EffectList; onChange: (value: string | null) => void }) {
+  const groupName = useId()
+  const chosenListed = value === undefined || list.options.some((option) => option.name === value)
+  return (
+    <fieldset className="emulator-setting shape-setting effect-setting">
+      <legend className="row-name">{entry.name}</legend>
+      <p className="muted small">{entry.help}</p>
+      <div className="shape-options">
+        <label className="shape-option">
+          <span className="shape-head">
+            <input type="radio" name={groupName} checked={value === undefined} onChange={() => onChange(null)} />
+            <span>None</span>
+          </span>
+          <ShapeDrawing choice="leave" />
+          <span className="muted small">Nothing is added for this system.</span>
+        </label>
+        {list.options.map((option) => (
+          <label className="shape-option" key={option.name}>
+            <span className="shape-head">
+              <input type="radio" name={groupName} value={option.name} checked={value === option.name} onChange={() => onChange(option.name)} />
+              <span className="effect-name">{option.name}</span>
+            </span>
+            <EffectDrawing kind={effectKind(option.name)} />
+            <span className="muted small">{EFFECT_KIND_CAPTION[effectKind(option.name)]}</span>
+            <span className="muted small">{passesText(option.passes)}. {foldersText(option.builds)}.</span>
+          </label>
+        ))}
+        {!chosenListed && value !== undefined && (
+          <label className="shape-option effect-gone" aria-disabled="true">
+            <span className="shape-head">
+              <input type="radio" name={groupName} checked disabled />
+              <span className="effect-name">{value}</span>
+            </span>
+            <span className="muted small">Not on this handheld any more. Nothing is written for it. Pick None, or another effect.</span>
+          </label>
+        )}
+      </div>
+    </fieldset>
+  )
+}
+
+function EffectsSection({ view }: { view: HandheldState }) {
+  const choices = view.choices ?? {}
+  const effects = effectsState(view)
+  let body: ReactNode
+  if (effects.state === 'loading') body = <p className="muted">Reading the card…</p>
+  else if (effects.state === 'unreadable') body = <p className="muted">The card could not be read, so the effects on the handheld are not shown.</p>
+  else if (effects.state === 'not-listed') body = <p className="muted">Start the handheld once with our app, then the effects on it show here.</p>
+  else {
+    const { list } = effects
+    body = (
+      <>
+        {list.folders === 0 && <p className="muted">RetroArch's shader folders were not found on the handheld, so there is nothing to choose from.</p>}
+        {list.folders > 0 && list.options.length === 0 && <p className="muted">No screen effects were found in RetroArch's shader folders on the handheld.</p>}
+        {list.skipped > 0 && (
+          <p className="muted small">
+            {list.skipped === 1 ? 'One effect was' : `${list.skipped} effects were`} left out, because {list.skipped === 1 ? 'its name has' : 'their names have'}{' '}
+            characters this app does not use.
+          </p>
+        )}
+        {EFFECT_SETTINGS.map((entry) => (
+          <EffectSetting key={entry.id} entry={entry} value={choices[entry.id]} list={list} onChange={(value) => view.updateChoice(entry.id, value)} />
+        ))}
+      </>
+    )
+  }
+  return (
+    <section className="section" aria-labelledby="hh-effect">
+      <h2 id="hh-effect">Screen effect</h2>
+      <p className="muted">
+        Each console is set on its own. Only effects already on the handheld are offered, and only the NES, SNES, Game Boy and Mega Drive cores
+        are changed. Heavy effects can slow games down; the light ones are listed first.
+      </p>
+      <p className="muted small">Not sure? Choose None. It is the quickest, and nothing is written for that console.</p>
+      {body}
+    </section>
+  )
+}
+
 function EmulatorSettings({ view }: { view: HandheldState }) {
   const choices = view.choices ?? {}
-  const listed = EVERY_SETTING.filter((entry) => entry.file !== 'shape_core')
+  // The menu mode has its own section (MenuMode), with its warning.
+  const listed = EVERY_SETTING.filter((entry) => entry.file !== 'shape_core' && entry.file !== 'es_settings')
   return (
     <>
       <section className="section" aria-labelledby="hh-emulator">
@@ -415,6 +644,7 @@ function EmulatorSettings({ view }: { view: HandheldState }) {
           <ShapeSetting key={entry.id} entry={entry} value={choices[entry.id]} onChange={(value) => view.updateChoice(entry.id, value)} />
         ))}
       </section>
+      <EffectsSection view={view} />
     </>
   )
 }
@@ -500,11 +730,32 @@ function LastPlayed({ view }: { view: HandheldState }) {
   )
 }
 
-export function HandheldTab({ view, driveId, onOpenBackup }: { view: HandheldState; driveId: string; onOpenBackup: () => void }) {
+export function HandheldTab({
+  view,
+  driveId,
+  onOpenBackup,
+  onOpenGames
+}: {
+  view: HandheldState
+  driveId: string
+  onOpenBackup: () => void
+  onOpenGames: () => void
+}) {
   const { ensureLoaded, read } = view
+  const [clockAsk, setClockAsk] = useState(false)
+  const clockAskRef = useRef<HTMLElement>(null)
+  // The warning sits above the sticky save bar: bring it into view, so it is read before the save.
+  useEffect(() => {
+    if (clockAsk) clockAskRef.current?.scrollIntoView({ block: 'center' })
+  }, [clockAsk])
   useEffect(() => {
     ensureLoaded()
   }, [ensureLoaded])
+  // "Yes, match it" on the card's Overview: the same warning and backup offer, before the save.
+  const { matchTick } = view
+  useEffect(() => {
+    if (matchTick > 0) setClockAsk(true)
+  }, [matchTick])
 
   if (read.status === 'loading') return <p className="muted">Reading the card…</p>
   if (read.status === 'busy')
@@ -522,22 +773,64 @@ export function HandheldTab({ view, driveId, onOpenBackup }: { view: HandheldSta
 
   const status = read.value
   const helperReady = status.helper === 'ready'
+  const clockOn = clockTurningOn(view.base.settings, view.draft)
+  // The zone changes with the clock when "Yes, match it" was pressed, so the same warning covers both.
+  const zoneChanged = view.draft.timeZone !== view.base.settings.timeZone
   return (
     <div className="handheld">
       <p className="muted">These settings are kept on the card. The handheld app reads them at each start.</p>
+      <section className="section" aria-labelledby="hh-wifi">
+        <h2 id="hh-wifi">Wi-Fi</h2>
+        <WifiBadge driveId={driveId} />
+      </section>
       <HandheldApp view={view} status={status} toolName={view.toolName} />
       <Volume view={view} />
       <TimeZone view={view} />
       <Clock view={view} onOpenBackup={onOpenBackup} />
       <Backgrounds view={view} status={status} />
       <Recording view={view} />
+      <SaveCopies view={view} />
       <SpeedPresets view={view} />
+      <MenuMode view={view} driveId={driveId} onOpenGames={onOpenGames} />
       <EmulatorSettings view={view} />
+      {(clockOn || zoneChanged) && clockAsk && (
+        <section className="clock-ask" ref={clockAskRef} tabIndex={-1} aria-labelledby="hh-clock-ask">
+          <h2 id="hh-clock-ask">Before you change the clock</h2>
+          <p>{CLOCK_WARNING_TEXT}</p>
+          <p className="clock-ask-buttons">
+            <button type="button" className="link" onClick={onOpenBackup}>
+              Go to Backup
+            </button>
+            <button type="button" onClick={() => setClockAsk(false)}>
+              Not now
+            </button>
+            <button
+              type="button"
+              className="primary"
+              onClick={() => {
+                setClockAsk(false)
+                void view.save()
+              }}
+            >
+              Save and set the clock
+            </button>
+          </p>
+        </section>
+      )}
       <div className="save-bar" role="region" aria-label="Save settings">
         <p className="save-state" aria-live="polite">
-          {view.dirty ? 'Not saved yet' : view.saveNote?.text ?? ''}
+          {view.dirty ? 'Not saved yet' : view.matchSaved ? (status.helper === 'ready' ? MATCH_SAVED_TEXT : MATCH_SAVED_OPEN_ONCE_TEXT) : view.saveNote?.text ?? ''}
         </p>
-        <button type="button" className="primary" disabled={!view.dirty || view.saving} onClick={view.save}>
+        <button
+          type="button"
+          className="primary"
+          disabled={!view.dirty || view.saving}
+          onClick={() => {
+            // The clock is changed only by this save: ask first, so the warning and the backup offer come before any change.
+            if (clockOn) setClockAsk(true)
+            else void view.save()
+          }}
+        >
           {view.saving ? 'Saving…' : 'Save to card'}
         </button>
         {!helperReady && (

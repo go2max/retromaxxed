@@ -27,9 +27,14 @@ Everything is inside the games partition (`/roms`, or `/roms2` on a second card)
 | `rk3326-studio/plays.jsonl` | game-end hook | one line per play of 20 s or more; the same `"root"` field as above when the game is on the other folder |
 | `rk3326-studio/plays-totals.jsonl` | game-end hook | older plays, folded into one line per game and root (the same path on two cards is two lines) |
 | `rk3326-studio/badges.txt`, `what-next.txt` | app | first line is the app's marker; never shown or picked |
-| `rk3326-studio/find-index.tsv` | Find a game screen | its list of games, for the search. Rebuilt only when a console folder or a gamelist changed; the first line is its marker |
+| `rk3326-studio/find-index.tsv` | Find a game screen | its list of games, for the search and the duplicates. Rebuilt only when a console folder or a gamelist changed; the first line is its marker. A game row has its size and a save flag ("-" for both when the name has a tab) |
+| `rk3326-studio/duplicates.conf` | Find duplicates screen | the region to keep first, and the "one per game" switch: `region=`, `one_per_game=` |
+| `rk3326-studio/duplicates-request.txt` | Find duplicates screen | copies to put away or bring back, one per line: `put` or `back`, root (`home` or `other`), folder, file. The start-up stage uses it, then removes the lines it did |
+| `rk3326-studio/duplicates-put-away.tsv` | start-up stage | the games this app hid: `P` lines (root, folder, file, time). Only a game that was not hidden before is here |
+| `rk3326-studio/duplicates-backup/` | start-up stage | a copy of a gamelist before the app changes it (newest 3 per folder) |
 | `rk3326-studio/last-played-request` | Clean up Last Played screen | asks the start-up script to clear last-played once |
 | `rk3326-studio/handheld-changes.txt` | boot stage | plain lines of what the clear did |
+| `rk3326-studio/menu-full-request` | put here by hand (an empty file) | with menu mode Kid, after 5 starts this file turns Kid off and sets Full; then choose Full, then Kid again, on the computer to turn it back on |
 | `.rk3326-studio/last-played/` | boot stage | dated copies of each gamelist before a clear, on the home card; newest 3 per list. A list on the other games card is named with its folder (`roms2-snes.<time>.xml`). A copy is never written over an earlier one |
 | `.rk3326-studio/archive/backgrounds/` | app | pictures taken out of the list; never deleted |
 
@@ -83,7 +88,8 @@ for typing.
 - **Badges**: the badges the desktop app wrote.
 - **What next?**: one random suggestion (it never starts a game). Another one, or Back.
 - **Clean up Last Played**: lists the games, asks, writes the request, and offers a restart.
-- **Find a game**: type letters (one press each), see the games whose names contain them, grouped by console with counts. Choose a console to show only it, or Browse by letter with no typing. Names come from gamelist.xml, else the file name. Shows where a game is in the menu's list; starting a game from here is not done. The last search is kept until the screen closes. Reads only, apart from its index file.
+- **Find a game**: type letters (one press each), see the games whose names contain them, grouped by console with counts. Choose a console to show only it, or Browse by letter with no typing. Names come from gamelist.xml, else the file name. Shows where a game is in the menu's list; starting a game from here is not done. The last search is kept until the screen closes. Reads only, apart from its index file. With "One per game" on, copies that are not kept are left out.
+- **Find duplicates**: copies of one game, by name and tags, with the rules the computer uses (`handheld/awk/` and `data/duplicate-rules.json`, written into the app at build time). Shows the copy to keep (a save first, then the region order or the chosen region). "Put away" hides the other copies (no save) in the menu at the next start, through the gamelist's hidden tag. "Put away games" brings them back. Nothing is deleted. Removing the app brings every put-away game back.
 - **Status**: the version, the start-up volume, backgrounds, screensaver, recording, and the last start. Settings are
   changed in the desktop app.
 - **Update**: only shown when the copy on the card is newer than the installed start-up script.
@@ -150,7 +156,7 @@ The app sets `remove=1` in settings, or the person chooses Remove in the menu. T
 1. disables the two services;
 2. runs `undo`, which puts back every file, key and service recorded in the journal, newest first;
 3. deletes the boot script, units, hooks and tools it added, and the folders it created if they are empty;
-4. deletes its settings, status, theme list, and state. Pictures and play records are the person's data and stay.
+4. deletes its settings, status, theme list, state, the SSH request and answer files, and the change notes (`handheld-changes.txt`). Pictures and play records are the person's data and stay.
 5. deletes itself last.
 
 If any change cannot be put back, the journal stays and the app says so; opening it again finishes.
@@ -174,6 +180,14 @@ never counted twice and never lost (tested in each of the four states).
 - `plays.jsonl` keeps up to 2 MB. Its oldest half is folded into `plays-totals.jsonl` first, and only then removed,
   so no play time is lost.
 - Nothing is read from the kernel log, so out-of-memory kills are not reported.
+
+## Save copies
+
+Off unless "Keep a second copy of each save on the card" is on in the desktop app. Then the last 5 versions of each save
+are kept in `rk3326-studio/save-copies/` (an index and one file per version, named by a counter). They are made at the end
+of a game (in the background, every save checked) and at start (200 saves in turn, so a start stays short). An empty or too big save is not copied. A much smaller save is kept as a copy beside the good one,
+and the good copy is never pushed out. Each copy has a record (`.sha`) that the desktop app and a bring-back check. "Bring back a save" in the app puts one back and keeps the save that was there. Turning copies off asks whether
+to delete them; only that folder is removed. See `boot.sh` (`copy_saves`, `restore_copy`).
 
 ## Clearing last-played
 

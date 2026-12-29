@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { lstat, mkdir, open, readdir, readFile, rename, stat, unlink } from 'node:fs/promises'
+import { lstat, mkdir, open, readdir, readFile, rename, stat, statfs, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { TEMP_SUFFIX } from './backup'
 import { SAVE_MAX_FILE_BYTES, saveRefusal } from './changes'
@@ -98,7 +98,9 @@ export interface VaultIndex {
 export type IndexSource = 'current' | 'previous' | 'rebuilt' | 'new' | 'newer'
 
 export interface KeepOutcome {
-  status: 'kept' | 'skipped' | 'interrupted' | 'failed'
+  status: 'kept' | 'skipped' | 'interrupted' | 'failed' | 'no-room'
+  /** Set when status is 'no-room': how many more bytes the computer needs before any copy is written. */
+  neededBytes?: number
   /** Versions added this time. */
   added: number
   /** Saves that were on the card last time and are not on it now. */
@@ -119,7 +121,11 @@ export interface KeepOutcome {
  * then it can't be told which card this is, and nothing is kept for it.
  */
 export function fingerprintOf(drive: Drive): string | null {
-  const sizes = [drive.size, ...drive.partitions.map((p) => p.size)]
+  return fingerprintOfSizes([drive.size, ...drive.partitions.map((p) => p.size)])
+}
+
+/** The card identity from its sizes: the card's size then each partition's. Null when any size is missing. */
+export function fingerprintOfSizes(sizes: (number | null | undefined)[]): string | null {
   if (!sizes.every((n): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n > 0)) return null
   return createHash('sha256').update(JSON.stringify([...sizes].sort((a, b) => a - b))).digest('hex').slice(0, 12)
 }
@@ -508,10 +514,20 @@ export function isOwnVersion(version: VersionRef): boolean {
   return version.from !== 'shared'
 }
 
+/** Free bytes on the computer where the vault is. Null when it can't be read, which never stops a copy by itself. */
+async function freeBytesOf(dir: string): Promise<number | null> {
+  try {
+    const info = await statfs(dir)
+    return Number(info.bavail) * Number(info.bsize)
+  } catch {
+    return null
+  }
+}
+
 export async function keepSaves(
   drive: Drive,
   vault: string,
-  options: { signal?: AbortSignal; shouldStop?: () => boolean } = {}
+  options: { signal?: AbortSignal; shouldStop?: () => boolean; freeBytes?: (dir: string) => Promise<number | null> } = {}
 ): Promise<KeepOutcome> {
   const none = (status: KeepOutcome['status'], reason?: KeepOutcome['reason']): KeepOutcome => ({
     status,
@@ -540,6 +556,19 @@ export async function keepSaves(
     const card = cardOf(drive)
     const { index, source } = await loadIndex(dir, card)
     if (source === 'newer') return { ...none('skipped', 'newer-app'), source }
+    // Room first: if the computer can't hold the new copies, nothing is written at all.
+    let needed = 0
+    for (const save of listing.saves) {
+      if (save.state === 'unreadable' || save.state === 'too-big') continue
+      const latest = index.saves[save.key]?.versions.filter(isOwnVersion).at(-1)
+      if (latest && sameFiles(latest.files, save)) continue
+      needed += save.bytes
+    }
+    if (needed > 0) {
+      const free = await (options.freeBytes ?? freeBytesOf)(dir)
+      const reserve = 16 * 1024 * 1024
+      if (free !== null && free < needed + reserve) return { ...none('no-room'), neededBytes: needed + reserve - free }
+    }
     const now = new Date()
     const stamp = now.toISOString()
     // Every save the card shows, before anything is looked at: a stop part way must not mark an unread save as missing.

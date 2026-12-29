@@ -252,6 +252,35 @@ describe('refusals and failures', () => {
   })
 })
 
+describe('a card that goes away, or has no rights', () => {
+  // Partition 0 of linuxCard is FAT32 (fsck.fat); partition 1 is exFAT (fsck.exfat).
+  it.each([
+    ['fsck.fat', 0],
+    ['fsck.exfat', 1]
+  ])('a card pulled out during %s (operational error, exit 8) is could not check, never no errors', async (tool, index) => {
+    const { run, calls } = fakeRun({ kind: 'exited', code: 8, output: 'fsck: unable to open device' })
+    const result = await checkPartition(linuxCard, index, deps('linux', run), open)
+    expect(calls[0]!.file).toBe(tool)
+    expect(result.answer).toBe('could-not-check')
+    expect(result.message).not.toMatch(/no errors/i)
+  })
+
+  it('a partition that has left the card is reported, and no checker is started', async () => {
+    const { run, calls } = fakeRun({ kind: 'exited', code: 0, output: '' })
+    const result = await checkPartition(linuxCard, 9, deps('linux', run), open)
+    expect(result.answer).toBe('could-not-check')
+    expect(calls).toEqual([])
+  })
+
+  it('Windows without the rights to check says so, and gives the command to run as administrator', async () => {
+    const { run } = fakeRun({ kind: 'exited', code: 2, output: 'Access is denied.' })
+    const result = await checkPartition(windowsCard, 1, deps('win32', run), open)
+    expect(result.answer).toBe('could-not-check')
+    expect(result.message).toMatch(/administrator/i)
+    expect(result.command).toMatch(/^chkdsk [A-Z]:$/)
+  })
+})
+
 describe('output', () => {
   it('keeps at most 1 MB and still decides from the exit code', async () => {
     const big = 'x'.repeat(OUTPUT_CAP + 500_000)

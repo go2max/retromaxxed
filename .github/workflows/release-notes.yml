@@ -2,12 +2,11 @@ name: Release notes
 
 # Builds grouped release notes from the commits since the previous tag and opens them as a DRAFT release.
 # It never publishes. A maintainer adds a summary, checks the notes and publishes by hand.
-# If a release for the tag already exists (for example one made by the downloads job, #93), this job leaves it alone.
+# If a release for the tag already exists and is published, this job leaves it alone.
 # See docs/maintainers/release-notes.md.
 
+# Not started by a tag any more: the Release workflow (release.yml) makes the one draft, with the notes and the downloads.
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
     inputs:
       tag:
@@ -24,19 +23,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # Full history and tags. A shallow checkout gives wrong or empty notes.
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
 
       - name: Write the notes
         env:
-          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          TAG: ${{ github.event.inputs.tag }}
         run: |
           set -euo pipefail
           if ! [[ "$TAG" =~ ^[A-Za-z0-9._/-]{1,100}$ ]]; then echo "Odd tag name: $TAG"; exit 1; fi
@@ -46,7 +45,7 @@ jobs:
       - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          TAG: ${{ github.event.inputs.tag }}
         run: |
           set -euo pipefail
           if gh release view "$TAG" >/dev/null 2>&1; then

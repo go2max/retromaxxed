@@ -6,13 +6,17 @@ import type { BackupProgress, Drive } from '../core/types'
 import { recordEntry } from './record'
 import { cardName } from './card-name'
 import { buildSavesView, type SavesView } from '../core/saves-view'
-import { keepSaves, setDismissed, vaultIndexOf, type KeepOutcome, type VersionRef } from '../core/save-vault'
+import { fingerprintOf, keepSaves, setDismissed, vaultIndexOf, type KeepOutcome, type VersionRef } from '../core/save-vault'
+import { markTold, readRecords, recordKeepRun, setCopyOff } from '../core/save-keep-choice'
 import { applyRestore, planRestore, type RestoreOutcome, type RestorePreview, type RestoreTarget } from '../core/save-restore'
 import { applyBackupRestore, planBackupRestore, type BackupRestoreOutcome, type BackupRestorePreview, type PartitionAssignment } from '../core/backup-restore'
 import { listBackups } from '../core/backup'
+import { applyBootRestore, planBootRestore, type BootRestoreOutcome, type BootRestorePreview } from '../core/boot-restore'
 import { applyRetention, KEEP_CHOICES, planRetention, setVersionKept, type KeepChoice, type RetentionOutcome, type RetentionPreview } from '../core/save-prune'
 import type { LedgerItem } from '../core/ledger'
+import { readHandheldCopies, planHandheldRestore, applyHandheldRestore, type CopyPick } from '../core/handheld-copies'
 import { registerShareHandlers } from './save-share'
+import { registerLibraryHandlers } from './library'
 
 /*
  * The Saves tab's handlers. The window sends ids and save keys only, never paths. Putting saves back shares the busy
@@ -53,6 +57,25 @@ interface SavesSettings {
 
 const DEFAULT_SETTINGS: SavesSettings = { keepOnPlug: true }
 
+/** The per-card "keep a copy each time" choices, in the app's data folder on this computer. */
+function keepChoiceFile(): string {
+  return join(app.getPath('userData'), 'save-keep-choices.json')
+}
+
+/** What the Saves tab and the Overview need to know about a card's choice. */
+export interface KeepChoiceView {
+  /** False when the card can't be told apart: no copies are kept for it. */
+  remembered: boolean
+  /** True when nothing is copied for this card: turned off for it, or for every card. Copying is on by default. */
+  off: boolean
+  /** True when copying is turned off for every card, with the tick box in the Saves tab. */
+  allOff: boolean
+  /** True once the one calm line for this card has been shown. */
+  told: boolean
+  lastAt?: string | null
+  lastAdded?: number | null
+}
+
 function settingsPath(): string {
   return join(app.getPath('userData'), 'saves-settings.json')
 }
@@ -86,6 +109,12 @@ function isKey(value: unknown): value is string {
 
 function isChoice(value: unknown): value is KeepChoice {
   return value === 'all' || (typeof value === 'number' && (KEEP_CHOICES as readonly number[]).includes(value))
+}
+
+function isCopyPicks(value: unknown): value is CopyPick[] {
+  return Array.isArray(value) && value.length > 0 && value.length <= 200 && value.every((p) =>
+    typeof p === 'object' && p !== null && typeof (p as CopyPick).store === 'string' && /^[A-Za-z0-9_-]{1,32}$/.test((p as CopyPick).store) &&
+    Number.isSafeInteger((p as CopyPick).id) && (p as CopyPick).id >= 0 && Number.isSafeInteger((p as CopyPick).counter) && (p as CopyPick).counter >= 0)
 }
 
 function isTargets(value: unknown): value is RestoreTarget[] {
@@ -134,6 +163,7 @@ function progressSender(sender: WebContents, channel: string) {
 
 export function registerSaveHandlers(deps: SavesDeps): void {
   registerShareHandlers(deps)
+  registerLibraryHandlers(deps)
   ipcMain.handle('saves:view', async (_event: IpcMainInvokeEvent, id: unknown): Promise<SavesView | null> => {
     const drive = await deps.findDrive(id)
     const vault = drive && deps.vaultFor(drive)
@@ -145,7 +175,47 @@ export function registerSaveHandlers(deps: SavesDeps): void {
     const drive = await deps.findDrive(id)
     const vault = drive && deps.vaultFor(drive)
     if (!drive || !vault) return null
-    return keepSaves(drive, vault, { shouldStop: () => deps.isBusy() || isFlashRunning() })
+    const outcome = await keepSaves(drive, vault, { shouldStop: () => deps.isBusy() || isFlashRunning() })
+    // Only a run that finished is recorded, and only for a card that has a choice. Never written to the card.
+    const fingerprint = fingerprintOf(drive)
+    if (outcome.status === 'kept' && !outcome.incomplete && fingerprint) {
+      await recordKeepRun(keepChoiceFile(), fingerprint, new Date().toISOString(), outcome.added).catch(() => undefined)
+    }
+    return outcome
+  })
+
+  // "Keep a copy each time you put it in": one choice per card, kept in the app's data folder on this computer. Never on the card.
+  // Copying is on by default for a card that can be told apart. Only "off" and "told" are kept, in the app's data folder, never on the card.
+  ipcMain.handle('saves:keep-choice-get', async (_event, id: unknown): Promise<KeepChoiceView | null> => {
+    const drive = await deps.findDrive(id)
+    if (!drive) return null
+    const fingerprint = fingerprintOf(drive)
+    const allOff = !(await readSavesSettings()).keepOnPlug
+    if (fingerprint === null) return { remembered: false, off: allOff, allOff, told: false }
+    const record = (await readRecords(keepChoiceFile())).get(fingerprint)
+    return {
+      remembered: true,
+      off: allOff || (record?.off ?? false),
+      allOff,
+      told: record?.told ?? false,
+      lastAt: record?.lastAt ?? null,
+      lastAdded: record?.lastAdded ?? null
+    }
+  })
+  ipcMain.handle('saves:keep-choice-set', async (_event, id: unknown, off: unknown): Promise<boolean | null> => {
+    if (typeof off !== 'boolean') throw new Error('Invalid choice')
+    const drive = await deps.findDrive(id)
+    const fingerprint = drive ? fingerprintOf(drive) : null
+    if (!drive || fingerprint === null) return null
+    await setCopyOff(keepChoiceFile(), fingerprint, off)
+    return true
+  })
+  ipcMain.handle('saves:keep-told', async (_event, id: unknown): Promise<boolean | null> => {
+    const drive = await deps.findDrive(id)
+    const fingerprint = drive ? fingerprintOf(drive) : null
+    if (!drive || fingerprint === null) return null
+    await markTold(keepChoiceFile(), fingerprint)
+    return true
   })
 
   ipcMain.handle('saves:setting-get', async (): Promise<boolean> => (await readSavesSettings()).keepOnPlug)
@@ -173,6 +243,24 @@ export function registerSaveHandlers(deps: SavesDeps): void {
       files: v.files.length,
       kept: v.keep === true
     }))
+  })
+
+  // The handheld's save copies: shown from the card, and put back through the same change record (Undo in History).
+  ipcMain.handle('saves:copies-view', async (_event, id: unknown) => {
+    const drive = await deps.findDrive(id)
+    return drive ? readHandheldCopies(drive) : null
+  })
+  ipcMain.handle('saves:copies-plan', async (_event, id: unknown, picks: unknown) => {
+    if (!isCopyPicks(picks)) throw new Error('Invalid copies')
+    const drive = await deps.findDrive(id)
+    return drive ? planHandheldRestore(drive, picks) : null
+  })
+  ipcMain.handle('saves:copies-apply', async (_event, id: unknown, planId: unknown) => {
+    if (typeof planId !== 'string' || !PLAN_ID.test(planId)) throw new Error('Invalid preview')
+    return locked(deps, async () => {
+      const drive = await deps.findDrive(id)
+      return drive ? applyHandheldRestore(drive, planId) : null
+    })
   })
 
   ipcMain.handle('saves:plan', async (_event, id: unknown, targets: unknown): Promise<RestorePreview | null> => {
@@ -228,6 +316,33 @@ export function registerSaveHandlers(deps: SavesDeps): void {
           const restore = await applyBackupRestore(drive, vault, planId, chosen as string[], progress.send)
           await recordRestore(drive, vault, restore, 'Put back saves from a backup')
           return restore
+        } finally {
+          progress.flush()
+        }
+      })
+    }
+  )
+
+  // Start-up files (screen file and boot.ini) from one listed backup. Ids, the listed name and a yes or no only.
+  ipcMain.handle('bootrestore:plan', async (_event, id: unknown, name: unknown): Promise<BootRestorePreview | null> => {
+    if (typeof name !== 'string' || /[\\/\0]/.test(name) || name.length === 0) throw new Error('Not a listed backup')
+    const drive = await deps.findDrive(id)
+    const vault = drive && deps.vaultFor(drive)
+    if (!drive || !vault) return null
+    if (!(await listBackups(vault)).some((b) => b.name === name)) throw new Error('Not a listed backup')
+    return planBootRestore(drive, vault, name)
+  })
+
+  ipcMain.handle(
+    'bootrestore:apply',
+    async (event, id: unknown, planId: unknown, secondConfirm: unknown): Promise<BootRestoreOutcome | { status: 'busy' } | null> => {
+      if (typeof planId !== 'string' || !PLAN_ID.test(planId) || typeof secondConfirm !== 'boolean') throw new Error('Invalid preview')
+      const progress = progressSender(event.sender, 'saves:progress')
+      return locked(deps, async () => {
+        try {
+          const drive = await deps.findDrive(id)
+          if (!drive) return null
+          return await applyBootRestore(drive, planId, { secondConfirm }, progress.send)
         } finally {
           progress.flush()
         }

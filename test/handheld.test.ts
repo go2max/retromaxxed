@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -59,14 +59,14 @@ afterEach(async () => {
 describe('settings file', () => {
   it('reads plain key=value lines, keeps defaults for bad values, and never runs anything', () => {
     const parsed = parseSettings('format=1\nvolume=$(rm -rf x)\nvolume=150\nvolume=42\nbackgrounds=every-day\nscreensaver=yes\nrecordGames=1\nremove=1\n')
-    expect(parsed.settings).toEqual({ startupVolume: 42, timeZone: null, backgrounds: 'every-day', screensaver: false, recordGames: true, setClock: false })
+    expect(parsed.settings).toEqual({ startupVolume: 42, timeZone: null, backgrounds: 'every-day', screensaver: false, recordGames: true, saveCopies: false, setClock: false })
     expect(parsed.removeRequested).toBe(true)
   })
 
   it('writes what it reads, and keeps a removal request', () => {
-    const text = formatSettings({ startupVolume: null, timeZone: null, backgrounds: 'every-start', screensaver: true, recordGames: false, setClock: false }, true)
+    const text = formatSettings({ startupVolume: null, timeZone: null, backgrounds: 'every-start', screensaver: true, recordGames: false, saveCopies: false, setClock: false }, true)
     expect(parseSettings(text)).toEqual({
-      settings: { startupVolume: null, timeZone: null, backgrounds: 'every-start', screensaver: true, recordGames: false, setClock: false },
+      settings: { startupVolume: null, timeZone: null, backgrounds: 'every-start', screensaver: true, recordGames: false, saveCopies: false, setClock: false },
       removeRequested: true
     })
     expect(text).toContain('volume=\n')
@@ -74,7 +74,7 @@ describe('settings file', () => {
 
   it('reads and writes the time zone, and refuses a name that could leave the zone folder', () => {
     expect(parseSettings('format=1\ntimezone=Europe/London\n').settings.timeZone).toBe('Europe/London')
-    expect(parseSettings('timezone=../../etc/passwd\n').settings.timeZone).toBeNull()
+    expect(parseSettings('timezone=../../etc/hosts\n').settings.timeZone).toBeNull()
     expect(parseSettings('timezone=/etc/localtime\n').settings.timeZone).toBeNull()
     expect(parseSettings('timezone=Europe/London/..\n').settings.timeZone).toBeNull()
     expect(parseSettings('timezone=-x\n').settings.timeZone).toBeNull()
@@ -128,11 +128,32 @@ describe('the bundled app', () => {
     }
     // Every screen is in the app, and the menu is filled in the order of the file names.
     const entries = [...app.matchAll(/^screen_entry "([^"]+)" (\S+)$/gm)].map((m) => m[1])
-    expect(entries).toEqual(['Leaderboard', 'Badges', 'What next?', 'Clean up Last Played', 'Status', 'Find a game', 'Test this handheld'])
+    expect(entries).toEqual(['Leaderboard', 'Badges', 'What next?', 'Clean up Last Played', 'Bring back a save', 'Status', 'Find a game', 'Test this handheld', 'Find duplicates'])
   })
 })
 
 describe('readHandheld', () => {
+  it('only looks when a card has just been opened: not one file is written or changed', async () => {
+    await installHelper(drive())
+    const all = async () => {
+      const out: string[] = []
+      for (const name of (await readdir(games, { recursive: true })).sort()) {
+        const info = await stat(join(games, name))
+        out.push(`${name} ${info.isFile() ? (await readFile(join(games, name))).toString('base64') : ''} ${info.mtimeMs}`)
+      }
+      return out
+    }
+    // A theme added since: the ordinary read would write the themes list for the handheld app.
+    await mkdir(join(games, 'themes', 'es-theme-new'), { recursive: true })
+    await writeFile(join(games, 'themes', 'es-theme-new', 'theme.xml'), '<theme><view name="system"><image name="background"><path>./bg.png</path><pos>0 0</pos><size>1 1</size></image></view></theme>')
+    await writeFile(join(games, 'themes', 'es-theme-new', 'bg.png'), PNG)
+    const before = await all()
+    expect((await readHandheld(drive(), { refreshThemes: false })).helper).not.toBe('not-installed')
+    expect(await all()).toEqual(before)
+    await readHandheld(drive())
+    expect(await all()).not.toEqual(before)
+  })
+
   it('reports not installed on a card with no helper, and the pictures and themes it has', async () => {
     const status = await readHandheld(drive())
     expect(status.helper).toBe('not-installed')

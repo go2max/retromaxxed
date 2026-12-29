@@ -11,7 +11,9 @@ import { appendFile, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeF
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative } from 'node:path'
-import { createBackup } from '../core/backup'
+import { createBackup, listBackups } from '../core/backup'
+import { applyBootRestore, planBootRestore, type BootRestoreOutcome, type BootRestorePreview } from '../core/boot-restore'
+import { finishModelFiles, snapshotModelFiles } from '../core/changes'
 import { bringOver, cardIdentity, isReadyForGames, planBring, planSave, saveToComputer, type BringSource, type CopyProgress, type GamesBring, type ReadyState } from '../core/bring-over'
 import { gamesCardRef, gamesCardVerdict, gamesPartitionOf } from '../core/games-card'
 import { addToLedger, type LedgerEntry } from '../core/ledger'
@@ -74,6 +76,8 @@ const isFail = (v: unknown): v is Fail => typeof v === 'object' && v !== null &&
 const SAMPLE_ID = 'sample'
 const RUFUS_URL = 'https://rufus.ie/'
 const TYPED_WORD = 'ERASE'
+/** Written to the history when the read-back was skipped. Never says the card was checked or verified. */
+const NOT_CHECKED_REASON = 'Written. Not checked: the card was not read back, so nothing shows it matches the image.'
 const MAX_CARDS = 60
 const PROGRESS = 'move:progress'
 
@@ -82,6 +86,10 @@ let stateLock: Promise<unknown> = Promise.resolve()
 let currentAbort: AbortController | null = null
 /** The comparison of a typed hash with the file, if one is running. Stopped by the same Cancel button as the check. */
 let hashAbort: AbortController | null = null
+/** True while a move step or a hash check runs. The update check waits for it. */
+export function moveReading(): boolean {
+  return currentAbort !== null || hashAbort !== null
+}
 
 function serial<T>(run: () => Promise<T>): Promise<T> {
   const next = stateLock.then(run)
@@ -161,10 +169,10 @@ interface Practice {
 let practiceWorld: Promise<Practice> | null = null
 
 /** Disk-shaped ids that pass the same checks as real ones. The fake writer never touches a device. */
-function practiceIds(): [string, string, string] {
-  if (process.platform === 'win32') return ['\\\\.\\PHYSICALDRIVE97', '\\\\.\\PHYSICALDRIVE98', '\\\\.\\PHYSICALDRIVE95']
-  if (process.platform === 'darwin') return ['/dev/disk97', '/dev/disk98', '/dev/disk95']
-  return ['/dev/sdy', '/dev/sdx', '/dev/sdw']
+function practiceIds(): [string, string, string, string] {
+  if (process.platform === 'win32') return ['\\\\.\\PHYSICALDRIVE97', '\\\\.\\PHYSICALDRIVE98', '\\\\.\\PHYSICALDRIVE95', '\\\\.\\PHYSICALDRIVE94']
+  if (process.platform === 'darwin') return ['/dev/disk97', '/dev/disk98', '/dev/disk95', '/dev/disk94']
+  return ['/dev/sdy', '/dev/sdx', '/dev/sdw', '/dev/sdv']
 }
 
 async function makePracticeCard(root: string, id: string, name: string, size: number, filled: boolean): Promise<{ drive: Drive; dir: string }> {
@@ -192,11 +200,13 @@ async function makePracticeGamesCard(root: string, id: string, name: string, siz
 function getPractice(): Promise<Practice> {
   practiceWorld ??= (async () => {
     const root = await mkdtemp(join(tmpdir(), 'rk3326-move-practice-'))
-    const [a, b, c] = practiceIds()
+    const [a, b, c, d] = practiceIds()
     const cards = new Map<string, { drive: Drive; dir: string }>()
     cards.set(a, await makePracticeCard(root, a, 'Practice card', 16_000_000_000, true))
     cards.set(b, await makePracticeCard(root, b, 'Practice small card', 2_000_000_000, false))
     cards.set(c, await makePracticeGamesCard(root, c, 'Practice games card', 8_000_000_000))
+    // A second empty games card, a different size, so the person has a real choice between two (as with two new cards).
+    cards.set(d, await makePracticeGamesCard(root, d, 'Practice second games card', 4_000_000_000))
     return { root, cards, saved: join(root, 'saved-games'), vault: join(root, 'backups') }
   })()
   return practiceWorld
@@ -272,7 +282,7 @@ function practiceRunner(world: Practice): CommandRunner {
   return async (_file, args, options) => {
     const jobFile = args[args.length - 1]!
     const paths = jobPaths(dirname(jobFile))
-    const job = JSON.parse(readFileSync(jobFile, 'utf8')) as { token: string; targetId: string; imageSize: number }
+    const job = JSON.parse(readFileSync(jobFile, 'utf8')) as { token: string; targetId: string; imageSize: number; verify: boolean }
     const cancelled = () => existsSync(paths.cancel) || options.signal?.aborted === true
     const finish = (result: object) => writeFile(paths.result, JSON.stringify({ token: job.token, ...result }))
     const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -293,7 +303,7 @@ function practiceRunner(world: Practice): CommandRunner {
     }
     const entry = world.cards.get(job.targetId)
     if (entry) await practiceWrote(entry.dir, entry.drive)
-    await finish({ status: 'done', bytes: job.imageSize })
+    await finish({ status: 'done', bytes: job.imageSize, checked: job.verify })
     return { stdout: '', stderr: '' }
   }
 }
@@ -485,7 +495,7 @@ async function ledger(practice: boolean, host: MoveHost, drive: Drive | null, en
 }
 
 function outcomeWords(outcome: FlashOutcome): string {
-  if (outcome.status === 'done') return 'Written.'
+  if (outcome.status === 'done') return outcome.checked ? 'Written.' : NOT_CHECKED_REASON
   if (outcome.status === 'declined') return 'Permission was not given. The card was not touched.'
   if (outcome.status === 'refused') return 'The card was refused before anything changed.'
   return outcome.cardTouched ? 'The write stopped part-way. The card needs writing again.' : 'The write stopped before the card changed.'
@@ -935,7 +945,7 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
 
   // Writes. Every check is made again here: the setting, the typed word, the practice run, and the card itself.
   // anyway: the battery question's "write anyway". acceptUnknown: the window's tick for "the chip is not known". Both are checked here.
-  ipcMain.handle('move:write', async (event, driveId: unknown, cardId: unknown, typed: unknown, anyway: unknown, acceptUnknown: unknown) => {
+  ipcMain.handle('move:write', async (event, driveId: unknown, cardId: unknown, typed: unknown, anyway: unknown, acceptUnknown: unknown, skipCheck: unknown) => {
     const practice = isPractice(driveId)
     const state = await loadState(practice)
     if (!state?.image || typeof cardId !== 'string') return { status: 'blocked' as const, why: 'no-card' as const }
@@ -974,6 +984,8 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
       const outcome: FlashOutcome = await startFlash(
         {
           ...requestFor(state, drive, system, await oldCardNow(host, state)),
+          // skipCheck is the window's tick for "skip the check after writing". Only true skips; anything else checks.
+          verify: skipCheck !== true,
           onProgress: (p: FlashProgress) => sendTo(event.sender, { kind: 'write', ...p })
         },
         await flashDeps(practice, helperPath, async () => all)
@@ -992,8 +1004,8 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
         action: 'new-card',
         title: `Wrote ${system.name} to a new card`,
         items: [{ name: state.image.name }],
-        result: outcome.status === 'done' ? 'done' : 'failed',
-        reason: outcome.status === 'done' ? undefined : outcomeWords(outcome)
+        result: outcome.status === 'done' ? (outcome.checked ? 'done' : 'not-checked') : 'failed',
+        reason: outcome.status === 'done' && outcome.checked ? undefined : outcomeWords(outcome)
       })
       return { status: 'outcome' as const, outcome }
     } finally {
@@ -1073,7 +1085,12 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     const known = await listModels(boot.mountPath, state.oldCard.screenKeys)
     const chosen = known.find((f) => f.folder === folder)
     if (!chosen) return fail('unknown-folder')
+    // The card's top-level files are recorded before the change, so one Undo in History gives back the exact originals.
+    const plan = await planModel(boot, folder)
+    const snap = await snapshotModelFiles(drive, boot, [...new Set([...plan.moveAside, ...plan.writes.map((w) => w.name)])], `Chose the handheld folder ${folder}`)
+    if (snap === null) return fail('other')
     const result = await run(() => applyModel(boot, folder))
+    await finishModelFiles(snap)
     if (isFail(result)) return result
     const outcome: ModelOutcome = result
     const board = chosen.board
@@ -1092,6 +1109,35 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     })
     if (outcome.status === 'done') return { status: 'done', copied: outcome.copied, moved: outcome.moved }
     return { status: 'failed', reason: outcome.reason, restored: outcome.restored, problems: outcome.problems }
+  })
+
+  // The start-up files backed up from the old card, for a new card with no folder for its board. Ids and listed names only.
+  ipcMain.handle('move:backups', async (_e, driveId: unknown) => {
+    const practice = isPractice(driveId)
+    const state = await loadState(practice)
+    const drive = state ? await newCardNow(host, state) : null
+    const vault = drive ? (practice ? (await getPractice()).vault : host.vaultFor(drive)) : null
+    if (!vault) return { status: 'no-vault' as const, backups: [] }
+    const backups = (await listBackups(vault)).map((b) => ({ name: b.name, created: b.created ?? null }))
+    return { status: 'ok' as const, backups }
+  })
+
+  ipcMain.handle('move:backup-plan', async (_e, driveId: unknown, name: unknown): Promise<BootRestorePreview | Fail | null> => {
+    const practice = isPractice(driveId)
+    const state = await loadState(practice)
+    const drive = state ? await newCardNow(host, state) : null
+    const vault = drive ? (practice ? (await getPractice()).vault : host.vaultFor(drive)) : null
+    if (!drive || !vault || typeof name !== 'string' || /[\\/\0]/.test(name)) return null
+    if (!(await listBackups(vault)).some((b) => b.name === name)) return null
+    return planBootRestore(drive, vault, name)
+  })
+
+  ipcMain.handle('move:backup-apply', async (_e, driveId: unknown, planId: unknown, secondConfirm: unknown): Promise<BootRestoreOutcome | Fail | null> => {
+    const practice = isPractice(driveId)
+    const state = await loadState(practice)
+    const drive = state ? await newCardNow(host, state) : null
+    if (!drive || typeof planId !== 'string' || typeof secondConfirm !== 'boolean') return fail('other')
+    return run(() => applyBootRestore(drive, planId, { secondConfirm })) as Promise<BootRestoreOutcome | Fail>
   })
 
   /* Step 6: the first start */

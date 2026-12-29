@@ -203,3 +203,39 @@
 .shape-drawing .shape-leave { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-dasharray: 8 8; opacity: 0.5; }
 .shape-drawing .shape-picture { fill: currentColor; fill-opacity: 0.18; }
 .shape-drawing .shape-pixel { stroke: currentColor; stroke-width: 1; opacity: 0.35; }
+
+/* "It starts, but breaks later": one step at a time, space between blocks, hairlines only. */
+.recipe-panel { margin: 0.75rem 0 0; padding: 0.75rem 0 0 0.75rem; border-left: 1px solid var(--line); display: grid; gap: 1rem; }
+.recipe-panel h4 { margin: 0; font-size: 14px; }
+.recipe-step { display: grid; gap: 0.4rem; }
+.recipe-step input, .recipe-step select { max-width: 100%; }
+.recipe-label { margin: 0; font-size: 12.5px; color: var(--muted); }
+.recipe-answer { border: 0; margin: 0; padding: 0; display: grid; gap: 0.25rem; }
+.recipe-answer legend { padding: 0; margin-bottom: 0.25rem; }
+.recipe-text { margin: 0; padding: 0.5rem; border: 1px solid var(--line); white-space: pre-wrap; word-break: break-word; font-size: 12px; max-height: 14rem; overflow: auto; }
+.problem-row > .breaks-later,
+.problem-row > .recipe-panel { grid-column: 1 / -1; }
+.recipe-answer .check-line { display: flex; align-items: center; gap: 0.5rem; justify-content: flex-start; }
+.find-game { display: grid; gap: 0.5rem; margin: 0 0 1rem; }
+.find-game h3 { margin: 0; font-size: 14px; }
+.find-game-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.25rem; }
+.clock-ask { margin: 24px 0; padding: 16px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.clock-ask h2 { margin: 0 0 8px; }
+.clock-ask p { margin: 0 0 12px; }
+.clock-ask-buttons { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.clock-routes { margin: 16px 0; }
+.clock-routes ul { margin: 8px 0 0; padding-left: 20px; }
+.clock-routes li { margin-bottom: 8px; }
+.clock-match { margin: 24px 0; padding: 16px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.clock-match p { margin: 0 0 12px; }
+.clock-match-buttons button { margin-bottom: 8px; }
+
+/* Screen effect: the same plain drawings as the screen shape, with a line for each effect. */
+.effect-drawing .effect-line { fill: none; stroke: currentColor; stroke-width: 1; opacity: 0.4; }
+.effect-drawing .effect-stairs { opacity: 0.5; }
+.effect-drawing .effect-curve { stroke-width: 2; opacity: 0.6; }
+.effect-drawing .effect-unknown { stroke-dasharray: 6 6; opacity: 0.5; }
+.effect-name { overflow-wrap: anywhere; }
+.effect-gone { opacity: 0.6; }
+/* Leave room on the right: four columns at 640 px would otherwise touch the edge of the card. */
+.effect-setting .shape-options { padding-right: 0.75rem; box-sizing: border-box; }

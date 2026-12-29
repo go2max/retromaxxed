@@ -70,7 +70,7 @@ describe('emulator settings catalogue', () => {
       format: 1,
       settings: [
         { ...good, id: 'Bad Id' },
-        { ...good, id: 'rewind', file: '/etc/passwd' },
+        { ...good, id: 'rewind', file: '/etc/hosts' },
         { ...good, id: 'two', key: 'a key with spaces' },
         { ...good, id: 'three', style: 'es', tag: undefined },
         { ...good, id: 'four', values: [{ value: 'x', label: 'X' }] },
@@ -102,7 +102,7 @@ describe('settings.conf lines for the emulator settings', () => {
   })
 
   it('writes set. lines for chosen values, then the kept lines, and nothing for "leave as it is"', () => {
-    const settings = { startupVolume: null, timeZone: null, backgrounds: 'off' as const, screensaver: false, recordGames: false, setClock: false }
+    const settings = { startupVolume: null, timeZone: null, backgrounds: 'off' as const, screensaver: false, recordGames: false, saveCopies: false, setClock: false }
     const text = formatSettings(settings, false, { rewind: 'false', shaders: 'true' }, ['set.nope=1'])
     expect(text).toContain('set.rewind=false\nset.shaders=true\nset.nope=1\n')
     expect(text).not.toContain('run_ahead')
@@ -134,12 +134,12 @@ describe('settings.conf lines for the emulator settings', () => {
     const mount = mkdtempSync(join(tmpdir(), 'rk3326-settings-bad-'))
     try {
       mkdirSync(join(mount, 'rk3326-studio'), { recursive: true })
-      const s = { startupVolume: null, timeZone: null, backgrounds: 'off' as const, screensaver: false, recordGames: false, setClock: false }
+      const s = { startupVolume: null, timeZone: null, backgrounds: 'off' as const, screensaver: false, recordGames: false, saveCopies: false, setClock: false }
       const card = drive(mount)
       expect(await saveSettings(card, s, null, { nope: 'true' })).toEqual({ status: 'failed', reason: 'invalid' })
       expect(await saveSettings(card, s, null, { rewind: 'maybe' })).toEqual({ status: 'failed', reason: 'invalid' })
       expect(await saveSettings(card, s, null, { rewind: '../../x' })).toEqual({ status: 'failed', reason: 'invalid' })
-      expect(await saveSettings(card, { ...s, timeZone: '../../etc/passwd' }, null)).toEqual({ status: 'failed', reason: 'invalid' })
+      expect(await saveSettings(card, { ...s, timeZone: '../../etc/hosts' }, null)).toEqual({ status: 'failed', reason: 'invalid' })
       expect(await saveSettings(card, { ...s, timeZone: 'Europe/London/..' }, null)).toEqual({ status: 'failed', reason: 'invalid' })
       expect(existsSync(join(mount, 'rk3326-studio', 'settings.conf'))).toBe(false)
     } finally {
@@ -263,6 +263,25 @@ d('the boot script with emulator settings', () => {
     settingsConf([])
     boot('before')
     expect(existsSync(join(fs, 'roms/rk3326-studio/handheld-changes.txt'))).toBe(false)
+  })
+
+  it('a RetroArch config that is missing is named, nothing is written to it, and the other install is still set', () => {
+    rmSync(join(fs, RA32))
+    put(RA, `${ORIGINAL}savestate_auto_save = "false"\n`)
+    settingsConf(['set.auto_save=true'])
+    boot('before')
+    expect(existsSync(join(fs, RA32))).toBe(false)
+    expect(read(RA)).toContain('savestate_auto_save = "true"')
+    expect(notes()).toMatch(/retroarch32\/retroarch\.cfg/)
+  })
+
+  it('a RetroArch config that can not be read as settings is named, and left exactly as it was', () => {
+    put(RA, Buffer.from([0x00, 0xff, 0x10, 0x80, 0x0a, 0x00, 0x7f]).toString('latin1'))
+    const before = hash(RA)
+    settingsConf(['set.auto_save=true'])
+    boot('before')
+    expect(hash(RA)).toBe(before)
+    expect(notes()).toMatch(/retroarch\/retroarch\.cfg/)
   })
 
   it('a setting the person changed after the app set it is left alone, at removal too', () => {

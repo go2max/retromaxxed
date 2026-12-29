@@ -124,6 +124,23 @@
       ]
     }
   ],
+  "ui": [
+    {
+      "id": "ui_mode",
+      "name": "Which menu",
+      "help": "Full shows every menu. Kiosk shows fewer menus. Kid shows only the games marked for children. Applied when the handheld starts.",
+      "group": "Menu",
+      "file": "es_settings",
+      "key": "UIMode",
+      "style": "es",
+      "tag": "string",
+      "values": [
+        { "value": "Full", "label": "Full (every menu)" },
+        { "value": "Kiosk", "label": "Kiosk (fewer menus)" },
+        { "value": "Kid", "label": "Kid (only games marked for children)" }
+      ]
+    }
+  ],
   "psp": [
     {
       "id": "psp_frame_skip",
@@ -315,6 +332,64 @@
         { "value": "fill", "label": "Fill the screen" },
         { "value": "integer", "label": "Sharp pixels" }
       ]
+    }
+  ],
+  "sound": [
+    {
+      "id": "persystem_music",
+      "name": "Only play system-specific music folder",
+      "help": "The menu plays the music in bgmusic/ for the console you are on, plus files directly in bgmusic. Off plays every track in bgmusic and its subfolders as one random pool.",
+      "group": "Sound",
+      "file": "es_settings",
+      "key": "audio.persystem",
+      "style": "es",
+      "tag": "bool",
+      "values": [
+        { "value": "true", "label": "On" },
+        { "value": "false", "label": "Off" }
+      ]
+    }
+  ],
+  "effect": [
+    {
+      "id": "shader_nes",
+      "name": "NES",
+      "help": "The screen effect for NES games on the handheld. It is one of the effects found on the handheld; None turns it off for this system.",
+      "group": "Screen effect",
+      "file": "shader_core",
+      "key": "video_shader",
+      "style": "ra",
+      "values": []
+    },
+    {
+      "id": "shader_snes",
+      "name": "SNES",
+      "help": "The screen effect for SNES games on the handheld. It is one of the effects found on the handheld; None turns it off for this system.",
+      "group": "Screen effect",
+      "file": "shader_core",
+      "key": "video_shader",
+      "style": "ra",
+      "values": []
+    },
+    {
+      "id": "shader_gb",
+      "name": "Game Boy",
+      "help": "The screen effect for Game Boy games on the handheld. It is one of the effects found on the handheld; None turns it off for this system.",
+      "group": "Screen effect",
+      "file": "shader_core",
+      "key": "video_shader",
+      "style": "ra",
+      "values": []
+    },
+    {
+      "id": "shader_md",
+      "name": "Mega Drive",
+      "help": "The screen effect for Mega Drive games on the handheld. It is one of the effects found on the handheld; None turns it off for this system.",
+      "group": "Screen effect",
+      "file": "shader_core",
+      "key": "video_shader",
+      "style": "ra",
+      "values": []
     }
   ]
 }

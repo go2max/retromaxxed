@@ -181,7 +181,7 @@ export type BackupOutcome =
   | { status: 'incomplete'; name: string; files: number; bytes: number; missed: string[] }
   | { status: 'nothing' }
   /** only-damaged-settings: the card's only backup-worthy item was a damaged settings archive. */
-  | { status: 'failed'; reason: 'card-removed' | 'disk-full' | 'unsafe-folder' | 'only-damaged-settings' | 'other' }
+  | { status: 'failed'; reason: 'card-removed' | 'disk-full' | 'unsafe-folder' | 'only-damaged-settings' | 'place-missing' | 'place-unusable' | 'other' }
 
 export interface BackupSummary {
   name: string
@@ -276,8 +276,11 @@ export type ApplyOutcome =
   | { status: 'done'; changeId: string; files: number }
   /** Nothing on the card is different: either nothing was started, or every move was put back. */
   | { status: 'failed'; reason: ChangeFailure }
-  /** Some files moved and couldn't be put back yet. The history offers to finish undoing. */
-  | { status: 'interrupted'; changeId: string; reason: ChangeFailure }
+  /**
+   * Some files moved and couldn't be put back yet. The history offers to finish undoing.
+   * `moved` of `planned` files are set aside; the rest are in their old place. Only plan applies set these.
+   */
+  | { status: 'interrupted'; changeId: string; reason: ChangeFailure; moved?: number; planned?: number }
 
 export type UndoOutcome =
   | { status: 'done'; files: number }
@@ -286,6 +289,33 @@ export type UndoOutcome =
   | { status: 'failed'; reason: ChangeFailure }
 
 /** What the Overview needs: changes that stopped partway, and how many history records couldn't be read. */
+/**
+ * What the check after an eject found. `checked`: the last finished change's files were read (see the lists). `nothing`:
+ * no change has finished on this card. `unreadable`: the card's history couldn't be read, so nothing was compared.
+ * `skipped`: not run now (a job is running, or the card is not one the check can use); the mark stays for next time.
+ */
+export type AfterEject =
+  | { status: 'nothing' }
+  | { status: 'unreadable' }
+  | { status: 'skipped'; reason: string }
+  | {
+      status: 'checked'
+      changeId: string
+      title: string
+      total: number
+      /** Files not counted: the record keeps no hash for them (set-aside moves). */
+      unhashed: number
+      /** Names (card paths) that are no longer on the card. */
+      missing: string[]
+      /** Names whose size or contents are not what the change wrote. */
+      different: string[]
+      /** Names changed after the card was ejected: most likely on purpose, so not an error. */
+      changedSince: string[]
+      /** Names that could not be read, or not read before the time ran out. Never the same as different. */
+      couldNotCheck: string[]
+      timedOut: boolean
+    }
+
 export interface ChangeCheck {
   interrupted: ChangeRecord[]
   unreadable: number
@@ -470,6 +500,8 @@ export interface GameCheats {
   version: string | null
   /** True when a file is there that this app didn't make, or can't read. It is never changed. */
   locked: boolean
+  /** True when the file is there but could not be read (for example, the card refused). Never the same as no file. */
+  unreadable?: boolean
   /** Path on the games partition to show the person, such as "cheats/snes/Game.cht". */
   file: string
   lists: CheatListRef[]
@@ -480,3 +512,35 @@ export type CheatSaveOutcome =
   | { status: 'changed' }
   | { status: 'locked' }
   | { status: 'failed'; reason: 'card-full' | 'card-removed' | 'invalid' | 'other' }
+
+/** Where backups and save copies are kept. The window gets a short name and the free space, never a path. */
+export type PlaceStatus = {
+  kind: 'ok' | 'missing' | 'unusable' | 'settings-unreadable'
+  name: string | null
+  reason: string | null
+  freeBytes: number | null
+  isDefault: boolean
+  privacyAccepted: boolean
+  canUsePrevious: boolean
+  previousName: string
+  pending: { name: string; freeBytes: number | null; marked: boolean; copies: number; unreadable: number } | null
+  canRemoveOld: boolean
+}
+
+/** What choosing a folder found. Only the name and the free space go to the window. */
+export type PlaceChoice =
+  | { outcome: 'cancelled' }
+  | { outcome: 'refused'; reason: string; name: string }
+  | { outcome: 'picked'; name: string; freeBytes: number | null; marked: boolean; copies: number; unreadable: number; sameAsNow: boolean; viaLink: boolean }
+
+/** The result of moving to the picked folder. */
+export type PlaceMove =
+  | { outcome: 'switched'; copied: number; kept: number; checked: number; status: PlaceStatus }
+  | { outcome: 'stopped'; reason: string; copied: number; kept: number; problems: { rel: string; why: string }[]; problemCount: number }
+  | { outcome: 'refused'; reason: string }
+  | { outcome: 'busy' }
+
+export type PlaceRemoval =
+  | { outcome: 'done'; removed: number; failed: { rel: string; why: string }[]; failedCount: number }
+  | { outcome: 'nothing' }
+  | { outcome: 'busy' }

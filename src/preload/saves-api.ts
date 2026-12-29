@@ -4,6 +4,7 @@ import type { KeepOutcome } from '../core/save-vault'
 import type { RestoreOutcome, RestorePreview, RestoreTarget } from '../core/save-restore'
 import type { SavesView } from '../core/saves-view'
 import type { BackupRestoreOutcome, BackupRestorePreview, PartitionAssignment } from '../core/backup-restore'
+import type { BootRestoreOutcome, BootRestorePreview } from '../core/boot-restore'
 import type { KeepChoice, RetentionOutcome, RetentionPreview } from '../core/save-prune'
 import type { SharePreview } from '../core/save-share'
 
@@ -46,6 +47,13 @@ export const savesApi = {
   keepSaves: (id: string): Promise<KeepOutcome | null> => ipcRenderer.invoke('saves:keep', id),
   /** "I removed these on purpose": hides missing saves from the top of the tab. Their copies stay. Null when nothing could be marked. */
   dismissSaves: (id: string, keys: string[] | 'all'): Promise<number | { status: 'busy' } | null> => ipcRenderer.invoke('saves:dismiss', id, keys),
+  /** This card's copy setting: off or on (on by default), whether the one line was shown, and the last run. Null when the card has gone. */
+  keepChoiceGet: (id: string): Promise<{ remembered: boolean; off: boolean; allOff: boolean; told: boolean; lastAt?: string | null; lastAdded?: number | null } | null> =>
+    ipcRenderer.invoke('saves:keep-choice-get', id),
+  /** Turns copying off (true) or back on (false) for this card. Never writes to the card. */
+  keepChoiceSet: (id: string, off: boolean): Promise<boolean | null> => ipcRenderer.invoke('saves:keep-choice-set', id, off),
+  /** Marks that the one calm line for this card has been shown. */
+  keepTold: (id: string): Promise<boolean | null> => ipcRenderer.invoke('saves:keep-told', id),
   /** Whether copies are kept when a card is plugged in. On by default. */
   keepSavesOnPlug: (): Promise<boolean> => ipcRenderer.invoke('saves:setting-get'),
   setKeepSavesOnPlug: (on: boolean): Promise<boolean> => ipcRenderer.invoke('saves:setting-set', on),
@@ -59,6 +67,14 @@ export const savesApi = {
   planKeepCount: (id: string, key: string, choice: KeepChoice): Promise<RetentionPreview | null> => ipcRenderer.invoke('saves:retention-plan', id, key, choice),
   /** Carries out a keep-count preview: removes the older versions it named, if they are still not protected. */
   applyKeepCount: (id: string, planId: string): Promise<RetentionOutcome | null> => ipcRenderer.invoke('saves:retention-apply', id, planId),
+  /** The handheld's save copies on this card, each checked against its record. Reads only. */
+  copiesView: (id: string): Promise<import('../core/handheld-copies').HandheldCopiesView | null> => ipcRenderer.invoke('saves:copies-view', id),
+  /** Works out what putting handheld copies back would do. Writes nothing. */
+  copiesPlan: (id: string, picks: import('../core/handheld-copies').CopyPick[]): Promise<import('../core/handheld-copies').CopyPreview | null> =>
+    ipcRenderer.invoke('saves:copies-plan', id, picks),
+  /** Carries out a preview of handheld copies. Each games partition is one change that History can undo. */
+  copiesApply: (id: string, planId: string): Promise<import('../core/handheld-copies').CopyApplyOutcome | { status: 'busy' } | null> =>
+    ipcRenderer.invoke('saves:copies-apply', id, planId),
   /** Works out what putting these saves back would do. Writes nothing. */
   planSaves: (id: string, targets: RestoreTarget[]): Promise<RestorePreview | null> => ipcRenderer.invoke('saves:plan', id, targets),
   /** Carries out a preview. Rejects while another card job runs. */
@@ -69,6 +85,11 @@ export const savesApi = {
   /** Puts back the ticked saves from a preview. Rejects while another card job runs. */
   applyBackupRestore: (id: string, planId: string, chosen: string[]): Promise<BackupRestoreOutcome | { status: 'busy' } | null> =>
     ipcRenderer.invoke('backuprestore:apply', id, planId, chosen),
+  /** Works out what putting the start-up files of one listed backup back would do. Writes nothing. */
+  planBootRestore: (id: string, name: string): Promise<BootRestorePreview | null> => ipcRenderer.invoke('bootrestore:plan', id, name),
+  /** Puts back the start-up files from a preview. secondConfirm is the person's yes to a different card or board. */
+  applyBootRestore: (id: string, planId: string, secondConfirm: boolean): Promise<BootRestoreOutcome | { status: 'busy' } | null> =>
+    ipcRenderer.invoke('bootrestore:apply', id, planId, secondConfirm),
   /** Progress for putting saves back. Returns a function that stops listening. */
   onSavesProgress: (callback: (progress: BackupProgress) => void): (() => void) => {
     const listener = (_event: IpcRendererEvent, progress: BackupProgress) => callback(progress)

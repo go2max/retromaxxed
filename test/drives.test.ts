@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseLsblk, parseMac, parseWindows } from '../src/core/drives'
+import { macFormat, parseLsblk, parseMac, parseWindows } from '../src/core/drives'
 import { checkDrive } from '../src/core/safety'
 import type { Drive } from '../src/core/types'
 
@@ -55,6 +55,30 @@ describe('macOS', () => {
       { DeviceIdentifier: 'disk4', Internal: true, RemovableMedia: true, BusProtocol: 'Secure Digital', MediaName: 'SD Card' }
     ])
     expect(usable(drives)).toEqual(['/dev/disk4'])
+  })
+
+  it('names the format of an exFAT card, which the list only calls "Windows_NTFS"', () => {
+    const [drive] = parseMac(
+      { AllDisksAndPartitions: [{ DeviceIdentifier: 'disk4', Size: 64e9, Partitions: [
+        { DeviceIdentifier: 'disk4s1', VolumeName: 'BOOT', MountPoint: '/Volumes/BOOT', Content: 'Windows_FAT_32', Size: 1e8 },
+        { DeviceIdentifier: 'disk4s2', Content: 'Linux', Size: 8e9 },
+        { DeviceIdentifier: 'disk4s3', VolumeName: 'EASYROMS', MountPoint: '/Volumes/EASYROMS', Content: 'Windows_NTFS', Size: 55e9 }
+      ] }] },
+      [
+        { DeviceIdentifier: 'disk4', RemovableMedia: true },
+        { DeviceIdentifier: 'disk4s1', FilesystemType: 'msdos', FilesystemName: 'MS-DOS FAT32' },
+        { DeviceIdentifier: 'disk4s2' },
+        { DeviceIdentifier: 'disk4s3', FilesystemType: 'exfat', FilesystemName: 'ExFAT' }
+      ]
+    )
+    expect(drive!.partitions.map((p) => p.filesystem)).toEqual(['FAT32', 'Linux', 'exFAT'])
+  })
+
+  it('says "can\'t tell" instead of guessing when only the shared type is known', () => {
+    expect(macFormat('Windows_NTFS', undefined)).toBeNull()
+    expect(macFormat('Windows_NTFS', { DeviceIdentifier: 'disk4s1', FilesystemType: 'ntfs', FilesystemName: 'NTFS' })).toBe('NTFS')
+    expect(macFormat('DOS_FAT_32', undefined)).toBe('FAT32')
+    expect(macFormat(undefined, undefined)).toBeNull()
   })
 })
 

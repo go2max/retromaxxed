@@ -24,12 +24,26 @@ jobs:
         # on all three. Pull requests into a working branch run on two, and the Mac runs once on the combined branch.
         os: ${{ fromJSON((github.event_name == 'pull_request' && github.base_ref != 'main') && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","windows-latest","macos-latest"]') }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
       - run: npm run check
+      # The tests never start the app, so a module that can't be loaded would pass them all.
+      - name: The app opens (Windows and macOS)
+        if: runner.os != 'Linux'
+        run: node scripts/check-start.mjs
+      - name: The app opens (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          command -v xvfb-run >/dev/null || { sudo apt-get update -y && sudo apt-get install -y xvfb; }
+          xvfb-run -a node scripts/check-start.mjs
+      # Fails only for high or critical holes in the libraries the app ships (not the build tools). Linux only: one run is enough.
+      # Electron is a development dependency in package.json, so this step does not see it; the release steps check it by hand.
+      - name: Known holes in shipped libraries (Linux)
+        if: runner.os == 'Linux'
+        run: npm audit --omit=dev --audit-level=high

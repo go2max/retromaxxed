@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import type { CleanChoice } from '../core/card-sweep'
 import type { ToolResult } from '../core/tool-types'
 import type { CodeCheck } from '../core/cheats'
 import type { HashOutcome } from '../core/os-image'
@@ -10,8 +11,11 @@ import type { FlashOutcome } from '../core/move-types'
 import type { EjectOutcome as MoveEjectOutcome } from '../core/types'
 import type { MoveView } from '../main/move-state'
 import type { ThemeChoice } from '../core/theme'
+import type { HelpLevel } from '../core/help-level'
+import type { UpdateState } from '../main/app-update'
 import { handheldApi } from './handheld-api'
 import { savesApi } from './saves-api'
+import { libraryApi } from './library-api'
 import type {
   ApplyOutcome,
   ArtImage,
@@ -21,6 +25,10 @@ import type {
   ArtReport,
   BackupCheck,
   BackupCheckRecord,
+  PlaceChoice,
+  PlaceMove,
+  PlaceRemoval,
+  PlaceStatus,
   BackupOutcome,
   BackupPlan,
   BackupProgress,
@@ -28,6 +36,7 @@ import type {
   CardLayout,
   CardReport,
   ChangePlan,
+  AfterEject,
   ChangeCheck,
   ChangeRecord,
   Drive,
@@ -83,15 +92,20 @@ const moveApi = {
     cardId: string,
     typed: string,
     anyway = false,
-    acceptUnknown = false
+    acceptUnknown = false,
+    skipCheck = false
   ): Promise<{ status: 'blocked'; why: string; found?: string | null } | { status: 'outcome'; outcome: FlashOutcome }> =>
-    ipcRenderer.invoke('move:write', driveId, cardId, typed, anyway === true, acceptUnknown === true),
+    ipcRenderer.invoke('move:write', driveId, cardId, typed, anyway === true, acceptUnknown === true, skipCheck === true),
   computerCheck: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:computer-check', driveId),
   cancelWrite: (): Promise<boolean> => ipcRenderer.invoke('move:write-cancel'),
   rufusCard: (driveId: string, cardId: string): Promise<unknown> => ipcRenderer.invoke('move:rufus-card', driveId, cardId),
   models: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:models', driveId),
   modelPlan: (driveId: string, folder: string): Promise<unknown> => ipcRenderer.invoke('move:model-plan', driveId, folder),
   modelApply: (driveId: string, folder: string): Promise<unknown> => ipcRenderer.invoke('move:model-apply', driveId, folder),
+  backups: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:backups', driveId),
+  backupPlan: (driveId: string, name: string): Promise<unknown> => ipcRenderer.invoke('move:backup-plan', driveId, name),
+  backupApply: (driveId: string, planId: string, secondConfirm: boolean): Promise<unknown> =>
+    ipcRenderer.invoke('move:backup-apply', driveId, planId, secondConfirm),
   started: (driveId: string, value: boolean): Promise<MoveView | null> => ipcRenderer.invoke('move:started', driveId, value),
   ejectNew: (driveId: string): Promise<MoveEjectOutcome> => ipcRenderer.invoke('move:eject-new', driveId),
   ready: (driveId: string): Promise<ReadyState | null> => ipcRenderer.invoke('move:ready', driveId),
@@ -109,10 +123,26 @@ const moveApi = {
   }
 }
 
+/** The answer to "How much should the app do for you?". Null until the person has answered. */
+const helpLevelApi = {
+  get: (): Promise<HelpLevel | null> => ipcRenderer.invoke('help-level:get'),
+  set: (level: HelpLevel): Promise<HelpLevel> => ipcRenderer.invoke('help-level:set', level)
+}
+
+/** The games-card formatter. Ids and the typed name only. */
+const formatApi = {
+  view: (systemDriveId: string): Promise<unknown> => ipcRenderer.invoke('format:view', systemDriveId),
+  run: (systemDriveId: string, cardId: string, options: { label: string; typedName: string | null }): Promise<unknown> =>
+    ipcRenderer.invoke('format:run', systemDriveId, cardId, options)
+}
+
 const api = {
   ...handheldApi,
   ...savesApi,
+  ...libraryApi,
   move: moveApi,
+  helpLevel: helpLevelApi,
+  format: formatApi,
   listCards: (): Promise<Drive[]> => ipcRenderer.invoke('cards:list'),
   scanCard: (id: string): Promise<CardReport | null> => ipcRenderer.invoke('cards:scan', id),
   cardKinds: (): Promise<{ id: string; name: string; kind: CardLayout }[]> => ipcRenderer.invoke('cards:kinds'),
@@ -129,6 +159,24 @@ const api = {
   stopBackupCheck: (): Promise<void> => ipcRenderer.invoke('backup:check-stop'),
   /** The last finished check of each backup in this folder. Null when the card has gone. */
   lastBackupChecks: (id: string): Promise<BackupCheckRecord[] | null> => ipcRenderer.invoke('backup:checks', id),
+  /** Where backups and save copies are kept now: a short name and the free space only. */
+  backupPlaceStatus: (): Promise<PlaceStatus> => ipcRenderer.invoke('backup-place:status'),
+  /** Opens the system's folder window. Refused folders say why in plain words. */
+  backupPlaceChoose: (): Promise<PlaceChoice> => ipcRenderer.invoke('backup-place:choose'),
+  backupPlaceCancelChoice: (): Promise<PlaceStatus> => ipcRenderer.invoke('backup-place:cancel-choice'),
+  /** Moves to the picked folder. Refused unless the privacy warning was accepted (true). */
+  backupPlaceConfirm: (accept: boolean): Promise<PlaceMove> => ipcRenderer.invoke('backup-place:confirm', accept),
+  backupPlaceStop: (): Promise<void> => ipcRenderer.invoke('backup-place:stop'),
+  backupPlaceRemoveOld: (): Promise<PlaceRemoval> => ipcRenderer.invoke('backup-place:remove-old'),
+  backupPlaceUsePrevious: (): Promise<PlaceStatus> => ipcRenderer.invoke('backup-place:use-previous'),
+  backupPlaceLookAgain: (): Promise<PlaceStatus> => ipcRenderer.invoke('backup-place:look-again'),
+  onBackupPlaceProgress: (callback: (progress: { done: number; total: number }) => void): (() => void) => {
+    const listener = (_event: unknown, progress: { done: number; total: number }) => callback(progress)
+    ipcRenderer.on('backup-place:progress', listener)
+    return () => {
+      ipcRenderer.removeListener('backup-place:progress', listener)
+    }
+  },
   /** Returns a function that stops listening. */
   onBackupCheckProgress: (callback: (progress: BackupProgress) => void): (() => void) => {
     const listener = (_event: IpcRendererEvent, progress: BackupProgress) => callback(progress)
@@ -139,6 +187,10 @@ const api = {
   },
   /** Finishes writing and lets go of the card. */
   ejectCard: (id: string): Promise<EjectOutcome> => ipcRenderer.invoke('cards:eject', id),
+  cleanupChoice: (): Promise<CleanChoice> => ipcRenderer.invoke('cards:cleanup-choice'),
+  setCleanupChoice: (choice: CleanChoice): Promise<boolean> => ipcRenderer.invoke('cards:cleanup-choice-set', choice),
+  cleanupLook: (id: string): Promise<{ found: number } | null> => ipcRenderer.invoke('cards:cleanup-look', id),
+  cleanupNow: (id: string): Promise<{ status: string; removed: number }> => ipcRenderer.invoke('cards:cleanup-now', id),
   /** Builds the help report in the main process and puts it on the clipboard. Returns false if that failed. */
   copyReport: (id: string): Promise<boolean> => ipcRenderer.invoke('cards:copy-report', id),
   /** Returns a function that stops listening. */
@@ -156,6 +208,7 @@ const api = {
   listChanges: (id: string): Promise<ChangeRecord[] | null> => ipcRenderer.invoke('changes:list', id),
   /** Changes that stopped partway, and how many records can't be read. Null while a change runs or the card can't be read. */
   checkChanges: (id: string): Promise<ChangeCheck | null> => ipcRenderer.invoke('changes:check', id),
+  afterEject: (id: string): Promise<AfterEject | null> => ipcRenderer.invoke('changes:after-eject', id),
   /** Compares the contents of copies, byte for byte, for files of equal size. Only reads. Null while another run or the card is missing. */
   compareCopies: (id: string, gameIds: string[]): Promise<SameContentResult | null> =>
     ipcRenderer.invoke('duplicates:compare', id, gameIds),
@@ -195,6 +248,12 @@ const api = {
   /** Makes a screenshot from the last scan into a picture, whole or filled. The screenshot is only read. */
   shotPicture: (id: string, shotId: number, mode: 'whole' | 'fill'): Promise<PickedPicture | { problem: string }> =>
     ipcRenderer.invoke('art:shot-picture', id, shotId, mode),
+  /** Crops the game's own picture to a box (numbers only). A missing or unreadable picture is refused. Same token as a new picture. */
+  cropArtPicture: (id: string, gameId: string, box: { x: number; y: number; width: number; height: number }): Promise<PickedPicture | { problem: string }> =>
+    ipcRenderer.invoke('art:crop-picture', id, gameId, box),
+  /** The box a crop preset gives for the game's picture, or null. */
+  cropPresetBox: (id: string, gameId: string, preset: 'whole' | 'square' | 'screen'): Promise<{ x: number; y: number; width: number; height: number } | null> =>
+    ipcRenderer.invoke('art:crop-preset', id, gameId, preset),
   artPicturePreview: (id: string, gameId: string, token: string): Promise<PictureChangePreview> =>
     ipcRenderer.invoke('art:picture-preview', id, gameId, token),
   /** Applies the previewed picture change. One Undo in History reverses it. */
@@ -247,10 +306,40 @@ const api = {
     get: (): Promise<ThemeChoice> => ipcRenderer.invoke('theme:get'),
     set: (choice: ThemeChoice): Promise<ThemeChoice> => ipcRenderer.invoke('theme:set', choice)
   },
+  /** The app's own update check. Only states, versions and fixed words come back: never a path. */
+  update: {
+    get: (): Promise<UpdateState> => ipcRenderer.invoke('update:get'),
+    check: (): Promise<UpdateState> => ipcRenderer.invoke('update:check'),
+    setEnabled: (on: boolean): Promise<UpdateState> => ipcRenderer.invoke('update:set-enabled', on),
+    skip: (version: string): Promise<UpdateState> => ipcRenderer.invoke('update:skip', version),
+    restart: (): Promise<UpdateState> => ipcRenderer.invoke('update:restart'),
+    openPage: (): Promise<void> => ipcRenderer.invoke('update:open-page')
+  },
+  /** One sentence about where settings are kept, or null. Fixed words only, never a folder. */
+  settingsPlace: {
+    note: (): Promise<string | null> => ipcRenderer.invoke('settings-place:note')
+  },
   openProject: (): Promise<void> => ipcRenderer.invoke('links:project'),
+  /** Opens the handheld app's code on GitHub. The address is fixed in the main process. */
+  openHandheldSource: (): Promise<void> => ipcRenderer.invoke('links:handheld-app'),
   /** Opens the report form with these answers filled in. The address is built in the main process. */
   reportDevice: (fields: Record<string, string>): Promise<{ status: 'opened' | 'refused' | 'failed' }> =>
     ipcRenderer.invoke('links:report-device', fields),
+  /** Crash notes (#337): the start-up banner, hiding it, the test-only switch, and reports from the window. No paths come back. */
+  crash: {
+    banner: (): Promise<{ show: boolean; lines: string[] }> => ipcRenderer.invoke('crash:banner'),
+    dismiss: (): Promise<boolean> => ipcRenderer.invoke('crash:dismiss'),
+    forced: (): Promise<string | null> => ipcRenderer.invoke('crash:forced'),
+    report: (message: string, stack?: string): Promise<boolean> => ipcRenderer.invoke('crash:report', { message, stack }),
+    /** Called when the main process has kept a new note. Returns a function that stops listening. */
+    onNotice: (callback: () => void): (() => void) => {
+      const listener = (): void => callback()
+      ipcRenderer.on('crash:notice', listener)
+      return () => {
+        ipcRenderer.removeListener('crash:notice', listener)
+      }
+    }
+  },
   /** Names of this computer (kept out of the report text) and the app version. */
   deviceContext: (): Promise<{ privateWords: string[]; appVersion: string }> => ipcRenderer.invoke('links:device-context')
 }

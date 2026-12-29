@@ -3,6 +3,7 @@ import { formatSize } from '../format'
 import { move, type ModelApplyView, type ModelPlanView, type ModelRow, type ModelsView } from './useMove'
 import { NextStep, type StepProps } from './MoveFlow'
 import { differenceWords } from './text'
+import { StepBackup } from './StepBackup'
 
 /**
  * Step 5: choose the handheld folder for the new card. Nothing is chosen for the person: the folder that matches the
@@ -15,6 +16,7 @@ export function StepHandheld(props: StepProps) {
   const [plan, setPlan] = useState<ModelPlanView | null>(null)
   const [result, setResult] = useState<ModelApplyView | null>(null)
   const [busy, setBusy] = useState(false)
+  const [useBackup, setUseBackup] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -113,8 +115,21 @@ export function StepHandheld(props: StepProps) {
           })}
         </ul>
       </fieldset>
-      {folders.length === 0 && <p className="callout">No handheld folders were found on the new card. Check that it is the card you wrote.</p>}
-      {chosen && plan && (
+      {folders.length === 0 && (
+        <>
+          <p className="callout">No handheld folders were found on the new card, so it has no screen files for your handheld. You can use your own backup instead.</p>
+          <StepBackup driveId={driveId} onApplied={() => void move.view(driveId).then(apply)} />
+        </>
+      )}
+      {folders.length > 0 && !useBackup && (
+        <p>
+          <button className="link" onClick={() => setUseBackup(true)}>
+            None of these is my handheld: use my own backup instead
+          </button>
+        </p>
+      )}
+      {folders.length > 0 && useBackup && <StepBackup driveId={driveId} onApplied={() => void move.view(driveId).then(apply)} />}
+      {chosen && plan && !useBackup && (
         <section className="section">
           <h3>What will change on the new card</h3>
           <ul className="rows">

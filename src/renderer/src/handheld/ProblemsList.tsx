@@ -1,7 +1,10 @@
-import { useEffect, useMemo, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useState, type KeyboardEvent } from 'react'
 import type { GameFix } from '../../../core/handheld-types'
+import { searchGames } from '../../../core/search'
+import type { Game } from '../../../core/types'
 import type { ProblemRow } from '../../../preload/handheld-api'
 import { daySeconds, FIX_SHORT, KIND_WORDS, plural } from './text'
+import { RecipePanel } from './RecipePanel'
 import type { FixResult, ProblemsState } from './useProblems'
 import './handheld.css'
 
@@ -56,11 +59,11 @@ function Confirm({ fix, onYes, onNo }: { fix: GameFix; onYes: () => void; onNo: 
     <div className="confirm problem-confirm" role="group" aria-label={`Confirm: ${shortLabel(fix)}`} onKeyDown={onKey}>
       <p>{fix.label}. Only this game's files change, and Undo puts them back.</p>
       <div className="inline-actions">
-        <button type="button" className="primary" autoFocus onClick={onYes}>
-          Make this change
-        </button>
-        <button type="button" className="outline" onClick={onNo}>
+        <button type="button" className="outline" autoFocus onClick={onNo}>
           Cancel
+        </button>
+        <button type="button" className="primary" onClick={onYes}>
+          Make this change
         </button>
       </div>
     </div>
@@ -102,7 +105,8 @@ function ResultLine({ result, onUndo }: { result: FixResult; onUndo: () => void 
   }
 }
 
-function GameRow({ problem, view }: { problem: ProblemRow; view: ProblemsState }) {
+function GameRow({ driveId, problem, view }: { driveId: string; problem: ProblemRow; view: ProblemsState }) {
+  const [breaksLater, setBreaksLater] = useState(false)
   const result = view.results[problem.gameId]
   const asking = (fix: GameFix) => view.asking === `${problem.gameId}\n${fix.id}`
   const busy = view.fixing !== null || view.checking
@@ -135,6 +139,12 @@ function GameRow({ problem, view }: { problem: ProblemRow; view: ProblemsState }
           )}
         </div>
       )}
+      <div className="inline-actions breaks-later">
+        <button type="button" className="link" aria-expanded={breaksLater} onClick={() => setBreaksLater(!breaksLater)}>
+          It starts, but breaks later
+        </button>
+      </div>
+      {breaksLater && <RecipePanel driveId={driveId} gameId={problem.gameId} title={problem.title} consoleName={problem.consoleName} />}
       {problem.fixes.map((fix) =>
         asking(fix) ? (
           <Confirm key={fix.id} fix={fix} onYes={() => view.apply(problem, fix)} onNo={view.cancelAsk} />
@@ -145,8 +155,15 @@ function GameRow({ problem, view }: { problem: ProblemRow; view: ProblemsState }
   )
 }
 
-export function ProblemsList({ view, text }: { view: ProblemsState; text: string }) {
+export function ProblemsList({ driveId, games, view, text }: { driveId: string; games: Game[]; view: ProblemsState; text: string }) {
   const { ensureChecked } = view
+  const [findText, setFindText] = useState('')
+  const [picked, setPicked] = useState<Game | null>(null)
+  /** Any game on the card, found with the same search as the Games tab. Only the first few are listed. */
+  const found = useMemo(() => {
+    if (findText.trim() === '') return [] as Game[]
+    return searchGames(games, { text: findText, consoles: [] }).sections.flatMap((section) => section.games).slice(0, 20)
+  }, [games, findText])
   useEffect(() => {
     ensureChecked()
   }, [ensureChecked])
@@ -161,6 +178,35 @@ export function ProblemsList({ view, text }: { view: ProblemsState; text: string
       {report && !report.recording && (
         <p className="callout">Turn on recording in the Handheld tab to catch games that drop back to the menu.</p>
       )}
+
+      <section className="find-game" aria-label="A game starts, but breaks later">
+        <h3>A game starts, but breaks later</h3>
+        <p className="muted small">Pick any game on the card, even one the check did not flag.</p>
+        <label className="recipe-label" htmlFor="find-game-text">
+          Find a game
+        </label>
+        <input id="find-game-text" type="text" value={findText} onChange={(e) => setFindText(e.target.value)} placeholder="Type part of the name" />
+        {found.length > 0 && (
+          <ul className="find-game-list">
+            {found.map((game) => (
+              <li key={game.id}>
+                <button type="button" className="link" aria-pressed={picked?.id === game.id} onClick={() => setPicked(game)}>
+                  {game.title}
+                </button>{' '}
+                <span className="muted small">{game.consoleName}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {picked && (
+          <>
+            <RecipePanel key={picked.id} driveId={driveId} gameId={picked.id} title={picked.title} consoleName={picked.consoleName} />
+            <button type="button" className="link" onClick={() => setPicked(null)}>
+              Close
+            </button>
+          </>
+        )}
+      </section>
 
       <div className="problems-top">
         <label className="check-line">
@@ -230,7 +276,7 @@ export function ProblemsList({ view, text }: { view: ProblemsState; text: string
                     </li>
                   )}
                   {group.games.map((problem) => (
-                    <GameRow key={problem.gameId} problem={problem} view={view} />
+                    <GameRow key={problem.gameId} driveId={driveId} problem={problem} view={view} />
                   ))}
                 </ul>
               </section>

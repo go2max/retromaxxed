@@ -1,12 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { CardCleanup } from './CardCleanup'
 import { matchSectionShortcut, shortcutLines } from '../../core/shortcuts'
-import type { CardLayout, CardReport, ChangeCheck, DtbFile, DtbProblem, Partition, ScreenResult } from '../../core/types'
+import type { AfterEject, CardLayout, CardReport, ChangeCheck, DtbFile, DtbProblem, Partition, ScreenResult } from '../../core/types'
+import { afterEjectNotice } from '../../core/after-eject-words'
 import { BackupTab } from './Backup'
 import { GamesTab } from './Games'
 import { HistoryTab } from './History'
 import { HandheldTab } from './handheld/HandheldTab'
+import { ClockMatch } from './handheld/ClockMatch'
 import { PlayTab } from './handheld/PlayTab'
-import { useHandheld } from './handheld/useHandheld'
+import { useHandheld, type HandheldState } from './handheld/useHandheld'
 import { useProblems } from './handheld/useProblems'
 import { usePlay } from './handheld/usePlay'
 import { useRepairs } from './handheld/useRepairs'
@@ -21,7 +24,9 @@ import { KindSection } from './CardKind'
 import type { Pairing } from '../../core/card-kind'
 import { Tabs, type TabId } from './Tabs'
 import { ToolsTab } from './tools'
+import { LEAVE_TEXT } from './tools/edit-details/fields'
 import { SavesTab } from './Saves'
+import { KeepSavesAsk } from './KeepSavesAsk'
 import { useSaves } from './useSaves'
 import { useBackup } from './useBackup'
 import { useCardActions } from './useCardActions'
@@ -32,6 +37,7 @@ import { useArtwork } from './useArtwork'
 import { useChecks } from './useChecks'
 import { useGames } from './useGames'
 import { useLogs } from './useLogs'
+import { WifiBadge } from './handheld/WifiBadge'
 
 const SYSTEMS = {
   'arkos-family': 'ArkOS or one of its successors',
@@ -170,7 +176,7 @@ function Handheld({ report }: { report: CardReport }) {
   const { screen, system } = report
   // The exact system, only when something on the card points to one. Otherwise the family is all that's shown.
   const found = report.systemName
-  const named = found && ['certain', 'most-likely', 'cant-tell'].includes(found.status) ? found : null
+  const named = found && ['certain', 'most-likely', 'cant-tell', 'handheld-said'].includes(found.status) ? found : null
   return (
     <section className="section">
       <h2>Handheld</h2>
@@ -219,21 +225,62 @@ function useChangeCheck(driveId: string): ChangeCheck | null {
   return check
 }
 
+/** Runs once when the Overview opens, and only for a card this computer ejected. Reads only. */
+function useAfterEject(driveId: string): AfterEject | null {
+  const [outcome, setOutcome] = useState<AfterEject | null>(null)
+  useEffect(() => {
+    let live = true
+    window.studio
+      .afterEject(driveId)
+      .then((result) => live && setOutcome(result))
+      .catch(() => live && setOutcome(null))
+    return () => {
+      live = false
+    }
+  }, [driveId])
+  return outcome
+}
+
 function Overview({
   report,
   onMove,
+  onFormat,
   onShowHistory,
-  kind
+  kind,
+  handheld,
+  busy,
+  onGoHandheld,
+  hasSaves,
+  onOpenSaves
 }: {
   report: CardReport
   onMove?: () => void
+  onFormat?: () => void
   onShowHistory: (changeId: string | null) => void
+  /** Whether the card has saves. The keep-a-copy question is asked only then. */
+  hasSaves: boolean
+  onOpenSaves: () => void
   kind?: KindProps
+  handheld: HandheldState
+  busy: boolean
+  onGoHandheld: () => void
 }) {
   const check = useChangeCheck(report.driveId)
+  const afterEject = afterEjectNotice(useAfterEject(report.driveId) ?? { status: 'nothing' })
   return (
     <>
       {kind && <KindSection report={report} {...kind} />}
+      <CardCleanup driveId={report.driveId} />
+      {afterEject && (
+        <section className="callout change-note" aria-label={afterEject.heading}>
+          <p>
+            <strong>{afterEject.heading}</strong>
+          </p>
+          {afterEject.lines.map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+        </section>
+      )}
       {check && check.interrupted.length > 0 && (
         <section className="callout change-note" aria-label="A change stopped partway">
           <p>
@@ -254,8 +301,16 @@ function Overview({
       )}
       {/* A games card has no start-up files, so there is nothing to say about the handheld, and nothing is wrong. */}
       {report.layout !== 'games-only' && <Handheld report={report} />}
+      <ClockMatch
+        partitions={report.partitions}
+        isSample={report.isSample}
+        view={handheld}
+        busy={busy}
+        onGoHandheld={onGoHandheld}
+      />
+      <KeepSavesAsk driveId={report.driveId} isSample={report.isSample} hasSaves={hasSaves} busy={busy} onOpenSaves={onOpenSaves} />
       <Storage partitions={report.partitions} />
-      {onMove && report.system.family === 'arkos-family' && <MoveEntry onMove={onMove} />}
+      {onMove && report.system.family === 'arkos-family' && <MoveEntry onMove={onMove} onFormat={onFormat} />}
     </>
   )
 }
@@ -511,14 +566,23 @@ export function Report({
   report,
   onEjected,
   onMove,
+  onFormat,
   kind
 }: {
   report: CardReport
   onEjected: (driveId: string) => void
   onMove: () => void
+  onFormat?: () => void
   kind?: KindProps
 }) {
   const [tab, setTab] = useState<TabId>('overview')
+  // Set by the open tool while it holds choices. Its state is dropped when the tab changes, so ask first.
+  const toolsUnsaved = useRef(false)
+  const changeTab = (next: TabId) => {
+    if (next === tab) return
+    if (tab === 'tools' && toolsUnsaved.current && !window.confirm(LEAVE_TEXT)) return
+    setTab(next)
+  }
   // Tool screens ask for a tab by name (for example the Backup button in Card health history). No tool gets a path.
   useEffect(() => {
     const open = (event: Event) => {
@@ -561,12 +625,7 @@ export function Report({
   const cardActions = useCardActions(report.driveId, onEjected)
   // Saves: the view, copies and putting back are kept here, so switching tabs doesn't read the card again.
   const saves = useSaves(report.driveId, changes.refreshHistory)
-  const keepOnNow = saves.keepOn === true
-  // Copies of saves are kept when a card's report opens, if the switch is on. This only reads the card.
-  useEffect(() => {
-    if (keepOnNow) void saves.keepNow()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [report.driveId, keepOnNow])
+  // Copies of saves are kept by default, unless turned off for this card or for every card (see KeepSavesAsk).
   // Logs: the choices, search and opened logs are kept here too, so switching tabs doesn't read the card again.
   const logs = useLogs(report.driveId)
   // Cheats: the open game and its unsaved codes are kept here, so switching tabs keeps them.
@@ -612,6 +671,7 @@ export function Report({
           <span>{line}</span>
         </p>
         <p className="muted">{next}</p>
+        {!report.isSample && <WifiBadge driveId={report.driveId} />}
         {cardActions.copy === 'copied' && (
           <p className="muted card-msg" role="status">
             Copied. Paste it where you're asking for help. It has no game names or personal details.
@@ -670,9 +730,22 @@ export function Report({
 
       <Tabs
         value={tab}
-        onChange={setTab}
+        onChange={changeTab}
         panels={{
-          overview: <Overview report={report} onMove={onMove} onShowHistory={showHistory} kind={kind} />,
+          overview: (
+            <Overview
+              report={report}
+              onMove={onMove}
+              onFormat={onFormat}
+              onShowHistory={showHistory}
+              kind={kind}
+              handheld={handheld}
+              busy={changes.applying || changes.undoing !== null}
+              onGoHandheld={() => setTab('handheld')}
+              hasSaves={saves.view.status === 'ready' && saves.view.view.saves.length > 0}
+              onOpenSaves={() => setTab('saves')}
+            />
+          ),
           games: (
             <GamesTab
               driveId={report.driveId}
@@ -687,11 +760,11 @@ export function Report({
           ),
           saves: <SavesTab driveId={report.driveId} saves={saves} onOpenHistory={() => setTab('history')} />,
           backup: <BackupTab driveId={report.driveId} view={backup} busy={changes.applying || changes.undoing !== null} checks={checks} />,
-          handheld: <HandheldTab view={handheld} driveId={report.driveId} onOpenBackup={showBackup} />,
+          handheld: <HandheldTab view={handheld} driveId={report.driveId} onOpenBackup={showBackup} onOpenGames={() => setTab('games')} />,
           play: <PlayTab view={play} onGoTo={() => setTab('handheld')} />,
           history: <HistoryTab changes={changes} repairs={repairs} />,
           logs: <LogsTab view={logs} onGoTo={(tab) => setTab(tab)} />,
-          tools: <ToolsTab driveId={report.driveId} />,
+          tools: <ToolsTab driveId={report.driveId} unsaved={toolsUnsaved} />,
           files: <HardwareFiles report={report} />
         }}
       />

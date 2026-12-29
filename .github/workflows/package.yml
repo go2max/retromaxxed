@@ -2,24 +2,17 @@ name: Package
 
 # Builds the portable and zip downloads (Windows), the zip downloads (macOS, Apple silicon and Intel) and the
 # AppImage (Linux), then starts each packaged app with RK3326_SELF_CHECK=1. Nothing is signed by a known developer or published.
-# Downloads are kept as workflow artifacts for 14 days. See docs/run-the-app.md.
+# Downloads are kept as workflow artifacts for 5 days. See docs/run-the-app.md.
+# Built only when asked for: add the label "build downloads" to the pull request into main (take it off and add it again
+# for a new build). It used to run at every merge, which made dozens of downloads nobody needed.
 
 on:
   workflow_dispatch:
-  # Only for pull requests into main. Changes going into a working branch are packaged together, once.
+  # Called by the Release workflow (release.yml) for a version tag. The same builds, the same smoke tests.
+  workflow_call:
   pull_request:
     branches: [main]
-    paths:
-      - 'package.json'
-      - 'package-lock.json'
-      - 'electron-builder.yml'
-      - 'electron.vite.config.ts'
-      - 'scripts/after-pack.cjs'
-      - 'scripts/check-self-report.cjs'
-      - '.github/workflows/package.yml'
-      - 'src/main/**'
-      - 'src/core/flash/**'
-      - 'src/core/os-image.ts'
+    types: [labeled]
 
 permissions:
   contents: read
@@ -37,6 +30,7 @@ env:
 jobs:
   package:
     name: Package and smoke test (${{ matrix.name }})
+    if: github.event_name != 'pull_request' || github.event.label.name == 'build downloads'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -50,11 +44,11 @@ jobs:
           - name: Linux
             os: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           cache: npm
@@ -76,7 +70,8 @@ jobs:
           New-Item -ItemType Directory -Force smoke | Out-Null
           $report = Join-Path $env:TEMP 'rk3326-self-check.json'
 
-          $portable = Get-ChildItem dist -Filter '*-win-x64.exe' | Select-Object -First 1
+          # The setup program ("RK3326-Studio-Setup-...") ends in the same way, so it is left out here.
+          $portable = Get-ChildItem dist -Filter 'RK3326-Studio-*-win-x64.exe' | Where-Object { $_.Name -notlike 'RK3326-Studio-Setup-*' } | Select-Object -First 1
           $zip = Get-ChildItem dist -Filter '*-win-x64.zip' | Select-Object -First 1
           if (-not $portable -or -not $zip) { throw 'the Windows downloads were not built' }
           $unpacked = Join-Path $env:RUNNER_TEMP 'win-zip'
@@ -146,13 +141,16 @@ jobs:
 
       - name: Upload downloads and smoke reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: RK3326-Studio-${{ matrix.name }}
           path: |
             dist/*.exe
             dist/*.zip
             dist/*.AppImage
+            dist/*.blockmap
+            dist/latest*.yml
+            dist/win-unpacked/resources/app-update.yml
             smoke/*.json
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 5

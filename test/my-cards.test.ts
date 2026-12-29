@@ -222,7 +222,7 @@ describe('records on disk', () => {
   })
 
   it('refuses a record id that is not ours, so no other path can be named', async () => {
-    await expect(forgetCard(join(root, 'records-d'), '../../etc/passwd')).rejects.toThrow('bad id')
+    await expect(forgetCard(join(root, 'records-d'), '../../etc/hosts')).rejects.toThrow('bad id')
     await expect(saveCard(join(root, 'records-d'), { ...record('0123456789abcdef', 'A', snap()), id: '../x' })).rejects.toThrow('bad id')
   })
 })

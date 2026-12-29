@@ -2,7 +2,7 @@ import { readdir, lstat } from 'node:fs/promises'
 import { checkDrive } from './safety'
 import { freeBytesOf } from './archives'
 import { gamesPartitions } from './scan'
-import type { Drive } from './types'
+import type { Drive, SystemFamily } from './types'
 
 /*
  * Personal photos for the handheld: the owner's own pictures, made small enough for the screen and copied to the
@@ -218,33 +218,48 @@ export function orientPixels(
 }
 
 /** Where a picture of this size goes on the screen. x and y may be negative when the picture is cropped (fill). */
-export function placement(srcWidth: number, srcHeight: number, mode: FitMode): { width: number; height: number; x: number; y: number } {
-  const scale = mode === 'fill' ? Math.max(SCREEN_WIDTH / srcWidth, SCREEN_HEIGHT / srcHeight) : Math.min(SCREEN_WIDTH / srcWidth, SCREEN_HEIGHT / srcHeight)
+export function placement(
+  srcWidth: number,
+  srcHeight: number,
+  mode: FitMode,
+  canvas: Canvas = { width: SCREEN_WIDTH, height: SCREEN_HEIGHT }
+): { width: number; height: number; x: number; y: number } {
+  const scale = mode === 'fill' ? Math.max(canvas.width / srcWidth, canvas.height / srcHeight) : Math.min(canvas.width / srcWidth, canvas.height / srcHeight)
   const width = Math.max(1, Math.round(srcWidth * scale))
   const height = Math.max(1, Math.round(srcHeight * scale))
   return {
     width,
     height,
-    x: Math.floor((SCREEN_WIDTH - width) / 2),
-    y: Math.floor((SCREEN_HEIGHT - height) / 2)
+    x: Math.floor((canvas.width - width) / 2),
+    y: Math.floor((canvas.height - height) / 2)
   }
+}
+
+/** A picture's size in pixels. Used for the screen and for the start-up logo, which can be another size. */
+export interface Canvas {
+  width: number
+  height: number
 }
 
 /**
  * A screen-sized BGRA picture: `px` (already scaled to `place.width` by `place.height`) set at its place on black.
  * Transparent pixels turn black, because the copy is a JPG. Parts that fall off the screen are cut.
  */
-export function onBlackScreen(px: Uint8Array, place: { width: number; height: number; x: number; y: number }): Uint8Array {
-  const out = new Uint8Array(SCREEN_WIDTH * SCREEN_HEIGHT * 4)
+export function onBlackScreen(
+  px: Uint8Array,
+  place: { width: number; height: number; x: number; y: number },
+  canvas: Canvas = { width: SCREEN_WIDTH, height: SCREEN_HEIGHT }
+): Uint8Array {
+  const out = new Uint8Array(canvas.width * canvas.height * 4)
   for (let i = 3; i < out.length; i += 4) out[i] = 255
   for (let sy = 0; sy < place.height; sy++) {
     const dy = sy + place.y
-    if (dy < 0 || dy >= SCREEN_HEIGHT) continue
+    if (dy < 0 || dy >= canvas.height) continue
     for (let sx = 0; sx < place.width; sx++) {
       const dx = sx + place.x
-      if (dx < 0 || dx >= SCREEN_WIDTH) continue
+      if (dx < 0 || dx >= canvas.width) continue
       const from = (sy * place.width + sx) * 4
-      const to = (dy * SCREEN_WIDTH + dx) * 4
+      const to = (dy * canvas.width + dx) * 4
       const a = px[from + 3]!
       out[to] = Math.round((px[from]! * a) / 255)
       out[to + 1] = Math.round((px[from + 1]! * a) / 255)
@@ -280,6 +295,41 @@ export function nextPhotoNumber(names: string[]): number {
   return highest + 1
 }
 
+/**
+ * What to tell the owner about seeing the copies on the handheld. No steps are checked on a real handheld yet for any
+ * system, so `steps` is empty and the text says so. Add steps here only after they were tried on that system's card,
+ * and name where they came from in the work log.
+ */
+export interface PhotoViewingNote {
+  family: SystemFamily
+  /** Where the copies are, on the games partition. */
+  folder: string
+  /** Plain sentences that say what is known and what is not. */
+  lines: string[]
+  /** Numbered steps, only for systems where they were checked. Empty for now. */
+  steps: string[]
+}
+
+export function photoViewingNote(family: SystemFamily): PhotoViewingNote {
+  const folder = `${PHOTO_FOLDER}/`
+  const system =
+    family === 'arkos-family'
+      ? 'This card holds an ArkOS-family system. We have no checked steps for viewing photos on it yet.'
+      : family === 'emuelec-family'
+        ? 'This card holds an EmuELEC-type system. We have no checked steps for viewing photos on it yet.'
+        : 'We could not tell which system this card holds, so there are no steps for viewing photos.'
+  return {
+    family,
+    folder,
+    lines: [
+      `The copies are in the ${folder} folder on the games partition.`,
+      system,
+      'Nothing here sets a slideshow. An image viewer, such as RetroArch\'s, may open the copies; that is not checked on a real handheld.'
+    ],
+    steps: []
+  }
+}
+
 export interface PhotoListing {
   /** ok: read. no-folder: there is no photos folder yet. unreadable: it couldn't be read. refused: the card is not allowed. */
   state: 'ok' | 'no-folder' | 'unreadable' | 'refused'
@@ -288,6 +338,8 @@ export interface PhotoListing {
   otherFiles: number
   cut: boolean
   message: string | null
+  /** What to tell the owner about viewing the copies. Set by the window's list action. */
+  viewing?: PhotoViewingNote
 }
 
 /** The games partition's folder, or a plain reason there isn't exactly one. */
