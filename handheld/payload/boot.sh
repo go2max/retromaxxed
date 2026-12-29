@@ -10,6 +10,9 @@
 # Every step reads the card's settings and changes only what the settings ask for. A missing, broken or huge
 # settings file means nothing is done. Settings are parsed, never run. Nothing here waits for long.
 
+# awk always counts in bytes here. Some systems have gawk, which counts in letters and refuses byte ranges otherwise.
+awk() { LC_ALL=C command awk "$@"; }
+
 FS="${RK3326_STUDIO_TEST_ROOT:-}"
 ROMS_ROOT="@@ROMS_ROOT@@"
 CARD="$FS$ROMS_ROOT/rk3326-studio"

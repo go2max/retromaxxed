@@ -503,7 +503,7 @@ describe.skipIf(!linux)('the index that the duplicate groups read', () => {
     const idx = join(base, 'big-index.tsv')
     writeFileSync(idx, rows.join('\n') + '\n')
     const started = Date.now()
-    const run = spawnSync('awk', ['-F\t', '-v', 'PREF=', `${duplicateTablesAwk()}\n${duplicateGroupsAwk()}`, idx], { encoding: 'utf8' })
+    const run = spawnSync('awk', ['-F\t', '-v', 'PREF=', `${duplicateTablesAwk()}\n${duplicateGroupsAwk()}`, idx], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } })
     const ms = Date.now() - started
     expect(run.status).toBe(0)
     expect(run.stdout.split('\n').filter((l) => l.startsWith('D\t')).length).toBe(3000)
