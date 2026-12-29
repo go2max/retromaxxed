@@ -845,5 +845,33 @@
     ],
     "outside": [],
     "tried": "no"
+  },
+  {
+    "id": "game-test-run-word",
+    "kind": "word",
+    "title": "Game test run",
+    "also": [
+      "mgba",
+      "test games",
+      "does my game freeze",
+      "play test"
+    ],
+    "short": "A small program in this app that can run a Game Boy or Game Boy Advance game on this computer and see whether it freezes.",
+    "body": [
+      {
+        "type": "p",
+        "text": "The page only shows whether this build of the app has that program. Choosing a game to test is not in the app yet."
+      },
+      {
+        "type": "p",
+        "text": "It runs in mGBA on this computer, not on your handheld. A game that runs here can still have trouble there."
+      }
+    ],
+    "where": "game-test-run",
+    "links": [
+      "emulator"
+    ],
+    "outside": [],
+    "tried": "no"
   }
 ]
