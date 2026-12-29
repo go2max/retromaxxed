@@ -27,6 +27,7 @@ import { prepareComposedFields, writeComposedJob } from '../core/flash/compose'
 import { FLASHING_ENABLED } from '../core/flash/switch'
 import { ejectDrive } from '../core/eject'
 import { BLOCK_SENTENCE } from '../core/write-gate'
+import type { CompareView } from '../core/new-cards-compare'
 import { runHelperJob, type HelperJobDeps, type HelperJobResult } from './helper-job'
 
 /** The first MB of a card or a copy: the same bytes for the same card, used to tell cards apart. */
@@ -86,6 +87,8 @@ export interface NewCardsView {
   page: PageView
   /** Progress of the running step, for the bar. Null when nothing runs. */
   progress: CopyProgress | null
+  /** The old and new cards' speed compared. Null until both cards have a measured result. */
+  compare: CompareView | null
   /** True when the saved progress could not be read: the steps start again, and nothing on a card was changed. */
   damaged: boolean
   /** Shown above the page, for example when the write is refused by the file-list check. */
@@ -218,6 +221,8 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
   const view = (): NewCardsView => ({
     page: pageFor(saved_.state),
     progress: saved_.state.phase === 'working' ? saved_.state.progress : null,
+    // The speed results are not measured from this flow yet (see the work log): null until they are.
+    compare: null,
     damaged,
     notice,
     busy: runningAbort !== null

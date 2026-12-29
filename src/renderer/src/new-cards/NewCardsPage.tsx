@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { NewCardsView } from '../../../main/new-cards'
+import type { CompareView } from '../../../core/new-cards-compare'
 import type { NewCardStep, PageView } from '../../../core/new-cards'
 import { NEW_CARD_STEPS, sizeText } from '../../../core/new-cards'
 import './new-cards.css'
@@ -26,6 +27,46 @@ const STAGE_WORDS: Record<string, string> = {
   erasing: 'Preparing the card',
   'reading-back': 'Reading everything back',
   ejecting: 'Ejecting the card'
+}
+
+/** The speed of the old and new cards, in words and bars. Numbers are text; the bars are a second cue. */
+function CompareSection({ compare }: { compare: CompareView | null }) {
+  if (!compare) {
+    return (
+      <div className="new-cards-compare">
+        <p>There are no speed results for these two cards yet. They appear here once the speed test has run on both.</p>
+      </div>
+    )
+  }
+  return (
+    <div className="new-cards-compare">
+      {compare.cardSentences.map((s) => (
+        <p key={s}>{s}</p>
+      ))}
+      {compare.sentences.map((s) => (
+        <p key={s}>{s}</p>
+      ))}
+      {compare.bars.map((b) => (
+        <div className="compare-row" key={b.label}>
+          <p className="compare-label">{b.label}</p>
+          <div className="compare-bar">
+            <span className="compare-name">Old</span>
+            <span className="compare-track" aria-hidden="true">
+              <span className="compare-fill old" style={{ width: `${b.oldWidth}%` }} />
+            </span>
+            <span className="compare-number">{b.oldText}</span>
+          </div>
+          <div className="compare-bar">
+            <span className="compare-name">New</span>
+            <span className="compare-track" aria-hidden="true">
+              <span className="compare-fill new" style={{ width: `${b.newWidth}%` }} />
+            </span>
+            <span className="compare-number">{b.newText}</span>
+          </div>
+        </div>
+      ))}
+    </div>
+  )
 }
 
 /**
@@ -208,6 +249,8 @@ export function NewCardsPage({ cards, onMove }: { cards: NewCardsCard[]; onMove:
           </button>
         </p>
       )}
+
+      {page.step === 'compare' && <CompareSection compare={view.compare} />}
 
       <div className="new-cards-slots" aria-label="The two slots">
         <p className="muted small">Options, Advanced, Switch to SD2 for Roms, on the handheld.</p>
