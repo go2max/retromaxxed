@@ -203,7 +203,7 @@ export interface ParsedFull extends ParsedSettings {
   theme: string | null
 }
 
-const KNOWN_KEYS = new Set(['format', 'volume', 'timezone', 'backgrounds', 'screensaver', 'recordGames', 'saveCopies', 'saveCopiesRemove', 'clock', 'remove', 'hidden', 'sort', 'theme', 'help'])
+const KNOWN_KEYS = new Set(['format', 'volume', 'brightness', 'timezone', 'backgrounds', 'screensaver', 'recordGames', 'saveCopies', 'saveCopiesRemove', 'clock', 'remove', 'hidden', 'sort', 'theme', 'help'])
 /** The clock line: the computer's time in UTC, as whole seconds. Only digits, 1 to 12 of them. */
 const CLOCK_VALUE = /^[0-9]{1,12}$/
 
@@ -261,6 +261,8 @@ export function parseFull(text: string): ParsedFull {
     if (!KNOWN_KEYS.has(key)) kept.push(line)
     if (key === 'volume' && (value === '' || /^(\d|\d\d|100)$/.test(value))) {
       settings.startupVolume = value === '' ? null : Number(value)
+    } else if (key === 'brightness' && (value === '' || /^(2\d|[3-9]\d|100)$/.test(value))) {
+      settings.startupBrightness = value === '' ? null : Number(value)
     } else if (key === 'timezone' && (value === '' || isZoneName(value))) {
       settings.timeZone = value === '' ? null : value
     } else if (key === 'backgrounds' && (value === 'off' || value === 'every-start' || value === 'every-day')) {
@@ -310,6 +312,8 @@ export function formatSettings(
     `recordGames=${settings.recordGames ? 1 : 0}`,
     `saveCopies=${settings.saveCopies ? 1 : 0}`
   ]
+  // The starting brightness. Written only when chosen: a card without the line keeps the handheld's own brightness.
+  if (settings.startupBrightness !== null && settings.startupBrightness !== undefined) lines.push(`brightness=${settings.startupBrightness}`)
   // The theme the handheld should use. Left out when the person chose the menu's own theme.
   if (theme !== null) lines.push(`theme=${theme}`)
   // The answer to the first question. Written only when there is one: an unknown value on the card stays "not answered".
@@ -396,12 +400,15 @@ function validSettings(value: unknown): HandheldSettings | null {
   const s = value as Record<string, unknown>
   const volume = s.startupVolume
   if (!(volume === null || (Number.isInteger(volume) && (volume as number) >= 0 && (volume as number) <= 100))) return null
+  const brightness = s.startupBrightness
+  if (!(brightness === undefined || brightness === null || (Number.isInteger(brightness) && (brightness as number) >= 20 && (brightness as number) <= 100))) return null
   if (s.backgrounds !== 'off' && s.backgrounds !== 'every-start' && s.backgrounds !== 'every-day') return null
   if (typeof s.screensaver !== 'boolean' || typeof s.recordGames !== 'boolean' || typeof s.saveCopies !== 'boolean') return null
   if (!(s.timeZone === null || isZoneName(s.timeZone))) return null
   if (typeof s.setClock !== 'boolean') return null
   return {
     startupVolume: volume as number | null,
+    startupBrightness: (brightness ?? null) as number | null,
     timeZone: s.timeZone,
     backgrounds: s.backgrounds,
     screensaver: s.screensaver,

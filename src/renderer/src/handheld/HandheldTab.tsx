@@ -95,7 +95,7 @@ function Volume({ view }: { view: HandheldState }) {
         {view.base && view.base.settings.startupVolume !== null
           ? `The card has ${view.base.settings.startupVolume} at start-up. Nothing is suggested here.`
           : 'The card has no start-up volume. Nothing is suggested: the handheld keeps its own.'}{' '}
-        Brightness and sleep are not known to this app on any card, so they are not filled in or changed.
+        Sleep is not known to this app on any card, so it is not filled in or changed.
       </p>
       <label className="check-line">
         <input type="checkbox" checked={set} onChange={(event) => view.updateDraft({ startupVolume: event.target.checked ? 50 : null })} />
@@ -115,6 +115,56 @@ function Volume({ view }: { view: HandheldState }) {
             aria-valuetext={`${draft.startupVolume ?? 50} out of 100`}
           />
           <output htmlFor={sliderId}>{draft.startupVolume ?? 50}</output>
+        </div>
+      )}
+    </section>
+  )
+}
+
+/** The lowest starting brightness the app allows, in percent of the screen's maximum. Lower could leave the screen unreadable. */
+const BRIGHTNESS_FLOOR = 20
+
+function Brightness({ view }: { view: HandheldState }) {
+  const draft = view.draft!
+  const sliderId = useId()
+  const set = draft.startupBrightness !== null && draft.startupBrightness !== undefined
+  const value = set ? draft.startupBrightness! : 60
+  return (
+    <section className="section" aria-labelledby="hh-brightness">
+      <h2 id="hh-brightness">Starting brightness</h2>
+      <p className="muted">The handheld starts at its own brightness. Set one here and it is applied at each start, after the menu is up.</p>
+      <p className="muted small">
+        {view.base && view.base.settings.startupBrightness !== null && view.base.settings.startupBrightness !== undefined
+          ? `The card has ${view.base.settings.startupBrightness} at start-up. Nothing is suggested here.`
+          : 'The card has no starting brightness. Nothing is suggested: the handheld keeps its own.'}{' '}
+        The lowest you can pick is {BRIGHTNESS_FLOOR} %, so the screen stays readable.
+      </p>
+      <p className="muted small">
+        You can still change the brightness with the handheld's own buttons (ArkOS's hotkey list: hold R3 and press Up or Down).
+        Not tested on a real handheld yet: whether the value still holds once the handheld has finished starting is unknown.
+      </p>
+      <label className="check-line">
+        <input
+          type="checkbox"
+          checked={set}
+          onChange={(event) => view.updateDraft({ startupBrightness: event.target.checked ? 60 : null })}
+        />
+        <span>Set the brightness at start-up</span>
+      </label>
+      {set && (
+        <div className="slider-row">
+          <label htmlFor={sliderId}>Brightness at start</label>
+          <input
+            id={sliderId}
+            type="range"
+            min={BRIGHTNESS_FLOOR}
+            max={100}
+            step={1}
+            value={value}
+            onChange={(event) => view.updateDraft({ startupBrightness: Number(event.target.value) })}
+            aria-valuetext={`${value} percent`}
+          />
+          <output htmlFor={sliderId}>{value} %</output>
         </div>
       )}
     </section>
@@ -845,6 +895,7 @@ export function HandheldTab({
       </section>
       <HandheldApp view={view} status={status} toolName={view.toolName} />
       <Volume view={view} />
+      <Brightness view={view} />
       <TimeZone view={view} />
       <Clock view={view} onOpenBackup={onOpenBackup} />
       <Backgrounds view={view} status={status} />
