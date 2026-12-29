@@ -1,40 +1,31 @@
 # 304: Is it complete? (step 1 of the owner's wish)
 
-**What it does.** Says whether a game file is whole, from its own header or record, without an emulator. Verdicts: complete, incomplete (certain, with the share that is there), looks damaged, can't tell. Used when games are added to a card (the importer refuses incomplete files, before any copy) and on the check-up page ("Check that my games are complete", then "Put aside the incomplete ones" with one Undo).
+**What it does.** Says whether a game file is whole, from its own header or record, without an emulator. Verdicts: complete, incomplete (certain, with the share when known), looks damaged, can't tell. Used when games are added (the importer refuses incomplete files before any copy) and on the check-up page: "Check that my games are complete", then "Put aside the incomplete ones" with one Undo. Ports are judged by `ports-complete.ts`.
 
-**Files.**
-- `src/core/game-complete.ts`: one check per kind: zip (end record, file list, CRC in full mode), 7z (start header CRC, file list), .cue (named files in a complete folder), ISO 9660 and PS1/PSP discs (volume size, needed data), CHD v5, CSO, PBP, NES / NES 2.0, Game Boy, Mega Drive, SNES, N64, GBA.
-- `src/core/game-complete-card.ts`: every game on a card, up to 10,000, with progress and Stop.
-- `src/core/ps1-disc.ts`: `readImage` also reports where the needed data ends (`neededEnd`).
-- `src/core/game-import.ts`, `src/main/tools/game-importer.ts`: the check runs on pick; incomplete files are refused with the reason.
-- `src/main/tools/check-up.ts`: actions `completeCheck`, `completePreview`, `completeApply`, `completeUndo`. Put-aside uses `planArchive` and `applyPlan` from `changes.ts`, so History can undo it.
-- `src/renderer/src/tools/check-up/CompleteGames.tsx`: the list and the buttons.
+**Files.** `src/core/game-complete.ts` (per-kind checks), `src/core/game-complete-card.ts` (whole card, 10,000 max), `src/core/ps1-disc.ts` (`neededEnd`), `src/core/game-import.ts` + `src/main/tools/game-importer.ts` (check on pick), `src/main/tools/check-up.ts` (`complete*` actions, set-aside through `planArchive`/`applyPlan`/`undoChange`), `src/renderer/src/tools/check-up/CompleteGames.tsx`.
 
 **Decisions.**
-- Only certain signs make "incomplete": the header says more data than the file has, and the missing end is not a run of one padding byte (a trimmed copy). Otherwise "can't tell".
-- A file that doesn't start like its kind is "looks damaged", not "incomplete". Translations and changed copies can fail a checksum; they are never "incomplete".
-- A missing read is "can't tell", never "complete".
-- Ports are never set aside; an incomplete port is marked "install it again". No port has a check yet.
-- Zip uses quick mode (end record and file list). Full (CRC) mode exists in code, not on a screen.
-- "Do it for me" ticks the incomplete games; "Let me decide" ticks none.
-- A .cue on import is "can't tell": its files are not picked together. A .bin is checked as an ISO on import.
+- "Incomplete" only when the format's own size or table says more data is needed and the missing end is not one run of padding (a trimmed copy). Otherwise can't tell.
+- Not judged, so never incomplete: Mega Drive end address, SNES size byte (rounded up), GBA header checksum, CSO layout (sources disagree on alignment), zip (only the quick check).
+- A file that doesn't start like its kind is looks damaged, not incomplete. A read error is can't tell.
+- Ports: `ports-complete.ts` (from batch-6). A script with a broken body or a missing folder is "not complete": not set aside, told to install again.
+- Do it for me ticks incomplete games; Let me decide ticks none.
 
-**Format facts from memory.** The offsets for CHD v5, CSO, PBP, 7z, NES 2.0, Game Boy, Mega Drive, SNES and GBA were written from the public format notes, not re-checked online for this change. Check them against the sources listed at the top of `game-complete.ts` before relying on an "incomplete" verdict for CHD or CSO.
+**Checked against public sources (second pass).**
+- CHD v5 header and 16-byte map header, data at mapoffset+16, length BE at map start: MAME `chd.h`, `chd.cpp` (github.com/mamedev/mame). Confirmed on real chdman output: expected end = file size exactly.
+- 7z start header, CRC over bytes 12..31, next header relative to byte 32: 7zFormat.txt and 7zIn.cpp (github.com/ip7z/7zip).
+- NES / NES 2.0 sizes and exponent form: nesdev.org/wiki/INES, /wiki/NES_2.0.
+- Game Boy ROM size code and header checksum: gbdev.io/pandocs (Cartridge Header).
+- PBP eight offsets (DATA.PSAR at 0x24): PSP developer wiki, as quoted in search.
+- SNES header locations and checksum pair: snes.nesdev.org/wiki/ROM_header (the size byte rounds up, the copier rule is not documented there).
+- Not confirmed: Mega Drive (segaretro and plutiedev blocked), GBA (gbatek truncated, mGBA source has no checksum), CSO (no authoritative spec reached).
 
-**Not done or not tested.**
-- No real games were used. The app ran on the sample card copy with made-up games: check, preview, Yes, Undo (both ways, light 1080, dark 640). Not run on a real card.
-- Port check; full (CRC) button; .cue check with its files.
+**Real files.** chdman (apt `mame-tools`) made `made-by-chdman.chd` from made-up bytes; the fixture and a cut copy are in `test/fixtures/game-complete/`. Homebrew ROMs: no free repository could be reached from this session, so no real GB/NES/SNES homebrew was checked.
 
-**Tests.** `test/game-complete.test.ts` (each kind: whole, cut, trimmed, padded, hostile), `test/game-import-complete.test.ts`, `test/game-complete-card.test.ts` (stop, progress, 10,000 games), `test/game-complete-aside.test.ts` (set aside, saves kept, Undo gives identical files). A deliberate break of the padding rule made three tests fail; the rule was restored.
+**Not done.** Windows run. Full (CRC) zip mode on a screen. A real card.
 
-**Done when (issue #304, step 1).**
-| Line | State |
-|---|---|
-| Is it complete: archive, disc, cartridge checks | Met for the kinds listed above (not Windows-tested) |
-| Runs before a game goes to a card | Met (importer) |
-| On request for a whole card | Met (check-up page) |
-| Incomplete: never copied to a card | Met |
-| On a card: offered for removal with Undo; saves kept | Met |
-| Port that isn't complete points to installing it again | Met in code; no port check exists yet |
+**Tests.** `test/game-complete.test.ts` (each kind: whole, cut, trimmed, padded, hostile), `test/game-complete-chdman.test.ts` (real chdman files), `test/game-import-complete.test.ts`, `test/game-complete-card.test.ts` (ports, stop, progress, 10,000), `test/game-complete-aside.test.ts` (set aside, saves kept, Undo identical). A broken padding rule made three tests fail; restored.
+
+**Done when (issue #304, step 1).** Complete, incomplete, looks damaged, can't tell for the kinds above: met as far as verified. Runs before a game goes to a card: met. Whole card on request: met. Incomplete never copied: met. Set aside with Undo, saves kept: met. Port that isn't complete points to installing again: met.
 
 **If this breaks, look at.** `checkComplete` (`src/core/game-complete.ts`), `completeFor` (`src/main/tools/game-importer.ts`), `checkCardGames` (`src/core/game-complete-card.ts`), the `complete*` actions (`src/main/tools/check-up.ts`).
