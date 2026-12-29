@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -82,7 +82,7 @@ ConvertTo-Json -InputObject $list -Depth 3 -Compress
   expect(r.code).toBe(0)
   const disks = asList(JSON.parse(r.out) as { number: number; location: string; boot: boolean; system: boolean; size: number }[])
   const mine = disks.filter((d) => d.location.toLowerCase() === vhdx.toLowerCase())
-  if (mine.length !== 1) throw new Error(`expected one disk for ${vhdx}, found ${mine.length}`)
+  if (mine.length !== 1) throw new Error(`expected one disk for ${vhdx}, found ${mine.length} among ${disks.map((d) => d.location).join(' | ')}`)
   const disk = mine[0]!
   if (disk.number === 0 || disk.boot || disk.system) throw new Error('the virtual disk looks like a system disk: stopping')
   if (Number(disk.size) !== SIZE) throw new Error(`the virtual disk is ${disk.size} bytes, expected ${SIZE}`)
@@ -106,7 +106,8 @@ function widenedScript(n: number, size = SIZE): string {
  * file on it first, as on a used card. "raw" leaves the disk with no partition table. Always detaches and deletes.
  */
 async function withCard(kind: 'raw' | 'used', check: (n: number) => void | Promise<void>): Promise<void> {
-  const folder = mkdtempSync(join(tmpdir(), 'win-card-'))
+  // The full name: the temp folder can be a short one (RUNNER~1), and Windows reports a disk's file by its long name.
+  const folder = realpathSync.native(mkdtempSync(join(tmpdir(), 'win-card-')))
   const vhdx = join(folder, 'card.vhdx')
   const attachFile = join(folder, 'attach.txt')
   let problem: unknown = null
