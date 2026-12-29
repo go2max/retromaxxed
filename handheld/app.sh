@@ -317,7 +317,28 @@ ui_menu() { # text name...
 
 # ---- Small helpers ----
 
-say() { printf '%s\n' "$@"; }
+say() { printf '%s\n' "$@"; SAID="${SAID:+$SAID }$*"; }
+
+# Keeps a note of a failed step where it survives a power-off: on the card, or in the handheld's home
+# folder when the card cannot be written. Logs in /dev/shm are gone at the next start.
+note_failure() {
+  local what=$1 when ro place
+  when=$(date '+%Y-%m-%d %H:%M' 2>/dev/null)
+  ro=$(awk -v m="$ROMS_ROOT" '$2 == m { print $4 }' "$FS/proc/mounts" 2>/dev/null | head -n 1)
+  for place in "$CARD/install-problem.txt" "$ARK_HOME/rk3326-studio-install-problem.txt"; do
+    { printf '%s  %s did not finish: %s\n' "$when" "$what" "${SAID:-no reason given}"
+      [ -n "$ro" ] && printf '  games card mount options: %s\n' "$ro"; } >> "$place" 2>/dev/null && { printf '%s' "$place"; return 0; }
+  done
+  return 1
+}
+
+# Plain words for the screen when the card itself refuses writes.
+card_reason() {
+  case ",$(awk -v m="$ROMS_ROOT" '$2 == m { print $4 }' "$FS/proc/mounts" 2>/dev/null | head -n 1)," in
+    *,ro,*) printf '%s' "The games card is read-only right now. The handheld switches it to read-only after it finds an error on the card. Turn the handheld off from the menu, put the card in your computer and use Check card in RK3326 Studio." ;;
+    *) printf '%s' "${SAID:-}" ;;
+  esac
+}
 
 # Runs a command as root on the handheld. Tests run in the fake root, which needs no sudo.
 as_root() {
@@ -529,10 +550,12 @@ remove_all() {
 
 screen_update() {
   ui_yesno "A newer RK3326 Studio is on the card ($APP_VERSION). Update the start-up parts now?" no || return 0
+  SAID=""
   if install_payloads; then
     ui_msg "Updated. The new version takes effect at the next start."
   else
-    ui_msg "The update did not finish. Try again from the menu."
+    note_failure update >/dev/null
+    ui_msg "The update did not finish. $(card_reason) Try again from the menu."
   fi
   return 0
 }
@@ -548,10 +571,12 @@ first_run() {
   ui_msg "RK3326 Studio adds settings that apply at every start: start-up volume, background pictures, and recording of games that drop back to the menu. It also adds one entry to the Tools menu. Nothing changes until you say yes."
   # The question's default is No: nothing is installed unless the person chooses Yes.
   if ui_yesno "Install RK3326 Studio now?" no; then
+    SAID=""
     if install_all; then
       ui_msg "Installed. Your settings take effect at the next start. Settings are changed in the desktop app."
     else
-      ui_msg "The install did not finish. Some parts may already be in place. Open RK3326 Studio again from the Tools menu to finish it."
+      note_failure install >/dev/null
+      ui_msg "The install did not finish. $(card_reason) Some parts may already be in place. Open RK3326 Studio again from the Tools menu to finish it."
     fi
   else
     ui_msg "Nothing was installed."
