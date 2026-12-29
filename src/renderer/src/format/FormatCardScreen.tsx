@@ -170,7 +170,7 @@ export function FormatCardScreen({ systemDriveId, onExit }: { systemDriveId: str
               </label>
 
               <p style={{ marginTop: 16 }}>
-                <button className="danger" disabled={!canRun} onClick={() => void run()}>
+                <button className="outline danger" disabled={!canRun} onClick={() => void run()}>
                   Format this card
                 </button>
               </p>
