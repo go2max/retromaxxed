@@ -1,6 +1,6 @@
 import { app, shell } from 'electron'
-import { readFile, rename, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { gamesPartitions, withGamesPartition } from '../../core/scan'
 import { listGamesIn } from '../../core/listing'
 import { checkDrive } from '../../core/safety'
@@ -42,6 +42,7 @@ async function loadRun(card: string): Promise<CheckRun | null> {
 
 async function saveRun(run: CheckRun): Promise<void> {
   const path = runPath()
+  await mkdir(dirname(path), { recursive: true })
   const tmp = `${path}.tmp`
   await writeFile(tmp, JSON.stringify(run), 'utf8')
   await rename(tmp, path)

@@ -249,7 +249,13 @@ export class SafeFilesService {
       }
       const verdict = await this.request(sha256, key, signal)
       s.rate = record(s.rate, this.now())
-      return this.finish(s, sha256, kind, verdict)
+      const out = await this.finish(s, sha256, kind, verdict)
+      if (verdict.kind === 'couldnt-ask' && verdict.reason === 'limit' && !waitAtLimit) {
+        // The service said the limit is reached: say when to ask again (the minute or day gate, else a minute).
+        const g = gate(s.rate, this.now())
+        return { ...out, resumeAt: g.ok ? this.now() + 60_000 : g.resumeAt }
+      }
+      return out
     } finally {
       // nothing else to clear: check() does it
     }

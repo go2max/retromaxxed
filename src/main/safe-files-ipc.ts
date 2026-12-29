@@ -18,12 +18,23 @@ export interface SafeFilesStatus {
 
 let service: SafeFilesService | null = null
 
+/**
+ * A test-only address for the check: a local server on 127.0.0.1, set by RK3326_SAFE_FILES_TEST_BASE, and only in a
+ * development run (never in a packaged app). Anything else is ignored, so the real service is always used by default.
+ */
+export function testBaseFrom(env: NodeJS.ProcessEnv, isPackaged: boolean): string | undefined {
+  if (isPackaged) return undefined
+  const value = env['RK3326_SAFE_FILES_TEST_BASE']
+  return value && /^http:\/\/127\.0\.0\.1:\d{2,5}$/.test(value) ? value : undefined
+}
+
 /** One service for the app, made when first used. Its queue file lives in the app's own data folder. */
 export function safeFilesService(): SafeFilesService {
   if (!service) {
     service = new SafeFilesService({
       file: join(app.getPath('userData'), QUEUE_FILE),
       keyStore: keyStoreFrom(safeStorage, process.platform),
+      base: testBaseFrom(process.env, app.isPackaged),
     })
   }
   return service

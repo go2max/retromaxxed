@@ -70,3 +70,14 @@ describe('Safe Files key storage', () => {
     expect(await svc.saveKey('   ')).toEqual({ ok: false, reason: 'empty' })
   })
 })
+
+describe('the test-only address', () => {
+  it('is used only for a local address in a development run', async () => {
+    const { testBaseFrom } = await import('../src/main/safe-files-ipc')
+    expect(testBaseFrom({ RK3326_SAFE_FILES_TEST_BASE: 'http://127.0.0.1:8123' }, false)).toBe('http://127.0.0.1:8123')
+    expect(testBaseFrom({ RK3326_SAFE_FILES_TEST_BASE: 'http://127.0.0.1:8123' }, true)).toBeUndefined()
+    expect(testBaseFrom({ RK3326_SAFE_FILES_TEST_BASE: 'https://www.virustotal.com' }, false)).toBeUndefined()
+    expect(testBaseFrom({ RK3326_SAFE_FILES_TEST_BASE: 'http://10.0.0.5:8123' }, false)).toBeUndefined()
+    expect(testBaseFrom({}, false)).toBeUndefined()
+  })
+})
