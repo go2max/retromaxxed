@@ -4,6 +4,8 @@ import { SET_UP_STEPS, setUpStart } from '../../../core/set-up'
 import { roomCheck, roomWords, type RoomCheck } from '../../../core/backup-room'
 import { cardRoles } from '../../../core/card-roles'
 import { HelpWord } from '../help/HelpWord'
+import { NewCardsPage } from '../new-cards/NewCardsPage'
+import { NEW_CARDS_WRITES_ENABLED } from '../../../core/new-cards'
 
 export interface SetUpCard {
   id: string
@@ -18,10 +20,13 @@ export interface SetUpCard {
  * room for each card, then the steps in order, then the cards. The person picks the handheld's card; nothing is picked
  * for them. A card without room can't be picked. The picked card opens the existing move flow.
  */
-export function SetUp({ cards, onPick }: { cards: SetUpCard[]; onPick: (driveId: string) => void }) {
+export function SetUp({ cards, onPick, onFocus }: { cards: SetUpCard[]; onPick: (driveId: string) => void; onFocus?: (on: boolean) => void }) {
   const [place, setPlace] = useState<PlaceStatus | null>(null)
   const [placeFailed, setPlaceFailed] = useState(false)
   const [asked, setAsked] = useState(false)
+  // 'new' is the guided page for new cards (the first thing "Set up my handheld" leads to). 'move' is the older choice of a card for another system.
+  // While NEW_CARDS_WRITES_ENABLED is off, the new flow is shown only as a practice run, and the old flow stays as it was.
+  const [mode, setMode] = useState<'new' | 'move' | 'practice'>(NEW_CARDS_WRITES_ENABLED ? 'new' : 'move')
   const [note, setNote] = useState<string | null>(null)
   // What each card's files backup needs, from the plan. Undefined until it is worked out; null when it can't be told.
   const [needed, setNeeded] = useState<Record<string, number | null | undefined>>({})
@@ -69,9 +74,29 @@ export function SetUp({ cards, onPick }: { cards: SetUpCard[]; onPick: (driveId:
     }
   }
 
+  const showingNew = mode === 'practice' || (asked && mode === 'new')
+  useEffect(() => {
+    onFocus?.(showingNew)
+  }, [showingNew, onFocus])
+
+  if (mode === 'practice') {
+    return <NewCardsPage cards={[]} practice onMove={() => setMode('move')} />
+  }
+
+  if (asked && mode === 'new') {
+    return <NewCardsPage cards={cards.map((c) => ({ id: c.id, name: c.name, size: c.size }))} onMove={() => setMode('move')} />
+  }
+
   return (
     <section className="set-up" aria-labelledby="set-up-title">
       <h2 id="set-up-title"><HelpWord id="setup-my-handheld">Set up my handheld</HelpWord></h2>
+      {!NEW_CARDS_WRITES_ENABLED && (
+        <p>
+          <button className="outline" onClick={() => setMode('practice')}>
+            Try it with practice cards
+          </button>
+        </p>
+      )}
 
       <h3>1. Back up your card first</h3>
       {placeFailed && <p className="callout problem" role="alert">The backup place couldn't be read. Nothing is changed.</p>}

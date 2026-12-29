@@ -322,18 +322,23 @@ export function App() {
 }
 
 function Welcome({ onSample, onFormat, setUp }: { onSample: () => void; onFormat: () => void; setUp: { cards: SetUpCard[]; onPick: (id: string) => void } }) {
+  // While the guided new-cards page is open, it has the whole area: the intro and the other choices are hidden (not
+  // unmounted, so the set-up keeps its place).
+  const [focused, setFocused] = useState(false)
   return (
     <section className="welcome">
-      <h1>Plug in your handheld's <HelpWord id="sd-card">SD card</HelpWord></h1>
-      <p>Turn the handheld off, take out the card, and put it in your computer or a card reader. It will open here by itself.</p>
-      {/* Always shown: the computer asks the moment a card goes in, before the app has read it. */}
-      <p className="callout">{UNREADABLE_NOTE}</p>
-      <p>No card nearby?</p>
-      <button className="primary" onClick={onSample}>
-        Try a sample card
-      </button>
-      <SetUp {...setUp} />
-      <section className="set-up" aria-labelledby="new-games-card">
+      <div hidden={focused}>
+        <h1>Plug in your handheld's <HelpWord id="sd-card">SD card</HelpWord></h1>
+        <p>Turn the handheld off, take out the card, and put it in your computer or a card reader. It will open here by itself.</p>
+        {/* Always shown: the computer asks the moment a card goes in, before the app has read it. */}
+        <p className="callout">{UNREADABLE_NOTE}</p>
+        <p>No card nearby?</p>
+        <button className="primary" onClick={onSample}>
+          Try a sample card
+        </button>
+      </div>
+      <SetUp {...setUp} onFocus={setFocused} />
+      <section className="set-up" aria-labelledby="new-games-card" hidden={focused}>
         <h2 id="new-games-card">Only a new card for games?</h2>
         <p className="muted">
           Make a new card the <HelpWord id="make-games-card">games card</HelpWord>, then fill it from a folder on this computer. Your handheld's card isn't needed for this.
