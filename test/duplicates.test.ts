@@ -192,7 +192,7 @@ describe('why the copy is kept', () => {
       'It has your save, so it stays.'
     )
     expect(findDuplicates([game('gb', 'Tetra (Japan).gb'), game('gb', 'Tetra (USA).gb')], 'Japan')[0]!.keepReason).toBe(
-      'It is from your chosen region, Japan.'
+      'It is from Japan, the region you prefer.'
     )
     expect(findDuplicates([game('gb', 'Tetra (USA).gb'), game('gb', 'Tetra (USA) (Rev 2).gb')])[0]!.keepReason).toBe(
       'It is a newer revision of the game.'

@@ -164,7 +164,7 @@ export function findDuplicates(games: Game[], preferredRegion?: string): Duplica
     const steps: { key: string; better: (a: (typeof scored)[number], b: (typeof scored)[number]) => number; why: (winner: (typeof scored)[number], other: (typeof scored)[number]) => string }[] = [
       { key: 'save', better: (a, b) => Number(b.game.hasSave) - Number(a.game.hasSave), why: () => 'It has your save, so it stays.' },
       { key: 'whole', better: (a, b) => Number(b.whole) - Number(a.whole), why: () => 'It is the only whole copy here. The others are empty files.' },
-      { key: 'preferred', better: (a, b) => Number(b.preferred) - Number(a.preferred), why: (w) => `It is from your chosen region, ${w.region}.` },
+      { key: 'preferred', better: (a, b) => Number(b.preferred) - Number(a.preferred), why: (w) => `It is from ${w.region}, the region you prefer.` },
       { key: 'region', better: (a, b) => rankOf(a.regionRank) - rankOf(b.regionRank), why: (w) => `It is from ${w.region}, the first region in the order.` },
       { key: 'revision', better: (a, b) => b.revision - a.revision, why: () => 'It is a newer revision of the game.' },
       { key: 'verified', better: (a, b) => Number(b.verified) - Number(a.verified), why: () => 'It is marked as a verified good dump.' }
