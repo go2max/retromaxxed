@@ -2,7 +2,7 @@
 .help-bundle { display: grid; gap: 1rem; min-width: 0; }
 .help-bundle-files { border: 0; margin: 0; padding: 0; min-width: 0; }
 .help-bundle-files ul { list-style: none; margin: 0; padding: 0; }
-.help-bundle-files li { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: baseline; padding: 0.5rem 0; border-bottom: 1px solid var(--line, #8883); }
+.help-bundle-files li { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: baseline; padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
 .help-bundle-text { display: grid; gap: 0.5rem; min-width: 0; }
 .help-bundle-text pre {
   margin: 0;
@@ -12,7 +12,7 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: 12px;
-  border: 1px solid var(--line, #8883);
+  border: 1px solid var(--line);
 }
 .visually-hidden {
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;

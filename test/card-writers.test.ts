@@ -88,6 +88,7 @@ const NOT_CARD = new Set<string>([
   'cards:cleanup-look',
   'cards:copy-report',
   // Reads the saved steps of "Set up my new cards" and their page. The write channel is in GATED.
+  'newcards:status',
   'newcards:view',
   'cards:eject',
   'cards:kinds',
@@ -216,6 +217,7 @@ const NOT_CARD = new Set<string>([
   'saves:view',
   'settings-place:note',
   'theme:get',
+  'theme:initial',
   'theme:set',
   'tools:cancel',
   'update:check',

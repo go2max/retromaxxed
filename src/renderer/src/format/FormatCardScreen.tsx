@@ -190,7 +190,7 @@ export function FormatCardScreen({
           <h3>Choose the card</h3>
           <ul className="list" style={{ listStyle: 'none', padding: 0 }}>
             {view.cards.map((c) => (
-              <li key={c.id} style={{ borderTop: '1px solid var(--line, #ccc)', padding: '12px 0' }}>
+              <li key={c.id} style={{ borderTop: '1px solid var(--line)', padding: '12px 0' }}>
                 <label style={{ display: 'block' }}>
                   <input
                     type="radio"

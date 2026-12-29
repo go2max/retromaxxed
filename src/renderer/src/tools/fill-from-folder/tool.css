@@ -11,14 +11,14 @@
 
 .fill-lead,
 .fill-note {
-  color: var(--muted, #555);
+  color: var(--muted);
 }
 
 .fill-block {
   display: grid;
   gap: 12px;
   padding-top: 14px;
-  border-top: 1px solid var(--hairline, #ccc);
+  border-top: 1px solid var(--hairline);
 }
 
 .fill-row {
@@ -27,11 +27,11 @@
   gap: 10px;
   align-items: start;
   padding: 8px 0;
-  border-bottom: 1px solid var(--hairline, #ccc);
+  border-bottom: 1px solid var(--hairline);
 }
 
 .fill-message {
-  color: var(--warning, #8a4b00);
+  color: var(--amber);
 }
 
 .fill-list {

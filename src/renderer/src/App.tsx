@@ -86,6 +86,19 @@ export function App() {
   // The guided steps ask for one card after the other: a card put in for a step must not open its own page over them.
   const guidedRef = useRef(false)
   guidedRef.current = guidedOpen
+  // A system card's own page ("Make new cards from this one") opens the steps with that card in the first step.
+  const [guidedFirst, setGuidedFirst] = useState<string | null>(null)
+  const onGuided = useCallback((on: boolean) => {
+    setGuidedOpen(on)
+    if (!on) setGuidedFirst(null)
+  }, [])
+  const makeNewCards = (driveId: string) => {
+    setMoving(null)
+    setFormatting(null)
+    setGuidedFirst(driveId)
+    setGuidedOpen(true)
+    setReport(null)
+  }
 
   // The one start: the card the person picked opens the existing move flow, which opens the first step not done.
   const startSetUp = async (driveId: string) => {
@@ -311,6 +324,7 @@ export function App() {
             onEjected={onEjected}
             onMove={() => setMoving(report)}
             onFormat={() => setFormatting(report.system.family === 'arkos-family' ? report.driveId : NO_SYSTEM_CARD)}
+            onNewCards={() => makeNewCards(report.driveId)}
             startTool={toolFor?.driveId === report.driveId ? toolFor.tool : null}
             onStartToolUsed={() => setToolFor(null)}
             kind={{
@@ -335,7 +349,8 @@ export function App() {
             onSample={() => void open(() => window.studio.openSample())}
             setUp={{ cards: (cards ?? []).map((c) => setUpCard(c, labels.get(c.id) ?? c.name, kinds)), onPick: (id) => void startSetUp(id) }}
             guided={guidedOpen}
-            onGuided={setGuidedOpen}
+            presetCardId={guidedFirst ?? undefined}
+            onGuided={onGuided}
           />
         )}
         {/* Always mounted, so a card plugged in while a report is open is still read in the background (#139). */}
@@ -354,12 +369,14 @@ function Welcome({
   onFormat,
   setUp,
   guided,
+  presetCardId,
   onGuided
 }: {
   onSample: () => void
   onFormat: () => void
   setUp: { cards: SetUpCard[]; onPick: (id: string) => void }
   guided: boolean
+  presetCardId?: string
   onGuided: (on: boolean) => void
 }) {
   // While the guided new-cards page is open, it has the whole area: the intro and the other choices are hidden (not
@@ -373,25 +390,31 @@ function Welcome({
         {/* Always shown: the computer asks the moment a card goes in, before the app has read it. */}
         <p className="callout">{UNREADABLE_NOTE}</p>
         <p>No card nearby?</p>
-        <button className="primary" onClick={onSample}>
+        <button className="outline" onClick={onSample}>
           Try a sample card
         </button>
       </div>
-      <SetUp {...setUp} onFocus={onGuided} />
       {/* Not rendered (not just hidden) while the guided steps are open: the class on it would show it anyway. */}
-      {!focused && (
-        <section className="set-up" aria-labelledby="new-games-card">
-          <h2 id="new-games-card">Only a new card for games?</h2>
-          <p className="muted">
-            Make a new card the <HelpWord id="make-games-card">games card</HelpWord>, then fill it from a folder on this computer. Your handheld's card isn't needed for this.
-          </p>
-          <p>
-            <button className="outline" onClick={onFormat}>
-              Make a games card
-            </button>
-          </p>
-        </section>
-      )}
+      <SetUp
+        {...setUp}
+        presetCardId={presetCardId}
+        onFocus={onGuided}
+        extra={
+          focused ? null : (
+            <section className="set-up" aria-labelledby="new-games-card">
+              <h2 id="new-games-card">Only a new card for games</h2>
+              <p className="muted">
+                Make a new card the <HelpWord id="make-games-card">games card</HelpWord>, then fill it from a folder on this computer. Your handheld's card isn't needed for this.
+              </p>
+              <p>
+                <button className="outline" onClick={onFormat}>
+                  Make a games card
+                </button>
+              </p>
+            </section>
+          )
+        }
+      />
     </section>
   )
 }

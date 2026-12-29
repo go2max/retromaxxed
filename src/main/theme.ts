@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { DEFAULT_THEME, readThemeChoice, THEME_FILE, type ThemeChoice } from '../core/theme'
+import { findLook } from '../core/looks'
 
 // Matches the page background in styles.css, so the window never flashes a different colour before the page loads.
 const LIGHT_BACKGROUND = '#ffffff'
@@ -23,16 +24,28 @@ export function applySavedTheme(): void {
     saved = null
   }
   current = readThemeChoice(saved)
-  nativeTheme.themeSource = current
+  nativeTheme.themeSource = nativeBase(current)
+}
+
+/** The native base for a choice: a look follows its own light or dark base, so menus and scroll bars fit it. */
+function nativeBase(choice: ThemeChoice): 'system' | 'light' | 'dark' {
+  const look = findLook(choice)
+  return look ? look.base : (choice as 'system' | 'light' | 'dark')
 }
 
 /** The page colour for a window made now, in the theme that is in force. */
 export function windowBackground(): string {
+  const look = findLook(current)
+  if (look) return look.colours.bg
   return nativeTheme.shouldUseDarkColors ? DARK_BACKGROUND : LIGHT_BACKGROUND
 }
 
 export function registerThemeHandlers(): void {
   ipcMain.handle('theme:get', (): ThemeChoice => current)
+  // Read by the preload before the page is drawn, so the first paint already has the saved look (#371).
+  ipcMain.on('theme:initial', (event) => {
+    event.returnValue = current
+  })
 
   ipcMain.handle('theme:set', async (_event, value: unknown): Promise<ThemeChoice> => {
     const next = readThemeChoice(value)
@@ -44,7 +57,7 @@ export function registerThemeHandlers(): void {
     await writeFile(temp, JSON.stringify({ theme: next }, null, 2), 'utf8')
     await rename(temp, path)
     current = next
-    nativeTheme.themeSource = next
+    nativeTheme.themeSource = nativeBase(next)
     return next
   })
 }

@@ -14,10 +14,11 @@
  */
 
 /**
- * The switch for real writes in this flow (copy, system card, games card, eject). Off: the start page shows the flow
- * only as "Try it with practice cards". The main process checks this too, not only the window.
+ * The switch for real writes in this flow (copy, system card, games card, eject). On: the start page leads to the
+ * guided steps. Off: the flow runs only as "Try it with practice cards". The main process checks this too, not only the
+ * window. Real cards are new in this version and have been tried on few of them: the page says so.
  */
-export const NEW_CARDS_WRITES_ENABLED = false
+export const NEW_CARDS_WRITES_ENABLED = true
 
 export const NEW_CARD_STEPS = ['old-card', 'system-card', 'games-card', 'into-handheld', 'compare'] as const
 export type NewCardStep = (typeof NEW_CARD_STEPS)[number]
@@ -123,6 +124,14 @@ const STOPPED: Partial<Record<NewCardStep, string>> = {
   'games-card': "Stopped. This card isn't finished yet. What was copied so far stays on it."
 }
 
+/**
+ * True when the steps were started and are not at their beginning: a copy made, a card written, or a later step reached.
+ * The start page offers "Go on with my new cards" and "Start over" only then.
+ */
+export function startedBefore(s: NewCardsState): boolean {
+  return s.step !== 'old-card' || s.oldCopyReady || s.systemDone || s.gamesDone
+}
+
 export function initialState(): NewCardsState {
   return {
     step: 'old-card',
@@ -148,18 +157,17 @@ export const LABEL = {
   goOn: 'Go on',
   stop: 'Stop',
   eject: 'Try eject again',
+  tookOut: 'I took it out',
   finish: 'Finish',
   leave: 'Leave for now',
   skip: 'Skip this step'
 } as const
 
-const MB = 1024 * 1024
-const GB = 1024 * MB
 
-/** Plain size, for the page. "128 GB", "7.2 GB", "512 MB". */
+/** Plain size, for the page, counted like card packages and macOS do (a "125 GB" card says 125 GB). "7.2 GB", "512 MB". */
 export function sizeText(bytes: number): string {
-  if (bytes >= GB) return `${trimNumber(bytes / GB)} GB`
-  return `${Math.max(1, Math.round(bytes / MB))} MB`
+  if (bytes >= 1e9) return `${trimNumber(bytes / 1e9)} GB`
+  return `${Math.max(1, Math.round(bytes / 1e6))} MB`
 }
 
 function trimNumber(n: number): string {
@@ -181,7 +189,10 @@ export function judgeCard(step: NewCardStep, card: CardSeen, ctx: NewCardsContex
     return { ok: false, why: 'This is your old card. Keep it safe and put in a new card.' }
   }
   if (step === 'old-card') {
-    return { ok: true, why: `I see a card of ${sizeText(card.sizeBytes)}. I think it is your old card because it has our layout.` }
+    if (card.layout === 'empty') return { ok: false, why: 'This card is empty, so it is not your old card. Put in the card from your handheld.' }
+    if (card.layout === 'games') return { ok: false, why: 'This card has games but no system. Put in the card your handheld starts from.' }
+    if (card.layout === 'unknown') return { ok: true, why: `I see a card of ${sizeText(card.sizeBytes)}. I can't tell what is on it. Go on only if it is the card from your handheld.` }
+    return { ok: true, why: `I see a card of ${sizeText(card.sizeBytes)} with a handheld's system on it. I think it is your old card.` }
   }
   if (step === 'system-card') {
     // Our own written card, whose look is still to be copied: it is the card to go on with, not a new one.
@@ -282,13 +293,19 @@ export function nextState(state: NewCardsState, event: NewCardsEvent, ctx: NewCa
 
   if (event.type === 'room') {
     if (s.phase !== 'ready' && s.phase !== 'no-room') return s
-    if (event.ok) return { ...s, phase: 'ready', roomNeeded: null, roomFree: null, reason: s.reason }
+    // The room is kept with the state, so the page can say it before the copy starts.
+    if (event.ok) {
+      // Out of room before and enough now (another place chosen): the page says so instead of the old reason.
+      const reason = s.phase === 'no-room' ? 'The backup place has room for the copy now.' : s.reason
+      return { ...s, phase: 'ready', roomNeeded: event.needed, roomFree: event.free, reason }
+    }
+    const missing = Math.max(0, event.needed - event.free)
     return {
       ...s,
       phase: 'no-room',
       roomNeeded: event.needed,
       roomFree: event.free,
-      reason: `There is not enough room. It needs ${sizeText(event.needed)} and ${sizeText(event.free)} is free. Choose a folder or drive with more room.`
+      reason: `There is not enough room in the backup place for the copy. It needs ${sizeText(event.needed)}, ${sizeText(event.free)} is free, so ${sizeText(missing)} more is needed. Choose another place, or make room, then check again.`
     }
   }
 
@@ -362,7 +379,12 @@ export function nextState(state: NewCardsState, event: NewCardsEvent, ctx: NewCa
 
   if (event.type === 'eject') {
     if (s.phase !== 'working' || s.progress?.stage !== 'ejecting') return s
-    if (!event.ok) return { ...s, phase: 'eject-failed', progress: null, reason: 'The card is ready, but it could not be ejected. Wait until the light on the reader stops, then take it out yourself.' }
+    if (!event.ok) {
+      // Written and read back, so the card is done. A computer that won't let go of it (Spotlight can take many minutes)
+      // must not keep the person on this step.
+      const done = s.step === 'system-card' ? { systemDone: true } : s.step === 'games-card' ? { gamesDone: true } : {}
+      return { ...s, ...done, phase: 'eject-failed', progress: null, reason: 'The card is ready, but this computer is still using it, so it could not be ejected.' }
+    }
     if (s.step === 'system-card') return { ...s, phase: 'done', systemDone: true, card: null, eraseTyped: false, progress: null, reason: 'The system card is ready and ejected.' }
     if (s.step === 'games-card') return { ...s, phase: 'done', gamesDone: true, card: null, eraseTyped: false, progress: null, reason: 'The games card is ready and ejected.' }
     return s
@@ -376,7 +398,7 @@ export function nextState(state: NewCardsState, event: NewCardsEvent, ctx: NewCa
   if (event.type === 'next') {
     // The handheld and compare steps have nothing to finish: "Go on" always moves them on.
     const informational = s.step === 'into-handheld' || s.step === 'compare'
-    if (!informational && s.phase !== 'done' && s.phase !== 'skipped') return s
+    if (!informational && s.phase !== 'done' && s.phase !== 'skipped' && s.phase !== 'eject-failed') return s
     const index = NEW_CARD_STEPS.indexOf(s.step)
     const step = NEW_CARD_STEPS[index + 1]
     if (!step) return s
@@ -398,7 +420,7 @@ export interface PageView {
   /** The one main (green) button, or null when there is nothing to press. */
   button: { id: 'copy' | 'erase' | 'start' | 'stop' | 'next' | 'eject-again' | 'use-copy' | 'skip'; label: string; enabled: boolean } | null
   /** A quiet side route, shown as a link beside the main button. Null when none. */
-  side: { id: 'use-copy'; label: string } | null
+  side: { id: 'use-copy' | 'next'; label: string } | null
   /** True when the card put in was turned away: the page shows the reason beside the card that was tried. */
   refused: boolean
   /** The reason in plain words. Empty when none. */
@@ -435,7 +457,11 @@ const TIMING = {
 /** The page for the state. Plain words only. Every quoted name is a button on this page (test/new-cards-page.test.ts). */
 export function pageFor(state: NewCardsState): PageView {
   const stepNumber = NEW_CARD_STEPS.indexOf(state.step) + 1
-  const needsCard = (state.step === 'old-card' || state.step === 'system-card' || state.step === 'games-card') && (state.phase === 'waiting-for-card' || state.phase === 'card-refused')
+  const cardStep = state.step === 'old-card' || state.step === 'system-card' || state.step === 'games-card'
+  // A step that was stopped, or whose card was taken out, has no card after the app was closed: the list is shown again,
+  // so the card can be put back in and chosen. Without it the page would have no way on.
+  const noCardYet = state.card === null && (state.phase === 'stopped' || state.phase === 'pulled' || state.phase === 'declined' || state.phase === 'failed')
+  const needsCard = cardStep && (state.phase === 'waiting-for-card' || state.phase === 'card-refused' || noCardYet)
   const base = { step: state.step, stepNumber, title: TITLES[state.step], reason: state.reason }
   const afterClosed = afterClosedText(state)
   const refused = state.phase === 'card-refused'
@@ -466,7 +492,7 @@ export function pageFor(state: NewCardsState): PageView {
       timing: state.phase === 'done' ? null : state.step === 'system-card' ? TIMING.system : TIMING.games,
       button: cardButton(state),
       slots: slotsFor(state),
-      side: null,
+      side: state.phase === 'eject-failed' ? { id: 'next', label: LABEL.tookOut } : null,
       refused,
       details: cardDetails(state),
       canSkip: false,
@@ -577,7 +603,7 @@ function cardLines(state: NewCardsState): string[] {
     case 'no-room':
       return [state.reason]
     case 'eject-failed':
-      return [state.reason, `When the light on the reader has stopped, press "${LABEL.eject}".`]
+      return [state.reason, `Wait a moment, then press "${LABEL.eject}". Or eject it on your computer, take it out, and press "${LABEL.tookOut}".`]
     case 'done':
       return [state.reason, second ? `Press "${LABEL.goOn}" for the next step.` : `Press "${LABEL.goOn}" for the games card.`]
     default:
@@ -621,7 +647,8 @@ function oldCardButton(state: NewCardsState): PageView['button'] {
     case 'stopped':
     case 'pulled':
     case 'failed':
-      return { id: 'start', label: LABEL.start, enabled: state.phase !== 'pulled' || state.card !== null }
+      // Start again needs the card: after the app was closed there is none until one is chosen from the list.
+      return { id: 'start', label: LABEL.start, enabled: state.card !== null }
     case 'done':
       return { id: 'next', label: LABEL.goOn, enabled: true }
     default:
@@ -639,7 +666,8 @@ function cardButton(state: NewCardsState): PageView['button'] {
     case 'pulled':
     case 'declined':
     case 'failed':
-      return { id: 'start', label: LABEL.goOn, enabled: state.phase !== 'pulled' || state.card !== null }
+      // Go on needs the card: after the app was closed there is none until one is chosen from the list.
+      return { id: 'start', label: LABEL.goOn, enabled: state.card !== null }
     case 'eject-failed':
       return { id: 'eject-again', label: LABEL.eject, enabled: true }
     case 'done':
