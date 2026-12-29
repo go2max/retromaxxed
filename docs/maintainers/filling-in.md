@@ -130,7 +130,7 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `tools/fill-from-folder/tool.tsx` | tools | 2 text, 1 input per run | — | Typed by the person: the folder to read. The plan (which console each file goes to) is shown with its reason, and nothing moves before one Yes | Nothing is filled in by a choice here; the plan is the app's own, shown for the person to accept |
 | `tools/known-problems/tool.tsx` | tools | 1 text | — | Typed by the person | Nothing is filled in yet |
 | `tools/ports/tool.tsx` | tools | 1 text | — | Typed by the person | Nothing is filled in yet |
-| `tools/retroachievements/tool.tsx` | tools | 1 text (name), 1 password | — | Nothing is filled in: the app has no source for the name | **Always asked**: the password is typed each time, and the page says first that it lies readable on the card until the handheld has started once |
+| `tools/retroachievements/tool.tsx` | tools | 1 text (name), 1 password | — | Nothing is filled in: the app has no source for the name | **Always asked** (password): it is typed each time, and the page says first that it lies readable on the card until the handheld has started once |
 | `tools/ssh-switch/tool.tsx` | tools | 1 checkbox, 1 text (address) | — | Nothing is filled in. The address is typed; the switch is never on by default and is confirmed with a tick | Always typed or ticked by the person: turning it on opens the handheld to the network |
 | `tools/theme-video/tool.tsx` | tools | 1 text | — | Typed by the person | Nothing is filled in yet |
 

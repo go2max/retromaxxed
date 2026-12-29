@@ -160,7 +160,9 @@ describe('the page does not wait for a slow size scan', () => {
       )
       expect(seen[0]!.busy).toBe(true)
       // Let the real folder reads finish, while the copy size is still waiting.
-      for (let i = 0; i < 200 && !seen.some((s) => s.state !== undefined); i++) await new Promise((r) => setImmediate(r))
+      // Limited by real time, not by a number of turns: a busy computer needs more turns.
+      const until = performance.now() + 5_000
+      while (performance.now() < until && !seen.some((s) => s.state !== undefined)) await new Promise((r) => setImmediate(r))
       expect(seen.some((s) => s.state === 'looking')).toBe(true)
       // The size look has its own limit (9 s): it ends as "couldn't tell", never as a number that is too low.
       await vi.advanceTimersByTimeAsync(10_000)

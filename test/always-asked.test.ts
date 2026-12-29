@@ -14,6 +14,7 @@ const PAGES: Record<string, string> = {
   'new-cards/NewCardsPage.tsx': 'erase',
   'safe-files/SafeFilesSettings.tsx': 'password',
   'tools/wifi-file/tool.tsx': 'password',
+  'tools/retroachievements/tool.tsx': 'password',
   'move/StepWrite.tsx': 'replace',
   'tools/unused-media/tool.tsx': 'delete',
   'SaveShare.tsx': 'send',
