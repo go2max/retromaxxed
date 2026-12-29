@@ -283,6 +283,21 @@ const api = {
   /** Opens the report form with these answers filled in. The address is built in the main process. */
   reportDevice: (fields: Record<string, string>): Promise<{ status: 'opened' | 'refused' | 'failed' }> =>
     ipcRenderer.invoke('links:report-device', fields),
+  /** Crash notes (#337): the start-up banner, hiding it, the test-only switch, and reports from the window. No paths come back. */
+  crash: {
+    banner: (): Promise<{ show: boolean; lines: string[] }> => ipcRenderer.invoke('crash:banner'),
+    dismiss: (): Promise<boolean> => ipcRenderer.invoke('crash:dismiss'),
+    forced: (): Promise<string | null> => ipcRenderer.invoke('crash:forced'),
+    report: (message: string, stack?: string): Promise<boolean> => ipcRenderer.invoke('crash:report', { message, stack }),
+    /** Called when the main process has kept a new note. Returns a function that stops listening. */
+    onNotice: (callback: () => void): (() => void) => {
+      const listener = (): void => callback()
+      ipcRenderer.on('crash:notice', listener)
+      return () => {
+        ipcRenderer.removeListener('crash:notice', listener)
+      }
+    }
+  },
   /** Names of this computer (kept out of the report text) and the app version. */
   deviceContext: (): Promise<{ privateWords: string[]; appVersion: string }> => ipcRenderer.invoke('links:device-context')
 }

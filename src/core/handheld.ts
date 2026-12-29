@@ -659,7 +659,6 @@ export async function saveSettings(
   })
 }
 
-<<<<<<< HEAD
 /**
  * Sets the theme the handheld uses at its next start, or the menu's own theme when `name` is null. Only the theme
  * line changes; every other line is kept. The handheld checks that the theme is still on the card before it uses it.
@@ -678,26 +677,10 @@ export async function saveTheme(drive: Drive, name: string | null): Promise<Hand
       SETTINGS,
       Buffer.from(formatSettings(settings, parsed?.removeRequested ?? false, parsed?.choices ?? {}, parsed?.kept ?? [], parsed?.menu, undefined, name), 'utf8')
     )
-=======
-/** The desktop's SSH request file (rk3326-studio/ssh-request.txt). Same safe write as the settings file. */
-export const SSH_REQUEST_FILE = 'ssh-request.txt'
-export const SSH_ANSWER_FILE = 'ssh-answer.txt'
-const SSH_FILE_LIMIT = 1024
-
-export async function saveSshRequest(drive: Drive, text: string): Promise<HandheldOutcome> {
-  if (Buffer.byteLength(text, 'utf8') > SSH_FILE_LIMIT) return { status: 'failed', reason: 'invalid' }
-  return writeCard(drive, async (root) => {
-    const studio = join(root, FOLDER)
-    await ensureFolder(studio)
-    await writeFileSafely(studio, SSH_REQUEST_FILE, Buffer.from(text, 'utf8'))
-    // Every request removes the old answer, so an answer that is there later is for this request.
-    await removeFileIfThere(join(studio, SSH_ANSWER_FILE))
->>>>>>> origin/issue-32-ssh-switch
   })
 }
 
 /**
-<<<<<<< HEAD
  * The theme the card asks the handheld to use. `readable` is false when the card's settings could not be read, so
  * the answer is "can't tell" rather than "none". Reads only.
  */
@@ -711,7 +694,26 @@ export async function chosenTheme(drive: Drive): Promise<{ name: string | null; 
     return { name: parseFull(current.text).theme, readable: true }
   } catch {
     return { name: null, readable: false }
-=======
+  }
+}
+
+/** The desktop's SSH request file (rk3326-studio/ssh-request.txt). Same safe write as the settings file. */
+export const SSH_REQUEST_FILE = 'ssh-request.txt'
+export const SSH_ANSWER_FILE = 'ssh-answer.txt'
+const SSH_FILE_LIMIT = 1024
+
+export async function saveSshRequest(drive: Drive, text: string): Promise<HandheldOutcome> {
+  if (Buffer.byteLength(text, 'utf8') > SSH_FILE_LIMIT) return { status: 'failed', reason: 'invalid' }
+  return writeCard(drive, async (root) => {
+    const studio = join(root, FOLDER)
+    await ensureFolder(studio)
+    await writeFileSafely(studio, SSH_REQUEST_FILE, Buffer.from(text, 'utf8'))
+    // Every request removes the old answer, so an answer that is there later is for this request.
+    await removeFileIfThere(join(studio, SSH_ANSWER_FILE))
+  })
+}
+
+/**
  * Reads one small SSH file the handheld or this app wrote: its text, null when it is not there, or "bad" when it is
  * not a plain small file. Reads only.
  */
@@ -725,7 +727,6 @@ export async function readSshText(drive: Drive, name: string): Promise<string | 
     return read.text
   } catch {
     return 'bad'
->>>>>>> origin/issue-32-ssh-switch
   }
 }
 

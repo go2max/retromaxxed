@@ -27,6 +27,8 @@ import { allConsoles } from '../core/consoles'
 import { checkCode, parseCheatsDetailed, readGameCheats } from '../core/cheats'
 import { hasCheatIndex } from '../core/cheat-index'
 import { checkChanges, listChanges, planArchive, planFreeSpace } from '../core/changes'
+import { changeSentence } from '../core/crash-note'
+import { installCrashGuard, rememberCardNames, registerCrashHandlers, runForcedCrash, watchWindow } from './crash-guard'
 import { checkAfterEject, clearEjected, ejectedAt, markEjected } from '../core/after-eject'
 import { compareCopiesOnCard, type SameContentResult } from '../core/duplicate-content'
 import { listDrives } from '../core/drives'
@@ -130,7 +132,9 @@ let artLookup: { at: number; drives: Drive[] } | null = null
 let artLookupRunning: Promise<Drive[]> | null = null
 
 async function findCards(): Promise<Drive[]> {
-  return (await listDrives()).filter((drive) => checkDrive(drive).ok)
+  const cards = (await listDrives()).filter((drive) => checkDrive(drive).ok)
+  rememberCardNames(cards.map((drive) => drive.name))
+  return cards
 }
 
 /** Looks the drive up again every time, so a swapped or unplugged card gives null. */
@@ -1192,6 +1196,8 @@ function createWindow(): void {
       buttons: ['OK']
     })
   })
+  watchWindow(window, cleanupBlocked)
+  window.webContents.once('did-finish-load', () => runForcedCrash(window))
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   window.webContents.on('will-navigate', (event) => event.preventDefault())
 
@@ -1222,10 +1228,30 @@ app.on('second-instance', () => {
   window.focus()
 })
 
+// A crash note is written for any error nothing else caught. Installed before the app is ready, so an early error is caught too.
+installCrashGuard(cleanupBlocked)
+
+/** Whether the card's last change was finished. Reads the change log only; a busy app or no card gives "could not be checked". */
+async function changeSentenceForBanner(): Promise<string> {
+  let interrupted = 0
+  let checked = 0
+  if (!busy) {
+    for (const drive of await findCards().catch((): Drive[] => [])) {
+      const result = await checkChanges(await withGamesPartition(drive)).catch(() => null)
+      if (result) {
+        checked++
+        interrupted += result.interrupted.length
+      }
+    }
+  }
+  return changeSentence(checked > 0 ? interrupted : null)
+}
+
 void app.whenReady().then(() => {
   if (!gotLock) return
   // Handlers first: every window, the self-check's too, asks for the update state as soon as it loads.
   registerUpdateHandlers()
+  registerCrashHandlers(cleanupBlocked, changeSentenceForBanner)
   registerSettingsPlaceHandlers()
   if (runSelfCheckIfRequested()) return
   // The theme is set before the window exists, so the first paint already uses it.

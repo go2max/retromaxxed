@@ -165,7 +165,7 @@ export function osText(platform: string, release: string): string {
  */
 export async function gatherBundle(
   drive: Drive,
-  info: { appVersion: string; computer: string; now: Date; checkOutput?: string | null }
+  info: { appVersion: string; computer: string; now: Date; checkOutput?: string | null; crashNotes?: string | null }
 ): Promise<BundleGather> {
   const notes: string[] = []
   const files: BundleFile[] = []
@@ -244,13 +244,20 @@ export async function gatherBundle(
     if (cleaned.dropped > 0) notes.push(`${cleaned.dropped} line(s) of the last check were left out because they may hold a private detail.`)
   }
 
+  // Crash notes kept on this computer (#337). Cleaned again here; they hold no card, game or person names.
+  if (info.crashNotes) {
+    const cleaned = cleanLines(info.crashNotes)
+    files.push({ id: 'crash-notes', label: 'Crash notes kept on this computer', name: 'app/crash-notes.txt', text: cleaned.text })
+    if (cleaned.dropped > 0) notes.push(`${cleaned.dropped} line(s) of the crash notes were left out because they may hold a private detail.`)
+  }
+
   // The summary is written last, so it holds every note.
   const summary = [
     `RK3326 Studio help bundle, made ${info.now.toISOString()}`,
     '',
     reportText(report, { appVersion: info.appVersion, computer: info.computer, cardSize: drive.size }).trimEnd(),
     '',
-    'Files in this bundle: the card report above, boot.ini, start-up file names and hashes, and cleaned logs.',
+    'Files in this bundle: the card report above, boot.ini, start-up file names and hashes, cleaned logs, and crash notes kept on this computer.',
     'Nothing else from the card is included. No games, BIOS files, saves or Wi-Fi key files.',
     'Cleaning is automatic and can miss things. Read every file before you post it.',
     ...(notes.length > 0 ? ['', 'What could not be read or was left out:', ...notes.map((n) => `- ${n}`)] : [])
