@@ -240,14 +240,14 @@ describe('CHD, CSO and PBP', () => {
     return b
   }
   it('a CSO whose last index entry is inside the file is complete', async () => {
-    expect((await check('g.cso', makeCso(4096, 2048, 400, 400))).verdict).toBe('complete')
+    expect((await check('g.cso', makeCso(4096, 2048, 400, 400))).verdict).toBe('cannot-tell')
   })
   it('a CSO shorter than its last index entry is incomplete or not complete', async () => {
     const f = await check('g.cso', makeCso(4096, 2048, 4000, 300))
     expect(f.verdict).not.toBe('complete')
   })
-  it('a CSO cut inside its index table is incomplete', async () => {
-    expect((await check('g.cso', makeCso(4096, 2048, 400, 40).subarray(0, 26))).verdict).toBe('incomplete')
+  it('a CSO cut inside its index table is not judged (layout unverified)', async () => {
+    expect((await check('g.cso', makeCso(4096, 2048, 400, 40).subarray(0, 26))).verdict).toBe('cannot-tell')
   })
 
   it('a PBP whose section offsets point past the end is incomplete', async () => {
@@ -348,10 +348,10 @@ function mdFile(size: number, end: number): Buffer {
 
 describe('Mega Drive', () => {
   it('a file as long as its end address is complete', async () => {
-    expect((await check('g.md', mdFile(0x8000, 0x7fff), { folder: 'megadrive' })).verdict).toBe('complete')
+    expect((await check('g.md', mdFile(0x8000, 0x7fff), { folder: 'megadrive' })).verdict).toBe('cannot-tell')
   })
-  it('a file shorter than its end address is incomplete', async () => {
-    expect((await check('g.md', mdFile(0x4000, 0x7fff))).verdict).toBe('incomplete')
+  it('a Mega Drive file cut short is not judged (end address unverified)', async () => {
+    expect((await check('g.md', mdFile(0x4000, 0x7fff))).verdict).toBe('cannot-tell')
   })
   it('a file with no SEGA header is cannot-tell', async () => {
     expect((await check('g.md', data(0x8000))).verdict).toBe('cannot-tell')
@@ -372,13 +372,13 @@ function snesFile(sizeExp: number, size: number, copier = false, badPair = false
 
 describe('SNES', () => {
   it('a whole file with a right checksum pair is complete', async () => {
-    expect((await check('g.sfc', snesFile(6, 64 * 1024))).verdict).toBe('complete')
+    expect((await check('g.sfc', snesFile(6, 64 * 1024))).verdict).toBe('cannot-tell')
   })
   it('a copier-headed file is read past its 512-byte header', async () => {
-    expect((await check('g.sfc', snesFile(6, 64 * 1024, true))).verdict).toBe('complete')
+    expect((await check('g.sfc', snesFile(6, 64 * 1024, true))).verdict).toBe('cannot-tell')
   })
-  it('a file cut below its header size is incomplete', async () => {
-    expect((await check('g.sfc', snesFile(6, 40 * 1024))).verdict).toBe('incomplete')
+  it('a file cut below its header size is not judged (the size byte is rounded up)', async () => {
+    expect((await check('g.sfc', snesFile(6, 40 * 1024))).verdict).toBe('cannot-tell')
   })
   it('no matching checksum pair is cannot-tell', async () => {
     expect((await check('g.sfc', snesFile(6, 64 * 1024, false, true))).verdict).toBe('cannot-tell')
@@ -405,8 +405,8 @@ describe('N64, GBA', () => {
   it('GBA with a right header checksum is cannot-tell (no size in the header)', async () => {
     expect((await check('g.gba', gbaFile(true))).verdict).toBe('cannot-tell')
   })
-  it('GBA with a bad header checksum looks damaged', async () => {
-    expect((await check('g.gba', gbaFile(false))).verdict).toBe('looks-damaged')
+  it('GBA with a bad header checksum is not judged (unverified check)', async () => {
+    expect((await check('g.gba', gbaFile(false))).verdict).toBe('cannot-tell')
   })
 })
 

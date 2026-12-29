@@ -12,19 +12,12 @@ import { readImage, readContainer, type ImageRead } from './ps1-disc'
  *                 and so does any file whose format this check doesn't know, or that couldn't be read.
  * A read error is always "cannot-tell", never "complete".
  *
- * Sources for the formats (public descriptions; the offsets were written from them, not re-checked online for this change):
- *   zip: PKWARE APPNOTE.TXT, end of central directory record and local file header.
- *   7z: 7-Zip "7zFormat.txt", start header (32 bytes) and its CRCs.
- *   ISO 9660 / PS1: ECMA-119 (volume descriptor, volume space size), ps1-disc.ts for the boot file.
- *   CHD: MAME / libchdr CHD format description, version 5 header and map header.
- *   CSO (CISO): the CISO format notes (header, index table, last index entry marks the end).
- *   PBP: the PSP EBOOT (PBP) layout, eight section offsets, the last section marks the end.
- *   iNES and NES 2.0: NESdev wiki "INES" and "NES 2.0".
- *   Game Boy: Pan Docs, cartridge header (0x148 ROM size, 0x14D header checksum).
- *   Mega Drive: Sega Genesis ROM header (0x1A4 end address, 0x100 "SEGA").
- *   SNES: SNES dev wiki, internal header (size byte, complement and checksum pair), copier header of 512 bytes.
- *   N64: byte order words 0x80371240 (z64), 0x37804012 (v64), 0x40123780 (n64).
- *   GBA: GBA cartridge header (0xB2 = 0x96, 0xBD header checksum over 0xA0..0xBC).
+ * Sources, checked for the second review (see docs/maintainers/work-log/304-complete-games.md for the links and results):
+ *   verified against a public text or source: CHD v5 header and map (MAME chd.h / chd.cpp), 7z start header
+ *   (7zFormat.txt and 7zIn.cpp), NES and NES 2.0 sizes (nesdev), Game Boy ROM size and header checksum (Pan Docs),
+ *   PBP section offsets (PSP developer wiki, as quoted in search results), iNES, SNES complement pair.
+ *   Not verified, so never "incomplete": Mega Drive end address, SNES size byte (it is rounded up), GBA header checksum,
+ *   CSO layout (the sources disagree on alignment), zip (APPNOTE, not re-read in this pass: quick check only).
  */
 
 export type CompleteVerdict = 'complete' | 'incomplete' | 'looks-damaged' | 'cannot-tell'
@@ -282,17 +275,13 @@ async function checkContainerDisc(read: CompleteRead, size: number, ext: string,
     if (head.subarray(0, 4).toString('latin1') !== 'CISO') return finding('looks-damaged', 'The file does not start like a CSO image.', 'cso')
     const total = Number(head.readBigUInt64LE(8))
     const block = head.readUInt32LE(16)
-    const align = head[21] ?? 0
     if (block === 0 || total === 0 || block > 0x1000000) return finding('looks-damaged', 'The CSO header has a block size or total size that makes no sense.', 'cso')
     const blocks = Math.ceil(total / block)
     if (blocks > MAX_CSO_BLOCKS) return finding('cannot-tell', 'The CSO has more blocks than this check reads.', 'cso')
     const tableBytes = 4 * (blocks + 1)
-    if (24 + tableBytes > size) return finding('incomplete', 'The CSO file ends inside its index table.', 'cso', share(size, 24 + tableBytes))
-    const last = need(await read(24 + 4 * blocks, 4), 4, 'CSO index table').readUInt32LE(0)
-    const end = (last & 0x7fffffff) * 2 ** align
-    const s = await shortfall(read, size, end, 'cso', 'the CSO index table')
-    if (s) return s
-    return finding('complete', 'The CSO index table is in the file and the last block ends inside it.', 'cso')
+    // The CSO sources disagree on the alignment, so the index is not judged: no incomplete verdict is given for CSO yet.
+    if (24 + tableBytes > size) return finding('cannot-tell', 'The CSO index table is not all in the file. The layout is not verified, so this is not judged.', 'cso')
+    return finding('cannot-tell', 'The CSO header is right. Its layout is not verified yet, so the file is not judged.', 'cso')
   }
   // .pbp
   const info = readContainer(head, size)
@@ -342,30 +331,22 @@ async function checkGameBoy(read: CompleteRead, size: number): Promise<CompleteF
   return s ?? finding('complete', `The header checksum is right and the file is at least ${expected} bytes, the size the header names.`, 'game boy')
 }
 
-async function checkMegaDrive(read: CompleteRead, size: number): Promise<CompleteFinding> {
+async function checkMegaDrive(read: CompleteRead): Promise<CompleteFinding> {
+  // The end address is not verified against a public document yet, so the size is never judged here.
   const h = need(await read(0x100, 0x100), 0x100, 'Mega Drive header')
   const sega = h.subarray(0, 4).toString('latin1') === 'SEGA'
   if (!sega) return finding('cannot-tell', 'The file has no SEGA header where one should be (an interleaved or different copy is not checked).', 'mega drive')
-  const end = h.readUInt32BE(0xa4)
-  if (end === 0 || end > 0x4000000) return finding('cannot-tell', 'The header names an end address this check does not accept.', 'mega drive')
-  const expected = end + 1
-  const s = await shortfall(read, size, expected, 'mega drive', 'the Mega Drive header')
-  return s ?? finding('complete', `The file is at least ${expected} bytes, the end address the header names.`, 'mega drive')
+  return finding('cannot-tell', 'The SEGA header is there. Its end address is not checked, so the size is not judged.', 'mega drive')
 }
 
 async function checkSnes(read: CompleteRead, size: number): Promise<CompleteFinding> {
+  // The header's size byte is rounded up, so a whole game can be smaller than it says. Only the checksum pair is looked at.
   const skip = size % 1024 === 512 ? 512 : 0
   for (const at of [0x7fc0, 0xffc0]) {
     const h = await read(skip + at, 0x30)
     if (h.length < 0x30) continue
-    const comp = h.readUInt16LE(0x1c)
-    const chk = h.readUInt16LE(0x1e)
-    if ((comp ^ chk) !== 0xffff) continue
-    const exp = h[0x17]!
-    if (exp > 0x0d) return finding('cannot-tell', 'The SNES header names a size this check does not know.', 'snes')
-    const expected = 1024 * 2 ** exp
-    const s = await shortfall(read, size - skip, expected, 'snes', 'the SNES header')
-    return s ?? finding('complete', `The SNES header's checksum pair is right and the file is at least ${expected} bytes.`, 'snes')
+    if ((h.readUInt16LE(0x1c) ^ h.readUInt16LE(0x1e)) !== 0xffff) continue
+    return finding('cannot-tell', 'The SNES header has a matching checksum pair. Its size is rounded up, so the length is not judged.', 'snes')
   }
   return finding('cannot-tell', 'No SNES header with a matching checksum pair was found, so the size is not checked.', 'snes')
 }
@@ -384,8 +365,8 @@ async function checkGba(read: CompleteRead): Promise<CompleteFinding> {
   if (h[0xb2] !== 0x96) return finding('cannot-tell', 'The file has no GBA header fixed byte, so it is not checked.', 'gba')
   let sum = 0
   for (let i = 0xa0; i <= 0xbc; i++) sum = (sum + h[i]!) & 0xff
-  if (((-(sum + 0x19)) & 0xff) !== h[0xbd]) return finding('looks-damaged', 'The GBA header checksum does not match. It may be a changed copy.', 'gba')
-  return finding('cannot-tell', 'The GBA header checksum is right. The header holds no size, so the length is not checked.', 'gba')
+  const ok = ((-(sum + 0x19)) & 0xff) === h[0xbd]
+  return finding('cannot-tell', ok ? 'The GBA header checksum is right. The header holds no size, so the length is not checked.' : 'The GBA header checksum does not match. Not judged: the check is not verified yet.', 'gba')
 }
 
 /* ---- entry ---- */
@@ -408,13 +389,13 @@ export async function checkComplete(name: string, size: number, read: CompleteRe
       return await checkContainerDisc(read, size, ext, head)
     }
     if (ext === '.iso' || ext === '.img' || ext === '.bin') {
-      if (ext === '.bin' && MEGADRIVE_FOLDERS.has(folder)) return await checkMegaDrive(read, size)
+      if (ext === '.bin' && MEGADRIVE_FOLDERS.has(folder)) return await checkMegaDrive(read)
       return await checkIso(read, size)
     }
     if (ext === '.nes') return await checkNes(read, size)
     if (ext === '.gb' || ext === '.gbc') return await checkGameBoy(read, size)
     if (ext === '.md' || ext === '.gen' || ext === '.smd') {
-      return ext === '.smd' ? finding('cannot-tell', 'The interleaved .smd format is not checked.', 'mega drive') : await checkMegaDrive(read, size)
+      return ext === '.smd' ? finding('cannot-tell', 'The interleaved .smd format is not checked.', 'mega drive') : await checkMegaDrive(read)
     }
     if (ext === '.sfc' || ext === '.smc') return await checkSnes(read, size)
     if (ext === '.z64' || ext === '.n64' || ext === '.v64') return await checkN64(read)

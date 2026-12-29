@@ -1,5 +1,6 @@
 import { open } from 'node:fs/promises'
 import { checkComplete, type CompleteVerdict } from './game-complete'
+import { scanPortFolders, type PortProblem } from './ports-complete'
 
 /*
  * Checks every game on a card for completeness (game-complete.ts). Read only: each game file is opened, its small
@@ -51,6 +52,10 @@ export async function checkCardGames(
   const base = root.replace(/[\\/]+$/, '')
   const list = games.slice(0, MAX_CARD_GAMES)
   const rows: CardGameRow[] = []
+  // Ports: scripts and their folders are judged by ports-complete.ts (bytes on the card only).
+  const portProblems: PortProblem[] = games.some((g) => PORT_FOLDERS.has(g.consoleFolder.toLowerCase()))
+    ? (await scanPortFolders([{ mountPath: base, label: 'games' }])).flatMap((f) => f.problems)
+    : []
   let stopped = false
   let couldNotOpen = 0
   for (let i = 0; i < list.length; i++) {
@@ -63,6 +68,25 @@ export async function checkCardGames(
     let verdict: CompleteVerdict = 'cannot-tell'
     let reason = 'The file could not be opened, so it is not checked.'
     let share: number | null = null
+    if (reinstallOnly) {
+      const folderName = game.fileName.replace(/\.sh$/i, '')
+      const mine = portProblems.filter((p) => p.file === game.fileName || (p.file === folderName && !p.hint))
+      const firm = mine.find((p) => !p.hint)
+      const hint = mine.find((p) => p.hint)
+      if (firm) {
+        verdict = 'incomplete'
+        reason = firm.text
+      } else if (hint) {
+        verdict = 'cannot-tell'
+        reason = hint.text
+      } else {
+        verdict = 'cannot-tell'
+        reason = 'No sign of a missing part was found in this port. This is not a full check.'
+      }
+      rows.push({ index: i, id: game.id, consoleFolder: game.consoleFolder, fileName: game.fileName, verdict, reason, share, reinstall: verdict === 'incomplete' })
+      options.progress?.(i + 1, list.length)
+      continue
+    }
     const handle = await open(`${base}/${game.id}`, 'r').catch(() => null)
     if (handle) {
       try {
@@ -92,7 +116,7 @@ export async function checkCardGames(
       verdict,
       reason,
       share,
-      reinstall: reinstallOnly && verdict === 'incomplete'
+      reinstall: false
     })
     options.progress?.(i + 1, list.length)
   }

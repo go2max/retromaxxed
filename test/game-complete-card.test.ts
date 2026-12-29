@@ -23,7 +23,8 @@ beforeAll(async () => {
   // The same header with the program cut short.
   await writeFile(join(root, 'nes', 'made-up-cut.nes'), whole.subarray(0, 1000))
   // A port cut short: its folder keeps it, the person is told to install it again.
-  await writeFile(join(root, 'ports', 'made-up-port.nes'), whole.subarray(0, 1000))
+  // A port script that names a folder which is not on the card: not installed completely.
+  await writeFile(join(root, 'ports', 'made-up-port.sh'), '#!/bin/sh\nexec ./ports/made-up-missing-folder/run\n')
 })
 
 afterAll(async () => {
@@ -36,13 +37,14 @@ function game(folder: string, name: string, bytes = 0): CardGame {
 
 describe('checking every game on a card', () => {
   it('gives each game a verdict; cut games are incomplete, ports are marked to install again', async () => {
-    const result = await checkCardGames(root, [game('nes', 'made-up-whole.nes'), game('nes', 'made-up-cut.nes'), game('ports', 'made-up-port.nes')])
+    const result = await checkCardGames(root, [game('nes', 'made-up-whole.nes'), game('nes', 'made-up-cut.nes'), game('ports', 'made-up-port.sh')])
     const byName = Object.fromEntries(result.rows.map((r) => [r.fileName, r]))
     expect(byName['made-up-whole.nes']!.verdict).toBe('complete')
     expect(byName['made-up-cut.nes']!.verdict).toBe('incomplete')
     expect(byName['made-up-cut.nes']!.reinstall).toBe(false)
-    expect(byName['made-up-port.nes']!.verdict).toBe('incomplete')
-    expect(byName['made-up-port.nes']!.reinstall).toBe(true)
+    expect(byName['made-up-port.sh']!.verdict).toBe('incomplete')
+    expect(byName['made-up-port.sh']!.reinstall).toBe(true)
+    expect(byName['made-up-port.sh']!.reason).toMatch(/Install it again/)
     expect(result.stopped).toBe(false)
     expect(result.limited).toBe(false)
   })
