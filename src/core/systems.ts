@@ -20,6 +20,18 @@ export interface SystemEntry extends SystemInfo {
   checked: string
   /** Shown only when the card's board matches a warning's condition (a V20 clone). Empty for most systems. */
   cloneWarnings: string[]
+  /**
+   * The image files the app may download, in order. Each address is https and listed here, and nothing else is fetched.
+   * Two or more entries are numbered parts (.001, .002 ...). Empty when no direct address is listed: the browser button stays.
+   */
+  downloads: SystemDownload[]
+}
+
+export interface SystemDownload {
+  /** The file name the part is saved under. Plain letters, digits, dots, hyphens, underscores. */
+  name: string
+  /** https address. */
+  url: string
 }
 
 const GROUPS: readonly BoardGroup[] = ['original', 'clone', 'soy-sauce']
@@ -82,8 +94,29 @@ function toEntry(item: unknown): SystemEntry | null {
     cloneWarnings: isStringArray(s.cloneWarnings) ? [...s.cloneWarnings] : [],
     boards,
     sources,
-    checked: s.checked
+    checked: s.checked,
+    downloads: readDownloads(s.downloads)
   }
+}
+
+/** Direct file addresses. A malformed list is dropped (the system is kept, with no direct address). */
+function readDownloads(raw: unknown): SystemDownload[] {
+  if (!Array.isArray(raw)) return []
+  const out: SystemDownload[] = []
+  for (const item of raw) {
+    const d = item as Record<string, unknown>
+    if (!isText(d?.name) || !isText(d?.url)) return []
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(d.name)) return []
+    let url: URL
+    try {
+      url = new URL(d.url)
+    } catch {
+      return []
+    }
+    if (url.protocol !== 'https:' || url.username !== '' || url.password !== '') return []
+    out.push({ name: d.name, url: d.url })
+  }
+  return out
 }
 
 function isText(v: unknown): v is string {
