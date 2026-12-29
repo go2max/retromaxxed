@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react'
 import type { ToolScreen, ToolScreenProps } from '../index'
 import type { CheckStep, CheckUpResult, Verdict } from '../../../../core/check-up-types'
 import { GENUINE_NOTE, HANDHELD_CHECKS, VERDICT_WORD } from '../../../../core/check-up-types'
+import { CompleteGames } from './CompleteGames'
 import './check-up.css'
 
 type Ticks = Partial<Record<string, boolean>>
@@ -207,6 +208,8 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
       <p className="muted small check-genuine">{GENUINE_NOTE}</p>
 
       <DamageSection report={damage} onLook={lookForDamage} />
+
+      <CompleteGames run={run} cancel={cancel} progress={progress} />
 
       <h3>Your own answers</h3>
       <p className="muted small">
