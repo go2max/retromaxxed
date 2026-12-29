@@ -9,79 +9,21 @@
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { realpathOfNearest } from '../real-path'
 import { listDrives as realListDrives } from '../drives'
-import type { Drive, Partition } from '../types'
-import { checkDrive, MAX_CARD_BYTES } from '../safety'
-import { isDifferentCard, partitionsMatch, WRITE_MAX_BYTES, defaultProtectedPaths } from './check'
-import { isInside, isValidDriveId } from './guard'
+import type { Drive } from '../types'
+import { defaultProtectedPaths } from './check'
+import { decideFormat } from './format-look'
 import { createJobFolder, jobPaths, newToken } from './job'
 import { writeFormatJob, type FormatJobFields } from './format-job'
-import { normalizeLabel, MIN_FORMAT_BYTES, MKFS_EXFAT_PATHS, topLevelFolders } from './format-plan'
+import { normalizeLabel, MKFS_EXFAT_PATHS, topLevelFolders } from './format-plan'
 import { privilegedLaunch, runCommand, type CommandRunner } from './platform'
 import { tryAcquireFlashLock } from './lock'
 import { FLASHING_ENABLED } from './switch'
 import { existsSync } from 'node:fs'
 import type { CardShape } from '../games-card'
+import type { FormatTarget, FormatRefusal } from './format-check'
 import type { FormatResult } from './format-helper'
 
-export interface FormatTarget {
-  id: string
-  name: string
-  size: number
-  partitions: Partition[]
-}
-
-export type FormatRefusal =
-  | 'not-allowed'
-  | 'changed'
-  | 'system-card'
-  | 'too-small'
-  | 'too-large'
-  | 'label'
-  | 'name-not-typed'
-  | 'no-tool'
-  | 'busy'
-  | 'off'
-  | 'unsafe-path'
-
-export type FormatCheck = { ok: true } | { ok: false; reason: FormatRefusal; text: string }
-
-const refuse = (reason: FormatRefusal, text: string): FormatCheck => ({ ok: false, reason, text })
-
-/**
- * Decides whether `target` may be formatted. `fresh` is a new listing of the computer. `systemCards` are the cards that
- * must never be formatted (the system card and the one this flow wrote). Mount paths must already be resolved.
- * A card is the system card unless the sizes and partitions show it is a different card: when they can't tell, it is refused.
- */
-export function checkFormatTarget(
-  target: FormatTarget,
-  fresh: Drive[],
-  systemCards: CardShape[] | { size: number | null; partitions: Partition[] }[],
-  platform: NodeJS.Platform,
-  protectedPaths: string[]
-): FormatCheck {
-  if (!isValidDriveId(target.id, platform)) return refuse('not-allowed', 'This is not a drive the app can format.')
-  const now = fresh.find((d) => d.id === target.id)
-  if (!now) return refuse('changed', 'The card is no longer plugged in. Look again.')
-  const safety = checkDrive(now)
-  if (!safety.ok) return refuse('not-allowed', safety.reason)
-  if (now.size === null || now.size > MAX_CARD_BYTES || now.size > WRITE_MAX_BYTES) return refuse('too-large', 'This card is too large to be a games card.')
-  if (now.size < MIN_FORMAT_BYTES) return refuse('too-small', 'This card is too small to be a games card.')
-  for (const part of now.partitions) {
-    if (!part.mountPath) continue
-    for (const place of protectedPaths) {
-      if (isInside(place, part.mountPath, platform)) return refuse('not-allowed', 'This card holds the app or your home folder, so it is not a card the app can format.')
-    }
-  }
-  if (target.name !== now.name || target.size !== now.size || !partitionsMatch(target.partitions, now.partitions)) {
-    return refuse('changed', 'The card changed after you chose it. Look again before formatting.')
-  }
-  for (const known of systemCards) {
-    if (!isDifferentCard(known, now)) {
-      return refuse('system-card', 'This is your system card (or the card this flow wrote). It is never formatted here.')
-    }
-  }
-  return { ok: true }
-}
+export { checkFormatTarget, type FormatTarget, type FormatRefusal, type FormatCheck } from './format-check'
 
 export interface ReadyCheck {
   ok: boolean
@@ -95,8 +37,8 @@ export interface FormatRequest {
   label: string
   /** Top-level folder names to create, as the app knows them (lower case). Invalid names are left out and listed in `left`. */
   folders: string[]
-  /** Files on the card. null when they can't be counted, which counts as "holds files". */
-  filesOnCard: number | null
+  /** Remembered system cards' fingerprints, from the app's records. A match is refused. */
+  rememberedFingerprints: string[]
   /** The name the person typed as the second confirmation. */
   typedName: string | null
   systemCards: CardShape[]
@@ -201,9 +143,6 @@ export async function formatGamesCard(request: FormatRequest, deps: FormatDeps):
   if (!(deps.enabled ?? FLASHING_ENABLED)) return { status: 'refused', reason: 'off', text: 'Formatting is switched off in this version of the app.' }
   const label = normalizeLabel(request.label)
   if (!label) return { status: 'refused', reason: 'label', text: 'The name can be 1 to 11 letters, digits, "_" or "-", and cannot be EASYROMS.' }
-  if (needsTypedName(request.filesOnCard) && request.typedName !== request.target.name) {
-    return { status: 'refused', reason: 'name-not-typed', text: "Type the card's name exactly as it is shown, to confirm." }
-  }
   const folderPick = topLevelFolders(request.folders)
   const platform = deps.platform
   const listDrives = deps.listDrives ?? realListDrives
@@ -227,8 +166,13 @@ export async function formatGamesCard(request: FormatRequest, deps: FormatDeps):
       }))
     )
     const protectedPaths = await Promise.all((deps.protectedPaths ?? defaultProtectedPaths()).map((p) => realpathOfNearest(p)))
-    const verdict = checkFormatTarget(request.target, resolved, request.systemCards, platform, protectedPaths)
-    if (!verdict.ok) return { status: 'refused', reason: verdict.reason, text: verdict.text }
+    const decision = await decideFormat(request.target, resolved, request.systemCards, platform, request.rememberedFingerprints, protectedPaths)
+    if (!decision.ok) return { status: 'refused', reason: decision.reason === 'unreadable' ? 'unreadable' : 'system-card', text: decision.text }
+
+    // Asked only after the card is known to be allowed. The name is needed when files may be there, or the card can't be read.
+    if (decision.needsName && request.typedName !== request.target.name) {
+      return { status: 'refused', reason: 'name-not-typed', text: "Type the card's name exactly as it is shown, to confirm." }
+    }
 
     const exists = deps.exists ?? ((p: string) => existsSync(p))
     if (platform === 'linux') {
@@ -247,7 +191,8 @@ export async function formatGamesCard(request: FormatRequest, deps: FormatDeps):
       systemCards: request.systemCards.map((c) => ({
         size: c.size,
         partitions: c.partitions.map((p) => ({ label: p.label, filesystem: p.filesystem, size: p.size, mountPath: null }))
-      }))
+      })),
+      rememberedFingerprints: request.rememberedFingerprints
     }
     folder = await createJobFolder(deps.jobRoot)
     const token = newToken()

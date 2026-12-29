@@ -26,6 +26,8 @@ export interface FormatJobFields {
   label: string
   /** The cards that must never be formatted: the system card and the card this flow wrote. */
   systemCards: { size: number | null; partitions: Partition[] }[]
+  /** Fingerprints of the remembered system cards. A card with one of these is refused. */
+  rememberedFingerprints: string[]
   token: string
 }
 
@@ -35,7 +37,7 @@ export interface FormatJob extends FormatJobFields {
   digest: string
 }
 
-const FIELD_KEYS = ['targetId', 'targetName', 'expectedSize', 'partitions', 'label', 'systemCards', 'token'] as const
+const FIELD_KEYS = ['targetId', 'targetName', 'expectedSize', 'partitions', 'label', 'systemCards', 'rememberedFingerprints', 'token'] as const
 
 /** SHA-256 of the fields in a fixed order. Any change after the file is written makes the digest wrong. */
 export function formatDigest(fields: FormatJobFields): string {
@@ -66,6 +68,9 @@ export function validateFormatJob(raw: unknown, platform: NodeJS.Platform): Verd
   if (typeof raw.label !== 'string' || !LABEL_FORMAT.test(raw.label) || raw.label === 'EASYROMS') return { ok: false, reason: 'bad label' }
   if (!Array.isArray(raw.systemCards) || raw.systemCards.length > MAX_SYSTEM_CARDS || !raw.systemCards.every(validSystemCard)) {
     return { ok: false, reason: 'bad system cards' }
+  }
+  if (!Array.isArray(raw.rememberedFingerprints) || raw.rememberedFingerprints.length > 200 || !raw.rememberedFingerprints.every((f) => typeof f === 'string' && /^[0-9a-f]{12}$/.test(f))) {
+    return { ok: false, reason: 'bad remembered cards' }
   }
   if (!hex64(raw.token)) return { ok: false, reason: 'bad token' }
   if (typeof raw.digest !== 'string' || !hex64(raw.digest)) return { ok: false, reason: 'bad digest' }

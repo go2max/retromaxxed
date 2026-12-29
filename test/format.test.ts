@@ -24,6 +24,7 @@ import {
 import { createJobFolder, jobPaths } from '../src/core/flash/job'
 import { writeFormatJob, formatDigest, validateFormatJob, FORMAT_KIND, FORMAT_JOB_VERSION, type FormatJobFields } from '../src/core/flash/format-job'
 import { formatInHelper, runFormatHelper, type FormatHelperDeps } from '../src/core/flash/format-helper'
+import { readFormatJob } from '../src/core/flash/format-job'
 
 const MB = 1024 * 1024
 const GB = 1024 * MB
@@ -57,7 +58,7 @@ function card(id: string, name: string, size: number, partitions: Partition[], e
 function targetFor(platform: NodeJS.Platform): FormatTarget {
   const id = platform === 'win32' ? WIN_CARD : platform === 'darwin' ? MAC_CARD : LINUX_CARD
   const dev = platform === 'linux' ? `${LINUX_CARD}1` : null
-  return { id, name: 'SD Card Reader', size: CARD_SIZE, partitions: [part('EASYROMS', 'vfat', CARD_SIZE - 4 * MB, null, dev)] }
+  return { id, name: 'SD Card Reader', size: CARD_SIZE, partitions: [part('SPARE', 'vfat', CARD_SIZE - 4 * MB, null, dev)] }
 }
 
 const SYSTEM_CARD = { size: SYSTEM_SIZE, partitions: [part('BOOT', 'vfat', 256 * MB), part('EASYROMS', 'exfat', SYSTEM_SIZE - 512 * MB)] }
@@ -172,6 +173,7 @@ describe('the format job file', () => {
     expectedSize: CARD_SIZE,
     partitions: [{ label: 'EASYROMS', filesystem: 'vfat', size: CARD_SIZE, mountPath: null }],
     label: 'ROMS2',
+    rememberedFingerprints: [],
     systemCards: [{ size: SYSTEM_SIZE, partitions: [{ label: 'BOOT', filesystem: 'vfat', size: 256 * MB, mountPath: null }] }]
   })
 
@@ -191,7 +193,7 @@ describe('the format job file', () => {
 })
 
 describe('the first look at the card', () => {
-  const linuxList = (extra: Drive[] = []) => [card(LINUX_CARD, 'SD Card Reader', CARD_SIZE, [part('EASYROMS', 'vfat', CARD_SIZE - 4 * MB, null, `${LINUX_CARD}1`)]), ...extra]
+  const linuxList = (extra: Drive[] = []) => [card(LINUX_CARD, 'SD Card Reader', CARD_SIZE, [part('SPARE', 'vfat', CARD_SIZE - 4 * MB, null, `${LINUX_CARD}1`)]), ...extra]
 
   it('accepts the card the person confirmed', () => {
     expect(checkFormatTarget(targetFor('linux'), linuxList(), [SYSTEM_CARD], 'linux', [])).toEqual({ ok: true })
@@ -218,7 +220,7 @@ describe('the first look at the card', () => {
   })
 
   it('refuses the system card and the card this flow wrote, even when only its size matches', () => {
-    const same = { size: CARD_SIZE, partitions: [part('EASYROMS', 'vfat', CARD_SIZE - 4 * MB)] }
+    const same = { size: CARD_SIZE, partitions: [part('SPARE', 'vfat', CARD_SIZE - 4 * MB)] }
     expect(checkFormatTarget(targetFor('linux'), linuxList(), [same], 'linux', [])).toMatchObject({ reason: 'system-card' })
     // A card whose size is unknown cannot be told apart, so it is refused.
     expect(checkFormatTarget(targetFor('linux'), linuxList(), [{ size: null, partitions: [] }], 'linux', [])).toMatchObject({ reason: 'system-card' })
@@ -235,8 +237,8 @@ describe('the first look at the card', () => {
   it('refuses a card that holds the app or the home folder', async () => {
     const mount = join(ROOT, 'inside-protected')
     await mkdir(mount, { recursive: true })
-    const withMount = card(LINUX_CARD, 'SD Card Reader', CARD_SIZE, [part('EASYROMS', 'vfat', CARD_SIZE, mount)])
-    const t = { ...targetFor('linux'), partitions: [part('EASYROMS', 'vfat', CARD_SIZE, mount)] }
+    const withMount = card(LINUX_CARD, 'SD Card Reader', CARD_SIZE, [part('SPARE', 'vfat', CARD_SIZE, mount)])
+    const t = { ...targetFor('linux'), partitions: [part('SPARE', 'vfat', CARD_SIZE, mount)] }
     // The protected folder lies inside the card, so the card holds it.
     expect(checkFormatTarget(t, [withMount], [], 'linux', [join(mount, 'home')])).toMatchObject({ reason: 'not-allowed' })
   })
@@ -247,7 +249,7 @@ function fakeComputer(platform: NodeJS.Platform, opts: { mount?: string | null; 
   const id = platform === 'win32' ? WIN_CARD : platform === 'darwin' ? MAC_CARD : LINUX_CARD
   const calls: { file: string; args: string[]; input?: string }[] = []
   const state = {
-    partitions: [part('EASYROMS', 'vfat', CARD_SIZE - 4 * MB, null, platform === 'linux' ? `${LINUX_CARD}1` : null)],
+    partitions: [part('SPARE', 'vfat', CARD_SIZE - 4 * MB, null, platform === 'linux' ? `${LINUX_CARD}1` : null)],
     size: CARD_SIZE,
     lists: 0,
     failOn: null as string | null,
@@ -298,7 +300,8 @@ async function jobFor(platform: NodeJS.Platform, label = 'ROMS2') {
       expectedSize: CARD_SIZE,
       partitions: t.partitions.map((p) => ({ label: p.label, filesystem: p.filesystem, size: p.size, mountPath: null })),
       label,
-      systemCards: [SYSTEM_CARD]
+      systemCards: [SYSTEM_CARD],
+      rememberedFingerprints: []
     },
     platform
   )
@@ -358,7 +361,7 @@ describe('the helper on Linux, with fake runners', () => {
 
   it('a failed umount changes nothing and says so', async () => {
     const fake = fakeComputer('linux', { mount: '/media/x' })
-    fake.state.partitions = [part('EASYROMS', 'vfat', CARD_SIZE - 4 * MB, '/media/x', `${LINUX_CARD}1`)]
+    fake.state.partitions = [part('SPARE', 'vfat', CARD_SIZE - 4 * MB, '/media/x', `${LINUX_CARD}1`)]
     const base = fake.runner
     fake.runner = async (file, args, opts) => {
       if (file === '/usr/bin/umount') throw new Error('busy')
@@ -442,7 +445,7 @@ describe('the whole flow from the app, with the helper run in-process', () => {
   }
 
   function requestFor(platform: NodeJS.Platform, over: Partial<FormatRequest> = {}): FormatRequest {
-    return { target: targetFor(platform), label: 'roms2', folders: ['gba', 'nes', 'pico-8/carts'], filesOnCard: 0, typedName: null, systemCards: [SYSTEM_CARD], ...over }
+    return { target: targetFor(platform), label: 'roms2', folders: ['gba', 'nes', 'pico-8/carts'], typedName: 'SD Card Reader', systemCards: [SYSTEM_CARD], rememberedFingerprints: [], ...over }
   }
 
   it('Linux: a card with no files is formatted, checked, and reported ready with its folders', async () => {
@@ -458,14 +461,14 @@ describe('the whole flow from the app, with the helper run in-process', () => {
 
   it('a card with files needs the name typed, and refuses without it', async () => {
     const fake = fakeComputer('linux')
-    const outcome = await formatGamesCard(requestFor('linux', { filesOnCard: 3, typedName: 'wrong' }), await appDeps('linux', fake))
+    const outcome = await formatGamesCard(requestFor('linux', { typedName: 'wrong' }), await appDeps('linux', fake))
     expect(outcome).toMatchObject({ status: 'refused', reason: 'name-not-typed' })
     expect(fake.calls).toEqual([])
   })
 
   it('a card whose files cannot be counted needs the name typed too', async () => {
     const fake = fakeComputer('linux')
-    const outcome = await formatGamesCard(requestFor('linux', { filesOnCard: null, typedName: null }), await appDeps('linux', fake))
+    const outcome = await formatGamesCard(requestFor('linux', { typedName: null }), await appDeps('linux', fake))
     expect(outcome).toMatchObject({ status: 'refused', reason: 'name-not-typed' })
   })
 
@@ -556,5 +559,102 @@ describe('ledger-style result and the file check', () => {
     for (const name of ['gba', 'nes', 'snes', 'genesis', 'pico-8', 'psp', '3do', 'amiga']) {
       expect(folderProblem(name)).toBeNull()
     }
+  })
+})
+
+import { decideFormat, rememberedSystem, systemLook, unreadableDecision, visibleNames } from '../src/core/flash/format-look'
+import { fingerprintOf } from '../src/core/save-vault'
+
+describe('without the system card plugged in (one card reader)', () => {
+  const plain = (...parts: Partition[]): Drive => card(LINUX_CARD, 'SD Card Reader', CARD_SIZE, parts)
+  const none = new Map<string, string[] | null>()
+  const asTarget = (c: Drive) => ({ id: c.id, name: c.name, size: c.size ?? 0, partitions: c.partitions })
+
+  it('a: refuses a card that looks like a system card, whatever else is known', () => {
+    expect(systemLook(plain(part('BOOT', 'vfat', MB)), none)).toMatch(/BOOT/)
+    expect(systemLook(plain(part('EMUELEC', 'vfat', MB)), none)).toMatch(/EMUELEC/)
+    expect(systemLook(plain(part('EASYROMS', 'exfat', MB)), none)).toMatch(/EASYROMS/)
+    expect(systemLook(plain(part(null, 'ext4', MB)), none)).toMatch(/Linux/)
+    expect(systemLook(plain(part(null, 'Linux', MB)), none)).toMatch(/Linux/)
+    expect(systemLook(plain(part(null, 'vfat', MB), part(null, 'vfat', MB), part(null, 'vfat', MB)), none)).toMatch(/more than two/)
+    expect(systemLook(plain(part('ROMS2', 'exfat', CARD_SIZE)), none)).toBeNull()
+  })
+
+  it('a: refuses start-up files (boot.ini, extlinux, .dtb) at the top of a mounted partition', async () => {
+    for (const name of ['boot.ini', 'extlinux', 'rk3326-v12.dtb']) {
+      const dir = await mkdtemp(join(ROOT, 'look-'))
+      await mkdir(join(dir, 'extlinux' === name ? 'extlinux' : ''), { recursive: true }).catch(() => undefined)
+      if (name !== 'extlinux') await writeFile(join(dir, name), 'x')
+      const c = plain(part(null, 'vfat', CARD_SIZE, dir))
+      const tops = new Map([[dir, await readdir(dir)]])
+      expect(systemLook(c, tops)).toMatch(/start-up files/)
+    }
+    const quiet = await mkdtemp(join(ROOT, 'look-'))
+    await writeFile(join(quiet, 'notes.txt'), 'x')
+    expect(systemLook(plain(part(null, 'vfat', CARD_SIZE, quiet)), new Map([[quiet, ['notes.txt']]]))).toBeNull()
+  })
+
+  it('b: refuses a card whose fingerprint is remembered as a system card, and allows others', async () => {
+    const c = plain(part(null, 'vfat', CARD_SIZE - 4 * MB))
+    const fp = fingerprintOf(c)!
+    expect(rememberedSystem(c, [fp])).toBe(true)
+    expect(await decideFormat(asTarget(c), [c], [], 'linux', [fp], [])).toMatchObject({ ok: false, reason: 'system-card' })
+    expect(await decideFormat(asTarget(c), [c], [], 'linux', ['000000000000'], [])).toMatchObject({ ok: true })
+  })
+
+  it('c: an unreadable partition is refused, except one common type (name typed) or no partitions', async () => {
+    const two = plain(part(null, 'vfat', MB), part(null, 'vfat', MB))
+    expect(unreadableDecision(two, none)).toMatchObject({ refuse: expect.stringMatching(/can't read/) })
+    expect(await decideFormat(asTarget(two), [two], [], 'linux', [], [])).toMatchObject({ ok: false, reason: 'unreadable' })
+
+    const unknownType = plain(part(null, null, CARD_SIZE))
+    expect(await decideFormat(asTarget(unknownType), [unknownType], [], 'linux', [], [])).toMatchObject({ ok: false, reason: 'unreadable' })
+
+    const common = plain(part(null, 'vfat', CARD_SIZE - 4 * MB))
+    expect(await decideFormat(asTarget(common), [common], [], 'linux', [], [])).toMatchObject({ ok: true, needsName: true, files: null })
+
+    const empty = card(LINUX_CARD, 'SD Card Reader', CARD_SIZE, [])
+    expect(await decideFormat(asTarget(empty), [empty], [], 'linux', [], [])).toMatchObject({ ok: true, needsName: false })
+  })
+
+  it('d: with both cards in, the system card is refused by its size and layout as before', async () => {
+    const c = plain(part(null, 'vfat', CARD_SIZE - 4 * MB))
+    const d = await decideFormat(asTarget(c), [c], [{ size: CARD_SIZE, partitions: c.partitions }], 'linux', [], [])
+    expect(d).toMatchObject({ ok: false, reason: 'system-card' })
+  })
+
+  it('counting: hidden and system folders are not files, so an empty new card needs no name', async () => {
+    expect(visibleNames(['System Volume Information', '.Trashes', '.fseventsd', '.Spotlight-V100', 'gba'])).toEqual(['gba'])
+    const dir = await mkdtemp(join(ROOT, 'count-'))
+    for (const n of ['System Volume Information', '.Trashes', '.fseventsd', '.Spotlight-V100']) await mkdir(join(dir, n))
+    const c = plain(part(null, 'exfat', CARD_SIZE, dir))
+    const quiet = await decideFormat(asTarget(c), [c], [], 'linux', [], [])
+    expect(quiet).toMatchObject({ ok: true, needsName: false, files: 0 })
+    await writeFile(join(dir, 'game.zip'), 'x')
+    expect(await decideFormat(asTarget(c), [c], [], 'linux', [], [])).toMatchObject({ ok: true, needsName: true, files: 1 })
+  })
+
+  it('the helper repeats the look from its own listing, even when the job says nothing', async () => {
+    const fake = fakeComputer('linux')
+    fake.state.partitions = [part('BOOT', 'vfat', CARD_SIZE - 4 * MB, null, `${LINUX_CARD}1`)]
+    const folder = await createJobFolder(ROOT)
+    const path = await writeFormatJob(
+      folder,
+      {
+        targetId: LINUX_CARD,
+        targetName: 'SD Card Reader',
+        expectedSize: CARD_SIZE,
+        partitions: [{ label: 'BOOT', filesystem: 'vfat', size: CARD_SIZE - 4 * MB, mountPath: null }],
+        label: 'ROMS2',
+        systemCards: [],
+        rememberedFingerprints: []
+      },
+      'linux'
+    )
+    const verdict = await readFormatJob(path, 'linux')
+    expect(verdict.ok).toBe(true)
+    const result = await formatInHelper((verdict as { ok: true; job: Parameters<typeof formatInHelper>[0] }).job, helperDeps('linux', fake))
+    expect(result).toMatchObject({ status: 'refused' })
+    expect(fake.calls).toEqual([])
   })
 })

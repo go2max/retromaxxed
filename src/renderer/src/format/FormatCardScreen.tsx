@@ -8,11 +8,14 @@ interface CardRow {
   isSystem: boolean
   verdict: { ok: boolean; text: string } | null
   filesOnCard: number | null
+  /** The server's decision: the name must be typed (the card may hold files, or can't be read). */
+  needsName: boolean
   partitions: { label: string | null; filesystem: string | null; size: number | null; mounted: boolean }[]
 }
 
 interface ViewResult {
   enabled: boolean
+  systemFound: boolean
   cards: CardRow[]
 }
 
@@ -32,8 +35,8 @@ function gigabytes(bytes: number | null): string {
 }
 
 function filesWords(card: CardRow): string {
-  if (card.filesOnCard === null) return "Couldn't count the files. Treat it as holding files."
-  if (card.filesOnCard === 0) return 'Empty'
+  if (card.filesOnCard === null) return "Couldn't count the files. Type the name to confirm."
+  if (card.filesOnCard === 0) return 'No files'
   return `${card.filesOnCard} top-level ${card.filesOnCard === 1 ? 'item' : 'items'}`
 }
 
@@ -60,7 +63,7 @@ export function FormatCardScreen({ systemDriveId, onExit }: { systemDriveId: str
   }, [systemDriveId])
 
   const card = view?.cards.find((c) => c.id === chosen) ?? null
-  const needsTyped = card !== null && (card.filesOnCard === null || card.filesOnCard > 0)
+  const needsTyped = card !== null && card.needsName
   const typedOk = !needsTyped || (card !== null && typed === card.name)
   const labelOk = /^[A-Za-z0-9_-]{1,11}$/.test(label.trim()) && label.trim().toUpperCase() !== 'EASYROMS'
   const canRun = card !== null && card.verdict?.ok === true && sure && typedOk && labelOk && phase === 'pick'
@@ -101,6 +104,11 @@ export function FormatCardScreen({ systemDriveId, onExit }: { systemDriveId: str
 
       {view && phase === 'pick' && (
         <>
+          {!view.systemFound && (
+            <p>
+              Your handheld’s card is not in the reader. That is fine. A card that looks like a system card, or that is remembered as one, is still refused.
+            </p>
+          )}
           <h3>Choose the card</h3>
           <ul className="list" style={{ listStyle: 'none', padding: 0 }}>
             {view.cards.map((c) => (
@@ -112,6 +120,7 @@ export function FormatCardScreen({ systemDriveId, onExit }: { systemDriveId: str
                     value={c.id}
                     checked={chosen === c.id}
                     disabled={c.verdict?.ok !== true}
+                    aria-describedby={c.verdict && !c.verdict.ok ? `why-${c.id}` : undefined}
                     onChange={() => {
                       setChosen(c.id)
                       setBackupWords(null)
@@ -122,7 +131,11 @@ export function FormatCardScreen({ systemDriveId, onExit }: { systemDriveId: str
                 <p style={{ margin: '4px 0 0 24px' }}>
                   {c.partitions.length} {c.partitions.length === 1 ? 'partition' : 'partitions'}. {filesWords(c)}.
                 </p>
-                {c.verdict && !c.verdict.ok && <p style={{ margin: '4px 0 0 24px' }}>{c.verdict.text}</p>}
+                {c.verdict && !c.verdict.ok && (
+                  <p id={`why-${c.id}`} style={{ margin: '4px 0 0 24px' }}>
+                    Not used: {c.verdict.text}
+                  </p>
+                )}
               </li>
             ))}
             {view.cards.length === 0 && <li>No card is in the reader.</li>}

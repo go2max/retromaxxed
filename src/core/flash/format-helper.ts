@@ -14,7 +14,7 @@ import { listDrives as realListDrives } from '../drives'
 import { FLASHING_ENABLED } from './switch'
 import { jobPaths } from './job'
 import { readFormatJob, type FormatJob } from './format-job'
-import { checkFormatTarget } from './format'
+import { decideFormat } from './format-look'
 import { linuxPartitionDevice, linuxSteps, macStep, MKFS_EXFAT_PATHS, windowsStep, type FormatSpec, type FormatStep } from './format-plan'
 import { runCommand, type CommandRunner } from './platform'
 
@@ -50,8 +50,11 @@ function failedAfter(token: string, reason: string, touched: boolean): FormatRes
   return { token, status: 'failed', reason, cardTouched: touched }
 }
 
-/** Lists the drives and runs the checks against the job's card. Returns the card or the refusal reason. */
-async function confirmCard(job: FormatJob, deps: FormatHelperDeps): Promise<{ ok: true; drive: Drive } | { ok: false; reason: string }> {
+/**
+ * Lists the drives and runs the checks against the job's card. The first look reads the card's files (they are readable
+ * while it is mounted); the second look, after the unmount, does not. Returns the card or the refusal reason.
+ */
+async function confirmCard(job: FormatJob, deps: FormatHelperDeps, recheck: boolean): Promise<{ ok: true; drive: Drive } | { ok: false; reason: string }> {
   let list: Drive[]
   try {
     list = await deps.listDrives(deps.platform)
@@ -60,14 +63,16 @@ async function confirmCard(job: FormatJob, deps: FormatHelperDeps): Promise<{ ok
   }
   const fresh = list.find((d) => d.id === job.targetId)
   if (!fresh) return { ok: false, reason: 'The card is no longer listed.' }
-  const verdict = checkFormatTarget(
+  const decision = await decideFormat(
     { id: job.targetId, name: job.targetName, size: job.expectedSize, partitions: job.partitions },
     list,
     job.systemCards,
     deps.platform,
-    []
+    job.rememberedFingerprints,
+    [],
+    recheck
   )
-  if (!verdict.ok) return { ok: false, reason: verdict.text }
+  if (!decision.ok) return { ok: false, reason: decision.text }
   return { ok: true, drive: fresh }
 }
 
@@ -102,7 +107,7 @@ export async function formatInHelper(job: FormatJob, overrides: Partial<FormatHe
   }
 
   // The first look: the card must be the one confirmed.
-  const first = await confirmCard(job, deps)
+  const first = await confirmCard(job, deps, false)
   if (!first.ok) return { token, status: 'refused', reason: first.reason }
 
   const steps = stepsFor(job, platform, mkfsPath)
@@ -120,7 +125,7 @@ export async function formatInHelper(job: FormatJob, overrides: Partial<FormatHe
   }
 
   // The drive is listed again right before the first change, so a card swapped in between is refused.
-  const second = await confirmCard(job, deps)
+  const second = await confirmCard(job, deps, true)
   if (!second.ok) return { token, status: 'refused', reason: second.reason }
 
   // The first change. From here, a failure may have changed the card.
