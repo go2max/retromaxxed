@@ -41,6 +41,13 @@ function call(name: string, ...args: unknown[]): Promise<any> {
   return Promise.resolve(fn({}, ...args))
 }
 
+/** Image checks report progress to the window that asked, so they need a sender. */
+function callFromWindow(name: string, ...args: unknown[]): Promise<any> {
+  const fn = electron.handlers.get(name)
+  if (!fn) throw new Error(`no handler ${name}`)
+  return Promise.resolve(fn({ sender: { send: () => undefined, isDestroyed: () => false } }, ...args))
+}
+
 function host(): MoveHost {
   return {
     findCard: async (id) => (id === SAMPLE ? sample : null),
@@ -144,5 +151,55 @@ describe('step 7 (games card): wrong choices and ids are refused', () => {
     expect(unknown === null || unknown?.status === 'refused' || unknown?.status === 'failed').toBe(true)
     const path = await call('move:games-choice', SAMPLE, 'separate', WRONG_FOLDER)
     expect(path === null || path?.status === 'refused' || path?.status === 'failed' || path?.gamesCard == null).toBe(true)
+  })
+})
+
+describe('step 3 (download and hash): wrong ids and values are refused', () => {
+  it('the practice image is the one image step 3 takes from the practice card, and a real card gets no image from it', async () => {
+    expect((await callFromWindow('move:practice-image', NOT_A_CARD))?.status).toBe('failed')
+    const ok = await callFromWindow('move:practice-image', SAMPLE)
+    expect(ok?.status === 'checked' || ok?.view?.image != null).toBe(true)
+    expect((await callFromWindow('move:pick-image', SAMPLE))?.status).toBe('failed')
+  })
+
+  it('a typed hash that is not a hash, or not a string, is refused', async () => {
+    await callFromWindow('move:practice-image', SAMPLE)
+    const notHash = await call('move:hash-check', SAMPLE, '../../etc/passwd')
+    expect(notHash === null || notHash.status !== 'matches').toBe(true)
+    expect(await call('move:hash-check', SAMPLE, 123)).toBeNull()
+    expect(await call('move:hash-check', NOT_A_CARD, 'a'.repeat(64))).toBeNull()
+  })
+
+  it('the "not checked" tick takes only true or false, and a card id that is not a card gets nothing', async () => {
+    await callFromWindow('move:practice-image', SAMPLE)
+    expect(await call('move:acknowledge-unchecked', SAMPLE, 'yes')).toBeNull()
+    expect(await call('move:acknowledge-unchecked', NOT_A_CARD, true)).toBeNull()
+  })
+})
+
+describe('step 4 (write): wrong ids and values are refused before anything is written', () => {
+  it('a wrong typed word is refused, and a card id that is not a card or not text is refused', async () => {
+    await callFromWindow('move:practice-image', SAMPLE)
+    expect(await call('move:write', SAMPLE, 'any-card', 'not the word', false, false, false)).toEqual({ status: 'blocked', why: 'wrong-word' })
+    expect(await call('move:write', SAMPLE, 42, 'not the word', false, false, false)).toEqual({ status: 'blocked', why: 'no-card' })
+    expect(await call('move:write', NOT_A_CARD, 'any-card', 'not the word', false, false, false)).toEqual({ status: 'blocked', why: 'no-card' })
+  })
+
+  it('a practice run for a card id that is not there gets no plan', async () => {
+    await callFromWindow('move:practice-image', SAMPLE)
+    const bad = await call('move:practice-run', SAMPLE, NOT_A_CARD)
+    expect(bad === null || bad?.status === 'failed' || bad?.status === 'refused' || bad?.status === 'blocked' || bad?.plan == null).toBe(true)
+    expect(await call('move:practice-run', SAMPLE, 42)).toBeNull()
+    expect(await call('move:practice-run', NOT_A_CARD, 'any-card')).toBeNull()
+  })
+
+  it('the Rufus step refuses a card id that is not a card', async () => {
+    await callFromWindow('move:practice-image', SAMPLE)
+    const bad = await call('move:rufus-card', SAMPLE, NOT_A_CARD)
+    expect(bad?.status === 'failed' || bad?.reason === 'no-card').toBe(true)
+  })
+
+  it('the switch that allows writing takes only true or false', async () => {
+    expect(await call('move:allow-writing', 'yes')).toBe(false)
   })
 })
