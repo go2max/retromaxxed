@@ -112,7 +112,11 @@ export function cardFilesStep(checks: PartitionCheck[] | undefined): CheckStep {
   const title = 'Card file list'
   if (!checks) return step('card-files', title, 'unknown', "The card's file list was not checked.")
   if (checks.length === 0) return step('card-files', title, 'fine', 'This card has no exFAT partition, so there is no file list to check.')
-  const details = checks.flatMap((c) => c.lines).map((line) => safe(line.replace(/ Affected: .*$/, ''), 200))
+  // The handheld reason is added once, below, so the check's own copy of it is left out here.
+  const details = checks
+    .flatMap((c) => c.lines)
+    .filter((line) => !line.startsWith('Your handheld may refuse to save on this card.'))
+    .map((line) => safe(line.replace(/ Affected: .*$/, ''), 200))
   if (checks.some((c) => c.verdict === 'dont-write')) {
     return step('card-files', title, 'look', BLOCK_SENTENCE, 'Make a full backup on the Backup tab before you change anything on this card.', [
       BLOCK_DETAIL,
