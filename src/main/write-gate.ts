@@ -104,13 +104,18 @@ export async function checkCardFiles(drive: Drive, vault: string | null, platfor
     const label = partition.label ?? partition.realLabel ?? null
     const size = partition.size
     const direct = await directCheck(drive, index, partition, platform, when)
-    if (direct) {
+    // A check that couldn't be finished (the card is busy, the tool failed) says nothing new: an earlier result stays.
+    if (direct && direct.verdict !== 'could-not-check') {
       checks.push(direct)
       continue
     }
     const kept = usable?.checks.find((c) => c.index === index && c.size === size)
     if (kept) {
       checks.push({ ...kept, direct: false })
+      continue
+    }
+    if (direct) {
+      checks.push(direct)
       continue
     }
     checks.push({
@@ -129,7 +134,7 @@ export async function checkCardFiles(drive: Drive, vault: string | null, platfor
     })
   }
   // Only real checks replace the stored result: a "couldn't check" never overwrites a "don't write".
-  if (vault && fingerprint && checks.length > 0 && checks.every((c) => c.direct)) await writeStore(vault, fingerprint, drive.id, checks)
+  if (vault && fingerprint && checks.length > 0 && checks.every((c) => c.direct && c.verdict !== 'could-not-check')) await writeStore(vault, fingerprint, drive.id, checks)
   return checks
 }
 

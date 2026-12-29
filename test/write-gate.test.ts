@@ -149,6 +149,11 @@ describe('the main-process gate', () => {
     partitions: [{ label: 'EASYROMS', filesystem, size, mountPath: null, device }]
   })
 
+  // The direct read of a partition is the Linux way; the Mac and Windows ways are tested in system-check tests.
+  const realPlatform = process.platform
+  beforeAll(() => Object.defineProperty(process, 'platform', { value: 'linux' }))
+  afterAll(() => Object.defineProperty(process, 'platform', { value: realPlatform }))
+
   beforeAll(() => {
     writeFileSync(image, built.bytes)
     writeFileSync(damagedImage, damaged.bytes)
@@ -179,6 +184,17 @@ describe('the main-process gate', () => {
     const gate = await gateCardWrite(drive, vault)
     expect(gate.ok).toBe(false)
     forgetGate(drive)
+  })
+
+  it('a check that couldn\'t be finished never replaces a stored "don\'t write"', async () => {
+    const drive = driveFor(null, built.bytes.length)
+    const vault = join(dir, 'vault-unfinished')
+    const key = fingerprintOf(drive) as string
+    await writeStore(vault, key, drive.id, [{ ...check('dont-write'), size: built.bytes.length }])
+    // On a Mac without a usable device name the tool isn't run, which gives "couldn't check".
+    const checks = await checkCardFiles(drive, vault, 'darwin')
+    expect(checks.map((c) => c.verdict)).toEqual(['dont-write'])
+    expect((await readStore(vault, key))?.checks[0]?.verdict).toBe('dont-write')
   })
 
   it('says "couldn\'t check" when there is no stored result and the partition can\'t be read: not a block', async () => {
