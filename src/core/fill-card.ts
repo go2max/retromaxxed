@@ -20,6 +20,7 @@ import { createReadStream, type Stats } from 'node:fs'
 import { lstat, mkdir, open, readdir, readFile, realpath, rename, statfs } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import { consoleInfo, consoleName } from './consoles'
+import { isNeverIndexName } from './never-index'
 import { isSaveFileName } from './saves'
 import { copyJobs, nameProblem, reservedNameProblem, STUDIO, toJob, type Job, type PlacedRecord, type SourceFile } from './bring-over'
 import type { CopyOutcome } from './move-types'
@@ -247,6 +248,7 @@ async function walkSection(root: string, section: string, relParts: string[], de
       note(walk, full, 'A link: links are never followed, so it was left out.')
       continue
     }
+    if (isNeverIndexName(e.name)) continue
     if (low.startsWith('._') || LEFTOVER_NAMES.has(low)) {
       note(walk, full, 'A computer leftover (not a game).')
       continue
@@ -291,6 +293,7 @@ async function walkSource(root: string): Promise<Walked> {
       note(walk, e.name, 'A link: links are never followed, so it was left out.')
       continue
     }
+    if (isNeverIndexName(e.name)) continue
     if (low.startsWith('._') || LEFTOVER_NAMES.has(low) || LEFTOVER_FOLDERS.has(low)) {
       note(walk, e.name, 'A computer leftover (not a game).')
       continue
@@ -411,6 +414,8 @@ async function walkCardCopy(source: FillSource): Promise<Walked> {
     const top = parts[0] ?? ''
     const low = lower(top)
     const name = parts[parts.length - 1] ?? ''
+    // The Spotlight marker stays on the card on purpose: it is not a game, not copied, and not counted or listed.
+    if (isNeverIndexName(name)) continue
     if (parts.length === 1) {
       // Same order as the folder walk: a computer leftover is named as one, before the "top of the folder" rule.
       const leftover = lower(top).startsWith('._') || LEFTOVER_NAMES.has(lower(top))

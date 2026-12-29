@@ -267,7 +267,7 @@ describe('the known list and the Spotlight marker', () => {
     const plan = await planFillFromCopy(copyFile, target)
     try {
       expect(plan.jobs.some((j) => j.rel.includes('metadata_never_index'))).toBe(false)
-      expect(plan.leftOut.some((l) => l.rel === '.metadata_never_index')).toBe(true)
+      expect(plan.leftOut.some((l) => l.rel === '.metadata_never_index')).toBe(false)
     } finally {
       await plan.closeSource?.()
     }
