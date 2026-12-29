@@ -36,6 +36,8 @@ afterAll(() => rmSync(WORK, { recursive: true, force: true }))
 function makeOldCard(path: string): void {
   const b = Buffer.alloc(OLD_BYTES)
   for (let i = 0; i < b.length; i++) b[i] = (i * 31 + (i >>> 9)) & 0xff
+  // The table is zero except for the three slots below: junk in the unused slot would be a bad table.
+  b.fill(0, 446, 510)
   const slot = (i: number, flag: number, type: number, start: number, count: number) => {
     const at = 446 + i * 16
     b[at] = flag
