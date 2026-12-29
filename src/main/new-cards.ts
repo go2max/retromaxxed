@@ -295,6 +295,11 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
   let saved_: SavedNewCards = saved
   let acceptedDrive: { id: string; size: number } | null = null
   let runningAbort: AbortController | null = null
+  // Each Start gets its own stop switch the moment it is pressed, before anything is looked up, and keeps it for the
+  // whole run. A Stop reaches all of them: a run in its first moment, one between two parts, and one still waiting for
+  // its turn. So the page never says "Stopped" while a card is still written.
+  let startAbort = new AbortController()
+  const starts = new Set<AbortController>()
   let notice: string | null = null
   const file = (): string => join(host.dataFolder(), SAVED_FILE)
 
@@ -376,8 +381,9 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
   }
 
   const runWork = async (drive: Drive, kind: 'old' | 'system' | 'games'): Promise<void> => {
-    const controller = new AbortController()
+    const controller = startAbort
     runningAbort = controller
+    if (controller.signal.aborted) return apply({ type: 'stop' })
     const progress: WorkProgress = (p) => {
       // In memory only: progress is not saved, so a restart shows the step as stopped instead.
       saved_ = { ...saved_, state: { ...saved_.state, progress: p } }
@@ -453,8 +459,9 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
 
   /** The look of the menu, copied onto the system card. Ends the step only when it is done; otherwise the look stays pending. */
   const runLook = async (drive: Drive): Promise<void> => {
-    const controller = new AbortController()
+    const controller = startAbort
     runningAbort = controller
+    if (controller.signal.aborted) return apply({ type: 'stop' })
     const progress: WorkProgress = (p) => {
       saved_ = { ...saved_, state: { ...saved_.state, progress: p } }
     }
@@ -633,13 +640,28 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
       }
       if (event.type === 'stop') {
         // Not queued: a stop has to reach the running step now.
-        runningAbort?.abort()
+        for (const run of starts) run.abort()
         return apply({ type: 'stop' }).then(() => view())
       }
+      if (event.type !== 'start' && event.type !== 'eject-again') {
+        return serial(async () => {
+          notice = null
+          await handle(event)
+          return view()
+        })
+      }
+      const mine = new AbortController()
+      starts.add(mine)
       return serial(async () => {
-        notice = null
-        await handle(event)
-        return view()
+        try {
+          if (mine.signal.aborted) return view()
+          startAbort = mine
+          notice = null
+          await handle(event)
+          return view()
+        } finally {
+          starts.delete(mine)
+        }
       })
     },
     /** Waits for the event queue to empty, and returns the view. Used by tests. */

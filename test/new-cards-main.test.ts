@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest'
 vi.mock('electron', () => ({ ipcMain: { handle: () => undefined } }))
 
 import type { Drive, Partition } from '../src/core/types'
-import { initialState, type CardSeen, type NewCardsState } from '../src/core/new-cards'
+import { initialState, nextState, type CardSeen, type NewCardsState } from '../src/core/new-cards'
 import {
   createNewCards,
   parseWindowEvent,
@@ -237,22 +237,39 @@ describe('new cards: the whole flow with fakes', () => {
     expect(v.notice).toMatch(/file-list check/)
   })
 
-  it('stop during the copy ends it as stopped, and nothing else is done', async () => {
-    const w = world()
-    let release!: () => void
-    w.work.copyWait = new Promise<void>((r) => (release = r))
-    w.cards.set('old', drive('old', 32 * GB))
-    const c = createNewCards(w.host, { state: initialState(), copy: null, systemPrint: null, lookPending: false, gamesPrint: null, gamesPending: false }, false)
-    await c.event({ type: 'check-card', driveId: 'old' })
-    const running = c.event({ type: 'start' })
-    await new Promise((r) => setTimeout(r, 5))
-    await c.event({ type: 'stop' })
-    await running
-    release()
-    await c.idle()
-    expect(c.view().page.step).toBe('old-card')
-    expect(c.view().page.lines.join(' ')).toMatch(/Start again|closed|Stopped|copy/i)
-    expect(w.calls.eject).toBe(0)
+  it('stop at any moment ends the copy: at once, in the first moment, while it runs, and for a second start still waiting', async () => {
+    for (const wait of [null, 0, 1, 5, 40]) {
+      const w = world()
+      let release!: () => void
+      w.work.copyWait = new Promise<void>((r) => (release = r))
+      w.cards.set('old', drive('old', 32 * GB))
+      const c = createNewCards(w.host, { state: initialState(), copy: null, systemPrint: null, lookPending: false, gamesPrint: null, gamesPending: false }, false)
+      await c.event({ type: 'check-card', driveId: 'old' })
+      const running = c.event({ type: 'start' })
+      const again = c.event({ type: 'start' })
+      if (wait !== null) await new Promise((r) => setTimeout(r, wait))
+      await c.event({ type: 'stop' })
+      // Without the stop both would wait here for ever.
+      await Promise.all([running, again])
+      await c.idle()
+      expect(w.calls.copy, `stop after ${wait}`).toBeLessThanOrEqual(1)
+      expect(c.view().busy).toBe(false)
+      expect(c.view().page.step).toBe('old-card')
+      expect(c.view().page.button?.id).not.toBe('next')
+      expect(w.calls.eject).toBe(0)
+      // A new start after the stop works again.
+      release()
+      await c.event({ type: 'check-card', driveId: 'old' })
+      expect((await c.event({ type: 'start' })).page.button?.id, `new start after ${wait}`).toBe('next')
+    }
+  })
+
+  it('a stopped write never says that nothing changed on the card', () => {
+    const stopped = (step: 'old-card' | 'system-card' | 'games-card') =>
+      nextState({ ...initialState(), step, phase: 'working' }, { type: 'stop' }, world().host.context()).reason
+    expect(stopped('old-card')).toMatch(/Nothing on the old card was changed/)
+    expect(stopped('system-card')).toMatch(/isn't finished/)
+    expect(stopped('games-card')).toMatch(/isn't finished/)
   })
 
   it('"Finish" starts fresh for the next pair, keeps the old card known, and works only at the end', async () => {
