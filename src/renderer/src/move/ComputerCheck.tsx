@@ -104,6 +104,6 @@ export function ComputerCheck({ driveId }: { driveId: string }) {
 function spaceSummary(disks: DiskRow[]): string {
   if (disks.length === 0) return ''
   return disks
-    .map((d) => (d.needed === 0 ? `${d.name} needs no space.` : `${d.name} needs ${formatFreeUp(d.needed)} and has ${formatFreeUp(d.free ?? 0)} free.`))
+    .map((d) => (d.needed === 0 ? `${d.name} has enough space for the steps still to do.` : `${d.name} needs ${formatFreeUp(d.needed)} and has ${formatFreeUp(d.free ?? 0)} free.`))
     .join(' ')
 }
