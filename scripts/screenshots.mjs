@@ -14,6 +14,10 @@ try {
     process.exitCode = 1
   })
   await page.emulateMedia({ colorScheme: 'light' })
+  // The first page asks how much the app should do. It is answered here, once, before any card is shown.
+  await page.getByRole('heading', { name: 'How much should the app do for you?' }).waitFor()
+  await page.screenshot({ path: `${folder}/app-question.png` })
+  await page.getByRole('button', { name: 'Do it for me' }).click()
   await page.getByRole('button', { name: 'Try a sample card' }).waitFor()
   await page.screenshot({ path: `${folder}/app-welcome.png` })
 

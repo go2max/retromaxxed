@@ -60,6 +60,7 @@ import { moveReading } from './move'
 import { handheldChecking } from './handheld'
 import { toolsRunning } from './tools'
 import { applySavedTheme, registerThemeHandlers, windowBackground } from './theme'
+import { installHelpGate, loadHelpLevel, registerHelpLevelHandlers } from './help-level'
 import { registerTools } from './tools'
 import { registerSaveHandlers } from './saves'
 import type {
@@ -367,6 +368,9 @@ function progressSender(sender: WebContents, channel: string = 'backup:progress'
     flush
   }
 }
+
+// Every card handler below goes through the help gate: nothing on a card is read until the person has answered the first question.
+installHelpGate()
 
 // The window can only ask for these things. It never sends a file path, so it can't point us at a computer's own files.
 registerTools({
@@ -1113,6 +1117,7 @@ ipcMain.handle('cheats:save', async (_event, id: unknown, gameId: unknown, codes
 })
 
 registerThemeHandlers()
+registerHelpLevelHandlers()
 
 ipcMain.handle('links:project', () => shell.openExternal(SITE))
 ipcMain.handle('links:handheld-app', () => shell.openExternal(handheldSourceUrl(__BUILD_COMMIT__)))
@@ -1255,6 +1260,8 @@ void app.whenReady().then(() => {
   registerCrashHandlers(cleanupBlocked, changeSentenceForBanner)
   registerSettingsPlaceHandlers()
   if (runSelfCheckIfRequested()) return
+  // The answer to the first question is read before any card can be asked for.
+  loadHelpLevel()
   // The theme is set before the window exists, so the first paint already uses it.
   applySavedTheme()
   createWindow()

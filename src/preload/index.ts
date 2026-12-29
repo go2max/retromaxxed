@@ -11,6 +11,7 @@ import type { FlashOutcome } from '../core/move-types'
 import type { EjectOutcome as MoveEjectOutcome } from '../core/types'
 import type { MoveView } from '../main/move-state'
 import type { ThemeChoice } from '../core/theme'
+import type { HelpLevel } from '../core/help-level'
 import type { UpdateState } from '../main/app-update'
 import { handheldApi } from './handheld-api'
 import { savesApi } from './saves-api'
@@ -114,6 +115,12 @@ const moveApi = {
   }
 }
 
+/** The answer to "How much should the app do for you?". Null until the person has answered. */
+const helpLevelApi = {
+  get: (): Promise<HelpLevel | null> => ipcRenderer.invoke('help-level:get'),
+  set: (level: HelpLevel): Promise<HelpLevel> => ipcRenderer.invoke('help-level:set', level)
+}
+
 /** The games-card formatter. Ids and the typed name only. */
 const formatApi = {
   view: (systemDriveId: string): Promise<unknown> => ipcRenderer.invoke('format:view', systemDriveId),
@@ -126,6 +133,7 @@ const api = {
   ...savesApi,
   ...libraryApi,
   move: moveApi,
+  helpLevel: helpLevelApi,
   format: formatApi,
   listCards: (): Promise<Drive[]> => ipcRenderer.invoke('cards:list'),
   scanCard: (id: string): Promise<CardReport | null> => ipcRenderer.invoke('cards:scan', id),
