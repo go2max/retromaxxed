@@ -27,7 +27,11 @@ Everything is inside the games partition (`/roms`, or `/roms2` on a second card)
 | `rk3326-studio/plays.jsonl` | game-end hook | one line per play of 20 s or more; the same `"root"` field as above when the game is on the other folder |
 | `rk3326-studio/plays-totals.jsonl` | game-end hook | older plays, folded into one line per game and root (the same path on two cards is two lines) |
 | `rk3326-studio/badges.txt`, `what-next.txt` | app | first line is the app's marker; never shown or picked |
-| `rk3326-studio/find-index.tsv` | Find a game screen | its list of games, for the search. Rebuilt only when a console folder or a gamelist changed; the first line is its marker |
+| `rk3326-studio/find-index.tsv` | Find a game screen | its list of games, for the search and the duplicates. Rebuilt only when a console folder or a gamelist changed; the first line is its marker. A game row has its size and a save flag ("-" for both when the name has a tab) |
+| `rk3326-studio/duplicates.conf` | Find duplicates screen | the region to keep first, and the "one per game" switch: `region=`, `one_per_game=` |
+| `rk3326-studio/duplicates-request.txt` | Find duplicates screen | copies to put away or bring back, one per line: `put` or `back`, root (`home` or `other`), folder, file. The start-up stage uses it, then removes the lines it did |
+| `rk3326-studio/duplicates-put-away.tsv` | start-up stage | the games this app hid: `P` lines (root, folder, file, time). Only a game that was not hidden before is here |
+| `rk3326-studio/duplicates-backup/` | start-up stage | a copy of a gamelist before the app changes it (newest 3 per folder) |
 | `rk3326-studio/last-played-request` | Clean up Last Played screen | asks the start-up script to clear last-played once |
 | `rk3326-studio/handheld-changes.txt` | boot stage | plain lines of what the clear did |
 | `.rk3326-studio/last-played/` | boot stage | dated copies of each gamelist before a clear, on the home card; newest 3 per list. A list on the other games card is named with its folder (`roms2-snes.<time>.xml`). A copy is never written over an earlier one |
@@ -83,7 +87,8 @@ for typing.
 - **Badges**: the badges the desktop app wrote.
 - **What next?**: one random suggestion (it never starts a game). Another one, or Back.
 - **Clean up Last Played**: lists the games, asks, writes the request, and offers a restart.
-- **Find a game**: type letters (one press each), see the games whose names contain them, grouped by console with counts. Choose a console to show only it, or Browse by letter with no typing. Names come from gamelist.xml, else the file name. Shows where a game is in the menu's list; starting a game from here is not done. The last search is kept until the screen closes. Reads only, apart from its index file.
+- **Find a game**: type letters (one press each), see the games whose names contain them, grouped by console with counts. Choose a console to show only it, or Browse by letter with no typing. Names come from gamelist.xml, else the file name. Shows where a game is in the menu's list; starting a game from here is not done. The last search is kept until the screen closes. Reads only, apart from its index file. With "One per game" on, copies that are not kept are left out.
+- **Find duplicates**: copies of one game, by name and tags, with the rules the computer uses (`handheld/awk/` and `data/duplicate-rules.json`, written into the app at build time). Shows the copy to keep (a save first, then the region order or the chosen region). "Put away" hides the other copies (no save) in the menu at the next start, through the gamelist's hidden tag. "Put away games" brings them back. Nothing is deleted. Removing the app brings every put-away game back.
 - **Status**: the version, the start-up volume, backgrounds, screensaver, recording, and the last start. Settings are
   changed in the desktop app.
 - **Update**: only shown when the copy on the card is newer than the installed start-up script.
