@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import {
   checkFilled,
   CHECK_PARALLEL,
@@ -16,6 +16,10 @@ import {
   runFill,
   setAsideRows
 } from '../src/core/fill-card'
+
+// Most tests here copy thousands of small files and make each one safe on the disk. They check that it's right, not how
+// fast it is, and slow Windows disks need more than the usual 30 seconds.
+vi.setConfig({ testTimeout: 240_000, hookTimeout: 240_000 })
 
 /** Made-up tree on this computer. Names are invented; no game files are used. */
 let base = ''
