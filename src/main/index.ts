@@ -422,6 +422,21 @@ ipcMain.handle('cards:scan', async (_event, id: unknown): Promise<CardReport | n
   return withKindApplied(await scanShared(drive, () => scanCard(drive)), drive, await loadCorrections())
 })
 
+// The quick first look: names and layout at once. The full listing (with sizes) then runs as a background job and is
+// sent to the window, which replaces the quick one. Until then the report says sizesPending.
+ipcMain.handle('cards:scan-quick', async (_event, id: unknown): Promise<CardReport | null> => {
+  const drive = (await findCards()).find((d) => d.id === id)
+  if (!drive) return null
+  const quick = withKindApplied(await scanCard(drive, false, { quick: true }), drive, await loadCorrections())
+  void runInBackground(drive.id, 0, async () => {
+    const full = withKindApplied(await scanShared(drive, () => scanCard(drive)), drive, await loadCorrections())
+    const win = BrowserWindow.getAllWindows()[0]
+    if (win && !win.isDestroyed()) win.webContents.send('cards:sizes-ready', full)
+    return full
+  }).catch(() => undefined)
+  return quick
+})
+
 // The kind of every card now plugged in, after the person's choices. Only ids, names and kinds go to the window.
 ipcMain.handle('cards:kinds', async (): Promise<{ id: string; name: string; kind: CardLayout }[]> => {
   const saved = await loadCorrections()

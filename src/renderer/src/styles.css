@@ -414,6 +414,8 @@ select {
 /* Lists: the page scrolls, so the console headings stick to the top of the main area */
 .games-list { display: grid; gap: 1.25rem; min-width: 0; }
 .console-section { min-width: 0; }
+/* Off-screen consoles are skipped for layout and paint. Their headings stay in the accessibility tree and keyboard order. */
+.console-section { content-visibility: auto; contain-intrinsic-size: auto 3.5rem; }
 .console-head { position: sticky; top: 0; z-index: 1; background: var(--bg); margin: 0; font-size: inherit; }
 .console-toggle {
   width: 100%;

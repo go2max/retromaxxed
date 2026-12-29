@@ -133,6 +133,15 @@ const api = {
   format: formatApi,
   listCards: (): Promise<Drive[]> => ipcRenderer.invoke('cards:list'),
   scanCard: (id: string): Promise<CardReport | null> => ipcRenderer.invoke('cards:scan', id),
+  /** A quick first look at a card: names and layout now, sizes follow through onSizesReady. */
+  scanCardQuick: (id: string): Promise<CardReport | null> => ipcRenderer.invoke('cards:scan-quick', id),
+  onSizesReady: (callback: (report: CardReport) => void): (() => void) => {
+    const listener = (_event: IpcRendererEvent, report: CardReport) => callback(report)
+    ipcRenderer.on('cards:sizes-ready', listener)
+    return () => {
+      ipcRenderer.removeListener('cards:sizes-ready', listener)
+    }
+  },
   cardKinds: (): Promise<{ id: string; name: string; kind: CardLayout }[]> => ipcRenderer.invoke('cards:kinds'),
   setCardKind: (id: string, kind: CardLayout): Promise<boolean> => ipcRenderer.invoke('cards:set-kind', id, kind),
   openSample: (): Promise<CardReport> => ipcRenderer.invoke('cards:sample'),
