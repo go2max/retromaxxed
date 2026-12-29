@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readdir, readFile, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { readHelperSystem, parseHelperNote, checkHelperSystemName } from '../src/core/helper-system'
+import { readHelperSystem, parseHelperNote, checkHelperSystemName, isGeneralLinuxName } from '../src/core/helper-system'
 import { identifyKnownSystem, type KnownSystem } from '../src/core/system-name'
 
 const T0 = 1_800_000_000 // a fixed date in seconds, well away from "now"
@@ -157,5 +157,52 @@ describe('the note in the system name', () => {
     const r = identifyKnownSystem({ ...signals(undefined), startUpFiles: ['SELECT MODEL.bat'] }, TABLE)
     expect(r.status).toBe('most-likely')
     expect(r.system).toBe('dArkOSRE')
+  })
+})
+
+describe('name agreement, general names and Mac files', () => {
+  const TABLE2: KnownSystem[] = [
+    { id: 'darkosre', name: 'dArkOSRE', markers: [{ kind: 'file', value: 'SELECT MODEL.bat', source: 'https://example.com/x' }] },
+    { id: 'arkos', name: 'ArkOS', markers: [{ kind: 'label', value: 'EASYROMS', source: 'https://example.com/y' }] }
+  ]
+  const with_ = (startUpFiles: string[], labels: string[], helper: { state: 'current' | 'undecided' | 'stale' | 'none' | 'bad' | 'based-on' | 'current'; name: string | null }) =>
+    ({ labels, startUpFiles, hasStartUpPartition: true, helper })
+
+  it('treats a note with a version and date as the same system as its marker', () => {
+    const r = identifyKnownSystem(with_(['SELECT MODEL.bat'], [], { state: 'current', name: 'dArkOSRE 2.0 (2025-08)' }), TABLE2)
+    expect(r.status).toBe('handheld-said')
+    expect(r.system).toBe('dArkOSRE 2.0 (2025-08)')
+  })
+  it('ignores letter case when the names agree', () => {
+    const r = identifyKnownSystem(with_(['SELECT MODEL.bat'], [], { state: 'current', name: 'DARKOSRE' }), TABLE2)
+    expect(r.status).toBe('handheld-said')
+  })
+  it('gives can\'t tell for dArkOS against dArkOSRE, and ArkOS against dArkOS', () => {
+    expect(identifyKnownSystem(with_(['SELECT MODEL.bat'], [], { state: 'current', name: 'dArkOS 6.0' }), TABLE2).status).toBe('cant-tell')
+    expect(identifyKnownSystem(with_([], ['EASYROMS'], { state: 'current', name: 'dArkOS 6.0' }), TABLE2).status).toBe('cant-tell')
+  })
+  it('never shows a general Linux name as the system, and says what it is based on', () => {
+    for (const name of ['Debian GNULinux 12 (bookworm)', 'Ubuntu 22.04.3 LTS', 'Armbian 24.2 bookworm', 'GNU']) {
+      expect(isGeneralLinuxName(name)).toBe(true)
+    }
+    for (const name of ['ArkOS 2.0 (07312025)', 'dArkOS (12282026)', 'dArkOSRE 2.0']) {
+      expect(isGeneralLinuxName(name)).toBe(false)
+    }
+    const r = identifyKnownSystem(with_([], ['EASYROMS'], { state: 'based-on', name: 'Debian GNULinux 12 (bookworm)' }), TABLE2)
+    expect(r.status).not.toBe('handheld-said')
+    expect(r.system).toBe('ArkOS')
+    expect(r.evidence).toContain('It is based on Debian GNULinux 12 (bookworm).')
+  })
+  it('reads a general name as based-on, not as the system', async () => {
+    const c = await makeCard({ note: noteWith('Debian GNULinux 12 (bookworm)') })
+    expect(await readHelperSystem(c.games, c.boot)).toEqual({ state: 'based-on', name: 'Debian GNULinux 12 (bookworm)' })
+  })
+  it('skips Mac files in the start-up folder when judging the dates', async () => {
+    const c = await makeCard({ note: noteWith('ArkOS 2.0') })
+    await writeFile(`${c.boot}/._boot.ini`, 'x')
+    await writeFile(`${c.boot}/.DS_Store`, 'x')
+    await utimes(`${c.boot}/._boot.ini`, NOTE_TIME + 600, NOTE_TIME + 600)
+    await utimes(`${c.boot}/.DS_Store`, NOTE_TIME + 600, NOTE_TIME + 600)
+    expect(await readHelperSystem(c.games, c.boot)).toEqual({ state: 'current', name: 'ArkOS 2.0' })
   })
 })

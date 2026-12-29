@@ -1,4 +1,5 @@
 import rawMarkers from '../../data/system-markers.json'
+import { systemNameKey } from './helper-system'
 
 /**
  * Names one system from the parts of a card a computer can read (issue #6).
@@ -65,7 +66,7 @@ export interface CardSignals {
   /** True when the card has a start-up partition, whether or not it could be read. */
   hasStartUpPartition: boolean
   /** The system name the handheld app wrote at its last start (see helper-system.ts). Optional: absent means none. */
-  helper?: { state: 'none' | 'bad' | 'stale' | 'current' | 'undecided'; name: string | null }
+  helper?: { state: 'none' | 'bad' | 'stale' | 'current' | 'undecided' | 'based-on'; name: string | null }
 }
 
 export type SystemNameStatus = 'certain' | 'most-likely' | 'cant-tell' | 'couldnt-tell' | 'unknown' | 'handheld-said'
@@ -101,11 +102,13 @@ export function identifyKnownSystem(signals: CardSignals, systems: KnownSystem[]
   if (helper.state === 'stale') {
     notes.push("The start-up partition was written after the handheld's last start, so that note is out of date and not used.")
   }
+  if (helper.state === 'based-on' && helper.name) notes.push(`It is based on ${helper.name}.`)
   const usable = (helper.state === 'current' || helper.state === 'undecided') && helper.name !== null
   if (!usable) return { ...fromMarkers, evidence: [...fromMarkers.evidence, ...notes] }
 
   const name = helper.name!
-  const otherMarkers = fromMarkers.system !== null && fromMarkers.system !== name
+  // The same system when the name parts agree, whatever the version, date, brackets or letter case.
+  const otherMarkers = fromMarkers.system !== null && systemNameKey(fromMarkers.system) !== systemNameKey(name)
   if (fromMarkers.status === 'cant-tell' || otherMarkers) {
     const names = [...new Set([name, ...(fromMarkers.candidates.length > 0 ? fromMarkers.candidates : [fromMarkers.system!])])]
     return {

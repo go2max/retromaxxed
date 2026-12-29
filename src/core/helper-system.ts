@@ -24,6 +24,8 @@ export type HelperState =
   | 'current'
   /** The note is there, but the dates are too close, or the start-up partition's files can't be dated. Most likely. */
   | 'undecided'
+  /** The note names only the general Linux system it is based on (Debian, Ubuntu). It is not the system's name. */
+  | 'based-on'
 
 export interface HelperReading {
   state: HelperState
@@ -81,18 +83,48 @@ export async function readHelperSystem(gamesFolder: string | null, bootFolder: s
   if (parsed.state === 'bad' || parsed.name === null) return { state: 'bad', name: null }
 
   const bootNewest = bootFolder === null ? undefined : await newestStartUpDate(bootFolder)
+  if (isGeneralLinuxName(parsed.name)) return { state: 'based-on', name: parsed.name }
   if (bootNewest === undefined) return { state: 'undecided', name: parsed.name }
   if (bootNewest > info.mtimeMs + DATE_TOLERANCE_MS) return { state: 'stale', name: null }
   if (bootNewest >= info.mtimeMs - DATE_TOLERANCE_MS) return { state: 'undecided', name: parsed.name }
   return { state: 'current', name: parsed.name }
 }
 
+/** Words that only say what a system is based on. A name made of these (and versions or codenames) is not the system's name. */
+const GENERAL_WORDS = new Set(['debian', 'ubuntu', 'armbian', 'raspbian', 'gnu', 'linux', 'gnulinux', 'lts'])
+const CODENAMES = new Set(['bookworm', 'bullseye', 'buster', 'trixie', 'jammy', 'noble', 'focal', 'bionic', 'lunar', 'mantic'])
+
+/** True when the name is only a general Linux name, such as "Debian GNU/Linux 12 (bookworm)". Such a name is never shown as the system. */
+export function isGeneralLinuxName(name: string): boolean {
+  const words = name
+    .replace(/\([^)]*\)/g, ' ')
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter((w) => w !== '')
+  return words.length > 0 && words.every((w) => GENERAL_WORDS.has(w) || CODENAMES.has(w))
+}
+
+/**
+ * The part of a name that says which system it is: no version, date, brackets or letter case.
+ * "dArkOSRE 2.0 (2025-08)" and "dArkOSRE" give the same key. "dArkOS" and "dArkOSRE" do not.
+ */
+export function systemNameKey(name: string): string {
+  return name
+    .replace(/\([^)]*\)/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w !== '' && !/\d/.test(w))
+    .join(' ')
+    .toLowerCase()
+}
+
 /** The newest date of the files at the root of the start-up partition. Undefined when any of them can't be dated. */
 async function newestStartUpDate(bootFolder: string): Promise<number | undefined> {
   const names = await readdir(bootFolder).catch(() => null)
-  if (names === null || names.length === 0 || names.length > MAX_BOOT_ENTRIES) return undefined
+  if (names === null || names.length > MAX_BOOT_ENTRIES) return undefined
   let newest = 0
   for (const name of names) {
+    // Mac files (.DS_Store, ._ files) are written when the card is opened, not at a start, so they don't count.
+    if (name.startsWith('.')) continue
     const info = await stat(`${bootFolder}/${name}`).catch(() => null)
     if (!info) return undefined
     if (info.isFile() && info.mtimeMs > newest) newest = info.mtimeMs
