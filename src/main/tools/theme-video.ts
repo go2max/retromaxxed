@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { applyEdits, applyPlan, undoChange, type TextEdit } from '../../core/changes'
 import { chosenTheme, installHelper, readHandheld, saveTheme } from '../../core/handheld'
 import type { LedgerItem } from '../../core/ledger'
@@ -12,6 +13,17 @@ import {
   type ThemeRow
 } from '../../core/theme-video'
 import type { ApplyOutcome, ChangePlan } from '../../core/types'
+import {
+  checkWritten,
+  copyTheme,
+  inspectEntries,
+  planThemeInstall,
+  readThemeFolder,
+  readThemeZip,
+  type Inspection,
+  type InstallPlan,
+  type ThemeSource
+} from '../../core/theme-install'
 
 /*
  * Themes and video previews. The window only sends item numbers from the last scan and plan ids from the last
@@ -38,6 +50,20 @@ interface Preview {
 const MAX_PREVIEWS = 20
 const lastScan = new Map<string, ScanState>()
 const previews = new Map<string, Preview>()
+
+/*
+ * Adding a theme from the computer. The source (a zip or a folder on this computer) is read and checked before any
+ * preview. Its path stays here. The window gets the name, counts and warnings only.
+ */
+interface InstallSession {
+  driveId: string
+  source: Extract<ThemeSource, { ok: true }>
+  inspection: Extract<Inspection, { ok: true }>
+  plan: InstallPlan | null
+}
+const installs = new Map<string, InstallSession>()
+const PLAN_ID = /^[0-9a-f]{16}$/
+const MAX_INSTALL_SESSIONS = 10
 
 const scan: ToolAction = async (context) => {
   const themes = await listThemes(context.drive)
@@ -197,9 +223,123 @@ const moveVideos: ToolAction = async (context, args) => {
   return outcome
 }
 
+/** Lets the person pick a theme zip. Reads and checks it; nothing is copied. */
+const chooseThemeZip: ToolAction = async (context) => {
+  const picked = await context.askOpen(['zip'])
+  if (picked.length === 0) return { status: 'cancelled' }
+  return looked(context, await readThemeZip(picked[0]!))
+}
+
+/** Lets the person pick a theme folder. Reads and checks it; nothing is copied. */
+const chooseThemeFolder: ToolAction = async (context) => {
+  const picked = await context.askOpen([], { folder: true })
+  if (picked.length === 0) return { status: 'cancelled' }
+  return looked(context, await readThemeFolder(picked[0]!))
+}
+
+async function looked(context: ToolContext, source: ThemeSource) {
+  if (!source.ok) return { status: 'refused', reason: source.reason }
+  const inspection = inspectEntries(source)
+  if (!inspection.ok) return { status: 'refused', reason: inspection.reason }
+  const planId = randomBytes(8).toString('hex')
+  if (installs.size >= MAX_INSTALL_SESSIONS) installs.delete(installs.keys().next().value!)
+  installs.set(planId, { driveId: context.drive.id, source, inspection, plan: null })
+  return {
+    status: 'looked',
+    planId,
+    name: inspection.suggested,
+    files: inspection.files.length,
+    bytes: inspection.bytes,
+    macSkipped: inspection.macSkipped,
+    warnings: inspection.warnings,
+    notes: inspection.notes
+  }
+}
+
+function installSession(context: ToolContext, args: unknown): InstallSession {
+  const planId = (args as { planId?: unknown } | null)?.planId
+  if (typeof planId !== 'string' || !PLAN_ID.test(planId)) throw new Error('Bad choice')
+  const session = installs.get(planId)
+  if (!session || session.driveId !== context.drive.id) throw new Error('Look first')
+  return session
+}
+
+/** Checks the name the person typed and says what would be copied. Writes nothing. */
+const previewThemeInstall: ToolAction = async (context, args) => {
+  const session = installSession(context, args)
+  const name = (args as { name?: unknown }).name
+  if (typeof name !== 'string' || name.length > 80) return { status: 'refused', reason: 'Use letters, numbers, spaces, _ . or - for the name, up to 80 characters.' }
+  const plan = await planThemeInstall(context.drive, session.inspection, name)
+  session.plan = plan
+  return {
+    status: 'preview',
+    blocked: plan.blocked,
+    name: plan.name,
+    folder: 'themes',
+    files: plan.files.length,
+    bytes: plan.bytes,
+    freeBytes: plan.freeBytes,
+    neededBytes: plan.neededBytes,
+    sameName: plan.sameName,
+    signature: plan.signature
+  }
+}
+
+/** Copies the checked theme as one change, then looks at what was written. */
+const installThemeFiles: ToolAction = async (context, args) => {
+  const session = installSession(context, args)
+  const signature = (args as { signature?: unknown }).signature
+  if (typeof signature !== 'string' || signature.length === 0) return { status: 'refused', reason: 'Preview again before adding.' }
+  if (session.plan === null) return { status: 'refused', reason: 'Preview again before adding.' }
+  const plan = await planThemeInstall(context.drive, session.inspection, session.plan.name)
+  if (plan.blocked) return { status: 'refused', reason: plan.blocked }
+  if (plan.signature !== signature) return { status: 'refused', reason: 'The card or the theme changed after the preview. Nothing was copied. Preview again.' }
+
+  const { outcome, fault } = await context.change(() =>
+    copyTheme(context.drive, session.source, plan, (done, total) => context.progress(done, total), context.signal)
+  )
+  const check = await checkWritten(context.drive, plan)
+  const title = `Added theme ${plan.name}`
+  const finished = outcome.status === 'done' && check.missing.length === 0
+  await context.record({
+    action: 'add',
+    title,
+    items: plan.files.slice(0, 200).map((f) => ({ name: f.rel.slice(f.rel.lastIndexOf('/') + 1), to: `themes/${plan.name}/${f.rel}` })),
+    result: finished ? 'done' : check.written === 0 ? 'failed' : 'partly',
+    reason: finished ? undefined : 'The copy did not finish. Open History to see what changed.'
+  })
+  installs.delete((args as { planId: string }).planId)
+  if (finished) {
+    return { status: 'done', name: plan.name, written: check.written, message: `${plan.name} is on the card.` }
+  }
+  const fileText = fault ? ` ${fault}` : ''
+  return {
+    status: check.written === 0 ? 'failed' : 'partly',
+    name: plan.name,
+    written: check.written,
+    message:
+      check.written === 0
+        ? `The theme was not added.${fileText}`
+        : `The copy did not finish, so ${plan.name} is partly on the card. Open History to undo it.${fileText}`
+  }
+}
+
 export const tool: MainTool = {
   id: 'theme-video',
-  actions: { scan, previewTheme, moveTheme, useTheme, useMenuTheme, addHandheld, previewVideos, moveVideos }
+  actions: {
+    scan,
+    previewTheme,
+    moveTheme,
+    useTheme,
+    useMenuTheme,
+    addHandheld,
+    previewVideos,
+    moveVideos,
+    chooseThemeZip,
+    chooseThemeFolder,
+    previewThemeInstall,
+    installThemeFiles
+  }
 }
 
 // ---- Helpers ----

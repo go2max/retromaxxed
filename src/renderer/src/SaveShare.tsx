@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { OpenView } from '../../core/save-share'
 import type { SharePreview } from '../../core/save-share'
 import type { SavesState } from './useSaves'
+import type { LibraryCheck } from './library-check'
 import { formatSize } from './format'
 import './save-share.css'
 
@@ -10,6 +11,8 @@ import './save-share.css'
  * or a formula is shown exactly as it was typed. Nothing here sends a path. Writes go through the Saves tab's own
  * preview and put-back.
  */
+
+const COULDNT_CHECK: LibraryCheck = { allowed: false, text: "Couldn't check the library right now, so this can't be sent yet. Try again when you are online." }
 
 const KIND: Record<string, string> = {
   'in-game': 'In-game save',
@@ -27,7 +30,7 @@ interface About {
 type Panel =
   | null
   | { kind: 'message'; text: string }
-  | { kind: 'preview'; heading: string; preview: SharePreview; openId?: string }
+  | { kind: 'preview'; heading: string; preview: SharePreview; openId?: string; check?: LibraryCheck }
   | { kind: 'opened'; view: OpenView; accept: boolean; nick: string; text: string }
   | { kind: 'csv'; planId: string; text: string; rows: number }
   | { kind: 'about'; rowId: string; title: string; about: About; emulator: string; time: string; progress: string; tags: string; nick: string; note: string; message: string | null }
@@ -60,7 +63,9 @@ export function useShare(driveId: string, saves: SavesState): ShareState {
       const reply = await window.studio.sharePlan(driveId, rowId)
       if (reply === null) return message("The card couldn't be read, so nothing was shared. Plug it back in and try again.")
       if (!reply.ok) return message(reply.reason)
-      setPanelState({ kind: 'preview', heading: `Share "${title}"`, preview: reply.preview })
+      // The library is asked before the file is written. Only "not seen" lets the write go on.
+      const check = await window.studio.libraryCheck(reply.preview.planId)
+      setPanelState({ kind: 'preview', heading: `Share "${title}"`, preview: reply.preview, check: check ?? COULDNT_CHECK })
     } finally {
       setBusy(false)
     }
@@ -167,7 +172,10 @@ export function useShare(driveId: string, saves: SavesState): ShareState {
     setBusy(true)
     try {
       const reply = await window.studio.shareWrite(panel.preview.planId)
-      if (reply.status === 'saved') setPanelState({ kind: 'message', text: 'The file was saved. The card was not changed.' })
+      if (reply.status === 'saved') {
+        void window.studio.libraryRecord(panel.preview.planId)
+        setPanelState({ kind: 'message', text: 'The file was saved. The card was not changed.' })
+      }
       else if (reply.status === 'gone') message('This preview has expired. Start again.')
     } finally {
       setBusy(false)
@@ -297,10 +305,13 @@ function PreviewPanel({ share, panel }: { share: ShareState; panel: Extract<Pane
           {warning}
         </p>
       ))}
+      {panel.check && <p className={panel.check.allowed ? 'muted' : 'callout'}>{panel.check.text}</p>}
       <p className="share-buttons">
-        <button disabled={share.busy} onClick={() => void share.write()}>
-          Save file…
-        </button>{' '}
+        {(!panel.check || panel.check.allowed) && (
+          <button disabled={share.busy} onClick={() => void share.write()}>
+            Save file…
+          </button>
+        )}{' '}
         <button className="outline" onClick={share.close}>
           Cancel
         </button>

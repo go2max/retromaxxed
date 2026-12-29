@@ -13,6 +13,25 @@ Release notes are built from the commit history, then saved as a **draft** relea
 
 The **Release notes** workflow is started by hand only (Run workflow, with the tag name). If a published release already exists for the tag, nothing is changed.
 
+## Libraries and bundled programs
+
+Who: the maintainer (`@go2max`, see `.github/CODEOWNERS`).
+
+When:
+
+- **Every week (Monday):** Dependabot opens at most one pull request for npm and one for the workflow actions. Security updates come as soon as GitHub knows of them. Review them; the **Check** workflow runs its `npm audit` step on Linux.
+- **Before each tag:** do the by-hand list below, once, and note the result in the release draft.
+- **When a Dependabot security pull request arrives:** merge it or say why not in the pull request.
+
+By hand, before each tag (nothing here is checked by a tool):
+
+1. **Electron** (`electron` in `package.json`, a development dependency, but it is the app's runtime and ships inside every download). Compare the version with the newest security release on the Electron site. `npm audit --omit=dev` does not see it.
+2. **7-Zip** (the `7za` program from the `7zip-bin` package, used to unpack archives). Run `node_modules/7zip-bin/<platform>/7za i` and compare with the newest 7-Zip release. Check that the `7zip-bin` package is still the one that carries it.
+3. **electron-updater** and the other libraries in `dependencies` (listed in `package.json`): look at their release notes for security fixes.
+4. Run `npm audit --omit=dev` by hand and write its summary in the release draft. A moderate finding does not stop a release; say so.
+
+If an item needs an update that is not yet a security fix, leave it for the next weekly pull request and say so in the draft.
+
 ## Title format for pull requests
 
 Pull requests are squash-merged, so the title becomes the commit message. The **PR title** check fails when the title does not look like this:
