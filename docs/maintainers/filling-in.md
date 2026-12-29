@@ -50,7 +50,8 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `CardKind.tsx` | (top level) | 1 select | 73 | Typed by the person | Nothing is filled in yet |
 | `Cheats.tsx` | (top level) | 4 text, 1 textarea, 1 checkbox | 120, 130, 150, 216, 277, 362 | Typed by the person | Nothing is filled in yet |
 | `DeviceReport.tsx` | (top level) | 3 text, 1 textarea, 1 select | 127, 136, 140, 169, 178 | Typed by the person | Nothing is filled in yet |
-| `Games.tsx` | (top level) | 4 text, 2 radio, 1 select | 161, 180, 184, 194, 204, 389, 549 | Typed by the person | Nothing is filled in yet |
+| `Games.tsx` | (top level) | 4 text, 2 radio, 1 select, 1 checkbox | 161, 180, 184, 194, 204, 389, 549, 432, 652 | Typed by the person for search. Duplicates: the copy to keep, from the first rule that tells the copies apart (a save, the only whole copy, the region you prefer, the region order, a newer revision, a verified dump), with that reason in one line | Nothing to keep by a rule: a tie (the app finds no difference), so no copy is suggested and the person picks |
+| `ArtPictureChange.tsx` | (top level) | 3 radio, 4 number | 365, 374 | Crop, Do it for me: the middle part in the screen's 4:3 shape, or the whole picture when it already has that shape. Shown with the reason and a Change button | Crop, Let me decide: all choices shown, with the whole picture kept, as before. A picture whose size can't be read: the person chooses the part to keep |
 | `History.tsx` | (top level) | 1 text | 147 | Typed by the person | Nothing is filled in yet |
 | `ListParts.tsx` | (top level) | 1 checkbox | 66 | Typed by the person | Nothing is filled in yet |
 | `Logs.tsx` | (top level) | 2 text, 1 radio, 1 checkbox | 220, 230, 283, 286 | Typed by the person | Nothing is filled in yet |
@@ -90,6 +91,7 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `tools/help-bundle/tool.tsx` | tools | 1 checkbox | 121 | Typed by the person | Nothing is filled in yet |
 | `tools/screenshots/UseAsPicture.tsx` | tools | 1 search, 1 select, 2 radio | 204, 208, 220, 223 | Typed by the person | Nothing is filled in yet |
 | `tools/screenshots/tool.tsx` | tools | 1 text | 224 | Typed by the person | Nothing is filled in yet |
+| `tools/shrink-pictures/tool.tsx` | tools | 2 radio | 130 | Largest side, Do it for me: the usual 480 pixels, because the app can't read this handheld's screen size. Shown with the reason; a size picked by the person is never replaced | Largest side, Let me decide: both sizes shown with 480 selected, as before, no reason line. The screen size is not known, so the usual size is only suggested |
 | `tools/card-health/tool.tsx` | tools | 1 text | 183 | Typed by the person | Nothing is filled in yet |
 | `tools/card-errors/tool.tsx` | tools | 1 text | 168 | Typed by the person | Nothing is filled in yet |
 | `tools/edit-details/tool.tsx` | tools | 4 select, 1 search, 2 text, 1 checkbox | 270, 291, 328, 393, 405, 412, 525, 535 | Typed by the person | Nothing is filled in yet |
