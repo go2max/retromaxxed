@@ -14,6 +14,7 @@
  * used as path parts after checks.
  */
 import { createHash } from 'node:crypto'
+import { ListBuilder, pathProblem, writeList, type ListEntry } from './file-list'
 import { checkCopyRecord, openGamesPartition, type FillSource } from './fill-source'
 import { createReadStream, type Stats } from 'node:fs'
 import { lstat, mkdir, open, readdir, readFile, realpath, rename, statfs } from 'node:fs/promises'
@@ -81,6 +82,10 @@ export interface FillPlan {
   jobSection: string[]
   /** For a card copy: releases the copy file. The tool calls it when the plan is replaced. */
   closeSource?: () => Promise<void>
+  /** For a card copy: where the known good and damaged list is written while copying. */
+  listFile?: string
+  /** For a card copy: the files that can't be read whole, for that list. */
+  damagedEntries?: { kind: 'damaged'; path: string; reason: string }[]
 }
 
 export interface RunOptions {
@@ -208,6 +213,8 @@ interface Walked {
   entries: ScanEntry[]
   leftOut: FillLeftOut[]
   leftOutCount: number
+  /** Card copy only: the files that can't be read whole, for the known list. */
+  damaged?: { rel: string; reason: string }[]
 }
 
 function note(walk: Walked, rel: string, reason: string): void {
@@ -386,10 +393,11 @@ async function cutOffSet(root: string, entries: ScanEntry[], walk: Walked, sourc
  * the same notes. A file that can't be read whole is noted with its reason; a save gets its own line.
  */
 async function walkCardCopy(source: FillSource): Promise<Walked> {
-  const walk: Walked = { entries: [], leftOut: [], leftOutCount: 0 }
+  const walk: Walked = { entries: [], leftOut: [], leftOutCount: 0, damaged: [] }
   const notedOnce = new Set<string>()
   for (const item of await source.list()) {
     if (item.kind === 'damaged') {
+      if (item.rel !== '') walk.damaged!.push({ rel: item.rel, reason: item.reason })
       if (item.rel === '') {
         note(walk, '(the copy)', item.reason)
       } else if (kindOfRel(item.rel) === 'save') {
@@ -473,7 +481,12 @@ export async function planFillFromCopy(copyFile: string, targetRoot: string): Pr
     if ('refusal' in opened) return refuse(opened.refusal)
     const walk = await walkCardCopy(opened)
     const plan = await planFromWalk({ targetRoot, sourceRoot: dirname(copyFile), walk, cutRoot: null, source: opened })
-    return { ...plan, closeSource: () => opened.close() }
+    return {
+      ...plan,
+      closeSource: () => opened.close(),
+      listFile: `${copyFile}.list.jsonl`,
+      damagedEntries: (walk.damaged ?? []).map((d) => ({ kind: 'damaged' as const, path: d.rel, reason: d.reason }))
+    }
   } catch {
     return refuse("The copy couldn't be checked safely. Nothing was copied.")
   }
@@ -696,6 +709,7 @@ export async function runFill(plan: FillPlan, options: RunOptions): Promise<RunR
   const state = await readState(plan.targetRoot)
   const jobs: Job[] = []
   let doneEarlier = 0
+  const earlierRows: { rel: string; size: number; sha256: string }[] = []
   for (let i = 0; i < plan.jobs.length; i++) {
     const job = plan.jobs[i]!
     if (!chosen.has(plan.jobSection[i]!)) continue
@@ -707,12 +721,17 @@ export async function runFill(plan: FillPlan, options: RunOptions): Promise<RunR
       const here = await lstat(join(job.root, ...job.rel.split('/'))).catch(() => null)
       if (here?.isFile() && here.size === job.size) {
         doneEarlier++
+        earlierRows.push({ rel: job.rel, size: job.size, sha256: stored.sha256 })
         continue
       }
     }
     job.sha256 = stored && stored.size === job.size ? stored.sha256 : null
     jobs.push(job)
   }
+  // The known good and damaged list: written from what was placed and checked, never from what was only planned.
+  const list = new ListBuilder()
+  for (const d of plan.damagedEntries ?? []) list.add(d)
+  for (const row of earlierRows) list.add({ kind: 'good', path: row.rel, size: row.size, sha256: row.sha256 })
   const stopper = new AbortController()
   const onAbort = () => stopper.abort()
   options.signal?.addEventListener('abort', onAbort)
@@ -724,6 +743,7 @@ export async function runFill(plan: FillPlan, options: RunOptions): Promise<RunR
       onProgress: options.onProgress,
       onPlaced: async (records) => {
         await writeState(plan.targetRoot, records)
+        for (const r of records) list.add({ kind: 'good', path: r.rel, size: r.size, sha256: r.sha256 })
         placed += records.length
         if (options.stopAfterFiles !== undefined && placed >= options.stopAfterFiles) stopper.abort()
       }
@@ -731,7 +751,14 @@ export async function runFill(plan: FillPlan, options: RunOptions): Promise<RunR
   } finally {
     options.signal?.removeEventListener('abort', onAbort)
   }
+  if (plan.listFile) await writeListSafely(plan.listFile, list.entries())
   return { outcome, doneEarlier }
+}
+
+/** Writes the known list. Entries with a path the list can't hold are left out, and a failed write is not a copy failure. */
+async function writeListSafely(file: string, entries: ListEntry[]): Promise<void> {
+  const usable = entries.filter((e) => pathProblem(e.path) === null)
+  await writeList(file, usable).catch(() => undefined)
 }
 
 // ---- Read back ----

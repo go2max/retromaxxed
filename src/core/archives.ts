@@ -1,3 +1,4 @@
+import { isNeverIndexName } from './never-index'
 /**
  * Archives a console can't read yet: a zipped PSP game is the clear case. Finds them on the card, lists what is
  * inside, and offers to unpack the ones whose files the console accepts. Looking only reads. Unpacking goes
@@ -225,7 +226,7 @@ export async function listArchive(abs: string, kind: 'zip' | '7z', seven: string
 /** A file or folder that macOS adds to a zip for itself. */
 export function isMacExtra(name: string): boolean {
   const parts = name.split('/')
-  return parts[0] === '__MACOSX' || parts.at(-1)!.startsWith('._') || parts.at(-1) === '.DS_Store'
+  return parts[0] === '__MACOSX' || parts.at(-1)!.startsWith('._') || parts.at(-1) === '.DS_Store' || isNeverIndexName(parts.at(-1)!)
 }
 
 async function readZipEntries(abs: string): Promise<{ zip: ZipFile; entries: Entry[] }> {
