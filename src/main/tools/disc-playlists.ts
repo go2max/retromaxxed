@@ -1,10 +1,14 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
+import { createReadStream } from 'node:fs'
+import { lstat, rm } from 'node:fs/promises'
 import { join, posix } from 'node:path'
-import { applyEdits, type TextEdit } from '../../core/changes'
+import { applyEdits, applyPlan, applyStreamedFiles, planFiles, undoChange, type TextEdit } from '../../core/changes'
+import { repointPaths } from '../../core/gamelist-edit'
 import { GAMELIST, hideInList, playlistPath, readGameList, scanDiscSets, type DiscSet, type GameListRead } from '../../core/disc-playlists'
+import { convertDisc, freeBytes, gamelistRel, makeWorkFolder, scanShrink, type ShrinkGame } from '../../core/disc-shrink'
 import { gamesPartitions } from '../../core/scan'
 import type { MainTool, ToolContext } from '../../core/tool-types'
-import type { ApplyOutcome, Drive } from '../../core/types'
+import type { ApplyOutcome, Drive, UndoOutcome } from '../../core/types'
 
 /** The sets from the last scan, by the id the window was given. Ids mean nothing outside this process. */
 let remembered: { driveId: string; sets: Map<string, DiscSet> } | null = null
@@ -34,9 +38,92 @@ function chosenIds(args: unknown): { ids: string[]; hide: boolean } {
   return { ids: [...new Set(rawIds as string[])], hide: rawHide === true }
 }
 
+/** The shrink games from the last shrink scan, by the id the window was given. */
+let shrinkRemembered: { driveId: string; games: Map<string, ShrinkGame> } | null = null
+const MAX_SHRINK_CHOICES = 200
+
+/** What the window is sent for a shrink game: names, sizes and states. Never a computer path. */
+function shrinkView(game: ShrinkGame, id: string) {
+  const saved = game.estimateBytes === null || game.bytes === 0 ? null : Math.round((1 - game.estimateBytes / game.bytes) * 100)
+  const canShrink = game.ok && (game.kind === 'single' || game.playlist === null || game.joinOk)
+  return {
+    id,
+    kind: game.kind,
+    title: game.title,
+    consoleName: game.consoleName,
+    discs: game.discs.map((d) => d.name),
+    chdNames: game.discs.map((d) => d.chdName),
+    bytes: game.bytes,
+    estimateBytes: game.estimateBytes,
+    aboutPercent: saved,
+    ok: game.ok,
+    reason: game.reason,
+    notes: [...game.notes, ...(game.gamelist.status === 'missing' ? ['There is no gamelist.xml here, so there are no menu entries to change.'] : [])],
+    canShrink,
+    shrinkNote: canShrink ? '' : game.kind === 'set' && game.playlist !== null && !game.joinOk ? `${game.playlist} is already here, so these discs are not shrunk here.` : game.reason,
+    canJoin: game.kind === 'set' && game.joinOk && game.ok,
+    joinNote: game.joinNote,
+    playlist: game.playlist
+  }
+}
+
+function shrinkChoices(args: unknown): { id: string; choice: 'shrink' | 'both' }[] {
+  if (typeof args !== 'object' || args === null) throw new Error('Bad request')
+  const raw = (args as { choices?: unknown }).choices
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_SHRINK_CHOICES) throw new Error('Bad request')
+  const seen = new Set<string>()
+  return raw.map((item) => {
+    if (typeof item !== 'object' || item === null) throw new Error('Bad request')
+    const { id, choice } = item as { id?: unknown; choice?: unknown }
+    if (typeof id !== 'string' || !/^k\d{1,5}$/.test(id)) throw new Error('Bad request')
+    if (choice !== 'shrink' && choice !== 'both') throw new Error('Bad request')
+    if (seen.has(id)) throw new Error('Bad request')
+    seen.add(id)
+    return { id, choice }
+  })
+}
+
 export const tool: MainTool = {
   id: 'disc-playlists',
   actions: {
+    /** Lists the discs that can be shrunk, with about how much smaller each would be. Changes nothing. */
+    async scanShrink(context: ToolContext) {
+      const found = await scanShrink(context.drive)
+      const games = new Map<string, ShrinkGame>()
+      const views = found.games.map((game, index) => {
+        const id = `k${index + 1}`
+        games.set(id, game)
+        return shrinkView(game, id)
+      })
+      shrinkRemembered = { driveId: context.drive.id, games }
+      return { games: views, notes: found.notes }
+    },
+
+    /**
+     * Converts the chosen games to .chd and makes the card match, one game at a time. Each game is three History
+     * entries, in this order: the .chd copies, then the menu and playlist, then the old discs set aside. A failure
+     * or a cancel undoes the entries already made, so the card is left as it was.
+     */
+    async shrink(context: ToolContext, args: unknown) {
+      const choices = shrinkChoices(args)
+      if (!shrinkRemembered || shrinkRemembered.driveId !== context.drive.id) throw new Error('No preview')
+      const results: { id: string; title: string; result: 'done' | 'refused' | 'cancelled'; reason: string }[] = []
+      for (const { id, choice } of choices) {
+        const game = shrinkRemembered.games.get(id)
+        if (!game) throw new Error('Unknown choice')
+        if (context.signal.aborted) {
+          results.push({ id, title: game.title, result: 'cancelled', reason: 'Cancelled before it started. The card was not changed.' })
+          continue
+        }
+        const outcome = await shrinkOneGame(context, game, choice)
+        results.push({ id, title: game.title, ...outcome })
+      }
+      shrinkRemembered = null
+      const free = await freeBytes(context.drive.partitions.find((p) => p.mountPath)?.mountPath ?? '/').catch(() => null)
+      return { results, freeBytes: free }
+    },
+
+
     /** Looks at the card and lists every disc set. Changes nothing. */
     async scan(context: ToolContext) {
       const found = await scanDiscSets(context.drive)
@@ -176,4 +263,151 @@ async function hideEntries(mountPath: string, sets: DiscSet[]): Promise<{ edits:
 
 function sha256(buf: Buffer): string {
   return createHash('sha256').update(buf).digest('hex')
+}
+
+/** The card path of a disc's .chd: the disc's own folder, with the new name. */
+function chdRelOf(disc: { rel: string; chdName: string }): string {
+  return posix.join(posix.dirname(disc.rel), disc.chdName)
+}
+
+/** Path of a disc inside its console folder, with "/" (the form the game list uses). */
+function inConsole(folderName: string, rel: string): string {
+  return rel.startsWith(folderName + '/') ? rel.slice(folderName.length + 1) : rel
+}
+
+type Outcome = { result: 'done' | 'refused' | 'cancelled'; reason: string }
+
+/**
+ * One game, start to finish. Reads and converts first (nothing on the card changes); then three entries in order.
+ * Each entry is one History record. If a later entry fails, the earlier ones are undone, newest first.
+ */
+async function shrinkOneGame(context: ToolContext, previewed: ShrinkGame, choice: 'shrink' | 'both'): Promise<Outcome> {
+  const drive = context.drive
+  const partitions = gamesPartitions(drive)
+  if (partitions.length !== 1 || !partitions[0]!.mountPath) return { result: 'refused', reason: 'Shrinking works on a card with one games partition. Not changed.' }
+  const root = partitions[0]!.mountPath!
+  // The preview is the plan. Each disc's files are checked again just before it is converted (convertDisc), and the
+  // menu file is read again below. Here: the game must still be shrinkable, and the names must still be free.
+  const game = previewed
+  if (!game.ok) return { result: 'refused', reason: game.reason || 'Not converted.' }
+  if (choice === 'both' && (!game.joinOk || game.kind !== 'set' || game.playlistRel === null)) {
+    return { result: 'refused', reason: "These discs can't be joined here. Not changed." }
+  }
+  if (choice === 'shrink' && game.kind === 'set' && game.playlist !== null && !game.joinOk) {
+    return { result: 'refused', reason: `${game.playlist} is already here, so these discs are not shrunk here. Not changed.` }
+  }
+  if (choice === 'both' && game.playlistRel !== null && (await lstatExists(join(root, ...game.playlistRel.split('/'))))) {
+    return { result: 'refused', reason: `${game.playlist} is already here. Not changed.` }
+  }
+  for (const disc of game.discs) {
+    if (await lstatExists(join(root, ...chdRelOf(disc).split('/')))) {
+      return { result: 'refused', reason: `A .chd named ${disc.chdName} is already here. Not converted.` }
+    }
+  }
+
+  const folderRel = game.folderName
+  const gamelist = await readGameList(join(root, folderRel, GAMELIST))
+  if (gamelist.status === 'unreadable') return { result: 'refused', reason: `${folderRel}/gamelist.xml couldn't be read. Not changed.` }
+
+  const need = (game.estimateBytes ?? game.bytes) * 1.25 + 64 * 1024 * 1024
+  const tag = `${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`
+  const work = await makeWorkFolder(context.vault, tag)
+  const done: string[] = []
+  const title = game.title
+  try {
+    if ((await freeBytes(work)) < need) return { result: 'refused', reason: 'There is not enough room on this computer for the copies. Not changed.' }
+    const totalFrames = game.discs.reduce((n, d) => n + (d.plan?.logicalFrames ?? 0), 0)
+    let frameBase = 0
+    const locals: { disc: (typeof game.discs)[number]; local: string; bytes: number; crc: number }[] = []
+    for (const disc of game.discs) {
+      const local = join(work, disc.chdName)
+      const base = frameBase
+      const res = await convertDisc(root, disc, local, {
+        signal: context.signal,
+        onProgress: (done2, total) => context.progress(base + done2, totalFrames || total)
+      })
+      if (!res.ok) {
+        if (context.signal.aborted) return { result: 'cancelled', reason: 'Cancelled. The card was not changed.' }
+        return { result: 'refused', reason: `${disc.name}: ${res.reason}` }
+      }
+      frameBase += disc.plan?.logicalFrames ?? 0
+      locals.push({ disc, local, bytes: res.bytes, crc: res.crc32 })
+    }
+    const sum = locals.reduce((n, l) => n + l.bytes, 0)
+    if ((await freeBytes(root)) < sum + 2 * 1024 * 1024) return { result: 'refused', reason: 'There is not enough room on the card for the copies. Not changed.' }
+    if (context.signal.aborted) return { result: 'cancelled', reason: 'Cancelled. The card was not changed.' }
+
+    // 1: the .chd copies. The engine writes each through a temporary name, reads it back and checks size, CRC and SHA-256.
+    const files = locals.map((l) => ({
+      path: chdRelOf(l.disc),
+      bytes: l.bytes,
+      crc32: l.crc,
+      open: async () => createReadStream(l.local)
+    }))
+    const a = await context.change(() => applyStreamedFiles(drive, files, `Shrink ${title}: add the .chd copies`, () => {}, context.signal))
+    if (a.status !== 'done') return refuseAfter(drive, done, 'The copies could not be added to the card.')
+    done.push(a.changeId)
+
+    // 2: the menu entries and, for a join, the playlist. One change, so one Undo.
+    const edits: TextEdit[] = []
+    if (gamelist.status === 'ok') {
+      const changes = new Map<string, string>()
+      for (const d of game.discs) changes.set(inConsole(folderRel, d.rel), inConsole(folderRel, chdRelOf(d)))
+      const repointed = repointPaths(gamelist.text, changes)
+      if (repointed === null) return refuseAfter(drive, done, 'The menu entries could not be changed safely. Nothing else was changed.')
+      let text = repointed.text
+      if (choice === 'both') text = hideInList(text, [...changes.values()]).text
+      if (text !== gamelist.text) edits.push({ path: gamelistRel(folderRel), next: Buffer.from(text, 'utf8'), expectSha: sha256(gamelist.raw) })
+    }
+    if (choice === 'both' && game.playlistRel) {
+      const names = game.discs.map((d) => d.chdName)
+      edits.push({ path: game.playlistRel, next: Buffer.from(names.join('\n') + '\n', 'utf8'), expectSha: null })
+    }
+    if (edits.length > 0) {
+      const b = await context.change(() => applyEdits(drive, { label: null, title: `Shrink ${title}: menu and playlist`, edits }))
+      if (b.status !== 'done') return refuseAfter(drive, done, 'The menu or playlist could not be changed. The copies were taken back.')
+      done.push(b.changeId)
+    }
+
+    // 3: the old discs are set aside (never deleted). Saves and the game list stay where they are.
+    if (context.signal.aborted) return refuseAfter(drive, done, 'Cancelled. The card was put back as it was.', 'cancelled')
+    const oldFiles = game.discs.flatMap((d) => d.guards.map((g) => g.rel))
+    const plan = await planFiles(drive, oldFiles, `Set aside the old discs of ${title}`)
+    if (plan.steps.length !== oldFiles.length) return refuseAfter(drive, done, `The old discs could not all be set aside: ${plan.skipped.join(' ')}`)
+    const c = await context.change(() => applyPlan(drive, plan))
+    if (c.status !== 'done') return refuseAfter(drive, done, 'The old discs could not be set aside. The card was put back as it was.')
+    done.push(c.changeId)
+
+    await context.record({
+      action: 'repair',
+      title: `Shrank ${title} to .chd${choice === 'both' ? ' and joined its discs' : ''}`,
+      items: game.discs.map((d) => ({ name: d.chdName, console: game.consoleName })),
+      reason: 'The disc images were converted to a smaller format the handheld plays. The old discs were set aside, not deleted.',
+      result: 'done',
+      undo: 'In History, undo the three entries for this game, newest first. The old discs come back.'
+    })
+    return { result: 'done', reason: `Made ${game.discs.length} .chd ${game.discs.length === 1 ? 'copy' : 'copies'}. The old discs are set aside.` }
+  } catch {
+    return refuseAfter(drive, done, "The game couldn't be shrunk. The card was put back as it was.")
+  } finally {
+    await rm(work, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
+/** Puts back every entry made so far (newest first), then says why. */
+async function refuseAfter(drive: Drive, done: string[], reason: string, result: 'refused' | 'cancelled' = 'refused'): Promise<Outcome> {
+  for (const id of [...done].reverse()) {
+    const undone: UndoOutcome = await undoChange(drive, id)
+    if (undone.status !== 'done') return { result, reason: `${reason} Some changes could not be put back; open History to finish them.` }
+  }
+  return { result, reason }
+}
+
+async function lstatExists(abs: string): Promise<boolean> {
+  try {
+    await lstat(abs)
+    return true
+  } catch {
+    return false
+  }
 }
