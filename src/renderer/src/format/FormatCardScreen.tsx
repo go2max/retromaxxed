@@ -235,12 +235,22 @@ export function FormatCardScreen({ systemDriveId, onExit }: { systemDriveId: str
         </p>
       )}
 
-      {phase === 'done' && outcome && <Result outcome={outcome} onAgain={() => { setPhase('pick'); setOutcome(null); setTyped(''); setSure(false) }} />}
+      {phase === 'done' && outcome && (
+        <Result
+          outcome={outcome}
+          onAgain={() => { setPhase('pick'); setOutcome(null); setTyped(''); setSure(false) }}
+          onFill={() => {
+            onExit()
+            // The report shows again after onExit; it listens for this event to open the tool.
+            window.setTimeout(() => window.dispatchEvent(new CustomEvent('studio:open-tab', { detail: 'fill-from-folder' })), 150)
+          }}
+        />
+      )}
     </section>
   )
 }
 
-function Result({ outcome, onAgain }: { outcome: Outcome; onAgain: () => void }) {
+function Result({ outcome, onAgain, onFill }: { outcome: Outcome; onAgain: () => void; onFill: () => void }) {
   if (outcome.status === 'ready') {
     return (
       <div aria-live="polite">
@@ -257,6 +267,9 @@ function Result({ outcome, onAgain }: { outcome: Outcome; onAgain: () => void })
           <li>Choose “Switch to SD2 for Roms”.</li>
         </ol>
         <p>Menu names may differ between firmwares. Check them on your handheld. Not tried on a real handheld yet.</p>
+        <h3>Next</h3>
+        <p>To fill this card with games and saves from a folder on this computer:</p>
+        <p><button className="primary" onClick={onFill}>Fill this card from a folder</button></p>
       </div>
     )
   }

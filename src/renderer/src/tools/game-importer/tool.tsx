@@ -59,7 +59,7 @@ interface Outcome {
 const mb = (bytes: number) =>
   bytes < 1e6 ? `${Math.max(1, Math.ceil(bytes / 1e3))} KB` : bytes < 1e9 ? `${Math.ceil(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`
 
-function Screen({ driveId, run, progress }: ToolScreenProps) {
+function Screen({ driveId, run, progress, openTool }: ToolScreenProps) {
   const help = useHelpLevel()
   // "Do it for me" shows the filled-in console with its reason and a Change control. Until the person has answered,
   // or in "Let me decide", every choice is shown open.
@@ -145,6 +145,14 @@ function Screen({ driveId, run, progress }: ToolScreenProps) {
         <button type="button" className={plan ? 'outline' : 'primary'} onClick={() => void choose(null)} disabled={busy || progress !== null}>
           Choose files
         </button>
+        {openTool && (
+          <p className="muted">
+            Or copy a whole folder of consoles, with saves and pictures:{' '}
+            <button type="button" className="link" onClick={() => openTool('fill-from-folder')}>
+              A whole folder
+            </button>
+          </p>
+        )}
         {partitions && (
           <div className="importer-partitions">
             <p>This card has two games partitions. Which one should the files go to?</p>
