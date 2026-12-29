@@ -12,6 +12,7 @@ import { MyCards } from './my-cards/MyCards'
 import { useHelpLevel } from './help-level/useHelpLevel'
 import { HelpLevelAsk } from './help-level/HelpLevelAsk'
 import { HelpLevelControl } from './help-level/HelpLevelControl'
+import { SetUp } from './setup/SetUp'
 import { CrashBanner, CrashProbe, PageBoundary } from './CrashNotes'
 
 const POLL_MS = 4000
@@ -63,6 +64,18 @@ export function App() {
   const [formatting, setFormatting] = useState<CardReport | null>(null)
   const movingRef = useRef(false)
   movingRef.current = moving !== null
+
+  // The one start: the card the person picked opens the existing move flow, which opens the first step not done.
+  const startSetUp = async (driveId: string) => {
+    setProblem(null)
+    const found = await window.studio.scanCard(driveId).catch(() => null)
+    if (!found) {
+      setProblem('That card is no longer connected. Plug it back in to try again.')
+      return
+    }
+    setReport(found)
+    setMoving(found)
+  }
 
   const open = useCallback(async (load: () => Promise<CardReport | null>) => {
     const ticket = ++latest.current
@@ -211,7 +224,10 @@ export function App() {
             <h1>It's safe to take the card out.</h1>
           </section>
         ) : (
-          <Welcome onSample={() => void open(() => window.studio.openSample())} />
+          <Welcome
+            onSample={() => void open(() => window.studio.openSample())}
+            setUp={{ driveIds: (cards ?? []).map((c) => c.id), names: labels, onPick: (id) => void startSetUp(id) }}
+          />
         )}
         {/* Always mounted, so a card plugged in while a report is open is still read in the background (#139). */}
         <div hidden={moving !== null || scanning || report !== null || ejectedId !== null}>
@@ -223,7 +239,7 @@ export function App() {
   )
 }
 
-function Welcome({ onSample }: { onSample: () => void }) {
+function Welcome({ onSample, setUp }: { onSample: () => void; setUp: { driveIds: string[]; names: Map<string, string>; onPick: (id: string) => void } }) {
   return (
     <section className="welcome">
       <h1>Plug in your handheld's SD card</h1>
@@ -234,6 +250,7 @@ function Welcome({ onSample }: { onSample: () => void }) {
       <button className="primary" onClick={onSample}>
         Try a sample card
       </button>
+      <SetUp {...setUp} />
     </section>
   )
 }
