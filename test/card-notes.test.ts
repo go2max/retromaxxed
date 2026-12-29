@@ -31,18 +31,27 @@ describe('unreadable parts', () => {
 })
 
 describe('telling cards apart', () => {
-  it('shows name and size, so two cards with different sizes differ', () => {
+  it('shows the suggestion from size when no name is chosen', () => {
     const labels = cardLabels([drive('/dev/sdb', { size: 32e9 }), drive('/dev/sdc', { size: 128e9 })])
-    expect(labels.get('/dev/sdb')).toBe('USB Reader · 32 GB')
-    expect(labels.get('/dev/sdc')).toBe('USB Reader · 128 GB')
+    expect(labels.get('/dev/sdb')).toBe('Card, 32 GB')
+    expect(labels.get('/dev/sdc')).toBe('Card, 128 GB')
   })
 
-  it('numbers two cards that share a name and size, and keeps every id', () => {
-    const labels = cardLabels([drive('/dev/sdb'), drive('/dev/sdc'), drive('/dev/sdd', { name: 'Other' })])
-    expect(labels.get('/dev/sdb')).toBe('USB Reader · 64 GB (1)')
-    expect(labels.get('/dev/sdc')).toBe('USB Reader · 64 GB (2)')
-    expect(labels.get('/dev/sdd')).toBe('Other · 64 GB')
-    expect(labels.size).toBe(3)
+  it('shows the friendly name and what the card holds, not the reader name', () => {
+    const known = new Map([
+      ['/dev/sdb', { name: 'Travel card', layout: 'games-only' as const, since: '2026-01-02' }],
+      ['/dev/sdc', { layout: 'games-only' as const }]
+    ])
+    const labels = cardLabels([drive('/dev/sdb', { size: 32e9 }), drive('/dev/sdc', { size: 125e9 })], known)
+    expect(labels.get('/dev/sdb')).toBe('Travel card')
+    expect(labels.get('/dev/sdc')).toBe('Games card, 125 GB')
+  })
+
+  it('never shows the reader name, even when two cards share it', () => {
+    const labels = cardLabels([drive('/dev/sdb'), drive('/dev/sdc')])
+    expect(labels.get('/dev/sdb')).toBe('Card, 64 GB (1)')
+    expect(labels.get('/dev/sdc')).toBe('Card, 64 GB (2)')
+    expect([...labels.values()].some((v) => v.includes('USB Reader'))).toBe(false)
   })
 })
 

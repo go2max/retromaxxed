@@ -7,7 +7,8 @@ import { FormatCardScreen, NO_SYSTEM_CARD } from './format/FormatCardScreen'
 import { ThemeChoiceControl } from './ThemeChoice'
 import { AppUpdateLine } from './AppUpdateLine'
 import { SettingsPlaceNote } from './SettingsPlaceNote'
-import { cardLabels, UNREADABLE_NOTE } from './card-notes'
+import { cardLabels, UNREADABLE_NOTE, type KnownCard } from './card-notes'
+import { suggestName } from '../../core/card-label'
 import { KIND_WORDS, pairCards, pairingLine, type KindedCard } from '../../core/card-kind'
 import { MyCards } from './my-cards/MyCards'
 import { useHelpLevel } from './help-level/useHelpLevel'
@@ -43,11 +44,16 @@ export function App() {
   // Until the question is answered, nothing opens by itself. The main process refuses card reads too.
   const answered = useRef(false)
   answered.current = help.level !== null
-  const labels = cardLabels(cards ?? [])
+  // The friendly names of remembered cards in the reader, as My cards reports them (matched on the card's last read).
+  const [remembered, setRemembered] = useState<{ driveId: string; name: string; since: string }[]>([])
   // The kind of each listed card, as the scan and the person's choices give it. Null until it has been read.
   const [kinds, setKinds] = useState<{ id: string; name: string; kind: CardLayout; empty: boolean | null }[] | null>(null)
   const [kindVersion, setKindVersion] = useState(0)
   const cardIds = (cards ?? []).map((c) => c.id).join('\n')
+  const knownCards = new Map<string, KnownCard>()
+  for (const k of kinds ?? []) knownCards.set(k.id, { layout: k.kind })
+  for (const r of remembered) knownCards.set(r.driveId, { ...knownCards.get(r.driveId), name: r.name, since: r.since })
+  const labels = cardLabels(cards ?? [], knownCards)
   useEffect(() => {
     if (cardIds === '') {
       setKinds([])
@@ -340,7 +346,7 @@ export function App() {
         )}
         {/* Always mounted, so a card plugged in while a report is open is still read in the background (#139). */}
         <div hidden={moving !== null || formatting !== null || safeFilesOpen || scanning || report !== null || ejectedId !== null || guidedOpen}>
-          <MyCards drives={cards} />
+          <MyCards drives={cards} onPlugged={setRemembered} suggest={(id) => suggestName(kinds?.find((k) => k.id === id)?.kind ?? null, cards?.find((c) => c.id === id)?.size ?? null)} />
         </div>
         </PageBoundary>
         </div>

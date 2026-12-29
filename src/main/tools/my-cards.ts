@@ -159,7 +159,14 @@ function pluggedSet(pluggedIds: unknown): Set<string> {
 async function list(pluggedIds: unknown) {
   const plugged = pluggedSet(pluggedIds)
   const loaded = await loadCards(DIR())
+  // The name of each card in the reader that is remembered (matched on its last read). Only the window's own drive ids.
+  const byRecord = new Map(loaded.cards.map((c) => [c.id, c]))
+  const pluggedNames = (Array.isArray(pluggedIds) ? pluggedIds.filter((x): x is string => typeof x === 'string').slice(0, 32) : []).flatMap((driveId) => {
+    const card = byRecord.get(pluggedBy.get(driveId) ?? '')
+    return card ? [{ driveId, name: card.name, since: card.rememberedAt.slice(0, 10) }] : []
+  })
   return ok({
+    plugged: pluggedNames,
     cards: loaded.cards.map((c) => summary(c, plugged.has(c.id))).sort((a, b) => a.name.localeCompare(b.name)),
     clashes: saveClashes(loaded.cards).map((c) => ({
       console: c.console,

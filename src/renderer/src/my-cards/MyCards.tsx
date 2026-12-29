@@ -65,7 +65,16 @@ function dateText(iso: string | null | undefined): string {
   return Number.isNaN(d.getTime()) ? 'unknown date' : d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
 }
 
-export function MyCards({ drives }: { drives: PluggedCard[] | null }) {
+export function MyCards({
+  drives,
+  onPlugged,
+  suggest
+}: {
+  drives: PluggedCard[] | null
+  onPlugged?: (names: { driveId: string; name: string; since: string }[]) => void
+  /** A plain suggested name for a card, from its content. Shown as the starting text, never applied by itself. */
+  suggest?: (driveId: string) => string
+}) {
   const [cards, setCards] = useState<Card[] | null>(null)
   const [clashes, setClashes] = useState<Clash[]>([])
   const [setAside, setSetAside] = useState(0)
@@ -88,6 +97,7 @@ export function MyCards({ drives }: { drives: PluggedCard[] | null }) {
     const out = unwrap(await window.studio.myCards('list', { pluggedIds: pluggedRef.current }))
     if (!out.ok) return setMessage(out.text)
     setCards(out.value.cards)
+    onPlugged?.(out.value.plugged ?? [])
     setClashes(out.value.clashes)
     setSetAside(out.value.setAside.length)
   }
@@ -216,7 +226,7 @@ export function MyCards({ drives }: { drives: PluggedCard[] | null }) {
                 {ask.reason === 'several-fit' ? `This is ${c.name}` : 'Same card'}
               </button>
             ))}
-            <button className="link" onClick={() => setEditing({ mode: 'remember', driveId: ask.driveId })}>
+            <button className="link" onClick={() => { setEditing({ mode: 'remember', driveId: ask.driveId }); setDraft(suggest?.(ask.driveId) ?? '') }}>
               This is a different card
             </button>
           </div>
@@ -282,7 +292,7 @@ export function MyCards({ drives }: { drives: PluggedCard[] | null }) {
                 onCancel={finishDraft}
               />
             ) : (
-              <button className="outline" onClick={() => setEditing({ mode: 'remember', driveId })}>
+              <button className="outline" onClick={() => { setEditing({ mode: 'remember', driveId }); setDraft(suggest?.(driveId) ?? '') }}>
                 Remember this card
               </button>
             )}
