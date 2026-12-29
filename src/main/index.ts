@@ -6,6 +6,7 @@ import { homedir, hostname, release, tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { currentVault, placeFailureReason, refreshPlace, registerBackupPlace } from './backup-place'
 import { biosTotals, checkBackup, createBackup, listBackups, planBackup } from '../core/backup'
+import { neededForFilesBackup } from '../core/backup-room'
 import { readCheckRecords, saveCheckRecord } from '../core/backup-checks'
 import { checkArtwork, openArtReader, type ArtReader } from '../core/artwork'
 import {
@@ -417,14 +418,26 @@ ipcMain.handle('cards:scan', async (_event, id: unknown): Promise<CardReport | n
 })
 
 // The kind of every card now plugged in, after the person's choices. Only ids, names and kinds go to the window.
-ipcMain.handle('cards:kinds', async (): Promise<{ id: string; name: string; kind: CardLayout }[]> => {
+ipcMain.handle('cards:kinds', async (): Promise<{ id: string; name: string; kind: CardLayout; empty: boolean | null }[]> => {
   const saved = await loadCorrections()
-  const out: { id: string; name: string; kind: CardLayout }[] = []
+  const out: { id: string; name: string; kind: CardLayout; empty: boolean | null }[] = []
   for (const drive of await findCards()) {
     const report = withKindApplied(await scanCard(drive), drive, saved)
-    out.push({ id: drive.id, name: drive.name, kind: report.layout })
+    out.push({ id: drive.id, name: drive.name, kind: report.layout, empty: report.empty ?? null })
   }
   return out
+})
+
+// The room a files backup of one card needs: its planned bytes plus the reserve. Read only. Null when it can't be told.
+ipcMain.handle('backup:room', async (_event, id: unknown): Promise<{ neededBytes: number } | null> => {
+  const drive = await findRawDrive(id)
+  if (!drive) return null
+  try {
+    const needed = neededForFilesBackup(await planBackup(drive))
+    return Number.isFinite(needed) ? { neededBytes: needed } : null
+  } catch {
+    return null
+  }
 })
 
 // The person's kind for one card, remembered by its fingerprint. Only a kind word comes from the window.

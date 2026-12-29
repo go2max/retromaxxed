@@ -21,6 +21,12 @@ The app asks, once, how much it should do by itself: **Do it for me** or **Let m
 | `useHelpLevel()` | `src/renderer/src/help-level/useHelpLevel.ts` | Reads the answer (`loaded`, `level`, `null` = not answered), changes it (`choose`), shows a failed save (`problem`). Every screen using it updates at once. |
 | `<FilledIn label value reason onChange>` | `src/renderer/src/help-level/FilledIn.tsx` | A filled-in field: value, reason in one line, and a **Change** button that opens a normal text field with the same value. It calls `onChange` only when the person types. |
 | `<MoreChoices title>` | `src/renderer/src/help-level/MoreChoices.tsx` | Technical choices under a plain title. Folded in "Do it for me", open in "Let me decide". Uses the native disclosure element. |
+| `roomCheck(cardBytes, freeBytes)` | `src/core/backup-room.ts` | Backup first: whether the place has room (the card's full size, the most a backup can need). Unknown is never "enough". |
+| `cardRoles(cards)` | `src/core/card-roles.ts` | Old card (system found) and new card (empty), only from facts. Otherwise "ask", with the take-out help for two cards that look alike. |
+| `cardPlanFor(warnings)` | `src/core/games-card-plan.ts` | One card or two, and the name ROMS2 for a second card, read from the system's own warnings ("second SD card"). |
+| `setUpStart(ids)` | `src/core/set-up.ts` | The steps in order, and the start: never picks a card, even with one. |
+| `pickModel(folders, board)` | `src/core/models.ts` | Handheld model: picked only when board and screen both match exactly one folder. Otherwise the list. |
+| `decideSystemFill(input)` | `src/core/system-fill.ts` | Step 2 (which system): fills in the one confirmed, tested system for a known board, and clears a filled-in choice when the card's board changes. Never replaces a choice the person made. The main process passes in `autoFill` (from the answer); this file never reads the answer. |
 
 ## The answer on the handheld's card
 
@@ -66,7 +72,7 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `handheld/SpeedPresets.tsx` | handheld | 1 checkbox | 44 | Typed by the person | Nothing is filled in yet |
 | `move/StepHandheld.tsx` | move | 1 text | 89 | Typed by the person | Nothing is filled in yet |
 | `move/StepStartGames.tsx` | move | 1 checkbox | 74 | Typed by the person | Nothing is filled in yet |
-| `move/StepSystem.tsx` | move | 1 text, 1 checkbox | 219, 273 | Typed by the person | Nothing is filled in yet |
+| `move/StepSystem.tsx` | move | 1 text, 1 checkbox | 219, 273 | Typed by the person. The system choice (step 2, buttons, no typed field): the card's board, in "Do it for me" only, when exactly one system lists it as tested | Asked when the board is unknown, when two systems or only untested ones list it, and in "Let me decide" |
 | `move/StepWrite.tsx` | move | 3 checkbox, 2 text | 204, 218, 290, 294, 299 | Typed by the person | Nothing is filled in yet |
 | `my-cards/MyCards.tsx` | my-cards | 1 search, 1 text | 238, 416 | Typed by the person | Nothing is filled in yet |
 | `tools/index.tsx` | tools | 1 text | 120 | Typed by the person | Nothing is filled in yet |
@@ -103,8 +109,27 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `tools/collections/tool.tsx` | tools | 1 text, 2 radio, 1 select, 1 search | 255, 272, 275, 283, 299 | Typed by the person | Nothing is filled in yet |
 | `tools/patches/tool.tsx` | tools | 2 text | 158, 227 | Typed by the person | Nothing is filled in yet |
 
+## Step 2: the system (first fill-in)
+
+- **From:** the card's board (`oldCard.board`, read from the card's active device-tree file). Only for an ArkOS card that isn't the practice card: the practice card never has a board, so it always asks.
+- **When:** "Do it for me", the board is known, and exactly one maintained system lists that board as tested (untested listings do not count against it). Otherwise nothing is filled in and the list is shown as it is today.
+- **Shown:** "Chosen for you from this card", with "From this card: its board is …" and the system's own one-line reason. The other systems are under "Other systems" (folded).
+- **Changed:** when the card's board changes, the filled-in choice is cleared. A choice the person made is never cleared or replaced by the app.
+- **Where it's decided:** `move:fill-system` in `src/main/move.ts`. The window sends only the card's id.
+
+## Set up my handheld (the start on the Cards page)
+
+One start, in this order, each step using what is already there: 1 backup place and room (`SetUp.tsx`, `backup-room.ts`), 2 system (step 2 of the move), 3 card roles (`card-roles.ts`), 4 games card (`games-card-plan.ts`), 5 handheld model (`pickModel`, step 5 of the move).
+
+- **Backup place:** from `backup-place:status`. "The place you chose" when one was chosen earlier, else "the usual place". Free space from the same status.
+- **Room:** the card's full size against the free space. Not enough: the missing amount is shown and the pick is blocked. "Choose another place" uses the existing chooser.
+- **Card:** listed with its size and what was found. The app never picks the card to erase, even with one card.
+- **Practice:** the sample card reports a labelled practice board (`PRACTICE_BOARD` in `system-fill.ts`), used only for the practice card.
+
 ## If this breaks, look at
 
 - A card opens with no answer: `installHelpGate` in `src/main/index.ts`, and the list in `OPEN_BEFORE_ANSWER`.
 - The question shows again after answering: `help-level.json` in the app's data folder, and `readHelpLevelFile`.
+- Step 2 fills in a system the card doesn't suit: `decideSystemFill` in `src/core/system-fill.ts`, then the `move:fill-system` handler.
+- The start on the Cards page: `src/renderer/src/setup/SetUp.tsx`, then the rules above.
 - Polling opens a card on its own before the answer: `src/renderer/src/App.tsx`, the `answered` check in the poll.

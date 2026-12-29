@@ -107,6 +107,8 @@ export interface CardReport {
   board?: BoardResult
   screen: ScreenResult
   layout: CardLayout
+  /** True when every part was listed and holds nothing but hidden entries. Null when that can't be told. */
+  empty?: boolean | null
   dtbs: DtbFile[]
   /** Other files on BOOT that the hardware tab lists: .orig, .tony, boot.ini and sub-folder .dtb files. */
   otherFiles: BootOtherFile[]
