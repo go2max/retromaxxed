@@ -279,30 +279,27 @@
       "safe files",
       "scan files"
     ],
-    "short": "A free public service that checks a file's fingerprint against known bad files. The app sends only the fingerprint, and only after you say yes.",
+    "short": "A free public service that checks a file's fingerprint against its list of known files. The app sends only the fingerprint, and only after you say yes.",
     "body": [
       {
         "type": "list",
         "items": [
           "What is sent: a checksum (SHA-256) of each file, one at a time.",
-          "What is not sent: the file itself, its name, or the card.",
-          "Who gets it: VirusTotal, a free public service."
+          "What is not sent: the file itself, its name, or your card.",
+          "Who gets it: VirusTotal."
         ]
       },
       {
         "type": "p",
-        "text": "It is a check against a list. It is not a guarantee that a file is safe."
-      },
-      {
-        "type": "p",
-        "text": "The app has the code for this check. Its screen is not in the app yet, so there is nothing to press."
+        "text": "Each request waits 15 seconds at most. You can stop at any time. Nothing is sent until you say yes in Safe files."
       }
     ],
-    "where": null,
+    "where": "safe-files",
     "links": [
       "not-known-at-virustotal",
+      "free-key",
       "checksum",
-      "sha-256"
+      "problem-couldnt-ask-virustotal"
     ],
     "outside": [],
     "tried": "no"
@@ -321,17 +318,17 @@
     "body": [
       {
         "type": "p",
-        "text": "Not known there. That is not the same as safe. The file may be new, or the service may not have seen it."
+        "text": "Nobody reported a problem means no scanner flagged the file. Not known there means VirusTotal has no record of the file."
       },
       {
         "type": "p",
-        "text": "The app does not say a file is safe because it was not found in the list."
+        "text": "Neither one means the file is safe. The app never says safe or clean. It says nothing known."
       }
     ],
-    "where": null,
+    "where": "safe-files",
     "links": [
       "virustotal",
-      "checksum"
+      "nothing-known"
     ],
     "outside": [],
     "tried": "no"
@@ -395,6 +392,141 @@
       "which-card-is-which",
       "backup-first",
       "job-set-up-two-cards"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "free-key",
+    "kind": "word",
+    "title": "Free VirusTotal key",
+    "also": [
+      "api key",
+      "virustotal key",
+      "key",
+      "free key",
+      "paste key"
+    ],
+    "short": "A key from your own free VirusTotal account. The app asks for it once, and keeps it on this computer.",
+    "body": [
+      {
+        "type": "p",
+        "text": "The key goes only in the request header, and only to one address."
+      },
+      {
+        "type": "p",
+        "text": "If this computer cannot keep a key safely, the app will not save one. Files are then not checked."
+      }
+    ],
+    "where": "safe-files",
+    "links": [
+      "job-get-free-virustotal-key",
+      "virustotal"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "free-limit",
+    "kind": "word",
+    "title": "Free limit reached",
+    "also": [
+      "limit reached",
+      "too many requests",
+      "free limit"
+    ],
+    "short": "The free key can only ask VirusTotal so many questions in a time. When the limit is hit, the check waits and goes on by itself.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Nothing is lost. Files not yet checked stay unchecked until the check goes on."
+      }
+    ],
+    "where": "safe-files",
+    "links": [
+      "problem-couldnt-ask-virustotal"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "nothing-known",
+    "kind": "word",
+    "title": "Nothing known",
+    "also": [
+      "nothing known",
+      "no result",
+      "not checked",
+      "unknown"
+    ],
+    "short": "The result when no list the app can see says anything about a file. It is not a pass.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Nothing known is shown in place of safe or clean. A file can be nothing known and still be harmful."
+      }
+    ],
+    "where": "safe-files",
+    "links": [
+      "not-known-at-virustotal",
+      "virustotal"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "dont-write",
+    "kind": "word",
+    "title": "Don't write to this card",
+    "also": [
+      "dont write",
+      "don't write",
+      "card blocked",
+      "write blocked",
+      "read only app"
+    ],
+    "short": "The app's answer when the card's file list shows damage. The app then blocks every change to the card until a new check says fine.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Back up the whole card first. The check only reads the card and changes nothing."
+      },
+      {
+        "type": "p",
+        "text": "The block is lifted only by a new check that says fine. The app does not repair cards."
+      }
+    ],
+    "where": "card-errors",
+    "links": [
+      "damaged-file-list",
+      "backup-first",
+      "job-free-card-after-repair"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "make-games-card",
+    "kind": "word",
+    "title": "Games card",
+    "also": [
+      "games card",
+      "make a games card",
+      "second card",
+      "games only card"
+    ],
+    "short": "A card set up for games and saves only. The second card in a two-card setup can be one.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Making one erases everything on the card you choose. Copy anything you want to keep first."
+      }
+    ],
+    "where": "overview",
+    "links": [
+      "two-cards-word",
+      "backup-first",
+      "job-make-games-card"
     ],
     "outside": [],
     "tried": "no"

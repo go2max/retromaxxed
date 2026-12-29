@@ -71,7 +71,7 @@ export function SetUp({ cards, onPick }: { cards: SetUpCard[]; onPick: (driveId:
 
   return (
     <section className="set-up" aria-labelledby="set-up-title">
-      <h2 id="set-up-title">Set up my handheld</h2>
+      <h2 id="set-up-title"><HelpWord id="setup-my-handheld">Set up my handheld</HelpWord></h2>
 
       <h3>1. Back up your card first</h3>
       {placeFailed && <p className="callout problem" role="alert">The backup place couldn't be read. Nothing is changed.</p>}

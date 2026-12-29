@@ -26,7 +26,10 @@ function pageIds(): string[] {
 }
 
 /** Screens that are not tabs but have their own entries. Each must exist as a file, or the test fails. */
-const START_SCREENS: { id: string; file: string }[] = [{ id: 'setup', file: 'src/renderer/src/setup/SetUp.tsx' }]
+const START_SCREENS: { id: string; file: string }[] = [
+  { id: 'setup', file: 'src/renderer/src/setup/SetUp.tsx' },
+  { id: 'safe-files', file: 'src/renderer/src/safe-files/SafeFilesSettings.tsx' }
+]
 function startScreens(): string[] {
   return START_SCREENS.map((screen) => {
     readFileSync(`${ROOT}${screen.file}`, 'utf8')

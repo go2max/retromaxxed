@@ -24,3 +24,11 @@
 **Not run.** `npm run build` and any screen check: no UI change.
 
 **If this breaks, look at.** A new page or tool with no entry fails "gives every page and tool at least one entry". Renaming a tool id needs its `where` values updated. The regexes in the coverage test read `Tabs.tsx` and `tool.tsx`; if those files change shape, fix the regex first.
+
+## Last round (batch-9)
+- Tool problems (problems-tools.json) reworded to the exact screens. The ROM entry no longer names where to download games.
+- VirusTotal words now point at the Safe files page (added as a checked screen in test/help-coverage.test.ts). New: free key, free limit, nothing known, couldn't ask, warned file, and how to get a key and check files. Never "safe" or "clean".
+- Damaged card: "Don't write to this card" and how a card becomes free again. The block lifts only on a new check that says fine. The app does not repair cards.
+- Not enough room on this computer: another drive, saves only, or a smaller set of consoles.
+- HelpWord on "Set up my handheld" (heading) and on "games card" (note above Make a games card). Visible on the start screen: "Both are equally safe" is app text outside this branch.
+- Checks: tsc clean; help tests 15/15; npm run build ok; screenshots: start screen at 1080 light and 640 dark.
