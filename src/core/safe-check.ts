@@ -2,7 +2,7 @@
  * "Check this card" (#362): the list, its order, the saved run and the words for each file. Pure logic only.
  * The main process reads files and asks the service; this file decides what is asked, in what order, and what is said.
  */
-import { isSha256, verdictWords, type FileKind, type Verdict } from './safe-files'
+import { couldntAskWords, isSha256, verdictWords, type FileKind, type Verdict } from './safe-files'
 
 export const RUN_FILE = 'safe-check-run.json'
 const ARCHIVE = /\.(zip|7z|rar)$/i
@@ -123,4 +123,35 @@ function validVerdict(v: unknown): v is Verdict {
   if (!v || typeof v !== 'object') return false
   const kind = (v as { kind?: unknown }).kind
   return kind === 'no-report' || kind === 'not-known' || kind === 'warned' || kind === 'couldnt-ask' || kind === 'not-checked' || kind === 'known-good-official'
+}
+
+const PROGRAM_NAME = /\.(sh|elf|exe|bat|appimage)$/i
+
+/** The kind of a file by its name, for a file that is not yet in a console folder. Programs are never archives or games. */
+export function kindOfName(name: string): FileKind {
+  if (PROGRAM_NAME.test(name)) return 'program'
+  if (ARCHIVE.test(name)) return 'archive'
+  return 'game'
+}
+
+/**
+ * What a checked file means for copying (#362). `block` is a sentence for a file that is not copied; `note` is a plain
+ * line for one that is. Nothing here is "safe": a file that is not known there is only "not known".
+ * - A warned file is never copied.
+ * - No key, no yes or no internet blocks nothing: the file is copied and says "Not checked".
+ * - A program whose answer is still due (limit, slow, server) waits. A game or archive goes on and is marked later.
+ */
+export function safetyFor(v: Verdict, kind: FileKind): { block: string | null; note: string | null } {
+  if (v.kind === 'warned') return { block: `This file is flagged: ${verdictWords(v)}. It isn't copied.`, note: null }
+  if (v.kind === 'not-checked') return { block: null, note: 'Not checked. Nothing was asked, so nothing was blocked.' }
+  if (v.kind === 'couldnt-ask' && (v.reason === 'no-internet' || v.reason === 'bad-key')) {
+    return { block: null, note: `Not checked: ${couldntAskWords(v.reason)}. Nothing was blocked.` }
+  }
+  if (v.kind === 'couldnt-ask') {
+    if (kind === 'program') {
+      return { block: `This program has no answer yet (${couldntAskWords(v.reason)}), so it isn't copied yet. Try again later.`, note: null }
+    }
+    return { block: null, note: `Not checked yet: ${couldntAskWords(v.reason)}. It is marked when the answer comes.` }
+  }
+  return { block: null, note: verdictWords(v) }
 }

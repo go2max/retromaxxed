@@ -36,6 +36,8 @@ export interface IncomingFile {
    * Null when the file's kind is not checked, or it couldn't be read.
    */
   complete?: { verdict: 'complete' | 'incomplete' | 'looks-damaged' | 'cannot-tell'; reason: string } | null
+  /** The Safe Files answer (#362). `block` is a sentence for a file that must not be copied; `note` is a plain line. */
+  safety?: { block: string | null; note: string | null } | null
 }
 
 export interface PlanInput {
@@ -208,6 +210,7 @@ export function planImport(input: PlanInput): ImportPlan {
     const base = baseAt(i)
     if (file.link) return refuse(item, 'is a link. Links are never copied.')
     if (file.unreadable) return refuse(item, "could not be read, so it isn't copied.")
+    if (file.safety?.block) return refuse(item, file.safety.block)
     if (file.name !== base) return refuse(item, 'is inside a folder. Pick the files themselves.')
     if (file.complete?.verdict === 'incomplete') return refuse(item, `is not whole, so it isn't copied. ${file.complete.reason}`)
     const problem = nameProblem(base)
@@ -374,7 +377,8 @@ export function planImport(input: PlanInput): ImportPlan {
     if (seenRel.has(key)) return refuse(item, 'is picked twice, under the same name.')
     seenRel.add(key)
     item.rel = rel
-    item.warning = otherRegionWarning(item.name, item.folder, onCard)
+    const safetyNote = input.files[item.id]?.safety?.note ?? null
+    item.warning = [safetyNote, otherRegionWarning(item.name, item.folder, onCard)].filter(Boolean).join(' ') || null
   })
 
   // Step 5: a set goes together or not at all.

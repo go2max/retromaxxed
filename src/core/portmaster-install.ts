@@ -32,6 +32,8 @@ export interface PickedPort {
   crc32: number
   md5: string
   sha256: string
+  /** The Safe Files answer for this zip (#362). A block means it is not copied. */
+  safety?: { block: string | null; note: string | null } | null
 }
 
 export interface PortRow {
@@ -43,6 +45,8 @@ export interface PortRow {
   reason: string | null
   /** 'matched' when the person gave a checksum and it matched. 'not-given' when they gave none. */
   checked: 'matched' | 'not-given'
+  /** A plain line from Safe Files, such as "Not checked", or null. Shown for a zip that is copied. */
+  note: string | null
 }
 
 export interface PortPlan {
@@ -113,11 +117,16 @@ export async function planPortCopies(drive: Drive, picks: PickedPort[], checks: 
   let neededBytes = 0
   for (let id = 0; id < picks.length; id++) {
     const pick = picks[id]!
-    const row: PortRow = { id, name: pick.name, bytes: pick.bytes, state: 'ready', reason: null, checked: 'not-given' }
+    const row: PortRow = { id, name: pick.name, bytes: pick.bytes, state: 'ready', reason: null, checked: 'not-given', note: pick.safety?.note ?? null }
     rows.push(row)
     const refuse = (reason: string) => {
       row.state = 'refused'
       row.reason = reason
+      row.note = null
+    }
+    if (pick.safety?.block) {
+      refuse(pick.safety.block)
+      continue
     }
     if (!isPortZipName(pick.name)) {
       refuse('This is not a zip name the card accepts.')
