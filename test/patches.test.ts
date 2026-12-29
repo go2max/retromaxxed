@@ -185,7 +185,7 @@ describe('choosing a game and a patch', () => {
   it('refuses a game id that is not on the card, and a non-string id', async () => {
     expect(await chooseGame(contextFor(), 'gba/Nope.gba')).toMatchObject({ problem: expect.any(String) })
     expect(await tool.actions.choose!(contextFor(), { gameId: 42 })).toMatchObject({ problem: expect.any(String) })
-    expect(await tool.actions.choose!(contextFor(), { gameId: '../../etc/passwd' })).toMatchObject({ problem: expect.any(String) })
+    expect(await tool.actions.choose!(contextFor(), { gameId: '../../etc/hosts' })).toMatchObject({ problem: expect.any(String) })
   })
 
   it('refuses a patch for another version of the game, with a plain sentence', async () => {

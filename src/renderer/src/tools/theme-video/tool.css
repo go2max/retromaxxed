@@ -28,3 +28,41 @@
 .theme-list {
   margin-top: 0.75rem;
 }
+
+/* Adding a theme from this computer: space between the choices, so nothing runs together. */
+.theme-add-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+  margin: 0.75rem 0;
+}
+
+.theme-add-check {
+  margin-top: 0.75rem;
+}
+
+.theme-add-check > p {
+  margin: 0.5rem 0;
+}
+
+.theme-name {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0.75rem 0 0.25rem;
+  max-width: 28rem;
+}
+
+.theme-name input {
+  width: 100%;
+}
+
+.theme-add-preview {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.theme-add-preview > p {
+  margin: 0.5rem 0;
+}
