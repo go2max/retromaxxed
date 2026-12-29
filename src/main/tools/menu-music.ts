@@ -5,11 +5,13 @@ import { applyPlan, applyStreamedFiles, planFiles, type StreamedFile } from '../
 import type { LedgerItem } from '../../core/ledger'
 import {
   checkMusicAdds,
+  consoleView,
   existingMusicNames,
   listMusic,
   MAX_ADD_BYTES,
   musicCardPaths,
   readTrackForPlay,
+  type ConsoleRow,
   type MusicAddFile,
   type TrackList
 } from '../../core/menu-music'
@@ -28,8 +30,10 @@ const MAX_TOTAL_BYTES = 256 * 1024 * 1024
 
 /** The names of the last list for each card, by track number. */
 const lastList = new Map<string, string[]>()
+/** The consoles of the last look, by row number. Rows hold the names of their own tracks, never a path. */
+const lastConsoles = new Map<string, ConsoleRow[]>()
 /** The prepared add waiting for "add". It holds the songs themselves, so only the latest one is kept. */
-const adds = new Map<string, { driveId: string; accepted: MusicAddFile[] }>()
+const adds = new Map<string, { driveId: string; folder: string | undefined; accepted: MusicAddFile[] }>()
 /** Removal previews waiting for "remove", by plan id. */
 const removals = new Map<string, { driveId: string; plan: ChangePlan }>()
 
@@ -42,6 +46,27 @@ const list: ToolAction = async (context) => {
   }
 }
 
+/** The consoles on the card, with what plays for each. Rows are numbered; the window sends those numbers back. */
+const consoles: ToolAction = async (context) => {
+  const view = await consoleView(context.drive, context.signal)
+  lastConsoles.set(context.drive.id, view.rows)
+  return {
+    state: view.state,
+    message: view.message,
+    rows: view.rows.map((row, id) => ({
+      id,
+      name: row.name,
+      folder: row.folder,
+      theme: row.theme,
+      state: row.state,
+      message: row.message,
+      themeMusic: row.themeMusic,
+      sharedPlaying: row.sharedPlaying,
+      ownTracks: row.ownTracks.map((t, tid) => ({ id: tid, name: t.name, bytes: t.bytes, status: t.status, reason: t.reason }))
+    }))
+  }
+}
+
 const play: ToolAction = async (context, args) => {
   const name = trackName(context, args)
   const got = await readTrackForPlay(context.drive, name)
@@ -50,7 +75,8 @@ const play: ToolAction = async (context, args) => {
 }
 
 /** Files the person chose in a dialog. The dialog's paths are read here and never sent back. */
-const chooseFiles: ToolAction = async (context) => {
+const chooseFiles: ToolAction = async (context, args) => {
+  const folder = consoleFolder(context, args)
   const picked = await context.askOpen(['mp3', 'ogg'], { many: true })
   const files: { name: string; data: Uint8Array | null }[] = []
   const tooMany: { name: string; reason: string }[] = []
@@ -69,12 +95,13 @@ const chooseFiles: ToolAction = async (context) => {
       files.push({ name, data: null })
     }
   }
-  const prepared = await prepare(context, files)
+  const prepared = await prepare(context, files, folder)
   return { ...prepared, skipped: [...prepared.skipped, ...tooMany] }
 }
 
 /** Files dropped on the window. The window sends their names and bytes, never their paths. */
 const dropped: ToolAction = async (context, args) => {
+  const folder = consoleFolder(context, args)
   const raw = (args as { files?: unknown } | null)?.files
   if (!Array.isArray(raw) || raw.length > 50) throw new Error('Bad choice')
   let total = 0
@@ -87,11 +114,30 @@ const dropped: ToolAction = async (context, args) => {
     if (total > MAX_TOTAL_BYTES) throw new Error('Bad choice')
     files.push({ name: item.name, data })
   }
-  return prepare(context, files)
+  return prepare(context, files, folder)
 }
 
-async function prepare(context: ToolContext, files: { name: string; data: Uint8Array | null }[]) {
-  const existing = await existingMusicNames(context.drive)
+/**
+ * The console folder (its theme name) an add or preview goes to, from the last look. No consoleId means the shared list.
+ * A console with no known theme name is refused, so nothing goes to a guessed folder.
+ */
+function consoleFolder(context: ToolContext, args: unknown): string | undefined {
+  const id = (args as { consoleId?: unknown } | null)?.consoleId
+  if (id === undefined) return undefined
+  const row = consoleRow(context, id)
+  if (row.theme === null) throw new Error('That console has no known folder')
+  return row.theme
+}
+
+function consoleRow(context: ToolContext, id: unknown): ConsoleRow {
+  const rows = lastConsoles.get(context.drive.id)
+  if (!rows) throw new Error('Look at the consoles first')
+  if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 0 || id >= rows.length) throw new Error('Bad choice')
+  return rows[id]!
+}
+
+async function prepare(context: ToolContext, files: { name: string; data: Uint8Array | null }[], folder: string | undefined) {
+  const existing = await existingMusicNames(context.drive, folder)
   if (existing === null) {
     return { planId: null, files: [], bytes: 0, skipped: [{ name: 'The bgmusic folder', reason: "couldn't be read, so nothing was added." }] }
   }
@@ -105,7 +151,7 @@ async function prepare(context: ToolContext, files: { name: string; data: Uint8A
   }
   const planId = randomUUID()
   adds.clear()
-  adds.set(planId, { driveId: context.drive.id, accepted: check.accepted })
+  adds.set(planId, { driveId: context.drive.id, folder, accepted: check.accepted })
   return {
     planId,
     files: check.accepted.map((f) => ({ name: f.name, bytes: f.bytes })),
@@ -119,17 +165,17 @@ const add: ToolAction = async (context, args) => {
   const stored = adds.get(planId)
   if (!stored || stored.driveId !== context.drive.id) throw new Error('Prepare again first')
   adds.delete(planId)
-  const { accepted } = stored
+  const { accepted, folder } = stored
   const title = accepted.length === 1 ? `Add menu music: ${accepted[0]!.name}` : `Add ${accepted.length} menu music tracks`
   const streamed: StreamedFile[] = accepted.map((f) => ({
-    path: musicCardPaths([f.name])[0]!,
+    path: musicCardPaths([f.name], folder)[0]!,
     bytes: f.bytes,
     crc32: f.crc32,
     open: async () => (async function* () { yield f.data })()
   }))
   const outcome = await context.change(() => applyStreamedFiles(context.drive, streamed, title, (p) => context.progress(p.done, p.total), context.signal))
   if (outcome.status === 'done' || outcome.status === 'interrupted') {
-    const items: LedgerItem[] = accepted.slice(0, 200).map((f) => ({ name: f.name, to: musicCardPaths([f.name])[0] }))
+    const items: LedgerItem[] = accepted.slice(0, 200).map((f) => ({ name: f.name, to: musicCardPaths([f.name], folder)[0] }))
     await context.record({
       action: 'add',
       title,
@@ -139,7 +185,26 @@ const add: ToolAction = async (context, args) => {
     })
   }
   lastList.delete(context.drive.id)
+  lastConsoles.delete(context.drive.id)
   return outcome
+}
+
+/** Tracks inside one console's folder, chosen from the last consoles look. Same preview and History as the shared list. */
+const previewConsoleRemove: ToolAction = async (context, args) => {
+  const row = consoleRow(context, (args as { consoleId?: unknown } | null)?.consoleId)
+  if (row.theme === null) throw new Error('That console has no known folder')
+  const ids = (args as { ids?: unknown } | null)?.ids
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > 5000) throw new Error('Bad choice')
+  const names: string[] = []
+  for (const id of new Set(ids)) {
+    if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 0 || id >= row.ownTracks.length) throw new Error('Bad choice')
+    names.push(row.ownTracks[id]!.name)
+  }
+  const plan = await planFiles(context.drive, musicCardPaths(names, row.theme), `Set aside ${names.length} menu ${names.length === 1 ? 'track' : 'tracks'} for ${row.name}`)
+  if (plan.steps.length === 0) return { planId: null, files: 0, bytes: 0, skipped: plan.skipped }
+  removals.set(plan.id, { driveId: context.drive.id, plan })
+  while (removals.size > MAX_PREVIEWS) removals.delete(removals.keys().next().value!)
+  return { planId: plan.id, files: plan.steps.length, bytes: plan.bytes, skipped: plan.skipped }
 }
 
 const previewRemove: ToolAction = async (context, args) => {
@@ -172,12 +237,13 @@ const remove: ToolAction = async (context, args) => {
     })
   }
   lastList.delete(context.drive.id)
+  lastConsoles.delete(context.drive.id)
   return outcome
 }
 
 export const tool: MainTool = {
   id: 'menu-music',
-  actions: { list, play, chooseFiles, dropped, add, previewRemove, remove }
+  actions: { list, consoles, play, chooseFiles, dropped, add, previewRemove, previewConsoleRemove, remove }
 }
 
 function planIdOf(args: unknown): string {

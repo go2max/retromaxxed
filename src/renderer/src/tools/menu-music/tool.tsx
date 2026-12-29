@@ -35,6 +35,34 @@ interface RemovePreview {
   skipped: string[]
 }
 
+type ConsoleState = 'own' | 'theme' | 'shared' | 'none' | 'unknown'
+
+interface ConsoleRow {
+  id: number
+  name: string
+  folder: string
+  theme: string | null
+  state: ConsoleState
+  message: string
+  themeMusic: number | null
+  sharedPlaying: number
+  ownTracks: Track[]
+}
+
+interface Consoles {
+  state: 'ok' | 'refused' | 'unreadable'
+  message: string | null
+  rows: ConsoleRow[]
+}
+
+const STATE_LABEL: Record<ConsoleState, string> = {
+  own: 'Plays its own music',
+  theme: 'Plays music from its theme',
+  shared: 'Plays from the shared list',
+  none: 'No music',
+  unknown: 'Not known'
+}
+
 const MESSAGES: Record<string, string> = {
   busy: 'Something else is using the card. Wait for it to finish, then try again.',
   'card-gone': 'The card was taken out. Put it back in and try again.',
@@ -56,6 +84,10 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
   const [prepared, setPrepared] = useState<Prepared | null>(null)
   const [removal, setRemoval] = useState<RemovePreview | null>(null)
   const [playing, setPlaying] = useState<{ id: number; error: string | null } | null>(null)
+  const [consoles, setConsoles] = useState<Consoles | null>(null)
+  const [consoleChosen, setConsoleChosen] = useState<Set<string>>(new Set())
+  /** Where a new add goes: "shared" or the number of a console row. */
+  const [target, setTarget] = useState('shared')
   const [dragging, setDragging] = useState(false)
   const audio = useRef<HTMLAudioElement | null>(null)
 
@@ -67,10 +99,27 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
     setPrepared(null)
     setRemoval(null)
     setChosen(new Set())
+    setConsoleChosen(new Set())
     const result = await run('list')
+    const consoleResult = await run('consoles')
     setBusy(false)
     if (!result.ok) return fail(result.reason)
     setListing(result.value as Listing)
+    if (consoleResult.ok) setConsoles(consoleResult.value as Consoles)
+    else fail(consoleResult.reason)
+  }
+
+  /** The add's destination, sent as a console number only. The shared list sends nothing extra. */
+  const targetArgs = () => (target === 'shared' ? {} : { consoleId: Number(target) })
+
+  const previewConsoleRemove = async (row: ConsoleRow) => {
+    const ids = row.ownTracks.filter((t) => consoleChosen.has(`${row.id}:${t.id}`)).map((t) => t.id)
+    setBusy(true)
+    setMessage(null)
+    const result = await run('previewConsoleRemove', { consoleId: row.id, ids })
+    setBusy(false)
+    if (!result.ok) return fail(result.reason)
+    setRemoval(result.value as RemovePreview)
   }
 
   const play = async (track: Track) => {
@@ -90,7 +139,7 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
     setBusy(true)
     setMessage(null)
     setRemoval(null)
-    const result = await run(action, args)
+    const result = await run(action, { ...(args as object | undefined), ...targetArgs() })
     setBusy(false)
     if (!result.ok) return fail(result.reason)
     setPrepared(result.value as Prepared)
@@ -189,7 +238,7 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
           {listing.state === 'ok' && (
             <p>
               {fileCount(listing.tracks.length)} in the bgmusic folder, using {formatSize(listing.totalBytes)}.
-              {listing.notUsed > 0 && ` ${fileCount(listing.notUsed)} folder${listing.notUsed === 1 ? '' : 's'} or link${listing.notUsed === 1 ? '' : 's'} not used.`}
+              {listing.notUsed > 0 && ` ${listing.notUsed.toLocaleString()} folder${listing.notUsed === 1 ? '' : 's'} or link${listing.notUsed === 1 ? '' : 's'} not used.`}
             </p>
           )}
           {listing.cut && <p className="muted small">The list is cut short.</p>}
@@ -261,7 +310,86 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
             </div>
           )}
 
+          {consoles && (
+            <section className="menu-music-consoles">
+              <h3>Each console</h3>
+              {consoles.message && <p className="muted small">{consoles.message}</p>}
+              <p className="muted small">
+                The computer can't see the handheld's system or its settings. These folders are as they are on the card. To hear them, turn on Frontend
+                Music and "Only play system-specific music folder" in the handheld's Sound Settings. The app couldn't confirm that setting's name from a
+                source, so check it on the handheld.
+              </p>
+              {consoles.state === 'ok' && consoles.rows.length === 0 && <p className="muted">No console folders were found on the card.</p>}
+              <ul className="rows">
+                {consoles.rows.map((row) => (
+                  <li key={row.id} className="menu-music-console">
+                    <span className="row-name">{row.name}</span>
+                    <span className="block small muted">{folderLine(row)}</span>
+                    <span className={`block small${row.state === 'none' ? ' menu-music-warn' : ''}`}>
+                      <strong>{STATE_LABEL[row.state]}.</strong> {row.message}
+                    </span>
+                    {row.ownTracks.length > 0 && (
+                      <ul className="menu-music-own">
+                        {row.ownTracks.map((track) => (
+                          <li key={track.id}>
+                            <label className="menu-music-pick">
+                              <input
+                                type="checkbox"
+                                checked={consoleChosen.has(`${row.id}:${track.id}`)}
+                                disabled={busy}
+                                onChange={(event) =>
+                                  setConsoleChosen((current) => {
+                                    const next = new Set(current)
+                                    if (event.target.checked) next.add(`${row.id}:${track.id}`)
+                                    else next.delete(`${row.id}:${track.id}`)
+                                    return next
+                                  })
+                                }
+                                aria-label={`Choose ${track.name} in ${row.name} to set aside`}
+                              />
+                              <span>
+                                <span className="row-name">{track.name}</span>
+                                {track.reason && <span className="block small menu-music-warn">{track.reason}</span>}
+                              </span>
+                            </label>
+                            <span className="muted figure">{formatSize(track.bytes)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {row.ownTracks.length > 0 && (
+                      <p className="inline-actions">
+                        <button
+                          type="button"
+                          onClick={() => previewConsoleRemove(row)}
+                          disabled={busy || row.ownTracks.every((t) => !consoleChosen.has(`${row.id}:${t.id}`))}
+                        >
+                          Preview removing the chosen tracks
+                        </button>
+                      </p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
           <h3 className="menu-music-add-head">Add tracks</h3>
+          {consoles && (
+            <label className="block small">
+              Add to{' '}
+              <select value={target} onChange={(event) => setTarget(event.target.value)} disabled={busy}>
+                <option value="shared">Shared list (plays for every console)</option>
+                {consoles.rows
+                  .filter((row) => row.theme !== null)
+                  .map((row) => (
+                    <option key={row.id} value={String(row.id)}>
+                      {row.name}, folder bgmusic/{row.theme}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          )}
           <p className="muted small">Only .mp3 and .ogg files play as menu music. Other types are left out.</p>
           <div
             className={`menu-music-drop${dragging ? ' is-over' : ''}`}
@@ -311,6 +439,13 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
       )}
     </>
   )
+}
+
+/** The console's folder, shown plainly. Both names are shown when the game folder and the theme folder differ. */
+function folderLine(row: ConsoleRow): string {
+  if (row.theme === null) return `Game folder: ${row.folder}. Theme folder: not known.`
+  if (row.theme === row.folder) return `Its folder: bgmusic/${row.theme}.`
+  return `Game folder: ${row.folder}. Its folder: bgmusic/${row.theme}.`
 }
 
 export const tool: ToolScreen = {
