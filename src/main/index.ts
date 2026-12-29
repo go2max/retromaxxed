@@ -80,6 +80,7 @@ import { gateCardWrite } from './write-gate'
 import { setSystemCheckAllowed } from './system-check-run'
 import { BLOCK_SENTENCE, fileListStatusOf, type FileListStatus, type RepairReply } from '../core/write-gate'
 import { forgetCardCheck, repairCardCheck } from './write-gate'
+import { REMOVABLE_SETTINGS_URL } from '../core/flash/mac-access-words'
 import { registerSaveHandlers } from './saves'
 import { recordSetUpStep } from './tools/card-health'
 import type {
@@ -1275,6 +1276,8 @@ ipcMain.handle('links:project', () => shell.openExternal(SITE))
 // Outside links from the Help tab. Only the allow list in src/core/help.ts can open (src/main/help-outside.ts).
 ipcMain.handle('help:outside', (_event, url: unknown) => openHelpLink(url))
 ipcMain.handle('links:handheld-app', () => shell.openExternal(handheldSourceUrl(__BUILD_COMMIT__)))
+// macOS: the Removable Volumes page. The address is a constant; the window sends nothing.
+ipcMain.handle('links:removable-settings', () => shell.openExternal(REMOVABLE_SETTINGS_URL))
 // The window sends field texts only. The address is built in src/main/device-report.ts from a fixed base.
 ipcMain.handle('links:report-device', (_event, fields: unknown) => openDeviceForm(fields, (url) => shell.openExternal(url)))
 // Names of this computer (kept out of the report text) and the app version.

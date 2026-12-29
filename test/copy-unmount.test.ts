@@ -101,6 +101,20 @@ describe('the copy unmounts the card first and mounts it again', () => {
     for (const c of r.calls) expect(c).toMatch(allowed)
   })
 
+  it('the card cannot be opened for reading (EPERM, macOS permission): not copied, the reason is its own, nothing is kept, the card is mounted again', async () => {
+    const r = recorder()
+    const out = await runWith({
+      runner: r.runner,
+      openDevice: async () => {
+        throw Object.assign(new Error('EPERM'), { code: 'EPERM' })
+      }
+    })
+    expect(out.code).toBe(4)
+    expect(out.result).toMatchObject({ status: 'incomplete', reason: 'not-permitted', remountFailed: [] })
+    expect(readdirSync(out.dest)).toEqual([])
+    expect(r.calls.filter((c) => c.startsWith('/usr/bin/udisksctl mount'))).toHaveLength(2)
+  })
+
   it('a partition that is busy: stop before the copy, say what uses it, mount nothing that was not unmounted', async () => {
     const r = recorder({ busy: MOUNTS[1] })
     const out = await runWith({ runner: r.runner })

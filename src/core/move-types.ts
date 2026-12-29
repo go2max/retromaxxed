@@ -61,7 +61,7 @@ export type FlashOutcome =
   /** Permission wasn't given. The card wasn't touched. */
   | { status: 'declined' }
   /** cardTouched: the card may be part-written and needs writing again. */
-  | { status: 'failed'; reason: 'card-removed' | 'did-not-match' | 'cancelled' | 'other'; cardTouched: boolean }
+  | { status: 'failed'; reason: 'card-removed' | 'did-not-match' | 'cancelled' | 'not-permitted' | 'other'; cardTouched: boolean }
 
 /** A folder of hardware files on the new card's start-up partition, one per handheld model. */
 export interface ModelFolder {

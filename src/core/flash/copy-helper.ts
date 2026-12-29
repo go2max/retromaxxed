@@ -146,11 +146,16 @@ export async function runCopyHelper(argv: string[], overrides: Partial<HelperDep
 
     let outcome: CopyOutcome
     let remount: Remount = { remountFailed: [] }
+    // Set when the card could not be opened for reading with EPERM (macOS removable-volume permission).
+    const denied = { value: false }
     try {
       outcome = await copyCard({
         openCard: async (): Promise<ReadOnlyCard> => {
           // Only the read purpose is ever asked for; the handle is wrapped so that only read and close exist.
-          const h = await deps.openDevice(job.targetId, 'read')
+          const h = await deps.openDevice(job.targetId, 'read').catch((error: unknown) => {
+            if ((error as { code?: unknown } | null)?.code === 'EPERM') denied.value = true
+            throw error
+          })
           return { read: (b, o, l, p) => h.read(b, o, l, p), close: () => h.close() }
         },
         cardBytes: job.expectedSize,
@@ -169,6 +174,10 @@ export async function runCopyHelper(argv: string[], overrides: Partial<HelperDep
     } finally {
       // Mount again after a stop or an error too. Whatever fails here is reported in the result.
       if (unmount) remount = { remountFailed: (await unmount.remount()).failed }
+    }
+    if (denied.value && outcome.status !== 'done') {
+      // Nothing was copied, and the card was only read. The page explains the macOS setting.
+      return finish({ token: job.token, status: 'incomplete', reason: 'not-permitted', position: null, message: 'The card could not be opened for reading.' }, remount)
     }
     if (outcome.status === 'done') {
       return finish({ token: job.token, status: 'done', path: outcome.path, recordPath: outcome.recordPath, bytes: outcome.bytes, sha256: outcome.sha256, gaps: outcome.gaps }, remount)

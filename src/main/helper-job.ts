@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os'
 import { createJobFolder, jobPaths } from '../core/flash/job'
 import { privilegedLaunch, runCommand, type CommandRunner } from '../core/flash/platform'
 import { tryAcquireFlashLock } from '../core/flash/lock'
+import { checkCardAccess, type RawOpen } from '../core/flash/mac-access'
 
 export type HelperJobResult = { token: string; status: string } & Record<string, unknown>
 
@@ -25,6 +26,8 @@ export type HelperJobOutcome =
   | { kind: 'cancelled' }
   | { kind: 'no-result' }
   | { kind: 'busy' }
+  /** macOS refused the card (EPERM) before the helper started. Nothing was started or written. */
+  | { kind: 'not-permitted' }
 
 export interface HelperJobProgress {
   stage: string
@@ -41,6 +44,8 @@ export interface HelperJobDeps {
   runner?: CommandRunner
   jobRoot?: string
   pollMs?: number
+  /** macOS card check (mac-access.ts). Tests inject it; the app uses the real open. */
+  rawOpen?: RawOpen
   /** How long the helper may run, including the wait for the password prompt. */
   launchTimeoutMs?: number
 }
@@ -75,6 +80,8 @@ async function readResult(path: string, token: string): Promise<HelperJobResult 
 export async function runHelperJob(opts: {
   deps: HelperJobDeps
   token: string
+  /** The card the job writes or reads. Checked on macOS before the password prompt. */
+  cardId: string
   writeJob: (folder: string) => Promise<string>
   onProgress?: (p: HelperJobProgress) => void
   signal?: AbortSignal
@@ -88,6 +95,9 @@ export async function runHelperJob(opts: {
     const jobPath = await opts.writeJob(folder)
     const launch = privilegedLaunch(deps.platform, { execPath: deps.execPath, helperPath: deps.helperPath, jobPath })
     if (!launch) return { kind: 'no-result' }
+    // macOS: the removable-volume question comes first (the card check), then the password. Refused: nothing starts.
+    if ((await checkCardAccess(opts.cardId, deps.platform, deps.rawOpen)) === 'not-permitted') return { kind: 'not-permitted' }
+    if (opts.signal?.aborted) return { kind: 'cancelled' }
 
     const paths = jobPaths(folder)
     const controller = new AbortController()

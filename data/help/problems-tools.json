@@ -95,5 +95,47 @@
     ],
     "outside": [],
     "tried": "no"
+  },
+  {
+    "id": "problem-mac-removable-volumes",
+    "kind": "problem",
+    "title": "Your Mac didn't let this app use the card",
+    "also": [
+      "operation not permitted",
+      "not permitted",
+      "removable volumes",
+      "removable volume",
+      "EPERM",
+      "privacy",
+      "files and folders",
+      "card access denied",
+      "permission denied"
+    ],
+    "short": "Your Mac asks once whether this app may use removable volumes such as SD cards. If it said no, the app cannot open the card. Nothing is written.",
+    "body": [
+      {
+        "type": "p",
+        "text": "On a Mac, the app writes to an SD card with the computer's administrator password. macOS also asks a separate question first: may RK3326 Studio use removable volumes? If that question was answered no, the card cannot be opened. The app stops before the password prompt, so nothing is written."
+      },
+      {
+        "type": "list",
+        "items": [
+          "Open System Settings, then Privacy & Security, then Files and Folders.",
+          "Turn on Removable Volumes for RK3326 Studio.",
+          "Back in the app, press the button again."
+        ]
+      },
+      {
+        "type": "p",
+        "text": "macOS asks this question only once. If you said no before, the switch in System Settings is the only way to change it. If RK3326 Studio is not in the list, press the button in the app once; that makes the question appear."
+      }
+    ],
+    "where": "card-errors",
+    "links": [
+      "sd-card",
+      "problem-tool-failed"
+    ],
+    "outside": [],
+    "tried": "no"
   }
 ]

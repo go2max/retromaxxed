@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { NOT_PERMITTED_TEXT } from '../src/core/flash/mac-access-words'
 import {
   eraseHint,
   NEW_CARD_STEPS,
@@ -270,6 +271,20 @@ describe('new cards: the system card', () => {
     expect(failed.phase).toBe('failed')
     const back = run(failed, [{ type: 'card-seen', card: newCard({ isAcceptedCard: true }) }, { type: 'start' }])
     expect(back.phase).toBe('working')
+  })
+
+  it('a Mac that did not let the app use the card: the step fails with the words, the settings button is shown, the same card goes on', () => {
+    const failed = run(systemWorking(), [{ type: 'failed', reason: 'not-permitted' }])
+    expect(failed.phase).toBe('failed')
+    expect(failed.reason).toBe(NOT_PERMITTED_TEXT)
+    expect(pageFor(failed).macSettings).toBe(true)
+    const back = run(failed, [{ type: 'card-seen', card: newCard({ isAcceptedCard: true }) }, { type: 'start' }])
+    expect(back.phase).toBe('working')
+  })
+
+  it('the settings button is only on the permission failure, not on other failures', () => {
+    expect(pageFor(run(systemWorking(), [{ type: 'failed', reason: 'write-error' }])).macSettings).toBe(false)
+    expect(pageFor(systemWorking()).macSettings).toBe(false)
   })
 
   it('a full card while writing stops with the room said, and nothing is claimed done', () => {
