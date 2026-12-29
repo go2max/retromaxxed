@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { ALWAYS_ASKED_KINDS, suggestionFor } from '../src/core/always-asked'
 
 // Erase, delete, replace, adding our software, sending and passwords are never answered in advance, in either way.
 const ROOT = fileURLToPath(new URL('../', import.meta.url))
 const DOC = `${ROOT}docs/maintainers/filling-in.md`
 const DOC_MARK = '**Always asked**'
+const ALWAYS_ASKED_KINDS = ['erase', 'delete', 'replace', 'add-software', 'send', 'password'] as const
 
 /** The pages (under src/renderer/src) where those actions are asked, and the kind each one is for. */
 const PAGES: Record<string, string> = {
@@ -30,6 +30,7 @@ function docRows(): { file: string; text: string }[] {
     })
 }
 
+// No fill function is given these actions: none has a suggestion. The handheld side is in handheld-always-asked.test.ts.
 describe('always asked: pages and the field list', () => {
   const rows = docRows()
 
@@ -50,20 +51,5 @@ describe('always asked: pages and the field list', () => {
   it('every kind in the code is used by at least one page', () => {
     const used = new Set(Object.values(PAGES))
     for (const kind of ALWAYS_ASKED_KINDS) expect(used.has(kind), `kind ${kind} has no page`).toBe(true)
-  })
-})
-
-describe('always asked: the fill side returns nothing', () => {
-  const suggestions = [null, '', 'ROMS2', { value: 'x', reason: 'why' }, 0, false]
-
-  it('for every always-asked kind, no suggestion gets through, in either way', () => {
-    for (const kind of ALWAYS_ASKED_KINDS) {
-      for (const suggestion of suggestions) expect(suggestionFor(kind, suggestion)).toBeNull()
-    }
-  })
-
-  it('other fills still pass their suggestion through unchanged', () => {
-    expect(suggestionFor('other', 'ROMS2')).toBe('ROMS2')
-    expect(suggestionFor('other', null)).toBeNull()
   })
 })

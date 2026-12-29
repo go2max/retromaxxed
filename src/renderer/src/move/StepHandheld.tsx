@@ -92,13 +92,16 @@ export function StepHandheld(props: StepProps) {
                     type="radio"
                     name="handheld"
                     value={f.folder}
-                    checked={selected === f.folder}
+                    checked={(selected ?? data.picked) === f.folder}
                     disabled={disabled}
                     onChange={() => void showPlan(f.folder)}
                   />
                   <span>
                     <span className="row-name">{f.board}</span>
                     {f.sameScreen && <span className="block accent small">Same screen as your old card</span>}
+                    {data.picked === f.folder && !view.model && (
+                      <span className="block muted small">Suggested: the board and the screen both match your old card. Move to another to change it.</span>
+                    )}
                     {f.tried && f.folder !== view.model?.folder && <span className="block muted small">You tried this one before</span>}
                     {detail && (
                       <span className="block muted small">

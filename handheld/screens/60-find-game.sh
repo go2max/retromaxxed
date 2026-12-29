@@ -325,7 +325,14 @@ find_pick_console() { # model-file
     total=$((total + cnt)); keys+=("$key"); items+=("$text")
   done < "$1"
   [ "${#items[@]}" -gt 0 ] || return 0
-  choice=$(ui_menu "Show only one console. All consoles shows every console. B goes back." "All consoles ($total)" "${items[@]}") || return 0
+  # The likely entry is the filter already on: the console shown now, or every console. Both come from the current state.
+  local now="All consoles ($total)" i
+  for i in "${!keys[@]}"; do [ "${keys[$i]}" = "$FIND_FILTER" ] && [ -n "$FIND_FILTER" ] && now="${items[$i]}"; done
+  if [ -n "$FIND_FILTER" ]; then
+    choice=$(MENU_DEFAULT="$now" MENU_REASON="This is the console you are looking at now." ui_menu "Show only one console. All consoles shows every console. B goes back." "All consoles ($total)" "${items[@]}") || return 0
+  else
+    choice=$(MENU_DEFAULT="$now" MENU_REASON="Every console is shown now, as you left it." ui_menu "Show only one console. All consoles shows every console. B goes back." "All consoles ($total)" "${items[@]}") || return 0
+  fi
   case "$choice" in
     "All consoles ("*) FIND_FILTER=""; return 0 ;;
   esac

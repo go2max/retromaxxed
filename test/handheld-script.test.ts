@@ -1335,6 +1335,34 @@ d('theme in the start-up script', () => {
       expect(r.log).toContain('takes effect at the next start')
     })
 
+    it('the change-of-way menu selects the way already chosen, with one short reason line (40 to 45 characters)', async () => {
+      await installed()
+      // The answer made on this handheld (not on the computer), so the change menu is offered.
+      put(SETTINGS_REL, 'format=1\nvolume=40\nbackgrounds=every-start\nscreensaver=1\nrecordGames=1\n')
+      put(ANSWER_REL, 'help=technical\n')
+      const r = runApp(['menu:Status', 'ok', 'cancel', 'cancel'])
+      const menu = r.log.split('\n').find((l) => l.includes('Change how much it does?'))!
+      expect(menu).toBeDefined()
+      expect(menu).toContain('--default-item\t2')
+      // The reason sits under the question, on the next line of the log.
+      const reason = 'The way you chose is already selected here.'
+      expect(r.log).toContain(reason)
+      expect(reason.length).toBeGreaterThanOrEqual(40)
+      expect(reason.length).toBeLessThanOrEqual(45)
+    })
+
+    it('with no safe source the first entry is selected and there is no reason line', async () => {
+      // No answer yet: the question comes first. Nothing was chosen, so no entry is marked as the likely one.
+      await installed()
+      put(SETTINGS_REL, 'format=1\nvolume=40\nbackgrounds=every-start\nscreensaver=1\nrecordGames=1\n')
+      rmSync(join(fs, ANSWER_REL), { force: true })
+      const r = runApp(['cancel'])
+      const question = r.log.split('\n').find((l) => l.includes('How much should the app do for you?'))!
+      expect(question).toBeDefined()
+      expect(question).not.toContain('--default-item')
+      expect(r.log).not.toContain('The way you chose is already selected here.')
+    })
+
     it('Do it for me lists the usual jobs first; Let me decide keeps the order it had', async () => {
       await installed()
       put(SETTINGS_REL, 'format=1\nhelp=auto\nvolume=40\nbackgrounds=every-start\nscreensaver=1\nrecordGames=1\n')

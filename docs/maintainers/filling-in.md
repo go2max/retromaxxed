@@ -221,7 +221,7 @@ Known-fix entries marked "idea", and any change the panel can't show, are for re
 
 ## Always asked
 
-Erasing, deleting, replacing, adding our software, sending anything and passwords are never answered in advance, in either way. A row marked **Always asked** has no suggestion: `suggestionFor` in `src/core/always-asked.ts` drops any suggestion for these kinds, and `test/always-asked.test.ts` checks that every such page is marked.
+Erasing, deleting, replacing, adding our software, sending anything and passwords are never answered in advance, in either way. A row marked **Always asked** has no suggestion: no fill function covers these actions. `test/always-asked.test.ts` checks that every such page is marked.
 
 ## Games: duplicates, emulator, game fixes, save formats
 
@@ -240,3 +240,109 @@ Erasing, deleting, replacing, adding our software, sending anything and password
 | PortMaster version (tools/portmaster-install) | Shown as found or unknown per partition, read from the card only. Not filled in. | The version is read from the card's own files. Choosing the version to install would be a guess between the released zips, so the person picks. |
 | PortMaster file (tools/portmaster-install) | The official installer found in Downloads is offered by name and size, with the reason it was found. Nothing is installed without a yes after the preview. | Checksums and the choice of zips stay the person's own. |
 | Saved Wi-Fi password (#344) | Never filled in. | The owner's decision (#344). |
+
+## Screen values (handheld)
+
+Every text the handheld shows in a dialog: menu entries, questions, messages and titles, as the scripts write them. A variable part is shown as "…". Checked by `test/handheld-screen-values.test.ts`.
+
+| File | Value |
+|---|---|
+| `handheld/app.sh` | A newer RK3326 Studio is on the card (…). Update the start-up parts now? |
+| `handheld/app.sh` | Updated. The new version takes effect at the next start. |
+| `handheld/app.sh` | The update did not finish. … Try again from the menu. |
+| `handheld/app.sh` | Remove RK3326 Studio? Every change it made is put back. Your pictures and play records stay. |
+| `handheld/app.sh` | Adds start-up settings and one Tools entry. Nothing changes until you say yes. Install? |
+| `handheld/app.sh` | Installed. Settings take effect at the next start. Change them in the desktop app. |
+| `handheld/app.sh` | Nothing was installed. |
+| `handheld/app.sh` | RK3326 Studio adds settings that apply at every start: start-up volume, background pictures, and recording of games that drop back to the menu. It also adds one entry to the Tools menu. Nothing changes until you say yes. |
+| `handheld/app.sh` | Installed. Your settings take effect at the next start. Settings are changed in the desktop app. |
+| `handheld/app.sh` | Nothing was installed. |
+| `handheld/app.sh` | Choose an item. B goes back. More below: scroll down. |
+| `handheld/app.sh` | Choose an item. B goes back. |
+| `handheld/app.sh` | Nothing was changed. You will be asked again the next time you open RK3326 Studio. |
+| `handheld/app.sh` | RK3326 Studio was asked to remove itself. Remove it now? |
+| `handheld/screens/10-leaderboard.sh` | Leaderboard |
+| `handheld/screens/20-badges.sh` | Badges |
+| `handheld/screens/40-clean-up.sh` | Nothing to clear. No game has a play count or a last-played date yet. |
+| `handheld/screens/40-clean-up.sh` | Last played |
+| `handheld/screens/40-clean-up.sh` | Clear last played for … games? Only the last-played date and play count go. Games the app has timed keep their counts. |
+| `handheld/screens/40-clean-up.sh` | Nothing was changed. |
+| `handheld/screens/40-clean-up.sh` | The RK3326 Studio folder is missing. Nothing was changed. |
+| `handheld/screens/40-clean-up.sh` | It clears at the next start, before the game list loads. Restart the handheld now? |
+| `handheld/screens/40-clean-up.sh` | Please restart the handheld yourself. |
+| `handheld/screens/40-clean-up.sh` | The clear will happen at the next start. |
+| `handheld/screens/45-save-copies.sh` | Install RK3326 Studio first. Then saves can be brought back from here. |
+| `handheld/screens/45-save-copies.sh` | No save copies yet. They are made when a game ends, and at each start, once Save copies is on in the desktop app. |
+| `handheld/screens/45-save-copies.sh` | No save copies yet. |
+| `handheld/screens/45-save-copies.sh` | Choose a game. B goes back. |
+| `handheld/screens/45-save-copies.sh` | Choose a copy. B goes back. |
+| `handheld/screens/45-save-copies.sh` | Bring back this copy of …? The save there now is kept as a copy first. |
+| `handheld/screens/45-save-copies.sh` | The save is back as it was in that copy. The save that was there is kept as a copy. |
+| `handheld/screens/45-save-copies.sh` | The save was not brought back. Nothing was changed. |
+| `handheld/screens/50-status.sh` | The way you chose is already selected here. |
+| `handheld/screens/50-status.sh` | Change how much it does? Nothing changes until you choose. |
+| `handheld/screens/50-status.sh` | Change how much it does? Nothing changes until you choose. |
+| `handheld/screens/50-status.sh` | Saved. It takes effect at the next start. |
+| `handheld/screens/60-find-game.sh` | This is the console you are looking at now. |
+| `handheld/screens/60-find-game.sh` | Show only one console. All consoles shows every console. B goes back. |
+| `handheld/screens/60-find-game.sh` | All consoles (…) |
+| `handheld/screens/60-find-game.sh` | Every console is shown now, as you left it. |
+| `handheld/screens/60-find-game.sh` | Show only one console. All consoles shows every console. B goes back. |
+| `handheld/screens/60-find-game.sh` | All consoles (…) |
+| `handheld/screens/60-find-game.sh` | Games with …. Showing: …. Press a console name to show only it. |
+| `handheld/screens/60-find-game.sh` | Choose a console (now: …) |
+| `handheld/screens/60-find-game.sh` | Change letters |
+| `handheld/screens/60-find-game.sh` | No game starts with …. Pick another letter. |
+| `handheld/screens/60-find-game.sh` | No game has the letters …. Remove the last letter to widen the search? |
+| `handheld/screens/60-find-game.sh` | No game has been played yet. A game shows here after 20 seconds of play. |
+| `handheld/screens/60-find-game.sh` | No favourites yet. Favourites are set in the games list of the handheld's menu. |
+| `handheld/screens/60-find-game.sh` | Browse: pick a first letter. B goes back. |
+| `handheld/screens/60-find-game.sh` | That is enough letters. Show results, or delete a letter. |
+| `handheld/screens/60-find-game.sh` | Pick a first letter, or Played lately. B goes back. |
+| `handheld/screens/60-find-game.sh` | The game list could not be made or saved on the card. Nothing was changed. |
+| `handheld/screens/60-find-game.sh` | No games were found in the games folders. Check that the console folders are on the card. |
+| `handheld/screens/60-tester.sh` | The test is finished. The result was saved to RK3326 Studio's folder, as handheld-test.txt. |
+| `handheld/screens/60-tester.sh` | The test is finished, but the result could not be saved. Nothing else was changed. |
+| `handheld/screens/60-tester.sh` | This test needs evtest, which this system does not have. Nothing was changed. |
+| `handheld/screens/60-tester.sh` | No button device was found on this system, so this test can't run here. Nothing was changed. |
+| `handheld/screens/60-tester.sh` | The button device can't be read with the permission this app has, so this test can't run here. Nothing was changed. |
+| `handheld/screens/65-find-duplicates.sh` | The change is made at the next start, before the game list loads. Restart the handheld now? |
+| `handheld/screens/65-find-duplicates.sh` | Please restart the handheld yourself. |
+| `handheld/screens/65-find-duplicates.sh` | The change will be made at the next start. |
+| `handheld/screens/65-find-duplicates.sh` | Copies of the same game. Choose one to see its copies. B goes back. |
+| `handheld/screens/65-find-duplicates.sh` | Which copy should stay? The others can be put away then. B goes back. |
+| `handheld/screens/65-find-duplicates.sh` | Copies |
+| `handheld/screens/65-find-duplicates.sh` | Nothing can be put away here. Every other copy has a save, or there are no other copies. |
+| `handheld/screens/65-find-duplicates.sh` | What next? Copies are only hidden, never deleted. |
+| `handheld/screens/65-find-duplicates.sh` | Put away the other copies (…) |
+| `handheld/screens/65-find-duplicates.sh` | Nothing was changed. |
+| `handheld/screens/65-find-duplicates.sh` | The change could not be asked for. Nothing was changed. |
+| `handheld/screens/65-find-duplicates.sh` | No copies of games were found in any console. |
+| `handheld/screens/65-find-duplicates.sh` | Choose a console. B goes back. |
+| `handheld/screens/65-find-duplicates.sh` | The games could not be read. Nothing was changed. |
+| `handheld/screens/65-find-duplicates.sh` | Note: … |
+| `handheld/screens/65-find-duplicates.sh` | No game is put away. |
+| `handheld/screens/65-find-duplicates.sh` | Put away. Choose one to bring it back at the next start. B goes back. |
+| `handheld/screens/65-find-duplicates.sh` | Bring back all (…) |
+| `handheld/screens/65-find-duplicates.sh` | Bring back all … games? They show in the menu at the next start. |
+| `handheld/screens/65-find-duplicates.sh` | Bring back …? It shows in the menu at the next start. |
+| `handheld/screens/65-find-duplicates.sh` | The change could not be asked for. Nothing was changed. |
+| `handheld/screens/65-find-duplicates.sh` | Region first. The copy with this region is the one to keep. Default order is the list order (USA first). |
+| `handheld/screens/65-find-duplicates.sh` | Copies of the same game, found by name and tags as on the computer. Put away hides a copy in the menu at the next start. Nothing is deleted. B goes back. |
+| `handheld/screens/65-find-duplicates.sh` | Find copies in all consoles |
+| `handheld/screens/65-find-duplicates.sh` | Find copies in one console |
+| `handheld/screens/65-find-duplicates.sh` | Region first: … |
+| `handheld/screens/65-find-duplicates.sh` | One per game in Find a game: $([ |
+| `handheld/screens/65-find-duplicates.sh` | = 1 ] && echo on || echo off) |
+| `handheld/screens/65-find-duplicates.sh` | Put away games (…) |
+| `handheld/screens/65-find-duplicates.sh` | The games could not be read. Nothing was changed. |
+
+## Likely entry in lists (handheld)
+
+When a list opens in "Let me decide" (and in "Do it for me"), the likely entry is already selected, with one reason line of 40 to 45 characters that fits 480x320. `ui_menu` in `handheld/app.sh` takes it from `MENU_DEFAULT` and `MENU_REASON`. The caller sets them only from a safe source:
+
+- Change how much it does: the way already saved on this handheld (reason: "The way you chose is already selected here.").
+- Find a game, Show only one console: the console shown now, or every console (the reason says so).
+- No safe source: the first entry is selected and there is no reason line.
+
+Questions marked **Always asked** never get a likely entry. Moving the selection is all the person needs to change it. Tested by `test/handheld-script.test.ts` ("the change-of-way menu…", "with no safe source…").
