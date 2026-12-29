@@ -1299,7 +1299,9 @@ const newCardsReal: NewCardsHost = {
     helper: { platform: process.platform, execPath: process.execPath, helperPath: join(import.meta.dirname, 'helper.js') },
     minCardBytes: Math.min(...SYSTEMS.map((s) => s.minCardBytes)),
     // The card was formatted: the write gate's stored check for it no longer describes it.
-    afterFormat: (drive) => forgetCardCheck(drive, moveHost.vaultFor(drive))
+    afterFormat: (drive) => forgetCardCheck(drive, moveHost.vaultFor(drive)),
+    computerFolders: [app.getPath('home'), app.getPath('documents'), app.getPath('desktop'), app.getPath('downloads')],
+    dataFolder: app.getPath('userData')
   })
 }
 // The practice cards: files in the app's temporary folder. Same steps and saved-state code; no drive, no helper.

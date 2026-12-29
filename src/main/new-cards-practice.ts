@@ -185,6 +185,9 @@ export function makePracticeWork(folder: string, pulled: (id: string) => boolean
     async eject() {
       // Nothing to eject: a file.
       return true
+    },
+    async measureCard() {
+      return { status: 'not-measured', reason: 'Practice cards are files, so their speed is not measured.' }
     }
   }
 }

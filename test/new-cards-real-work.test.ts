@@ -72,6 +72,8 @@ function fakeHelper(result: (job: Record<string, unknown>, folder: string) => Re
 const deps = (runner: Runner, extra: Partial<HelperJobDeps> = {}) => ({
   platform: 'linux' as const,
   minCardBytes: 4 * MB,
+  computerFolders: [],
+  dataFolder: root,
   writesEnabled: true,
   flashingEnabled: true,
   helper: {

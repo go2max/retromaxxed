@@ -106,6 +106,10 @@ function world(opts: { copyIsGood?: boolean } = {}) {
     async eject() {
       calls.eject++
       return this.nextEject
+    },
+    async measureCard() {
+      // The speed test is not run in these fakes: its own tests (new-cards-speed) cover it.
+      return { status: 'not-measured', reason: 'not measured in this test' }
     }
   }
   const host: NewCardsHost = {

@@ -42,6 +42,7 @@ import { DEFAULT_GAMES_LABEL, topLevelFolders } from '../core/flash/format-plan'
 import { allConsoles } from '../core/consoles'
 import { listDrives } from '../core/drives'
 import { markNeverIndex } from '../core/never-index'
+import { measureNewCard, type NewCardSpeed } from '../core/new-cards-speed'
 
 /** The first MB of a card or a copy: the same bytes for the same card, used to tell cards apart. */
 export const HEAD_BYTES = 1024 * 1024
@@ -128,6 +129,8 @@ export interface NewCardsWork {
    */
   copyLook(drive: Drive, copy: CopyRef, progress: WorkProgress, signal: AbortSignal): Promise<LookOutcome>
   eject(drive: Drive): Promise<boolean>
+  /** The speed of a new card, measured after its check (src/core/new-cards-speed.ts). Never the old card. */
+  measureCard(drive: Drive, label: string, progress: WorkProgress, signal: AbortSignal): Promise<NewCardSpeed>
 }
 
 export interface NewCardsHost {
@@ -404,6 +407,7 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
     }
     if (outcome.status === 'refused' || (outcome.status === 'failed' && outcome.text)) notice = outcome.status === 'refused' ? outcome.text : outcome.text ?? null
     if (outcome.status === 'done') {
+      if (kind === 'games') await measureAfterCheck(drive, 'New games card')
       if (kind === 'old') {
         if (outcome.file && outcome.head) saved_ = { ...saved_, copy: { file: outcome.file, cardBytes: drive.size ?? 0, head: outcome.head, source: printOf(drive) } }
         await apply({ type: 'finished', checked: outcome.checked })
@@ -434,6 +438,15 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
     return apply({ type: 'failed', reason: outcome.reason })
   }
 
+  /** Measures a new card's speed after its check. A card that can't be measured fairly shows a sentence, never a number. */
+  const measureAfterCheck = async (drive: Drive, label: string): Promise<void> => {
+    const fresh = (await host.findCard(drive.id)) ?? drive
+    const measured = await host.work.measureCard(fresh, label, (p) => {
+      saved_ = { ...saved_, state: { ...saved_.state, progress: p } }
+    }, new AbortController().signal).catch((): NewCardSpeed => ({ status: 'not-measured', reason: 'The speed test could not run.' }))
+    if (measured.status === 'not-measured') notice = [notice, `${label}: speed not measured. ${measured.reason}`].filter(Boolean).join(' ')
+  }
+
   /** The look of the menu, copied onto the system card. Ends the step only when it is done; otherwise the look stays pending. */
   const runLook = async (drive: Drive): Promise<void> => {
     const controller = new AbortController()
@@ -445,6 +458,7 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
     if (look.status === 'done') {
       saved_ = { ...saved_, lookPending: false }
       notice = look.notCopied.length > 0 ? `Not copied from the old card: ${look.notCopied.join('; ')}.` : null
+      await measureAfterCheck(drive, 'New system card')
       await apply({ type: 'finished', checked: true })
       // Ejected after the look. Only the eject result moves the step on.
       return runEject(drive)
@@ -694,6 +708,9 @@ export interface RealDeps {
   writesEnabled?: boolean
   /** Called with the formatted games card (the app's write-gate memory of the card is forgotten here). */
   afterFormat?: (drive: Drive) => Promise<void>
+  /** The folders of this computer (a card is never one of them), and the app's data folder for the speed results. */
+  computerFolders: string[]
+  dataFolder: string
 }
 
 /** The copy helper's result, as its job writes it (src/core/flash/copy-helper.ts). */
@@ -864,6 +881,10 @@ export function makeRealWork(deps: RealDeps): NewCardsWork {
     async eject(drive) {
       const r = await ejectDrive(drive, deps.platform)
       return r.status === 'done'
+    },
+    async measureCard(drive, label, progress, signal) {
+      if (!enabled) return { status: 'not-measured', reason: 'Writing is switched off in this version of the app.' }
+      return measureNewCard({ drive, computerFolders: deps.computerFolders, dataFolder: deps.dataFolder, label, signal, progress: (done, total) => progress({ stage: 'writing', done, total }) })
     }
   }
 }

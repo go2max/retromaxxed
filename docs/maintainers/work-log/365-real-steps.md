@@ -1,6 +1,6 @@
 # 365: real steps for "Set up my new cards" (copy, write, look)
 
-**Status: the old card's copy, the system write, the look and the games card go through the helper or the checked copy, and the old card is never written over. The speed comparison is not built yet.**
+**Status: the old card's copy, the system write, the look and the games card are done, and the old card is never written over. The speed of the NEW cards is measured and stored; the comparison with the old card shows nothing, because the old card is not measured here (see below).**
 
 ## What it does now
 - **Copy of the old card** (`copyOld` in `src/main/new-cards.ts`): a copy job for the copy helper (`writeCopyJob`,
@@ -48,6 +48,15 @@
 - Not done here: the ledger entry the format path writes (the games fill is not in the ledger yet); the page does not
   ask for the card's name, so a games card with files on it is refused by the format's own name rule (safe).
 
+## Speed (step 3)
+- `src/core/new-cards-speed.ts`: the app's own speed test (`runSpeedCheck` in src/core/card-speed.ts) on each NEW card,
+  after its games (games card) or its look (system card), before the eject. Results go to `new-cards-speed/` in the
+  app's data folder, not to the Tools store. A card that can't be measured fairly gets a sentence, never a number.
+- The OLD card is not measured. The test writes a file first (the old card is never written), and its read numbers
+  need a read that skips the cache, which macOS does not give and the helper does not do. So `compare` stays empty
+  and the page shows nothing to compare. Not built: a read-only old-card measurement through the helper.
+- Practice cards: "not measured" (they are files).
+
 ## Decisions
 - Old-card rule: refused when the size and partitions match, or when the card cannot be told apart from it (same size,
   and a list that proves nothing). Same as `isDifferentCard` in `src/core/flash/check.ts`.
@@ -71,10 +80,14 @@
   without a second format; a card that is not the formatted one is refused; saves named first. Real-work: card not
   in the reader refused, resume with the card gone not formatted and nothing copied.
 - Protections taken out once: resume formats again (the stop-then-go-on test fails).
+- Speed (step 3): `test/new-cards-speed.test.ts` (3): measured on a folder with a 1 MB test, result stored, no test files
+  left; a folder on this computer refused; a stop leaves nothing behind. Mutation: the computer-folder refusal removed,
+  the test fails.
 - Existing new-cards, practice, helper-job and copy tests pass (131 in the set).
 
 ## Not done
-- Speed comparison (step 3).
+- Old-card speed (see Speed). The new cards' results are not shown on the page yet.
+- Nothing has run on a real card, a Mac or Windows.
 - Nothing has run on a real card, a Mac or Windows.
 
 ## If this breaks, look at
