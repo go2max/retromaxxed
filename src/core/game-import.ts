@@ -31,6 +31,11 @@ export interface IncomingFile {
   link: boolean
   /** True when the computer wouldn't let this app read the file. Such a file is never copied. */
   unreadable?: boolean
+  /**
+   * The completeness check made when the file was picked (game-complete.ts). Only "incomplete" stops a copy.
+   * Null when the file's kind is not checked, or it couldn't be read.
+   */
+  complete?: { verdict: 'complete' | 'incomplete' | 'looks-damaged' | 'cannot-tell'; reason: string } | null
 }
 
 export interface PlanInput {
@@ -204,6 +209,7 @@ export function planImport(input: PlanInput): ImportPlan {
     if (file.link) return refuse(item, 'is a link. Links are never copied.')
     if (file.unreadable) return refuse(item, "could not be read, so it isn't copied.")
     if (file.name !== base) return refuse(item, 'is inside a folder. Pick the files themselves.')
+    if (file.complete?.verdict === 'incomplete') return refuse(item, `is not whole, so it isn't copied. ${file.complete.reason}`)
     const problem = nameProblem(base)
     if (problem) return refuse(item, `The name ${problem}.`)
     const why = fileRefusal(base)
