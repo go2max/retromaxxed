@@ -1,13 +1,14 @@
 import { app, BrowserWindow, dialog, ipcMain, type OpenDialogOptions } from 'electron'
 import { assertNoFlash } from '../core/flash/lock'
 import { addToLedger } from '../core/ledger'
-import { flushWrittenLog, partitionFor } from '../core/written-log'
+import { flushWrittenLog } from '../core/written-log'
 import { cardItems } from './card-name'
 import { ToolBusyError, type MainTool, type ToolContext, type ToolResult } from '../core/tool-types'
 import { CardBlockedError, CardBusyError, claimForChange, runCardChange } from '../core/tool-change'
 import { gateCardWrite } from './write-gate'
 import { appLocks } from './app-busy'
 import type { Drive } from '../core/types'
+import { cardsHolding, PickedPaths } from '../core/picked-paths'
 
 export interface ToolHost {
   findDrive(id: unknown): Promise<Drive | null>
@@ -40,19 +41,12 @@ export function cancelAllTools(): void {
   for (const controller of running.values()) controller.abort()
 }
 
-/** The card ids that hold a picked file or folder, other than the card itself. A picked folder may lie on another card. */
-export function cardsHolding(paths: readonly string[], drive: Drive, cards: readonly Drive[]): string[] {
-  const ids = new Set<string>()
-  for (const other of cards) {
-    if (other.id === drive.id) continue
-    if (paths.some((path) => partitionFor(other, path) !== null)) ids.add(other.id)
-  }
-  return [...ids]
-}
+const pickedPaths = new PickedPaths()
 
 /** "fill-from-folder" → "fill from folder": the words the person sees for a job. */
 function jobWords(toolId: string): string {
-  return toolId.replace(/-/g, ' ')
+  const words = toolId.replace(/-/g, ' ')
+  return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
 export function registerTools(host: ToolHost): void {
@@ -73,7 +67,7 @@ export function registerTools(host: ToolHost): void {
     let lastSent = 0
     const window = BrowserWindow.fromWebContents(event.sender)
     /** Paths the person picked in this run. A picked folder that lies on another card claims that card (see cardsHolding). */
-    const picked: string[] = []
+    const picked = pickedPaths.of(key, drive)
     const context: ToolContext = {
       drive,
       vault,
@@ -87,7 +81,7 @@ export function registerTools(host: ToolHost): void {
       // The one way a tool changes the card: the card's check is asked first, then the claims are taken (see tool-change.ts).
       async change(task) {
         // Checked before the claim, so a check that reads the card holds nothing.
-        const others = cardsHolding(picked, drive, await host.listCards())
+        const others = cardsHolding(picked.all(), drive, await host.listCards())
         return runCardChange(task, {
           gate: () => gateCardWrite(drive, vault),
           claim: () => claimForChange(appLocks, jobWords(tool.id), drive.id, others, vault),
@@ -105,7 +99,7 @@ export function registerTools(host: ToolHost): void {
         const options = { defaultPath: suggestedName, filters: [{ name: 'Files', extensions }] }
         const chosen = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options)
         if (chosen.canceled || !chosen.filePath) return null
-        picked.push(chosen.filePath)
+        picked.add([chosen.filePath])
         return chosen.filePath
       },
       async askOpen(extensions, { many = false, folder = false } = {}) {
@@ -115,7 +109,7 @@ export function registerTools(host: ToolHost): void {
         }
         const chosen = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options)
         if (chosen.canceled) return []
-        picked.push(...chosen.filePaths)
+        picked.add(chosen.filePaths)
         return chosen.filePaths
       }
     }

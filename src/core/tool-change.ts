@@ -65,6 +65,6 @@ export function claimForChange(
   if (got.ok) return { ok: true, release: got.release }
   const first = got.blockedBy[0]
   if (!first) return { ok: false, sentence: 'Another job is running. Wait for it to finish, then try again.' }
-  const where = first.cards.some((use) => use.cardId === cardId) ? 'on this card' : 'on a card this one uses'
-  return { ok: false, sentence: `${first.job} is running ${where}. Wait for it to finish, then try again.` }
+  const where = first.cards.some((use) => use.cardId === cardId) ? 'is using this card' : 'is using a card that is needed here'
+  return { ok: false, sentence: `${first.job} ${where}. Wait for it to finish, then try again.` }
 }

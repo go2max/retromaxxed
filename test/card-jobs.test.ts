@@ -72,7 +72,7 @@ describe('card jobs: the window is told which job is in the way', () => {
     const error = await runCardChange(async () => { ran = true }, deps).catch((e: unknown) => e)
     expect(ran).toBe(false)
     expect(error).toBeInstanceOf(CardBusyError)
-    expect((error as CardBusyError).sentence).toBe('fill from folder is running on this card. Wait for it to finish, then try again.')
+    expect((error as CardBusyError).sentence).toBe('fill from folder is using this card. Wait for it to finish, then try again.')
   })
 
   it('a change on another card that uses the same folder is named as running on a card this one uses', () => {
@@ -80,7 +80,7 @@ describe('card jobs: the window is told which job is in the way', () => {
     claimForChange(locks, 'fill from folder', 'card-a', [], VAULT_ONE)
     const second = claimForChange(locks, 'copy saves', 'card-b', [], VAULT_ONE)
     expect(second.ok).toBe(false)
-    if (!second.ok) expect(second.sentence).toBe('fill from folder is running on a card this one uses. Wait for it to finish, then try again.')
+    if (!second.ok) expect(second.sentence).toBe('fill from folder is using a card that is needed here. Wait for it to finish, then try again.')
   })
 
   it('a card picked as the source of a fill is claimed for read: a write there is refused', () => {
