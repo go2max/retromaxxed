@@ -650,8 +650,10 @@ async function prepareSave(drive: Drive, folder: string, options: SaveOptions): 
         if (isArchive && !options.includeSetAside) return 'set aside'
         return narrowedOut(parts, isDir, options.only)
       }, notes)
-    } catch {
-      return empty({ reason: 'other', text: "The games partition couldn't be read." })
+    } catch (error) {
+      // A card taken out while it is listed is "removed", not a damaged partition.
+      const gone = !(await isDirectory(part.mountPath!))
+      return empty({ reason: gone ? 'removed' : 'other', text: gone ? 'The card was taken out.' : "The games partition couldn't be read." })
     }
     if (walk.pruned.some((p) => p.reason === 'set aside')) setAside = await countSetAside(part.mountPath!)
     for (const file of walk.files) {
@@ -1039,6 +1041,8 @@ async function walkGames(root: string, prune: (parts: string[], isDir: boolean) 
       entries = await readdir(join(root, ...parts), { withFileTypes: true })
     } catch (error) {
       if (parts.length === 0) throw error
+      // When the whole card has gone, every folder fails: that is the card being taken out, not a folder to note.
+      if (!(await isDirectory(root))) throw error
       notes.push(`${parts.join('/')} couldn't be read, so its files were not copied.`)
       continue
     }
@@ -1063,7 +1067,13 @@ async function walkGames(root: string, prune: (parts: string[], isDir: boolean) 
       if (!entry.isFile()) continue
       const abs = join(root, ...child)
       const info = await lstatOrNull(abs)
-      if (!info || !info.isFile()) continue
+      if (!info) {
+        // Listed a moment ago, gone now. If the whole card has gone, that is the card being taken out.
+        if (!(await isDirectory(root))) throw new Stop('removed')
+        notes.push(`${rel} couldn't be read, so it was left out.`)
+        continue
+      }
+      if (!info.isFile()) continue
       files.push({ rel, abs, srcRoot: root, size: info.size, mtimeMs: info.mtimeMs, sha256: null })
     }
   }

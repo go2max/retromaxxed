@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { BackupCheckRecord, BackupOutcome, BackupPlan, BackupSummary, SettingsArchive, SettingsGroup } from '../../core/types'
 import { formatSize } from './format'
+import { BACKUP_FAILURES } from './backup-words'
 import './backup-settings.css'
 import type { CheckState, ChecksView } from './useChecks'
 import type { BackupView, Loaded } from './useBackup'
@@ -24,19 +25,6 @@ function biosLine(bios: BackupSummary['bios']): string {
   return `BIOS files: ${files(bios.files)}, ${formatSize(bios.bytes)}.`
 }
 
-type FailureReason = Extract<BackupOutcome, { status: 'failed' }>['reason']
-
-const FAILURES: Record<FailureReason, string> = {
-  'card-removed': 'The card was unplugged, so no backup was saved. Plug it back in and try again.',
-  'disk-full': 'This computer ran out of space, so no backup was saved.',
-  'unsafe-folder': 'The backup folder is on the card itself, so nothing was saved. A backup needs to be on your computer.',
-  'only-damaged-settings':
-    'The only thing on this card to back up was a damaged settings backup, which was left out. Nothing was saved. Make a new settings backup on the handheld.',
-  'place-missing':
-    "The backup folder isn't there, so nothing was saved and nothing was put in another folder. Plug the disk in or let the synced folder come back, then look again, or use the old place for now.",
-  'place-unusable': "The backup folder can't be used right now, so nothing was saved. Check where backups are kept above.",
-  other: "Something went wrong and no backup was saved. Your card wasn't changed."
-}
 
 function Result({ outcome }: { outcome: BackupOutcome }) {
   switch (outcome.status) {
@@ -73,7 +61,7 @@ function Result({ outcome }: { outcome: BackupOutcome }) {
     case 'nothing':
       return <p className="result">There was nothing to back up on this card.</p>
     case 'failed':
-      return <p className="result">{FAILURES[outcome.reason]}</p>
+      return <p className="result">{BACKUP_FAILURES[outcome.reason]}</p>
   }
 }
 
