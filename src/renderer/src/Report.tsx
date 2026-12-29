@@ -172,7 +172,7 @@ function Handheld({ report }: { report: CardReport }) {
   const { screen, system } = report
   // The exact system, only when something on the card points to one. Otherwise the family is all that's shown.
   const found = report.systemName
-  const named = found && ['certain', 'most-likely', 'cant-tell'].includes(found.status) ? found : null
+  const named = found && ['certain', 'most-likely', 'cant-tell', 'handheld-said'].includes(found.status) ? found : null
   return (
     <section className="section">
       <h2>Handheld</h2>
