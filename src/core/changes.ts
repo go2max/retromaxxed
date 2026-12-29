@@ -1,16 +1,16 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream, type Stats } from 'node:fs'
-import { mkdir, open, readdir, readFile, rename, rmdir, statfs, unlink, lstat } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rename, rmdir, statfs, unlink, lstat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { crc32 } from 'node:zlib'
 import rawBios from '../../data/bios.json'
-import { TEMP_SUFFIX } from './backup'
 import { allConsoles, consoleInfo, consoleName } from './consoles'
 import { listGamesIn, type ListedFile } from './listing'
 import { isThemeName } from './theme-name'
 import { isSaveFileName, PSP_SAVE_FOLDERS } from './saves'
 import { gamesPartitions } from './scan'
 import { checkDrive } from './safety'
+import { WriteNotProven, writeVerified } from './verified-write'
 import type {
   ApplyOutcome,
   BackupProgress,
@@ -1254,45 +1254,23 @@ async function removeCreated(root: string, created: string[]): Promise<void> {
   }
 }
 
-async function fsyncFolder(dir: string): Promise<void> {
-  // Folders can't be synced on every system (Windows, some card readers). That is not an error.
-  try {
-    const handle = await open(dir, 'r')
-    try {
-      await handle.sync()
-    } finally {
-      await handle.close()
-    }
-  } catch {
-    /* ignored */
-  }
-}
-
 /** Writes a record in one step: a temp file, fsync, rename over the record, then fsync the folder. */
 async function writeRecord(root: string, record: StoredRecord, created: string[]): Promise<void> {
   await ensureDirs(root, [STUDIO, 'history'], created)
-  const dir = absOf(root, `${STUDIO}/history`)
-  const finalPath = join(dir, `${record.id}.json`)
-  const temp = join(dir, `.${record.id}.${randomBytes(4).toString('hex')}.tmp`)
-  try {
-    const handle = await open(temp, 'wx')
-    try {
-      await handle.writeFile(serialise(record), 'utf8')
-      await handle.sync()
-    } finally {
-      await handle.close()
-    }
-    await rename(temp, finalPath)
-  } catch (error) {
-    await unlink(temp).catch(() => {})
-    throw error
-  }
-  await fsyncFolder(dir)
+  const finalPath = absOf(root, `${STUDIO}/history/${record.id}.json`)
+  await writeVerified({ path: finalPath, data: Buffer.from(serialise(record), 'utf8'), overwrite: true })
 }
 
 /** Turns any error into one of the plain reasons. Read-only is detected from the error; a missing card from the root. */
 async function failureOf(error: unknown, root: string): Promise<ChangeFailure> {
   if (error instanceof Stop) return error.reason
+  if (error instanceof WriteNotProven) {
+    if (error.reason === 'no-space') return 'no-room'
+    if (error.reason === 'read-only') return 'read-only'
+    if (error.reason === 'exists') return 'changed-since-preview'
+    if (error.reason === 'card-removed' && !(await rootPresent(root))) return 'card-removed'
+    return 'other'
+  }
   const c = code(error)
   if (c === 'EROFS' || c === 'EACCES' || c === 'EPERM') return 'read-only'
   if (c === 'ENOSPC') return 'no-room'
@@ -1791,25 +1769,9 @@ async function keepFirstOriginal(root: string, rel: string, original: Buffer): P
  * `overwrite` the rename is refused if the file is there. The caller reads it back to check.
  */
 async function writeFileAtomic(root: string, rel: string, data: Buffer, overwrite: boolean, created: string[]): Promise<void> {
-  const abs = absOf(root, rel)
-  const dir = join(abs, '..')
-  const temp = join(dir, `.${baseName(rel)}.${randomBytes(4).toString('hex')}.tmp`)
-  try {
-    const handle = await open(temp, 'wx')
-    try {
-      await handle.writeFile(data)
-      await handle.sync()
-    } finally {
-      await handle.close()
-    }
-    if (!overwrite && (await lstatOrNull(abs)) !== null) throw new Stop('changed-since-preview')
-    await rename(temp, abs)
-  } catch (error) {
-    await unlink(temp).catch(() => {})
-    throw error
-  }
   void created
-  await fsyncFolder(dir)
+  // Written, flushed, read back and compared (verified-write.ts). A difference throws, so the change is not recorded as done.
+  await writeVerified({ path: absOf(root, rel), data, overwrite })
 }
 
 /** Puts one edited file back the way it was. Returns a plain reason when it was left alone. */
@@ -2176,47 +2138,16 @@ async function writeStreamedAtomic(
   /** Called with the bytes of this file written so far. */
   onBytes: (written: number) => void
 ): Promise<string> {
-  const abs = absOf(root, rel)
-  const dir = join(abs, '..')
-  const temp = join(dir, `.${baseName(rel)}.${randomBytes(4).toString('hex')}.tmp`)
-  let handle: Awaited<ReturnType<typeof open>> | null = null
-  try {
-    handle = await open(temp, 'wx')
-    const hash = createHash('sha256')
-    let written = 0
-    for await (const chunk of source) {
-      if (signal?.aborted) throw new Stop('other')
-      written += chunk.byteLength
-      if (written > expect.bytes) throw new Stop('other')
-      hash.update(chunk)
-      let at = 0
-      while (at < chunk.byteLength) at += (await handle.write(chunk, at, chunk.byteLength - at)).bytesWritten
-      onBytes(written)
-    }
-    if (written !== expect.bytes) throw new Stop('other')
-    await handle.sync()
-    await handle.close()
-    handle = null
-    const sha = hash.digest('hex')
-
-    // Read the temporary copy back: its CRC-32 and SHA-256 must match what was read from the archive.
-    let back = 0
-    let backSize = 0
-    for await (const chunk of createReadStream(temp, { highWaterMark: HASH_CHUNK })) {
-      back = crc32(chunk, back)
-      backSize += chunk.byteLength
-    }
-    if (backSize !== expect.bytes || back !== expect.crc32 || (await sha256OfFile(temp)) !== sha) throw new Stop('other')
-
-    if ((await lstatOrNull(abs)) !== null) throw new Stop('changed-since-preview')
-    await rename(temp, abs)
-    await fsyncFolder(dir)
-    return sha
-  } catch (error) {
-    if (handle !== null) await handle.close().catch(() => {})
-    await unlink(temp).catch(() => {})
-    throw error
-  }
+  // Streamed, flushed, read back once with CRC-32 and SHA-256 checked, then renamed (verified-write.ts).
+  const done = await writeVerified({
+    path: absOf(root, rel),
+    source,
+    expectBytes: expect.bytes,
+    expectCrc32: expect.crc32,
+    signal,
+    onBytes
+  })
+  return done.sha256
 }
 
 /** Removes one file this change wrote, if it is still exactly what was written. Returns false if it was left alone. */
@@ -2344,13 +2275,7 @@ function validateBulkList(raw: unknown): { sha256: string; count: number; bytes:
 }
 
 async function writeNewFile(abs: string, data: Buffer): Promise<void> {
-  const handle = await open(abs, 'wx')
-  try {
-    await handle.writeFile(data)
-    await handle.sync()
-  } finally {
-    await handle.close()
-  }
+  await writeVerified({ path: abs, data })
 }
 
 async function runBulkFiles(
@@ -2924,32 +2849,19 @@ async function roomOn(root: string, bytes: number): Promise<boolean> {
  */
 async function writeReplacing(root: string, rel: string, data: Buffer, expectSha: string | null): Promise<void> {
   const abs = absOf(root, rel)
-  const dir = join(abs, '..')
   const sha = sha256Of(data)
-  const temp = join(dir, `.${baseName(rel)}.${randomBytes(4).toString('hex')}${TEMP_SUFFIX}`)
-  try {
-    const handle = await open(temp, 'wx')
-    try {
-      await handle.writeFile(data)
-      await handle.sync()
-    } finally {
-      await handle.close()
-    }
-    if (sha256Of(await readFile(temp)) !== sha) throw new Stop('other')
-    const now = await lstatOrNull(abs)
-    if (expectSha === null) {
-      if (now !== null) throw new Stop('changed-since-preview')
-    } else {
-      if (now === null || !now.isFile()) throw new Stop('changed-since-preview')
-      if (sha256Of(await readFile(abs)) !== expectSha) throw new Stop('changed-since-preview')
-    }
-    await rename(temp, abs)
-    await fsyncFolder(dir)
-  } catch (error) {
-    await unlink(temp).catch(() => {})
-    throw error
+  // The old file must still be what the preview saw. Then the new one is written, read back and compared (verified-write.ts).
+  const now = await lstatOrNull(abs)
+  let old: Buffer | undefined
+  if (expectSha === null) {
+    if (now !== null) throw new Stop('changed-since-preview')
+  } else {
+    if (now === null || !now.isFile()) throw new Stop('changed-since-preview')
+    old = await readFile(abs)
+    if (sha256Of(old) !== expectSha) throw new Stop('changed-since-preview')
   }
-  if (sha256Of(await readFile(abs)) !== sha) throw new Stop('other')
+  // If the new file does not prove, the old bytes (read just above) are written back.
+  await writeVerified({ path: abs, data, expectSha256: sha, overwrite: expectSha !== null, restore: old })
 }
 
 function validateSaveSteps(id: string, raw: unknown): SaveStep[] | null {
