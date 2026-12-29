@@ -55,14 +55,16 @@ describe('reading headers from a list of games', () => {
     ]
     const counter = { opened: 0 }
     const run = await readInnerHeaders(games, { signal: new AbortController().signal, open: async (path) => (path.includes('nes') ? { src: { size: 3, read: async () => Buffer.from('NES') }, close: async () => {} } : fake(counter)(path)) })
-    expect(run!.counts).toEqual({ read: 2, noTitle: 1, unreadable: 0, notLooked: 1 })
+    expect(run!.counts).toMatchObject({ read: 2, noTitle: 1, unreadable: 0, notLooked: 1, reasons: { folder: 1 } })
     expect(counter.opened).toBe(2)
   })
 
-  it('an archive is not looked into, so it is "not looked", not "couldn\'t read"', async () => {
+  it('a zip that is not a zip is "couldn\'t read", and is not opened as a plain file', async () => {
     const games: InnerGame[] = [{ id: 'gb/Z.zip', consoleFolder: 'gb', bytes: 9, modified: 1, path: '/card/gb/Z.zip' }]
-    const run = await readInnerHeaders(games, { signal: new AbortController().signal, open: fake({ opened: 0 }) })
-    expect(run!.counts).toEqual({ read: 0, noTitle: 0, unreadable: 0, notLooked: 1 })
+    const counter = { opened: 0 }
+    const run = await readInnerHeaders(games, { signal: new AbortController().signal, open: fake(counter) })
+    expect(run!.counts).toMatchObject({ read: 0, unreadable: 1 })
+    expect(counter.opened).toBe(0)
   })
 
   it('a file that cannot be opened is unreadable, not missing', async () => {

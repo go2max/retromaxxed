@@ -249,7 +249,11 @@ export function FilterPanel({
           <p className="muted small" role="status">
             Looked inside {summary.inner.read.toLocaleString()} {summary.inner.read === 1 ? 'file' : 'files'}.{' '}
             {summary.inner.noTitle.toLocaleString()} have no title in the file. {summary.inner.unreadable.toLocaleString()}{' '}
-            couldn't be read. {summary.inner.notLooked.toLocaleString()} are in folders that aren't looked into.
+            couldn't be read. {summary.inner.notLooked.toLocaleString()} weren't looked into:{' '}
+            {whyText(summary!.inner!.reasons, 'folder')} in folders without headers,{' '}
+            {whyText(summary!.inner!.reasons, 'two-games')} zips with two or more games,{' '}
+            {whyText(summary!.inner!.reasons, 'password')} password-protected, {whyText(summary!.inner!.reasons, 'no-game')} zips
+            with no game, {whyText(summary!.inner!.reasons, 'seven-zip')} 7z files (7z is not opened).
           </p>
         )}
       </div>
@@ -586,6 +590,11 @@ function CheckListTags({
       )}
     </fieldset>
   )
+}
+
+/** A count of why a file wasn't looked into, shown as text. */
+function whyText(reasons: Record<string, number>, key: string): string {
+  return (reasons[key] ?? 0).toLocaleString()
 }
 
 function withYear(spec: FilterSpec, key: 'yearFrom' | 'yearTo', year: number | undefined): FilterSpec {

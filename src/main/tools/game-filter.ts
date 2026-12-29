@@ -43,7 +43,7 @@ function headerFile(): string {
   return `${app.getPath('userData')}/${HEADER_FILE}`
 }
 
-const RESULT_STATES = new Set(['read', 'no-title', 'bad'])
+const RESULT_STATES = new Set(['read', 'no-title', 'bad', 'skipped'])
 
 /** Loads the saved header results. A damaged file is set aside, never deleted, and the cache starts empty. */
 async function loadHeaders(): Promise<Map<string, InnerResult>> {

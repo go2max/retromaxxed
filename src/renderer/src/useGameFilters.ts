@@ -24,7 +24,7 @@ export interface Summary {
   fileTypes: OptionCount[]
   /** Whether the header inside each file was read for this summary. */
   inside: boolean
-  inner: { read: number; noTitle: number; unreadable: number; notLooked: number } | null
+  inner: { read: number; noTitle: number; unreadable: number; notLooked: number; reasons: Record<string, number> } | null
 }
 
 export interface MatchResult {

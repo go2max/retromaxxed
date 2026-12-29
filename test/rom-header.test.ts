@@ -257,7 +257,7 @@ describe('Master System and Game Gear', () => {
 describe('dispatch and text', () => {
   it('NES has no title inside, and unknown folders are skipped', async () => {
     expect(await readInnerHeader('nes', source(Buffer.from('NES\x1a')))).toEqual({ state: 'no-title' })
-    expect(await readInnerHeader('pico', source(Buffer.alloc(4)))).toEqual({ state: 'skipped' })
+    expect(await readInnerHeader('pico', source(Buffer.alloc(4)))).toEqual({ state: 'skipped', why: 'folder' })
   })
 
   it('a folder in a different case still reads its header', async () => {

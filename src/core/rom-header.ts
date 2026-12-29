@@ -33,8 +33,10 @@ export type InnerResult =
   | { state: 'no-title' }
   /** The header is there but fails its own check, or the file is too short. Not a guess. */
   | { state: 'bad' }
-  /** The folder is not one whose header is read. */
-  | { state: 'skipped' }
+  /** Not read: the folder isn't one whose header is read, or the file is an archive that can't be opened here. */
+  | { state: 'skipped'; why: SkipReason }
+
+export type SkipReason = 'folder' | 'no-game' | 'two-games' | 'password' | 'seven-zip' | 'too-many'
 
 export const MAX_TEXT = 64
 
@@ -266,7 +268,7 @@ export async function readInnerHeader(folder: string, src: ByteSource): Promise<
     case 'famicom':
       return { state: 'no-title' }
     default:
-      return { state: 'skipped' }
+      return { state: 'skipped', why: 'folder' }
   }
 }
 

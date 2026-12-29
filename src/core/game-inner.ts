@@ -1,5 +1,6 @@
 import { open, lstat } from 'node:fs/promises'
-import { HEADER_FOLDERS, readInnerHeader, type ByteSource, type InnerResult } from './rom-header'
+import { HEADER_FOLDERS, readInnerHeader, type ByteSource, type InnerResult, type SkipReason } from './rom-header'
+import { inspectZip } from './game-zip'
 
 /*
  * Reads the header inside each game file, for the "Also look inside the game files" switch (issue #168). Only the
@@ -22,10 +23,15 @@ export interface InnerGame {
 export interface InnerCounts {
   read: number
   noTitle: number
+  /** The header is there but fails its check, or the file or zip is damaged or can't be opened. */
   unreadable: number
-  /** Games in folders whose headers aren't read (not counted as unreadable). */
+  /** Not looked into: total of the reasons below. */
   notLooked: number
+  /** Why each not-looked file was left out. */
+  reasons: Record<SkipReason, number>
 }
+
+const NO_REASONS: Record<SkipReason, number> = { folder: 0, 'no-game': 0, 'two-games': 0, password: 0, 'seven-zip': 0, 'too-many': 0 }
 
 export interface InnerRun {
   results: Map<string, InnerResult>
@@ -76,7 +82,7 @@ export async function readInnerHeaders(
   }
 ): Promise<InnerRun | null> {
   const results = new Map<string, InnerResult>()
-  const counts: InnerCounts = { read: 0, noTitle: 0, unreadable: 0, notLooked: 0 }
+  const counts: InnerCounts = { read: 0, noTitle: 0, unreadable: 0, notLooked: 0, reasons: { ...NO_REASONS } }
   const openFile = options.open ?? openGameFile
   for (let i = 0; i < games.length; i++) {
     if (i % INNER_CHUNK === 0) {
@@ -87,35 +93,45 @@ export async function readInnerHeaders(
     const game = games[i]!
     if (!HEADER_FOLDERS.has(game.consoleFolder.toLowerCase())) {
       counts.notLooked++
+      counts.reasons.folder++
       continue
     }
-    // Archives are not opened: no reader here can read bytes out of a zip or 7z file yet.
-    if (/\.(zip|7z)$/i.test(game.path)) {
+    if (/\.7z$/i.test(game.path)) {
+      // No reader here opens 7z files. Counted as not looked into, not as an error.
       counts.notLooked++
+      counts.reasons['seven-zip']++
       continue
     }
     const key = innerKey(game)
     let result = options.cache?.get(key)
     if (!result) {
-      const opened = await openFile(game.path)
-      if (options.signal.aborted) return null
-      if (!opened) result = { state: 'bad' }
-      else {
-        try {
-          result = await readInnerHeader(game.consoleFolder, opened.src)
-        } catch {
-          result = { state: 'bad' }
-        } finally {
-          await opened.close()
+      if (/\.zip$/i.test(game.path)) {
+        result = await inspectZip(game.path, game.consoleFolder, options.signal)
+      } else {
+        const opened = await openFile(game.path)
+        if (options.signal.aborted) return null
+        if (!opened) result = { state: 'bad' }
+        else {
+          try {
+            result = await readInnerHeader(game.consoleFolder, opened.src)
+          } catch {
+            result = { state: 'bad' }
+          } finally {
+            await opened.close()
+          }
         }
       }
+      if (options.signal.aborted) return null
       options.cache?.set(key, result)
     }
     results.set(game.id, result)
     if (result.state === 'read') counts.read++
     else if (result.state === 'no-title') counts.noTitle++
     else if (result.state === 'bad') counts.unreadable++
-    else counts.notLooked++
+    else {
+      counts.notLooked++
+      counts.reasons[result.why]++
+    }
   }
   if (options.signal.aborted) return null
   options.progress?.(games.length, games.length)
