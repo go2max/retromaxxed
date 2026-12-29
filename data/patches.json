@@ -165,6 +165,42 @@
           "url": "https://problemkaputt.de/psx-spx.htm"
         }
       ]
+    },
+    {
+      "id": "ports-not-complete",
+      "title": "A port goes black, then returns to the game list",
+      "seen": "The port's screen goes black, as if it is loading, and then the game list comes back.",
+      "words": [
+        "black screen",
+        "black",
+        "back to the menu",
+        "returns to game list",
+        "goes back to menu",
+        "port",
+        "portmaster",
+        "loading",
+        "won't start",
+        "wont start",
+        "not starting"
+      ],
+      "cause": "The port was not installed completely. Its start script or its files are damaged or missing. Switching the handheld off while the port was still installing is the likely reason, not proven.",
+      "proof": "Confirmed on a copy of a real card: the start scripts held zeros or random bytes, and most of the port's files were missing. Switching off while installing is the likely cause; the app cannot prove it.",
+      "system": "ArkOS with PortMaster",
+      "emulator": "PortMaster",
+      "file": null,
+      "change": {
+        "kind": "open-tool",
+        "tool": "portmaster-check"
+      },
+      "check": "Run Check PortMaster. Under Ports that are not complete, the port should be gone. Install it again, then start it.",
+      "undo": "The check changes nothing. Installing again is done by hand, from an official zip you pick.",
+      "state": "confirmed-on-copy",
+      "sources": [
+        {
+          "title": "Work log 210: PortMaster check",
+          "url": "https://github.com/go2max/rk3326-studio/blob/c-/ecstatic-volta-v4po0r/docs/maintainers/work-log/210-portmaster-check.md"
+        }
+      ]
     }
   ]
 }
