@@ -37,6 +37,11 @@ describe('decideSystemFill: when the app fills in', () => {
     expect(decideSystemFill({ ...BASE, suggestions: two })).toEqual({ clear: false, fill: null })
   })
 
+  it('fills in the one tested system even when another lists the board as untested', () => {
+    const mixed = [suggestion('alpha', 'tested'), suggestion('omega', 'untested')]
+    expect(decideSystemFill({ ...BASE, suggestions: mixed })).toEqual({ clear: false, fill: { systemId: 'alpha', board: 'Panel 4' } })
+  })
+
   it('gives no value when the only match is untested, or not confirmed', () => {
     expect(decideSystemFill({ ...BASE, suggestions: [suggestion('alpha', 'untested')] })).toEqual({ clear: false, fill: null })
     expect(decideSystemFill({ ...BASE, suggestions: [suggestion('alpha', 'tested', false)] })).toEqual({ clear: false, fill: null })

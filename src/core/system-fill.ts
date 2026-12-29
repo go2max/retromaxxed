@@ -3,8 +3,8 @@
  *
  * Rules (docs/maintainers/filling-in.md):
  * - Only in "Do it for me". In "Let me decide" nothing is filled in, and the list is shown as today.
- * - Only when the card's board is known AND exactly one maintained system lists that board, confirmed, with a tested
- *   status. Anything else (no board, two systems, untested only) is a question, never a guess.
+ * - Only when the card's board is known AND exactly one maintained system lists that board as tested (confirmed).
+ *   Anything else (no board, two tested systems, none tested) is a question, never a guess.
  * - Only into an empty choice. A choice the person made (or one the app made from another board) is never replaced.
  * - A filled-in choice is cleared when the card's board changes, so it can't follow a different card.
  */
@@ -46,9 +46,8 @@ export function decideSystemFill(input: SystemFillInput): SystemFillDecision {
 
   if (!input.autoFill || board === null) return { clear, fill: null }
 
-  const confirmed = input.suggestions.filter((s) => s.confirmed)
-  if (confirmed.length !== 1) return { clear, fill: null }
-  const only = confirmed[0]!
-  if (!only.boards.some((b) => b.status === 'tested')) return { clear, fill: null }
-  return { clear, fill: { systemId: only.system.id, board } }
+  // Only the tested matches count. A system that lists the board as untested is information, not a rival.
+  const tested = input.suggestions.filter((s) => s.confirmed && s.boards.some((b) => b.status === 'tested'))
+  if (tested.length !== 1) return { clear, fill: null }
+  return { clear, fill: { systemId: tested[0]!.system.id, board } }
 }
