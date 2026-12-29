@@ -84,6 +84,8 @@ export interface SavedNewCards {
 
 export interface NewCardsView {
   page: PageView
+  /** Progress of the running step, for the bar. Null when nothing runs. */
+  progress: CopyProgress | null
   /** True when the saved progress could not be read: the steps start again, and nothing on a card was changed. */
   damaged: boolean
   /** Shown above the page, for example when the write is refused by the file-list check. */
@@ -215,6 +217,7 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
 
   const view = (): NewCardsView => ({
     page: pageFor(saved_.state),
+    progress: saved_.state.phase === 'working' ? saved_.state.progress : null,
     damaged,
     notice,
     busy: runningAbort !== null

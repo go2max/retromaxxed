@@ -337,6 +337,8 @@ export interface PageView {
   slots: string[]
   /** "You can leave this alone now": true only while the app works unattended on this step. */
   canLeaveAlone: boolean
+  /** True while the page waits for a card to be put in and chosen. */
+  needsCard: boolean
 }
 
 const TITLES: Record<NewCardStep, string> = {
@@ -350,6 +352,7 @@ const TITLES: Record<NewCardStep, string> = {
 /** The page for the state. Plain words only. */
 export function pageFor(state: NewCardsState): PageView {
   const stepNumber = NEW_CARD_STEPS.indexOf(state.step) + 1
+  const needsCard = (state.step === 'old-card' || state.step === 'system-card' || state.step === 'games-card') && (state.phase === 'waiting-for-card' || state.phase === 'card-refused')
   const slots = slotsFor(state)
   const base = { step: state.step, stepNumber, title: TITLES[state.step], slots }
   const afterClosed = afterClosedText(state)
@@ -361,6 +364,7 @@ export function pageFor(state: NewCardsState): PageView {
       button: oldCardButton(state),
       canSkip: false,
       afterClosed,
+      needsCard,
       canLeaveAlone: state.phase === 'working'
     }
   }
@@ -372,6 +376,7 @@ export function pageFor(state: NewCardsState): PageView {
       button: cardButton(state),
       canSkip: false,
       afterClosed,
+      needsCard,
       canLeaveAlone: state.phase === 'working' && state.progress?.stage !== 'ejecting'
     }
   }
@@ -386,6 +391,7 @@ export function pageFor(state: NewCardsState): PageView {
       button: { id: 'next', label: 'Go on', enabled: true },
       canSkip: true,
       afterClosed: 'Nothing to do here. Press Go on when the cards are in the handheld.',
+      needsCard,
       canLeaveAlone: false
     }
   }
@@ -395,7 +401,8 @@ export function pageFor(state: NewCardsState): PageView {
     button: { id: 'next', label: 'Finish', enabled: true },
     canSkip: true,
     afterClosed: 'Nothing to do here.',
-    canLeaveAlone: false
+    needsCard,
+      canLeaveAlone: false
   }
 }
 

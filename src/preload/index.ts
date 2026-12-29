@@ -17,6 +17,7 @@ import type { UpdateState } from '../main/app-update'
 import { handheldApi } from './handheld-api'
 import { savesApi } from './saves-api'
 import { libraryApi } from './library-api'
+import type { NewCardsView } from '../main/new-cards'
 import type {
   ApplyOutcome,
   ArtImage,
@@ -140,11 +141,18 @@ const helpLevelApi = {
   set: (level: HelpLevel): Promise<HelpLevel> => ipcRenderer.invoke('help-level:set', level)
 }
 
+// Set up my new cards: the window sends a card id or a choice, and gets the page (no paths).
+const newCardsApi = {
+  view: (): Promise<NewCardsView> => ipcRenderer.invoke('newcards:view'),
+  event: (event: unknown): Promise<NewCardsView> => ipcRenderer.invoke('newcards:event', event)
+}
+
 const api = {
   ...handheldApi,
   ...savesApi,
   ...libraryApi,
   move: moveApi,
+  newCards: newCardsApi,
   format: formatApi,
   helpLevel: helpLevelApi,
   listCards: (): Promise<Drive[]> => ipcRenderer.invoke('cards:list'),

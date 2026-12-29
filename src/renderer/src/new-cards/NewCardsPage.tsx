@@ -1,0 +1,230 @@
+import { useCallback, useEffect, useState } from 'react'
+import type { NewCardsView } from '../../../main/new-cards'
+import type { NewCardStep, PageView } from '../../../core/new-cards'
+import { NEW_CARD_STEPS, sizeText } from '../../../core/new-cards'
+import './new-cards.css'
+
+/** A card in the reader, as the set-up start already lists it. The id is the app's own; the page never shows it. */
+export interface NewCardsCard {
+  id: string
+  name: string
+  size: number | null
+}
+
+const SHORT: Record<NewCardStep, string> = {
+  'old-card': 'Old card',
+  'system-card': 'System card',
+  'games-card': 'Games card',
+  'into-handheld': 'Into the handheld',
+  compare: 'Compare'
+}
+
+const STAGE_WORDS: Record<string, string> = {
+  reading: 'Copying the old card',
+  checking: 'Checking the copy',
+  writing: 'Copying the system',
+  erasing: 'Preparing the card',
+  'reading-back': 'Reading everything back',
+  ejecting: 'Ejecting the card'
+}
+
+/**
+ * "Set up my new cards". One step at a time: the current step large, the others folded into one line.
+ * The window sends a card id from the list it was given, or a choice. No paths, no formats, no jargon.
+ */
+export function NewCardsPage({ cards, onMove }: { cards: NewCardsCard[]; onMove: () => void }) {
+  const [view, setView] = useState<NewCardsView | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [erase, setErase] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const load = useCallback(async () => {
+    try {
+      setView(await window.studio.newCards.view())
+      setFailed(false)
+    } catch {
+      setFailed(true)
+    }
+  }, [])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  // While a step runs, the page asks again every half second, so the bar moves.
+  useEffect(() => {
+    if (!view?.busy) return
+    const timer = window.setInterval(() => void load(), 500)
+    return () => window.clearInterval(timer)
+  }, [view?.busy, load])
+
+  const send = async (event: Record<string, unknown>) => {
+    setBusy(true)
+    try {
+      setView(await window.studio.newCards.event(event))
+      setFailed(false)
+    } catch {
+      setFailed(true)
+    } finally {
+      setBusy(false)
+      setErase('')
+    }
+  }
+
+  if (failed && !view) {
+    return (
+      <section className="new-cards" aria-labelledby="new-cards-title">
+        <h2 id="new-cards-title">Set up my new cards</h2>
+        <p className="callout problem" role="alert">
+          The steps couldn't be opened. Nothing was changed. Try again in a moment.
+        </p>
+        <p>
+          <button className="outline" onClick={() => void load()}>
+            Try again
+          </button>
+        </p>
+      </section>
+    )
+  }
+  if (!view) return <section className="new-cards" aria-busy="true"><p className="muted">Opening…</p></section>
+
+  const page: PageView = view.page
+  const stepIndex = NEW_CARD_STEPS.indexOf(page.step)
+
+  return (
+    <section className="new-cards" aria-labelledby="new-cards-title">
+      <h2 id="new-cards-title">Set up my new cards</h2>
+
+      <ol className="new-cards-steps" aria-label="The steps">
+        {NEW_CARD_STEPS.map((step, i) => (
+          <li key={step} aria-current={i === stepIndex ? 'step' : undefined} className={i === stepIndex ? 'current' : 'folded'}>
+            {i + 1}. {i === stepIndex ? <strong>{SHORT[step]}</strong> : <span className="muted">{SHORT[step]}</span>}
+          </li>
+        ))}
+      </ol>
+
+      <h3 className="new-cards-current">{page.title}</h3>
+
+      {view.damaged && (
+        <p className="callout problem" role="alert">
+          The saved steps couldn't be read, so they start again from the beginning. Nothing on a card was changed.
+        </p>
+      )}
+      {view.notice && <p className="callout" role="status">{view.notice}</p>}
+
+      {page.lines.map((line) => (
+        <p key={line}>{line}</p>
+      ))}
+
+      {view.progress && (
+        <div className="new-cards-progress">
+          <p>
+            {STAGE_WORDS[view.progress.stage] ?? 'Working'}
+            {view.progress.total > 0 ? `: ${Math.round((view.progress.done / view.progress.total) * 100)} %` : ''}
+          </p>
+          {view.progress.total > 0 && <progress value={view.progress.done} max={view.progress.total} aria-label="Progress" />}
+        </div>
+      )}
+
+      {page.canLeaveAlone && <p className="new-cards-leave">You can leave this alone now. The app will say when it is done.</p>}
+
+      {page.needsCard && cards.length > 0 && (
+        <div className="new-cards-cards">
+          <p className="muted">Which card is in the reader?</p>
+          <ul className="rows">
+            {cards.map((card) => (
+              <li key={card.id}>
+                <button className="outline" disabled={busy} onClick={() => void send({ type: 'check-card', driveId: card.id })}>
+                  {card.name}
+                  {card.size ? `, ${sizeText(card.size)}` : ''}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {page.button?.id === 'erase' && (
+        <div className="new-cards-erase">
+          <label htmlFor="new-cards-erase">
+            Type ERASE to confirm. Everything on this card will be removed.
+          </label>
+          <input id="new-cards-erase" value={erase} onChange={(e) => setErase(e.target.value)} autoComplete="off" spellCheck={false} />
+        </div>
+      )}
+
+      {page.button && (
+        <p className="new-cards-action">
+          <button
+            className={page.button.id === 'stop' ? 'outline' : 'primary'}
+            disabled={busy || !page.button.enabled || (page.button.id === 'erase' && erase.trim() !== 'ERASE')}
+            onClick={() => {
+              switch (page.button!.id) {
+                case 'use-copy':
+                  return void send({ type: 'use-copy' })
+                case 'copy':
+                case 'start':
+                  return void send({ type: 'start' })
+                case 'erase':
+                  return void send({ type: 'type-erase', text: erase }).then(() => send({ type: 'start' }))
+                case 'stop':
+                  return void send({ type: 'stop' })
+                case 'next':
+                  return void send({ type: 'next' })
+                case 'eject-again':
+                  return void send({ type: 'eject-again' })
+                case 'choose-folder':
+                  return void 0
+                case 'skip':
+                  return void send({ type: 'skip' })
+              }
+            }}
+          >
+            {page.button.label}
+          </button>
+          {page.canSkip && page.button.id !== 'skip' && (
+            <>
+              {' '}
+              <button className="outline" disabled={busy} onClick={() => void send({ type: 'skip' })}>
+                Skip this step
+              </button>
+            </>
+          )}
+        </p>
+      )}
+
+      {page.step === 'into-handheld' && (
+        <p>
+          <button className="primary" disabled={busy} onClick={() => void send({ type: 'next' })}>
+            Go on
+          </button>
+        </p>
+      )}
+
+      {page.step === 'compare' && (
+        <p>
+          <button className="primary" disabled={busy} onClick={() => void send({ type: 'next' })}>
+            Finish
+          </button>
+        </p>
+      )}
+
+      <div className="new-cards-slots" aria-label="The two slots">
+        <p className="muted small">Options, Advanced, Switch to SD2 for Roms, on the handheld.</p>
+        <ul>
+          {page.slots.map((slot) => (
+            <li key={slot}>{slot}</li>
+          ))}
+        </ul>
+      </div>
+
+      <p className="muted small">{page.afterClosed}</p>
+
+      <p className="new-cards-other">
+        <button className="outline" onClick={onMove}>
+          Move to a new system
+        </button>
+      </p>
+    </section>
+  )
+}

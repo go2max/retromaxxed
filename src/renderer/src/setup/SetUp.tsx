@@ -4,6 +4,7 @@ import { SET_UP_STEPS, setUpStart } from '../../../core/set-up'
 import { roomCheck, roomWords, type RoomCheck } from '../../../core/backup-room'
 import { cardRoles } from '../../../core/card-roles'
 import { HelpWord } from '../help/HelpWord'
+import { NewCardsPage } from '../new-cards/NewCardsPage'
 
 export interface SetUpCard {
   id: string
@@ -22,6 +23,8 @@ export function SetUp({ cards, onPick }: { cards: SetUpCard[]; onPick: (driveId:
   const [place, setPlace] = useState<PlaceStatus | null>(null)
   const [placeFailed, setPlaceFailed] = useState(false)
   const [asked, setAsked] = useState(false)
+  // 'new' is the guided page for new cards (the first thing "Set up my handheld" leads to). 'move' is the older choice of a card for another system.
+  const [mode, setMode] = useState<'new' | 'move'>('new')
   const [note, setNote] = useState<string | null>(null)
   // What each card's files backup needs, from the plan. Undefined until it is worked out; null when it can't be told.
   const [needed, setNeeded] = useState<Record<string, number | null | undefined>>({})
@@ -67,6 +70,10 @@ export function SetUp({ cards, onPick }: { cards: SetUpCard[]; onPick: (driveId:
     } catch {
       setNote("Couldn't change the place. It stays as it was.")
     }
+  }
+
+  if (asked && mode === 'new') {
+    return <NewCardsPage cards={cards.map((c) => ({ id: c.id, name: c.name, size: c.size }))} onMove={() => setMode('move')} />
   }
 
   return (
