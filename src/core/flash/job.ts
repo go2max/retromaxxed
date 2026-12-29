@@ -61,7 +61,7 @@ export function newToken(): string {
 }
 
 /** A canonical form, so the digest does not depend on key order. */
-function canonical(value: unknown): string {
+export function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`
   if (value && typeof value === 'object') {
     const keys = Object.keys(value).sort()
@@ -78,10 +78,10 @@ export function digestOf(fields: JobFields): string {
 
 type Verdict = { ok: true; job: FlashJob } | { ok: false; reason: string }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
-const safeInt = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= min && v <= max
-const text = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max && !CONTROL.test(v)
-const hex64 = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v)
+export const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+export const safeInt = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= min && v <= max
+export const text = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max && !CONTROL.test(v)
+export const hex64 = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v)
 
 function validPartition(p: unknown): p is Partition {
   if (!isRecord(p)) return false
@@ -93,7 +93,7 @@ function validPartition(p: unknown): p is Partition {
     (p.size === null || safeInt(p.size, 0, MAX_CARD_BYTES))
 }
 
-function validPartitions(list: unknown): list is Partition[] {
+export function validPartitions(list: unknown): list is Partition[] {
   return Array.isArray(list) && list.length <= MAX_PARTITIONS && list.every(validPartition)
 }
 

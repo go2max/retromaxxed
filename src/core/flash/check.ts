@@ -40,7 +40,7 @@ type OkImage = Extract<ImageCheck, { ok: true }>
 const refuse = (reason: FlashRefusal): FlashCheck => ({ ok: false, reason })
 
 /** Same fields as the confirmed partition, ignoring where the computer has mounted it. Mounts change on their own. */
-function partitionsMatch(a: Partition[], b: Partition[]): boolean {
+export function partitionsMatch(a: Partition[], b: Partition[]): boolean {
   if (a.length !== b.length) return false
   return a.every((p, i) => {
     const q = b[i]!
