@@ -3,7 +3,7 @@ import { emulatorFill, type EmulatorChoice } from '../src/core/game-fill'
 
 const choices: EmulatorChoice[] = [
   { emulator: 'retroarch', core: 'mgba' },
-  { emulator: 'gpsp' }
+  { emulator: 'gpsp', core: null }
 ]
 
 describe('emulatorFill', () => {
@@ -45,7 +45,7 @@ describe('emulatorFill', () => {
     const fill = emulatorFill({
       consoleFolder: 'gba',
       choices,
-      gameChoice: { emulator: 'gpsp' },
+      gameChoice: { emulator: 'gpsp', core: null },
       discVerdict: null,
       discReasons: []
     })

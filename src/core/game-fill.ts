@@ -14,7 +14,8 @@ import type { DiscVerdict } from './ps1-disc'
 
 export interface EmulatorChoice {
   emulator: string
-  core?: string
+  /** The core, or null for the emulator's own default. */
+  core: string | null
 }
 
 export interface EmulatorFillInput {

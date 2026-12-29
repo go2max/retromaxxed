@@ -77,7 +77,14 @@ export interface RecipeOptions {
   /** The system this card seems to be, from its layout. Null when not recognised. */
   preselect: string | null
   emulators: { emulator: string; core: string | null; label: string }[]
+  /** The suggested emulator with its reason, or the words that say why none is suggested (a broken disc, a PSP game). */
+  suggestion: RecipeSuggestion | null
 }
+export type RecipeSuggestion =
+  | { kind: 'filled'; value: { emulator: string; core: string | null }; label: string; reason: string }
+  | { kind: 'kept'; value: { emulator: string; core: string | null }; label: string; reason: string }
+  | { kind: 'problem'; text: string }
+  | { kind: 'leave'; reason: string }
 export type RecipeEmulatorTry = { status: 'done'; undoId: string } | { status: 'failed'; reason: string } | { status: 'busy' }
 export interface RecipeSaveInput {
   why: string

@@ -5,6 +5,8 @@ import { join } from 'node:path'
 import { crc32 } from 'node:zlib'
 import { applyStreamedFiles, undoChange, type StreamedFile } from './changes'
 import { discFindingFor } from './ps1-cards'
+import { emulatorFill, type EmulatorFill } from './game-fill'
+import { emulatorChoices } from './game-check'
 import { applyEmulatorChoice, applyGameFix } from './game-fix'
 import { inspectGame, locate } from './game-check'
 import { compareReads, applyPatchPieces, type FixRecipe } from './fix-recipe'
@@ -102,6 +104,29 @@ export async function discGate(drive: Drive, gameId: string): Promise<DiscGate> 
     return { ok: false, reason: `The disc file fails the disc check: ${first} Fix the file first. Another emulator won't help with a broken disc, so none is suggested.` }
   }
   return { ok: true }
+}
+
+/**
+ * The emulator the app suggests for one game, with its reason, from the console's list. The disc check decides first
+ * (game-fill.ts). Nothing is changed here. The suggestion is only a starting value: tryEmulator checks again on apply.
+ */
+export async function suggestEmulator(drive: Drive, gameId: string): Promise<EmulatorFill | { kind: 'leave'; reason: string }> {
+  const located = locate(gamesPartitions(drive), gameId)
+  if (!located) return { kind: 'leave', reason: 'This game was not found on the card.' }
+  const slash = located.localId.indexOf('/')
+  if (slash <= 0) return { kind: 'leave', reason: 'This game is not in a console folder.' }
+  const folder = located.localId.slice(0, slash)
+  const fileName = located.localId.slice(located.localId.lastIndexOf('/') + 1)
+  const gate = await discGate(drive, gameId)
+  if (!gate.ok) return { kind: 'problem', text: gate.reason }
+  const finding = await discFindingFor(join(located.root, folder), fileName).catch(() => null)
+  return emulatorFill({
+    consoleFolder: folder,
+    choices: emulatorChoices(folder),
+    gameChoice: null,
+    discVerdict: finding ? finding.verdict : null,
+    discReasons: finding ? finding.reasons : []
+  })
 }
 
 /** What tryEmulator returns: the existing outcome, or a refusal with words for the person (the disc check said no). */

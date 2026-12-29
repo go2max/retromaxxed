@@ -2,7 +2,7 @@ import { BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent, type OpenDialo
 import { randomUUID } from 'node:crypto'
 import { stat, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { lookAtGame, tryEmulator, tryRecipePatch } from '../core/fix-card'
+import { lookAtGame, suggestEmulator, tryEmulator, tryRecipePatch } from '../core/fix-card'
 import { checkRecipeForSave, readRecipe, WHY_CHOICES, type FixRecipe, type RecipeContext, type WhyChoice } from '../core/fix-recipe'
 import { identifySystem } from '../core/identify'
 import { SYSTEMS } from '../core/systems'
@@ -58,9 +58,12 @@ export function registerRecipeIpc(deps: RecipeIpcDeps): void {
       const hasBootIni = (await Promise.all(drive.partitions.map((p) => (p.mountPath ? stat(join(p.mountPath, 'boot.ini')).then(() => true, () => false) : false)))).some(Boolean)
       if (identifySystem(drive.partitions, hasBootIni).family === 'arkos-family') preselect = 'ArkOS'
     }
+    // The suggestion is a starting value with its reason. Every try is checked again when it is applied.
+    const suggestion = drive && folder ? await suggestEmulator(drive, gameId).catch(() => null) : null
     return {
       systems: systemOptions(),
       preselect,
+      suggestion: suggestion && suggestion.kind === 'filled' ? { ...suggestion, label: `${suggestion.value.emulator}${suggestion.value.core ? ` (${suggestion.value.core})` : ''}` } : suggestion,
       emulators: folder ? emulatorChoices(folder).map((c) => ({ emulator: c.emulator, core: c.core, label: `${c.emulator}${c.core ? ` (${c.core})` : ''}` })) : []
     }
   })
