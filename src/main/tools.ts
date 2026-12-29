@@ -15,13 +15,16 @@ export interface ToolHost {
   vaultFor(drive: Drive): string | null
   /** Every card plugged in now. Used to find the card a picked folder lies on. */
   listCards(): Promise<Drive[]>
+  /** Looks at the backup folder again, so a tool never finds it "not checked yet" (the Backup tab used to be the only check). */
+  prepare(): Promise<void>
 }
 
 /** Every file in ./tools is one tool. Adding a file adds the tool; nothing here needs changing. */
 const modules = import.meta.glob<{ tool: MainTool }>('./tools/*.ts', { eager: true })
 const tools = new Map(Object.values(modules).map(({ tool }) => [tool.id, tool]))
 /** Runs are kept per tool AND card: the same tool can run on two cards at once. Key: tool id, then drive id. */
-const running = new Map<string, AbortController>()
+/** Every run still going, per tool and card. A second run on the same card is not a replacement: a change is refused by its claim. */
+const running = new Map<string, Set<AbortController>>()
 const runKey = (toolId: string, driveId: string) => `${toolId}\u0000${driveId}`
 /** True while any tool runs. The update check waits for it. */
 export function toolsRunning(): boolean {
@@ -36,6 +39,8 @@ export interface JobLine {
   total: number
   startedAt: number
   changed: boolean
+  /** False for work the app starts by itself (My cards on the start page). Those are not shown as jobs. */
+  startedByPerson: boolean
 }
 const jobInfo = new Map<string, JobLine>()
 /** The last changed run per card: done, or needs a look. Cleared when the person opens the card. */
@@ -43,7 +48,7 @@ const outcomes = new Map<string, 'done' | 'needs-look'>()
 
 export function jobStatus(): { running: JobLine[]; outcomes: Array<{ driveId: string; outcome: 'done' | 'needs-look' }> } {
   return {
-    running: [...jobInfo.values()].map((j) => ({ ...j })),
+    running: [...jobInfo.values()].filter((j) => j.startedByPerson).map((j) => ({ ...j })),
     outcomes: [...outcomes].map(([driveId, outcome]) => ({ driveId, outcome }))
   }
 }
@@ -63,10 +68,15 @@ export function toolRunsOn(): Array<{ toolId: string; driveId: string }> {
 
 /** Stops every running tool at its next safe point (the end of the file in hand). Used when the app is asked to quit. */
 export function cancelAllTools(): void {
-  for (const controller of running.values()) controller.abort()
+  for (const set of running.values()) for (const controller of set) controller.abort()
 }
 
 const pickedPaths = new PickedPaths()
+
+/** The mount paths of a card's partitions: two drives showing one volume folder clash on it. */
+function mountsOf(drive: Drive): string[] {
+  return drive.partitions.map((p) => p.mountPath).filter((m): m is string => typeof m === 'string' && m !== '')
+}
 
 /** "fill-from-folder" → "fill from folder": the words the person sees for a job. */
 function jobWords(toolId: string): string {
@@ -79,15 +89,18 @@ export function registerTools(host: ToolHost): void {
     const tool = typeof toolId === 'string' ? tools.get(toolId) : undefined
     const run = tool && typeof action === 'string' && Object.hasOwn(tool.actions, action) ? tool.actions[action] : undefined
     if (!tool || !run) throw new Error('Unknown tool')
+    await host.prepare()
     const drive = await host.findDrive(driveId)
     const vault = drive && host.vaultFor(drive)
     if (!drive || !vault) return { ok: false, reason: 'card-gone' }
 
     const key = runKey(tool.id, drive.id)
     const controller = new AbortController()
-    running.get(key)?.abort()
-    running.set(key, controller)
-    const line: JobLine = { driveId: drive.id, toolId: tool.id, done: 0, total: 0, startedAt: Date.now(), changed: false }
+    const same = running.get(key) ?? new Set<AbortController>()
+    same.add(controller)
+    running.set(key, same)
+    // My cards reads each plugged card on the start page by itself: that is not a job the person started, so it isn't shown as one.
+    const line: JobLine = { driveId: drive.id, toolId: tool.id, done: 0, total: 0, startedAt: Date.now(), changed: false, startedByPerson: tool.id !== 'my-cards' }
     jobInfo.set(key, line)
     const stop = () => controller.abort()
     event.sender.once('destroyed', stop)
@@ -114,7 +127,7 @@ export function registerTools(host: ToolHost): void {
         const others = cardsHolding(picked.all(), drive, await host.listCards())
         return runCardChange(task, {
           gate: () => gateCardWrite(drive, vault),
-          claim: () => claimForChange(appLocks, jobWords(tool.id), drive.id, others, vault),
+          claim: () => claimForChange(appLocks, jobWords(tool.id), drive.id, others, mountsOf(drive)),
           assertNoFlash,
           // Files written and proved by this action go to the computer's "what was written" log (#356). Never throws.
           afterChange: () => flushWrittenLog(drive, `${app.getPath('userData')}/written-logs`)
@@ -159,9 +172,13 @@ export function registerTools(host: ToolHost): void {
       return { ok: false, reason: 'failed' }
     } finally {
       event.sender.removeListener('destroyed', stop)
-      if (running.get(key) === controller) running.delete(key)
+      const left = running.get(key)
+      if (left) {
+        left.delete(controller)
+        if (left.size === 0) running.delete(key)
+      }
       if (jobInfo.get(key) === line) jobInfo.delete(key)
-      if (line.changed && finished) outcomes.set(drive.id, finished)
+      if (line.changed && line.startedByPerson && finished) outcomes.set(drive.id, finished)
     }
   })
   ipcMain.handle('jobs:status', () => jobStatus())
@@ -169,6 +186,8 @@ export function registerTools(host: ToolHost): void {
     if (typeof driveId === 'string') markCardSeen(driveId)
   })
   ipcMain.handle('tools:cancel', (_event, driveId: unknown, toolId: unknown) => {
-    if (typeof toolId === 'string' && typeof driveId === 'string') running.get(runKey(toolId, driveId))?.abort()
+    if (typeof toolId === 'string' && typeof driveId === 'string') {
+      for (const controller of running.get(runKey(toolId, driveId)) ?? []) controller.abort()
+    }
   })
 }

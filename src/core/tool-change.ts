@@ -49,19 +49,21 @@ export class CardBusyError extends ToolBusyError {
 
 /**
  * The claim a change takes (see ChangeDeps.claim): write on the card, read on each other card a picked folder lies on,
- * and the vault (two cards can show one folder, so the vault is a shared thing). A clash names the job in the way.
+ * and the card's mount paths as shared things (two drives can show one volume folder). The backup folder is not
+ * claimed: each card's ledger and history are written to a folder of their own, and those writes are queued.
+ * A clash names the job in the way.
  */
 export function claimForChange(
   locks: CardLocks,
   job: string,
   cardId: string,
   others: readonly string[],
-  vault: string
+  mounts: readonly string[]
 ): { ok: true; release: () => void } | { ok: false; sentence: string; cardId?: string } {
   const got = locks.claim({
     job,
     cards: [{ cardId, mode: 'write' }, ...others.map((other) => ({ cardId: other, mode: 'read' as const }))],
-    shared: [`vault:${vault}`]
+    shared: mounts.map((mount) => `mount:${mount}`)
   })
   if (got.ok) return { ok: true, release: got.release }
   const first = got.blockedBy[0]

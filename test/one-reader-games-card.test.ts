@@ -17,7 +17,7 @@ describe('making and filling a games card with one reader', () => {
     expect(NO_SYSTEM_CARD).not.toMatch(/^(\/dev\/|\\\\|disk|\d)/)
   })
   it('a card that isn\'t a system card is never passed on as the system card', () => {
-    expect(app).toContain("report.system.family === 'arkos-family' ? report.driveId : NO_SYSTEM_CARD")
+    expect(app).toContain("r.system.family === 'arkos-family' ? r.driveId : NO_SYSTEM_CARD")
   })
   it('the list is read again when a card is swapped, but not while one is being formatted', () => {
     expect(format).toContain('[systemDriveId, cardsKey, phase]')
@@ -29,7 +29,7 @@ describe('making and filling a games card with one reader', () => {
   it('"Fill this card" opens the card that was made, not the one the page came from', () => {
     expect(format).toContain('onFill(chosen)')
     expect(format).not.toContain('studio:open-tab')
-    expect(app).toContain("startTool={toolFor?.driveId === report.driveId ? toolFor.tool : null}")
+    expect(app).toContain("startTool={toolFor?.driveId === r.driveId ? toolFor.tool : null}")
   })
   it('an empty or games card offers filling on its own page', () => {
     expect(report).toContain("setToolRequest({ id: 'fill-from-folder' })")

@@ -70,7 +70,8 @@ const vaults = new Map<string, string>()
 async function madeCard(id: string): Promise<Drive> {
   const mount = join(root, `card-${id}`, 'EASYROMS')
   await mkdir(mount, { recursive: true })
-  const vault = join(root, `vault-${id}`)
+  // One backup folder for every card, as in the app: each card's ledger is in a folder of its own inside it.
+  const vault = join(root, 'vault')
   await mkdir(vault, { recursive: true })
   vaults.set(id, vault)
   const drive: Drive = {
@@ -105,7 +106,8 @@ beforeAll(async () => {
   registerTools({
     findDrive: async (id: unknown) => (typeof id === 'string' ? (cards.get(id) ?? null) : null),
     vaultFor: (drive: Drive) => vaults.get(drive.id.replace('/test/', '')) ?? null,
-    listCards: async () => [...cards.values()]
+    listCards: async () => [...cards.values()],
+    prepare: async () => undefined
   })
 })
 

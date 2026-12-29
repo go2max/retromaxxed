@@ -229,7 +229,7 @@ describe('the way in: the screens say what they must', () => {
   it('the system card page offers "Make new cards from this one", and the app passes that card to the steps', () => {
     expect(read('src/renderer/src/Report.tsx')).toContain('Make new cards from this one')
     const app = read('src/renderer/src/App.tsx')
-    expect(app).toContain('onNewCards={() => makeNewCards(report.driveId)}')
+    expect(app).toContain('onNewCards={() => makeNewCards(r.driveId)}')
     expect(app).toContain('presetCardId={guidedFirst ?? undefined}')
     // The guided steps still keep a plugged-in card from opening its own page.
     expect(app).toContain('!guidedRef.current')

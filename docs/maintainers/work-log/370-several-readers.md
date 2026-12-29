@@ -1,6 +1,6 @@
 # Work log: several card readers at once (#370), part 1 of 3
 
-**Status:** parts 1, 2 and most of 3. Sidebar line per card, Done / Needs a look, busy refusal with Open that card, help entry. Not done: the card hold for a page (see Not done).
+**Status:** all three parts. Card pages stay mounted (hidden) while a tool is open or a job runs; the sidebar shows each card's job; a busy refusal names the card in the way and opens it. Walked in the real app with made cards (see Not done for what was not walked).
 
 ## What it does
 `src/core/card-locks.ts` is a pure lock. A job claims what it uses, all at once or nothing:
@@ -29,7 +29,7 @@ Files: `src/core/card-locks.ts`, `test/card-locks.test.ts` (19 tests).
 | `src/main/index.ts` (`setSystemCheckAllowed`) | Computer's own card checks (diskutil, chkdsk) | Read: any card | None |
 
 ## Not done
-- Card hold: going back to a card does not restore its open tool page or result. The sidebar keeps the running job.
-- Two cards on one USB connection: not shown. Drive data has no hub or connection path, so this can't be told honestly.
-- Speed test and fill on the made test cards end to end in the app: the app needs a backup folder before a card can be used, so the screenshots show idle cards only.
-- `test/handheld-tester.test.ts` fails here: this machine's `rm` is a guard (same on base).
+- Walked in the real app (xvfb, made cards, stubbed folder picker and question): two fills running, A stopped, B finished, results on return, the cross-card refusal with Open that card, the quit question naming both cards, and the running pictures.
+- Not walked: a card pulled while its page is open (the "taken out" notice), and a card swapped for another in the same reader. Both have code and no walk.
+- Two cards on one USB connection: not shown. Drive data has no hub or connection path, so it can't be told honestly.
+- `test/handheld-tester.test.ts` fails here (16 tests): this machine's `rm` is a guard. Same on base.

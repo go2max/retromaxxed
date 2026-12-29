@@ -975,6 +975,7 @@ button.outline.danger { border-color: var(--red); color: var(--red); }
   display: grid;
   gap: 0.25rem;
   padding: 0.75rem 0;
+}
 /* The handheld's save copies on the Saves tab: one line per copy, with the button on the right. */
 .copies-list {
   list-style: none;
@@ -995,4 +996,15 @@ button.outline.danger { border-color: var(--red); color: var(--red); }
 .copies-row > span {
   min-width: 0;
   flex: 1 1 260px;
+}
+
+/* A card page's fieldset: no frame, so the page looks as it did. Disabled when the card was taken out. */
+.page-fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+
+/* The line under each card: what runs there, on its own line, never running into the next card (also in the narrow top bar). */
+.card-job { font-size: 0.85em; padding: 0 0.75rem 0.4rem; }
+@media (max-width: 719px) {
+  .cards ul { gap: 0.5rem 1.5rem; }
+  .cards ul li { display: grid; gap: 0.15rem; max-width: 13rem; }
+  .card-job { display: block; width: 100%; padding: 0; white-space: normal; overflow-wrap: anywhere; }
 }
