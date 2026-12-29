@@ -11,6 +11,13 @@ on:
       - src/core/drives.ts
       - src/core/eject.ts
       - src/core/flash/format*.ts
+      - src/core/flash/compose*.ts
+      - src/core/flash/copy*.ts
+      - src/core/flash/gate.ts
+      - src/core/flash/write.ts
+      - src/core/exfat-make.ts
+      - src/core/system-part.ts
+      - test/composed-disk.test.ts
       - test/windows-disk.test.ts
       - .github/workflows/windows-disk.yml
 
@@ -38,3 +45,6 @@ jobs:
       - run: npx vitest run test/windows-disk.test.ts test/drives.test.ts test/format.test.ts
         env:
           RK3326_WINDOWS_DISK: '1'
+      - run: npx vitest run test/composed-disk.test.ts
+        env:
+          RK3326_COMPOSED_DISK: '1'
