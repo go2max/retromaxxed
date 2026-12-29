@@ -25,6 +25,11 @@ export function toolsRunning(): boolean {
   return running.size > 0
 }
 
+/** Stops every running tool at its next safe point (the end of the file in hand). Used when the app is asked to quit. */
+export function cancelAllTools(): void {
+  for (const controller of running.values()) controller.abort()
+}
+
 export function registerTools(host: ToolHost): void {
   ipcMain.handle('tools:run', async (event, driveId: unknown, toolId: unknown, action: unknown, args: unknown): Promise<ToolResult> => {
     const tool = typeof toolId === 'string' ? tools.get(toolId) : undefined
