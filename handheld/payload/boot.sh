@@ -2297,7 +2297,6 @@ apply_ssh() {
 SAVE_KEEP=5
 SAVE_MAX_BYTES=4194304
 SAVE_LIMIT_BYTES=268435456
-SAVE_SMALL_BYTES=1024
 SAVE_TIME_LIMIT=40
 # The save-file endings from data/save-types.json, written in when the app is built.
 #@@SAVE_EXTENSIONS@@
@@ -2397,6 +2396,12 @@ index_write() {
   return 0
 }
 
+# Test stop points: RK3326_SAVECOPY_TEST_CRASH=<stage> ends the run at that step, as a power cut would (FS set only).
+save_crash() {
+  if [ -n "$FS" ] && [ "${RK3326_SAVECOPY_TEST_CRASH:-}" = "$1" ]; then exit 137; fi
+  return 0
+}
+
 # The file of one version: s/<id>-<counter>.save, both numbers padded so that names sort by counter.
 version_path() { # id counter
   local a b
@@ -2405,34 +2410,60 @@ version_path() { # id counter
   printf '%s/s/%s-%s.save' "$STORE_DIR" "$a" "$b"
 }
 
-# Removes the oldest versions of one save beyond SAVE_KEEP. Only files of this store's name pattern are removed.
+# Removes the oldest versions of one save beyond SAVE_KEEP, each with its record. The good copy is never one of them:
+# the good copy is the newest version at least half as big as the biggest kept. A save may shrink on purpose (a new game
+# over an old one), so the small version is kept too, and the good copy stays beside it.
 prune_versions() { # id
-  local a f i n
-  local -a list=()
+  local a f i n big=0 gi=-1 removed=0 size
+  local -a list=() sizes=()
   printf -v a '%06d' "$1"
   for f in "$STORE_DIR/s/$a-"*.save; do
     [ -f "$f" ] && [ ! -L "$f" ] && list+=("$f")
   done
   n=${#list[@]}
-  for (( i = 0; i < n - SAVE_KEEP; i++ )); do rm -f -- "${list[i]}"; done
+  [ "$n" -gt "$SAVE_KEEP" ] || return 0
+  for (( i = 0; i < n; i++ )); do
+    size=$(stat -c %s -- "${list[i]}" 2>/dev/null) || return 0
+    case "$size" in ''|*[!0-9]*) return 0 ;; esac
+    sizes[i]=$size
+    [ "$size" -gt "$big" ] && big=$size
+  done
+  for (( i = n - 1; i >= 0; i-- )); do
+    if [ $(( sizes[i] * 2 )) -ge "$big" ]; then gi=$i; break; fi
+  done
+  for (( i = 0; i < n && n - removed > SAVE_KEEP; i++ )); do
+    [ "$i" -eq "$gi" ] && continue
+    rm -f -- "${list[i]}" "${list[i]%.save}.sha"
+    removed=$((removed + 1))
+    save_crash pruned-one
+  done
   return 0
 }
 
-# Writes one new version of a save from src, after the checks. Sets NEW_OK=1 when it was stored. Updates IDX.
-# The index is written by the caller. A failed copy leaves the old versions as they were.
+# The record of one version: s/<id>-<counter>.sha, "sha256 bytes". The desktop app and a restore check the copy against it.
+# Order: copy under a temporary name, sync, compare with the save, record, rename the copy into place, then the index
+# (written by the caller). A stop leaves at most a temporary file or a record with no copy, and neither is ever read as one.
 store_version() { # root keyhex id src size mtime
-  local root="$1" key="$2" id="$3" src="$4" size="$5" mtime="$6" ctr vp tmp
+  local root="$1" key="$2" id="$3" src="$4" size="$5" mtime="$6" ctr vp tmp sum recf
   NEW_OK=0
   ctr=$IDX_NEXT_CTR
   vp=$(version_path "$id" "$ctr")
   # A version a stop left without its index line is never written over: the counter moves past it.
   while [ -e "$vp" ]; do ctr=$((ctr + 1)); vp=$(version_path "$id" "$ctr"); done
   tmp="$vp.tmp"
+  recf="${vp%.save}.sha"
   rm -f -- "$tmp"
   cp -- "$src" "$tmp" 2>/dev/null || { rm -f -- "$tmp"; return 0; }
+  save_crash copied
   sync -- "$tmp" 2>/dev/null
   if ! cmp -s -- "$src" "$tmp"; then rm -f -- "$tmp"; return 0; fi
-  mv -f -- "$tmp" "$vp" 2>/dev/null || { rm -f -- "$tmp"; return 0; }
+  sum=$(sha256sum -- "$tmp" 2>/dev/null | cut -d' ' -f1)
+  case "$sum" in ''|*[!0-9a-f]*) rm -f -- "$tmp"; return 0 ;; esac
+  [ "${#sum}" -eq 64 ] || { rm -f -- "$tmp"; return 0; }
+  printf '%s %s\n' "$sum" "$size" > "$recf.tmp" && sync -- "$recf.tmp" 2>/dev/null && mv -f -- "$recf.tmp" "$recf" 2>/dev/null || { rm -f -- "$tmp" "$recf.tmp"; return 0; }
+  save_crash recorded
+  if ! mv -f -- "$tmp" "$vp" 2>/dev/null; then rm -f -- "$tmp" "$recf"; return 0; fi
+  save_crash renamed
   IDX_NEXT_CTR=$((ctr + 1))
   IDX["$root/$key"]="$id $size $mtime $ctr $size"
   NEW_OK=1
@@ -2507,7 +2538,6 @@ copy_pass() { # src dst
     fi
     # Empty, or much smaller than the last copy: never replaces it.
     if [ "$size" -eq 0 ]; then skipped=$((skipped + 1)); continue; fi
-    if [ "$lb" -ge "$SAVE_SMALL_BYTES" ] && [ $(( size * 2 )) -lt "$lb" ]; then skipped=$((skipped + 1)); continue; fi
     # Same bytes as the last copy: only the seen time moves on.
     if [ "$lc" -gt 0 ] && [ "$lb" = "$size" ] && cmp -s -- "$path" "$(version_path "$id" "$lc")"; then
       IDX["$src/$key"]="$id $size $mtime $lc $lb"
@@ -2521,7 +2551,7 @@ copy_pass() { # src dst
       [ $(( copied % 50 )) -eq 0 ] && index_write
     fi
   done < <(find "$base" -mindepth 2 -maxdepth 8 \( -path "$base/tools" -o -path "$base/themes" -o -path "$base/bios" -o -path "$base/rk3326-studio" \) -prune -o -type f "${newer[@]}" -printf '%s\t%T@\t%p\0' 2>/dev/null)
-  [ "$dirty" = 1 ] && index_write
+  if [ "$dirty" = 1 ]; then index_write; save_crash indexed; fi
   if [ "$complete" = 1 ]; then mv -f -- "$newstamp" "$stamp" 2>/dev/null; fi
   rm -f -- "$newstamp"
   return 0
@@ -2581,7 +2611,7 @@ save_list() {
 # Puts one version back over the save it came from. The save there now is kept first, as a version of its own, so
 # nothing is lost. Prints "restored" or "not restored". Nothing is written unless the copy has been checked.
 restore_copy() { # store, id, counter
-  local t="$1" id="$2" ctr="$3" dir src k root key rel dest parent found="" tmp size mtime line cur lc lb
+  local t="$1" id="$2" ctr="$3" dir src k root key rel dest parent found="" tmp size mtime line cur lc lb recf want have
   case "$t" in roms|roms2) ;; *) echo "not restored"; return 1 ;; esac
   case "$id$ctr" in *[!0-9]*|'') echo "not restored"; return 1 ;; esac
   dir="$FS/$t/rk3326-studio/$SAVE_STORE_NAME"
@@ -2603,6 +2633,12 @@ restore_copy() { # store, id, counter
   [ -L "$dest" ] && { echo "not restored"; return 1; }
   src=$(version_path "$((10#$id))" "$((10#$ctr))")
   [ -f "$src" ] && [ ! -L "$src" ] || { echo "not restored"; return 1; }
+  # Only a copy that matches its record goes back. A copy with no record, or a damaged one, is left alone.
+  recf="${src%.save}.sha"
+  [ -f "$recf" ] && [ ! -L "$recf" ] || { echo "no record"; echo "not restored"; return 1; }
+  read -r want _ < "$recf"
+  have=$(sha256sum -- "$src" 2>/dev/null | cut -d' ' -f1)
+  [ -n "$want" ] && [ "$have" = "$want" ] || { echo "damaged"; echo "not restored"; return 1; }
   tmp="$dest.rk3326-tmp"
   rm -f -- "$tmp"
   cp -- "$src" "$tmp" 2>/dev/null && sync -- "$tmp" 2>/dev/null && cmp -s -- "$src" "$tmp" || { rm -f -- "$tmp"; echo "not restored"; return 1; }
@@ -2619,9 +2655,10 @@ restore_copy() { # store, id, counter
       store_version "$root" "$key" "$((10#$id))" "$dest" "$size" "$mtime"
       if [ "$NEW_OK" != 1 ]; then rm -f -- "$tmp"; echo "not restored"; return 1; fi
       index_write
+      save_crash restore-kept
     fi
   fi
-  if mv -f -- "$tmp" "$dest" 2>/dev/null; then echo "restored"; return 0; fi
+  if mv -f -- "$tmp" "$dest" 2>/dev/null; then save_crash restore-renamed; echo "restored"; return 0; fi
   rm -f -- "$tmp"
   echo "not restored"
   return 1

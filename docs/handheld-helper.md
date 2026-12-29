@@ -179,8 +179,8 @@ never counted twice and never lost (tested in each of the four states).
 
 Off unless "Keep a second copy of each save on the card" is on in the desktop app. Then the last 5 versions of each save
 are kept in `rk3326-studio/save-copies/` (an index and one file per version, named by a counter). They are made at the end
-of a game (in the background) and in the after stage at start. An empty, much smaller or too big save never replaces a
-good copy. "Bring back a save" in the app puts one back and keeps the save that was there. Turning copies off asks whether
+of a game (in the background) and in the after stage at start. An empty or too big save is not copied. A much smaller save is kept as a copy beside the good one,
+and the good copy is never pushed out. Each copy has a record (`.sha`) that the desktop app and a bring-back check. "Bring back a save" in the app puts one back and keeps the save that was there. Turning copies off asks whether
 to delete them; only that folder is removed. See `boot.sh` (`copy_saves`, `restore_copy`).
 
 ## Clearing last-played

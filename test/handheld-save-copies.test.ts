@@ -1,4 +1,5 @@
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -134,14 +135,50 @@ describe.skipIf(!linux)('save copies, on a fake card', () => {
     expect(readFileSync(at('Zelda.srm'))).toEqual(Buffer.from(good))
   })
 
-  it('a much smaller (cut-off) save never replaces a good copy', () => {
+  it('a much smaller save is kept beside the good copy, and the good copy is never pushed out', () => {
     const good = 'x'.repeat(4000)
     save('Mario.sav', good)
     run(['copy-saves'])
-    save('Mario.sav', 'x'.repeat(100))
+    // A new game started over the old save: smaller on purpose. It is kept as a version of its own.
+    for (let i = 1; i <= 7; i++) {
+      save('Mario.sav', `small ${i}`.padEnd(100, '.'))
+      run(['copy-saves'])
+    }
+    const sizes = versionsOf().map((f) => readFileSync(join(store(), 's', f)).length)
+    expect(versionsOf()).toHaveLength(5)
+    expect(sizes).toContain(4000)
+    expect(sizes.at(-1)).toBe(100)
+    // The good copy is still there to bring back, byte for byte.
+    const good5 = list().find((f) => f[5] === '4000')!
+    expect(run(['save-restore', good5[0]!, good5[3]!, good5[4]!]).out.trim()).toBe('restored')
+    expect(readFileSync(at('Mario.sav'))).toEqual(Buffer.from(good))
+  })
+
+  it('a cut-off save comes back exactly from the good copy, and the cut-off one is kept as a version', () => {
+    const good = Buffer.from(Array.from({ length: 4000 }, (_, i) => (i * 7) % 256))
+    save('Mario.sav', good)
     run(['copy-saves'])
-    expect(versionsOf()).toHaveLength(1)
-    expect(readFileSync(join(store(), 's', versionsOf()[0]!)).length).toBe(4000)
+    writeFileSync(at('Mario.sav'), good.subarray(0, 100))
+    run(['copy-saves'])
+    // The cut-off save is kept as a version of its own, beside the good copy.
+    expect(versionsOf()).toHaveLength(2)
+    const full = list().find((f) => f[5] === '4000')!
+    expect(run(['save-restore', full[0]!, full[3]!, full[4]!]).out.trim()).toBe('restored')
+    expect(readFileSync(at('Mario.sav')).equals(good)).toBe(true)
+    expect(versionsOf()).toHaveLength(2)
+  })
+
+  it('a copy that does not match its record is never put back, and one without a record is not either', () => {
+    save('Zelda.srm', 'the good bytes')
+    run(['copy-saves'])
+    const [entry] = list()
+    const copy = join(store(), 's', versionsOf()[0]!)
+    writeFileSync(copy, 'damaged bytes!!')
+    expect(run(['save-restore', entry![0]!, entry![3]!, entry![4]!]).out.trim().split('\n').pop()).toBe('not restored')
+    expect(readFileSync(at('Zelda.srm'), 'utf8')).toBe('the good bytes')
+    writeFileSync(copy, 'the good bytes')
+    rmSync(copy.replace(/\.save$/, '.sha'))
+    expect(run(['save-restore', entry![0]!, entry![3]!, entry![4]!]).out.trim().split('\n').pop()).toBe('not restored')
   })
 
   it('a deleted save comes back exactly from the copy', () => {
@@ -280,5 +317,106 @@ describe.skipIf(!linux)('save copies, on a fake card', () => {
     // The copy runs in the background: wait for it, up to 20 seconds.
     for (let i = 0; i < 200 && versionsOf().length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 100))
     expect(versionsOf()).toHaveLength(1)
+  })
+
+  // A stop at each step (RK3326_SAVECOPY_TEST_CRASH, as the other stages do): the save and the good copy survive, and
+  // the next run finishes cleanly with no temporary file and every record matching its copy.
+  function crashAt(stage: string, args: string[], extraPath = '') {
+    const r = spawnSync('bash', [boot, ...args], {
+      env: {
+        PATH: (extraPath ? `${extraPath}:` : '') + `${bin}:${process.env.PATH}`,
+        RK3326_STUDIO_TEST_ROOT: root,
+        RK3326_STUDIO_TEST_MOUNTPOINT: join(bin, 'mountpoint'),
+        RK3326_SAVECOPY_TEST_CRASH: stage,
+        LC_ALL: 'C.UTF-8',
+        HOME: root
+      },
+      encoding: 'utf8',
+      timeout: 120_000
+    })
+    return r.status
+  }
+  const cleanAfter = () => {
+    const dir = join(store(), 's')
+    expect(readdirSync(dir).filter((f) => f.endsWith('.tmp'))).toEqual([])
+    for (const f of versionsOf()) {
+      const rec = readFileSync(join(dir, f.replace(/\.save$/, '.sha')), 'utf8').split(' ')
+      const bytes = readFileSync(join(dir, f))
+      expect(rec[0]).toBe(createHash('sha256').update(bytes).digest('hex'))
+    }
+  }
+  const GOOD = 'the good copy, kept whatever happens next'.padEnd(300, '~')
+
+  for (const stage of ['copied', 'recorded', 'renamed', 'indexed']) {
+    it(`a stop at "${stage}" while storing a version leaves the save and the good copy`, () => {
+      save('Zelda.srm', GOOD)
+      run(['copy-saves'])
+      save('Zelda.srm', 'a newer save, stopped halfway'.padEnd(320, '*'))
+      expect(crashAt(stage, ['copy-saves'])).toBe(137)
+      expect(readFileSync(at('Zelda.srm'), 'utf8')).toBe('a newer save, stopped halfway'.padEnd(320, '*'))
+      expect(readFileSync(join(store(), 's', versionsOf()[0]!), 'utf8')).toBe(GOOD)
+      run(['copy-saves'])
+      expect(readFileSync(at('Zelda.srm'), 'utf8')).toBe('a newer save, stopped halfway'.padEnd(320, '*'))
+      cleanAfter()
+      // The good copy can still be put back.
+      const first = list().find((f) => f[4] === '1')!
+      expect(run(['save-restore', first[0]!, first[3]!, first[4]!]).out.trim()).toBe('restored')
+      expect(readFileSync(at('Zelda.srm'), 'utf8')).toBe(GOOD)
+    })
+  }
+
+  it('a stop while dropping the oldest version leaves five whole versions, and the good copy', () => {
+    for (let i = 1; i <= 5; i++) {
+      save('Zelda.srm', `version ${i} `.padEnd(60, '.'))
+      run(['copy-saves'])
+    }
+    save('Zelda.srm', 'version 6 '.padEnd(60, '.'))
+    expect(crashAt('pruned-one', ['copy-saves'])).toBe(137)
+    expect(versionsOf().length).toBeGreaterThanOrEqual(5)
+    run(['copy-saves'])
+    expect(versionsOf()).toHaveLength(5)
+    cleanAfter()
+  })
+
+  it('a stop after the save there now is kept, before the copy is put back, changes nothing on the card', () => {
+    save('Zelda.srm', GOOD)
+    run(['copy-saves'])
+    // Not copied yet, so the save there now is not the newest copy and has to be kept first.
+    const now = 'the save now, kept first'.padEnd(200, '#')
+    save('Zelda.srm', now)
+    const first = list().find((f) => f[4] === '1')!
+    expect(crashAt('restore-kept', ['save-restore', first[0]!, first[3]!, first[4]!])).toBe(137)
+    expect(readFileSync(at('Zelda.srm'), 'utf8')).toBe(now)
+    run(['copy-saves'])
+    cleanAfter()
+  })
+
+  it('a stop while putting a copy back leaves the save whole, and the bring-back can be run again', () => {
+    save('Zelda.srm', GOOD)
+    run(['copy-saves'])
+    save('Zelda.srm', 'the save now, which is kept'.padEnd(200, '#'))
+    run(['copy-saves'])
+    const first = list().find((f) => f[4] === '1')!
+    expect(crashAt('restore-renamed', ['save-restore', first[0]!, first[3]!, first[4]!])).toBe(137)
+    expect(readFileSync(at('Zelda.srm'), 'utf8')).toBe(GOOD)
+    save('Zelda.srm', 'changed again'.padEnd(200, '#'))
+    run(['copy-saves'])
+    expect(run(['save-restore', first[0]!, first[3]!, first[4]!]).out.trim()).toBe('restored')
+    expect(readFileSync(at('Zelda.srm'), 'utf8')).toBe(GOOD)
+  })
+
+  it('a read-only card changes nothing: the saves and the copies stay as they were', () => {
+    const shim = join(root, 'ro')
+    mkdirSync(shim)
+    for (const tool of ['cp', 'mv', 'sync']) {
+      writeFileSync(join(shim, tool), `#!/bin/bash\necho "${tool}: Read-only file system" >&2\nexit 1\n`, { mode: 0o755 })
+    }
+    save('Zelda.srm', GOOD)
+    run(['copy-saves'])
+    save('Zelda.srm', 'new save on a card that cannot be written'.padEnd(200, '+'))
+    expect(run(['copy-saves'], shim).status).toBe(0)
+    expect(versionsOf()).toHaveLength(1)
+    expect(readFileSync(at('Zelda.srm'), 'utf8')).toBe('new save on a card that cannot be written'.padEnd(200, '+'))
+    expect(run(['save-restore', list()[0]![0]!, list()[0]![3]!, list()[0]![4]!], shim).out.trim()).toBe('not restored')
   })
 })
