@@ -26,7 +26,7 @@ import type { Drive } from '../../core/types'
  * through 'my-cards:run'. Neither kind ever takes a path from the window: records are found by their id only.
  */
 
-const DIR = (): string => `${app.getPath('userData')}/my-cards`
+export const DIR = (): string => `${app.getPath('userData')}/my-cards`
 const ID = /^[0-9a-f]{16}$/
 /** Drive ids the window has been shown, with the record each one matched on its last read. Memory only. */
 const pluggedBy = new Map<string, string>()
@@ -72,7 +72,7 @@ async function readCard(drive: Drive) {
   return { snap, dir, identity: identify(loaded.cards, snap) }
 }
 
-async function remember(context: ToolContext, args: unknown) {
+export async function remember(context: ToolContext, args: unknown) {
   const a = (args ?? {}) as Record<string, unknown>
   const name = cleanName(a.name)
   const note = cleanNote(a.note ?? null)
@@ -196,7 +196,7 @@ async function search(args: unknown) {
   })
 }
 
-async function rename(args: unknown) {
+export async function rename(args: unknown) {
   const a = (args ?? {}) as Record<string, unknown>
   const id = idArg(a.recordId)
   const name = cleanName(a.name)

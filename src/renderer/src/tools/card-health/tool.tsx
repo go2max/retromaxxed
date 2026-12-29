@@ -24,6 +24,8 @@ interface Card {
   names: string[]
   middleWriteMBps: number | null
   warnings: { kind: 'error' | 'slow' | 'small'; text: string }[]
+  /** One plain sentence about a real change in writing speed, or null. */
+  changeNote: string | null
   rows: Row[]
 }
 interface Choice {
@@ -100,8 +102,12 @@ function Chart({ rows, label }: { rows: Row[]; label: string }) {
 function HistoryTable({ rows }: { rows: Row[] }) {
   if (rows.length === 0) return <p className="muted">No results kept for this card yet.</p>
   const newest = [...rows].reverse()
+  // One reader name for the whole list, shown once above. A row shows its own reader only when it differs.
+  const readers = new Set(rows.map((r) => r.reader ?? ''))
+  const shared = readers.size === 1 ? (rows[0]!.reader ?? null) : null
   return (
     <div className="health-table-wrap">
+      {shared !== null && <p className="muted health-reader">Reader: {shared}</p>}
       <table className="health-table">
         <caption className="sr-only">Results, newest first</caption>
         <thead>
@@ -122,7 +128,7 @@ function HistoryTable({ rows }: { rows: Row[] }) {
               </td>
               <td>
                 {KIND_WORD[row.kind]}
-                {row.reader && <span className="muted"> · {row.reader}</span>}
+                {row.reader && shared === null && <span className="muted"> · {row.reader}</span>}
               </td>
               <td className="num">
                 {row.writeMBps === null && row.readMBps === null ? '—' : `${row.writeMBps === null ? '—' : row.writeMBps.toFixed(1)}, ${row.readMBps === null ? '—' : row.readMBps.toFixed(1)}`}
@@ -186,6 +192,7 @@ function CardBlock({ card, run, busy, onChanged }: { card: Card; run: ToolScreen
       ))}
 
       <p className="muted">Results named {card.names.join(', ')} are saved to {title}.</p>
+      {card.changeNote && <p className="health-change" role="note">{card.changeNote}</p>}
       <Chart rows={card.rows} label={title} />
       <HistoryTable rows={card.rows} />
 
