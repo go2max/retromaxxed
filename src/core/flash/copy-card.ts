@@ -44,6 +44,8 @@ export interface CopyOptions {
   baseName: string
   /** Free bytes of the folder: a function, so tests can give a small number. */
   freeBytes?: (folder: string) => Promise<number>
+  /** Makes the temporary image file. Default: a new file with 'wx'. Tests pass one that fails, to show a full folder. */
+  createTemp?: (path: string) => Promise<Pick<FileHandle, 'write' | 'sync' | 'close'>>
   /** Who the new file belongs to on Unix when this runs as root: the folder's owner. */
   owner?: { uid: number; gid: number } | null
   now?: () => Date
@@ -177,7 +179,7 @@ export async function copyCard(opts: CopyOptions): Promise<CopyOutcome> {
 
   try {
     card = await opts.openCard()
-    out = await open(imageTemp, 'wx')
+    out = opts.createTemp ? ((await opts.createTemp(imageTemp)) as FileHandle) : await open(imageTemp, 'wx')
     madeImageTemp = true
 
     // 1. Read the card once, hashing and writing as it goes.

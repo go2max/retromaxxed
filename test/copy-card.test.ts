@@ -172,6 +172,27 @@ describe('an honest stop', () => {
     expect(readdirSync(o.destFolder)).toEqual([])
   })
 
+  it('a full folder: the write fails, nothing is kept, the unfinished file is removed', async () => {
+    const o = base({
+      createTemp: async (path) => {
+        const h = await open(path, 'wx')
+        let written = 0
+        return {
+          write: async (b: Uint8Array, off: number, len: number, pos: number) => {
+            if (written + len > 2 * MB) throw Object.assign(new Error('no space left'), { code: 'ENOSPC' })
+            written += len
+            return h.write(b, off, len, pos)
+          },
+          sync: () => h.sync(),
+          close: () => h.close()
+        } as never
+      }
+    })
+    const out = await copyCard(o)
+    expect(out).toMatchObject({ status: 'incomplete', reason: 'write-error' })
+    expect(readdirSync(o.destFolder)).toEqual([])
+  })
+
   it('the default block size is 4 MB', () => {
     expect(COPY_BLOCK_BYTES).toBe(4 * MB)
   })
