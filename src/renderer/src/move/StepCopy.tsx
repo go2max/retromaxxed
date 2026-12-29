@@ -1,3 +1,4 @@
+import { SavePlaceLine } from '../SavePlaceLine'
 import { useState } from 'react'
 import type { MoveView } from '../../../main/move-state'
 import { formatSize, fileCount } from '../format'
@@ -226,6 +227,7 @@ export function StepCopy(props: StepProps) {
           {note.text}
         </p>
       )}
+      {copy.done && <SavePlaceLine driveId={driveId} />}
       {copy.problems.length > 0 && (
         <details>
           <summary>{copy.problems.length} file{copy.problems.length === 1 ? '' : 's'} left out</summary>

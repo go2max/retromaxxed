@@ -1,3 +1,4 @@
+import { SavePlaceLine } from '../../SavePlaceLine'
 import { fillDoneText, joinRuns, type FillRunResult } from '../../../../core/fill-result'
 import { useRef, useState } from 'react'
 import type { ToolResult } from '../../../../core/tool-types'
@@ -324,6 +325,7 @@ function Screen({ driveId, run, cancel, progress }: ToolScreenProps) {
               ))}
             </ul>
           )}
+          {result.status === 'done' && <SavePlaceLine driveId={driveId} />}
           {result.status !== 'done' && (
             <button type="button" className="primary" onClick={() => void copy()}>
               Go on
