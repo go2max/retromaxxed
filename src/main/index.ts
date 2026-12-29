@@ -1229,7 +1229,7 @@ function createWindow(): void {
   else void window.loadFile(join(import.meta.dirname, '../renderer/index.html'))
 }
 
-/** Set when the system (shutdown, sign-out, a terminate signal) asks the app to quit. */
+/** Set when the system asks the app to quit with a terminate or hangup signal. */
 let systemQuit = false
 
 /**
@@ -1252,7 +1252,6 @@ function askToQuitForSystem(): void {
 }
 process.on('SIGTERM', askToQuitForSystem)
 process.on('SIGHUP', askToQuitForSystem)
-app.on('session-end', askToQuitForSystem)
 
 /**
  * True when no card job, change plan, reading check, compare, tool, move step or flash is running. The update check and

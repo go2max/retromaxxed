@@ -69,7 +69,6 @@ export const HEALTH_MAX_FILES = 40_000
 export const HEALTH_GROUP = 200
 export const MANY_DAMAGED = 5
 const MAX_DEPTH = 6
-const HEAD = 512
 const SCRIPT_HEAD = 4096
 const ZIP_TAIL = 65_557
 
