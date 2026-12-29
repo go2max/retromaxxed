@@ -17,6 +17,11 @@ export interface HandheldSettings {
    * and only an estimate: the handheld cannot know how long it was off. Off by default.
    */
   setClock: boolean
+  /**
+   * Keep a second copy of each save on the card, in the handheld app's own folder, so a save that goes missing can be
+   * brought back from the handheld. Off by default. See save-copies.ts.
+   */
+  saveCopies: boolean
 }
 
 export interface HandheldStatus {

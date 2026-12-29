@@ -5,6 +5,7 @@ import appSource from '../../handheld/app.sh?raw'
 import bootSource from '../../handheld/payload/boot.sh?raw'
 import gameEndSource from '../../handheld/payload/game-end.sh?raw'
 import gameStartSource from '../../handheld/payload/game-start.sh?raw'
+import saveTypes from '../../data/save-types.json'
 import { EVERY_SETTING, isChoice, settingById } from './handheld-catalogue'
 import type {
   BackgroundPicture,
@@ -27,7 +28,7 @@ import type { ConsoleSummary, Drive } from './types'
  */
 
 /** The version of the helper and of the scripts it installs. The scripts carry the same number on their "Version" line. */
-export const HELPER_VERSION = '0.2.0'
+export const HELPER_VERSION = '0.2.1'
 export const HELPER_FILE = 'RK3326 Studio.sh'
 const MARKER = 'RK3326 Studio'
 const TOOLS = 'tools'
@@ -58,6 +59,7 @@ export const DEFAULT_SETTINGS: HandheldSettings = {
   backgrounds: 'off',
   screensaver: false,
   recordGames: false,
+  saveCopies: false,
   setClock: false
 }
 
@@ -116,8 +118,10 @@ export function buildApp(): string {
   const bootText = withVersion(lf(bootSource)).split(BUILD_EPOCH_MARK).join(String(BUILD_EPOCH))
   if (bootText.split(tableMarker).length !== 2) throw new Error('The boot script has no single settings table marker.')
   if (bootText.split(foldersMarker).length !== 2) throw new Error('The boot script has no single console folders marker.')
+  const extensionsMarker = '#@@SAVE_EXTENSIONS@@'
+  if (bootText.split(extensionsMarker).length !== 2) throw new Error('The boot script has no single save extensions marker.')
   const blocks = [
-    ['PAYLOAD_BOOT', bootText.replace(tableMarker, () => handheldTable()).replace(foldersMarker, () => consoleFoldersTable())],
+    ['PAYLOAD_BOOT', bootText.replace(tableMarker, () => handheldTable()).replace(foldersMarker, () => consoleFoldersTable()).replace(extensionsMarker, () => saveExtensionsLine())],
     ['PAYLOAD_GAME_START', gameStartSource],
     ['PAYLOAD_GAME_END', gameEndSource]
   ].map(([name, body]) => {
@@ -130,6 +134,13 @@ export function buildApp(): string {
   return template
     .replace(screensMarker, () => withVersion(screensBlock()))
     .replace(marker, () => blocks.join('\n'))
+}
+
+/** The save-file endings the boot script copies, from data/save-types.json: one shell line. Names have no spaces or quotes. */
+export function saveExtensionsLine(): string {
+  const endings = saveTypes.extensions.filter((ext) => /^\.[a-z0-9.]+$/.test(ext))
+  if (endings.length !== saveTypes.extensions.length) throw new Error('A save extension in data/save-types.json is not plain.')
+  return `SAVE_EXTENSIONS='${endings.join(' ')}'`
 }
 
 /**
@@ -170,7 +181,7 @@ export interface ParsedFull extends ParsedSettings {
   menu: ConsoleMenuLines
 }
 
-const KNOWN_KEYS = new Set(['format', 'volume', 'timezone', 'backgrounds', 'screensaver', 'recordGames', 'clock', 'remove', 'hidden', 'sort'])
+const KNOWN_KEYS = new Set(['format', 'volume', 'timezone', 'backgrounds', 'screensaver', 'recordGames', 'saveCopies', 'saveCopiesRemove', 'clock', 'remove', 'hidden', 'sort'])
 /** The clock line: the computer's time in UTC, as whole seconds. Only digits, 1 to 12 of them. */
 const CLOCK_VALUE = /^[0-9]{1,12}$/
 
@@ -221,6 +232,8 @@ export function parseFull(text: string): ParsedFull {
       settings.screensaver = value === '1'
     } else if (key === 'recordGames' && (value === '0' || value === '1')) {
       settings.recordGames = value === '1'
+    } else if (key === 'saveCopies' && (value === '0' || value === '1')) {
+      settings.saveCopies = value === '1'
     } else if (key === 'clock' && CLOCK_VALUE.test(value)) {
       settings.setClock = true
     } else if (key === 'remove' && value === '1') {
@@ -241,7 +254,8 @@ export function formatSettings(
   choices: Record<string, string> = {},
   kept: string[] = [],
   menu: ConsoleMenuLines = { hidden: null, sort: null },
-  nowSeconds: number = Math.floor(Date.now() / 1000)
+  nowSeconds: number = Math.floor(Date.now() / 1000),
+  removeCopies: boolean = false
 ): string {
   const lines = [
     SETTINGS_NOTE,
@@ -250,8 +264,11 @@ export function formatSettings(
     `timezone=${settings.timeZone ?? ''}`,
     `backgrounds=${settings.backgrounds}`,
     `screensaver=${settings.screensaver ? 1 : 0}`,
-    `recordGames=${settings.recordGames ? 1 : 0}`
+    `recordGames=${settings.recordGames ? 1 : 0}`,
+    `saveCopies=${settings.saveCopies ? 1 : 0}`
   ]
+  // Asked for when the save copies are turned off and the person chose to remove them. The handheld removes its folder.
+  if (removeCopies && !settings.saveCopies) lines.push('saveCopiesRemove=1')
   // Written at each save while the choice is on: the computer's time, which is the one to set the handheld's clock to.
   if (settings.setClock) lines.push(`clock=${nowSeconds}`)
   if (removeRequested) lines.push('remove=1')
@@ -283,7 +300,7 @@ function validSettings(value: unknown): HandheldSettings | null {
   const volume = s.startupVolume
   if (!(volume === null || (Number.isInteger(volume) && (volume as number) >= 0 && (volume as number) <= 100))) return null
   if (s.backgrounds !== 'off' && s.backgrounds !== 'every-start' && s.backgrounds !== 'every-day') return null
-  if (typeof s.screensaver !== 'boolean' || typeof s.recordGames !== 'boolean') return null
+  if (typeof s.screensaver !== 'boolean' || typeof s.recordGames !== 'boolean' || typeof s.saveCopies !== 'boolean') return null
   if (!(s.timeZone === null || isZoneName(s.timeZone))) return null
   if (typeof s.setClock !== 'boolean') return null
   return {
@@ -292,6 +309,7 @@ function validSettings(value: unknown): HandheldSettings | null {
     backgrounds: s.backgrounds,
     screensaver: s.screensaver,
     recordGames: s.recordGames,
+    saveCopies: s.saveCopies,
     setClock: s.setClock
   }
 }
@@ -624,7 +642,8 @@ export async function saveSettings(
   drive: Drive,
   settings: HandheldSettings,
   version: string | null,
-  choices?: Record<string, string>
+  choices?: Record<string, string>,
+  removeCopies: boolean = false
 ): Promise<HandheldOutcome> {
   const valid = validSettings(settings)
   if (valid === null) return { status: 'failed', reason: 'invalid' }
@@ -642,7 +661,7 @@ export async function saveSettings(
     await writeFileSafely(
       studio,
       SETTINGS,
-      Buffer.from(formatSettings(valid, parsed?.removeRequested ?? false, next, parsed?.kept ?? [], parsed?.menu), 'utf8')
+      Buffer.from(formatSettings(valid, parsed?.removeRequested ?? false, next, parsed?.kept ?? [], parsed?.menu, undefined, removeCopies === true), 'utf8')
     )
     // Turning the clock choice off removes the last-seen time as well, so nothing is left behind.
     if (!valid.setClock) await removeFileIfThere(join(studio, STATE_FOLDER, CLOCK_SEEN))

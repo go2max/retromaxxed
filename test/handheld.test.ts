@@ -59,14 +59,14 @@ afterEach(async () => {
 describe('settings file', () => {
   it('reads plain key=value lines, keeps defaults for bad values, and never runs anything', () => {
     const parsed = parseSettings('format=1\nvolume=$(rm -rf x)\nvolume=150\nvolume=42\nbackgrounds=every-day\nscreensaver=yes\nrecordGames=1\nremove=1\n')
-    expect(parsed.settings).toEqual({ startupVolume: 42, timeZone: null, backgrounds: 'every-day', screensaver: false, recordGames: true, setClock: false })
+    expect(parsed.settings).toEqual({ startupVolume: 42, timeZone: null, backgrounds: 'every-day', screensaver: false, recordGames: true, saveCopies: false, setClock: false })
     expect(parsed.removeRequested).toBe(true)
   })
 
   it('writes what it reads, and keeps a removal request', () => {
-    const text = formatSettings({ startupVolume: null, timeZone: null, backgrounds: 'every-start', screensaver: true, recordGames: false, setClock: false }, true)
+    const text = formatSettings({ startupVolume: null, timeZone: null, backgrounds: 'every-start', screensaver: true, recordGames: false, saveCopies: false, setClock: false }, true)
     expect(parseSettings(text)).toEqual({
-      settings: { startupVolume: null, timeZone: null, backgrounds: 'every-start', screensaver: true, recordGames: false, setClock: false },
+      settings: { startupVolume: null, timeZone: null, backgrounds: 'every-start', screensaver: true, recordGames: false, saveCopies: false, setClock: false },
       removeRequested: true
     })
     expect(text).toContain('volume=\n')
@@ -128,7 +128,7 @@ describe('the bundled app', () => {
     }
     // Every screen is in the app, and the menu is filled in the order of the file names.
     const entries = [...app.matchAll(/^screen_entry "([^"]+)" (\S+)$/gm)].map((m) => m[1])
-    expect(entries).toEqual(['Leaderboard', 'Badges', 'What next?', 'Clean up Last Played', 'Status', 'Find a game', 'Test this handheld'])
+    expect(entries).toEqual(['Leaderboard', 'Badges', 'What next?', 'Clean up Last Played', 'Bring back a save', 'Status', 'Find a game', 'Test this handheld'])
   })
 })
 

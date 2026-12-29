@@ -175,6 +175,14 @@ never counted twice and never lost (tested in each of the four states).
   so no play time is lost.
 - Nothing is read from the kernel log, so out-of-memory kills are not reported.
 
+## Save copies
+
+Off unless "Keep a second copy of each save on the card" is on in the desktop app. Then the last 5 versions of each save
+are kept in `rk3326-studio/save-copies/` (an index and one file per version, named by a counter). They are made at the end
+of a game (in the background) and in the after stage at start. An empty, much smaller or too big save never replaces a
+good copy. "Bring back a save" in the app puts one back and keeps the save that was there. Turning copies off asks whether
+to delete them; only that folder is removed. See `boot.sh` (`copy_saves`, `restore_copy`).
+
 ## Clearing last-played
 
 The Clean up Last Played screen lists games with a play count, most recent first, asks, writes the request, and offers a restart.
