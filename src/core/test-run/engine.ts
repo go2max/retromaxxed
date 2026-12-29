@@ -89,22 +89,29 @@ export async function runTest(opts: RunOptions): Promise<TestOutcome> {
     ],
     { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, env: {} },
   )
-  return drive(child, rec, [len, header, Buffer.from(opts.game)], opts)
+  const driven = await drive(child, rec, [len, header, Buffer.from(opts.game)], opts)
+  return driven.outcome
 }
 
-function drive(
+export interface Driven {
+  outcome: TestOutcome
+  samples: FrameSample[]
+}
+
+export function drive(
   child: ChildProcess,
   rec: Recording,
   input: Buffer[],
-  opts: RunOptions,
-): Promise<TestOutcome> {
-  return new Promise<TestOutcome>((resolve) => {
+  opts: { signal?: AbortSignal; wallMs?: number },
+): Promise<Driven> {
+  return new Promise<Driven>((resolve) => {
     const watch = new StuckWatch()
     const samples: FrameSample[] = []
     let buffered = ''
     let lastFrame = -1
     let seen = 0
     let settled = false
+    let unresponsiveAt: number | null = null
     let killedBy: 'timeout' | 'stopped' | 'stuck' | 'nonsense' | null = null
 
     const finish = (outcome: TestOutcome) => {
@@ -113,7 +120,7 @@ function drive(
       clearTimeout(timer)
       opts.signal?.removeEventListener('abort', onAbort)
       if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
-      resolve(outcome)
+      resolve({ outcome, samples })
     }
 
     const kill = (why: typeof killedBy) => {
@@ -150,6 +157,7 @@ function drive(
       }
       if (!msg || typeof msg !== 'object') return false
       const m = msg as Record<string, unknown>
+      if (m.t === 'ready') return true
       if (m.t === 'error') {
         finish({ status: 'failed', reason: m.reason === 'no emulator core is installed' ? 'no-emulator' : 'core-error' })
         return true
@@ -157,6 +165,10 @@ function drive(
       if (m.t === 'done') {
         if (m.frames !== rec.frames || seen !== rec.frames) return false
         const checkpoints = checkpointsFrom(samples)
+        if (unresponsiveAt !== null) {
+          finish({ status: 'unresponsive', atFrame: unresponsiveAt, checkpoints })
+          return true
+        }
         finish({ status: 'passed', frames: rec.frames, checkpoints })
         return true
       }
@@ -183,12 +195,7 @@ function drive(
           finish({ status: 'stuck', stuck: r.stuck, checkpoints })
           return true
         }
-        if (r.unresponsiveAtFrame !== null) {
-          const checkpoints = checkpointsFrom(samples)
-          kill('stuck')
-          finish({ status: 'unresponsive', atFrame: r.unresponsiveAtFrame, checkpoints })
-          return true
-        }
+        unresponsiveAt = r.unresponsiveAtFrame
       }
       return true
     }

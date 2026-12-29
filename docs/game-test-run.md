@@ -1,98 +1,160 @@
 # Game Test Run
 
-Game Test Run replays a recording of button presses on a game, in a separate program, and reports when the game
-freezes. This page says what the engine does now, what it measured, and what it cannot find.
+Game Test Run plays a recording of button presses on a game, in a separate program, and reports what it sees:
+starts, gets past the title, or stops here. This page says what is built, what was measured, and what is not
+known yet.
 
-**Status: the engine and the rules are built and tested. No emulator is installed yet, so no real game has been run.**
+**Status.** The engine runs the real emulator core (mGBA 0.11.0, built from its official source) in its own process,
+for Game Boy and GBA. Verdicts were checked with our own test games (below). Nothing is connected to the app yet:
+no screen, no card, no download, no background run.
 
 ## What is built
 
-- `src/core/test-run/rules.ts`: the recording format (version 1), the limits, the SHA-256 check of the exact game,
-  the "stuck" rule, checkpoints, and the comparison of two runs.
-- `src/core/test-run/engine.ts`: starts the engine in its own process, with a time limit, no network use,
-  and no file access beyond the game bytes and the core it is given. Stops it cleanly. Checks everything it
-  receives as untrusted data.
-- `src/core/test-run/engine-child.mjs`: the child process. It loads one emulator core and sends back a short
-  line of hashes per frame.
+- `src/core/test-run/rules.ts`: recording format (version 1), limits, SHA-256 check of the exact game, the
+  "stuck" rule, checkpoints, and the comparison of two runs.
+- `src/core/test-run/engine.ts`: runs a child process with a time limit and a heap limit, checks every line it
+  sends, kills it on stop. Its own child (`engine-child.mjs`) runs a fake core for tests.
+- `src/core/test-run/native.ts`: runs the native harness (below) in its own process, with the same checks, and
+  gives a verdict.
+- `src/core/test-run/verdict.ts`: plain verdicts, and the probe (every button, once a second).
+- `tools/test-run-harness/`: the harness source (`harness.c`) and `build.sh`, which builds it from the pinned mGBA
+  tag. No binary is committed.
+- `test/fixtures/test-run/gb/` and `gba/`: the test games (sources and built files, see below).
 
-## Recording format
-
-A recording is a small JSON text, at most 512 KiB, with:
-
-- `format` and `version` (version 1). Other versions are refused.
-- `game`: the SHA-256 of the exact file, its size and its system (`gb` or `gba`).
-- `emulator`: name and version of the emulator used.
-- `frames`: how many frames to play (at most 10 hours at 60 frames a second).
-- `presses`: a list of `{ frame, button, down }`, in frame order. Buttons: A, B, SELECT, START, RIGHT, LEFT, UP,
-  DOWN, R, L. Frame 0 is the first frame of the game.
-
-A recording holds no part of the game.
-
-## The "stuck" rule
-
-Game time is counted in frames at 60 a second. Each frame, the core reports a hash of the picture, of the sound
-and of the game state (memory and processor). The run is **stuck** when none of the three changes for
-10 seconds of game time. The stuck frame is the last change plus 10 seconds.
-
-A still menu is not stuck when a press changes the game state, because the state changes. A menu that does not
-react to presses at all, and makes no sound, looks stuck. That is by design: the rule can't tell a menu that is
-waiting from a freeze.
-
-The weaker signal **unresponsive** means the picture or sound still moves, but presses have not changed the game
-state for 10 seconds. It is reported separately and is not called a freeze.
-
-## Checkpoints
-
-A checkpoint is the picture hash every minute of game time. The same recording on the same game gives the same
-checkpoints. Two runs can be compared; the first checkpoint where they differ is reported.
-
-## Results
-
-- `passed`: played to the last frame, not stuck.
-- `stuck`: frozen, with the frame where the rule says so.
-- `unresponsive`: presses did nothing for 10 seconds.
-- `failed`, with a reason: refused recording, too large, wrong size, wrong SHA-256, no emulator installed,
-  core error, engine sent nonsense, timed out, or stopped.
-
-## Measured
-
-Measured on this computer: Linux, x86_64, Intel Xeon 2.80 GHz, 4 cores, 15 GB memory, Node 22.24.
-
-- Harness only, with a fake core that does almost no work: about 157,000 frames a second with one process,
-  and about 134,000 frames a second each with two processes at once. This is the speed of the checking code,
-  **not** the speed of an emulator.
-- A 10-hour recording is 2,160,000 frames. The harness alone needs about 14 seconds for it.
-- **GB and GBA emulator speed: not measured.** No emulator is installed, so the time for a real game is unknown.
-
-## Emulator candidates
+## Choosing the emulator
 
 | Candidate | Result | Why |
 |---|---|---|
-| `node-mgba` 0.3.2 | Rejected | Ships prebuilt native files (`libmgba.so`, `mgba_shim.dll`) of unknown build. Depends on `koffi` and `sharp`, which need native builds, so it would need rebuilding for Electron. The wrapper is MIT, the bundled libmgba is MPL-2.0. |
-| `@thenick775/mgba-wasm` 2.7.1 | Not usable yet | MPL-2.0 (fits GPL-3.0 as a combined work). WebAssembly, one file set, no install scripts, no runtime dependencies. But its threaded build needs a browser `Worker`. Loading it in Node failed with `Worker is not defined`. Its input is timed by the main loop (`buttonPress`), and no frame-exact press API is listed. |
+| `node-mgba` 0.3.2 (npm, MIT wrapper) | Not used | Its package ships prebuilt native files (`vendor/mgba-dist/lib/libmgba.so.0.11`, `native/mgba_shim.dll`) and depends on `koffi` and `sharp`, which need native builds. Installing it would run code we did not build. |
+| `@thenick775/mgba-wasm` 2.7.1 (npm, MPL-2.0) | Not used | No install scripts and no runtime dependencies, but the threaded build needs a browser `Worker`. In Node it fails with `Worker is not defined`. Its input is timed by the main loop, not by frame. |
 | `gba-kit` | Not found | Not in the npm registry (404). |
-| mGBA libretro core | Not tried | Needs a native build from source. Left for a later PR. |
+| mGBA 0.11.0 from source (GitHub `mgba-emu/mgba`, MPL-2.0) | **Used** | Built here from the official tag, commit `d93e4449b8b2ed334e70bd1eb629d3a4484851cb`. The build log shows no download step. Input is set per frame (`setKeys`), so presses land on exact frames. |
 
-Nothing was downloaded into the app and nothing was installed for this work.
+Build tools used: CMake 3.28, GCC, clang/llvm-mc 18 (to assemble the GBA test games), and rgbds v0.9.3 from its
+GitHub tag (to assemble the Game Boy test games). rgbds is MIT; it is used only to build test games, not shipped.
+
+## Recording format
+
+A recording is JSON text, at most 512 KiB:
+
+- `format`, `version` (1). Other versions are refused.
+- `game`: SHA-256 of the exact file, its size, and its system (`gb` or `gba`).
+- `emulator`: name and version.
+- `frames`: how many frames to play (at most 10 hours at 60 frames a second).
+- `presses`: a list of `{ frame, button, down }` in frame order. Buttons: A, B, SELECT, START, RIGHT, LEFT, UP, DOWN,
+  R, L (R and L exist on GBA only). Frame 0 is the first frame.
+
+A recording holds no part of the game.
+
+## Verdicts
+
+Each run gives one headline, always with the facts it is based on:
+
+- **starts**: frames ran, the picture did not change yet, nothing has been stopped.
+- **picture changes**: the picture moved, but no button was answered with a change.
+- **gets past the title**: the picture changed within 2 seconds after Start or A, after it had been still for at
+  least 2 seconds. Stopping later is shown in the same sentence.
+- **stops here at N s**: the picture, the sound and the game state did not change for 10 seconds of game time,
+  and **every one of the eight probe buttons** (Start, A, B, Select, Up, Down, Left, Right) was pressed in that
+  window with no reaction. N is the time of the freeze.
+- **can't tell**: the core stopped with an error, or the picture stopped but not every button was tried, or
+  there is too little to judge.
+- **Logo: always "can't tell".** The console's own boot logo is part of the BIOS, and we do not use BIOS files.
+  Without a BIOS the emulator starts the game directly, so the logo is never seen.
+
+The stuck rule and the probe are what stop a quiet title screen being called a freeze: a title that waits for
+Start is not stuck while the probe presses Start, and with no presses at all it is only "can't tell".
+
+## Measured
+
+Machine: Linux, x86_64, Intel Xeon 2.80 GHz, 4 vCPUs, 15 GB RAM. The machine is shared with other work and its load
+was not controlled, so numbers can move by about 10%. Test games: 36,000 frames each (10 minutes of game time).
+
+| Run | Game Boy | GBA |
+|---|---|---|
+| Bare emulation, one process, no hashing | **3,606 frames/s** | **3,318 frames/s** |
+| Bare emulation, four processes at once (each) | 1,430 to 1,469 | 2,022 to 2,118 |
+| Full harness (hashes and output to /dev/null), one process | 2,076 frames/s (17.3 s) | 1,786 frames/s (20.2 s) |
+| Full harness, four processes at once (each) | about 1,525 (22.8 to 23.6 s) | not measured |
+
+- Start (load and first frame): 0.2 to 1.1 ms. These are 32 KB and about 1 KB test games; a real game is larger
+  and will take longer to load. Not measured.
+- Memory (peak resident): 2.9 to 3.9 MB with the test games. Real games not measured.
+- 10-hour recording (2,160,000 frames), estimated from the full harness: Game Boy about 17 minutes on one process,
+  about 24 minutes if four run at once; GBA about 20 minutes.
+- The emulator page says 1,000 to 3,400 pictures a second. Our bare Game Boy figure is above that range and the
+  GBA figure is inside it. **These test games do almost no work per frame.** Real games need more processor time, so
+  expect slower numbers. Not measured on a real game.
+
+## Test games
+
+All are written for this repository (their sources are in `test/fixtures/test-run/`), under the repository's
+GPL-3.0-only licence. They are not copies of any game and contain no BIOS.
+
+| Game | Does |
+|---|---|
+| `title` | A square changes colour for 2 s, then waits. Start or A makes it green and it stays still. |
+| `hang` | Changes colour for 3 s, then stops for good (`halt` on Game Boy, an endless loop on GBA). |
+| `black` | Screen off. Nothing changes. |
+| `crash` | Changes colour for 2 s, then runs an illegal instruction. |
+
+## Results on the test games (probe, 60 s of game time)
+
+| Game | Verdict | Stops at | Last picture change | Picture changes |
+|---|---|---|---|---|
+| GB `title` | gets past the title | (no stop) | 9.0 s (the Start press) | 6 |
+| GB `hang` | stops here | 12.8 s | 2.8 s | 12 |
+| GB `black` | stops here | 10.0 s | never | 0 |
+| GB `crash` | stops here | 11.8 s | 1.8 s | 8 |
+| GBA `title` | gets past the title, then stops here | 19.0 s | 9.0 s | 6 |
+| GBA `hang` | stops here | 12.9 s | 2.9 s | 12 |
+| GBA `black` | stops here | 10.0 s | never | 0 |
+| GBA `crash` | stops here | 11.9 s | 1.9 s | 8 |
+
+Also proven by tests: `title` with no button at all for 30 s is "picture changes" (not stopped); `hang` with no
+button is "can't tell"; `black` for 5 s is "starts". A freeze is judged about 1 second from the time the rules
+give (the test checks this).
+
+Same recording, same results: two runs and four runs at once gave identical verdicts.
 
 ## What it cannot find
 
-- Anything the recording does not reach. A recording is only as good as the presses in it.
-- A freeze that still changes the picture, sound or state (a clock, a blinking cursor, a slow scroll that never
-  stops). Those count as activity.
-- Garbage that looks like activity. A game that jumps into noise is not called stuck; it may show as unresponsive,
-  and only if presses are in the recording.
+- Anything the recording does not reach. A recording is only as good as its presses.
+- A freeze where the picture, sound or game state still changes (a clock on screen, a blinking cursor, music that
+  keeps playing). The rule counts those as activity, so such a freeze is missed.
+- A game that waits on a screen that accepts only one button and then sits still. The probe finds that the screen
+  stopped, so it is called "stops here" at that point. Read it as "stops on this screen" and check it.
+- Anything that needs the boot logo, or a BIOS, to be right.
+- Problems that need a person to judge: wrong colours, wrong sound, a broken level.
 - Bugs that only show on the handheld: other processor, other emulator version, other memory timing.
-- Anything on a system other than GB and GBA. Other systems are not supported by the format.
-- Problems that need a person to judge: wrong colours, bad sound, a wrong level layout.
+- Games we have not run. Only the four test games above were run, on Game Boy and GBA, with this emulator version.
 
-## Not included
+## Limits and what is not done
 
-- No game files, BIOS files, save states, pictures or game memory are shared or stored.
-- The engine is not yet connected to the app's Tools tab and is not packaged. Before it ships, the child script
-  must be copied next to the app's build, because the path is taken from this file's location.
-- The memory limit is the child's JavaScript heap limit (256 MB by default). Memory used outside the heap is not
-  limited here.
-- The no-network rule is not enforced by this code. Node's permission flags block files and child processes; they
-  do not block sockets. Network blocking needs an operating system sandbox, not done yet.
-- Replay from save states on several cores is not built. It needs a core that can save and load states.
+- **Memory**: on Linux the harness caps its address space at 512 MB (`setrlimit`). macOS and Windows do not enforce it.
+  The engine's child process has a heap limit (256 MB). Not checked on the other two systems.
+- **Network**: not blocked. Node's permission flags do not block sockets, and the harness opens no sockets; nothing
+  stops it by force. An operating-system sandbox is needed. Not done.
+- **Files**: the harness opens the one game file it is given and no config (`mCoreInitConfig` gets a port name only,
+  no file). Nothing stops it by force either; the OS does not limit it yet.
+- **Windows**: the engine's child start on Windows failed in pull request #306's check, because a bare absolute
+  path was given to `import()`. The fix (a file URL) is in this branch. It was not run on Windows here; the 9 tests
+  that failed there are the ones that depend on that start.
+- The native harness is not built on Windows or macOS here. Its tests run only when `RK_TEST_RUN_HARNESS` points at
+  a built harness, and are listed as skipped otherwise.
+- Not built: save states, replay on several cores from save states, the app screen, the card copy, packaging.
+
+## Shipping it
+
+What shipping would take, if the owner says yes:
+
+- **Files**: one harness per system (Linux x64, Windows x64, macOS arm64 and x64). The Linux build is 1.4 MB stripped
+  and links only the C library. The other builds are not made yet.
+- **Licence texts**: mGBA's MPL-2.0 licence (its source must stay available for the library files), this app's
+  GPL-3.0-only, and the notice for rgbds (MIT, not shipped). The MPL-2.0 licence allows combining with GPL-3.0.
+- **Who builds them for free**: GitHub's runners for public repositories, one job per platform, from the pinned tag
+  and commit above, with checksums published. No cost for the build itself.
+- **Signing**: macOS blocks an unsigned program downloaded from the internet. It needs a Developer ID signature and
+  notarisation from an Apple Developer account, which costs money each year. Windows warns about unsigned programs;
+  a code-signing certificate removes the warning and also costs money. Linux needs no signing. The owner's accounts
+  are needed for both; nothing here has been signed.

@@ -1,29 +1,37 @@
-# 304: Game Test Run engine (no screen yet)
+# 304: Game Test Run engine, with the real emulator
 
-**What it does.** Adds the engine for Game Test Run: pure rules for a press recording (format version 1,
-SHA-256 check of the exact game, limits, the "stuck" rule, checkpoints) and a separate child process that
-runs one emulator core with a time limit and a heap limit. Its output is checked as untrusted data.
+**What it does.** Runs a game in mGBA 0.11.0 (Game Boy and GBA) in its own process, presses buttons on exact
+frames, and gives a plain verdict: starts, picture changes, gets past the title, stops here at N s, or can't tell.
+Nothing is connected to the app yet.
 
 **Files.**
-- `src/core/test-run/rules.ts`: rules, limits, `StuckWatch`, checkpoints.
-- `src/core/test-run/engine.ts`: parent side. Spawns the child, kills it on stop, time-out or nonsense.
-- `src/core/test-run/engine-child.mjs`: child side, plain JavaScript.
-- `test/test-run.test.ts` and `test/fixtures/test-run/` (a fake core, not an emulator).
-- `docs/game-test-run.md`: plain-words description, measurements, what it cannot find.
+- `src/core/test-run/rules.ts`: recording format, limits, SHA-256 check, stuck rule, checkpoints.
+- `src/core/test-run/native.ts`: runs the harness, checks its output, returns a verdict.
+- `src/core/test-run/verdict.ts`: the verdicts and the probe (every button, once a second).
+- `src/core/test-run/engine.ts`, `engine-child.mjs`: the child-process runner (time and heap limits; checks output).
+- `tools/test-run-harness/harness.c`, `build.sh`: builds the harness from the pinned mGBA tag (commit checked).
+- `test/fixtures/test-run/gb/`, `gba/`: four test games each, written here (sources and built files).
+- `test/test-run*.test.ts`: 26 engine tests, 14 harness tests (skipped unless `RK_TEST_RUN_HARNESS` is set).
+- `docs/game-test-run.md`: choice of emulator, verdicts, measurements, limits, shipping.
 
 **Decisions and why.**
-- No emulator package is added. `node-mgba` ships native binaries. `@thenick775/mgba-wasm` (MPL-2.0) needs a
-  browser `Worker` and has no frame-exact input. `gba-kit` is not on npm.
-- The stuck rule uses picture, sound and game state together, so a still menu that reacts to presses is not stuck.
-- "Unresponsive" is a separate result, so garbage is not reported as a freeze.
-- The child runs with Node's `--permission` flag. Sockets are not blocked by it; that is stated in the docs.
+- Built mGBA from the official source at tag 0.11.0. The npm packages were rejected: `node-mgba` ships prebuilt
+  binaries; `@thenick775/mgba-wasm` needs a browser Worker and has no frame-exact input.
+- A freeze is only called when all eight probe buttons were tried with no reaction. Without this, a title waiting
+  for a button would be called stuck.
+- The stuck rule counts picture, sound and game state. A game that keeps a clock in RAM is never "stuck": that is
+  a known gap, written in the doc.
+- The compile defines of the harness must equal libmgba's; otherwise the structs differ and the program crashes.
+  `build.sh` reads them from the build.
+- Windows fix for PR #306: the child imported the core by a bare absolute path. Now it uses a file URL.
 
 **Not done or not tested.**
-- No real GB or GBA game is run. Speed of a real emulator is not measured.
-- No save states, no replay on several cores, no app screen, no packaging of the child script.
-- Memory limit is the V8 heap only.
+- Windows and macOS harness builds, and Windows test run. Only Linux x64 was built and tested.
+- Real (non-test) games, save states, replay on several cores from save states, app screen, packaging, signing.
+- Memory limit is enforced on Linux only (512 MB address space); network and file limits are not enforced by the OS.
 
 **If this breaks, look at.**
-- `engine.ts`: how `spawn` arguments are built and how the child's lines are checked.
-- `rules.ts`: `StuckWatch.see` (the stuck and unresponsive times) and `parseRecording` (the limits).
-- `test/test-run.test.ts`: the fake core modes in `test/fixtures/test-run/sim-core.mjs`.
+- `harness.c` and `build.sh`: the defines line (`C_DEFINES`) and the mGBA tag/commit.
+- `native.ts`: the plan text (`frames N`, `P frame bit down`) and the key bits.
+- `verdict.ts`: `allTried` (eight probe buttons) and `reacts` (2 s still before, 2 s to react).
+- Test games: `test/fixtures/test-run/*/` — rebuild with rgbds 0.9.3 (GB) or clang `--target=armv4t` (GBA).
