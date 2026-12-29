@@ -1,0 +1,40 @@
+name: Windows disk check
+
+# Makes a virtual disk on a real Windows machine and runs the games-card format script on it, with the app's own code,
+# because Windows names disks and partitions in its own way. Runs only when code that reads or prepares drives changes.
+# No secrets, nothing is published.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - src/core/drives.ts
+      - src/core/eject.ts
+      - src/core/flash/format*.ts
+      - test/windows-disk.test.ts
+      - .github/workflows/windows-disk.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-disk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Card formats on Windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx vitest run test/windows-disk.test.ts test/drives.test.ts test/format.test.ts
+        env:
+          RK3326_WINDOWS_DISK: '1'
