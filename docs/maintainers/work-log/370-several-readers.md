@@ -12,7 +12,6 @@ A claim names its job in plain words and says which card it is on, so the window
 
 Files: `src/core/card-locks.ts`, `test/card-locks.test.ts` (19 tests).
 
-
 ## Existing claims, from the code (what part 2 replaces)
 
 | Where | Job | Cards read / written | Shared things changed |
