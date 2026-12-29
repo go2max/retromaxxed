@@ -6,7 +6,7 @@ Weekly checks for npm libraries and workflow actions, a production audit on each
 
 ## Files
 
-- `.github/dependabot.yml` (new): npm and GitHub Actions, weekly, one grouped pull request per ecosystem, at most one open. Default base branch.
+- `.github/dependabot.yml` (new): npm and GitHub Actions, weekly, one grouped pull request each, at most one open.
 - `.github/workflows/check.yml`: step `npm audit --omit=dev --audit-level=high`, Linux only.
 - `.github/workflows/*.yml`: outside actions pinned to full commit hashes, version in a comment.
 - `docs/maintainers/release-notes.md`: section "Libraries and bundled programs" (who, when, by-hand list).
