@@ -1091,7 +1091,7 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     return {
       status: 'ok' as const,
       folders: folders.map((f, i) => ({ ...f, refusal: plans[i] ?? null, tried: state.tried.some((t) => t.folder === f.folder) })),
-      picked: pickModel(folders).status === 'picked' ? (pickModel(folders) as { folder: string }).folder : null,
+      picked: pickFolderOf(pickModel(folders, state.oldCard.board)),
       groups,
       applied: state.model?.folder ?? null
     }
@@ -1312,4 +1312,9 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
 /** Sends progress for the current job to the window that asked for it. */
 function sendTo(sender: WebContents, payload: unknown): void {
   if (!sender.isDestroyed()) sender.send(PROGRESS, payload)
+}
+
+/** The folder a pick names, or null when the person must choose from the list. */
+function pickFolderOf(pick: ReturnType<typeof pickModel>): string | null {
+  return pick.status === 'picked' ? pick.folder : null
 }
