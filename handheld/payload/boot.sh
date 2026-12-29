@@ -2335,7 +2335,11 @@ after_stage() {
     sleep 2
     set_volume "$VOLUME"
   fi
+<<<<<<< HEAD
   # After the volume, so it never waits for these. The unit's time limit covers the longest run of all three.
+=======
+  # After the volume, so it never waits for these. The unit's time limit (90 seconds) covers the longest run of all three.
+>>>>>>> origin/issue-32-ssh-switch
   probe_wifi
   apply_ssh
   return 0
