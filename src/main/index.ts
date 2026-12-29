@@ -20,6 +20,7 @@ import {
 } from '../core/picture-change'
 import { orientPixels, readPictureHeader } from '../core/personal-photos'
 import { artGeometry, parseArtMode, parseShotNumber } from '../core/screenshot-art'
+import { checkCropBox, parseCropPreset, presetBox } from '../core/art-crop'
 import { MAX_SHOT_BYTES, readShotBytes } from '../core/screenshots'
 import { shotForArt } from './tools/screenshots'
 import { allConsoles } from '../core/consoles'
@@ -898,6 +899,45 @@ async function prepareShotPicture(driveId: unknown, shotId: unknown, mode: unkno
 }
 
 ipcMain.handle('art:shot-picture', (_event, id: unknown, shotId: unknown, mode: unknown) => prepareShotPicture(id, shotId, mode))
+
+// Crops a game's existing picture. Only the game id and the box (numbers) come from the window. The picture is read
+// from the card afresh; a missing or unreadable one is refused, never cropped. The result goes through the same
+// preview and save as "Change picture", so Undo is the same.
+/** The game's picture as the card shows it now, or null. Reads the card afresh. */
+async function readGameArt(drive: Drive, gameId: string): Promise<ArtImage | null> {
+  const reader = await artReaderFor(drive)
+  return reader ? reader(gameId).catch(() => null) : null
+}
+
+async function prepareCroppedPicture(driveId: unknown, gameId: unknown, box: unknown): Promise<PickedPicture> {
+  const drive = await findDrive(driveId)
+  if (!drive || typeof gameId !== 'string') return { problem: 'Choose a game first.' }
+  const image = await readGameArt(drive, gameId)
+  if (!image) return { problem: "This picture is missing or can't be read, so nothing was cropped." }
+  const decoded = nativeImage.createFromBuffer(Buffer.from(image.data))
+  if (decoded.isEmpty()) return { problem: "This picture couldn't be opened, so nothing was cropped." }
+  const size = decoded.getSize()
+  const checked = checkCropBox(box, size.width, size.height)
+  if (!checked.ok) return { problem: checked.reason }
+  let next = decoded
+  const { x, y, width, height } = checked.box
+  if (width !== size.width || height !== size.height) next = next.crop({ x, y, width, height })
+  const to = fitWithin(width, height)
+  if (to.width !== width || to.height !== height) next = next.resize({ width: to.width, height: to.height, quality: 'best' })
+  const png = next.toPNG()
+  if (pictureSize(png)?.type !== 'png') return { problem: 'This picture could not be prepared.' }
+  return { token: keepPicture(drive.id, png), from: { width: size.width, height: size.height }, to }
+}
+
+ipcMain.handle('art:crop-picture', (_event, id: unknown, gameId: unknown, box: unknown) => prepareCroppedPicture(id, gameId, box))
+ipcMain.handle('art:crop-preset', async (_event, id: unknown, gameId: unknown, preset: unknown) => {
+  const chosen = parseCropPreset(preset)
+  const drive = await findDrive(id)
+  const image = drive && chosen && typeof gameId === 'string' ? await readGameArt(drive, gameId) : null
+  if (!image || !chosen) return null
+  const size = nativeImage.createFromBuffer(Buffer.from(image.data)).getSize()
+  return size.width > 0 && size.height > 0 ? presetBox(chosen, size.width, size.height) : null
+})
 
 ipcMain.handle('art:picture-preview', async (_event, id: unknown, gameId: unknown, token: unknown) => {
   const drive = await findDrive(id)
