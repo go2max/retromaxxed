@@ -3,6 +3,8 @@ import { assertNoFlash } from '../core/flash/lock'
 import { addToLedger } from '../core/ledger'
 import { cardItems } from './card-name'
 import { ToolBusyError, type MainTool, type ToolContext, type ToolResult } from '../core/tool-types'
+import { CardBlockedError, runCardChange } from '../core/tool-change'
+import { gateCardWrite } from './write-gate'
 import type { Drive } from '../core/types'
 
 export interface ToolHost {
@@ -48,14 +50,14 @@ export function registerTools(host: ToolHost): void {
         lastSent = now
         if (!event.sender.isDestroyed()) event.sender.send('tools:progress', tool.id, { done, total })
       },
-      async change(task) {
-        if (!host.claimBusy()) throw new ToolBusyError()
-        try {
-          assertNoFlash()
-          return await task()
-        } finally {
-          host.releaseBusy()
-        }
+      // The one way a tool changes the card: the card's check is asked first, then the busy flag is taken (see tool-change.ts).
+      change(task) {
+        return runCardChange(task, {
+          gate: () => gateCardWrite(drive, vault),
+          claimBusy: () => host.claimBusy(),
+          releaseBusy: () => host.releaseBusy(),
+          assertNoFlash
+        })
       },
       async record(entry) {
         // Card paths are written with spaced slashes, so the ledger keeps them (see card-name.ts).
@@ -80,6 +82,7 @@ export function registerTools(host: ToolHost): void {
       return { ok: true, value: await run(context, args) }
     } catch (error) {
       if (controller.signal.aborted) return { ok: false, reason: 'cancelled' }
+      if (error instanceof CardBlockedError) return { ok: false, reason: 'failed', message: error.sentence }
       if (error instanceof ToolBusyError || (error instanceof Error && error.name === 'FlashBusyError')) return { ok: false, reason: 'busy' }
       return { ok: false, reason: 'failed' }
     } finally {

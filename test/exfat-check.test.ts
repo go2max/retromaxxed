@@ -226,3 +226,15 @@ describe('limits and progress', () => {
     expect(seen.length).toBeGreaterThan(0)
   })
 })
+
+describe('looking does not change the card', () => {
+  it('leaves every byte the same after a check of a damaged card', async () => {
+    const built = buildVolume({ files })
+    const bit = (built.clustersOf('EASYROMS')[0] ?? 2) - 2
+    built.bytes[built.bitmapOffset + (bit >> 3)] = 0
+    const before = built.bytes.slice()
+    const r = await checkExfat(bytesSource(built.bytes))
+    expect(r.verdict).toBe('dont-write')
+    expect(built.bytes).toEqual(before)
+  })
+})
