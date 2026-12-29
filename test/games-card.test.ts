@@ -197,6 +197,12 @@ describe('gamesCardVerdict', () => {
     expect(verdict).toMatchObject({ ok: false, reason: 'unreadable' })
   })
 
+  it('says the format, not "unreadable", for a known non-exFAT card whose part is not open here', async () => {
+    const verdict = await gamesCardVerdict(gamesDrive('g', null, { fs: 'FAT32' }), { size: 32 * GB, partitions: [] }, null)
+    expect(verdict).toMatchObject({ ok: false, reason: 'format' })
+    if (!verdict.ok) expect(verdict.text).toContain('FAT32')
+  })
+
   it('refuses any format other than exFAT, and says which one', async () => {
     for (const fs of ['FAT32', 'ext4', 'NTFS', null]) {
       const dir = await folder()

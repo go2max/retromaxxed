@@ -70,7 +70,7 @@ describe('emulator settings catalogue', () => {
       format: 1,
       settings: [
         { ...good, id: 'Bad Id' },
-        { ...good, id: 'rewind', file: '/etc/passwd' },
+        { ...good, id: 'rewind', file: '/etc/hosts' },
         { ...good, id: 'two', key: 'a key with spaces' },
         { ...good, id: 'three', style: 'es', tag: undefined },
         { ...good, id: 'four', values: [{ value: 'x', label: 'X' }] },
@@ -139,7 +139,7 @@ describe('settings.conf lines for the emulator settings', () => {
       expect(await saveSettings(card, s, null, { nope: 'true' })).toEqual({ status: 'failed', reason: 'invalid' })
       expect(await saveSettings(card, s, null, { rewind: 'maybe' })).toEqual({ status: 'failed', reason: 'invalid' })
       expect(await saveSettings(card, s, null, { rewind: '../../x' })).toEqual({ status: 'failed', reason: 'invalid' })
-      expect(await saveSettings(card, { ...s, timeZone: '../../etc/passwd' }, null)).toEqual({ status: 'failed', reason: 'invalid' })
+      expect(await saveSettings(card, { ...s, timeZone: '../../etc/hosts' }, null)).toEqual({ status: 'failed', reason: 'invalid' })
       expect(await saveSettings(card, { ...s, timeZone: 'Europe/London/..' }, null)).toEqual({ status: 'failed', reason: 'invalid' })
       expect(existsSync(join(mount, 'rk3326-studio', 'settings.conf'))).toBe(false)
     } finally {

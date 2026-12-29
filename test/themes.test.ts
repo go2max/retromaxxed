@@ -76,7 +76,7 @@ describe('analyseTheme', () => {
       'theme.xml': xmlOf(`<view name="system">
         <image name="background"><path>{random}</path><pos>0 0</pos><size>1 1</size></image>
         <image name="background"><path>./art/missing.png</path><pos>0 0</pos><size>1 1</size></image>
-        <image name="background"><path>../../../etc/passwd.png</path><pos>0 0</pos><size>1 1</size></image>
+        <image name="background"><path>../../../etc/hosts.png</path><pos>0 0</pos><size>1 1</size></image>
         <image name="background"><path>/etc/shadow.png</path><pos>0 0</pos><size>1 1</size></image>
       </view>`)
     })

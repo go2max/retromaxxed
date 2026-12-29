@@ -110,7 +110,7 @@ describe('"don\'t ask" is kept per card, on this computer', () => {
   })
 
   it('never writes a name that is not a fingerprint', async () => {
-    await expect(setAsk(file, '../../etc/passwd', true)).rejects.toThrow()
+    await expect(setAsk(file, '../../etc/hosts', true)).rejects.toThrow()
     expect(existsSync(file)).toBe(false)
   })
 

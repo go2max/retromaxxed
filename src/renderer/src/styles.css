@@ -877,3 +877,12 @@ button.outline.danger { border-color: var(--red); color: var(--red); }
 .card-kind { font-size: 0.85em; padding: 0 0.75rem 0.4rem; }
 .kind-choice { display: grid; gap: 0.25rem; max-width: 22rem; margin-top: 0.75rem; }
 .kind-choice select { font: inherit; box-sizing: border-box; height: auto; min-height: 2.5rem; line-height: 1.4; padding: 0.4rem 0.5rem; }
+
+.keep-ask-buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+/* Crash notes (#337): a hairline box for the start-up note, and a plain message when a page stops working. */
+.crash-banner { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 0.75rem 0; margin-bottom: 1.5rem; max-width: 680px; }
+.crash-banner p { margin: 0 0 0.5rem; }
+.crash-page { max-width: 680px; padding: 1.5rem 0; border-top: 1px solid var(--line); }
+.crash-page h2 { font-size: 1.1rem; margin: 0 0 0.75rem; }
+.crash-page p { margin: 0 0 1rem; color: var(--muted); }
