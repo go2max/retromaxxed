@@ -454,6 +454,11 @@ function idOf(folder: string, entry: Entry): string {
 // ---- Current values ----
 
 /** The value a person sees for a field. Yes or no for flags, stars for rating, the year alone for a date. */
+/** The decoded text of one tag in an entry, with no field rules applied. Empty when the tag is absent. */
+function rawValueOf(entry: Entry, tag: string): string {
+  return decodeValue(firstChild(entry, tag)?.value ?? '')
+}
+
 function valueOf(entry: Entry, field: DetailField): string {
   if (field === 'title') return shownTitle(entry)
   const raw = firstChild(entry, TAG[field])?.value ?? ''
@@ -609,6 +614,18 @@ export interface ConsoleDetail {
   genre: string
   players: string
   year: string
+  /** The fields below are read for the Games filters only. Raw text as the list has it, decoded; empty when absent. */
+  developer?: string
+  publisher?: string
+  description?: string
+  rating?: string
+  favourite?: string
+  hidden?: string
+  playCount?: string
+  lastPlayed?: string
+  image?: string
+  /** The list's own release date text, before any year rules. An odd value reads as unknown, not missing. */
+  releaseDate?: string
 }
 
 /**
@@ -640,11 +657,25 @@ export async function readConsoleDetails(drive: Drive, folder: string): Promise<
   for (const entry of parsed.entries) {
     const rel = entry.path.replace(/^\.\//, '')
     if (entries.has(rel)) continue
-    entries.set(rel, {
+    const detail: ConsoleDetail = {
       genre: valueOf(entry, 'genre').trim(),
       players: valueOf(entry, 'players').trim(),
-      year: valueOf(entry, 'year').trim()
-    })
+      year: valueOf(entry, 'year').trim(),
+      developer: rawValueOf(entry, 'developer'),
+      publisher: rawValueOf(entry, 'publisher'),
+      description: rawValueOf(entry, 'desc'),
+      rating: rawValueOf(entry, 'rating'),
+      favourite: rawValueOf(entry, 'favorite'),
+      hidden: rawValueOf(entry, 'hidden'),
+      playCount: rawValueOf(entry, 'playcount'),
+      lastPlayed: rawValueOf(entry, 'lastplayed'),
+      image: rawValueOf(entry, 'image'),
+      releaseDate: rawValueOf(entry, 'releasedate')
+    }
+    entries.set(rel, detail)
+    // The list writes "&" in a file name as "&amp;". Also key the decoded name, so the game is found by its real name.
+    const decoded = decodeValue(rel)
+    if (decoded !== rel && !entries.has(decoded)) entries.set(decoded, detail)
   }
   return { status: 'ok', entries }
 }
