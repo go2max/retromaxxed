@@ -54,6 +54,8 @@ function run(): Run {
       writeFileSync(`${f}.pub`, `${makeKey().line} \n`)
       return { code: 'ok', stdout: '' }
     }
+    // Windows only: the command that makes the key file private.
+    if (file === 'icacls' && !answers.has(file)) return { code: 'ok', stdout: '' }
     return answers.get(file) ?? { code: 'failed' }
   }
 }
@@ -88,7 +90,7 @@ function contextFor(d: Drive) {
 }
 
 function env() {
-  return { dataDir, platform: 'linux', run: run(), now: () => new Date('2027-01-05T10:00:00Z') }
+  return { dataDir, platform: process.platform, run: run(), now: () => new Date('2027-01-05T10:00:00Z') }
 }
 
 beforeEach(() => {

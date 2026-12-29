@@ -37,3 +37,6 @@ checks the connection with a 16-digit code that the person compares with Status 
 - `saveSshRequest` in `src/core/handheld.ts`: it must remove `ssh-answer.txt`, or an old answer shows as new.
 - `fingerprintMatch` and `check` in `src/core/ssh-switch-flow.ts`.
 - `ssh_status_lines` in `handheld/screens/50-status.sh`: it must agree with `parseAnswer` in `src/core/ssh-access.ts`.
+
+## Checked over a real connection (29 December 2026)
+A real sshd in a test workspace, with the same five settings the handheld writes, and the real config, key and copy line of the app in a folder named "real test 100%": refused before the key was added, accepted after, root refused, no key refused, a different host key makes our side hang up. No real handheld.

@@ -181,8 +181,9 @@ describe('the check call and the terminal command', () => {
     expect(out.status).toBe(0)
     // ssh -G prints the known hosts path expanded (100%). It prints IdentityFile before its % tokens are expanded at
     // load time, so the identity line still shows 100%%; the load-time expansion is only checked by a real connection.
-    expect(out.stdout).toContain(`identityfile ${key.replace(/%/g, '%%')}`)
-    expect(out.stdout).toContain(`userknownhostsfile ${known}`)
+    const asRead = (p: string) => (process.platform === 'win32' ? p.replace(/\\/g, '/') : p)
+    expect(out.stdout).toContain(`identityfile ${asRead(key).replace(/%/g, '%%')}`)
+    expect(out.stdout).toContain(`userknownhostsfile ${asRead(known)}`)
     expect(out.stdout).toMatch(/^user ark$/m)
     expect(out.stdout).toMatch(/^hostname 192\.168\.1\.20$/m)
     expect(out.stdout).toMatch(/^passwordauthentication no$/m)
@@ -196,6 +197,7 @@ describe('making the key', () => {
     const calls: string[][] = []
     const run: Run = async (file, args): Promise<RunResult> => {
       calls.push([file, ...args])
+      if (file === 'icacls') return { code: 'ok', stdout: '' }
       if (file !== 'ssh-keygen') return { code: 'failed' }
       const f = args[args.indexOf('-f') + 1]!
       writeFileSync(f, 'PRIVATE-TEST-BYTES\n', { mode: 0o644 })
@@ -207,7 +209,7 @@ describe('making the key', () => {
 
   it('makes one key with ed25519, no passphrase and an empty comment', async () => {
     const { run, calls } = fakeKeygen()
-    const result = await ensureKey(dir, 'linux', run)
+    const result = await ensureKey(dir, process.platform, run)
     expect(result.ok && result.created).toBe(true)
     const args = calls[0]!
     expect(args[args.indexOf('-t') + 1]).toBe('ed25519')
@@ -217,16 +219,16 @@ describe('making the key', () => {
 
   it('reuses the key and makes no second one', async () => {
     const { run, calls } = fakeKeygen()
-    await ensureKey(dir, 'linux', run)
-    const again = await ensureKey(dir, 'linux', run)
+    await ensureKey(dir, process.platform, run)
+    const again = await ensureKey(dir, process.platform, run)
     expect(again.ok && again.created).toBe(false)
-    expect(calls.length).toBe(1)
+    expect(calls.filter((c) => c[0] === 'ssh-keygen').length).toBe(1)
   })
 
   it('says ssh-keygen is missing, times out or fails, and makes nothing', async () => {
-    expect(await ensureKey(dir, 'linux', async () => ({ code: 'missing' }))).toEqual({ ok: false, reason: 'missing-tool' })
-    expect(await ensureKey(dir, 'linux', async () => ({ code: 'timeout' }))).toEqual({ ok: false, reason: 'timeout' })
-    expect(await ensureKey(dir, 'linux', async () => ({ code: 'failed' }))).toEqual({ ok: false, reason: 'failed' })
+    expect(await ensureKey(dir, process.platform, async () => ({ code: 'missing' }))).toEqual({ ok: false, reason: 'missing-tool' })
+    expect(await ensureKey(dir, process.platform, async () => ({ code: 'timeout' }))).toEqual({ ok: false, reason: 'timeout' })
+    expect(await ensureKey(dir, process.platform, async () => ({ code: 'failed' }))).toEqual({ ok: false, reason: 'failed' })
     expect(existsSync(join(dir, 'id_ed25519'))).toBe(false)
   })
 
@@ -237,17 +239,25 @@ describe('making the key', () => {
       writeFileSync(`${f}.pub`, 'ssh-rsa AAAA user@host\n')
       return { code: 'ok', stdout: '' }
     }
-    expect(await ensureKey(dir, 'linux', run)).toEqual({ ok: false, reason: 'bad-public-key' })
+    expect(await ensureKey(dir, process.platform, run)).toEqual({ ok: false, reason: 'bad-public-key' })
   })
 
   it('does not put the private key text in any answer', async () => {
     const { run } = fakeKeygen()
-    expect(JSON.stringify(await ensureKey(dir, 'linux', run))).not.toContain('PRIVATE-TEST-BYTES')
+    expect(JSON.stringify(await ensureKey(dir, process.platform, run))).not.toContain('PRIVATE-TEST-BYTES')
   })
 
-  it('makes the private file readable by the owner only on POSIX', async () => {
+  it.runIf(process.platform === 'win32')('keeps the private file for this person only, with the real Windows command', async () => {
+    const path = join(dir, 'private file')
+    writeFileSync(path, 'x')
+    expect(await restrictPrivate(path, 'win32')).toBe(true)
+    const listed = spawnSync('icacls', [path], { encoding: 'utf8', timeout: 10000 }).stdout
+    expect(listed).not.toMatch(/Everyone|BUILTIN\\Users|Authenticated Users/)
+    expect(readFileSync(path, 'utf8')).toBe('x')
+  })
+  it.skipIf(process.platform === 'win32')('makes the private file readable by the owner only on POSIX', async () => {
     const { run } = fakeKeygen()
-    await ensureKey(dir, 'linux', run)
+    await ensureKey(dir, process.platform, run)
     const priv = join(dir, 'id_ed25519')
     expect(await restrictPrivate(priv, 'linux', run)).toBe(true)
     expect(statSync(priv).mode & 0o777).toBe(0o600)

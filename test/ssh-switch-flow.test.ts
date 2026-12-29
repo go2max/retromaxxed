@@ -41,6 +41,8 @@ function fakeRun(): Fake {
       writeFileSync(`${f}.pub`, `${makeKey().line} \n`)
       return { code: 'ok', stdout: '' }
     }
+    // Windows only: the command that makes the key file private.
+    if (file === 'icacls' && !answers.has(file)) return { code: 'ok', stdout: '' }
     return answers.get(file) ?? { code: 'failed' }
   }
   return { run, calls, set: (file, result) => answers.set(file, result) }
@@ -78,7 +80,7 @@ function depsFor(fake: Fake, files: Record<string, string>, extra: Partial<SshDe
     session,
     cardKey: 'card-A',
     dataDir: dir,
-    platform: 'linux',
+    platform: process.platform,
     run: fake.run,
     card,
     wifi: async () => 'built-in',
