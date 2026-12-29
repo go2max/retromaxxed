@@ -1,0 +1,144 @@
+/**
+ * The helper's work for a copy job (version 3, kind "copy"): one read-only pass over a whole card into a file the
+ * person chose. The job carries the card's id, size and layout, and the folder and file name. The helper lists the
+ * drives again and refuses if the card is not the one the person confirmed. It opens the card for reading only.
+ *
+ * Exit codes: 0 done, 2 wrong arguments, 3 refused before anything was made, 4 incomplete or failed.
+ * Results go to result.json in the job folder, each line with the job's token.
+ */
+import { appendFile, stat, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import type { Drive, Partition } from '../types'
+import { checkDrive, MAX_CARD_BYTES } from '../safety'
+import { JOB_FILE, jobPaths, readJobFileWith, isRecord, isSafePath, safeInt, hex64, text, validPartitions, canonical } from './job'
+import { isInside, isValidDriveId } from './guard'
+import { partitionsMatch } from './check'
+import { copyCard, COPY_KIND, COPY_VERSION, type CopyOutcome, type ReadOnlyCard } from './copy-card'
+import { DEFAULTS, makeWatch, type HelperDeps } from './helper-run'
+import { createHash } from 'node:crypto'
+
+export interface CopyJob {
+  version: typeof COPY_VERSION
+  kind: typeof COPY_KIND
+  targetId: string
+  targetName: string
+  expectedSize: number
+  partitions: Partition[]
+  destFolder: string
+  baseName: string
+  token: string
+  digest: string
+}
+
+type CopyFields = Omit<CopyJob, 'version' | 'kind' | 'digest'>
+const FIELD_KEYS = ['targetId', 'targetName', 'expectedSize', 'partitions', 'destFolder', 'baseName', 'token'] as const
+const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$/
+
+export function copyDigest(fields: CopyFields): string {
+  const picked: Record<string, unknown> = {}
+  for (const key of FIELD_KEYS) picked[key] = fields[key]
+  return createHash('sha256').update(`v${COPY_VERSION}|${COPY_KIND}|${canonical(picked)}`).digest('hex')
+}
+
+export function validateCopyJob(raw: unknown, platform: NodeJS.Platform): { ok: true; job: CopyJob } | { ok: false; reason: string } {
+  if (!isRecord(raw)) return { ok: false, reason: 'not an object' }
+  const expected = ['version', 'kind', 'digest', ...FIELD_KEYS].sort().join(',')
+  if (Object.keys(raw).sort().join(',') !== expected) return { ok: false, reason: 'unexpected or missing fields' }
+  if (raw.version !== COPY_VERSION || raw.kind !== COPY_KIND) return { ok: false, reason: 'not a copy job' }
+  if (typeof raw.targetId !== 'string' || !isValidDriveId(raw.targetId, platform)) return { ok: false, reason: 'bad target id' }
+  if (!text(raw.targetName, 200)) return { ok: false, reason: 'bad target name' }
+  if (!safeInt(raw.expectedSize, 1, MAX_CARD_BYTES)) return { ok: false, reason: 'bad card size' }
+  if (!validPartitions(raw.partitions)) return { ok: false, reason: 'bad partitions' }
+  if (typeof raw.destFolder !== 'string' || !isSafePath(raw.destFolder, process.platform)) return { ok: false, reason: 'bad folder' }
+  if (typeof raw.baseName !== 'string' || !NAME.test(raw.baseName)) return { ok: false, reason: 'bad file name' }
+  if (!hex64(raw.token)) return { ok: false, reason: 'bad token' }
+  if (typeof raw.digest !== 'string' || !hex64(raw.digest)) return { ok: false, reason: 'bad digest' }
+  if (copyDigest(raw as unknown as CopyFields) !== raw.digest) return { ok: false, reason: 'job changed after it was written' }
+  return { ok: true, job: raw as unknown as CopyJob }
+}
+
+export async function writeCopyJob(folder: string, fields: CopyFields): Promise<string> {
+  const job = { version: COPY_VERSION, kind: COPY_KIND, ...fields, digest: copyDigest(fields) }
+  const verdict = validateCopyJob(job, process.platform)
+  if (!verdict.ok) throw new Error(`refusing to write an invalid copy job: ${verdict.reason}`)
+  const path = join(folder, JOB_FILE)
+  await writeFile(path, JSON.stringify(job), { flag: 'wx', mode: 0o600 })
+  return path
+}
+
+type Result =
+  | { token: string; status: 'done'; path: string; recordPath: string; bytes: number; sha256: string }
+  | { token: string; status: 'refused'; reason: string }
+  | { token: string; status: 'incomplete'; reason: string; position: number | null; message: string }
+
+export async function runCopyHelper(argv: string[], overrides: Partial<HelperDeps> = {}): Promise<number> {
+  const deps: HelperDeps = { ...DEFAULTS, ...overrides }
+  if (!deps.flashingEnabled) {
+    process.stdout.write(JSON.stringify({ status: 'refused', reason: 'not-allowed' }) + '\n')
+    return 3
+  }
+  if (argv.length !== 1) {
+    process.stdout.write(JSON.stringify({ status: 'refused', reason: 'bad-arguments' }) + '\n')
+    return 2
+  }
+  const verdict = await readJobFileWith(argv[0]!, deps.platform, validateCopyJob)
+  if (!verdict.ok) {
+    process.stdout.write(JSON.stringify({ status: 'refused', reason: verdict.reason }) + '\n')
+    return 3
+  }
+  const job = verdict.job
+  const paths = jobPaths(dirname(argv[0]!))
+  const finish = async (result: Result): Promise<number> => {
+    await writeFile(paths.result, JSON.stringify(result), { mode: 0o644 })
+    if (result.status === 'done') return 0
+    return result.status === 'refused' ? 3 : 4
+  }
+
+  const controller = new AbortController()
+  const tick = makeWatch(paths, deps, controller)
+  const timer = setInterval(() => void tick(), deps.pollMs)
+  timer.unref()
+  try {
+    await tick()
+    // The card must still be the one the person confirmed: listed again, sized and laid out the same, and not refused by the safety rules.
+    const list = await deps.listDrives(deps.platform)
+    const drive: Drive | undefined = list.find((d) => d.id === job.targetId)
+    if (!drive || drive.size !== job.expectedSize || !partitionsMatch(job.partitions, drive.partitions) || !checkDrive(drive).ok) {
+      return finish({ token: job.token, status: 'refused', reason: 'changed' })
+    }
+    // Refused when the folder is on the card itself.
+    for (const p of drive.partitions) {
+      if (p.mountPath && isInside(job.destFolder, p.mountPath, deps.platform)) {
+        return finish({ token: job.token, status: 'refused', reason: 'on-card' })
+      }
+    }
+    const folderStat = await stat(job.destFolder).catch(() => null)
+    const owner = process.getuid?.() === 0 && folderStat ? { uid: folderStat.uid, gid: folderStat.gid } : null
+
+    const outcome: CopyOutcome = await copyCard({
+      openCard: async (): Promise<ReadOnlyCard> => {
+        // Only the read purpose is ever asked for; the handle is wrapped so that only read and close exist.
+        const h = await deps.openDevice(job.targetId, 'read')
+        return { read: (b, o, l, p) => h.read(b, o, l, p), close: () => h.close() }
+      },
+      cardBytes: job.expectedSize,
+      partitions: job.partitions,
+      destFolder: job.destFolder,
+      baseName: job.baseName,
+      owner,
+      signal: controller.signal,
+      onProgress: (done, total, stage) => {
+        void appendFile(paths.progress, JSON.stringify({ token: job.token, stage, done, total }) + '\n', { mode: 0o644 }).catch(() => undefined)
+      }
+    })
+    if (outcome.status === 'done') {
+      return finish({ token: job.token, status: 'done', path: outcome.path, recordPath: outcome.recordPath, bytes: outcome.bytes, sha256: outcome.sha256 })
+    }
+    if (outcome.reason === 'exists' || outcome.reason === 'too-little-room' || outcome.reason === 'bad-folder' || outcome.reason === 'bad-name' || outcome.reason === 'on-card') {
+      return finish({ token: job.token, status: 'refused', reason: outcome.reason })
+    }
+    return finish({ token: job.token, status: 'incomplete', reason: outcome.reason, position: outcome.position, message: outcome.message })
+  } finally {
+    clearInterval(timer)
+  }
+}
