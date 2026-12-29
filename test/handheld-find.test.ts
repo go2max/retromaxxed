@@ -23,7 +23,7 @@ for a in "$@"; do
     --textbox) kind=textbox; break ;;
   esac
 done
-{ printf '%s' "$kind"; for a in "$@"; do printf '\\t%s' "$a"; done; printf '\\n'; } >> "$FAKE_DIALOG_LOG"
+{ printf '%s' "$kind"; for a in "$@"; do printf '\\t%s' "\${a//$'\\n'/ }"; done; printf '\\n'; } >> "$FAKE_DIALOG_LOG"
 echo "dialog $kind" >> "$FAKE_LOG"
 ans=""
 if [ -s "$FAKE_DIALOG_ANSWERS" ]; then

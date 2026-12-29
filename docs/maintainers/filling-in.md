@@ -71,6 +71,7 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `help-level/HelpLevelControl.tsx` | help-level | 1 radio | 18 | Typed by the person | Nothing is filled in yet |
 | `handheld/ConsoleMenu.tsx` | handheld | 2 checkbox, 1 radio | 158, 175, 199 | Typed by the person | Nothing is filled in yet |
 | `handheld/HandheldTab.tsx` | handheld | 4 checkbox, 7 text, 5 radio | 96, 102, 173, 186, 220, 238, 289, 298, 322, 374, 391, 408, 413, 432, 441, 528 | Time zone: this computer's zone, in both ways, when the card has no zone and the person has not chosen. Startup volume: the card's own value, shown only, never filled in. Clock: on by default in both ways, with the reason and Change, written only with Save; a card set to off stays off. | Clock and volume are never filled in here, and the zone is filled in only as described |
+| `handheld/ConsoleCores.tsx` | handheld | 1 checkbox, 2 selects | — | Emulator and core: the ones the handheld itself reported as set now, in both ways. Without a report nothing is shown | Which consoles change is always ticked by the person |
 | `handheld/PlayTab.tsx` | handheld | 1 select | 197 | Typed by the person | Nothing is filled in yet |
 | `handheld/ProblemsList.tsx` | handheld | 1 text, 1 checkbox | 188, 213 | Typed by the person | Nothing is filled in yet |
 | `handheld/RecipePanel.tsx` | handheld | 2 text, 3 select, 1 radio | 137, 154, 209, 221, 231, 242 | Typed by the person | Nothing is filled in yet |
@@ -129,6 +130,7 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `tools/fill-from-folder/tool.tsx` | tools | 2 text, 1 input per run | — | Typed by the person: the folder to read. The plan (which console each file goes to) is shown with its reason, and nothing moves before one Yes | Nothing is filled in by a choice here; the plan is the app's own, shown for the person to accept |
 | `tools/known-problems/tool.tsx` | tools | 1 text | — | Typed by the person | Nothing is filled in yet |
 | `tools/ports/tool.tsx` | tools | 1 text | — | Typed by the person | Nothing is filled in yet |
+| `tools/retroachievements/tool.tsx` | tools | 1 text (name), 1 password | — | Nothing is filled in: the app has no source for the name | **Always asked**: the password is typed each time, and the page says first that it lies readable on the card until the handheld has started once |
 | `tools/ssh-switch/tool.tsx` | tools | 1 checkbox, 1 text (address) | — | Nothing is filled in. The address is typed; the switch is never on by default and is confirmed with a tick | Always typed or ticked by the person: turning it on opens the handheld to the network |
 | `tools/theme-video/tool.tsx` | tools | 1 text | — | Typed by the person | Nothing is filled in yet |
 
