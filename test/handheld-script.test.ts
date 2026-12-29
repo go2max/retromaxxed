@@ -1171,14 +1171,14 @@ d('theme in the start-up script', () => {
       return out
     }
 
-    it('a computer answer of Do it for me is carried on install: no question, and Yes is marked first', async () => {
+    it('a computer answer of Do it for me is carried on install: no question, and No is marked first (adding software is always asked)', async () => {
       expect(await installHelper(drive(), 'auto')).toEqual({ status: 'done' })
       expect(read(SETTINGS_REL)).toContain('help=auto\n')
       const r = runApp(['yes'])
       expect(r.status).toBe(0)
       expect(r.log).not.toContain(QUESTION)
       expect(r.log).toContain('Install?')
-      expect(r.log).not.toContain('--defaultno')
+      expect(r.log).toContain('--defaultno')
       expect(exists('usr/local/bin/rk3326-studio-boot')).toBe(true)
     })
 

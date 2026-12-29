@@ -144,10 +144,10 @@ the handheld's own answer is not used then.
 | Question | Filled in from | Asked because | Always asked? |
 |---|---|---|---|
 | How much should the app do for you? (Do it for me / Let me decide) | Nothing: the answer is never guessed | No answer on the computer or on the handheld, or the file is damaged | Asked once. B or "Not now" changes nothing; the question comes back next time |
-| Install RK3326 Studio now? | Nothing | The app is not installed yet | Yes: adding our software. Yes is marked first in "Do it for me"; No is marked first in "Let me decide" |
+| Install RK3326 Studio now? | Nothing | The app is not installed yet | Yes: adding our software. **Always asked**: No is marked first in both ways, no suggested Yes |
 | Update the start-up parts now? | Nothing | A newer app is on the card | Yes: changes files. No is marked first |
 | Remove RK3326 Studio? | Nothing | The person chose Remove, or the computer asked for it | Yes: removes files. No is marked first |
-| Bring back this copy of a game (Find a game and Save copies) | Nothing: the copy is picked by the person | The person picked a copy | Yes: changes a save. Yes is marked first; the save there now is kept as a copy first |
+| Bring back this copy of a game (Find a game and Save copies) | Nothing: the copy is picked by the person | The person picked a copy | Yes: changes a save. **Always asked**: No is marked first in both ways; the save there now is kept as a copy first |
 | Clean up Last Played, set a theme or a console list | Nothing new here: each screen's own question | The person chose the screen | Yes: changes files. Unchanged by this issue |
 
 "Do it for me" shows one screen at first start (the question and Install, with Yes marked first). "Let me decide" shows

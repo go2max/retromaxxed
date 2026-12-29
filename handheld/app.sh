@@ -701,7 +701,8 @@ screen_remove() {
 # First run. "Do it for me" has one screen: the question, with Yes marked first. "Let me decide" shows the explanation first.
 first_run() {
   if [ "$HELP_LEVEL" = auto ]; then
-    if ui_yesno "Adds start-up settings and one Tools entry. Nothing changes until you say yes. Install?"; then
+    # Adding our software is always asked: No is marked first in both ways, never a suggested Yes.
+    if ui_yesno "Adds start-up settings and one Tools entry. Nothing changes until you say yes. Install?" no; then
       if install_all; then
         ui_msg "Installed. Settings take effect at the next start. Change them in the desktop app."
       else

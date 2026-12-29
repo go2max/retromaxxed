@@ -65,8 +65,8 @@ screen_save_copies() {
     pick=$(ui_menu "Choose a copy. B goes back." "${labels[@]}") || continue
     [ -n "$pick" ] || continue
     read -r store id ctr <<< "${copy_of[$pick]}"
-    # Yes is marked: the save there now is kept as a copy first, so nothing is lost.
-    if ! ui_yesno "Bring back this copy of $game? The save there now is kept as a copy first." ; then continue; fi
+    # Replacing a save is always asked: No is marked first in both ways. The save there now is kept as a copy first.
+    if ! ui_yesno "Bring back this copy of $game? The save there now is kept as a copy first."; then continue; fi
     if [ "$("$BOOT_BIN" save-restore "$store" "$id" "$ctr" 2>/dev/null | tail -n 1)" = restored ]; then
       ui_msg "The save is back as it was in that copy. The save that was there is kept as a copy."
     else
