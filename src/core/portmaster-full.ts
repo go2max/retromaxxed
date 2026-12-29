@@ -286,6 +286,9 @@ export interface FullPlan {
   setAsideBytes: number
   adds: FullPlanRow[]
   addBytes: number
+  /** Old files set aside that the new zips don't have (names not in PortMaster.zip or runtimes.zip). Names shown, at most NAMES_SHOWN. */
+  notInNew: string[]
+  notInNewCount: number
   /** Autoinstall zips and other files kept where they are. Their names, at most NAMES_SHOWN. */
   kept: string[]
   keptCount: number
@@ -308,6 +311,8 @@ export async function planFullUpgrade(drive: Drive, archive: ReadArchive): Promi
     setAsideBytes: 0,
     adds: [],
     addBytes: 0,
+    notInNew: [],
+    notInNewCount: 0,
     kept: [],
     keptCount: 0,
     freeBytes: null,
@@ -368,6 +373,9 @@ export async function planFullUpgrade(drive: Drive, archive: ReadArchive): Promi
     }
   }
 
+  const addSet = new Set(archive.adds.map((a) => a.path.toLowerCase()))
+  const notInNew = setAsidePaths.filter((p) => !addSet.has(p.toLowerCase()))
+
   const free = await freeBytesOf(root)
   const addBytes = archive.adds.reduce((s, a) => s + a.bytes, 0)
   const setAsideRows: FullPlanRow[] = []
@@ -397,6 +405,8 @@ export async function planFullUpgrade(drive: Drive, archive: ReadArchive): Promi
     setAsideBytes,
     adds: archive.adds.slice(0, NAMES_SHOWN).map((a) => ({ path: a.path, bytes: a.bytes })),
     addBytes,
+    notInNew: notInNew.slice(0, NAMES_SHOWN),
+    notInNewCount: notInNew.length,
     kept: kept.slice(0, NAMES_SHOWN),
     keptCount: kept.length,
     freeBytes: free,

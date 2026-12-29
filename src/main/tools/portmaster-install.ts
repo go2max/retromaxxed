@@ -293,6 +293,8 @@ const fullPreview: ToolAction = async (context, args) => {
     adds: plan.adds,
     addCount: fullSession.archive.adds.length,
     addBytes: plan.addBytes,
+    notInNew: plan.notInNew,
+    notInNewCount: plan.notInNewCount,
     kept: plan.kept,
     keptCount: plan.keptCount,
     freeBytes: plan.freeBytes,
@@ -315,7 +317,7 @@ const fullApply: ToolAction = async (context, args) => {
     return { status: 'refused', reason: 'The card changed after the preview. Nothing was changed. Preview again.' }
   }
   const root = plan.partition!.mountPath!
-  const setAside = plan.setAsidePaths.length > 0 ? await planFiles(context.drive, plan.setAsidePaths, 'Set aside the old PortMaster') : null
+  const setAside = plan.setAsidePaths.length > 0 ? await planFiles(context.drive, plan.setAsidePaths, 'Old PortMaster copy set aside', { refuseOccupied: true }) : null
   if (setAside && setAside.skipped.length > 0) {
     return { status: 'refused', reason: `Some old files can't be set aside: ${setAside.skipped[0]}. Nothing was changed.` }
   }
@@ -328,7 +330,7 @@ const fullApply: ToolAction = async (context, args) => {
   if (setAside && setAside.steps.length > 0) {
     await context.record({
       action: 'set-aside',
-      title: 'Set aside the old PortMaster',
+      title: 'Old PortMaster copy set aside',
       items: setAside.steps.map((s) => ({ name: s.from.split('/').pop() ?? s.from, from: s.from })),
       result: result.setAsideId && !result.undone && result.status === 'done' ? 'done' : 'failed',
       reason: result.status === 'done' ? undefined : result.reason

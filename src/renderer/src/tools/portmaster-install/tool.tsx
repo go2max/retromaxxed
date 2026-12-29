@@ -229,6 +229,8 @@ interface FullPreview {
   setAside: { path: string; bytes: number }[]
   setAsideCount: number
   setAsideBytes: number
+  notInNew: string[]
+  notInNewCount: number
   adds: { path: string; bytes: number }[]
   addCount: number
   addBytes: number
@@ -307,7 +309,7 @@ function FullInstall({ run, cancel }: Pick<ToolScreenProps, 'run' | 'cancel'>) {
   }
 
   return (
-    <section className="pi-block" aria-label="Full offline PortMaster">
+    <section className="pi-block" aria-label="Full offline PortMaster" style={{ marginTop: '2.5rem' }}>
       <h3>Full offline PortMaster</h3>
       <p className="small">
         Use this when PortMaster says there is no network connection and quits. Download <span className="pi-path">Install.Full.PortMaster.sh</span> yourself from the
@@ -332,8 +334,8 @@ function FullInstall({ run, cancel }: Pick<ToolScreenProps, 'run' | 'cancel'>) {
         </p>
       )}
       {read && !busy && !preview && (
-        <div>
-          <p className="small">
+        <div className="fi-read">
+          <p className="small" style={{ marginBottom: '1rem' }}>
             {read.fileName} · {sizeText(read.fileBytes)} · file says version {read.version ?? 'not known'}. Checksums:{' '}
             {read.checks.md5 === 'matched' ? 'MD5 matched' : read.checks.md5 === 'not-given' ? 'no MD5 in the file' : 'MD5 mismatch'}.
           </p>
@@ -345,7 +347,7 @@ function FullInstall({ run, cancel }: Pick<ToolScreenProps, 'run' | 'cancel'>) {
         </div>
       )}
       {preview && !busy && (
-        <div>
+        <div className="fi-preview">
           {preview.blocked && <p className="callout" role="status">{preview.blocked}</p>}
           <p className="small">
             Card now: version {preview.cardVersion ?? 'not known'}. File: version {preview.fileVersion ?? 'not known'}. {preview.menuNote}
@@ -360,6 +362,12 @@ function FullInstall({ run, cancel }: Pick<ToolScreenProps, 'run' | 'cancel'>) {
               </li>
             ))}
           </ul>
+          {preview.notInNewCount > 0 && (
+            <p className="small">
+              Not in the new zips, so they are set aside and not put back (undo brings them back): {preview.notInNewCount}.
+              {preview.notInNew.length > 0 ? ` ${preview.notInNew.join(', ')}` : ''}
+            </p>
+          )}
           <p className="small">
             Added: {preview.addCount} files, about {sizeText(preview.addBytes)}. The card needs that much free. It has{' '}
             {preview.freeBytes === null ? 'an unknown amount' : sizeText(preview.freeBytes)} free.

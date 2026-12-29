@@ -369,7 +369,7 @@ describe('the full install on a card', () => {
     expect(plan.blocked).toBeNull()
     expect(plan.menuOk).toBe(true)
     expect(plan.cardVersion).toBe('6.51')
-    const setAside = await planFiles(drive, plan.setAsidePaths, 'Set aside the old PortMaster')
+    const setAside = await planFiles(drive, plan.setAsidePaths, 'Old PortMaster copy set aside', { refuseOccupied: true })
     expect(setAside.skipped).toEqual([])
     const result = await applyFullUpgrade(drive, setAside, archive, () => {}, new AbortController().signal)
     expect(result.status).toBe('done')
@@ -398,7 +398,7 @@ describe('the full install on a card', () => {
     bytes[200] = bytes[200]! ^ 0xff
     await writeFile(rt, bytes)
     const plan = await planFullUpgrade(drive, archive)
-    const setAside = await planFiles(drive, plan.setAsidePaths, 'Set aside the old PortMaster')
+    const setAside = await planFiles(drive, plan.setAsidePaths, 'Old PortMaster copy set aside', { refuseOccupied: true })
     const result = await applyFullUpgrade(drive, setAside, archive, () => {}, new AbortController().signal)
     expect(result.status).toBe('failed')
     expect(result.undone).toBe(true)
@@ -477,7 +477,7 @@ describe('the full install on a card', () => {
     const before = await snapshot(root)
     const archive = await readFrom(installerOf())
     const plan = await planFullUpgrade(drive, archive)
-    const setAside = await planFiles(drive, plan.setAsidePaths, 'Set aside the old PortMaster')
+    const setAside = await planFiles(drive, plan.setAsidePaths, 'Old PortMaster copy set aside', { refuseOccupied: true })
     const controller = new AbortController()
     const result = await applyFullUpgrade(drive, setAside, archive, () => controller.abort(), controller.signal)
     expect(result.status).toBe('cancelled')
@@ -500,4 +500,54 @@ describe('the full install on a card', () => {
     // The old libs folder has this file now: it is set aside, so it is allowed.
     expect(plan.blocked).toBeNull()
   })
+})
+
+describe('two History entries: undo order', () => {
+  async function installed() {
+    const drive = await makeCard()
+    const before = await snapshot(root)
+    const archive = await readFrom(installerOf())
+    const plan = await planFullUpgrade(drive, archive)
+    const setAside = await planFiles(drive, plan.setAsidePaths, 'Old PortMaster copy set aside', { refuseOccupied: true })
+    const result = await applyFullUpgrade(drive, setAside, archive, () => {}, new AbortController().signal)
+    expect(result.status).toBe('done')
+    return { drive, before, result }
+  }
+
+  it('undoing the older (set-aside) entry first is refused in plain words and the card is unchanged', async () => {
+    const { drive, result } = await installed()
+    const afterInstall = await snapshot(root)
+    const undo = await undoChange(drive, result.setAsideId!)
+    // Refused: the files it would put back are where the new ones are, so it never overwrites them.
+    // Refused with plain words, and nothing moved: the status is partial with zero files put back.
+    expect(undo.status).toBe('partial')
+    if (undo.status === 'partial') {
+      expect(undo.files).toBe(0)
+      expect(undo.left.length).toBeGreaterThan(0)
+      expect(undo.left[0]!.reason).toMatch(/Undo the newer change/)
+    }
+    expect(await snapshot(root)).toEqual(afterInstall)
+  })
+
+  it('undoing the newer (add) entry first, then the older, gives the exact old card', async () => {
+    const { drive, before, result } = await installed()
+    expect((await undoChange(drive, result.addId!)).status).toBe('done')
+    expect((await undoChange(drive, result.setAsideId!)).status).toBe('done')
+    expect(await snapshot(root)).toEqual(before)
+  })
+
+  it('the set-aside entry lists which old files are not in the new zips', async () => {
+    const drive = await makeCard()
+    await writeFileAt(`${root}/tools/PortMaster/my-own-note.txt`, 'mine')
+    const archive = await readFrom(installerOf())
+    const plan = await planFullUpgrade(drive, archive)
+    expect(plan.notInNew).toContain('tools/PortMaster/my-own-note.txt')
+    expect(plan.notInNew).toContain('tools/PortMaster/harbourmaster-old')
+    expect(plan.notInNew).not.toContain('tools/PortMaster/version')
+  })
+})
+
+// Writes the demo installer for the app run (test/app-run). Skipped unless PM_DEMO_OUT is set.
+it.skipIf(!process.env.PM_DEMO_OUT)('writes the demo installer to PM_DEMO_OUT', async () => {
+  await writeFile(process.env.PM_DEMO_OUT!, installerOf())
 })
