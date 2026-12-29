@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, truncateSync, openSync, closeSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { open, chown } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,6 +10,7 @@ import { createJobFolder as makeFolder, jobPaths } from '../src/core/flash/job'
 import type { HelperDeps } from '../src/core/flash/helper-run'
 import type { DeviceHandle } from '../src/core/flash/write'
 import type { Drive } from '../src/core/types'
+import { makeSparse } from './sparse-file'
 
 const MB = 1024 * 1024
 const GAMES_START = 51200
@@ -67,8 +68,7 @@ async function jobFor(over: Record<string, unknown> = {}) {
 }
 
 function freshNew(): void {
-  closeSync(openSync(NEW, 'w'))
-  truncateSync(NEW, NEW_BYTES)
+  makeSparse(NEW, NEW_BYTES)
 }
 
 function deps(over: Partial<HelperDeps> = {}): Partial<HelperDeps> {

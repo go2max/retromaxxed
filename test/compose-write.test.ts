@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, truncateSync, openSync, closeSync, statSync, readdirSync, writeSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, openSync, closeSync, statSync, readdirSync, writeSync } from 'node:fs'
 import { open, type FileHandle } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -14,6 +14,7 @@ import { chown } from 'node:fs/promises'
 import type { DeviceHandle } from '../src/core/flash/write'
 import { HEAD_BYTES } from '../src/core/flash/write'
 import type { ByteSource } from '../src/core/exfat-check'
+import { makeSparse } from './sparse-file'
 
 const MB = 1024 * 1024
 const GAMES_START = 51200
@@ -75,8 +76,7 @@ beforeAll(() => {
 let counter = 0
 function newCard(): string {
   const path = join(WORK, `new-card-${counter++}.img`)
-  closeSync(openSync(path, 'w'))
-  truncateSync(path, NEW_BYTES)
+  makeSparse(path, NEW_BYTES)
   const fd = openSync(path, 'r+')
   const marker = Buffer.alloc(4 * MB, 0xaa)
   writeSync(fd, marker, 0, marker.length, SYSTEM_BYTES + 8 * MB)
