@@ -116,6 +116,13 @@ export type NewCardsEvent =
   | { type: 'next' }
   | { type: 'app-restarted' }
 
+/** After a stop. A card that was being written may be half done, so the page never says that nothing changed on it. */
+const STOPPED: Partial<Record<NewCardStep, string>> = {
+  'old-card': 'Stopped. Nothing on the old card was changed.',
+  'system-card': "Stopped. This card isn't finished, so don't use it in the handheld yet.",
+  'games-card': "Stopped. This card isn't finished yet. What was copied so far stays on it."
+}
+
 export function initialState(): NewCardsState {
   return {
     step: 'old-card',
@@ -345,7 +352,7 @@ export function nextState(state: NewCardsState, event: NewCardsEvent, ctx: NewCa
 
   if (event.type === 'stop') {
     if (s.phase !== 'working') return s
-    return { ...s, phase: 'stopped', progress: null, eraseTyped: s.eraseTyped, reason: 'Stopped. Nothing on the card was changed.' }
+    return { ...s, phase: 'stopped', progress: null, eraseTyped: s.eraseTyped, reason: STOPPED[s.step] ?? 'Stopped.' }
   }
 
   if (event.type === 'password-declined') {
