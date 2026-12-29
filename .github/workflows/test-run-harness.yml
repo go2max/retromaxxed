@@ -63,7 +63,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $bash = 'C:\msys64\usr\bin\bash.exe'
-          & $bash -c "pacman -S --noconfirm --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-make mingw-w64-x86_64-zlib"
+          & $bash -c "/usr/bin/pacman -Sy --noconfirm && /usr/bin/pacman -S --noconfirm --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-make mingw-w64-x86_64-zlib"
           if ($LASTEXITCODE -ne 0) { throw 'pacman could not install the MinGW tools' }
           & $bash -c "sh tools/test-run-harness/ci-windows.sh"
           if ($LASTEXITCODE -ne 0) { throw 'the harness did not build' }
@@ -84,7 +84,17 @@ jobs:
           exe=""
           if [ "$RUNNER_OS" = "Windows" ]; then exe=".exe"; fi
           RK_TEST_RUN_HARNESS="$(node -p "require('path').resolve('harness-out', 'harness$exe')")" \
-            npx vitest run test/test-run-native.test.ts
+            npx vitest run test/test-run-native.test.ts test/test-run-quick.test.ts
+
+      # The mGBA build logs, only when something failed, so the cause can be read from the run.
+      - name: Upload the build logs (on failure)
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: test-run-harness-logs-${{ matrix.name }}
+          path: harness-build/mgba-build/*.log
+          if-no-files-found: ignore
+          retention-days: 5
 
       - name: Upload the program and its checksum
         if: always()
