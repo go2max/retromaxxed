@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { WHY_CHOICES, WHY_WORDS, type WhyChoice } from '../../../core/fix-recipe-words'
-import type { RecipeLook, RecipeOpen, RecipeOptions, RecipePreview } from '../../../preload/handheld-api'
+import type { RecipeLook, RecipeOpen, RecipeOptions, RecipePreview, RecipeSuggestion } from '../../../preload/handheld-api'
 import './handheld.css'
 
 /*
@@ -22,6 +22,35 @@ function lookText(look: RecipeLook): string {
   return parts.join(' ')
 }
 
+/** The app's suggestion for one game, with its reason. A broken disc or a PSP game says that first, with no emulator. */
+function SuggestionBlock({
+  suggestion,
+  onChange,
+  onUse
+}: {
+  suggestion: RecipeSuggestion
+  onChange: () => void
+  onUse: (choice: { emulator: string; core: string | null; label: string }) => void
+}) {
+  if (suggestion.kind === 'problem') return <p className="small warn-text recipe-step">{suggestion.text}</p>
+  if (suggestion.kind === 'leave') return <p className="muted small recipe-step">{suggestion.reason}</p>
+  return (
+    <div className="recipe-step">
+      <p className="recipe-label">Suggested emulator</p>
+      <p className="small">{suggestion.label}</p>
+      <p className="muted small">{suggestion.reason}</p>
+      <div className="inline-actions">
+        <button type="button" className="outline" onClick={() => onUse({ emulator: suggestion.value.emulator, core: suggestion.value.core, label: suggestion.label })}>
+          Use it
+        </button>
+        <button type="button" className="link" onClick={onChange}>
+          Change
+        </button>
+      </div>
+    </div>
+  )
+}
+
 export function RecipePanel({ driveId, gameId, title, consoleName }: { driveId: string; gameId: string; title: string; consoleName: string }) {
   const [options, setOptions] = useState<RecipeOptions | null>(null)
   const [where, setWhere] = useState('')
@@ -37,9 +66,13 @@ export function RecipePanel({ driveId, gameId, title, consoleName }: { driveId: 
   const [emulatorVersion, setEmulatorVersion] = useState('')
   const [preview, setPreview] = useState<RecipePreview | null>(null)
   const [saved, setSaved] = useState<string | null>(null)
+  /** "auto": the app's suggestion with Change. "manual": every choice open. The person's pick stays until the game or card changes. */
+  const [mode, setMode] = useState<'auto' | 'manual'>('auto')
 
   useEffect(() => {
     let live = true
+    setMode('auto')
+    setPick(-1)
     void window.studio.recipeOptions(driveId, gameId).then((next) => {
       if (!live || !next) return
       setOptions(next)
@@ -145,9 +178,26 @@ export function RecipePanel({ driveId, gameId, title, consoleName }: { driveId: 
             {lookText(look)}
           </p>
         )}
+        {look?.status === 'read' && look.fixes && (look.fixes.offer.length > 0 || look.fixes.readOnly.length > 0) && (
+          <div className="recipe-step">
+            <p className="recipe-label">Known fixes for this file</p>
+            {[...look.fixes.offer, ...look.fixes.readOnly].map((fix) => (
+              <div key={fix.id} className="small">
+                <p>
+                  {fix.title}
+                  {fix.readOnly ? ' (for reading only)' : ''}
+                </p>
+                <p className="muted">{fix.seen}</p>
+                <p className="muted">{fix.check}</p>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
-      {options && options.emulators.length > 0 && (
+      {options && options.suggestion && mode === 'auto' && <SuggestionBlock suggestion={options.suggestion} onChange={() => setMode('manual')} onUse={(choice) => void doTryEmulator(choice)} />}
+
+      {options && options.emulators.length > 0 && (mode === 'manual' || !options.suggestion || options.suggestion.kind === 'problem' || options.suggestion.kind === 'leave') && (
         <div className="recipe-step">
           <p className="recipe-label">Try another emulator for this game</p>
           <div className="inline-actions">

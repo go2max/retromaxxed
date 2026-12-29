@@ -62,7 +62,10 @@ const progressListener = (channel: string) => (callback: (progress: BackupProgre
 
 export type RecipeLook =
   | { status: 'unreadable' | 'differs'; reason: string }
-  | { status: 'read'; size: number; biosMissing: boolean; archiveDamaged: boolean; notes: string[] }
+  | { status: 'read'; size: number; biosMissing: boolean; archiveDamaged: boolean; notes: string[]; fixes?: RecipeKnownFixes }
+/** Known fixes for this exact file (matched by name, size and checksum). Words only: no paths or checksums. */
+export interface RecipeKnownFixView { id: string; title: string; seen: string; check: string; undo: string; readOnly: boolean }
+export interface RecipeKnownFixes { offer: RecipeKnownFixView[]; readOnly: RecipeKnownFixView[] }
 export type RecipeOpen =
   | { status: 'ok'; token: string; title: string; system: string; why: string; brokeAt: string; emulatorVersion: string; kind: string; changedBytes: number | null }
   | { status: 'failed'; reason: string }

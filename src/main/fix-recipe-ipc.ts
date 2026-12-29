@@ -12,6 +12,16 @@ import { checkDrive } from '../core/safety'
 import type { Drive } from '../core/types'
 import type { Busy } from '../preload/handheld-api'
 import { recordEntry, cardName } from './record'
+import rawPatches from '../../data/patches.json'
+import { readPatchList, type PatchEntry } from '../core/patches-list'
+import { matchFixesForFile } from '../core/patches-match'
+
+const KNOWN_FIXES = readPatchList(JSON.stringify(rawPatches)).entries
+
+/** The words the panel shows for one known fix. No file names, paths or checksums. */
+function fixView(e: PatchEntry) {
+  return { id: e.id, title: e.title, seen: e.seen, check: e.check, undo: e.undo, readOnly: e.state === 'idea' }
+}
 
 /*
  * The window's side of a fix recipe. The window sends ids and typed words only. Recipe files are picked here,
@@ -94,6 +104,12 @@ export function registerRecipeIpc(deps: RecipeIpcDeps): void {
     const result = await lookAtGame(drive, gameId)
     const out: Record<string, unknown> = {}
     for (const key of WINDOW_LOOK_KEYS) if (key in result) out[key] = (result as unknown as Record<string, unknown>)[key]
+    // Known fixes for this exact file: matched by name, size and checksum only (#350 step 4).
+    if (result.status === 'read') {
+      const name = gameId.slice(gameId.lastIndexOf('/') + 1)
+      const matched = matchFixesForFile(KNOWN_FIXES, { name, bytes: result.size, sha256: result.sha256 })
+      out.fixes = { offer: matched.offer.map(fixView), readOnly: matched.readOnly.map(fixView) }
+    }
     return out
   })
 
