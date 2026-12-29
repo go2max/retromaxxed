@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { HandheldSettings, HandheldStatus, LastPlayedPlan } from '../../../core/handheld-types'
 import type { Busy, PictureOutcome } from '../../../preload/handheld-api'
-import { BUSY_TEXT, FAILED_TEXT, REMOVED_TEXT, isBusy } from './text'
+import { BUSY_TEXT, FAILED_TEXT, REMOVED_TEXT, SAVE_COPIES_REMOVE_TEXT, isBusy } from './text'
 
 export type ReadState = { status: 'loading' } | { status: 'ready'; value: HandheldStatus } | { status: 'busy' } | { status: 'error' }
 
@@ -39,11 +39,13 @@ const PICTURE_MESSAGES: Record<Extract<PictureOutcome, { status: 'failed' }>['re
   other: FAILED_TEXT,
   'settings-unreadable': FAILED_TEXT,
   'all-hidden': FAILED_TEXT,
-  'games-unreadable': FAILED_TEXT
+  'games-unreadable': FAILED_TEXT,
+  'no-kid-games': FAILED_TEXT,
+  'effect-not-listed': FAILED_TEXT
 }
 
 function sameSettings(a: HandheldSettings, b: HandheldSettings): boolean {
-  return a.startupVolume === b.startupVolume && a.timeZone === b.timeZone && a.backgrounds === b.backgrounds && a.screensaver === b.screensaver && a.recordGames === b.recordGames && a.setClock === b.setClock
+  return a.startupVolume === b.startupVolume && a.timeZone === b.timeZone && a.backgrounds === b.backgrounds && a.screensaver === b.screensaver && a.recordGames === b.recordGames && a.saveCopies === b.saveCopies && a.setClock === b.setClock
 }
 
 function sameChoices(a: Record<string, string>, b: Record<string, string>): boolean {
@@ -223,10 +225,12 @@ export function useHandheld(driveId: string) {
 
   const save = useCallback(async () => {
     if (!draft || !base || !draftChoices || saving) return
+    // Turning the save copies off: ask whether the copies on the cards go too. Nothing is removed unless the answer is yes.
+    const removeCopies = base.settings.saveCopies && !draft.saveCopies && window.confirm(SAVE_COPIES_REMOVE_TEXT)
     setSaving(true)
     setSaveNote(null)
     try {
-      const outcome = await window.studio.saveHandheld(driveId, draft, base.version, draftChoices)
+      const outcome = await window.studio.saveHandheld(driveId, draft, base.version, draftChoices, removeCopies)
       if (!mounted.current) return
       if (outcome === null) setSaveNote({ tone: 'warn', text: REMOVED_TEXT })
       else if (isBusy(outcome)) setSaveNote({ tone: 'warn', text: BUSY_TEXT })
@@ -246,7 +250,16 @@ export function useHandheld(driveId: string) {
       } else if (outcome.status === 'failed') {
         setSaveNote({
           tone: 'warn',
-          text: outcome.reason === 'invalid' ? "Those settings can't be saved. Check the volume and try again." : FAILED_TEXT
+          text:
+            outcome.reason === 'invalid'
+              ? "Those settings can't be saved. Check the volume and try again."
+              : outcome.reason === 'no-kid-games'
+                ? 'No games are marked for children on this card, so Kid mode was not saved. Nothing was written.'
+                : outcome.reason === 'games-unreadable'
+                  ? "Some game lists on this card couldn't be read, so Kid mode was not saved. Nothing was written."
+                  : outcome.reason === 'effect-not-listed'
+                    ? 'One of the screen effects is not on the handheld any more, so nothing was saved. Pick another effect or None.'
+                    : FAILED_TEXT
         })
       }
     } catch {

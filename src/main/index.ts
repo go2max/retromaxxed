@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { homedir, hostname, release, tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
+import { currentVault, placeFailureReason, refreshPlace, registerBackupPlace } from './backup-place'
 import { biosTotals, checkBackup, createBackup, listBackups, planBackup } from '../core/backup'
 import { readCheckRecords, saveCheckRecord } from '../core/backup-checks'
 import { checkArtwork, openArtReader, type ArtReader } from '../core/artwork'
@@ -60,6 +61,7 @@ import { moveReading } from './move'
 import { handheldChecking } from './handheld'
 import { toolsRunning } from './tools'
 import { applySavedTheme, registerThemeHandlers, windowBackground } from './theme'
+import { installHelpGate, loadHelpLevel, registerHelpLevelHandlers } from './help-level'
 import { registerTools } from './tools'
 import { registerSaveHandlers } from './saves'
 import type {
@@ -336,10 +338,22 @@ function computerName(): string {
   return 'Linux'
 }
 
+/** The backup and save-copy folder. Null while the chosen place is missing or not usable: nothing is written elsewhere. */
 function vaultFor(drive: Drive): string | null {
   if (drive.id === 'sample') return sampleBackupFolder
-  return join(app.getPath('documents'), 'RK3326 Studio', 'Backups')
+  return currentVault()
 }
+
+registerBackupPlace({
+  claim: () => {
+    if (busy) return false
+    busy = true
+    return true
+  },
+  release: () => {
+    busy = false
+  }
+})
 
 /** Sends progress at most about ten times a second, and always the last one. */
 function progressSender(sender: WebContents, channel: string = 'backup:progress') {
@@ -367,6 +381,9 @@ function progressSender(sender: WebContents, channel: string = 'backup:progress'
     flush
   }
 }
+
+// Every card handler below goes through the help gate: nothing on a card is read until the person has answered the first question.
+installHelpGate()
 
 // The window can only ask for these things. It never sends a file path, so it can't point us at a computer's own files.
 registerTools({
@@ -675,8 +692,10 @@ ipcMain.handle('backup:create', async (event, id: unknown): Promise<BackupOutcom
   try {
     const drive = await findDrive(id)
     if (!drive) return null
+    // Look at the chosen folder now, so a folder that went away since the last look stops the backup.
+    if (drive.id !== 'sample' && (await refreshPlace()).kind !== 'ok') return { status: 'failed', reason: placeFailureReason() }
     const vault = vaultFor(drive)
-    if (!vault) return { status: 'failed', reason: 'other' }
+    if (!vault) return { status: 'failed', reason: placeFailureReason() }
     return await createBackup(drive, vault, progress.send)
   } catch {
     return { status: 'failed', reason: 'other' }
@@ -1113,6 +1132,7 @@ ipcMain.handle('cheats:save', async (_event, id: unknown, gameId: unknown, codes
 })
 
 registerThemeHandlers()
+registerHelpLevelHandlers()
 
 ipcMain.handle('links:project', () => shell.openExternal(SITE))
 ipcMain.handle('links:handheld-app', () => shell.openExternal(handheldSourceUrl(__BUILD_COMMIT__)))
@@ -1255,6 +1275,8 @@ void app.whenReady().then(() => {
   registerCrashHandlers(cleanupBlocked, changeSentenceForBanner)
   registerSettingsPlaceHandlers()
   if (runSelfCheckIfRequested()) return
+  // The answer to the first question is read before any card can be asked for.
+  loadHelpLevel()
   // The theme is set before the window exists, so the first paint already uses it.
   applySavedTheme()
   createWindow()
