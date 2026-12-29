@@ -11,6 +11,7 @@
 // The parent checks every line. This file is not trusted to be right, only to be separate.
 import { createHash } from 'node:crypto'
 import { argv, stdin, stdout, exit } from 'node:process'
+import { pathToFileURL } from 'node:url'
 
 const MAX_HEADER = 1024 * 1024
 const MAX_GAME = 64 * 1024 * 1024
@@ -69,7 +70,8 @@ async function main() {
   if (!coreFile) fail('no emulator core is installed')
   let createCore
   try {
-    ;({ createCore } = await import(coreFile))
+    // A bare Windows path (C:\...) is not a valid import specifier; a file URL works everywhere.
+    ;({ createCore } = await import(pathToFileURL(coreFile).href))
   } catch {
     fail('could not start the emulator core')
   }
