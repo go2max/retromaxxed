@@ -554,6 +554,7 @@ install_payloads() {
 
 install_all() {
   local failed=0
+  note_copy_to_card
   remove_old_names
   install_payloads || failed=1
   if [ "$failed" = 0 ]; then
@@ -783,6 +784,8 @@ main() {
   fi
   # The card must take a write before anything else: a read-only or full card gets one screen, and nothing is tried.
   if ! card_write_check; then
+    SAID="The card could not be written: $CARD_WRITE_REASON."
+    note_failure "the card check" >/dev/null
     ui_msg "This handheld can't write to its card right now. Games can't save either.
 Reason: $CARD_WRITE_REASON.
 Take the card to your computer and open RK3326 Studio."
