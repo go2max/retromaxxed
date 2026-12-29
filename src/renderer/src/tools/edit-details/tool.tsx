@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ToolScreen, ToolScreenProps } from '../index'
 import './tool.css'
-import { hasFields, isStars, validateFields, type Fields, type FlagChoice, type TextChoice, type TextPick } from './fields'
+import { hasFields, isStars, LEAVE_TEXT, validateFields, type Fields, type FlagChoice, type TextChoice, type TextPick } from './fields'
 
 /* The screen only shows and collects choices. The main process checks every value again and does the change. */
 
@@ -92,7 +92,7 @@ function show(value: string): string {
   return value === '' ? 'none' : value
 }
 
-export function EditDetails({ driveId, run, progress }: ToolScreenProps) {
+export function EditDetails({ driveId, run, progress, onUnsaved }: ToolScreenProps) {
   const [consoles, setConsoles] = useState<ConsoleChoice[] | null>(null)
   const [consoleNote, setConsoleNote] = useState<string | null>(null)
   const [folder, setFolder] = useState('')
@@ -175,12 +175,18 @@ export function EditDetails({ driveId, run, progress }: ToolScreenProps) {
 
   const fieldProblem = validateFields(fields)
   const canPreview = selected.size > 0 && hasFields(fields) && fieldProblem === null && !busy
-  const unsaved = hasFields(fields) || preview !== null
+  const unsaved = hasFields(fields)
+
+  // Tell the Tools tab, so Back, Escape and switching tab ask first. Cleared when this screen goes away.
+  useEffect(() => {
+    onUnsaved?.(unsaved)
+  }, [unsaved, onUnsaved])
+  useEffect(() => () => onUnsaved?.(false), [onUnsaved])
 
   /** Asks before the choices on screen are dropped. */
   function switchConsole(next: string) {
     if (next === folder) return
-    if (unsaved && !window.confirm('Leave without applying? Your choices and preview will be dropped.')) return
+    if (unsaved && !window.confirm(LEAVE_TEXT)) return
     void loadGames(next)
   }
 

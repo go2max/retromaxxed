@@ -159,9 +159,9 @@ describe('diagnose: which cause wins', () => {
     expect(d.cause).toBe('missing-files')
     const put = d.steps.find((s) => s.screen === 'backup')
     expect(put?.text).toContain('2026-03-01')
-    expect(put?.text).toContain('by hand')
-    // The file isn't on the card, so there is nothing to rename first.
-    expect(put?.text).not.toContain('.old')
+    expect(put?.text).toContain('On the Backup tab, put back')
+    // The file isn't on the card, so there is no file to keep.
+    expect(put?.text).not.toContain('Undo')
   })
 
   it('says there is no hardware file at all', () => {
@@ -184,9 +184,9 @@ describe('diagnose: which cause wins', () => {
     expect(d.sureness).toBe('likely')
     expect(d.explanation.join(' ')).toContain('This file is different from your backup of 2026-02-14')
     const restore = d.steps.find((s) => s.screen === 'backup')
-    expect(restore?.text).toContain('by hand')
+    expect(restore?.text).toContain('On the Backup tab, put back')
     expect(restore?.text).toContain('rk3326-r35s-linux.dtb')
-    expect(restore?.text).toContain('rk3326-r35s-linux.dtb.old')
+    expect(restore?.text).toContain('Undo can put it back')
     expect(d.steps.some((s) => s.screen === 'files' && s.text.includes('2026-02-14'))).toBe(false)
     expect(d.helpBundle).toBe(false)
   })

@@ -249,11 +249,11 @@ function Row({ change, changes }: { change: ChangeRecord; changes: ChangesView }
           >
             <p>{change.removes ? `Remove ${fileCount(change.files)}?` : `Put ${fileCount(change.files)} back?`}</p>
             <div className="inline-actions">
-              <button type="button" className="primary" autoFocus disabled={locked} onClick={() => changes.undo(change.id)}>
-                {change.removes ? 'Remove' : 'Put back'}
-              </button>
-              <button type="button" className="outline" onClick={() => changes.setConfirming(null)}>
+              <button type="button" className="outline" autoFocus onClick={() => changes.setConfirming(null)}>
                 Cancel
+              </button>
+              <button type="button" className="primary" disabled={locked} onClick={() => changes.undo(change.id)}>
+                {change.removes ? 'Remove' : 'Put back'}
               </button>
             </div>
           </div>

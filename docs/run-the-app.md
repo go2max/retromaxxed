@@ -19,7 +19,7 @@ The downloads are built by the **Package** workflow in GitHub Actions.
 
 GitHub wraps each artifact in its own zip file. Unzip the artifact first, then unzip or run what is inside it.
 
-Artifacts are kept for 14 days. After that, run the workflow again from the **Actions** tab (**Run workflow**) to get new ones.
+Artifacts are kept for 5 days. After that, a maintainer can build new ones by adding the label "build downloads" to the pull request into main.
 
 Each artifact also has a small `smoke/*.json` report. It lists the checks the app passed on the build machine. It holds no personal data.
 

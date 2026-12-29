@@ -390,3 +390,53 @@ describe('planImport: playlists with discs (two levels at most)', () => {
     expect(plan.items.map((i) => i.status)).toEqual(['ready', 'ready'])
   })
 })
+
+describe('planImport: warnings about what is already on the card', () => {
+  const onCard = (...names: string[]) => names.map((fileName) => ({ folder: 'gba', fileName }))
+
+  it('warns when the card has the same game from another region, and still copies it', () => {
+    const plan = planImport(base({ files: [file('Metroid Fusion (Europe).gba')], cardGames: onCard('Metroid Fusion (USA).gba') }))
+    expect(plan.items[0]).toMatchObject({ status: 'ready', rel: 'gba/Metroid Fusion (Europe).gba' })
+    expect(plan.items[0]!.warning).toContain('most likely the same game in another region')
+    expect(plan.items[0]!.warning).toContain('Metroid Fusion (USA).gba')
+  })
+
+  it('does not warn for a different game, the same region, or a name with no region', () => {
+    const plan = planImport(
+      base({
+        files: [file('Metroid Zero (USA).gba'), file('Metroid Fusion (USA) (Rev 1).gba'), file('Metroid Fusion.gba')],
+        cardGames: onCard('Metroid Fusion (USA).gba')
+      })
+    )
+    expect(plan.items.map((i) => i.warning)).toEqual([null, null, null])
+  })
+
+  it('does not warn when the tags differ, such as a translation', () => {
+    const plan = planImport(
+      base({ files: [file('Metroid Fusion (Europe) (T+Eng).gba')], cardGames: onCard('Metroid Fusion (USA).gba') })
+    )
+    expect(plan.items[0]!.warning).toBeNull()
+  })
+
+  it('does not warn across consoles', () => {
+    const plan = planImport(
+      base({ files: [file('Metroid Fusion (Europe).gba')], cardGames: [{ folder: 'nes', fileName: 'Metroid Fusion (USA).nes' }] })
+    )
+    expect(plan.items[0]!.warning).toBeNull()
+  })
+
+  it('shows a name clash as a refusal that says it is skipped and nothing is replaced', () => {
+    const plan = planImport(base({ files: [file('Mario.gba')], existing: new Set(['gba/mario.gba']) }))
+    expect(plan.items[0]!.reason).toBe('a file with this name is already on the card, so it will be skipped. Nothing is replaced.')
+  })
+
+  it('handles a card with 10,000 games without trouble', () => {
+    const cardGames = Array.from({ length: 10_000 }, (_, n) => ({ folder: 'gba', fileName: `Game ${n} (USA).gba` }))
+    const files = Array.from({ length: 1000 }, (_, n) => file(`Game ${n} (Europe).gba`))
+    const started = Date.now()
+    const plan = planImport(base({ files, cardGames }))
+    expect(plan.items.every((i) => i.warning?.includes('most likely the same game in another region'))).toBe(true)
+    // Comparing every file with every game takes far longer than this.
+    expect(Date.now() - started).toBeLessThan(5000)
+  })
+})

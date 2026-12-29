@@ -51,7 +51,7 @@ const DEFAULTS: HelperDeps = {
 }
 
 type Result =
-  | { token: string; status: 'done'; bytes: number }
+  | { token: string; status: 'done'; bytes: number; checked: boolean }
   | { token: string; status: 'refused'; reason: string }
   | { token: string; status: 'failed'; outcome: FlashOutcome; firstMismatch: number | null }
 
@@ -161,6 +161,7 @@ export async function runHelper(argv: string[], overrides: Partial<HelperDeps> =
     const result: WriteResult = await writeImage(job.targetId, job.imagePath, {
       cardBytes: job.expectedSize,
       image: { size: job.imageSize, sha256: job.imageSha256 },
+      verify: job.verify,
       prepare,
       openDevice: (id, purpose) => deps.openDevice(id, purpose),
       afterHeadWrite: () => afterHeadWrite(platform, job.targetId, runner),
@@ -170,7 +171,7 @@ export async function runHelper(argv: string[], overrides: Partial<HelperDeps> =
       },
       signal: controller.signal
     })
-    if (result.outcome.status === 'done') return finish({ token: job.token, status: 'done', bytes: result.outcome.bytes })
+    if (result.outcome.status === 'done') return finish({ token: job.token, status: 'done', bytes: result.outcome.bytes, checked: result.outcome.checked })
     if (result.outcome.status === 'refused') return finish({ token: job.token, status: 'refused', reason: result.outcome.reason })
     return finish({ token: job.token, status: 'failed', outcome: result.outcome, firstMismatch: result.firstMismatch })
   } finally {

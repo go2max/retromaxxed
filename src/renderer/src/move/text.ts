@@ -98,10 +98,18 @@ const REFUSAL_WORDS: Record<FlashRefusal, string> = {
 
 /** What happened to the card after a write, in plain words, and what to do next. */
 export function flashOutcomeText(outcome: FlashOutcome): { title: string; body: string; next: string; tone: 'good' | 'bad' } {
+  if (outcome.status === 'done' && !outcome.checked) {
+    return {
+      title: 'The new card is written. It is not checked.',
+      body: 'You chose to skip the check, so nothing shows that the card matches the image. If the handheld does not start, write the card again and keep the check on.',
+      next: 'Next: choose your handheld.',
+      tone: 'bad'
+    }
+  }
   if (outcome.status === 'done') {
     return {
-      title: 'The new card is written.',
-      body: 'The card now holds the system. Nothing else was changed.',
+      title: 'The new card is written and checked.',
+      body: `${outcome.bytes.toLocaleString()} bytes were read back and match the image. Nothing else was changed.`,
       next: 'Next: choose your handheld.',
       tone: 'good'
     }
@@ -125,7 +133,7 @@ export function flashOutcomeText(outcome: FlashOutcome): { title: string; body: 
   if (outcome.reason === 'card-removed') {
     return {
       title: 'The card was taken out during the write.',
-      body: 'It may be part-written. Plug it back in.',
+      body: 'It may be part-written, and it was not verified. Plug it back in.',
       next: 'Write it again, to this card, before you use it.',
       tone: 'bad'
     }
