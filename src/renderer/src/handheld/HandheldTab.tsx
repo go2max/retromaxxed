@@ -86,6 +86,12 @@ function Volume({ view }: { view: HandheldState }) {
     <section className="section" aria-labelledby="hh-volume">
       <h2 id="hh-volume">Startup volume</h2>
       <p className="muted">The handheld restarts at full volume. Set a volume here and it is applied at each start.</p>
+      <p className="muted small">
+        {view.base && view.base.settings.startupVolume !== null
+          ? `The card has ${view.base.settings.startupVolume} at start-up. Nothing is suggested here.`
+          : 'The card has no start-up volume. Nothing is suggested: the handheld keeps its own.'}{' '}
+        Brightness and sleep are not known to this app on any card, so they are not filled in or changed.
+      </p>
       <label className="check-line">
         <input type="checkbox" checked={set} onChange={(event) => view.updateDraft({ startupVolume: event.target.checked ? 50 : null })} />
         <span>Set the volume at start-up</span>
