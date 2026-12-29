@@ -33,8 +33,7 @@ All under 2 s, so nothing was made faster.
 
 ## Not done, not tested
 - Launching a game. Shoulder buttons (the app reads only the d-pad and two buttons).
-- No screenshots: `dialog` is not installed here, so the menus ran through the fake dialog.
-- Not run on a real handheld.
+- No screenshots (`dialog` not installed here); not run on a real handheld.
 
 ## If this breaks, look at
 - `find_state_save` and `find_state_load`.
