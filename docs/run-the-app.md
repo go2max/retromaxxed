@@ -66,4 +66,4 @@ The app can check GitHub for a newer version. When it starts it does this by its
 
 ## Settings, backups and history
 
-The only settings file is the update switch (`app-update.json` in the app's data folder). Backups go to `Documents/RK3326 Studio/Backups` on this computer. The change history for a card is kept on that card, in its `.rk3326-studio` folder. These downloads work the same way as an installed copy.
+The only settings file is the update switch (`app-update.json` in the app's data folder). Backups go to `Documents/RK3326 Studio/Backups` on this computer, unless you choose another folder in the Backup tab ("Where backups are kept"). Some sync folders (Dropbox, iCloud, Google Drive) are fine; a card or removable drive is refused. The change history for a card is kept on that card, in its `.rk3326-studio` folder. These downloads work the same way as an installed copy.
