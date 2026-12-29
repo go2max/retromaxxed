@@ -488,6 +488,89 @@ describe('the app side: startFlash', () => {
     expect(outcome).toEqual({ status: 'failed', reason: 'other', cardTouched: false })
   })
 
+  // macOS: the card check (issue 365) runs before the password prompt. The open is injected; no device is opened.
+  const macDeps = (f: Fixture, over: Partial<FlashDeps> = {}): FlashDeps =>
+    appDeps(f, { platform: 'darwin', listDrives: async () => [drive({ id: MAC_CARD })], ...programPaths('darwin'), ...over })
+  const macRequest = (f: Fixture) => request(f, { target: { id: MAC_CARD, name: 'Reader', size: CARD_SIZE, partitions: [part()] } })
+  const eperm = async () => {
+    throw Object.assign(new Error('EPERM'), { code: 'EPERM' })
+  }
+
+  it('macOS: a card the Mac will not open (EPERM) starts no helper, asks for no password, and changes nothing', async () => {
+    const f = await fixture()
+    const before = await hashFile(f.card)
+    const launches: string[] = []
+    const outcome = await startFlash(macRequest(f), macDeps(f, {
+      rawOpen: eperm,
+      runner: async (file) => {
+        launches.push(file)
+        return { stdout: '', stderr: '' }
+      }
+    }))
+    expect(outcome).toEqual({ status: 'failed', reason: 'not-permitted', cardTouched: false })
+    expect(launches).toEqual([])
+    expect(await hashFile(f.card)).toBe(before)
+    expect(await noLeftovers()).toBe(true)
+  })
+
+  it('macOS: the removable-volume question (the open) comes before the password prompt', async () => {
+    const f = await fixture()
+    const order: string[] = []
+    const outcome = await startFlash(macRequest(f), macDeps(f, {
+      rawOpen: async (path) => {
+        order.push(`open ${path}`)
+        return { close: async () => void order.push('close') }
+      },
+      runner: async (file) => {
+        order.push(`launch ${file}`)
+        throw declinedError('darwin')
+      }
+    }))
+    expect(outcome).toEqual({ status: 'declined' })
+    expect(order).toEqual([`open /dev/rdisk4`, 'close', 'launch /usr/bin/osascript'])
+  })
+
+  it('macOS: EACCES is expected and goes on to the password prompt', async () => {
+    const f = await fixture()
+    const launches: string[] = []
+    const outcome = await startFlash(macRequest(f), macDeps(f, {
+      rawOpen: async () => {
+        throw Object.assign(new Error('EACCES'), { code: 'EACCES' })
+      },
+      runner: async (file) => {
+        launches.push(file)
+        throw declinedError('darwin')
+      }
+    }))
+    expect(outcome).toEqual({ status: 'declined' })
+    expect(launches).toEqual(['/usr/bin/osascript'])
+  })
+
+  // Windows is not run here: its launch needs a drive-letter job path, which a Linux test folder cannot have. mac-access.test.ts covers win32.
+  it('linux: the macOS card check is never run, and the launch goes on', async () => {
+    const platform = 'linux' as const
+    const f = await fixture()
+    let opened = 0
+    let launches = 0
+    const outcome = await startFlash(request(f, { target: { id: cardIdFor(platform), name: 'Reader', size: CARD_SIZE, partitions: [part()] } }), appDeps(f, {
+      platform,
+      listDrives: async () => [drive({ id: cardIdFor(platform) })],
+      ...programPaths(platform),
+      rawOpen: async () => {
+        opened++
+        throw Object.assign(new Error('EPERM'), { code: 'EPERM' })
+      },
+      runner: async () => {
+        launches++
+        throw declinedError(platform)
+      }
+    }))
+    // Off macOS the card is not opened by this check: the launch goes on (the helper's own checks run there).
+    expect(opened).toBe(0)
+    expect(launches).toBe(1)
+    expect(outcome).not.toEqual({ status: 'failed', reason: 'not-permitted', cardTouched: false })
+  })
+
   it('an unsafe path to the helper is refused before the job is made', async () => {
     const f = await fixture()
     const outcome = await startFlash(request(f), appDeps(f, { helperPath: '/opt/a;b/helper.js' }))

@@ -154,6 +154,8 @@ jobs:
             bin=$(find "$app/Contents/MacOS" -maxdepth 1 -type f | head -n 1)
             # The seal must be whole, or a downloaded copy is called "damaged".
             codesign --verify --deep --strict --verbose=2 "$app"
+            # The reason macOS shows for removable volumes must be in the app's Info.plist (issue 365).
+            grep -q NSRemovableVolumesUsageDescription "$app/Contents/Info.plist"
             rm -f "$report"
             if [ "$arch" = x64 ]; then
               # The Intel build runs on this Apple silicon runner through Rosetta.

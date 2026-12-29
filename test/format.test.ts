@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { Drive, Partition } from '../src/core/types'
 import type { CommandRunner } from '../src/core/flash/platform'
 import { checkFormatTarget, formatGamesCard, checkFormattedCard, type FormatDeps, type FormatRequest, type FormatTarget } from '../src/core/flash/format'
+import { NOT_PERMITTED_TEXT } from '../src/core/flash/mac-access-words'
 import {
   DEFAULT_GAMES_LABEL,
   folderProblem,
@@ -527,6 +528,31 @@ describe('the whole flow from the app, with the helper run in-process', () => {
     }
     expect(await formatGamesCard(requestFor('linux'), deps)).toEqual({ status: 'declined' })
     expect(fake.calls).toEqual([])
+  })
+
+  it('macOS: a card the Mac will not open is refused before the password prompt: nothing runs, the words say why', async () => {
+    const fake = fakeComputer('darwin')
+    const deps = await appDeps('darwin', fake, { rawOpen: async () => { throw Object.assign(new Error('EPERM'), { code: 'EPERM' }) } })
+    const events: string[] = []
+    deps.runner = async (file) => {
+      events.push(`launch ${file}`)
+      throw new Error('must not run')
+    }
+    const outcome = await formatGamesCard(requestFor('darwin'), deps)
+    expect(outcome).toEqual({ status: 'failed', cardTouched: false, reason: 'not-permitted', text: NOT_PERMITTED_TEXT })
+    expect(events).toEqual([])
+  })
+
+  it('macOS: the card check runs before the launch, and a yes from it goes on to the password prompt', async () => {
+    const fake = fakeComputer('darwin')
+    const events: string[] = []
+    const deps = await appDeps('darwin', fake, { rawOpen: async (path) => { events.push(`open ${path}`); return { close: async () => undefined } } })
+    deps.runner = async (file) => {
+      events.push(`launch ${file}`)
+      throw Object.assign(new Error('dismissed'), { code: 1, stdout: '', stderr: 'User canceled. (-128)' })
+    }
+    expect(await formatGamesCard(requestFor('darwin'), deps)).toEqual({ status: 'declined' })
+    expect(events).toEqual(['open /dev/rdisk4', 'launch /usr/bin/osascript'])
   })
 
   it('a stopped format is failed with the card state, never ready', async () => {

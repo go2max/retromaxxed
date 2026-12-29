@@ -10,6 +10,7 @@ import { buildMenuCsv, readMenuStats } from '../core/menu-stats'
 import { isOnCard, writeExportFile } from '../core/library-export'
 import { allConsoles, consoleInfo, consoleName } from '../core/consoles'
 import { countKidGames, kidSaveRefusal, type KidGamesCount } from '../core/kid-mode'
+import { readConsoleCores, saveConsoleCores, type ConsoleCoresRead } from '../core/console-cores-card'
 import { addBackground, HELPER_FILE, installHelper, isZoneName, readConsoleMenu, readHandheld, readWifiCheck, removeBackground, requestRemoval, saveConsoleMenu, saveSettings, type ConsoleMenuStatus } from '../core/handheld'
 import type { GameCheckReport, GameFix, HandheldSettings } from '../core/handheld-types'
 import { playReport, readPlays, suggestNext, writeBadges, writeSuggestions } from '../core/play'
@@ -51,7 +52,7 @@ export interface HandheldDeps {
 }
 
 const FIX_KINDS = new Set(['switch-emulator', 'fix-track-names', 'move-to-folder', 'set-aside'])
-const SETTING_KEYS = ['startupVolume', 'timeZone', 'backgrounds', 'screensaver', 'recordGames', 'saveCopies', 'setClock'] as const
+const SETTING_KEYS = ['startupVolume', 'startupBrightness', 'timeZone', 'backgrounds', 'screensaver', 'recordGames', 'saveCopies', 'setClock'] as const
 const PICTURE_ID = /^bg-[0-9a-f]{12}-[A-Za-z0-9_-]{0,40}\.(png|jpg)$/
 const MAX_PICTURE_BYTES = 2 * 1024 * 1024
 const MAX_SOURCE_BYTES = 25 * 1024 * 1024
@@ -127,8 +128,9 @@ function isSettings(value: unknown): value is HandheldSettings {
   if (typeof value !== 'object' || value === null) return false
   const s = value as Record<string, unknown>
   const volumeOk = s.startupVolume === null || (typeof s.startupVolume === 'number' && Number.isInteger(s.startupVolume) && s.startupVolume >= 0 && s.startupVolume <= 100)
+  const brightnessOk = s.startupBrightness === undefined || s.startupBrightness === null || (typeof s.startupBrightness === 'number' && Number.isInteger(s.startupBrightness) && s.startupBrightness >= 20 && s.startupBrightness <= 100)
   const zoneOk = s.timeZone === null || isZoneName(s.timeZone)
-  return volumeOk && zoneOk && (s.backgrounds === 'off' || s.backgrounds === 'every-start' || s.backgrounds === 'every-day') && typeof s.screensaver === 'boolean' && typeof s.recordGames === 'boolean' && typeof s.saveCopies === 'boolean' && typeof s.setClock === 'boolean'
+  return volumeOk && brightnessOk && zoneOk && (s.backgrounds === 'off' || s.backgrounds === 'every-start' || s.backgrounds === 'every-day') && typeof s.screensaver === 'boolean' && typeof s.recordGames === 'boolean' && typeof s.saveCopies === 'boolean' && typeof s.setClock === 'boolean'
 }
 
 /** The console a game id belongs to: the first path part that is a known console folder. */
@@ -512,6 +514,33 @@ export function registerHandheld(deps: HandheldDeps): void {
         ])
       } else if (outcome.status === 'failed') {
         await recordEntry(drive, deps.vaultFor(drive), 'settings', 'Saving the console list failed', 'failed', [{ name: cardName('rk3326-studio/settings.conf') }])
+      }
+      return outcome
+    })
+  })
+
+  // Reading only: the report the handheld wrote at its last start, and the choice on the card.
+  ipcMain.handle('handheld:cores-read', async (_event, id: unknown): Promise<ConsoleCoresRead | null> => {
+    const drive = await deps.findDrive(id)
+    return drive ? readConsoleCores(drive) : null
+  })
+
+  ipcMain.handle('handheld:cores-save', async (_event, id: unknown, choices: unknown, version: unknown) => {
+    if (!Array.isArray(choices) || choices.length > 200 || (version !== null && typeof version !== 'string')) throw new Error('Invalid console choice')
+    const clean = choices.map((c) => {
+      const row = c as { system?: unknown; emulator?: unknown; core?: unknown }
+      if (typeof row.system !== 'string' || typeof row.emulator !== 'string' || typeof row.core !== 'string') throw new Error('Invalid console choice')
+      return { system: row.system, emulator: row.emulator, core: row.core }
+    })
+    return locked(deps, async () => {
+      const drive = await deps.findDrive(id)
+      if (drive && (await deps.writeBlocked(drive))) return { status: 'failed', reason: 'card-file-list' }
+      if (!drive) return null
+      const outcome = await saveConsoleCores(drive, clean, version)
+      if (outcome.status === 'done') {
+        await recordEntry(drive, deps.vaultFor(drive), 'settings', 'Chose the emulator per console', 'done', [
+          ...clean.map((c) => ({ name: `${cardName('rk3326-studio/console-cores.txt')}: ${c.system}`, to: `${c.emulator} / ${c.core}` }))
+        ])
       }
       return outcome
     })

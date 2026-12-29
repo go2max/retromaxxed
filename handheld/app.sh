@@ -299,14 +299,21 @@ ui_textbox() { # title file
 }
 
 # A list of choices. Prints the chosen name and returns 0; B, Escape or no dialog returns 1; 2 means the screen failed.
+# "Let me decide" marks the likely entry: the caller sets MENU_DEFAULT to its name (only from a safe source, such as the
+# answer already saved). MENU_REASON is one short line under the question (40 to 45 characters, fits 480x320). With no
+# safe source the first entry is selected and there is no reason line.
 ui_menu() { # text name...
-  local text="$1" choice rc i height
+  local text="$1" choice rc i height default_item=""
   shift
   local -a names=("$@") pairs=()
   have_dialog || return 1
   for i in "${!names[@]}"; do pairs+=("$((i + 1))" "${names[$i]}"); done
+  for i in "${!names[@]}"; do [ -n "${MENU_DEFAULT:-}" ] && [ "${names[$i]}" = "$MENU_DEFAULT" ] && default_item="$((i + 1))"; done
+  if [ -n "${MENU_REASON:-}" ]; then text="$text"$'\n'"$MENU_REASON"; fi
   height=${#names[@]}; [ "$height" -gt $(( UI_H - 6 )) ] && height=$(( UI_H - 6 ))
-  choice=$(dialog --backtitle "$APP_NAME" --title "$APP_NAME" --menu "$text" "$UI_H" "$UI_W" "$height" "${pairs[@]}" 2>&1 1>"$UI_OUT" <"$UI_IN")
+  local -a dflt=()
+  [ -n "$default_item" ] && dflt=(--default-item "$default_item")
+  choice=$(dialog --backtitle "$APP_NAME" --title "$APP_NAME" "${dflt[@]}" --menu "$text" "$UI_H" "$UI_W" "$height" "${pairs[@]}" 2>&1 1>"$UI_OUT" <"$UI_IN")
   rc=$?
   case "$rc" in
     0) ;;
@@ -602,7 +609,8 @@ remove_all() {
   rm -f -- "$CARD/settings.conf" "$CARD/helper.json" "$CARD/themes.conf" "$CARD/games.jsonl" \
     "$CARD/worked.txt" "$CARD/wifi-check.txt" "$CARD/wifi-check.txt.tmp" "$CARD/screen-effects.txt" "$CARD/screen-effects.txt.rk3326-tmp" \
     "$CARD/ssh-request.txt" "$CARD/ssh-answer.txt" "$CARD/ssh-answer.txt.rk3326-tmp" \
-    "$CARD/handheld-changes.txt" "$CARD/handheld-changes.txt.rk3326-tmp" 2>/dev/null
+    "$CARD/handheld-changes.txt" "$CARD/handheld-changes.txt.rk3326-tmp" \
+    "$CARD/console-report.txt" "$CARD/console-report.txt.rk3326-tmp" "$CARD/console-cores.txt" "$CARD/console-cores.txt.rk3326-tmp" 2>/dev/null
   rm -rf -- "$STATE" 2>/dev/null
   as_root rm -rf -- "$VARLIB" 2>/dev/null
   rm -f -- "$FS/dev/shm/rk3326-studio/current" 2>/dev/null
@@ -701,7 +709,8 @@ screen_remove() {
 # First run. "Do it for me" has one screen: the question, with Yes marked first. "Let me decide" shows the explanation first.
 first_run() {
   if [ "$HELP_LEVEL" = auto ]; then
-    if ui_yesno "Adds start-up settings and one Tools entry. Nothing changes until you say yes. Install?"; then
+    # Adding our software is always asked: No is marked first in both ways, never a suggested Yes.
+    if ui_yesno "Adds start-up settings and one Tools entry. Nothing changes until you say yes. Install?" no; then
       if install_all; then
         ui_msg "Installed. Settings take effect at the next start. Change them in the desktop app."
       else

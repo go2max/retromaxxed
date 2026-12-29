@@ -17,6 +17,8 @@ import { createJobFolder, jobPaths, newToken } from './job'
 import { writeFormatJob, type FormatJobFields } from './format-job'
 import { normalizeLabel, MKFS_EXFAT_PATHS, topLevelFolders } from './format-plan'
 import { privilegedLaunch, runCommand, type CommandRunner } from './platform'
+import { checkCardAccess, type RawOpen } from './mac-access'
+import { NOT_PERMITTED_TEXT } from './mac-access-words'
 import { tryAcquireFlashLock } from './lock'
 import { FLASHING_ENABLED } from './switch'
 import { existsSync } from 'node:fs'
@@ -49,7 +51,7 @@ export type FormatOutcome =
   | { status: 'refused'; reason: FormatRefusal; text: string }
   | { status: 'declined' }
   /** The format did not finish. cardTouched says whether the card may be part-made. */
-  | { status: 'failed'; cardTouched: boolean; text: string }
+  | { status: 'failed'; cardTouched: boolean; text: string; reason?: 'not-permitted' }
   /** The card was formatted, but the check afterwards did not pass. It is not ready. */
   | { status: 'not-ready'; text: string }
   | { status: 'ready'; label: string; folders: string[]; left: string[] }
@@ -64,6 +66,8 @@ export interface FormatDeps {
   helperPath: string
   jobRoot?: string
   protectedPaths?: string[]
+  /** macOS card check (mac-access.ts). Tests inject it; the app uses the real open. */
+  rawOpen?: RawOpen
   launchTimeoutMs?: number
   /** True when a program exists at this path. Used to refuse before anything is written. */
   exists?: (path: string) => boolean
@@ -199,6 +203,10 @@ export async function formatGamesCard(request: FormatRequest, deps: FormatDeps):
     const jobPath = await writeFormatJob(folder, { ...fields, token }, platform)
     const launch = privilegedLaunch(platform, { execPath: deps.execPath, helperPath: deps.helperPath, jobPath })
     if (!launch) return { status: 'refused', reason: 'unsafe-path', text: 'The app is in a folder this system cannot safely pass to the administrator prompt. Move it, then try again.' }
+    // macOS: the removable-volume question comes first (the card check), then the password. Refused: nothing starts.
+    if ((await checkCardAccess(request.target.id, platform, deps.rawOpen)) === 'not-permitted') {
+      return { status: 'failed', cardTouched: false, reason: 'not-permitted', text: NOT_PERMITTED_TEXT }
+    }
 
     let launchError: unknown = null
     try {

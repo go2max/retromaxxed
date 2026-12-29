@@ -37,7 +37,7 @@ export const HELPER_VERSION = '0.3.0'
 export const HELPER_FILE = 'RK3326 Studio.sh'
 const MARKER = 'RK3326 Studio'
 const TOOLS = 'tools'
-const FOLDER = 'rk3326-studio'
+export const FOLDER = 'rk3326-studio'
 const SETTINGS = 'settings.conf'
 const STATUS = 'helper.json'
 const THEMES_CONF = 'themes.conf'
@@ -203,7 +203,7 @@ export interface ParsedFull extends ParsedSettings {
   theme: string | null
 }
 
-const KNOWN_KEYS = new Set(['format', 'volume', 'timezone', 'backgrounds', 'screensaver', 'recordGames', 'saveCopies', 'saveCopiesRemove', 'clock', 'remove', 'hidden', 'sort', 'theme', 'help'])
+const KNOWN_KEYS = new Set(['format', 'volume', 'brightness', 'timezone', 'backgrounds', 'screensaver', 'recordGames', 'saveCopies', 'saveCopiesRemove', 'clock', 'remove', 'hidden', 'sort', 'theme', 'help'])
 /** The clock line: the computer's time in UTC, as whole seconds. Only digits, 1 to 12 of them. */
 const CLOCK_VALUE = /^[0-9]{1,12}$/
 
@@ -261,6 +261,8 @@ export function parseFull(text: string): ParsedFull {
     if (!KNOWN_KEYS.has(key)) kept.push(line)
     if (key === 'volume' && (value === '' || /^(\d|\d\d|100)$/.test(value))) {
       settings.startupVolume = value === '' ? null : Number(value)
+    } else if (key === 'brightness' && (value === '' || /^(2\d|[3-9]\d|100)$/.test(value))) {
+      settings.startupBrightness = value === '' ? null : Number(value)
     } else if (key === 'timezone' && (value === '' || isZoneName(value))) {
       settings.timeZone = value === '' ? null : value
     } else if (key === 'backgrounds' && (value === 'off' || value === 'every-start' || value === 'every-day')) {
@@ -310,6 +312,8 @@ export function formatSettings(
     `recordGames=${settings.recordGames ? 1 : 0}`,
     `saveCopies=${settings.saveCopies ? 1 : 0}`
   ]
+  // The starting brightness. Written only when chosen: a card without the line keeps the handheld's own brightness.
+  if (settings.startupBrightness !== null && settings.startupBrightness !== undefined) lines.push(`brightness=${settings.startupBrightness}`)
   // The theme the handheld should use. Left out when the person chose the menu's own theme.
   if (theme !== null) lines.push(`theme=${theme}`)
   // The answer to the first question. Written only when there is one: an unknown value on the card stays "not answered".
@@ -396,12 +400,15 @@ function validSettings(value: unknown): HandheldSettings | null {
   const s = value as Record<string, unknown>
   const volume = s.startupVolume
   if (!(volume === null || (Number.isInteger(volume) && (volume as number) >= 0 && (volume as number) <= 100))) return null
+  const brightness = s.startupBrightness
+  if (!(brightness === undefined || brightness === null || (Number.isInteger(brightness) && (brightness as number) >= 20 && (brightness as number) <= 100))) return null
   if (s.backgrounds !== 'off' && s.backgrounds !== 'every-start' && s.backgrounds !== 'every-day') return null
   if (typeof s.screensaver !== 'boolean' || typeof s.recordGames !== 'boolean' || typeof s.saveCopies !== 'boolean') return null
   if (!(s.timeZone === null || isZoneName(s.timeZone))) return null
   if (typeof s.setClock !== 'boolean') return null
   return {
     startupVolume: volume as number | null,
+    startupBrightness: (brightness ?? null) as number | null,
     timeZone: s.timeZone,
     backgrounds: s.backgrounds,
     screensaver: s.screensaver,
@@ -416,7 +423,7 @@ function validSettings(value: unknown): HandheldSettings | null {
 type Card = { ok: true; root: string } | { ok: false; reason: string }
 
 /** The one games partition of the card, or the plain reason it can't be used. */
-async function cardFor(drive: Drive): Promise<Card> {
+export async function cardFor(drive: Drive): Promise<Card> {
   const safety = checkDrive(drive)
   if (!safety.ok) return { ok: false, reason: safety.reason }
   const partitions = gamesPartitions(await withGamesPartition(drive))
@@ -444,7 +451,7 @@ async function kindOf(path: string): Promise<Kind> {
 }
 
 /** Makes sure a folder exists and is a real folder. Refuses links and anything else. */
-async function ensureFolder(path: string): Promise<void> {
+export async function ensureFolder(path: string): Promise<void> {
   const kind = await kindOf(path)
   if (kind === 'missing') {
     await mkdir(path)
@@ -459,7 +466,7 @@ type Read =
   | { kind: 'big' }
   | { kind: 'file'; text: string; version: string }
 
-async function readFileSafely(path: string, limit: number): Promise<Read> {
+export async function readFileSafely(path: string, limit: number): Promise<Read> {
   const kind = await kindOf(path)
   if (kind === 'missing') return { kind: 'missing' }
   if (kind !== 'file') throw new Unsafe()
@@ -487,7 +494,7 @@ function reasonOf(error: unknown): 'card-full' | 'card-removed' | 'other' {
  * Writes `bytes` as `dir/name`. Replaces only a plain file (never a link). Writes to a temporary name first,
  * reads it back, then renames it over the old file. Throws when something is not right; nothing half-written is left.
  */
-async function writeFileSafely(dir: string, name: string, bytes: Buffer): Promise<void> {
+export async function writeFileSafely(dir: string, name: string, bytes: Buffer): Promise<void> {
   const target = join(dir, name)
   const kind = await kindOf(target)
   if (kind !== 'missing' && kind !== 'file') throw new Unsafe()
@@ -565,6 +572,52 @@ export async function readHandheld(drive: Drive, options: { refreshThemes: boole
     return { helper, settings, choices, effects, version, backgrounds: pictures, themes, notes, wifi }
   } catch {
     return emptyStatus(['The card could not be read safely. Nothing was changed.'])
+  }
+}
+
+/**
+ * The facts the check-up list needs from the handheld app's report on the card (#356): the clock settings and whether
+ * in-game saves are only written on closing. Null when there is no settings report: the question is "not asked".
+ * Read only. The same file and the same reader as readHandheld.
+ */
+export interface HandheldReport {
+  helperOnCard: boolean
+  setClock: boolean
+  timeZone: string | null
+  /** True when the report says autosave=0 (saves only on closing); false when it says an interval; null when it says nothing. */
+  savesOnClose: boolean | null
+}
+
+/** The autosave reading from helper.json: a whole number of seconds, or null when missing or not a number. */
+export function autosaveOf(text: string): number | null {
+  try {
+    const value = (JSON.parse(text) as { autosave?: unknown }).autosave
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 999_999 ? value : null
+  } catch {
+    return null
+  }
+}
+
+export async function readHandheldReport(drive: Drive): Promise<HandheldReport | null> {
+  try {
+    const card = await cardFor(drive)
+    if (!card.ok) return null
+    const settingsFile = await readFileSafely(join(card.root, FOLDER, SETTINGS), MAX_SETTINGS_BYTES)
+    if (settingsFile.kind !== 'file') return null
+    const parsed = parseFull(settingsFile.text)
+    const tool = await readFileSafely(join(card.root, TOOLS, HELPER_FILE), MAX_HELPER_BYTES)
+    // The handheld writes its autosave reading into helper.json at each start (boot.sh, autosave_reading), only when
+    // both RetroArch configs agree. A missing or unreadable reading is null: not known.
+    const status = await readFileSafely(join(card.root, FOLDER, STATUS), MAX_STATUS_BYTES)
+    const autosave = status.kind === 'file' ? autosaveOf(status.text) : null
+    return {
+      helperOnCard: tool.kind === 'file' && tool.text.includes(MARKER),
+      setClock: parsed.settings.setClock,
+      timeZone: parsed.settings.timeZone,
+      savesOnClose: autosave === null ? null : autosave === 0,
+    }
+  } catch {
+    return null
   }
 }
 
@@ -673,7 +726,7 @@ async function refreshThemesConf(studio: string, scans: ThemeScan[], notes: stri
 /* ---- Changing the card ---- */
 
 /** Runs a change on the card and turns the result into an outcome. Nothing is reported as done unless it was. */
-async function writeCard(drive: Drive, action: (root: string) => Promise<void>): Promise<HandheldOutcome> {
+export async function writeCard(drive: Drive, action: (root: string) => Promise<void>): Promise<HandheldOutcome> {
   try {
     const card = await cardFor(drive)
     if (!card.ok) return { status: 'failed', reason: 'not-supported' }
@@ -687,10 +740,10 @@ async function writeCard(drive: Drive, action: (root: string) => Promise<void>):
 }
 
 /** The settings on the card are not the ones that were read. */
-class Changed extends Error {}
+export class Changed extends Error {}
 
 /** A change the app will not make, with the plain reason it gives the person. */
-class Refused extends Error {
+export class Refused extends Error {
   constructor(readonly reason: 'settings-unreadable' | 'all-hidden' | 'games-unreadable' | 'effect-not-listed') {
     super(reason)
   }
@@ -846,6 +899,16 @@ export async function saveSshRequest(drive: Drive, text: string): Promise<Handhe
     await writeFileSafely(studio, SSH_REQUEST_FILE, Buffer.from(text, 'utf8'))
     // Every request removes the old answer, so an answer that is there later is for this request.
     await removeFileIfThere(join(studio, SSH_ANSWER_FILE))
+  })
+}
+
+/** Writes the RetroAchievements request (retroachievements-request.txt). Its text is never logged or recorded by this code. */
+export async function saveRetroRequest(drive: Drive, text: string): Promise<HandheldOutcome> {
+  if (Buffer.byteLength(text, 'utf8') > 1024) return { status: 'failed', reason: 'invalid' }
+  return writeCard(drive, async (root) => {
+    const studio = join(root, FOLDER)
+    await ensureFolder(studio)
+    await writeFileSafely(studio, 'retroachievements-request.txt', Buffer.from(text, 'utf8'))
   })
 }
 

@@ -1,0 +1,38 @@
+[
+  {
+    "id": "job-retroachievements",
+    "kind": "job",
+    "title": "How do I sign in to RetroAchievements?",
+    "also": [
+      "retroachievements",
+      "achievements",
+      "cheevos",
+      "trophies",
+      "sign in",
+      "log in"
+    ],
+    "short": "Type your name and password on the computer once. The handheld takes them over at its next start.",
+    "body": [
+      {
+        "type": "p",
+        "text": "RetroAchievements is a free service that adds achievements to old games. You need your own account there, and the handheld needs Wi-Fi while you play."
+      },
+      {
+        "type": "list",
+        "items": [
+          "Add the handheld app to the card on the Handheld tab, if it isn't there yet.",
+          "Open the Tools tab, then RetroAchievements login. Type your name and password and save.",
+          "Eject the card and start the handheld once. It takes over the sign-in and deletes the note from the card."
+        ]
+      },
+      {
+        "type": "p",
+        "text": "Until that first start, anyone who can read the card can read the password. After it, RetroArch keeps it in its own settings on the handheld, also readable. Don't use a password you use anywhere else."
+      }
+    ],
+    "where": "retroachievements",
+    "links": [],
+    "outside": [],
+    "tried": "no"
+  }
+]

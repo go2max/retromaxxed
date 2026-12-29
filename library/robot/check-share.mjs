@@ -6346,7 +6346,8 @@ var systems_default = {
 				"title": "Firmware installation guide",
 				"url": "https://github.com/southoz/dArkOSRE-R36/wiki/Firmware-Installation"
 			}],
-			"checked": "2026-12-27"
+			"checked": "2026-12-27",
+			"handhelds": []
 		},
 		{
 			"id": "darkosen",
@@ -6650,7 +6651,8 @@ var systems_default = {
 				}
 			],
 			"checked": "2026-12-27",
-			"writeWith": "rufus"
+			"writeWith": "rufus",
+			"handhelds": []
 		},
 		{
 			"id": "darkos",
@@ -6674,7 +6676,69 @@ var systems_default = {
 				"title": "Project wiki home",
 				"url": "https://github.com/christianhaitian/dArkOS/wiki"
 			}],
-			"checked": "2026-12-27"
+			"checked": "2026-12-27",
+			"handhelds": [
+				{
+					"match": "RG351MP",
+					"chip": "rk3326",
+					"source": "https://github.com/christianhaitian/dArkOS/blob/master/build_rg351mp.sh"
+				},
+				{
+					"match": "A10MINI",
+					"chip": "rk3326",
+					"source": "https://github.com/christianhaitian/dArkOS/blob/master/build_a10mini.sh"
+				},
+				{
+					"match": "A10MINIv4",
+					"chip": "rk3326",
+					"source": "https://github.com/christianhaitian/dArkOS/blob/master/build_a10mini.sh"
+				},
+				{
+					"match": "G350",
+					"chip": "rk3326",
+					"source": "https://github.com/christianhaitian/dArkOS/blob/master/build_g350.sh"
+				},
+				{
+					"match": "RGB10",
+					"chip": "rk3326",
+					"source": "https://github.com/christianhaitian/dArkOS/blob/master/build_rgb10.sh"
+				},
+				{
+					"match": "MINILOONG",
+					"chip": "rk3566",
+					"source": "https://github.com/christianhaitian/dArkOS/blob/master/build_miniloong.sh"
+				},
+				{
+					"match": "RG353m",
+					"chip": "rk3566",
+					"source": "https://github.com/christianhaitian/dArkOS/blob/master/build_rg353m.sh"
+				},
+				{
+					"match": "RG353v",
+					"chip": "rk3566",
+					"source": "https://github.com/christianhaitian/dArkOS/blob/master/build_rg353m.sh"
+				},
+				{
+					"match": "RG503",
+					"chip": "rk3566",
+					"source": "https://github.com/christianhaitian/dArkOS/blob/master/build_rg503.sh"
+				},
+				{
+					"match": "RGB20PRO",
+					"chip": "rk3566",
+					"source": "https://github.com/christianhaitian/dArkOS/blob/master/build_rgb20pro.sh"
+				},
+				{
+					"match": "RGB30",
+					"chip": "rk3566",
+					"source": "https://github.com/christianhaitian/dArkOS/blob/master/build_rgb30.sh"
+				},
+				{
+					"match": "RK2023",
+					"chip": "rk3566",
+					"source": "https://github.com/christianhaitian/dArkOS/blob/master/build_rk2023.sh"
+				}
+			]
 		},
 		{
 			"id": "arkos4clone",
@@ -6707,7 +6771,8 @@ var systems_default = {
 					"url": "https://github.com/lcdyk0517/arkos4clone/wiki/Installation"
 				}
 			],
-			"checked": "2026-12-27"
+			"checked": "2026-12-27",
+			"handhelds": []
 		}
 	]
 };
@@ -6787,8 +6852,56 @@ function toEntry(item) {
 		cloneWarnings: isStringArray(s.cloneWarnings) ? [...s.cloneWarnings] : [],
 		boards,
 		sources,
-		checked: s.checked
+		checked: s.checked,
+		downloads: readDownloads(s.downloads),
+		handhelds: readHandhelds(s.handhelds)
 	};
+}
+/** Handheld patterns with a sourced chip. Bad entries are dropped one by one. */
+function readHandhelds(raw) {
+	if (!Array.isArray(raw)) return [];
+	const out = [];
+	for (const item of raw) {
+		const h = item;
+		if (!isText(h?.match) || !/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$/.test(h.match)) continue;
+		if (h.chip !== "rk3326" && h.chip !== "rk3566") continue;
+		if (!isText(h.source) || !isHttpsAddress(h.source)) continue;
+		out.push({
+			match: h.match,
+			chip: h.chip,
+			source: h.source
+		});
+	}
+	return out;
+}
+function isHttpsAddress(text) {
+	try {
+		return new URL(text).protocol === "https:";
+	} catch {
+		return false;
+	}
+}
+/** Direct file addresses. A malformed list is dropped (the system is kept, with no direct address). */
+function readDownloads(raw) {
+	if (!Array.isArray(raw)) return [];
+	const out = [];
+	for (const item of raw) {
+		const d = item;
+		if (!isText(d?.name) || !isText(d?.url)) return [];
+		if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/.test(d.name)) return [];
+		let url;
+		try {
+			url = new URL(d.url);
+		} catch {
+			return [];
+		}
+		if (url.protocol !== "https:" || url.username !== "" || url.password !== "") return [];
+		out.push({
+			name: d.name,
+			url: d.url
+		});
+	}
+	return out;
 }
 function isText(v) {
 	return typeof v === "string" && v.trim().length > 0;

@@ -650,6 +650,13 @@ export function Report({
   kind?: KindProps
 }) {
   const [tab, setTab] = useState<TabId>(openTool !== null ? 'tools' : 'overview')
+  // A tool open on the Tools tab shows its own help line; the card page's line is left out then.
+  const [toolOpen, setToolOpen] = useState(openTool !== null)
+  useEffect(() => {
+    const on = (event: Event) => setToolOpen((event as CustomEvent<boolean>).detail === true)
+    window.addEventListener('studio:tool-open', on)
+    return () => window.removeEventListener('studio:tool-open', on)
+  }, [])
   // A card notice's "Back up this card" button asks for the Backup tab.
   useEffect(() => {
     const showBackup = () => setTab('backup')
@@ -842,7 +849,7 @@ export function Report({
           setTab('tools')
         }}
       />
-      <HelpWithPage page={tab} />
+      {!(tab === 'tools' && toolOpen) && <HelpWithPage page={tab} />}
       <Tabs
         value={tab}
         onChange={changeTab}

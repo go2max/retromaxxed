@@ -93,9 +93,9 @@ function WifiFile({ driveId, run }: ToolScreenProps) {
     // Reads once for each card. The screen re-reads after each write.
   }, [driveId])
 
-  // "Do it for me": fill in the name this computer is on, once per card, and only while the person has typed nothing.
+  // Both ways, once the question is answered: fill in the name this computer is on, once per card, and only while the person has typed nothing.
   useEffect(() => {
-    if (level !== 'auto' || nameTyped) return
+    if (level === null || nameTyped) return
     let live = true
     void run('network').then((result) => {
       if (!live || !result.ok) return
@@ -311,13 +311,11 @@ function WifiFile({ driveId, run }: ToolScreenProps) {
                 {nameFilled.reason} Type the password yourself.
               </p>
             )}
-            {(level !== 'auto' || nameFilled === null) && (
-              <div className="inline-actions">
-                <button type="button" className="outline" disabled={busy || chosen !== null} onClick={() => void useComputerName()}>
-                  Use this computer&apos;s network name
-                </button>
-              </div>
-            )}
+            <div className="inline-actions">
+              <button type="button" className="outline" disabled={busy || chosen !== null} onClick={() => void useComputerName()}>
+                Use this computer&apos;s network name
+              </button>
+            </div>
             {network && network.status !== 'found' && <p className="muted small">{network.message}</p>}
             {network?.status === 'found' && <p className="muted small">Filled in the name only. Type the password yourself.</p>}
 

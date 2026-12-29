@@ -35,6 +35,7 @@ const writeJob = async (folder: string): Promise<string> => {
 describe('helper job runner', () => {
   it('returns the result the helper wrote with this job\'s token', async () => {
     const r = await runHelperJob({
+      cardId: '/dev/sdb',
       deps: deps(async (_f, args) => {
         writeFileSync(join(dirname(jobPathIn(args)), 'result.json'), JSON.stringify({ token: 'T1', status: 'done', checked: true }))
       }),
@@ -46,6 +47,7 @@ describe('helper job runner', () => {
 
   it('ignores a result with another token', async () => {
     const r = await runHelperJob({
+      cardId: '/dev/sdb',
       deps: deps(async (_f, args) => {
         writeFileSync(join(dirname(jobPathIn(args)), 'result.json'), JSON.stringify({ token: 'OTHER', status: 'done', checked: true }))
       }),
@@ -58,6 +60,7 @@ describe('helper job runner', () => {
   it('passes progress with this token, and leaves out lines with another token or half-written lines', async () => {
     const seen: string[] = []
     const r = await runHelperJob({
+      cardId: '/dev/sdb',
       deps: deps(async (_f, args) => {
         const folder = dirname(jobPathIn(args))
         appendFileSync(join(folder, 'progress.jsonl'), JSON.stringify({ token: 'T3', stage: 'writing', done: 1, total: 4 }) + '\n')
@@ -77,6 +80,7 @@ describe('helper job runner', () => {
 
   it('a declined password prompt is "declined", not a failure', async () => {
     const r = await runHelperJob({
+      cardId: '/dev/sdb',
       deps: deps(async () => {
         throw Object.assign(new Error('pkexec dismissed'), { code: 126 })
       }),
@@ -86,8 +90,24 @@ describe('helper job runner', () => {
     expect(r.kind).toBe('declined')
   })
 
+  it.each([126, 127])('pkexec exit %i (the password window was refused or not answered) is "declined", not a failure', async (code) => {
+    let launches = 0
+    const r = await runHelperJob({
+      deps: deps(async () => {
+        launches++
+        throw Object.assign(new Error('pkexec refused'), { code, stdout: '', stderr: '' })
+      }),
+      token: `T-pk-${code}`,
+      cardId: '/dev/sdb',
+      writeJob
+    })
+    expect(r.kind).toBe('declined')
+    expect(launches).toBe(1)
+  })
+
   it('any other launch error is "no result", not "declined"', async () => {
     const r = await runHelperJob({
+      cardId: '/dev/sdb',
       deps: deps(async () => {
         throw Object.assign(new Error('boom'), { code: 2 })
       }),
@@ -101,6 +121,7 @@ describe('helper job runner', () => {
     const controller = new AbortController()
     controller.abort()
     const r = await runHelperJob({
+      cardId: '/dev/sdb',
       deps: deps(async (_f, _args, options) => {
         await new Promise<void>((resolve) => {
           if (options.signal.aborted) resolve()
@@ -121,6 +142,7 @@ describe('helper job runner', () => {
     let launched = false
     try {
       const r = await runHelperJob({
+      cardId: '/dev/sdb',
         deps: deps(async () => {
           launched = true
         }),
@@ -137,6 +159,7 @@ describe('helper job runner', () => {
   it('the job folder is removed afterwards', async () => {
     const before = readdirSync(root).length
     await runHelperJob({
+      cardId: '/dev/sdb',
       deps: deps(async (_f, args) => {
         writeFileSync(join(dirname(jobPathIn(args)), 'result.json'), JSON.stringify({ token: 'T8', status: 'done' }))
       }),
@@ -154,5 +177,93 @@ describe('declined rule', () => {
     expect(declinedLaunch({ stderr: 'User canceled.' }, 'darwin')).toBe(true)
     expect(declinedLaunch({ code: 1223 }, 'win32')).toBe(true)
     expect(declinedLaunch(null, 'linux')).toBe(false)
+  })
+})
+
+// macOS: the card check (issue 365) before the password prompt, for the copy and composed jobs. No device is opened.
+describe('the shared job runner on macOS: the card check comes first', () => {
+  const writeOnly = (folder: string) => {
+    const p = join(folder, 'job.json')
+    writeFileSync(p, '{}')
+    return Promise.resolve(p)
+  }
+  const eperm = async () => {
+    throw Object.assign(new Error('EPERM'), { code: 'EPERM' })
+  }
+
+  it('EPERM on the card: no launch, the result is not-permitted', async () => {
+    const launches: string[] = []
+    const out = await runHelperJob({
+      deps: deps(async (file) => void launches.push(file), { platform: 'darwin', rawOpen: eperm }),
+      token: 'T1',
+      cardId: '/dev/disk4',
+      writeJob: writeOnly
+    })
+    expect(out).toEqual({ kind: 'not-permitted' })
+    expect(launches).toEqual([])
+  })
+
+  it('the open of the raw device comes before the launch, and the card id is used', async () => {
+    const order: string[] = []
+    await runHelperJob({
+      deps: deps(async (file) => {
+        order.push(`launch ${file}`)
+        throw Object.assign(new Error('dismissed'), { code: 1, stdout: '', stderr: 'User canceled. (-128)' })
+      }, {
+        platform: 'darwin',
+        rawOpen: async (path) => {
+          order.push(`open ${path}`)
+          return { close: async () => void order.push('close') }
+        }
+      }),
+      token: 'T2',
+      cardId: '/dev/disk4',
+      writeJob: writeOnly
+    })
+    expect(order).toEqual(['open /dev/rdisk4', 'close', 'launch /usr/bin/osascript'])
+  })
+
+  it('EACCES is expected: the launch goes on', async () => {
+    let launched = 0
+    const out = await runHelperJob({
+      deps: deps(async () => {
+        launched++
+        throw Object.assign(new Error('dismissed'), { code: 1, stdout: '', stderr: '-128 User canceled' })
+      }, {
+        platform: 'darwin',
+        rawOpen: async () => {
+          throw Object.assign(new Error('EACCES'), { code: 'EACCES' })
+        }
+      }),
+      token: 'T3',
+      cardId: '/dev/disk4',
+      writeJob: writeOnly
+    })
+    expect(launched).toBe(1)
+    expect(out).toEqual({ kind: 'declined' })
+  })
+
+  // Windows is not run here: its launch needs a drive-letter job path (see isSafePath). mac-access.test.ts covers win32.
+  it('linux: the card is never opened', async () => {
+    const platform = 'linux' as const
+    let opened = 0
+    let launched = 0
+    await runHelperJob({
+      deps: deps(async () => {
+        launched++
+        throw Object.assign(new Error('dismissed'), { code: 126, stdout: '', stderr: '' })
+      }, {
+        platform,
+        rawOpen: async () => {
+          opened++
+          throw Object.assign(new Error('EPERM'), { code: 'EPERM' })
+        }
+      }),
+      token: 'T4',
+      cardId: '/dev/sdb',
+      writeJob: writeOnly
+    })
+    expect(opened).toBe(0)
+    expect(launched).toBe(1)
   })
 })

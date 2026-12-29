@@ -53,6 +53,8 @@ function treeHash(): string {
       if (rel === '/roms/rk3326-studio/helper.json') continue
       // Written at each start by the screen-effect list (#68): a list of what is on the handheld, not a change to a file.
       if (rel === '/roms/rk3326-studio/screen-effects.txt') continue
+      // The list of consoles and their emulators (#61): a report too, written only when it is different.
+      if (rel === '/roms/rk3326-studio/console-report.txt') continue
       const info = statSync(path)
       if (info.isDirectory()) {
         hash.update(`D ${rel}\n`)

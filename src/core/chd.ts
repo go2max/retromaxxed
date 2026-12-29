@@ -33,9 +33,12 @@ export const HEADER_BYTES = 124
 const MAGIC = 'MComprHD'
 const CODEC_CDZL = 0x63647a6c // "cdzl"
 const CHT2 = 0x43485432 // "CHT2"
+const CHGD = 0x43484744 // "CHGD": track metadata of a GD-ROM (Dreamcast) image
 const CHECKSUM_FLAG = 1
 const TYPE_CODEC0 = 0
 const TYPE_NONE = 4
+/** A hunk that is the same as an earlier hunk of this file (chdman writes these for repeated hunks, such as zero padding). */
+const TYPE_SELF = 5
 const SYNC = Uint8Array.from([0x00, ...Array(10).fill(0xff), 0x00])
 const ECC_P_AT = 0x81c // 2076
 const ECC_Q_AT = ECC_P_AT + 2 * 86 // 2248
@@ -59,6 +62,11 @@ export interface TrackPlan {
   virtualPregap: number
   /** Pregap frames that are in the data (INDEX 00 before INDEX 01). */
   filePregap: number
+  /**
+   * GD-ROM only: zero frames after the track's data, up to the next track's start (chdman's PAD). They are counted
+   * in frames, as chdman counts them. Zero for a CUE sheet.
+   */
+  gap?: number
   segments: Segment[]
 }
 
@@ -66,6 +74,8 @@ export interface DiscPlan {
   tracks: TrackPlan[]
   /** Frames after padding: what the hunks cover. */
   logicalFrames: number
+  /** True for a GD-ROM (.gdi) image: its tracks are stored under the CHGD tag, with their gaps (PAD). */
+  gdrom?: boolean
 }
 
 /** Reads frames from the source files. Called with a count, returns exactly count * 2352 bytes. */
@@ -216,7 +226,8 @@ export function planDisc(tracks: TrackPlan[]): DiscPlan {
     if (t.frames <= 0) throw new ChdError(`Track ${t.number} is empty.`)
     if (!['MODE1_RAW', 'MODE2_RAW', 'AUDIO'].includes(t.type)) throw new ChdError(`Track ${t.number} is a kind this app can\'t write.`)
     const got = t.segments.reduce((n, s) => n + s.frames, 0)
-    if (got !== t.frames) throw new ChdError(`Track ${t.number} has ${got} frames in its files, expected ${t.frames}.`)
+    const gap = t.gap ?? 0
+    if (got + gap !== t.frames) throw new ChdError(`Track ${t.number} has ${got} frames in its files, expected ${t.frames}.`)
     logical += t.frames + pad4(t.frames)
   }
   return { tracks, logicalFrames: logical }
@@ -238,6 +249,11 @@ export function trackMetadata(t: TrackPlan): string {
   return `TRACK:${t.number} TYPE:${t.type} SUBTYPE:NONE FRAMES:${t.frames} PREGAP:${t.virtualPregap + t.filePregap} PGTYPE:${pgtype} PGSUB:NONE POSTGAP:0`
 }
 
+/** Metadata text for one GD-ROM track, the way chdman writes it under the CHGD tag (with the terminating zero). */
+export function gdromTrackMetadata(t: TrackPlan): string {
+  return `TRACK:${t.number} TYPE:${t.type} SUBTYPE:NONE FRAMES:${t.frames} PAD:${t.gap ?? 0} PREGAP:${t.virtualPregap + t.filePregap} PGTYPE:MODE1 PGSUB:NONE POSTGAP:0`
+}
+
 /**
  * Writes the plan to outPath. Reads the sources through readFrames, in groups, and writes hunks in order. Throws
  * ChdError when a source is short. The output is complete only when this resolves; callers delete it on failure.
@@ -253,18 +269,19 @@ export async function writeChd(
   const handle: FileHandle = await open(outPath, 'w')
   try {
     // Metadata goes right after the header, so the header can be written last.
-    const metaTexts = plan.tracks.map((t) => ascii(trackMetadata(t) + '\0'))
+    const tag = plan.gdrom ? CHGD : CHT2
+    const metaTexts = plan.tracks.map((t) => ascii((plan.gdrom ? gdromTrackMetadata(t) : trackMetadata(t)) + '\0'))
     const metaBlocks: Uint8Array[] = []
     const metaEntries: { tag: number; sha: Uint8Array }[] = []
     let metaAt = HEADER_BYTES
     metaTexts.forEach((text, i) => {
       const next = i + 1 < metaTexts.length ? metaAt + 16 + text.length : 0
       const head = new Uint8Array(16)
-      putU32(head, 0, CHT2)
+      putU32(head, 0, tag)
       putU32(head, 4, ((CHECKSUM_FLAG << 24) | text.length) >>> 0)
       putU64(head, 8, next)
       metaBlocks.push(head, text)
-      metaEntries.push({ tag: CHT2, sha: sha1(text) })
+      metaEntries.push({ tag, sha: sha1(text) })
       metaAt = next || metaAt
     })
     const dataStart = HEADER_BYTES + metaBlocks.reduce((n, b) => n + b.length, 0)
@@ -355,6 +372,12 @@ async function* frameStream(plan: DiscPlan, readFrames: FrameSource, group: numb
         yield withSubcode(data, count)
         done += count
       }
+    }
+    // GD-ROM gap: zero frames, made in groups so a long gap never sits in memory at once.
+    for (let left = t.gap ?? 0; left > 0; ) {
+      const n = Math.min(left, group)
+      yield new Uint8Array(n * FRAME_BYTES)
+      left -= n
     }
     const pad = pad4(t.frames)
     if (pad > 0) yield new Uint8Array(pad * FRAME_BYTES)
@@ -554,6 +577,8 @@ export interface ChdTrack {
   type: string
   frames: number
   pregap: number
+  /** GD-ROM gap frames (PAD); zero for a CUE image. */
+  pad: number
   pgType: string
 }
 
@@ -626,6 +651,11 @@ export class ChdReader {
   async readHunk(index: number): Promise<Uint8Array> {
     const h = this.hunks[index]
     if (!h) throw new ChdError('Hunk out of range.')
+    // A self reference is the same bytes as an earlier hunk, which was checked when it was read.
+    if (h.type === TYPE_SELF) {
+      if (h.offset >= index) throw new ChdError('A hunk refers to a later hunk, which this app doesn\'t read.')
+      return this.readHunk(h.offset)
+    }
     const out = new Uint8Array(HUNK_BYTES)
     if (h.type === TYPE_NONE) {
       const raw = await readExact(this.fh, h.offset, HUNK_BYTES)
@@ -727,8 +757,10 @@ async function readMap(fh: FileHandle, mapOffset: number, hunkCount: number, hun
   const rawmap = new Uint8Array(hunkCount * 12)
   const out: { type: number; length: number; offset: number; crc: number }[] = []
   let cur = firstOffset
+  // As MAME reads the v5 map: symbols 9 and 10 repeat or step the last self reference; 11 to 13 are parent references.
+  let lastSelf = 0
   for (let i = 0; i < hunkCount; i++) {
-    const type = types[i] as number
+    let type = types[i] as number
     let length = 0
     let crc = 0
     let offset = cur
@@ -740,6 +772,16 @@ async function readMap(fh: FileHandle, mapOffset: number, hunkCount: number, hun
       length = hunkBytes
       crc = br.read(16)
       cur += length
+    } else if (type === TYPE_SELF) {
+      offset = br.read(selfbits)
+      lastSelf = offset
+    } else if (type === 9 || type === 10) {
+      // Same as the last self reference (9), or the one after it (10). Stored as a plain self reference from here on.
+      if (type === 10) lastSelf++
+      offset = lastSelf
+      type = TYPE_SELF
+    } else if (type >= 6 && type <= 13) {
+      throw new ChdError('This CHD refers to a parent file, which this app doesn\'t read.')
     } else throw new ChdError('This map uses a hunk type this app doesn\'t read.')
     out.push({ type, length, offset, crc })
     rawmap[i * 12] = type
@@ -798,11 +840,15 @@ async function readTracks(fh: FileHandle, metaOffset: number): Promise<ChdTrack[
     const tag = getU32(head, 0)
     const len = getU32(head, 4) & 0xffffff
     const next = getU64(head, 8)
-    if (tag === CHT2) {
+    if (tag === CHT2 || tag === CHGD) {
       const text = Buffer.from(await readExact(fh, at + 16, len)).toString('latin1').replace(/\0+$/, '')
-      const m = /^TRACK:(\d+) TYPE:(\S+) SUBTYPE:\S+ FRAMES:(\d+) PREGAP:(\d+) PGTYPE:(\S+) PGSUB:\S+ POSTGAP:\d+$/.exec(text)
+      const m =
+        tag === CHT2
+          ? /^TRACK:(\d+) TYPE:(\S+) SUBTYPE:\S+ FRAMES:(\d+) PREGAP:(\d+) PGTYPE:(\S+) PGSUB:\S+ POSTGAP:\d+$/.exec(text)
+          : /^TRACK:(\d+) TYPE:(\S+) SUBTYPE:\S+ FRAMES:(\d+) PAD:(\d+) PREGAP:(\d+) PGTYPE:(\S+) PGSUB:\S+ POSTGAP:\d+$/.exec(text)
       if (!m) throw new ChdError('A track entry has a form this app doesn\'t read.')
-      tracks.push({ number: Number(m[1]), type: m[2]!, frames: Number(m[3]), pregap: Number(m[4]), pgType: m[5]! })
+      if (tag === CHT2) tracks.push({ number: Number(m[1]), type: m[2]!, frames: Number(m[3]), pregap: Number(m[4]), pad: 0, pgType: m[5]! })
+      else tracks.push({ number: Number(m[1]), type: m[2]!, frames: Number(m[3]), pad: Number(m[4]), pregap: Number(m[5]), pgType: m[6]! })
     }
     at = next
   }
@@ -835,6 +881,7 @@ export function planRuns(plan: DiscPlan): Run[] {
       runs.push({ logical: at + inTrack, count: seg.frames, file: seg.file, start: seg.start, audio: t.type === 'AUDIO' })
       inTrack += seg.frames
     }
+    if ((t.gap ?? 0) > 0) runs.push({ logical: at + inTrack, count: t.gap!, file: -1, start: 0, audio: false })
     const pad = pad4(t.frames)
     if (pad > 0) runs.push({ logical: at + t.frames, count: pad, file: -1, start: 0, audio: false })
     at += t.frames + pad
@@ -905,8 +952,8 @@ export async function verifyAgainstSource(
   try {
     const info = reader.info
     if (info.logicalFrames !== plan.logicalFrames) return { ok: false, reason: 'The copy holds a different number of frames.' }
-    const want = plan.tracks.map((t) => `${t.number}|${t.type}|${t.frames}|${t.virtualPregap + t.filePregap}`)
-    const got = info.tracks.map((t) => `${t.number}|${t.type}|${t.frames}|${t.pregap}`)
+    const want = plan.tracks.map((t) => `${t.number}|${t.type}|${t.frames}|${t.virtualPregap + t.filePregap}|${t.gap ?? 0}`)
+    const got = info.tracks.map((t) => `${t.number}|${t.type}|${t.frames}|${t.pregap}|${t.pad}`)
     if (want.join(',') !== got.join(',')) return { ok: false, reason: 'The copy lists different tracks from the disc.' }
     const runs = planRuns(plan)
     const sha = createHash('sha1')

@@ -1,0 +1,30 @@
+/* Colours come only from the look variables (src/core/looks.ts), so all five looks and light/dark work the same way. */
+.pmap-tool { display: grid; gap: 1.25rem; }
+.pmap-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+
+.pmap-bar {
+  display: flex;
+  height: 56px;
+  border: 1px solid var(--control-line);
+  background: var(--sidebar);
+  overflow: hidden;
+}
+.pmap-block { height: 100%; box-sizing: border-box; border-right: 1px solid var(--bg); flex-shrink: 0; }
+.pmap-start-up { background: var(--tag-blue); }
+.pmap-system { background: var(--tag-grey); }
+.pmap-games { background: var(--accent); }
+.pmap-unknown { background: var(--tag-orange); }
+.pmap-gap { background: var(--hover); border-left: 1px dashed var(--control-line); }
+
+.pmap-legend { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; list-style: none; padding: 0; margin: 0.75rem 0 0; color: var(--muted); font-size: 12px; }
+.pmap-legend li { display: flex; align-items: center; gap: 0.375rem; }
+.pmap-swatch { display: inline-block; width: 12px; height: 12px; border: 1px solid var(--control-line); }
+
+.pmap-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.pmap-table th, .pmap-table td { text-align: left; vertical-align: top; padding: 0.625rem 0.5rem; border-bottom: 1px solid var(--hairline); }
+.pmap-table thead th { color: var(--muted); font-weight: 600; }
+.pmap-table tbody th { font-weight: 600; white-space: nowrap; }
+.pmap-table td.pmap-num { white-space: nowrap; }
+.pmap-gap-row td, .pmap-gap-row th { color: var(--muted); }
+
+.pmap-tool h3 { margin: 0 0 0.25rem; }

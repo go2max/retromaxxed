@@ -66,6 +66,7 @@ const ALLOWED: Record<string, string> = {
   'Too big to keep here': 'a word the desktop app shows (src/renderer/src/Saves.tsx)',
   'System Settings': 'a name on macOS, not in this app',
   'Privacy & Security': 'a name on macOS, not in this app',
+  'Removable Volumes': 'a switch in macOS System Settings, not in this app',
   'Security': 'a name on macOS, not in this app',
   'Open Anyway': 'a name on macOS, not in this app'
 }

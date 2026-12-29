@@ -3,7 +3,7 @@ import { openHelpLink } from './help-outside'
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, net, shell, type OpenDialogOptions, type WebContents } from 'electron'
 import { handheldSourceUrl } from '../core/source-link'
 import { randomBytes } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { homedir, hostname, release, tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { currentVault, placeFailureReason, refreshPlace, registerBackupPlace } from './backup-place'
@@ -22,6 +22,7 @@ import {
   type ArtPictureOutcome,
   type PickedPicture
 } from '../core/picture-change'
+import { parseDrop, pictureFileProblem } from '../core/picture-drop'
 import { orientPixels, readPictureHeader } from '../core/personal-photos'
 import { artGeometry, parseArtMode, parseShotNumber } from '../core/screenshot-art'
 import { checkCropBox, parseCropPreset, presetBox } from '../core/art-crop'
@@ -80,6 +81,7 @@ import { gateCardWrite } from './write-gate'
 import { setSystemCheckAllowed } from './system-check-run'
 import { BLOCK_SENTENCE, fileListStatusOf, type FileListStatus, type RepairReply } from '../core/write-gate'
 import { forgetCardCheck, repairCardCheck } from './write-gate'
+import { REMOVABLE_SETTINGS_URL } from '../core/flash/mac-access-words'
 import { registerSaveHandlers } from './saves'
 import { recordSetUpStep } from './tools/card-health'
 import type {
@@ -1065,9 +1067,11 @@ function keepPicture(driveId: string, png: Buffer): string {
 }
 
 async function preparePicture(driveId: string, path: string): Promise<PickedPicture> {
-  const info = await stat(path).catch(() => null)
-  if (!info?.isFile()) return { problem: "That file couldn't be opened." }
-  if (info.size > MAX_SOURCE_BYTES) return { problem: 'This picture is too big to use.' }
+  // lstat, not stat: a link is refused, so the file read is the file the person picked.
+  const kind = await lstat(path).catch(() => null)
+  const refused = pictureFileProblem(kind ? { isFile: kind.isFile(), isDirectory: kind.isDirectory(), isSymbolicLink: kind.isSymbolicLink() } : null)
+  if (refused || !kind) return { problem: refused ?? "That file couldn't be opened, so nothing was changed." }
+  if (kind.size > MAX_SOURCE_BYTES) return { problem: 'This picture is too big to use.' }
   const bytes = await readFile(path).catch(() => null)
   if (!bytes) return { problem: "That file couldn't be opened." }
   // Size and pixels are checked from the header first, so nothing huge is decoded.
@@ -1109,6 +1113,16 @@ ipcMain.handle('art:pick-picture', async (event, id: unknown, gameId: unknown) =
   const path = picked.filePaths[0]
   if (picked.canceled || !path) return null
   return preparePicture(drive.id, path)
+})
+
+// A picture file dropped on a game. The preload reads the path from the dropped File; the window sends only the card and the game.
+ipcMain.handle('art:drop-picture', async (_event, id: unknown, gameId: unknown, dropped: unknown): Promise<PickedPicture | null> => {
+  if (typeof gameId !== 'string' || gameId.length === 0) return { problem: 'Choose a game first.' }
+  const request = parseDrop(dropped)
+  if (!request.ok) return { problem: request.reason }
+  const drive = await findDrive(id)
+  if (!drive) return { problem: 'That card is not on the computer.' }
+  return preparePicture(drive.id, request.path)
 })
 
 // A screenshot as a game's picture. Only reads the screenshot; the window sends its number from the last scan and a mode.
@@ -1275,6 +1289,8 @@ ipcMain.handle('links:project', () => shell.openExternal(SITE))
 // Outside links from the Help tab. Only the allow list in src/core/help.ts can open (src/main/help-outside.ts).
 ipcMain.handle('help:outside', (_event, url: unknown) => openHelpLink(url))
 ipcMain.handle('links:handheld-app', () => shell.openExternal(handheldSourceUrl(__BUILD_COMMIT__)))
+// macOS: the Removable Volumes page. The address is a constant; the window sends nothing.
+ipcMain.handle('links:removable-settings', () => shell.openExternal(REMOVABLE_SETTINGS_URL))
 // The window sends field texts only. The address is built in src/main/device-report.ts from a fixed base.
 ipcMain.handle('links:report-device', (_event, fields: unknown) => openDeviceForm(fields, (url) => shell.openExternal(url)))
 // Names of this computer (kept out of the report text) and the app version.

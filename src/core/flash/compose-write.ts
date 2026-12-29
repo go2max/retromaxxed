@@ -18,7 +18,7 @@
 import { createHash } from 'node:crypto'
 import { open, type FileHandle } from 'node:fs/promises'
 import type { FlashOutcome, FlashProgress, FlashStage } from '../move-types'
-import { BLOCK_BYTES, HEAD_BYTES, cardFailure, closeQuietly, flush, readExact, Stop, writeExact, type DeviceHandle, type PrepareGate } from './write'
+import { BLOCK_BYTES, HEAD_BYTES, cardFailure, closeQuietly, flush, readExact, Stop, writeExact, type DeviceHandle, type PrepareGate, type WriteFailure } from './write'
 import type { Composition } from './compose'
 
 export interface ComposedWriteOptions {
@@ -77,7 +77,7 @@ export async function writeComposedCard(
     if (signal?.aborted) throw new Stop('cancelled', touched)
   }
   const copyRead: Read = (b, o, l, p) => copy!.read(b, o, l, p)
-  const fail = (reason: 'card-removed' | 'did-not-match' | 'cancelled' | 'other', t: boolean, firstMismatch: number | null = null): ComposedWriteResult => ({
+  const fail = (reason: WriteFailure, t: boolean, firstMismatch: number | null = null): ComposedWriteResult => ({
     outcome: { status: 'failed', reason, cardTouched: t },
     firstMismatch,
     leftAloneBytes: leftAlone

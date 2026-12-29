@@ -9,7 +9,7 @@ It's made for the R36S, R36H, Tekko and other handhelds with the RK3326 chip.
 ![The app showing a sample card: "Set up for an RK3326 handheld"](docs/images/app-card-light.png)
 
 > [!IMPORTANT]
-> **This is an early version, and there is no public download yet.**
+> **This is an early version.**
 > It has been tested on real cards in a Tekko, an R36S clone. Two new cards made this way, a system card and a games card, are now the owner's everyday cards. The original card that came in the box was backed up, repaired, used to test saves and system files, then rewritten with dArkOS, a newer system; it is written and checked, and its first start on the handheld is next. Those cards were made with the same steps the app is built on, run from the command line. The app's own buttons for writing a card have so far only run on practice cards. Copy your card to your computer first, and only write to a card you can afford to lose.
 
 ## What it does
@@ -17,8 +17,9 @@ It's made for the R36S, R36H, Tekko and other handhelds with the RK3326 chip.
 ### Know your card
 - Opens your SD card by itself when you plug it in.
 - Tells you which chip the card was made for, or says it isn't sure.
+- Remembers your cards by the names you give them, and works with several card readers at once.
 - Recognises about 40 screens, shows which handhelds use yours, and warns about likely clones.
-- Lists the card's hardware files with their fingerprints.
+- Shows a map of the card's parts, and lists its hardware files with their fingerprints.
 - Copies a short card report to paste when you ask for help. It holds no game names or personal details.
 
 ### Keep your saves safe
@@ -31,15 +32,19 @@ It's made for the R36S, R36H, Tekko and other handhelds with the RK3326 chip.
 - Searches your games, grouped by console, with a console filter.
 - Finds duplicate games and sets the extra copies aside, after showing you exactly what will move. It never deletes a game.
 - Finds games with no picture, or a stand-in such as a cartridge drawing, and can show the real gameplay beside it.
+- Changes a game's picture when you drop a new one onto it.
+- Joins and shrinks games that come on several discs.
 - Adds, switches off and removes Game Genie, GameShark, Action Replay and Code Breaker codes.
 
 ### Fix problems
+- Gives you one list of what is wrong with a card, worst first, with what to do about each.
 - Lists games that drop back to the menu, and suggests repairs. For a game that breaks partway, it tries one step at a time on a copy.
 - Shows the logs this computer can open, explains common problems and suggests fixes.
 - Keeps a history of its changes on the card so you can undo them, and a plain text record of every repair.
 
 ### Move to a newer system
 - Walks you through moving to a maintained system on new cards. It copies your games and saves, writes and checks the new cards, asks which handheld you have, and brings everything over.
+- Downloads the new system for you when its project publishes it on GitHub, and checks the file.
 - Your old card is left alone, and you can do a practice run first.
 
 ### Everyday helpers
@@ -50,9 +55,11 @@ It's made for the R36S, R36H, Tekko and other handhelds with the RK3326 chip.
 
 ## Try it
 
+**[Download it for Mac, Windows or Linux](https://github.com/go2max/rk3326-studio/releases)**, then follow the [first steps](docs/guide/index.md).
+
 There's a **sample card** built in, so you can look around without a handheld.
 
-To run it, install [Node.js](https://nodejs.org) 22.12 or newer and follow the [setup steps](CONTRIBUTING.md#code-setup). If you try it with your own card, [tell us what it said](https://github.com/go2max/rk3326-studio/issues/new?template=device-report.yml).
+To run it from the source code, install [Node.js](https://nodejs.org) 22.12 or newer and follow the [setup steps](CONTRIBUTING.md#code-setup). If you try it with your own card, [tell us what it said](https://github.com/go2max/rk3326-studio/issues/new?template=device-report.yml).
 
 New to handhelds or GitHub? Start with the [plain-English guide](docs/guide/index.md).
 
@@ -85,7 +92,6 @@ These are planned, not built yet. Ideas come from people testing on their own ha
 | **"Which version?" chooser** | When a search finds the same game on several consoles or versions, show each copy with its console, version, save and last played date |
 | **Play time in the desktop app** | Show the handheld's play time per game, what's playing now, and recent games by the days you actually played |
 | **After you play** | Ask whether you liked a new game: keep it, remove it or move it |
-| **Several cards at once** | Give each card a friendly name, remember its results, and set up cards in more than one reader at a time |
 
 The full plan is in the [open issues](https://github.com/go2max/rk3326-studio/issues), and anyone can pick one up.
 

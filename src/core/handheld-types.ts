@@ -5,6 +5,11 @@ import type { WifiView } from './wifi-check'
 export interface HandheldSettings {
   /** 0 to 100, or null to leave the volume alone. */
   startupVolume: number | null
+  /**
+   * 20 to 100 (percent of the backlight's own maximum), or null to leave the brightness alone. Never lower than 20, so
+   * the screen cannot be made unreadable. Optional so that older callers and tests need not set it.
+   */
+  startupBrightness?: number | null
   /** A zone name such as "Europe/London", or null to leave the handheld's own time zone alone. */
   timeZone: string | null
   backgrounds: 'off' | 'every-start' | 'every-day'

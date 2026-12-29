@@ -101,6 +101,7 @@ other_games_root() {
 }
 
 VOLUME=""
+BRIGHT=""
 TIMEZONE=""
 CLOCK_SAVED=""
 BACKGROUNDS=off
@@ -147,6 +148,10 @@ load_settings() {
       volume=*)
         value=${line#volume=}
         case "$value" in ''|[0-9]|[0-9][0-9]|100) VOLUME=$value;; esac
+        ;;
+      brightness=*)
+        value=${line#brightness=}
+        case "$value" in 2[0-9]|[3-9][0-9]|100) BRIGHT=$value;; esac
         ;;
       timezone=*)
         TIMEZONE=${line#timezone=}
@@ -317,6 +322,14 @@ allowed_entry() { # kind group a b c d
       [ "$a" = ssh.service ] || return 1
       case "$b" in was-on|was-off) ;; *) return 1 ;; esac
       ;;
+    bright)
+      # The one brightness file under the backlight folder (see brightness_file). Its old value is a plain number.
+      case "$a" in "$BRIGHT_ROOT"/*) ;; *) return 1 ;; esac
+      case "${a#"$BRIGHT_ROOT"/}" in */brightness) ;; *) return 1 ;; esac
+      case "${a#"$BRIGHT_ROOT"/}" in */*/*|''|/*) return 1 ;; esac
+      case "$b" in ''|*[!0-9]*) return 1 ;; esac
+      case "$c" in -) ;; *) return 1 ;; esac
+      ;;
     ovnew) is_override_file "$a" || return 1 ;;
     ovkey)
       is_override_file "$a" || return 1
@@ -393,6 +406,11 @@ undo_entry() { # kind group a b c d
       ;;
     mkdir)
       rmdir -- "$a" 2>/dev/null
+      ;;
+    bright)
+      # Puts back the value the screen had before the handheld set it. A file that has gone is left alone.
+      [ -f "$a" ] || return 0
+      printf '%s' "$b" > "$a" 2>/dev/null || return 1
       ;;
     ovnew)
       [ -e "$a" ] || return 0
@@ -687,6 +705,51 @@ set_key() { # group file key style new
 }
 
 # ---- Start-up volume ----
+
+# ---- Starting brightness ----
+#
+# The screen's brightness is the backlight's own value in sysfs, from 0 to its maximum. The app sets it at each start,
+# after the volume, to a percentage of the maximum (20 to 100). Only one backlight folder is used: a board with none, or
+# two, is left alone and the card is told. The value the screen had is journalled before the write, so "off" or removing
+# the app puts it back. A value that cannot be read or written is left as it is, and the card is told.
+BRIGHT_ROOT="$FS/sys/class/backlight"
+
+bright_note() { # text
+  mkdir -p "$CARD" 2>/dev/null
+  printf '%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "Brightness: $1" >> "$CARD/handheld-changes.txt"
+}
+
+# Prints the one brightness file, or prints nothing and fails when there is not exactly one backlight folder with both files.
+brightness_file() {
+  local -a dirs=()
+  local dir
+  for dir in "$BRIGHT_ROOT"/*; do [ -d "$dir" ] && dirs+=("$dir"); done
+  [ "${#dirs[@]}" = 1 ] || return 1
+  [ -f "${dirs[0]}/brightness" ] && [ -f "${dirs[0]}/max_brightness" ] || return 1
+  printf '%s/brightness' "${dirs[0]}"
+}
+
+# Sets the screen to a percentage (20 to 100) of its maximum, journalling the old value first.
+set_brightness() { # percent
+  local pct="$1" path max old raw
+  path=$(brightness_file) || { bright_note "this handheld has no single backlight folder, so it is left as it is."; return 0; }
+  max=$(cat -- "${path%/brightness}/max_brightness" 2>/dev/null)
+  old=$(cat -- "$path" 2>/dev/null)
+  case "$max" in ''|*[!0-9]*) bright_note "the maximum could not be read, so it is left as it is."; return 0 ;; esac
+  case "$old" in ''|*[!0-9]*) bright_note "the current value could not be read, so it is left as it is."; return 0 ;; esac
+  [ "$max" -ge 10 ] || { bright_note "the maximum is too small to use, so it is left as it is."; return 0; }
+  raw=$(( (max * pct + 99) / 100 ))
+  [ "$raw" = "$old" ] && return 0
+  if ! entry_exists brightness bright "$path"; then journal bright brightness "$path" "$old" - || return 0; fi
+  if ! printf '%s' "$raw" > "$path" 2>/dev/null; then bright_note "could not be set. The old value stays."; return 0; fi
+  return 0
+}
+
+# Puts back the value the app set, when the card no longer asks for one. Does nothing when the journal has no such entry.
+brightness_back() {
+  [ -r "$MANIFEST" ] && grep -q "^bright"$'\t'"brightness"$'\t' "$MANIFEST" || return 0
+  restore_matching brightness
+}
 
 set_volume() {
   local v="$1" card
@@ -1051,6 +1114,7 @@ key_line() { # file key style
 
 # True when the key in the file still holds the line the app set for this group (group is handheld:<id>:<value>).
 handheld_ours() { # group file key style
+  case "$1" in handheld:console_core:*) console_ours "$@"; return ;; esac
   local rest id value row tid tfile tkey tstyle ttag tvalues
   rest=${1#handheld:}
   id=${rest%%:*}
@@ -1266,6 +1330,197 @@ apply_ui_mode() {
   set_key "handheld:ui_mode:$eff" "$ES_SETTINGS" UIMode es "$expected" ||
     CHOICE_NOTES+=("Menu mode: could not be set in es_settings.cfg. The file is left as it was.")
   write_choice_notes
+  return 0
+}
+
+# ---- Emulator and core for each console (set in the app) ----
+
+# EmulationStation reads "<system>.emulator" and "<system>.core" from es_settings.cfg. A value that is missing or not
+# listed falls back to the first one in es_systems.cfg. The app reports what it finds (console-report.txt), and the
+# card asks for one "system<TAB>emulator<TAB>core" line per console (console-cores.txt). Both values of a console are
+# checked against the system list first; only then is either one written. Undo puts back what was there before.
+CONSOLE_REPORT="$CARD/console-report.txt"
+CONSOLE_CHOICE="$CARD/console-cores.txt"
+ES_SYSTEMS_HOME="$FS/home/ark/.emulationstation/es_systems.cfg"
+ES_SYSTEMS_ETC="$FS/etc/emulationstation/es_systems.cfg"
+
+# A system, emulator or core name: lower-case letters, digits and underscores only, at most 40 characters.
+console_name_ok() {
+  case "$1" in ''|*[!a-z0-9_]*) return 1 ;; esac
+  [ "${#1}" -le 40 ]
+}
+
+# The system list EmulationStation reads: ~/.emulationstation first, then /etc, as EmulationStation looks.
+es_systems_file() {
+  if [ -f "$ES_SYSTEMS_HOME" ]; then printf '%s\n' "$ES_SYSTEMS_HOME"; else printf '%s\n' "$ES_SYSTEMS_ETC"; fi
+}
+
+# Prints "system<TAB>emulator<TAB>core" for each core the system list names. Prints nothing and returns non-zero when
+# the file is missing, a link, too big, or cut off (no closing tag). Nothing is guessed.
+es_systems_cores() { # file
+  local f="$1" size
+  [ -f "$f" ] && [ ! -L "$f" ] || return 1
+  size=$(wc -c < "$f" | tr -d ' ') || return 1
+  case "$size" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$size" -le 1048576 ] || return 1
+  grep -q '</systemList>' "$f" || return 1
+  tr '\n\r\t' '   ' < "$f" | awk '
+    {
+      s = $0
+      while (match(s, /<system>|<name>[^<]*<\/name>|<emulator name="[^"]*"|<core[^>]*>[^<]*<\/core>/)) {
+        tok = substr(s, RSTART, RLENGTH)
+        s = substr(s, RSTART + RLENGTH)
+        if (tok == "<system>") { sys = ""; emu = "" }
+        else if (tok ~ /^<name>/) { if (sys == "") { t = tok; sub(/^<name>/, "", t); sub(/<\/name>$/, "", t); sys = t } }
+        else if (tok ~ /^<emulator name=/) { emu = tok; sub(/^<emulator name="/, "", emu); sub(/".*$/, "", emu) }
+        else { c = tok; sub(/^<core[^>]*>/, "", c); sub(/<\/core>$/, "", c); if (sys != "" && emu != "") print sys "\t" emu "\t" c }
+      }
+    }'
+}
+
+# The value of a console key in es_settings.cfg, or nothing when it is not there.
+console_value() { # key
+  [ -f "$ES_SETTINGS" ] || return 0
+  key_line "$ES_SETTINGS" "$1" es | sed -n 's/.* value="\([^"]*\)".*/\1/p' | head -n 1
+}
+
+# Writes console-report.txt: what the system list offers and the current values. Written only when it changed.
+write_console_report() {
+  local listed sort_sys sys emu core cur_e cur_c os status=ok out
+  listed=$(es_systems_cores "$(es_systems_file)") || { status=unreadable; listed=""; }
+  os=$(sed -n 's/^PRETTY_NAME="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$FS/etc/os-release" 2>/dev/null | head -n 1 | tr -cd 'A-Za-z0-9 ._()-' | head -c 80)
+  out="format=1"$'\n'"status=$status"$'\n'"os=$os"
+  while IFS=$'\t' read -r sys emu core; do
+    console_name_ok "$sys" && console_name_ok "$emu" && console_name_ok "$core" || continue
+    out+=$'\n'"listed=$sys"$'\t'"$emu"$'\t'"$core"
+  done <<< "$listed"
+  sort_sys=$(printf '%s\n' "$listed" | cut -f1 | sort -u)
+  while IFS= read -r sys; do
+    console_name_ok "$sys" || continue
+    cur_e=$(console_value "$sys.emulator"); cur_c=$(console_value "$sys.core")
+    console_name_ok "$cur_e" || cur_e="-"
+    console_name_ok "$cur_c" || cur_c="-"
+    out+=$'\n'"current=$sys"$'\t'"$cur_e"$'\t'"$cur_c"
+  done <<< "$sort_sys"
+  if [ "$(cat -- "$CONSOLE_REPORT" 2>/dev/null)" != "$out" ]; then
+    write_small "$CONSOLE_REPORT" "$out" || CHOICE_NOTES+=("The console report could not be written to the card.")
+  fi
+}
+
+# Every system that the journal holds a console value for (names only).
+journal_console_systems() {
+  [ -r "$MANIFEST" ] || return 0
+  awk -F'\t' '$1 == "key" && index($2, "handheld:console_core:") == 1 { s = substr($2, 23); sub(/:.*/, "", s); print s }' "$MANIFEST" | sort -u
+}
+
+# The journal groups for one console key (system and part), such as handheld:console_core:snes:core:snes9x.
+journal_console_groups() { # system part
+  [ -r "$MANIFEST" ] || return 0
+  awk -F'\t' -v p="handheld:console_core:$1:$2:" '$1 == "key" && index($2, p) == 1 { print $2 }' "$MANIFEST" | sort -u
+}
+
+# True when the key still holds the line the app set for this group (handheld:console_core:<system>:<part>:<value>).
+console_ours() { # group file key style
+  local rest sys part value
+  rest=${1#handheld:console_core:}
+  sys=${rest%%:*}; rest=${rest#*:}
+  part=${rest%%:*}; value=${rest#*:}
+  [ "$3" = "$sys.$part" ] && [ "$4" = es ] || return 1
+  [ "$(key_line "$2" "$3" es)" = "$(setting_line es string "$3" "$value")" ]
+}
+
+# True when every value the app set for this console key still holds what the app set. Otherwise the person changed it.
+console_part_free() { # system part
+  local g
+  while IFS= read -r g; do
+    [ -n "$g" ] || continue
+    console_ours "$g" "$ES_SETTINGS" "$1.$2" es || return 1
+  done < <(journal_console_groups "$1" "$2")
+  return 0
+}
+
+# Writes one console's emulator and core, or neither. A value the person changed after the app set it is left alone.
+console_set_pair() { # system emulator core
+  local sys="$1" emu="$2" core="$3" part value cur group
+  local -a parts=(emulator core)
+  local -a values=("$emu" "$core")
+  local i wrote=0
+  for i in 0 1; do
+    part=${parts[$i]}; value=${values[$i]}
+    cur=$(key_line "$ES_SETTINGS" "$sys.$part" es)
+    [ "$cur" = "$(setting_line es string "$sys.$part" "$value")" ] && [ -z "$(journal_console_groups "$sys" "$part")" ] && continue
+    if ! console_part_free "$sys" "$part"; then
+      CHOICE_NOTES+=("$sys $part was changed in es_settings.cfg after the app set it, so $sys was left as it is.")
+      return 0
+    fi
+  done
+  for i in 0 1; do
+    part=${parts[$i]}; value=${values[$i]}
+    group="handheld:console_core:$sys:$part:$value"
+    # The values the app set before for this key go back first, so the original is what gets journaled next.
+    restore_matching "handheld:console_core:$sys:$part:*"
+    cur=$(key_line "$ES_SETTINGS" "$sys.$part" es)
+    [ "$cur" = "$(setting_line es string "$sys.$part" "$value")" ] && continue
+    wrote=1
+    if [ -z "$cur" ] && [ -n "$(tail -c1 -- "$ES_SETTINGS")" ] && ! entry_exists "$group" key "$ES_SETTINGS" "$sys.$part"; then
+      journal nlend "$group" "$ES_SETTINGS" || { CHOICE_NOTES+=("$sys could not be set in es_settings.cfg. The file is left as it was."); restore_matching "handheld:console_core:$sys:*"; return 0; }
+    fi
+    if ! set_key "$group" "$ES_SETTINGS" "$sys.$part" es "$(setting_line es string "$sys.$part" "$value")"; then
+      CHOICE_NOTES+=("$sys could not be set in es_settings.cfg. The file is left as it was.")
+      restore_matching "handheld:console_core:$sys:*"
+      return 0
+    fi
+  done
+  [ "$wrote" = 1 ] && CHOICE_NOTES+=("$sys: emulator $emu, core $core, set in es_settings.cfg. Removing the choice on the computer puts the old values back.")
+  return 0
+}
+
+# Applies console-cores.txt. A missing file puts back every value the app set. A damaged file, or a system list that
+# can't be read, changes nothing and says why. A choice the system list does not offer is skipped with its reason.
+apply_console_cores() {
+  local line sys emu core extra listed rest
+  local -a rows=() chosen=()
+  if [ ! -e "$CONSOLE_CHOICE" ] && [ ! -L "$CONSOLE_CHOICE" ]; then
+    restore_matching 'handheld:console_core:*'
+    return 0
+  fi
+  if [ -L "$CONSOLE_CHOICE" ] || [ ! -f "$CONSOLE_CHOICE" ] || [ "$(wc -c < "$CONSOLE_CHOICE" | tr -d ' ')" -gt 4096 ]; then
+    CHOICE_NOTES+=("Emulator per console: console-cores.txt is not a plain file this app reads, so nothing was changed.")
+    return 0
+  fi
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    [ -n "$line" ] || continue
+    IFS=$'\t' read -r sys emu core extra <<< "$line"
+    if ! console_name_ok "$sys" || ! console_name_ok "$emu" || ! console_name_ok "$core" || [ -n "$extra" ]; then
+      CHOICE_NOTES+=("Emulator per console: a line in console-cores.txt is not a valid choice, so nothing was changed.")
+      return 0
+    fi
+    case " ${chosen[*]} " in *" $sys "*) CHOICE_NOTES+=("Emulator per console: $sys is named twice in console-cores.txt, so nothing was changed."); return 0 ;; esac
+    chosen+=("$sys")
+    rows+=("$sys"$'\t'"$emu"$'\t'"$core")
+  done < "$CONSOLE_CHOICE"
+  listed=$(es_systems_cores "$(es_systems_file)") || {
+    CHOICE_NOTES+=("Emulator per console: the system list (es_systems.cfg) is missing or damaged, so nothing was changed.")
+    return 0
+  }
+  es_file_ok "$ES_SETTINGS" || {
+    CHOICE_NOTES+=("Emulator per console: es_settings.cfg is missing, a link or not in the expected form, so nothing was changed.")
+    return 0
+  }
+  # Consoles the app set before and that the card no longer chooses go back to their old values.
+  while IFS= read -r sys; do
+    [ -n "$sys" ] || continue
+    case " ${chosen[*]} " in *" $sys "*) ;; *) restore_matching "handheld:console_core:$sys:*" ;; esac
+  done < <(journal_console_systems)
+  for rest in "${rows[@]}"; do
+    IFS=$'\t' read -r sys emu core <<< "$rest"
+    if ! printf '%s\n' "$listed" | grep -Fxq "$sys"$'\t'"$emu"$'\t'"$core"; then
+      CHOICE_NOTES+=("$sys: $emu with $core is not on this card, so it was not changed.")
+      continue
+    fi
+    console_set_pair "$sys" "$emu" "$core"
+  done
   return 0
 }
 
@@ -2031,8 +2286,22 @@ plymouth_title() {
   return 0
 }
 
+# The RetroArch autosave interval (in-game saves written to the card, in seconds; 0 is off), as digits, when both
+# retroarch.cfg files say the same. Prints nothing when they differ, when one is missing, or when a value is not digits.
+autosave_reading() {
+  local cfg v first="" n=0
+  for cfg in "${RETROARCH_CFGS[@]}"; do
+    v=$(sed -n 's/^autosave_interval *= *"\([0-9]\{1,6\}\)"[[:space:]]*$/\1/p' "$cfg" 2>/dev/null | head -n 1)
+    [ -n "$v" ] || return 0
+    if [ -z "$first" ]; then first=$v; elif [ "$v" != "$first" ]; then return 0; fi
+    n=$((n + 1))
+  done
+  [ "$n" -gt 0 ] && printf '%s' "$first"
+  return 0
+}
+
 write_status() { # theme
-  local base system title screen time tmp="$CARD/helper.json.tmp"
+  local base system title screen time auto auto_line="" tmp="$CARD/helper.json.tmp"
   # PRETTY_NAME says what the system is based on (Debian, Ubuntu). The name is the title in the plymouth theme file.
   base=$(sed -n 's/^PRETTY_NAME="\(.*\)"$/\1/p' "$FS/etc/os-release" 2>/dev/null | tr -cd 'A-Za-z0-9 ._()-' | head -c 80)
   system="$base"
@@ -2040,9 +2309,11 @@ write_status() { # theme
   [ -n "$title" ] && system="$title"
   screen=$({ tr -cd '0-9,' < "$FS/sys/class/graphics/fb0/virtual_size"; } 2>/dev/null | head -c 20)
   time=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  printf '{\n  "format": 1,\n  "version": "%s",\n  "system": "%s",\n  "base": "%s",\n  "screen": "%s",\n  "theme": "%s",\n  "backgrounds": "%s",\n  "screensaver": %s,\n  "recordGames": %s,\n  "time": "%s"\n}\n' \
+  auto=$(autosave_reading)
+  [ -n "$auto" ] && auto_line=$'  "autosave": '"$auto"$',\n'
+  printf '{\n  "format": 1,\n  "version": "%s",\n  "system": "%s",\n  "base": "%s",\n  "screen": "%s",\n  "theme": "%s",\n  "backgrounds": "%s",\n  "screensaver": %s,\n  "recordGames": %s,\n%s  "time": "%s"\n}\n' \
     "$HELPER_VERSION" "$system" "$base" "$screen" "${1:-}" "$BACKGROUNDS" "$([ "$SCREENSAVER" = 1 ] && echo true || echo false)" \
-    "$([ "$RECORD" = 1 ] && echo true || echo false)" "$time" > "$tmp" && mv -f -- "$tmp" "$CARD/helper.json"
+    "$([ "$RECORD" = 1 ] && echo true || echo false)" "$auto_line" "$time" > "$tmp" && mv -f -- "$tmp" "$CARD/helper.json"
 }
 
 
@@ -3078,6 +3349,8 @@ before_stage() {
   load_settings || { [ "$dup_pending" = 1 ] && run_duplicates; [ "$clear_pending" = 1 ] && run_clear; return 0; }
   switch_dark_os_volume
   apply_emulator_settings
+  write_console_report
+  apply_console_cores
   apply_ui_mode
   apply_console_menu
   apply_core_overrides
@@ -3119,11 +3392,153 @@ after_stage() {
     sleep 2
     set_volume "$VOLUME"
   fi
+  # The brightness is set after the volume. Only when the settings were read: an unreadable card changes nothing.
+  if load_settings; then
+    if [ -n "$BRIGHT" ]; then set_brightness "$BRIGHT"; else brightness_back; fi
+  fi
   # After the volume, so it never waits for these. The unit's time limit covers the longest run of all three.
   probe_wifi
   apply_ssh
+  retro_stage
   # Last, so a slow copy can never hold up the volume, the Wi-Fi check or SSH. It runs this script again, time-limited.
   timeout "$SAVE_TIME_LIMIT" "$0" copy-saves short >/dev/null 2>&1 || true
+  return 0
+}
+
+# ---- RetroAchievements login (issue #37) ----
+#
+# The desktop app writes retroachievements-request.txt on the games card: "format=1", then "wish=off" (two lines) or
+# "wish=on" with "username=" and "password=" (four lines). At each start, after the volume, this stage writes the three
+# lines (enable, username, password) into each RetroArch settings file that has them, or puts the old lines back for
+# "off". Every change is journalled first, under the group retroach:on, and a file is swapped in whole, so a stop at any
+# step leaves each file whole. Nothing is added to a file that lacks one of the three lines.
+#
+# The old password is never kept. The journal lives on the Linux partition, which is on the same card, so a copy there
+# would be a readable password too. When there was a password, the journal keeps an empty password line instead and the
+# handheld writes a note; "off" puts that empty line back. The new password is still plain text in RetroArch's file,
+# because RetroArch reads it from there; the desktop page says so.
+#
+# The request is removed after every run that reads it, whatever the outcome, so the password lies on the games card only
+# until the handheld has started once. While RetroArch runs, the request waits for the next start. Nothing here prints
+# a username or password: notes say only which file and which step.
+RETRO_REQUEST="$CARD/retroachievements-request.txt"
+RETRO_GROUP="retroach:on"
+RETRO_LIMIT=1024
+RETRO_USER=""
+RETRO_PASS=""
+RETRO_WISH=""
+
+# Test only: RK3326_RETRO_TEST_CRASH=<step> stops the stage at a named step, as a power cut would. Honoured only with a test root.
+retro_crash() {
+  if [ -n "$FS" ] && [ "${RK3326_RETRO_TEST_CRASH:-}" = "$1" ]; then exit 137; fi
+  return 0
+}
+
+retro_note() { # text (never a value from the request)
+  mkdir -p "$CARD" 2>/dev/null
+  printf '%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "RetroAchievements: $1" >> "$CARD/handheld-changes.txt"
+}
+
+# Reads the request into RETRO_WISH, RETRO_USER and RETRO_PASS. Returns 1 when there is no request, 2 when it is not
+# exactly the shape the desktop app writes (nothing is used then), 0 when it is good. Values are never printed.
+retro_read_request() {
+  local size user pass wish
+  local -a rl=()
+  local LC_ALL=C
+  RETRO_WISH=""; RETRO_USER=""; RETRO_PASS=""
+  [ -f "$RETRO_REQUEST" ] && [ ! -L "$RETRO_REQUEST" ] || return 1
+  size=$(wc -c < "$RETRO_REQUEST" | tr -d ' ') || return 2
+  case "$size" in ''|*[!0-9]*) return 2 ;; esac
+  [ "$size" -le "$RETRO_LIMIT" ] || return 2
+  [ "$(tail -c 1 -- "$RETRO_REQUEST" | wc -l | tr -d ' ')" = 1 ] || return 2
+  mapfile -t rl < "$RETRO_REQUEST"
+  [ "${rl[0]}" = "format=1" ] || return 2
+  case "${rl[1]}" in
+    wish=off) [ "${#rl[@]}" = 2 ] || return 2; RETRO_WISH=off; return 0 ;;
+    wish=on) ;;
+    *) return 2 ;;
+  esac
+  [ "${#rl[@]}" = 4 ] || return 2
+  user=${rl[2]}; pass=${rl[3]}
+  case "$user" in username=*) user=${user#username=} ;; *) return 2 ;; esac
+  case "$pass" in password=*) pass=${pass#password=} ;; *) return 2 ;; esac
+  # A RetroAchievements name: letters, digits, dot, dash and underscore. A password: printable ASCII, no quote or backslash,
+  # 1 to 256 characters, so it can sit inside the quotes of RetroArch's line unchanged.
+  case "$user" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9_.-]*) return 2 ;; esac
+  [ "${#user}" -le 40 ] || return 2
+  case "$pass" in ''|*[!' '-'~']*|*'"'*|*\\*) return 2 ;; esac
+  [ "${#pass}" -le 256 ] || return 2
+  RETRO_WISH=on; RETRO_USER=$user; RETRO_PASS=$pass
+  return 0
+}
+
+# True when the file has all three lines. Nothing is added to a file that lacks one.
+retro_lines_there() { # file
+  [ -n "$(key_line "$1" cheevos_enable ra)" ] && [ -n "$(key_line "$1" cheevos_username ra)" ] && [ -n "$(key_line "$1" cheevos_password ra)" ]
+}
+
+# Sets one line in one RetroArch file, journalling the old line first (never a password, see above).
+retro_set_line() { # file key new-line
+  local f="$1" key="$2" new="$3" old
+  old=$(key_line "$f" "$key" ra)
+  [ -n "$old" ] || return 1
+  [ "$old" = "$new" ] && return 0
+  if ! entry_exists "$RETRO_GROUP" key "$f" "$key"; then
+    if [ "$key" = cheevos_password ] && [ "$old" != 'cheevos_password = ""' ]; then
+      journal key "$RETRO_GROUP" "$f" "$key" ra 'cheevos_password = ""' || return 1
+      retro_note "the old password in ${f#"$FS"} was not kept, so it cannot be put back. Type it again in RetroArch if you need it."
+    else
+      journal key "$RETRO_GROUP" "$f" "$key" ra "$old" || return 1
+    fi
+  fi
+  retro_crash "journal-$key"
+  swap_key "$f" "$key" ra "$new" || return 1
+  retro_crash "swapped-$key"
+}
+
+retro_apply_on() {
+  local f done_count=0
+  for f in "${RETROARCH_CFGS[@]}"; do
+    if [ ! -f "$f" ] || [ -L "$f" ]; then
+      retro_note "${f#"$FS"} is missing or is a link, so nothing was changed in it."
+      continue
+    fi
+    if ! retro_lines_there "$f"; then
+      retro_note "${f#"$FS"} has no RetroAchievements lines, so none were added. Turn it on in RetroArch instead."
+      continue
+    fi
+    if retro_set_line "$f" cheevos_enable 'cheevos_enable = "true"' &&
+       retro_set_line "$f" cheevos_username "cheevos_username = \"$RETRO_USER\"" &&
+       retro_set_line "$f" cheevos_password "cheevos_password = \"$RETRO_PASS\""; then
+      done_count=$((done_count + 1))
+    else
+      retro_note "could not be set in ${f#"$FS"}. That file is left as it was."
+    fi
+  done
+  retro_note "turned on in $done_count of ${#RETROARCH_CFGS[@]} RetroArch settings files."
+}
+
+# The request is used once. It is removed in every case that reads it, so the password does not stay on the card.
+retro_stage() {
+  local rc
+  retro_read_request; rc=$?
+  [ "$rc" = 1 ] && return 0
+  if [ "$rc" = 2 ]; then
+    rm -f -- "$RETRO_REQUEST"
+    retro_note "the request was not in the form the app writes, so nothing was changed."
+    return 0
+  fi
+  if pgrep -x retroarch >/dev/null 2>&1 || pgrep -x retroarch32 >/dev/null 2>&1; then
+    retro_note "RetroArch is running, so the request waits for the next start."
+    return 0
+  fi
+  if [ "$RETRO_WISH" = off ]; then
+    restore_matching "$RETRO_GROUP"
+    retro_note "turned off, and the old lines are back."
+  else
+    retro_apply_on
+  fi
+  rm -f -- "$RETRO_REQUEST"
   return 0
 }
 
@@ -3435,7 +3850,7 @@ run_duplicates() {
 case "${1:-}" in
   before) before_stage ;;
   after) after_stage ;;
-  undo) restore_matching '*'; dup_undo_all; rm -f -- "$MENU_KID_STARTS" "$MENU_SAFETY"; ssh_after_undo; [ -f "$SSH_ANSWER" ] && ssh_write_answer off; clock_remove_line; clock_forget ;;
+  undo) restore_matching '*'; dup_undo_all; rm -f -- "$MENU_KID_STARTS" "$MENU_SAFETY"; ssh_after_undo; rm -f -- "$RETRO_REQUEST"; [ -f "$SSH_ANSWER" ] && ssh_write_answer off; clock_remove_line; clock_forget ;;
   clear-last-played) clear_last_played ;;
   copy-saves) copy_saves "${2:-full}" ;;
   save-list) save_list ;;

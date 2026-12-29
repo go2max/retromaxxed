@@ -7,6 +7,7 @@ import { onlyUsableCardId } from './auto-pick'
 import { blockedText, flashOutcomeText, partitionFilesText, partitionLine, secondsLeft, stageText, timeLeftText } from './text'
 import { move, useSystemOptions, type MoveCard, type MoveView, type WriteResult } from './useMove'
 import { JobProgress, NextStep, type StepProps } from './MoveFlow'
+import { MacSettingsButton } from './MacSettingsButton'
 
 const TYPED = 'ERASE'
 
@@ -363,6 +364,7 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
           <p className={outcomeLine.tone === 'bad' ? 'callout' : ''}>
             <strong>{outcomeLine.title}</strong> {outcomeLine.body} {outcomeLine.next}
           </p>
+          {outcome?.status === 'failed' && outcome.reason === 'not-permitted' && <MacSettingsButton />}
         </section>
       )}
     </section>

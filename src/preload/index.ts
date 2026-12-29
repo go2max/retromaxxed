@@ -1,4 +1,9 @@
-import { contextBridge, ipcRenderer, webFrame, type IpcRendererEvent } from 'electron'
+import { contextBridge, ipcRenderer, webFrame, webUtils, type IpcRendererEvent } from 'electron'
+import type { DroppedFile } from '../core/picture-drop'
+import type { DownloadEvent } from '../main/download-ipc'
+
+/** Must match DOWNLOAD_EVENT in src/main/download-ipc.ts. */
+const DOWNLOAD_EVENT = 'download:event'
 import type { CleanChoice } from '../core/card-sweep'
 import type { ToolResult } from '../core/tool-types'
 import type { CodeCheck } from '../core/cheats'
@@ -145,6 +150,24 @@ const moveApi = {
 }
 
 /** The games-card formatter. Ids and the typed name only. */
+const downloadApi = {
+  look: (systemId: string): Promise<unknown> => ipcRenderer.invoke('download:look', systemId),
+  status: (systemId: string): Promise<unknown> => ipcRenderer.invoke('download:status', systemId),
+  newer: (systemId: string): Promise<string | null> => ipcRenderer.invoke('download:newer', systemId),
+  plan: (driveId: string, systemId: string, itemId: string): Promise<unknown> => ipcRenderer.invoke('download:plan', driveId, systemId, itemId),
+  start: (driveId: string, systemId: string, press: { totalBytes: number; folderName: string }): Promise<unknown> =>
+    ipcRenderer.invoke('download:start', driveId, systemId, press),
+  pause: (systemId: string): Promise<boolean> => ipcRenderer.invoke('download:pause', systemId),
+  stop: (systemId: string): Promise<boolean> => ipcRenderer.invoke('download:stop', systemId),
+  onEvent: (callback: (event: DownloadEvent) => void): (() => void) => {
+    const listener = (_event: IpcRendererEvent, payload: DownloadEvent): void => callback(payload)
+    ipcRenderer.on(DOWNLOAD_EVENT, listener)
+    return () => {
+      ipcRenderer.removeListener(DOWNLOAD_EVENT, listener)
+    }
+  }
+}
+
 const formatApi = {
   view: (systemDriveId: string): Promise<unknown> => ipcRenderer.invoke('format:view', systemDriveId),
   run: (systemDriveId: string, cardId: string, options: { label: string; typedName: string | null; backupMade?: boolean }): Promise<unknown> =>
@@ -172,6 +195,7 @@ const api = {
   move: moveApi,
   newCards: newCardsApi,
   format: formatApi,
+  download: downloadApi,
   helpLevel: helpLevelApi,
   listCards: (): Promise<Drive[]> => ipcRenderer.invoke('cards:list'),
   scanCard: (id: string): Promise<CardReport | null> => ipcRenderer.invoke('cards:scan', id),
@@ -286,6 +310,15 @@ const api = {
   artImage: (id: string, gameId: string): Promise<ArtImage | null> => ipcRenderer.invoke('art:image', id, gameId),
   /** A gameplay picture from the Libretro list, looked up from the last check. Only fetched when asked. Null on any failure. */
   referenceImage: (id: string, gameId: string): Promise<ArtImage | null> => ipcRenderer.invoke('art:reference', id, gameId),
+  /**
+   * A picture dropped on a game. The path was read here from the dropped File, and is sent with the card and game ids in
+   * one call. The window never gets or sends a path. Null when nothing was dropped on it.
+   */
+  dropArtPicture: (id: string, gameId: string): Promise<PickedPicture | null> => {
+    const dropped = droppedFile
+    droppedFile = null
+    return ipcRenderer.invoke('art:drop-picture', id, gameId, dropped)
+  },
   /** Chooses a picture file in a dialog. Null when cancelled. The window gets a token and sizes, never a path. */
   pickArtPicture: (id: string, gameId: string): Promise<PickedPicture | null> => ipcRenderer.invoke('art:pick-picture', id, gameId),
   /** What changing the game's picture would do, with the old and new pictures. */
@@ -389,6 +422,8 @@ const api = {
   openHelpLink: (url: string): Promise<boolean> => ipcRenderer.invoke('help:outside', url),
   /** Opens the handheld app's code on GitHub. The address is fixed in the main process. */
   openHandheldSource: (): Promise<void> => ipcRenderer.invoke('links:handheld-app'),
+  /** macOS: opens System Settings at Removable Volumes. The address is fixed in the main process. */
+  openRemovableSettings: (): Promise<void> => ipcRenderer.invoke('links:removable-settings'),
   /** Opens the report form with these answers filled in. The address is built in the main process. */
   reportDevice: (fields: Record<string, string>): Promise<{ status: 'opened' | 'refused' | 'failed' }> =>
     ipcRenderer.invoke('links:report-device', fields),
@@ -412,5 +447,29 @@ const api = {
 }
 
 export type StudioApi = typeof api
+
+// The last drop, read here so the window never sees a path. A drop never opens or navigates to a file, wherever it lands.
+let droppedFile: DroppedFile | null = null
+window.addEventListener(
+  'drop',
+  (event) => {
+    event.preventDefault()
+    const files = Array.from(event.dataTransfer?.files ?? [])
+    let path = ''
+    if (files.length === 1) {
+      try {
+        path = webUtils.getPathForFile(files[0]!)
+      } catch {
+        path = ''
+      }
+    }
+    droppedFile = { path, count: files.length }
+    // Cleared once this drop's own event has finished, so a later call can't use a stale file.
+    setTimeout(() => {
+      droppedFile = null
+    }, 0)
+  },
+  true
+)
 
 contextBridge.exposeInMainWorld('studio', api)

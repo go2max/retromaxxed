@@ -57,22 +57,21 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `Cheats.tsx` | (top level) | 4 text, 1 textarea, 1 checkbox | 120, 130, 150, 216, 277, 362 | Typed by the person | Nothing is filled in yet |
 | `DeviceReport.tsx` | (top level) | 3 text, 1 textarea, 1 select | 127, 136, 140, 169, 178 | Typed by the person | Nothing is filled in yet |
 | `Games.tsx` | (top level) | 4 text, 2 radio, 1 select, 1 checkbox | 161, 180, 184, 194, 204, 389, 549, 432, 652 | Typed by the person for search. Duplicates: the copy to keep, from the first rule that tells the copies apart (a save, the only whole copy, the region you prefer, the region order, a newer revision, a verified dump), with that reason in one line | Nothing to keep by a rule: a tie (the app finds no difference), so no copy is suggested and the person picks |
-| `ArtPictureChange.tsx` | (top level) | 3 radio, 4 number | 365, 374 | Crop, Do it for me: the middle part in the screen's 4:3 shape (the card's screen when it is read and is 4:3), or the whole picture when it already has that shape. When the card's screen isn't 4:3, the person chooses. Shown with the reason and a Change button | Crop, Let me decide: all choices shown, with the whole picture kept, as before. A picture whose size can't be read: the person chooses the part to keep |
+| `ArtPictureChange.tsx` | (top level) | 3 radio, 4 number | 365, 374 | Crop, Do it for me: the middle part in the screen's 4:3 shape (the card's screen when it is read and is 4:3), or the whole picture when it already has that shape. When the card's screen isn't 4:3, the person chooses. Shown with the reason and a Change button | Crop, Let me decide: all parts shown, with the same part checked and its reason. A picture whose size can't be read: the person chooses the part to keep |
 | `History.tsx` | (top level) | 1 text | 147 | Typed by the person | Nothing is filled in yet |
 | `ListParts.tsx` | (top level) | 1 checkbox | 66 | Typed by the person | Nothing is filled in yet |
 | `Logs.tsx` | (top level) | 2 text, 1 radio, 1 checkbox | 220, 230, 283, 286 | Typed by the person | Nothing is filled in yet |
-| `SafeCheck.tsx` | (top level) | 3 checkbox (technical only) | 1 per kind | Nothing is filled in. In "Do it for me" all three kinds are checked, in order, and that is said in one line | Never filled in: "Let me decide" ticks which kinds to check, and the person ticks them |
-| `SafeFilesSettings.tsx` | (top level) | 1 password text | 1 | Nothing is filled in. The key is typed once and never shown again | Always typed by the person. The app never fills in a key |
-| `SaveShare.tsx` | (top level) | 1 select, 1 checkbox, 6 text, 2 textarea | 372, 466, 484, 488, 507, 511, 515, 519, 538, 542 | The game on the card a shared save goes to: the one game with the same name (tags ignored). Shown with its reason and a Change button in "Do it for me"; the Change list has every game of that console. | No game with the name, or more than one: the app can't tell, so the list is open. In "Let me decide" the list is always open. |
-| `Saves.tsx` | (top level) | 2 text, 1 select | 67, 230, 319 | Typed by the person | Nothing is filled in yet |
-| `SaveShare.tsx` | (top level) | 1 checkbox, 6 text, 2 textarea | 366, 384, 388, 407, 411, 415, 419, 438, 442 | Typed by the person | Nothing is filled in yet |
-| `Saves.tsx` | (top level) | 1 checkbox, 1 text, 1 select | 83, 248, 435 | Typed by the person. The copy to keep (the card's or the one kept here) is a choice of buttons: filled in only when the dates can be trusted, else both are shown and asked. See the save rules below. | The dates can't be trusted (the handheld's clock), so both copies are shown and the person picks. |
+| `tools/check-up/SafeCheck.tsx` | tools | 3 checkbox (technical only) | 1 per kind | Nothing is filled in. In "Do it for me" all three kinds are checked, in order, and that is said in one line | Never filled in: "Let me decide" ticks which kinds to check, and the person ticks them |
+| `safe-files/SafeFilesSettings.tsx` | safe-files | 1 password text | 1 / — | Nothing is filled in. The key is typed once and never shown again | Always typed by the person. The app never fills in a key **Always asked** (password): no suggestion in either way. |
+| `SaveShare.tsx` | (top level) | 1 select, 1 checkbox, 6 text, 2 textarea / 1 checkbox, 6 text, 2 textarea | 372, 466, 484, 488, 507, 511, 515, 519, 538, 542 / 366, 384, 388, 407, 411, 415, 419, 438, 442 | The game on the card a shared save goes to: the one game with the same name (tags ignored). Shown with its reason and a Change button in "Do it for me"; the Change list has every game of that console. Typed by the person | No game with the name, or more than one: the app can't tell, so the list is open. In "Let me decide" the list is always open. Nothing is filled in yet **Always asked** (send): no suggestion in either way. |
+| `Saves.tsx` | (top level) | 2 text, 1 select / 1 checkbox, 1 text, 1 select | 67, 230, 319 / 83, 248, 435 | Typed by the person Typed by the person. The copy to keep (the card's or the one kept here) is a choice of buttons: filled in only when the dates can be trusted, else both are shown and asked. See the save rules below. | Nothing is filled in yet The dates can't be trusted (the handheld's clock), so both copies are shown and the person picks. **Always asked** (replace): no suggestion in either way. |
 | `StartUpRestore.tsx` | (top level) | 1 checkbox | 167 | Typed by the person | Nothing is filled in yet |
 | `ThemeChoice.tsx` | (top level) | 1 radio | 59 | Typed by the person | Nothing is filled in yet |
 | `help-level/FilledIn.tsx` | help-level | 1 text | 17 | Typed by the person | Nothing is filled in yet |
 | `help-level/HelpLevelControl.tsx` | help-level | 1 radio | 18 | Typed by the person | Nothing is filled in yet |
 | `handheld/ConsoleMenu.tsx` | handheld | 2 checkbox, 1 radio | 158, 175, 199 | Typed by the person | Nothing is filled in yet |
-| `handheld/HandheldTab.tsx` | handheld | 4 checkbox, 7 text, 5 radio | 96, 102, 173, 186, 220, 238, 289, 298, 322, 374, 391, 408, 413, 432, 441, 528 | Time zone: this computer's zone, in "Do it for me" only, when the card has no zone and the person has not chosen. Startup volume: the card's own value, shown only, never filled in. Clock: on by default in "Do it for me", with the reason and Change, written only with Save; a card set to off stays off. | Clock and volume are never filled in here, and the zone is filled in only as described |
+| `handheld/HandheldTab.tsx` | handheld | 4 checkbox, 7 text, 5 radio | 96, 102, 173, 186, 220, 238, 289, 298, 322, 374, 391, 408, 413, 432, 441, 528 | Time zone: this computer's zone, in both ways, when the card has no zone and the person has not chosen. Startup volume: the card's own value, shown only, never filled in. Clock: on by default in both ways, with the reason and Change, written only with Save; a card set to off stays off. | Clock and volume are never filled in here, and the zone is filled in only as described |
+| `handheld/ConsoleCores.tsx` | handheld | 1 checkbox, 2 selects | — | Emulator and core: the ones the handheld itself reported as set now, in both ways. Without a report nothing is shown | Which consoles change is always ticked by the person |
 | `handheld/PlayTab.tsx` | handheld | 1 select | 197 | Typed by the person | Nothing is filled in yet |
 | `handheld/ProblemsList.tsx` | handheld | 1 text, 1 checkbox | 188, 213 | Typed by the person | Nothing is filled in yet |
 | `handheld/RecipePanel.tsx` | handheld | 2 text, 3 select, 1 radio | 137, 154, 209, 221, 231, 242 | Typed by the person | Nothing is filled in yet |
@@ -80,23 +79,21 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `move/StepHandheld.tsx` | move | 1 text | 89 | Typed by the person | Nothing is filled in yet |
 | `move/StepStartGames.tsx` | move | 1 checkbox | 74 | Typed by the person | Nothing is filled in yet |
 | `move/StepSystem.tsx` | move | 1 text, 1 checkbox | 219, 273 | Typed by the person. The system choice (step 2, buttons, no typed field): the card's board, in "Do it for me" only, when exactly one system lists it as tested | Asked when the board is unknown, when two systems or only untested ones list it, and in "Let me decide" |
-| `move/StepWrite.tsx` | move | 3 checkbox, 2 text | 204, 218, 290, 294, 299 | Typed by the person | Nothing is filled in yet |
+| `move/StepWrite.tsx` | move | 3 checkbox, 2 text | 204, 218, 290, 294, 299 | Typed by the person | Nothing is filled in yet **Always asked** (replace): no suggestion in either way. |
 | `my-cards/MyCards.tsx` | my-cards | 1 search, 1 text | 238, 416 | Typed by the person | Nothing is filled in yet |
 | `tools/index.tsx` | tools | 1 text | 120 | Typed by the person | Nothing is filled in yet |
 | `tools/game-picker/tool.tsx` | tools | 1 search, 3 text, 1 number, 2 checkbox | 132, 306, 352, 431, 435, 441, 447 | Typed by the person | Nothing is filled in yet |
 | `tools/check-up/tool.tsx` | tools | 1 text | 194 | Typed by the person | Nothing is filled in yet |
-| `tools/portmaster-install/tool.tsx` | tools | 1 text | 178 | Nothing typed here is filled in. The "PortMaster on this card" panel reads the card only (found or not, version, next step, from this card). The official installer in Downloads is offered by name and size; nothing is installed without a yes after the preview. | Checksums and the choice of zips: always the person's own |
-| `tools/check-up/CompleteGames.tsx` | tools | 1 checkbox per incomplete game | list of incomplete games | In "Do it for me" the incomplete games are ticked (the check's own result); in "Let me decide" none is ticked | Nothing is filled in yet in "Let me decide" |
-| `tools/portmaster-install/tool.tsx` | tools | 1 text | 139 | Typed by the person | Nothing is filled in yet |
+| `tools/portmaster-install/tool.tsx` | tools | 1 text | 178 / 139 | Nothing typed here is filled in. The "PortMaster on this card" panel reads the card only (found or not, version, next step, from this card). The official installer in Downloads is offered by name and size; nothing is installed without a yes after the preview. Typed by the person | Checksums and the choice of zips: always the person's own Nothing is filled in yet **Always asked** (add-software): no suggestion in either way. |
+| `tools/check-up/CompleteGames.tsx` | tools | 1 checkbox per incomplete game | list of incomplete games | Both ways: the incomplete games are ticked (the check's own result); programs to install again are never ticked | Nothing: the person unticks what they don't want |
 | `tools/numeric-prefixes/tool.tsx` | tools | 2 radio, 1 checkbox | 120, 124, 183 | Typed by the person | Nothing is filled in yet |
-| `tools/wifi-file/tool.tsx` | tools | 1 text (network name), 1 text (password, always typed), 1 checkbox | 292, 325, 341 | Network name: this computer's current Wi-Fi name, in "Do it for me" only, once per card, while the person has typed nothing. Password: always typed | Network name: when this computer can't tell it (hidden, not on Wi-Fi, unreadable). Password: always |
-| `tools/disc-playlists/tool.tsx` | tools | 4 radio per game, 1 checkbox, 1 button per action | per game | Filled in: the choice per game starts as join-and-shrink for a joinable set, shrink for a single disc (reason shown in the line above the choice) | Asked: the choice can be changed, and the hide-entries checkbox is typed by the person |
-| `tools/wifi-file/tool.tsx` | tools | 2 text | 143, 161 | Typed by the person | Nothing is filled in yet |
+| `tools/wifi-file/tool.tsx` | tools | 1 text (network name), 1 text (password, always typed), 1 checkbox / 2 text | 292, 325, 341 / 143, 161 | Network name: this computer's current Wi-Fi name, in both ways, once per card, while the person has typed nothing. Password: always typed Typed by the person | Network name: when this computer can't tell it (hidden, not on Wi-Fi, unreadable). Password: always Nothing is filled in yet **Always asked** (password): no suggestion in either way. |
+| `tools/disc-playlists/tool.tsx` | tools | 4 radio per game, 1 checkbox, 1 button per action / 2 checkbox | per game / 138, 161 | Filled in: the choice per game starts as join-and-shrink for a joinable set, shrink for a single disc (reason shown in the line above the choice) Typed by the person | Asked: the choice can be changed, and the hide-entries checkbox is typed by the person Nothing is filled in yet |
 | `tools/first-start/tool.tsx` | tools | 1 checkbox, 1 text | 39, 146 | Typed by the person | Nothing is filled in yet |
 | `tools/unpack-games/tool.tsx` | tools | 1 text | 195 | Typed by the person | Nothing is filled in yet |
 | `tools/find-missing-pictures/tool.tsx` | tools | 1 radio, 1 checkbox | 177, 323 | The picture for a game, by its file name, from the Libretro list (already in the tool, not new): the exact name is ticked; another region or version is offered, off until ticked. Shown with its reason. Nothing is sent until the Find button is pressed | Several pictures fit (asked, not picked), or the name matches none. Picking the kind of picture (box art, title, in-game) |
 | `tools/hardware-compare/tool.tsx` | tools | 1 text, 1 checkbox | 211, 587 | Typed by the person | Nothing is filled in yet |
-| `tools/save-convert/tool.tsx` | tools | 2 radio per save | 126, 138 | The copy's name, from the save's ending and data/save-pairs.json (`formatFor`), shown with its reason in "Do it for me". "Let me decide" leaves both choices open. | No listed format for the console or ending, or the file's size is not a listed size: nothing is offered and the reason is shown. |
+| `tools/save-convert/tool.tsx` | tools | 2 radio per save | 126, 138 | The copy's name, from the save's ending and data/save-pairs.json (`formatFor`), shown with its reason in "Do it for me". "Let me decide" shows the choices with the suggested copy checked, and its reason. | No listed format for the console or ending, or the file's size is not a listed size: nothing is offered and the reason is shown. |
 | `tools/game-importer/tool.tsx` | tools | 1 select per file type, 1 Change button | 161, 175 | The console for a file type: the only console that uses that type (a file in a sheet's set takes the sheet's console). Shown with the reason and a Change button in "Do it for me". | A file type several consoles use (such as .zip): the app can't tell, so the person picks it. |
 | `tools/verify-games/tool.tsx` | tools | 1 select, 2 radio | 255, 305, 309 | Typed by the person | Nothing is filled in yet |
 | `tools/black-screen/tool.tsx` | tools | 1 radio | 53 | Typed by the person | Nothing is filled in yet |
@@ -104,17 +101,15 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `tools/wifi-adapters/tool.tsx` | tools | 1 text | 103 | Typed by the person | Nothing is filled in yet |
 | `tools/personal-photos/tool.tsx` | tools | 2 radio, 1 checkbox | 154, 157, 227 | Typed by the person | Nothing is filled in yet. The fit could follow the picture's shape; not built |
 | `tools/help-bundle/tool.tsx` | tools | 1 checkbox | 121 | Typed by the person | Nothing is filled in yet |
-| `tools/screenshots/UseAsPicture.tsx` | tools | 1 search, 1 select, 2 radio | 204, 208, 220, 223 | The game a screenshot was taken of: the one game in the same console with that name (the guess), shown with its reason and a Change button in "Do it for me". Only when the guess is also the one clear match by title | No game is the one clear match: the person picks. Whole picture or crop is the person's choice (no default is filled in) |
+| `tools/screenshots/UseAsPicture.tsx` | tools | 1 search, 1 select, 2 radio | 204, 208, 220, 223 | The game a screenshot was taken of: the one game in the same console with that name (the guess), shown with its reason in both ways, and a Change button in "Do it for me". Only when the guess is also the one clear match by title | No game is the one clear match: the person picks. Whole picture or crop is the person's choice (no default is filled in) |
 | `tools/screenshots/tool.tsx` | tools | 1 text | 224 | Typed by the person | Nothing is filled in yet. Where to look first: the card's screenshot folder, which the scan already reads |
-| `tools/shrink-pictures/tool.tsx` | tools | 2 radio | 130 | Largest side, Do it for me: the handheld's screen, read from this card's files in use (Picture size in the start-up file). When that is 320 or 480 it is picked; otherwise 480 is kept, with the reason. Without a readable size: 480, marked as the usual size. A size the person picks is never replaced | Largest side, Let me decide: both sizes shown with 480 selected, as before, no reason line. The screen size is not known, so the usual size is only suggested |
+| `tools/shrink-pictures/tool.tsx` | tools | 2 radio | 130 | Largest side, Do it for me: the handheld's screen, read from this card's files in use (Picture size in the start-up file). When that is 320 or 480 it is picked; otherwise 480 is kept, with the reason. Without a readable size: 480, marked as the usual size. A size the person picks is never replaced | Largest side, Let me decide: both sizes shown with the same pick and its reason. The screen size is not known, so the usual size is only suggested |
 | `tools/card-health/tool.tsx` | tools | 1 text | 183 | Typed by the person | Nothing is filled in yet |
 | `tools/card-errors/tool.tsx` | tools | 1 text | 168 | Typed by the person | Nothing is filled in yet |
 | `tools/edit-details/tool.tsx` | tools | 4 select, 1 search, 2 text, 1 checkbox | 270, 291, 328, 393, 405, 412, 525, 535 | Typed by the person | Nothing is filled in yet |
 | `tools/menu-music/tool.tsx` | tools | 1 text | 202 | Typed by the person | Nothing is filled in yet |
-| `tools/unused-media/tool.tsx` | tools | 1 text | 149 | Typed by the person | Nothing is filled in yet (moving unused pictures is always asked) |
+| `tools/unused-media/tool.tsx` | tools | 1 text | 149 | Typed by the person | Nothing is filled in yet (moving unused pictures is always asked) Nothing is filled in yet **Always asked** (delete): no suggestion in either way. |
 | `tools/start-picture/tool.tsx` | tools | 2 radio, 1 select | 203, 206, 210 | Typed by the person | Nothing is filled in yet. The turn and fit could come from the picture's shape; not built |
-| `tools/disc-playlists/tool.tsx` | tools | 2 checkbox | 138, 161 | Typed by the person | Nothing is filled in yet |
-| `tools/unused-media/tool.tsx` | tools | 1 text | 149 | Typed by the person | Nothing is filled in yet |
 | `tools/favorites/tool.tsx` | tools | 2 checkbox | 152, 169 | Typed by the person | Nothing is filled in yet |
 | `tools/battery/tool.tsx` | tools | 2 text | 53, 63 | Typed by the person | Nothing is filled in yet |
 | `tools/game-guide/AddResult.tsx` | tools | 6 text, 2 select, 3 textarea, 1 date | 79, 83, 94, 105, 109, 113, 117, 121, 125, 129, 133, 156 | Typed by the person | Nothing is filled in yet |
@@ -123,6 +118,21 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `tools/tags/tool.tsx` | tools | 9 select, 3 text, 1 search, 1 checkbox | 211, 223, 239, 254, 537, 547, 617, 661, 711, 715, 744, 776, 797, 880 | Typed by the person | Nothing is filled in yet |
 | `tools/collections/tool.tsx` | tools | 1 text, 2 radio, 1 select, 1 search | 255, 272, 275, 283, 299 | Typed by the person | Nothing is filled in yet |
 | `tools/patches/tool.tsx` | tools | 2 text | 158, 227 | Typed by the person | Nothing is filled in yet |
+| `LibraryPage.tsx` | (top level) | 1 text | — | Typed by the person | Nothing is filled in yet |
+| `format/FormatCardScreen.tsx` | format | 4 checkbox or text, 1 text (name of the games card) | 165, 195, 254, 259 | The games card's name, ROMS2 for a second card, from the system's own warnings (`cardPlanFor`), with the reason and a Change button. Backup and the erase confirmation are never filled in | Erasing a card is always typed by the person; the name is asked when the system's warnings don't say **Always asked** (erase): no suggestion in either way. |
+| `games/CollectionFromFilter.tsx` | games | 1 text | — | Typed by the person | Nothing is filled in yet |
+| `games/FilterPanel.tsx` | games | 20 text, numeric | — | Typed by the person | Nothing is filled in yet |
+| `games/SavedFilters.tsx` | games | 2 text | — | Typed by the person | Nothing is filled in yet |
+| `help/HelpTab.tsx` | help | 1 text | — | Typed by the person | Nothing is filled in yet |
+| `move/StepBackup.tsx` | move | 1 radio per backup, 1 checkbox | 91, 124 | The backup to use: the one the preview picks. The sure checkbox is typed by the person | Erasing and the confirmation are always asked |
+| `move/StepCopy.tsx` | move | 1 checkbox per item | 134 | Every item to copy is ticked to start; the person unticks what they don't want | Nothing is filled in yet beyond the ticks shown |
+| `new-cards/NewCardsPage.tsx` | new-cards | 1 text | — | Typed by the person | Nothing is filled in yet **Always asked** (erase): no suggestion in either way. |
+| `tools/fill-from-folder/tool.tsx` | tools | 2 text, 1 input per run | — | Typed by the person: the folder to read. The plan (which console each file goes to) is shown with its reason, and nothing moves before one Yes | Nothing is filled in by a choice here; the plan is the app's own, shown for the person to accept |
+| `tools/known-problems/tool.tsx` | tools | 1 text | — | Typed by the person | Nothing is filled in yet |
+| `tools/ports/tool.tsx` | tools | 1 text | — | Typed by the person | Nothing is filled in yet |
+| `tools/retroachievements/tool.tsx` | tools | 1 text (name), 1 password | — | Nothing is filled in: the app has no source for the name | **Always asked** (password): it is typed each time, and the page says first that it lies readable on the card until the handheld has started once |
+| `tools/ssh-switch/tool.tsx` | tools | 1 checkbox, 1 text (address) | — | Nothing is filled in. The address is typed; the switch is never on by default and is confirmed with a tick | Always typed or ticked by the person: turning it on opens the handheld to the network |
+| `tools/theme-video/tool.tsx` | tools | 1 text | — | Typed by the person | Nothing is filled in yet |
 
 ## The handheld app's questions
 
@@ -136,10 +146,10 @@ the handheld's own answer is not used then.
 | Question | Filled in from | Asked because | Always asked? |
 |---|---|---|---|
 | How much should the app do for you? (Do it for me / Let me decide) | Nothing: the answer is never guessed | No answer on the computer or on the handheld, or the file is damaged | Asked once. B or "Not now" changes nothing; the question comes back next time |
-| Install RK3326 Studio now? | Nothing | The app is not installed yet | Yes: adding our software. Yes is marked first in "Do it for me"; No is marked first in "Let me decide" |
+| Install RK3326 Studio now? | Nothing | The app is not installed yet | Yes: adding our software. **Always asked**: No is marked first in both ways, no suggested Yes |
 | Update the start-up parts now? | Nothing | A newer app is on the card | Yes: changes files. No is marked first |
 | Remove RK3326 Studio? | Nothing | The person chose Remove, or the computer asked for it | Yes: removes files. No is marked first |
-| Bring back this copy of a game (Find a game and Save copies) | Nothing: the copy is picked by the person | The person picked a copy | Yes: changes a save. Yes is marked first; the save there now is kept as a copy first |
+| Bring back this copy of a game (Find a game and Save copies) | Nothing: the copy is picked by the person | The person picked a copy | Yes: changes a save. **Always asked**: No is marked first in both ways; the save there now is kept as a copy first |
 | Clean up Last Played, set a theme or a console list | Nothing new here: each screen's own question | The person chose the screen | Yes: changes files. Unchanged by this issue |
 
 "Do it for me" shows one screen at first start (the question and Install, with Yes marked first). "Let me decide" shows
@@ -210,3 +220,131 @@ Known-fix entries marked "idea", and any change the panel can't show, are for re
 - **Both ways:** the yes before any checksum is sent, the key typed by the person, the warned-file rule and the limit are the same. Only what is asked and shown changes.
 - The handheld asks again after answering: `read_help_answer` and `save_help_answer` in `handheld/app.sh`, and `help-level.txt` on the card.
 - The computer's answer is missing on the card after install: `installHelper` and `saveSettings` in `src/core/handheld.ts` (the `help=` line).
+
+## Always asked
+
+Erasing, deleting, replacing, adding our software, sending anything and passwords are never answered in advance, in either way. A row marked **Always asked** has no suggestion: no fill function covers these actions. `test/always-asked.test.ts` checks that every such page is marked.
+
+## Games: duplicates, emulator, game fixes, save formats
+
+| Item | Suggestion and reason | Both ways? | Where it is tested | Why not (if not) |
+|---|---|---|---|---|
+| Duplicates (Games.tsx) | The copy to keep, with the rule that tells the copies apart, in one line | Yes: the reason line has no level check | `test/duplicates.test.ts` | — |
+| Emulator per game (handheld/RecipePanel.tsx) | The console's usual emulator, from `emulatorFill` (src/core/game-fill.ts), with its reason; a broken disc or PSP game gets no emulator and says why | Yes: the suggestion shows in both; "Let me decide" also opens every choice | `test/game-fill.test.ts` | — |
+| Game fixes (patches tool) | Not filled in. The fixes are matched by file and listed for the person to pick | No | — | A fix changes a game file. Picking one for the person would be a change they didn't ask for, so each one stays a choice (needs a real game to check the match). |
+| Save formats (save-convert) | The copy's name from the save's ending, with its reason; see the save-convert row above | Yes | `test/save-convert.test.ts` | — |
+
+## Connecting and PortMaster (#351)
+
+| Item | Suggestion and reason | Why not (if not) |
+|---|---|---|
+| SSH address (tools/ssh-switch) | Not filled in. The address is typed. | The handheld reports its address only after it has joined Wi-Fi and answered on the card. Before that there is no safe source on the card or the computer, so the app asks. Filling it in from the answer is not built yet. |
+| PortMaster version (tools/portmaster-install) | Shown as found or unknown per partition, read from the card only. Not filled in. | The version is read from the card's own files. Choosing the version to install would be a guess between the released zips, so the person picks. |
+| PortMaster file (tools/portmaster-install) | The official installer found in Downloads is offered by name and size, with the reason it was found. Nothing is installed without a yes after the preview. | Checksums and the choice of zips stay the person's own. |
+| Saved Wi-Fi password (#344) | Never filled in. | The owner's decision (#344). |
+
+## Screen values (handheld)
+
+Every text the handheld shows in a dialog: menu entries, questions, messages and titles, as the scripts write them. A variable part is shown as "…". Checked by `test/handheld-screen-values.test.ts`.
+
+| File | Value |
+|---|---|
+| `handheld/app.sh` | A newer RK3326 Studio is on the card (…). Update the start-up parts now? |
+| `handheld/app.sh` | Updated. The new version takes effect at the next start. |
+| `handheld/app.sh` | The update did not finish. … Try again from the menu. |
+| `handheld/app.sh` | Remove RK3326 Studio? Every change it made is put back. Your pictures and play records stay. |
+| `handheld/app.sh` | Adds start-up settings and one Tools entry. Nothing changes until you say yes. Install? |
+| `handheld/app.sh` | Installed. Settings take effect at the next start. Change them in the desktop app. |
+| `handheld/app.sh` | Nothing was installed. |
+| `handheld/app.sh` | RK3326 Studio adds settings that apply at every start: start-up volume, background pictures, and recording of games that drop back to the menu. It also adds one entry to the Tools menu. Nothing changes until you say yes. |
+| `handheld/app.sh` | Installed. Your settings take effect at the next start. Settings are changed in the desktop app. |
+| `handheld/app.sh` | Nothing was installed. |
+| `handheld/app.sh` | Choose an item. B goes back. More below: scroll down. |
+| `handheld/app.sh` | Choose an item. B goes back. |
+| `handheld/app.sh` | Nothing was changed. You will be asked again the next time you open RK3326 Studio. |
+| `handheld/app.sh` | RK3326 Studio was asked to remove itself. Remove it now? |
+| `handheld/screens/10-leaderboard.sh` | Leaderboard |
+| `handheld/screens/20-badges.sh` | Badges |
+| `handheld/screens/40-clean-up.sh` | Nothing to clear. No game has a play count or a last-played date yet. |
+| `handheld/screens/40-clean-up.sh` | Last played |
+| `handheld/screens/40-clean-up.sh` | Clear last played for … games? Only the last-played date and play count go. Games the app has timed keep their counts. |
+| `handheld/screens/40-clean-up.sh` | Nothing was changed. |
+| `handheld/screens/40-clean-up.sh` | The RK3326 Studio folder is missing. Nothing was changed. |
+| `handheld/screens/40-clean-up.sh` | It clears at the next start, before the game list loads. Restart the handheld now? |
+| `handheld/screens/40-clean-up.sh` | Please restart the handheld yourself. |
+| `handheld/screens/40-clean-up.sh` | The clear will happen at the next start. |
+| `handheld/screens/45-save-copies.sh` | Install RK3326 Studio first. Then saves can be brought back from here. |
+| `handheld/screens/45-save-copies.sh` | No save copies yet. They are made when a game ends, and at each start, once Save copies is on in the desktop app. |
+| `handheld/screens/45-save-copies.sh` | No save copies yet. |
+| `handheld/screens/45-save-copies.sh` | Choose a game. B goes back. |
+| `handheld/screens/45-save-copies.sh` | Choose a copy. B goes back. |
+| `handheld/screens/45-save-copies.sh` | Bring back this copy of …? The save there now is kept as a copy first. |
+| `handheld/screens/45-save-copies.sh` | The save is back as it was in that copy. The save that was there is kept as a copy. |
+| `handheld/screens/45-save-copies.sh` | The save was not brought back. Nothing was changed. |
+| `handheld/screens/50-status.sh` | The way you chose is already selected here. |
+| `handheld/screens/50-status.sh` | Change how much it does? Nothing changes until you choose. |
+| `handheld/screens/50-status.sh` | Change how much it does? Nothing changes until you choose. |
+| `handheld/screens/50-status.sh` | Saved. It takes effect at the next start. |
+| `handheld/screens/60-find-game.sh` | This is the console you are looking at now. |
+| `handheld/screens/60-find-game.sh` | Show only one console. All consoles shows every console. B goes back. |
+| `handheld/screens/60-find-game.sh` | All consoles (…) |
+| `handheld/screens/60-find-game.sh` | Every console is shown now, as you left it. |
+| `handheld/screens/60-find-game.sh` | Show only one console. All consoles shows every console. B goes back. |
+| `handheld/screens/60-find-game.sh` | All consoles (…) |
+| `handheld/screens/60-find-game.sh` | Games with …. Showing: …. Press a console name to show only it. |
+| `handheld/screens/60-find-game.sh` | Choose a console (now: …) |
+| `handheld/screens/60-find-game.sh` | Change letters |
+| `handheld/screens/60-find-game.sh` | No game starts with …. Pick another letter. |
+| `handheld/screens/60-find-game.sh` | No game has the letters …. Remove the last letter to widen the search? |
+| `handheld/screens/60-find-game.sh` | No game has been played yet. A game shows here after 20 seconds of play. |
+| `handheld/screens/60-find-game.sh` | No favourites yet. Favourites are set in the games list of the handheld's menu. |
+| `handheld/screens/60-find-game.sh` | Browse: pick a first letter. B goes back. |
+| `handheld/screens/60-find-game.sh` | That is enough letters. Show results, or delete a letter. |
+| `handheld/screens/60-find-game.sh` | Pick a first letter, or Played lately. B goes back. |
+| `handheld/screens/60-find-game.sh` | The game list could not be made or saved on the card. Nothing was changed. |
+| `handheld/screens/60-find-game.sh` | No games were found in the games folders. Check that the console folders are on the card. |
+| `handheld/screens/60-tester.sh` | The test is finished. The result was saved to RK3326 Studio's folder, as handheld-test.txt. |
+| `handheld/screens/60-tester.sh` | The test is finished, but the result could not be saved. Nothing else was changed. |
+| `handheld/screens/60-tester.sh` | This test needs evtest, which this system does not have. Nothing was changed. |
+| `handheld/screens/60-tester.sh` | No button device was found on this system, so this test can't run here. Nothing was changed. |
+| `handheld/screens/60-tester.sh` | The button device can't be read with the permission this app has, so this test can't run here. Nothing was changed. |
+| `handheld/screens/65-find-duplicates.sh` | The change is made at the next start, before the game list loads. Restart the handheld now? |
+| `handheld/screens/65-find-duplicates.sh` | Please restart the handheld yourself. |
+| `handheld/screens/65-find-duplicates.sh` | The change will be made at the next start. |
+| `handheld/screens/65-find-duplicates.sh` | Copies of the same game. Choose one to see its copies. B goes back. |
+| `handheld/screens/65-find-duplicates.sh` | Which copy should stay? The others can be put away then. B goes back. |
+| `handheld/screens/65-find-duplicates.sh` | Copies |
+| `handheld/screens/65-find-duplicates.sh` | Nothing can be put away here. Every other copy has a save, or there are no other copies. |
+| `handheld/screens/65-find-duplicates.sh` | What next? Copies are only hidden, never deleted. |
+| `handheld/screens/65-find-duplicates.sh` | Put away the other copies (…) |
+| `handheld/screens/65-find-duplicates.sh` | Nothing was changed. |
+| `handheld/screens/65-find-duplicates.sh` | The change could not be asked for. Nothing was changed. |
+| `handheld/screens/65-find-duplicates.sh` | No copies of games were found in any console. |
+| `handheld/screens/65-find-duplicates.sh` | Choose a console. B goes back. |
+| `handheld/screens/65-find-duplicates.sh` | The games could not be read. Nothing was changed. |
+| `handheld/screens/65-find-duplicates.sh` | Note: … |
+| `handheld/screens/65-find-duplicates.sh` | No game is put away. |
+| `handheld/screens/65-find-duplicates.sh` | Put away. Choose one to bring it back at the next start. B goes back. |
+| `handheld/screens/65-find-duplicates.sh` | Bring back all (…) |
+| `handheld/screens/65-find-duplicates.sh` | Bring back all … games? They show in the menu at the next start. |
+| `handheld/screens/65-find-duplicates.sh` | Bring back …? It shows in the menu at the next start. |
+| `handheld/screens/65-find-duplicates.sh` | The change could not be asked for. Nothing was changed. |
+| `handheld/screens/65-find-duplicates.sh` | Region first. The copy with this region is the one to keep. Default order is the list order (USA first). |
+| `handheld/screens/65-find-duplicates.sh` | Copies of the same game, found by name and tags as on the computer. Put away hides a copy in the menu at the next start. Nothing is deleted. B goes back. |
+| `handheld/screens/65-find-duplicates.sh` | Find copies in all consoles |
+| `handheld/screens/65-find-duplicates.sh` | Find copies in one console |
+| `handheld/screens/65-find-duplicates.sh` | Region first: … |
+| `handheld/screens/65-find-duplicates.sh` | One per game in Find a game: $([ |
+| `handheld/screens/65-find-duplicates.sh` | = 1 ] && echo on || echo off) |
+| `handheld/screens/65-find-duplicates.sh` | Put away games (…) |
+| `handheld/screens/65-find-duplicates.sh` | The games could not be read. Nothing was changed. |
+
+## Likely entry in lists (handheld)
+
+When a list opens in "Let me decide" (and in "Do it for me"), the likely entry is already selected, with one reason line of 40 to 45 characters that fits 480x320. `ui_menu` in `handheld/app.sh` takes it from `MENU_DEFAULT` and `MENU_REASON`. The caller sets them only from a safe source:
+
+- Change how much it does: the way already saved on this handheld (reason: "The way you chose is already selected here.").
+- Find a game, Show only one console: the console shown now, or every console (the reason says so).
+- No safe source: the first entry is selected and there is no reason line.
+
+Questions marked **Always asked** never get a likely entry. Moving the selection is all the person needs to change it. Tested by `test/handheld-script.test.ts` ("the change-of-way menu…", "with no safe source…").

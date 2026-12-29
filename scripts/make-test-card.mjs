@@ -64,29 +64,39 @@ export async function makeTestCard(folder, options = {}) {
     const dir = join(roms, name)
     await mkdir(join(dir, 'downloaded_images'), { recursive: true })
     const count = per + (c < extra ? 1 : 0)
-    const entries = []
+    // Decide every name first, in order, so the card is the same whatever order the writes finish in.
+    const plan = []
     for (let i = 0; i < count; i++) {
       gameNo++
       const id = `Game ${String(gameNo).padStart(5, '0')}`
       const file = `${id} (Test).${ext.replace(/^\./, '')}`
-      await sparse(join(dir, file), GAME_BYTES)
       const hasPicture = picturesLeft > 0
       if (hasPicture) {
         picturesLeft--
         pictureNo++
-        await writeFile(join(dir, 'downloaded_images', `${id} (Test).png`), PNG)
       }
-      entries.push(
-        `  <game>\n    <path>./${file}</path>\n    <name>${id} (Test)</name>\n` +
-          (hasPicture ? `    <image>./downloaded_images/${id} (Test).png</image>\n` : '') +
-          '  </game>'
-      )
-      if (savesLeft > 0 && i % 10 === 0) {
+      const hasSave = savesLeft > 0 && i % 10 === 0
+      if (hasSave) {
         savesLeft--
         saveNo++
-        await sparse(join(dir, `${id} (Test).srm`), 32 * 1024)
       }
+      plan.push({ id, file, hasPicture, hasSave })
     }
+    // Writes go in groups of 200 at a time: many files at once would hit the file limit, one at a time is slow.
+    for (let start = 0; start < plan.length; start += 200) {
+      await Promise.all(
+        plan.slice(start, start + 200).map(async ({ id, file, hasPicture, hasSave }) => {
+          await sparse(join(dir, file), GAME_BYTES)
+          if (hasPicture) await writeFile(join(dir, 'downloaded_images', `${id} (Test).png`), PNG)
+          if (hasSave) await sparse(join(dir, `${id} (Test).srm`), 32 * 1024)
+        })
+      )
+    }
+    const entries = plan.map(({ id, file, hasPicture }) =>
+      `  <game>\n    <path>./${file}</path>\n    <name>${id} (Test)</name>\n` +
+      (hasPicture ? `    <image>./downloaded_images/${id} (Test).png</image>\n` : '') +
+      '  </game>'
+    )
     await writeFile(join(dir, 'gamelist.xml'), `<?xml version="1.0"?>\n<gameList>\n${entries.join('\n')}\n</gameList>\n`)
     await writeFile(join(dir, '.DS_Store'), 'x')
     if (count > 0) await writeFile(join(dir, `._${`Game ${String(gameNo).padStart(5, '0')}`} (Test).${ext.replace(/^\./, '')}`), 'x')

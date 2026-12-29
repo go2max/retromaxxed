@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import bootSource from '../handheld/payload/boot.sh?raw'
 
 /** Runs the handheld's own plymouth_title and write_status (taken from boot.sh) against a fake root and a fake card. */
-async function runStatus(opts: { title?: string | null; titleLink?: boolean; prettyName?: string | null }) {
+async function runStatus(opts: { title?: string | null; titleLink?: boolean; prettyName?: string | null; retroarch?: [string | null, string | null] }) {
   const root = await mkdtemp(`${tmpdir()}/rk3326-status-`)
   const fs = `${root}/fs`
   const card = `${root}/card`
@@ -23,13 +23,23 @@ async function runStatus(opts: { title?: string | null; titleLink?: boolean; pre
       await writeFile(`${fs}/usr/share/plymouth/themes/text.plymouth`, `[Daemon]\ntitle=${opts.title}\n`)
     }
   }
-  const functions = ['plymouth_title', 'write_status'].map((name) => {
+  if (opts.retroarch) {
+    const [a, b] = opts.retroarch
+    const cfgs = [`${fs}/home/ark/.config/retroarch/retroarch.cfg`, `${fs}/home/ark/.config/retroarch32/retroarch.cfg`]
+    for (const [i, text] of [a, b].entries()) {
+      if (text === null) continue
+      await mkdir(cfgs[i]!.slice(0, cfgs[i]!.lastIndexOf('/')), { recursive: true })
+      await writeFile(cfgs[i]!, text)
+    }
+  }
+  const functions = ['plymouth_title', 'autosave_reading', 'write_status'].map((name) => {
     const m = bootSource.match(new RegExp(`^${name}\\(\\) \\{[\\s\\S]*?^\\}`, 'm'))
     if (!m) throw new Error(`${name} not found in boot.sh`)
     return m[0]
   })
   const script = [
     'FS="$1"; CARD="$2"; HELPER_VERSION="0.3.0"; BACKGROUNDS="0"; SCREENSAVER=0; RECORD=0',
+    `RETROARCH_CFGS=("$FS/home/ark/.config/retroarch/retroarch.cfg" "$FS/home/ark/.config/retroarch32/retroarch.cfg")`,
     ...functions,
     'write_status theme'
   ].join('\n')
@@ -37,6 +47,19 @@ async function runStatus(opts: { title?: string | null; titleLink?: boolean; pre
   expect(run.status).toBe(0)
   return JSON.parse(await readFile(`${card}/helper.json`, 'utf8')) as Record<string, string>
 }
+
+describe('helper.json autosave reading, written by the handheld', () => {
+  const cfg = (n: string) => `input_x = "1"\nautosave_interval = "${n}"\n`
+  it('writes the autosave number when both RetroArch configs say the same', async () => {
+    const r = await runStatus({ title: null, prettyName: null, retroarch: [cfg('0'), cfg('0')] })
+    expect(r.autosave).toBe(0)
+  })
+  it('writes nothing when the two configs differ, when one is missing, or when a value is not digits', async () => {
+    expect((await runStatus({ title: null, prettyName: null, retroarch: [cfg('0'), cfg('60')] })).autosave).toBeUndefined()
+    expect((await runStatus({ title: null, prettyName: null, retroarch: [cfg('300'), null] })).autosave).toBeUndefined()
+    expect((await runStatus({ title: null, prettyName: null, retroarch: [cfg('6x'), cfg('6x')] })).autosave).toBeUndefined()
+  })
+})
 
 describe('helper.json system name, written by the handheld', () => {
   it('uses the plymouth title as the system, and PRETTY_NAME as the base', async () => {

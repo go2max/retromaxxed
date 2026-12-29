@@ -5,6 +5,7 @@ import type { KidGamesCount } from '../../../core/kid-mode'
 import { CLOCK_WARNING_TEXT, clockTurningOn, plural, REMOVED_TEXT } from './text'
 import { MATCH_SAVED_OPEN_ONCE_TEXT, MATCH_SAVED_TEXT } from '../../../core/clock-match'
 import { ConsoleMenu } from './ConsoleMenu'
+import { ConsoleCores } from './ConsoleCores'
 import { WifiBadge } from './WifiBadge'
 import { SpeedPresets } from './SpeedPresets'
 import { EFFECT_SETTINGS, EVERY_SETTING, SHAPE_SETTINGS, UI_SETTINGS, type SettingEntry } from '../../../core/handheld-catalogue'
@@ -95,7 +96,7 @@ function Volume({ view }: { view: HandheldState }) {
         {view.base && view.base.settings.startupVolume !== null
           ? `The card has ${view.base.settings.startupVolume} at start-up. Nothing is suggested here.`
           : 'The card has no start-up volume. Nothing is suggested: the handheld keeps its own.'}{' '}
-        Brightness and sleep are not known to this app on any card, so they are not filled in or changed.
+        Sleep is not known to this app on any card, so it is not filled in or changed.
       </p>
       <label className="check-line">
         <input type="checkbox" checked={set} onChange={(event) => view.updateDraft({ startupVolume: event.target.checked ? 50 : null })} />
@@ -115,6 +116,56 @@ function Volume({ view }: { view: HandheldState }) {
             aria-valuetext={`${draft.startupVolume ?? 50} out of 100`}
           />
           <output htmlFor={sliderId}>{draft.startupVolume ?? 50}</output>
+        </div>
+      )}
+    </section>
+  )
+}
+
+/** The lowest starting brightness the app allows, in percent of the screen's maximum. Lower could leave the screen unreadable. */
+const BRIGHTNESS_FLOOR = 20
+
+function Brightness({ view }: { view: HandheldState }) {
+  const draft = view.draft!
+  const sliderId = useId()
+  const set = draft.startupBrightness !== null && draft.startupBrightness !== undefined
+  const value = set ? draft.startupBrightness! : 60
+  return (
+    <section className="section" aria-labelledby="hh-brightness">
+      <h2 id="hh-brightness">Starting brightness</h2>
+      <p className="muted">The handheld starts at its own brightness. Set one here and it is applied at each start, after the menu is up.</p>
+      <p className="muted small">
+        {view.base && view.base.settings.startupBrightness !== null && view.base.settings.startupBrightness !== undefined
+          ? `The card has ${view.base.settings.startupBrightness} at start-up. Nothing is suggested here.`
+          : 'The card has no starting brightness. Nothing is suggested: the handheld keeps its own.'}{' '}
+        The lowest you can pick is {BRIGHTNESS_FLOOR} %, so the screen stays readable.
+      </p>
+      <p className="muted small">
+        You can still change the brightness with the handheld's own buttons (ArkOS's hotkey list: hold R3 and press Up or Down).
+        Not tested on a real handheld yet: whether the value still holds once the handheld has finished starting is unknown.
+      </p>
+      <label className="check-line">
+        <input
+          type="checkbox"
+          checked={set}
+          onChange={(event) => view.updateDraft({ startupBrightness: event.target.checked ? 60 : null })}
+        />
+        <span>Set the brightness at start-up</span>
+      </label>
+      {set && (
+        <div className="slider-row">
+          <label htmlFor={sliderId}>Brightness at start</label>
+          <input
+            id={sliderId}
+            type="range"
+            min={BRIGHTNESS_FLOOR}
+            max={100}
+            step={1}
+            value={value}
+            onChange={(event) => view.updateDraft({ startupBrightness: Number(event.target.value) })}
+            aria-valuetext={`${value} percent`}
+          />
+          <output htmlFor={sliderId}>{value} %</output>
         </div>
       )}
     </section>
@@ -156,7 +207,8 @@ function TimeZone({ view }: { view: HandheldState }) {
   const [touched, setTouched] = useState(false)
   const fill = useMemo(() => zoneFill(here, zones), [here, zones])
   const [filled, setFilled] = useState(false)
-  const canFill = level === 'auto' && !touched && !filled && draft.timeZone === null && fill !== null
+  // Both ways once answered: the zone is suggested with its reason. Nothing is written until Save.
+  const canFill = level !== null && !touched && !filled && draft.timeZone === null && fill !== null
   useEffect(() => {
     if (!canFill || fill === null) return
     setFilled(true)
@@ -266,11 +318,11 @@ function TimeZone({ view }: { view: HandheldState }) {
 
 function Clock({ view, onOpenBackup }: { view: HandheldState; onOpenBackup: () => void }) {
   const draft = view.draft!
-  // "Do it for me": the clock is set to on once, with the reason, unless the person chose off for this card or touched it.
+  // Both ways once answered: the clock is set to on once, with the reason, unless the person chose off for this card or touched it.
   const { level } = useHelpLevel()
   const [clockTouched, setClockTouched] = useState(false)
   const [clockFilled, setClockFilled] = useState(false)
-  const canFillClock = level === 'auto' && !clockTouched && !clockFilled && !draft.setClock && view.askState !== 'off' && clockFillAllowed(Date.now())
+  const canFillClock = level !== null && !clockTouched && !clockFilled && !draft.setClock && view.askState !== 'off' && clockFillAllowed(Date.now())
   useEffect(() => {
     if (!canFillClock) return
     setClockFilled(true)
@@ -844,6 +896,7 @@ export function HandheldTab({
       </section>
       <HandheldApp view={view} status={status} toolName={view.toolName} />
       <Volume view={view} />
+      <Brightness view={view} />
       <TimeZone view={view} />
       <Clock view={view} onOpenBackup={onOpenBackup} />
       <Backgrounds view={view} status={status} />
@@ -902,6 +955,7 @@ export function HandheldTab({
       </div>
       {/* After the save bar, so the bar (sticky to the bottom of the window) never covers these rows. */}
       <ConsoleMenu driveId={driveId} />
+      <ConsoleCores driveId={driveId} />
       <LastPlayed view={view} />
     </div>
   )

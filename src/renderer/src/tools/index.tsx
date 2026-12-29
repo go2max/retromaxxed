@@ -56,6 +56,10 @@ export function ToolsTab({
   request?: { id: string } | null
 }) {
   const [openId, setOpenId] = useState<string | null>(startTool)
+  // Tells the card page that a tool is open, so only the tool shows its own "Help with this page" (see Report.tsx).
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('studio:tool-open', { detail: openId !== null }))
+  }, [openId])
   useEffect(() => {
     if (startTool !== null) setOpenId(startTool)
   }, [startTool])
@@ -139,8 +143,10 @@ export function ToolsTab({
           )}
           <p className="muted">{open.summary}</p>
         </div>
-        <HelpWithPage page={open.id} />
-        <ToolProblemHelp />
+        <div className="tool-help">
+          <HelpWithPage page={open.id} />
+          <ToolProblemHelp />
+        </div>
         <open.Screen driveId={driveId} run={run} cancel={() => void window.studio.cancelTool(driveId, open.id)} progress={progress} openTool={setOpenId} onUnsaved={setUnsaved} />
       </section>
     )

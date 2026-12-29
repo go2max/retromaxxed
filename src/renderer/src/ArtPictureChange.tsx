@@ -44,7 +44,9 @@ export function PictureChange({
   game,
   onChanged,
   quiet,
-  canCrop
+  canCrop,
+  dropped,
+  onClose
 }: {
   driveId: string
   game: Game
@@ -53,8 +55,12 @@ export function PictureChange({
   quiet: boolean
   /** False when the card's picture is missing or unreadable: it is flagged, and not offered for cropping. */
   canCrop: boolean
+  /** A picture dropped on the game, already held under a token (or refused). The preview opens at once. */
+  dropped?: PickedPicture
+  /** Set where the panel only exists for a drop: Cancel and Done call it instead of going back to the link. */
+  onClose?: () => void
 }) {
-  const [stage, setStage] = useState<Stage>({ kind: 'idle' })
+  const [stage, setStage] = useState<Stage>(() => (dropped ? { kind: 'working' } : { kind: 'idle' }))
   const [urls, setUrls] = useState<{ old: string | null; next: string | null }>({ old: null, next: null })
   const previewRef = useRef<Preview | null>(null)
   const token = stage.kind === 'preview' || stage.kind === 'saving' ? stage.token : null
@@ -73,6 +79,18 @@ export function PictureChange({
     }
   }, [token])
   const { old: oldUrl, next: newUrl } = urls
+
+  // A drop goes straight to the same preview as "Choose a picture", or shows its one sentence when it was refused.
+  useEffect(() => {
+    if (!dropped) return
+    if ('problem' in dropped) setStage({ kind: 'problem', text: dropped.problem })
+    else void showPreview(dropped)
+    // Only the drop that opened this panel: later renders keep the same preview.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dropped])
+
+  /** Back to the link, or away when the panel only exists for the drop. */
+  const back = () => (onClose ? onClose() : setStage({ kind: 'idle' }))
 
   async function choose() {
     setStage({ kind: 'working' })
@@ -164,7 +182,7 @@ export function PictureChange({
     return (
       <div className="art-change">
         <p className={stage.kind === 'problem' ? 'callout small' : 'small'}>{stage.text}</p>
-        <button type="button" className="link" onClick={() => setStage({ kind: 'idle' })}>
+        <button type="button" className="link" onClick={back}>
           {stage.kind === 'problem' ? 'Close' : 'Done'}
         </button>
       </div>
@@ -205,7 +223,7 @@ export function PictureChange({
         <button type="button" className="primary" disabled={busy} onClick={() => void save(stage.token, data)}>
           {busy ? 'Saving…' : 'Save change'}
         </button>
-        <button type="button" className="link" disabled={busy} onClick={() => setStage({ kind: 'idle' })}>
+        <button type="button" className="link" disabled={busy} onClick={back}>
           Cancel
         </button>
       </div>
@@ -372,6 +390,7 @@ function CropPanel({
           ) : (
             <fieldset className="art-change-modes">
               <legend className="small">Keep</legend>
+              {filled && !personChose && <p className="muted small">{filled.reason}</p>}
               {CROP_PRESETS.map((p) => (
                 <label className="small" key={p.id}>
                   <input type="radio" name={`crop-${game.id}`} checked={preset === p.id} disabled={busy} onChange={() => void choose(p.id)} /> {p.label}

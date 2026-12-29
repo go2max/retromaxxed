@@ -175,7 +175,7 @@ describe('scan', () => {
     expect(again.games.map((g) => g.title)).toEqual(['Solo Racer (Europe)'])
   })
 
-  it('offers a single raw image with no .cue, and says why a Dreamcast .gdi set is not converted', async () => {
+  it('offers a single raw image with no .cue, and refuses a Dreamcast .gdi set whose sheet is unreadable, saying why', async () => {
     await put('psx/Raw Image (USA).img', discBytes(40, 0, 0, 30))
     await put('dreamcast/Dream Set (Disc 1).gdi', 'x')
     await put('dreamcast/Dream Set (Disc 2).gdi', 'y')
@@ -183,8 +183,9 @@ describe('scan', () => {
     const raw = scan.games.find((g) => g.title === 'Raw Image (USA)')
     expect(raw?.ok, raw?.reason).toBe(true)
     expect(raw?.discs[0]?.chdName).toBe('Raw Image (USA).chd')
-    expect(scan.games.some((g) => g.title.startsWith('Dream Set'))).toBe(false)
-    expect(scan.notes.join(' ')).toMatch(/Dreamcast \.gdi discs are not converted yet/)
+    const dream = scan.games.find((g) => g.title.startsWith('Dream Set'))!
+    expect(dream.ok).toBe(false)
+    expect(dream.reason).toMatch(/track count/)
   })
 
   it('refuses a disc whose ISO 9660 header says it is bigger than the file', async () => {
@@ -225,6 +226,38 @@ describe('convert and check', () => {
     } finally {
       await reader.close()
     }
+  })
+
+  it('cancelling in the middle of the write leaves the card as it was and no .chd or .part file', async () => {
+    // Long enough that the writer works through several groups of frames before it finishes (512 frames a group).
+    // Track 2 starts after the 1500 data frames (20 seconds in), so the sheet must say so.
+    await put(
+      'psx/Long Disc (Europe).cue',
+      `FILE "Long Disc (Europe).bin" BINARY\r\n  TRACK 01 MODE2/2352\r\n    INDEX 01 00:00:00\r\n  TRACK 02 AUDIO\r\n    INDEX 00 00:20:00\r\n    INDEX 01 00:20:05\r\n`
+    )
+    await put('psx/Long Disc (Europe).bin', discBytes(1500, 20, 5, 1500))
+    const scan = await scanShrink(drive)
+    const long = scan.games.find((g) => g.title === 'Long Disc (Europe)')!
+    expect(long.ok).toBe(true)
+    const before = await snapshot(games)
+    const controller = new AbortController()
+    const local = join(root, 'cancelled', 'Long Disc (Europe).chd')
+    await mkdir(join(root, 'cancelled'), { recursive: true })
+    let calls = 0
+    const res = await convertDisc(games, long.discs[0]!, local, {
+      signal: controller.signal,
+      onProgress: () => {
+        calls++
+        // Stop after the first hunk group is written, so the write is cut in the middle.
+        if (calls === 1) controller.abort()
+      }
+    })
+    expect(res.ok).toBe(false)
+    expect(res).toMatchObject({ reason: expect.stringMatching(/^Cancelled/) })
+    expect(calls).toBeGreaterThan(0)
+    expect((await stat(local).catch(() => null))).toBeNull()
+    expect((await stat(`${local}.part`).catch(() => null))).toBeNull()
+    expect(await snapshot(games)).toEqual(before)
   })
 
   it('a disc changed after the preview is not converted', async () => {
@@ -292,6 +325,36 @@ describe('the shrink run (History and Undo)', () => {
     const result = (await tool.actions.shrink!(cv, { choices: [{ id: single.id, choice: 'shrink' }] })) as { results: { result: string }[] }
     expect(result.results[0]!.result).toBe('refused')
     expect(await snapshot(games)).toEqual(before)
+  })
+
+  it('a set with a missing track is refused and named, and the other game in the same run is still finished', async () => {
+    await fixture()
+    await rm(join(games, 'psx', "Crash Bandicoot's Game (USA) (Disc 2).bin"))
+    const cv = ctx()
+    const scanned = (await tool.actions.scanShrink!(cv, undefined)) as { games: { id: string; title: string; ok: boolean; reason: string }[] }
+    const set = scanned.games.find((g) => g.title.startsWith('Crash'))!
+    const single = scanned.games.find((g) => g.title.startsWith('Solo'))!
+    expect(set.ok).toBe(false)
+    expect(set.reason).toContain("Crash Bandicoot's Game (USA) (Disc 2).bin is missing")
+    const crashBefore = await snapshot(join(games, 'psx'))
+    const result = (await tool.actions.shrink!(cv, {
+      choices: [
+        { id: set.id, choice: 'both' },
+        { id: single.id, choice: 'shrink' }
+      ]
+    })) as { results: { result: string; reason: string }[] }
+    expect(result.results.map((r) => r.result)).toEqual(['refused', 'done'])
+    expect(result.results[0]!.reason).toContain('is missing')
+    const psx = await readdir(join(games, 'psx'))
+    expect(psx).toContain('Solo Racer (Europe).chd')
+    expect(psx).not.toContain('Solo Racer (Europe).cue')
+    // The refused game is untouched: its files are as they were, and no copy or playlist was made for it.
+    const crashAfter = await snapshot(join(games, 'psx'))
+    const crashFiles = Object.keys(crashBefore).filter((k) => k.startsWith('Crash'))
+    expect(crashFiles.length).toBeGreaterThan(0)
+    for (const key of crashFiles) expect(crashAfter[key]).toBe(crashBefore[key])
+    expect(psx.some((n) => n.startsWith('Crash') && n.endsWith('.chd'))).toBe(false)
+    expect(psx).not.toContain("Crash Bandicoot's Game (USA).m3u")
   })
 
   it('a cancel before the start changes nothing', async () => {
