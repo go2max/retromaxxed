@@ -429,7 +429,7 @@ RequiresMountsFor=@@ROMS_ROOT@@
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/rk3326-studio-boot after
-TimeoutStartSec=90
+TimeoutStartSec=150
 
 [Install]
 WantedBy=emulationstation.service

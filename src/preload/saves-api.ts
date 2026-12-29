@@ -67,6 +67,14 @@ export const savesApi = {
   planKeepCount: (id: string, key: string, choice: KeepChoice): Promise<RetentionPreview | null> => ipcRenderer.invoke('saves:retention-plan', id, key, choice),
   /** Carries out a keep-count preview: removes the older versions it named, if they are still not protected. */
   applyKeepCount: (id: string, planId: string): Promise<RetentionOutcome | null> => ipcRenderer.invoke('saves:retention-apply', id, planId),
+  /** The handheld's save copies on this card, each checked against its record. Reads only. */
+  copiesView: (id: string): Promise<import('../core/handheld-copies').HandheldCopiesView | null> => ipcRenderer.invoke('saves:copies-view', id),
+  /** Works out what putting handheld copies back would do. Writes nothing. */
+  copiesPlan: (id: string, picks: import('../core/handheld-copies').CopyPick[]): Promise<import('../core/handheld-copies').CopyPreview | null> =>
+    ipcRenderer.invoke('saves:copies-plan', id, picks),
+  /** Carries out a preview of handheld copies. Each games partition is one change that History can undo. */
+  copiesApply: (id: string, planId: string): Promise<import('../core/handheld-copies').CopyApplyOutcome | { status: 'busy' } | null> =>
+    ipcRenderer.invoke('saves:copies-apply', id, planId),
   /** Works out what putting these saves back would do. Writes nothing. */
   planSaves: (id: string, targets: RestoreTarget[]): Promise<RestorePreview | null> => ipcRenderer.invoke('saves:plan', id, targets),
   /** Carries out a preview. Rejects while another card job runs. */

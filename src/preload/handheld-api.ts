@@ -142,8 +142,8 @@ export const handheldApi = {
   /** Asks the helper to remove itself the next time it runs. */
   requestHelperRemoval: (id: string): Promise<HandheldOutcome | Busy | null> => ipcRenderer.invoke('handheld:remove-helper', id),
   /** Saves the settings. `version` is the one from the last read. `choices` are the emulator settings (id to value). */
-  saveHandheld: (id: string, settings: HandheldSettings, version: string | null, choices: Record<string, string>): Promise<HandheldOutcome | Busy | null> =>
-    ipcRenderer.invoke('handheld:save', id, settings, version, choices),
+  saveHandheld: (id: string, settings: HandheldSettings, version: string | null, choices: Record<string, string>, removeCopies: boolean = false): Promise<HandheldOutcome | Busy | null> =>
+    ipcRenderer.invoke('handheld:save', id, settings, version, choices, removeCopies),
   /** The consoles with games on the card, the list the app saved, and the sort order. Only reads. */
   readConsoleMenu: (id: string): Promise<ConsoleMenuStatus | null> => ipcRenderer.invoke('handheld:consoles-read', id),
   /** Saves the folders to hide and the sort order. `version` is the one from the last read. */

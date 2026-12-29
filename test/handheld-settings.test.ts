@@ -102,7 +102,7 @@ describe('settings.conf lines for the emulator settings', () => {
   })
 
   it('writes set. lines for chosen values, then the kept lines, and nothing for "leave as it is"', () => {
-    const settings = { startupVolume: null, timeZone: null, backgrounds: 'off' as const, screensaver: false, recordGames: false, setClock: false }
+    const settings = { startupVolume: null, timeZone: null, backgrounds: 'off' as const, screensaver: false, recordGames: false, saveCopies: false, setClock: false }
     const text = formatSettings(settings, false, { rewind: 'false', shaders: 'true' }, ['set.nope=1'])
     expect(text).toContain('set.rewind=false\nset.shaders=true\nset.nope=1\n')
     expect(text).not.toContain('run_ahead')
@@ -134,7 +134,7 @@ describe('settings.conf lines for the emulator settings', () => {
     const mount = mkdtempSync(join(tmpdir(), 'rk3326-settings-bad-'))
     try {
       mkdirSync(join(mount, 'rk3326-studio'), { recursive: true })
-      const s = { startupVolume: null, timeZone: null, backgrounds: 'off' as const, screensaver: false, recordGames: false, setClock: false }
+      const s = { startupVolume: null, timeZone: null, backgrounds: 'off' as const, screensaver: false, recordGames: false, saveCopies: false, setClock: false }
       const card = drive(mount)
       expect(await saveSettings(card, s, null, { nope: 'true' })).toEqual({ status: 'failed', reason: 'invalid' })
       expect(await saveSettings(card, s, null, { rewind: 'maybe' })).toEqual({ status: 'failed', reason: 'invalid' })
