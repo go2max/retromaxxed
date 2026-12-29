@@ -1046,3 +1046,92 @@ d('console list in the start-up script', () => {
     expect(read('roms/rk3326-studio/handheld-changes.txt')).toContain('no console with games was found')
   })
 })
+
+d('theme in the start-up script', () => {
+  const es = 'home/ark/.emulationstation/es_settings.cfg'
+  const esText = '<?xml version="1.0"?>\n<bool name="DrawClock" value="false" />\n<string name="ThemeSet" value="es-theme-test" />\n'
+
+  function esValue(): string | undefined {
+    return new RegExp('name="ThemeSet" value="([^"]*)"').exec(read(es))?.[1]
+  }
+
+  beforeEach(() => {
+    base = mkdtempSync(join(tmpdir(), 'rk3326-theme-'))
+    fs = join(base, 'fs')
+    bin = join(base, 'bin')
+    log = join(base, 'calls.log')
+    mkdirSync(fs, { recursive: true })
+    mkdirSync(bin, { recursive: true })
+    writeFileSync(join(bin, 'dialog'), FAKE_DIALOG)
+    chmodSync(join(bin, 'dialog'), 0o755)
+    writeFakeInput()
+    for (const name of ['systemctl', 'amixer', 'aplay']) {
+      writeFileSync(join(bin, name), FAKE_BIN)
+      chmodSync(join(bin, name), 0o755)
+    }
+    for (const name of ['cp', 'date']) {
+      writeFileSync(join(bin, name), shim(realCommand(name)))
+      chmodSync(join(bin, name), 0o755)
+    }
+    mkdirSync(join(fs, 'roms', 'tools'), { recursive: true })
+    baseCard()
+    put(es, esText)
+    // A second theme, with a real theme.xml the handheld can read.
+    put('roms/themes/es-theme-two/theme.xml', '<theme>\n  <view name="system"></view>\n</theme>\n')
+  })
+
+  afterEach(() => {
+    for (let i = 0; i < 50; i++) {
+      spawnSync('pkill', ['-KILL', '-f', base])
+      if (spawnSync('pgrep', ['-f', base]).status !== 0) break
+    }
+    rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  })
+
+  it('uses the chosen theme at the next start, and undo gives back the menu\'s own line exactly', async () => {
+    await installed('theme=es-theme-two\n')
+    expect(boot('before').status).toBe(0)
+    expect(esValue()).toBe('es-theme-two')
+    expect(JSON.parse(read('roms/rk3326-studio/helper.json')).theme).toBe('es-theme-two')
+    expect(boot('undo').status).toBe(0)
+    expect(read(es)).toBe(esText)
+  })
+
+  it('takes the chosen theme off again when the line is removed, and the menu\'s own theme comes back exactly', async () => {
+    await installed('theme=es-theme-two\n')
+    expect(boot('before').status).toBe(0)
+    expect(esValue()).toBe('es-theme-two')
+    put('roms/rk3326-studio/settings.conf', 'format=1\nvolume=\nbackgrounds=off\nscreensaver=0\nrecordGames=0\n')
+    expect(boot('before').status).toBe(0)
+    expect(read(es)).toBe(esText)
+  })
+
+  it('without a theme line the menu keeps its own theme', async () => {
+    await installed('volume=40\n')
+    expect(boot('before').status).toBe(0)
+    expect(read(es)).toBe(esText)
+  })
+
+  it('a theme that is gone at start leaves the menu on its own theme, and says so', async () => {
+    await installed('theme=es-theme-two\n')
+    rmSync(join(fs, 'roms', 'themes', 'es-theme-two'), { recursive: true, force: true })
+    expect(boot('before').status).toBe(0)
+    expect(read(es)).toBe(esText)
+    expect(read('roms/rk3326-studio/handheld-changes.txt')).toContain('es-theme-two is not on the card with a readable theme.xml')
+  })
+
+  it('a theme with no theme.xml is not used', async () => {
+    rmSync(join(fs, 'roms', 'themes', 'es-theme-two', 'theme.xml'))
+    await installed('theme=es-theme-two\n')
+    expect(boot('before').status).toBe(0)
+    expect(read(es)).toBe(esText)
+    expect(read('roms/rk3326-studio/handheld-changes.txt')).toContain('es-theme-two is not on the card')
+  })
+
+  it('a theme line that is not a plain folder name is ignored, and nothing is written into the menu file', async () => {
+    await installed('theme=x" /><string name="Evil" value="1\ntheme=../es-theme-two\ntheme=.hidden\n')
+    expect(boot('before').status).toBe(0)
+    expect(read(es)).toBe(esText)
+    expect(exists('roms/rk3326-studio/handheld-changes.txt')).toBe(false)
+  })
+})

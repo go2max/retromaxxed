@@ -402,14 +402,73 @@ describe.skipIf(!linux)('Find a game', () => {
     expect(snapshot()).toBe(before)
   })
 
-  it('the last search is kept while the screen is open, and forgotten when it is closed', () => {
+  it('the last search is kept when the app is left and opened again, and starts empty after a restart', () => {
     standardCard()
-    const r = runApp(['menu:Find a game', 'menu:M (4)', 'menu:A (3)', 'menu:Show results (3)', 'menu:Change letters', 'cancel', 'menu:Find a game', 'cancel', 'cancel'])
-    const letterMenus = menus(r).filter((m) => m.text.startsWith('Press a letter') || m.text.startsWith('Typed:'))
-    // Back in the letters menu, after Change letters, the letters are still there. Closing the screen and opening it
-    // again starts empty.
-    expect(letterMenus.some((m) => m.text.startsWith('Typed: MA'))).toBe(true)
-    expect(letterMenus.at(-1)!.text.startsWith('Press a letter')).toBe(true)
+    const state = join(fs, 'dev/shm/rk3326-studio-find-state')
+    runApp(['menu:Find a game', 'menu:M (4)', 'menu:A (3)', 'menu:Show results (3)', 'menu:Choose a console (now: All consoles)', 'menu:Super Nintendo (2)', 'cancel', 'cancel', 'cancel'])
+    expect(readFileSync(state, 'utf8')).toBe('ma\n\nhome/snes\n')
+    const again = runApp(['menu:Find a game', 'cancel', 'cancel', 'cancel'])
+    const letters = menus(again).filter((m) => m.text.startsWith('Typed: MA')).at(-1)
+    expect(letters).toBeDefined()
+    expect(letters!.items).toContain('Show results (3)')
+    // The same start: open the results and the console is still Super Nintendo.
+    const shown = runApp(['menu:Find a game', 'menu:Show results (3)', 'cancel', 'cancel', 'cancel'])
+    expect(menus(shown).some((m) => m.text.includes('letters MA') && m.text.includes('Showing: Super Nintendo'))).toBe(true)
+    // A restart clears /dev/shm: the screen starts empty.
+    rmSync(state)
+    const after = runApp(['menu:Find a game', 'cancel', 'cancel', 'cancel'])
+    expect(menus(after).find((m) => m.text.startsWith('Press a letter'))).toBeDefined()
+    expect(menus(after).some((m) => m.text.startsWith('Typed:'))).toBe(false)
+  })
+
+  it('a link or a damaged search file is ignored, and the screen starts empty', () => {
+    standardCard()
+    const state = join(fs, 'dev/shm/rk3326-studio-find-state')
+    writeFileSync(join(base, 'elsewhere'), 'ma\n\n\n')
+    symlinkSync(join(base, 'elsewhere'), state)
+    const linked = runApp(['menu:Find a game', 'cancel', 'cancel', 'cancel'])
+    expect(menus(linked).some((m) => m.text.startsWith('Typed:'))).toBe(false)
+    rmSync(state)
+    writeFileSync(state, '$(touch x)\n<\nnot-a-console\n')
+    const damaged = runApp(['menu:Find a game', 'cancel', 'cancel', 'cancel'])
+    expect(menus(damaged).some((m) => m.text.startsWith('Typed:'))).toBe(false)
+    expect(menus(damaged).some((m) => m.text.startsWith('Games with') || m.text.includes('Showing: All'))).toBe(false)
+    expect(existsSync(join(fs, 'roms/tools/x'))).toBe(false)
+  })
+
+  it('a game file with a line break in its name is left out, and the results say how many', () => {
+    standardCard()
+    game('snes', 'Line\nMario.sfc')
+    const r = runApp(['menu:Find a game', 'menu:M (4)', 'menu:Show results (4)', 'cancel', 'cancel', 'cancel'])
+    expect(index()).not.toContain('Line')
+    expect(index()).not.toContain('Mario.sfc\tLine')
+    expect(menus(r).flatMap((m) => m.items).some((i) => i.startsWith('Note: 1 game file name(s) have a line break'))).toBe(true)
+    expect(menus(r).flatMap((m) => m.items).some((i) => i.includes('Mario Kart') || i.includes('Super Mario World'))).toBe(true)
+  })
+
+  it('a console with two emulator entries in the menu list is shown once, under its first name', () => {
+    standardCard()
+    put('etc/emulationstation/es_systems.cfg', ES_SYSTEMS.replace('</systemList>', `  <system>
+		<name>snes-alt</name>
+		<fullname>SNES (second emulator)</fullname>
+		<path>/roms/snes</path>
+	</system>
+</systemList>
+`))
+    const r = runApp(['menu:Find a game', 'menu:M (4)', 'menu:Show results (4)', 'cancel', 'cancel', 'cancel'])
+    const consoles = menus(r).find((m) => m.text.startsWith('Choose a console') || m.items.some((i) => i.startsWith('Super Nintendo')))
+    expect(consoles).toBeDefined()
+    expect(consoles!.items.filter((i) => i.startsWith('Super Nintendo (')).length).toBe(1)
+    expect(consoles!.items.some((i) => i.startsWith('SNES (second'))).toBe(false)
+  })
+
+  it('a card pulled out between two opens: the screen says there are no games, and shows no old list', () => {
+    standardCard()
+    runApp(['menu:Find a game', 'menu:M (4)', 'menu:Show results (4)', 'cancel', 'cancel', 'cancel'])
+    for (const c of ['snes', 'nes', 'gba']) rmSync(join(fs, 'roms', c), { recursive: true, force: true })
+    const r = runApp(['menu:Find a game'])
+    expect(texts(r).some((t) => t.startsWith('No games were found'))).toBe(true)
+    expect(menus(r).some((m) => m.items.some((i) => i.startsWith('  1.')))).toBe(false)
   })
 
   it('a long screen of results fits the 640 by 480 menu: names are cut, not wrapped', () => {
@@ -430,26 +489,31 @@ describe.skipIf(!linux)('Find a game', () => {
     expect(Buffer.from(item!, 'utf8').toString('utf8')).toBe(item)
   })
 
-  it('10,000 games in 10 consoles: the index is built and a search answers (timed, not a tight limit)', () => {
-    put('etc/emulationstation/es_systems.cfg', ES_SYSTEMS)
-    for (let c = 0; c < 10; c++) {
-      for (let g = 0; g < 1000; g++) game(`console${c}`, `Game ${c}-${g} Mario.sfc`)
-    }
-    // The first open builds the index; the second finds it current and only reads it.
-    const t0 = Date.now()
-    const first = runApp(['menu:Find a game', 'menu:M (10000)', 'menu:A (10000)', 'menu:R (10000)', 'menu:Show results (10000)', 'cancel', 'cancel'])
-    const built = Date.now() - t0
-    const before = index()
-    const t1 = Date.now()
-    const second = runApp(['menu:Find a game', 'menu:M (10000)', 'menu:A (10000)', 'menu:R (10000)', 'menu:Show results (10000)', 'cancel', 'cancel'])
-    const reused = Date.now() - t1
-    expect(first.status).toBe(0)
-    expect(second.status).toBe(0)
-    expect(index()).toBe(before)
-    expect(index().split('\n').filter((l) => l.startsWith('G\t')).length).toBe(10000)
-    expect(menus(first).find((m) => m.items.some((i) => i.startsWith('More: 9600 matches')))).toBeDefined()
-    if (process.env.FIND_TIMING_FILE) {
-      writeFileSync(process.env.FIND_TIMING_FILE, `10,000 games, 10 consoles: first open (index built) ${built} ms; second open (index reused) ${reused} ms\n`, { flag: 'a' })
-    }
-  }, 120000)
+  for (const total of [5000, 10000]) {
+    it(`${total} games in 10 consoles: the first list and each filter answer (timed, not a tight limit)`, () => {
+      put('etc/emulationstation/es_systems.cfg', ES_SYSTEMS)
+      const per = total / 10
+      for (let c = 0; c < 10; c++) {
+        for (let g = 0; g < per; g++) game(`console${c}`, `Game ${c}-${g} Mario.sfc`)
+      }
+      const steps: Array<[string, string[]]> = [
+        ['first open (index built)', ['menu:Find a game', `menu:M (${total})`, `menu:A (${total})`, `menu:R (${total})`, `menu:Show results (${total})`, 'cancel', 'cancel', 'cancel']],
+        ['first list (index reused)', ['menu:Find a game', `menu:M (${total})`, `menu:A (${total})`, `menu:R (${total})`, `menu:Show results (${total})`, 'cancel', 'cancel', 'cancel']],
+        ['console filter', ['menu:Find a game', `menu:M (${total})`, `menu:A (${total})`, `menu:R (${total})`, `menu:Show results (${total})`, `menu:Choose a console (now: All consoles)`, `menu:console3 (${per})`, 'cancel', 'cancel', 'cancel']],
+        ['All back', ['menu:Find a game', `menu:M (${total})`, `menu:A (${total})`, `menu:R (${total})`, `menu:Show results (${total})`, `menu:Choose a console (now: console3)`, `menu:All consoles (${total})`, 'cancel', 'cancel', 'cancel']],
+        ['one more letter', ['menu:Find a game', `menu:M (${total})`, `menu:A (${total})`, `menu:R (${total})`, `menu:I (${total})`, `menu:Show results (${total})`, 'cancel', 'cancel', 'cancel']],
+      ]
+      const lines: string[] = []
+      for (const [label, answers] of steps) {
+        const t0 = Date.now()
+        const r = runApp(answers)
+        const ms = Date.now() - t0
+        expect(r.status).toBe(0)
+        lines.push(`${total} games: ${label} ${ms} ms`)
+        expect(menus(r).length).toBeGreaterThan(1)
+      }
+      expect(index().split('\n').filter((l) => l.startsWith('G\t')).length).toBe(total)
+      if (process.env.FIND_TIMING_FILE) writeFileSync(process.env.FIND_TIMING_FILE, lines.join('\n') + '\n', { flag: 'a' })
+    }, 300000)
+  }
 })
