@@ -3,6 +3,7 @@ import type { PlaceStatus } from '../../../core/types'
 import { SET_UP_STEPS, setUpStart } from '../../../core/set-up'
 import { roomCheck, roomWords, type RoomCheck } from '../../../core/backup-room'
 import { cardRoles } from '../../../core/card-roles'
+import { HelpWord } from '../help/HelpWord'
 
 export interface SetUpCard {
   id: string
@@ -134,7 +135,7 @@ export function SetUp({ cards, onPick }: { cards: SetUpCard[]; onPick: (driveId:
                 <li key={card.id}>
                   <span className="row-name">{card.name}</span>
                   <span className="value muted">
-                    {card.hasSystem === true ? 'Has a system' : card.hasSystem === false ? 'No system found' : 'System not read'}
+                    {card.hasSystem === true ? 'Has a system' : card.hasSystem === false ? <>No <HelpWord id="system">system</HelpWord> found</> : 'System not read'}
                     {card.size !== null ? `, ${roomWords(card.size)}` : ''}
                   </span>
                   <span className="value muted">

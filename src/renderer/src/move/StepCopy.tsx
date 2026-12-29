@@ -4,6 +4,7 @@ import { formatSize, fileCount } from '../format'
 import { copyOutcomeText, secondsLeft, timeLeftText } from './text'
 import { move, type CopyChoiceArg, type CopyPlanView, type Refused } from './useMove'
 import { JobProgress, NextStep, type StepProps } from './MoveFlow'
+import { HelpWord } from '../help/HelpWord'
 
 /** Step 1: copy the games and saves to a folder on this computer. Read-only on the old card. */
 export function StepCopy(props: StepProps) {
@@ -91,7 +92,7 @@ export function StepCopy(props: StepProps) {
       ) : (
         <>
           <p>
-            Copy the games, saves, BIOS files and artwork from your old card to a folder on this computer. The old card is only read. Keep this folder: it is the safe copy.
+            Copy the games, saves, <HelpWord id="bios">BIOS files</HelpWord> and artwork from your old card to a folder on this computer. The old card is only read. Keep this folder: it is the safe copy.
           </p>
           {copy.folder ? (
             <p>

@@ -1,0 +1,445 @@
+[
+  {
+    "id": "job-tidy-mac-leftovers",
+    "kind": "job",
+    "title": "How do I remove the hidden files a Mac left on the card?",
+    "also": ["mac files", "._ files", "ds_store", "mac leftovers", "hidden mac files", "extra files from mac"],
+    "short": "Run Mac leftover files. It only looks first. Then it sets the hidden Mac files aside, and History can put them back.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then Mac leftover files, in the Tidy up group." },
+      { "type": "p", "text": "2. Press Look for Mac leftover files. Nothing is changed yet." },
+      { "type": "p", "text": "3. Read the list, then press Preview setting aside." },
+      { "type": "p", "text": "4. Press Set aside these only if you are happy. Press Back to go back without a change." }
+    ],
+    "where": "mac-leftovers",
+    "links": ["mac-leftovers-word", "mac-hidden-files", "set-aside"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-remove-numbers-titles",
+    "kind": "job",
+    "title": "How do I take the numbers off the start of game titles?",
+    "also": ["remove numbers", "001 in title", "numbers in names", "number prefix", "title numbers"],
+    "short": "Run Remove numbers from titles. It takes the number off the start of each title, and can also change the file names.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then Remove numbers from titles, in the Tidy up group." },
+      { "type": "p", "text": "2. Choose whether the file names change too." },
+      { "type": "p", "text": "3. Read the preview before you apply it. Undo is in the History tab." }
+    ],
+    "where": "number-prefixes",
+    "links": ["number-prefix", "history-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-make-pictures-smaller",
+    "kind": "job",
+    "title": "How do I make very large pictures smaller?",
+    "also": ["large pictures", "big pictures", "slow menu pictures", "shrink pictures", "picture size"],
+    "short": "Run Make pictures smaller. Look first, read What would change, then apply it. The names and types stay the same.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then Make pictures smaller, in the Pictures and sound group." },
+      { "type": "p", "text": "2. Under Largest side, choose the size to aim for." },
+      { "type": "p", "text": "3. Press Look at pictures. The app only looks. Nothing is changed." },
+      { "type": "p", "text": "4. Read What would change. Damaged pictures are listed and left alone." }
+    ],
+    "where": "shrink-pictures",
+    "links": ["shrink-picture", "picture-word", "history-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-change-start-picture",
+    "kind": "job",
+    "title": "How do I change the picture the handheld shows at start-up?",
+    "also": ["start picture", "boot picture", "splash screen", "start-up logo", "change logo"],
+    "short": "Run Start-up picture. Choose a JPG or PNG, check the preview, then press Write the picture. Undo in History brings back the old one.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then Start-up picture, in the Pictures and sound group." },
+      { "type": "p", "text": "2. Press Choose a picture, and pick a JPG or PNG from your computer." },
+      { "type": "p", "text": "3. Under Fit the picture, choose Fit (whole picture, black edges) or Fill (crops the edges)." },
+      { "type": "p", "text": "4. Look at the preview. Press Write the picture only when you are happy." }
+    ],
+    "where": "start-picture",
+    "links": ["start-picture-word", "history-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-change-menu-sounds",
+    "kind": "job",
+    "title": "How do I hear, change or silence the menu sounds?",
+    "also": ["menu sounds", "scroll sound", "select sound", "silence menu", "change sound"],
+    "short": "Open Menu sounds in the Tools tab. You can hear each sound, replace it, or silence it. Put the originals back if you change your mind.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then Menu sounds, in the Pictures and sound group." },
+      { "type": "p", "text": "2. Press Launch to play a sound." },
+      { "type": "p", "text": "3. To return the sounds a theme changed, press Put the originals back." }
+    ],
+    "where": "theme-sounds",
+    "links": ["menu-sounds", "theme", "history-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-screenshots",
+    "kind": "job",
+    "title": "How do I copy or delete my screenshots?",
+    "also": ["screenshot gallery", "screenshots", "copy screenshots", "delete screenshot", "game pictures from handheld"],
+    "short": "Open the Screenshot gallery. Copy the ones you want to your computer, or delete them. Undo brings deleted ones back.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then Screenshot gallery, in the Pictures and sound group." },
+      { "type": "p", "text": "2. Choose the screenshots you want, by game." },
+      { "type": "p", "text": "3. Copy them to your computer, or delete them. Read the message before you press the button." },
+      { "type": "p", "text": "4. To bring back a deleted one, open the History tab and press Undo." }
+    ],
+    "where": "screenshots",
+    "links": ["screenshot", "history-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-unused-media",
+    "kind": "job",
+    "title": "How do I find pictures and videos that no game uses now?",
+    "also": ["unused pictures", "unused videos", "old pictures", "unused media", "orphan pictures"],
+    "short": "Run Unused pictures and videos. It lists the files no game uses, and sets the ones you choose aside. History can put them back.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then Unused pictures and videos, in the Tidy up group." },
+      { "type": "p", "text": "2. Read the list before you set anything aside." },
+      { "type": "p", "text": "3. Set aside the files you choose. The files are moved, not deleted." }
+    ],
+    "where": "unused-media",
+    "links": ["unused-media", "set-aside", "picture-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-whats-using-space",
+    "kind": "job",
+    "title": "How do I find out what is using the space on the card?",
+    "also": ["space used", "card full", "storage", "what takes up space", "free space", "space saver"],
+    "short": "Run What's using the space to see the biggest parts. Space Saver lists where room could be saved. Both only look.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then What's using the space, in the Tidy up group." },
+      { "type": "p", "text": "2. Read the list, biggest first. It shows consoles, pictures, videos and saves." },
+      { "type": "p", "text": "3. For ideas on where room could go, open Space Saver. Looking changes nothing. Make a copy before you move or delete anything." }
+    ],
+    "where": "storage-space",
+    "links": ["storage-word", "space-saver-word", "backup-first"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-join-multi-disc",
+    "kind": "job",
+    "title": "How do I make a game on several discs show as one entry?",
+    "also": ["multi disc", "two discs", "disc 2", "join discs", "m3u playlist"],
+    "short": "Run Join multi-disc games. It makes one playlist for each game on several discs, so the menu shows one entry.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then Join multi-disc games, in the Games group." },
+      { "type": "p", "text": "2. Press Look for games on several discs." },
+      { "type": "p", "text": "3. Read Ready to join. Check these before you join them." }
+    ],
+    "where": "disc-playlists",
+    "links": ["multi-disc", "playlist-word", "disc-image"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-unpack-zipped-game",
+    "kind": "job",
+    "title": "How do I unpack a zipped game the handheld cannot read?",
+    "also": ["zipped game", "unzip game", "7z game", "zip file game", "unpack"],
+    "short": "Run Unpack zipped games. It unpacks the game so the handheld can read it. The original archive stays on the card unless you choose to set it aside.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then Unpack zipped games, in the Games group." },
+      { "type": "p", "text": "2. Read the list of games that need unpacking." },
+      { "type": "p", "text": "3. If it asks Set the original archive aside?, choose only if you have a copy." }
+    ],
+    "where": "unpack-games",
+    "links": ["zip-file", "rom", "history-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-apply-patch",
+    "kind": "job",
+    "title": "How do I apply a patch file to a game?",
+    "also": ["patch", "ips", "bps", "translation patch", "fix file", "make patched copy"],
+    "short": "Run Apply a patch to a game. It makes a new, patched copy. The original game is never changed.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then Apply a patch to a game, in the Games group." },
+      { "type": "p", "text": "2. Under Game, choose the game. Under Patch, choose the patch file on your computer." },
+      { "type": "p", "text": "3. Type a Name for the copy, then press New copy." }
+    ],
+    "where": "patches",
+    "links": ["patch", "ips-bps", "rom"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-save-in-other-emulator",
+    "kind": "job",
+    "title": "How do I use a save in another emulator?",
+    "also": ["another emulator", "save for other emulator", "save convert", "emulator save", "change emulator save"],
+    "short": "Run Use this save in another emulator. It copies a save under the name the other emulator reads. The old save stays.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then Use this save in another emulator, in the Games group." },
+      { "type": "p", "text": "2. Press Look at the saves, then Preview." },
+      { "type": "p", "text": "3. Read the preview, then apply it. Not tried on a handheld yet." }
+    ],
+    "where": "save-convert",
+    "links": ["emulator", "save-file", "history-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-add-cheat-code",
+    "kind": "job",
+    "title": "How do I add or switch off a cheat code for one game?",
+    "also": ["cheats", "cheat codes", "add cheat", "cheat file", "switch off cheat"],
+    "short": "On the Games tab, press the cheats button for the game. Add a code, tick or untick codes, then press Save to card.",
+    "body": [
+      { "type": "p", "text": "1. Open the Games tab, find the game, and press its cheats button, which starts with Cheats for." },
+      { "type": "p", "text": "2. To add a code, type what it does under What it does, and the code under Code. Press Add." },
+      { "type": "p", "text": "3. Untick a code to switch it off. Tick it again to switch it on." },
+      { "type": "p", "text": "4. Press Save to card. Nothing is saved before this. Then press Back to games." }
+    ],
+    "where": "games",
+    "links": ["cheat-code", "backup-first"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-tag-games",
+    "kind": "job",
+    "title": "How do I label games with my own tags?",
+    "also": ["tags", "game tags", "co-op tag", "beaten tag", "label games", "kids tag"],
+    "short": "Open the Game tags tool. Add your own labels to games, such as Co-op or Beaten. Tags are saved on the card.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then Game tags, in the Games group." },
+      { "type": "p", "text": "2. Choose the games, then the tags. The tool shows a preview before anything is saved." },
+      { "type": "p", "text": "Tags travel with the card. Read from the file name, such as (USA), is only a guess from the name." }
+    ],
+    "where": "tags",
+    "links": ["tag-word", "collection"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-make-collection",
+    "kind": "job",
+    "title": "How do I make a collection the handheld shows in its menu?",
+    "also": ["collection", "collections", "game list for menu", "make a collection", "handheld collection"],
+    "short": "Open Handheld collections. Make a collection from a tag or from games you pick. The handheld shows it in its menu.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then Handheld collections, in the Handheld group." },
+      { "type": "p", "text": "2. Press Make a collection. Choose a tag, or choose the games yourself." },
+      { "type": "p", "text": "3. Read the result, then check the handheld shows it at its next start. Not tried on a real handheld yet." }
+    ],
+    "where": "collections",
+    "links": ["collection", "tag-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-favorites-clear",
+    "kind": "job",
+    "title": "How do I see all my favorites, or clear them?",
+    "also": ["favorites", "favourites", "clear favorites", "favourite list", "remove favourites"],
+    "short": "Open the Favorites tool. It shows every favorite on the card in one list. You can clear some or all, and remove repeated entries.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then Favorites, in the Games group." },
+      { "type": "p", "text": "2. Read the list. Tick what you want to clear, then read the changes before you save." },
+      { "type": "p", "text": "Lists that cannot be read are left unchanged." }
+    ],
+    "where": "favorites",
+    "links": ["favorite", "collection"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-edit-game-details",
+    "kind": "job",
+    "title": "How do I change details of several games?",
+    "also": ["edit details", "genre", "players", "game year", "rating", "hide game", "favourite game"],
+    "short": "Open Edit game details. Choose a console, pick the games, and change the fields. A preview comes before any change, and History can undo it.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then Edit game details, in the Games group." },
+      { "type": "p", "text": "2. Choose a console. Tick the games you want to change." },
+      { "type": "p", "text": "3. Press Change the selected games, and read the preview." },
+      { "type": "p", "text": "4. If a change stops part way, use History to undo it." }
+    ],
+    "where": "edit-details",
+    "links": ["edit-details-word", "history-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-export-game-list",
+    "kind": "job",
+    "title": "How do I save a list of all my games to a file?",
+    "also": ["export games", "game list export", "spreadsheet of games", "list of games", "searchable web page"],
+    "short": "Run Export your game list. It saves every game on the card as a spreadsheet or a searchable web page.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then Export your game list, in the Games group." },
+      { "type": "p", "text": "2. Choose the format and the folder to save into." },
+      { "type": "p", "text": "3. Read the message. If it says some things could not be read, the list is not complete." }
+    ],
+    "where": "library-export",
+    "links": ["gamelist", "console-folder"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-smaller-game-set",
+    "kind": "job",
+    "title": "How do I copy a smaller set of games to a new folder?",
+    "also": ["smaller set", "game picker", "pick games", "small set of games", "games for small card"],
+    "short": "Run Pick a smaller set of games. It builds a balanced set and copies it to a new folder. The card itself is never changed.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then Pick a smaller set of games, in the Games group." },
+      { "type": "p", "text": "2. Choose the consoles, and use Add a game to this set for any you always want." },
+      { "type": "p", "text": "3. Enter the size you want, read the preview, then copy." }
+    ],
+    "where": "game-picker",
+    "links": ["console-folder", "backup-first"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-move-new-system",
+    "kind": "job",
+    "title": "How do I move to a system still looked after?",
+    "also": ["move to new system", "change system", "new system", "upgrade system", "arkos move", "dark os"],
+    "short": "On the Overview tab, press Move to a new system. It has seven steps, one at a time. Your old card is left as it is.",
+    "body": [
+      { "type": "p", "text": "1. Get a new card of good quality, 64 GB or more. Keep your old card, and do not write to it." },
+      { "type": "p", "text": "2. Open the Overview tab and press Move to a new system." },
+      { "type": "p", "text": "3. Copy your games and saves to this computer first, then choose a system." },
+      { "type": "p", "text": "4. The app downloads the system image and checks it. Write it to the new card only after you tick the box." },
+      { "type": "p", "text": "Each step is one thing to do. Read each step before you go on." }
+    ],
+    "where": "overview",
+    "links": ["move-to-new-system", "bring-over-games", "backup-first"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-make-games-card",
+    "kind": "job",
+    "title": "How do I set up a card for games only?",
+    "also": ["games card", "second card", "make games card", "games only card", "roms2 card"],
+    "short": "On the Overview tab, press Make a games card. It erases the card you choose, so copy anything you want to keep first.",
+    "body": [
+      { "type": "p", "text": "1. Copy anything you want to keep, then take out any card you do not want the app to see." },
+      { "type": "p", "text": "2. Open the Overview tab. Under This system, press Make a games card." },
+      { "type": "p", "text": "3. Under Choose the card, pick the card in your reader." },
+      { "type": "p", "text": "4. Tick the box that says everything on the card will be erased, then continue. Do not choose Format on any other message." }
+    ],
+    "where": "overview",
+    "links": ["two-cards-word", "never-format", "backup-first"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-see-play-time",
+    "kind": "job",
+    "title": "How do I see how long I have played, and what to play next?",
+    "also": ["play time", "total time", "what next", "games played", "play tab", "badges"],
+    "short": "Open the Play tab. It shows your total time, the games you have played, your badges, and one random game under What next?.",
+    "body": [
+      { "type": "p", "text": "1. Open the Play tab." },
+      { "type": "p", "text": "2. Read Total time and Games." },
+      { "type": "p", "text": "3. Press Another one under What next? for another game to try." },
+      { "type": "p", "text": "Nothing is recorded yet? Turn on recording in the Handheld tab. The Play tab only reads what is on the card." }
+    ],
+    "where": "play",
+    "links": ["play-time-word", "play-record"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-button-shortcuts-sheet",
+    "kind": "job",
+    "title": "How do I get a sheet of the handheld's button shortcuts?",
+    "also": ["button shortcuts", "hotkeys", "controls sheet", "print shortcuts", "keyboard shortcuts"],
+    "short": "Run Button shortcuts. It makes a sheet for your firmware that you can print on one page or open on a phone.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then Button shortcuts, in the Handheld group." },
+      { "type": "p", "text": "2. Choose the firmware, then Print on one page or Phone or web page." },
+      { "type": "p", "text": "Not every shortcut has been pressed on a real handheld. The sheet marks which ones have not." }
+    ],
+    "where": "hotkey-card",
+    "links": ["button-shortcuts", "quit-to-save"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-let-computer-connect",
+    "kind": "job",
+    "title": "How do I let this computer connect to the handheld over SSH?",
+    "also": ["ssh", "ssh key", "connect terminal", "let this computer connect", "remote login"],
+    "short": "Run Let this computer connect. It sets up a key so this computer can open a terminal on the handheld. Only use it on a network you trust.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then Let this computer connect, in the Handheld group." },
+      { "type": "p", "text": "2. Read what it changes. Anyone who can use this computer account can use it too." },
+      { "type": "p", "text": "3. Only use it on a network you trust. Start the handheld, then press Connect when the tool says so." }
+    ],
+    "where": "ssh-switch",
+    "links": ["ssh", "password-word", "handheld-app-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-card-health-history",
+    "kind": "job",
+    "title": "How do I see whether my card is getting worse over time?",
+    "also": ["card health", "card history", "card warning", "card wear", "card getting slow"],
+    "short": "Open Card health history. It shows how this card did in the speed, file and size tests over time, and warns when results look worse.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then Card health history, in the Check and repair group." },
+      { "type": "p", "text": "2. Read the results over time. One result is not proof of a fault." },
+      { "type": "p", "text": "3. Keep a backup before you change anything on a card that looks worse." }
+    ],
+    "where": "card-health",
+    "links": ["card-health-word", "card-speed-word", "backup-first"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-first-start-steps",
+    "kind": "job",
+    "title": "How do I know what to do at the first start of a new card?",
+    "also": ["first start", "first boot", "first start checklist", "new card first start", "first run"],
+    "short": "Open First start checklist in the Tools tab. Choose your system, and it shows what to do and what to expect.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then First start checklist, in the Handheld group." },
+      { "type": "p", "text": "2. Choose the system on the card. Read its steps in order." },
+      { "type": "p", "text": "3. Take out the second card before the first start, if you have one." },
+      { "type": "p", "text": "Expect progress messages and restarts. That is normal for some systems." }
+    ],
+    "where": "first-start",
+    "links": ["first-start-word", "second-card-start", "move-to-new-system"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-shut-down-safely",
+    "kind": "job",
+    "title": "How do I shut the handheld down safely?",
+    "also": ["shut down", "turn off handheld", "power off", "switch off", "quit then shutdown"],
+    "short": "Quit the game from its menu so it saves. Then open the menu and choose Quit, then Shutdown. Wait for the screen to go dark.",
+    "body": [
+      { "type": "p", "text": "1. Quit the game from its menu, so it writes the save." },
+      { "type": "p", "text": "2. Open the handheld's menu, choose Quit, then Shutdown. On dArkOS: Options, then Quit, then Shutdown." },
+      { "type": "p", "text": "3. Wait until the screen goes dark before you take the card out." }
+    ],
+    "where": "handheld",
+    "links": ["shutdown-word", "quit-to-save", "eject"],
+    "outside": [],
+    "tried": "no"
+  }
+]

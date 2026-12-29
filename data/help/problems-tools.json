@@ -1,0 +1,47 @@
+[
+  {
+    "id": "problem-card-busy",
+    "kind": "problem",
+    "title": "Something else is using the card",
+    "also": ["card busy", "busy", "wait for the card", "something else is using the card"],
+    "short": "The app is already doing one job on the card. Wait for it to finish, then try again.",
+    "body": [
+      { "type": "p", "text": "Only one job can change the card at a time. A copy or a check that is still running is the usual cause." },
+      { "type": "list", "items": ["Wait until the other job says it has finished.", "Then press the button again. Nothing was changed by the message itself."] }
+    ],
+    "where": null,
+    "links": ["sd-card"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "problem-tool-stopped",
+    "kind": "problem",
+    "title": "A tool was stopped",
+    "also": ["stopped", "cancelled", "cancel", "stop button"],
+    "short": "You pressed Cancel, or the window was closed, so the tool stopped before it finished.",
+    "body": [
+      { "type": "p", "text": "A tool that stops early does not finish its last step. Look at the History page to see what was already changed." },
+      { "type": "list", "items": ["Open the History page and read the last lines.", "Run the tool again from the start if you still need it."] }
+    ],
+    "where": "history",
+    "links": ["problem-card-busy"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "problem-tool-failed",
+    "kind": "problem",
+    "title": "A tool did not work",
+    "also": ["didn't work", "that didn't work", "failed", "tool failed", "error"],
+    "short": "The tool could not finish. The History page shows whether something on the card was changed before it stopped.",
+    "body": [
+      { "type": "p", "text": "Check that the card is still in the computer and is not full or locked. Then try again." },
+      { "type": "list", "items": ["Look at the card in the Check and repair tools.", "If it fails again, copy the report from the Overview page and ask for help."] }
+    ],
+    "where": "tools",
+    "links": ["problem-card-busy", "sd-card"],
+    "outside": [],
+    "tried": "no"
+  }
+]

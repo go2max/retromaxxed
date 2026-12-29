@@ -14,6 +14,9 @@ import { HelpLevelAsk } from './help-level/HelpLevelAsk'
 import { HelpLevelControl } from './help-level/HelpLevelControl'
 import { SetUp, type SetUpCard } from './setup/SetUp'
 import { CrashBanner, CrashProbe, PageBoundary } from './CrashNotes'
+import { HelpTab } from './help/HelpTab'
+import { OPEN_HELP, openHelp, openPage } from './help/help-events'
+import { HelpWord, ProblemHelp } from './help/HelpWord'
 
 const POLL_MS = 4000
 
@@ -27,6 +30,9 @@ export function App() {
   const [ejectedId, setEjectedId] = useState<string | null>(null)
   const seen = useRef<Set<string>>(new Set())
   const help = useHelpLevel()
+  // The Help tab covers the main area; the screen under it stays mounted, so nothing typed or opened is lost.
+  const [helpView, setHelpView] = useState<{ id: string | null } | null>(null)
+  const helpScroll = useRef(0)
   // Until the question is answered, nothing opens by itself. The main process refuses card reads too.
   const answered = useRef(false)
   answered.current = help.level !== null
@@ -140,8 +146,39 @@ export function App() {
     }
   }, [open])
 
+  // Help opens from any screen, and from the question at the start (it opens no card).
+  useEffect(() => {
+    const onOpen = (event: Event) => {
+      const id = (event as CustomEvent<{ id: string | null } | undefined>).detail?.id ?? null
+      setHelpView((current) => {
+        if (current === null) helpScroll.current = window.scrollY
+        return { id }
+      })
+    }
+    window.addEventListener(OPEN_HELP, onOpen)
+    return () => window.removeEventListener(OPEN_HELP, onOpen)
+  }, [])
+  const closeHelp = () => {
+    setHelpView(null)
+    window.scrollTo(0, helpScroll.current)
+  }
+  // "Open this page in the app": Help closes, then the screen under it is asked for the page.
+  const openFromHelp = (page: string) => {
+    closeHelp()
+    window.setTimeout(() => openPage(page), 0)
+  }
+  const helpScreen = helpView && (
+    <HelpTab
+      key={helpView.id ?? 'list'}
+      startId={helpView.id}
+      hasCard={report !== null}
+      onClose={closeHelp}
+      onOpenPage={openFromHelp}
+    />
+  )
+
   if (!help.loaded) return null
-  if (help.level === null) return <HelpLevelAsk />
+  if (help.level === null) return helpScreen ?? <HelpLevelAsk />
 
   return (
     <div className="app">
@@ -185,6 +222,9 @@ export function App() {
         </nav>
 
         <div className="side-foot">
+          <button className="link" onClick={() => openHelp()}>
+            Help
+          </button>
           <div className="side-about">
             <p>Early version. Always asks before changing a card.</p>
             <SettingsPlaceNote />
@@ -199,10 +239,13 @@ export function App() {
       </aside>
 
       <main aria-live="polite" aria-busy={scanning}>
+        {helpScreen}
+        <div hidden={helpView !== null}>
         <CrashBanner />
         <PageBoundary>
         <CrashProbe />
         {problem && <p className="callout problem" role="alert">{problem}</p>}
+        {problem && <ProblemHelp id="sd-card" />}
         {moving ? (
           <MoveFlow key={moving.driveId} card={moving} onExit={() => setMoving(null)} />
         ) : formatting ? (
@@ -243,6 +286,7 @@ export function App() {
           <MyCards drives={cards} />
         </div>
         </PageBoundary>
+        </div>
       </main>
     </div>
   )
@@ -251,7 +295,7 @@ export function App() {
 function Welcome({ onSample, setUp }: { onSample: () => void; setUp: { cards: SetUpCard[]; onPick: (id: string) => void } }) {
   return (
     <section className="welcome">
-      <h1>Plug in your handheld's SD card</h1>
+      <h1>Plug in your handheld's <HelpWord id="sd-card">SD card</HelpWord></h1>
       <p>Turn the handheld off, take out the card, and put it in your computer or a card reader. It will open here by itself.</p>
       {/* Always shown: the computer asks the moment a card goes in, before the app has read it. */}
       <p className="callout">{UNREADABLE_NOTE}</p>

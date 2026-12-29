@@ -1,0 +1,472 @@
+[
+  {
+    "id": "job-back-up-card",
+    "kind": "job",
+    "title": "How do I copy my card to my computer first?",
+    "also": ["backup", "back up my card", "make a copy of the card", "copy my card", "safe copy"],
+    "short": "Copy the whole card to your computer first. That copy is your way back if a change goes wrong.",
+    "body": [
+      { "type": "p", "text": "1. Turn off the handheld, take the card out, and put it in your computer with a card reader." },
+      { "type": "p", "text": "2. Open RK3326 Studio and open the Backup tab." },
+      { "type": "p", "text": "3. Read What will be copied." },
+      { "type": "p", "text": "4. Press Back up now, and wait until the app says it has finished and checked the copy." },
+      { "type": "p", "text": "The copy goes to Documents, then RK3326 Studio, then Backups, unless you chose another place under Where backups are kept. Games are not in this backup." }
+    ],
+    "where": "backup",
+    "links": ["backup-first", "backup-folder", "bring-over-games"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-put-saves-back",
+    "kind": "job",
+    "title": "How do I put my saves back from a backup?",
+    "also": ["restore my saves", "saves are gone", "get my save back", "put back saves"],
+    "short": "Find the backup, preview what will change, tick the saves you want, then press Put back. Nothing changes until you press it.",
+    "body": [
+      { "type": "p", "text": "1. Open the Backup tab and find the backup in the list under Earlier backups." },
+      { "type": "p", "text": "2. Press Put saves back on that backup." },
+      { "type": "p", "text": "3. Read the list. Each save shows Add, Replace, or Already the same as the card." },
+      { "type": "p", "text": "4. Tick the saves you want. Leave out any you do not want." },
+      { "type": "p", "text": "5. Press Put back, with the number of saves shown." },
+      { "type": "p", "text": "6. When it says The saves are back, eject the card safely before you take it out." }
+    ],
+    "where": "backup",
+    "links": ["put-saves-back", "problem-save-missing", "history-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-check-new-handheld",
+    "kind": "job",
+    "title": "How do I find out what my handheld is?",
+    "also": ["which handheld", "identify my handheld", "what handheld do i have", "check my card"],
+    "short": "Read the card with a card reader. The app says whether the hardware files are for an RK3326 or a PX30. It changes nothing.",
+    "body": [
+      { "type": "p", "text": "1. Put the card in your computer with a card reader." },
+      { "type": "p", "text": "2. Open RK3326 Studio and open the Tools tab." },
+      { "type": "p", "text": "3. Press Check a new handheld's card." },
+      { "type": "p", "text": "4. Read the answer. If it says it cannot tell the board, no hardware file is offered. That is not a pass." }
+    ],
+    "where": "check-up",
+    "links": ["what-handheld-is", "rk3326", "clone"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-check-card-errors",
+    "kind": "job",
+    "title": "How do I check the card for file system errors?",
+    "also": ["card errors", "card is broken", "check the card", "disk errors", "chkdsk"],
+    "short": "Run Check the card for errors. It only reads the card and reports errors on its FAT32 or exFAT parts.",
+    "body": [
+      { "type": "p", "text": "1. Put the card in your computer and open RK3326 Studio." },
+      { "type": "p", "text": "2. Open the Tools tab, then Check the card for errors, in the Check and repair group." },
+      { "type": "p", "text": "3. Read the result. Check the card is still in before you start." }
+    ],
+    "where": "card-errors",
+    "links": ["card-errors-word", "fat32", "exfat"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-check-card-speed",
+    "kind": "job",
+    "title": "How do I find out how fast my card is?",
+    "also": ["card speed", "slow card", "speed test", "how fast is this card"],
+    "short": "Run How fast is this card? It writes a test file, reads it back and times both.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then How fast is this card?" },
+      { "type": "p", "text": "2. Press the button to start, and wait for it to finish." },
+      { "type": "p", "text": "3. Read the times. A slow card can make games and menus slow." }
+    ],
+    "where": "card-speed",
+    "links": ["card-speed-word", "card-health-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-card-size",
+    "kind": "job",
+    "title": "How do I check that my card really holds its size?",
+    "also": ["fake card", "card size", "card capacity", "is my card fake", "real size"],
+    "short": "Run Is this card's size real? It fills the free space with test files, reads them back and shows how much the card holds.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then Is this card's size real?" },
+      { "type": "p", "text": "2. Read the warning first. The test fills the free space on the card, so it takes time." },
+      { "type": "p", "text": "3. Read the size the test reports. Back up the card first, because the test writes a lot of data." }
+    ],
+    "where": "card-capacity",
+    "links": ["card-size", "backup-first"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-why-no-save",
+    "kind": "job",
+    "title": "How do I find out why a game won't save?",
+    "also": ["won't save", "not saving", "save not working", "why won't it save", "save fails"],
+    "short": "Run Why won't it save?. It is read-only. It looks for the usual causes and says how sure it is about each one.",
+    "body": [
+      { "type": "p", "text": "1. Make a copy of the card first." },
+      { "type": "p", "text": "2. Open the Tools tab, then Why won't it save?" },
+      { "type": "p", "text": "3. Read the answer. Only a clue that could stop saving is called a likely cause." },
+      { "type": "p", "text": "4. For a full save, quit the game from its menu, then shut down from the menu." }
+    ],
+    "where": "why-no-save",
+    "links": ["problem-save-missing", "read-only-card", "quit-to-save"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-black-screen",
+    "kind": "job",
+    "title": "How do I find out why the screen stays black?",
+    "also": ["black screen", "nothing on screen", "blank screen", "no picture", "screen is black"],
+    "short": "Run the Black screen helper. It asks two questions, checks the card and says what is most likely wrong. It changes nothing.",
+    "body": [
+      { "type": "p", "text": "1. Plug the card into your computer. Do not write anything to it." },
+      { "type": "p", "text": "2. Open the Tools tab, then Black screen helper." },
+      { "type": "p", "text": "3. Answer what the handheld shows: nothing, the logo then black, sound with no picture, or a blinking light." },
+      { "type": "p", "text": "4. Answer what changed just before it stopped. Choose I'm not sure if you do not know." },
+      { "type": "p", "text": "5. Read the cause the app gives. It always says most likely." }
+    ],
+    "where": "black-screen",
+    "links": ["black-screen", "hardware-files", "start-up-files"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-check-start-up-files",
+    "kind": "job",
+    "title": "How do I check the start-up files?",
+    "also": ["boot files", "start-up check", "boot.ini check", "missing boot files"],
+    "short": "Run Start-up files. It looks for missing files, empty files and wrong line endings. It changes nothing.",
+    "body": [
+      { "type": "p", "text": "1. Put the card in your computer and open the Tools tab." },
+      { "type": "p", "text": "2. Open Start-up files, in the Check and repair group." },
+      { "type": "p", "text": "3. Read what it lists. Do not change a start-up file unless a guide says which line to change." }
+    ],
+    "where": "start-up-check",
+    "links": ["start-up-files", "boot-partition", "backup-first"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-check-bios-files",
+    "kind": "job",
+    "title": "How do I check my BIOS files?",
+    "also": ["bios check", "missing bios", "bios files", "system files check"],
+    "short": "Run BIOS files. It says which of the start-up files some consoles need are missing or wrong.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then BIOS files." },
+      { "type": "p", "text": "2. Read which files are missing. The app does not say where to get them. They come from your own console." }
+    ],
+    "where": "bios-check",
+    "links": ["bios", "backup-first"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-add-game-from-computer",
+    "kind": "job",
+    "title": "How do I add a game from this computer to the card?",
+    "also": ["add game", "copy game to card", "import game", "put game on card"],
+    "short": "Use Add games from this computer. It copies game files you own into the right console folder on the card.",
+    "body": [
+      { "type": "p", "text": "1. Put the games card in your computer and open the Tools tab." },
+      { "type": "p", "text": "2. Open Add games from this computer, in the Games group." },
+      { "type": "p", "text": "3. Choose the game files you own, then read the preview before you copy." },
+      { "type": "p", "text": "Games come from your own discs, cartridges and consoles." }
+    ],
+    "where": "game-importer",
+    "links": ["console-folder", "rom", "roms-folder"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-search-games",
+    "kind": "job",
+    "title": "How do I find one game in a long list?",
+    "also": ["find a game", "search games", "find game", "search"],
+    "short": "Type part of the name in Search games on the Games tab. Searching changes nothing on the card.",
+    "body": [
+      { "type": "p", "text": "1. Open the Games tab." },
+      { "type": "p", "text": "2. Click the box that says Search games, and type part of the name." },
+      { "type": "p", "text": "3. To show only some consoles, open the console list and tick the ones you want." },
+      { "type": "p", "text": "4. Press Clear to show everything again. Press Escape to clear the search box." }
+    ],
+    "where": "games",
+    "links": ["filters", "console-folder"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-find-duplicates",
+    "kind": "job",
+    "title": "How do I find and set aside extra copies of a game?",
+    "also": ["duplicates", "same game twice", "remove duplicate", "extra copies"],
+    "short": "Open Duplicates on the Games tab, keep the suggested copy, and set the rest aside. Nothing is deleted, and History can undo it.",
+    "body": [
+      { "type": "p", "text": "1. Open the Games tab, and choose Duplicates." },
+      { "type": "p", "text": "2. Read the groups. The copy marked Suggested to keep is a suggestion. Press Prefer to choose another." },
+      { "type": "p", "text": "3. Tick Set aside on each copy you do not want. Check any copy marked Has a save first." },
+      { "type": "p", "text": "4. Press Preview, read what will move, then press the Set aside button when you are happy." }
+    ],
+    "where": "games",
+    "links": ["duplicates-word", "suggested-to-keep", "has-a-save", "set-aside"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-undo-change",
+    "kind": "job",
+    "title": "How do I undo a change the app made?",
+    "also": ["undo", "take back a change", "put it back", "reverse change", "history"],
+    "short": "Open the History tab and press Undo beside the change. Undo covers only changes the app made.",
+    "body": [
+      { "type": "p", "text": "1. Open the History tab." },
+      { "type": "p", "text": "2. Find the change, and press Undo beside it." },
+      { "type": "p", "text": "3. Read the result. Undo cannot reverse a format, and some changes cannot be undone once a later one has replaced them." }
+    ],
+    "where": "history",
+    "links": ["history-word", "never-format"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-check-ports",
+    "kind": "job",
+    "title": "How do I see which ports are on the card?",
+    "also": ["ports", "port list", "port missing files", "ports tool"],
+    "short": "Open the Ports tool. It lists each port with its size, its files and a state, so you can see what each one needs.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then Ports, in the Check and repair group." },
+      { "type": "p", "text": "2. Read the list. Each port shows Ready to run, Needs your own game files, or Unknown." },
+      { "type": "p", "text": "3. To read how a port is set up, press Instructions." },
+      { "type": "p", "text": "If the list stops or looks wrong, press Stop, then open the tool again." }
+    ],
+    "where": "ports",
+    "links": ["port", "ports-not-complete", "portmaster"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-back-up-port",
+    "kind": "job",
+    "title": "How do I keep a copy of a port, or set one aside?",
+    "also": ["back up port", "set aside port", "remove port", "copy port"],
+    "short": "Open Ports. Press Back up to keep a copy on this computer. Press Set aside to move it off the card. Undo is in History.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then Ports." },
+      { "type": "p", "text": "2. To keep a copy on this computer, press Back up on that port." },
+      { "type": "p", "text": "3. To take a port off the card, press Set aside. The port is moved, not deleted." },
+      { "type": "p", "text": "4. To put it back, open the History tab and press Undo." }
+    ],
+    "where": "ports",
+    "links": ["port", "set-aside", "history-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-check-portmaster",
+    "kind": "job",
+    "title": "How do I check which PortMaster copy the menu runs?",
+    "also": ["portmaster check", "portmaster not installing", "portmaster wifi", "portmaster"],
+    "short": "Run Check PortMaster. It only reads the card and shows which copy the menu most likely runs and what might stop its install.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then Check PortMaster." },
+      { "type": "p", "text": "2. Read the answer. It is most likely, not certain." },
+      { "type": "p", "text": "Not run on a real handheld with Wi-Fi off yet. It is on the checklist for issue 305." }
+    ],
+    "where": "portmaster-check",
+    "links": ["portmaster", "portmaster-needs-wifi", "autoinstall"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-add-port-zips",
+    "kind": "job",
+    "title": "How do I add port zips for PortMaster offline?",
+    "also": ["port zips", "offline install", "autoinstall port", "add port zip"],
+    "short": "Use Add port zips to PortMaster. It copies the zips you already have into the autoinstall folder. It checks the copies first, and the copy can be undone.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then Add port zips to PortMaster, in the Check and repair group." },
+      { "type": "p", "text": "2. Choose the zips you already have on your computer." },
+      { "type": "p", "text": "3. Read the check before you copy. Install with Wi-Fi off on a handheld has not been tried yet." }
+    ],
+    "where": "portmaster-install",
+    "links": ["autoinstall", "portmaster", "portmaster-needs-wifi"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-connect-wifi",
+    "kind": "job",
+    "title": "How do I make the handheld join my Wi-Fi?",
+    "also": ["wifi setup", "connect wifi", "wifi password", "wifi file", "join network"],
+    "short": "Write your network name and password to a Wi-Fi file on the card. The handheld reads it at its next start.",
+    "body": [
+      { "type": "p", "text": "1. Open the Handheld tab with the card in. Check Wi-Fi on this handheld." },
+      { "type": "p", "text": "2. Open the Tools tab, then Wi-Fi for the handheld." },
+      { "type": "p", "text": "3. Type your network name under Network name, then your password under Password. Press Show to check it." },
+      { "type": "p", "text": "4. Write the file, then start the handheld once." },
+      { "type": "p", "text": "Anyone who can read the card can read the password until the handheld has used the file." }
+    ],
+    "where": "wifi-file",
+    "links": ["wifi-keyfile", "wifi-word", "tools-folder"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-check-wifi-adapter",
+    "kind": "job",
+    "title": "How do I find out if a USB Wi-Fi adapter will work?",
+    "also": ["usb wifi", "wifi dongle", "adapter works", "usb id lookup"],
+    "short": "Look the adapter up by its USB ID or name. The lookup works offline.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then Will this Wi-Fi adapter work?" },
+      { "type": "p", "text": "2. Type the USB ID or the name from the adapter's label." },
+      { "type": "p", "text": "3. Read the result. It is a lookup from the app's own list, not a test on your handheld." }
+    ],
+    "where": "wifi-adapters",
+    "links": ["wifi-adapter", "wifi-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-set-clock",
+    "kind": "job",
+    "title": "How do I set the handheld's clock and time zone?",
+    "also": ["time zone", "set time", "clock", "wrong time", "local time"],
+    "short": "Use the Clock and Time zone choices in the Handheld tab. Read Before you change the clock first.",
+    "body": [
+      { "type": "p", "text": "1. Open the Handheld tab and read Before you change the clock." },
+      { "type": "p", "text": "2. Under Time zone, choose a time zone. Under Clock, choose Set the clock from this card, or leave it as it is." },
+      { "type": "p", "text": "3. Shut the handheld down from its menu, start it again, and check the time." },
+      { "type": "p", "text": "Setting these needs the handheld app on the card. Not tried on a real handheld yet." }
+    ],
+    "where": "handheld",
+    "links": ["time-zone", "clock-word", "handheld-app-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-add-handheld-app",
+    "kind": "job",
+    "title": "How do I add the handheld app to my card?",
+    "also": ["handheld app", "add app", "install handheld app", "rk3326 studio app", "tools menu entry"],
+    "short": "Press Add it to this card in the Handheld tab. The app says what it is for and that it can be removed. Nothing is added until you say so.",
+    "body": [
+      { "type": "p", "text": "1. Open the Handheld tab with the card in." },
+      { "type": "p", "text": "2. In the Handheld app section, press Add it to this card." },
+      { "type": "p", "text": "3. Choose Yes, add it, or See it on GitHub to read the code first, or Not now." },
+      { "type": "p", "text": "4. Put the card in the handheld, open Options, then Tools, and choose RK3326 Studio. The first time, say yes to install it." },
+      { "type": "p", "text": "Not tried on a real handheld yet." }
+    ],
+    "where": "handheld",
+    "links": ["handheld-app-word", "startup-volume", "roms-folder"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-volume-start",
+    "kind": "job",
+    "title": "How do I set the volume the handheld starts at?",
+    "also": ["startup volume", "volume at start", "start volume", "quiet start"],
+    "short": "Set Startup volume in the Handheld tab. It needs the handheld app, and it takes effect at the next start.",
+    "body": [
+      { "type": "p", "text": "1. Open the Handheld tab. Make sure the handheld app is on the card." },
+      { "type": "p", "text": "2. Under Startup volume, choose Set the volume at start-up, then the level." },
+      { "type": "p", "text": "The new level takes effect at the next start. Not tried on a real handheld yet." }
+    ],
+    "where": "handheld",
+    "links": ["startup-volume", "handheld-app-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-keep-save-copies",
+    "kind": "job",
+    "title": "How do I keep a copy of my saves on this computer?",
+    "also": ["save copies", "keep save copy", "save backup", "turn on save copies"],
+    "short": "Save copies are on by default. Look under Copies on this computer in the Saves tab, or press Keep copies now.",
+    "body": [
+      { "type": "p", "text": "1. Open the Saves tab and look under Copies on this computer." },
+      { "type": "p", "text": "2. Press Keep copies now to make a copy straight away for the card in." },
+      { "type": "p", "text": "3. To stop copies for this card, press Turn copies off for this card. To start again, press Turn copies on." },
+      { "type": "p", "text": "If there is not enough room on the computer, the app stops before it writes anything." }
+    ],
+    "where": "saves",
+    "links": ["save-copies-word", "put-saves-back", "save-file"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-saves-gone-steps",
+    "kind": "job",
+    "title": "How do I check what happened to a save that is missing?",
+    "also": ["save missing", "saves gone", "lost save", "where is my save", "save disappeared"],
+    "short": "Stop playing, copy the card, then look at the Saves tab and the saves that are not on the card any more.",
+    "body": [
+      { "type": "p", "text": "1. Stop playing and do not write anything else to the card." },
+      { "type": "p", "text": "2. Copy the card to your computer in the Backup tab." },
+      { "type": "p", "text": "3. Open the Saves tab. Look under Saves to check and Not on the card any more." },
+      { "type": "p", "text": "4. To put a save back, use Put saves back in the Backup tab." }
+    ],
+    "where": "saves",
+    "links": ["problem-save-missing", "put-saves-back", "job-why-no-save"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-read-logs",
+    "kind": "job",
+    "title": "How do I read the handheld's logs in plain words?",
+    "also": ["logs", "read log", "error log", "what does the log say", "log file"],
+    "short": "Open the Logs tab. Choose Only problems to see the errors and warnings. The app explains common ones in plain words.",
+    "body": [
+      { "type": "p", "text": "1. Open the Logs tab." },
+      { "type": "p", "text": "2. Choose One at a time to open one log, or All at once to read them together." },
+      { "type": "p", "text": "3. Choose Only problems. Choose Show to see the other lines." },
+      { "type": "p", "text": "4. Read Things to try, if the app shows it." }
+    ],
+    "where": "logs",
+    "links": ["log-word", "log-to-file"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-help-bundle",
+    "kind": "job",
+    "title": "How do I make a help bundle to ask for help?",
+    "also": ["help bundle", "zip for help", "ask for help", "share my problem", "help zip"],
+    "short": "Run Make a help bundle. Read each file the app lists and untick any you do not want to share. Save the zip, and read it before you post it.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then Make a help bundle." },
+      { "type": "p", "text": "2. Read each file the app lists. Untick any you do not want to share." },
+      { "type": "p", "text": "3. Save the zip to a folder you choose. Nothing is sent anywhere." },
+      { "type": "p", "text": "4. Open the zip and read it before you share it. Never share games, BIOS files, saves or a password." }
+    ],
+    "where": "help-bundle",
+    "links": ["help-bundle-word", "ask-for-help-word", "password-word"],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "job-find-known-problem",
+    "kind": "job",
+    "title": "How do I find a fix for a problem I can see on the screen?",
+    "also": ["known problem", "known issue", "fix for", "what the screen shows", "problem fix"],
+    "short": "Open Known problems in the Tools tab and type the words you see. Each fix shows what the screen does and how to undo it.",
+    "body": [
+      { "type": "p", "text": "1. Open the Tools tab, then Known problems." },
+      { "type": "p", "text": "2. Type the words you see on the screen, such as memory card screen or black screen." },
+      { "type": "p", "text": "3. Read the fix. Fixes are shown to read first. A fix is applied only when you press its button." }
+    ],
+    "where": "known-problems",
+    "links": ["known-problems-word", "ps1-memory-card-screen", "ports-not-complete"],
+    "outside": [],
+    "tried": "no"
+  }
+]

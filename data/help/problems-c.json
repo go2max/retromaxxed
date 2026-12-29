@@ -1,0 +1,134 @@
+[
+  {
+    "id": "problem-handheld-cannot-write",
+    "kind": "problem",
+    "title": "The handheld cannot write to the card, but a computer can",
+    "also": [
+      "cannot write",
+      "quick save 0",
+      "save fails",
+      "install fails",
+      "saves gone",
+      "card read only handheld"
+    ],
+    "short": "Most likely the file list is damaged after a switch-off without shutdown. Quick save stays at 0 percent, saves go missing, or installs fail.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Most likely reason: a damaged file list after the handheld was switched off without shutting down from its menu. A computer can still read the files, so the card looks fine there."
+      },
+      {
+        "type": "list",
+        "items": [
+          "Play nothing important.",
+          "Back up the whole card first, in the Backup tab.",
+          "Use Check the card for errors in the Tools tab. It only reads.",
+          "Repair the card only after the backup, or use a new card.",
+          "Never repair before the backup."
+        ]
+      }
+    ],
+    "where": "card-errors",
+    "links": [
+      "damaged-file-list",
+      "read-only-card",
+      "backup-first",
+      "shutdown-word",
+      "known-problems-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "problem-quick-save-zero",
+    "kind": "problem",
+    "title": "Quick save stays at 0 percent",
+    "also": [
+      "quick save 0",
+      "save state 0",
+      "quick save not working",
+      "save state fails"
+    ],
+    "short": "Most likely the handheld cannot write to the card. The same cause as a damaged file list.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Most likely reason: the card's file list is damaged, so the handheld cannot write. The save is not made."
+      },
+      {
+        "type": "p",
+        "text": "What to do: play nothing important, back up the whole card, then use Check the card for errors. Never repair before the backup."
+      }
+    ],
+    "where": "card-errors",
+    "links": [
+      "problem-handheld-cannot-write",
+      "damaged-file-list",
+      "backup-first",
+      "known-problems-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "problem-install-fails-on-handheld",
+    "kind": "problem",
+    "title": "An install fails on the handheld",
+    "also": [
+      "install fails",
+      "install stuck",
+      "install error",
+      "cannot install on handheld"
+    ],
+    "short": "Most likely the card's file list is damaged, or the card was switched off during the install.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Most likely reason: the handheld cannot write to the card, after a switch-off without shutdown."
+      },
+      {
+        "type": "p",
+        "text": "What to do: back up the whole card first. Then use Check the card for errors. Repair only after the backup, or use a new card."
+      }
+    ],
+    "where": "card-errors",
+    "links": [
+      "problem-handheld-cannot-write",
+      "damaged-file-list",
+      "backup-first",
+      "known-problems-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
+    "id": "problem-cant-tell-game",
+    "kind": "problem",
+    "title": "Some games show Can't tell",
+    "also": [
+      "can't tell",
+      "cannot tell",
+      "cant tell game",
+      "cannot tell complete"
+    ],
+    "short": "Most likely the app could not read the game file well enough to decide. Can't tell is not the same as complete.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Most likely reason: the app could not read the game file well enough to decide. Can't tell is shown on its own line, never as complete."
+      },
+      {
+        "type": "p",
+        "text": "What to do: check the card is still in. Run Check that my games are complete again. If the file is cut off, get a new copy from your own disc."
+      }
+    ],
+    "where": "check-up",
+    "links": [
+      "incomplete-games",
+      "complete-games",
+      "known-problems-word"
+    ],
+    "outside": [],
+    "tried": "no"
+  }
+]
