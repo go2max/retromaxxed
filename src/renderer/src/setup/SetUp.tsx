@@ -1,21 +1,88 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import type { PlaceStatus } from '../../../core/types'
 import { SET_UP_STEPS, setUpStart } from '../../../core/set-up'
+import { roomCheck, roomWords, type RoomCheck } from '../../../core/backup-room'
+
+export interface SetUpCard {
+  id: string
+  name: string
+  size: number | null
+}
 
 /**
- * The start on the Cards page. It lists the steps in order, then the cards plugged in. The person picks the handheld's
- * card; nothing is picked for them. The picked card opens the existing move flow, which opens the first step not done.
+ * The start on the Cards page. It shows the backup place first (the one chosen before, else the usual one) with its
+ * room for each card, then the steps in order, then the cards. The person picks the handheld's card; nothing is picked
+ * for them. A card without room can't be picked. The picked card opens the existing move flow.
  */
-export function SetUp({ driveIds, names, onPick }: { driveIds: string[]; names: Map<string, string>; onPick: (driveId: string) => void }) {
+export function SetUp({ cards, onPick }: { cards: SetUpCard[]; onPick: (driveId: string) => void }) {
+  const [place, setPlace] = useState<PlaceStatus | null>(null)
+  const [placeFailed, setPlaceFailed] = useState(false)
   const [asked, setAsked] = useState(false)
-  const start = setUpStart(driveIds)
+  const [note, setNote] = useState<string | null>(null)
+
+  const loadPlace = () => {
+    setPlaceFailed(false)
+    const status = window.studio.backupPlaceStatus()
+    status.then(setPlace).catch(() => setPlaceFailed(true))
+  }
+  useEffect(loadPlace, [])
+
+  const start = setUpStart(cards.map((c) => c.id))
+  const roomFor = (card: SetUpCard): RoomCheck => {
+    if (!place || place.kind !== 'ok') return { status: 'unknown' }
+    return roomCheck(card.size, place.freeBytes)
+  }
+  const placeReady = place?.kind === 'ok'
+
+  const changePlace = async () => {
+    setNote(null)
+    try {
+      await window.studio.backupPlaceChoose()
+      loadPlace()
+    } catch {
+      setNote("Couldn't change the place. It stays as it was.")
+    }
+  }
+
   return (
     <section className="set-up" aria-labelledby="set-up-title">
       <h2 id="set-up-title">Set up my handheld</h2>
+
+      <h3>1. Back up your card first</h3>
+      {placeFailed && <p className="callout problem" role="alert">The backup place couldn't be read. Nothing is changed.</p>}
+      {!place && !placeFailed && <p className="muted">Looking at the backup place…</p>}
+      {place && (
+        <div className="set-up-place">
+          {place.kind === 'ok' ? (
+            <p>
+              The backup goes to <strong>{place.name}</strong>. {place.isDefault ? 'This is the usual place.' : 'This is the place you chose.'}{' '}
+              {place.freeBytes !== null ? `${roomWords(place.freeBytes)} free.` : 'Free space is not known.'}
+            </p>
+          ) : (
+            <p className="callout problem" role="alert">
+              The backup place isn't ready{place.name ? ` (${place.name})` : ''}. Choose another place, or check it again.
+            </p>
+          )}
+          <p className="card-actions">
+            <button className="outline" onClick={() => void changePlace()}>
+              Choose another place
+            </button>
+            <button className="link" onClick={loadPlace}>
+              Check again
+            </button>
+          </p>
+          {note && <p className="callout problem" role="alert">{note}</p>}
+        </div>
+      )}
+
+      <h3>2. The steps, in order</h3>
       <ol className="set-up-steps">
         {SET_UP_STEPS.map((step) => (
           <li key={step.id}>{step.title}</li>
         ))}
       </ol>
+
+      <h3>3. Your handheld's card</h3>
       {start.kind === 'no-cards' ? (
         <p className="muted">Plug in the handheld's card to start.</p>
       ) : !asked ? (
@@ -28,13 +95,23 @@ export function SetUp({ driveIds, names, onPick }: { driveIds: string[]; names: 
         <>
           <p>Which card is your handheld's card? Pick one. Nothing is changed until you say yes in each step.</p>
           <ul className="rows">
-            {start.driveIds.map((id) => (
-              <li key={id}>
-                <button className="outline" onClick={() => onPick(id)}>
-                  {names.get(id) ?? 'Card'}
-                </button>
-              </li>
-            ))}
+            {cards.map((card) => {
+              const room = roomFor(card)
+              const blocked = !placeReady || room.status !== 'ok'
+              return (
+                <li key={card.id}>
+                  <span className="row-name">{card.name}</span>
+                  <span className="value muted">
+                    {room.status === 'ok' && 'Room for its backup'}
+                    {room.status === 'short' && `Needs ${roomWords(room.missingBytes)} more room for its backup`}
+                    {room.status === 'unknown' && "Can't tell if there is room. Check the place again."}
+                  </span>
+                  <button className="outline" disabled={blocked} onClick={() => onPick(card.id)}>
+                    This is the handheld's card
+                  </button>
+                </li>
+              )
+            })}
           </ul>
         </>
       )}

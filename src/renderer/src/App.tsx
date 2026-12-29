@@ -12,7 +12,7 @@ import { MyCards } from './my-cards/MyCards'
 import { useHelpLevel } from './help-level/useHelpLevel'
 import { HelpLevelAsk } from './help-level/HelpLevelAsk'
 import { HelpLevelControl } from './help-level/HelpLevelControl'
-import { SetUp } from './setup/SetUp'
+import { SetUp, type SetUpCard } from './setup/SetUp'
 import { CrashBanner, CrashProbe, PageBoundary } from './CrashNotes'
 
 const POLL_MS = 4000
@@ -226,7 +226,7 @@ export function App() {
         ) : (
           <Welcome
             onSample={() => void open(() => window.studio.openSample())}
-            setUp={{ driveIds: (cards ?? []).map((c) => c.id), names: labels, onPick: (id) => void startSetUp(id) }}
+            setUp={{ cards: (cards ?? []).map((c) => ({ id: c.id, name: labels.get(c.id) ?? c.name, size: c.size })), onPick: (id) => void startSetUp(id) }}
           />
         )}
         {/* Always mounted, so a card plugged in while a report is open is still read in the background (#139). */}
@@ -239,7 +239,7 @@ export function App() {
   )
 }
 
-function Welcome({ onSample, setUp }: { onSample: () => void; setUp: { driveIds: string[]; names: Map<string, string>; onPick: (id: string) => void } }) {
+function Welcome({ onSample, setUp }: { onSample: () => void; setUp: { cards: SetUpCard[]; onPick: (id: string) => void } }) {
   return (
     <section className="welcome">
       <h1>Plug in your handheld's SD card</h1>
