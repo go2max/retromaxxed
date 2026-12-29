@@ -2,11 +2,14 @@ import { useEffect, useState } from 'react'
 import type { PlaceStatus } from '../../../core/types'
 import { SET_UP_STEPS, setUpStart } from '../../../core/set-up'
 import { roomCheck, roomWords, type RoomCheck } from '../../../core/backup-room'
+import { cardRoles } from '../../../core/card-roles'
 
 export interface SetUpCard {
   id: string
   name: string
   size: number | null
+  hasSystem: boolean | null
+  empty: boolean | null
 }
 
 /**
@@ -33,6 +36,7 @@ export function SetUp({ cards, onPick }: { cards: SetUpCard[]; onPick: (driveId:
     return roomCheck(card.size, place.freeBytes)
   }
   const placeReady = place?.kind === 'ok'
+  const roles = cardRoles(cards.map((c) => ({ id: c.id, name: c.name, size: c.size, hasSystem: c.hasSystem, empty: c.empty })))
 
   const changePlace = async () => {
     setNote(null)
@@ -94,6 +98,8 @@ export function SetUp({ cards, onPick }: { cards: SetUpCard[]; onPick: (driveId:
       ) : (
         <>
           <p>Which card is your handheld's card? Pick one. Nothing is changed until you say yes in each step.</p>
+          {roles.status === 'ask' && roles.help && <p className="muted">{roles.help}</p>}
+          {roles.status === 'roles' && <p className="muted">The other card is the new one. It is only erased in step 4, after you say yes there.</p>}
           <ul className="rows">
             {cards.map((card) => {
               const room = roomFor(card)
@@ -101,6 +107,10 @@ export function SetUp({ cards, onPick }: { cards: SetUpCard[]; onPick: (driveId:
               return (
                 <li key={card.id}>
                   <span className="row-name">{card.name}</span>
+                  <span className="value muted">
+                    {card.hasSystem === true ? 'Has a system' : card.hasSystem === false ? 'No system found' : 'System not read'}
+                    {card.size !== null ? `, ${roomWords(card.size)}` : ''}
+                  </span>
                   <span className="value muted">
                     {room.status === 'ok' && 'Room for its backup'}
                     {room.status === 'short' && `Needs ${roomWords(room.missingBytes)} more room for its backup`}

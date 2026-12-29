@@ -226,7 +226,7 @@ export function App() {
         ) : (
           <Welcome
             onSample={() => void open(() => window.studio.openSample())}
-            setUp={{ cards: (cards ?? []).map((c) => ({ id: c.id, name: labels.get(c.id) ?? c.name, size: c.size })), onPick: (id) => void startSetUp(id) }}
+            setUp={{ cards: (cards ?? []).map((c) => setUpCard(c, labels.get(c.id) ?? c.name, kinds)), onPick: (id) => void startSetUp(id) }}
           />
         )}
         {/* Always mounted, so a card plugged in while a report is open is still read in the background (#139). */}
@@ -253,4 +253,11 @@ function Welcome({ onSample, setUp }: { onSample: () => void; setUp: { cards: Se
       <SetUp {...setUp} />
     </section>
   )
+}
+
+/** A listed card as the start sees it. "Has a system" comes from the card's kind, which the scan reads. Empty is not read yet. */
+function setUpCard(card: Drive, name: string, kinds: { id: string; kind: CardLayout }[] | null): SetUpCard {
+  const kind = kinds?.find((k) => k.id === card.id)?.kind
+  const hasSystem = kind === undefined ? null : kind === 'system-and-games' || kind === 'system-only'
+  return { id: card.id, name, size: card.size, hasSystem, empty: null }
 }
