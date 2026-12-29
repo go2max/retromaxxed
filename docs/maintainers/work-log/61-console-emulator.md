@@ -1,40 +1,40 @@
-# 61 Console emulator choice: first slice (read-only)
+# 61 Emulator per console: report, choice, apply
 
 ## What it does
-Reads the emulator and core lists from an EmulationStation `es_systems.cfg` text and checks a
-system/emulator/core choice against them. Writes nothing. Adds a tested list that starts empty.
-No screen yet.
+- Handheld app, each start: writes `console-report.txt` (consoles, emulators, cores from es_systems.cfg; the
+  current `<system>.emulator` and `<system>.core` from es_settings.cfg). Names only, checked on both sides.
+- Desktop: shows each console with its current values; a tick box per console; preview; Save; Undo last save.
+  No report: "Start the handheld once with this card". Tested label only from `data/console-core-tested.json`
+  (starts empty), same system, emulator, core and handheld version.
+- Handheld, each start: reads `console-cores.txt`, checks each pair against es_systems.cfg, writes both values
+  of a console together or neither, with a reason. Undo and removing the choice put the old values back.
+
+## Source (ES keys, from the owner's check of EmulationStation-fcamod)
+`<system>.emulator` / `<system>.core` in es_settings.cfg; unknown falls back to the first in es_systems.cfg.
+A game's own emulator/core in gamelist.xml wins; the app never touches gamelists.
 
 ## Files
-- `src/core/console-cores.ts`: `readCoreList`, `coresOnCard`, `checkCoreChoice`.
-- `src/core/console-tested.ts`: the only place that may say "tested" (needs system, emulator,
-  core, version, tester).
-- `data/console-core-tested.json`: empty on purpose.
-- `test/console-cores.test.ts`: 7 tests.
-
-## Findings (not verified on a card)
-- ArkOS FAQ: per system, Start > Emulator Settings; per game, Select > Edit This Game's Metadata.
-  https://github.com/christianhaitian/arkos/wiki/Frequently-Asked-Questions---CHI
-- Cores per system are listed in `es_systems.cfg` (`<emulators><emulator><cores><core>`). dArkOS
-  example: https://raw.githubusercontent.com/lcdyk0517/arkos4clone/main/rootfs/dArkOS/etc/emulationstation/es_systems.cfg
-- ES reads `~/.emulationstation/es_systems.cfg`, else `/etc/emulationstation/es_systems.cfg`.
-  https://github.com/Aloshi/EmulationStation (SystemData.cpp; older than ArkOS).
-- NOT found in public sources: the key that stores the chosen core per system in `es_settings.cfg`,
-  or whether a game's core is in `gamelist.xml`. The issue's `es_settings.cfg` claim is unconfirmed.
-  No write route is built, because a guessed key is the risk the brief forbids.
-
-## Decision
-- Core list comes from `es_systems.cfg`. A damaged or missing file gives a reason, never an empty list.
+- `handheld/payload/boot.sh`: section "Emulator and core for each console" (own functions). Calls after
+  apply_emulator_settings. `handheld_ours` has one branch for these groups.
+- `handheld/app.sh`: removal list adds the two card files.
+- `src/core/console-report.ts`: parse report, check a choice, format choice file, tested note.
+- `src/core/console-cores-card.ts`: card read and save (version checked, writeCard).
+- `src/core/handheld.ts`: helper functions exported (no logic change).
+- `src/main/handheld.ts`, `src/preload/handheld-api.ts`: `handheld:cores-read` and `handheld:cores-save`.
+- `src/renderer/src/handheld/ConsoleCores.tsx`, mounted in HandheldTab.tsx.
+- Tests: `test/handheld-console-cores-boot.test.ts` (11, fake root), `test/console-report.test.ts`,
+  `test/console-cores.test.ts` removed (superseded). Boot test checks: a choice that fails leaves
+  every file as it was; a value changed later is left alone; a game's gamelist is never touched.
 
 ## Not done or tested
-- Done-when lines 1, 3 (write part), 4: not built. Line 2: data layer only, no label on screen.
-- Line 3 reasons exist (`checkCoreChoice`); nothing is written.
-- Real-device line (game launches with the chosen core): needs a handheld, for #305. Tests run here only.
+- Not tried on a handheld or a real card. The keys come from the fcamod source the owner read; the
+  dArkOS/ArkOS build is not checked. Check on a card: start once, set a core in the menu, compare.
+- "Launches with the chosen core": needs a handheld. For #305.
+- Card functions (`console-cores-card.ts`) are not unit-tested; the boot side and the pure parts are.
+- Pictures (made-up report, xvfb, light 1080 and dark 640) are outside git.
 
-## PR text (not opened; coordinator tests finished branches)
-What: read-only core list from es_systems.cfg, checked choices, empty tested list.
-Tested: test/console-cores.test.ts (7), tsc, build. Not tested: card, handheld, write.
+## Pull request text
+Not opened. Tested: 11 boot tests, report tests, tsc, build, pictures. Not tested: a real handheld.
 
 ## If this breaks, look at
-`readCoreList` in `src/core/console-cores.ts`: the `<system>`/`<emulator>` regexes and the
-"cut off" check.
+`apply_console_cores` and `console_set_pair` in `handheld/payload/boot.sh`, and `saveConsoleCores`.

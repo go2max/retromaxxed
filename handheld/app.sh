@@ -602,7 +602,8 @@ remove_all() {
   rm -f -- "$CARD/settings.conf" "$CARD/helper.json" "$CARD/themes.conf" "$CARD/games.jsonl" \
     "$CARD/worked.txt" "$CARD/wifi-check.txt" "$CARD/wifi-check.txt.tmp" "$CARD/screen-effects.txt" "$CARD/screen-effects.txt.rk3326-tmp" \
     "$CARD/ssh-request.txt" "$CARD/ssh-answer.txt" "$CARD/ssh-answer.txt.rk3326-tmp" \
-    "$CARD/handheld-changes.txt" "$CARD/handheld-changes.txt.rk3326-tmp" 2>/dev/null
+    "$CARD/handheld-changes.txt" "$CARD/handheld-changes.txt.rk3326-tmp" \
+    "$CARD/console-report.txt" "$CARD/console-report.txt.rk3326-tmp" "$CARD/console-cores.txt" "$CARD/console-cores.txt.rk3326-tmp" 2>/dev/null
   rm -rf -- "$STATE" 2>/dev/null
   as_root rm -rf -- "$VARLIB" 2>/dev/null
   rm -f -- "$FS/dev/shm/rk3326-studio/current" 2>/dev/null

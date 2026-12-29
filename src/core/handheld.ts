@@ -37,7 +37,7 @@ export const HELPER_VERSION = '0.3.0'
 export const HELPER_FILE = 'RK3326 Studio.sh'
 const MARKER = 'RK3326 Studio'
 const TOOLS = 'tools'
-const FOLDER = 'rk3326-studio'
+export const FOLDER = 'rk3326-studio'
 const SETTINGS = 'settings.conf'
 const STATUS = 'helper.json'
 const THEMES_CONF = 'themes.conf'
@@ -416,7 +416,7 @@ function validSettings(value: unknown): HandheldSettings | null {
 type Card = { ok: true; root: string } | { ok: false; reason: string }
 
 /** The one games partition of the card, or the plain reason it can't be used. */
-async function cardFor(drive: Drive): Promise<Card> {
+export async function cardFor(drive: Drive): Promise<Card> {
   const safety = checkDrive(drive)
   if (!safety.ok) return { ok: false, reason: safety.reason }
   const partitions = gamesPartitions(await withGamesPartition(drive))
@@ -444,7 +444,7 @@ async function kindOf(path: string): Promise<Kind> {
 }
 
 /** Makes sure a folder exists and is a real folder. Refuses links and anything else. */
-async function ensureFolder(path: string): Promise<void> {
+export async function ensureFolder(path: string): Promise<void> {
   const kind = await kindOf(path)
   if (kind === 'missing') {
     await mkdir(path)
@@ -459,7 +459,7 @@ type Read =
   | { kind: 'big' }
   | { kind: 'file'; text: string; version: string }
 
-async function readFileSafely(path: string, limit: number): Promise<Read> {
+export async function readFileSafely(path: string, limit: number): Promise<Read> {
   const kind = await kindOf(path)
   if (kind === 'missing') return { kind: 'missing' }
   if (kind !== 'file') throw new Unsafe()
@@ -487,7 +487,7 @@ function reasonOf(error: unknown): 'card-full' | 'card-removed' | 'other' {
  * Writes `bytes` as `dir/name`. Replaces only a plain file (never a link). Writes to a temporary name first,
  * reads it back, then renames it over the old file. Throws when something is not right; nothing half-written is left.
  */
-async function writeFileSafely(dir: string, name: string, bytes: Buffer): Promise<void> {
+export async function writeFileSafely(dir: string, name: string, bytes: Buffer): Promise<void> {
   const target = join(dir, name)
   const kind = await kindOf(target)
   if (kind !== 'missing' && kind !== 'file') throw new Unsafe()
@@ -673,7 +673,7 @@ async function refreshThemesConf(studio: string, scans: ThemeScan[], notes: stri
 /* ---- Changing the card ---- */
 
 /** Runs a change on the card and turns the result into an outcome. Nothing is reported as done unless it was. */
-async function writeCard(drive: Drive, action: (root: string) => Promise<void>): Promise<HandheldOutcome> {
+export async function writeCard(drive: Drive, action: (root: string) => Promise<void>): Promise<HandheldOutcome> {
   try {
     const card = await cardFor(drive)
     if (!card.ok) return { status: 'failed', reason: 'not-supported' }
@@ -687,10 +687,10 @@ async function writeCard(drive: Drive, action: (root: string) => Promise<void>):
 }
 
 /** The settings on the card are not the ones that were read. */
-class Changed extends Error {}
+export class Changed extends Error {}
 
 /** A change the app will not make, with the plain reason it gives the person. */
-class Refused extends Error {
+export class Refused extends Error {
   constructor(readonly reason: 'settings-unreadable' | 'all-hidden' | 'games-unreadable' | 'effect-not-listed') {
     super(reason)
   }
