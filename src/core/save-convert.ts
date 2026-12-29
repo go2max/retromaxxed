@@ -3,6 +3,7 @@ import { lstat, readdir, readFile } from 'node:fs/promises'
 import rawPairs from '../../data/save-pairs.json'
 import { applySaves, type SaveWrite } from './changes'
 import { fingerprintOf } from './save-vault'
+import { formatFor, type Fill } from './save-fill'
 import { readSaves, type SaveEntry } from './save-list'
 import { checkDrive } from './safety'
 import { gamesPartitions } from './scan'
@@ -59,6 +60,8 @@ export interface ConvertRow {
   offers: ConvertOffer[]
   /** Why nothing is offered, in one sentence. Null when something is offered. */
   reason: string | null
+  /** The save's format, filled in from data/save-pairs.json (save-fill). Shown with its reason. */
+  format: Fill<{ extension: string }>
 }
 
 export interface ConvertPreview {
@@ -161,7 +164,8 @@ export async function convertRows(drive: Drive): Promise<ConvertRow[] | null> {
       fileName: (save.files[0]?.rel ?? save.group).split('/').pop()!,
       bytes: save.bytes,
       offers,
-      reason
+      reason,
+      format: formatFor(save.folder.toLowerCase(), (save.files[0]?.rel ?? save.group).split('/').pop()!, SAVE_PAIRS)
     })
   }
   return rows

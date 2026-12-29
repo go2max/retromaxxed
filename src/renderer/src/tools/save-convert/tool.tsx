@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import type { ToolScreen, ToolScreenProps } from '../index'
 import type { ToolResult } from '../../../../core/tool-types'
+import type { Fill } from '../../../../core/save-fill'
+import { useHelpLevel } from '../../help-level/useHelpLevel'
 import { formatSize } from '../../format'
 import './tool.css'
 
@@ -20,7 +22,12 @@ interface Row {
   bytes: number
   offers: Offer[]
   reason: string | null
+  /** The save's format, filled in by the handler from data/save-pairs.json, with its reason. */
+  format: Fill<{ extension: string }>
 }
+/** The value the person chose for a row. `none` = do not copy this save. */
+type Pick = string
+
 interface Preview {
   planId: string
   title: string
@@ -66,7 +73,44 @@ function Explain() {
   )
 }
 
-function RowItem({ row, onOffer }: { row: Row; onOffer: (row: Row, offer: Offer) => void }) {
+/**
+ * One save. "Do it for me": the copy name is shown filled in, with its reason and a Change button. "Let me decide": the
+ * choices are open and none is chosen. A choice stays until the list is looked at again. Preview is only offered once a
+ * copy is chosen.
+ */
+function RowItem({
+  row,
+  auto,
+  pick,
+  onPick,
+  onOffer
+}: {
+  row: Row
+  auto: boolean
+  pick: Pick | null
+  onPick: (value: Pick) => void
+  onOffer: (row: Row, offer: Offer) => void
+}) {
+  const [changing, setChanging] = useState(false)
+  const offer = row.offers[0]
+  if (!offer) {
+    return (
+      <li className="convert-row">
+        <div>
+          <span className="row-name">{row.title}</span>
+          <span className="muted small block">
+            {row.consoleName} · {row.fileName} · {formatSize(row.bytes)}
+          </span>
+        </div>
+        <p className="muted small">{row.reason}</p>
+      </li>
+    )
+  }
+  const filled = auto && row.format.kind === 'filled' ? offer.pairId : null
+  const shown = pick ?? filled
+  const showChoices = !auto || changing || shown === null
+  const group = `convert-${row.key}`
+  const copyName = offer.toName
   return (
     <li className="convert-row">
       <div>
@@ -75,21 +119,54 @@ function RowItem({ row, onOffer }: { row: Row; onOffer: (row: Row, offer: Offer)
           {row.consoleName} · {row.fileName} · {formatSize(row.bytes)}
         </span>
       </div>
-      {row.offers.length > 0 ? (
-        row.offers.map((offer) => (
-          <div key={offer.pairId} className="offer">
-            <p className="small">
-              Copy as <span className="mono">{offer.toName}</span>
-            </p>
-            <p className="muted small">{offer.reason}</p>
-            <p className="muted small">Not tried on a handheld.</p>
-            <button type="button" className="outline" onClick={() => onOffer(row, offer)}>
-              Preview the copy
-            </button>
-          </div>
-        ))
+      {showChoices ? (
+        <fieldset className="convert-choice">
+          <legend className="small">Copy this save?</legend>
+          <label className="small">
+            <input
+              type="radio"
+              name={group}
+              checked={shown === offer.pairId}
+              onChange={() => {
+                setChanging(false)
+                onPick(offer.pairId)
+              }}
+            />{' '}
+            Copy as <span className="mono">{copyName}</span>
+          </label>
+          <label className="small">
+            <input
+              type="radio"
+              name={group}
+              checked={shown === 'none'}
+              onChange={() => {
+                setChanging(false)
+                onPick('none')
+              }}
+            />{' '}
+            Don’t copy this save
+          </label>
+        </fieldset>
+      ) : shown === 'none' ? (
+        <p className="small">
+          Not copied. <button type="button" className="link" onClick={() => setChanging(true)}>Change</button>
+        </p>
       ) : (
-        <p className="muted small">{row.reason}</p>
+        <div className="filled-in">
+          <p className="small">
+            Copy as <span className="mono">{copyName}</span>
+          </p>
+          <button type="button" className="link" onClick={() => setChanging(true)}>
+            Change
+          </button>
+        </div>
+      )}
+      <p className="muted small">{offer.reason}</p>
+      <p className="muted small">Not tried on a handheld.</p>
+      {shown === offer.pairId && (
+        <button type="button" className="outline" onClick={() => onOffer(row, offer)}>
+          Preview the copy
+        </button>
       )}
     </li>
   )
@@ -131,6 +208,9 @@ function PreviewBox({
 }
 
 function ConvertScreen({ run }: ToolScreenProps) {
+  const { level } = useHelpLevel()
+  const auto = level !== 'technical'
+  const [picks, setPicks] = useState<Record<string, Pick>>({})
   const [rows, setRows] = useState<Row[] | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [preview, setPreview] = useState<Preview | null>(null)
@@ -197,7 +277,14 @@ function ConvertScreen({ run }: ToolScreenProps) {
       {rows !== null && rows.length > 0 && (
         <ul className="convert-list">
           {rows.map((row) => (
-            <RowItem key={row.key} row={row} onOffer={choose} />
+            <RowItem
+              key={row.key}
+              row={row}
+              auto={auto}
+              pick={picks[row.key] ?? null}
+              onPick={(value) => setPicks((prev) => ({ ...prev, [row.key]: value }))}
+              onOffer={choose}
+            />
           ))}
         </ul>
       )}
