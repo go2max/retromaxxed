@@ -4,19 +4,51 @@
     "id": "problem-save-missing"
   },
   {
+    "phrase": "my sav is gone",
+    "id": "problem-save-missing"
+  },
+  {
+    "phrase": "save missng",
+    "id": "problem-save-missing"
+  },
+  {
     "phrase": "which card do I buy",
     "id": "which-card-to-buy"
   },
   {
+    "phrase": "wich sd card should i buy",
+    "id": "which-card-to-buy"
+  },
+  {
+    "phrase": "what card size",
+    "id": "which-card-to-buy"
+  },
+  {
     "phrase": "black screen",
+    "id": "black-screen"
+  },
+  {
+    "phrase": "blak screen",
+    "id": "black-screen"
+  },
+  {
+    "phrase": "screen goes black after logo",
+    "id": "black-screen"
+  },
+  {
+    "phrase": "how do I find out why the screen stays black",
     "id": "job-black-screen"
   },
   {
-    "phrase": "screen goes black after the logo",
-    "id": "problem-black-after-logo"
+    "phrase": "why is my screen black",
+    "id": "job-black-screen"
   },
   {
     "phrase": "no sound",
+    "id": "problem-no-sound"
+  },
+  {
+    "phrase": "no sownd",
     "id": "problem-no-sound"
   },
   {
@@ -24,7 +56,15 @@
     "id": "problem-wifi-not-joining"
   },
   {
+    "phrase": "wiffi not connectng",
+    "id": "problem-wifi-not-joining"
+  },
+  {
     "phrase": "how do I connect to wifi",
+    "id": "job-connect-wifi"
+  },
+  {
+    "phrase": "how do i get wifi",
     "id": "job-connect-wifi"
   },
   {
@@ -32,7 +72,15 @@
     "id": "problem-game-missing-from-menu"
   },
   {
+    "phrase": "gmae not showing",
+    "id": "problem-game-missing-from-menu"
+  },
+  {
     "phrase": "game shows up twice",
+    "id": "same-game-two-names"
+  },
+  {
+    "phrase": "game is listed twice",
     "id": "same-game-two-names"
   },
   {
@@ -40,7 +88,15 @@
     "id": "problem-game-starts-from-beginning"
   },
   {
+    "phrase": "game starts over",
+    "id": "problem-game-starts-from-beginning"
+  },
+  {
     "phrase": "card is full",
+    "id": "problem-card-full-message"
+  },
+  {
+    "phrase": "sd card full",
     "id": "problem-card-full-message"
   },
   {
@@ -48,7 +104,15 @@
     "id": "job-whats-using-space"
   },
   {
+    "phrase": "how do i clear space on card",
+    "id": "job-whats-using-space"
+  },
+  {
     "phrase": "computer says format the disk",
+    "id": "problem-you-need-to-format"
+  },
+  {
+    "phrase": "computer wants to format",
     "id": "problem-you-need-to-format"
   },
   {
@@ -56,7 +120,19 @@
     "id": "problem-read-only-card"
   },
   {
+    "phrase": "card wont write",
+    "id": "problem-handheld-cannot-write"
+  },
+  {
+    "phrase": "handheld cant write to card",
+    "id": "problem-handheld-cannot-write"
+  },
+  {
     "phrase": "card not detected",
+    "id": "problem-card-not-read"
+  },
+  {
+    "phrase": "card not reconized",
     "id": "problem-card-not-read"
   },
   {
@@ -64,11 +140,27 @@
     "id": "job-back-up-card"
   },
   {
-    "phrase": "undo a change",
+    "phrase": "how do i backup my card",
+    "id": "job-back-up-card"
+  },
+  {
+    "phrase": "copy my sd card",
+    "id": "job-back-up-card"
+  },
+  {
+    "phrase": "undo a chnage",
+    "id": "job-undo-change"
+  },
+  {
+    "phrase": "take back a change",
     "id": "job-undo-change"
   },
   {
     "phrase": "restore saves from a backup",
+    "id": "job-put-saves-back"
+  },
+  {
+    "phrase": "get my saves back",
     "id": "job-put-saves-back"
   },
   {
@@ -84,6 +176,10 @@
     "id": "exfat"
   },
   {
+    "phrase": "what is bios",
+    "id": "bios"
+  },
+  {
     "phrase": "where do I get games",
     "id": "rom"
   },
@@ -92,7 +188,15 @@
     "id": "job-add-game-from-computer"
   },
   {
+    "phrase": "add gmes to card",
+    "id": "job-add-game-from-computer"
+  },
+  {
     "phrase": "cheat codes",
+    "id": "job-add-cheat-code"
+  },
+  {
+    "phrase": "chete codes",
     "id": "job-add-cheat-code"
   },
   {
@@ -108,7 +212,15 @@
     "id": "job-set-clock"
   },
   {
+    "phrase": "how do i set the time zone",
+    "id": "job-set-clock"
+  },
+  {
     "phrase": "how do I shut down",
+    "id": "job-shut-down-safely"
+  },
+  {
+    "phrase": "how do i shutdwn",
     "id": "job-shut-down-safely"
   },
   {
@@ -124,11 +236,11 @@
     "id": "help-bundle-word"
   },
   {
-    "phrase": "port won't start",
+    "phrase": "port wont start",
     "id": "ports-not-complete"
   },
   {
-    "phrase": "portmaster wifi",
+    "phrase": "portmastr wifi",
     "id": "portmaster-needs-wifi"
   },
   {
@@ -140,8 +252,16 @@
     "id": "ps1-memory-card-screen"
   },
   {
+    "phrase": "memmory card file",
+    "id": "memory-card"
+  },
+  {
     "phrase": "mac hidden files",
     "id": "mac-hidden-files"
+  },
+  {
+    "phrase": "dot underscore files",
+    "id": "mac-leftovers-word"
   },
   {
     "phrase": "make pictures smaller",
@@ -164,7 +284,7 @@
     "id": "job-find-duplicates"
   },
   {
-    "phrase": "zipped game won't start",
+    "phrase": "zipped game wont start",
     "id": "job-unpack-zipped-game"
   },
   {
@@ -172,15 +292,35 @@
     "id": "job-join-multi-disc"
   },
   {
+    "phrase": "join the discs",
+    "id": "job-join-and-shrink"
+  },
+  {
+    "phrase": "shrink dics",
+    "id": "job-join-and-shrink"
+  },
+  {
     "phrase": "apply a patch",
     "id": "job-apply-patch"
+  },
+  {
+    "phrase": "favourites list",
+    "id": "job-favorites-clear"
   },
   {
     "phrase": "tags for my games",
     "id": "job-tag-games"
   },
   {
+    "phrase": "what does the log say",
+    "id": "job-read-logs"
+  },
+  {
     "phrase": "find one game",
+    "id": "job-search-games"
+  },
+  {
+    "phrase": "serch for a game",
     "id": "job-search-games"
   },
   {
@@ -202,6 +342,14 @@
   {
     "phrase": "file system errors on card",
     "id": "job-check-card-errors"
+  },
+  {
+    "phrase": "checksum list",
+    "id": "job-check-game-files-checksum"
+  },
+  {
+    "phrase": "check agian",
+    "id": "job-check-again"
   },
   {
     "phrase": "move to a new system",
@@ -232,11 +380,111 @@
     "id": "job-find-known-problem"
   },
   {
+    "phrase": "i see an eror",
+    "id": "job-i-see-an-error"
+  },
+  {
+    "phrase": "what does this error mean",
+    "id": "job-i-see-an-error"
+  },
+  {
+    "phrase": "eject the card",
+    "id": "eject"
+  },
+  {
     "phrase": "card taken out while copying",
     "id": "problem-card-taken-out"
   },
   {
     "phrase": "first start checklist",
     "id": "job-first-start-steps"
+  },
+  {
+    "phrase": "do it 4 me",
+    "id": "do-it-for-me"
+  },
+  {
+    "phrase": "let me decied",
+    "id": "let-me-decide"
+  },
+  {
+    "phrase": "how much does the app do",
+    "id": "help-level-note"
+  },
+  {
+    "phrase": "games incomplete",
+    "id": "incomplete-games"
+  },
+  {
+    "phrase": "is my game complete",
+    "id": "complete-games"
+  },
+  {
+    "phrase": "damaged files on card",
+    "id": "damaged-file-list"
+  },
+  {
+    "phrase": "how long does copying take",
+    "id": "job-how-long-copy"
+  },
+  {
+    "phrase": "how long is copy",
+    "id": "job-how-long-copy"
+  },
+  {
+    "phrase": "set up my new handheld with 2 cards",
+    "id": "job-set-up-two-cards"
+  },
+  {
+    "phrase": "which card is the old one",
+    "id": "which-card-is-which"
+  },
+  {
+    "phrase": "join and shrink games",
+    "id": "join-and-shrink"
+  },
+  {
+    "phrase": "what is a chd file",
+    "id": "chd"
+  },
+  {
+    "phrase": "second copy of saves on handheld",
+    "id": "second-save-copy"
+  },
+  {
+    "phrase": "virus total check",
+    "id": "virustotal"
+  },
+  {
+    "phrase": "not known at virustotal",
+    "id": "not-known-at-virustotal"
+  },
+  {
+    "phrase": "is this file safe",
+    "id": "virustotal"
+  },
+  {
+    "phrase": "card errors check",
+    "id": "card-errors-word"
+  },
+  {
+    "phrase": "quick save 0 percent",
+    "id": "problem-quick-save-zero"
+  },
+  {
+    "phrase": "install fails on handheld",
+    "id": "problem-install-fails-on-handheld"
+  },
+  {
+    "phrase": "cant tell if game is complete",
+    "id": "problem-cant-tell-game"
+  },
+  {
+    "phrase": "check the card again",
+    "id": "job-check-again"
+  },
+  {
+    "phrase": "handheld wont save",
+    "id": "problem-handheld-cannot-write"
   }
 ]

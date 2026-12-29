@@ -3,14 +3,29 @@
     "id": "rk3326",
     "kind": "word",
     "title": "RK3326",
-    "also": ["chip", "processor", "board", "soc"],
+    "also": [
+      "chip",
+      "processor",
+      "board",
+      "soc"
+    ],
     "short": "The main chip inside many cheap handhelds. Systems in this guide are made for it, or for its close relative the PX30.",
     "body": [
-      { "type": "p", "text": "The name on the box does not prove the chip. Some units sold as R36S or Tekko use a different chip. The card can show what the handheld most likely is." },
-      { "type": "p", "text": "The Overview and the Hardware tab show the hardware files the app found. The app says what it can and cannot tell." }
+      {
+        "type": "p",
+        "text": "The name on the box does not prove the chip. Some units sold as R36S or Tekko use a different chip. The card can show what the handheld most likely is."
+      },
+      {
+        "type": "p",
+        "text": "The Overview and the Hardware tab show the hardware files the app found. The app says what it can and cannot tell."
+      }
     ],
     "where": "overview",
-    "links": ["hardware-files", "dtb", "clone"],
+    "links": [
+      "hardware-files",
+      "dtb",
+      "clone"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -18,13 +33,22 @@
     "id": "px30",
     "kind": "word",
     "title": "PX30",
-    "also": ["rockchip px30", "px30 chip"],
+    "also": [
+      "rockchip px30",
+      "px30 chip"
+    ],
     "short": "A chip close to the RK3326. Some systems in this guide support it as well as the RK3326.",
     "body": [
-      { "type": "p", "text": "The app's Check a new handheld's card tool reads the hardware files on the card and says whether they are for an RK3326 or a PX30." }
+      {
+        "type": "p",
+        "text": "The app's Check a new handheld's card tool reads the hardware files on the card and says whether they are for an RK3326 or a PX30."
+      }
     ],
     "where": "check-up",
-    "links": ["rk3326", "what-handheld-is"],
+    "links": [
+      "rk3326",
+      "what-handheld-is"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -32,14 +56,29 @@
     "id": "clone",
     "kind": "word",
     "title": "Clone",
-    "also": ["clone board", "copy handheld", "v20", "r36"],
+    "also": [
+      "clone board",
+      "copy handheld",
+      "v20",
+      "r36"
+    ],
     "short": "A handheld made to look like a known model, often with a different board or screen inside. Its parts may not match the system image.",
     "body": [
-      { "type": "p", "text": "Two handhelds can look the same and still need different hardware files. The name on the box is not proof of the board inside." },
-      { "type": "p", "text": "Some V20 clones are reported to risk permanent speaker damage under arkos4clone. Check your board before you use that image." }
+      {
+        "type": "p",
+        "text": "Two handhelds can look the same and still need different hardware files. The name on the box is not proof of the board inside."
+      },
+      {
+        "type": "p",
+        "text": "Some V20 clones are reported to risk permanent speaker damage under arkos4clone. Check your board before you use that image."
+      }
     ],
     "where": "overview",
-    "links": ["rk3326", "dtb", "system"],
+    "links": [
+      "rk3326",
+      "dtb",
+      "system"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -47,14 +86,29 @@
     "id": "hardware-files",
     "kind": "word",
     "title": "Hardware files",
-    "also": ["hardware", "dtb files", "screen file", "board file"],
+    "also": [
+      "hardware",
+      "dtb files",
+      "screen file",
+      "board file"
+    ],
     "short": "The small files that tell the system which screen and parts the handheld has. The Hardware tab shows them.",
     "body": [
-      { "type": "p", "text": "A wrong hardware file can leave the screen blank or the controls wrong. A file for the wrong screen can look complete, so the app does not treat it as proof." },
-      { "type": "p", "text": "Open the Hardware tab to see which files are on the card. Read the note on each one before you change anything." }
+      {
+        "type": "p",
+        "text": "A wrong hardware file can leave the screen blank or the controls wrong. A file for the wrong screen can look complete, so the app does not treat it as proof."
+      },
+      {
+        "type": "p",
+        "text": "Open the Hardware tab to see which files are on the card. Read the note on each one before you change anything."
+      }
     ],
     "where": "files",
-    "links": ["dtb", "black-screen", "start-up-files"],
+    "links": [
+      "dtb",
+      "black-screen",
+      "start-up-files"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -62,14 +116,29 @@
     "id": "dtb",
     "kind": "word",
     "title": "DTB",
-    "also": ["device tree", "device tree blob", "dtb file", "panel file"],
+    "also": [
+      "device tree",
+      "device tree blob",
+      "dtb file",
+      "panel file"
+    ],
     "short": "A device tree blob. The file that describes a handheld's hardware, including the screen's start-up settings.",
     "body": [
-      { "type": "p", "text": "The app identifies a screen by a fingerprint of the screen settings inside the DTB. A fingerprint is a short code that identifies one exact value." },
-      { "type": "p", "text": "The app says most likely when it names a screen from a DTB. It does not say the handheld is certainly that model." }
+      {
+        "type": "p",
+        "text": "The app identifies a screen by a fingerprint of the screen settings inside the DTB. A fingerprint is a short code that identifies one exact value."
+      },
+      {
+        "type": "p",
+        "text": "The app says most likely when it names a screen from a DTB. It does not say the handheld is certainly that model."
+      }
     ],
     "where": "files",
-    "links": ["hardware-files", "sha-256", "clone"],
+    "links": [
+      "hardware-files",
+      "sha-256",
+      "clone"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -77,14 +146,32 @@
     "id": "boot-partition",
     "kind": "word",
     "title": "BOOT partition",
-    "also": ["boot", "start-up partition", "boot drive", "start-up part"],
+    "also": [
+      "boot",
+      "start-up partition",
+      "boot drive",
+      "start-up part"
+    ],
     "short": "The small part of the card the handheld reads first. It holds the start-up files and the hardware files.",
     "body": [
-      { "type": "p", "text": "On many systems the card shows a drive called BOOT. Your computer can read it. Changes here affect whether the handheld starts at all." },
-      { "type": "list", "items": ["Do not change a start-up file unless a guide tells you which line to change.", "Back up the card before you change any file here."] }
+      {
+        "type": "p",
+        "text": "On many systems the card shows a drive called BOOT. Your computer can read it. Changes here affect whether the handheld starts at all."
+      },
+      {
+        "type": "list",
+        "items": [
+          "Do not change a start-up file unless a guide tells you which line to change.",
+          "Back up the card before you change any file here."
+        ]
+      }
     ],
     "where": "start-up-check",
-    "links": ["boot-ini", "start-up-files", "sd-card"],
+    "links": [
+      "boot-ini",
+      "start-up-files",
+      "sd-card"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -92,14 +179,27 @@
     "id": "boot-ini",
     "kind": "word",
     "title": "boot.ini",
-    "also": ["boot ini", "boot file", "start-up file"],
+    "also": [
+      "boot ini",
+      "boot file",
+      "start-up file"
+    ],
     "short": "A text file on the BOOT part that tells the start-up program what to load.",
     "body": [
-      { "type": "p", "text": "The app reads this file and can show its lines. It does not change it unless you choose a change that shows a preview first." },
-      { "type": "p", "text": "Some clones do not read boot.ini at all. The app does not assume which way a card starts." }
+      {
+        "type": "p",
+        "text": "The app reads this file and can show its lines. It does not change it unless you choose a change that shows a preview first."
+      },
+      {
+        "type": "p",
+        "text": "Some clones do not read boot.ini at all. The app does not assume which way a card starts."
+      }
     ],
     "where": "bios-check",
-    "links": ["boot-partition", "start-up-files"],
+    "links": [
+      "boot-partition",
+      "start-up-files"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -107,14 +207,29 @@
     "id": "start-up-files",
     "kind": "word",
     "title": "Start-up files",
-    "also": ["boot files", "start-up", "startup files", "u-boot"],
+    "also": [
+      "boot files",
+      "start-up",
+      "startup files",
+      "u-boot"
+    ],
     "short": "The files the handheld reads when it switches on, before the menu appears. Missing or damaged ones can stop a start.",
     "body": [
-      { "type": "p", "text": "The Start-up files tool checks them for missing files, empty files and wrong line endings. It changes nothing." },
-      { "type": "p", "text": "The Black screen helper and the Backup tab can also show these files." }
+      {
+        "type": "p",
+        "text": "The Start-up files tool checks them for missing files, empty files and wrong line endings. It changes nothing."
+      },
+      {
+        "type": "p",
+        "text": "The Black screen helper and the Backup tab can also show these files."
+      }
     ],
     "where": "start-up-check",
-    "links": ["boot-partition", "boot-ini", "black-screen"],
+    "links": [
+      "boot-partition",
+      "boot-ini",
+      "black-screen"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -122,14 +237,28 @@
     "id": "exfat",
     "kind": "word",
     "title": "exFAT",
-    "also": ["exfat format", "card format", "fat"],
+    "also": [
+      "exfat format",
+      "card format",
+      "fat"
+    ],
     "short": "A way of arranging files on a card. Windows and Mac can both read it, so the games card uses it.",
     "body": [
-      { "type": "p", "text": "The games card for a second card must be exFAT, with one partition." },
-      { "type": "p", "text": "Changing a card to exFAT erases it. Never format a card to fix a message." }
+      {
+        "type": "p",
+        "text": "The games card for a second card must be exFAT, with one partition."
+      },
+      {
+        "type": "p",
+        "text": "Changing a card to exFAT erases it. Never format a card to fix a message."
+      }
     ],
     "where": "overview",
-    "links": ["fat32", "partition", "never-format"],
+    "links": [
+      "fat32",
+      "partition",
+      "never-format"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -137,13 +266,22 @@
     "id": "fat32",
     "kind": "word",
     "title": "FAT32",
-    "also": ["fat", "fat32 format"],
+    "also": [
+      "fat",
+      "fat32 format"
+    ],
     "short": "An older way of arranging files on a card. The BOOT part is usually FAT32.",
     "body": [
-      { "type": "p", "text": "FAT32 cannot hold a single file over 4 GB. The app's card errors check reads FAT32 and exFAT parts and reports any file system errors it finds." }
+      {
+        "type": "p",
+        "text": "FAT32 cannot hold a single file over 4 GB. The app's card errors check reads FAT32 and exFAT parts and reports any file system errors it finds."
+      }
     ],
     "where": "card-errors",
-    "links": ["exfat", "partition"],
+    "links": [
+      "exfat",
+      "partition"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -151,14 +289,28 @@
     "id": "partition",
     "kind": "word",
     "title": "Partition",
-    "also": ["partitions", "section of the card", "drive part"],
+    "also": [
+      "partitions",
+      "section of the card",
+      "drive part"
+    ],
     "short": "One section of a card. A card can have several, each shown as its own drive.",
     "body": [
-      { "type": "p", "text": "A system card usually has a BOOT part and a games part. The app refuses a games card that has more than one games partition." },
-      { "type": "p", "text": "If your computer asks to format a part, do not. Read never format first." }
+      {
+        "type": "p",
+        "text": "A system card usually has a BOOT part and a games part. The app refuses a games card that has more than one games partition."
+      },
+      {
+        "type": "p",
+        "text": "If your computer asks to format a part, do not. Read never format first."
+      }
     ],
     "where": "overview",
-    "links": ["exfat", "boot-partition", "never-format"],
+    "links": [
+      "exfat",
+      "boot-partition",
+      "never-format"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -166,14 +318,28 @@
     "id": "never-format",
     "kind": "word",
     "title": "Format",
-    "also": ["format disk", "erase", "initialize", "you need to format the disk"],
+    "also": [
+      "format disk",
+      "erase",
+      "initialize",
+      "you need to format the disk"
+    ],
     "short": "Erases everything on a card. Your computer may offer it for a part it cannot read. Do not choose it.",
     "body": [
-      { "type": "p", "text": "Windows says You need to format the disk. Choose Cancel. A Mac says The disk you attached was not readable. Choose Ignore." },
-      { "type": "p", "text": "The History tab can undo the app's own changes. It cannot undo a format." }
+      {
+        "type": "p",
+        "text": "Windows says You need to format the disk. Choose Cancel. A Mac says The disk you attached was not readable. Choose Ignore."
+      },
+      {
+        "type": "p",
+        "text": "The History tab can undo the app's own changes. It cannot undo a format."
+      }
     ],
     "where": "overview",
-    "links": ["backup-first", "partition"],
+    "links": [
+      "backup-first",
+      "partition"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -181,14 +347,28 @@
     "id": "backup-first",
     "kind": "word",
     "title": "Back up first",
-    "also": ["make a copy", "copy the card", "backup", "keep a copy"],
+    "also": [
+      "make a copy",
+      "copy the card",
+      "backup",
+      "keep a copy"
+    ],
     "short": "Copy the whole card to your computer before you change anything. The copy is your way back.",
     "body": [
-      { "type": "p", "text": "Cards that come in the box often fail early. A copy taken first is the one thing that can put a bad change right." },
-      { "type": "p", "text": "The Backup tab copies saves, BIOS files, settings and hardware files. Your games are not in that backup. Copy games and saves with the move steps." }
+      {
+        "type": "p",
+        "text": "Cards that come in the box often fail early. A copy taken first is the one thing that can put a bad change right."
+      },
+      {
+        "type": "p",
+        "text": "The Backup tab copies saves, BIOS files, settings and hardware files. Your games are not in that backup. Copy games and saves with the move steps."
+      }
     ],
     "where": "backup",
-    "links": ["backup-folder", "bring-over-games"],
+    "links": [
+      "backup-folder",
+      "bring-over-games"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -196,14 +376,26 @@
     "id": "backup-folder",
     "kind": "word",
     "title": "Backup folder",
-    "also": ["where backups are kept", "documents folder", "rk3326 studio backups"],
+    "also": [
+      "where backups are kept",
+      "documents folder",
+      "rk3326 studio backups"
+    ],
     "short": "The folder on your computer where the Backup tab keeps copies. It is in Documents unless you choose another place.",
     "body": [
-      { "type": "p", "text": "The default is the Documents folder, then RK3326 Studio, then Backups." },
-      { "type": "p", "text": "Keep the copy somewhere safe. Do not delete it when you move to a new card." }
+      {
+        "type": "p",
+        "text": "The default is the Documents folder, then RK3326 Studio, then Backups."
+      },
+      {
+        "type": "p",
+        "text": "Keep the copy somewhere safe. Do not delete it when you move to a new card."
+      }
     ],
     "where": "backup",
-    "links": ["backup-first"],
+    "links": [
+      "backup-first"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -211,14 +403,28 @@
     "id": "rom",
     "kind": "word",
     "title": "ROM",
-    "also": ["roms", "game file", "rom file", "game image"],
+    "also": [
+      "roms",
+      "game file",
+      "rom file",
+      "game image"
+    ],
     "short": "The file of one game, as the emulator reads it. The app only looks at game files that you already have on your card.",
     "body": [
-      { "type": "p", "text": "Games come from your own discs, cartridges and consoles. The app does not supply game files, and it does not say where to get them." },
-      { "type": "p", "text": "A cut-off file cannot be repaired by the app. Get a new copy from your own disc or cartridge." }
+      {
+        "type": "p",
+        "text": "Games come from your own discs, cartridges and consoles. The app does not supply game files, and it does not say where to get them."
+      },
+      {
+        "type": "p",
+        "text": "A cut-off file cannot be repaired by the app. Get a new copy from your own disc or cartridge."
+      }
     ],
     "where": "games",
-    "links": ["console-folder", "roms-folder"],
+    "links": [
+      "console-folder",
+      "roms-folder"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -226,13 +432,25 @@
     "id": "console-folder",
     "kind": "word",
     "title": "Console folder",
-    "also": ["system folder", "platform folder", "psx folder", "snes folder"],
+    "also": [
+      "system folder",
+      "platform folder",
+      "psx folder",
+      "snes folder"
+    ],
     "short": "The folder for one console on the games card. Each game sits in the folder for the console it runs on.",
     "body": [
-      { "type": "p", "text": "A game in the wrong folder may not start. The app can list games in the wrong folder for their console." }
+      {
+        "type": "p",
+        "text": "A game in the wrong folder may not start. The app can list games in the wrong folder for their console."
+      }
     ],
     "where": "games",
-    "links": ["rom", "roms-folder", "psp-folder"],
+    "links": [
+      "rom",
+      "roms-folder",
+      "psp-folder"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -240,14 +458,30 @@
     "id": "roms-folder",
     "kind": "word",
     "title": "roms and roms2",
-    "also": ["roms", "roms2", "games folder", "easyroms", "second card"],
+    "also": [
+      "roms",
+      "roms2",
+      "games folder",
+      "easyroms",
+      "second card"
+    ],
     "short": "The games folder on the card. It is called roms, or roms2 when the games are on a second card.",
     "body": [
-      { "type": "p", "text": "The handheld checks roms2 first, then roms. It only uses a folder that holds a console's games and is mounted." },
-      { "type": "p", "text": "The handheld app adds its own files inside this folder only." }
+      {
+        "type": "p",
+        "text": "The handheld checks roms2 first, then roms. It only uses a folder that holds a console's games and is mounted."
+      },
+      {
+        "type": "p",
+        "text": "The handheld app adds its own files inside this folder only."
+      }
     ],
     "where": "games",
-    "links": ["two-cards-word", "console-folder", "handheld-app-word"],
+    "links": [
+      "two-cards-word",
+      "console-folder",
+      "handheld-app-word"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -255,14 +489,29 @@
     "id": "two-cards-word",
     "kind": "word",
     "title": "Games card",
-    "also": ["second card", "two cards", "roms2 card", "games partition"],
+    "also": [
+      "second card",
+      "two cards",
+      "roms2 card",
+      "games partition"
+    ],
     "short": "A second card that holds only games and saves, so the system card can change without losing them.",
     "body": [
-      { "type": "p", "text": "The games card must be exFAT, with one partition and no start-up files. The app refuses any card that does not match, and writes nothing to it." },
-      { "type": "p", "text": "Take the second card out before the first start, and put it back afterwards." }
+      {
+        "type": "p",
+        "text": "The games card must be exFAT, with one partition and no start-up files. The app refuses any card that does not match, and writes nothing to it."
+      },
+      {
+        "type": "p",
+        "text": "Take the second card out before the first start, and put it back afterwards."
+      }
     ],
     "where": "overview",
-    "links": ["exfat", "roms-folder", "partition"],
+    "links": [
+      "exfat",
+      "roms-folder",
+      "partition"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -270,13 +519,25 @@
     "id": "arkos",
     "kind": "word",
     "title": "ArkOS",
-    "also": ["ark os", "arkos4clone", "system", "os"],
+    "also": [
+      "ark os",
+      "arkos4clone",
+      "system",
+      "os"
+    ],
     "short": "A system image for these handhelds. The app says it is no longer maintained, so it offers steps to move to a maintained system.",
     "body": [
-      { "type": "p", "text": "If you run ArkOS, the Move to a new system steps can help you move to a system that is still looked after." }
+      {
+        "type": "p",
+        "text": "If you run ArkOS, the Move to a new system steps can help you move to a system that is still looked after."
+      }
     ],
     "where": "overview",
-    "links": ["dark-os", "move-to-new-system", "system-image"],
+    "links": [
+      "dark-os",
+      "move-to-new-system",
+      "system-image"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -284,14 +545,29 @@
     "id": "dark-os",
     "kind": "word",
     "title": "dArkOS family",
-    "also": ["darkos", "darkosre", "darkosen", "dArkOS"],
+    "also": [
+      "darkos",
+      "darkosre",
+      "darkosen",
+      "dArkOS"
+    ],
     "short": "Maintained systems the app can move you to. dArkOSRE is for R36S devices and clones. dArkOSen is for genuine R36 devices and clones.",
     "body": [
-      { "type": "p", "text": "dArkOSen uses a file called SELECT MODEL.bat on the card to choose your handheld." },
-      { "type": "p", "text": "The app knows how to set these up. Read the warnings your chosen system shows." }
+      {
+        "type": "p",
+        "text": "dArkOSen uses a file called SELECT MODEL.bat on the card to choose your handheld."
+      },
+      {
+        "type": "p",
+        "text": "The app knows how to set these up. Read the warnings your chosen system shows."
+      }
     ],
     "where": "overview",
-    "links": ["arkos", "system-image", "move-to-new-system"],
+    "links": [
+      "arkos",
+      "system-image",
+      "move-to-new-system"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -299,14 +575,29 @@
     "id": "system-image",
     "kind": "word",
     "title": "System image",
-    "also": ["image", "os image", "firmware image", "img file"],
+    "also": [
+      "image",
+      "os image",
+      "firmware image",
+      "img file"
+    ],
     "short": "A complete copy of a system, ready to be written to a card. Writing it replaces what is on the card.",
     "body": [
-      { "type": "p", "text": "Writing a system image to a card erases the card first. Back up the card before you write anything." },
-      { "type": "p", "text": "The app's write step shows what will be written and asks before it starts." }
+      {
+        "type": "p",
+        "text": "Writing a system image to a card erases the card first. Back up the card before you write anything."
+      },
+      {
+        "type": "p",
+        "text": "The app's write step shows what will be written and asks before it starts."
+      }
     ],
     "where": "overview",
-    "links": ["rufus", "backup-first", "never-format"],
+    "links": [
+      "rufus",
+      "backup-first",
+      "never-format"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -314,13 +605,23 @@
     "id": "rufus",
     "kind": "word",
     "title": "Rufus",
-    "also": ["rufus tool", "write tool", "image writer"],
+    "also": [
+      "rufus tool",
+      "write tool",
+      "image writer"
+    ],
     "short": "A free program for Windows that writes a system image to a card. The app names it where a card still needs writing by hand.",
     "body": [
-      { "type": "p", "text": "The app's messages can say to finish writing a card with Rufus. Check the name and the source before you download any program." }
+      {
+        "type": "p",
+        "text": "The app's messages can say to finish writing a card with Rufus. Check the name and the source before you download any program."
+      }
     ],
     "where": "start-up-check",
-    "links": ["system-image", "boot-partition"],
+    "links": [
+      "system-image",
+      "boot-partition"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -328,13 +629,25 @@
     "id": "emulationstation",
     "kind": "word",
     "title": "EmulationStation",
-    "also": ["es", "game menu", "main menu", "frontend"],
+    "also": [
+      "es",
+      "game menu",
+      "main menu",
+      "frontend"
+    ],
     "short": "The menu program that lists the consoles and games on the handheld.",
     "body": [
-      { "type": "p", "text": "EmulationStation reads the game lists on the card. If a game is missing from the menu, its list may be out of date or the file may be in the wrong folder." }
+      {
+        "type": "p",
+        "text": "EmulationStation reads the game lists on the card. If a game is missing from the menu, its list may be out of date or the file may be in the wrong folder."
+      }
     ],
     "where": "games",
-    "links": ["gamelist", "emulator", "console-folder"],
+    "links": [
+      "gamelist",
+      "emulator",
+      "console-folder"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -342,13 +655,23 @@
     "id": "gamelist",
     "kind": "word",
     "title": "Game list",
-    "also": ["gamelist.xml", "game list", "gamelist file"],
+    "also": [
+      "gamelist.xml",
+      "game list",
+      "gamelist file"
+    ],
     "short": "A file that tells the menu each game's name, picture and details. One is kept for each console.",
     "body": [
-      { "type": "p", "text": "The app reads game lists to show your games. The Games tab, Duplicates and Export your game list all use them." }
+      {
+        "type": "p",
+        "text": "The app reads game lists to show your games. The Games tab, Duplicates and Export your game list all use them."
+      }
     ],
     "where": "library-export",
-    "links": ["emulationstation", "console-folder"],
+    "links": [
+      "emulationstation",
+      "console-folder"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -356,14 +679,29 @@
     "id": "emulator",
     "kind": "word",
     "title": "Emulator",
-    "also": ["core", "emulator core", "program that runs the game", "retroarch"],
+    "also": [
+      "core",
+      "emulator core",
+      "program that runs the game",
+      "retroarch"
+    ],
     "short": "A program that runs a game made for another system. Each console can have more than one emulator.",
     "body": [
-      { "type": "p", "text": "The emulator decides which options the game gets, such as shaders and screen settings." },
-      { "type": "p", "text": "Some games run better on another emulator. The app can copy a save for another emulator, and it keeps the old save." }
+      {
+        "type": "p",
+        "text": "The emulator decides which options the game gets, such as shaders and screen settings."
+      },
+      {
+        "type": "p",
+        "text": "Some games run better on another emulator. The app can copy a save for another emulator, and it keeps the old save."
+      }
     ],
     "where": "save-convert",
-    "links": ["retroarch", "core", "save-file"],
+    "links": [
+      "retroarch",
+      "core",
+      "save-file"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -371,13 +709,24 @@
     "id": "retroarch",
     "kind": "word",
     "title": "RetroArch",
-    "also": ["retro arch", "retroarch.cfg", "libretro app"],
+    "also": [
+      "retro arch",
+      "retroarch.cfg",
+      "libretro app"
+    ],
     "short": "A program that runs many emulators under one menu. Its logs can show why a game did not start.",
     "body": [
-      { "type": "p", "text": "The Logs tab can turn on Log to File in RetroArch's settings and read the log it writes. Open RetroArch and go to Settings to find it." }
+      {
+        "type": "p",
+        "text": "The Logs tab can turn on Log to File in RetroArch's settings and read the log it writes. Open RetroArch and go to Settings to find it."
+      }
     ],
     "where": "logs",
-    "links": ["core", "emulator", "log-word"],
+    "links": [
+      "core",
+      "emulator",
+      "log-word"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -385,13 +734,23 @@
     "id": "core",
     "kind": "word",
     "title": "Core",
-    "also": ["libretro core", "emulator core", "core name"],
+    "also": [
+      "libretro core",
+      "emulator core",
+      "core name"
+    ],
     "short": "One emulator part that RetroArch loads for one console. A game can start with one core and not another.",
     "body": [
-      { "type": "p", "text": "The Games tab's Try another emulator choice changes which core a game uses. Read the note it shows, because some choices only change the emulator." }
+      {
+        "type": "p",
+        "text": "The Games tab's Try another emulator choice changes which core a game uses. Read the note it shows, because some choices only change the emulator."
+      }
     ],
     "where": "games",
-    "links": ["retroarch", "libretro"],
+    "links": [
+      "retroarch",
+      "libretro"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -399,13 +758,23 @@
     "id": "libretro",
     "kind": "word",
     "title": "Libretro",
-    "also": ["libretro", "libretro thumbnails", "public picture collection"],
+    "also": [
+      "libretro",
+      "libretro thumbnails",
+      "public picture collection"
+    ],
     "short": "The group that makes RetroArch and its emulator cores. Its public picture collection is where the Find missing pictures tool looks.",
     "body": [
-      { "type": "p", "text": "Nothing changes until you add a picture. One Undo takes back each batch." }
+      {
+        "type": "p",
+        "text": "Nothing changes until you add a picture. One Undo takes back each batch."
+      }
     ],
     "where": "find-missing-pictures",
-    "links": ["retroarch", "core"],
+    "links": [
+      "retroarch",
+      "core"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -413,14 +782,27 @@
     "id": "portmaster",
     "kind": "word",
     "title": "PortMaster",
-    "also": ["port master", "portmaster install", "autoinstall"],
+    "also": [
+      "port master",
+      "portmaster install",
+      "autoinstall"
+    ],
     "short": "A tool on the handheld that installs and updates ports. It can need Wi-Fi to install.",
     "body": [
-      { "type": "p", "text": "Updates to ports are done by PortMaster on the handheld, not by this app." },
-      { "type": "p", "text": "Not run on a real handheld with Wi-Fi off yet. It is on the checklist for issue 305." }
+      {
+        "type": "p",
+        "text": "Updates to ports are done by PortMaster on the handheld, not by this app."
+      },
+      {
+        "type": "p",
+        "text": "Not run on a real handheld with Wi-Fi off yet. It is on the checklist for issue 305."
+      }
     ],
     "where": "portmaster-check",
-    "links": ["port", "portmaster-needs-wifi"],
+    "links": [
+      "port",
+      "portmaster-needs-wifi"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -428,14 +810,27 @@
     "id": "port",
     "kind": "word",
     "title": "Port",
-    "also": ["ports", "port game", "port install"],
+    "also": [
+      "ports",
+      "port game",
+      "port install"
+    ],
     "short": "A game that runs on the handheld in a different way, such as one made for another system. It often needs its own game files.",
     "body": [
-      { "type": "p", "text": "The Ports tool lists the ports on your card, with their sizes and what each one needs. It shows a state for each: Ready to run, Needs your own game files, or Unknown." },
-      { "type": "p", "text": "Back up a port, or set it aside. Set aside moves it; it is not deleted." }
+      {
+        "type": "p",
+        "text": "The Ports tool lists the ports on your card, with their sizes and what each one needs. It shows a state for each: Ready to run, Needs your own game files, or Unknown."
+      },
+      {
+        "type": "p",
+        "text": "Back up a port, or set it aside. Set aside moves it; it is not deleted."
+      }
     ],
     "where": "ports",
-    "links": ["portmaster", "ports-not-complete"],
+    "links": [
+      "portmaster",
+      "ports-not-complete"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -443,14 +838,28 @@
     "id": "bios",
     "kind": "word",
     "title": "BIOS files",
-    "also": ["bios", "system files", "firmware files", "bios file"],
+    "also": [
+      "bios",
+      "system files",
+      "firmware files",
+      "bios file"
+    ],
     "short": "System files that some emulators need to start a game. You must get them from your own console. The app does not supply them.",
     "body": [
-      { "type": "p", "text": "The BIOS files tool checks the files some consoles need and says which are missing or wrong. A missing BIOS file is not something the app can add." },
-      { "type": "p", "text": "BIOS files come from the consoles you own, not from the internet." }
+      {
+        "type": "p",
+        "text": "The BIOS files tool checks the files some consoles need and says which are missing or wrong. A missing BIOS file is not something the app can add."
+      },
+      {
+        "type": "p",
+        "text": "BIOS files come from the consoles you own, not from the internet."
+      }
     ],
     "where": "bios-check",
-    "links": ["rom", "backup-first"],
+    "links": [
+      "rom",
+      "backup-first"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -458,28 +867,60 @@
     "id": "save-file",
     "kind": "word",
     "title": "Save file",
-    "also": ["save", "saves", "sram", "battery save", "srm"],
+    "also": [
+      "save",
+      "saves",
+      "sram",
+      "battery save",
+      "srm"
+    ],
     "short": "The file a game writes its progress to. Losing it loses that progress.",
     "body": [
-      { "type": "p", "text": "Quit a game from its menu so it writes the save. Pulling the power can lose the newest save." },
-      { "type": "p", "text": "Keep copies. The Saves tab can keep a copy of each save on this computer, and Put saves back puts an older one back." }
+      {
+        "type": "p",
+        "text": "Quit a game from its menu so it writes the save. Pulling the power can lose the newest save."
+      },
+      {
+        "type": "p",
+        "text": "Keep copies. The Saves tab can keep a copy of each save on this computer, and Put saves back puts an older one back."
+      }
     ],
     "where": "saves",
-    "links": ["save-copies-word", "put-saves-back", "quit-to-save"],
+    "links": [
+      "save-copies-word",
+      "put-saves-back",
+      "quit-to-save"
+    ],
     "outside": [],
     "tried": "no"
   },
   {
     "id": "memory-card",
     "kind": "word",
-    "title": "Memory card",
-    "also": ["ps1 memory card", "memory card screen", "card file", "mcd"],
-    "short": "For PlayStation games, a file that holds saves. A damaged or misnamed one can send a game to the memory card screen.",
+    "title": "Memory card file",
+    "also": [
+      "ps1 memory card",
+      "memory card screen",
+      "card file",
+      "mcd"
+    ],
+    "short": "For PlayStation games, a file that keeps the game saves. It is not the same as the card the handheld starts from.",
     "body": [
-      { "type": "p", "text": "The PlayStation memory cards tool checks each memory card on this card and says whether it is named right and readable." }
+      {
+        "type": "p",
+        "text": "A PlayStation memory card file holds saves for PS1 games. Damaged or misnamed memory card files do not send a game to the memory card screen."
+      },
+      {
+        "type": "p",
+        "text": "The memory card screen comes up when no complete game disc is found. See the entry for it."
+      }
     ],
     "where": "ps1-cards",
-    "links": ["ps1-memory-card-screen", "save-file"],
+    "links": [
+      "ps1-memory-card-screen",
+      "save-file",
+      "known-problems-word"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -487,13 +928,24 @@
     "id": "psp-folder",
     "kind": "word",
     "title": "PSP save and game folder",
-    "also": ["psp", "psp folder", "ppsspp", "psp saves"],
+    "also": [
+      "psp",
+      "psp folder",
+      "ppsspp",
+      "psp saves"
+    ],
     "short": "The folder for PSP games and saves. PSP saves are kept in psp/ppsspp/PSP/SAVEDATA on the card.",
     "body": [
-      { "type": "p", "text": "A PSP game in the PlayStation folder will not start. The app can find it by the files inside the disc and move it, with Undo." }
+      {
+        "type": "p",
+        "text": "A PSP game in the PlayStation folder will not start. The app can find it by the files inside the disc and move it, with Undo."
+      }
     ],
     "where": "ps1-cards",
-    "links": ["psp-game-in-psx", "console-folder"],
+    "links": [
+      "psp-game-in-psx",
+      "console-folder"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -501,14 +953,28 @@
     "id": "cheat-code",
     "kind": "word",
     "title": "Cheat code",
-    "also": ["cheat", "cheats", "cheat file", "cht file"],
+    "also": [
+      "cheat",
+      "cheats",
+      "cheat file",
+      "cht file"
+    ],
     "short": "A code that changes something in a game while it runs, such as the number of lives. It is kept in a cheat file for one game.",
     "body": [
-      { "type": "p", "text": "The app adds, switches off and removes codes in one game's cheat file. Nothing is saved until you press Save to card." },
-      { "type": "p", "text": "Press Show codes only when you want to load public lists. The app fetches them only when you ask." }
+      {
+        "type": "p",
+        "text": "The app adds, switches off and removes codes in one game's cheat file. Nothing is saved until you press Save to card."
+      },
+      {
+        "type": "p",
+        "text": "Press Show codes only when you want to load public lists. The app fetches them only when you ask."
+      }
     ],
     "where": "games",
-    "links": ["emulator", "backup-first"],
+    "links": [
+      "emulator",
+      "backup-first"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -516,14 +982,29 @@
     "id": "patch",
     "kind": "word",
     "title": "Patch",
-    "also": ["patch file", "ips patch", "bps patch", "fix file", "rom patch"],
+    "also": [
+      "patch file",
+      "ips patch",
+      "bps patch",
+      "fix file",
+      "rom patch"
+    ],
     "short": "A small file that changes a game file into another version, such as a translation or a fix. The original game stays as it is.",
     "body": [
-      { "type": "p", "text": "The Apply a patch to a game tool makes a new, patched copy from the patch file. The original is never changed." },
-      { "type": "p", "text": "The app reads IPS and BPS patch formats. A patch can only be applied to the game it was made for." }
+      {
+        "type": "p",
+        "text": "The Apply a patch to a game tool makes a new, patched copy from the patch file. The original is never changed."
+      },
+      {
+        "type": "p",
+        "text": "The app reads IPS and BPS patch formats. A patch can only be applied to the game it was made for."
+      }
     ],
     "where": "patches",
-    "links": ["rom", "ips-bps"],
+    "links": [
+      "rom",
+      "ips-bps"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -531,13 +1012,24 @@
     "id": "ips-bps",
     "kind": "word",
     "title": "IPS and BPS",
-    "also": ["ips", "bps", "patch format", "ips file", "bps file"],
+    "also": [
+      "ips",
+      "bps",
+      "patch format",
+      "ips file",
+      "bps file"
+    ],
     "short": "The two patch file types the app reads. Each file has a name ending in .ips or .bps.",
     "body": [
-      { "type": "p", "text": "The file name tells you the type. A patch of the wrong type or for the wrong game will not apply." }
+      {
+        "type": "p",
+        "text": "The file name tells you the type. A patch of the wrong type or for the wrong game will not apply."
+      }
     ],
     "where": "patches",
-    "links": ["patch"],
+    "links": [
+      "patch"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -545,14 +1037,28 @@
     "id": "checksum",
     "kind": "word",
     "title": "Checksum",
-    "also": ["hash", "checksum list", "fingerprint", "crc"],
+    "also": [
+      "hash",
+      "checksum list",
+      "fingerprint",
+      "crc"
+    ],
     "short": "A short code worked out from a file. Two files with the same checksum are, almost certainly, the same file.",
     "body": [
-      { "type": "p", "text": "The Check game files tool compares your files with a checksum list you choose. It changes nothing on the card." },
-      { "type": "p", "text": "A match shows the file is the same as the list. It does not say the game is good or legal." }
+      {
+        "type": "p",
+        "text": "The Check game files tool compares your files with a checksum list you choose. It changes nothing on the card."
+      },
+      {
+        "type": "p",
+        "text": "A match shows the file is the same as the list. It does not say the game is good or legal."
+      }
     ],
     "where": "verify-games",
-    "links": ["sha-256", "rom"],
+    "links": [
+      "sha-256",
+      "rom"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -560,13 +1066,23 @@
     "id": "sha-256",
     "kind": "word",
     "title": "SHA-256",
-    "also": ["sha256", "sha 256", "hash code"],
+    "also": [
+      "sha256",
+      "sha 256",
+      "hash code"
+    ],
     "short": "A type of checksum: a long code worked out from a file. The app shows it for whole files and for screen settings.",
     "body": [
-      { "type": "p", "text": "Device reports and the help bundle show SHA-256 codes. They identify a file. They do not show what is inside it." }
+      {
+        "type": "p",
+        "text": "Device reports and the help bundle show SHA-256 codes. They identify a file. They do not show what is inside it."
+      }
     ],
     "where": "overview",
-    "links": ["checksum", "dtb"],
+    "links": [
+      "checksum",
+      "dtb"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -574,13 +1090,29 @@
     "id": "read-only-card",
     "kind": "word",
     "title": "Read-only card",
-    "also": ["lock switch", "write protect", "read only", "locked card"],
-    "short": "A card that cannot be written to. Many card readers have a small switch that locks the card.",
+    "also": [
+      "lock switch",
+      "write protect",
+      "read only",
+      "locked card"
+    ],
+    "short": "A card that cannot be written to. Some full-size adapters have a lock switch. A microSD card has no switch.",
     "body": [
-      { "type": "p", "text": "A save cannot be written to a locked card. Take the card out, check the lock switch, and put it back in." }
+      {
+        "type": "p",
+        "text": "A computer can read a card that the handheld cannot write to. The handheld then cannot save, and installs can fail."
+      },
+      {
+        "type": "p",
+        "text": "If the lock switch is on an adapter, check it. A microSD card has no switch, so the cause is usually the card or its file list."
+      }
     ],
     "where": "why-no-save",
-    "links": ["job-why-no-save", "save-file"],
+    "links": [
+      "problem-handheld-cannot-write",
+      "problem-read-only-card",
+      "damaged-file-list"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -588,13 +1120,22 @@
     "id": "eject",
     "kind": "word",
     "title": "Eject",
-    "also": ["safely remove", "unmount", "take out the card"],
+    "also": [
+      "safely remove",
+      "unmount",
+      "take out the card"
+    ],
     "short": "Tell the computer you are done with the card before you pull it out. The app asks you to do this after changes.",
     "body": [
-      { "type": "p", "text": "Pulling a card out while the app is writing can leave a part half written. The app then says the change was not complete." }
+      {
+        "type": "p",
+        "text": "Pulling a card out while the app is writing can leave a part half written. The app then says the change was not complete."
+      }
     ],
     "where": "overview",
-    "links": ["unplugged-card"],
+    "links": [
+      "unplugged-card"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -602,13 +1143,23 @@
     "id": "unplugged-card",
     "kind": "word",
     "title": "Card taken out",
-    "also": ["card unplugged", "card removed", "card gone"],
+    "also": [
+      "card unplugged",
+      "card removed",
+      "card gone"
+    ],
     "short": "The card was taken out while the app was using it. Nothing is written after that point.",
     "body": [
-      { "type": "p", "text": "Put the card back in and try again. The app does not treat a half-finished change as done. It shows what was and was not changed." }
+      {
+        "type": "p",
+        "text": "Put the card back in and try again. The app does not treat a half-finished change as done. It shows what was and was not changed."
+      }
     ],
     "where": "overview",
-    "links": ["eject", "history-word"],
+    "links": [
+      "eject",
+      "history-word"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -616,14 +1167,28 @@
     "id": "history-word",
     "kind": "word",
     "title": "History and Undo",
-    "also": ["undo", "history tab", "undo change", "put back"],
+    "also": [
+      "undo",
+      "history tab",
+      "undo change",
+      "put back"
+    ],
     "short": "The list of changes the app made. Undo puts back the files as they were before that change.",
     "body": [
-      { "type": "p", "text": "Undo only covers changes the app made. It cannot undo a format, or a change you made by hand." },
-      { "type": "p", "text": "The History tab says when Undo is no longer possible for a change." }
+      {
+        "type": "p",
+        "text": "Undo only covers changes the app made. It cannot undo a format, or a change you made by hand."
+      },
+      {
+        "type": "p",
+        "text": "The History tab says when Undo is no longer possible for a change."
+      }
     ],
     "where": "history",
-    "links": ["set-aside", "backup-first"],
+    "links": [
+      "set-aside",
+      "backup-first"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -631,13 +1196,23 @@
     "id": "set-aside",
     "kind": "word",
     "title": "Set aside",
-    "also": ["move aside", "moved to holding folder", "holding folder"],
+    "also": [
+      "move aside",
+      "moved to holding folder",
+      "holding folder"
+    ],
     "short": "Moves a file out of the way into a folder on the card. Nothing is deleted, and History can put it back.",
     "body": [
-      { "type": "p", "text": "The app never deletes a file to make room. Setting aside is how a file is removed from the menu while it is kept." }
+      {
+        "type": "p",
+        "text": "The app never deletes a file to make room. Setting aside is how a file is removed from the menu while it is kept."
+      }
     ],
     "where": "history",
-    "links": ["history-word", "duplicates-word"],
+    "links": [
+      "history-word",
+      "duplicates-word"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -645,13 +1220,22 @@
     "id": "preview",
     "kind": "word",
     "title": "Preview",
-    "also": ["preview first", "what will change", "dry run"],
+    "also": [
+      "preview first",
+      "what will change",
+      "dry run"
+    ],
     "short": "A list of what a change would do, shown before anything is written. Nothing changes until you press the button after it.",
     "body": [
-      { "type": "p", "text": "Read the preview. Press Cancel or Back to go back without a change." }
+      {
+        "type": "p",
+        "text": "Read the preview. Press Cancel or Back to go back without a change."
+      }
     ],
     "where": "saves",
-    "links": ["history-word"],
+    "links": [
+      "history-word"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -659,13 +1243,24 @@
     "id": "duplicates-word",
     "kind": "word",
     "title": "Duplicates",
-    "also": ["extra copies", "same game twice", "two regions", "copies of a game"],
+    "also": [
+      "extra copies",
+      "same game twice",
+      "two regions",
+      "copies of a game"
+    ],
     "short": "The same game on the card more than once, such as a Europe and a Japan copy. You choose which copy to keep.",
     "body": [
-      { "type": "p", "text": "Matching is by name. Check before you set anything aside. Copies with a save are marked Has a save." }
+      {
+        "type": "p",
+        "text": "Matching is by name. Check before you set anything aside. Copies with a save are marked Has a save."
+      }
     ],
     "where": "games",
-    "links": ["set-aside", "same-game-two-names"],
+    "links": [
+      "set-aside",
+      "same-game-two-names"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -673,13 +1268,24 @@
     "id": "mac-leftovers-word",
     "kind": "word",
     "title": "Mac leftover files",
-    "also": ["._ files", "ds_store", "hidden mac files", "dot underscore"],
+    "also": [
+      "._ files",
+      "ds_store",
+      "hidden mac files",
+      "dot underscore"
+    ],
     "short": "Hidden files a Mac writes next to games. They can show up as broken games or extra entries.",
     "body": [
-      { "type": "p", "text": "The app sets them aside only when you choose." }
+      {
+        "type": "p",
+        "text": "The app sets them aside only when you choose."
+      }
     ],
     "where": "mac-leftovers",
-    "links": ["mac-hidden-files", "set-aside"],
+    "links": [
+      "mac-hidden-files",
+      "set-aside"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -687,13 +1293,24 @@
     "id": "zip-file",
     "kind": "word",
     "title": "Zip file",
-    "also": ["zip", "archive", "zipped game", "compressed"],
+    "also": [
+      "zip",
+      "archive",
+      "zipped game",
+      "compressed"
+    ],
     "short": "A file that holds one or more files packed together. Some systems cannot read a zipped game yet.",
     "body": [
-      { "type": "p", "text": "The Unpack zipped games tool unpacks a zipped game the handheld cannot read. The original archive stays on the card." }
+      {
+        "type": "p",
+        "text": "The Unpack zipped games tool unpacks a zipped game the handheld cannot read. The original archive stays on the card."
+      }
     ],
     "where": "unpack-games",
-    "links": ["rom", "console-folder"],
+    "links": [
+      "rom",
+      "console-folder"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -701,13 +1318,25 @@
     "id": "multi-disc",
     "kind": "word",
     "title": "Multi-disc game",
-    "also": ["two discs", "disc 2", "disc swap", "m3u", "playlist"],
+    "also": [
+      "two discs",
+      "disc 2",
+      "disc swap",
+      "m3u",
+      "playlist"
+    ],
     "short": "A game that comes on more than one disc. A playlist file lists the discs in order so the menu shows one entry.",
     "body": [
-      { "type": "p", "text": "The Join multi-disc games tool makes one playlist for each game on several discs." }
+      {
+        "type": "p",
+        "text": "The Join multi-disc games tool makes one playlist for each game on several discs."
+      }
     ],
     "where": "disc-playlists",
-    "links": ["playlist-word", "rom"],
+    "links": [
+      "playlist-word",
+      "rom"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -715,13 +1344,22 @@
     "id": "playlist-word",
     "kind": "word",
     "title": "Playlist",
-    "also": ["m3u", "m3u file", "disc list"],
+    "also": [
+      "m3u",
+      "m3u file",
+      "disc list"
+    ],
     "short": "A small text file that lists the disc files of one game, in order. The emulator opens the playlist, not the discs one by one.",
     "body": [
-      { "type": "p", "text": "The file ends in .m3u. The discs it names must be in the same folder." }
+      {
+        "type": "p",
+        "text": "The file ends in .m3u. The discs it names must be in the same folder."
+      }
     ],
     "where": "disc-playlists",
-    "links": ["multi-disc"],
+    "links": [
+      "multi-disc"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -729,13 +1367,27 @@
     "id": "disc-image",
     "kind": "word",
     "title": "Disc image",
-    "also": ["iso", "bin", "cue", "chd", "pbp", "cso", "disc file"],
+    "also": [
+      "iso",
+      "bin",
+      "cue",
+      "chd",
+      "pbp",
+      "cso",
+      "disc file"
+    ],
     "short": "A copy of a game disc as one file. Some systems use a sheet file (.cue) that names a data file (.bin). Others use .iso, .chd or .pbp.",
     "body": [
-      { "type": "p", "text": "A cut-off disc image cannot be repaired by the app. Get a new copy from your own disc." }
+      {
+        "type": "p",
+        "text": "A cut-off disc image cannot be repaired by the app. Get a new copy from your own disc."
+      }
     ],
     "where": "ps1-cards",
-    "links": ["cut-off-file", "rom"],
+    "links": [
+      "cut-off-file",
+      "rom"
+    ],
     "outside": [],
     "tried": "no"
   },
@@ -743,14 +1395,28 @@
     "id": "cut-off-file",
     "kind": "word",
     "title": "Cut-off file",
-    "also": ["truncated", "incomplete file", "damaged file", "partial copy"],
+    "also": [
+      "truncated",
+      "incomplete file",
+      "damaged file",
+      "partial copy"
+    ],
     "short": "A file that stops before its end. It is smaller than it should be, so the game may not start.",
     "body": [
-      { "type": "p", "text": "The app reads the file and says so when it is cut off. It cannot make a cut-off file whole." },
-      { "type": "p", "text": "Get a new copy from your own disc or cartridge, then copy it to the card." }
+      {
+        "type": "p",
+        "text": "The app reads the file and says so when it is cut off. It cannot make a cut-off file whole."
+      },
+      {
+        "type": "p",
+        "text": "Get a new copy from your own disc or cartridge, then copy it to the card."
+      }
     ],
     "where": "games",
-    "links": ["disc-image", "ps1-memory-card-screen"],
+    "links": [
+      "disc-image",
+      "ps1-memory-card-screen"
+    ],
     "outside": [],
     "tried": "no"
   }

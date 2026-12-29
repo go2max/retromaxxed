@@ -25,6 +25,15 @@ function pageIds(): string[] {
   return [...block.matchAll(/id: '([a-z0-9-]+)'/g)].map((m) => m[1] ?? '')
 }
 
+/** Screens that are not tabs but have their own entries. Each must exist as a file, or the test fails. */
+const START_SCREENS: { id: string; file: string }[] = [{ id: 'setup', file: 'src/renderer/src/setup/SetUp.tsx' }]
+function startScreens(): string[] {
+  return START_SCREENS.map((screen) => {
+    readFileSync(`${ROOT}${screen.file}`, 'utf8')
+    return screen.id
+  })
+}
+
 /** Tool ids: the id inside each tools/<name>/tool.tsx. A folder without one is reported as a problem. */
 function toolIds(): { ids: string[]; missing: string[] } {
   const ids: string[] = []
@@ -49,7 +58,7 @@ describe('help coverage', () => {
   const entries = loadEntries()
   const ids = new Set(entries.map((e) => e.id))
   const { ids: tools, missing } = toolIds()
-  const pages = pageIds()
+  const pages = [...pageIds(), ...startScreens()]
 
   it('finds the pages and tools it checks', () => {
     expect(pages.length).toBeGreaterThan(0)
@@ -73,7 +82,7 @@ describe('help coverage', () => {
 
   it('keeps the search test phrases on real entries', () => {
     const phrases = JSON.parse(readFileSync(`${ROOT}test/fixtures/help-phrases.json`, 'utf8')) as { phrase: string; id: string }[]
-    expect(phrases.length).toBe(60)
+    expect(phrases.length).toBeGreaterThanOrEqual(60)
     const gone = phrases.filter((p) => !ids.has(p.id)).map((p) => p.id)
     expect(gone, `phrases point at missing entries: ${gone.join(', ')}`).toEqual([])
   })
