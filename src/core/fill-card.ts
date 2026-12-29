@@ -15,7 +15,7 @@
  */
 import { createHash } from 'node:crypto'
 import { createReadStream, type Stats } from 'node:fs'
-import { lstat, mkdir, open, readdir, readFile, realpath, statfs } from 'node:fs/promises'
+import { lstat, mkdir, open, readdir, readFile, realpath, rename, statfs } from 'node:fs/promises'
 import { isAbsolute, join, resolve, sep } from 'node:path'
 import { consoleInfo, consoleName } from './consoles'
 import { isSaveFileName } from './saves'
@@ -92,11 +92,6 @@ export interface RunResult {
   doneEarlier: number
 }
 
-export interface CheckRow {
-  rel: string
-  status: 'fine' | 'differs' | 'missing' | 'unreadable'
-}
-
 // ---- Constants ----
 
 /** Free space kept back on the card, on top of the files' own size. Same as the move flow. */
@@ -109,8 +104,6 @@ const ARTWORK_FOLDERS = new Set(['downloaded_media', 'images', 'videos', 'covers
 const MAX_LISTED = 200
 const MAX_DEPTH = 12
 /** Reads per group when checking files again. */
-const CHECK_GROUP = 200
-const CHECK_CHUNK = 1024 * 1024
 const STATE_FILE = 'fill-state.jsonl'
 const TOOLS = 'tools'
 
@@ -185,6 +178,18 @@ async function childFolders(dir: string): Promise<string[] | null> {
   }
 }
 
+/** The size a file takes on the card: whole clusters. Zero-byte files take none. */
+export function roundedSize(size: number, cluster: number): number {
+  if (size <= 0) return 0
+  if (cluster <= 0) return size
+  return Math.ceil(size / cluster) * cluster
+}
+
+/** The cluster size to plan with. Below 32 KB, the card's report is not trusted: 128 KB is used (exFAT). */
+export function clusterBytesFor(bsize: number): number {
+  return bsize >= 32 * 1024 ? bsize : 128 * 1024
+}
+
 /** The kind of a file, from its place and name. */
 function kindOf(section: string, parts: string[], name: string): ItemKind {
   if (isSaveFileName(name) || parts.slice(0, -1).some((p) => SAVE_FOLDERS.has(lower(p)))) return 'save'
@@ -257,7 +262,7 @@ async function walkSection(root: string, section: string, relParts: string[], de
       continue
     }
     const parts = [...relParts, e.name]
-    walk.entries.push({ rel, abs, size: st.size, mtimeMs: st.mtimeMs, section, kind: kindOf(section, [section, ...parts], e.name) })
+    walk.entries.push({ rel, abs, size: st.size, mtimeMs: st.mtimeMs, section: lower(section), kind: kindOf(lower(section), [section, ...parts], e.name) })
   }
 }
 
@@ -300,8 +305,8 @@ async function walkSource(root: string): Promise<Walked> {
 // ---- Plan ----
 
 /** Resume records: rel -> size and SHA-256, written after a file was copied, read back and renamed. */
-export async function readState(targetRoot: string): Promise<Map<string, { size: number; sha256: string }>> {
-  const map = new Map<string, { size: number; sha256: string }>()
+export async function readState(targetRoot: string): Promise<Map<string, { size: number; sha256: string; at: number }>> {
+  const map = new Map<string, { size: number; sha256: string; at: number }>()
   let text: string
   try {
     text = await readFile(join(targetRoot, STUDIO, STATE_FILE), 'utf8')
@@ -312,9 +317,9 @@ export async function readState(targetRoot: string): Promise<Map<string, { size:
   for (const line of text.split('\n')) {
     if (!line.trim()) continue
     try {
-      const o = JSON.parse(line) as { rel?: unknown; size?: unknown; sha256?: unknown }
+      const o = JSON.parse(line) as { rel?: unknown; size?: unknown; sha256?: unknown; at?: unknown }
       if (typeof o.rel === 'string' && typeof o.size === 'number' && typeof o.sha256 === 'string' && /^[0-9a-f]{64}$/.test(o.sha256)) {
-        map.set(o.rel, { size: o.size, sha256: o.sha256 })
+        map.set(o.rel, { size: o.size, sha256: o.sha256, at: typeof o.at === 'number' ? o.at : 0 })
       }
     } catch {
       // A line cut off by a stop: skipped, so that file is copied again.
@@ -326,7 +331,8 @@ export async function readState(targetRoot: string): Promise<Map<string, { size:
 async function writeState(targetRoot: string, records: PlacedRecord[]): Promise<void> {
   const dir = join(targetRoot, STUDIO)
   await mkdir(dir, { recursive: true })
-  const text = records.map((r) => JSON.stringify({ rel: r.rel, size: r.size, sha256: r.sha256 }) + '\n').join('')
+  const at = Date.now()
+  const text = records.map((r) => JSON.stringify({ rel: r.rel, size: r.size, sha256: r.sha256, at }) + '\n').join('')
   const h = await open(join(dir, STATE_FILE), 'a')
   try {
     await h.write(text)
@@ -378,13 +384,20 @@ export async function planFill(sourceFolder: string, targetRoot: string): Promis
     const state = await readState(targetRoot)
 
     const bySection = new Map<string, ScanEntry[]>()
-    for (const e of walk.entries) bySection.set(e.section, [...(bySection.get(e.section) ?? []), e])
+    for (const e of walk.entries) {
+      const list = bySection.get(e.section)
+      if (list) list.push(e)
+      else bySection.set(e.section, [e])
+    }
 
     const sections: FillSection[] = []
     const jobs: Job[] = []
     const jobSection: string[] = []
     const notes: string[] = []
     let neededBytes = 0
+    // Space: each file takes whole clusters, and each new folder takes one.
+    const cluster = clusterBytesFor(await statfs(targetRoot).then((st) => Number(st.bsize)).catch(() => 0))
+    const knownDirs = new Set<string>()
     const ordered = [...bySection.keys()].sort()
     const sectionBytes = new Map<string, number>(ordered.map((k) => [k, (bySection.get(k) ?? []).reduce((s, e) => s + e.size, 0)]))
     // Saves first (phase 0). Then each section, smallest first, so small systems are playable early.
@@ -421,6 +434,12 @@ export async function planFill(sourceFolder: string, targetRoot: string): Promis
         section.files++
         section.bytes += e.size
         kinds[e.kind] = (kinds[e.kind] ?? 0) + 1
+        for (let d = 0; d < parts.length - 1; d++) {
+          const dir = join(targetRoot, key, ...parts.slice(0, d))
+          if (knownDirs.has(dir)) continue
+          knownDirs.add(dir)
+          if (!(await lstat(dir).catch(() => null))) neededBytes += cluster
+        }
         const found2 = await lstat(dest).catch(() => null)
         if (state.get(destRel)?.size === e.size && found2?.isFile() && found2.size === e.size) {
           section.doneEarlier++
@@ -428,7 +447,7 @@ export async function planFill(sourceFolder: string, targetRoot: string): Promis
           if (found2.isFile() && found2.size === e.size) section.alreadyOnCard++
           else section.differentOnCard++
         } else {
-          neededBytes += e.size
+          neededBytes += roundedSize(e.size, cluster)
         }
         const file: SourceFile = { rel: e.rel, abs: e.abs, srcRoot: join(found.root, key), size: e.size, mtimeMs: e.mtimeMs, sha256: null }
         const job = toJob(file, key, key, targetRoot, destRel)
@@ -521,6 +540,45 @@ export async function runFill(plan: FillPlan, options: RunOptions): Promise<RunR
 
 // ---- Read back ----
 
+/** Files read at the same time. More than this makes an SD card thrash. */
+export const CHECK_PARALLEL = 4
+const CHECK_CHUNK = 1024 * 1024
+
+export type CheckStatus = 'fine' | 'differs' | 'changed-since-copy' | 'missing' | 'unreadable'
+
+export interface CheckRow {
+  rel: string
+  status: CheckStatus
+  kind: ItemKind
+}
+
+export interface CheckResult {
+  rows: CheckRow[]
+  /** Files in the record that were read. */
+  checked: number
+  /** Files the plan expected that are not in the record (already on the card before this flow). Not read here. */
+  notRecorded: number
+  /** True when the person's stop ended the check early. The rows so far are kept. */
+  stopped: boolean
+}
+
+export interface CheckOptions {
+  signal?: AbortSignal
+  onProgress?: (done: number, total: number) => void
+  /** Relative paths the plan expected. Used only to count the ones not in the record. */
+  expected?: string[]
+}
+
+/** Kind of a file on the card, from its path. Saves and gamelists can change after play, so they are told apart. */
+export function kindOfRel(rel: string): ItemKind {
+  const parts = rel.split('/')
+  const name = parts[parts.length - 1]!
+  if (lower(name) === 'gamelist.xml') return 'list'
+  if (isSaveFileName(name) || parts.slice(1, -1).some((p) => SAVE_FOLDERS.has(lower(p)))) return 'save'
+  if (parts[0] === 'bios') return 'bios'
+  return 'game'
+}
+
 async function hashOf(abs: string): Promise<string> {
   const h = createHash('sha256')
   await new Promise<void>((ok, fail) => {
@@ -532,41 +590,58 @@ async function hashOf(abs: string): Promise<string> {
   return h.digest('hex')
 }
 
-/**
- * Reads every file recorded as done, again, and compares its SHA-256 with the stored one. A file that can't be read is
- * "unreadable", never "fine". Groups of CHECK_GROUP files at a time.
- */
-export async function checkFilled(targetRoot: string): Promise<CheckRow[]> {
-  const state = await readState(targetRoot)
-  const rows: CheckRow[] = []
-  const entries = [...state.entries()]
-  for (let i = 0; i < entries.length; i += CHECK_GROUP) {
-    const group = entries.slice(i, i + CHECK_GROUP)
-    const results = await Promise.all(
-      group.map(async ([rel, want]): Promise<CheckRow> => {
-        const abs = join(targetRoot, ...rel.split('/'))
-        const st = await lstat(abs).catch(() => null)
-        if (!st) return { rel, status: 'missing' }
-        if (!st.isFile() || st.size !== want.size) return { rel, status: 'differs' }
-        try {
-          const got = await hashOf(abs)
-          return { rel, status: got === want.sha256 ? 'fine' : 'differs' }
-        } catch {
-          return { rel, status: 'unreadable' }
-        }
-      })
-    )
-    rows.push(...results)
+async function checkOne(targetRoot: string, rel: string, want: { size: number; sha256: string; at: number }): Promise<CheckRow> {
+  const kind = kindOfRel(rel)
+  const abs = join(targetRoot, ...rel.split('/'))
+  const st = await lstat(abs).catch(() => null)
+  if (!st) return { rel, status: 'missing', kind }
+  if (!st.isFile()) return { rel, status: 'differs', kind }
+  if (st.size === want.size) {
+    try {
+      if ((await hashOf(abs)) === want.sha256) return { rel, status: 'fine', kind }
+    } catch {
+      return { rel, status: 'unreadable', kind }
+    }
+  } else {
+    // A different size may still be a read problem; the bytes are compared only when the sizes match.
   }
-  return rows
+  // Different from the copy. A save or gamelist, or a file changed after the copy, is "changed since copied", not a fault.
+  const changed = kind === 'save' || kind === 'list' || st.mtimeMs > want.at
+  return { rel, status: changed ? 'changed-since-copy' : 'differs', kind }
 }
 
-/** Rows to copy again: differing or missing files. The state record is dropped for them, so the next run copies them. */
+/**
+ * Reads every file in the record again and compares its SHA-256 with the stored one. Four at a time. A file that
+ * can't be read is "unreadable", never "fine". The surest check is after the card is taken out and put back in:
+ * the computer may answer from its memory.
+ */
+export async function checkFilled(targetRoot: string, options: CheckOptions = {}): Promise<CheckResult> {
+  const state = await readState(targetRoot)
+  const entries = [...state.entries()]
+  const rows: CheckRow[] = []
+  let stopped = false
+  let done = 0
+  for (let i = 0; i < entries.length; i += CHECK_PARALLEL) {
+    if (options.signal?.aborted) {
+      stopped = true
+      break
+    }
+    const group = entries.slice(i, i + CHECK_PARALLEL)
+    const results = await Promise.all(group.map(([rel, want]) => checkOne(targetRoot, rel, want)))
+    rows.push(...results)
+    done += group.length
+    options.onProgress?.(done, entries.length)
+  }
+  const notRecorded = options.expected ? options.expected.filter((rel) => !state.has(rel)).length : 0
+  return { rows, checked: rows.length, notRecorded, stopped }
+}
+
+/** Rows to copy again: differing or missing files. Their records are dropped, so the next run copies them. */
 export async function forgetRows(targetRoot: string, rows: CheckRow[]): Promise<number> {
-  const bad = new Set(rows.filter((r) => r.status === 'differs' || r.status === 'missing').map((r) => r.rel))
+  const bad = new Set(rows.filter((r) => r.status !== 'fine' && r.status !== 'unreadable').map((r) => r.rel))
   if (bad.size === 0) return 0
   const state = await readState(targetRoot)
-  const keep = [...state.entries()].filter(([rel]) => !bad.has(rel)).map(([rel, v]) => ({ rel, size: v.size, sha256: v.sha256 }))
+  const keep = [...state.entries()].filter(([rel]) => !bad.has(rel)).map(([rel, v]) => ({ rel, size: v.size, sha256: v.sha256, at: v.at }))
   const dir = join(targetRoot, STUDIO)
   await mkdir(dir, { recursive: true })
   const text = keep.map((r) => JSON.stringify(r) + '\n').join('')
@@ -578,4 +653,40 @@ export async function forgetRows(targetRoot: string, rows: CheckRow[]): Promise<
     await h.close()
   }
   return bad.size
+}
+
+export interface SetAsideResult {
+  /** Files moved into the app's folder, so the next copy writes them again. */
+  movedRels: string[]
+  /** Saves and gamelists that differ: never moved without the person's yes. Asked, not done. */
+  asks: string[]
+  /** Files that could not be moved. Left as they are. */
+  failed: string[]
+}
+
+/**
+ * Moves files that this flow wrote and that no longer match, into .rk3326-studio/fill-set-aside/<stamp>/, so the copy
+ * can write them again. Saves and gamelists are never moved here: they probably changed because someone played.
+ */
+export async function setAsideRows(targetRoot: string, rows: CheckRow[], stamp: string): Promise<SetAsideResult> {
+  const result: SetAsideResult = { movedRels: [], asks: [], failed: [] }
+  for (const row of rows) {
+    if (row.status !== 'differs' && row.status !== 'changed-since-copy') continue
+    if (row.kind === 'save' || row.kind === 'list') {
+      result.asks.push(row.rel)
+      continue
+    }
+    const from = join(targetRoot, ...row.rel.split('/'))
+    const to = join(targetRoot, STUDIO, 'fill-set-aside', stamp, ...row.rel.split('/'))
+    try {
+      await mkdir(join(targetRoot, STUDIO, 'fill-set-aside', stamp, ...row.rel.split('/').slice(0, -1)), { recursive: true })
+      if (await lstat(to).catch(() => null)) throw new Error('taken')
+      await rename(from, to)
+      result.movedRels.push(row.rel)
+    } catch {
+      result.failed.push(row.rel)
+    }
+  }
+  if (result.movedRels.length) await forgetRows(targetRoot, rows.filter((r) => result.movedRels.includes(r.rel)))
+  return result
 }

@@ -1,9 +1,21 @@
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { checkFilled, estimateSeconds, findSourceRoot, forgetRows, planFill, readState, runFill } from '../src/core/fill-card'
+import {
+  checkFilled,
+  CHECK_PARALLEL,
+  clusterBytesFor,
+  estimateSeconds,
+  findSourceRoot,
+  forgetRows,
+  planFill,
+  readState,
+  roundedSize,
+  runFill,
+  setAsideRows
+} from '../src/core/fill-card'
 
 /** Made-up tree on this computer. Names are invented; no game files are used. */
 let base = ''
@@ -175,7 +187,7 @@ describe('copying, checking and resuming', () => {
     const top = await readdir(target)
     expect(top).not.toContain('tools')
     expect(await readdir(`${target}/gb`)).not.toContain('._Tetris.gb')
-    const rows = await checkFilled(target)
+    const rows = (await checkFilled(target)).rows
     expect(rows.length).toBe(plan.jobs.length)
     expect(rows.every((r) => r.status === 'fine')).toBe(true)
     // Recorded for the next run. 3,000 small files should not be slow on this disk; the number is reported, not asserted.
@@ -206,7 +218,7 @@ describe('copying, checking and resuming', () => {
     const again = await runFill(second, { selected: sections })
     expect(again.outcome.status).toBe('done')
     expect(again.doneEarlier).toBe(recorded.size)
-    const rows = await checkFilled(target)
+    const rows = (await checkFilled(target)).rows
     expect(rows.every((r) => r.status === 'fine')).toBe(true)
   }, 120_000)
 
@@ -229,9 +241,12 @@ describe('copying, checking and resuming', () => {
     await runFill(plan, { selected: ['gb'] })
     const path = `${target}/gb/game-0010.gb`
     const bytes = await readFile(path)
+    const before = await stat(path)
     bytes[500] = bytes[500]! ^ 0xff
     await writeFile(path, bytes)
-    const rows = await checkFilled(target)
+    // Corruption does not change the file time: keep it, so this is a fault and not a change made by use.
+    await utimes(path, before.atime, before.mtime)
+    const rows = (await checkFilled(target)).rows
     const bad = rows.filter((r) => r.status !== 'fine')
     expect(bad.map((r) => r.rel)).toEqual(['gb/game-0010.gb'])
     expect(bad[0]!.status).toBe('differs')
@@ -249,7 +264,7 @@ describe('copying, checking and resuming', () => {
     const plan = await planFill(`${base}/src/roms`, target)
     await runFill(plan, { selected: ['gba'] })
     await rm(`${target}/gba/game-0001.gb`)
-    const rows = await checkFilled(target)
+    const rows = (await checkFilled(target)).rows
     expect(rows.find((r) => r.rel === 'gba/game-0001.gb')?.status).toBe('missing')
   })
 })
@@ -264,4 +279,89 @@ describe('time estimate', () => {
     // 16 MB in 4 s = 4 MB/s; 84 MB left = 21 s.
     expect(estimateSeconds(16 * 1024 * 1024, 100 * 1024 * 1024, 4000)).toBe(21)
   })
+})
+
+describe('fixes after review', () => {
+  it('sets aside a changed game, copies it again identical, and never moves a changed save without asking', async () => {
+    const target = await freshTarget('aside')
+    await runFill(await planFill(`${base}/src/roms`, target), { selected: ['gb'] })
+    const gamePath = `${target}/gb/game-0020.gb`
+    const savePath = `${target}/gb/Tetris.sav`
+    const gameBefore = await readFile(gamePath)
+    const gStat = await stat(gamePath)
+    const bad = Buffer.from(gameBefore)
+    bad[7] = bad[7]! ^ 1
+    await writeFile(gamePath, bad)
+    await utimes(gamePath, gStat.atime, gStat.mtime)
+    // A save that someone played with: its time moves forward.
+    await writeFile(savePath, Buffer.from('played in the handheld'))
+    const check = await checkFilled(target)
+    const byRel = new Map(check.rows.map((r) => [r.rel, r]))
+    expect(byRel.get('gb/game-0020.gb')?.status).toBe('differs')
+    expect(byRel.get('gb/Tetris.sav')?.status).toBe('changed-since-copy')
+    expect(byRel.get('gb/Tetris.sav')?.kind).toBe('save')
+    expect(check.checked).toBe(check.rows.length)
+    const set = await setAsideRows(target, check.rows, 'test-stamp')
+    expect(set.movedRels).toEqual(['gb/game-0020.gb'])
+    expect(set.asks).toEqual(['gb/Tetris.sav'])
+    // The bad copy is kept in the app's folder, not deleted.
+    expect((await readFile(`${target}/.rk3326-studio/fill-set-aside/test-stamp/gb/game-0020.gb`)).equals(bad)).toBe(true)
+    // The save is untouched, and nothing was moved for it.
+    expect((await readFile(savePath)).toString()).toBe('played in the handheld')
+    // Copy again: the game comes back identical.
+    await runFill(await planFill(`${base}/src/roms`, target), { selected: ['gb'] })
+    expect((await readFile(gamePath)).equals(gameBefore)).toBe(true)
+  })
+
+  it('counts the files it checked, and the ones the plan expected that are not in the record', async () => {
+    const target = await freshTarget('counts')
+    await runFill(await planFill(`${base}/src/roms`, target), { selected: ['gba'] })
+    const expected = ['gba/game-0001.gb', 'gb/game-0000.gb']
+    const r = await checkFilled(target, { expected })
+    expect(r.checked).toBe(r.rows.length)
+    expect(r.notRecorded).toBe(1)
+    expect(r.stopped).toBe(false)
+  })
+
+  it('stops the read-back when asked, and keeps the rows it has', async () => {
+    const target = await freshTarget('stopcheck')
+    await runFill(await planFill(`${base}/src/roms`, target), { selected: ['gba'] })
+    const controller = new AbortController()
+    controller.abort()
+    const r = await checkFilled(target, { signal: controller.signal })
+    expect(r.stopped).toBe(true)
+    expect(r.rows.length).toBe(0)
+  })
+
+  it('reads four files at a time at most', () => {
+    expect(CHECK_PARALLEL).toBe(4)
+  })
+
+  it('rounds each file up to whole clusters, and never trusts a block size under 32 KB', () => {
+    expect(clusterBytesFor(512)).toBe(128 * 1024)
+    expect(clusterBytesFor(4096)).toBe(128 * 1024)
+    expect(clusterBytesFor(32768)).toBe(32768)
+    expect(roundedSize(1, 131072)).toBe(131072)
+    expect(roundedSize(131073, 131072)).toBe(262144)
+    expect(roundedSize(0, 131072)).toBe(0)
+  })
+
+  it('plans 20,000 made-up files in a few seconds, and treats section names without regard to case', async () => {
+    const big = `${base}/big/roms`
+    for (let i = 0; i < 20000; i++) {
+      const folder = i % 3 === 0 ? 'BIOS' : i % 3 === 1 ? 'Ports' : 'gb'
+      await put(`${big}/${folder}/f${i}.bin`, Buffer.alloc(10, 1))
+    }
+    const target = await freshTarget('twenty')
+    const t0 = Date.now()
+    const plan = await planFill(big, target)
+    const ms = Date.now() - t0
+    expect(plan.refusal).toBeNull()
+    expect(plan.jobs.length).toBe(20000)
+    expect(plan.sections.map((s) => s.key).sort()).toEqual(['bios', 'gb', 'ports'])
+    // Each 10-byte file takes a whole cluster, so the need is far above the raw bytes.
+    expect(plan.neededBytes).toBeGreaterThan(20000 * 10 * 10)
+    console.log(`planFill 20,000 files: ${ms} ms`)
+    expect(ms).toBeLessThan(5000)
+  }, 180_000)
 })
