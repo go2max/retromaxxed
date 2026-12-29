@@ -112,12 +112,14 @@ export function drive(
     let seen = 0
     let settled = false
     let unresponsiveAt: number | null = null
-    let killedBy: 'timeout' | 'stopped' | 'stuck' | 'nonsense' | null = null
+    let killedBy: 'timeout' | 'stopped' | 'stuck' | 'nonsense' | 'silent' | null = null
+    let idle: ReturnType<typeof setTimeout> | null = null
 
     const finish = (outcome: TestOutcome) => {
       if (settled) return
       settled = true
       clearTimeout(timer)
+      if (idle) clearTimeout(idle)
       opts.signal?.removeEventListener('abort', onAbort)
       if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
       resolve({ outcome, samples })
@@ -201,8 +203,21 @@ export function drive(
     }
 
     child.stdout?.setEncoding('utf8')
+    // No output for a minute means the program has stopped responding (seen on Windows for an illegal instruction:
+    // no output, no exit). The run is killed and reported as a core error. Normal runs send output every fraction of a second.
+    const SILENT_MS = 60_000
+    const resetIdle = () => {
+      if (idle) clearTimeout(idle)
+      idle = setTimeout(() => {
+        if (settled) return
+        kill('silent')
+        finish({ status: 'failed', reason: 'core-error' })
+      }, SILENT_MS)
+    }
+    resetIdle()
     child.stdout?.on('data', (chunk: string) => {
       if (settled) return
+      resetIdle()
       buffered += chunk
       if (buffered.length > MAX_LINE * 2) return nonsense()
       let nl: number
@@ -230,7 +245,7 @@ export function drive(
       if (settled) return
       if (killedBy === 'stopped') return finish({ status: 'failed', reason: 'stopped' })
       if (killedBy === 'timeout') return finish({ status: 'failed', reason: 'timeout' })
-      finish({ status: 'failed', reason: code === 0 ? 'engine-nonsense' : 'engine-error' })
+      finish({ status: 'failed', reason: code === 0 ? 'engine-nonsense' : 'core-error' })
     })
     child.stdin?.on('error', () => {
       /* the child may exit first; its exit is handled above */

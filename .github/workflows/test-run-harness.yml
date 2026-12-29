@@ -6,7 +6,7 @@ name: Test-run harness
 
 on:
   workflow_dispatch:
-  # TEMPORARY, for testing this branch only (remove before the branch is finished): the same events as check.yml's push.
+  # TEMPORARY, for testing this branch only (remove when the four platforms are green): the same events as check.yml's push.
   push:
     branches: [issue-304-test-run-in-app]
   # Called by the Package workflow (package.yml) before it packages the downloads.
@@ -84,7 +84,8 @@ jobs:
           exe=""
           if [ "$RUNNER_OS" = "Windows" ]; then exe=".exe"; fi
           RK_TEST_RUN_HARNESS="$(node -p "require('path').resolve('harness-out', 'harness$exe')")" \
-            npx vitest run test/test-run-native.test.ts test/test-run-quick.test.ts
+            RK_TEST_RUN_CHECKPOINTS="$(node -p "require('path').resolve('harness-out', 'checkpoints.json')")" \
+            npx vitest run test/test-run-native.test.ts test/test-run-quick.test.ts test/test-run-crash.test.ts test/test-run-checkpoints.test.ts
 
       # The mGBA build logs, only when something failed, so the cause can be read from the run.
       - name: Upload the build logs (on failure)
@@ -104,3 +105,27 @@ jobs:
           path: harness-out/
           if-no-files-found: error
           retention-days: 5
+
+  # The same fixed run on every platform must give the same checkpoints. Fails when they differ.
+  compare:
+    name: Checkpoints agree on all platforms
+    needs: harness
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: test-run-harness-*
+          path: downloaded
+
+      - name: Compare
+        shell: bash
+        run: |
+          set -euo pipefail
+          files=$(ls downloaded/test-run-harness-*/checkpoints.json)
+          test "$(echo "$files" | wc -l)" -eq 4
+          node tools/test-run-harness/compare-checkpoints.mjs $files
