@@ -22,7 +22,7 @@ export type CheatsNotice =
   | { kind: 'changed' }
   | { kind: 'locked' }
   | { kind: 'reloaded' }
-  | { kind: 'failed'; reason: 'card-full' | 'card-removed' | 'invalid' | 'other' }
+  | { kind: 'failed'; reason: 'card-full' | 'card-removed' | 'invalid' | 'card-file-list' | 'other' }
 
 export interface CheatsView {
   /** Console folders that have cheat lists. Null until they are known. */

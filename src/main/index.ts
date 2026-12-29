@@ -581,7 +581,7 @@ ipcMain.handle('cards:cleanup-look', async (_event, id: unknown): Promise<{ foun
 ipcMain.handle('cards:cleanup-now', async (_event, id: unknown): Promise<{ status: string; removed: number }> => {
   if (id === 'sample') return { status: 'skipped', removed: 0 }
   if (cleanupBlocked()) return { status: 'busy', removed: 0 }
-  if (await writeBlocked(id)) return { status: 'failed', removed: 0 }
+  if (await writeBlocked(id)) return { status: 'card-file-list', removed: 0 }
   busy = true
   try {
     const drive = await findDrive(id)
@@ -811,7 +811,7 @@ ipcMain.handle('changes:plan', async (_event, id: unknown, gameIds: unknown): Pr
 ipcMain.handle('changes:apply', async (event, id: unknown, planId: unknown): Promise<ApplyOutcome | null> => {
   if (typeof planId !== 'string') throw new Error('Invalid plan')
   if (busy) return { status: 'failed', reason: 'other' }
-  if (await writeBlocked(id)) return { status: 'failed', reason: 'other' }
+  if (await writeBlocked(id)) return { status: 'failed', reason: 'card-file-list' }
   // Claim the flag before the first await, so no backup or second apply can start in between.
   busy = true
   const progress = progressSender(event.sender, 'changes:progress')
@@ -878,7 +878,7 @@ ipcMain.handle('changes:freePreview', async (_event, id: unknown, changeId: unkn
 ipcMain.handle('changes:free', async (event, id: unknown, changeId: unknown, typed: unknown): Promise<FreeOutcome | null> => {
   if (typeof changeId !== 'string') throw new Error('Invalid change')
   if (busy) return { status: 'failed', reason: 'other' }
-  if (await writeBlocked(id)) return { status: 'failed', reason: 'other' }
+  if (await writeBlocked(id)) return { status: 'failed', reason: 'card-file-list' }
   busy = true
   const progress = progressSender(event.sender, 'changes:progress')
   let touched: string | null = null
@@ -907,7 +907,7 @@ ipcMain.handle('changes:check', async (_event, id: unknown) => {
 ipcMain.handle('changes:undoGroup', async (event, id: unknown, groupId: unknown, title: unknown): Promise<UndoOutcome | null> => {
   if (typeof groupId !== 'string' || typeof title !== 'string' || title.length > 300) throw new Error('Invalid group')
   if (busy) return { status: 'failed', reason: 'other' }
-  if (await writeBlocked(id)) return { status: 'failed', reason: 'other' }
+  if (await writeBlocked(id)) return { status: 'failed', reason: 'card-file-list' }
   busy = true
   const progress = progressSender(event.sender, 'changes:progress')
   let touched: string | null = null
@@ -928,7 +928,7 @@ ipcMain.handle('changes:undoGroup', async (event, id: unknown, groupId: unknown,
 ipcMain.handle('changes:undo', async (event, id: unknown, changeId: unknown): Promise<UndoOutcome | null> => {
   if (typeof changeId !== 'string') throw new Error('Invalid change')
   if (busy) return { status: 'failed', reason: 'other' }
-  if (await writeBlocked(id)) return { status: 'failed', reason: 'other' }
+  if (await writeBlocked(id)) return { status: 'failed', reason: 'card-file-list' }
   busy = true
   const progress = progressSender(event.sender, 'changes:progress')
   let touched: string | null = null
@@ -1226,7 +1226,7 @@ ipcMain.handle('cheats:folders', (): string[] => allConsoles().map((c) => c.fold
 // Saving shares the busy flag with apply, undo and backup, so a cheat file is never written while files are being moved.
 ipcMain.handle('cheats:save', async (_event, id: unknown, gameId: unknown, codes: unknown, version: unknown): Promise<CheatSaveOutcome> => {
   if (busy) return { status: 'failed', reason: 'other' }
-  if (await writeBlocked(id)) return { status: 'failed', reason: 'other' }
+  if (await writeBlocked(id)) return { status: 'failed', reason: 'card-file-list' }
   busy = true
   try {
     if (typeof gameId !== 'string' || (version !== null && typeof version !== 'string')) return { status: 'failed', reason: 'invalid' }
