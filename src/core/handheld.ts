@@ -5,9 +5,11 @@ import appSource from '../../handheld/app.sh?raw'
 import bootSource from '../../handheld/payload/boot.sh?raw'
 import gameEndSource from '../../handheld/payload/game-end.sh?raw'
 import gameStartSource from '../../handheld/payload/game-start.sh?raw'
-import { EVERY_SETTING, isChoice, settingById } from './handheld-catalogue'
+import { EFFECT_IDS, EVERY_SETTING, isChoice, isEffectName, settingById } from './handheld-catalogue'
 import type {
   BackgroundPicture,
+  EffectList,
+  EffectOption,
   HandheldOutcome,
   HandheldSettings,
   HandheldStatus,
@@ -179,6 +181,12 @@ export function isZoneName(value: unknown): value is string {
   return typeof value === 'string' && ZONE_NAME.test(value) && !value.includes('..') && !value.includes('//') && !value.endsWith('/')
 }
 const CHOICE_LINE = /^set\.([a-z][a-z0-9_]{0,39})=(.*)$/
+/** A screen-effect line: effect.<console id>=<preset name>. The name is checked with isEffectName. */
+const EFFECT_LINE = /^effect\.([a-z][a-z0-9_]{0,39})=(.*)$/
+/** The list the handheld writes at each start: screen-effects.txt in the card's rk3326-studio folder. */
+export const EFFECT_FILE = 'screen-effects.txt'
+const MAX_EFFECT_LIST_BYTES = 64 * 1024
+const MAX_EFFECT_OPTIONS = 300
 
 /** Reads the settings the way the helper does: line by line, nothing run. Bad values keep the default. */
 export function parseSettings(text: string): ParsedSettings {
@@ -200,6 +208,12 @@ export function parseFull(text: string): ParsedFull {
     if (choice) {
       const entry = settingById(choice[1]!)
       if (entry && isChoice(entry, choice[2])) choices[entry.id] = choice[2]
+      else kept.push(line)
+      continue
+    }
+    const effect = EFFECT_LINE.exec(line)
+    if (effect) {
+      if (EFFECT_IDS.includes(effect[1]!) && isEffectName(effect[2])) choices[effect[1]!] = effect[2]
       else kept.push(line)
       continue
     }
@@ -259,22 +273,72 @@ export function formatSettings(
     const value = choices[entry.id]
     if (value !== undefined && isChoice(entry, value)) lines.push(`set.${entry.id}=${value}`)
   }
+  for (const id of EFFECT_IDS) {
+    const value = choices[id]
+    if (value !== undefined && isEffectName(value)) lines.push(`effect.${id}=${value}`)
+  }
   if (menu.hidden !== null) lines.push(`hidden=${menu.hidden.join(';')}`)
   if (menu.sort !== null) lines.push(`sort=${menu.sort}`)
   lines.push(...kept)
   return lines.join('\n') + '\n'
 }
 
-/** Checks choices from the window: only catalogue ids and their listed values. Returns null when any is not.  */
+/**
+ * Checks choices from the window: catalogue ids with their listed values, and screen-effect ids with a preset name.
+ * A preset name is also checked against the card's list when it is saved. Returns null when any is not valid.
+ */
 function validChoices(value: unknown): Record<string, string> | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
   const out: Record<string, string> = {}
   for (const [id, choice] of Object.entries(value as Record<string, unknown>)) {
-    const entry = settingById(id)
-    if (!entry || !isChoice(entry, choice)) return null
-    out[id] = choice
+    if (EFFECT_IDS.includes(id)) {
+      if (!isEffectName(choice)) return null
+    } else {
+      const entry = settingById(id)
+      if (!entry || !isChoice(entry, choice)) return null
+    }
+    out[id] = choice as string
   }
   return out
+}
+
+/** The list the handheld wrote at its last start. null when it has not written one, or it cannot be read as ours. */
+export function parseEffectList(text: string): EffectList | null {
+  const lines = text.split('\n').map((line) => line.replace(/\r$/, ''))
+  if (!lines.includes('format=1')) return null
+  const options: EffectOption[] = []
+  let skipped = 0
+  let folders = 0
+  for (const line of lines) {
+    const skippedLine = /^skipped=([0-9]{1,6})$/.exec(line)
+    if (skippedLine) {
+      skipped = Number(skippedLine[1])
+      continue
+    }
+    const foldersLine = /^folders=([0-2])$/.exec(line)
+    if (foldersLine) {
+      folders = Number(foldersLine[1])
+      continue
+    }
+    if (!line.startsWith('effect=')) continue
+    const [name = '', passes = '', builds = ''] = line.slice('effect='.length).split('|')
+    if (!isEffectName(name)) {
+      skipped += 1
+      continue
+    }
+    const shown = /^[0-9]{1,4}$/.test(passes) ? Number(passes) : null
+    const where = builds.split(' ').filter((b): b is '64' | '32' => b === '64' || b === '32')
+    if (where.length === 0) {
+      skipped += 1
+      continue
+    }
+    if (options.length >= MAX_EFFECT_OPTIONS) {
+      skipped += 1
+      continue
+    }
+    options.push({ name, passes: shown, builds: [...new Set(where)] })
+  }
+  return { folders, options, skipped }
 }
 
 function validSettings(value: unknown): HandheldSettings | null {
@@ -445,15 +509,22 @@ export async function readHandheld(drive: Drive, options: { refreshThemes: boole
 
     // The only write in here. A card that has just been opened is only looked at, so the caller can leave it out.
     if (options.refreshThemes) await refreshThemesConf(studio, scans, notes)
+    const effects = await readEffectList(studio)
     const wifi = await readWifi(studio)
-    return { helper, settings, choices, version, backgrounds: pictures, themes, notes, wifi }
+    return { helper, settings, choices, effects, version, backgrounds: pictures, themes, notes, wifi }
   } catch {
     return emptyStatus(['The card could not be read safely. Nothing was changed.'])
   }
 }
 
 function emptyStatus(notes: string[]): HandheldStatus {
-  return { helper: 'not-installed', settings: { ...DEFAULT_SETTINGS }, choices: {}, version: null, backgrounds: [], themes: [], notes, wifi: { kind: 'not-checked' } }
+  return { helper: 'not-installed', settings: { ...DEFAULT_SETTINGS }, choices: {}, effects: null, version: null, backgrounds: [], themes: [], notes, wifi: { kind: 'not-checked' } }
+}
+
+/** The screen effects the handheld listed, read from its folder on the card. null when there is no list. */
+async function readEffectList(studio: string): Promise<EffectList | null> {
+  const file = await readFileSafely(join(studio, EFFECT_FILE), MAX_EFFECT_LIST_BYTES)
+  return file.kind === 'file' ? parseEffectList(file.text) : null
 }
 
 /** Only the Wi-Fi check, for the card's header. Reads two small files and changes nothing. */
@@ -569,7 +640,7 @@ class Changed extends Error {}
 
 /** A change the app will not make, with the plain reason it gives the person. */
 class Refused extends Error {
-  constructor(readonly reason: 'settings-unreadable' | 'all-hidden' | 'games-unreadable') {
+  constructor(readonly reason: 'settings-unreadable' | 'all-hidden' | 'games-unreadable' | 'effect-not-listed') {
     super(reason)
   }
 }
@@ -639,6 +710,12 @@ export async function saveSettings(
     if (currentVersion !== version) throw new Changed()
     const parsed = current.kind === 'file' ? parseFull(current.text) : null
     const next = chosen === undefined || chosen === null ? parsed?.choices ?? {} : chosen
+    // A screen effect can only be one the handheld listed at its last start. Any other name is refused, nothing is written.
+    const listed = await readEffectList(studio)
+    for (const id of EFFECT_IDS) {
+      const name = next[id]
+      if (name !== undefined && !listed?.options.some((option) => option.name === name)) throw new Refused('effect-not-listed')
+    }
     await writeFileSafely(
       studio,
       SETTINGS,

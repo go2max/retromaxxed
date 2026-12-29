@@ -40,7 +40,7 @@ export type PictureOutcome =
   | Busy
   | {
       status: 'failed'
-      reason: 'not-picture' | 'too-large' | 'unreadable' | 'card-full' | 'card-removed' | 'not-supported' | 'invalid' | 'other' | 'settings-unreadable' | 'all-hidden' | 'games-unreadable'
+      reason: 'not-picture' | 'too-large' | 'unreadable' | 'card-full' | 'card-removed' | 'not-supported' | 'invalid' | 'other' | 'settings-unreadable' | 'all-hidden' | 'games-unreadable' | 'effect-not-listed'
     }
 
 export type PlaysSync = { status: 'written' } | { status: 'skipped' } | Busy

@@ -51,6 +51,8 @@ function treeHash(): string {
       const path = join(dir, name)
       const rel = `${prefix}/${name}`
       if (rel === '/roms/rk3326-studio/helper.json') continue
+      // Written at each start by the screen-effect list (#68): a list of what is on the handheld, not a change to a file.
+      if (rel === '/roms/rk3326-studio/screen-effects.txt') continue
       const info = statSync(path)
       if (info.isDirectory()) {
         hash.update(`D ${rel}\n`)

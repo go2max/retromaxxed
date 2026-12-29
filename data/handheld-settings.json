@@ -316,5 +316,47 @@
         { "value": "integer", "label": "Sharp pixels" }
       ]
     }
+  ],
+  "effect": [
+    {
+      "id": "shader_nes",
+      "name": "NES",
+      "help": "The screen effect for NES games on the handheld. It is one of the effects found on the handheld; None turns it off for this system.",
+      "group": "Screen effect",
+      "file": "shader_core",
+      "key": "video_shader",
+      "style": "ra",
+      "values": []
+    },
+    {
+      "id": "shader_snes",
+      "name": "SNES",
+      "help": "The screen effect for SNES games on the handheld. It is one of the effects found on the handheld; None turns it off for this system.",
+      "group": "Screen effect",
+      "file": "shader_core",
+      "key": "video_shader",
+      "style": "ra",
+      "values": []
+    },
+    {
+      "id": "shader_gb",
+      "name": "Game Boy",
+      "help": "The screen effect for Game Boy games on the handheld. It is one of the effects found on the handheld; None turns it off for this system.",
+      "group": "Screen effect",
+      "file": "shader_core",
+      "key": "video_shader",
+      "style": "ra",
+      "values": []
+    },
+    {
+      "id": "shader_md",
+      "name": "Mega Drive",
+      "help": "The screen effect for Mega Drive games on the handheld. It is one of the effects found on the handheld; None turns it off for this system.",
+      "group": "Screen effect",
+      "file": "shader_core",
+      "key": "video_shader",
+      "style": "ra",
+      "values": []
+    }
   ]
 }

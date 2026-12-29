@@ -9,10 +9,10 @@ import catalogueJson from '../../data/handheld-settings.json'
 /**
  * The files a setting may name. "retroarch" means both RetroArch folders (32-bit and 64-bit). "ppsspp" means PPSSPP's
  * ppsspp.ini and ppsspp.ini.sdl on the games cards (the launcher copies one over the other at each start).
- * "rewind_core" and "shape_core" mean RetroArch's per-core override files for the cores the boot script lists. Those
- * settings are written by the boot script itself, not by the generic table, so these file names have no paths of their own.
+ * "rewind_core", "shape_core" and "shader_core" mean RetroArch's per-core override files for the cores the boot script lists.
+ * Those settings are written by the boot script itself, not by the generic table, so these file names have no paths of their own.
  */
-export const SETTING_FILES = ['retroarch', 'es_settings', 'ppsspp', 'mupen64plus', 'flycast', 'rewind_core', 'shape_core'] as const
+export const SETTING_FILES = ['retroarch', 'es_settings', 'ppsspp', 'mupen64plus', 'flycast', 'rewind_core', 'shape_core', 'shader_core'] as const
 export type SettingFile = (typeof SETTING_FILES)[number]
 
 export interface SettingChoice {
@@ -51,12 +51,20 @@ export interface SettingsCatalogue {
   dreamcast?: SettingEntry[]
   /** The screen shape per console (RetroArch's per-core override files). Shown in their own section on the Handheld tab. */
   shape?: SettingEntry[]
+  /**
+   * The screen effect per console. Its values are not in the catalogue: they are the presets the handheld found in
+   * RetroArch's shader folders, listed on the card at each start. So "values" is empty here, and the desktop checks each
+   * choice against that list. The boot script keeps the same four consoles in its own table.
+   */
+  effect?: SettingEntry[]
 }
 
 /** The lists of ini settings, after the RetroArch list. Each is its own list so earlier tests keep their counts. */
 const INI_LISTS = ['psp', 'n64', 'dreamcast'] as const
 /** The lists of ordinary RetroArch settings after the main list. */
-const RA_LISTS = ['shape'] as const
+const RA_LISTS = ['shape', 'effect'] as const
+/** The lists whose entries take their values from the card, not from this file. */
+const CARD_VALUE_LISTS: readonly string[] = ['effect']
 /** The files an ini setting may name. */
 const INI_FILES: readonly string[] = ['ppsspp', 'mupen64plus', 'flycast']
 
@@ -93,7 +101,9 @@ export function catalogueProblems(catalogue: unknown): string[] {
     if (entry?.style === 'ini' && (typeof entry.section !== 'string' || !SECTION.test(entry.section))) problems.push(`${where}: an ini setting needs a section name, such as Graphics.`)
     if (entry?.style !== 'ini' && entry?.section !== undefined) problems.push(`${where}: only an ini setting has a section.`)
     if (entry?.style === 'ini' && !INI_FILES.includes(entry.file as string)) problems.push(`${where}: an ini setting must use ${INI_FILES.join(', ')}.`)
-    if (!Array.isArray(entry?.values) || entry.values.length < 2) {
+    if (CARD_VALUE_LISTS.some((name) => (c[name as 'effect'] ?? []).includes(entry as SettingEntry))) {
+      if (!Array.isArray(entry?.values) || entry.values.length !== 0) problems.push(`${where}: its values come from the handheld, so the list must be empty here.`)
+    } else if (!Array.isArray(entry?.values) || entry.values.length < 2) {
       problems.push(`${where}: needs at least two values.`)
     } else {
       const seen = new Set<string>()
@@ -127,6 +137,9 @@ export const DREAMCAST_SETTINGS: SettingEntry[] = parsed.dreamcast ?? []
 /** The screen shape per console: one setting for each RetroArch core the boot script knows. */
 export const SHAPE_SETTINGS: SettingEntry[] = parsed.shape ?? []
 
+/** The screen effect per console. Values come from the handheld's shader folders, not from this list. */
+export const EFFECT_SETTINGS: SettingEntry[] = parsed.effect ?? []
+
 /** The RetroArch, EmulationStation and PSP settings, in the order the screen shows them. */
 export const ALL_SETTINGS: SettingEntry[] = [...SETTINGS_CATALOGUE, ...PSP_SETTINGS]
 
@@ -142,3 +155,23 @@ export function settingById(id: string): SettingEntry | undefined {
 export function isChoice(entry: SettingEntry, value: unknown): value is string {
   return typeof value === 'string' && entry.values.some((choice) => choice.value === value)
 }
+
+/** The longest preset name the app will carry: a path inside RetroArch's shader folder, with at most three parts. */
+export const EFFECT_NAME_MAX = 120
+const EFFECT_NAME_CHARS = /^[A-Za-z0-9][A-Za-z0-9 ._/-]*$/
+
+/**
+ * A preset's path inside RetroArch's shader folder, such as "crt/crt-geom.glslp": letters, digits, space, dot, dash and
+ * "/" only; no "..", no empty part, no part that starts with a dot, at most three parts, and a .glslp or .slangp name.
+ * Names from the card are checked with this before anything is shown, saved or written.
+ */
+export function isEffectName(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length > EFFECT_NAME_MAX || !EFFECT_NAME_CHARS.test(value)) return false
+  if (value.includes('..') || value.includes('//') || value.endsWith('/')) return false
+  if (!/\.(glslp|slangp)$/.test(value)) return false
+  const parts = value.split('/')
+  return parts.length <= 3 && parts.every((part) => part !== '' && !part.startsWith('.') && !part.endsWith(' '))
+}
+
+/** The ids of the screen-effect settings, in the order the screen shows them. */
+export const EFFECT_IDS: string[] = EFFECT_SETTINGS.map((entry) => entry.id)
