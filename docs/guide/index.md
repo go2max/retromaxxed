@@ -17,7 +17,8 @@ This guide is for people who own a cheap handheld, such as an R36S, R36H or Tekk
 3. [Never click Format](never-format.md) The one message that can erase your card.
 4. [Set up a new system card](new-system-card.md) Move to a system that is still looked after.
 5. [Two cards: one for the system and one for games](two-cards.md) Keep your games on their own card.
-6. [Bring your games and saves over](bring-over.md) The last step of the move.
+6. [Set up my new cards](set-up-new-cards.md) The guided way from your old card to two new cards, one step at a time.
+7. [Bring your games and saves over](bring-over.md) The last step of the move.
 
 ## When something goes wrong
 
