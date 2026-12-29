@@ -232,10 +232,10 @@ describe.skipIf(!linux)('plays, leaderboard and clearing last played', () => {
     writeFileSync(join(fs, 'proc/uptime'), '100.00 1.00\n')
     writeFileSync(join(fs, 'sys/power/suspend_stats/success'), '3\n')
     put('home/ark/.emulationstation/es_settings.cfg', '<string name="ThemeSet" value="none" />\n')
-    expect(await installHelper(drive())).toEqual({ status: 'done' })
+    expect(await installHelper(drive(), 'technical')).toEqual({ status: 'done' })
     const r = bashFile(join(fs, 'roms/tools/RK3326 Studio.sh'), [])
     expect(r.status).toBe(0)
-    put('roms/rk3326-studio/settings.conf', 'format=1\nvolume=\nbackgrounds=off\nscreensaver=0\nrecordGames=1\n')
+    put('roms/rk3326-studio/settings.conf', 'format=1\nhelp=technical\nvolume=\nbackgrounds=off\nscreensaver=0\nrecordGames=1\n')
   })
 
   afterEach(() => {

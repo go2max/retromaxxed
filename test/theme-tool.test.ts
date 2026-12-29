@@ -46,7 +46,7 @@ async function look(): Promise<void> {
 /** Puts the handheld app in one of the four states the page knows. */
 async function setHelper(state: 'not-installed' | 'waiting' | 'ready' | 'outdated'): Promise<void> {
   if (state === 'not-installed') return
-  expect((await installHelper(drive())).status).toBe('done')
+  expect((await installHelper(drive(), 'technical')).status).toBe('done')
   const toolFile = join(fs, 'roms', 'tools', 'RK3326 Studio.sh')
   if (state === 'outdated') writeFileSync(toolFile, readFileSync(toolFile, 'utf8').replace(/^# Version: \S+/m, '# Version: 0.0.1'))
   if (state === 'ready') {
