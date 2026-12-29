@@ -115,7 +115,7 @@ describe('the copy unmounts the card first and mounts it again', () => {
     const folder = await makeFolder(WORK)
     if (typeof process.getuid === 'function' && process.getuid() === 0) await chown(folder, 65534, 65534)
     const d = dest()
-    await writeCopyJob(folder, { targetId: '/dev/sdb', targetName: 'Reader', expectedSize: CARD_BYTES, partitions: parts(), destFolder: d, baseName: 'stop', gapsAllowed: false, token: '8'.repeat(64) })
+    await writeCopyJob(folder, { targetId: '/dev/sdb', targetName: 'Reader', expectedSize: CARD_BYTES, partitions: parts(), destFolder: d, baseName: 'stop', gapsAllowed: false, token: '8'.repeat(64) }, 'linux')
     // The copy is stopped by a cancel file that appears while it runs.
     const cancelFile = jobPaths(folder).cancel
     const code = await runCopyHelper([jobPaths(folder).job], {

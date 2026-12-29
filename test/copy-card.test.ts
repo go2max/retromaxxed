@@ -212,7 +212,7 @@ describe('the copy job', () => {
       gapsAllowed: false,
       token: 'e'.repeat(64)
     }
-    const path = await writeCopyJob(folder, fields)
+    const path = await writeCopyJob(folder, fields, 'linux')
     const raw = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>
     expect(validateCopyJob(raw, 'linux').ok).toBe(true)
     expect(validateCopyJob({ ...raw, baseName: 'other' }, 'linux')).toMatchObject({ ok: false, reason: 'job changed after it was written' })
@@ -236,7 +236,7 @@ describe('the copy helper', () => {
     const folder = await makeFolder(WORK)
     if (typeof process.getuid === 'function' && process.getuid() === 0) await chown(folder, 65534, 65534)
     const dest = destination()
-    await writeCopyJob(folder, { targetId: '/dev/sdb', targetName: 'Reader', expectedSize: CARD_BYTES, partitions: [], destFolder: dest, baseName: 'helper-copy', gapsAllowed: false, token: 'f'.repeat(64) })
+    await writeCopyJob(folder, { targetId: '/dev/sdb', targetName: 'Reader', expectedSize: CARD_BYTES, partitions: [], destFolder: dest, baseName: 'helper-copy', gapsAllowed: false, token: 'f'.repeat(64) }, 'linux')
     const job = jobPaths(folder).job
     expect(await runCopyHelper([job], deps())).toBe(0)
     const result = JSON.parse(readFileSync(jobPaths(folder).result, 'utf8')) as Record<string, unknown>
@@ -248,7 +248,7 @@ describe('the copy helper', () => {
     const folder = await makeFolder(WORK)
     if (typeof process.getuid === 'function' && process.getuid() === 0) await chown(folder, 65534, 65534)
     const dest = destination()
-    await writeCopyJob(folder, { targetId: '/dev/sdb', targetName: 'Reader', expectedSize: CARD_BYTES, partitions: [], destFolder: dest, baseName: 'changed', gapsAllowed: false, token: 'a'.repeat(64) })
+    await writeCopyJob(folder, { targetId: '/dev/sdb', targetName: 'Reader', expectedSize: CARD_BYTES, partitions: [], destFolder: dest, baseName: 'changed', gapsAllowed: false, token: 'a'.repeat(64) }, 'linux')
     expect(await runCopyHelper([jobPaths(folder).job], deps({ listDrives: async () => [drive({ size: CARD_BYTES + MB })] }))).toBe(3)
     expect(readdirSync(dest)).toEqual([])
   })
@@ -257,7 +257,7 @@ describe('the copy helper', () => {
     const folder = await makeFolder(WORK)
     if (typeof process.getuid === 'function' && process.getuid() === 0) await chown(folder, 65534, 65534)
     const dest = destination()
-    await writeCopyJob(folder, { targetId: '/dev/sdb', targetName: 'Reader', expectedSize: CARD_BYTES, partitions: [], destFolder: dest, baseName: 'readonly', gapsAllowed: false, token: 'c'.repeat(64) })
+    await writeCopyJob(folder, { targetId: '/dev/sdb', targetName: 'Reader', expectedSize: CARD_BYTES, partitions: [], destFolder: dest, baseName: 'readonly', gapsAllowed: false, token: 'c'.repeat(64) }, 'linux')
     let writes = 0
     const trap = async () => {
       const h = await open(CARD, 'r')
@@ -274,7 +274,7 @@ describe('the copy helper', () => {
   it('the flashing switch off: refused', async () => {
     const folder = await makeFolder(WORK)
     if (typeof process.getuid === 'function' && process.getuid() === 0) await chown(folder, 65534, 65534)
-    await writeCopyJob(folder, { targetId: '/dev/sdb', targetName: 'Reader', expectedSize: CARD_BYTES, partitions: [], destFolder: destination(), baseName: 'off', gapsAllowed: false, token: 'b'.repeat(64) })
+    await writeCopyJob(folder, { targetId: '/dev/sdb', targetName: 'Reader', expectedSize: CARD_BYTES, partitions: [], destFolder: destination(), baseName: 'off', gapsAllowed: false, token: 'b'.repeat(64) }, 'linux')
     expect(await runCopyHelper([jobPaths(folder).job], deps({ flashingEnabled: false }))).toBe(3)
   })
 })

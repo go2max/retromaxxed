@@ -183,7 +183,8 @@ describe('keeping a copy of a card\'s saves', () => {
     expect(outcome.added).toBe(5002)
     const again = await keepSaves(fx.drive, fx.vault)
     expect(again).toMatchObject({ status: 'kept', added: 0, missing: 0 })
-  }, 300_000)
+    // Every save is flushed to disk twice, which takes about 50 ms per save on GitHub's Windows: over four minutes in all.
+  }, 540_000)
 
   it('the card is byte for byte the same afterwards', async () => {
     const before = await snapshotCard(fx.games)

@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, openSync, closeSync, writeSync, readSync, truncateSync, rmSync, statSync } from 'node:fs'
+import { mkdtempSync, openSync, closeSync, writeSync, readSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -14,6 +14,7 @@ import {
   makeExfatVolume,
   planExfat
 } from '../src/core/exfat-make'
+import { makeSparse } from './sparse-file'
 
 const GB = 1024 ** 3
 const dir = mkdtempSync(join(tmpdir(), 'exfat-make-'))
@@ -21,12 +22,6 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
 const fsck = spawnSync('fsck.exfat', ['-V'], { encoding: 'utf8' })
 const haveFsck = fsck.status === 0 || /exfatprogs/.test(`${fsck.stdout}${fsck.stderr}`)
-
-/** An empty file of `size` bytes that takes no disk space until something is written into it. */
-function makeSparse(file: string, size: number): void {
-  closeSync(openSync(file, 'w'))
-  truncateSync(file, size)
-}
 
 /** A sparse file of the partition size with the pieces written at their offsets. Only the pieces take disk space. */
 function writeSparse(name: string, size: number, pieces: Array<{ offset: number; bytes: Uint8Array }>): string {
