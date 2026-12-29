@@ -5,6 +5,7 @@ import type { KidGamesCount } from '../../../core/kid-mode'
 import { CLOCK_WARNING_TEXT, clockTurningOn, plural, REMOVED_TEXT } from './text'
 import { MATCH_SAVED_OPEN_ONCE_TEXT, MATCH_SAVED_TEXT } from '../../../core/clock-match'
 import { ConsoleMenu } from './ConsoleMenu'
+import { ConsoleCores } from './ConsoleCores'
 import { WifiBadge } from './WifiBadge'
 import { SpeedPresets } from './SpeedPresets'
 import { EFFECT_SETTINGS, EVERY_SETTING, SHAPE_SETTINGS, UI_SETTINGS, type SettingEntry } from '../../../core/handheld-catalogue'
@@ -954,6 +955,7 @@ export function HandheldTab({
       </div>
       {/* After the save bar, so the bar (sticky to the bottom of the window) never covers these rows. */}
       <ConsoleMenu driveId={driveId} />
+      <ConsoleCores driveId={driveId} />
       <LastPlayed view={view} />
     </div>
   )

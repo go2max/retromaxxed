@@ -1114,6 +1114,7 @@ key_line() { # file key style
 
 # True when the key in the file still holds the line the app set for this group (group is handheld:<id>:<value>).
 handheld_ours() { # group file key style
+  case "$1" in handheld:console_core:*) console_ours "$@"; return ;; esac
   local rest id value row tid tfile tkey tstyle ttag tvalues
   rest=${1#handheld:}
   id=${rest%%:*}
@@ -1329,6 +1330,197 @@ apply_ui_mode() {
   set_key "handheld:ui_mode:$eff" "$ES_SETTINGS" UIMode es "$expected" ||
     CHOICE_NOTES+=("Menu mode: could not be set in es_settings.cfg. The file is left as it was.")
   write_choice_notes
+  return 0
+}
+
+# ---- Emulator and core for each console (set in the app) ----
+
+# EmulationStation reads "<system>.emulator" and "<system>.core" from es_settings.cfg. A value that is missing or not
+# listed falls back to the first one in es_systems.cfg. The app reports what it finds (console-report.txt), and the
+# card asks for one "system<TAB>emulator<TAB>core" line per console (console-cores.txt). Both values of a console are
+# checked against the system list first; only then is either one written. Undo puts back what was there before.
+CONSOLE_REPORT="$CARD/console-report.txt"
+CONSOLE_CHOICE="$CARD/console-cores.txt"
+ES_SYSTEMS_HOME="$FS/home/ark/.emulationstation/es_systems.cfg"
+ES_SYSTEMS_ETC="$FS/etc/emulationstation/es_systems.cfg"
+
+# A system, emulator or core name: lower-case letters, digits and underscores only, at most 40 characters.
+console_name_ok() {
+  case "$1" in ''|*[!a-z0-9_]*) return 1 ;; esac
+  [ "${#1}" -le 40 ]
+}
+
+# The system list EmulationStation reads: ~/.emulationstation first, then /etc, as EmulationStation looks.
+es_systems_file() {
+  if [ -f "$ES_SYSTEMS_HOME" ]; then printf '%s\n' "$ES_SYSTEMS_HOME"; else printf '%s\n' "$ES_SYSTEMS_ETC"; fi
+}
+
+# Prints "system<TAB>emulator<TAB>core" for each core the system list names. Prints nothing and returns non-zero when
+# the file is missing, a link, too big, or cut off (no closing tag). Nothing is guessed.
+es_systems_cores() { # file
+  local f="$1" size
+  [ -f "$f" ] && [ ! -L "$f" ] || return 1
+  size=$(wc -c < "$f" | tr -d ' ') || return 1
+  case "$size" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$size" -le 1048576 ] || return 1
+  grep -q '</systemList>' "$f" || return 1
+  tr '\n\r\t' '   ' < "$f" | awk '
+    {
+      s = $0
+      while (match(s, /<system>|<name>[^<]*<\/name>|<emulator name="[^"]*"|<core[^>]*>[^<]*<\/core>/)) {
+        tok = substr(s, RSTART, RLENGTH)
+        s = substr(s, RSTART + RLENGTH)
+        if (tok == "<system>") { sys = ""; emu = "" }
+        else if (tok ~ /^<name>/) { if (sys == "") { t = tok; sub(/^<name>/, "", t); sub(/<\/name>$/, "", t); sys = t } }
+        else if (tok ~ /^<emulator name=/) { emu = tok; sub(/^<emulator name="/, "", emu); sub(/".*$/, "", emu) }
+        else { c = tok; sub(/^<core[^>]*>/, "", c); sub(/<\/core>$/, "", c); if (sys != "" && emu != "") print sys "\t" emu "\t" c }
+      }
+    }'
+}
+
+# The value of a console key in es_settings.cfg, or nothing when it is not there.
+console_value() { # key
+  [ -f "$ES_SETTINGS" ] || return 0
+  key_line "$ES_SETTINGS" "$1" es | sed -n 's/.* value="\([^"]*\)".*/\1/p' | head -n 1
+}
+
+# Writes console-report.txt: what the system list offers and the current values. Written only when it changed.
+write_console_report() {
+  local listed sort_sys sys emu core cur_e cur_c os status=ok out
+  listed=$(es_systems_cores "$(es_systems_file)") || { status=unreadable; listed=""; }
+  os=$(sed -n 's/^PRETTY_NAME="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$FS/etc/os-release" 2>/dev/null | head -n 1 | tr -cd 'A-Za-z0-9 ._()-' | head -c 80)
+  out="format=1"$'\n'"status=$status"$'\n'"os=$os"
+  while IFS=$'\t' read -r sys emu core; do
+    console_name_ok "$sys" && console_name_ok "$emu" && console_name_ok "$core" || continue
+    out+=$'\n'"listed=$sys"$'\t'"$emu"$'\t'"$core"
+  done <<< "$listed"
+  sort_sys=$(printf '%s\n' "$listed" | cut -f1 | sort -u)
+  while IFS= read -r sys; do
+    console_name_ok "$sys" || continue
+    cur_e=$(console_value "$sys.emulator"); cur_c=$(console_value "$sys.core")
+    console_name_ok "$cur_e" || cur_e="-"
+    console_name_ok "$cur_c" || cur_c="-"
+    out+=$'\n'"current=$sys"$'\t'"$cur_e"$'\t'"$cur_c"
+  done <<< "$sort_sys"
+  if [ "$(cat -- "$CONSOLE_REPORT" 2>/dev/null)" != "$out" ]; then
+    write_small "$CONSOLE_REPORT" "$out" || CHOICE_NOTES+=("The console report could not be written to the card.")
+  fi
+}
+
+# Every system that the journal holds a console value for (names only).
+journal_console_systems() {
+  [ -r "$MANIFEST" ] || return 0
+  awk -F'\t' '$1 == "key" && index($2, "handheld:console_core:") == 1 { s = substr($2, 23); sub(/:.*/, "", s); print s }' "$MANIFEST" | sort -u
+}
+
+# The journal groups for one console key (system and part), such as handheld:console_core:snes:core:snes9x.
+journal_console_groups() { # system part
+  [ -r "$MANIFEST" ] || return 0
+  awk -F'\t' -v p="handheld:console_core:$1:$2:" '$1 == "key" && index($2, p) == 1 { print $2 }' "$MANIFEST" | sort -u
+}
+
+# True when the key still holds the line the app set for this group (handheld:console_core:<system>:<part>:<value>).
+console_ours() { # group file key style
+  local rest sys part value
+  rest=${1#handheld:console_core:}
+  sys=${rest%%:*}; rest=${rest#*:}
+  part=${rest%%:*}; value=${rest#*:}
+  [ "$3" = "$sys.$part" ] && [ "$4" = es ] || return 1
+  [ "$(key_line "$2" "$3" es)" = "$(setting_line es string "$3" "$value")" ]
+}
+
+# True when every value the app set for this console key still holds what the app set. Otherwise the person changed it.
+console_part_free() { # system part
+  local g
+  while IFS= read -r g; do
+    [ -n "$g" ] || continue
+    console_ours "$g" "$ES_SETTINGS" "$1.$2" es || return 1
+  done < <(journal_console_groups "$1" "$2")
+  return 0
+}
+
+# Writes one console's emulator and core, or neither. A value the person changed after the app set it is left alone.
+console_set_pair() { # system emulator core
+  local sys="$1" emu="$2" core="$3" part value cur group
+  local -a parts=(emulator core)
+  local -a values=("$emu" "$core")
+  local i wrote=0
+  for i in 0 1; do
+    part=${parts[$i]}; value=${values[$i]}
+    cur=$(key_line "$ES_SETTINGS" "$sys.$part" es)
+    [ "$cur" = "$(setting_line es string "$sys.$part" "$value")" ] && [ -z "$(journal_console_groups "$sys" "$part")" ] && continue
+    if ! console_part_free "$sys" "$part"; then
+      CHOICE_NOTES+=("$sys $part was changed in es_settings.cfg after the app set it, so $sys was left as it is.")
+      return 0
+    fi
+  done
+  for i in 0 1; do
+    part=${parts[$i]}; value=${values[$i]}
+    group="handheld:console_core:$sys:$part:$value"
+    # The values the app set before for this key go back first, so the original is what gets journaled next.
+    restore_matching "handheld:console_core:$sys:$part:*"
+    cur=$(key_line "$ES_SETTINGS" "$sys.$part" es)
+    [ "$cur" = "$(setting_line es string "$sys.$part" "$value")" ] && continue
+    wrote=1
+    if [ -z "$cur" ] && [ -n "$(tail -c1 -- "$ES_SETTINGS")" ] && ! entry_exists "$group" key "$ES_SETTINGS" "$sys.$part"; then
+      journal nlend "$group" "$ES_SETTINGS" || { CHOICE_NOTES+=("$sys could not be set in es_settings.cfg. The file is left as it was."); restore_matching "handheld:console_core:$sys:*"; return 0; }
+    fi
+    if ! set_key "$group" "$ES_SETTINGS" "$sys.$part" es "$(setting_line es string "$sys.$part" "$value")"; then
+      CHOICE_NOTES+=("$sys could not be set in es_settings.cfg. The file is left as it was.")
+      restore_matching "handheld:console_core:$sys:*"
+      return 0
+    fi
+  done
+  [ "$wrote" = 1 ] && CHOICE_NOTES+=("$sys: emulator $emu, core $core, set in es_settings.cfg. Removing the choice on the computer puts the old values back.")
+  return 0
+}
+
+# Applies console-cores.txt. A missing file puts back every value the app set. A damaged file, or a system list that
+# can't be read, changes nothing and says why. A choice the system list does not offer is skipped with its reason.
+apply_console_cores() {
+  local line sys emu core extra listed rest
+  local -a rows=() chosen=()
+  if [ ! -e "$CONSOLE_CHOICE" ] && [ ! -L "$CONSOLE_CHOICE" ]; then
+    restore_matching 'handheld:console_core:*'
+    return 0
+  fi
+  if [ -L "$CONSOLE_CHOICE" ] || [ ! -f "$CONSOLE_CHOICE" ] || [ "$(wc -c < "$CONSOLE_CHOICE" | tr -d ' ')" -gt 4096 ]; then
+    CHOICE_NOTES+=("Emulator per console: console-cores.txt is not a plain file this app reads, so nothing was changed.")
+    return 0
+  fi
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    [ -n "$line" ] || continue
+    IFS=$'\t' read -r sys emu core extra <<< "$line"
+    if ! console_name_ok "$sys" || ! console_name_ok "$emu" || ! console_name_ok "$core" || [ -n "$extra" ]; then
+      CHOICE_NOTES+=("Emulator per console: a line in console-cores.txt is not a valid choice, so nothing was changed.")
+      return 0
+    fi
+    case " ${chosen[*]} " in *" $sys "*) CHOICE_NOTES+=("Emulator per console: $sys is named twice in console-cores.txt, so nothing was changed."); return 0 ;; esac
+    chosen+=("$sys")
+    rows+=("$sys"$'\t'"$emu"$'\t'"$core")
+  done < "$CONSOLE_CHOICE"
+  listed=$(es_systems_cores "$(es_systems_file)") || {
+    CHOICE_NOTES+=("Emulator per console: the system list (es_systems.cfg) is missing or damaged, so nothing was changed.")
+    return 0
+  }
+  es_file_ok "$ES_SETTINGS" || {
+    CHOICE_NOTES+=("Emulator per console: es_settings.cfg is missing, a link or not in the expected form, so nothing was changed.")
+    return 0
+  }
+  # Consoles the app set before and that the card no longer chooses go back to their old values.
+  while IFS= read -r sys; do
+    [ -n "$sys" ] || continue
+    case " ${chosen[*]} " in *" $sys "*) ;; *) restore_matching "handheld:console_core:$sys:*" ;; esac
+  done < <(journal_console_systems)
+  for rest in "${rows[@]}"; do
+    IFS=$'\t' read -r sys emu core <<< "$rest"
+    if ! printf '%s\n' "$listed" | grep -Fxq "$sys"$'\t'"$emu"$'\t'"$core"; then
+      CHOICE_NOTES+=("$sys: $emu with $core is not on this card, so it was not changed.")
+      continue
+    fi
+    console_set_pair "$sys" "$emu" "$core"
+  done
   return 0
 }
 
@@ -3157,6 +3349,8 @@ before_stage() {
   load_settings || { [ "$dup_pending" = 1 ] && run_duplicates; [ "$clear_pending" = 1 ] && run_clear; return 0; }
   switch_dark_os_volume
   apply_emulator_settings
+  write_console_report
+  apply_console_cores
   apply_ui_mode
   apply_console_menu
   apply_core_overrides

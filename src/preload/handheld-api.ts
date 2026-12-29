@@ -5,6 +5,7 @@ import type { WifiView } from '../core/wifi-check'
 import type { Suggestion } from '../core/play'
 import type { MenuStats } from '../core/menu-counts'
 import type { ConsoleMenuStatus, SortChoice } from '../core/handheld'
+import type { ConsoleCoresRead, ConsoleCoresSave } from '../core/console-cores-card'
 import type { KidGamesCount } from '../core/kid-mode'
 import type { BackupProgress, UndoOutcome } from '../core/types'
 
@@ -162,6 +163,11 @@ export const handheldApi = {
   /** Saves the folders to hide and the sort order. `version` is the one from the last read. */
   saveConsoleMenu: (id: string, hidden: string[], sort: SortChoice, version: string | null): Promise<HandheldOutcome | Busy | null> =>
     ipcRenderer.invoke('handheld:consoles-save', id, hidden, sort, version),
+  /** The emulator and core per console: what the handheld reported at its last start, and the choice on the card. Only reads. */
+  readConsoleCores: (id: string): Promise<ConsoleCoresRead | null> => ipcRenderer.invoke('handheld:cores-read', id),
+  /** Saves one emulator and core per console. `version` is the choice file's version from the last read. */
+  saveConsoleCores: (id: string, choices: { system: string; emulator: string; core: string }[], version: string | null): Promise<ConsoleCoresSave | Busy | null> =>
+    ipcRenderer.invoke('handheld:cores-save', id, choices, version),
   /** Lets the person choose a picture. It is cropped and sized here, then copied onto the card. */
   pickPicture: (id: string): Promise<PictureOutcome | null> => ipcRenderer.invoke('handheld:pick-picture', id),
   /** Moves a background picture out of the helper's list. Nothing is deleted. */
