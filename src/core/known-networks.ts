@@ -5,14 +5,15 @@
  * - The whole list is sealed by the system's own key store (a KeyVault, Electron's safeStorage in the app). The file on
  *   disk is only the sealed bytes: no name and no password in plain text, anywhere.
  * - Kept only when the key store is really available. Otherwise nothing is kept, and the reason is one sentence.
- * - A file that can't be opened or read as the list is moved aside with a dated name, never deleted.
+ * - A file the key store won't open stays where it is: the key store may only be locked for now. A file that opens but
+ *   isn't the list is moved aside with a dated name. "Forget all" removes both.
  * - The window never gets a password. It gets ids, names and dates. Only the main process calls find(), to fill in a
  *   card's file when it writes.
  * - Nothing here logs, or puts a name or password into an error message.
  */
 import { randomBytes } from 'node:crypto'
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { basename, dirname, join } from 'node:path'
 import { checkWifiInput } from './wifi-file'
 
 /** The system's key store, as this module needs it. The app passes Electron's safeStorage; tests pass a fake. */
@@ -104,13 +105,14 @@ export class KeptStore {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { state: 'none' }
       return { state: 'unreadable', message: "The kept networks couldn't be read. Nothing was changed." }
     }
-    let text: string | null = null
+    let text: string
     try {
       text = this.vault.open(sealed)
     } catch {
-      text = null
+      // Locked, refused by the person, or damaged: these look the same from here, so nothing is moved.
+      return { state: 'unreadable', message: "The kept networks can't be opened right now. Your computer's key store may be locked. Nothing was changed." }
     }
-    const networks = text === null ? null : parseList(text)
+    const networks = parseList(text)
     if (networks === null) {
       // Moved aside, never deleted: the old bytes stay on the computer under a dated name.
       try {
@@ -213,9 +215,16 @@ export class KeptStore {
   /** Removes every kept network. Returns how many there were. */
   async forgetAll(): Promise<number | 'unreadable'> {
     const loaded = await this.load()
-    if (loaded.state === 'unreadable') return 'unreadable'
     const count = loaded.state === 'ok' ? loaded.networks.length : 0
-    await rm(this.file, { force: true })
+    // Also when it can't be opened, and the copies set aside: they hold passwords the person wants gone.
+    const aside = `${basename(this.file)}.damaged-`
+    const names = await readdir(dirname(this.file)).catch(() => [] as string[])
+    try {
+      await rm(this.file, { force: true })
+      for (const name of names) if (name.startsWith(aside) && /^\d+$/.test(name.slice(aside.length))) await rm(join(dirname(this.file), name), { force: true })
+    } catch {
+      return 'unreadable'
+    }
     return count
   }
 }

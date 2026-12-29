@@ -6,8 +6,8 @@ import { app, safeStorage } from 'electron'
 import { join } from 'node:path'
 import { KEPT_FILE, KeptStore, type KeyVault } from '../core/known-networks'
 
-const NO_KEY_STORE = 'This computer has no secure key store for this app, so the password is not kept. The card was still written.'
-const BASIC_STORE = "This Linux desktop keeps passwords in a basic store that isn't encrypted, so the password is not kept. The card was still written."
+const NO_KEY_STORE = 'This computer has no secure key store for this app, so passwords can\'t be kept here.'
+const BASIC_STORE = "This Linux desktop keeps passwords in a basic store that isn't encrypted, so passwords can't be kept here."
 
 export const electronVault: KeyVault = {
   problem(): string | null {

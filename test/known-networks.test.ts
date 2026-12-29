@@ -96,12 +96,22 @@ describe('kept networks on disk', () => {
     expect(await readdir(appDir)).toEqual([`${KEPT_FILE}.damaged-7`])
   })
 
-  it('sets aside a file the key store cannot open, and says nothing was lost', async () => {
+  it('leaves the file alone when the key store cannot open it, and opens it again later', async () => {
     const good = new KeptStore(file, fakeVault(), () => 1)
     await good.keep(FAKE_NAME, FAKE_PASS)
     const store = new KeptStore(file, fakeVault({ open: false }), () => 9)
-    expect(await store.list()).toMatchObject({ status: 'none', networks: [] })
-    expect(await readdir(appDir)).toEqual([`${KEPT_FILE}.damaged-9`])
+    expect(await store.list()).toMatchObject({ status: 'unreadable', networks: [] })
+    expect(await store.keep('Another Fake Net', FAKE_PASS)).toMatchObject({ status: 'not-kept' })
+    expect(await readdir(appDir)).toEqual([KEPT_FILE])
+    expect((await good.list()).networks.map((n) => n.name)).toEqual([FAKE_NAME])
+  })
+
+  it('"Forget all" also removes a file that cannot be opened and the copies set aside, and nothing else', async () => {
+    await writeFile(join(appDir, `${KEPT_FILE}.damaged-42`), 'x')
+    await writeFile(join(appDir, 'theme.json'), '{}')
+    await new KeptStore(file, fakeVault(), () => 1).keep(FAKE_NAME, FAKE_PASS)
+    expect(await new KeptStore(file, fakeVault({ open: false }), () => 9).forgetAll()).toBe(0)
+    expect(await readdir(appDir)).toEqual(['theme.json'])
   })
 
   it('never shows a file that cannot be read as an empty list', async () => {

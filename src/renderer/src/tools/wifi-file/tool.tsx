@@ -220,12 +220,12 @@ function WifiFile({ driveId, run }: ToolScreenProps) {
             ))}
           </ul>
         )}
-        {keptList.length > 1 && (
+        {(keptList.length > 1 || known?.status === 'unreadable') && (
           <div className="inline-actions">
             {confirm?.kind === 'all' ? (
               <>
                 <button type="button" className="primary" disabled={busy} onClick={() => void forget(confirm)}>
-                  Yes, forget all {keptList.length} networks
+                  {known?.status === 'unreadable' ? 'Yes, forget all kept networks' : `Yes, forget all ${keptList.length} networks`}
                 </button>
                 <button type="button" className="outline" disabled={busy} onClick={() => setConfirm(null)}>
                   Cancel
