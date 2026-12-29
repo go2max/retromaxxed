@@ -1,119 +1,136 @@
-import { describe, expect, it, afterAll, beforeAll } from 'vitest'
-import { mkdtemp, rm, stat, truncate, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { describe, expect, it } from 'vitest'
 import { CardLocks } from '../src/core/card-locks'
 import { provenSeparate, snapshotCard, stillSameCard } from '../src/core/two-readers'
 import type { Drive, Partition } from '../src/core/types'
 
-// Two fake cards: two ordinary files of different sizes. No reader or device is opened.
-let folder = ''
-beforeAll(async () => {
-  folder = await mkdtemp(`${tmpdir()}/rk3326-two-readers-`)
-})
-afterAll(async () => {
-  if (folder !== '') await rm(folder, { recursive: true, force: true })
-})
-
-async function cardFile(name: string, bytes: number): Promise<string> {
-  const path = `${folder}/${name}`
-  await writeFile(path, '')
-  await truncate(path, bytes)
-  return path
-}
-
-/** A card made from a file: one partition as big as the file, its own device name and folder. */
-function cardFrom(id: string, device: string, partitions: { size: number | null; mount?: string | null }[]): Drive {
-  const total = partitions.every((p) => p.size !== null) ? partitions.reduce((sum, p) => sum + (p.size ?? 0), 0) : null
+/** A whole drive: one partition per size, each on its own device (the drive id plus a number). */
+function cardFrom(id: string, partitions: { size: number | null; mount?: string | null }[], removable: boolean | null = true): Drive {
+  const sizes = partitions.map((p) => p.size)
+  const total = sizes.every((n): n is number => n !== null) ? sizes.reduce<number>((sum, n) => sum + n, 0) : null
   const parts: Partition[] = partitions.map((p, i) => ({
     label: `P${i}`,
     filesystem: 'exfat',
     size: p.size,
     mountPath: p.mount ?? null,
-    device: `${device}${i + 1}`
+    device: `${id}${i + 1}`
   }))
-  return { id, name: 'Card', size: total, bus: 'usb', removable: true, system: false, partitions: parts }
+  return { id, name: 'Card', size: total, bus: 'usb', removable, system: false, partitions: parts }
 }
 
-describe('two cards are proven different only from their own facts', () => {
-  it('two cards of different sizes, own devices and own folders are proven apart', async () => {
-    const a = await cardFile('card-a.img', 64 * 1024)
-    const b = await cardFile('card-b.img', 32 * 1024)
-    // The sizes the cards report are the sizes of these files.
-    const cardA = cardFrom('card-a', '/dev/sdb', [{ size: 64 * 1024, mount: '/media/a' }])
-    const cardB = cardFrom('card-b', '/dev/sdc', [{ size: 32 * 1024, mount: '/media/b' }])
-    expect((await stat(a)).size).toBe(cardA.size)
-    expect((await stat(b)).size).toBe(cardB.size)
-    expect(provenSeparate(cardA, cardB)).toEqual({ ok: true })
+const SIZE_A = 64 * 1024
+const SIZE_B = 32 * 1024
+
+describe('two cards in one list are proven apart without comparing sizes', () => {
+  it('two removable drives in one list, own devices and folders: proven apart, even with equal sizes', () => {
+    const a = cardFrom('/dev/sdb', [{ size: SIZE_A, mount: '/media/a' }])
+    const b = cardFrom('/dev/sdc', [{ size: SIZE_A, mount: '/media/b' }])
+    expect(provenSeparate(a, b, [a, b])).toEqual({ ok: true })
   })
 
-  it('two cards of the same size are never proven apart, even with other ids and devices', async () => {
-    await cardFile('same-a.img', 16 * 1024)
-    await cardFile('same-b.img', 16 * 1024)
-    const cardA = cardFrom('card-a', '/dev/sdb', [{ size: 16 * 1024, mount: '/media/a' }])
-    const cardB = cardFrom('card-b', '/dev/sdc', [{ size: 16 * 1024, mount: '/media/b' }])
-    expect(provenSeparate(cardA, cardB)).toEqual({ ok: false, why: 'not-proven-different' })
+  it('two different sizes are proven apart too', () => {
+    const a = cardFrom('/dev/sdb', [{ size: SIZE_A, mount: '/media/a' }])
+    const b = cardFrom('/dev/sdc', [{ size: SIZE_B, mount: '/media/b' }])
+    expect(provenSeparate(a, b, [a, b])).toEqual({ ok: true })
   })
 
-  it('the same drive id (one reader, or a swap in the same slot) is refused', () => {
-    const one = cardFrom('slot-1', '/dev/sdb', [{ size: 64 * 1024 }])
-    const two = cardFrom('slot-1', '/dev/sdc', [{ size: 32 * 1024 }])
-    expect(provenSeparate(one, two)).toEqual({ ok: false, why: 'same-id' })
+  it('the same drive id is refused', () => {
+    const a = cardFrom('/dev/sdb', [{ size: SIZE_A }])
+    const b = cardFrom('/dev/sdb', [{ size: SIZE_B }])
+    expect(provenSeparate(a, b, [a])).toEqual({ ok: false, why: 'same-id' })
+  })
+
+  it('only one of the two in the list is refused', () => {
+    const a = cardFrom('/dev/sdb', [{ size: SIZE_A }])
+    const b = cardFrom('/dev/sdc', [{ size: SIZE_B }])
+    expect(provenSeparate(a, b, [a])).toEqual({ ok: false, why: 'not-in-one-list' })
+  })
+
+  it('a drive that is not removable (or not known to be) is refused', () => {
+    const a = cardFrom('/dev/sdb', [{ size: SIZE_A }])
+    const b = cardFrom('/dev/sdc', [{ size: SIZE_B }], null)
+    expect(provenSeparate(a, b, [a, b])).toEqual({ ok: false, why: 'not-removable' })
+  })
+
+  it('a part of the other drive (its id, or its partition is the other drive) is refused', () => {
+    const whole = cardFrom('/dev/sdb', [{ size: SIZE_A }])
+    const partOfWhole = cardFrom('/dev/sdb1', [{ size: SIZE_B }])
+    expect(provenSeparate(whole, partOfWhole, [whole, partOfWhole])).toEqual({ ok: false, why: 'part-of-other' })
+    // A drive whose partition device is the other drive's id: a view of it.
+    const view = cardFrom('/dev/sdz', [{ size: SIZE_B }])
+    view.partitions.forEach((p) => {
+      p.device = '/dev/sdc'
+    })
+    const other = cardFrom('/dev/sdc', [{ size: SIZE_A }])
+    expect(provenSeparate(view, other, [view, other])).toEqual({ ok: false, why: 'part-of-other' })
   })
 
   it('a shared folder is refused, whatever the case or separator style', () => {
-    const a = cardFrom('card-a', '/dev/sdb', [{ size: 64 * 1024, mount: 'E:\\' }])
-    const b = cardFrom('card-b', '/dev/sdc', [{ size: 32 * 1024, mount: 'e:/' }])
-    expect(provenSeparate(a, b)).toEqual({ ok: false, why: 'shared-mount' })
+    const a = cardFrom('/dev/sdb', [{ size: SIZE_A, mount: 'E:\\' }])
+    const b = cardFrom('/dev/sdc', [{ size: SIZE_B, mount: 'e:/' }])
+    expect(provenSeparate(a, b, [a, b])).toEqual({ ok: false, why: 'shared-mount' })
   })
 
-  it('a card without a partition device is refused, because the proof needs one', () => {
-    const a = cardFrom('card-a', '/dev/sdb', [{ size: 64 * 1024 }])
-    const b = cardFrom('card-b', '/dev/sdc', [{ size: 32 * 1024 }])
-    a.partitions.forEach((p) => {
+  it('a partition device shared by both is refused', () => {
+    const a = cardFrom('/dev/sdb', [{ size: SIZE_A }])
+    const b = cardFrom('/dev/sdc', [{ size: SIZE_B }])
+    b.partitions.forEach((p) => {
+      p.device = a.partitions[0]?.device ?? null
+    })
+    expect(provenSeparate(a, b, [a, b])).toEqual({ ok: false, why: 'shared-device' })
+  })
+
+  it('a card without a partition device is refused', () => {
+    const a = cardFrom('/dev/sdb', [{ size: SIZE_A }])
+    const b = cardFrom('/dev/sdc', [{ size: SIZE_B }])
+    b.partitions.forEach((p) => {
       p.device = null
     })
-    expect(provenSeparate(a, b)).toEqual({ ok: false, why: 'missing-device' })
+    expect(provenSeparate(a, b, [a, b])).toEqual({ ok: false, why: 'missing-device' })
   })
 
-  it('a partition device shared by both cards is refused', () => {
-    const a = cardFrom('card-a', '/dev/sdb', [{ size: 64 * 1024 }])
-    const b = cardFrom('card-b', '/dev/sdb', [{ size: 32 * 1024 }])
-    expect(provenSeparate(a, b)).toEqual({ ok: false, why: 'shared-device' })
-  })
-
-  it('a card with an unknown size proves nothing', () => {
-    const a = cardFrom('card-a', '/dev/sdb', [{ size: 64 * 1024 }])
-    const b = cardFrom('card-b', '/dev/sdc', [{ size: 32 * 1024 }])
-    b.size = null
-    expect(provenSeparate(a, b).ok).toBe(false)
+  it('a card with an unknown size is refused', () => {
+    const a = cardFrom('/dev/sdb', [{ size: SIZE_A }])
+    const b = cardFrom('/dev/sdc', [{ size: null }])
+    expect(provenSeparate(a, b, [a, b])).toEqual({ ok: false, why: 'missing-size' })
   })
 })
 
-describe('a running job checks its card again before each step', () => {
-  it('the same card, untouched, still matches', () => {
-    const card = cardFrom('card-a', '/dev/sdb', [{ size: 64 * 1024 }, { size: 8 * 1024 }])
-    const started = snapshotCard(card)
-    expect(stillSameCard(started, cardFrom('card-a', '/dev/sdb', [{ size: 64 * 1024 }, { size: 8 * 1024 }]))).toBe(true)
+describe('a running job checks its card again before its password window and its first erased byte', () => {
+  const card = (): Drive => cardFrom('/dev/sdb', [{ size: SIZE_A }, { size: 8 * 1024 }])
+
+  it('the same card, same head, untouched: still the same card', () => {
+    const started = snapshotCard(card(), 'head-1')
+    expect(stillSameCard(started, card(), 'head-1')).toBe(true)
   })
 
-  it('a card that was pulled (not in the reader any more) is a change', () => {
-    const started = snapshotCard(cardFrom('card-a', '/dev/sdb', [{ size: 64 * 1024 }]))
-    expect(stillSameCard(started, null)).toBe(false)
+  it('a card pulled (not in the reader any more) is a change', () => {
+    const started = snapshotCard(card(), 'head-1')
+    expect(stillSameCard(started, null, null)).toBe(false)
+  })
+
+  it('a head that could not be read now, or was never read, is a change', () => {
+    expect(stillSameCard(snapshotCard(card(), 'head-1'), card(), null)).toBe(false)
+    expect(stillSameCard(snapshotCard(card(), null), card(), null)).toBe(false)
   })
 
   it('the drive id now showing a card of another size is a change', () => {
-    const started = snapshotCard(cardFrom('card-a', '/dev/sdb', [{ size: 64 * 1024 }]))
-    expect(stillSameCard(started, cardFrom('card-a', '/dev/sdb', [{ size: 32 * 1024 }]))).toBe(false)
+    const started = snapshotCard(card(), 'head-1')
+    expect(stillSameCard(started, cardFrom('/dev/sdb', [{ size: SIZE_B }, { size: 8 * 1024 }]), 'head-1')).toBe(false)
   })
 
   it('a card whose partition layout changed is a change', () => {
-    const started = snapshotCard(cardFrom('card-a', '/dev/sdb', [{ size: 64 * 1024 }]))
-    expect(stillSameCard(started, cardFrom('card-a', '/dev/sdb', [{ size: 32 * 1024 }, { size: 32 * 1024 }]))).toBe(false)
+    const started = snapshotCard(card(), 'head-1')
+    expect(stillSameCard(started, cardFrom('/dev/sdb', [{ size: SIZE_A / 2 }, { size: SIZE_A / 2 }, { size: 8 * 1024 }]), 'head-1')).toBe(false)
   })
 
-  it('a card with an unknown partition size is never the same card', () => {
-    const card = cardFrom('card-a', '/dev/sdb', [{ size: null }])
-    expect(stillSameCard(snapshotCard(card), cardFrom('card-a', '/dev/sdb', [{ size: null }]))).toBe(false)
+  it('SWAP: another card of the same size and layout in the same slot is a change, through the head hash', () => {
+    // The first card's head hash was "head-1". The reader now holds a different card with the same id, size and layout:
+    // only its head hash differs, and the job stops before its password window or its first erased byte.
+    const started = snapshotCard(card(), 'head-1')
+    const swapped = card()
+    expect(stillSameCard(started, swapped, 'head-2')).toBe(false)
+    // The same card read again (same head) is still the same card.
+    expect(stillSameCard(started, swapped, 'head-1')).toBe(true)
   })
 })
 
@@ -123,55 +140,54 @@ function claimCard(locks: CardLocks, job: string, cardId: string) {
 }
 
 describe('two jobs on two proven cards: one card goes wrong, the other goes on', () => {
-  const cardA = cardFrom('card-a', '/dev/sdb', [{ size: 64 * 1024 }])
-  const cardB = cardFrom('card-b', '/dev/sdc', [{ size: 32 * 1024 }])
+  // Two whole cards in one list, the same size: proven apart by their ids and devices alone.
+  const cardA = cardFrom('/dev/sdb', [{ size: SIZE_A, mount: '/media/a' }])
+  const cardB = cardFrom('/dev/sdc', [{ size: SIZE_A, mount: '/media/b' }])
+  const list = [cardA, cardB]
 
   it('both jobs hold their claims at once when the cards are proven apart', () => {
-    expect(provenSeparate(cardA, cardB).ok).toBe(true)
+    expect(provenSeparate(cardA, cardB, list).ok).toBe(true)
     const locks = new CardLocks()
-    expect(claimCard(locks, 'Fill the travel card', 'card-a').ok).toBe(true)
-    expect(claimCard(locks, 'Write the system card', 'card-b').ok).toBe(true)
+    expect(claimCard(locks, 'Fill the travel card', cardA.id).ok).toBe(true)
+    expect(claimCard(locks, 'Write the system card', cardB.id).ok).toBe(true)
     expect(locks.all().map((c) => c.job)).toEqual(['Fill the travel card', 'Write the system card'])
   })
 
-  it('one card pulled: its job stops and gives its claim back; the other job keeps its claim and its card', () => {
+  it('one card pulled: its job stops and gives its claim back; the other keeps its claim and its card', () => {
     const locks = new CardLocks()
-    const a = claimCard(locks, 'Fill the travel card', 'card-a')
-    const b = claimCard(locks, 'Write the system card', 'card-b')
+    const a = claimCard(locks, 'Fill the travel card', cardA.id)
+    const b = claimCard(locks, 'Write the system card', cardB.id)
     if (!a.ok || !b.ok) throw new Error('both claims should be taken')
-    const startedA = snapshotCard(cardA)
-    const startedB = snapshotCard(cardB)
-    // Card A is taken out: its job sees that before its next step and releases.
-    expect(stillSameCard(startedA, null)).toBe(false)
+    const startedA = snapshotCard(cardA, 'ha')
+    const startedB = snapshotCard(cardB, 'hb')
+    expect(stillSameCard(startedA, null, null)).toBe(false)
     a.release()
     expect(locks.all().map((c) => c.job)).toEqual(['Write the system card'])
-    expect(stillSameCard(startedB, cardB)).toBe(true)
-    expect(locks.onCard('card-b')).toHaveLength(1)
-    // The freed card can be used again by a new job.
-    expect(claimCard(locks, 'Fill the travel card again', 'card-a').ok).toBe(true)
+    expect(stillSameCard(startedB, cardB, 'hb')).toBe(true)
+    expect(claimCard(locks, 'Fill the travel card again', cardA.id).ok).toBe(true)
     b.release()
   })
 
   it('one job stopped: its claim is released at once and the other job is not touched', () => {
     const locks = new CardLocks()
-    const a = claimCard(locks, 'Fill the travel card', 'card-a')
-    const b = claimCard(locks, 'Write the system card', 'card-b')
+    const a = claimCard(locks, 'Fill the travel card', cardA.id)
+    const b = claimCard(locks, 'Write the system card', cardB.id)
     if (!a.ok || !b.ok) throw new Error('both claims should be taken')
     const stop = new AbortController()
     stop.abort()
     if (stop.signal.aborted) a.release()
-    expect(locks.onCard('card-a')).toHaveLength(0)
-    expect(locks.onCard('card-b').map((c) => c.job)).toEqual(['Write the system card'])
-    expect(stillSameCard(snapshotCard(cardB), cardB)).toBe(true)
+    expect(locks.onCard(cardA.id)).toHaveLength(0)
+    expect(locks.onCard(cardB.id).map((c) => c.job)).toEqual(['Write the system card'])
+    expect(stillSameCard(snapshotCard(cardB, 'hb'), cardB, 'hb')).toBe(true)
     b.release()
   })
 
   it('one job fails: the claim is still given back in a finally, and the other job is not touched', () => {
     const locks = new CardLocks()
-    const b = claimCard(locks, 'Write the system card', 'card-b')
+    const b = claimCard(locks, 'Write the system card', cardB.id)
     if (!b.ok) throw new Error('claim should be taken')
     const run = (): void => {
-      const a = claimCard(locks, 'Fill the travel card', 'card-a')
+      const a = claimCard(locks, 'Fill the travel card', cardA.id)
       if (!a.ok) throw new Error('claim should be taken')
       try {
         throw new Error('the copy failed')
@@ -180,35 +196,31 @@ describe('two jobs on two proven cards: one card goes wrong, the other goes on',
       }
     }
     expect(run).toThrow('the copy failed')
-    expect(locks.onCard('card-a')).toHaveLength(0)
-    expect(locks.onCard('card-b')).toHaveLength(1)
+    expect(locks.onCard(cardA.id)).toHaveLength(0)
+    expect(locks.onCard(cardB.id)).toHaveLength(1)
     b.release()
   })
 
-  it('the drive id changes hands in the middle: job A stops, nothing of card B moves, A can not keep its claim on the new card', () => {
+  it('the drive id changes hands in the middle: job A stops, card B is untouched, A never keeps a claim on the new card', () => {
     const locks = new CardLocks()
-    const a = claimCard(locks, 'Fill the travel card', 'card-a')
-    const b = claimCard(locks, 'Write the system card', 'card-b')
+    const a = claimCard(locks, 'Fill the travel card', cardA.id)
+    const b = claimCard(locks, 'Write the system card', cardB.id)
     if (!a.ok || !b.ok) throw new Error('both claims should be taken')
-    const startedA = snapshotCard(cardA)
-    // The reader now reports card-a's id for a different card (a different size).
-    const newcomer = cardFrom('card-a', '/dev/sdb', [{ size: 16 * 1024 }])
-    expect(stillSameCard(startedA, newcomer)).toBe(false)
+    const startedA = snapshotCard(cardA, 'ha')
+    // The reader now reports card A's id for a different card: other size, other head.
+    const newcomer = cardFrom(cardA.id, [{ size: SIZE_B }])
+    expect(stillSameCard(startedA, newcomer, 'hz')).toBe(false)
     a.release()
-    // Job B and its card are as they were.
-    expect(stillSameCard(snapshotCard(cardB), cardB)).toBe(true)
-    expect(locks.onCard('card-b')).toHaveLength(1)
-    // A new job on card-a starts from the new card's own facts, not from the old snapshot.
-    expect(stillSameCard(snapshotCard(newcomer), newcomer)).toBe(true)
-    expect(stillSameCard(startedA, newcomer)).toBe(false)
+    expect(stillSameCard(snapshotCard(cardB, 'hb'), cardB, 'hb')).toBe(true)
+    expect(locks.onCard(cardB.id)).toHaveLength(1)
     b.release()
   })
 
-  it('a claim on the same card id is refused while the other job holds it, so no two jobs write one card', () => {
+  it('a second job on card A is refused while A is held, so no two jobs write one card', () => {
     const locks = new CardLocks()
-    const a = claimCard(locks, 'Fill the travel card', 'card-a')
+    const a = claimCard(locks, 'Fill the travel card', cardA.id)
     expect(a.ok).toBe(true)
-    const again = claimCard(locks, 'Second job on A', 'card-a')
+    const again = claimCard(locks, 'Second job on A', cardA.id)
     expect(again.ok).toBe(false)
     if (!again.ok) expect(again.blockedBy.map((c) => c.job)).toEqual(['Fill the travel card'])
     if (a.ok) a.release()
