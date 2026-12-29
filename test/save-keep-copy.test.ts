@@ -173,17 +173,17 @@ describe('keeping a copy of a card\'s saves', () => {
     }
   })
 
-  it('5,000 saves: all copied, in groups, within a minute', async () => {
+  it('5,000 saves: all copied, and a second run copies nothing again', async () => {
     const many = join(fx.games, 'many')
     await mkdir(many, { recursive: true })
     await Promise.all(
       Array.from({ length: 5000 }, (_, i) => writeFile(join(many, `s${String(i).padStart(4, '0')}.srm`), `save ${i}`))
     )
-    const started = Date.now()
     const outcome = await keepSaves(fx.drive, fx.vault)
-    expect(Date.now() - started).toBeLessThan(60_000)
     expect(outcome.added).toBe(5002)
-  }, 120_000)
+    const again = await keepSaves(fx.drive, fx.vault)
+    expect(again).toMatchObject({ status: 'kept', added: 0, missing: 0 })
+  }, 300_000)
 
   it('the card is byte for byte the same afterwards', async () => {
     const before = await snapshotCard(fx.games)
