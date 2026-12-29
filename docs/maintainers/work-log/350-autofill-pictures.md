@@ -27,3 +27,5 @@
 - Every field on these pages is in filling-in.md: partly met. Rows for Games (duplicates), ArtPictureChange and shrink-pictures are updated; other picture pages are not yet filled in.
 - "Let me decide" still shows every choice: met for these pages (app run).
 - Tests for can tell, can't tell, damaged, the person's choice kept, card changed: met in unit tests, except "person's choice kept" for crop, which is checked in the app run only.
+
+**Second part (same branch).** Screenshot "Use as picture": the one clear game guess shows with its reason and a Change button in "Do it for me". Card screen size: a "Picture size" line from the card's DTB summary is read (`screenSizeFromSummary`), but no page reads the card's own DTB yet, so the size stays "not known" everywhere. Crop fill decided by `shouldFillCrop`, tested. Not done: "where to look first" text, format suggestion, and the Use-as-picture screen was not opened in the app run (the gallery found no screenshots in the sample copy; not yet traced).
