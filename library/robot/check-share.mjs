@@ -359,7 +359,6 @@ var consoles$1 = {
 		"sources": ["dArkOS wiki, Atari ST page (tos.img)", "Hatari needs a TOS ROM image"]
 	}
 };
-promisify(realpath.native);
 var consoles_default = {
 	$comment: "Folder on the card (a path, such as pico-8/carts, when nested), the name people know it by, its game file types. arcade: true when files depend on each other (never renamed, numbered or unpacked). noUnpack: true for programs and non-game files (never unpacked). Sources, checked by hand: dArkOS Emulationstation/es_systems.cfg.rk3326 at commit e15a55d (2026-12-19), https://github.com/christianhaitian/dArkOS, which gave the pico-8/carts folder; ArkOS Emulationstation es_systems.cfg in folder 12162020 at commit dedf427 (2025-07-31), https://github.com/christianhaitian/arkos, which added no folder or type. Entries no source lists (carts) are kept because they were accepted before. $notGames lists top-level folders that hold system files, not games.",
 	$notGames: [
@@ -6871,7 +6870,6 @@ readBoardSigns(board_signs_default);
 const BOOT_LABELS = /* @__PURE__ */ new Set(["BOOT", "EMUELEC"]);
 const GAMES_LABELS = /* @__PURE__ */ new Set(["EASYROMS", "EEROMS"]);
 [...BOOT_LABELS, ...GAMES_LABELS];
-`${2e5.toLocaleString()}`, `${(4294967296 / 1024 ** 3).toLocaleString()}`, `${4096 .toLocaleString()}`;
 /** Every BIOS file name in data/bios.json, and every prefix-and-extension rule, in lower case. */
 const BIOS_NAMES = /* @__PURE__ */ new Set();
 const BIOS_PATTERNS = [];
@@ -6906,6 +6904,8 @@ function nameProblem(name) {
 	}
 	return null;
 }
+promisify(realpath.native);
+`${2e5.toLocaleString()}`, `${(4294967296 / 1024 ** 3).toLocaleString()}`, `${4096 .toLocaleString()}`;
 const SAVE_STATE = /\.state(\.auto|\d+)?$/i;
 /**
 * Which save a file belongs to, and what kind of save it is. `folder` is the console folder and `rel` the path inside it.
