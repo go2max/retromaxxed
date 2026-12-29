@@ -23,9 +23,14 @@ make -j"$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)" mgba > make.log 2>&1
 # The compile defines must match the library build, or the structs differ and the program crashes.
 DEFS=$(sed -n 's/^C_DEFINES = //p' CMakeFiles/mgba.dir/flags.make)
 # Windows (MSYS2 MinGW shell) needs the .exe name; Linux and macOS do not use a suffix.
+# Platform libraries libmgba's objects need: CoreFoundation on macOS (config.c), the Windows shell and ole libraries on Windows.
 EXT=""
-case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXT=.exe ;; esac
+PLATFORM_LIBS=""
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) EXT=.exe; PLATFORM_LIBS="-lshlwapi -lshell32 -lole32 -luuid -lws2_32" ;;
+  Darwin*) PLATFORM_LIBS="-framework CoreFoundation" ;;
+esac
 "${CC:-cc}" -O2 -Wall -Wno-unused-variable $DEFS -I"$W/mgba-src/include" -I"$W/mgba-build/include" -I"$W/mgba-build" \
-  -o "$W/harness$EXT" "$HERE/harness.c" "$W/mgba-build/libmgba.a" -lz -lm -lpthread
+  -o "$W/harness$EXT" "$HERE/harness.c" "$W/mgba-build/libmgba.a" -lz -lm -lpthread $PLATFORM_LIBS
 cp "$W/mgba-src/LICENSE" "$W/LICENSE-mGBA.txt"
 echo "built $W/harness$EXT from mGBA $MGBA_TAG ($MGBA_COMMIT)"
