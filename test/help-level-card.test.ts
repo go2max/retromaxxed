@@ -27,21 +27,21 @@ describe('the answer on the card (settings.conf)', () => {
   })
 
   it('writes the answer only when there is one', () => {
-    expect(formatSettings(DEFAULT_SETTINGS, false, {}, [], undefined, 1, 'auto')).toContain('\nhelp=auto\n')
+    expect(formatSettings(DEFAULT_SETTINGS, false, {}, [], undefined, 1, null, 'auto')).toContain('\nhelp=auto\n')
     expect(formatSettings(DEFAULT_SETTINGS, false)).not.toMatch(/^help=/m)
   })
 
   it('keeps the answer when the settings are written again, and the value round-trips', () => {
-    const first = formatSettings(DEFAULT_SETTINGS, false, {}, [], undefined, 1, 'technical')
+    const first = formatSettings(DEFAULT_SETTINGS, false, {}, [], undefined, 1, null, 'technical')
     const parsed = parseFull(first)
     expect(parsed.helpLevel).toBe('technical')
-    const again = formatSettings(parsed.settings, parsed.removeRequested, parsed.choices, parsed.kept, parsed.menu, 2, parsed.helpLevel)
+    const again = formatSettings(parsed.settings, parsed.removeRequested, parsed.choices, parsed.kept, parsed.menu, 2, parsed.theme, parsed.helpLevel)
     expect(parseFull(again).helpLevel).toBe('technical')
     expect(again.match(/^help=/gm)).toHaveLength(1)
   })
 
   it('a write that does not carry the answer drops it, so every writer must pass it on', () => {
-    const parsed = parseFull(formatSettings(DEFAULT_SETTINGS, false, {}, [], undefined, 1, 'auto'))
+    const parsed = parseFull(formatSettings(DEFAULT_SETTINGS, false, {}, [], undefined, 1, null, 'auto'))
     expect(parseFull(formatSettings(parsed.settings, false)).helpLevel).toBeNull()
   })
 })
