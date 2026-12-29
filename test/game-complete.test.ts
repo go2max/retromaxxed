@@ -122,6 +122,10 @@ describe('zip', () => {
     expect(f.verdict).not.toBe('complete')
   })
 
+  it('a file named .zip that does not start like a zip looks damaged, not incomplete', async () => {
+    expect((await check('g.zip', Buffer.from('zip', 'latin1'))).verdict).toBe('looks-damaged')
+  })
+
   it('a file that is only the zip signature is not complete', async () => {
     const f = await check('g.zip', Buffer.from('PK\x03\x04', 'latin1'))
     expect(f.verdict).not.toBe('complete')

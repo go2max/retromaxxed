@@ -101,6 +101,11 @@ async function shortfall(read: CompleteRead, size: number, expected: number, kin
 /* ---- archives ---- */
 
 async function checkZip(read: CompleteRead, size: number, mode: 'quick' | 'full'): Promise<CompleteFinding> {
+  // A file that doesn't start like a zip is not a cut-off zip: it is something else, or damaged at the start.
+  const start = need(await read(0, Math.min(4, size)), Math.min(4, size), 'start of the zip')
+  if (!start.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04])) && !start.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x05, 0x06]))) {
+    return finding('looks-damaged', 'The file does not start like a zip.', 'zip')
+  }
   if (size < 22) return finding('incomplete', 'The zip is shorter than its own end record, so it is cut off.', 'zip', share(size, 22))
   const tailLen = Math.min(size, 65557)
   const tail = need(await read(size - tailLen, tailLen), tailLen, 'end of the zip')
