@@ -44,7 +44,7 @@ describe('the Check game files tool', () => {
     expect(preview.ok).toBe(false)
     const apply = (await tool.actions.renameApply!(contextFor(card), { previewId: 'made-up' })) as { ok: boolean }
     expect(apply.ok).toBe(false)
-    const junk = (await tool.actions.renameApply!(contextFor(card), { previewId: { path: '/etc/passwd' } })) as { ok: boolean }
+    const junk = (await tool.actions.renameApply!(contextFor(card), { previewId: { path: '/etc/hosts' } })) as { ok: boolean }
     expect(junk.ok).toBe(false)
   })
 

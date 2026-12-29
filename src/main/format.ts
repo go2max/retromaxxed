@@ -1,0 +1,148 @@
+/**
+ * The games-card formatter's handlers. The window sends a card id and the typed name, never a path. Every check runs
+ * again here, and again in the privileged helper. One ledger entry is written when a card was changed.
+ *
+ * Most people have one card reader, so the system card is often NOT plugged in. Then the card is judged by what it looks
+ * like and by the remembered system cards (see format-look.ts). The system card is refused by identity when it is there.
+ */
+import { app, ipcMain } from 'electron'
+import { readdir } from 'node:fs/promises'
+import { listDrives } from '../core/drives'
+import { addToLedger, type LedgerEntry } from '../core/ledger'
+import { allConsoles } from '../core/consoles'
+import type { Drive } from '../core/types'
+import { checkDrive } from '../core/safety'
+import { formatGamesCard, type FormatOutcome } from '../core/flash/format'
+import { decideFormat, visibleNames } from '../core/flash/format-look'
+import { topLevelFolders } from '../core/flash/format-plan'
+import { defaultProtectedPaths } from '../core/flash/check'
+import { FLASHING_ENABLED } from '../core/flash/switch'
+import { loadCards, type RememberedCard } from '../core/my-cards'
+import type { MoveHost } from './move'
+
+type Fail = { status: 'failed'; why: string }
+
+const CARDS_DIR = (): string => `${app.getPath('userData')}/my-cards`
+
+/** The remembered cards that were system cards. Only their fingerprints and console folders are used. */
+async function rememberedSystems(): Promise<RememberedCard[]> {
+  const loaded = await loadCards(CARDS_DIR()).catch(() => ({ cards: [] as RememberedCard[] }))
+  return loaded.cards.filter((c) => c.snapshot.kind === 'system' || c.snapshot.kind === 'both')
+}
+
+/** Console folders remembered for the system cards when the app has them. Otherwise every folder the app knows. */
+function foldersFor(systems: RememberedCard[]): string[] {
+  const remembered = systems.flatMap((c) => c.snapshot.consoles.map((k) => k.folder))
+  const known = allConsoles().map((c) => c.folder)
+  const pick = remembered.length > 0 ? remembered : known
+  return topLevelFolders(pick).folders
+}
+
+/** The visible top-level file count of a card, for the screen's words. Null when any part can't be counted. */
+async function countFiles(drive: Drive): Promise<number | null> {
+  let total = 0
+  for (const p of drive.partitions) {
+    if (!p.mountPath) {
+      if ((p.size ?? 0) > 0) return null
+      continue
+    }
+    try {
+      total += visibleNames(await readdir(p.mountPath)).length
+    } catch {
+      return null
+    }
+  }
+  return total
+}
+
+export function registerFormatHandlers(host: MoveHost, helperPath: string): void {
+  // The cards in the reader, each with its verdict. Only removable drives that are not the system's are listed.
+  ipcMain.handle('format:view', async (_e, systemDriveId: unknown) => {
+    if (typeof systemDriveId !== 'string') return null
+    const system = await host.findCard(systemDriveId)
+    const systems = await rememberedSystems()
+    const fingerprints = systems.map((c) => c.snapshot.fingerprint).filter((f): f is string => f !== null)
+    const all = await listDrives(process.platform)
+    const systemCards = system ? [{ size: system.size, partitions: system.partitions }] : []
+    const removable = all.filter((d) => d.removable === true && !d.system)
+    const cards = await Promise.all(
+      removable.slice(0, 16).map(async (drive) => {
+        const isSystem = system !== null && drive.id === system.id
+        let verdict: { ok: boolean; text: string }
+        let needsName = false
+        if (isSystem) verdict = { ok: false, text: 'This is your system card. It is never formatted here.' }
+        else {
+          const d = await decideFormat(
+            { id: drive.id, name: drive.name, size: drive.size ?? 0, partitions: drive.partitions },
+            all,
+            systemCards,
+            process.platform,
+            fingerprints,
+            defaultProtectedPaths()
+          )
+          verdict = { ok: d.ok, text: d.text }
+          needsName = d.needsName
+        }
+        return {
+          id: drive.id,
+          name: drive.name,
+          size: drive.size,
+          isSystem,
+          verdict,
+          needsName,
+          filesOnCard: await countFiles(drive),
+          partitions: drive.partitions.map((p) => ({ label: p.label, filesystem: p.filesystem, size: p.size, mounted: p.mountPath !== null }))
+        }
+      })
+    )
+    return { enabled: FLASHING_ENABLED, systemFound: system !== null, rememberedSystems: systems.length, cards }
+  })
+
+  // Formats one card. The label and the typed name come from the window; nothing else does.
+  ipcMain.handle(
+    'format:run',
+    async (_e, systemDriveId: unknown, cardId: unknown, options: unknown): Promise<FormatOutcome | Fail | null> => {
+      if (typeof systemDriveId !== 'string' || typeof cardId !== 'string' || !options || typeof options !== 'object') return null
+      const opts = options as { label?: unknown; typedName?: unknown }
+      if (typeof opts.label !== 'string') return { status: 'failed', why: 'no-label' }
+      const typedName = typeof opts.typedName === 'string' ? opts.typedName : null
+      if (!host.claimBusy()) return { status: 'failed', why: 'busy' }
+      try {
+        const system = await host.findCard(systemDriveId)
+        const all = await listDrives(process.platform)
+        const drive = all.find((d) => d.id === cardId)
+        if (!drive) return { status: 'failed', why: 'no-card' }
+        if (system && system.id === drive.id) {
+          return { status: 'refused', reason: 'system-card', text: 'This is your system card. Nothing was changed.' }
+        }
+        if (!checkDrive(drive).ok) return { status: 'refused', reason: 'not-allowed', text: 'This card cannot be formatted here.' }
+        const systems = await rememberedSystems()
+        const outcome = await formatGamesCard(
+          {
+            target: { id: drive.id, name: drive.name, size: drive.size ?? 0, partitions: drive.partitions },
+            label: opts.label,
+            folders: foldersFor(systems),
+            typedName,
+            systemCards: system ? [{ size: system.size, partitions: system.partitions }] : [],
+            rememberedFingerprints: systems.map((c) => c.snapshot.fingerprint).filter((f): f is string => f !== null)
+          },
+          { platform: process.platform, execPath: process.execPath, helperPath, protectedPaths: defaultProtectedPaths() }
+        )
+        // One ledger entry when the card was changed. Nothing is written for a refusal or a declined prompt.
+        if (outcome.status === 'ready' || outcome.status === 'not-ready' || outcome.status === 'failed') {
+          const entry: Omit<LedgerEntry, 'when' | 'appVersion'> = {
+            action: 'new-card',
+            title: 'Made a card ready for games',
+            items: [],
+            result: outcome.status === 'ready' ? 'done' : 'failed',
+            reason: outcome.status === 'ready' ? undefined : outcome.text
+          }
+          await addToLedger(drive, host.vaultFor(drive), { ...entry, when: new Date(), appVersion: app.getVersion() }).catch(() => undefined)
+        }
+        return outcome
+      } finally {
+        host.releaseBusy()
+      }
+    }
+  )
+}

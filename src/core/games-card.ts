@@ -51,12 +51,15 @@ export async function gamesCardVerdict(drive: Drive, old: CardShape, written: Ca
   if (START_UP_LABELS.has((part.label ?? '').toUpperCase())) {
     return refuse('system-card', 'This card holds a start-up partition, so it is a system card. Choose a card for games only.')
   }
+  // A known format other than exFAT is refused first, so the reason is the format even when the part is not opened.
+  if (part.filesystem && part.filesystem.toLowerCase() !== 'exfat') {
+    return refuse('format', `This card is ${part.filesystem}. A games card must be exFAT.`)
+  }
   if (!part.mountPath) {
     return refuse('unreadable', "This card's partition can't be opened on this computer, so it can't be checked. Plug it in again, then look again.")
   }
   if ((part.filesystem ?? '').toLowerCase() !== 'exfat') {
-    const format = part.filesystem ? part.filesystem : 'a format this computer could not read'
-    return refuse('format', `This card is ${format}. A games card must be exFAT.`)
+    return refuse('format', 'This card is a format this computer could not read. A games card must be exFAT.')
   }
   let names: string[]
   try {

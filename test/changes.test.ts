@@ -552,7 +552,7 @@ describe('untrusted plans', () => {
 
   const cases: [string, (p: ChangePlan) => ChangePlan][] = [
     ['a parent folder', (p) => ({ ...p, steps: [{ ...p.steps[0]!, from: '../escape.zip', to: `${STUDIO}/archive/${p.id}/../escape.zip` }] })],
-    ['an absolute path', (p) => ({ ...p, steps: [{ ...p.steps[0]!, from: '/etc/passwd', to: `${STUDIO}/archive/${p.id}//etc/passwd` }] })],
+    ['an absolute path', (p) => ({ ...p, steps: [{ ...p.steps[0]!, from: '/etc/hosts', to: `${STUDIO}/archive/${p.id}//etc/hosts` }] })],
     ['a backslash', (p) => ({ ...p, steps: [{ ...p.steps[0]!, from: 'gba\\Beta (USA).zip', to: `${STUDIO}/archive/${p.id}/gba\\Beta (USA).zip` }] })],
     ['a drive letter', (p) => ({ ...p, steps: [{ ...p.steps[0]!, from: 'C:/Beta.zip', to: `${STUDIO}/archive/${p.id}/C:/Beta.zip` }] })],
     ['a NUL byte', (p) => ({ ...p, steps: [{ ...p.steps[0]!, from: 'gba/Beta\u0000.zip', to: `${STUDIO}/archive/${p.id}/gba/Beta\u0000.zip` }] })],
