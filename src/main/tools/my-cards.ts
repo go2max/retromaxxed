@@ -1,4 +1,5 @@
-import { app, ipcMain } from 'electron'
+import { ipcMain } from 'electron'
+import { DIR } from '../my-cards-dir'
 import {
   applySnapshot,
   cleanName,
@@ -26,7 +27,7 @@ import type { Drive } from '../../core/types'
  * through 'my-cards:run'. Neither kind ever takes a path from the window: records are found by their id only.
  */
 
-const DIR = (): string => `${app.getPath('userData')}/my-cards`
+export { DIR } from '../my-cards-dir'
 const ID = /^[0-9a-f]{16}$/
 /** Drive ids the window has been shown, with the record each one matched on its last read. Memory only. */
 const pluggedBy = new Map<string, string>()
@@ -49,6 +50,7 @@ function summary(card: RememberedCard, plugged: boolean) {
     name: card.name,
     note: card.note,
     kind: kindLabel(s.kind),
+    consoles: s.consoles.map((c) => c.folder),
     kindCode: s.kind,
     games: s.games.length,
     saves: s.saves.length,
@@ -71,7 +73,7 @@ async function readCard(drive: Drive) {
   return { snap, dir, identity: identify(loaded.cards, snap) }
 }
 
-async function remember(context: ToolContext, args: unknown) {
+export async function remember(context: ToolContext, args: unknown) {
   const a = (args ?? {}) as Record<string, unknown>
   const name = cleanName(a.name)
   const note = cleanNote(a.note ?? null)
@@ -159,7 +161,14 @@ function pluggedSet(pluggedIds: unknown): Set<string> {
 async function list(pluggedIds: unknown) {
   const plugged = pluggedSet(pluggedIds)
   const loaded = await loadCards(DIR())
+  // The name of each card in the reader that is remembered (matched on its last read). Only the window's own drive ids.
+  const byRecord = new Map(loaded.cards.map((c) => [c.id, c]))
+  const pluggedNames = (Array.isArray(pluggedIds) ? pluggedIds.filter((x): x is string => typeof x === 'string').slice(0, 32) : []).flatMap((driveId) => {
+    const card = byRecord.get(pluggedBy.get(driveId) ?? '')
+    return card ? [{ driveId, name: card.name, since: card.rememberedAt.slice(0, 10) }] : []
+  })
   return ok({
+    plugged: pluggedNames,
     cards: loaded.cards.map((c) => summary(c, plugged.has(c.id))).sort((a, b) => a.name.localeCompare(b.name)),
     clashes: saveClashes(loaded.cards).map((c) => ({
       console: c.console,
@@ -188,7 +197,7 @@ async function search(args: unknown) {
   })
 }
 
-async function rename(args: unknown) {
+export async function rename(args: unknown) {
   const a = (args ?? {}) as Record<string, unknown>
   const id = idArg(a.recordId)
   const name = cleanName(a.name)

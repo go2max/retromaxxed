@@ -32,7 +32,9 @@ export const SLOW_SHARE = 2 / 3
 /** A result this many times away from the middle value doesn't fit the card's history, so the app asks first. */
 export const FIT_FACTOR = 3
 
-export type HealthKind = 'speed' | 'check' | 'capacity'
+/** What a job was. Each kind is written by the main process when the job ends (see recordJob in main/tools/card-health.ts). */
+export type HealthKind = 'speed' | 'check' | 'capacity' | 'fill' | 'format' | 'setup' | 'problem'
+export const HEALTH_KINDS: readonly HealthKind[] = ['speed', 'check', 'capacity', 'fill', 'format', 'setup', 'problem']
 
 export interface HealthLine {
   /** Order the lines were recorded in. Always increases, even when the computer's clock goes backwards. */
@@ -50,6 +52,8 @@ export interface HealthLine {
   readMBps: number | null
   /** True when this line's date is earlier than the line before it. */
   clockBack: boolean
+  /** How long the job took, in whole seconds, or null when it was not timed. Optional: older files don't have it. */
+  seconds?: number | null
   /** Month summaries only: how many lines were folded in, and how many were errors. */
   count?: number
   errors?: number
@@ -85,9 +89,10 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 function validLine(v: unknown): v is HealthLine {
   if (!isObject(v)) return false
   if (!isNumber(v.seq) || typeof v.date !== 'string' || !DATE_RE.test(v.date)) return false
-  if (!(v.kind === 'speed' || v.kind === 'check' || v.kind === 'capacity' || v.kind === 'month')) return false
+  if (!(v.kind === 'month' || (HEALTH_KINDS as readonly string[]).includes(v.kind as string))) return false
   if (typeof v.error !== 'boolean' || typeof v.summary !== 'string' || typeof v.clockBack !== 'boolean') return false
   if (!isNullableString(v.reader) || !isNullableNumber(v.writeMBps) || !isNullableNumber(v.readMBps)) return false
+  if (v.seconds !== undefined && !isNullableNumber(v.seconds)) return false
   if (v.count !== undefined && !isNumber(v.count)) return false
   if (v.errors !== undefined && !isNumber(v.errors)) return false
   if (v.medianWriteMBps !== undefined && !isNullableNumber(v.medianWriteMBps)) return false
@@ -406,7 +411,7 @@ const isNewLine = (v: unknown): v is NewLine => {
   return (
     typeof v.date === 'string' &&
     DATE_RE.test(v.date) &&
-    (v.kind === 'speed' || v.kind === 'check' || v.kind === 'capacity') &&
+    (HEALTH_KINDS as readonly string[]).includes(v.kind as string) &&
     typeof v.error === 'boolean' &&
     typeof v.summary === 'string' &&
     isNullableString(v.reader) &&
@@ -712,4 +717,113 @@ export function capacityOutcome(kind: 'pass' | 'cut-off' | 'wrap' | 'damaged' | 
     case 'read-errors':
       return { error: true, summary: 'Real-size test: the card gave read errors.' }
   }
+}
+
+// ---- After a format: the same card with a new life? ----
+//
+// A format can change the card's sizes, and so its fingerprint. Then the card looks new, and its history would be lost
+// from the screen. So a format that finished leaves a marker: "this history may go on under a new key". The app asks
+// once, on the card's page, and only a yes moves the history. A no, or no question, leaves the old history where it was.
+// A marker is matched only by the card's size, and the person still has to say yes. Nothing is guessed.
+
+export interface CarryMarker {
+  version: 1
+  /** The fingerprint the card had before the format. */
+  oldKey: string
+  /** The card's size in bytes, which must match for the question to be asked. */
+  sizeBytes: number
+  /** Local date of the format, YYYY-MM-DD. */
+  date: string
+}
+
+const CARRY_RE = /^carry-([0-9a-f]{12})\.json$/
+
+export function carryNameFor(key: string): string {
+  return `carry-${key}.json`
+}
+
+export function parseCarry(text: string): CarryMarker | null {
+  try {
+    const v = JSON.parse(text) as Record<string, unknown>
+    if (!isObject(v) || v.version !== 1 || typeof v.oldKey !== 'string' || !/^[0-9a-f]{12}$/.test(v.oldKey)) return null
+    if (!isNumber(v.sizeBytes) || !(v.sizeBytes > 0) || typeof v.date !== 'string' || !DATE_RE.test(v.date)) return null
+    return { version: 1, oldKey: v.oldKey, sizeBytes: v.sizeBytes, date: v.date }
+  } catch {
+    return null
+  }
+}
+
+/** Records that a finished format left this card's history behind under its old key. Only when there is one to carry. */
+export async function markFormatted(store: HealthStore, drive: Drive, today: string): Promise<boolean> {
+  const key = keyFor(drive)
+  if (key === null || typeof drive.size !== 'number' || drive.size <= 0) return false
+  const loaded = await loadCard(store, key, today)
+  if (loaded.status !== 'ok') return false
+  const marker: CarryMarker = { version: 1, oldKey: key, sizeBytes: drive.size, date: today }
+  await store.write(carryNameFor(key), `${JSON.stringify(marker, null, 2)}\n`)
+  return true
+}
+
+/**
+ * The formats that may be this card: same size, different fingerprint, and their history still waiting. A marker for
+ * this card's own key is dropped (the card did not change key). A marker that can't be read is left where it is.
+ */
+export async function carryCandidates(store: HealthStore, drive: Drive): Promise<CarryMarker[]> {
+  const here = keyFor(drive)
+  const out: CarryMarker[] = []
+  for (const name of (await store.list()).filter((n) => CARRY_RE.test(n)).sort()) {
+    let marker: CarryMarker | null = null
+    try {
+      marker = parseCarry(await store.read(name))
+    } catch {
+      continue
+    }
+    if (!marker) continue
+    if (marker.oldKey === here) {
+      await store.remove(name).catch(() => undefined)
+      continue
+    }
+    if (marker.sizeBytes === drive.size) out.push(marker)
+  }
+  return out
+}
+
+/** The person said no, or the card was not this one: the marker goes, the old history stays where it was. */
+export async function dropCarry(store: HealthStore, oldKey: string): Promise<void> {
+  await store.remove(carryNameFor(oldKey))
+}
+
+/**
+ * "Yes, the same card with a new life": moves every history file of the old key under the card's new key. The new files
+ * are written first; the old ones are removed only after all of them are whole. Refuses when the new key already has a
+ * history, so nothing is merged silently.
+ */
+export async function carryHistory(store: HealthStore, drive: Drive, oldKey: string, today: string): Promise<{ status: 'saved' | 'failed'; message: string }> {
+  const newKey = keyFor(drive)
+  if (newKey === null) return { status: 'failed', message: "This computer didn't report the card's sizes." }
+  if (newKey === oldKey) return { status: 'failed', message: 'The card did not change, so there is nothing to carry.' }
+  return serialFor(newKey, async () => {
+    try {
+      const oldLoaded = await loadCard(store, oldKey, today)
+      if (oldLoaded.status !== 'ok') return { status: 'failed' as const, message: "The old history couldn't be read. Nothing was changed." }
+      const newLoaded = await loadCard(store, newKey, today)
+      if (newLoaded.status !== 'none') return { status: 'failed' as const, message: 'This card already has a history. Nothing was changed.' }
+      const written: string[] = []
+      try {
+        for (const file of oldLoaded.files) {
+          const name = fileNameFor(newKey, file.slot)
+          await store.write(name, serializeCardFile({ ...file, key: newKey }))
+          written.push(name)
+        }
+      } catch (error) {
+        for (const name of written) await store.remove(name).catch(() => undefined)
+        throw error
+      }
+      for (const file of oldLoaded.files) await store.remove(fileNameFor(oldKey, file.slot))
+      await store.remove(carryNameFor(oldKey)).catch(() => undefined)
+      return { status: 'saved' as const, message: 'The history goes on for this card.' }
+    } catch (error) {
+      return { status: 'failed' as const, message: error instanceof HealthWriteError ? error.message : "The history couldn't be moved. Nothing was lost." }
+    }
+  })
 }

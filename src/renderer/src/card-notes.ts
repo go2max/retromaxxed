@@ -1,5 +1,5 @@
-import type { Drive, Partition } from '../../core/types'
-import { formatSize } from './format'
+import { labelsFor } from '../../core/card-label'
+import type { CardLayout, Drive, Partition } from '../../core/types'
 
 /** One calm sentence, the same on every screen that shows it. Windows and Mac word the prompt differently. */
 export const UNREADABLE_NOTE =
@@ -10,21 +10,23 @@ export function hasUnreadablePart(partitions: Partition[]): boolean {
   return partitions.length === 0 || partitions.some((p) => !p.mountPath)
 }
 
+/** What the window knows about a listed card beyond its drive: the friendly name, what it holds, when it was remembered. */
+export interface KnownCard {
+  name?: string | null
+  layout?: CardLayout | null
+  since?: string | null
+}
+
 /**
- * A label for each listed card that tells cards with the same name apart: name and size. If two cards still share both,
- * the second and later get a number. Keyed by the computer's id, which is never shown.
+ * The label for each listed card, keyed by the computer's id (never shown): the friendly name when the person chose one,
+ * else a plain suggestion from the card's content ("Games card, 125 GB"). Cards that would read the same are told apart
+ * by size, the day they were remembered, or a number (see core/card-label.ts).
  */
-export function cardLabels(cards: Drive[]): Map<string, string> {
-  const base = (d: Drive) => `${d.name} · ${formatSize(d.size)}`
-  const totals = new Map<string, number>()
-  for (const d of cards) totals.set(base(d), (totals.get(base(d)) ?? 0) + 1)
-  const seen = new Map<string, number>()
-  const out = new Map<string, string>()
-  for (const d of cards) {
-    const label = base(d)
-    const n = (seen.get(label) ?? 0) + 1
-    seen.set(label, n)
-    out.set(d.id, (totals.get(label) ?? 0) > 1 ? `${label} (${n})` : label)
-  }
-  return out
+export function cardLabels(cards: Drive[], known: Map<string, KnownCard> = new Map()): Map<string, string> {
+  return labelsFor(
+    cards.map((d) => {
+      const k = known.get(d.id)
+      return { id: d.id, name: k?.name ?? null, layout: k?.layout ?? null, sizeBytes: d.size, since: k?.since ?? null }
+    })
+  )
 }
