@@ -171,6 +171,7 @@ function system(over: Partial<SystemEntry> = {}): SystemEntry {
     sources: [],
     checked: '2026-12-29',
     downloads: [{ name: NAME, url: URL_1 }],
+    handhelds: [],
     ...over
   }
 }
@@ -425,7 +426,7 @@ describe('parts, hash and handover', () => {
     if (!('check' in result)) throw new Error(`expected an image, got ${JSON.stringify(result)}`)
     expect(result.check.size).toBe(image.length)
     expect(result.check.sha256).toBe(sha256(image))
-    expect(result.hashNote).toMatch(/no hash/i)
+    expect(result.hashNote).toMatch(/Nothing was checked against a digest|Not checked/)
   })
 
   it('a missing part (server answers 404 for it after the plan) gives a clear stop and no image', async () => {
@@ -541,5 +542,62 @@ describe('a card and the disk are not touched by looking', () => {
     expect(await readdir(folder)).toEqual([])
     const s = await stat(folder)
     expect(s.isDirectory()).toBe(true)
+  })
+})
+
+describe('two parts, each with its own digest', () => {
+  async function splitSource(): Promise<{ names: string[]; parts: Buffer[]; image: Buffer }> {
+    const src = await newDir()
+    const image = buildImage()
+    await writeFile(join(src, 'dArkOS-test.img'), image)
+    await sevenZip(['a', '-t7z', '-v200k', join(src, 'release.img.7z'), join(src, 'dArkOS-test.img')], src)
+    const names = (await readdir(src)).filter((n) => /\.7z\.\d{3}$/.test(n)).sort()
+    const parts = await Promise.all(names.map((n) => readFile(join(src, n))))
+    return { names, parts, image }
+  }
+
+  it('every part matches its own digest: checked, and each part is named as matched', async () => {
+    const { names, parts, image } = await splitSource()
+    names.forEach((n, i) => host.put('/' + n, parts[i]!))
+    const sys = system({ downloads: names.map((n, i) => ({ name: n, url: `${FILE_HOST}/${n}`, sha256: sha256(parts[i]!) })) })
+    const folder = await newDir()
+    const plan = await planFor(sys, folder, transportTo(host))
+    const result = await runDownload(sys, plan, { folder, totalBytes: plan.totalBytes }, transportTo(host), { signal: signal() })
+    if (!('check' in result)) throw new Error(`expected an image, got ${JSON.stringify(result)}`)
+    expect(result.checked).toBe(true)
+    expect(result.partChecks.map((c) => c.status)).toEqual(names.map(() => 'matched'))
+    expect(result.check.sha256).toBe(sha256(image))
+    expect(result.hashNote).toMatch(/every part matches its SHA-256 from GitHub/)
+    expect(result.hashNote).toMatch(/not a hash the project published/)
+  })
+
+  it('a wrong second part is removed and named; the good first part stays; nothing is unpacked', async () => {
+    const { names, parts } = await splitSource()
+    names.forEach((n, i) => host.put('/' + n, parts[i]!))
+    const corrupt = Buffer.from(parts[1]!)
+    corrupt.writeUInt8(corrupt[1000]! ^ 0xff, 1000)
+    host.put('/' + names[1], corrupt)
+    const sys = system({ downloads: names.map((n, i) => ({ name: n, url: `${FILE_HOST}/${n}`, sha256: sha256(parts[i]!) })) })
+    const folder = await newDir()
+    const plan = await planFor(sys, folder, transportTo(host))
+    const stop = await runDownload(sys, plan, { folder, totalBytes: plan.totalBytes }, transportTo(host), { signal: signal() })
+    expect(stop).toMatchObject({ ok: false, stop: 'wrong-hash', name: names[1] })
+    const left = await readdir(folder)
+    expect(left).toContain(names[0])
+    expect(left).not.toContain(names[1])
+    expect(left.some((n) => n.endsWith('.img'))).toBe(false)
+  })
+
+  it('a part with no digest is not checked, and the result never says checked', async () => {
+    const { names, parts } = await splitSource()
+    names.forEach((n, i) => host.put('/' + n, parts[i]!))
+    const sys = system({ downloads: names.map((n, i) => ({ name: n, url: `${FILE_HOST}/${n}`, sha256: i === 0 ? sha256(parts[0]!) : null })) })
+    const folder = await newDir()
+    const plan = await planFor(sys, folder, transportTo(host))
+    const result = await runDownload(sys, plan, { folder, totalBytes: plan.totalBytes }, transportTo(host), { signal: signal() })
+    if (!('check' in result)) throw new Error(`expected an image, got ${JSON.stringify(result)}`)
+    expect(result.checked).toBe(false)
+    expect(result.hashNote).toMatch(new RegExp(`^Checked: 1 of ${names.length} parts match`))
+    expect(result.hashNote).toContain(names[1]!)
   })
 })

@@ -90,7 +90,7 @@ describe('listing the images', () => {
   })
 
   it('a release without images lists nothing; a bad release object gives no result', () => {
-    expect(parseRelease({ tag_name: 'v1', assets: [asset('notes.txt')] }, { owner: OWNER, repo: REPO })).toEqual({ ok: true, tag: 'v1', items: [] })
+    expect(parseRelease({ tag_name: 'v1', assets: [asset('notes.txt')] }, { owner: OWNER, repo: REPO })).toEqual({ ok: true, tag: 'v1', items: [], noFiles: false })
     expect(parseRelease({ assets: [] }, { owner: OWNER, repo: REPO })).toEqual({ ok: false })
     expect(parseRelease('nope', { owner: OWNER, repo: REPO })).toEqual({ ok: false })
   })
@@ -158,7 +158,8 @@ describe('a stalled connection is a lost connection', () => {
     const name = 'stall.img'
     const sys: SystemEntry = {
       id: 's', name: 'S', summary: '', releases: 'https://github.com/a/b/releases', guide: 'g', publishedHash: null, minCardBytes: 1, warnings: [], cloneWarnings: [], boards: [], sources: [], checked: '2026-12-29',
-      downloads: [{ name, url: 'https://files.example/stall.img' }]
+      downloads: [{ name, url: 'https://files.example/stall.img' }],
+      handhelds: []
     }
     const transport: Transport = async (url, init) => {
       const res = await fetch(base + new URL(url).pathname, { headers: init.headers, redirect: 'manual', signal: init.signal })

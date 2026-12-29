@@ -21,6 +21,7 @@ import {
   type Transport
 } from '../core/system-download'
 import { SYSTEMS, type SystemEntry } from '../core/systems'
+import { readHandheld } from '../core/handheld-match'
 
 export const DOWNLOAD_EVENT = 'download:event'
 const STATE_FILE = 'system-download.json'
@@ -42,8 +43,8 @@ export interface PlanView {
 
 export type DownloadEvent =
   | { kind: 'progress'; systemId: string; name: string; done: number; size: number }
-  | { kind: 'stopped'; systemId: string; stop: DownloadStop; text: string; resumable: boolean }
-  | { kind: 'done'; systemId: string; view: unknown; hashNote: string }
+  | { kind: 'stopped'; systemId: string; stop: DownloadStop; text: string; resumable: boolean; name: string | null }
+  | { kind: 'done'; systemId: string; view: unknown; hashNote: string; checked: boolean; partChecks: { name: string; status: string }[] }
 
 interface PendingItem {
   tag: string
@@ -123,11 +124,12 @@ function itemToPending(tag: string, item: ReleaseItem): PendingItem {
 }
 
 function pendingSystem(system: SystemEntry, pending: PendingItem): SystemEntry {
-  return { ...system, downloads: pending.parts.map((p) => ({ name: p.name, url: p.url })), publishedHash: null }
+  return { ...system, downloads: pending.parts.map((p) => ({ name: p.name, url: p.url, sha256: p.sha256 })), publishedHash: null }
 }
 
-/** The checksum for a file, from the release digest or a small checksum file. Null when none names it. */
+/** The checksum for a file: its release digest, or a checksum file in the release. Parts carry their own digests. */
 async function checksumOf(transport: Transport, item: ReleaseItem, signal: AbortSignal): Promise<{ sha256: string | null; from: 'release-digest' | 'checksum-file' | 'none' }> {
+  if (item.parts.length > 0 && item.parts.every((p) => p.sha256)) return { sha256: null, from: 'release-digest' }
   if (item.sha256) return { sha256: item.sha256, from: 'release-digest' }
   if (!item.checksumUrl) return { sha256: null, from: 'none' }
   const opened = await openFollowing(transport, item.checksumUrl, {}, signal).catch(() => null)
@@ -184,14 +186,19 @@ export function registerDownloadHandlers(host: DownloadHost): void {
     return {
       ok: true as const,
       tag: result.tag,
-      items: result.items.map((i) => ({
-        id: i.id,
-        label: i.label,
-        size: i.size,
-        date: i.date,
-        parts: i.parts.length,
-        broken: i.broken
-      }))
+      noFiles: result.noFiles,
+      items: result.items.map((i) => {
+        const reading = readHandheld(i.label, system.handhelds)
+        return {
+          id: i.id,
+          label: i.label,
+          size: i.size,
+          date: i.date,
+          parts: i.parts.length,
+          broken: i.broken,
+          handheld: { group: reading.group, match: reading.match, chip: reading.chip, source: reading.source }
+        }
+      })
     }
   })
 
@@ -231,7 +238,8 @@ export function registerDownloadHandlers(host: DownloadHost): void {
       const planned = await planDownload(pendingSystem(system, s.pending), folder, transport(), { signal: ctl.signal })
       if (!planned.ok) return { ok: false as const, text: STOP_TEXT[planned.stop] }
       const item = { id: 'pending', label: s.pending.label, parts: [], size: 0, date: s.pending.parts[0]?.date ?? null, broken: false, sha256: s.pending.sha256, checksumUrl: null } as ReleaseItem
-      return { ok: true as const, plan: planView(item, planned.plan, s.pending.sha256 ? 'checksum-file' : 'none', folder) }
+      const perPart = s.pending.parts.every((p) => p.sha256)
+      return { ok: true as const, plan: planView(item, planned.plan, perPart ? 'release-digest' : s.pending.sha256 ? 'checksum-file' : 'none', folder) }
     }
     const look = looks.get(system.id)
     if (!look) return { ok: false as const, text: 'Look for the newest version first.' }
@@ -285,7 +293,7 @@ export function registerDownloadHandlers(host: DownloadHost): void {
             st.lastTag = pending.tag
             st.pending = null
           })
-          sendTo(sender, { kind: 'done', systemId: system.id, view, hashNote: result.hashNote })
+          sendTo(sender, { kind: 'done', systemId: system.id, view, hashNote: result.hashNote, checked: result.checked, partChecks: result.partChecks })
           return
         }
         if (run.stopRequested) {
@@ -296,7 +304,7 @@ export function registerDownloadHandlers(host: DownloadHost): void {
           await saveSystemState(stateDir(), system.id, (st) => {
             st.pending = null
           })
-          sendTo(sender, { kind: 'stopped', systemId: system.id, stop: 'paused', text: 'Stopped. What was downloaded has been removed.', resumable: false })
+          sendTo(sender, { kind: 'stopped', systemId: system.id, stop: 'paused', text: 'Stopped. What was downloaded has been removed.', resumable: false, name: null })
           return
         }
         const resumable = result.stop === 'paused' || result.stop === 'lost' || result.stop === 'incomplete'
@@ -305,9 +313,9 @@ export function registerDownloadHandlers(host: DownloadHost): void {
             st.pending = null
           })
         }
-        sendTo(sender, { kind: 'stopped', systemId: system.id, stop: result.stop, text: STOP_TEXT[result.stop], resumable })
+        sendTo(sender, { kind: 'stopped', systemId: system.id, stop: result.stop, text: STOP_TEXT[result.stop], resumable, name: result.name ?? null })
       } catch {
-        sendTo(sender, { kind: 'stopped', systemId: system.id, stop: 'lost', text: STOP_TEXT.lost, resumable: true })
+        sendTo(sender, { kind: 'stopped', systemId: system.id, stop: 'lost', text: STOP_TEXT.lost, resumable: true, name: null })
       } finally {
         active.delete(system.id)
         lastProgress.delete(system.id)

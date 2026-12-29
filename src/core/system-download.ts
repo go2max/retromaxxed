@@ -68,7 +68,7 @@ export const STOP_TEXT: Record<DownloadStop, string> = {
   incomplete: 'The download ended before the whole file arrived. Press Download to continue.',
   'missing-part': 'A numbered part is missing or was not downloaded in full, so the image cannot be made. No image was made.',
   'press-mismatch': 'The size or folder changed since it was shown. Nothing was downloaded. Check again.',
-  'wrong-hash': 'The hash does not match what was typed. The image was not unpacked.',
+  'wrong-hash': 'A part does not match its SHA-256 from GitHub. That part was removed; the parts before it were kept. Press Download again to fetch it.',
   'unpack-failed': 'The downloaded file could not be unpacked into an image.'
 }
 
@@ -334,9 +334,19 @@ export async function planDownload(system: SystemEntry, folder: string, transpor
   }
 }
 
+/** One file's check. 'matched' only against a digest; 'no-digest' means nothing was checked for it. */
+export interface PartCheck {
+  name: string
+  status: 'matched' | 'no-digest'
+}
+
 export interface DownloadResult {
   /** The file the unpack step read: the first part, or the single file. */
   archive: string
+  /** Every part, in order, with what was checked for it. */
+  partChecks: PartCheck[]
+  /** True only when every part had a digest and matched it. */
+  checked: boolean
   /** The checked image, from the existing unpack step. */
   check: Extract<ImageCheck, { ok: true }>
   /** The hash outcome. Nothing is compared unless a typed hash was given. */
@@ -375,6 +385,7 @@ export async function runDownload(
     timer = setTimeout(() => link.abort(), options.stallMs ?? STALL_MS)
   }
   const inner: Options = { ...options, signal: link.signal, onProgress: (p) => (arm(), options.onProgress?.(p)) }
+  const partChecks: PartCheck[] = []
   try {
     arm()
     for (const file of plan.files) {
@@ -384,6 +395,19 @@ export async function runDownload(
         return { ok: false as const, stop: 'lost' as const, name: file.name }
       })
       if (result !== null) return result
+      // Each part is checked against its own digest as soon as it is complete. A wrong part is removed and named.
+      if (file.sha256) {
+        const h = await hashFile(`${plan.folder}/${file.name}`, user)
+        if (h === 'cancelled') return { ok: false, stop: 'paused', name: file.name }
+        if (h.sha256 !== file.sha256.toLowerCase()) {
+          await rm(`${plan.folder}/${file.name}`, { force: true })
+          await rm(`${plan.folder}/${file.name}.state.json`, { force: true })
+          return { ok: false, stop: 'wrong-hash', name: file.name, detail: 'digest' }
+        }
+        partChecks.push({ name: file.name, status: 'matched' })
+      } else {
+        partChecks.push({ name: file.name, status: 'no-digest' })
+      }
     }
   } finally {
     clearTimeout(timer)
@@ -402,7 +426,8 @@ export async function runDownload(
   const typed = options.typedHash?.trim() ? options.typedHash.trim() : null
 
   let archiveHashes: ComputedFile[] = []
-  if (typed !== null && of !== 'image') {
+  // A typed hash (or a checksum file's) belongs to a single file. Parts are checked against their own digests above.
+  if (typed !== null && of !== 'image' && plan.files.length === 1) {
     const h = await hashFile(archive, user)
     if (h === 'cancelled') return { ok: false, stop: 'paused' }
     archiveHashes = [{ role: 'download', name: plan.files[0]!.name, hashes: h }]
@@ -423,10 +448,8 @@ export async function runDownload(
   let hashNote: string
   if (typed === null) {
     hash = compareTyped('', published, of, [])
-    hashNote =
-      published === null
-        ? 'The project publishes no hash for this image, so nothing was compared.'
-        : `The project publishes a ${published.toUpperCase()} hash. Paste it to compare; nothing was compared yet.`
+    hashNote = digestNote(partChecks)
+    if (published !== null) hashNote += ` The project publishes a ${published.toUpperCase()} hash of ${of === 'image' ? 'the image' : 'the download'}. Paste it to compare; nothing was compared with it yet.`
   } else if (of === 'image') {
     const image = await hashFile(check.path, user)
     if (image === 'cancelled') return { ok: false, stop: 'paused' }
@@ -437,7 +460,18 @@ export async function runDownload(
     hash = compareTyped(typed, published, of, archiveHashes)
     hashNote = hash.note
   }
-  return { archive, check, hash, hashNote }
+  const checked = partChecks.length > 0 && partChecks.every((c) => c.status === 'matched')
+  return { archive, partChecks, checked, check, hash, hashNote }
+}
+
+/** What GitHub's digests showed, in plain words. Never says "checked" unless every part matched. */
+export function digestNote(checks: readonly PartCheck[]): string {
+  const proof = 'A SHA-256 from GitHub shows the download is complete and the same as on GitHub. It is not a hash the project published.'
+  if (checks.length === 0) return 'Nothing was checked against a digest.'
+  const missing = checks.filter((c) => c.status !== 'matched').map((c) => c.name)
+  if (missing.length === 0) return `Checked: every part matches its SHA-256 from GitHub. ${proof}`
+  const ok = checks.length - missing.length
+  return `Checked: ${ok} of ${checks.length} parts match their SHA-256 from GitHub. Not checked, no digest from GitHub: ${missing.join(', ')}. ${ok > 0 ? proof : ''}`.trim()
 }
 
 /** Downloads one file. Returns null when it is complete, or the stop. */

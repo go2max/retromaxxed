@@ -1,34 +1,35 @@
 # 23: Download a system image inside the app
 
 ## What it does
-Looks up a project's newest GitHub release, lists its image files, and downloads the one chosen in the move flow's
-"Download it" step (beside "Open the release page"). Partial files resume; the finished archive goes to the existing
-unpack-and-check step. Nothing is written to a card here.
+Looks up a project's newest GitHub release and lists its image files. The chosen file (or each numbered part) is
+downloaded, each part is checked against its own GitHub digest, and the archive goes to the existing unpack-and-check
+step. Nothing is written to a card here.
 
 ## Files
-- `src/core/system-download.ts`: download plan, press, resume, redirects, stall = lost, newer-release check.
-- `src/core/release-lookup.ts`: releases address, one request to the release API, asset checks, grouping, checksums.
-- `src/main/download-ipc.ts`: window calls (ids only), events, state file (last tag, pending item).
-- `src/renderer/src/move/DownloadPanel.tsx`: the panel; placed in `StepSystem.tsx` (`StepDownload`).
-- `src/main/move.ts`: image record extracted to `recordCheckedImage`, shared by a chosen file and a download.
-- `src/preload/index.ts`: `download` API. `src/core/systems.ts`: optional `downloads` (unused by the lookup now).
+- `src/core/system-download.ts`: plan, press, resume, redirects, stall = lost, per-part digest, newer-release check.
+- `src/core/release-lookup.ts`: releases address, one request, asset checks, grouping, checksum file, no-files flag.
+- `src/core/handheld-match.ts`: which handheld a file name is for, from the sourced list only.
+- `src/core/systems.ts`: `downloads` (with optional sha256) and `handhelds` (name, chip, source), read with checks.
+- `data/systems.json`: `handhelds` for dArkOS: RG351MP = rk3326, source build_rg351mp.sh (`CHIPSET=rk3326`).
+- `src/main/download-ipc.ts`, `src/renderer/src/move/DownloadPanel.tsx`, `src/preload/index.ts`.
 
 ## Decisions
-- Addresses come from the release API, for the repo of the `releases` address only (strict pattern). Assets need the
-  exact prefix https://github.com/<owner>/<repo>/releases/download/, a safe name, a whole size. A digest counts only as
-  sha256 with 64 hex. A checksum file is read at plan time, only when no digest exists.
-- Sleep or silence for 60 s is a lost connection. Pause and stop go to the person's signal only.
-- Stop removes the partial files. Pause keeps them. A changed file is removed; the person presses again.
-- Test-only: `RK_TEST_DOWNLOAD_BASE` (127.0.0.1 only) is ignored in a packaged app.
-- Folder: the app's own folder, shown by name only.
+- A digest from GitHub proves the copy is complete and the same as on GitHub. It is not a project-published hash.
+  The window says "Checked" only when every part matched. A part with no digest is named as not checked.
+- A wrong part is removed and named; the parts before it stay. Parts are hashed after they complete, not while they stream.
+- Only one typed hash belongs to a single file; numbered parts use their own digests.
+- Handheld: a listed RK3326 name is shown first; a listed other-chip name is counted, not offered; anything else is
+  under "Others" with "We don't know which handheld this is for". No guessing from names.
+- An empty asset list is "keeps its files somewhere else", not an error. No links are taken from release text.
+- Text bodies are read as bytes, then decoded once.
 
 ## Not done or not tested
-- "Set up my new cards" has no image step: its system card is copied from the old card. Not wired there.
-- No suggestion of one file: the data names no file-to-handheld match.
-- Real GitHub untested (no internet). Screenshots use a made-up release server.
-- The main handlers have no unit tests; the core and lookup have 61 tests.
+- No RK3566 name is sourced yet, so no file is marked "another chip". Needs a source (e.g. build_rg353m.sh).
+- The sample card's board is only listed under dArkOSRE, which has no handheld names; no picture shows the RK3326 group.
+- No file-to-board suggestion: the data links no release file to the person's board.
+- Real GitHub untested. Pictures use a made-up release server.
+- Main handlers have no unit tests; core, lookup and shape tests run (61 + new).
+- Pre-existing failures on origin/batch-19 (handheld-tester, handheld-find) are not from this branch.
 
 ## If this breaks, look at
-- `download-ipc.ts` `download:start` (press check, record, state) and `planView`.
-- `release-lookup.ts` `validAssets` (asset checks) and `lookupLatest` (status to reason).
-- `DownloadPanel.tsx` state flow (`stopped`, `running`, `plan`).
+- `runDownload` (per-part digest, `digestNote`), `readHandheld`, `validAssets`, and `DownloadPanel` list grouping.

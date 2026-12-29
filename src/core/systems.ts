@@ -25,6 +25,18 @@ export interface SystemEntry extends SystemInfo {
    * Two or more entries are numbered parts (.001, .002 ...). Empty when no direct address is listed: the browser button stays.
    */
   downloads: SystemDownload[]
+  /** Handheld names found in file names, with the chip each one is for and where that is stated. Empty when unknown. */
+  handhelds: HandheldPattern[]
+}
+
+export type HandheldChip = 'rk3326' | 'rk3566'
+
+export interface HandheldPattern {
+  /** A handheld's name as it appears in file names, such as RG351MP. Matched whole, without case. */
+  match: string
+  chip: HandheldChip
+  /** https address of the project's own file that states the chip. */
+  source: string
 }
 
 export interface SystemDownload {
@@ -32,6 +44,8 @@ export interface SystemDownload {
   name: string
   /** https address. */
   url: string
+  /** SHA-256 of this file as GitHub gives it for the release. Proves the copy is complete and the same as on GitHub. Optional. */
+  sha256?: string | null
 }
 
 const GROUPS: readonly BoardGroup[] = ['original', 'clone', 'soy-sauce']
@@ -95,7 +109,30 @@ function toEntry(item: unknown): SystemEntry | null {
     boards,
     sources,
     checked: s.checked,
-    downloads: readDownloads(s.downloads)
+    downloads: readDownloads(s.downloads),
+    handhelds: readHandhelds(s.handhelds)
+  }
+}
+
+/** Handheld patterns with a sourced chip. Bad entries are dropped one by one. */
+function readHandhelds(raw: unknown): HandheldPattern[] {
+  if (!Array.isArray(raw)) return []
+  const out: HandheldPattern[] = []
+  for (const item of raw) {
+    const h = item as Record<string, unknown>
+    if (!isText(h?.match) || !/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$/.test(h.match)) continue
+    if (h.chip !== 'rk3326' && h.chip !== 'rk3566') continue
+    if (!isText(h.source) || !isHttpsAddress(h.source)) continue
+    out.push({ match: h.match, chip: h.chip, source: h.source })
+  }
+  return out
+}
+
+function isHttpsAddress(text: string): boolean {
+  try {
+    return new URL(text).protocol === 'https:'
+  } catch {
+    return false
   }
 }
 

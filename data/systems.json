@@ -237,7 +237,8 @@
           "url": "https://github.com/southoz/dArkOSRE-R36/wiki/Firmware-Installation"
         }
       ],
-      "checked": "2026-12-27"
+      "checked": "2026-12-27",
+      "handhelds": []
     },
     {
       "id": "darkosen",
@@ -541,7 +542,8 @@
         }
       ],
       "checked": "2026-12-27",
-      "writeWith": "rufus"
+      "writeWith": "rufus",
+      "handhelds": []
     },
     {
       "id": "darkos",
@@ -568,7 +570,14 @@
           "url": "https://github.com/christianhaitian/dArkOS/wiki"
         }
       ],
-      "checked": "2026-12-27"
+      "checked": "2026-12-27",
+      "handhelds": [
+        {
+          "match": "RG351MP",
+          "chip": "rk3326",
+          "source": "https://github.com/christianhaitian/dArkOS/blob/master/build_rg351mp.sh"
+        }
+      ]
     },
     {
       "id": "arkos4clone",
@@ -603,7 +612,8 @@
           "url": "https://github.com/lcdyk0517/arkos4clone/wiki/Installation"
         }
       ],
-      "checked": "2026-12-27"
+      "checked": "2026-12-27",
+      "handhelds": []
     }
   ]
 }

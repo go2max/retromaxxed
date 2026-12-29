@@ -48,9 +48,12 @@ export interface ReleaseItem {
   date: string | null
   /** Set when the numbers have a gap: the item is listed but can't be downloaded. */
   broken: boolean
-  /** Checksum for the item: from the release digest, or null (then a small checksum file may be read at start). */
+  /**
+   * Checksum for a single-file item: its release digest, or null. Numbered parts have a digest each (on `parts`), so
+   * this is null for them.
+   */
   sha256: string | null
-  /** A checksum file in the same release that may name this item, read only when the item is started. */
+  /** A checksum file in the same release that may name a single-file item, read when it is planned. Null for parts. */
   checksumUrl: string | null
 }
 
@@ -65,7 +68,7 @@ export const LOOKUP_TEXT: Record<LookupFailure, string> = {
 }
 
 export type LookupResult =
-  | { ok: true; tag: string; items: ReleaseItem[] }
+  | { ok: true; tag: string; items: ReleaseItem[]; noFiles: boolean }
   | { ok: false; reason: LookupFailure }
 
 type Asset = { name: unknown; browser_download_url: unknown; size: unknown; updated_at?: unknown; digest?: unknown }
@@ -111,7 +114,7 @@ export function groupImages(files: ReleaseFile[], checksums: ReleaseFile[]): Rel
   for (const [label, g] of groups) {
     const parts: ReleaseFile[] = g.single ? [g.single] : g.parts.sort((a, b) => a.n - b.n).map((p) => p.file)
     const broken = !g.single && g.parts.some((p, i) => p.n !== i + 1)
-    const first = parts[0]!
+    const single = g.single
     const checksum = checksums.find((c) => c.name.toLowerCase() === `${label.toLowerCase()}.sha256` || c.name.toLowerCase() === `${label.toLowerCase()}.sha256sum`) ?? checksums.find((c) => /sha256/i.test(c.name)) ?? null
     items.push({
       id: '',
@@ -120,8 +123,8 @@ export function groupImages(files: ReleaseFile[], checksums: ReleaseFile[]): Rel
       size: parts.reduce((s, p) => s + p.size, 0),
       date: parts.map((p) => p.date).filter((d): d is string => d !== null).sort().pop() ?? null,
       broken,
-      sha256: g.single ? g.single.sha256 : first.sha256,
-      checksumUrl: (g.single ? g.single.sha256 : first.sha256) ? null : checksum?.url ?? null
+      sha256: single ? single.sha256 : null,
+      checksumUrl: single && !single.sha256 ? checksum?.url ?? null : null
     })
   }
   items.sort((a, b) => (a.label < b.label ? -1 : a.label > b.label ? 1 : 0))
@@ -130,7 +133,7 @@ export function groupImages(files: ReleaseFile[], checksums: ReleaseFile[]): Rel
 }
 
 /** Reads a release object from the API. Pure: the caller gives the parsed JSON. */
-export function parseRelease(json: unknown, repo: RepoRef): { ok: true; tag: string; items: ReleaseItem[] } | { ok: false } {
+export function parseRelease(json: unknown, repo: RepoRef): { ok: true; tag: string; items: ReleaseItem[]; noFiles: boolean } | { ok: false } {
   if (typeof json !== 'object' || json === null) return { ok: false }
   const r = json as { tag_name?: unknown; published_at?: unknown; assets?: unknown }
   if (typeof r.tag_name !== 'string' || r.tag_name.length === 0 || r.tag_name.length > 64) return { ok: false }
@@ -138,12 +141,15 @@ export function parseRelease(json: unknown, repo: RepoRef): { ok: true; tag: str
   const files = validAssets(r.assets, repo, fallback)
   const checksums = files.filter((f) => /\.sha256(sum)?$/i.test(f.name) || /sha256sums?/i.test(f.name)).filter((f) => f.size <= MAX_CHECKSUM_BYTES)
   const images = files.filter((f) => !checksums.includes(f))
-  return { ok: true, tag: r.tag_name, items: groupImages(images, checksums) }
+  // An empty asset list is not an error: the project keeps its files somewhere else.
+  const noFiles = Array.isArray(r.assets) && r.assets.length === 0
+  return { ok: true, tag: r.tag_name, items: groupImages(images, checksums), noFiles }
 }
 
 /** Reads a body with a byte limit. Null when it is too big or unreadable. */
 export async function readLimited(reply: Reply, limit: number): Promise<string | null> {
-  let text = ''
+  // Bytes first, then one decode: a letter split across two chunks must not be broken.
+  const parts: Uint8Array[] = []
   let bytes = 0
   for await (const chunk of reply.body) {
     bytes += chunk.length
@@ -151,9 +157,9 @@ export async function readLimited(reply: Reply, limit: number): Promise<string |
       reply.discard()
       return null
     }
-    text += Buffer.from(chunk).toString('utf8')
+    parts.push(chunk)
   }
-  return text
+  return Buffer.concat(parts).toString('utf8')
 }
 
 /** One request to GitHub's release API for the repository of the releases address. */
@@ -182,7 +188,7 @@ export async function lookupLatest(transport: Transport, releasesUrl: string, si
     const text = await readLimited(reply, MAX_RELEASE_JSON_BYTES)
     if (text === null) return { ok: false, reason: 'broken' }
     const parsed = parseRelease(JSON.parse(text), repo)
-    return parsed.ok ? { ok: true, tag: parsed.tag, items: parsed.items } : { ok: false, reason: 'broken' }
+    return parsed.ok ? { ok: true, tag: parsed.tag, items: parsed.items, noFiles: parsed.noFiles } : { ok: false, reason: 'broken' }
   } catch {
     return { ok: false, reason: 'offline' }
   } finally {

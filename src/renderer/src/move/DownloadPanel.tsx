@@ -10,6 +10,7 @@ interface ListItem {
   date: string | null
   parts: number
   broken: boolean
+  handheld: { group: 'rk3326' | 'other-chip' | 'unknown'; match: string | null; chip: string | null; source: string | null }
 }
 interface Plan {
   itemId: string
@@ -47,7 +48,7 @@ export function DownloadPanel(props: {
   const api = window.studio.download
   const [status, setStatus] = useState<Status | null>(null)
   const [newer, setNewer] = useState<string | null>(null)
-  const [list, setList] = useState<{ tag: string; items: ListItem[] } | null>(null)
+  const [list, setList] = useState<{ tag: string; items: ListItem[]; noFiles: boolean } | null>(null)
   const [looking, setLooking] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const [plan, setPlan] = useState<Plan | null>(null)
@@ -105,8 +106,8 @@ export function DownloadPanel(props: {
     setMessage(null)
     setPlan(null)
     try {
-      const r = (await api.look(systemId)) as { ok: true; tag: string; items: ListItem[] } | { ok: false; text: string }
-      if (r.ok) setList({ tag: r.tag, items: r.items })
+      const r = (await api.look(systemId)) as { ok: true; tag: string; items: ListItem[]; noFiles: boolean } | { ok: false; text: string }
+      if (r.ok) setList({ tag: r.tag, items: r.items, noFiles: r.noFiles })
       else {
         setList(null)
         setMessage(r.text)
@@ -189,12 +190,20 @@ export function DownloadPanel(props: {
         </p>
       )}
 
-      {list && !running && !plan && (
+      {list && !running && !plan && list.noFiles && (
+        <p className="callout" role="status">
+          This project keeps its files somewhere else. Open the download page, then choose the finished file here.
+        </p>
+      )}
+
+      {list && !running && !plan && !list.noFiles && (
         <div>
           <p className="muted">Release {list.tag}. Choose the file you want.</p>
-          {list.items.length === 0 && <p className="callout">This release has no image files. Use the browser button.</p>}
-          <ul className="rows">
-            {list.items.map((item) => (
+          {(() => {
+            const shown = list.items.filter((i) => i.handheld.group === 'rk3326')
+            const others = list.items.filter((i) => i.handheld.group === 'other-chip')
+            const unknown = list.items.filter((i) => i.handheld.group === 'unknown')
+            const row = (item: ListItem) => (
               <li key={item.id}>
                 <button className="link" disabled={item.broken || planning} onClick={() => void choose(item.id)}>
                   {item.label}
@@ -204,10 +213,30 @@ export function DownloadPanel(props: {
                   {item.date ? `, ${item.date}` : ''}
                   {item.parts > 1 ? `, ${item.parts} parts` : ''}
                 </span>
+                {item.handheld.match && <span className="muted"> For {item.handheld.match} ({item.handheld.chip === 'rk3326' ? 'RK3326' : item.handheld.chip}), as the project states.</span>}
                 {item.broken && <span className="callout"> A part is missing from the release.</span>}
               </li>
-            ))}
-          </ul>
+            )
+            return (
+              <>
+                {shown.length > 0 && (
+                  <>
+                    <p>For RK3326 handhelds</p>
+                    <ul className="rows">{shown.map(row)}</ul>
+                  </>
+                )}
+                {others.length > 0 && <p className="muted">{others.length === 1 ? '1 file is' : `${others.length} files are`} for handhelds with another chip. Not offered here.</p>}
+                {unknown.length > 0 && (
+                  <>
+                    <p>Others</p>
+                    <p className="muted">We don't know which handheld this is for. Choose one only if you know it is yours.</p>
+                    <ul className="rows">{unknown.map(row)}</ul>
+                  </>
+                )}
+                {shown.length === 0 && unknown.length === 0 && others.length === 0 && <p className="callout">This release has no image files. Use the browser button.</p>}
+              </>
+            )
+          })()}
         </div>
       )}
 
