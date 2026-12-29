@@ -11,8 +11,12 @@ import {
   addResult,
   answerPending,
   deleteCard,
+  carryCandidates,
+  carryHistory,
+  dropCarry,
   keyFor,
   loadCard,
+  markFormatted,
   nodeHealthStore,
   renameCard,
   middleWrite,
@@ -138,6 +142,8 @@ export async function recordFormat(drive: Drive, ready: boolean, startMs: number
     summary: ready ? 'Card made ready for games.' : 'Making the card ready for games did not finish.',
     seconds: secondsSince(startMs)
   })
+  // A finished format may change the card's fingerprint. Leave a note so the app can ask once whether it is the same card.
+  if (ready) await markFormatted(healthStore(), drive, localDate()).catch(() => false)
 }
 
 // ---- The window's view. Numbers and words only. ----
@@ -209,6 +215,8 @@ async function statusOf(context: ToolContext) {
     }
   }
   const loaded = await loadCard(healthStore(), key, localDate())
+  const candidates = await carryCandidates(healthStore(), context.drive).catch(() => [])
+  const carry = candidates[0] ? { oldKey: candidates[0].oldKey, date: candidates[0].date } : null
   const groups = loaded.pending?.groups ?? []
   const heldErrors = groups.flatMap((g) => g.lines.map(warningForLine).filter((w) => w !== null))
   const setAsideNote =
@@ -223,7 +231,8 @@ async function statusOf(context: ToolContext) {
     question: groups[0] ? questionView(groups[0]) : null,
     questions: groups.map(questionView),
     heldWarnings: heldErrors,
-    setAside: loaded.setAside
+    setAside: loaded.setAside,
+    carry
   }
 }
 
@@ -245,6 +254,23 @@ export const tool: MainTool = {
       if (key === null) return { status: 'unknown' as const, message: "This computer didn't report the card's sizes." }
       const outcome = await answerPending(healthStore(), context.drive, choice, localDate())
       return { ...outcome, view: await statusOf(context) }
+    },
+
+    /** "Yes, the same card with a new life": the history goes on under this card's new fingerprint. */
+    async carryYes(context, args) {
+      const oldKey = (args as { oldKey?: unknown } | null)?.oldKey
+      const candidates = await carryCandidates(healthStore(), context.drive).catch(() => [])
+      if (typeof oldKey !== 'string' || !candidates.some((c) => c.oldKey === oldKey)) return { status: 'failed' as const, message: 'That question is no longer waiting.', view: await statusOf(context) }
+      const outcome = await carryHistory(healthStore(), context.drive, oldKey, localDate())
+      return { ...outcome, view: await statusOf(context) }
+    },
+
+    /** "No, it is a different card": the old history stays where it was, and the question is not asked again. */
+    async carryNo(context, args) {
+      const oldKey = (args as { oldKey?: unknown } | null)?.oldKey
+      const candidates = await carryCandidates(healthStore(), context.drive).catch(() => [])
+      if (typeof oldKey === 'string' && candidates.some((c) => c.oldKey === oldKey)) await dropCarry(healthStore(), oldKey).catch(() => undefined)
+      return { status: 'done' as const, message: 'The new card starts its own history.', view: await statusOf(context) }
     },
 
     /** "This is a different card": moves the card's latest result to a new card with the same name. */

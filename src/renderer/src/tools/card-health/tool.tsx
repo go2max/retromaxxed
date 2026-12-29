@@ -46,6 +46,8 @@ interface View {
   question: Question | null
   heldWarnings: { kind: 'error' | 'slow' | 'small'; text: string }[]
   setAside: string[]
+  /** A format left this card's history under an old fingerprint. Null when there is nothing to ask. */
+  carry: { oldKey: string; date: string } | null
 }
 
 const KIND_WORD: Record<Row['kind'], string> = {
@@ -267,6 +269,32 @@ function QuestionBox({ question, run, busy, onChanged }: { question: Question; r
   )
 }
 
+/** Asked once, on the card's page, after a format changed the card's fingerprint. Only a yes moves the history. */
+function CarryAsk({ carry, run, busy, onChanged }: { carry: { oldKey: string; date: string }; run: ToolScreenProps['run']; busy: boolean; onChanged: (view: View) => void }) {
+  const [note, setNote] = useState<string | null>(null)
+  const answer = async (action: 'carryYes' | 'carryNo') => {
+    const result = await run(action, { oldKey: carry.oldKey, confirm: true })
+    setNote(resultNote(result))
+    if (result.ok) onChanged((result.value as { view: View }).view)
+  }
+  return (
+    <section className="health-question" aria-label="Is this the same card?">
+      <p>
+        This card was made ready for games on {carry.date}. Is it the same card with a new life? If yes, its earlier results go on here. If no, it starts a new history.
+      </p>
+      <div className="health-actions">
+        <button type="button" onClick={() => void answer('carryYes')} disabled={busy}>
+          Yes, the same card
+        </button>
+        <button type="button" onClick={() => void answer('carryNo')} disabled={busy}>
+          No, it is a different card
+        </button>
+      </div>
+      {note && <p className="muted" role="status">{note}</p>}
+    </section>
+  )
+}
+
 function HealthScreen({ run }: ToolScreenProps) {
   const [view, setView] = useState<View | null>(null)
   const [busy, setBusy] = useState(false)
@@ -316,6 +344,8 @@ function HealthScreen({ run }: ToolScreenProps) {
       {view.question && (
         <QuestionBox question={view.question} run={run} busy={busy} onChanged={changed} />
       )}
+
+      {view.carry && <CarryAsk carry={view.carry} run={run} busy={busy} onChanged={changed} />}
 
       {view.state === 'none' && !view.question && (
         <p className="muted">
