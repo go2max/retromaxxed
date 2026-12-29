@@ -202,7 +202,200 @@ function Screen({ run, cancel }: ToolScreenProps) {
           {message}
         </p>
       )}
+      <FullInstall run={run} cancel={cancel} />
     </div>
+  )
+}
+
+interface FullRead {
+  planId: string
+  fileName: string
+  fileBytes: number
+  checks: { md5: string; cksum: string }
+  version: string | null
+  runtimeCount: number
+  runtimeBytes: number
+  pmCount: number
+  pmBytes: number
+  releasesPage: string
+}
+
+interface FullPreview {
+  planId: string
+  blocked: string | null
+  cardVersion: string | null
+  fileVersion: string | null
+  menuNote: string
+  setAside: { path: string; bytes: number }[]
+  setAsideCount: number
+  setAsideBytes: number
+  notInNew: string[]
+  notInNewCount: number
+  adds: { path: string; bytes: number }[]
+  addCount: number
+  addBytes: number
+  kept: string[]
+  keptCount: number
+  freeBytes: number | null
+  neededBytes: number
+  signature: string
+}
+
+function FullInstall({ run, cancel }: Pick<ToolScreenProps, 'run' | 'cancel'>) {
+  const [busy, setBusy] = useState(false)
+  const [copying, setCopying] = useState(false)
+  const [read, setRead] = useState<FullRead | null>(null)
+  const [preview, setPreview] = useState<FullPreview | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
+  const [done, setDone] = useState<string | null>(null)
+
+  const call = async (action: string, args?: unknown): Promise<Record<string, unknown> | null> => {
+    setBusy(true)
+    setCopying(action === 'fullApply')
+    let result: ToolResult
+    try {
+      result = await run(action, args)
+    } catch {
+      result = { ok: false, reason: 'failed' }
+    }
+    setBusy(false)
+    if (!result.ok) {
+      setMessage(problemText({ ok: false, reason: result.reason }))
+      return null
+    }
+    return result.value as Record<string, unknown>
+  }
+
+  const choose = async () => {
+    setMessage(null)
+    setDone(null)
+    setPreview(null)
+    const value = await call('fullChoose')
+    if (!value) return
+    if (value.status === 'refused') return setMessage(String(value.reason ?? 'Nothing was read.'))
+    if (value.status !== 'chosen') return
+    setRead(value as unknown as FullRead)
+  }
+
+  const previewNow = async () => {
+    if (!read) return
+    setMessage(null)
+    const value = await call('fullPreview', { planId: read.planId })
+    if (!value) return
+    if (value.status === 'refused') return setMessage(String(value.reason ?? 'Nothing was previewed.'))
+    setPreview(value as unknown as FullPreview)
+  }
+
+  const install = async () => {
+    if (!read || !preview) return
+    setMessage(null)
+    const value = await call('fullApply', { planId: read.planId, signature: preview.signature })
+    if (!value) return
+    if (value.status === 'refused') return setMessage(String(value.reason ?? 'Nothing was changed.'))
+    if (value.status === 'done') {
+      const missing = Array.isArray(value.missing) ? value.missing.length : 0
+      setDone(
+        missing === 0
+          ? `PortMaster ${String(value.cardVersion ?? '')} is on the card. Open History to undo it. Undo the newer change first, then the older one.`
+          : 'Some new files are not where they should be. Open History before you eject.'
+      )
+      setRead(null)
+      setPreview(null)
+      return
+    }
+    setMessage(String(value.message ?? 'Nothing was changed. The old PortMaster is back in place.'))
+    setRead(null)
+    setPreview(null)
+  }
+
+  return (
+    <section className="pi-block" aria-label="Full offline PortMaster" style={{ marginTop: '2.5rem' }}>
+      <h3>Full offline PortMaster</h3>
+      <p className="small">
+        Use this when PortMaster says there is no network connection and quits. Download <span className="pi-path">Install.Full.PortMaster.sh</span> yourself from the
+        PortMaster releases page, then choose it here. This app never downloads it and never runs it. The releases page is{' '}
+        <span className="pi-path">https://github.com/PortsMaster/PortMaster-New/releases</span>.
+      </p>
+      {!busy && !read && !done && (
+        <p>
+          <button type="button" className="outline" onClick={() => void choose()}>
+            Choose the downloaded file
+          </button>
+        </p>
+      )}
+      {busy && (
+        <p>
+          <span className="muted small">
+            {copying ? 'Writing to the card. Leave the card in. Stopping now puts the old PortMaster back. ' : 'Reading the file. Nothing on the card is changed yet. '}
+          </span>
+          <button type="button" className="outline" onClick={cancel}>
+            Stop
+          </button>
+        </p>
+      )}
+      {read && !busy && !preview && (
+        <div className="fi-read">
+          <p className="small" style={{ marginBottom: '1rem' }}>
+            {read.fileName} · {sizeText(read.fileBytes)} · file says version {read.version ?? 'not known'}. Checksums:{' '}
+            {read.checks.md5 === 'matched' ? 'MD5 matched' : read.checks.md5 === 'not-given' ? 'no MD5 in the file' : 'MD5 mismatch'}.
+          </p>
+          <p>
+            <button type="button" className="outline" onClick={() => void previewNow()}>
+              Preview
+            </button>
+          </p>
+        </div>
+      )}
+      {preview && !busy && (
+        <div className="fi-preview">
+          {preview.blocked && <p className="callout" role="status">{preview.blocked}</p>}
+          <p className="small">
+            Card now: version {preview.cardVersion ?? 'not known'}. File: version {preview.fileVersion ?? 'not known'}. {preview.menuNote}
+          </p>
+          <p className="small">
+            Set aside (not deleted, undo puts them back): {preview.setAsideCount} files, about {sizeText(preview.setAsideBytes)}.
+          </p>
+          <ul className="pi-list">
+            {preview.setAside.slice(0, 12).map((f) => (
+              <li key={f.path} className="small">
+                {f.path}
+              </li>
+            ))}
+          </ul>
+          {preview.notInNewCount > 0 && (
+            <p className="small">
+              Not in the new zips, so they are set aside and not put back (undo brings them back): {preview.notInNewCount}.
+              {preview.notInNew.length > 0 ? ` ${preview.notInNew.join(', ')}` : ''}
+            </p>
+          )}
+          <p className="small">
+            Added: {preview.addCount} files, about {sizeText(preview.addBytes)}. The card needs that much free. It has{' '}
+            {preview.freeBytes === null ? 'an unknown amount' : sizeText(preview.freeBytes)} free.
+          </p>
+          <p className="small">
+            Kept where they are: {preview.keptCount} file{preview.keptCount === 1 ? '' : 's'} in autoinstall (waiting port zips).
+          </p>
+          <p className="small muted">
+            Copying about 700 MB takes several minutes. Leave the card in and the computer awake.
+          </p>
+          <p>
+            <button type="button" className="primary" onClick={() => void install()} disabled={!!preview.blocked}>
+              Install full PortMaster
+            </button>
+          </p>
+        </div>
+      )}
+      {done && (
+        <p className="callout" role="status">
+          {done}
+        </p>
+      )}
+      {message && (
+        <p className="callout" role="status">
+          {message}
+        </p>
+      )}
+    </section>
   )
 }
 

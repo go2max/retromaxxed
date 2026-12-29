@@ -29,7 +29,7 @@ async function runStatus(opts: { title?: string | null; titleLink?: boolean; pre
     return m[0]
   })
   const script = [
-    'FS="$1"; CARD="$2"; HELPER_VERSION="0.2.0"; BACKGROUNDS="0"; SCREENSAVER=0; RECORD=0',
+    'FS="$1"; CARD="$2"; HELPER_VERSION="0.3.0"; BACKGROUNDS="0"; SCREENSAVER=0; RECORD=0',
     ...functions,
     'write_status theme'
   ].join('\n')
@@ -43,7 +43,7 @@ describe('helper.json system name, written by the handheld', () => {
     const r = await runStatus({ title: 'ArkOS 2.0 (07312025)', prettyName: 'Ubuntu 22.04 LTS' })
     expect(r.system).toBe('ArkOS 2.0 (07312025)')
     expect(r.base).toBe('Ubuntu 22.04 LTS')
-    expect(r.version).toBe('0.2.0')
+    expect(r.version).toBe('0.3.0')
   })
   it('uses PRETTY_NAME for both when the title file is missing', async () => {
     const r = await runStatus({ title: null, prettyName: 'Debian GNU/Linux 12 (bookworm)' })

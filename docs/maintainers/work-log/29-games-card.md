@@ -36,3 +36,19 @@
 - Failed format reported, not ready: met by tests.
 
 **If this breaks, look at** `systemLook` and `decideFormat` in `format-look.ts`, `checkFormatTarget` in `format-check.ts`, `formatInHelper` in `format-helper.ts`, `linuxSteps` / `windowsScript` in `format-plan.ts`.
+
+## Windows check on a virtual disk (added)
+
+**What it does.** `.github/workflows/windows-disk.yml` runs `test/windows-disk.test.ts` on a GitHub Windows machine. It makes a 3 GB VHDX file in the temp folder, attaches it with diskpart, finds its disk number by the file's path, and runs the games-card script on that disk only. The file is detached and deleted after each check, even when a check fails.
+
+**Changed.** `format-plan.ts`: the Windows script now (a) refuses offline or read-only disks, (b) falls back to diskpart `clean` when Clear-Disk refuses, (c) initialises only a RAW disk and checks the style after, (d) creates the partition with no drive letter and gives the letter last, so Explorer does not offer a format prompt, and (e) does not stop when no letter is free (prints NO-LETTER; the check afterwards then says "not mounted"). The bus line is exported as `WINDOWS_BUS_LINE` so the test can widen it in its copy only. `format.test.ts`: three tests on the script text.
+
+**Decisions.** The shipped bus list is not changed: real cards stay USB, SD or MMC. A virtual disk reports its bus as a file-backed virtual disk, so the test widens the list for its own copy and checks the line is there exactly once.
+
+**Not run.** Nothing in this note has run on Windows. Only the Linux unit tests and the type check were run here.
+
+**Look at first on a real run.** (1) Does `Get-Disk` show the VHDX path in `Location`? If not, the test stops at "expected one disk". (2) Does `attach vdisk` after `create vdisk` work, or does diskpart need the second line removed? (3) What bus name does Windows print: `FileBackedVirtual` or `File Backed Virtual`? The test lists both. (4) Does Format-Volume on a partition with no letter work on your Windows version? (5) Real SD readers show as removable media, not as a file-backed disk. Clear-Disk may refuse removable media; the diskpart fallback covers that, but it is not proven on a reader.
+
+**Done when, for this check.** Virtual disk: refused as shipped (test 1); widened, a used card is cleared, partitioned and formatted (test 2); the listing shows one exFAT ROMS2 with a letter on MBR (test 2); the check says ready (test 2); wrong size refused, nothing changed (test 3); a RAW disk works (test 4). Real reader: needs a real card on a Windows PC, not done.
+
+**If this breaks, look at** `windowsScript` and `WINDOWS_BUS_LINE` in `format-plan.ts`, and `withCard` and `findDisk` in `test/windows-disk.test.ts`.

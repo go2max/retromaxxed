@@ -128,10 +128,18 @@ export function macStep(spec: FormatSpec): FormatStep {
 }
 
 /**
- * Windows: one PowerShell script (passed as base64, like the other Windows steps). It checks the disk number, size, bus
- * and system flags again, then clears, makes an MBR table, one partition that fills the disk, and an exFAT volume with the
- * label. Each refusal prints REFUSED-* and exits 3 before anything changes. Markers printed after a change let the caller
- * say how far the card got.
+ * The one line of the Windows script that says which bus types may be formatted. Kept as a constant so the test can
+ * widen it for a virtual disk (a VHDX), and assert that it was there exactly once. Real cards are USB, SD or MMC.
+ */
+export const WINDOWS_BUS_LINE = "if (@('USB','SD','MMC') -notcontains ([string]$d.BusType)) { Write-Output 'REFUSED-BUS'; exit 3 }"
+
+/**
+ * Windows: one PowerShell script (passed as base64, like the other Windows steps). It checks the disk number, size, bus,
+ * system flags, and offline or read-only state again, then clears the disk (diskpart if Clear-Disk refuses), initialises
+ * it as MBR only if it is still RAW, makes one partition that fills the disk, formats it exFAT with the label, and gives
+ * it a drive letter last. The letter comes last so Explorer does not offer to format a new, unformatted partition.
+ * Each refusal prints REFUSED-* and exits 3 before anything changes. Markers printed after a change let the caller say
+ * how far the card got.
  */
 export function windowsScript(spec: FormatSpec): string {
   checkSpec(spec, 'win32')
@@ -141,17 +149,31 @@ export function windowsScript(spec: FormatSpec): string {
     "$ErrorActionPreference = 'Stop'",
     `$d = Get-Disk -Number ${disk}`,
     `if ([uint64]$d.Size -ne ${spec.size}) { Write-Output 'REFUSED-SIZE'; exit 3 }`,
-    "if (@('USB','SD','MMC') -notcontains ([string]$d.BusType)) { Write-Output 'REFUSED-BUS'; exit 3 }",
+    WINDOWS_BUS_LINE,
     "if ($d.IsSystem -or $d.IsBoot) { Write-Output 'REFUSED-SYSTEM'; exit 3 }",
+    // An offline or read-only disk is refused, not changed: the app does not switch those flags itself.
+    "if ($d.IsOffline -or $d.IsReadOnly) { Write-Output 'REFUSED-STATE'; exit 3 }",
     "if ([string]$d.PartitionStyle -ne 'RAW') {",
-    `  Clear-Disk -Number ${disk} -RemoveData -RemoveOEM -Confirm:$false`,
-    "  Write-Output 'CLEARED'",
+    // Clear-Disk can refuse some readers. diskpart 'clean' is the second choice, for the same checked disk number.
+    `  try { Clear-Disk -Number ${disk} -RemoveData -RemoveOEM -Confirm:$false }`,
+    '  catch {',
+    `    "select disk ${disk}\`nclean\`nexit" | & "$env:SystemRoot\\System32\\diskpart.exe" | Out-Null`,
+    "    if ($LASTEXITCODE -ne 0) { throw 'not cleared' }",
+    '  }',
     '}',
-    `Initialize-Disk -Number ${disk} -PartitionStyle MBR`,
+    "Write-Output 'CLEARED'",
+    // Clear-Disk can leave the disk already initialised. Initialise only a RAW disk, and check the table after.
+    `if ([string](Get-Disk -Number ${disk}).PartitionStyle -eq 'RAW') {`,
+    `  Initialize-Disk -Number ${disk} -PartitionStyle MBR`,
+    '}',
+    `if ([string](Get-Disk -Number ${disk}).PartitionStyle -ne 'MBR') { Write-Output 'FAILED-STYLE'; exit 4 }`,
     "Write-Output 'PARTITIONED'",
-    `$p = New-Partition -DiskNumber ${disk} -UseMaximumSize -AssignDriveLetter`,
+    `$p = New-Partition -DiskNumber ${disk} -UseMaximumSize -NoDriveLetter`,
     `Format-Volume -Partition $p -FileSystem exFAT -NewFileSystemLabel '${spec.label}' -Confirm:$false | Out-Null`,
-    "Write-Output 'FORMATTED'"
+    "Write-Output 'FORMATTED'",
+    // No free drive letter is not a failure of the format: the check afterwards reports the card as not mounted.
+    `try { Add-PartitionAccessPath -DiskNumber ${disk} -PartitionNumber $p.PartitionNumber -AssignDriveLetter; Write-Output 'LETTERED' }`,
+    "catch { Write-Output 'NO-LETTER' }"
   ].join('\n')
 }
 

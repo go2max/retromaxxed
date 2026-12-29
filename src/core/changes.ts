@@ -78,6 +78,8 @@ interface StoredRecord {
   kind?: 'move' | 'edit' | 'add' | 'unpack' | 'saves' | 'rename' | 'boot' | 'bulk'
   /** "bulk" records: the list file beside this record (`<id>.list`), its SHA-256, file count and total bytes. */
   list?: { sha256: string; count: number; bytes: number }
+  /** "occupied": a set-aside that undo refuses, before moving anything, while a different file sits in an old place. */
+  guard?: 'occupied'
   edits?: EditStep[]
   /** "rename" records: the moves, applied before the edits. Undo reads each one from the card, not from memory. */
   renames?: MoveStep[]
@@ -159,7 +161,7 @@ export interface TextEdit {
 }
 
 /** "files" plans set aside plain files chosen by path (planFiles), with the same refusals as every other change. */
-type PlanKind = 'set-aside' | 'move' | 'files'
+type PlanKind = 'set-aside' | 'move' | 'files' | 'files-guarded'
 
 // ---- Concurrency ----
 
@@ -545,7 +547,12 @@ export async function applyEdits(
  * Saves, game lists, BIOS files, themes, studio folders, links and folders are left where they are, and the
  * plan says why. Only reads.
  */
-export async function planFiles(drive: Drive, paths: string[], reason: string): Promise<ChangePlan> {
+export async function planFiles(
+  drive: Drive,
+  paths: string[],
+  reason: string,
+  options: { refuseOccupied?: boolean } = {}
+): Promise<ChangePlan> {
   const id = newChangeId()
   const title = titleText(reason) ?? 'Set aside files'
   const safety = checkDrive(drive)
@@ -614,7 +621,7 @@ export async function planFiles(drive: Drive, paths: string[], reason: string): 
     }
   }
   if (steps.length === 0) return { id, title, steps: [], bytes: 0, skipped }
-  remember(id, target.label, 'files')
+  remember(id, target.label, options.refuseOccupied ? 'files-guarded' : 'files')
   return { id, title, steps, bytes: steps.reduce((sum, s) => sum + s.bytes, 0), skipped }
 }
 
@@ -900,6 +907,11 @@ function parseRecord(text: string, expectedId: string): StoredRecord | null {
     if (list === null) return null
     return { id: expectedId, title, created, state, steps: [], kind: 'bulk', list }
   }
+  if (data.kind === undefined && data.guard === 'occupied') {
+    const steps = validateSteps(expectedId, data.steps)
+    if (steps === null) return null
+    return { id: expectedId, title, created, state, steps, guard: 'occupied', ...(freeKept ? { freeKept } : {}) }
+  }
   if (data.kind === 'edit') {
     const edits = validateEdits(expectedId, data.edits)
     if (edits === null) return null
@@ -1103,6 +1115,7 @@ function serialise(record: StoredRecord): string {
   if (record.kind) data.kind = record.kind
   data.steps = record.steps.map((s) => ({ from: s.from, to: s.to, bytes: s.bytes, modifiedMs: s.modifiedMs }))
   if (record.freeKept) data.freeKept = record.freeKept
+  if (record.guard) data.guard = record.guard
   if (record.kind === 'edit') data.edits = record.edits
   if (record.kind === 'rename') {
     data.renames = record.renames
@@ -1336,7 +1349,7 @@ async function runApply(drive: Drive, plan: ChangePlan, onProgress: OnProgress):
   // Steps whose file was already gone before its turn. They are left out of the record, so undo never looks for them.
   const gone = new Set<MoveStep>()
   // Only plain-file changes (this tool's kind): game moves keep their strict checks.
-  const setAside = kind === 'files'
+  const setAside = kind === 'files' || kind === 'files-guarded'
   const recorded = (): MoveStep[] => steps.filter((step) => !gone.has(step))
   const record = (state: StoredRecord['state']): StoredRecord => ({
     id,
@@ -1344,7 +1357,8 @@ async function runApply(drive: Drive, plan: ChangePlan, onProgress: OnProgress):
     created: createdAt,
     state,
     steps: recorded(),
-    ...(kind === 'move' ? { kind: 'move' as const } : {})
+    ...(kind === 'move' ? { kind: 'move' as const } : {}),
+    ...(kind === 'files-guarded' ? { guard: 'occupied' as const } : {})
   })
   const createdAt = new Date().toISOString()
 
@@ -1435,7 +1449,7 @@ function validatePlan(plan: unknown, kind: PlanKind): { id: string; title: strin
   if (typeof title !== 'string' || title.length > 300) return null
   const steps = kind === 'move' ? validateMoveSteps(plan.steps) : validateSteps(id, plan.steps)
   if (steps === null) return null
-  if (kind === 'files' && steps.some((s) => fileRefusal(s.from) !== null)) return null
+  if ((kind === 'files' || kind === 'files-guarded') && steps.some((s) => fileRefusal(s.from) !== null)) return null
   return { id, title, steps }
 }
 
@@ -2596,6 +2610,20 @@ async function runUndo(drive: Drive, id: string, onProgress: OnProgress): Promis
   }
   if (isAddKind(record.kind)) return runUndoAdded(root, record, onProgress)
   if (record.kind === 'saves' || record.kind === 'boot') return runUndoSaves(root, record, onProgress)
+
+  // A set-aside is never put back over a different file now in its old place (a newer change put one there). Only
+  // when both the old place and the set-aside copy are there is that clear. Checked first, so nothing moves.
+  if (record.guard === 'occupied' && record.steps.length > 0) {
+    const occupied: { path: string; reason: string }[] = []
+    for (const step of record.steps) {
+      const here = await entryAt(root, step.from).catch(() => null)
+      const kept = here === null ? null : await entryAt(root, step.to).catch(() => null)
+      if (here !== null && kept !== null) {
+        occupied.push({ path: step.from, reason: 'Something is in this place now, so nothing was put back. Undo the newer change that put it here first.' })
+      }
+    }
+    if (occupied.length > 0) return { status: 'partial', files: 0, left: occupied }
+  }
 
   const total = record.steps.length
   const left: { path: string; reason: string }[] = []

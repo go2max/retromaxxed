@@ -24,6 +24,10 @@ import type {
   ArtReport,
   BackupCheck,
   BackupCheckRecord,
+  PlaceChoice,
+  PlaceMove,
+  PlaceRemoval,
+  PlaceStatus,
   BackupOutcome,
   BackupPlan,
   BackupProgress,
@@ -143,6 +147,24 @@ const api = {
   stopBackupCheck: (): Promise<void> => ipcRenderer.invoke('backup:check-stop'),
   /** The last finished check of each backup in this folder. Null when the card has gone. */
   lastBackupChecks: (id: string): Promise<BackupCheckRecord[] | null> => ipcRenderer.invoke('backup:checks', id),
+  /** Where backups and save copies are kept now: a short name and the free space only. */
+  backupPlaceStatus: (): Promise<PlaceStatus> => ipcRenderer.invoke('backup-place:status'),
+  /** Opens the system's folder window. Refused folders say why in plain words. */
+  backupPlaceChoose: (): Promise<PlaceChoice> => ipcRenderer.invoke('backup-place:choose'),
+  backupPlaceCancelChoice: (): Promise<PlaceStatus> => ipcRenderer.invoke('backup-place:cancel-choice'),
+  /** Moves to the picked folder. Refused unless the privacy warning was accepted (true). */
+  backupPlaceConfirm: (accept: boolean): Promise<PlaceMove> => ipcRenderer.invoke('backup-place:confirm', accept),
+  backupPlaceStop: (): Promise<void> => ipcRenderer.invoke('backup-place:stop'),
+  backupPlaceRemoveOld: (): Promise<PlaceRemoval> => ipcRenderer.invoke('backup-place:remove-old'),
+  backupPlaceUsePrevious: (): Promise<PlaceStatus> => ipcRenderer.invoke('backup-place:use-previous'),
+  backupPlaceLookAgain: (): Promise<PlaceStatus> => ipcRenderer.invoke('backup-place:look-again'),
+  onBackupPlaceProgress: (callback: (progress: { done: number; total: number }) => void): (() => void) => {
+    const listener = (_event: unknown, progress: { done: number; total: number }) => callback(progress)
+    ipcRenderer.on('backup-place:progress', listener)
+    return () => {
+      ipcRenderer.removeListener('backup-place:progress', listener)
+    }
+  },
   /** Returns a function that stops listening. */
   onBackupCheckProgress: (callback: (progress: BackupProgress) => void): (() => void) => {
     const listener = (_event: IpcRendererEvent, progress: BackupProgress) => callback(progress)
