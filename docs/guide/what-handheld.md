@@ -13,9 +13,9 @@ The name on the box does not prove what is inside. The chip is the main processo
 
 ## What the answer means
 
-- **"The hardware files are for an RK3326 chip."** Good. Your handheld is the kind these systems support.
-- **"This card is made for ... not an RK3326 handheld."** Do not write a system to this card. None of the systems in this guide will run on it.
-- **"We can't tell which board you have from this card."** That is not a pass. Check the board inside the handheld, or send a device report (see [Ask for help safely](ask-for-help.md)).
+- "The hardware files are for RK3326 or PX30." Good. Your handheld is the kind these systems support.
+- "This card is made for ..., not an RK3326 or PX30 handheld. Do not write a system to this card." None of the systems in this guide will run on it.
+- "We can't tell which board you have from this card, so no hardware file is offered." That is not a pass. Check the board inside the handheld, or send a device report (see [Ask for help safely](ask-for-help.md)).
 
 ## The screen
 
