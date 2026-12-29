@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import {
   checkFilled,
   CHECK_PARALLEL,
@@ -16,6 +16,10 @@ import {
   runFill,
   setAsideRows
 } from '../src/core/fill-card'
+
+// Most tests here copy thousands of small files and make each one safe on the disk. They check that it's right, not how
+// fast it is, and slow Windows disks need more than the usual 30 seconds.
+vi.setConfig({ testTimeout: 240_000, hookTimeout: 240_000 })
 
 /** Made-up tree on this computer. Names are invented; no game files are used. */
 let base = ''
@@ -394,4 +398,15 @@ describe('cut-off games and a deterministic stop', () => {
     expect(again.doneEarlier).toBe(recorded.size)
     expect((await checkFilled(target)).rows.every((r) => r.status === 'fine')).toBe(true)
   }, 120_000)
+
+  it('copies the themes and BIOS files right after the saves, however big they are', async () => {
+    const root = `${base}/order/roms`
+    await put(`${root}/gb/small.gb`, Buffer.alloc(100))
+    await put(`${root}/gb/small.srm`, Buffer.alloc(10))
+    await put(`${root}/psx/middle.bin`, Buffer.alloc(5000))
+    await put(`${root}/themes/look/theme.xml`, Buffer.alloc(900_000))
+    await put(`${root}/bios/start.bin`, Buffer.alloc(50_000))
+    const plan = await planFill(root, await freshTarget('order'))
+    expect(plan.jobs.map((j) => j.rel)).toEqual(['gb/small.srm', 'themes/look/theme.xml', 'bios/start.bin', 'gb/small.gb', 'psx/middle.bin'])
+  })
 })

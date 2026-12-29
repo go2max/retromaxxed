@@ -1,3 +1,4 @@
+import { fillDoneText, joinRuns, type FillRunResult } from '../../../../core/fill-result'
 import { useRef, useState } from 'react'
 import type { ToolResult } from '../../../../core/tool-types'
 import { estimateSeconds } from '../../../../core/fill-estimate'
@@ -39,15 +40,7 @@ interface Picked extends View {
   planId?: string
 }
 
-interface RunResult {
-  status: 'done' | 'failed' | 'stopped'
-  part: 'saves' | 'rest' | 'all'
-  copied: number
-  skipped?: number
-  doneEarlier: number
-  problems: string[]
-  message: string
-}
+type RunResult = FillRunResult
 
 interface Row {
   index: number
@@ -130,9 +123,9 @@ function Screen({ driveId, run, cancel, progress }: ToolScreenProps) {
     return res.value as T
   }
 
-  async function chooseFolder() {
+  async function chooseFolder(kind: 'folder' | 'copy' = 'folder') {
     setMessage(null)
-    const got = await call<Picked>('pick')
+    const got = await call<Picked>('pick', { kind })
     if (!got || got.cancelled) return
     setPlanId(got.planId ?? null)
     setView(got)
@@ -158,9 +151,10 @@ function Screen({ driveId, run, cancel, progress }: ToolScreenProps) {
     }
     setSavesDone(true)
     const second = await call<RunResult>('run', { planId, sections, part: 'rest' })
-    if (!second) return setStage('preview')
-    setResult(second)
-    setMessage(second.status === 'done' ? null : second.message)
+    // One result for both runs, so a save with a problem is never hidden by the rest going well.
+    const both = joinRuns(first, second)
+    setResult(both)
+    if (second) setMessage(both.status === 'done' ? null : both.message)
     setStage('result')
   }
 
@@ -202,8 +196,11 @@ function Screen({ driveId, run, cancel, progress }: ToolScreenProps) {
       {stage === 'start' && (
         <section className="fill-block">
           <p>{UNDO_NOTE}</p>
-          <button type="button" className="primary" onClick={() => void chooseFolder()}>
+          <button type="button" className="primary" onClick={() => void chooseFolder('folder')}>
             Choose the folder
+          </button>
+          <button type="button" className="outline" onClick={() => void chooseFolder('copy')}>
+            From a copy of my old card
           </button>
         </section>
       )}
@@ -285,7 +282,7 @@ function Screen({ driveId, run, cancel, progress }: ToolScreenProps) {
         <section className="fill-block">
           <p>
             {result.status === 'done'
-              ? `Done. ${result.copied} files copied${result.doneEarlier ? `, ${result.doneEarlier} were copied earlier` : ''}.`
+              ? fillDoneText(result)
               : 'Not finished. Files already copied are kept. Go on later to carry on.'}
           </p>
           {result.problems.length > 0 && (

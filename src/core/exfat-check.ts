@@ -144,7 +144,7 @@ export interface CheckOptions {
 
 // ---- Small helpers ----
 
-class Stopped extends Error {
+export class Stopped extends Error {
   constructor(
     readonly stop: Stop,
     readonly reason: string
@@ -179,7 +179,7 @@ export function checksumOfBytes(bytes: Uint8Array): number {
 
 // ---- Boot sector (section 3) ----
 
-interface Geometry {
+export interface Geometry {
   bytesPerSector: number
   clusterBytes: number
   /** Byte offsets from the start of the partition. */
@@ -243,10 +243,10 @@ function parseBootRegion(region: Uint8Array): BootRegion {
   }
 }
 
-type Boot = { ok: true; geo: Geometry; copy: 'main' | 'backup' } | { ok: false; damaged: boolean; reason: string }
+export type Boot = { ok: true; geo: Geometry; copy: 'main' | 'backup' } | { ok: false; damaged: boolean; reason: string }
 
 /** Main boot region first, then the backup (sectors 12 to 23). Read errors are thrown, never reported as damage. */
-async function readBoot(source: ByteSource): Promise<Boot> {
+export async function readBoot(source: ByteSource): Promise<Boot> {
   if (source.size < 512) return { ok: false, damaged: false, reason: 'the partition is smaller than one sector' }
   const first = await source.read(0, 512)
   if (String.fromCharCode(...first.subarray(3, 11)) !== 'EXFAT   ') return { ok: false, damaged: false, reason: 'this partition is not exFAT' }
@@ -263,7 +263,7 @@ async function readBoot(source: ByteSource): Promise<Boot> {
 
 // ---- The FAT and the heap ----
 
-class Volume {
+export class Volume {
   private pages = new Map<number, Uint8Array>()
 
   constructor(
@@ -347,7 +347,7 @@ const clustersFor = (length: number, clusterBytes: number): number => ceilDiv(le
  * The bytes of a folder or system file, read along its chain (or as one run with NoFatChain). Problems come back
  * as a name, so the caller can say what it found. An empty chain returns no bytes.
  */
-async function readRun(
+export async function readRun(
   volume: Volume,
   first: number,
   length: number,
@@ -412,7 +412,7 @@ function nameHashOf(name: string, map: Uint16Array): number {
 // ---- Folders (section 7.6 and 6.3) ----
 
 /** One file or folder read from a folder's entry set. Nothing is claimed yet. */
-interface FileRecord {
+export interface FileRecord {
   path: string
   name: string
   isFolder: boolean
@@ -423,6 +423,10 @@ interface FileRecord {
   storedHash: number
   checksumOk: boolean
   structureOk: boolean
+  /** Raw DOS time of the last change, its 10 ms part and UTC offset byte (entry offsets 12, 22 and 23). */
+  modifiedRaw: number
+  modifiedTen: number
+  modifiedOffset: number
 }
 
 interface SystemEntry {
@@ -432,7 +436,7 @@ interface SystemEntry {
 }
 
 /** Collects findings. A path is listed under its kind; a count can be added with no path. */
-class Collector {
+export class Collector {
   private byKind = new Map<FindingKind, { count: number; paths: string[]; pathCount: number }>()
 
   add(kind: FindingKind, path: string | null, times = 1): void {
@@ -454,7 +458,7 @@ class Collector {
  * Reads a folder's entry sets. Claims nothing: that happens after the bitmap is known.
  * The root also gives the allocation bitmap (0x81) and up-case table (0x82).
  */
-async function readFolder(
+export async function readFolder(
   volume: Volume,
   folderPath: string,
   first: number,
@@ -547,7 +551,10 @@ async function readFolder(
       noFatChain: (u8(buf, stream + 1) & 0x02) !== 0,
       storedHash: u16(buf, stream + 4),
       checksumOk,
-      structureOk
+      structureOk,
+      modifiedRaw: u32(buf, o + 12),
+      modifiedTen: u8(buf, o + 22),
+      modifiedOffset: u8(buf, o + 23)
     })
     if (records.length > LIMITS.files + LIMITS.folders) throw new Stopped('limit', `This card has more than ${LIMITS.files.toLocaleString('en-GB')} files.`)
     i = last + 1
@@ -689,7 +696,10 @@ export async function checkExfat(source: ByteSource, options: CheckOptions = {})
       noFatChain: false,
       storedHash: 0,
       checksumOk: true,
-      structureOk: true
+      structureOk: true,
+      modifiedRaw: 0,
+      modifiedTen: 0,
+      modifiedOffset: 0
     }
     const system: FileRecord[] = [rootRecord, sysRecord('[allocation bitmap]', root.bitmap), ...(root.upcase ? [sysRecord('[up-case table]', root.upcase)] : [])]
     for (const r of system) {
@@ -772,7 +782,10 @@ function sysRecord(path: string, entry: SystemEntry): FileRecord {
     noFatChain: false,
     storedHash: 0,
     checksumOk: true,
-    structureOk: true
+    structureOk: true,
+    modifiedRaw: 0,
+    modifiedTen: 0,
+    modifiedOffset: 0
   }
 }
 
