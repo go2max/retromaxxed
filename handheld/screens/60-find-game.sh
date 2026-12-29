@@ -103,11 +103,12 @@ find_build() { # labels-file
         printf 'N\t%s\t%s\t%s\n' "$root" "$sys" "Its folder could not be read in full, so its games are not listed."
       else
         # Names are read one by one, NUL-ended, so a name with a line break is seen whole and left out, not split.
-        skip=0; : > "$files"
+        # The list is opened once for the whole loop: opening it per game takes seconds on a handheld.
+        skip=0
         while IFS= read -r -d '' f; do
           case "$f" in *$'\n'*|*$'\r'*) skip=$((skip + 1)); continue ;; esac
-          printf '%s\n' "$f" >> "$files"
-        done < "$raw"
+          printf '%s\n' "$f"
+        done < "$raw" > "$files"
         [ "$skip" -eq 0 ] || printf 'N\t%s\t%s\t%s\n' "$root" "$sys" "$skip game file name(s) have a line break in the name. They are not listed."
       fi
       : > "$names"
