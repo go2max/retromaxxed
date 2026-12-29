@@ -2683,7 +2683,7 @@ export const SAVE_MAX_FILE_BYTES = 64 * 1024 * 1024
 /** Most save files one change may write. */
 const MAX_SAVE_FILES = 500
 /** Spare room asked for on top of the copies and the new files. */
-const ROOM_MARGIN_BYTES = 1024 * 1024
+export const ROOM_MARGIN_BYTES = 1024 * 1024
 
 /**
  * Why a path can't be written as a save, as a sentence fragment, or null when it can. A save is a save file in a
@@ -3022,6 +3022,18 @@ export function bootRefusal(rel: string): string | null {
   return null
 }
 
+/** The start-up logo file on BOOT (issue #38). Only this one name is added to the writable names, and only for writes. */
+const BOOT_LOGO = /^logo\.bmp$/i
+
+/**
+ * Why a BOOT file name can't be written by the start-up writer, or null when it can: the same names as bootRefusal, plus
+ * logo.bmp. Restores from a backup still use bootRefusal alone, so they never write a logo.
+ */
+export function bootWriteRefusal(rel: string): string | null {
+  if (BOOT_LOGO.test(rel) && isSafeRelative(rel) && !rel.includes('/')) return null
+  return bootRefusal(rel)
+}
+
 function validateBootSteps(id: string, raw: unknown): SaveStep[] | null {
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_BOOT_FILES) return null
   const seen = new Set<string>()
@@ -3029,7 +3041,7 @@ function validateBootSteps(id: string, raw: unknown): SaveStep[] | null {
   for (const item of raw) {
     if (!isObject(item)) return null
     const { path, existed, beforeSha, beforeBytes, copy, writtenSha, writtenBytes, changed } = item
-    if (typeof path !== 'string' || bootRefusal(path) !== null) return null
+    if (typeof path !== 'string' || bootWriteRefusal(path) !== null) return null
     if (seen.has(path.toLowerCase())) return null
     seen.add(path.toLowerCase())
     if (typeof existed !== 'boolean' || typeof changed !== 'boolean') return null
@@ -3089,7 +3101,7 @@ async function runApplyBoot(
   const root = boots[0]!.mountPath!
   const seen = new Set<string>()
   for (const item of items) {
-    if (bootRefusal(item.path) !== null || !Buffer.isBuffer(item.data) || item.data.length > SAVE_MAX_FILE_BYTES) return failed('other')
+    if (bootWriteRefusal(item.path) !== null || !Buffer.isBuffer(item.data) || item.data.length > SAVE_MAX_FILE_BYTES) return failed('other')
     if (sha256Of(item.data) !== item.sha256 || seen.has(item.path.toLowerCase())) return failed('other')
     seen.add(item.path.toLowerCase())
   }
