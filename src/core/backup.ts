@@ -562,10 +562,13 @@ function skipName(name: string): boolean {
   return name.startsWith('._') || name === '.DS_Store' || name === 'System Volume Information' || name.endsWith(TEMP_SUFFIX)
 }
 
-/** Top-level folders that are never save folders: Windows system folders and anything hidden. */
+/**
+ * Top-level folders that are never save folders: Windows system folders, anything hidden, and the handheld app's own
+ * folder, whose save copies (rk3326-studio/save-copies) are copies of saves, not saves of their own.
+ */
 function skipTopFolder(name: string): boolean {
   const lower = name.toLowerCase()
-  return name.startsWith('.') || lower === 'system volume information' || lower === '$recycle.bin'
+  return name.startsWith('.') || lower === 'system volume information' || lower === '$recycle.bin' || lower === 'rk3326-studio'
 }
 
 /** `parts` is the path inside the console folder, starting with the console folder's own name. */

@@ -9,6 +9,7 @@ import { cleanLastPlayed, planLastPlayed } from '../core/last-played'
 import { buildMenuCsv, readMenuStats } from '../core/menu-stats'
 import { isOnCard, writeExportFile } from '../core/library-export'
 import { allConsoles, consoleInfo, consoleName } from '../core/consoles'
+import { countKidGames, kidSaveRefusal, type KidGamesCount } from '../core/kid-mode'
 import { addBackground, HELPER_FILE, installHelper, isZoneName, readConsoleMenu, readHandheld, readWifiCheck, removeBackground, requestRemoval, saveConsoleMenu, saveSettings, type ConsoleMenuStatus } from '../core/handheld'
 import type { GameCheckReport, GameFix, HandheldSettings } from '../core/handheld-types'
 import { playReport, readPlays, suggestNext, writeBadges, writeSuggestions } from '../core/play'
@@ -48,7 +49,7 @@ export interface HandheldDeps {
 }
 
 const FIX_KINDS = new Set(['switch-emulator', 'fix-track-names', 'move-to-folder', 'set-aside'])
-const SETTING_KEYS = ['startupVolume', 'timeZone', 'backgrounds', 'screensaver', 'recordGames', 'setClock'] as const
+const SETTING_KEYS = ['startupVolume', 'timeZone', 'backgrounds', 'screensaver', 'recordGames', 'saveCopies', 'setClock'] as const
 const PICTURE_ID = /^bg-[0-9a-f]{12}-[A-Za-z0-9_-]{0,40}\.(png|jpg)$/
 const MAX_PICTURE_BYTES = 2 * 1024 * 1024
 const MAX_SOURCE_BYTES = 25 * 1024 * 1024
@@ -125,7 +126,7 @@ function isSettings(value: unknown): value is HandheldSettings {
   const s = value as Record<string, unknown>
   const volumeOk = s.startupVolume === null || (typeof s.startupVolume === 'number' && Number.isInteger(s.startupVolume) && s.startupVolume >= 0 && s.startupVolume <= 100)
   const zoneOk = s.timeZone === null || isZoneName(s.timeZone)
-  return volumeOk && zoneOk && (s.backgrounds === 'off' || s.backgrounds === 'every-start' || s.backgrounds === 'every-day') && typeof s.screensaver === 'boolean' && typeof s.recordGames === 'boolean' && typeof s.setClock === 'boolean'
+  return volumeOk && zoneOk && (s.backgrounds === 'off' || s.backgrounds === 'every-start' || s.backgrounds === 'every-day') && typeof s.screensaver === 'boolean' && typeof s.recordGames === 'boolean' && typeof s.saveCopies === 'boolean' && typeof s.setClock === 'boolean'
 }
 
 /** The console a game id belongs to: the first path part that is a known console folder. */
@@ -419,16 +420,23 @@ export function registerHandheld(deps: HandheldDeps): void {
     })
   })
 
-  ipcMain.handle('handheld:save', (_event, id: unknown, settings: unknown, version: unknown, choices: unknown) => {
+  ipcMain.handle('handheld:save', (_event, id: unknown, settings: unknown, version: unknown, choices: unknown, removeCopies: unknown) => {
     if (!isSettings(settings) || (version !== null && typeof version !== 'string')) throw new Error('Invalid settings')
+    if (typeof removeCopies !== 'boolean') throw new Error('Invalid settings')
     if (typeof choices !== 'object' || choices === null || Array.isArray(choices)) throw new Error('Invalid settings')
     const chosen = choices as Record<string, string>
     return locked(deps, async () => {
       const drive = await deps.findDrive(id)
       if (!drive) return null
+      // Kid mode with no games marked for children would show an empty menu. It is refused before anything is written.
+      // A list that could not be read may hide marked games, so that is refused too, and never read as "none".
+      if (chosen.ui_mode === 'Kid') {
+        const refusal = kidSaveRefusal(await countKidGames(drive))
+        if (refusal !== null) return { status: 'failed', reason: refusal }
+      }
       const before = await readHandheld(drive)
       // The answer to the first question goes into the same save, so the card's helper and the app agree.
-      const outcome = await saveSettings(drive, settings, version, chosen, currentHelpLevel())
+      const outcome = await saveSettings(drive, settings, version, chosen, currentHelpLevel(), removeCopies)
       if (outcome.status === 'done') {
         const changed = SETTING_KEYS.filter((key) => JSON.stringify(before.settings[key]) !== JSON.stringify(settings[key]))
         const choiceIds = [...new Set([...Object.keys(before.choices), ...Object.keys(chosen)])].filter(
@@ -459,6 +467,12 @@ export function registerHandheld(deps: HandheldDeps): void {
       }
       return outcome
     })
+  })
+
+  // Reading only: how many games are marked for children. Kid mode is not saved without at least one.
+  ipcMain.handle('handheld:kid-count', async (_event, id: unknown): Promise<KidGamesCount | null> => {
+    const drive = await deps.findDrive(id)
+    return drive ? countKidGames(drive) : null
   })
 
   // Reading only: no busy flag, so a long count does not hold up other jobs on the card.

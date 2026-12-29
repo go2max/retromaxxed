@@ -1,0 +1,59 @@
+# The shared duplicate table. Read by test/handheld-duplicates.test.ts, which runs it through findDuplicates (desktop)
+# and through the handheld's awk, and expects the same answer from both. Columns: group (rows with the same name are
+# one expected group; "-" means in no group), console folder, file name, save (1 = has a save), keep (1 = the copy
+# to keep when no region is preferred). Tabs separate the columns. A file name never holds a tab.
+group	console	file	save	keep
+regions	snes	Super Game (USA).sfc	0	1
+regions	snes	Super Game (Europe).sfc	0	0
+regions	snes	Super Game (Japan).sfc	0	0
+-	gba	Super Game (USA).gba	0	1
+ext-group	nes	Quest (USA).nes	0	1
+ext-group	nes	Quest (USA).zip	0	0
+-	nes	Quest (USA).txt	0	0
+-	psx	Disc Game (Disc 2).chd	0	1
+discs2	psx	Disc Game (USA) (Disc 1).chd	0	1
+discs2	psx	Disc Game (Europe) (Disc 1).chd	0	0
+-	psx	Disc Game [Disc 1] (USA).chd	0	1
+-	snes	Cross Game (USA).sfc	0	1
+-	gba	Cross Game (USA).gba	0	1
+-	mame	Shooter (USA).zip	0	1
+-	mame	Shooter (Japan).zip	0	1
+-	ports	Launcher (USA).sh	0	1
+-	ports	Launcher (Japan).sh	0	1
+the	snes	Legend, The (USA).sfc	0	1
+the	snes	The Legend (Europe).sfc	0	0
+accent	snes	Pokémon Blue (USA).sfc	0	1
+accent	snes	Pokemon Blue (Europe).sfc	0	0
+punct	snes	Mega Man X - Ultra (USA).sfc	0	1
+punct	snes	Mega Man X: Ultra (Europe).sfc	0	0
+stock	snes	001 - Stock Game (USA).sfc	0	1
+stock	snes	Stock Game (Europe).sfc	0	0
+-	snes	Beta Game (Beta).sfc	0	1
+-	snes	Beta Game (USA).sfc	0	1
+lang	snes	Lang Game (En,Fr).sfc	0	0
+lang	snes	Lang Game (USA).sfc	0	1
+codes	snes	Code Game (U).sfc	0	1
+codes	snes	Code Game (E).sfc	0	0
+codes	snes	Code Game (JU).sfc	0	0
+ties	snes	Tie (USA).sfc	0	0
+ties	snes	Tie (U).sfc	0	1
+rev	snes	Rev Game (USA).sfc	0	0
+rev	snes	Rev Game (USA) (Rev 1).sfc	0	1
+verified	snes	Good Game (USA) [!].sfc	0	1
+verified	snes	Good Game (USA).sfc	0	0
+save-keep	snes	Saved Game (Europe).sfc	1	1
+save-keep	snes	Saved Game (USA).sfc	0	0
+save-both	snes	Two Saves (USA).sfc	1	1
+save-both	snes	Two Saves (Europe).sfc	1	0
+save-both	snes	Two Saves (USA) (Rev 2).sfc	0	0
+quotes	snes	Sonic's "Party" $pecial (USA).sfc	0	1
+quotes	snes	Sonic's "Party" $pecial (Japan).sfc	0	0
+spaces	snes	  Spaced  Out  (USA).sfc	0	1
+spaces	snes	Spaced Out (Europe).sfc	0	0
+-	snes	Plain Game (USA).sfc	0	1
+-	snes	Plain Game (Hack).sfc	0	1
+world	snes	Order Game (Japan).sfc	0	0
+world	snes	Order Game (Europe).sfc	0	0
+world	snes	Order Game (World).sfc	0	1
+-	snes	(USA).sfc	0	1
+-	snes	Only Game (USA).sfc	0	1

@@ -102,6 +102,10 @@ const moveApi = {
   models: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:models', driveId),
   modelPlan: (driveId: string, folder: string): Promise<unknown> => ipcRenderer.invoke('move:model-plan', driveId, folder),
   modelApply: (driveId: string, folder: string): Promise<unknown> => ipcRenderer.invoke('move:model-apply', driveId, folder),
+  backups: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:backups', driveId),
+  backupPlan: (driveId: string, name: string): Promise<unknown> => ipcRenderer.invoke('move:backup-plan', driveId, name),
+  backupApply: (driveId: string, planId: string, secondConfirm: boolean): Promise<unknown> =>
+    ipcRenderer.invoke('move:backup-apply', driveId, planId, secondConfirm),
   started: (driveId: string, value: boolean): Promise<MoveView | null> => ipcRenderer.invoke('move:started', driveId, value),
   ejectNew: (driveId: string): Promise<MoveEjectOutcome> => ipcRenderer.invoke('move:eject-new', driveId),
   ready: (driveId: string): Promise<ReadyState | null> => ipcRenderer.invoke('move:ready', driveId),

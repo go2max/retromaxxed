@@ -4,6 +4,7 @@ import { applyBootFiles, bootPartitions, bootRefusal, MAX_BOOT_FILES } from './c
 import { checkStartUpFolder } from './start-up-check'
 import { checkBackup, listBackups, readBackupFiles, readBackupIdentity } from './backup'
 import { checkDrive } from './safety'
+import { readDtb } from './dtb'
 import { fingerprintOf, fingerprintOfSizes } from './save-vault'
 import type { ApplyOutcome, BackupProgress, ChangeFailure, Drive } from './types'
 
@@ -188,8 +189,19 @@ export async function planBootRestore(drive: Drive, vault: string, name: string)
     return blocked(name, created, "The card's start-up partition couldn't be read, so nothing was restored.", sameCard)
   }
   const cardDtbs = dtbNames(entries.filter((e) => e.isFile).map((e) => e.name))
-  const sameBoard: boolean | null =
+  let sameBoard: boolean | null =
     cardDtbs.length === 0 ? null : JSON.stringify(cardDtbs) === JSON.stringify(dtbNames(backupFiles.map((f) => f.name)))
+  // Same file names are not enough: two boards can share a name. When both screen files say which screen they drive
+  // and the screens differ, the backup is from another board.
+  if (sameBoard === true) {
+    for (const file of backupFiles.filter((f) => /\.dtb$/i.test(f.name))) {
+      const here = entries.find((e) => e.name.toLowerCase() === file.name.toLowerCase())
+      if (!here || !here.isFile || here.isLink) continue
+      const cardInfo = readDtb(await readFile(cardPath(mount, here.name)))
+      const backupInfo = readDtb(file.data)
+      if (cardInfo?.screenKey && backupInfo?.screenKey && cardInfo.screenKey !== backupInfo.screenKey) sameBoard = false
+    }
+  }
 
   const files: BootFileLine[] = []
   const stored: StoredFile[] = []

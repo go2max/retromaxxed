@@ -229,3 +229,13 @@
 .clock-match { margin: 24px 0; padding: 16px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .clock-match p { margin: 0 0 12px; }
 .clock-match-buttons button { margin-bottom: 8px; }
+
+/* Screen effect: the same plain drawings as the screen shape, with a line for each effect. */
+.effect-drawing .effect-line { fill: none; stroke: currentColor; stroke-width: 1; opacity: 0.4; }
+.effect-drawing .effect-stairs { opacity: 0.5; }
+.effect-drawing .effect-curve { stroke-width: 2; opacity: 0.6; }
+.effect-drawing .effect-unknown { stroke-dasharray: 6 6; opacity: 0.5; }
+.effect-name { overflow-wrap: anywhere; }
+.effect-gone { opacity: 0.6; }
+/* Leave room on the right: four columns at 640 px would otherwise touch the edge of the card. */
+.effect-setting .shape-options { padding-right: 0.75rem; box-sizing: border-box; }

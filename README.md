@@ -18,7 +18,7 @@ RK3326 Studio aims to answer those questions and do the fiddly parts for you. Pl
 - Tells you which chip the card was made for, or says it isn't sure
 - Recognises about 40 screens, shows which handhelds use yours, and warns about likely clones
 - Copies your saves, BIOS files, settings and hardware files to your computer in one click, and checks the copy
-- Searches your games, grouped by console, with a console filter
+- Searches your games, grouped by console, with a console filter, and shows Duplicates, Problems and Artwork
 - Finds duplicate games and sets extra copies aside, after showing you exactly what will move
 - Keeps a history of its changes on the card, so you can undo them. It never deletes a game
 - Lists the card's hardware files with their fingerprints
@@ -26,7 +26,12 @@ RK3326 Studio aims to answer those questions and do the fiddly parts for you. Pl
 - Shows the logs this computer can open, one at a time or all at once, explains common problems and suggests fixes
 - Adds, switches off and removes Game Genie, GameShark, Action Replay and Code Breaker codes
 - Walks you through moving to a maintained system on a new card: copy your games and saves, write and check the new card, choose your handheld, and bring everything over. Your old card is left alone, and there's a practice run
-- Lists games that drop back to the menu, and suggests repairs
+- Lists games that drop back to the menu, and suggests repairs. For a game that breaks partway, it tries one step at a time on a copy
+- Keeps copies of your saves on this computer, when you ask it to, and puts an older copy back after a preview
+- Shares one save as a zip file, and exports your save list as a spreadsheet
+- Writes your Wi-Fi name and password to a file on the card, after a preview
+- Sets Mac leftover files aside, and can do this each time you eject a card
+- Adds a small companion app to the handheld, only when you say so, and removes it again
 - Keeps a plain text record on the card of every repair and change
 - Has a Tools tab with small helpers: test whether a card's size is real, time the card, check BIOS and start-up files, tidy leftovers, tag games, make a printable button sheet, and more
 - Ejects the card safely
