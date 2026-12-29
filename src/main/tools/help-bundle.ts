@@ -16,7 +16,8 @@ interface Pending {
   token: string
   files: Map<string, BundleFile>
 }
-let pending: Pending | null = null
+/** The last bundle preview per card. The token is checked against the same card's preview. */
+const pending = new Map<string, Pending>()
 
 /** Reads the card and lists the files the bundle would hold, with their exact text. Writes nothing. */
 const preview: ToolAction = async (context) => {
@@ -30,7 +31,7 @@ const preview: ToolAction = async (context) => {
   })
   if (context.signal.aborted) return { status: 'cancelled' }
   const token = randomBytes(16).toString('hex')
-  pending = { token, files: new Map(gathered.files.map((f) => [f.id, f])) }
+  pending.set(context.drive.id, { token, files: new Map(gathered.files.map((f) => [f.id, f])) })
   return {
     status: 'ok',
     token,
@@ -42,11 +43,12 @@ const preview: ToolAction = async (context) => {
 /** Saves the ticked files as one zip, chosen by the person. Nothing on the card changes. */
 const save: ToolAction = async (context, args) => {
   const request = parseSaveRequest(args)
-  if (!request || !pending || request.token !== pending.token) return { status: 'failed', reason: 'stale' }
+  const held = pending.get(context.drive.id)
+  if (!request || !held || request.token !== held.token) return { status: 'failed', reason: 'stale' }
   if (!checkDrive(context.drive).ok) return { status: 'failed', reason: 'other' }
   const chosen: BundleFile[] = []
   for (const id of request.include) {
-    const file = pending.files.get(id)
+    const file = held.files.get(id)
     if (!file) return { status: 'failed', reason: 'invalid' }
     chosen.push(file)
   }

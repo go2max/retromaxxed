@@ -48,7 +48,8 @@ interface Prepared {
 /** The last list for each card: names by number, so the window never sends a name. */
 const lastList = new Map<string, string[]>()
 /** The one prepared copy waiting for "add". Only the latest is kept. */
-let pending: { planId: string; prepared: Prepared } | null = null
+/** The last prepared copy per card. Each card keeps its own. */
+const pending = new Map<string, { planId: string; prepared: Prepared }>()
 /** Removal previews waiting for "remove", by plan id. */
 const removals = new Map<string, { driveId: string; plan: ChangePlan }>()
 
@@ -109,7 +110,7 @@ const chooseFiles: ToolAction = async (context, args) => {
 async function prepare(context: ToolContext, inputs: { name: string; data: Buffer | null; reason?: string }[], mode: FitMode) {
   const names = await existingPhotoNames(context.drive)
   if (names === null) {
-    return noPlan([{ name: 'The photos folder', reason: "couldn't be read, so nothing was copied." }])
+    return noPlan(context.drive.id, [{ name: 'The photos folder', reason: "couldn't be read, so nothing was copied." }])
   }
   const skipped: { name: string; reason: string }[] = []
   const converted: { name: string; data: Buffer }[] = []
@@ -122,13 +123,13 @@ async function prepare(context: ToolContext, inputs: { name: string; data: Buffe
     if ('reason' in result) skipped.push({ name: input.name, reason: result.reason })
     else converted.push({ name: input.name, data: result.jpeg })
   }
-  if (converted.length === 0) return noPlan(skipped)
+  if (converted.length === 0) return noPlan(context.drive.id, skipped)
 
   const needed = converted.reduce((sum, c) => sum + c.data.length, 0)
   const free = await freeOnGames(context.drive)
-  if (free === null) return noPlan([...skipped, { name: '', reason: "couldn't tell how much space the card has, so nothing was copied." }])
+  if (free === null) return noPlan(context.drive.id, [...skipped, { name: '', reason: "couldn't tell how much space the card has, so nothing was copied." }])
   if (free < spaceNeeded(needed)) {
-    return noPlan([
+    return noPlan(context.drive.id, [
       ...skipped,
       {
         name: '',
@@ -144,7 +145,7 @@ async function prepare(context: ToolContext, inputs: { name: string; data: Buffe
     return { path, name: c.name, data: c.data }
   })
   const planId = randomUUID()
-  pending = { planId, prepared: { driveId: context.drive.id, copies: copies.map((c) => ({ path: c.path, name: c.name, data: c.data })) } }
+  pending.set(context.drive.id, { planId, prepared: { driveId: context.drive.id, copies: copies.map((c) => ({ path: c.path, name: c.name, data: c.data })) } })
   return {
     planId,
     files: copies.map((c) => ({ from: c.name, copy: c.path.slice(c.path.lastIndexOf('/') + 1), bytes: c.data.length })),
@@ -154,8 +155,8 @@ async function prepare(context: ToolContext, inputs: { name: string; data: Buffe
   }
 }
 
-function noPlan(skipped: { name: string; reason: string }[]) {
-  pending = null
+function noPlan(driveId: string, skipped: { name: string; reason: string }[]) {
+  pending.delete(driveId)
   return { planId: null, files: [], bytes: 0, freeBytes: null, skipped }
 }
 
@@ -185,9 +186,9 @@ function convertPicture(data: Buffer, mode: FitMode): { jpeg: Buffer } | { reaso
 
 const add: ToolAction = async (context, args) => {
   const planId = planIdOf(args)
-  const stored = pending
+  const stored = pending.get(context.drive.id)
   if (!stored || stored.planId !== planId || stored.prepared.driveId !== context.drive.id) throw new Error('Prepare again first')
-  pending = null
+  pending.delete(context.drive.id)
   const { copies } = stored.prepared
   const title = copies.length === 1 ? `Copy a picture for the handheld: ${copies[0]!.name}` : `Copy ${copies.length} pictures for the handheld`
   const streamed: StreamedFile[] = copies.map((c) => ({

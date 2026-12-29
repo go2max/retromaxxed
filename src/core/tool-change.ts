@@ -1,9 +1,11 @@
 /**
  * The one way a tool's change to a card runs. Every change goes through runCardChange, so none can skip the gate:
- * the gate is asked first (before the busy flag is taken, so a check that reads the card doesn't hold the flag),
- * then the busy flag, then the change. The window gets the gate's sentence, never a path.
+ * the gate is asked first (before any claim is taken, so a check that reads the card doesn't hold it),
+ * then the claim (write on the card, and on each card a picked folder lies on, and on the vault), then the change.
+ * The window gets the gate's sentence, or the sentence that names the job in the way, never a path.
  */
 import { ToolBusyError } from './tool-types'
+import type { CardLocks } from './card-locks'
 import type { WriteGate } from './write-gate'
 
 export class CardBlockedError extends Error {
@@ -15,22 +17,54 @@ export class CardBlockedError extends Error {
 
 export interface ChangeDeps {
   gate(): Promise<WriteGate>
-  claimBusy(): boolean
-  releaseBusy(): void
+  /** Takes the claims at once. On a clash, returns the sentence that names the job in the way (for the window). */
+  claim(): { ok: true; release: () => void } | { ok: false; sentence: string }
   assertNoFlash(): void
-  /** Runs after the change, before the busy flag is released. Must not throw. */
+  /** Runs after the change, before the claim is released. Must not throw. */
   afterChange?(): Promise<unknown>
 }
 
 export async function runCardChange<T>(task: () => Promise<T>, deps: ChangeDeps): Promise<T> {
   const gate = await deps.gate()
   if (!gate.ok) throw new CardBlockedError(gate.sentence)
-  if (!deps.claimBusy()) throw new ToolBusyError()
+  const taken = deps.claim()
+  if (!taken.ok) throw new CardBusyError(taken.sentence)
   try {
     deps.assertNoFlash()
     return await task()
   } finally {
     await deps.afterChange?.()
-    deps.releaseBusy()
+    taken.release()
   }
+}
+
+/** Another job holds the card, its vault or a folder on it. The sentence names that job. */
+export class CardBusyError extends ToolBusyError {
+  constructor(readonly sentence: string) {
+    super()
+    this.name = 'CardBusyError'
+  }
+}
+
+/**
+ * The claim a change takes (see ChangeDeps.claim): write on the card, read on each other card a picked folder lies on,
+ * and the vault (two cards can show one folder, so the vault is a shared thing). A clash names the job in the way.
+ */
+export function claimForChange(
+  locks: CardLocks,
+  job: string,
+  cardId: string,
+  others: readonly string[],
+  vault: string
+): { ok: true; release: () => void } | { ok: false; sentence: string } {
+  const got = locks.claim({
+    job,
+    cards: [{ cardId, mode: 'write' }, ...others.map((other) => ({ cardId: other, mode: 'read' as const }))],
+    shared: [`vault:${vault}`]
+  })
+  if (got.ok) return { ok: true, release: got.release }
+  const first = got.blockedBy[0]
+  if (!first) return { ok: false, sentence: 'Another job is running. Wait for it to finish, then try again.' }
+  const where = first.cards.some((use) => use.cardId === cardId) ? 'on this card' : 'on a card this one uses'
+  return { ok: false, sentence: `${first.job} is running ${where}. Wait for it to finish, then try again.` }
 }

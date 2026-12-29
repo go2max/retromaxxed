@@ -68,10 +68,10 @@ import { runSelfCheckIfRequested } from './self-check'
 import { onAppQuit, registerUpdateHandlers, startUpdateChecks } from './app-update'
 import { applySettingsPlace, registerSettingsPlaceHandlers } from './settings-place'
 import { isFlashRunning } from '../core/flash'
-import { appBusy, claimApp, releaseApp } from './app-busy'
+import { appBusy, appLocks, claimApp, releaseApp } from './app-busy'
 import { moveReading } from './move'
 import { handheldChecking } from './handheld'
-import { cancelAllTools, toolsRunning } from './tools'
+import { cancelAllTools, toolRunsOn, toolsRunning } from './tools'
 import { applySavedTheme, registerThemeHandlers, windowBackground } from './theme'
 import { installHelpGate, loadHelpLevel, registerHelpLevelHandlers } from './help-level'
 import { registerSafeFilesHandlers } from './safe-files-ipc'
@@ -419,15 +419,12 @@ installHelpGate()
 
 // The window can only ask for these things. It never sends a file path, so it can't point us at a computer's own files.
 // Background jobs wait while the person's own work holds the computer.
-setUserBusy(() => appBusy() || toolsRunning() || isFlashRunning() || handheldChecking())
+setUserBusy((cardId) => cardBusy(cardId))
 
 registerTools({
   findDrive,
   vaultFor,
-  claimBusy: () => claimApp(),
-  releaseBusy: () => {
-    releaseApp()
-  }
+  listCards: () => findCards()
 })
 
 let listedBefore = new Set<string>()
@@ -517,6 +514,36 @@ ipcMain.handle('cards:sample', async (): Promise<CardReport> => {
 const cleanChoicePath = (): string => join(app.getPath('userData'), 'card-cleanup.json')
 
 /** True when a job, plan, check or flash is running, so the card must not be changed now. */
+/**
+ * True while a job holds this card, or the whole app, or the app is stopping. Background copies yield to this and to
+ * nothing else: a job on another card doesn't pause them.
+ */
+function cardBusy(cardId: string): boolean {
+  return (
+    appBusy() ||
+    appLocks.onCard(cardId).length > 0 ||
+    toolRunsOn().some((run) => run.driveId === cardId) ||
+    isFlashRunning() ||
+    handheldChecking() ||
+    stoppingForQuit
+  )
+}
+
+/** The names of the cards still being worked on, for the quit question. A whole-app job is named as the app. */
+async function cardsBeingWorked(): Promise<string[]> {
+  const ids = new Set<string>()
+  let wholeApp = false
+  for (const claim of appLocks.all()) {
+    if (claim.wholeApp) wholeApp = true
+    for (const use of claim.cards) ids.add(use.cardId)
+  }
+  for (const run of toolRunsOn()) ids.add(run.driveId)
+  const cards = await findCards()
+  const names = [...ids].map((id) => cards.find((d) => d.id === id)?.name ?? 'A card that is no longer plugged in')
+  if (wholeApp) names.unshift('Work that uses the whole app')
+  return [...new Set(names)]
+}
+
 function cleanupBlocked(): boolean {
   return appBusy() || toolsRunning() || isFlashRunning() || handheldChecking()
 }
@@ -1326,7 +1353,7 @@ registerSaveHandlers({
   releaseBusy: () => {
     releaseApp()
   },
-  isBusy: () => appBusy()
+  isBusy: (cardId) => cardBusy(cardId)
 })
 
 // Games that won't start, the handheld helper, Last Played, Play and the repair ledger. They share the busy flag above.
@@ -1392,12 +1419,13 @@ let askingToQuit = false
 async function askStopOrKeepGoing(window: BrowserWindow): Promise<void> {
   askingToQuit = true
   try {
+    const working = (await cardsBeingWorked()).join(', ')
     if (!toolsRunning()) {
       // Writing a whole card, a backup or a move: cutting it off could leave a card that doesn't start, so it is finished.
       const wait = await dialog.showMessageBox(window, {
         type: 'question',
         message: 'A card is still being worked on.',
-        detail: 'Stopping in the middle could leave the card half done. The app can close by itself as soon as it is finished.',
+        detail: `Still being worked on: ${working}. Stopping in the middle could leave the card half done. The app can close by itself as soon as it is finished.`,
         buttons: ['Keep going', 'Quit when finished'],
         defaultId: 0,
         cancelId: 0
@@ -1408,7 +1436,7 @@ async function askStopOrKeepGoing(window: BrowserWindow): Promise<void> {
     const choice = await dialog.showMessageBox(window, {
       type: 'question',
       message: 'Files are still being copied.',
-      detail: 'Keep going, or stop and quit? Files already copied stay on the card. The rest can be copied later.',
+      detail: `Still being worked on: ${working}. Keep going, or stop and quit? Files already copied stay on the card. The rest can be copied later.`,
       buttons: ['Keep going', 'Stop and quit'],
       defaultId: 0,
       cancelId: 0
@@ -1425,7 +1453,7 @@ function stopAndQuit(): void {
   stoppingForQuit = true
   cancelAllTools()
   const timer = setInterval(() => {
-    if (appBusy()) return
+    if (appLocks.busy() || toolsRunning() || isFlashRunning()) return
     clearInterval(timer)
     app.quit()
   }, 250)

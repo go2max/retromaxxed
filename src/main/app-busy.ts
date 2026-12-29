@@ -5,7 +5,9 @@
  */
 import { CardLocks } from '../core/card-locks'
 
-const locks = new CardLocks()
+/** The one lock for the whole app: card jobs (tools, saves, handheld) and whole-app jobs all claim here. */
+export const appLocks = new CardLocks()
+const locks = appLocks
 let release: (() => void) | null = null
 
 /** True while a whole-app job holds the claim. */

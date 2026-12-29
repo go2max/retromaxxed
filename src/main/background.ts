@@ -18,12 +18,12 @@ interface Task {
 const waiting: Task[] = []
 let running: Task | null = null
 let nextSeq = 0
-let userBusy: () => boolean = () => false
+let userBusy: (driveId: string) => boolean = () => false
 let retry: ReturnType<typeof setTimeout> | undefined
 const RETRY_MS = 250
 
-/** Tells the queue when the person's own work holds the computer. Such work pauses the queue; it does not wait for it. */
-export function setUserBusy(check: () => boolean): void {
+/** Tells the queue when a job holds a card (or the whole app). A job pauses only for work on its own card. */
+export function setUserBusy(check: (driveId: string) => boolean): void {
   userBusy = check
 }
 
@@ -67,14 +67,16 @@ export function backgroundPending(): number {
 
 function kick(): void {
   if (running || waiting.length === 0) return
-  if (userBusy()) {
+  // The first waiting job whose card is free. A job on a busy card waits; the others don't wait for it.
+  const index = waiting.findIndex((candidate) => !userBusy(candidate.driveId))
+  if (index < 0) {
     clearTimeout(retry)
     retry = setTimeout(kick, RETRY_MS)
     return
   }
-  const task = waiting.shift()!
+  const task = waiting.splice(index, 1)[0]!
   running = task
-  const stop = () => task.dropped || userBusy()
+  const stop = () => task.dropped || userBusy(task.driveId)
   let started: Promise<unknown>
   try {
     started = Promise.resolve(task.run(stop))

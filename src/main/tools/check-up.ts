@@ -33,8 +33,8 @@ interface Session {
   speed?: SpeedMade
 }
 
-/** Only the last check is kept. Starting a new check clears it. */
-let session: Session | null = null
+/** The last check per card. Starting a new check on a card clears only that card's. */
+const sessions = new Map<string, Session>()
 
 /** Which card this is. A different card in the same reader has another fingerprint. */
 function cardKey(drive: Drive): string {
@@ -42,14 +42,18 @@ function cardKey(drive: Drive): string {
 }
 
 function madeFor(drive: Drive): { backup?: BackupMade; speed?: SpeedMade } {
+  const session = sessions.get(cardKey(drive))
   if (!session || session.card !== cardKey(drive)) return {}
   return { backup: session.backup, speed: session.speed }
 }
 
 function keep(drive: Drive): Session {
   const card = cardKey(drive)
-  if (!session || session.card !== card) session = { card }
-  return session
+  const current = sessions.get(card)
+  if (current && current.card === card) return current
+  const fresh: Session = { card }
+  sessions.set(card, fresh)
+  return fresh
 }
 
 async function read(context: ToolContext) {
@@ -67,7 +71,7 @@ async function read(context: ToolContext) {
 
 /** Starts a new check: clears what an earlier one made, then reads the card. */
 const run: ToolAction = (context) => {
-  session = null
+  sessions.delete(cardKey(context.drive))
   return read(context)
 }
 
@@ -198,9 +202,11 @@ interface CompleteRun {
   /** Row number to the game's id inside the games partition. Never sent to the window. */
   ids: Map<number, string>
 }
-let lastComplete: CompleteRun | null = null
+/** The last complete check per card. */
+const lastCompleteFor = new Map<string, CompleteRun>()
 const completePlans = new Map<string, { card: string; plan: ChangePlan }>()
-let lastApplied: { card: string; changeId: string } | null = null
+/** The last set-aside per card, for this page's Undo. */
+const lastAppliedFor = new Map<string, { card: string; changeId: string }>()
 const MAX_PLANS = 5
 
 /** The games partition's folder on the card, after the drive guard. Never sent to the window. */
@@ -224,7 +230,7 @@ const completeCheck: ToolAction = async (context) => {
   const names = new Map(listing.games.map((g) => [g.id, { consoleName: g.consoleName }]))
   const ids = new Map<number, string>()
   for (const row of result.rows) ids.set(row.index, row.id)
-  lastComplete = { card: cardKey(context.drive), rows: result.rows, ids }
+  lastCompleteFor.set(cardKey(context.drive), { card: cardKey(context.drive), rows: result.rows, ids })
   const count = (verdict: string) => result.rows.filter((r) => r.verdict === verdict).length
   return {
     status: 'done',
@@ -253,6 +259,7 @@ const completePreview: ToolAction = async (context, args) => {
   if (!Array.isArray(indexes) || indexes.length > MAX_CARD_GAMES || !indexes.every((n) => Number.isInteger(n))) {
     return { status: 'refused', reason: 'Choose the games again.' }
   }
+  const lastComplete = lastCompleteFor.get(cardKey(context.drive))
   if (!lastComplete || lastComplete.card !== cardKey(context.drive)) return { status: 'refused', reason: 'Check the games first.' }
   const picked = new Set(indexes as number[])
   const ids: string[] = []
@@ -292,7 +299,7 @@ const completeApply: ToolAction = async (context, args) => {
   completePlans.delete(planId as string)
   const outcome = await context.change(() => applyPlan(context.drive, stored.plan))
   if (outcome.status === 'done') {
-    lastApplied = { card: cardKey(context.drive), changeId: outcome.changeId }
+    lastAppliedFor.set(cardKey(context.drive), { card: cardKey(context.drive), changeId: outcome.changeId })
     await context.record({
       action: 'set-aside',
       title: stored.plan.title,
@@ -311,10 +318,11 @@ const completeApply: ToolAction = async (context, args) => {
 
 /** Puts back the last set-aside made from this check-up page. */
 const completeUndo: ToolAction = async (context) => {
+  const lastApplied = lastAppliedFor.get(cardKey(context.drive))
   if (!lastApplied || lastApplied.card !== cardKey(context.drive)) return { status: 'refused', reason: 'There is nothing to undo from this page.' }
   const changeId = lastApplied.changeId
   const outcome = await undoChange(context.drive, changeId)
-  if (outcome.status === 'done') lastApplied = null
+  if (outcome.status === 'done') lastAppliedFor.delete(cardKey(context.drive))
   return outcome
 }
 

@@ -58,8 +58,8 @@ export function SafeCheck({ driveId }: { driveId: string }) {
 
   useEffect(() => {
     void refresh()
-    return window.studio.onToolProgress((tool, p) => {
-      if (tool === 'safe-check') setProgress(p)
+    return window.studio.onToolProgress((tool, p, forDrive) => {
+      if (tool === 'safe-check' && forDrive === driveId) setProgress(p)
     })
     // refresh reads the saved check; it changes only with the card.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -175,7 +175,7 @@ export function SafeCheck({ driveId }: { driveId: string }) {
           </p>
           {progress && <progress value={progress.done} max={progress.total} aria-label="Check progress" />}
           <p>
-            <button className="outline" onClick={() => void window.studio.cancelTool('safe-check')}>
+            <button className="outline" onClick={() => void window.studio.cancelTool(driveId, 'safe-check')}>
               Stop
             </button>
           </p>

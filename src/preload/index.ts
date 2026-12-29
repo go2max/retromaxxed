@@ -329,12 +329,14 @@ const api = {
   /** Runs one action of a tool in the Tools tab. */
   runTool: (id: string, tool: string, action: string, args?: unknown): Promise<ToolResult> =>
     ipcRenderer.invoke('tools:run', id, tool, action, args),
-  cancelTool: (tool: string): Promise<void> => ipcRenderer.invoke('tools:cancel', tool),
+  /** Stops one tool on one card. Another card's run of the same tool is not touched. */
+  cancelTool: (driveId: string, tool: string): Promise<void> => ipcRenderer.invoke('tools:cancel', driveId, tool),
   /** My cards (#139): the start screen's list and search. Ids only, never paths. */
   myCards: (action: string, args?: unknown): Promise<unknown> => ipcRenderer.invoke('my-cards:run', action, args),
   /** Progress of a running tool. Returns a function that stops listening. */
-  onToolProgress: (callback: (tool: string, progress: { done: number; total: number; files?: { done: number; total: number } }) => void): (() => void) => {
-    const listener = (_event: IpcRendererEvent, tool: string, progress: { done: number; total: number }) => callback(tool, progress)
+  /** The card id comes with each progress message, so a window shows only the card it is on. */
+  onToolProgress: (callback: (tool: string, progress: { done: number; total: number; files?: { done: number; total: number } }, driveId: string) => void): (() => void) => {
+    const listener = (_event: IpcRendererEvent, tool: string, driveId: string, progress: { done: number; total: number }) => callback(tool, progress, driveId)
     ipcRenderer.on('tools:progress', listener)
     return () => {
       ipcRenderer.removeListener('tools:progress', listener)

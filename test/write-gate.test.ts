@@ -3,8 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { CardBlockedError, runCardChange } from '../src/core/tool-change'
-import { ToolBusyError } from '../src/core/tool-types'
+import { CardBlockedError, CardBusyError, runCardChange } from '../src/core/tool-change'
 import { deleteStore, parseStore, readStore, storeText, writeStore, STORE_NAME } from '../src/core/exfat-store'
 import { BLOCK_SENTENCE, UNKNOWN_NOTE, gateFor, repairDecision, type PartitionCheck } from '../src/core/write-gate'
 import { checkCardFiles, forgetCardCheck, gateCardWrite, gateKey, forgetGate, repairCardCheck } from '../src/main/write-gate'
@@ -89,12 +88,9 @@ describe('runCardChange: the one way a change runs', () => {
       calls,
       deps: {
         gate: async () => (gateOk ? { ok: true as const, note: null } : { ok: false as const, sentence: BLOCK_SENTENCE, detail: '', lines: [], offerBackup: true as const, checkedOn: '2026-12-29T00:00:00.000Z' }),
-        claimBusy: () => {
+        claim: () => {
           calls.push('claim')
-          return busyFree
-        },
-        releaseBusy: () => {
-          calls.push('release')
+          return busyFree ? { ok: true as const, release: () => { calls.push('release') } } : { ok: false as const, sentence: 'Another job is running on this card. Wait for it to finish, then try again.' }
         },
         assertNoFlash: () => {
           calls.push('flash')
@@ -120,7 +116,7 @@ describe('runCardChange: the one way a change runs', () => {
 
   it('reports busy without running when another change holds the flag', async () => {
     const { calls, deps } = fakeDeps(true, false)
-    await expect(runCardChange(async () => 1, deps)).rejects.toBeInstanceOf(ToolBusyError)
+    await expect(runCardChange(async () => 1, deps)).rejects.toBeInstanceOf(CardBusyError)
     expect(calls).toEqual(['claim'])
   })
 

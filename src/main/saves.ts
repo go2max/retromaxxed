@@ -33,7 +33,8 @@ export interface SavesDeps {
   claimBusy: () => boolean
   releaseBusy: () => void
   /** True while another card job holds the busy flag. */
-  isBusy: () => boolean
+  /** True while a job holds this card (or the whole app). The background copy yields to it and no other card. */
+  isBusy: (cardId: string) => boolean
 }
 
 /** One version of a save, as the Saves tab lists it. */
@@ -179,7 +180,7 @@ export function registerSaveHandlers(deps: SavesDeps): void {
     const vault = drive && deps.vaultFor(drive)
     if (!drive || !vault) return null
     // Queued as a background job: one at a time, stopped at its next save when the person starts something.
-    const outcome = await runInBackground(drive.id, 1, (stop) => keepSaves(drive, vault, { shouldStop: () => stop() || deps.isBusy() || isFlashRunning() }))
+    const outcome = await runInBackground(drive.id, 1, (stop) => keepSaves(drive, vault, { shouldStop: () => stop() || deps.isBusy(drive.id) || isFlashRunning() }))
     if (!outcome) return null
     // Only a run that finished is recorded, and only for a card that has a choice. Never written to the card.
     const fingerprint = fingerprintOf(drive)

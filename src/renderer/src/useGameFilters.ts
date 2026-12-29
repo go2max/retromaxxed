@@ -117,8 +117,8 @@ export function useGameFilters(driveId: string, library: Loaded<Library> | null)
       const mine = ++seq.current
       setRead({ status: 'reading', done: 0, total: 0 })
       setResult(null)
-      const stop = window.studio.onToolProgress((id, value) => {
-        if (id === TOOL && mine === seq.current) setRead({ status: 'reading', done: value.done, total: value.total })
+      const stop = window.studio.onToolProgress((id, value, forDrive) => {
+        if (id === TOOL && forDrive === driveId && mine === seq.current) setRead({ status: 'reading', done: value.done, total: value.total })
       })
       window.studio
         .runTool(driveId, TOOL, 'read', { inside: insideNow })
@@ -210,8 +210,8 @@ export function useGameFilters(driveId: string, library: Loaded<Library> | null)
   const ensureRead = useCallback(() => setWanted(true), [])
   const retryRead = useCallback(() => setRetry((n) => n + 1), [])
   const cancelRead = useCallback(() => {
-    void window.studio.cancelTool(TOOL)
-  }, [])
+    void window.studio.cancelTool(driveId, TOOL)
+  }, [driveId])
 
   return {
     spec,

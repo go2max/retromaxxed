@@ -103,7 +103,7 @@ export function ToolsTab({
     const run = async (action: string, args?: unknown) => {
       setProgress(null)
       running.current++
-      const stop = window.studio.onToolProgress((id, value) => id === open.id && setProgress(value))
+      const stop = window.studio.onToolProgress((id, value, forDrive) => id === open.id && forDrive === driveId && setProgress(value))
       try {
         return await window.studio.runTool(driveId, open.id, action, args)
       } catch {
@@ -127,7 +127,7 @@ export function ToolsTab({
         </div>
         <HelpWithPage page={open.id} />
         <ToolProblemHelp />
-        <open.Screen driveId={driveId} run={run} cancel={() => void window.studio.cancelTool(open.id)} progress={progress} openTool={setOpenId} onUnsaved={setUnsaved} />
+        <open.Screen driveId={driveId} run={run} cancel={() => void window.studio.cancelTool(driveId, open.id)} progress={progress} openTool={setOpenId} onUnsaved={setUnsaved} />
       </section>
     )
   }
