@@ -5,7 +5,7 @@ import { join, posix } from 'node:path'
 import { applyEdits, applyPlan, applyStreamedFiles, planFiles, undoChange, type TextEdit } from '../../core/changes'
 import { repointPaths } from '../../core/gamelist-edit'
 import { GAMELIST, hideInList, playlistPath, readGameList, scanDiscSets, type DiscSet, type GameListRead } from '../../core/disc-playlists'
-import { convertDisc, freeBytes, gamelistRel, makeWorkFolder, scanShrink, type ShrinkGame } from '../../core/disc-shrink'
+import { convertDisc, freeBytes, gamelistRel, makeWorkFolder, recheckDisc, scanShrink, type ShrinkDisc, type ShrinkGame } from '../../core/disc-shrink'
 import { gamesPartitions } from '../../core/scan'
 import type { MainTool, ToolContext } from '../../core/tool-types'
 import type { ApplyOutcome, Drive, UndoOutcome } from '../../core/types'
@@ -288,7 +288,14 @@ async function shrinkOneGame(context: ToolContext, previewed: ShrinkGame, choice
   const root = partitions[0]!.mountPath!
   // The preview is the plan. Each disc's files are checked again just before it is converted (convertDisc), and the
   // menu file is read again below. Here: the game must still be shrinkable, and the names must still be free.
-  const game = previewed
+  // Games the list did not measure are checked in full here, before anything is converted.
+  const checked: ShrinkDisc[] = []
+  for (const disc of previewed.discs) {
+    const next = disc.estimateBytes === null && disc.ok ? await recheckDisc(root, disc) : disc
+    if (!next.ok) return { result: 'refused', reason: `${next.name}: ${next.reason}` }
+    checked.push(next)
+  }
+  const game: ShrinkGame = { ...previewed, discs: checked, estimateBytes: checked.every((d) => d.estimateBytes !== null) ? checked.reduce((n, d) => n + (d.estimateBytes ?? 0), 0) : null }
   if (!game.ok) return { result: 'refused', reason: game.reason || 'Not converted.' }
   if (choice === 'both' && (!game.joinOk || game.kind !== 'set' || game.playlistRel === null)) {
     return { result: 'refused', reason: "These discs can't be joined here. Not changed." }
@@ -380,7 +387,7 @@ async function shrinkOneGame(context: ToolContext, previewed: ShrinkGame, choice
 
     await context.record({
       action: 'repair',
-      title: `Shrank ${title} to .chd${choice === 'both' ? ' and joined its discs' : ''}`,
+      title: choice === 'both' ? `Joined and shrunk ${title}` : `Shrank ${title} to .chd`,
       items: game.discs.map((d) => ({ name: d.chdName, console: game.consoleName })),
       reason: 'The disc images were converted to a smaller format the handheld plays. The old discs were set aside, not deleted.',
       result: 'done',

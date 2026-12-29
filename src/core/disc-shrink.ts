@@ -4,6 +4,7 @@ import { join, posix } from 'node:path'
 import { crc32 } from 'node:zlib'
 import { allConsoles, type ConsoleInfo } from './consoles'
 import { parseCue, planCue, type CueSheet } from './cd-cue'
+import { assessImage, readCue, readImage } from './ps1-disc'
 import {
   ChdError,
   estimateChd,
@@ -31,6 +32,8 @@ import type { Drive } from './types'
 /** Longest disc, in frames, that is converted (about 2 GB of sectors is far more than any disc here). */
 export const MAX_DISC_FRAMES = 2 ** 31 / FRAME_BYTES
 const CUE_MAX_BYTES = 256 * 1024
+/** Games whose discs are measured (sample estimate, disc check) when the card is listed. The rest are checked when run. */
+export const MEASURED_GAMES = 100
 const PVD_SECTOR = 16
 const SYNC = [0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x00]
 const ISO_MAGIC = [0x01, 0x43, 0x44, 0x30, 0x30, 0x31] // \x01 "CD001"
@@ -60,6 +63,8 @@ export interface ShrinkDisc {
   reason: string
   /** Plain sentences that are not reasons to refuse. */
   notes: string[]
+  /** The .cue text the disc was read from, or "" for a raw image. */
+  sheetText?: string
 }
 
 export interface ShrinkGame {
@@ -125,6 +130,7 @@ export async function scanShrink(drive: Drive): Promise<ShrinkScan> {
   const found = await scanDiscSets(drive)
   notes.push(...found.notes)
   const games: ShrinkGame[] = []
+  let measured = 0
   const top = await listTop(root)
   for (const info of shrinkConsoles()) {
     const folderName = top.get(info.folder)
@@ -153,7 +159,8 @@ export async function scanShrink(drive: Drive): Promise<ShrinkScan> {
         continue
       }
       const discs: ShrinkDisc[] = []
-      for (const name of set.discs) discs.push(await prepareCue(root, folderName, set.dir, name))
+      for (const name of set.discs) discs.push(await prepareCue(root, folderName, set.dir, name, measured < MEASURED_GAMES))
+      measured++
       games.push(makeGame('set', set.title, info, folderName, discs, set, gamelist))
     }
 
@@ -165,7 +172,8 @@ export async function scanShrink(drive: Drive): Promise<ShrinkScan> {
       if (parsed?.ok) for (const f of parsed.sheet.files) referenced.add(posix.join(cue.dir, f.name).toLowerCase())
     }
     for (const cue of cues) {
-      const disc = await prepareCue(root, folderName, cue.dir, cue.name)
+      const disc = await prepareCue(root, folderName, cue.dir, cue.name, measured < MEASURED_GAMES)
+      measured++
       games.push(makeGame('single', titleOf(cue.name), info, folderName, [disc], null, gamelist))
     }
     for (const file of files) {
@@ -174,7 +182,8 @@ export async function scanShrink(drive: Drive): Promise<ShrinkScan> {
       if (files.some((f) => f.ext === '.cue' && f.dir === file.dir && f.stem === file.stem)) continue
       const head = await readStart(file.abs, 16)
       if (head === null) continue
-      const disc = await prepareRaw(root, folderName, file, head)
+      const disc = await prepareRaw(root, folderName, file, head, measured < MEASURED_GAMES)
+      measured++
       games.push(makeGame('single', titleOf(file.name), info, folderName, [disc], null, gamelist))
     }
   }
@@ -238,7 +247,7 @@ async function readStart(abs: string, bytes: number): Promise<Buffer | null> {
 }
 
 /** A disc named by a .cue: reads the sheet, checks every file it names, and plans the disc. */
-async function prepareCue(root: string, folderName: string, dir: string, name: string): Promise<ShrinkDisc> {
+async function prepareCue(root: string, folderName: string, dir: string, name: string, measure = true): Promise<ShrinkDisc> {
   const rel = cardPath(folderName, dir, name)
   const disc = blankDisc(name, rel)
   const text = await readSmall(join(root, ...rel.split('/')), CUE_MAX_BYTES)
@@ -256,11 +265,11 @@ async function prepareCue(root: string, folderName: string, dir: string, name: s
   }
   const cueStat = await lstat(join(root, ...rel.split('/'))).catch(() => null)
   if (!cueStat || !cueStat.isFile()) return refuse(disc, "The .cue sheet couldn't be read. Not converted.")
-  return planAndMeasure(root, { ...disc, sheet: parsed.sheet }, files, stats, [{ rel, stat: cueStat }])
+  return planAndMeasure(root, { ...disc, sheet: parsed.sheet, sheetText: text }, files, stats, [{ rel, stat: cueStat }], measure)
 }
 
 /** A raw single image with no .cue: one track, MODE1 or MODE2 by its sector's mode byte. */
-async function prepareRaw(root: string, folderName: string, file: FileRec, head: Buffer): Promise<ShrinkDisc> {
+async function prepareRaw(root: string, folderName: string, file: FileRec, head: Buffer, measure = true): Promise<ShrinkDisc> {
   const rel = cardPath(folderName, file.dir, file.name)
   const disc = blankDisc(file.name, rel, `${titleOf(file.name)}.chd`)
   const sync = SYNC.every((b, i) => head[i] === b)
@@ -271,7 +280,7 @@ async function prepareRaw(root: string, folderName: string, file: FileRec, head:
   if (type === null) return refuse(disc, 'This file is not a raw CD image (2352-byte sectors). Not converted.')
   const sheet = parseCue(`FILE "${file.name}" BINARY\r\n  TRACK 01 ${type}\r\n    INDEX 01 00:00:00\r\n`)
   if (!sheet.ok) return refuse(disc, 'This file could not be read as a single track. Not converted.')
-  return planAndMeasure(root, { ...disc, sheet: sheet.sheet }, [rel], [st])
+  return planAndMeasure(root, { ...disc, sheet: sheet.sheet, sheetText: '' }, [rel], [st], [], measure)
 }
 
 function blankDisc(name: string, rel: string, chdName = `${titleOf(name)}.chd`): ShrinkDisc {
@@ -304,7 +313,8 @@ async function planAndMeasure(
   disc: ShrinkDisc,
   files: string[],
   stats: Stats[],
-  extra: { rel: string; stat: Stats }[] = []
+  extra: { rel: string; stat: Stats }[] = [],
+  measure = true
 ): Promise<ShrinkDisc> {
   const sheet = disc.sheet!
   const guards = [...extra, ...files.map((rel, i) => ({ rel, stat: stats[i]! }))].map((g) => ({
@@ -326,9 +336,23 @@ async function planAndMeasure(
   if (source === null) return refuse(withFiles, 'A file of this disc could not be opened. Not converted.')
   try {
     const notes: string[] = []
+    // The disc check (ps1-disc.ts): a PSP game or a cut-off disc is refused and named; the rest are notes.
+    const head = await readHead(join(root, ...files[0]!.split('/')), stats[0]!.size)
+    let finding
+    try {
+      finding = assessImage(readImage((offset, length) => head.subarray(offset, offset + length), stats[0]!.size), readCue(sheetText(disc)).problems)
+    } catch {
+      finding = { verdict: 'cannot-tell' as const, reasons: ["The disc's header couldn't be read, so it was not checked."] }
+    }
+    if (finding.psp) return refuse({ ...withFiles, plan }, `${disc.name} is a PSP game. It belongs in the psp folder, not here. Not converted.`)
+    if (finding.cutOff) return refuse({ ...withFiles, plan }, `${disc.name} is cut off: the file is shorter than its disc says. Not converted.`)
+    if (finding.verdict === 'likely-menu' || finding.verdict === 'wont-start') notes.push(`Most likely this disc won't start here: ${finding.reasons.join(' ')}`)
+    else if (finding.verdict === 'cannot-tell') notes.push(finding.reasons.join(' ') || "The disc's start couldn't be checked.")
     const iso = await isoCheck(source.read, plan)
     if (iso.problem) return refuse({ ...withFiles, plan }, iso.problem)
     if (iso.note) notes.push(iso.note)
+    // The sample is measured for the first games only (MEASURED_GAMES), so a long list stays quick.
+    if (!measure) return { ...withFiles, plan, ok: true, reason: '', estimateBytes: null, notes }
     const est = await estimateChd(plan, source.read)
     return { ...withFiles, plan, ok: true, reason: '', estimateBytes: est.bytes, notes }
   } catch (error) {
@@ -337,6 +361,49 @@ async function planAndMeasure(
   } finally {
     await source.close()
   }
+}
+
+/** The first bytes of a file (enough for the disc check: the header sectors and the start-up file). */
+async function readHead(abs: string, size: number): Promise<Buffer> {
+  const want = Math.min(size, 8 * 1024 * 1024)
+  const fh = await open(abs, 'r')
+  try {
+    const buf = Buffer.alloc(want)
+    let off = 0
+    while (off < want) {
+      const { bytesRead } = await fh.read(buf, off, want - off, off)
+      if (bytesRead === 0) break
+      off += bytesRead
+    }
+    return buf.subarray(0, off)
+  } finally {
+    await fh.close()
+  }
+}
+
+/** The .cue text of a disc, when it has one. Raw images have no sheet. */
+function sheetText(disc: ShrinkDisc): string {
+  return disc.sheetText ?? ''
+}
+
+/**
+ * Checks one disc in full (the disc check and the size measure), as the run needs before it converts a game the
+ * list did not measure. Reads only.
+ */
+export async function recheckDisc(root: string, disc: ShrinkDisc): Promise<ShrinkDisc> {
+  const stats: Stats[] = []
+  for (const rel of disc.files) {
+    const st = await lstat(join(root, ...rel.split('/'))).catch(() => null)
+    if (!st || !st.isFile()) return refuse(disc, `${rel.split('/').pop()} is missing. Not converted.`)
+    stats.push(st)
+  }
+  const extra: { rel: string; stat: Stats }[] = []
+  if (disc.sheetText) {
+    const cue = await lstat(join(root, ...disc.rel.split('/'))).catch(() => null)
+    if (!cue || !cue.isFile()) return refuse(disc, "The .cue sheet couldn't be read. Not converted.")
+    extra.push({ rel: disc.rel, stat: cue })
+  }
+  return planAndMeasure(root, { ...disc, guards: [] }, disc.files, stats, extra, true)
 }
 
 /** Opens a disc's files for reading frames. Null when one can't be opened. */
@@ -403,7 +470,7 @@ function makeGame(
   let ok = discs.every((d) => d.ok)
   let reason = discs
     .filter((d) => !d.ok)
-    .map((d) => `${d.name}: ${d.reason}`)
+    .map((d) => (d.reason.startsWith(d.name) ? d.reason : `${d.name}: ${d.reason}`))
     .join(' ')
   if (gamelist.status === 'unreadable') {
     ok = false

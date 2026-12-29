@@ -74,6 +74,7 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `tools/check-up/tool.tsx` | tools | 1 text | 194 | Typed by the person | Nothing is filled in yet |
 | `tools/portmaster-install/tool.tsx` | tools | 1 text | 139 | Typed by the person | Nothing is filled in yet |
 | `tools/numeric-prefixes/tool.tsx` | tools | 2 radio, 1 checkbox | 120, 124, 183 | Typed by the person | Nothing is filled in yet |
+| `tools/disc-playlists/tool.tsx` | tools | 4 radio per game, 1 checkbox, 1 button per action | per game | Filled in: the choice per game starts as join-and-shrink for a joinable set, shrink for a single disc (reason shown in the line above the choice) | Asked: the choice can be changed, and the hide-entries checkbox is typed by the person |
 | `tools/wifi-file/tool.tsx` | tools | 2 text | 143, 161 | Typed by the person | Nothing is filled in yet |
 | `tools/first-start/tool.tsx` | tools | 1 checkbox, 1 text | 39, 146 | Typed by the person | Nothing is filled in yet |
 | `tools/unpack-games/tool.tsx` | tools | 1 text | 195 | Typed by the person | Nothing is filled in yet |
@@ -93,7 +94,6 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `tools/edit-details/tool.tsx` | tools | 4 select, 1 search, 2 text, 1 checkbox | 270, 291, 328, 393, 405, 412, 525, 535 | Typed by the person | Nothing is filled in yet |
 | `tools/menu-music/tool.tsx` | tools | 1 text | 202 | Typed by the person | Nothing is filled in yet |
 | `tools/unused-media/tool.tsx` | tools | 1 text | 149 | Typed by the person | Nothing is filled in yet |
-| `tools/disc-playlists/tool.tsx` | tools | 2 checkbox | 138, 161 | Typed by the person | Nothing is filled in yet |
 | `tools/favorites/tool.tsx` | tools | 2 checkbox | 152, 169 | Typed by the person | Nothing is filled in yet |
 | `tools/battery/tool.tsx` | tools | 2 text | 53, 63 | Typed by the person | Nothing is filled in yet |
 | `tools/game-guide/AddResult.tsx` | tools | 6 text, 2 select, 3 textarea, 1 date | 79, 83, 94, 105, 109, 113, 117, 121, 125, 129, 133, 156 | Typed by the person | Nothing is filled in yet |

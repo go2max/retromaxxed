@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react'
 import type { ToolScreen, ToolScreenProps } from '../index'
+import { SUGGESTED_HELP_LEVEL } from '../../../../core/help-level'
+import { useHelpLevel } from '../../help-level/useHelpLevel'
 import './tool.css'
 
 interface SetView {
@@ -59,8 +61,6 @@ interface ShrinkResultView {
 }
 
 type Choice = 'none' | 'join' | 'shrink' | 'both'
-/** "auto" is "Do it for me"; "technical" is "Let me decide". Only changes what is shown, never what is checked. */
-type Level = 'auto' | 'technical'
 
 const FAILED = "That didn't work. Try again, and check the card is still in."
 const SHRINK_NOTE = 'Saves space and shows one entry in the menu. It does not make games run faster. Not tried on a real handheld yet.'
@@ -104,7 +104,9 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
   const [applied, setApplied] = useState<ApplyView | null>(null)
   const [shrunk, setShrunk] = useState<ShrinkResultView | null>(null)
   const [hide, setHide] = useState(true)
-  const [level, setLevel] = useState<Level>('auto')
+  // The shared answer ("Do it for me" or "Let me decide"). Only changes what is shown, never what is checked.
+  const { level: savedLevel } = useHelpLevel()
+  const level = savedLevel ?? SUGGESTED_HELP_LEVEL
   const startedAt = useRef(0)
 
   const readScan = async () => {
@@ -223,22 +225,6 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
         </button>
       </p>
       {message && <p className="muted">{message}</p>}
-
-      <section className="level" aria-label="How much the app does">
-        <p className="small">
-          <button type="button" className={level === 'auto' ? 'pressed' : 'link'} aria-pressed={level === 'auto'} onClick={() => setLevel('auto')}>
-            Do it for me
-          </button>{' '}
-          <button type="button" className={level === 'technical' ? 'pressed' : 'link'} aria-pressed={level === 'technical'} onClick={() => setLevel('technical')}>
-            Let me decide
-          </button>
-        </p>
-        <p className="muted small">
-          {level === 'auto'
-            ? 'The app picks the sensible choice for each game and tells you what it chose. You still say yes first.'
-            : 'You see every choice, file name and size, and make each choice yourself.'}
-        </p>
-      </section>
 
       {busy && (
         <section aria-live="polite" className="progress">

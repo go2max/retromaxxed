@@ -193,7 +193,7 @@ describe('scan', () => {
     const scan = await scanShrink(drive)
     const big = scan.games.find((g) => g.title === 'Big Header (USA)')!
     expect(big.ok).toBe(false)
-    expect(big.reason).toMatch(/ISO 9660/)
+    expect(big.reason).toMatch(/cut off/)
   })
 
   it('leaves a game alone when a .chd with its name is already here', async () => {
@@ -360,6 +360,108 @@ describe('the shrink run (History and Undo)', () => {
     expect(res.ok).toBe(false)
     expect(await readFile(join(games, 'psx', 'Solo Racer (Europe).cue'), 'utf8')).toContain('TRACK 01')
   })
+})
+
+describe('stopping at each phase (the card stays as it was, History tells the truth)', () => {
+  /** A context whose change() runs `hook(call)` before and/or after each change, by its number (1 is the copies). */
+  function phased(controller: AbortController, hook: (call: number) => { before?: () => Promise<void>; after?: () => void }) {
+    const base = ctx(controller)
+    let call = 0
+    return {
+      ...base,
+      change: async <T>(task: () => Promise<T>): Promise<T> => {
+        call++
+        const h = hook(call)
+        await h.before?.()
+        const result = await task()
+        h.after?.()
+        return result
+      }
+    } as ToolContext & { record: ReturnType<typeof vi.fn> }
+  }
+
+  it('cancel while the copies are being added: nothing is left on the card', async () => {
+    await fixture()
+    const controller = new AbortController()
+    const cv = phased(controller, () => ({ before: async () => controller.abort() }))
+    const scanned = (await tool.actions.scanShrink!(cv, undefined)) as { games: { id: string; title: string }[] }
+    const single = scanned.games.find((g) => g.title.startsWith('Solo'))!
+    const before = await snapshot(games)
+    const result = (await tool.actions.shrink!(cv, { choices: [{ id: single.id, choice: 'shrink' }] })) as { results: { result: string }[] }
+    expect(result.results[0]!.result).not.toBe('done')
+    expect(await snapshot(games)).toEqual(before)
+    expect((await listChanges(drive)).filter((r) => r.state === 'done')).toEqual([])
+  })
+
+  it('cancel after the copies and the menu edit, before anything is set aside: both entries are undone', async () => {
+    await fixture()
+    const controller = new AbortController()
+    const cv = phased(controller, (call) => (call === 2 ? { after: () => controller.abort() } : {}))
+    const scanned = (await tool.actions.scanShrink!(cv, undefined)) as { games: { id: string; title: string }[] }
+    const single = scanned.games.find((g) => g.title.startsWith('Solo'))!
+    const before = await snapshot(games)
+    const result = (await tool.actions.shrink!(cv, { choices: [{ id: single.id, choice: 'shrink' }] })) as { results: { result: string; reason: string }[] }
+    expect(result.results[0]!.result).toBe('cancelled')
+    expect(await snapshot(games)).toEqual(before)
+    const history = await listChanges(drive)
+    expect(history.filter((r) => r.state === 'done')).toEqual([])
+    expect(history.length).toBe(2)
+  })
+
+  it('card pulled while the copies are being added: refused, no partial copy', async () => {
+    await fixture()
+    const controller = new AbortController()
+    const cv = phased(controller, () => ({ before: async () => rm(join(games, 'psx'), { recursive: true, force: true }) }))
+    const scanned = (await tool.actions.scanShrink!(cv, undefined)) as { games: { id: string; title: string }[] }
+    const single = scanned.games.find((g) => g.title.startsWith('Solo'))!
+    const result = (await tool.actions.shrink!(cv, { choices: [{ id: single.id, choice: 'shrink' }] })) as { results: { result: string }[] }
+    expect(result.results[0]!.result).toBe('refused')
+    expect(await stat(join(games, 'psx', 'Solo Racer (Europe).chd')).catch(() => null)).toBeNull()
+  })
+
+  it('a copy with one wrong byte on the card is refused by the read-back, and nothing is set aside', async () => {
+    await fixture()
+    const { applyStreamedFiles } = await import('../src/core/changes')
+    const real = await readFile(join(games, 'psx', 'Solo Racer (Europe).bin'))
+    const local = join(root, 'local-copy.chd')
+    const out = await convertDisc(games, (await scanShrink(drive)).games.find((g) => g.title.startsWith('Solo'))!.discs[0]!, local, {})
+    expect(out.ok).toBe(true)
+    const bytes = await readFile(local)
+    const crc = await (await import('../src/core/disc-shrink')).crcOf(local)
+    const wrong = Buffer.from(bytes)
+    expect(wrong[Math.floor(wrong.length / 3)]).toBeDefined()
+    wrong[Math.floor(wrong.length / 3)]! ^= 0x01
+    const outcome = await applyStreamedFiles(
+      drive,
+      [{ path: 'psx/Solo Racer (Europe).chd', bytes: bytes.length, crc32: crc, open: async () => (async function* () { yield wrong })() }],
+      'Test: one wrong byte'
+    )
+    expect(outcome.status).not.toBe('done')
+    expect(await stat(join(games, 'psx', 'Solo Racer (Europe).chd')).catch(() => null)).toBeNull()
+    expect(await readFile(join(games, 'psx', 'Solo Racer (Europe).bin'))).toEqual(real)
+  })
+})
+
+describe('a long list', () => {
+  it('lists 10,000 disc games in a few seconds, measuring only the first ones', async () => {
+    const dir = join(games, 'psx')
+    await mkdir(dir, { recursive: true })
+    const sector = Buffer.alloc(SECTOR, 7)
+    const writes: Promise<void>[] = []
+    for (let i = 0; i < 10_000; i++) {
+      const name = `Game ${String(i).padStart(5, '0')} (USA).bin`
+      writes.push(writeFile(join(dir, name), sector))
+      writes.push(writeFile(join(dir, `Game ${String(i).padStart(5, '0')} (USA).cue`), `FILE "${name}" BINARY\r\n  TRACK 01 MODE2/2352\r\n    INDEX 01 00:00:00\r\n`))
+      if (writes.length >= 400) await Promise.all(writes.splice(0))
+    }
+    await Promise.all(writes)
+    const t0 = Date.now()
+    const scan = await scanShrink(drive)
+    const seconds = (Date.now() - t0) / 1000
+    expect(scan.games.length).toBe(10_000)
+    expect(scan.games.filter((g) => g.estimateBytes !== null).length).toBeLessThanOrEqual(100)
+    expect(seconds).toBeLessThan(120)
+  }, 600_000)
 })
 
 describe('repointing the menu entries', () => {
