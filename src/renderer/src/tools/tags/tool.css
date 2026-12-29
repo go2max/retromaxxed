@@ -39,14 +39,14 @@
   box-shadow: inset 0 0 0 1px var(--text);
   background: var(--c);
 }
-.gt-red { --c: light-dark(#b42318, #ff8f85); }
-.gt-orange { --c: light-dark(#b45309, #f5a25d); }
-.gt-green { --c: light-dark(#12734f, #4cc38a); }
-.gt-teal { --c: light-dark(#0f766e, #5ed3c7); }
-.gt-blue { --c: light-dark(#1d4ed8, #7ea8ff); }
-.gt-purple { --c: light-dark(#7e3af2, #c4a2ff); }
-.gt-pink { --c: light-dark(#be185d, #f59ac5); }
-.gt-grey { --c: light-dark(#5b6068, #9ea3ab); }
+.gt-red { --c: var(--tag-red); }
+.gt-orange { --c: var(--tag-orange); }
+.gt-green { --c: var(--tag-green); }
+.gt-teal { --c: var(--tag-teal); }
+.gt-blue { --c: var(--tag-blue); }
+.gt-purple { --c: var(--tag-purple); }
+.gt-pink { --c: var(--tag-pink); }
+.gt-grey { --c: var(--tag-grey); }
 
 .gt-row { display: grid; gap: 0.5rem; padding: 0.6rem 0; border-bottom: 1px solid var(--line); }
 .gt-row-main { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; min-width: 0; }

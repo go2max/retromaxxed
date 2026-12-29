@@ -1,0 +1,27 @@
+[
+  {
+    "id": "app-colours",
+    "kind": "word",
+    "title": "Colours (the app's look)",
+    "also": ["colour theme", "look", "dark mode", "light mode", "high contrast", "more looks", "theme colours"],
+    "short": "The colours of this app's own screens: System, Light, Dark, or one of the More looks. It does not change the handheld.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Look at the bottom of the left side of the app. Under Colours, choose System, Light or Dark. System follows your computer."
+      },
+      {
+        "type": "p",
+        "text": "Under More looks there are a few other colour sets, each with a small picture. Choose one with the arrow keys or by clicking it. Your choice is kept on this computer."
+      },
+      {
+        "type": "p",
+        "text": "The colours change only this app's screens. The handheld's own themes are a different thing: see Theme."
+      }
+    ],
+    "where": null,
+    "links": ["theme"],
+    "outside": [],
+    "tried": "no"
+  }
+]

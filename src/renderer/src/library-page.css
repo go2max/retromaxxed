@@ -15,7 +15,7 @@
 }
 .library-row {
   padding: 0.75rem 0;
-  border-top: 1px solid var(--line, #8884);
+  border-top: 1px solid var(--line);
 }
 .library-row p {
   margin: 0.25rem 0;
