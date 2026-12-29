@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { CardCleanup } from './CardCleanup'
 import { matchSectionShortcut, shortcutLines } from '../../core/shortcuts'
-import type { CardLayout, CardReport, ChangeCheck, DtbFile, DtbProblem, Partition, ScreenResult } from '../../core/types'
+import type { AfterEject, CardLayout, CardReport, ChangeCheck, DtbFile, DtbProblem, Partition, ScreenResult } from '../../core/types'
+import { afterEjectNotice } from '../../core/after-eject-words'
 import { BackupTab } from './Backup'
 import { GamesTab } from './Games'
 import { HistoryTab } from './History'
@@ -223,6 +224,22 @@ function useChangeCheck(driveId: string): ChangeCheck | null {
   return check
 }
 
+/** Runs once when the Overview opens, and only for a card this computer ejected. Reads only. */
+function useAfterEject(driveId: string): AfterEject | null {
+  const [outcome, setOutcome] = useState<AfterEject | null>(null)
+  useEffect(() => {
+    let live = true
+    window.studio
+      .afterEject(driveId)
+      .then((result) => live && setOutcome(result))
+      .catch(() => live && setOutcome(null))
+    return () => {
+      live = false
+    }
+  }, [driveId])
+  return outcome
+}
+
 function Overview({
   report,
   onMove,
@@ -241,10 +258,21 @@ function Overview({
   onGoHandheld: () => void
 }) {
   const check = useChangeCheck(report.driveId)
+  const afterEject = afterEjectNotice(useAfterEject(report.driveId) ?? { status: 'nothing' })
   return (
     <>
       {kind && <KindSection report={report} {...kind} />}
       <CardCleanup driveId={report.driveId} />
+      {afterEject && (
+        <section className="callout change-note" aria-label={afterEject.heading}>
+          <p>
+            <strong>{afterEject.heading}</strong>
+          </p>
+          {afterEject.lines.map((line) => (
+            <p key={line}>{line}</p>
+          ))}
+        </section>
+      )}
       {check && check.interrupted.length > 0 && (
         <section className="callout change-note" aria-label="A change stopped partway">
           <p>

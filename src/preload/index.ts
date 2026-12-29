@@ -30,6 +30,7 @@ import type {
   CardLayout,
   CardReport,
   ChangePlan,
+  AfterEject,
   ChangeCheck,
   ChangeRecord,
   Drive,
@@ -163,6 +164,7 @@ const api = {
   listChanges: (id: string): Promise<ChangeRecord[] | null> => ipcRenderer.invoke('changes:list', id),
   /** Changes that stopped partway, and how many records can't be read. Null while a change runs or the card can't be read. */
   checkChanges: (id: string): Promise<ChangeCheck | null> => ipcRenderer.invoke('changes:check', id),
+  afterEject: (id: string): Promise<AfterEject | null> => ipcRenderer.invoke('changes:after-eject', id),
   /** Compares the contents of copies, byte for byte, for files of equal size. Only reads. Null while another run or the card is missing. */
   compareCopies: (id: string, gameIds: string[]): Promise<SameContentResult | null> =>
     ipcRenderer.invoke('duplicates:compare', id, gameIds),
