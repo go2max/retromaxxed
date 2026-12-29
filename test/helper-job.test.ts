@@ -86,6 +86,20 @@ describe('helper job runner', () => {
     expect(r.kind).toBe('declined')
   })
 
+  it.each([126, 127])('pkexec exit %i (the password window was refused or not answered) is "declined", not a failure', async (code) => {
+    let launches = 0
+    const r = await runHelperJob({
+      deps: deps(async () => {
+        launches++
+        throw Object.assign(new Error('pkexec refused'), { code, stdout: '', stderr: '' })
+      }),
+      token: `T-pk-${code}`,
+      writeJob
+    })
+    expect(r.kind).toBe('declined')
+    expect(launches).toBe(1)
+  })
+
   it('any other launch error is "no result", not "declined"', async () => {
     const r = await runHelperJob({
       deps: deps(async () => {

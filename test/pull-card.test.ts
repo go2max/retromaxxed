@@ -10,6 +10,9 @@ import { scanCard } from '../src/core/scan'
 import { readLibrary } from '../src/core/library'
 import { applyPlan, checkChanges, listChanges, planArchive, undoChange } from '../src/core/changes'
 import { createBackup } from '../src/core/backup'
+import { saveToComputer } from '../src/core/bring-over'
+import { copyOutcomeText } from '../src/renderer/src/move/text'
+import { BACKUP_FAILURES } from '../src/renderer/src/backup-words'
 import type { Drive } from '../src/core/types'
 
 const vanish = vi.hoisted(() => ({ root: '', after: Infinity, calls: 0 }))
@@ -37,7 +40,8 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     copyFile: guard(real.copyFile),
     appendFile: guard(real.appendFile),
     unlink: guard(real.unlink),
-    rm: guard(real.rm)
+    rm: guard(real.rm),
+    open: guard(real.open)
   }
 })
 
@@ -88,12 +92,23 @@ function returnCard(): void {
   vanish.after = Infinity
 }
 
-async function settles<T>(work: () => Promise<T>): Promise<{ ok: true; value: T } | { ok: false; error: Error }> {
-  const timer = new Promise<never>((_, reject) => setTimeout(() => reject(new Error('did not settle')), 20_000))
+type Settled<T> = { ok: true; value: T; timedOut: false } | { ok: false; error: Error; timedOut: boolean }
+
+/** Runs the work. A timeout is reported as timedOut, never as a result: a job that hangs must fail the test. */
+async function settles<T>(work: () => Promise<T>): Promise<Settled<T>> {
+  const timeout = Symbol('timeout')
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<typeof timeout>((resolve) => {
+    timer = setTimeout(() => resolve(timeout), 20_000)
+  })
   try {
-    return { ok: true, value: await Promise.race([work(), timer]) }
+    const value = await Promise.race([work(), late])
+    if (value === timeout) return { ok: false, error: new Error('did not settle'), timedOut: true }
+    return { ok: true, value, timedOut: false }
   } catch (error) {
-    return { ok: false, error: error as Error }
+    return { ok: false, error: error as Error, timedOut: false }
+  } finally {
+    clearTimeout(timer)
   }
 }
 
@@ -101,7 +116,11 @@ describe('card pulled during a job', () => {
   it('the first look at the card settles, and never says a pulled card is fine', async () => {
     pullAfter(0)
     const outcome = await settles(() => scanCard(drive, false, { quick: true }))
-    if (outcome.ok) expect(outcome.value.layout === 'unknown' || outcome.value.notes.length > 0).toBe(true)
+    expect(outcome.ok).toBe(true)
+    if (outcome.ok) {
+      expect(outcome.value.layout).toBe('unknown')
+      expect(outcome.value.notes).toHaveLength(1)
+    }
     returnCard()
     const again = await scanCard(drive, false, { quick: true })
     expect(again.layout).not.toBe('unknown')
@@ -110,7 +129,12 @@ describe('card pulled during a job', () => {
   it('the size pass settles and says what could not be read', async () => {
     pullAfter(20)
     const outcome = await settles(() => scanCard(drive))
-    if (outcome.ok) expect(outcome.value.layout === 'unknown' || outcome.value.notes.length > 0).toBe(true)
+    expect(outcome.ok).toBe(true)
+    if (outcome.ok) {
+      expect(outcome.value.layout).toBe('unknown')
+      expect(outcome.value.notes).toHaveLength(1)
+      expect(outcome.value.notes[0]).not.toMatch(/fine|complete|ok/i)
+    }
     returnCard()
     const again = await scanCard(drive)
     expect(again.consoles.reduce((n, c) => n + c.games, 0)).toBe(120)
@@ -119,7 +143,7 @@ describe('card pulled during a job', () => {
   it('the games list settles, and reads the whole list again when the card returns', async () => {
     pullAfter(30)
     const outcome = await settles(() => readLibrary(drive))
-    expect(outcome.ok || outcome.error instanceof Error).toBe(true)
+    expect(outcome.timedOut).toBe(false)
     returnCard()
     const again = await readLibrary(drive)
     expect(again.games.length).toBe(120)
@@ -128,7 +152,7 @@ describe('card pulled during a job', () => {
   it('a check settles with a result or nothing, and the card works after', async () => {
     pullAfter(0)
     const outcome = await settles(() => checkChanges(drive))
-    expect(outcome.ok || outcome.error instanceof Error).toBe(true)
+    expect(outcome.timedOut).toBe(false)
     returnCard()
     expect(await checkChanges(drive)).not.toBeUndefined()
   })
@@ -136,12 +160,42 @@ describe('card pulled during a job', () => {
   it('a backup that loses the card fails, leaves no finished copy, and works again later', async () => {
     pullAfter(15)
     const outcome = await settles(() => createBackup(drive, vault))
-    if (outcome.ok) expect(outcome.value.status).toBe('failed')
+    expect(outcome.ok).toBe(true)
+    // One outcome, with the reason the screen words: the card was unplugged.
+    if (outcome.ok) {
+      expect(outcome.value).toEqual({ status: 'failed', reason: 'card-removed' })
+      // The one line the screen shows for it: plain, and says the card was unplugged.
+      if (outcome.value.status === 'failed') {
+        expect(BACKUP_FAILURES[outcome.value.reason]).toBe('The card was unplugged, so no backup was saved. Plug it back in and try again.')
+      }
+    }
     const left = (await readdir(vault)).filter((name) => name.endsWith('.zip'))
     expect(left).toEqual([])
     returnCard()
     const again = await createBackup(drive, vault)
     expect(again.status).toBe('complete')
+  })
+
+  it('a copy to this computer, pulled before or during the look at the card, stops as removed and says so once', async () => {
+    const seen: string[] = []
+    for (const after of [0, 100, 150]) {
+      const dest = `${base}/copy-${after}`
+      await (await import('node:fs/promises')).mkdir(dest, { recursive: true })
+      pullAfter(after)
+      const outcome = await settles(() => saveToComputer(drive, dest))
+      returnCard()
+      expect(outcome.timedOut).toBe(false)
+      if (!outcome.ok) continue
+      // Never finished: nothing reported as copied, and a copy that did not finish says so.
+      expect(outcome.value.status).toBe('failed')
+      if (outcome.value.status !== 'failed') continue
+      expect(outcome.value.reason).toBe('removed')
+      // The screen words it once, calmly.
+      const message = copyOutcomeText({ status: 'failed', reason: outcome.value.reason, copied: outcome.value.copied })
+      expect(message.title).toBe('The card was taken out.')
+      seen.push(message.title)
+    }
+    expect(seen).toHaveLength(3)
   })
 
   it('a change with several files, pulled half-way, is recorded as interrupted, and can be undone when the card returns', async () => {
