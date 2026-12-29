@@ -99,3 +99,37 @@ describe('the room a plan asks for, from a real folder', () => {
     }
   }, 120_000)
 })
+
+describe('the bytes a copy reports', () => {
+  it('counts each file once: never more bytes done than the total, and the total at the end', async () => {
+    const { mkdtemp, mkdir, rm, writeFile } = await import('node:fs/promises')
+    const { tmpdir } = await import('node:os')
+    const { join } = await import('node:path')
+    const { planFill, runFill } = await import('../src/core/fill-card')
+    const base = await mkdtemp(join(tmpdir(), 'fill-bytes-'))
+    try {
+      const src = join(base, 'src', 'roms', 'gb')
+      const target = join(base, 'card', 'games')
+      await mkdir(src, { recursive: true })
+      await mkdir(target, { recursive: true })
+      // Two big files (streamed, read in chunks) and one small file (copied whole).
+      await writeFile(join(src, 'Made up big one.gb'), Buffer.alloc(3 * 1024 * 1024, 1))
+      await writeFile(join(src, 'Made up big two.gb'), Buffer.alloc(2 * 1024 * 1024 + 5, 2))
+      await writeFile(join(src, 'Made up small.gb'), Buffer.alloc(4000, 3))
+      const plan = await planFill(join(base, 'src', 'roms'), target)
+      expect(plan.refusal).toBeNull()
+      const total = 3 * 1024 * 1024 + 2 * 1024 * 1024 + 5 + 4000
+      const seen: number[] = []
+      const result = await runFill(plan, {
+        selected: ['gb'],
+        part: 'all',
+        onProgress: (p) => seen.push(p.bytes)
+      })
+      expect(result.outcome.status).toBe('done')
+      expect(Math.max(...seen)).toBeLessThanOrEqual(total)
+      expect(seen.at(-1)).toBe(total)
+    } finally {
+      await rm(base, { recursive: true, force: true })
+    }
+  }, 120_000)
+})

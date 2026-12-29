@@ -87,16 +87,18 @@ function bytesText(n: number | null): string {
   return n === null ? 'not known' : formatSize(n)
 }
 
-/** "about 28 to 107 minutes", or "about 28 minutes" when the two ends round to the same. */
+/** "28 to 107 minutes", or "28 minutes" when the two ends round to the same. The sentence adds "about". */
 function minutesRange(fastSeconds: number, slowSeconds: number): string {
   const low = Math.max(1, Math.round(fastSeconds / 60))
   const high = Math.round(slowSeconds / 60)
-  return high <= low ? `about ${low} minutes` : `about ${low} to ${high} minutes`
+  const word = (m: number) => (m === 1 ? 'minute' : 'minutes')
+  return high <= low ? `${low} ${word(low)}` : `${low} to ${high} ${word(high)}`
 }
 
 function timeText(seconds: number): string {
   if (seconds < 90) return `about ${seconds} seconds left`
-  return `about ${Math.round(seconds / 60)} minutes left`
+  const minutes = Math.round(seconds / 60)
+  return `about ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} left`
 }
 
 const STATUS_WORDS: Record<Row['status'], string> = {
@@ -157,6 +159,8 @@ function Screen({ driveId, run, cancel, progress }: ToolScreenProps) {
       return setStage('result')
     }
     setSavesDone(true)
+    // The second run counts its own bytes from zero, so its clock starts now.
+    startedAt.current = Date.now()
     const second = await call<RunResult>('run', { planId, sections, part: 'rest' })
     // One result for both runs, so a save with a problem is never hidden by the rest going well.
     const both = joinRuns(first, second)
@@ -258,7 +262,7 @@ function Screen({ driveId, run, cancel, progress }: ToolScreenProps) {
               ))}
               {time && (
                 <p>
-                  Copying {tickedFiles.toLocaleString('en-US')} files takes {minutesRange(time.fastSeconds, time.slowSeconds)}, then about{' '}
+                  Copying {tickedFiles.toLocaleString('en-US')} files takes about {minutesRange(time.fastSeconds, time.slowSeconds)}, then about{' '}
                   {minutesRange(time.checkFastSeconds, time.checkSlowSeconds)} to check. A new card is at the fast end, an old one at the slow end.
                 </p>
               )}
