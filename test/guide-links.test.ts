@@ -103,7 +103,8 @@ describe('the real guide', () => {
     const dir = mkdtempSync(resolve(tmpdir(), 'guide-test-'))
     made.push(dir)
     const count = buildSite(dir)
-    expect(count).toBe(31)
+    // 31 guide pages, plus the Help page built from data/help/ (issue #361).
+    expect(count).toBe(32)
     for (const name of ['index.html', 'black-screen.html', 'style.css', 'search.js', 'search-index.json']) {
       expect(existsSync(resolve(dir, name)), name).toBe(true)
     }

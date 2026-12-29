@@ -17,6 +17,11 @@ export type HelpTried = (typeof HELP_TRIED)[number]
 /** Outside links: only these address starts. Anything else is refused by the reader. */
 export const HELP_OUTSIDE_PREFIXES = ['https://github.com/go2max/rk3326-studio/'] as const
 
+/** True when the address is https, has no spaces, and starts with an allowed prefix. Used by the reader and the window. */
+export function isAllowedHelpLink(url: unknown): url is string {
+  return typeof url === 'string' && /^https:\/\/\S+$/.test(url) && HELP_OUTSIDE_PREFIXES.some((p) => url.startsWith(p))
+}
+
 export const SHORT_MAX = 200
 export const TITLE_MAX = 60
 export const ALSO_MAX = 12
@@ -139,7 +144,7 @@ export function readHelpEntry(raw: unknown, place: string): { entry: HelpEntry }
     }
     const label = oneLine(item.label, TITLE_MAX)
     if (label === null) return { problem: `${here}: an outside link needs a short label.` }
-    if (typeof item.url !== 'string' || !HELP_OUTSIDE_PREFIXES.some((p) => (item.url as string).startsWith(p)) || /\s/.test(item.url)) {
+    if (!isAllowedHelpLink(item.url)) {
       return { problem: `${here}: an outside link must start with an address on the allow list.` }
     }
     outside.push({ label, url: item.url })

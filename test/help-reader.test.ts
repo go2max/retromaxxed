@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { readHelpFile, readHelpFiles } from '../src/core/help'
+import { isAllowedHelpLink, readHelpFile, readHelpFiles } from '../src/core/help'
 
 const DIR = fileURLToPath(new URL('../data/help/', import.meta.url))
 
@@ -72,5 +72,15 @@ describe('help reader', () => {
       { name: 'b.json', text }
     ])
     expect(result.ok).toBe(false)
+  })
+})
+
+describe('outside links', () => {
+  it('allows only https addresses on the allow list', () => {
+    expect(isAllowedHelpLink('https://github.com/go2max/rk3326-studio/')).toBe(true)
+    expect(isAllowedHelpLink('http://github.com/go2max/rk3326-studio/')).toBe(false)
+    expect(isAllowedHelpLink('https://github.com/other/repo')).toBe(false)
+    expect(isAllowedHelpLink('https://github.com/go2max/rk3326-studio/ x')).toBe(false)
+    expect(isAllowedHelpLink(42)).toBe(false)
   })
 })

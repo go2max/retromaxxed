@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ComponentType, type Muta
 import { matchesText } from '../../../core/search'
 import type { ToolResult } from '../../../core/tool-types'
 import { LEAVE_TEXT } from './edit-details/fields'
+import { HelpWithPage } from '../help/HelpWord'
 import './tools.css'
 
 export interface ToolScreenProps {
@@ -46,8 +47,20 @@ export function problemText(result: Exclude<ToolResult, { ok: true }>): string {
 }
 
 /** The Tools tab: a list by group, and one tool open at a time. Lives in Report, so an open tool survives switching tabs. */
-export function ToolsTab({ driveId, unsaved }: { driveId: string; unsaved: MutableRefObject<boolean> }) {
-  const [openId, setOpenId] = useState<string | null>(null)
+export function ToolsTab({
+  driveId,
+  unsaved,
+  startTool = null
+}: {
+  driveId: string
+  unsaved: MutableRefObject<boolean>
+  /** A tool to open at once, asked for by the Help tab. */
+  startTool?: string | null
+}) {
+  const [openId, setOpenId] = useState<string | null>(startTool)
+  useEffect(() => {
+    if (startTool !== null) setOpenId(startTool)
+  }, [startTool])
   const setUnsaved = useCallback((value: boolean) => void (unsaved.current = value), [unsaved])
   // Back and Escape ask first when the open tool holds choices that leaving would drop.
   const leaveTool = () => {
@@ -109,6 +122,7 @@ export function ToolsTab({ driveId, unsaved }: { driveId: string; unsaved: Mutab
           <h2 tabIndex={-1} className="tool-title">{open.title}</h2>
           <p className="muted">{open.summary}</p>
         </div>
+        <HelpWithPage page={open.id} />
         <open.Screen driveId={driveId} run={run} cancel={() => void window.studio.cancelTool(open.id)} progress={progress} openTool={setOpenId} onUnsaved={setUnsaved} />
       </section>
     )

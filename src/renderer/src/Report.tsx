@@ -24,6 +24,10 @@ import { KindSection } from './CardKind'
 import type { Pairing } from '../../core/card-kind'
 import { Tabs, type TabId } from './Tabs'
 import { ToolsTab } from './tools'
+import { HelpWithPage } from './help/HelpWord'
+import { HELP_TOOL_IDS } from './help/entries'
+import { OPEN_PAGE } from './help/help-events'
+import { isHelpTab } from '../../core/help-pages'
 import { LEAVE_TEXT } from './tools/edit-details/fields'
 import { SavesTab } from './Saves'
 import { KeepSavesAsk } from './KeepSavesAsk'
@@ -592,6 +596,23 @@ export function Report({
     window.addEventListener('studio:open-tab', open)
     return () => window.removeEventListener('studio:open-tab', open)
   }, [])
+  // "Open this page in the app" from the Help tab: a card tab, or a tool (which opens on the Tools tab).
+  const [startTool, setStartTool] = useState<string | null>(null)
+  useEffect(() => {
+    const open = (event: Event) => {
+      const id = (event as CustomEvent<unknown>).detail
+      if (typeof id !== 'string') return
+      if (isHelpTab(id)) {
+        setStartTool(null)
+        setTab(id as TabId)
+      } else if (HELP_TOOL_IDS.includes(id)) {
+        setStartTool(id)
+        setTab('tools')
+      }
+    }
+    window.addEventListener(OPEN_PAGE, open)
+    return () => window.removeEventListener(OPEN_PAGE, open)
+  }, [])
   const [boxNoteHidden, setBoxNoteHidden] = useState(readBoxNoteHidden)
   // Each card and each tab starts at the top of the page.
   useEffect(() => {
@@ -728,6 +749,7 @@ export function Report({
         </ul>
       </details>
 
+      <HelpWithPage page={tab} />
       <Tabs
         value={tab}
         onChange={changeTab}
@@ -764,7 +786,7 @@ export function Report({
           play: <PlayTab view={play} onGoTo={() => setTab('handheld')} />,
           history: <HistoryTab changes={changes} repairs={repairs} />,
           logs: <LogsTab view={logs} onGoTo={(tab) => setTab(tab)} />,
-          tools: <ToolsTab driveId={report.driveId} unsaved={toolsUnsaved} />,
+          tools: <ToolsTab driveId={report.driveId} unsaved={toolsUnsaved} startTool={startTool} />,
           files: <HardwareFiles report={report} />
         }}
       />

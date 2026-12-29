@@ -320,6 +320,8 @@ const api = {
     note: (): Promise<string | null> => ipcRenderer.invoke('settings-place:note')
   },
   openProject: (): Promise<void> => ipcRenderer.invoke('links:project'),
+  /** Opens an outside link from the Help tab. The main process checks it against the allow list. */
+  openHelpLink: (url: string): Promise<boolean> => ipcRenderer.invoke('help:outside', url),
   /** Opens the handheld app's code on GitHub. The address is fixed in the main process. */
   openHandheldSource: (): Promise<void> => ipcRenderer.invoke('links:handheld-app'),
   /** Opens the report form with these answers filled in. The address is built in the main process. */
