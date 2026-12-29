@@ -63,6 +63,11 @@ export interface PartitionListing {
 export interface ListOptions {
   titles: boolean
   files?: boolean
+  /**
+   * Names only: no file is checked for its size, no reference file is read, and no unreadable count is made.
+   * Sizes come out as 0. Used for the quick first look at a card; the full listing is still the one that decides.
+   */
+  quick?: boolean
 }
 
 /**
@@ -128,11 +133,11 @@ async function listConsole(
   const walk = await walkFolder(abs, '', 0, files)
   if (walk === 'root-unreadable') return { games: [], notes: [unreadable], files: listed, unreadable: 0 }
   if (walk === 'partly-unreadable') notes.push(unreadable)
-  const { sized, failed } = await withSizes(files)
+  const { sized, failed } = options.quick ? { sized: files.map((f) => ({ ...f, size: 0, mtimeMs: 0 })), failed: 0 } : await withSizes(files)
   if (failed > 0) notes.push(`${failed === 1 ? '1 file' : `${failed} files`} in ${info.name} couldn't be read, so ${failed === 1 ? 'it is' : 'they are'} left out.`)
 
   const byKey = new Map(sized.map((f) => [f.key, f]))
-  const edges = buildEdges(sized, byKey, await readReferences(sized))
+  const edges = buildEdges(sized, byKey, options.quick ? new Map() : await readReferences(sized))
   const hidden = new Set<string>()
   for (const f of sized) {
     if (!edges.has(f.key)) continue

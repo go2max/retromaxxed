@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { FilledIn } from '../help-level/FilledIn'
+import { gamesCardNameFor, nameAfterSuggestion, USUAL_SECOND_CARD_REASON, type GamesCardName } from '../../../core/games-card-plan'
 
 /** One card in the reader, as the formatter's view gives it. No paths. */
 interface CardRow {
@@ -46,6 +48,33 @@ export function FormatCardScreen({ systemDriveId, onExit }: { systemDriveId: str
   const [loadProblem, setLoadProblem] = useState<string | null>(null)
   const [chosen, setChosen] = useState<string | null>(null)
   const [label, setLabel] = useState(DEFAULT_LABEL)
+  // The name the chosen system suggests (ROMS2 when it says so, or when no system is chosen). Null until it is worked out.
+  const [suggestion, setSuggestion] = useState<GamesCardName | null>(null)
+  // Once the person has typed in the name, a suggestion never replaces it.
+  const typedRef = useRef(false)
+  useEffect(() => {
+    let alive = true
+    const chosenSystem = async (): Promise<string | null> => {
+      const view = await window.studio.move.view(systemDriveId).catch(() => null)
+      return view?.systemId ?? null
+    }
+    chosenSystem()
+      .then(async (systemId) => {
+        // The chosen system's own warnings give its name and reason. No chosen system: the usual name.
+        const systems = systemId === null ? null : ((await window.studio.move.systems(systemDriveId).catch(() => null)) as { systems: { system: { id: string; warnings: string[] } }[] } | null)
+        const chosen = systems?.systems.find((o) => o.system.id === systemId)
+        const next = gamesCardNameFor(chosen ? chosen.system.warnings : null)
+        if (!alive) return
+        setSuggestion(next)
+        setLabel((current) => nameAfterSuggestion(current, next.name, typedRef.current))
+      })
+      .catch(() => {
+        if (alive) setSuggestion(gamesCardNameFor(null))
+      })
+    return () => {
+      alive = false
+    }
+  }, [systemDriveId])
   const [typed, setTyped] = useState('')
   const [sure, setSure] = useState(false)
   const [phase, setPhase] = useState<'pick' | 'running' | 'done'>('pick')
@@ -150,11 +179,18 @@ export function FormatCardScreen({ systemDriveId, onExit }: { systemDriveId: str
               </p>
               {backupWords && <p aria-live="polite">{backupWords}</p>}
 
-              <label style={{ display: 'block', marginTop: 16 }}>
-                Name of the card
-                <br />
-                <input value={label} maxLength={11} onChange={(e) => setLabel(e.target.value)} style={{ width: 200 }} />
-              </label>
+              {/* The name is filled in with its reason. It is the one the dArkOS guide gives a second card, and the person can change it. */}
+              <div style={{ marginTop: 16 }}>
+                <FilledIn
+                  label="Name of the card"
+                  value={label}
+                  reason={suggestion?.reason ?? USUAL_SECOND_CARD_REASON}
+                  onChange={(value) => {
+                    typedRef.current = true
+                    setLabel(value)
+                  }}
+                />
+              </div>
               <p>Up to 11 letters, digits, “_” or “-”. Not EASYROMS, which is your system card’s name.</p>
 
               {needsTyped && (

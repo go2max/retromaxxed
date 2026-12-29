@@ -17,7 +17,7 @@ interface Row { group: string; console: string; file: string; save: boolean; kee
 
 /** The shared table. Blank and "#" lines are skipped; the header line is skipped. */
 function table(): Row[] {
-  const text = readFileSync(join(__dirname, 'duplicate-table.tsv'), 'utf8')
+  const text = readFileSync(join(__dirname, 'duplicate-table.tsv'), 'utf8').replace(/\r\n/g, '\n')
   const rows: Row[] = []
   for (const line of text.split('\n')) {
     if (line === '' || line.startsWith('#') || line.startsWith('group\t')) continue
@@ -77,7 +77,7 @@ function handheldGroups(rows: Row[], preferred = ''): { members: string[]; keep:
   // The index lists every plain file; the awk applies the game-extension rule itself.
   writeFileSync(index, rows.map((r) => ['G', 'home', r.console, r.file, r.file, '100', r.save ? '1' : '0'].join('\t')).join('\n') + '\n')
   const program = `${duplicateTablesAwk()}\n${duplicateGroupsAwk()}`
-  const run = spawnSync('awk', ['-F\t', '-v', `PREF=${preferred}`, program, index], { encoding: 'utf8' })
+  const run = spawnSync('awk', ['-F\t', '-v', `PREF=${preferred}`, program, index], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } })
   if (run.status !== 0) throw new Error(`awk failed: ${run.stderr}`)
   // D: group, folder, title, copies. M: group, root, file, region, bytes, save, keep. The folder comes from D.
   const groups: { members: string[]; keep: string; folder: string }[] = []

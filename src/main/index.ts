@@ -7,6 +7,7 @@ import { homedir, hostname, release, tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { currentVault, placeFailureReason, refreshPlace, registerBackupPlace } from './backup-place'
 import { biosTotals, checkBackup, createBackup, listBackups, planBackup } from '../core/backup'
+import { neededForFilesBackup } from '../core/backup-room'
 import { readCheckRecords, saveCheckRecord } from '../core/backup-checks'
 import { checkArtwork, openArtReader, type ArtReader } from '../core/artwork'
 import {
@@ -23,6 +24,7 @@ import {
 import { orientPixels, readPictureHeader } from '../core/personal-photos'
 import { artGeometry, parseArtMode, parseShotNumber } from '../core/screenshot-art'
 import { checkCropBox, parseCropPreset, presetBox } from '../core/art-crop'
+import { cardScreenSize } from '../core/card-screen'
 import { MAX_SHOT_BYTES, readShotBytes } from '../core/screenshots'
 import { shotForArt } from './tools/screenshots'
 import { allConsoles } from '../core/consoles'
@@ -34,6 +36,9 @@ import { installCrashGuard, rememberCardNames, registerCrashHandlers, runForcedC
 import { checkAfterEject, clearEjected, ejectedAt, markEjected } from '../core/after-eject'
 import { compareCopiesOnCard, type SameContentResult } from '../core/duplicate-content'
 import { listDrives } from '../core/drives'
+import { testCardDrives } from './test-card'
+import { dropBackgroundFor, runInBackground, setUserBusy } from './background'
+import { scanShared } from './scan-share'
 import { ejectDrive } from '../core/eject'
 import { readCleanChoice, writeCleanChoice } from '../core/cleanup-choice'
 import { sweepCard, type CleanChoice, type SweepOutcome } from '../core/card-sweep'
@@ -47,15 +52,15 @@ import type { AfterEject } from '../core/types'
 import { registerMoveHandlers, type MoveHost } from './move'
 import { registerFormatHandlers } from './format'
 import { registerHandheld } from './handheld'
-import { applyAndRecord, cardName, freeAndRecord, recordEntry, saveCheatsAndRecord, undoAndRecord } from './record'
+import { applyAndRecord, cardName, freeAndRecord, recordEntry, saveCheatsAndRecord, undoAndRecord, undoGroupAndRecord } from './record'
 import { addSampleHandheld } from './sample-handheld'
 import { makeSampleCard } from '../core/sample'
-import { scanCard, withGamesPartition } from '../core/scan'
+import { findBootPartition, scanCard, withGamesPartition } from '../core/scan'
 import { fingerprintOf } from '../core/save-vault'
 import type { CardLayout } from '../core/types'
 import { loadCorrections, saveCorrection, withKindApplied } from './card-kinds'
 import { runSelfCheckIfRequested } from './self-check'
-import { registerUpdateHandlers, startUpdateChecks } from './app-update'
+import { onAppQuit, registerUpdateHandlers, startUpdateChecks } from './app-update'
 import { applySettingsPlace, registerSettingsPlaceHandlers } from './settings-place'
 import { isFlashRunning } from '../core/flash'
 import { moveReading } from './move'
@@ -138,7 +143,7 @@ let artLookupRunning: Promise<Drive[]> | null = null
 async function findCards(): Promise<Drive[]> {
   const cards = (await listDrives()).filter((drive) => checkDrive(drive).ok)
   rememberCardNames(cards.map((drive) => drive.name))
-  return cards
+  return [...cards, ...testCardDrives(app.isPackaged, process.env.RK3326_STUDIO_TEST_CARD)]
 }
 
 /** Looks the drive up again every time, so a swapped or unplugged card gives null. */
@@ -387,6 +392,9 @@ function progressSender(sender: WebContents, channel: string = 'backup:progress'
 installHelpGate()
 
 // The window can only ask for these things. It never sends a file path, so it can't point us at a computer's own files.
+// Background jobs wait while the person's own work holds the computer.
+setUserBusy(() => busy || toolsRunning() || isFlashRunning() || handheldChecking())
+
 registerTools({
   findDrive,
   vaultFor,
@@ -396,10 +404,14 @@ registerTools({
   }
 })
 
+let listedBefore = new Set<string>()
 ipcMain.handle('cards:list', async (): Promise<Drive[]> => {
   const drives = await findCards()
   // Art kept for a card that is no longer on the list is dropped. The sample card is never in the list, so it is kept.
   const present = new Set([...drives.map((d) => d.id), 'sample'])
+  // A card that was listed before and is gone now: its waiting background jobs are dropped.
+  for (const id of listedBefore) if (!present.has(id)) dropBackgroundFor(id)
+  listedBefore = new Set(drives.map((d) => d.id))
   const known = new Set([
     ...artReports.keys(),
     ...artReaders.keys(),
@@ -414,18 +426,45 @@ ipcMain.handle('cards:scan', async (_event, id: unknown): Promise<CardReport | n
   // Look the drive up again: cards get swapped, and drive names get reused.
   const drive = (await findCards()).find((d) => d.id === id)
   if (!drive) return null
-  return withKindApplied(await scanCard(drive), drive, await loadCorrections())
+  return withKindApplied(await scanShared(drive, () => scanCard(drive)), drive, await loadCorrections())
+})
+
+// The quick first look: names and layout at once. The full listing (with sizes) then runs as a background job and is
+// sent to the window, which replaces the quick one. Until then the report says sizesPending.
+ipcMain.handle('cards:scan-quick', async (_event, id: unknown): Promise<CardReport | null> => {
+  const drive = (await findCards()).find((d) => d.id === id)
+  if (!drive) return null
+  const quick = withKindApplied(await scanCard(drive, false, { quick: true }), drive, await loadCorrections())
+  void runInBackground(drive.id, 0, async () => {
+    const full = withKindApplied(await scanShared(drive, () => scanCard(drive)), drive, await loadCorrections())
+    const win = BrowserWindow.getAllWindows()[0]
+    if (win && !win.isDestroyed()) win.webContents.send('cards:sizes-ready', full)
+    return full
+  }).catch(() => undefined)
+  return quick
 })
 
 // The kind of every card now plugged in, after the person's choices. Only ids, names and kinds go to the window.
-ipcMain.handle('cards:kinds', async (): Promise<{ id: string; name: string; kind: CardLayout }[]> => {
+ipcMain.handle('cards:kinds', async (): Promise<{ id: string; name: string; kind: CardLayout; empty: boolean | null }[]> => {
   const saved = await loadCorrections()
-  const out: { id: string; name: string; kind: CardLayout }[] = []
+  const out: { id: string; name: string; kind: CardLayout; empty: boolean | null }[] = []
   for (const drive of await findCards()) {
-    const report = withKindApplied(await scanCard(drive), drive, saved)
-    out.push({ id: drive.id, name: drive.name, kind: report.layout })
+    const report = withKindApplied(await scanShared(drive, () => scanCard(drive)), drive, saved)
+    out.push({ id: drive.id, name: drive.name, kind: report.layout, empty: report.empty ?? null })
   }
   return out
+})
+
+// The room a files backup of one card needs: its planned bytes plus the reserve. Read only. Null when it can't be told.
+ipcMain.handle('backup:room', async (_event, id: unknown): Promise<{ neededBytes: number } | null> => {
+  const drive = await findRawDrive(id)
+  if (!drive) return null
+  try {
+    const needed = neededForFilesBackup(await planBackup(drive))
+    return Number.isFinite(needed) ? { neededBytes: needed } : null
+  } catch {
+    return null
+  }
 })
 
 // The person's kind for one card, remembered by its fingerprint. Only a kind word comes from the window.
@@ -499,8 +538,8 @@ ipcMain.handle('cards:cleanup-look', async (_event, id: unknown): Promise<{ foun
   if (id === 'sample' || cleanupBlocked()) return null
   const drive = await findDrive(id)
   if (!drive) return null
-  const outcome = await sweepCard(drive, { look: true })
-  return outcome.status === 'done' ? { found: outcome.found } : null
+  const outcome = await runInBackground(drive.id, 3, () => sweepCard(drive, { look: true }))
+  return outcome?.status === 'done' ? { found: outcome.found } : null
 })
 
 /** Clears the leftovers now (asked for by the person). Takes the busy flag for the short clean only. */
@@ -826,6 +865,27 @@ ipcMain.handle('changes:check', async (_event, id: unknown) => {
   return drive ? checkChanges(drive) : null
 })
 
+// Puts back a whole group. The title is the one History shows; the group id is checked again by undoGroup.
+ipcMain.handle('changes:undoGroup', async (event, id: unknown, groupId: unknown, title: unknown): Promise<UndoOutcome | null> => {
+  if (typeof groupId !== 'string' || typeof title !== 'string' || title.length > 300) throw new Error('Invalid group')
+  if (busy) return { status: 'failed', reason: 'other' }
+  busy = true
+  const progress = progressSender(event.sender, 'changes:progress')
+  let touched: string | null = null
+  try {
+    const drive = await findDrive(id)
+    if (!drive) return null
+    touched = drive.id
+    return await undoGroupAndRecord(drive, vaultFor(drive), groupId, title, progress.send)
+  } catch {
+    return { status: 'failed', reason: 'other' }
+  } finally {
+    progress.flush()
+    if (touched) forgetArt(touched, false)
+    busy = false
+  }
+})
+
 ipcMain.handle('changes:undo', async (event, id: unknown, changeId: unknown): Promise<UndoOutcome | null> => {
   if (typeof changeId !== 'string') throw new Error('Invalid change')
   if (busy) return { status: 'failed', reason: 'other' }
@@ -1042,6 +1102,13 @@ async function prepareCroppedPicture(driveId: unknown, gameId: unknown, box: unk
 }
 
 ipcMain.handle('art:crop-picture', (_event, id: unknown, gameId: unknown, box: unknown) => prepareCroppedPicture(id, gameId, box))
+// The screen size this card's files in use drive, or null. Reads only; the window shows it with its reason.
+ipcMain.handle('art:screen-size', async (_event, id: unknown): Promise<{ width: number; height: number } | null> => {
+  const drive = await findDrive(id)
+  const boot = drive ? await findBootPartition(drive).catch(() => undefined) : undefined
+  return boot?.mountPath ? await cardScreenSize(boot.mountPath).catch(() => null) : null
+})
+
 ipcMain.handle('art:crop-preset', async (_event, id: unknown, gameId: unknown, preset: unknown) => {
   const chosen = parseCropPreset(preset)
   const drive = await findDrive(id)
@@ -1214,6 +1281,8 @@ function createWindow(): void {
   window.on('close', (event) => {
     if (!busy) return
     event.preventDefault()
+    // A system quit does not wait for a person: askToQuitForSystem() quits when the write in progress is finished.
+    if (systemQuit) return
     void dialog.showMessageBox(window, {
       type: 'info',
       message: 'RK3326 Studio is still moving files or writing a card. Wait for it to finish before closing, so nothing is left half-done.',
@@ -1229,6 +1298,30 @@ function createWindow(): void {
   if (!app.isPackaged && devUrl) void window.loadURL(devUrl)
   else void window.loadFile(join(import.meta.dirname, '../renderer/index.html'))
 }
+
+/** Set when the system asks the app to quit with a terminate or hangup signal. */
+let systemQuit = false
+
+/**
+ * The system asks the app to quit. With nothing being written it quits at once. While a card is being written it waits for
+ * the current file to finish (the busy flag clears only then), and quits after that. It never shows a question, so the
+ * shutdown is not held up by a dialog.
+ */
+function askToQuitForSystem(): void {
+  if (systemQuit) return
+  systemQuit = true
+  if (!busy) {
+    app.quit()
+    return
+  }
+  const timer = setInterval(() => {
+    if (busy) return
+    clearInterval(timer)
+    app.quit()
+  }, 500)
+}
+process.on('SIGTERM', askToQuitForSystem)
+process.on('SIGHUP', askToQuitForSystem)
 
 /**
  * True when no card job, change plan, reading check, compare, tool, move step or flash is running. The update check and
@@ -1304,5 +1397,10 @@ app.on('will-quit', (event) => {
   sampleBackupFolder = null
   sampleDrive = null
   event.preventDefault()
-  void Promise.allSettled([...folders.map((f) => rm(f, { recursive: true, force: true })), move.cleanup()]).finally(() => app.quit())
+  void Promise.allSettled([...folders.map((f) => rm(f, { recursive: true, force: true })), move.cleanup()]).finally(() => {
+    // Electron ignores a second app.quit() while this quit is still in progress, so the app stayed open with no window.
+    // The update-on-quit step runs here first (what the 'quit' listener would have done), then app.exit ends the process.
+    onAppQuit(0)
+    app.exit(0)
+  })
 })

@@ -386,3 +386,32 @@ function normalisePath(value: string): string {
   while (p.startsWith('./')) p = p.slice(2)
   return p
 }
+
+/**
+ * Changes the <path> of every entry whose path is a key of `changes` to the value (paths without "./", as the list
+ * reads them). Only the inner text of those path tags changes. Returns the new text and the paths changed, or null
+ * when the result doesn't read back as intended. A path with no entry is reported in `missing`, not guessed at.
+ */
+export function repointPaths(text: string, changes: Map<string, string>): { text: string; changed: string[]; missing: string[] } | null {
+  if (changes.size === 0) return { text, changed: [], missing: [] }
+  const edits: { start: number; end: number; insert: string }[] = []
+  const found = new Set<string>()
+  for (const entry of scanGameList(text)) {
+    const to = changes.get(entry.path)
+    if (to === undefined) continue
+    const tag = entry.pathTag
+    if (!tag || tag.innerStart === null || tag.innerEnd === null) return null
+    found.add(entry.path)
+    edits.push({ start: tag.innerStart, end: tag.innerEnd, insert: escapeValue('./' + to) })
+  }
+  const next = applyEdits(text, edits)
+  if (next === null) return null
+  const after = new Map<string, number>()
+  for (const entry of scanGameList(next)) after.set(entry.path, (after.get(entry.path) ?? 0) + 1)
+  for (const [from, to] of changes) {
+    if (!found.has(from)) continue
+    if (!after.has(to)) return null
+    if (after.has(from)) return null
+  }
+  return { text: next, changed: [...found], missing: [...changes.keys()].filter((k) => !found.has(k)) }
+}
