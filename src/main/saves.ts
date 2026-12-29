@@ -6,6 +6,7 @@ import type { BackupProgress, Drive } from '../core/types'
 import { recordEntry } from './record'
 import { cardName } from './card-name'
 import { buildSavesView, type SavesView } from '../core/saves-view'
+import { runInBackground } from './background'
 import { keepSaves, setDismissed, vaultIndexOf, type KeepOutcome, type VersionRef } from '../core/save-vault'
 import { applyRestore, planRestore, type RestoreOutcome, type RestorePreview, type RestoreTarget } from '../core/save-restore'
 import { applyBackupRestore, planBackupRestore, type BackupRestoreOutcome, type BackupRestorePreview, type PartitionAssignment } from '../core/backup-restore'
@@ -146,7 +147,8 @@ export function registerSaveHandlers(deps: SavesDeps): void {
     const drive = await deps.findDrive(id)
     const vault = drive && deps.vaultFor(drive)
     if (!drive || !vault) return null
-    return keepSaves(drive, vault, { shouldStop: () => deps.isBusy() || isFlashRunning() })
+    // Queued as a background job: one at a time, stopped at its next save when the person starts something.
+    return runInBackground(drive.id, 1, (stop) => keepSaves(drive, vault, { shouldStop: () => stop() || deps.isBusy() || isFlashRunning() }))
   })
 
   ipcMain.handle('saves:setting-get', async (): Promise<boolean> => (await readSavesSettings()).keepOnPlug)
