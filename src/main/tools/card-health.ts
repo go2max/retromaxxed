@@ -34,7 +34,7 @@ import type { SpeedOutcome } from '../../core/card-speed'
 import type { Judgement } from '../../core/card-capacity'
 import { capacityOutcome } from '../../core/card-health'
 import type { SetUpStep } from '../new-cards'
-import { DIR as MY_CARDS_DIR, remember as rememberHere, rename as renameRecord } from './my-cards'
+import { DIR as MY_CARDS_DIR } from './my-cards-dir'
 import { loadCards } from '../../core/my-cards'
 import { countWords, secondsSince, speedChangeSentence } from '../../core/job-time'
 import type { MainTool, ToolContext } from '../../core/tool-types'
@@ -342,6 +342,8 @@ export const tool: MainTool = {
       // remembered yet is remembered now, with this name.
       const only = (await loadCard(healthStore(), key, localDate())).files.length === 1 && slot === 1
       if (only) {
+        // Loaded here, not at the top: my-cards.ts registers its IPC handlers when it loads.
+        const { remember: rememberHere, rename: renameRecord } = await import('./my-cards')
         const found = await rememberedName(key, true)
         const result = found ? await renameRecord({ recordId: found.id, name: label }) : await rememberHere(context, { name: label })
         const r = result as { ok?: boolean; value?: { status?: string } }
