@@ -572,11 +572,18 @@
       ],
       "checked": "2026-12-27",
       "handhelds": [
-        {
-          "match": "RG351MP",
-          "chip": "rk3326",
-          "source": "https://github.com/christianhaitian/dArkOS/blob/master/build_rg351mp.sh"
-        }
+        { "match": "RG351MP", "chip": "rk3326", "source": "https://github.com/christianhaitian/dArkOS/blob/master/build_rg351mp.sh" },
+        { "match": "A10MINI", "chip": "rk3326", "source": "https://github.com/christianhaitian/dArkOS/blob/master/build_a10mini.sh" },
+        { "match": "A10MINIv4", "chip": "rk3326", "source": "https://github.com/christianhaitian/dArkOS/blob/master/build_a10mini.sh" },
+        { "match": "G350", "chip": "rk3326", "source": "https://github.com/christianhaitian/dArkOS/blob/master/build_g350.sh" },
+        { "match": "RGB10", "chip": "rk3326", "source": "https://github.com/christianhaitian/dArkOS/blob/master/build_rgb10.sh" },
+        { "match": "MINILOONG", "chip": "rk3566", "source": "https://github.com/christianhaitian/dArkOS/blob/master/build_miniloong.sh" },
+        { "match": "RG353m", "chip": "rk3566", "source": "https://github.com/christianhaitian/dArkOS/blob/master/build_rg353m.sh" },
+        { "match": "RG353v", "chip": "rk3566", "source": "https://github.com/christianhaitian/dArkOS/blob/master/build_rg353m.sh" },
+        { "match": "RG503", "chip": "rk3566", "source": "https://github.com/christianhaitian/dArkOS/blob/master/build_rg503.sh" },
+        { "match": "RGB20PRO", "chip": "rk3566", "source": "https://github.com/christianhaitian/dArkOS/blob/master/build_rgb20pro.sh" },
+        { "match": "RGB30", "chip": "rk3566", "source": "https://github.com/christianhaitian/dArkOS/blob/master/build_rgb30.sh" },
+        { "match": "RK2023", "chip": "rk3566", "source": "https://github.com/christianhaitian/dArkOS/blob/master/build_rk2023.sh" }
       ]
     },
     {
