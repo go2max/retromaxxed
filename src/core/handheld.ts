@@ -17,6 +17,7 @@ import { allConsoles, consoleInfo, consoleName } from './consoles'
 import { checkDrive } from './safety'
 import { gamesPartitions, scanGames, withGamesPartition } from './scan'
 import { scanThemes, themesConf, type ThemeScan } from './themes'
+import { isThemeName } from './theme-name'
 import { MAX_WIFI_CHECK_BYTES, parseWifiCheck, WIFI_CHECK_FILE, wifiView, type WifiView } from './wifi-check'
 import type { ConsoleSummary, Drive } from './types'
 
@@ -181,16 +182,7 @@ export function isZoneName(value: unknown): value is string {
   return typeof value === 'string' && ZONE_NAME.test(value) && !value.includes('..') && !value.includes('//') && !value.endsWith('/')
 }
 const CHOICE_LINE = /^set\.([a-z][a-z0-9_]{0,39})=(.*)$/
-/**
- * A theme folder name as the card may hold it: letters, digits, _ . - and spaces. No leading ".", no slash. The
- * handheld script checks the same shape, and then that the folder and its theme.xml are there at start.
- */
-const THEME_NAME = /^[A-Za-z0-9_][A-Za-z0-9._ -]{0,79}$/
-
-/** A theme name the handheld may be asked to use. */
-export function isThemeName(value: unknown): value is string {
-  return typeof value === 'string' && THEME_NAME.test(value) && !value.includes('..')
-}
+export { isThemeName } from './theme-name'
 
 /** Reads the settings the way the helper does: line by line, nothing run. Bad values keep the default. */
 export function parseSettings(text: string): ParsedSettings {
