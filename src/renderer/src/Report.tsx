@@ -627,6 +627,7 @@ function rememberBoxNoteHidden(): void {
 
 export function Report({
   report,
+  name,
   onEjected,
   onMove,
   onFormat,
@@ -636,6 +637,8 @@ export function Report({
   kind
 }: {
   report: CardReport
+  /** The card's name as the card list shows it, so one card never has two names. The sample keeps its own title. */
+  name?: string
   /** Opens the guided "Set up my new cards" steps with this card in the first step. Not offered on a sample. */
   onNewCards?: () => void
   /** A tool to open as soon as this report shows (the games card just made is filled next). Used once. */
@@ -760,7 +763,7 @@ export function Report({
     <article className="card-view">
       <header className="card-head">
         <div className="card-title">
-          <h1>{report.title}</h1>
+          <h1>{name ?? report.title}</h1>
           <div className="card-actions">
             <button className="outline" onClick={() => void cardActions.copyReport()}>
               Copy card report

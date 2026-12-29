@@ -473,6 +473,7 @@ export function App() {
                 <fieldset className="page-fieldset" disabled={gone}>
                   <Report
                     report={r}
+                    name={r.isSample ? undefined : labels.get(r.driveId)}
                     onEjected={onEjected}
                     onMove={() => setMoving(r)}
                     onFormat={() => setFormatting(r.system.family === 'arkos-family' ? r.driveId : NO_SYSTEM_CARD)}

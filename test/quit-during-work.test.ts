@@ -20,7 +20,8 @@ function between(text: string, start: string, end: string): string {
 
 describe('quitting while a fill runs', () => {
   it('stops every running tool when the person picks "Stop and quit"', () => {
-    expect(tools).toMatch(/export function cancelAllTools\(\): void \{\s*for \(const controller of running\.values\(\)\) controller\.abort\(\)/)
+    // Every run of every tool on every card.
+    expect(tools).toMatch(/export function cancelAllTools\(\): void \{\s*for \(const set of running\.values\(\)\) for \(const controller of set\) controller\.abort\(\)/)
     const stop = between(index, 'function stopAndQuit(): void {', '\n}\n')
     expect(stop).toMatch(/cancelAllTools\(\)/)
     expect(stop).toMatch(/app\.quit\(\)/)

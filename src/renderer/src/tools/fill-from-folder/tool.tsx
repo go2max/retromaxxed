@@ -301,7 +301,7 @@ function Screen({ driveId, run, cancel, progress }: ToolScreenProps) {
             <p>
               {bytesText(progress.done)} of {bytesText(progress.total)}
               {progress.files && progress.files.total > 0 ? `, ${progress.files.done.toLocaleString('en-US')} of ${progress.files.total.toLocaleString('en-US')} files` : ''}
-              {remaining !== null ? `. ${timeLeft(remaining)}` : ''}
+              {remaining !== null ? `, ${timeLeft(remaining)}` : ''}
             </p>
           )}
           <button type="button" className="outline" onClick={() => void stop()}>
