@@ -214,6 +214,17 @@ export function drive(
       }
     })
     child.on('error', () => finish({ status: 'failed', reason: 'engine-error' }))
+    // A child that exits without a 'done' or 'error' line died inside the core (seen on Windows for an illegal
+    // instruction). Its pipes can stay open for a while, so a short grace period is given for 'close', then the run ends.
+    child.on('exit', (code) => {
+      if (settled) return
+      setTimeout(() => {
+        if (settled) return
+        if (killedBy === 'stopped') return finish({ status: 'failed', reason: 'stopped' })
+        if (killedBy === 'timeout') return finish({ status: 'failed', reason: 'timeout' })
+        finish({ status: 'failed', reason: code === 0 ? 'engine-nonsense' : 'core-error' })
+      }, 2000).unref()
+    })
     // 'close', not 'exit': a process can have ended while its last lines are still on their way here.
     child.on('close', (code) => {
       if (settled) return
