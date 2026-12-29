@@ -11,16 +11,28 @@ export const HELP_LEVELS = ['auto', 'technical'] as const
 export type HelpLevel = (typeof HELP_LEVELS)[number]
 
 /** The words shown for each way. Plain, short, the same in the question page and the side panel. */
-export const HELP_LEVEL_WORDS: Record<HelpLevel, { name: string; line: string; detail: string }> = {
+export const HELP_LEVEL_WORDS: Record<HelpLevel, { name: string; line: string; detail: string; fits: string; points: string[] }> = {
   auto: {
     name: 'Do it for me',
     line: 'The app fills in what it can and tells you what it chose.',
-    detail: 'You see short steps and one button. You still say yes before anything is erased, changed, added or sent.'
+    detail: 'You see short steps and one button. You still say yes before anything is erased, changed, added or sent.',
+    fits: 'Good if this is new to you, or you just want it to work.',
+    points: [
+      'The app picks sensible settings and tells you why.',
+      'You follow short steps, one button at a time.',
+      'Technical details stay out of the way. You can open them when you want.'
+    ]
   },
   technical: {
     name: 'Let me decide',
     line: 'The app shows every choice and you make them.',
-    detail: 'You see all settings, file names and technical details. You still say yes before anything is erased, changed, added or sent.'
+    detail: 'You see all settings, file names and technical details. You still say yes before anything is erased, changed, added or sent.',
+    fits: 'Good if you know these cards well, or want to learn how they work.',
+    points: [
+      'You see every setting, file name and technical detail.',
+      'You make each choice yourself. The app suggests, but fills in less.',
+      'There is more to read, and each job takes a little longer.'
+    ]
   }
 }
 
@@ -31,7 +43,11 @@ export const SUGGESTED_HELP_LEVEL: HelpLevel = 'auto'
 export const HELP_LEVEL_FILE = 'help-level.json'
 
 /** The line that says the choice can be changed later. */
-export const HELP_LEVEL_CHANGE_NOTE = 'You can change this at any time, at the bottom left. Both are equally safe.'
+export const HELP_LEVEL_CHANGE_NOTE = 'You can switch at any time with "How much it does", next to the colours setting.'
+
+/** What is the same in both ways. Shown under the two choices. */
+export const HELP_LEVEL_SAME_NOTE =
+  'Both are equally safe. Nothing is erased, changed, added or sent before you say yes, and the checks are the same.'
 
 /** Reads one of the two words. Anything else (including a damaged or unknown value) is null: not answered yet. */
 export function parseHelpLevel(value: unknown): HelpLevel | null {
