@@ -13,6 +13,6 @@ The **Open Anyway** button is only there for about an hour after the first try. 
 
 Do not turn off the security settings for every app. Only allow this one app, and only if you downloaded it from the project's GitHub page.
 
-*Steps checked against Apple's support page "Open a Mac app from an unknown developer" on 29 December 2026. A picture of the window will be added once it has been checked on a Mac. Not tried on a real Mac yet.*
+The steps are from Apple's support page "Open a Mac app from an unknown developer", read on 29 December 2026.
 
-Full notes: [Run the app](../run-the-app.md).
+*Checked against the app's code on 2026-12-29. Not tried on a real handheld yet.*

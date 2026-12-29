@@ -3,7 +3,7 @@
 # Version: @@HELPER_VERSION@@
 #
 # Finds copies of the same game, with the rules the computer uses (region, discs, versions, tags; arcade and ports are
-# left out). Suggests the copy to keep. "Put away" asks the start-up stage to hide the other copies in the menu, with the
+# left out). Suggests the copy to keep; when nothing tells the best copies apart, it asks which one stays. "Put away" asks the start-up stage to hide the other copies in the menu, with the
 # gamelist's hidden tag. Nothing is deleted or moved. A copy with a save is never put away. Bring back undoes it.
 # Writes rk3326-studio/duplicates.conf and rk3326-studio/duplicates-request.txt. The start-up stage applies the request
 # before EmulationStation runs, so EmulationStation never writes over the change.
@@ -128,26 +128,59 @@ dup_group_text() { # groups-file number
     $1 == "M" && $2 == N {
       region = ($5 == "-") ? "no region" : $5
       what = ($7 == "1") ? "has a save, so it is never put away" : "no save"
-      if ($8 == "1") { printf "Keep (suggested): %s\n    %s, %s, %s\n\n", $4, region, human($6), what; next }
-      if (!other) { printf "Other copies:\n"; other = 1 }
+      if ($8 == "1") { kept = 1; printf "Keep (suggested): %s\n    %s, %s, %s\n\n", $4, region, human($6), what; next }
+      if (!other) { printf (kept ? "Other copies:\n" : "The app finds no difference between the best copies, so you choose which one stays.\n\nCopies:\n"); other = 1 }
       printf "  %s\n    %s, %s, %s\n", $4, region, human($6), what
     }
-    END { printf "\nThe copy to keep is only a suggestion. Put away hides the other copies in the menu at the next start.\n" }
+    END { if (kept) printf "\nThe copy to keep is only a suggestion."; printf "\nPut away hides the other copies in the menu at the next start.\n" }
   ' "$1"
+}
+
+# True when the group has a suggested copy.
+dup_has_keep() { # groups-file number
+  [ "$(awk -F'\t' -v N="$2" '$1 == "M" && $2 == N && $8 == "1" { n++ } END { print n + 0 }' "$1")" -gt 0 ]
+}
+
+# A tie: asks which copy stays, and writes the groups again with that copy as the one to keep. Fails on Back.
+dup_choose_keep() { # groups-file number out-file
+  local -a items=()
+  local file choice
+  while IFS= read -r file; do items+=("$((${#items[@]} + 1)). $file"); done < <(
+    awk -F'\t' -v N="$2" '$1 == "M" && $2 == N { print $4 ($7 == "1" ? " (has a save)" : "") }' "$1")
+  [ "${#items[@]}" -ge 2 ] || return 1
+  choice=$(ui_menu "Which copy should stay? The others can be put away then. B goes back." "${items[@]}") || return 1
+  choice=${choice%%.*}
+  [ "$choice" -ge 1 ] 2>/dev/null && [ "$choice" -le "${#items[@]}" ] || return 1
+  awk -F'\t' -v N="$2" -v C="$choice" 'BEGIN { OFS = "\t" }
+    $1 == "M" && $2 == N && ++m == C { $8 = "1" }
+    { print }' "$1" > "$3"
 }
 
 # One group: its copies (in a text box), then put away or back. The copies that may be put away go in a request list.
 dup_group_screen() { # groups-file number
-  local text="$FS/dev/shm/rk3326-studio-dup-text.$$" list="$FS/dev/shm/rk3326-studio-dup-put.$$" k choice
+  local text="$FS/dev/shm/rk3326-studio-dup-text.$$" list="$FS/dev/shm/rk3326-studio-dup-put.$$" chosen="$FS/dev/shm/rk3326-studio-dup-chosen.$$"
   mkdir -p "$FS/dev/shm" 2>/dev/null
-  # Copies without a save, other than the one to keep: "put" lines (put, root, folder, file).
+  dup_group_text "$1" "$2" > "$text"
+  ui_textbox "Copies" "$text"
+  rm -f -- "$text"
+  if ! dup_has_keep "$1" "$2"; then
+    dup_choose_keep "$1" "$2" "$chosen" || { rm -f -- "$chosen"; return 0; }
+    dup_group_actions "$chosen" "$2" "$list"
+    rm -f -- "$chosen"
+    return 0
+  fi
+  dup_group_actions "$1" "$2" "$list"
+}
+
+# Offers to put away the copies without a save, other than the one to keep. Without a copy to keep, none is offered.
+dup_group_actions() { # groups-file number list-file
+  local list="$3" k choice
+  dup_has_keep "$1" "$2" || return 0
+  # "put" lines (put, root, folder, file).
   awk -F'\t' -v N="$2" 'BEGIN { OFS = "\t" }
     $1 == "D" && $2 == N { folder = $3 }
     $1 == "M" && $2 == N && $7 == "0" && $8 == "0" { print "put", $3, folder, $4 }' "$1" > "$list"
   k=$(awk 'END { print NR + 0 }' "$list")
-  dup_group_text "$1" "$2" > "$text"
-  ui_textbox "Copies" "$text"
-  rm -f -- "$text"
   if [ "$k" -eq 0 ]; then
     rm -f -- "$list"
     ui_msg "Nothing can be put away here. Every other copy has a save, or there are no other copies."

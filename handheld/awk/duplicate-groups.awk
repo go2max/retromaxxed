@@ -2,8 +2,9 @@
 # Same result as findDuplicates() in src/core/duplicates.ts. PREF is the preferred region (lower case) or empty.
 # Output, one line per fact:
 #   D  group folder title copies         a group of two or more copies (group numbers from 1)
-#   M  group root file region bytes save keep    each copy; keep is 1 for the copy to keep
-#   X  root folder file                  a copy that is not kept (for "one per game")
+#   M  group root file region bytes save keep    each copy; keep is 1 for the suggested copy. On a tie (nothing tells
+#                                        the best two apart) every copy has 0: the person chooses, the app doesn't guess
+#   X  root folder file                  a copy left out of a "one per game" list (a view only, nothing is put away)
 # A row with "-" for bytes or save could not be read (a tab in the name); it is never grouped.
 BEGIN { FS = "\t"; PREF = trim(tolower(PREF)); NM = 0; NK = 0 }
 
@@ -49,16 +50,22 @@ function gless(a, b,   c) {
 function rank(m) { return (MREG[m] == "") ? 1000000 : REGORD[MREG[m]] }
 function pref(m) { return (PREF != "" && MREG[m] != "" && tolower(MREG[m]) == PREF) ? 1 : 0 }
 
-# Negative when copy a should be kept before copy b (the order in findDuplicates).
-function before(a, b,   ra, rb, pa, pb) {
+# Negative when copy a is better than copy b, 0 when nothing tells them apart (the steps in findDuplicates).
+function better(a, b,   ra, rb, pa, pb) {
   if (MSAVE[a] != MSAVE[b]) return MSAVE[b] - MSAVE[a]
+  if ((MBYTES[a] > 0) != (MBYTES[b] > 0)) return (MBYTES[a] > 0) ? -1 : 1
   pa = pref(a); pb = pref(b)
   if (pa != pb) return pb - pa
   ra = rank(a); rb = rank(b)
   if (ra != rb) return (ra < rb) ? -1 : 1
   if (MREV[a] != MREV[b]) return (MREV[b] < MREV[a]) ? -1 : 1
   if (MVER[a] != MVER[b]) return MVER[b] - MVER[a]
-  return natcmp(MFILE[a], MFILE[b])
+  return 0
+}
+
+function before(a, b,   c) {
+  c = better(a, b)
+  return (c != 0) ? c : natcmp(MFILE[a], MFILE[b])
 }
 
 END {
@@ -68,10 +75,12 @@ END {
     if (n < 2) continue
     for (i = 1; i <= n; i++) ORD[i] = BK[key, i]
     for (i = 2; i <= n; i++) { v = ORD[i]; j = i - 1; while (j >= 1 && before(v, ORD[j]) < 0) { ORD[j + 1] = ORD[j]; j-- }; ORD[j + 1] = v }
-    # The rest are listed by file name, as in findDuplicates.
-    for (i = 3; i <= n; i++) { v = ORD[i]; j = i - 1; while (j >= 2 && natcmp(MFILE[v], MFILE[ORD[j]]) < 0) { ORD[j + 1] = ORD[j]; j-- }; ORD[j + 1] = v }
+    tie = (better(ORD[1], ORD[2]) == 0) ? 1 : 0
+    # The rest are listed by file name, as in findDuplicates. On a tie that is every copy.
+    first = tie ? 1 : 2
+    for (i = first + 1; i <= n; i++) { v = ORD[i]; j = i - 1; while (j >= first && natcmp(MFILE[v], MFILE[ORD[j]]) < 0) { ORD[j + 1] = ORD[j]; j-- }; ORD[j + 1] = v }
     G++
-    GK[G] = ORD[1]; GN[G] = n; GT[G] = MTITLE[ORD[1]]; GF[G] = MFL[ORD[1]]
+    GK[G] = ORD[1]; GTIE[G] = tie; GN[G] = n; GT[G] = MTITLE[ORD[1]]; GF[G] = MFL[ORD[1]]
     for (i = 2; i <= n; i++) GO[G, i - 1] = ORD[i]
   }
   # Groups in order of folder, then title (as the list is shown). A merge sort: the list can be thousands long.
@@ -95,7 +104,7 @@ END {
     g = GS[i]
     printf "D\t%d\t%s\t%s\t%d\n", i, GF[g], GT[g], GN[g]
     m = GK[g]
-    printf "M\t%d\t%s\t%s\t%s\t%d\t%d\t1\n", i, MROOT[m], MFILE[m], (MREG[m] == "" ? "-" : MREG[m]), MBYTES[m], MSAVE[m]
+    printf "M\t%d\t%s\t%s\t%s\t%d\t%d\t%d\n", i, MROOT[m], MFILE[m], (MREG[m] == "" ? "-" : MREG[m]), MBYTES[m], MSAVE[m], GTIE[g] ? 0 : 1
     for (j = 1; j < GN[g]; j++) {
       m = GO[g, j]
       printf "M\t%d\t%s\t%s\t%s\t%d\t%d\t0\n", i, MROOT[m], MFILE[m], (MREG[m] == "" ? "-" : MREG[m]), MBYTES[m], MSAVE[m]

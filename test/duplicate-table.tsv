@@ -1,14 +1,15 @@
 # The shared duplicate table. Read by test/handheld-duplicates.test.ts, which runs it through findDuplicates (desktop)
 # and through the handheld's awk, and expects the same answer from both. Columns: group (rows with the same name are
 # one expected group; "-" means in no group), console folder, file name, save (1 = has a save), keep (1 = the copy
-# to keep when no region is preferred). Tabs separate the columns. A file name never holds a tab.
+# to keep when no region is preferred; none in a group named "tie..." means the app asks), and optionally bytes (100 when
+# left out). Tabs separate the columns. A file name never holds a tab.
 group	console	file	save	keep
 regions	snes	Super Game (USA).sfc	0	1
 regions	snes	Super Game (Europe).sfc	0	0
 regions	snes	Super Game (Japan).sfc	0	0
 -	gba	Super Game (USA).gba	0	1
-ext-group	nes	Quest (USA).nes	0	1
-ext-group	nes	Quest (USA).zip	0	0
+tie-ext	nes	Quest (USA).nes	0	0
+tie-ext	nes	Quest (USA).zip	0	0
 -	nes	Quest (USA).txt	0	0
 -	psx	Disc Game (Disc 2).chd	0	1
 discs2	psx	Disc Game (USA) (Disc 1).chd	0	1
@@ -36,7 +37,7 @@ codes	snes	Code Game (U).sfc	0	1
 codes	snes	Code Game (E).sfc	0	0
 codes	snes	Code Game (JU).sfc	0	0
 ties	snes	Tie (USA).sfc	0	0
-ties	snes	Tie (U).sfc	0	1
+ties	snes	Tie (U).sfc	0	0
 rev	snes	Rev Game (USA).sfc	0	0
 rev	snes	Rev Game (USA) (Rev 1).sfc	0	1
 verified	snes	Good Game (USA) [!].sfc	0	1
@@ -57,3 +58,10 @@ world	snes	Order Game (Europe).sfc	0	0
 world	snes	Order Game (World).sfc	0	1
 -	snes	(USA).sfc	0	1
 -	snes	Only Game (USA).sfc	0	1
+tie-third	snes	Three Tie (USA).sfc	0	0
+tie-third	snes	Three Tie (U).sfc	0	0
+tie-third	snes	Three Tie (Europe).sfc	0	0
+tie-saves	snes	Saved Tie (USA).sfc	1	0
+tie-saves	snes	Saved Tie (U).sfc	1	0
+empty	snes	Hollow (USA).sfc	0	0	0
+empty	snes	Hollow (Europe).sfc	0	1	100

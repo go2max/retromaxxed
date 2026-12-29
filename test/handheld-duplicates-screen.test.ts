@@ -268,6 +268,24 @@ describe.skipIf(!linux)('Find duplicates', () => {
     expect(readFileSync(join(cardDir(), 'duplicates.conf'), 'utf8')).toContain('region=Japan')
   })
 
+  it('when nothing tells the copies apart, it asks which one stays, and only the others are put away', () => {
+    standardCard()
+    game('snes', 'Tie (USA).sfc')
+    game('snes', 'Tie (U).sfc')
+    put('roms/snes/gamelist.xml', gamelistXml(['Tie (USA).sfc', 'Tie (U).sfc']))
+    const open = ['menu:Find duplicates', 'menu:Find copies in all consoles', 'menu:1. Tie (2 copies, Super Nintendo)', 'ok']
+    const r = runApp([...open, 'cancel', 'cancel', 'menu:Back'])
+    expect(readText()).toContain('you choose which one stays')
+    expect(readText()).not.toContain('Keep (suggested)')
+    // Before a choice nothing can be put away, so no copy can disappear with the others.
+    expect(menus(r).some((m) => m.items.some((i) => i.startsWith('Put away the other')))).toBe(false)
+    expect(existsSync(requestFile())).toBe(false)
+    const ask = menus(r).find((m) => m.items.some((i) => /^1\. Tie/.test(i) && i.endsWith('.sfc')))!
+    const usa = ask.items.find((i) => i.includes('(USA)'))!
+    runApp([...open, `menu:${usa}`, 'menu:Put away the other copies (1)', 'yes', 'no', 'ok', 'cancel', 'menu:Back'])
+    expect(readFileSync(requestFile(), 'utf8')).toBe('put\thome\tsnes\tTie (U).sfc\n')
+  })
+
   it('the same title on two consoles is never one group', () => {
     superGameCard()
     game('gba', 'Super Game (USA).gba')
