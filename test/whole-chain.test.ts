@@ -697,6 +697,10 @@ async function runChain(world: World, plan: Plan, label: string): Promise<void> 
 
 const sizeOf = (rel: string) => GAMES.find((g) => g.path === rel)?.bytes ?? THEME_BYTES[rel]!
 
+it.runIf(process.env['CI'] !== undefined && process.platform === 'linux')('on GitHub the whole chain really runs: no tool is missing', () => {
+  expect(MISSING).toEqual([])
+})
+
 describe.skipIf(MISSING.length > 0)('the whole chain: old card to new system card to games card', () => {
   const cases: Array<[string, Plan]> = [
     ['clean, the app closed and opened after each step', { restartEachStep: true, stopAtStart: [], stopInLook: false, pullSystemWrite: false }],
