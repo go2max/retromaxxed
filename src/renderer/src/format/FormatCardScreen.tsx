@@ -40,8 +40,24 @@ function gigabytes(bytes: number | null): string {
   return `${Math.round(bytes / 1e9)} GB`
 }
 
+/** For opening the page without the handheld's card. Never the id of a drive, so no card is taken for the system card. */
+export const NO_SYSTEM_CARD = 'no-system-card'
+
 /** Makes a card the games card. Warns first, then checks, then runs. Shows ready only when the check passed. */
-export function FormatCardScreen({ systemDriveId, onExit }: { systemDriveId: string; onExit: () => void }) {
+export function FormatCardScreen({
+  systemDriveId,
+  cardsKey,
+  onExit,
+  onFill
+}: {
+  /** The handheld's card when it is known, else NO_SYSTEM_CARD. Most people have one reader, so it is often not there. */
+  systemDriveId: string
+  /** Changes when a card is plugged in or taken out: the list is then read again, so cards can be swapped here. */
+  cardsKey: string
+  onExit: () => void
+  /** Opens the card that was just made, on the page that fills it. */
+  onFill: (driveId: string) => void
+}) {
   const [view, setView] = useState<ViewResult | null>(null)
   const [loadProblem, setLoadProblem] = useState<string | null>(null)
   const [chosen, setChosen] = useState<string | null>(null)
@@ -81,14 +97,34 @@ export function FormatCardScreen({ systemDriveId, onExit }: { systemDriveId: str
   const [backupWords, setBackupWords] = useState<string | null>(null)
 
   useEffect(() => {
-    void window.studio.format
+    // Not while a card is being formatted, and not on the result page: the card goes away and comes back by itself then.
+    if (phase !== 'pick') return
+    let alive = true
+    window.studio.format
       .view(systemDriveId)
       .then((result) => {
-        if (!result) setLoadProblem('The handheld’s card is not plugged in. Plug it in, then open this again.')
-        else setView(result as ViewResult)
+        if (!alive) return
+        if (!result) {
+          setLoadProblem("The cards couldn't be listed. Nothing was changed.")
+          return
+        }
+        const next = result as ViewResult
+        setLoadProblem(null)
+        setView(next)
+        // The chosen card was taken out: nothing stays chosen or confirmed for the next card.
+        setChosen((current) => {
+          if (current === null || next.cards.some((c) => c.id === current)) return current
+          setSure(false)
+          setTyped('')
+          setBackedUp(false)
+          return null
+        })
       })
-      .catch(() => setLoadProblem("The cards couldn't be listed. Nothing was changed."))
-  }, [systemDriveId])
+      .catch(() => alive && setLoadProblem("The cards couldn't be listed. Nothing was changed."))
+    return () => {
+      alive = false
+    }
+  }, [systemDriveId, cardsKey, phase])
 
   const card = view?.cards.find((c) => c.id === chosen) ?? null
   const needsTyped = card !== null && card.needsName
@@ -183,7 +219,7 @@ export function FormatCardScreen({ systemDriveId, onExit }: { systemDriveId: str
             ))}
             {view.cards.length === 0 && (
               <li>
-                No card is in the reader. Put in the card you want to make the games card, then press Back and open Make a games card again. Your handheld’s card is not needed, and it is not used.
+                No card is in the reader. Put in the card you want to make the games card. It shows here by itself. Your handheld’s card is not needed, and it is not used.
               </li>
             )}
           </ul>
@@ -244,9 +280,7 @@ export function FormatCardScreen({ systemDriveId, onExit }: { systemDriveId: str
           outcome={outcome}
           onAgain={() => { setPhase('pick'); setOutcome(null); setTyped(''); setSure(false) }}
           onFill={() => {
-            onExit()
-            // The report shows again after onExit; it listens for this event to open the tool.
-            window.setTimeout(() => window.dispatchEvent(new CustomEvent('studio:open-tab', { detail: 'fill-from-folder' })), 150)
+            if (chosen !== null) onFill(chosen)
           }}
         />
       )}

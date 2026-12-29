@@ -256,13 +256,16 @@ function Overview({
   onGoHandheld,
   hasSaves,
   onOpenSaves,
-  onBlackScreen
+  onBlackScreen,
+  onFillCard
 }: {
   report: CardReport
   onMove?: () => void
   onFormat?: () => void
   /** Opens the black screen helper on the Tools tab. */
   onBlackScreen: () => void
+  /** Opens "Fill this card from a folder" on the Tools tab. */
+  onFillCard: () => void
   onShowHistory: (changeId: string | null) => void
   /** Whether the card has saves. The keep-a-copy question is asked only then. */
   hasSaves: boolean
@@ -327,8 +330,38 @@ function Overview({
         </p>
       </section>
       {onMove && report.system.family === 'arkos-family' && <MoveEntry onMove={onMove} onFormat={onFormat} />}
+      {!report.isSample && report.system.family !== 'arkos-family' && (
+        <section className="section" aria-labelledby="games-card-entry">
+          <h3 id="games-card-entry">Use this card for games</h3>
+          {isGamesOrEmpty(report) && (
+            <>
+              <p className="muted">Fill it from a folder on this computer: games, saves and pictures. You see everything before it is copied.</p>
+              <p>
+                <button className="primary" onClick={onFillCard}>
+                  Fill this card from a folder
+                </button>
+              </p>
+            </>
+          )}
+          {onFormat && (
+            <>
+              <p className="muted small">A new card has to be made a games card first. That erases it. You choose the card again on the next page.</p>
+              <p>
+                <button className="outline" onClick={onFormat}>
+                  Make a games card
+                </button>
+              </p>
+            </>
+          )}
+        </section>
+      )}
     </>
   )
+}
+
+/** A card that holds only games, or nothing yet: the one "Fill this card from a folder" is for. */
+function isGamesOrEmpty(report: CardReport): boolean {
+  return report.layout === 'games-only' || report.empty === true
 }
 
 const PROBLEM_TEXT: Record<DtbProblem, string> = {
@@ -583,15 +616,20 @@ export function Report({
   onEjected,
   onMove,
   onFormat,
+  startTool: openTool = null,
+  onStartToolUsed,
   kind
 }: {
   report: CardReport
+  /** A tool to open as soon as this report shows (the games card just made is filled next). Used once. */
+  startTool?: string | null
+  onStartToolUsed?: () => void
   onEjected: (driveId: string) => void
   onMove: () => void
   onFormat?: () => void
   kind?: KindProps
 }) {
-  const [tab, setTab] = useState<TabId>('overview')
+  const [tab, setTab] = useState<TabId>(openTool !== null ? 'tools' : 'overview')
   // A card notice's "Back up this card" button asks for the Backup tab.
   useEffect(() => {
     const showBackup = () => setTab('backup')
@@ -599,7 +637,11 @@ export function Report({
     return () => window.removeEventListener('studio:show-backup', showBackup)
   }, [])
   // Asks the Tools tab to open one tool. A new object each time, so asking again for the same tool works.
-  const [toolRequest, setToolRequest] = useState<{ id: string } | null>(null)
+  const [toolRequest, setToolRequest] = useState<{ id: string } | null>(openTool !== null ? { id: openTool } : null)
+  useEffect(() => {
+    if (openTool !== null) onStartToolUsed?.()
+    // Only when the report first shows.
+  }, [])
   // A request is used once: leaving the Tools tab clears it, so coming back does not open the tool again.
   useEffect(() => {
     if (tab !== 'tools') setToolRequest(null)
@@ -792,6 +834,10 @@ export function Report({
               onOpenSaves={() => setTab('saves')}
               onBlackScreen={() => {
                 setToolRequest({ id: 'black-screen' })
+                setTab('tools')
+              }}
+              onFillCard={() => {
+                setToolRequest({ id: 'fill-from-folder' })
                 setTab('tools')
               }}
             />

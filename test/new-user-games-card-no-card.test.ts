@@ -6,7 +6,7 @@ const src = readFileSync(new URL('../src/renderer/src/format/FormatCardScreen.ts
 
 describe('Make a games card with no card in the reader', () => {
   it('tells the person to put a card in, and that the handheld card is not used', () => {
-    expect(src).toContain('No card is in the reader. Put in the card you want to make the games card, then press Back and open Make a games card again.')
+    expect(src).toContain('No card is in the reader. Put in the card you want to make the games card. It shows here by itself.')
     expect(src).toContain('Your handheld’s card is not needed, and it is not used.')
   })
   it('keeps the warning about erasing before any choice', () => {
