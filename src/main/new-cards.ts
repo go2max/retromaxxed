@@ -43,6 +43,7 @@ import { allConsoles } from '../core/consoles'
 import { listDrives } from '../core/drives'
 import { markNeverIndex } from '../core/never-index'
 import { measureNewCard, type NewCardSpeed } from '../core/new-cards-speed'
+import type { CommandRunner } from '../core/flash/platform'
 
 /** The first MB of a card or a copy: the same bytes for the same card, used to tell cards apart. */
 export const HEAD_BYTES = 1024 * 1024
@@ -136,6 +137,8 @@ export interface NewCardsWork {
 export interface NewCardsHost {
   /** True for the practice cards (files in the app's temporary folder). Real cards: false. */
   practice?: boolean
+  /** The write switch for this host. Left out by the app (NEW_CARDS_WRITES_ENABLED decides). The whole-chain test sets it. */
+  writesEnabled?: boolean
   /** Practice only: a card taken out of or put back into the pretend reader. */
   togglePulled?: (driveId: string) => void
   /** A card by its id, looked up now. Null when it is no longer in the reader. */
@@ -190,6 +193,7 @@ export type WindowEvent =
   | { type: 'skip' }
   | { type: 'next' }
   | { type: 'eject-again' }
+  | { type: 'finish' }
   | { type: 'practice-pull'; driveId: string }
 
 const SAVED_FILE = 'new-cards.json'
@@ -497,6 +501,13 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
       }
       case 'type-erase':
         return apply({ type: 'type-erase', text: event.text })
+      case 'finish':
+        // The end of the steps: the next pair of cards starts at the first step. The copy of the old card stays known, so
+        // it can be used again and the old card is still recognised. Only from the last page, never in the middle.
+        if (saved_.state.step !== 'compare') return
+        acceptedDrive = null
+        saved_ = { ...emptySaved(), copy: saved_.copy }
+        return setState(saved_.state)
       case 'skip':
         return apply({ type: 'skip' })
       case 'next':
@@ -515,7 +526,7 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
         return
       }
       case 'start': {
-        if (!NEW_CARDS_WRITES_ENABLED && !host.practice) {
+        if (!(host.writesEnabled ?? NEW_CARDS_WRITES_ENABLED) && !host.practice) {
           notice = 'The guided set-up is not switched on in this version. Try it with practice cards.'
           return
         }
@@ -660,7 +671,7 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
 
 export type NewCardsController = ReturnType<typeof createNewCards>
 
-const WINDOW_TYPES = new Set(['check-card', 'use-copy', 'type-erase', 'start', 'stop', 'skip', 'next', 'eject-again', 'practice-pull'])
+const WINDOW_TYPES = new Set(['check-card', 'use-copy', 'type-erase', 'start', 'stop', 'skip', 'next', 'eject-again', 'finish', 'practice-pull'])
 
 /** Checks what the window sent. Unknown types and bad ids are refused. */
 export function parseWindowEvent(raw: unknown): WindowEvent | null {
@@ -733,6 +744,12 @@ export interface RealDeps {
   /** The folders of this computer (a card is never one of them), and the app's data folder for the speed results. */
   computerFolders: string[]
   dataFolder: string
+  /**
+   * The drive listing and the commands the app runs itself (the eject, and the games lookup after a format). Left out by
+   * the app, so the computer's own are used. The whole-chain test replaces them with stand-ins for the card and its commands.
+   */
+  listDrives?: (platform: NodeJS.Platform) => Promise<Drive[]>
+  runner?: CommandRunner
 }
 
 /** The copy helper's result, as its job writes it (src/core/flash/copy-helper.ts). */
@@ -875,7 +892,7 @@ export function makeRealWork(deps: RealDeps): NewCardsWork {
             rememberedFingerprints: [],
             systemCards: opts.systemPrint ? [{ size: opts.systemPrint.size, partitions: opts.systemPrint.partitions }] : []
           },
-          { enabled: true, platform: deps.platform, execPath: deps.helper.execPath, helperPath: deps.helper.helperPath, runner: deps.helper.runner, jobRoot: deps.helper.jobRoot }
+          { enabled: true, platform: deps.platform, execPath: deps.helper.execPath, helperPath: deps.helper.helperPath, runner: deps.helper.runner, jobRoot: deps.helper.jobRoot, listDrives: deps.listDrives }
         )
         if (formatted.status === 'declined') return { status: 'declined' }
         if (formatted.status === 'refused') return { status: 'refused', text: formatted.text }
@@ -883,7 +900,7 @@ export function makeRealWork(deps: RealDeps): NewCardsWork {
         if (formatted.status === 'not-ready') return { status: 'failed', reason: 'other', text: formatted.text }
       }
       // Looked up again after the format (or for the resumed games): the card's games part and its printed layout.
-      const after = (await listDrives(deps.platform).catch(() => [] as Drive[])).find((d) => d.id === drive.id)
+      const after = (await (deps.listDrives ?? listDrives)(deps.platform).catch(() => [] as Drive[])).find((d) => d.id === drive.id)
       if (!after) return { status: 'failed', reason: 'other', text: 'The games card is not listed, so its games could not be copied. Put it in again and press Go on.' }
       // With one reader every card has the same id, so the card may have been swapped: games go only onto the card we made.
       if (!isOurGamesCard(after, { gamesPrint: opts.formatted ? opts.gamesPrint : null, size: drive.size, oldCard: copy.source })) return { status: 'pulled' }
@@ -916,7 +933,7 @@ export function makeRealWork(deps: RealDeps): NewCardsWork {
       return { status: 'failed', reason: `${r.reason}${r.names.length ? ` Not right: ${r.names.join(', ')}.` : ''}` }
     },
     async eject(drive) {
-      const r = await ejectDrive(drive, deps.platform)
+      const r = await ejectDrive(drive, deps.platform, deps.runner)
       return r.status === 'done'
     },
     async measureCard(drive, label, progress, signal) {
@@ -993,6 +1010,8 @@ function mapJob(outcome: Awaited<ReturnType<typeof runHelperJob>>): WorkOutcome 
   const r: HelperJobResult = outcome.result
   if (r.status === 'done') return { status: 'done', checked: r.checked === true, head: null }
   if (r.status === 'refused' && r.reason === 'not-allowed') return { status: 'not-available' }
+  // The card is not the one confirmed any more, or is no longer in the reader: it was taken out, nothing is called ready.
+  if (r.status === 'refused' && r.reason === 'changed') return { status: 'pulled' }
   if (r.status === 'refused') return { status: 'failed', reason: 'other' }
   return { status: 'failed', reason: 'write-error' }
 }

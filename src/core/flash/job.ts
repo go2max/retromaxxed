@@ -95,6 +95,14 @@ function validPartition(p: unknown): p is Partition {
     (p.size === null || safeInt(p.size, 0, MAX_CARD_BYTES))
 }
 
+/**
+ * The partition fields a job carries: exactly the four the helper checks (validPartition). The OS listing adds more (the
+ * device name, the real label): those stay in the app, so a job the helper would refuse is never written.
+ */
+export function jobPartitions(list: Partition[]): Partition[] {
+  return list.map((p) => ({ label: p.label, filesystem: p.filesystem, size: p.size, mountPath: p.mountPath }))
+}
+
 export function validPartitions(list: unknown): list is Partition[] {
   return Array.isArray(list) && list.length <= MAX_PARTITIONS && list.every(validPartition)
 }

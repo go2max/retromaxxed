@@ -26,6 +26,7 @@ import {
   hex64,
   isRecord,
   isSafePath,
+  jobPartitions,
   JOB_FILE,
   newToken,
   safeInt,
@@ -148,8 +149,8 @@ export interface CopyGap {
  * refused: the gate must know whether a gap lies in the system part, so it never guesses.
  */
 export async function readCopyGaps(copyPath: string, readText: (path: string) => Promise<string> = (p) => readFile(p, 'utf8')): Promise<CopyGap[]> {
-  const recordPath = copyPath.replace(/\.img$/, '.json')
-  if (recordPath === copyPath) throw new ComposeError('no-record', 'The copy has no record next to it.')
+  // The record sits next to the copy and is named after it: x.img -> x.img.json (copy-card.ts namesFor, fill-source.ts).
+  const recordPath = `${copyPath}.json`
   let record: unknown
   try {
     record = JSON.parse(await readText(recordPath))
@@ -314,8 +315,8 @@ export async function prepareComposedFields(input: PrepareInput): Promise<Compos
     targetId: input.targetId,
     targetName: input.targetName,
     expectedSize: input.expectedSize,
-    partitions: input.partitions,
-    sourceCard: input.sourceCard,
+    partitions: jobPartitions(input.partitions),
+    sourceCard: { id: input.sourceCard.id, size: input.sourceCard.size, partitions: jobPartitions(input.sourceCard.partitions) },
     minCardBytes: input.minCardBytes,
     copyPath: input.copyPath,
     copySize: input.copySize,

@@ -18,7 +18,8 @@ Each step has one main green button. Next to it, or below it, there is a quiet l
 2. **The system card.** About 5 minutes. Put in the first new card, choose it in the list, type **ERASE** once, then press **Write this card**. The app writes the system part, makes the last part fill the card, reads everything back, and ejects the card.
 3. **The games card.** About 25 minutes for 39 GB, measured on one Mac. You can walk away while it runs. Put in the second new card, type **ERASE**, then press **Write this card**. The app makes the card ready, copies the saves first, then the games. A game known to be damaged is left out.
 4. **Into the handheld.** The system card goes in the slot called TF1, and the games card in TF2. Then, on the handheld (not on this computer): Options, Advanced, Switch to SD2 for Roms.
-5. **Old and new compared.** A speed comparison of the two cards. In this version it is not run from this page yet.
+
+At the end the page says that your cards are ready. Start the handheld with them and try a few games and saves. Keep the old card and its copy until you are sure everything is there.
 
 ## When a card is turned away
 
@@ -29,7 +30,7 @@ The page says why, beside the card you chose. Examples: the card is your old car
 - **Stop** stops a step at once. Nothing on the card is changed by the stop itself, and the step can be started again.
 - If the card is taken out while a step runs, put the same card back and press the button on the page.
 - If the app is closed while a step runs, open it again. The step is checked again before anything else happens.
-- Closing the window during a write shows a message. Wait for it to finish, then close.
+- Closing the window during a write asks what to do. The app can close by itself as soon as the card is finished.
 
 ## How it works (for "Let me decide")
 

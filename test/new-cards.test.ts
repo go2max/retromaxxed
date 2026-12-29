@@ -323,7 +323,7 @@ describe('new cards: moving on', () => {
     expect(s.systemDone && s.gamesDone).toBe(true)
   })
 
-  it('only the handheld and compare steps can be skipped', () => {
+  it('only the handheld step can be skipped', () => {
     expect(pageFor(run(initialState(), [{ type: 'skip' }])).canSkip).toBe(false)
     expect(pageFor(run(initialState(), [{ type: 'use-copy', recordOk: true }, { type: 'next' }])).canSkip).toBe(false)
   })

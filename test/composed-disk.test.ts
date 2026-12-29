@@ -55,7 +55,7 @@ function makeOldCard(path: string): void {
   b[510] = 0x55
   b[511] = 0xaa
   writeFileSync(path, b)
-  writeFileSync(path.replace(/\.img$/, '.json'), JSON.stringify({ format: 'rk3326-card-copy', version: 1, gaps: [], status: 'complete' }))
+  writeFileSync(`${path}.json`, JSON.stringify({ format: 'rk3326-card-copy', version: 1, gaps: [], status: 'complete' }))
 }
 
 /** The copy's own checks, then the composed write onto the raw device of the disk this test attached. */

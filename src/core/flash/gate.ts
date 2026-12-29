@@ -31,7 +31,8 @@ export function makeGate(input: GateInput): () => Promise<PrepareGate> {
   return async (): Promise<PrepareGate> => {
     const firstList = await input.listDrives(platform)
     const first = firstList.find((d) => d.id === targetId)
-    if (!first) return { ok: false, outcome: { status: 'refused', reason: 'not-allowed' } }
+    // Not listed any more: the card was taken out (the same reason format-check uses), not a switched-off write.
+    if (!first) return { ok: false, outcome: { status: 'refused', reason: 'changed' } }
     const r1 = await resolveForCheck(firstList, image, options)
     const before = checkFlash(target, r1.drives, r1.image, source, r1.options)
     if (!before.ok) return { ok: false, outcome: { status: 'refused', reason: before.reason } }
