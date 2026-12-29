@@ -48,6 +48,8 @@ export interface CardSeen {
   isOldCard: boolean | 'unknown'
   /** Is it the card already accepted as the system card in this run? Only relevant for the games card. */
   isSystemCardOfThisRun: boolean | 'unknown'
+  /** True when this is the games card the run formatted (its partitions as printed after the format). Optional: absent means not known. */
+  isGamesCardOfThisRun?: boolean | 'unknown'
   /** False when the card could not be read at all. */
   readable: boolean
   /**
@@ -64,6 +66,8 @@ export interface NewCardsContext {
   minGamesBytes: number
   /** True when the system card is written but its look is not copied yet: the step resumes with the look only. */
   lookPending?: boolean
+  /** True when the games card is formatted but its games are not all copied yet: going on fills it, never formats it again. */
+  gamesPending?: boolean
 }
 
 export interface CopyProgress {
@@ -169,6 +173,10 @@ export function judgeCard(step: NewCardStep, card: CardSeen, ctx: NewCardsContex
     return { ok: true, why: `I see a card of ${sizeText(card.sizeBytes)}. I think it is a new card because it is not your old card.` }
   }
   if (step === 'games-card') {
+    // The games card we formatted, with games still to copy: it is the card to go on with. It is not formatted again.
+    if (ctx.gamesPending === true && card.isGamesCardOfThisRun === true) {
+      return { ok: true, why: 'This is the games card we made. I will finish copying its games.' }
+    }
     if (card.layout === 'unknown') return { ok: false, why: "I can't tell what is on this card, so I won't use it as a new card. Nothing was changed on it." }
     if (card.isSystemCardOfThisRun === 'unknown') {
       return { ok: false, why: "I couldn't tell whether this is the card we just made, so I won't use it. Nothing was changed on it." }
@@ -241,7 +249,7 @@ export function nextState(state: NewCardsState, event: NewCardsEvent, ctx: NewCa
     if (sameCardAgain && (s.phase === 'stopped' || s.phase === 'declined' || s.phase === 'failed' || s.phase === 'needs-erase' || s.phase === 'eject-failed')) {
       return { ...s, card: event.card, reason: judged.why }
     }
-    if (s.step === 'old-card' || (s.step === 'system-card' && ctx.lookPending === true)) {
+    if (s.step === 'old-card' || (s.step === 'system-card' && ctx.lookPending === true) || (s.step === 'games-card' && ctx.gamesPending === true && event.card.isGamesCardOfThisRun === true)) {
       return { ...s, phase: 'ready', card: event.card, eraseTyped: false, reason: judged.why, progress: null }
     }
     return { ...s, phase: 'needs-erase', card: event.card, eraseTyped: false, reason: judged.why, progress: null }
@@ -282,6 +290,10 @@ export function nextState(state: NewCardsState, event: NewCardsEvent, ctx: NewCa
     if (s.step !== 'system-card' && s.step !== 'games-card') return s
     if (s.step === 'system-card' && ctx.lookPending === true && s.card.isSystemCardOfThisRun === true) {
       if (s.phase === 'ready' || s.phase === 'stopped' || s.phase === 'failed') return { ...s, phase: 'working', progress: { stage: 'look', done: 0, total: 0 }, reason: '' }
+      return s
+    }
+    if (s.step === 'games-card' && ctx.gamesPending === true && s.card.isGamesCardOfThisRun === true) {
+      if (s.phase === 'ready' || s.phase === 'stopped' || s.phase === 'failed') return { ...s, phase: 'working', progress: { stage: 'writing', done: 0, total: 0 }, reason: '' }
       return s
     }
     if (s.phase === 'eject-failed') return { ...s, phase: 'working', progress: { stage: 'ejecting', done: 0, total: 0 }, reason: 'Ejecting the card.' }

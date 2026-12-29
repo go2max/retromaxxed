@@ -36,6 +36,12 @@ import type { CompareView } from '../core/new-cards-compare'
 import { runHelperJob, type HelperJobDeps, type HelperJobResult } from './helper-job'
 import { ensurePracticeCards } from './new-cards-practice'
 import { copyLookFromCopy } from '../core/look-copy'
+import { checkFilled, planFillFromCopy, runFill, setAsideRows } from '../core/fill-card'
+import { formatGamesCard } from '../core/flash/format'
+import { DEFAULT_GAMES_LABEL, topLevelFolders } from '../core/flash/format-plan'
+import { allConsoles } from '../core/consoles'
+import { listDrives } from '../core/drives'
+import { markNeverIndex } from '../core/never-index'
 
 /** The first MB of a card or a copy: the same bytes for the same card, used to tell cards apart. */
 export const HEAD_BYTES = 1024 * 1024
@@ -61,13 +67,25 @@ export function sameCard(print: CardPrint, drive: { size: number | null; partiti
   return drive.size === print.size && partitionsMatch(print.partitions, drive.partitions)
 }
 
+/** What the games step did: the card as printed after the format, and what was copied. Kept, so going on never formats again. */
+export interface GamesReport {
+  print: CardPrint | null
+  copied: number
+  skipped: number
+  /** Every file that was not copied, with the reason. Saves that were not copied come first, in their own list. */
+  notCopied: string[]
+  saveNotCopied: string[]
+}
+
 export type WorkOutcome =
-  | { status: 'done'; checked: boolean; head: string | null; file?: string; remountFailed?: string[] }
-  | { status: 'stopped'; remountFailed?: string[] }
-  | { status: 'pulled'; remountFailed?: string[] }
+  | { status: 'done'; checked: boolean; head: string | null; file?: string; remountFailed?: string[]; games?: GamesReport }
+  | { status: 'stopped'; remountFailed?: string[]; games?: GamesReport }
+  | { status: 'pulled'; remountFailed?: string[]; games?: GamesReport }
   | { status: 'declined' }
   | { status: 'no-room'; needed: number; free: number; remountFailed?: string[] }
-  | { status: 'failed'; reason: 'read-error' | 'write-error' | 'check-mismatch' | 'source-card' | 'other'; remountFailed?: string[] }
+  /** Refused before anything changed, with the plain sentence to show. */
+  | { status: 'refused'; text: string }
+  | { status: 'failed'; reason: 'read-error' | 'write-error' | 'check-mismatch' | 'source-card' | 'other'; remountFailed?: string[]; text?: string; games?: GamesReport }
   | { status: 'not-available' }
 
 export type LookOutcome =
@@ -83,6 +101,15 @@ export interface WorkProgress {
 }
 
 /** The engines, behind an interface. The real one is made by makeRealWork below. */
+export interface GamesOptions {
+  /** The system card as written, so the games format refuses it. Null when none. */
+  systemPrint: CardPrint | null
+  /** True when the card was formatted by an earlier run and only the games remain. */
+  formatted: boolean
+  /** The card as printed after its format (set when formatted). */
+  gamesPrint: CardPrint | null
+}
+
 export interface NewCardsWork {
   /** The card's layout from the app's own scan (layoutFromScan). Reads only what the OS mounts, never the raw card. */
   layoutOf(drive: Drive): Promise<CardSeen['layout']>
@@ -90,7 +117,11 @@ export interface NewCardsWork {
   copyIsGood(copy: CopyRef): Promise<boolean>
   copyOld(drive: Drive, folder: string, progress: WorkProgress, signal: AbortSignal): Promise<WorkOutcome>
   writeSystem(drive: Drive, copy: CopyRef, progress: WorkProgress, signal: AbortSignal): Promise<WorkOutcome>
-  writeGames(drive: Drive, copy: CopyRef, progress: WorkProgress, signal: AbortSignal): Promise<WorkOutcome>
+  /**
+   * Formats the second card as a games card (unless `formatted`: it was formatted before and the games go on), fills it
+   * from the copy (saves first, then the rest), reads it back, marks it for Spotlight, and reports what was copied.
+   */
+  writeGames(drive: Drive, copy: CopyRef, opts: GamesOptions, progress: WorkProgress, signal: AbortSignal): Promise<WorkOutcome>
   /**
    * Copies the look of the menu (tools, BIOS, themes, the studio) from the old card's copy onto the new system card.
    * 'missing-themes' when the old card had themes and the new one doesn't: the card is not called ready then.
@@ -128,6 +159,10 @@ export interface SavedNewCards {
   systemPrint: CardPrint | null
   /** The system card is written but its look is not copied yet. Going on copies the look only, never writes again. */
   lookPending: boolean
+  /** The games card as printed after its format. Null until formatted. */
+  gamesPrint: CardPrint | null
+  /** The games card is formatted but its games are not all copied. Going on fills it, never formats it again. */
+  gamesPending: boolean
 }
 
 export interface NewCardsView {
@@ -156,7 +191,7 @@ export type WindowEvent =
 
 const SAVED_FILE = 'new-cards.json'
 
-const emptySaved = (): SavedNewCards => ({ state: initialState(), copy: null, systemPrint: null, lookPending: false })
+const emptySaved = (): SavedNewCards => ({ state: initialState(), copy: null, systemPrint: null, lookPending: false, gamesPrint: null, gamesPending: false })
 
 const isPrint = (p: unknown): p is CardPrint =>
   !!p && typeof p === 'object' && typeof (p as CardPrint).id === 'string' && typeof (p as CardPrint).size === 'number' && Array.isArray((p as CardPrint).partitions)
@@ -180,7 +215,8 @@ export async function readSaved(path: string): Promise<{ saved: SavedNewCards; d
     // A copy record without the old card's print is not usable for the write: it is dropped, and the copy is made again.
     const copy = isCopyRef(raw.copy) ? raw.copy : null
     const systemPrint = isPrint(raw.systemPrint) ? raw.systemPrint : null
-    return { saved: { state, copy, systemPrint, lookPending: raw.lookPending === true && systemPrint !== null }, damaged: false }
+    const gamesPrint = isPrint(raw.gamesPrint) ? raw.gamesPrint : null
+    return { saved: { state, copy, systemPrint, lookPending: raw.lookPending === true && systemPrint !== null, gamesPrint, gamesPending: raw.gamesPending === true && gamesPrint !== null }, damaged: false }
   } catch {
     return { saved: emptySaved(), damaged: true }
   }
@@ -208,19 +244,21 @@ export function writeSaved(path: string, saved: SavedNewCards): Promise<void> {
 /** Builds the facts the pure steps judge from. Nothing here is a remembered disk number. */
 export async function seenFor(
   drive: Drive,
-  ctx: { work: NewCardsWork; savedCopy: CopyRef | null; systemPrint: CardPrint | null; acceptedId: string | null; acceptedSize: number | null }
+  ctx: { work: NewCardsWork; savedCopy: CopyRef | null; systemPrint: CardPrint | null; gamesPrint: CardPrint | null; acceptedId: string | null; acceptedSize: number | null }
 ): Promise<CardSeen> {
   // Recognised by the OS's view (size, partitions), never by reading the raw card: that needs permission the app does not have.
   const layout: CardSeen['layout'] = drive.size && drive.size > 0 ? await ctx.work.layoutOf(drive) : 'unknown'
   const readable = layout !== 'unknown'
   const isOldCard: CardSeen['isOldCard'] = ctx.savedCopy === null ? false : !readable ? 'unknown' : sameCard(ctx.savedCopy.source, drive)
   const isSystemCardOfThisRun: CardSeen['isSystemCardOfThisRun'] = ctx.systemPrint === null ? false : !readable ? 'unknown' : sameCard(ctx.systemPrint, drive)
+  const isGamesCardOfThisRun: CardSeen['isGamesCardOfThisRun'] = ctx.gamesPrint === null ? false : !readable ? 'unknown' : sameCard(ctx.gamesPrint, drive)
   const isAcceptedCard = ctx.acceptedId === drive.id && ctx.acceptedSize === drive.size
   return {
     sizeBytes: drive.size ?? 0,
     layout,
     isOldCard,
     isSystemCardOfThisRun,
+    isGamesCardOfThisRun,
     readable,
     isAcceptedCard
   }
@@ -260,7 +298,7 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
 
   // Applies one event to the state. Pure step, then save.
   const apply = async (event: NewCardsEvent): Promise<void> => {
-    await setState(nextState(saved_.state, event, { ...host.context(), lookPending: saved_.lookPending }))
+    await setState(nextState(saved_.state, event, { ...host.context(), lookPending: saved_.lookPending, gamesPending: saved_.gamesPending }))
   }
 
   // Restarted app: a step that was running is stopped, and its card and consent are forgotten.
@@ -283,7 +321,7 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
   }
 
   const seen = async (drive: Drive): Promise<CardSeen> =>
-    seenFor(drive, { work: host.work, savedCopy: saved_.copy, systemPrint: saved_.systemPrint, acceptedId: acceptedDrive?.id ?? null, acceptedSize: acceptedDrive?.size ?? null })
+    seenFor(drive, { work: host.work, savedCopy: saved_.copy, systemPrint: saved_.systemPrint, gamesPrint: saved_.gamesPrint, acceptedId: acceptedDrive?.id ?? null, acceptedSize: acceptedDrive?.size ?? null })
 
   const claimed = async <T>(job: () => Promise<T>): Promise<T | 'busy'> => {
     if (!host.claimBusy()) return 'busy'
@@ -348,7 +386,7 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
       }
     } else {
       if (!saved_.copy) outcome = { status: 'not-available' }
-      else outcome = await host.work.writeGames(drive, saved_.copy, progress, controller.signal)
+      else outcome = await host.work.writeGames(drive, saved_.copy, { systemPrint: saved_.systemPrint, formatted: saved_.gamesPending, gamesPrint: saved_.gamesPrint }, progress, controller.signal)
     }
     await finish(drive, kind, outcome)
   }
@@ -357,6 +395,14 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
     // A partition the copy could not mount again is named, whatever the outcome.
     const remountFailed = 'remountFailed' in outcome ? outcome.remountFailed : undefined
     if (remountFailed?.length) notice = `The card could not be mounted again: ${remountFailed.join(', ')}. Take it out and put it in again.`
+    // The games report: what was copied and what was not, saves first. A stop or a pulled card keeps the games pending.
+    if ('games' in outcome && outcome.games) {
+      const g = outcome.games
+      if (g.print) saved_ = { ...saved_, gamesPrint: g.print, gamesPending: outcome.status !== 'done' }
+      const left = [...g.saveNotCopied.map((n) => `SAVE NOT COPIED: ${n}`), ...g.notCopied.filter((n) => !g.saveNotCopied.includes(n))]
+      if (outcome.status === 'done' && left.length > 0) notice = `Not copied from the old card: ${left.join('; ')}.`
+    }
+    if (outcome.status === 'refused' || (outcome.status === 'failed' && outcome.text)) notice = outcome.status === 'refused' ? outcome.text : outcome.text ?? null
     if (outcome.status === 'done') {
       if (kind === 'old') {
         if (outcome.file && outcome.head) saved_ = { ...saved_, copy: { file: outcome.file, cardBytes: drive.size ?? 0, head: outcome.head, source: printOf(drive) } }
@@ -384,6 +430,7 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
     if (outcome.status === 'declined') return apply({ type: 'password-declined' })
     if (outcome.status === 'no-room') return apply({ type: 'failed', reason: 'no-room' })
     if (outcome.status === 'not-available') return apply({ type: 'failed', reason: 'not-available' })
+    if (outcome.status === 'refused') return apply({ type: 'failed', reason: 'other' })
     return apply({ type: 'failed', reason: outcome.reason })
   }
 
@@ -476,6 +523,18 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
           }
           notice = null
           return runStartLook(drive)
+        }
+        if (step === 'games-card' && saved_.gamesPending) {
+          // Our own formatted games card: the games go on. Not formatted again, and the file-list check is not asked
+          // again (our own copies are on it now).
+          const drive = await resolveAccepted()
+          if (!drive) return
+          if (!saved_.gamesPrint || !sameCard(saved_.gamesPrint, drive)) {
+            notice = 'This is not the games card we made. Put that card in again.'
+            return
+          }
+          notice = null
+          return runStart(drive, 'games')
         }
         if (step === 'system-card' || step === 'games-card') {
           const drive = await resolveAccepted()
@@ -633,6 +692,8 @@ export interface RealDeps {
    * real work with a fake helper; nothing in the app passes it.
    */
   writesEnabled?: boolean
+  /** Called with the formatted games card (the app's write-gate memory of the card is forgotten here). */
+  afterFormat?: (drive: Drive) => Promise<void>
 }
 
 /** The copy helper's result, as its job writes it (src/core/flash/copy-helper.ts). */
@@ -746,8 +807,41 @@ export function makeRealWork(deps: RealDeps): NewCardsWork {
       })
       return mapJob(outcome)
     },
-    async writeGames() {
-      return { status: 'not-available' }
+    async writeGames(drive, copy, opts, progress, signal) {
+      if (!enabled) return { status: 'not-available' }
+      let print: CardPrint | null = opts.gamesPrint
+      let mount: string | null = null
+      if (!opts.formatted) {
+        // The app's own format path (formatGamesCard): the same checks, the same helper job and the same check after.
+        const folders = topLevelFolders(allConsoles().map((c) => c.folder)).folders
+        const formatted = await formatGamesCard(
+          {
+            target: { id: drive.id, name: drive.name, size: drive.size ?? 0, partitions: drive.partitions },
+            label: DEFAULT_GAMES_LABEL,
+            folders,
+            typedName: null,
+            rememberedFingerprints: [],
+            systemCards: opts.systemPrint ? [{ size: opts.systemPrint.size, partitions: opts.systemPrint.partitions }] : []
+          },
+          { enabled: true, platform: deps.platform, execPath: deps.helper.execPath, helperPath: deps.helper.helperPath, runner: deps.helper.runner, jobRoot: deps.helper.jobRoot }
+        )
+        if (formatted.status === 'declined') return { status: 'declined' }
+        if (formatted.status === 'refused') return { status: 'refused', text: formatted.text }
+        if (formatted.status === 'failed') return { status: 'failed', reason: 'other', text: formatted.text }
+        if (formatted.status === 'not-ready') return { status: 'failed', reason: 'other', text: formatted.text }
+      }
+      // Looked up again after the format (or for the resumed games): the card's games part and its printed layout.
+      const after = (await listDrives(deps.platform).catch(() => [] as Drive[])).find((d) => d.id === drive.id)
+      if (!after) return { status: 'failed', reason: 'other', text: 'The games card is not listed, so its games could not be copied. Put it in again and press Go on.' }
+      mount = after.partitions[0]?.mountPath ?? null
+      if (!mount) return { status: 'failed', reason: 'other', text: "The games card isn't mounted on this computer, so its games couldn't be copied. Put it in again and press Go on." }
+      if (!opts.formatted) {
+        print = printOf(after)
+        // Before any games are copied: no Spotlight indexing of the card (macOS only). A failure does not stop the copy.
+        await markNeverIndex(mount, deps.platform).catch(() => 'failed' as const)
+        await deps.afterFormat?.(after).catch(() => undefined)
+      }
+      return copyGamesTo(copy.file, mount, print, progress, signal)
     },
     async copyLook(drive, copy, progress, signal) {
       if (!enabled) return { status: 'not-available' }
@@ -772,6 +866,58 @@ export function makeRealWork(deps: RealDeps): NewCardsWork {
       return r.status === 'done'
     }
   }
+}
+
+/**
+ * Fills a games card from the copy, with the fill engine: saves first, then the rest. Each run is counted; the read back
+ * compares every planned file with its stored SHA-256. A file that does not read back is forgotten, so going on copies it again.
+ */
+export async function copyGamesTo(copyFile: string, mount: string, print: CardPrint | null, progress: WorkProgress, signal: AbortSignal): Promise<WorkOutcome> {
+  const plan = await planFillFromCopy(copyFile, mount)
+  try {
+    if (plan.refusal) return { status: 'failed', reason: 'other', text: plan.refusal, games: gamesReport(print, 0, 0, plan) }
+    const selected = plan.sections.map((sec) => sec.key)
+    let copied = 0
+    let skipped = 0
+    for (const part of ['saves', 'rest'] as const) {
+      const run = await runFill(plan, { selected, part, signal, onProgress: (p) => progress({ stage: 'writing', done: p.files, total: p.totalFiles }) })
+      skipped += run.doneEarlier
+      if (run.outcome.status === 'done') {
+        copied += run.outcome.copied
+        skipped += run.outcome.skipped
+        continue
+      }
+      copied += run.outcome.copied
+      const games = gamesReport(print, copied, skipped, plan)
+      if (run.outcome.reason === 'cancelled') return { status: 'stopped', games }
+      if (run.outcome.reason === 'removed') return { status: 'pulled', games }
+      if (run.outcome.reason === 'full') return { status: 'failed', reason: 'write-error', text: 'The games card ran out of room. The games copied so far are kept; put in a bigger card or free some room.', games }
+      return { status: 'failed', reason: 'write-error', text: 'The games could not be copied. The copied ones are kept.', games }
+    }
+    const check = await checkFilled(mount, { expected: plan.jobs.map((j) => j.rel), signal })
+    if (check.stopped) return { status: 'stopped', games: gamesReport(print, copied, skipped, plan) }
+    const planned = new Set(plan.jobs.map((j) => j.rel))
+    const bad = check.rows.filter((r) => planned.has(r.rel) && r.status !== 'fine')
+    const missing = [...planned].filter((rel) => !check.rows.some((r) => r.rel === rel))
+    if (bad.length > 0 || missing.length > 0) {
+      // A game that differs is moved aside on this card (never overwritten), so going on copies it again. A save that
+      // differs is not moved by the app: the page says so, and it stays for the person to decide.
+      const set = await setAsideRows(mount, bad, `check-${Date.now()}`)
+      const names = [...set.movedRels, ...set.asks, ...set.failed, ...missing].slice(0, 20)
+      const text = set.asks.length > 0
+        ? `These saves did not read back the same. They are not replaced by the app; the card keeps them as they are: ${set.asks.join(', ')}.`
+        : `Some games did not read back the same. They are moved aside on the card and copied again when you press Go on: ${names.join(', ')}.`
+      return { status: 'failed', reason: 'check-mismatch', text, games: gamesReport(print, copied, skipped, plan) }
+    }
+    return { status: 'done', checked: true, head: null, games: gamesReport(print, copied, skipped, plan) }
+  } finally {
+    await plan.closeSource?.()
+  }
+}
+
+function gamesReport(print: CardPrint | null, copied: number, skipped: number, plan: { leftOut: Array<{ rel: string; reason: string }>; damagedEntries?: Array<{ path: string; reason: string }> }): GamesReport {
+  const notCopied = [...plan.leftOut.map((l) => `${l.rel} (${l.reason})`), ...(plan.damagedEntries ?? []).map((d) => `${d.path} (${d.reason})`)]
+  return { print, copied, skipped, notCopied, saveNotCopied: notCopied.filter((n) => /NOT copied/.test(n)) }
 }
 
 const STAGES: ReadonlyArray<CopyProgress['stage']> = ['reading', 'checking', 'writing', 'erasing', 'reading-back', 'ejecting']

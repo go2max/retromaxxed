@@ -228,3 +228,24 @@ describe('the look, on the real work (the games part must be mounted again first
     expect(await work.copyLook(card('/dev/sdb', 16 * GB, parts), copy, () => undefined, new AbortController().signal)).toEqual({ status: 'not-available' })
   })
 })
+
+describe('the games card on the real work', () => {
+  it('a card that is not in the reader when the format is asked for: refused, the helper is not started', async () => {
+    const copy = makeCopy('games-refused.img', 8 * GB, OLD).copy
+    const spy = fakeHelper(() => ({ status: 'done' }))
+    const work = makeRealWork(deps(spy.runner))
+    // An id no real computer has: the format's own listing must not find it, so nothing is written.
+    const outcome = await work.writeGames(card('/dev/sdzq', 16 * GB), copy, { systemPrint: null, formatted: false, gamesPrint: null }, () => undefined, new AbortController().signal)
+    expect(outcome.status).toBe('refused')
+    expect(spy.calls).toHaveLength(0)
+  })
+
+  it('a games card already formatted by an earlier run, not in the reader now: not formatted again, nothing is copied', async () => {
+    const copy = makeCopy('games-resume-gone.img', 8 * GB, OLD).copy
+    const spy = fakeHelper(() => ({ status: 'done' }))
+    const work = makeRealWork(deps(spy.runner))
+    const outcome = await work.writeGames(card('/dev/sdzq', 16 * GB), copy, { systemPrint: null, formatted: true, gamesPrint: printOf(card('/dev/sdzq', 16 * GB)) }, () => undefined, new AbortController().signal)
+    expect(outcome.status).toBe('failed')
+    expect(spy.calls).toHaveLength(0)
+  })
+})

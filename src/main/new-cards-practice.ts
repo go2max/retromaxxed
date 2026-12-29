@@ -155,7 +155,7 @@ export function makePracticeWork(folder: string, pulled: (id: string) => boolean
       writtenPractice.add(drive.id)
       return { status: 'done', checked, head: null }
     },
-    async writeGames(drive, _copy, progress, signal): Promise<WorkOutcome> {
+    async writeGames(drive, _copy, _opts, progress, signal): Promise<WorkOutcome> {
       // The practice games card gets a small made-up games file, not the old card's content.
       if (pulled(drive.id)) return { status: 'pulled' }
       const games = join(folder, 'practice-games.bin')

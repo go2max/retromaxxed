@@ -1,6 +1,6 @@
 # 365: real steps for "Set up my new cards" (copy, write, look)
 
-**Status: the old card's copy, the system write and the look go through the helper or the checked copy, and the old card is never written over. The games card and the speed comparison are not built yet.**
+**Status: the old card's copy, the system write, the look and the games card go through the helper or the checked copy, and the old card is never written over. The speed comparison is not built yet.**
 
 ## What it does now
 - **Copy of the old card** (`copyOld` in `src/main/new-cards.ts`): a copy job for the copy helper (`writeCopyJob`,
@@ -32,6 +32,22 @@
   as our own system card (`systemPrint`) and is not written again.
 - The look's notes name every file it did not take (`notCopied`), shown in the page notice.
 
+## The games card (step 2)
+- Format: the app's own `formatGamesCard` (src/core/flash/format.ts), same checks and helper job, label `ROMS2`
+  (`DEFAULT_GAMES_LABEL`), folders from the known consoles, the system card refused by its print. After the format the
+  write gate's stored check for the card is forgotten (`afterFormat`, wired in index.ts).
+- Fill: `copyGamesTo` in src/main/new-cards.ts, with the fill engine: a normal plan (tools and the handheld folder are
+  not part of it), run twice, saves first, then the rest. Both runs are counted. Read back with `checkFilled` against
+  every planned file. A game that differs is moved aside on the card by `setAsideRows` (never overwritten) and copied
+  again on going on; a save that differs is not moved: the page says so.
+- Going on after a stop or a pulled card: the card's print after the format is kept (`gamesPrint`, `gamesPending`).
+  Going on skips the format and the ERASE, and the fill's own state skips the finished files.
+- The Spotlight marker is written after the mount and BEFORE the games are copied (as the folder fill does), not after
+  the read back as the brief's order said: a marker written later would let Spotlight index the card while it fills.
+- Not copied is named in the page notice; saves that were not copied come first, as "SAVE NOT COPIED".
+- Not done here: the ledger entry the format path writes (the games fill is not in the ledger yet); the page does not
+  ask for the card's name, so a games card with files on it is refused by the format's own name rule (safe).
+
 ## Decisions
 - Old-card rule: refused when the size and partitions match, or when the card cannot be told apart from it (same size,
   and a list that proves nothing). Same as `isDifferentCard` in `src/core/flash/check.ts`.
@@ -49,13 +65,21 @@
   tools only when asked, damaged theme gives missing-themes, no themes is fine, damaged tool named, stop then going on
   copies only the rest, cut copy not called done, gone card refused.
 - Switch-off and not-mounted cases in `test/new-cards-real-work.test.ts`; stop-then-resume of the look in `test/new-cards-main.test.ts`.
+- Games (step 2): `test/new-cards-games-copy.test.ts` (5): saves and games across, tools and the handheld folder not, a
+  damaged save named NOT copied, stop then going on copies no finished file again, a differing game moved aside and
+  copied again, no record refused. `test/new-cards-main.test.ts`: stop while the games are copied, then going on
+  without a second format; a card that is not the formatted one is refused; saves named first. Real-work: card not
+  in the reader refused, resume with the card gone not formatted and nothing copied.
+- Protections taken out once: resume formats again (the stop-then-go-on test fails).
 - Existing new-cards, practice, helper-job and copy tests pass (131 in the set).
 
 ## Not done
-- Games card, speed comparison (see the later sections when added).
+- Speed comparison (step 3).
 - Nothing has run on a real card, a Mac or Windows.
 
 ## If this breaks, look at
 `systemWriteRefusal`, `isOldCardRefused` and `sameCard` in `src/main/new-cards.ts`; `copyOld` and `writeSystem` in
 `makeRealWork`; `seenFor` for how cards are recognised. The look: `copyLookFromCopy` (src/core/look-copy.ts), then
 `runLook` and `finishLook` in `src/main/new-cards.ts`; the plan's look mode is `walkCardCopy` in `src/core/fill-card.ts`.
+The games: `makeRealWork.writeGames` and `copyGamesTo` in `src/main/new-cards.ts`; the resume rule in
+`judgeCard` and the `start` case of `nextState` in `src/core/new-cards.ts`.
