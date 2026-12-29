@@ -6,7 +6,7 @@
  *         then {"t":"done","frames":N}, or {"t":"error","reason":"..."}.
  * argv  : harness <game-path> <gb|gba>
  * stderr: timing lines (ignored by the engine).
- * Uses only libmgba. Memory cap: RLIMIT_AS on Linux (no effect on macOS / Windows).
+ * Uses only libmgba. Memory cap: RLIMIT_AS on Linux (no effect on macOS / Windows; the app caps the child heap instead).
  */
 #include <mgba/core/core.h>
 #include <mgba-util/vfs.h>
@@ -16,17 +16,43 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#include <fcntl.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#include <io.h>
+#else
 #include <time.h>
+#include <unistd.h>
 #include <sys/resource.h>
+#endif
 
 #define MAX_FRAMES (10ULL * 60 * 60 * 60)
 #define BATCH 600
 
+#ifdef _WIN32
+/* Windows has no RLIMIT: the engine's child heap limit is the only cap there. */
+#define PLATFORM_DUP(fd) _dup(fd)
+#define PLATFORM_DUP2(a, b) _dup2(a, b)
+#define PLATFORM_FDOPEN(fd) _fdopen(fd, "wb")
+#define PLATFORM_OPEN_FLAGS (O_RDONLY | O_BINARY)
+static double now_ms(void) {
+	LARGE_INTEGER freq, count;
+	QueryPerformanceFrequency(&freq);
+	QueryPerformanceCounter(&count);
+	return (double)count.QuadPart * 1000.0 / (double)freq.QuadPart;
+}
+#else
+#define PLATFORM_DUP(fd) dup(fd)
+#define PLATFORM_DUP2(a, b) dup2(a, b)
+#define PLATFORM_FDOPEN(fd) fdopen(fd, "w")
+#define PLATFORM_OPEN_FLAGS O_RDONLY
 static double now_ms(void) {
 	struct timespec ts;
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6;
 }
+#endif
 
 static uint64_t fnv(const void* p, size_t n) {
 	const uint8_t* b = p;
@@ -56,18 +82,23 @@ static void fail(const char* reason) {
 }
 
 int main(int argc, char** argv) {
-	int protofd = dup(1);
+	int protofd = PLATFORM_DUP(1);
 	if (protofd < 0) return 3;
-	dup2(2, 1); /* libmgba may print to stdout; keep the protocol clean */
-	proto = fdopen(protofd, "w");
+	PLATFORM_DUP2(2, 1); /* libmgba may print to stdout; keep the protocol clean */
+#ifdef _WIN32
+	_setmode(protofd, _O_BINARY); /* plain \n line ends on Windows too */
+#endif
+	proto = PLATFORM_FDOPEN(protofd);
 	if (!proto) return 3;
 	if (argc != 3) fail("usage");
 	int isGB = strcmp(argv[2], "gb") == 0;
 	int isGBA = strcmp(argv[2], "gba") == 0;
 	if (!isGB && !isGBA) fail("unknown system");
 
+#ifndef _WIN32
 	struct rlimit rl = { 512UL * 1024 * 1024, 512UL * 1024 * 1024 };
 	setrlimit(RLIMIT_AS, &rl); /* Linux: caps address space. Ignored where unsupported. */
+#endif
 
 	double t0 = now_ms();
 	unsigned long long frames = 0;
@@ -95,7 +126,7 @@ int main(int argc, char** argv) {
 		pf[np] = f; pb[np] = b; pd[np] = d; np++;
 	}
 
-	struct VFile* vf = VFileOpen(argv[1], O_RDONLY);
+	struct VFile* vf = VFileOpen(argv[1], PLATFORM_OPEN_FLAGS);
 	if (!vf) fail("cannot open game");
 	struct mCore* core = mCoreFindVF(vf);
 	if (!core) fail("not a Game Boy or GBA game");
@@ -161,10 +192,14 @@ int main(int argc, char** argv) {
 	}
 	fprintf(proto, "{\"t\":\"done\",\"frames\":%llu}\n", frames);
 	fflush(proto);
+#ifdef _WIN32
+	fprintf(stderr, "timing load_ms=%.1f first_frame_ms=%.1f run_ms=%.1f\n", t1 - t0, tFirst - t0, now_ms() - t1);
+#else
 	struct rusage ru;
 	getrusage(RUSAGE_SELF, &ru);
 	fprintf(stderr, "timing load_ms=%.1f first_frame_ms=%.1f run_ms=%.1f max_rss_kb=%ld\n",
 	        t1 - t0, tFirst - t0, now_ms() - t1, ru.ru_maxrss);
+#endif
 	core->deinit(core);
 	free(pixels); free(snd); free(pf); free(pb); free(pd);
 	return 0;
