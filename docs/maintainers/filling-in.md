@@ -84,6 +84,8 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `tools/game-picker/tool.tsx` | tools | 1 search, 3 text, 1 number, 2 checkbox | 132, 306, 352, 431, 435, 441, 447 | Typed by the person | Nothing is filled in yet |
 | `tools/check-up/tool.tsx` | tools | 1 text | 194 | Typed by the person | Nothing is filled in yet |
 | `tools/portmaster-install/tool.tsx` | tools | 1 text | 178 | Nothing typed here is filled in. The "PortMaster on this card" panel reads the card only (found or not, version, next step, from this card). The official installer in Downloads is offered by name and size; nothing is installed without a yes after the preview. | Checksums and the choice of zips: always the person's own |
+| `tools/check-up/CompleteGames.tsx` | tools | 1 checkbox per incomplete game | list of incomplete games | In "Do it for me" the incomplete games are ticked (the check's own result); in "Let me decide" none is ticked | Nothing is filled in yet in "Let me decide" |
+| `tools/portmaster-install/tool.tsx` | tools | 1 text | 139 | Typed by the person | Nothing is filled in yet |
 | `tools/numeric-prefixes/tool.tsx` | tools | 2 radio, 1 checkbox | 120, 124, 183 | Typed by the person | Nothing is filled in yet |
 | `tools/wifi-file/tool.tsx` | tools | 1 text (network name), 1 text (password, always typed), 1 checkbox | 292, 325, 341 | Network name: this computer's current Wi-Fi name, in "Do it for me" only, once per card, while the person has typed nothing. Password: always typed | Network name: when this computer can't tell it (hidden, not on Wi-Fi, unreadable). Password: always |
 | `tools/first-start/tool.tsx` | tools | 1 checkbox, 1 text | 39, 146 | Typed by the person | Nothing is filled in yet |
