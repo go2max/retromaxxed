@@ -134,3 +134,6 @@ export function repairDecision(input: { storedWhen: string | null; backupCreated
 
 /** The answer of "I repaired this card": what happened, and when the result it started from was made. */
 export type RepairReply = RepairOutcome & { checkedOn: string | null }
+
+/** For actions whose failure is shown as its own text: nothing was changed, and why. */
+export const BLOCKED_ACTION_TEXT = "Nothing was changed. This card's file list is damaged. Back up this card first."

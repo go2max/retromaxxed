@@ -1,3 +1,4 @@
+import { BLOCKED_ACTION_TEXT } from '../core/write-gate'
 import { BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent, type OpenDialogOptions, type SaveDialogOptions } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { stat, readFile } from 'node:fs/promises'
@@ -159,7 +160,7 @@ export function registerRecipeIpc(deps: RecipeIpcDeps): void {
     if (!entry || entry.gameId !== gameId) return { status: 'failed', reason: 'Open the fix again.' }
     return deps.run(async () => {
       const drive = await deps.findDrive(id)
-      if (drive && (await deps.writeBlocked(drive))) return { status: 'failed', reason: 'other' }
+      if (drive && (await deps.writeBlocked(drive))) return { status: 'failed', reason: BLOCKED_ACTION_TEXT }
       if (!drive || !checkDrive(drive).ok) return { status: 'failed', reason: 'The card has gone.' }
       const out = await tryRecipePatch(drive, gameId, entry.recipe)
       if (out.status === 'done') {
