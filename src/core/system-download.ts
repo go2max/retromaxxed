@@ -149,7 +149,11 @@ export interface Options {
   typedHash?: string
   /** Test hook for the unpack step. */
   checkOptions?: { sevenZipPath?: string; maxUnpackedBytes?: number }
+  /** No bytes for this long counts as a lost connection (a sleeping computer lands here). Default STALL_MS. */
+  stallMs?: number
 }
+
+export const STALL_MS = 60_000
 
 export type Failure = { ok: false; stop: DownloadStop; name?: string; detail?: string }
 
@@ -189,7 +193,7 @@ export function checkPartNames(names: readonly string[]): { ok: true } | { ok: f
 }
 
 /** Opens a GET, following at most MAX_REDIRECTS redirects. Each target is checked before it is requested. */
-async function openFollowing(
+export async function openFollowing(
   transport: Transport,
   start: string,
   headers: Record<string, string>,
@@ -352,9 +356,30 @@ export async function runDownload(
   if (free < Math.max(0, plan.totalBytes - have) + plan.unpackedEstimateBytes + SPACE_MARGIN) return { ok: false, stop: 'no-room' }
   await mkdir(plan.folder, { recursive: true })
 
-  for (const file of plan.files) {
-    const result = await downloadOne(transport, plan.folder, file, options)
-    if (result !== null) return result
+  // The person's pause or stop goes to `user`. A stall (no bytes for a while) aborts the request too, as a lost connection.
+  const user = options.signal
+  const link = new AbortController()
+  const forward = () => link.abort()
+  user.addEventListener('abort', forward, { once: true })
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const arm = () => {
+    clearTimeout(timer)
+    timer = setTimeout(() => link.abort(), options.stallMs ?? STALL_MS)
+  }
+  const inner: Options = { ...options, signal: link.signal, onProgress: (p) => (arm(), options.onProgress?.(p)) }
+  try {
+    arm()
+    for (const file of plan.files) {
+      const result = await downloadOne(transport, plan.folder, file, inner, user).catch((error: unknown) => {
+        if (user.aborted) return { ok: false as const, stop: 'paused' as const, name: file.name }
+        void error
+        return { ok: false as const, stop: 'lost' as const, name: file.name }
+      })
+      if (result !== null) return result
+    }
+  } finally {
+    clearTimeout(timer)
+    user.removeEventListener('abort', forward)
   }
 
   const names = checkPartNames(plan.files.map((f) => f.name))
@@ -369,8 +394,8 @@ export async function runDownload(
   const typed = options.typedHash?.trim() ? options.typedHash.trim() : null
 
   let archiveHashes: ComputedFile[] = []
-  if (typed !== null && of === 'download') {
-    const h = await hashFile(archive, options.signal)
+  if (typed !== null && of !== 'image') {
+    const h = await hashFile(archive, user)
     if (h === 'cancelled') return { ok: false, stop: 'paused' }
     archiveHashes = [{ role: 'download', name: plan.files[0]!.name, hashes: h }]
     const outcome = compareTyped(typed, published, of, archiveHashes)
@@ -378,7 +403,7 @@ export async function runDownload(
   }
 
   const check = await checkImage(archive, plan.folder, {
-    signal: options.signal,
+    signal: user,
     freeBytes: options.freeBytes,
     sevenZipPath: options.checkOptions?.sevenZipPath,
     maxUnpackedBytes: options.checkOptions?.maxUnpackedBytes,
@@ -395,7 +420,7 @@ export async function runDownload(
         ? 'The project publishes no hash for this image, so nothing was compared.'
         : `The project publishes a ${published.toUpperCase()} hash. Paste it to compare; nothing was compared yet.`
   } else if (of === 'image') {
-    const image = await hashFile(check.path, options.signal)
+    const image = await hashFile(check.path, user)
     if (image === 'cancelled') return { ok: false, stop: 'paused' }
     hash = compareTyped(typed, published, of, [{ role: 'image', name: 'image', hashes: image }])
     if (hash.status === 'does-not-match') return { ok: false, stop: 'wrong-hash', detail: hash.note }
@@ -408,7 +433,7 @@ export async function runDownload(
 }
 
 /** Downloads one file. Returns null when it is complete, or the stop. */
-async function downloadOne(transport: Transport, folder: string, file: ProbedFile, options: Options): Promise<Failure | null> {
+async function downloadOne(transport: Transport, folder: string, file: ProbedFile, options: Options, user: AbortSignal): Promise<Failure | null> {
   const finalPath = `${folder}/${file.name}`
   const partPath = `${finalPath}.part`
   const statePath = `${finalPath}.state.json`
@@ -475,7 +500,7 @@ async function downloadOne(transport: Transport, folder: string, file: ProbedFil
   try {
     for await (const chunk of reply.body) {
       if (options.signal.aborted) {
-        stop = { ok: false, stop: 'paused', name: file.name }
+        stop = { ok: false, stop: user.aborted ? 'paused' : 'lost', name: file.name }
         break
       }
       if (have + chunk.length > file.sizeBytes) {
@@ -500,7 +525,7 @@ async function downloadOne(transport: Transport, folder: string, file: ProbedFil
     }
   } catch (error) {
     const code = (error as NodeJS.ErrnoException)?.code
-    stop = { ok: false, stop: options.signal.aborted ? 'paused' : code === 'ENOSPC' ? 'no-space' : 'lost', name: file.name }
+    stop = { ok: false, stop: user.aborted ? 'paused' : code === 'ENOSPC' ? 'no-space' : 'lost', name: file.name }
   } finally {
     await handle.close()
     await writeState(statePath, { ...state, bytes: have }).catch(() => undefined)

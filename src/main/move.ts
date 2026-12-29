@@ -23,6 +23,7 @@ import { ejectDrive } from '../core/eject'
 import { assertNoFlash, cancelFlash, defaultFlashDeps, FLASHING_ENABLED, planFlash, startFlash, type FlashDeps, type FlashPlan, type FlashRequest } from '../core/flash'
 import { jobPaths } from '../core/flash/job'
 import type { CommandRunner } from '../core/flash/platform'
+import { registerDownloadHandlers } from './download-ipc'
 import { checkImage, compareTyped, hashFile, refuseTyped, rolesToHash, ToolUnavailableError, type CheckProgress, type ComputedFile, type HashOutcome } from '../core/os-image'
 import { hashGate, sameFile } from '../core/hash-gate'
 import { blockedText, type CheckResult } from '../core/computer-check'
@@ -902,15 +903,21 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     })
     if (isFail(result)) return { status: 'failed' as const, reason: result.why === 'tool' ? ('tool' as const) : ('other' as const) }
     if (!result.ok) return result.reason === 'cancelled' ? { status: 'cancelled' as const } : { status: 'refused' as const, reason: result.reason }
-    const previous = state.image
+    return { status: 'checked' as const, view: await recordCheckedImage(practice, result, path) }
+  }
+
+  /** Keeps a checked image in the move state. Used by a chosen file and by a download alike. */
+  const recordCheckedImage = async (practice: boolean, result: Extract<ImageCheck, { ok: true }>, original: string) => {
+    const state = await loadState(practice)
+    const previous = state?.image
     if (previous && previous.path !== previous.original && isChildOf(previous.path, workFolder())) {
       await rm(dirname(previous.path), { recursive: true, force: true }).catch(() => undefined)
     }
     const mtimeMs = await stat(result.path).then((st) => st.mtimeMs, () => undefined)
     const record: ImageRecord = {
       path: result.path,
-      original: path,
-      name: path.split(/[\\/]/).pop() ?? 'image',
+      original,
+      name: original.split(/[\\/]/).pop() ?? 'image',
       size: result.size,
       sha256: result.sha256,
       sha1: result.sha1,
@@ -1445,6 +1452,16 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     })
     if (isFail(result)) return result
     return viewFor(await loadState(practice), practice) as Promise<MoveView>
+  })
+
+  registerDownloadHandlers({
+    recordImage: async (driveId, check, original) => {
+      const practice = isPractice(driveId)
+      const saved = await recordCheckedImage(practice, check, original)
+      return saved.view
+    },
+    isPractice: (driveId) => isPractice(driveId),
+    downloadsRoot: () => join(workFolder(), 'system-downloads')
   })
 
   return { cleanup: cleanupMovePractice }

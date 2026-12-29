@@ -1,4 +1,8 @@
 import { contextBridge, ipcRenderer, webFrame, type IpcRendererEvent } from 'electron'
+import type { DownloadEvent } from '../main/download-ipc'
+
+/** Must match DOWNLOAD_EVENT in src/main/download-ipc.ts. */
+const DOWNLOAD_EVENT = 'download:event'
 import type { CleanChoice } from '../core/card-sweep'
 import type { ToolResult } from '../core/tool-types'
 import type { CodeCheck } from '../core/cheats'
@@ -145,6 +149,24 @@ const moveApi = {
 }
 
 /** The games-card formatter. Ids and the typed name only. */
+const downloadApi = {
+  look: (systemId: string): Promise<unknown> => ipcRenderer.invoke('download:look', systemId),
+  status: (systemId: string): Promise<unknown> => ipcRenderer.invoke('download:status', systemId),
+  newer: (systemId: string): Promise<string | null> => ipcRenderer.invoke('download:newer', systemId),
+  plan: (driveId: string, systemId: string, itemId: string): Promise<unknown> => ipcRenderer.invoke('download:plan', driveId, systemId, itemId),
+  start: (driveId: string, systemId: string, press: { totalBytes: number; folderName: string }): Promise<unknown> =>
+    ipcRenderer.invoke('download:start', driveId, systemId, press),
+  pause: (systemId: string): Promise<boolean> => ipcRenderer.invoke('download:pause', systemId),
+  stop: (systemId: string): Promise<boolean> => ipcRenderer.invoke('download:stop', systemId),
+  onEvent: (callback: (event: DownloadEvent) => void): (() => void) => {
+    const listener = (_event: IpcRendererEvent, payload: DownloadEvent): void => callback(payload)
+    ipcRenderer.on(DOWNLOAD_EVENT, listener)
+    return () => {
+      ipcRenderer.removeListener(DOWNLOAD_EVENT, listener)
+    }
+  }
+}
+
 const formatApi = {
   view: (systemDriveId: string): Promise<unknown> => ipcRenderer.invoke('format:view', systemDriveId),
   run: (systemDriveId: string, cardId: string, options: { label: string; typedName: string | null; backupMade?: boolean }): Promise<unknown> =>
@@ -172,6 +194,7 @@ const api = {
   move: moveApi,
   newCards: newCardsApi,
   format: formatApi,
+  download: downloadApi,
   helpLevel: helpLevelApi,
   listCards: (): Promise<Drive[]> => ipcRenderer.invoke('cards:list'),
   scanCard: (id: string): Promise<CardReport | null> => ipcRenderer.invoke('cards:scan', id),
