@@ -14,9 +14,11 @@
 - An untested listing doesn't count against a tested one (a real run showed the old rule refused a correct fill).
 - The practice board is a real board name, so the layout can be seen. Used only for the practice card.
 ## Not done
-- Real-app walk covers steps 1-3 only (start, copy skip, system, practice image). Steps 4-7 (practice run and write, handheld, games) are not walked in a real run yet.
+- Real-app practice walk reaches ready in both ways (steps 1-7, sample card). Not on a real card.
+- "Disk 1 needs no space" can show in practice after a write: not checked why.
 - No pick-a-real-card run (no real card here).
 - Room for the backup is the plan's bytes plus a reserve; not run against a real full card.
+- The games-card name prefills the Format screen (ROMS2, with reason); it does not know the chosen system.
 ## Tested
 - Unit tests: system-fill, set-up, backup-room, card-roles, games-card-plan, model-pick, models, move-state, help-level, help-gate, help-level-card: 116 pass. tsc passes. Build passes.
 - Real app, sample card, both ways, 1080 and 640, light and dark. No page errors, no sideways overflow.
