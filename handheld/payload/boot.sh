@@ -132,6 +132,13 @@ load_settings() {
         case "$value" in *[!A-Za-z0-9_.-]*) continue ;; esac
         CHOICES[$id]=$value
         ;;
+      effect.*=*)
+        rest=${line#effect.}
+        id=${rest%%=*}
+        value=${rest#*=}
+        case "$id" in shader_nes|shader_snes|shader_gb|shader_md) ;; *) continue ;; esac
+        effect_name_ok "$value" && CHOICES[$id]=$value
+        ;;
       volume=*)
         value=${line#volume=}
         case "$value" in ''|[0-9]|[0-9][0-9]|100) VOLUME=$value;; esac
@@ -309,7 +316,11 @@ allowed_entry() { # kind group a b c d
     ovkey)
       is_override_file "$a" || return 1
       case "$b" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac
-      case "$c" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac
+      if [ "$b" = video_shader ]; then
+        shader_device_path_ok "$c" || return 1
+      else
+        case "$c" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac
+      fi
       case "$d" in nl|-) ;; *) return 1 ;; esac
       ;;
     ovold)
@@ -1084,6 +1095,8 @@ apply_emulator_settings() {
     return 0
   fi
   for id in "${!CHOICES[@]}"; do
+    # Screen effects are not in the table: apply_core_overrides writes them, and checks each preset is on the handheld.
+    case "$id" in shader_nes|shader_snes|shader_gb|shader_md) continue ;; esac
     table_row "$id" >/dev/null || CHOICE_NOTES+=("$id is not in the list of settings, so it is left alone.")
   done
   for row in "${HANDHELD_TABLE[@]}"; do
@@ -1319,6 +1332,8 @@ apply_console_menu() {
 OVERRIDE_CORES=("FCEUmm" "Snes9x" "Gambatte" "Genesis Plus GX")
 # The screen-shape setting for each core, as "setting id:core". The ids are in data/handheld-settings.json.
 SHAPE_CORES=("shape_nes:FCEUmm" "shape_snes:Snes9x" "shape_gb:Gambatte" "shape_md:Genesis Plus GX")
+# The screen-effect setting for each core, as "setting id:core" (ids from data/handheld-settings.json, the "effect" list).
+SHADER_CORES=("shader_nes:FCEUmm" "shader_snes:Snes9x" "shader_gb:Gambatte" "shader_md:Genesis Plus GX")
 
 file_sha() { sha256sum -- "$1" 2>/dev/null | cut -d' ' -f1; }
 
@@ -1411,8 +1426,8 @@ override_add() { # group folder core file tag key=value...
 }
 
 # Sets the per-console settings for one core in one RetroArch folder, from what apply_core_overrides has taken back.
-apply_core_override() { # tag folder core on buffer
-  local tag="$1" dir="$2" core="$3" on="$4" buf="$5" group f entry sid choice
+apply_core_override() { # tag folder core on buffer shader-folder
+  local tag="$1" dir="$2" core="$3" on="$4" buf="$5" sdir="$6" group f entry sid choice rel
   local -a pairs=() shape=()
   group="ov:$tag:$core"; f="$dir/$core/$core.cfg"
   if [ -n "$on" ]; then
@@ -1427,6 +1442,18 @@ apply_core_override() { # tag folder core on buffer
     mapfile -t shape < <(shape_pairs "$choice")
     pairs+=("${shape[@]}")
   done
+  for entry in "${SHADER_CORES[@]}"; do
+    [ "${entry#*:}" = "$core" ] || continue
+    sid=${entry%%:*}
+    rel=${CHOICES[$sid]:-}
+    [ -n "$rel" ] || continue
+    # Only a preset that is on the handheld now is written. A missing one is reported, and nothing is written for it.
+    if shader_file_ok "$sdir" "$rel"; then
+      pairs+=("video_shader_enable=true" "video_shader=/home/ark/.config/$tag/shaders/$rel")
+    else
+      CHOICE_NOTES+=("The screen effect for $core in $tag is not on this handheld any more, so nothing was written for it.")
+    fi
+  done
   [ "${#pairs[@]}" -gt 0 ] || return 0
   override_add "$group" "$dir" "$core" "$f" "$tag" "${pairs[@]}" ||
     CHOICE_NOTES+=("$core could not be set in $tag. The file is left as it was.")
@@ -1436,12 +1463,15 @@ apply_core_override() { # tag folder core on buffer
 # RetroArch folder (32-bit and 64-bit). Rewind is never turned on in retroarch.cfg itself, and no global key is changed.
 # Waits while RetroArch runs (apply_emulator_settings says so).
 apply_core_overrides() {
-  local cfg tag dir core on want buf bufnow any entry
+  local cfg tag dir core on want buf bufnow any entry sdir
   if pgrep -x retroarch >/dev/null 2>&1 || pgrep -x retroarch32 >/dev/null 2>&1; then return 0; fi
   on=""; want=""; any=""
   [ "${CHOICES[rewind_cores]:-}" = true ] && on=true && any=1
   for entry in "${SHAPE_CORES[@]}"; do
     case "${CHOICES[${entry%%:*}]:-}" in original|fill|integer) any=1 ;; esac
+  done
+  for entry in "${SHADER_CORES[@]}"; do
+    [ -n "${CHOICES[${entry%%:*}]:-}" ] && any=1
   done
   case "${CHOICES[rewind_buffer]:-}" in 10|20|50) want=${CHOICES[rewind_buffer]} ;; esac
   for cfg in "${RETROARCH_CFGS[@]}"; do
@@ -1461,6 +1491,7 @@ apply_core_overrides() {
         buf=""
       fi
     fi
+    sdir="${cfg%/retroarch.cfg}/shaders"
     dir=$(override_config_dir "$cfg")
     if [ -z "$dir" ]; then
       [ -n "$any" ] && CHOICE_NOTES+=("Per-console settings for $tag: the config folder in $tag/retroarch.cfg is not one this app accepts, so nothing was written.")
@@ -1471,10 +1502,98 @@ apply_core_overrides() {
     restore_matching "rewind:$tag:*" # written by the rewind-only version of this script; taken back once
     restore_matching "ov:$tag:*"
     for core in "${OVERRIDE_CORES[@]}"; do
-      apply_core_override "$tag" "$dir" "$core" "$on" "$buf"
+      apply_core_override "$tag" "$dir" "$core" "$on" "$buf" "$sdir"
     done
   done
   write_choice_notes
+  return 0
+}
+
+# ---- Screen effects: the presets on this handheld, listed on the card for the desktop app ----
+
+EFFECT_LIST="$CARD/screen-effects.txt"
+EFFECT_LIMIT=300
+
+# A preset name the app may use. The same rules as isEffectName in src/core/handheld-catalogue.ts: letters, digits, space,
+# dot, dash and "/" only; no "..", no empty or dot-started part, at most three parts, a .glslp or .slangp name. Never run.
+effect_name_ok() { # name
+  local n="$1" part rest count=0 re='^[A-Za-z0-9][A-Za-z0-9 ._/-]*$'
+  [ "${#n}" -le 120 ] && [[ "$n" =~ $re ]] || return 1
+  case "$n" in *..*|*//*|*/) return 1 ;; esac
+  case "$n" in *.glslp|*.slangp) ;; *) return 1 ;; esac
+  rest="$n"
+  while :; do
+    part="${rest%%/*}"
+    case "$part" in ''|.*|*" ") return 1 ;; esac
+    count=$((count + 1))
+    case "$rest" in */*) rest="${rest#*/}" ;; *) break ;; esac
+  done
+  [ "$count" -le 3 ]
+}
+
+# True when a preset is a plain file inside a shader folder, with no link on the way down. Only then is it written.
+shader_file_ok() { # shader folder, preset name
+  local dir="$1" rest="$2" part path="$1"
+  [ -d "$dir" ] && [ ! -L "$dir" ] || return 1
+  while :; do
+    part="${rest%%/*}"
+    path="$path/$part"
+    [ ! -L "$path" ] || return 1
+    case "$rest" in */*) rest="${rest#*/}" ;; *) break ;; esac
+  done
+  [ -f "$path" ] && [ ! -L "$path" ]
+}
+
+# The value RetroArch's video_shader line may hold: a preset in one of the two RetroArch shader folders on the handheld.
+shader_device_path_ok() { # path
+  local re='^/home/ark/\.config/retroarch(32)?/shaders/[A-Za-z0-9][A-Za-z0-9 ._/-]*\.(glslp|slangp)$'
+  [[ "$1" =~ $re ]] || return 1
+  case "$1" in *..*|*//*) return 1 ;; esac
+  effect_name_ok "${1#/home/ark/.config/*/shaders/}"
+}
+
+# Writes screen-effects.txt on the card: one line per preset in RetroArch's shader folders (64-bit and 32-bit), lightest
+# first. Each line holds the name, the pass count the preset itself lists ("?" when it does not say) and which folders
+# hold it. Names only: nothing is run or edited. A name the app cannot use is left out and counted in skipped=. Plain
+# links and folders are not followed, the search is limited to three levels and five seconds, and the list to EFFECT_LIMIT names. Written
+# whole, through a temporary file. Nothing here can stop the start: a failure only means no new list.
+write_effect_list() {
+  local cfg dir tag b path rel passes p k n skipped=0 tmp
+  local -A seen=() pass=() build=()
+  [ -d "$CARD" ] && [ ! -L "$CARD" ] || return 0
+  for cfg in "${RETROARCH_CFGS[@]}"; do
+    dir="${cfg%/retroarch.cfg}/shaders"
+    tag=${cfg%/retroarch.cfg}; tag=${tag##*/}
+    case "$tag" in retroarch) b=64 ;; retroarch32) b=32 ;; *) continue ;; esac
+    [ -d "$dir" ] && [ ! -L "$dir" ] || continue
+    n=$((n + 1))
+    while IFS= read -r path; do
+      rel=${path#"$dir/"}
+      if ! effect_name_ok "$rel"; then skipped=$((skipped + 1)); continue; fi
+      if [ -z "${seen[$rel]+x}" ]; then
+        if [ "${#seen[@]}" -ge "$EFFECT_LIMIT" ]; then skipped=$((skipped + 1)); continue; fi
+        seen[$rel]=1
+        passes=$(head -c 65536 -- "$path" 2>/dev/null | sed -n 's/^[[:space:]]*shaders[[:space:]]*=[[:space:]]*"\{0,1\}\([0-9]\{1,4\}\)"\{0,1\}[[:space:]]*$/\1/p' | head -n 1)
+        pass[$rel]=${passes:-?}
+        build[$rel]=$b
+      else
+        case " ${build[$rel]} " in *" $b "*) ;; *) build[$rel]="${build[$rel]} $b" ;; esac
+      fi
+    done < <(timeout 5 find -P "$dir" -maxdepth 3 -type f \( -name '*.glslp' -o -name '*.slangp' \) 2>/dev/null)
+  done
+  tmp="$EFFECT_LIST.rk3326-tmp"
+  {
+    printf '%s\n' "# RK3326 Studio: screen effects found on this handheld at this start. Names only, written by the handheld."
+    printf '%s\n' "format=1" "folders=${n:-0}"
+    for rel in "${!seen[@]}"; do
+      p=${pass[$rel]}; k=9999
+      if [ "$p" != '?' ]; then k=$(printf '%04d' "$((10#$p))"); fi
+      printf '%s\t%s\t%s\t%s\n' "$k" "$rel" "$p" "${build[$rel]}"
+    done | sort | while IFS=$'\t' read -r k rel p b; do printf 'effect=%s|%s|%s\n' "$rel" "$p" "$b"; done
+    printf '%s\n' "skipped=$skipped"
+  } > "$tmp" 2>/dev/null || { rm -f -- "$tmp"; return 0; }
+  flush "$tmp"
+  mv -f -- "$tmp" "$EFFECT_LIST" 2>/dev/null || rm -f -- "$tmp"
   return 0
 }
 
@@ -2948,6 +3067,7 @@ before_stage() {
     rm -f -- "$LAST_PLAYED_REQUEST"
     clear_pending=1
   fi
+  write_effect_list
   load_settings || { [ "$clear_pending" = 1 ] && run_clear; return 0; }
   switch_dark_os_volume
   apply_emulator_settings

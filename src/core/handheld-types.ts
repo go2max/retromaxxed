@@ -24,12 +24,36 @@ export interface HandheldSettings {
   saveCopies: boolean
 }
 
+/** One preset from RetroArch's shader folders on the handheld. Names only: no path and no content. */
+export interface EffectOption {
+  /** The preset's path inside the shader folder, such as "crt/crt-geom.glslp". Checked with isEffectName. */
+  name: string
+  /** The number of passes the preset itself lists. null when the file did not say. */
+  passes: number | null
+  /** Which RetroArch folders hold it: 64-bit, 32-bit or both. */
+  builds: ('64' | '32')[]
+}
+
+export interface EffectList {
+  /** How many of RetroArch's shader folders (64-bit, 32-bit) the handheld found. 0 means neither folder is there. */
+  folders: number
+  /** Lightest first: fewest passes, then by name. Unknown pass counts come last. */
+  options: EffectOption[]
+  /** Names left out because they could not be used (characters, length, or the list was full). */
+  skipped: number
+}
+
 export interface HandheldStatus {
   /** "waiting": copied to the card, but not yet run on the handheld. "outdated": an older version is there. */
   helper: 'not-installed' | 'waiting' | 'ready' | 'outdated'
   settings: HandheldSettings
-  /** The emulator settings chosen on the card: catalogue id to value. Missing ids mean "leave it as it is". */
+  /**
+   * The emulator settings chosen on the card: catalogue id to value. Missing ids mean "leave it as it is". The screen
+   * effects are in here too, as their preset name (see `effects`).
+   */
   choices: Record<string, string>
+  /** The screen effects the handheld found, from its last start. null until the handheld has written the list. */
+  effects: EffectList | null
   /** Identifies the settings file as it was read. Saving needs the same value. */
   version: string | null
   backgrounds: BackgroundPicture[]
@@ -56,7 +80,7 @@ export type HandheldOutcome =
   | { status: 'changed' }
   | {
       status: 'failed'
-      reason: 'card-full' | 'card-removed' | 'not-supported' | 'invalid' | 'other' | 'settings-unreadable' | 'all-hidden' | 'games-unreadable' | 'no-kid-games'
+      reason: 'card-full' | 'card-removed' | 'not-supported' | 'invalid' | 'other' | 'settings-unreadable' | 'all-hidden' | 'games-unreadable' | 'no-kid-games' | 'effect-not-listed'
     }
 
 export type GameProblemKind =
