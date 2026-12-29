@@ -7,6 +7,8 @@ import {
   needsDeviceReport,
   pick,
   privateWordsFrom,
+  browserFallbackNote,
+  copyText,
   reportAsText,
   scrubPrivate,
   type DeviceFields,
@@ -197,6 +199,37 @@ describe('form link', () => {
     )
     expect(result).toEqual({ status: 'refused' })
     expect(opened).toBe(false)
+  })
+})
+
+describe('browser fallback', () => {
+  it('copies the same report text when the browser refuses to open', async () => {
+    const written: string[] = []
+    const result = await openDeviceForm({ title: 'T' }, async () => {
+      throw new Error('no browser')
+    })
+    expect(result.status).toBe('failed')
+    const copied = await copyText(reportAsText(draft()), async (text) => {
+      written.push(text)
+    })
+    expect(copied).toBe(true)
+    expect(written).toEqual([reportAsText(draft())])
+  })
+
+  it('says the report is on the clipboard when the copy works', () => {
+    expect(browserFallbackNote(true)).toContain('on the clipboard')
+  })
+
+  it('says to copy by hand when the clipboard also fails, without throwing', async () => {
+    const copied = await copyText('x', async () => {
+      throw new Error('clipboard refused')
+    })
+    expect(copied).toBe(false)
+    expect(browserFallbackNote(false)).toContain('copy it yourself')
+  })
+
+  it('never says the report was sent', () => {
+    for (const copied of [true, false]) expect(browserFallbackNote(copied).toLowerCase()).not.toMatch(/\bsent\b/)
   })
 })
 

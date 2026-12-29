@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ArtImage, Game } from '../../core/types'
 import type { PickedPicture, PictureChangePreview, ArtPictureOutcome } from '../../core/picture-change'
+import { CROP_PRESETS, type CropBox, type CropPreset } from '../../core/art-crop'
 
 /*
  * Change one game's picture: choose a file, see the old and new pictures side by side, then save or cancel.
@@ -16,6 +17,7 @@ type Stage =
   | { kind: 'problem'; text: string }
   | { kind: 'preview'; token: string; picked: { from: { width: number; height: number }; to: { width: number; height: number } }; data: Preview }
   | { kind: 'saving'; token: string; data: Preview }
+  | { kind: 'crop' }
   | { kind: 'done'; text: string }
 
 function urlFor(image: ArtImage | null): string | null {
@@ -39,13 +41,16 @@ export function PictureChange({
   driveId,
   game,
   onChanged,
-  quiet
+  quiet,
+  canCrop
 }: {
   driveId: string
   game: Game
   onChanged: (message: string) => void
   /** Rows that already have a picture: the link shows on hover or keyboard focus only. */
   quiet: boolean
+  /** False when the card's picture is missing or unreadable: it is flagged, and not offered for cropping. */
+  canCrop: boolean
 }) {
   const [stage, setStage] = useState<Stage>({ kind: 'idle' })
   const [urls, setUrls] = useState<{ old: string | null; next: string | null }>({ old: null, next: null })
@@ -78,6 +83,11 @@ export function PictureChange({
       setStage({ kind: 'problem', text: picked.problem })
       return
     }
+    await showPreview(picked)
+  }
+
+  /** Previews a picture that is already held under a token, then shows the old and new pictures. */
+  async function showPreview(picked: { token: string; from: { width: number; height: number }; to: { width: number; height: number } }) {
     const preview = await window.studio.artPicturePreview(driveId, game.id, picked.token).catch(() => null)
     if (!preview) {
       setStage({ kind: 'problem', text: "The change couldn't be previewed. Nothing was changed." })
@@ -115,7 +125,28 @@ export function PictureChange({
         <button type="button" className="link" onClick={() => void choose()}>
           Change picture…
         </button>
+        {canCrop ? (
+          <>
+            {' '}
+            <button type="button" className="link" onClick={() => setStage({ kind: 'crop' })}>
+              Crop picture…
+            </button>
+          </>
+        ) : (
+          <p className="muted small">The picture on the card is missing or can't be read, so it can't be cropped.</p>
+        )}
       </div>
+    )
+  }
+
+  if (stage.kind === 'crop') {
+    return (
+      <CropPanel
+        driveId={driveId}
+        game={game}
+        onCancel={() => setStage({ kind: 'idle' })}
+        onPreview={(picked) => void showPreview(picked)}
+      />
     )
   }
 
@@ -173,6 +204,165 @@ export function PictureChange({
           {busy ? 'Saving…' : 'Save change'}
         </button>
         <button type="button" className="link" disabled={busy} onClick={() => setStage({ kind: 'idle' })}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/*
+ * Crop the game's own picture. The box is chosen with a preset or the four numbers (keyboard works on each).
+ * The window sends the box only; the main process cuts the picture and hands back a token, and the preview and save
+ * above are the same as "Change picture". A picture that can't be read is refused there, never cropped here.
+ */
+function CropPanel({
+  driveId,
+  game,
+  onCancel,
+  onPreview
+}: {
+  driveId: string
+  game: Game
+  onCancel: () => void
+  onPreview: (picked: { token: string; from: { width: number; height: number }; to: { width: number; height: number } }) => void
+}) {
+  const [preset, setPreset] = useState<CropPreset>('whole')
+  const [box, setBox] = useState<CropBox | null>(null)
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null)
+  const [url, setUrl] = useState<{ src: string | null; loaded: boolean }>({ src: null, loaded: false })
+  const [message, setMessage] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  // The picture is read once for the preview. Its address is released when the panel closes.
+  useEffect(() => {
+    let live = true
+    let made: string | null = null
+    void window.studio.artImage(driveId, game.id).then((image) => {
+      if (!live) return
+      if (!image) {
+        setUrl({ src: null, loaded: true })
+        return
+      }
+      made = URL.createObjectURL(new Blob([image.data as BlobPart], { type: image.type }))
+      setUrl({ src: made, loaded: true })
+    }).catch(() => {
+      if (live) setUrl({ src: null, loaded: true })
+    })
+    return () => {
+      live = false
+      if (made) URL.revokeObjectURL(made)
+    }
+  }, [driveId, game.id])
+
+  // Measured by the browser from the picture's own header, so the numbers match the real size.
+  const measured = (node: HTMLImageElement) => {
+    if (node.naturalWidth > 0 && node.naturalHeight > 0) setSize({ width: node.naturalWidth, height: node.naturalHeight })
+    else setMessage("This picture can't be shown, so it can't be cropped.")
+  }
+
+  // The first box is the whole picture, so the fields are filled as soon as the panel opens.
+  useEffect(() => {
+    let live = true
+    void window.studio.cropPresetBox(driveId, game.id, 'whole').catch(() => null).then((picked) => {
+      if (live && picked) setBox(picked)
+    })
+    return () => {
+      live = false
+    }
+  }, [driveId, game.id])
+
+  async function choose(next: CropPreset) {
+    setPreset(next)
+    setMessage(null)
+    const picked = await window.studio.cropPresetBox(driveId, game.id, next).catch(() => null)
+    if (picked) setBox(picked)
+  }
+
+  function setField(key: keyof CropBox, raw: string) {
+    const value = Number(raw)
+    setBox((current) => ({ ...(current ?? { x: 0, y: 0, width: size?.width ?? 0, height: size?.height ?? 0 }), [key]: Number.isFinite(value) ? Math.trunc(value) : 0 }))
+  }
+
+  async function show() {
+    if (!box) return
+    setBusy(true)
+    setMessage(null)
+    const made = await window.studio.cropArtPicture(driveId, game.id, box).catch(() => ({ problem: "The picture couldn't be cropped. Nothing was changed." }))
+    setBusy(false)
+    if ('problem' in made) {
+      setMessage(made.problem)
+      return
+    }
+    onPreview(made)
+  }
+
+  const shown = size && box && size.width > 0 && size.height > 0 ? box : null
+  const failed = url.loaded && (url.src === null || size === null) && message !== null
+  const missing = url.loaded && url.src === null
+
+  return (
+    <div className="art-change art-change-open art-crop" role="group" aria-label={`Crop the picture for ${game.title}`}>
+      {missing ? (
+        <p className="callout small">The picture on the card is missing or can't be read, so nothing can be cropped.</p>
+      ) : (
+        <>
+          <div className="art-crop-stage">
+            <div className="art-crop-frame">
+              {url.src && (
+                <img src={url.src} alt={`Picture for ${game.title}, to crop`} onLoad={(event) => measured(event.currentTarget)} />
+              )}
+              {shown && size && (
+                <div
+                  className="art-crop-box"
+                  aria-hidden="true"
+                  style={{
+                    left: `${(shown.x / size.width) * 100}%`,
+                    top: `${(shown.y / size.height) * 100}%`,
+                    width: `${(shown.width / size.width) * 100}%`,
+                    height: `${(shown.height / size.height) * 100}%`
+                  }}
+                />
+              )}
+            </div>
+          </div>
+          <fieldset className="art-change-modes">
+            <legend className="small">Keep</legend>
+            {CROP_PRESETS.map((p) => (
+              <label className="small" key={p.id}>
+                <input type="radio" name={`crop-${game.id}`} checked={preset === p.id} disabled={busy} onChange={() => void choose(p.id)} /> {p.label}
+              </label>
+            ))}
+          </fieldset>
+          <div className="art-crop-fields">
+            {(['x', 'y', 'width', 'height'] as const).map((key) => (
+              <label className="small" key={key}>
+                {key === 'x' ? 'Left (px)' : key === 'y' ? 'Top (px)' : key === 'width' ? 'Width (px)' : 'Height (px)'}
+                <input
+                  type="number"
+                  min={key === 'width' || key === 'height' ? 1 : 0}
+                  step={1}
+                  value={box ? box[key] : ''}
+                  disabled={busy || !size}
+                  onChange={(event) => setField(key, event.target.value)}
+                />
+              </label>
+            ))}
+          </div>
+          {size && <p className="muted small">The picture is {size.width} × {size.height} px.</p>}
+          {message && <p className="callout small">{message}</p>}
+          {!failed && (
+            <p className="small muted">The old picture stays on the card. Only this game changes. You will see the new picture before you save.</p>
+          )}
+        </>
+      )}
+      <div className="art-change-actions">
+        {!missing && (
+          <button type="button" className="primary" disabled={!box || busy || !size} onClick={() => void show()}>
+            {busy ? 'Cropping…' : 'Show the change'}
+          </button>
+        )}
+        <button type="button" className="link" disabled={busy} onClick={onCancel}>
           Cancel
         </button>
       </div>
