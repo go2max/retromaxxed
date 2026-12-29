@@ -29,7 +29,7 @@ export interface SizeFill {
  */
 export function suggestPictureSide(screenSide: number | null): SizeFill {
   if (screenSide !== null && Number.isInteger(screenSide) && screenSide > 0) {
-    return { side: screenSide, known: true, source: 'card', reason: `The screen on this handheld is ${screenSide} pixels across, so this is the size to use.` }
+    return { side: screenSide, known: true, source: 'card', reason: `Your handheld's screen, read from this card, is ${screenSide} pixels across, so this is the size to use.` }
   }
   return {
     side: USUAL_PICTURE_SIDE,
@@ -50,9 +50,13 @@ export interface CropFill {
 const SCREEN_RATIO = 4 / 3
 
 /** Suggests the part to keep: the middle, in the screen's shape. Asked when the picture's size can't be read. */
-export function suggestCrop(width: number, height: number): CropFill {
+export function suggestCrop(width: number, height: number, screen: { width: number; height: number } | null = null): CropFill {
   if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1) {
     return { preset: null, source: 'none', reason: "The picture's size can't be read, so you choose the part to keep." }
+  }
+  // The crop choices are 4:3, so a screen of another shape is left to the person. A screen size the card doesn't give is not guessed.
+  if (screen && Math.abs(screen.width / screen.height - SCREEN_RATIO) >= 0.02) {
+    return { preset: null, source: 'card', reason: `Your handheld's screen, read from this card, is ${screen.width} × ${screen.height}, which isn't 4:3. You choose the part to keep.` }
   }
   if (Math.abs(width / height - SCREEN_RATIO) < 0.02) {
     return { preset: 'whole', source: 'picture', reason: 'This picture already has the screen\u2019s shape, so the whole picture is kept.' }

@@ -288,18 +288,29 @@ function CropPanel({
   }
 
   // Once the picture's size is known, "Do it for me" picks the part to keep, unless the person has already chosen.
+  // The handheld's screen, read from this card. Null when the card doesn't give it; undefined until it is read.
+  const [screen, setScreen] = useState<{ width: number; height: number } | null | undefined>(undefined)
+  useEffect(() => {
+    let live = true
+    void window.studio.cardScreenSize(driveId).catch(() => null).then((found) => {
+      if (live) setScreen(found)
+    })
+    return () => {
+      live = false
+    }
+  }, [driveId])
   const autoDone = useRef(false)
   useEffect(() => {
-    if (!help.loaded || !shouldFillCrop({ level: help.level, sizeKnown: size !== null, personChose, alreadyFilled: autoDone.current })) return
+    if (!help.loaded || screen === undefined || !shouldFillCrop({ level: help.level, sizeKnown: size !== null, personChose, alreadyFilled: autoDone.current })) return
     if (!size) return
     autoDone.current = true
-    const fill = suggestCrop(size.width, size.height)
+    const fill = suggestCrop(size.width, size.height, screen)
     if (fill.preset === null) return
     setFilled({ reason: fill.reason })
     void choose(fill.preset, false)
     // choose only reads the id and the preset; it is not a dependency of the fill.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [help.loaded, help.level, size, personChose])
+  }, [help.loaded, help.level, size, personChose, screen])
 
   function setField(key: keyof CropBox, raw: string) {
     const value = Number(raw)

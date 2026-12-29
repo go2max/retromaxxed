@@ -248,6 +248,7 @@ const api = {
   cropArtPicture: (id: string, gameId: string, box: { x: number; y: number; width: number; height: number }): Promise<PickedPicture | { problem: string }> =>
     ipcRenderer.invoke('art:crop-picture', id, gameId, box),
   /** The box a crop preset gives for the game's picture, or null. */
+  cardScreenSize: (id: string): Promise<{ width: number; height: number } | null> => ipcRenderer.invoke('art:screen-size', id),
   cropPresetBox: (id: string, gameId: string, preset: 'whole' | 'square' | 'screen'): Promise<{ x: number; y: number; width: number; height: number } | null> =>
     ipcRenderer.invoke('art:crop-preset', id, gameId, preset),
   artPicturePreview: (id: string, gameId: string, token: string): Promise<PictureChangePreview> =>

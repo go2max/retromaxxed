@@ -22,6 +22,7 @@ import {
 import { orientPixels, readPictureHeader } from '../core/personal-photos'
 import { artGeometry, parseArtMode, parseShotNumber } from '../core/screenshot-art'
 import { checkCropBox, parseCropPreset, presetBox } from '../core/art-crop'
+import { cardScreenSize } from '../core/card-screen'
 import { MAX_SHOT_BYTES, readShotBytes } from '../core/screenshots'
 import { shotForArt } from './tools/screenshots'
 import { allConsoles } from '../core/consoles'
@@ -49,7 +50,7 @@ import { registerHandheld } from './handheld'
 import { applyAndRecord, cardName, freeAndRecord, recordEntry, saveCheatsAndRecord, undoAndRecord } from './record'
 import { addSampleHandheld } from './sample-handheld'
 import { makeSampleCard } from '../core/sample'
-import { scanCard, withGamesPartition } from '../core/scan'
+import { findBootPartition, scanCard, withGamesPartition } from '../core/scan'
 import { fingerprintOf } from '../core/save-vault'
 import type { CardLayout } from '../core/types'
 import { loadCorrections, saveCorrection, withKindApplied } from './card-kinds'
@@ -1041,6 +1042,13 @@ async function prepareCroppedPicture(driveId: unknown, gameId: unknown, box: unk
 }
 
 ipcMain.handle('art:crop-picture', (_event, id: unknown, gameId: unknown, box: unknown) => prepareCroppedPicture(id, gameId, box))
+// The screen size this card's files in use drive, or null. Reads only; the window shows it with its reason.
+ipcMain.handle('art:screen-size', async (_event, id: unknown): Promise<{ width: number; height: number } | null> => {
+  const drive = await findDrive(id)
+  const boot = drive ? await findBootPartition(drive).catch(() => undefined) : undefined
+  return boot?.mountPath ? await cardScreenSize(boot.mountPath).catch(() => null) : null
+})
+
 ipcMain.handle('art:crop-preset', async (_event, id: unknown, gameId: unknown, preset: unknown) => {
   const chosen = parseCropPreset(preset)
   const drive = await findDrive(id)

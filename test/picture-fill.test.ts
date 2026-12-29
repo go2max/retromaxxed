@@ -115,3 +115,19 @@ describe('the crop fill waits for the person', () => {
     expect(shouldFillCrop({ ...base, alreadyFilled: true })).toBe(false)
   })
 })
+
+describe("the card's screen with the crop and the size", () => {
+  it('uses a 4:3 card screen for the middle-part suggestion', () => {
+    expect(suggestCrop(300, 300, { width: 640, height: 480 })).toMatchObject({ preset: 'screen' })
+  })
+
+  it("asks when the card's screen is not 4:3, instead of cutting the wrong shape", () => {
+    const fill = suggestCrop(300, 300, { width: 800, height: 480 })
+    expect(fill.preset).toBeNull()
+    expect(fill.reason).toMatch(/read from this card/)
+  })
+
+  it("says the card's screen is read from this card when it sets the size", () => {
+    expect(suggestPictureSide(480).reason).toMatch(/^Your handheld's screen, read from this card/)
+  })
+})
