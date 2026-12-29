@@ -862,7 +862,8 @@ function parseRecord(text: string, expectedId: string): StoredRecord | null {
     return { id: expectedId, title, created, state, steps: [], kind: 'boot', saves: boot }
   }
   if (data.kind === 'rename') {
-    const renames = validateRenames(data.renames)
+    // An edit-only change has no moves: an empty list is valid, so History can still read and undo it.
+    const renames = Array.isArray(data.renames) && data.renames.length === 0 ? [] : validateRenames(data.renames)
     const edits = Array.isArray(data.edits) && data.edits.length === 0 ? [] : validateEdits(expectedId, data.edits)
     if (renames === null || edits === null) return null
     return { id: expectedId, title, created, state, steps: [], kind: 'rename', renames, edits }
@@ -3129,7 +3130,8 @@ async function runRename(
     if (typeof expectMtimeMs !== 'number' || !Number.isFinite(expectMtimeMs)) return failed('other')
     steps.push({ from, to, bytes: expectSize, modifiedMs: expectMtimeMs })
   }
-  if (validateRenames(steps) === null) return failed('other')
+  // An edit-only change (no moves) is allowed; with moves, they are checked as before.
+  if (steps.length > 0 && validateRenames(steps) === null) return failed('other')
 
   const edits: RenameTextIn[] = []
   const seenEdit = new Set<string>()

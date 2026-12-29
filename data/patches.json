@@ -1,0 +1,110 @@
+{
+  "format": 1,
+  "note": "The list of fixes found on real cards. Form: docs/maintainers/patches.md. Every entry starts as an idea: shown to read, never offered as a fix, until it is repaired on a copy and then confirmed.",
+  "patches": [
+    {
+      "id": "ps1-memory-card-screen",
+      "title": "PS1 game opens the memory card screen instead of starting",
+      "seen": "The PlayStation memory card or CD player screen appears instead of the game.",
+      "words": [
+        "memory card",
+        "memory card screen",
+        "cd player",
+        "won't start",
+        "wont start",
+        "start menu",
+        "menu instead",
+        "doesn't start",
+        "does not start"
+      ],
+      "cause": "Most likely the disc has no program the console can start: a cut-off file, a .cue that names a file with other capitals or a missing file, or a SYSTEM.CNF that names a program that is not on the disc. The console then shows its own menu.",
+      "proof": "Not confirmed on a handheld yet. The checks in the app read the file itself (sheet, sectors, ISO 9660 header, SYSTEM.CNF) and say 'most likely'.",
+      "system": "PlayStation (psx)",
+      "emulator": "RetroArch, PCSX ReARMed and DuckStation",
+      "file": null,
+      "change": {
+        "kind": "cue-names"
+      },
+      "check": "Start the game again. It should start the game, not the menu.",
+      "undo": "Each change in the app is in History with Undo. A cut-off file has no fix: it needs a new copy from your own disc.",
+      "state": "idea",
+      "sources": [
+        {
+          "title": "PSX-SPX: CD-ROM and disc layout (reference)",
+          "url": "https://problemkaputt.de/psx-spx.htm"
+        },
+        {
+          "title": "ArkOS4Clone wiki",
+          "url": "https://github.com/lcdyk0517/arkos4clone/wiki"
+        }
+      ]
+    },
+    {
+      "id": "portmaster-needs-wifi",
+      "title": "PortMaster needs Wi-Fi to install",
+      "seen": "PortMaster stops at its first screen, or says it needs a network connection.",
+      "words": [
+        "portmaster",
+        "wifi",
+        "wi-fi",
+        "network",
+        "no internet",
+        "install fails"
+      ],
+      "cause": "Most likely the installer or the launcher reaches for the network. Not confirmed with Wi-Fi off on a handheld.",
+      "proof": "The launcher check reads the scripts and reports whether they seem to need a network. Not run on a real handheld with Wi-Fi off; tracked on checklist #305.",
+      "system": "ArkOS (PortMaster)",
+      "emulator": "PortMaster",
+      "file": null,
+      "change": {
+        "kind": "open-tool",
+        "tool": "portmaster-check"
+      },
+      "check": "Run Check PortMaster. Then install with Wi-Fi off on a handheld and see if it finishes.",
+      "undo": "Nothing is changed by the check. Installs are removed by hand.",
+      "state": "idea",
+      "sources": [
+        {
+          "title": "Work log 210: PortMaster check",
+          "url": "https://github.com/go2max/rk3326-studio/blob/c-/ecstatic-volta-v4po0r/docs/maintainers/work-log/210-portmaster-check.md"
+        },
+        {
+          "title": "Work log 210: PortMaster install",
+          "url": "https://github.com/go2max/rk3326-studio/blob/c-/ecstatic-volta-v4po0r/docs/maintainers/work-log/210-portmaster-install.md"
+        }
+      ]
+    },
+    {
+      "id": "mac-hidden-files",
+      "title": "Hidden Mac files get in the way on the card",
+      "seen": "The handheld shows extra files, or a game list has entries with names starting ._ or .DS_Store.",
+      "words": [
+        "mac",
+        "._",
+        "ds_store",
+        "hidden files",
+        "extra files",
+        "game list",
+        "duplicate games"
+      ],
+      "cause": "Macs write hidden files (._ and .DS_Store) next to the files on a card. The handheld's menus can read them as games or saves.",
+      "proof": "Found on real cards copied from a Mac. The app finds them by their marker and removes them only when the person says so.",
+      "system": "Any handheld card",
+      "emulator": "Any",
+      "file": null,
+      "change": {
+        "kind": "open-tool",
+        "tool": "mac-leftovers"
+      },
+      "check": "Open the card in the app and look at the list of Mac leftover files. The count should be zero after the clean.",
+      "undo": "The hidden files are not kept. Check first; the app only clears them when you choose.",
+      "state": "idea",
+      "sources": [
+        {
+          "title": "Work log 210: clear Mac leftover files when a card is ejected",
+          "url": "https://github.com/go2max/rk3326-studio/blob/c-/ecstatic-volta-v4po0r/docs/maintainers/work-log/210-clear-mac-leftovers-on-eject.md"
+        }
+      ]
+    }
+  ]
+}
