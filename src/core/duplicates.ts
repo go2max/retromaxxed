@@ -1,6 +1,7 @@
 import rulesData from '../../data/duplicate-rules.json'
 import { consoleInfo } from './consoles'
 import { compareNatural, normaliseText } from './search'
+import { CLOCK_EARLIEST_MS, CLOCK_FUTURE_SLACK_MS } from './save-fill'
 import type { DuplicateGroup, Game } from './types'
 
 interface Rules {
@@ -118,18 +119,18 @@ function traits(tags: Tag[]): { region: string | null; revision: number; verifie
 export function describeName(
   fileName: string,
   consoleFolder: string
-): { title: string; titleKey: string; region: string | null; differences: string[] } {
+): { title: string; titleKey: string; region: string | null; revision: number; differences: string[] } {
   const parsed = parse(consoleFolder, fileName)
   const found = traits(parsed.tags)
   const differences = parsed.tags.flatMap((t) => (t.kind === 'key' ? [t.text] : [])).sort()
-  return { title: parsed.title, titleKey: parsed.titleKey, region: found.region, differences }
+  return { title: parsed.title, titleKey: parsed.titleKey, region: found.region, revision: found.revision, differences }
 }
 
 /**
  * Finds likely copies by name, within each console. Consoles marked arcade and "ports" are skipped.
  * Used by the window, so no Node features here.
  */
-export function findDuplicates(games: Game[], preferredRegion?: string): DuplicateGroup[] {
+export function findDuplicates(games: Game[], preferredRegion?: string, listMatches?: ReadonlySet<string>): DuplicateGroup[] {
   const preferred = preferredRegion?.trim().toLowerCase() || null
   const buckets = new Map<string, { game: Game; title: string; region: string | null; revision: number; verified: boolean }[]>()
 
@@ -157,15 +158,17 @@ export function findDuplicates(games: Game[], preferredRegion?: string): Duplica
     const scored = bucket.map((c) => ({
       ...c,
       preferred: preferred !== null && c.region !== null && c.region.toLowerCase() === preferred,
-      regionRank: c.region === null ? Infinity : orderOf(c.region),
+      onList: listMatches?.has(c.game.id) === true,
       whole: c.game.bytes > 0
     }))
     // Each rule is a step in the order. The first step that tells two copies apart decides, and the reason says which.
+    // Only facts decide: a save, a whole file, a checksum list the person gave, the region the person chose, a revision
+    // written in the name. The app's own region order is not used: that would be a guess about the person's region.
     const steps: { key: string; better: (a: (typeof scored)[number], b: (typeof scored)[number]) => number; why: (winner: (typeof scored)[number], other: (typeof scored)[number]) => string }[] = [
       { key: 'save', better: (a, b) => Number(b.game.hasSave) - Number(a.game.hasSave), why: () => 'It has your save, so it stays.' },
       { key: 'whole', better: (a, b) => Number(b.whole) - Number(a.whole), why: () => 'It is the only whole copy here. The others are empty files.' },
+      { key: 'list', better: (a, b) => Number(b.onList) - Number(a.onList), why: () => 'It matches an entry in the checksum list you gave.' },
       { key: 'preferred', better: (a, b) => Number(b.preferred) - Number(a.preferred), why: (w) => `It is from ${w.region}, the region you prefer.` },
-      { key: 'region', better: (a, b) => rankOf(a.regionRank) - rankOf(b.regionRank), why: (w) => `It is from ${w.region}, the first region in the order.` },
       { key: 'revision', better: (a, b) => b.revision - a.revision, why: () => 'It is a newer revision of the game.' },
       { key: 'verified', better: (a, b) => Number(b.verified) - Number(a.verified), why: () => 'It is marked as a verified good dump.' }
     ]
@@ -201,13 +204,33 @@ export function extrasOf(group: DuplicateGroup): DuplicateGroup['copies'] {
   return group.copies.filter((c) => !c.suggestedKeep && !c.game.hasSave)
 }
 
-/** Position in the default region order. Unknown regions come last. */
-function orderOf(region: string): number {
-  const at = rules.regionOrder.indexOf(region)
-  return at < 0 ? Infinity : at
+
+/** What a search shows beside each copy. A last-played date the app can't trust is null, not shown. */
+export interface CopyFacts {
+  id: string
+  console: string
+  /** The revision written in the name, such as "Revision 2". Null when the name gives none. */
+  version: string | null
+  hasSave: boolean
+  /** Milliseconds since 1970, only when the date is inside the range the app trusts. */
+  lastPlayed: number | null
 }
 
-/** Infinity sorts last, and Infinity - Infinity is NaN, so compare explicitly. */
-function rankOf(value: number): number {
-  return Number.isFinite(value) ? value : Number.MAX_SAFE_INTEGER
+/**
+ * Facts for each copy of one group. `lastPlayed` holds the dates the app has read for each Game.id, in milliseconds.
+ * A date before 2000 or further ahead than a day is a clock that was never set, so it is not trusted.
+ */
+export function copyFacts(group: DuplicateGroup, lastPlayed: ReadonlyMap<string, number>, now: number = Date.now()): CopyFacts[] {
+  return group.copies.map(({ game }) => {
+    const { revision } = describeName(game.fileName, game.consoleFolder)
+    const when = lastPlayed.get(game.id)
+    const trusted = when !== undefined && Number.isFinite(when) && when >= CLOCK_EARLIEST_MS && when <= now + CLOCK_FUTURE_SLACK_MS
+    return {
+      id: game.id,
+      console: game.consoleName,
+      version: revision > 0 ? `Revision ${revision}` : null,
+      hasSave: game.hasSave,
+      lastPlayed: trusted ? when : null
+    }
+  })
 }

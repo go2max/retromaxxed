@@ -130,16 +130,14 @@ export async function findSameContent(
 }
 
 /**
- * Works out the file path of each game on the card and compares them. `gameIds` are Game.id values.
- * Games on another partition, or gone from the card, are reported as unreadable.
+ * The file on the computer for each game id, for games that are one file on the card. Games on another partition,
+ * gone from the card, or made of several files get `path: null` (or are listed in `unreadable`). Only reads.
  */
-export async function compareCopiesOnCard(
+export async function candidatesOnCard(
   drive: Drive,
-  gameIds: string[],
-  options: SameContentOptions = {}
-): Promise<SameContentResult> {
-  const empty = (ids: string[]): SameContentResult => ({ groups: [], unreadable: ids, stopped: false, checked: 0 })
-  if (!checkDrive(drive).ok) return empty(gameIds)
+  gameIds: string[]
+): Promise<{ candidates: ContentCandidate[]; unreadable: string[] }> {
+  if (!checkDrive(drive).ok) return { candidates: [], unreadable: gameIds }
   const partitions = gamesPartitions(drive)
   let target: (typeof partitions)[number] | null = null
   const wanted: { id: string; local: string }[] = []
@@ -157,13 +155,13 @@ export async function compareCopiesOnCard(
     }
     wanted.push({ id, local: owner.localId })
   }
-  if (target === null || !target.mountPath) return empty(gameIds)
+  if (target === null || !target.mountPath) return { candidates: [], unreadable: gameIds }
 
   let listing
   try {
     listing = await listGamesIn(target.mountPath, { titles: false, files: true })
   } catch {
-    return empty(gameIds)
+    return { candidates: [], unreadable: gameIds }
   }
   const gameFiles = listing.gameFiles ?? new Map<string, ListedFile[]>()
   const candidates: ContentCandidate[] = []
@@ -177,6 +175,19 @@ export async function compareCopiesOnCard(
     const only = files[0]!
     candidates.push({ id: w.id, bytes: only.size, path: join(target.mountPath, ...only.path.split('/')) })
   }
+  return { candidates, unreadable: notOnTarget }
+}
+
+/**
+ * Works out the file path of each game on the card and compares them. `gameIds` are Game.id values.
+ * Games on another partition, or gone from the card, are reported as unreadable.
+ */
+export async function compareCopiesOnCard(
+  drive: Drive,
+  gameIds: string[],
+  options: SameContentOptions = {}
+): Promise<SameContentResult> {
+  const { candidates, unreadable } = await candidatesOnCard(drive, gameIds)
   const result = await findSameContent(candidates, options)
-  return { ...result, unreadable: [...result.unreadable, ...notOnTarget] }
+  return { ...result, unreadable: [...result.unreadable, ...unreadable] }
 }
