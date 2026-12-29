@@ -14,7 +14,7 @@ Documentation only, plus one test. Adds a plain content policy page, a credits f
 ## Decisions
 
 - Takedown route uses the existing private-report button in `SECURITY.md`. No email address was invented.
-- Libraries that other libraries pull in are not each listed; `package-lock.json` has them. The test checks direct dependencies only.
+- Only direct dependencies are listed (the test checks those); `package-lock.json` has the rest.
 - Data-source licences not checked (no GitHub access here): "not found", except libretro-database (CC BY-SA 4.0, as stated in `scripts/build-cheat-index.mjs`).
 
 ## Tests and runs
