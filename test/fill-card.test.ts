@@ -369,7 +369,7 @@ describe('fixes after review', () => {
     // Measured against this machine: looking at each file once. A slow disk slows both; planning that grows out of
     // proportion slows only the plan.
     const t1 = Date.now()
-    for (const j of plan.jobs) await lstat(`${big}/${j.rel}`)
+    for (let i = 0; i < 20000; i++) await lstat(`${big}/${i % 3 === 0 ? 'BIOS' : i % 3 === 1 ? 'Ports' : 'gb'}/f${i}.gb`)
     const once = Date.now() - t1
     console.log(`looking at each file once: ${once} ms`)
     expect(ms).toBeLessThan(Math.max(5000, once * 6))
