@@ -18,7 +18,6 @@ Documentation only, plus one test. Adds a plain content policy page, a credits f
 - Data-source licences not checked (no GitHub access here): "not found", except libretro-database (CC BY-SA 4.0, as stated in `scripts/build-cheat-index.mjs`).
 
 ## Tests and runs
-
 - `test/credits.test.ts`: 3 pass. Broke it once (renamed `react-dom` in `CREDITS.md`): the dependency test failed. Restored.
 - Typecheck and build pass. No new GitHub jobs.
 
