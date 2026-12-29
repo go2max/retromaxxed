@@ -62,7 +62,7 @@ export function StepSystem(props: StepProps) {
               {chosen && <span className="accent">Chosen</span>}
             </div>
             <p>{option.system.summary}</p>
-            {kind === 'filled' && <p className="muted">From this card: its board is {view.systemFrom}.</p>}
+            {kind === 'filled' && <p className="muted">{view.practice ? 'From the sample card' : 'From this card'}: its board is {view.systemFrom}.</p>}
             <p className="muted">{option.reason}</p>
             <ul className="rows">
               {option.boards.map((b) => (
@@ -102,7 +102,11 @@ export function StepSystem(props: StepProps) {
 
   return (
     <div className="move-step-body">
-      {data.board ? (
+      {data.board && view.practice ? (
+        <p>
+          The sample card's board is <strong>{data.board}</strong>. This is made up for practice: a real card's board is read from the card.
+        </p>
+      ) : data.board ? (
         <p>
           The board on this card is <strong>{data.board}</strong>.
         </p>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { decideSystemFill } from '../src/core/system-fill'
+import { decideSystemFill, PRACTICE_BOARD } from '../src/core/system-fill'
 import type { SystemSuggestion } from '../src/core/systems'
 import { newMoveState, readMoveState, viewOf, type OldCardRecord } from '../src/main/move-state'
 import type { CardReport } from '../src/core/types'
@@ -131,5 +131,19 @@ describe('the main process decides the fill (the window sends only the card id)'
     const step = readFileSync(join(ROOT, 'src/renderer/src/move/StepSystem.tsx'), 'utf8')
     expect(step).toContain("level !== 'auto'")
     expect(step).toContain('move\n      .fillSystem(driveId)')
+  })
+})
+
+describe('the practice board', () => {
+  it('is used only for the practice card, in the one place that gives boards', () => {
+    const moveMain = readFileSync(join(ROOT, 'src/main/move.ts'), 'utf8')
+    const uses = moveMain.split('\n').filter((line) => line.includes('PRACTICE_BOARD'))
+    expect(uses).toHaveLength(2)
+    expect(uses.some((line) => line.includes('practice ? PRACTICE_BOARD : '))).toBe(true)
+    expect(uses.some((line) => line.includes("import { decideSystemFill, PRACTICE_BOARD }"))).toBe(true)
+  })
+
+  it('is a real board name, so a practice run can show the filled-in layout', () => {
+    expect(PRACTICE_BOARD).toBe('R36S-V12 2023-08-18 Panel 4')
   })
 })

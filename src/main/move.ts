@@ -27,7 +27,7 @@ import { checkThisComputer, lookPower, lookUsedGames } from './computer-check'
 import { findBootPartition, scanBoot, scanCard } from '../core/scan'
 import { identifyChip } from '../core/identify'
 import { suggestSystems, SYSTEMS } from '../core/systems'
-import { decideSystemFill } from '../core/system-fill'
+import { decideSystemFill, PRACTICE_BOARD } from '../core/system-fill'
 import { currentHelpLevel } from './help-level'
 import { applyModel, describeDifferences, listModels, pickModel, planModel, type ModelOutcome } from '../core/models'
 import { makeDtb, SAMPLE_PANEL_INIT } from '../core/sample'
@@ -597,7 +597,8 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
       identity: await cardIdentity(drive),
       screenKeys: report.dtbs.map((d) => d.screenKey).filter((k): k is string => k !== null),
       // The practice card's model name is made up, so practice doesn't pretend to know a real board.
-      board: practice ? null : (report.dtbs.find((d) => d.active)?.model ?? null),
+      // The practice card reports the sample board only. A real card reads its own board and never this one.
+      board: practice ? PRACTICE_BOARD : (report.dtbs.find((d) => d.active)?.model ?? null),
       report
     }
     const state = newMoveState(practice, oldCard, new Date())

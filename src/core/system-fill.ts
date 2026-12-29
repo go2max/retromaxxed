@@ -10,6 +10,12 @@
  */
 import type { SystemSuggestion } from './systems'
 
+/**
+ * The board the practice (sample) card reports. It is a real board name, so the step can show a filled-in choice in a
+ * practice run. It is used only for the practice card (src/main/move.ts). A real card never reads it.
+ */
+export const PRACTICE_BOARD = 'R36S-V12 2023-08-18 Panel 4'
+
 export interface SystemFillInput {
   /** True only in "Do it for me". The main process reads the answer and passes this in; core never reads it. */
   autoFill: boolean
