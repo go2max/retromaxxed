@@ -910,7 +910,9 @@ function validateEdits(id: string, raw: unknown): EditStep[] | null {
     const { path, copy, origSha, origBytes, newSha, newBytes, created } = item
     // A picture is allowed only as a file this change created (no saved copy), so undo can only remove it.
     const newPicture = created === true && copy === null && typeof path === 'string' && NEW_PICTURE.test(path)
-    if (!isSafeRelative(path) || isStudioPath(path) || !(isEditablePath(path) || newPicture)) return null
+    // A cheat file is allowed here too: its saved copy and its path must still be checked the same way.
+    const cheatPath = typeof path === 'string' && CHEAT_FILE.test(path)
+    if (!isSafeRelative(path) || isStudioPath(path) || !(isEditablePath(path) || newPicture || cheatPath)) return null
     if (seen.has(path.toLowerCase())) return null
     seen.add(path.toLowerCase())
     if (copy !== null && (typeof copy !== 'string' || copy !== prefix + path)) return null
@@ -1193,6 +1195,7 @@ async function failureOf(error: unknown, root: string): Promise<ChangeFailure> {
   if (error instanceof Stop) return error.reason
   const c = code(error)
   if (c === 'EROFS' || c === 'EACCES' || c === 'EPERM') return 'read-only'
+  if (c === 'ENOSPC') return 'no-room'
   if ((c === 'ENOENT' || c === 'EIO' || c === 'ENXIO' || c === 'ENODEV') && !(await rootPresent(root))) {
     return 'card-removed'
   }
@@ -1441,7 +1444,7 @@ function sha256Of(data: Buffer): string {
 
 async function runEdits(
   drive: Drive,
-  options: { label: string | null; title: string; edits: TextEdit[]; pictures?: boolean },
+  options: { label: string | null; title: string; edits: TextEdit[]; pictures?: boolean; cheats?: boolean },
   onProgress: OnProgress
 ): Promise<ApplyOutcome> {
   const failed = (reason: ChangeFailure): ApplyOutcome => ({ status: 'failed', reason })
@@ -1453,9 +1456,11 @@ async function runEdits(
   if (typeof options.title !== 'string' || options.title.length > 300) return failed('other')
   if (!Array.isArray(edits) || edits.length === 0 || edits.length > MAX_STEPS) return failed('other')
   const seen = new Set<string>()
+  if (options.cheats === true && (edits.length !== 1 || !CHEAT_FILE.test(edits[0]!.path))) return failed('other')
   for (const e of edits) {
     const picture = options.pictures === true && e.expectSha === null && NEW_PICTURE.test(e.path)
-    if (!isSafeRelative(e.path) || isStudioPath(e.path) || !(isEditablePath(e.path) || picture) || isSaveFileName(baseName(e.path))) return failed('other')
+    const cheat = options.cheats === true
+    if (!isSafeRelative(e.path) || isStudioPath(e.path) || !(isEditablePath(e.path) || picture || cheat) || isSaveFileName(baseName(e.path))) return failed('other')
     if (seen.has(e.path.toLowerCase())) return failed('other')
     seen.add(e.path.toLowerCase())
     if (e.expectSha !== null && !SHA256.test(e.expectSha)) return failed('other')
@@ -1522,6 +1527,7 @@ async function runEdits(
         await keepFirstOriginal(root, e.path, original)
       }
       applied.push({ step, original })
+      if (original === null && options.cheats === true) await ensureDirs(root, e.path.split('/').slice(0, -1), created)
       await writeFileAtomic(root, e.path, e.next, original !== null, created)
       const back = await readFile(absOf(root, e.path))
       if (sha256Of(back) !== step.newSha) throw new Stop('other')
@@ -1566,6 +1572,23 @@ async function runEdits(
   return failed(failure)
 }
 
+/** A RetroArch cheat file in the games partition: cheats/<console folder>/<game>.cht. Nothing else is written this way. */
+const CHEAT_FILE = /^cheats\/[^/]+\/[^/]+\.cht$/i
+
+/**
+ * Writes one cheat file as a change that undo can put back. The file must still have `expectSha` (null: must not exist
+ * yet). Undo puts back the exact old bytes, or removes a new file only while it is still exactly what was written.
+ */
+export async function applyCheatFile(
+  drive: Drive,
+  options: { label: string | null; title: string; edit: TextEdit },
+  onProgress: OnProgress = () => {}
+): Promise<ApplyOutcome> {
+  if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
+  const run = () => runEdits(drive, { label: options.label, title: options.title, edits: [options.edit], cheats: true }, onProgress)
+  return exclusive(run, { status: 'failed', reason: 'other' })
+}
+
 /** The only picture kind applyPictureEdits writes, and only as a file that does not exist yet. */
 const NEW_PICTURE = /\.png$/i
 
@@ -1582,6 +1605,24 @@ export async function applyPictureEdits(
   const failed: ApplyOutcome = { status: 'failed', reason: 'other' }
   if (!checkDrive(drive).ok || !Array.isArray(options.edits) || options.edits.length !== 2) return failed
   const list = options.edits.filter((e) => /(^|\/)gamelist\.xml$/i.test(e.path) && e.expectSha !== null)
+  const picture = options.edits.filter((e) => NEW_PICTURE.test(e.path) && e.expectSha === null)
+  if (list.length !== 1 || picture.length !== 1) return failed
+  return exclusive(() => runEdits(drive, { ...options, pictures: true }, onProgress), failed)
+}
+
+/**
+ * One change for a console that has no gamelist.xml yet: writes the new list and one new PNG beside it. Both must not
+ * exist yet. Undo removes both again, but only while they are still exactly what was written, so the card is back to
+ * how it was before the change (no list at all).
+ */
+export async function applyPictureNewList(
+  drive: Drive,
+  options: { label: string | null; title: string; edits: TextEdit[] },
+  onProgress: OnProgress = () => {}
+): Promise<ApplyOutcome> {
+  const failed: ApplyOutcome = { status: 'failed', reason: 'other' }
+  if (!checkDrive(drive).ok || !Array.isArray(options.edits) || options.edits.length !== 2) return failed
+  const list = options.edits.filter((e) => /(^|\/)gamelist\.xml$/i.test(e.path) && e.expectSha === null)
   const picture = options.edits.filter((e) => NEW_PICTURE.test(e.path) && e.expectSha === null)
   if (list.length !== 1 || picture.length !== 1) return failed
   return exclusive(() => runEdits(drive, { ...options, pictures: true }, onProgress), failed)

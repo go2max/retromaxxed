@@ -473,6 +473,8 @@ export interface GameCheats {
   version: string | null
   /** True when a file is there that this app didn't make, or can't read. It is never changed. */
   locked: boolean
+  /** True when the file is there but could not be read (for example, the card refused). Never the same as no file. */
+  unreadable?: boolean
   /** Path on the games partition to show the person, such as "cheats/snes/Game.cht". */
   file: string
   lists: CheatListRef[]

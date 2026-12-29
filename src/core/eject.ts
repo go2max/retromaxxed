@@ -71,14 +71,18 @@ const DONE: EjectOutcome = { status: 'done' }
 /**
  * Asks the computer to finish writing and let go of the card, so it can be pulled out safely.
  * Refuses anything that fails checkDrive, and any id that doesn't match the strict pattern for the system.
+ * `beforeUnmount` (for example the leftover clean) runs once the card is checked, before anything is unmounted.
  */
 export async function ejectDrive(
   drive: Drive,
   platform: NodeJS.Platform = process.platform,
-  runner: CommandRunner = runCommand
+  runner: CommandRunner = runCommand,
+  beforeUnmount?: () => Promise<void>
 ): Promise<EjectOutcome> {
   if (!checkDrive(drive).ok) return FAILED
   if (drive.id === 'sample') return DONE
+  // Runs first, while the card is still mounted. A failure there never stops the eject.
+  if (beforeUnmount) await beforeUnmount().catch(() => {})
   switch (platform) {
     case 'darwin':
       return ejectMac(drive.id, runner)

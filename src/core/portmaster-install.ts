@@ -8,7 +8,7 @@
 import { lstat, readdir } from 'node:fs/promises'
 import { freeBytesOf } from './archives'
 import { applyPlan, applyStreamedFiles, planFiles, type StreamedFile } from './changes'
-import { stillLeftover, type LeftoverFile } from './mac-leftovers'
+import { identOf, stillLeftover, type LeftoverFile } from './mac-leftovers'
 import { gamesPartitions } from './scan'
 import { checkDrive } from './safety'
 import type { ApplyOutcome, Drive, Partition } from './types'
@@ -207,9 +207,9 @@ export async function setAsideDotFiles(
   for (const name of zipNames) {
     if (!isPortZipName(name)) continue
     const dot = `._${name}`
-    const info = await lstat(`${root}/${AUTOINSTALL}/${dot}`).catch(() => null)
-    if (info !== null && info.isFile() && !info.isSymbolicLink()) {
-      found.push({ path: `${AUTOINSTALL}/${dot}`, folder: AUTOINSTALL, name: dot, bytes: info.size, kind: 'apple-double' })
+    const id = await identOf(`${root}/${AUTOINSTALL}/${dot}`)
+    if (id !== null) {
+      found.push({ path: `${AUTOINSTALL}/${dot}`, folder: AUTOINSTALL, name: dot, bytes: id.bytes, kind: 'apple-double', ident: id.ident })
     }
   }
   // Only files that still carry the Mac marker and the same size as when they were found.

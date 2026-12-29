@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildSheetHtml, escapeHtml, findSheet, readSheets, SHEETS, type ButtonSheet } from '../src/core/hotkey-sheet'
+import { buildSheetHtml, choiceView, escapeHtml, findSheet, readSheets, SHEETS, type ButtonSheet } from '../src/core/hotkey-sheet'
 
 const source = { id: 's1', title: 'Test page', url: 'example.org/page', checked: '2026-12-27' }
 function good(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -139,5 +139,31 @@ describe('the web page', () => {
     expect(buildSheetHtml(sheet, 'print')).toContain('Without a Function button')
     const plain = readSheets([good()])[0]!
     expect(buildSheetHtml(plain, 'print')).not.toContain('Without a Function button')
+  })
+})
+
+describe('firmware choice on the screen', () => {
+  const arkos = findSheet('arkos4clone')!
+  const darkosre = findSheet('darkosre')!
+
+  it('nothing is shown or saved until a firmware is chosen', () => {
+    expect(choiceView(null, null)).toEqual({ preview: null, canSave: false })
+    // Even a loaded sheet is not shown while no firmware is chosen.
+    expect(choiceView(null, arkos)).toEqual({ preview: null, canSave: false })
+  })
+
+  it('a chosen firmware shows its own sheet and allows saving', () => {
+    expect(choiceView('darkosre', darkosre)).toEqual({ preview: darkosre, canSave: true })
+  })
+
+  it('a sheet loaded for an earlier choice is never shown or saved for the new one', () => {
+    expect(choiceView('darkosre', arkos)).toEqual({ preview: null, canSave: false })
+    expect(choiceView('darkosre', null)).toEqual({ preview: null, canSave: false })
+  })
+
+  it('an unknown or empty choice shows no hotkeys and offers no save', () => {
+    for (const chosen of ['unknown-firmware', '', 'ArkOS']) {
+      expect(choiceView(chosen, arkos)).toEqual({ preview: null, canSave: false })
+    }
   })
 })

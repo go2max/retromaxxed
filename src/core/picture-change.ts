@@ -12,8 +12,8 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { lstat, readFile, stat } from 'node:fs/promises'
 import { join, posix } from 'node:path'
-import { applyPictureEdits, type TextEdit } from './changes'
-import { escapeValue, locate, normalisePath, readList, readListBytes, strictText, type Entry, type Located } from './edit-details'
+import { applyPictureEdits, applyPictureNewList, type TextEdit } from './changes'
+import { escapeValue, locateConsoleFolder, normalisePath, readList, readListBytes, strictText, type Entry } from './edit-details'
 import { checkDrive } from './safety'
 import { gamesPartitions } from './scan'
 import type { ArtImage, Drive } from './types'
@@ -189,11 +189,13 @@ export async function applyPictureChange(drive: Drive, raw: unknown, png: Uint8A
   if (!planned.ok) return planned.reason === 'changed' ? { status: 'changed' } : { status: 'failed', reason: planned.reason }
   const title = `Change the picture of ${planned.name} in ${planned.folder}`.slice(0, MAX_TITLE)
   // The picture is written first, so the list never names a file that isn't there yet.
+  // A console with no list yet gets a new one: its file must not exist, so expectSha is null.
   const edits: TextEdit[] = [
-    { path: `${planned.located.dir}/${planned.newRel}`, next: Buffer.from(png), expectSha: null },
-    { path: `${planned.located.dir}/${planned.located.listName}`, next: Buffer.from(planned.next, 'utf8'), expectSha: planned.version }
+    { path: `${planned.dir}/${planned.newRel}`, next: Buffer.from(png), expectSha: null },
+    { path: `${planned.dir}/${planned.listName}`, next: Buffer.from(planned.next, 'utf8'), expectSha: planned.listExists ? planned.version : null }
   ]
-  const result = await applyPictureEdits(drive, { label: planned.located.label, title, edits })
+  const apply = planned.listExists ? applyPictureEdits : applyPictureNewList
+  const result = await apply(drive, { label: planned.label, title, edits })
   if (result.status === 'done') return { status: 'done', changeId: result.changeId }
   if (result.status === 'interrupted') {
     return { status: 'partly', changeId: result.changeId, reason: 'The change stopped part way and could not be put back yet. Use History to finish undoing it.' }
@@ -210,7 +212,13 @@ type Plan =
       ok: true
       name: string
       folder: string
-      located: Located
+      /** The console folder as the card names it, and the partition label. */
+      dir: string
+      label: string | null
+      /** The list's name on the card, and whether it exists yet. */
+      listName: string
+      listExists: boolean
+      /** The list's SHA-256, or NO_LIST_VERSION when there is no list yet. */
       version: string
       next: string
       newRel: string
@@ -244,26 +252,39 @@ async function plan(drive: Drive, request: PictureRequest, png: Uint8Array): Pro
     return refuse('The new picture could not be prepared, so nothing was changed.')
   }
 
-  const located = await locate(drive, folder)
-  if (!located) return refuse("That console's list isn't on the card, so nothing was changed.")
-  const bytes = await readListBytes(located.listPath)
-  if (bytes === null) return refuse("The game list couldn't be read, so nothing was changed.")
-  const version = createHash('sha256').update(bytes).digest('hex')
+  const found = await locateConsoleFolder(drive, folder)
+  if (!found) return refuse("That console's folder isn't on the card, so nothing was changed.")
+  const consoleAbs = join(root, found.dir)
+
+  // A console with no list yet starts from an empty list. Its version is a fixed value, so a list that appears later is refused.
+  const located = found.list
+  let bytes: Buffer | null = null
+  if (located) {
+    bytes = await readListBytes(located.listPath)
+    if (bytes === null) return refuse("The game list couldn't be read, so nothing was changed.")
+  }
+  const version = bytes ? createHash('sha256').update(bytes).digest('hex') : NO_LIST_VERSION
   if (request.version !== null && request.version !== version) return refuse('changed')
-  const text = strictText(bytes)
+  const text = bytes === null ? NEW_LIST_TEXT : strictText(bytes)
   const list = text === null ? null : readList(text)
   if (text === null || list === null) return refuse('This game list is damaged, so it was left alone. Fix it first.')
 
   const matches = list.entries.filter((e) => e.path === rest)
-  if (matches.length === 0) return refuse("This game isn't in its console's list, so nothing was changed.")
   if (matches.length > 1) return refuse('This game is listed more than once, so nothing was changed.')
-  const entry = matches[0]!
+  const entry = matches[0]
+  if (!entry) {
+    // A new entry is only made for a game that is really on the card. The game file itself is never changed.
+    const gameInfo = await lstat(join(consoleAbs, ...rest.split('/'))).catch(() => null)
+    if (gameInfo === null || !gameInfo.isFile()) return refuse("This game isn't on the card, so nothing was changed.")
+  }
+  const stem = posix.basename(rest).replace(/\.[^./]*$/, '') || 'picture'
+  // The title for a new entry: the file name without its extension, with control characters removed.
+  const newName = stem.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, MAX_NAME) || 'picture'
+  const shownName = (entry?.children.find((c) => c.name === 'name')?.value.trim() || posix.basename(rest)).slice(0, MAX_NAME)
 
-  const imageTag = entry.children.find((c) => c.name === 'image')
+  const imageTag = entry?.children.find((c) => c.name === 'image')
   const oldRel = imageTag && imageTag.value.trim() !== '' ? normalisePath(imageTag.value) : null
   if (oldRel !== null && !isSafeRel(oldRel)) return refuse("This game's picture path can't be used, so nothing was changed.")
-
-  const consoleAbs = join(root, located.dir)
   let oldBytes: Buffer | null = null
   let oldSize: ReturnType<typeof pictureSize> = null
   let oldMissing = false
@@ -282,7 +303,6 @@ async function plan(drive: Drive, request: PictureRequest, png: Uint8Array): Pro
   }
 
   // The new file goes beside the old one (or in images/ when the list had no picture), and never over an existing file.
-  const stem = posix.basename(rest).replace(/\.[^./]*$/, '') || 'picture'
   const folderRel = oldRel !== null ? posix.dirname(oldRel) : await imagesFolderRel(consoleAbs)
   const newRel = posix.join(folderRel, `${stem}-new-${randomBytes(3).toString('hex')}.png`)
   if (newRel.length > MAX_NAME || !isSafeRel(newRel)) return refuse("A new file name couldn't be made, so nothing was changed.")
@@ -290,18 +310,65 @@ async function plan(drive: Drive, request: PictureRequest, png: Uint8Array): Pro
     return refuse('A file with the new name is already there, so nothing was changed. Try again.')
   }
 
-  const sharedWith = oldRel === null ? 0 : list.entries.filter((e) => e !== entry && imageOf(e) === oldRel).length
-  const next = pointAt(text, entry, `./${newRel}`)
+  const sharedWith = oldRel === null || !entry ? 0 : list.entries.filter((e) => e !== entry && imageOf(e) === oldRel).length
+  // Existing entry: only its picture tag moves. No entry yet: a minimal one (path, name, picture) is added before </gameList>.
+  const next = entry ? pointAt(text, entry, `./${newRel}`) : addEntry(text, rest, newRel, newName)
   if (next === null) return refuse("The list couldn't be changed safely, so nothing was changed.")
   const check = readList(next)
-  const after = check?.entries.find((e) => e.path === rest && e.occurrence === entry.occurrence)
-  if (!check || check.entries.length !== list.entries.length || !after || normalisePath(after.children.find((c) => c.name === 'image')?.value ?? '') !== newRel) {
+  const expectedCount = list.entries.length + (entry ? 0 : 1)
+  const after = check?.entries.find((e) => e.path === rest && e.occurrence === (entry?.occurrence ?? 0))
+  if (!check || check.entries.length !== expectedCount || !after || normalisePath(after.children.find((c) => c.name === 'image')?.value ?? '') !== newRel) {
+    return refuse("The list couldn't be changed safely, so nothing was changed.")
+  }
+  if (!entry && after.children.find((c) => c.name === 'name')?.value.trim() !== newName.trim()) {
     return refuse("The list couldn't be changed safely, so nothing was changed.")
   }
 
-  const nameTag = entry.children.find((c) => c.name === 'name')
-  const name = (nameTag?.value.trim() || posix.basename(rest)).slice(0, MAX_NAME)
-  return { ok: true, name, folder, located, version, next, newRel, nextSize, oldRel, oldBytes, oldSize, oldMissing, sharedWith }
+  return {
+    ok: true,
+    name: shownName,
+    folder,
+    dir: found.dir,
+    label: found.label,
+    listName: located?.listName ?? 'gamelist.xml',
+    listExists: located !== null,
+    version,
+    next,
+    newRel,
+    nextSize,
+    oldRel,
+    oldBytes,
+    oldSize,
+    oldMissing,
+    sharedWith
+  }
+}
+
+/** The version of "no list yet": the SHA-256 of nothing. A list that appears before apply changes the version. */
+const NO_LIST_VERSION = createHash('sha256').update('').digest('hex')
+/** The text of a new, empty list, written when a console has none yet. */
+const NEW_LIST_TEXT = '<?xml version="1.0"?>\n<gameList>\n</gameList>\n'
+
+/**
+ * The list text with one new entry (path, name and picture) added before </gameList>. Values are escaped, so a name
+ * with "&" or "<" is written as text. Null when the list has no closing tag.
+ */
+export function addEntry(text: string, rest: string, picture: string, name: string): string | null {
+  const close = text.lastIndexOf('</gameList>')
+  if (close < 0) return null
+  const eol = text.includes('\r\n') ? '\r\n' : '\n'
+  const lineStart = text.lastIndexOf('\n', close - 1) + 1
+  const blank = /^[ \t]*$/.test(text.slice(lineStart, close))
+  const indent = blank ? text.slice(lineStart, close) : ''
+  const lines = [
+    `${indent}\t<game>`,
+    `${indent}\t\t<path>${escapeValue('./' + rest)}</path>`,
+    `${indent}\t\t<name>${escapeValue(name)}</name>`,
+    `${indent}\t\t<image>${escapeValue('./' + picture)}</image>`,
+    `${indent}\t</game>`
+  ]
+  const block = lines.join(eol) + eol + (blank ? '' : indent)
+  return blank ? text.slice(0, lineStart) + block + text.slice(lineStart) : text.slice(0, close) + eol + block + text.slice(close)
 }
 
 function imageOf(entry: Entry): string | null {

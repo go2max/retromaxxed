@@ -262,7 +262,7 @@ export function ArtworkTab({ driveId, view, art, library }: ArtworkTabProps) {
       {check?.status === 'ready' ? (
         <ArtworkList driveId={driveId} view={view} art={art} library={library} report={check.report} />
       ) : check?.status === 'error' ? (
-        <div className="callout problem">
+        <div className="callout problem" role="alert">
           <p>Couldn't check the pictures on this card. Your card wasn't changed.</p>
           <p>
             <button type="button" className="link" onClick={ensureChecked}>

@@ -12,7 +12,15 @@ Tool **Button shortcuts** (Handheld group). Pick the firmware (nothing is presel
 - Unlisted firmware or format ids are refused before any save dialog opens.
 
 ## Not done or not tested
-- Tests: 18 pass, Linux only.
+- Tests: 23 pass, Linux only.
+- Real device: each shortcut still needs pressing on a handheld (#305 checklist). Not done here.
+
+## Unknown firmware asks the user to choose (issue #39 finish)
+- Nothing is picked by default. Preview and Save appear only after a firmware is chosen.
+- The decision is in `choiceView` in `src/core/hotkey-sheet.ts`; the screen calls it. Tests: `firmware choice on the screen` in `test/hotkey-sheet.test.ts`.
+- A reply for an earlier choice is now dropped, so the preview always matches what Save writes.
+- Not tested: clicking in a real browser; the screen was checked by hand in the app (1080px light, 640px dark).
 
 ## If this breaks, look at…
 - Wrong shortcut: the file for that firmware in `data/button-shortcuts/`. Layout: `src/core/hotkey-sheet.ts`.
+- Preview shown with no choice, or Save offered too early: `choiceView` in `src/core/hotkey-sheet.ts`, and the effect in `src/renderer/src/tools/hotkey-card/tool.tsx`.

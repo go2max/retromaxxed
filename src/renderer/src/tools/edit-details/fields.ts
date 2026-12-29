@@ -42,12 +42,21 @@ export function isStars(text: string): boolean {
   return /^\d{1,2}(\.\d{1,2})?$/.test(t) && Number(t) <= 5
 }
 
+/** The text shown before leaving the screen with choices that would be dropped. */
+export const LEAVE_TEXT = 'Leave without applying? Your choices and preview will be dropped.'
+
+/** A text choice counts only when it does something: "clear", or "set" with some text typed. */
+function textChosen(pick: TextPick): boolean {
+  return pick.choice === 'clear' || (pick.choice === 'set' && pick.value.trim() !== '')
+}
+
+/** True when leaving would drop a choice. Nothing typed or ticked means nothing to ask about. */
 export function hasFields(fields: Fields): boolean {
   return (
-    fields.genre.choice !== 'leave' ||
-    fields.players.choice !== 'leave' ||
-    fields.year.choice !== 'leave' ||
-    fields.rating.choice !== 'leave' ||
+    textChosen(fields.genre) ||
+    textChosen(fields.players) ||
+    textChosen(fields.year) ||
+    textChosen(fields.rating) ||
     fields.favourite !== 'leave' ||
     fields.hidden !== 'leave' ||
     fields.tidy
