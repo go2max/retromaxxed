@@ -26,7 +26,9 @@ In "Do it for me", the Wi-Fi for the handheld screen fills in the network name t
 - A typed name is overwritten: `fillIfUntyped` in `src/core/help-level.ts`.
 
 ## Later pieces (same branch)
-- Time zone on the Handheld page: in "Do it for me", a card with no zone gets this computer's zone, with the reason. Nothing is written until Save. The clock on/off stays asked by the clock question.
+- Time zone on the Handheld page: in "Do it for me", a card with no zone gets this computer's zone, with the reason. Nothing is written until Save. The zone is not checked against a real computer zone in the sandbox (it reads UTC there, so nothing is filled in).
+- Clock: "Do it for me" sets it on with the reason; a card set to off stays off; written only with Save.
+- PortMaster: if the official Install.Full.PortMaster.sh is in Downloads (the app's downloads folder; on this Linux sandbox that is HOME), the next step offers it. Nothing is installed without a yes.
 - Volume: shows the card's own value; nothing suggested. Brightness and sleep are not in the app's settings, so they are not filled in.
 - Speed presets: none is suggested, and the page says why.
 - SSH: plain words on what it is for, and that it stays off unless turned on.
@@ -40,8 +42,8 @@ In "Do it for me", the Wi-Fi for the handheld screen fills in the network name t
 | Every field on these pages is in docs/maintainers/filling-in.md | met for the inputs on these pages |
 | "Let me decide" shows every choice | met for Wi-Fi and the zone |
 | Tests: can tell, can't tell, wrong source, typed value kept | met for Wi-Fi name; zone and PortMaster have rule tests only |
-| Clock and time zone from this computer | zone met; clock on/off not filled (stays asked) |
+| Clock and time zone from this computer | met: clock on by default with reason; zone met (not seen filled in the sandbox) |
 | Volume, brightness, sleep | volume shown; nothing suggested; brightness and sleep not known |
 | Presets: suggestion and reason | met: none suggested, with the reason |
-| PortMaster: found, version, missing, next step | partly: the Downloads step is not wired |
+| PortMaster: found, version, missing, next step | met: Downloads installer offered; the card check reads found or not |
 | SSH stays off, plain words | met |
