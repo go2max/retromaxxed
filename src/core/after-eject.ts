@@ -4,6 +4,7 @@ import { access, lstat, readFile, rename, writeFile } from 'node:fs/promises'
 import { lastFinishedChange, type WrittenFile } from './changes'
 import { gamesPartitions } from './scan'
 import { checkDrive } from './safety'
+import { isSaveFileName } from './saves'
 import type { AfterEject, Drive } from './types'
 
 /*
@@ -88,6 +89,17 @@ async function sha256Of(abs: string, signal: AbortSignal): Promise<string> {
   return hash.digest('hex')
 }
 
+/**
+ * Files the handheld itself changes or removes when it is used: game lists (last played), saves, settings, the Wi-Fi
+ * file it deletes after joining, and our own folder. A handheld's clock is often wrong, so their dates prove nothing:
+ * a difference there is normal and never reported.
+ */
+const THEIRS = [/(^|\/)gamelist\.xml$/i, /^tools\/wifikeyfile\.txt$/i, /^rk3326-studio\//i, /\.(cfg|opt|rmp|conf|ini|lpl)$/i]
+
+function handheldChanges(rel: string): boolean {
+  return isSaveFileName(rel.split('/').pop()!) || THEIRS.some((pattern) => pattern.test(rel))
+}
+
 type FileState = 'same' | 'missing' | 'different' | 'changed-since' | 'couldnt-check'
 
 /** Looks at one file the change wrote. Never follows a link. Never throws. */
@@ -155,7 +167,8 @@ export async function checkAfterEject(
   const couldNotCheck: string[] = []
   try {
     for (const file of change.files) {
-      const state = await judge(file, ejectedMs, controller.signal)
+      let state = await judge(file, ejectedMs, controller.signal)
+      if ((state === 'missing' || state === 'different') && handheldChanges(file.rel)) state = 'changed-since'
       if (state === 'missing') missing.push(file.rel)
       else if (state === 'different') different.push(file.rel)
       else if (state === 'changed-since') changedSince.push(file.rel)

@@ -113,6 +113,21 @@ describe('a file that is missing or different', () => {
     expect(out.different).toEqual(['notes/two.txt'])
   })
 
+  it('never calls a file the handheld changes itself an error, whatever its clock says', async () => {
+    const { games, drive } = await freshCard()
+    const outcome = await applyNewFiles(drive, [
+      { path: 'tools/wifikeyfile.txt', text: 'fake\n' },
+      { path: 'gba/readme.txt', text: 'a file nobody changes\n' }
+    ], 'Two files')
+    expect(outcome.status).toBe('done')
+    await rm(join(games, 'tools', 'wifikeyfile.txt'))
+    const out = checked(await checkAfterEject(drive, { blocked: NEVER, ejectedAt: EJECTED_AT }))
+    expect(out.missing).toEqual([])
+    expect(afterEjectNotice(out)).toBeNull()
+    await rm(join(games, 'gba', 'readme.txt'))
+    expect(checked(await checkAfterEject(drive, { blocked: NEVER, ejectedAt: EJECTED_AT })).missing).toEqual(['gba/readme.txt'])
+  })
+
   it('does not call a file changed after the eject an error: it was most likely changed on purpose', async () => {
     const { games, drive } = await freshCard()
     await writeChange(drive)
