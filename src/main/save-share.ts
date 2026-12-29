@@ -5,6 +5,7 @@ import { SHARE_LIMITS } from '../core/share-format'
 import {
   addSharedToCard,
   checkAbout,
+  checkPickedGame,
   forgetPlanned,
   holdText,
   openSharedFile,
@@ -14,6 +15,7 @@ import {
   saveAbout,
   savesCsv,
   type AddResult,
+  type CardCheck,
   type OpenView
 } from '../core/save-share'
 import { vaultIndexOf } from '../core/save-vault'
@@ -29,6 +31,10 @@ const KEY = /^[^\n\r]{1,600}$/
 
 function isKey(value: unknown): value is string {
   return typeof value === 'string' && KEY.test(value)
+}
+
+function isGameNumber(value: unknown): value is number {
+  return Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) < 1_000_000
 }
 
 function isPreviewId(value: unknown): value is string {
@@ -82,12 +88,20 @@ export function registerShareHandlers(deps: SavesDeps): void {
     return planNote(openId, cleanNick, cleanBody, localDate())
   })
 
-  ipcMain.handle('saves:share-add', async (_event, id: unknown, openId: unknown, acceptDifferent: unknown): Promise<AddResult | null> => {
+  /** Checks one game the person picked from the file's list. Sends a number, never a path. Only reads. */
+  ipcMain.handle('saves:share-check', async (_event, id: unknown, openId: unknown, n: unknown): Promise<CardCheck> => {
+    if (!isPreviewId(openId) || !isGameNumber(n)) throw new Error('Invalid game')
+    const drive = await deps.findDrive(id)
+    return checkPickedGame(drive, openId, n)
+  })
+
+  ipcMain.handle('saves:share-add', async (_event, id: unknown, openId: unknown, acceptDifferent: unknown, n: unknown): Promise<AddResult | null> => {
     if (!isPreviewId(openId) || typeof acceptDifferent !== 'boolean') throw new Error('Invalid file')
+    if (n !== null && !isGameNumber(n)) throw new Error('Invalid game')
     const drive = await deps.findDrive(id)
     const vault = drive && deps.vaultFor(drive)
     if (!drive || !vault) return null
-    return addSharedToCard(drive, vault, openId, acceptDifferent)
+    return addSharedToCard(drive, vault, openId, acceptDifferent, n)
   })
 
   /** Writes the exact bytes that were previewed, to a place the person picks. Cancelling keeps the preview. */

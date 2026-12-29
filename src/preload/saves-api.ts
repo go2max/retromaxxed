@@ -6,7 +6,7 @@ import type { SavesView } from '../core/saves-view'
 import type { BackupRestoreOutcome, BackupRestorePreview, PartitionAssignment } from '../core/backup-restore'
 import type { BootRestoreOutcome, BootRestorePreview } from '../core/boot-restore'
 import type { KeepChoice, RetentionOutcome, RetentionPreview } from '../core/save-prune'
-import type { SharePreview } from '../core/save-share'
+import type { CardCheck, SharePreview } from '../core/save-share'
 
 /** What a shared file holds, once it has been checked. Nothing here is a path. */
 export type ShareOpen = { ok: true; view: OpenViewShape } | { ok: false; reason: string }
@@ -29,8 +29,10 @@ export const savesApi = {
   shareNote: (openId: string, nick: string, text: string): Promise<ShareReply<{ preview: SharePreview }>> =>
     ipcRenderer.invoke('saves:share-note', openId, nick, text),
   /** Keeps an opened save in the computer's copies, then the Saves tab previews putting it back. Nothing on the card changes here. */
-  shareAdd: (id: string, openId: string, acceptDifferent: boolean): Promise<ShareReply<{ key: string; versionId: string; title: string }> | null> =>
-    ipcRenderer.invoke('saves:share-add', id, openId, acceptDifferent),
+  shareCheck: (id: string, openId: string, n: number): Promise<CardCheck> => ipcRenderer.invoke('saves:share-check', id, openId, n),
+  /** Keeps an opened save in the computer's copies, for the game the person picked (n) or the one the app filled in (null). */
+  shareAdd: (id: string, openId: string, acceptDifferent: boolean, n: number | null): Promise<ShareReply<{ key: string; versionId: string; title: string }> | null> =>
+    ipcRenderer.invoke('saves:share-add', id, openId, acceptDifferent, n),
   /** Writes a previewed file to a place the person picks. */
   shareWrite: (planId: string): Promise<{ status: 'saved' | 'cancelled' | 'gone' }> => ipcRenderer.invoke('saves:share-write', planId),
   /** The save list as a spreadsheet file, previewed first. */
@@ -80,8 +82,8 @@ export const savesApi = {
   /** Carries out a preview. Rejects while another card job runs. */
   applySaves: (id: string, planId: string): Promise<ApplyReply | null> => ipcRenderer.invoke('saves:apply', id, planId),
   /** Works out what putting the saves of one listed backup back would do. Writes nothing. Null when the card has gone. */
-  planBackupRestore: (id: string, name: string, assign: PartitionAssignment[] = []): Promise<BackupRestorePreview | null> =>
-    ipcRenderer.invoke('backuprestore:plan', id, name, assign),
+  planBackupRestore: (id: string, name: string, assign: PartitionAssignment[] = [], pick: PartitionAssignment[] = []): Promise<BackupRestorePreview | null> =>
+    ipcRenderer.invoke('backuprestore:plan', id, name, assign, pick),
   /** Puts back the ticked saves from a preview. Rejects while another card job runs. */
   applyBackupRestore: (id: string, planId: string, chosen: string[]): Promise<BackupRestoreOutcome | { status: 'busy' } | null> =>
     ipcRenderer.invoke('backuprestore:apply', id, planId, chosen),

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { listChanges, undoChange } from '../src/core/changes'
@@ -8,6 +8,7 @@ import { keyOf } from '../src/core/save-list'
 import { keepSaves, vaultIndexOf } from '../src/core/save-vault'
 import {
   addSharedToCard,
+  checkPickedGame,
   checkSharedBytes,
   forgetPlanned,
   openSharedFile,
@@ -630,3 +631,85 @@ describe('the rules added after review', () => {
     expect(await snapshotOf(join(b.games, 'gba'))).toEqual(before)
   })
 })
+
+/*
+ * The game on the card for a shared save: the one the app fills in, the others the person can pick, and the checks that
+ * run again for the one picked. A game that has gone since the file was opened is never added.
+ */
+describe('the game a shared save goes to', () => {
+  /** A card B with the same Zelda ROM, plus a Metroid game that is a different file. Returns the opened file. */
+  async function openedOnCardB(extra: { rel: string; data: Buffer }[] = []) {
+    const a = await cardWithSave()
+    const plan = await planShare(a.drive, a.vault, keyOnCard(a, 'gba', 'Zelda.srm'))
+    if (!plan.ok) throw new Error(plan.reason)
+    const zip = await writePrepared(a, plan.preview.planId)
+    const b = await card('Card B')
+    await put(b.games, 'gba/Zelda.gba', ROM)
+    await put(b.games, 'gba/Metroid.gba', 'a different Metroid ROM, not the same file')
+    for (const file of extra) await put(b.games, file.rel, file.data)
+    const opened = await openSharedFile(b.drive, zip)
+    if (!opened.ok) throw new Error(opened.reason)
+    return { b, view: opened.view }
+  }
+  const numberOf = (view: OpenView, fileName: string) => view.candidates.find((c) => c.fileName === fileName)!.n
+
+  it('fills in the one game with the same name, and lists every game of the console for a change', async () => {
+    const { view } = await openedOnCardB()
+    expect(view.candidates.map((c) => c.fileName).sort()).toEqual(['Metroid.gba', 'Zelda.gba'])
+    expect(view.filled).not.toBeNull()
+    expect(view.filled!.n).toBe(numberOf(view, 'Zelda.gba'))
+    expect(view.filled!.reason).toContain('Zelda.gba')
+    expect(view.card.state === 'present' && view.card.checksum).toBe('same')
+  })
+
+  it('a game picked by the person is checked for that game, and the save goes to it only when the file is the same', async () => {
+    const { b, view } = await openedOnCardB()
+    const metroid = numberOf(view, 'Metroid.gba')
+    const check = await checkPickedGame(b.drive, view.openId, metroid)
+    expect(check.state === 'present' && check.checksum).toBe('different')
+
+    const refused = await addSharedToCard(b.drive, b.vault, view.openId, false, metroid)
+    expect(refused.ok).toBe(false)
+    const added = await addSharedToCard(b.drive, b.vault, view.openId, true, metroid)
+    expect(added.ok).toBe(true)
+    if (added.ok) expect(added.key.toLowerCase()).toContain('metroid')
+  })
+
+  it('refuses a number that was not in the list, and a game that has gone since the file was opened', async () => {
+    const { b, view } = await openedOnCardB()
+    expect((await addSharedToCard(b.drive, b.vault, view.openId, false, 99)).ok).toBe(false)
+    expect((await checkPickedGame(b.drive, view.openId, 99)).state).toBe('unavailable')
+
+    const metroid = numberOf(view, 'Metroid.gba')
+    await rm(join(b.games, 'gba', 'Metroid.gba'))
+    expect((await checkPickedGame(b.drive, view.openId, metroid)).state).toBe('missing')
+    const gone = await addSharedToCard(b.drive, b.vault, view.openId, true, metroid)
+    expect(gone.ok).toBe(false)
+    await expect(stat(join(b.games, 'gba', 'Metroid.gba'))).rejects.toThrow()
+  })
+
+  it('a damaged file is refused before any game is looked at', async () => {
+    const a = await cardWithSave()
+    const plan = await planShare(a.drive, a.vault, keyOnCard(a, 'gba', 'Zelda.srm'))
+    if (!plan.ok) throw new Error(plan.reason)
+    const zip = await writePrepared(a, plan.preview.planId)
+    const broken = Buffer.from(zip)
+    const middle = Math.floor(broken.length / 2)
+    broken[middle] = broken[middle]! ^ 0xff
+    const path = await fileOf(a, 'broken.zip', broken)
+    const opened = await openSharedFile(a.drive, path)
+    expect(opened.ok).toBe(false)
+  })
+
+  it('with two games of the same name, nothing is filled in: the person picks one, and the app adds nothing before', async () => {
+    const { b, view } = await openedOnCardB([{ rel: 'gba/Zelda.zip', data: ROM }])
+    expect(view.filled).toBeNull()
+    expect(view.card.state).toBe('ambiguous')
+    expect(view.candidates.length).toBe(3)
+    expect((await addSharedToCard(b.drive, b.vault, view.openId, false)).ok).toBe(false)
+    const zelda = view.candidates.find((c) => c.fileName === 'Zelda.gba')!
+    const added = await addSharedToCard(b.drive, b.vault, view.openId, false, zelda.n)
+    expect(added.ok).toBe(true)
+  })
+})
+
