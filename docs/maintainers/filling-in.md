@@ -28,6 +28,8 @@ The app asks, once, how much it should do by itself: **Do it for me** or **Let m
 | `pickModel(folders, board)` | `src/core/models.ts` | Handheld model: picked only when board and screen both match exactly one folder. Otherwise the list. |
 | `decideSystemFill(input)` | `src/core/system-fill.ts` | Step 2 (which system): fills in the one confirmed, tested system for a known board, and clears a filled-in choice when the card's board changes. Never replaces a choice the person made. The main process passes in `autoFill` (from the answer); this file never reads the answer. |
 
+A console is a choice from a list, so the importer uses its own select rather than `<FilledIn>` (which edits text). It shows the same reason line and a **Change** button. `folderReason(from, ext, console)` in `src/core/game-import.ts` gives the reason; each planned file says where its console came from: `your-choice`, `one-console` or `same-set`.
+
 ## The answer on the handheld's card
 
 When the handheld helper is on a card, the answer is also written to that card's `settings.conf`, as one line: `help=auto` or `help=technical`. It is written only inside the existing settings save (`saveSettings` in `src/core/handheld.ts`), and every other save carries the card's line forward unchanged. An unknown value (for example `help=someday`) reads as not answered, and the next save drops it. Nothing new is written to a card for this.
@@ -85,7 +87,7 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `tools/unpack-games/tool.tsx` | tools | 1 text | 195 | Typed by the person | Nothing is filled in yet |
 | `tools/find-missing-pictures/tool.tsx` | tools | 1 radio, 1 checkbox | 177, 323 | Typed by the person | Nothing is filled in yet |
 | `tools/hardware-compare/tool.tsx` | tools | 1 text, 1 checkbox | 211, 587 | Typed by the person | Nothing is filled in yet |
-| `tools/game-importer/tool.tsx` | tools | 1 select | 161 | Typed by the person | Nothing is filled in yet |
+| `tools/game-importer/tool.tsx` | tools | 1 select per file type, 1 Change button | 161, 175 | The console for a file type: the only console that uses that type (a file in a sheet's set takes the sheet's console). Shown with the reason and a Change button in "Do it for me". | A file type several consoles use (such as .zip): the app can't tell, so the person picks it. |
 | `tools/verify-games/tool.tsx` | tools | 1 select, 2 radio | 255, 305, 309 | Typed by the person | Nothing is filled in yet |
 | `tools/black-screen/tool.tsx` | tools | 1 radio | 53 | Typed by the person | Nothing is filled in yet |
 | `tools/hotkey-card/tool.tsx` | tools | 2 radio | 124, 141 | Typed by the person | Nothing is filled in yet |
@@ -125,6 +127,23 @@ One start, in this order, each step using what is already there: 1 backup place 
 - **Room:** the card's full size against the free space. Not enough: the missing amount is shown and the pick is blocked. "Choose another place" uses the existing chooser.
 - **Card:** listed with its size and what was found. The app never picks the card to erase, even with one card.
 - **Practice:** the sample card reports a labelled practice board (`PRACTICE_BOARD` in `system-fill.ts`), used only for the practice card.
+## Saves and emulator per game (core rules)
+
+The rules for the save pages and the per-game emulator are in pure modules. They are tested. The per-game emulator suggestion is used by the panel; the save pages are not yet called by a screen, so the field table above still reads "Typed by the person" for them.
+
+| Field on the page | Filled in from | Asked when | Reason said | Code |
+|---|---|---|---|---|
+| Which game a save belongs to | Exactly one game in the folder with the same name (tags ignored) | No game matches, or the same game is under two names (see `src/core/same-title.ts`) | "Only one game in this folder has the name …" | `matchSaveToGame` in `src/core/save-fill.ts` |
+| Format of a save (ending) | `data/save-pairs.json` for that console folder and ending | The console or ending is not listed: shown as unknown | "Saves for gba use .sav or .srm (…)" | `formatFor` in `src/core/save-fill.ts` |
+| Which copy is newer | Both dates from this computer, or handheld dates later than the card's clock proof | A handheld date with no clock proof, or earlier than it (the clock may be wrong, e.g. 2019 and 2021 saves written in 2025), a date in the future or before 2000, or saves under a minute apart. Both dates are shown: "The handheld's clock may be wrong." | "The dates on the card say … is newer." | `newerCopy` in `src/core/save-fill.ts` |
+| Name for a copy | Refused if any file already has the name | Always: the old save is kept and nothing is replaced | "A file is already at this name…" | `saveTargetFree` in `src/core/save-fill.ts` |
+| Typed choice | Never overwritten while the card and the game stay the same. A new game or card clears it. | — | — | `shownValue` in `src/core/save-fill.ts` |
+| Emulator per game | A disc that fails `src/core/ps1-disc.ts` is reported first, with no other emulator suggested. Otherwise the game's own choice is kept, or the console's first choice in `data/emulators.json` is filled in. | A console with no list is left as it is | "The usual choice for psx in data/emulators.json is …" | `emulatorFill` in `src/core/game-fill.ts` |
+
+| Game fixes for this exact file | Name, size and SHA-256 of the game file all match an entry in `data/patches.json`. Titles and words never match a file. | No entry matches, or the file was not read (nothing is offered then) | "Known fixes for this file" in the panel | `matchFixesForFile` in `src/core/patches-match.ts` |
+| Emulator suggestion in the "It starts, but breaks later" panel | Same rule as above: the disc check first (`discGate` in `src/core/fix-card.ts`), then the console's first choice. Every try is checked again on apply. | Shown with "Change" to pick any emulator the app lists | Words from `emulatorFill` | `suggestEmulator` in `src/core/fix-card.ts` |
+
+Known-fix entries marked "idea", and any change the panel can't show, are for reading only. Nothing is applied from them.
 
 ## If this breaks, look at
 

@@ -10,6 +10,7 @@ interface Offer {
   toName: string
   status: string
   source: string
+  reason: string
 }
 interface Row {
   key: string
@@ -80,6 +81,7 @@ function RowItem({ row, onOffer }: { row: Row; onOffer: (row: Row, offer: Offer)
             <p className="small">
               Copy as <span className="mono">{offer.toName}</span>
             </p>
+            <p className="muted small">{offer.reason}</p>
             <p className="muted small">Not tried on a handheld.</p>
             <button type="button" className="outline" onClick={() => onOffer(row, offer)}>
               Preview the copy

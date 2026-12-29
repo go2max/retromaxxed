@@ -43,6 +43,8 @@ export interface ConvertOffer {
   toName: string
   status: string
   source: string
+  /** Why this name: from data/save-pairs.json, in one sentence. */
+  reason: string
 }
 
 /** One save as the window lists it. Keys and words only, never a path. */
@@ -130,7 +132,15 @@ export function convertOptionsOf(save: SaveEntry): { offers: ConvertOffer[]; rea
     )
   }
   return {
-    offers: [{ pairId: found.pair.id, toName: found.toName, status: found.pair.status, source: found.pair.source }],
+    offers: [
+      {
+        pairId: found.pair.id,
+        toName: found.toName,
+        status: found.pair.status,
+        source: found.pair.source,
+        reason: `${save.folder} saves use ${found.pair.extensions.join(' or ')}, so this copy is named ${found.toName}. ${found.pair.how}`
+      }
+    ],
     reason: null
   }
 }

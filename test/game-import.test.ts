@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { applyStreamedFiles, undoChange, listChanges } from '../src/core/changes'
-import { crc32Update, namesInSheet, planImport, type IncomingFile, type PlanInput } from '../src/core/game-import'
+import { crc32Update, folderReason, namesInSheet, planImport, type IncomingFile, type PlanInput } from '../src/core/game-import'
 import type { Drive } from '../src/core/types'
 
 // Test helpers. Every file name here is valid on Windows.
@@ -438,5 +438,72 @@ describe('planImport: warnings about what is already on the card', () => {
     expect(plan.items.every((i) => i.warning?.includes('most likely the same game in another region'))).toBe(true)
     // Comparing every file with every game takes far longer than this.
     expect(Date.now() - started).toBeLessThan(5000)
+  })
+})
+
+describe('planImport: where the console came from (filled in or chosen)', () => {
+  it('fills in the console from the file type when only one console uses it, and says why', () => {
+    const plan = planImport(base({ files: [file('Mario.gba')] }))
+    expect(plan.items[0]).toMatchObject({ status: 'ready', folder: 'gba', folderFrom: 'one-console' })
+    expect(plan.typeChoices).toEqual([
+      expect.objectContaining({ ext: '.gba', folder: 'gba', from: 'one-console', files: 1 })
+    ])
+    expect(folderReason('one-console', '.gba', 'GBA')).toBe('Only GBA uses .gba files.')
+  })
+
+  it('can tell: a file type that more than one console uses gets no console, and is asked', () => {
+    const plan = planImport(base({ files: [file('game.zip')] }))
+    expect(plan.items[0]).toMatchObject({ status: 'needs-choice', folder: null, folderFrom: null })
+    expect(plan.typeChoices).toEqual([])
+    expect(plan.needChoice).toHaveLength(1)
+  })
+
+  it('a choice is where the console came from: "your-choice", and it is listed so it can be changed', () => {
+    const plan = planImport(base({ files: [file('a.zip'), file('b.zip')], choices: { '.zip': 'amiga' } }))
+    expect(plan.items.map((i) => i.folderFrom)).toEqual(['your-choice', 'your-choice'])
+    expect(plan.typeChoices[0]).toMatchObject({ ext: '.zip', folder: 'amiga', from: 'your-choice', files: 2 })
+    expect(plan.typeChoices[0]!.options.length).toBeGreaterThan(1)
+    expect(folderReason('your-choice', '.zip', 'Commodore Amiga')).toBe('You chose Commodore Amiga for .zip files.')
+  })
+
+  it('a choice made by the person is never replaced by a filled-in one in the same plan', () => {
+    const plan = planImport(base({ files: [file('Mario.gba')], choices: { '.gba': 'gba' } }))
+    expect(plan.items[0]!.folderFrom).toBe('your-choice')
+  })
+
+  it('another game or another card starts with nothing chosen: the old choice is not carried over', () => {
+    const before = planImport(base({ files: [file('a.zip')], choices: { '.zip': 'amiga' } }))
+    expect(before.items[0]!.folder).toBe('amiga')
+    const after = planImport(base({ files: [file('a.zip')], choices: {} }))
+    expect(after.items[0]).toMatchObject({ status: 'needs-choice', folder: null, folderFrom: null })
+  })
+
+  it('a choice that is not a console for that type is ignored: nothing is guessed', () => {
+    const plan = planImport(base({ files: [file('a.zip')], choices: { '.zip': 'no-such-console' } }))
+    expect(plan.items[0]).toMatchObject({ status: 'needs-choice', folder: null, folderFrom: null })
+    expect(plan.typeChoices).toEqual([])
+  })
+
+  it('a damaged or unreadable file gets no console, and is not listed as one', () => {
+    const plan = planImport(base({ files: [file('Mario.gba', 1000, { unreadable: true })] }))
+    expect(plan.items[0]).toMatchObject({ status: 'refused', folder: null, folderFrom: null })
+    expect(plan.typeChoices).toEqual([])
+  })
+
+  it('a file in a set takes the console of its sheet, and says it goes with the sheet', () => {
+    const cue = 'FILE "track01.bin" BINARY\n'
+    const plan = planImport(
+      base({
+        files: [file('game.cue', 100, { text: cue }), file('track01.bin')],
+        choices: { '.cue': 'psx', '.bin': 'psx' }
+      })
+    )
+    expect(plan.items[1]).toMatchObject({ status: 'ready', folder: 'psx', folderFrom: 'same-set' })
+    expect(folderReason('same-set', '.bin', 'PlayStation')).toBe('It goes with the game sheet it belongs to.')
+    expect(plan.typeChoices.map((t) => t.ext)).not.toContain('.bin')
+  })
+
+  it('gives no reason when there is no console', () => {
+    expect(folderReason(null, '.zip', 'Amiga')).toBeNull()
   })
 })
