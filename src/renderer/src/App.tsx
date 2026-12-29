@@ -9,6 +9,9 @@ import { SettingsPlaceNote } from './SettingsPlaceNote'
 import { cardLabels, UNREADABLE_NOTE } from './card-notes'
 import { KIND_WORDS, pairCards, pairingLine, type KindedCard } from '../../core/card-kind'
 import { MyCards } from './my-cards/MyCards'
+import { useHelpLevel } from './help-level/useHelpLevel'
+import { HelpLevelAsk } from './help-level/HelpLevelAsk'
+import { HelpLevelControl } from './help-level/HelpLevelControl'
 import { CrashBanner, CrashProbe, PageBoundary } from './CrashNotes'
 
 const POLL_MS = 4000
@@ -22,6 +25,10 @@ export function App() {
   // Set after a card has been ejected, until another card appears.
   const [ejectedId, setEjectedId] = useState<string | null>(null)
   const seen = useRef<Set<string>>(new Set())
+  const help = useHelpLevel()
+  // Until the question is answered, nothing opens by itself. The main process refuses card reads too.
+  const answered = useRef(false)
+  answered.current = help.level !== null
   const labels = cardLabels(cards ?? [])
   // The kind of each listed card, as the scan and the person's choices give it. Null until it has been read.
   const [kinds, setKinds] = useState<{ id: string; name: string; kind: CardLayout }[] | null>(null)
@@ -97,7 +104,7 @@ export function App() {
         const added = found.find((c) => !seen.current.has(c.id) && c.id !== suppressed.current)
         seen.current = ids
         // A newly plugged-in card opens by itself. A removed one closes.
-        if (added && !movingRef.current) void open(() => window.studio.scanCard(added.id))
+        if (added && answered.current && !movingRef.current) void open(() => window.studio.scanCard(added.id))
         else setReport((current) => (current && !current.isSample && !ids.has(current.driveId) ? null : current))
       } catch {
         if (!stopped) setListFailed(true)
@@ -110,6 +117,9 @@ export function App() {
       clearTimeout(timer)
     }
   }, [open])
+
+  if (!help.loaded) return null
+  if (help.level === null) return <HelpLevelAsk />
 
   return (
     <div className="app">
@@ -157,6 +167,7 @@ export function App() {
             <p>Early version. Always asks before changing a card.</p>
             <SettingsPlaceNote />
           </div>
+          <HelpLevelControl />
           <ThemeChoiceControl />
           <AppUpdateLine />
           <button className="link" onClick={() => void window.studio.openProject()}>

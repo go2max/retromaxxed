@@ -760,7 +760,7 @@ export function Report({
           ),
           saves: <SavesTab driveId={report.driveId} saves={saves} onOpenHistory={() => setTab('history')} />,
           backup: <BackupTab driveId={report.driveId} view={backup} busy={changes.applying || changes.undoing !== null} checks={checks} />,
-          handheld: <HandheldTab view={handheld} driveId={report.driveId} onOpenBackup={showBackup} />,
+          handheld: <HandheldTab view={handheld} driveId={report.driveId} onOpenBackup={showBackup} onOpenGames={() => setTab('games')} />,
           play: <PlayTab view={play} onGoTo={() => setTab('handheld')} />,
           history: <HistoryTab changes={changes} repairs={repairs} />,
           logs: <LogsTab view={logs} onGoTo={(tab) => setTab(tab)} />,

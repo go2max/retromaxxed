@@ -69,3 +69,6 @@ export function clockTurningOn(saved: { setClock: boolean } | null, draft: { set
 /** The warning and backup offer shown before a save that turns the clock on. */
 export const CLOCK_WARNING_TEXT =
   'Some games use a real clock, so changing the time can change what they show or when events happen. Make a save backup first. Nothing has been changed yet.'
+
+/** Asked when the save copies are turned off. Yes also removes the copies on the cards; no keeps them there. */
+export const SAVE_COPIES_REMOVE_TEXT = 'Also delete the save copies on the cards? Yes deletes them. No keeps them where they are.'

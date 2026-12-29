@@ -63,3 +63,6 @@
   margin: 0;
   padding-left: 1.1rem;
 }
+.same-titles { display: grid; gap: 16px; }
+.same-title-row { border-top: 1px solid currentColor; padding-top: 10px; display: grid; gap: 6px; justify-items: start; }
+.same-title-row button { max-width: 100%; }

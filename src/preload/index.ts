@@ -11,6 +11,7 @@ import type { FlashOutcome } from '../core/move-types'
 import type { EjectOutcome as MoveEjectOutcome } from '../core/types'
 import type { MoveView } from '../main/move-state'
 import type { ThemeChoice } from '../core/theme'
+import type { HelpLevel } from '../core/help-level'
 import type { UpdateState } from '../main/app-update'
 import { handheldApi } from './handheld-api'
 import { savesApi } from './saves-api'
@@ -101,6 +102,10 @@ const moveApi = {
   models: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:models', driveId),
   modelPlan: (driveId: string, folder: string): Promise<unknown> => ipcRenderer.invoke('move:model-plan', driveId, folder),
   modelApply: (driveId: string, folder: string): Promise<unknown> => ipcRenderer.invoke('move:model-apply', driveId, folder),
+  backups: (driveId: string): Promise<unknown> => ipcRenderer.invoke('move:backups', driveId),
+  backupPlan: (driveId: string, name: string): Promise<unknown> => ipcRenderer.invoke('move:backup-plan', driveId, name),
+  backupApply: (driveId: string, planId: string, secondConfirm: boolean): Promise<unknown> =>
+    ipcRenderer.invoke('move:backup-apply', driveId, planId, secondConfirm),
   started: (driveId: string, value: boolean): Promise<MoveView | null> => ipcRenderer.invoke('move:started', driveId, value),
   ejectNew: (driveId: string): Promise<MoveEjectOutcome> => ipcRenderer.invoke('move:eject-new', driveId),
   ready: (driveId: string): Promise<ReadyState | null> => ipcRenderer.invoke('move:ready', driveId),
@@ -118,6 +123,12 @@ const moveApi = {
   }
 }
 
+/** The answer to "How much should the app do for you?". Null until the person has answered. */
+const helpLevelApi = {
+  get: (): Promise<HelpLevel | null> => ipcRenderer.invoke('help-level:get'),
+  set: (level: HelpLevel): Promise<HelpLevel> => ipcRenderer.invoke('help-level:set', level)
+}
+
 /** The games-card formatter. Ids and the typed name only. */
 const formatApi = {
   view: (systemDriveId: string): Promise<unknown> => ipcRenderer.invoke('format:view', systemDriveId),
@@ -130,6 +141,7 @@ const api = {
   ...savesApi,
   ...libraryApi,
   move: moveApi,
+  helpLevel: helpLevelApi,
   format: formatApi,
   listCards: (): Promise<Drive[]> => ipcRenderer.invoke('cards:list'),
   scanCard: (id: string): Promise<CardReport | null> => ipcRenderer.invoke('cards:scan', id),

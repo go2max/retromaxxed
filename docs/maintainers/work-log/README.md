@@ -50,6 +50,7 @@ For symptom-first help, see [`../troubleshooting.md`](../troubleshooting.md).
 | 210 | Add port zips to PortMaster | (draft, see PR) | [210-portmaster-install.md](210-portmaster-install.md) | Copies port zips into autoinstall, checks checksums, sets aside Mac `._` leftovers next to them. |
 | 212 | Games on a second card | #217 | [212-games-second-card.md](212-games-second-card.md) | Lets step 7 of move-to-new-system copy games to a games-only card. |
 | 213 | Handheld app with two cards | #214 | [213-handheld-two-cards.md](213-handheld-two-cards.md) | Handheld and desktop read games from a second card. |
+| 342 | Guide refresh | (branch, no PR yet) | [342-guide-refresh.md](342-guide-refresh.md) | New guide pages for newer features, a handheld app page, README and photobook. |
 
 ## Note template
 
