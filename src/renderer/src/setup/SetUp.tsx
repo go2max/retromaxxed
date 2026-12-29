@@ -80,11 +80,11 @@ export function SetUp({ cards, onPick, onFocus }: { cards: SetUpCard[]; onPick: 
   }, [showingNew, onFocus])
 
   if (mode === 'practice') {
-    return <NewCardsPage cards={[]} practice onMove={() => setMode('move')} />
+    return <NewCardsPage cards={[]} practice onLeave={() => setMode('move')} />
   }
 
   if (asked && mode === 'new') {
-    return <NewCardsPage cards={cards.map((c) => ({ id: c.id, name: c.name, size: c.size }))} onMove={() => setMode('move')} />
+    return <NewCardsPage cards={cards.map((c) => ({ id: c.id, name: c.name, size: c.size }))} onLeave={() => setMode('move')} />
   }
 
   return (

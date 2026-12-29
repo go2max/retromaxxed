@@ -57,10 +57,12 @@ describe('the real guide', () => {
         'games-menu',
         'mac-files',
         'smoother-games',
-        'ask-for-help'
+        'ask-for-help',
+        'set-up-new-cards'
       ])
     )
-    expect(names).toHaveLength(32)
+    // 33 pages: the set-up page for the two new cards was added (issue 365).
+    expect(names).toHaveLength(33)
   })
 
   it('has no broken links, headings, forbidden links or unsupported Markdown', () => {

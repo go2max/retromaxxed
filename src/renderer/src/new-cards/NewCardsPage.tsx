@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { NewCardsView } from '../../../main/new-cards'
 import type { CompareView } from '../../../core/new-cards-compare'
 import type { NewCardStep, PageView } from '../../../core/new-cards'
-import { NEW_CARD_STEPS, PRACTICE_CARDS, sizeText } from '../../../core/new-cards'
+import { LABEL, NEW_CARD_STEPS, PRACTICE_CARDS, sizeText } from '../../../core/new-cards'
 import { HelpWord } from '../help/HelpWord'
+import { useHelpLevel } from '../help-level/useHelpLevel'
 import './new-cards.css'
 
 /** A card in the reader, as the set-up start already lists it. The id is the app's own; the page never shows it. */
@@ -13,11 +14,12 @@ export interface NewCardsCard {
   size: number | null
 }
 
+/** Short names for the line of steps. One line on a wide window. */
 const SHORT: Record<NewCardStep, string> = {
   'old-card': 'Old card',
-  'system-card': 'System card',
-  'games-card': 'Games card',
-  'into-handheld': 'Into the handheld',
+  'system-card': 'System',
+  'games-card': 'Games',
+  'into-handheld': 'Handheld',
   compare: 'Compare'
 }
 
@@ -72,10 +74,11 @@ function CompareSection({ compare }: { compare: CompareView | null }) {
 }
 
 /**
- * "Set up my new cards". One step at a time: the current step large, the others folded into one line.
+ * "Set up my new cards". One step at a time: the current step large, the others as one short line.
+ * Exactly one main button per step. "Leave for now" is the only other control: the steps are saved.
  * The window sends a card id from the list it was given, or a choice. No paths, no formats, no jargon.
  */
-export function NewCardsPage({ cards, onMove, practice = false }: { cards: NewCardsCard[]; onMove: () => void; practice?: boolean }) {
+export function NewCardsPage({ cards, onLeave, practice = false }: { cards: NewCardsCard[]; onLeave: () => void; practice?: boolean }) {
   // Practice only: which made-up cards are taken out of the pretend reader. The main process keeps the same list.
   const [out, setOut] = useState<Record<string, boolean>>({})
   const shownCards: NewCardsCard[] = practice ? PRACTICE_CARDS.map((c) => ({ id: c.id, name: c.name, size: c.bytes })) : cards
@@ -83,6 +86,11 @@ export function NewCardsPage({ cards, onMove, practice = false }: { cards: NewCa
   const [failed, setFailed] = useState(false)
   const [erase, setErase] = useState('')
   const [busy, setBusy] = useState(false)
+  // The card the person chose last: a turned-away card gets its reason right beside it.
+  const [tried, setTried] = useState<string | null>(null)
+  const headingRef = useRef<HTMLHeadingElement>(null)
+  const { level } = useHelpLevel()
+  const technical = level === 'technical'
 
   const load = useCallback(async () => {
     try {
@@ -91,7 +99,7 @@ export function NewCardsPage({ cards, onMove, practice = false }: { cards: NewCa
     } catch {
       setFailed(true)
     }
-  }, [])
+  }, [practice])
 
   useEffect(() => {
     void load()
@@ -105,6 +113,12 @@ export function NewCardsPage({ cards, onMove, practice = false }: { cards: NewCa
     return () => window.clearInterval(timer)
   }, [view?.busy, busy, load])
 
+  // Keyboard: when a new step opens, focus goes to its heading, so the next Tab is the first thing in it.
+  const stepNow = view?.page.step
+  useEffect(() => {
+    if (stepNow) headingRef.current?.focus()
+  }, [stepNow])
+
   const send = async (event: Record<string, unknown>) => {
     setBusy(true)
     try {
@@ -115,13 +129,15 @@ export function NewCardsPage({ cards, onMove, practice = false }: { cards: NewCa
     } finally {
       setBusy(false)
       setErase('')
+      // The button pressed may have gone (a card list, a Start again). Focus goes to the heading, not to nothing.
+      headingRef.current?.focus()
     }
   }
 
   if (failed && !view) {
     return (
       <section className="new-cards" aria-labelledby="new-cards-title">
-        <h2 id="new-cards-title"><HelpWord id="set-up-new-cards">Set up my new cards</HelpWord></h2>
+        <h2 id="new-cards-title">Set up my new cards</h2>
         <p className="callout problem" role="alert">
           The steps couldn't be opened. Nothing was changed. Try again in a moment.
         </p>
@@ -137,6 +153,7 @@ export function NewCardsPage({ cards, onMove, practice = false }: { cards: NewCa
 
   const page: PageView = view.page
   const stepIndex = NEW_CARD_STEPS.indexOf(page.step)
+  const main = page.button
 
   return (
     <section className="new-cards" aria-labelledby="new-cards-title">
@@ -152,7 +169,7 @@ export function NewCardsPage({ cards, onMove, practice = false }: { cards: NewCa
         ))}
       </ol>
 
-      <h3 className="new-cards-current">{page.title}</h3>
+      <h3 className="new-cards-current" ref={headingRef} tabIndex={-1}>{page.title}</h3>
 
       {view.damaged && (
         <p className="callout problem" role="alert">
@@ -161,7 +178,9 @@ export function NewCardsPage({ cards, onMove, practice = false }: { cards: NewCa
       )}
       {view.notice && <p className="callout" role="status">{view.notice}</p>}
 
-      {page.lines.map((line) => (
+      {page.timing && <p className="new-cards-timing">{page.timing}</p>}
+
+      {page.lines.filter(Boolean).map((line) => (
         <p key={line}>{line}</p>
       ))}
 
@@ -176,6 +195,17 @@ export function NewCardsPage({ cards, onMove, practice = false }: { cards: NewCa
       )}
 
       {page.canLeaveAlone && <p className="new-cards-leave">You can leave this alone now. The app will say when it is done.</p>}
+
+      {technical && page.details.length > 0 && (
+        <div className="new-cards-details">
+          <p className="muted small">How it works</p>
+          <ul>
+            {page.details.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {practice && view.busy && (
         <div className="new-cards-practice">
@@ -204,36 +234,45 @@ export function NewCardsPage({ cards, onMove, practice = false }: { cards: NewCa
           <ul className="rows">
             {shownCards.map((card) => (
               <li key={card.id}>
-                <button className="outline" disabled={busy} onClick={() => void send({ type: 'check-card', driveId: card.id })}>
+                <button
+                  className="outline"
+                  disabled={busy}
+                  onClick={() => {
+                    setTried(card.id)
+                    void send({ type: 'check-card', driveId: card.id })
+                  }}
+                >
                   {card.name}
                   {card.size ? `, ${sizeText(card.size)}` : ''}
                 </button>
+                {page.refused && tried === card.id && (
+                  <p className="new-cards-card-reason" role="alert">
+                    Not this card. {page.reason}
+                  </p>
+                )}
               </li>
             ))}
           </ul>
         </div>
       )}
 
-      {page.button?.id === 'erase' && (
+      {main?.id === 'erase' && main.enabled && (
         <div className="new-cards-erase">
-          <label htmlFor="new-cards-erase">
-            Type ERASE to confirm. Everything on this card will be removed.
-          </label>
+          <label htmlFor="new-cards-erase">Type ERASE to confirm. Everything on this card will be removed.</label>
           <input id="new-cards-erase" value={erase} onChange={(e) => setErase(e.target.value)} autoComplete="off" spellCheck={false} />
         </div>
       )}
 
-      {page.button && (
+      {main && (
         <p className="new-cards-action">
           <button
-            className={page.button.id === 'stop' ? 'outline' : 'primary'}
+            className={main.id === 'stop' ? 'outline' : 'primary'}
             // Stop stays enabled while a step runs: it is the one thing that must always work.
-            disabled={(busy && page.button.id !== 'stop') || !page.button.enabled || (page.button.id === 'erase' && erase.trim() !== 'ERASE')}
+            disabled={(busy && main.id !== 'stop') || !main.enabled || (main.id === 'erase' && erase.trim() !== 'ERASE')}
             onClick={() => {
-              switch (page.button!.id) {
-                case 'use-copy':
-                  return void send({ type: 'use-copy' })
+              switch (main.id) {
                 case 'copy':
+                  return void send({ type: 'start' })
                 case 'start':
                   return void send({ type: 'start' })
                 case 'erase':
@@ -241,61 +280,48 @@ export function NewCardsPage({ cards, onMove, practice = false }: { cards: NewCa
                 case 'stop':
                   return void send({ type: 'stop' })
                 case 'next':
+                  // The last step ends here: the page goes back to the start, where the steps stay saved.
+                  if (page.step === 'compare') return onLeave()
                   return void send({ type: 'next' })
                 case 'eject-again':
-                  return void send({ type: 'eject-again' })
-                case 'choose-folder':
-                  return void 0
+                  return void send({ type: 'start' })
+                case 'use-copy':
+                  return void send({ type: 'use-copy' })
                 case 'skip':
                   return void send({ type: 'skip' })
               }
             }}
           >
-            {page.button.label}
+            {main.label}
           </button>
-          {page.canSkip && page.button.id !== 'skip' && (
+          {page.side && (
             <>
               {' '}
-              <button className="outline" disabled={busy} onClick={() => void send({ type: 'skip' })}>
-                Skip this step
+              <button className="link" disabled={busy} onClick={() => void send({ type: 'use-copy' })}>
+                {page.side.label}
               </button>
             </>
           )}
         </p>
       )}
 
-      {page.step === 'into-handheld' && (
-        <p>
-          <button className="primary" disabled={busy} onClick={() => void send({ type: 'next' })}>
-            Go on
-          </button>
-        </p>
-      )}
-
-      {page.step === 'compare' && (
-        <p>
-          <button className="primary" disabled={busy} onClick={() => void send({ type: 'next' })}>
-            Finish
-          </button>
-        </p>
-      )}
-
       {page.step === 'compare' && <CompareSection compare={view.compare} />}
 
-      <div className="new-cards-slots" aria-label="The two slots">
-        <p className="muted small">Options, Advanced, Switch to SD2 for Roms, on the handheld.</p>
-        <ul>
-          {page.slots.map((slot) => (
-            <li key={slot}>{slot}</li>
-          ))}
-        </ul>
-      </div>
+      {page.slots.length > 0 && (
+        <div className="new-cards-slots" aria-label="The two slots">
+          <ul>
+            {page.slots.map((slot) => (
+              <li key={slot}>{slot}</li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <p className="muted small">{page.afterClosed}</p>
 
       <p className="new-cards-other">
-        <button className="outline" onClick={onMove}>
-          Move to a new system
+        <button className="outline" onClick={onLeave}>
+          {LABEL.leave}
         </button>
       </p>
     </section>
