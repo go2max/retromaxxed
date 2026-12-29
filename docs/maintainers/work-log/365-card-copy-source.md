@@ -1,40 +1,41 @@
-# 365: Fill a card from one copy file (partial)
+# 365: Fill a card from one copy file
 
-**Status: part of the issue is built. The guided page and the fill from a copy file are not.**
+**Status: the fill from a copy works end to end (tested, and run in the app). Making the copy file and the guided page are not built.**
 
 ## What it does now
-- **Reads an exFAT partition without unpacking it** (`src/core/exfat-read.ts`): lists folders, sizes and times,
-  streams files (contiguous and chained), reads whole-card images through the MBR. Damage is typed and named by path;
-  the rest stays readable. FAT16/FAT32 get "not supported".
-- **Same source for a folder and a copy file** (`src/core/fill-source.ts`): same listing, same bytes. An image is
-  identified by its first sector, never by its name.
-- **List of known good and damaged files** (`src/core/file-list.ts`): JSON lines, strict reader.
-- **Spotlight marker** (`src/core/never-index.ts`): on macOS, the fill tool writes `.metadata_never_index` right
-  after the card is mounted, before any copy. Counted as a leftover in fill, copy and format look.
-- **Eject on a Mac**: if the card is in use, waits 5 s, tries once more, never forces. `MAC_IN_USE_HINT` says what helps.
-- **Speed results** (`src/core/speed-results.ts`): strict store and plain-words comparison (under 20% = "about as fast").
+- **Reads an exFAT partition without unpacking it** (`src/core/exfat-read.ts`): folders, sizes, times, streams and
+  random reads, whole-card images through the MBR. Damage is typed and named by path. FAT16/FAT32: "not supported".
+- **One source for a folder and a copy** (`src/core/fill-source.ts`). `planFromWalk` is shared by `planFill` (folder)
+  and `planFillFromCopy`. The copy loop reads a job from its source when it has one. The cut-off check uses the
+  source's random reads. Same tree, same plan, byte-identical cards (test: `test/fill-from-copy.test.ts`).
+- **A copy is used only with its record** (`<copy>.json`, format `rk3326-card-copy`, same byte count). Otherwise
+  refused with the reason. A whole-card image uses its one games partition.
+- **Known list while copying** (`src/core/file-list.ts`): `<copy>.list.jsonl`, written from what was placed and read back.
+- **Spotlight marker** (`src/core/never-index.ts`): written on macOS after mount; never a game, copied or counted.
+- **Eject on a Mac**: waits 5 s, tries once more, never forces. `MAC_IN_USE_HINT` says what helps.
+- **Speed results** (`src/core/speed-results.ts`): strict store and plain-words comparison.
+- **Tool and page**: `pick` takes `folder` or `copy`; the page has "From a copy of my old card".
 
 ## Decisions
-- exFAT reading reuses `exfat-check.ts` (exported, no behaviour change; two fields added to the file record:
-  the raw DOS time).
-- `list()` checks each file's space too; `walk()` also checks cross-links (first item keeps the space).
-- The test image builder now writes names as UTF-16 units. It used to drop the low half of emoji.
+- A damaged game is left out and listed. A damaged save is listed on its own line, "NOT copied".
+- The known list has no timestamps, so two runs give the same list.
+- The run's history file has a random name, so tests compare its records, not its bytes.
+- The fixture `test/fixtures/exfat-mounted.img.gz` was made with a real mount (exfat-fuse, installed here), fsck-clean.
+- The app run stubs the native open dialog (main process, screenshot run only). Product code is unchanged.
+
 ## Not done
-- **planFill, runFill, checkFilled, the cut-off check and copyJobs still read the folder directly.** The source
-  interface exists but nothing uses it yet. The "same plan from folder and image" test is therefore at listing level only.
-- The copy-file creation (whole old card into one file, checked by read-back) is not built.
-- The guided page, its window code and the .img choice in the tool are not built.
-- The known-list is not written during a copy yet (builder exists).
-- card-sweep does not remove `.metadata_never_index` (it would need its own empty-file rule).
-- No mount test: this container can't mount exFAT. Cross-check is with `mkfs.exfat` and `fsck.exfat`, empty volumes only.
-- No 512 GB test (the limit is in the code only).
-- Read speed is measured in memory only (about 250 MB/s; 20,000 files walked in 115 ms). No card number.
+- Making the copy file (whole old card, read back). The other agent's builder does that.
+- Guided page and its "Set up my new cards" flow. Only the second button exists.
+- A cut in the middle of a file is tested by truncating the copy before the run, not by a fault in the middle of a read.
+- Ports in a copy get "can't tell" (there is no folder to scan for port scripts).
+- card-sweep does not remove the marker (by design).
+- Fill speed from a copy was not measured on a real card.
 
 ## Tests
-- `test/exfat-read.test.ts` (30), `test/fill-source.test.ts` (6), `test/file-list.test.ts` (9),
-  `test/speed-results.test.ts` (10), `test/never-index.test.ts` (8). Existing exFAT, eject, fill and bring-over suites pass.
+- `fill-from-copy` (9), `fill-source` (6), `exfat-read` (30), `exfat-mounted` (4), `file-list` (9),
+  `speed-results` (10), `never-index` (8). Folder fill, copy, cut-off and tool suites all pass.
 
 ## If this breaks, look at…
-- Reading a card: `src/core/exfat-read.ts` (`spaceProblem`, `walk`, `stream`).
-- Folder vs copy file: `src/core/fill-source.ts`.
-- The eject retry: `ejectMac` in `src/core/eject.ts`.
+- The plan: `planFromWalk`, `walkCardCopy`, `planFillFromCopy` in `src/core/fill-card.ts`.
+- The copy read: `streamHandle` and `openSource` in `src/core/bring-over.ts`.
+- The copy file: `src/core/fill-source.ts` (`checkCopyRecord`, `openGamesPartition`).
