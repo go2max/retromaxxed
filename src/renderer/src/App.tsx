@@ -2,11 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CardLayout, CardReport, Drive } from '../../core/types'
 import { Report } from './Report'
 import { MoveFlow } from './move/MoveFlow'
+import { FormatCardScreen } from './format/FormatCardScreen'
 import { ThemeChoiceControl } from './ThemeChoice'
 import { AppUpdateLine } from './AppUpdateLine'
+import { SettingsPlaceNote } from './SettingsPlaceNote'
 import { cardLabels, UNREADABLE_NOTE } from './card-notes'
 import { KIND_WORDS, pairCards, pairingLine, type KindedCard } from '../../core/card-kind'
 import { MyCards } from './my-cards/MyCards'
+import { CrashBanner, CrashProbe, PageBoundary } from './CrashNotes'
 
 const POLL_MS = 4000
 
@@ -50,6 +53,7 @@ export function App() {
   const latest = useRef(0)
   // The move flow replaces the main area. While it is open, a newly plugged card doesn't open by itself.
   const [moving, setMoving] = useState<CardReport | null>(null)
+  const [formatting, setFormatting] = useState<CardReport | null>(null)
   const movingRef = useRef(false)
   movingRef.current = moving !== null
 
@@ -149,7 +153,10 @@ export function App() {
         </nav>
 
         <div className="side-foot">
-          <p>Early version. Always asks before changing a card.</p>
+          <div className="side-about">
+            <p>Early version. Always asks before changing a card.</p>
+            <SettingsPlaceNote />
+          </div>
           <ThemeChoiceControl />
           <AppUpdateLine />
           <button className="link" onClick={() => void window.studio.openProject()}>
@@ -159,9 +166,14 @@ export function App() {
       </aside>
 
       <main aria-live="polite" aria-busy={scanning}>
+        <CrashBanner />
+        <PageBoundary>
+        <CrashProbe />
         {problem && <p className="callout problem" role="alert">{problem}</p>}
         {moving ? (
           <MoveFlow key={moving.driveId} card={moving} onExit={() => setMoving(null)} />
+        ) : formatting ? (
+          <FormatCardScreen key={formatting.driveId} systemDriveId={formatting.driveId} onExit={() => setFormatting(null)} />
         ) : scanning && !report ? (
           <p>Reading the card…</p>
         ) : report ? (
@@ -170,6 +182,7 @@ export function App() {
             report={report}
             onEjected={onEjected}
             onMove={() => setMoving(report)}
+            onFormat={() => setFormatting(report)}
             kind={{
               pairing: pairings.get(report.driveId),
               onOpenCard: (id) => {
@@ -193,6 +206,7 @@ export function App() {
         <div hidden={moving !== null || scanning || report !== null || ejectedId !== null}>
           <MyCards drives={cards} />
         </div>
+        </PageBoundary>
       </main>
     </div>
   )

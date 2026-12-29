@@ -248,7 +248,7 @@ describe('a damaged vault', () => {
     }
     const cases = [
       tamper((v) => ((v.files as { rel: string }[])[0]!.rel = '../../escape.srm')),
-      tamper((v) => ((v.files as { rel: string }[])[0]!.rel = '/etc/passwd')),
+      tamper((v) => ((v.files as { rel: string }[])[0]!.rel = '/etc/hosts')),
       tamper((v) => ((v.files as { rel: string }[])[0]!.rel = 'C:\\Windows\\x.srm')),
       tamper((v) => ((v.files as { bytes: number }[])[0]!.bytes = 1e30)),
       tamper((v) => ((v.files as { sha256: string }[])[0]!.sha256 = 'not-a-hash'))
