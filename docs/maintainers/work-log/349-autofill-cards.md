@@ -8,29 +8,24 @@
 - **Games card:** one card or two, from the system's own warnings; ROMS2 suggested for two.
 - **Handheld model (step 5):** picked only when board and screen both match one folder; otherwise the list.
 - **Practice board:** the sample card reports a labelled practice board, so the filled layout shows in a practice run.
-
 ## Decisions and why
 - No new IPC channel for the start. It uses the existing backup place calls and the existing scan and move.
 - Room uses the card's full size: a backup holds the card's files and there is no quick count. Safe, but it may ask for more room than a backup needs.
 - An untested listing doesn't count against a tested one (a real run showed the old rule refused a correct fill).
 - The practice board is a real board name, so the layout can be seen. Used only for the practice card.
-
 ## Not done
 - Games card name is not yet shown in the move's games step; the rule is tested only.
 - "Empty" is not read by the scan, so card roles still ask on every run.
 - No pick-a-real-card run (no real card here).
-
 ## Tested
 - Unit tests: system-fill, set-up, backup-room, card-roles, games-card-plan, model-pick, models, move-state, help-level, help-gate, help-level-card: 116 pass. tsc passes. Build passes.
 - Real app, sample card, both ways, 1080 and 640, light and dark. No page errors, no sideways overflow.
 - IPC, real app: wrong card id, wrong system value, path-like folder: refused (null or unchanged). The check is in the run log.
-
 ## If this breaks, look at
 - A system filled in wrongly: `decideSystemFill` in `src/core/system-fill.ts`.
 - Room wrong: `roomCheck` in `src/core/backup-room.ts`, and `place.freeBytes` from `backup-place:status`.
 - Old/new card wrong: `cardRoles` in `src/core/card-roles.ts`.
 - Model picked from the screen only: `pickModel` in `src/core/models.ts`, the `board` argument from `move:model-plan`.
-
 ## Done-when (#349)
 | Line | Status | Evidence |
 |---|---|---|
