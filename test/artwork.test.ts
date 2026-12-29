@@ -184,7 +184,7 @@ describe('where a picture is looked for', () => {
     const files = {
       'snes/images/Box.png': realPng(11),
       'nes/Other.png': realPng(12),
-      'snes/gamelist.xml': GAMELIST(ENTRY('./A.sfc', '../nes/Other.png') + '\n' + ENTRY('./B.sfc', '/etc/passwd')),
+      'snes/gamelist.xml': GAMELIST(ENTRY('./A.sfc', '../nes/Other.png') + '\n' + ENTRY('./B.sfc', '/etc/hosts')),
       'snes/A.sfc': 'a',
       'snes/B.sfc': 'b'
     }
@@ -291,7 +291,7 @@ describe('where a picture is looked for', () => {
     expect(folderRelative('snes', 'images\\win.png')).toBe('images/win.png')
     expect(folderRelative('snes', '../x.png')).toBeNull()
     expect(folderRelative('snes', 'images/../../x.png')).toBeNull()
-    expect(folderRelative('snes', '/etc/passwd')).toBeNull()
+    expect(folderRelative('snes', '/etc/hosts')).toBeNull()
     expect(folderRelative('snes', '  ')).toBeNull()
   })
 })

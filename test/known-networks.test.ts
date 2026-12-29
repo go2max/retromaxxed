@@ -182,7 +182,7 @@ describe('kept networks on disk', () => {
   it('refuses an id that is not in the expected form', async () => {
     const store = new KeptStore(file, fakeVault(), () => 1)
     await store.keep(FAKE_NAME, FAKE_PASS)
-    expect(await store.find('../../etc/passwd')).toBeNull()
+    expect(await store.find('../../etc/hosts')).toBeNull()
     expect(await store.forget('nothing-here')).toBe('missing')
   })
 })
