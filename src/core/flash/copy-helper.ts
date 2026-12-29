@@ -10,7 +10,7 @@ import { appendFile, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { Drive, Partition } from '../types'
 import { checkDrive, MAX_CARD_BYTES } from '../safety'
-import { JOB_FILE, jobPaths, readJobFileWith, isRecord, isSafePath, safeInt, hex64, text, validPartitions, canonical } from './job'
+import { JOB_FILE, jobPaths, jobPartitions, readJobFileWith, isRecord, isSafePath, safeInt, hex64, text, validPartitions, canonical } from './job'
 import { isInside, isValidDriveId } from './guard'
 import { partitionsMatch } from './check'
 import { copyCard, COPY_KIND, COPY_VERSION, type CopyOutcome, type ReadOnlyCard } from './copy-card'
@@ -62,7 +62,8 @@ export function validateCopyJob(raw: unknown, platform: NodeJS.Platform): { ok: 
   return { ok: true, job: raw as unknown as CopyJob }
 }
 
-export async function writeCopyJob(folder: string, fields: CopyFields, platform: NodeJS.Platform = process.platform): Promise<string> {
+export async function writeCopyJob(folder: string, input: CopyFields, platform: NodeJS.Platform = process.platform): Promise<string> {
+  const fields: CopyFields = { ...input, partitions: jobPartitions(input.partitions) }
   const job = { version: COPY_VERSION, kind: COPY_KIND, ...fields, digest: copyDigest(fields) }
   const verdict = validateCopyJob(job, platform)
   if (!verdict.ok) throw new Error(`refusing to write an invalid copy job: ${verdict.reason}`)

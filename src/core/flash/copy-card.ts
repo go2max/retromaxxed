@@ -130,9 +130,10 @@ export interface CopyRecord {
 export function namesFor(baseName: string): { image: string; record: string; imageTemp: string; recordTemp: string } {
   return {
     image: `${baseName}.img`,
-    record: `${baseName}.json`,
+    // The record is named after the copy file, as the readers look for it (fill-source checkCopyRecord, compose.ts): x.img.json.
+    record: `${baseName}.img.json`,
     imageTemp: `${baseName}.img.partial`,
-    recordTemp: `${baseName}.json.partial`
+    recordTemp: `${baseName}.img.json.partial`
   }
 }
 

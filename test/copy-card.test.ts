@@ -78,7 +78,7 @@ describe('a whole-card copy', () => {
   it('the record has size, checksum, date and the card layout; no serial numbers', async () => {
     const o = base()
     await copyCard(o)
-    const text = readFileSync(join(o.destFolder, 'old-card.json'), 'utf8')
+    const text = readFileSync(join(o.destFolder, 'old-card.img.json'), 'utf8')
     const record = JSON.parse(text) as Record<string, unknown>
     expect(record).toMatchObject({ format: 'rk3326-card-copy', version: 1, file: 'old-card.img', bytes: CARD_BYTES, sha256: CARD_SHA })
     expect(record.date).toMatch(/^\d{4}-\d{2}-\d{2}$/)
