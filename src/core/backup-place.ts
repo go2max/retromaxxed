@@ -1,11 +1,13 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream, createWriteStream as realCreateWriteStream } from 'node:fs'
 import { lstat, mkdir, open, readdir, readFile, realpath, rename, rm, stat, statfs, unlink, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { dirname, resolve, sep } from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { TEMP_SUFFIX } from './backup'
 import { realpathOfNearest } from './real-path'
+import type { Drive } from './types'
 
 /**
  * Where backups and save copies are kept. The app picks the folder with the system's own window; this file
@@ -32,6 +34,7 @@ export type PlaceProblem =
   | 'not-writable'
   | 'other-computer'
   | 'mark-unreadable'
+  | 'overlap'
 
 export interface MountLine {
   mount: string
@@ -49,11 +52,46 @@ export interface PlaceRules {
   mounts?: MountLine[]
   /** The home folder. Used to skip app folders that contain it. */
   home?: string
+  /** The folder in use now. The new folder may not be inside it, nor it inside the new one. */
+  current?: string
 }
 
 export type PlaceCheck =
-  | { ok: true; folder: string; freeBytes: number | null; marked: boolean }
+  | { ok: true; folder: string; freeBytes: number | null; marked: boolean; viaLink: boolean }
   | { ok: false; reason: PlaceProblem }
+
+/** The state of the chosen folder, as the app last found it. */
+export type PlaceState =
+  | { kind: 'ok'; folder: string; freeBytes: number | null }
+  | { kind: 'missing'; folder: string }
+  | { kind: 'unusable'; folder: string; reason: string }
+  | { kind: 'settings-unreadable' }
+
+/** Folders where a card or a removable drive is mounted, on any system. Refused even when the drive list can't say. */
+export const CARD_ROOTS = ['/media', '/run/media', '/mnt', '/Volumes']
+
+/**
+ * The mount folders the app must refuse: every partition of each drive that is removable, or whose removable
+ * flag is unknown. The system's own drive is never refused, nor an internal drive that says it is not removable.
+ */
+export function forbiddenMounts(drives: Drive[]): string[] {
+  const out: string[] = []
+  for (const drive of drives) {
+    if (drive.system || drive.removable === false) continue
+    for (const partition of drive.partitions) if (partition.mountPath) out.push(partition.mountPath)
+  }
+  return out
+}
+
+/**
+ * The folder to use right now, or null. Checked with a plain existence test on every use, so a folder that went
+ * away after the last look is never created again. Nothing is written here.
+ */
+export function readyVault(state: PlaceState, exists: (path: string) => boolean = existsSync): { vault: string | null; state: PlaceState } {
+  if (state.kind !== 'ok') return { vault: null, state }
+  if (exists(state.folder)) return { vault: state.folder, state }
+  return { vault: null, state: { kind: 'missing', folder: state.folder } }
+}
 
 /** Network file-system types. A share that is not mounted is "missing"; a mounted one is refused here. */
 const NETWORK_TYPES = /^(cifs|smb3?|nfs4?|sshfs|fuse\.sshfs|davfs2?|9p)$/
@@ -116,7 +154,7 @@ export async function writePlaceMark(folder: string, computer: string): Promise<
  * missing or can't be read says so; it is never treated as empty.
  */
 export async function checkPlace(picked: string, rules: PlaceRules): Promise<PlaceCheck> {
-  const folder = resolve(picked)
+  let folder = resolve(picked)
   if (process.platform === 'win32' && folder.startsWith('\\\\')) return fail('network')
   if (process.platform === 'linux' && rules.mounts) {
     const real = await realpathOfNearest(folder)
@@ -133,17 +171,20 @@ export async function checkPlace(picked: string, rules: PlaceRules): Promise<Pla
   } catch (error) {
     return fail((error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'unreadable')
   }
-  if (info.isSymbolicLink()) return fail('link')
-  if (!info.isDirectory()) return fail('not-folder')
+  // A link (on a Mac, ~/Dropbox is often one) is followed to the real folder, and every check runs on that.
+  const viaLink = info.isSymbolicLink()
 
   let real: string
   try {
     real = await realpath(folder)
-  } catch {
-    return fail('unreadable')
+    folder = real
+    info = await stat(real)
+  } catch (error) {
+    return fail((error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'unreadable')
   }
-  if (fold(real) !== fold(folder)) return fail('link')
+  if (!info.isDirectory()) return fail('not-folder')
 
+  if (CARD_ROOTS.some((root) => within(real, root))) return fail('on-card')
   for (const card of rules.forbidden) {
     if (within(real, await realpathOfNearest(card))) return fail('on-card')
   }
@@ -151,6 +192,11 @@ export async function checkPlace(picked: string, rules: PlaceRules): Promise<Pla
     const appReal = await realpathOfNearest(app)
     const containsHome = rules.home ? within(rules.home, appReal) : false
     if (!containsHome && within(real, appReal)) return fail('inside-app')
+  }
+  if (rules.current) {
+    const cur = await realpathOfNearest(resolve(rules.current))
+    const same = fold(cur) === fold(real)
+    if (!same && (within(real, cur) || within(cur, real))) return fail('overlap')
   }
 
   try {
@@ -169,7 +215,7 @@ export async function checkPlace(picked: string, rules: PlaceRules): Promise<Pla
 
   const s = await statfs(folder).catch(() => null)
   const freeBytes = s ? Number(s.bavail) * Number(s.bsize) : null
-  return { ok: true, folder, freeBytes, marked: mark !== null }
+  return { ok: true, folder, freeBytes, marked: mark !== null, viaLink }
 }
 
 // ---------------------------------------------------------------- copying

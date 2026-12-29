@@ -5,10 +5,15 @@ import { tmpdir } from 'node:os'
 import { dirname, join, sep } from 'node:path'
 import { Readable, Writable } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Drive } from '../src/core/types'
 import {
+  CARD_ROOTS,
   checkPlace,
   copyVerified,
+  forbiddenMounts,
   listCopyFiles,
+  readyVault,
+  type PlaceState,
   onDisk,
   parseMounts,
   PLACE_MARK_FILE,
@@ -115,10 +120,88 @@ describe('checkPlace: refusals', () => {
     expect(await checkPlace(file, rules())).toEqual({ ok: false, reason: 'not-folder' })
   })
 
-  it('refuses a link to a folder, however it is made', async () => {
-    const link = join(root, 'link to new')
+  it('follows a link to the real folder, runs every check on it, and reports it as a link', async () => {
+    const link = join(root, 'Dropbox')
     await symlink(newFolder, link, process.platform === 'win32' ? 'junction' : 'dir')
-    expect(await checkPlace(link, rules())).toEqual({ ok: false, reason: 'link' })
+    const check = await checkPlace(link, rules())
+    expect(check).toMatchObject({ ok: true, folder: newFolder, viaLink: true })
+    // The real folder's own checks still apply: a link into the app is refused.
+    const app = join(root, 'app');
+    await mkdir(app)
+    const inApp = join(app, 'into-app')
+    await symlink(inApp, join(root, 'link to app'), process.platform === 'win32' ? 'junction' : 'dir').catch(() => {})
+    await mkdir(inApp)
+    expect(await checkPlace(join(root, 'link to app'), rules({ appFolders: [app] }))).toEqual({ ok: false, reason: 'inside-app' })
+  })
+
+  it('a link that points to nothing says the folder is missing', async () => {
+    const dangling = join(root, 'dangling')
+    await symlink(join(root, 'nowhere'), dangling, process.platform === 'win32' ? 'junction' : 'dir').catch(() => {})
+    expect(await checkPlace(dangling, rules())).toEqual({ ok: false, reason: 'missing' })
+  })
+
+  it('refuses a new folder inside the current one, and the current one inside the new one, but not the same folder', async () => {
+    const inside = join(newFolder, 'deeper')
+    await mkdir(inside)
+    expect(await checkPlace(inside, rules({ current: newFolder }))).toEqual({ ok: false, reason: 'overlap' })
+    expect(await checkPlace(newFolder, rules({ current: inside }))).toEqual({ ok: false, reason: 'overlap' })
+    expect((await checkPlace(newFolder, rules({ current: newFolder }))).ok).toBe(true)
+    const sibling = join(root, 'sibling')
+    await mkdir(sibling)
+    expect((await checkPlace(sibling, rules({ current: newFolder }))).ok).toBe(true)
+  })
+
+  it('refuses folders under the usual card and drive roots even when the drive list says nothing', () => {
+    for (const path of ['/media/user/SD', '/run/media/user/SD', '/mnt/usb', '/Volumes/Card']) {
+      expect(CARD_ROOTS.some((root) => within(path, root))).toBe(true)
+    }
+    expect(CARD_ROOTS.some((root) => within('/home/user/Backups', root))).toBe(false)
+  })
+
+  it('forbids only removable drives and drives whose removable flag is unknown, never the system drive', () => {
+    const drive = (mounts: string[], extra: Record<string, unknown>) =>
+      ({ id: 'x', name: 'x', size: 1, bus: 'x', removable: null, system: false, partitions: mounts.map((m) => ({ label: null, filesystem: null, size: 1, mountPath: m })), ...extra }) as unknown as Drive
+    const drives = [
+      drive(['/'], { system: true, removable: false }),
+      drive(['/home'], { removable: false }),
+      drive(['/media/user/SD'], { removable: true }),
+      drive(['/mnt/unknown'], { removable: null })
+    ]
+    expect(forbiddenMounts(drives)).toEqual(['/media/user/SD', '/mnt/unknown'])
+  })
+
+  it('a home folder on an internal partition is allowed while the card next to it is refused', async () => {
+    const internalHome = join(root, 'home partition')
+    const card = join(root, 'card')
+    await mkdir(join(internalHome, 'Backups'), { recursive: true })
+    await mkdir(card)
+    const drives = [
+      { id: 'a', name: 'a', size: 1, bus: 'x', removable: false, system: false, partitions: [{ label: null, filesystem: null, size: 1, mountPath: internalHome }] },
+      { id: 'b', name: 'b', size: 1, bus: 'x', removable: true, system: false, partitions: [{ label: null, filesystem: null, size: 1, mountPath: card }] }
+    ] as unknown as Drive[]
+    const forbidden = forbiddenMounts(drives)
+    expect((await checkPlace(join(internalHome, 'Backups'), rules({ forbidden }))).ok).toBe(true)
+    expect(await checkPlace(card, rules({ forbidden }))).toEqual({ ok: false, reason: 'on-card' })
+  })
+
+  it('a folder removed after a good look is not created again, and the vault is closed', async () => {
+    const synced = join(root, 'synced')
+    await mkdir(synced)
+    const good = await checkPlace(synced, rules())
+    expect(good.ok).toBe(true)
+    await rm(synced, { recursive: true })
+    const state: PlaceState = { kind: 'ok', folder: synced, freeBytes: null }
+    const after = readyVault(state)
+    expect(after.vault).toBeNull()
+    expect(after.state).toEqual({ kind: 'missing', folder: synced })
+    expect(existsSync(synced)).toBe(false)
+    expect(await checkPlace(synced, rules())).toEqual({ ok: false, reason: 'missing' })
+    expect(existsSync(synced)).toBe(false)
+  })
+
+  it('a folder that is still there is used as it is', () => {
+    expect(readyVault({ kind: 'ok', folder: newFolder, freeBytes: 1 }).vault).toBe(newFolder)
+    expect(readyVault({ kind: 'missing', folder: newFolder }).vault).toBeNull()
   })
 
   it('refuses a folder on a card or removable drive the app lists, and anything inside it', async () => {

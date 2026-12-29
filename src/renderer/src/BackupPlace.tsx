@@ -14,7 +14,8 @@ const REFUSED: Record<string, string> = {
   network: 'That is a network place. It is not supported; pick a folder on this computer.',
   'not-writable': "The app can't write to that folder, so it was not chosen.",
   'other-computer': 'That folder was written by another computer. Two computers writing to one synced folder is not supported.',
-  'mark-unreadable': "The folder's mark file couldn't be read, so it can't be used safely."
+  'mark-unreadable': "The folder's mark file couldn't be read, so it can't be used safely.",
+  overlap: 'That folder is inside the current backup folder, or the current one is inside it. Pick a separate folder.'
 }
 
 const PROBLEM_WORDS: Record<string, string> = {
@@ -177,6 +178,7 @@ export function BackupPlace({ status, setStatus, refresh }: { status: PlaceStatu
             Google Drive will upload them. Saves can hold a name typed in a game, and whoever can open this folder can read them.
           </p>
           <p>Use this folder from one computer only. Two computers writing to one synced folder isn't supported.</p>
+          {pending.viaLink && <p className="muted">The folder you picked is a link. The real folder, {pending.name}, is used.</p>}
           {pending.sameAsNow && <p className="muted">This is already the folder in use.</p>}
           {!pending.sameAsNow && pending.copies > 0 && (
             <p>

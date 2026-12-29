@@ -531,7 +531,7 @@ export type PlaceStatus = {
 export type PlaceChoice =
   | { outcome: 'cancelled' }
   | { outcome: 'refused'; reason: string; name: string }
-  | { outcome: 'picked'; name: string; freeBytes: number | null; marked: boolean; copies: number; unreadable: number; sameAsNow: boolean }
+  | { outcome: 'picked'; name: string; freeBytes: number | null; marked: boolean; copies: number; unreadable: number; sameAsNow: boolean; viaLink: boolean }
 
 /** The result of moving to the picked folder. */
 export type PlaceMove =

@@ -2,20 +2,24 @@ import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent } from 'el
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import {
   checkPlace,
   copyVerified,
+  forbiddenMounts,
   listCopyFiles,
   parseMounts,
+  readyVault,
   removeCopied,
   writePlaceMark,
   type CopyEntry,
   type PlaceCheck,
-  type PlaceRules
+  type PlaceRules,
+  type PlaceState
 } from '../core/backup-place'
 import { listDrives } from '../core/drives'
 import { TEMP_SUFFIX } from '../core/backup'
+import { realpathOfNearest } from '../core/real-path'
 
 /**
  * The backup and save-copy folder the owner chose. Its path lives only here, in the app's data folder.
@@ -35,11 +39,6 @@ interface Settings {
   privacyAccepted: boolean
 }
 
-export type PlaceState =
-  | { kind: 'ok'; folder: string; freeBytes: number | null }
-  | { kind: 'missing'; folder: string }
-  | { kind: 'unusable'; folder: string; reason: string }
-  | { kind: 'settings-unreadable' }
 
 /** Short words the window shows. Each problem has one plain sentence. */
 export const PLACE_WORDS: Record<string, string> = {
@@ -52,7 +51,8 @@ export const PLACE_WORDS: Record<string, string> = {
   network: 'That is a network place. It is not supported; pick a folder on this computer.',
   'not-writable': "The app can't write to that folder.",
   'other-computer': 'That folder was written by another computer. Two computers writing to one synced folder is not supported.',
-  'mark-unreadable': "The folder's mark file couldn't be read, so it can't be used safely."
+  'mark-unreadable': "The folder's mark file couldn't be read, so it can't be used safely.",
+  overlap: 'That folder is inside the current backup folder, or the current one is inside it. Pick a separate folder.'
 }
 
 let settings: Settings | null = null
@@ -111,17 +111,14 @@ async function chosenFolder(): Promise<string> {
 /** Everything a card or a removable drive is mounted at, from the app's own drive list. */
 async function placeRules(): Promise<PlaceRules> {
   const s = await loadSettings()
-  const forbidden: string[] = []
-  for (const drive of await listDrives()) {
-    for (const partition of drive.partitions) if (partition.mountPath) forbidden.push(partition.mountPath)
-  }
+  const forbidden = forbiddenMounts(await listDrives())
   const appFolders = [app.getPath('userData'), app.getAppPath(), dirname(process.execPath), process.resourcesPath, process.env.PORTABLE_EXECUTABLE_DIR]
     .filter((p): p is string => typeof p === 'string' && p.length > 0)
   let mounts
   if (process.platform === 'linux') {
     mounts = parseMounts(await readFile('/proc/mounts', 'utf8').catch(() => ''))
   }
-  return { forbidden, appFolders, computer: s.computer, mounts, home: homedir() }
+  return { forbidden, appFolders, computer: s.computer, mounts, home: homedir(), current: await chosenFolder() }
 }
 
 /**
@@ -149,9 +146,14 @@ export async function refreshPlace(): Promise<PlaceState> {
   return state
 }
 
-/** The folder backups and save copies go to, or null while the chosen place isn't ready. Reads a cached state. */
+/**
+ * The folder backups and save copies go to, or null while the chosen place isn't there. Called right before each
+ * use: a folder that went away since the last look is not created again, and the state says it is missing.
+ */
 export function currentVault(): string | null {
-  return state.kind === 'ok' ? state.folder : null
+  const next = readyVault(state)
+  state = next.state
+  return next.vault
 }
 
 /** Why the place isn't ready, in the words the backup result uses. */
@@ -211,12 +213,23 @@ export function registerBackupPlace(busy: { claim: () => boolean; release: () =>
       return { outcome: 'refused', reason: 'unreadable', name: displayName(folder) }
     }
     if (!check.ok) return { outcome: 'refused', reason: check.reason, name: displayName(folder) }
+    // The name is the real folder's, even when the choice was a link to it.
     const current = await chosenFolder()
-    const listed = current === check.folder ? null : await listCopyFiles(current).catch(() => null)
+    const sameAsNow = (await realpathOfNearest(resolve(current))) === check.folder
+    const listed = sameAsNow ? null : await listCopyFiles(current).catch(() => null)
     const count = listed ? listed.files.length : 0
     const unreadable = listed ? listed.problems.length : 0
     pending = { folder: check.folder, freeBytes: check.freeBytes, marked: check.marked, copies: count, unreadable }
-    return { outcome: 'picked', name: displayName(check.folder), freeBytes: check.freeBytes, marked: check.marked, copies: count, unreadable, sameAsNow: current === check.folder }
+    return {
+      outcome: 'picked',
+      name: displayName(check.folder),
+      freeBytes: check.freeBytes,
+      marked: check.marked,
+      copies: count,
+      unreadable,
+      sameAsNow,
+      viaLink: check.viaLink
+    }
   })
 
   ipcMain.handle('backup-place:cancel-choice', async () => {
