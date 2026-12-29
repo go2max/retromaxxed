@@ -15,6 +15,7 @@
  */
 import { appendVerified } from './verified-write'
 import { isSaveFileName } from './saves'
+import type { FillSource } from './fill-source'
 import { createHash, randomBytes } from 'node:crypto'
 import {
   lstat,
@@ -133,7 +134,7 @@ const MAX_HISTORY_NAMES = 500
 /** Free space kept back on the target, on top of the files' own size. */
 const SPACE_MARGIN = 256 * 1024 * 1024
 /** Computer metadata, not game data. Skipped everywhere. */
-const JUNK = new Set(['system volume information', '.trashes', '.spotlight-v100', '.fseventsd'])
+const JUNK = new Set(['system volume information', '.trashes', '.spotlight-v100', '.fseventsd', '.metadata_never_index'])
 /** Folders that save data lives in on a PSP or in a save-state folder. Saves are copied first. */
 const SAVE_FOLDERS = new Set(['savedata', 'ppsspp_state', 'savestates'])
 const SETTINGS_BACKUP = 'arkosbackup.tar.gz'
@@ -544,6 +545,10 @@ export interface SourceFile {
   mtimeMs: number
   /** Known from a saved folder's manifest. Null when the source is the card itself. */
   sha256: string | null
+  /** A card copy (or other FillSource) to read the bytes from instead of `abs`. */
+  source?: FillSource
+  /** The file's path inside that source. */
+  sourceRel?: string
 }
 
 export interface Job {
@@ -561,6 +566,9 @@ export interface Job {
   size: number
   mtimeMs: number
   sha256: string | null
+  /** When set, the bytes come from this source at sourceRel, and `abs` is not used. */
+  source?: FillSource
+  sourceRel?: string
 }
 
 interface Refusal {
@@ -1276,10 +1284,41 @@ async function copyNew(job: Job, dest: string, ctx: Ctx, replace: boolean): Prom
   }
 }
 
+/** The reads the copy needs from a source file: the same calls as a FileHandle, so one code path serves both. */
+interface ReadHandle {
+  read(buf: Buffer, offset: number, length: number, position: null): Promise<{ bytesRead: number }>
+  close(): Promise<void>
+}
+
+/** Turns an ordered stream of chunks into ReadHandle reads. Errors from the stream come out of read(). */
+function streamHandle(stream: AsyncIterable<Uint8Array>): ReadHandle {
+  const iter = stream[Symbol.asyncIterator]()
+  let pending: Uint8Array | null = null
+  let at = 0
+  return {
+    async read(buf, offset, length) {
+      if (!pending || at >= pending.length) {
+        const next = await iter.next()
+        if (next.done) return { bytesRead: 0 }
+        pending = next.value
+        at = 0
+      }
+      const n = Math.min(length, pending.length - at)
+      buf.set(pending.subarray(at, at + n), offset)
+      at += n
+      return { bytesRead: n }
+    },
+    async close() {
+      await iter.return?.(undefined)
+    }
+  }
+}
+
 /** Opens the source file. A source folder that has vanished means the card was pulled: that stops the copy. */
-async function openSource(job: Job): Promise<FileHandle> {
+async function openSource(job: Job): Promise<ReadHandle> {
+  if (job.source && job.sourceRel !== undefined) return streamHandle(job.source.open(job.sourceRel))
   try {
-    return await open(job.abs, 'r')
+    return (await open(job.abs, 'r')) as unknown as ReadHandle
   } catch {
     await sourceGone(job)
     throw new SourceFault(`${job.rel} couldn't be read, so it was left out.`)
@@ -1291,7 +1330,7 @@ async function sourceGone(job: Job): Promise<void> {
 }
 
 /** Copies from the source handle to the temporary file, hashing as it goes. Source errors become SourceFault. */
-async function pump(src: FileHandle, out: FileHandle, job: Job, ctx: Ctx): Promise<{ sha256: string; size: number }> {
+async function pump(src: ReadHandle, out: FileHandle, job: Job, ctx: Ctx): Promise<{ sha256: string; size: number }> {
   const hash = createHash('sha256')
   const buf = ctx.buf
   let size = 0
@@ -1327,24 +1366,30 @@ async function writeAll(out: FileHandle, buf: Buffer, n: number): Promise<void> 
 async function hashFile(abs: string, ctx: Ctx): Promise<{ sha256: string; size: number }> {
   const handle = await open(abs, 'r')
   try {
-    const hash = createHash('sha256')
-    const buf = ctx.buf
-    let size = 0
-    for (;;) {
-      throwIfCancelled(ctx)
-      const { bytesRead } = await handle.read(buf, 0, CHUNK, null)
-      if (bytesRead === 0) break
-      size += bytesRead
-      hash.update(buf.subarray(0, bytesRead))
-    }
-    return { sha256: hash.digest('hex'), size }
+    return await hashStream(handle as unknown as ReadHandle, ctx)
   } finally {
     await handle.close().catch(() => {})
   }
 }
 
+/** Hashes everything a read handle gives, in chunks. Used for the source's own bytes, folder or card copy. */
+async function hashStream(handle: ReadHandle, ctx: Ctx): Promise<{ sha256: string; size: number }> {
+  const hash = createHash('sha256')
+  const buf = ctx.buf
+  let size = 0
+  for (;;) {
+    throwIfCancelled(ctx)
+    const { bytesRead } = await handle.read(buf, 0, CHUNK, null)
+    if (bytesRead === 0) break
+    size += bytesRead
+    hash.update(buf.subarray(0, bytesRead))
+  }
+  return { sha256: hash.digest('hex'), size }
+}
+
 async function hashSource(job: Job, ctx: Ctx): Promise<{ sha256: string; size: number }> {
   try {
+    if (job.source && job.sourceRel !== undefined) return await hashStream(streamHandle(job.source.open(job.sourceRel)), ctx)
     return await hashFile(job.abs, ctx)
   } catch (error) {
     if (error instanceof Stop) throw error
@@ -1528,7 +1573,9 @@ export function toJob(file: SourceFile, labelText: string, folderName: string, r
     abs: file.abs,
     size: file.size,
     mtimeMs: file.mtimeMs,
-    sha256: file.sha256
+    sha256: file.sha256,
+    source: file.source,
+    sourceRel: file.sourceRel
   }
 }
 

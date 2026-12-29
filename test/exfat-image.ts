@@ -220,7 +220,7 @@ export function buildVolume(spec: VolumeSpec = {}): Built {
     })
   }
   const setFor = (node: Node): Uint8Array[] => {
-    const nameChars = Array.from(node.name, (ch) => ch.charCodeAt(0))
+    const nameChars = Array.from({ length: node.name.length }, (_, k) => node.name.charCodeAt(k)) // UTF-16 units, emoji included
     const nameEntries = Math.max(1, Math.ceil(nameChars.length / 15))
     const contiguous = node.clusters.every((c, i) => c === (node.clusters[0] ?? 0) + i)
     const dataLength = node.isFolder ? CLUSTER * node.clusters.length : node.bytes

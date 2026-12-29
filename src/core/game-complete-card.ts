@@ -1,3 +1,4 @@
+import type { FillSource, RandomFile } from './fill-source'
 import { open } from 'node:fs/promises'
 import { checkComplete, type CompleteVerdict } from './game-complete'
 import { scanPortFolders, type PortProblem } from './ports-complete'
@@ -7,6 +8,21 @@ import { scanPortFolders, type PortProblem } from './ports-complete'
  * parts are read, and it is closed. Games are checked one after another, with progress and a stop.
  * Rows carry the game's id (its path inside the games partition, "/" separators) and never a computer path.
  */
+
+/** A card file opened for reads. `size` is the file's own size at open time. */
+async function openFolderFile(abs: string): Promise<RandomFile | null> {
+  const handle = await open(abs, 'r').catch(() => null)
+  if (!handle) return null
+  return {
+    size: (await handle.stat()).size,
+    async read(offset, length) {
+      const buf = Buffer.alloc(length)
+      const { bytesRead } = await handle.read(buf, 0, length, offset)
+      return new Uint8Array(buf.subarray(0, bytesRead))
+    },
+    close: () => handle.close()
+  }
+}
 
 export const MAX_CARD_GAMES = 10_000
 
@@ -47,13 +63,14 @@ const PORT_FOLDERS = new Set(['ports'])
 export async function checkCardGames(
   root: string,
   games: CardGame[],
-  options: { signal?: AbortSignal; progress?: (done: number, total: number) => void } = {}
+  options: { signal?: AbortSignal; progress?: (done: number, total: number) => void; source?: FillSource } = {}
 ): Promise<CardCompleteResult> {
   const base = root.replace(/[\\/]+$/, '')
   const list = games.slice(0, MAX_CARD_GAMES)
   const rows: CardGameRow[] = []
   // Ports: scripts and their folders are judged by ports-complete.ts (bytes on the card only).
-  const portProblems: PortProblem[] = games.some((g) => PORT_FOLDERS.has(g.consoleFolder.toLowerCase()))
+  // A card copy has no folder to scan for ports, so its ports get the 'can't tell' verdict, never a false 'complete'.
+  const portProblems: PortProblem[] = !options.source && games.some((g) => PORT_FOLDERS.has(g.consoleFolder.toLowerCase()))
     ? (await scanPortFolders([{ mountPath: base, label: 'games' }])).flatMap((f) => f.problems)
     : []
   let stopped = false
@@ -87,16 +104,15 @@ export async function checkCardGames(
       options.progress?.(i + 1, list.length)
       continue
     }
-    const handle = await open(`${base}/${game.id}`, 'r').catch(() => null)
+    // A source (a card copy) is read through its own random reads; otherwise the card's folder is read as before.
+    const handle: RandomFile | null = options.source
+      ? await options.source.openAt(game.id).catch(() => null)
+      : await openFolderFile(`${base}/${game.id}`)
     if (handle) {
       try {
         // The size is the file's own size now, not the listing's: a file changed since the listing is judged as it is.
-        const size = (await handle.stat()).size
-        const found = await checkComplete(game.fileName, size, async (offset, length) => {
-          const buf = Buffer.alloc(length)
-          const { bytesRead } = await handle.read(buf, 0, length, offset)
-          return buf.subarray(0, bytesRead)
-        }, { folder: game.consoleFolder })
+        const size = handle.size
+        const found = await checkComplete(game.fileName, size, async (offset, length) => Buffer.from(await handle.read(offset, length)), { folder: game.consoleFolder })
         verdict = found.verdict
         reason = found.reason
         share = found.share
