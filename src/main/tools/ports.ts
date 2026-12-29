@@ -55,6 +55,7 @@ const list: ToolAction = async (context: ToolContext) => {
     folderFound: found.folderFound,
     complete: found.complete,
     unreadable: found.unreadable.length,
+    leftoverSaves: found.leftoverSaves,
     rows: rows.map((r, id) => ({
       id,
       name: r.name,
@@ -117,6 +118,7 @@ const preview: ToolAction = async (context, args) => {
     status: 'previewed',
     planId,
     names: result.names,
+    keptSaves: result.keptSaves,
     bytes: result.plan.bytes,
     files: result.plan.steps.length,
     skipped: result.plan.skipped

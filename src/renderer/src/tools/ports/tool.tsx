@@ -23,6 +23,7 @@ interface Listing {
   complete: boolean
   unreadable: number
   folderFound: boolean
+  leftoverSaves: number
 }
 
 const PROBLEM_TEXT: Record<string, string> = {
@@ -51,7 +52,7 @@ function Screen({ run, cancel }: ToolScreenProps) {
   const [listing, setListing] = useState<Listing | null>(null)
   const [picked, setPicked] = useState<Record<number, boolean>>({})
   const [shown, setShown] = useState<Record<number, string | null>>({})
-  const [preview, setPreview] = useState<{ planId: string; names: string[]; bytes: number; files: number; skipped: string[] } | null>(null)
+  const [preview, setPreview] = useState<{ planId: string; names: string[]; bytes: number; files: number; skipped: string[]; keptSaves: { name: string; count: number }[] } | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
 
@@ -137,6 +138,7 @@ function Screen({ run, cancel }: ToolScreenProps) {
         <section aria-label="Ports">
           {!listing.folderFound && <p>There is no ports folder on this card.</p>}
           {listing.folderFound && listing.rows.length === 0 && <p>No ports were found.</p>}
+          {listing.leftoverSaves > 0 && <p className="small">Saves of ports that are not on the card: {listing.leftoverSaves}</p>}
           {!listing.complete && <p className="callout" role="status">Some of this couldn&apos;t be read, so sizes may be incomplete.</p>}
           {listing.rows.length > 0 && (
             <table className="po-table">
@@ -169,7 +171,7 @@ function Screen({ run, cancel }: ToolScreenProps) {
                     </td>
                     <td className="po-num">{r.hasFolder ? sizeText(r.bytes) : 'No folder'}</td>
                     <td>
-                      <div>{STATUS_TEXT[r.status]}</div>
+                      <div>{r.status === 'unknown' && r.hasScript && r.hasFolder ? 'No port.json, so readiness is not known. Can be set aside.' : STATUS_TEXT[r.status]}</div>
                       {r.problems.map((p) => (
                         <div key={p} className="small">{PROBLEM_TEXT[p] ?? 'Check this port.'}</div>
                       ))}
@@ -199,6 +201,11 @@ function Screen({ run, cancel }: ToolScreenProps) {
           <p>
             Set aside {preview.names.join(', ')}: {preview.files} files, {sizeText(preview.bytes)}. Files are moved into the archive, not deleted. Undo is in History.
           </p>
+          {preview.keptSaves.map((k) => (
+            <p key={k.name} className="small">
+              {k.name}: its {k.count} {k.count === 1 ? 'save stays' : 'saves stay'} on the card, so it goes on where you left off if you add it again.
+            </p>
+          ))}
           {preview.skipped.map((s) => (
             <p key={s} className="small">{s}</p>
           ))}

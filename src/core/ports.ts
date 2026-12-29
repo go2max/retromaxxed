@@ -13,6 +13,7 @@
  */
 import { constants, type Dirent, type Stats } from 'node:fs'
 import { lstat, open, readdir, type FileHandle } from 'node:fs/promises'
+import { isSaveFileName, PSP_SAVE_FOLDERS } from './saves'
 
 /** A script or port.json bigger than this is read only in part, so it is not trusted for matching. */
 export const TEXT_MAX_BYTES = 64 * 1024
@@ -58,6 +59,19 @@ export interface PortsList {
   unreadable: string[]
   /** Card paths (relative) that are links. Links are never followed. */
   links: string[]
+  /** Save files left in folders whose port is not on the card. Shown as one quiet line, never as a broken port. */
+  leftoverSaves: number
+}
+
+/**
+ * True for a file that stays on the card when a port is set aside: a save, a game list, or any file inside a PSP
+ * save folder. Same rule as changes.ts (saves are never moved). `rel` is a card path with "/".
+ */
+export function isKeptSave(rel: string): boolean {
+  const parts = rel.split('/')
+  const name = parts[parts.length - 1] ?? ''
+  if (isSaveFileName(name) || name.toLowerCase() === 'gamelist.xml') return true
+  return parts.slice(0, -1).some((p) => PSP_SAVE_FOLDERS.has(p.toLowerCase()))
 }
 
 /** Cleans a name from a stranger's file: no control or bidi characters, no separators, short. */
@@ -180,7 +194,7 @@ async function readText(abs: string): Promise<{ text: string; truncated: boolean
 export async function listPorts(portsRoot: string): Promise<PortsList> {
   const top = await listDir(portsRoot)
   if (!top) {
-    return { rows: [], scriptCount: 0, folderCount: 0, complete: false, unreadable: [''], links: [] }
+    return { rows: [], scriptCount: 0, folderCount: 0, complete: false, unreadable: [''], links: [], leftoverSaves: 0 }
   }
   const unreadable: string[] = []
   const links: string[] = []
@@ -288,8 +302,15 @@ export async function listPorts(portsRoot: string): Promise<PortsList> {
   }
 
   // Folders with no script that belong to no port.
+  let leftoverSaves = 0
   for (const fname of folderInfo.keys()) {
     if (claimed.has(fname)) continue
+    // A folder that holds only saves (or nothing) is a leftover of a set-aside port: counted quietly, not a port.
+    const onlySaves = await onlySavesIn(`${portsRoot}/${fname}`)
+    if (onlySaves !== null) {
+      leftoverSaves += onlySaves
+      continue
+    }
     const m = await measureFolder(`${portsRoot}/${fname}`)
     rows.push({
       name: cleanName(fname),
@@ -311,8 +332,29 @@ export async function listPorts(portsRoot: string): Promise<PortsList> {
     folderCount: folders.length,
     complete: unreadable.length === 0,
     unreadable,
-    links
+    links,
+    leftoverSaves
   }
+}
+
+/** Number of save files in a folder when that folder holds nothing else (0 for an empty folder). Null otherwise. */
+async function onlySavesIn(abs: string): Promise<number | null> {
+  let count = 0
+  const stack = [abs]
+  while (stack.length > 0) {
+    const dir = stack.pop()!
+    const entries = await listDir(dir)
+    if (!entries) return null
+    for (const e of entries) {
+      if (e.kind === 'dir') {
+        // A PSP save folder's contents are one save: any file inside it counts as a save.
+        if (PSP_SAVE_FOLDERS.has(e.name.toLowerCase())) count++
+        else stack.push(`${dir}/${e.name}`)
+      } else if (e.kind === 'file' && isSaveFileName(e.name)) count++
+      else return null
+    }
+  }
+  return count
 }
 
 async function exists(abs: string): Promise<boolean> {

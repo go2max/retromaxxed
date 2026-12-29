@@ -12,7 +12,7 @@ import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { lstat, mkdir, open, readdir, readFile, rename, rmdir, stat, unlink, type FileHandle } from 'node:fs/promises'
 import { applyPlan, planFiles } from './changes'
-import { listPorts, type PortRow } from './ports'
+import { isKeptSave, listPorts, type PortRow } from './ports'
 import { checkDrive } from './safety'
 import { gamesPartitions } from './scan'
 import type { ApplyOutcome } from './types'
@@ -34,8 +34,10 @@ export interface PortFile {
 
 export interface PortTarget {
   row: PortRow
-  /** Card paths relative to the games partition root, for the script and folder files. */
+  /** Card paths relative to the games partition root, for the script and folder files that will move. */
   paths: string[]
+  /** Save files (and game lists) inside the port's folder. They stay on the card and are not moved. */
+  keptSaves: string[]
 }
 
 export type PortRefusal = { ok: false; reason: string } | { ok: true; target: PortTarget }
@@ -55,7 +57,7 @@ export async function portsFolderOf(root: string): Promise<{ abs: string; rel: s
 /** Lists the ports on the single games partition. Only reads. Refuses when the card has none, or more than one. */
 export async function listCardPorts(drive: Drive): Promise<
   | { ok: false; reason: string }
-  | { ok: true; rows: PortRow[]; complete: boolean; unreadable: string[]; folderFound: boolean; root: string; portsRel: string }
+  | { ok: true; rows: PortRow[]; complete: boolean; unreadable: string[]; folderFound: boolean; root: string; portsRel: string; leftoverSaves: number }
 > {
   const safety = checkDrive(drive)
   if (!safety.ok) return { ok: false, reason: safety.reason }
@@ -65,9 +67,9 @@ export async function listCardPorts(drive: Drive): Promise<
   }
   const root = partitions[0]!.mountPath!
   const folder = await portsFolderOf(root)
-  if (!folder) return { ok: true, rows: [], complete: true, unreadable: [], folderFound: false, root, portsRel: CARD_ROOT_NAME }
+  if (!folder) return { ok: true, rows: [], complete: true, unreadable: [], folderFound: false, root, portsRel: CARD_ROOT_NAME, leftoverSaves: 0 }
   const list = await listPorts(folder.abs)
-  return { ok: true, rows: list.rows, complete: list.complete, unreadable: list.unreadable, folderFound: true, root, portsRel: folder.rel }
+  return { ok: true, rows: list.rows, complete: list.complete, unreadable: list.unreadable, folderFound: true, root, portsRel: folder.rel, leftoverSaves: list.leftoverSaves }
 }
 
 /** Every file under a folder, as card paths. Refuses (null) when a link or an unreadable part is found. */
@@ -115,6 +117,7 @@ export async function targetFor(drive: Drive, row: PortRow): Promise<PortRefusal
     return { ok: false, reason: `${row.name} has a port.json that can't be read, so it can't be set aside safely.` }
   }
   const paths: string[] = []
+  const keptSaves: string[] = []
   const pr = listed.portsRel
   if (row.script) paths.push(`${pr}/${row.script}`)
   if (row.folder && !row.problems.includes('shared-folder')) {
@@ -122,11 +125,11 @@ export async function targetFor(drive: Drive, row: PortRow): Promise<PortRefusal
     if (files === null) {
       return { ok: false, reason: `${row.name} has a link or a file that can't be read, so it was not set aside.` }
     }
-    for (const f of files) paths.push(f.path)
+    for (const f of files) (isKeptSave(f.path) ? keptSaves : paths).push(f.path)
   }
   if (paths.length === 0) return { ok: false, reason: `${row.name} has nothing to set aside.` }
   if (paths.length > MAX_PORT_FILES) return { ok: false, reason: `${row.name} has more than ${MAX_PORT_FILES} files, so it can't be set aside at once.` }
-  return { ok: true, target: { row, paths } }
+  return { ok: true, target: { row, paths, keptSaves } }
 }
 
 /**
@@ -134,13 +137,19 @@ export async function targetFor(drive: Drive, row: PortRow): Promise<PortRefusal
  * person is never left with half a port on the card. The plan's skipped notes are checked too: any file the plan
  * would leave behind refuses that port.
  */
-export async function previewSetAside(drive: Drive, rows: PortRow[], reason: string): Promise<{ ok: true; plan: ChangePlan; names: string[] } | { ok: false; reason: string }> {
+export async function previewSetAside(
+  drive: Drive,
+  rows: PortRow[],
+  reason: string
+): Promise<{ ok: true; plan: ChangePlan; names: string[]; keptSaves: { name: string; count: number }[] } | { ok: false; reason: string }> {
   if (rows.length === 0) return { ok: false, reason: 'No ports were chosen.' }
   const paths: string[] = []
+  const keptSaves: { name: string; count: number }[] = []
   const seen = new Set<string>()
   for (const row of rows) {
     const t = await targetFor(drive, row)
     if (!t.ok) return { ok: false, reason: t.reason }
+    if (t.target.keptSaves.length > 0) keptSaves.push({ name: row.name, count: t.target.keptSaves.length })
     for (const p of t.target.paths) {
       if (seen.has(p.toLowerCase())) continue
       seen.add(p.toLowerCase())
@@ -153,7 +162,7 @@ export async function previewSetAside(drive: Drive, rows: PortRow[], reason: str
     const why = plan.skipped.length > 0 ? plan.skipped.join(' ') : 'Some files would stay behind.'
     return { ok: false, reason: `Not set aside, so nothing was moved. ${why}` }
   }
-  return { ok: true, plan, names: rows.map((r) => r.name) }
+  return { ok: true, plan, names: rows.map((r) => r.name), keptSaves }
 }
 
 /** Carries out a previewed plan. Undo is in History. */

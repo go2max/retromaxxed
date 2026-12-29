@@ -84,14 +84,21 @@ describe('set aside', () => {
     expect(await snapshot(root)).toEqual(before)
   })
 
-  it('refuses a port with save files inside, because saves are never moved, and moves nothing', async () => {
+  it('sets aside a port with saves: the game moves, the saves stay exactly where they are, undo is exact', async () => {
     await put('hero.sh', 'GAMEDIR=/roms/ports/hero\n')
     await put('hero/game.bin', 3000)
     await put('hero/saves/slot1.sav', 77)
     const drive = driveAt(root)
     const before = await snapshot(root)
     const preview = await previewSetAside(drive, [await rowNamed(drive, 'hero')], 'Set aside ports')
-    expect(preview.ok).toBe(false)
+    expect(preview.ok).toBe(true)
+    if (!preview.ok) return
+    expect(preview.keptSaves).toEqual([{ name: 'hero', count: 1 }])
+    expect(preview.plan.steps.map((s) => s.from).sort()).toEqual(['ports/hero.sh', 'ports/hero/game.bin'])
+    expect(await setAsideApply(drive, preview.plan)).toMatchObject({ status: 'done' })
+    expect(await readFile(join(root, 'ports/hero/saves/slot1.sav'))).toHaveLength(77)
+    const mine = (await listChanges(drive)).find((r) => r.id === preview.plan.id)!
+    expect((await undoChange(drive, mine.id)).status).toBe('done')
     expect(await snapshot(root)).toEqual(before)
   })
 

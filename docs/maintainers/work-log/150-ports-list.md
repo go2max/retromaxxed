@@ -11,18 +11,21 @@ New tool **Ports** (group "Check and repair"). Lists the ports on the card: name
 
 ## Decisions
 - Set aside uses the existing `planFiles` and `applyPlan` (moves, exact undo in History). Not the bulk change: bulk only adds files. Merged `origin/issue-34-theme-install` first, as asked.
-- Refused, never split: unknown ports, unreadable port.json, links inside, and any port with save files (saves never move). A shared folder moves only its script.
+- Saves stay put. A port with saves is set aside without its save files (and game lists): the game moves, the saves stay on the card, and the preview says so. Re-adding the port picks up where it left off. Undo is exact.
+- Refused, never split: unknown ports (no folder, or no script), unreadable port.json, and links inside. A shared folder moves only its script.
+- After a set-aside, a folder that holds only saves (or is empty) is not a port: it shows as one line, "Saves of ports that are not on the card: N". Folders are never deleted.
 - Backup copies the script and every file in the folder, saves included. Each copy is read back and compared by size and SHA-256. A mismatch removes what this backup wrote. Never overwrites.
 - Backup does not hold the busy flag (it only writes to the computer).
 
 ## Not done or not tested
-- Empty port folders stay on the card after a set-aside (moves don't remove folders). Test asserts this.
+- Emptied port folders stay on the card (moves don't remove folders, and folders the person made are not deleted).
 - Only one games partition is supported. Two partitions are refused with a message.
-- The screen was checked in the real app with made-up ports (list only). The set-aside preview, apply and Undo were covered by tests, not by a screenshot.
+- Real app, sample card copy, made-up ports: list, backup, preview, set aside, and Undo (History, "Put back") driven by script. Screenshots light 1080 and dark 640 of each step: /tmp/claude-0/s/511726110536/scratchpad/work/150/flow/ (`*-light1080.png`, `*-dark640.png`). Not checked at 640 light or 1080 dark.
 - Not run on a real handheld. "Ready to run" uses the port.json `rtr` field only.
 
 ## If this breaks, look at…
-- Wrong port matched or missing: `listPorts` in `src/core/ports.ts`.
+- Wrong port matched, or saves shown as a port: `listPorts` and `onlySavesIn` in `src/core/ports.ts`.
+- Saves moved, or saves refused: `isKeptSave` in `src/core/ports.ts`.
 - A port is set aside that should stay: `targetFor` in `src/core/ports-actions.ts`.
 - Backup says a copy didn't match: `backupPort` read-back step.
 - Window shows a stale list: `signatureOf` and `rowFor` in `src/main/tools/ports.ts`.

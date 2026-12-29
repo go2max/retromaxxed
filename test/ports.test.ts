@@ -88,6 +88,25 @@ describe('listing ports', () => {
     expect(r.problems).toContain('missing-items')
   })
 
+  it('counts save files left by a set-aside port quietly, not as a broken port', async () => {
+    await put('saves-only/slot1.sav', 5)
+    await put('saves-only/card.srm', 6)
+    await put('psp/ULUS/SAVEDATA/data.bin', 7)
+    await put('empty-dir/.keep-nothing/placeholder', 0)
+    await rm(join(ports, 'empty-dir/.keep-nothing/placeholder'))
+    const list = await listPorts(ports)
+    expect(list.leftoverSaves).toBe(3)
+    expect(list.rows.find((r) => r.folder === 'saves-only')).toBeUndefined()
+    expect(list.rows.find((r) => r.folder === 'psp')).toBeUndefined()
+  })
+
+  it('still lists a folder with a non-save file and no script as a port problem', async () => {
+    await put('stray/readme.txt', 'x')
+    const list = await listPorts(ports)
+    expect(row(list.rows, 'stray').problems).toEqual(['no-script'])
+    expect(list.leftoverSaves).toBe(0)
+  })
+
   it('marks a folder that two scripts share, so neither is set aside alone', async () => {
     await put('one.sh', 'GAMEDIR=/roms/ports/shared\n')
     await put('two.sh', 'GAMEDIR=/roms/ports/shared\n')
