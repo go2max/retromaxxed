@@ -49,6 +49,10 @@ mac:
   # silicon Macs call a downloaded app "damaged" and don't offer Open Anyway. The hardened runtime needs a real
   # certificate to load the app's own framework, so it is off.
   identity: '-'
+  # The game test program already has its own ad-hoc signature from the build. Signing it again would change the file, and
+  # its checksum (harness.sha256, compared before every run) would no longer match.
+  signIgnore:
+    - /test-run/harness$
   hardenedRuntime: false
   category: public.app-category.utilities
 linux:

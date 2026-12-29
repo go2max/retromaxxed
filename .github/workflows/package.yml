@@ -91,9 +91,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          found=$(find dist -path '*/resources/test-run/harness.sha256' | wc -l)
-          if [ "$found" -lt 1 ]; then echo "::error::no test-run harness was packaged"; exit 1; fi
-          find dist -path '*/resources/test-run/harness.sha256'
+          # On a Mac the folder is "Resources", so upper and lower case don't matter here.
+          found=$(find dist -ipath '*/resources/test-run/harness.sha256')
+          # One for each app: two on a Mac (Apple silicon and Intel), one elsewhere.
+          want=1; [ "$RUNNER_OS" != macOS ] || want=2
+          echo "$found"
+          if [ "$(printf '%s' "$found" | grep -c .)" -lt "$want" ]; then echo "::error::a packaged app has no test-run harness"; exit 1; fi
+          # Packaging and signing must leave the program as it was built: same checksum, and able to start.
+          while IFS= read -r sum; do
+            [ -n "$sum" ] || continue
+            (cd "$(dirname "$sum")" && shasum -a 256 -c harness.sha256)
+            if [ "$RUNNER_OS" != Windows ] && [ ! -x "$(dirname "$sum")/harness" ]; then echo "::error::the test-run harness can't be started"; exit 1; fi
+          done <<< "$found"
 
       - name: Smoke test (Windows portable .exe and zip)
         if: runner.os == 'Windows'

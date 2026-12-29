@@ -1,7 +1,8 @@
 /**
  * electron-builder hook, run after the app folder is made and before the archives are. It gives the 7za programs
  * the executable bit. Some npm installs leave it off (the copy this was written in had it off), and a 7za without
- * it cannot open archives. Windows has no such bit, so only the Unix names need the change.
+ * it cannot open archives. The game test program (resources/test-run/harness) loses the bit on its way through the build's
+ * artifacts, so it gets it back here too. Windows has no such bit, so only the Unix names need the change.
  * Nothing else is touched.
  */
 const { chmod, readdir, stat } = require('node:fs/promises')
@@ -25,6 +26,13 @@ exports.default = async function afterPack(context) {
     if ((info.mode & 0o111) === 0o111) continue
     await chmod(file, 0o755)
     changed++
+  }
+  const harness = join(context.packager.getResourcesDir(context.appOutDir), 'test-run', 'harness')
+  // Not every build carries it (see electron-builder.yml): without it there is nothing to do.
+  const there = await stat(harness).catch(() => null)
+  if (there?.isFile()) {
+    await chmod(harness, 0o755)
+    console.log('after-pack: made the game test program executable')
   }
   console.log(`after-pack: made ${changed} 7za program(s) executable under ${sevenZip}`)
 }
