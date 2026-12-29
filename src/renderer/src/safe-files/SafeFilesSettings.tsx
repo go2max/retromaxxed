@@ -104,7 +104,7 @@ export function SafeFilesSettings({ onExit }: { onExit: () => void }) {
       </p>
 
       {status && !status.canProtect && (
-        <p className="callout problem">
+        <p className="callout problem" role="status">
           This computer can't keep a key safely, so the app won't save one here.
         </p>
       )}
