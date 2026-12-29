@@ -11,6 +11,7 @@ import { formatSize } from './format'
 import { ShareButtons, ShareSection, useShare, type ShareState } from './SaveShare'
 import { LibraryPage } from './LibraryPage'
 import type { PreviewState, SaveVersion, SavesState } from './useSaves'
+import { HelpWord } from './help/HelpWord'
 
 const WHEN = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const DAY = new Intl.DateTimeFormat(undefined, { dateStyle: 'long' })
@@ -57,7 +58,7 @@ function SaveTimingNote() {
         Some games save your progress to the card only when you close them. If the handheld stops suddenly, that progress can be lost.
       </p>
       <p className="muted small">
-        To write in-game saves to the card as you play, turn on <strong>Write in-game saves to the card</strong> in the handheld app's settings, under Saving. You can turn it off again there.
+        To write <HelpWord id="save-file">in-game saves</HelpWord> to the card as you play, turn on <strong>Write in-game saves to the card</strong> in the handheld app's settings, under Saving. You can turn it off again there.
       </p>
       <MoreChoices title="Technical details">
         <p className="muted small">

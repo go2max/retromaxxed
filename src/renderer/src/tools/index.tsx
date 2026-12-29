@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ComponentType, type Muta
 import { matchesText } from '../../../core/search'
 import type { ToolResult } from '../../../core/tool-types'
 import { LEAVE_TEXT } from './edit-details/fields'
-import { HelpWithPage } from '../help/HelpWord'
+import { HelpWithPage, ToolProblemHelp } from '../help/HelpWord'
 import { PROBLEM_TEXT } from '../../../core/help-problems'
 import './tools.css'
 
@@ -117,6 +117,7 @@ export function ToolsTab({
           <p className="muted">{open.summary}</p>
         </div>
         <HelpWithPage page={open.id} />
+        <ToolProblemHelp />
         <open.Screen driveId={driveId} run={run} cancel={() => void window.studio.cancelTool(open.id)} progress={progress} openTool={setOpenId} onUnsaved={setUnsaved} />
       </section>
     )

@@ -15,8 +15,8 @@ export const PROBLEM_TEXT: Record<ProblemReason, string> = {
 
 /** The Help entry id for each message. Null when no entry explains it yet. */
 export const PROBLEM_HELP: Record<ProblemReason, string | null> = {
-  busy: null,
+  busy: 'problem-card-busy',
   'card-gone': 'sd-card',
-  cancelled: null,
-  failed: null
+  cancelled: 'problem-tool-stopped',
+  failed: 'problem-tool-failed'
 }

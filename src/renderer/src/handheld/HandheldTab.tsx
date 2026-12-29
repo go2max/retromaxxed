@@ -14,6 +14,7 @@ import type { HandheldState, Note } from './useHandheld'
 import { SHAPE_CAPTION, ShapeDrawing, type ShapeChoice } from './ShapeDrawing'
 import { EFFECT_KIND_CAPTION, EffectDrawing, effectKind } from './EffectDrawing'
 import './handheld.css'
+import { HelpWord } from '../help/HelpWord'
 
 const APP_STATE: Record<HandheldStatus['helper'], string> = {
   'not-installed': 'Not on this card yet.',
@@ -608,7 +609,7 @@ function EffectSetting({ entry, value, list, onChange }: { entry: SettingEntry; 
             <span>None</span>
           </span>
           <ShapeDrawing choice="leave" />
-          <span className="muted small">Nothing is added for this system.</span>
+          <span className="muted small">Nothing is added for this <HelpWord id="system">system</HelpWord>.</span>
         </label>
         {list.options.map((option) => (
           <label className="shape-option" key={option.name}>

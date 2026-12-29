@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { PROBLEM_HELP } from '../../../core/help-problems'
 import { helpForPage } from '../../../core/help-search'
 import { entryById, helpEntries } from './entries'
 import { openHelp } from './help-events'
@@ -93,6 +94,26 @@ export function ProblemHelp({ id }: { id: string | null | undefined }) {
       <button type="button" className="link" onClick={() => openHelp(entry.id)}>
         Read about: {entry.title}
       </button>
+    </p>
+  )
+}
+
+/** Under a tool: one quiet line that links to the help for a message a tool can show (busy, stopped, failed). */
+export function ToolProblemHelp() {
+  const ids = [PROBLEM_HELP.busy, PROBLEM_HELP.cancelled, PROBLEM_HELP.failed]
+  const found = ids.map((id) => (id ? entryById(id) : null)).filter((e): e is NonNullable<typeof e> => e !== null)
+  if (found.length === 0) return null
+  return (
+    <p className="help-problem">
+      If a tool stops or fails:{' '}
+      {found.map((entry, index) => (
+        <span key={entry.id}>
+          {index > 0 && ' · '}
+          <button type="button" className="link" onClick={() => openHelp(entry.id)}>
+            {entry.title}
+          </button>
+        </span>
+      ))}
     </p>
   )
 }

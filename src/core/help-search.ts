@@ -17,8 +17,8 @@ export interface HelpHit {
 /** Small words that carry no meaning in a search. Ignored unless nothing else was typed. */
 export const HELP_STOP_WORDS = new Set([
   'a', 'an', 'the', 'my', 'is', 'it', 'i', 'im', 'me', 'to', 'of', 'on', 'in', 'at', 'for', 'and', 'or', 'do', 'does',
-  'how', 'what', 'which', 'where', 'why', 'when', 'be', 'this', 'that', 'with', 'so', 'not', 'no', 'there', 'are', 'was',
-  'get', 'got', 'up', 'shows', 'show', 'won', 'don', 'doesn', 'can', 'cant', 'wont', 'then', 'some', 'any', 't', 's', 'just'
+  'how', 'what', 'which', 'where', 'why', 'when', 'be', 'this', 'that', 'with', 'so', 'not', 'there', 'are', 'was',
+  'without', 'off', 'get', 'got', 'up', 'shows', 'show', 'won', 'don', 'doesn', 'can', 'cant', 'wont', 'then', 'some', 'any', 't', 's', 'just'
 ])
 
 /** Words that mean the same thing here. Both sides of a match go through this, so "gone" finds "lost". */
@@ -49,21 +49,35 @@ export function typoAllowance(length: number): number {
 /** Plain edit distance, stopping early once it is past `limit`. */
 export function editDistance(a: string, b: string, limit: number): number {
   if (Math.abs(a.length - b.length) > limit) return limit + 1
-  let previous = Array.from({ length: b.length + 1 }, (_, i) => i)
-  for (let i = 1; i <= a.length; i++) {
-    const current = [i]
-    let rowMin = i
-    for (let j = 1; j <= b.length; j++) {
+  // Optimal string alignment: a swap of two neighbouring letters ("agian") counts as one change.
+  const rows: number[][] = []
+  for (let i = 0; i <= a.length; i++) rows.push([])
+  for (let i = 0; i <= a.length; i++) {
+    for (let j = 0; j <= b.length; j++) {
+      if (i === 0 || j === 0) {
+        rows[i]![j] = i + j
+        continue
+      }
       const cost = a[i - 1] === b[j - 1] ? 0 : 1
-      const value = Math.min((previous[j] ?? 0) + 1, (current[j - 1] ?? 0) + 1, (previous[j - 1] ?? 0) + cost)
-      current.push(value)
-      rowMin = Math.min(rowMin, value)
+      let value = Math.min(rows[i - 1]![j]! + 1, rows[i]![j - 1]! + 1, rows[i - 1]![j - 1]! + cost)
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) value = Math.min(value, rows[i - 2]![j - 2]! + 1)
+      rows[i]![j] = value
     }
-    if (rowMin > limit) return limit + 1
-    previous = current
   }
-  return previous[b.length] ?? limit + 1
+  const result = rows[a.length]![b.length]!
+  return result > limit ? limit + 1 : result
 }
+
+/** Letters without vowels: "gmes" and "games" both become "gms", "agian" and "again" both "gn". */
+export function skeleton(word: string): string {
+  return word.replace(/s$/, '').replace(/[aeiou]/g, '').replace(/(.)\1+/g, '$1')
+}
+
+/** Words people type for a sound or a shorthand, mapped to the word the app means. */
+const SOUNDS: Record<string, string> = { wont: 'cannot', dont: 'not', cant: 'cannot', '4': 'for', '2': 'to', u: 'you', ur: 'your' }
+
+/** Verbs that ask for something to be done: they lean the result to a job. */
+const JOB_VERBS = new Set(['copy', 'back', 'add', 'make', 'find', 'check', 'fix', 'shut', 'set', 'put', 'change', 'remove', 'free', 'keep', 'undo', 'restore', 'move', 'install', 'unpack', 'join', 'apply', 'tag', 'search', 'do', 'help', 'connect'])
 
 /** The words of an entry's title and other names, normalised. */
 function nameWords(entry: HelpEntry): string[] {
@@ -81,7 +95,8 @@ function scoreWord(entry: HelpEntry, typed: string): number | null {
   if (names.some((name) => name.startsWith(word))) return 1
   const words = nameWords(entry)
   if (words.includes(word)) return 1
-  if (words.some((w) => stem(w) === root)) return 2
+  if (words.some((w) => stem(w) === root)) return 1
+  if (word.length >= 3 && words.some((w) => w.length >= 3 && skeleton(w) === skeleton(word))) return 3
   if (word.length >= 3 && words.some((w) => w.startsWith(word))) return 2
   if (word.length >= 3 && words.some((w) => w.includes(word))) return 2
   const allowance = typoAllowance(word.length)
@@ -99,7 +114,7 @@ function scoreWord(entry: HelpEntry, typed: string): number | null {
 export function searchHelp(entries: readonly HelpEntry[], text: string, limit = 40): HelpHit[] {
   const normal = normaliseText(text)
   if (normal === '') return []
-  const allWords = normal.split(' ')
+  const allWords = normal.split(' ').map((w) => SOUNDS[w] ?? w)
   const content = allWords.filter((w) => !HELP_STOP_WORDS.has(w))
   const words = content.length > 0 ? content : allWords
   // A search with several words finds an entry that has most of them. One word must be found in full.
@@ -111,6 +126,8 @@ export function searchHelp(entries: readonly HelpEntry[], text: string, limit = 
   const lean = (kind: HelpKind): number => {
     if ((asks.has('what') || asks.has('where')) && kind === 'word') return -4
     if (asks.has('how') && kind === 'job') return -1
+    if (asks.has('why') && kind === 'job') return -2
+    if (kind === 'job' && JOB_VERBS.has(allWords[0] ?? '')) return -2
     return 0
   }
   const hits: { entry: HelpEntry; found: number; score: number }[] = []
@@ -131,7 +148,7 @@ export function searchHelp(entries: readonly HelpEntry[], text: string, limit = 
     let bonus = 0
     for (const name of [entry.title, ...entry.also].map(normaliseText)) {
       const parts = name.split(" ").length
-      if (parts >= 2 && padded.includes(` ${name} `)) bonus = Math.max(bonus, 3 + parts)
+      if (parts >= 2 && padded.includes(` ${name} `)) bonus = Math.max(bonus, 1 + parts)
     }
     hits.push({ entry, found, score: total + (found === words.length ? 0 : 10) - bonus + lean(entry.kind) })
   }
