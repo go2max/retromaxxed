@@ -21,3 +21,9 @@
 **Checked.** Unit tests: can tell, can't tell, damaged size (0, negative, fraction, NaN), two games with one title, no title, card or game changed, tie, save wins, empty file, extras for a tie. Mutation: breaking the one-game rule and the tie guard each fails a test. App run on the sample card (copies made in its copy folder), both "Do it for me" and "Let me decide": Duplicates light 1080 and dark 640, Artwork crop (Change, then Square kept), Make pictures smaller. Screenshots are in the scratchpad under work/350/pictures.
 
 **If this breaks, look at.** The keep reason and the tie: `findDuplicates` in `src/core/duplicates.ts`, the `steps` list. A wrong crop suggestion: `suggestCrop` in `src/core/picture-fill.ts`. Crop fill not showing or overwriting a choice: the `autoDone` and `personChose` checks in `CropPanel` (`ArtPictureChange.tsx`). The reason line missing on Duplicates: `keepReason` in `Games.tsx`.
+
+**Done when (this branch's part).**
+- Mixed folder with one Yes: not this branch (importer, `issue-350-autofill-games`).
+- Every field on these pages is in filling-in.md: partly met. Rows for Games (duplicates), ArtPictureChange and shrink-pictures are updated; other picture pages are not yet filled in.
+- "Let me decide" still shows every choice: met for these pages (app run).
+- Tests for can tell, can't tell, damaged, the person's choice kept, card changed: met in unit tests, except "person's choice kept" for crop, which is checked in the app run only.
