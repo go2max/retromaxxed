@@ -78,6 +78,14 @@ describe('the copies on the card', () => {
     expect(view.skipped).toBeGreaterThan(0)
   })
 
+  it('shows the status line the handheld wrote, cleaned', async () => {
+    const f = await card()
+    await version(f, 'gba/A.srm', 1, 1, Buffer.from('a'))
+    await writeFile(`${f.store}/status.txt`, 'checked 1 of 1 saves; copied 0; not copied: 0 too big, 0 empty, 1 no room, 0 could not be read, 0 could not be written\n')
+    const view = await readHandheldCopies(f.drive)
+    expect(view.status).toEqual(['checked 1 of 1 saves; copied 0; not copied: 0 too big, 0 empty, 1 no room, 0 could not be read, 0 could not be written'])
+  })
+
   it('cleans a name with control characters before it is shown', () => {
     expect(plainTitle('gba/Bad\nName.srm')).toBe('gba/Bad?Name.srm')
     expect(plainTitle('x'.repeat(300)).length).toBe(120)

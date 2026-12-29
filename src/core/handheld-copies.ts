@@ -55,6 +55,8 @@ export interface HandheldCopyGame {
 }
 
 export interface HandheldCopiesView {
+  /** The status line the handheld wrote for each games partition (what was copied, and what was not, and why). */
+  status: string[]
   games: HandheldCopyGame[]
   /** Copies that could not be shown: a damaged index, a folder that could not be read, or entries with no save. */
   skipped: number
@@ -113,12 +115,15 @@ function isoOf(ms: number): string | null {
 export async function readHandheldCopies(drive: Drive): Promise<HandheldCopiesView> {
   const parts = gamesPartitions(drive)
   const games = new Map<string, HandheldCopyGame>()
+  const status: string[] = []
   let skipped = 0
   let seen = 0
   for (const store of parts) {
     if (!store.mountPath) continue
     const dir = `${store.mountPath}/${COPY_FOLDER}`
     const source = sourceOf(store, parts)
+    const line = await readSmall(`${dir}/status.txt`, 2048)
+    if (line !== null) status.push(plainTitle(line.toString('utf8').trim()))
     const index = await readSmall(`${dir}/index.tsv`, MAX_INDEX_BYTES)
     if (index === null) continue
     const entries = parseIndex(index.toString('utf8'))
@@ -162,7 +167,7 @@ export async function readHandheldCopies(drive: Drive): Promise<HandheldCopiesVi
   const list = [...games.values()]
   for (const g of list) g.copies.sort((a, b) => b.counter - a.counter)
   list.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
-  return { games: list, skipped }
+  return { status, games: list, skipped }
 }
 
 async function checkCopy(

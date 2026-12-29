@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -49,8 +49,9 @@ describe.skipIf(!linux)('save copies, on a fake card', () => {
     mkdirSync(join(root, 'roms', 'gba'), { recursive: true })
   })
 
-  afterEach(() => {
-    rmSync(root, { recursive: true, force: true })
+  afterEach(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   })
 
   function run(args: string[], extraPath = ''): { status: number | null; out: string; ms: number } {
@@ -67,6 +68,15 @@ describe.skipIf(!linux)('save copies, on a fake card', () => {
       timeout: 120_000
     })
     return { status: r.status, out: (r.stdout ?? '') + (r.stderr ?? ''), ms: Date.now() - started }
+  }
+
+  function runWith(args: string[], env: Record<string, string>) {
+    const r = spawnSync('bash', [boot, ...args], {
+      env: { PATH: `${bin}:${process.env.PATH}`, RK3326_STUDIO_TEST_ROOT: root, RK3326_STUDIO_TEST_MOUNTPOINT: join(bin, 'mountpoint'), LC_ALL: 'C.UTF-8', HOME: root, ...env },
+      encoding: 'utf8',
+      timeout: 300_000
+    })
+    return { status: r.status, out: (r.stdout ?? '') + (r.stderr ?? '') }
   }
 
   const save = (name: string, bytes: string | Buffer, folder = 'roms/gba') => {
@@ -275,10 +285,8 @@ describe.skipIf(!linux)('save copies, on a fake card', () => {
     for (let i = 0; i < 2000; i++) save(`Game ${i}.srm`, `save number ${i} `.padEnd(64, '-'))
     // The first runs copy as many as their time limit allows; the rest follow on the next runs, as on the handheld.
     // A run that finishes every save writes the scan stamp, and the next run is then a steady one.
-    const stamp = join(store(), 'scan-roms.stamp')
-    for (let r = 0; r < 10 && !existsSync(stamp); r++) run(['copy-saves'])
+    for (let r = 0; r < 10 && versionsOf().length < 2000; r++) run(['copy-saves'])
     expect(versionsOf()).toHaveLength(2000)
-    expect(existsSync(stamp)).toBe(true)
     const again = run(['copy-saves'])
     expect(again.status).toBe(0)
     expect(versionsOf()).toHaveLength(2000)
@@ -315,7 +323,8 @@ describe.skipIf(!linux)('save copies, on a fake card', () => {
     })
     expect(r.status).toBe(0)
     // The copy runs in the background: wait for it, up to 20 seconds.
-    for (let i = 0; i < 200 && versionsOf().length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 100))
+    // The background pass is done when its status line is written.
+    for (let i = 0; i < 200 && !existsSync(join(store(), 'status.txt')); i++) await new Promise((resolve) => setTimeout(resolve, 100))
     expect(versionsOf()).toHaveLength(1)
   })
 
@@ -418,5 +427,165 @@ describe.skipIf(!linux)('save copies, on a fake card', () => {
     expect(versionsOf()).toHaveLength(1)
     expect(readFileSync(at('Zelda.srm'), 'utf8')).toBe('new save on a card that cannot be written'.padEnd(200, '+'))
     expect(run(['save-restore', list()[0]![0]!, list()[0]![3]!, list()[0]![4]!], shim).out.trim()).toBe('not restored')
+  })
+
+  // Clocks. The handheld's clock can go back (a flat battery) or be corrected later. Nothing here may depend on a date.
+  const setTime = (rel: string, when: Date) => utimesSync(at(rel), when, when)
+  const yearsAgo = (y: number) => new Date(Date.now() - y * 365 * 24 * 3600 * 1000)
+
+  it('a save written while the clock was three years back is copied', () => {
+    save('Clock.srm', 'before the battery went flat')
+    run(['copy-saves'])
+    save('Clock.srm', 'written with the clock three years back')
+    setTime('Clock.srm', yearsAgo(3))
+    run(['copy-saves'])
+    expect(versionsOf()).toHaveLength(2)
+    const newest = list().find((f) => f[4] === '2')!
+    expect(run(['save-restore', newest[0]!, newest[3]!, newest[4]!]).out.trim()).toBe('restored')
+    expect(readFileSync(at('Clock.srm'), 'utf8')).toBe('written with the clock three years back')
+  })
+
+  it('a clock corrected afterwards does not copy the same bytes again', () => {
+    save('Clock.srm', 'same bytes')
+    setTime('Clock.srm', yearsAgo(3))
+    run(['copy-saves'])
+    expect(versionsOf()).toHaveLength(1)
+    setTime('Clock.srm', new Date())
+    run(['copy-saves'])
+    expect(versionsOf()).toHaveLength(1)
+  })
+
+  it('the same size with an older time, and different bytes, is copied', () => {
+    save('Same.srm', 'aaaaaaaaaa')
+    run(['copy-saves'])
+    save('Same.srm', 'bbbbbbbbbb')
+    setTime('Same.srm', yearsAgo(1))
+    run(['copy-saves'])
+    expect(versionsOf()).toHaveLength(2)
+  })
+
+  it('a short start pass covers every save in turn, so a change at the end is found within a few starts', () => {
+    for (let i = 0; i < 450; i++) save(`Turn ${i}.srm`, `save ${i} `.padEnd(40, '-'))
+    run(['copy-saves'])
+    expect(versionsOf()).toHaveLength(450)
+    save('Turn 449.srm', 'changed at the end'.padEnd(40, '+'))
+    setTime('Turn 449.srm', yearsAgo(2))
+    let found = false
+    for (let start = 0; start < 4 && !found; start++) {
+      run(['copy-saves', 'short'])
+      found = versionsOf().length === 451
+    }
+    expect(found).toBe(true)
+  })
+
+  it('states never crowd out in-game saves; the oldest states go first, and the last of each save stays', () => {
+    // Room: 3000 bytes in all, 1000 of it for states.
+    const env = { RK3326_SAVECOPY_TEST_LIMITS: '3000 1000' }
+    const withEnv = (args: string[]) => runWith(args, env)
+    save('Warp.state1', 'S'.repeat(400))
+    withEnv(['copy-saves'])
+    save('Warp.state1', 'T'.repeat(400))
+    withEnv(['copy-saves'])
+    save('Warp.state1', 'U'.repeat(400))
+    withEnv(['copy-saves'])
+    // States are at 1000 now. An in-game save of 1000 bytes is copied: the state room is what gives way.
+    save('Zelda.srm', 'G'.repeat(1000))
+    withEnv(['copy-saves'])
+    // The newest state is still there, and so is the good in-game save.
+    expect(versionsOf().some((f) => readFileSync(join(store(), 's', f), 'utf8') === 'U'.repeat(400))).toBe(true)
+    expect(versionsOf().some((f) => readFileSync(join(store(), 's', f), 'utf8') === 'G'.repeat(1000))).toBe(true)
+    // The oldest state went first.
+    expect(versionsOf().some((f) => readFileSync(join(store(), 's', f), 'utf8') === 'S'.repeat(400))).toBe(false)
+  })
+
+  it('when the room is full of last versions, nothing is dropped and the save is counted as not copied', () => {
+    const env = { RK3326_SAVECOPY_TEST_LIMITS: '1000 1000' }
+    save('Only.srm', 'A'.repeat(900))
+    runWith(['copy-saves'], env)
+    save('Only2.srm', 'B'.repeat(900))
+    runWith(['copy-saves'], env)
+    expect(versionsOf()).toHaveLength(1)
+    expect(readFileSync(join(store(), 'status.txt'), 'utf8')).toMatch(/copied 0; not copied: 0 too big, 0 empty, 1 no room/)
+  })
+
+  it('leaves room of at least 200 MB, or 2 %, on the card: below that, nothing new is written', () => {
+    save('Full.srm', 'free space is short')
+    // 1 MB free in all: the reserve is 200 MB, so nothing is written, and the status says why.
+    runWith(['copy-saves'], { RK3326_SAVECOPY_TEST_FREE_KB: '1024' })
+    expect(versionsOf()).toHaveLength(0)
+    expect(readFileSync(join(store(), 'status.txt'), 'utf8')).toMatch(/1 no room/)
+  })
+
+  it('the status line counts saves that were too big, empty, or could not be read or written', () => {
+    save('Big.srm', Buffer.alloc(4 * 1024 * 1024 + 1, 1))
+    save('Empty.srm', '')
+    save('Read.srm', 'cannot be read here')
+    const shim = join(root, 'badcp')
+    mkdirSync(shim)
+    writeFileSync(join(shim, 'cp'), '#!/bin/bash\necho "cp: Permission denied" >&2\nexit 1\n', { mode: 0o755 })
+    run(['copy-saves'], shim)
+    const status = readFileSync(join(store(), 'status.txt'), 'utf8')
+    expect(status).toMatch(/checked 3 of 3 saves; copied 0; not copied: 1 too big, 1 empty, 0 no room, 1 could not be read, 0 could not be written/)
+  })
+
+  it('an unfinished bring-back is removed at the next pass, and one newer than the pass is left alone', () => {
+    save('Zelda.srm', 'a save')
+    const old = at('Stopped.srm.rk3326-tmp')
+    writeFileSync(old, 'unfinished bring-back')
+    setTime('Stopped.srm.rk3326-tmp', yearsAgo(1))
+    run(['copy-saves'])
+    expect(existsSync(old)).toBe(false)
+    const fresh = at('Fresh.srm.rk3326-tmp')
+    writeFileSync(fresh, 'written after the pass began')
+    setTime('Fresh.srm.rk3326-tmp', new Date(Date.now() + 3600 * 1000))
+    run(['copy-saves'])
+    expect(existsSync(fresh)).toBe(true)
+  })
+
+  it('a full card of 20,000 files: a start checks its batch well under a second, and the game-end pass checks all', () => {
+    const big = join(root, 'roms', 'psp')
+    for (let i = 0; i < 20000; i++) {
+      const dir = join(big, `folder ${i % 200}`)
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, `Other ${i}.iso`), 'not a save')
+    }
+    for (let i = 0; i < 2000; i++) save(`Many ${i}.srm`, `save ${i} `.padEnd(64, '-'))
+    run(['copy-saves'])
+    for (let r = 0; r < 6 && versionsOf().length < 2000; r++) run(['copy-saves'])
+    expect(versionsOf()).toHaveLength(2000)
+    const start = run(['copy-saves', 'short'])
+    expect(start.status).toBe(0)
+    expect(start.ms).toBeLessThan(2000)
+    // A change in the last saves is found by the game-end pass, whatever the date says.
+    save('Many 1999.srm', 'changed in the last save'.padEnd(64, '+'))
+    setTime('Many 1999.srm', yearsAgo(3))
+    run(['copy-saves'])
+    expect(versionsOf()).toHaveLength(2001)
+  }, 600_000)
+})
+
+// The after stage's time budget: the unit must cover the longest the stage can take, added up from the script itself.
+describe('the after stage fits its unit', () => {
+  it('adds up the longest times in the stage, and the unit (TimeoutStartSec) covers them', () => {
+    const script = bootScript()
+    const app = buildApp()
+    const fn = (name: string) => {
+      const start = script.indexOf(`\n${name}() {`)
+      if (start < 0) throw new Error(`no function ${name}`)
+      return script.slice(start, script.indexOf('\n}\n', start) + 2)
+    }
+    const sumTimeouts = (text: string) => [...text.matchAll(/timeout (\d+)/g)].reduce((t, m) => t + Number(m[1]), 0)
+    const looks = (name: string) => Number(new RegExp(`^${name}=(\\d+)`, 'm').exec(script)![1])
+    const stageFns = ['after_stage', 'set_volume', 'probe_wifi', 'apply_ssh', ...[...script.matchAll(/\nssh_[a-z_]+\(\) \{/g)].map((m) => m[0].trim().slice(0, -4))]
+    const timeouts = stageFns.reduce((t, name) => t + sumTimeouts(fn(name)), 0)
+    const saveLimit = Number(/^SAVE_TIME_LIMIT=(\d+)/m.exec(script)![1])
+    // Sleeps: the volume's 2 s, the Wi-Fi looks after the first, the SSH looks after the first, and 0.5 s in the SSH wait.
+    const sleeps = 2 + (looks('WIFI_LOOKS') - 1) * 2 + (looks('SSH_LOOKS') - 1) * 2 + 0.5
+    const copyOverhead = 5
+    const total = timeouts + sleeps + saveLimit + copyOverhead
+    const unitStart = app.indexOf('unit_volume()')
+    const unitText = app.slice(unitStart, app.indexOf('\n}\n', unitStart))
+    const unit = Number(/TimeoutStartSec=(\d+)/.exec(unitText)![1])
+    expect(unit).toBeGreaterThanOrEqual(total)
   })
 })

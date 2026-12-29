@@ -74,6 +74,11 @@ export function HandheldCopies({ driveId, onOpenHistory }: { driveId: string; on
         Copies the handheld made of its saves. Each one is checked against its record. Put a copy back and the save that is
         there now is kept as a copy first. Times are only estimates: the handheld's clock may be wrong.
       </p>
+      {view.status.map((line, i) => (
+        <p key={i} className="muted small">
+          {line}
+        </p>
+      ))}
       {view.skipped > 0 && <p className="muted small">{view.skipped.toLocaleString()} copies could not be shown.</p>}
 
       {preview && (
@@ -103,7 +108,7 @@ export function HandheldCopies({ driveId, onOpenHistory }: { driveId: string; on
           ))}
           <p>
             {preview.items.length > 0 && (
-              <button onClick={confirm} disabled={busy}>
+              <button className="primary" onClick={confirm} disabled={busy}>
                 Put it back
               </button>
             )}{' '}
