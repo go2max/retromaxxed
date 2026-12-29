@@ -1,3 +1,5 @@
+import { CardFileListNotice, useFileListStatus } from '../CardFileListNotice'
+import { FORMAT_DAMAGED_TEXT } from '../../../core/write-gate'
 import { useEffect, useRef, useState } from 'react'
 import { FilledIn } from '../help-level/FilledIn'
 import { gamesCardNameFor, nameAfterSuggestion, USUAL_SECOND_CARD_REASON, type GamesCardName } from '../../../core/games-card-plan'
@@ -77,6 +79,7 @@ export function FormatCardScreen({ systemDriveId, onExit }: { systemDriveId: str
   }, [systemDriveId])
   const [typed, setTyped] = useState('')
   const [sure, setSure] = useState(false)
+  const [backedUp, setBackedUp] = useState(false)
   const [phase, setPhase] = useState<'pick' | 'running' | 'done'>('pick')
   const [outcome, setOutcome] = useState<Outcome | null>(null)
   const [backupWords, setBackupWords] = useState<string | null>(null)
@@ -95,7 +98,10 @@ export function FormatCardScreen({ systemDriveId, onExit }: { systemDriveId: str
   const needsTyped = card !== null && card.needsName
   const typedOk = !needsTyped || (card !== null && typed === card.name)
   const labelOk = /^[A-Za-z0-9_-]{1,11}$/.test(label.trim()) && label.trim().toUpperCase() !== 'EASYROMS'
-  const canRun = card !== null && card.verdict?.ok === true && sure && typedOk && labelOk && phase === 'pick'
+  // A card whose file list is damaged can be made new, once the person says a full backup was made first.
+  const fileList = useFileListStatus(card ? card.id : null)
+  const damaged = fileList?.blocked === true
+  const canRun = card !== null && card.verdict?.ok === true && sure && typedOk && labelOk && phase === 'pick' && (!damaged || backedUp)
 
   async function backUp(): Promise<void> {
     if (!card) return
@@ -111,13 +117,24 @@ export function FormatCardScreen({ systemDriveId, onExit }: { systemDriveId: str
   async function run(): Promise<void> {
     if (!card || !canRun) return
     setPhase('running')
-    const result = (await window.studio.format.run(systemDriveId, card.id, { label: label.trim(), typedName: needsTyped ? typed : null }).catch(() => null)) as Outcome | null
+    const result = (await window.studio.format.run(systemDriveId, card.id, { label: label.trim(), typedName: needsTyped ? typed : null, backupMade: damaged && backedUp }).catch(() => null)) as Outcome | null
     setOutcome(result ?? { status: 'failed', why: 'no-result' })
     setPhase('done')
   }
 
   return (
     <section className="section" aria-labelledby="format-title">
+      {damaged && fileList && (
+        <>
+          <CardFileListNotice status={fileList} />
+          <p className="card-notice-sentence">{FORMAT_DAMAGED_TEXT}</p>
+          <p>
+            <label>
+              <input type="checkbox" checked={backedUp} onChange={(e) => setBackedUp(e.target.checked)} /> I have a full backup of this card.
+            </label>
+          </p>
+        </>
+      )}
       <p>
         <button className="link" onClick={onExit}>
           Back

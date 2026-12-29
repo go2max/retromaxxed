@@ -80,3 +80,22 @@ export function gateFor(checks: PartitionCheck[]): WriteGate {
   if (checks.some((c) => c.verdict === 'could-not-check')) return { ok: true, note: UNKNOWN_NOTE }
   return { ok: true, note: null }
 }
+
+/** The same words everywhere a page says a card can't be written because of its file list. */
+export const FORMAT_DAMAGED_TEXT = "This card's file list is damaged. Making it new repairs that and erases everything. Back up first."
+export const WHAT_IS_THIS_TEXT =
+  'Some space the card marks as free is in use by files or folders. New files could be written over them. A full backup copies the card\'s files to this computer and does not change the card.'
+
+/** What a page shows about the card's file list. Null from the main process means the card isn't there. */
+export interface FileListStatus {
+  blocked: boolean
+  sentence: string | null
+  detail: string | null
+  note: string | null
+}
+
+export function fileListStatusOf(gate: WriteGate): FileListStatus {
+  return gate.ok
+    ? { blocked: false, sentence: null, detail: null, note: gate.note }
+    : { blocked: true, sentence: gate.sentence, detail: gate.detail, note: null }
+}

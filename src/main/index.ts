@@ -69,7 +69,7 @@ import { applySavedTheme, registerThemeHandlers, windowBackground } from './them
 import { installHelpGate, loadHelpLevel, registerHelpLevelHandlers } from './help-level'
 import { registerTools } from './tools'
 import { gateCardWrite } from './write-gate'
-import { BLOCK_SENTENCE } from '../core/write-gate'
+import { BLOCK_SENTENCE, fileListStatusOf, type FileListStatus } from '../core/write-gate'
 import { registerSaveHandlers } from './saves'
 import type {
   ApplyOutcome,
@@ -550,6 +550,13 @@ ipcMain.handle('cards:cleanup-choice-set', async (_event, choice: unknown): Prom
 })
 
 /** Only looks: how many leftover files are on the card. Changes nothing, so it doesn't take the busy flag. */
+/** What the card's file list says, for the pages that show it. Only reads. Null when the card isn't there. */
+ipcMain.handle('cards:file-list', async (_event, id: unknown): Promise<FileListStatus | null> => {
+  const drive = await findDrive(id)
+  if (!drive) return null
+  return fileListStatusOf(await gateCardWrite(drive, vaultFor(drive)))
+})
+
 ipcMain.handle('cards:cleanup-look', async (_event, id: unknown): Promise<{ found: number } | null> => {
   if (id === 'sample' || cleanupBlocked()) return null
   const drive = await findDrive(id)
@@ -888,6 +895,7 @@ ipcMain.handle('changes:check', async (_event, id: unknown) => {
 ipcMain.handle('changes:undoGroup', async (event, id: unknown, groupId: unknown, title: unknown): Promise<UndoOutcome | null> => {
   if (typeof groupId !== 'string' || typeof title !== 'string' || title.length > 300) throw new Error('Invalid group')
   if (busy) return { status: 'failed', reason: 'other' }
+  if (await writeBlocked(id)) return { status: 'failed', reason: 'other' }
   busy = true
   const progress = progressSender(event.sender, 'changes:progress')
   let touched: string | null = null

@@ -36,6 +36,7 @@ const GATED: Record<string, string> = {
   'art:picture-apply': 'index.ts',
   'cheats:save': 'index.ts',
   'tools:run': 'tools.ts',
+  'changes:undoGroup': 'index.ts',
 }
 
 const ALLOWED_WHOLE_IMAGE: Record<string, string> = {
@@ -45,6 +46,14 @@ const ALLOWED_WHOLE_IMAGE: Record<string, string> = {
 }
 
 const NOT_CARD = new Set<string>([
+  // Read only (batch-7): scan, room and screen size readings, and a computer-side state update.
+  'cards:scan-quick',
+  'backup:room',
+  'art:screen-size',
+  'move:fill-system',
+  'saves:share-check',
+  // Read only: asks the file-list check (direct read or stored result). Writes nothing.
+  'cards:file-list',
   'art:check',
   'art:crop-picture',
   'art:crop-preset',

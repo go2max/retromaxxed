@@ -127,7 +127,7 @@ const moveApi = {
 /** The games-card formatter. Ids and the typed name only. */
 const formatApi = {
   view: (systemDriveId: string): Promise<unknown> => ipcRenderer.invoke('format:view', systemDriveId),
-  run: (systemDriveId: string, cardId: string, options: { label: string; typedName: string | null }): Promise<unknown> =>
+  run: (systemDriveId: string, cardId: string, options: { label: string; typedName: string | null; backupMade?: boolean }): Promise<unknown> =>
     ipcRenderer.invoke('format:run', systemDriveId, cardId, options)
 }
 
@@ -146,6 +146,7 @@ const api = {
   helpLevel: helpLevelApi,
   listCards: (): Promise<Drive[]> => ipcRenderer.invoke('cards:list'),
   scanCard: (id: string): Promise<CardReport | null> => ipcRenderer.invoke('cards:scan', id),
+  cardFileList: (id: string): Promise<import('../core/write-gate').FileListStatus | null> => ipcRenderer.invoke('cards:file-list', id),
   /** A quick first look at a card: names and layout now, sizes follow through onSizesReady. */
   scanCardQuick: (id: string): Promise<CardReport | null> => ipcRenderer.invoke('cards:scan-quick', id),
   onSizesReady: (callback: (report: CardReport) => void): (() => void) => {

@@ -1,3 +1,4 @@
+import { FORMAT_DAMAGED_TEXT } from '../core/write-gate'
 /**
  * The games-card formatter's handlers. The window sends a card id and the typed name, never a path. Every check runs
  * again here, and again in the privileged helper. One ledger entry is written when a card was changed.
@@ -103,7 +104,7 @@ export function registerFormatHandlers(host: MoveHost, helperPath: string): void
     'format:run',
     async (_e, systemDriveId: unknown, cardId: unknown, options: unknown): Promise<FormatOutcome | Fail | null> => {
       if (typeof systemDriveId !== 'string' || typeof cardId !== 'string' || !options || typeof options !== 'object') return null
-      const opts = options as { label?: unknown; typedName?: unknown }
+      const opts = options as { label?: unknown; typedName?: unknown; backupMade?: unknown }
       if (typeof opts.label !== 'string') return { status: 'failed', why: 'no-label' }
       const typedName = typeof opts.typedName === 'string' ? opts.typedName : null
       if (!host.claimBusy()) return { status: 'failed', why: 'busy' }
@@ -116,6 +117,10 @@ export function registerFormatHandlers(host: MoveHost, helperPath: string): void
           return { status: 'refused', reason: 'system-card', text: 'This is your system card. Nothing was changed.' }
         }
         if (!checkDrive(drive).ok) return { status: 'refused', reason: 'not-allowed', text: 'This card cannot be formatted here.' }
+        // A new image replaces the damaged list, so it is allowed; the person must say a full backup was made first.
+        if (opts.backupMade !== true && (await host.writeBlocked(drive))) {
+          return { status: 'refused', reason: 'card-file-list', text: FORMAT_DAMAGED_TEXT }
+        }
         const systems = await rememberedSystems()
         const outcome = await formatGamesCard(
           {

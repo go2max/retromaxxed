@@ -264,6 +264,8 @@ export interface ChangePlan {
 
 export type ChangeFailure =
   | 'changed-since-preview'
+  /** The card's file list is damaged, so nothing was written. Back up the card first (see write-gate.ts). */
+  | 'card-file-list'
   | 'read-only'
   /** Freeing space: the typed word was not DELETE. Nothing was removed. */
   | 'not-confirmed'
