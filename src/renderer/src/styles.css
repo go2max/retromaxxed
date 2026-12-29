@@ -16,6 +16,19 @@
   --grey-0: light-dark(#c9cbd0, #4b4e56);
   --grey-1: light-dark(#aeb1b8, #63666f);
   --grey-2: light-dark(#e1e2e5, #383a41);
+  /* Hairlines between blocks and in tables: a little softer than --line. */
+  --hairline: light-dark(#e3e3de, #2e3034);
+  /* Tag colours (#371 keeps them in the looks too). Each one reaches 3:1 on the page, as a swatch. */
+  --tag-red: light-dark(#b42318, #ff8f85);
+  --tag-orange: light-dark(#b45309, #f5a25d);
+  --tag-green: light-dark(#12734f, #4cc38a);
+  --tag-teal: light-dark(#0f766e, #5ed3c7);
+  --tag-blue: light-dark(#1d4ed8, #7ea8ff);
+  --tag-purple: light-dark(#7e3af2, #c4a2ff);
+  --tag-pink: light-dark(#be185d, #f59ac5);
+  --tag-grey: light-dark(#5b6068, #9ea3ab);
+  /* Behind a picture that is shown whole, with black edges. */
+  --backdrop: #000000;
   --focus-ring: light-dark(rgba(18, 115, 79, 0.28), rgba(76, 195, 138, 0.32));
   font: 14px/1.5 system-ui, sans-serif;
   background: var(--bg);
@@ -112,6 +125,28 @@ html, .side, .console-options { scrollbar-width: thin; scrollbar-color: var(--gr
 .theme-choice { display: grid; gap: 0.375rem; justify-items: start; }
 .theme-choice .segmented label { font-size: 12px; }
 .theme-choice p { color: var(--muted); }
+/* More looks (#371): a quiet list under the three choices. Each look has a small picture in its own colours, and a name
+   and a line of words that screen readers read. The radio button is hidden under the whole row, so arrows and Space work. */
+.looks { display: grid; gap: 0.5rem; margin-top: 0.75rem; max-width: 18rem; }
+.looks-head { font-size: 12px; color: var(--muted); }
+.look-list { display: grid; gap: 0.125rem; margin: 0; padding: 0; border: 0; min-width: 0; }
+.look-option { position: relative; display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 0.5rem; align-items: center; padding: 0.25rem 0.5rem 0.25rem 0.25rem; border: 1px solid transparent; border-radius: 6px; cursor: pointer; }
+.look-option:hover { background: var(--hover); }
+.look-option.on { border-color: var(--control-line); }
+.look-option input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.look-option:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.look-preview { position: relative; display: block; width: 44px; height: 28px; border-radius: 4px; overflow: hidden; outline: 1px solid var(--line); }
+.look-preview-side { position: absolute; left: 0; top: 0; bottom: 0; width: 11px; }
+.look-preview-line { position: absolute; left: 16px; top: 6px; width: 22px; height: 3px; border-radius: 2px; }
+.look-preview-line.short { top: 11px; width: 14px; }
+.look-preview-button { position: absolute; left: 16px; bottom: 4px; width: 12px; height: 6px; border-radius: 2px; }
+.look-preview-mark { position: absolute; right: 4px; top: 4px; width: 4px; height: 4px; border-radius: 50%; }
+.look-text { display: grid; min-width: 0; }
+.look-name { font-size: 13px; font-weight: 600; color: var(--text); }
+/* The words about each look are read by screen readers and shown as a tip; the list stays short on the side. */
+.look-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* In the looks, hint words in an empty box use the muted colour, so they stay readable on the dark ones (#371). */
+html[data-look] ::placeholder { color: var(--muted); opacity: 1; }
 .update-line { display: grid; gap: 0.375rem; justify-items: start; max-width: 18rem; }
 .update-line p { color: var(--muted); font-size: 12px; }
 .side-about { display: grid; gap: 0.5rem; max-width: 18rem; }
@@ -474,6 +509,11 @@ select {
   .cards ul { display: flex; flex-wrap: wrap; gap: 2px; }
   .cards ul li { min-width: 0; }
   .nav-item { width: auto; }
+  /* The More looks list fills the top band in three or two columns, so it does not push the page far down (#371). */
+  .theme-choice:has(.looks) { flex: 1 1 100%; justify-items: stretch; }
+  .theme-choice:has(.looks) .segmented { justify-self: start; }
+  .looks { width: 100%; max-width: 40rem; }
+  .look-list { grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr)); column-gap: 0.75rem; }
   /* Wraps, so the side panel's choices (How much it does, Colours) don't run into each other on a narrow window (#348). */
   .side-foot { margin-top: 0; margin-left: auto; display: flex; flex-wrap: wrap; align-items: flex-start; padding: 0; gap: 0.75rem 1.25rem; }
   main { padding: 1.5rem 1rem; }
@@ -830,7 +870,7 @@ button.outline.danger { border-color: var(--red); color: var(--red); }
 .art-compare-box img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
 .art-crop { max-width: 40rem; }
 .art-crop-stage { margin: 0.75rem 0; }
-.art-crop-frame { position: relative; display: inline-block; max-width: 100%; border: 1px solid var(--line); background: var(--panel, transparent); line-height: 0; }
+.art-crop-frame { position: relative; display: inline-block; max-width: 100%; border: 1px solid var(--line); background: transparent; line-height: 0; }
 .art-crop-frame img { display: block; max-width: 100%; max-height: 16rem; width: auto; height: auto; }
 .art-crop-box { position: absolute; border: 2px solid var(--accent, currentColor); box-sizing: border-box; pointer-events: none; }
 .art-crop-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.5rem; margin: 0.5rem 0; }

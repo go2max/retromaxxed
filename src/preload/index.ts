@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import { contextBridge, ipcRenderer, webFrame, type IpcRendererEvent } from 'electron'
 import type { CleanChoice } from '../core/card-sweep'
 import type { ToolResult } from '../core/tool-types'
 import type { CodeCheck } from '../core/cheats'
@@ -11,6 +11,7 @@ import type { FlashOutcome } from '../core/move-types'
 import type { EjectOutcome as MoveEjectOutcome } from '../core/types'
 import type { MoveView } from '../main/move-state'
 import type { ThemeChoice } from '../core/theme'
+import { findLook, lookProperties } from '../core/looks'
 import type { HelpLevel } from '../core/help-level'
 import type { SafeFilesStatus } from '../main/safe-files-ipc'
 import type { UpdateState } from '../main/app-update'
@@ -63,6 +64,15 @@ export type OpenLogResult = LogFile | { problem: 'unreadable' } | null
 /** Progress for the move flow: a copy, a backup, an image check, a write or a bring-over. */
 export type MoveProgressEvent =
   | { kind: 'copy' | 'bring' | 'backup' | 'image' | 'write'; stage?: string; done: number; total: number }
+
+// The saved look is put on the page before anything is drawn (#371). The page's own colours are set by a style rule
+// that is removed once the page has taken the same colours inline (settleFirstPaint), so a later change of look is not
+// held back by it.
+const initialTheme = ipcRenderer.sendSync('theme:initial') as ThemeChoice
+const firstPaintLook = findLook(initialTheme)
+const firstPaintKey: string | null = firstPaintLook
+  ? webFrame.insertCSS(`:root{${lookProperties(firstPaintLook).map(([name, value]) => `${name}:${value};`).join('')}color-scheme:${firstPaintLook.base};}`)
+  : null
 
 const moveApi = {
   view: (driveId: string): Promise<MoveView | null> => ipcRenderer.invoke('move:view', driveId),
@@ -338,8 +348,14 @@ const api = {
   },
   /** The colour theme: System, Light or Dark. Saved on this computer. */
   theme: {
+    /** The saved choice, read before the page was drawn. */
+    initial: initialTheme,
     get: (): Promise<ThemeChoice> => ipcRenderer.invoke('theme:get'),
-    set: (choice: ThemeChoice): Promise<ThemeChoice> => ipcRenderer.invoke('theme:set', choice)
+    set: (choice: ThemeChoice): Promise<ThemeChoice> => ipcRenderer.invoke('theme:set', choice),
+    /** Called by the page once it sets the same colours itself. Removes the first-paint rule. */
+    settleFirstPaint: (): void => {
+      if (firstPaintKey) webFrame.removeInsertedCSS(firstPaintKey)
+    }
   },
   /** The app's own update check. Only states, versions and fixed words come back: never a path. */
   update: {
