@@ -181,7 +181,7 @@ export type BackupOutcome =
   | { status: 'incomplete'; name: string; files: number; bytes: number; missed: string[] }
   | { status: 'nothing' }
   /** only-damaged-settings: the card's only backup-worthy item was a damaged settings archive. */
-  | { status: 'failed'; reason: 'card-removed' | 'disk-full' | 'unsafe-folder' | 'only-damaged-settings' | 'other' }
+  | { status: 'failed'; reason: 'card-removed' | 'disk-full' | 'unsafe-folder' | 'only-damaged-settings' | 'place-missing' | 'place-unusable' | 'other' }
 
 export interface BackupSummary {
   name: string
@@ -485,3 +485,35 @@ export type CheatSaveOutcome =
   | { status: 'changed' }
   | { status: 'locked' }
   | { status: 'failed'; reason: 'card-full' | 'card-removed' | 'invalid' | 'other' }
+
+/** Where backups and save copies are kept. The window gets a short name and the free space, never a path. */
+export type PlaceStatus = {
+  kind: 'ok' | 'missing' | 'unusable' | 'settings-unreadable'
+  name: string | null
+  reason: string | null
+  freeBytes: number | null
+  isDefault: boolean
+  privacyAccepted: boolean
+  canUsePrevious: boolean
+  previousName: string
+  pending: { name: string; freeBytes: number | null; marked: boolean; copies: number; unreadable: number } | null
+  canRemoveOld: boolean
+}
+
+/** What choosing a folder found. Only the name and the free space go to the window. */
+export type PlaceChoice =
+  | { outcome: 'cancelled' }
+  | { outcome: 'refused'; reason: string; name: string }
+  | { outcome: 'picked'; name: string; freeBytes: number | null; marked: boolean; copies: number; unreadable: number; sameAsNow: boolean }
+
+/** The result of moving to the picked folder. */
+export type PlaceMove =
+  | { outcome: 'switched'; copied: number; kept: number; checked: number; status: PlaceStatus }
+  | { outcome: 'stopped'; reason: string; copied: number; kept: number; problems: { rel: string; why: string }[]; problemCount: number }
+  | { outcome: 'refused'; reason: string }
+  | { outcome: 'busy' }
+
+export type PlaceRemoval =
+  | { outcome: 'done'; removed: number; failed: { rel: string; why: string }[]; failedCount: number }
+  | { outcome: 'nothing' }
+  | { outcome: 'busy' }

@@ -15,7 +15,7 @@ Cards that come in the box often fail early. Copy yours to your computer before 
 
 ## Where the copy goes
 
-The copy goes into your Documents folder, under **RK3326 Studio**, then **Backups**.
+The copy goes into your Documents folder, under **RK3326 Studio**, then **Backups**, unless you chose another folder in the **Backup** tab under **Where backups are kept**.
 
 ## What the copy holds
 
