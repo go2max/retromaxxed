@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile, lstat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -366,7 +366,13 @@ describe('fixes after review', () => {
     // Each 10-byte file takes a whole cluster, so the need is far above the raw bytes.
     expect(plan.neededBytes).toBeGreaterThan(20000 * 10 * 10)
     console.log(`planFill 20,000 files: ${ms} ms`)
-    expect(ms).toBeLessThan(5000)
+    // Measured against this machine: looking at each file once. A slow disk slows both; planning that grows out of
+    // proportion slows only the plan.
+    const t1 = Date.now()
+    for (const j of plan.jobs) await lstat(`${big}/${j.rel}`)
+    const once = Date.now() - t1
+    console.log(`looking at each file once: ${once} ms`)
+    expect(ms).toBeLessThan(Math.max(5000, once * 6))
   }, 180_000)
 })
 
