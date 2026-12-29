@@ -31,8 +31,7 @@ Undo in History puts the old file back exactly.
 - Units that show the file at half width: no check. The preview shows the size, nothing more.
 - Crop is not built: "fill" crops the edges, as personal photos does.
 - Windows dialogs and Windows drives: not tested.
-- Real app (xvfb, sample card copy with a logo.bmp): fit, turn 90, write, and an unreadable picture. Screenshots were
-  taken at 1080 light and 640 dark. No screenshot of the guess path beyond the empty state.
+- Real app (xvfb, sample card copy): fit, turn 90, write, and an unreadable picture. Screenshots at 1080 light and 640 dark.
 
 ## If this breaks, look at
 - A file of the wrong shape: `encodeLogo` and `readLogoHeader` in `src/core/start-logo.ts` (test "round trip").
