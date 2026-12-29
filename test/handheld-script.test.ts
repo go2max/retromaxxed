@@ -1358,6 +1358,9 @@ d('theme in the start-up script', () => {
       expect(r.log).toContain('Take the card to your computer and open RK3326 Studio.')
       expect(r.log).not.toContain('Install')
       expect(exists('usr/local/bin/rk3326-studio-boot')).toBe(false)
+      // The one change allowed is the note on the Linux side, which says why.
+      expect(read('var/lib/rk3326-studio/install-problem.txt')).toContain('The card could not be written')
+      rmSync(join(fs, 'var', 'lib', 'rk3326-studio'), { recursive: true, force: true })
       expect(treeHash()).toBe(before)
     })
 
