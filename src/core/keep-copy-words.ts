@@ -29,8 +29,14 @@ export function missingSentence(count: number): string | null {
     : `${count.toLocaleString('en-GB')} saves from last time are missing on this card. The copies are safe here.`
 }
 
-/** The one question on the Overview. */
-export const KEEP_ASK_QUESTION = "Keep a copy of this card's saves on this computer each time you put it in?"
+/** The one calm line on the Overview, shown the first time for a card. */
+export const KEEP_NOTICE = 'This app keeps a copy of this card\'s saves on this computer.'
+
+/** Not enough room on the computer: nothing is written, and the amount needed is said. */
+export function noRoomSentence(neededBytes: number): string {
+  const mb = Math.max(1, Math.ceil(neededBytes / (1024 * 1024)))
+  return `There isn't enough room on this computer to keep copies. About ${mb.toLocaleString('en-GB')} MB more is needed. Nothing was written.`
+}
 
 /** When a choice was last kept, as a plain date and time. Null when it never ran. */
 export function lastRunSentence(lastAt: string | null | undefined, lastAdded: number | null | undefined): string | null {

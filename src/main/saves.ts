@@ -7,7 +7,7 @@ import { recordEntry } from './record'
 import { cardName } from './card-name'
 import { buildSavesView, type SavesView } from '../core/saves-view'
 import { fingerprintOf, keepSaves, setDismissed, vaultIndexOf, type KeepOutcome, type VersionRef } from '../core/save-vault'
-import { readChoices, recordKeepRun, setKeepChoice, type CardKeepChoice } from '../core/save-keep-choice'
+import { markTold, readRecords, recordKeepRun, setCopyOff } from '../core/save-keep-choice'
 import { applyRestore, planRestore, type RestoreOutcome, type RestorePreview, type RestoreTarget } from '../core/save-restore'
 import { applyBackupRestore, planBackupRestore, type BackupRestoreOutcome, type BackupRestorePreview, type PartitionAssignment } from '../core/backup-restore'
 import { listBackups } from '../core/backup'
@@ -62,8 +62,12 @@ function keepChoiceFile(): string {
 
 /** What the Saves tab and the Overview need to know about a card's choice. */
 export interface KeepChoiceView {
+  /** False when the card can't be told apart: no copies are kept for it. */
   remembered: boolean
-  choice: CardKeepChoice | null
+  /** True when copying is turned off for this card. Copying is on by default. */
+  off: boolean
+  /** True once the one calm line for this card has been shown. */
+  told: boolean
   lastAt?: string | null
   lastAdded?: number | null
 }
@@ -170,20 +174,34 @@ export function registerSaveHandlers(deps: SavesDeps): void {
   })
 
   // "Keep a copy each time you put it in": one choice per card, kept in the app's data folder on this computer. Never on the card.
+  // Copying is on by default for a card that can be told apart. Only "off" and "told" are kept, in the app's data folder, never on the card.
   ipcMain.handle('saves:keep-choice-get', async (_event, id: unknown): Promise<KeepChoiceView | null> => {
     const drive = await deps.findDrive(id)
     if (!drive) return null
     const fingerprint = fingerprintOf(drive)
-    if (fingerprint === null) return { remembered: false, choice: null }
-    const record = (await readChoices(keepChoiceFile())).get(fingerprint)
-    return { remembered: true, choice: record?.choice ?? null, lastAt: record?.lastAt ?? null, lastAdded: record?.lastAdded ?? null }
+    if (fingerprint === null) return { remembered: false, off: false, told: false }
+    const record = (await readRecords(keepChoiceFile())).get(fingerprint)
+    return {
+      remembered: true,
+      off: record?.off ?? false,
+      told: record?.told ?? false,
+      lastAt: record?.lastAt ?? null,
+      lastAdded: record?.lastAdded ?? null
+    }
   })
-  ipcMain.handle('saves:keep-choice-set', async (_event, id: unknown, choice: unknown): Promise<boolean | null> => {
-    if (choice !== 'yes' && choice !== 'off') throw new Error('Invalid choice')
+  ipcMain.handle('saves:keep-choice-set', async (_event, id: unknown, off: unknown): Promise<boolean | null> => {
+    if (typeof off !== 'boolean') throw new Error('Invalid choice')
     const drive = await deps.findDrive(id)
     const fingerprint = drive ? fingerprintOf(drive) : null
     if (!drive || fingerprint === null) return null
-    await setKeepChoice(keepChoiceFile(), fingerprint, choice)
+    await setCopyOff(keepChoiceFile(), fingerprint, off)
+    return true
+  })
+  ipcMain.handle('saves:keep-told', async (_event, id: unknown): Promise<boolean | null> => {
+    const drive = await deps.findDrive(id)
+    const fingerprint = drive ? fingerprintOf(drive) : null
+    if (!drive || fingerprint === null) return null
+    await markTold(keepChoiceFile(), fingerprint)
     return true
   })
 

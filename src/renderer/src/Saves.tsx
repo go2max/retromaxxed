@@ -53,7 +53,7 @@ export function SavesTab({ driveId, saves, onOpenHistory }: { driveId: string; s
     <div className="saves">
       {saves.preview && <PreviewBox state={saves.preview} saves={saves} />}
       {saves.result && <ResultNote result={saves.result.outcome} onOpenHistory={onOpenHistory} />}
-      <KeepChoiceLine driveId={driveId} isSample={false} />
+      <KeepChoiceLine driveId={driveId} />
 
       {(data.gone.length > 0 || data.empty.length > 0) && <Attention gone={data.gone} empty={data.empty} saves={saves} />}
 
