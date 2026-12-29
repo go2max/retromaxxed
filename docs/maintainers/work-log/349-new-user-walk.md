@@ -31,7 +31,7 @@ Caveat: the "questions" column counts controls shown, so the auto-chosen card do
 - The "Reached its menu" tick needs a person with a handheld.
 - Ideas 5 to 12 in the ideas doc are not built.
 - `handheld/` was not touched.
-- No pull request. One push at the end.
+- One picture walk refused the write once ('not checked'), then passed on a second run. Not looked into.
 
 ## Pictures (not in the repository)
 Step 4 at 1080 light: before and after, and at 640 dark. Kept in `work/349` in the scratchpad.
