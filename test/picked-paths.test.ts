@@ -19,9 +19,9 @@ describe('a folder picked on another card stays protected while it is copied', (
     const others = cardsHolding(picks.of('fill a', target).all(), target, [target, source])
     expect(others).toEqual(['b'])
     const locks = new CardLocks()
-    expect(claimForChange(locks, 'Fill from folder', 'a', others, 'vault-a').ok).toBe(true)
+    expect(claimForChange(locks, 'Fill from folder', 'a', others, ['mount-a']).ok).toBe(true)
     // Nothing may change card B now, but another job may read it.
-    const clash = claimForChange(locks, 'Shrink pictures', 'b', [], 'vault-b')
+    const clash = claimForChange(locks, 'Shrink pictures', 'b', [], ['mount-b'])
     expect(!clash.ok && clash.sentence).toBe('Fill from folder is using this card. Wait for it to finish, then try again.')
     expect(locks.claim({ job: 'Speed test', cards: [{ cardId: 'b', mode: 'read' }] }).ok).toBe(true)
   })
@@ -33,5 +33,26 @@ describe('a folder picked on another card stays protected while it is copied', (
     picks.of('fill a', target).add(['/media/B/roms'])
     expect(picks.of('fill a', card('a', '/media/A', 32e9)).all()).toEqual([])
     expect(picks.of('tags a', target).all()).toEqual([])
+  })
+})
+
+describe('a folder that is a whole card (its mount folder) claims that card', () => {
+  it('the card itself as the source is held; a path on a card that is not picked is not', async () => {
+    const { cardsHolding } = await import('../src/core/picked-paths')
+    const card = (id: string, mount: string): Drive => ({
+      id,
+      name: id,
+      size: 1,
+      bus: 'usb',
+      removable: true,
+      system: false,
+      partitions: [{ label: 'EASYROMS', filesystem: 'exFAT', size: 1, mountPath: mount, device: id }] as Drive['partitions']
+    })
+    const a = card('a', '/mnt/a/EASYROMS')
+    const b = card('b', '/mnt/b/EASYROMS')
+    expect(cardsHolding(['/mnt/b/EASYROMS'], a, [a, b])).toEqual(['b'])
+    expect(cardsHolding(['/mnt/b/EASYROMS/gb'], a, [a, b])).toEqual(['b'])
+    expect(cardsHolding(['/mnt/b/EASYROMS2'], a, [a, b])).toEqual([])
+    expect(cardsHolding(['/mnt/a/EASYROMS/gb'], a, [a, b])).toEqual([])
   })
 })

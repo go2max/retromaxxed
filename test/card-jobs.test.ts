@@ -20,7 +20,7 @@ function claimOf(locks: CardLocks, kind: Kind, job: string, cardId: string, vaul
     return locks.onCard(cardId).length === 0
   }
   if (kind === 'whole-app') return locks.claim({ job, wholeApp: true }).ok
-  return claimForChange(locks, job, cardId, [], vault).ok
+  return claimForChange(locks, job, cardId, [], [vault]).ok
 }
 
 /** Two jobs: the first holds its claim, the second asks. Expected: may the second start? */
@@ -61,11 +61,11 @@ describe('card jobs: every pair of job kinds, on the same card and on different 
 describe('card jobs: the window is told which job is in the way', () => {
   it('a second tool on the same card is refused with a sentence that names the running job', async () => {
     const locks = new CardLocks()
-    const running = claimForChange(locks, 'fill from folder', 'card-a', [], VAULT_ONE)
+    const running = claimForChange(locks, 'fill from folder', 'card-a', [], [VAULT_ONE])
     expect(running.ok).toBe(true)
     const deps = {
       gate: async () => ({ ok: true as const, note: null }) as unknown as WriteGate,
-      claim: () => claimForChange(locks, 'check up', 'card-a', [], VAULT_ONE),
+      claim: () => claimForChange(locks, 'check up', 'card-a', [], [VAULT_ONE]),
       assertNoFlash: () => {},
     }
     let ran = false
@@ -77,19 +77,19 @@ describe('card jobs: the window is told which job is in the way', () => {
 
   it('a change on another card that uses the same folder is named as running on a card this one uses', () => {
     const locks = new CardLocks()
-    claimForChange(locks, 'fill from folder', 'card-a', [], VAULT_ONE)
-    const second = claimForChange(locks, 'copy saves', 'card-b', [], VAULT_ONE)
+    claimForChange(locks, 'fill from folder', 'card-a', [], [VAULT_ONE])
+    const second = claimForChange(locks, 'copy saves', 'card-b', [], [VAULT_ONE])
     expect(second.ok).toBe(false)
     if (!second.ok) expect(second.sentence).toBe('fill from folder is using a card that is needed here. Wait for it to finish, then try again.')
   })
 
   it('a card picked as the source of a fill is claimed for read: a write there is refused', () => {
     const locks = new CardLocks()
-    const fill = claimForChange(locks, 'fill from folder', 'card-b', ['card-a'], VAULT_TWO)
+    const fill = claimForChange(locks, 'fill from folder', 'card-b', ['card-a'], [VAULT_TWO])
     expect(fill.ok).toBe(true)
-    const writeOnSource = claimForChange(locks, 'format', 'card-a', [], VAULT_ONE)
+    const writeOnSource = claimForChange(locks, 'format', 'card-a', [], [VAULT_ONE])
     expect(writeOnSource.ok).toBe(false)
-    const readOnSource = claimForChange(locks, 'check up', 'card-c', ['card-a'], VAULT_ONE)
+    const readOnSource = claimForChange(locks, 'check up', 'card-c', ['card-a'], [VAULT_ONE])
     expect(readOnSource.ok).toBe(true)
   })
 })
@@ -130,12 +130,12 @@ describe('card jobs: two real writes at once, one stopped half way', () => {
     const runs = Promise.all([
       runCardChange(() => fill(one, countOne, sizeOne, stopper.signal), {
         gate,
-        claim: () => claimForChange(locks, 'fill card one', 'card-one', [], join(root, 'vault-one')),
+        claim: () => claimForChange(locks, 'fill card one', 'card-one', [], [join(root, 'mount-one')]),
         assertNoFlash: () => {}
       }),
       runCardChange(() => fill(two, countTwo, sizeTwo), {
         gate,
-        claim: () => claimForChange(locks, 'fill card two', 'card-two', [], join(root, 'vault-two')),
+        claim: () => claimForChange(locks, 'fill card two', 'card-two', [], [join(root, 'mount-two')]),
         assertNoFlash: () => {}
       })
     ])
@@ -164,12 +164,12 @@ describe('card jobs: two real writes at once, one stopped half way', () => {
     const gate = async (pulled: boolean) => (pulled ? { ok: false as const, sentence: 'This card was taken out. Nothing was changed.', detail: '', lines: [], offerBackup: false, checkedOn: '' } : { ok: true as const, note: null })
     const running = runCardChange(() => new Promise<string>((resolve) => setTimeout(() => resolve('done'), 20)), {
       gate: async () => (await gate(false)) as unknown as WriteGate,
-      claim: () => claimForChange(locks, 'fill card one', 'card-one', [], join(root, 'vault-one')),
+      claim: () => claimForChange(locks, 'fill card one', 'card-one', [], [join(root, 'mount-one')]),
       assertNoFlash: () => {}
     })
     const pulled = runCardChange(async () => 'never', {
       gate: async () => (await gate(true)) as unknown as WriteGate,
-      claim: () => claimForChange(locks, 'fill card two', 'card-two', [], join(root, 'vault-two')),
+      claim: () => claimForChange(locks, 'fill card two', 'card-two', [], [join(root, 'mount-two')]),
       assertNoFlash: () => {}
     }).catch((e: unknown) => e)
     expect(await pulled).toBeInstanceOf(CardBlockedError)

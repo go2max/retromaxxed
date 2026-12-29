@@ -50,3 +50,25 @@ export function afterPoll(input: { openId: string | null; found: Drive[]; lastSe
   if (openId !== null && !now && !isCardHeld(openId)) return 'close'
   return 'keep'
 }
+
+/**
+ * The pages kept after the shown card changes. A page is kept while a tool is open on its card or a job runs there
+ * (`busy`). Every other page goes, as it always did. At most `max` pages: the oldest one without a running job goes
+ * first. `prev` is oldest first; the shown page (if any) is last.
+ */
+export function pagesToKeep(input: {
+  prev: string[]
+  shown: string | null
+  busy: (id: string) => boolean
+  running: (id: string) => boolean
+  max: number
+}): string[] {
+  const { prev, shown, busy, running, max } = input
+  const others = prev.filter((id) => id !== shown && busy(id))
+  while (others.length + (shown === null ? 0 : 1) > max) {
+    const i = others.findIndex((id) => !running(id))
+    if (i < 0) break
+    others.splice(i, 1)
+  }
+  return shown === null ? others : [...others, shown]
+}

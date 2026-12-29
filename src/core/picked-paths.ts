@@ -1,6 +1,5 @@
 import { isDifferentCard } from './different-card'
 import type { Drive } from './types'
-import { partitionFor } from './written-log'
 
 /**
  * What the person picked for one tool on one card. Picking and copying are two calls, so it is kept between them: a
@@ -24,7 +23,16 @@ export function cardsHolding(paths: readonly string[], drive: Drive, cards: read
   const ids = new Set<string>()
   for (const other of cards) {
     if (other.id === drive.id) continue
-    if (paths.some((path) => partitionFor(other, path) !== null)) ids.add(other.id)
+    if (paths.some((path) => liesOn(other, path))) ids.add(other.id)
   }
   return [...ids]
+}
+
+/** True when the path is the card's own mount folder (a fill can read the whole card) or inside one of its partitions. */
+function liesOn(card: Drive, path: string): boolean {
+  return card.partitions.some((p) => {
+    const mount = p.mountPath?.replace(/[\\/]+$/, '')
+    if (!mount) return false
+    return path === mount || path.startsWith(mount + '/') || path.startsWith(mount + '\\')
+  })
 }

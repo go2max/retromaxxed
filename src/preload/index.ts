@@ -19,6 +19,12 @@ import { handheldApi } from './handheld-api'
 import { savesApi } from './saves-api'
 import { libraryApi } from './library-api'
 import type { NewCardsView } from '../main/new-cards'
+
+/** What each card is doing (see tools.ts jobStatus). */
+export interface JobStatusView {
+  running: Array<{ driveId: string; toolId: string; done: number; total: number; startedAt: number; changed: boolean }>
+  outcomes: Array<{ driveId: string; outcome: 'done' | 'needs-look' }>
+}
 import type {
   ApplyOutcome,
   ArtImage,
@@ -329,6 +335,10 @@ const api = {
   /** Runs one action of a tool in the Tools tab. */
   runTool: (id: string, tool: string, action: string, args?: unknown): Promise<ToolResult> =>
     ipcRenderer.invoke('tools:run', id, tool, action, args),
+  /** What each card is doing: running jobs with progress, and the last changed run per card. Ids only. */
+  jobStatus: (): Promise<JobStatusView> => ipcRenderer.invoke('jobs:status'),
+  /** The person opened this card: its "Done" or "Needs a look" is no longer shown as news. */
+  markCardSeen: (driveId: string): Promise<void> => ipcRenderer.invoke('jobs:seen', driveId),
   /** Stops one tool on one card. Another card's run of the same tool is not touched. */
   cancelTool: (driveId: string, tool: string): Promise<void> => ipcRenderer.invoke('tools:cancel', driveId, tool),
   /** My cards (#139): the start screen's list and search. Ids only, never paths. */

@@ -425,7 +425,8 @@ setUserBusy((cardId) => cardBusy(cardId))
 registerTools({
   findDrive,
   vaultFor,
-  listCards: () => findCards()
+  listCards: () => findCards(),
+  prepare: () => refreshPlace().then(() => undefined)
 })
 
 let listedBefore = new Set<string>()

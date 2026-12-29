@@ -39,4 +39,6 @@ export interface MainTool {
 }
 
 /** `message` is set only when the card's check stopped the change: one plain sentence the window can show. */
-export type ToolResult = { ok: true; value: unknown } | { ok: false; reason: 'busy' | 'card-gone' | 'cancelled' | 'failed'; message?: string }
+export type ToolResult =
+  | { ok: true; value: unknown }
+  | { ok: false; reason: 'busy' | 'card-gone' | 'cancelled' | 'failed'; message?: string; /** For busy: the card in the way, to offer opening it. */ cardId?: string }
