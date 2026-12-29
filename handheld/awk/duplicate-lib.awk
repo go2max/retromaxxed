@@ -17,14 +17,14 @@ function squash(s) { gsub(/[ \t\r\n]+/, " ", s); return s }
 # Lower case, as toLowerCase() for the letters in the table. Plain ASCII needs no table.
 function lowerk(s) {
   s = tolower(s)
-  if (s ~ /[\200-\377]/) s = mapall(s, LOWER)
+  if (s ~ /[^\001-\177]/) s = mapall(s, LOWER)
   return s
 }
 
 # normaliseText() in src/core/search.ts: accents removed, lower case, punctuation as spaces, spaces squashed.
 function fold(s) {
   s = tolower(s)
-  if (s ~ /[\200-\377]/) s = mapall(s, FOLD)
+  if (s ~ /[^\001-\177]/) s = mapall(s, FOLD)
   gsub(/[]!"#$%&'()*+,.\/:;<=>?@[\\^_`{|}~-]/, " ", s)
   return trim(squash(s))
 }
