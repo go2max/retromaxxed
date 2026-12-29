@@ -158,7 +158,9 @@ async function copyWhileMounted(id: string, number: number, letter: string, ps: 
     ps(`Write-VolumeCache -DriveLetter '${letter}'`)
   }
   const common = { openCard: reader, cardBytes: NEW_BYTES, partitions: [], freeBytes: async () => 10 * 1024 * 1024 * 1024, block: 4 * MB, twoReads: true, flush }
-  const clean = await copyCard({ ...common, destFolder: dir, baseName: 'clean' })
+  const t0 = Date.now()
+  const clean = await copyCard({ ...common, destFolder: dir, baseName: 'clean', onProgress: (d: number, _t: number, stage: string) => { if (d === NEW_BYTES || d === 0) console.log(`copy ${stage} ${d} at ${Date.now() - t0} ms`) } })
+  console.log(`clean copy: ${JSON.stringify(clean).slice(0, 200)}`)
   expect(clean).toMatchObject({ status: 'done', bytes: NEW_BYTES })
 
   // The changed card: a byte in the free games space changes between the reads, and is changed back after the copy.
@@ -227,7 +229,11 @@ describe.runIf(ON && WIN)('a composed card on Windows', () => {
       // The copy of the mounted card (Windows cannot unmount it): two reads, flush first, compare with the file.
       await copyWhileMounted(id, number, letter, ps)
     } finally {
+      try {
       ps(`Dismount-VHD -Path '${vhd}' -ErrorAction SilentlyContinue`)
+    } catch (e) {
+      console.log(`dismount: ${String(e)}`)
+    }
     }
   })
 })
