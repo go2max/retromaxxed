@@ -150,7 +150,7 @@ The app sets `remove=1` in settings, or the person chooses Remove in the menu. T
 1. disables the two services;
 2. runs `undo`, which puts back every file, key and service recorded in the journal, newest first;
 3. deletes the boot script, units, hooks and tools it added, and the folders it created if they are empty;
-4. deletes its settings, status, theme list, and state. Pictures and play records are the person's data and stay.
+4. deletes its settings, status, theme list, state, the SSH request and answer files, and the change notes (`handheld-changes.txt`). Pictures and play records are the person's data and stay.
 5. deletes itself last.
 
 If any change cannot be put back, the journal stays and the app says so; opening it again finishes.

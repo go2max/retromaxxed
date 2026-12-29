@@ -173,6 +173,9 @@ load_settings() {
 journal() {
   mkdir -p "$VARLIB" && chmod 700 "$VARLIB" || return 1
   printf '%s\n' "$(IFS=$'\t'; printf '%s' "$*")" >> "$MANIFEST"
+  # Test only: a power cut right after journal line N. Honoured only with a test root (see scripts/handheld-real-debian).
+  if [ -n "$FS" ] && [ -n "${RK3326_STUDIO_TEST_CRASH_LINE:-}" ] && [ "$(wc -l < "$MANIFEST" | tr -d ' ')" = "$RK3326_STUDIO_TEST_CRASH_LINE" ]; then exit 137; fi
+  return 0
 }
 
 # True when the journal already has this entry (group, kind, path, and key when given).
@@ -235,7 +238,7 @@ is_system_dir() {
   case "$1" in
     "$FS/home/ark/.emulationstation"|"$FS/home/ark/.emulationstation/scripts"|\
     "$FS/home/ark/.emulationstation/scripts/game-start"|"$FS/home/ark/.emulationstation/scripts/game-end"|\
-    "$FS/home/ark/.emulationstation/collections") ;;
+    "$FS/home/ark/.emulationstation/collections"|"$FS/etc/systemd/system/emulationstation.service.wants") ;;
     *) return 1 ;;
   esac
   [ ! -L "$1" ]
@@ -2206,6 +2209,9 @@ ssh_turn_on() {
     grep -qF -- "$SSH_UNKNOWN" "$CARD/handheld-changes.txt" 2>/dev/null || ssh_note "$SSH_UNKNOWN"
     return 0
   fi
+  # sshd checks its privilege-separation folder even for its own tests. systemd makes that folder only when the ssh
+  # service starts, and /run is empty after every start, so it is made here. It lives in /run and is not journaled.
+  [ -d "$FS/run/sshd" ] || mkdir -m 755 -- "$FS/run/sshd" 2>/dev/null
   # The request holds one key. A key added for another computer goes first, so an old computer cannot keep connecting.
   if ssh_other_key_added; then ssh_turn_off; fi
   entry_exists ssh sshsvc ssh.service && was_on=1
@@ -2257,7 +2263,9 @@ ssh_turn_off() {
   [ -r "$MANIFEST" ] && awk -F'\t' '$2 == "ssh" { found = 1 } END { exit !found }' "$MANIFEST" && had=1
   SSH_RESTART_AFTER=0
   restore_matching ssh
+  ssh_crash off-restored
   ssh_after_undo
+  ssh_crash off-answer
   if [ "$had" = 1 ] || [ -f "$SSH_ANSWER" ]; then ssh_write_answer off; fi
   [ "$had" = 1 ] && ssh_note "SSH was turned off: our key line, our settings file and the service were put back."
   return 0
