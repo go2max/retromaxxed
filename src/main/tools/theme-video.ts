@@ -1,4 +1,5 @@
 import { applyEdits, applyPlan, undoChange, type TextEdit } from '../../core/changes'
+import { chosenTheme, installHelper, readHandheld, saveTheme } from '../../core/handheld'
 import type { LedgerItem } from '../../core/ledger'
 import type { MainTool, ToolAction, ToolContext } from '../../core/tool-types'
 import {
@@ -6,6 +7,7 @@ import {
   listThemes,
   planConsoleVideos,
   planThemeSetAside,
+  themeReady,
   type ConsoleVideos,
   type ThemeRow
 } from '../../core/theme-video'
@@ -45,8 +47,14 @@ const scan: ToolAction = async (context) => {
     themes: themes.themes.map((t) => t.name),
     consoles: consoles.map((c) => ({ folder: c.folder, label: c.label }))
   })
+  const chosen = await chosenTheme(context.drive)
+  // Only reads: the handheld app's state decides whether a choice can take effect yet.
+  const handheld = await readHandheld(context.drive, { refreshThemes: false })
   return {
+    helper: handheld.helper,
     themes: themes.themes.map((t, id) => ({ ...shapeTheme(t), id })),
+    chosen: chosen.name,
+    chosenKnown: chosen.readable,
     inUse: themes.inUse,
     inUseKnown: themes.inUse !== null,
     inUseNote: themes.inUseNote,
@@ -60,6 +68,14 @@ const previewTheme: ToolAction = async (context, args) => {
   if (!state) throw new Error('Look first')
   const name = state.themes[itemNumber(args, 'id', state.themes.length)]
   if (name === undefined) throw new Error('Bad choice')
+  const chosen = await chosenTheme(context.drive)
+  // The theme the handheld is set to use stays, and so does any theme when the card's settings can't be read.
+  if (!chosen.readable) {
+    return { planId: null, askFirst: false, files: 0, bytes: 0, skipped: ["The card's settings couldn't be read, so nothing is set aside."] }
+  }
+  if (chosen.name === name) {
+    return { planId: null, askFirst: false, files: 0, bytes: 0, skipped: [`${name} is the theme the handheld is set to use, so it stays.`] }
+  }
   const inUseKnown = (await listThemes(context.drive)).inUse !== null
   // The app can't tell which theme is in use: ask the person first.
   if (!inUseKnown && (args as { confirmed?: unknown }).confirmed !== true) {
@@ -81,6 +97,54 @@ const moveTheme: ToolAction = async (context, args) => {
   const stored = take(context, args, 'theme')
   const outcome = await context.change(() => applyPlan(context.drive, stored.plan))
   await recordOutcome(context, stored.plan.title, stored.plan.steps.map((s) => s.from), outcome)
+  return outcome
+}
+
+/** Sets the theme the handheld uses at its next start. Only a theme on the card with a readable theme.xml qualifies. */
+const useTheme: ToolAction = async (context, args) => {
+  const state = lastScan.get(context.drive.id)
+  if (!state) throw new Error('Look first')
+  const name = state.themes[itemNumber(args, 'id', state.themes.length)]
+  if (name === undefined) throw new Error('Bad choice')
+  const ready = await themeReady(context.drive, name)
+  if (!ready.ok) return { status: 'refused', reason: ready.reason }
+  // Without the handheld app there is nothing to read the choice: the page asks for the app first.
+  const handheld = await readHandheld(context.drive, { refreshThemes: false })
+  if (handheld.helper === 'not-installed') return { status: 'refused', reason: 'The handheld app is not on the card yet.' }
+  const outcome = await context.change(() => saveTheme(context.drive, name))
+  if (outcome.status === 'done') {
+    await context.record({
+      action: 'settings',
+      title: `Use theme ${name} on the handheld`,
+      items: [],
+      result: 'done',
+      undo: 'Use the menu\'s own theme in this tool, or change it back here'
+    })
+  }
+  return outcome
+}
+
+/** Puts the handheld app on the card, using the same install as the Handheld page. Nothing else changes. */
+const addHandheld: ToolAction = async (context) => {
+  const outcome = await context.change(() => installHelper(context.drive))
+  if (outcome.status === 'done') {
+    await context.record({ action: 'helper', title: 'Add the handheld app for theme choices', items: [], result: 'done', undo: 'Remove the handheld app on the Handheld page' })
+  }
+  return outcome
+}
+
+/** Gives back the menu's own theme at the next start, as it was before. */
+const useMenuTheme: ToolAction = async (context) => {
+  const outcome = await context.change(() => saveTheme(context.drive, null))
+  if (outcome.status === 'done') {
+    await context.record({
+      action: 'settings',
+      title: 'Use the menu\'s own theme on the handheld',
+      items: [],
+      result: 'done',
+      undo: 'Choose a theme again in this tool'
+    })
+  }
   return outcome
 }
 
@@ -135,7 +199,7 @@ const moveVideos: ToolAction = async (context, args) => {
 
 export const tool: MainTool = {
   id: 'theme-video',
-  actions: { scan, previewTheme, moveTheme, previewVideos, moveVideos }
+  actions: { scan, previewTheme, moveTheme, useTheme, useMenuTheme, addHandheld, previewVideos, moveVideos }
 }
 
 // ---- Helpers ----

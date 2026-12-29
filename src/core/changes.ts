@@ -313,14 +313,28 @@ export async function listChanges(drive: Drive): Promise<ChangeRecord[]> {
  * can't be read is never dropped silently: the caller says so. Null when the card can't be read at all.
  */
 export async function readChanges(drive: Drive): Promise<{ records: ChangeRecord[]; unreadable: number } | null> {
+  const scan = await scanRecords(drive)
+  if (!scan) return null
+  const out = scan.found.map((f) => toChangeRecord(f.record))
+  return { records: out.sort(newestFirst), unreadable: scan.unreadable }
+}
+
+/** Newest first; the id breaks a tie. */
+function newestFirst(a: { id: string; created: string }, b: { id: string; created: string }): number {
+  return Date.parse(b.created) - Date.parse(a.created) || (a.id < b.id ? 1 : -1)
+}
+
+/** Every readable record on the card, with the root of the partition whose history folder holds it. Only reads. */
+async function scanRecords(drive: Drive): Promise<{ found: { record: StoredRecord; root: string }[]; unreadable: number } | null> {
   try {
     if (!checkDrive(drive).ok) return null
     const seen = new Set<string>()
-    const out: ChangeRecord[] = []
+    const found: { record: StoredRecord; root: string }[] = []
     let unreadable = 0
     let scanned = 0
     for (const partition of [...gamesPartitions(drive), ...bootPartitions(drive)]) {
-      const dir = await historyFolder(partition.mountPath!)
+      const root = partition.mountPath!
+      const dir = await historyFolder(root)
       if (dir === null) continue
       let names: string[]
       try {
@@ -345,13 +359,65 @@ export async function readChanges(drive: Drive): Promise<{ records: ChangeRecord
           continue
         }
         seen.add(id)
-        out.push(toChangeRecord(record))
+        found.push({ record, root })
       }
     }
-    return { records: out.sort((a, b) => Date.parse(b.created) - Date.parse(a.created) || (a.id < b.id ? 1 : -1)), unreadable }
+    return { found, unreadable }
   } catch {
     return null
   }
+}
+
+/** One file a finished change wrote. `sha256` null means the change removed it. `abs` is where it sits on the card now. */
+export interface WrittenFile {
+  rel: string
+  abs: string
+  sha256: string | null
+  bytes: number
+}
+
+/**
+ * What the last finished change on a card left behind. `unhashed` counts steps whose record keeps no hash (set-aside
+ * moves), so they can't be compared.
+ */
+export interface FinishedChange {
+  id: string
+  title: string
+  created: string
+  files: WrittenFile[]
+  unhashed: number
+}
+
+/**
+ * The newest change on this card that finished ("done"), with the files it wrote and the hashes its record already
+ * holds. `unreadable` when the card's history can't be read at all, `none` when no change has finished. Only reads.
+ */
+export async function lastFinishedChange(drive: Drive): Promise<{ status: 'change'; change: FinishedChange } | { status: 'none' | 'unreadable' }> {
+  const scan = await scanRecords(drive)
+  if (!scan) return { status: 'unreadable' }
+  const done = scan.found.filter((f) => f.record.state === 'done').sort((a, b) => newestFirst(a.record, b.record))[0]
+  if (!done) return { status: 'none' }
+  return { status: 'change', change: finishedOf(done.record, done.root) }
+}
+
+function finishedOf(record: StoredRecord, root: string): FinishedChange {
+  const files: WrittenFile[] = []
+  let unhashed = 0
+  const take = (rel: string, sha256: string | null, bytes: number) => {
+    if (!isSafeRelative(rel)) unhashed++
+    else files.push({ rel, abs: absOf(root, rel), sha256, bytes })
+  }
+  if (isAddKind(record.kind)) {
+    for (const a of record.added ?? []) take(a.path, a.newSha, a.newBytes)
+  } else if (record.kind === 'edit' || record.kind === 'rename') {
+    for (const e of record.edits ?? []) take(e.path, e.newSha, e.newBytes)
+    unhashed += (record.renames ?? []).length
+  } else if (record.kind === 'saves' || record.kind === 'boot') {
+    for (const s of (record.saves ?? []).filter((x) => x.changed)) take(s.path, s.writtenSha, s.writtenBytes)
+  } else {
+    unhashed += record.steps.length
+  }
+  return { id: record.id, title: record.title, created: record.created, files, unhashed }
 }
 
 /**
