@@ -9,7 +9,7 @@
  * device path of the platform. The app's drive gate is not run here: the gate refuses disk images, by design.
  */
 import { execFileSync } from 'node:child_process'
-import { closeSync, mkdtempSync, openSync, readFileSync, readSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { closeSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, rmSync, writeSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -23,7 +23,7 @@ const MB = 1024 * 1024
 const MAC = process.platform === 'darwin'
 const WIN = process.platform === 'win32'
 const ON = (MAC || WIN) && process.env['RK3326_COMPOSED_DISK'] === '1'
-const NEW_BYTES = 1536 * MB
+const NEW_BYTES = 1100 * MB
 const BOOT_START = 2048
 const ROOT_START = 18432
 const GAMES_START = 34816
@@ -106,7 +106,7 @@ describe.runIf(ON && MAC)('a composed card on a Mac', () => {
     const copy = join(WORK, 'old-card.img')
     makeOldCard(copy)
     const image = join(WORK, 'new-card.sparseimage')
-    execFileSync('hdiutil', ['create', '-size', '1536m', '-type', 'SPARSE', '-layout', 'NONE', join(WORK, 'new-card')], { ...LIMIT, stdio: 'inherit' })
+    execFileSync('hdiutil', ['create', '-size', '1100m', '-type', 'SPARSE', '-layout', 'NONE', join(WORK, 'new-card')], { ...LIMIT, stdio: 'inherit' })
     const out = execFileSync('hdiutil', ['attach', '-nomount', '-noverify', '-noautofsck', '-nobrowse', image], { ...LIMIT, encoding: 'utf8' })
     console.log(out)
     const device = /^\/dev\/(disk\d+)\b/m.exec(out)?.[1]
@@ -140,6 +140,54 @@ describe.runIf(ON && MAC)('a composed card on a Mac', () => {
   })
 })
 
+/**
+ * Windows copy of a card that stays mounted: a clean copy must match its second read; a card changed between the
+ * reads (here: a byte in the free games space, changed while the copy waits between its two reads, and changed
+ * back afterwards) must be reported with the byte where it differs, and nothing kept.
+ */
+async function copyWhileMounted(id: string, number: number, letter: string, ps: (s: string) => string): Promise<void> {
+  const { copyCard } = await import('../src/core/flash/copy-card')
+  const { open } = await import('node:fs/promises')
+  const dir = join(WORK, 'copies')
+  mkdirSync(dir)
+  const reader = async () => {
+    const h = await open(rawDevicePath(id, 'win32'), 'r')
+    return { read: (b: Buffer, o: number, l: number, p: number) => h.read(b, o, l, p), close: () => h.close() }
+  }
+  const flush = async () => {
+    ps(`Write-VolumeCache -DriveLetter '${letter}'`)
+  }
+  const common = { openCard: reader, cardBytes: NEW_BYTES, partitions: [], freeBytes: async () => 10 * 1024 * 1024 * 1024, block: 4 * MB, twoReads: true, flush }
+  const clean = await copyCard({ ...common, destFolder: dir, baseName: 'clean' })
+  expect(clean).toMatchObject({ status: 'done', bytes: NEW_BYTES })
+
+  // The changed card: a byte in the free games space changes between the reads, and is changed back after the copy.
+  const X = GAMES_START * 512 + 5 * MB + 3
+  const original = Buffer.alloc(1)
+  const fdRead = openSync(rawDevicePath(id, 'win32'), 'r')
+  readSync(fdRead, original, 0, 1, X)
+  closeSync(fdRead)
+  const writeAt = (value: number) => {
+    ps(`Set-Disk -Number ${number} -IsOffline $true`)
+    const fd = openSync(rawDevicePath(id, 'win32'), 'r+')
+    writeSync(fd, Buffer.from([value]), 0, 1, X)
+    closeSync(fd)
+    ps(`Set-Disk -Number ${number} -IsOffline $false`)
+  }
+  // The change happens after the first read and before the second one (the flush runs between them).
+  const changed = await copyCard({
+    ...common,
+    destFolder: dir,
+    baseName: 'changed',
+    flush: async () => {
+      writeAt((original[0] ?? 0) ^ 0xff)
+    }
+  })
+  expect(changed).toMatchObject({ status: 'incomplete', reason: 'card-changed', position: X })
+  expect(readdirSync(dir).filter((n) => n.startsWith('changed'))).toEqual([])
+  writeAt(original[0] ?? 0) // put back what the test changed
+}
+
 describe.runIf(ON && WIN)('a composed card on Windows', () => {
   it('writes the composed card onto a VHD, runs chkdsk on the games partition, writes a file, dismounts', { timeout: 300_000 }, async () => {
     const copy = join(WORK, 'old-card.img')
@@ -161,6 +209,8 @@ describe.runIf(ON && WIN)('a composed card on Windows', () => {
       execFileSync('chkdsk', [drive], { ...LIMIT, stdio: 'inherit' })
       writeFileSync(join(`${drive}\\`, 'hello.txt'), 'written by the composed write test\r\n')
       expect(existsSync(join(`${drive}\\`, 'hello.txt'))).toBe(true)
+      // The copy of the mounted card (Windows cannot unmount it): two reads, flush first, compare with the file.
+      await copyWhileMounted(id, number, letter, ps)
     } finally {
       ps(`Dismount-VHD -Path '${vhd}' -ErrorAction SilentlyContinue`)
     }

@@ -245,7 +245,7 @@ export async function hideCardLetters(platform: NodeJS.Platform, id: string, run
   await runWindows(runner, hideLettersScript(disk), { timeout: 60_000 })
 }
 
-async function runWindows(runner: CommandRunner, script: string, opts: CommandOptions): Promise<CommandResult> {
+export async function runWindows(runner: CommandRunner, script: string, opts: CommandOptions): Promise<CommandResult> {
   return runner('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encodePowerShell(script)], opts)
 }
 
