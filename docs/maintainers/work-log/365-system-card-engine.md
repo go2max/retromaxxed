@@ -2,7 +2,7 @@
 
 ## What it does
 Makes a new card from a checked copy of the old system part, a table whose last partition fills the card, and an
-empty exFAT volume. Also copies a whole card into one read-only file. No page or window code yet.
+empty exFAT volume. Also copies a whole card to one read-only file. No page or window code yet.
 
 ## Files (tests: `test/*`; `composed-disk` runs only in the Mac and Windows workflows)
 - `src/core/exfat-make.ts`: empty exFAT volume as sparse pieces.
@@ -35,7 +35,6 @@ empty exFAT volume. Also copies a whole card into one read-only file. No page or
 - Not here: the games card (second card), a consumer for "with gaps" copies (`gapsTouching` exists),
   the Spotlight block, saves or games taken from the file, the speed comparison.
 - No real card, no real full disk.
-
 ## If this breaks, look at
 `composeFor` and `writeComposedCard` (compose.ts, compose-write.ts); `planTarget` (system-part.ts); `makeExfatVolume`
 (exfat-make.ts); `copyCard` and `unmountForCopy` (copy-card.ts, unmount.ts).
