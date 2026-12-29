@@ -199,18 +199,27 @@ export class SafeFilesService {
    * Asks for one checksum. Remembers the answer with its date. No duplicates: a checksum already
    * answered is not asked again.
    */
-  async check(sha256: string, kind: FileKind): Promise<{ decision: CopyDecision; verdict: Verdict; resumeAt?: number }> {
+  async check(
+    sha256: string,
+    kind: FileKind,
+    options: { waitAtLimit?: boolean } = {}
+  ): Promise<{ decision: CopyDecision; verdict: Verdict; resumeAt?: number }> {
     // Made before any await, so the Stop button works from the first moment.
     const ctl = new AbortController()
     this.stopCtl = ctl
     try {
-      return await this.checkOne(sha256, kind, ctl.signal)
+      return await this.checkOne(sha256, kind, ctl.signal, options.waitAtLimit ?? true)
     } finally {
       if (this.stopCtl === ctl) this.stopCtl = null
     }
   }
 
-  private async checkOne(sha256: string, kind: FileKind, signal: AbortSignal): Promise<{ decision: CopyDecision; verdict: Verdict; resumeAt?: number }> {
+  private async checkOne(
+    sha256: string,
+    kind: FileKind,
+    signal: AbortSignal,
+    waitAtLimit: boolean
+  ): Promise<{ decision: CopyDecision; verdict: Verdict; resumeAt?: number }> {
     if (!isSha256(sha256)) return { decision: 'stop', verdict: { kind: 'couldnt-ask', reason: 'odd-answer' } }
     const s = await this.load()
     const known = s.entries[sha256]
@@ -227,6 +236,11 @@ export class SafeFilesService {
         const g = gate(s.rate, this.now())
         if (g.ok) break
         await this.save()
+        // A caller that shows its own pause (the check-up page) gets the time back now, and asks again later.
+        if (!waitAtLimit) {
+          const limited: Verdict = { kind: 'couldnt-ask', reason: 'limit' }
+          return { decision: copyDecision(kind, limited), verdict: limited, resumeAt: g.resumeAt }
+        }
         try {
           await this.sleep(Math.max(0, g.resumeAt - this.now()), signal)
         } catch {
