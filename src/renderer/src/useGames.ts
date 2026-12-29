@@ -7,17 +7,20 @@ import { useGameFilters, type GameFilters } from './useGameFilters'
 export type GamesMode = 'all' | 'duplicates' | 'problems' | 'artwork'
 
 const REGION_KEY = 'rk3326-studio.preferredRegion'
-const DEFAULT_REGION = 'USA'
 
-function readRegion(): string {
+/** The person's own saved choice, or null when they have not chosen one. */
+function readSavedRegion(): string | null {
   try {
     const saved = window.localStorage.getItem(REGION_KEY)
     if (saved && REGIONS.includes(saved)) return saved
   } catch {
-    // Storage can be blocked. The default still works.
+    // Storage can be blocked. The computer's settings still work.
   }
-  return DEFAULT_REGION
+  return null
 }
+
+/** Where the region came from: the person's choice, this computer's settings, or nothing (the app asks). */
+export type RegionSource = 'chosen' | 'computer' | 'unknown'
 
 function saveRegion(region: string): void {
   try {
@@ -33,6 +36,8 @@ export interface GamesView {
   text: string
   consoles: string[]
   region: string
+  /** 'computer': filled in from this computer's country. 'unknown': the app asks; region is ''. */
+  regionSource: RegionSource
   /** Per-console open or closed, once the person has chosen. Otherwise it follows whether a search or filter is on. */
   toggled: Record<string, boolean>
   /** Consoles where the person chose to show every row. */
@@ -60,7 +65,8 @@ export function useGames(driveId: string): GamesView {
   const [mode, setMode] = useState<GamesMode>('all')
   const [text, setText] = useState('')
   const [consoles, setConsoles] = useState<string[]>([])
-  const [region, setRegionState] = useState<string>(readRegion)
+  const [region, setRegionState] = useState<string>(() => readSavedRegion() ?? '')
+  const [regionSource, setRegionSource] = useState<RegionSource>(() => (readSavedRegion() ? 'chosen' : 'unknown'))
   const [toggled, setToggledMap] = useState<Record<string, boolean>>({})
   const [showAll, setShowAllMap] = useState<Record<string, boolean>>({})
   const requested = useRef(false)
@@ -98,7 +104,29 @@ export function useGames(driveId: string): GamesView {
 
   const setRegion = useCallback((next: string) => {
     setRegionState(next)
+    setRegionSource('chosen')
     saveRegion(next)
+  }, [])
+
+  // With no choice saved, this computer's country gives the region, with its reason. Unknown country: the app asks.
+  useEffect(() => {
+    if (readSavedRegion()) return
+    let live = true
+    window.studio.computerRegion
+      .get()
+      .then((found) => {
+        if (!live) return
+        if (found.region && REGIONS.includes(found.region)) {
+          setRegionState(found.region)
+          setRegionSource('computer')
+        }
+      })
+      .catch(() => {
+        // No answer: the app asks the person.
+      })
+    return () => {
+      live = false
+    }
   }, [])
 
   const setToggled = useCallback((folder: string, open: boolean) => {
@@ -124,6 +152,7 @@ export function useGames(driveId: string): GamesView {
     text,
     consoles,
     region,
+    regionSource,
     toggled,
     showAll,
     ensureLoaded,

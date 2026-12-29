@@ -1,4 +1,5 @@
 import { gatherSpaceSaver, summariseSpaceSaver } from '../../core/space-saver'
+import { computerRegion } from '../computer-region'
 import type { MainTool, ToolAction } from '../../core/tool-types'
 
 /*
@@ -7,7 +8,8 @@ import type { MainTool, ToolAction } from '../../core/tool-types'
  */
 
 const look: ToolAction = async (context) => {
-  const inputs = await gatherSpaceSaver(context.drive, context.signal)
+  // The region from this computer's settings: the same suggestion the Games page shows. Unknown: copies asked, not listed.
+  const inputs = await gatherSpaceSaver(context.drive, context.signal, computerRegion().region ?? '')
   return summariseSpaceSaver(inputs)
 }
 

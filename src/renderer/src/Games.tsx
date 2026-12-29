@@ -292,7 +292,7 @@ function Listing({
   onPictureChanged: (message?: string) => void
   panel: { id: string; onClose: () => void } | null
 }) {
-  const { mode, text, consoles, region, setConsoles, setRegion, clearFilters } = view
+  const { mode, text, consoles, region, regionSource, setConsoles, setRegion, clearFilters } = view
   const adv = view.filters
   const deferredText = useDeferredValue(text)
   const filtering = deferredText.trim() !== '' || consoles.length > 0 || adv.active
@@ -428,14 +428,22 @@ function Listing({
         <div className="toolbar-tools">
           {mode === 'duplicates' && (
             <div className="prefer">
-              <label htmlFor={preferId}>Prefer</label>
+              <label htmlFor={preferId}>Your region</label>
               <select id={preferId} value={region} onChange={(event) => setRegion(event.target.value)}>
+                <option value="">Ask me</option>
                 {REGIONS.map((r) => (
                   <option key={r} value={r}>
                     {r}
                   </option>
                 ))}
               </select>
+              <p className="muted small" aria-live="polite">
+                {regionSource === 'computer'
+                  ? `${region}, from this computer's settings. Change it here.`
+                  : regionSource === 'chosen'
+                    ? 'Your choice.'
+                    : "This computer's country isn't one the app knows, so pick your region."}
+              </p>
             </div>
           )}
           <ConsoleFilter options={options} selected={consoles} names={names} onChange={setConsoles} />
