@@ -156,7 +156,8 @@ function TimeZone({ view }: { view: HandheldState }) {
   const [touched, setTouched] = useState(false)
   const fill = useMemo(() => zoneFill(here, zones), [here, zones])
   const [filled, setFilled] = useState(false)
-  const canFill = level === 'auto' && !touched && !filled && draft.timeZone === null && fill !== null
+  // Both ways once answered: the zone is suggested with its reason. Nothing is written until Save.
+  const canFill = level !== null && !touched && !filled && draft.timeZone === null && fill !== null
   useEffect(() => {
     if (!canFill || fill === null) return
     setFilled(true)
@@ -266,11 +267,11 @@ function TimeZone({ view }: { view: HandheldState }) {
 
 function Clock({ view, onOpenBackup }: { view: HandheldState; onOpenBackup: () => void }) {
   const draft = view.draft!
-  // "Do it for me": the clock is set to on once, with the reason, unless the person chose off for this card or touched it.
+  // Both ways once answered: the clock is set to on once, with the reason, unless the person chose off for this card or touched it.
   const { level } = useHelpLevel()
   const [clockTouched, setClockTouched] = useState(false)
   const [clockFilled, setClockFilled] = useState(false)
-  const canFillClock = level === 'auto' && !clockTouched && !clockFilled && !draft.setClock && view.askState !== 'off' && clockFillAllowed(Date.now())
+  const canFillClock = level !== null && !clockTouched && !clockFilled && !draft.setClock && view.askState !== 'off' && clockFillAllowed(Date.now())
   useEffect(() => {
     if (!canFillClock) return
     setClockFilled(true)
