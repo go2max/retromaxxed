@@ -33,7 +33,14 @@ const OLD_BYTES = (GAMES_START + 32768) * 512
 const LIMIT = { timeout: 120_000, killSignal: 'SIGKILL' as const }
 
 const WORK = mkdtempSync(join(tmpdir(), 'composed-disk-'))
-afterAll(() => rmSync(WORK, { recursive: true, force: true }))
+afterAll(() => {
+  // On Windows a VHD that is still attached cannot be deleted: say so, do not fail the suite for it.
+  try {
+    rmSync(WORK, { recursive: true, force: true })
+  } catch (e) {
+    console.log(`cleanup skipped: ${String(e)}`)
+  }
+})
 
 /** A made-up old card as a file: MBR, a FAT boot and a Linux root of junk bytes, an exFAT games partition. */
 function makeOldCard(path: string): void {
@@ -230,7 +237,7 @@ describe.runIf(ON && WIN)('a composed card on Windows', () => {
       await copyWhileMounted(id, number, letter, ps)
     } finally {
       try {
-      ps(`Dismount-VHD -Path '${vhd}' -ErrorAction SilentlyContinue`)
+      ps(`Set-Disk -Number ${number} -IsOffline $true -ErrorAction SilentlyContinue; Dismount-VHD -Path '${vhd}' -ErrorAction SilentlyContinue`)
     } catch (e) {
       console.log(`dismount: ${String(e)}`)
     }
