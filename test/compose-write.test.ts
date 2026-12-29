@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { checkExfat } from '../src/core/exfat-check'
 import { openReadOnly } from '../src/core/exfat-source'
 import { readCardTable, SystemPartError } from '../src/core/system-part'
-import { composeFor, prepareComposedFields, validateComposedJob, writeComposedJob, type ComposedFields, type Composition } from '../src/core/flash/compose'
+import { composeFor, composedDigest, prepareComposedFields, validateComposedJob, writeComposedJob, type ComposedFields, type Composition } from '../src/core/flash/compose'
 import { writeComposedCard } from '../src/core/flash/compose-write'
 import { createJobFolder as makeFolder, readJobFileWith, FOLDER_PREFIX, JOB_FILE } from '../src/core/flash/job'
 import { chown } from 'node:fs/promises'
@@ -61,8 +61,14 @@ function oldCardBytes(): Uint8Array {
 }
 
 const OLD_CARD = oldCardBytes()
+/** The record a copy leaves next to it: no gaps unless a test says so. */
+function recordFor(copy: string, gaps: Array<{ offset: number; length: number }> = []): void {
+  writeFileSync(copy.replace(/\.img$/, '.json'), JSON.stringify({ format: 'rk3326-card-copy', version: 1, gaps, status: gaps.length ? 'with gaps' : 'complete' }))
+}
+
 beforeAll(() => {
   writeFileSync(OLD, OLD_CARD)
+  recordFor(OLD)
 })
 
 /** A fresh new card: sparse, with 0xAA in a free part of the games partition that a correct write must leave alone. */
@@ -179,22 +185,6 @@ describe('a made-up old card becomes a new card', () => {
     }
   })
 
-  it('no verify: the result says checked false and nothing is read back', async () => {
-    const fields = await fieldsFor({ verify: false })
-    const comp = await compositionOf(fields)
-    const target = newCard()
-    const reads: string[] = []
-    const result = await writeComposedCard(target, OLD, OLD_BYTES, fields.systemBytes, fields.systemSha256, comp, {
-      openDevice: async (p, purpose) => {
-        reads.push(purpose)
-        return device(target)(p, purpose)
-      },
-      verify: false,
-      blockBytes: MB
-    })
-    expect(result.outcome).toMatchObject({ status: 'done', checked: false })
-    expect(reads).toEqual(['write', 'write'])
-  })
 })
 
 describe('stopping in any stage', () => {
@@ -245,6 +235,7 @@ describe('damage and changes are caught', () => {
   it('a copy that changed between check and write is refused before the card changes', async () => {
     const copy = join(WORK, 'changed-copy.img')
     writeFileSync(copy, OLD_CARD)
+    recordFor(copy)
     const fields = await prepareComposedFields({ ...fieldsOf(await fieldsFor()), copyPath: copy, copySize: OLD_BYTES, serial: 1, targetId: TARGET_ID, targetName: 'New card', expectedSize: NEW_BYTES, sourceCard: SOURCE, minCardBytes: 0, verify: true, partitions: [] })
     const comp = await compositionOf({ ...fields, copyPath: copy })
     const target = newCard()
@@ -344,6 +335,34 @@ describe('the composition refuses what does not match the job', () => {
   it('a different disk signature than the job says', async () => {
     const fields = await fieldsFor()
     await expect(compositionOf({ ...fields, diskSignature: 1 })).rejects.toMatchObject({ reason: 'mismatch' })
+  })
+
+  it('a copy with a gap in the system part cannot make a system card (the gate checks it)', async () => {
+    const copy = join(WORK, 'gappy-system.img')
+    writeFileSync(copy, OLD_CARD)
+    recordFor(copy, [{ offset: 3 * MB, length: 4096 }])
+    await expect(prepareComposedFields({ ...fieldsOf(await fieldsFor()), copyPath: copy, copySize: OLD_BYTES, serial: 1, targetId: TARGET_ID, targetName: 'New card', expectedSize: NEW_BYTES, sourceCard: SOURCE, minCardBytes: 0, verify: true, partitions: [] })).rejects.toMatchObject({ reason: 'gap-in-system' })
+  })
+
+  it('a copy with a gap only in the games part is fine for the system card', async () => {
+    const copy = join(WORK, 'gappy-games.img')
+    writeFileSync(copy, OLD_CARD)
+    recordFor(copy, [{ offset: SYSTEM_BYTES + 4096, length: 4096 }])
+    const f = await prepareComposedFields({ ...fieldsOf(await fieldsFor()), copyPath: copy, copySize: OLD_BYTES, serial: 1, targetId: TARGET_ID, targetName: 'New card', expectedSize: NEW_BYTES, sourceCard: SOURCE, minCardBytes: 0, verify: true, partitions: [] })
+    expect(f.systemBytes).toBe(SYSTEM_BYTES)
+  })
+
+  it('a copy without a record is refused', async () => {
+    const copy = join(WORK, 'no-record.img')
+    writeFileSync(copy, OLD_CARD)
+    await expect(prepareComposedFields({ ...fieldsOf(await fieldsFor()), copyPath: copy, copySize: OLD_BYTES, serial: 1, targetId: TARGET_ID, targetName: 'New card', expectedSize: NEW_BYTES, sourceCard: SOURCE, minCardBytes: 0, verify: true, partitions: [] })).rejects.toMatchObject({ reason: 'no-record' })
+  })
+
+  it('a job that turns read-back off is refused, both when made and when read', async () => {
+    await expect(fieldsFor({ verify: false })).rejects.toMatchObject({ reason: 'verify-off' })
+    const f = await fieldsFor()
+    const raw = { version: 2, kind: 'composed', ...f, verify: false, digest: composedDigest({ ...f, verify: false }) }
+    expect(validateComposedJob(raw, 'linux')).toEqual({ ok: false, reason: 'read-back is required for a composed card' })
   })
 
   it('a target that is too small is a typed system-part refusal', async () => {

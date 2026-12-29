@@ -42,6 +42,8 @@ export interface CopyOptions {
   destFolder: string
   /** File name without extension: letters, digits, dot, dash and underscore. */
   baseName: string
+  /** Only when the person chose it: read past bad spots, fill what cannot be read with zeros, and list them as gaps. */
+  gapsAllowed?: boolean
   /** Free bytes of the folder: a function, so tests can give a small number. */
   freeBytes?: (folder: string) => Promise<number>
   /** Makes the temporary image file. Default: a new file with 'wx'. Tests pass one that fails, to show a full folder. */
@@ -55,7 +57,7 @@ export interface CopyOptions {
 }
 
 export type CopyOutcome =
-  | { status: 'done'; path: string; recordPath: string; bytes: number; sha256: string }
+  | { status: 'done'; path: string; recordPath: string; bytes: number; sha256: string; gaps: Gap[] }
   | {
       status: 'incomplete'
       reason: 'read-error' | 'cancelled' | 'write-error' | 'check-mismatch' | 'record-missing' | 'exists' | 'too-little-room' | 'bad-name' | 'bad-folder' | 'on-card'
@@ -67,6 +69,41 @@ export type CopyOutcome =
       message: string
     }
 
+export interface Gap {
+  offset: number
+  length: number
+}
+
+/** The 4 KB piece size used to find out which bytes of a bad block really cannot be read. */
+const PIECE = 4096
+
+/** Reads exactly n bytes at position into buf. A short read or an error is "not ok", with the first position it failed at. */
+async function readRange(card: ReadOnlyCard, buf: Buffer, n: number, position: number): Promise<{ ok: true } | { ok: false; at: number; code: string }> {
+  let got = 0
+  while (got < n) {
+    try {
+      const r = await card.read(buf, got, n - got, position + got)
+      if (r.bytesRead === 0) return { ok: false, at: position + got, code: 'short' }
+      got += r.bytesRead
+    } catch (e) {
+      return { ok: false, at: position + got, code: codeOf(e) }
+    }
+  }
+  return { ok: true }
+}
+
+/** Adds a gap, joining it to the one before when they touch. */
+export function addGap(gaps: Gap[], offset: number, length: number): void {
+  const last = gaps[gaps.length - 1]
+  if (last && last.offset + last.length === offset) last.length += length
+  else gaps.push({ offset, length })
+}
+
+/** True when a file that lies at [offset, offset + length) touches any gap. Such a file counts as damaged. */
+export function gapsTouching(gaps: Gap[], offset: number, length: number): boolean {
+  return gaps.some((g) => g.offset < offset + length && offset < g.offset + g.length)
+}
+
 export interface CopyRecord {
   format: 'rk3326-card-copy'
   version: 1
@@ -76,6 +113,10 @@ export interface CopyRecord {
   date: string
   /** Card layout: size and file system name per partition. No serial numbers, no names of the card's content. */
   card: { bytes: number; partitions: Array<{ filesystem: string | null; size: number | null }> }
+  /** "complete", or "with gaps" when some bytes could not be read and were filled with zeros. */
+  status: 'complete' | 'with gaps'
+  /** Byte ranges filled with zeros because the card could not be read there. Empty for a complete copy. */
+  gaps: Gap[]
   note: string
 }
 
@@ -104,7 +145,7 @@ export async function freeBytesOf(folder: string): Promise<number> {
   return Number(s.bavail) * Number(s.bsize)
 }
 
-export function recordFor(opts: Pick<CopyOptions, 'cardBytes' | 'partitions'>, file: string, bytes: number, sha256: string, date: string): CopyRecord {
+export function recordFor(opts: Pick<CopyOptions, 'cardBytes' | 'partitions'>, file: string, bytes: number, sha256: string, date: string, gaps: Gap[] = []): CopyRecord {
   return {
     format: 'rk3326-card-copy',
     version: 1,
@@ -116,6 +157,8 @@ export function recordFor(opts: Pick<CopyOptions, 'cardBytes' | 'partitions'>, f
       bytes: opts.cardBytes,
       partitions: opts.partitions.map((p) => ({ filesystem: p.filesystem, size: p.size }))
     },
+    status: gaps.length > 0 ? 'with gaps' : 'complete',
+    gaps,
     note: 'A whole-card copy, read once and read again to check. Nothing has been written back to the card.'
   }
 }
@@ -182,9 +225,11 @@ export async function copyCard(opts: CopyOptions): Promise<CopyOutcome> {
     out = opts.createTemp ? ((await opts.createTemp(imageTemp)) as FileHandle) : await open(imageTemp, 'wx')
     madeImageTemp = true
 
-    // 1. Read the card once, hashing and writing as it goes.
+    // 1. Read the card once, hashing and writing as it goes. A bad block is read again in 4 KB pieces when gaps are
+    // allowed: pieces that still fail are filled with zeros and listed. Without gaps, the first error stops the copy.
     const first = createHash('sha256')
     const buf = Buffer.allocUnsafe(block)
+    const gaps: Gap[] = []
     let done = 0
     opts.onProgress?.(0, total, 'reading')
     while (done < total) {
@@ -193,20 +238,25 @@ export async function copyCard(opts: CopyOptions): Promise<CopyOutcome> {
         return fail('cancelled', 'The copy was stopped. Nothing was kept.', done)
       }
       const n = Math.min(block, total - done)
-      let got = 0
-      while (got < n) {
-        let r: { bytesRead: number }
-        try {
-          r = await card.read(buf, got, n - got, done + got)
-        } catch (e) {
-          await cleanup()
-          return fail('read-error', `The card could not be read at byte ${done + got} (${codeOf(e) || 'read error'}). The copy was not kept.`, done + got)
+      const whole = await readRange(card, buf, n, done)
+      if (whole.ok) {
+        // ok
+      } else if (!opts.gapsAllowed) {
+        await cleanup()
+        return fail('read-error', `The card could not be read at byte ${whole.at} (${whole.code || 'read error'}). The copy was not kept.`, whole.at)
+      } else {
+        for (let p = 0; p < n; p += PIECE) {
+          const m = Math.min(PIECE, n - p)
+          if (cancelled()) {
+            await cleanup()
+            return fail('cancelled', 'The copy was stopped. Nothing was kept.', done + p)
+          }
+          const piece = await readRange(card, buf.subarray(p), m, done + p)
+          if (!piece.ok) {
+            buf.fill(0, p, p + m)
+            addGap(gaps, done + p, m)
+          }
         }
-        if (r.bytesRead === 0) {
-          await cleanup()
-          return fail('read-error', `The card ended early at byte ${done + got}. The copy was not kept.`, done + got)
-        }
-        got += r.bytesRead
       }
       first.update(buf.subarray(0, n))
       try {
@@ -243,7 +293,7 @@ export async function copyCard(opts: CopyOptions): Promise<CopyOutcome> {
     }
 
     // 3. The record, then the renames. The record is written first, so a finished image always has one.
-    const record = recordFor(opts, names.image, total, sha256, dateStamp((opts.now ?? (() => new Date()))()))
+    const record = recordFor(opts, names.image, total, sha256, dateStamp((opts.now ?? (() => new Date()))()), gaps)
     const text = JSON.stringify(record, null, 2) + '\n'
     const recordHandle = await open(recordTemp, 'wx')
     madeRecordTemp = true
@@ -281,7 +331,7 @@ export async function copyCard(opts: CopyOptions): Promise<CopyOutcome> {
       return fail('record-missing', 'The copy is complete and checked, but its record could not be saved next to it.')
     }
     madeRecordTemp = false
-    return { status: 'done', path: finalPath, recordPath, bytes: total, sha256 }
+    return { status: 'done', path: finalPath, recordPath, bytes: total, sha256, gaps }
   } catch {
     await card?.close().catch(() => undefined)
     await cleanup()

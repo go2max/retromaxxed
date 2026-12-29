@@ -13,7 +13,7 @@
  * the helper's entry point in compose-helper.ts.
  */
 import { createHash, randomBytes } from 'node:crypto'
-import { writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Partition } from '../types'
 import { MAX_CARD_BYTES } from '../safety'
@@ -118,7 +118,8 @@ export function validateComposedJob(raw: unknown, platform: NodeJS.Platform): Co
     return { ok: false, reason: 'bad label' }
   }
   if (!safeInt(raw.exfatSerial, 0, 0xffffffff)) return { ok: false, reason: 'bad serial' }
-  if (typeof raw.verify !== 'boolean') return { ok: false, reason: 'bad verify flag' }
+  // A composed card is always read back. A job that says otherwise is refused, whatever else it says.
+  if (raw.verify !== true) return { ok: false, reason: 'read-back is required for a composed card' }
   if (!hex64(raw.token)) return { ok: false, reason: 'bad token' }
   if (typeof raw.digest !== 'string' || !hex64(raw.digest)) return { ok: false, reason: 'bad digest' }
 
@@ -129,13 +130,44 @@ export function validateComposedJob(raw: unknown, platform: NodeJS.Platform): Co
 
 export class ComposeError extends Error {
   constructor(
-    readonly reason: 'mismatch' | 'system-too-small' | 'copy-unreadable' | 'exfat',
+    readonly reason: 'mismatch' | 'system-too-small' | 'copy-unreadable' | 'exfat' | 'no-record' | 'bad-record' | 'gap-in-system' | 'verify-off',
     message: string
   ) {
     super(message)
     this.name = 'ComposeError'
   }
 }
+
+export interface CopyGap {
+  offset: number
+  length: number
+}
+
+/**
+ * Reads the record next to a copy (same name, .json) and its list of gaps. A copy without a readable record is
+ * refused: the gate must know whether a gap lies in the system part, so it never guesses.
+ */
+export async function readCopyGaps(copyPath: string, readText: (path: string) => Promise<string> = (p) => readFile(p, 'utf8')): Promise<CopyGap[]> {
+  const recordPath = copyPath.replace(/\.img$/, '.json')
+  if (recordPath === copyPath) throw new ComposeError('no-record', 'The copy has no record next to it.')
+  let record: unknown
+  try {
+    record = JSON.parse(await readText(recordPath))
+  } catch (e) {
+    if (codeOfError(e) === 'ENOENT') throw new ComposeError('no-record', 'The copy has no record next to it.')
+    throw new ComposeError('bad-record', 'The record next to the copy could not be read.')
+  }
+  const gaps = isRecord(record) ? record.gaps : undefined
+  if (!Array.isArray(gaps) || gaps.length > 100_000) throw new ComposeError('bad-record', 'The record next to the copy has no valid gap list.')
+  return gaps.map((g) => {
+    if (!isRecord(g) || !safeInt(g.offset, 0, MAX_CARD_BYTES) || !safeInt(g.length, 1, MAX_CARD_BYTES)) {
+      throw new ComposeError('bad-record', 'The record next to the copy has a bad gap.')
+    }
+    return { offset: g.offset, length: g.length }
+  })
+}
+
+const codeOfError = (e: unknown): string => (typeof e === 'object' && e !== null && 'code' in e ? String((e as { code: unknown }).code) : '')
 
 /** The first MB of the new card, before it is written: the copy's first MB with the new first sector in front. */
 export async function headFor(copy: ByteSource, plan: TargetTable): Promise<Uint8Array> {
@@ -167,7 +199,16 @@ export interface Composition {
  * Makes the composition from the copy and the checked fields. Throws ComposeError or SystemPartError with a reason
  * when anything differs from what the job says. Used by the helper, and by the app before it writes the job.
  */
-export async function composeFor(fields: Pick<ComposedFields, 'expectedSize' | 'systemBytes' | 'headSha256' | 'diskSignature' | 'gamesStartSector' | 'gamesSectorCount' | 'exfatLabel' | 'exfatSerial' | 'copySize'>, copy: ByteSource): Promise<Composition> {
+export async function composeFor(
+  fields: Pick<ComposedFields, 'expectedSize' | 'systemBytes' | 'headSha256' | 'diskSignature' | 'gamesStartSector' | 'gamesSectorCount' | 'exfatLabel' | 'exfatSerial' | 'copySize' | 'copyPath'>,
+  copy: ByteSource,
+  readText?: (path: string) => Promise<string>
+): Promise<Composition> {
+  // The system part must be free of gaps: a copy with a zero-filled bad spot there is not a system card.
+  const gaps = await readCopyGaps(fields.copyPath, readText)
+  if (gaps.some((g) => g.offset < fields.systemBytes)) {
+    throw new ComposeError('gap-in-system', 'The copy has unreadable bytes in the system part. It cannot make a system card.')
+  }
   if (copy.size !== fields.copySize) throw new ComposeError('copy-unreadable', 'The copy is not the size it was made with.')
   let table: CardTable
   try {
@@ -246,12 +287,16 @@ export interface PrepareInput {
  * part's hash and the exFAT parameters. Read-only on the copy; touches no card.
  */
 export async function prepareComposedFields(input: PrepareInput): Promise<ComposedFields> {
+  if (!input.verify) throw new ComposeError('verify-off', 'A composed card is always read back.')
   const opened = await openReadOnly(input.copyPath, 0, input.copySize)
   let table: CardTable
   try {
     table = await readCardTable(opened.source)
   } finally {
     await opened.close()
+  }
+  if ((await readCopyGaps(input.copyPath)).some((g) => g.offset < table.systemBytes)) {
+    throw new ComposeError('gap-in-system', 'The copy has unreadable bytes in the system part. It cannot make a system card.')
   }
   const plan = planTarget(table, input.expectedSize)
   const reopened = await openReadOnly(input.copyPath, 0, input.copySize)
