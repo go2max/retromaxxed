@@ -2,19 +2,23 @@
 
 This page is the guided way to make two new cards from your old one. You do not need Terminal. You put in one card at a time, and the app says what to do next.
 
-*Checked against the app's code on 2026-12-29. Not tried on a real handheld yet. The times are from one Mac with the owner's cards.*
+*Checked against the app's code on 2026-12-29. Not tried on a real handheld yet. It is new in this version and has been tried on only a few real cards. The times are from one Mac with the owner's cards.*
+
+**Where to find it:** on the start page, under **New cards for my handheld**, press **Set up my new cards**.
 
 ## Before you start
 
 - Keep your old card safe. The app only reads it.
-- Have one card reader, and two new cards. The first new card becomes the system card. The second becomes the games card.
+- Have one card reader, and two new cards. The first new card becomes the system card. The second becomes the games card. One new card is not enough: the games of the old card need the second one.
+- Have free room on this computer about the size of the old card. The page says how much the copy needs and how much is free, before anything is copied.
+- Allow about an hour and a half in all.
 - Everything on the two new cards is removed. Use cards you can afford to lose.
 
 ## The steps
 
 Each step has one main green button. Next to it, or below it, there is a quiet link or **Leave for now**. You can leave at any step. The steps are saved, and the card is checked again before anything is done with it.
 
-1. **Keep the old card safe.** About 40 minutes for a 58 GB card, measured on one Mac. You can walk away while it runs. Put in the old card, choose it in the list, then press **Copy the old card**. The app makes one copy of the whole card and checks the copy. The old card is not changed. If you already have such a copy, choose **Use a copy I already have**.
+1. **Keep the old card safe.** About 40 minutes for a 58 GB card, measured on one Mac. You can walk away while it runs. Put in the old card, choose it in the list, then press **Copy the old card**. The app makes one copy of the whole card and checks the copy. The old card is not changed. If you already have such a copy, choose **Use a copy I already have**. The page says where the copy goes, and how much room it needs and how much is free. If there is not enough room, the page says how much more is needed, before anything is copied. Press **Choose another place** to pick another folder or drive, then **Check again**.
 2. **The system card.** About 5 minutes. Put in the first new card, choose it in the list, type **ERASE** once, then press **Write this card**. The app writes the system part, makes the last part fill the card, reads everything back, and ejects the card.
 3. **The games card.** About 25 minutes for 39 GB, measured on one Mac. You can walk away while it runs. Put in the second new card, type **ERASE**, then press **Write this card**. The app makes the card ready, copies the saves first, then the games. A game known to be damaged is left out.
 4. **Into the handheld.** The system card goes in the slot called TF1, and the games card in TF2. Then, on the handheld (not on this computer): Options, Advanced, Switch to SD2 for Roms.
@@ -40,9 +44,17 @@ Choose **Let me decide** in **How much it does**, at the left. The page then sho
 
 The steps work with the keyboard only. When a step opens, the focus goes to its title, and Tab goes on through the page in order.
 
+## Steps saved part way
+
+If you leave in the middle, the start page says so. It offers **Go on with my new cards**, which picks up the steps where they stopped, and **Start over**. Start over asks once. It forgets the steps and keeps the copy of the old card. No card is touched.
+
 ## Practice first
 
-Choose **Try it with practice cards** on the start page. It uses made-up cards in a temporary folder. No real card is used. Use it once before you use your own cards.
+Choose **Try it with practice cards first**, beside **Set up my new cards** on the start page. It uses made-up cards in a temporary folder. No real card is used. Use it once before you use your own cards.
+
+## Another system instead
+
+To put a different system on a card, use **Put another system on a card** on the start page. That is the older way, with its own steps and its own backup place. It is not these steps.
 
 ## See also
 

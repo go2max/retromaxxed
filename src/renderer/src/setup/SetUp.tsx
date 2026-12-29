@@ -1,11 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { PlaceStatus } from '../../../core/types'
 import { SET_UP_STEPS, setUpStart } from '../../../core/set-up'
 import { roomCheck, roomWords, type RoomCheck } from '../../../core/backup-room'
 import { cardRoles } from '../../../core/card-roles'
 import { HelpWord } from '../help/HelpWord'
 import { NewCardsPage } from '../new-cards/NewCardsPage'
-import { NEW_CARDS_WRITES_ENABLED } from '../../../core/new-cards'
 
 export interface SetUpCard {
   id: string
@@ -16,17 +15,155 @@ export interface SetUpCard {
 }
 
 /**
- * The start on the Cards page. It shows the backup place first (the one chosen before, else the usual one) with its
- * room for each card, then the steps in order, then the cards. The person picks the handheld's card; nothing is picked
- * for them. A card without room can't be picked. The picked card opens the existing move flow.
+ * The start on the Cards page, as a calm first choice. Each entry is one sentence and one button, and none needs a card
+ * in the reader, except the older way's card pick (which says so). "Set up my new cards" opens the guided steps; the
+ * steps saved half way are offered first. "Put another system on a card" opens the older way: its explanations, its
+ * steps and its backup place, all behind that one entry.
  */
-export function SetUp({ cards, onPick, onFocus }: { cards: SetUpCard[]; onPick: (driveId: string) => void; onFocus?: (on: boolean) => void }) {
+export function SetUp({
+  cards,
+  onPick,
+  onFocus,
+  presetCardId,
+  extra
+}: {
+  cards: SetUpCard[]
+  onPick: (driveId: string) => void
+  onFocus?: (on: boolean) => void
+  /** A card the person chose on its own page: the guided steps open with it in the first step. */
+  presetCardId?: string
+  /** Shown between the new-cards entry and the older way (the games card entry). */
+  extra?: ReactNode
+}) {
+  // 'new' is the guided page for real cards; 'practice' the same steps on made-up cards. null: the choices.
+  const [mode, setMode] = useState<'new' | 'practice' | null>(presetCardId ? 'new' : null)
+  const [olderOpen, setOlderOpen] = useState(false)
+  // Null until the steps' state is read. Read only: nothing is changed by looking.
+  const [halfway, setHalfway] = useState<boolean | null>(null)
+  const [askStart, setAskStart] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+
+  const loadStatus = () => {
+    window.studio.newCards
+      .status()
+      .then((s) => setHalfway(s.halfway))
+      .catch(() => setHalfway(null))
+  }
+  useEffect(() => {
+    if (mode === null) loadStatus()
+  }, [mode])
+
+  const showingNew = mode !== null
+  useEffect(() => {
+    onFocus?.(showingNew)
+    // Also when this page goes away, such as for a card the person clicked.
+    return () => onFocus?.(false)
+  }, [showingNew, onFocus])
+
+  const startOver = async () => {
+    setNote(null)
+    try {
+      const view = await window.studio.newCards.event({ type: 'start-over' })
+      if (view.notice) setNote(view.notice)
+      setAskStart(false)
+      loadStatus()
+    } catch {
+      setNote("Couldn't start over. The steps stay as they were, and nothing was changed.")
+    }
+  }
+
+  if (mode === 'practice') {
+    return <NewCardsPage cards={[]} practice onLeave={() => setMode(null)} />
+  }
+  if (mode === 'new') {
+    return (
+      <NewCardsPage
+        cards={cards.map((c) => ({ id: c.id, name: c.name, size: c.size }))}
+        presetCardId={presetCardId}
+        onLeave={() => setMode(null)}
+      />
+    )
+  }
+
+  return (
+    <>
+      <section className="set-up" aria-labelledby="new-cards-entry">
+        <h2 id="new-cards-entry">New cards for my handheld</h2>
+        {halfway === true ? (
+          <>
+            <p>You started making new cards before. Your steps are saved.</p>
+            <p>
+              <button className="primary" onClick={() => setMode('new')}>
+                Go on with my new cards
+              </button>{' '}
+              <button className="link" onClick={() => setAskStart(true)}>
+                Start over
+              </button>
+            </p>
+            {askStart && (
+              <div className="callout" role="alert">
+                <p>Start over? The steps are forgotten. The copy of the old card is kept. No card is touched.</p>
+                <p className="card-actions">
+                  <button className="outline" onClick={() => void startOver()}>
+                    Yes, start over
+                  </button>
+                  <button className="link" onClick={() => setAskStart(false)}>
+                    Keep going
+                  </button>
+                </p>
+              </div>
+            )}
+          </>
+        ) : (
+          <>
+            <p>Make a system card and a games card from your old card, one step at a time.</p>
+            <p>
+              <button className="primary" onClick={() => setMode('new')}>
+                Set up my new cards
+              </button>{' '}
+              <button className="link" onClick={() => setMode('practice')}>
+                Try it with practice cards first
+              </button>
+            </p>
+          </>
+        )}
+        {note && <p className="callout problem" role="alert">{note}</p>}
+      </section>
+
+      {extra}
+
+      <section className="set-up" aria-labelledby="older-way">
+        <h2 id="older-way">Put another system on a card</h2>
+        <p className="muted">Use a different system instead of the one on your handheld now. It has its own steps and its own backup place.</p>
+        {!olderOpen ? (
+          <p>
+            <button className="outline" onClick={() => setOlderOpen(true)}>
+              Put another system on a card
+            </button>
+          </p>
+        ) : (
+          <>
+            <OlderWay cards={cards} onPick={onPick} />
+            <p>
+              <button className="link" onClick={() => setOlderOpen(false)}>
+                Hide this way
+              </button>
+            </p>
+          </>
+        )}
+      </section>
+    </>
+  )
+}
+
+/**
+ * The older way, behind its entry: the backup place with its room for each card, the steps in order, and the card pick
+ * that opens the existing move flow. Mounted only when it is open, so its checks run only then.
+ */
+function OlderWay({ cards, onPick }: { cards: SetUpCard[]; onPick: (driveId: string) => void }) {
   const [place, setPlace] = useState<PlaceStatus | null>(null)
   const [placeFailed, setPlaceFailed] = useState(false)
   const [asked, setAsked] = useState(false)
-  // 'new' is the guided page for new cards (the first thing "Set up my handheld" leads to). 'move' is the older choice of a card for another system.
-  // While NEW_CARDS_WRITES_ENABLED is off, the new flow is shown only as a practice run, and the old flow stays as it was.
-  const [mode, setMode] = useState<'new' | 'move' | 'practice'>(NEW_CARDS_WRITES_ENABLED ? 'new' : 'move')
   const [note, setNote] = useState<string | null>(null)
   // What each card's files backup needs, from the plan. Undefined until it is worked out; null when it can't be told.
   const [needed, setNeeded] = useState<Record<string, number | null | undefined>>({})
@@ -74,32 +211,8 @@ export function SetUp({ cards, onPick, onFocus }: { cards: SetUpCard[]; onPick: 
     }
   }
 
-  const showingNew = mode === 'practice' || (asked && mode === 'new')
-  useEffect(() => {
-    onFocus?.(showingNew)
-    // Also when this page goes away, such as for a card the person clicked.
-    return () => onFocus?.(false)
-  }, [showingNew, onFocus])
-
-  if (mode === 'practice') {
-    return <NewCardsPage cards={[]} practice onLeave={() => setMode('move')} />
-  }
-
-  if (asked && mode === 'new') {
-    return <NewCardsPage cards={cards.map((c) => ({ id: c.id, name: c.name, size: c.size }))} onLeave={() => setMode('move')} />
-  }
-
   return (
-    <section className="set-up" aria-labelledby="set-up-title">
-      <h2 id="set-up-title"><HelpWord id="setup-my-handheld">Set up my handheld</HelpWord></h2>
-      {!NEW_CARDS_WRITES_ENABLED && (
-        <p>
-          <button className="outline" onClick={() => setMode('practice')}>
-            Try it with practice cards
-          </button>
-        </p>
-      )}
-
+    <>
       <h3>1. Back up your card first</h3>
       {placeFailed && <p className="callout problem" role="alert">The backup place couldn't be read. Nothing is changed.</p>}
       {!place && !placeFailed && <p className="muted">Looking at the backup place…</p>}
@@ -145,8 +258,8 @@ export function SetUp({ cards, onPick, onFocus }: { cards: SetUpCard[]; onPick: 
         <p className="muted">Plug in the handheld's card to start.</p>
       ) : !asked ? (
         <p>
-          <button className="primary" onClick={() => setAsked(true)}>
-            Set up my handheld
+          <button className="outline" onClick={() => setAsked(true)}>
+            Choose the handheld's card
           </button>
         </p>
       ) : (
@@ -180,6 +293,6 @@ export function SetUp({ cards, onPick, onFocus }: { cards: SetUpCard[]; onPick: 
           </ul>
         </>
       )}
-    </section>
+    </>
   )
 }

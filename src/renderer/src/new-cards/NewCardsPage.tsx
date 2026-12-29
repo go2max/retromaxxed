@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { NewCardsView } from '../../../main/new-cards'
 import type { CompareView } from '../../../core/new-cards-compare'
+import type { PlaceStatus } from '../../../core/types'
 import type { NewCardStep, PageView } from '../../../core/new-cards'
 import { LABEL, NUMBERED_STEPS, PRACTICE_CARDS, sizeText } from '../../../core/new-cards'
 import { HelpWord } from '../help/HelpWord'
@@ -71,7 +72,18 @@ function CompareSection({ compare }: { compare: CompareView }) {
  * Exactly one main button per step. "Leave for now" is the only other control: the steps are saved.
  * The window sends a card id from the list it was given, or a choice. No paths, no formats, no jargon.
  */
-export function NewCardsPage({ cards, onLeave, practice = false }: { cards: NewCardsCard[]; onLeave: () => void; practice?: boolean }) {
+export function NewCardsPage({
+  cards,
+  onLeave,
+  practice = false,
+  presetCardId
+}: {
+  cards: NewCardsCard[]
+  onLeave: () => void
+  practice?: boolean
+  /** A card chosen for the first step by the person (from its own page). It is put in the first step once, at the start. */
+  presetCardId?: string
+}) {
   // Practice only: which made-up cards are taken out of the pretend reader. The main process keeps the same list.
   const [out, setOut] = useState<Record<string, boolean>>({})
   const shownCards: NewCardsCard[] = practice ? PRACTICE_CARDS.map((c) => ({ id: c.id, name: c.name, size: c.bytes })) : cards
@@ -82,6 +94,10 @@ export function NewCardsPage({ cards, onLeave, practice = false }: { cards: NewC
   // The card the person chose last: a turned-away card gets its reason right beside it.
   const [tried, setTried] = useState<string | null>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
+  // The backup place, by its name and free room (never its path). Read only; the page asks for a change itself.
+  const [place, setPlace] = useState<PlaceStatus | null>(null)
+  const [placeNote, setPlaceNote] = useState<string | null>(null)
+  const presetSent = useRef(false)
   const { level } = useHelpLevel()
   const technical = level === 'technical'
 
@@ -98,6 +114,16 @@ export function NewCardsPage({ cards, onLeave, practice = false }: { cards: NewC
     void load()
   }, [load])
 
+  const loadPlace = useCallback(() => {
+    window.studio
+      .backupPlaceStatus()
+      .then(setPlace)
+      .catch(() => setPlace(null))
+  }, [])
+  useEffect(() => {
+    if (!practice) loadPlace()
+  }, [practice, loadPlace])
+
   // While a step runs, the page asks again every half second, so the bar moves.
   // The send for a step returns only when the step ends, so the local flag polls too.
   useEffect(() => {
@@ -105,6 +131,25 @@ export function NewCardsPage({ cards, onLeave, practice = false }: { cards: NewC
     const timer = window.setInterval(() => void load(), 500)
     return () => window.clearInterval(timer)
   }, [view?.busy, busy, load])
+
+  // The card chosen on its own page goes in the first step once, when the steps are at their beginning.
+  useEffect(() => {
+    if (!presetCardId || presetSent.current || !view) return
+    if (view.page.step !== 'old-card' || !view.page.needsCard) return
+    presetSent.current = true
+    void send({ type: 'check-card', driveId: presetCardId })
+  }, [presetCardId, view])
+
+  const choosePlace = async () => {
+    setPlaceNote(null)
+    try {
+      await window.studio.backupPlaceChoose()
+      loadPlace()
+      await send({ type: 'recheck-room' })
+    } catch {
+      setPlaceNote("Couldn't change the place. It stays as it was.")
+    }
+  }
 
   // Keyboard: when a new step opens, focus goes to its heading, so the next Tab is the first thing in it.
   const stepNow = view?.page.step
@@ -153,6 +198,11 @@ export function NewCardsPage({ cards, onLeave, practice = false }: { cards: NewC
       <h2 id="new-cards-title"><HelpWord id="set-up-new-cards">Set up my new cards</HelpWord></h2>
 
       {practice && <p className="callout">Practice: made-up cards in a temporary folder. No real card is used.</p>}
+      {!practice && (
+        <p className="callout">
+          This is new. It has been tried on only a few real cards so far. The old card is only read, never changed.
+        </p>
+      )}
 
       <ol className="new-cards-steps" aria-label="The steps">
         {NUMBERED_STEPS.map((step, i) => (
@@ -173,9 +223,46 @@ export function NewCardsPage({ cards, onLeave, practice = false }: { cards: NewC
 
       {page.timing && <p className="new-cards-timing">{page.timing}</p>}
 
+      {!practice && page.step === 'old-card' && page.needsCard && (
+        <div className="new-cards-needs">
+          <p>You need: the old card, two new cards (one for the system, one for games), a card reader, and free room on this computer about the size of the old card.</p>
+          <p className="muted">About an hour and a half in all.</p>
+        </div>
+      )}
+
       {page.lines.filter(Boolean).map((line) => (
         <p key={line}>{line}</p>
       ))}
+
+      {!practice && page.step === 'old-card' && (
+        <div className="new-cards-place">
+          <h4>Where the copy goes</h4>
+          {place?.kind === 'ok' ? (
+            <p>
+              The backup place is <strong>{place.name}</strong>
+              {place.isDefault ? ', the usual place' : ''}.
+            </p>
+          ) : (
+            <p className="callout problem" role="alert">
+              The backup place isn't ready{place?.name ? ` (${place.name})` : ''}. Choose another place.
+            </p>
+          )}
+          {view.room && (
+            <p>
+              The copy needs about {sizeText(view.room.neededBytes)}. {sizeText(view.room.freeBytes)} is free there.
+            </p>
+          )}
+          <p className="card-actions">
+            <button className="outline" disabled={busy} onClick={() => void choosePlace()}>
+              Choose another place
+            </button>
+            <button className="link" disabled={busy} onClick={() => void send({ type: 'recheck-room' }).then(loadPlace)}>
+              Check again
+            </button>
+          </p>
+          {placeNote && <p className="callout problem" role="alert">{placeNote}</p>}
+        </div>
+      )}
 
       {view.progress && (
         <div className="new-cards-progress">
@@ -220,6 +307,8 @@ export function NewCardsPage({ cards, onLeave, practice = false }: { cards: NewC
           </ul>
         </div>
       )}
+
+      {page.needsCard && !practice && shownCards.length === 0 && <p className="muted">Plug in the card. It shows here by itself.</p>}
 
       {page.needsCard && shownCards.length > 0 && (
         <div className="new-cards-cards">

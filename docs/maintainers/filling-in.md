@@ -153,13 +153,14 @@ install the same files (`test/handheld-script.test.ts`, "how much the app does f
 - **Changed:** when the card's board changes, the filled-in choice is cleared. A choice the person made is never cleared or replaced by the app.
 - **Where it's decided:** `move:fill-system` in `src/main/move.ts`. The window sends only the card's id.
 
-## Set up my handheld (the start on the Cards page)
+## The start page (Cards page): the three ways in
 
-One start, in this order, each step using what is already there: 1 backup place and room (`SetUp.tsx`, `backup-room.ts`), 2 system (step 2 of the move), 3 card roles (`card-roles.ts`), 4 games card (`games-card-plan.ts`), 5 handheld model (`pickModel`, step 5 of the move).
+The first choice, in `SetUp.tsx`, is three plain entries, each one sentence and one button, none needing a card in the reader: **New cards for my handheld** (Set up my new cards, with **Try it with practice cards first** beside it, and the saved steps offered first when they were started), **Only a new card for games** (Make a games card), and **Put another system on a card** (the older way: backup place, its steps and the card pick, shown only after that entry is opened).
 
-- **Backup place:** from `backup-place:status`. "The place you chose" when one was chosen earlier, else "the usual place". Free space from the same status.
-- **Room:** the card's full size against the free space. Not enough: the missing amount is shown and the pick is blocked. "Choose another place" uses the existing chooser.
-- **Card:** listed with its size and what was found. The app never picks the card to erase, even with one card.
+- **Saved steps:** `newcards:status` (read only) says whether the steps were started and are not at their beginning. "Go on with my new cards" opens them; "Start over" asks once, and sends `start-over`, which keeps the copy of the old card and touches no card.
+- **System card's page:** "Make new cards from this one" opens the steps with that card set as the old card in step 1 (`presetCardId`, sent once as a card check).
+- **Backup place and room (step 1):** `newcards:view` gives the room (`room`: needed and free bytes) once the old card is judged; the page names the place (`backup-place:status`, name only, never a path) and offers "Choose another place" (`backup-place:choose`), then `recheck-room`. Not enough room stops before the copy, with how much is missing.
+- **Older way's room:** the card's full size against the free space, shown with `backup-room`. The pick is blocked when short.
 - **Practice:** the sample card reports a labelled practice board (`PRACTICE_BOARD` in `system-fill.ts`), used only for the practice card.
 ## Saves and emulator per game (core rules)
 

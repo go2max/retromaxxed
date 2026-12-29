@@ -202,7 +202,7 @@ describe('the copy of the old card goes through the privileged helper', () => {
 
   it('with the switch off nothing starts, copy or write', async () => {
     const spy = fakeHelper(() => ({ status: 'done' }))
-    const work = makeRealWork({ ...deps(spy.runner), writesEnabled: undefined })
+    const work = makeRealWork({ ...deps(spy.runner), writesEnabled: false })
     expect(await work.copyOld(OLD, root, () => undefined, new AbortController().signal)).toEqual({ status: 'not-available' })
     const { copy } = makeCopy('off.img', 8 * GB, OLD)
     expect(await work.writeSystem(card('/dev/sdb', 16 * GB), copy, () => undefined, new AbortController().signal)).toEqual({ status: 'not-available' })
@@ -226,7 +226,7 @@ describe('the look, on the real work (the games part must be mounted again first
 
   it('the look with the switch off is not started', async () => {
     const copy = makeCopy('look-off.img', 8 * GB, OLD).copy
-    const work = makeRealWork({ ...deps(fakeHelper(() => ({ status: 'done' })).runner), writesEnabled: undefined })
+    const work = makeRealWork({ ...deps(fakeHelper(() => ({ status: 'done' })).runner), writesEnabled: false })
     expect(await work.copyLook(card('/dev/sdb', 16 * GB, parts), copy, () => undefined, new AbortController().signal)).toEqual({ status: 'not-available' })
   })
 })
