@@ -7,11 +7,11 @@ and an empty exFAT volume. Also copies a whole card into one file, read only. No
 ## Files
 - `src/core/exfat-make.ts`: empty exFAT volume as sparse pieces.
 - `src/core/system-part.ts`: MBR reader, table planner, typed refusals.
-- `src/core/flash/compose.ts`, `compose-write.ts`, `compose-helper.ts`: composed job (version 2), writer, helper.
-- `src/core/flash/gate.ts`: checks before the first change, moved out of helper-run.ts unchanged.
+- `src/core/flash/compose*.ts`: composed job (version 2), writer, helper.
+- `src/core/flash/gate.ts`: pre-change checks, moved out of helper-run.ts unchanged.
 - `src/core/flash/copy-card.ts`, `copy-helper.ts`, `unmount.ts`: whole-card copy into one file, read only.
 - `job.ts`, `helper.ts`, `write.ts`: routing by job kind; write helpers exported.
-- Tests: `test/*` for each of the above; `composed-disk` runs only in the Mac and Windows workflows.
+- Tests: `test/*`; `composed-disk` runs only in the Mac and Windows workflows.
 
 ## Decisions
 - The helper never takes bytes from the job: it makes the table and exFAT pieces, and checks the copy's first MB
@@ -19,8 +19,7 @@ and an empty exFAT volume. Also copies a whole card into one file, read only. No
 - Copy: unmount first with the same commands as prepareCard (no clear), copy, mount again after a stop or error.
   Busy: stop and say what uses it (fuser). Windows stops: unmounting there would clear the card.
 - Copy with gaps only if chosen: 4 KB pieces, zeros for unreadable pieces, listed as "with gaps".
-- Composed cards are always read back: a job with read-back off is refused.
-- FAT and heap on 4 MB boundaries (mkfs.exfat uses 1 MB). Up-case table: JavaScript's upper-case mapping.
+- Composed cards are always read back (a job with read-back off is refused).
 
 ## Checked
 - exfat-make: fsck.exfat -n clean at 1, 32, 58, 125, 512 GB, and over 1 and 3 GB of junk; our checker "fine".
