@@ -52,6 +52,10 @@ import { checkDrive } from '../core/safety'
 import type { AfterEject } from '../core/types'
 import { registerMoveHandlers, type MoveHost } from './move'
 import { registerFormatHandlers } from './format'
+import { makeRealWork, registerNewCardsHandlers, type NewCardsHost } from './new-cards'
+import { makePracticeWork, practiceDrive, practiceFolderOf, PRACTICE_CONTEXT } from './new-cards-practice'
+import { freeBytesOf } from '../core/flash/copy-card'
+import { SYSTEMS } from '../core/systems'
 import { registerHandheld } from './handheld'
 import { applyAndRecord, cardName, freeAndRecord, recordEntry, saveCheatsAndRecord, undoAndRecord, undoGroupAndRecord } from './record'
 import { addSampleHandheld } from './sample-handheld'
@@ -66,7 +70,7 @@ import { applySettingsPlace, registerSettingsPlaceHandlers } from './settings-pl
 import { isFlashRunning } from '../core/flash'
 import { moveReading } from './move'
 import { handheldChecking } from './handheld'
-import { toolsRunning } from './tools'
+import { cancelAllTools, toolsRunning } from './tools'
 import { applySavedTheme, registerThemeHandlers, windowBackground } from './theme'
 import { installHelpGate, loadHelpLevel, registerHelpLevelHandlers } from './help-level'
 import { registerSafeFilesHandlers } from './safe-files-ipc'
@@ -74,7 +78,7 @@ import { registerTools } from './tools'
 import { gateCardWrite } from './write-gate'
 import { setSystemCheckAllowed } from './system-check-run'
 import { BLOCK_SENTENCE, fileListStatusOf, type FileListStatus, type RepairReply } from '../core/write-gate'
-import { repairCardCheck } from './write-gate'
+import { forgetCardCheck, repairCardCheck } from './write-gate'
 import { registerSaveHandlers } from './saves'
 import type {
   ApplyOutcome,
@@ -1279,6 +1283,48 @@ const move = registerMoveHandlers(moveHost, join(import.meta.dirname, 'helper.js
 // The games-card formatter shares the move flow's busy flag through the same host.
 registerFormatHandlers(moveHost, join(import.meta.dirname, 'helper.js'))
 
+// Set up my new cards: the guided steps. The copy of the old card goes to the backup folder the person chose; the saved
+// steps go to the app's data folder. Only card ids come from the window. They share the busy flag above.
+const newCardsReal: NewCardsHost = {
+  findCard: (id) => findRawDrive(id),
+  writeBlocked: cardWriteBlocked,
+  claimBusy: moveHost.claimBusy,
+  releaseBusy: moveHost.releaseBusy,
+  dataFolder: () => app.getPath('userData'),
+  copiesFolder: () => currentVault(),
+  freeBytes: (folder) => freeBytesOf(folder),
+  context: () => ({ minSystemBytes: Math.min(...SYSTEMS.map((s) => s.minCardBytes)), minGamesBytes: Math.min(...SYSTEMS.map((s) => s.minCardBytes)) }),
+  work: makeRealWork({
+    platform: process.platform,
+    helper: { platform: process.platform, execPath: process.execPath, helperPath: join(import.meta.dirname, 'helper.js') },
+    minCardBytes: Math.min(...SYSTEMS.map((s) => s.minCardBytes)),
+    // The card was formatted: the write gate's stored check for it no longer describes it.
+    afterFormat: (drive) => forgetCardCheck(drive, moveHost.vaultFor(drive)),
+    computerFolders: [app.getPath('home'), app.getPath('documents'), app.getPath('desktop'), app.getPath('downloads')],
+    dataFolder: app.getPath('userData')
+  })
+}
+// The practice cards: files in the app's temporary folder. Same steps and saved-state code; no drive, no helper.
+const practiceFolder = practiceFolderOf(app.getPath('temp'))
+const pulledPractice = new Set<string>()
+const newCardsPractice: NewCardsHost = {
+  practice: true,
+  findCard: async (id) => (pulledPractice.has(id) ? null : practiceDrive(id)),
+  writeBlocked: async () => false,
+  claimBusy: moveHost.claimBusy,
+  releaseBusy: moveHost.releaseBusy,
+  dataFolder: () => practiceFolder,
+  copiesFolder: () => practiceFolder,
+  freeBytes: (folder) => freeBytesOf(folder),
+  context: () => PRACTICE_CONTEXT,
+  togglePulled: (id) => {
+    if (pulledPractice.has(id)) pulledPractice.delete(id)
+    else pulledPractice.add(id)
+  },
+  work: makePracticeWork(practiceFolder, (id) => pulledPractice.has(id))
+}
+registerNewCardsHandlers(newCardsReal, newCardsPractice)
+
 // The Saves tab: copies of saves on this computer, and putting them back. They share the busy flag above.
 registerSaveHandlers({
   findDrive: (id) => findDrive(id),
@@ -1326,17 +1372,14 @@ function createWindow(): void {
       sandbox: true
     }
   })
-  // Closing while files are moving would leave the card half-changed, so the window stays open until the work ends.
+  // Closing while files are moving would leave the card half-changed, so the app asks first: keep going, or stop at the
+  // end of the file in hand and quit. Files already copied stay on the card.
   window.on('close', (event) => {
     if (!busy) return
     event.preventDefault()
-    // A system quit does not wait for a person: askToQuitForSystem() quits when the write in progress is finished.
-    if (systemQuit) return
-    void dialog.showMessageBox(window, {
-      type: 'info',
-      message: 'RK3326 Studio is still moving files or writing a card. Wait for it to finish before closing, so nothing is left half-done.',
-      buttons: ['OK']
-    })
+    // A system quit does not wait for a person: askToQuitForSystem() stops the work and quits.
+    if (systemQuit || stoppingForQuit || askingToQuit) return
+    void askStopOrKeepGoing(window)
   })
   watchWindow(window, cleanupBlocked)
   window.webContents.once('did-finish-load', () => runForcedCrash(window))
@@ -1350,6 +1393,56 @@ function createWindow(): void {
 
 /** Set when the system asks the app to quit with a terminate or hangup signal. */
 let systemQuit = false
+/** Set once the person chose "Stop and quit": the work is stopped, then the app quits. */
+let stoppingForQuit = false
+/** True while the question is on screen, so a second close does not ask again. */
+let askingToQuit = false
+
+/**
+ * Asks in plain words while work is running. "Keep going" leaves everything as it is. "Stop and quit" stops the work at
+ * the end of the file in hand, then quits. What was copied stays on the card, and the rest can be copied later.
+ */
+async function askStopOrKeepGoing(window: BrowserWindow): Promise<void> {
+  askingToQuit = true
+  try {
+    if (!toolsRunning()) {
+      // Writing a whole card, a backup or a move: cutting it off could leave a card that doesn't start, so it is finished.
+      const wait = await dialog.showMessageBox(window, {
+        type: 'question',
+        message: 'A card is still being worked on.',
+        detail: 'Stopping in the middle could leave the card half done. The app can close by itself as soon as it is finished.',
+        buttons: ['Keep going', 'Quit when finished'],
+        defaultId: 0,
+        cancelId: 0
+      })
+      if (wait.response === 1) stopAndQuit()
+      return
+    }
+    const choice = await dialog.showMessageBox(window, {
+      type: 'question',
+      message: 'Files are still being copied.',
+      detail: 'Keep going, or stop and quit? Files already copied stay on the card. The rest can be copied later.',
+      buttons: ['Keep going', 'Stop and quit'],
+      defaultId: 0,
+      cancelId: 0
+    })
+    if (choice.response === 1) stopAndQuit()
+  } finally {
+    askingToQuit = false
+  }
+}
+
+/** Stops the running work, waits until nothing is written (the file in hand finishes), then quits. */
+function stopAndQuit(): void {
+  if (stoppingForQuit) return
+  stoppingForQuit = true
+  cancelAllTools()
+  const timer = setInterval(() => {
+    if (busy) return
+    clearInterval(timer)
+    app.quit()
+  }, 250)
+}
 
 /**
  * The system asks the app to quit. With nothing being written it quits at once. While a card is being written it waits for
@@ -1363,11 +1456,8 @@ function askToQuitForSystem(): void {
     app.quit()
     return
   }
-  const timer = setInterval(() => {
-    if (busy) return
-    clearInterval(timer)
-    app.quit()
-  }, 500)
+  // The work is stopped at its next file, so a shutdown is not held up by a long copy.
+  stopAndQuit()
 }
 process.on('SIGTERM', askToQuitForSystem)
 process.on('SIGHUP', askToQuitForSystem)

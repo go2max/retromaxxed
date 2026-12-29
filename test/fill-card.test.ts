@@ -350,23 +350,34 @@ describe('fixes after review', () => {
     expect(roundedSize(0, 131072)).toBe(0)
   })
 
-  it('plans 20,000 made-up files in a few seconds, and treats section names without regard to case', async () => {
-    const big = `${base}/big/roms`
-    for (let i = 0; i < 20000; i++) {
-      const folder = i % 3 === 0 ? 'BIOS' : i % 3 === 1 ? 'Ports' : 'gb'
-      await put(`${big}/${folder}/f${i}.gb`, Buffer.alloc(10, 1))
+  it('planning grows with the number of files, not with its square, and treats section names without regard to case', async () => {
+    const make = async (name: string, count: number): Promise<string> => {
+      const top = `${base}/${name}/roms`
+      for (let i = 0; i < count; i++) {
+        const folder = i % 3 === 0 ? 'BIOS' : i % 3 === 1 ? 'Ports' : 'gb'
+        await put(`${top}/${folder}/f${i}.gb`, Buffer.alloc(10, 1))
+      }
+      return top
     }
+    const [few, many] = [await make('few', 4000), await make('many', 20_000)]
     const target = await freshTarget('twenty')
-    const t0 = Date.now()
-    const plan = await planFill(big, target)
-    const ms = Date.now() - t0
+    const time = async (source: string): Promise<number> => {
+      const t0 = Date.now()
+      await planFill(source, target)
+      return Date.now() - t0
+    }
+    // One size against the other on the same machine at the same moment, the faster of two each: a slow or busy
+    // machine slows both. Five times the files take about 5 times as long; a plan that grows with the square, 25 times.
+    const small = [await time(few), await time(few)]
+    const large = [await time(many), await time(many)]
+    console.log(`planFill 4,000 files: ${small.join(', ')} ms; 20,000 files: ${large.join(', ')} ms`)
+    expect(Math.min(...large)).toBeLessThan(Math.max(1000, Math.min(...small) * 14))
+    const plan = await planFill(many, target)
     expect(plan.refusal).toBeNull()
     expect(plan.jobs.length).toBe(20000)
     expect(plan.sections.map((s) => s.key).sort()).toEqual(['bios', 'gb', 'ports'])
     // Each 10-byte file takes a whole cluster, so the need is far above the raw bytes.
     expect(plan.neededBytes).toBeGreaterThan(20000 * 10 * 10)
-    console.log(`planFill 20,000 files: ${ms} ms`)
-    expect(ms).toBeLessThan(5000)
   }, 180_000)
 })
 

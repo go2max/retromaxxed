@@ -1,7 +1,8 @@
 import { fillDoneText, joinRuns, type FillRunResult } from '../../../../core/fill-result'
 import { useRef, useState } from 'react'
 import type { ToolResult } from '../../../../core/tool-types'
-import { estimateSeconds } from '../../../../core/fill-estimate'
+import { fillTimeRange, timeLeftSeconds } from '../../../../core/fill-estimate'
+import { formatSize } from '../../format'
 import { useHelpLevel } from '../../help-level/useHelpLevel'
 import type { ToolScreen, ToolScreenProps } from '../index'
 import './tool.css'
@@ -30,6 +31,7 @@ interface View {
   leftOutCount: number
   notes: string[]
   neededBytes: number
+  blockBytes: number
   freeBytes: number | null
   marginBytes: number
   shortBytes: number | null
@@ -80,16 +82,23 @@ const MESSAGES: Record<string, string> = {
 
 const UNDO_NOTE = "This can't be undone from History. To empty the card again, make it new."
 
+/** The app's one size formatter (decimal: 1 GB = 1,000,000,000 bytes, as macOS and card labels show it). */
 function bytesText(n: number | null): string {
-  if (n === null) return 'not known'
-  if (n >= 1024 ** 3) return `${(n / 1024 ** 3).toFixed(1)} GB`
-  if (n >= 1024 ** 2) return `${Math.round(n / 1024 ** 2)} MB`
-  return `${Math.max(1, Math.round(n / 1024))} KB`
+  return n === null ? 'not known' : formatSize(n)
+}
+
+/** "28 to 107 minutes", or "28 minutes" when the two ends round to the same. The sentence adds "about". */
+function minutesRange(fastSeconds: number, slowSeconds: number): string {
+  const low = Math.max(1, Math.round(fastSeconds / 60))
+  const high = Math.round(slowSeconds / 60)
+  const word = (m: number) => (m === 1 ? 'minute' : 'minutes')
+  return high <= low ? `${low} ${word(low)}` : `${low} to ${high} ${word(high)}`
 }
 
 function timeText(seconds: number): string {
   if (seconds < 90) return `about ${seconds} seconds left`
-  return `about ${Math.round(seconds / 60)} minutes left`
+  const minutes = Math.round(seconds / 60)
+  return `about ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} left`
 }
 
 const STATUS_WORDS: Record<Row['status'], string> = {
@@ -150,6 +159,8 @@ function Screen({ driveId, run, cancel, progress }: ToolScreenProps) {
       return setStage('result')
     }
     setSavesDone(true)
+    // The second run counts its own bytes from zero, so its clock starts now.
+    startedAt.current = Date.now()
     const second = await call<RunResult>('run', { planId, sections, part: 'rest' })
     // One result for both runs, so a save with a problem is never hidden by the rest going well.
     const both = joinRuns(first, second)
@@ -183,7 +194,19 @@ function Screen({ driveId, run, cancel, progress }: ToolScreenProps) {
     setStage('result')
   }
 
-  const remaining = progress && progress.total > 0 ? estimateSeconds(progress.done, progress.total, Date.now() - startedAt.current) : null
+  // The time left comes from the real speed so far (files and bytes), not from the start.
+  const remaining =
+    progress && progress.total > 0
+      ? timeLeftSeconds(Date.now() - startedAt.current, { files: progress.files?.done ?? 0, bytes: progress.done }, { files: progress.files?.total ?? 0, bytes: progress.total })
+      : null
+  // The preview's time range and the room note, for the sections ticked now.
+  const tickedSections = view ? view.sections.filter((s) => ticked[s.key]) : []
+  const tickedFiles = tickedSections.reduce((n, s) => n + s.files, 0)
+  const tickedBytes = tickedSections.reduce((n, s) => n + s.bytes, 0)
+  const time = tickedFiles > 0 ? fillTimeRange(tickedFiles, tickedBytes) : null
+  const allBytes = view ? view.sections.reduce((n, s) => n + s.bytes, 0) : 0
+  // Many small files take more room than their bytes: each file takes whole blocks of the card's size.
+  const blockNote = view && view.blockBytes > 0 && view.neededBytes > allBytes * 1.05
 
   return (
     <div className="fill-screen">
@@ -214,7 +237,7 @@ function Screen({ driveId, run, cancel, progress }: ToolScreenProps) {
               <p>{UNDO_NOTE}</p>
               {!technical ? (
                 <p>
-                  Everything recognised is ticked. {view.sections.filter((s) => ticked[s.key]).length} folders will be copied.
+                  Everything recognised is ticked. {folderCount(view.sections.filter((s) => ticked[s.key]).length)} will be copied.
                 </p>
               ) : null}
               {view.sections.map((s) => (
@@ -237,8 +260,16 @@ function Screen({ driveId, run, cancel, progress }: ToolScreenProps) {
                   </span>
                 </label>
               ))}
+              {time && (
+                <p>
+                  Copying {tickedFiles.toLocaleString('en-US')} files takes about {minutesRange(time.fastSeconds, time.slowSeconds)}, then about{' '}
+                  {minutesRange(time.checkFastSeconds, time.checkSlowSeconds)} to check. A new card is at the fast end, an old one at the slow end.
+                </p>
+              )}
               <p>
-                Needs {bytesText(view.neededBytes)}. Free on the card: {bytesText(view.freeBytes)}.
+                Needs {bytesText(view.neededBytes)}. The files are {bytesText(allBytes)}.
+                {blockNote && ` Many small files take more room on a card: each one takes whole blocks of ${formatSize(view.blockBytes)}.`}
+                {' '}Free on the card: {bytesText(view.freeBytes)}.
                 {view.shortBytes !== null && (
                   <span className="fill-message"> Not enough room: {bytesText(view.shortBytes)} short. Untick a console to make room.</span>
                 )}
@@ -269,7 +300,8 @@ function Screen({ driveId, run, cancel, progress }: ToolScreenProps) {
           {progress && (
             <p>
               {bytesText(progress.done)} of {bytesText(progress.total)}
-              {remaining !== null ? `, ${timeLeft(remaining)}` : ''}
+              {progress.files && progress.files.total > 0 ? `, ${progress.files.done.toLocaleString('en-US')} of ${progress.files.total.toLocaleString('en-US')} files` : ''}
+              {remaining !== null ? `. ${timeLeft(remaining)}` : ''}
             </p>
           )}
           <button type="button" className="outline" onClick={() => void stop()}>
@@ -364,6 +396,8 @@ function Screen({ driveId, run, cancel, progress }: ToolScreenProps) {
 function timeLeft(seconds: number): string {
   return timeText(seconds)
 }
+
+const folderCount = (n: number): string => (n === 1 ? '1 folder' : `${n} folders`)
 
 export const tool: ToolScreen = {
   id: 'fill-from-folder',

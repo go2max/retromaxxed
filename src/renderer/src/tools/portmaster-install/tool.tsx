@@ -3,6 +3,7 @@ import type { ToolScreen, ToolScreenProps } from '../index'
 import { problemText } from '../index'
 import './tool.css'
 import type { ToolResult } from '../../../../core/tool-types'
+import { formatSize } from '../../format'
 
 interface FileRow {
   id: number
@@ -37,8 +38,7 @@ interface Chosen {
 }
 
 function sizeText(bytes: number): string {
-  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-  return `${Math.max(1, Math.round(bytes / 1024))} KB`
+  return formatSize(bytes)
 }
 
 function Screen({ run, cancel }: ToolScreenProps) {

@@ -14,7 +14,8 @@ import { JOB_FILE, jobPaths, readJobFileWith, isRecord, isSafePath, safeInt, hex
 import { isInside, isValidDriveId } from './guard'
 import { partitionsMatch } from './check'
 import { copyCard, COPY_KIND, COPY_VERSION, type CopyOutcome, type ReadOnlyCard } from './copy-card'
-import { unmountForCopy } from './unmount'
+import { unmountForCopy, type Unmounted } from './unmount'
+import { runWindows } from './platform'
 import { DEFAULTS, makeWatch, type HelperDeps } from './helper-run'
 import { createHash } from 'node:crypto'
 
@@ -123,9 +124,24 @@ export async function runCopyHelper(argv: string[], overrides: Partial<HelperDep
     const folderStat = await stat(job.destFolder).catch(() => null)
     const owner = process.getuid?.() === 0 && folderStat ? { uid: folderStat.uid, gid: folderStat.gid } : null
 
-    // Unmount first, the way the write path does (no data changes). Stop if that is not possible: say what uses it.
-    const unmount = await unmountForCopy(deps.platform, drive, deps.runner)
-    if (!unmount.ok) return finish({ token: job.token, status: 'refused', reason: 'in-use', message: unmount.reason })
+    // Linux and macOS: unmount first, the way the write path does (no data changes), and mount again afterwards.
+    // Windows: the card cannot be unmounted without clearing it, so it is read while mounted, read a second time
+    // and compared, after the card's buffers are flushed (Write-VolumeCache changes no data).
+    const windows = deps.platform === 'win32'
+    let unmount: Unmounted | null = null
+    if (!windows) {
+      const r = await unmountForCopy(deps.platform, drive, deps.runner)
+      if (!r.ok) return finish({ token: job.token, status: 'refused', reason: 'in-use', message: r.reason })
+      unmount = r.unmounted
+    } else {
+      await appendFile(paths.progress, JSON.stringify({ token: job.token, stage: 'note', text: 'Windows takes two reads of the card: the copy, then a check that the card did not change.' }) + '\n', { mode: 0o644 }).catch(() => undefined)
+    }
+    const letters = windows ? drive.partitions.map((p) => /^([A-Z]):\\$/i.exec(p.mountPath ?? '')?.[1]).filter((l): l is string => typeof l === 'string') : []
+    const flush = windows
+      ? async () => {
+          for (const letter of letters) await runWindows(deps.runner, `Write-VolumeCache -DriveLetter '${letter.toUpperCase()}'`, { timeout: 60_000 })
+        }
+      : undefined
 
     let outcome: CopyOutcome
     let remount: Remount = { remountFailed: [] }
@@ -143,13 +159,15 @@ export async function runCopyHelper(argv: string[], overrides: Partial<HelperDep
         owner,
         signal: controller.signal,
         gapsAllowed: job.gapsAllowed,
+        twoReads: windows,
+        flush,
         onProgress: (done, total, stage) => {
           void appendFile(paths.progress, JSON.stringify({ token: job.token, stage, done, total }) + '\n', { mode: 0o644 }).catch(() => undefined)
         }
       })
     } finally {
       // Mount again after a stop or an error too. Whatever fails here is reported in the result.
-      remount = { remountFailed: (await unmount.unmounted.remount()).failed }
+      if (unmount) remount = { remountFailed: (await unmount.remount()).failed }
     }
     if (outcome.status === 'done') {
       return finish({ token: job.token, status: 'done', path: outcome.path, recordPath: outcome.recordPath, bytes: outcome.bytes, sha256: outcome.sha256, gaps: outcome.gaps }, remount)

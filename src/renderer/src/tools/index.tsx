@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ComponentType, type Muta
 import { matchesText } from '../../../core/search'
 import type { ToolResult } from '../../../core/tool-types'
 import { LEAVE_TEXT } from './edit-details/fields'
+import { holdCard } from './card-hold'
 import { HelpWithPage, ToolProblemHelp } from '../help/HelpWord'
 import { PROBLEM_TEXT } from '../../../core/help-problems'
 import './tools.css'
@@ -11,8 +12,8 @@ export interface ToolScreenProps {
   /** Runs one of the tool's actions in the main process. */
   run: (action: string, args?: unknown) => Promise<ToolResult>
   cancel: () => void
-  /** Progress of the running action, or null. */
-  progress: { done: number; total: number } | null
+  /** Progress of the running action, or null. `files` is there when the tool counts files too. */
+  progress: { done: number; total: number; files?: { done: number; total: number } } | null
   /** Opens another tool by its id, such as the help bundle. */
   openTool?: (id: string) => void
   /** Tells the Tools tab whether this tool holds choices that leaving would drop. Stable across renders. */
@@ -93,6 +94,8 @@ export function ToolsTab({
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [openId])
+  // While a tool is open, its card stays on screen (see card-hold.ts): a card that drops out of one poll keeps its result.
+  useEffect(() => (openId === null ? undefined : holdCard(driveId)), [openId, driveId])
   const open = tools.find((tool) => tool.id === openId)
   const shown = tools.filter((tool) => matchesText([tool.title, tool.summary], text))
 

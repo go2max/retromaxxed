@@ -11,11 +11,11 @@ import './filters.css'
 
 const SIZE_STEPS: { label: string; bytes: number }[] = [
   { label: 'Any', bytes: 0 },
-  { label: '1 MB', bytes: 1024 ** 2 },
-  { label: '10 MB', bytes: 10 * 1024 ** 2 },
-  { label: '100 MB', bytes: 100 * 1024 ** 2 },
-  { label: '1 GB', bytes: 1024 ** 3 },
-  { label: '4 GB', bytes: 4 * 1024 ** 3 }
+  { label: '1 MB', bytes: 1000 ** 2 },
+  { label: '10 MB', bytes: 10 * 1000 ** 2 },
+  { label: '100 MB', bytes: 100 * 1000 ** 2 },
+  { label: '1 GB', bytes: 1000 ** 3 },
+  { label: '4 GB', bytes: 4 * 1000 ** 3 }
 ]
 
 const HAS_KEYS: { key: FieldKey; label: string }[] = [

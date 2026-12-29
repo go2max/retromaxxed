@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { normaliseText } from '../../../../core/search'
 import type { ToolScreen, ToolScreenProps } from '../index'
 import './tool.css'
+import { formatSize } from '../../format'
 
 /* What the main process sends back. Names, sizes and card ids only: no computer paths reach the window. */
 interface GameRow {
@@ -36,8 +37,7 @@ const BUSY = 'Something else is using the card. Wait for it to finish, then try 
 const STEP = 200
 
 function sizeText(bytes: number): string {
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  return formatSize(bytes)
 }
 
 function filterGames(games: GameRow[], text: string): GameRow[] {

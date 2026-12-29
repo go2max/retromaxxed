@@ -37,6 +37,7 @@ const GATED: Record<string, string> = {
   'cheats:save': 'index.ts',
   'tools:run': 'tools.ts',
   'changes:undoGroup': 'index.ts',
+  'newcards:event': 'new-cards.ts',
 }
 
 const ALLOWED_WHOLE_IMAGE: Record<string, string> = {
@@ -86,6 +87,8 @@ const NOT_CARD = new Set<string>([
   'cards:cleanup-choice-set',
   'cards:cleanup-look',
   'cards:copy-report',
+  // Reads the saved steps of "Set up my new cards" and their page. The write channel is in GATED.
+  'newcards:view',
   'cards:eject',
   'cards:kinds',
   'cards:list',

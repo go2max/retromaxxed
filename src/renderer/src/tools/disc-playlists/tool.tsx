@@ -3,6 +3,7 @@ import type { ToolScreen, ToolScreenProps } from '../index'
 import { SUGGESTED_HELP_LEVEL } from '../../../../core/help-level'
 import { useHelpLevel } from '../../help-level/useHelpLevel'
 import './tool.css'
+import { formatSize } from '../../format'
 
 interface SetView {
   id: string
@@ -67,9 +68,7 @@ const SHRINK_NOTE = 'Saves space and shows one entry in the menu. It does not ma
 
 /** A size in plain words: MB or GB, rounded. */
 export function sizeText(bytes: number): string {
-  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`
-  if (bytes >= 1024 ** 2) return `${Math.round(bytes / 1024 ** 2)} MB`
-  return `${Math.max(1, Math.round(bytes / 1024))} KB`
+  return formatSize(bytes)
 }
 
 /** The choice a game starts with: both for a set that can be joined, shrink for the rest that can be shrunk. */

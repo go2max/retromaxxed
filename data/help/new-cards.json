@@ -1,0 +1,22 @@
+[
+  {
+    "id": "set-up-new-cards",
+    "kind": "job",
+    "title": "Set up my new cards",
+    "also": ["new cards", "two new cards", "old card to two cards", "set up cards", "guided set up"],
+    "short": "One guided way from your old card to two new cards. One card at a time, one main button on each step, and you can leave it for now.",
+    "body": [
+      {"type": "p", "text": "First the app copies your old card into one file and checks the copy. Your old card is not changed."},
+      {"type": "list", "items": [
+        "System card: put in the first new card, type ERASE once, and press Write this card. The app writes the system, reads everything back and ejects the card. About 5 minutes.",
+        "Games card: put in the second new card, type ERASE once, and press Write this card. The app makes the card ready, copies the saves, then the games. About 25 minutes for 39 GB, measured on one Mac.",
+        "Into the handheld: the system card goes in the slot called TF1, the games card in TF2. Then on the handheld: Options, Advanced, Switch to SD2 for Roms."
+      ]},
+      {"type": "p", "text": "You can leave for now at any step. The steps are saved, and the card is checked again before anything is done with it."},
+      {"type": "p", "text": "If you want another system instead of the one you have, use the start page of this set up, not these steps."}
+    ],
+    "where": "setup",
+    "links": ["setup-my-handheld"],
+    "tried": "no"
+  }
+]

@@ -25,6 +25,11 @@ export function toolsRunning(): boolean {
   return running.size > 0
 }
 
+/** Stops every running tool at its next safe point (the end of the file in hand). Used when the app is asked to quit. */
+export function cancelAllTools(): void {
+  for (const controller of running.values()) controller.abort()
+}
+
 export function registerTools(host: ToolHost): void {
   ipcMain.handle('tools:run', async (event, driveId: unknown, toolId: unknown, action: unknown, args: unknown): Promise<ToolResult> => {
     const tool = typeof toolId === 'string' ? tools.get(toolId) : undefined
@@ -45,11 +50,11 @@ export function registerTools(host: ToolHost): void {
       drive,
       vault,
       signal: controller.signal,
-      progress(done, total) {
+      progress(done, total, files) {
         const now = Date.now()
         if (done < total && now - lastSent < 100) return
         lastSent = now
-        if (!event.sender.isDestroyed()) event.sender.send('tools:progress', tool.id, { done, total })
+        if (!event.sender.isDestroyed()) event.sender.send('tools:progress', tool.id, files ? { done, total, files } : { done, total })
       },
       // The one way a tool changes the card: the card's check is asked first, then the busy flag is taken (see tool-change.ts).
       change(task) {

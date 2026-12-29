@@ -3,6 +3,7 @@ import type { ToolScreen, ToolScreenProps } from '../index'
 import { problemText } from '../index'
 import type { ToolResult } from '../../../../core/tool-types'
 import './tool.css'
+import { formatSize } from '../../format'
 
 interface Row {
   id: number
@@ -42,9 +43,7 @@ const STATUS_TEXT: Record<Row['status'], string> = {
 
 function sizeText(bytes: number | null): string {
   if (bytes === null) return 'Not fully read'
-  if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`
-  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-  return `${Math.max(1, Math.round(bytes / 1024))} KB`
+  return formatSize(bytes)
 }
 
 function Screen({ run, cancel }: ToolScreenProps) {

@@ -1,3 +1,4 @@
+import { afterPoll } from './tools/card-hold'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CardLayout, CardReport, Drive } from '../../core/types'
 import { Report } from './Report'
@@ -30,6 +31,11 @@ export function App() {
   // Set after a card has been ejected, until another card appears.
   const [ejectedId, setEjectedId] = useState<string | null>(null)
   const seen = useRef<Set<string>>(new Set())
+  /** Each card as it was last listed, to notice another card in the same reader. */
+  const lastSeen = useRef<Map<string, Drive>>(new Map())
+  /** The report on screen, for the poll, which outlives a render. */
+  const reportRef = useRef<CardReport | null>(null)
+  reportRef.current = report
   const help = useHelpLevel()
   // The Help tab covers the main area; the screen under it stays mounted, so nothing typed or opened is lost.
   const [helpView, setHelpView] = useState<{ id: string | null } | null>(null)
@@ -73,8 +79,13 @@ export function App() {
   // A tool to open on the next report of this one card (the games card just made is filled next).
   const [toolFor, setToolFor] = useState<{ driveId: string; tool: string } | null>(null)
   const [safeFilesOpen, setSafeFilesOpen] = useState(false)
+  // The guided "Set up my new cards" steps are open: they have the whole area, and "My cards" is hidden under them.
+  const [guidedOpen, setGuidedOpen] = useState(false)
   const movingRef = useRef(false)
   movingRef.current = moving !== null
+  // The guided steps ask for one card after the other: a card put in for a step must not open its own page over them.
+  const guidedRef = useRef(false)
+  guidedRef.current = guidedOpen
 
   // The one start: the card the person picked opens the existing move flow, which opens the first step not done.
   const startSetUp = async (driveId: string) => {
@@ -153,8 +164,23 @@ export function App() {
         const added = found.find((c) => !seen.current.has(c.id) && c.id !== suppressed.current)
         seen.current = ids
         // A newly plugged-in card opens by itself. A removed one closes.
-        if (added && answered.current && !movingRef.current) void open(() => window.studio.scanCardQuick(added.id))
-        else setReport((current) => (current && !current.isSample && !ids.has(current.driveId) ? null : current))
+        // A tool open on a card keeps its page: a card that drops out of one poll is not closed, and a card that comes
+        // back is not opened again over the tool's result (see tools/card-hold.ts).
+        const shown = reportRef.current
+        const choice = afterPoll({
+          openId: shown && !shown.isSample ? shown.driveId : null,
+          found,
+          lastSeen: lastSeen.current,
+          newId: added?.id ?? null,
+          mayOpen: answered.current && !movingRef.current && !guidedRef.current
+        })
+        for (const card of found) lastSeen.current.set(card.id, card)
+        if (choice === 'close') setReport((current) => (current && !current.isSample && current.driveId === shown?.driveId ? null : current))
+        else if (choice !== 'keep') {
+          // Another card in the same place: its old page closes at once, before the new card is read.
+          if (choice.open === shown?.driveId) setReport(null)
+          void open(() => window.studio.scanCardQuick(choice.open))
+        }
       } catch {
         if (!stopped) setListFailed(true)
       }
@@ -308,10 +334,12 @@ export function App() {
             onFormat={() => setFormatting(NO_SYSTEM_CARD)}
             onSample={() => void open(() => window.studio.openSample())}
             setUp={{ cards: (cards ?? []).map((c) => setUpCard(c, labels.get(c.id) ?? c.name, kinds)), onPick: (id) => void startSetUp(id) }}
+            guided={guidedOpen}
+            onGuided={setGuidedOpen}
           />
         )}
         {/* Always mounted, so a card plugged in while a report is open is still read in the background (#139). */}
-        <div hidden={moving !== null || formatting !== null || safeFilesOpen || scanning || report !== null || ejectedId !== null}>
+        <div hidden={moving !== null || formatting !== null || safeFilesOpen || scanning || report !== null || ejectedId !== null || guidedOpen}>
           <MyCards drives={cards} />
         </div>
         </PageBoundary>
@@ -321,29 +349,49 @@ export function App() {
   )
 }
 
-function Welcome({ onSample, onFormat, setUp }: { onSample: () => void; onFormat: () => void; setUp: { cards: SetUpCard[]; onPick: (id: string) => void } }) {
+function Welcome({
+  onSample,
+  onFormat,
+  setUp,
+  guided,
+  onGuided
+}: {
+  onSample: () => void
+  onFormat: () => void
+  setUp: { cards: SetUpCard[]; onPick: (id: string) => void }
+  guided: boolean
+  onGuided: (on: boolean) => void
+}) {
+  // While the guided new-cards page is open, it has the whole area: the intro and the other choices are hidden (not
+  // unmounted, so the set-up keeps its place). The state lives in App, which also hides "My cards" then.
+  const focused = guided
   return (
     <section className="welcome">
-      <h1>Plug in your handheld's <HelpWord id="sd-card">SD card</HelpWord></h1>
-      <p>Turn the handheld off, take out the card, and put it in your computer or a card reader. It will open here by itself.</p>
-      {/* Always shown: the computer asks the moment a card goes in, before the app has read it. */}
-      <p className="callout">{UNREADABLE_NOTE}</p>
-      <p>No card nearby?</p>
-      <button className="primary" onClick={onSample}>
-        Try a sample card
-      </button>
-      <SetUp {...setUp} />
-      <section className="set-up" aria-labelledby="new-games-card">
-        <h2 id="new-games-card">Only a new card for games?</h2>
-        <p className="muted">
-          Make a new card the <HelpWord id="make-games-card">games card</HelpWord>, then fill it from a folder on this computer. Your handheld's card isn't needed for this.
-        </p>
-        <p>
-          <button className="outline" onClick={onFormat}>
-            Make a games card
-          </button>
-        </p>
-      </section>
+      <div hidden={focused}>
+        <h1>Plug in your handheld's <HelpWord id="sd-card">SD card</HelpWord></h1>
+        <p>Turn the handheld off, take out the card, and put it in your computer or a card reader. It will open here by itself.</p>
+        {/* Always shown: the computer asks the moment a card goes in, before the app has read it. */}
+        <p className="callout">{UNREADABLE_NOTE}</p>
+        <p>No card nearby?</p>
+        <button className="primary" onClick={onSample}>
+          Try a sample card
+        </button>
+      </div>
+      <SetUp {...setUp} onFocus={onGuided} />
+      {/* Not rendered (not just hidden) while the guided steps are open: the class on it would show it anyway. */}
+      {!focused && (
+        <section className="set-up" aria-labelledby="new-games-card">
+          <h2 id="new-games-card">Only a new card for games?</h2>
+          <p className="muted">
+            Make a new card the <HelpWord id="make-games-card">games card</HelpWord>, then fill it from a folder on this computer. Your handheld's card isn't needed for this.
+          </p>
+          <p>
+            <button className="outline" onClick={onFormat}>
+              Make a games card
+            </button>
+          </p>
+        </section>
+      )}
     </section>
   )
 }

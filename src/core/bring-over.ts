@@ -1261,6 +1261,9 @@ async function copyNew(job: Job, dest: string, ctx: Ctx, replace: boolean): Prom
     } finally {
       await src.close().catch(() => {})
     }
+    // pump counted the bytes as they were read. The file is counted once more when it is placed, so take these back:
+    // the total then reads each file's size once, never twice.
+    ctx.stats.bytes -= streamed.size
     if (streamed.size !== job.size || (job.sha256 !== null && streamed.sha256 !== job.sha256)) {
       throw new SourceFault(`${job.rel} changed while it was being copied, so it was left out.`)
     }
