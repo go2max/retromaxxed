@@ -44,17 +44,23 @@ export function problemText(result: Exclude<ToolResult, { ok: true }>): string {
 export function ToolsTab({
   driveId,
   unsaved,
-  startTool = null
+  startTool = null,
+  request = null
 }: {
   driveId: string
   unsaved: MutableRefObject<boolean>
   /** A tool to open at once, asked for by the Help tab. */
   startTool?: string | null
+  /** The same from another screen, as a new object each time. Only a known tool opens. */
+  request?: { id: string } | null
 }) {
   const [openId, setOpenId] = useState<string | null>(startTool)
   useEffect(() => {
     if (startTool !== null) setOpenId(startTool)
   }, [startTool])
+  useEffect(() => {
+    if (request && tools.some((tool) => tool.id === request.id)) setOpenId(request.id)
+  }, [request])
   const setUnsaved = useCallback((value: boolean) => void (unsaved.current = value), [unsaved])
   // Back and Escape ask first when the open tool holds choices that leaving would drop.
   const leaveTool = () => {

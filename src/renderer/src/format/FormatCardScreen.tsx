@@ -181,7 +181,11 @@ export function FormatCardScreen({ systemDriveId, onExit }: { systemDriveId: str
                 )}
               </li>
             ))}
-            {view.cards.length === 0 && <li>No card is in the reader.</li>}
+            {view.cards.length === 0 && (
+              <li>
+                No card is in the reader. Put in the card you want to make the games card, then press Back and open Make a games card again. Your handheld’s card is not needed, and it is not used.
+              </li>
+            )}
           </ul>
 
           {card && (
