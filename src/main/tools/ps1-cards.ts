@@ -5,14 +5,14 @@
  * History can undo it and the old copy is kept.
  */
 import { lstat, readFile } from 'node:fs/promises'
-import { applyRename, applySaves } from '../../core/changes'
+import { applyRename, applySaves, undoChange } from '../../core/changes'
 import { PSX_FOLDER, rewriteSheetNames, scanPs1, sha256Hex, type Ps1Fix, type Ps1Scan } from '../../core/ps1-cards'
 import { inspectCard, makeEmptyCard, repairCard } from '../../core/ps1-card'
 import { checkDrive } from '../../core/safety'
 import { gamesPartitions } from '../../core/scan'
 import type { MainTool, ToolContext } from '../../core/tool-types'
 
-const KEY = /^(card-repair|rename-card|cue-names|empty-card):(.{1,300})$/
+const KEY = /^(card-repair|rename-card|cue-names|empty-card|move-psp):(.{1,300})$/
 const SAFE_NAME = /^[^\\/\0]{1,200}$/
 
 function keyOf(fix: Ps1Fix): string {
@@ -25,6 +25,8 @@ function keyOf(fix: Ps1Fix): string {
       return `cue-names:${fix.cue}`
     case 'empty-card':
       return `empty-card:${fix.game}`
+    case 'move-psp':
+      return `move-psp:${fix.file}`
   }
 }
 
@@ -64,6 +66,7 @@ export const tool: MainTool = {
           cardMatch: g.cardMatch,
           verdict: g.disc ? g.disc.verdict : null,
           reasons: g.disc ? g.disc.reasons : [],
+          words: g.words,
           notes: g.notes,
           needsPlaylist: g.needsPlaylist
         })),
@@ -87,7 +90,8 @@ export const tool: MainTool = {
       const { fix } = found
       if (fix.kind === 'card-repair') return { ok: true, key, label: fix.label, changes: fix.changes, note: 'Only the check bytes change. Every save stays the same.' }
       if (fix.kind === 'cue-names') return { ok: true, key, label: fix.label, changes: fix.names.length, note: 'Only the names on the FILE lines change.' }
-      if (fix.kind === 'rename-card') return { ok: false, reason: 'The app can’t change only the capitals of a file name yet. Rename it by hand so it matches the game.' }
+      if (fix.kind === 'move-psp') return { ok: true, key, label: fix.label, changes: 1, note: 'Only the file moves. Its name and bytes do not change.' }
+      if (fix.kind === 'rename-card') return { ok: true, key, label: fix.label, changes: 2, note: 'The name changes in two steps. If the second step fails, the first is undone.' }
       return { ok: true, key, label: fix.label, changes: 1, note: 'Nothing is lost: there is no card for this game yet.' }
     },
 
@@ -96,9 +100,6 @@ export const tool: MainTool = {
       const key = typeof args === 'object' && args !== null ? (args as { key?: unknown }).key : undefined
       const found = await fixFor(context, key)
       if (!found) return { status: 'refused', reason: 'This fix is no longer on the card. Look at the card again.' }
-      if (found.fix.kind === 'rename-card' && found.fix.from.toLowerCase() === found.fix.to.toLowerCase()) {
-        return { status: 'refused', reason: 'The app can’t change only the capitals of a file name yet. Rename it by hand: the name must match the game exactly.' }
-      }
       const where = place(context)
       if (!where) return { status: 'refused', reason: 'PlayStation games can be changed only when the card has one games partition.' }
       const { fix } = found
@@ -117,14 +118,36 @@ export const tool: MainTool = {
           return applySaves(context.drive, [{ label: where.label, path: `${PSX_FOLDER}/${fix.card}`, sha256: sha256Hex(out), data: out }], fix.label, (p) => context.progress(p.done, p.total), context.signal)
         }
         if (fix.kind === 'rename-card') {
-          // applyRename refuses a move that changes only capitals. That needs a two-step move, not built yet.
-          if (fix.from.toLowerCase() === fix.to.toLowerCase()) return { status: 'refused' as const, reason: 'other' as const }
           if (!SAFE_NAME.test(fix.from) || !SAFE_NAME.test(fix.to)) return { status: 'failed' as const, reason: 'other' as const }
+          // applyRename won't take a move whose target differs only in capitals, so the move goes through a
+          // temporary name: two records, one action. If the second fails, the first is undone at once.
+          const tmp = `${fix.from}.rk3326-tmp`
+          if (!SAFE_NAME.test(tmp) || (await lstat(`${base}/${tmp}`).catch(() => null))) return { status: 'failed' as const, reason: 'other' as const }
           const info = await lstat(`${base}/${fix.from}`).catch(() => null)
+          if (!info || !info.isFile()) return { status: 'failed' as const, reason: 'other' as const }
+          const first = await applyRename(
+            context.drive,
+            { label: where.label, title: `${fix.label} (step 1 of 2)`, moves: [{ from: `${PSX_FOLDER}/${fix.from}`, to: `${PSX_FOLDER}/${tmp}`, expectSize: info.size, expectMtimeMs: info.mtimeMs }], edits: [] },
+            (p) => context.progress(p.done, p.total)
+          )
+          if (first.status !== 'done') return first
+          const moved = await lstat(`${base}/${tmp}`).catch(() => null)
+          if (!moved || !moved.isFile()) return { status: 'failed' as const, reason: 'other' as const }
+          const second = await applyRename(
+            context.drive,
+            { label: where.label, title: `${fix.label} (step 2 of 2)`, moves: [{ from: `${PSX_FOLDER}/${tmp}`, to: `${PSX_FOLDER}/${fix.to}`, expectSize: moved.size, expectMtimeMs: moved.mtimeMs }], edits: [] },
+            (p) => context.progress(p.done, p.total)
+          )
+          if (second.status !== 'done') await undoChange(context.drive, first.changeId)
+          return second
+        }
+        if (fix.kind === 'move-psp') {
+          if (!SAFE_NAME.test(fix.file)) return { status: 'failed' as const, reason: 'other' as const }
+          const info = await lstat(`${base}/${fix.file}`).catch(() => null)
           if (!info || !info.isFile()) return { status: 'failed' as const, reason: 'other' as const }
           return applyRename(
             context.drive,
-            { label: where.label, title: fix.label, moves: [{ from: `${PSX_FOLDER}/${fix.from}`, to: `${PSX_FOLDER}/${fix.to}`, expectSize: info.size, expectMtimeMs: info.mtimeMs }], edits: [] },
+            { label: where.label, title: fix.label, moves: [{ from: `${PSX_FOLDER}/${fix.file}`, to: `psp/${fix.file}`, expectSize: info.size, expectMtimeMs: info.mtimeMs }], edits: [] },
             (p) => context.progress(p.done, p.total)
           )
         }

@@ -34,7 +34,8 @@ const STATE_WORDS: Record<string, string> = {
   idea: 'Idea. Only to read. Not tried on a handheld yet.',
   'repaired-on-copy': 'Repaired on a copy. Not yet tried on a handheld.',
   'tried-on-handheld': 'Tried on a handheld. Not yet confirmed by a person.',
-  confirmed: 'Confirmed by a person.'
+  confirmed: 'Confirmed by a person.',
+  'confirmed-on-copy': 'Confirmed on a copy of a real card.'
 }
 
 function Entry({ entry, fits }: { entry: Entry; fits: boolean }) {
@@ -43,7 +44,7 @@ function Entry({ entry, fits }: { entry: Entry; fits: boolean }) {
       <h3>{entry.title}</h3>
       {fits && <p className="known-fits">This fits this card, most likely.</p>}
       <p className="small">You see: {entry.seen}</p>
-      <p className="small">Most likely cause: {entry.cause}</p>
+      <p className="small">What causes it: {entry.cause}</p>
       <p className="muted small">How we know: {entry.proof}</p>
       <p className="muted small">For: {entry.system}, {entry.emulator}</p>
       <p className="small">{STATE_WORDS[entry.state] ?? entry.state}</p>
@@ -104,10 +105,7 @@ function Screen({ run, openTool }: ToolScreenProps) {
 
   return (
     <div className="known-problems">
-      <p className="small">
-        Fixes found on real cards. Each one says what the screen shows, why it happens, how we know, and how to undo it.
-        {list.refused > 0 ? ` ${list.refused} entries were left out because they could not be read.` : ''}
-      </p>
+      {list.refused > 0 ? <p className="small">{list.refused} entries were left out because they could not be read.</p> : null}
 
       <section aria-labelledby="known-see">
         <h2 id="known-see">I see an error</h2>
@@ -116,7 +114,7 @@ function Screen({ run, openTool }: ToolScreenProps) {
         </label>
         <div className="known-search">
           <input id="known-typed" value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void search()} />
-          <button type="button" onClick={() => void search()}>
+          <button type="button" className="outline" onClick={() => void search()}>
             Find
           </button>
         </div>

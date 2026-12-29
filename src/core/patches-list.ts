@@ -10,7 +10,7 @@
 export const PATCH_KINDS = ['setting', 'card-repair', 'cue-names', 'open-tool', 'steps'] as const
 export type PatchKind = (typeof PATCH_KINDS)[number]
 
-export const PATCH_STATES = ['idea', 'repaired-on-copy', 'tried-on-handheld', 'confirmed'] as const
+export const PATCH_STATES = ['idea', 'repaired-on-copy', 'tried-on-handheld', 'confirmed', 'confirmed-on-copy'] as const
 export type PatchState = (typeof PATCH_STATES)[number]
 
 const MAX_TEXT = 400

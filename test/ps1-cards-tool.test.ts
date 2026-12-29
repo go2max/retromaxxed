@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { readFile, readdir } from 'node:fs/promises'
 import { afterEach, describe, expect, it } from 'vitest'
 import { listChanges, undoChange } from '../src/core/changes'
 import { makeEmptyCard, FRAME_BYTES } from '../src/core/ps1-card'
@@ -60,16 +60,20 @@ describe('PS1 fixes through the tool, with Undo', () => {
     expect((await readFile(`${f.games}/psx/Bad.mcr`)).equals(before)).toBe(true)
   })
 
-  it('refuses a rename that changes only capitals, and says to rename by hand', async () => {
+  it('changes only the capitals of a card name through a temporary name, and Undo puts the old name back', async () => {
     f = await makeCard('tool card 2')
     await mkdir(`${f.games}/psx`, { recursive: true })
     await put(f.games, 'psx/Named.cue', 'FILE "Named.bin" BINARY\r\n')
     await put(f.games, 'psx/named.mcr', makeEmptyCard())
     const context = contextFor(f.drive)
-    const applied = (await act('apply', context, { key: 'rename-card:named.mcr' })) as { status: string; reason: string }
-    expect(applied.status).toBe('refused')
-    expect(applied.reason).toMatch(/by hand/)
-    await expect(readFile(`${f.games}/psx/named.mcr`)).resolves.toBeDefined()
+    const applied = (await act('apply', context, { key: 'rename-card:named.mcr' })) as { status: string }
+    expect(applied.status).toBe('done')
+    const names = (await readdir(`${f.games}/psx`)).sort()
+    expect(names).toEqual(['Named.cue', 'Named.mcr'])
+    const changes = (await listChanges(f.drive)).filter((c) => c.state === 'done')
+    expect(changes).toHaveLength(2)
+    for (const c of changes) expect((await undoChange(f.drive, c.id)).status).toBe('done')
+    expect((await readdir(`${f.games}/psx`)).sort()).toEqual(['Named.cue', 'named.mcr'])
   })
 
   it('fixes the capitals in a sheet, changes only the name, and Undo gives back the same sheet', async () => {

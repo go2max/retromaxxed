@@ -19,6 +19,10 @@ export interface DiscFinding {
   verdict: DiscVerdict
   /** Plain sentences, the reasons for the verdict and for anything that couldn't be checked. */
   reasons: string[]
+  /** True when the disc is cut off: its file is shorter than the disc says. */
+  cutOff?: boolean
+  /** True for a PSP game (PSP_GAME folder or UMD_DATA.BIN in the disc's main folder). It belongs in the psp folder. */
+  psp?: boolean
 }
 
 /** Reads `length` bytes at `offset`. May return fewer bytes at the end of a file. */
@@ -88,6 +92,8 @@ export interface ImageRead {
   /** The volume size in sectors, from the ISO header. */
   volumeSectors: number | null
   cutOff: boolean
+  /** A PSP game: PSP_GAME folder or UMD_DATA.BIN in the main folder. */
+  psp: boolean
   systemCnf: string | null
   /** The program SYSTEM.CNF names, without its folder and version. */
   bootName: string | null
@@ -121,6 +127,7 @@ export function readImage(read: Reader, fileSize: number): ImageRead {
     isoHeader: false,
     volumeSectors: null,
     cutOff: false,
+    psp: false,
     systemCnf: null,
     bootName: null,
     bootFound: null,
@@ -154,6 +161,7 @@ export function readImage(read: Reader, fileSize: number): ImageRead {
   const rootLba = u32le(pvd, 158)
   const rootSize = u32le(pvd, 166)
   const rootRecords = dirRecords(at(rootLba, Math.min(rootSize, SECTOR_COOKED)))
+  result.psp = rootRecords.some((r) => r.name.toUpperCase() === 'PSP_GAME' || r.name.toUpperCase().replace(/;1$/, '') === 'UMD_DATA.BIN')
   const cnfRecord = rootRecords.find((r) => r.name.toUpperCase() === 'SYSTEM.CNF;1' || r.name.toUpperCase() === 'SYSTEM.CNF')
   if (!cnfRecord) {
     result.reasons.push('There is no SYSTEM.CNF in the disc\'s main folder, so the console has no program to start.')
@@ -209,8 +217,11 @@ export function readContainer(head: Buffer, fileSize: number): ContainerRead {
 
 /** The verdict for a disc image, from its sheet (if any) and its image check. */
 export function assessImage(image: ImageRead, cueProblems: string[] = []): DiscFinding {
+  if (image.psp) {
+    return { verdict: 'wont-start', reasons: ['This is a PSP game. It belongs in the psp folder.'], psp: true, cutOff: image.cutOff }
+  }
   const reasons = [...cueProblems, ...image.reasons]
-  if (image.cutOff) return { verdict: 'likely-menu', reasons }
+  if (image.cutOff) return { verdict: 'likely-menu', reasons, cutOff: true }
   if (!image.isoHeader) return { verdict: 'cannot-tell', reasons }
   if (!image.systemCnf || image.bootFound !== true) return { verdict: 'likely-menu', reasons }
   return { verdict: cueProblems.length > 0 ? 'likely-menu' : 'fine', reasons }

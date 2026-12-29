@@ -13,6 +13,8 @@ export interface DiscOptions {
   bootOnDisc?: boolean
   /** Make the file shorter than its volume size. */
   cut?: boolean
+  /** Add a PSP_GAME folder to the disc's main folder, as a PSP game has. */
+  psp?: boolean
   /** Leave out the ISO 9660 header at sector 16. */
   noIso?: boolean
 }
@@ -51,6 +53,7 @@ export function makeDisc(options: DiscOptions = {}): Buffer {
     return r
   }
   const dir: Buffer[] = [record('\u0000', 18, 2048), record('\u0001', 18, 2048)]
+  if (options.psp) dir.push(record('PSP_GAME', 21, 2048))
   if (options.boot !== null) {
     const boot = options.boot ?? 'SLUS_000.01'
     const cnf = Buffer.from(`BOOT = cdrom:\\${boot};1\r\nVMODE=NTSC\r\n`, 'latin1')

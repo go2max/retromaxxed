@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import type { ToolScreen, ToolScreenProps } from '..'
 import { problemText } from '..'
+import { MoreChoices } from '../../help-level/MoreChoices'
 import './tool.css'
 
 /* What the main process sends back. Checked by shape here. */
 interface GameView {
+  words: { outcome: string; why: string; can: string }
   id: string
   title: string
   fileName: string
@@ -103,9 +105,7 @@ function Screen({ run, openTool }: ToolScreenProps) {
 
   return (
     <div className="ps1-cards">
-      <p className="small">
-        PlayStation games and their memory cards. Nothing changes until you press a button and say yes. Every change can be undone in History.
-      </p>
+      <p className="muted small">Nothing changes until you press a button and say yes. Every change can be undone in History.</p>
       {busy ? <p className="muted small">Working…</p> : null}
       {done ? <p className="small">{done}</p> : null}
 
@@ -115,24 +115,29 @@ function Screen({ run, openTool }: ToolScreenProps) {
         {view.games.map((g) => (
           <article key={g.id} className="ps1-game">
             <h3>{g.title}</h3>
-            <p className="muted small">{g.fileName}</p>
-            <p className="small">{g.verdict ? VERDICT_WORDS[g.verdict] : 'This kind of file is not checked.'}</p>
-            {g.reasons.map((r) => (
-              <p key={r} className="muted small">
-                {r}
-              </p>
-            ))}
-            <p className="small">{CARD_WORDS[g.cardMatch]}</p>
-            {g.notes.map((n) => (
-              <p key={n} className="muted small">
-                {n}
-              </p>
-            ))}
+            <p className="small ps1-outcome">{g.words.outcome}</p>
+            <p className="small">{g.words.why}</p>
+            <p className="small">{g.words.can}</p>
             {g.needsPlaylist && openTool ? (
-              <button type="button" onClick={() => openTool('disc-playlists')}>
+              <button type="button" className="outline" onClick={() => openTool('disc-playlists')}>
                 Make a playlist for these discs
               </button>
             ) : null}
+            <MoreChoices title="Details">
+              <p className="muted small">File: {g.fileName}</p>
+              <p className="muted small">Memory card: {CARD_WORDS[g.cardMatch]}{g.card ? ` (${g.card})` : ''}</p>
+              {g.verdict ? <p className="muted small">Check result: {VERDICT_WORDS[g.verdict]}</p> : null}
+              {g.reasons.map((r) => (
+                <p key={r} className="muted small">
+                  {r}
+                </p>
+              ))}
+              {g.notes.map((n) => (
+                <p key={n} className="muted small">
+                  {n}
+                </p>
+              ))}
+            </MoreChoices>
           </article>
         ))}
       </section>
@@ -169,22 +174,25 @@ function Screen({ run, openTool }: ToolScreenProps) {
       </section>
 
       <section aria-labelledby="ps1-cards">
-        <h2 id="ps1-cards">Card files</h2>
+        <h2 id="ps1-cards">Memory card files</h2>
+        <p className="muted small">Saves the games keep. Open a card to see what is in it.</p>
         {view.cards.length === 0 ? <p className="small">No memory card files in the psx folder.</p> : null}
         {view.cards.map((c) => (
           <article key={c.name} className="ps1-card">
             <h3>{c.name}</h3>
-            <p className="small">{c.readable ? `${c.saves.length} save${c.saves.length === 1 ? '' : 's'} read.` : 'Could not be read as a card.'}</p>
-            {c.saves.map((s) => (
-              <p key={`${s.productCode}-${s.bytes}`} className="muted small">
-                {s.productCode} · {s.title ?? (s.titleState === 'cannot-decode' ? 'Title can’t be read here' : 'No title')} · {s.blocks} block{s.blocks === 1 ? '' : 's'}
-              </p>
-            ))}
-            {c.problems.map((p) => (
-              <p key={p} className="small">
-                {p}
-              </p>
-            ))}
+            <p className="small">{c.readable ? (c.problems.length ? 'Something in this card is wrong.' : 'This card reads fine.') : 'This file is not a memory card the app can read.'}</p>
+            <MoreChoices title="Details">
+              {c.saves.map((s) => (
+                <p key={`${s.productCode}-${s.bytes}`} className="muted small">
+                  {s.productCode} · {s.title ?? (s.titleState === 'cannot-decode' ? 'Title can’t be read here' : 'No title')} · {s.blocks} block{s.blocks === 1 ? '' : 's'}
+                </p>
+              ))}
+              {c.problems.map((p) => (
+                <p key={p} className="muted small">
+                  {p}
+                </p>
+              ))}
+            </MoreChoices>
           </article>
         ))}
       </section>

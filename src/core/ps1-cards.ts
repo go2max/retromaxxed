@@ -8,8 +8,8 @@ import { createHash } from 'node:crypto'
  * .mcr, .mcd or .srm. Names are compared exactly first, then with other capitals. The handheld's Linux file system
  * is case-sensitive, so a name with other capitals is not found there: it is a fault, and a fix is offered.
  */
-import { closeSync, fstatSync, openSync, readSync } from 'node:fs'
-import { lstat, open, readdir, readFile, stat } from 'node:fs/promises'
+import { closeSync, fstatSync, lstatSync, openSync, readSync } from 'node:fs'
+import { lstat, open, readdir, readFile } from 'node:fs/promises'
 import { discInfo } from './disc-playlists'
 import { gamesPartitions } from './scan'
 import { checkDrive } from './safety'
@@ -33,6 +33,13 @@ export interface Ps1Card {
 
 export type CardMatch = 'matched' | 'name-case' | 'none'
 
+/** The plain words for a game: the outcome, one reason, and what can be done. */
+export interface PlainWords {
+  outcome: string
+  why: string
+  can: string
+}
+
 export interface Ps1Game {
   id: string
   title: string
@@ -48,6 +55,8 @@ export interface Ps1Game {
   notes: string[]
   /** True when this is one disc of a set and no .m3u lists the set. */
   needsPlaylist: boolean
+  /** Plain words for the person who has never heard of a .cue. */
+  words: PlainWords
 }
 
 export type Ps1Fix =
@@ -55,6 +64,7 @@ export type Ps1Fix =
   | { kind: 'rename-card'; from: string; to: string; label: string }
   | { kind: 'cue-names'; cue: string; names: { from: string; to: string }[]; label: string }
   | { kind: 'empty-card'; game: string; card: string; label: string }
+  | { kind: 'move-psp'; file: string; label: string }
 
 export interface Ps1Scan {
   ok: boolean
@@ -64,6 +74,46 @@ export interface Ps1Scan {
   cards: Ps1Card[]
   fixes: Ps1Fix[]
   notes: string[]
+}
+
+/** Plain words for one game, from its verdict and the reasons found. Each reason gives the first matching sentence. */
+export function plainWordsFor(disc: DiscFinding | null, notes: string[], needsPlaylist: boolean): PlainWords {
+  const reasons = disc ? disc.reasons.join(' ') : ''
+  const all = `${reasons} ${notes.join(' ')}`
+  let outcome = 'The app can’t tell from the files whether this game will start.'
+  if (disc?.verdict === 'fine') outcome = 'This game should start.'
+  if (disc?.verdict === 'likely-menu') outcome = 'This game will most likely open the memory card screen instead of starting.'
+  if (disc?.verdict === 'wont-start') outcome = 'This game will most likely not start at all.'
+  if (disc?.psp) outcome = 'This game will most likely not start from this folder.'
+  let why = 'Nothing in its files looks wrong.'
+  let can = 'Nothing to do.'
+  if (disc?.psp) {
+    why = 'This is a PSP game. It belongs in the psp folder.'
+    can = disc.cutOff ? 'The file is cut off, so it can’t be moved. Get a new copy from your own disc.' : 'Move it to the psp folder. The app shows what will move first, and Undo puts it back.'
+  } else if (/cut off/.test(reasons)) {
+    why = 'Part of the disc is missing from its file.'
+    can = 'Get a new copy from your own disc. The app can’t repair a cut-off file.'
+  } else if (/other capitals/.test(all)) {
+    why = 'The game’s list of files asks for a name with different capitals, and the handheld can’t find that name.'
+    can = 'The app can change the capitals in the list. It shows what will change first.'
+  } else if (/is not in the folder/.test(all)) {
+    why = 'A file the game needs is not in the folder.'
+    can = 'Put the missing file back from your own copy of the game, or get a new copy from your disc.'
+  } else if (/no SYSTEM.CNF|names no program|program that is not on the disc|starts .* and the disc has no file/.test(reasons)) {
+    why = 'The disc has no program the console can start.'
+    can = 'Get a new copy from your own disc.'
+  } else if (/Mac leftover/.test(all)) {
+    why = 'A hidden Mac file sits next to the game.'
+    can = 'Remove the Mac leftover files with the Mac leftovers tool.'
+  } else if (disc?.verdict === 'cannot-tell') {
+    why = 'This kind of file or disc could not be checked all the way.'
+    can = 'Nothing to do yet. Try the game; if it fails, tell us which game.'
+  }
+  if (needsPlaylist) {
+    can = 'Make a playlist that lists the discs, so the game can change discs.'
+    if (!disc || disc.verdict === 'fine') why = 'This is one disc of a set. Without a playlist the game can’t switch discs.'
+  }
+  return { outcome, why, can }
 }
 
 export function stemOf(name: string): string {
@@ -79,11 +129,21 @@ function extOf(name: string): string {
 /** Reads a whole small file as text or bytes, or null when it is missing, too big or unreadable. */
 async function readSmall(path: string, max: number): Promise<Buffer | null> {
   try {
-    const info = await stat(path)
+    // lstat: a link is never followed, so it reads as missing.
+    const info = await lstat(path)
     if (!info.isFile() || info.size > max) return null
     return await readFile(path)
   } catch {
     return null
+  }
+}
+
+/** True only for a plain file: a link, folder or device is never read. */
+export function isPlainFileSync(path: string): boolean {
+  try {
+    return lstatSync(path).isFile()
+  } catch {
+    return false
   }
 }
 
@@ -101,6 +161,7 @@ function fileReader(fd: number, size: number): Reader {
 function imageFinding(path: string): DiscFinding {
   let fd: number
   try {
+    if (!isPlainFileSync(path)) return { verdict: 'cannot-tell', reasons: ['The disc file is a link or not a plain file, so it was not opened.'] }
     fd = openSync(path, 'r')
   } catch {
     return { verdict: 'cannot-tell', reasons: ['The disc file could not be opened.'] }
@@ -155,6 +216,7 @@ async function checkGame(folder: string, fileName: string, names: string[], note
   }
   if (ext === '.bin' || ext === '.img' || ext === '.iso') return imageFinding(path)
   if (ext === '.chd' || ext === '.pbp' || ext === '.zip' || ext === '.7z') {
+    if (!isPlainFileSync(path)) return { verdict: 'cannot-tell', reasons: ['The file is a link or not a plain file, so it was not opened.'] }
     const handle = await open(path, 'r').catch(() => null)
     if (!handle) return { verdict: 'cannot-tell', reasons: ['The file could not be opened.'] }
     try {
@@ -189,14 +251,27 @@ export async function scanPs1(drive: Drive): Promise<Ps1Scan> {
   const partitions = gamesPartitions(drive)
   if (partitions.length !== 1 || !partitions[0]!.mountPath) return refused('PlayStation games can be checked only when the card has one games partition.')
   const root = partitions[0]!.mountPath!
-  const folder = `${root}/${PSX_FOLDER}`
+  const library = await readLibrary(drive)
+  const listed = library.games.filter((g) => g.consoleFolder === PSX_FOLDER).slice(0, MAX_GAMES)
+  return scanPsxFolder(`${root}/${PSX_FOLDER}`, partitions[0]!.label, listed)
+}
+
+/**
+ * The same scan for one psx folder, with its games given by the caller. Used by the app (games from the library) and by
+ * the command-line helper (games from the folder). Never writes. Links are never followed.
+ */
+export async function scanPsxFolder(
+  folder: string,
+  partitionLabel: string | null,
+  psx: { id: string; title: string; fileName: string }[]
+): Promise<Ps1Scan> {
   const notes: string[] = []
 
   let listing: { name: string; isFile: boolean }[]
   try {
     listing = (await readdir(folder, { withFileTypes: true })).map((d) => ({ name: d.name, isFile: d.isFile() }))
   } catch {
-    return { ok: true, refusal: null, partition: partitions[0]!.label, games: [], cards: [], fixes: [], notes: ['There is no psx folder on this card.'] }
+    return { ok: true, refusal: null, partition: partitionLabel, games: [], cards: [], fixes: [], notes: ['There is no psx folder on this card.'] }
   }
   const files = listing.filter((e) => e.isFile).map((e) => e.name)
   const cardNames = files.filter((n) => CARD_EXT.includes(extOf(n)))
@@ -219,14 +294,18 @@ export async function scanPs1(drive: Drive): Promise<Ps1Scan> {
     cards.push({ name, bytes: bytes.length, report: inspectCard(bytes) })
   }
 
-  const library = await readLibrary(drive)
-  const psx = library.games.filter((g) => g.consoleFolder === PSX_FOLDER).slice(0, MAX_GAMES)
   const playlists = new Set(files.filter((n) => extOf(n) === '.m3u').map((n) => stemOf(n)))
   const cardByStem = new Map<string, string>()
   for (const name of cardNames) cardByStem.set(stemOf(name), name)
 
+  // Track files named by a sheet are part of that game, not games of their own. Mac leftovers (._ files) are not games.
+  const sheetTracks = new Set<string>()
+  for (const name of files.filter((n) => extOf(n) === '.cue')) {
+    const text = await readSmall(`${folder}/${name}`, MAX_SHEET_BYTES)
+    if (text) for (const f of readCue(text.toString('utf8')).files) sheetTracks.add(f.name.toLowerCase())
+  }
   const games: Ps1Game[] = []
-  for (const game of psx) {
+  for (const game of psx.filter((g) => !g.fileName.startsWith('._') && !(sheetTracks.has(g.fileName.toLowerCase()) && extOf(g.fileName) !== '.cue'))) {
     const stem = stemOf(game.fileName)
     const gameNotes: string[] = []
     let cardMatch: CardMatch = 'none'
@@ -247,7 +326,7 @@ export async function scanPs1(drive: Drive): Promise<Ps1Scan> {
     if (files.includes(`._${game.fileName}`)) gameNotes.push(`A Mac leftover file (._${game.fileName}) sits next to it.`)
     const disc = DISC_EXT.includes(extOf(game.fileName)) ? await checkGame(folder, game.fileName, files, gameNotes) : null
     if (disc && disc.verdict !== 'fine' && disc.verdict !== 'cannot-tell') gameNotes.push(...disc.reasons)
-    games.push({ id: game.id, title: game.title, fileName: game.fileName, stem, card, cardMatch, disc, notes: gameNotes, needsPlaylist })
+    games.push({ id: game.id, title: game.title, fileName: game.fileName, stem, card, cardMatch, disc, notes: gameNotes, needsPlaylist, words: plainWordsFor(disc, gameNotes, needsPlaylist) })
   }
 
   const fixes: Ps1Fix[] = []
@@ -265,8 +344,11 @@ export async function scanPs1(drive: Drive): Promise<Ps1Scan> {
     if (g.cardMatch === 'name-case' && g.card) {
       fixes.push({ kind: 'rename-card', from: g.card, to: `${g.stem}${extOf(g.card)}`, label: `Rename ${g.card} to ${g.stem}${extOf(g.card)} so the handheld can find it.` })
     }
-    if (g.card === null && g.disc && (g.disc.verdict === 'fine' || g.disc.verdict === 'cannot-tell') && !g.needsPlaylist) {
+    if (g.card === null && g.disc && g.disc.verdict === 'fine' && !g.needsPlaylist) {
       fixes.push({ kind: 'empty-card', game: g.id, card: `${g.stem}.srm`, label: `Make an empty card for ${g.fileName}. Nothing is lost, because the game has no card yet. Only after your yes.` })
+    }
+    if (g.disc?.psp && !g.disc.cutOff && /\.(iso|bin|img)$/i.test(g.fileName)) {
+      fixes.push({ kind: 'move-psp', file: g.fileName, label: `Move ${g.fileName} to the psp folder. Nothing is lost: the file is moved, and Undo puts it back.` })
     }
     if (g.fileName.toLowerCase().endsWith('.cue')) {
       const names = await sheetCaseFixes(folder, g.fileName, files)
@@ -276,7 +358,7 @@ export async function scanPs1(drive: Drive): Promise<Ps1Scan> {
     }
   }
 
-  return { ok: true, refusal: null, partition: partitions[0]!.label, games, cards, fixes, notes }
+  return { ok: true, refusal: null, partition: partitionLabel, games, cards, fixes, notes }
 }
 
 /** Sizes of the bytes a card repair would write, for the preview. Reads only. */

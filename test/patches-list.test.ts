@@ -31,13 +31,18 @@ describe('the real list', () => {
     expect(list.entries.map((e) => e.id)).toEqual([
       'ps1-memory-card-screen',
       'portmaster-needs-wifi',
-      'mac-hidden-files'
+      'mac-hidden-files',
+      'same-game-two-names',
+      'psp-game-in-psx'
     ])
   })
 
-  it('marks every entry in the list as idea, so it is shown to read and never offered as a fix', () => {
+  it('marks idea entries as read only, and the entries confirmed on a copy as not read only', () => {
     const list = readPatchList(realList)
-    expect(list.entries.every((e) => e.state === 'idea' && e.readOnly)).toBe(true)
+    const confirmed = list.entries.filter((e) => e.state === 'confirmed-on-copy')
+    expect(confirmed.map((e) => e.id).sort()).toEqual(['ps1-memory-card-screen', 'psp-game-in-psx', 'same-game-two-names'])
+    expect(list.entries.filter((e) => e.state === 'idea').every((e) => e.readOnly)).toBe(true)
+    expect(confirmed.every((e) => !e.readOnly)).toBe(true)
   })
 
   it('finds the PS1 menu entry from words on the screen', () => {
@@ -49,6 +54,10 @@ describe('the real list', () => {
 })
 
 describe('refusing bad entries', () => {
+  it('reads an entry confirmed on a copy', () => {
+    expect('entry' in readEntry({ ...good, state: 'confirmed-on-copy' })).toBe(true)
+  })
+
   it('reads a good entry', () => {
     expect('entry' in readEntry(good)).toBe(true)
   })
