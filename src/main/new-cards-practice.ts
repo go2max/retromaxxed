@@ -180,7 +180,7 @@ export function makePracticeWork(folder: string, pulled: (id: string) => boolean
       }
       progress({ stage: 'look', done: 1, total: 1 } as Parameters<WorkProgress>[0])
       if (existsSync(join(from, 'themes')) && !existsSync(join(to, 'themes'))) return { status: 'missing-themes' }
-      return { status: 'done' }
+      return { status: 'done', notCopied: [] }
     },
     async eject() {
       // Nothing to eject: a file.

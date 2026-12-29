@@ -56,7 +56,7 @@ function world(opts: { copyIsGood?: boolean } = {}) {
     nextCopy: { status: 'done', checked: true, head: 'OLD', file: join(root, 'old-card.img') },
     nextSystem: { status: 'done', checked: true, head: 'SYS' },
     nextEject: true,
-    nextLook: { status: 'done' },
+    nextLook: { status: 'done', notCopied: [] },
     gate: false,
     copyWait: null,
     async copyIsGood() {
@@ -83,7 +83,10 @@ function world(opts: { copyIsGood?: boolean } = {}) {
     async writeSystem(d) {
       calls.system++
       // After a real write the card has the system's partitions: the fake does the same.
-      if (this.nextSystem.status === 'done') cards.set(d.id, { ...d, partitions: twoParts })
+      if (this.nextSystem.status === 'done') {
+        cards.set(d.id, { ...d, partitions: twoParts })
+        layouts[d.id] = 'system'
+      }
       return this.nextSystem
     },
     async writeGames() {
@@ -153,7 +156,7 @@ describe('new cards: the saved steps', () => {
   it('saves the step and the copy, but never the card or the typed ERASE', async () => {
     const path = join(root, 'saved', 'new-cards.json')
     const state: NewCardsState = { ...initialState(), step: 'system-card', phase: 'needs-erase', eraseTyped: true, card: { sizeBytes: GB, layout: 'empty', isOldCard: false, isSystemCardOfThisRun: false, readable: true } }
-    const saved: SavedNewCards = { state, copy: { file: '/x/copy.img', cardBytes: GB, head: 'H', source: { id: 'old', size: GB, partitions: [] } }, systemPrint: null }
+    const saved: SavedNewCards = { state, copy: { file: '/x/copy.img', cardBytes: GB, head: 'H', source: { id: 'old', size: GB, partitions: [] } }, systemPrint: null, lookPending: false }
     await writeSaved(path, saved)
     const text = readFileSync(path, 'utf8')
     expect(text).not.toMatch(/"eraseTyped": true/)
@@ -172,7 +175,7 @@ describe('new cards: the whole flow with fakes', () => {
     w.cards.set('old', drive('old', 32 * GB))
     w.cards.set('newA', drive('newA', 16 * GB))
     w.cards.set('newB', drive('newB', 16 * GB))
-    const c = createNewCards(w.host, { state: initialState(), copy: null, systemPrint: null }, false)
+    const c = createNewCards(w.host, { state: initialState(), copy: null, systemPrint: null, lookPending: false }, false)
 
     await c.event({ type: 'check-card', driveId: 'old' })
     const copied = await c.event({ type: 'start' })
@@ -212,7 +215,7 @@ describe('new cards: the whole flow with fakes', () => {
     w.work.gate = true
     w.cards.set('old', drive('old', 32 * GB))
     w.cards.set('newA', drive('newA', 16 * GB))
-    const c = createNewCards(w.host, { state: { ...initialState(), step: 'system-card', phase: 'waiting-for-card' }, copy: { file: join(root, 'c.img'), cardBytes: 32 * GB, head: 'OLD', source: printOf(drive('old', 32 * GB)) }, systemPrint: null }, false)
+    const c = createNewCards(w.host, { state: { ...initialState(), step: 'system-card', phase: 'waiting-for-card' }, copy: { file: join(root, 'c.img'), cardBytes: 32 * GB, head: 'OLD', source: printOf(drive('old', 32 * GB)) }, systemPrint: null, lookPending: false }, false)
     await c.event({ type: 'check-card', driveId: 'newA' })
     await c.event({ type: 'type-erase', text: 'ERASE' })
     const v = await c.event({ type: 'start' })
@@ -225,7 +228,7 @@ describe('new cards: the whole flow with fakes', () => {
     let release!: () => void
     w.work.copyWait = new Promise<void>((r) => (release = r))
     w.cards.set('old', drive('old', 32 * GB))
-    const c = createNewCards(w.host, { state: initialState(), copy: null, systemPrint: null }, false)
+    const c = createNewCards(w.host, { state: initialState(), copy: null, systemPrint: null, lookPending: false }, false)
     await c.event({ type: 'check-card', driveId: 'old' })
     const running = c.event({ type: 'start' })
     await new Promise((r) => setTimeout(r, 5))
@@ -242,7 +245,7 @@ describe('new cards: the whole flow with fakes', () => {
     const w = world()
     w.work.nextCopy = { status: 'pulled' }
     w.cards.set('old', drive('old', 32 * GB))
-    const c = createNewCards(w.host, { state: initialState(), copy: null, systemPrint: null }, false)
+    const c = createNewCards(w.host, { state: initialState(), copy: null, systemPrint: null, lookPending: false }, false)
     await c.event({ type: 'check-card', driveId: 'old' })
     await c.event({ type: 'start' })
     expect(c.view().page.lines.join(' ')).toMatch(/taken out/)
@@ -251,7 +254,7 @@ describe('new cards: the whole flow with fakes', () => {
   it('a card that disappears before the start is treated as taken out', async () => {
     const w = world()
     w.cards.set('old', drive('old', 32 * GB))
-    const c = createNewCards(w.host, { state: initialState(), copy: null, systemPrint: null }, false)
+    const c = createNewCards(w.host, { state: initialState(), copy: null, systemPrint: null, lookPending: false }, false)
     await c.event({ type: 'check-card', driveId: 'old' })
     w.cards.delete('old')
     await c.event({ type: 'start' })
@@ -264,7 +267,7 @@ describe('new cards: the whole flow with fakes', () => {
     const w = world()
     w.cards.set('newA', drive('newA', 16 * GB))
     w.work.nextEject = false
-    const c = createNewCards(w.host, { state: { ...initialState(), step: 'system-card', phase: 'waiting-for-card' }, copy: { file: join(root, 'c.img'), cardBytes: 32 * GB, head: 'OLD', source: printOf(drive('old', 32 * GB)) }, systemPrint: null }, false)
+    const c = createNewCards(w.host, { state: { ...initialState(), step: 'system-card', phase: 'waiting-for-card' }, copy: { file: join(root, 'c.img'), cardBytes: 32 * GB, head: 'OLD', source: printOf(drive('old', 32 * GB)) }, systemPrint: null, lookPending: false }, false)
     await c.event({ type: 'check-card', driveId: 'newA' })
     await c.event({ type: 'type-erase', text: 'ERASE' })
     await c.event({ type: 'start' })
@@ -277,7 +280,7 @@ describe('new cards: the whole flow with fakes', () => {
 
   it('a copy that is missing or changed is not used: the step stays, and the page says why', async () => {
     const w = world({ copyIsGood: false })
-    const c = createNewCards(w.host, { state: { ...initialState(), step: 'old-card', phase: 'waiting-for-card' }, copy: { file: join(root, 'gone.img'), cardBytes: 32 * GB, head: 'OLD', source: printOf(drive('old', 32 * GB)) }, systemPrint: null }, false)
+    const c = createNewCards(w.host, { state: { ...initialState(), step: 'old-card', phase: 'waiting-for-card' }, copy: { file: join(root, 'gone.img'), cardBytes: 32 * GB, head: 'OLD', source: printOf(drive('old', 32 * GB)) }, systemPrint: null, lookPending: false }, false)
     const v = await c.event({ type: 'use-copy' })
     expect(v.page.step).toBe('old-card')
     expect(v.notice).toMatch(/missing or changed/)
@@ -285,7 +288,7 @@ describe('new cards: the whole flow with fakes', () => {
 
   it('a damaged saved file shows damaged, and steps start again', async () => {
     const w = world()
-    const c = createNewCards(w.host, { state: initialState(), copy: null, systemPrint: null }, true)
+    const c = createNewCards(w.host, { state: initialState(), copy: null, systemPrint: null, lookPending: false }, true)
     expect(c.view().damaged).toBe(true)
     expect(c.view().page.step).toBe('old-card')
   })
@@ -294,7 +297,8 @@ describe('new cards: the whole flow with fakes', () => {
     const saved: SavedNewCards = {
       state: { ...initialState(), step: 'system-card', phase: 'working', eraseTyped: true, progress: { stage: 'writing', done: 3, total: 10 } },
       copy: { file: join(root, 'c.img'), cardBytes: 32 * GB, head: 'OLD', source: printOf(drive('old', 32 * GB)) },
-      systemPrint: null
+      systemPrint: null,
+      lookPending: false
     }
     const w = world()
     const c = createNewCards(w.host, saved, false)
@@ -307,7 +311,7 @@ describe('new cards: the whole flow with fakes', () => {
     const w = world()
     w.cards.set('old', drive('old', 32 * GB))
     const host = { ...w.host, claimBusy: () => false }
-    const c = createNewCards(host, { state: initialState(), copy: null, systemPrint: null }, false)
+    const c = createNewCards(host, { state: initialState(), copy: null, systemPrint: null, lookPending: false }, false)
     await c.event({ type: 'check-card', driveId: 'old' })
     const v = await c.event({ type: 'start' })
     expect(w.calls.copy).toBe(0)
@@ -318,7 +322,7 @@ describe('new cards: the whole flow with fakes', () => {
     const w = world()
     w.cards.set('old', drive('old', 32 * GB))
     const host = { ...w.host, freeBytes: async () => GB }
-    const c = createNewCards(host, { state: initialState(), copy: null, systemPrint: null }, false)
+    const c = createNewCards(host, { state: initialState(), copy: null, systemPrint: null, lookPending: false }, false)
     await c.event({ type: 'check-card', driveId: 'old' })
     const v = await c.event({ type: 'start' })
     expect(w.calls.copy).toBe(0)
@@ -328,7 +332,7 @@ describe('new cards: the whole flow with fakes', () => {
   it('the page never shows a path or a card id', async () => {
     const w = world()
     w.cards.set('old', drive('old', 32 * GB))
-    const c = createNewCards(w.host, { state: initialState(), copy: null, systemPrint: null }, false)
+    const c = createNewCards(w.host, { state: initialState(), copy: null, systemPrint: null, lookPending: false }, false)
     await c.event({ type: 'check-card', driveId: 'old' })
     const text = JSON.stringify(c.view())
     expect(text).not.toContain(root)
@@ -341,7 +345,7 @@ describe('new cards: the switch for real writes', () => {
   it('while NEW_CARDS_WRITES_ENABLED is false, a real card is never copied from or written to', async () => {
     const w = world()
     w.cards.set('old', drive('old', 32 * GB))
-    const c = createNewCards({ ...w.host, practice: false }, { state: initialState(), copy: null, systemPrint: null }, false)
+    const c = createNewCards({ ...w.host, practice: false }, { state: initialState(), copy: null, systemPrint: null, lookPending: false }, false)
     await c.event({ type: 'check-card', driveId: 'old' })
     const v = await c.event({ type: 'start' })
     expect(w.calls.copy).toBe(0)
@@ -351,7 +355,7 @@ describe('new cards: the switch for real writes', () => {
   it('practice cards still go through the same steps with the switch off', async () => {
     const w = world()
     w.cards.set('old', drive('old', 32 * GB))
-    const c = createNewCards({ ...w.host, practice: true }, { state: initialState(), copy: null, systemPrint: null }, false)
+    const c = createNewCards({ ...w.host, practice: true }, { state: initialState(), copy: null, systemPrint: null, lookPending: false }, false)
     await c.event({ type: 'check-card', driveId: 'old' })
     await c.event({ type: 'start' })
     expect(w.calls.copy).toBe(1)
@@ -363,7 +367,7 @@ describe('new cards: the look of the menu before a system card is ready', () => 
     const w = world()
     w.cards.set('newA', drive('newA', 16 * GB))
     w.work.nextLook = { status: 'missing-themes' }
-    const c = createNewCards({ ...w.host, practice: true }, { state: { ...initialState(), step: 'system-card', phase: 'waiting-for-card' }, copy: { file: join(root, 'c.img'), cardBytes: 32 * GB, head: 'OLD', source: printOf(drive('old', 32 * GB)) }, systemPrint: null }, false)
+    const c = createNewCards({ ...w.host, practice: true }, { state: { ...initialState(), step: 'system-card', phase: 'waiting-for-card' }, copy: { file: join(root, 'c.img'), cardBytes: 32 * GB, head: 'OLD', source: printOf(drive('old', 32 * GB)) }, systemPrint: null, lookPending: false }, false)
     await c.event({ type: 'check-card', driveId: 'newA' })
     await c.event({ type: 'type-erase', text: 'ERASE' })
     const v = await c.event({ type: 'start' })
@@ -372,3 +376,43 @@ describe('new cards: the look of the menu before a system card is ready', () => 
   })
 })
 
+
+describe('new cards: the look is the last part of the system step', () => {
+  const copyRef = () => ({ file: join(root, 'look.img'), cardBytes: 32 * GB, head: 'OLD', source: printOf(drive('old', 32 * GB)) })
+
+  it('a stop while the look is copied: the card is not written again when going on; only the look is copied', async () => {
+    const w = world()
+    w.cards.set('old', drive('old', 32 * GB))
+    w.cards.set('newA', drive('newA', 16 * GB, []))
+    const c = createNewCards({ ...w.host, practice: true }, { state: { ...initialState(), step: 'system-card', phase: 'waiting-for-card' }, copy: copyRef(), systemPrint: null, lookPending: false }, false)
+    w.work.nextLook = { status: 'stopped' }
+    await c.event({ type: 'check-card', driveId: 'newA' })
+    await c.event({ type: 'type-erase', text: 'ERASE' })
+    await c.event({ type: 'start' })
+    expect(w.calls.system).toBe(1)
+    expect(c.view().page.step).toBe('system-card')
+    expect(c.view().page.button?.id).not.toBe('next')
+
+    w.work.nextLook = { status: 'done', notCopied: ['gb (Games are not part of the look)'] }
+    await c.event({ type: 'check-card', driveId: 'newA' })
+    const v = await c.event({ type: 'start' })
+    expect(w.calls.system).toBe(1)
+    expect(v.notice).toMatch(/Not copied from the old card/)
+    expect(w.calls.eject).toBeGreaterThan(0)
+  })
+
+  it('a card other than the written system card is not taken for the look', async () => {
+    const w = world()
+    w.cards.set('old', drive('old', 32 * GB))
+    w.cards.set('newA', drive('newA', 16 * GB, []))
+    w.cards.set('newB', drive('newB', 16 * GB, []))
+    const c = createNewCards({ ...w.host, practice: true }, { state: { ...initialState(), step: 'system-card', phase: 'waiting-for-card' }, copy: copyRef(), systemPrint: null, lookPending: false }, false)
+    w.work.nextLook = { status: 'stopped' }
+    await c.event({ type: 'check-card', driveId: 'newA' })
+    await c.event({ type: 'type-erase', text: 'ERASE' })
+    await c.event({ type: 'start' })
+    const v = await c.event({ type: 'check-card', driveId: 'newB' })
+    expect(v.page.step).toBe('system-card')
+    expect(v.page.button?.id).not.toBe('start')
+  })
+})

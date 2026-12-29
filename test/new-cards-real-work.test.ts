@@ -208,3 +208,23 @@ describe('the copy of the old card goes through the privileged helper', () => {
     expect(readdirSync(root).filter((n) => n.startsWith('job'))).toEqual([])
   })
 })
+
+describe('the look, on the real work (the games part must be mounted again first)', () => {
+  it('a new card whose games part is not mounted again: the look is not copied, and the card is not called ready', async () => {
+    const copy = makeCopy('look-unmounted.img', 8 * GB, OLD).copy
+    const work = makeRealWork(deps(fakeHelper(() => ({ status: 'done' })).runner))
+    const newCard = card('/dev/sdb', 16 * GB, [
+      { label: 'BOOT', filesystem: 'vfat', size: 64 * MB, mountPath: null },
+      { label: 'ROMS', filesystem: 'exfat', size: 16 * GB - 64 * MB, mountPath: null }
+    ])
+    const outcome = await work.copyLook(newCard, copy, () => undefined, new AbortController().signal)
+    expect(outcome).toMatchObject({ status: 'failed' })
+    if (outcome.status === 'failed') expect(outcome.reason).toMatch(/not mounted/)
+  })
+
+  it('the look with the switch off is not started', async () => {
+    const copy = makeCopy('look-off.img', 8 * GB, OLD).copy
+    const work = makeRealWork({ ...deps(fakeHelper(() => ({ status: 'done' })).runner), writesEnabled: undefined })
+    expect(await work.copyLook(card('/dev/sdb', 16 * GB, parts), copy, () => undefined, new AbortController().signal)).toEqual({ status: 'not-available' })
+  })
+})

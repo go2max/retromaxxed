@@ -35,6 +35,7 @@ import { BLOCK_SENTENCE } from '../core/write-gate'
 import type { CompareView } from '../core/new-cards-compare'
 import { runHelperJob, type HelperJobDeps, type HelperJobResult } from './helper-job'
 import { ensurePracticeCards } from './new-cards-practice'
+import { copyLookFromCopy } from '../core/look-copy'
 
 /** The first MB of a card or a copy: the same bytes for the same card, used to tell cards apart. */
 export const HEAD_BYTES = 1024 * 1024
@@ -69,7 +70,13 @@ export type WorkOutcome =
   | { status: 'failed'; reason: 'read-error' | 'write-error' | 'check-mismatch' | 'source-card' | 'other'; remountFailed?: string[] }
   | { status: 'not-available' }
 
-export type LookOutcome = { status: 'done' } | { status: 'missing-themes' } | { status: 'stopped' } | { status: 'not-available' }
+export type LookOutcome =
+  | { status: 'done'; notCopied: string[] }
+  | { status: 'missing-themes' }
+  | { status: 'stopped' }
+  | { status: 'not-available' }
+  /** Not copied, with the reason in plain words (for example the games part is not mounted). */
+  | { status: 'failed'; reason: string }
 
 export interface WorkProgress {
   (p: CopyProgress): void
@@ -119,6 +126,8 @@ export interface SavedNewCards {
   copy: CopyRef | null
   /** The system card as written (its partitions), once it is written. Used to recognise it for the games card. */
   systemPrint: CardPrint | null
+  /** The system card is written but its look is not copied yet. Going on copies the look only, never writes again. */
+  lookPending: boolean
 }
 
 export interface NewCardsView {
@@ -147,7 +156,7 @@ export type WindowEvent =
 
 const SAVED_FILE = 'new-cards.json'
 
-const emptySaved = (): SavedNewCards => ({ state: initialState(), copy: null, systemPrint: null })
+const emptySaved = (): SavedNewCards => ({ state: initialState(), copy: null, systemPrint: null, lookPending: false })
 
 const isPrint = (p: unknown): p is CardPrint =>
   !!p && typeof p === 'object' && typeof (p as CardPrint).id === 'string' && typeof (p as CardPrint).size === 'number' && Array.isArray((p as CardPrint).partitions)
@@ -171,7 +180,7 @@ export async function readSaved(path: string): Promise<{ saved: SavedNewCards; d
     // A copy record without the old card's print is not usable for the write: it is dropped, and the copy is made again.
     const copy = isCopyRef(raw.copy) ? raw.copy : null
     const systemPrint = isPrint(raw.systemPrint) ? raw.systemPrint : null
-    return { saved: { state, copy, systemPrint }, damaged: false }
+    return { saved: { state, copy, systemPrint, lookPending: raw.lookPending === true && systemPrint !== null }, damaged: false }
   } catch {
     return { saved: emptySaved(), damaged: true }
   }
@@ -251,7 +260,7 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
 
   // Applies one event to the state. Pure step, then save.
   const apply = async (event: NewCardsEvent): Promise<void> => {
-    await setState(nextState(saved_.state, event, host.context()))
+    await setState(nextState(saved_.state, event, { ...host.context(), lookPending: saved_.lookPending }))
   }
 
   // Restarted app: a step that was running is stopped, and its card and consent are forgotten.
@@ -296,6 +305,17 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
     const card = await seen(drive)
     acceptedDrive = card.readable ? { id: drive.id, size: drive.size ?? 0 } : null
     await apply({ type: 'card-seen', card })
+  }
+
+  // The accepted card, found again without judging it: same id and size, or it is taken as removed.
+  const findAccepted = async (): Promise<Drive | null> => {
+    if (!acceptedDrive) return null
+    const drive = await host.findCard(acceptedDrive.id)
+    if (!drive || drive.size !== acceptedDrive.size) {
+      await apply({ type: 'card-removed' })
+      return null
+    }
+    return drive
   }
 
   // Re-finds the accepted card before any write: size and head must still match what was accepted.
@@ -343,20 +363,18 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
         await apply({ type: 'finished', checked: outcome.checked })
         return
       }
-      if (kind === 'system') {
-        // The look of the menu is copied before the card is called ready.
-        const look = outcome.checked && saved_.copy ? await host.work.copyLook(drive, saved_.copy, progress => { saved_ = { ...saved_, state: { ...saved_.state, progress } } }, new AbortController().signal) : { status: 'not-available' as const }
-        if (look.status !== 'done') {
-          await host.work.eject(drive).catch(() => false)
-          return apply({ type: 'failed', reason: look.status === 'missing-themes' ? 'look-missing' : 'not-available' })
+      if (kind === 'system' && outcome.checked) {
+        // The written card, as the OS now lists it (mounted again): the games step refuses it by this print, and
+        // the look is copied onto it before it is called ready. The look is the last part of the system step.
+        const fresh = await host.findCard(drive.id)
+        if (!fresh) {
+          notice = 'The new card was taken out before its look was copied. Put it in again and press Go on.'
+          return apply({ type: 'failed', reason: 'other' })
         }
+        saved_ = { ...saved_, systemPrint: printOf(fresh), lookPending: true }
+        return runLook(fresh)
       }
       await apply({ type: 'finished', checked: outcome.checked })
-      if (outcome.checked && kind === 'system') {
-        // The written card, as the OS now lists it: the games step refuses it by this print.
-        const fresh = await host.findCard(drive.id)
-        if (fresh) saved_ = { ...saved_, systemPrint: printOf(fresh) }
-      }
       // Ejected after the write. Only the eject result moves the step on.
       await runEject(drive)
       return
@@ -367,6 +385,32 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
     if (outcome.status === 'no-room') return apply({ type: 'failed', reason: 'no-room' })
     if (outcome.status === 'not-available') return apply({ type: 'failed', reason: 'not-available' })
     return apply({ type: 'failed', reason: outcome.reason })
+  }
+
+  /** The look of the menu, copied onto the system card. Ends the step only when it is done; otherwise the look stays pending. */
+  const runLook = async (drive: Drive): Promise<void> => {
+    const controller = new AbortController()
+    runningAbort = controller
+    const progress: WorkProgress = (p) => {
+      saved_ = { ...saved_, state: { ...saved_.state, progress: p } }
+    }
+    const look: LookOutcome = saved_.copy ? await host.work.copyLook(drive, saved_.copy, progress, controller.signal) : { status: 'not-available' }
+    if (look.status === 'done') {
+      saved_ = { ...saved_, lookPending: false }
+      notice = look.notCopied.length > 0 ? `Not copied from the old card: ${look.notCopied.join('; ')}.` : null
+      await apply({ type: 'finished', checked: true })
+      // Ejected after the look. Only the eject result moves the step on.
+      return runEject(drive)
+    }
+    // The look stays pending: going on later copies the look only, and the system card is not written again.
+    if (look.status === 'stopped') return apply({ type: 'stop' })
+    if (look.status === 'missing-themes') {
+      await host.work.eject(drive).catch(() => false)
+      return apply({ type: 'failed', reason: 'look-missing' })
+    }
+    notice = look.status === 'failed' ? look.reason : null
+    await host.work.eject(drive).catch(() => false)
+    return apply({ type: 'failed', reason: look.status === 'not-available' ? 'not-available' : 'other' })
   }
 
   const handle = async (event: WindowEvent): Promise<void> => {
@@ -390,8 +434,14 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
       case 'next':
         return apply({ type: 'next' })
       case 'eject-again': {
-        const drive = await resolveAccepted()
+        // Only the eject is retried: the card was judged when it was used, and after its write it holds a system,
+        // which the step would refuse as a new card. So the accepted card is found again, not judged again.
+        const drive = await findAccepted()
         if (!drive) return
+        if (saved_.state.step === 'system-card' && !(saved_.systemPrint && sameCard(saved_.systemPrint, drive))) {
+          notice = 'This is not the system card we wrote. Put that card in again.'
+          return
+        }
         await apply({ type: 'start' })
         if (saved_.state.progress?.stage === 'ejecting') await runEject(drive)
         return
@@ -416,6 +466,17 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
           if (free < needed) return apply({ type: 'room', ok: false, needed, free })
           return runStart(drive, 'old')
         }
+        if (step === 'system-card' && saved_.lookPending) {
+          // Our own written card: only its look is copied. Nothing is written to the card again.
+          const drive = await resolveAccepted()
+          if (!drive) return
+          if (!saved_.systemPrint || !sameCard(saved_.systemPrint, drive)) {
+            notice = 'This is not the system card we wrote. Put that card in again.'
+            return
+          }
+          notice = null
+          return runStartLook(drive)
+        }
         if (step === 'system-card' || step === 'games-card') {
           const drive = await resolveAccepted()
           if (!drive) return
@@ -439,6 +500,19 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
   const runEject = async (drive: Drive): Promise<void> => {
     const ok = await host.work.eject(drive)
     await apply({ type: 'eject', ok })
+  }
+
+  const runStartLook = async (drive: Drive): Promise<void> => {
+    await apply({ type: 'start' })
+    if (saved_.state.phase !== 'working') return
+    const result = await claimed(async () => {
+      await runLook(drive)
+      return 'ran' as const
+    })
+    if (result === 'busy') {
+      notice = 'Another job is running. Wait for it to finish, then press Go on.'
+      await apply({ type: 'stop' })
+    }
   }
 
   const runStart = async (drive: Drive, kind: 'old' | 'system' | 'games'): Promise<void> => {
@@ -675,9 +749,23 @@ export function makeRealWork(deps: RealDeps): NewCardsWork {
     async writeGames() {
       return { status: 'not-available' }
     },
-    async copyLook() {
-      // Not wired to the real card yet: the tools, BIOS, themes and studio are not copied here.
-      return { status: 'not-available' }
+    async copyLook(drive, copy, progress, signal) {
+      if (!enabled) return { status: 'not-available' }
+      // The games part is the card's last partition. It must be mounted again by now (the caller looked it up after the write).
+      const games = drive.partitions[drive.partitions.length - 1]
+      if (!games?.mountPath) {
+        return { status: 'failed', reason: "The new card's games part is not mounted, so its look can't be copied yet. Put the card in again and press Go on." }
+      }
+      const r = await copyLookFromCopy(copy.file, games.mountPath, {
+        includeTools: true,
+        signal,
+        onProgress: (p) => progress({ stage: 'look', done: p.files, total: p.totalFiles })
+      })
+      if (r.status === 'done') return { status: 'done', notCopied: r.notCopied }
+      if (r.status === 'missing-themes') return { status: 'missing-themes' }
+      if (r.status === 'stopped') return { status: 'stopped' }
+      if (r.status === 'refused') return { status: 'failed', reason: r.reason }
+      return { status: 'failed', reason: `${r.reason}${r.names.length ? ` Not right: ${r.names.join(', ')}.` : ''}` }
     },
     async eject(drive) {
       const r = await ejectDrive(drive, deps.platform)
