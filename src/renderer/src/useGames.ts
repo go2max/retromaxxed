@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { REGIONS } from '../../core/duplicates'
 import type { Library } from '../../core/types'
 import type { Loaded } from './useBackup'
+import { useGameFilters, type GameFilters } from './useGameFilters'
 
 export type GamesMode = 'all' | 'duplicates' | 'problems' | 'artwork'
 
@@ -46,6 +47,8 @@ export interface GamesView {
   setToggled: (folder: string, open: boolean) => void
   setShowAll: (folder: string) => void
   clearFilters: () => void
+  /** Advanced filters (issue #168). Kept here so they survive switching tabs and opening a game's page. */
+  filters: GameFilters
 }
 
 /**
@@ -106,10 +109,14 @@ export function useGames(driveId: string): GamesView {
     setShowAllMap((current) => ({ ...current, [folder]: true }))
   }, [])
 
+  const filters = useGameFilters(driveId, library)
+  const { clearAdvanced } = filters
+
   const clearFilters = useCallback(() => {
     setText('')
     setConsoles([])
-  }, [])
+    clearAdvanced()
+  }, [clearAdvanced])
 
   return {
     library,
@@ -127,6 +134,7 @@ export function useGames(driveId: string): GamesView {
     setRegion,
     setToggled,
     setShowAll,
-    clearFilters
+    clearFilters,
+    filters
   }
 }

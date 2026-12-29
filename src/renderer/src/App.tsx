@@ -4,9 +4,11 @@ import { Report } from './Report'
 import { MoveFlow } from './move/MoveFlow'
 import { ThemeChoiceControl } from './ThemeChoice'
 import { AppUpdateLine } from './AppUpdateLine'
+import { SettingsPlaceNote } from './SettingsPlaceNote'
 import { cardLabels, UNREADABLE_NOTE } from './card-notes'
 import { KIND_WORDS, pairCards, pairingLine, type KindedCard } from '../../core/card-kind'
 import { MyCards } from './my-cards/MyCards'
+import { CrashBanner, CrashProbe, PageBoundary } from './CrashNotes'
 
 const POLL_MS = 4000
 
@@ -149,7 +151,10 @@ export function App() {
         </nav>
 
         <div className="side-foot">
-          <p>Early version. Always asks before changing a card.</p>
+          <div className="side-about">
+            <p>Early version. Always asks before changing a card.</p>
+            <SettingsPlaceNote />
+          </div>
           <ThemeChoiceControl />
           <AppUpdateLine />
           <button className="link" onClick={() => void window.studio.openProject()}>
@@ -159,6 +164,9 @@ export function App() {
       </aside>
 
       <main aria-live="polite" aria-busy={scanning}>
+        <CrashBanner />
+        <PageBoundary>
+        <CrashProbe />
         {problem && <p className="callout problem" role="alert">{problem}</p>}
         {moving ? (
           <MoveFlow key={moving.driveId} card={moving} onExit={() => setMoving(null)} />
@@ -193,6 +201,7 @@ export function App() {
         <div hidden={moving !== null || scanning || report !== null || ejectedId !== null}>
           <MyCards drives={cards} />
         </div>
+        </PageBoundary>
       </main>
     </div>
   )
