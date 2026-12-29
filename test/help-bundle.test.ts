@@ -205,7 +205,7 @@ describe('parseSaveRequest', () => {
     expect(parseSaveRequest(null)).toBeNull()
     expect(parseSaveRequest({ token: 5, include: [] })).toBeNull()
     expect(parseSaveRequest({ token: 'a', include: 'summary' })).toBeNull()
-    expect(parseSaveRequest({ token: 'a', include: [{ path: '/etc/passwd' }] })).toBeNull()
+    expect(parseSaveRequest({ token: 'a', include: [{ path: '/etc/hosts' }] })).toBeNull()
     expect(parseSaveRequest({ token: 'a'.repeat(65), include: [] })).toBeNull()
     expect(parseSaveRequest({ token: 'a', include: Array(501).fill('x') })).toBeNull()
   })

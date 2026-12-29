@@ -60,7 +60,7 @@ describe('parseHelperNote', () => {
     expect(parseHelperNote(null)).toEqual({ state: 'none', name: null })
   })
   it('rejects names with odd characters, markup, slashes, empty text or non-text', () => {
-    for (const bad of ['', '   ', '<b>ArkOS</b>', '../../etc/passwd', 'ArkOS\u0000', 'a'.repeat(81), 42, null]) {
+    for (const bad of ['', '   ', '<b>ArkOS</b>', '../../etc/hosts', 'ArkOS\u0000', 'a'.repeat(81), 42, null]) {
       expect(parseHelperNote(noteWith(bad))).toEqual({ state: 'bad', name: null })
     }
   })
