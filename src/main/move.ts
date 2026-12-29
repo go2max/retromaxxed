@@ -1216,7 +1216,7 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     const state = await loadState(practice)
     if (!state || typeof folder !== 'string') return fail('other')
     const drive = await newCardNow(host, state)
-    if (drive && (await host.writeBlocked(drive))) return fail('other')
+    if (drive && (await host.writeBlocked(drive))) return fail('card-file-list')
     const boot = drive ? await findBootPartition(drive) : undefined
     if (!drive || !boot?.mountPath) return fail('no-start-part')
     const known = await listModels(boot.mountPath, state.oldCard.screenKeys)
@@ -1273,7 +1273,7 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     const practice = isPractice(driveId)
     const state = await loadState(practice)
     const drive = state ? await newCardNow(host, state) : null
-    if (drive && (await host.writeBlocked(drive))) return fail('other')
+    if (drive && (await host.writeBlocked(drive))) return fail('card-file-list')
     if (!drive || typeof planId !== 'string' || typeof secondConfirm !== 'boolean') return fail('other')
     return run(() => applyBootRestore(drive, planId, { secondConfirm })) as Promise<BootRestoreOutcome | Fail>
   })
@@ -1425,7 +1425,7 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     const result = await run(async () => {
       const controller = new AbortController()
       currentAbort = controller
-      if (await host.writeBlocked(drive)) return fail('other')
+      if (await host.writeBlocked(drive)) return fail('card-file-list')
       const outcome = await bringOver(source, drive, {
         signal: controller.signal,
         games,
