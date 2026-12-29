@@ -362,6 +362,23 @@ function Recording({ view }: { view: HandheldState }) {
   )
 }
 
+function SaveCopies({ view }: { view: HandheldState }) {
+  const draft = view.draft!
+  return (
+    <section className="section" aria-labelledby="hh-save-copies">
+      <h2 id="hh-save-copies">Save copies</h2>
+      <label className="check-line">
+        <input type="checkbox" checked={draft.saveCopies} onChange={(event) => view.updateDraft({ saveCopies: event.target.checked })} />
+        <span>Keep a second copy of each save on the card</span>
+      </label>
+      <p className="muted small">
+        The handheld keeps the last 5 versions of each save in its own folder, so a save that goes missing can be brought
+        back from the handheld. Empty or much smaller saves never replace a good copy. Nothing is sent anywhere.
+      </p>
+    </section>
+  )
+}
+
 /** One setting: a plain name, one line of help, and the listed values. "Leave as it is" is the default. */
 function EmulatorSetting({ entry, value, onChange }: { entry: SettingEntry; value: string | undefined; onChange: (value: string | null) => void }) {
   const groupName = useId()
@@ -668,6 +685,7 @@ export function HandheldTab({
       <Clock view={view} onOpenBackup={onOpenBackup} />
       <Backgrounds view={view} status={status} />
       <Recording view={view} />
+      <SaveCopies view={view} />
       <SpeedPresets view={view} />
       <MenuMode view={view} driveId={driveId} onOpenGames={onOpenGames} />
       <EmulatorSettings view={view} />

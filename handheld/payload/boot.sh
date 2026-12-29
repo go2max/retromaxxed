@@ -2393,6 +2393,551 @@ apply_ssh() {
   return 0
 }
 
+# ---- Save copies: a second copy of each save, kept on the card by this app ----
+# Off unless settings say saveCopies=1. The copies sit in <games folder>/rk3326-studio/save-copies/ (see the desktop
+# app's save-copies.ts, which reads the same files):
+#   index.tsv        "#next<TAB>id<TAB>counter" first, then one line per save:
+#                    keyhex<TAB>root<TAB>id<TAB>source size<TAB>source mtime<TAB>last counter<TAB>last bytes
+#   s/<id>-<counter>.save   one file per version. Versions are ordered by the counter, never by date.
+# A save that is empty, much smaller than its last copy, or gone never replaces a copy. The oldest versions beyond
+# SAVE_KEEP are the only ones removed, and only these files. Each copy is written under a temporary name, synced,
+# compared with the save, then renamed. A stop leaves whole files, and the next run clears the temporary names.
+# The copies go on the other games card when there is one (a save on a card is copied to the other card).
+
+SAVE_KEEP=5
+SAVE_MAX_BYTES=4194304
+SAVE_LIMIT_BYTES=268435456
+SAVE_TIME_LIMIT=40
+# A start checks this many saves (the rest on later starts, in turn); the game-end pass checks every save.
+SAVE_SHORT_BATCH=200
+# The save-file endings from data/save-types.json, written in when the app is built.
+#@@SAVE_EXTENSIONS@@
+SAVE_STORE_NAME="save-copies"
+
+# The save-name pattern, built once from the endings above and the two state patterns (data/save-types.json).
+save_re_build() {
+  local e alt=""
+  for e in $SAVE_EXTENSIONS; do alt+="|${e//./\\.}"; done
+  SAVE_RE="(${alt#|})\$|\\.state[0-9]|\\.state.*\\.png\$"
+  # The same names for find, as -iname globs: a glob's * matches a new line in a name, a regular expression's "." does not.
+  FIND_ARGS=()
+  for e in $SAVE_EXTENSIONS; do FIND_ARGS+=(-iname "*$e" -o); done
+  FIND_ARGS+=(-iname '*.state[0-9]*' -o -iname '*.state*.png')
+}
+
+# True when the file name is a save (or save state, or its picture), as data/save-types.json says.
+save_name_ok() {
+  [[ ${1,,} =~ $SAVE_RE ]]
+}
+
+# Hex of a string, one byte at a time, in bash only. Sets HEX_OUT (no process per name).
+hex_of() {
+  local s="$1" out="" i c
+  local LC_ALL=C
+  for (( i = 0; i < ${#s}; i++ )); do
+    printf -v c '%02x' "'${s:i:1}"
+    out+=$c
+  done
+  HEX_OUT=$out
+}
+
+# The reverse of hex_of, for the restore screen. Prints nothing for a string that is not even hex.
+unhex() {
+  local h="$1" out="" i c
+  case "$h" in ''|*[!0-9a-f]*) return 1 ;; esac
+  [ $(( ${#h} % 2 )) -eq 0 ] || return 1
+  for (( i = 0; i < ${#h}; i += 2 )); do
+    printf -v c "\\x${h:i:2}"
+    out+=$c
+  done
+  printf '%s' "$out"
+}
+
+# A modification time as digits: whole seconds, then nine decimals. find's %T@ and this agree on it.
+# Sets MT_OUT (not printed: a subshell per save would cost more than the check).
+norm_mtime() { # raw
+  local int="${1%%.*}" frac=""
+  [ "$int" != "$1" ] && frac="${1#*.}"
+  frac="${frac}000000000"
+  MT_OUT="$int${frac:0:9}"
+}
+
+# Index of one store, loaded by index_read: IDX["root/keyhex"]="id srcsize srcmtime counter bytes".
+declare -A IDX=()
+IDX_NEXT_ID=1
+IDX_NEXT_CTR=1
+STORE_DIR=""
+
+index_read() { # store folder
+  local line k r id ss sm lc lb kd n=0
+  IDX=()
+  IDX_NEXT_ID=1
+  IDX_NEXT_CTR=1
+  STORE_DIR="$1"
+  [ -f "$STORE_DIR/index.tsv" ] && [ ! -L "$STORE_DIR/index.tsv" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    n=$((n + 1)); [ "$n" -le 20000 ] || break
+    case "$line" in
+      '#next'$'\t'*)
+        IFS=$'\t' read -r _ id lc <<< "$line"
+        case "$id$lc" in *[!0-9]*|'') ;; *) IDX_NEXT_ID=$id; IDX_NEXT_CTR=$lc ;; esac
+        ;;
+      *)
+        IFS=$'\t' set -- $line; IFS=$' \t\n'
+        k=$1 r=$2 id=$3 ss=$4 sm=$5 lc=$6 lb=$7 kd=${8:-}
+        case "$r" in roms|roms2) ;; *) continue ;; esac
+        case "$k" in ''|*[!0-9a-f]*) continue ;; esac
+        case "$id$ss$sm$lc$lb" in *[!0-9]*|'') continue ;; esac
+        # The kind column is new: an older index has none, and its saves count as in-game saves.
+        case "$kd" in s) ;; *) kd=i ;; esac
+        IDX["$r/$k"]="$id $ss $sm $lc $lb $kd"
+        ;;
+    esac
+  done < <(head -c 4194304 -- "$STORE_DIR/index.tsv")
+  # The counters must be ahead of every entry, whatever the header says.
+  for k in "${!IDX[@]}"; do
+    set -- ${IDX[$k]}; id=$1; lc=$4
+    [ "$id" -lt "$IDX_NEXT_ID" ] || IDX_NEXT_ID=$((id + 1))
+    [ "$lc" -lt "$IDX_NEXT_CTR" ] || IDX_NEXT_CTR=$((lc + 1))
+  done
+  return 0
+}
+
+index_write() {
+  local tmp="$STORE_DIR/index.tsv.tmp" k id ss sm lc lb kd
+  { printf '#next\t%s\t%s\n' "$IDX_NEXT_ID" "$IDX_NEXT_CTR"
+    for k in "${!IDX[@]}"; do
+      read -r id ss sm lc lb kd <<< "${IDX[$k]}"
+      printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "${k#*/}" "${k%%/*}" "$id" "$ss" "$sm" "$lc" "$lb" "${kd:-i}"
+    done
+  } > "$tmp" && sync -- "$tmp" 2>/dev/null && mv -f -- "$tmp" "$STORE_DIR/index.tsv" 2>/dev/null || rm -f -- "$tmp"
+  return 0
+}
+
+# Test stop points: RK3326_SAVECOPY_TEST_CRASH=<stage> ends the run at that step, as a power cut would (FS set only).
+save_crash() {
+  if [ -n "$FS" ] && [ "${RK3326_SAVECOPY_TEST_CRASH:-}" = "$1" ]; then exit 137; fi
+  return 0
+}
+
+# The file of one version: s/<id>-<counter>.save, both numbers padded so that names sort by counter.
+version_path() { # id counter
+  local a b
+  printf -v a '%06d' "$1"
+  printf -v b '%09d' "$2"
+  printf '%s/s/%s-%s.save' "$STORE_DIR" "$a" "$b"
+}
+
+# Removes the oldest versions of one save beyond SAVE_KEEP, each with its record. The good copy is never one of them:
+# the good copy is the newest version at least half as big as the biggest kept. A save may shrink on purpose (a new game
+# over an old one), so the small version is kept too, and the good copy stays beside it.
+prune_versions() { # id
+  local a f i n big=0 gi=-1 removed=0 size
+  local -a list=() sizes=()
+  printf -v a '%06d' "$1"
+  for f in "$STORE_DIR/s/$a-"*.save; do
+    [ -f "$f" ] && [ ! -L "$f" ] && list+=("$f")
+  done
+  n=${#list[@]}
+  [ "$n" -gt "$SAVE_KEEP" ] || return 0
+  for (( i = 0; i < n; i++ )); do
+    size=$(stat -c %s -- "${list[i]}" 2>/dev/null) || return 0
+    case "$size" in ''|*[!0-9]*) return 0 ;; esac
+    sizes[i]=$size
+    [ "$size" -gt "$big" ] && big=$size
+  done
+  for (( i = n - 1; i >= 0; i-- )); do
+    if [ $(( sizes[i] * 2 )) -ge "$big" ]; then gi=$i; break; fi
+  done
+  for (( i = 0; i < n && n - removed > SAVE_KEEP; i++ )); do
+    [ "$i" -eq "$gi" ] && continue
+    rm -f -- "${list[i]}" "${list[i]%.save}.sha"
+    PRUNED=1
+    removed=$((removed + 1))
+    save_crash pruned-one
+  done
+  return 0
+}
+
+# The record of one version: s/<id>-<counter>.sha, "sha256 bytes". The desktop app and a restore check the copy against it.
+# Order: copy under a temporary name, sync, compare with the save, record, rename the copy into place, then the index
+# (written by the caller). A stop leaves at most a temporary file or a record with no copy, and neither is ever read as one.
+# The file name of one version, without its folder.
+version_name() { # id counter
+  local a b
+  printf -v a '%06d' "$1"
+  printf -v b '%09d' "$2"
+  printf '%s-%s.save' "$a" "$b"
+}
+
+store_version() { # root keyhex id src size mtime kind
+  local root="$1" key="$2" id="$3" src="$4" size="$5" mtime="$6" kd="${7:-i}" ctr vp tmp sum recf
+  NEW_OK=0
+  PRUNED=0
+  NEW_CTR=0
+  ctr=$IDX_NEXT_CTR
+  vp=$(version_path "$id" "$ctr")
+  # A version a stop left without its index line is never written over: the counter moves past it.
+  while [ -e "$vp" ]; do ctr=$((ctr + 1)); vp=$(version_path "$id" "$ctr"); done
+  tmp="$vp.tmp"
+  recf="${vp%.save}.sha"
+  rm -f -- "$tmp"
+  cp -- "$src" "$tmp" 2>/dev/null || { rm -f -- "$tmp"; LAST_FAIL=read; return 0; }
+  save_crash copied
+  sync -- "$tmp" 2>/dev/null
+  if ! cmp -s -- "$src" "$tmp"; then rm -f -- "$tmp"; LAST_FAIL=read; return 0; fi
+  sum=$(sha256sum -- "$tmp" 2>/dev/null | cut -d' ' -f1)
+  case "$sum" in ''|*[!0-9a-f]*) rm -f -- "$tmp"; return 0 ;; esac
+  [ "${#sum}" -eq 64 ] || { rm -f -- "$tmp"; return 0; }
+  printf '%s %s %s\n' "$sum" "$size" "$kd" > "$recf.tmp" && sync -- "$recf.tmp" 2>/dev/null && mv -f -- "$recf.tmp" "$recf" 2>/dev/null || { rm -f -- "$tmp" "$recf.tmp"; return 0; }
+  save_crash recorded
+  if ! mv -f -- "$tmp" "$vp" 2>/dev/null; then rm -f -- "$tmp" "$recf"; return 0; fi
+  save_crash renamed
+  IDX_NEXT_CTR=$((ctr + 1))
+  IDX["$root/$key"]="$id $size $mtime $ctr $size $kd"
+  NEW_CTR=$ctr
+  NEW_OK=1
+  prune_versions "$id"
+  return 0
+}
+
+# Clears the copies of this app on both games folders, when the settings ask for it (turned off with the removal
+# answered yes on the desktop). Only the save-copies folder is removed.
+save_copies_remove() {
+  local r d
+  for r in roms roms2; do
+    d="$FS/$r/rk3326-studio/$SAVE_STORE_NAME"
+    [ -L "$d" ] && continue
+    [ -d "$d" ] || continue
+    rm -rf -- "$d"
+  done
+  return 0
+}
+
+# Room, in bytes. In-game saves and save states share SAVE_LIMIT_BYTES, but states may use at most SAVE_STATE_LIMIT_BYTES,
+# so a full card of states never crowds out in-game saves. Free space on the card is kept above SAVE_RESERVE_BYTES
+# (the larger of 200 MB and 2 % of the card); when it is not, nothing new is written.
+SAVE_STATE_LIMIT_BYTES=100663296
+SAVE_RESERVE_MIN_BYTES=209715200
+
+# Counters for the one status line the desktop shows (see write_save_status).
+SC_COPIED=0 SC_TOO_BIG=0 SC_EMPTY=0 SC_NO_ROOM=0 SC_READ=0 SC_WRITE=0 SC_STOPPED=0
+LAST_FAIL=""
+
+# The copies' own folder: size, and how much of it is free. Test hooks only when FS is set.
+store_space() { # store folder -> sets FREE_BYTES TOTAL_BYTES RESERVE_BYTES
+  local line total avail
+  if [ -n "$FS" ] && [ -n "${RK3326_SAVECOPY_TEST_FREE_KB:-}" ]; then
+    avail=$RK3326_SAVECOPY_TEST_FREE_KB; total=$(( RK3326_SAVECOPY_TEST_FREE_KB * 4 ))
+  else
+    line=$(df -Pk -- "$1" 2>/dev/null | awk 'NR == 2 { print $2, $4 }')
+    set -- $line
+    total=${1:-0}; avail=${2:-0}
+  fi
+  case "$total$avail" in *[!0-9]*|'') total=0; avail=0 ;; esac
+  FREE_BYTES=$(( avail * 1024 )); TOTAL_BYTES=$(( total * 1024 ))
+  RESERVE_BYTES=$(( TOTAL_BYTES / 50 ))
+  [ "$RESERVE_BYTES" -ge "$SAVE_RESERVE_MIN_BYTES" ] || RESERVE_BYTES=$SAVE_RESERVE_MIN_BYTES
+}
+
+# Kind of a save from its name: a save state (and its picture) or an in-game save.
+kind_of_name() { # name -> prints s or i
+  local n="${1,,}"
+  if [[ $n =~ \.state ]]; then printf s; else printf i; fi
+}
+
+# Usage of the copies folder: total bytes and state bytes, from the records (one awk, no per-version work).
+store_usage() {
+  local t st
+  set -- $(awk '{ t += $2; if ($3 == "s") st += $2 } END { print t + 0, st + 0 }' "$STORE_DIR"/s/*.sha 2>/dev/null)
+  USE_TOTAL=${1:-0}; USE_STATE=${2:-0}
+  case "$USE_TOTAL$USE_STATE" in *[!0-9]*|'') USE_TOTAL=0; USE_STATE=0 ;; esac
+  VERS_VALID=0
+  return 0
+}
+
+# The versions, oldest first, states first: "rank counter id size name" lines in VERS. Built only when room must be made.
+build_versions() {
+  local size name id ctr kd
+  VERS=()
+  declare -A kind_of_id=()
+  for k in "${!IDX[@]}"; do set -- ${IDX[$k]}; kind_of_id[$1]=${6:-i}; done
+  while IFS=$'\t' read -r size name; do
+    case "$name" in *.save) ;; *) continue ;; esac
+    case "${name:0:6}${name:7:9}" in *[!0-9]*|'') continue ;; esac
+    case "$size" in *[!0-9]*|'') continue ;; esac
+    id=$((10#${name:0:6})); ctr=$((10#${name:7:9}))
+    kd=${kind_of_id[$id]:-i}
+    if [ "$kd" = s ]; then VERS+=("0 $ctr $id $size $name"); else VERS+=("1 $ctr $id $size $name"); fi
+  done < <(find "$STORE_DIR/s" -maxdepth 1 -name '*.save' -printf '%s\t%f\n' 2>/dev/null)
+  if [ "${#VERS[@]}" -gt 0 ]; then mapfile -t VERS < <(printf '%s\n' "${VERS[@]}" | LC_ALL=C sort -k1,1n -k2,2n); fi
+  VERS_VALID=1
+  return 0
+}
+
+# Makes room for one new version of `kind` (s or i) of `size` bytes, by dropping old versions: states first, then the
+# oldest extra versions of other saves. The last version of every save is never dropped. Returns 1 when there is no room.
+make_room() { # kind size
+  local kind="$1" size="$2" line rank ctr id sz name gone=""
+  local -a keep=()
+  declare -A last=()
+  # The common case first: room is there, and nothing is listed or sorted.
+  if [ $(( USE_TOTAL + size )) -le "$SAVE_LIMIT_BYTES" ] && { [ "$kind" != s ] || [ $(( USE_STATE + size )) -le "$SAVE_STATE_LIMIT_BYTES" ]; } && [ $(( FREE_BYTES - size )) -ge "$RESERVE_BYTES" ]; then
+    return 0
+  fi
+  fits() {
+    [ $(( USE_TOTAL + size )) -le "$SAVE_LIMIT_BYTES" ] || return 1
+    [ "$kind" = s ] && [ $(( USE_STATE + size )) -gt "$SAVE_STATE_LIMIT_BYTES" ] && return 1
+    [ $(( FREE_BYTES - size )) -ge "$RESERVE_BYTES" ] || return 1
+    return 0
+  }
+  [ "$VERS_VALID" = 1 ] || build_versions
+  for line in "${VERS[@]}"; do
+    [ -n "$line" ] || continue
+    set -- $line
+    last[$3]=$(( $2 > ${last[$3]:-0} ? $2 : ${last[$3]:-0} ))
+  done
+  for line in "${VERS[@]}"; do
+    set -- $line; rank=$1; ctr=$2; id=$3; sz=$4; name=$5
+    # Never the last version of a save.
+    [ "$ctr" -eq "${last[$id]}" ] && continue
+    rm -f -- "$STORE_DIR/s/$name" "$STORE_DIR/s/${name%.save}.sha" || continue
+    USE_TOTAL=$(( USE_TOTAL - sz )); FREE_BYTES=$(( FREE_BYTES + sz ))
+    [ "$rank" = 0 ] && USE_STATE=$(( USE_STATE - sz ))
+    gone="$gone $name "
+    if fits; then break; fi
+  done
+  for line in "${VERS[@]}"; do
+    [ -n "$line" ] || continue
+    set -- $line
+    case "$gone" in *" $5 "*) continue ;; esac
+    keep+=("$line")
+  done
+  VERS=("${keep[@]}")
+  fits
+}
+
+# Writes the one status line the desktop shows, through a temporary name.
+write_save_status() {
+  local f="$STORE_DIR/status.txt" tmp="$STORE_DIR/status.txt.tmp"
+  printf 'checked %s of %s saves; copied %s; not copied: %s too big, %s empty, %s no room, %s could not be read, %s could not be written%s\n' \
+    "$SC_CHECKED" "$SC_OF" "$SC_COPIED" "$SC_TOO_BIG" "$SC_EMPTY" "$SC_NO_ROOM" "$SC_READ" "$SC_WRITE" "$([ "$SC_STOPPED" = 1 ] && printf '; stopped at the time limit, the rest on the next run')" > "$tmp" \
+    && mv -f -- "$tmp" "$f" 2>/dev/null || rm -f -- "$tmp"
+}
+
+# One pass over the saves of one games folder (src), keeping copies in the store on folder dst.
+# Every save is compared with the index on every pass: its size and time. A save whose size and time both match the
+# last one seen is skipped. Any other difference is checked against the last copy's bytes, so a clock that went back,
+# or was corrected, never hides a change. Only save names reach bash (find filters them).
+# The saves one pass looks at, into SEL: all of them for a full pass; for a short pass, the next SAVE_SHORT_BATCH in turn
+# (a cursor in the store). Sorted by path, so the turn is the same on every start.
+pick_saves() { # base store src mode
+  local n start i count c cursor_file
+  local -a ALL=()
+  mapfile -d '' -t ALL < <(find "$1" -mindepth 2 -maxdepth 8 \( -path "$1/tools" -o -path "$1/themes" -o -path "$1/bios" -o -path "$1/rk3326-studio" \) -prune -o -type f \( "${FIND_ARGS[@]}" \) -printf '%p\t%s\t%T@\0' 2>/dev/null | LC_ALL=C sort -z)
+  n=${#ALL[@]}
+  SEL=()
+  [ "$n" -gt 0 ] || return 0
+  if [ "$4" = short ]; then
+    cursor_file="$2/cursor-$3.txt"; c=0
+    [ -f "$cursor_file" ] && [ ! -L "$cursor_file" ] && read -r c < "$cursor_file"
+    case "$c" in ''|*[!0-9]*) c=0 ;; esac
+    start=$(( c % n )); count=$SAVE_SHORT_BATCH; [ "$count" -le "$n" ] || count=$n
+    for (( i = 0; i < count; i++ )); do SEL+=("${ALL[$(( (start + i) % n ))]}"); done
+    printf '%s\n' $(( (start + count) % n )) > "$cursor_file.tmp" && mv -f -- "$cursor_file.tmp" "$cursor_file" 2>/dev/null
+    SC_CHECKED=$count; SC_OF=$n
+  else
+    SEL=("${ALL[@]}")
+    SC_CHECKED=$n; SC_OF=$n
+  fi
+  return 0
+}
+
+copy_pass() { # src dst mode
+  local src="$1" dst="$2" mode="${3:-full}" base store rec size mtime path rel name key cur id ss sm lc lb kd dirty=0 rest
+  local start_marker
+  base="$FS/$src"
+  store="$FS/$dst/rk3326-studio/$SAVE_STORE_NAME"
+  [ -d "$base" ] && [ ! -L "$base" ] || return 0
+  [ -L "$FS/$dst/rk3326-studio" ] && return 0
+  mkdir -p -- "$store/s" 2>/dev/null || return 0
+  for rec in "$store/s/"*.tmp; do [ -f "$rec" ] && rm -f -- "$rec"; done
+  STORE_DIR=$store
+  # Test hook only (FS set): small room, "total state" in bytes, so the room rules can be shown with small files.
+  if [ -n "$FS" ] && [ -n "${RK3326_SAVECOPY_TEST_LIMITS:-}" ]; then read -r SAVE_LIMIT_BYTES SAVE_STATE_LIMIT_BYTES <<< "$RK3326_SAVECOPY_TEST_LIMITS"; fi
+  SC_COPIED=0 SC_TOO_BIG=0 SC_EMPTY=0 SC_NO_ROOM=0 SC_READ=0 SC_WRITE=0 SC_STOPPED=0 SC_CHECKED=0 SC_OF=0
+  # Unfinished bring-backs (a stop left "<name>.rk3326-tmp") from before this start are removed: they are ours and never
+  # a save. The marker is made first, so a file written by a bring-back during this pass is never removed.
+  start_marker="$store/pass.start"
+  : > "$start_marker" 2>/dev/null
+  while IFS= read -r -d '' rec; do
+    rm -f -- "$rec"
+  done < <(find "$base" -mindepth 2 -maxdepth 8 \( -path "$base/tools" -o -path "$base/themes" -o -path "$base/bios" -o -path "$base/rk3326-studio" \) -prune -o -type f -name '*.rk3326-tmp' ! -newer "$start_marker" -print0 2>/dev/null)
+  index_read "$store"
+  store_space "$store"
+  store_usage
+  pick_saves "$base" "$store" "$src" "$mode"
+  SECONDS=0
+  for rec in "${SEL[@]}"; do
+    [ "$SECONDS" -lt "$SAVE_TIME_LIMIT" ] || { SC_STOPPED=1; break; }
+    mtime=${rec##*$'\t'}; rest=${rec%$'\t'*}; size=${rest##*$'\t'}; path=${rest%$'\t'*}
+    norm_mtime "$mtime"; mtime=$MT_OUT
+    case "$size$mtime" in *[!0-9]*|'') continue ;; esac
+    [ "${path:0:$(( ${#base} + 1 ))}" = "$base/" ] || continue
+    rel=${path#"$base"/}
+    name=${path##*/}
+    [ -f "$path" ] && [ ! -L "$path" ] || continue
+    [ "$size" -le "$SAVE_MAX_BYTES" ] || { SC_TOO_BIG=$((SC_TOO_BIG + 1)); continue; }
+    hex_of "$rel"; key=$HEX_OUT
+    cur=${IDX["$src/$key"]:-}
+    if [ -n "$cur" ]; then
+      set -- $cur; id=$1 ss=$2 sm=$3 lc=$4 lb=$5
+      if [ "$ss" = "$size" ] && [ "$sm" = "$mtime" ]; then continue; fi
+    else
+      id=$IDX_NEXT_ID; IDX_NEXT_ID=$((id + 1)); lc=0; lb=0
+    fi
+    kd=$(kind_of_name "$name")
+    if [ "$size" -eq 0 ]; then SC_EMPTY=$((SC_EMPTY + 1)); continue; fi
+    # Same bytes as the last copy, whatever the time says: only the seen time and size move on.
+    if [ "$lc" -gt 0 ] && [ "$lb" = "$size" ] && cmp -s -- "$path" "$(version_path "$id" "$lc")"; then
+      IDX["$src/$key"]="$id $size $mtime $lc $lb $kd"
+      dirty=1
+      continue
+    fi
+    if ! make_room "$kd" "$size"; then SC_NO_ROOM=$((SC_NO_ROOM + 1)); continue; fi
+    LAST_FAIL=""
+    store_version "$src" "$key" "$id" "$path" "$size" "$mtime" "$kd"
+    if [ "$NEW_OK" = 1 ]; then
+      SC_COPIED=$((SC_COPIED + 1)); dirty=1
+      # The new version is counted in the usage; a version that was pruned for its save is counted out again.
+      if [ "$PRUNED" = 1 ]; then store_usage; else
+        USE_TOTAL=$(( USE_TOTAL + size )); [ "$kd" = s ] && USE_STATE=$(( USE_STATE + size ))
+        if [ "$VERS_VALID" = 1 ]; then
+          if [ "$kd" = s ]; then VERS+=("0 $NEW_CTR $id $size $(version_name "$id" "$NEW_CTR")"); else VERS+=("1 $NEW_CTR $id $size $(version_name "$id" "$NEW_CTR")"); fi
+        fi
+      fi
+      FREE_BYTES=$(( FREE_BYTES - size ))
+      [ $(( SC_COPIED % 50 )) -eq 0 ] && index_write
+    else
+      case "$LAST_FAIL" in
+        read) SC_READ=$((SC_READ + 1)) ;;
+        *) SC_WRITE=$((SC_WRITE + 1)) ;;
+      esac
+    fi
+  done
+  if [ "$dirty" = 1 ]; then index_write; save_crash indexed; fi
+  write_save_status
+  return 0
+}
+
+# Copies the saves that changed on each games folder. Runs at the end of a game (in the background, with a time limit)
+# and in the after stage. Does nothing unless the settings ask for copies, or for their removal.
+copy_saves() { # full|short: the game-end pass is full; a start checks a batch in turn (see pick_saves)
+  local other="" lock mode="${1:-full}"
+  if grep -qx 'saveCopiesRemove=1' "$SETTINGS" 2>/dev/null && ! grep -qx 'saveCopies=1' "$SETTINGS" 2>/dev/null; then
+    save_copies_remove
+    return 0
+  fi
+  grep -qx 'saveCopies=1' "$SETTINGS" 2>/dev/null || return 0
+  [ -f "$SETTINGS" ] && [ ! -L "$SETTINGS" ] || return 0
+  mkdir -p -- "$FS/dev/shm/rk3326-studio" 2>/dev/null
+  if command -v flock >/dev/null 2>&1; then
+    exec 8>"$FS/dev/shm/rk3326-studio/save-copies.lock" || return 0
+    flock -n 8 || return 0
+  fi
+  other=$(other_games_root) || other=""
+  save_re_build
+  if [ -n "$other" ]; then
+    copy_pass "$HOME_NAME" "$other" "$mode"
+    copy_pass "$other" "$HOME_NAME" "$mode"
+  else
+    copy_pass "$HOME_NAME" "$HOME_NAME" "$mode"
+  fi
+  return 0
+}
+
+# The versions of every save on both games folders, for the restore screen and the desktop app. One line each:
+#   store<TAB>source root<TAB>keyhex<TAB>id<TAB>counter<TAB>bytes<TAB>file time (seconds, the clock may be wrong)
+save_list() {
+  local t dir k id ctr bytes mt root key f name a b
+  local -A owner=()
+  for t in roms roms2; do
+    dir="$FS/$t/rk3326-studio/$SAVE_STORE_NAME"
+    [ -d "$dir" ] && [ ! -L "$dir" ] || continue
+    index_read "$dir"
+    owner=()
+    for k in "${!IDX[@]}"; do
+      read -r id _ _ _ _ <<< "${IDX[$k]}"
+      owner[$id]="${k%%/*}"$'\t'"${k#*/}"
+    done
+    while IFS=$'\t' read -r name bytes mt; do
+      case "$name" in *.save) ;; *) continue ;; esac
+      a=${name%%-*}; b=${name#*-}; b=${b%.save}
+      case "$a$b" in *[!0-9]*|'') continue ;; esac
+      [ -n "${owner[$((10#$a))]:-}" ] || continue
+      printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$t" "${owner[$((10#$a))]%%$'\t'*}" "${owner[$((10#$a))]#*$'\t'}" "$((10#$a))" "$((10#$b))" "$bytes" "${mt%%.*}"
+    done < <(find "$dir/s" -maxdepth 1 -name '*.save' -printf '%f\t%s\t%T@\n' 2>/dev/null)
+  done
+  return 0
+}
+
+# Puts one version back over the save it came from. The save there now is kept first, as a version of its own, so
+# nothing is lost. Prints "restored" or "not restored". Nothing is written unless the copy has been checked.
+restore_copy() { # store, id, counter
+  local t="$1" id="$2" ctr="$3" dir src k root key rel dest parent found="" tmp size mtime line cur lc lb recf want have
+  case "$t" in roms|roms2) ;; *) echo "not restored"; return 1 ;; esac
+  case "$id$ctr" in *[!0-9]*|'') echo "not restored"; return 1 ;; esac
+  dir="$FS/$t/rk3326-studio/$SAVE_STORE_NAME"
+  [ -d "$dir" ] && [ ! -L "$dir" ] || { echo "not restored"; return 1; }
+  index_read "$dir"
+  for k in "${!IDX[@]}"; do
+    read -r line _ _ _ _ <<< "${IDX[$k]}"
+    if [ "$((10#$line))" = "$((10#$id))" ]; then found="$k"; fi
+  done
+  [ -n "$found" ] || { echo "not restored"; return 1; }
+  root=${found%%/*}
+  key=${found#*/}
+  rel=$(unhex "$key") || { echo "not restored"; return 1; }
+  case "/$rel/" in *'//'*|*'/../'*|*'/./'*) echo "not restored"; return 1 ;; esac
+  case "$rel" in ''|/*) echo "not restored"; return 1 ;; esac
+  dest="$FS/$root/$rel"
+  parent="${dest%/*}"
+  [ -d "$parent" ] && [ ! -L "$parent" ] || { echo "not restored"; return 1; }
+  [ -L "$dest" ] && { echo "not restored"; return 1; }
+  src=$(version_path "$((10#$id))" "$((10#$ctr))")
+  [ -f "$src" ] && [ ! -L "$src" ] || { echo "not restored"; return 1; }
+  # Only a copy that matches its record goes back. A copy with no record, or a damaged one, is left alone.
+  recf="${src%.save}.sha"
+  [ -f "$recf" ] && [ ! -L "$recf" ] || { echo "no record"; echo "not restored"; return 1; }
+  read -r want _ < "$recf"
+  have=$(sha256sum -- "$src" 2>/dev/null | cut -d' ' -f1)
+  [ -n "$want" ] && [ "$have" = "$want" ] || { echo "damaged"; echo "not restored"; return 1; }
+  tmp="$dest.rk3326-tmp"
+  rm -f -- "$tmp"
+  cp -- "$src" "$tmp" 2>/dev/null && sync -- "$tmp" 2>/dev/null && cmp -s -- "$src" "$tmp" || { rm -f -- "$tmp"; echo "not restored"; return 1; }
+  if [ -f "$dest" ] && [ -s "$dest" ]; then
+    read -r size mtime < <(find "$dest" -maxdepth 0 -printf '%s %T@\n' 2>/dev/null)
+    norm_mtime "$mtime"; mtime=$MT_OUT
+    case "$size$mtime" in *[!0-9]*|'') rm -f -- "$tmp"; echo "not restored"; return 1 ;; esac
+    index_read "$dir"
+    # The save there now is kept, unless it is already the newest version.
+    cur=${IDX["$root/$key"]:-}
+    lc=0; lb=-1
+    [ -n "$cur" ] && read -r _ _ _ lc lb _ <<< "$cur"
+    if ! { [ "$lc" -gt 0 ] && [ "$lb" = "$size" ] && cmp -s -- "$dest" "$(version_path "$((10#$id))" "$lc")"; }; then
+      store_version "$root" "$key" "$((10#$id))" "$dest" "$size" "$mtime" "$(kind_of_name "${dest##*/}")"
+      if [ "$NEW_OK" != 1 ]; then rm -f -- "$tmp"; echo "not restored"; return 1; fi
+      index_write
+      save_crash restore-kept
+    fi
+  fi
+  if mv -f -- "$tmp" "$dest" 2>/dev/null; then save_crash restore-renamed; echo "restored"; return 0; fi
+  rm -f -- "$tmp"
+  echo "not restored"
+  return 1
+}
+
 # ---- The two start stages ----
 
 before_stage() {
@@ -2449,6 +2994,8 @@ after_stage() {
   # After the volume, so it never waits for these. The unit's time limit covers the longest run of all three.
   probe_wifi
   apply_ssh
+  # Last, so a slow copy can never hold up the volume, the Wi-Fi check or SSH. It runs this script again, time-limited.
+  timeout "$SAVE_TIME_LIMIT" "$0" copy-saves short >/dev/null 2>&1 || true
   return 0
 }
 
@@ -2457,6 +3004,10 @@ case "${1:-}" in
   after) after_stage ;;
   undo) restore_matching '*'; rm -f -- "$MENU_KID_STARTS" "$MENU_SAFETY"; ssh_after_undo; [ -f "$SSH_ANSWER" ] && ssh_write_answer off; clock_remove_line; clock_forget ;;
   clear-last-played) clear_last_played ;;
+  copy-saves) copy_saves "${2:-full}" ;;
+  save-list) save_list ;;
+  save-restore) restore_copy "${2:-}" "${3:-}" "${4:-}" ;;
+  save-remove) save_copies_remove ;;
   *) say "usage: rk3326-studio-boot before|after|undo|clear-last-played" ;;
 esac
 exit 0
