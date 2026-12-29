@@ -12,6 +12,7 @@ import { MyCards } from './my-cards/MyCards'
 import { useHelpLevel } from './help-level/useHelpLevel'
 import { HelpLevelAsk } from './help-level/HelpLevelAsk'
 import { HelpLevelControl } from './help-level/HelpLevelControl'
+import { SafeFilesSettings } from './safe-files/SafeFilesSettings'
 import { SetUp, type SetUpCard } from './setup/SetUp'
 import { CrashBanner, CrashProbe, PageBoundary } from './CrashNotes'
 
@@ -62,6 +63,7 @@ export function App() {
   // The move flow replaces the main area. While it is open, a newly plugged card doesn't open by itself.
   const [moving, setMoving] = useState<CardReport | null>(null)
   const [formatting, setFormatting] = useState<CardReport | null>(null)
+  const [safeFilesOpen, setSafeFilesOpen] = useState(false)
   const movingRef = useRef(false)
   movingRef.current = moving !== null
 
@@ -191,6 +193,9 @@ export function App() {
           </div>
           <HelpLevelControl />
           <ThemeChoiceControl />
+          <button className="link" onClick={() => setSafeFilesOpen(true)}>
+            Safe files
+          </button>
           <AppUpdateLine />
           <button className="link" onClick={() => void window.studio.openProject()}>
             Project page
@@ -203,7 +208,9 @@ export function App() {
         <PageBoundary>
         <CrashProbe />
         {problem && <p className="callout problem" role="alert">{problem}</p>}
-        {moving ? (
+        {safeFilesOpen ? (
+          <SafeFilesSettings onExit={() => setSafeFilesOpen(false)} />
+        ) : moving ? (
           <MoveFlow key={moving.driveId} card={moving} onExit={() => setMoving(null)} />
         ) : formatting ? (
           <FormatCardScreen key={formatting.driveId} systemDriveId={formatting.driveId} onExit={() => setFormatting(null)} />
