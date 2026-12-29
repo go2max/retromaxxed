@@ -323,6 +323,7 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
                       {game.estimateBytes !== null ? `As .chd: about ${sizeText(game.estimateBytes)}. ` : ''}
                       {savingText(game)}
                     </span>
+                    <span className="muted small block">{game.reason || game.shrinkNote}</span>
                     <ol className="small">
                       {game.discs.map((disc, i) => (
                         <li key={disc}>

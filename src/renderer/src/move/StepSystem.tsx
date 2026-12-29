@@ -30,11 +30,11 @@ export function StepSystem(props: StepProps) {
   const { driveId, view, apply } = props
   const { data, failed } = useSystems(driveId)
   const [busy, setBusy] = useState(false)
-  const { level, loaded } = useHelpLevel()
+  const { loaded } = useHelpLevel()
 
-  // "Do it for me": fill in the system when the app can tell (the main process decides; see move:fill-system).
+  // Both ways: fill in the system when the app can tell (the main process decides; see move:fill-system).
   useEffect(() => {
-    if (!loaded || level !== 'auto') return
+    if (!loaded) return
     let alive = true
     move
       .fillSystem(driveId)
@@ -43,7 +43,7 @@ export function StepSystem(props: StepProps) {
     return () => {
       alive = false
     }
-  }, [driveId, level, loaded, apply])
+  }, [driveId, loaded, apply])
 
   const choose = async (systemId: string) => {
     setBusy(true)
@@ -98,7 +98,7 @@ export function StepSystem(props: StepProps) {
   if (failed) return <p className="callout">The list of systems couldn't be read. Nothing was changed.</p>
   if (!data) return <p>Looking for systems that suit this card…</p>
 
-  const filledOption = level === 'auto' && view.systemFrom !== null ? data.systems.find((o) => o.system.id === view.systemId) ?? null : null
+  const filledOption = view.systemFrom !== null ? data.systems.find((o) => o.system.id === view.systemId) ?? null : null
   const others = filledOption ? data.systems.filter((o) => o.system.id !== filledOption.system.id) : data.systems
 
   return (

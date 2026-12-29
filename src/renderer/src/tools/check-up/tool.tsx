@@ -4,6 +4,7 @@ import type { CheckStep, CheckUpResult, Verdict } from '../../../../core/check-u
 import { GENUINE_NOTE, HANDHELD_CHECKS, VERDICT_WORD } from '../../../../core/check-up-types'
 import { CompleteGames } from './CompleteGames'
 import { SafeCheck } from './SafeCheck'
+import { ProblemList } from './ProblemList'
 import './check-up.css'
 import { HelpWord } from '../../help/HelpWord'
 
@@ -53,7 +54,7 @@ function StepRow({ step, children }: { step: CheckStep; children?: ReactNode }) 
   )
 }
 
-function Screen({ driveId, run, cancel, progress }: ToolScreenProps) {
+function Screen({ driveId, run, cancel, progress, openTool }: ToolScreenProps) {
   const [result, setResult] = useState<CheckUpResult | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
@@ -169,6 +170,7 @@ function Screen({ driveId, run, cancel, progress }: ToolScreenProps) {
   if (!result) {
     return (
       <section>
+        <ProblemList run={run} cancel={cancel} progress={progress} openTool={openTool} />
         <p>Plug in the stock card and leave it as it is. If Windows offers to format it, do not click Format.</p>
         <p className="muted">This check only reads the card. Nothing on it is changed.</p>
         {problem && <p role="alert">{problem}</p>}
@@ -185,6 +187,7 @@ function Screen({ driveId, run, cancel, progress }: ToolScreenProps) {
   const tickedCount = HANDHELD_CHECKS.filter((c) => ticks[c] === true).length
   return (
     <section>
+      <ProblemList run={run} cancel={cancel} progress={progress} openTool={openTool} />
       {result.warnings.map((warning) => (
         <p key={warning} className="check-warning" role="alert">
           {warning}

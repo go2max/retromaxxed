@@ -227,7 +227,14 @@ export function planImport(input: PlanInput): ImportPlan {
     } else if (options.length === 1 && !GENERIC_TYPES.has(ext)) {
       item.folder = options[0]!.folder
       item.folderFrom = 'one-console'
-    } else item.status = 'needs-choice'
+    } else {
+      // Asked, not guessed: the reason says why the console is the person's choice.
+      item.status = 'needs-choice'
+      item.reason =
+        options.length === 1
+          ? `Only one console lists ${ext} files, but ${ext} is too common to guess. Choose the console.`
+          : `${options.length} consoles use ${ext} files. Choose one.`
+    }
   })
 
   // Step 2: sets. A playlist (.m3u) may list disc sheets (.cue, .gdi) and single files. A disc sheet lists only

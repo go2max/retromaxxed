@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { findDuplicates, REGIONS } from '../../core/duplicates'
 import { describeFilters, matchGames, searchGames } from '../../core/search'
 import { FilterPanel, ActiveChips } from './games/FilterPanel'
@@ -11,6 +11,8 @@ import type { CheatsTarget, CheatsView } from './useCheats'
 import { ConsoleFilter, ConsoleHeading, LibraryNotes, plural, ROW_LIMIT } from './ListParts'
 import { formatSize } from './format'
 import { ArtworkTab } from './Artwork'
+import { PictureChange } from './ArtPictureChange'
+import type { PickedPicture } from '../../core/picture-change'
 import type { ArtworkView } from './useArtwork'
 import { Preview } from './Preview'
 import type { ChangesView } from './useChanges'
@@ -249,6 +251,7 @@ export function GamesTab({ driveId, view, artwork, changes, cheats, problems, on
           changes={changes}
           cheats={cheats}
           onCheats={openCheats}
+          onPictureChanged={artwork.refresh}
           panel={panelOpen ? { id: panelId, onClose: () => setPanelOpen(false) } : null}
         />
       )}
@@ -277,6 +280,7 @@ function Listing({
   changes,
   cheats,
   onCheats,
+  onPictureChanged,
   panel
 }: {
   driveId: string
@@ -285,6 +289,7 @@ function Listing({
   changes: ChangesView
   cheats: CheatsView
   onCheats: (game: Game) => void
+  onPictureChanged: (message?: string) => void
   panel: { id: string; onClose: () => void } | null
 }) {
   const { mode, text, consoles, region, setConsoles, setRegion, clearFilters } = view
@@ -461,7 +466,15 @@ function Listing({
         result.total === 0 ? (
           noMatch
         ) : (
-          <AllGames sections={result.sections} view={view} filtering={filtering} cheats={cheats} onCheats={onCheats} />
+          <AllGames
+            driveId={driveId}
+            sections={result.sections}
+            view={view}
+            filtering={filtering}
+            cheats={cheats}
+            onCheats={onCheats}
+            onPictureChanged={onPictureChanged}
+          />
         )
       ) : groups.length === 0 ? (
         <p>No extra copies found.</p>
@@ -516,17 +529,21 @@ function FilterStatus({ filters }: { filters: GameFilters }) {
 }
 
 function AllGames({
+  driveId,
   sections,
   view,
   filtering,
   cheats,
-  onCheats
+  onCheats,
+  onPictureChanged
 }: {
+  driveId: string
   sections: { folder: string; name: string; games: Game[] }[]
   view: GamesView
   filtering: boolean
   cheats: CheatsView
   onCheats: (game: Game) => void
+  onPictureChanged: (message?: string) => void
 }) {
   return (
     <div className="games-list">
@@ -553,30 +570,16 @@ function AllGames({
                   const folder = subfolderOf(game)
                   const showName = differsFromTitle(game)
                   return (
-                    <li key={game.id}>
-                      <div>
-                        <span className="row-name">{game.title}</span>
-                        {(showName || folder) && (
-                          <span className="muted small block">
-                            {[folder ? `in ${folder}` : null, showName ? game.fileName : null].filter(Boolean).join(' · ')}
-                          </span>
-                        )}
-                      </div>
-                      <span className="row-side">
-                        {game.hasSave && <span className="muted figure">Has a save</span>}
-                        {cheats.supports(game.consoleFolder) && (
-                          <button
-                            type="button"
-                            className="link small"
-                            data-cheats={game.id}
-                            aria-label={`Cheats for ${game.title}`}
-                            onClick={() => onCheats(game)}
-                          >
-                            Cheats
-                          </button>
-                        )}
-                      </span>
-                    </li>
+                    <GameRow
+                      key={game.id}
+                      driveId={driveId}
+                      game={game}
+                      folder={folder}
+                      showName={showName}
+                      cheats={cheats}
+                      onCheats={onCheats}
+                      onPictureChanged={onPictureChanged}
+                    />
                   )
                 })}
               </ul>
@@ -594,6 +597,103 @@ function AllGames({
         )
       })}
     </div>
+  )
+}
+
+// True when the drag carries files (not text or a link from the page).
+function carriesFiles(event: ReactDragEvent): boolean {
+  return Array.from(event.dataTransfer.types).includes('Files')
+}
+
+/*
+ * One game in the Games list. A picture file dropped on the row opens the same preview as "Change picture…" in
+ * Artwork, with this game and this file chosen. Nothing is written until Save change. Outside a row nothing happens.
+ */
+function GameRow({
+  driveId,
+  game,
+  folder,
+  showName,
+  cheats,
+  onCheats,
+  onPictureChanged
+}: {
+  driveId: string
+  game: Game
+  folder: string
+  showName: boolean
+  cheats: CheatsView
+  onCheats: (game: Game) => void
+  onPictureChanged: (message?: string) => void
+}) {
+  const [over, setOver] = useState(false)
+  const [dropped, setDropped] = useState<PickedPicture | null>(null)
+  // Dragging over a row's children fires leave events too: counting keeps the frame steady.
+  const depth = useRef(0)
+  const open = over || dropped !== null
+  return (
+    <li
+      className={[open ? 'row-open' : '', over ? 'drop-over' : ''].filter(Boolean).join(' ') || undefined}
+      onDragEnter={(event) => {
+        if (!carriesFiles(event)) return
+        event.preventDefault()
+        depth.current += 1
+        setOver(true)
+      }}
+      onDragOver={(event) => {
+        if (!carriesFiles(event)) return
+        event.preventDefault()
+        event.dataTransfer.dropEffect = 'copy'
+      }}
+      onDragLeave={(event) => {
+        if (!carriesFiles(event)) return
+        depth.current = Math.max(0, depth.current - 1)
+        if (depth.current === 0) setOver(false)
+      }}
+      onDrop={(event) => {
+        if (!carriesFiles(event)) return
+        event.preventDefault()
+        depth.current = 0
+        setOver(false)
+        // The file's path is read by the preload from this drop; only the card and the game are sent.
+        void window.studio.dropArtPicture(driveId, game.id).then((picked) => {
+          if (picked) setDropped(picked)
+        })
+      }}
+    >
+      <div>
+        <span className="row-name">{game.title}</span>
+        {(showName || folder) && (
+          <span className="muted small block">
+            {[folder ? `in ${folder}` : null, showName ? game.fileName : null].filter(Boolean).join(' · ')}
+          </span>
+        )}
+      </div>
+      <span className="row-side">
+        {game.hasSave && <span className="muted figure">Has a save</span>}
+        {cheats.supports(game.consoleFolder) && (
+          <button type="button" className="link small" data-cheats={game.id} aria-label={`Cheats for ${game.title}`} onClick={() => onCheats(game)}>
+            Cheats
+          </button>
+        )}
+      </span>
+      {(over || dropped) && (
+        <div className="row-drop">
+          {over && <p className="small muted">Drop one picture here to change this game&rsquo;s picture.</p>}
+          {dropped && (
+            <PictureChange
+              driveId={driveId}
+              game={game}
+              onChanged={onPictureChanged}
+              quiet={false}
+              canCrop={false}
+              dropped={dropped}
+              onClose={() => setDropped(null)}
+            />
+          )}
+        </div>
+      )}
+    </li>
   )
 }
 

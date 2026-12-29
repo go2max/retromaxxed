@@ -33,7 +33,6 @@ import { findBootPartition, scanBoot, scanCard } from '../core/scan'
 import { identifyChip } from '../core/identify'
 import { suggestSystems, SYSTEMS } from '../core/systems'
 import { decideSystemFill, PRACTICE_BOARD } from '../core/system-fill'
-import { currentHelpLevel } from './help-level'
 import { applyModel, describeDifferences, listModels, pickModel, planModel, type ModelOutcome } from '../core/models'
 import { makeDtb, SAMPLE_PANEL_INIT } from '../core/sample'
 import type { FlashOutcome, FlashProgress, ImageCheck, PartitionInImage, SystemInfo } from '../core/move-types'
@@ -838,6 +837,8 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
           forgetNewCard(s)
         }
         s.systemId = systemId
+        // The person chose it: it is theirs now, so a later board change never clears it.
+        s.systemFrom = null
       }),
       practice
     )
@@ -851,7 +852,6 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     if (!state) return viewFor(state, practice)
     const board = state.oldCard.board
     const decision = decideSystemFill({
-      autoFill: currentHelpLevel() === 'auto',
       board,
       systemId: state.systemId,
       filledFrom: state.systemFrom ?? null,

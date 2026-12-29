@@ -2,7 +2,8 @@
  * When the app may fill in step 2 (which system) for the person. Electron-free, so the tests can load it.
  *
  * Rules (docs/maintainers/filling-in.md):
- * - Only in "Do it for me". In "Let me decide" nothing is filled in, and the list is shown as today.
+ * - The same in both ways. "Let me decide" shows the same filled-in choice, with its reason, and every other system under
+ *   "Other systems". The way only changes what is shown, never what is filled in.
  * - Only when the card's board is known AND exactly one maintained system lists that board as tested (confirmed).
  *   Anything else (no board, two tested systems, none tested) is a question, never a guess.
  * - Only into an empty choice. A choice the person made (or one the app made from another board) is never replaced.
@@ -17,8 +18,6 @@ import type { SystemSuggestion } from './systems'
 export const PRACTICE_BOARD = 'R36S-V12 2023-08-18 Panel 4'
 
 export interface SystemFillInput {
-  /** True only in "Do it for me". The main process reads the answer and passes this in; core never reads it. */
-  autoFill: boolean
   /** The board the old card's files give now, or null when they don't give one. */
   board: string | null
   /** The chosen system now, or null. */
@@ -44,7 +43,7 @@ export function decideSystemFill(input: SystemFillInput): SystemFillDecision {
   // Still filled in for this board, or chosen by the person: keep it.
   if (systemId !== null) return { clear, fill: null }
 
-  if (!input.autoFill || board === null) return { clear, fill: null }
+  if (board === null) return { clear, fill: null }
 
   // Only the tested matches count. A system that lists the board as untested is information, not a rival.
   const tested = input.suggestions.filter((s) => s.confirmed && s.boards.some((b) => b.status === 'tested'))

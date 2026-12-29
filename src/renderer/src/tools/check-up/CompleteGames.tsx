@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import type { ToolScreenProps } from '../index'
-import { useHelpLevel } from '../../help-level/useHelpLevel'
 import { formatSize } from '../../format'
 
 /*
@@ -59,8 +58,6 @@ function refusalText(value: unknown): string {
 }
 
 export function CompleteGames({ run, cancel, progress }: Pick<ToolScreenProps, 'run' | 'cancel' | 'progress'>) {
-  const help = useHelpLevel()
-  const auto = help.level === 'auto'
   const [busy, setBusy] = useState<string | null>(null)
   const [report, setReport] = useState<CompleteReport | null>(null)
   const [picked, setPicked] = useState<Set<number>>(new Set())
@@ -87,8 +84,8 @@ export function CompleteGames({ run, cancel, progress }: Pick<ToolScreenProps, '
     }
     const next = value as CompleteReport
     setReport(next)
-    // In "Do it for me" the incomplete games are filled in; programs to install again are never filled in.
-    setPicked(auto ? new Set(next.rows.filter((r) => r.verdict === 'incomplete' && !r.reinstall).map((r) => r.index)) : new Set())
+    // Both ways: the incomplete games are ticked (the check's own result). Programs to install again are never ticked.
+    setPicked(new Set(next.rows.filter((r) => r.verdict === 'incomplete' && !r.reinstall).map((r) => r.index)))
   }
 
   const toggle = (index: number, on: boolean) => {

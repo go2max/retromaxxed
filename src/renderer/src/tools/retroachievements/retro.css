@@ -1,0 +1,5 @@
+.retro { display: grid; gap: 24px; max-width: 640px; }
+.retro-warning p { margin: 0 0 12px; }
+.retro-form { display: grid; gap: 16px; }
+.retro-form label { display: grid; gap: 6px; }
+.retro-result ul { margin: 12px 0 0; padding-left: 20px; }

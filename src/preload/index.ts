@@ -1,4 +1,5 @@
-import { contextBridge, ipcRenderer, webFrame, type IpcRendererEvent } from 'electron'
+import { contextBridge, ipcRenderer, webFrame, webUtils, type IpcRendererEvent } from 'electron'
+import type { DroppedFile } from '../core/picture-drop'
 import type { DownloadEvent } from '../main/download-ipc'
 
 /** Must match DOWNLOAD_EVENT in src/main/download-ipc.ts. */
@@ -309,6 +310,15 @@ const api = {
   artImage: (id: string, gameId: string): Promise<ArtImage | null> => ipcRenderer.invoke('art:image', id, gameId),
   /** A gameplay picture from the Libretro list, looked up from the last check. Only fetched when asked. Null on any failure. */
   referenceImage: (id: string, gameId: string): Promise<ArtImage | null> => ipcRenderer.invoke('art:reference', id, gameId),
+  /**
+   * A picture dropped on a game. The path was read here from the dropped File, and is sent with the card and game ids in
+   * one call. The window never gets or sends a path. Null when nothing was dropped on it.
+   */
+  dropArtPicture: (id: string, gameId: string): Promise<PickedPicture | null> => {
+    const dropped = droppedFile
+    droppedFile = null
+    return ipcRenderer.invoke('art:drop-picture', id, gameId, dropped)
+  },
   /** Chooses a picture file in a dialog. Null when cancelled. The window gets a token and sizes, never a path. */
   pickArtPicture: (id: string, gameId: string): Promise<PickedPicture | null> => ipcRenderer.invoke('art:pick-picture', id, gameId),
   /** What changing the game's picture would do, with the old and new pictures. */
@@ -437,5 +447,29 @@ const api = {
 }
 
 export type StudioApi = typeof api
+
+// The last drop, read here so the window never sees a path. A drop never opens or navigates to a file, wherever it lands.
+let droppedFile: DroppedFile | null = null
+window.addEventListener(
+  'drop',
+  (event) => {
+    event.preventDefault()
+    const files = Array.from(event.dataTransfer?.files ?? [])
+    let path = ''
+    if (files.length === 1) {
+      try {
+        path = webUtils.getPathForFile(files[0]!)
+      } catch {
+        path = ''
+      }
+    }
+    droppedFile = { path, count: files.length }
+    // Cleared once this drop's own event has finished, so a later call can't use a stale file.
+    setTimeout(() => {
+      droppedFile = null
+    }, 0)
+  },
+  true
+)
 
 contextBridge.exposeInMainWorld('studio', api)

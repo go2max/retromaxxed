@@ -12,6 +12,10 @@ import { readTicks, reportText, runCheckUp, type BackupMade, type SpeedMade } fr
 import { checkDrive } from '../../core/safety'
 import { refreshCardFiles } from '../write-gate'
 import { checkCardHealth, MANY_DAMAGED, nodeHealthSource, type HealthResult } from '../../core/card-scan'
+import { buildProblemList } from '../../core/card-problems'
+import { readHandheldReport } from '../../core/handheld'
+import { computerZone, knownZones } from '../../core/clock-match'
+import { gatherSpaceSaver, summariseSpaceSaver } from '../../core/space-saver'
 import * as fsp from 'node:fs/promises'
 import { fingerprintOf } from '../../core/save-vault'
 import type { MainTool, ToolAction, ToolContext } from '../../core/tool-types'
@@ -193,6 +197,52 @@ const damaged: ToolAction = async (context) => {
 }
 
 /*
+ * One list of the card's problems, worst first (#356). It gathers the results of the checks that already exist and
+ * hands them to core/card-problems.ts. It reads only; it never writes to the card.
+ */
+const problems: ToolAction = async (context) => {
+  if (!checkDrive(context.drive).ok) return { status: 'unavailable' }
+  if (context.signal?.aborted) return { status: 'stopped' }
+  // The exFAT file-list check: null when it could not run at all (shown as unknown, never as fine).
+  const partitions = await refreshCardFiles(context.drive, context.vault).catch(() => null)
+  const source = nodeHealthSource(fsp)
+  const sections: HealthResult[] = []
+  let failed = false
+  for (const part of context.drive.partitions.filter((p) => p.mountPath)) {
+    try {
+      sections.push(await checkCardHealth(source, part.mountPath!, { signal: context.signal, progress: (done) => context.progress(done, 0) }))
+    } catch {
+      failed = true
+    }
+    if (context.signal?.aborted) return { status: 'stopped' }
+  }
+  const health: HealthResult | null = failed || sections.length === 0 ? null : mergeHealth(sections)
+  const space = summariseSpaceSaver(await gatherSpaceSaver(context.drive, context.signal))
+  if (context.signal?.aborted) return { status: 'stopped' }
+  // The handheld app's report on the card: the clock question and the save setting. No report: not asked (clock) or unknown (saves).
+  const report = await readHandheldReport(context.drive)
+  const clock = report
+    ? { now: Date.now(), computer: computerZone(), known: knownZones(), setClock: report.setClock, cardZone: report.timeZone, helperOnCard: report.helperOnCard }
+    : undefined
+  const saves = report ? { savesOnClose: report.savesOnClose } : null
+  const list = buildProblemList({ partitions, health, space, clock, saves })
+  return { status: 'done', ...list }
+}
+
+/** Joins the partitions' damaged-file results into one. Counts and words only; paths stay inside the findings. */
+function mergeHealth(parts: HealthResult[]): HealthResult {
+  const findings = parts.flatMap((p) => p.findings)
+  return {
+    checked: parts.reduce((n, p) => n + p.checked, 0),
+    couldNotRead: parts.flatMap((p) => p.couldNotRead),
+    findings,
+    stopped: parts.some((p) => p.stopped),
+    stoppedBecause: parts.find((p) => p.stoppedBecause)?.stoppedBecause,
+    many: findings.filter((f) => f.severity === 'damaged').length >= MANY_DAMAGED,
+  }
+}
+
+/*
  * Games that are not whole. The check reads each game's file; the list of rows is kept here, and the window only
  * sends row numbers back. "Put aside" uses the same set-aside plan as the games list (changes.ts), so History can undo it.
  */
@@ -328,5 +378,5 @@ const completeUndo: ToolAction = async (context) => {
 
 export const tool: MainTool = {
   id: 'check-up',
-  actions: { run, look, backup, speedPreview, speedStart, save, damaged, completeCheck, completePreview, completeApply, completeUndo }
+  actions: { run, look, backup, speedPreview, speedStart, save, damaged, problems, completeCheck, completePreview, completeApply, completeUndo }
 }

@@ -93,7 +93,14 @@ help_line() {
 status_change_help() {
   local choice
   [ "$HELP_SOURCE" = computer ] && return 0
-  choice=$(ui_menu "Change how much it does? Nothing changes until you choose." "Do it for me" "Let me decide" "Not now") || return 0
+  # The way already chosen is the likely entry: it is the saved answer, so it is a safe source.
+  local now=""
+  case "$HELP_LEVEL" in auto) now="Do it for me" ;; technical) now="Let me decide" ;; esac
+  if [ -n "$now" ]; then
+    choice=$(MENU_DEFAULT="$now" MENU_REASON="The way you chose is already selected here." ui_menu "Change how much it does? Nothing changes until you choose." "Do it for me" "Let me decide" "Not now") || return 0
+  else
+    choice=$(ui_menu "Change how much it does? Nothing changes until you choose." "Do it for me" "Let me decide" "Not now") || return 0
+  fi
   case "$choice" in
     "Do it for me") save_help_answer auto && HELP_LEVEL=auto && HELP_SOURCE=handheld ;;
     "Let me decide") save_help_answer technical && HELP_LEVEL=technical && HELP_SOURCE=handheld ;;
