@@ -135,7 +135,7 @@ export interface GameCheckReport {
 export type GameFixOutcome =
   | { status: 'done'; undoId: string | null }
   | { status: 'changed' }
-  | { status: 'failed'; reason: 'card-full' | 'card-removed' | 'not-supported' | 'other' }
+  | { status: 'failed'; reason: 'card-full' | 'card-removed' | 'not-supported' | 'card-file-list' | 'other' }
 
 /** Games the menu lists as played. Cards sold with games on them often carry someone else's history. */
 export interface LastPlayedPlan {
