@@ -6,7 +6,8 @@
  * Destructive. The disk is named only by the id that the guard has just checked again. Formatting cannot be undone:
  * the History list does not record it, and the screens say so before the person confirms.
  */
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { writeVerified } from '../verified-write'
+import { mkdir, readdir, readFile, rm } from 'node:fs/promises'
 import { realpathOfNearest } from '../real-path'
 import { listDrives as realListDrives } from '../drives'
 import type { Drive } from '../types'
@@ -125,10 +126,9 @@ export async function checkFormattedCard(
     if (missing.length) return { ok: false, text: `Some folders are missing from the card: ${missing.join(', ')}. It is not ready.` }
     const testName = `${root}/rk3326-format-check.txt`
     const token = newToken()
-    await writeFile(testName, token, { flag: 'wx' })
-    const back = await readFile(testName, 'utf8')
+    // Written, flushed and read back with SHA-256 compared (verified-write.ts). A difference throws: the card is not ready.
+    await writeVerified({ path: testName, data: Buffer.from(token, 'utf8') })
     await rm(testName, { force: true })
-    if (back !== token) return { ok: false, text: 'A test file on the card did not read back the same. It is not ready.' }
   } catch {
     return { ok: false, text: "The card couldn't be written to and read back, so it can't be checked. It is not ready." }
   }

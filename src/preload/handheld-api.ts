@@ -63,7 +63,10 @@ const progressListener = (channel: string) => (callback: (progress: BackupProgre
 
 export type RecipeLook =
   | { status: 'unreadable' | 'differs'; reason: string }
-  | { status: 'read'; size: number; biosMissing: boolean; archiveDamaged: boolean; notes: string[] }
+  | { status: 'read'; size: number; biosMissing: boolean; archiveDamaged: boolean; notes: string[]; fixes?: RecipeKnownFixes }
+/** Known fixes for this exact file (matched by name, size and checksum). Words only: no paths or checksums. */
+export interface RecipeKnownFixView { id: string; title: string; seen: string; check: string; undo: string; readOnly: boolean }
+export interface RecipeKnownFixes { offer: RecipeKnownFixView[]; readOnly: RecipeKnownFixView[] }
 export type RecipeOpen =
   | { status: 'ok'; token: string; title: string; system: string; why: string; brokeAt: string; emulatorVersion: string; kind: string; changedBytes: number | null }
   | { status: 'failed'; reason: string }
@@ -78,7 +81,14 @@ export interface RecipeOptions {
   /** The system this card seems to be, from its layout. Null when not recognised. */
   preselect: string | null
   emulators: { emulator: string; core: string | null; label: string }[]
+  /** The suggested emulator with its reason, or the words that say why none is suggested (a broken disc, a PSP game). */
+  suggestion: RecipeSuggestion | null
 }
+export type RecipeSuggestion =
+  | { kind: 'filled'; value: { emulator: string; core: string | null }; label: string; reason: string }
+  | { kind: 'kept'; value: { emulator: string; core: string | null }; label: string; reason: string }
+  | { kind: 'problem'; text: string }
+  | { kind: 'leave'; reason: string }
 export type RecipeEmulatorTry = { status: 'done'; undoId: string } | { status: 'failed'; reason: string } | { status: 'busy' }
 export interface RecipeSaveInput {
   why: string

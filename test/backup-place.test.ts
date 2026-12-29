@@ -229,8 +229,8 @@ describe('checkPlace: refusals', () => {
     expect((await checkPlace(newFolder, rules({ appFolders: [root], home }))).ok).toBe(true)
   })
 
-  // The list of mounts is Linux's own (/proc/mounts), with Linux paths. Windows shares have their own test.
-  it.skipIf(process.platform === 'win32')('refuses a Linux network share that is mounted', async () => {
+  // The list of mounts is Linux's own (/proc/mounts), with Linux paths. Other systems have their own tests.
+  it.skipIf(process.platform !== 'linux')('refuses a Linux network share that is mounted', async () => {
     const share = join(root, 'share')
     await mkdir(join(share, 'sub'), { recursive: true })
     const mounts = parseMounts(`//nas/backups ${share} cifs rw 0 0\n/dev/sda1 / ext4 rw 0 0`)

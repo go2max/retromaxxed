@@ -122,6 +122,12 @@ function SshSwitch({ driveId, run }: ToolScreenProps) {
 
   return (
     <div className="ssh-switch">
+      <section className="section" aria-label="What SSH is">
+        <p className="muted small">
+          SSH lets a terminal on this computer open the handheld over the network. It is off unless you turn it on here. Nothing is turned on for
+          you, and it is never suggested. Turning it on opens the handheld to the network, so only do it on a network you trust.
+        </p>
+      </section>
       <section className="section" aria-label="State">
         <p role="status">{stateWords(view)}</p>
         {view?.kind === 'on' && view.address && (

@@ -450,6 +450,7 @@ function Backups({
           )}
           {restoring && shown.find((b) => b.name === restoring) && (
             <BackupRestorePanel
+              key={`${driveId}|${restoring}`}
               driveId={driveId}
               name={restoring}
               when={WHEN.format(new Date(shown.find((b) => b.name === restoring)!.created))}

@@ -594,7 +594,8 @@ describe('many files as one change', () => {
     expect(change.files).toBe(5001)
     expect(await undoChange(drive, change.id)).toEqual({ status: 'done', files: 5001 })
     expect(await snapshot(card)).toEqual(before)
-  }, 180_000)
+    // 5,000 files are written one by one and made safe on the disk each time. Slow Windows disks need several minutes.
+  }, 600_000)
 
   it('a damaged or missing list file makes Undo refuse, and removes nothing', async () => {
     const { drive, id } = await installed('Dmg', THREE('Dmg'))

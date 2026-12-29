@@ -232,7 +232,9 @@ export function NextStep({ props, step, label = 'Next' }: { props: StepProps; st
 /** A progress bar for one job. Shown only while that job runs. The time left comes from the samples kept for it. */
 export function JobProgress({ progress, label }: { progress: Progress | null; label: string }) {
   if (!progress) return null
-  const detail = progress.stage ? stageText(progress.stage) : null
+  // The stage is the label when the caller uses it as one: say it once, not twice.
+  const stage = progress.stage ? stageText(progress.stage) : null
+  const detail = stage !== null && stage !== label ? stage : null
   return (
     <div className="backup-progress" role="status" aria-live="polite">
       <span>
