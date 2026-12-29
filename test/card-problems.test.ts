@@ -71,7 +71,7 @@ describe('one list of a card\'s problems, worst first', () => {
     expect(problems.find((p) => p.id === 'wrong-clock')!.link).toBeNull()
     // No file name or path is shown in any sentence.
     expect(JSON.stringify(list)).not.toContain('made-up')
-    expect(list.notes.some((n) => /Save settings:/.test(n))).toBe(true)
+    expect(list.notes.some((n) => /Save settings come from/.test(n))).toBe(true)
   })
 
   it('a healthy card with 40,000 files gives no false alarm, and the check can be stopped', async () => {
@@ -142,3 +142,36 @@ describe('a clean card', () => {
     expect(list.ok).toEqual(['Card file list', 'Damaged files', 'Clock', 'Duplicate games', 'Mac leftovers'])
   })
 })
+
+describe('Space Saver lines: one entry per kind', () => {
+  const line = (id: 'duplicates' | 'mac-leftovers' | 'unused-pictures' | 'unused-videos', status: 'found' | 'unreadable' | 'nothing', files = 2) => ({
+    id,
+    label: id,
+    sureness: 'safe' as const,
+    where: 'Space Saver',
+    status,
+    bytes: files * 1024,
+    files: status === 'unreadable' ? 0 : files,
+    problem: null,
+  })
+  it('unused pictures and videos are not shown as duplicate games, found or unreadable', () => {
+    const space: SpaceSaverReport = { lines: [line('unused-pictures', 'found', 5), line('unused-videos', 'unreadable')], totalBytes: 0, totalFiles: 0, notes: [] }
+    const list = buildProblemList({ partitions: [], health: health({}), space })
+    expect(list.items.some((i) => i.title === 'Duplicate games')).toBe(false)
+    expect(list.ok).not.toContain('Duplicate games')
+  })
+  it('a kind that appears twice is one entry: found and unreadable never both show as duplicate games', () => {
+    const space: SpaceSaverReport = { lines: [line('duplicates', 'found', 3), line('duplicates', 'unreadable')], totalBytes: 0, totalFiles: 0, notes: [] }
+    const list = buildProblemList({ partitions: [], health: health({}), space })
+    const dupes = list.items.filter((i) => i.title === 'Duplicate games')
+    expect(dupes).toHaveLength(1)
+    expect(dupes[0]!.status).toBe('problem')
+  })
+  it('the unknown group uses one short line per item, and the damaged count says the true number', () => {
+    const list = buildProblemList({ partitions: [], health: health({ couldNotRead: ['made-up-folder'] }), space: emptySpace() })
+    const u = list.items.find((i) => i.status === 'unknown')!
+    expect(u.short).toMatch(/^Damaged files: /)
+    expect(u.short!.length).toBeLessThan(70)
+  })
+})
+

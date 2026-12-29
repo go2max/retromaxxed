@@ -588,6 +588,16 @@ export interface HandheldReport {
   savesOnClose: boolean | null
 }
 
+/** The autosave reading from helper.json: a whole number of seconds, or null when missing or not a number. */
+export function autosaveOf(text: string): number | null {
+  try {
+    const value = (JSON.parse(text) as { autosave?: unknown }).autosave
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 999_999 ? value : null
+  } catch {
+    return null
+  }
+}
+
 export async function readHandheldReport(drive: Drive): Promise<HandheldReport | null> {
   try {
     const card = await cardFor(drive)
@@ -595,13 +605,16 @@ export async function readHandheldReport(drive: Drive): Promise<HandheldReport |
     const settingsFile = await readFileSafely(join(card.root, FOLDER, SETTINGS), MAX_SETTINGS_BYTES)
     if (settingsFile.kind !== 'file') return null
     const parsed = parseFull(settingsFile.text)
-    const autosave = parsed.kept.map((line) => /^autosave=([0-9]{1,6})$/.exec(line)).find((m) => m !== null)
     const tool = await readFileSafely(join(card.root, TOOLS, HELPER_FILE), MAX_HELPER_BYTES)
+    // The handheld writes its autosave reading into helper.json at each start (boot.sh, autosave_reading), only when
+    // both RetroArch configs agree. A missing or unreadable reading is null: not known.
+    const status = await readFileSafely(join(card.root, FOLDER, STATUS), MAX_STATUS_BYTES)
+    const autosave = status.kind === 'file' ? autosaveOf(status.text) : null
     return {
       helperOnCard: tool.kind === 'file' && tool.text.includes(MARKER),
       setClock: parsed.settings.setClock,
       timeZone: parsed.settings.timeZone,
-      savesOnClose: autosave ? autosave[1] === '0' : null,
+      savesOnClose: autosave === null ? null : autosave === 0,
     }
   } catch {
     return null

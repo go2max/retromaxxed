@@ -13,7 +13,7 @@
  *   - Only counts and plain words: no file names, no paths.
  */
 import { DIRTY_SENTENCE } from './exfat-check'
-import { MANY_DAMAGED, type HealthResult } from './card-scan'
+import type { HealthResult } from './card-scan'
 import type { SpaceLine, SpaceSaverReport } from './space-saver'
 import { clockAsk } from './clock-match'
 import type { PartitionCheck } from './write-gate'
@@ -36,6 +36,8 @@ export interface Problem {
   sentence: string
   /** How many files, partitions or lines it is about; null when it is not a count. */
   count: number | null
+  /** One short line, for the "couldn't check" group. Only on unknown items. */
+  short?: string
   /** What to do, in plain words. */
   what: string
   link: ProblemLink | null
@@ -93,7 +95,7 @@ const TITLES = {
   'save-settings': 'Save settings',
 } as const
 
-export const SAVE_SETTINGS_NOTE = 'Save settings: the list says only whether the handheld app is set to write in-game saves as you play. "Why no save" checks the rest.'
+export const SAVE_SETTINGS_NOTE = 'Save settings come from the handheld app\'s report at its last start. "Why no save" looks at each game.'
 export const CLOCK_NOT_ASKED_NOTE = 'The clock is not in this list, because it was not asked here. Check it on the Handheld tab.'
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? `1 ${one}` : `${n.toLocaleString('en-US')} ${many}`)
@@ -158,8 +160,8 @@ export function buildProblemList(input: ProblemInputs): ProblemList {
         sentence: `${plural(damaged, 'file', 'files')} ${damaged === 1 ? 'is' : 'are'} damaged: shorter than the header says, or not what the name says.`,
         count: damaged,
         what: health.many
-          ? `${MANY_DAMAGED}+ files are damaged. Back up what is on this card first. Install nothing more on it. Use a new card for anything else. Damaged files do not on their own prove the card is worn out or fake.`
-          : 'Copy each damaged file again from its original download, then check it. The damaged-files list on the Check-up page names each one.',
+          ? 'Back up what is on this card first. Then check each damaged file. If new ones keep appearing after you copy files again, the card itself may be the cause.'
+          : 'Back up the card first. Then copy each damaged file again from its original download and check it.',
         link: { toolId: 'check-up', label: 'Check-up: damaged files' },
       })
     }
@@ -208,10 +210,15 @@ export function buildProblemList(input: ProblemInputs): ProblemList {
   if (input.space === undefined || input.space === null) {
     add(unknown('card-read', TITLES.duplicates, "Couldn't check for duplicates or Mac leftovers.", 'Run Space Saver again.', { toolId: 'space-saver', label: 'Space Saver' }))
   } else {
+    // One entry per kind: a kind that appears twice in the report is counted once, from its first line.
+    const seen = new Set<string>()
     for (const line of input.space.lines) {
+      if (line.id !== 'duplicates' && line.id !== 'mac-leftovers') continue
+      if (seen.has(line.id)) continue
+      seen.add(line.id)
       const mapped = spaceProblem(line)
       if (mapped) add(mapped)
-      else if (line.status === 'nothing') ok.push(TITLES[line.id === 'mac-leftovers' ? 'mac-leftovers' : 'duplicates'])
+      else if (line.status === 'nothing') ok.push(TITLES[line.id])
     }
   }
 
@@ -241,11 +248,22 @@ export function buildProblemList(input: ProblemInputs): ProblemList {
 }
 
 function unknown(id: ProblemId, title: string, sentence: string, what: string, link: ProblemLink | null, count: number | null = null): Problem {
-  return { id, rank: RANK[id], status: 'unknown', title, sentence, count, what, link: link && link.toolId ? link : null }
+  return { id, rank: RANK[id], status: 'unknown', title, sentence, count, what, link: link && link.toolId ? link : null, short: `${title}: ${shortWords(sentence)}` }
+}
+
+/** The few words an unknown item needs in the "couldn't check" group. */
+function shortWords(sentence: string): string {
+  if (/stopped early/.test(sentence)) return 'stopped early, the rest not checked'
+  if (/could not be read, so/.test(sentence)) return 'some files not read, so not known'
+  if (/not say when/.test(sentence)) return 'not known from the settings'
+  if (/read the|couldn't read|Couldn't read/i.test(sentence)) return "couldn't be read"
+  return "couldn't be checked"
 }
 
 function spaceProblem(line: SpaceLine): Problem | null {
-  const id: 'duplicates' | 'mac-leftovers' = line.id === 'mac-leftovers' ? 'mac-leftovers' : 'duplicates'
+  // Only two Space Saver lines are in this list. Other lines (unused pictures and videos) are not problems here.
+  if (line.id !== 'duplicates' && line.id !== 'mac-leftovers') return null
+  const id: 'duplicates' | 'mac-leftovers' = line.id
   const size = line.bytes >= MB ? `${(line.bytes / MB).toFixed(1)} MB` : `${Math.max(1, Math.round(line.bytes / 1024))} KB`
   if (line.status === 'unreadable') {
     return unknown('card-read', TITLES[id], `Couldn't read the ${id === 'duplicates' ? 'duplicate games' : 'Mac leftovers'} list, so it is not known. This is not the same as fine.`, 'Run Space Saver again.', { toolId: 'space-saver', label: 'Space Saver' })

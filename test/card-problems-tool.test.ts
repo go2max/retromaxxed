@@ -48,7 +48,9 @@ async function allFaultsCard(): Promise<{ drive: Drive; vault: string }> {
   await writeFile(join(games, 'gba', 'Made Up (Europe).gba'), 'made-up game')
   await writeFile(join(games, 'gba', '._Made Up (USA).gba'), Buffer.from([0x00, 0x05, 0x16, 0x07, 0, 0, 0, 0]))
   // The handheld app's report: a wrong time zone and saves only on closing.
-  await writeFile(join(games, 'rk3326-studio', 'settings.conf'), 'timezone=Europe/London\nautosave=0\n')
+  await writeFile(join(games, 'rk3326-studio', 'settings.conf'), 'timezone=Europe/London\n')
+  // The autosave reading the handheld writes at each start (boot.sh): 0 means saves only on closing.
+  await writeFile(join(games, 'rk3326-studio', 'helper.json'), JSON.stringify({ format: 1, autosave: 0 }))
   await writeFile(join(games, 'tools', 'RK3326 Studio.sh'), '# Version: 0.3.0\n# RK3326 Studio\n')
   const size = 8 * 1024 * 1024 * 1024
   const drive: Drive = {
@@ -142,5 +144,21 @@ describe('check-up: the one list, through the tool', () => {
     controller.abort()
     const out = (await tool.actions.problems!(context(drive, vault, controller.signal), undefined)) as { status: string }
     expect(out.status).toBe('stopped')
+  })
+
+  it('a report without an autosave number: save settings are unknown, never fine', async () => {
+    const { drive, vault } = await allFaultsCard()
+    await writeFile(join(drive.partitions[1]!.mountPath!, 'rk3326-studio', 'helper.json'), JSON.stringify({ format: 1 }))
+    const out = (await tool.actions.problems!(context(drive, vault), undefined)) as { items: { title: string; status: string; short?: string }[]; ok: string[] }
+    expect(out.items.some((i) => i.title === 'Save settings' && i.status === 'unknown')).toBe(true)
+    expect(out.ok).not.toContain('Save settings')
+  })
+
+  it('a save setting of 60 seconds is fine; only 0 means saves only on closing', async () => {
+    const { drive, vault } = await allFaultsCard()
+    await writeFile(join(drive.partitions[1]!.mountPath!, 'rk3326-studio', 'helper.json'), JSON.stringify({ format: 1, autosave: 60 }))
+    const out = (await tool.actions.problems!(context(drive, vault), undefined)) as { items: { title: string }[]; ok: string[] }
+    expect(out.items.some((i) => i.title === 'Save settings')).toBe(false)
+    expect(out.ok).toContain('Save settings')
   })
 })

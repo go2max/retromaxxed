@@ -16,17 +16,19 @@
 
 ## Decisions
 - Clock: from the handheld report on the card. No report: "not asked" (a note, no item).
-- Save settings: the report's `autosave=0` line means saves only on closing. No such line: unknown. The handheld app does not write that line today, so this is unknown on every real card until it does. Not changed here: it needs the handheld app to write the line.
-- The save-settings button goes to "Why no save"; the Saves tab's own text mentions a setting ("Write in-game saves to the card") that the handheld app does not have.
+- Save settings: `boot.sh` writes `"autosave": <n>` into helper.json at each start, only when both RetroArch configs agree on `autosave_interval`. `0` means saves only on closing. No number: unknown.
+- The save-setting name is the one in data/handheld-settings.json: "Write in-game saves to the card" (group Saving).
 - Unknown items sort after every problem and never say "fine".
 
 ## Tests
 - `test/card-problems.test.ts`: made-up card with every fault; 40,000 healthy files (no false alarm, stoppable); unknown never fine.
 - `test/card-problems-tool.test.ts`: made-up all-faults card through the `problems` action: eight problems in the defined order; no report → clock not asked, save setting unknown; not a card → refused; stopped → stopped.
 - Broke the "ok" rule once: two tests failed.
+- Duplicate bug: Space Saver's unused-videos line (unreadable) and unused-pictures line were both labelled "Duplicate games". Only duplicates and Mac leftovers are read now, one entry per kind. Tests: `card-problems` Space Saver group.
+- Boot-script reading: `test/helper-status-boot.test.ts` (both configs agree; differ; one missing; not digits).
 
 ## Pictures
-- Real app, sample card with made-up faults on its games folder, light 1080 and dark 640: `work/362/shots-problems/01-problems-1080-light.png`, `02-problems-640-dark.png` (scratch folder, not in git). The sample card is not exFAT, so the file-list and shut-down items are not in those pictures (they are in the tool test).
+- Real app, sample card with made-up faults: `work/362/shots-calm/01-problems-1080-light.png`, `02-problems-640-dark.png`, `03-map-of-card-1080-light.png` (scratch, not in git). The sample card is not exFAT, so file-list and shut-down items are not in the pictures (the tool test has them).
 - The Stop state and the "Nothing found" line were not pictured.
 
 ## Not done / not tested

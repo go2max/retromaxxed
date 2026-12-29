@@ -2094,8 +2094,22 @@ plymouth_title() {
   return 0
 }
 
+# The RetroArch autosave interval (in-game saves written to the card, in seconds; 0 is off), as digits, when both
+# retroarch.cfg files say the same. Prints nothing when they differ, when one is missing, or when a value is not digits.
+autosave_reading() {
+  local cfg v first="" n=0
+  for cfg in "${RETROARCH_CFGS[@]}"; do
+    v=$(sed -n 's/^autosave_interval *= *"\([0-9]\{1,6\}\)"[[:space:]]*$/\1/p' "$cfg" 2>/dev/null | head -n 1)
+    [ -n "$v" ] || return 0
+    if [ -z "$first" ]; then first=$v; elif [ "$v" != "$first" ]; then return 0; fi
+    n=$((n + 1))
+  done
+  [ "$n" -gt 0 ] && printf '%s' "$first"
+  return 0
+}
+
 write_status() { # theme
-  local base system title screen time tmp="$CARD/helper.json.tmp"
+  local base system title screen time auto auto_line="" tmp="$CARD/helper.json.tmp"
   # PRETTY_NAME says what the system is based on (Debian, Ubuntu). The name is the title in the plymouth theme file.
   base=$(sed -n 's/^PRETTY_NAME="\(.*\)"$/\1/p' "$FS/etc/os-release" 2>/dev/null | tr -cd 'A-Za-z0-9 ._()-' | head -c 80)
   system="$base"
@@ -2103,9 +2117,11 @@ write_status() { # theme
   [ -n "$title" ] && system="$title"
   screen=$({ tr -cd '0-9,' < "$FS/sys/class/graphics/fb0/virtual_size"; } 2>/dev/null | head -c 20)
   time=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-  printf '{\n  "format": 1,\n  "version": "%s",\n  "system": "%s",\n  "base": "%s",\n  "screen": "%s",\n  "theme": "%s",\n  "backgrounds": "%s",\n  "screensaver": %s,\n  "recordGames": %s,\n  "time": "%s"\n}\n' \
+  auto=$(autosave_reading)
+  [ -n "$auto" ] && auto_line=$'  "autosave": '"$auto"$',\n'
+  printf '{\n  "format": 1,\n  "version": "%s",\n  "system": "%s",\n  "base": "%s",\n  "screen": "%s",\n  "theme": "%s",\n  "backgrounds": "%s",\n  "screensaver": %s,\n  "recordGames": %s,\n%s  "time": "%s"\n}\n' \
     "$HELPER_VERSION" "$system" "$base" "$screen" "${1:-}" "$BACKGROUNDS" "$([ "$SCREENSAVER" = 1 ] && echo true || echo false)" \
-    "$([ "$RECORD" = 1 ] && echo true || echo false)" "$time" > "$tmp" && mv -f -- "$tmp" "$CARD/helper.json"
+    "$([ "$RECORD" = 1 ] && echo true || echo false)" "$auto_line" "$time" > "$tmp" && mv -f -- "$tmp" "$CARD/helper.json"
 }
 
 

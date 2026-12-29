@@ -15,6 +15,7 @@ interface ProblemItem {
   count: number | null
   what: string
   link: { toolId: string; label: string } | null
+  short?: string
 }
 
 interface ListValue {
@@ -101,9 +102,7 @@ export function ProblemList({
           Look again
         </button>
       </div>
-      {nothing ? (
-        <p className="problem-none">Nothing found in what could be read.</p>
-      ) : null}
+      {nothing && <p className="problem-none">Nothing found in what could be read.</p>}
       {problems.length > 0 && (
         <ol className="problem-items">
           {problems.map((item) => (
@@ -112,20 +111,29 @@ export function ProblemList({
         </ol>
       )}
       {unknown.length > 0 && (
-        <>
-          <h4 className="problem-unknown-head">Couldn't check (not known to be fine)</h4>
-          <ul className="problem-items problem-unknown">
+        <details className="problem-unknown">
+          <summary>
+            {unknown.length === 1 ? "1 thing couldn't be checked" : `${unknown.length} things couldn't be checked`}
+          </summary>
+          <ul className="problem-unknown-list">
             {unknown.map((item, i) => (
-              <ProblemRow key={`${item.id}-${i}`} item={item} openTool={openTool} />
+              <li key={`${item.id}-${i}`}>
+                <p className="problem-short">{item.short ?? item.title}</p>
+                {item.link && item.link.toolId && openTool && (
+                  <p className="problem-action">
+                    <button type="button" className="outline" onClick={() => openTool(item.link!.toolId)}>
+                      Open {item.link.label}
+                    </button>
+                  </p>
+                )}
+              </li>
             ))}
           </ul>
-        </>
+        </details>
       )}
-      {value.ok && value.ok.length > 0 && (
-        <p className="muted small">Checked, nothing found: {value.ok.join(', ')}.</p>
-      )}
+      {value.ok && value.ok.length > 0 && <p className="muted small problem-note">Checked, nothing found: {value.ok.join(', ')}.</p>}
       {(value.notes ?? []).map((note) => (
-        <p key={note} className="muted small">
+        <p key={note} className="muted small problem-note">
           {note}
         </p>
       ))}
@@ -136,14 +144,14 @@ export function ProblemList({
 function ProblemRow({ item, openTool }: { item: ProblemItem; openTool?: (id: string) => void }) {
   return (
     <li className="problem-item">
-      <div>
-        <span className="row-name">{item.title}</span>
-        {item.count !== null && <span className="muted small"> · {item.count.toLocaleString('en-US')}</span>}
-      </div>
+      <h4 className="problem-title">
+        {item.title}
+        {item.count !== null && <span className="problem-count"> · {item.count.toLocaleString('en-US')}</span>}
+      </h4>
       <p className="problem-sentence">{item.sentence}</p>
       <p className="problem-what">{item.what}</p>
       {item.link && item.link.toolId && openTool && (
-        <p>
+        <p className="problem-action">
           <button type="button" className="outline" onClick={() => openTool(item.link!.toolId)}>
             Open {item.link.label}
           </button>
