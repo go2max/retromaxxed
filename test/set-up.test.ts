@@ -27,8 +27,8 @@ describe('set up my handheld', () => {
     const app = readFileSync(join(ROOT, 'src/renderer/src/App.tsx'), 'utf8')
     const setup = readFileSync(join(ROOT, 'src/renderer/src/setup/SetUp.tsx'), 'utf8')
     expect(app).toContain('window.studio.scanCard(driveId)')
-    // Only the existing backup place calls: status, and the same chooser that Settings uses.
+    // Only the backup place calls (status and the Settings chooser) and the read-only room check.
     const calls = [...setup.matchAll(/window\.studio\.(\w+)\(/g)].map((m) => m[1])
-    expect([...new Set(calls)].sort()).toEqual(['backupPlaceChoose', 'backupPlaceStatus'])
+    expect([...new Set(calls)].sort()).toEqual(['backupPlaceChoose', 'backupPlaceStatus', 'backupRoom'])
   })
 })

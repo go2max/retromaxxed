@@ -143,6 +143,7 @@ const api = {
   listCards: (): Promise<Drive[]> => ipcRenderer.invoke('cards:list'),
   scanCard: (id: string): Promise<CardReport | null> => ipcRenderer.invoke('cards:scan', id),
   cardKinds: (): Promise<{ id: string; name: string; kind: CardLayout; empty: boolean | null }[]> => ipcRenderer.invoke('cards:kinds'),
+  backupRoom: (id: string): Promise<{ neededBytes: number } | null> => ipcRenderer.invoke('backup:room', id),
   setCardKind: (id: string, kind: CardLayout): Promise<boolean> => ipcRenderer.invoke('cards:set-kind', id, kind),
   openSample: (): Promise<CardReport> => ipcRenderer.invoke('cards:sample'),
   planBackup: (id: string): Promise<BackupPlan | null> => ipcRenderer.invoke('backup:plan', id),

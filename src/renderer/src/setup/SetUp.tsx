@@ -22,6 +22,24 @@ export function SetUp({ cards, onPick }: { cards: SetUpCard[]; onPick: (driveId:
   const [placeFailed, setPlaceFailed] = useState(false)
   const [asked, setAsked] = useState(false)
   const [note, setNote] = useState<string | null>(null)
+  // What each card's files backup needs, from the plan. Undefined until it is worked out; null when it can't be told.
+  const [needed, setNeeded] = useState<Record<string, number | null | undefined>>({})
+  const [tick, setTick] = useState(0)
+  const cardKey = cards.map((c) => c.id).join('\n')
+  useEffect(() => {
+    let alive = true
+    setNeeded({})
+    for (const card of cards) {
+      const asked = window.studio.backupRoom(card.id)
+      asked
+        .then((r) => alive && setNeeded((prev) => ({ ...prev, [card.id]: r ? r.neededBytes : null })))
+        .catch(() => alive && setNeeded((prev) => ({ ...prev, [card.id]: null })))
+    }
+    return () => {
+      alive = false
+    }
+    // A card plugged in or out, or "Check again", starts the checks again.
+  }, [cardKey, tick])
 
   const loadPlace = () => {
     setPlaceFailed(false)
@@ -33,7 +51,9 @@ export function SetUp({ cards, onPick }: { cards: SetUpCard[]; onPick: (driveId:
   const start = setUpStart(cards.map((c) => c.id))
   const roomFor = (card: SetUpCard): RoomCheck => {
     if (!place || place.kind !== 'ok') return { status: 'unknown' }
-    return roomCheck(card.size, place.freeBytes)
+    const bytes = needed[card.id]
+    if (bytes === undefined) return { status: 'unknown' }
+    return roomCheck(bytes, place.freeBytes)
   }
   const placeReady = place?.kind === 'ok'
   const roles = cardRoles(cards.map((c) => ({ id: c.id, name: c.name, size: c.size, hasSystem: c.hasSystem, empty: c.empty })))
@@ -71,7 +91,13 @@ export function SetUp({ cards, onPick }: { cards: SetUpCard[]; onPick: (driveId:
             <button className="outline" onClick={() => void changePlace()}>
               Choose another place
             </button>
-            <button className="link" onClick={loadPlace}>
+            <button
+              className="link"
+              onClick={() => {
+                loadPlace()
+                setTick((t) => t + 1)
+              }}
+            >
               Check again
             </button>
           </p>
@@ -113,8 +139,9 @@ export function SetUp({ cards, onPick }: { cards: SetUpCard[]; onPick: (driveId:
                   </span>
                   <span className="value muted">
                     {room.status === 'ok' && 'Room for its backup'}
+                    {room.status === 'unknown' && needed[card.id] === undefined && 'Working out the room for its backup…'}
                     {room.status === 'short' && `Needs ${roomWords(room.missingBytes)} more room for its backup`}
-                    {room.status === 'unknown' && "Can't tell if there is room. Check the place again."}
+                    {room.status === 'unknown' && needed[card.id] !== undefined && "Can't tell if there is room. Check the place again."}
                   </span>
                   <button className="outline" disabled={blocked} onClick={() => onPick(card.id)}>
                     This is the handheld's card
