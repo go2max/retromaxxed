@@ -26,7 +26,7 @@ games_where_lines() {
 
 # "This computer may connect" (issue #32). Read only from the answer file, after strict checks: six exact lines, state
 # on, an IPv4 address, a port, a SHA256 fingerprint, a day. Anything odd, a link, or an "off" answer shows nothing.
-# The short code comes from the same digest as the desktop's code, so the person can compare the two.
+# The short code (16 hex digits, four groups) comes from the same digest as the desktop's code, so the two can be compared.
 ssh_status_lines() {
   local f="$CARD/ssh-answer.txt" addr port fp day digest short a b c d n mo dd
   local re_ip='^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$' re_port='^[0-9]{1,5}$'
@@ -48,9 +48,9 @@ ssh_status_lines() {
   # A real calendar month and day (the year is only checked for its shape).
   mo=${day:5:2}; dd=${day:8:2}
   [ "$((10#$mo))" -ge 1 ] && [ "$((10#$mo))" -le 12 ] && [ "$((10#$dd))" -ge 1 ] && [ "$((10#$dd))" -le 31 ] || return 0
-  digest=$(printf '%s=' "${fp#SHA256:}" | base64 -d 2>/dev/null | od -An -tx1 -N4 2>/dev/null | tr -d ' \n' | tr 'a-f' 'A-F') || return 0
-  [ "${#digest}" = 8 ] || return 0
-  short="${digest:0:4}-${digest:4:4}"
+  digest=$(printf '%s=' "${fp#SHA256:}" | base64 -d 2>/dev/null | od -An -tx1 -N8 2>/dev/null | tr -d ' \n' | tr 'a-f' 'A-F') || return 0
+  [ "${#digest}" = 16 ] || return 0
+  short="${digest:0:4}-${digest:4:4}-${digest:8:4}-${digest:12:4}"
   printf '%s\n' "This computer may connect: on" "Address: $addr" "Code: $short" "As of: $day"
 }
 

@@ -16,6 +16,9 @@ export const KEY_NAME = 'id_ed25519'
 export const KNOWN_HOSTS_NAME = 'known_hosts'
 const COMMAND_TIMEOUT_MS = 10_000
 
+/** The line the handheld writes when it could not set SSH up on a system without the parts. */
+export const CHANGE_LINE_TEXT = 'SSH could not be set up: this system does not have the parts it needs. Nothing was changed.'
+
 /* ---- Running fixed commands ---- */
 
 export type RunResult =
@@ -70,11 +73,11 @@ export function fingerprintOf(keyBase64: string): string {
   return `SHA256:${digest}`
 }
 
-/** The short code shown for comparison: the first four bytes of the same digest, as eight hex digits in two groups. */
+/** The short code shown for comparison: the first eight bytes of the same digest, as 16 hex digits in four groups. */
 export function shortCodeOf(fingerprint: string): string {
   const digest = Buffer.from(fingerprint.replace(/^SHA256:/, '') + '=', 'base64')
-  const hex = digest.subarray(0, 4).toString('hex').toUpperCase()
-  return `${hex.slice(0, 4)}-${hex.slice(4)}`
+  const hex = digest.subarray(0, 8).toString('hex').toUpperCase()
+  return [hex.slice(0, 4), hex.slice(4, 8), hex.slice(8, 12), hex.slice(12, 16)].join('-')
 }
 
 /** Reads ssh-keyscan's output: comment lines and exactly one ed25519 key line. Anything else is refused. */
@@ -102,46 +105,56 @@ export function quotePowerShell(path: string): string {
   return `'${path.replace(/'/g, "''")}'`
 }
 
-/** The command the person can paste into a terminal to connect, for this computer's system. */
-export function terminalCommand(platform: string, keyPath: string, knownHostsPath: string, address: string): string {
-  const quote = platform === 'win32' ? quotePowerShell : quotePosix
-  return [
-    'ssh',
-    '-i',
-    quote(keyPath),
-    '-o',
-    'IdentitiesOnly=yes',
-    '-o',
-    `UserKnownHostsFile=${quote(knownHostsPath)}`,
-    `ark@${address}`
-  ].join(' ')
-}
+/* ---- The ssh config file: our own, in the app's data folder ---- */
 
-/* ---- The ssh call used to check the connection ---- */
+export const CONFIG_NAME = 'ssh-config'
+export const HOST_ALIAS = 'handheld'
 
 /**
- * The exact argument list for the check. Our key only, our known hosts only, host key must match, no passwords, no agent,
- * no forwarding, an empty config file, and the command "true". `nullConfig` is NUL on Windows, /dev/null elsewhere.
+ * A path as one double-quoted value in an ssh config file. Refused when it could break the file: a double quote, a line
+ * break, or "${". A percent sign is written %% (ssh reads % as a token). Windows paths use forward slashes.
  */
-export function checkArgs(keyPath: string, knownHostsPath: string, nullConfig: string, address: string): string[] {
-  return [
-    '-i', keyPath,
-    '-o', 'IdentitiesOnly=yes',
-    '-o', `UserKnownHostsFile=${knownHostsPath}`,
-    '-o', 'StrictHostKeyChecking=yes',
-    '-o', 'BatchMode=yes',
-    '-o', 'PasswordAuthentication=no',
-    '-o', 'ForwardAgent=no',
-    '-o', 'ClearAllForwardings=yes',
-    '-o', 'ConnectTimeout=5',
-    '-F', nullConfig,
-    `ark@${address}`,
-    'true'
-  ]
+export function configValue(path: string, platform: string): { ok: true; value: string } | { ok: false; reason: string } {
+  if (/["\r\n]/.test(path)) return { ok: false, reason: 'This folder name has a double quote or a line break in it. Move the app folder, then try again.' }
+  if (path.includes('${')) return { ok: false, reason: 'This folder name has "${" in it. Move the app folder, then try again.' }
+  const slashed = platform === 'win32' ? path.replace(/\\/g, '/') : path
+  return { ok: true, value: `"${slashed.replace(/%/g, '%%')}"` }
 }
 
-export function nullConfigPath(platform: string): string {
-  return platform === 'win32' ? 'NUL' : '/dev/null'
+/** The whole config. Only one host, our key, our known hosts, no global known hosts, and every forwarding off. */
+export function configText(input: { keyPath: string; knownHostsPath: string; address: string; platform: string }): { ok: true; text: string } | { ok: false; reason: string } {
+  const key = configValue(input.keyPath, input.platform)
+  if (!key.ok) return key
+  const known = configValue(input.knownHostsPath, input.platform)
+  if (!known.ok) return known
+  const text = [
+    `Host ${HOST_ALIAS}`,
+    `  HostName ${input.address}`,
+    '  User ark',
+    `  IdentityFile ${key.value}`,
+    `  UserKnownHostsFile ${known.value}`,
+    '  GlobalKnownHostsFile none',
+    '  IdentitiesOnly yes',
+    '  StrictHostKeyChecking yes',
+    '  PasswordAuthentication no',
+    '  KbdInteractiveAuthentication no',
+    '  ForwardAgent no',
+    '  ClearAllForwardings yes',
+    '  ConnectTimeout 5',
+    ''
+  ].join('\n')
+  return { ok: true, text }
+}
+
+/** The command the person can paste into a terminal: the config file and the host name. */
+export function terminalCommand(platform: string, configPath: string): string {
+  const quote = platform === 'win32' ? quotePowerShell : quotePosix
+  return `ssh -F ${quote(configPath)} ${HOST_ALIAS}`
+}
+
+/** The exact check call: our config, no password, the host alias, and the command "true". */
+export function checkArgs(configPath: string): string[] {
+  return ['-F', configPath, '-o', 'BatchMode=yes', HOST_ALIAS, 'true']
 }
 
 /* ---- The key ---- */
@@ -210,6 +223,7 @@ export function sshDataDir(appData: string): string {
 export type ComputerView =
   | { kind: 'off' }
   | { kind: 'asked'; wish: 'on' | 'off' }
+  | { kind: 'started-no-answer' }
   | { kind: 'on'; address: string | null; port: number | null; fingerprint: string | null; day: string; shortCode: string | null }
   | { kind: 'off-confirmed'; day: string }
   | { kind: 'could-not'; line: string }
@@ -218,20 +232,21 @@ export type ComputerView =
 
 export interface ViewInput {
   requestText: string | null | 'bad'
+  /** Every request removes the old answer, so an answer that is present is newer than the request. */
   answerText: string | null | 'bad'
+  /** The "does not have the parts" line, already judged newer than the request by the caller. */
   changeLine: boolean
-  /** True only after a successful check in this session: the one way to say "Connected". */
+  /** The handheld started since the request (its start time differs from the one saved at the request). */
+  startedSince: boolean
+  /** True only after a successful check in this session, for this card. */
   connectedAddress: string | null
-  /** Set when the request on the card is newer than the answer, so the answer cannot be about it. Passed in by the caller. */
-  answerIsForRequest: boolean
 }
 
 export function viewFor(input: ViewInput): ComputerView {
   if (input.connectedAddress !== null) return { kind: 'connected', address: input.connectedAddress }
   if (input.answerText === 'bad') return { kind: 'unreadable' }
   const answer = typeof input.answerText === 'string' ? parseAnswer(input.answerText) : null
-  const wish = requestWish(input.requestText)
-  if (answer && answer.ok && input.answerIsForRequest) {
+  if (answer && answer.ok) {
     const a: SshAnswer = answer.value
     if (a.state === 'off') return { kind: 'off-confirmed', day: a.day }
     return {
@@ -243,7 +258,9 @@ export function viewFor(input: ViewInput): ComputerView {
       shortCode: a.fingerprint ? shortCodeOf(a.fingerprint) : null
     }
   }
-  if (input.changeLine) return { kind: 'could-not', line: 'SSH could not be set up on this system.' }
+  if (input.changeLine) return { kind: 'could-not', line: CHANGE_LINE_TEXT }
+  const wish = requestWish(input.requestText)
+  if (input.startedSince && wish === 'on') return { kind: 'started-no-answer' }
   if (wish === 'on' || wish === 'off') return { kind: 'asked', wish }
   return { kind: 'off' }
 }
@@ -266,7 +283,7 @@ export async function saveKnownHost(keyDir: string, address: string, keyBase64: 
 
 /** Removes only our own key files and known hosts. Never touches another folder. */
 export async function forgetKey(keyDir: string): Promise<void> {
-  for (const name of [KEY_NAME, `${KEY_NAME}.pub`, KNOWN_HOSTS_NAME]) {
+  for (const name of [KEY_NAME, `${KEY_NAME}.pub`, KNOWN_HOSTS_NAME, CONFIG_NAME]) {
     await rm(join(keyDir, name), { force: true })
   }
 }

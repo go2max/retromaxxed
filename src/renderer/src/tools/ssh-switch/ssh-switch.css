@@ -1,18 +1,8 @@
-/* "Let this computer connect": hairlines, space between blocks, plain text at 640px and up. */
-.ssh-switch { max-width: 60ch; display: grid; gap: 20px; }
-.ssh-switch h2 { margin: 0; font-size: 1.25rem; }
-.ssh-switch h3 { margin: 0 0 8px; font-size: 1rem; }
-.ssh-block { border-top: 1px solid currentColor; padding-top: 12px; opacity: 0.95; }
-.ssh-line, .ssh-block p { margin: 0 0 8px; }
-.ssh-needs { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.ssh-mark { font-weight: 600; margin-right: 6px; }
-.ssh-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.ssh-field { display: grid; gap: 4px; }
+/* "Let this computer connect": the app's own classes (section, callout, inline-actions) carry the look. */
+.ssh-switch { max-width: 60ch; display: grid; gap: 0.75rem; }
+.ssh-switch h3 { margin: 0 0 0.5rem; font-size: 1rem; }
+.ssh-list { list-style: disc; padding-left: 1.25rem; margin: 0.25rem 0 0.5rem; display: grid; gap: 0.4rem; }
+.ssh-field { display: grid; gap: 0.25rem; }
 .ssh-field input { max-width: 24ch; }
-.ssh-command { font-family: ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; white-space: pre-wrap; }
-.ssh-tick { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
-.ssh-message { border-left: 3px solid currentColor; padding-left: 8px; }
-.ssh-switch .small { font-size: 0.9rem; }
-.ssh-ask { margin-top: 14px; display: grid; gap: 6px; }
-.ssh-confirm ul { margin: 0 0 10px; padding-left: 20px; display: grid; gap: 6px; }
-.ssh-confirm { display: grid; gap: 4px; }
+.ssh-tick { display: flex; gap: 0.5rem; align-items: center; margin: 0.5rem 0; }
+.ssh-command { font-family: ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; white-space: pre-wrap; border-top: 1px solid var(--line); padding-top: 0.5rem; }

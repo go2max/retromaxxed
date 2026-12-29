@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { CHANGE_LINE, fingerprintMatch, makeFlow, type CardPort, type SshDeps, type SshSession } from '../src/core/ssh-switch-flow'
+import { CHANGE_LINE, fingerprintMatch, makeFlow, type CardPort, type HelperState, type SshDeps, type SshSession } from '../src/core/ssh-switch-flow'
 import { fingerprintOf, shortCodeOf, type Run, type RunResult } from '../src/core/ssh-switch'
 
 const PRIVATE_MARK = 'PRIVATE-TEST-BYTES-DO-NOT-LEAK'
@@ -46,16 +46,20 @@ function fakeRun(): Fake {
   return { run, calls, set: (file, result) => answers.set(file, result) }
 }
 
+/** A card port over a fake file set. A write replaces the request and removes the answer, as the real write does. */
 function cardWith(files: Record<string, string>) {
+  const store: Record<string, string> = { ...files }
   const written: string[] = []
   const card: CardPort = {
-    read: async (name) => (name in files ? files[name]! : null),
-    write: async (text) => {
+    read: async (name) => (name in store ? store[name]! : null),
+    writeRequest: async (text) => {
       written.push(text)
+      store['ssh-request.txt'] = text
+      delete store['ssh-answer.txt']
       return { ok: true }
     }
   }
-  return { card, written }
+  return { card, written, store }
 }
 
 let dir: string
@@ -69,87 +73,127 @@ afterEach(() => {
 })
 
 function depsFor(fake: Fake, files: Record<string, string>, extra: Partial<SshDeps> = {}) {
-  const { card, written } = cardWith(files)
+  const { card, written, store } = cardWith(files)
   const deps: SshDeps = {
     session,
+    cardKey: 'card-A',
     dataDir: dir,
     platform: 'linux',
     run: fake.run,
     card,
     wifi: async () => 'built-in',
-    helper: async () => 'ready',
+    helper: async (): Promise<HelperState> => 'ready',
     now: () => new Date('2027-01-05T10:00:00Z'),
     ...extra
   }
-  return { deps, written }
+  return { deps, written, store }
 }
+
+const ANSWER_FOR = (fp: string, address = '192.168.1.20') =>
+  `format=1\nstate=on\naddress=${address}\nport=22\nfingerprint=${fp}\nday=2027-01-05\n`
 
 describe('the view and the needs', () => {
   it('shows off when nothing is asked', async () => {
-    const fake = fakeRun()
-    const { deps } = depsFor(fake, {})
-    const s = await makeFlow(deps).status()
-    expect(s.view).toEqual({ kind: 'off' })
+    const { deps } = depsFor(fakeRun(), {})
+    expect((await makeFlow(deps).status()).view).toEqual({ kind: 'off' })
   })
 
-  it('lists the needs in plain lines, with the Wi-Fi "none" explanation', async () => {
-    const fake = fakeRun()
-    const { deps } = depsFor(fake, {}, { helper: async () => 'not-installed', wifi: async () => 'none' })
+  it('says the app is waiting to be opened, not missing, and offers no add for it', async () => {
+    const { deps } = depsFor(fakeRun(), {}, { helper: async () => 'waiting' })
     const s = await makeFlow(deps).status()
-    expect(s.needs.find((n) => n.id === 'app')).toMatchObject({ ok: false })
-    expect(s.needs.find((n) => n.id === 'wifi')?.text).toMatch(/USB Wi-Fi adapter/)
+    const app = s.needs.find((n) => n.id === 'app')!
+    expect(app.text).toBe('Open RK3326 Studio once from Tools on the handheld.')
+    expect(app.action).toBeUndefined()
+    expect(s.switchBlocked).toBe(false)
   })
 
-  it('does not block on Wi-Fi that was not checked', async () => {
-    const fake = fakeRun()
-    const { deps } = depsFor(fake, {}, { wifi: async () => 'not-checked' })
+  it('offers to add the app when it is not on the card, and blocks the switch', async () => {
+    const { deps } = depsFor(fakeRun(), {}, { helper: async () => 'not-installed' })
     const s = await makeFlow(deps).status()
-    expect(s.needs.find((n) => n.id === 'wifi')?.ok).toBeNull()
+    expect(s.needs.find((n) => n.id === 'app')).toMatchObject({ ok: false, action: 'add' })
+    expect(s.switchBlocked).toBe(true)
   })
 
-  it('says probably for the parts line, and only when newer than the request', async () => {
+  it('offers to update an outdated app', async () => {
+    const { deps } = depsFor(fakeRun(), {}, { helper: async () => 'outdated' })
+    expect((await makeFlow(deps).status()).needs.find((n) => n.id === 'app')).toMatchObject({ action: 'update' })
+  })
+
+  it('explains Wi-Fi "none" and does not block on "not checked"', async () => {
+    const none = depsFor(fakeRun(), {}, { wifi: async () => 'none' }).deps
+    expect((await makeFlow(none).status()).needs.find((n) => n.id === 'wifi')?.text).toMatch(/USB Wi-Fi adapter/)
+    const unchecked = depsFor(fakeRun(), {}, { wifi: async () => 'not-checked' }).deps
+    expect((await makeFlow(unchecked).status()).needs.find((n) => n.id === 'wifi')?.ok).toBeNull()
+  })
+
+  it('says probably for the parts line only when the handheld started after the request (by value, not by date order)', async () => {
     const fake = fakeRun()
-    const stale = depsFor(fake, { 'handheld-changes.txt': `${CHANGE_LINE}\n`, 'helper.json': '{"time": "2026-01-01T00:00:00Z"}' }).deps
-    expect((await makeFlow(stale).status()).needs.find((n) => n.id === 'parts')?.ok).toBe(true)
-    writeFileSync(join(dir, 'ssh-state.json'), JSON.stringify({ requestAt: '2026-06-01T00:00:00.000Z' }))
+    // No saved request: the line is not shown as newer.
+    const none = depsFor(fake, { 'handheld-changes.txt': `${CHANGE_LINE}\n`, 'helper.json': '{"time": "2026-01-01T00:00:00Z"}' }).deps
+    expect((await makeFlow(none).status()).needs.find((n) => n.id === 'parts')?.ok).toBe(true)
+    // A request saved when the handheld's start time was X. Now it is Y: different, so newer.
+    const saved = { 'card-A': { requestAt: '2026-06-01T00:00:00.000Z', helperTime: '2026-01-01T00:00:00Z' } }
+    writeFileSync(join(dir, 'ssh-state.json'), JSON.stringify({ cards: saved }))
     const newer = depsFor(fake, { 'handheld-changes.txt': `${CHANGE_LINE}\n`, 'helper.json': '{"time": "2027-01-01T00:00:00Z"}' }).deps
-    const parts = (await makeFlow(newer).status()).needs.find((n) => n.id === 'parts')
-    expect(parts?.ok).toBe(false)
-    expect(parts?.text).toMatch(/probably/)
-    expect(parts?.text).toMatch(/Neither is confirmed/)
+    const parts = (await makeFlow(newer).status()).needs.find((n) => n.id === 'parts')!
+    expect(parts.ok).toBe(false)
+    expect(parts.text).toMatch(/probably/)
+    expect(parts.text).toMatch(/Neither is confirmed/)
+    // The same start time as at the request: not newer, even if the clock says a later day.
+    const same = depsFor(fake, { 'handheld-changes.txt': `${CHANGE_LINE}\n`, 'helper.json': '{"time": "2026-01-01T00:00:00Z"}' }).deps
+    expect((await makeFlow(same).status()).needs.find((n) => n.id === 'parts')?.ok).toBe(true)
+  })
+
+  it('shows "started, no answer" with the Wi-Fi advice, when started since the request and nothing reported', async () => {
+    const saved = { 'card-A': { requestAt: '2026-06-01T00:00:00.000Z', helperTime: '2026-01-01T00:00:00Z' } }
+    writeFileSync(join(dir, 'ssh-state.json'), JSON.stringify({ cards: saved }))
+    const { deps } = depsFor(fakeRun(), { 'ssh-request.txt': 'format=1\nwish=on\nkey=x\n', 'helper.json': '{"time": "2027-01-01T00:00:00Z"}' })
+    expect((await makeFlow(deps).status()).view).toEqual({ kind: 'started-no-answer' })
+  })
+
+  it('keeps per-card state apart: another card with no saved state is not "started since"', async () => {
+    writeFileSync(join(dir, 'ssh-state.json'), JSON.stringify({ cards: { 'card-A': { requestAt: '2026-06-01T00:00:00.000Z', helperTime: '2026-01-01T00:00:00Z' } } }))
+    const { deps } = depsFor(fakeRun(), { 'ssh-request.txt': 'format=1\nwish=on\nkey=x\n', 'helper.json': '{"time": "2027-01-01T00:00:00Z"}' }, { cardKey: 'card-B' })
+    expect((await makeFlow(deps).status()).view).toEqual({ kind: 'asked', wish: 'on' })
   })
 })
 
 describe('turning on and off', () => {
   it('needs the box ticked before on', async () => {
-    const fake = fakeRun()
-    const { deps, written } = depsFor(fake, {})
+    const { deps, written } = depsFor(fakeRun(), {})
     expect((await makeFlow(deps).setWish({ kind: 'on' }, false)).ok).toBe(false)
     expect(written).toEqual([])
   })
 
+  it('refuses on while the handheld app is not on the card', async () => {
+    const { deps, written } = depsFor(fakeRun(), {}, { helper: async () => 'not-installed' })
+    expect(await makeFlow(deps).setWish({ kind: 'on' }, true)).toEqual({ ok: false, reason: 'Add the handheld app to the card first.' })
+    expect(written).toEqual([])
+  })
+
   it('writes the exact request bytes with the public key only', async () => {
-    const fake = fakeRun()
-    const { deps, written } = depsFor(fake, {})
+    const { deps, written } = depsFor(fakeRun(), {})
     expect(await makeFlow(deps).setWish({ kind: 'on' }, true)).toEqual({ ok: true })
-    expect(written).toHaveLength(1)
     expect(written[0]).toMatch(/^format=1\nwish=on\nkey=ssh-ed25519 [A-Za-z0-9+/]{68}\n$/)
     expect(written[0]).not.toContain(PRIVATE_MARK)
   })
 
-  it('writes an off request', async () => {
+  it('turns off by reusing the key line already on the card, with no ssh-keygen at all', async () => {
+    const key = makeKey().line
     const fake = fakeRun()
-    const { deps, written } = depsFor(fake, {})
-    await makeFlow(deps).setWish({ kind: 'off' }, true)
-    expect(written[0]).toMatch(/^format=1\nwish=off\nkey=/)
+    fake.run = async (file) => {
+      if (file === 'ssh-keygen') return { code: 'missing' }
+      return { code: 'failed' }
+    }
+    const { deps, written } = depsFor(fake, { 'ssh-request.txt': `format=1\nwish=on\nkey=${key}\n` })
+    expect(await makeFlow(deps).setWish({ kind: 'off' }, true)).toEqual({ ok: true })
+    expect(written[0]).toBe(`format=1\nwish=off\nkey=${key}\n`)
   })
 
-  it('says so when the card is pulled during the write, and saves no state', async () => {
-    const fake = fakeRun()
-    const { deps } = depsFor(fake, {})
-    deps.card = { read: async () => null, write: async () => ({ ok: false, reason: 'The file could not be written.' }) }
-    const result = await makeFlow(deps).setWish({ kind: 'on' }, true)
-    expect(result).toEqual({ ok: false, reason: 'The file could not be written.' })
+  it('says so when the card write fails, and saves no state', async () => {
+    const { deps } = depsFor(fakeRun(), {})
+    deps.card = { read: async () => null, writeRequest: async () => ({ ok: false, reason: 'The file could not be written.' }) }
+    expect(await makeFlow(deps).setWish({ kind: 'on' }, true)).toEqual({ ok: false, reason: 'The file could not be written.' })
     expect(existsSync(join(dir, 'ssh-state.json'))).toBe(false)
   })
 
@@ -157,9 +201,24 @@ describe('turning on and off', () => {
     const fake = fakeRun()
     fake.run = async () => ({ code: 'missing' })
     const { deps, written } = depsFor(fake, {})
-    const result = await makeFlow(deps).setWish({ kind: 'on' }, true)
-    expect(result).toEqual({ ok: false, reason: expect.stringMatching(/ssh-keygen is not on this computer/) })
+    expect(await makeFlow(deps).setWish({ kind: 'on' }, true)).toEqual({ ok: false, reason: expect.stringMatching(/ssh-keygen is not on this computer/) })
     expect(written).toEqual([])
+  })
+
+  it('clears a connection and a waiting code on every on, off', async () => {
+    const fake = fakeRun()
+    const k = makeKey()
+    fake.set('ssh-keyscan', { code: 'ok', stdout: `192.168.1.20 ${k.line}\n` })
+    fake.set('ssh', { code: 'ok', stdout: '' })
+    const { deps } = depsFor(fake, {})
+    const flow = makeFlow(deps)
+    await flow.setWish({ kind: 'on' }, true)
+    await flow.check('192.168.1.20')
+    await flow.accept()
+    expect(session.connected).toBe('192.168.1.20')
+    await flow.setWish({ kind: 'off' }, true)
+    expect(session.connected).toBeNull()
+    expect(session.pending).toBeNull()
   })
 })
 
@@ -168,8 +227,7 @@ describe('checking the connection', () => {
     for (const address of ['8.8.8.8', '-oProxyCommand=x', '192.168.1.1 x', 'fe80::1']) {
       const fake = fakeRun()
       const { deps } = depsFor(fake, {})
-      const result = await makeFlow(deps).check(address)
-      expect(result.stage).toBe('stop')
+      expect((await makeFlow(deps).check(address)).stage).toBe('stop')
       expect(fake.calls.some((c) => c.file === 'ssh-keyscan')).toBe(false)
     }
   })
@@ -180,67 +238,66 @@ describe('checking the connection', () => {
     const { deps } = depsFor(fake, {})
     expect((await makeFlow(deps).check('192.168.1.20')).stage).toBe('stop')
     fake.set('ssh-keyscan', { code: 'timeout' })
-    const second = await makeFlow(deps).check('192.168.1.20')
-    expect(second).toMatchObject({ stage: 'stop' })
+    expect((await makeFlow(deps).check('192.168.1.20')).stage).toBe('stop')
   })
 
   it('refuses odd keyscan output', async () => {
     const fake = fakeRun()
     fake.set('ssh-keyscan', { code: 'ok', stdout: 'garbage\n' })
     const { deps } = depsFor(fake, {})
-    expect(await makeFlow(deps).check('192.168.1.20')).toMatchObject({ stage: 'stop' })
+    expect((await makeFlow(deps).check('192.168.1.20')).stage).toBe('stop')
   })
 
-  it('without a card answer, shows a short code to compare and asks for the accept', async () => {
+  it('without a card answer, shows a 16-digit code to compare and does not run ssh', async () => {
     const fake = fakeRun()
     const k = makeKey()
     fake.set('ssh-keyscan', { code: 'ok', stdout: `192.168.1.20 ${k.line}\n` })
     const { deps } = depsFor(fake, {})
     const result = await makeFlow(deps).check('192.168.1.20')
-    expect(result).toEqual({
-      stage: 'compare',
-      address: '192.168.1.20',
-      shortCode: shortCodeOf(fingerprintOf(k.base64)),
-      matched: false
-    })
+    expect(result).toMatchObject({ stage: 'compare', address: '192.168.1.20', matched: false, changed: false, shortCode: shortCodeOf(fingerprintOf(k.base64)) })
     expect(fake.calls.some((c) => c.file === 'ssh')).toBe(false)
   })
 
-  it('with a card answer, stops with a warning when the fingerprint does not match', async () => {
+  it('compares with the card answer even when the address differs (addresses change)', async () => {
+    const fake = fakeRun()
+    const k = makeKey()
+    fake.set('ssh-keyscan', { code: 'ok', stdout: `10.0.0.9 ${k.line}\n` })
+    const { deps } = depsFor(fake, { 'ssh-answer.txt': ANSWER_FOR(fingerprintOf(k.base64), '192.168.1.20') })
+    expect(await makeFlow(deps).check('10.0.0.9')).toMatchObject({ stage: 'compare', matched: true })
+  })
+
+  it('stops with a warning when the card answer has a different key, whatever the address', async () => {
     const fake = fakeRun()
     const k = makeKey()
     fake.set('ssh-keyscan', { code: 'ok', stdout: `192.168.1.20 ${k.line}\n` })
-    const answer = `format=1\nstate=on\naddress=192.168.1.20\nport=22\nfingerprint=${fingerprintOf(makeKey().base64)}\nday=2027-01-05\n`
-    const { deps } = depsFor(fake, { 'ssh-answer.txt': answer })
+    const { deps } = depsFor(fake, { 'ssh-answer.txt': ANSWER_FOR(fingerprintOf(makeKey().base64)) })
     const result = await makeFlow(deps).check(null)
     expect(result).toMatchObject({ stage: 'stop' })
     expect(JSON.stringify(result)).toMatch(/does not match/)
   })
 
-  it('with a matching card answer, compares as matched', async () => {
-    const fake = fakeRun()
-    const k = makeKey()
-    fake.set('ssh-keyscan', { code: 'ok', stdout: `192.168.1.20 ${k.line}\n` })
-    const answer = `format=1\nstate=on\naddress=192.168.1.20\nport=22\nfingerprint=${fingerprintOf(k.base64)}\nday=2027-01-05\n`
-    const { deps } = depsFor(fake, { 'ssh-answer.txt': answer })
-    expect(await makeFlow(deps).check(null)).toMatchObject({ stage: 'compare', matched: true })
-  })
-
-  it('stops on a changed host key that we already saved for this address', async () => {
+  it('a changed host key is shown as a warning, then compared, and not saved until accept', async () => {
     const fake = fakeRun()
     const saved = makeKey()
     const other = makeKey()
     writeFileSync(join(dir, 'known_hosts'), `192.168.1.20 ssh-ed25519 ${saved.base64}\n`)
     fake.set('ssh-keyscan', { code: 'ok', stdout: `192.168.1.20 ${other.line}\n` })
     const { deps } = depsFor(fake, {})
-    const result = await makeFlow(deps).check('192.168.1.20')
-    expect(result).toMatchObject({ stage: 'stop' })
+    const flow = makeFlow(deps)
+    await flow.setWish({ kind: 'on' }, true)
+    const result = await flow.check('192.168.1.20')
+    expect(result).toMatchObject({ stage: 'compare', changed: true, matched: false })
     expect(JSON.stringify(result)).toMatch(/has changed/)
+    // Not yet replaced: the saved key is still the old one.
+    expect(readFileSync(join(dir, 'known_hosts'), 'utf8')).toBe(`192.168.1.20 ssh-ed25519 ${saved.base64}\n`)
+    fake.set('ssh', { code: 'ok', stdout: '' })
+    await flow.accept()
+    expect(readFileSync(join(dir, 'known_hosts'), 'utf8')).toBe(`192.168.1.20 ssh-ed25519 ${other.base64}\n`)
   })
 })
 
 describe('the accept step and the fixed ssh call', () => {
-  it('saves the key line, then runs ssh with the exact argument list', async () => {
+  it('saves the key, writes our config, then runs ssh with the exact argument list', async () => {
     const fake = fakeRun()
     const k = makeKey()
     fake.set('ssh-keyscan', { code: 'ok', stdout: `192.168.1.20 ${k.line}\n` })
@@ -249,24 +306,13 @@ describe('the accept step and the fixed ssh call', () => {
     const flow = makeFlow(deps)
     await flow.setWish({ kind: 'on' }, true)
     await flow.check('192.168.1.20')
-    const result = await flow.accept()
-    expect(result).toEqual({ stage: 'connected', address: '192.168.1.20' })
+    expect(await flow.accept()).toEqual({ stage: 'connected', address: '192.168.1.20' })
     expect(readFileSync(join(dir, 'known_hosts'), 'utf8')).toBe(`192.168.1.20 ssh-ed25519 ${k.base64}\n`)
+    const config = readFileSync(join(dir, 'ssh-config'), 'utf8')
+    expect(config).toContain('HostName 192.168.1.20')
+    expect(config).toContain(`IdentityFile "${join(dir, 'id_ed25519')}"`)
     const sshCall = fake.calls.find((c) => c.file === 'ssh')!
-    expect(sshCall.args).toEqual([
-      '-i', join(dir, 'id_ed25519'),
-      '-o', 'IdentitiesOnly=yes',
-      '-o', `UserKnownHostsFile=${join(dir, 'known_hosts')}`,
-      '-o', 'StrictHostKeyChecking=yes',
-      '-o', 'BatchMode=yes',
-      '-o', 'PasswordAuthentication=no',
-      '-o', 'ForwardAgent=no',
-      '-o', 'ClearAllForwardings=yes',
-      '-o', 'ConnectTimeout=5',
-      '-F', '/dev/null',
-      'ark@192.168.1.20',
-      'true'
-    ])
+    expect(sshCall.args).toEqual(['-F', join(dir, 'ssh-config'), '-o', 'BatchMode=yes', 'handheld', 'true'])
   })
 
   it('says connected only after the check passed in this session', async () => {
@@ -277,18 +323,15 @@ describe('the accept step and the fixed ssh call', () => {
     const { deps } = depsFor(fake, {})
     const flow = makeFlow(deps)
     await flow.check('192.168.1.20')
-    const result = await flow.accept()
-    expect(result).toMatchObject({ stage: 'stop' })
+    expect(await flow.accept()).toMatchObject({ stage: 'stop' })
     expect((await flow.status()).view.kind).not.toBe('connected')
   })
 
   it('refuses to accept with nothing waiting', async () => {
-    const fake = fakeRun()
-    const { deps } = depsFor(fake, {})
-    expect(await makeFlow(deps).accept()).toMatchObject({ stage: 'stop' })
+    expect(await makeFlow(depsFor(fakeRun(), {}).deps).accept()).toMatchObject({ stage: 'stop' })
   })
 
-  it('shows the command with the key path and no key text, once connected', async () => {
+  it('shows the terminal command with the config path, and no key text, once connected', async () => {
     const fake = fakeRun()
     const k = makeKey()
     fake.set('ssh-keyscan', { code: 'ok', stdout: `192.168.1.20 ${k.line}\n` })
@@ -299,29 +342,28 @@ describe('the accept step and the fixed ssh call', () => {
     await flow.check('192.168.1.20')
     await flow.accept()
     const s = await flow.status()
-    expect(s.command).toContain('ark@192.168.1.20')
+    expect(s.command).toBe(`ssh -F '${join(dir, 'ssh-config')}' handheld`)
     expect(s.command).not.toContain(PRIVATE_MARK)
   })
 })
 
 describe('forgetting this computer', () => {
-  it('removes only our own key files and known hosts, and keeps other files', async () => {
+  it('removes only our own key files, known hosts and config, and keeps other files', async () => {
     const fake = fakeRun()
     const { deps } = depsFor(fake, {})
     const flow = makeFlow(deps)
     await flow.setWish({ kind: 'on' }, true)
     writeFileSync(join(dir, 'known_hosts'), 'x')
+    writeFileSync(join(dir, 'ssh-config'), 'x')
     writeFileSync(join(dir, 'keep-me.txt'), 'y')
     await flow.forget()
-    expect(existsSync(join(dir, 'id_ed25519'))).toBe(false)
-    expect(existsSync(join(dir, 'id_ed25519.pub'))).toBe(false)
-    expect(existsSync(join(dir, 'known_hosts'))).toBe(false)
+    for (const name of ['id_ed25519', 'id_ed25519.pub', 'known_hosts', 'ssh-config']) expect(existsSync(join(dir, name))).toBe(false)
     expect(readFileSync(join(dir, 'keep-me.txt'), 'utf8')).toBe('y')
   })
 })
 
 describe('the private key never reaches an answer', () => {
-  it('keeps the private marker out of status, check and accept results', async () => {
+  it('keeps the private marker out of every result and every write', async () => {
     const fake = fakeRun()
     const k = makeKey()
     fake.set('ssh-keyscan', { code: 'ok', stdout: `192.168.1.20 ${k.line}\n` })

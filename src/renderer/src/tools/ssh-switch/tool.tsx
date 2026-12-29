@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ComputerView } from '../../../../core/ssh-switch'
 import type { Need, StatusResult } from '../../../../core/ssh-switch-flow'
 import type { ToolScreen, ToolScreenProps } from '../index'
@@ -8,7 +8,14 @@ import './ssh-switch.css'
 export function stateWords(view: ComputerView | null): string {
   if (view === null) return 'Reading the card…'
   if (view.kind === 'off') return 'Off.'
-  if (view.kind === 'asked') return view.wish === 'on' ? 'Asked to turn on. Waiting for the handheld to start.' : 'Asked to turn off. Waiting for the handheld to start.'
+  if (view.kind === 'asked') {
+    return view.wish === 'on'
+      ? 'Asked to turn on. Waiting for the handheld to start.'
+      : 'Asked to turn off. Waiting for the handheld to start.'
+  }
+  if (view.kind === 'started-no-answer') {
+    return "The handheld has started, but didn't report back. It may not have joined Wi-Fi in time. You can type its address below."
+  }
   if (view.kind === 'on') return `The handheld says this computer may connect: on, as of ${view.day}.`
   if (view.kind === 'off-confirmed') return `The handheld says this computer may not connect: off, as of ${view.day}.`
   if (view.kind === 'could-not') return 'SSH could not be set up on the handheld. Read the needs below.'
@@ -16,7 +23,6 @@ export function stateWords(view: ComputerView | null): string {
   return `Connected to ${view.address}.`
 }
 
-/** Shown in the window only. The app never puts it on the card. */
 type Pending = { kind: 'none' } | { kind: 'confirm-on' } | { kind: 'confirm-forget' }
 
 export const SSH_CONFIRM_ITEMS = [
@@ -27,16 +33,37 @@ export const SSH_CONFIRM_ITEMS = [
   'Only use it on a network you trust.'
 ]
 
+function needButtons(need: Need, busy: boolean, onAdd: () => void, onUpdate: () => void, onGithub: () => void, onNotNow: () => void) {
+  if (need.action === 'add') {
+    return (
+      <div className="inline-actions">
+        <button type="button" className="primary" disabled={busy} onClick={onAdd}>Yes, add it</button>
+        <button type="button" className="outline" onClick={onGithub}>See it on GitHub</button>
+        <button type="button" className="link" onClick={onNotNow}>Not now</button>
+      </div>
+    )
+  }
+  if (need.action === 'update') {
+    return (
+      <div className="inline-actions">
+        <button type="button" className="primary" disabled={busy} onClick={onUpdate}>Update it</button>
+      </div>
+    )
+  }
+  return null
+}
+
 function SshSwitch({ driveId, run }: ToolScreenProps) {
   const [status, setStatus] = useState<StatusResult | null>(null)
   const [pending, setPending] = useState<Pending>({ kind: 'none' })
   const [tick, setTick] = useState(false)
   const [address, setAddress] = useState('')
-  const [compare, setCompare] = useState<{ address: string; shortCode: string; matched: boolean } | null>(null)
+  const [compare, setCompare] = useState<{ address: string; shortCode: string; matched: boolean; changed: boolean } | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [copied, setCopied] = useState(false)
   const [helperAsk, setHelperAsk] = useState(true)
+  const cancelRef = useRef<HTMLButtonElement | null>(null)
 
   async function read() {
     const result = await run('status')
@@ -50,6 +77,11 @@ function SshSwitch({ driveId, run }: ToolScreenProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [driveId])
 
+  // Focus goes to Cancel when a confirm step opens, never to the button that makes a change.
+  useEffect(() => {
+    if (pending.kind !== 'none') cancelRef.current?.focus()
+  }, [pending.kind])
+
   async function act(action: string, args?: unknown): Promise<boolean> {
     setBusy(true)
     const result = await run(action, args)
@@ -58,12 +90,20 @@ function SshSwitch({ driveId, run }: ToolScreenProps) {
       setMessage(result.reason === 'busy' ? 'Something else is using the card. Try again in a moment.' : 'That did not work. Nothing else was changed.')
       return false
     }
-    const value = result.value as { ok?: boolean; message?: string; stage?: string; shortCode?: string; address?: string; matched?: boolean }
-    if (value && value.ok === false) setMessage(value.message ?? 'That did not work.')
-    else if (value && value.stage === 'stop') setMessage(value.message ?? 'That did not work.')
-    else setMessage(null)
+    const value = result.value as {
+      ok?: boolean
+      message?: string | null
+      reason?: string | null
+      stage?: string
+      shortCode?: string
+      address?: string
+      matched?: boolean
+      changed?: boolean
+    }
+    if (value && (value.ok === false || value.stage === 'stop')) setMessage(value.message ?? value.reason ?? 'That did not work.')
+    else setMessage(value && value.message ? value.message : null)
     if (value && value.stage === 'compare' && value.shortCode && value.address) {
-      setCompare({ address: value.address, shortCode: value.shortCode, matched: value.matched === true })
+      setCompare({ address: value.address, shortCode: value.shortCode, matched: value.matched === true, changed: value.changed === true })
     }
     if (value && value.stage === 'connected') setCompare(null)
     await read()
@@ -78,122 +118,121 @@ function SshSwitch({ driveId, run }: ToolScreenProps) {
 
   const view = status?.view ?? null
   const needs: Need[] = status?.needs ?? []
-  const helperMissing = needs.some((n) => n.id === 'app' && n.ok === false)
+  const switchBlocked = status?.switchBlocked === true
 
   return (
     <div className="ssh-switch">
-      <h2>Let this computer connect (SSH)</h2>
+      <p className="muted">Lets this computer reach the handheld over SSH (a key in place of a password), so a terminal on this computer can open it.</p>
 
-      <section className="ssh-block" aria-label="State">
+      <section className="section" aria-label="State">
         <p role="status">{stateWords(view)}</p>
         {view?.kind === 'on' && view.address && (
-          <p className="small">Address: {view.address}{view.shortCode ? ` · Code: ${view.shortCode}` : ''}</p>
+          <p className="muted small">Address: {view.address}{view.shortCode ? ` · Code: ${view.shortCode}` : ''}</p>
         )}
       </section>
 
-      <section className="ssh-block" aria-label="Needs">
+      <section className="section" aria-label="Needs">
         <h3>What is needed</h3>
-        <ul className="ssh-needs">
+        <ul className="ssh-list">
           {needs.map((n) => (
             <li key={n.id}>
-              <span className="ssh-mark">{n.ok === true ? 'Ready' : n.ok === false ? 'Not yet' : 'Not checked'}</span> {n.text}
+              <span className="muted small">{n.ok === true ? 'Ready' : n.ok === false ? 'Not yet' : 'Not checked'}</span> {n.text}
+              {n.action === 'add' && helperAsk && (
+                <>
+                  <p className="muted small">It is needed for this, and it can be removed later.</p>
+                  {needButtons(n, busy, () => void act('addHelper', { confirmed: true }), () => void act('addHelper', { confirmed: true }), () => void window.studio.openHandheldSource(), () => setHelperAsk(false))}
+                </>
+              )}
+              {n.action === 'update' && needButtons(n, busy, () => {}, () => void act('addHelper', { confirmed: true }), () => {}, () => {})}
             </li>
           ))}
         </ul>
-        {helperMissing && helperAsk && (
-          <div className="ssh-ask">
-            <p>Add the handheld app to the card? It is needed for this, and it can be removed later.</p>
-            <div className="ssh-row">
-              <button type="button" disabled={busy} onClick={() => void act('addHelper', { confirmed: true })}>Yes, add it</button>
-              <button type="button" onClick={() => void window.studio.openHandheldSource()}>See it on GitHub</button>
-              <button type="button" onClick={() => setHelperAsk(false)}>Not now</button>
-            </div>
-          </div>
-        )}
       </section>
 
-      <section className="ssh-block" aria-label="Switch">
+      <section className="section" aria-label="Switch">
         {pending.kind === 'confirm-on' ? (
-          <div className="ssh-confirm">
+          <div className="callout">
             <h3>Before you turn this on</h3>
-            <ul>
+            <ul className="ssh-list">
               {SSH_CONFIRM_ITEMS.map((t) => (
                 <li key={t}>{t}</li>
               ))}
             </ul>
-            <p className="small">Turning this on replaces the key of an earlier computer, if one was set up.</p>
+            <p className="muted small">Turning this on replaces the key of an earlier computer, if one was set up.</p>
             <label className="ssh-tick">
               <input type="checkbox" checked={tick} onChange={(e) => setTick(e.target.checked)} /> I understand, and I want this computer to connect
             </label>
-            <div className="ssh-row">
-              <button type="button" disabled={!tick || busy} onClick={async () => {
+            <div className="inline-actions">
+              <button ref={cancelRef} type="button" className="outline" onClick={() => { setPending({ kind: 'none' }); setTick(false) }}>Cancel</button>
+              <button type="button" className="primary" disabled={!tick || busy} onClick={async () => {
                 if (await act('on', { confirmed: true })) setPending({ kind: 'none' })
                 setTick(false)
               }}>Turn on</button>
-              <button type="button" onClick={() => { setPending({ kind: 'none' }); setTick(false) }}>Cancel</button>
             </div>
           </div>
         ) : (
-          <div className="ssh-row">
-            <button type="button" disabled={busy} onClick={() => setPending({ kind: 'confirm-on' })}>Turn on</button>
-            <button type="button" disabled={busy} onClick={() => void act('off')}>Turn off</button>
+          <div className="inline-actions">
+            <button type="button" className="primary" disabled={busy || switchBlocked} onClick={() => setPending({ kind: 'confirm-on' })}>Turn on</button>
+            <button type="button" className="outline" disabled={busy} onClick={() => void act('off')}>Turn off</button>
           </div>
         )}
-        <p className="small">Turning off takes effect at the handheld's next start.</p>
+        {switchBlocked && <p className="muted small">Add the handheld app to the card first, to turn this on.</p>}
+        <p className="muted small">Turning off takes effect at the handheld's next start.</p>
       </section>
 
-      <section className="ssh-block" aria-label="Check the connection">
+      <section className="section" aria-label="Check the connection">
         <h3>Check the connection</h3>
         <label className="ssh-field">
           Handheld address (optional; leave it empty to use the one the handheld reports)
           <input value={address} onChange={(e) => setAddress(e.target.value)} inputMode="decimal" />
         </label>
-        <div className="ssh-row">
-          <button type="button" disabled={busy} onClick={() => void act('check', { address: address.trim() || null })}>Check the connection</button>
+        <div className="inline-actions">
+          <button type="button" className="outline" disabled={busy} onClick={() => void act('check', { address: address.trim() || null })}>Check the connection</button>
         </div>
         {compare && (
-          <div className="ssh-compare">
-            <p>
-              Code for {compare.address}: <strong>{compare.shortCode}</strong>
-            </p>
+          <div className="callout">
+            {compare.changed && <p>The handheld's host key has changed. Compare it again before the new key is saved.</p>}
+            <p>Code for {compare.address}: <strong>{compare.shortCode}</strong></p>
             {compare.matched ? (
-              <p className="small">The handheld reported the same code.</p>
+              <p className="muted small">The handheld reported the same code.</p>
             ) : (
-              <p className="small">Compare this code with the handheld's Status page (screen 7). Only go on if they are the same.</p>
+              <p className="muted small">Compare this code with Status in RK3326 Studio on the handheld. Only go on if they are the same.</p>
             )}
-            <div className="ssh-row">
-              <button type="button" disabled={busy} onClick={() => void act('accept')}>They match</button>
-              <button type="button" onClick={() => setCompare(null)}>Not now</button>
+            <div className="inline-actions">
+              <button type="button" className="outline" onClick={() => setCompare(null)}>Cancel</button>
+              <button type="button" className="primary" disabled={busy} onClick={() => void act('accept')}>{compare.matched ? 'Connect' : 'They match'}</button>
             </div>
           </div>
         )}
       </section>
 
       {status?.command && (
-        <section className="ssh-block" aria-label="Command">
+        <section className="section" aria-label="Command">
           <h3>Command for a terminal</h3>
           <p className="ssh-command">{status.command}</p>
-          <div className="ssh-row">
-            <button type="button" onClick={() => void copy(status.command!)}>{copied ? 'Copied' : 'Copy'}</button>
+          <div className="inline-actions">
+            <button type="button" className="outline" onClick={() => void copy(status.command!)}>{copied ? 'Copied' : 'Copy'}</button>
           </div>
         </section>
       )}
 
-      <section className="ssh-block" aria-label="Forget">
+      <section className="section" aria-label="Forget">
         {pending.kind === 'confirm-forget' ? (
-          <div className="ssh-confirm">
+          <div className="callout">
             <p>This deletes this computer's own key and its saved host record. The handheld keeps the old key until SSH is turned off there and it has started once.</p>
-            <div className="ssh-row">
-              <button type="button" disabled={busy} onClick={async () => { await act('forget', { confirmed: true }); setPending({ kind: 'none' }) }}>Forget this computer's key</button>
-              <button type="button" onClick={() => setPending({ kind: 'none' })}>Cancel</button>
+            <div className="inline-actions">
+              <button ref={cancelRef} type="button" className="outline" onClick={() => setPending({ kind: 'none' })}>Cancel</button>
+              <button type="button" className="outline" disabled={busy} onClick={async () => { await act('forget', { confirmed: true }); setPending({ kind: 'none' }) }}>Forget this computer's key</button>
             </div>
           </div>
         ) : (
-          <button type="button" disabled={busy} onClick={() => setPending({ kind: 'confirm-forget' })}>Forget this computer's key</button>
+          <div className="inline-actions">
+            <button type="button" className="link" disabled={busy} onClick={() => setPending({ kind: 'confirm-forget' })}>Forget this computer's key</button>
+          </div>
         )}
       </section>
 
-      {message && <p role="alert" className="ssh-message">{message}</p>}
+      {message && <p role="alert" className="callout">{message}</p>}
     </div>
   )
 }
@@ -201,8 +240,7 @@ function SshSwitch({ driveId, run }: ToolScreenProps) {
 export const tool: ToolScreen = {
   id: 'ssh-switch',
   title: 'Let this computer connect',
-  summary: 'Lets this computer reach the handheld over SSH, with a key of its own. Turn it on, check the code, and copy the command.',
+  summary: 'Lets this computer reach the handheld over SSH (a key in place of a password). Turn it on, check the code, and copy the command.',
   group: 'Handheld',
   Screen: SshSwitch
 }
-

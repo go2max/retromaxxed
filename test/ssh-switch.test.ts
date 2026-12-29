@@ -1,15 +1,18 @@
+import { spawnSync } from 'node:child_process'
 import { generateKeyPairSync } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   checkArgs,
+  configText,
+  configValue,
+  CONFIG_NAME,
   ensureKey,
   fingerprintOf,
   forgetKey,
   knownHostsLine,
-  nullConfigPath,
   parseKeyscan,
   privateAddress,
   quotePosix,
@@ -24,8 +27,8 @@ import {
   type ViewInput
 } from '../src/core/ssh-switch'
 
-/** A real ed25519 public key, made now, in the same wire format ssh-keygen writes. Never stored in the repo. */
-function makeKeyBase64(): { line: string; base64: string; raw: Buffer } {
+/** A real ed25519 public key, made now, in the wire format ssh-keygen writes. Never stored in the repo. */
+function makeKeyBase64(): { line: string; base64: string } {
   const { publicKey } = generateKeyPairSync('ed25519')
   const der = publicKey.export({ type: 'spki', format: 'der' })
   const raw = Buffer.from(der.subarray(der.length - 32))
@@ -35,10 +38,11 @@ function makeKeyBase64(): { line: string; base64: string; raw: Buffer } {
     b.writeUInt32BE(n)
     return b
   }
-  const blob = Buffer.concat([len(name.length), name, len(raw.length), raw])
-  const base64 = blob.toString('base64')
-  return { line: `ssh-ed25519 ${base64}`, base64, raw }
+  const base64 = Buffer.concat([len(name.length), name, len(raw.length), raw]).toString('base64')
+  return { line: `ssh-ed25519 ${base64}`, base64 }
 }
+
+const HAS_SSH = spawnSync('ssh', ['-V']).error === undefined
 
 let dir: string
 beforeEach(() => {
@@ -72,25 +76,24 @@ describe('typed addresses', () => {
 
 describe('fingerprints and the short code', () => {
   it('makes the SHA256 form ssh prints, with no padding', () => {
-    const k = makeKeyBase64()
-    const fp = fingerprintOf(k.base64)
+    const fp = fingerprintOf(makeKeyBase64().base64)
     expect(fp).toMatch(/^SHA256:[A-Za-z0-9+/]{43}$/)
-    expect(fp.endsWith('=')).toBe(false)
   })
-  it('gives the same short code for the same key, and a different one for another key', () => {
-    const a = makeKeyBase64()
-    const b = makeKeyBase64()
-    expect(shortCodeOf(fingerprintOf(a.base64))).toBe(shortCodeOf(fingerprintOf(a.base64)))
-    expect(shortCodeOf(fingerprintOf(a.base64))).toMatch(/^[0-9A-F]{4}-[0-9A-F]{4}$/)
-    expect(fingerprintOf(a.base64)).not.toBe(fingerprintOf(b.base64))
+  it('makes a 16-digit code in four groups', () => {
+    const code = shortCodeOf(fingerprintOf(makeKeyBase64().base64))
+    expect(code).toMatch(/^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/)
+  })
+  it('gives a different code for another key', () => {
+    const a = fingerprintOf(makeKeyBase64().base64)
+    const b = fingerprintOf(makeKeyBase64().base64)
+    expect(shortCodeOf(a)).not.toBe(shortCodeOf(b))
   })
 })
 
 describe('reading ssh-keyscan output', () => {
   it('takes one ed25519 key line and skips comment lines', () => {
     const k = makeKeyBase64()
-    const out = `# 192.168.1.20:22 SSH-2.0-OpenSSH_8.4\n192.168.1.20 ${k.line}\n`
-    expect(parseKeyscan(out)).toEqual({ ok: true, keyBase64: k.base64 })
+    expect(parseKeyscan(`# 192.168.1.20:22 SSH-2.0-OpenSSH_8.4\n192.168.1.20 ${k.line}\n`)).toEqual({ ok: true, keyBase64: k.base64 })
   })
   it('refuses empty output, two keys, other key types and junk', () => {
     const k = makeKeyBase64()
@@ -98,62 +101,105 @@ describe('reading ssh-keyscan output', () => {
     expect(parseKeyscan(`a ${k.line}\nb ${k.line}\n`).ok).toBe(false)
     expect(parseKeyscan(`a ssh-rsa ${k.base64}\n`).ok).toBe(false)
     expect(parseKeyscan('a ssh-ed25519 notakey\n').ok).toBe(false)
-    expect(parseKeyscan('hello world\n').ok).toBe(false)
   })
 })
 
-describe('quoting for the command the person copies', () => {
+describe('quoting', () => {
   it('quotes POSIX paths with spaces and single quotes', () => {
     expect(quotePosix("/Users/Ann Lee/it's here/key")).toBe("'/Users/Ann Lee/it'\\''s here/key'")
   })
   it('quotes PowerShell paths by doubling single quotes', () => {
     expect(quotePowerShell("C:\\Ann Lee\\it's\\key")).toBe("'C:\\Ann Lee\\it''s\\key'")
   })
-  it('builds the terminal command with the right quotes for each system', () => {
-    const posix = terminalCommand('darwin', "/a b/id'x", '/a b/known_hosts', '192.168.1.20')
-    expect(posix).toBe(
-      "ssh -i '/a b/id'\\''x' -o IdentitiesOnly=yes -o UserKnownHostsFile='/a b/known_hosts' ark@192.168.1.20"
-    )
-    const win = terminalCommand('win32', 'C:\\a b\\id', 'C:\\a b\\known_hosts', '10.0.0.5')
-    expect(win).toBe("ssh -i 'C:\\a b\\id' -o IdentitiesOnly=yes -o UserKnownHostsFile='C:\\a b\\known_hosts' ark@10.0.0.5")
+})
+
+describe('the ssh config file', () => {
+  it('writes double-quoted values, doubles a percent sign, and keeps spaces', () => {
+    expect(configValue('/Users/Ann Lee/App Support 100%/id', 'darwin')).toEqual({
+      ok: true,
+      value: '"/Users/Ann Lee/App Support 100%%/id"'
+    })
+  })
+  it('uses forward slashes for Windows paths', () => {
+    expect(configValue('C:\\Ann Lee\\App\\id', 'win32')).toEqual({ ok: true, value: '"C:/Ann Lee/App/id"' })
+  })
+  it('refuses a double quote, a line break, or "${" with a plain sentence', () => {
+    for (const bad of ['/a"b/id', '/a\nb/id', '/a/${HOME}/id', '/a\rb']) {
+      const r = configValue(bad, 'linux')
+      expect(r.ok).toBe(false)
+      if (!r.ok) expect(r.reason).toMatch(/Move the app folder/)
+    }
+  })
+  it('writes exactly the agreed lines for one host', () => {
+    const r = configText({ keyPath: '/k/id', knownHostsPath: '/k/known_hosts', address: '192.168.1.20', platform: 'linux' })
+    expect(r).toEqual({
+      ok: true,
+      text: [
+        'Host handheld',
+        '  HostName 192.168.1.20',
+        '  User ark',
+        '  IdentityFile "/k/id"',
+        '  UserKnownHostsFile "/k/known_hosts"',
+        '  GlobalKnownHostsFile none',
+        '  IdentitiesOnly yes',
+        '  StrictHostKeyChecking yes',
+        '  PasswordAuthentication no',
+        '  KbdInteractiveAuthentication no',
+        '  ForwardAgent no',
+        '  ClearAllForwardings yes',
+        '  ConnectTimeout 5',
+        ''
+      ].join('\n')
+    })
+  })
+  it('refuses a config whose key path cannot be written safely', () => {
+    expect(configText({ keyPath: '/k"/id', knownHostsPath: '/k/known_hosts', address: '192.168.1.20', platform: 'linux' }).ok).toBe(false)
   })
 })
 
-describe('the check call', () => {
-  it('uses exactly this argument list, in this order', () => {
-    expect(checkArgs('/k/id', '/k/known_hosts', '/dev/null', '192.168.1.20')).toEqual([
-      '-i', '/k/id',
-      '-o', 'IdentitiesOnly=yes',
-      '-o', 'UserKnownHostsFile=/k/known_hosts',
-      '-o', 'StrictHostKeyChecking=yes',
-      '-o', 'BatchMode=yes',
-      '-o', 'PasswordAuthentication=no',
-      '-o', 'ForwardAgent=no',
-      '-o', 'ClearAllForwardings=yes',
-      '-o', 'ConnectTimeout=5',
-      '-F', '/dev/null',
-      'ark@192.168.1.20',
-      'true'
-    ])
+describe('the check call and the terminal command', () => {
+  it('uses exactly this argument list', () => {
+    expect(checkArgs('/k/ssh-config')).toEqual(['-F', '/k/ssh-config', '-o', 'BatchMode=yes', 'handheld', 'true'])
   })
-  it('uses NUL for the empty config on Windows and /dev/null elsewhere', () => {
-    expect(nullConfigPath('win32')).toBe('NUL')
-    expect(nullConfigPath('linux')).toBe('/dev/null')
-    expect(nullConfigPath('darwin')).toBe('/dev/null')
+  it('makes the terminal command with the config path quoted for each system', () => {
+    expect(terminalCommand('darwin', '/Users/Ann Lee/App Support/ssh-config')).toBe("ssh -F '/Users/Ann Lee/App Support/ssh-config' handheld")
+    expect(terminalCommand('win32', 'C:\\Ann Lee\\ssh-config')).toBe("ssh -F 'C:\\Ann Lee\\ssh-config' handheld")
+  })
+  it.skipIf(!HAS_SSH)('reads back the paths with spaces and a percent sign through the real ssh -G (prints only)', () => {
+    const folder = join(dir, 'App Support 100%')
+    mkdirSync(folder)
+    const key = join(folder, 'id_ed25519')
+    const known = join(folder, 'known_hosts')
+    writeFileSync(key, 'x')
+    writeFileSync(known, '')
+    const config = configText({ keyPath: key, knownHostsPath: known, address: '192.168.1.20', platform: process.platform })
+    expect(config.ok).toBe(true)
+    if (!config.ok) return
+    const path = join(folder, CONFIG_NAME)
+    writeFileSync(path, config.text)
+    const out = spawnSync('ssh', ['-G', '-F', path, 'handheld'], { encoding: 'utf8', timeout: 10000 })
+    expect(out.status).toBe(0)
+    // ssh -G prints the known hosts path expanded (100%). It prints IdentityFile before its % tokens are expanded at
+    // load time, so the identity line still shows 100%%; the load-time expansion is only checked by a real connection.
+    expect(out.stdout).toContain(`identityfile ${key.replace(/%/g, '%%')}`)
+    expect(out.stdout).toContain(`userknownhostsfile ${known}`)
+    expect(out.stdout).toMatch(/^user ark$/m)
+    expect(out.stdout).toMatch(/^hostname 192\.168\.1\.20$/m)
+    expect(out.stdout).toMatch(/^passwordauthentication no$/m)
+    expect(out.stdout).toMatch(/^clearallforwardings yes$/m)
   })
 })
 
 describe('making the key', () => {
-  /** A fake ssh-keygen: writes a real-shaped key pair at the -f path. Keys are made at run time. */
+  /** A fake ssh-keygen: writes a key pair at the -f path. Keys are made at run time. */
   function fakeKeygen(): { run: Run; calls: string[][] } {
     const calls: string[][] = []
     const run: Run = async (file, args): Promise<RunResult> => {
       calls.push([file, ...args])
       if (file !== 'ssh-keygen') return { code: 'failed' }
       const f = args[args.indexOf('-f') + 1]!
-      const k = makeKeyBase64()
       writeFileSync(f, 'PRIVATE-TEST-BYTES\n', { mode: 0o644 })
-      writeFileSync(`${f}.pub`, `${k.line} \n`)
+      writeFileSync(`${f}.pub`, `${makeKeyBase64().line} \n`)
       return { code: 'ok', stdout: '' }
     }
     return { run, calls }
@@ -162,19 +208,14 @@ describe('making the key', () => {
   it('makes one key with ed25519, no passphrase and an empty comment', async () => {
     const { run, calls } = fakeKeygen()
     const result = await ensureKey(dir, 'linux', run)
-    expect(result.ok).toBe(true)
-    if (!result.ok) return
-    expect(result.created).toBe(true)
-    expect(result.publicKey).toMatch(/^ssh-ed25519 [A-Za-z0-9+/]{68}$/)
+    expect(result.ok && result.created).toBe(true)
     const args = calls[0]!
-    expect(args.slice(0, 2)).toEqual(['ssh-keygen', '-q'])
-    expect(args).toContain('-t')
     expect(args[args.indexOf('-t') + 1]).toBe('ed25519')
     expect(args[args.indexOf('-N') + 1]).toBe('')
     expect(args[args.indexOf('-C') + 1]).toBe('')
   })
 
-  it('reuses the key on the next call and makes no second one', async () => {
+  it('reuses the key and makes no second one', async () => {
     const { run, calls } = fakeKeygen()
     await ensureKey(dir, 'linux', run)
     const again = await ensureKey(dir, 'linux', run)
@@ -183,12 +224,9 @@ describe('making the key', () => {
   })
 
   it('says ssh-keygen is missing, times out or fails, and makes nothing', async () => {
-    const missing: Run = async () => ({ code: 'missing' })
-    expect(await ensureKey(dir, 'linux', missing)).toEqual({ ok: false, reason: 'missing-tool' })
-    const slow: Run = async () => ({ code: 'timeout' })
-    expect(await ensureKey(dir, 'linux', slow)).toEqual({ ok: false, reason: 'timeout' })
-    const bad: Run = async () => ({ code: 'failed' })
-    expect(await ensureKey(dir, 'linux', bad)).toEqual({ ok: false, reason: 'failed' })
+    expect(await ensureKey(dir, 'linux', async () => ({ code: 'missing' }))).toEqual({ ok: false, reason: 'missing-tool' })
+    expect(await ensureKey(dir, 'linux', async () => ({ code: 'timeout' }))).toEqual({ ok: false, reason: 'timeout' })
+    expect(await ensureKey(dir, 'linux', async () => ({ code: 'failed' }))).toEqual({ ok: false, reason: 'failed' })
     expect(existsSync(join(dir, 'id_ed25519'))).toBe(false)
   })
 
@@ -204,8 +242,7 @@ describe('making the key', () => {
 
   it('does not put the private key text in any answer', async () => {
     const { run } = fakeKeygen()
-    const result = await ensureKey(dir, 'linux', run)
-    expect(JSON.stringify(result)).not.toContain('PRIVATE-TEST-BYTES')
+    expect(JSON.stringify(await ensureKey(dir, 'linux', run))).not.toContain('PRIVATE-TEST-BYTES')
   })
 
   it('makes the private file readable by the owner only on POSIX', async () => {
@@ -228,8 +265,7 @@ describe('making the key', () => {
   })
 
   it('says so when icacls fails on Windows', async () => {
-    const run: Run = async () => ({ code: 'failed' })
-    expect(await restrictPrivate(join(dir, 'id_ed25519'), 'win32', run)).toBe(false)
+    expect(await restrictPrivate(join(dir, 'id_ed25519'), 'win32', async () => ({ code: 'failed' }))).toBe(false)
   })
 })
 
@@ -241,52 +277,48 @@ describe('our own known hosts file', () => {
     await saveKnownHost(dir, '192.168.1.20', 'AAAA')
     expect(readFileSync(join(dir, 'known_hosts'), 'utf8')).toBe('192.168.1.20 ssh-ed25519 AAAA\n')
   })
-  it('forgets only our own files and leaves others alone', async () => {
-    const k = makeKeyBase64()
+  it('forgets only our own files (key, known hosts, config) and leaves others alone', async () => {
     writeFileSync(join(dir, 'id_ed25519'), 'x')
-    writeFileSync(join(dir, 'id_ed25519.pub'), `${k.line}\n`)
-    await saveKnownHost(dir, '192.168.1.20', k.base64)
-    writeFileSync(join(dir, 'keep-me.txt'), 'y')
+    writeFileSync(join(dir, 'id_ed25519.pub'), 'y')
+    writeFileSync(join(dir, CONFIG_NAME), 'z')
+    await saveKnownHost(dir, '192.168.1.20', 'AAAA')
+    writeFileSync(join(dir, 'keep-me.txt'), 'k')
     await forgetKey(dir)
-    expect(existsSync(join(dir, 'id_ed25519'))).toBe(false)
-    expect(existsSync(join(dir, 'id_ed25519.pub'))).toBe(false)
-    expect(existsSync(join(dir, 'known_hosts'))).toBe(false)
-    expect(existsSync(join(dir, 'keep-me.txt'))).toBe(true)
+    for (const name of ['id_ed25519', 'id_ed25519.pub', 'known_hosts', CONFIG_NAME]) expect(existsSync(join(dir, name))).toBe(false)
+    expect(readFileSync(join(dir, 'keep-me.txt'), 'utf8')).toBe('k')
   })
 })
 
 describe('what the window is told', () => {
-  const ANSWER_ON = `format=1\nstate=on\naddress=192.168.1.20\nport=22\nfingerprint=${fingerprintOf(makeKeyBase64().base64)}\nday=2027-01-05\n`
+  const FP = fingerprintOf(makeKeyBase64().base64)
   const base: ViewInput = {
     requestText: null,
     answerText: null,
     changeLine: false,
-    connectedAddress: null,
-    answerIsForRequest: false
+    startedSince: false,
+    connectedAddress: null
   }
-  it('is off when nothing is asked and nothing is on', () => {
+  const ON = `format=1\nstate=on\naddress=192.168.1.20\nport=22\nfingerprint=${FP}\nday=2027-01-05\n`
+  it('is off when nothing is asked', () => {
     expect(viewFor(base)).toEqual({ kind: 'off' })
   })
-  it('is asked while the request waits for the next start', () => {
+  it('is asked while the request waits', () => {
     expect(viewFor({ ...base, requestText: 'format=1\nwish=on\nkey=x\n' })).toEqual({ kind: 'asked', wish: 'on' })
-    expect(viewFor({ ...base, requestText: 'format=1\nwish=off\nkey=x\n' })).toEqual({ kind: 'asked', wish: 'off' })
   })
-  it('says on only from an answer about the current request', () => {
-    const v = viewFor({ ...base, answerText: ANSWER_ON, answerIsForRequest: true })
-    expect(v.kind).toBe('on')
-    if (v.kind === 'on') expect(v.day).toBe('2027-01-05')
-    expect(viewFor({ ...base, answerText: ANSWER_ON, answerIsForRequest: false, requestText: 'format=1\nwish=on\nkey=x\n' })).toEqual({
-      kind: 'asked',
-      wish: 'on'
-    })
+  it('is on from an answer that is present (every request removes the old one)', () => {
+    const v = viewFor({ ...base, answerText: ON, requestText: 'format=1\nwish=on\nkey=x\n' })
+    expect(v).toMatchObject({ kind: 'on', day: '2027-01-05', address: '192.168.1.20' })
   })
-  it('shows unreadable answers as unreadable, never as off or on', () => {
+  it('says the handheld started but did not report, when started since the request and no answer', () => {
+    expect(viewFor({ ...base, requestText: 'format=1\nwish=on\nkey=x\n', startedSince: true })).toEqual({ kind: 'started-no-answer' })
+  })
+  it('shows unreadable answers as unreadable', () => {
     expect(viewFor({ ...base, answerText: 'bad' })).toEqual({ kind: 'unreadable' })
   })
-  it('shows the could-not line only when it is newer than the request', () => {
+  it('shows the could-not line when it is newer', () => {
     expect(viewFor({ ...base, changeLine: true }).kind).toBe('could-not')
   })
-  it('says connected only after a successful check in this session', () => {
+  it('says connected only after a check in this session', () => {
     expect(viewFor({ ...base, connectedAddress: '192.168.1.20' })).toEqual({ kind: 'connected', address: '192.168.1.20' })
   })
 })

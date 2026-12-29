@@ -660,6 +660,8 @@ export async function saveSshRequest(drive: Drive, text: string): Promise<Handhe
     const studio = join(root, FOLDER)
     await ensureFolder(studio)
     await writeFileSafely(studio, SSH_REQUEST_FILE, Buffer.from(text, 'utf8'))
+    // Every request removes the old answer, so an answer that is there later is for this request.
+    await removeFileIfThere(join(studio, SSH_ANSWER_FILE))
   })
 }
 
