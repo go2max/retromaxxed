@@ -1391,7 +1391,8 @@ function createWindow(): void {
   // Closing while files are moving would leave the card half-changed, so the app asks first: keep going, or stop at the
   // end of the file in hand and quit. Files already copied stay on the card.
   window.on('close', (event) => {
-    if (!appBusy()) return
+    const busy = appBusy()
+    if (!busy) return
     event.preventDefault()
     // A system quit does not wait for a person: askToQuitForSystem() stops the work and quits.
     if (systemQuit || stoppingForQuit || askingToQuit) return
