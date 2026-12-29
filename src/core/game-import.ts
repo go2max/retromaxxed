@@ -48,6 +48,19 @@ export interface PlanInput {
 
 export type ItemStatus = 'ready' | 'needs-choice' | 'refused'
 
+/**
+ * File types that many files of other kinds share (notes, text). A single console using one of these is not enough to
+ * say where a file goes, so the person is asked. Never filled in.
+ */
+export const GENERIC_TYPES: ReadonlySet<string> = new Set(['.txt'])
+
+/**
+ * Where a file's console came from. "your-choice": the person picked it for this file type. "one-console": only one
+ * console uses this file type, so the app used it. "same-set": the console of the sheet the file belongs to. Null when
+ * the file has no console yet.
+ */
+export type FolderFrom = 'your-choice' | 'one-console' | 'same-set' | null
+
 export interface ImportItem {
   id: number
   name: string
@@ -57,6 +70,8 @@ export interface ImportItem {
   reason: string | null
   /** Console folder, when known. */
   folder: string | null
+  /** Where the console came from, or null when there is no console. */
+  folderFrom: FolderFrom
   /** Card path inside the games partition, such as "gba/mario.gba". Null unless ready. */
   rel: string | null
   /** Name of the sheet this file belongs to, or null. */
@@ -72,9 +87,22 @@ export interface NeedChoice {
   files: number
 }
 
+/** A file type that already has a console (from the person's choice or from the one console it can use). */
+export interface TypeChoice {
+  ext: string
+  /** The console the files of this type go to now. */
+  folder: string
+  from: 'your-choice' | 'one-console'
+  options: { folder: string; name: string }[]
+  /** How many files of this type are in the plan. */
+  files: number
+}
+
 export interface ImportPlan {
   items: ImportItem[]
   needChoice: NeedChoice[]
+  /** File types with a console already, so the person can see and change them. */
+  typeChoices: TypeChoice[]
   readyCount: number
   readyBytes: number
   /** Bytes the copy needs, with the reserve kept back. */
@@ -154,6 +182,7 @@ export function planImport(input: PlanInput): ImportPlan {
     status: 'ready',
     reason: null,
     folder: null,
+    folderFrom: null,
     rel: null,
     group: null,
     warning: null
@@ -162,6 +191,7 @@ export function planImport(input: PlanInput): ImportPlan {
     item.status = 'refused'
     item.reason = reason
     item.folder = null
+    item.folderFrom = null
     item.rel = null
   }
   const baseAt = (i: number) => baseOf(input.files[i]!.name)
@@ -182,9 +212,13 @@ export function planImport(input: PlanInput): ImportPlan {
     const options = consolesForExt(ext, consoles)
     if (options.length === 0) return refuse(item, ext === '' ? 'has no file type, so no console can use it.' : `No console uses ${ext} files.`)
     const chosen = input.choices[ext]
-    if (chosen !== undefined && options.some((o) => o.folder === chosen)) item.folder = chosen
-    else if (options.length === 1) item.folder = options[0]!.folder
-    else item.status = 'needs-choice'
+    if (chosen !== undefined && options.some((o) => o.folder === chosen)) {
+      item.folder = chosen
+      item.folderFrom = 'your-choice'
+    } else if (options.length === 1 && !GENERIC_TYPES.has(ext)) {
+      item.folder = options[0]!.folder
+      item.folderFrom = 'one-console'
+    } else item.status = 'needs-choice'
   })
 
   // Step 2: sets. A playlist (.m3u) may list disc sheets (.cue, .gdi) and single files. A disc sheet lists only
@@ -315,6 +349,7 @@ export function planImport(input: PlanInput): ImportPlan {
     if (item !== top) {
       item.status = 'ready'
       item.reason = null
+      item.folderFrom = 'same-set'
     }
   })
 
@@ -358,6 +393,26 @@ export function planImport(input: PlanInput): ImportPlan {
     needMap.set(ext, entry)
   })
 
+  const typeMap = new Map<string, TypeChoice>()
+  items.forEach((item, i) => {
+    if (item.folder === null || item.folderFrom === null || item.folderFrom === 'same-set') return
+    if (item.status === 'refused') return
+    const ext = extAt(i)
+    const entry = typeMap.get(ext)
+    if (entry) {
+      entry.files++
+      if (item.folderFrom === 'your-choice') entry.from = 'your-choice'
+    } else {
+      typeMap.set(ext, {
+        ext,
+        folder: item.folder,
+        from: item.folderFrom,
+        options: consolesForExt(ext, consoles).map((o) => ({ folder: o.folder, name: o.name })),
+        files: 1
+      })
+    }
+  })
+
   const readyItems = items.filter((i) => i.status === 'ready' && i.rel !== null)
   const readyBytes = readyItems.reduce((sum, i) => sum + i.bytes, 0)
   const neededBytes = readyBytes + FULL_CARD_BYTES
@@ -370,6 +425,7 @@ export function planImport(input: PlanInput): ImportPlan {
   return {
     items,
     needChoice: [...needMap.values()],
+    typeChoices: [...typeMap.values()],
     readyCount: readyItems.length,
     readyBytes,
     neededBytes,
@@ -378,6 +434,17 @@ export function planImport(input: PlanInput): ImportPlan {
     signature,
     notes
   }
+}
+
+/**
+ * The plain reason shown next to a console, or null when there is none to show. Never says more than the plan knows.
+ * `consoleLabel` is the console's name, such as "GBA".
+ */
+export function folderReason(from: FolderFrom, ext: string, consoleLabel: string): string | null {
+  if (from === 'your-choice') return `You chose ${consoleLabel} for ${ext} files.`
+  if (from === 'one-console') return `Only ${consoleLabel} uses ${ext} files.`
+  if (from === 'same-set') return 'It goes with the game sheet it belongs to.'
+  return null
 }
 
 /**

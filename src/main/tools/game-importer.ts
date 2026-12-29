@@ -16,6 +16,7 @@ import { consoleInfo, consoleName } from '../../core/consoles'
 import {
   crc32Update,
   consolesForExt,
+  folderReason,
   MAX_IMPORT_FILES,
   MAX_SHEET_BYTES,
   planImport,
@@ -113,11 +114,18 @@ function publicPlan(plan: ImportPlan, planId: string, session: Session) {
       reason: i.reason,
       console: i.folder ? consoleName(i.folder) : null,
       folder: i.folder,
+      folderFrom: i.folderFrom,
+      folderReason: i.folder ? folderReason(i.folderFrom, extname(i.name).toLowerCase(), consoleName(i.folder)) : null,
       group: i.group,
       to: i.rel,
       warning: i.warning
     })),
     needChoice: plan.needChoice,
+    typeChoices: plan.typeChoices.map((t) => ({
+      ...t,
+      name: consoleName(t.folder),
+      reason: folderReason(t.from, t.ext, consoleName(t.folder))
+    })),
     readyCount: plan.readyCount,
     readyBytes: plan.readyBytes,
     neededBytes: plan.neededBytes,

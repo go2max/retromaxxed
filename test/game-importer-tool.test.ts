@@ -141,6 +141,40 @@ describe('game importer tool', () => {
     expect(await lstat(join(card, 'amiga', 'a.zip')).catch(() => null)).toBeNull()
   })
 
+  it('shows a filled-in console with where it came from, and never returns a computer path', async () => {
+    await write(join(computer, 'Mario.gba'), 'mario bytes')
+    picks = [join(computer, 'Mario.gba')]
+    const chosen = await act('choose')
+    const planned = await act('plan', { planId: chosen.planId, choices: {} })
+    expect(planned.status).toBe('ok')
+    expect(planned.items[0]).toMatchObject({ folderFrom: 'one-console', folder: 'gba', folderReason: 'Only Game Boy Advance uses .gba files.' })
+    expect(planned.typeChoices).toEqual([expect.objectContaining({ ext: '.gba', folder: 'gba', from: 'one-console', name: 'Game Boy Advance' })])
+    noComputerPath(planned)
+  })
+
+  it('does not fill in a console for a type several consoles use, and the window must choose', async () => {
+    await write(join(computer, 'a.zip'), 'zip')
+    picks = [join(computer, 'a.zip')]
+    const chosen = await act('choose')
+    const planned = await act('plan', { planId: chosen.planId, choices: {} })
+    expect(planned.items[0]).toMatchObject({ status: 'needs-choice', folder: null, folderFrom: null })
+    expect(planned.typeChoices).toEqual([])
+    expect(planned.needChoice[0].files).toBe(1)
+    const copied = await act('copy', { planId: chosen.planId, choices: {} })
+    expect(copied.status).toBe('refused')
+    expect(await readdir(join(card, 'gba'))).toEqual([])
+  })
+
+  it('a choice the window sends for the wrong type is refused, and nothing changes on the card', async () => {
+    await write(join(computer, 'Mario.gba'), 'mario bytes')
+    picks = [join(computer, 'Mario.gba')]
+    const chosen = await act('choose')
+    const bad = await act('copy', { planId: chosen.planId, choices: { '.gba': 'psx' } })
+    expect(bad.status).toBe('refused')
+    expect(await readdir(join(card, 'gba'))).toEqual([])
+    expect(ledger).toHaveLength(0)
+  })
+
   it('refuses a choice the window invents, such as a folder path', async () => {
     await write(join(computer, 'a.zip'), 'zip')
     picks = [join(computer, 'a.zip')]
