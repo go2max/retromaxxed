@@ -37,3 +37,9 @@
 - `copyDecision` and `safetyFor` (`src/core/safe-files.ts`, `src/core/safe-check.ts`): what stops a copy.
 - `SafeFilesService.check` (`src/main/safe-files-service.ts`): queue, limit, stop; `readAnswer` must keep odd answers odd.
 - `safe-check.ts` tool `cont`: the one loop that asks the server.
+
+## Added 29 December 2026: both ways, one request at a time, the rules in writing
+- **Both ways proved:** `test/safe-copy-both-ways.test.ts`. A made-up bad checksum stops the copy in "Do it for me" and in "Let me decide" (the copy asks Safe Files again, whatever the check page asked). Broke the warned rule once: both tests failed.
+- **Fixed a real gap:** two checks at once (Add games and Check this card) could both pass the 4-a-minute gate before either was counted. Requests now run one at a time, the slot is counted before each request, and a checksum asked twice at once is asked of the server once. Queue saves also run one at a time (two saves shared one temporary file).
+- **Rules:** `docs/safe-files.md` quotes VirusTotal's public page (read 29 Dec 2026): 500 a day, 4 a minute, not in commercial products, not in business workflows that add no files. The app is free (GPL-3.0), for one person's own cards. The "business workflow" reading is a judgment; see the open question in that file.
+- Not done: a real key and a real VirusTotal call (never tried, by rule).
