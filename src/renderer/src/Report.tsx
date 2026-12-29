@@ -226,6 +226,7 @@ function useChangeCheck(driveId: string): ChangeCheck | null {
 function Overview({
   report,
   onMove,
+  onFormat,
   onShowHistory,
   kind,
   handheld,
@@ -234,6 +235,7 @@ function Overview({
 }: {
   report: CardReport
   onMove?: () => void
+  onFormat?: () => void
   onShowHistory: (changeId: string | null) => void
   kind?: KindProps
   handheld: HandheldState
@@ -273,7 +275,7 @@ function Overview({
         onGoHandheld={onGoHandheld}
       />
       <Storage partitions={report.partitions} />
-      {onMove && report.system.family === 'arkos-family' && <MoveEntry onMove={onMove} />}
+      {onMove && report.system.family === 'arkos-family' && <MoveEntry onMove={onMove} onFormat={onFormat} />}
     </>
   )
 }
@@ -529,11 +531,13 @@ export function Report({
   report,
   onEjected,
   onMove,
+  onFormat,
   kind
 }: {
   report: CardReport
   onEjected: (driveId: string) => void
   onMove: () => void
+  onFormat?: () => void
   kind?: KindProps
 }) {
   const [tab, setTab] = useState<TabId>('overview')
@@ -702,6 +706,7 @@ export function Report({
             <Overview
               report={report}
               onMove={onMove}
+              onFormat={onFormat}
               onShowHistory={showHistory}
               kind={kind}
               handheld={handheld}

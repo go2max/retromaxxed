@@ -112,10 +112,18 @@ const moveApi = {
   }
 }
 
+/** The games-card formatter. Ids and the typed name only. */
+const formatApi = {
+  view: (systemDriveId: string): Promise<unknown> => ipcRenderer.invoke('format:view', systemDriveId),
+  run: (systemDriveId: string, cardId: string, options: { label: string; typedName: string | null }): Promise<unknown> =>
+    ipcRenderer.invoke('format:run', systemDriveId, cardId, options)
+}
+
 const api = {
   ...handheldApi,
   ...savesApi,
   move: moveApi,
+  format: formatApi,
   listCards: (): Promise<Drive[]> => ipcRenderer.invoke('cards:list'),
   scanCard: (id: string): Promise<CardReport | null> => ipcRenderer.invoke('cards:scan', id),
   cardKinds: (): Promise<{ id: string; name: string; kind: CardLayout }[]> => ipcRenderer.invoke('cards:kinds'),

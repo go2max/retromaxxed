@@ -1,0 +1,237 @@
+import { useEffect, useState } from 'react'
+
+/** One card in the reader, as the formatter's view gives it. No paths. */
+interface CardRow {
+  id: string
+  name: string
+  size: number | null
+  isSystem: boolean
+  verdict: { ok: boolean; text: string } | null
+  filesOnCard: number | null
+  partitions: { label: string | null; filesystem: string | null; size: number | null; mounted: boolean }[]
+}
+
+interface ViewResult {
+  enabled: boolean
+  cards: CardRow[]
+}
+
+type Outcome =
+  | { status: 'refused'; reason: string; text: string }
+  | { status: 'declined' }
+  | { status: 'failed'; cardTouched: boolean; text: string }
+  | { status: 'not-ready'; text: string }
+  | { status: 'ready'; label: string; folders: string[]; left: string[] }
+  | { status: 'failed'; why: string }
+
+const DEFAULT_LABEL = 'ROMS2'
+
+function gigabytes(bytes: number | null): string {
+  if (bytes === null) return 'size unknown'
+  return `${Math.round(bytes / 1e9)} GB`
+}
+
+function filesWords(card: CardRow): string {
+  if (card.filesOnCard === null) return "Couldn't count the files. Treat it as holding files."
+  if (card.filesOnCard === 0) return 'Empty'
+  return `${card.filesOnCard} top-level ${card.filesOnCard === 1 ? 'item' : 'items'}`
+}
+
+/** Makes a card the games card. Warns first, then checks, then runs. Shows ready only when the check passed. */
+export function FormatCardScreen({ systemDriveId, onExit }: { systemDriveId: string; onExit: () => void }) {
+  const [view, setView] = useState<ViewResult | null>(null)
+  const [loadProblem, setLoadProblem] = useState<string | null>(null)
+  const [chosen, setChosen] = useState<string | null>(null)
+  const [label, setLabel] = useState(DEFAULT_LABEL)
+  const [typed, setTyped] = useState('')
+  const [sure, setSure] = useState(false)
+  const [phase, setPhase] = useState<'pick' | 'running' | 'done'>('pick')
+  const [outcome, setOutcome] = useState<Outcome | null>(null)
+  const [backupWords, setBackupWords] = useState<string | null>(null)
+
+  useEffect(() => {
+    void window.studio.format
+      .view(systemDriveId)
+      .then((result) => {
+        if (!result) setLoadProblem('The handheld’s card is not plugged in. Plug it in, then open this again.')
+        else setView(result as ViewResult)
+      })
+      .catch(() => setLoadProblem("The cards couldn't be listed. Nothing was changed."))
+  }, [systemDriveId])
+
+  const card = view?.cards.find((c) => c.id === chosen) ?? null
+  const needsTyped = card !== null && (card.filesOnCard === null || card.filesOnCard > 0)
+  const typedOk = !needsTyped || (card !== null && typed === card.name)
+  const labelOk = /^[A-Za-z0-9_-]{1,11}$/.test(label.trim()) && label.trim().toUpperCase() !== 'EASYROMS'
+  const canRun = card !== null && card.verdict?.ok === true && sure && typedOk && labelOk && phase === 'pick'
+
+  async function backUp(): Promise<void> {
+    if (!card) return
+    setBackupWords('Copying the card…')
+    const result = (await window.studio.createBackup(card.id).catch(() => null)) as { status?: string } | null
+    if (!result) setBackupWords('The backup did not run. The card is unchanged.')
+    else if (result.status === 'complete') setBackupWords('Copied. The backup is in the Backups list.')
+    else if (result.status === 'incomplete') setBackupWords('Some files could not be copied. The backup says so. Check it before you format.')
+    else if (result.status === 'nothing') setBackupWords('There was nothing on the card to copy.')
+    else setBackupWords('The backup did not finish. Do not format until you have a copy.')
+  }
+
+  async function run(): Promise<void> {
+    if (!card || !canRun) return
+    setPhase('running')
+    const result = (await window.studio.format.run(systemDriveId, card.id, { label: label.trim(), typedName: needsTyped ? typed : null }).catch(() => null)) as Outcome | null
+    setOutcome(result ?? { status: 'failed', why: 'no-result' })
+    setPhase('done')
+  }
+
+  return (
+    <section className="section" aria-labelledby="format-title">
+      <p>
+        <button className="link" onClick={onExit}>
+          Back
+        </button>
+      </p>
+      <h2 id="format-title">Make a games card</h2>
+      <p className="danger">
+        Formatting erases everything on the card you choose. This cannot be undone from History. Copy the card’s files to this computer first if you want to keep them.
+      </p>
+
+      {loadProblem && <p className="callout problem" role="alert">{loadProblem}</p>}
+      {view && !view.enabled && <p className="callout problem" role="alert">Formatting is switched off in this version of the app. Nothing was changed.</p>}
+
+      {view && phase === 'pick' && (
+        <>
+          <h3>Choose the card</h3>
+          <ul className="list" style={{ listStyle: 'none', padding: 0 }}>
+            {view.cards.map((c) => (
+              <li key={c.id} style={{ borderTop: '1px solid var(--line, #ccc)', padding: '12px 0' }}>
+                <label style={{ display: 'block' }}>
+                  <input
+                    type="radio"
+                    name="format-card"
+                    value={c.id}
+                    checked={chosen === c.id}
+                    disabled={c.verdict?.ok !== true}
+                    onChange={() => {
+                      setChosen(c.id)
+                      setBackupWords(null)
+                    }}
+                  />{' '}
+                  <strong>{c.name}</strong> · {gigabytes(c.size)}
+                </label>
+                <p style={{ margin: '4px 0 0 24px' }}>
+                  {c.partitions.length} {c.partitions.length === 1 ? 'partition' : 'partitions'}. {filesWords(c)}.
+                </p>
+                {c.verdict && !c.verdict.ok && <p style={{ margin: '4px 0 0 24px' }}>{c.verdict.text}</p>}
+              </li>
+            ))}
+            {view.cards.length === 0 && <li>No card is in the reader.</li>}
+          </ul>
+
+          {card && (
+            <div style={{ marginTop: 24 }}>
+              <p>
+                <button className="outline" onClick={() => void backUp()}>
+                  Copy this card’s files to this computer first
+                </button>
+              </p>
+              {backupWords && <p aria-live="polite">{backupWords}</p>}
+
+              <label style={{ display: 'block', marginTop: 16 }}>
+                Name of the card
+                <br />
+                <input value={label} maxLength={11} onChange={(e) => setLabel(e.target.value)} style={{ width: 200 }} />
+              </label>
+              <p>Up to 11 letters, digits, “_” or “-”. Not EASYROMS, which is your system card’s name.</p>
+
+              {needsTyped && (
+                <label style={{ display: 'block', marginTop: 16 }}>
+                  This card has files. Type its name, “{card.name}”, to confirm
+                  <br />
+                  <input value={typed} onChange={(e) => setTyped(e.target.value)} style={{ width: 200 }} autoComplete="off" />
+                </label>
+              )}
+
+              <label className="check" style={{ display: 'block', marginTop: 16 }}>
+                <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} /> I understand that everything on this card will be erased.
+              </label>
+
+              <p style={{ marginTop: 16 }}>
+                <button className="danger" disabled={!canRun} onClick={() => void run()}>
+                  Format this card
+                </button>
+              </p>
+            </div>
+          )}
+        </>
+      )}
+
+      {phase === 'running' && (
+        <p aria-live="polite" role="status">
+          Formatting. Do not take the card out. This can take a few minutes.
+        </p>
+      )}
+
+      {phase === 'done' && outcome && <Result outcome={outcome} onAgain={() => { setPhase('pick'); setOutcome(null); setTyped(''); setSure(false) }} />}
+    </section>
+  )
+}
+
+function Result({ outcome, onAgain }: { outcome: Outcome; onAgain: () => void }) {
+  if (outcome.status === 'ready') {
+    return (
+      <div aria-live="polite">
+        <h3>The card is ready</h3>
+        <p>
+          It has one exFAT partition named {outcome.label}, and these folders: {outcome.folders.join(', ')}.
+        </p>
+        {outcome.left.length > 0 && <p>Left out (names the card cannot hold): {outcome.left.join(', ')}.</p>}
+        <h3>On the handheld</h3>
+        <p>Put this card in the second slot (TF2) and start the handheld. Then:</p>
+        <ol>
+          <li>Press Start.</li>
+          <li>Open Options, then Advanced.</li>
+          <li>Choose “Switch to SD2 for Roms”.</li>
+        </ol>
+        <p>Menu names may differ between firmwares. Check them on your handheld. Not tried on a real handheld yet.</p>
+      </div>
+    )
+  }
+  if (outcome.status === 'not-ready') {
+    return (
+      <div role="alert">
+        <h3>Not ready</h3>
+        <p>{outcome.text}</p>
+        <p>The card is not ready to be the games card. Check it again after you fix the problem.</p>
+        <p><button className="outline" onClick={onAgain}>Start again</button></p>
+      </div>
+    )
+  }
+  if (outcome.status === 'failed' && 'cardTouched' in outcome) {
+    return (
+      <div role="alert">
+        <h3>The format did not finish</h3>
+        <p>{outcome.text}</p>
+        <p><button className="outline" onClick={onAgain}>Start again</button></p>
+      </div>
+    )
+  }
+  if (outcome.status === 'declined') {
+    return (
+      <div aria-live="polite">
+        <h3>Nothing was changed</h3>
+        <p>You said no to the administrator prompt, so the card was not touched.</p>
+        <p><button className="outline" onClick={onAgain}>Start again</button></p>
+      </div>
+    )
+  }
+  // A result with no text could not be read back, so the card's state is not known. It is never shown as fine.
+  const text = 'text' in outcome ? outcome.text : 'The format could not report back, so the state of the card is not known. Check the card before you use it, and format it again if in doubt.'
+  return (
+    <div role="alert">
+      <h3>Not formatted</h3>
+      <p>{text}</p>
+      <p><button className="outline" onClick={onAgain}>Start again</button></p>
+    </div>
+  )
+}
