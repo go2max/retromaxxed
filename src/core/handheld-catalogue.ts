@@ -53,12 +53,14 @@ export interface SettingsCatalogue {
   shape?: SettingEntry[]
   /** Menu sound and music settings in es_settings.cfg (EmulationStation's own names, such as audio.persystem). */
   sound?: SettingEntry[]
+  /** The menu mode (EmulationStation's UIMode in es_settings.cfg). Applied by its own step in the boot script. */
+  ui?: SettingEntry[]
 }
 
 /** The lists of ini settings, after the RetroArch list. Each is its own list so earlier tests keep their counts. */
 const INI_LISTS = ['psp', 'n64', 'dreamcast'] as const
-/** The lists of ordinary RetroArch settings after the main list. */
-const RA_LISTS = ['shape', 'sound'] as const
+/** The lists of ordinary settings after the main list. "ui" is EmulationStation's menu mode, which the boot script handles itself. */
+const RA_LISTS = ['shape', 'sound', 'ui'] as const
 /** The files an ini setting may name. */
 const INI_FILES: readonly string[] = ['ppsspp', 'mupen64plus', 'flycast']
 
@@ -132,11 +134,16 @@ export const SHAPE_SETTINGS: SettingEntry[] = parsed.shape ?? []
 /** The menu's music setting: only the music folder of the console, or one pool. */
 export const SOUND_SETTINGS: SettingEntry[] = parsed.sound ?? []
 
+/** The menu mode: Full, Kiosk or Kid. Shown on the Handheld tab with its own warning, never in the emulator list. */
+export const UI_SETTINGS: SettingEntry[] = parsed.ui ?? []
+
 /** The RetroArch, EmulationStation and PSP settings, in the order the screen shows them. */
 export const ALL_SETTINGS: SettingEntry[] = [...SETTINGS_CATALOGUE, ...PSP_SETTINGS]
 
 /** Every setting the handheld app can change, including the standalone N64 and Dreamcast ones. Used for the table and the screen. */
-export const EVERY_SETTING: SettingEntry[] = [...ALL_SETTINGS, ...N64_SETTINGS, ...DREAMCAST_SETTINGS, ...SHAPE_SETTINGS, ...SOUND_SETTINGS]
+export const EVERY_SETTING: SettingEntry[] = [
+  ...ALL_SETTINGS, ...N64_SETTINGS, ...DREAMCAST_SETTINGS, ...SHAPE_SETTINGS, ...SOUND_SETTINGS, ...UI_SETTINGS
+]
 
 /** The entry with this id, or undefined. Only ids in the catalogue are ever used. */
 export function settingById(id: string): SettingEntry | undefined {

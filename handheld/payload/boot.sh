@@ -126,7 +126,10 @@ load_settings() {
         id=${rest%%=*}
         value=${rest#*=}
         case "$id" in [a-z]*) ;; *) continue ;; esac
-        case "$id$value" in *[!a-z0-9_.-]*) continue ;; esac
+        # Values may hold capitals (EmulationStation's UIMode is Full, Kiosk or Kid). Each one is still checked against the
+        # catalogue's list of values before it is used.
+        case "$id" in *[!a-z0-9_]*) continue ;; esac
+        case "$value" in *[!A-Za-z0-9_.-]*) continue ;; esac
         CHOICES[$id]=$value
         ;;
       volume=*)
@@ -281,6 +284,10 @@ allowed_entry() { # kind group a b c d
       case "$b" in ''|*[!0-9a-f]*) return 1 ;; esac
       case "$c" in ''|roms|roms2) ;; *) return 1 ;; esac
       [ ! -L "$a" ] || return 1
+      ;;
+    nlend)
+      # Only for the menu mode's settings file: the line break added before an appended UIMode line.
+      [ "$a" = "$ES_SETTINGS" ] || return 1
       ;;
     clist)
       [ "$a" = "$ES_SETTINGS" ] || return 1
@@ -453,6 +460,13 @@ undo_entry() { # kind group a b c d
           ;;
       esac
       swap_key "$a" "$b" "$c" "$d" || return 1
+      ;;
+    nlend)
+      # Takes back the one line break the app added before its UIMode line, when the file still ends with a break.
+      [ -f "$a" ] && [ ! -L "$a" ] || return 0
+      [ -z "$(tail -c1 -- "$a")" ] || return 0
+      tmp="$a.rk3326-tmp"
+      head -c -1 -- "$a" > "$tmp" && flush "$tmp" && mv -f -- "$tmp" "$a" || { rm -f -- "$tmp"; return 1; }
       ;;
     cfile)
       # A collection file goes only while it still has the bytes this app wrote. A changed one is kept, and the record ends.
@@ -1074,6 +1088,8 @@ apply_emulator_settings() {
   done
   for row in "${HANDHELD_TABLE[@]}"; do
     IFS='|' read -r tid tfile tkey tstyle ttag tvalues <<< "$row"
+    # The menu mode has its own step (apply_ui_mode), because a missing line there means Full, not "leave it out".
+    [ "$tfile" = es_settings ] && continue
     if emulator_busy "$tfile"; then
       CHOICE_NOTES+=("$tid: $(emulator_name "$tfile") is running, so it is changed at the next start.")
       continue
@@ -1151,6 +1167,88 @@ write_choice_notes() {
   fi
   { printf '%s\n' "The handheld app could not do these emulator settings. Nothing else was changed." "${CHOICE_NOTES[@]}"; } > "$tmp" &&
     mv -f -- "$tmp" "$file" || rm -f -- "$tmp"
+}
+
+# ---- Menu mode: Full, Kiosk or Kid (EmulationStation's UIMode, set in the app) ----
+
+# A missing UIMode line means Full, so Full never adds a line. Kiosk and Kid are written as a line when it is missing.
+# This step runs before the menu opens and never needs the Tools menu, which Kid mode can hide.
+# Safety net: after MENU_KID_LIMIT starts in Kid mode, a request file that someone put on the card by hand (see
+# docs/handheld-helper.md) turns Kid off. It stays off until the choice on the card is changed away from Kid.
+MENU_KID_LIMIT=5
+MENU_FULL_REQUEST="$CARD/menu-full-request"
+MENU_KID_STARTS="$STATE/menu-kid-starts.txt"
+MENU_SAFETY="$STATE/menu-safety.txt"
+
+# Writes a whole small file (a count or a marker) in one step, through a copy.
+write_small() { # path text
+  mkdir -p -- "${1%/*}" || return 1
+  printf '%s\n' "$2" > "$1.rk3326-tmp" && flush "$1.rk3326-tmp" && mv -f -- "$1.rk3326-tmp" "$1" || { rm -f -- "$1.rk3326-tmp"; return 1; }
+}
+
+apply_ui_mode() {
+  local want="${CHOICES[ui_mode]:-}" eff="" starts=0 cur expected old
+  if [ "$want" != Kid ]; then
+    rm -f -- "$MENU_KID_STARTS" "$MENU_SAFETY"
+  fi
+  if [ "$want" = Kid ] && [ -f "$MENU_SAFETY" ]; then
+    eff=Full
+    CHOICE_NOTES+=("Menu mode: Kid is off, because the safety net turned it off. Choose Full, then Kid again on the computer to turn it back on.")
+  elif [ "$want" = Kid ]; then
+    starts=$(cat -- "$MENU_KID_STARTS" 2>/dev/null | tr -cd '0-9' | head -c 6)
+    starts=$(( ${starts:-0} + 1 ))
+    if [ "$starts" -ge "$MENU_KID_LIMIT" ] && [ -f "$MENU_FULL_REQUEST" ] && [ ! -L "$MENU_FULL_REQUEST" ]; then
+      rm -f -- "$MENU_FULL_REQUEST"
+      write_small "$MENU_SAFETY" Kid || CHOICE_NOTES+=("Menu mode: the safety net could not be written, so Kid stays on this start.")
+      rm -f -- "$MENU_KID_STARTS"
+      eff=Full
+      CHOICE_NOTES+=("Menu mode: Kid was turned off after $starts starts, because the request file for Full was on the card. Choose Full, then Kid again on the computer to turn it back on.")
+    else
+      write_small "$MENU_KID_STARTS" "$starts" || CHOICE_NOTES+=("Menu mode: the start count could not be written. Kid is still applied.")
+      eff=Kid
+    fi
+  else
+    eff=$want
+  fi
+  if [ -z "$eff" ]; then
+    # No choice on the card: anything the app set is put back, as for the emulator settings.
+    restore_matching 'handheld:ui_mode:*'
+    write_choice_notes
+    return 0
+  fi
+  restore_matching 'handheld:ui_mode:*' "handheld:ui_mode:$eff"
+  if ! es_file_ok "$ES_SETTINGS"; then
+    CHOICE_NOTES+=("Menu mode: es_settings.cfg is missing, a link or not in the expected form, so nothing was changed.")
+    write_choice_notes
+    return 0
+  fi
+  cur=$(key_line "$ES_SETTINGS" UIMode es)
+  # Full with no line is the menu's own default: nothing to write.
+  if [ -z "$cur" ] && [ "$eff" = Full ]; then
+    write_choice_notes
+    return 0
+  fi
+  expected=$(setting_line es string UIMode "$eff")
+  [ "$cur" = "$expected" ] && { write_choice_notes; return 0; }
+  # The app set this before, and the line is neither what it set nor what was there first: the person changed it. A
+  # run that stopped before the change finds the original line (or none, which the journal keeps as "-") and finishes it.
+  if entry_exists "handheld:ui_mode:$eff" key "$ES_SETTINGS" UIMode; then
+    old=$(journal_old "handheld:ui_mode:$eff" "$ES_SETTINGS" UIMode)
+    [ "$old" = "-" ] && old=""
+    if [ "$cur" != "$old" ]; then
+      CHOICE_NOTES+=("Menu mode: UIMode was changed in es_settings.cfg after the app set it, so it is left as it is.")
+      write_choice_notes
+      return 0
+    fi
+  fi
+  # A file with no line break at its end gets one from the append: journaled first, so undo takes it back after the line.
+  if [ -z "$cur" ] && [ -n "$(tail -c1 -- "$ES_SETTINGS")" ] && ! entry_exists "handheld:ui_mode:$eff" key "$ES_SETTINGS" UIMode; then
+    journal nlend "handheld:ui_mode:$eff" "$ES_SETTINGS" || { CHOICE_NOTES+=("Menu mode: could not be set in es_settings.cfg. The file is left as it was."); write_choice_notes; return 0; }
+  fi
+  set_key "handheld:ui_mode:$eff" "$ES_SETTINGS" UIMode es "$expected" ||
+    CHOICE_NOTES+=("Menu mode: could not be set in es_settings.cfg. The file is left as it was.")
+  write_choice_notes
+  return 0
 }
 
 # ---- Consoles the menu shows or hides, and its sort order (set in the app) ----
@@ -2308,6 +2406,7 @@ before_stage() {
   load_settings || { [ "$clear_pending" = 1 ] && run_clear; return 0; }
   switch_dark_os_volume
   apply_emulator_settings
+  apply_ui_mode
   apply_console_menu
   apply_core_overrides
   apply_timezone
@@ -2356,7 +2455,7 @@ after_stage() {
 case "${1:-}" in
   before) before_stage ;;
   after) after_stage ;;
-  undo) restore_matching '*'; ssh_after_undo; [ -f "$SSH_ANSWER" ] && ssh_write_answer off; clock_remove_line; clock_forget ;;
+  undo) restore_matching '*'; rm -f -- "$MENU_KID_STARTS" "$MENU_SAFETY"; ssh_after_undo; [ -f "$SSH_ANSWER" ] && ssh_write_answer off; clock_remove_line; clock_forget ;;
   clear-last-played) clear_last_played ;;
   *) say "usage: rk3326-studio-boot before|after|undo|clear-last-played" ;;
 esac
