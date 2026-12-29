@@ -62,7 +62,7 @@ export function StepCopy(props: StepProps) {
         return
       }
       if ('why' in result) {
-        setNote({ tone: 'bad', text: result.why === 'old-missing' ? 'Plug the old card in again, then carry on.' : result.why === 'no-room' ? 'There is not enough room in that folder. Nothing was changed.' : 'The copy could not start. Nothing was changed.' })
+        setNote({ tone: 'bad', text: result.why === 'old-missing' ? 'Plug the old card in again, then carry on.' : result.why === 'no-room' ? 'There is not enough room in that folder. Nothing was changed.' : result.why === 'card-file-list' ? "This card's file list is damaged, so nothing was copied. Back up this card first." : 'The copy could not start. Nothing was changed.' })
         return
       }
       apply(result)
@@ -74,7 +74,7 @@ export function StepCopy(props: StepProps) {
   const backup = () =>
     run('The backup', async () => {
       const result = await move.backup(driveId)
-      if (result && 'why' in result) setNote({ tone: 'bad', text: 'The backup could not be made. Nothing was changed on the card.' })
+      if (result && 'why' in result) setNote({ tone: 'bad', text: result.why === 'card-file-list' ? "This card's file list is damaged. Nothing was changed on the card." : 'The backup could not be made. Nothing was changed on the card.' })
       else if (result?.status === 'incomplete') setNote({ tone: 'bad', text: `The backup was made, but ${result.missed.length} files couldn't be read. It is in your Documents folder, under RK3326 Studio.` })
       else if (result?.status === 'complete') setNote({ tone: 'good', text: 'Backup finished and checked. It is in your Documents folder, under RK3326 Studio.' })
       else setNote({ tone: 'bad', text: 'The backup did not finish. Nothing was changed on the card.' })

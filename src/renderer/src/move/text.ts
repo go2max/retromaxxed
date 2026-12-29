@@ -178,6 +178,8 @@ export function blockedText(why: string): string {
       return 'Run the practice first, for this card and this image.'
     case 'busy':
       return 'Something else is using the card work. Wait for it to finish.'
+    case 'card-file-list':
+      return "This card's file list is damaged, so nothing was written. Back up this card first."
     case 'no-card':
       return 'That card is no longer there. Look at the card list again.'
     case 'hash-mismatch':

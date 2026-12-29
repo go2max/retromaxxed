@@ -257,7 +257,7 @@ export function registerHandheld(deps: HandheldDeps): void {
     if (typeof gameId !== 'string' || gameId.length > 1000 || !isFix(fix)) throw new Error('Invalid fix')
     return locked(deps, async () => {
       const drive = await deps.findDrive(id)
-      if (drive && (await deps.writeBlocked(drive))) return { status: 'failed', reason: 'other' }
+      if (drive && (await deps.writeBlocked(drive))) return { status: 'failed', reason: 'card-file-list' }
       if (!drive) return { status: 'failed', reason: 'card-removed' }
       const outcome = await applyGameFix(drive, gameId, fix, { deep: deep === true })
       // A fix that is no longer offered changed nothing, so there is nothing to record.
@@ -284,7 +284,7 @@ export function registerHandheld(deps: HandheldDeps): void {
     if (typeof changeId !== 'string' || changeId.length > 200) throw new Error('Invalid change')
     return locked(deps, async () => {
       const drive = await deps.findDrive(id)
-      if (drive && (await deps.writeBlocked(drive))) return null
+      if (drive && (await deps.writeBlocked(drive))) return { status: 'failed', reason: 'card-file-list' }
       if (!drive) return null
       return undoAndRecord(drive, deps.vaultFor(drive), changeId, () => {})
     })
@@ -300,7 +300,7 @@ export function registerHandheld(deps: HandheldDeps): void {
   /** Reads the menu's counts and saves them as CSV to a folder the person picks. The card is only read. */
   ipcMain.handle('menustats:save', async (event: IpcMainInvokeEvent, id: unknown) => {
     const drive = await deps.findDrive(id)
-    if (drive && (await deps.writeBlocked(drive))) return { status: 'failed', reason: 'other' }
+    if (drive && (await deps.writeBlocked(drive))) return { status: 'failed', reason: 'card-file-list' }
     if (!drive) return { status: 'failed', reason: 'card-removed' }
     const stats = await readMenuStats(drive)
     if (!stats) return { status: 'failed', reason: 'other' }
@@ -333,7 +333,7 @@ export function registerHandheld(deps: HandheldDeps): void {
     if (!(gameIds === 'all-not-recorded' || isIdList(gameIds)) || typeof version !== 'string') throw new Error('Invalid list')
     return locked(deps, async () => {
       const drive = await deps.findDrive(id)
-      if (drive && (await deps.writeBlocked(drive))) return null
+      if (drive && (await deps.writeBlocked(drive))) return { status: 'failed', reason: 'card-file-list' }
       if (!drive) return null
       // The games cleared are listed by name, including when the choice was "all not recorded here".
       const listed = gameIds === 'all-not-recorded'
@@ -399,7 +399,7 @@ export function registerHandheld(deps: HandheldDeps): void {
   ipcMain.handle('handheld:install', (_event, id: unknown) => {
     return locked(deps, async () => {
       const drive = await deps.findDrive(id)
-      if (drive && (await deps.writeBlocked(drive))) return null
+      if (drive && (await deps.writeBlocked(drive))) return { status: 'failed', reason: 'card-file-list' }
       if (!drive) return null
       const outcome = await installHelper(drive, currentHelpLevel())
       if (outcome.status !== 'changed') {
@@ -419,7 +419,7 @@ export function registerHandheld(deps: HandheldDeps): void {
   ipcMain.handle('handheld:remove-helper', (_event, id: unknown) => {
     return locked(deps, async () => {
       const drive = await deps.findDrive(id)
-      if (drive && (await deps.writeBlocked(drive))) return null
+      if (drive && (await deps.writeBlocked(drive))) return { status: 'failed', reason: 'card-file-list' }
       if (!drive) return null
       const outcome = await requestRemoval(drive)
       await recordEntry(drive, deps.vaultFor(drive), 'helper', 'Asked the handheld app to remove itself', outcome.status === 'done' || outcome.status === 'changed' ? 'done' : 'failed', [
@@ -436,7 +436,7 @@ export function registerHandheld(deps: HandheldDeps): void {
     const chosen = choices as Record<string, string>
     return locked(deps, async () => {
       const drive = await deps.findDrive(id)
-      if (drive && (await deps.writeBlocked(drive))) return null
+      if (drive && (await deps.writeBlocked(drive))) return { status: 'failed', reason: 'card-file-list' }
       if (!drive) return null
       // Kid mode with no games marked for children would show an empty menu. It is refused before anything is written.
       // A list that could not be read may hide marked games, so that is refused too, and never read as "none".
@@ -495,7 +495,7 @@ export function registerHandheld(deps: HandheldDeps): void {
     if (!Array.isArray(hidden) || typeof sort !== 'string' || (version !== null && typeof version !== 'string')) throw new Error('Invalid console list')
     // The "before" reading is outside the busy flag: it counts games, which can take a while.
     const drive = await deps.findDrive(id)
-    if (drive && (await deps.writeBlocked(drive))) return null
+    if (drive && (await deps.writeBlocked(drive))) return { status: 'failed', reason: 'card-file-list' }
     if (!drive) return null
     const before = await readConsoleMenu(drive)
     // With no games on this card, every known console counts as showable: a second games card may hold them.
@@ -520,7 +520,7 @@ export function registerHandheld(deps: HandheldDeps): void {
   ipcMain.handle('handheld:pick-picture', async (event: IpcMainInvokeEvent, id: unknown): Promise<PictureOutcome | null> => {
     return locked(deps, async () => {
       const drive = await deps.findDrive(id)
-      if (drive && (await deps.writeBlocked(drive))) return { status: 'failed', reason: 'other' }
+      if (drive && (await deps.writeBlocked(drive))) return { status: 'failed', reason: 'card-file-list' }
       if (!drive) return { status: 'failed', reason: 'card-removed' }
       const owner = BrowserWindow.fromWebContents(event.sender)
       const options: OpenDialogOptions = {
@@ -561,7 +561,7 @@ export function registerHandheld(deps: HandheldDeps): void {
     if (typeof pictureId !== 'string' || !PICTURE_ID.test(pictureId)) return { status: 'failed', reason: 'invalid' } as const
     return locked(deps, async () => {
       const drive = await deps.findDrive(id)
-      if (drive && (await deps.writeBlocked(drive))) return null
+      if (drive && (await deps.writeBlocked(drive))) return { status: 'failed', reason: 'card-file-list' }
       if (!drive) return null
       const outcome = await removeBackground(drive, pictureId)
       if (outcome.status === 'done') {
@@ -612,7 +612,7 @@ export function registerHandheld(deps: HandheldDeps): void {
   ipcMain.handle('plays:sync', async (_event, id: unknown): Promise<PlaysSync | null> => {
     const outcome = await locked(deps, async (): Promise<PlaysSync | null> => {
       const drive = await deps.findDrive(id)
-      if (drive && (await deps.writeBlocked(drive))) return null
+      if (drive && (await deps.writeBlocked(drive))) return { status: 'failed', reason: 'card-file-list' }
       if (!drive) return null
       const status = await readHandheld(drive)
       // Quiet by design: nothing is written unless the person has turned recording on.

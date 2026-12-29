@@ -5,7 +5,8 @@ import { filterCodes, groupLists, hasCode, LIST_CODE_LIMIT, MAX_DRAFT_CODES } fr
 import { plural } from './ListParts'
 import type { CheatsNotice, CheatsView, ListLoad } from './useCheats'
 
-const FAILURES: Record<'card-full' | 'card-removed' | 'invalid' | 'other', string> = {
+const FAILURES: Record<'card-full' | 'card-removed' | 'invalid' | 'card-file-list' | 'other', string> = {
+  'card-file-list': "Nothing was saved. This card's file list is damaged. Back up this card first.",
   'card-full': 'The card is full, so nothing was saved. Free up some space and try again.',
   'card-removed': "The card was unplugged or can't be written to. Plug it back in and try again. Nothing was saved.",
   invalid: "Some of these codes can't be saved in this form. Nothing was saved.",

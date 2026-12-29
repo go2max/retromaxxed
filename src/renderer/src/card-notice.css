@@ -3,3 +3,4 @@
 .card-notice p { margin: 0.25rem 0; }
 .card-notice-actions { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
 .card-notice-more { max-width: 60ch; }
+.card-notice-reply { margin-top: 0.5rem; }

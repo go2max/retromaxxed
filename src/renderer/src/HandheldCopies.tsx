@@ -1,3 +1,4 @@
+import { BLOCK_SENTENCE } from '../../core/write-gate'
 import { useEffect, useState } from 'react'
 import type { CopyApplyOutcome, CopyPreview, HandheldCopiesView, HandheldCopyGame } from '../../core/handheld-copies'
 import { formatSize } from './format'
@@ -119,7 +120,15 @@ export function HandheldCopies({ driveId, onOpenHistory }: { driveId: string; on
         </div>
       )}
 
-      {result && result !== 'busy' && (
+      {result && result !== 'busy' && result.failure === 'card-file-list' && (
+        <p className="callout" role="status">
+          {BLOCK_SENTENCE}{' '}
+          <button className="link" onClick={() => window.dispatchEvent(new CustomEvent('studio:show-backup'))}>
+            Back up this card
+          </button>
+        </p>
+      )}
+      {result && result !== 'busy' && result.failure !== 'card-file-list' && (
         <p className="callout" role="status">
           {result.parts.length === 0
             ? "Nothing was put back. The card wasn't changed."

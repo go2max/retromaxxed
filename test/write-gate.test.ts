@@ -1,12 +1,13 @@
+import { setSystemCheckAllowed } from '../src/main/system-check-run'
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { CardBlockedError, runCardChange } from '../src/core/tool-change'
 import { ToolBusyError } from '../src/core/tool-types'
-import { parseStore, readStore, storeText, writeStore, STORE_NAME } from '../src/core/exfat-store'
-import { BLOCK_SENTENCE, UNKNOWN_NOTE, gateFor, type PartitionCheck } from '../src/core/write-gate'
-import { checkCardFiles, gateCardWrite, gateKey, forgetGate } from '../src/main/write-gate'
+import { deleteStore, parseStore, readStore, storeText, writeStore, STORE_NAME } from '../src/core/exfat-store'
+import { BLOCK_SENTENCE, UNKNOWN_NOTE, gateFor, repairDecision, type PartitionCheck } from '../src/core/write-gate'
+import { checkCardFiles, forgetCardCheck, gateCardWrite, gateKey, forgetGate, repairCardCheck } from '../src/main/write-gate'
 import { buildVolume } from './exfat-image'
 import type { Drive } from '../src/core/types'
 import { fingerprintOf } from '../src/core/save-vault'
@@ -54,28 +55,29 @@ describe('the decision', () => {
 describe('the store', () => {
   it('round-trips the checks for the card it was written for', async () => {
     const vault = join(dir, 'vault-a')
-    expect(await writeStore(vault, 'abc123', [check('dont-write')])).toBe(true)
+    expect(await writeStore(vault, 'abc123', 'drive-a', [check('dont-write')])).toBe(true)
     const back = await readStore(vault, 'abc123')
-    expect(back).toEqual([check('dont-write')])
+    expect(back?.checks).toEqual([check('dont-write')])
+    expect(back?.driveId).toBe('drive-a')
   })
 
   it('never uses a file that belongs to another card', async () => {
     const vault = join(dir, 'vault-b')
-    await writeStore(vault, 'card-one', [check('dont-write')])
+    await writeStore(vault, 'card-one', 'drive-a', [check('dont-write')])
     expect(await readStore(vault, 'card-two')).toBeNull()
   })
 
   it('treats a damaged file as no result, never as fine', async () => {
     const vault = join(dir, 'vault-c')
-    await writeStore(vault, 'k', [check('fine')])
+    await writeStore(vault, 'k', 'drive-a', [check('fine')])
     writeFileSync(join(vault, STORE_NAME), '{ not json')
     expect(await readStore(vault, 'k')).toBeNull()
-    expect(parseStore(storeText('k', [check('fine')]).replace('"verdict": "fine"', '"verdict": "maybe"'), 'k')).toBeNull()
+    expect(parseStore(storeText('k', 'drive-a', [check('fine')]).replace('"verdict": "fine"', '"verdict": "maybe"'), 'k')).toBeNull()
   })
 
   it('writes the way the app writes its other files: a temporary file, then a rename', async () => {
     const vault = join(dir, 'vault-d')
-    await writeStore(vault, 'k', [check('fine')])
+    await writeStore(vault, 'k', 'drive-a', [check('fine')])
     expect(readFileSync(join(vault, STORE_NAME), 'utf8')).toContain('"version": 1')
   })
 })
@@ -86,7 +88,7 @@ describe('runCardChange: the one way a change runs', () => {
     return {
       calls,
       deps: {
-        gate: async () => (gateOk ? { ok: true as const, note: null } : { ok: false as const, sentence: BLOCK_SENTENCE, detail: '', lines: [], offerBackup: true as const }),
+        gate: async () => (gateOk ? { ok: true as const, note: null } : { ok: false as const, sentence: BLOCK_SENTENCE, detail: '', lines: [], offerBackup: true as const, checkedOn: '2026-12-29T00:00:00.000Z' }),
         claimBusy: () => {
           calls.push('claim')
           return busyFree
@@ -159,7 +161,7 @@ describe('the main-process gate', () => {
     expect(checks).toHaveLength(1)
     expect(checks[0]?.verdict).toBe('fine')
     expect(checks[0]?.direct).toBe(true)
-    expect(await readStore(vault, fingerprintOf(drive) as string)).toHaveLength(1)
+    expect((await readStore(vault, fingerprintOf(drive) as string))?.checks).toHaveLength(1)
   })
 
   it('blocks a change to a card whose partition the app reads directly as damaged', async () => {
@@ -173,7 +175,7 @@ describe('the main-process gate', () => {
   it('uses a stored "don\'t write" when this computer cannot read the partition, and blocks on it', async () => {
     const drive = driveFor(null, built.bytes.length)
     const vault = join(dir, 'vault-stored')
-    await writeStore(vault, fingerprintOf(drive) as string, [{ ...check('dont-write'), size: built.bytes.length }])
+    await writeStore(vault, fingerprintOf(drive) as string, drive.id, [{ ...check('dont-write'), size: built.bytes.length }])
     const gate = await gateCardWrite(drive, vault)
     expect(gate.ok).toBe(false)
     forgetGate(drive)
@@ -223,3 +225,115 @@ describe('an unsafe drive is never read', () => {
   })
 })
 
+describe('repair, format and a second card', () => {
+  const fresh = (verdict: PartitionCheck['verdict']) => [check(verdict)]
+
+  it('repaired + a new full backup + a new check that is fine = free', () => {
+    const out = repairDecision({ storedWhen: '2026-12-28T10:00:00.000Z', backupCreated: '2026-12-29T09:00:00.000Z', fresh: fresh('fine') })
+    expect(out.kind).toBe('free')
+  })
+
+  it('repaired without a new check = still blocked, with the reason and the date of the old result', () => {
+    const out = repairDecision({ storedWhen: '2026-12-28T10:00:00.000Z', backupCreated: '2026-12-29T09:00:00.000Z', fresh: null })
+    expect(out.kind).toBe('still-blocked')
+    if (out.kind === 'still-blocked') {
+      expect(out.checkedOn).toBe('2026-12-28T10:00:00.000Z')
+      expect(out.text).toContain("can't read this card's file list")
+      expect(out.text).toContain('2026-12-28T10:00:00.000Z')
+    }
+  })
+
+  it('repaired but the new check still finds damage = still blocked', () => {
+    const out = repairDecision({ storedWhen: '2026-12-28T10:00:00.000Z', backupCreated: '2026-12-29T09:00:00.000Z', fresh: fresh('dont-write') })
+    expect(out.kind).toBe('still-blocked')
+  })
+
+  it('no new full backup since the stored result = needs a backup first, nothing is lifted', () => {
+    const out = repairDecision({ storedWhen: '2026-12-28T10:00:00.000Z', backupCreated: '2026-12-27T09:00:00.000Z', fresh: fresh('fine') })
+    expect(out.kind).toBe('needs-backup')
+  })
+
+  it('a card made new through the app has no stored result any more: its gate is not "don\'t write"', async () => {
+    const vault = join(dir, 'vault-format')
+    const drive = {
+      id: '/dev/format-test',
+      name: 'Card',
+      size: 123_000_001,
+      bus: 'usb',
+      removable: true,
+      system: false,
+      partitions: [{ label: 'EASYROMS', filesystem: 'exfat', size: 123_000_000, mountPath: null, device: null }]
+    } as Drive
+    await writeStore(vault, fingerprintOf(drive) as string, drive.id, [{ ...check('dont-write'), size: 123_000_000 }])
+    expect((await gateCardWrite(drive, vault, true)).ok).toBe(false)
+    await forgetCardCheck(drive, vault)
+    expect(await readStore(vault, fingerprintOf(drive) as string)).toBeNull()
+    expect(await gateCardWrite(drive, vault, true)).toEqual({ ok: true, note: UNKNOWN_NOTE })
+    await deleteStore(vault)
+  })
+
+  it('a different drive with the same size gets its own answer, not the stored one', async () => {
+    const vault = join(dir, 'vault-twin')
+    const first = {
+      id: '/dev/twin-a',
+      name: 'Card',
+      size: 77_000_001,
+      bus: 'usb',
+      removable: true,
+      system: false,
+      partitions: [{ label: 'EASYROMS', filesystem: 'exfat', size: 77_000_000, mountPath: null, device: null }]
+    } as Drive
+    await writeStore(vault, fingerprintOf(first) as string, first.id, [{ ...check('dont-write'), size: 77_000_000 }])
+    const second = { ...first, id: '/dev/twin-b' }
+    const checks = await checkCardFiles(second, vault, 'darwin')
+    expect(checks[0]?.verdict).toBe('could-not-check')
+    expect(checks[0]?.lines[0]).toContain('not known to be that card')
+    const same = await checkCardFiles(first, vault, 'darwin')
+    expect(same[0]?.verdict).toBe('dont-write')
+  })
+
+  it('repairCardCheck with no direct read and no backup keeps the card blocked', async () => {
+    const vault = join(dir, 'vault-repair')
+    const drive = {
+      id: '/dev/repair-test',
+      name: 'Card',
+      size: 88_000_001,
+      bus: 'usb',
+      removable: true,
+      system: false,
+      partitions: [{ label: 'EASYROMS', filesystem: 'exfat', size: 88_000_000, mountPath: null, device: null }]
+    } as Drive
+    await writeStore(vault, fingerprintOf(drive) as string, drive.id, [{ ...check('dont-write'), size: 88_000_000 }])
+    const { outcome, checkedOn } = await repairCardCheck(drive, vault)
+    expect(outcome.kind).toBe('needs-backup')
+    expect(checkedOn).not.toBeNull()
+    expect((await readStore(vault, fingerprintOf(drive) as string))?.checks[0]?.verdict).toBe('dont-write')
+  })
+})
+
+
+describe('the computer\'s own check on macOS and Windows', () => {
+  const macDrive = {
+    id: '/dev/disk9',
+    name: 'Card',
+    size: 45_000_000_001,
+    bus: 'usb',
+    removable: true,
+    system: false,
+    partitions: [{ label: 'EASYROMS', filesystem: 'exfat', size: 45_000_000_000, mountPath: '/Volumes/EASYROMS', device: '/dev/disk9s3' }]
+  } as Drive
+
+  it('does not run while another job holds the card: the answer is "couldn\'t check"', async () => {
+    setSystemCheckAllowed(() => false)
+    const checks = await checkCardFiles(macDrive, null, 'darwin')
+    expect(checks[0]?.verdict).toBe('could-not-check')
+    expect(checks[0]?.direct).toBe(false)
+  })
+
+  it('when the tool is missing or cannot run, the answer is "couldn\'t check", never "don\'t write"', async () => {
+    setSystemCheckAllowed(() => true)
+    const checks = await checkCardFiles(macDrive, null, 'darwin')
+    expect(checks[0]?.verdict).not.toBe('dont-write')
+    setSystemCheckAllowed(() => false)
+  })
+})

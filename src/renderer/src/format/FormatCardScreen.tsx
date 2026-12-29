@@ -158,7 +158,7 @@ export function FormatCardScreen({
     <section className="section" aria-labelledby="format-title">
       {damaged && fileList && (
         <>
-          <CardFileListNotice status={fileList} />
+          <CardFileListNotice status={fileList} driveId={card?.id ?? ""} />
           <p className="card-notice-sentence">{FORMAT_DAMAGED_TEXT}</p>
           <p>
             <label>

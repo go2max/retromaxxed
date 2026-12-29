@@ -41,10 +41,10 @@ export type PictureOutcome =
   | Busy
   | {
       status: 'failed'
-      reason: 'not-picture' | 'too-large' | 'unreadable' | 'card-full' | 'card-removed' | 'not-supported' | 'invalid' | 'other' | 'settings-unreadable' | 'all-hidden' | 'games-unreadable' | 'no-kid-games' | 'effect-not-listed'
+      reason: 'not-picture' | 'too-large' | 'unreadable' | 'card-full' | 'card-removed' | 'not-supported' | 'invalid' | 'other' | 'settings-unreadable' | 'all-hidden' | 'games-unreadable' | 'no-kid-games' | 'effect-not-listed' | 'card-file-list'
     }
 
-export type PlaysSync = { status: 'written' } | { status: 'skipped' } | Busy
+export type PlaysSync = { status: 'written' } | { status: 'skipped' } | { status: 'failed'; reason: 'card-file-list' } | Busy
 
 export interface PictureImage {
   type: 'image/png' | 'image/jpeg'

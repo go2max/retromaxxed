@@ -30,6 +30,7 @@ export interface LastPlayedView {
 
 const PICTURE_MESSAGES: Record<Extract<PictureOutcome, { status: 'failed' }>['reason'], string> = {
   'not-picture': "That file isn't a PNG or JPEG picture.",
+  'card-file-list': 'Nothing was changed. This card\'s file list is damaged. Back up this card first.',
   'too-large': 'That picture is too large to use. Try a smaller one.',
   unreadable: "That file couldn't be read.",
   'card-full': 'The card is full, so the picture was not added.',

@@ -1,4 +1,6 @@
+import { testCardDrives } from './test-card'
 import { FORMAT_DAMAGED_TEXT } from '../core/write-gate'
+import { forgetCardCheck } from './write-gate'
 /**
  * The games-card formatter's handlers. The window sends a card id and the typed name, never a path. Every check runs
  * again here, and again in the privileged helper. One ledger entry is written when a card was changed.
@@ -24,6 +26,11 @@ import { cardDisplayName } from '../core/card-name'
 import { countCardFiles, fileCountWords, type FileCount, type ListedEntry } from '../core/file-count'
 
 type Fail = { status: 'failed'; why: string }
+
+/** The computer's drives, plus the made test card when RK3326_STUDIO_TEST_CARD names one (test only, see test-card.ts). */
+async function allCards() {
+  return [...(await listDrives(process.platform)), ...testCardDrives(app.isPackaged, process.env.RK3326_STUDIO_TEST_CARD)]
+}
 
 const CARDS_DIR = (): string => `${app.getPath('userData')}/my-cards`
 
@@ -70,7 +77,7 @@ export function registerFormatHandlers(host: MoveHost, helperPath: string): void
     const system = await host.findCard(systemDriveId)
     const systems = await rememberedSystems()
     const fingerprints = systems.map((c) => c.snapshot.fingerprint).filter((f): f is string => f !== null)
-    const all = await listDrives(process.platform)
+    const all = await allCards()
     const systemCards = system ? [{ size: system.size, partitions: system.partitions }] : []
     const removable = all.filter((d) => d.removable === true && !d.system)
     const cards = await Promise.all(
@@ -120,7 +127,7 @@ export function registerFormatHandlers(host: MoveHost, helperPath: string): void
       if (!host.claimBusy()) return { status: 'failed', why: 'busy' }
       try {
         const system = await host.findCard(systemDriveId)
-        const all = await listDrives(process.platform)
+        const all = await allCards()
         const drive = all.find((d) => d.id === cardId)
         if (!drive) return { status: 'failed', why: 'no-card' }
         if (system && system.id === drive.id) {
@@ -143,6 +150,8 @@ export function registerFormatHandlers(host: MoveHost, helperPath: string): void
           },
           { platform: process.platform, execPath: process.execPath, helperPath, protectedPaths: defaultProtectedPaths() }
         )
+        // A made-new card has a new file list: the result stored for the old one no longer describes it.
+        if (outcome.status === 'ready' || outcome.status === 'not-ready') await forgetCardCheck(drive, host.vaultFor(drive))
         // One ledger entry when the card was changed. Nothing is written for a refusal or a declined prompt.
         if (outcome.status === 'ready' || outcome.status === 'not-ready' || outcome.status === 'failed') {
           const entry: Omit<LedgerEntry, 'when' | 'appVersion'> = {

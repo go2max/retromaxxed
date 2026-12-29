@@ -836,7 +836,7 @@ export function HandheldTab({
   const zoneChanged = view.draft.timeZone !== view.base.settings.timeZone
   return (
     <div className="handheld">
-      {fileList && <CardFileListNotice status={fileList} />}
+      {fileList && <CardFileListNotice status={fileList} driveId={driveId} />}
       <p className="muted">These settings are kept on the card. The handheld app reads them at each start.</p>
       <section className="section" aria-labelledby="hh-wifi">
         <h2 id="hh-wifi">Wi-Fi</h2>

@@ -527,7 +527,7 @@ export type CheatSaveOutcome =
   | { status: 'saved'; cheats: GameCheats }
   | { status: 'changed' }
   | { status: 'locked' }
-  | { status: 'failed'; reason: 'card-full' | 'card-removed' | 'invalid' | 'other' }
+  | { status: 'failed'; reason: 'card-full' | 'card-removed' | 'invalid' | 'card-file-list' | 'other' }
 
 /** Where backups and save copies are kept. The window gets a short name and the free space, never a path. */
 export type PlaceStatus = {

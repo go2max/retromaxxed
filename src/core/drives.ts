@@ -220,7 +220,9 @@ export function parseMac(list: MacList, infos: MacInfo[]): Drive[] {
         label: p.VolumeName || null,
         filesystem: macFormat(p.Content, infos.find((i) => i.DeviceIdentifier === p.DeviceIdentifier)),
         size: p.Size ?? null,
-        mountPath: p.MountPoint || null
+        mountPath: p.MountPoint || null,
+        // The identifier the computer's own check is given (see system-check.ts). Only from this listing.
+        device: p.DeviceIdentifier ? `/dev/${p.DeviceIdentifier}` : null
       }))
     }
   })

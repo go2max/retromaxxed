@@ -46,6 +46,8 @@ const ALLOWED_WHOLE_IMAGE: Record<string, string> = {
 }
 
 const NOT_CARD = new Set<string>([
+  // Writes only this computer's stored result (never the card): "I repaired this card" after a new check and a new backup.
+  'cards:repaired',
   // Read only (batch-7): scan, room and screen size readings, and a computer-side state update.
   'cards:scan-quick',
   'backup:room',
@@ -259,6 +261,18 @@ describe('card-writing IPC channels all reach the write gate', () => {
   it('has no stale entries: each listed channel exists in the source', () => {
     const listed = [...Object.keys(GATED), ...Object.keys(ALLOWED_WHOLE_IMAGE), ...NOT_CARD]
     expect(listed.filter((n) => !names.has(n))).toEqual([])
+  })
+
+  it('a blocked gated channel says card-file-list (or the sentence), never a bare null or a silent failure', () => {
+    const bare = Object.keys(GATED).filter((name) => {
+      if (name === 'tools:run') return false // tools: the sentence comes from CardBlockedError (tools.ts)
+      const hit = found.find((c) => c.name === name)
+      if (!hit) return true
+      const blocked = [...hit.body.matchAll(/writeBlocked\([^\n]*\)\)\)?\s*return\s+([^\n]+)/g)].map((m) => m[1] ?? '')
+      if (blocked.length === 0) return true
+      return blocked.some((ret) => !/card-file-list|blockedRestore\(|BLOCKED_ACTION_TEXT|BLOCK_SENTENCE/.test(ret) || /^null\b/.test(ret.trim()))
+    })
+    expect(bare).toEqual([])
   })
 
   it('gives every card-writing channel a gate call inside its own handler', () => {

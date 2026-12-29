@@ -150,6 +150,7 @@ const api = {
   listCards: (): Promise<Drive[]> => ipcRenderer.invoke('cards:list'),
   scanCard: (id: string): Promise<CardReport | null> => ipcRenderer.invoke('cards:scan', id),
   cardFileList: (id: string): Promise<import('../core/write-gate').FileListStatus | null> => ipcRenderer.invoke('cards:file-list', id),
+  cardRepaired: (id: string): Promise<import('../core/write-gate').RepairReply | null> => ipcRenderer.invoke('cards:repaired', id),
   /** A quick first look at a card: names and layout now, sizes follow through onSizesReady. */
   scanCardQuick: (id: string): Promise<CardReport | null> => ipcRenderer.invoke('cards:scan-quick', id),
   onSizesReady: (callback: (report: CardReport) => void): (() => void) => {
