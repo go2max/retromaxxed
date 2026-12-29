@@ -20,12 +20,16 @@ import {
 } from '../core/picture-change'
 import { orientPixels, readPictureHeader } from '../core/personal-photos'
 import { artGeometry, parseArtMode, parseShotNumber } from '../core/screenshot-art'
+import { checkCropBox, parseCropPreset, presetBox } from '../core/art-crop'
 import { MAX_SHOT_BYTES, readShotBytes } from '../core/screenshots'
 import { shotForArt } from './tools/screenshots'
 import { allConsoles } from '../core/consoles'
 import { checkCode, parseCheatsDetailed, readGameCheats } from '../core/cheats'
 import { hasCheatIndex } from '../core/cheat-index'
 import { checkChanges, listChanges, planArchive, planFreeSpace } from '../core/changes'
+import { changeSentence } from '../core/crash-note'
+import { installCrashGuard, rememberCardNames, registerCrashHandlers, runForcedCrash, watchWindow } from './crash-guard'
+import { checkAfterEject, clearEjected, ejectedAt, markEjected } from '../core/after-eject'
 import { compareCopiesOnCard, type SameContentResult } from '../core/duplicate-content'
 import { listDrives } from '../core/drives'
 import { ejectDrive } from '../core/eject'
@@ -37,7 +41,9 @@ import { reportText } from '../core/report-text'
 import { privateWordsFrom } from '../core/device-report'
 import { openDeviceForm } from './device-report'
 import { checkDrive } from '../core/safety'
-import { registerMoveHandlers } from './move'
+import type { AfterEject } from '../core/types'
+import { registerMoveHandlers, type MoveHost } from './move'
+import { registerFormatHandlers } from './format'
 import { registerHandheld } from './handheld'
 import { applyAndRecord, cardName, freeAndRecord, recordEntry, saveCheatsAndRecord, undoAndRecord } from './record'
 import { addSampleHandheld } from './sample-handheld'
@@ -48,6 +54,7 @@ import type { CardLayout } from '../core/types'
 import { loadCorrections, saveCorrection, withKindApplied } from './card-kinds'
 import { runSelfCheckIfRequested } from './self-check'
 import { registerUpdateHandlers, startUpdateChecks } from './app-update'
+import { applySettingsPlace, registerSettingsPlaceHandlers } from './settings-place'
 import { isFlashRunning } from '../core/flash'
 import { moveReading } from './move'
 import { handheldChecking } from './handheld'
@@ -126,7 +133,9 @@ let artLookup: { at: number; drives: Drive[] } | null = null
 let artLookupRunning: Promise<Drive[]> | null = null
 
 async function findCards(): Promise<Drive[]> {
-  return (await listDrives()).filter((drive) => checkDrive(drive).ok)
+  const cards = (await listDrives()).filter((drive) => checkDrive(drive).ok)
+  rememberCardNames(cards.map((drive) => drive.name))
+  return cards
 }
 
 /** Looks the drive up again every time, so a swapped or unplugged card gives null. */
@@ -441,6 +450,25 @@ async function clearLeftovers(drive: Drive): Promise<SweepOutcome> {
   return outcome
 }
 
+/** Which cards this computer ejected, and when. Kept in the app's data folder, never on a card. */
+const ejectMarkPath = (): string => join(app.getPath('userData'), 'after-eject.json')
+
+/**
+ * When a card this computer ejected comes back: compares the files of its last finished change with the hashes its
+ * record holds. Reads only, and never while a job runs. Keeps the mark when the check was skipped, so it runs next time.
+ */
+ipcMain.handle('changes:after-eject', async (_event, id: unknown): Promise<AfterEject | null> => {
+  if (id === 'sample') return null
+  const drive = await findDrive(id)
+  if (!drive) return null
+  const fingerprint = fingerprintOf(drive)
+  const at = await ejectedAt(ejectMarkPath(), fingerprint)
+  if (at === null || fingerprint === null) return null
+  const outcome = await checkAfterEject(drive, { blocked: () => cleanupBlocked(), ejectedAt: at })
+  if (outcome.status !== 'skipped') await clearEjected(ejectMarkPath(), fingerprint)
+  return outcome
+})
+
 ipcMain.handle('cards:cleanup-choice', async (): Promise<CleanChoice> => readCleanChoice(cleanChoicePath()))
 
 ipcMain.handle('cards:cleanup-choice-set', async (_event, choice: unknown): Promise<boolean> => {
@@ -492,6 +520,9 @@ ipcMain.handle('cards:eject', async (_event, id: unknown): Promise<EjectOutcome>
     if (outcome.status === 'done') {
       forgetArt(drive.id, true)
       artLookup = null
+      // Remembered so the check runs when this card comes back. A failed mark only means no check later.
+      const fingerprint = fingerprintOf(drive)
+      if (fingerprint) await markEjected(ejectMarkPath(), fingerprint, Date.now()).catch(() => false)
     }
     return outcome
   } catch {
@@ -961,6 +992,45 @@ async function prepareShotPicture(driveId: unknown, shotId: unknown, mode: unkno
 
 ipcMain.handle('art:shot-picture', (_event, id: unknown, shotId: unknown, mode: unknown) => prepareShotPicture(id, shotId, mode))
 
+// Crops a game's existing picture. Only the game id and the box (numbers) come from the window. The picture is read
+// from the card afresh; a missing or unreadable one is refused, never cropped. The result goes through the same
+// preview and save as "Change picture", so Undo is the same.
+/** The game's picture as the card shows it now, or null. Reads the card afresh. */
+async function readGameArt(drive: Drive, gameId: string): Promise<ArtImage | null> {
+  const reader = await artReaderFor(drive)
+  return reader ? reader(gameId).catch(() => null) : null
+}
+
+async function prepareCroppedPicture(driveId: unknown, gameId: unknown, box: unknown): Promise<PickedPicture> {
+  const drive = await findDrive(driveId)
+  if (!drive || typeof gameId !== 'string') return { problem: 'Choose a game first.' }
+  const image = await readGameArt(drive, gameId)
+  if (!image) return { problem: "This picture is missing or can't be read, so nothing was cropped." }
+  const decoded = nativeImage.createFromBuffer(Buffer.from(image.data))
+  if (decoded.isEmpty()) return { problem: "This picture couldn't be opened, so nothing was cropped." }
+  const size = decoded.getSize()
+  const checked = checkCropBox(box, size.width, size.height)
+  if (!checked.ok) return { problem: checked.reason }
+  let next = decoded
+  const { x, y, width, height } = checked.box
+  if (width !== size.width || height !== size.height) next = next.crop({ x, y, width, height })
+  const to = fitWithin(width, height)
+  if (to.width !== width || to.height !== height) next = next.resize({ width: to.width, height: to.height, quality: 'best' })
+  const png = next.toPNG()
+  if (pictureSize(png)?.type !== 'png') return { problem: 'This picture could not be prepared.' }
+  return { token: keepPicture(drive.id, png), from: { width: size.width, height: size.height }, to }
+}
+
+ipcMain.handle('art:crop-picture', (_event, id: unknown, gameId: unknown, box: unknown) => prepareCroppedPicture(id, gameId, box))
+ipcMain.handle('art:crop-preset', async (_event, id: unknown, gameId: unknown, preset: unknown) => {
+  const chosen = parseCropPreset(preset)
+  const drive = await findDrive(id)
+  const image = drive && chosen && typeof gameId === 'string' ? await readGameArt(drive, gameId) : null
+  if (!image || !chosen) return null
+  const size = nativeImage.createFromBuffer(Buffer.from(image.data)).getSize()
+  return size.width > 0 && size.height > 0 ? presetBox(chosen, size.width, size.height) : null
+})
+
 ipcMain.handle('art:picture-preview', async (_event, id: unknown, gameId: unknown, token: unknown) => {
   const drive = await findDrive(id)
   const pending = typeof token === 'string' ? pendingPictures.get(token) : undefined
@@ -1055,22 +1125,22 @@ ipcMain.handle('links:device-context', () => ({
 }))
 
 // Move to a new system. The flow's handlers share the busy flag above, so no copy, backup or write can overlap another.
-const move = registerMoveHandlers(
-  {
-    findCard: (id) => findRawDrive(id),
-    findBackupDrive: (id) => findDrive(id),
-    claimBusy: () => {
-      if (busy) return false
-      busy = true
-      return true
-    },
-    releaseBusy: () => {
-      busy = false
-    },
-    vaultFor: (drive) => vaultFor(drive)
+const moveHost: MoveHost = {
+  findCard: (id) => findRawDrive(id),
+  findBackupDrive: (id) => findDrive(id),
+  claimBusy: () => {
+    if (busy) return false
+    busy = true
+    return true
   },
-  join(import.meta.dirname, 'helper.js')
-)
+  releaseBusy: () => {
+    busy = false
+  },
+  vaultFor: (drive) => vaultFor(drive)
+}
+const move = registerMoveHandlers(moveHost, join(import.meta.dirname, 'helper.js'))
+// The games-card formatter shares the move flow's busy flag through the same host.
+registerFormatHandlers(moveHost, join(import.meta.dirname, 'helper.js'))
 
 // The Saves tab: copies of saves on this computer, and putting them back. They share the busy flag above.
 registerSaveHandlers({
@@ -1127,6 +1197,8 @@ function createWindow(): void {
       buttons: ['OK']
     })
   })
+  watchWindow(window, cleanupBlocked)
+  window.webContents.once('did-finish-load', () => runForcedCrash(window))
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   window.webContents.on('will-navigate', (event) => event.preventDefault())
 
@@ -1144,6 +1216,9 @@ function updateIsFree(): boolean {
   return !busy && storedPlan === null && checkStop === null && compareRun === null && runningArtCheck === null && !toolsRunning() && !handheldChecking() && !moveReading() && !isFlashRunning()
 }
 
+// Where settings live is set before the lock (which uses the user data folder) and before any window.
+applySettingsPlace()
+
 // One window at a time. A second start brings the first one forward and exits.
 const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) app.quit()
@@ -1154,10 +1229,31 @@ app.on('second-instance', () => {
   window.focus()
 })
 
+// A crash note is written for any error nothing else caught. Installed before the app is ready, so an early error is caught too.
+installCrashGuard(cleanupBlocked)
+
+/** Whether the card's last change was finished. Reads the change log only; a busy app or no card gives "could not be checked". */
+async function changeSentenceForBanner(): Promise<string> {
+  let interrupted = 0
+  let checked = 0
+  if (!busy) {
+    for (const drive of await findCards().catch((): Drive[] => [])) {
+      const result = await checkChanges(await withGamesPartition(drive)).catch(() => null)
+      if (result) {
+        checked++
+        interrupted += result.interrupted.length
+      }
+    }
+  }
+  return changeSentence(checked > 0 ? interrupted : null)
+}
+
 void app.whenReady().then(() => {
   if (!gotLock) return
   // Handlers first: every window, the self-check's too, asks for the update state as soon as it loads.
   registerUpdateHandlers()
+  registerCrashHandlers(cleanupBlocked, changeSentenceForBanner)
+  registerSettingsPlaceHandlers()
   if (runSelfCheckIfRequested()) return
   // The theme is set before the window exists, so the first paint already uses it.
   applySavedTheme()
