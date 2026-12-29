@@ -29,6 +29,9 @@ const ROOT_START = 18432
 const GAMES_START = 34816
 const OLD_BYTES = (GAMES_START + 32768) * 512
 
+/** Every command here has a limit, so a stuck tool fails the test with its name instead of holding the job until it is cancelled. */
+const LIMIT = { timeout: 120_000, killSignal: 'SIGKILL' as const }
+
 const WORK = mkdtempSync(join(tmpdir(), 'composed-disk-'))
 afterAll(() => rmSync(WORK, { recursive: true, force: true }))
 
@@ -99,20 +102,22 @@ function readSync512(fd: number, buf: Buffer): void {
 }
 
 describe.runIf(ON && MAC)('a composed card on a Mac', () => {
-  it('writes the composed card onto a disk image, mounts the games partition, verifies it, writes a file, ejects', { timeout: 600_000 }, async () => {
+  it('writes the composed card onto a disk image, mounts the games partition, verifies it, writes a file, ejects', { timeout: 300_000 }, async () => {
     const copy = join(WORK, 'old-card.img')
     makeOldCard(copy)
     const image = join(WORK, 'new-card.sparseimage')
-    execFileSync('hdiutil', ['create', '-size', '1536m', '-type', 'SPARSE', '-layout', 'NONE', join(WORK, 'new-card')], { stdio: 'ignore' })
-    const out = execFileSync('hdiutil', ['attach', '-nomount', image], { encoding: 'utf8' })
+    execFileSync('hdiutil', ['create', '-size', '1536m', '-type', 'SPARSE', '-layout', 'NONE', join(WORK, 'new-card')], { ...LIMIT, stdio: 'inherit' })
+    const out = execFileSync('hdiutil', ['attach', '-nomount', '-noverify', '-noautofsck', '-nobrowse', image], { ...LIMIT, encoding: 'utf8' })
+    console.log(out)
     const device = /^\/dev\/(disk\d+)\b/m.exec(out)?.[1]
     if (!device || device === 'disk0') throw new Error(`no image disk: ${out}`)
     const id = `/dev/${device}`
     try {
       await writeOnto(id, copy)
-      execFileSync('hdiutil', ['detach', id, '-force'], { stdio: 'ignore' })
+      execFileSync('hdiutil', ['detach', id, '-force'], { ...LIMIT, stdio: 'inherit' })
       // Attach again so macOS reads the new partition table.
-      const again = execFileSync('hdiutil', ['attach', image], { encoding: 'utf8' })
+      const again = execFileSync('hdiutil', ['attach', '-noverify', '-noautofsck', image], { ...LIMIT, encoding: 'utf8' })
+      console.log(again)
       const id2 = /^\/dev\/(disk\d+)\b/m.exec(again)?.[1]
       expect(id2).toBeTruthy()
       const [card] = await listMac(id2!)
@@ -120,14 +125,14 @@ describe.runIf(ON && MAC)('a composed card on a Mac', () => {
       expect(games).toBeTruthy()
       expect(games!.filesystem).toBe('exFAT')
       expect(games!.mountPath).toBeTruthy()
-      execFileSync('diskutil', ['verifyVolume', games!.mountPath!], { stdio: 'inherit' })
+      execFileSync('diskutil', ['verifyVolume', games!.mountPath!], { ...LIMIT, stdio: 'inherit' })
       writeFileSync(join(games!.mountPath!, 'hello.txt'), 'written by the composed write test\n')
-      execFileSync('sync')
+      execFileSync('sync', [], LIMIT)
       expect(readFileSync(join(games!.mountPath!, 'hello.txt'), 'utf8')).toMatch(/composed write/)
-      execFileSync('diskutil', ['eject', `/dev/${id2}`], { stdio: 'inherit' })
+      execFileSync('diskutil', ['eject', `/dev/${id2}`], { ...LIMIT, stdio: 'inherit' })
     } finally {
       try {
-        execFileSync('hdiutil', ['detach', id, '-force'], { stdio: 'ignore' })
+        execFileSync('hdiutil', ['detach', id, '-force'], { ...LIMIT, stdio: 'ignore' })
       } catch {
         // already detached
       }
@@ -136,11 +141,11 @@ describe.runIf(ON && MAC)('a composed card on a Mac', () => {
 })
 
 describe.runIf(ON && WIN)('a composed card on Windows', () => {
-  it('writes the composed card onto a VHD, runs chkdsk on the games partition, writes a file, dismounts', { timeout: 600_000 }, async () => {
+  it('writes the composed card onto a VHD, runs chkdsk on the games partition, writes a file, dismounts', { timeout: 300_000 }, async () => {
     const copy = join(WORK, 'old-card.img')
     makeOldCard(copy)
     const vhd = join(WORK, 'new-card.vhdx')
-    const ps = (script: string) => execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8' }).trim()
+    const ps = (script: string) => execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], { ...LIMIT, encoding: 'utf8' }).trim()
     ps(`New-VHD -Path '${vhd}' -SizeBytes ${NEW_BYTES} -Dynamic | Out-Null; Mount-VHD -Path '${vhd}' | Out-Null`)
     const number = Number(ps(`(Get-DiskImage -ImagePath '${vhd}' | Get-Disk).Number`))
     expect(Number.isInteger(number)).toBe(true)
@@ -153,7 +158,7 @@ describe.runIf(ON && WIN)('a composed card on Windows', () => {
       const letter = ps(`(Get-Partition -DiskNumber ${number} | Where-Object { $_.Type -notin 'Reserved' } | Get-Volume | Where-Object { $_.FileSystemLabel -eq 'EASYROMS' }).DriveLetter`)
       expect(letter).toMatch(/^[A-Z]$/)
       const drive = `${letter}:`
-      execFileSync('chkdsk', [drive], { stdio: 'inherit' })
+      execFileSync('chkdsk', [drive], { ...LIMIT, stdio: 'inherit' })
       writeFileSync(join(`${drive}\\`, 'hello.txt'), 'written by the composed write test\r\n')
       expect(existsSync(join(`${drive}\\`, 'hello.txt'))).toBe(true)
     } finally {
