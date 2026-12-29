@@ -105,6 +105,21 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `tools/collections/tool.tsx` | tools | 1 text, 2 radio, 1 select, 1 search | 255, 272, 275, 283, 299 | Typed by the person | Nothing is filled in yet |
 | `tools/patches/tool.tsx` | tools | 2 text | 158, 227 | Typed by the person | Nothing is filled in yet |
 
+## Saves and emulator per game (core rules)
+
+The rules for the save pages and the per-game emulator are in two pure modules. They are tested, but **no screen calls them yet**, so the field table above still reads "Typed by the person" for the save pages. Change those columns when a screen starts to use them.
+
+| Field on the page | Filled in from | Asked when | Reason said | Code |
+|---|---|---|---|---|
+| Which game a save belongs to | Exactly one game in the folder with the same name (tags ignored) | No game matches, or the same game is under two names (see `src/core/same-title.ts`) | "Only one game in this folder has the name …" | `matchSaveToGame` in `src/core/save-fill.ts` |
+| Format of a save (ending) | `data/save-pairs.json` for that console folder and ending | The console or ending is not listed: shown as unknown | "Saves for gba use .sav or .srm (…)" | `formatFor` in `src/core/save-fill.ts` |
+| Which copy is newer | Both save dates, only when both are between 2000 and one day from now | A date is 1970, 2000-or-earlier or in the future (wrong clock), or the two saves are under a minute apart. Both dates are shown. | "The dates on the card say … is newer. Handheld clocks can be wrong." | `newerCopy` in `src/core/save-fill.ts` |
+| Name for a copy | Refused if any file already has the name | Always: the old save is kept and nothing is replaced | "A file is already at this name…" | `saveTargetFree` in `src/core/save-fill.ts` |
+| Typed choice | Never overwritten while the card and the game stay the same. A new game or card clears it. | — | — | `shownValue` in `src/core/save-fill.ts` |
+| Emulator per game | A disc that fails `src/core/ps1-disc.ts` is reported first, with no other emulator suggested. Otherwise the game's own choice is kept, or the console's first choice in `data/emulators.json` is filled in. | A console with no list is left as it is | "The usual choice for psx in data/emulators.json is …" | `emulatorFill` in `src/core/game-fill.ts` |
+
+Game fixes matched by file (`data/patches.json`) are not filled in yet.
+
 ## If this breaks, look at
 
 - A card opens with no answer: `installHelpGate` in `src/main/index.ts`, and the list in `OPEN_BEFORE_ANSWER`.
