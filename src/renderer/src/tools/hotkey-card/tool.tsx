@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { ButtonSheet, SheetFormat, SheetSummary } from '../../../../core/hotkey-sheet'
+import { choiceView, type ButtonSheet, type SheetFormat, type SheetSummary } from '../../../../core/hotkey-sheet'
 import type { ToolResult } from '../../../../core/tool-types'
 import type { ToolScreen, ToolScreenProps } from '../index'
 import './tool.css'
@@ -87,14 +87,22 @@ function ButtonShortcuts({ run }: ToolScreenProps) {
     setSheet(null)
     setMessage(null)
     if (!chosen) return
+    // A reply for an earlier choice is dropped, so the preview always matches what Save will write.
+    let current = true
     void run('show', { id: chosen }).then((result) => {
+      if (!current) return
       if (result.ok && result.value) setSheet(result.value as ButtonSheet)
       else setMessage(failure(result) ?? PROBLEM)
     })
+    return () => {
+      current = false
+    }
   }, [chosen, run])
 
+  const view = choiceView(chosen, sheet)
+
   const save = async () => {
-    if (!chosen) return
+    if (!view.canSave || !chosen) return
     setBusy(true)
     setMessage(null)
     const result = await run('save', { id: chosen, format })
@@ -122,9 +130,9 @@ function ButtonShortcuts({ run }: ToolScreenProps) {
         ))}
       </fieldset>
 
-      {sheet && <Preview sheet={sheet} />}
+      {view.preview && <Preview sheet={view.preview} />}
 
-      {chosen && sheet && (
+      {view.canSave && (
         <div className="shortcut-save">
           <fieldset className="shortcut-choice">
             <legend>Layout</legend>

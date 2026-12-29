@@ -4,6 +4,7 @@ import { basename } from 'node:path'
 import { crc32 } from 'node:zlib'
 import { nativeImage } from 'electron'
 import { applyPlan, applyStreamedFiles, planFiles, type StreamedFile } from '../../core/changes'
+import { identifySystem } from '../../core/identify'
 import type { LedgerItem } from '../../core/ledger'
 import {
   existingPhotoNames,
@@ -16,6 +17,7 @@ import {
   onBlackScreen,
   orientPixels,
   photoCardPath,
+  photoViewingNote,
   placement,
   readPictureHeader,
   SCREEN_HEIGHT,
@@ -25,7 +27,8 @@ import {
   type PhotoListing
 } from '../../core/personal-photos'
 import type { MainTool, ToolAction, ToolContext } from '../../core/tool-types'
-import type { ChangePlan } from '../../core/types'
+import { findBootPartition, scanBoot } from '../../core/scan'
+import type { ChangePlan, SystemFamily } from '../../core/types'
 
 /*
  * Personal photos. The window sends a fit or fill choice, numbers from the last list, plan ids, and nothing else.
@@ -49,6 +52,17 @@ let pending: { planId: string; prepared: Prepared } | null = null
 /** Removal previews waiting for "remove", by plan id. */
 const removals = new Map<string, { driveId: string; plan: ChangePlan }>()
 
+/** Which system the card holds, for the viewing note. Reads only; unknown when it can't tell. */
+async function cardFamily(context: ToolContext): Promise<SystemFamily> {
+  try {
+    const boot = await findBootPartition(context.drive).catch(() => undefined)
+    const hasBootIni = boot?.mountPath ? (await scanBoot(boot.mountPath)).hasBootIni : false
+    return identifySystem(context.drive.partitions, hasBootIni).family
+  } catch {
+    return 'unknown'
+  }
+}
+
 const list: ToolAction = async (context) => {
   const result: PhotoListing = await listPhotos(context.drive)
   lastList.set(
@@ -57,6 +71,7 @@ const list: ToolAction = async (context) => {
   )
   return {
     ...result,
+    viewing: photoViewingNote(await cardFamily(context)),
     photos: result.photos.map((p, id) => ({ id, name: p.name, bytes: p.bytes }))
   }
 }

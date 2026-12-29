@@ -147,6 +147,15 @@ export function findSheet(id: unknown, sheets: readonly ButtonSheet[] = SHEETS):
   return sheets.find((sheet) => sheet.id === id) ?? null
 }
 
+/**
+ * What the screen may show for the person's choice. Nothing is shown or saved until a firmware is chosen, and a
+ * sheet that was loaded for an earlier choice is never shown for the current one.
+ */
+export function choiceView(chosen: string | null, loaded: ButtonSheet | null): { preview: ButtonSheet | null; canSave: boolean } {
+  const preview = chosen !== null && loaded !== null && loaded.id === chosen ? loaded : null
+  return { preview, canSave: preview !== null }
+}
+
 export function sheetSummaries(sheets: readonly ButtonSheet[] = SHEETS): SheetSummary[] {
   return sheets.map(({ id, firmware, forHandhelds }) => ({ id, firmware, forHandhelds }))
 }

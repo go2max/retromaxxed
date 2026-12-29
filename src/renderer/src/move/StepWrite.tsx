@@ -304,7 +304,7 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
               Without the check, this app doesn't read the card back. A bad or fake card can look written and still fail to start. The history will say "Not checked".
             </p>
           )}
-          {otherChip && <p className="callout problem">This app won't write this card, because the handheld's own card is for a different chip.</p>}
+          {otherChip && <p className="callout problem" role="alert">This app won't write this card, because the handheld's own card is for a different chip.</p>}
           <p>
             <button className="outline danger" disabled={busy || typed !== TYPED || !allowed || !chipAllows} onClick={() => void write()}>
               Write {card.name}

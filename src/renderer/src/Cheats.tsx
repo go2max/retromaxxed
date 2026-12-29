@@ -483,10 +483,10 @@ export function CheatsScreen({
       {load === null || load.status === 'loading' ? (
         <p className="muted">Reading the cheat file…</p>
       ) : load.status === 'missing' ? (
-        <p className="callout problem">This game's cheats can't be found on the card. Go back to games and try again.</p>
+        <p className="callout problem" role="alert">This game's cheats can't be found on the card. Go back to games and try again.</p>
       ) : load.status === 'error' ? (
         <div className="cheat-retry">
-          <p className="callout problem">Couldn't read this game's cheats. Nothing on the card was changed.</p>
+          <p className="callout problem" role="alert">Couldn't read this game's cheats. Nothing on the card was changed.</p>
           <button type="button" className="outline" onClick={() => cheats.open(target)}>
             Try again
           </button>
@@ -496,9 +496,19 @@ export function CheatsScreen({
           <section className="section" aria-labelledby="your-codes">
             <h3 id="your-codes">Your codes</h3>
             <p className="muted small">{load.cheats.file}</p>
-            {locked && <p className="callout">This cheat file wasn't made by this app, so it won't be changed.</p>}
-            {draft.length === 0 ? (
-              <p className="muted">{locked ? 'This file has no codes.' : 'No codes yet. Add one below, or find codes made for this game.'}</p>
+            {load.cheats.unreadable ? (
+              <p className="callout problem" role="alert">Couldn't read this game's cheat file. Nothing on the card was changed.</p>
+            ) : (
+              locked && <p className="callout">This cheat file wasn't made by this app, so it won't be changed.</p>
+            )}
+            {load.cheats.unreadable ? null : draft.length === 0 ? (
+              <p className="muted">
+                {locked
+                  ? 'This file has no codes.'
+                  : load.cheats.version === null
+                    ? 'This game has no cheat file yet. Add a code below and one is made for it.'
+                    : 'No codes yet. Add one below, or find codes made for this game.'}
+              </p>
             ) : (
               <ul className="rows">
                 {draft.map((code, index) =>

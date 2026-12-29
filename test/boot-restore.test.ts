@@ -125,6 +125,27 @@ describe('start-up files restore', () => {
     expect(await bootFiles()).toEqual(before)
   })
 
+  it('Every replaced file can be restored', async () => {
+    // Two start-up files differ from the backup: both are replaced, and each old copy must come back exactly.
+    await put(boot, 'screen-a.dtb', 'dtb screen A OLD, not the same bytes')
+    await put(boot, 'boot.ini', 'load mmc 0:1 ${fdt_addr} screen-a.dtb\r\n# old ini\r\n')
+    await backupOf('restore.zip', goodFiles().map((f) => (f.path.endsWith('screen-a.dtb') ? { ...f, data: SCREEN_B } : f)))
+    const before = await bootFiles()
+    const beforeBytes = await readFile(join(boot, 'boot.ini'))
+    const preview = await planBootRestore(drive, vault, 'restore.zip')
+    expect(preview?.files.map((f) => f.action)).toEqual(['replace', 'replace'])
+    const outcome = await applyBootRestore(drive, preview!.planId, { secondConfirm: false })
+    expect(outcome, JSON.stringify(outcome)).toMatchObject({ status: 'done' })
+    expect(await readFile(join(boot, 'screen-a.dtb'))).toEqual(SCREEN_B)
+    expect(await readFile(join(boot, 'boot.ini'))).toEqual(BOOT_INI)
+    const change = (await listChanges(drive)).find((c) => c.title.includes('start-up'))
+    const undone = await undoChange(drive, change!.id)
+    expect(undone.status).toBe('done')
+    expect(await bootFiles()).toEqual(before)
+    expect(await readFile(join(boot, 'boot.ini'))).toEqual(beforeBytes)
+    expect(await readFile(join(boot, 'screen-a.dtb'))).toEqual(Buffer.from('dtb screen A OLD, not the same bytes'))
+  })
+
   it('leaves files that are already the same alone and writes nothing when all are the same', async () => {
     await backupOf('same.zip', goodFiles())
     const preview = await planBootRestore(drive, vault, 'same.zip')
