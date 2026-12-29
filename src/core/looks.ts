@@ -117,7 +117,7 @@ export const LOOKS: readonly Look[] = [
   {
     id: 'sun-plastic',
     name: 'Sun Plastic',
-    description: 'Cream and grey, like plastic left in the sun, with a red accent.',
+    description: 'Cream and grey, like plastic left in the sun, with a blue-green accent.',
     base: 'light',
     colours: {
       bg: '#f5f0e1',
@@ -128,10 +128,10 @@ export const LOOKS: readonly Look[] = [
       hairline: '#ddd6c3',
       'control-line': '#7a7364',
       hover: '#ddd5bf',
-      accent: '#a72b20',
+      accent: '#17566b',
       'on-accent': '#ffffff',
-      amber: '#504800',
-      red: '#5c1310',
+      amber: '#625200',
+      red: '#7a1712',
       'grey-0': '#bdb7a5',
       'grey-1': '#9f9a88',
       'grey-2': '#7f7a69',

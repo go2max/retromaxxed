@@ -21,7 +21,7 @@ Under **Colours** there are still System, Light and Dark. Below them, **More loo
 - A look sets every colour name, so none comes from the System colours. A test fails if one is missing.
 - Light and dark bases are for the native controls (scroll bars, menus), through `nativeTheme`.
 - Descriptions are read by screen readers and shown as a tip, so the side list stays short.
-- Sun Plastic keeps a red accent, as asked. Its error red is a dark maroon so the two can be told apart for red-green colour blindness.
+- Sun Plastic has a blue-green accent. A red one was tried first, but its harmless main buttons looked like the erase button. Red means care everywhere in the app.
 
 ## Checked
 - `npx tsc --noEmit`, `npm run build`, and the tests: theme, looks, help, guide, all green.

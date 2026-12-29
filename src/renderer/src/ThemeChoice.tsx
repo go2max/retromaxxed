@@ -68,10 +68,11 @@ export function ThemeChoiceControl() {
           </label>
         ))}
       </fieldset>
-      <div className="looks">
-        <p id={looksLabelId} className="looks-head">
+      {/* Folded, so the list doesn't push the page away; open when one of them is in use. */}
+      <details className="looks" open={LOOKS.some((look) => look.id === choice) || undefined}>
+        <summary id={looksLabelId} className="looks-head">
           More looks
-        </p>
+        </summary>
         <fieldset className="look-list" aria-labelledby={looksLabelId}>
           {LOOKS.map((look) => (
             <label key={look.id} className={`look-option${choice === look.id ? ' on' : ''}`} title={look.description}>
@@ -90,7 +91,7 @@ export function ThemeChoiceControl() {
             </label>
           ))}
         </fieldset>
-      </div>
+      </details>
       {problem && <p role="status">{problem}</p>}
     </div>
   )
