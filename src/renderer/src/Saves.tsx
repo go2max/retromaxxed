@@ -390,16 +390,17 @@ const KEPT_COPY = 'the copy kept on this computer'
  */
 function NewerCopy({ row, saves, pick, onPick }: { row: SaveRow; saves: SavesState; pick: CopyPick | null; onPick: (value: CopyPick) => void }) {
   const { level } = useHelpLevel()
-  const auto = level !== 'technical'
+  // Both ways: the same copy is filled in. "Let me decide" lists both copies with that one marked, and its reason.
+  const technical = level === 'technical'
   const [changing, setChanging] = useState(false)
   const card: SaveTime = { fileName: CARD_COPY, savedAt: row.modified === null ? null : Date.parse(row.modified), clock: 'handheld' }
   const kept: SaveTime = { fileName: KEPT_COPY, savedAt: row.newestGoodSeen === null ? null : Date.parse(row.newestGoodSeen), clock: 'computer' }
   const fill: Fill<string> = newerCopy(card, kept, Date.now(), null)
-  const filledPick: CopyPick | null = auto && fill.kind === 'filled' ? (fill.value === CARD_COPY ? 'card' : 'kept') : null
+  const filledPick: CopyPick | null = fill.kind === 'filled' ? (fill.value === CARD_COPY ? 'card' : 'kept') : null
   const shown = pick ?? filledPick
   const label = (value: CopyPick) => (value === 'card' ? `The copy on the card, from ${dateOf(row.modified)}` : `The copy kept here, from ${dateOf(row.newestGoodSeen)}`)
 
-  if (!changing && shown !== null) {
+  if (!changing && shown !== null && !technical) {
     return (
       <div className="newer-copy filled-in">
         <p>
@@ -426,7 +427,7 @@ function NewerCopy({ row, saves, pick, onPick }: { row: SaveRow; saves: SavesSta
           <span className="muted small block">{dateOf(row.newestGoodSeen)}</span>
         </li>
       </ul>
-      {fill.kind !== 'filled' && <p className="muted small">{fill.reason}</p>}
+      <p className="muted small">{fill.reason}</p>
       <p className="actions">
         <button
           className="outline"

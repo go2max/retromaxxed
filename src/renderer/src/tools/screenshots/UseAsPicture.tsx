@@ -235,6 +235,7 @@ export function UseAsPicture({ driveId, shot, onChanged }: { driveId: string; sh
                     </option>
                   ))}
                 </select>
+                {guess && guessReason && picked === guess.id && <p className="muted small" id="shot-art-reason-list">{guessReason}</p>}
                 {more && <p className="muted small">Showing the first {LIST_LIMIT}. Type more of the name to find the rest.</p>}
               </>
             )}

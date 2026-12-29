@@ -123,5 +123,6 @@ export function screenSizeFromSummary(lines: readonly string[]): { width: number
  * "Do it for me", the person has not chosen a part, and it has not been filled in already.
  */
 export function shouldFillCrop(state: { level: 'auto' | 'technical' | null; sizeKnown: boolean; personChose: boolean; alreadyFilled: boolean }): boolean {
-  return state.level === 'auto' && state.sizeKnown && !state.personChose && !state.alreadyFilled
+  // Both ways once answered: the same suggestion. "Let me decide" shows it with its reason and every part to keep.
+  return state.level !== null && state.sizeKnown && !state.personChose && !state.alreadyFilled
 }

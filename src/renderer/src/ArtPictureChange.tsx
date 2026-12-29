@@ -390,6 +390,7 @@ function CropPanel({
           ) : (
             <fieldset className="art-change-modes">
               <legend className="small">Keep</legend>
+              {filled && !personChose && <p className="muted small">{filled.reason}</p>}
               {CROP_PRESETS.map((p) => (
                 <label className="small" key={p.id}>
                   <input type="radio" name={`crop-${game.id}`} checked={preset === p.id} disabled={busy} onChange={() => void choose(p.id)} /> {p.label}

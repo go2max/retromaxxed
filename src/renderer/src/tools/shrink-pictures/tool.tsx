@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import type { ToolScreen, ToolScreenProps } from '../index'
 import './tool.css'
 import { suggestPictureSide } from '../../../../core/picture-fill'
-import { useHelpLevel } from '../../help-level/useHelpLevel'
 
 /* What the main process sends. Names and paths come from the card: they are shown as text only. */
 type State = 'to-shrink' | 'damaged' | 'unreadable' | 'too-large' | 'missing' | 'not-a-file' | 'bigger'
@@ -75,7 +74,6 @@ function plural(n: number, word: string): string {
 
 function Screen({ run, cancel, progress }: ToolScreenProps) {
   const [size, setSize] = useState<320 | 480>(480)
-  const help = useHelpLevel()
   const [sizeTyped, setSizeTyped] = useState(false)
   // The handheld's screen, read from the card's files in use. Null when the card doesn't give it.
   const [screen, setScreen] = useState<{ width: number; height: number } | null | undefined>(undefined)
@@ -160,7 +158,7 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
           </label>
         ))}
       </fieldset>
-      {help.level === 'auto' && !sizeTyped && <p className="muted small">{sizeReason}</p>}
+      {!sizeTyped && <p className="muted small">{sizeReason}</p>}
 
       {message && <p role="status">{message}</p>}
 

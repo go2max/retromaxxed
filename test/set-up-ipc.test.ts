@@ -120,9 +120,9 @@ describe('step 2 (system): wrong values and ids are refused, right ones kept', (
     expect(view.systemFrom).toBe('R36S-V12 2023-08-18 Panel 4')
   })
 
-  it('"Let me decide" fills nothing, and a choice the person made is kept by a later fill', async () => {
+  it('"Let me decide" fills in the same system, and a choice the person made is kept by a later fill', async () => {
     await setAnswer('technical')
-    expect((await call('move:fill-system', SAMPLE)).systemId ?? null).toBeNull()
+    expect((await call('move:fill-system', SAMPLE)).systemId).toBe('darkosre')
     await setAnswer('auto')
     const chosen = await call('move:choose-system', SAMPLE, 'darkosen')
     expect(chosen.systemId).toBe('darkosen')
