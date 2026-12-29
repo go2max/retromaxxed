@@ -127,7 +127,7 @@ export function KeepSavesAsk({
           {lines.map((line) => (
             <p key={line}>{line}</p>
           ))}
-          {result !== null && missingSentence(result.missing) !== null && (
+          {!showNotice && result !== null && missingSentence(result.missing) !== null && (
             <p>
               <button type="button" className="outline" onClick={onOpenSaves}>
                 See the saves
