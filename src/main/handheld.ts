@@ -28,6 +28,7 @@ function clockAsksFile(): string {
 /** What the Tools menu on the handheld calls the handheld app: the file name without ".sh". Never copied by hand. */
 export const TOOL_NAME = HELPER_FILE.replace(/\.sh$/i, '')
 import type { Busy, PictureOutcome, ProblemRow, ProblemsCheck, ProblemsFix, PlaysSync, ProblemsReport } from '../preload/handheld-api'
+import { currentHelpLevel } from './help-level'
 
 /*
  * Every handler for the Problems, Handheld, Play and Repairs screens. Registered by one call from index.ts.
@@ -426,7 +427,8 @@ export function registerHandheld(deps: HandheldDeps): void {
       const drive = await deps.findDrive(id)
       if (!drive) return null
       const before = await readHandheld(drive)
-      const outcome = await saveSettings(drive, settings, version, chosen)
+      // The answer to the first question goes into the same save, so the card's helper and the app agree.
+      const outcome = await saveSettings(drive, settings, version, chosen, currentHelpLevel())
       if (outcome.status === 'done') {
         const changed = SETTING_KEYS.filter((key) => JSON.stringify(before.settings[key]) !== JSON.stringify(settings[key]))
         const choiceIds = [...new Set([...Object.keys(before.choices), ...Object.keys(chosen)])].filter(
