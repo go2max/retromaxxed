@@ -3,8 +3,9 @@
  * Nothing here opens a real disk.
  */
 import { createHash } from 'node:crypto'
-import { open, readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { open, readFile, realpath, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { isAbsolute, join, relative } from 'node:path'
 import { crc32 } from '../src/core/partition-table'
 
 export const SECTOR = 512
@@ -133,6 +134,8 @@ export function gptImage(bytes: number, parts: GptSpec[], options: GptOptions = 
 
 /** Writes a fake card file into `dir` and returns its path. The file name has no characters Windows refuses. */
 export async function writeCard(dir: string, name: string, image: Buffer): Promise<string> {
+  const inside = relative(await realpath(tmpdir()), await realpath(dir))
+  if (inside === '' || inside.startsWith('..') || isAbsolute(inside)) throw new Error('Fake cards are only written into a temporary folder.')
   const path = join(dir, name)
   await writeFile(path, image)
   return path
