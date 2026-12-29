@@ -14,7 +14,7 @@ the problems are listed in plain sentences. Nothing is guessed or cleaned up.
 | `also` | list of text | Other words people type, e.g. "memory card". Up to 12, each up to 60 characters. |
 | `short` | text | One or two sentences, **at most 200 characters**. Shown on the small card. |
 | `body` | list of blocks | 1 to 24 blocks. A block is `{"type":"p","text":"…"}` (a paragraph) or `{"type":"list","items":["…"]}`. |
-| `where` | text or `null` | The id of a page or tool in the app, or `null` when there is no single place. |
+| `where` | text or `null` | The id of a page or tool in the app, or `null` when there is no single place. Pages are listed in `src/core/help-pages.ts`; tools are the ids in their `tool.tsx`. "Open this page in the app" works for the card's tabs and tools. |
 | `links` | list of ids | Other entries this one points to. Each must exist. Up to 12. Never its own id. |
 | `outside` | list | Optional. Up to 4 items `{"label":"…","url":"https://…"}`. Only addresses that start with an allowed prefix (see `HELP_OUTSIDE_PREFIXES` in `src/core/help.ts`). Shown as an extra, marked as outside, opened in the browser after a click. |
 | `tried` | `yes` or `no` | Has this been tried on a real handheld? Say `no` unless it has. |
