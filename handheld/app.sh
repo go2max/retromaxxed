@@ -11,6 +11,9 @@
 # Everything it changes is written down first, so removal puts every file back the way it was.
 # Safe to run twice. If it stops half-way, the handheld still starts normally.
 
+# awk always counts in bytes here. Some systems have gawk, which counts in letters and refuses byte ranges otherwise.
+awk() { LC_ALL=C command awk "$@"; }
+
 FS="${RK3326_STUDIO_TEST_ROOT:-}"
 APP_NAME="RK3326 Studio"
 APP_VERSION="@@HELPER_VERSION@@"

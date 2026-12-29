@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { ToolScreen, ToolScreenProps } from '../index'
+import { useHelpLevel } from '../../help-level/useHelpLevel'
 import './tool.css'
 
 interface PlanItem {
@@ -12,6 +13,16 @@ interface PlanItem {
   to: string | null
   group: string | null
   warning: string | null
+  folderReason: string | null
+}
+
+interface TypeChoiceView {
+  ext: string
+  folder: string
+  name: string
+  reason: string | null
+  options: { folder: string; name: string }[]
+  files: number
 }
 
 interface NeedChoice {
@@ -25,6 +36,7 @@ interface PlanView {
   partition: string
   items: PlanItem[]
   needChoice: NeedChoice[]
+  typeChoices: TypeChoiceView[]
   readyCount: number
   readyBytes: number
   neededBytes: number
@@ -48,6 +60,11 @@ const mb = (bytes: number) =>
   bytes < 1e6 ? `${Math.max(1, Math.ceil(bytes / 1e3))} KB` : bytes < 1e9 ? `${Math.ceil(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`
 
 function Screen({ driveId, run, progress }: ToolScreenProps) {
+  const help = useHelpLevel()
+  // "Do it for me" shows the filled-in console with its reason and a Change control. Until the person has answered,
+  // or in "Let me decide", every choice is shown open.
+  const technical = help.level !== 'auto'
+  const [openTypes, setOpenTypes] = useState<Record<string, boolean>>({})
   const [plan, setPlan] = useState<PlanView | null>(null)
   const [partitions, setPartitions] = useState<Outcome['partitions']>()
   const [choices, setChoices] = useState<Record<string, string>>({})
@@ -79,6 +96,7 @@ function Screen({ driveId, run, progress }: ToolScreenProps) {
     if (value.status === 'ok') {
       setPlan(value as unknown as PlanView)
       setChoices({})
+      setOpenTypes({})
       return
     }
     setPlan(null)
@@ -153,6 +171,36 @@ function Screen({ driveId, run, progress }: ToolScreenProps) {
             Games partition: {plan.partition}. Free space {mb(plan.freeBytes)}.{plan.readyCount > 0 && ` The copy needs ${mb(plan.neededBytes)}, including 64 MB kept free.`}
           </p>
           {plan.blocked && <p className="warning">{plan.blocked}</p>}
+          {plan.typeChoices.map((type) => {
+            const open = technical || openTypes[type.ext] === true
+            const selectId = `console-${type.ext}`
+            if (!open) {
+              return (
+                <div key={`type-${type.ext}`} className="importer-choice filled-in">
+                  <p>
+                    {type.files === 1 ? 'One' : type.files} {type.ext} file{type.files === 1 ? ' goes' : 's go'} to <strong>{type.name}</strong>.
+                  </p>
+                  {type.reason && <p className="muted small">{type.reason}</p>}
+                  <button type="button" className="link" onClick={() => setOpenTypes({ ...openTypes, [type.ext]: true })}>
+                    Change
+                  </button>
+                </div>
+              )
+            }
+            return (
+              <div key={`type-${type.ext}`} className="importer-choice">
+                <label htmlFor={selectId}>Console for {type.ext} files</label>
+                <select id={selectId} value={choices[type.ext] ?? type.folder} onChange={(e) => pick(type.ext, e.target.value)}>
+                  {type.options.map((o) => (
+                    <option key={o.folder} value={o.folder}>
+                      {o.name}
+                    </option>
+                  ))}
+                </select>
+                {type.reason && <p className="muted small">{type.reason}</p>}
+              </div>
+            )
+          })}
           {plan.needChoice.map((need) => (
             <div key={need.ext} className="importer-choice">
               <label htmlFor={`type-${need.ext}`}>
@@ -182,6 +230,7 @@ function Screen({ driveId, run, progress }: ToolScreenProps) {
                 </div>
                 <span className="small">
                   {item.status === 'ready' && `Goes to ${item.console} (${item.to}).`}
+                  {item.status === 'ready' && technical && item.folderReason && ` ${item.folderReason}`}
                   {item.status === 'needs-choice' && (item.reason ?? 'Needs a console chosen above.')}
                   {item.status === 'refused' && `Not copied: ${item.reason}`}
                 </span>
@@ -205,6 +254,11 @@ function Screen({ driveId, run, progress }: ToolScreenProps) {
           <h3>{outcome.status === 'done' ? 'Copied' : 'Not finished'}</h3>
           <p>{outcome.message}</p>
           {outcome.undo && <p className="muted small">{outcome.undo}</p>}
+          {outcome.status === 'done' && (
+            <p className="muted small">
+              Before you switch the handheld off, close the game and use the handheld's own Shut down. Taking the card out while the handheld is on can lose files that were not yet written.
+            </p>
+          )}
         </section>
       )}
     </div>

@@ -8,7 +8,7 @@
  */
 import { checkDrive } from './safety'
 import { readLibrary } from './library'
-import { findDuplicates } from './duplicates'
+import { extrasOf, findDuplicates } from './duplicates'
 import { findUnusedMedia } from './unused-media'
 import { findMacLeftovers } from './mac-leftovers'
 import type { Drive } from './types'
@@ -139,10 +139,7 @@ export async function gatherSpaceSaver(drive: Drive, signal?: AbortSignal): Prom
     const groups = findDuplicates(library.games)
     const files: SpaceFile[] = []
     for (const group of groups) {
-      for (const copy of group.copies) {
-        if (copy.suggestedKeep || copy.game.hasSave) continue
-        files.push({ path: copy.game.id, bytes: copy.game.bytes })
-      }
+      for (const copy of extrasOf(group)) files.push({ path: copy.game.id, bytes: copy.game.bytes })
     }
     const problem = library.notes.length > 0 ? library.notes.join(' ') : null
     const unreadable = library.games.length === 0 && problem !== null

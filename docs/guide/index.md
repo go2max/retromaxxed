@@ -24,6 +24,7 @@ This guide is for people who own a cheap handheld, such as an R36S, R36H or Tekk
 - [My saves are gone](saves-gone.md)
 - [Black screen](black-screen.md)
 - [Games start and go back to the menu](games-menu.md)
+- [First start on a Mac](first-start-mac.md)
 - [Hidden Mac files](mac-files.md)
 - [A game starts, then breaks partway](game-breaks.md)
 - [Make heavy games smoother](smoother-games.md)

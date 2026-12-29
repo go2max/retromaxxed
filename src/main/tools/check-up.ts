@@ -1,10 +1,17 @@
 import { app } from 'electron'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { applyPlan, planArchive, undoChange } from '../../core/changes'
+import { checkCardGames, MAX_CARD_GAMES, type CardGameRow } from '../../core/game-complete-card'
+import { listGamesIn } from '../../core/listing'
+import { gamesPartitions, withGamesPartition } from '../../core/scan'
+import type { ChangePlan } from '../../core/types'
 import { checkBackup, createBackup } from '../../core/backup'
 import { saveCheckRecord } from '../../core/backup-checks'
 import { readTicks, reportText, runCheckUp, type BackupMade, type SpeedMade } from '../../core/check-up'
 import { checkDrive } from '../../core/safety'
+import { checkCardHealth, MANY_DAMAGED, nodeHealthSource, type HealthResult } from '../../core/card-scan'
+import * as fsp from 'node:fs/promises'
 import { fingerprintOf } from '../../core/save-vault'
 import type { MainTool, ToolAction, ToolContext } from '../../core/tool-types'
 import type { Drive } from '../../core/types'
@@ -140,7 +147,174 @@ const save: ToolAction = async (context, args) => {
   return { status: 'saved' }
 }
 
+/** Looks over every mounted partition for damaged files. Read only. Returns partition names and folder paths inside them, never computer paths. */
+const damaged: ToolAction = async (context) => {
+  if (!checkDrive(context.drive).ok) return { status: 'unavailable' }
+  const parts = context.drive.partitions.filter((p) => p.mountPath)
+  if (parts.length === 0) return { status: 'unavailable' }
+  const source = nodeHealthSource(fsp)
+  const sections: { label: string; result: HealthResult }[] = []
+  for (const part of parts) {
+    const result = await checkCardHealth(source, part.mountPath!, {
+      signal: context.signal,
+      progress: (done) => context.progress(done, 0)
+    })
+    sections.push({ label: part.realLabel ?? part.label ?? 'Partition', result })
+    if (context.signal?.aborted) break
+  }
+  const findings = sections.flatMap((s) => s.result.findings.map((f) => ({ partition: s.label, ...f })))
+  const order = (a: { severity: string; cutOff?: boolean; path: string }, b: typeof a) => {
+    if (a.severity !== b.severity) return a.severity === 'damaged' ? -1 : 1
+    if (!!a.cutOff !== !!b.cutOff) return a.cutOff ? -1 : 1
+    return a.path < b.path ? -1 : a.path > b.path ? 1 : 0
+  }
+  findings.sort(order)
+  const damagedCount = findings.filter((f) => f.severity === 'damaged').length
+  return {
+    status: 'done',
+    checked: sections.reduce((n, s) => n + s.result.checked, 0),
+    stopped: sections.some((s) => s.result.stopped),
+    cancelled: context.signal?.aborted === true,
+    couldNotRead: sections.flatMap((s) => s.result.couldNotRead.map((path) => ({ partition: s.label, path }))),
+    findings,
+    many: damagedCount >= MANY_DAMAGED,
+    manyAdvice: damagedCount >= MANY_DAMAGED
+      ? 'Many files on this card are damaged. Back up what is on it first. Install nothing more on this card. Use a new card for anything else. Damaged files on a card do not on their own prove the card is worn out or fake.'
+      : null
+  }
+}
+
+/*
+ * Games that are not whole. The check reads each game's file; the list of rows is kept here, and the window only
+ * sends row numbers back. "Put aside" uses the same set-aside plan as the games list (changes.ts), so History can undo it.
+ */
+interface CompleteRun {
+  card: string
+  rows: CardGameRow[]
+  /** Row number to the game's id inside the games partition. Never sent to the window. */
+  ids: Map<number, string>
+}
+let lastComplete: CompleteRun | null = null
+const completePlans = new Map<string, { card: string; plan: ChangePlan }>()
+let lastApplied: { card: string; changeId: string } | null = null
+const MAX_PLANS = 5
+
+/** The games partition's folder on the card, after the drive guard. Never sent to the window. */
+async function gamesFolder(context: ToolContext): Promise<string | null> {
+  const drive = await withGamesPartition(context.drive)
+  const partition = gamesPartitions(drive)[0]
+  return partition?.mountPath ?? null
+}
+
+/** Checks every game on the card. Read only. At most MAX_CARD_GAMES. Stops when asked. */
+const completeCheck: ToolAction = async (context) => {
+  if (!checkDrive(context.drive).ok) return { status: 'refused', reason: 'This card cannot be checked.' }
+  const root = await gamesFolder(context)
+  if (!root) return { status: 'refused', reason: 'No readable games partition was found on this card.' }
+  const listing = await listGamesIn(root, { titles: false })
+  const games = listing.games.map((g) => ({ id: g.id, consoleFolder: g.consoleFolder, fileName: g.fileName, bytes: g.bytes }))
+  const result = await checkCardGames(root, games, {
+    signal: context.signal,
+    progress: (done, total) => context.progress(done, total)
+  })
+  const names = new Map(listing.games.map((g) => [g.id, { consoleName: g.consoleName }]))
+  const ids = new Map<number, string>()
+  for (const row of result.rows) ids.set(row.index, row.id)
+  lastComplete = { card: cardKey(context.drive), rows: result.rows, ids }
+  const count = (verdict: string) => result.rows.filter((r) => r.verdict === verdict).length
+  return {
+    status: 'done',
+    checked: result.checked,
+    total: games.length,
+    limited: result.limited,
+    stopped: result.stopped,
+    couldNotOpen: result.couldNotOpen,
+    maxGames: MAX_CARD_GAMES,
+    counts: { complete: count('complete'), incomplete: count('incomplete'), damaged: count('looks-damaged'), cannotTell: count('cannot-tell') },
+    rows: result.rows.map((r) => ({
+      index: r.index,
+      fileName: r.fileName,
+      consoleName: names.get(r.id)?.consoleName ?? r.consoleFolder,
+      verdict: r.verdict,
+      reason: r.reason,
+      share: r.share,
+      reinstall: r.reinstall
+    }))
+  }
+}
+
+/** Makes a set-aside plan for the incomplete games chosen by row number. Writes nothing. Ports are never set aside. */
+const completePreview: ToolAction = async (context, args) => {
+  const indexes = (args as { indexes?: unknown } | null)?.indexes
+  if (!Array.isArray(indexes) || indexes.length > MAX_CARD_GAMES || !indexes.every((n) => Number.isInteger(n))) {
+    return { status: 'refused', reason: 'Choose the games again.' }
+  }
+  if (!lastComplete || lastComplete.card !== cardKey(context.drive)) return { status: 'refused', reason: 'Check the games first.' }
+  const picked = new Set(indexes as number[])
+  const ids: string[] = []
+  const skipped: string[] = []
+  for (const row of lastComplete.rows) {
+    if (!picked.has(row.index)) continue
+    if (row.verdict !== 'incomplete') continue
+    if (row.reinstall) {
+      skipped.push(`${row.fileName} is a program that isn't complete. It is not set aside: install it again from its official file.`)
+      continue
+    }
+    const id = lastComplete.ids.get(row.index)
+    if (id) ids.push(id)
+  }
+  if (ids.length === 0) return { status: 'refused', reason: 'Nothing chosen is incomplete, so nothing was put aside.', skipped }
+  const plan = await planArchive(context.drive, ids)
+  if (plan.steps.length === 0) return { status: 'refused', reason: 'Nothing can be put aside now. Check the games again.', skipped: [...skipped, ...plan.skipped] }
+  completePlans.set(plan.id, { card: cardKey(context.drive), plan })
+  while (completePlans.size > MAX_PLANS) completePlans.delete(completePlans.keys().next().value!)
+  return {
+    status: 'ready',
+    planId: plan.id,
+    games: ids.length,
+    files: plan.steps.length,
+    bytes: plan.bytes,
+    names: plan.steps.slice(0, 10).map((s) => s.from.slice(s.from.lastIndexOf('/') + 1)),
+    skipped: [...skipped, ...plan.skipped],
+    kept: 'Save data and memory cards are not touched. Each save stays where it is.'
+  }
+}
+
+/** Puts the previewed games aside. One change, so History (and Undo here) can put every file back. */
+const completeApply: ToolAction = async (context, args) => {
+  const planId = (args as { planId?: unknown } | null)?.planId
+  const stored = typeof planId === 'string' ? completePlans.get(planId) : undefined
+  if (!stored || stored.card !== cardKey(context.drive)) return { status: 'refused', reason: 'Preview again first.' }
+  completePlans.delete(planId as string)
+  const outcome = await context.change(() => applyPlan(context.drive, stored.plan))
+  if (outcome.status === 'done') {
+    lastApplied = { card: cardKey(context.drive), changeId: outcome.changeId }
+    await context.record({
+      action: 'set-aside',
+      title: stored.plan.title,
+      reason: 'Games that are not whole were put aside by the completeness check.',
+      items: stored.plan.steps.slice(0, 200).map((step) => ({
+        name: step.from.slice(step.from.lastIndexOf('/') + 1),
+        from: step.from,
+        to: step.to
+      })),
+      result: 'done',
+      undo: 'Use Undo on the check-up page, or History.'
+    })
+  }
+  return outcome
+}
+
+/** Puts back the last set-aside made from this check-up page. */
+const completeUndo: ToolAction = async (context) => {
+  if (!lastApplied || lastApplied.card !== cardKey(context.drive)) return { status: 'refused', reason: 'There is nothing to undo from this page.' }
+  const changeId = lastApplied.changeId
+  const outcome = await undoChange(context.drive, changeId)
+  if (outcome.status === 'done') lastApplied = null
+  return outcome
+}
+
 export const tool: MainTool = {
   id: 'check-up',
-  actions: { run, look, backup, speedPreview, speedStart, save }
+  actions: { run, look, backup, speedPreview, speedStart, save, damaged, completeCheck, completePreview, completeApply, completeUndo }
 }

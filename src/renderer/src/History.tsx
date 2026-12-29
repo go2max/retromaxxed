@@ -206,13 +206,126 @@ function UndoResult({ result }: { result: { changeId: string; outcome: UndoOutco
   }
 }
 
-function Row({ change, changes }: { change: ChangeRecord; changes: ChangesView }) {
+/** A History entry: one change, or one whole group (its parts are shown folded inside, with one Undo). */
+type HistoryEntry =
+  | { kind: 'single'; change: ChangeRecord }
+  | { kind: 'group'; id: string; title: string; created: string; parts: ChangeRecord[] }
+
+function historyEntries(list: ChangeRecord[]): HistoryEntry[] {
+  const out: HistoryEntry[] = []
+  const groups = new Map<string, Extract<HistoryEntry, { kind: 'group' }>>()
+  for (const change of list) {
+    if (!change.group) {
+      out.push({ kind: 'single', change })
+      continue
+    }
+    let entry = groups.get(change.group.id)
+    if (!entry) {
+      entry = { kind: 'group', id: change.group.id, title: change.group.title, created: change.created, parts: [] }
+      groups.set(change.group.id, entry)
+      out.push(entry)
+    }
+    entry.parts.push(change)
+  }
+  // The parts read in the order they were made.
+  for (const entry of groups.values()) entry.parts.sort((a, b) => a.group!.index - b.group!.index)
+  return out
+}
+
+function GroupRow({ group, changes }: { group: Extract<HistoryEntry, { kind: 'group' }>; changes: ChangesView }) {
+  const [asking, setAsking] = useState(false)
+  const key = `group:${group.id}`
+  const running = changes.undoing === key
+  const locked = changes.applying || changes.undoing !== null || changes.freeing !== null
+  const files = group.parts.reduce((n, p) => n + p.files, 0)
+  const bytes = group.parts.reduce((n, p) => n + p.bytes, 0)
+  const state = group.parts.some((p) => p.state === 'interrupted')
+    ? 'interrupted'
+    : group.parts.every((p) => p.state === 'undone')
+      ? 'undone'
+      : 'done'
+  return (
+    <li>
+      <div>
+        <span className="row-name">{group.title}</span>
+        <span className="muted small block">
+          {WHEN.format(new Date(group.created))} · {fileCount(files)} · {formatSize(bytes)}
+        </span>
+        {asking && (
+          <div
+            className="confirm"
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault()
+                setAsking(false)
+              }
+            }}
+          >
+            <p>{`Put ${fileCount(files)} back?`}</p>
+            <div className="inline-actions">
+              <button type="button" className="outline" autoFocus onClick={() => setAsking(false)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="primary"
+                disabled={locked}
+                onClick={() => {
+                  setAsking(false)
+                  changes.undoGroup(group.id, group.title)
+                }}
+              >
+                Put back
+              </button>
+            </div>
+          </div>
+        )}
+        {running && (
+          <div className="backup-progress">
+            {changes.undoProgress ? (
+              <progress max={group.parts.length} value={changes.undoProgress.done} aria-label="Putting files back" />
+            ) : (
+              <progress aria-label="Putting files back" />
+            )}
+            <p className="muted small">{changes.undoProgress ? 'Putting back the parts…' : 'Starting…'}</p>
+          </div>
+        )}
+        <details className="group-parts">
+          <summary>{`${group.parts.length} parts`}</summary>
+          <ul className="rows history">
+            {group.parts.map((part) => (
+              <Row key={part.id} change={part} changes={changes} folded />
+            ))}
+          </ul>
+        </details>
+      </div>
+      <div className="row-side">
+        {state === 'undone' && <span className="muted figure">Undone</span>}
+        {state === 'interrupted' && <span className="warn-text figure">Interrupted</span>}
+        {state !== 'undone' && !asking && !running && (
+          <button
+            type="button"
+            className="outline"
+            disabled={locked}
+            aria-label={`Undo ${group.title}`}
+            onClick={() => setAsking(true)}
+          >
+            Undo
+          </button>
+        )}
+      </div>
+    </li>
+  )
+}
+
+function Row({ change, changes, folded = false }: { change: ChangeRecord; changes: ChangesView; folded?: boolean }) {
   const undoButton = useRef<HTMLButtonElement>(null)
   const wasConfirming = useRef(false)
   const confirm = changes.confirming === change.id
   const running = changes.undoing === change.id
   const locked = changes.applying || changes.undoing !== null || changes.freeing !== null
-  const canUndo = change.state === 'done' || change.state === 'interrupted'
+  // A part of a group is undone with its group, never by itself.
+  const canUndo = !folded && (change.state === 'done' || change.state === 'interrupted')
   const [freeOpen, setFreeOpen] = useState(false)
   const canFree = change.freeable === true && !running && !confirm
 
@@ -345,9 +458,13 @@ export function HistoryTab({ changes, repairs }: { changes: ChangesView; repairs
           <p className="muted">No changes yet.</p>
         ) : (
           <ul className="rows history">
-            {history.value.map((change) => (
-              <Row key={change.id} change={change} changes={changes} />
-            ))}
+            {historyEntries(history.value).map((entry) =>
+              entry.kind === 'single' ? (
+                <Row key={entry.change.id} change={entry.change} changes={changes} />
+              ) : (
+                <GroupRow key={`group:${entry.id}`} group={entry} changes={changes} />
+              )
+            )}
           </ul>
         )}
       </section>

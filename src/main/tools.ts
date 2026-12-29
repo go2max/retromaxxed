@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, type OpenDialogOptions } from 'electron'
 import { assertNoFlash } from '../core/flash/lock'
 import { addToLedger } from '../core/ledger'
+import { flushWrittenLog } from '../core/written-log'
 import { cardItems } from './card-name'
 import { ToolBusyError, type MainTool, type ToolContext, type ToolResult } from '../core/tool-types'
 import type { Drive } from '../core/types'
@@ -54,6 +55,8 @@ export function registerTools(host: ToolHost): void {
           assertNoFlash()
           return await task()
         } finally {
+          // Files written and proved by this action go to the computer's "what was written" log (#356). Never throws.
+          await flushWrittenLog(drive, `${app.getPath('userData')}/written-logs`)
           host.releaseBusy()
         }
       },

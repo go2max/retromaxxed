@@ -98,6 +98,8 @@ export interface ImageRead {
   /** The program SYSTEM.CNF names, without its folder and version. */
   bootName: string | null
   bootFound: boolean | null
+  /** Byte offset just past the root folder's sectors and the boot program's sectors, or null when not read. */
+  neededEnd: number | null
   reasons: string[]
 }
 
@@ -131,6 +133,7 @@ export function readImage(read: Reader, fileSize: number): ImageRead {
     systemCnf: null,
     bootName: null,
     bootFound: null,
+    neededEnd: null,
     reasons: []
   }
   const head = read(0, 16)
@@ -161,6 +164,8 @@ export function readImage(read: Reader, fileSize: number): ImageRead {
   const rootLba = u32le(pvd, 158)
   const rootSize = u32le(pvd, 166)
   const rootRecords = dirRecords(at(rootLba, Math.min(rootSize, SECTOR_COOKED)))
+  const rootEnd = (rootLba + Math.max(1, Math.ceil(rootSize / SECTOR_COOKED))) * sector + result.dataOffset
+  result.neededEnd = rootEnd
   result.psp = rootRecords.some((r) => r.name.toUpperCase() === 'PSP_GAME' || r.name.toUpperCase().replace(/;1$/, '') === 'UMD_DATA.BIN')
   const cnfRecord = rootRecords.find((r) => r.name.toUpperCase() === 'SYSTEM.CNF;1' || r.name.toUpperCase() === 'SYSTEM.CNF')
   if (!cnfRecord) {
@@ -178,6 +183,10 @@ export function readImage(read: Reader, fileSize: number): ImageRead {
   result.bootName = bootName
   const bootRecord = rootRecords.find((r) => r.name.replace(/;1$/i, '').toUpperCase() === bootName.toUpperCase())
   result.bootFound = !!bootRecord
+  if (bootRecord) {
+    const bootEnd = (bootRecord.lba + Math.max(1, Math.ceil(bootRecord.size / SECTOR_COOKED)) - 1) * sector + result.dataOffset + SECTOR_COOKED
+    result.neededEnd = Math.max(rootEnd, bootEnd)
+  }
   if (!bootRecord) result.reasons.push(`SYSTEM.CNF starts ${bootName}, and the disc has no file with that name.`)
   return result
 }

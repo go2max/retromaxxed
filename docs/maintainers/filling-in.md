@@ -21,6 +21,14 @@ The app asks, once, how much it should do by itself: **Do it for me** or **Let m
 | `useHelpLevel()` | `src/renderer/src/help-level/useHelpLevel.ts` | Reads the answer (`loaded`, `level`, `null` = not answered), changes it (`choose`), shows a failed save (`problem`). Every screen using it updates at once. |
 | `<FilledIn label value reason onChange>` | `src/renderer/src/help-level/FilledIn.tsx` | A filled-in field: value, reason in one line, and a **Change** button that opens a normal text field with the same value. It calls `onChange` only when the person types. |
 | `<MoreChoices title>` | `src/renderer/src/help-level/MoreChoices.tsx` | Technical choices under a plain title. Folded in "Do it for me", open in "Let me decide". Uses the native disclosure element. |
+| `roomCheck(cardBytes, freeBytes)` | `src/core/backup-room.ts` | Backup first: whether the place has room (the card's full size, the most a backup can need). Unknown is never "enough". |
+| `cardRoles(cards)` | `src/core/card-roles.ts` | Old card (system found) and new card (empty), only from facts. Otherwise "ask", with the take-out help for two cards that look alike. |
+| `cardPlanFor(warnings)` | `src/core/games-card-plan.ts` | One card or two, and the name ROMS2 for a second card, read from the system's own warnings ("second SD card"). |
+| `setUpStart(ids)` | `src/core/set-up.ts` | The steps in order, and the start: never picks a card, even with one. |
+| `pickModel(folders, board)` | `src/core/models.ts` | Handheld model: picked only when board and screen both match exactly one folder. Otherwise the list. |
+| `decideSystemFill(input)` | `src/core/system-fill.ts` | Step 2 (which system): fills in the one confirmed, tested system for a known board, and clears a filled-in choice when the card's board changes. Never replaces a choice the person made. The main process passes in `autoFill` (from the answer); this file never reads the answer. |
+
+A console is a choice from a list, so the importer uses its own select rather than `<FilledIn>` (which edits text). It shows the same reason line and a **Change** button. `folderReason(from, ext, console)` in `src/core/game-import.ts` gives the reason; each planned file says where its console came from: `your-choice`, `one-console` or `same-set`.
 
 ## The answer on the handheld's card
 
@@ -44,56 +52,67 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 |---|---|---|---|---|---|
 | `AppUpdateLine.tsx` | (top level) | 1 text | 66 | Typed by the person | Nothing is filled in yet |
 | `Artwork.tsx` | (top level) | 1 select, 1 checkbox | 364, 378 | Typed by the person | Nothing is filled in yet |
-| `BackupRestore.tsx` | (top level) | 1 select, 1 text | 121, 158 | Typed by the person | Nothing is filled in yet |
+| `BackupRestore.tsx` | (top level) | 2 select, 1 checkbox | 41, 185, 222 | The games partition a backup's saves go to: the card's partition with the same name, or the only one on the card. Shown with its reason and a Change button in "Do it for me". Which copy is newer: the card's copy is asked about (both dates shown) unless the card's date can be trusted. | A backup partition with no same-named partition on a card with several, and a save whose card copy has a date (the handheld's clock may be wrong). Both are open in "Let me decide". |
 | `CardKind.tsx` | (top level) | 1 select | 73 | Typed by the person | Nothing is filled in yet |
 | `Cheats.tsx` | (top level) | 4 text, 1 textarea, 1 checkbox | 120, 130, 150, 216, 277, 362 | Typed by the person | Nothing is filled in yet |
 | `DeviceReport.tsx` | (top level) | 3 text, 1 textarea, 1 select | 127, 136, 140, 169, 178 | Typed by the person | Nothing is filled in yet |
-| `Games.tsx` | (top level) | 4 text, 2 radio, 1 select | 161, 180, 184, 194, 204, 389, 549 | Typed by the person | Nothing is filled in yet |
+| `Games.tsx` | (top level) | 4 text, 2 radio, 1 select, 1 checkbox | 161, 180, 184, 194, 204, 389, 549, 432, 652 | Typed by the person for search. Duplicates: the copy to keep, from the first rule that tells the copies apart (a save, the only whole copy, the region you prefer, the region order, a newer revision, a verified dump), with that reason in one line | Nothing to keep by a rule: a tie (the app finds no difference), so no copy is suggested and the person picks |
+| `ArtPictureChange.tsx` | (top level) | 3 radio, 4 number | 365, 374 | Crop, Do it for me: the middle part in the screen's 4:3 shape (the card's screen when it is read and is 4:3), or the whole picture when it already has that shape. When the card's screen isn't 4:3, the person chooses. Shown with the reason and a Change button | Crop, Let me decide: all choices shown, with the whole picture kept, as before. A picture whose size can't be read: the person chooses the part to keep |
 | `History.tsx` | (top level) | 1 text | 147 | Typed by the person | Nothing is filled in yet |
 | `ListParts.tsx` | (top level) | 1 checkbox | 66 | Typed by the person | Nothing is filled in yet |
 | `Logs.tsx` | (top level) | 2 text, 1 radio, 1 checkbox | 220, 230, 283, 286 | Typed by the person | Nothing is filled in yet |
-| `SaveShare.tsx` | (top level) | 1 checkbox, 6 text, 2 textarea | 366, 384, 388, 407, 411, 415, 419, 438, 442 | Typed by the person | Nothing is filled in yet |
+| `SaveShare.tsx` | (top level) | 1 select, 1 checkbox, 6 text, 2 textarea | 372, 466, 484, 488, 507, 511, 515, 519, 538, 542 | The game on the card a shared save goes to: the one game with the same name (tags ignored). Shown with its reason and a Change button in "Do it for me"; the Change list has every game of that console. | No game with the name, or more than one: the app can't tell, so the list is open. In "Let me decide" the list is always open. |
 | `Saves.tsx` | (top level) | 2 text, 1 select | 67, 230, 319 | Typed by the person | Nothing is filled in yet |
+| `SaveShare.tsx` | (top level) | 1 checkbox, 6 text, 2 textarea | 366, 384, 388, 407, 411, 415, 419, 438, 442 | Typed by the person | Nothing is filled in yet |
+| `Saves.tsx` | (top level) | 1 checkbox, 1 text, 1 select | 83, 248, 435 | Typed by the person. The copy to keep (the card's or the one kept here) is a choice of buttons: filled in only when the dates can be trusted, else both are shown and asked. See the save rules below. | The dates can't be trusted (the handheld's clock), so both copies are shown and the person picks. |
 | `StartUpRestore.tsx` | (top level) | 1 checkbox | 167 | Typed by the person | Nothing is filled in yet |
 | `ThemeChoice.tsx` | (top level) | 1 radio | 59 | Typed by the person | Nothing is filled in yet |
 | `help-level/FilledIn.tsx` | help-level | 1 text | 17 | Typed by the person | Nothing is filled in yet |
 | `help-level/HelpLevelControl.tsx` | help-level | 1 radio | 18 | Typed by the person | Nothing is filled in yet |
 | `handheld/ConsoleMenu.tsx` | handheld | 2 checkbox, 1 radio | 158, 175, 199 | Typed by the person | Nothing is filled in yet |
-| `handheld/HandheldTab.tsx` | handheld | 4 checkbox, 7 text, 5 radio | 88, 94, 152, 164, 185, 203, 254, 263, 287, 339, 356, 373, 378, 397, 406, 493 | Typed by the person | Nothing is filled in yet |
+| `handheld/HandheldTab.tsx` | handheld | 4 checkbox, 7 text, 5 radio | 96, 102, 173, 186, 220, 238, 289, 298, 322, 374, 391, 408, 413, 432, 441, 528 | Time zone: this computer's zone, in "Do it for me" only, when the card has no zone and the person has not chosen. Startup volume: the card's own value, shown only, never filled in. Clock: on by default in "Do it for me", with the reason and Change, written only with Save; a card set to off stays off. | Clock and volume are never filled in here, and the zone is filled in only as described |
 | `handheld/PlayTab.tsx` | handheld | 1 select | 197 | Typed by the person | Nothing is filled in yet |
 | `handheld/ProblemsList.tsx` | handheld | 1 text, 1 checkbox | 188, 213 | Typed by the person | Nothing is filled in yet |
 | `handheld/RecipePanel.tsx` | handheld | 2 text, 3 select, 1 radio | 137, 154, 209, 221, 231, 242 | Typed by the person | Nothing is filled in yet |
-| `handheld/SpeedPresets.tsx` | handheld | 1 checkbox | 44 | Typed by the person | Nothing is filled in yet |
+| `handheld/SpeedPresets.tsx` | handheld | 1 checkbox | 44 | Nothing is filled in. No preset is suggested: the app has no measurement that shows one suits this card. | Never: the person picks a preset |
 | `move/StepHandheld.tsx` | move | 1 text | 89 | Typed by the person | Nothing is filled in yet |
 | `move/StepStartGames.tsx` | move | 1 checkbox | 74 | Typed by the person | Nothing is filled in yet |
-| `move/StepSystem.tsx` | move | 1 text, 1 checkbox | 219, 273 | Typed by the person | Nothing is filled in yet |
+| `move/StepSystem.tsx` | move | 1 text, 1 checkbox | 219, 273 | Typed by the person. The system choice (step 2, buttons, no typed field): the card's board, in "Do it for me" only, when exactly one system lists it as tested | Asked when the board is unknown, when two systems or only untested ones list it, and in "Let me decide" |
 | `move/StepWrite.tsx` | move | 3 checkbox, 2 text | 204, 218, 290, 294, 299 | Typed by the person | Nothing is filled in yet |
 | `my-cards/MyCards.tsx` | my-cards | 1 search, 1 text | 238, 416 | Typed by the person | Nothing is filled in yet |
 | `tools/index.tsx` | tools | 1 text | 120 | Typed by the person | Nothing is filled in yet |
 | `tools/game-picker/tool.tsx` | tools | 1 search, 3 text, 1 number, 2 checkbox | 132, 306, 352, 431, 435, 441, 447 | Typed by the person | Nothing is filled in yet |
 | `tools/check-up/tool.tsx` | tools | 1 text | 194 | Typed by the person | Nothing is filled in yet |
+| `tools/portmaster-install/tool.tsx` | tools | 1 text | 178 | Nothing typed here is filled in. The "PortMaster on this card" panel reads the card only (found or not, version, next step, from this card). The official installer in Downloads is offered by name and size; nothing is installed without a yes after the preview. | Checksums and the choice of zips: always the person's own |
+| `tools/check-up/CompleteGames.tsx` | tools | 1 checkbox per incomplete game | list of incomplete games | In "Do it for me" the incomplete games are ticked (the check's own result); in "Let me decide" none is ticked | Nothing is filled in yet in "Let me decide" |
 | `tools/portmaster-install/tool.tsx` | tools | 1 text | 139 | Typed by the person | Nothing is filled in yet |
 | `tools/numeric-prefixes/tool.tsx` | tools | 2 radio, 1 checkbox | 120, 124, 183 | Typed by the person | Nothing is filled in yet |
+| `tools/wifi-file/tool.tsx` | tools | 1 text (network name), 1 text (password, always typed), 1 checkbox | 292, 325, 341 | Network name: this computer's current Wi-Fi name, in "Do it for me" only, once per card, while the person has typed nothing. Password: always typed | Network name: when this computer can't tell it (hidden, not on Wi-Fi, unreadable). Password: always |
+| `tools/disc-playlists/tool.tsx` | tools | 4 radio per game, 1 checkbox, 1 button per action | per game | Filled in: the choice per game starts as join-and-shrink for a joinable set, shrink for a single disc (reason shown in the line above the choice) | Asked: the choice can be changed, and the hide-entries checkbox is typed by the person |
 | `tools/wifi-file/tool.tsx` | tools | 2 text | 143, 161 | Typed by the person | Nothing is filled in yet |
 | `tools/first-start/tool.tsx` | tools | 1 checkbox, 1 text | 39, 146 | Typed by the person | Nothing is filled in yet |
 | `tools/unpack-games/tool.tsx` | tools | 1 text | 195 | Typed by the person | Nothing is filled in yet |
-| `tools/find-missing-pictures/tool.tsx` | tools | 1 radio, 1 checkbox | 177, 323 | Typed by the person | Nothing is filled in yet |
+| `tools/find-missing-pictures/tool.tsx` | tools | 1 radio, 1 checkbox | 177, 323 | The picture for a game, by its file name, from the Libretro list (already in the tool, not new): the exact name is ticked; another region or version is offered, off until ticked. Shown with its reason. Nothing is sent until the Find button is pressed | Several pictures fit (asked, not picked), or the name matches none. Picking the kind of picture (box art, title, in-game) |
 | `tools/hardware-compare/tool.tsx` | tools | 1 text, 1 checkbox | 211, 587 | Typed by the person | Nothing is filled in yet |
-| `tools/game-importer/tool.tsx` | tools | 1 select | 161 | Typed by the person | Nothing is filled in yet |
+| `tools/save-convert/tool.tsx` | tools | 2 radio per save | 126, 138 | The copy's name, from the save's ending and data/save-pairs.json (`formatFor`), shown with its reason in "Do it for me". "Let me decide" leaves both choices open. | No listed format for the console or ending, or the file's size is not a listed size: nothing is offered and the reason is shown. |
+| `tools/game-importer/tool.tsx` | tools | 1 select per file type, 1 Change button | 161, 175 | The console for a file type: the only console that uses that type (a file in a sheet's set takes the sheet's console). Shown with the reason and a Change button in "Do it for me". | A file type several consoles use (such as .zip): the app can't tell, so the person picks it. |
 | `tools/verify-games/tool.tsx` | tools | 1 select, 2 radio | 255, 305, 309 | Typed by the person | Nothing is filled in yet |
 | `tools/black-screen/tool.tsx` | tools | 1 radio | 53 | Typed by the person | Nothing is filled in yet |
 | `tools/hotkey-card/tool.tsx` | tools | 2 radio | 124, 141 | Typed by the person | Nothing is filled in yet |
 | `tools/wifi-adapters/tool.tsx` | tools | 1 text | 103 | Typed by the person | Nothing is filled in yet |
-| `tools/personal-photos/tool.tsx` | tools | 2 radio, 1 checkbox | 154, 157, 227 | Typed by the person | Nothing is filled in yet |
+| `tools/personal-photos/tool.tsx` | tools | 2 radio, 1 checkbox | 154, 157, 227 | Typed by the person | Nothing is filled in yet. The fit could follow the picture's shape; not built |
 | `tools/help-bundle/tool.tsx` | tools | 1 checkbox | 121 | Typed by the person | Nothing is filled in yet |
-| `tools/screenshots/UseAsPicture.tsx` | tools | 1 search, 1 select, 2 radio | 204, 208, 220, 223 | Typed by the person | Nothing is filled in yet |
-| `tools/screenshots/tool.tsx` | tools | 1 text | 224 | Typed by the person | Nothing is filled in yet |
+| `tools/screenshots/UseAsPicture.tsx` | tools | 1 search, 1 select, 2 radio | 204, 208, 220, 223 | The game a screenshot was taken of: the one game in the same console with that name (the guess), shown with its reason and a Change button in "Do it for me". Only when the guess is also the one clear match by title | No game is the one clear match: the person picks. Whole picture or crop is the person's choice (no default is filled in) |
+| `tools/screenshots/tool.tsx` | tools | 1 text | 224 | Typed by the person | Nothing is filled in yet. Where to look first: the card's screenshot folder, which the scan already reads |
+| `tools/shrink-pictures/tool.tsx` | tools | 2 radio | 130 | Largest side, Do it for me: the handheld's screen, read from this card's files in use (Picture size in the start-up file). When that is 320 or 480 it is picked; otherwise 480 is kept, with the reason. Without a readable size: 480, marked as the usual size. A size the person picks is never replaced | Largest side, Let me decide: both sizes shown with 480 selected, as before, no reason line. The screen size is not known, so the usual size is only suggested |
 | `tools/card-health/tool.tsx` | tools | 1 text | 183 | Typed by the person | Nothing is filled in yet |
 | `tools/card-errors/tool.tsx` | tools | 1 text | 168 | Typed by the person | Nothing is filled in yet |
 | `tools/edit-details/tool.tsx` | tools | 4 select, 1 search, 2 text, 1 checkbox | 270, 291, 328, 393, 405, 412, 525, 535 | Typed by the person | Nothing is filled in yet |
 | `tools/menu-music/tool.tsx` | tools | 1 text | 202 | Typed by the person | Nothing is filled in yet |
-| `tools/unused-media/tool.tsx` | tools | 1 text | 149 | Typed by the person | Nothing is filled in yet |
+| `tools/unused-media/tool.tsx` | tools | 1 text | 149 | Typed by the person | Nothing is filled in yet (moving unused pictures is always asked) |
+| `tools/start-picture/tool.tsx` | tools | 2 radio, 1 select | 203, 206, 210 | Typed by the person | Nothing is filled in yet. The turn and fit could come from the picture's shape; not built |
 | `tools/disc-playlists/tool.tsx` | tools | 2 checkbox | 138, 161 | Typed by the person | Nothing is filled in yet |
+| `tools/unused-media/tool.tsx` | tools | 1 text | 149 | Typed by the person | Nothing is filled in yet |
 | `tools/favorites/tool.tsx` | tools | 2 checkbox | 152, 169 | Typed by the person | Nothing is filled in yet |
 | `tools/battery/tool.tsx` | tools | 2 text | 53, 63 | Typed by the person | Nothing is filled in yet |
 | `tools/game-guide/AddResult.tsx` | tools | 6 text, 2 select, 3 textarea, 1 date | 79, 83, 94, 105, 109, 113, 117, 121, 125, 129, 133, 156 | Typed by the person | Nothing is filled in yet |
@@ -124,11 +143,61 @@ the handheld's own answer is not used then.
 "Do it for me" shows one screen at first start (the question and Install, with Yes marked first). "Let me decide" shows
 the explanation first, then the question. "Do it for me" lists Find a game, Bring back a save, Test this handheld and Status first in the main menu. Status shows the way chosen and where it came from, and offers a change only for an answer made on the handheld. Both ways run the same checks, the same copies and the same undo records, and
 install the same files (`test/handheld-script.test.ts`, "how much the app does for you").
+## Step 2: the system (first fill-in)
+
+- **From:** the card's board (`oldCard.board`, read from the card's active device-tree file). Only for an ArkOS card that isn't the practice card: the practice card never has a board, so it always asks.
+- **When:** "Do it for me", the board is known, and exactly one maintained system lists that board as tested (untested listings do not count against it). Otherwise nothing is filled in and the list is shown as it is today.
+- **Shown:** "Chosen for you from this card", with "From this card: its board is …" and the system's own one-line reason. The other systems are under "Other systems" (folded).
+- **Changed:** when the card's board changes, the filled-in choice is cleared. A choice the person made is never cleared or replaced by the app.
+- **Where it's decided:** `move:fill-system` in `src/main/move.ts`. The window sends only the card's id.
+
+## Set up my handheld (the start on the Cards page)
+
+One start, in this order, each step using what is already there: 1 backup place and room (`SetUp.tsx`, `backup-room.ts`), 2 system (step 2 of the move), 3 card roles (`card-roles.ts`), 4 games card (`games-card-plan.ts`), 5 handheld model (`pickModel`, step 5 of the move).
+
+- **Backup place:** from `backup-place:status`. "The place you chose" when one was chosen earlier, else "the usual place". Free space from the same status.
+- **Room:** the card's full size against the free space. Not enough: the missing amount is shown and the pick is blocked. "Choose another place" uses the existing chooser.
+- **Card:** listed with its size and what was found. The app never picks the card to erase, even with one card.
+- **Practice:** the sample card reports a labelled practice board (`PRACTICE_BOARD` in `system-fill.ts`), used only for the practice card.
+## Saves and emulator per game (core rules)
+
+The rules for the save pages and the per-game emulator are in pure modules. They are tested. The per-game emulator suggestion is used by the panel; the save pages are not yet called by a screen, so the field table above still reads "Typed by the person" for them.
+The rules for the save pages and the per-game emulator are in two pure modules, and they are tested. Which screen uses which rule is in the table below: **Shared saves** (`SaveShare.tsx`) uses the game rule, and **Putting saves back** (`BackupRestore.tsx`) uses the newer-copy rule and the partition reasons. The format rule, the copy-name rule, the typed-choice rule and the per-game emulator are **not used by any screen yet**.
+
+| Field on the page | Filled in from | Asked when | Reason said | Code |
+|---|---|---|---|---|
+| Which game a save belongs to | Exactly one game in the folder with the same name (tags ignored). **Used by Shared saves.** | No game matches, or the same game is under two names (see `src/core/same-title.ts`). When several share the name, the file's size and then its checksum still decide. | "Only one game in this folder has the name …" | `matchSaveToGame` in `src/core/save-fill.ts`; the size and checksum step in `pickCardGame` in `src/core/save-share.ts` |
+| Format of a save (ending) | `data/save-pairs.json` for that console folder and ending | The console or ending is not listed: shown as unknown | "Saves for gba use .sav or .srm (…)" | `formatFor` in `src/core/save-fill.ts` |
+| Which copy is newer | Both dates from this computer, or handheld dates later than the card's clock proof. **Used by Putting saves back**, which shows both dates and the clock warning. | A handheld date with no clock proof, or earlier than it (the clock may be wrong, e.g. 2019 and 2021 saves written in 2025), a date in the future or before 2000, or saves under a minute apart. Both dates are shown: "The handheld's clock may be wrong." | "The dates on the card say … is newer." | `newerCopy` in `src/core/save-fill.ts`; the words on the page are in `src/core/backup-restore.ts` and `BackupRestore.tsx` |
+The rules for the save pages and the per-game emulator are in two pure modules, and they are tested. Two screens use them now:
+
+- **Use this save in another emulator** (`tools/save-convert/tool.tsx`): the format comes from `convertRows` in `src/core/save-convert.ts`, which calls `formatFor`. The window shows the copy's name with its reason, and a **Change** button. Preview is only offered once a choice is made. The copy is still checked again on apply by `planConvert` / `applyConvert`.
+- **Saves tab** (`src/renderer/src/Saves.tsx`, `NewerCopy`): calls `newerCopy` on the card's copy (the handheld's date) and the newest good copy kept here (this computer's date). The card's date is never called newer by itself, so the usual result is "ask": both copies are shown with their dates and the handheld's-clock warning. The person's choice is kept in the list until the card changes; **Put back** still goes through the normal preview, which re-checks the card.
+
+`matchSaveToGame` and the emulator rule are not on a screen yet.
+
+| Field on the page | Filled in from | Asked when | Reason said | Code |
+|---|---|---|---|---|
+| Which game a save belongs to | Exactly one game in the folder with the same name (tags ignored) | No game matches, or the same game is under two names (see `src/core/same-title.ts`) | "Only one game in this folder has the name …" | `matchSaveToGame` in `src/core/save-fill.ts` |
+| Format of a save (ending) | `data/save-pairs.json` for that console folder and ending | The console or ending is not listed: shown as unknown | "Saves for gba use .sav or .srm (…)" | `formatFor` in `src/core/save-fill.ts`, used by `convertRows` |
+| Which copy is newer | Both dates from this computer, or handheld dates later than the card's clock proof | A handheld date with no clock proof, or earlier than it (the clock may be wrong, e.g. 2019 and 2021 saves written in 2025), a date in the future or before 2000, or saves under a minute apart. Both dates are shown: "The handheld's clock may be wrong." | "The dates on the card say … is newer." | `newerCopy` in `src/core/save-fill.ts`, used by `NewerCopy` in `src/renderer/src/Saves.tsx` |
+| Name for a copy | Refused if any file already has the name | Always: the old save is kept and nothing is replaced | "A file is already at this name…" | `saveTargetFree` in `src/core/save-fill.ts` |
+| Typed choice | Never overwritten while the card and the game stay the same. A new game or card clears it. | — | — | `shownValue` in `src/core/save-fill.ts` |
+| Emulator per game | A disc that fails `src/core/ps1-disc.ts` is reported first, with no other emulator suggested. Otherwise the game's own choice is kept, or the console's first choice in `data/emulators.json` is filled in. | A console with no list is left as it is | "The usual choice for psx in data/emulators.json is …" | `emulatorFill` in `src/core/game-fill.ts` |
+
+| Game fixes for this exact file | Name, size and SHA-256 of the game file all match an entry in `data/patches.json`. Titles and words never match a file. | No entry matches, or the file was not read (nothing is offered then) | "Known fixes for this file" in the panel | `matchFixesForFile` in `src/core/patches-match.ts` |
+| Emulator suggestion in the "It starts, but breaks later" panel | Same rule as above: the disc check first (`discGate` in `src/core/fix-card.ts`), then the console's first choice. Every try is checked again on apply. | Shown with "Change" to pick any emulator the app lists | Words from `emulatorFill` | `suggestEmulator` in `src/core/fix-card.ts` |
+
+Known-fix entries marked "idea", and any change the panel can't show, are for reading only. Nothing is applied from them.
+
+**Known limit:** a card with one games partition has no partition choice to change, so the partition Change is hidden there. It is tested with two partitions in `test/backup-restore.test.ts`, not on a real card.
 
 ## If this breaks, look at
 
 - A card opens with no answer: `installHelpGate` in `src/main/index.ts`, and the list in `OPEN_BEFORE_ANSWER`.
 - The question shows again after answering: `help-level.json` in the app's data folder, and `readHelpLevelFile`.
+- Step 2 fills in a system the card doesn't suit: `decideSystemFill` in `src/core/system-fill.ts`, then the `move:fill-system` handler.
+- The start on the Cards page: `src/renderer/src/setup/SetUp.tsx`, then the rules above.
 - Polling opens a card on its own before the answer: `src/renderer/src/App.tsx`, the `answered` check in the poll.
 - The handheld asks again after answering: `read_help_answer` and `save_help_answer` in `handheld/app.sh`, and `help-level.txt` on the card.
 - The computer's answer is missing on the card after install: `installHelper` and `saveSettings` in `src/core/handheld.ts` (the `help=` line).
