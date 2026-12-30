@@ -13,7 +13,6 @@ Off takes it away and puts the override file back.
 - `src/renderer/src/handheld/Borders.tsx`, `handheld.css`: section and preview.
 - `handheld/payload/boot.sh`: `apply_borders`, journal kind `bordnew`, overlay path check for `input_overlay`.
 - Tests: `test/border.test.ts`, `test/handheld-borders-boot.test.ts`, `test/border-png.ts` (test-only PNG writer).
-
 ## Decisions and why
 - Keys (RetroArch sources): retroarch.cfg template has input_overlay_enable, input_overlay, input_overlay_opacity;
   task_overlay.c reads overlays, overlayN_overlay, overlayN_full_screen.
@@ -21,7 +20,6 @@ Off takes it away and puts the override file back.
   NES 256x240, SNES 256x224, Game Boy 160x144, Mega Drive 320x224 (in border.ts).
 - Only the four consoles with override files. Others are refused.
 - A file the person already has with the same name is never replaced. Borders for games are not built.
-
 ## Not done or not tested
 - Not on a real handheld: whether the game picture lines up with the clear middle depends on the screen-shape setting.
 - Aspect keys are not written. The override file's aspect keys are the screen-shape setting's (#64), so a border only
