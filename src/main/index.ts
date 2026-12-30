@@ -32,7 +32,7 @@ import { shotForArt } from './tools/screenshots'
 import { allConsoles } from '../core/consoles'
 import { checkCode, parseCheatsDetailed, readGameCheats } from '../core/cheats'
 import { hasCheatIndex } from '../core/cheat-index'
-import { checkChanges, listChanges, planArchive, planFreeSpace } from '../core/changes'
+import { checkChanges, listChanges, noteListedCard, planArchive, planFreeSpace } from '../core/changes'
 import { changeSentence } from '../core/crash-note'
 import { installCrashGuard, rememberCardNames, registerCrashHandlers, runForcedCrash, watchWindow } from './crash-guard'
 import { checkAfterEject, clearEjected, ejectedAt, markEjected } from '../core/after-eject'
@@ -160,6 +160,7 @@ async function findCards(): Promise<Drive[]> {
   const cards = (await listDrives()).filter((drive) => checkDrive(drive).ok)
   // A fresh listing: answers for cards that are gone, or whose slot holds another card now, are dropped at once.
   dropAbsentCards(cards)
+  for (const card of cards) noteListedCard(card)
   rememberCardNames(cards.map((drive) => drive.name))
   return [...cards, ...testCardDrives(app.isPackaged, process.env.RK3326_STUDIO_TEST_CARD)]
 }

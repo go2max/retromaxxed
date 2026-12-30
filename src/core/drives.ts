@@ -83,18 +83,22 @@ interface WindowsDisk {
   bus: string | null
   size: number | null
   system: boolean
-  partitions: { letter: string | null; label: string | null; filesystem: string | null; size: number | null; uniqueId?: string | null }[]
+  partitions: { letter: string | null; label: string | null; filesystem: string | null; size: number | null; serial?: string | null }[]
 }
 
 const WINDOWS_SCRIPT = `
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
+# The file system's serial number per drive letter. A failed query leaves the list empty: those cards are weak, not an error.
+$serials = @{}
+try { Get-CimInstance -ClassName Win32_LogicalDisk -ErrorAction Stop | ForEach-Object { $serials[[string]$_.DeviceID] = [string]$_.VolumeSerialNumber } } catch {}
 $disks = @(Get-Disk | ForEach-Object {
   $disk = $_
   $parts = @(Get-Partition -DiskNumber $disk.Number -ErrorAction SilentlyContinue | ForEach-Object {
     $volume = $_ | Get-Volume -ErrorAction SilentlyContinue
     $letter = if ([int]$_.DriveLetter -ne 0) { [string]$_.DriveLetter } else { $null }
-    @{ letter = $letter; label = $volume.FileSystemLabel; filesystem = $volume.FileSystem; size = $_.Size; uniqueId = $volume.UniqueId }
+    $serial = if ($letter) { $serials[($letter + ':')] } else { $null }
+    @{ letter = $letter; label = $volume.FileSystemLabel; filesystem = $volume.FileSystem; size = $_.Size; serial = $serial }
   })
   @{ number = $disk.Number; name = $disk.FriendlyName; bus = [string]$disk.BusType; size = $disk.Size
      system = [bool]($disk.IsBoot -or $disk.IsSystem); partitions = $parts }
@@ -127,8 +131,9 @@ export function parseWindows(json: string): Drive[] {
       filesystem: p.filesystem || null,
       size: p.size,
       mountPath: p.letter ? `${p.letter}:\\` : null,
-      // The volume's GUID path from Get-Volume (it stays with the volume when the letter changes). Missing: the card is weak.
-      ...(p.uniqueId ? { volumeId: p.uniqueId } : {})
+      // The file system's serial number (Win32_LogicalDisk, same call). Not the volume GUID: that stays with the reader,
+      // so a swapped card would look the same. Missing or empty: the card is weak.
+      ...(p.serial && p.serial.trim() !== '' ? { volumeId: `serial:${p.serial.trim()}` } : {})
     }))
   }))
 }

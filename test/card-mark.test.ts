@@ -73,15 +73,37 @@ describe('the platform ids come from the listings already made', () => {
     expect(isStrongMark(drive as Drive)).toBe(false)
   })
 
-  it('reads a Windows volume GUID from the existing Get-Volume query, and leaves it out when it is not there', () => {
+  it('reads the file system serial of each drive letter from the one listing, and leaves it out when it is not there', () => {
     const json = JSON.stringify([
       { number: 2, name: 'SD', bus: 'USB', size: 16000000000, system: false, partitions: [
-        { letter: 'E', label: 'EASYROMS', filesystem: 'exFAT', size: 16000000000, uniqueId: '\\\\?\\Volume{1111-2222}\\' },
+        { letter: 'E', label: 'EASYROMS', filesystem: 'exFAT', size: 16000000000, serial: '1A2B3C4D' },
+        { letter: 'F', label: 'OTHER', filesystem: 'exFAT', size: 1000, serial: null },
         { letter: null, label: null, filesystem: null, size: 1000 }
       ] }
     ])
     const [drive] = parseWindows(json)
-    expect(drive?.partitions[0]?.volumeId).toBe('\\\\?\\Volume{1111-2222}\\')
+    expect(drive?.partitions[0]?.volumeId).toBe('serial:1A2B3C4D')
     expect(drive?.partitions[1]?.volumeId).toBeUndefined()
+    expect(drive?.partitions[2]?.volumeId).toBeUndefined()
+    expect(isStrongMark(drive as Drive)).toBe(false)
+  })
+
+  it('a volume GUID that stays with the reader is not an id: the same GUID with another serial is another card', () => {
+    const listing = (serial: string) =>
+      JSON.stringify([{ number: 2, name: 'SD', bus: 'USB', size: 16000000000, system: false, partitions: [
+        { letter: 'E', label: 'EASYROMS', filesystem: 'exFAT', size: 16000000000, serial, uniqueId: '\\\\?\\Volume{1111-2222}\\' }
+      ] }])
+    const [first] = parseWindows(listing('1A2B3C4D'))
+    const [second] = parseWindows(listing('5E6F7A8B'))
+    expect(cardMark(first as Drive)).not.toBe(cardMark(second as Drive))
+  })
+
+  it('a failed serial query gives weak cards, never an error', () => {
+    const json = JSON.stringify([{ number: 2, name: 'SD', bus: 'USB', size: 16000000000, system: false, partitions: [
+      { letter: 'E', label: 'EASYROMS', filesystem: 'exFAT', size: 16000000000, serial: null }
+    ] }])
+    const [drive] = parseWindows(json)
+    expect(drive?.partitions[0]?.volumeId).toBeUndefined()
+    expect(isStrongMark(drive as Drive)).toBe(false)
   })
 })
