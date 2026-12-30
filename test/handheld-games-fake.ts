@@ -105,7 +105,7 @@ export class FakeGames implements GameLink {
   async place(root: string, folder: string, temp: string, name: string): Promise<StepResult> {
     const from = this.key(root, folder, temp)
     const to = this.key(root, folder, name)
-    if (!this.step('ln', `${from} ${to}`)) return 'link'
+    if (!this.step('place', `${from} ${to}`)) return 'link'
     if (this.files.has(to)) return 'exists'
     const data = this.files.get(from)
     if (data === undefined) return 'failed'

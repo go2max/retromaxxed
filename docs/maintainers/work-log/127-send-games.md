@@ -12,7 +12,7 @@
 
 **Decisions and why.**
 - Every file is staged and checked before anything is placed; the sheet is placed last. So a drop leaves no visible half game.
-- Placing uses `ln` after an existence check, and `ln` never replaces. One name already there is left out; a set with a failed file is taken back whole.
+- Placing uses `mv -n` after an existence check, and `ln` never replaces. One name already there is left out; a set with a failed file is taken back whole.
 - A console is asked when more than one uses the file type; never guessed. A folder is preselected only when it is the only one there.
 - The send checks the handheld again and refuses if the list changed since the preview.
 - Our temporary names have one shape, `.send-<8 hex>.tmp`. The next run removes only those.
@@ -35,4 +35,4 @@
 
 For the device checklist #305 (not edited here): find the handheld with remote services on; drop Wi-Fi during a send and check the games folder.
 
-**If this breaks, look at…** `sendFiles` (staging, sheet order, rollback) and `sshGames` (`set -C`, the `ln` guard) in the core; `send` in `handheld-wifi-send.ts` (the same-list check); `planFor` for what goes where.
+**If this breaks, look at…** `sendFiles` (staging, sheet order, rollback) and `sshGames` (`set -C`, the `mv -n` guard) in the core; `send` in `handheld-wifi-send.ts` (the same-list check); `planFor` for what goes where.
