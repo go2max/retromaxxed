@@ -476,35 +476,37 @@ const copy: ToolAction = async (context, args) => {
   )
   // Say which files are on the card now, not what the copy meant to do.
   const root = session.partition.mountPath!
+  // Keyed by card path, not by name: two files can share a name in different console folders.
   const notCopied: string[] = []
-  const copiedNames: string[] = []
+  const copiedRels = new Set<string>()
   for (const item of ready) {
     const info = await lstat(join(root, item.rel!)).catch(() => null)
-    if (info !== null && info.isFile() && info.size === item.bytes) copiedNames.push(item.name)
+    if (info !== null && info.isFile() && info.size === item.bytes) copiedRels.add(item.rel!)
     else notCopied.push(item.name)
   }
   const items = ready.map((i) => ({ name: i.name, console: consoleName(i.folder!), to: i.rel! }))
+  const copiedItems = ready.filter((i) => copiedRels.has(i.rel!)).map((i) => ({ name: i.name, console: consoleName(i.folder!), to: i.rel! }))
   // Measured saving: the original sizes minus the zips, for zips that are on the card now.
   let savedBytes = 0
   for (const item of ready) {
     const made = zipped.has(item.id) ? session.zips.get(item.id) : undefined
-    if (made && copiedNames.includes(item.name)) savedBytes += made.originalBytes - made.bytes
+    if (made && copiedRels.has(item.rel!)) savedBytes += made.originalBytes - made.bytes
   }
   const zipNote = savedBytes > 0 ? ` Stored as .zip: ${mb(savedBytes)} less on the card (measured).` : ''
-  if (testAfter === true) startTestsAfter(context, session, ready, copiedNames)
+  if (testAfter === true) startTestsAfter(context, session, ready, copiedRels)
   if (outcome.status === 'done') {
     await context.record({ action: 'import', title, items, result: 'done' })
     await dropZips(session)
     sessions.delete(drive.id)
-    return { status: 'done', copied: copiedNames.length, notCopied: [], savedBytes, message: `${files(copiedNames.length)} copied.${zipNote}` }
+    return { status: 'done', copied: copiedRels.size, notCopied: [], savedBytes, message: `${files(copiedRels.size)} copied.${zipNote}` }
   }
   const reason = failureText(outcome.reason)
-  await context.record({ action: 'import', title, items: items.filter((i) => copiedNames.includes(i.name)), result: copiedNames.length === 0 ? 'failed' : 'partly', reason })
+  await context.record({ action: 'import', title, items: copiedItems, result: copiedRels.size === 0 ? 'failed' : 'partly', reason })
   await dropZips(session)
   sessions.delete(drive.id)
   return {
-    status: copiedNames.length === 0 ? 'failed' : 'partly',
-    copied: copiedNames.length,
+    status: copiedRels.size === 0 ? 'failed' : 'partly',
+    copied: copiedRels.size,
     notCopied,
     savedBytes,
     message: (notCopied.length === 0 ? reason : `${reason} ${files(notCopied.length)} did not copy: ${listNames(notCopied)}.`) + zipNote,
@@ -516,11 +518,10 @@ const copy: ToolAction = async (context, args) => {
  * Starts the quick test for each game that was copied and can be tested. Not awaited: the copy has already answered.
  * Only file names and ids are used; the test reads the card and writes nothing.
  */
-function startTestsAfter(context: ToolContext, session: Session, ready: { name: string; rel: string | null; folder: string | null }[], copiedNames: string[]): void {
-  const copied = new Set(copiedNames)
+function startTestsAfter(context: ToolContext, session: Session, ready: { name: string; rel: string | null; folder: string | null }[], copiedRels: Set<string>): void {
   const prefix = partitionsOf(context.drive).length > 1 ? `${session.partition.label}/` : ''
   const items = ready
-    .filter((item) => copied.has(item.name) && item.rel !== null && item.folder !== null && testSystemFor(item.folder, item.name) !== null)
+    .filter((item) => item.rel !== null && copiedRels.has(item.rel) && item.folder !== null && testSystemFor(item.folder, item.name) !== null)
     .map((item) => ({ name: item.name, id: `${prefix}${item.rel}` }))
   if (items.length === 0) {
     copyTests.delete(context.drive.id)
