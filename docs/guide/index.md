@@ -62,6 +62,7 @@ This guide is for people who own a cheap handheld, such as an R36S, R36H or Tekk
 - [The shared library](shared-library.md) Not open yet.
 - [Wi-Fi on the handheld](wifi-handheld.md) Write your Wi-Fi name and password to the card.
 - [Copy a handheld's saves over Wi-Fi](copy-saves-wifi.md) Copy the saves from the handheld to this computer.
+- [Compare a handheld's saves with this computer](compare-saves-wifi.md) See which side changed, then copy or put the newer save.
 - [Let this computer connect to the handheld](computer-connect.md) Turn SSH on or off for this computer.
 - [Change the look](theme-change.md) The app's colours, and the handheld's pictures and sounds.
 - [Our small app on the handheld](handheld-app.md) What it is, what it changes and how to remove it.

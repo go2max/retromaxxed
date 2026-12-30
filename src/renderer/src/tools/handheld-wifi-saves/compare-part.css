@@ -1,0 +1,39 @@
+.wifi-compare .section {
+  border-top: 1px solid var(--line);
+  padding-top: 0.75rem;
+  margin-top: 1.5rem;
+}
+
+.wifi-compare .compare-check {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.75rem 0;
+}
+
+.wifi-compare .compare-check input {
+  margin: 0;
+}
+
+.wifi-compare .compare-choice {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 0 0 0.75rem;
+  padding: 0.75rem 0 0;
+}
+
+.wifi-compare .compare-choice label {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.25rem 0;
+}
+
+.wifi-compare .compare-undo-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: center;
+  border-top: 1px solid var(--line);
+  padding: 0.5rem 0;
+}
