@@ -1,4 +1,3 @@
-import { fingerprintOfSizes } from './save-vault'
 import type { BackupCheck } from './types'
 
 /*
@@ -7,8 +6,8 @@ import type { BackupCheck } from './types'
  * checkBackup) and the kept saves (keptSavesFor); this file decides which of them belong to which card and what the
  * row says. Electron-free, so the tests can read it.
  *
- * Backups are matched to a card by card size, the only card identity a backup records. Two cards of the same size can't
- * be told apart by their backups, so both would show the same backups. That is said on the page.
+ * Backups are matched to a card by card size (see backupsOfCard in src/main/kept-backups.ts, which hashes). Two cards of the
+ * same size can't be told apart by their backups, so both would show the same backups. That is said on the page.
  */
 
 /** What the backup list knows about one backup: its manifest's sizes, read by readBackupIdentity. */
@@ -47,17 +46,6 @@ export interface KeptRow {
   savesBytes: number | null
   /** Plain sentences, one per thing that couldn't be read for this card. */
   problems: string[]
-}
-
-/**
- * The backups that were made from a card of this fingerprint (its sizes), newest first. Every size must be known on both
- * sides. A row's backups are numbered by this order (ref 0 is the newest), so the window names a backup by its number.
- */
-export function backupsOfCard(fingerprint: string | null, facts: BackupFacts[]): BackupFacts[] {
-  if (fingerprint === null) return []
-  return facts
-    .filter((f) => f.cardSize !== null && fingerprintOfSizes([f.cardSize, ...f.partitionSizes]) === fingerprint)
-    .sort((a, b) => Date.parse(b.created) - Date.parse(a.created) || (a.name < b.name ? 1 : a.name > b.name ? -1 : 0))
 }
 
 /** What the saves lookup found for one card: a folder with its counts, no folder, or a folder that couldn't be read. */

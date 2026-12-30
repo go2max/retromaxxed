@@ -1,19 +1,18 @@
 import { stat } from 'node:fs/promises'
 import { checkBackup, listBackupsStatus, readBackupIdentity, type CheckOptions } from '../core/backup'
 import {
-  backupsOfCard,
-  type KeptReport,
   BACKUP_FOLDER_UNREADABLE,
   keptRowOf,
   NO_PLACE,
   recordsUnreadableWords,
   unmatchedWords,
   type BackupFacts,
+  type KeptReport,
   type KeptRow,
   type SavesLook
 } from '../core/kept-backups'
 import { loadCards, type RememberedCard } from '../core/my-cards'
-import { keptSavesFor } from '../core/save-vault'
+import { fingerprintOfSizes, keptSavesFor } from '../core/save-vault'
 import type { BackupCheck } from '../core/types'
 
 /*
@@ -24,6 +23,17 @@ import type { BackupCheck } from '../core/types'
 async function loadRecords(dir: string): Promise<{ cards: RememberedCard[]; unreadable: string[] }> {
   const loaded = await loadCards(dir, { moveDamaged: false }).catch(() => ({ cards: [] as RememberedCard[], unreadable: [] as string[] }))
   return { cards: loaded.cards, unreadable: loaded.unreadable }
+}
+
+/**
+ * The backups that were made from a card of this fingerprint (its sizes), newest first. Every size must be known on both
+ * sides. A row's backups are numbered by this order (ref 0 is the newest), so the window names a backup by its number.
+ */
+export function backupsOfCard(fingerprint: string | null, facts: BackupFacts[]): BackupFacts[] {
+  if (fingerprint === null) return []
+  return facts
+    .filter((f) => f.cardSize !== null && fingerprintOfSizes([f.cardSize, ...f.partitionSizes]) === fingerprint)
+    .sort((a, b) => Date.parse(b.created) - Date.parse(a.created) || (a.name < b.name ? 1 : a.name > b.name ? -1 : 0))
 }
 
 /** The backups of this vault, one fact row each, and how many backup files could not be read at all. */

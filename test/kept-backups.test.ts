@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
   BACKUP_FOLDER_UNREADABLE,
-  backupsOfCard,
   checkWordsOf,
   EMPTY_WORDS,
   isKnownRecordId,
@@ -16,7 +15,7 @@ import {
 } from '../src/core/kept-backups'
 import { newRecord, saveCard, type Snapshot } from '../src/core/my-cards'
 import { fingerprintOfSizes } from '../src/core/save-vault'
-import { keptCheck, keptFolderOf, keptReport } from '../src/main/kept-backups'
+import { backupsOfCard, keptCheck, keptFolderOf, keptReport } from '../src/main/kept-backups'
 
 // Paths are built with "/" on every computer (never path.join for a card path), and the names avoid what Windows forbids.
 let root = ''
