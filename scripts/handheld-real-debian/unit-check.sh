@@ -1,5 +1,5 @@
 #!/bin/bash
-# RK3326 Studio: unit time limits under a real systemd. Runs INSIDE the booted test container, as the last unit
+# RetroMaxxed: unit time limits under a real systemd. Runs INSIDE the booted test container, as the last unit
 # (rk3326-test-driver.service, see run.sh section 8). Writes PASS/FAIL lines to /rk3326-shimlog/unit-check.txt and then
 # powers the container off.
 OUT=/rk3326-shimlog/unit-check.txt

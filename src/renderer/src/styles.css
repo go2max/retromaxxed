@@ -104,6 +104,7 @@ html, .side, .console-options { scrollbar-width: thin; scrollbar-color: var(--gr
 ::-webkit-scrollbar-thumb { background: var(--grey-0); border-radius: 4px; border: 2px solid transparent; background-clip: content-box; }
 ::-webkit-scrollbar-button { display: none; }
 .brand { font-weight: 600; padding: 0 0.5rem; }
+.brand-sub { padding: 0 0.5rem; margin-top: 0; }
 .cards h2 { margin: 0 0 0.5rem 0.5rem; }
 .cards p { color: var(--muted); padding: 0 0.5rem; }
 .cards ul { display: grid; gap: 2px; }

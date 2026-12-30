@@ -34,7 +34,7 @@ const ID = /^[0-9a-f]{16}$/
 const PLAN = /^[0-9a-f]{24}$/
 
 let fetchFn: FetchLike = (url, init) =>
-  net.fetch(url, { redirect: init.redirect, credentials: 'omit', signal: init.signal, headers: { 'user-agent': 'RK3326-Studio' } })
+  net.fetch(url, { redirect: init.redirect, credentials: 'omit', signal: init.signal, headers: { 'user-agent': 'RetroMaxxed' } })
 
 export function setLibraryFetch(fn: FetchLike): void {
   fetchFn = fn

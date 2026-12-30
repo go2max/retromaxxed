@@ -1,6 +1,6 @@
 # Credits
 
-This file names the work RK3326 Studio builds on: the libraries the app ships with, the programs it bundles, and the data it reads. Each licence must be checked before anything is reused. Where we couldn't find something, it says "not found". Nothing here is a guess.
+This file names the work RetroMaxxed builds on: the libraries the app ships with, the programs it bundles, and the data it reads. Each licence must be checked before anything is reused. Where we couldn't find something, it says "not found". Nothing here is a guess.
 
 For the policy on what may be posted, see [docs/content-policy.md](docs/content-policy.md).
 

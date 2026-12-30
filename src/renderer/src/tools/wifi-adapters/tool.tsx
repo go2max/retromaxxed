@@ -3,7 +3,7 @@ import { ADAPTER_DATA_DATE, type AdapterLookup, type AdapterRow } from '../../..
 import type { ToolScreen, ToolScreenProps } from '../index'
 import './wifi-adapters.css'
 
-const REPORT_URL = 'https://github.com/go2max/rk3326-studio/issues/new?template=device-report.yml'
+const REPORT_URL = 'https://github.com/go2max/retromaxxed/issues/new?template=device-report.yml'
 
 /** Rows for one USB ID are shown together, each with its own source. */
 function Answer({ rows, usbId, truncated }: AdapterLookup) {

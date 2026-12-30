@@ -367,7 +367,8 @@ export function App() {
   return (
     <div className="app">
       <aside className="side">
-        <p className="brand">RK3326 Studio</p>
+        <p className="brand">RetroMaxxed</p>
+        <p className="muted small brand-sub">The card keeper for retro handhelds</p>
 
         <nav className="cards" aria-label="Cards">
           <h2>Cards</h2>

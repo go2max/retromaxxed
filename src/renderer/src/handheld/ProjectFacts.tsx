@@ -9,7 +9,7 @@ export function factsWords(view: FactsView | null): { lead: string; detail: stri
   if (view.kind === 'not-made') {
     return {
       lead: 'Not made yet.',
-      detail: 'On the handheld, open RK3326 Studio from the Tools menu, then choose Facts for the project. It only reads the handheld and writes one text file on this card. Nothing is sent.'
+      detail: 'On the handheld, open RetroMaxxed from the Tools menu, then choose Facts for the project. It only reads the handheld and writes one text file on this card. Nothing is sent.'
     }
   }
   if (view.kind === 'unreadable') {

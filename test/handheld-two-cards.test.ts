@@ -102,7 +102,7 @@ function env(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
 function runApp(answers: string[], extra: Record<string, string> = {}) {
   writeFileSync(join(base, 'answers'), answers.join('\n') + (answers.length ? '\n' : ''))
   writeFileSync(join(base, 'dialog.log'), '')
-  const r = spawnSync('bash', [join(fs, 'roms/tools/RK3326 Studio.sh')], { env: env(extra), encoding: 'utf8', timeout: 60000 })
+  const r = spawnSync('bash', [join(fs, 'roms/tools/RetroMaxxed.sh')], { env: env(extra), encoding: 'utf8', timeout: 60000 })
   return { status: r.status, out: r.stdout + r.stderr, log: readFileSync(join(base, 'dialog.log'), 'utf8') }
 }
 
@@ -199,7 +199,7 @@ describe.skipIf(!linux)('a games card besides Tools (pretend folders)', () => {
     put('roms/snes/Home.sfc', 'rom')
     put('roms2/snes/Game.sfc', 'rom')
     expect(await installHelper(drive(), 'technical')).toEqual({ status: 'done' })
-    expect(bashFile(join(fs, 'roms/tools/RK3326 Studio.sh'), []).status).toBe(0)
+    expect(bashFile(join(fs, 'roms/tools/RetroMaxxed.sh'), []).status).toBe(0)
     put('roms/rk3326-studio/settings.conf', 'format=1\nhelp=technical\nvolume=\nbackgrounds=off\nscreensaver=0\nrecordGames=1\n')
   })
 
@@ -385,7 +385,7 @@ describe.skipIf(!linux)('a games card besides Tools (pretend folders)', () => {
     const r = runApp(['menu:Remove', 'yes'])
     expect(r.status).toBe(0)
     expect(listing('roms2')).toBe(card2)
-    expect(existsSync(join(fs, 'roms/tools/RK3326 Studio.sh'))).toBe(false)
+    expect(existsSync(join(fs, 'roms/tools/RetroMaxxed.sh'))).toBe(false)
     expect(lines('roms/rk3326-studio/plays.jsonl')).toEqual([expect.objectContaining({ root: 'roms2' })])
   })
 
@@ -539,7 +539,7 @@ describe.skipIf(!linux)('a games card besides Tools (pretend folders)', () => {
   }, 60000)
 
   it('every script of the install parses in bash (the bundled files as installed)', () => {
-    for (const file of [boot(), hookStart(), hookEnd(), join(fs, 'roms/tools/RK3326 Studio.sh')]) {
+    for (const file of [boot(), hookStart(), hookEnd(), join(fs, 'roms/tools/RetroMaxxed.sh')]) {
       expect(spawnSync('bash', ['-n', file], { encoding: 'utf8' }).status).toBe(0)
     }
     expect(buildHelper().length).toBeGreaterThan(1000)

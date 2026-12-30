@@ -1,4 +1,4 @@
-# RK3326 Studio screen: Use the computer's internet
+# RetroMaxxed screen: Use the computer's internet
 # Licence: GPL-3.0-only
 # Version: @@HELPER_VERSION@@
 #
@@ -154,7 +154,7 @@ uin_check() { # ecm|rndis
 uin_write_script() {
   as_root sh -c 'cat > "$1" && chmod 755 "$1"' sh "$USB_NET_SCRIPT" <<EOF
 #!/bin/sh
-# Written by RK3326 Studio. Keeps only the address the computer gives.
+# Written by RetroMaxxed. Keeps only the address the computer gives.
 [ "\${1:-}" = bound ] || [ "\${reason:-}" = BOUND ] || exit 0
 gw=\${router:-\${new_routers:-}}
 gw=\$(printf '%s' "\$gw" | cut -d' ' -f1)
@@ -330,7 +330,7 @@ uin_start() { # ecm|rndis
   uin_try "The system would not set up the gadget." sh -c 'printf "%s\n" "$1" > "$2"' sh 0x0104 "$USB_NET_G/idProduct" || return 1
   uin_try "The system would not set up the gadget." mkdir "$USB_NET_G/strings/0x409" || return 1
   uin_try "The system would not set up the gadget." sh -c 'printf "%s\n" "$1" > "$2"' sh "rk3326studio-0001" "$USB_NET_G/strings/0x409/serialnumber" || return 1
-  uin_try "The system would not set up the gadget." sh -c 'printf "%s\n" "$1" > "$2"' sh "RK3326 Studio" "$USB_NET_G/strings/0x409/manufacturer" || return 1
+  uin_try "The system would not set up the gadget." sh -c 'printf "%s\n" "$1" > "$2"' sh "RetroMaxxed" "$USB_NET_G/strings/0x409/manufacturer" || return 1
   uin_try "The system would not set up the gadget." sh -c 'printf "%s\n" "$1" > "$2"' sh "RK3326 handheld" "$USB_NET_G/strings/0x409/product" || return 1
   uin_put_line "function $fn.usb0"
   uin_try "The system would not make the network function ($fn)." mkdir "$USB_NET_G/functions/$fn.usb0" || return 1
@@ -338,7 +338,7 @@ uin_start() { # ecm|rndis
   uin_try "The system would not set the MAC address." sh -c 'printf "%s\n" "$1" > "$2"' sh "$USB_NET_HOST_MAC" "$USB_NET_G/functions/$fn.usb0/host_addr" || return 1
   uin_try "The system would not make the configuration." mkdir "$USB_NET_G/configs/c.1" || return 1
   uin_try "The system would not make the configuration." mkdir "$USB_NET_G/configs/c.1/strings/0x409" || return 1
-  uin_try "The system would not make the configuration." sh -c 'printf "%s\n" "$1" > "$2"' sh "RK3326 Studio" "$USB_NET_G/configs/c.1/strings/0x409/configuration" || return 1
+  uin_try "The system would not make the configuration." sh -c 'printf "%s\n" "$1" > "$2"' sh "RetroMaxxed" "$USB_NET_G/configs/c.1/strings/0x409/configuration" || return 1
   uin_try "The system would not join the network function to the configuration." ln -s "$USB_NET_G/functions/$fn.usb0" "$USB_NET_G/configs/c.1/$fn.usb0" || return 1
   uin_put_line "bound"
   uin_try "The USB port would not start as a device." sh -c 'printf "%s\n" "$1" > "$2"' sh "$USB_NET_UDC" "$USB_NET_G/UDC" || return 1

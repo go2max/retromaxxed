@@ -1,16 +1,16 @@
-# RK3326 Studio
+# RetroMaxxed
 
 **A free, open-source desktop app for looking after your retro handheld.**
 
-Plug in your handheld's SD card. RK3326 Studio tells you what you have, keeps your saves safe, tidies your games and moves you to a newer system on new cards. You never need the command line.
+Plug in your handheld's SD card. RetroMaxxed tells you what you have, keeps your saves safe, tidies your games and moves you to a newer system on new cards. You never need the command line.
 
-**[Download it for Mac, Windows or Linux](https://github.com/go2max/rk3326-studio/releases)**, then follow the [first steps](docs/guide/index.md).
+**[Download it for Mac, Windows or Linux](https://github.com/go2max/retromaxxed/releases)**, then follow the [first steps](docs/guide/index.md).
 
 ![The app showing a sample card: "Set up for an RK3326 handheld"](docs/images/app-card-light.png)
 
 ## Built on a real handheld
 
-RK3326 Studio is built and tested on a **Tekko**, an R36S clone with the RK3326 chip. Its steps are tried on that handheld's own cards before they go into the app.
+RetroMaxxed is built and tested on a **Tekko**, an R36S clone with the RK3326 chip. Its steps are tried on that handheld's own cards before they go into the app.
 
 | | Where it stands |
 |---|---|
@@ -80,15 +80,15 @@ The two apps share settings through a folder on the card, so no Wi-Fi is needed.
 
 **Tekko (R36S clone):** yes. It's the handheld the app is built on, with ArkOS or dArkOS.
 
-**Other RK3326 handhelds** with ArkOS, dArkOS or a related system, such as the R36S and R36H, should work but haven't been tried yet. If you try one, [tell us how it went](https://github.com/go2max/rk3326-studio/issues/new?template=device-report.yml).
+**Other RK3326 handhelds** with ArkOS, dArkOS or a related system, such as the R36S and R36H, should work but haven't been tried yet. If you try one, [tell us how it went](https://github.com/go2max/retromaxxed/issues/new?template=device-report.yml).
 
-Handhelds that look the same can have different parts inside, so the app checks your card first and tells you what it found ([#113](https://github.com/go2max/rk3326-studio/issues/113)).
+Handhelds that look the same can have different parts inside, so the app checks your card first and tells you what it found ([#113](https://github.com/go2max/retromaxxed/issues/113)).
 
 **Just got one?** Copy its SD card to your computer before you play much. The cards that come in the box often fail early. The [Handhelds Wiki](https://handhelds.wiki/R36S_Handheld_Wiki) is a good place to start.
 
 ## Try it
 
-[Download it](https://github.com/go2max/rk3326-studio/releases) and start with the [plain-English guide](docs/guide/index.md). There's a **sample card** built in, so you can look around without a handheld.
+[Download it](https://github.com/go2max/retromaxxed/releases) and start with the [plain-English guide](docs/guide/index.md). There's a **sample card** built in, so you can look around without a handheld.
 
 To run it from the source code, install [Node.js](https://nodejs.org) 22.12 or newer and follow the [setup steps](CONTRIBUTING.md#code-setup).
 
@@ -106,13 +106,13 @@ Planned, not built yet. These come from testing on the Tekko.
 | **Play time in the desktop app** | Show the handheld's play time per game, what's playing now, and recent games by the days you actually played |
 | **After you play** | Ask whether you liked a new game: keep it, remove it or move it |
 
-The full plan is in the [open issues](https://github.com/go2max/rk3326-studio/issues), and anyone can pick one up.
+The full plan is in the [open issues](https://github.com/go2max/retromaxxed/issues), and anyone can pick one up.
 
 ## Want to help?
 
 Yes please, and you don't need to be a programmer. You can test on your own handheld, write guides, share photos, report a device we don't know, or write code.
 
-1. Pick an [open issue](https://github.com/go2max/rk3326-studio/issues), or start with a [good first issue](https://github.com/go2max/rk3326-studio/labels/good%20first%20issue).
+1. Pick an [open issue](https://github.com/go2max/retromaxxed/issues), or start with a [good first issue](https://github.com/go2max/retromaxxed/labels/good%20first%20issue).
 2. Leave a comment so others know you're on it.
 3. Make your change on your own branch.
 4. Open a pull request into `main`.
@@ -131,8 +131,8 @@ Screenshots of the app and photos of people's handhelds live in the [photobook](
 
 ## Who runs this
 
-RK3326 Studio is maintained by [go2max](https://github.com/go2max). It's an independent community project, not connected to any handheld maker, seller or firmware project.
+RetroMaxxed is maintained by [go2max](https://github.com/go2max). It's an independent community project, not connected to any handheld maker, seller or firmware project.
 
 ## License
 
-RK3326 Studio is free software under the [GNU General Public License v3.0](LICENSE). You can use, study, share and change it. If you share a changed version, it has to stay open source under the same license. The libraries, programs and data it uses, with their licences, are listed in [CREDITS.md](CREDITS.md).
+RetroMaxxed is free software under the [GNU General Public License v3.0](LICENSE). You can use, study, share and change it. If you share a changed version, it has to stay open source under the same license. The libraries, programs and data it uses, with their licences, are listed in [CREDITS.md](CREDITS.md).

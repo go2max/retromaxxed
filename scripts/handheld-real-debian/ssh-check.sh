@@ -1,5 +1,5 @@
 #!/bin/bash
-# RK3326 Studio: the SSH switch, checked with a real sshd and real key logins. Runs INSIDE the test container (see
+# RetroMaxxed: the SSH switch, checked with a real sshd and real key logins. Runs INSIDE the test container (see
 # run.sh, section 7). The container has its own network, so sshd listens on 127.0.0.1 only and nothing on the test
 # host is touched. The keys and the test password live in the test's work folder and are thrown away with it.
 #

@@ -156,7 +156,7 @@ describe('form link', () => {
   })
 
   it('uses only the fixed project address', () => {
-    expect(formUrl({ seller: 'x' }).startsWith('https://github.com/go2max/rk3326-studio/issues/new?')).toBe(true)
+    expect(formUrl({ seller: 'x' }).startsWith('https://github.com/go2max/retromaxxed/issues/new?')).toBe(true)
   })
 
   it('uses the form field ids of device-report.yml', () => {

@@ -77,10 +77,10 @@ describe('help reader', () => {
 
 describe('outside links', () => {
   it('allows only https addresses on the allow list', () => {
-    expect(isAllowedHelpLink('https://github.com/go2max/rk3326-studio/')).toBe(true)
-    expect(isAllowedHelpLink('http://github.com/go2max/rk3326-studio/')).toBe(false)
+    expect(isAllowedHelpLink('https://github.com/go2max/retromaxxed/')).toBe(true)
+    expect(isAllowedHelpLink('http://github.com/go2max/retromaxxed/')).toBe(false)
     expect(isAllowedHelpLink('https://github.com/other/repo')).toBe(false)
-    expect(isAllowedHelpLink('https://github.com/go2max/rk3326-studio/ x')).toBe(false)
+    expect(isAllowedHelpLink('https://github.com/go2max/retromaxxed/ x')).toBe(false)
     expect(isAllowedHelpLink(42)).toBe(false)
   })
 })

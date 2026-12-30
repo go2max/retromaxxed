@@ -64,7 +64,7 @@ node -e "const c=require('crypto');process.stdout.write(c.createHash('sha256').u
 
 `sample-panel-init-v1` is a made-up value used by the sample card. Do not add its hash to `data/screens.json`.
 
-The easiest way to send in a new screen is with a [device report](https://github.com/go2max/rk3326-studio/issues/new?template=device-report.yml). When the app says "Not recognised", its card report shows the first part of the fingerprint.
+The easiest way to send in a new screen is with a [device report](https://github.com/go2max/retromaxxed/issues/new?template=device-report.yml). When the app says "Not recognised", its card report shows the first part of the fingerprint.
 
 **Test it without touching the real data.** `test/identify.test.ts` builds a small table in place of `data/screens.json`, using `readScreens`. Do the same: write a table with your key, then check that the match comes back. Use `makeDtb` (below) to build a DTB with a known value.
 

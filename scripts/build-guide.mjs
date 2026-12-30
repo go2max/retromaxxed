@@ -19,9 +19,11 @@ export const HELP_DIR = fileURLToPath(new URL('../data/help/', import.meta.url))
 export const CHECKED_TEXT = "Checked against the app's code on "
 export const NOT_TESTED_TEXT = 'Not tried on a real handheld yet.'
 /** The only outside address a page may link to. */
-export const ALLOWED_EXTERNAL = ['https://github.com/go2max/rk3326-studio/']
+export const ALLOWED_EXTERNAL = ['https://github.com/go2max/retromaxxed/']
 /** Words a link address must never contain: game files, BIOS files and the sites that offer them. */
 const FORBIDDEN_HREF = /rom|bios|emu|\.(zip|7z|rar|iso|chd|bin|img)(\W|$)/i
+/** The app's own repository address: its name contains "rom", which is not a game link. Only this prefix is set aside. */
+const OWN_REPOSITORY = /^https:\/\/github\.com\/go2max\/retromaxxed(?=[/?#]|$)/
 /** A sentence that tells someone to switch a safety check or warning off. */
 const SAFETY_OFF = /\b(turn|switch|untick|disable|skip)\w*\s+(off|out)\b[^.\n]{0,60}\b(check|checks|safety|warning|protection|lock)\b/i
 const SAFE_SLUG = /^[a-z0-9-]+$/
@@ -177,7 +179,7 @@ export function collectProblems(pages) {
       if (/^[a-z]+:/i.test(href)) {
         if (!ALLOWED_EXTERNAL.some((prefix) => href.startsWith(prefix))) where(line, `Link to an address that is not allowed: ${href}`)
         else if (!href.startsWith('https://')) where(line, `Link must use https: ${href}`)
-        if (FORBIDDEN_HREF.test(href)) where(line, `Link address names a game, BIOS or download: ${href}`)
+        if (FORBIDDEN_HREF.test(href.replace(OWN_REPOSITORY, ''))) where(line, `Link address names a game, BIOS or download: ${href}`)
         continue
       }
       if (href.startsWith('#')) {
@@ -360,14 +362,14 @@ export function pageHtml(page, pages) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title} · RK3326 Studio guide</title>
+<title>${title} · RetroMaxxed guide</title>
 <meta name="description" content="A plain guide for owners of R36S, R36H and Tekko handhelds.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <a class="skip" href="#main">Skip to the page</a>
 <header>
-<a class="home" href="index.html">RK3326 Studio guide</a>
+<a class="home" href="index.html">RetroMaxxed guide</a>
 <form class="search" role="search" hidden>
 <label>Search the guide <input type="search" name="q" autocomplete="off"></label>
 <ul></ul>
@@ -380,7 +382,7 @@ ${body}
 </main>
 </div>
 <footer>
-<p>Written in plain words for owners. If a page is wrong, <a href="https://github.com/go2max/rk3326-studio/issues/new?template=device-report.yml">tell us</a>.</p>
+<p>Written in plain words for owners. If a page is wrong, <a href="https://github.com/go2max/retromaxxed/issues/new?template=device-report.yml">tell us</a>.</p>
 </footer>
 <script src="search.js" defer></script>
 </body>

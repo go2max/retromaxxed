@@ -164,7 +164,7 @@ describe('start-up files: offers from this card\'s own checked copy', () => {
     await rm(join(games, 'tools'), { recursive: true })
     const report = await planRepair(drive, vault)
     expect(report.offers).toEqual([])
-    expect(report.tools).toEqual([expect.objectContaining({ name: 'RK3326 Studio.sh', state: 'missing' })])
+    expect(report.tools).toEqual([expect.objectContaining({ name: 'RetroMaxxed.sh', state: 'missing' })])
   })
 
   it('says a part of the card that cannot be opened is only reported', async () => {
@@ -186,7 +186,7 @@ describe('start-up files: offers from this card\'s own checked copy', () => {
 })
 
 describe('start-up files and tools: what is offered and what is only named (issue #386)', () => {
-  const HELPER = 'RK3326 Studio.sh'
+  const HELPER = 'RetroMaxxed.sh'
 
   /** The app's own folder is on the card, so the helper is expected in the tools folder. */
   async function withAppFolder(): Promise<void> {

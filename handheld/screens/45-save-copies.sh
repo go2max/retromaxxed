@@ -1,4 +1,4 @@
-# RK3326 Studio screen: Bring back a save
+# RetroMaxxed screen: Bring back a save
 # Licence: GPL-3.0-only
 # Version: @@HELPER_VERSION@@
 #
@@ -30,7 +30,7 @@ screen_save_copies() {
   local -A game_of=() copy_of=()
   mkdir -p "$FS/dev/shm" 2>/dev/null
   if ! installed; then
-    ui_msg "Install RK3326 Studio first. Then saves can be brought back from here."
+    ui_msg "Install RetroMaxxed first. Then saves can be brought back from here."
     return 0
   fi
   "$BOOT_BIN" save-list > "$f" 2>/dev/null

@@ -26,7 +26,7 @@ const ALLOWED: Record<string, string> = {
   Cancel: 'a Windows system dialog',
   Windows: 'an operating system name',
   'A Mac': 'an operating system name',
-  'RK3326 Studio': 'the app name',
+  'RetroMaxxed': 'the app name',
   Options: 'the handheld firmware menu (not in this source)',
   'Clean up Last Played': 'a handheld app screen (in handheld/screens, not src)',
   'What next?': 'a handheld app screen (in handheld/screens, not src)',

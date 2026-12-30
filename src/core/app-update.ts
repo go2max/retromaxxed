@@ -9,7 +9,7 @@
  * - A version is offered only when it is newer than this app. Never an older one.
  * - Requests go only over https, only to GitHub's own hosts, and with a size limit.
  */
-export const REPO = 'go2max/rk3326-studio'
+export const REPO = 'go2max/retromaxxed'
 export const LATEST_API = `https://api.github.com/repos/${REPO}/releases/latest`
 /** The fixed page the "Open on GitHub" button opens. Never built from a release. */
 export const RELEASES_PAGE = `https://github.com/${REPO}/releases/latest`

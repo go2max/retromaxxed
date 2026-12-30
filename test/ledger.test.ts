@@ -77,7 +77,7 @@ function entry(overrides: Partial<LedgerEntry> = {}): LedgerEntry {
     items: [{ name: 'Super Game (USA)', console: 'snes' }, { name: 'emulator', from: 'snes9x2010', to: 'snes9x' }],
     reason: 'It dropped back to the menu 3 times.',
     result: 'done',
-    undo: 'History in RK3326 Studio',
+    undo: 'History in RetroMaxxed',
     appVersion: '0.1.0',
     ...overrides
   }
@@ -137,12 +137,12 @@ describe('entry format', () => {
     expect(lines).toContain('    Game: Super Game (USA) (snes)')
     expect(lines).toContain('    Changed: emulator from snes9x2010 to snes9x')
     expect(lines).toContain('    Why: It dropped back to the menu 3 times.')
-    expect(lines).toContain('    Result: Done. To undo: History in RK3326 Studio.')
+    expect(lines).toContain('    Result: Done. To undo: History in RetroMaxxed.')
     expect(lines).toContain('    Version: 0.1.0')
     expect(lines.some((line) => /^    #[0-9a-f]{8}$/.test(line))).toBe(true)
     expect(text.endsWith('\r\n\r\n')).toBe(true)
     expect(onlyCrlf(text)).toBe(true)
-    expect(text.startsWith('\uFEFFRK3326 Studio repair ledger')).toBe(true)
+    expect(text.startsWith('\uFEFFRetroMaxxed repair ledger')).toBe(true)
   })
 
   it('shows the local time with its UTC offset', async () => {
@@ -184,7 +184,7 @@ describe('entry format', () => {
     await addToLedger(drive, vault, {
       when: UTC_NOON,
       action: 'settings',
-      title: 'Saved to C:\\Users\\Someone\\Documents\\RK3326 Studio\\note and /home/someone/roms/x.nes',
+      title: 'Saved to C:\\Users\\Someone\\Documents\\RetroMaxxed\\note and /home/someone/roms/x.nes',
       items: [
         { name: 'Wi-Fi network', from: 'HomeNetwork', to: 'OtherNetwork' },
         { name: 'Startup volume', from: '40', to: '60' },

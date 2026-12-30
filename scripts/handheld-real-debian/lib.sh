@@ -1,10 +1,10 @@
-# RK3326 Studio: helpers shared by run.sh and power-cut-case.sh. Sourced, not run.
+# RetroMaxxed: helpers shared by run.sh and power-cut-case.sh. Sourced, not run.
 # Needs: SHIMLOG (a folder for the test's own logs, bound into the container as /rk3326-shimlog).
 LIB_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 SHIM="$LIB_DIR/systemctl-stand-in.sh"
-APP_PATH="/roms/tools/RK3326 Studio.sh"
+APP_PATH="/roms/tools/RetroMaxxed.sh"
 SETTINGS_REL="roms/rk3326-studio/settings.conf"
-EXCLUDE_REL="roms/tools/RK3326 Studio.sh"   # the app removes itself on removal, so the file itself is left out of the comparison
+EXCLUDE_REL="roms/tools/RetroMaxxed.sh"   # the app removes itself on removal, so the file itself is left out of the comparison
 
 # Runs one command in the test root with systemd-nspawn. Extra arguments are passed to nspawn (for example
 # --setenv=NAME=value). nspawn prints one line about its own cleanup; it is dropped here.

@@ -1,4 +1,4 @@
-# RK3326 Studio screen: Test this handheld
+# RetroMaxxed screen: Test this handheld
 # Licence: GPL-3.0-only
 # Version: @@HELPER_VERSION@@
 #
@@ -423,7 +423,7 @@ tester_summary_lines() {
   [ "$TESTER_REACHED_COLOURS" = 1 ] || skipped+="${skipped:+, }colours"
   [ "$TESTER_REACHED_SOUND" = 1 ] || skipped+="${skipped:+, }sound"
   d=$(date '+%Y-%m-%d %H:%M' 2>/dev/null)
-  printf '%s\n' "RK3326 Studio: test this handheld" "Date: ${d:-not known}" "Ended: $ended"
+  printf '%s\n' "RetroMaxxed: test this handheld" "Date: ${d:-not known}" "Ended: $ended"
   printf '%s\n' "Buttons pressed: ${pressed:-none}" "Buttons not pressed in this test: ${missing:-none}"
   printf '%s\n' "Other buttons pressed: ${OTHERS[*]:-none}"
   if [ "$LINEBUF" = 1 ]; then printf '%s\n' "Button reader: evtest in line mode (stdbuf)"
@@ -465,7 +465,7 @@ tester_finish() {
     trap - INT TERM
   fi
   if tester_save; then
-    ui_msg "The test is finished. The result was saved to RK3326 Studio's folder, as handheld-test.txt."
+    ui_msg "The test is finished. The result was saved to the rk3326-studio folder, as handheld-test.txt."
   else
     ui_msg "The test is finished, but the result could not be saved. Nothing else was changed."
   fi

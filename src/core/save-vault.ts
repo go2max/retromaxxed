@@ -1096,7 +1096,7 @@ export async function vaultSummary(drive: Drive, vault: string, listing: SaveLis
 /** The sentence the Saves tab shows about how the saves list was read. Null when nothing needs saying. */
 export function recoveredText(source: IndexSource): string | null {
   if (source === 'newer') {
-    return 'These copies were made by a newer version of RK3326 Studio. They are shown as they are, and nothing new is saved to them by this version.'
+    return 'These copies were made by a newer version of RetroMaxxed. They are shown as they are, and nothing new is saved to them by this version.'
   }
   if (source === 'current' || source === 'new') return null
   return 'The saves list was damaged, so it was rebuilt from the saved copies. Nothing was lost.'

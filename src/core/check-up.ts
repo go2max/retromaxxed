@@ -624,7 +624,7 @@ async function freeSpaceStep(boot: Partition | undefined, bootState: 'absent' | 
 /** Lines for the window and the report. Ticks are optional: the window keeps them, and the saved report copies them. */
 export function reportText(result: CheckUpResult, options: { ticks: Partial<Record<string, boolean>>; now: Date }): string {
   const lines: string[] = []
-  lines.push('RK3326 Studio card check-up')
+  lines.push('RetroMaxxed card check-up')
   lines.push(`Made on ${day(options.now.toISOString())}.`)
   lines.push('')
   // Problems first, so a failed backup or a wrong chip is the first thing read.

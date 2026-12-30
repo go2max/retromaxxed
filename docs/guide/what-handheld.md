@@ -5,7 +5,7 @@ The name on the box does not prove what is inside. The chip is the main processo
 ## Check your card
 
 1. Put your card in your computer with a card reader.
-2. Open RK3326 Studio.
+2. Open RetroMaxxed.
 3. Open the **Tools** tab, then **Check a new handheld's card**.
 4. Read the answer. The app does not change the card.
 

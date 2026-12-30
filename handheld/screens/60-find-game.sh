@@ -1,4 +1,4 @@
-# RK3326 Studio screen: Find a game
+# RetroMaxxed screen: Find a game
 # Licence: GPL-3.0-only
 # Version: @@HELPER_VERSION@@
 #

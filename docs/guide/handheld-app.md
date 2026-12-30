@@ -1,6 +1,6 @@
 # Our small app on the handheld
 
-RK3326 Studio has a small companion app that runs on the handheld. It does a few things only the handheld can do: set the volume at start-up, change background pictures, keep play time, and set the clock. Everything it adds is on your card or in one small folder on the handheld.
+RetroMaxxed has a small companion app that runs on the handheld. It does a few things only the handheld can do: set the volume at start-up, change background pictures, keep play time, and set the clock. Everything it adds is on your card or in one small folder on the handheld.
 
 ## Is it on my card?
 
@@ -10,20 +10,20 @@ Only if you added it. Nothing is put on the card until you press **Add it to thi
 
 1. Open the **Handheld** tab in the desktop app, with your card in.
 2. In the **Handheld app** section, press **Add it to this card**. The app says what it is for and that it can be removed.
-3. Put the card in your handheld, open **Options**, then **Tools**, and choose **RK3326 Studio**. You only do this once. The first time, it asks yes or no. Choose yes to install it.
+3. Put the card in your handheld, open **Options**, then **Tools**, and choose **RetroMaxxed**. You only do this once. The first time, it asks yes or no. Choose yes to install it.
 4. The settings take effect at the next start.
 
 Press **See it on GitHub** to read the code first.
 
 Other tools ask the same question before they need the app. The question is always **Yes, add it**, **See it on GitHub** or **Not now**.
 
-This version of RK3326 Studio includes version 0.3.0 of the handheld app. If the copy on a card is newer than the one on the handheld, the **Update** entry appears in the handheld's menu.
+This version of RetroMaxxed includes version 0.3.0 of the handheld app. If the copy on a card is newer than the one on the handheld, the **Update** entry appears in the handheld's menu.
 
 ## What it adds to your card
 
 Everything is in your games folder (`roms`, or `roms2` if you have a second card).
 
-- `tools/RK3326 Studio.sh`: the entry in the handheld's **Tools** menu.
+- `tools/RetroMaxxed.sh`: the entry in the handheld's **Tools** menu.
 - `rk3326-studio/settings.conf`: your choices, as plain lines of text.
 - `rk3326-studio/backgrounds/`: the pictures for the rotation. Each one is JPEG or PNG, under 2 MB.
 - `rk3326-studio/collections/`: lists of games you made into a set.
@@ -61,7 +61,7 @@ Each of these is recorded, so removal can put it back.
 
 ## Use it on the handheld
 
-Open **Options**, then **Tools**, then **RK3326 Studio**. The menu has:
+Open **Options**, then **Tools**, then **RetroMaxxed**. The menu has:
 
 - **Leaderboard**: your most played games and total time.
 - **Badges**: the badges from the desktop app.
@@ -80,7 +80,7 @@ Use the d-pad to move. The screen shows which button does what. **B** always goe
 You can remove it in two ways:
 
 - In the desktop app's **Handheld** tab, press **Remove the handheld app**.
-- On the handheld, open **Options**, then **Tools**, then **RK3326 Studio**, then **Remove**. Press **No** if you change your mind. The default is **No**.
+- On the handheld, open **Options**, then **Tools**, then **RetroMaxxed**, then **Remove**. Press **No** if you change your mind. The default is **No**.
 
 Removal puts back every file and setting the app changed. It deletes the app's own files, and then the app itself. Your pictures and play records stay. Removal does not undo a **Clean up Last Played**: the counts stay cleared, and the copies stay in `.rk3326-studio/`.
 

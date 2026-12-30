@@ -44,7 +44,7 @@ If the same card is still in the slot after a stop, a declined password or a fai
 
 ## If something stops
 
-On a Mac, the page may say "Your Mac didn't let this app use the card". The button on the page opens System Settings at Removable Volumes. Turn it on for RK3326 Studio, then go on from the same step. Nothing was written.
+On a Mac, the page may say "Your Mac didn't let this app use the card". The button on the page opens System Settings at Removable Volumes. Turn it on for RetroMaxxed, then go on from the same step. Nothing was written.
 
 - **Stop** stops a step at once. Nothing on the card is changed by the stop itself, and the step can be started again.
 - If the card is taken out while a step runs, put it back, then type ERASE again before you press the button. The app treats it as a card it has not seen since.

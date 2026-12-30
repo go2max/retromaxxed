@@ -21,7 +21,7 @@ export function HelpLevelAsk() {
   return (
     <section className="help-ask" aria-labelledby={headingId}>
       <h1 id={headingId}>How much should the app do for you?</h1>
-      <p>RK3326 Studio helps you back up, sort and fix the card from your handheld. Choose how you like to work.</p>
+      <p>RetroMaxxed helps you back up, sort and fix the card from your handheld. Choose how you like to work.</p>
       <p>
         <button type="button" className="link" onClick={() => openHelp()}>
           Help: read first

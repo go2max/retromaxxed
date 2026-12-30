@@ -577,7 +577,7 @@ function stampOf(date: Date): string {
 
 function headingBytes(id: string, continuedFrom: string | null): Buffer {
   const lines = [
-    `RK3326 Studio repair ledger${continuedFrom ? ' (continued)' : ''}`,
+    `RetroMaxxed repair ledger${continuedFrom ? ' (continued)' : ''}`,
     'Every repair and change the app made to this card, oldest first.',
     'Entries are only ever added at the end. Each entry ends with a checksum line that starts with #.',
     'If an entry no longer matches its checksum, it was probably edited by hand. It is kept, not removed.'

@@ -131,8 +131,8 @@ export function installCrashGuard(isJobRunning: () => boolean): void {
       if (running) {
         try {
           dialog.showErrorBox(
-            'RK3326 Studio',
-            'RK3326 Studio stopped because of an unexpected error while a card job was running. Open the app again: it will say whether the card\'s last change was finished.'
+            'RetroMaxxed',
+            'RetroMaxxed stopped because of an unexpected error while a card job was running. Open the app again: it will say whether the card\'s last change was finished.'
           )
         } catch {
           // The message is a courtesy. The app stops either way.

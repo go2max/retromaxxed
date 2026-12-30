@@ -86,7 +86,7 @@ export function reportText(
 ): string {
   const lines: string[] = []
   if (report.isSample) lines.push('This is the sample card: made-up data for trying the app, not a real card.')
-  lines.push(`RK3326 Studio ${safe(info.appVersion)} card report`)
+  lines.push(`RetroMaxxed ${safe(info.appVersion)} card report`)
   lines.push(`Computer: ${safe(info.computer.slice(0, MAX_COMPUTER_CHARS))}`)
   lines.push(cardSize(report.partitions, info.cardSize))
 

@@ -692,7 +692,7 @@ export async function checkNewerRelease(
   if (!m) return null
   try {
     const reply = await transport(`https://api.github.com/repos/${m[1]}/${m[2]}/releases/latest`, {
-      headers: { accept: 'application/vnd.github+json', 'user-agent': 'RK3326-Studio' },
+      headers: { accept: 'application/vnd.github+json', 'user-agent': 'RetroMaxxed' },
       signal
     })
     if (reply.status !== 200) {

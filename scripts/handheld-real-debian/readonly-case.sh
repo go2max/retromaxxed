@@ -1,5 +1,5 @@
 #!/bin/bash
-# RK3326 Studio: the read-only games card case, in the real Debian root (run.sh calls this after remove).
+# RetroMaxxed: the read-only games card case, in the real Debian root (run.sh calls this after remove).
 #
 # A small exFAT image in the work folder is mounted as /roms inside the root.
 #   1. read-only: the app says "read-only" on one screen, installs nothing, and keeps the note in /var/lib/rk3326-studio
@@ -11,7 +11,7 @@
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT="$1"; APP="$2"; W="$3"
-APP_PATH="/roms/tools/RK3326 Studio.sh"
+APP_PATH="/roms/tools/RetroMaxxed.sh"
 SHIMLOG="$W/shimlog"
 mkdir -p "$W" "$SHIMLOG"
 source "$HERE/lib.sh"
@@ -40,7 +40,7 @@ if [ -z "$DEV" ] || ! mount -t exfat "$DEV" "$ROOT/roms" 2>/dev/null; then
   exit 0
 fi
 mkdir -p "$ROOT/roms/tools" "$ROOT/roms/nes"
-cp -- "$APP" "$ROOT/roms/tools/RK3326 Studio.sh" && chmod 755 "$ROOT/roms/tools/RK3326 Studio.sh"
+cp -- "$APP" "$ROOT/roms/tools/RetroMaxxed.sh" && chmod 755 "$ROOT/roms/tools/RetroMaxxed.sh"
 
 # 1. read-only
 mount -o remount,ro "$ROOT/roms" 2>/dev/null

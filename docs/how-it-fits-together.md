@@ -1,6 +1,6 @@
 # How it fits together
 
-RK3326 Studio is **two apps that work as a pair**:
+RetroMaxxed is **two apps that work as a pair**:
 
 | | Where it runs | What it's for | Do you need it? |
 |---|---|---|---|

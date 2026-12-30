@@ -289,7 +289,7 @@ ${sections}
 ${notes ? `<ul class="notes">${notes}</ul>` : ''}
 <h2>Sources</h2>
 <ul class="sources">${sources}</ul>
-<footer>Made with RK3326 Studio.</footer>
+<footer>Made with RetroMaxxed.</footer>
 </body>
 </html>
 `

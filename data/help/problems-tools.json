@@ -115,19 +115,19 @@
     "body": [
       {
         "type": "p",
-        "text": "On a Mac, the app writes to an SD card with the computer's administrator password. macOS also asks a separate question first: may RK3326 Studio use removable volumes? If that question was answered no, the card cannot be opened. The app stops before the password prompt, so nothing is written."
+        "text": "On a Mac, the app writes to an SD card with the computer's administrator password. macOS also asks a separate question first: may RetroMaxxed use removable volumes? If that question was answered no, the card cannot be opened. The app stops before the password prompt, so nothing is written."
       },
       {
         "type": "list",
         "items": [
           "Open System Settings, then Privacy & Security, then Files and Folders.",
-          "Turn on Removable Volumes for RK3326 Studio.",
+          "Turn on Removable Volumes for RetroMaxxed.",
           "Back in the app, press the button again."
         ]
       },
       {
         "type": "p",
-        "text": "macOS asks this question only once. If you said no before, the switch in System Settings is the only way to change it. If RK3326 Studio is not in the list, press the button in the app once; that makes the question appear."
+        "text": "macOS asks this question only once. If you said no before, the switch in System Settings is the only way to change it. If RetroMaxxed is not in the list, press the button in the app once; that makes the question appear."
       }
     ],
     "where": "card-errors",

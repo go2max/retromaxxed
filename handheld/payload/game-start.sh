@@ -1,5 +1,5 @@
 #!/bin/bash
-# RK3326 Studio: game-start hook
+# RetroMaxxed: game-start hook
 # Licence: GPL-3.0-only
 # Version: @@HELPER_VERSION@@
 #

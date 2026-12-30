@@ -1,5 +1,5 @@
 #!/bin/bash
-# RK3326 Studio: the handheld app in a real Debian system (bookworm, the base dArkOS is built on).
+# RetroMaxxed: the handheld app in a real Debian system (bookworm, the base dArkOS is built on).
 #
 # What it does, in its own work folder (default: a new folder under $TMPDIR, or HANDHELD_REAL_WORK):
 #   1. builds a minimal Debian bookworm root with systemd, OpenSSH and exFAT tools (mmdebstrap, from the normal mirrors)
@@ -23,15 +23,15 @@ BASE="$WORK/base"
 ROOT="$WORK/root"
 INSTALLED="$WORK/installed"
 CASE="$WORK/case"
-APP="$WORK/app/RK3326 Studio.sh"
+APP="$WORK/app/RetroMaxxed.sh"
 SHIM="$HERE/systemctl-stand-in.sh"
 SHIMLOG="$WORK/shimlog"
 SSHROOT="$WORK/ssh-root"
 REPORT="$WORK/report.txt"
 KEYRING=/usr/share/keyrings/debian-archive-keyring.gpg
-APP_PATH="/roms/tools/RK3326 Studio.sh"
+APP_PATH="/roms/tools/RetroMaxxed.sh"
 SETTINGS_REL="roms/rk3326-studio/settings.conf"
-EXCLUDE_REL="roms/tools/RK3326 Studio.sh"   # the app removes itself on removal, so the file itself is left out of the comparison
+EXCLUDE_REL="roms/tools/RetroMaxxed.sh"   # the app removes itself on removal, so the file itself is left out of the comparison
 FAILS=0
 CHECKS=0
 NOT_DONE=()
@@ -242,7 +242,7 @@ unit_boot() {
   fresh_copy "$INSTALLED" "$root"
   cat > "$root/etc/systemd/system/rk3326-test-driver.service" <<'UNIT'
 [Unit]
-Description=RK3326 Studio test driver (test container only)
+Description=RetroMaxxed test driver (test container only)
 After=rk3326-studio-before.service
 [Service]
 Type=oneshot

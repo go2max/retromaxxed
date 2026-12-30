@@ -47,7 +47,7 @@ async function look(): Promise<void> {
 async function setHelper(state: 'not-installed' | 'waiting' | 'ready' | 'outdated'): Promise<void> {
   if (state === 'not-installed') return
   expect((await installHelper(drive(), 'technical')).status).toBe('done')
-  const toolFile = join(fs, 'roms', 'tools', 'RK3326 Studio.sh')
+  const toolFile = join(fs, 'roms', 'tools', 'RetroMaxxed.sh')
   if (state === 'outdated') writeFileSync(toolFile, readFileSync(toolFile, 'utf8').replace(/^# Version: \S+/m, '# Version: 0.0.1'))
   if (state === 'ready') {
     mkdirSync(join(fs, 'roms', 'rk3326-studio'), { recursive: true })

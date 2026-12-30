@@ -1,4 +1,4 @@
-# RK3326 Studio screen: What next?
+# RetroMaxxed screen: What next?
 # Licence: GPL-3.0-only
 # Version: @@HELPER_VERSION@@
 #

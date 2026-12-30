@@ -8,7 +8,7 @@ const ROOT = fileURLToPath(new URL('../', import.meta.url))
 const FILES = ['handheld/app.sh', 'handheld/screens/45-save-copies.sh', 'handheld/screens/40-clean-up.sh']
 
 /** The question text of every ui_yesno call that asks one of the always-asked actions. */
-const ALWAYS = [/Install\?/, /Install RK3326 Studio now\?/, /Remove RK3326 Studio\?/, /Bring back this copy of/, /Remove it now\?/]
+const ALWAYS = [/Install\?/, /Install RetroMaxxed now\?/, /Remove RetroMaxxed\?/, /Bring back this copy of/, /Remove it now\?/]
 
 describe('handheld: always-asked questions default to No', () => {
   const calls: { file: string; line: string }[] = []

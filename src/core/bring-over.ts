@@ -761,7 +761,7 @@ async function prepareBring(source: BringSource, target: Drive, games?: GamesBri
       ? await readDriveSource(source.drive, problems, leftOut)
       : await readFolderSource(source.folder, problems)
   } catch (error) {
-    if (error instanceof Stop) return blank({ reason: error.reason, text: 'That folder has no copy made by RK3326 Studio.' })
+    if (error instanceof Stop) return blank({ reason: error.reason, text: 'That folder has no copy made by RetroMaxxed.' })
     const reason: CopyFailure = code(error) === 'ENOENT' ? 'removed' : 'other'
     return blank({ reason, text: "The old card's games couldn't be read." })
   }

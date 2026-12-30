@@ -13,7 +13,7 @@ Everything is inside the games partition (`/roms`, or `/roms2` on a second card)
 
 | Path | Written by | What it is |
 | --- | --- | --- |
-| `tools/RK3326 Studio.sh` | desktop app, then the handheld, from the Tools menu | the handheld app: install, menu, update, remove |
+| `tools/RetroMaxxed.sh` | desktop app, then the handheld, from the Tools menu | the handheld app: install, menu, update, remove |
 | `rk3326-studio/settings.conf` | app | plain `key=value` lines, read, never run |
 | `rk3326-studio/helper.json` | start-up script, at each start | version, system, screen, theme, time |
 | `rk3326-studio/themes.conf` | app | which theme pictures can be swapped (`high` / `medium`) |

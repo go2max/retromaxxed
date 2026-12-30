@@ -386,7 +386,7 @@ function join2(a: string, b: string): string {
 /** The text of themes.conf for these scans. Names or paths with a tab or line break are left out. */
 export function themesConf(scans: ThemeScan[]): string {
   const lines = [
-    '# RK3326 Studio: theme backgrounds. Written by the app; the handheld helper reads it at every start.',
+    '# RetroMaxxed: theme backgrounds. Written by the app; the handheld helper reads it at every start.',
     'format\t1'
   ]
   for (const scan of scans) {

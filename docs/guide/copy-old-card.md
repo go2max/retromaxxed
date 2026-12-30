@@ -5,7 +5,7 @@ Cards that come in the box often fail early. Copy yours to your computer before 
 ## Steps
 
 1. Turn off the handheld, take out the card, and put it in your computer with a card reader.
-2. Open RK3326 Studio.
+2. Open RetroMaxxed.
 3. Open the **Backup** tab.
 4. Read **What will be copied**.
 5. Press **Back up now**.
@@ -13,7 +13,7 @@ Cards that come in the box often fail early. Copy yours to your computer before 
 
 ## Where the copy goes
 
-The copy goes into your Documents folder, under **RK3326 Studio**, then **Backups**, unless you chose another folder in the **Backup** tab under **Where backups are kept**.
+The copy goes into your Documents folder, under **RetroMaxxed**, then **Backups**, unless you chose another folder in the **Backup** tab under **Where backups are kept**.
 
 ## What the copy holds
 

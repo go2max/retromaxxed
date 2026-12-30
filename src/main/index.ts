@@ -114,7 +114,7 @@ import type {
   FreePreviewOutcome
 } from '../core/types'
 
-const SITE = 'https://github.com/go2max/rk3326-studio'
+const SITE = 'https://github.com/go2max/retromaxxed'
 /** Filled in by electron.vite.config.ts. */
 declare const __BUILD_COMMIT__: string
 // Gameplay pictures come only from this folder of the Libretro collection.
@@ -1426,7 +1426,7 @@ function createWindow(): void {
     height: 760,
     minWidth: 640,
     minHeight: 480,
-    title: 'RK3326 Studio',
+    title: 'RetroMaxxed',
     autoHideMenuBar: true,
     backgroundColor: windowBackground(),
     webPreferences: {

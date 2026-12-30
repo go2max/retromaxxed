@@ -8,9 +8,9 @@ export const REMOVABLE_SETTINGS_URL = 'x-apple.systempreferences:com.apple.prefe
 
 export const NOT_PERMITTED_TITLE = "Your Mac didn't let this app use the card."
 export const NOT_PERMITTED_TEXT =
-  "Your Mac didn't let this app use the card. Open System Settings, Privacy & Security, Files and Folders, turn on Removable Volumes for RK3326 Studio, then try again. Nothing was written."
+  "Your Mac didn't let this app use the card. Open System Settings, Privacy & Security, Files and Folders, turn on Removable Volumes for RetroMaxxed, then try again. Nothing was written."
 export const NOT_PERMITTED_BUTTON = 'Open System Settings'
 export const NOT_PERMITTED_HELP_ID = 'problem-mac-removable-volumes'
 
 /** The text macOS shows under the removable-volume question (electron-builder.yml, extendInfo). */
-export const REMOVABLE_USAGE_TEXT = 'RK3326 Studio reads and writes the SD cards you choose.'
+export const REMOVABLE_USAGE_TEXT = 'RetroMaxxed reads and writes the SD cards you choose.'

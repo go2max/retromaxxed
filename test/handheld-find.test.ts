@@ -113,7 +113,7 @@ type Screen = Menu | { kind: 'msgbox' | 'yesno'; text: string }
 function runApp(answers: string[]): Run {
   writeFileSync(join(base, 'answers'), answers.join('\n') + (answers.length ? '\n' : ''))
   writeFileSync(join(base, 'dialog.log'), '')
-  const r = spawnSync('bash', [join(fs, 'roms/tools/RK3326 Studio.sh')], { env: env(), encoding: 'utf8', timeout: 120000 })
+  const r = spawnSync('bash', [join(fs, 'roms/tools/RetroMaxxed.sh')], { env: env(), encoding: 'utf8', timeout: 120000 })
   return { status: r.status, out: r.stdout + r.stderr, screens: parseScreens(readFileSync(join(base, 'dialog.log'), 'utf8')) }
 }
 
@@ -201,7 +201,7 @@ beforeEach(async () => {
   // open the menu.
   writeFileSync(join(base, 'answers'), '')
   writeFileSync(join(base, 'dialog.log'), '')
-  const first = spawnSync('bash', [join(fs, 'roms/tools/RK3326 Studio.sh')], { env: env(), encoding: 'utf8', timeout: 120000 })
+  const first = spawnSync('bash', [join(fs, 'roms/tools/RetroMaxxed.sh')], { env: env(), encoding: 'utf8', timeout: 120000 })
   expect(first.status).toBe(0)
 })
 

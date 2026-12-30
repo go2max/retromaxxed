@@ -360,7 +360,7 @@ function valueDifference(
 /** The text report for sharing. Names files and values only: no computer paths, card names or ids. */
 export function reportText(input: { made: string; files: Inspection[]; comparison: Comparison | null }): string {
   const out: string[] = []
-  out.push('RK3326 Studio: hardware file report')
+  out.push('RetroMaxxed: hardware file report')
   out.push(`Made: ${input.made}`)
   out.push('This report holds no computer paths, card names or ids.')
   input.files.forEach((file, i) => {

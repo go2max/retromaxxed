@@ -4,9 +4,9 @@ macOS may refuse to open the app the first time, with a message that it "can't b
 
 ## Steps
 
-1. Try to open **RK3326 Studio** once. Close the message.
+1. Try to open **RetroMaxxed** once. Close the message.
 2. Open **System Settings**, then **Privacy & Security**.
-3. Scroll down to **Security**. Click **Open Anyway** next to the message about RK3326 Studio.
+3. Scroll down to **Security**. Click **Open Anyway** next to the message about RetroMaxxed.
 4. Enter your login password, then click **OK**.
 
 The **Open Anyway** button is only there for about an hour after the first try. If you cannot find it, try to open the app again, then go back to step 2.

@@ -89,7 +89,9 @@ describe('the real guide', () => {
   it('links to no game, BIOS or download address', () => {
     for (const p of pages) {
       for (const link of parsePage(p.source).links) {
-        expect(link.href, `${p.name}:${link.line}`).not.toMatch(/rom|bios|emu|\.(zip|7z|rar|iso|chd|bin|img)\b/i)
+        // The app's own repository address has "rom" in its name; that is not a game link.
+        const outside = link.href.replace(/^https:\/\/github\.com\/go2max\/retromaxxed(?=[/?#]|$)/, '')
+        expect(outside, `${p.name}:${link.line}`).not.toMatch(/rom|bios|emu|\.(zip|7z|rar|iso|chd|bin|img)\b/i)
       }
     }
   })
@@ -144,7 +146,7 @@ describe('the checker catches damaged pages', () => {
   })
 
   it('refuses a link whose address names a game or BIOS file', () => {
-    const bad = page('Get [the file](https://github.com/go2max/rk3326-studio/releases/roms-pack.zip).')
+    const bad = page('Get [the file](https://github.com/go2max/retromaxxed/releases/roms-pack.zip).')
     expect(collectProblems([bad])[0]?.message).toMatch(/game, BIOS or download/)
   })
 

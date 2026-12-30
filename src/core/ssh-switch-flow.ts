@@ -136,7 +136,7 @@ async function needsFor(deps: SshDeps, changeLineNewer: boolean, helper: HelperS
   const wifi = await deps.wifi()
   const needs: Need[] = []
   if (helper === 'ready') needs.push({ id: 'app', ok: true, text: 'The handheld app is on the card.' })
-  else if (helper === 'waiting') needs.push({ id: 'app', ok: false, text: 'Open RK3326 Studio once from Tools on the handheld.' })
+  else if (helper === 'waiting') needs.push({ id: 'app', ok: false, text: 'Open RetroMaxxed once from Tools on the handheld.' })
   else if (helper === 'outdated') needs.push({ id: 'app', ok: false, text: 'The handheld app on the card is older.', action: 'update' })
   else needs.push({ id: 'app', ok: false, text: 'The handheld app is not on the card yet.', action: 'add' })
   needs.push(

@@ -45,7 +45,7 @@ await writeFile(
   [
     'This program is built from mGBA, a Game Boy and GBA emulator, licence MPL-2.0 (see LICENSE-mGBA.txt).',
     `Source: https://github.com/mgba-emu/mgba/tree/${commit} (tag ${tag})`,
-    'Built from that exact commit by tools/test-run-harness/build.sh in the RK3326 Studio repository.',
+    'Built from that exact commit by tools/test-run-harness/build.sh in the RetroMaxxed repository.',
     'The source of the harness itself is tools/test-run-harness/harness.c in the same repository (GPL-3.0-only).',
     '',
   ].join('\n'),

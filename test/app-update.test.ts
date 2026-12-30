@@ -23,7 +23,7 @@ const hoisted = vi.hoisted(() => ({
 vi.mock('electron', () => ({
   app: {
     getVersion: () => '0.1.0',
-    getPath: (name: string) => (name === 'exe' ? '/nowhere/RK3326 Studio' : hoisted.userData),
+    getPath: (name: string) => (name === 'exe' ? '/nowhere/RetroMaxxed' : hoisted.userData),
     on: () => undefined
   },
   net: { fetch: () => Promise.reject(new Error('the real network is not used in tests')) },
@@ -97,7 +97,7 @@ describe('version and release rules', () => {
   })
 
   it('allows only https addresses on GitHub hosts', () => {
-    expect(isAllowedUrl('https://api.github.com/repos/go2max/rk3326-studio/releases/latest')).toBe(true)
+    expect(isAllowedUrl('https://api.github.com/repos/go2max/retromaxxed/releases/latest')).toBe(true)
     for (const bad of ['http://github.com/x', 'https://example.com/x', 'https://github.com.evil.example/x', 'https://user:pass@github.com/x', 'https://github.com:8443/x']) {
       expect(isAllowedUrl(bad)).toBe(false)
     }
@@ -112,7 +112,7 @@ describe('version and release rules', () => {
 
 describe('reading an answer', () => {
   const limits = { maxBytes: 100, stallMs: 200, overallMs: 2000 }
-  const url = 'https://api.github.com/repos/go2max/rk3326-studio/releases/latest'
+  const url = 'https://api.github.com/repos/go2max/retromaxxed/releases/latest'
   const fetchThat =
     (handler: (u: string) => Response | Promise<Response> | Error): FetchLike =>
     (u) => {
@@ -164,7 +164,7 @@ describe('reading an answer', () => {
 })
 
 describe('the check, against a fake GitHub', () => {
-  const latestApi = 'https://api.github.com/repos/go2max/rk3326-studio/releases/latest'
+  const latestApi = 'https://api.github.com/repos/go2max/retromaxxed/releases/latest'
   let calls: string[] = []
   let userData = ''
   let opened: string[] = []
@@ -383,7 +383,7 @@ describe('the check, against a fake GitHub', () => {
     })
 
     it.skipIf(process.platform !== 'linux')('the updater is set up to never downgrade, take pre-releases or install by itself', async () => {
-      const appImage = join(userData, 'RK3326-Studio.AppImage')
+      const appImage = join(userData, 'RetroMaxxed.AppImage')
       await writeFile(appImage, 'x')
       await chmod(appImage, 0o755)
       const previous = process.env['APPIMAGE']

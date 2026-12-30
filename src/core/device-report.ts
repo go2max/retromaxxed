@@ -6,7 +6,7 @@ import type { CardReport, DtbFile, DtbProblem } from './types'
 import { systemNameLine } from './system-name'
 
 /** The fixed project address for the report form. Only the main process may open it. */
-export const DEVICE_FORM_BASE = 'https://github.com/go2max/rk3326-studio/issues/new'
+export const DEVICE_FORM_BASE = 'https://github.com/go2max/retromaxxed/issues/new'
 export const DEVICE_FORM_TEMPLATE = 'device-report.yml'
 /** Longest link the app builds. Longer ones can fail in a browser, so some answers go to the clipboard instead. */
 export const MAX_FORM_URL = 7000
@@ -125,7 +125,7 @@ function indent(lines: string[]): string[] {
 export function reportAsText(fields: DeviceFields): string {
   const section = (label: string, value: string) => (value.trim() === '' ? [] : [`${label}`, value.trimEnd(), ''])
   const lines = [
-    'RK3326 Studio device report',
+    'RetroMaxxed device report',
     '',
     ...section('Hardware files, sizes:', fields.dtb_files),
     ...section('SHA-256:', fields.dtb_sha256),

@@ -10,9 +10,9 @@ import { checkUpdateFiles, readManifest } from '../scripts/check-update-files.mj
 const sha512 = (bytes: Buffer) => createHash('sha512').update(bytes).digest('base64')
 const v = '1.2.3'
 const names = {
-  exe: `RK3326-Studio-Setup-${v}-win-x64.exe`,
-  appImage: `RK3326-Studio-${v}-linux-x64.AppImage`,
-  mac: `RK3326-Studio-${v}-mac-arm64.zip`
+  exe: `RetroMaxxed-Setup-${v}-win-x64.exe`,
+  appImage: `RetroMaxxed-${v}-linux-x64.AppImage`,
+  mac: `RetroMaxxed-${v}-mac-arm64.zip`
 }
 
 describe('the update-file check', () => {
