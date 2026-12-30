@@ -361,7 +361,7 @@ export async function recordCardAnswer(
       throw error
     }
     await fsyncDir(dir)
-    return 'saved'
+    return 'saved' as const
   })
 }
 
@@ -1272,4 +1272,54 @@ export async function setSaveAbout(drive: Drive, vault: string, key: string, abo
     await writeIndex(dir, index)
     return true
   })
+}
+
+/** What the question says about an older folder, read only: its name, how many saves it keeps, its newest day, and its copies. */
+export interface CardQuestion {
+  /** 'ask' before any answer, or after "Not sure" on an earlier day. 'folded' after "Not sure" on the same day. */
+  state: 'ask' | 'folded'
+  name: string
+  keptSaves: number
+  /** The newest kept copy as YYYY-MM-DD, or null when none has a readable day. */
+  newestDay: string | null
+  /** The old copies, for a read-only list. Names come from the card; the page shows them as plain text. */
+  copies: { name: string; seen: string | null }[]
+}
+
+const MAX_QUESTION_COPIES = 200
+
+/**
+ * The open question for a card, read only: nothing is created, moved or written. Null when no question is open, or the
+ * old folder keeps no copies, or the card can't be told apart. The old folder is read, never repaired.
+ */
+export async function cardQuestion(drive: Drive, vault: string, now: Date = new Date()): Promise<CardQuestion | null> {
+  const choice = await resolveCardFolder(drive, vault, now)
+  let oldFolder: string
+  let state: 'ask' | 'folded'
+  if (choice.kind === 'ask') {
+    oldFolder = choice.oldFolder
+    state = 'ask'
+  } else if (choice.kind === 'own' && choice.openQuestion && choice.oldFolder !== undefined) {
+    oldFolder = choice.oldFolder
+    state = 'folded'
+  } else {
+    return null
+  }
+  const { index } = await locked(oldFolder, () => loadIndex(oldFolder, cardOf(drive), false))
+  const kept = Object.values(index.saves).filter((r) => r.versions.length > 0)
+  if (kept.length === 0) return null
+  let newest: string | null = null
+  for (const record of kept) {
+    for (const version of record.versions) {
+      const day = /^(\d{4})(\d{2})(\d{2})-/.exec(version.id)
+      if (!day) continue
+      const text = `${day[1]}-${day[2]}-${day[3]}`
+      if (newest === null || text > newest) newest = text
+    }
+  }
+  const copies = kept
+    .map((r) => ({ name: r.game ?? r.group, seen: r.lastSeen }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .slice(0, MAX_QUESTION_COPIES)
+  return { state, name: nameOfOld(oldFolder, fingerprintOf(drive) ?? ''), keptSaves: kept.length, newestDay: newest, copies }
 }

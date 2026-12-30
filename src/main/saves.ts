@@ -6,7 +6,7 @@ import type { BackupProgress, Drive } from '../core/types'
 import { recordEntry } from './record'
 import { cardName } from './card-name'
 import { buildSavesView, type SavesView } from '../core/saves-view'
-import { fingerprintOf, keepSaves, setDismissed, vaultIndexOf, type KeepOutcome, type VersionRef } from '../core/save-vault'
+import { cardQuestion, fingerprintOf, keepSaves, recordCardAnswer, setDismissed, vaultIndexOf, type CardQuestion, type KeepOutcome, type VersionRef } from '../core/save-vault'
 import { wifiVersionsForKey } from '../core/wifi-copies'
 import { markTold, readRecords, recordKeepRun, setCopyOff } from '../core/save-keep-choice'
 import { runInBackground } from './background'
@@ -193,6 +193,23 @@ export function registerSaveHandlers(deps: SavesDeps): void {
       await recordKeepRun(keepChoiceFile(), fingerprint, new Date().toISOString(), outcome.added).catch(() => undefined)
     }
     return outcome
+  })
+
+  // "Is this the card called ...?" for a card with old copies of the same size. Reads only. The window never gets a path.
+  ipcMain.handle('saves:card-question', async (_event: IpcMainInvokeEvent, id: unknown): Promise<CardQuestion | null> => {
+    const drive = await deps.findDrive(id)
+    const vault = drive && deps.vaultFor(drive)
+    return drive && vault ? cardQuestion(drive, vault) : null
+  })
+
+  // The person's answer: "yes" links the old folder to this card; "other" and "not-sure" are remembered in the card's
+  // own folder on this computer. Nothing is written to the card.
+  ipcMain.handle('saves:card-answer', async (_event: IpcMainInvokeEvent, id: unknown, word: unknown): Promise<{ status: string } | null> => {
+    if (word !== 'yes' && word !== 'other' && word !== 'not-sure') return null
+    const drive = await deps.findDrive(id)
+    const vault = drive && deps.vaultFor(drive)
+    if (!drive || !vault) return null
+    return { status: await recordCardAnswer(drive, vault, word) }
   })
 
   // "Keep a copy each time you put it in": one choice per card, kept in the app's data folder on this computer. Never on the card.

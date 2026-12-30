@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { cleanup, makeCard, put, type CardFixture } from './saves-helpers'
-import { ANSWERS_FILE, cardFolderName, keepSaves, localDay, recordCardAnswer, resolveCardFolder } from '../src/core/save-vault'
+import { ANSWERS_FILE, cardFolderName, cardQuestion, keepSaves, localDay, recordCardAnswer, resolveCardFolder } from '../src/core/save-vault'
 import type { Drive } from '../src/core/types'
 
 let fx: CardFixture
@@ -89,7 +89,7 @@ describe('remembered answers', () => {
     const aside = await readFile(join(own, 'damaged', kept.find((n) => n.startsWith('card-answers.'))!), 'utf8')
     expect(aside).toBe('{ "version": 1, "answers": [ {')
     expect(await resolveCardFolder(a, fx.vault, day(0))).toMatchObject({ kind: 'own' })
-    expect((await resolveCardFolder(a, fx.vault, day(0))).openQuestion).toBeUndefined()
+    expect(await resolveCardFolder(a, fx.vault, day(0))).toEqual({ kind: 'own', folder: own })
   })
 
   it('an answers file of the wrong shape is damaged too', async () => {
@@ -109,5 +109,35 @@ describe('remembered answers', () => {
     const sizes = (await import('../src/core/save-vault')).fingerprintOf(fx.drive)!
     const found = (await readdir(saves(fx.vault))).filter((n) => n === sizes || n.endsWith(` ${sizes}`))
     expect(found).toHaveLength(2)
+  })
+
+  it('the question says the old name, how many kept saves, and the newest day, and reads nothing else', async () => {
+    const old = await oldFolderOf()
+    const a = marked('AAAA-1111')
+    const q = await cardQuestion(a, fx.vault, day(0))
+    expect(q).not.toBeNull()
+    expect(q).toMatchObject({ state: 'ask', name: 'Kept card', keptSaves: 1 })
+    expect(q!.newestDay).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(q!.copies.map((c) => c.name)).toEqual(['Zelda'])
+    expect(await readdir(old)).toEqual(expect.arrayContaining(['index.json']))
+    expect(await readdir(saves(fx.vault))).toHaveLength(1)
+  })
+
+  it('after "not sure" the same day the question is folded, and the old copies are still listed', async () => {
+    await oldFolderOf()
+    const a = marked('AAAA-1111')
+    await recordCardAnswer(a, fx.vault, 'not-sure', day(0))
+    expect(await cardQuestion(a, fx.vault, day(0))).toMatchObject({ state: 'folded', keptSaves: 1 })
+    expect(await cardQuestion(a, fx.vault, day(1))).toMatchObject({ state: 'ask' })
+  })
+
+  it('no question after "other", "yes", or for a card with no old copies', async () => {
+    await oldFolderOf()
+    const a = marked('AAAA-1111')
+    await recordCardAnswer(a, fx.vault, 'other', day(0))
+    expect(await cardQuestion(a, fx.vault, day(0))).toBeNull()
+    const b = marked('BBBB-2222')
+    await recordCardAnswer(b, fx.vault, 'yes', day(0))
+    expect(await cardQuestion(b, fx.vault, day(0))).toBeNull()
   })
 })
