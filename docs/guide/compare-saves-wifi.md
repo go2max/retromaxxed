@@ -13,12 +13,15 @@ This shows, for each save, which side changed since the two were last the same: 
 1. Open the **Tools** tab, then **Saves and games over Wi-Fi**, in the **Handheld** group. Choose **Compare saves**.
 2. Leave **Handheld address (optional)** empty, or type the handheld's address. Tick **Include save states** only if you want them too. They are left out otherwise.
 3. Press **Compare the saves**. The app reads the handheld and writes nothing.
-4. Read the preview. Each save is in one of four groups:
-   - The same on both sides is only counted.
-   - Newer on the handheld is copied to this computer.
-   - Newer on this computer is put on the handheld. The handheld's save is kept on this computer first.
-   - Changed on both sides waits for you. Choose **Keep the handheld’s save** or **Keep this computer’s save** for each one. Nothing is chosen for you, and a save with no choice is left alone.
+4. Read the preview. Each save is in one of the four groups below.
 5. Press **Yes, make these changes** only when you are happy. **Cancel** goes back, and changes nothing.
+
+## The four groups
+
+- **The same on both sides:** only counted.
+- **Newer on the handheld:** copied to this computer.
+- **Newer on this computer:** put on the handheld. The handheld's save is kept on this computer first.
+- **Changed on both sides:** waits for you. Choose **Keep the handheld’s save** or **Keep this computer’s save** for each one. Nothing is chosen for you, and a save with no choice is left alone.
 
 ## What the app checks
 
@@ -38,4 +41,6 @@ Under **Put a save back**, the most recent puts are listed. **Undo** puts the ke
 
 ## Not tried yet
 
-This has been tested with a test SSH service on one computer, and with a fake handheld for each step of a put, not with a real handheld on a real network. Not tried on a real handheld yet.
+This has been tested with a test SSH service on one computer, and with a fake handheld for each step of a put, not with a real handheld on a real network.
+
+*Checked against the app's code on 2026-12-30. Not tried on a real handheld yet.*

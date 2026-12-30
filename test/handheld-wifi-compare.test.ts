@@ -6,7 +6,7 @@
  * written in the skip, when OpenSSH's server is not installed here.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, chmodSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, chmodSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -543,11 +543,12 @@ describe.skipIf(!canRun)('over the real ssh links (local sshd)', () => {
     if (!look2.ok) throw new Error(`look2: ${look2.reason}`)
     expect(look2.rows[0]!.answer).toBe('both')
 
-    // A game is running on the handheld: the put is refused and the file is untouched. `retroarch` is a copy of sleep.
+    // A game is running on the handheld: the put is refused and the file is untouched. `retroarch` is a script that waits.
     expect(await write.busy(SIGNAL())).toBe('idle')
     const bin = join(dir, 'bin')
     mkdirSync(bin)
-    copyFileSync('/bin/sleep', join(bin, 'retroarch'))
+    // A script keeps its own file name as the process name. A renamed copy of sleep doesn't run where it is part of one big program.
+    writeFileSync(join(bin, 'retroarch'), '#!/bin/sh\nn=0\nwhile [ $n -lt 60 ]; do sleep 1; n=$((n + 1)); done\n')
     chmodSync(join(bin, 'retroarch'), 0o755)
     runner = spawn(join(bin, 'retroarch'), ['30'], { stdio: 'ignore', detached: true }) // its own session, as the menu's games are
     await new Promise((r) => setTimeout(r, 300))

@@ -209,6 +209,8 @@ describe('the picture made from the reader output', () => {
 
 /** Python 3 on this computer, or null. The reader is tested only where Python 3 is found, and the test says so. */
 function findPython(): string | null {
+  // Linux's display driver: the reader runs on the handheld only, and Python on Windows has no fcntl for it.
+  if (process.platform === 'win32') return null
   for (const name of ['python3', 'python']) {
     const r = spawnSync(name, ['-I', '-c', 'import sys; sys.exit(0 if sys.version_info[0] == 3 else 1)'], { encoding: 'utf8' })
     if (r.status === 0) return name
@@ -217,7 +219,7 @@ function findPython(): string | null {
 }
 const PYTHON = findPython()
 const pyDescribe = PYTHON === null ? describe.skip : describe
-const whyNoPython = 'Python 3 is not found on this computer (python3 or python), so the reader script cannot be run here'
+const whyNoPython = 'Windows, or Python 3 is not found on this computer (python3 or python), so the reader script cannot be run here'
 
 /** The kernel's ioctl request numbers, worked out from direction, size, type 'd' and number. */
 function ioc(dir: number, nr: number, size: number): number {

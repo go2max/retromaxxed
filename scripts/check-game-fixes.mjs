@@ -7,10 +7,10 @@
  */
 import { readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
-const { checkGameFixes } = await import(join(root, 'src/core/game-fixes.ts'))
+const { checkGameFixes } = await import(pathToFileURL(join(root, 'src/core/game-fixes.ts')).href)
 
 const emulators = JSON.parse(readFileSync(join(root, 'data/emulators.json'), 'utf8')).consoles
 const listPath = resolve(process.argv[2] ?? join(root, 'data/game-fixes.json'))

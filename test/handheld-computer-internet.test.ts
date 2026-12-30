@@ -173,6 +173,13 @@ ui_textbox() { printf 'BOX: %s\\n' "$1"; cat -- "$2"; }
 as_root() { env "$@"; }
 # BusyBox sh has sleep as a builtin, so PATH would not reach the fake. A function is looked up first in every shell.
 sleep() { "$SIM_SLEEP" "$@"; }
+# Some BusyBox builds take their own commands before the ones on the PATH, also below "timeout". Here the fakes count.
+use_fake() { if [ -x "${bin}/$1" ]; then eval "$1() { '${bin}/$1' \\"\\$@\\"; }"; fi; }
+if [ -n "$SIM_BUSYBOX" ]; then
+  for c in ip ping modprobe rmmod modinfo mkdir rmdir rm kill udhcpc getent nmcli; do use_fake "$c"; done
+  timeout() { shift; "$@"; }
+  as_root() { "$@"; }
+fi
 ui_yesno() { a=$(head -n 1 "$ANSWERS"); sed -i 1d "$ANSWERS"; [ "$a" = yes ]; }
 ui_menu() {
   while :; do
@@ -207,6 +214,7 @@ function run(step: string[], env: Record<string, string> = {}, sh = shell): stri
     FS: root,
     LOG: log,
     SIM_SLEEP: join(bin, 'sleep'),
+    SIM_BUSYBOX: (sh[0] ?? '').endsWith('busybox') ? '1' : '',
     ANSWERS: answers,
     SCREEN: join(root, 'screen.sh'),
     GADGET,
@@ -629,7 +637,7 @@ d('use the computer\'s internet: with NetworkManager', () => {
   for (const sh of SHELLS) {
     it(`connects and stops under ${sh.name}`, () => {
       if (!sh.cmd[0]) return
-      expect(run(['start', 'ecm'], {}, sh.cmd)[0]).toBe('RC=0')
+      expect(run(['start', 'ecm'], {}, sh.cmd).join(' | ')).toMatch(/^RC=0/)
       expect(run(['stop'], {}, sh.cmd)[0]).toBe('STOP=0')
       expect(gadgetGone()).toBe(true)
     })
@@ -697,7 +705,7 @@ d('use the computer\'s internet: shells that run on the handheld', () => {
       const tryCmd = sh.cmd
       if (!tryCmd[0]) return
       const out = run(['start', 'ecm'], {}, tryCmd)
-      expect(out[0]).toBe('RC=0')
+      expect(out.join(' | ')).toMatch(/^RC=0/)
       expect(run(['stop'], {}, tryCmd)[0]).toBe('STOP=0')
       expect(gadgetGone()).toBe(true)
     })
