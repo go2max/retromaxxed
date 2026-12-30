@@ -1,6 +1,6 @@
 import { ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { BackupProgress } from '../core/types'
-import type { KeepOutcome } from '../core/save-vault'
+import type { CardQuestion, KeepOutcome } from '../core/save-vault'
 import type { RestoreOutcome, RestorePreview, RestoreTarget } from '../core/save-restore'
 import type { SavesView } from '../core/saves-view'
 import type { BackupRestoreOutcome, BackupRestorePreview, PartitionAssignment } from '../core/backup-restore'
@@ -47,6 +47,10 @@ export const savesApi = {
   savesView: (id: string): Promise<SavesView | null> => ipcRenderer.invoke('saves:view', id),
   /** Adds the card's changed saves to the computer's copies. Runs beside other work and stops when another job needs the card. */
   keepSaves: (id: string): Promise<KeepOutcome | null> => ipcRenderer.invoke('saves:keep', id),
+  /** "Is this the card called ...?" for a card with old copies of the same size. Null when no question is open. */
+  cardQuestion: (id: string): Promise<CardQuestion | null> => ipcRenderer.invoke('saves:card-question', id),
+  /** The person's answer: yes, other, or not-sure. Returns what happened. Null when the card has gone or the word is wrong. */
+  cardAnswer: (id: string, word: 'yes' | 'other' | 'not-sure'): Promise<{ status: string } | null> => ipcRenderer.invoke('saves:card-answer', id, word),
   /** "I removed these on purpose": hides missing saves from the top of the tab. Their copies stay. Null when nothing could be marked. */
   dismissSaves: (id: string, keys: string[] | 'all'): Promise<number | { status: 'busy' } | null> => ipcRenderer.invoke('saves:dismiss', id, keys),
   /** This card's copy setting: off or on (on by default), whether the one line was shown, and the last run. Null when the card has gone. */

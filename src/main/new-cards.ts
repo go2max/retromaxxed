@@ -150,6 +150,8 @@ export interface NewCardsHost {
   findCard(id: string): Promise<Drive | null>
   /** True when the card's file-list check says don't write. */
   writeBlocked(drive: Drive): Promise<boolean>
+  /** After a finished write: the card's new mark is linked to its copies' folder (see linkAfterWrite). Optional; never fails the step. */
+  afterWrite?: (before: Drive, after: Drive) => Promise<void>
   claimBusy(): boolean
   releaseBusy(): void
   /** The app's data folder for the state file. */
@@ -483,7 +485,11 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
     }
     if (outcome.status === 'refused' || (outcome.status === 'failed' && outcome.text)) notice = outcome.status === 'refused' ? outcome.text : outcome.text ?? null
     if (outcome.status === 'done') {
-      if (kind === 'games') await measureAfterCheck(drive, 'New games card')
+      if (kind === 'games') {
+        await measureAfterCheck(drive, 'New games card')
+        const fresh = await host.findCard(drive.id).catch(() => null)
+        if (fresh) await host.afterWrite?.(drive, fresh).catch(() => undefined)
+      }
       if (kind === 'old') {
         if (outcome.file && outcome.head) saved_ = { ...saved_, copy: { file: outcome.file, cardBytes: drive.size ?? 0, head: outcome.head, source: printOf(drive) } }
         await apply({ type: 'finished', checked: outcome.checked })
@@ -497,6 +503,7 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
           notice = 'The new card was taken out before its look was copied. Put it in again and press Go on.'
           return apply({ type: 'failed', reason: 'other', touched: 'partly' })
         }
+        await host.afterWrite?.(drive, fresh).catch(() => undefined)
         saved_ = { ...saved_, systemPrint: printOf(fresh), lookPending: true }
         return runLook(fresh)
       }

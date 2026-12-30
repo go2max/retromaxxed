@@ -72,6 +72,9 @@ const NOT_CARD = new Set<string>([
   'art:screen-size',
   'move:fill-system',
   'saves:share-check',
+  // Reads the old copies' question. The answer writes only this computer's own folder for the card (never the card).
+  'saves:card-question',
+  'saves:card-answer',
   // Read only: asks the file-list check (direct read or stored result). Writes nothing.
   'cards:file-list',
   'art:check',

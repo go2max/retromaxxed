@@ -2,6 +2,7 @@ import { NOT_THIS_CARD } from '../../core/card-messages'
 import { SaveRepairs } from './SaveRepairs'
 import { CardFileListNotice, useFileListStatus } from './CardFileListNotice'
 import { KeepChoiceLine } from './KeepSavesAsk'
+import { CardQuestionBlock, useCardQuestion } from './CardQuestion'
 import { MoreChoices } from './help-level/MoreChoices'
 import { HandheldCopies } from './HandheldCopies'
 import { useEffect, useMemo, useState } from 'react'
@@ -115,6 +116,7 @@ export function SavesTab({
 }) {
   const share = useShare(driveId, saves)
   const [library, setLibrary] = useState(false)
+  const { question } = useCardQuestion(driveId)
   const fileList = useFileListStatus(driveId)
   const { view } = saves
   if (view.status === 'loading') return <p className="muted">Reading the saves on this card…</p>
@@ -125,7 +127,9 @@ export function SavesTab({
   return (
     <div className="saves">
       {fileList && <CardFileListNotice status={fileList} driveId={driveId} />}
-      {saves.preview && <PreviewBox state={saves.preview} saves={saves} />}
+      <CardQuestionBlock driveId={driveId} onAnswered={() => void saves.reload()} />
+      {data.sharedSize && <p className="muted shared-size-line">This computer can't tell cards of the same size apart when they have no ID. Kept saves are shared between them.</p>}
+      {saves.preview && <PreviewBox state={saves.preview} saves={saves} unconfirmed={question?.state === 'ask'} />}
       {saves.result && <ResultNote result={saves.result.outcome} onOpenHistory={onOpenHistory} />}
       <AutosaveLine driveId={driveId} onTurnOn={onTurnOnAutosave} />
       <KeepChoiceLine driveId={driveId} />
@@ -599,7 +603,7 @@ function VersionRowItem({
 }
 
 /** What putting back would do, shown before anything is written. */
-function PreviewBox({ state, saves }: { state: PreviewState; saves: SavesState }) {
+function PreviewBox({ state, saves, unconfirmed = false }: { state: PreviewState; saves: SavesState; unconfirmed?: boolean }) {
   if (state.status === 'loading') {
     return (
       <section className="section callout saves-preview" role="status">
@@ -645,6 +649,11 @@ function PreviewBox({ state, saves }: { state: PreviewState; saves: SavesState }
             This will put back {plural(count, 'save', 'saves')}. {replaced > 0 ? `${formatSize(replaced)} of the card's current saves will be replaced. ` : ''}
             Those current saves are kept: a copy goes on this computer and another onto the card before anything is written.
           </p>
+          {unconfirmed && (
+            <p className="callout">
+              It isn't yet known that the old copies are from this card. Put them back only if this is the card they came from.
+            </p>
+          )}
           <ul className="rows">
             {preview.items.map((item) => (
               <PreviewItem key={item.key} item={item} />

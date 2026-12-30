@@ -32,6 +32,7 @@ import { isHelpTab } from '../../core/help-pages'
 import { LEAVE_TEXT } from './tools/edit-details/fields'
 import { SavesTab } from './Saves'
 import { KeepSavesAsk } from './KeepSavesAsk'
+import { CardQuestionLine, useCardQuestion } from './CardQuestion'
 import { useSaves } from './useSaves'
 import { useBackup } from './useBackup'
 import { useCardActions } from './useCardActions'
@@ -742,6 +743,7 @@ export function Report({
   const cardActions = useCardActions(report.driveId, onEjected)
   // Saves: the view, copies and putting back are kept here, so switching tabs doesn't read the card again.
   const saves = useSaves(report.driveId, changes.refreshHistory)
+  const cardQuestion = useCardQuestion(report.driveId)
   // Copies of saves are kept by default, unless turned off for this card or for every card (see KeepSavesAsk).
   // Logs: the choices, search and opened logs are kept here too, so switching tabs doesn't read the card again.
   const logs = useLogs(report.driveId)
@@ -788,6 +790,7 @@ export function Report({
           <span>{line}</span>
         </p>
         <p className="muted">{next}</p>
+        <CardQuestionLine question={cardQuestion.question} />
         {!report.isSample && <WifiBadge driveId={report.driveId} />}
         {cardActions.copy === 'copied' && (
           <p className="muted card-msg" role="status">

@@ -3,7 +3,7 @@ import { mkdir, readdir, readFile, rename, unlink, open } from 'node:fs/promises
 import { listGamesIn } from './listing'
 import { readSaves } from './save-list'
 import { findBootPartition, findGamesPartition, gamesPartitions } from './scan'
-import { fingerprintOf } from './save-vault'
+import { cardKeyOf, fingerprintOf } from './save-vault'
 import type { Drive } from './types'
 
 /*
@@ -16,9 +16,10 @@ import type { Drive } from './types'
  * A record holds titles and file names, console folders, sizes, save dates and a fingerprint of each save's
  * bytes. It never holds the bytes themselves. Nothing here writes to a card: reading only.
  *
- * Which card: the fingerprint (card and partition sizes, see fingerprintOf) is only a hint. Two new cards of one model
- * can share it. So a fingerprint match is trusted only when the content also overlaps by at least half. Otherwise, or
- * when two remembered cards fit, the answer is "ask", and nothing is merged.
+ * Which card: the card key (sizes plus volume ids, see cardKeyOf in save-vault) tells two identical cards apart. A
+ * record made by this version holds it, and only a card with the same key is that record. A record made by an earlier
+ * version has no key: it is matched by the sizes and the content, and the person is asked first ("older-record").
+ * Nothing is merged on its own. A card without volume ids has only its sizes, so it is matched as before.
  *
  * A read that did not finish (card pulled out, file unreadable) is never written as a full record. The old record stays,
  * marked "unfinished".
@@ -60,6 +61,8 @@ export interface SaveRef {
 /** What one read of a card found. `complete` is false when anything could not be read. */
 export interface Snapshot {
   fingerprint: string | null
+  /** The card key from its mark (see cardKeyOf in save-vault). Missing in records from earlier versions. */
+  cardKey?: string | null
   sizeBytes: number | null
   kind: CardKind
   consoles: ConsoleCount[]
@@ -102,6 +105,7 @@ export async function takeSnapshot(drive: Drive): Promise<Snapshot> {
   const problems: string[] = []
   const snap: Snapshot = {
     fingerprint: fingerprintOf(drive),
+    cardKey: cardKeyOf(drive),
     sizeBytes: typeof drive.size === 'number' ? drive.size : null,
     kind: 'unknown',
     consoles: [],
@@ -194,17 +198,36 @@ export function overlap(a: Snapshot, b: Snapshot): { consoles: number; games: nu
 export type Identity =
   | { kind: 'new' }
   | { kind: 'same'; card: RememberedCard }
-  | { kind: 'ask'; reason: 'content-differs' | 'several-fit'; candidates: RememberedCard[] }
+  | { kind: 'ask'; reason: 'content-differs' | 'several-fit' | 'older-record'; candidates: RememberedCard[] }
+
+/** A key that tells this card from another card of the same size: a strong mark, not the sizes alone. */
+function strongKeyOf(key: string | null | undefined, fingerprint: string | null): string | null {
+  return typeof key === 'string' && key !== '' && key !== fingerprint ? key : null
+}
 
 /**
  * Decides which remembered card (if any) this read is. Never merges: anything unclear is "ask".
- * - No remembered card has this fingerprint: new.
- * - Two or more do: ask, listing them all.
- * - One does and at least half of its console folders and of its games are in common: same.
- * - One does but the content is very different: ask.
+ * - The card has a strong key and a record holds the same key: that record.
+ * - The card has a strong key and only records of another key fit: new, so another card's name never shows here.
+ * - The card has a strong key and an older record (no key) fits by sizes: ask "older-record", the same question as Saves.
+ * - No mark (no volume ids): by sizes. None fit: new. Two or more: ask. One: same when the content overlaps by half.
  */
 export function identify(cards: RememberedCard[], snap: Snapshot): Identity {
-  const fits = cards.filter((c) => snap.fingerprint !== null && c.snapshot.fingerprint === snap.fingerprint)
+  if (snap.fingerprint === null) return { kind: 'new' }
+  const fits = cards.filter((c) => c.snapshot.fingerprint === snap.fingerprint)
+  const key = strongKeyOf(snap.cardKey, snap.fingerprint)
+  if (key !== null) {
+    const mine = fits.filter((c) => strongKeyOf(c.snapshot.cardKey, c.snapshot.fingerprint) === key)
+    if (mine.length === 1) return { kind: 'same', card: mine[0]! }
+    if (mine.length > 1) return { kind: 'ask', reason: 'several-fit', candidates: mine }
+    const older = fits.filter((c) => strongKeyOf(c.snapshot.cardKey, c.snapshot.fingerprint) === null)
+    if (older.length === 0) return { kind: 'new' }
+    if (older.length > 1) return { kind: 'ask', reason: 'several-fit', candidates: older }
+    const card = older[0]!
+    const r = overlap(card.snapshot, snap)
+    if (r.consoles >= 0.5 && r.games >= 0.5) return { kind: 'ask', reason: 'older-record', candidates: [card] }
+    return { kind: 'ask', reason: 'content-differs', candidates: [card] }
+  }
   if (fits.length === 0) return { kind: 'new' }
   if (fits.length > 1) return { kind: 'ask', reason: 'several-fit', candidates: fits }
   const card = fits[0]!
@@ -311,6 +334,7 @@ function parseRecord(value: unknown): RememberedCard | null {
   const s = r.snapshot as Record<string, unknown> | undefined
   if (!s || typeof s !== 'object' || !Array.isArray(s.consoles) || !Array.isArray(s.games) || !Array.isArray(s.saves)) return null
   if (!Array.isArray(s.problems)) return null
+  if (s.cardKey !== undefined && s.cardKey !== null && typeof s.cardKey !== 'string') return null
   return r as unknown as RememberedCard
 }
 

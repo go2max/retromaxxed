@@ -48,9 +48,7 @@ describe('the card mark', () => {
 })
 
 describe('two cards of the same size and label', () => {
-  // KNOWN FAULT (not fixed yet): saves and the card's folder are found by sizes, so two identical cards share one folder
-  // and their kept saves, names and history can mix. Written with it.fails; when the separation is built, make it a plain it().
-  it.fails('get separate folders for their kept saves', () => {
+  it('get separate folders for their kept saves', () => {
     const a = card('/dev/sdb', 'AAAA-1111')
     const b = card('/dev/sdc', 'BBBB-2222')
     expect(cardFolderName(a)).not.toBe(cardFolderName(b))

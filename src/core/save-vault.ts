@@ -124,6 +124,19 @@ export function fingerprintOf(drive: Drive): string | null {
   return fingerprintOfSizes([drive.size, ...drive.partitions.map((p) => p.size)])
 }
 
+/**
+ * The card's key from its mark: the sizes plus each partition's volume id, when every partition has one (a strong
+ * mark). Two identical cards with different volume ids get different keys. Null when any size is unknown. A weak card
+ * (a partition with no volume id) gets the sizes key, the same as before, so nothing changes for it.
+ */
+export function cardKeyOf(drive: Drive): string | null {
+  const sizes = fingerprintOf(drive)
+  if (sizes === null) return null
+  const ids = drive.partitions.map((p) => p.volumeId)
+  if (drive.partitions.length === 0 || !ids.every((id): id is string => typeof id === 'string' && id !== '')) return sizes
+  return `${createHash('sha256').update(JSON.stringify(ids)).digest('hex').slice(0, 8)} ${sizes}`
+}
+
 /** The card identity from its sizes: the card's size then each partition's. Null when any size is missing. */
 export function fingerprintOfSizes(sizes: (number | null | undefined)[]): string | null {
   if (!sizes.every((n): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n > 0)) return null
@@ -139,29 +152,252 @@ function readableName(drive: Drive): string {
   return label || 'Card'
 }
 
-/** The folder name for one card: its readable name, then its fingerprint. */
+/** The folder name for one card: its readable name, then its key. Ends with the sizes, so an older app still finds it. */
 export function cardFolderName(drive: Drive): string {
-  return `${readableName(drive)} ${fingerprintOf(drive) ?? 'unknown'}`
+  return `${readableName(drive)} ${cardKeyOf(drive) ?? 'unknown'}`
 }
 
-/** The card's existing folder in the vault, found by its fingerprint whatever the readable part says. Null when there is none. */
-async function existingCardFolder(vault: string, drive: Drive): Promise<string | null> {
-  const fp = fingerprintOf(drive)
-  if (fp === null) return null
-  const names = await readdir(join(vault, 'saves')).catch(() => [] as string[])
-  for (const name of names.filter((n) => n === fp || n.endsWith(` ${fp}`)).sort()) {
-    const abs = join(vault, 'saves', name)
-    const info = await lstat(abs).catch(() => null)
-    if (info?.isDirectory() && !info.isSymbolicLink()) return abs
+/** The file in a card's folder that names the cards linked to it. Written only by linkCardFolder, atomically. */
+export const LINK_FILE = 'card-link.json'
+const MAX_LINKS = 200
+
+/** A card folder's link record: the keys of the cards it belongs to. Missing is "no marks yet"; unreadable is "damaged". */
+type LinkRead = { state: 'none' } | { state: 'ok'; marks: string[] } | { state: 'damaged' }
+
+async function readLink(folder: string): Promise<LinkRead> {
+  let data: Buffer
+  try {
+    data = await readFile(join(folder, LINK_FILE))
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? { state: 'none' } : { state: 'damaged' }
   }
-  return null
+  try {
+    const body = JSON.parse(data.toString('utf8')) as unknown
+    if (typeof body !== 'object' || body === null || (body as { format?: unknown }).format !== 1) return { state: 'damaged' }
+    const marks = (body as { marks?: unknown }).marks
+    if (!Array.isArray(marks) || marks.length > MAX_LINKS || !marks.every((m) => typeof m === 'string' && m.length > 0 && m.length <= 100)) {
+      return { state: 'damaged' }
+    }
+    return { state: 'ok', marks: marks as string[] }
+  } catch {
+    return { state: 'damaged' }
+  }
+}
+
+/** Adds a card's key to a folder's link record. Atomic: a temporary file, synced, then renamed. Refuses a damaged record. */
+export async function linkCardFolder(folder: string, key: string): Promise<boolean> {
+  return locked(folder, async () => {
+    const link = await readLink(folder)
+    if (link.state === 'damaged') return false
+    const marks = link.state === 'ok' ? link.marks : []
+    if (marks.includes(key)) return true
+    const body = Buffer.from(JSON.stringify({ format: 1, marks: [...marks, key] }, null, 2) + '\n', 'utf8')
+    const temp = await writeTemp(folder, LINK_FILE, body)
+    try {
+      await rename(temp, join(folder, LINK_FILE))
+    } catch (error) {
+      await unlinkQuiet(temp)
+      throw error
+    }
+    await fsyncDir(folder)
+    return true
+  })
+}
+
+export type CardFolderChoice =
+  | { kind: 'own' | 'linked' | 'new' | 'weak'; folder: string; openQuestion?: true; oldFolder?: string }
+  | { kind: 'ask'; oldFolder: string; ownFolder: string; name: string }
+  | { kind: 'unreadable'; reason: 'no-sizes' | 'damaged-record' }
+
+/** The file in a card's own folder that keeps the answers to "is this the card called ...?". Written only by recordCardAnswer. */
+export const ANSWERS_FILE = 'card-answers.json'
+const MAX_ANSWERS = 200
+export type CardAnswer = 'other' | 'not-sure'
+export interface AnswerRecord {
+  oldFolder: string
+  answer: CardAnswer
+  day: string
+}
+type AnswersRead = { state: 'none' } | { state: 'ok'; answers: AnswerRecord[] } | { state: 'damaged' }
+
+/** The local day as YYYY-MM-DD. A "not sure" is asked again on a later day. */
+export function localDay(now: Date = new Date()): string {
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`
+}
+
+function validFolderName(name: unknown): name is string {
+  return typeof name === 'string' && name.length > 0 && name.length <= 300 && !/[\\/\0]/.test(name) && name !== '.' && name !== '..'
+}
+
+/** A card folder's answers. Missing is "none"; unreadable or wrongly shaped is "damaged" (treated as none, never written over). */
+async function readAnswers(folder: string): Promise<AnswersRead> {
+  let data: Buffer
+  try {
+    data = await readFile(join(folder, ANSWERS_FILE))
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? { state: 'none' } : { state: 'damaged' }
+  }
+  try {
+    const body = JSON.parse(data.toString('utf8')) as { version?: unknown; answers?: unknown }
+    if (typeof body !== 'object' || body === null || body.version !== 1 || !Array.isArray(body.answers)) return { state: 'damaged' }
+    if (body.answers.length > MAX_ANSWERS) return { state: 'damaged' }
+    const answers: AnswerRecord[] = []
+    for (const a of body.answers as Partial<AnswerRecord>[]) {
+      if (!validFolderName(a?.oldFolder) || (a.answer !== 'other' && a.answer !== 'not-sure')) return { state: 'damaged' }
+      if (typeof a.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(a.day)) return { state: 'damaged' }
+      answers.push({ oldFolder: a.oldFolder, answer: a.answer, day: a.day })
+    }
+    return { state: 'ok', answers }
+  } catch {
+    return { state: 'damaged' }
+  }
+}
+
+/**
+ * Which folder a card uses. Pure reading: nothing is created or written here.
+ * own: the folder named for this card's key. linked: an older folder that names this card in its link record.
+ * ask: an older sizes-only folder with no link record yet; it may belong to another card, so the person is asked first
+ * (ownFolder is where a write goes). new: no folder yet. weak: a card without volume ids, the way it was before.
+ * unreadable: a size is missing, or a folder's link record is damaged, so nothing is written.
+ *
+ * The answers in the card's own folder change the question: "other" removes that old folder from the question for
+ * good; "not-sure" asks again on a later day, and on the same day gives 'own' with openQuestion (and the old folder).
+ * An open question with a folder of its own gives 'own' with openQuestion too, so the page can still show it.
+ */
+export async function resolveCardFolder(drive: Drive, vault: string, now: Date = new Date()): Promise<CardFolderChoice> {
+  const sizes = fingerprintOf(drive)
+  if (sizes === null) return { kind: 'unreadable', reason: 'no-sizes' }
+  const key = cardKeyOf(drive) ?? sizes
+  const base = join(vault, 'saves')
+  const ownFolder = join(base, `${readableName(drive)} ${key}`)
+  const names = (await readdir(base).catch(() => [] as string[])).filter((n) => n === sizes || n.endsWith(` ${sizes}`)).sort()
+  const candidates: string[] = []
+  for (const name of names) {
+    const abs = join(base, name)
+    const info = await lstat(abs).catch(() => null)
+    if (info?.isDirectory() && !info.isSymbolicLink()) candidates.push(abs)
+  }
+  if (key === sizes) {
+    const first = candidates[0]
+    return first ? { kind: 'weak', folder: first } : { kind: 'weak', folder: ownFolder }
+  }
+  const links = new Map<string, LinkRead>()
+  for (const abs of candidates) {
+    const link = await readLink(abs)
+    if (link.state === 'damaged') return { kind: 'unreadable', reason: 'damaged-record' }
+    links.set(abs, link)
+  }
+  const own = candidates.find((abs) => abs.endsWith(` ${key}`) || basenameOf(abs) === key)
+  const linked = candidates.find((abs) => {
+    const link = links.get(abs)
+    return link?.state === 'ok' && link.marks.includes(key)
+  })
+  if (own === undefined && linked) return { kind: 'linked', folder: linked }
+  const answersRead = await readAnswers(own ?? ownFolder)
+  const answerOf = (abs: string): AnswerRecord | undefined =>
+    answersRead.state === 'ok' ? answersRead.answers.find((a) => a.oldFolder === basenameOf(abs)) : undefined
+  const today = localDay(now)
+  // Old folders still in the question: not this card's own, not linked to it, and not answered "other".
+  const oldOnes = candidates.filter((abs) => {
+    if (abs === own || abs === linked) return false
+    const link = links.get(abs)
+    if (link?.state === 'ok' && link.marks.length > 0) return false
+    return answerOf(abs)?.answer !== 'other'
+  })
+  const todayOne = oldOnes.find((abs) => answerOf(abs)?.answer === 'not-sure' && answerOf(abs)?.day === today)
+  const open = oldOnes.find((abs) => {
+    const a = answerOf(abs)
+    return !a || (a.answer === 'not-sure' && a.day !== today)
+  })
+  const askAgain = open !== undefined && answerOf(open) !== undefined
+  if (todayOne) return { kind: 'own', folder: own ?? ownFolder, openQuestion: true, oldFolder: todayOne }
+  if (open && askAgain) return { kind: 'ask', oldFolder: open, ownFolder: own ?? ownFolder, name: nameOfOld(open, sizes) }
+  if (own) return open ? { kind: 'own', folder: own, openQuestion: true, oldFolder: open } : { kind: 'own', folder: own }
+  if (linked) return { kind: 'linked', folder: linked }
+  if (open) return { kind: 'ask', oldFolder: open, ownFolder, name: nameOfOld(open, sizes) }
+  return { kind: 'new', folder: ownFolder }
+}
+
+function nameOfOld(abs: string, sizes: string): string {
+  return basenameOf(abs).replace(new RegExp(` ${sizes}$`), '') || 'Card'
+}
+
+/**
+ * Records one answer to the open question: 'yes' links the old folder to this card; 'other' and 'not-sure' are written
+ * to the card's own folder. The old folder is never changed by 'other' or 'not-sure'. A damaged answers file is moved
+ * aside into damaged/ first, never written over. Returns what happened; 'no-question' when nothing is open.
+ */
+export async function recordCardAnswer(
+  drive: Drive,
+  vault: string,
+  answer: 'yes' | CardAnswer,
+  now: Date = new Date()
+): Promise<'linked' | 'saved' | 'no-question' | 'unreadable' | 'failed'> {
+  const choice = await resolveCardFolder(drive, vault, now)
+  if (choice.kind === 'unreadable') return 'unreadable'
+  const oldFolder = choice.kind === 'ask' || (choice.kind === 'own' && choice.openQuestion) ? choice.oldFolder : undefined
+  if (oldFolder === undefined) return 'no-question'
+  const oldName = basenameOf(oldFolder)
+  if (answer === 'yes') {
+    return (await linkCardFolder(oldFolder, cardKeyOf(drive) ?? fingerprintOf(drive) ?? '')) ? 'linked' : 'failed'
+  }
+  const dir = await cardDir(vault, drive)
+  if (dir === null) return 'unreadable'
+  return locked(dir, async () => {
+    const read = await readAnswers(dir)
+    if (read.state === 'damaged') {
+      const aside = join(dir, 'damaged', `${ANSWERS_FILE.replace(/\.json$/, '')}.${localDay(now)}-${randomBytes(3).toString('hex')}.json`)
+      await rename(join(dir, ANSWERS_FILE), aside).catch(() => {})
+    }
+    const kept = read.state === 'ok' ? read.answers.filter((a) => a.oldFolder !== oldName) : []
+    const entry: AnswerRecord = { oldFolder: oldName, answer, day: localDay(now) }
+    const body = Buffer.from(JSON.stringify({ version: 1, answers: [...kept, entry] }, null, 2) + '\n', 'utf8')
+    const temp = await writeTemp(dir, ANSWERS_FILE, body)
+    try {
+      await rename(temp, join(dir, ANSWERS_FILE))
+    } catch (error) {
+      await unlinkQuiet(temp)
+      throw error
+    }
+    await fsyncDir(dir)
+    return 'saved' as const
+  })
+}
+
+function basenameOf(path: string): string {
+  return path.split(/[\\/]/).pop() ?? path
+}
+
+/**
+ * The folder to read a card's copies from. For an 'ask' the older folder is read (read-only callers only); a writer
+ * asks with forWrite and gets null, so nothing is written to a folder that may be another card's. Null when none.
+ */
+async function existingCardFolder(vault: string, drive: Drive, forWrite = false): Promise<string | null> {
+  return (await existingCardFolderInfo(vault, drive, forWrite))?.dir ?? null
+}
+
+/**
+ * As existingCardFolder, and says whether the folder may only be read. While a question is open, the old folder is
+ * read-only; writers get the card's own folder (where a new copy goes), which may not exist yet, so null.
+ */
+async function existingCardFolderInfo(vault: string, drive: Drive, forWrite = false): Promise<{ dir: string; readOnly: boolean } | null> {
+  const choice = await resolveCardFolder(drive, vault)
+  if (choice.kind === 'unreadable') return null
+  if (choice.kind === 'ask') {
+    if (!forWrite) return { dir: choice.oldFolder, readOnly: true }
+    return (await lstat(choice.ownFolder).catch(() => null))?.isDirectory() ? { dir: choice.ownFolder, readOnly: false } : null
+  }
+  if (choice.kind === 'new') return null
+  if (choice.kind === 'weak' && (await lstat(choice.folder).catch(() => null)) === null) return null
+  return { dir: choice.folder, readOnly: false }
 }
 
 /** Creates the folders for one card in the vault, refusing any link on the way. Null when the card can't be told apart. */
 async function cardDir(vault: string, drive: Drive): Promise<string | null> {
-  if (fingerprintOf(drive) === null) return null
-  const existing = await existingCardFolder(vault, drive)
-  const dir = existing ?? join(vault, 'saves', cardFolderName(drive))
+  const choice = await resolveCardFolder(drive, vault)
+  if (choice.kind === 'unreadable') return null
+  const dir = choice.kind === 'ask' ? choice.ownFolder : choice.folder
   for (const folder of [vault, join(vault, 'saves'), dir, join(dir, 'objects'), join(dir, 'versions'), join(dir, 'damaged')]) {
     await mkdir(folder, { recursive: true }).catch(() => {})
     const info = await lstat(folder)
@@ -432,7 +668,7 @@ function parseVersionFile(raw: unknown, card: { fingerprint: string }): VersionF
 }
 
 /** Reads every version record, to rebuild the index when it can't be read. Unreadable records are set aside. */
-async function versionRecords(dir: string, card: { fingerprint: string }): Promise<VersionFile[]> {
+async function versionRecords(dir: string, card: { fingerprint: string }, mayRepair = true): Promise<VersionFile[]> {
   const names = await readdir(join(dir, 'versions')).catch(() => [] as string[])
   const out: VersionFile[] = []
   for (const name of names) {
@@ -441,7 +677,7 @@ async function versionRecords(dir: string, card: { fingerprint: string }): Promi
     if (!VERSION_ID.test(id)) continue
     const read = await readJsonFile(join(dir, 'versions', name), (d) => parseVersionFile(d, card), MAX_VERSION_RECORD_BYTES)
     if (read.state === 'ok') out.push(read.value)
-    else if (read.state === 'damaged') await setAside(dir, join('versions', name), name)
+    else if (read.state === 'damaged' && mayRepair) await setAside(dir, join('versions', name), name)
     else if (read.state === 'unreadable') throw new Error(VAULT_UNREADABLE_TEXT)
   }
   return out
@@ -452,17 +688,21 @@ async function versionRecords(dir: string, card: { fingerprint: string }): Promi
  * never replaced silently by an empty index. When it falls back, the version records are merged in, so nothing kept is lost.
  * Callers hold the card's lock.
  */
-async function loadIndex(dir: string, card: { name: string; fingerprint: string }): Promise<{ index: VaultIndex; source: IndexSource }> {
+async function loadIndex(
+  dir: string,
+  card: { name: string; fingerprint: string },
+  mayRepair = true
+): Promise<{ index: VaultIndex; source: IndexSource }> {
   const current = await readJsonFile(join(dir, 'index.json'), (d) => parseIndex(d, card), MAX_INDEX_BYTES)
   if (current.state === 'ok') return { index: current.value, source: current.value.newer ? 'newer' : 'current' }
   // A read that fails for another reason is not a damaged index: nothing is moved aside or replaced.
   if (current.state === 'unreadable') throw new Error(VAULT_UNREADABLE_TEXT)
-  if (current.state === 'damaged') await setAside(dir, 'index.json', `index-${Date.now()}`)
+  if (current.state === 'damaged' && mayRepair) await setAside(dir, 'index.json', `index-${Date.now()}`)
 
   const previous = await readJsonFile(join(dir, 'index.previous.json'), (d) => parseIndex(d, card), MAX_INDEX_BYTES)
   if (previous.state === 'unreadable') throw new Error(VAULT_UNREADABLE_TEXT)
-  if (previous.state === 'damaged') await setAside(dir, 'index.previous.json', `index-previous-${Date.now()}`)
-  const records = await versionRecords(dir, card)
+  if (previous.state === 'damaged' && mayRepair) await setAside(dir, 'index.previous.json', `index-previous-${Date.now()}`)
+  const records = await versionRecords(dir, card, mayRepair)
 
   const index = previous.state === 'ok' ? previous.value : emptyIndex(card)
   const source: IndexSource =
@@ -758,10 +998,11 @@ export interface VaultSnapshot {
 
 /** Reads the card's index once, under its lock. Null when the card has no copies yet or can't be told apart. */
 export async function vaultSnapshot(drive: Drive, vault: string): Promise<VaultSnapshot | null> {
-  const dir = await existingCardFolder(vault, drive)
-  if (dir === null) return null
+  const found = await existingCardFolderInfo(vault, drive)
+  if (found === null) return null
+  const { dir, readOnly } = found
   return locked(dir, async () => {
-    const { index, source } = await loadIndex(dir, cardOf(drive))
+    const { index, source } = await loadIndex(dir, cardOf(drive), !readOnly)
     return { dir, index, source }
   })
 }
@@ -872,7 +1113,7 @@ export async function vaultIndexOf(drive: Drive, vault: string): Promise<{ index
  * The copies stay. Returns how many were marked, or null when there is nothing to mark on.
  */
 export async function setDismissed(drive: Drive, vault: string, keys: string[] | 'all'): Promise<number | null> {
-  const dir = await existingCardFolder(vault, drive)
+  const dir = await existingCardFolder(vault, drive, true)
   if (dir === null) return null
   return locked(dir, async () => {
     const { index, source } = await loadIndex(dir, cardOf(drive))
@@ -935,7 +1176,7 @@ export async function changeIndex<T>(
   task: (index: VaultIndex, dir: string) => Promise<{ result: T; changed: boolean }>,
   afterWrite?: (dir: string, index: VaultIndex) => Promise<void>
 ): Promise<T | null> {
-  const dir = await existingCardFolder(vault, drive)
+  const dir = await existingCardFolder(vault, drive, true)
   if (dir === null) return null
   return locked(dir, async () => {
     const { index, source } = await loadIndex(dir, cardOf(drive))
@@ -1034,7 +1275,7 @@ export async function addImportedVersion(drive: Drive, vault: string, target: Im
 
 /** Sets the details and notes the person wrote about one of their own saves. Only that save's record changes. */
 export async function setSaveAbout(drive: Drive, vault: string, key: string, about: Record<string, unknown>): Promise<boolean> {
-  const dir = await existingCardFolder(vault, drive)
+  const dir = await existingCardFolder(vault, drive, true)
   if (dir === null) return false
   return locked(dir, async () => {
     const { index, source } = await loadIndex(dir, cardOf(drive))
@@ -1045,4 +1286,70 @@ export async function setSaveAbout(drive: Drive, vault: string, key: string, abo
     await writeIndex(dir, index)
     return true
   })
+}
+
+/** What the question says about an older folder, read only: its name, how many saves it keeps, its newest day, and its copies. */
+export interface CardQuestion {
+  /** 'ask' before any answer, or after "Not sure" on an earlier day. 'folded' after "Not sure" on the same day. */
+  state: 'ask' | 'folded'
+  name: string
+  keptSaves: number
+  /** The newest kept copy as YYYY-MM-DD, or null when none has a readable day. */
+  newestDay: string | null
+  /** The old copies, for a read-only list. Names come from the card; the page shows them as plain text. */
+  copies: { name: string; seen: string | null }[]
+}
+
+const MAX_QUESTION_COPIES = 200
+
+/**
+ * The open question for a card, read only: nothing is created, moved or written. Null when no question is open, or the
+ * old folder keeps no copies, or the card can't be told apart. The old folder is read, never repaired.
+ */
+export async function cardQuestion(drive: Drive, vault: string, now: Date = new Date()): Promise<CardQuestion | null> {
+  const choice = await resolveCardFolder(drive, vault, now)
+  let oldFolder: string
+  let state: 'ask' | 'folded'
+  if (choice.kind === 'ask') {
+    oldFolder = choice.oldFolder
+    state = 'ask'
+  } else if (choice.kind === 'own' && choice.openQuestion && choice.oldFolder !== undefined) {
+    oldFolder = choice.oldFolder
+    state = 'folded'
+  } else {
+    return null
+  }
+  const { index } = await locked(oldFolder, () => loadIndex(oldFolder, cardOf(drive), false))
+  const kept = Object.values(index.saves).filter((r) => r.versions.length > 0)
+  if (kept.length === 0) return null
+  let newest: string | null = null
+  for (const record of kept) {
+    for (const version of record.versions) {
+      const day = /^(\d{4})(\d{2})(\d{2})-/.exec(version.id)
+      if (!day) continue
+      const text = `${day[1]}-${day[2]}-${day[3]}`
+      if (newest === null || text > newest) newest = text
+    }
+  }
+  const copies = kept
+    .map((r) => ({ name: r.game ?? r.group, seen: r.lastSeen }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .slice(0, MAX_QUESTION_COPIES)
+  return { state, name: nameOfOld(oldFolder, fingerprintOf(drive) ?? ''), keptSaves: kept.length, newestDay: newest, copies }
+}
+
+/**
+ * After a finished write of one of our own jobs (new cards, format, move): the card's new mark is linked to the folder
+ * its old mark used, so its copies stay with it. Only a strong mark is linked; a card without volume ids has nothing to
+ * tell it apart by. Nothing is linked while a question is open (the old copies may belong to another card).
+ */
+export async function linkAfterWrite(vault: string, before: Drive, after: Drive): Promise<'linked' | 'same' | 'nothing'> {
+  const newKey = cardKeyOf(after)
+  const sizes = fingerprintOf(after)
+  if (newKey === null || sizes === null || newKey === sizes) return 'nothing'
+  if (newKey === (cardKeyOf(before) ?? '')) return 'same'
+  const choice = await resolveCardFolder(before, vault)
+  const folder = choice.kind === 'own' && !choice.openQuestion ? choice.folder : choice.kind === 'linked' ? choice.folder : null
+  if (folder === null) return 'nothing'
+  return (await linkCardFolder(folder, newKey)) ? 'linked' : 'nothing'
 }

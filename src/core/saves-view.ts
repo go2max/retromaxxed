@@ -1,6 +1,6 @@
 import { consoleName } from './consoles'
 import { readSaves, type SaveEntry, type SaveKind, type SaveListing } from './save-list'
-import { isOwnVersion, vaultIndexOf, vaultSummary, type SaveRecord, type VersionRef } from './save-vault'
+import { cardKeyOf, fingerprintOf, isOwnVersion, vaultIndexOf, vaultSummary, type SaveRecord, type VersionRef } from './save-vault'
 import { readWifiStore, WIFI_DAMAGED_TEXT } from './wifi-copies'
 import type { Drive } from './types'
 
@@ -57,6 +57,8 @@ export interface SavesView {
   saves: SaveRow[]
   /** True when the card's size can't be read, so no copies are kept for it. */
   unidentified: boolean
+  /** True when the card has no volume ids, so its copies are shared with every other card of the same size. */
+  sharedSize: boolean
   vaultBytes: number
   /** Count of saves the computer knows about, on this card or not. */
   known: number
@@ -142,6 +144,7 @@ export async function buildSavesView(drive: Drive, vault: string): Promise<Saves
     empty,
     saves,
     unidentified: summary.unidentified,
+    sharedSize: fingerprintOf(drive) !== null && cardKeyOf(drive) === fingerprintOf(drive),
     vaultBytes: summary.sizeBytes,
     known: summary.saves
   }

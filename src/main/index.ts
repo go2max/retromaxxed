@@ -62,7 +62,7 @@ import { applyAndRecord, cardName, freeAndRecord, recordEntry, saveCheatsAndReco
 import { addSampleHandheld } from './sample-handheld'
 import { makeSampleCard } from '../core/sample'
 import { findBootPartition, scanCard, withGamesPartition } from '../core/scan'
-import { fingerprintOf } from '../core/save-vault'
+import { fingerprintOf, linkAfterWrite } from '../core/save-vault'
 import type { CardLayout } from '../core/types'
 import { loadCorrections, loadCorrectionsChecked, saveCorrection, withKindApplied, withKindNote } from './card-kinds'
 import { runSelfCheckIfRequested } from './self-check'
@@ -1350,6 +1350,10 @@ const newCardsReal: NewCardsHost = {
   releaseBusy: moveHost.releaseBusy,
   dataFolder: () => app.getPath('userData'),
   copiesFolder: () => currentVault(),
+  afterWrite: async (before, after) => {
+    const vault = moveHost.vaultFor(before)
+    if (vault) await linkAfterWrite(vault, before, after)
+  },
   freeBytes: (folder) => freeBytesOf(folder),
   context: () => ({ minSystemBytes: Math.min(...SYSTEMS.map((s) => s.minCardBytes)), minGamesBytes: Math.min(...SYSTEMS.map((s) => s.minCardBytes)) }),
   work: makeRealWork({
