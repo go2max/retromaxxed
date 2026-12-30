@@ -7,7 +7,7 @@
 # when a console folder or a gamelist changed, and the last search in /dev/shm (cleared at each restart). Starting a
 # game from here is not done: it shows where the game is.
 
-FIND_HEAD=$'H\trk3326-studio-find\t3'
+FIND_HEAD=$'H\trk3326-studio-find\t4'
 FIND_MAX=400
 FIND_STATE="$FS/dev/shm/rk3326-studio-find-state"  # the last search: letters, browse letter, console; see find_state_save
 FIND_LETTERS=""   # typed letters, lower case
@@ -163,8 +163,10 @@ END {
     if (isSaveName(lf) || HID[i]) continue
     save = 0
     if (ODD[i] == 0 && STEM[i] in SP) save = 1
-    if (ODD[i]) printf "G\t%s\t%s\t%s\t%s\t-\t-\n", ENVIRON["ROOT_NAME"], ENVIRON["SYS_NAME"], DF[i], DN[i]
-    else printf "G\t%s\t%s\t%s\t%s\t%s\t%d\n", ENVIRON["ROOT_NAME"], ENVIRON["SYS_NAME"], DF[i], DN[i], SZ[i], save
+    # The eighth column is the name as searched: accents, capitals and punctuation removed (fold, from the duplicate tables).
+    key = fold(DN[i])
+    if (ODD[i]) printf "G\t%s\t%s\t%s\t%s\t-\t-\t%s\n", ENVIRON["ROOT_NAME"], ENVIRON["SYS_NAME"], DF[i], DN[i], key
+    else printf "G\t%s\t%s\t%s\t%s\t%s\t%d\t%s\n", ENVIRON["ROOT_NAME"], ENVIRON["SYS_NAME"], DF[i], DN[i], SZ[i], save, key
   }
 }
 function addEdge(from, to) { EDGES[from] = EDGES[from] " " to }
@@ -284,7 +286,7 @@ find_matches() { # text mode
     $1 == "C" { lab[$2 "\t" $3] = $4; next }
     $1 == "G" {
       if ((tolower($2) "\t" tolower($3) "\t" $4) in skip) next
-      n = tolower($5)
+      n = $8
       if (MODE == "first") {
         if (Q == "#") { if (substr(n, 1, 1) ~ /[a-z]/) next }
         else if (substr(n, 1, 1) != Q) next
@@ -305,7 +307,7 @@ find_letter_counts() {
     $1 != "G" { next }
     (tolower($2) "\t" tolower($3) "\t" $4) in skip { next }
     {
-      n = tolower($5)
+      n = $8
       if (Q != "" && index(n, Q) == 0) next
       T++
       for (i = 1; i <= 26; i++) if (index(n, Q substr(A, i, 1)) > 0) C[i]++
@@ -323,7 +325,7 @@ find_first_counts() {
     FILENAME == EXF { if ($1 == "X") skip[$2 "\t" $3 "\t" $4] = 1; next }
     $1 != "G" { next }
     (tolower($2) "\t" tolower($3) "\t" $4) in skip { next }
-    { c = tolower(substr($5, 1, 1)); p = index(A, c); if (c != "" && p > 0) C[p]++; else O++ }
+    { c = substr($8, 1, 1); p = index(A, c); if (c != "" && p > 0) C[p]++; else O++ }
     END { printf "%d", O; for (i = 1; i <= 26; i++) printf " %d", C[i]; printf "\n" }' "$ex" "$idx"
 }
 

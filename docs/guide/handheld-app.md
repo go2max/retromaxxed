@@ -67,7 +67,7 @@ Open **Options**, then **Tools**, then **RK3326 Studio**. The menu has:
 - **Badges**: the badges from the desktop app.
 - **What next?**: one random game idea. It never starts a game.
 - **Clean up Last Played**: clears the "last played" counts. Copies of the old lists are kept.
-- **Find a game**: type letters, and see the games with those letters in their names.
+- **Find a game**: type letters, or browse by first letter. Results are grouped by console, with a count for each, such as "Super Nintendo (4)". Choose a console name to show only that one. Choose "All consoles" to show them all again. Accents are ignored, so `pokemon` finds `Pokémon`. The shoulder buttons (L1 and R1) move the list a page at a time. They do not jump from one console to the next.
 - **Status**: the app's version and settings.
 - **Test this handheld**: a screen to try the buttons, the screen colours and the sound.
 - **Update**: shown only when a newer version is on the card.
