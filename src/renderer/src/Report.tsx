@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { ButtonLayoutContext, type LayoutStart } from './button-layout-start'
 import { CardCleanup } from './CardCleanup'
 import { matchSectionShortcut, shortcutLines } from '../../core/shortcuts'
@@ -23,7 +24,7 @@ import { systemNameLine } from '../../core/system-name'
 import { hasUnreadablePart, UNREADABLE_NOTE } from './card-notes'
 import { KindSection } from './CardKind'
 import type { Pairing } from '../../core/card-kind'
-import { Tabs, type TabId } from './Tabs'
+import { Tabs, SectionTabs, type TabId } from './Tabs'
 import { ToolsTab, type HandedGame } from './tools'
 import { HelpWithPage, HelpWord } from './help/HelpWord'
 import { HELP_TOOL_IDS } from './help/tool-ids'
@@ -636,7 +637,9 @@ export function Report({
   onNewCards,
   startTool: openTool = null,
   onStartToolUsed,
-  kind
+  kind,
+  wide = false,
+  sections = null
 }: {
   report: CardReport
   /** The card's name as the card list shows it, so one card never has two names. The sample keeps its own title. */
@@ -650,6 +653,10 @@ export function Report({
   onMove: () => void
   onFormat?: () => void
   kind?: KindProps
+  /** A wide window: the sections go in the sidebar, under this card, and the bar above the page is left out. */
+  wide?: boolean
+  /** The sidebar place for the sections of this card, when it is on screen. Null: none here. */
+  sections?: HTMLElement | null
 }) {
   const [tab, setTab] = useState<TabId>(openTool !== null ? 'tools' : 'overview')
   // A game's "Button layout" link: the Handheld tab opens with that game chosen.
@@ -864,9 +871,11 @@ export function Report({
         }}
       />
       {!(tab === 'tools' && toolOpen) && <HelpWithPage page={tab} />}
+      {wide && sections && createPortal(<SectionTabs value={tab} onChange={changeTab} vertical />, sections)}
       <Tabs
         value={tab}
         onChange={changeTab}
+        bar={!wide}
         panels={{
           overview: (
             <Overview

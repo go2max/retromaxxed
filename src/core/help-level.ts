@@ -43,7 +43,7 @@ export const SUGGESTED_HELP_LEVEL: HelpLevel = 'auto'
 export const HELP_LEVEL_FILE = 'help-level.json'
 
 /** The line that says the choice can be changed later. */
-export const HELP_LEVEL_CHANGE_NOTE = 'You can switch at any time with "How much it does", next to the colours setting.'
+export const HELP_LEVEL_CHANGE_NOTE = 'You can switch at any time in Settings, under "How much it does".'
 
 /** What is the same in both ways. Shown under the two choices. */
 export const HELP_LEVEL_SAME_NOTE =
