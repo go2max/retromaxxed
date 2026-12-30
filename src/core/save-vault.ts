@@ -348,7 +348,7 @@ export async function recordCardAnswer(
     const read = await readAnswers(dir)
     if (read.state === 'damaged') {
       const aside = join(dir, 'damaged', `${ANSWERS_FILE.replace(/\.json$/, '')}.${localDay(now)}-${randomBytes(3).toString('hex')}.json`)
-      await rename(join(dir, ANSWERS_FILE), aside).catch(() => {})
+      await rename(join(dir, ANSWERS_FILE), aside).catch((error) => console.error('save-vault: a damaged answers file could not be set aside', error))
     }
     const kept = read.state === 'ok' ? read.answers.filter((a) => a.oldFolder !== oldName) : []
     const entry: AnswerRecord = { oldFolder: oldName, answer, day: localDay(now) }

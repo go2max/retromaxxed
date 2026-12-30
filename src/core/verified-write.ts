@@ -235,7 +235,7 @@ export async function writeVerified(options: VerifiedWriteOptions): Promise<Veri
     // The name now holds a file that did not prove. Put the old bytes back when the caller gave them, else remove it.
     // When the rename itself failed, the name is left as it was.
     if (replaced) {
-      if (restore !== undefined) await writeFile(path, restore).catch(() => undefined)
+      if (restore !== undefined) await writeFile(path, restore).catch((error) => console.error('verified-write: the old file could not be put back', path, error))
       else await unlink(path).catch(() => undefined)
     }
     if (error instanceof WriteNotProven) throw error
