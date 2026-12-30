@@ -214,6 +214,22 @@ describe('the main-process gate', () => {
     writeFileSync(damagedImage, damaged.bytes)
     forgetGate(drive)
   })
+
+  // KNOWN FAULT (not fixed yet): the session answer is kept per drive id (the slot's device path) and sizes, so a different
+  // card of the same size in the same slot inherits the first card's "fine". Written with it.fails so the suite stays green;
+  // when the fault is fixed this fails and must become a plain it().
+  it.fails('a different card put in the same reader slot is checked again, not given the first card\'s answer', async () => {
+    // The drive id is the slot's device path. A card of the same size put in that slot has the same id and sizes.
+    const slot = join(dir, 'card-slot.img')
+    writeFileSync(slot, built.bytes)
+    const first = driveFor(slot, built.bytes.length)
+    expect((await gateCardWrite(first, null)).ok).toBe(true)
+    writeFileSync(slot, damaged.bytes)
+    const swapped = { ...first }
+    const gate = await gateCardWrite(swapped, null)
+    expect(gate.ok).toBe(false)
+    forgetGate(first)
+  })
 })
 
 describe('an unsafe drive is never read', () => {
