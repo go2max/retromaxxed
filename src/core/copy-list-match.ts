@@ -56,7 +56,7 @@ const ZIP_REASON: Record<string, string> = {
   'two-games': 'The zip holds more than one game file, so it was not compared.',
   password: 'The zip is password-protected, so it was not compared.',
   bad: "The zip couldn't be read, so it was not compared.",
-  folder: 'This folder has no game endings the app knows, so it was not compared.',
+  folder: "The app doesn't know this console's game files, so it was not compared.",
   stopped: 'The check was stopped, so this copy was not compared.'
 }
 

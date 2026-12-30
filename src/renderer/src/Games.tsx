@@ -771,7 +771,7 @@ function DuplicateSaveLine({
         <span className="figure">{move?.to ?? 'save'}</span>.
       </p>
       <p>
-        <button
+        <button className="outline"
           type="button"
           disabled={busy}
           onClick={async () => {

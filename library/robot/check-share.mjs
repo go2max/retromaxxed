@@ -5715,6 +5715,7 @@ new XMLParser({
 	processEntities: true,
 	htmlEntities: false
 });
+promisify(realpath.native);
 var system_markers_default = {
 	$note: "Markers that name one system. A marker is a partition label (matched on any partition a computer can read) or a file name at the root of the start-up (BOOT) partition. Every marker needs a source: a public link to the file it came from, opened by hand. Versions are NOT listed here: they sit on the Linux partition, which a computer can't read. Systems without a source are left out on purpose: ArkOS, dArkOS and dArkOSen have no source we could open yet.",
 	systems: [
@@ -6983,41 +6984,6 @@ readBoardSigns(board_signs_default);
 const BOOT_LABELS = /* @__PURE__ */ new Set(["BOOT", "EMUELEC"]);
 const GAMES_LABELS = /* @__PURE__ */ new Set(["EASYROMS", "EEROMS"]);
 [...BOOT_LABELS, ...GAMES_LABELS];
-/** Every BIOS file name in data/bios.json, and every prefix-and-extension rule, in lower case. */
-const BIOS_NAMES = /* @__PURE__ */ new Set();
-const BIOS_PATTERNS = [];
-for (const rules of Object.values(consoles$1)) for (const slot of [...rules.required ?? [], ...rules.optional ?? []]) {
-	for (const name of slot.names ?? []) BIOS_NAMES.add(name.toLowerCase());
-	if (typeof slot.prefix === "string") BIOS_PATTERNS.push({
-		prefix: slot.prefix.toLowerCase(),
-		exts: (slot.exts ?? []).map((e) => e.toLowerCase())
-	});
-}
-/** Names are kept well inside the limits of FAT and Windows. */
-const MAX_PATH_BYTES = 240;
-const MAX_PART_BYTES = 255;
-const WINDOWS_BAD_CHARS = /[<>:"|?*]/;
-const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
-const RESERVED_NAME = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
-/** Why a name from an archive can't be written here, as a short phrase, or null when it is fine. */
-function nameProblem(name) {
-	if (name.length === 0) return "has an empty name";
-	if (name.includes("\\")) return "uses a backslash, which Windows reads as a folder divider";
-	if (name.startsWith("/")) return "is an absolute path";
-	if (/^[A-Za-z]:/.test(name)) return "starts with a drive letter";
-	if (CONTROL_CHARS.test(name)) return "has a control character in its name";
-	if (WINDOWS_BAD_CHARS.test(name)) return "has a character that Windows and FAT can't hold";
-	if (Buffer.byteLength(name, "utf8") > MAX_PATH_BYTES) return "is too long";
-	for (const part of name.split("/")) {
-		if (part === "" || part === "." || part === "..") return "uses an empty name, \".\" or \"..\"";
-		if (/[. ]$/.test(part)) return "ends in a dot or space, which Windows can't hold";
-		if (Buffer.byteLength(part, "utf8") > MAX_PART_BYTES) return "has a name part that is too long";
-		const stem = part.split(".")[0];
-		if (RESERVED_NAME.test(stem)) return `uses the name ${stem}, which Windows reserves`;
-	}
-	return null;
-}
-promisify(realpath.native);
 `${2e5.toLocaleString()}`, `${(4294967296 / 1024 ** 3).toLocaleString()}`, `${4096 .toLocaleString()}`;
 const SAVE_STATE = /\.state(\.auto|\d+)?$/i;
 /**
@@ -7076,6 +7042,40 @@ function splitSaveName(name) {
 }
 function kindOf(name) {
 	return saveKindOf(name) ?? "other";
+}
+/** Every BIOS file name in data/bios.json, and every prefix-and-extension rule, in lower case. */
+const BIOS_NAMES = /* @__PURE__ */ new Set();
+const BIOS_PATTERNS = [];
+for (const rules of Object.values(consoles$1)) for (const slot of [...rules.required ?? [], ...rules.optional ?? []]) {
+	for (const name of slot.names ?? []) BIOS_NAMES.add(name.toLowerCase());
+	if (typeof slot.prefix === "string") BIOS_PATTERNS.push({
+		prefix: slot.prefix.toLowerCase(),
+		exts: (slot.exts ?? []).map((e) => e.toLowerCase())
+	});
+}
+/** Names are kept well inside the limits of FAT and Windows. */
+const MAX_PATH_BYTES = 240;
+const MAX_PART_BYTES = 255;
+const WINDOWS_BAD_CHARS = /[<>:"|?*]/;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const RESERVED_NAME = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
+/** Why a name from an archive can't be written here, as a short phrase, or null when it is fine. */
+function nameProblem(name) {
+	if (name.length === 0) return "has an empty name";
+	if (name.includes("\\")) return "uses a backslash, which Windows reads as a folder divider";
+	if (name.startsWith("/")) return "is an absolute path";
+	if (/^[A-Za-z]:/.test(name)) return "starts with a drive letter";
+	if (CONTROL_CHARS.test(name)) return "has a control character in its name";
+	if (WINDOWS_BAD_CHARS.test(name)) return "has a character that Windows and FAT can't hold";
+	if (Buffer.byteLength(name, "utf8") > MAX_PATH_BYTES) return "is too long";
+	for (const part of name.split("/")) {
+		if (part === "" || part === "." || part === "..") return "uses an empty name, \".\" or \"..\"";
+		if (/[. ]$/.test(part)) return "ends in a dot or space, which Windows can't hold";
+		if (Buffer.byteLength(part, "utf8") > MAX_PART_BYTES) return "has a name part that is too long";
+		const stem = part.split(".")[0];
+		if (RESERVED_NAME.test(stem)) return `uses the name ${stem}, which Windows reserves`;
+	}
+	return null;
 }
 const SHARE_JSON = "share.json";
 const SAVE_PREFIX = "save/";
