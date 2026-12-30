@@ -325,6 +325,11 @@ code { font-family: ui-monospace, monospace; font-size: 12px; overflow-wrap: any
 
 /* Games tab */
 .games { display: grid; gap: 1rem; min-width: 0; }
+/* Drop area at the top of the Games tab. A hairline box; highlighted while files are dragged over the page. */
+.drop-games { display: grid; gap: 0.75rem; padding: 1rem; border: 1px dashed var(--line); border-radius: 0.5rem; min-width: 0; }
+.drop-games h3 { margin: 0; }
+.drop-games p { margin: 0; }
+.drop-games.over, .games-over .drop-games { border-style: solid; outline: 1px solid var(--line); outline-offset: 2px; }
 .games-top { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
 .search {
   flex: 1 1 200px;

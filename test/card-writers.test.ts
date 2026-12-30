@@ -82,6 +82,8 @@ const NOT_CARD = new Set<string>([
   'art:crop-picture',
   'art:crop-preset',
   'art:drop-picture',
+  // Reads the drop's paths and keeps them in the main process. Writes nothing to a card: the copy is gated in the tool.
+  'games:drop',
   'art:image',
   'art:open-reference',
   'art:pick-picture',

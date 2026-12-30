@@ -143,6 +143,23 @@ describe('copy anyway in the main process', () => {
     const withFolder = await act('plan', { planId: chosen.planId, choices: { '.zip': zipFolder }, anyway: [0] })
     expect(withFolder.items[0]).toMatchObject({ status: 'ready', copyAnyway: true, chosen: true })
   })
+
+  it('a warned file that waited for its console can still be copied anyway after the others were added', async () => {
+    const names = ['made-up-flagged-a.gba', 'made-up-flagged-b.bin']
+    for (const n of names) await writeFile(join(computer, n), `made-up bytes ${n}`)
+    picks = names.map((n) => join(computer, n))
+    currentName = names[0]!
+    const plan = await act('choose')
+    await act('plan', { planId: plan.planId, choices: {}, zipFolders: [], anyway: [0, 1] })
+    const first = await act('copy', { planId: plan.planId, choices: {}, zipFolders: [], anyway: [0, 1] })
+    expect(first.status).toBe('done')
+    const choices = { '.bin': '3do' }
+    const shown = await act('plan', { planId: first.next.planId, choices, zipFolders: [], anyway: [0] })
+    expect(shown.status).toBe('ok')
+    const second = await act('copy', { planId: first.next.planId, choices, zipFolders: [], anyway: [0] })
+    expect(second.status).toBe('done')
+    expect(await readFile(join(card, '3do', names[1]!), 'utf8')).toContain(names[1])
+  })
 })
 
 async function readFileExists(path: string): Promise<boolean> {

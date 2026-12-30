@@ -10,13 +10,17 @@ import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { lstat, open, readdir, readFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
-import { applyStreamedFiles } from '../../core/changes'
+import { applyStreamedFiles, listChanges } from '../../core/changes'
+import { undoAndRecord } from '../record'
 import { applyZipsToPlan, makeCheckedZip, percentSaved, zipOffered, type MadeZip } from '../../core/game-save-zip'
 import { rm, mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { freeBytesOf, isFat } from '../../core/archives'
 import { checkComplete } from '../../core/game-complete'
-import { consoleInfo, consoleName } from '../../core/consoles'
+import { contentsFolder, discContentFolder } from '../../core/game-contents'
+import { readDiscBoot } from '../../core/ps1-disc'
+import { listArchive } from '../../core/archives'
+import { allConsoles, consoleInfo, consoleName } from '../../core/consoles'
 import {
   crc32Update,
   consolesForExt,
@@ -28,6 +32,15 @@ import {
   type IncomingFile,
 } from '../../core/game-import'
 import { gamesPartitions } from '../../core/scan'
+import {
+  isOnCard,
+  leftOutLine,
+  MAX_DROP_FILES,
+  walkDrop,
+  type DropIo,
+  type LeftOut,
+  type StagedFile,
+} from '../../core/games-drop'
 import { testCardGame, type CardTestResult } from '../../core/test-run/card-test'
 import { testSystemFor } from '../../core/test-run/game-system'
 import { startCopyTests, type CopyTestRun } from '../../core/test-run/after-copy'
@@ -47,7 +60,59 @@ interface PickedFile {
   abs: string
   bytes: number
   crc32: number
+  /** The console folder of the folder the file was dropped in, or null. */
+  hint: string | null
 }
+
+/** What a drop put in front of the Add games tool, waiting for its first look. Paths stay here. */
+interface Staged {
+  files: StagedFile[]
+  leftOut: LeftOut[]
+}
+
+/** The last copy of each card, for Undo: its change and how many games it added. Never sent to the window. */
+const lastAdded = new Map<string, { changeId: string; games: number }>()
+
+/** The last drop for each card, until the Add games tool looks at it. Never sent to the window. */
+const stagedDrops = new Map<string, Staged>()
+
+/** Reads a drop's paths with node:fs. Links are reported, never followed. */
+const nodeIo: DropIo = {
+  async lstat(path) {
+    const info = await lstat(path).catch(() => null)
+    if (info === null) return null
+    if (info.isSymbolicLink()) return { kind: 'link' }
+    if (info.isDirectory()) return { kind: 'dir' }
+    if (info.isFile()) return { kind: 'file' }
+    return { kind: 'other' }
+  },
+  readdir: (path) => readdir(path).catch(() => null),
+}
+
+/**
+ * Walks what was dropped on a card's Games tab and keeps it for the Add games tool. The paths were checked by
+ * parseDropPaths; nothing on the card is read or changed here. A second drop before the tool looks is added to the first.
+ */
+export async function stageDrop(drive: Drive, paths: string[]): Promise<{ ok: true; files: number; leftOut: LeftOut[] } | { ok: false; reason: string }> {
+  const parts = partitionsOf(drive)
+  if (parts.length === 0) return { ok: false, reason: "No games partition was found on this card." }
+  const roots = parts.map((p) => p.mountPath).filter((r): r is string => typeof r === 'string')
+  if (roots.length === 0) return { ok: false, reason: "No games partition was found on this card." }
+  if (paths.some((p) => isOnCard(p, roots))) return { ok: false, reason: 'Those files are on the card. Drop files from the computer.' }
+  const walked = await walkDrop(paths, nodeIo, allConsoles(), (name) => consolesForExt(extname(name).toLowerCase()).length > 0)
+  const before = stagedDrops.get(drive.id)
+  const files = [...(before?.files ?? []), ...walked.files].slice(0, MAX_DROP_FILES)
+  const leftOut = mergeLeftOut(before?.leftOut ?? [], walked.leftOut)
+  stagedDrops.set(drive.id, { files, leftOut })
+  return { ok: true, files: walked.files.length, leftOut: walked.leftOut }
+}
+
+function mergeLeftOut(a: LeftOut[], b: LeftOut[]): LeftOut[] {
+  const m = new Map<string, number>()
+  for (const l of [...a, ...b]) m.set(l.reason, (m.get(l.reason) ?? 0) + l.count)
+  return [...m].map(([reason, count]) => ({ reason, count }))
+}
+
 
 interface Session {
   planId: string
@@ -73,6 +138,8 @@ interface Session {
   warnedSha: Map<number, string>
   /** Files the person chose to copy anyway, by item id, for this plan only. */
   anyway: number[]
+  /** Dropped things that were left out, for the one line under the plan. */
+  leftOut: LeftOut[]
 }
 
 /** Removes the zips a choose made. Only the folder this app made for them. */
@@ -198,6 +265,8 @@ function publicPlan(plan: ImportPlan, planId: string, session: Session, zipped: 
   return {
     status: 'ok' as const,
     planId,
+    leftOut: session.leftOut,
+    leftOutLine: leftOutLine(session.leftOut),
     partition: session.partition.label ?? 'Games',
     fat: session.fat,
     zipOffers: zipOffers(plan, session, zipped),
@@ -251,32 +320,56 @@ const choose: ToolAction = async (context, args) => {
   const partition = parts[parts.length > 1 ? (wanted as number) : 0]!
   const root = partition.mountPath!
 
-  const picked = await context.askOpen(['*'], { many: true })
+  // A drop (staged by stageDrop) or the file dialog. A drop added to a plan that is still open is planned together with it.
+  const fromDrop = (args as { fromDrop?: unknown } | null)?.fromDrop === true
+  let picked: { abs: string; hint: string | null }[]
+  let leftOut: LeftOut[] = []
+  if (fromDrop) {
+    const staged = stagedDrops.get(context.drive.id)
+    stagedDrops.delete(context.drive.id)
+    if (!staged) return { status: 'refused', reason: 'Drop the games again. Nothing was added.' }
+    if (staged.files.length === 0) {
+      const line = leftOutLine(staged.leftOut)
+      return { status: 'refused', reason: `No game files were found in what was dropped.${line ? ` ${line}` : ''}` }
+    }
+    // Only the plan on the screen now may be added to. Without its planId (a new drop, after leaving or Drop more), the drop starts fresh.
+    const asPlan = (args as { planId?: unknown } | null)?.planId
+    const current = sessions.get(context.drive.id)
+    const open = current && typeof asPlan === 'string' && asPlan === current.planId ? current : undefined
+    const before = open && open.partition.mountPath === root ? open.picks.map((p) => ({ abs: p.abs, hint: p.hint })) : []
+    const seen = new Set(before.map((p) => p.abs))
+    picked = [...before, ...staged.files.filter((f) => !seen.has(f.abs)).map((f) => ({ abs: f.abs, hint: f.folderHint }))]
+    leftOut = mergeLeftOut(open?.leftOut ?? [], staged.leftOut)
+  } else {
+    const asked = await context.askOpen(['*'], { many: true })
+    picked = asked.map((abs) => ({ abs, hint: null }))
+  }
   if (picked.length === 0) return { status: 'cancelled' }
-  if (picked.length > MAX_IMPORT_FILES) {
-    return { status: 'refused', reason: `Pick ${MAX_IMPORT_FILES} files or fewer at a time.` }
+  const limit = fromDrop ? MAX_DROP_FILES : MAX_IMPORT_FILES
+  if (picked.length > limit) {
+    return { status: 'refused', reason: `Pick ${limit} files or fewer at a time.` }
   }
 
   // Reading happens here, with no card change running, so the busy flag isn't held while files are read.
   const picks: PickedFile[] = []
   const files: IncomingFile[] = []
   const warnedSha = new Map<number, string>()
-  for (const abs of picked) {
+  for (const { abs, hint } of picked) {
     const name = abs.split(/[\\/]/).pop() ?? abs
     const info = await lstat(abs).catch(() => null)
     if (info === null) {
-      files.push({ name, bytes: 0, text: null, link: false, unreadable: true })
-      picks.push({ abs, bytes: 0, crc32: 0 })
+      files.push({ name, bytes: 0, text: null, link: false, unreadable: true, folderHint: hint })
+      picks.push({ abs, bytes: 0, crc32: 0, hint })
       continue
     }
     if (info.isSymbolicLink()) {
-      files.push({ name, bytes: 0, text: null, link: true })
-      picks.push({ abs, bytes: 0, crc32: 0 })
+      files.push({ name, bytes: 0, text: null, link: true, folderHint: hint })
+      picks.push({ abs, bytes: 0, crc32: 0, hint })
       continue
     }
     if (!info.isFile()) {
-      files.push({ name, bytes: 0, text: null, link: false, unreadable: true })
-      picks.push({ abs, bytes: 0, crc32: 0 })
+      files.push({ name, bytes: 0, text: null, link: false, unreadable: true, folderHint: hint })
+      picks.push({ abs, bytes: 0, crc32: 0, hint })
       continue
     }
     const ext = extname(name).toLowerCase()
@@ -303,8 +396,9 @@ const choose: ToolAction = async (context, args) => {
     // Safe Files (#362): a checksum only. A warned file is not copied; a game with no answer goes on and says so.
     const digest = unreadable || seen !== info.size ? null : sha.digest('hex')
     const safety = digest === null ? null : await gateFile(digest, kindOfName(name))
-    files.push({ name, bytes: info.size, text, link: false, unreadable: unreadable || seen !== info.size, complete, safety })
-    picks.push({ abs, bytes: info.size, crc32: crc })
+    const contentFolder = unreadable || seen !== info.size ? null : await contentsOf(abs, name, info.size)
+    files.push({ name, bytes: info.size, text, link: false, unreadable: unreadable || seen !== info.size, complete, safety, folderHint: hint, contentFolder })
+    picks.push({ abs, bytes: info.size, crc32: crc, hint })
     if (digest !== null && safety?.warned) warnedSha.set(files.length - 1, digest)
   }
 
@@ -330,7 +424,8 @@ const choose: ToolAction = async (context, args) => {
     zipKept: new Map(),
     zipDir: null,
     warnedSha,
-    anyway: []
+    anyway: [],
+    leftOut
   }
   sessions.set(context.drive.id, session)
   const planned = planImport({ files, choices: {}, existing: listing.existing, cardGames: listing.games, freeBytes, fat })
@@ -340,6 +435,36 @@ const choose: ToolAction = async (context, args) => {
   session.lastSignature = first.signature
   session.lastChoices = choicesKey({}, session.zipFolders, session.anyway)
   return publicPlan(first, planId, session)
+}
+
+/**
+ * What a file's contents say its console is: the one kind of game inside a .zip (listed, never unpacked), or a disc's
+ * boot name. Null when unclear, or when the file can't be read. Never throws.
+ */
+async function contentsOf(abs: string, name: string, size: number): Promise<string | null> {
+  const ext = extname(name).toLowerCase()
+  if (ext === '.zip') {
+    const names = await listArchive(abs, 'zip', null).then((entries) => entries.map((e) => e.name)).catch(() => null)
+    return names === null ? null : contentsFolder(names, allConsoles())
+  }
+  if (ext === '.iso' || ext === '.bin') {
+    const handle = await open(abs, 'r').catch(() => null)
+    if (!handle) return null
+    try {
+      const boot = await readDiscBoot({
+        size,
+        read: async (offset, length) => {
+          const buf = Buffer.alloc(length)
+          const { bytesRead } = await handle.read(buf, 0, length, offset)
+          return buf.subarray(0, bytesRead)
+        },
+      }).catch(() => null)
+      return discContentFolder(boot)
+    } finally {
+      await handle.close().catch(() => undefined)
+    }
+  }
+  return null
 }
 
 /** Kinds of file the completeness check reads. Sheets are not here: they can't be checked without their files. */
@@ -561,10 +686,24 @@ const copy: ToolAction = async (context, args) => {
   const anywayNote = anywayCopied.length > 0 ? ` ${files(anywayCopied.length)} ${anywayCopied.length === 1 ? 'was' : 'were'} copied although scanners warned. History says how many.` : ''
   if (testAfter === true) startTestsAfter(context, session, ready, copiedRels)
   if (outcome.status === 'done') {
+    lastAdded.set(drive.id, { changeId: outcome.changeId, games: copiedRels.size })
     await context.record({ action: 'import', title, items, result: 'done', ...(anywayReason ? { reason: anywayReason } : {}) })
     await dropZips(session)
-    sessions.delete(drive.id)
-    return { status: 'done', copied: copiedRels.size, notCopied: [], savedBytes, message: `${files(copiedRels.size)} copied.${zipNote}${anywayNote}` }
+    // Files that still need a console are kept, so the answer can add them: a new plan holds only those.
+    const unclear = now.items.filter((i) => i.status === 'needs-choice')
+    const next = unclear.length > 0 ? await keepUnclear(context, session, unclear.map((i) => i.id)) : null
+    if (!next) sessions.delete(drive.id)
+    const n = copiedRels.size
+    return {
+      status: 'done',
+      copied: n,
+      notCopied: [],
+      savedBytes,
+      undoable: true,
+      undoText: `Undo takes back the ${n} ${n === 1 ? 'game' : 'games'} added just now.`,
+      next,
+      message: [zipNote.trim(), anywayNote.trim(), unclear.length > 0 ? (unclear.length === 1 ? 'One file still needs a console.' : `${unclear.length} files still need a console.`) : ''].filter(Boolean).join(' '),
+    }
   }
   const reason = failureText(outcome.reason)
   await context.record({ action: 'import', title, items: copiedItems, result: copiedRels.size === 0 ? 'failed' : 'partly', reason: anywayReason ? `${reason} ${anywayReason}` : reason })
@@ -614,7 +753,94 @@ const testResults: ToolAction = async (context) => {
   }
 }
 
+/**
+ * The files that still need a console after a copy, as a session of their own: the same files, with the same
+ * choices to make. Returns the plan to show, or null when none could be planned.
+ */
+async function keepUnclear(context: ToolContext, session: Session, ids: number[]): Promise<ReturnType<typeof publicPlan> | null> {
+  const next: Session = {
+    ...session,
+    planId: randomBytes(8).toString('hex'),
+    picks: ids.map((id) => session.picks[id]!),
+    files: ids.map((id) => session.files[id]!),
+    zipFolders: [],
+    zips: new Map(),
+    zipKept: new Map(),
+    zipDir: null,
+    // Renumbered with the files, so "Copy anyway" still knows the checksum it was offered for.
+    warnedSha: new Map(ids.flatMap((id, at) => (session.warnedSha.has(id) ? [[at, session.warnedSha.get(id)!] as const] : []))),
+    anyway: [],
+    lastSignature: null,
+    lastChoices: null,
+    leftOut: [],
+  }
+  sessions.set(context.drive.id, next)
+  const preview = await replan(context, { planId: next.planId, choices: {}, zipFolders: [], anyway: [] })
+  if ('refused' in preview) {
+    sessions.delete(context.drive.id)
+    return null
+  }
+  next.lastSignature = preview.plan.signature
+  next.lastChoices = choicesKey({}, next.zipFolders, next.anyway)
+  return publicPlan(preview.plan, next.planId, next, preview.zipped)
+}
+
+/** What Undo says when History refuses: one plain sentence, and nothing is changed. */
+function undoRefusalText(reason: string | undefined): string {
+  switch (reason) {
+    case 'freed':
+      return 'The files of these games were freed, so they cannot be put back. Open History to see what is left.'
+    case 'freeing':
+      return 'Freeing space for these games was stopped part way, so they cannot be taken back. Open History.'
+    case 'card-removed':
+      return 'The card was taken out, so nothing was taken back.'
+    case 'read-only':
+      return 'The card is read-only, so nothing was taken back.'
+    case 'card-file-list':
+      return 'The card file list is damaged, so nothing was taken back. Back up the card first.'
+    case 'other-card':
+      return 'This is not the card the games were added to, so nothing was taken back.'
+    default:
+      return 'The games could not be taken back, so nothing was changed. Open History to see why.'
+  }
+}
+
+/**
+ * Takes back the last copy of this card, the way History does: inside the card's busy flag, recorded in History.
+ * Only the newest change on the card can be taken back here; anything done since, or a change already undone, is said.
+ */
+const undo: ToolAction = async (context) => {
+  const last = lastAdded.get(context.drive.id)
+  if (!last) return { status: 'refused', reason: 'Nothing was added here to take back.' }
+  const changes = await listChanges(context.drive)
+  const mine = changes.find((c) => c.id === last.changeId)
+  if (!mine) {
+    lastAdded.delete(context.drive.id)
+    return { status: 'refused', reason: 'That change is no longer in History, so nothing was taken back.' }
+  }
+  if (mine.state !== 'done') {
+    lastAdded.delete(context.drive.id)
+    return { status: 'refused', reason: 'These games were already taken back in History.' }
+  }
+  const newest = changes.reduce((a, b) => (b.created > a.created ? b : a))
+  if (newest.id !== mine.id) {
+    lastAdded.delete(context.drive.id)
+    return { status: 'refused', reason: 'Something else was changed on this card since. Take that back first, or undo in History.' }
+  }
+  // The busy flag: throws ToolBusyError while something else writes to the card, and the tool reports it as busy.
+  const outcome = await context.change(() => undoAndRecord(context.drive, context.vault, last.changeId, (p) => context.progress(p.done, p.total)))
+  if (outcome.status !== 'done') {
+    lastAdded.delete(context.drive.id)
+    return {
+      status: 'refused',
+      reason: outcome.status === 'partial' ? 'Only some of these files could be taken back. Open History to finish.' : undoRefusalText(outcome.reason),
+    }
+  }
+  lastAdded.delete(context.drive.id)
+  return { status: 'done', message: `Taken back: the ${last.games} ${last.games === 1 ? 'game' : 'games'} added by the last copy.` }
+}
+
 export const tool: MainTool = {
   id: 'game-importer',
-  actions: { choose, plan: planAction, copy, testResults }
+  actions: { choose, plan: planAction, copy, testResults, undo }
 }

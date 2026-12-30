@@ -25,6 +25,7 @@ import { ProblemsList } from './handheld/ProblemsList'
 import { TestThisGame } from './game-test/TestThisGame'
 import { CompareContents, type SameState } from './SameContent'
 import type { ProblemsState } from './handheld/useProblems'
+import type { ToolStart } from './tools'
 import { GameFacts } from './games/GameFacts'
 import { NoteAll } from './games/NoteAll'
 import { useGameNotes } from './games/useGameNotes'
@@ -64,15 +65,21 @@ interface GamesTabProps {
   problems: ProblemsState
   onOpenBackup: () => void
   onShowHistory: (changeId: string | null) => void
+  /** Opens the Add games tool: "choose" for its file dialog, "dropped" for the files dropped on this page. */
+  onAddGames: (start: ToolStart) => void
 }
 
 /** Last played time per game id, from the play records, for the second line under each game. Empty when there is none. */
 const LastPlayedContext = createContext<Record<string, number>>({})
 
-export function GamesTab({ driveId, view, artwork, changes, cheats, problems, onOpenBackup, onShowHistory }: GamesTabProps) {
+export function GamesTab({ driveId, view, artwork, changes, cheats, problems, onOpenBackup, onShowHistory, onAddGames }: GamesTabProps) {
   const { ensureLoaded, library, mode, text, setText, setMode } = view
   const searchRef = useRef<HTMLInputElement>(null)
   const rootRef = useRef<HTMLDivElement>(null)
+  // Files dragged over this page: the page is highlighted and the drop area says so. Counted, as the rows do.
+  const [pageOver, setPageOver] = useState(false)
+  const pageDepth = useRef(0)
+  const [dropNote, setDropNote] = useState<string | null>(null)
   const wasPreview = useRef(false)
   const wasCheats = useRef(false)
   // The game whose Cheats link was used, and the page position, so going back returns to the same place.
@@ -166,7 +173,39 @@ export function GamesTab({ driveId, view, artwork, changes, cheats, problems, on
   const showBar = mode === 'duplicates' && changes.selected.size > 0
 
   return (
-    <div className={showBar ? 'games has-bar' : 'games'} ref={rootRef} tabIndex={-1}>
+    <div
+      className={[showBar ? 'games has-bar' : 'games', pageOver ? 'games-over' : ''].filter(Boolean).join(' ')}
+      ref={rootRef}
+      tabIndex={-1}
+      onDragEnter={(event) => {
+        if (!carriesFiles(event)) return
+        event.preventDefault()
+        pageDepth.current += 1
+        setPageOver(true)
+      }}
+      onDragOver={(event) => {
+        if (!carriesFiles(event)) return
+        event.preventDefault()
+        event.dataTransfer.dropEffect = 'copy'
+      }}
+      onDragLeave={(event) => {
+        if (!carriesFiles(event)) return
+        pageDepth.current = Math.max(0, pageDepth.current - 1)
+        if (pageDepth.current === 0) setPageOver(false)
+      }}
+      onDrop={(event) => {
+        // A drop on a game's row is a picture (GameRow stops it here). Anywhere else on this page adds games.
+        if (!carriesFiles(event)) return
+        event.preventDefault()
+        pageDepth.current = 0
+        setPageOver(false)
+        // The preload reads the paths from this drop; the window sends only the card.
+        void window.studio.dropGames(driveId).then((result) => {
+          if (result.ok) onAddGames('dropped')
+          else setDropNote(result.reason)
+        })
+      }}
+    >
       {changes.notice && (
         <p className="result notice">
           {changes.notice.text}{' '}
@@ -175,6 +214,20 @@ export function GamesTab({ driveId, view, artwork, changes, cheats, problems, on
           </button>
         </p>
       )}
+      <section className={pageOver ? 'drop-games over' : 'drop-games'} aria-labelledby="drop-games-title">
+        <h3 id="drop-games-title">Drop games here</h3>
+        <p className="muted small">Files, folders or zips. They are sorted into the right console.</p>
+        <div className="drop-games-action">
+          <button type="button" className="outline" onClick={() => onAddGames('choose')}>
+            Choose files
+          </button>
+        </div>
+        {dropNote && (
+          <p className="small" role="status">
+            {dropNote}
+          </p>
+        )}
+      </section>
       <div className="games-top">
         <div className="search-row">
           <input
@@ -721,6 +774,8 @@ function GameRow({
       onDrop={(event) => {
         if (!carriesFiles(event)) return
         event.preventDefault()
+        // A picture on a row is not a games drop: the page's drop handler does not see it.
+        event.stopPropagation()
         depth.current = 0
         setOver(false)
         // The file's path is read by the preload from this drop; only the card and the game are sent.
