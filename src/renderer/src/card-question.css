@@ -1,0 +1,11 @@
+/* The "is this the same card" question on the Saves tab. Hairlines and space; no icons. */
+.card-question { display: grid; gap: 0.75rem; border-top: 1px solid var(--line); padding-top: 1rem; }
+.card-question h2 { margin: 0; font-size: 1.05rem; }
+.card-question p { margin: 0; overflow-wrap: anywhere; }
+.card-question-buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.card-question-buttons button { white-space: nowrap; }
+.card-question-copies { display: grid; gap: 0.5rem; margin-top: 0.5rem; }
+.card-question-copies h3 { margin: 0; font-size: 0.95rem; }
+.card-question-copies ul { margin: 0; padding-left: 1.25rem; display: grid; gap: 0.25rem; }
+.card-question-copies li { overflow-wrap: anywhere; }
+.card-question-line { margin: 0.25rem 0 0; }
