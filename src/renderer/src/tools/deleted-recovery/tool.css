@@ -1,0 +1,18 @@
+/* Colours come only from the look variables (src/core/looks.ts), so all five looks and light/dark work the same way. */
+.drec-tool { display: grid; gap: 1.5rem; }
+.drec-tool h3 { margin: 0 0 0.25rem; }
+.drec-tool p { margin: 0 0 0.75rem; }
+.drec-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.drec-start { border-bottom: 1px solid var(--hairline); padding-bottom: 1.5rem; }
+.drec-results { display: grid; gap: 1.5rem; }
+.drec-part { border-top: 1px solid var(--hairline); padding-top: 1rem; }
+.drec-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.drec-table th, .drec-table td { text-align: left; vertical-align: top; padding: 0.625rem 0.5rem; border-bottom: 1px solid var(--hairline); }
+.drec-table thead th { color: var(--muted); font-weight: 600; }
+.drec-table tbody th { font-weight: 600; }
+.drec-table td.drec-num { white-space: nowrap; }
+.drec-reason { display: block; margin-top: 0.25rem; }
+.drec-save { border-top: 1px solid var(--hairline); padding-top: 1rem; display: grid; gap: 0.75rem; justify-items: start; }
+.drec-saved { border-top: 1px solid var(--hairline); padding-top: 1rem; }
+.drec-rows { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.75rem; }
+.drec-rows li { display: grid; gap: 0.25rem; }

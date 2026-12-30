@@ -192,5 +192,13 @@ export interface PlayReport {
   badges: Badge[]
   /** Badges for each game. They appear the first time the game is played. */
   games: { stats: GameStats; badges: Badge[] }[]
+  /** "trusted": days are shown. "wrong": some record had a clearly wrong time, so no days. "unknown": no timed record. */
+  clock: 'trusted' | 'wrong' | 'unknown' | 'handheld'
+  /** True when the handheld app is on the card, so its records are being written. */
+  appOnCard: boolean
+  /** Games on the card with no play line: shown as "not recorded", never as 0 minutes. Titles only, capped. */
+  notRecorded: { count: number; reason: string | null; games: { title: string; console: string }[] }
+  /** True when a play file couldn't be read. The totals may be short; an empty list then means "couldn't read", not "none". */
+  unreadable: boolean
   notes: string[]
 }
