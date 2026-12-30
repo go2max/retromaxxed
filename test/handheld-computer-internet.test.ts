@@ -33,7 +33,7 @@ let answers: string
 let shell: string[] = [realPath('bash')]
 
 // The tools the screen may call, found on this machine. Only these are on the test PATH, so a missing program stays missing.
-const TOOLS = ['cat', 'chmod', 'cut', 'env', 'head', 'grep', 'ln', 'sed', 'test', 'true', 'sh', 'timeout', 'dirname', 'basename', 'tr']
+const TOOLS = ['cat', 'chmod', 'cut', 'env', 'head', 'grep', 'ln', 'sed', 'test', 'true', 'touch', 'sh', 'timeout', 'dirname', 'basename', 'tr']
 
 const FAKE_IP = `#!/bin/sh
 echo "ip $*" >> "$LOG"
@@ -263,9 +263,9 @@ d('use the computer\'s internet: check', () => {
     expect(run(['check', 'ecm'])).toEqual(expect.arrayContaining([expect.stringContaining('usb_f_ecm is not there')]))
   })
 
-  it('stops for NetworkManager and for a missing DHCP program, and changes nothing', () => {
-    mkdirSync(join(root, 'run/NetworkManager'))
-    expect(run(['check', 'ecm']).join('\n')).toContain('NetworkManager runs this system')
+  it('without NetworkManager and without a DHCP program, says so and changes nothing', () => {
+    rmSync(join(bin, 'udhcpc'), { force: true })
+    expect(run(['check', 'ecm']).join('\n')).toContain('No DHCP program is installed (udhcpc or dhclient), and NetworkManager is not running.')
     expect(existsSync(join(root, 'run/rk3326-studio-usb-net'))).toBe(false)
     expect(logLines()).toEqual([])
   })
@@ -465,6 +465,163 @@ d('use the computer\'s internet: start, check again, stop', () => {
     expect(script).toContain(join(root, 'run/rk3326-studio-usb-net/lease'))
     run(['stop'])
   })
+})
+
+// A fake nmcli. Its state is in files under FS/nm: the connection, whether it is up, and the device's managed state.
+// Only the connection named rk3326-studio-usb is ever used; the log lets the tests check that.
+const FAKE_NMCLI = `#!/bin/sh
+echo "nmcli $*" >> "$LOG"
+D="$FS/nm"
+mkdir -p "$D"
+mode() {
+  if [ -f "$D/usb0.managed" ]; then cat "$D/usb0.managed"
+  elif [ "\${FAKE_NM_UNMANAGED:-0}" = 1 ]; then echo no
+  else echo yes; fi
+}
+case "$*" in
+  "-t -f RUNNING general") [ "\${FAKE_NM_RUNNING:-1}" = 1 ] || exit 1; echo running; exit 0 ;;
+  "-t -f DEVICE,STATE device status")
+    [ -e "$FS/sys/class/net/usb0" ] || exit 0
+    if [ "$(mode)" = no ]; then echo "usb0:unmanaged"; elif [ -f "$D/up" ]; then echo "usb0:connected"; else echo "usb0:disconnected"; fi
+    exit 0 ;;
+  "device set usb0 managed yes") echo yes > "$D/usb0.managed"; exit 0 ;;
+  "device set usb0 managed no") echo no > "$D/usb0.managed"; exit 0 ;;
+  "connection add "*) [ "\${FAKE_NM_ADD_FAIL:-0}" = 1 ] && exit 1; echo rk3326-studio-usb > "$D/conn"; exit 0 ;;
+  "connection up "*) [ -f "$D/conn" ] || exit 10; [ "\${FAKE_NM_UP_FAIL:-0}" = 1 ] && exit 4; touch "$D/up"; exit 0 ;;
+  "connection down "*) rm -f "$D/up"; exit 0 ;;
+  "connection delete "*) [ -f "$D/conn" ] || exit 10; rm -f "$D/conn" "$D/up"; exit 0 ;;
+  "-t -f IP4.ADDRESS,IP4.GATEWAY device show usb0")
+    [ -f "$D/up" ] || exit 0
+    [ "\${FAKE_NM_NONE:-0}" = 1 ] && exit 0
+    echo "IP4.ADDRESS[1]:\${FAKE_NM_ADDR-192.168.8.20/24}"; echo "IP4.GATEWAY:\${FAKE_NM_GW-192.168.8.1}"; exit 0 ;;
+esac
+exit 2
+`
+
+const NM_ADD = 'nmcli connection add type ethernet ifname usb0 con-name rk3326-studio-usb save no autoconnect no ipv4.method auto ipv4.route-metric 900 ipv4.ignore-auto-dns yes ipv4.may-fail yes ipv4.dhcp-timeout 20 ipv6.method disabled'
+
+d('use the computer\'s internet: with NetworkManager', () => {
+  beforeEach(() => {
+    fake('nmcli', FAKE_NMCLI)
+  })
+
+  it('makes one in-memory connection with a worse route metric, brings it up, and pings through usb0 (no address or route of ours)', () => {
+    const out = run(['start', 'ecm'])
+    expect(out[0]).toBe('RC=0')
+    expect(out[1]).toMatch(/^WHY=Connected\. .*The handheld uses this connection\./)
+    const lines = logLines()
+    expect(lines).toContain(NM_ADD)
+    expect(lines).toContain('nmcli connection up rk3326-studio-usb ifname usb0')
+    expect(lines).toContain('ping -c 1 -W 5 -I usb0 1.1.1.1')
+    expect(lines.some((l) => l.startsWith('ip addr add') || l.startsWith('ip route add') || l.startsWith('ip link set dev usb0 up'))).toBe(false)
+    expect(readFileSync(join(root, 'run/rk3326-studio-usb-net/state'), 'utf8')).toContain('nm-connection rk3326-studio-usb')
+  })
+
+  it('makes a device that NetworkManager does not manage managed for this start, and unmanaged again at Stop', () => {
+    expect(run(['start', 'ecm'], { FAKE_NM_UNMANAGED: '1' })[0]).toBe('RC=0')
+    expect(logLines()).toContain('nmcli device set usb0 managed yes')
+    expect(run(['stop'])[0]).toBe('STOP=0')
+    const lines = logLines()
+    const at = (x: string): number => lines.indexOf(x)
+    expect(at('nmcli device set usb0 managed no')).toBeGreaterThan(at('nmcli connection delete rk3326-studio-usb'))
+    expect(at('nmcli device set usb0 managed no')).toBeLessThan(at(`rmdir ${gadgetDir()}`))
+  })
+
+  it('leaves a managed device alone', () => {
+    expect(run(['start', 'ecm'])[0]).toBe('RC=0')
+    expect(logLines().some((l) => l.startsWith('nmcli device set'))).toBe(false)
+    run(['stop'])
+    expect(logLines().some((l) => l.startsWith('nmcli device set'))).toBe(false)
+  })
+
+  it('says no address came by DHCP, and removes exactly this connection', () => {
+    const out = run(['start', 'ecm'], { FAKE_NM_NONE: '1' })
+    expect(out[0]).toBe('RC=1')
+    expect(out[1]).toContain('The computer gave no address by DHCP in time.')
+    expect(out[1]).toContain('Everything started so far was taken back.')
+    expect(existsSync(join(root, 'nm/conn'))).toBe(false)
+    expect(gadgetGone()).toBe(true)
+  })
+
+  it('says NetworkManager refused the connection, and removes it', () => {
+    const out = run(['start', 'ecm'], { FAKE_NM_UP_FAIL: '1' })
+    expect(out[0]).toBe('RC=1')
+    expect(out[1]).toContain('NetworkManager refused the connection.')
+    expect(existsSync(join(root, 'nm/conn'))).toBe(false)
+    expect(gadgetGone()).toBe(true)
+  })
+
+  it('says NetworkManager would not take the connection when the add is refused', () => {
+    const out = run(['start', 'ecm'], { FAKE_NM_ADD_FAIL: '1' })
+    expect(out[1]).toContain('NetworkManager would not take the connection.')
+    expect(gadgetGone()).toBe(true)
+  })
+
+  it('keeps Wi-Fi\'s default route: it says so, and shows Connected only after a ping through usb0 answers', () => {
+    const out = run(['start', 'ecm'], { FAKE_DEFAULT: 'default via 10.0.0.1 dev wlan0' })
+    expect(out[1]).toContain('Wi-Fi keeps its own route.')
+    expect(logLines().some((l) => l.includes('default via 192.168.8.1'))).toBe(false)
+    run(['stop'])
+    expect(existsSync(join(root, 'nm/conn'))).toBe(false)
+  })
+
+  it('shows not connected, and removes the connection, when no test address answers', () => {
+    const out = run(['start', 'ecm'], { FAKE_PING_OK: '' })
+    expect(out[0]).toBe('RC=1')
+    expect(out[1]).toContain('The internet did not answer through the computer.')
+    expect(existsSync(join(root, 'nm/conn'))).toBe(false)
+    expect(gadgetGone()).toBe(true)
+  })
+
+  it('a leftover connection from before is removed by its name before the next start', () => {
+    mkdirSync(join(root, 'nm'), { recursive: true })
+    writeFileSync(join(root, 'nm/conn'), 'rk3326-studio-usb\n')
+    writeFileSync(join(root, 'nm/up'), '')
+    const run0 = join(root, 'run/rk3326-studio-usb-net')
+    mkdirSync(run0, { recursive: true })
+    writeFileSync(join(run0, 'state'), 'nm-connection rk3326-studio-usb\n')
+    expect(run(['start', 'ecm'])[0]).toBe('RC=0')
+    const lines = logLines()
+    expect(lines.indexOf('nmcli connection delete rk3326-studio-usb')).toBeLessThan(lines.indexOf(NM_ADD))
+    expect(lines.filter((l) => l.startsWith('nmcli connection delete')).every((l) => l === 'nmcli connection delete rk3326-studio-usb')).toBe(true)
+  })
+
+  it('Stop takes down and deletes the connection before the gadget goes', () => {
+    expect(run(['start', 'ecm'])[0]).toBe('RC=0')
+    expect(run(['stop'])[0]).toBe('STOP=0')
+    const lines = logLines()
+    const at = (x: string): number => lines.indexOf(x)
+    expect(at('nmcli connection down rk3326-studio-usb')).toBeGreaterThanOrEqual(0)
+    expect(at('nmcli connection down rk3326-studio-usb')).toBeLessThan(at('nmcli connection delete rk3326-studio-usb'))
+    expect(at('nmcli connection delete rk3326-studio-usb')).toBeLessThan(at(`rmdir ${gadgetDir()}`))
+    expect(gadgetGone()).toBe(true)
+  })
+
+  it('touches no other connection and no NetworkManager file: every nmcli call names our connection or the device usb0', () => {
+    run(['start', 'ecm'], { FAKE_NM_UNMANAGED: '1' })
+    run(['stop'])
+    const nm = logLines().filter((l) => l.startsWith('nmcli'))
+    expect(nm.length).toBeGreaterThan(3)
+    for (const l of nm) {
+      expect(/connection/.test(l) ? l.includes('rk3326-studio-usb') : true, l).toBe(true)
+      expect(l).not.toMatch(/conf|restart|reload|wlan|eth0/)
+    }
+  })
+
+  it('check: NetworkManager running is enough, with no DHCP program', () => {
+    rmSync(join(bin, 'udhcpc'), { force: true })
+    expect(run(['check', 'ecm'])).toEqual(['MISSING<>'])
+    expect(run(['check', 'ecm'], { FAKE_NM_RUNNING: '0' }).join('\\n')).toContain('No DHCP program is installed')
+  })
+
+  for (const sh of SHELLS) {
+    it(`connects and stops under ${sh.name}`, () => {
+      if (!sh.cmd[0]) return
+      expect(run(['start', 'ecm'], {}, sh.cmd)[0]).toBe('RC=0')
+      expect(run(['stop'], {}, sh.cmd)[0]).toBe('STOP=0')
+      expect(gadgetGone()).toBe(true)
+    })
+  }
 })
 
 d('use the computer\'s internet: the screen', () => {

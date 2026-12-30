@@ -27,8 +27,11 @@ USB_NET_UDCDIR="$FS/sys/class/udc"
 USB_NET_DEV_MAC="02:4b:33:00:00:01"
 USB_NET_HOST_MAC="02:4b:33:00:00:02"
 USB_NET_TESTS="1.1.1.1 8.8.8.8"
-USB_NET_WAIT=10
-if [ -n "$FS" ]; then USB_NET_WAIT="${RK3326_STUDIO_TEST_USB_WAIT:-10}"; fi
+USB_NET_NMCON="rk3326-studio-usb"
+USB_NET_WAIT=20
+if [ -n "$FS" ]; then USB_NET_WAIT="${RK3326_STUDIO_TEST_USB_WAIT:-20}"; fi
+USB_NET_NM=0
+USB_NET_GW=""
 USB_NET_WHY=""
 USB_NET_MISSING=""
 USB_NET_UDC=""
@@ -140,10 +143,9 @@ uin_check() { # ecm|rndis
   uin_has_module libcomposite || uin_miss "The kernel module libcomposite is not there."
   uin_has_module "usb_f_$fn" || uin_miss "The kernel module usb_f_$fn is not there."
   as_root true >/dev/null 2>&1 || uin_miss "Root access without a password (sudo -n) is not there."
-  [ -n "$USB_NET_CLIENT" ] || uin_miss "No DHCP program is installed (udhcpc or dhclient)."
+  uin_nm_on || [ -n "$USB_NET_CLIENT" ] || uin_miss "No DHCP program is installed (udhcpc or dhclient), and NetworkManager is not running."
   command -v ip >/dev/null 2>&1 || uin_miss "The ip command is not installed."
   command -v ping >/dev/null 2>&1 || uin_miss "The ping command is not installed."
-  [ -d "$FS/run/NetworkManager" ] && uin_miss "NetworkManager runs this system's network. This start cannot share with it."
   [ -n "$USB_NET_MISSING" ] && return 1
   return 0
 }
@@ -184,6 +186,11 @@ uin_timed() {
 uin_probe() { # gateway
   local t
   for t in $USB_NET_TESTS; do
+    if [ "$USB_NET_NM" = 1 ]; then
+      # NetworkManager gave usb0 its own default route (metric 900), so the ping can leave through usb0 without any route of ours.
+      as_root ping -c 1 -W 5 -I "$USB_NET_IF" "$t" >/dev/null 2>&1 && return 0
+      continue
+    fi
     uin_put_line "hostroute $t"
     if ! as_root ip route add "$t/32" via "$1" dev "$USB_NET_IF" >/dev/null 2>&1; then
       USB_NET_WHY="Could not set a test route to $t."
@@ -198,6 +205,92 @@ uin_probe() { # gateway
   return 1
 }
 
+# Without NetworkManager: the address and the default route are ours, set here.
+uin_plain_setup() {
+  local ip mask prefix gw
+  uin_put_line "up"
+  uin_try "The network device would not come up." ip link set dev "$USB_NET_IF" up || return 1
+  uin_put_line "script"
+  if ! uin_write_script; then uin_fail "The DHCP script could not be written."; return 1; fi
+  uin_dhcp
+  if ! as_root test -s "$USB_NET_LEASE"; then
+    uin_fail "The computer gave no address by DHCP in time. Check its sharing switch, then try again."
+    return 1
+  fi
+  ip=$(uin_lease_value ip); mask=$(uin_lease_value mask); gw=$(uin_lease_value router)
+  uin_ipv4 "$ip" || { uin_fail "The computer gave an address that cannot be used."; return 1; }
+  prefix=$(uin_prefix "$mask") || { uin_fail "The computer's address had no usable mask."; return 1; }
+  uin_ipv4 "$gw" || { uin_fail "The computer gave no router address."; return 1; }
+  uin_put_line "addr $ip/$prefix"
+  uin_try "The address could not be set on the network device." ip addr add "$ip/$prefix" dev "$USB_NET_IF" || return 1
+  if [ -z "$(ip route show default 2>/dev/null)" ]; then
+    # No Wi-Fi route: this connection becomes the default route. With Wi-Fi on, its route stays as it is.
+    uin_put_line "defaultroute $gw"
+    uin_try "The default route could not be set." ip route add default via "$gw" dev "$USB_NET_IF" || return 1
+    USB_NET_WHY="Connected. An address on the internet answered through the computer. The handheld uses this connection."
+  else
+    USB_NET_WHY="Connected. An address on the internet answered through the computer. Wi-Fi keeps its own route."
+  fi
+  USB_NET_GW="$gw"
+  return 0
+}
+
+# NetworkManager (dArkOS installs and enables it: bootstrap_rootfs.sh). Used first when it runs. Our connection is made
+# in memory only (save no) with a fixed name, so a restart leaves nothing. Nothing else is touched: no other connection,
+# no NetworkManager.conf, no restart of the service.
+uin_nm_on() {
+  command -v nmcli >/dev/null 2>&1 || return 1
+  [ "$(as_root nmcli -t -f RUNNING general 2>/dev/null | head -n 1)" = running ]
+}
+
+# Removes our connection by its name, and nothing else. Safe when it is not there.
+uin_nm_delete() {
+  command -v nmcli >/dev/null 2>&1 || return 0
+  as_root nmcli connection down "$USB_NET_NMCON" >/dev/null 2>&1
+  as_root nmcli connection delete "$USB_NET_NMCON" >/dev/null 2>&1
+  return 0
+}
+
+# The state of the USB device as NetworkManager sees it ("connected", "unmanaged", ...). Empty until it is seen.
+uin_nm_state() { as_root nmcli -t -f DEVICE,STATE device status 2>/dev/null | sed -n 's/^usb0:\(.*\)$/\1/p' | head -n 1; }
+uin_nm_addr() { as_root nmcli -t -f IP4.ADDRESS,IP4.GATEWAY device show "$USB_NET_IF" 2>/dev/null | sed -n 's/^IP4\.ADDRESS[^:]*:\(.*\)$/\1/p' | head -n 1; }
+uin_nm_gw() { as_root nmcli -t -f IP4.ADDRESS,IP4.GATEWAY device show "$USB_NET_IF" 2>/dev/null | sed -n 's/^IP4\.GATEWAY:\(.*\)$/\1/p' | head -n 1; }
+
+# Brings usb0 up through NetworkManager: a connection with an automatic address, a route metric worse than Wi-Fi's
+# (900), no DNS change, and a DHCP time limit. A device NetworkManager does not manage is made managed for this start,
+# and set back at Stop.
+uin_nm_start() {
+  local i st addr ip gw
+  USB_NET_WHY=""
+  uin_nm_delete
+  st=$(uin_nm_state); i=0
+  while [ -z "$st" ] && [ "$i" -lt "$USB_NET_WAIT" ]; do sleep 1; i=$((i + 1)); st=$(uin_nm_state); done
+  [ -n "$st" ] || { uin_fail "NetworkManager does not see the USB device."; return 1; }
+  if [ "$st" = unmanaged ]; then
+    uin_put_line "nm-unmanaged $USB_NET_IF"
+    uin_try "NetworkManager would not manage the USB device." nmcli device set "$USB_NET_IF" managed yes || return 1
+  fi
+  uin_put_line "nm-connection $USB_NET_NMCON"
+  uin_try "NetworkManager would not take the connection." nmcli connection add type ethernet ifname "$USB_NET_IF" con-name "$USB_NET_NMCON" save no autoconnect no ipv4.method auto ipv4.route-metric 900 ipv4.ignore-auto-dns yes ipv4.may-fail yes ipv4.dhcp-timeout 20 ipv6.method disabled || return 1
+  if ! uin_timed nmcli connection up "$USB_NET_NMCON" ifname "$USB_NET_IF" >/dev/null 2>&1; then
+    uin_fail "NetworkManager refused the connection."
+    return 1
+  fi
+  addr=$(uin_nm_addr); i=0
+  while [ -z "$addr" ] && [ "$i" -lt "$USB_NET_WAIT" ]; do sleep 1; i=$((i + 1)); addr=$(uin_nm_addr); done
+  [ -n "$addr" ] || { uin_fail "The computer gave no address by DHCP in time. Check its sharing switch, then try again."; return 1; }
+  ip=${addr%/*}
+  uin_ipv4 "$ip" || { uin_fail "The computer gave an address that cannot be used."; return 1; }
+  gw=$(uin_nm_gw)
+  USB_NET_GW="$gw"
+  if ip route show default 2>/dev/null | sed '/^$/d' | grep -q -v ' dev usb0'; then
+    USB_NET_WHY="Connected. An address on the internet answered through the computer. Wi-Fi keeps its own route."
+  else
+    USB_NET_WHY="Connected. An address on the internet answered through the computer. The handheld uses this connection."
+  fi
+  return 0
+}
+
 # ---- Start. Returns 0 when connected. USB_NET_WHY says what happened (the failed step, or what is connected). ----
 
 uin_start() { # ecm|rndis
@@ -207,7 +300,8 @@ uin_start() { # ecm|rndis
   USB_NET_UDC=$(uin_first_name "$USB_NET_UDCDIR") || USB_NET_UDC=""
   USB_NET_CLIENT=$(uin_client) || USB_NET_CLIENT=""
   [ -n "$USB_NET_UDC" ] || { USB_NET_WHY="The USB port is not in device mode. Nothing was changed."; return 1; }
-  [ -n "$USB_NET_CLIENT" ] || { USB_NET_WHY="No DHCP program is installed (udhcpc or dhclient). Nothing was changed."; return 1; }
+  if uin_nm_on; then USB_NET_NM=1; else USB_NET_NM=0; fi
+  if [ "$USB_NET_NM" != 1 ] && [ -z "$USB_NET_CLIENT" ]; then USB_NET_WHY="No DHCP program is installed (udhcpc or dhclient), and NetworkManager is not running. Nothing was changed."; return 1; fi
   if [ -e "$USB_NET_STATE" ] || [ -d "$USB_NET_G" ]; then
     # A leftover from an earlier start (the same boot): take it back first, then start again.
     uin_stop
@@ -245,30 +339,12 @@ uin_start() { # ecm|rndis
   t=0
   while ! uin_carrier && [ "$t" -lt "$USB_NET_WAIT" ]; do sleep 1; t=$((t + 1)); done
   uin_carrier || { uin_fail "The computer did not answer over the cable. Turn on its sharing switch (the guide says where), keep the cable in, then try again."; return 1; }
-  uin_put_line "up"
-  uin_try "The network device would not come up." ip link set dev "$USB_NET_IF" up || return 1
-  uin_put_line "script"
-  if ! uin_write_script; then uin_fail "The DHCP script could not be written."; return 1; fi
-  uin_dhcp
-  if ! as_root test -s "$USB_NET_LEASE"; then
-    uin_fail "The computer gave no address by DHCP in time. Check its sharing switch, then try again."
-    return 1
-  fi
-  ip=$(uin_lease_value ip); mask=$(uin_lease_value mask); gw=$(uin_lease_value router)
-  uin_ipv4 "$ip" || { uin_fail "The computer gave an address that cannot be used."; return 1; }
-  prefix=$(uin_prefix "$mask") || { uin_fail "The computer's address had no usable mask."; return 1; }
-  uin_ipv4 "$gw" || { uin_fail "The computer gave no router address."; return 1; }
-  uin_put_line "addr $ip/$prefix"
-  uin_try "The address could not be set on the network device." ip addr add "$ip/$prefix" dev "$USB_NET_IF" || return 1
-  if [ -z "$(ip route show default 2>/dev/null)" ]; then
-    # No Wi-Fi route: this connection becomes the default route. With Wi-Fi on, its route stays as it is.
-    uin_put_line "defaultroute $gw"
-    uin_try "The default route could not be set." ip route add default via "$gw" dev "$USB_NET_IF" || return 1
-    USB_NET_WHY="Connected. An address on the internet answered through the computer. The handheld uses this connection."
+  if [ "$USB_NET_NM" = 1 ]; then
+    uin_nm_start || return 1
   else
-    USB_NET_WHY="Connected. An address on the internet answered through the computer. Wi-Fi keeps its own route."
+    uin_plain_setup || return 1
   fi
-  uin_probe "$gw"
+  uin_probe "$USB_NET_GW"
   rc=$?
   if [ "$rc" -eq 0 ]; then
     USB_NET_WHY="$USB_NET_WHY Nothing is saved. A restart leaves nothing."
@@ -289,9 +365,9 @@ uin_recheck() {
     uin_fail "The cable came out, or the computer stopped answering."
     return 1
   fi
-  local gw
-  gw=$(uin_lease_value router)
-  if uin_probe "$gw"; then
+  # The mode is read from the state, so a Check again in another run of the screen code knows it.
+  if as_root grep -q '^nm-connection ' "$USB_NET_STATE" 2>/dev/null; then USB_NET_NM=1; else USB_NET_NM=0; fi
+  if uin_probe "$USB_NET_GW"; then
     USB_NET_WHY="Connected. An address on the internet answered through the computer. Nothing is saved. A restart leaves nothing."
     return 0
   fi
@@ -306,6 +382,9 @@ uin_stop() {
   local lines k v d m
   USB_NET_STOP_WHY=""
   lines=$(as_root cat "$USB_NET_STATE" 2>/dev/null)
+  # NetworkManager first: our connection goes by its name, and a device made managed for this start is set back.
+  uin_nm_delete
+  if printf '%s\n' "$lines" | grep -q '^nm-unmanaged usb0$'; then as_root nmcli device set "$USB_NET_IF" managed no >/dev/null 2>&1; fi
   if [ -z "$lines" ] && [ ! -d "$USB_NET_G" ]; then
     as_root rm -f -- "$USB_NET_STATE" >/dev/null 2>&1
     as_root rmdir "$USB_NET_RUN" >/dev/null 2>&1

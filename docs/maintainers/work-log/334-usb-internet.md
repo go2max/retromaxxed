@@ -7,11 +7,11 @@ A screen in the handheld app, **Use the computer's internet**. Off by default, f
 Files: `handheld/screens/47-computer-internet.sh`, `test/handheld-computer-internet.test.ts` (39 tests on a fake root), the menu test in `test/handheld-script.test.ts`, the screen order in `test/handheld.test.ts`, the page count in `test/guide-links.test.ts`, `docs/guide/computer-internet.md`.
 
 Decisions:
-- Nothing persistent: state in `/run`, and configfs. No boot.ini, device tree or system file.
+- Nothing persistent: state in `/run`, configfs, and NetworkManager's in-memory connection (`save no`: a restart leaves nothing). No boot.ini, device tree or system file.
 - State is written before each change, so a half-way failure is still undone.
 - Fixed made-up MACs (`02:4b:33:00:00:01` and `…:02`).
 - Wi-Fi's route is never touched: a default route is added only when there is none.
-- No public dArkOS source I could read names a DHCP client: udhcpc and dhclient are supported, anything else stops with a message.
+- dArkOS installs and enables NetworkManager (`bootstrap_rootfs.sh` lines 71 and 78), so NetworkManager is used first when it runs: an in-memory connection `rk3326-studio-usb` (`save no`, `autoconnect no`, route metric 900, no DNS change). Its checks use `ping -I usb0`, which works because NetworkManager gives usb0 its own default route. Without it: udhcpc, then dhclient, with our own address and route (host-route checks).
 
 Not done, not tested: a real handheld, any computer, DNS, and whether the port is in device mode (the screen says so if not). libcomposite is not in the findings file; the screen checks for it. If the app is killed rather than stopped, the gadget stays until restart or the next start.
 
