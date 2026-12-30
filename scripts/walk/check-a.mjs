@@ -239,8 +239,19 @@ async function pressVerify(page, app) {
   return `pressed: with no list Check games is off; with the made-up file matching its list it says "Matches the list"; with the file changed it is listed under "Not on this list" (screen: ${faulty.slice(faulty.indexOf('Not on this list'), faulty.indexOf('Not on this list') + 120)})`
 }
 
-const PRESS = { 'why-no-save': pressWhyNoSave, 'bios-check': pressBios, 'arcade-sets': pressArcade, 'verify-games': pressVerify }
-const THESE = ['verify-games']
+/** Presses "Check the card for errors" on the sample card's partition. The sample has no real device, so the check must refuse, plainly. */
+async function pressCardErrors(page) {
+  await page.getByRole('button', { name: 'Check for errors' }).click()
+  await page.waitForTimeout(2500)
+  const text = await screenText(page)
+  const after = text.slice(text.indexOf('Check for errors') + 'Check for errors'.length).trim().slice(0, 260)
+  if (!after || /Checking\. This only reads/.test(after)) throw new Error('no answer after a press: ' + after)
+  if (/errors found|no errors|Checked and/i.test(after) && !/couldn.t|could not|can.t|isn.t/i.test(after)) throw new Error('the sample has no device, yet the screen claims a result: ' + after)
+  return `pressed on the sample partition (no real device, so no check runs): the screen says "${after}"; the error-found path is not pressed (it needs a real FAT or exFAT partition)`
+}
+
+const PRESS = { 'why-no-save': pressWhyNoSave, 'bios-check': pressBios, 'arcade-sets': pressArcade, 'verify-games': pressVerify, 'card-errors': pressCardErrors }
+const THESE = ['card-errors']
 
 const results = []
 let faults = 0
