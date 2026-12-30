@@ -257,7 +257,7 @@ export function writeSaved(path: string, saved: SavedNewCards): Promise<void> {
 /** Builds the facts the pure steps judge from. Nothing here is a remembered disk number. */
 export async function seenFor(
   drive: Drive,
-  ctx: { work: NewCardsWork; savedCopy: CopyRef | null; systemPrint: CardPrint | null; gamesPrint: CardPrint | null; acceptedId: string | null; acceptedSize: number | null }
+  ctx: { work: NewCardsWork; savedCopy: CopyRef | null; systemPrint: CardPrint | null; gamesPrint: CardPrint | null; accepted: { id: string; size: number; partitions: Partition[] } | null }
 ): Promise<CardSeen> {
   // Recognised by the OS's view (size, partitions), never by reading the raw card: that needs permission the app does not have.
   const layout: CardSeen['layout'] = drive.size && drive.size > 0 ? await ctx.work.layoutOf(drive) : 'unknown'
@@ -265,7 +265,8 @@ export async function seenFor(
   const isOldCard: CardSeen['isOldCard'] = ctx.savedCopy === null ? false : !readable ? 'unknown' : sameCard(ctx.savedCopy.source, drive)
   const isSystemCardOfThisRun: CardSeen['isSystemCardOfThisRun'] = ctx.systemPrint === null ? false : !readable ? 'unknown' : sameCard(ctx.systemPrint, drive)
   const isGamesCardOfThisRun: CardSeen['isGamesCardOfThisRun'] = ctx.gamesPrint === null ? false : !readable ? 'unknown' : sameCard(ctx.gamesPrint, drive)
-  const isAcceptedCard = ctx.acceptedId === drive.id && ctx.acceptedSize === drive.size
+  // The same id and size are not enough: another card of the same size can go in the same slot. Its partitions must match too.
+  const isAcceptedCard = ctx.accepted !== null && ctx.accepted.id === drive.id && sameCard({ id: drive.id, size: ctx.accepted.size, partitions: ctx.accepted.partitions }, drive)
   return {
     sizeBytes: drive.size ?? 0,
     layout,
@@ -299,7 +300,7 @@ export async function headHash(open_: () => Promise<{ read(b: Buffer, o: number,
  */
 export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged: boolean) {
   let saved_: SavedNewCards = saved
-  let acceptedDrive: { id: string; size: number } | null = null
+  let acceptedDrive: { id: string; size: number; partitions: Partition[] } | null = null
   let runningAbort: AbortController | null = null
   // Each Start gets its own stop switch the moment it is pressed, before anything is looked up, and keeps it for the
   // whole run. A Stop reaches all of them: a run in its first moment, one between two parts, and one still waiting for
@@ -343,7 +344,7 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
   }
 
   const seen = async (drive: Drive): Promise<CardSeen> =>
-    seenFor(drive, { work: host.work, savedCopy: saved_.copy, systemPrint: saved_.systemPrint, gamesPrint: saved_.gamesPrint, acceptedId: acceptedDrive?.id ?? null, acceptedSize: acceptedDrive?.size ?? null })
+    seenFor(drive, { work: host.work, savedCopy: saved_.copy, systemPrint: saved_.systemPrint, gamesPrint: saved_.gamesPrint, accepted: acceptedDrive })
 
   const claimed = async <T>(job: () => Promise<T>): Promise<T | 'busy'> => {
     if (!host.claimBusy()) return 'busy'
@@ -379,7 +380,7 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
       return
     }
     const card = await seen(drive)
-    acceptedDrive = card.readable ? { id: drive.id, size: drive.size ?? 0 } : null
+    acceptedDrive = card.readable ? { id: drive.id, size: drive.size ?? 0, partitions: drive.partitions } : null
     await apply({ type: 'card-seen', card })
     // The old card is ready: its room is said now, before the copy starts.
     if (saved_.state.step === 'old-card' && saved_.state.phase === 'ready') await roomFor(drive)
@@ -428,6 +429,12 @@ export function createNewCards(host: NewCardsHost, saved: SavedNewCards, damaged
     } else {
       if (!saved_.copy) outcome = { status: 'not-available' }
       else outcome = await host.work.writeGames(drive, saved_.copy, { systemPrint: saved_.systemPrint, formatted: saved_.gamesPending, gamesPrint: saved_.gamesPrint }, progress, controller.signal)
+    }
+    // Our own work may have changed the card's partitions (a format, a write). The accepted card is then the card as it
+    // stands now, so a stop or a failure can still go on without a second ERASE.
+    if (acceptedDrive) {
+      const now = await host.findCard(acceptedDrive.id)
+      if (now && now.size === acceptedDrive.size) acceptedDrive = { ...acceptedDrive, partitions: now.partitions }
     }
     await finish(drive, kind, outcome)
   }

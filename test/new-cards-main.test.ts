@@ -296,6 +296,21 @@ describe('new cards: the whole flow with fakes', () => {
     expect((await end.event({ type: 'check-card', driveId: 'old' })).page.lines.join(' ')).toMatch(/your old card/)
   })
 
+  it('a different card of the same size put in after ERASE was typed for another is not erased on that ERASE', async () => {
+    const w = world()
+    w.work.layoutOf = async (d) => (d.partitions.length > 0 ? 'games' : 'empty')
+    const gamesOn = (label: string): Partition[] => [{ label, filesystem: 'exfat', size: 15 * GB, mountPath: null }]
+    w.cards.set('X', drive('X', 16 * GB, gamesOn('MYGAMES')))
+    const c = createNewCards(w.host, { state: { ...initialState(), step: 'games-card', phase: 'waiting-for-card' }, copy: { file: join(root, 'c.img'), cardBytes: 32 * GB, head: 'OLD', source: printOf(drive('old', 32 * GB)) }, systemPrint: null, lookPending: false, gamesPrint: null, gamesPending: false }, false)
+    await c.event({ type: 'check-card', driveId: 'X' })
+    await c.event({ type: 'type-erase', text: 'ERASE' })
+    // The person does not pull the card through the app: another card of the same size is in the same slot.
+    w.cards.set('X', drive('X', 16 * GB, gamesOn('OTHERS')))
+    await c.event({ type: 'start' })
+    expect(w.calls.games, 'nothing is erased on the old ERASE').toBe(0)
+    expect(c.view().page.button?.id).not.toBe('stop')
+  })
+
   it('a card pulled during the copy is not used again until it is put back and ready', async () => {
     const w = world()
     w.work.nextCopy = { status: 'pulled' }
