@@ -123,17 +123,32 @@ async function pressCheckAgain() {
   await closeTool()
 }
 
-// ---- card-health: the history of a card (clean sample: no results yet, not "couldn't be read") ---------------------
+// ---- card-health: a damaged history must say it couldn't be read, not "No results are kept" -----------------------
+// The sample card cannot write a history the normal way (the file check refuses its partition name, the speed and
+// real-size tests refuse a folder). So a history file is made by hand in the app's format, under the sample's key.
+const SAMPLE_CARD_KEY = 'c9c7f801bc1f' // the key this app gives the sample card on this machine (logged once, see report)
 async function pressCardHealth() {
   const id = 'card-health'
+  const hist = join(outDir, 'c', 'RetroMaxxed', 'card-health')
+  mkdirSync(hist, { recursive: true })
+  const target = join(hist, `${SAMPLE_CARD_KEY}-1.json`)
+  writeFileSync(target, JSON.stringify({ version: 1, key: SAMPLE_CARD_KEY, slot: 1, names: ['Sample card'], label: null, lines: [] }, null, 2) + '\n')
   await openTool('Card health history')
   await page.waitForTimeout(2000)
-  const text = await screenText()
-  if (/couldn.t be read|could not be read/i.test(text)) fault(id, 'says the history could not be read on a clean card: ' + text.slice(0, 200))
-  else note(id, 'shown: ' + text.slice(0, 260))
+  const first = (await page.locator('body').innerText()).replace(/\n+/g, ' | ')
+  if (/couldn.t be read/.test(first)) fault(id, 'a valid history file is reported as unreadable')
+  await closeTool()
+  // Cut the history in half and open the tool again.
+  const whole = readFileSync(target)
+  writeFileSync(target, whole.subarray(0, Math.floor(whole.length / 2)))
+  await openTool('Card health history')
+  await page.waitForTimeout(2000)
+  const cut = (await page.locator('body').innerText()).replace(/\n+/g, ' | ')
+  if (/No results are kept/.test(cut)) fault(id, 'a cut history says "No results are kept" instead of "couldn\'t be read"')
+  else if (!/couldn.t be read/.test(cut)) fault(id, 'a cut history is not reported as unreadable: ' + cut.slice(-200))
+  else note(id, 'pass: cut history says: ' + cut.slice(cut.indexOf("A card's history"), cut.indexOf("A card's history") + 160))
   await closeTool()
 }
-
 
 // ---- hardware-compare: open it and read what the sample offers (its files need a real card) ------------------------
 async function pressHardwareCompare() {
@@ -199,6 +214,7 @@ const screenText = async () => {
 }
 /** Closes the open tool back to the Tools list. */
 async function closeTool() {
+  await page.getByText('Back to tools', { exact: true }).click().catch(() => {})
   await page.getByRole('tab', { name: 'Tools', exact: true }).click()
 }
 
