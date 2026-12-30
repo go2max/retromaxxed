@@ -128,8 +128,29 @@ async function pressWhyNoSave(page) {
   return `pressed: no game picked says "Choose a game first"; healthy ${game} says "${healthy}", no couldn't-read; an empty save made up for ${game} is named ("${(await page.locator('.result-verdict').innerText()).trim()}")`
 }
 
-const PRESS = { 'why-no-save': pressWhyNoSave }
-const THESE = ['why-no-save']
+/** Presses "BIOS files": check the card as it is, then with a file in the wrong place, then remove it. */
+async function pressBios(page) {
+  const card = sampleCard()
+  const games = join(card, 'EASYROMS')
+  const stray = join(games, 'tos.img')
+  const check = async () => {
+    await page.getByRole('button', { name: /^(Check the BIOS files|Check again)$/ }).click()
+    await page.getByRole('button', { name: 'Check again' }).waitFor({ timeout: 15000 })
+    await page.waitForTimeout(300)
+    return screenText(page)
+  }
+  const healthy = await check()
+  if (/couldn.t read|could not be read/i.test(healthy)) throw new Error('healthy card: the check says it could not read something: ' + healthy.slice(0, 300))
+  writeFileSync(stray, 'made-up bytes, not a real file\n')
+  const faulty = await check()
+  rmSync(stray)
+  const shownAfter = await check()
+  if (rd(games).includes('tos.img')) throw new Error('the made-up file is still on the card')
+  return `pressed: healthy card says "${healthy.slice(healthy.indexOf('No problems'), healthy.indexOf('No problems') + 60) || healthy.slice(0, 160)}"; a made-up tos.img on the top of the games folder: ${faulty.slice(faulty.indexOf('tos.img') - 80, faulty.indexOf('tos.img') + 160)}; after removal it says: ${shownAfter.slice(0, 120)}`
+}
+
+const PRESS = { 'why-no-save': pressWhyNoSave, 'bios-check': pressBios }
+const THESE = ['bios-check']
 
 const results = []
 let faults = 0
