@@ -414,7 +414,7 @@ export function App() {
             Help
           </button>
           <div className="side-about">
-            <p>Early version. Always asks before changing a card.</p>
+            <p>Always asks before changing a card.</p>
             <SettingsPlaceNote />
           </div>
           <HelpLevelControl />
