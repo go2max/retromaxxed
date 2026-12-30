@@ -501,7 +501,7 @@ RequiresMountsFor=@@ROMS_ROOT@@
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/rk3326-studio-boot before
-TimeoutStartSec=45
+TimeoutStartSec=90
 
 [Install]
 WantedBy=multi-user.target
