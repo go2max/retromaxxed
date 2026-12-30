@@ -23,6 +23,10 @@ Each step has one main green button. Next to it, or below it, there is a quiet l
 
 At the end the page says that your cards are ready. Start the handheld with them and try a few games and saves. Keep the old card and its copy until you are sure everything is there.
 
+## Both cards at once
+
+If the app finds two empty new cards in the reader, the system-card step offers **Write both cards now**. The page then asks which card becomes the system card, and writes both cards at the same time, each with its own ERASE and its own Stop.
+
 ## When a card is turned away
 
 The page says why, beside the card you chose. Examples: the card is your old card, it is too small, or it has files on it that are not ours. Nothing is changed on a card that is turned away. Choose the right card from the list.
