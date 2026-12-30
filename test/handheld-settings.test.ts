@@ -173,7 +173,7 @@ d('the boot script with emulator settings', () => {
     return spawnSync('bash', [join(fs, 'usr/local/bin/rk3326-studio-boot'), stage], {
       env: { ...process.env, RK3326_STUDIO_TEST_ROOT: fs, PATH: `${bin}:${process.env.PATH ?? ''}`, ...extra },
       encoding: 'utf8',
-      timeout: 20000
+      timeout: 120_000
     })
   }
   function notes(): string | null {

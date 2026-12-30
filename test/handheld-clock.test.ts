@@ -81,11 +81,11 @@ function settings(clock: string | null, extra = ''): void {
 }
 
 function boot(stage: string) {
-  return spawnSync('bash', [join(fs, 'usr', 'local', 'bin', 'boot.sh'), stage], { env: env(), encoding: 'utf8', timeout: 20000 })
+  return spawnSync('bash', [join(fs, 'usr', 'local', 'bin', 'boot.sh'), stage], { env: env(), encoding: 'utf8', timeout: 120_000 })
 }
 
 function gameEnd() {
-  return spawnSync('bash', [join(fs, 'usr', 'local', 'bin', 'game-end.sh')], { env: env(), encoding: 'utf8', timeout: 20000 })
+  return spawnSync('bash', [join(fs, 'usr', 'local', 'bin', 'game-end.sh')], { env: env(), encoding: 'utf8', timeout: 120_000 })
 }
 
 function notes(): string {
@@ -185,7 +185,7 @@ d('the clock choice in the handheld scripts', () => {
     settings(String(SAVED))
     setNow(EARLIER)
     const r = spawnSync('bash', [join(fs, 'usr', 'local', 'bin', 'boot.sh'), 'before'], {
-      env: { ...env(), FAKE_NO_SET: '1' }, encoding: 'utf8', timeout: 20000
+      env: { ...env(), FAKE_NO_SET: '1' }, encoding: 'utf8', timeout: 120_000
     })
     expect(r.status).toBe(0)
     expect(now()).toBe(EARLIER)

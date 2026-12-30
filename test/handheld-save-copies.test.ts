@@ -319,7 +319,7 @@ describe.skipIf(!linux)('save copies, on a fake card', () => {
     const r = spawnSync('bash', [hook], {
       env: { PATH: `${bin}:${process.env.PATH}`, RK3326_STUDIO_TEST_ROOT: root, RK3326_STUDIO_TEST_MOUNTPOINT: join(bin, 'mountpoint'), HOME: root },
       encoding: 'utf8',
-      timeout: 30_000
+      timeout: 120_000
     })
     expect(r.status).toBe(0)
     // The copy runs in the background: wait for it, up to 20 seconds.

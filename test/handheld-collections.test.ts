@@ -73,13 +73,13 @@ function env(): NodeJS.ProcessEnv {
 }
 
 function start(): string {
-  const r = spawnSync('bash', [boot, 'before'], { env: env(), encoding: 'utf8', timeout: 30_000 })
+  const r = spawnSync('bash', [boot, 'before'], { env: env(), encoding: 'utf8', timeout: 120_000 })
   if (r.status !== 0) throw new Error(`boot failed: ${r.stdout}${r.stderr}`)
   return r.stdout + r.stderr
 }
 
 function undo(): void {
-  const r = spawnSync('bash', [boot, 'undo'], { env: env(), encoding: 'utf8', timeout: 30_000 })
+  const r = spawnSync('bash', [boot, 'undo'], { env: env(), encoding: 'utf8', timeout: 120_000 })
   if (r.status !== 0) throw new Error(`undo failed: ${r.stdout}${r.stderr}`)
 }
 

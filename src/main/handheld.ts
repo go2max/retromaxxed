@@ -18,6 +18,7 @@ import { readBorderPicture, readBorders, recordBorderCheck, saveBorder, type Bor
 import { borderScreenOf, borderShapeOf, checkBorder, MAX_BORDER_BYTES, BORDER_CORES, BORDER_SCREENS, type BorderCore, type BorderScreen, type BorderShape, type DecodedPicture } from '../core/border'
 import { cardScreenSize } from '../core/card-screen'
 import { checkLine, type LayoutLine } from '../core/button-layouts'
+import { readFacts } from '../core/handheld-facts'
 import { addBackground, HELPER_FILE, installHelper, isZoneName, readConsoleMenu, readHandheld, readHandheldReport, readWifiCheck, removeBackground, requestRemoval, saveConsoleMenu, saveSettings, type ConsoleMenuStatus } from '../core/handheld'
 import type { GameCheckReport, GameFix, HandheldSettings } from '../core/handheld-types'
 import { lastPlayedByGame, playReport, readPlays, suggestNext, writeBadges, writeSuggestions } from '../core/play'
@@ -412,6 +413,12 @@ export function registerHandheld(deps: HandheldDeps): void {
   ipcMain.handle('handheld:wifi', async (_event, id: unknown) => {
     const drive = await deps.findDrive(id)
     return drive ? readWifiCheck(drive) : null
+  })
+
+  // The facts file only reads two small things on the card, so it does not take the busy flag.
+  ipcMain.handle('handheld:facts', async (_event, id: unknown) => {
+    const drive = await deps.findDrive(id)
+    return drive ? readFacts(drive) : null
   })
 
   // The save setting comes only with a yes to the install: null (not now, or a choice already on the card) writes nothing.

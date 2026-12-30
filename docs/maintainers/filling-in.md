@@ -74,6 +74,7 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `help-level/HelpLevelControl.tsx` | help-level | 1 radio | 18 | Typed by the person | Nothing is filled in yet |
 | `handheld/ConsoleMenu.tsx` | handheld | 2 checkbox, 1 radio | 158, 175, 199 | Typed by the person | Nothing is filled in yet |
 | `handheld/HandheldTab.tsx` | handheld | 4 checkbox, 7 text, 5 radio | 96, 102, 173, 186, 220, 238, 289, 298, 322, 374, 391, 408, 413, 432, 441, 528 | Time zone: this computer's zone, in both ways, when the card has no zone and the person has not chosen. Startup volume: the card's own value, shown only, never filled in. Clock: on by default in both ways, with the reason and Change, written only with Save; a card set to off stays off. | Clock and volume are never filled in here, and the zone is filled in only as described |
+| `handheld/ProjectFacts.tsx` | handheld | none (reads only; nothing is typed) | — | Nothing is filled in. The text shown is the file the handheld wrote, as it is | Nothing to fill in: the person copies it, and nothing is sent |
 | `handheld/ConsoleCores.tsx` | handheld | 1 checkbox, 2 selects | — | Emulator and core: the ones the handheld itself reported as set now, in both ways. Without a report nothing is shown | Which consoles change is always ticked by the person |
 | `handheld/ButtonLayouts.tsx` | handheld | 1 picture of the buttons, 2 radio buttons, 2 text fields, 1 select | — | The layout in effect: the game's own, the console's, or the normal one. Nothing is pre-filled except the console's name from the list | Which button does which job is always chosen by the person; "Back to normal" is always asked |
 | `handheld/Borders.tsx` | handheld | 1 select, 1 file picker, 1 set button, 1 off link | — | The console's border: whether one is set. Nothing is pre-filled | The picture is always chosen by the person; "Off" is always asked |
@@ -350,6 +351,9 @@ Every text the handheld shows in a dialog: menu entries, questions, messages and
 | `handheld/screens/65-find-duplicates.sh` | = 1 ] && echo on || echo off) |
 | `handheld/screens/65-find-duplicates.sh` | Put away games (…) |
 | `handheld/screens/65-find-duplicates.sh` | The games could not be read. Nothing was changed. |
+| `handheld/screens/55-facts.sh` | Facts for the project |
+| `handheld/screens/55-facts.sh` | The file is on the games card, in the RK3326 Studio folder. Open the desktop app to copy it. Nothing was sent. |
+| `handheld/screens/55-facts.sh` | The facts file couldn't be written to the card. Nothing was sent. Try again later. |
 
 ## Likely entry in lists (handheld)
 

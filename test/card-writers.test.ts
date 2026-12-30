@@ -148,6 +148,8 @@ const NOT_CARD = new Set<string>([
   'handheld:read',
   'handheld:tool-name',
   'handheld:wifi',
+  // The facts file the handheld wrote for the project: read only, shown with a Copy button. Nothing is sent.
+  'handheld:facts',
   'help-level:get',
   'help-level:set',
   // This computer's country, read only: the region the duplicates page suggests. Nothing is sent or written.
