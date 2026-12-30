@@ -1,7 +1,9 @@
 import { useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { nextTabIndex } from './tab-keys'
 
 export type TabId = 'overview' | 'games' | 'saves' | 'handheld' | 'play' | 'backup' | 'history' | 'logs' | 'tools' | 'files'
 
+/** The card's sections, in order. One list: the sidebar shows it under the open card; below 760 px a bar shows it. */
 const TABS: { id: TabId; label: string }[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'games', label: 'Games' },
@@ -15,70 +17,86 @@ const TABS: { id: TabId; label: string }[] = [
   { id: 'files', label: 'Hardware' }
 ]
 
-/** Accessible tab strip: arrow keys, Home and End move and select; only the selected tab is in the Tab order. */
+export const SECTION_IDS: readonly TabId[] = TABS.map((tab) => tab.id)
+
+/**
+ * The accessible list of sections: arrow keys, Home and End move and select; only the selected one is in the Tab order.
+ * Vertical (the sidebar) uses Up and Down; the bar uses Left and Right. Left and Right also work in the sidebar.
+ */
+export function SectionTabs({
+  value,
+  onChange,
+  vertical = false
+}: {
+  value: TabId
+  onChange: (id: TabId) => void
+  vertical?: boolean
+}) {
+  const buttons = useRef<Partial<Record<TabId, HTMLButtonElement | null>>>({})
+
+  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const next = nextTabIndex(event.key, index, TABS.length, vertical)
+    if (next === null) return
+    event.preventDefault()
+    const tab = TABS[next]
+    if (!tab) return
+    onChange(tab.id)
+    buttons.current[tab.id]?.focus()
+  }
+
+  return (
+    <div
+      role="tablist"
+      aria-label="Card sections"
+      aria-orientation={vertical ? 'vertical' : 'horizontal'}
+      className={vertical ? 'section-list' : 'tablist'}
+    >
+      {TABS.map((tab, index) => (
+        <button
+          key={tab.id}
+          ref={(el) => {
+            buttons.current[tab.id] = el
+          }}
+          type="button"
+          role="tab"
+          id={`tab-${tab.id}`}
+          aria-selected={value === tab.id}
+          aria-controls={`panel-${tab.id}`}
+          tabIndex={value === tab.id ? 0 : -1}
+          className={vertical ? 'section-tab' : 'tab'}
+          onClick={() => onChange(tab.id)}
+          onKeyDown={(event) => onKeyDown(event, index)}
+        >
+          {tab.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** The panel of the shown section. With `bar`, the horizontal bar of sections comes above it (narrow windows). */
 export function Tabs({
   value,
   onChange,
-  panels
+  panels,
+  bar = true
 }: {
   value: TabId
   onChange: (id: TabId) => void
   panels: Record<TabId, ReactNode>
+  bar?: boolean
 }) {
-  const buttons = useRef<Partial<Record<TabId, HTMLButtonElement | null>>>({})
-
-  const select = (index: number) => {
-    const next = TABS[(index + TABS.length) % TABS.length]
-    if (!next) return
-    onChange(next.id)
-    buttons.current[next.id]?.focus()
-  }
-
-  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    switch (event.key) {
-      case 'ArrowRight':
-        select(index + 1)
-        break
-      case 'ArrowLeft':
-        select(index - 1)
-        break
-      case 'Home':
-        select(0)
-        break
-      case 'End':
-        select(TABS.length - 1)
-        break
-      default:
-        return
-    }
-    event.preventDefault()
-  }
-
   return (
     <div className="tabs-wrap">
-      <div role="tablist" aria-label="Card sections" className="tablist">
-        {TABS.map((tab, index) => (
-          <button
-            key={tab.id}
-            ref={(el) => {
-              buttons.current[tab.id] = el
-            }}
-            type="button"
-            role="tab"
-            id={`tab-${tab.id}`}
-            aria-selected={value === tab.id}
-            aria-controls={`panel-${tab.id}`}
-            tabIndex={value === tab.id ? 0 : -1}
-            className="tab"
-            onClick={() => onChange(tab.id)}
-            onKeyDown={(event) => onKeyDown(event, index)}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-      <div role="tabpanel" id={`panel-${value}`} aria-labelledby={`tab-${value}`} tabIndex={0} className="panel">
-        {panels[value]}
+      {bar && <SectionTabs value={value} onChange={onChange} />}
+      {value !== 'tools' && (
+        <div role="tabpanel" id={`panel-${value}`} aria-labelledby={`tab-${value}`} tabIndex={0} className="panel">
+          {panels[value]}
+        </div>
+      )}
+      {/* The Tools panel stays mounted (hidden) when another section is shown: an open or running tool keeps its state. */}
+      <div role="tabpanel" id="panel-tools" aria-labelledby="tab-tools" tabIndex={0} className="panel" hidden={value !== 'tools'}>
+        {panels.tools}
       </div>
     </div>
   )

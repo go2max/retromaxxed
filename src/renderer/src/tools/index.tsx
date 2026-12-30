@@ -118,28 +118,35 @@ export function ToolsTab({
   }, [openId])
   // While a tool is open, its card stays on screen (see card-hold.ts): a card that drops out of one poll keeps its result.
   useEffect(() => (openId === null ? undefined : holdCard(driveId)), [openId, driveId])
-  const open = tools.find((tool) => tool.id === openId)
-  const shown = tools.filter((tool) => matchesText([tool.title, tool.summary], text))
-
-  if (open) {
-    const run = async (action: string, args?: unknown) => {
+  // One stable function per open tool. A screen puts it in an effect (the status read on open), so a new one on every
+  // render would start that read again and again, and Escape would wait for it (running > 0).
+  const toolId = openId
+  const runTool = useCallback(
+    async (action: string, args?: unknown): Promise<ToolResult> => {
+      if (toolId === null) return { ok: false, reason: 'failed' }
       setProgress(null)
       setBlocked(null)
       running.current++
-      const stop = window.studio.onToolProgress((id, value, forDrive) => id === open.id && forDrive === driveId && setProgress(value))
+      const stop = window.studio.onToolProgress((id, value, forDrive) => id === toolId && forDrive === driveId && setProgress(value))
       try {
-        const result = await window.studio.runTool(driveId, open.id, action, args)
+        const result = await window.studio.runTool(driveId, toolId, action, args)
         // Refused because another job holds a card: say which card, and offer to open it.
         setBlocked(!result.ok && result.reason === 'busy' && result.cardId ? { message: result.message ?? '', cardId: result.cardId } : null)
         return result
       } catch {
-        return { ok: false, reason: 'failed' } as const
+        return { ok: false, reason: 'failed' }
       } finally {
         running.current--
         stop()
         setProgress(null)
       }
-    }
+    },
+    [toolId, driveId]
+  )
+  const open = tools.find((tool) => tool.id === openId)
+  const shown = tools.filter((tool) => matchesText([tool.title, tool.summary], text))
+
+  if (open) {
     return (
       <section ref={toolRef}>
         <div className="tool-head">
@@ -163,7 +170,7 @@ export function ToolsTab({
           <HelpWithPage page={open.id} />
           <ToolProblemHelp />
         </div>
-        <open.Screen driveId={driveId} picked={request && request.id === open.id ? request.picked : undefined} start={request && request.id === open.id ? request.start : undefined} startId={request && request.id === open.id ? request : undefined} run={run} cancel={() => void window.studio.cancelTool(driveId, open.id)} progress={progress} openTool={setOpenId} onUnsaved={setUnsaved} />
+        <open.Screen driveId={driveId} picked={request && request.id === open.id ? request.picked : undefined} start={request && request.id === open.id ? request.start : undefined} startId={request && request.id === open.id ? request : undefined} run={runTool} cancel={() => void window.studio.cancelTool(driveId, open.id)} progress={progress} openTool={setOpenId} onUnsaved={setUnsaved} />
       </section>
     )
   }

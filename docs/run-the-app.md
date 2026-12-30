@@ -66,7 +66,7 @@ If it does not start with a message about FUSE, install the FUSE 2 library your 
 
 ## Updates
 
-The app can check GitHub for a newer version. When it starts it does this by itself, and the side panel says so. You can switch that off there. **Check for updates** always works. An installed Windows copy and an AppImage you can write to are updated by the app itself, when you press **Restart now** or close the app. Mac copies, Windows portable and zip copies get a line and an **Open on GitHub** button. Nothing is downloaded or run for you.
+The app can check GitHub for a newer version. When it starts it does this by itself. A ready update shows as a line beside **Settings** in the sidebar. You can switch the check off in **Settings**, under **Updates**. **Check for updates** always works. An installed Windows copy and an AppImage you can write to are updated by the app itself, when you press **Restart now** or close the app. Mac copies, Windows portable and zip copies get a line and an **Open on GitHub** button. Nothing is downloaded or run for you.
 
 ## Settings, backups and history
 

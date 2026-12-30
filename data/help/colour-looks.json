@@ -8,7 +8,7 @@
     "body": [
       {
         "type": "p",
-        "text": "Look at the bottom of the left side of the app. Under Colours, choose System, Light or Dark. System follows your computer."
+        "text": "Open Settings at the bottom left of the app, then Colours and looks. Choose System, Light or Dark. System follows your computer."
       },
       {
         "type": "p",
@@ -19,7 +19,7 @@
         "text": "The colours change only this app's screens. The handheld's own themes are a different thing: see Theme."
       }
     ],
-    "where": null,
+    "where": "settings-colours",
     "links": ["theme"],
     "outside": [],
     "tried": "no"

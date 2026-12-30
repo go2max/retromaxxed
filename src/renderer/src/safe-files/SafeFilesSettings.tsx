@@ -7,12 +7,13 @@ import './safe-files.css'
  * The "Safe files" settings place (#362). Says what is sent and what is not, asks for a yes, and takes a free key once.
  * The key field is cleared after saving and the key is never shown again. Only a checksum ever leaves the computer.
  */
-export function SafeFilesSettings({ onExit }: { onExit: () => void }) {
+export function SafeFilesSettings({ onExit, part = false }: { onExit?: () => void; part?: boolean }) {
   const [status, setStatus] = useState<SafeFilesStatus | null>(null)
   const [key, setKey] = useState('')
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const keyId = useId()
+  const Heading = part ? 'h2' : 'h1'
 
   useEffect(() => {
     let stopped = false
@@ -61,7 +62,8 @@ export function SafeFilesSettings({ onExit }: { onExit: () => void }) {
 
   return (
     <section className="safe-files" aria-labelledby="safe-files-title">
-      <h1 id="safe-files-title">Safe files</h1>
+      {/* As a part of Settings, the heading is one level down. */}
+      <Heading id="safe-files-title">Safe files</Heading>
       <p>
         Before a game, port or program goes on a card, the app can ask VirusTotal, a free public service, whether scanners have reported it as
         harmful. It is a check, not a promise: a file that is not known there is not the same as a safe file.
@@ -150,9 +152,11 @@ export function SafeFilesSettings({ onExit }: { onExit: () => void }) {
 
       {problem && <p className="callout problem" role="alert">{problem}</p>}
 
-      <p className="actions">
-        <button onClick={onExit}>Back</button>
-      </p>
+      {onExit && (
+        <p className="actions">
+          <button onClick={onExit}>Back</button>
+        </p>
+      )}
     </section>
   )
 }
