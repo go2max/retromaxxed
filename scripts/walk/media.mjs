@@ -3,7 +3,7 @@
 // Prints one line per tool: "pass" or what is wrong. Exits 1 on a fault. Keep the work folder out of the repo.
 import { _electron as electron } from 'playwright-core'
 import { createHash } from 'node:crypto'
-import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, dirname, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -268,9 +268,55 @@ await run("What's using the space", async (problems) => {
 })
 
 await run('Screenshot gallery', async (problems) => {
+  // Three made-up screenshots where the handheld keeps them: EASYROMS/_screenshots.
+  const dir = join(card, 'EASYROMS/_screenshots')
+  mkdirSync(dir, { recursive: true })
+  for (const name of ['Sample game 1-2026-12-30-10-00-00.png', 'Sample game 2-2026-12-30-10-05-00.png', 'Sample game 3-2026-12-30-10-10-00.png']) copyFileSync(fx.small, join(dir, name))
+  const seeded = snapshot(card)
   await page.getByRole('button', { name: 'Look for screenshots', exact: true }).click()
-  await page.waitForTimeout(1500)
-  if (!/No screenshots were found/.test(await screenText())) problems.push('no plain answer about screenshots')
+  await page.waitForTimeout(2000)
+  const t = await screenText()
+  if (!/3 files|Unmatched/.test(t)) { problems.push('gallery does not show the three screenshots: ' + t.split('Help with this page')[1]?.slice(0, 400)); return }
+  await page.getByRole('button', { name: 'Choose all', exact: true }).click()
+  // Copy to the computer: the folder dialog is replaced with a made-up folder in the work folder.
+  const out = join(WORK, 'export')
+  mkdirSync(out, { recursive: true })
+  await app.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }) }, out)
+  await page.getByRole('button', { name: 'Copy 3 files to computer', exact: true }).click().catch(() => problems.push('no "Copy 3 files to computer" button'))
+  await page.waitForTimeout(2000)
+  const copied = join(out, 'Sample game 1-2026-12-30-10-00-00.png')
+  if (!existsSync(copied)) problems.push('the copy is not on the computer')
+  else if (hash(readFileSync(copied)) !== hash(readFileSync(fx.small))) problems.push('the copy is not the same bytes as the card')
+  if (!same(seeded, snapshot(card))) problems.push('copying changed the card: ' + describe(seeded, snapshot(card)))
+  // Use one as a game's picture, then Undo it from History.
+  const beforePicture = snapshot(card)
+  await page.locator('.shot-open').first().click().catch(() => problems.push('no screenshot to open'))
+  await page.waitForTimeout(1200)
+  await page.getByRole('button', { name: "Use as this game's picture…" }).click().catch(() => problems.push('no "Use as this game\'s picture" button'))
+  await page.waitForTimeout(800)
+  const gameValue = await page.locator('#shot-art-game option').evaluateAll((opts) => opts.map((o) => o.value).find((v) => v))
+  if (!gameValue) problems.push('no game offered for the picture')
+  else {
+    await page.locator('#shot-art-game').selectOption(gameValue)
+    await page.getByRole('button', { name: 'Show the change', exact: true }).click()
+    await page.waitForTimeout(1500)
+    await page.getByRole('button', { name: 'Save change', exact: true }).click().catch(() => problems.push('no "Save change" after the preview'))
+    await page.waitForTimeout(2000)
+    if (same(beforePicture, snapshot(card))) problems.push('the game picture was not written')
+    await undoLatest(problems)
+    if (!same(beforePicture, snapshot(card))) problems.push('Undo of the game picture did not give back identical files: ' + describe(beforePicture, snapshot(card)))
+  }
+  await page.getByRole('button', { name: 'Back to screenshots', exact: true }).click().catch(() => {})
+  await page.getByRole('button', { name: 'Look again', exact: true }).click().catch(() => {})
+  await page.waitForTimeout(1200)
+  // Delete with Undo.
+  await page.getByRole('button', { name: /^Delete 3/ }).click().catch(() => problems.push('no "Delete 3" button'))
+  await page.waitForTimeout(800)
+  await page.getByRole('button', { name: 'Delete these', exact: true }).click().catch(() => problems.push('no "Delete these" after the preview'))
+  await page.waitForTimeout(2000)
+  if (snapshot(card).has('EASYROMS/_screenshots/Sample game 1-2026-12-30-10-00-00.png')) problems.push('the screenshot is still on the card after delete')
+  await undoLatest(problems)
+  if (!same(seeded, snapshot(card))) problems.push('Undo did not give back identical files: ' + describe(seeded, snapshot(card)))
 })
 
 await run('Menu sounds', async (problems) => {
