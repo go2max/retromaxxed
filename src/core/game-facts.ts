@@ -14,7 +14,7 @@ import {
   type Known
 } from './game-filter'
 import { readTagScreen } from './game-tags'
-import { regionsOf } from './tag-rules'
+import { regionsOf } from './region-names'
 import type { InnerHeader, InnerResult } from './rom-header'
 import type { Drive, Game } from './types'
 

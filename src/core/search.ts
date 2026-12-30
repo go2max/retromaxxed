@@ -50,13 +50,14 @@ function rank(game: Searchable, text: string): number {
  */
 export function searchGames(
   games: Game[],
-  query: { text: string; consoles: string[]; allowed?: ReadonlySet<string> | null }
+  query: { text: string; consoles: string[]; allowed?: ReadonlySet<string> | null; notes?: ReadonlyMap<string, string> | null }
 ): SearchResult {
   const text = normaliseText(query.text)
   const words = text ? text.split(' ') : []
   const onlyConsoles = query.consoles.length > 0 ? new Set(query.consoles) : null
   // Ids the advanced filters let through. Null means no advanced filter is on.
   const allowed = query.allowed ?? null
+  const notes = query.notes ?? null
 
   const countsMap = new Map<string, { folder: string; name: string; games: number }>()
   const sections = new Map<string, { folder: string; name: string; ranked: { game: Game; rank: number }[] }>()
@@ -64,7 +65,7 @@ export function searchGames(
 
   for (const game of games) {
     const s = searchable(game)
-    const matches = (allowed === null || allowed.has(game.id)) && words.every((w) => s.title.includes(w) || s.file.includes(w))
+    const matches = (allowed === null || allowed.has(game.id)) && words.every((w) => s.title.includes(w) || s.file.includes(w) || notes?.get(game.id)?.includes(w) === true)
 
     const count = countsMap.get(game.consoleFolder) ?? { folder: game.consoleFolder, name: game.consoleName, games: 0 }
     countsMap.set(game.consoleFolder, count)
@@ -109,18 +110,19 @@ export function searchGames(
  */
 export function matchGames(
   games: Game[],
-  query: { text: string; allowed?: ReadonlySet<string> | null }
+  query: { text: string; allowed?: ReadonlySet<string> | null; notes?: ReadonlyMap<string, string> | null }
 ): { ids: Set<string>; countsByConsole: { folder: string; name: string; games: number }[] } {
   const text = normaliseText(query.text)
   const words = text ? text.split(' ') : []
   const allowed = query.allowed ?? null
+  const notes = query.notes ?? null
   const ids = new Set<string>()
   const countsMap = new Map<string, { folder: string; name: string; games: number }>()
   for (const game of games) {
     const s = searchable(game)
     const count = countsMap.get(game.consoleFolder) ?? { folder: game.consoleFolder, name: game.consoleName, games: 0 }
     countsMap.set(game.consoleFolder, count)
-    if ((allowed === null || allowed.has(game.id)) && words.every((w) => s.title.includes(w) || s.file.includes(w))) {
+    if ((allowed === null || allowed.has(game.id)) && words.every((w) => s.title.includes(w) || s.file.includes(w) || notes?.get(game.id)?.includes(w) === true)) {
       count.games++
       ids.add(game.id)
     }

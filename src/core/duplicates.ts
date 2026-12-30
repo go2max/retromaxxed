@@ -1,5 +1,6 @@
 import rulesData from '../../data/duplicate-rules.json'
 import { consoleInfo } from './consoles'
+import { nameFactsOf } from './game-release'
 import { compareNatural, normaliseText } from './search'
 import type { DuplicateGroup, Game } from './types'
 
@@ -129,9 +130,15 @@ export function describeName(
  * Finds likely copies by name, within each console. Consoles marked arcade and "ports" are skipped.
  * Used by the window, so no Node features here.
  */
-export function findDuplicates(games: Game[], preferredRegion?: string, listMatches?: ReadonlySet<string>): DuplicateGroup[] {
+export function findDuplicates(
+  games: Game[],
+  preferredRegion?: string,
+  listMatches?: ReadonlySet<string>,
+  preferredLanguage?: string
+): DuplicateGroup[] {
   const preferred = preferredRegion?.trim().toLowerCase() || null
-  const buckets = new Map<string, { game: Game; title: string; region: string | null; revision: number; verified: boolean }[]>()
+  const language = preferredLanguage?.trim().toLowerCase() || null
+  const buckets = new Map<string, { game: Game; title: string; region: string | null; revision: number; verified: boolean; languages: string[] }[]>()
 
   for (const game of games) {
     const info = consoleInfo(game.consoleFolder)
@@ -147,7 +154,9 @@ export function findDuplicates(games: Game[], preferredRegion?: string, listMatc
       .sort()
     const key = [game.consoleFolder.toLowerCase(), parsed.titleKey, ...differences].join('\u0000')
     const bucket = buckets.get(key) ?? []
-    bucket.push({ game, title: parsed.title, ...found })
+    // Languages come from the name only; a region is never read as a language.
+    const languages = nameFactsOf(game.fileName).languages
+    bucket.push({ game, title: parsed.title, ...found, languages })
     buckets.set(key, bucket)
   }
 
@@ -157,6 +166,7 @@ export function findDuplicates(games: Game[], preferredRegion?: string, listMatc
     const scored = bucket.map((c) => ({
       ...c,
       preferred: preferred !== null && c.region !== null && c.region.toLowerCase() === preferred,
+      inLanguage: language !== null && c.languages.some((l) => l.toLowerCase() === language),
       onList: listMatches?.has(c.game.id) === true,
       whole: c.game.bytes > 0
     }))
@@ -167,6 +177,7 @@ export function findDuplicates(games: Game[], preferredRegion?: string, listMatc
       { key: 'save', better: (a, b) => Number(b.game.hasSave) - Number(a.game.hasSave), why: () => 'It has your save, so it stays.' },
       { key: 'whole', better: (a, b) => Number(b.whole) - Number(a.whole), why: () => 'It is the only whole copy here. The others are empty files.' },
       { key: 'list', better: (a, b) => Number(b.onList) - Number(a.onList), why: () => 'It matches an entry in the checksum list you gave.' },
+      { key: 'language', better: (a, b) => Number(b.inLanguage) - Number(a.inLanguage), why: () => `Its name says it is in ${preferredLanguage!.trim()}, your language.` },
       { key: 'preferred', better: (a, b) => Number(b.preferred) - Number(a.preferred), why: (w) => `It is from ${w.region}, the region you prefer.` },
       { key: 'revision', better: (a, b) => b.revision - a.revision, why: () => 'It is a newer revision of the game.' },
       { key: 'verified', better: (a, b) => Number(b.verified) - Number(a.verified), why: () => 'It is marked as a verified good dump.' }

@@ -24,6 +24,9 @@ import { ProblemsList } from './handheld/ProblemsList'
 import { TestThisGame } from './game-test/TestThisGame'
 import { CompareContents, type SameState } from './SameContent'
 import type { ProblemsState } from './handheld/useProblems'
+import { GameFacts } from './games/GameFacts'
+import { NoteAll } from './games/NoteAll'
+import { useGameNotes } from './games/useGameNotes'
 
 /** Duplicate games shown per console before "Show all". */
 const GROUP_LIMIT = 50
@@ -301,6 +304,7 @@ function Listing({
 }) {
   const { mode, text, consoles, region, regionSource, setConsoles, setRegion, clearFilters } = view
   const adv = view.filters
+  const gameNotes = useGameNotes(driveId)
   const deferredText = useDeferredValue(text)
   const filtering = deferredText.trim() !== '' || consoles.length > 0 || adv.active
   const preferId = useId()
@@ -313,11 +317,14 @@ function Listing({
   }, [library.games])
 
   const result = useMemo(
-    () => searchGames(library.games, { text: deferredText, consoles, allowed }),
-    [library.games, deferredText, consoles, allowed]
+    () => searchGames(library.games, { text: deferredText, consoles, allowed, notes: gameNotes.notes }),
+    [library.games, deferredText, consoles, allowed, gameNotes.notes]
   )
   // Games that match the search text alone, before the console filter. Used for the counts beside each console.
-  const textMatch = useMemo(() => matchGames(library.games, { text: deferredText, allowed }), [library.games, deferredText, allowed])
+  const textMatch = useMemo(
+    () => matchGames(library.games, { text: deferredText, allowed, notes: gameNotes.notes }),
+    [library.games, deferredText, allowed, gameNotes.notes]
+  )
   const textIds = textMatch.ids
   const copies = useDuplicateCopies(driveId, library.games, region, mode === 'duplicates', changes.selected)
   const [lastPlayed, setLastPlayed] = useState<Record<string, number>>({})
@@ -427,6 +434,7 @@ function Listing({
   return (
     <LastPlayedContext.Provider value={lastPlayed}>
     <>
+      <NoteAll driveId={driveId} onSaved={gameNotes.reload} />
       {mode === 'duplicates' && (
         <div className="dup-intro-row">
           <p className="muted dup-intro">Matched by name. Check before you set anything aside.</p>
@@ -669,9 +677,10 @@ function GameRow({
   const [dropped, setDropped] = useState<PickedPicture | null>(null)
   const openLayout = useContext(ButtonLayoutContext)
   const layoutStart = layoutStartFor(game)
+  const [detailsOpen, setDetailsOpen] = useState(false)
   // Dragging over a row's children fires leave events too: counting keeps the frame steady.
   const depth = useRef(0)
-  const open = over || dropped !== null
+  const open = over || dropped !== null || detailsOpen
   return (
     <li
       className={[open ? 'row-open' : '', over ? 'drop-over' : ''].filter(Boolean).join(' ') || undefined}
@@ -710,6 +719,9 @@ function GameRow({
         <TestThisGame driveId={driveId} game={game} />
       </div>
       <span className="row-side">
+        <button type="button" className="link small" aria-expanded={detailsOpen} aria-label={`Details of ${game.title}`} onClick={() => setDetailsOpen(!detailsOpen)}>
+          {detailsOpen ? 'Hide details' : 'Details'}
+        </button>
         {cheats.supports(game.consoleFolder) && (
           <button type="button" className="link small" data-cheats={game.id} aria-label={`Cheats for ${game.title}`} onClick={() => onCheats(game)}>
             Cheats
@@ -721,6 +733,11 @@ function GameRow({
           </button>
         )}
       </span>
+      {detailsOpen && (
+        <div className="row-drop">
+          <GameFacts driveId={driveId} game={game} />
+        </div>
+      )}
       {(over || dropped) && (
         <div className="row-drop">
           {over && <p className="small muted">Drop one picture here to change this game&rsquo;s picture.</p>}

@@ -13,6 +13,8 @@
  * "can't tell" is what it says when a check can't be done. It never means "fine".
  */
 
+import type { ByteSource } from './rom-header'
+
 export type DiscVerdict = 'fine' | 'likely-menu' | 'wont-start' | 'cannot-tell'
 
 export interface DiscFinding {
@@ -30,7 +32,10 @@ export type Reader = (offset: number, length: number) => Buffer
 
 export const SECTOR_RAW = 2352
 export const SECTOR_COOKED = 2048
-const SYNC = Buffer.from([0x00, ...Array(10).fill(0xff), 0x00])
+// Built when used, not at load: the window loads this module, and Buffer does not exist there.
+function syncPattern(): Buffer {
+  return Buffer.from([0x00, ...Array(10).fill(0xff), 0x00])
+}
 
 /* ---- .cue ---- */
 
@@ -137,7 +142,7 @@ export function readImage(read: Reader, fileSize: number): ImageRead {
     reasons: []
   }
   const head = read(0, 16)
-  if (head.length >= 16 && head.subarray(0, 12).equals(SYNC)) {
+  if (head.length >= 16 && head.subarray(0, 12).equals(syncPattern())) {
     result.sector = SECTOR_RAW
     const mode = head[15]
     result.dataOffset = mode === 2 ? 24 : 16
@@ -251,4 +256,56 @@ export function readM3u(text: string): string[] {
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l.length > 0 && !l.startsWith('#'))
+}
+
+/* ---- disc id and region (issue #382) ---- */
+
+/** The disc id as printed on the disc: "SLUS_000.01". Null when the text is not that shape. */
+export function discIdOf(bootName: string | null): string | null {
+  if (bootName === null) return null
+  const id = bootName.toUpperCase()
+  return /^[A-Z]{4}_\d{3}\.\d{2}$/.test(id) ? id : null
+}
+
+/** The region a disc id's first four letters are usually sold for. Null for prefixes not listed here: not guessed. */
+const PREFIX_REGION: Record<string, string> = {
+  SCUS: 'USA',
+  SLUS: 'USA',
+  SCES: 'Europe',
+  SLES: 'Europe',
+  SCED: 'Europe',
+  SLED: 'Europe',
+  SCPS: 'Japan',
+  SLPS: 'Japan',
+  SLPM: 'Japan',
+  SCAJ: 'Asia',
+  SLAJ: 'Asia'
+}
+
+export function regionOfDiscId(id: string | null): string | null {
+  if (id === null) return null
+  return PREFIX_REGION[id.slice(0, 4)] ?? null
+}
+
+/**
+ * Reads the boot program's name from SYSTEM.CNF in a disc image (.iso or the .bin under a .cue), through an async
+ * reader. Reads the first sectors, the root folder and SYSTEM.CNF only. Null when any step is missing.
+ * Same layout rules as readImage: raw 2352-byte sectors or plain 2048-byte sectors.
+ */
+export async function readDiscBoot(src: ByteSource): Promise<string | null> {
+  const head = await src.read(0, 16)
+  const raw = head.length >= 16 && head.subarray(0, 12).equals(syncPattern())
+  const sector = raw ? SECTOR_RAW : SECTOR_COOKED
+  const dataOffset = raw ? ((head[15] ?? 0) === 2 ? 24 : 16) : 0
+  const at = (lba: number, length: number) => src.read(lba * sector + dataOffset, length)
+
+  const pvd = await at(16, SECTOR_COOKED)
+  if (pvd.length < SECTOR_COOKED || pvd[0] !== 1 || pvd.subarray(1, 6).toString('latin1') !== 'CD001') return null
+  const rootRecords = dirRecords(await at(u32le(pvd, 158), Math.min(u32le(pvd, 166), SECTOR_COOKED)))
+  const cnf = rootRecords.find((r) => r.name.toUpperCase() === 'SYSTEM.CNF;1' || r.name.toUpperCase() === 'SYSTEM.CNF')
+  if (!cnf) return null
+  const text = (await at(cnf.lba, Math.min(cnf.size, SECTOR_COOKED))).toString('latin1')
+  const boot = /BOOT\d?\s*=\s*cdrom\d*:\\?([^\r\n]+)/i.exec(text)
+  if (!boot) return null
+  return boot[1]!.trim().replace(/;1$/i, '').replace(/^\\+/, '')
 }

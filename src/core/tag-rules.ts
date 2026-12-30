@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { REGIONS, regionsOf } from './region-names'
 import type { Drive, Game } from './types'
 import { consoleInfo } from './consoles'
 import { readConsoleDetails, knownConsoleFolders, type ConsoleDetail } from './edit-details'
@@ -23,31 +24,6 @@ import {
  * Details come from each console's gamelist.xml (read only). Region comes from the file name, such as "(USA)".
  */
 
-/** Names a region can have in a file name. Matched without case. */
-export const REGIONS = [
-  'USA',
-  'Europe',
-  'Japan',
-  'World',
-  'Korea',
-  'China',
-  'Asia',
-  'Brazil',
-  'Australia',
-  'Taiwan',
-  'Hong Kong',
-  'Germany',
-  'France',
-  'Spain',
-  'Italy',
-  'Canada',
-  'UK',
-  'Sweden',
-  'Russia',
-  'Netherlands'
-] as const
-
-const REGION_BY_KEY = new Map(REGIONS.map((name) => [name.toLowerCase(), name]))
 const MAX_OPTIONS = 200
 
 export interface RuleInput {
@@ -78,17 +54,6 @@ export interface RunReport {
 }
 
 const EMPTY_STATS: RuleStats = { matched: 0, alreadyTagged: 0, skippedByHand: 0, lacking: 0, unreadable: 0 }
-
-export function regionsOf(fileName: string): string[] {
-  const found = new Set<string>()
-  for (const group of fileName.matchAll(/\(([^()]*)\)/g)) {
-    for (const part of group[1]!.split(/[,/]/)) {
-      const region = REGION_BY_KEY.get(part.trim().toLowerCase())
-      if (region) found.add(region)
-    }
-  }
-  return [...found].sort()
-}
 
 /** Reads every console's gamelist.xml once, before any lock is taken. Reads only. */
 export async function readDetailIndex(drive: Drive): Promise<DetailIndex> {
