@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path'
 
 const root = resolve(new URL('../..', import.meta.url).pathname)
 const base = resolve(process.argv[2] ?? join(root, '..', 'walk-pages-out'))
-const GROUPS = process.argv.slice(3).length ? process.argv.slice(3) : ['saves', 'backup', 'history', 'handheld']
+const GROUPS = process.argv.slice(3).length ? process.argv.slice(3) : ['saves', 'backup', 'history', 'handheld', 'start', 'startWrong']
 const faults = []
 
 /** One line per step: "pass" or "FAIL" with what was seen. */
@@ -308,7 +308,78 @@ async function handheld() {
   }
 }
 
-const GROUP_RUNNERS = { saves, backup, history, handheld }
+/** Opens the set-up page on the practice cards, from the Start page. */
+async function openPractice(page) {
+  await page.getByRole('button', { name: 'Start', exact: true }).click(); await page.waitForTimeout(600)
+  await page.getByRole('button', { name: 'Set up new cards' }).click(); await page.waitForTimeout(900)
+  const practice = page.getByRole('button', { name: 'Try it with practice cards first' })
+  if (await practice.count()) await practice.click()
+  else await page.getByRole('button', { name: 'Set up my new cards' }).click()
+  await page.waitForTimeout(1200)
+}
+
+/** One practice step: pick a practice card, type ERASE and write it (or copy the old card). */
+async function practiceStep(page, pick, write) {
+  await page.getByRole('button', { name: pick }).click(); await page.waitForTimeout(600)
+  if (write === 'copy') await page.getByRole('button', { name: 'Copy the old card' }).click()
+  else {
+    await page.getByRole('textbox').last().fill('ERASE')
+    await page.getByRole('button', { name: /^Write this card/ }).click()
+  }
+  await page.getByRole('button', { name: 'Go on' }).waitFor({ timeout: 90000 })
+}
+
+async function start() {
+  const { app, page, errors, outDir } = await openApp()
+  try {
+    // The whole practice set-up, to the end.
+    await openPractice(page)
+    await practiceStep(page, 'Practice old card, 8 MB', 'copy')
+    step('start: the old card copy is made and checked', (await text(page)).includes('Your copy of the old card is made and checked'))
+    await page.getByRole('button', { name: 'Go on' }).click(); await page.waitForTimeout(1200)
+    await practiceStep(page, 'Practice new card, 13 MB', 'write')
+    await page.getByRole('button', { name: 'Go on' }).click(); await page.waitForTimeout(1200)
+    step('start: step 2 says the system card is ready', (await text(page)).includes('The system card is ready'))
+    await practiceStep(page, 'Practice second card, 13 MB', 'write')
+    await page.getByRole('button', { name: 'Go on' }).click(); await page.waitForTimeout(1200)
+    step('start: step 4 explains the handheld slots', (await text(page)).includes('Into the handheld'))
+    await page.getByRole('button', { name: 'Go on' }).click(); await page.waitForTimeout(1200)
+    step('start: the set-up ends with a plain last page', !(await text(page)).includes('Go on'), 'a Go on button is still there')
+    step('start: no error in the window', errors.length === 0, errors.join('; '))
+  } catch (e) {
+    step('start: the practice set-up runs to the end', false, String(e.message).replace(/\s+/g, ' ').slice(0, 300))
+    await page.screenshot({ path: join(outDir, 'start-fail.png') }).catch(() => {})
+  } finally {
+    await app.close()
+  }
+}
+
+async function startWrong() {
+  const { app, page, errors, outDir } = await openApp()
+  try {
+    await openPractice(page)
+    await practiceStep(page, 'Practice old card, 8 MB', 'copy')
+    await page.getByRole('button', { name: 'Go on' }).click(); await page.waitForTimeout(1200)
+    // A wrong word instead of ERASE: Write stays off, and the page says what to type.
+    await page.getByRole('button', { name: 'Practice new card, 13 MB' }).click(); await page.waitForTimeout(600)
+    await page.getByRole('textbox').last().fill('erase'); await page.waitForTimeout(300)
+    const write = page.getByRole('button', { name: /^Write this card/ })
+    step('start: a wrong word leaves Write this card off', await write.isDisabled(), 'Write this card is on with the wrong word')
+    step('start: the page still asks for ERASE', (await text(page)).includes('Type ERASE to confirm'))
+    // Leave in the middle, then come back: the finished step is still done.
+    await page.getByRole('button', { name: 'Leave for now' }).click(); await page.waitForTimeout(900)
+    await openPractice(page)
+    step('start: coming back resumes at the system card step', (await text(page)).includes('The system card'), 'the set-up did not resume at step 2')
+    step('start: no error in the window', errors.length === 0, errors.join('; '))
+  } catch (e) {
+    step('start: the wrong-word and leave-and-return checks run to the end', false, String(e.message).replace(/\s+/g, ' ').slice(0, 300))
+    await page.screenshot({ path: join(outDir, 'start-wrong-fail.png') }).catch(() => {})
+  } finally {
+    await app.close()
+  }
+}
+
+const GROUP_RUNNERS = { saves, backup, history, handheld, start, startWrong }
 for (const g of GROUPS) {
   if (!GROUP_RUNNERS[g]) { console.log(`unknown group ${g}`); faults.push(g); continue }
   console.log(`== ${g}`)
