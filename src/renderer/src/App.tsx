@@ -640,7 +640,7 @@ export function App() {
           })}
         </div>
         {/* Always mounted, so a card plugged in while a report is open is still read in the background (#139). */}
-        <div hidden={moving !== null || formatting !== null || settingsOpen || scanning || report !== null || ejectedId !== null || guidedOpen}>
+        <div hidden={moving !== null || formatting !== null || settingsOpen || keptOpen || scanning || report !== null || ejectedId !== null || guidedOpen}>
           <MyCards drives={cards} onPlugged={setRemembered} suggest={(id) => suggestName(kinds?.find((k) => k.id === id)?.kind ?? null, cards?.find((c) => c.id === id)?.size ?? null)} />
         </div>
         </PageBoundary>
@@ -650,7 +650,7 @@ export function App() {
             <KeptBackups onExit={goStart} />
           </div>
         )}
-        {settingsOpen && <SettingsPage focus={settingsFocus} onExit={keptOpen ? () => setSettingsOpen(false) : goStart} />}
+        {settingsOpen && <SettingsPage focus={settingsFocus} onExit={goStart} />}
       </main>
     </div>
   )
