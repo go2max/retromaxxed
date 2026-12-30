@@ -3,7 +3,7 @@
  *
  * Rules that hold here:
  * - Writing happens only below /roms or /roms2, in one console folder, and only new files are made. Nothing is ever
- *   replaced: a file is placed with `ln`, which refuses to overwrite, after a check that its name is free.
+ *   replaced: a file is placed with `mv -n`, which refuses to overwrite, after a check that its name is free.
  * - Each file is first sent to a hidden temporary name in the same folder (".send-<8 hex>.tmp"), checked on the
  *   handheld with sha256sum against the computer's own SHA-256, and only then placed under its real name.
  * - A set of files (a game sheet and the files it lists) is placed only when every file of the set was sent and
@@ -216,8 +216,10 @@ export function sshGames(configPath: string, roots: readonly string[] = HANDHELD
       const from = remoteFile(allowed, root, folder, temp)
       const to = remoteFile(allowed, root, folder, name)
       if (from === null || to === null || !isOurTempName(temp)) return 'refused'
-      // Exit 17 when the name is taken. ln without -f never replaces a file.
-      const command = `if test -e ${to} || test -L ${to}; then exit 17; fi; ln -- ${from} ${to}`
+      // Exit 17 when the name is taken. mv -n never replaces a file. Not ln: games cards are usually exFAT or FAT32,
+      // which have no hard links. mv -n may end with 0 without moving, so what is there afterwards decides.
+      const taken = `if test -e ${to} || test -L ${to}; then exit 17; fi`
+      const command = `${taken}; mv -n -- ${from} ${to}; if test -e ${from}; then ${taken}; exit 1; fi; test -f ${to}`
       return stepOf(await sshStream(base(command), 4096, signal, CMD_TIMEOUT_MS))
     },
     async remove(root, files, signal) {

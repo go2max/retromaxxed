@@ -102,7 +102,7 @@ describe('sending a set of files to a games folder', () => {
     expect(out.placed.length).toBe(3)
     expect(link.visible(ROOT)).toEqual(['gba/Mario.gba', 'psp/Game.bin', 'psp/Game.cue'])
     expect(link.files.get(`${ROOT}/psp/Game.bin`)!.equals(readFileSync(bin.localPath))).toBe(true)
-    const placeOrder = link.ops.filter((o) => o.startsWith('ln ')).map((o) => o.slice(o.lastIndexOf('/') + 1))
+    const placeOrder = link.ops.filter((o) => o.startsWith('place ')).map((o) => o.slice(o.lastIndexOf('/') + 1))
     expect(placeOrder[placeOrder.length - 1]).toBe('Game.cue')
     expect(out.message).toContain('gamelist.xml was not changed')
   })
@@ -236,6 +236,10 @@ describe('the real ssh link and a local sshd on 127.0.0.1', () => {
     expect(keyGen(hostKey).status).toBe(0)
     expect(keyGen(clientKey).status).toBe(0)
     writeFileSync(join(dir, 'authorized_keys'), readFileSync(`${clientKey}.pub`))
+    // Games cards are usually exFAT or FAT32, which have no hard links: here `ln` fails as it does on them.
+    const noLinks = join(dir, 'no-links')
+    mkdirSync(noLinks)
+    writeFileSync(join(noLinks, 'ln'), '#!/bin/sh\necho "ln: Operation not permitted" >&2\nexit 1\n', { mode: 0o755 })
     const port = 20000 + Math.floor(Math.random() * 20000)
     const sshdConfig = join(dir, 'sshd_config')
     writeFileSync(
@@ -253,6 +257,7 @@ describe('the real ssh link and a local sshd on 127.0.0.1', () => {
         'UsePAM no',
         'PermitRootLogin yes',
         'LogLevel ERROR',
+        `SetEnv PATH=${noLinks}:/usr/bin:/bin`,
         ''
       ].join('\n')
     )
