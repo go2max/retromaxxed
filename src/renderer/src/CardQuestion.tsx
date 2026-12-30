@@ -100,7 +100,7 @@ export function CardQuestionBlock({ driveId, onAnswered }: { driveId: string; on
       )}
       {question.newestDay && <p className="muted">The newest of them is from {question.newestDay}.</p>}
       <div className="card-question-buttons" role="group" aria-label="Your answer">
-        <button disabled={busy} onClick={() => void answer('yes', onAnswered)}>
+        <button className="outline" disabled={busy} onClick={() => void answer('yes', onAnswered)}>
           Yes
         </button>
         <button className="outline" disabled={busy} onClick={() => void answer('other', onAnswered)}>
