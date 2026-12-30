@@ -23,7 +23,7 @@ import { hasUnreadablePart, UNREADABLE_NOTE } from './card-notes'
 import { KindSection } from './CardKind'
 import type { Pairing } from '../../core/card-kind'
 import { Tabs, type TabId } from './Tabs'
-import { ToolsTab } from './tools'
+import { ToolsTab, type HandedGame } from './tools'
 import { HelpWithPage, HelpWord } from './help/HelpWord'
 import { HELP_TOOL_IDS } from './help/tool-ids'
 import { OPEN_PAGE } from './help/help-events'
@@ -664,7 +664,7 @@ export function Report({
     return () => window.removeEventListener('studio:show-backup', showBackup)
   }, [])
   // Asks the Tools tab to open one tool. A new object each time, so asking again for the same tool works.
-  const [toolRequest, setToolRequest] = useState<{ id: string } | null>(openTool !== null ? { id: openTool } : null)
+  const [toolRequest, setToolRequest] = useState<{ id: string; picked?: HandedGame[] } | null>(openTool !== null ? { id: openTool } : null)
   useEffect(() => {
     if (openTool !== null) onStartToolUsed?.()
     // Only when the report first shows.
@@ -900,7 +900,11 @@ export function Report({
                 changes.previewGames([game])
                 setTab('games')
               }}
-              onMove={() => setTab('games')}
+              onMove={(game) => {
+                // Opens Collections with this game already picked. Nothing is saved until the person saves there.
+                setToolRequest({ id: 'collections', picked: [game] })
+                setTab('tools')
+              }}
             />
           ),
           history: <HistoryTab changes={changes} repairs={repairs} />,

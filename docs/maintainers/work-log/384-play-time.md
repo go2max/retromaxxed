@@ -20,11 +20,11 @@
 - The new-game and "Played most recently" text is shown only for games the card has played. Answers are checked against the card's played games before they are stored.
 
 **Not done or not tested.**
-- "Move it" only switches to the Games tab. It does not open a move preview, because the app has no per-game move preview that takes a folder. Needs a decision.
-- The per-game "not recorded" line from the issue is not built. An unreadable card shows "couldn't read"; a card with no plays file shows "nothing recorded yet". A single missing game is not listed at all.
-- The clock check uses the plays records only (a time out of range, or a null time). It does not use the handheld's own clock setting from `clock-match.ts`.
-- The screen was not looked at in the real app (no display; no sample card with play records). Checked by static markup tests only (`test/play-tab-screen.test.ts`).
-- The IPC handlers themselves are not unit-tested (they need Electron). The logic they call is.
+- "Put it in a collection" (the old "Move it") opens Collections with the game picked. Nothing is saved until the person saves there. Only the Collections tool takes a game; no tool moves a game to another console folder, so no move button exists.
+- Days need both: no record with a wrong time, and the handheld's own report (app on the card, clock set, zone agreed, via `clockAsk` in `clock-match.ts`). Otherwise the boards say "day not known" and a sentence says why.
+- "Not recorded" lists library games with no play line (first 20, then "Show all"). With no app on the card, the reason says so.
+- Looked at in the real app on the sample card (made-up records, light 1080, dark 640) with `work/384/shots-play.mjs`. The sample's helper file was written by hand, to fake the handheld's report. No real card was touched.
+- The IPC handlers and the Collections hand-over are not unit-tested (they need Electron). The logic they call is.
 
 **If this breaks, look at.**
 - Question never appears: `nextQuestion` in `src/core/play-questions.ts`, and whether the card has a fingerprint (`fingerprintOf`).

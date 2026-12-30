@@ -19,6 +19,8 @@ function report(over: Partial<PlayReport>): PlayReport {
     badges: [],
     games: [],
     clock: 'trusted',
+    appOnCard: true,
+    notRecorded: { count: 0, reason: null, games: [] },
     unreadable: false,
     notes: [],
     ...over
@@ -66,7 +68,7 @@ describe('the Play tab words', () => {
     const question: PlayQuestion = { status: 'ask', game: 'gba/New.gba', title: 'New', console: 'Game Boy Advance' }
     const text = html(view({ report: report({ totalSeconds: 600 }), question }))
     expect(text).toMatch(/New game:/)
-    for (const label of ['Keep it', 'Set it aside', 'Move it', 'Close', "Don&#x27;t ask about new games"]) {
+    for (const label of ['Keep it', 'Set it aside', 'Put it in a collection', 'Close', "Don&#x27;t ask about new games"]) {
       expect(text).toContain(label)
     }
     // One paragraph, not a window or a dialog.

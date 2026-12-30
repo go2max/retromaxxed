@@ -29,16 +29,23 @@ function countText(count: number, one: string, many: string): string {
   return `${count.toLocaleString()} ${count === 1 ? one : many}`
 }
 
-function CollectionsScreen({ run, progress }: ToolScreenProps) {
+function CollectionsScreen({ run, progress, picked: handed }: ToolScreenProps) {
   const [screen, setScreen] = useState<CollectionScreen | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [working, setWorking] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   // The draft: a new list, or the update of one tag list.
   const [name, setName] = useState('')
-  const [source, setSource] = useState<Source>('tag')
+  const [source, setSource] = useState<Source>(handed && handed.length > 0 ? 'picked' : 'tag')
   const [tagId, setTagId] = useState('')
-  const [picked, setPicked] = useState<Game[]>([])
+  const [picked, setPicked] = useState<Game[]>(handed ?? [])
+  // Games handed over from the Play tab start the list, as a new list with those games picked.
+  useEffect(() => {
+    if (handed && handed.length > 0) {
+      setSource('picked')
+      setPicked(handed)
+    }
+  }, [handed])
   const [query, setQuery] = useState('')
   const [found, setFound] = useState<Game[] | null>(null)
   const [tagCount, setTagCount] = useState<number | null>(null)

@@ -10,6 +10,8 @@ import {
   type BadgeDef, type PlayRead, type Suggestion
 } from '../src/core/play'
 import type { Drive } from '../src/core/types'
+import { computerZone, knownZones } from '../src/core/clock-match'
+import { HELPER_FILE } from '../src/core/handheld'
 
 const NOW = Date.UTC(2026, 11, 27, 12, 0, 0) / 1000
 const at = (iso: string) => Date.parse(iso) / 1000
@@ -41,12 +43,33 @@ const canSymlink = await (async () => {
 })()
 
 /** A card with one games partition per label. Each has console folders with the given game files. */
-async function makeCard(partitions: { label: string; games?: string[]; files?: Record<string, string> }[]): Promise<Drive> {
+/**
+ * The handheld's own report on the card: the app ("on"), the app with its clock not set ("clock-off"), or no app ("off").
+ * The clock is set to this computer's zone when that zone is one the app knows, so the two agree.
+ */
+type HandheldMode = 'on' | 'off' | 'clock-off'
+
+async function writeHandheld(dir: string, mode: HandheldMode): Promise<void> {
+  if (mode === 'off') return
+  const zone = computerZone()
+  const zoneLine = zone && knownZones().includes(zone) ? zone : ''
+  await mkdir(join(dir, 'tools'), { recursive: true })
+  await mkdir(join(dir, 'rk3326-studio'), { recursive: true })
+  await writeFile(join(dir, 'tools', HELPER_FILE), '#!/bin/sh\n# RK3326 Studio helper\n')
+  const clock = mode === 'on' ? 'clock=1\n' : ''
+  await writeFile(join(dir, 'rk3326-studio', 'settings.conf'), `format=1\ntimezone=${zoneLine}\n${clock}`)
+}
+
+async function makeCard(
+  partitions: { label: string; games?: string[]; files?: Record<string, string> }[],
+  handheld: HandheldMode = 'on'
+): Promise<Drive> {
   const card = await mkdtemp(join(root, 'card-'))
   const parts: Drive['partitions'] = []
-  for (const p of partitions) {
+  for (const [index, p] of partitions.entries()) {
     const dir = join(card, p.label)
     await mkdir(dir, { recursive: true })
+    if (index === 0) await writeHandheld(dir, handheld)
     for (const rel of p.games ?? []) {
       await mkdir(join(dir, rel.split('/')[0]!), { recursive: true })
       await writeFile(join(dir, rel), 'rom')
@@ -161,7 +184,7 @@ describe('reading the card', () => {
   it.runIf(canSymlink)('skips a plays file that is a link, and says so', async () => {
     const drive = await makeCard([{ label: 'EASYROMS', games: ['gba/A.gba'] }])
     const folder = join(drive.partitions[0]!.mountPath!, 'rk3326-studio')
-    await mkdir(folder)
+    await mkdir(folder, { recursive: true })
     await writeFile(join(root, 'outside.jsonl'), line('gba/A.gba', null, 60))
     await symlink(join(root, 'outside.jsonl'), join(folder, 'plays.jsonl'))
     const read = await readPlays(drive, NOW)
@@ -448,7 +471,7 @@ describe('writing badges.txt', () => {
       id: `b${i}`, title: `Badge ${i}`, how: 'Earn this badge in a long way that wraps.', earned: true,
       earnedAt: NOW - i, progress: { now: 1, goal: 1 }
     }))
-    const report: PlayReport = { recording: true, totalSeconds: 0, boards: [], badges, games: [], clock: 'unknown', unreadable: false, notes: [] }
+    const report: PlayReport = { recording: true, totalSeconds: 0, boards: [], badges, games: [], clock: 'unknown', appOnCard: true, notRecorded: { count: 0, reason: null, games: [] }, unreadable: false, notes: [] }
     const lines = badgeLines(report, 'UTC')
     expect(lines.length).toBeLessThanOrEqual(200)
     expect(lines.join('\n')).toMatch(/more not shown/)
@@ -470,7 +493,7 @@ describe('writing badges.txt', () => {
   it.runIf(canSymlink)('refuses to write through a link', async () => {
     const drive = await makeCard([{ label: 'EASYROMS', games: ['gba/A.gba'] }])
     const folder = join(drive.partitions[0]!.mountPath!, 'rk3326-studio')
-    await mkdir(folder)
+    await mkdir(folder, { recursive: true })
     await writeFile(join(root, 'elsewhere.txt'), 'keep')
     await symlink(join(root, 'elsewhere.txt'), join(folder, 'badges.txt'))
     const report = await playReport(drive, NOW, 'UTC')
@@ -652,6 +675,40 @@ describe("the handheld's clock, damaged records and the Play picture", () => {
     const recent = report.boards.find((b) => b.id === 'recently-played')!
     expect(recent.rows.map((r) => r.value)).toEqual(['day not known', 'day not known'])
     expect(report.notes.join(' ')).toMatch(/clock was wrong/)
+  })
+
+  it("days are not shown when the handheld's own clock report does not agree with this computer", async () => {
+    const drive = await makeCard([{
+      label: 'EASYROMS',
+      files: { 'plays.jsonl': line('gba/A.gba', at('2026-12-20T10:00:00Z'), 600) + '\n' }
+    }], 'clock-off')
+    const report = await playReport(drive, NOW, 'Europe/London')
+    expect(report.clock).toBe('handheld')
+    expect(report.boards.find((b) => b.id === 'this-week')!.rows).toEqual([])
+    expect(report.boards.find((b) => b.id === 'recently-played')!.rows[0]!.value).toBe('day not known')
+    expect(report.notes.join(' ')).toMatch(/isn't set to match this computer/)
+  })
+
+  it('a card without the handheld app says the play times are not recorded yet, and lists its games as not recorded', async () => {
+    const drive = await makeCard([{ label: 'EASYROMS', games: ['gba/A.gba', 'snes/B.sfc'] }], 'off')
+    const report = await playReport(drive, NOW, 'UTC')
+    expect(report.appOnCard).toBe(false)
+    expect(report.notRecorded.count).toBe(2)
+    expect(report.notRecorded.reason).toMatch(/isn't on the card yet/)
+    expect(report.games).toEqual([])
+    expect(report.totalSeconds).toBe(0)
+  })
+
+  it('a game with no play line is listed as not recorded, and a game with a line is not', async () => {
+    const drive = await makeCard([{
+      label: 'EASYROMS',
+      games: ['gba/A.gba', 'gba/B.gba'],
+      files: { 'plays.jsonl': line('gba/A.gba', at('2026-12-20T10:00:00Z'), 600) + '\n' }
+    }])
+    const report = await playReport(drive, NOW, 'Europe/London')
+    expect(report.notRecorded.count).toBe(1)
+    expect(report.notRecorded.games).toEqual([expect.objectContaining({ title: 'B' })])
+    expect(report.notRecorded.reason).toMatch(/no play line/)
   })
 
   it('a trusted clock shows the real day in recently played', async () => {

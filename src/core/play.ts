@@ -8,6 +8,8 @@ import type { Badge, GameStats, GamesRoot, HandheldOutcome, PlayReport, PlaySess
 import { readLibrary } from './library'
 import { stripExtension } from './listing'
 import { checkDrive } from './safety'
+import { clockAsk, computerZone, knownZones } from './clock-match'
+import { readHandheldReport, type HandheldReport } from './handheld'
 import { gamesPartitions, otherGamesRoots } from './scan'
 import type { Drive, Game } from './types'
 
@@ -19,6 +21,24 @@ import type { Drive, Game } from './types'
  */
 
 export const PLAYS_FOLDER = 'rk3326-studio'
+const MAX_NOT_RECORDED_SHOWN = 200
+
+/**
+ * The handheld's own report of its clock agrees with this computer: the app is on the card, its clock is set from
+ * this computer, and the clock check (clock-match.ts) does not ask for a change. Days are shown only when this and
+ * the play records both agree.
+ */
+export function handheldClockAgrees(report: HandheldReport | null, now: number): boolean {
+  if (report === null || !report.helperOnCard || !report.setClock) return false
+  return !clockAsk({
+    now,
+    computer: computerZone(),
+    known: knownZones(),
+    setClock: report.setClock,
+    cardZone: report.timeZone,
+    helperOnCard: report.helperOnCard
+  }).ask
+}
 const PLAYS_FILE = 'plays.jsonl'
 const TOTALS_FILE = 'plays-totals.jsonl'
 const GAMES_FILE = 'games.jsonl'
@@ -855,19 +875,23 @@ export async function playReport(
   const notes = [...read.notes, ...catalogue.problems.map((p) => `Badge list: ${p}`)]
   const zone = resolveZone(timeZone, notes)
   const labels = labelsOf(drive)
-  const empty = read.sessions.length === 0 && read.totals.length === 0
+
+  // The handheld's own report of its clock and whether the app is on the card. A card with no readable report is "not agreed".
+  const hh = await readHandheldReport(drive).catch(() => null)
+  const handheldAgrees = handheldClockAgrees(hh, now)
 
   const lookup = new Map<string, Game>()
-  if (!empty) {
-    const library = await readLibrary(drive)
-    for (const g of library.games) {
-      if (!lookup.has(g.id)) lookup.set(g.id, g)
-      if (!lookup.has(g.id.toLowerCase())) lookup.set(g.id.toLowerCase(), g)
-    }
+  // The library is read even when nothing is recorded: its games are then listed as "not recorded".
+  const library = await readLibrary(drive)
+  const libraryGames: Game[] = library.games
+  for (const g of libraryGames) {
+    if (!lookup.has(g.id)) lookup.set(g.id, g)
+    if (!lookup.has(g.id.toLowerCase())) lookup.set(g.id.toLowerCase(), g)
   }
   const found = (game: string): Game | undefined => lookup.get(game) ?? lookup.get(game.toLowerCase())
 
   const today = localTime(now, zone)
+
   const weekStart = today.day - today.weekday
   const units: Unit[] = []
   const sessionUnits: Unit[] = []
@@ -947,7 +971,10 @@ export async function playReport(
   }
 
   // Days are shown only when no record had a clearly wrong time. Otherwise the boards say "day not known".
-  const clockTrusted = read.wrongClock === 0
+  const clockTrusted = read.wrongClock === 0 && handheldAgrees
+  if (timed.length > 0 && !handheldAgrees) {
+    notes.push("The handheld's clock isn't set to match this computer, so days are not shown for play times.")
+  }
   const thisWeek = new Map<string, number>()
   if (clockTrusted) {
     for (const u of timed) {
@@ -1043,9 +1070,27 @@ export async function playReport(
     boards,
     badges: sortBadges(cardBadges),
     games,
-    clock: read.wrongClock > 0 ? 'wrong' : timed.length > 0 ? 'trusted' : 'unknown',
+    clock: read.wrongClock > 0 ? 'wrong' : timed.length === 0 ? 'unknown' : handheldAgrees ? 'trusted' : 'handheld',
+    appOnCard: hh?.helperOnCard ?? false,
+    notRecorded: notRecordedOf(libraryGames, aggs, hh),
     unreadable: read.unreadable,
     notes: finishNotes(notes, read)
+  }
+}
+
+/** Games on the card with no play line. Counted in full; only the first few titles are listed. */
+function notRecordedOf(games: Game[], aggs: Map<string, Agg>, hh: HandheldReport | null): PlayReport['notRecorded'] {
+  const played = new Set([...aggs.keys()].map((k) => k.toLowerCase()))
+  const missing = games.filter((g) => !aggs.has(g.id) && !played.has(g.id.toLowerCase()))
+  const reason = missing.length === 0
+    ? null
+    : hh === null || !hh.helperOnCard
+      ? "The handheld app isn't on the card yet, so nothing is recorded for these games."
+      : 'These games have no play line yet.'
+  return {
+    count: missing.length,
+    reason,
+    games: missing.slice(0, MAX_NOT_RECORDED_SHOWN).map((g) => ({ title: g.title, console: g.consoleName }))
   }
 }
 
