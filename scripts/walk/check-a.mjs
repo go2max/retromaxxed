@@ -97,6 +97,12 @@ async function pressWhyNoSave(page) {
   const gameFile = rd(gba).find((n) => n.startsWith(game))
   if (!gameFile) throw new Error('the sample card has no ' + game)
   const save = join(gba, gameFile.replace(/\.[^.]+$/, '') + '.srm')
+  // Waits for a NEW verdict: the old one stays on the screen until the check ends.
+  const clickCheck = async () => {
+    const before = await page.locator('.result-verdict').innerText().catch(() => '')
+    await page.getByRole('button', { name: 'Check the card' }).click()
+    await page.waitForFunction((old) => { const v = document.querySelector('.result-verdict'); return !!v && v.textContent !== old }, before, { timeout: 15000 })
+  }
   const fill = async () => {
     await page.getByRole('radio', { name: "The game's own save" }).check()
     await page.getByRole('radio', { name: 'One game', exact: true }).check()
@@ -110,8 +116,7 @@ async function pressWhyNoSave(page) {
   if (!/Choose a game first/.test(nothing)) throw new Error('no game picked: the check gave no plain reason; screen: ' + nothing.slice(0, 200))
   // Healthy card: no save fault for this game.
   await fill()
-  await page.getByRole('button', { name: 'Check the card' }).click()
-  await page.locator('.result-verdict').waitFor()
+  await clickCheck()
   const healthy = (await page.locator('.result-verdict').innerText()).trim()
   const healthyText = await screenText(page)
   if (/couldn.t read|could not be read/i.test(healthyText.split('What the check looked at')[0] ?? '')) throw new Error('healthy card: the check says it could not read something: ' + healthy)
@@ -120,8 +125,7 @@ async function pressWhyNoSave(page) {
   // One fault: an empty save for that game, made up on the sample card.
   writeFileSync(save, '')
   await fill()
-  await page.getByRole('button', { name: 'Check the card' }).click()
-  await page.locator('.result-verdict').waitFor()
+  await clickCheck()
   const faulty = await screenText(page)
   rmSync(save)
   if (!new RegExp(`The save for ${game}.* is empty`).test(faulty)) throw new Error('with an empty save the check did not name it; screen: ' + faulty.slice(faulty.indexOf('Likely') , faulty.indexOf('Likely') + 200))
@@ -133,9 +137,11 @@ async function pressBios(page) {
   const card = sampleCard()
   const games = join(card, 'EASYROMS')
   const stray = join(games, 'tos.img')
+  // Waits for a NEW answer: the previous one stays on the screen until the check ends.
   const check = async () => {
+    const before = await screenText(page)
     await page.getByRole('button', { name: /^(Check the BIOS files|Check again)$/ }).click()
-    await page.getByRole('button', { name: 'Check again' }).waitFor({ timeout: 15000 })
+    await page.waitForFunction((old) => { const b = [...document.querySelectorAll('button')].find((x) => x.textContent === 'Check again'); return !!b && !b.disabled && document.querySelector('section')?.innerText.replace(/\s+/g, ' ') !== old }, before, { timeout: 15000 }).catch(() => {})
     await page.waitForTimeout(300)
     return screenText(page)
   }
@@ -287,8 +293,36 @@ async function pressStartUp(page, app) {
   return `pressed: card says "${cardSays.slice(0, 140)}"; cancel shows nothing; a good file says "${goodSays.slice(0, 60)}"; a label with no kernel line says "${badSays.slice(badSays.indexOf('error'), badSays.indexOf('error') + 90)}"`
 }
 
-const PRESS = { 'why-no-save': pressWhyNoSave, 'bios-check': pressBios, 'arcade-sets': pressArcade, 'verify-games': pressVerify, 'card-errors': pressCardErrors, 'start-up-check': pressStartUp }
-const THESE = ['start-up-check']
+/** Presses "Black screen helper": the wrong way (nothing chosen), the healthy sample, then a start-up list that asks for a missing file. */
+async function pressBlackScreen(page) {
+  const card = sampleCard()
+  const ini = join(card, 'BOOT', 'boot.ini')
+  const original = readFileSync(ini, 'utf8')
+  // Waits for a NEW answer: the old one stays on the screen until the check ends, so wait for the button to be busy and free again.
+  const check = async () => {
+    const before = await page.locator('.bs-result, .bs-note').first().innerText().catch(() => '')
+    await page.getByRole('button', { name: 'Check the card' }).click()
+    await page.waitForFunction((old) => { const r = document.querySelector('.bs-result, .bs-note'); return !!r && r.innerText !== old && !document.querySelector('button[type=submit]')?.disabled }, before, { timeout: 15000 })
+    return (await page.locator('.bs-result, .bs-note').first().innerText()).replace(/\s+/g, ' ').trim()
+  }
+  const refused = await check()
+  if (!/Choose what you see and what changed/.test(refused)) throw new Error('nothing chosen: no plain reason; screen: ' + refused.slice(0, 160))
+  await page.getByRole('radio', { name: 'Nothing at all' }).check()
+  await page.getByRole('radio', { name: 'Nothing that I know of' }).check()
+  const healthy = await check()
+  if (/asks for files that are not on the card|cannot be read|no start-up list/.test(healthy)) throw new Error('the sample card is said to have a fault: ' + healthy.slice(0, 200))
+  // The fault: the start-up list asks for a hardware file that is not on the card.
+  writeFileSync(ini, original.replace('rk3326-r35s-linux.dtb', 'rk3326-r35s-wrong.dtb'))
+  const faulty = await check()
+  writeFileSync(ini, original)
+  const back = await check()
+  if (!/asks for files that are not on the card/.test(faulty) || !/rk3326-r35s-wrong\.dtb/.test(faulty)) throw new Error('the missing file is not named: ' + faulty.slice(0, 260))
+  if (readFileSync(ini, 'utf8') !== original) throw new Error('boot.ini was not put back')
+  return `pressed: nothing chosen says "${refused.slice(0, 80)}"; the sample is said to be complete (not a fault); a start-up list asking for rk3326-r35s-wrong.dtb says "${faulty.slice(0, 150)}"; after putting the file back it says "${back.slice(0, 60)}"`
+}
+
+const PRESS = { 'why-no-save': pressWhyNoSave, 'bios-check': pressBios, 'arcade-sets': pressArcade, 'verify-games': pressVerify, 'card-errors': pressCardErrors, 'start-up-check': pressStartUp, 'black-screen': pressBlackScreen }
+const THESE = ['black-screen']
 
 const results = []
 let faults = 0
