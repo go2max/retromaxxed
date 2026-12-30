@@ -19,7 +19,7 @@ import { request as httpsRequest } from 'node:https'
 import { mkdir, open, readFile, rename, rm, stat, statfs, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import type { ImageCheck } from './move-types'
-import { checkImage, compareTyped, hashFile, type CheckProgress, type HashOutcome, type ComputedFile, type PublishedKind } from './os-image'
+import { checkImage, compareTyped, hashFile, type CheckProgress, type HashOutcome, type HashSource, type ComputedFile, type PublishedKind } from './os-image'
 import { SPACE_MARGIN } from './space-words'
 import type { SystemDownload, SystemEntry } from './systems'
 
@@ -148,6 +148,8 @@ export interface Options {
   onProgress?: (p: { name: string; done: number; size: number }) => void
   /** Optional typed hash (what the person pasted). Compared with the existing hash code; never invented. */
   typedHash?: string
+  /** Where typedHash came from, named in the note. Default: the person typed it. */
+  typedSource?: HashSource
   /** Test hook for the unpack step. */
   checkOptions?: { sevenZipPath?: string; maxUnpackedBytes?: number }
   /** No bytes for this long counts as a lost connection (a sleeping computer lands here). Default STALL_MS. */
@@ -431,7 +433,7 @@ export async function runDownload(
     const h = await hashFile(archive, user)
     if (h === 'cancelled') return { ok: false, stop: 'paused' }
     archiveHashes = [{ role: 'download', name: plan.files[0]!.name, hashes: h }]
-    const outcome = compareTyped(typed, published, of, archiveHashes)
+    const outcome = compareTyped(typed, published, of, archiveHashes, options.typedSource)
     if (outcome.status === 'does-not-match') {
       // Removed, as a bad part is: otherwise the next press finds the file complete and fails the same way for ever.
       await rm(archive, { force: true })
@@ -457,11 +459,11 @@ export async function runDownload(
   } else if (of === 'image') {
     const image = await hashFile(check.path, user)
     if (image === 'cancelled') return { ok: false, stop: 'paused' }
-    hash = compareTyped(typed, published, of, [{ role: 'image', name: 'image', hashes: image }])
+    hash = compareTyped(typed, published, of, [{ role: 'image', name: 'image', hashes: image }], options.typedSource)
     if (hash.status === 'does-not-match') return { ok: false, stop: 'wrong-hash', detail: hash.note }
     hashNote = hash.note
   } else {
-    hash = compareTyped(typed, published, of, archiveHashes)
+    hash = compareTyped(typed, published, of, archiveHashes, options.typedSource)
     hashNote = hash.note
   }
   const checked = partChecks.length > 0 && partChecks.every((c) => c.status === 'matched')
@@ -584,6 +586,34 @@ async function downloadOne(transport: Transport, folder: string, file: ProbedFil
   await rename(partPath, finalPath)
   await rm(statePath, { force: true })
   return null
+}
+
+/**
+ * After a Stop: finished parts stay (so the next Download goes on from them); the part in progress and its state are
+ * removed. Returns the names of the finished parts kept. Only the given names are touched.
+ */
+export async function keepFinishedParts(folder: string, parts: readonly { name: string; size: number }[]): Promise<string[]> {
+  const kept: string[] = []
+  for (const part of parts) {
+    if ((await sizeOf(`${folder}/${part.name}`)) === part.size) kept.push(part.name)
+    else {
+      await rm(`${folder}/${part.name}.part`, { force: true })
+      await rm(`${folder}/${part.name}.state.json`, { force: true })
+    }
+  }
+  return kept
+}
+
+/** Removes parts a Stop kept. Only names that are in the system's own list are removed. Returns how many. */
+export async function removeKeptParts(folder: string, listed: readonly string[], kept: readonly string[]): Promise<number> {
+  const allowed = new Set(listed)
+  let removed = 0
+  for (const name of kept) {
+    if (!allowed.has(name)) continue
+    await rm(`${folder}/${name}`, { force: true })
+    removed++
+  }
+  return removed
 }
 
 /** Partial downloads kept in a folder, so the window can offer to continue them after a restart. */

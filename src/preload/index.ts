@@ -159,6 +159,7 @@ const downloadApi = {
     ipcRenderer.invoke('download:start', driveId, systemId, press),
   pause: (systemId: string): Promise<boolean> => ipcRenderer.invoke('download:pause', systemId),
   stop: (systemId: string): Promise<boolean> => ipcRenderer.invoke('download:stop', systemId),
+  removeKept: (systemId: string): Promise<{ ok: boolean; removed: number }> => ipcRenderer.invoke('download:remove-kept', systemId),
   onEvent: (callback: (event: DownloadEvent) => void): (() => void) => {
     const listener = (_event: IpcRendererEvent, payload: DownloadEvent): void => callback(payload)
     ipcRenderer.on(DOWNLOAD_EVENT, listener)

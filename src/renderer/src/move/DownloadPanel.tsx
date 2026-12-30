@@ -55,7 +55,7 @@ export function DownloadPanel(props: {
   const [planning, setPlanning] = useState(false)
   const [progress, setProgress] = useState<{ name: string; done: number; size: number } | null>(null)
   const [running, setRunning] = useState(false)
-  const [stopped, setStopped] = useState<{ text: string; resumable: boolean } | null>(null)
+  const [stopped, setStopped] = useState<{ text: string; resumable: boolean; kept: number } | null>(null)
   const [finished, setFinished] = useState<string | null>(null)
 
   const refresh = () =>
@@ -87,7 +87,7 @@ export function DownloadPanel(props: {
       } else if (e.kind === 'stopped') {
         setRunning(false)
         setProgress(null)
-        setStopped({ text: e.text, resumable: e.resumable })
+        setStopped({ text: e.text, resumable: e.resumable, kept: e.kept })
         void refresh()
       } else {
         setRunning(false)
@@ -298,6 +298,20 @@ export function DownloadPanel(props: {
             <p className="card-actions">
               <button className="outline" disabled={planning} onClick={() => void continueFromBefore()}>
                 Continue
+              </button>
+            </p>
+          )}
+          {!stopped.resumable && stopped.kept > 0 && (
+            <p className="card-actions">
+              <button
+                className="outline"
+                onClick={() =>
+                  void api.removeKept(systemId).then((r) => {
+                    if (r.ok) setStopped(null)
+                  })
+                }
+              >
+                Remove kept parts
               </button>
             </p>
           )}
