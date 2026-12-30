@@ -240,6 +240,40 @@ async function retroachievements() {
   await page.getByRole('button', { name: 'Turn it off' }).click(); await page.waitForTimeout(1200)
   report('retroachievements', problems)
 }
+async function wifiAdapters() {
+  const problems = []
+  await openTool('Will this Wi-Fi adapter work?')
+  const box = page.getByRole('textbox').first()
+  await page.getByRole('button', { name: 'Check', exact: true }).click().catch(() => {})
+  if (!(await screenText()).includes('Type a USB ID') && !(await screenText()).match(/type|enter/i)) problems.push('empty Check says nothing')
+  await box.fill('0bda:8812'); await page.getByRole('button', { name: 'Check', exact: true }).click(); await page.waitForTimeout(700)
+  if (!(await screenText()).includes('rtl8812au')) problems.push('known adapter not recognised')
+  await box.fill('zz-no-such-chip'); await page.getByRole('button', { name: 'Check', exact: true }).click(); await page.waitForTimeout(700)
+  const nf = (await screenText()).slice(-300)
+  console.log('  unknown name says:', nf.slice(-160))
+  report('wifi-adapters', problems)
+}
+async function wifiCopies() {
+  const problems = []
+  await openTool('Copies over Wi-Fi')
+  if (!(await screenText()).includes('No copies made over Wi-Fi yet.')) problems.push('empty list has no plain empty text')
+  report('wifi-copies', problems)
+}
+async function handheldWifiSaves() {
+  const problems = []
+  await openTool('Saves and games over Wi-Fi')
+  for (const name of ['Look at the saves', 'Copy saves']) {
+    const t0 = Date.now()
+    await page.getByRole('button', { name, exact: true }).click().catch(() => problems.push(name + ' button missing'))
+    await page.waitForTimeout(3000)
+    const took = Date.now() - t0
+    const said = (await screenText()).slice(-260)
+    console.log('  ' + name + ' (' + took + ' ms): ' + said.slice(-200))
+    if (!/handheld|address|connect|Wi-Fi|found/i.test(said)) problems.push(name + ' gave no plain reason')
+    if (took > 25000) problems.push(name + ' took too long')
+  }
+  report('handheld-wifi-saves', problems)
+}
 async function battery() {
   const problems = []
   await openTool('Battery helper')
@@ -264,7 +298,7 @@ async function hotkeyCard() {
   else if (!readFileSync(out, 'utf8').includes('<html')) problems.push('saved file is not a web page')
   report('hotkey-card', problems)
 }
-const modules = [['collections', collections], ['battery', battery], ['hotkey-card', hotkeyCard], ['wifi-file', wifiFile], ['first-start', firstStart], ['ssh-switch', sshSwitch], ['retroachievements', retroachievements]]
+const modules = [['collections', collections], ['battery', battery], ['hotkey-card', hotkeyCard], ['wifi-file', wifiFile], ['first-start', firstStart], ['ssh-switch', sshSwitch], ['retroachievements', retroachievements], ['wifi-adapters', wifiAdapters], ['wifi-copies', wifiCopies], ['handheld-wifi-saves', handheldWifiSaves]]
 const only = process.env.ONLY ? process.env.ONLY.split(',') : null
 for (const [name, fn] of modules) {
   if (only && !only.includes(name)) continue
