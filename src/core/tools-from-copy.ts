@@ -29,6 +29,7 @@ import { checkCopyRecord, openGamesPartition, type FillSource } from './fill-sou
 import { EXPECTED_TOOLS, checkToolFile } from './expected-tools'
 import { readCopyGaps } from './flash/compose'
 import { checkDrive } from './safety'
+import { compareVolumeSerial, serialFromBootSector } from './volume-serial'
 import { gamesPartitions } from './scan'
 import type { ApplyOutcome, Drive } from './types'
 
@@ -57,6 +58,13 @@ export interface ToolCopyReport {
   changed: ToolNamed[]
   /** Everything else that is not put back, with the reason. */
   named: ToolNamed[]
+  /**
+   * Whether the copy is from this card, by the volume serial. "same": offers are as usual. "unknown": the card has no
+   * serial to compare, so the offers need the person's tick ("This copy was made from this card") before Yes works.
+   */
+  identity: 'same' | 'unknown' | null
+  /** One plain sentence, when identity is "unknown". */
+  identityNote: string | null
   notes: string[]
 }
 
@@ -64,6 +72,8 @@ export type ToolCopyOutcome = { status: 'report'; report: ToolCopyReport } | { s
 
 interface StoredPlan {
   mark: string
+  /** True when the copy's serial can't be compared: Yes needs the person's tick for this plan. */
+  needsTick: boolean
   items: { path: string; sha256: string; data: Buffer; expectBefore: string | null }[]
 }
 
@@ -75,7 +85,7 @@ const sha = (data: Uint8Array): string => createHash('sha256').update(data).dige
 const isConsoleFolder = (name: string): boolean => consoleInfo(name.toLowerCase()) !== undefined
 
 function emptyReport(copy: string | null, notes: string[], named: ToolNamed[]): ToolCopyReport {
-  return { copy, planId: null, offers: [], changed: [], named, notes }
+  return { copy, planId: null, offers: [], changed: [], named, identity: null, identityNote: null, notes }
 }
 
 /** The record's card layout against this card: total size, and each partition's size and file system, in order. */
@@ -163,6 +173,9 @@ export async function planToolsFromCopy(drive: Drive, copyFile: string): Promise
   const opened = await openGamesPartition(copyFile, (names) => names.some(isConsoleFolder))
   if ('refusal' in opened) return { status: 'refused', reason: `${opened.refusal} Nothing is offered from it.` }
   try {
+    const sector = await readFirstSector(copyFile, opened.startOffset ?? 0)
+    const identity = compareVolumeSerial(sector === null ? null : serialFromBootSector(sector), games[0]!.volumeId)
+    if (identity === 'different') return { status: 'refused', reason: 'This copy is from another card.' }
     const items = await opened.list()
     if (gaps.length > 0) {
       notes.push(`This copy has ${gaps.length === 1 ? 'an unreadable spot' : `${gaps.length} unreadable spots`}. The app can't tell whether a tool lies in one, so nothing is offered from this copy.`)
@@ -249,22 +262,54 @@ export async function planToolsFromCopy(drive: Drive, copyFile: string): Promise
     }
 
     let planId: string | null = null
+    const identityNote =
+      identity === 'unknown'
+        ? "The app can't tell whether this copy is from this card: the card has no volume serial to compare with (a Mac gives only a UUID). Tick the box to say it was made from this card."
+        : null
     if (offers.length > 0) {
       if (plans.size >= PLAN_LIMIT) plans.delete(plans.keys().next().value as string)
       planId = randomBytes(12).toString('hex')
-      plans.set(planId, { mark: cardMark(drive), items: planItems })
+      plans.set(planId, { mark: cardMark(drive), needsTick: identity === 'unknown', items: planItems })
     }
-    return { status: 'report', report: { copy: copyName, planId, offers, changed, named: left, notes } }
+    return {
+      status: 'report',
+      report: { copy: copyName, planId, offers, changed, named: left, identity: identity === 'same' ? 'same' : 'unknown', identityNote, notes }
+    }
   } finally {
     await opened.close()
   }
 }
 
-/** Puts back the files of one preview. Refuses when the card is not the one previewed. */
-export async function applyToolCopyPlan(drive: Drive, planId: string): Promise<ApplyOutcome | { status: 'refused'; reason: string }> {
+/** The first 512 bytes of the games partition inside the copy file. Null when they can't be read whole. */
+async function readFirstSector(copyFile: string, offset: number): Promise<Uint8Array | null> {
+  const handle = await open(copyFile, 'r').catch(() => null)
+  if (!handle) return null
+  try {
+    const buf = Buffer.alloc(512)
+    const { bytesRead } = await handle.read(buf, 0, 512, offset)
+    return bytesRead === 512 ? new Uint8Array(buf) : null
+  } catch {
+    return null
+  } finally {
+    await handle.close()
+  }
+}
+
+/**
+ * Puts back the files of one preview. Refuses when the card is not the one previewed, and, for a plan whose copy
+ * serial could not be compared, when the request has no tick for this plan (the plan is kept, so the tick can follow).
+ */
+export async function applyToolCopyPlan(
+  drive: Drive,
+  planId: string,
+  madeFromThisCard: boolean
+): Promise<ApplyOutcome | { status: 'refused'; reason: string }> {
   const stored = plans.get(planId)
-  plans.delete(planId)
   if (!stored) return { status: 'refused', reason: 'That preview is no longer there. Look again.' }
+  if (stored.needsTick && madeFromThisCard !== true) {
+    return { status: 'refused', reason: 'Tick "This copy was made from this card" first. Nothing was put back.' }
+  }
+  plans.delete(planId)
   if (cardMark(drive) !== stored.mark) return { status: 'refused', reason: 'The card changed since the preview, so nothing was put back.' }
   return applyToolFiles(drive, stored.items, 'Put back tools from a card copy', () => {})
 }

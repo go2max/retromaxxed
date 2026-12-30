@@ -64,8 +64,13 @@ export const tool: MainTool = {
     },
     'tools-apply': async (context, args): Promise<BootRestoreOutcome | { status: 'refused'; reason: string }> => {
       const planId = args && typeof args === 'object' && !Array.isArray(args) ? (args as { planId?: unknown }).planId : undefined
-      if (typeof planId !== 'string' || !PLAN_ID.test(planId) || Object.keys(args as object).length !== 1) throw new Error('Invalid preview')
-      const outcome = await context.change(() => applyToolCopyPlan(context.drive, planId))
+      const tick = args && typeof args === 'object' ? (args as { madeFromThisCard?: unknown }).madeFromThisCard : undefined
+      const keys = args && typeof args === 'object' ? Object.keys(args as object) : []
+      const allowed = keys.every((k) => k === 'planId' || k === 'madeFromThisCard')
+      if (typeof planId !== 'string' || !PLAN_ID.test(planId) || !allowed || (tick !== undefined && typeof tick !== 'boolean')) {
+        throw new Error('Invalid preview')
+      }
+      const outcome = await context.change(() => applyToolCopyPlan(context.drive, planId, tick === true))
       await context.record({
         action: 'repair',
         title: 'Put back tools from a card copy',

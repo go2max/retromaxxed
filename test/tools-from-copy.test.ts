@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { undoChange } from '../src/core/changes'
 import { planToolsFromCopy, applyToolCopyPlan, type ToolCopyReport } from '../src/core/tools-from-copy'
 import type { Drive } from '../src/core/types'
-import { buildVolume } from './exfat-image'
+import { buildVolume, refreshBootChecksum } from './exfat-image'
+import { tool as startUpTool } from '../src/main/tools/start-up-check'
 import { put } from './saves-helpers'
 
 /* Tools put back from a whole-card copy (issue #386). The copy is a made-up exFAT partition (test/exfat-image.ts). */
@@ -14,6 +15,9 @@ import { put } from './saves-helpers'
 const HELPER = 'RK3326 Studio.sh'
 const HELPER_GOOD = Buffer.from('#!/bin/sh\n# the helper\necho "studio"\n'.repeat(40))
 const CARD_BYTES = 32_000_000_000
+const SERIAL = 0x1a2b3c4d
+const CARD_SERIAL = 'serial:1A2B3C4D'
+const MAC_UUID = '6F1B2C3D-4E5F-4A6B-8C7D-9E0F1A2B3C4D'
 const BOOT_BYTES = 64 * 1024 * 1024
 const sha = (data: Uint8Array | Buffer) => createHash('sha256').update(data).digest('hex')
 
@@ -24,7 +28,7 @@ let copyFile: string
 let gamesBytes: number
 
 /** The card as the app sees it: a games part (EASYROMS, the copy's size) and a BOOT part. */
-function cardNow(): Drive {
+function cardNow(volumeId: string | null = CARD_SERIAL): Drive {
   return {
     id: 'test-card',
     name: 'Tools test card',
@@ -33,7 +37,7 @@ function cardNow(): Drive {
     removable: true,
     system: false,
     partitions: [
-      { label: 'EASYROMS', filesystem: 'exFAT', size: gamesBytes, mountPath: games },
+      { label: 'EASYROMS', filesystem: 'exFAT', size: gamesBytes, mountPath: games, volumeId },
       { label: 'BOOT', filesystem: 'FAT32', size: BOOT_BYTES, mountPath: boot }
     ]
   }
@@ -70,7 +74,11 @@ async function makeCopy(helper: Buffer | null, name = 'card-copy.img'): Promise<
   const built = buildVolume({ files: helper === null ? files : [...files, { path: `tools/${HELPER}`, bytes: helper.length }] })
   const file = join(root, name)
   // buildVolume fills files with a pattern; the helper's real bytes are written over its first cluster.
-  await writeFile(file, helper === null ? built.bytes : withHelper(built, helper))
+  const bytes = helper === null ? new Uint8Array(built.bytes) : withHelper(built, helper)
+  // The volume serial, at offset 100 of the exFAT boot sector (little endian), then the boot checksum is refreshed.
+  new DataView(bytes.buffer, bytes.byteOffset).setUint32(100, SERIAL, true)
+  refreshBootChecksum(bytes)
+  await writeFile(file, bytes)
   gamesBytes = (await readFile(file)).length
   await writeRecord(file)
   return file
@@ -114,7 +122,7 @@ describe('tools from a whole-card copy: what is offered', () => {
     const report = await reportOf()
     expect(report.offers.map((o) => [o.name, o.action])).toEqual([[HELPER, 'add']])
     expect(report.planId).not.toBeNull()
-    const outcome = await applyToolCopyPlan(cardNow(), report.planId!)
+    const outcome = await applyToolCopyPlan(cardNow(), report.planId!, false)
     expect(outcome.status).toBe('done')
     expect(await readFile(join(games, 'tools', HELPER))).toEqual(HELPER_GOOD)
     const changeId = (outcome as { changeId: string }).changeId
@@ -126,7 +134,7 @@ describe('tools from a whole-card copy: what is offered', () => {
     await put(games, `tools/${HELPER}`, '')
     const report = await reportOf()
     expect(report.offers.map((o) => [o.name, o.action])).toEqual([[HELPER, 'replace']])
-    const outcome = await applyToolCopyPlan(cardNow(), report.planId!)
+    const outcome = await applyToolCopyPlan(cardNow(), report.planId!, false)
     expect(outcome.status).toBe('done')
     expect(await readFile(join(games, 'tools', HELPER))).toEqual(HELPER_GOOD)
     await undoChange(cardNow(), (outcome as { changeId: string }).changeId)
@@ -195,7 +203,7 @@ describe('tools from a whole-card copy: what is offered', () => {
     await rm(join(games, 'tools', HELPER), { force: true })
     const report = await reportOf()
     const changed: Drive = { ...cardNow(), partitions: cardNow().partitions.map((p) => ({ ...p, size: (p.size ?? 0) + 4096 })) }
-    const outcome = await applyToolCopyPlan(changed, report.planId!)
+    const outcome = await applyToolCopyPlan(changed, report.planId!, false)
     expect(outcome.status).toBe('refused')
     await expect(readFile(join(games, 'tools', HELPER))).rejects.toThrow()
   })
@@ -204,8 +212,51 @@ describe('tools from a whole-card copy: what is offered', () => {
     await put(games, `tools/${HELPER}`, '')
     const report = await reportOf()
     await writeFile(join(games, 'tools', HELPER), '#!/bin/sh\nnewer\n')
-    const outcome = await applyToolCopyPlan(cardNow(), report.planId!)
+    const outcome = await applyToolCopyPlan(cardNow(), report.planId!, false)
     expect(outcome.status).toBe('failed')
     expect(await readFile(join(games, 'tools', HELPER), 'utf8')).toBe('#!/bin/sh\nnewer\n')
+  })
+})
+
+describe('tools from a copy: the volume serial decides whether the copy is this card', () => {
+  it('refuses a copy whose serial is another card\'s, even with the same layout: "This copy is from another card."', async () => {
+    const outcome = await planToolsFromCopy(cardNow('serial:FFFF-0000'), copyFile)
+    expect(outcome).toEqual({ status: 'refused', reason: 'This copy is from another card.' })
+  })
+
+  it('offers as usual when the serial is the same', async () => {
+    const report = await reportOf()
+    expect(report.identity).toBe('same')
+    expect(report.offers.length).toBe(1)
+  })
+
+  it("can't tell (a macOS UUID): the rows show, but Yes is refused until the tick is sent for this plan", async () => {
+    const report = await reportOf(copyFile, cardNow(MAC_UUID))
+    expect(report.identity).toBe('unknown')
+    expect(report.identityNote).toContain("can't tell")
+    expect(report.offers.map((o) => o.name)).toEqual([HELPER])
+    const refused = await applyToolCopyPlan(cardNow(MAC_UUID), report.planId!, false)
+    expect(refused.status).toBe('refused')
+    await expect(readFile(join(games, 'tools', HELPER))).rejects.toThrow()
+    const done = await applyToolCopyPlan(cardNow(MAC_UUID), report.planId!, true)
+    expect(done.status).toBe('done')
+    expect(await readFile(join(games, 'tools', HELPER))).toEqual(HELPER_GOOD)
+  })
+
+  it('a main-process request without the tick is refused, and the file is not written', async () => {
+    const report = await reportOf(copyFile, cardNow(MAC_UUID))
+    const context = { drive: cardNow(MAC_UUID), change: async (run: () => Promise<unknown>) => run(), record: async () => {} }
+    const result = (await startUpTool.actions!['tools-apply']!(context as never, { planId: report.planId })) as { status: string }
+    expect(result.status).toBe('refused')
+    await expect(readFile(join(games, 'tools', HELPER))).rejects.toThrow()
+    const ticked = (await startUpTool.actions!['tools-apply']!(context as never, { planId: report.planId, madeFromThisCard: true })) as { status: string }
+    expect(ticked.status).toBe('done')
+  })
+
+  it('a request with a tick but for an unknown plan id is refused; a non-boolean tick is an error', async () => {
+    const context = { drive: cardNow(), change: async (run: () => Promise<unknown>) => run(), record: async () => {} }
+    const unknown = (await startUpTool.actions!['tools-apply']!(context as never, { planId: 'a'.repeat(24), madeFromThisCard: true })) as { status: string }
+    expect(unknown.status).toBe('refused')
+    await expect(startUpTool.actions!['tools-apply']!(context as never, { planId: 'a'.repeat(24), madeFromThisCard: 'yes' })).rejects.toThrow()
   })
 })

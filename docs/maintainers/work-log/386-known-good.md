@@ -41,3 +41,8 @@ Cut-off (empty) tool named and left alone; all-zero tool named as cut off; missi
 
 ## If this breaks, look at
 `checkToolFile` in `src/core/expected-tools.ts` (the zero and all-zero rules), and `planRepair` in `src/core/system-repair.ts` (where the tools lines join the report).
+
+## Same card by volume serial (added later)
+- `src/core/volume-serial.ts` (pure): the copy's serial from its games partition's boot sector (exFAT offset 100, FAT32 offset 67, little endian), and the card's id normalised (Linux "XXXX-XXXX", Windows "serial:XXXXXXXX"; a macOS UUID is "can't tell").
+- Different: refused, "This copy is from another card." Same: offered as before. Can't tell: rows shown, Yes stays off until the tick "This copy was made from this card." is sent with the same plan; the main process refuses a request without it (test: "a main-process request without the tick is refused").
+- Result line says tools ("The tools are back.").

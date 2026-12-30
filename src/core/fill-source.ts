@@ -46,6 +46,8 @@ export interface FillSource {
   open(rel: string): AsyncIterable<Uint8Array>
   /** One file for random reads, or null when it isn't in the source. */
   openAt(rel: string): Promise<RandomFile | null>
+  /** Where this partition starts inside the copy file, in bytes (0 for a partition file). Set by openGamesPartition. */
+  readonly startOffset?: number
   close(): Promise<void>
 }
 
@@ -220,16 +222,16 @@ export async function openGamesPartition(file: string, isGamesRoot: (names: stri
       await opened.close()
       return { refusal: 'This copy does not hold console folders, so it is not a games card.' }
     }
-    return opened
+    return { ...opened, startOffset: 0 }
   }
   const table = await readImagePartitions(file, (await lstat(file)).size)
   if (!table.ok) return { refusal: 'The partition table of this copy could not be read.' }
-  const found: { source: FillSource; close: () => Promise<void> }[] = []
+  const found: { source: FillSource; close: () => Promise<void>; offset: number }[] = []
   for (const part of table.partitions.filter((p) => p.type === 0x07)) {
     const opened = await openCardCopyFile(file, { offset: part.offset, size: part.size })
     if ('refusal' in opened) continue
     const names = (await opened.list()).map((i) => i.rel.split('/')[0] ?? '')
-    if (isGamesRoot(names)) found.push({ source: opened, close: () => opened.close() })
+    if (isGamesRoot(names)) found.push({ source: opened, close: () => opened.close(), offset: part.offset })
     else await opened.close()
   }
   if (found.length === 0) return { refusal: 'No games partition with console folders was found in this copy.' }
@@ -237,5 +239,5 @@ export async function openGamesPartition(file: string, isGamesRoot: (names: stri
     for (const f of found) await f.close()
     return { refusal: 'More than one partition in this copy has console folders, so it is not clear which one to use.' }
   }
-  return found[0]!.source
+  return { ...found[0]!.source, startOffset: found[0]!.offset }
 }

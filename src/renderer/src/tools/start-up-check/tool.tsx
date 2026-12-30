@@ -206,10 +206,12 @@ function ToolCopyPart({ driveId, run, busy }: { driveId: string; run: ToolScreen
   const [shown, setShown] = useState<ToolCopyShown | null>(null)
   const [done, setDone] = useState<RepairDone | null>(null)
   const [working, setWorking] = useState(false)
+  const [tick, setTick] = useState(false)
 
   const pick = async () => {
     setWorking(true)
     setDone(null)
+    setTick(false)
     const result = await run('tools-pick-copy')
     setWorking(false)
     if (!result.ok) return setShown({ problem: result.message ?? "That didn't work. Check the card is still in, then try again." })
@@ -218,9 +220,9 @@ function ToolCopyPart({ driveId, run, busy }: { driveId: string; run: ToolScreen
     setShown(value.status === 'report' ? { report: value.report } : { problem: value.reason })
   }
 
-  const apply = async (planId: string) => {
+  const apply = async (planId: string, madeFromThisCard: boolean) => {
     setWorking(true)
-    const result = await run('tools-apply', { planId })
+    const result = await run('tools-apply', { planId, madeFromThisCard })
     setWorking(false)
     setShown(null)
     if (!result.ok) return setDone({ outcome: { status: 'refused', reason: result.message ?? "Nothing was put back. The card wasn't changed." }, undo: null })
@@ -273,9 +275,24 @@ function ToolCopyPart({ driveId, run, busy }: { driveId: string; run: ToolScreen
               </ul>
               {shown.report.planId && (
                 <>
+                  {shown.report.identity === 'unknown' && (
+                    <>
+                      <p className="small">{shown.report.identityNote}</p>
+                      <p>
+                        <label>
+                          <input type="checkbox" checked={tick} onChange={(e) => setTick(e.target.checked)} /> This copy was made from this card.
+                        </label>
+                      </p>
+                    </>
+                  )}
                   <p className="warn-text">Nothing is written until you press Yes. The card's file is copied first, so Undo can put it back.</p>
                   <p>
-                    <button type="button" className="primary" disabled={working || busy} onClick={() => void apply(shown.report.planId!)}>
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={working || busy || (shown.report.identity === 'unknown' && !tick)}
+                      onClick={() => void apply(shown.report.planId!, tick)}
+                    >
                       Yes, put these back
                     </button>
                   </p>
@@ -316,7 +333,7 @@ function ToolCopyPart({ driveId, run, busy }: { driveId: string; run: ToolScreen
           )}
         </div>
       )}
-      {done && <RepairDoneText done={done} onUndo={undo} onClose={() => setDone(null)} />}
+      {done && <RepairDoneText done={done} onUndo={undo} onClose={() => setDone(null)} what="tools" />}
     </section>
   )
 }
@@ -393,10 +410,11 @@ function RepairResults({ report, onYes, busy }: { report: RepairReport; onYes: (
   )
 }
 
-function RepairDoneText({ done, onUndo, onClose }: { done: RepairDone; onUndo: (changeId: string) => void; onClose: () => void }) {
+function RepairDoneText({ done, onUndo, onClose, what = 'start-up' }: { done: RepairDone; onUndo: (changeId: string) => void; onClose: () => void; what?: 'start-up' | 'tools' }) {
   const { outcome, undo } = done
   let text: string
-  if (outcome.status === 'done') text = outcome.files === 0 ? 'The start-up files were already the same. Nothing changed.' : 'The start-up files are back. Eject the card safely before you take it out.'
+  const noun = what === 'tools' ? 'The tools' : 'The start-up files'
+  if (outcome.status === 'done') text = outcome.files === 0 ? `${noun} were already the same. Nothing changed.` : `${noun} are back. Eject the card safely before you take it out.`
   else if (outcome.status === 'interrupted') text = 'Not finished: put the card back in and press Undo or try again.'
   else if (outcome.status === 'refused') text = outcome.reason
   else text = "Nothing was put back. The card wasn't changed."
