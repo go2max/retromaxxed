@@ -104,6 +104,15 @@ Each line only reads. Run them over SSH or a terminal on the handheld.
 - The hang risk in `ums` with no cable detection stays until a real handheld is tested.
 - The current module in `src/core/usb-boot.ts` is consistent with these findings and is not connected to the app.
 
+## (d) NetworkManager on dArkOS (for #334, read 30 December 2026)
+
+Two public dArkOS sources, read with `curl` from `christianhaitian/dArkOS`, branch `master`:
+
+- `bootstrap_rootfs.sh` line 71 installs `network-manager` (with `sudo`, `ssh` and the rest). Line 78 runs `systemctl enable NetworkManager`. **So NetworkManager is installed and enabled. No `udhcpc` and no `dhclient` is installed by this line.**
+- `finishing_touches.sh` lines 125 to 132: adds `[keyfile] unmanaged-devices=interface-name:p2p0;interface-name:ap0` to `NetworkManager.conf`. **`usb0` is not in that list**, so usb0 should be managed by NetworkManager by default (most likely; not seen on a handheld).
+- Lines 136 to 143: a polkit rule that lets members of the `netdev` group control NetworkManager without `sudo` (`subject.isInGroup("netdev")`). Line 114 disables `polkit` as a service; whether the rule still applies was not checked.
+- The app does not edit `NetworkManager.conf` and does not restart the service. It uses NetworkManager when it runs, and falls back to udhcpc or dhclient otherwise.
+
 ## Files read
 
 - dArkOS: `build_kernel.sh`, `build_rg351mp.sh`, `build_deps.sh`, `image_setup.sh`, `Makefile`, `README.md` (all under [christianhaitian/dArkOS, master](https://github.com/christianhaitian/dArkOS))

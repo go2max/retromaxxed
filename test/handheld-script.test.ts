@@ -692,6 +692,17 @@ d('start-up helper scripts', () => {
     expect(read('roms/rk3326-studio/last-played-request')).toBe('clear\n')
   })
 
+  it('Use the computer\'s internet is reached from the menu, lists what is missing, and changes nothing (issue 334)', async () => {
+    await installed()
+    const r = runApp(["menu:Use the computer's internet", 'yes', 'menu:Mac or Linux', 'ok', 'cancel'])
+    expect(r.status).toBe(0)
+    expect(r.log).toContain("Use the computer's internet for this start?")
+    expect(r.log).toContain('These parts are missing:')
+    expect(r.log).toContain('not in device mode')
+    expect(r.log).toContain('Nothing was changed.')
+    expect(exists('run/rk3326-studio-usb-net')).toBe(false)
+  })
+
   it('old names are removed only when they carry our marker', async () => {
     writeFileSync(join(fs, 'roms', 'tools', 'RK3326 Studio Helper.sh'), '#!/bin/bash\n# RK3326 Studio Helper\n# Version: 0.0.9\n')
     writeFileSync(join(fs, 'roms', 'tools', 'RK3326 Studio Leaderboard.sh'), '#!/bin/bash\necho my own script\n')
