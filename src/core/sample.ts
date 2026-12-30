@@ -154,7 +154,7 @@ function pngChunk(type: string, data: Buffer): Buffer {
   return Buffer.concat([length, body, crc])
 }
 
-/** A small 8-bit RGB PNG, built by hand. `pixel` gives the colour at each point. Only used for the sample card and tests. */
+/** A small 8-bit RGB PNG, built by hand. `pixel` gives the colour at each point. Used for the sample card, the tests and the handheld screen picture. */
 export function makePng(width: number, height: number, pixel: (x: number, y: number) => [number, number, number]): Buffer {
   const stride = width * 3 + 1
   const raw = Buffer.alloc(stride * height)
