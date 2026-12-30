@@ -4,6 +4,7 @@ import { checkDrive } from '../../core/safety'
 import { applyBootRestore, type BootRestoreOutcome } from '../../core/boot-restore'
 import { checkStartUpFile, checkStartUpFolder, type StartUpOutcome } from '../../core/start-up-check'
 import { planRepair, type RepairReport } from '../../core/system-repair'
+import { applyToolCopyPlan, planToolsFromCopy, type ToolCopyOutcome } from '../../core/tools-from-copy'
 import type { MainTool } from '../../core/tool-types'
 
 /** The preview id the offers hand out: 24 lower-case hex characters. Anything else is refused. */
@@ -51,6 +52,30 @@ export const tool: MainTool = {
         reason: outcome.status === 'done' ? undefined : 'The start-up files could not all be put back.'
       })
       return outcome
+    },
+    // Missing or cut-off tools, from a whole-card copy the person chooses. Reading only until the preview's Yes.
+    'tools-pick-copy': async (context, args): Promise<ToolCopyOutcome | { status: 'cancelled' }> => {
+      if (!noArguments(args)) throw new Error('Unexpected arguments')
+      const safe = checkDrive(context.drive)
+      if (!safe.ok) return { status: 'refused', reason: safe.reason }
+      const [picked] = await context.askOpen(['img'])
+      if (!picked) return { status: 'cancelled' }
+      return planToolsFromCopy(context.drive, picked)
+    },
+    'tools-apply': async (context, args): Promise<BootRestoreOutcome | { status: 'refused'; reason: string }> => {
+      const planId = args && typeof args === 'object' && !Array.isArray(args) ? (args as { planId?: unknown }).planId : undefined
+      if (typeof planId !== 'string' || !PLAN_ID.test(planId) || Object.keys(args as object).length !== 1) throw new Error('Invalid preview')
+      const outcome = await context.change(() => applyToolCopyPlan(context.drive, planId))
+      await context.record({
+        action: 'repair',
+        title: 'Put back tools from a card copy',
+        items: [],
+        result: outcome.status === 'done' ? 'done' : 'failed',
+        reason: outcome.status === 'done' ? undefined : 'The tools could not all be put back.'
+      })
+      if (outcome.status === 'done') return { status: 'done', changeId: outcome.changeId, files: outcome.files, check: null }
+      if (outcome.status === 'refused') return outcome
+      return { status: 'failed', reason: outcome.reason }
     },
     'check-file': async (context, args): Promise<StartUpOutcome> => {
       if (!noArguments(args)) throw new Error('Unexpected arguments')

@@ -163,7 +163,7 @@
       { "type": "p", "text": "2. Press Look for damaged start-up files. It compares the files with a backup of this card." },
       { "type": "p", "text": "3. Read each offer. Nothing is put back until you press Yes." },
       { "type": "p", "text": "4. If you are not sure, press Undo in the same place, or in History." },
-      { "type": "p", "text": "Tools in the tools folder are only named, if one is missing or empty. The app keeps no checked copy of them, so it never puts one back." }
+      { "type": "p", "text": "A missing or empty tool can be put back from a whole copy of this card that you choose. Other tools are only named, and a tool that differs from the copy is never put back." }
     ],
     "where": "start-up-check",
     "links": ["start-up-files", "boot-partition", "backup-first"],

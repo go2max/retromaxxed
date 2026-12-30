@@ -3,6 +3,7 @@ import './tool.css'
 import type { BootRestoreOutcome } from '../../../../core/boot-restore'
 import type { Finding, NotChecked, RefState, StartUpOutcome, StartUpReport } from '../../../../core/start-up-check'
 import type { RepairReport } from '../../../../core/system-repair'
+import type { ToolCopyReport } from '../../../../core/tools-from-copy'
 import type { ToolScreen, ToolScreenProps } from '../index'
 
 const LINE_ENDINGS = { lf: 'Linux (LF)', crlf: 'Windows (CRLF)', mixed: 'Mixed', none: 'Empty' } as const
@@ -192,6 +193,129 @@ function RepairPanel({ driveId, run, busyNow }: { driveId: string; run: ToolScre
       )}
       {shown && 'problem' in shown && <p role="alert">{shown.problem}</p>}
       {shown && 'report' in shown && <RepairResults report={shown.report} onYes={apply} busy={working} />}
+      {done && <RepairDoneText done={done} onUndo={undo} onClose={() => setDone(null)} />}
+      <ToolCopyPart driveId={driveId} run={run} busy={working || busyNow} />
+    </section>
+  )
+}
+
+type ToolCopyShown = { report: ToolCopyReport } | { problem: string }
+
+/** Missing or cut-off tools, from one whole-card copy the person chooses. Nothing is written until Yes. */
+function ToolCopyPart({ driveId, run, busy }: { driveId: string; run: ToolScreenProps['run']; busy: boolean }) {
+  const [shown, setShown] = useState<ToolCopyShown | null>(null)
+  const [done, setDone] = useState<RepairDone | null>(null)
+  const [working, setWorking] = useState(false)
+
+  const pick = async () => {
+    setWorking(true)
+    setDone(null)
+    const result = await run('tools-pick-copy')
+    setWorking(false)
+    if (!result.ok) return setShown({ problem: result.message ?? "That didn't work. Check the card is still in, then try again." })
+    const value = result.value as { status: 'report'; report: ToolCopyReport } | { status: 'refused'; reason: string } | { status: 'cancelled' }
+    if (value.status === 'cancelled') return setShown(null)
+    setShown(value.status === 'report' ? { report: value.report } : { problem: value.reason })
+  }
+
+  const apply = async (planId: string) => {
+    setWorking(true)
+    const result = await run('tools-apply', { planId })
+    setWorking(false)
+    setShown(null)
+    if (!result.ok) return setDone({ outcome: { status: 'refused', reason: result.message ?? "Nothing was put back. The card wasn't changed." }, undo: null })
+    setDone({ outcome: result.value as BootRestoreOutcome, undo: null })
+  }
+
+  const undo = async (changeId: string) => {
+    const outcome = await window.studio.undoChange(driveId, changeId)
+    const text = outcome && outcome.status === 'done' ? 'Undone. The tools are as they were.' : 'Not all of it could be undone. Check the History tab before you take the card out.'
+    setDone((d) => (d ? { ...d, undo: text } : d))
+  }
+
+  return (
+    <section className="repair repair-tools" aria-labelledby="repair-tools-title">
+      <h3 id="repair-tools-title">Missing or cut-off tools</h3>
+      <p className="muted small">
+        Tools are put back only from a whole copy of this card that you choose. Nothing is put back unless you say yes.
+      </p>
+      <p>
+        <button type="button" className="outline" disabled={working || busy} onClick={() => void pick()}>
+          Choose a card copy to compare tools
+        </button>
+      </p>
+      {working && (
+        <p className="muted small" role="status">
+          Working…
+        </p>
+      )}
+      {shown && 'problem' in shown && <p role="alert">{shown.problem}</p>}
+      {shown && 'report' in shown && (
+        <div className="repair-results" aria-live="polite">
+          {shown.report.copy && <p className="muted small">Compared with {shown.report.copy}.</p>}
+          {shown.report.notes.map((note) => (
+            <p key={note} className="small">
+              {note}
+            </p>
+          ))}
+          {shown.report.offers.length > 0 && (
+            <>
+              <h3>Offers</h3>
+              <ul className="rows">
+                {shown.report.offers.map((offer) => (
+                  <li key={offer.name}>
+                    <div>
+                      <span className="row-name">{offer.action === 'add' ? 'Put back' : 'Replace'} {offer.name}</span>
+                      <span className="small block">{offer.why}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+              {shown.report.planId && (
+                <>
+                  <p className="warn-text">Nothing is written until you press Yes. The card's file is copied first, so Undo can put it back.</p>
+                  <p>
+                    <button type="button" className="primary" disabled={working || busy} onClick={() => void apply(shown.report.planId!)}>
+                      Yes, put these back
+                    </button>
+                  </p>
+                </>
+              )}
+            </>
+          )}
+          {shown.report.changed.length > 0 && (
+            <>
+              <h3>Different from the copy</h3>
+              <p className="muted small">These are not selected and are not put back.</p>
+              <ul className="rows">
+                {shown.report.changed.map((item) => (
+                  <li key={item.name}>
+                    <div>
+                      <span className="row-name">{item.name}</span>
+                      <span className="small block">{item.why}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {shown.report.named.length > 0 && (
+            <>
+              <h3>Only named</h3>
+              <ul className="rows">
+                {shown.report.named.map((item) => (
+                  <li key={item.name}>
+                    <div>
+                      <span className="row-name">{item.name}</span>
+                      <span className="small block">{item.why}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
       {done && <RepairDoneText done={done} onUndo={undo} onClose={() => setDone(null)} />}
     </section>
   )

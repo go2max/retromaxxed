@@ -12,9 +12,15 @@ The Start-up files page's **Damaged start-up files** part (from `386-system-file
 
 ## Decisions and why
 - The list is one file. It is the helper this app puts on the card. It is expected only when the app's own folder `rk3326-studio/` is on the games part. No system project's tools are listed: the repo does not say what they hold.
-- Tools are never offered. Backups hold no tools folder, and no checksums are published (see below), so a tool has no "known good" copy.
+- Tools come from one source only: a whole-card copy the person chooses (`src/core/tools-from-copy.ts`). Backups hold no tools folder, and no checksums are published (see below). Offered only when the tool is missing or cut off (empty, all zeros, or a shorter start of the copy). A tool that differs is named as changed and never selected.
 - A tool is "present" only when it is a file, not a link, not empty, and not all zeros in its first 64 KB. Anything that can't be read is "unreadable", never "present".
 - Published checksums: none found. `data/dtb-signatures.json` has no entries. `raw.githubusercontent.com` README of christianhaitian/dArkOS read fine but lists no checksums. The release API (`api.github.com/.../releases/latest`) answered 403 from here, and `gh api` has no access to the three system repos (dArkOS, dArkOSen-R36S, arkos4clone). So route (2) is still not built.
+
+## Copy source (added later)
+- Record check: `checkCopyRecord` (finished, size) and `readCopyGaps`. The record holds the card's layout (total size, each partition's size and file system), not volume ids. So "this card" is proved by layout only, as backups do. A record with volume ids would prove more.
+- Gaps: with any gap in the copy, nothing is offered from it. The file-level overlap test is not built (it would need the file's byte range inside the copy).
+- Undo: `applyToolFiles` in changes.ts writes kind "tools" records; undo is the same code as start-up files.
+- Tests: test/tools-from-copy.test.ts (11) with a made-up exFAT copy from test/exfat-image.ts.
 
 ## Not done or not tested
 - No published checksum route. Not tested on a real handheld, and no offer has been seen with a real BOOT part (the sample card has none).
