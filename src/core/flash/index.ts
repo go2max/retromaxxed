@@ -122,7 +122,7 @@ function declined(error: unknown, platform: NodeJS.Platform): boolean {
 export async function startFlash(request: FlashRequest, deps: FlashDeps): Promise<FlashOutcome> {
   if (!(deps.enabled ?? FLASHING_ENABLED)) return { status: 'refused', reason: 'not-allowed' }
   if (request.image.ok !== true) return { status: 'failed', reason: 'other', cardTouched: false }
-  const release = tryAcquireFlashLock()
+  const release = tryAcquireFlashLock(request.target.id)
   if (!release) return { status: 'refused', reason: 'not-allowed' }
 
   let folder: string | null = null

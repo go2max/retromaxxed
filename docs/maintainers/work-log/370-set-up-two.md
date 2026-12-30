@@ -20,9 +20,14 @@ Existing files are unchanged.
 - The swap check is in two places: the wrapper's mark check and the controller's own ERASE check (`confirmed-card.ts`). Tests pass with the wrapper check removed, because the controller's check catches the same case first.
 - A mark is moved to the card as read back after a checked write only when the size is unchanged.
 
+## Flash lock per card (step 1)
+- `tryAcquireFlashLock(cardId?)` in `src/core/flash/lock.ts`. Without an id: the old rule. With an id: refused for the same card or while an app-wide lock is held. Two cards only inside a pair: `new-cards-pair.ts` issues a permit naming its two ids (`issuePairPermit`) and runs its card actions in `runAsPair`. Holds are a set; `isFlashRunning()` and `assertNoFlash()` see any hold.
+- Callers pass the card id: `helper-job.ts` (`opts.cardId`), `index.ts` and `format.ts` (`request.target.id`).
+- Job folders are made by `mkdtemp` (unique), each with its own token; Stop writes the cancel file in its own folder and aborts its own signal. `index.ts` keeps one `running` for the classic flash only; the pair never uses it.
+- Tested in `test/flash-pair-lock.test.ts`: refusals, the permit scope, and two real `runHelperJob` calls overlapping under the pair with a fake runner.
+
 ## Not done
-- **Real writes cannot overlap yet.** `src/core/flash/lock.ts` is one lock for the whole app. Both real helper jobs (system write, games format and copy) use it, so the second side gets "busy". The overlap is proven with fakes only. Fix: a lock per card in the flash lock, a separate change.
-- Not wired to the guided set-up page. The "Done when" line for the page is not met.
+- Not wired to the guided set-up page yet (step 2). "Guided set-up prepares both cards at once with two readers": not met.
 - Not tried on a real handheld or a real card reader.
 
 ## Tested
@@ -36,4 +41,4 @@ Done when: "two fills, and a fill beside a system write, run at the same time in
 ## If this breaks, look at
 - `createPair` and `sideHost` in `src/main/new-cards-pair.ts`: the mark check in `findCard`, and `written` for the mark update after a write.
 - `carryFor`: which step the single flow goes back to.
-- The flash lock in `src/core/flash/lock.ts`, if two real writes report "busy".
+- The flash lock in `src/core/flash/lock.ts`, if two real writes report "busy": check the permit scope in `runAsPair`.

@@ -152,7 +152,7 @@ export async function formatGamesCard(request: FormatRequest, deps: FormatDeps):
   const listDrives = deps.listDrives ?? realListDrives
   const runner = deps.runner ?? runCommand
 
-  const release = tryAcquireFlashLock()
+  const release = tryAcquireFlashLock(request.target.id)
   if (!release) return { status: 'refused', reason: 'busy', text: 'A card is being written. Wait for it to finish first.' }
   let folder: string | null = null
   try {

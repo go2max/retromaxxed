@@ -11,13 +11,14 @@
  * The pair starts only when src/core/two-readers.ts proves the two cards different, and neither is the old card.
  * When both sides have ended, `result()` says how each ended and gives the single flow the state to carry on with.
  *
- * Not done here: the flash lock (src/core/flash/lock.ts) is one lock for the whole app. Two real helper jobs cannot
- * run at once, so with the real engines the second side reports "busy". Tests use fakes for the engines.
+ * The flash lock (src/core/flash/lock.ts) takes a card id. The pair's card actions run inside its permit, which names
+ * exactly its two cards, so the two real helper jobs may run at once. Nothing else may.
  */
 import { readSaved, createNewCards, isOldCardRefused, type CopyRef, type NewCardsController, type NewCardsHost, type NewCardsView, type NewCardsWork, type SavedNewCards, type WindowEvent, type WorkOutcome } from './new-cards'
 import { initialState, type NewCardsState } from '../core/new-cards'
 import { provenSeparate, SERIAL_SENTENCE, type SeparationWhy } from '../core/two-readers'
 import { cardMark } from '../core/card-mark'
+import { issuePairPermit, runAsPair } from '../core/flash/lock'
 import type { Drive } from '../core/types'
 
 export type PairSide = 'system' | 'games'
@@ -95,6 +96,8 @@ export async function createPair(host: PairHost, copy: CopyRef, choice: PairChoi
   }
 
   const root = `${host.dataFolder()}/${PAIR_FOLDER}`
+  // The permit for exactly these two cards. Only this pair holds it.
+  const permit = issuePairPermit(choice.system.id, choice.games.id)
   const cards: Record<PairSide, Drive> = { system: choice.system, games: choice.games }
   // The mark each card has now. A look that finds another mark under the same id is "gone". Updated after a checked write only.
   const marks: Record<PairSide, string> = { system: cardMark(choice.system), games: cardMark(choice.games) }
@@ -124,16 +127,18 @@ export async function createPair(host: PairHost, copy: CopyRef, choice: PairChoi
       }
       return out
     }
+    // Every card action of the pair runs inside the pair's permit: the flash lock then accepts the two cards, and no other.
+    const inPair = <T>(run: () => Promise<T>): Promise<T> => runAsPair(permit, run)
     const work: NewCardsWork = {
-      layoutOf: (d) => host.work.layoutOf(d),
-      copyIsGood: (c) => host.work.copyIsGood(c),
+      layoutOf: (d) => inPair(() => host.work.layoutOf(d)),
+      copyIsGood: (c) => inPair(() => host.work.copyIsGood(c)),
       // A pair never copies the old card: the copy is made before the pair starts.
       copyOld: async () => ({ status: 'not-available' }),
-      writeSystem: (d, c, p, s) => written(() => host.work.writeSystem(d, c, p, s)),
-      writeGames: (d, c, o, p, s) => written(() => host.work.writeGames(d, c, o, p, s)),
-      copyLook: (d, c, p, s) => host.work.copyLook(d, c, p, s),
-      eject: (d) => host.work.eject(d),
-      measureCard: (d, label, p, s) => host.work.measureCard(d, label, p, s)
+      writeSystem: (d, c, p, s) => written(() => inPair(() => host.work.writeSystem(d, c, p, s))),
+      writeGames: (d, c, o, p, s) => written(() => inPair(() => host.work.writeGames(d, c, o, p, s))),
+      copyLook: (d, c, p, s) => inPair(() => host.work.copyLook(d, c, p, s)),
+      eject: (d) => inPair(() => host.work.eject(d)),
+      measureCard: (d, label, p, s) => inPair(() => host.work.measureCard(d, label, p, s))
     }
     return {
       practice: host.practice,
