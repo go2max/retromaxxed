@@ -8,6 +8,7 @@ import { RecipePanel } from './RecipePanel'
 import type { FixResult, ProblemsState } from './useProblems'
 import './handheld.css'
 import { HelpWord } from '../help/HelpWord'
+import { TestThisGame } from '../game-test/TestThisGame'
 
 interface ConsoleGroup {
   folder: string
@@ -106,7 +107,7 @@ function ResultLine({ result, onUndo }: { result: FixResult; onUndo: () => void 
   }
 }
 
-function GameRow({ driveId, problem, view }: { driveId: string; problem: ProblemRow; view: ProblemsState }) {
+function GameRow({ driveId, problem, game, view }: { driveId: string; problem: ProblemRow; game: Game | undefined; view: ProblemsState }) {
   const [breaksLater, setBreaksLater] = useState(false)
   const result = view.results[problem.gameId]
   const asking = (fix: GameFix) => view.asking === `${problem.gameId}\n${fix.id}`
@@ -118,6 +119,7 @@ function GameRow({ driveId, problem, view }: { driveId: string; problem: Problem
         <p className="muted small">{problem.sure ? 'Certainly broken' : 'Looks odd. Not certain.'}</p>
         <p className="small">{reasonOf(problem)}</p>
         {problem.advice[0] && <p className="muted small">{problem.advice[0]}</p>}
+        {game && <TestThisGame driveId={driveId} game={game} />}
         {problem.details.length > 0 && (
           <details className="problem-details">
             <summary>Details</summary>
@@ -169,6 +171,7 @@ export function ProblemsList({ driveId, games, view, text }: { driveId: string; 
     ensureChecked()
   }, [ensureChecked])
 
+  const gameById = useMemo(() => new Map(games.map((game) => [game.id, game])), [games])
   const report = view.report
   const groups = useMemo(() => (report ? groupProblems(report.problems, text) : []), [report, text])
   const total = report?.problems.length ?? 0
@@ -277,7 +280,7 @@ export function ProblemsList({ driveId, games, view, text }: { driveId: string; 
                     </li>
                   )}
                   {group.games.map((problem) => (
-                    <GameRow key={problem.gameId} driveId={driveId} problem={problem} view={view} />
+                    <GameRow key={problem.gameId} driveId={driveId} problem={problem} game={gameById.get(problem.gameId)} view={view} />
                   ))}
                 </ul>
               </section>

@@ -18,6 +18,7 @@ import { Preview } from './Preview'
 import type { ChangesView } from './useChanges'
 import type { GamesView } from './useGames'
 import { ProblemsList } from './handheld/ProblemsList'
+import { TestThisGame } from './game-test/TestThisGame'
 import { CompareContents, type SameState } from './SameContent'
 import type { ProblemsState } from './handheld/useProblems'
 
@@ -668,6 +669,7 @@ function GameRow({
             {[folder ? `in ${folder}` : null, showName ? game.fileName : null].filter(Boolean).join(' · ')}
           </span>
         )}
+        <TestThisGame driveId={driveId} game={game} />
       </div>
       <span className="row-side">
         {game.hasSave && <span className="muted figure">Has a save</span>}

@@ -1,0 +1,8 @@
+/* "Copy saves over Wi-Fi": the app's own classes (section, callout, inline-actions) carry the look. */
+.wifi-saves { max-width: 60ch; display: grid; gap: 0.75rem; }
+.wifi-saves h3 { margin: 0 0 0.5rem; font-size: 1rem; }
+.wifi-saves .section { border-top: 1px solid var(--line); padding-top: 0.75rem; }
+.wifi-field { display: grid; gap: 0.25rem; }
+.wifi-field input { max-width: 24ch; }
+.wifi-list { list-style: none; padding: 0; margin: 0.25rem 0 1.5rem; max-height: 16rem; overflow: auto; border-top: 1px solid var(--line); }
+.wifi-list li { padding: 0.3rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }

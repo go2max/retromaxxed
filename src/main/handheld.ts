@@ -11,9 +11,12 @@ import { isOnCard, writeExportFile } from '../core/library-export'
 import { allConsoles, consoleInfo, consoleName } from '../core/consoles'
 import { countKidGames, kidSaveRefusal, type KidGamesCount } from '../core/kid-mode'
 import { readConsoleCores, saveConsoleCores, type ConsoleCoresRead } from '../core/console-cores-card'
-import { addBackground, HELPER_FILE, installHelper, isZoneName, readConsoleMenu, readHandheld, readWifiCheck, removeBackground, requestRemoval, saveConsoleMenu, saveSettings, type ConsoleMenuStatus } from '../core/handheld'
+import { addBackground, HELPER_FILE, installHelper, isZoneName, readConsoleMenu, readHandheld, readHandheldReport, readWifiCheck, removeBackground, requestRemoval, saveConsoleMenu, saveSettings, type ConsoleMenuStatus } from '../core/handheld'
 import type { GameCheckReport, GameFix, HandheldSettings } from '../core/handheld-types'
 import { playReport, readPlays, suggestNext, writeBadges, writeSuggestions } from '../core/play'
+import { nextQuestion, playedGames, readQuestions, recordAnswer, withCard, withSwitch, writeQuestions, type QuestionChoice } from '../core/play-questions'
+import { readLibrary } from '../core/library'
+import { stripExtension } from '../core/listing'
 import { readLedger } from '../core/ledger'
 import { readAsks, setAsk } from '../core/clock-asks'
 import { fingerprintOf } from '../core/save-vault'
@@ -27,10 +30,16 @@ function clockAsksFile(): string {
   return join(app.getPath('userData'), 'clock-asks.json')
 }
 
+/** Cards where the person chose "Not for this card" on the Saves tab's save-setting line. The app's data folder, never the card. */
+function autosaveAsksFile(): string {
+  return join(app.getPath('userData'), 'autosave-asks.json')
+}
+
 /** What the Tools menu on the handheld calls the handheld app: the file name without ".sh". Never copied by hand. */
 export const TOOL_NAME = HELPER_FILE.replace(/\.sh$/i, '')
-import type { Busy, PictureOutcome, ProblemRow, ProblemsCheck, ProblemsFix, PlaysSync, ProblemsReport } from '../preload/handheld-api'
+import type { Busy, PictureOutcome, PlayQuestion, ProblemRow, ProblemsCheck, ProblemsFix, PlaysSync, ProblemsReport } from '../preload/handheld-api'
 import { currentHelpLevel } from './help-level'
+import { AUTOSAVE_WORDS, autosaveLineShown, isAutosaveValue } from '../core/autosave-offer'
 
 /*
  * Every handler for the Problems, Handheld, Play and Repairs screens. Registered by one call from index.ts.
@@ -398,24 +407,45 @@ export function registerHandheld(deps: HandheldDeps): void {
     return drive ? readWifiCheck(drive) : null
   })
 
-  ipcMain.handle('handheld:install', (_event, id: unknown) => {
+  // The save setting comes only with a yes to the install: null (not now, or a choice already on the card) writes nothing.
+  ipcMain.handle('handheld:install', (_event, id: unknown, autosave: unknown = null) => {
+    if (autosave !== null && !isAutosaveValue(autosave)) throw new Error('Invalid choice')
     return locked(deps, async () => {
       const drive = await deps.findDrive(id)
       if (drive && (await deps.writeBlocked(drive))) return { status: 'failed', reason: 'card-file-list' }
       if (!drive) return null
-      const outcome = await installHelper(drive, currentHelpLevel())
+      const outcome = await installHelper(drive, currentHelpLevel(), autosave)
       if (outcome.status !== 'changed') {
         await recordEntry(
           drive,
           deps.vaultFor(drive),
           'helper',
-          'Added the handheld app to this card',
+          autosave === null ? 'Added the handheld app to this card' : `Added the handheld app to this card, and set in-game saves to ${AUTOSAVE_WORDS[autosave]}`,
           outcome.status === 'done' ? 'done' : 'failed',
           [{ name: cardName(`tools/${HELPER_FILE}`) }, { name: cardName('rk3326-studio/settings.conf') }]
         )
       }
       return outcome
     })
+  })
+
+  // The Saves tab's quiet line (#383): only when the card's own report says saves are written on closing, and only
+  // until "Not for this card" for this card. Reads the card and the app's data; never writes to the card.
+  ipcMain.handle('handheld:autosave-offer', async (_event, id: unknown): Promise<{ show: boolean } | null> => {
+    const drive = await deps.findDrive(id)
+    if (!drive) return null
+    const report = await readHandheldReport(drive)
+    const fingerprint = fingerprintOf(drive)
+    const dismissed = fingerprint !== null && (await readAsks(autosaveAsksFile())).has(fingerprint)
+    return { show: fingerprint !== null && autosaveLineShown(report, dismissed) }
+  })
+  ipcMain.handle('handheld:autosave-dismiss', async (_event, id: unknown) => {
+    const drive = await deps.findDrive(id)
+    if (!drive) return null
+    const fingerprint = fingerprintOf(drive)
+    if (fingerprint === null) return null
+    await setAsk(autosaveAsksFile(), fingerprint, true)
+    return true
   })
 
   ipcMain.handle('handheld:remove-helper', (_event, id: unknown) => {
@@ -625,6 +655,70 @@ export function registerHandheld(deps: HandheldDeps): void {
     const drive = await deps.findDrive(id)
     return drive ? playReport(drive) : null
   })
+
+  // The "did you like it?" question for new games. Answers live in the app's data folder, never on the card.
+  // Each call is short: the card is read, the answers file is read and written, and no busy flag is held.
+  const questionsFile = (): string => join(app.getPath('userData'), 'play-questions.json')
+  let questionQueue: Promise<unknown> = Promise.resolve()
+  const inQueue = <T>(task: () => Promise<T>): Promise<T> => {
+    const run = questionQueue.then(task, task)
+    questionQueue = run.catch(() => undefined)
+    return run
+  }
+  const QUESTION_CHOICES: ReadonlySet<unknown> = new Set<QuestionChoice>(['keep', 'close', 'aside', 'move'])
+
+  ipcMain.handle('plays:question', (_event, id: unknown): Promise<PlayQuestion | null> =>
+    inQueue(async (): Promise<PlayQuestion | null> => {
+      const drive = await deps.findDrive(id)
+      const fingerprint = drive ? fingerprintOf(drive) : null
+      if (!drive || fingerprint === null) return null
+      const stored = await readQuestions(questionsFile())
+      if (stored.state.off) return { status: 'off' }
+      const read = await readPlays(drive)
+      if (!read.recording) return { status: 'none' }
+      const next = nextQuestion(read, stored.state.cards[fingerprint])
+      if (next.changed) {
+        await writeQuestions(questionsFile(), withCard(stored.state, fingerprint, next.card))
+      }
+      if (next.game === null) return { status: 'none' }
+      const library = await readLibrary(drive).catch(() => null)
+      const game = library?.games.find((g) => g.id === next.game)
+      const folder = game?.consoleFolder ?? next.game.split('/')[0] ?? ''
+      return {
+        status: 'ask',
+        game: next.game,
+        title: game?.title ?? stripExtension(next.game.split('/').pop() ?? next.game),
+        console: consoleInfo(folder) ? consoleName(folder) : 'No console folder'
+      }
+    })
+  )
+
+  ipcMain.handle('plays:answer', (_event, id: unknown, game: unknown, choice: unknown): Promise<boolean> =>
+    inQueue(async (): Promise<boolean> => {
+      if (typeof game !== 'string' || !QUESTION_CHOICES.has(choice)) return false
+      const drive = await deps.findDrive(id)
+      const fingerprint = drive ? fingerprintOf(drive) : null
+      if (!drive || fingerprint === null) return false
+      const read = await readPlays(drive)
+      // Only a game the card has played can be answered about. The window's text is never trusted as a path.
+      if (!read.recording || !playedGames(read).includes(game)) return false
+      const stored = await readQuestions(questionsFile())
+      const card = nextQuestion(read, stored.state.cards[fingerprint]).card
+      await writeQuestions(questionsFile(), recordAnswer(stored.state, fingerprint, game, card))
+      return true
+    })
+  )
+
+  ipcMain.handle('plays:questions-switch', (_event, id: unknown, on: unknown): Promise<boolean> =>
+    inQueue(async (): Promise<boolean> => {
+      if (typeof on !== 'boolean') return false
+      const drive = await deps.findDrive(id)
+      if (!drive) return false
+      const stored = await readQuestions(questionsFile())
+      await writeQuestions(questionsFile(), withSwitch(stored.state, !on))
+      return true
+    })
+  )
 
   ipcMain.handle('plays:suggest', async (_event, id: unknown) => {
     const drive = await deps.findDrive(id)

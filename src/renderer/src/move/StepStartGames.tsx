@@ -1,3 +1,4 @@
+import { SavePlaceLine } from '../SavePlaceLine'
 import { useEffect, useState } from 'react'
 import { formatSize, fileCount } from '../format'
 import {
@@ -208,7 +209,7 @@ export function StepGames(props: StepProps) {
 
   const seconds = copying ? secondsLeft(copying.samples, Date.now()) : null
 
-  if (view.bring) return <StepGamesDone view={view} separate={separate} cardName={cardName} />
+  if (view.bring) return <StepGamesDone view={view} separate={separate} cardName={cardName} driveId={driveId} />
 
   if (!choice) {
     return (
@@ -404,7 +405,7 @@ export function StepGames(props: StepProps) {
 }
 
 /** Step 7 once the copy is done. A second card gets the handheld steps, which are the only ones this app can't check. */
-function StepGamesDone({ view, separate, cardName }: { view: MoveView; separate: boolean; cardName: string | null }) {
+function StepGamesDone({ view, separate, cardName, driveId }: { view: MoveView; separate: boolean; cardName: string | null; driveId: string }) {
   const bring = view.bring!
   return (
     <div className="move-step-body">
@@ -412,6 +413,7 @@ function StepGamesDone({ view, separate, cardName }: { view: MoveView; separate:
         <strong>{separate ? `Games and saves are on the games card${cardName ? `, ${cardName}` : ''}.` : 'Games and saves are on the new card.'}</strong>{' '}
         {fileCount(bring.copied)} copied, {bring.skipped ? `${bring.skipped} already there` : 'none already there'}.
       </p>
+      <SavePlaceLine driveId={driveId} />
       {bring.problems.length > 0 && (
         <details>
           <summary>
