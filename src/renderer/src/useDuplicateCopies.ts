@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { findDuplicates } from '../../core/duplicates'
+import { findDuplicates, ticksFor } from '../../core/duplicates'
 import type { DuplicateGroup, Game } from '../../core/types'
 
 /*
@@ -12,6 +12,17 @@ const TOOL = 'duplicate-copies'
 export type SaveLine =
   | { kind: 'move'; token: string; moves: { from: string; to: string }[]; skipped: string[] }
   | { kind: 'both'; items: { name: string; modifiedMs: number | null; copy: 'kept' | 'set-aside' }[] }
+
+/** A line as shown: the copies it was asked for, so the change can only move those. */
+export interface ShownLine {
+  line: SaveLine
+  setAsideIds: string[]
+}
+
+/** Same copies, whatever order: one group has one key, whichever copy is kept. */
+export function groupKey(group: DuplicateGroup): string {
+  return group.copies.map((c) => c.game.id).sort().join('\u0001')
+}
 
 interface ToolReply {
   ok: boolean
@@ -34,28 +45,48 @@ function allCopyIds(groups: DuplicateGroup[]): string[] {
   return groups.flatMap((g) => g.copies.map((c) => c.game.id))
 }
 
-export function useDuplicateCopies(driveId: string, games: Game[], region: string, enabled: boolean) {
+export function useDuplicateCopies(driveId: string, games: Game[], region: string, enabled: boolean, selected: ReadonlySet<string>) {
   const [listName, setListName] = useState<string | null>(null)
   const [matched, setMatched] = useState<Set<string>>(() => new Set())
   const [notCompared, setNotCompared] = useState<Map<string, string>>(() => new Map())
   const [message, setMessage] = useState<string | null>(null)
-  const [lines, setLines] = useState<Map<string, SaveLine>>(() => new Map())
+  const [lines, setLines] = useState<Map<string, ShownLine>>(() => new Map())
+  /** The copy the person chose to keep, per group. Groups without a choice use the app's suggestion, if it has one. */
+  const [chosen, setChosen] = useState<Map<string, string>>(() => new Map())
 
   // Groups without a checksum list: the ids to check and the base for the first list pick.
   const plainGroups = useMemo(() => (enabled ? findDuplicates(games, region) : []), [enabled, games, region])
   const groups = useMemo(() => (enabled ? findDuplicates(games, region, matched) : []), [enabled, games, region, matched])
 
-  // Save lines: only for groups with a suggested copy to keep and a set-aside copy that has a save.
+  /** The kept copy of a group: the person's choice, else the app's suggestion, else none (nothing is preselected). */
+  const keptIdOf = useCallback(
+    (group: DuplicateGroup): string | null => chosen.get(groupKey(group)) ?? group.copies.find((c) => c.suggestedKeep)?.game.id ?? null,
+    [chosen]
+  )
+
+  const chooseKeep = useCallback((group: DuplicateGroup, keptId: string) => {
+    setChosen((current) => new Map(current).set(groupKey(group), keptId))
+  }, [])
+
+  // The ticked copies of each group, against the kept copy. Only groups with a kept copy and a ticked extra are asked.
+  const asks = useMemo(() => {
+    if (!enabled) return []
+    const out: { keptId: string; setAsideIds: string[] }[] = []
+    for (const g of groups) {
+      const keptId = keptIdOf(g)
+      if (keptId === null) continue
+      const ticked = g.copies.map((c) => c.game.id).filter((id) => id !== keptId && selected.has(id))
+      const setAsideIds = ticksFor(g, keptId, ticked)
+      if (setAsideIds) out.push({ keptId, setAsideIds })
+    }
+    return out.slice(0, 500)
+  }, [enabled, groups, keptIdOf, selected])
+  const askKey = JSON.stringify(asks)
+
+  // Save lines: only for ticked copies, and only where the save of a set-aside copy can move along.
   useEffect(() => {
-    if (!enabled) return
     let live = true
-    const asked = groups
-      .filter((g) => g.copies.some((c) => c.suggestedKeep) && g.copies.some((c) => !c.suggestedKeep && c.game.hasSave))
-      .slice(0, 500)
-      .map((g) => {
-        const kept = g.copies.find((c) => c.suggestedKeep)!.game.id
-        return { keptId: kept, setAsideIds: g.copies.filter((c) => !c.suggestedKeep).map((c) => c.game.id) }
-      })
+    const asked = JSON.parse(askKey) as { keptId: string; setAsideIds: string[] }[]
     if (asked.length === 0) {
       setLines(new Map())
       return
@@ -63,17 +94,17 @@ export function useDuplicateCopies(driveId: string, games: Game[], region: strin
     call(driveId, 'saveLines', { groups: asked }).then((reply) => {
       if (!live || !reply.ok) return
       const value = reply.value as { groups: ({ kind: 'none' } | (SaveLine & { keptId?: string }))[] }
-      const next = new Map<string, SaveLine>()
+      const next = new Map<string, ShownLine>()
       value.groups.forEach((line, i) => {
         if (line.kind === 'none') return
-        next.set(asked[i]!.keptId, line)
+        next.set(asked[i]!.keptId, { line, setAsideIds: asked[i]!.setAsideIds })
       })
       setLines(next)
     })
     return () => {
       live = false
     }
-  }, [driveId, groups, enabled])
+  }, [driveId, askKey])
 
   const pick = useCallback(async () => {
     const reply = await call(driveId, 'pickList')
@@ -89,16 +120,18 @@ export function useDuplicateCopies(driveId: string, games: Game[], region: strin
     setMessage(null)
   }, [driveId, plainGroups])
 
-  /** Sets the group's copies aside with their save, through the preview token the line gave. Returns a message if it failed. */
+  /** Sets the ticked copies aside with their save, through the preview the line gave. Returns a message if it failed. */
   const applyMove = useCallback(
-    async (token: string): Promise<string | null> => {
-      const reply = await call(driveId, 'applySet', { token })
+    async (keptId: string): Promise<string | null> => {
+      const shown = lines.get(keptId)
+      if (!shown || shown.line.kind !== 'move') return "That didn't work."
+      const reply = await call(driveId, 'applySet', { token: shown.line.token, setAsideIds: shown.setAsideIds })
       if (!reply.ok) return reply.message ?? "That didn't work."
       setLines(new Map())
       return null
     },
-    [driveId]
+    [driveId, lines]
   )
 
-  return { groups, listName, matched, notCompared, message, setMessage, lines, pick, applyMove }
+  return { groups, listName, matched, notCompared, message, setMessage, lines, pick, applyMove, keptIdOf, chooseKeep }
 }

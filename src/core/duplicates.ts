@@ -1,7 +1,6 @@
 import rulesData from '../../data/duplicate-rules.json'
 import { consoleInfo } from './consoles'
 import { compareNatural, normaliseText } from './search'
-import { CLOCK_EARLIEST_MS, CLOCK_FUTURE_SLACK_MS } from './save-fill'
 import type { DuplicateGroup, Game } from './types'
 
 interface Rules {
@@ -177,7 +176,9 @@ export function findDuplicates(games: Game[], preferredRegion?: string, listMatc
     const next = ranked[1]
     // A tie is asked, not guessed: when nothing tells the top two apart, no copy is suggested.
     const decided = next ? steps.find((step) => step.better(top, next) !== 0) : undefined
-    const keep = decided ? top : null
+    // Two copies with a save: the app won't choose between them, so the person does.
+    const bothSaved = scored.filter((c) => c.game.hasSave).length > 1
+    const keep = decided && !bothSaved ? top : null
     const keepReason = keep && decided && next ? decided.why(top, next) : ''
     const others = scored.filter((c) => c !== keep).sort((a, b) => compareNatural(a.game.fileName, b.game.fileName))
     const ordered = keep ? [keep, ...others] : [...scored].sort((a, b) => compareNatural(a.game.fileName, b.game.fileName))
@@ -185,7 +186,11 @@ export function findDuplicates(games: Game[], preferredRegion?: string, listMatc
       consoleFolder: top.game.consoleFolder,
       consoleName: top.game.consoleName,
       title: top.title,
-      keepReason: keep ? keepReason : 'Couldn\u2019t tell which copy to keep: the app finds no difference between these. Pick one to keep.',
+      keepReason: keep
+        ? keepReason
+        : bothSaved
+          ? 'Both copies have a save, so the app won\u2019t choose. Pick the one to keep.'
+          : 'Couldn\u2019t tell which copy to keep: the app finds no difference between these. Pick one to keep.',
       copies: ordered.map((c) => ({ game: c.game, region: c.region, suggestedKeep: c === keep }))
     })
   }
@@ -199,38 +204,21 @@ export function findDuplicates(games: Game[], preferredRegion?: string, listMatc
  * The copies that may be suggested for putting away: every copy except the suggested one and any copy with a save.
  * A group with no suggested copy (a tie) gives none: the app doesn't guess which copies to set aside.
  */
-export function extrasOf(group: DuplicateGroup): DuplicateGroup['copies'] {
-  if (!group.copies.some((c) => c.suggestedKeep)) return []
-  return group.copies.filter((c) => !c.suggestedKeep && !c.game.hasSave)
-}
-
-
-/** What a search shows beside each copy. A last-played date the app can't trust is null, not shown. */
-export interface CopyFacts {
-  id: string
-  console: string
-  /** The revision written in the name, such as "Revision 2". Null when the name gives none. */
-  version: string | null
-  hasSave: boolean
-  /** Milliseconds since 1970, only when the date is inside the range the app trusts. */
-  lastPlayed: number | null
+export function extrasOf(group: DuplicateGroup, keptId?: string | null): DuplicateGroup['copies'] {
+  const kept = keptId === undefined ? group.copies.find((c) => c.suggestedKeep)?.game.id ?? null : keptId
+  if (kept === null || !group.copies.some((c) => c.game.id === kept)) return []
+  return group.copies.filter((c) => c.game.id !== kept && !c.game.hasSave)
 }
 
 /**
- * Facts for each copy of one group. `lastPlayed` holds the dates the app has read for each Game.id, in milliseconds.
- * A date before 2000 or further ahead than a day is a clock that was never set, so it is not trusted.
+ * The copies to set aside, as the person ticked them, checked against the group. Never the kept copy, never a copy
+ * from another group, never the same copy twice, and never nothing. Returns the copies in the group's order, or null.
  */
-export function copyFacts(group: DuplicateGroup, lastPlayed: ReadonlyMap<string, number>, now: number = Date.now()): CopyFacts[] {
-  return group.copies.map(({ game }) => {
-    const { revision } = describeName(game.fileName, game.consoleFolder)
-    const when = lastPlayed.get(game.id)
-    const trusted = when !== undefined && Number.isFinite(when) && when >= CLOCK_EARLIEST_MS && when <= now + CLOCK_FUTURE_SLACK_MS
-    return {
-      id: game.id,
-      console: game.consoleName,
-      version: revision > 0 ? `Revision ${revision}` : null,
-      hasSave: game.hasSave,
-      lastPlayed: trusted ? when : null
-    }
-  })
+export function ticksFor(group: DuplicateGroup, keptId: string, ticked: readonly string[]): string[] | null {
+  const ids = group.copies.map((c) => c.game.id)
+  if (!ids.includes(keptId) || ticked.length === 0) return null
+  const chosen = new Set(ticked)
+  if (chosen.size !== ticked.length || chosen.has(keptId)) return null
+  if (!ticked.every((id) => ids.includes(id))) return null
+  return ids.filter((id) => chosen.has(id))
 }

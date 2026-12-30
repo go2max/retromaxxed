@@ -197,6 +197,7 @@ const NOT_CARD = new Set<string>([
   'move:write-cancel',
   'my-cards:run',
   'plays:answer',
+  'plays:lastPlayed',
   'plays:question',
   'plays:questions-switch',
   'plays:read',

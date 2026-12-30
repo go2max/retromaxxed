@@ -1,39 +1,40 @@
-# 382: One game, one copy (core rules)
+# 382: One game, one copy (duplicates page)
 
 ## What it does
-- Suggests which copy to keep, with a reason. Only facts count: a save, a whole file, a checksum list match, the region the person chose, a newer revision.
-- No reason that tells copies apart: nothing is suggested, and the app asks.
-- A save of a set-aside copy can be renamed next to the kept copy, only when the emulator most likely finds it there.
-- Facts for each copy in a search: console, revision, save, last-played date (only when trusted).
+- Suggests which copy to keep, with a reason, from facts only: save, whole file, checksum match, chosen region, newer revision.
+- Two copies with a save: nothing suggested; the person picks.
+- Each copy has a "Keep" choice. The suggestion is preselected with its reason; none otherwise.
+- Only ticked copies are set aside. The kept copy can't be ticked. Nothing is ticked until a copy is kept.
+- The save line appears only when a ticked copy's save can move next to the kept copy. Both copies with a save: a note, no button.
+- Checksum list picker on the page; match shown per copy.
+- Search line: last played from the play records, only when the handheld clock agrees; else left out.
 
 ## Files
-- `src/core/duplicates.ts`: reasons (checksum step added, default region order removed), `copyFacts`.
-- `src/core/copy-list-match.ts` (new): CRC, MD5, SHA-1 of a copy against the list. Only copies whose size an entry has are read.
-- `src/core/copy-save-check.ts` (new): `saveFollowFor`, the one "would the emulator load it there" check. #383 may replace it.
-- `src/core/duplicate-content.ts`: `candidatesOnCard`, shared with the checksum check.
-- `src/core/changes.ts`: `planSetAsideWithSaves`, a `save-move` kind with its own checks, undo checks. Set-aside and save move share one change group, so one Undo reverts both.
+- `src/core/duplicates.ts`: reasons, `ticksFor`, `extrasOf(group, kept)`. `src/core/play.ts`: `lastPlayedFrom`, `lastPlayedByGame`. `src/core/facts-line.ts`.
+- `src/main/tools/duplicate-copies.ts`: `saveLines` plans only the ticked copies; `applySet` refuses a list that is not the previewed one.
+- Renderer: `useDuplicateCopies.ts`, `useChanges.ts`, `Games.tsx`, `styles.css`. `plays:lastPlayed` (read only): `handheld.ts`, preload.
 
 ## Decisions and why
-- The built-in region order is gone: it ranked regions the person never chose. Ties now ask. Space Saver fixtures use a newer revision as the reason.
-- Save move is its own kind: the move kind refuses save files, and that check stays.
+- The kept copy is never ticked. The main process checks the ticked list against the previewed one, so a later list can't widen the move.
+- "Both have a save" withholds the suggestion instead of choosing by the next step.
 
 ## Not done or not tested
-- Screens: no list picker, save-move choice or search facts yet. The core is ready.
-- Zip copies are hashed whole, so a list entry for the file inside a zip does not match.
-- "Found by the game's name" is most likely for gb, gbc, gba, nes, snes. Not tried on a handheld.
+- Running-app check `work/382/picker.mjs` (scratchpad, not in repo). Pictures: `work/382/light1080.png`, `dark640.png`.
+- Zip copies are hashed whole. Real device: checklist #305 (not edited).
 
-Real device (checklist #305, not edited here): rename a save, start the game, check it loads.
-
-If this breaks, look at `planSetAsideWithSaves` (its skipped reasons name the check), `saveFollowFor`, and the step order in `findDuplicates`.
-## Tests (`test/one-copy.test.ts`)
-Reasons; facts and trusted dates; checksum match on real files; save rule; save move with preview, apply and group undo, byte for byte; 10,000 games (loose bound).
-Ran: tsc; 22 suites, 451 tests. A break of the kept-save guard was caught.
+If this breaks, look at `applySet` (list check), `ticksFor`, `saveLines`, `lastPlayedFrom` (clock check).
+## Tests
+- `test/set-aside-ticks.test.ts`, `test/set-aside-call.test.ts` (ticked only, undo byte for byte), `test/last-played-line.test.ts`.
 
 ## Done when
 | Line | Status | Test |
 |---|---|---|
-| Suggestion with reason; asks without one | Core met; no list picker yet | "suggests the copy that matches the checksum list…", "asks when no reason…" |
-| Save moves only when the emulator would load it; both saves: nothing chosen | Core met; real device (#305) | "moves a battery save…", "leaves the save alone when the kept copy already has one" |
-| Previewed, nothing deleted, one Undo | Core met; no screen | "previews, applies and undoes…byte for byte" |
-| Search shows console, version, save, date; untrusted hidden | Core met; search screen not changed | "shows console, revision, save and a trusted last-played date" |
-| 10,000 games quick | Core checked | "10,000 games" |
+| Suggestion with reason; asks without one | Met; picker on the page | "suggests the copy that matches…", picker check |
+| Only ticked copies move, in preview and change | Met | "refuses a list that holds the kept copy", "refuses to apply a preview…" |
+| Person chooses the kept copy; none preselected | Met | "suggests nothing when both copies have a save", picker check |
+| Save line only when a save can move | Met | "plans and moves only the ticked copy…" |
+| Last played from the play records, days only with a trusted clock | Met | "shows the day in the search line once…", "shows no day at all…" |
+| Undo of set-aside with moved save, byte for byte | Met | "undoes the set-aside and the moved save as one…" |
+| Save moves only when the emulator would load it | Core met; real device (#305) | "moves a battery save…" |
+
+If this breaks, look at `planSetAsideWithSaves` (its skipped reasons name the check), `saveFollowFor`, and the step order in `findDuplicates`.

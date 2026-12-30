@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { createContext, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { REGIONS } from '../../core/duplicates'
 import { factsLine } from '../../core/facts-line'
 import { useDuplicateCopies } from './useDuplicateCopies'
@@ -60,6 +60,9 @@ interface GamesTabProps {
   onOpenBackup: () => void
   onShowHistory: (changeId: string | null) => void
 }
+
+/** Last played time per game id, from the play records, for the second line under each game. Empty when there is none. */
+const LastPlayedContext = createContext<Record<string, number>>({})
 
 export function GamesTab({ driveId, view, artwork, changes, cheats, problems, onOpenBackup, onShowHistory }: GamesTabProps) {
   const { ensureLoaded, library, mode, text, setText, setMode } = view
@@ -315,7 +318,22 @@ function Listing({
   // Games that match the search text alone, before the console filter. Used for the counts beside each console.
   const textMatch = useMemo(() => matchGames(library.games, { text: deferredText, allowed }), [library.games, deferredText, allowed])
   const textIds = textMatch.ids
-  const copies = useDuplicateCopies(driveId, library.games, region, mode === 'duplicates')
+  const copies = useDuplicateCopies(driveId, library.games, region, mode === 'duplicates', changes.selected)
+  const [lastPlayed, setLastPlayed] = useState<Record<string, number>>({})
+  useEffect(() => {
+    let live = true
+    window.studio
+      .lastPlayedByGame(driveId)
+      .then((times) => {
+        if (live) setLastPlayed(times ?? {})
+      })
+      .catch(() => {
+        if (live) setLastPlayed({})
+      })
+    return () => {
+      live = false
+    }
+  }, [driveId])
   const groups = copies.groups
   // Byte-for-byte results belong to the groups they were run on. A new list of groups clears them.
   const [same, setSame] = useState<SameState | null>(null)
@@ -369,10 +387,10 @@ function Listing({
       ? `${result.total.toLocaleString()} ${plural(result.total, 'game matches', 'games match')}`
       : `${result.total.toLocaleString()} ${plural(result.total, 'game', 'games')} on ${result.sections.length} ${plural(result.sections.length, 'console', 'consoles')}`
   } else if (visibleGroups.length > 0) {
-    // One copy stays in each group: the suggested one, or the first when the app couldn't tell (a tie).
+    // One copy stays in each group: the one the person keeps, or the suggested one until they choose.
     const extra = visibleGroups.reduce((sum, group) => {
-      const kept = Math.max(0, group.copies.findIndex((c) => c.suggestedKeep))
-      return sum + group.copies.reduce((s, c, index) => (index === kept ? s : s + c.game.bytes), 0)
+      const kept = copies.keptIdOf(group)
+      return sum + group.copies.reduce((s, c) => (c.game.id === kept ? s : s + c.game.bytes), 0)
     }, 0)
     line = `${visibleGroups.length} ${plural(visibleGroups.length, 'game has', 'games have')} extra copies, using ${formatSize(extra)}`
   }
@@ -406,13 +424,14 @@ function Listing({
   const visibleIds = useMemo(() => result.sections.flatMap((section) => section.games.map((game) => game.id)), [result])
 
   return (
+    <LastPlayedContext.Provider value={lastPlayed}>
     <>
       {mode === 'duplicates' && (
         <div className="dup-intro-row">
           <p className="muted dup-intro">Matched by name. Check before you set anything aside.</p>
           <CompareContents driveId={driveId} groups={groups} onResult={setSame} />
           {visibleGroups.length > 0 && (
-            <button type="button" className="link" onClick={() => changes.selectExtras(visibleGroups)}>
+            <button type="button" className="link" onClick={() => changes.selectExtras(visibleGroups.map((group) => ({ group, keptId: copies.keptIdOf(group) })))}>
               Select suggested extras
             </button>
           )}
@@ -503,6 +522,7 @@ function Listing({
 
       <LibraryNotes notes={library.notes} />
     </>
+    </LastPlayedContext.Provider>
   )
 }
 
@@ -643,6 +663,7 @@ function GameRow({
   onCheats: (game: Game) => void
   onPictureChanged: (message?: string) => void
 }) {
+  const lastPlayed = useContext(LastPlayedContext)
   const [over, setOver] = useState(false)
   const [dropped, setDropped] = useState<PickedPicture | null>(null)
   // Dragging over a row's children fires leave events too: counting keeps the frame steady.
@@ -681,7 +702,7 @@ function GameRow({
       <div>
         <span className="row-name">{game.title}</span>
         <span className="muted small block">
-          {[folder ? `in ${folder}` : null, factsLine(game), showName ? game.fileName : null].filter(Boolean).join(' · ')}
+          {[folder ? `in ${folder}` : null, factsLine(game, { lastPlayed: lastPlayed[game.id] ?? null }), showName ? game.fileName : null].filter(Boolean).join(' · ')}
         </span>
         <TestThisGame driveId={driveId} game={game} />
       </div>
@@ -722,14 +743,15 @@ function DuplicateSaveLine({
   copies: ReturnType<typeof useDuplicateCopies>
   onChanged: () => void
 }) {
-  const kept = group.copies.find((c) => c.suggestedKeep)
-  const line = kept ? copies.lines.get(kept.game.id) : undefined
+  const keptId = copies.keptIdOf(group)
+  const shown = keptId ? copies.lines.get(keptId) : undefined
   const [busy, setBusy] = useState(false)
-  if (!line) return null
+  if (!shown || !keptId) return null
+  const line = shown.line
   if (line.kind === 'both') {
     return (
       <div className="save-line small">
-        <p>Both copies have a save. Tick the copy you want set aside. Its save stays with it.</p>
+        <p>Both copies have a save. A save is not moved when its copy is set aside, so each stays with its own copy.</p>
         <ul className="muted">
           {line.items.map((item) => (
             <li key={`${item.copy}:${item.name}`}>
@@ -754,13 +776,13 @@ function DuplicateSaveLine({
           disabled={busy}
           onClick={async () => {
             setBusy(true)
-            const problem = await copies.applyMove(line.token)
+            const problem = await copies.applyMove(keptId)
             setBusy(false)
             if (problem) copies.setMessage(problem)
             else onChanged()
           }}
         >
-          Set the other copies aside with their save
+          Set the ticked copies aside with their save
         </button>
       </p>
     </div>
@@ -801,26 +823,31 @@ function DuplicateList({
               onToggle={(next) => view.setToggled(section.folder, next)}
             />
             <div id={controls} hidden={!open}>
-              {shown.map((group, index) => (
+              {shown.map((group, index) => {
+                const keptId = copies.keptIdOf(group)
+                const suggested = group.copies.find((c) => c.suggestedKeep)?.game.id ?? null
+                const groupName = `keep-${index}-${group.title}`
+                return (
                 <div className="dup-group" key={`${index}-${group.title}`} role="group" aria-label={group.title}>
-                  {group.copies.some((c) => c.suggestedKeep) ? (
-                    <p className="muted small keep-reason">{group.keepReason}</p>
-                  ) : (
-                    <p className="small keep-reason">
-                      <span className="accent">Choose yourself.</span> <span className="muted">{group.keepReason}</span>
-                    </p>
-                  )}
+                  <p className={keptId && keptId === suggested ? 'muted small keep-reason' : 'small keep-reason'}>
+                    {keptId === null ? (
+                      <span className="accent">Choose the copy to keep.</span>
+                    ) : keptId === suggested ? (
+                      <span className="muted">{group.keepReason}</span>
+                    ) : (
+                      <span className="muted">You chose the copy to keep. Tick the others to set them aside.</span>
+                    )}
+                    {keptId === null && <span className="muted"> {group.keepReason}</span>}
+                  </p>
                   <DuplicateSaveLine group={group} copies={copies} onChanged={onChanged} />
-                  <ul className="copies">
+                  <ul className="copies" role="radiogroup" aria-label={`Copy to keep: ${group.title}`}>
                     {/* The suggested copy comes first, in normal text. The others are muted. */}
                     {[...group.copies]
-                      .sort((a, b) => Number(b.suggestedKeep) - Number(a.suggestedKeep))
+                      .sort((a, b) => Number(b.game.id === keptId) - Number(a.game.id === keptId))
                       .map((copy) => {
                         const folder = subfolderOf(copy.game)
+                        const isKept = copy.game.id === keptId
                         const ticked = changes.selected.has(copy.game.id)
-                        const groupIds = group.copies.map((c) => c.game.id)
-                        // The last copy that isn't ticked stays unticked: it can't be set aside, because one copy must stay.
-                        const locked = !ticked && groupIds.every((id) => id === copy.game.id || changes.selected.has(id))
                         const details = [
                           folder ? `in ${folder}` : null,
                           copy.region ?? 'Region unknown',
@@ -831,15 +858,28 @@ function DuplicateList({
                           copies.notCompared.get(copy.game.id) ?? null
                         ]
                         return (
-                          <li key={copy.game.id} className={copy.suggestedKeep ? 'copy keep' : 'copy'}>
+                          <li key={copy.game.id} className={isKept ? 'copy keep' : 'copy'}>
+                            <label className="keep-pick small">
+                              <input
+                                type="radio"
+                                name={groupName}
+                                checked={isKept}
+                                aria-label={`Keep ${copy.game.fileName}`}
+                                onChange={() => {
+                                  copies.chooseKeep(group, copy.game.id)
+                                  changes.unselect([copy.game.id])
+                                }}
+                              />{' '}
+                              Keep
+                            </label>
                             <input
                               type="checkbox"
                               className="pick"
                               checked={ticked}
-                              disabled={locked}
-                              title={locked ? 'Keep at least one copy' : undefined}
+                              disabled={isKept || keptId === null}
+                              title={keptId === null ? 'Choose the copy to keep first' : isKept ? 'The copy to keep stays' : undefined}
                               aria-label={`Set aside ${copy.game.fileName}`}
-                              onChange={() => changes.toggle(copy.game.id, groupIds)}
+                              onChange={() => changes.toggle(copy.game.id, keptId)}
                             />
                             <div className="copy-main">
                               <span className="copy-name">{copy.game.fileName}</span>
@@ -847,14 +887,15 @@ function DuplicateList({
                             </div>
                             <span className="copy-side">
                               {ticked && copy.game.hasSave && <span className="warn-text small figure">Has a save</span>}
-                              {copy.suggestedKeep && <span className="accent small figure">Suggested to keep</span>}
+                              {isKept && <span className="accent small figure">{copy.game.id === suggested ? 'Suggested to keep' : 'Keep'}</span>}
                             </span>
                           </li>
                         )
                       })}
                   </ul>
                 </div>
-              ))}
+                )
+              })}
               {!expanded && section.groups.length > GROUP_LIMIT && (
                 <p className="show-all">
                   <button type="button" className="link" onClick={() => view.setShowAll(showKey)}>

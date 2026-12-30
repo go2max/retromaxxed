@@ -22,7 +22,7 @@ const MAX_IDS = 5000
 const MAX_PLANS = 20
 
 const lists = new Map<string, { list: ChecksumList; fileName: string }>()
-const plans = new Map<string, { drive: ContextDrive; setAside: ChangePlan; saves: ChangePlan | null; title: string; count: number }>()
+const plans = new Map<string, { drive: ContextDrive; setAside: ChangePlan; saves: ChangePlan | null; title: string; count: number; ids: string[] }>()
 type ContextDrive = ToolContext['drive']
 
 function idList(raw: unknown): string[] | null {
@@ -96,8 +96,9 @@ const match: ToolAction = async (context, args) => {
 }
 
 /**
- * For each group: the copy to keep and the others. A group where a set-aside copy has a save gets either one move
- * (preview with a token) or the question that both copies have a save, with each save's date when it is trusted.
+ * For each group: the copies the person ticked to set aside, checked against the kept copy. Only ticked copies are
+ * planned; an unticked copy never moves. A group where a ticked copy has a save gets one move (preview with a token),
+ * or the question when both copies have a save, or nothing when the save cannot move along.
  */
 const saveLines: ToolAction = async (context, args) => {
   const groups = (args as { groups?: unknown } | null)?.groups
@@ -106,11 +107,10 @@ const saveLines: ToolAction = async (context, args) => {
   for (const g of groups) {
     const keptId = (g as { keptId?: unknown }).keptId
     const setAsideIds = idList((g as { setAsideIds?: unknown }).setAsideIds)
-    if (typeof keptId !== 'string' || !setAsideIds) {
-      out.push({ kind: 'none', reason: 'The group could not be read.' })
+    if (typeof keptId !== 'string' || !setAsideIds || setAsideIds.length === 0 || setAsideIds.includes(keptId) || new Set(setAsideIds).size !== setAsideIds.length) {
+      out.push({ kind: 'none', reason: 'The copies to set aside could not be read.' })
       continue
     }
-    const keptSaves = await savesOf(context.drive, keptId)
     const setAsideSaves: { id: string; saves: { name: string; modifiedMs: number | null }[] }[] = []
     for (const id of setAsideIds) {
       const saves = await savesOf(context.drive, id)
@@ -120,6 +120,7 @@ const saveLines: ToolAction = async (context, args) => {
       out.push({ kind: 'none' })
       continue
     }
+    const keptSaves = await savesOf(context.drive, keptId)
     if (keptSaves.length > 0) {
       out.push({
         kind: 'both',
@@ -133,12 +134,12 @@ const saveLines: ToolAction = async (context, args) => {
     }
     const follows: SaveFollowIn[] = setAsideSaves.map((x) => ({ setAsideId: x.id, keptId, saveName: x.saves[0]!.name }))
     const planned = await planSetAsideWithSaves(context.drive, setAsideIds, follows)
-    if (!planned.saves) {
+    if (!planned.saves || planned.setAside.steps.length === 0) {
       out.push({ kind: 'none', reason: planned.skipped.join(' ') })
       continue
     }
     const token = randomUUID()
-    plans.set(token, { drive: context.drive, setAside: planned.setAside, saves: planned.saves, title: planned.setAside.title, count: 2 })
+    plans.set(token, { drive: context.drive, setAside: planned.setAside, saves: planned.saves, title: planned.setAside.title, count: 2, ids: setAsideIds })
     if (plans.size > MAX_PLANS) plans.delete(plans.keys().next().value!)
     out.push({
       kind: 'move',
@@ -152,11 +153,15 @@ const saveLines: ToolAction = async (context, args) => {
 
 /** Applies the set-aside and the save move as one Undo group, each under the busy flag, then records them. */
 const applySet: ToolAction = async (context: ToolContext, args) => {
-  const token = (args as { token?: unknown } | null)?.token
+  const { token, setAsideIds } = (args ?? {}) as { token?: unknown; setAsideIds?: unknown }
   if (typeof token !== 'string') return { ok: false, message: 'Preview the change first.' }
   const entry = plans.get(token)
   plans.delete(token)
   if (!entry || entry.drive.id !== context.drive.id) return { ok: false, message: 'Preview the change again: it is out of date.' }
+  // The list the window sends must be the list previewed: the same copies, no more and no fewer.
+  const sent = idList(setAsideIds)
+  const same = sent !== null && sent.length === entry.ids.length && sent.every((id) => entry.ids.includes(id))
+  if (!same) return { ok: false, message: 'Preview the change again: the copies ticked have changed.' }
   const group = newChangeGroup(entry.title, entry.saves ? 2 : 1)
   const a = await context.change(() => applyPlan(context.drive, entry.setAside, undefined, group.tag(0)))
   if (a.status !== 'done') return { ok: false, message: 'The copies could not be set aside. The card was left as it was.' }

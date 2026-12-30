@@ -186,6 +186,7 @@ export const handheldApi = {
   pictureImage: (id: string, pictureId: string): Promise<PictureImage | null> => ipcRenderer.invoke('handheld:picture', id, pictureId),
   /** Play times, boards and badges from the card. Only reads. */
   readPlays: (id: string): Promise<PlayReport | null> => ipcRenderer.invoke('plays:read', id),
+  lastPlayedByGame: (id: string): Promise<Record<string, number> | null> => ipcRenderer.invoke('plays:lastPlayed', id),
   /** One game to try next. Each call gives a different one while the card has games to offer. */
   suggestPlay: (id: string): Promise<Suggestion | null | Busy> => ipcRenderer.invoke('plays:suggest', id),
   /** Writes badges and suggestions for the handheld to show, when recording is on. Quiet: it does nothing while another job runs. */

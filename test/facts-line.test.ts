@@ -10,10 +10,11 @@ describe('factsLine', () => {
     expect(factsLine(game, { lastPlayed: Date.UTC(2026, 11, 1), now })).toBe('Game Boy Advance · Revision 1 · Save: yes · Last played 01/12/2026')
   })
 
-  it('says no save, and that the date is not known when it cannot be trusted', () => {
+  it('says no save, and leaves the last-played part out when no record can be trusted', () => {
     const plain = { ...game, fileName: 'Alpha (USA).gba', hasSave: false }
-    expect(factsLine(plain, { lastPlayed: 0, now })).toBe('Game Boy Advance · Save: no · Last played: not known')
-    expect(factsLine(game, { lastPlayed: now + 30 * 86_400_000, now })).toMatch(/Last played: not known$/)
-    expect(factsLine(game)).toMatch(/Last played: not known$/)
+    expect(factsLine(plain, { lastPlayed: 0, now })).toBe('Game Boy Advance · Save: no')
+    expect(factsLine(game, { lastPlayed: now + 30 * 86_400_000, now })).toBe('Game Boy Advance · Revision 1 · Save: yes')
+    expect(factsLine(game, { lastPlayed: null, now })).toBe('Game Boy Advance · Revision 1 · Save: yes')
+    expect(factsLine(game)).not.toMatch(/Last played/)
   })
 })

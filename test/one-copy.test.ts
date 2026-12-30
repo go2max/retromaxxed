@@ -8,7 +8,7 @@ import { applyPlan, listChanges, newChangeGroup, planSetAsideWithSaves, undoGrou
 import { copiesOnList, hashesOfFile, listCheck } from '../src/core/copy-list-match'
 import { saveFollowFor } from '../src/core/copy-save-check'
 import { candidatesOnCard } from '../src/core/duplicate-content'
-import { copyFacts, extrasOf, findDuplicates } from '../src/core/duplicates'
+import { extrasOf, findDuplicates } from '../src/core/duplicates'
 import type { ChecksumList } from '../src/core/checksum-lists'
 import type { Drive, Game } from '../src/core/types'
 
@@ -58,25 +58,6 @@ describe('which copy is suggested, and why', () => {
     const games = [game('gb', 'Tetra (USA) (Rev 2).gb'), game('gb', 'Tetra (USA) (Rev 1).gb')]
     const groups = findDuplicates(games, undefined, new Set(['gb/Tetra (USA) (Rev 1).gb']))
     expect(groups[0]!.copies[0]!.game.fileName).toBe('Tetra (USA) (Rev 1).gb')
-  })
-})
-
-describe('what a search shows beside each copy', () => {
-  const now = Date.UTC(2026, 11, 29)
-  const group = findDuplicates([game('gba', 'Alpha (USA) (Rev 2).gba', true), game('gba', 'Alpha (USA).gba')])[0]!
-
-  it('shows console, revision, save and a trusted last-played date', () => {
-    const when = Date.UTC(2026, 11, 1)
-    const facts = copyFacts(group, new Map([['gba/Alpha (USA) (Rev 2).gba', when]]), now)
-    expect(facts[0]).toEqual({ id: 'gba/Alpha (USA) (Rev 2).gba', console: 'Game Boy Advance', version: 'Revision 2', hasSave: true, lastPlayed: when })
-    expect(facts[1]).toEqual({ id: 'gba/Alpha (USA).gba', console: 'Game Boy Advance', version: null, hasSave: false, lastPlayed: null })
-  })
-
-  it('does not show a last-played date that the clock could not have written', () => {
-    const epoch = copyFacts(group, new Map([['gba/Alpha (USA) (Rev 2).gba', 0]]), now)
-    const future = copyFacts(group, new Map([['gba/Alpha (USA) (Rev 2).gba', now + 30 * 86_400_000]]), now)
-    expect(epoch[0]!.lastPlayed).toBeNull()
-    expect(future[0]!.lastPlayed).toBeNull()
   })
 })
 
