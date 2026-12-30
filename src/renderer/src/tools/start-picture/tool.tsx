@@ -1,3 +1,4 @@
+import { NOT_THIS_CARD } from '../../../../core/card-messages'
 import { useEffect, useState } from 'react'
 import type { ApplyOutcome } from '../../../../core/types'
 import type { ToolScreen, ToolScreenProps } from '../index'
@@ -52,6 +53,7 @@ const MESSAGES: Record<string, string> = {
   cancelled: 'Stopped. Nothing was changed.',
   failed: "That didn't work. Try again, and check the card is still in.",
   'changed-since-preview': 'Something changed on the card since the preview, so nothing was changed. Preview again.',
+  'other-card': NOT_THIS_CARD,
   other: "That didn't work, so nothing was changed. Try again, and check the card is still in."
 }
 

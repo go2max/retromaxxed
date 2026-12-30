@@ -804,7 +804,15 @@ export function Report({
             A change is still writing to the card. Wait for it to finish, then eject again. Nothing was ejected.
           </p>
         )}
-        {cardActions.eject === 'in-use' && (
+        {cardActions.eject === 'in-use' && cardActions.ejectTool && (
+          <div className="callout card-msg" role="status">
+            <p>{cardActions.ejectTool.job} is still running on this card. Stop it, then eject again.</p>
+            <button className="outline" onClick={() => void cardActions.stopTool()}>
+              Stop {cardActions.ejectTool.job.toLowerCase()}
+            </button>
+          </div>
+        )}
+        {cardActions.eject === 'in-use' && !cardActions.ejectTool && (
           <p className="callout card-msg" role="status">
             Something is still using the card. Close any open files or folders on it and try again.
           </p>

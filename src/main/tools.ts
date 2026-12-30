@@ -7,6 +7,7 @@ import { ToolBusyError, type MainTool, type ToolAction, type ToolContext, type T
 import { CardBlockedError, CardBusyError, claimForChange, runCardChange } from '../core/tool-change'
 import { gateCardWrite } from './write-gate'
 import { appLocks } from './app-busy'
+import { checkSameCard } from '../core/card-mark'
 import type { Drive } from '../core/types'
 import { cardsHolding, PickedPaths } from '../core/picked-paths'
 
@@ -66,6 +67,13 @@ export function toolRunsOn(): Array<{ toolId: string; driveId: string }> {
     const [toolId, driveId] = key.split('\u0000')
     return { toolId: toolId ?? '', driveId: driveId ?? '' }
   })
+}
+
+/** The jobs running on a card right now (reading or changing): the name the person sees, and the tool's id for Stop. */
+export function toolsOnCard(driveId: string): Array<{ job: string; toolId: string }> {
+  return toolRunsOn()
+    .filter((run) => run.driveId === driveId)
+    .map((run) => ({ job: jobWords(run.toolId), toolId: run.toolId }))
 }
 
 /** Stops every running tool at its next safe point (the end of the file in hand). Used when the app is asked to quit. */
@@ -157,6 +165,9 @@ export function registerTools(host: ToolHost): void {
       // The one way a tool changes the card: the card's check is asked first, then the claims are taken (see tool-change.ts).
       async change(task) {
         line.changed = true
+        // The card in the slot must still be the one this run started on, before every change (a swap mid-run stops it).
+        const same = checkSameCard(drive, await host.findDrive(drive.id))
+        if (!same.ok) throw new CardBlockedError(same.sentence)
         // Checked before the claim, so a check that reads the card holds nothing.
         const others = cardsHolding(picked.all(), drive, await host.listCards())
         return runCardChange(task, {

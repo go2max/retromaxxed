@@ -1,3 +1,4 @@
+import { NOT_THIS_CARD } from '../../../../core/card-messages'
 import { useRef, useState } from 'react'
 import type { ApplyOutcome } from '../../../../core/types'
 import { fileCount, formatSize } from '../../format'
@@ -57,6 +58,7 @@ const MESSAGES: Record<string, string> = {
   cancelled: 'Stopped. Nothing was changed.',
   failed: "That didn't work. Try again, and check the card is still in.",
   'changed-since-preview': 'The sound changed on the card since you chose it, so nothing was changed. Look at the list again.',
+  'other-card': NOT_THIS_CARD,
   'card-removed': 'The card was taken out. Put it back in and try again.',
   other: "That didn't work, so nothing was changed. Try again, and check the card is still in."
 }

@@ -1,3 +1,4 @@
+import { NOT_THIS_CARD } from '../../core/card-messages'
 import { useEffect, useRef, useState } from 'react'
 import type { ChangeRecord, FreeOutcome, FreePreview, FreePreviewOutcome, UndoOutcome } from '../../core/types'
 import { fileCount, formatSize } from './format'
@@ -10,6 +11,7 @@ const SHOWN_LEFT = 10
 
 const UNDO_FAILURES: Record<Extract<UndoOutcome, { status: 'failed' }>['reason'], string> = {
   'changed-since-preview': 'Something on the card changed, so nothing was put back.',
+  'other-card': NOT_THIS_CARD,
   'card-file-list': 'Nothing was written. This card\'s file list is damaged. Back up this card first.',
   'read-only': 'This card is write-protected, so nothing was put back. Check for a small lock switch on the card adapter.',
   'card-removed': 'The card was unplugged. Plug it back in, then try again.',
@@ -23,6 +25,7 @@ const UNDO_FAILURES: Record<Extract<UndoOutcome, { status: 'failed' }>['reason']
 
 const FREE_FAILURES: Record<Extract<FreePreviewOutcome, { status: 'failed' }>['reason'], string> = {
   'changed-since-preview': 'Something on the card changed. Nothing was deleted. Look again.',
+  'other-card': NOT_THIS_CARD,
   'card-file-list': 'Nothing was written. This card\'s file list is damaged. Back up this card first.',
   'read-only': 'This card is write-protected, so nothing was deleted.',
   'card-removed': 'The card was unplugged. Plug it back in, then try again. Nothing was deleted.',

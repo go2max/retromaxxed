@@ -1234,7 +1234,7 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     const snap = await snapshotModelFiles(drive, boot, [...new Set([...plan.moveAside, ...plan.writes.map((w) => w.name)])], `Chose the handheld folder ${folder}`)
     if (snap === null) return fail('other')
     const result = await run(() => applyModel(boot, folder))
-    await finishModelFiles(snap)
+    await finishModelFiles(snap, drive)
     if (isFail(result)) return result
     const outcome: ModelOutcome = result
     const board = chosen.board

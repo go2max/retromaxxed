@@ -10,6 +10,8 @@ export interface Partition {
   mountPath: string | null
   /** The computer's name for this partition, such as /dev/sdb1. Null when the computer doesn't say. */
   device?: string | null
+  /** The system's volume id (Linux: lsblk UUID). Null or missing when the system doesn't give one (see card-mark.ts). */
+  volumeId?: string | null
   /** Set only when the app shows this partition under another name (EASYROMS inside, ROMS2 on the card). The card's own name. */
   realLabel?: string | null
 }
@@ -267,6 +269,8 @@ export interface ChangePlan {
 
 export type ChangeFailure =
   | 'changed-since-preview'
+  /** The card in the slot is not the card the preview was made on. Nothing was changed (see card-messages.ts). */
+  | 'other-card'
   /** The card's file list is damaged, so nothing was written. Back up the card first (see write-gate.ts). */
   | 'card-file-list'
   | 'read-only'
@@ -398,8 +402,8 @@ export interface BackupCheckRecord {
 
 export type EjectOutcome =
   | { status: 'done' }
-  /** Something still has a file open on the card. */
-  | { status: 'in-use' }
+  /** Something still has a file open on the card. `tool` names the running job (the window shows it, with Stop). */
+  | { status: 'in-use'; tool?: { job: string; toolId: string } }
   /** Another change is still writing to the card. Nothing was ejected. */
   | { status: 'busy' }
   | { status: 'failed' }

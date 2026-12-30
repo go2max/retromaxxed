@@ -1,3 +1,4 @@
+import { cardMark } from './card-mark'
 import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream, type Stats } from 'node:fs'
 import { mkdir, readdir, readFile, rename, rmdir, statfs, unlink, lstat } from 'node:fs/promises'
@@ -227,8 +228,32 @@ type PlanKind = 'set-aside' | 'move' | 'save-move' | 'files' | 'files-guarded'
 /** Only one apply or undo at a time in this process. */
 let busy = false
 
-async function exclusive<T>(run: () => Promise<T>, refused: T): Promise<T> {
+/**
+ * The card mark each slot had when the app last listed it (every listing goes through noteListedCard, see index.ts), and
+ * the mark each card's History page showed. Undo and free up compare with the second; a write that has no preview compares with the first.
+ */
+const latestMark = new Map<string, string>()
+const historyMark = new Map<string, string>()
+
+/** Called with every card listing: the card now in each slot. */
+export function noteListedCard(drive: Drive): void {
+  latestMark.set(drive.id, cardMark(drive))
+}
+
+/** True when the card in the slot is not the card the write was prepared for. Unknown reference: no refusal from here. */
+function isSwappedCard(drive: Drive, reference: { planId?: string; history?: boolean }): boolean {
+  const planned = typeof reference.planId === 'string' ? previews.get(reference.planId)?.mark : undefined
+  const expected = planned ?? (reference.history ? historyMark.get(drive.id) : undefined) ?? latestMark.get(drive.id)
+  return expected !== undefined && expected !== cardMark(drive)
+}
+
+/**
+ * The one gate every function that writes to a card passes (see the exported writers below). It refuses when the card in
+ * the slot is not the one the write was prepared for, with the reason "other-card", before anything is read or written.
+ */
+async function exclusive<T>(drive: Drive, run: () => Promise<T>, refused: T, reference: { planId?: string; history?: boolean } = {}): Promise<T> {
   if (busy) return refused
+  if (isSwappedCard(drive, reference)) return { ...refused, status: 'failed', reason: 'other-card' } as T
   busy = true
   try {
     return await run()
@@ -243,10 +268,11 @@ async function exclusive<T>(run: () => Promise<T>, refused: T): Promise<T> {
  * Which games partition each preview was made for. A plan carries no partition, so when a card has two
  * games partitions, apply needs this to know which one to use. Lost on restart, which is safe: apply then refuses.
  */
-const previews = new Map<string, { label: string | null; kind: PlanKind }>()
+/** Each preview's card mark (see card-mark.ts): applying it is refused when the card in the slot is another card. */
+const previews = new Map<string, { label: string | null; kind: PlanKind; mark: string }>()
 
-function remember(planId: string, label: string | null, kind: PlanKind = 'set-aside'): void {
-  previews.set(planId, { label, kind })
+function remember(planId: string, label: string | null, kind: PlanKind, drive: Drive): void {
+  previews.set(planId, { label, kind, mark: cardMark(drive) })
   if (previews.size > MAX_PREVIEWS) previews.delete(previews.keys().next().value!)
 }
 
@@ -350,7 +376,7 @@ export async function planArchive(drive: Drive, gameIds: string[]): Promise<Chan
   }
 
   if (steps.length === 0) return emptyPlan(id, [...skipped, ...notes])
-  remember(id, target.label)
+  remember(id, target.label, 'set-aside', drive)
   return {
     id,
     title: titleFor(games),
@@ -456,7 +482,7 @@ export async function planSetAsideWithSaves(
   const allSkipped = [...setAside.skipped, ...skipped]
   if (steps.length === 0) return { setAside, saves: null, skipped: allSkipped }
   const id = newChangeId()
-  remember(id, label, 'save-move')
+  remember(id, label, 'save-move', drive)
   const saves: ChangePlan = {
     id,
     title: `Move ${steps.length} ${steps.length === 1 ? 'save' : 'saves'} next to the kept copy`,
@@ -475,7 +501,8 @@ export async function applyPlan(
   group?: ChangeGroupTag
 ): Promise<ApplyOutcome> {
   if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
-  return exclusive(() => runApply(drive, plan, onProgress, group), { status: 'failed', reason: 'other' })
+  const planId = typeof (plan as { id?: unknown })?.id === 'string' ? (plan as { id: string }).id : undefined
+  return exclusive(drive, () => runApply(drive, plan, onProgress, group), { status: 'failed', reason: 'other' }, { planId })
 }
 
 /** Changes made to this card, newest first. */
@@ -489,6 +516,8 @@ export async function listChanges(drive: Drive): Promise<ChangeRecord[]> {
  * can't be read is never dropped silently: the caller says so. Null when the card can't be read at all.
  */
 export async function readChanges(drive: Drive): Promise<{ records: ChangeRecord[]; unreadable: number } | null> {
+  // The mark the History page shows: undo and free up of these records compare with it.
+  historyMark.set(drive.id, cardMark(drive))
   const scan = await scanRecords(drive)
   if (!scan) return null
   const out = applyGroups(scan.found.map((f) => toChangeRecord(f.record)))
@@ -636,7 +665,7 @@ export async function checkChanges(drive: Drive): Promise<{ interrupted: ChangeR
 export async function undoChange(drive: Drive, changeId: string, onProgress: OnProgress = () => {}): Promise<UndoOutcome> {
   if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
   if (typeof changeId !== 'string' || !CHANGE_ID.test(changeId)) return { status: 'failed', reason: 'other' }
-  return exclusive(() => runUndo(drive, changeId, onProgress), { status: 'failed', reason: 'other' })
+  return exclusive(drive, () => runUndo(drive, changeId, onProgress), { status: 'failed', reason: 'other' }, { history: true })
 }
 
 /**
@@ -691,7 +720,7 @@ export async function planMoveToFolder(drive: Drive, gameId: string, folder: str
   if (saves.length > 0) {
     skipped.push('Save files stay in their old folder, so the game may not find its save in the new one.')
   }
-  remember(id, owner.partition.label, 'move')
+  remember(id, owner.partition.label, 'move', drive)
   return {
     id,
     title: `Move ${game.title} to the ${consoleName(folder)} folder`,
@@ -735,7 +764,7 @@ export async function applyEdits(
   onProgress: OnProgress = () => {}
 ): Promise<ApplyOutcome> {
   if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
-  return exclusive(() => runEdits(drive, options, onProgress), { status: 'failed', reason: 'other' })
+  return exclusive(drive, () => runEdits(drive, options, onProgress), { status: 'failed', reason: 'other' })
 }
 
 /**
@@ -818,7 +847,7 @@ export async function planFiles(
     }
   }
   if (steps.length === 0) return { id, title, steps: [], bytes: 0, skipped }
-  remember(id, target.label, options.refuseOccupied ? 'files-guarded' : 'files')
+  remember(id, target.label, options.refuseOccupied ? 'files-guarded' : 'files', drive)
   return { id, title, steps, bytes: steps.reduce((sum, s) => sum + s.bytes, 0), skipped }
 }
 
@@ -869,7 +898,7 @@ export async function planThemeFolder(drive: Drive, themeName: string): Promise<
     bytes: f.size,
     modifiedMs: f.mtimeMs
   }))
-  remember(id, partitions[0]!.label, 'set-aside')
+  remember(id, partitions[0]!.label, 'set-aside', drive)
   return { id, title, steps, bytes: steps.reduce((sum, s) => sum + s.bytes, 0), skipped: [] }
 }
 
@@ -937,7 +966,7 @@ export async function applyNewFiles(
   onProgress: OnProgress = () => {}
 ): Promise<ApplyOutcome> {
   if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
-  return exclusive(() => runAddFiles(drive, files, reason, onProgress), { status: 'failed', reason: 'other' })
+  return exclusive(drive, () => runAddFiles(drive, files, reason, onProgress), { status: 'failed', reason: 'other' })
 }
 
 // ---- Planning helpers ----
@@ -1918,7 +1947,7 @@ export async function applyCheatFile(
 ): Promise<ApplyOutcome> {
   if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
   const run = () => runEdits(drive, { label: options.label, title: options.title, edits: [options.edit], cheats: true }, onProgress)
-  return exclusive(run, { status: 'failed', reason: 'other' })
+  return exclusive(drive, run, { status: 'failed', reason: 'other' })
 }
 
 /** The only picture kind applyPictureEdits writes, and only as a file that does not exist yet. */
@@ -1939,7 +1968,7 @@ export async function applyPictureEdits(
   const list = options.edits.filter((e) => /(^|\/)gamelist\.xml$/i.test(e.path) && e.expectSha !== null)
   const picture = options.edits.filter((e) => NEW_PICTURE.test(e.path) && e.expectSha === null)
   if (list.length !== 1 || picture.length !== 1) return failed
-  return exclusive(() => runEdits(drive, { ...options, pictures: true }, onProgress), failed)
+  return exclusive(drive, () => runEdits(drive, { ...options, pictures: true }, onProgress), failed)
 }
 
 /**
@@ -1957,7 +1986,7 @@ export async function applyPictureNewList(
   const list = options.edits.filter((e) => /(^|\/)gamelist\.xml$/i.test(e.path) && e.expectSha === null)
   const picture = options.edits.filter((e) => NEW_PICTURE.test(e.path) && e.expectSha === null)
   if (list.length !== 1 || picture.length !== 1) return failed
-  return exclusive(() => runEdits(drive, { ...options, pictures: true }, onProgress), failed)
+  return exclusive(drive, () => runEdits(drive, { ...options, pictures: true }, onProgress), failed)
 }
 
 /** Most pictures one batch change may write. One Undo takes back the whole batch. */
@@ -1979,7 +2008,7 @@ export async function applyPictureBatch(
   const lists = options.edits.filter((e) => /(^|\/)gamelist\.xml$/i.test(e.path) && e.expectSha !== null)
   if (pictures.length === 0 || pictures.length > MAX_PICTURE_BATCH) return failed
   if (pictures.length + lists.length !== options.edits.length) return failed
-  return exclusive(() => runEdits(drive, { ...options, pictures: true }, onProgress), failed)
+  return exclusive(drive, () => runEdits(drive, { ...options, pictures: true }, onProgress), failed)
 }
 
 /** A picture file that applyPictureResize may overwrite in place. Only the picture bytes change; names and types stay. */
@@ -2005,7 +2034,7 @@ export async function applyPictureResize(
   for (const e of options.edits) {
     if (e.expectSha === null || !PICTURE_FILE.test(e.path) || /(^|\/)gamelist\.xml$/i.test(e.path)) return failed
   }
-  return exclusive(() => runEdits(drive, { ...options, resize: true }, onProgress), failed)
+  return exclusive(drive, () => runEdits(drive, { ...options, resize: true }, onProgress), failed)
 }
 
 /** Keeps the first original of a file under .rk3326-studio/originals, once. Never overwritten. */
@@ -2215,7 +2244,7 @@ export async function applyStreamedFiles(
   if (!Array.isArray(guards) || guards.length > MAX_UNPACK_FILES || !guards.every((g) => isSafeRelative(g))) {
     return { status: 'failed', reason: 'other' }
   }
-  return exclusive(() => runStreamedFiles(drive, files, reason, onProgress, signal, guards, group), { status: 'failed', reason: 'other' })
+  return exclusive(drive, () => runStreamedFiles(drive, files, reason, onProgress, signal, guards, group), { status: 'failed', reason: 'other' })
 }
 
 /**
@@ -2231,7 +2260,7 @@ export async function applyThemeFiles(
   signal?: AbortSignal
 ): Promise<ApplyOutcome> {
   if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
-  return exclusive(() => runBulkFiles(drive, files, reason, onProgress, signal, themeRefusal), { status: 'failed', reason: 'other' })
+  return exclusive(drive, () => runBulkFiles(drive, files, reason, onProgress, signal, themeRefusal), { status: 'failed', reason: 'other' })
 }
 
 /** A file inside one theme folder: themes/<name>/..., with a name isThemeName accepts and no other restricted part. */
@@ -2753,7 +2782,7 @@ async function runUndoBulk(root: string, record: StoredRecord, onProgress: OnPro
 export async function undoGroup(drive: Drive, groupId: string, onProgress: OnProgress = () => {}): Promise<UndoOutcome> {
   if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
   if (typeof groupId !== 'string' || !GROUP_ID.test(groupId)) return { status: 'failed', reason: 'other' }
-  return exclusive(() => runUndoGroup(drive, groupId, onProgress), { status: 'failed', reason: 'other' })
+  return exclusive(drive, () => runUndoGroup(drive, groupId, onProgress), { status: 'failed', reason: 'other' }, { history: true })
 }
 
 async function runUndoGroup(drive: Drive, groupId: string, onProgress: OnProgress): Promise<UndoOutcome> {
@@ -3054,7 +3083,7 @@ export async function applySaves(
   signal?: AbortSignal
 ): Promise<ApplyOutcome> {
   if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
-  return exclusive(() => runApplySaves(drive, items, reason, onProgress, signal), { status: 'failed', reason: 'other' })
+  return exclusive(drive, () => runApplySaves(drive, items, reason, onProgress, signal), { status: 'failed', reason: 'other' })
 }
 
 /** Checks the writes from the caller: one games partition, safe paths, save names only, and bytes that match their hash. */
@@ -3409,7 +3438,7 @@ export async function applyBootFiles(
   signal?: AbortSignal
 ): Promise<ApplyOutcome> {
   if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
-  return exclusive(() => runApplyBoot(drive, items, reason, onProgress, signal), { status: 'failed', reason: 'other' })
+  return exclusive(drive, () => runApplyBoot(drive, items, reason, onProgress, signal), { status: 'failed', reason: 'other' })
 }
 
 async function runApplyBoot(
@@ -3574,7 +3603,7 @@ export async function snapshotModelFiles(drive: Drive, boot: Partition, names: s
   if (!checkDrive(drive).ok || !boot.mountPath || !bootPartitions(drive).some((p) => p.mountPath === boot.mountPath)) return null
   const title = titleText(reason)
   if (title === null) return null
-  return exclusive(async () => {
+  return exclusive(drive, async () => {
     const root = boot.mountPath!
     const id = newChangeId()
     const createdAt = new Date().toISOString()
@@ -3615,8 +3644,8 @@ export async function snapshotModelFiles(drive: Drive, boot: Partition, names: s
  * is marked unchanged. If nothing changed, the change is dropped and its copies removed. Returns false when the card
  * can't be read, and the change then stays running, so undo can finish it.
  */
-export async function finishModelFiles(snap: ModelSnapshot): Promise<'done' | 'nothing' | 'interrupted'> {
-  return exclusive(async () => {
+export async function finishModelFiles(snap: ModelSnapshot, drive: Drive): Promise<'done' | 'nothing' | 'interrupted'> {
+  return exclusive(drive, async () => {
     const root = snap.root
     const steps: SaveStep[] = []
     try {
@@ -3779,7 +3808,7 @@ export async function freeSpace(drive: Drive, changeId: string, typed: unknown, 
   if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
   if (typeof changeId !== 'string' || !CHANGE_ID.test(changeId)) return { status: 'failed', reason: 'other' }
   if (typed !== 'DELETE') return { status: 'failed', reason: 'not-confirmed' }
-  return exclusive<FreeOutcome>(() => runFree(drive, changeId, onProgress), { status: 'failed', reason: 'other' })
+  return exclusive<FreeOutcome>(drive, () => runFree(drive, changeId, onProgress), { status: 'failed', reason: 'other' }, { history: true })
 }
 
 async function runFree(drive: Drive, id: string, onProgress: OnProgress): Promise<FreeOutcome> {
@@ -3891,7 +3920,7 @@ export async function applyRename(
   onProgress: OnProgress = () => {}
 ): Promise<ApplyOutcome> {
   if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
-  return exclusive(() => runRename(drive, options, onProgress), { status: 'failed', reason: 'other' })
+  return exclusive(drive, () => runRename(drive, options, onProgress), { status: 'failed', reason: 'other' })
 }
 
 /** Paths a rename may touch: the game, its saves and art (saves are allowed here), never studio, BIOS, themes or links. */

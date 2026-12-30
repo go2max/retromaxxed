@@ -73,7 +73,7 @@ async function chooseFolder(folder: string, hook?: (path: string, index: number)
   const snap = await snapshotModelFiles(drive, boot(), names, `Chose the handheld folder ${folder}`)
   if (snap === null) return { id: null, status: 'refused' }
   const result = await applyModel(boot(), folder, hook ? { afterWrite: hook } : {})
-  await finishModelFiles(snap)
+  await finishModelFiles(snap, drive)
   return { id: snap.id, status: result.status }
 }
 

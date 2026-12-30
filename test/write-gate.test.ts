@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { CardBlockedError, CardBusyError, runCardChange } from '../src/core/tool-change'
 import { deleteStore, parseStore, readStore, storeText, writeStore, STORE_NAME } from '../src/core/exfat-store'
 import { BLOCK_SENTENCE, UNKNOWN_NOTE, gateFor, repairDecision, type PartitionCheck } from '../src/core/write-gate'
-import { checkCardFiles, forgetCardCheck, gateCardWrite, gateKey, forgetGate, repairCardCheck } from '../src/main/write-gate'
+import { checkCardFiles, dropAbsentCards, forgetCardCheck, gateCardWrite, gateKey, forgetGate, repairCardCheck } from '../src/main/write-gate'
 import { buildVolume } from './exfat-image'
 import type { Drive } from '../src/core/types'
 import { fingerprintOf } from '../src/core/save-vault'
@@ -135,14 +135,14 @@ describe('the main-process gate', () => {
   damaged.bytes[damaged.bitmapOffset + (bit >> 3)] = (damaged.bytes[damaged.bitmapOffset + (bit >> 3)] ?? 0) & ~(1 << (bit & 7)) & 0xff
   const damagedImage = join(dir, 'card-part-damaged.img')
 
-  const driveFor = (device: string | null, size: number, filesystem = 'exfat'): Drive => ({
+  const driveFor = (device: string | null, size: number, filesystem = 'exfat', volumeId: string | null = `vol-${Math.random().toString(36).slice(2)}`): Drive => ({
     id: `/dev/fake-${Math.random().toString(36).slice(2)}`,
     name: 'Test card',
     size: size + 1000,
     bus: 'usb',
     removable: true,
     system: false,
-    partitions: [{ label: 'EASYROMS', filesystem, size, mountPath: null, device }]
+    partitions: [{ label: 'EASYROMS', filesystem, size, mountPath: null, device, volumeId }]
   })
 
   // The direct read of a partition is the Linux way; the Mac and Windows ways are tested in system-check tests.
@@ -201,7 +201,7 @@ describe('the main-process gate', () => {
   })
 
   it('keeps the answer for the session, per card, so the check runs once', async () => {
-    const drive = driveFor(damagedImage, damaged.bytes.length)
+    const drive = driveFor(damagedImage, damaged.bytes.length, 'exfat', 'vol-keep')
     expect(gateKey(drive)).toContain(drive.id)
     const first = await gateCardWrite(drive, null)
     expect(first.ok).toBe(false)
@@ -213,6 +213,39 @@ describe('the main-process gate', () => {
     expect(again.ok).toBe(true)
     writeFileSync(damagedImage, damaged.bytes)
     forgetGate(drive)
+  })
+
+  it('a different card put in the same reader slot is checked again, not given the first card\'s answer', async () => {
+    // The drive id is the slot's device path. A card of the same size put in that slot has the same id and sizes,
+    // but its system volume id (lsblk UUID) differs, so its mark differs.
+    const slot = join(dir, 'card-slot.img')
+    writeFileSync(slot, built.bytes)
+    const first = driveFor(slot, built.bytes.length, 'exfat', 'vol-first')
+    expect((await gateCardWrite(first, null)).ok).toBe(true)
+    writeFileSync(slot, damaged.bytes)
+    const swapped = { ...first, partitions: first.partitions.map((p) => ({ ...p, volumeId: 'vol-second' })) }
+    const gate = await gateCardWrite(swapped, null)
+    expect(gate.ok).toBe(false)
+    forgetGate(first)
+  })
+
+  it('a card with no system volume id is checked every time, never kept as "fine"', async () => {
+    const slot = join(dir, 'card-weak.img')
+    writeFileSync(slot, built.bytes)
+    const weak = driveFor(slot, built.bytes.length, 'exfat', null)
+    expect((await gateCardWrite(weak, null)).ok).toBe(true)
+    writeFileSync(slot, damaged.bytes)
+    expect((await gateCardWrite(weak, null)).ok).toBe(false)
+  })
+
+  it('an answer for a card that is no longer listed is dropped at once', async () => {
+    const slot = join(dir, 'card-listed.img')
+    writeFileSync(slot, damaged.bytes)
+    const drive = driveFor(slot, damaged.bytes.length, 'exfat', 'vol-listed')
+    expect((await gateCardWrite(drive, null)).ok).toBe(false)
+    writeFileSync(slot, built.bytes)
+    dropAbsentCards([])
+    expect((await gateCardWrite(drive, null)).ok).toBe(true)
   })
 })
 

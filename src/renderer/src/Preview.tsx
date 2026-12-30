@@ -1,3 +1,4 @@
+import { NOT_THIS_CARD } from '../../core/card-messages'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ApplyOutcome, ChangeFailure, Library } from '../../core/types'
 import { fileCount, formatSize } from './format'
@@ -8,6 +9,7 @@ const FILE_LIMIT = 50
 
 const FAILURES: Record<ChangeFailure, string> = {
   'changed-since-preview': 'Something on the card changed since this preview, so nothing was moved. Make a new preview.',
+  'other-card': NOT_THIS_CARD,
   'card-file-list': 'Nothing was written. This card\'s file list is damaged. Back up this card first.',
   'read-only': 'This card is write-protected, so nothing was moved. Check for a small lock switch on the card adapter.',
   'card-removed': 'The card was unplugged. Plug it back in, then check History.',
