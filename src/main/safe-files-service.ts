@@ -6,7 +6,7 @@
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { dirname, join } from 'node:path'
 import {
   type FileKind,
   type RateState,
@@ -84,14 +84,53 @@ export class SafeFilesService {
         }))
   }
 
-  /** Loads the queue. A file that cannot be read starts empty; it never counts as "fine". */
+  /** Set when the queue file was damaged and moved aside: its new name, for the page. */
+  private setAside: string | null = null
+  /** Set when the queue file exists but cannot be read or moved. Nothing is written over it while this is set. */
+  private unreadable = false
+
+  /** The page's line about a damaged queue file that was moved aside, or null. */
+  async setAsideNote(): Promise<string | null> {
+    await this.load()
+    if (!this.setAside) return null
+    return `The saved check settings were in a damaged file. It was kept as ${this.setAside}, and the settings start again. Save your key again if you need it.`
+  }
+
+  /** True when the queue file exists but could not be read: the page says so and nothing is saved. */
+  async isUnreadable(): Promise<boolean> {
+    await this.load()
+    return this.unreadable
+  }
+
+  /**
+   * Loads the queue. Only a missing file starts a fresh queue. A damaged file (not JSON) is moved aside under a new name,
+   * with its bytes, and the queue starts fresh. A file that cannot be read is never written over: the queue is empty in
+   * memory only, and saving refuses.
+   */
   async load(): Promise<QueueFile> {
     if (this.state) return this.state
-    let parsed: any = null
+    let text: string | null = null
     try {
-      parsed = JSON.parse(await readFile(this.opts.file, 'utf8'))
-    } catch {
-      parsed = null
+      text = await readFile(this.opts.file, 'utf8')
+    } catch (error: any) {
+      if (error?.code !== 'ENOENT') this.unreadable = true
+    }
+    let parsed: any = null
+    if (text !== null) {
+      try {
+        parsed = JSON.parse(text)
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error('not an object')
+      } catch {
+        parsed = null
+        const stamp = new Date(this.now()).toISOString().replace(/[:.]/g, '-')
+        const name = `${this.opts.file.split(/[\\/]/).pop()}.damaged-${stamp}`
+        try {
+          await rename(this.opts.file, join(dirname(this.opts.file), name))
+          this.setAside = name
+        } catch {
+          this.unreadable = true
+        }
+      }
     }
     const entries: Record<string, QueueEntry> = {}
     if (parsed && typeof parsed.entries === 'object') {
@@ -110,6 +149,7 @@ export class SafeFilesService {
 
   /** Saves the queue. Saves run one after another: two at once would share one temporary file and fail. */
   private save(): Promise<void> {
+    if (this.unreadable) return Promise.resolve()
     const run = this.saving.then(() => this.writeNow())
     this.saving = run.catch(() => undefined)
     return run
@@ -140,11 +180,12 @@ export class SafeFilesService {
   }
 
   /** Stores the person's key (encrypted). Refused when the system cannot protect it. */
-  async saveKey(key: string): Promise<{ ok: true } | { ok: false; reason: 'no-protection' | 'empty' }> {
+  async saveKey(key: string): Promise<{ ok: true } | { ok: false; reason: 'no-protection' | 'empty' | 'unreadable' }> {
     if (!this.opts.keyStore.isEncryptionAvailable()) return { ok: false, reason: 'no-protection' }
     const trimmed = key.trim()
     if (!trimmed) return { ok: false, reason: 'empty' }
     const s = await this.load()
+    if (this.unreadable) return { ok: false, reason: 'unreadable' }
     s.keyBase64 = this.opts.keyStore.encryptString(trimmed).toString('base64')
     await this.save()
     return { ok: true }

@@ -14,6 +14,10 @@ export interface SafeFilesStatus {
   canProtect: boolean
   hasKey: boolean
   consent: boolean
+  /** The line for a damaged queue file that was moved aside, or null. */
+  note: string | null
+  /** True when the queue file exists but cannot be read: nothing is saved until it can. */
+  unreadable: boolean
 }
 
 let service: SafeFilesService | null = null
@@ -43,7 +47,7 @@ export function safeFilesService(): SafeFilesService {
 export async function safeFilesStatus(): Promise<SafeFilesStatus> {
   const s = safeFilesService()
   const q = await s.load()
-  return { canProtect: s.canProtectKey(), hasKey: await s.hasKey(), consent: q.consent }
+  return { canProtect: s.canProtectKey(), hasKey: await s.hasKey(), consent: q.consent, note: await s.setAsideNote(), unreadable: await s.isUnreadable() }
 }
 
 export function registerSafeFilesHandlers(): void {
