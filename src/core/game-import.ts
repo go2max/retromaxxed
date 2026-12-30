@@ -25,6 +25,11 @@ export const MAX_IMPORT_FILES = 1000
 export interface IncomingFile {
   /** The file's name only, from the computer. Untrusted text. */
   name: string
+  /**
+   * The console folder named by a folder the file was dropped in (games-drop.ts), or null. Used only when several
+   * consoles share the file's type: then it decides, after the person's choice for the type.
+   */
+  folderHint?: string | null
   bytes: number
   /** Text of a sheet (.cue, .gdi, .m3u), or null when it is not one, or too big, or couldn't be read. */
   text: string | null
@@ -75,7 +80,7 @@ export const GENERIC_TYPES: ReadonlySet<string> = new Set(['.txt'])
  * console uses this file type, so the app used it. "same-set": the console of the sheet the file belongs to. Null when
  * the file has no console yet.
  */
-export type FolderFrom = 'your-choice' | 'one-console' | 'same-set' | null
+export type FolderFrom = 'your-choice' | 'one-console' | 'folder-name' | 'same-set' | null
 
 export interface ImportItem {
   id: number
@@ -112,7 +117,7 @@ export interface TypeChoice {
   ext: string
   /** The console the files of this type go to now. */
   folder: string
-  from: 'your-choice' | 'one-console'
+  from: 'your-choice' | 'one-console' | 'folder-name'
   options: { folder: string; name: string }[]
   /** How many files of this type are in the plan. */
   files: number
@@ -263,6 +268,9 @@ export function planImport(input: PlanInput): ImportPlan {
     } else if (options.length === 1 && !GENERIC_TYPES.has(ext)) {
       item.folder = options[0]!.folder
       item.folderFrom = 'one-console'
+    } else if (options.length > 1 && file.folderHint && options.some((o) => o.folder === file.folderHint)) {
+      item.folder = file.folderHint
+      item.folderFrom = 'folder-name'
     } else {
       // Asked, not guessed: the reason says why the console is the person's choice.
       item.status = 'needs-choice'
@@ -521,6 +529,7 @@ export function folderReason(from: FolderFrom, ext: string, consoleLabel: string
   if (from === 'your-choice') return `You chose ${consoleLabel} for ${ext} files.`
   if (from === 'one-console') return `Only ${consoleLabel} uses ${ext} files.`
   if (from === 'same-set') return 'It goes with the game sheet it belongs to.'
+  if (from === 'folder-name') return `It was in a folder named for ${consoleLabel}.`
   return null
 }
 
