@@ -112,6 +112,12 @@ async function setAside(gameIds: string[]): Promise<{ id: string; steps: MoveSte
   return { id: plan.id, steps: plan.steps }
 }
 
+/** The typed word, with the exact list of only copies the preview names. Plain set-asides are only copies, so this confirms them. */
+async function allConfirmed(drive: Drive, id: string): Promise<{ word: 'DELETE'; confirmed: string[] }> {
+  const preview = await planFreeSpace(drive, id)
+  return { word: 'DELETE', confirmed: preview.status === 'ok' ? preview.preview.onlyCopies.map((f) => f.path) : [] }
+}
+
 function sha(text: string): string {
   return createHash('sha256').update(text).digest('hex')
 }
@@ -154,7 +160,7 @@ describe('preview', () => {
     const outcome = await planFreeSpace(drive, id)
     expect(outcome.status).toBe('ok')
     if (outcome.status !== 'ok') return
-    expect(outcome.preview.files.map((f) => f.path).sort()).toEqual(steps.map((s) => s.from).sort())
+    expect([...outcome.preview.files, ...outcome.preview.onlyCopies].map((f) => f.path).sort()).toEqual(steps.map((s) => s.from).sort())
     expect(outcome.preview.bytes).toBe(steps.reduce((sum, s) => sum + s.bytes, 0))
     expect(outcome.preview.resuming).toBe(false)
     expect(await treeOf()).toEqual(before)
@@ -182,10 +188,10 @@ describe('preview', () => {
     const before = await treeOf()
     expect(await planFreeSpace(drive, edit.changeId)).toEqual({ status: 'failed', reason: 'not-freeable' })
     expect(await planFreeSpace(drive, added.changeId)).toEqual({ status: 'failed', reason: 'not-freeable' })
-    expect(await freeSpace(drive, edit.changeId, 'DELETE')).toEqual({ status: 'failed', reason: 'not-freeable' })
+    expect(await freeSpace(drive, edit.changeId, await allConfirmed(drive, edit.changeId))).toEqual({ status: 'failed', reason: 'not-freeable' })
     expect(await planFreeSpace(drive, '20260101-100000-dddddd')).toEqual({ status: 'failed', reason: 'other' })
     expect(await planFreeSpace(drive, '../../etc')).toEqual({ status: 'failed', reason: 'other' })
-    expect(await freeSpace(drive, '../../etc', 'DELETE')).toEqual({ status: 'failed', reason: 'other' })
+    expect(await freeSpace(drive, '../../etc', await allConfirmed(drive, '../../etc'))).toEqual({ status: 'failed', reason: 'other' })
     expect(await treeOf()).toEqual(before)
   })
 
@@ -196,7 +202,7 @@ describe('preview', () => {
     await writeFile(archived(id, rel), 'alpha save')
     await writeRaw(id, rawRecord(id, [stepFor(id, rel, 10)]))
     expect(await planFreeSpace(drive, id)).toEqual({ status: 'failed', reason: 'other' })
-    expect(await freeSpace(drive, id, 'DELETE')).toEqual({ status: 'failed', reason: 'other' })
+    expect(await freeSpace(drive, id, await allConfirmed(drive, id))).toEqual({ status: 'failed', reason: 'other' })
     expect(await readFile(archived(id, rel), 'utf8')).toBe('alpha save')
   })
 })
@@ -205,7 +211,7 @@ describe('freeing space', () => {
   it('deletes exactly the listed files, leaves everything else byte for byte, and marks the change freed', async () => {
     const { id, steps } = await setAside(['gba/Alpha (USA).zip', 'psx/Glass (Disc 1).cue', 'gba/Beta (USA) [!].zip'])
     const outsideBefore = outside(await treeOf())
-    const outcome = await freeSpace(drive, id, 'DELETE')
+    const outcome = await freeSpace(drive, id, await allConfirmed(drive, id))
     expect(outcome.status).toBe('done')
     if (outcome.status !== 'done') return
     expect(outcome.removed.sort()).toEqual(steps.map((s) => s.from).sort())
@@ -218,7 +224,7 @@ describe('freeing space', () => {
 
   it('refuses undo of a freed change, with the reason, and puts nothing back', async () => {
     const { id } = await setAside(['gba/Beta (USA) [!].zip'])
-    await freeSpace(drive, id, 'DELETE')
+    await freeSpace(drive, id, await allConfirmed(drive, id))
     expect(await undoChange(drive, id)).toEqual({ status: 'failed', reason: 'freed' })
     expect(await readdir(join(games, 'gba'))).not.toContain('Beta (USA) [!].zip')
   })
@@ -236,11 +242,11 @@ describe('freeing space', () => {
     const { id } = await setAside(['gba/Beta (USA) [!].zip'])
     await undoChange(drive, id)
     const before = await treeOf()
-    expect(await freeSpace(drive, id, 'DELETE')).toEqual({ status: 'failed', reason: 'not-freeable' })
+    expect(await freeSpace(drive, id, await allConfirmed(drive, id))).toEqual({ status: 'failed', reason: 'not-freeable' })
     expect(await treeOf()).toEqual(before)
     const running = '20260101-100000-ffffff'
     await writeRaw(running, rawRecord(running, [stepFor(running, 'gba/Beta (USA) [!].zip')], { state: 'running' }))
-    expect(await freeSpace(drive, running, 'DELETE')).toEqual({ status: 'failed', reason: 'not-freeable' })
+    expect(await freeSpace(drive, running, await allConfirmed(drive, running))).toEqual({ status: 'failed', reason: 'not-freeable' })
   })
 
   it('a save or game list listed in a record is refused as a whole, and nothing is deleted', async () => {
@@ -249,14 +255,14 @@ describe('freeing space', () => {
     await mkdir(join(games, ARCHIVE, id, 'gba'), { recursive: true })
     await writeFile(archived(id, list), '<gameList/>')
     await writeRaw(id, rawRecord(id, [stepFor(id, list, 10)]))
-    expect(await freeSpace(drive, id, 'DELETE')).toEqual({ status: 'failed', reason: 'other' })
+    expect(await freeSpace(drive, id, await allConfirmed(drive, id))).toEqual({ status: 'failed', reason: 'other' })
     expect(await readFile(archived(id, list), 'utf8')).toBe('<gameList/>')
   })
 
   it('names a file whose size changed, and deletes the rest', async () => {
     const { id, steps } = await setAside(['gba/Alpha (USA).zip', 'gba/Beta (USA) [!].zip'])
     await writeFile(archived(id, 'gba/Beta (USA) [!].zip'), 'changed size!!')
-    const outcome = await freeSpace(drive, id, 'DELETE')
+    const outcome = await freeSpace(drive, id, await allConfirmed(drive, id))
     expect(outcome.status).toBe('done')
     if (outcome.status !== 'done') return
     expect(outcome.removed).toEqual(['gba/Alpha (USA).zip'])
@@ -269,7 +275,7 @@ describe('freeing space', () => {
     const { id } = await setAside(['gba/Beta (USA) [!].zip'])
     await mkdir(join(games, ARCHIVE, id, 'extra'), { recursive: true })
     await writeFile(join(games, ARCHIVE, id, 'extra', 'Notes.txt'), 'mine')
-    const outcome = await freeSpace(drive, id, 'DELETE')
+    const outcome = await freeSpace(drive, id, await allConfirmed(drive, id))
     expect(outcome.status).toBe('done')
     if (outcome.status !== 'done') return
     expect(outcome.kept).toEqual([{ path: 'extra/Notes.txt', reason: "Notes.txt isn't on this change's list, so it stays." }])
@@ -284,7 +290,7 @@ describe('freeing space', () => {
     const rel = 'gba/Beta (USA) [!].zip'
     await mkdir(join(games, ARCHIVE, id, 'links'), { recursive: true })
     await symlink(target, join(games, ARCHIVE, id, 'links', 'Gamma.gba'))
-    const outcome = await freeSpace(drive, id, 'DELETE')
+    const outcome = await freeSpace(drive, id, await allConfirmed(drive, id))
     expect(outcome.status).toBe('done')
     if (outcome.status !== 'done') return
     expect(outcome.removed).toEqual([rel])
@@ -298,7 +304,7 @@ describe('freeing space', () => {
     await mkdir(join(games, ARCHIVE, id, 'gba'), { recursive: true })
     await symlink(join(games, 'psx', 'Odd.srm'), archived(id, rel))
     await writeRaw(id, rawRecord(id, [{ from: rel, to: `${ARCHIVE}/${id}/${rel}`, bytes: 9, modifiedMs: 0 }]))
-    const outcome = await freeSpace(drive, id, 'DELETE')
+    const outcome = await freeSpace(drive, id, await allConfirmed(drive, id))
     expect(outcome.status === 'done' && outcome.kept[0]?.reason).toBe('Gamma (Europe).gba is not a plain file, so it stays.')
     expect((await lstat(archived(id, rel))).isSymbolicLink()).toBe(true)
     expect(await readFile(join(games, 'psx', 'Odd.srm'), 'utf8')).toBe('odd save')
@@ -307,7 +313,7 @@ describe('freeing space', () => {
   it('a listed file that has gone from the archive is named, and the rest are deleted', async () => {
     const { id } = await setAside(['gba/Beta (USA) [!].zip', 'gba/Gamma (Europe).gba'])
     await (await import('node:fs/promises')).rm(archived(id, 'gba/Gamma (Europe).gba'))
-    const outcome = await freeSpace(drive, id, 'DELETE')
+    const outcome = await freeSpace(drive, id, await allConfirmed(drive, id))
     expect(outcome.status === 'done' && outcome.removed).toEqual(['gba/Beta (USA) [!].zip'])
     expect(outcome.status === 'done' && outcome.kept[0]?.reason).toBe('Gamma (Europe).gba is no longer in the archive, so there is nothing to free.')
   })
@@ -316,7 +322,7 @@ describe('freeing space', () => {
     const id = '20260101-100000-333333'
     const outsideFile = join(games, 'gba', 'Gamma (Europe).gba')
     await writeRaw(id, rawRecord(id, [{ from: 'gba/Gamma (Europe).gba', to: 'gba/Gamma (Europe).gba', bytes: 9, modifiedMs: 0 }]))
-    expect(await freeSpace(drive, id, 'DELETE')).toEqual({ status: 'failed', reason: 'other' })
+    expect(await freeSpace(drive, id, await allConfirmed(drive, id))).toEqual({ status: 'failed', reason: 'other' })
     expect(await readFile(outsideFile, 'utf8')).toBe('gamma rom')
   })
 
@@ -324,7 +330,7 @@ describe('freeing space', () => {
     for (let i = 1; i <= 100; i++) await put(`gba/Sample ${i} (USA).zip`, `sample ${i}`)
     const { id } = await setAside(Array.from({ length: 100 }, (_, i) => `gba/Sample ${i + 1} (USA).zip`))
     const outsideBefore = outside(await treeOf())
-    const outcome = await freeSpace(drive, id, 'DELETE')
+    const outcome = await freeSpace(drive, id, await allConfirmed(drive, id))
     expect(outcome.status === 'done' && outcome.removed.length).toBe(100)
     expect(outside(await treeOf())).toEqual(outsideBefore)
   })
@@ -345,7 +351,7 @@ describe('stopped part way', () => {
         if (path.includes(ARCHIVE) && calls++ === stopAt) throw fail('EIO')
         return real(path)
       }
-      const stopped = await freeSpace(drive, run.id, 'DELETE')
+      const stopped = await freeSpace(drive, run.id, await allConfirmed(drive, run.id))
       hooks.unlink = null
       expect(stopped.status).toBe('interrupted')
       if (stopped.status !== 'interrupted') return
@@ -354,7 +360,7 @@ describe('stopped part way', () => {
       expect(await planFreeSpace(drive, run.id)).toMatchObject({ status: 'ok', preview: { resuming: true } })
       expect(await undoChange(drive, run.id)).toEqual({ status: 'failed', reason: 'freeing' })
       // Finishing it: the same word, then freed.
-      const finished = await freeSpace(drive, run.id, 'DELETE')
+      const finished = await freeSpace(drive, run.id, await allConfirmed(drive, run.id))
       expect(finished.status).toBe('done')
       expect((await recordOf(run.id)).state).toBe('freed')
       expect(outside(await treeOf())).toEqual(before)
@@ -367,7 +373,7 @@ describe('stopped part way', () => {
     const { id } = await setAside(['gba/Beta (USA) [!].zip'])
     const before = await treeOf()
     hooks.rename = (from, to, real) => (to.includes(HISTORY) ? Promise.reject(fail('EROFS')) : real(from, to))
-    expect(await freeSpace(drive, id, 'DELETE')).toEqual({ status: 'failed', reason: 'read-only' })
+    expect(await freeSpace(drive, id, await allConfirmed(drive, id))).toEqual({ status: 'failed', reason: 'read-only' })
     hooks.rename = null
     expect(await treeOf()).toEqual(before)
     expect((await recordOf(id)).state).toBe('done')
@@ -381,11 +387,11 @@ describe('stopped part way', () => {
       historyWrites++
       return historyWrites === 2 ? Promise.reject(fail('EIO')) : real(from, to)
     }
-    const stopped = await freeSpace(drive, id, 'DELETE')
+    const stopped = await freeSpace(drive, id, await allConfirmed(drive, id))
     hooks.rename = null
     expect(stopped.status).toBe('interrupted')
     expect((await recordOf(id)).state).toBe('freeing')
-    expect(await freeSpace(drive, id, 'DELETE')).toMatchObject({ status: 'done', removed: [] })
+    expect(await freeSpace(drive, id, await allConfirmed(drive, id))).toMatchObject({ status: 'done', removed: [] })
     expect((await recordOf(id)).state).toBe('freed')
   })
 
@@ -401,14 +407,14 @@ describe('stopped part way', () => {
       }
       return real(path)
     }
-    const outcome = await freeSpace(drive, id, 'DELETE')
+    const outcome = await freeSpace(drive, id, await allConfirmed(drive, id))
     hooks.unlink = null
     expect(outcome).toMatchObject({ status: 'interrupted', reason: 'card-removed' })
     const fsp = await import('node:fs/promises')
     await fsp.rename(away, games)
     expect(await planFreeSpace(drive, id)).toMatchObject({ status: 'ok', preview: { resuming: true } })
     expect((await recordOf(id)).state).toBe('freeing')
-    expect(await freeSpace(drive, id, 'DELETE')).toMatchObject({ status: 'done' })
+    expect(await freeSpace(drive, id, await allConfirmed(drive, id))).toMatchObject({ status: 'done' })
     expect((await recordOf(id)).state).toBe('freed')
   })
 })
@@ -437,7 +443,7 @@ describe('untrusted or older records', () => {
       guards: [archive]
     })
     expect(await planFreeSpace(drive, id)).toEqual({ status: 'failed', reason: 'not-freeable' })
-    expect(await freeSpace(drive, id, 'DELETE')).toEqual({ status: 'failed', reason: 'not-freeable' })
+    expect(await freeSpace(drive, id, await allConfirmed(drive, id))).toEqual({ status: 'failed', reason: 'not-freeable' })
     expect(await readFile(join(games, archive), 'utf8')).toBe('guarded copy')
     expect(await readFile(join(games, rel), 'utf8')).toBe('unpacked')
   })

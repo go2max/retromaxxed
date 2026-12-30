@@ -86,6 +86,7 @@ function KeptList({ kept }: { kept: { path: string; reason: string }[] }) {
 function FreePanel({ changeId, changes, onClose }: { changeId: string; changes: ChangesView; onClose: () => void }) {
   const [loaded, setLoaded] = useState<FreePreviewOutcome | null>(null)
   const [typed, setTyped] = useState('')
+  const [copiesOk, setCopiesOk] = useState(false)
   const busy = changes.freeing !== null || changes.applying || changes.undoing !== null
 
   useEffect(() => {
@@ -144,6 +145,26 @@ function FreePanel({ changeId, changes, onClose }: { changeId: string; changes: 
         </>
       )}
       <KeptList kept={preview.kept} />
+      {preview.onlyCopies.length > 0 && (
+        <div className="block">
+          <p>This is the only copy on the card of:</p>
+          <ul className="missed">
+            {preview.onlyCopies.slice(0, SHOWN_FREE).map((file) => (
+              <li key={file.path}>
+                <code>{file.path}</code>
+                <span className="muted block">{formatSize(file.bytes)}</span>
+              </li>
+            ))}
+          </ul>
+          {preview.onlyCopies.length > SHOWN_FREE && (
+            <p className="muted">and {(preview.onlyCopies.length - SHOWN_FREE).toLocaleString()} more</p>
+          )}
+          <label className="block">
+            <input type="checkbox" checked={copiesOk} onChange={(event) => setCopiesOk(event.target.checked)} /> Delete these too
+          </label>
+          <p className="muted small">Left unticked, they stay on the card and are named.</p>
+        </div>
+      )}
       <label className="block">
         Type DELETE to confirm{' '}
         <input
@@ -162,9 +183,9 @@ function FreePanel({ changeId, changes, onClose }: { changeId: string; changes: 
         <button
           type="button"
           className="primary"
-          disabled={busy || typed !== 'DELETE' || preview.files.length === 0}
+          disabled={busy || typed !== 'DELETE' || (preview.files.length === 0 && !(copiesOk && preview.onlyCopies.length > 0))}
           onClick={() => {
-            void changes.free(changeId, typed)
+            void changes.free(changeId, copiesOk && preview.onlyCopies.length > 0 ? { word: 'DELETE', confirmed: preview.onlyCopies.map((f) => f.path) } : 'DELETE')
             onClose()
           }}
         >
@@ -395,6 +416,7 @@ function Row({ change, changes, folded = false }: { change: ChangeRecord; change
         {change.state === 'interrupted' && <span className="warn-text figure">Interrupted</span>}
         {change.state === 'freed' && <span className="muted figure">Space freed</span>}
         {change.state === 'freeing' && <span className="warn-text figure">Freeing stopped</span>}
+        {change.undoStopped === true && <span className="warn-text figure">The undo stopped part way</span>}
         {canFree && !freeOpen && (
           <button
             type="button"
@@ -412,10 +434,10 @@ function Row({ change, changes, folded = false }: { change: ChangeRecord; change
             type="button"
             className="outline"
             disabled={locked}
-            aria-label={`Undo ${change.title}`}
+            aria-label={change.undoStopped === true ? `Try again to undo ${change.title}` : `Undo ${change.title}`}
             onClick={() => changes.setConfirming(change.id)}
           >
-            Undo
+            {change.undoStopped === true ? 'Try again' : 'Undo'}
           </button>
         )}
       </div>

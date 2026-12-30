@@ -71,7 +71,7 @@ export interface ChangesView {
   freeResult: { changeId: string; outcome: FreeOutcome } | null
   /** What freeing would delete and keep. Reads only. */
   previewFree: (changeId: string) => Promise<FreePreviewOutcome>
-  free: (changeId: string, typed: string) => Promise<void>
+  free: (changeId: string, typed: 'DELETE' | { word: 'DELETE'; confirmed: string[] }) => Promise<void>
 }
 
 /** Setting games aside: selection, preview, moving, and the change history. Held in Report, so it survives tab switches. */
@@ -299,7 +299,7 @@ export function useChanges(driveId: string, reloadLibrary: () => void): ChangesV
   )
 
   const free = useCallback(
-    async (changeId: string, typed: string) => {
+    async (changeId: string, typed: 'DELETE' | { word: 'DELETE'; confirmed: string[] }) => {
       if (busy.current) return
       busy.current = true
       setFreeing(changeId)
