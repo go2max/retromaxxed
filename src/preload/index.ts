@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webFrame, webUtils, type IpcRendererEvent } from 'electron'
 import type { DroppedFile } from '../core/picture-drop'
 import type { DownloadEvent } from '../main/download-ipc'
+import type { KeptReport } from '../core/kept-backups'
 
 /** Must match DOWNLOAD_EVENT in src/main/download-ipc.ts. */
 const DOWNLOAD_EVENT = 'download:event'
@@ -235,6 +236,12 @@ const api = {
   stopBackupCheck: (): Promise<void> => ipcRenderer.invoke('backup:check-stop'),
   /** The last finished check of each backup in this folder. Null when the card has gone. */
   lastBackupChecks: (id: string): Promise<BackupCheckRecord[] | null> => ipcRenderer.invoke('backup:checks', id),
+  /** "Backups on this computer": every remembered card with backups or kept saves. Only reads. */
+  keptBackups: (): Promise<KeptReport> => ipcRenderer.invoke('kept:list'),
+  /** Checks one backup of a remembered card: its record id and its number in that card's list. Progress and Stop are the backup check's. */
+  checkKeptBackup: (id: string, ref: number): Promise<BackupCheck | null> => ipcRenderer.invoke('kept:check', id, ref),
+  /** Opens the card's backup folder, when it exists. False when the card or the folder is gone. */
+  openKeptFolder: (id: string): Promise<boolean> => ipcRenderer.invoke('kept:open', id),
   /** Where backups and save copies are kept now: a short name and the free space only. */
   backupPlaceStatus: (): Promise<PlaceStatus> => ipcRenderer.invoke('backup-place:status'),
   /** Opens the system's folder window. Refused folders say why in plain words. */

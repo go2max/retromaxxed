@@ -249,7 +249,9 @@ export function newCardId(): string {
 }
 
 /** Reads every record in the folder. A record with damaged contents is moved to damaged/ and listed, never deleted. */
-export async function loadCards(dir: string): Promise<LoadResult> {
+export async function loadCards(dir: string, options: { moveDamaged?: boolean } = {}): Promise<LoadResult> {
+  // moveDamaged false reads only: a record that can't be read is listed in `unreadable`, and stays where it is.
+  const moveDamaged = options.moveDamaged !== false
   const out: LoadResult = { cards: [], setAside: [], unreadable: [] }
   let names: string[]
   try {
@@ -275,6 +277,10 @@ export async function loadCards(dir: string): Promise<LoadResult> {
     }
     if (card) {
       out.cards.push(card)
+      continue
+    }
+    if (!moveDamaged) {
+      out.unreadable.push(name)
       continue
     }
     try {

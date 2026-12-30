@@ -335,11 +335,17 @@ export async function biosTotals(vaultFolder: string, name: string): Promise<Bio
 
 /** Newest first. An absent vault folder gives an empty list. */
 export async function listBackups(vaultFolder: string): Promise<BackupSummary[]> {
+  const listed = await listBackupsStatus(vaultFolder)
+  return listed.readable ? listed.rows : []
+}
+
+/** As listBackups, but says when the folder exists and can't be read, so a caller never shows that as "no backups". */
+export async function listBackupsStatus(vaultFolder: string): Promise<{ readable: true; rows: BackupSummary[] } | { readable: false }> {
   let names: string[]
   try {
     names = await readdir(vaultFolder)
-  } catch {
-    return []
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? { readable: true, rows: [] } : { readable: false }
   }
   const rows: { summary: BackupSummary; ms: number; attempt: number }[] = []
   for (const name of names) {
@@ -359,7 +365,7 @@ export async function listBackups(vaultFolder: string): Promise<BackupSummary[]>
     })
   }
   rows.sort((a, b) => b.ms - a.ms || b.attempt - a.attempt)
-  return rows.map((r) => r.summary)
+  return { readable: true, rows: rows.map((r) => r.summary) }
 }
 
 // ---- Finding files ----

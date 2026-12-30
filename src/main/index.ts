@@ -8,6 +8,9 @@ import { homedir, hostname, release, tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { currentVault, placeFailureReason, refreshPlace, registerBackupPlace } from './backup-place'
 import { biosTotals, checkBackup, createBackup, listBackups, planBackup } from '../core/backup'
+import { keptCheck, keptFolderOf, keptReport } from './kept-backups'
+import type { KeptReport } from '../core/kept-backups'
+import { DIR as MY_CARDS_DIR } from './my-cards-dir'
 import { neededForFilesBackup } from '../core/backup-room'
 import { readCheckRecords, saveCheckRecord } from '../core/backup-checks'
 import { checkArtwork, openArtReader, type ArtReader } from '../core/artwork'
@@ -781,8 +784,8 @@ ipcMain.handle('backup:list', async (_event, id: unknown): Promise<BackupSummary
 let checkStop: AbortController | null = null
 
 /** Where the last-check results live. Outside the backup folder, so checking never touches a backup. */
-function checkRecordsFile(drive: Drive): string {
-  return join(app.getPath('userData'), drive.id === 'sample' ? 'backup-checks-sample.json' : 'backup-checks.json')
+function checkRecordsFile(driveId: string): string {
+  return join(app.getPath('userData'), driveId === 'sample' ? 'backup-checks-sample.json' : 'backup-checks.json')
 }
 
 ipcMain.handle('backup:check', async (event, id: unknown, name: unknown): Promise<BackupCheck | null> => {
@@ -799,7 +802,7 @@ ipcMain.handle('backup:check', async (event, id: unknown, name: unknown): Promis
     if (!(await listBackups(vault)).some((b) => b.name === name)) throw new Error('Not a listed backup')
     const result = await checkBackup(vault, name, { signal: controller.signal, onProgress: progress.send })
     if (result.status === 'good' || result.status === 'damaged' || result.status === 'no-record') {
-      await saveCheckRecord(checkRecordsFile(drive), {
+      await saveCheckRecord(checkRecordsFile(drive.id), {
         name,
         checkedAt: new Date().toISOString(),
         status: result.status
@@ -816,11 +819,46 @@ ipcMain.handle('backup:check-stop', (): void => {
   checkStop?.abort()
 })
 
+// "Backups on this computer": the cards with backups or kept saves, read from the remembered records. Only reads.
+// A card is named by its record id; the window never gets or sends a path.
+ipcMain.handle('kept:list', async (): Promise<KeptReport> => keptReport(MY_CARDS_DIR(), currentVault()))
+
+ipcMain.handle('kept:check', async (event, id: unknown, ref: unknown): Promise<BackupCheck | null> => {
+  if (typeof id !== 'string' || typeof ref !== 'number' || !Number.isSafeInteger(ref) || ref < 0) throw new Error('Not a backup of this card')
+  if (checkStop) throw new Error('Busy')
+  const vault = currentVault()
+  if (!vault) return null
+  const controller = new AbortController()
+  checkStop = controller
+  const progress = progressSender(event.sender, 'backup:check-progress')
+  try {
+    const found = await keptCheck(MY_CARDS_DIR(), vault, id, ref, { signal: controller.signal, onProgress: progress.send })
+    if (!found) return null
+    const { name, result } = found
+    // The check record is kept by name, like the Backup page's own checks, so both pages agree.
+    if (result.status === 'good' || result.status === 'damaged' || result.status === 'no-record') {
+      await saveCheckRecord(checkRecordsFile(id), { name, checkedAt: new Date().toISOString(), status: result.status }).catch(() => {})
+    }
+    return result
+  } finally {
+    progress.flush()
+    checkStop = null
+  }
+})
+
+ipcMain.handle('kept:open', async (_event, id: unknown): Promise<boolean> => {
+  if (typeof id !== 'string') return false
+  const folder = await keptFolderOf(MY_CARDS_DIR(), currentVault(), id)
+  if (!folder) return false
+  await shell.openPath(folder)
+  return true
+})
+
 /** The last finished check of each backup in this folder. Null when the card has gone. */
 ipcMain.handle('backup:checks', async (_event, id: unknown): Promise<BackupCheckRecord[] | null> => {
   const drive = await findDrive(id)
   if (!drive || !vaultFor(drive)) return null
-  return Object.values(await readCheckRecords(checkRecordsFile(drive)))
+  return Object.values(await readCheckRecords(checkRecordsFile(drive.id)))
 })
 
 ipcMain.handle('backup:create', async (event, id: unknown): Promise<BackupOutcome | null> => {

@@ -1108,6 +1108,52 @@ export async function vaultIndexOf(drive: Drive, vault: string): Promise<{ index
   return snapshot ? { index: snapshot.index, source: snapshot.source } : null
 }
 
+export interface KeptSaves {
+  folder: string
+  saves: number
+  bytes: number
+}
+
+/**
+ * The kept saves of a card that is not in the reader, found from its remembered record: the folder named for its key,
+ * or an older folder whose link record names it. Reads the index only (never repairs, never writes). Null when no folder
+ * names this card. Throws when the saves folder or the index can't be read, so the caller can say so.
+ */
+export async function keptSavesFor(vault: string, card: { name: string; fingerprint: string; key: string }): Promise<KeptSaves | null> {
+  const base = join(vault, 'saves')
+  const names = await readdir(base).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null
+    throw error
+  })
+  if (names === null) return null
+  const candidates: string[] = []
+  for (const name of names) {
+    if (name !== card.key && !name.endsWith(` ${card.key}`)) continue
+    const abs = join(base, name)
+    const info = await lstat(abs).catch(() => null)
+    if (info?.isDirectory() && !info.isSymbolicLink()) candidates.push(abs)
+  }
+  let dir = candidates.find((abs) => basenameOf(abs) === card.key || basenameOf(abs).endsWith(` ${card.key}`)) ?? null
+  if (dir === null) {
+    for (const name of names) {
+      const abs = join(base, name)
+      const info = await lstat(abs).catch(() => null)
+      if (!info?.isDirectory() || info.isSymbolicLink()) continue
+      const link = await readLink(abs)
+      if (link.state === 'ok' && link.marks.includes(card.key)) {
+        dir = abs
+        break
+      }
+    }
+  }
+  if (dir === null) return null
+  const found = dir
+  return locked(found, async () => {
+    const { index } = await loadIndex(found, card, false)
+    return { folder: found, saves: Object.keys(index.saves).length, bytes: await sizeOf(found) }
+  })
+}
+
 /**
  * "I removed these on purpose": sets the flag on missing saves only, given by key, or on all of them with 'all'.
  * The copies stay. Returns how many were marked, or null when there is nothing to mark on.
