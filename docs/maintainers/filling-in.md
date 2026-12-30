@@ -1,6 +1,6 @@
 # Filling in: how much the app does for you
 
-The app asks, once, how much it should do by itself: **Do it for me** or **Let me decide**. The answer is saved in the app's data folder (`help-level.json`), and the side panel's **How much it does** setting changes it at any time. Both ways do the same checks, copies and Undo records. The choice only changes what is asked and shown.
+The app asks, once, how much it should do by itself: **Do it for me** or **Let me decide**. The answer is saved in the app's data folder (`help-level.json`), and the **How much it does** setting in Settings (at the bottom left) changes it at any time. Both ways do the same checks, copies and Undo records. The choice only changes what is asked and shown.
 
 ## Rules for both ways
 

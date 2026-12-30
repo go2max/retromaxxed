@@ -15,14 +15,14 @@
       {
         "type": "list",
         "items": [
-          "1. Open Safe files from the side panel.",
+          "1. Open Safe files from Settings, at the bottom left.",
           "2. Sign up with VirusTotal yourself, on its own website. The app does not make the account.",
           "3. Copy your key from your account page.",
           "4. Paste your key in Safe files and save it. Nothing is sent until you say yes."
         ]
       }
     ],
-    "where": "safe-files",
+    "where": "settings-safe-files",
     "links": [
       "free-key",
       "virustotal"
@@ -45,7 +45,7 @@
       {
         "type": "list",
         "items": [
-          "1. Open Safe files from the side panel and read What is sent. Say yes.",
+          "1. Open Safe files from Settings, at the bottom left, and read What is sent. Say yes.",
           "2. Open the Tools tab, then Check a new handheld's card, and find the Safe files check.",
           "3. Tick at least one kind of file to check, then press Check this card.",
           "4. Read each result. Nothing known is not a pass."

@@ -80,7 +80,7 @@
       },
       {
         "type": "p",
-        "text": "The setting is shown in the side panel as How much it does. Change it there at any time."
+        "text": "The setting is in Settings, at the bottom left, as How much it does. Change it there at any time."
       }
     ],
     "where": "overview",
@@ -97,17 +97,17 @@
     "also": [
       "help level",
       "how much the app does",
-      "side panel setting",
+      "settings",
       "level"
     ],
-    "short": "A setting in the side panel that chooses how much the app fills in for you: Do it for me, or Let me decide.",
+    "short": "A setting in Settings that chooses how much the app fills in for you: Do it for me, or Let me decide.",
     "body": [
       {
         "type": "p",
         "text": "Changing it takes effect at once and keeps anything you have typed."
       }
     ],
-    "where": "overview",
+    "where": "settings-how-much",
     "links": [
       "do-it-for-me",
       "let-me-decide"
@@ -294,7 +294,7 @@
         "text": "Each request waits 15 seconds at most. You can stop at any time. Nothing is sent until you say yes in Safe files."
       }
     ],
-    "where": "safe-files",
+    "where": "settings-safe-files",
     "links": [
       "not-known-at-virustotal",
       "free-key",
@@ -325,7 +325,7 @@
         "text": "Neither one means the file is safe. The app never says safe or clean. It says nothing known."
       }
     ],
-    "where": "safe-files",
+    "where": "settings-safe-files",
     "links": [
       "virustotal",
       "nothing-known"
@@ -424,7 +424,7 @@
         "text": "If this computer cannot keep a key safely, the app will not save one. Files are then not checked."
       }
     ],
-    "where": "safe-files",
+    "where": "settings-safe-files",
     "links": [
       "job-get-free-virustotal-key",
       "virustotal"
@@ -448,7 +448,7 @@
         "text": "Nothing is lost. Files not yet checked stay unchecked until the check goes on."
       }
     ],
-    "where": "safe-files",
+    "where": "settings-safe-files",
     "links": [
       "problem-couldnt-ask-virustotal"
     ],
@@ -472,7 +472,7 @@
         "text": "Nothing known is shown in place of safe or clean. A file can be nothing known and still be harmful."
       }
     ],
-    "where": "safe-files",
+    "where": "settings-safe-files",
     "links": [
       "not-known-at-virustotal",
       "virustotal"

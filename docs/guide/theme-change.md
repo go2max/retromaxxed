@@ -4,7 +4,7 @@ There are three kinds of look you can change. Each one is separate.
 
 ## 1. The app's own colours
 
-1. Look at the bottom of the left side of the app. Under **Colours**, choose **System**, **Light** or **Dark**.
+1. Open **Settings** at the bottom left of the app. Under **Colours and looks**, choose **System**, **Light** or **Dark**.
 2. **System** follows your computer. Your choice is kept when you close the app.
 3. Under **More looks** there are a few other colour sets, such as Olive Dot, Plum Dusk, Sun Plastic, Night Blue and High Contrast. Each has a small picture of its colours. Choose one; it is kept when you close the app.
 
