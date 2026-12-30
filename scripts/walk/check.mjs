@@ -2,7 +2,7 @@
 // Usage: xvfb-run -a node scripts/walk/check.mjs <outDir>   (outDir: your own work folder, e.g. .../work/walk-check/out)
 // Prints one line per tool: "pass" or what is wrong. Exits 1 on any fault.
 import { _electron as electron } from 'playwright-core'
-import { readFileSync, readdirSync, mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs'
+import { readFileSync, readdirSync, mkdirSync, writeFileSync, rmSync, existsSync, renameSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 const root = resolve(new URL('../..', import.meta.url).pathname)
@@ -149,7 +149,23 @@ async function pressPs1(page) {
   await page.getByRole('button', { name: `Open PlayStation games and memory cards` }).click()
   await page.getByRole('heading', { name: 'Glass Orchard Demo' }).waitFor()
   if (tree(card).join('\n') !== start.join('\n')) throw new Error('looking at the PlayStation games changed the card')
-  return 'pressed: the game shows, its playlist button opens "' + opened + '", and looking changed nothing on the card'
+  // A look that fails or is refused must offer "Try again", and that works once the cause is gone.
+  const psx = join(card, 'EASYROMS', 'psx')
+  const away = join(card, 'EASYROMS', 'psx-away-walk')
+  renameSync(psx, away)
+  writeFileSync(psx, 'a file where the psx folder should be\n')
+  await page.getByRole('button', { name: 'Back to tools' }).click()
+  await page.getByRole('button', { name: 'Open PlayStation games and memory cards' }).click()
+  const retry = page.getByRole('button', { name: 'Try again' })
+  await retry.waitFor({ timeout: 15000 }).catch(async () => {
+    throw new Error('the PlayStation tool shows no "Try again" when its look is refused; screen: ' + (await page.locator('section:has(> .tool-head)').first().innerText()).replace(/\s+/g, ' ').slice(200, 600))
+  })
+  rmSync(psx)
+  renameSync(away, psx)
+  await retry.click()
+  await page.getByRole('heading', { name: 'Glass Orchard Demo' }).waitFor({ timeout: 15000 })
+  if (tree(card).join('\n') !== start.join('\n')) throw new Error('the Try again check changed the card')
+  return 'pressed: the game shows, its playlist button opens "' + opened + '"; with a file in place of the psx folder the tool says it could not be read, and "Try again" works once the folder is back; looking changed nothing on the card'
 }
 
 /** Presses "Check a new handheld's card": Start the check, the result, the card unchanged, one tick. */
