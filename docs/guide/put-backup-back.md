@@ -2,8 +2,6 @@
 
 If your saves have gone wrong, you can put them back from a backup you made. The app shows you what will change first. Nothing is written until you press the button.
 
-*Checked against the app's code on 2026-12-29. Not tried on a real handheld yet.*
-
 ## Steps
 
 1. Open the **Backup** tab. Find the backup you want in the list.
@@ -28,3 +26,5 @@ If your saves have gone wrong, you can put them back from a backup you made. The
 - **This backup holds no saves at all.** Choose another backup.
 - **Nothing was put back. The card wasn't changed.** Plug the card in again, and try again.
 - **The card doesn't have enough free room, so nothing was put back.** Make room, then try again.
+
+*Checked against the app's code on 2026-12-30. Not tried on a real handheld yet.*

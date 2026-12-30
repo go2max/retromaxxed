@@ -2,8 +2,6 @@
 
 The Handheld tab has two speed presets for PSP, N64 and Dreamcast settings. A preset only fills in the choices on the screen. Nothing is saved until you press **Save to card**.
 
-*Checked against the app's code on 2026-12-28. Not tried on a real handheld yet. The presets are not measured on a handheld yet, so no frame rate is promised.*
-
 ## Steps
 
 1. Open the **Handheld** tab.
@@ -27,3 +25,5 @@ If you change your mind before saving, press **Put back what I had**.
 
 - Write down what you had. The app's **Put back what I had** only works until you save.
 - Try one game after saving, then decide whether to keep it.
+
+*Checked against the app's code on 2026-12-30. Not tried on a real handheld yet. The presets are not measured on a handheld yet, so no frame rate is promised.*

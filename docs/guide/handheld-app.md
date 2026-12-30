@@ -2,8 +2,6 @@
 
 RK3326 Studio has a small companion app that runs on the handheld. It does a few things only the handheld can do: set the volume at start-up, change background pictures, keep play time, and set the clock. Everything it adds is on your card or in one small folder on the handheld.
 
-*Checked against the app's code on 2026-12-29. Not tried on a real handheld yet.*
-
 ## Is it on my card?
 
 Only if you added it. Nothing is put on the card until you press **Add it to this card**.
@@ -19,7 +17,7 @@ Press **See it on GitHub** to read the code first.
 
 Other tools ask the same question before they need the app. The question is always **Yes, add it**, **See it on GitHub** or **Not now**.
 
-A fix for the SSH page is planned for the next version of the handheld app, 0.3.0. Until then, the card's app is version 0.2.0.
+This version of RK3326 Studio includes version 0.3.0 of the handheld app. If the copy on a card is newer than the one on the handheld, the **Update** entry appears in the handheld's menu.
 
 ## What it adds to your card
 
@@ -91,3 +89,5 @@ If a change cannot be put back, the app keeps its record and says so. Open it ag
 ## Not tried yet
 
 None of this has been tried on a real handheld. Several things are assumed, such as how the system runs its tools menu and where its settings are. The steps are written down, but nobody has run them on hardware yet.
+
+*Checked against the app's code on 2026-12-30. Not tried on a real handheld yet.*

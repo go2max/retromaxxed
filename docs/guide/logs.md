@@ -2,8 +2,6 @@
 
 A log is a list of messages a program writes while it runs. The **Logs** tab reads the logs on your card, and explains common problems in plain words. It only reads.
 
-*Checked against the app's code on 2026-12-29. Not tried on a real handheld yet.*
-
 ## Steps
 
 1. Open the **Logs** tab.
@@ -26,3 +24,5 @@ A log is a list of messages a program writes while it runs. The **Logs** tab rea
 - **Couldn't read the logs on this card. Your card wasn't changed.** Plug the card in again.
 
 Nothing here changes the logs or the card.
+
+*Checked against the app's code on 2026-12-30. Not tried on a real handheld yet.*

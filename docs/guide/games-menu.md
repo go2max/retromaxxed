@@ -2,12 +2,10 @@
 
 Some games start, then drop back to the main menu straight away. The handheld can record this, and the app lists the games it recorded.
 
-*Checked against the app's code on 2026-12-28. Not tried on a real handheld yet.*
-
 ## Turn on recording
 
-1. Open the **Handheld** tab in the app.
-2. Turn on recording. The handheld then notes each game that drops back to the menu.
+1. Open the **Handheld** tab in the app, and find the **Recording** section.
+2. Tick **Record play time and games that won't start**. The handheld then notes each game that drops back to the menu.
 3. Play the games again, then open the **Games** tab.
 
 The app says "Dropped back to the menu" and how many times, with the last time it happened.
@@ -44,3 +42,5 @@ If a game starts and then breaks at a set spot, see [A game starts, then breaks 
 - Add the missing BIOS file yourself.
 
 Keep the old file until the new one works.
+
+*Checked against the app's code on 2026-12-30. Not tried on a real handheld yet.*
