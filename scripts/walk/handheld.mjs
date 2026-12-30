@@ -164,6 +164,82 @@ async function wifiFile() {
   }
   report('wifi-file', problems)
 }
+async function firstStart() {
+  const problems = []
+  await openTool('First start checklist')
+  await page.getByRole('radio', { name: 'Not listed: general steps' }).check(); await page.waitForTimeout(400)
+  const boxes = page.locator('.fs-tick input[type=checkbox]')
+  const n = await boxes.count()
+  if (n === 0) problems.push('no checklist steps shown')
+  else {
+    await page.locator('.fs-tick').first().click(); await page.waitForTimeout(400)
+    if (!(await boxes.first().isChecked())) problems.push('tick did not stay ticked on the screen')
+    await leaveTool(); await page.waitForTimeout(400)
+    await openTool('First start checklist')
+    const reChosen = await page.getByRole('radio', { name: 'Not listed: general steps' }).isChecked()
+    if (!reChosen) problems.push('DECISION: the chosen system is forgotten when the tool is closed')
+    await page.getByRole('radio', { name: 'Not listed: general steps' }).check(); await page.waitForTimeout(400)
+    if (!(await page.locator('.fs-tick input[type=checkbox]').first().isChecked())) problems.push('DECISION: ticks are lost when the tool is closed (kept in the window only)')
+    // Save as text writes a file the person chose
+    const out = join(outDir, 'first-start.txt')
+    await fakeSaveDialog(out)
+    await page.getByRole('button', { name: 'Save as text' }).click(); await page.waitForTimeout(1200)
+    if (!existsSync(out)) problems.push('Save as text wrote no file')
+  }
+  report('first-start', problems)
+}
+/** The file names and sizes under a folder, to see whether pressing something changed the card. */
+function cardListing() {
+  const dir = sampleCard()
+  return readdirSync(dir, { recursive: true }).map(String).sort().join('\n')
+}
+async function sshSwitch() {
+  const problems = []
+  await openTool('Let this computer connect')
+  const before = cardListing()
+  const turnOn = page.getByRole('button', { name: 'Turn on', exact: true })
+  if (!(await turnOn.isDisabled())) problems.push('Turn on is enabled before the handheld app is on the card')
+  if (!(await screenText()).includes('Add the handheld app to the card first, to turn this on.')) problems.push('grey Turn on has no reason')
+  // The wrong way: Not now. Nothing may be written.
+  await page.getByRole('button', { name: 'Not now' }).click(); await page.waitForTimeout(700)
+  if (cardListing() !== before) problems.push('the card changed after Not now')
+  // Check the connection with no handheld: it must say so plainly and not hang.
+  const t0 = Date.now()
+  await page.getByRole('button', { name: 'Check the connection' }).click()
+  await page.getByText(/handheld|connect/i).nth(0).waitFor({ timeout: 20000 }).catch(() => {})
+  await page.waitForTimeout(1500)
+  const said = (await screenText()).slice(-500)
+  console.log('  ssh check (' + (Date.now() - t0) + ' ms):', said.slice(-260))
+  if (Date.now() - t0 > 20000) problems.push('connection check took too long')
+  report('ssh-switch', problems)
+}
+async function retroachievements() {
+  const problems = []
+  mkdirSync(join(sampleCard(), 'EASYROMS', 'tools'), { recursive: true })
+  // The handheld app must be on the card first. This is the sample card: the test answers "Yes, add it" itself.
+  await openTool('Let this computer connect')
+  await page.getByRole('button', { name: 'Yes, add it' }).click(); await page.waitForTimeout(1500)
+  console.log('  after Yes, add it:', (await screenText()).slice(-160))
+  await openTool('RetroAchievements login')
+  const before = cardListing()
+  const save = page.getByRole('button', { name: "Save for the handheld's next start" })
+  // The wrong way: nothing typed
+  await save.click(); await page.waitForTimeout(900)
+  if (cardListing() !== before) problems.push('empty form changed the card')
+  const emptySaid = await screenText()
+  if (!/user name|password|Type|Enter|fill/i.test(emptySaid)) problems.push('empty form said nothing plain')
+  // The right way with made-up words
+  const inputs = page.locator('input')
+  await inputs.nth(0).fill('walk-test-user')
+  await inputs.nth(1).fill('walk-test-words')
+  await save.click(); await page.waitForTimeout(1500)
+  const after = cardListing()
+  if (after === before) problems.push('Save wrote nothing to the card: ' + (await screenText()).slice(-200))
+  if (await page.locator('input[type=password]').first().inputValue() !== '') problems.push('password still on screen after save')
+  // Turn it off, then undo both in History if History lists them
+  await page.getByRole('button', { name: 'Turn it off' }).click(); await page.waitForTimeout(1200)
+  report('retroachievements', problems)
+}
 async function battery() {
   const problems = []
   await openTool('Battery helper')
@@ -188,7 +264,7 @@ async function hotkeyCard() {
   else if (!readFileSync(out, 'utf8').includes('<html')) problems.push('saved file is not a web page')
   report('hotkey-card', problems)
 }
-const modules = [['collections', collections], ['battery', battery], ['hotkey-card', hotkeyCard], ['wifi-file', wifiFile]]
+const modules = [['collections', collections], ['battery', battery], ['hotkey-card', hotkeyCard], ['wifi-file', wifiFile], ['first-start', firstStart], ['ssh-switch', sshSwitch], ['retroachievements', retroachievements]]
 const only = process.env.ONLY ? process.env.ONLY.split(',') : null
 for (const [name, fn] of modules) {
   if (only && !only.includes(name)) continue
