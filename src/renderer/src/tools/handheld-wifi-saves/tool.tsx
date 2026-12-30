@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { ToolScreen, ToolScreenProps } from '../index'
 import ComparePart from './compare-part'
 import GamesPart from './games-part'
+import ScreenPart from './screen-part'
 import { sizeWords } from './size-words'
 import './handheld-wifi-saves.css'
 
@@ -208,7 +209,7 @@ function WifiSaves({ driveId, run, progress, cancel }: ToolScreenProps) {
 
 /** Two parts on one page: copy saves from the handheld, and send games to it. Each part has its own steps. */
 function WifiTool(props: ToolScreenProps) {
-  const [part, setPart] = useState<'saves' | 'compare' | 'games'>('saves')
+  const [part, setPart] = useState<'saves' | 'compare' | 'games' | 'picture'>('saves')
   return (
     <div className="wifi-tool">
       <div className="wifi-parts inline-actions" role="group" aria-label="Part">
@@ -221,8 +222,19 @@ function WifiTool(props: ToolScreenProps) {
         <button type="button" className={part === 'games' ? 'primary' : 'outline'} aria-pressed={part === 'games'} onClick={() => setPart('games')}>
           Send games
         </button>
+        <button type="button" className={part === 'picture' ? 'primary' : 'outline'} aria-pressed={part === 'picture'} onClick={() => setPart('picture')}>
+          Screen picture
+        </button>
       </div>
-      {part === 'saves' ? <WifiSaves {...props} /> : part === 'compare' ? <ComparePart {...props} /> : <GamesPart {...props} />}
+      {part === 'saves' ? (
+        <WifiSaves {...props} />
+      ) : part === 'compare' ? (
+        <ComparePart {...props} />
+      ) : part === 'picture' ? (
+        <ScreenPart {...props} />
+      ) : (
+        <GamesPart {...props} />
+      )}
     </div>
   )
 }

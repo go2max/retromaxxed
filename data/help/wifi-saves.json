@@ -162,5 +162,45 @@
     ],
     "outside": [],
     "tried": "no"
+  },
+  {
+    "id": "job-picture-of-handheld-screen",
+    "kind": "job",
+    "tried": "no",
+    "title": "How do I take a picture of the handheld's screen?",
+    "also": [
+      "screen picture",
+      "screenshot handheld",
+      "picture of the screen",
+      "screen over wi-fi"
+    ],
+    "short": "Press Take a picture. The picture shows what the handheld's screen shows now. Nothing is kept or sent.",
+    "body": [
+      {
+        "type": "p",
+        "text": "1. Turn on Let this computer connect once, so this computer is paired with the handheld. Turn the handheld on and join your Wi-Fi."
+      },
+      {
+        "type": "p",
+        "text": "2. Open the Tools tab, then Saves and games over Wi-Fi, and choose Screen picture."
+      },
+      {
+        "type": "p",
+        "text": "3. Press Take a picture of the handheld’s screen. The app first checks that the handheld is the one this computer is paired with. Then it reads the screen once. It takes a few seconds."
+      },
+      {
+        "type": "p",
+        "text": "4. If the picture is sideways or upside down, press Turn until it is upright. Save as PNG writes the picture where you choose. Nothing is kept or sent."
+      },
+      {
+        "type": "p",
+        "text": "Everything visible on the screen is in the picture, including Wi-Fi passwords and any other text that is typed. Take a picture only when you are happy for that to be seen. Not tried on a real handheld yet."
+      }
+    ],
+    "where": "handheld-wifi-saves",
+    "links": [
+      "ssh",
+      "handheld-app-word"
+    ]
   }
 ]

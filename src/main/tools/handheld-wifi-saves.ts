@@ -46,6 +46,8 @@ import {
   type WriteLink
 } from '../../core/handheld-wifi-compare'
 import { loadIndex, locked, storeDirs } from '../../core/handheld-wifi-saves'
+import { sshReaderRun, takePicture, type ReaderRun } from '../../core/handheld-screen-reader'
+import type { Turn } from '../../core/handheld-screen-picture'
 
 export const TITLE = 'Saves and games over Wi-Fi'
 export const DEFAULT_PORT = 22
@@ -63,6 +65,8 @@ export interface WifiSavesEnv {
   writes?(configPath: string): WriteLink
   /** The games link for a config file. The real one runs ssh; tests pass a fake. Optional: the real one is used when absent. */
   games?(configPath: string): GameLink
+  /** The screen reader's link for a config file (Take a picture). The real one runs ssh; tests pass a fake. Optional. */
+  screen?(configPath: string): ReaderRun
   now(): Date
 }
 
@@ -218,6 +222,49 @@ async function look(context: ToolContext, env: WifiSavesEnv, args: unknown): Pro
     tooBig: namesFor(plan, 'too-big'),
     folders: folders.map(labelOf)
   }
+}
+
+/* ---- A picture of the handheld's screen (issue #358, first step). Nothing is kept on the card or sent. ---- */
+
+const PICTURE_KEEP_MS = 10 * 60 * 1000
+/** The last picture, kept only in memory so "Save as PNG" can write it. It is replaced by the next picture. */
+let lastPicture: { png: Buffer; createdAt: number } | null = null
+let pictureRunning = false
+const TURN_STEPS: readonly number[] = [0, 90, 180, 270]
+
+async function screenTake(context: ToolContext, env: WifiSavesEnv, args: unknown): Promise<unknown> {
+  const extra = typeof args === 'object' && args !== null ? (args as { turn?: unknown }).turn : 0
+  if (typeof extra !== 'number' || !TURN_STEPS.includes(extra)) return { status: 'refused', message: 'Turn the picture by quarter turns only.' }
+  if (pictureRunning) return { status: 'refused', message: 'A picture is already being taken.' }
+  const paired = await pairedHandheld(context, env, undefined)
+  if (!paired.ok) return { status: 'stop', message: paired.message }
+  pictureRunning = true
+  let out
+  try {
+    out = await takePicture({ run: (env.screen ?? sshReaderRun)(paired.configPath), signal: context.signal, extraTurn: extra as Turn })
+  } catch {
+    out = { ok: false as const, message: 'The picture stopped on this computer. Nothing was changed.' }
+  } finally {
+    pictureRunning = false
+  }
+  if (!out.ok) {
+    lastPicture = null
+    return { status: 'stop', message: out.message }
+  }
+  lastPicture = { png: out.png, createdAt: env.now().getTime() }
+  return { status: 'picture', png: out.png.toString('base64'), width: out.width, height: out.height, turn: out.turn, blended: out.blended, notes: out.notes }
+}
+
+/** Writes the last picture where the person chooses. The window never gets a path. */
+async function screenSave(context: ToolContext, env: WifiSavesEnv): Promise<unknown> {
+  if (lastPicture === null || env.now().getTime() - lastPicture.createdAt > PICTURE_KEEP_MS) {
+    lastPicture = null
+    return { status: 'refused', message: 'Take a picture first, then save it.' }
+  }
+  const path = await context.askSave('handheld-screen.png', ['png'])
+  if (path === null) return { status: 'cancelled', message: 'Nothing was saved.' }
+  await writeFile(path, lastPicture.png)
+  return { status: 'saved', message: 'The picture is saved. Nothing else was kept or sent.' }
 }
 
 async function readStoredIndex(vault: string): Promise<unknown> {
@@ -463,6 +510,8 @@ export function wifiActions(env: WifiSavesEnv): Record<string, ToolAction> & { s
     'compare-go': (context, args) => compareGoAction(context, env, args),
     'compare-undo': (context, args) => compareUndoAction(context, env, args),
     'compare-list': (context) => compareWritesAction(context),
+    'screen-take': (context, args) => screenTake(context, env, args),
+    'screen-save': (context) => screenSave(context, env),
     ...sendActions(env)
   }
 }
