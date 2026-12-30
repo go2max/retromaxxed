@@ -278,16 +278,20 @@ function AppWay({ props, onView }: { props: StepProps; onView: StepProps['apply'
           </p>
           {plan?.status === 'ready' && (
             <>
-              <ol className="problems">
-                {plan.steps.map((s, i) => (
-                  <li key={i}>{s}</li>
-                ))}
-              </ol>
               {plan.problems.map((p, i) => (
                 <p key={i} className="callout">
                   {p}
                 </p>
               ))}
+              <p>A real write would take these steps on this card.</p>
+              <details className="move-fold">
+                <summary>Details</summary>
+                <ol className="problems">
+                  {plan.steps.map((s, i) => (
+                    <li key={i}>{s}</li>
+                  ))}
+                </ol>
+              </details>
               <p className="muted">Nothing was changed.</p>
             </>
           )}
