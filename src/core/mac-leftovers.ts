@@ -3,6 +3,7 @@ import { lstat, open, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileRefusal } from './changes'
 import { TEMP_SUFFIX } from './backup'
+import { HALF_RENAMED_NAME } from './ps1-cards'
 import { checkDrive } from './safety'
 import { gamesPartitions } from './scan'
 import type { Drive } from './types'
@@ -177,7 +178,8 @@ async function walk(dir: string, rel: string, depth: number, state: WalkState, s
       if (leftoverName) state.kept.push({ path: childRel, text: `${name} is a link, so it is left alone.` })
       continue
     }
-    if (state.withTemps && entry.isFile() && name.endsWith(TEMP_SUFFIX) && fileRefusal(childRel) === null) {
+    // A memory card left half renamed by the PS1 tool is a person's save: it is put back by that tool, never swept away.
+    if (state.withTemps && entry.isFile() && name.endsWith(TEMP_SUFFIX) && !HALF_RENAMED_NAME.test(name) && fileRefusal(childRel) === null) {
       const ident = await identOf(abs)
       if (ident !== null) state.temps.push({ path: childRel, folder: rel, name, bytes: ident.bytes, ident: ident.ident })
       continue
