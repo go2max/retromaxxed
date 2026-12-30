@@ -526,10 +526,6 @@ export async function loadCard(store: HealthStore, key: string, today: string): 
   const held = await loadPending(store, key, today)
   if (held.setAside.length) setAside.push(...held.setAside)
   if (held.problem) problem = held.problem
-  // A damaged history file is set aside, never read as empty: say so, or the screen would read "No results are kept".
-  if (setAside.length > 0 && problem === null) {
-    problem = "A card's history couldn't be read, so it was set aside under a dated name and a new history starts. Nothing else was changed."
-  }
   if (problem) return { status: 'unreadable', files, setAside, pending: null, problem }
   if (files.length === 0) return { status: 'none', files: [], setAside, pending: null, problem: null }
   return { status: 'ok', files, setAside, pending: held.pending, problem: null }

@@ -269,9 +269,13 @@ async function statusOf(context: ToolContext) {
   const groups = loaded.pending?.groups ?? []
   const heldErrors = groups.flatMap((g) => g.lines.map(warningForLine).filter((w) => w !== null))
   const setAsideNote =
-    loaded.setAside.length > 0 ? `A history file could not be read. It was set aside as ${loaded.setAside.join(', ')} and a new history was started. The card was not touched.` : null
+    loaded.setAside.length > 0 ? `A history file couldn't be read. It was set aside as ${loaded.setAside.join(', ')} and a new history was started. The card was not touched.` : null
   if (loaded.status === 'unreadable') {
     return { state: 'unreadable' as const, message: loaded.problem, cards: loaded.files.map(cardView), question: null, questions: [], heldWarnings: heldErrors, setAside: loaded.setAside }
+  }
+  // A damaged file set aside leaves no readable result: say it couldn't be read, never "No results are kept".
+  if (loaded.setAside.length > 0 && loaded.status === 'none' && setAsideNote !== null) {
+    return { state: 'unreadable' as const, message: setAsideNote, cards: [], question: null, questions: [], heldWarnings: heldErrors, setAside: loaded.setAside }
   }
   return {
     state: loaded.status === 'none' ? ('none' as const) : ('ok' as const),

@@ -146,7 +146,7 @@ async function pressCardHealth() {
   const cut = (await page.locator('body').innerText()).replace(/\n+/g, ' | ')
   if (/No results are kept/.test(cut)) fault(id, 'a cut history says "No results are kept" instead of "couldn\'t be read"')
   else if (!/couldn.t be read/.test(cut)) fault(id, 'a cut history is not reported as unreadable: ' + cut.slice(-200))
-  else note(id, 'pass: cut history says: ' + cut.slice(cut.indexOf("A card's history"), cut.indexOf("A card's history") + 160))
+  else note(id, 'pass: cut history says: ' + cut.slice(cut.indexOf("A history file couldn't"), cut.indexOf("A history file couldn't") + 160))
   await closeTool()
 }
 
