@@ -131,4 +131,21 @@ describe('practice cards: the whole run on files', () => {
     expect(text).not.toMatch(/Nothing was changed|nothing was written/i)
     expect(text).toMatch(/partly written/)
   }, 30000)
+
+  it('a write stopped before its first byte leaves the card file exactly as it was', async () => {
+    const folder = join(root, 'g')
+    await ensurePracticeCards(folder)
+    const drive = practiceDrive('practice-new')!
+    const before = readFileSync(join(folder, 'practice-new.img'))
+    const copy = { file: join(folder, 'practice-old-copy.img'), cardBytes: 8 * 1024 * 1024, head: '', source: printOf(practiceDrive('practice-old')!) }
+    await ensurePracticeCards(folder)
+    await makePracticeWork(folder, () => false).copyOld(practiceDrive('practice-old')!, folder, () => undefined, new AbortController().signal)
+    // The card looks pulled only once the write has begun: after the first check, before the first chunk.
+    let calls = 0
+    const work = makePracticeWork(folder, () => ++calls > 1)
+    const outcome = await work.writeSystem(drive, { ...copy, head: 'x' }, () => undefined, new AbortController().signal)
+    expect(outcome.status).toBe('pulled')
+    expect(outcome.touched).toBe('no')
+    expect(readFileSync(join(folder, 'practice-new.img')).equals(before)).toBe(true)
+  }, 30000)
 })
