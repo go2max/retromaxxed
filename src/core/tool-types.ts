@@ -36,6 +36,11 @@ export type ToolAction = (context: ToolContext, args: unknown) => Promise<unknow
 export interface MainTool {
   id: string
   actions: Record<string, ToolAction>
+  /**
+   * True for a tool that works with no card in: its actions get a context with no card (drive is null, so they must
+   * not read one) and the computer's backup folder as the vault. Its actions may not call change() or record().
+   */
+  cardless?: boolean
 }
 
 /** `message` is set only when the card's check stopped the change: one plain sentence the window can show. */

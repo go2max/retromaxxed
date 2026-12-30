@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto'
-import { applySaves, type SaveWrite } from './changes'
+import { applySaves, saveRefusal, type SaveWrite } from './changes'
 import { consoleName } from './consoles'
 import { shownPartitionName } from './card-kind'
 import { readSaves, type SaveEntry, type SaveKind } from './save-list'
@@ -9,6 +9,7 @@ import {
   MAX_RESTORE_BYTES,
   isOwnVersion,
   nextGoodFrom,
+  readObject,
   vaultIndexOf,
   vaultSnapshot,
   versionBytes,
@@ -17,6 +18,7 @@ import {
 } from './save-vault'
 import { checkDrive } from './safety'
 import { gamesPartitions } from './scan'
+import { readWifiStore, splitRel, versionsForSave, WIFI_DAMAGED_TEXT, WIFI_ID_PREFIX } from './wifi-copies'
 import type { ApplyOutcome, BackupProgress, ChangeFailure, Drive } from './types'
 
 /*
@@ -121,10 +123,22 @@ export async function planRestore(drive: Drive, vault: string, targets: RestoreT
     if (total > MAX_RESTORE_BYTES) return { planId: '', items: [], refused: [], tooLarge: true }
   }
 
+  let wifiBytes = 0
   for (const target of targets) {
     const title = snapshot?.index.saves[target.key]?.game ?? snapshot?.index.saves[target.key]?.group ?? 'Save'
     const fail = (reason: string) =>
       refused.push({ key: target.key, title, reason, nextGoodVersionId: snapshot ? null : null })
+    // A copy made over Wi-Fi (its id starts with WIFI_ID_PREFIX): only the exact same save is put back, checksum first.
+    if (target.versionId.startsWith(WIFI_ID_PREFIX)) {
+      const wifi = await planWifiPut(drive, vault, listing.saves, partitions, target, title, wifiBytes)
+      if (wifi.kind === 'refused') refused.push({ key: target.key, title, reason: wifi.reason, nextGoodVersionId: null })
+      else {
+        wifiBytes += wifi.bytes
+        items.push(wifi.item)
+        writes.push(...wifi.writes)
+      }
+      continue
+    }
     if (snapshot === null) {
       fail("This version isn't in the computer's copies.")
       continue
@@ -189,6 +203,59 @@ export async function planRestore(drive: Drive, vault: string, targets: RestoreT
   }
   const planId = remember({ cardId: fingerprintOf(drive)!, writes, items, createdMs: Date.now() })
   return { planId, items, refused }
+}
+
+/**
+ * One Wi-Fi copy put back: only when it is the exact same save on this card (not "likely"), its checksum matches the
+ * object's name, and the card's save is one file (a copy holds one file). Writes nothing: the preview holds the plan.
+ */
+async function planWifiPut(
+  drive: Drive,
+  vault: string,
+  saves: SaveEntry[],
+  partitions: { label: string | null }[],
+  target: RestoreTarget,
+  title: string,
+  bytesSoFar: number
+): Promise<{ kind: 'refused'; reason: string } | { kind: 'ok'; item: RestoreItem; writes: PlannedWrite[]; bytes: number }> {
+  const store = await readWifiStore(vault)
+  if (store.state === 'damaged') return { kind: 'refused', reason: WIFI_DAMAGED_TEXT }
+  if (store.state === 'none') return { kind: 'refused', reason: "This version isn't in the computer's copies." }
+  const save = saves.find((s) => s.key === target.key)
+  if (!save) return { kind: 'refused', reason: "This save isn't on the card." }
+  const id = target.versionId.slice(WIFI_ID_PREFIX.length)
+  const copy = versionsForSave(drive, store.index, save).find((v) => v.id === id)
+  if (!copy) return { kind: 'refused', reason: "This version isn't in the computer's copies." }
+  if (copy.match !== 'same') return { kind: 'refused', reason: 'Most likely the same game, but not the same save on this card, so it was not put back.' }
+  if (!partitions.some((p) => p.label === save.partition)) return { kind: 'refused', reason: "This save belongs to a games partition that isn't on the card." }
+  const split = splitRel(copy.rel)
+  if (split === null || split.folder !== save.folder) return { kind: 'refused', reason: "This copy's name doesn't match this save, so it wasn't put back." }
+  const rel = split.inside.join('/')
+  if (saveRefusal(`${save.folder}/${rel}`) !== null) return { kind: 'refused', reason: "A file in this copy isn't a save, so it wasn't put back." }
+  if (save.state === 'unreadable') return { kind: 'refused', reason: "The card's copy of this save couldn't be read, so it was left alone." }
+  if (save.state === 'too-big') return { kind: 'refused', reason: "The card's copy of this save is too big to keep a copy of here, so it was left alone. Use the Backup tab." }
+  if (save.files.length > 1) return { kind: 'refused', reason: "The card's copy of this save has more files than this copy holds, so it was left alone." }
+  if (bytesSoFar + copy.bytes > MAX_RESTORE_BYTES) return { kind: 'refused', reason: 'Too many copies at once. Put fewer back.' }
+  const data = await readObject(store.folder, copy.sha256)
+  if (data === null) return { kind: 'refused', reason: 'This copy is damaged, so it was not put back. Choose another copy.' }
+  if (data.length === 0 || data.every((b) => b === 0)) return { kind: 'refused', reason: 'This version is empty, so it is not put back.' }
+  const planned = planItemWrites(save.folder, save.key, save.partition, [{ rel, data }], [{ rel, sha256: copy.sha256 }], save)
+  const item: RestoreItem = {
+    key: save.key,
+    title,
+    consoleName: consoleName(save.folder),
+    kind: save.kind,
+    partition: save.partition,
+    versionId: target.versionId,
+    seen: copy.seen,
+    files: planned.map((w) => ({
+      path: w.path.slice(save.folder.length + 1),
+      action: w.previousSha === w.sha256 ? 'same' : w.sha256 === null ? 'remove' : w.previousSha === null ? 'add' : 'replace',
+      bytes: w.data?.length ?? 0
+    })),
+    replacedBytes: save.files.reduce((sum, f) => sum + f.bytes, 0)
+  }
+  return { kind: 'ok', item, writes: planned, bytes: copy.bytes }
 }
 
 /** The writes that put one save back. Files the card has that the version doesn't are removed, after their copy is kept. */

@@ -428,7 +428,8 @@ registerTools({
   findDrive,
   vaultFor,
   listCards: () => findCards(),
-  prepare: () => refreshPlace().then(() => undefined)
+  prepare: () => refreshPlace().then(() => undefined),
+  rootVault: () => currentVault()
 })
 
 let listedBefore = new Set<string>()

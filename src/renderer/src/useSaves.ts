@@ -13,6 +13,10 @@ export interface SaveVersion {
   bytes: number
   files: number
   kept: boolean
+  /** A copy made over Wi-Fi, or the card's own (the default). */
+  source?: 'card' | 'wifi'
+  /** For a Wi-Fi copy: "same", or "likely" (only the name fits, so it is never put back). */
+  match?: 'same' | 'likely'
 }
 
 /** A keep count waiting to be confirmed: lowering it would remove these older versions. */

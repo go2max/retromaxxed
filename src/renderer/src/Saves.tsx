@@ -554,8 +554,17 @@ function VersionRowItem({
         <span className="row-name">{dateOf(version.seen)}</span>
         <span className="muted block">
           {formatSize(version.bytes)}
+          {version.source === 'wifi' && (
+            <>
+              {' · '}
+              <span className="nowrap">over Wi-Fi</span>
+              {version.match === 'likely' ? ' · most likely the same game, so it is not put back here' : ''}
+            </>
+          )}
           {version.kept ? ' · kept, never removed' : ''}
-          {version.shared
+          {version.source === 'wifi'
+            ? ''
+            : version.shared
             ? ' · From a shared file. Only put back when you choose it.'
             : version.empty
               ? ' · empty, so never put back as the good copy'
@@ -565,10 +574,14 @@ function VersionRowItem({
         </span>
       </div>
       <span className="row-side">
-        <button className="outline" aria-pressed={version.kept} onClick={() => void saves.setVersionKept(rowKey, version.id, !version.kept)}>
-          {version.kept ? 'Kept' : 'Keep'}
-        </button>{' '}
-        {!version.empty && (
+        {version.source !== 'wifi' && (
+          <>
+            <button className="outline" aria-pressed={version.kept} onClick={() => void saves.setVersionKept(rowKey, version.id, !version.kept)}>
+              {version.kept ? 'Kept' : 'Keep'}
+            </button>{' '}
+          </>
+        )}
+        {!version.empty && version.match !== 'likely' && (
           <button
             className="outline"
             disabled={saves.applying || saves.preview?.status === 'loading'}
