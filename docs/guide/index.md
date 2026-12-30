@@ -46,6 +46,7 @@ This guide is for people who own a cheap handheld, such as an R36S, R36H or Tekk
 - [Duplicates: extra copies](duplicates.md) Choose which copy to keep, and set the rest aside.
 - [One copy of each game: language and region](one-copy-per-game.md) See each game's language, region and version, and keep one copy.
 - [Let games rest](let-games-rest.md) Set games you do not play aside on this computer, and bring them back.
+- [Add games from this computer](add-games.md) Drop games on the Games tab, and the app sorts them into the right console.
 - [Store games as zip files](store-games-zip.md) Save room on the card by storing some games as zip files.
 - [Put saves back from a backup](put-backup-back.md) Preview first, then put saves back.
 - [The Play tab](play.md) Play times, games played and what next.

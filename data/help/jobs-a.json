@@ -190,11 +190,11 @@
     "kind": "job",
     "title": "How do I add a game from this computer to the card?",
     "also": ["add game", "copy game to card", "import game", "put game on card"],
-    "short": "Use Add games from this computer. It copies game files into the right console folder on the card.",
+    "short": "Drop game files on the Games tab. The app sorts them into the right console folder and adds them in one step.",
     "body": [
-      { "type": "p", "text": "1. Put the games card in your computer and open the Tools tab." },
-      { "type": "p", "text": "2. Open Add games from this computer, in the Games group." },
-      { "type": "p", "text": "3. Choose your game files, then read the preview before you copy." },
+      { "type": "p", "text": "1. Put the games card in your computer and open the Games tab." },
+      { "type": "p", "text": "2. Drag your game files, folders or zips onto Drop games here. Or press Choose files." },
+      { "type": "p", "text": "3. Read the list, then press Add games. Nothing changes on the card until you press it." },
       { "type": "p", "text": "Games come from your own discs, cartridges and consoles." }
     ],
     "where": "game-importer",
