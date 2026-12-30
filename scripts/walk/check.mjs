@@ -1,6 +1,6 @@
 // Presses the "check and repair" tools through the window, as a person does (Playwright + Electron).
 // Usage: xvfb-run -a node scripts/walk/check.mjs <outDir>   (outDir: your own work folder, e.g. .../work/walk-check/out)
-// Prints one line per tool: "pass" or what is wrong. Exits 1 on any fault.
+// Prints one line per tool: "pressed: ..." for a tool pressed through its main action, "opens (not pressed yet)" for one only opened, or "fault: ...". Exits 1 on any fault.
 import { _electron as electron } from 'playwright-core'
 import { readFileSync, readdirSync, mkdirSync, writeFileSync, rmSync, existsSync, renameSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -117,6 +117,11 @@ async function pressPorts(page) {
   await page.getByText('Set aside: Walk Port. You can undo this in History.').waitFor()
   if (existsSync(sample) && rd(sample).length > 0) throw new Error('files of the port are still on the card after Set aside: ' + rd(sample).join(', '))
   const emptyLeft = existsSync(sample) ? ' (an empty folder is left behind)' : ''
+  // The menu must not list the empty folder as a broken port.
+  await page.getByRole('button', { name: 'Show the ports on this card' }).click()
+  await page.getByRole('checkbox', { name: 'Choose Sample game 1' }).waitFor()
+  if (await page.getByText('Walk Port', { exact: false }).count()) throw new Error('the menu lists the empty folder left by Set aside')
+  if (await page.getByRole('checkbox', { name: 'Choose Walk Port' }).count()) throw new Error('the menu lists Walk Port after Set aside')
   const moved = tree(card).filter((l) => !start.includes(l))
   if (!moved.length) throw new Error('nothing new on the card after Set aside')
   await page.getByRole('tab', { name: 'History' }).click()
@@ -228,6 +233,7 @@ async function pressPortmasterInstall(page, app) {
 const PRESS = { ports: pressPorts, 'ps1-cards': pressPs1, 'check-up': pressCheckUp, 'deleted-recovery': pressDeleted, 'portmaster-install': pressPortmasterInstall }
 
 let faults = 0
+const results = []
 for (const id of ONLY ?? TOOLS) {
   const title = titleOf(id)
   const before = errors.length
@@ -259,8 +265,10 @@ for (const id of ONLY ?? TOOLS) {
     await page.keyboard.press('Escape').catch(() => {})
   }
   if (line.startsWith('fault')) faults++
+  results.push(line)
   console.log(`${id}: ${line}`)
 }
 await app.close()
-console.log(faults ? `${faults} fault(s)` : 'no faults')
+const pressed = results.filter((r) => r.startsWith('pressed')).length
+console.log(`${pressed} pressed, ${results.length - pressed - faults} only opened, ${faults} fault(s)`)
 process.exit(faults ? 1 : 0)

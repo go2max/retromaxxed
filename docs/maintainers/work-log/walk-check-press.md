@@ -21,8 +21,13 @@ Run it with: `xvfb-run -a node scripts/walk/check.mjs <work folder>`. `ONLY=port
 - Ports and PortMaster: a file named .zip is accepted until Preview or Copy; its content is read only then.
 - PlayStation: a failed scan replaces the whole tool with one line and no retry button.
 
+## Second round
+- Ports guard: `test/ports-window-way.test.ts` runs the window's order (list, preview, add a file, apply). It fails on origin/main's code and passes with the fix.
+- PlayStation: a psx that is a file was shown as "no psx folder" (an empty card). Now refused with a plain reason, and a refused or failed look has "Try again". Test: `test/ps1-psx-unreadable.test.ts`.
+- Empty port folder after Set aside: the menu does not list it, and Undo puts the files back. Left as it is.
+
 ## Not done
-- Not pressed: deleted-recovery with a real card image; portmaster-install's download; card-capacity; the other 17 tools beyond opening them.
+- Not pressed: deleted-recovery with a real card image; portmaster-install's download; card-capacity; the other 17 tools beyond opening them (the script says "opens (not pressed yet)" for those).
 - Not run on a real card or handheld. The sample card is a folder in a temp folder.
 
 ## If this breaks, look at
