@@ -1,3 +1,4 @@
+import { SavePlaceLine } from './SavePlaceLine'
 import { useEffect, useState } from 'react'
 import type { BackupRestoreOutcome, BackupRestorePreview, PartitionMapping } from '../../core/backup-restore'
 import { formatSize } from './format'
@@ -133,6 +134,7 @@ export function BackupRestorePanel({
               : 'Some saves were not put back, or only part of the work finished. Check the History tab before you take the card out.'}
         </p>
         {skipped.length > 0 && <p className="muted">Some saves were left alone, because their current copy couldn't be kept first.</p>}
+        <SavePlaceLine driveId={driveId} />
         <p>
           <button className="link" onClick={onClose}>
             Close

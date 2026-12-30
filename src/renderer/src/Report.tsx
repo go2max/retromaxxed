@@ -889,7 +889,17 @@ export function Report({
               onShowHistory={showHistory}
             />
           ),
-          saves: <SavesTab driveId={report.driveId} saves={saves} onOpenHistory={() => setTab('history')} />,
+          saves: (
+            <SavesTab
+              driveId={report.driveId}
+              saves={saves}
+              onOpenHistory={() => setTab('history')}
+              onTurnOnAutosave={() => {
+                handheld.startAutosave()
+                setTab('handheld')
+              }}
+            />
+          ),
           backup: <BackupTab driveId={report.driveId} view={backup} busy={changes.applying || changes.undoing !== null} checks={checks} />,
           handheld: <HandheldTab view={handheld} driveId={report.driveId} onOpenBackup={showBackup} onOpenGames={() => setTab('games')} />,
           play: (

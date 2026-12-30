@@ -156,7 +156,10 @@ export const handheldApi = {
   /** Turns the clock question off, or back on, for this card on this computer. Never written to the card. */
   clockAskSet: (id: string, dontAsk: boolean): Promise<true | null> => ipcRenderer.invoke('handheld:clock-ask-set', id, dontAsk),
   /** Copies the helper onto the card's Tools folder. */
-  installHelper: (id: string): Promise<HandheldOutcome | Busy | null> => ipcRenderer.invoke('handheld:install', id),
+  installHelper: (id: string, autosave: string | null = null): Promise<HandheldOutcome | Busy | null> =>
+    ipcRenderer.invoke('handheld:install', id, autosave),
+  autosaveOffer: (id: string): Promise<{ show: boolean } | null> => ipcRenderer.invoke('handheld:autosave-offer', id),
+  autosaveDismiss: (id: string): Promise<true | null> => ipcRenderer.invoke('handheld:autosave-dismiss', id),
   /** Asks the helper to remove itself the next time it runs. */
   requestHelperRemoval: (id: string): Promise<HandheldOutcome | Busy | null> => ipcRenderer.invoke('handheld:remove-helper', id),
   /** Saves the settings. `version` is the one from the last read. `choices` are the emulator settings (id to value). */
