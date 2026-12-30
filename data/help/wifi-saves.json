@@ -42,6 +42,47 @@
     "tried": "no"
   },
   {
+    "id": "job-compare-saves-over-wifi",
+    "kind": "job",
+    "title": "How do I keep saves in step with the handheld?",
+    "also": [
+      "compare saves",
+      "sync saves wifi",
+      "newer save",
+      "saves changed on both sides",
+      "keep saves in step"
+    ],
+    "short": "Compare the saves, read the four groups, then press Yes. Nothing changes until you press Yes, and a save changed on both sides waits for your choice.",
+    "body": [
+      {
+        "type": "p",
+        "text": "1. Copy the saves once first, so the app knows what both sides had in common. Turn on Let this computer connect, and join your Wi-Fi with the handheld switched on."
+      },
+      {
+        "type": "p",
+        "text": "2. Open the Tools tab, then Saves and games over Wi-Fi. Choose Compare saves, and press Compare the saves. Nothing is written by this step."
+      },
+      {
+        "type": "p",
+        "text": "3. Read the preview. A save newer on the handheld is copied here. A save newer here is put on the handheld, after its save there is kept here. A save changed on both sides needs your choice for each one."
+      },
+      {
+        "type": "p",
+        "text": "4. Press Yes, make these changes only when you are happy. Close any game on the handheld first, or those saves are not put."
+      },
+      {
+        "type": "p",
+        "text": "Each save is compared by its contents, not its date. Undo, under Put a save back, puts the kept save back the same way."
+      }
+    ],
+    "where": "handheld-wifi-saves",
+    "links": [
+      "ssh"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
     "id": "job-send-games-over-wifi",
     "kind": "job",
     "title": "How do I send games to the handheld over Wi-Fi?",

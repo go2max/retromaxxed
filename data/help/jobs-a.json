@@ -329,7 +329,9 @@
       { "type": "p", "text": "2. Open the Tools tab, then Wi-Fi for the handheld." },
       { "type": "p", "text": "3. Type your network name under Network name, then your password under Password. Press Show to check it." },
       { "type": "p", "text": "4. Write the file, then start the handheld once." },
-      { "type": "p", "text": "Anyone who can read the card can read the password until the handheld has used the file." }
+      { "type": "p", "text": "Or press Use this computer's Wi-Fi to take the password this computer already has for its network. It is read only when you press, and it is never shown or kept unless you tick Keep this network." },
+      { "type": "p", "text": "Anyone who can read the card can read the password until the handheld has used the file." },
+      { "type": "p", "text": "Not tried on a real Mac or Windows PC yet." }
     ],
     "where": "wifi-file",
     "links": ["wifi-keyfile", "wifi-word", "tools-folder"],

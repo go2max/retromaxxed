@@ -29,6 +29,11 @@ The answer is from the handheld's last start. If the card is older than that sta
 
 The app writes one file, `tools/wifikeyfile.txt`, in the tools folder of your card. The password is not kept in the app after it is written. Nothing is kept on this computer.
 
+## Use this computer's Wi-Fi
+
+Press **Use this computer's Wi-Fi** to take the password this computer already has for its network. It is read only when you press, and a Mac shows its own password window first; if you say no, nothing changes.
+Not tried on a real Mac or Windows PC yet.
+
 ## What you will see
 
 - The app says the file is **Waiting**. That means it is on the card, and the handheld has not used it yet.
