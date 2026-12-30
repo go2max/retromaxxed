@@ -1,0 +1,172 @@
+// Presses the "check and repair" tools through the window, as a person does (Playwright + Electron).
+// Usage: xvfb-run -a node scripts/walk/check.mjs <outDir>   (outDir: your own work folder, e.g. .../work/walk-check/out)
+// Prints one line per tool: "pressed: ..." for a tool pressed through its main action, "opens (not pressed yet)" for one only opened, or "fault: ...". Exits 1 on any fault.
+import { _electron as electron } from 'playwright-core'
+import { readFileSync, readdirSync, mkdirSync, writeFileSync, rmSync, existsSync, renameSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+
+const root = resolve(new URL('../..', import.meta.url).pathname)
+const base = resolve(process.argv[2] ?? join(root, '..', 'walk-out'))
+// A new folder for each run: the sample card and the app's settings are made fresh here.
+// Short name on purpose: the app's lock socket lives under the settings folder, and Unix paths stop at 108 characters.
+const outDir = join(base, 'r' + (Date.now() % 1000000))
+for (const d of ['', 'tmp', 'home', 'c']) mkdirSync(join(outDir, d), { recursive: true })
+const { createHash } = await import('node:crypto')
+const { readFileSync: rf, statSync, readdirSync: rd } = await import('node:fs')
+/** Every file under a folder, as "relative/path sha1 size", sorted. Used to compare the card before and after. */
+function tree(dir, rel = '', out = []) {
+  for (const e of rd(join(dir, rel), { withFileTypes: true })) {
+    const r = rel ? rel + '/' + e.name : e.name
+    if (e.isDirectory()) tree(dir, r, out)
+    else if (e.isFile()) out.push(r + ' ' + createHash('sha1').update(rf(join(dir, r))).digest('hex') + ' ' + statSync(join(dir, r)).size)
+  }
+  return out.sort()
+}
+/** The sample card: the newest folder this run's temp folder got from the app. */
+function sampleCard() {
+  const names = rd(join(outDir, 'tmp')).filter((n) => n.startsWith('rk3326-studio-sample-'))
+  if (!names.length) throw new Error('no sample card folder')
+  names.sort((a, b) => statSync(join(outDir, 'tmp', b)).mtimeMs - statSync(join(outDir, 'tmp', a)).mtimeMs)
+  return join(outDir, 'tmp', names[0])
+}
+const TOOLS = ['deleted-recovery', 'portmaster-install', 'ports', 'ps1-cards', 'card-capacity', 'check-up',
+  'arcade-sets', 'bios-check', 'black-screen', 'card-errors', 'card-health', 'card-speed', 'check-again',
+  'game-test-run', 'hardware-compare', 'help-bundle', 'known-problems', 'partition-map', 'portmaster-check',
+  'start-up-check', 'verify-games', 'why-no-save']
+// ONLY=ports,ps1-cards runs just those (for a quick look while fixing).
+const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null
+const titleOf = (id) => {
+  const src = readFileSync(join(root, 'src/renderer/src/tools', id, 'tool.tsx'), 'utf8')
+  // The tool's own title is the last "title: '...'" or "title: \"...\"" in its file (the export is at the bottom).
+  const all = [...src.matchAll(/^\s*title:\s*(['"])(.+?)\1,?\s*$/gm)]
+  if (!all.length) throw new Error('no title for ' + id)
+  return all[all.length - 1][2]
+}
+
+// Electron sometimes dies at start on this shared machine (SIGTRAP): try again, up to eight times.
+let app
+for (let attempt = 1; !app; attempt++) {
+  try {
+    app = await electron.launch({
+      args: ['--no-sandbox', `--user-data-dir=${join(outDir, 'ud' + Date.now())}`, '.'],
+      cwd: root,
+      // The app keeps its settings under the config folder and takes one lock there: give this run its own, so it
+      // never shares settings or a lock with another run on this machine.
+      env: { ...process.env, TMPDIR: join(outDir, 'tmp'), HOME: join(outDir, 'home'), XDG_CONFIG_HOME: join(outDir, 'c') }
+    })
+  } catch (e) {
+    if (attempt >= 8) throw e
+    await new Promise((r) => setTimeout(r, 2000))
+    console.log(`launch attempt ${attempt} failed, trying again`)
+  }
+}
+const page = await app.firstWindow()
+page.setDefaultTimeout(8000)
+await page.setViewportSize({ width: 1080, height: 900 })
+const errors = []
+page.on('pageerror', (e) => errors.push(e.message))
+await app.evaluate(({ ipcMain }) => {
+  ipcMain.removeHandler('update:get')
+  ipcMain.handle('update:get', () => ({ kind: 'none' }))
+})
+await page.waitForTimeout(1200)
+const dismiss = page.getByRole('button', { name: /Not now|Later|Close/ })
+if (await dismiss.count()) await dismiss.first().click().catch(() => {})
+{ const fix = page.getByRole('button', { name: /Do it for me/ }); if (await fix.count()) await fix.first().click() }
+await page.getByRole('button', { name: 'Try a sample card' }).click().catch(async (e) => {
+  await page.screenshot({ path: join(outDir, 'start-fail.png') })
+  throw e
+})
+await page.getByRole('tab', { name: 'Overview' }).waitFor()
+await page.getByRole('tab', { name: 'Tools', exact: true }).click()
+
+/** Shared: the tool's own screen, as one line of text. */
+const screenText = async (page) => (await page.locator('section:has(> .tool-head)').first().innerText()).replace(/\s+/g, ' ')
+/** Picks a game in a list box by part of its name. */
+async function pickOption(page, selector, text) {
+  const value = await page.locator(`${selector} option`, { hasText: text }).first().getAttribute('value')
+  if (value === null) throw new Error(`no option with "${text}"`)
+  await page.locator(selector).selectOption(value)
+}
+
+/** Presses "Why won't it save?": check one game with a made-up empty save on the card, then once healthy. */
+async function pressWhyNoSave(page) {
+  const card = sampleCard()
+  const gba = join(card, 'EASYROMS', 'gba')
+  const game = 'Copper Lagoon'
+  const gameFile = rd(gba).find((n) => n.startsWith(game))
+  if (!gameFile) throw new Error('the sample card has no ' + game)
+  const save = join(gba, gameFile.replace(/\.[^.]+$/, '') + '.srm')
+  const fill = async () => {
+    await page.getByRole('radio', { name: "The game's own save" }).check()
+    await page.getByRole('radio', { name: 'One game', exact: true }).check()
+    await pickOption(page, 'select', game)
+    await page.getByRole('radio', { name: 'From the menu (Quit, then Shutdown)' }).check()
+  }
+  // The wrong way first: no game picked.
+  await page.getByRole('radio', { name: 'One game', exact: true }).check()
+  await page.getByRole('button', { name: 'Check the card' }).click()
+  const nothing = await screenText(page)
+  if (!/Choose a game first/.test(nothing)) throw new Error('no game picked: the check gave no plain reason; screen: ' + nothing.slice(0, 200))
+  // Healthy card: no save fault for this game.
+  await fill()
+  await page.getByRole('button', { name: 'Check the card' }).click()
+  await page.locator('.result-verdict').waitFor()
+  const healthy = (await page.locator('.result-verdict').innerText()).trim()
+  const healthyText = await screenText(page)
+  if (/couldn.t read|could not be read/i.test(healthyText.split('What the check looked at')[0] ?? '')) throw new Error('healthy card: the check says it could not read something: ' + healthy)
+  if (/is empty/.test(healthyText)) throw new Error('healthy card: the check says a save is empty: ' + healthy)
+  await page.getByRole('button', { name: 'Check again' }).click()
+  // One fault: an empty save for that game, made up on the sample card.
+  writeFileSync(save, '')
+  await fill()
+  await page.getByRole('button', { name: 'Check the card' }).click()
+  await page.locator('.result-verdict').waitFor()
+  const faulty = await screenText(page)
+  rmSync(save)
+  if (!new RegExp(`The save for ${game}.* is empty`).test(faulty)) throw new Error('with an empty save the check did not name it; screen: ' + faulty.slice(faulty.indexOf('Likely') , faulty.indexOf('Likely') + 200))
+  return `pressed: no game picked says "Choose a game first"; healthy ${game} says "${healthy}", no couldn't-read; an empty save made up for ${game} is named ("${(await page.locator('.result-verdict').innerText()).trim()}")`
+}
+
+const PRESS = { 'why-no-save': pressWhyNoSave }
+const THESE = ['why-no-save']
+
+const results = []
+let faults = 0
+for (const id of ONLY ?? THESE) {
+  const title = titleOf(id)
+  const before = errors.length
+  let line
+  try {
+    await page.getByRole('button', { name: `Open ${title}` }).click()
+    const heading = page.getByRole('heading', { level: 2, name: title })
+    await heading.waitFor({ timeout: 6000 })
+    await page.waitForTimeout(400)
+    if (PRESS[id]) {
+      try {
+        line = await PRESS[id](page, app)
+      } catch (e) {
+        line = 'fault: ' + String(e.message).split('\n')[0]
+        await page.screenshot({ path: join(outDir, `${id}-fault.png`) })
+      }
+    }
+    const body = (await page.locator('section:has(> .tool-head)').first().innerText()).trim()
+    await page.screenshot({ path: join(outDir, `${id}.png`) })
+    const newErrors = errors.slice(before)
+    if (line === undefined) {
+      if (body.length < title.length + 10) line = 'fault: the tool opened with almost no text'
+      else if (newErrors.length) line = 'fault: page error: ' + newErrors[0]
+      else line = 'opens (not pressed yet)'
+    } else if (newErrors.length && !line.startsWith('fault')) line = 'fault: page error: ' + newErrors[0]
+    await page.getByRole('button', { name: 'Back to tools' }).click()
+  } catch (e) {
+    line = 'fault: ' + String(e.message).split('\n')[0]
+    await page.keyboard.press('Escape').catch(() => {})
+  }
+  if (line.startsWith('fault')) faults++
+  results.push(line)
+  console.log(`${id}: ${line}`)
+}
+await app.close()
+console.log(`${results.filter((r) => r.startsWith('pressed')).length} pressed, ${faults} fault(s)`)
+process.exit(faults ? 1 : 0)
