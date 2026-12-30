@@ -460,6 +460,19 @@ describe('parts, hash and handover', () => {
     expect((await readdir(folder)).filter((n) => n !== NAME && !n.endsWith('.state.json'))).toEqual([])
   })
 
+  it('a wrong hash on a whole file removes that file, so the next press fetches it again (no stuck loop)', async () => {
+    const data = randomBytes(300_000)
+    host.put('/' + NAME, data)
+    const folder = await newDir()
+    const sys = system({ publishedHash: { kind: 'sha256', of: 'download' } })
+    const plan = await planFor(sys, folder, transportTo(host))
+    const press = { folder, totalBytes: plan.totalBytes }
+    const first = await runDownload(sys, plan, press, transportTo(host), { signal: signal(), typedHash: 'a'.repeat(64) })
+    expect(first).toMatchObject({ ok: false, stop: 'wrong-hash' })
+    // A second press must not find the bad file complete and check it again: it has to be gone.
+    expect(await bytesAlreadyHave(folder, [{ name: NAME, url: URL_1 }])).toBe(0)
+  })
+
   it('a full disk while writing stops clearly and keeps what arrived', async () => {
     const data = randomBytes(300_000)
     host.put('/' + NAME, data)

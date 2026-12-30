@@ -432,7 +432,11 @@ export async function runDownload(
     if (h === 'cancelled') return { ok: false, stop: 'paused' }
     archiveHashes = [{ role: 'download', name: plan.files[0]!.name, hashes: h }]
     const outcome = compareTyped(typed, published, of, archiveHashes)
-    if (outcome.status === 'does-not-match') return { ok: false, stop: 'wrong-hash', detail: outcome.note }
+    if (outcome.status === 'does-not-match') {
+      // Removed, as a bad part is: otherwise the next press finds the file complete and fails the same way for ever.
+      await rm(archive, { force: true })
+      return { ok: false, stop: 'wrong-hash', detail: outcome.note }
+    }
   }
 
   const check = await checkImage(archive, plan.folder, {
