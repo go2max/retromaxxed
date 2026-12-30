@@ -7,7 +7,7 @@
 # when a console folder or a gamelist changed, and the last search in /dev/shm (cleared at each restart). Starting a
 # game from here is not done: it shows where the game is.
 
-FIND_HEAD=$'H\trk3326-studio-find\t2'
+FIND_HEAD=$'H\trk3326-studio-find\t3'
 FIND_MAX=400
 FIND_STATE="$FS/dev/shm/rk3326-studio-find-state"  # the last search: letters, browse letter, console; see find_state_save
 FIND_LETTERS=""   # typed letters, lower case
@@ -110,16 +110,76 @@ FILENAME == ENVIRON["NAMES_FILE"] { if (NF >= 3) { p = substr($2, length(ENVIRON
   }
 }
 END {
+  # Files that a sheet or playlist hides, as the desktop does (listing.ts buildEdges and closure). A .cue, .gdi, .ccd
+  # or .m3u hides the files it names; a .cue, .gdi or .ccd hides the .img, .sub and .bin with its name, and a .mdf the
+  # .mds with its name. A hidden file names more files to hide, all the way down. Sheets are read here, as the desktop reads them.
   for (i = 1; i <= n; i++) {
-    save = 0
-    if (ODD[i] == 0 && !isSaveName(tolower(NM[i])) && gameBase(NM[i], tolower(ENVIRON["SYS_NAME"]))) {
-      lf = tolower(NM[i]); stem = lf
-      if (match(lf, /\.[^.]*$/) && RSTART > 1) stem = substr(lf, 1, RSTART - 1)
-      if (stem in SP) save = 1
+    k = tolower(NM[i]); IDX[k] = i
+    st = k; ext = ""
+    if (match(k, /\.[^.]*$/) && RSTART > 1) { st = substr(k, 1, RSTART - 1); ext = substr(k, RSTART) }
+    EXT[i] = ext; STEM[i] = st
+    BYSTEM[st] = BYSTEM[st] " " i
+  }
+  for (i = 1; i <= n; i++) {
+    if (ODD[i] || !(EXT[i] ~ /^\.(cue|gdi|ccd|m3u|mdf)$/) || SZ[i] + 0 > 1048576) continue
+    if (EXT[i] ~ /^\.(cue|gdi|ccd)$/) {
+      m = split(BYSTEM[STEM[i]], SIB, " ")
+      for (q = 1; q <= m; q++) { j = SIB[q] + 0; if (j != i && (EXT[j] == ".img" || EXT[j] == ".sub" || EXT[j] == ".bin")) addEdge(i, j) }
     }
+    if (EXT[i] == ".mdf") {
+      m = split(BYSTEM[STEM[i]], SIB, " ")
+      for (q = 1; q <= m; q++) { j = SIB[q] + 0; if (j != i && EXT[j] == ".mds") addEdge(i, j) }
+    }
+    path = ENVIRON["CONSOLE_DIR"] "/" NM[i]
+    while ((getline line < path) > 0) {
+      if (EXT[i] == ".m3u") {
+        t = line; sub(/^[ \t]+/, "", t); sub(/[ \t\r]+$/, "", t)
+        if (t != "" && substr(t, 1, 1) != "#") addRef(i, t)
+      } else if (EXT[i] == ".cue") {
+        if (match(line, /^[ \t]*[Ff][Ii][Ll][Ee][ \t]+/)) {
+          t = substr(line, RSTART + RLENGTH)
+          if (substr(t, 1, 1) == "\"") { t = substr(t, 2); p = index(t, "\""); if (p > 0) addRef(i, substr(t, 1, p - 1)) }
+          else { split(t, W, /[ \t\r]/); if (W[1] != "") addRef(i, W[1]) }
+        }
+      } else if (EXT[i] == ".gdi") {
+        rest = line
+        if (match(rest, /^[ \t]*[0-9]+[ \t]+/)) {
+          rest = substr(rest, RSTART + RLENGTH)
+          f = 0; while (f < 4 && match(rest, /"[^"]*"|[^ \t\r]+/)) { rest = substr(rest, RSTART + RLENGTH); f++ }
+          if (f == 4 && match(rest, /"[^"]*"|[^ \t\r]+/)) { t = substr(rest, RSTART, RLENGTH); gsub(/^"|"$/, "", t); addRef(i, t) }
+        }
+      }
+    }
+    close(path)
+  }
+  for (i = 1; i <= n; i++) if (EDGES[i] != "") {
+    m = split(EDGES[i], L, " ")
+    for (q = 1; q <= m; q++) mark(L[q] + 0)
+  }
+  for (i = 1; i <= n; i++) {
+    lf = tolower(NM[i])
+    # Only the game file types of the console count. Saves, save states and their pictures, and the hidden discs are not games.
+    if (!gameBase(NM[i], tolower(ENVIRON["SYS_NAME"]))) continue
+    if (isSaveName(lf) || HID[i]) continue
+    save = 0
+    if (ODD[i] == 0 && STEM[i] in SP) save = 1
     if (ODD[i]) printf "G\t%s\t%s\t%s\t%s\t-\t-\n", ENVIRON["ROOT_NAME"], ENVIRON["SYS_NAME"], DF[i], DN[i]
     else printf "G\t%s\t%s\t%s\t%s\t%s\t%d\n", ENVIRON["ROOT_NAME"], ENVIRON["SYS_NAME"], DF[i], DN[i], SZ[i], save
   }
+}
+function addEdge(from, to) { EDGES[from] = EDGES[from] " " to }
+# A file named by a sheet or playlist, as written: forward slashes, and only a name in the same folder counts.
+function addRef(from, ref,   r, t) {
+  r = ref; gsub(/\\/, "/", r); sub(/^[ \t]+/, "", r); sub(/[ \t\r]+$/, "", r)
+  while (substr(r, 1, 2) == "./") r = substr(r, 3)
+  if (r == "" || substr(r, 1, 1) == "/" || r ~ /^[A-Za-z]:/ || index(r, "/") > 0 || r == "..") return
+  t = tolower(r)
+  if (t in IDX && IDX[t] != from) addEdge(from, IDX[t])
+}
+function mark(t,   m, q, L) {
+  if (HID[t]) return
+  HID[t] = 1
+  if (EDGES[t] != "") { m = split(EDGES[t], L, " "); for (q = 1; q <= m; q++) mark(L[q] + 0) }
 }
 '
 
@@ -171,7 +231,7 @@ find_build() { # labels-file
       fi
       [ -z "$note" ] || printf 'N\t%s\t%s\t%s\n' "$root" "$sys" "$note"
       if [ "$ok" = 1 ]; then
-        NAMES_FILE="$names" ROOT_NAME="$root" SYS_NAME="$sys" awk -F'\t' "$DUP_TABLES_AWK"$'\n'"$FIND_ROWS_AWK" "$names" "$files"
+        NAMES_FILE="$names" ROOT_NAME="$root" SYS_NAME="$sys" CONSOLE_DIR="$d" awk -F'\t' "$DUP_TABLES_AWK"$'\n'"$FIND_ROWS_AWK" "$names" "$files"
       fi
     done < <(find_console_dirs "$base")
   done < <(find_games_roots)

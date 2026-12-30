@@ -3,6 +3,7 @@ import type { LedgerReadResult } from '../core/ledger'
 import type { Badge, GameFix, GameFixOutcome, GameProblem, GameStats, HandheldOutcome, HandheldSettings, HandheldStatus, LastPlayedPlan, PlayReport, ThemeBackgrounds } from '../core/handheld-types'
 import type { WifiView } from '../core/wifi-check'
 import type { Suggestion } from '../core/play'
+import type { ChosenDuplicates } from '../core/duplicate-choices'
 import type { MenuStats } from '../core/menu-counts'
 import type { ConsoleMenuStatus, SortChoice } from '../core/handheld'
 import type { ConsoleCoresRead, ConsoleCoresSave } from '../core/console-cores-card'
@@ -167,8 +168,8 @@ export const handheldApi = {
   /** Asks the helper to remove itself the next time it runs. */
   requestHelperRemoval: (id: string): Promise<HandheldOutcome | Busy | null> => ipcRenderer.invoke('handheld:remove-helper', id),
   /** Saves the settings. `version` is the one from the last read. `choices` are the emulator settings (id to value). */
-  saveHandheld: (id: string, settings: HandheldSettings, version: string | null, choices: Record<string, string>, removeCopies: boolean = false): Promise<HandheldOutcome | Busy | null> =>
-    ipcRenderer.invoke('handheld:save', id, settings, version, choices, removeCopies),
+  saveHandheld: (id: string, settings: HandheldSettings, version: string | null, choices: Record<string, string>, removeCopies: boolean = false, duplicates: ChosenDuplicates | null = null): Promise<HandheldOutcome | Busy | null> =>
+    ipcRenderer.invoke('handheld:save', id, settings, version, choices, removeCopies, duplicates),
   /** How many games are marked for children (Kid mode). Only reads. Null when the card isn't there. */
   readKidGames: (id: string): Promise<KidGamesCount | null> => ipcRenderer.invoke('handheld:kid-count', id),
   /** The consoles with games on the card, the list the app saved, and the sort order. Only reads. */

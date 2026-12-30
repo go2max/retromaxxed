@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { findDuplicates, ticksFor } from '../../core/duplicates'
-import { languageForLocale } from '../../core/game-release'
 import type { DuplicateGroup, Game } from '../../core/types'
 
 /*
@@ -46,7 +45,8 @@ function allCopyIds(groups: DuplicateGroup[]): string[] {
   return groups.flatMap((g) => g.copies.map((c) => c.game.id))
 }
 
-export function useDuplicateCopies(driveId: string, games: Game[], region: string, enabled: boolean, selected: ReadonlySet<string>) {
+/** `region` and `language` are the person's picks for the rules ('' for none); the window's own choices, not the computer's. */
+export function useDuplicateCopies(driveId: string, games: Game[], region: string, language: string, enabled: boolean, selected: ReadonlySet<string>) {
   const [listName, setListName] = useState<string | null>(null)
   const [matched, setMatched] = useState<Set<string>>(() => new Set())
   const [notCompared, setNotCompared] = useState<Map<string, string>>(() => new Map())
@@ -56,8 +56,6 @@ export function useDuplicateCopies(driveId: string, games: Game[], region: strin
   const [chosen, setChosen] = useState<Map<string, string>>(() => new Map())
 
   // Groups without a checksum list: the ids to check and the base for the first list pick.
-  // This computer's language, as the rules name it (the same the handheld gets from the settings file).
-  const language = useMemo(() => languageForLocale(window.navigator.language) ?? '', [])
   const plainGroups = useMemo(() => (enabled ? findDuplicates(games, region, undefined, language) : []), [enabled, games, region, language])
   const groups = useMemo(() => (enabled ? findDuplicates(games, region, matched, language) : []), [enabled, games, region, matched, language])
 
