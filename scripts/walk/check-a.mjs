@@ -250,8 +250,45 @@ async function pressCardErrors(page) {
   return `pressed on the sample partition (no real device, so no check runs): the screen says "${after}"; the error-found path is not pressed (it needs a real FAT or exFAT partition)`
 }
 
-const PRESS = { 'why-no-save': pressWhyNoSave, 'bios-check': pressBios, 'arcade-sets': pressArcade, 'verify-games': pressVerify, 'card-errors': pressCardErrors }
-const THESE = ['card-errors']
+/** Presses "Start-up check": the card, a made-up extlinux.conf with a label and no kernel, then a good one, then cancel. */
+async function pressStartUp(page, app) {
+  const card = sampleCard()
+  const work = join(outDir, 'startup')
+  mkdirSync(work, { recursive: true })
+  const conf = join(work, 'extlinux.conf')
+  const bad = 'DEFAULT l0\nLABEL l0\n  APPEND root=/dev/mmcblk0p2\n'
+  const good = 'DEFAULT l0\nLABEL l0\n  KERNEL /boot/zImage\n  APPEND root=/dev/mmcblk0p2\n'
+  const pick = async (file) => app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => (p ? { canceled: false, filePaths: [p] } : { canceled: true, filePaths: [] }) }, file)
+  const screen = async () => (await page.locator('.start-up-check').first().innerText().catch(() => '')).replace(/\s+/g, ' ').trim()
+  // The card as it is: it has no start-up partition (only the games partition is on the sample card).
+  await page.getByRole('button', { name: 'Check the card' }).click()
+  await page.waitForTimeout(1200)
+  const cardSays = await screen()
+  // Cancel in the file dialog: nothing is shown and nothing breaks.
+  await pick(null)
+  await page.getByRole('button', { name: 'Check a file…' }).click()
+  await page.waitForTimeout(800)
+  if (/errors? found|No errors/.test(await screen())) throw new Error('cancelling the file dialog still showed a result')
+  // A good file: no error.
+  writeFileSync(conf, good)
+  await pick(conf)
+  await page.getByRole('button', { name: 'Check a file…' }).click()
+  await page.getByText(/No errors|errors? found/).first().waitFor({ timeout: 10000 })
+  const goodSays = await screen()
+  if (!/No errors or warnings|No errors\./.test(goodSays)) throw new Error('a good file is not shown as clean: ' + goodSays.slice(0, 160))
+  // The fault: a label with no kernel line.
+  writeFileSync(conf, bad)
+  await pick(conf)
+  await page.getByRole('button', { name: 'Check a file…' }).click()
+  await page.getByText(/errors? found/).first().waitFor({ timeout: 10000 })
+  const badSays = await screen()
+  rmSync(work, { recursive: true, force: true })
+  if (!/LABEL l0 has no KERNEL line/.test(badSays)) throw new Error('the label with no kernel is not named: ' + badSays.slice(0, 200))
+  return `pressed: card says "${cardSays.slice(0, 140)}"; cancel shows nothing; a good file says "${goodSays.slice(0, 60)}"; a label with no kernel line says "${badSays.slice(badSays.indexOf('error'), badSays.indexOf('error') + 90)}"`
+}
+
+const PRESS = { 'why-no-save': pressWhyNoSave, 'bios-check': pressBios, 'arcade-sets': pressArcade, 'verify-games': pressVerify, 'card-errors': pressCardErrors, 'start-up-check': pressStartUp }
+const THESE = ['start-up-check']
 
 const results = []
 let faults = 0
