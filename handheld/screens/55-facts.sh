@@ -176,7 +176,7 @@ facts_sudo() {
   facts_run sudo -n true >/dev/null 2>&1; rc=$?
   case "$rc" in
     0) echo "sudo -n true: works" ;;
-    124) echo "sudo -n true: did not answer in $FACTS_STEP_LIMIT seconds" ;;
+    124|143) echo "sudo -n true: did not answer in $FACTS_STEP_LIMIT seconds" ;;
     *) echo "sudo -n true: needs a password or is not allowed" ;;
   esac
 }

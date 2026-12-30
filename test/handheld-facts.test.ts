@@ -14,7 +14,8 @@ const SHELLS: { name: string; cmd: string; args: string[] }[] = [
   { name: 'busybox sh', cmd: 'busybox', args: ['sh'] }
 ]
 const available = (cmd: string) => spawnSync('sh', ['-c', `command -v ${cmd}`]).status === 0
-const RUN_SHELLS = SHELLS.filter((s) => available(s.cmd))
+// The script only ever runs on the handheld's Linux. Windows has a bash too, but not these tools or paths.
+const RUN_SHELLS = process.platform === 'win32' ? [] : SHELLS.filter((s) => available(s.cmd))
 
 // Values that must never reach the file: a serial, MAC and IP addresses, Wi-Fi names and passwords, a host and user
 // name, the whole kernel command line, and a home folder path.
