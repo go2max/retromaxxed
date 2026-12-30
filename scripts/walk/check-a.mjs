@@ -201,8 +201,46 @@ async function pressArcade(page, app) {
   return `pressed: a note picked as a list says "${refused}"; a complete set is shown as "Complete for this list"; with t2.bin gone the set is under "Needs another file"; the card was unchanged by checking; screen: ${faulty.slice(faulty.indexOf('Needs another file'), faulty.indexOf('Needs another file') + 140)}`
 }
 
-const PRESS = { 'why-no-save': pressWhyNoSave, 'bios-check': pressBios, 'arcade-sets': pressArcade }
-const THESE = ['arcade-sets']
+/** Presses "Check game files": a made-up checksum list for one made-up file, then the file changed, then the list. */
+async function pressVerify(page, app) {
+  const card = sampleCard()
+  const dir = join(card, 'EASYROMS', 'mastersystem')
+  const game = join(dir, 'Walk Game (USA).sms')
+  mkdirSync(dir, { recursive: true })
+  const { crc32 } = await import('node:zlib')
+  const work = join(outDir, 'verify')
+  mkdirSync(work, { recursive: true })
+  const good = 'walk game bytes\n'
+  const crc = (t) => (crc32(Buffer.from(t)) >>> 0).toString(16).padStart(8, '0')
+  const list = join(work, 'walk-checksums.dat')
+  writeFileSync(list, `<?xml version="1.0"?>\n<datafile>\n<header><name>Walk checksums</name><version>1</version></header>\n<game name="Walk Game (USA)"><description>Walk Game</description>\n<rom name="Walk Game (USA).sms" size="${good.length}" crc="${crc(good)}"/>\n</game>\n</datafile>\n`)
+  writeFileSync(game, good)
+  // The tool looks for consoles when it opens, so the made-up folder is made before it is opened again.
+  await page.getByRole('button', { name: 'Back to tools' }).click()
+  await page.getByRole('button', { name: 'Open Check game files' }).click()
+  await page.getByRole('heading', { level: 2, name: 'Check game files' }).waitFor()
+  await app.evaluate(({ dialog }, p) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [p] }) }, list)
+  await page.getByRole('combobox').first().selectOption({ label: 'Sega Master System' })
+  // The wrong way: no list yet, so Check games is off.
+  if (await page.getByRole('button', { name: 'Check games' }).isEnabled()) throw new Error('Check games is on with no list chosen')
+  await page.getByRole('button', { name: 'Choose list file…' }).click()
+  await page.getByRole('button', { name: 'Check games' }).waitFor({ timeout: 8000 })
+  await page.getByRole('button', { name: 'Check games' }).click()
+  await page.getByText('Matches the list').first().waitFor({ timeout: 20000 })
+  const healthy = await screenText(page)
+  if (!/Matches the list 1 .*Could not be read 0/.test(healthy)) throw new Error('healthy file is not shown as matching, with 0 unreadable: ' + healthy.slice(healthy.indexOf('Results'), healthy.indexOf('Results') + 200))
+  // The fault: the file's content changes, so it is no longer the copy on the list.
+  writeFileSync(game, 'changed bytes, not the same copy\n')
+  await page.getByRole('button', { name: 'Check games' }).click()
+  await page.getByText('Not on this list').first().waitFor({ timeout: 20000 })
+  const faulty = await screenText(page)
+  rmSync(dir, { recursive: true, force: true })
+  rmSync(work, { recursive: true, force: true })
+  return `pressed: with no list Check games is off; with the made-up file matching its list it says "Matches the list"; with the file changed it is listed under "Not on this list" (screen: ${faulty.slice(faulty.indexOf('Not on this list'), faulty.indexOf('Not on this list') + 120)})`
+}
+
+const PRESS = { 'why-no-save': pressWhyNoSave, 'bios-check': pressBios, 'arcade-sets': pressArcade, 'verify-games': pressVerify }
+const THESE = ['verify-games']
 
 const results = []
 let faults = 0
