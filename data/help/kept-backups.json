@@ -1,0 +1,36 @@
+[
+  {
+    "id": "kept-backups",
+    "kind": "word",
+    "title": "Backups on this computer",
+    "also": [
+      "kept backups",
+      "backups list",
+      "saves kept",
+      "card died",
+      "old card backup"
+    ],
+    "short": "A list of every card in My cards that has a backup or kept saves on this computer, even when that card is not in the reader now.",
+    "body": [
+      {
+        "type": "p",
+        "text": "Open it from the left side, under No card needed. Each card shows its name, when it was last backed up, how many backups it has, and how many saves are kept."
+      },
+      {
+        "type": "p",
+        "text": "Open folder opens the backup folder. Check this backup re-reads one backup and compares every file with the list inside it. Stop ends a check; nothing is decided about the backup."
+      },
+      {
+        "type": "p",
+        "text": "Looking here changes nothing. A card with no backup and no kept saves is not listed."
+      }
+    ],
+    "where": "kept-backups",
+    "links": [
+      "backup-first",
+      "backup-folder"
+    ],
+    "outside": [],
+    "tried": "no"
+  }
+]

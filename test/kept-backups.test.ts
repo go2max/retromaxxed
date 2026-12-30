@@ -40,7 +40,7 @@ function snapshotFor(fingerprint: string | null, cardKey: string | null = null):
   }
 }
 
-function facts(name: string, created: string, complete = true, cardSize: number | null = CARD_SIZES[0], bytes = 1000): BackupFacts {
+function facts(name: string, created: string, complete = true, cardSize: number | null = CARD_SIZES[0] ?? null, bytes = 1000): BackupFacts {
   return { name, created, bytes, complete, cardSize, partitionSizes: CARD_SIZES.slice(1) }
 }
 

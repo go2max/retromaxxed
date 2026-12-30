@@ -16,6 +16,7 @@ import { cardLabels, UNREADABLE_NOTE, type KnownCard } from './card-notes'
 import { suggestName } from '../../core/card-label'
 import { KIND_WORDS, pairCards, pairingLine, type KindedCard } from '../../core/card-kind'
 import { MyCards } from './my-cards/MyCards'
+import { KeptBackups } from './KeptBackups'
 import { useHelpLevel } from './help-level/useHelpLevel'
 import { HelpLevelAsk } from './help-level/HelpLevelAsk'
 import { SetUp, type SetUpCard } from './setup/SetUp'
@@ -373,6 +374,14 @@ export function App() {
   useEffect(() => {
     const onPage = (event: Event) => {
       const id = (event as CustomEvent<unknown>).detail
+      if (id === 'kept-backups') {
+        setHelpView(null)
+        setSettingsOpen(false)
+        setMoving(null)
+        setFormatting(null)
+        setKeptOpen(true)
+        return
+      }
       if (typeof id !== 'string' || !isSettingsPage(id)) return
       setHelpView(null)
       setSettingsFocus({ part: settingsPartOf(id), at: Date.now() })
@@ -381,6 +390,8 @@ export function App() {
     window.addEventListener(OPEN_PAGE, onPage)
     return () => window.removeEventListener(OPEN_PAGE, onPage)
   }, [])
+  // The page "Backups on this computer" is open. It hides the start page; Settings and Start close it.
+  const [keptOpen, setKeptOpen] = useState(false)
   // The start page's own parts (My cards, Set up new cards) are brought into view after the page is drawn.
   useEffect(() => {
     if (!startPlace) return
@@ -396,6 +407,7 @@ export function App() {
     setMoving(null)
     setFormatting(null)
     setSettingsOpen(false)
+    setKeptOpen(false)
     if (report) setBackTo(report)
     setReport(null)
   }
@@ -403,6 +415,7 @@ export function App() {
   const backToCard = () => {
     setHelpView(null)
     setSettingsOpen(false)
+    setKeptOpen(false)
     setMoving(null)
     setFormatting(null)
     if (!report && backTo) setReport(kept.find((p) => p.driveId === backTo.driveId) ?? backTo)
@@ -416,7 +429,15 @@ export function App() {
     setSettingsFocus({ part, at: Date.now() })
     setSettingsOpen(true)
   }
-  const atStart = report === null && !settingsOpen && helpView === null && moving === null && formatting === null
+  const atStart = report === null && !settingsOpen && !keptOpen && helpView === null && moving === null && formatting === null
+  // The sidebar's "Backups on this computer": the page opens over the start page, and the card (if any) waits behind it.
+  const openKept = () => {
+    setHelpView(null)
+    setSettingsOpen(false)
+    setMoving(null)
+    setFormatting(null)
+    setKeptOpen(true)
+  }
   // "Open this page in the app": Help closes, then the screen under it is asked for the page.
   const openFromHelp = (page: string) => {
     closeHelp()
@@ -506,6 +527,11 @@ export function App() {
                 My cards
               </button>
             </li>
+            <li>
+              <button className="nav-item" aria-current={keptOpen ? 'true' : undefined} onClick={openKept}>
+                Backups on this computer
+              </button>
+            </li>
           </ul>
         </nav>
 
@@ -548,7 +574,7 @@ export function App() {
         <CrashProbe />
         {problem && <p className="callout problem" role="alert">{problem}</p>}
         {problem && <ProblemHelp id="sd-card" />}
-        <div hidden={settingsOpen}>
+        <div hidden={settingsOpen || keptOpen}>
         {moving ? (
           <MoveFlow key={moving.driveId} card={moving} onExit={() => setMoving(null)} />
         ) : formatting ? (
@@ -619,7 +645,12 @@ export function App() {
         </div>
         </PageBoundary>
         </div>
-        {settingsOpen && <SettingsPage focus={settingsFocus} onExit={goStart} />}
+        {keptOpen && (
+          <div hidden={settingsOpen}>
+            <KeptBackups onExit={goStart} />
+          </div>
+        )}
+        {settingsOpen && <SettingsPage focus={settingsFocus} onExit={keptOpen ? () => setSettingsOpen(false) : goStart} />}
       </main>
     </div>
   )

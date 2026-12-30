@@ -58,13 +58,15 @@ describe('the real guide', () => {
         'mac-files',
         'smoother-games',
         'ask-for-help',
-        'set-up-new-cards'
+        'set-up-new-cards',
+        'kept-backups'
       ])
     )
     // 47 pages: 33 before, adding games by dropping them,, and 11 added for the first version (issue 97): the Wi-Fi saves, deleted files, resting games,
     // zip storage, button layouts and borders, one copy per game, the problem list, the card map, the system download,
     // RetroAchievements and the card-name question. Then the computer's internet over USB (issue 334) and comparing saves (issue 127).
-    expect(names).toHaveLength(47)
+    // 48th: the backups on this computer page.
+    expect(names).toHaveLength(48)
   })
 
   it('has no broken links, headings, forbidden links or unsupported Markdown', () => {
