@@ -875,7 +875,14 @@ export function registerNewCardsHandlers(real: NewCardsHost, practice: NewCardsH
 
 // ---- Two cards at once (src/main/new-cards-pair.ts) -------------------------------------------------------
 
-export interface PairCardInfo { id: string; name: string; size: number; reader: string | null }
+export interface PairCardInfo {
+  id: string
+  name: string
+  size: number
+  reader: string | null
+  /** What the computer's own file window shows for this card: its name, and the drive letter on Windows. Empty when it has none. */
+  label: string
+}
 export interface PairViews { system: NewCardsView; games: NewCardsView; cards: { system: PairCardInfo; games: PairCardInfo } }
 /** What the pair page gets back from an event: the two pages, the ends once both sides ended, and a notice. */
 export interface PairReply { views: PairViews | null; finished: { system: SideEnd; games: SideEnd } | null; notice: string | null }
@@ -910,7 +917,13 @@ async function pairCopy(host: PairHost): Promise<CopyRef | null> {
   return (await host.work.copyIsGood(copy)) ? copy : null
 }
 
-const infoOf = (d: Drive): PairCardInfo => ({ id: d.id, name: d.name, size: d.size ?? 0, reader: d.bus ?? null })
+function labelOf(d: Drive): string {
+  const p = d.partitions[0]
+  const letter = /^([A-Z]:)/i.exec(p?.mountPath ?? '')?.[1] ?? ''
+  return [p?.label ?? '', letter].filter((x) => x !== '').join(' ').slice(0, 60)
+}
+
+const infoOf = (d: Drive): PairCardInfo => ({ id: d.id, name: d.name, size: d.size ?? 0, reader: d.bus ?? null, label: labelOf(d) })
 
 /** The live pair (one at a time), and which side has ended its latest run. */
 let livePair: { pair: NewCardsPair; cards: Record<PairSide, Drive>; ended: Record<PairSide, boolean>; started: boolean } | null = null
@@ -987,11 +1000,13 @@ export function registerPairHandlers(host: PairHost, make: typeof createPair): v
     await live.pair.event(side, event)
     if (event.type === 'start' || event.type === 'stop') live.ended[side] = true
     if (!(live.ended.system && live.ended.games)) return { views: await pairViews(), finished: null, notice: null }
+    // A start that was stopped returns after the stop: its result is taken once only.
+    if (livePair !== live) return { views: await pairViews(), finished: null, notice: null }
+    livePair = null
     // Both sides have ended: their result becomes the single flow's saved state, which is read again.
     const result: PairResult = await live.pair.result()
     await writeSaved(join(host.dataFolder(), SAVED_FILE), result.carry)
     lives.delete(false)
-    livePair = null
     return { views: null, finished: { system: result.system, games: result.games }, notice: null }
   })
 }

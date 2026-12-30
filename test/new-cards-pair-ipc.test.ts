@@ -233,6 +233,29 @@ describe('pair-start and pair-event: every value is checked', () => {
 describe('when both sides have ended, the result goes into the single flow', () => {
   beforeEach(() => ipc.handlers.clear())
 
+  it('one written, the other left for now: the pair ends, only one card was written, and the single flow asks for the games card', async () => {
+    const w = world([...TWO(), OLD], EMPTY)
+    await saveCopy(w, OLD)
+    await wire(w)
+    await call('newcards:pair-start', { systemId: 'sdb', gamesId: 'sdc' })
+    await call('newcards:pair-event', { side: 'system', type: 'type-erase', text: 'ERASE' })
+    await call('newcards:pair-event', { side: 'system', type: 'start' })
+    const last = await call('newcards:pair-event', { side: 'games', type: 'stop' })
+    expect(last.finished).toEqual({ system: 'done', games: 'stopped' })
+    expect(w.writes).toEqual(['sdb'])
+    const { saved } = await readSaved(join(w.dataFolder, 'new-cards.json'))
+    expect(saved.state.step).toBe('games-card')
+    expect((await call('newcards:pair-event', { side: 'games', type: 'stop' })).notice).toMatch(/not set up/)
+  })
+
+  it('the person sees the name the computer shows for each card', async () => {
+    const w = world([...TWO(), OLD], EMPTY)
+    await saveCopy(w, OLD)
+    await wire(w)
+    const cards = await call('newcards:pair-look')
+    expect(cards.map((c: { label: string }) => c.label)).toEqual(TWO().map((d) => d.partitions[0]?.label ?? ''))
+  })
+
   it('both written: the single flow goes on after the games card, and the cards were written', async () => {
     const w = world([...TWO(), OLD], EMPTY)
     await saveCopy(w, OLD)

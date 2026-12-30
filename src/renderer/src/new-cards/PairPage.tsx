@@ -18,7 +18,7 @@ const END_LINE: Record<SideEnd, string> = {
 }
 
 function cardLine(c: PairCardInfo): string {
-  return `${c.name}, ${sizeText(c.size)}${c.reader ? `, reader: ${c.reader}` : ''}`
+  return `${c.label ? `"${c.label}", ` : ''}${c.name}, ${sizeText(c.size)}`
 }
 
 /**
@@ -115,6 +115,7 @@ export function PairPage({ offered, onBack, onDone }: { offered: PairCardInfo[];
   }
 
   if (!views) {
+    const lookAlike = offered.length === 2 && cardLine(offered[0]!) === cardLine(offered[1]!)
     return (
       <section className="new-cards pair" aria-labelledby="pair-title">
         <h2 id="pair-title" tabIndex={-1} ref={headingRef}>Write both cards now</h2>
@@ -132,9 +133,15 @@ export function PairPage({ offered, onBack, onDone }: { offered: PairCardInfo[];
             </label>
           ))}
         </fieldset>
+        {lookAlike && (
+          <p className="callout" role="note">
+            These two cards look the same here. Go back, give one of them a name in your computer's file window, and look again. Or write one card at a time.
+          </p>
+        )}
+        <p className="muted small">Not tried with two real readers yet.</p>
         {notice && <p className="callout problem" role="alert">{notice}</p>}
         <p className="new-cards-action">
-          <button className="primary" disabled={!chosen} onClick={() => void choose()}>
+          <button className="primary" disabled={!chosen || lookAlike} onClick={() => void choose()}>
             Use these cards
           </button>
         </p>
@@ -201,6 +208,11 @@ export function PairPage({ offered, onBack, onDone }: { offered: PairCardInfo[];
                 {v.busy && (
                   <button className="outline" onClick={() => void send(side, { type: 'stop' })}>
                     Stop
+                  </button>
+                )}
+                {started && !v.busy && !busy[side] && writeId && (
+                  <button className="link" onClick={() => void send(side, { type: 'stop' })}>
+                    Leave this card for now
                   </button>
                 )}
               </p>
