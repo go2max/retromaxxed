@@ -601,3 +601,36 @@ describe('two parts, each with its own digest', () => {
     expect(result.hashNote).toContain(names[1]!)
   })
 })
+
+describe('a body that never ends after a pause', () => {
+  it('Pause stops the download at once, keeps the part, and the next start finishes the file', async () => {
+    const data = randomBytes(120_000)
+    host.put('/' + NAME, data)
+    const folder = await newDir()
+    const sys = system()
+    const plan = await planFor(sys, folder, transportTo(host))
+    // A body that gives one piece and then waits forever, as a stalled connection or a body that ignores the abort can.
+    const stuck: Transport = async () => ({
+      status: 200,
+      header: (name) => (name.toLowerCase() === 'content-length' ? String(data.length) : null),
+      body: (async function* () {
+        yield data.subarray(0, 40_000)
+        await new Promise(() => {})
+      })(),
+      discard: () => {}
+    })
+    const ctl = new AbortController()
+    const stop = await runDownload(sys, plan, { folder, totalBytes: plan.totalBytes }, stuck, {
+      signal: ctl.signal,
+      onProgress: (p) => {
+        if (p.done >= 40_000) setTimeout(() => ctl.abort(), 20)
+      }
+    })
+    expect(stop).toEqual({ ok: false, stop: 'paused', name: NAME })
+    expect((await stat(`${folder}/${NAME}.part`)).size).toBe(40_000)
+    const done = await runDownload(sys, plan, { folder, totalBytes: plan.totalBytes }, transportTo(host), { signal: signal() })
+    // The download completed; the random bytes are not an image, so the unpack step refuses them afterwards.
+    expect(done).toMatchObject({ ok: false, stop: 'unpack-failed' })
+    expect(await readFile(`${folder}/${NAME}`)).toEqual(data)
+  }, 15_000)
+})
