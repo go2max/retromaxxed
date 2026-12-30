@@ -5,6 +5,7 @@ import { _electron as electron } from 'playwright-core'
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, dirname, relative } from 'node:path'
+import { execSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
@@ -52,6 +53,10 @@ const same = (a, b) => { const d = diff(a, b); return d.added.length + d.removed
 const describe = (a, b) => { const d = diff(a, b); return `added ${d.added.slice(0, 3).join(', ')} removed ${d.removed.slice(0, 3).join(', ')} changed ${d.changed.slice(0, 3).join(', ')}` }
 
 const fx = makeFixtures()
+execSync(`ffmpeg -loglevel error -y -f lavfi -i "sine=frequency=880:duration=1" -ac 1 -ar 22050 "${join(PACK, 'alt.wav')}"`)
+execSync(`ffmpeg -loglevel error -y -f lavfi -i "sine=frequency=660:duration=0.3" -ac 1 -ar 22050 "${join(PACK, 'click.wav')}"`)
+fx.alt = join(PACK, 'alt.wav')
+fx.click = join(PACK, 'click.wav')
 // The sample card is made by the app in the work folder; remove leftovers from earlier runs first.
 for (const n of readdirSync(join(WORK, 'tmp'))) if (/^rk3326-studio-(sample|backups)-/.test(n)) rmSync(join(WORK, 'tmp', n), { recursive: true, force: true })
 
@@ -320,18 +325,64 @@ await run('Screenshot gallery', async (problems) => {
 })
 
 await run('Menu sounds', async (problems) => {
+  // A made-up theme with one menu sound, in the card's themes folder.
+  const theme = join(card, 'EASYROMS/themes/Walk Theme')
+  mkdirSync(join(theme, 'sounds'), { recursive: true })
+  writeFileSync(join(theme, 'theme.xml'), '<theme>\n  <view name="system">\n    <sound name="Scroll">\n      <path>./sounds/scroll.wav</path>\n    </sound>\n  </view>\n</theme>\n')
+  copyFileSync(fx.click, join(theme, 'sounds', 'scroll.wav'))
+  const seeded = snapshot(card)
   await page.getByRole('button', { name: 'Look at the menu sounds', exact: true }).click()
   await page.waitForTimeout(1500)
-  if (!/Sample Theme|No menu sound/.test(await screenText())) problems.push('no sound list after looking')
+  const t = await screenText()
+  if (!/Walk Theme/.test(t)) { problems.push('the made-up theme is not listed: ' + t.split('Help with this page')[1]?.slice(0, 200)); return }
+  await pickFiles([fx.alt])
+  await page.getByRole('button', { name: 'Replace', exact: true }).first().click()
+  await page.waitForTimeout(800)
+  await page.getByRole('button', { name: 'Replace the sound', exact: true }).click().catch(() => problems.push('no "Replace the sound" after choosing a file'))
+  await page.waitForTimeout(2000)
+  if (hash(readFileSync(join(theme, 'sounds', 'scroll.wav'))) !== hash(readFileSync(fx.alt))) problems.push('the sound on the card was not replaced')
+  await undoLatest(problems)
+  if (!same(seeded, snapshot(card))) problems.push('Undo did not give back identical files: ' + describe(seeded, snapshot(card)))
+  // Silence, then Undo.
+  await page.getByRole('button', { name: 'Silence', exact: true }).first().click().catch(() => problems.push('no "Silence" button'))
+  await page.waitForTimeout(800)
+  await page.getByRole('button', { name: 'Replace the sound', exact: true }).click().catch(() => problems.push('no confirm after Silence'))
+  await page.waitForTimeout(2000)
+  if (same(seeded, snapshot(card))) problems.push('Silence did not change the sound')
+  await undoLatest(problems)
+  if (!same(seeded, snapshot(card))) problems.push('Undo of Silence did not give back identical files: ' + describe(seeded, snapshot(card)))
+  // Replace again, then the restore button puts the original back (it is not an Undo).
+  await pickFiles([fx.alt])
+  await page.getByRole('button', { name: 'Replace', exact: true }).first().click()
+  await page.waitForTimeout(800)
+  await page.getByRole('button', { name: 'Replace the sound', exact: true }).click()
+  await page.waitForTimeout(2000)
+  await page.getByRole('button', { name: 'Restore theme sounds', exact: true }).click().catch(() => problems.push('no "Restore theme sounds" button'))
+  await page.waitForTimeout(2000)
+  if (hash(readFileSync(join(theme, 'sounds', 'scroll.wav'))) !== hash(readFileSync(fx.click))) problems.push('Restore did not put the original sound back')
 })
 
 await run('Themes and video previews', async (problems) => {
+  mkdirSync(join(card, 'EASYROMS/gba/videos'), { recursive: true })
+  copyFileSync(fx.click, join(card, 'EASYROMS/gba/videos/Sample game 1-video.mp4'))
+  const seeded = snapshot(card)
   await page.getByRole('button', { name: 'Look at themes and video previews', exact: true }).click()
-  await page.waitForTimeout(1500)
+  await page.waitForTimeout(2000)
   const t = await screenText()
   if (!/Not now|Yes, add it|Themes/.test(t)) problems.push('no plain answer about themes')
   const notNow = page.getByRole('button', { name: 'Not now', exact: true })
   if (await notNow.count()) { await notNow.click(); await page.waitForTimeout(800); if (/Yes, add it/.test(await screenText())) problems.push('Not now did not close the question') }
+  const setAside = page.getByRole('button', { name: 'Set aside', exact: true })
+  if (!(await setAside.count())) { problems.push('no "Set aside" for the videos or themes'); return }
+  await setAside.first().click()
+  await page.waitForTimeout(800)
+  const askFirst = page.getByRole('button', { name: 'Yes, set it aside', exact: true })
+  if (await askFirst.count()) { await askFirst.click(); await page.waitForTimeout(800) }
+  await page.getByRole('button', { name: 'Set aside these', exact: true }).click().catch(() => problems.push('no "Set aside these" after the choice'))
+  await page.waitForTimeout(2000)
+  if (same(seeded, snapshot(card))) problems.push('nothing was set aside')
+  await undoLatest(problems)
+  if (!same(seeded, snapshot(card))) problems.push('Undo did not give back identical files: ' + describe(seeded, snapshot(card)))
 })
 
 // Not pressed: it fetches from a public picture collection on the internet, which this walk never contacts.
