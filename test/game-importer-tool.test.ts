@@ -101,6 +101,26 @@ describe('game importer tool', () => {
     expect(ledger[0]!.title).toBe('Imported 1 file')
   })
 
+  // The window sends Copy straight after choosing when there is nothing to decide. It never asks for a second preview.
+  it('copies right after choosing, the way the window does it', async () => {
+    await write(join(computer, 'Mario.gba'), 'mario bytes')
+    picks = [join(computer, 'Mario.gba')]
+    const chosen = await act('choose')
+    const copied = await act('copy', { planId: chosen.planId, choices: {}, zipFolders: [], anyway: [], testAfter: false })
+    expect(copied.status).toBe('done')
+    expect(await readFile(join(card, 'gba', 'Mario.gba'), 'utf8')).toBe('mario bytes')
+  })
+
+  it('refuses right after choosing when the card changed since, and leaves the card as it is', async () => {
+    await write(join(computer, 'Mario.gba'), 'new mario')
+    picks = [join(computer, 'Mario.gba')]
+    const chosen = await act('choose')
+    await write(join(card, 'gba', 'Mario.gba'), 'card mario')
+    const copied = await act('copy', { planId: chosen.planId, choices: {}, zipFolders: [], anyway: [], testAfter: false })
+    expect(copied.status).toBe('refused')
+    expect(await readFile(join(card, 'gba', 'Mario.gba'), 'utf8')).toBe('card mario')
+  })
+
   it('warns about the same game from another region on the card, and a name clash, before copying', async () => {
     await write(join(card, 'gba', 'Metroid Fusion (USA).gba'), 'usa bytes')
     await write(join(card, 'gba', 'Mario.gba'), 'card mario')
