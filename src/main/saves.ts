@@ -402,7 +402,9 @@ export function registerSaveHandlers(deps: SavesDeps): void {
           const drive = await deps.findDrive(id)
           if (drive && (await deps.writeBlocked(drive))) return { status: 'failed', reason: 'card-file-list' }
           if (!drive) return null
-          return await applyBootRestore(drive, planId, { secondConfirm }, progress.send)
+          const outcome = await applyBootRestore(drive, planId, { secondConfirm }, progress.send)
+          await recordBootRestore(drive, deps.vaultFor(drive), outcome)
+          return outcome
         } finally {
           progress.flush()
         }
@@ -449,6 +451,15 @@ export function registerSaveHandlers(deps: SavesDeps): void {
       return setDismissed(drive, vault, keys === 'all' ? 'all' : (keys as string[]))
     })
   })
+}
+
+/** A start-up put-back that changed the card goes in the repair ledger too. "Already the same" changed nothing, so it isn't. */
+async function recordBootRestore(drive: Drive, vault: string | null, outcome: BootRestoreOutcome): Promise<void> {
+  if (outcome.status === 'done' && outcome.files > 0) {
+    await recordEntry(drive, vault, 'repair', `Put back ${outcome.files} start-up ${outcome.files === 1 ? 'file' : 'files'} from a backup`, 'done')
+  } else if (outcome.status === 'interrupted') {
+    await recordEntry(drive, vault, 'repair', 'Put back start-up files from a backup', 'partly')
+  }
 }
 
 /** Every put-back is written to the repair ledger, as the other changes are. Names are card-relative, never computer paths. */

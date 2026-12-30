@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { NOT_PERMITTED_TEXT } from '../src/core/flash/mac-access-words'
 import systems from '../data/systems.json'
 import {
+  NOT_MAINTAINED,
   blockedText,
   chargerText,
   copyOutcomeText,
@@ -148,5 +149,14 @@ describe('a Mac that did not let the app use the card', () => {
     expect(t.body).toBe(NOT_PERMITTED_TEXT)
     expect(t.body).toMatch(/Nothing was written\.$/)
     expect(t.tone).toBe('bad')
+  })
+})
+
+describe('the move offer on an ArkOS-family card', () => {
+  // The app can't tell ArkOS from dArkOS on a card (issue #6), so the offer must not say this card's system is unmaintained.
+  it('speaks only of the original ArkOS, and says a successor does not need it', () => {
+    expect(NOT_MAINTAINED).not.toMatch(/^ArkOS isn't maintained/)
+    expect(NOT_MAINTAINED).toMatch(/If this card has the original ArkOS/)
+    expect(NOT_MAINTAINED).toMatch(/dArkOS/)
   })
 })
