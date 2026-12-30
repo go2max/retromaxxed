@@ -2,7 +2,7 @@
 // Usage: xvfb-run -a node scripts/walk/handheld.mjs <outDir>   (outDir: your own work folder)
 // Prints one line per tool: "pass" or what is wrong. Exits 1 on any fault.
 import { _electron as electron } from 'playwright-core'
-import { mkdirSync, readdirSync, statSync, readFileSync, existsSync, renameSync } from 'node:fs'
+import { mkdirSync, readdirSync, statSync, readFileSync, existsSync, renameSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join, resolve } from 'node:path'
 
@@ -171,22 +171,38 @@ async function firstStart() {
   await openTool('First start checklist')
   await page.getByRole('radio', { name: 'Not listed: general steps' }).check(); await page.waitForTimeout(400)
   const boxes = page.locator('.fs-tick input[type=checkbox]')
-  const n = await boxes.count()
-  if (n === 0) problems.push('no checklist steps shown')
+  if ((await boxes.count()) === 0) problems.push('no checklist steps shown')
   else {
     await page.locator('.fs-tick').first().click(); await page.waitForTimeout(400)
     if (!(await boxes.first().isChecked())) problems.push('tick did not stay ticked on the screen')
+    // Close the tool and open it again: the tick and the chosen system are kept for this card
     await leaveTool(); await page.waitForTimeout(400)
-    await openTool('First start checklist')
-    const reChosen = await page.getByRole('radio', { name: 'Not listed: general steps' }).isChecked()
-    if (!reChosen) problems.push('DECISION: the chosen system is forgotten when the tool is closed')
-    await page.getByRole('radio', { name: 'Not listed: general steps' }).check(); await page.waitForTimeout(400)
-    if (!(await page.locator('.fs-tick input[type=checkbox]').first().isChecked())) problems.push('DECISION: ticks are lost when the tool is closed (kept in the window only)')
+    await openTool('First start checklist'); await page.waitForTimeout(1200)
+    if (!(await page.getByRole('radio', { name: 'Not listed: general steps' }).isChecked())) problems.push('chosen system lost after closing')
+    if (!(await page.locator('.fs-tick input[type=checkbox]').first().isChecked())) problems.push('tick lost after closing and reopening')
     // Save as text writes a file the person chose
     const out = join(outDir, 'first-start.txt')
     await fakeSaveDialog(out)
     await page.getByRole('button', { name: 'Save as text' }).click(); await page.waitForTimeout(1200)
     if (!existsSync(out)) problems.push('Save as text wrote no file')
+    // Start over clears the ticks
+    await page.getByRole('button', { name: 'Start over', exact: true }).click(); await page.waitForTimeout(700)
+    if ((await page.locator('.fs-tick input[type=checkbox]:checked').count()) > 0) problems.push('Start over did not clear the ticks')
+    await leaveTool(); await page.waitForTimeout(300)
+    // A damaged file: the tool says so, starts empty, and keeps the old file aside
+    await page.getByRole('tab', { name: 'Overview', exact: true }).click().catch(() => {})
+    await openTool('First start checklist'); await page.getByRole('radio', { name: 'Not listed: general steps' }).check(); await page.waitForTimeout(300)
+    await page.locator('.fs-tick').first().click(); await page.waitForTimeout(400)
+    await leaveTool()
+    const userData = await app.evaluate(({ app }) => app.getPath('userData'))
+    const ticksFile = join(userData, 'first-start-ticks.json')
+    if (!existsSync(ticksFile)) problems.push('no ticks file was written in the app data folder')
+    writeFileSync(ticksFile, '{damaged')
+    await openTool('First start checklist'); await page.waitForTimeout(700)
+    const note = await screenText()
+    if (!note.includes('could not be read')) problems.push('damaged ticks file not said so: ' + note.slice(-120))
+    if ((await page.locator('.fs-tick input[type=checkbox]:checked').count()) > 0) problems.push('damaged file still gave ticks')
+    if (!readdirSync(userData).some((n) => n.startsWith('first-start-ticks.json.damaged-'))) problems.push('damaged file not kept aside')
   }
   report('first-start', problems)
 }
