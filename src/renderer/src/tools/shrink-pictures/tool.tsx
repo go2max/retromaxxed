@@ -188,7 +188,6 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
           ))}
           <p>
             {look.counts.toShrink === 0 ? `No picture is bigger than ${look.size} pixels.` : `${plural(look.counts.toShrink, 'picture')} ${look.counts.toShrink === 1 ? 'is' : 'are'} bigger than ${look.size} pixels.`}{' '}
-            {`${plural(look.counts.fine, 'picture')} ${look.counts.fine === 1 ? 'is' : 'are'} already within the size.`}
           </p>
           {look.batchCount > 0 && (
             <>

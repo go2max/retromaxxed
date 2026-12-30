@@ -140,7 +140,11 @@ function Screen({ run, cancel, progress }: ToolScreenProps) {
       {(stage === 'listed' || stage === 'previewing' || stage === 'ready') && look && (
         <>
           {look.files.length === 0 ? (
-            <p>No Mac leftover files were found in the games.</p>
+            <p>
+              {look.kept.length > 0
+                ? 'Nothing here can be set aside. The files below were checked and left alone.'
+                : 'No Mac leftover files were found in the games.'}
+            </p>
           ) : (
             <>
               <p>
