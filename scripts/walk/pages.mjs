@@ -3,13 +3,13 @@
 // Groups: saves backup history settings start overview (default: all). Prints one line per step:
 // "pass <step>" or "FAIL <step>: what was seen". Exits 1 on any fault.
 import { _electron as electron } from 'playwright-core'
-import { readFileSync, readdirSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
+import { readFileSync, readdirSync, mkdirSync, statSync, writeFileSync, existsSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join, resolve } from 'node:path'
 
 const root = resolve(new URL('../..', import.meta.url).pathname)
 const base = resolve(process.argv[2] ?? join(root, '..', 'walk-pages-out'))
-const GROUPS = process.argv.slice(3).length ? process.argv.slice(3) : ['saves', 'backup', 'history']
+const GROUPS = process.argv.slice(3).length ? process.argv.slice(3) : ['saves', 'backup', 'history', 'handheld']
 const faults = []
 
 /** One line per step: "pass" or "FAIL" with what was seen. */
@@ -268,7 +268,47 @@ async function history() {
   }
 }
 
-const GROUP_RUNNERS = { saves, backup, history }
+async function handheld() {
+  const { app, page, errors, outDir } = await openApp()
+  try {
+    const settingsFile = join(sampleCard(outDir), 'EASYROMS/rk3326-studio/settings.conf')
+    const hadBefore = existsSync(settingsFile)
+    const before = hadBefore ? readFileSync(settingsFile, 'utf8') : null
+    await page.getByRole('tab', { name: 'Handheld', exact: true }).click(); await page.waitForTimeout(1200)
+    // Change one: the start-up volume, set to 60.
+    await page.getByRole('checkbox', { name: 'Set the volume at start-up' }).check(); await page.waitForTimeout(300)
+    const slider = page.getByRole('slider').first()
+    await slider.focus(); await page.keyboard.press('ArrowRight', { delay: 5 }); for (let i = 0; i < 9; i++) await page.keyboard.press('ArrowRight')
+    await page.waitForTimeout(300)
+    step('handheld: the volume slider shows 60', (await slider.inputValue()) === '60', `slider is ${await slider.inputValue()}`)
+    step('handheld: a change says it is not saved yet', (await text(page)).includes('Not saved yet'))
+    // The card is not changed until Save to card.
+    step('handheld: nothing is written before Save to card', !existsSync(settingsFile) || readFileSync(settingsFile, 'utf8') === before)
+    // The screen fills the clock in by itself; this walk changes only the volume, so the clock is turned off again first.
+    const clockBox = page.locator('section[aria-labelledby="hh-clock"] input[type="checkbox"]').first()
+    if (await clockBox.isChecked()) await clockBox.uncheck()
+    await page.waitForTimeout(300)
+    step('handheld: only the volume is changed (clock off)', !(await clockBox.isChecked()) && (await text(page)).includes('Not saved yet'))
+    await page.getByRole('button', { name: 'Save to card' }).click(); await page.waitForTimeout(1500)
+    const now = existsSync(settingsFile) ? readFileSync(settingsFile, 'utf8') : ''
+    step('handheld: the card file now says volume=60', /^volume=60$/m.test(now), now.split('\n').filter((l) => /volume/.test(l)).join(' ; ') || 'no volume line')
+    step('handheld: the page says it is saved', (await text(page)).includes('Saved') || !(await text(page)).includes('Not saved yet'))
+    // Undo in History.
+    await page.getByRole('tab', { name: 'History', exact: true }).click(); await page.waitForTimeout(900)
+    // The change is listed under Repairs (the ledger), not under Changes, so History offers no Undo for it.
+    const hist = await text(page)
+    const undo = page.getByRole('button', { name: /^Undo / })
+    step('handheld: the change can be undone in History', (await undo.count()) > 0, `no Undo; History says "${hist.includes('Changed handheld settings') ? 'Changed handheld settings' : 'nothing'}" under Repairs only`)
+    step('handheld: no error in the window', errors.length === 0, errors.join('; '))
+  } catch (e) {
+    step('handheld: the steps ran to the end', false, String(e.message).replace(/\s+/g, ' ').slice(0, 400))
+    await page.screenshot({ path: join(outDir, 'handheld-fail.png') }).catch(() => {})
+  } finally {
+    await app.close()
+  }
+}
+
+const GROUP_RUNNERS = { saves, backup, history, handheld }
 for (const g of GROUPS) {
   if (!GROUP_RUNNERS[g]) { console.log(`unknown group ${g}`); faults.push(g); continue }
   console.log(`== ${g}`)
