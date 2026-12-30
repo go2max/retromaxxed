@@ -10,7 +10,7 @@ It's made for the R36S, R36H, Tekko and other handhelds with the RK3326 chip.
 
 > [!IMPORTANT]
 > **This is an early version.**
-> The parts that erase and write a whole card have only been tried on practice cards, and the handheld app not on a real handheld. Copy your card to your computer first, and only write to a card you can afford to lose.
+> It has been tested on real cards in a Tekko, an R36S clone. Two new cards made this way, a system card and a games card, are now the owner's everyday cards. The original card that came in the box was backed up, repaired, used to test saves and system files, then rewritten with dArkOS, a newer system; it is written and checked, and its first start on the handheld is next. Those cards were made with the same steps the app is built on, run from the command line. The app's own buttons for writing a card have so far only run on practice cards. Copy your card to your computer first, and only write to a card you can afford to lose.
 
 ## What it does
 
