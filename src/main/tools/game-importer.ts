@@ -767,7 +767,8 @@ async function keepUnclear(context: ToolContext, session: Session, ids: number[]
     zips: new Map(),
     zipKept: new Map(),
     zipDir: null,
-    warnedSha: new Map(),
+    // Renumbered with the files, so "Copy anyway" still knows the checksum it was offered for.
+    warnedSha: new Map(ids.flatMap((id, at) => (session.warnedSha.has(id) ? [[at, session.warnedSha.get(id)!] as const] : []))),
     anyway: [],
     lastSignature: null,
     lastChoices: null,

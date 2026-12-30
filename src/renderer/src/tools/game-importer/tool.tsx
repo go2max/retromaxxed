@@ -344,6 +344,39 @@ function Screen({ driveId, run, progress, openTool, start, startId }: ToolScreen
         )}
       </section>
 
+      {outcome && (
+        <section className="importer-step" role="status">
+          <h3>
+            {outcome.status === 'done'
+              ? `${outcome.copied} ${outcome.copied === 1 ? 'game' : 'games'} added`
+              : outcome.status === 'undone'
+                ? 'Taken back'
+                : outcome.status === 'undo-refused'
+                  ? 'Not taken back'
+                  : 'Not finished'}
+          </h3>
+          {outcome.message && <p>{outcome.message}</p>}
+          {outcome.undo && <p className="muted small">{outcome.undo}</p>}
+          {outcome.status === 'done' && outcome.undoText && <p className="small">{outcome.undoText}</p>}
+          {outcome.status === 'done' && (
+            <div className="importer-after">
+              <button type="button" className="outline" onClick={() => void undo()} disabled={busy}>
+                Undo
+              </button>
+              <button type="button" className="outline" onClick={dropMore} disabled={busy}>
+                Drop more
+              </button>
+            </div>
+          )}
+          {tests && <CopyTests tests={tests} />}
+          {outcome.status === 'done' && (
+            <p className="muted small">
+              Before you switch the handheld off, close the game and use the handheld's own Shut down. Taking the card out while the handheld is on can lose files that were not yet written.
+            </p>
+          )}
+        </section>
+      )}
+
       {plan && (
         <section className="importer-step" aria-label="Games to add">
           {(plan.readyCount > 0 || openQuestions === 0) && <h3>{dropMode ? 'Add these games' : 'Preview'}</h3>}
@@ -500,38 +533,6 @@ function Screen({ driveId, run, progress, openTool, start, startId }: ToolScreen
         </section>
       )}
 
-      {outcome && (
-        <section className="importer-step" role="status">
-          <h3>
-            {outcome.status === 'done'
-              ? `${outcome.copied} ${outcome.copied === 1 ? 'game' : 'games'} added`
-              : outcome.status === 'undone'
-                ? 'Taken back'
-                : outcome.status === 'undo-refused'
-                  ? 'Not taken back'
-                  : 'Not finished'}
-          </h3>
-          {outcome.message && <p>{outcome.message}</p>}
-          {outcome.undo && <p className="muted small">{outcome.undo}</p>}
-          {outcome.status === 'done' && outcome.undoText && <p className="small">{outcome.undoText}</p>}
-          {outcome.status === 'done' && (
-            <div className="importer-after">
-              <button type="button" className="outline" onClick={() => void undo()} disabled={busy}>
-                Undo
-              </button>
-              <button type="button" className="outline" onClick={dropMore} disabled={busy}>
-                Drop more
-              </button>
-            </div>
-          )}
-          {tests && <CopyTests tests={tests} />}
-          {outcome.status === 'done' && (
-            <p className="muted small">
-              Before you switch the handheld off, close the game and use the handheld's own Shut down. Taking the card out while the handheld is on can lose files that were not yet written.
-            </p>
-          )}
-        </section>
-      )}
     </div>
   )
 }
