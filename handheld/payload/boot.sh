@@ -333,11 +333,23 @@ allowed_entry() { # kind group a b c d
       case "$c" in -) ;; *) return 1 ;; esac
       ;;
     ovnew) is_override_file "$a" || return 1 ;;
+    bordnew)
+      is_border_file "$a" || return 1
+      case "$d" in ''|*[!0-9a-f]*) return 1 ;; esac
+      [ "${#d}" -eq 64 ] || return 1
+      ;;
+    rmpnew)
+      is_remap_file "$a" || return 1
+      case "$d" in ''|*[!0-9a-f]*) return 1 ;; esac
+      [ "${#d}" -eq 64 ] || return 1
+      ;;
     ovkey)
       is_override_file "$a" || return 1
       case "$b" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac
       if [ "$b" = video_shader ]; then
         shader_device_path_ok "$c" || return 1
+      elif [ "$b" = input_overlay ]; then
+        overlay_cfg_path_ok "$c" || return 1
       else
         case "$c" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac
       fi
@@ -424,6 +436,16 @@ undo_entry() { # kind group a b c d
       fi
       # Removed only when nothing is left in it. A file with the person's own lines in it is kept.
       if [ -f "$a" ] && [ ! -L "$a" ] && ! grep -q '[^[:space:]]' "$a"; then rm -f -- "$a" || return 1; fi
+      ;;
+    rmpnew|bordnew)
+      # Removed only while it still holds what the app wrote. A file the person changed is kept and reported.
+      # A copy left by a power cut before the swap (the .rk3326-tmp file) goes too, when it is the one the app wrote.
+      tmp="$a.rk3326-tmp"
+      if [ -f "$tmp" ] && [ ! -L "$tmp" ] && [ "$(file_sha "$tmp")" = "$d" ]; then rm -f -- "$tmp" || return 1; fi
+      [ -e "$a" ] || [ -L "$a" ] || return 0
+      if [ -f "$a" ] && [ ! -L "$a" ] && [ "$(file_sha "$a")" = "$d" ]; then rm -f -- "$a" || return 1; return 0; fi
+      say "left alone a remap file that was changed after the app made it"
+      return 0
       ;;
     ovkey)
       # Takes back exactly the line the app added. A line the person changed is left alone and the entry is dropped.
@@ -1778,6 +1800,285 @@ apply_core_overrides() {
   done
   write_choice_notes
   return 0
+}
+
+# ---- Button layouts (set in the app): RetroArch remap files, per console, per folder or per game ----
+
+# The card's layouts: one line per layout, "scope<TAB>core<TAB>target<TAB>v0,...,v15" (see src/core/button-layouts.ts).
+# Each file is config/remaps/<core>/<name>.rmp in every RetroArch folder: <core> for a console, the folder or the game
+# name for the others. RetroArch reads the game file first, then the folder, then the core.
+LAYOUT_CHOICE="$CARD/button-layouts.txt"
+REMAP_NAMES=(b y select start up down left right a x l r l2 r2 l3 r3)
+
+# A core name RetroArch uses (its corename), 1 to 41 characters: letters, digits, space, plus, underscore, dash.
+layout_core_ok() {
+  printf '%s' "$1" | grep -qE '^[A-Za-z0-9][A-Za-z0-9 +_-]{0,40}$'
+}
+
+# A folder or game name: starts with a letter or digit, no "..", at most 120 characters. No slash, no quote, no control.
+layout_target_ok() {
+  printf '%s' "$1" | grep -qE "^[A-Za-z0-9][A-Za-z0-9 ._()&'+-]{0,119}$" || return 1
+  case "$1" in *..*) return 1 ;; esac
+  return 0
+}
+
+# True for a remap file this app may write: <config>/remaps/<core>/<name>.rmp under /home/ark/.config/, not a link.
+is_remap_file() {
+  case "$1" in *..*) return 1 ;; "$FS"/home/ark/.config/*) ;; *) return 1 ;; esac
+  [ "$(basename -- "${1%/*/*}")" = remaps ] || return 1
+  case "$(basename -- "$1")" in *.rmp) ;; *) return 1 ;; esac
+  layout_core_ok "$(basename -- "${1%/*}")" || return 1
+  [ ! -L "$1" ] && [ ! -L "${1%/*}" ] && [ ! -L "${1%/*/*}" ]
+}
+
+# Writes one layout file for one RetroArch folder. A file that is already there is never replaced: it is reported and
+# left alone. The journal line is written before the file, with its checksum, so undo removes it only while it is unchanged.
+remap_write() { # config-dir core name group values
+  local dir="$1" core="$2" name="$3" group="$4" values="$5" f made tmp sha i
+  local -a vals=()
+  f="$dir/remaps/$core/$name.rmp"
+  IFS=, read -ra vals <<< "$values"
+  if [ -e "$f" ] || [ -L "$f" ]; then
+    CHOICE_NOTES+=("Button layout: $core already has a remap file for $name, so nothing was written for it. It is left as it is.")
+    return 0
+  fi
+  is_remap_file "$f" || return 1
+  is_override_dir "$dir" || return 1
+  for made in "$dir" "$dir/remaps" "$dir/remaps/$core"; do
+    if [ ! -e "$made" ]; then
+      mkdir -- "$made" || return 1
+      journal mkdir "$group" "$made" - - - || return 1
+    fi
+  done
+  [ -d "$dir/remaps/$core" ] && [ ! -L "$dir/remaps/$core" ] || return 1
+  tmp="$f.rk3326-tmp"
+  : > "$tmp" || return 1
+  for i in "${!REMAP_NAMES[@]}"; do
+    printf 'input_player1_btn_%s = "%s"\n' "${REMAP_NAMES[$i]}" "${vals[$i]}" >> "$tmp" || { rm -f -- "$tmp"; return 1; }
+  done
+  flush "$tmp"
+  sha=$(file_sha "$tmp")
+  journal rmpnew "$group" "$f" - - "$sha" || { rm -f -- "$tmp"; return 1; }
+  mv -f -- "$tmp" "$f" || { rm -f -- "$tmp"; return 1; }
+  return 0
+}
+
+# Applies button-layouts.txt. A missing file takes back every layout the app wrote. A damaged file, a line that is not
+# allowed, or a layout that leaves Select (the menu shortcut) or Start without a button changes nothing, and says why.
+apply_button_layouts() {
+  apply_button_layouts_card
+  write_choice_notes
+}
+
+apply_button_layouts_card() {
+  local line scope core target list cfg dir tag n name group
+  local -a rows=() vals=()
+  local -a seen=()
+  if [ ! -e "$LAYOUT_CHOICE" ] && [ ! -L "$LAYOUT_CHOICE" ]; then
+    restore_matching 'rmp:*'
+    return 0
+  fi
+  if [ -L "$LAYOUT_CHOICE" ] || [ ! -f "$LAYOUT_CHOICE" ] || [ "$(wc -c < "$LAYOUT_CHOICE" | tr -d ' ')" -gt 8192 ]; then
+    CHOICE_NOTES+=("Button layouts: button-layouts.txt is not a plain file this app reads, so nothing was changed.")
+    return 0
+  fi
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    [ -n "$line" ] || continue
+    IFS=$'\t' read -r scope core target list extra <<< "$line"
+    if [ -n "$extra" ] || [ -z "$list" ]; then
+      CHOICE_NOTES+=("Button layouts: a line in button-layouts.txt is not in the right form, so nothing was changed.")
+      return 0
+    fi
+    case "$scope" in core) [ "$target" = - ] || { CHOICE_NOTES+=("Button layouts: a console layout must have - as its target, so nothing was changed."); return 0; } ;;
+      folder|game) layout_target_ok "$target" || { CHOICE_NOTES+=("Button layouts: a name in button-layouts.txt is not allowed, so nothing was changed."); return 0; } ;;
+      *) CHOICE_NOTES+=("Button layouts: a scope in button-layouts.txt is not known, so nothing was changed."); return 0 ;;
+    esac
+    layout_core_ok "$core" || { CHOICE_NOTES+=("Button layouts: a core name in button-layouts.txt is not allowed, so nothing was changed."); return 0; }
+    IFS=, read -ra vals <<< "$list"
+    [ "${#vals[@]}" -eq 16 ] || { CHOICE_NOTES+=("Button layouts: a layout in button-layouts.txt needs 16 buttons, so nothing was changed."); return 0; }
+    n=0; seen=()
+    for v in "${vals[@]}"; do
+      case "$v" in -1) ;; ''|*[!0-9]*) n=-1; break ;; *) [ "$v" -le 15 ] || { n=-1; break; } ;; esac
+      if [ "$v" != -1 ]; then
+        case " ${seen[*]} " in *" $v "*) n=-1; break ;; esac
+        seen+=("$v")
+      fi
+    done
+    if [ "$n" = -1 ]; then
+      CHOICE_NOTES+=("Button layouts: a layout in button-layouts.txt has a button number that is not allowed, so nothing was changed.")
+      return 0
+    fi
+    if [ "${vals[2]}" = -1 ] || [ "${vals[3]}" = -1 ]; then
+      CHOICE_NOTES+=("Button layouts: a layout leaves Select (the menu shortcut) or Start without a button, so nothing was changed.")
+      return 0
+    fi
+    rows+=("$scope"$'\t'"$core"$'\t'"$target"$'\t'"$list")
+  done < "$LAYOUT_CHOICE"
+  # Everything the app wrote before is taken back, newest first, then the card's layouts are written.
+  restore_matching 'rmp:*'
+  for line in "${rows[@]}"; do
+    IFS=$'\t' read -r scope core target list <<< "$line"
+    if [ "$scope" = core ]; then name="$core"; else name="$target"; fi
+    for cfg in "${RETROARCH_CFGS[@]}"; do
+      tag=${cfg%/retroarch.cfg}; tag=${tag##*/}
+      dir=$(override_config_dir "$cfg")
+      if [ -z "$dir" ]; then
+        CHOICE_NOTES+=("Button layout for $name in $tag: the config folder in $tag/retroarch.cfg is not one this app accepts, so nothing was written.")
+        continue
+      fi
+      group="rmp:$tag:$scope:$core:$name"
+      remap_write "$dir" "$core" "$name" "$group" "$list" ||
+        CHOICE_NOTES+=("Button layout for $name in $tag could not be written. The file is left as it was.")
+    done
+  done
+  return 0
+}
+
+# ---- Borders (set in the app): one PNG per console, copied to RetroArch's overlay folder, set in that console's override ----
+
+# The consoles the card may list, and the file stem for each on the card and on the handheld (src/core/border.ts).
+BORDER_LIST_FILE="$CARD/borders.txt"
+border_slug_of() {
+  case "$1" in
+    FCEUmm) printf '%s\n' fceumm ;;
+    Snes9x) printf '%s\n' snes9x ;;
+    Gambatte) printf '%s\n' gambatte ;;
+    "Genesis Plus GX") printf '%s\n' genesis_plus_gx ;;
+    *) return 1 ;;
+  esac
+}
+
+# The overlay .cfg the app writes. It must match src/core/border.ts (borderCfgText) exactly, or the card's copy is refused.
+border_cfg_text() { # slug
+  printf 'overlays = 1\noverlay0_overlay = "%s.png"\noverlay0_full_screen = true\noverlay0_descs = 0\n' "$1"
+}
+
+# A PNG of the size its list row names (width height), at most 2 MB, that is a plain file (the signature and the IHDR
+# size are read here).
+border_png_ok() { # file width height
+  local size
+  [ -f "$1" ] && [ ! -L "$1" ] || return 1
+  size=$(wc -c < "$1" | tr -d ' ') || return 1
+  [ "$size" -le 2097152 ] || return 1
+  [ "$(head -c 8 -- "$1" | od -An -tx1 | tr -d ' \n')" = 89504e470d0a1a0a ] || return 1
+  [ "$(od -An -tx1 -j16 -N8 -- "$1" | tr -d ' \n')" = "$(printf '%08x%08x' "$2" "$3")" ] || return 1
+}
+
+# One row of borders.txt: "Core<TAB>640x480<TAB>original". The screen must be one of the two the app knows, and the shape
+# one of its three. Sets BORDER_CORE, BORDER_W and BORDER_H; fails for any other row (nothing is then copied).
+border_row_ok() { # line
+  local size shape extra
+  BORDER_CORE= BORDER_W= BORDER_H=
+  IFS=$'\t' read -r BORDER_CORE size shape extra <<< "$1" || return 1
+  [ -n "$BORDER_CORE" ] && [ -n "$shape" ] && [ -z "$extra" ] || return 1
+  case "$size" in 640x480) BORDER_W=640; BORDER_H=480 ;; 480x320) BORDER_W=480; BORDER_H=320 ;; *) return 1 ;; esac
+  case "$shape" in original|fill|integer) ;; *) return 1 ;; esac
+}
+
+# The overlay folder for one RetroArch folder: <config>/overlay/rk3326-studio, under /home/ark/.config/, not a link.
+border_dir() { # retroarch.cfg
+  local base="${1%/retroarch.cfg}"
+  case "$base" in "$FS"/home/ark/.config/?*) ;; *) return 1 ;; esac
+  case "$base" in *..*) return 1 ;; esac
+  [ ! -L "$base/overlay" ] && [ ! -L "$base/overlay/rk3326-studio" ] || return 1
+  printf '%s\n' "$base/overlay/rk3326-studio"
+}
+
+# True for a file this app may copy into the overlay folder: <slug>.png or <slug>.cfg for one of the four consoles.
+is_border_file() {
+  local n
+  case "$1" in *..*) return 1 ;; esac
+  n=$(basename -- "$1")
+  case "$n" in fceumm.png|fceumm.cfg|snes9x.png|snes9x.cfg|gambatte.png|gambatte.cfg|genesis_plus_gx.png|genesis_plus_gx.cfg) ;; *) return 1 ;; esac
+  [ "$(basename -- "${1%/*}")" = rk3326-studio ] && [ "$(basename -- "${1%/*/*}")" = overlay ] || return 1
+  case "${1%/*/*/*}" in "$FS"/home/ark/.config/?*) ;; *) return 1 ;; esac
+  [ ! -L "$1" ] && [ ! -L "${1%/*}" ] && [ ! -L "${1%/*/*}" ]
+}
+
+# The overlay key the app sets: the .cfg in the handheld's own folder, named by the path RetroArch reads.
+overlay_cfg_path_ok() {
+  printf '%s' "$1" | grep -qE '^/home/ark/\.config/retroarch(32)?/overlay/rk3326-studio/(fceumm|snes9x|gambatte|genesis_plus_gx)\.cfg$'
+}
+
+# Copies one file from the card into the overlay folder and journals it first (with its checksum). A file already there
+# is never replaced: it is reported and left alone.
+border_copy() { # src dest group
+  local src="$1" dest="$2" group="$3" tmp sha
+  if [ -e "$dest" ] || [ -L "$dest" ]; then
+    CHOICE_NOTES+=("Border: $(basename -- "$dest") is already in the overlay folder, so the border was not copied. It is left as it is.")
+    return 1
+  fi
+  is_border_file "$dest" || return 1
+  tmp="$dest.rk3326-tmp"
+  cp -- "$src" "$tmp" || { rm -f -- "$tmp"; return 1; }
+  flush "$tmp"
+  sha=$(file_sha "$tmp")
+  journal bordnew "$group" "$dest" - - "$sha" || { rm -f -- "$tmp"; return 1; }
+  mv -f -- "$tmp" "$dest" || { rm -f -- "$tmp"; return 1; }
+}
+
+# Applies borders.txt: every console listed gets its PNG and .cfg copied, and its override file gets the overlay keys.
+# A missing list takes back every border the app set. A damaged list or file changes nothing and says why.
+apply_borders() {
+  local line core slug rel cfg dir tag made f
+  local -a cores=()
+  if [ ! -e "$BORDER_LIST_FILE" ] && [ ! -L "$BORDER_LIST_FILE" ]; then
+    restore_matching 'border:*'
+    return 0
+  fi
+  if [ -L "$BORDER_LIST_FILE" ] || [ ! -f "$BORDER_LIST_FILE" ] || [ "$(wc -c < "$BORDER_LIST_FILE" | tr -d ' ')" -gt 1024 ]; then
+    CHOICE_NOTES+=("Borders: borders.txt is not a plain file this app reads, so nothing was changed.")
+    apply_borders_card_done
+    return 0
+  fi
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    [ -n "$line" ] || continue
+    border_row_ok "$line" || { CHOICE_NOTES+=("Borders: a row in borders.txt is not one this app writes, so nothing was changed."); apply_borders_card_done; return 0; }
+    core=$BORDER_CORE
+    slug=$(border_slug_of "$core") || { CHOICE_NOTES+=("Borders: a console in borders.txt is not one this app takes, so nothing was changed."); apply_borders_card_done; return 0; }
+    rel="$CARD/border-$slug.png"
+    if ! border_png_ok "$rel" "$BORDER_W" "$BORDER_H" || [ -L "$CARD/border-$slug.cfg" ] || [ "$(cat -- "$CARD/border-$slug.cfg" 2>/dev/null)" != "$(border_cfg_text "$slug")" ]; then
+      CHOICE_NOTES+=("Borders: the border for $core is damaged or not the size its row names, so nothing was changed.")
+      apply_borders_card_done
+      return 0
+    fi
+    cores+=("$core")
+  done < "$BORDER_LIST_FILE"
+  # Everything the app set before is taken back first; then the list is written again.
+  restore_matching 'border:*'
+  for core in "${cores[@]}"; do
+    slug=$(border_slug_of "$core")
+    for cfg in "${RETROARCH_CFGS[@]}"; do
+      tag=${cfg%/retroarch.cfg}; tag=${tag##*/}
+      dir=$(border_dir "$cfg") || { CHOICE_NOTES+=("Border for $core in $tag: the overlay folder is not one this app accepts, so nothing was written."); continue; }
+      made=""
+      for f in "${cfg%/retroarch.cfg}/overlay" "$dir"; do
+        if [ ! -e "$f" ]; then
+          mkdir -- "$f" || { made=x; break; }
+          journal mkdir "border:$tag:$core" "$f" - - - || { made=x; break; }
+        fi
+      done
+      [ -z "$made" ] || { CHOICE_NOTES+=("Border for $core in $tag could not be copied. The files are left as they were."); continue; }
+      border_copy "$CARD/border-$slug.png" "$dir/$slug.png" "border:$tag:$core" || continue
+      border_copy "$CARD/border-$slug.cfg" "$dir/$slug.cfg" "border:$tag:$core" || continue
+      local_override_dir=$(override_config_dir "$cfg")
+      if [ -z "$local_override_dir" ]; then
+        CHOICE_NOTES+=("Border for $core in $tag: the config folder in $tag/retroarch.cfg is not one this app accepts, so nothing was set.")
+        continue
+      fi
+      override_add "border:$tag:$core" "$local_override_dir" "$core" "$local_override_dir/$core/$core.cfg" "$tag" \
+        "input_overlay_enable=true" "input_overlay=/home/ark/.config/$tag/overlay/rk3326-studio/$slug.cfg" ||
+        CHOICE_NOTES+=("Border for $core could not be set in $tag. The file is left as it was.")
+    done
+  done
+  apply_borders_card_done
+  return 0
+}
+
+apply_borders_card_done() {
+  write_choice_notes
 }
 
 # ---- Screen effects: the presets on this handheld, listed on the card for the desktop app ----
@@ -3583,6 +3884,8 @@ before_stage() {
   apply_ui_mode
   apply_console_menu
   apply_core_overrides
+  apply_button_layouts
+  apply_borders
   apply_timezone
   apply_clock
   apply_theme

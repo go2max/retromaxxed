@@ -240,3 +240,49 @@
 .effect-gone { opacity: 0.6; }
 /* Leave room on the right: four columns at 640 px would otherwise touch the edge of the card. */
 .effect-setting .shape-options { padding-right: 0.75rem; box-sizing: border-box; }
+
+/* Button layouts: the picture of the handheld's buttons. Plain outlines, text only, works with the keyboard. */
+.button-picture {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(3.5rem, 1fr));
+  grid-template-areas:
+    "l2 l r r2"
+    "up left right down"
+    "y x b a"
+    "select . . start"
+    "l3 . . r3";
+  gap: 0.5rem;
+  max-width: 28rem;
+  margin: 1.5rem 0;
+}
+.picture-button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0.5rem;
+  border: 1px solid currentColor;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.picture-button.is-picked {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.layout-target .layout-fields { margin-top: 0.75rem; }
+.game-pick { margin-top: 0.75rem; max-width: 36rem; }
+.game-pick input[type="search"] { display: block; width: 100%; margin: 0.25rem 0 0.5rem; }
+.game-choices { list-style: none; margin: 0; padding: 0; max-height: 18rem; overflow-y: auto; border: 1px solid currentColor; border-radius: 0.5rem; }
+.game-choices li + li { border-top: 1px solid currentColor; }
+.game-choice { display: block; width: 100%; padding: 0.5rem 0.75rem; border: 0; border-radius: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.game-choice-title { display: flex; justify-content: space-between; gap: 0.75rem; }
+.game-choice[aria-pressed="true"] { background: var(--line); }
+.game-chosen { font-weight: 600; white-space: nowrap; }
+.layout-job { margin: 0.75rem 0; }
+
+/* Borders: the preview is the border over a grey game picture, drawn on a 640 by 480 screen. */
+.border-preview { margin: 1.5rem 0; max-width: 28rem; }
+.border-screen { position: relative; width: 100%; aspect-ratio: 4 / 3; border: 1px solid currentColor; overflow: hidden; }
+.border-game { position: absolute; background: currentColor; opacity: 0.35; }
+.border-png { position: absolute; inset: 0; width: 100%; height: 100%; }

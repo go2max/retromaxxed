@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { ButtonLayoutContext, type LayoutStart } from './button-layout-start'
 import { CardCleanup } from './CardCleanup'
 import { matchSectionShortcut, shortcutLines } from '../../core/shortcuts'
 import type { AfterEject, CardLayout, CardReport, ChangeCheck, DtbFile, DtbProblem, Partition, ScreenResult } from '../../core/types'
@@ -650,6 +651,8 @@ export function Report({
   kind?: KindProps
 }) {
   const [tab, setTab] = useState<TabId>(openTool !== null ? 'tools' : 'overview')
+  // A game's "Button layout" link: the Handheld tab opens with that game chosen.
+  const [layoutStart, setLayoutStart] = useState<LayoutStart | null>(null)
   // A tool open on the Tools tab shows its own help line; the card page's line is left out then.
   const [toolOpen, setToolOpen] = useState(openTool !== null)
   useEffect(() => {
@@ -878,16 +881,18 @@ export function Report({
             />
           ),
           games: (
-            <GamesTab
-              driveId={report.driveId}
-              view={games}
-              artwork={artwork}
-              changes={changes}
-              cheats={cheats}
-              problems={problems}
-              onOpenBackup={showBackup}
-              onShowHistory={showHistory}
-            />
+            <ButtonLayoutContext.Provider value={(start) => { setLayoutStart(start); setTab('handheld') }}>
+              <GamesTab
+                driveId={report.driveId}
+                view={games}
+                artwork={artwork}
+                changes={changes}
+                cheats={cheats}
+                problems={problems}
+                onOpenBackup={showBackup}
+                onShowHistory={showHistory}
+              />
+            </ButtonLayoutContext.Provider>
           ),
           saves: (
             <SavesTab
@@ -901,7 +906,7 @@ export function Report({
             />
           ),
           backup: <BackupTab driveId={report.driveId} view={backup} busy={changes.applying || changes.undoing !== null} checks={checks} />,
-          handheld: <HandheldTab view={handheld} driveId={report.driveId} onOpenBackup={showBackup} onOpenGames={() => setTab('games')} />,
+          handheld: <HandheldTab view={handheld} driveId={report.driveId} onOpenBackup={showBackup} onOpenGames={() => setTab('games')} layoutStart={layoutStart} />,
           play: (
             <PlayTab
               view={play}
