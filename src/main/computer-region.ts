@@ -1,5 +1,5 @@
 import { app, ipcMain } from 'electron'
-import { regionForCountry } from '../core/computer-region'
+import { countryFromLocale, regionForCountry } from '../core/computer-region'
 
 /** What this computer's settings say: the country code and the region it most likely means. Read only. */
 export interface ComputerRegion {
@@ -10,7 +10,8 @@ export interface ComputerRegion {
 export function computerRegion(): ComputerRegion {
   let country: string | null = null
   try {
-    country = app.getLocaleCountryCode() || null
+    // The system's country first. Some systems give none: then the country in the locale, such as "en-US", is used.
+    country = app.getLocaleCountryCode() || countryFromLocale(app.getLocale()) || null
   } catch {
     country = null
   }

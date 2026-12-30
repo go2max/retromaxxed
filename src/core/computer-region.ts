@@ -17,3 +17,10 @@ export function regionForCountry(code: string | null | undefined): string | null
   if (EUROPE.has(upper)) return 'Europe'
   return null
 }
+
+/** The country part of a locale such as "en-US" or "pt-BR" (the two-letter part after the language). Null when there is none. */
+export function countryFromLocale(locale: string | null | undefined): string | null {
+  if (typeof locale !== 'string') return null
+  const match = /^[a-z]{2,3}[-_]([A-Za-z]{2})(?=[-_.@]|$)/.exec(locale.trim())
+  return match ? match[1]!.toUpperCase() : null
+}

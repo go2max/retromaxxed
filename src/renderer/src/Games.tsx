@@ -684,7 +684,6 @@ function GameRow({
         </span>
       </div>
       <span className="row-side">
-        {game.hasSave && <span className="muted figure">Has a save</span>}
         {cheats.supports(game.consoleFolder) && (
           <button type="button" className="link small" data-cheats={game.id} aria-label={`Cheats for ${game.title}`} onClick={() => onCheats(game)}>
             Cheats
