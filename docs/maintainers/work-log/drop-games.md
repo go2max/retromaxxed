@@ -18,21 +18,23 @@ A "Drop games here" box at the top of the Games tab, with a "Choose files" butto
 - The first preview is recorded the way the plan action records it. Before, Copy after a fresh choose was refused, because the signatures had different shapes.
 - A drop row stops the page's drop handler, so a picture drop and a games drop never both run.
 
+## Open questions do not block
+Copy adds the ready games at once; a file with an open question stays listed under the one button, and is added after it is answered.
+
 ## Not done
-- Zips: the one kind of game inside a zip is not read (no listing of archives for this yet). Zips are sorted by their file type only.
-- Disc files (.bin, .iso, .chd, .cue) are not read by the disc readers. They use the one question per type.
-- No card open: the box is only on the Games tab, so a drop elsewhere does nothing.
-- While a copy runs, a drop on the Add games screen is refused by the busy flag, but no sentence says "wait" yet.
-- Undo and "Drop more" buttons on the end screen: Undo is in History and the Games list notice; no new button.
-- The sorted list and the end state were not captured in the real app with a real drop. A headless drop has no computer paths, so the screenshots used the Choose files route with the file dialog answered by the script.
+- Only .zip is listed for its contents. 7z is not listed (its reader needs the 7-Zip helper), so 7z files are questions.
+- Discs: only a PlayStation boot name decides, and only when the console takes that file type (psx does not take .bin, so a lone .bin stays a question). CHD and CUE are not read for their contents.
+- A drop during a copy waits only on the Add games screen; from another tab the copy's screen may be gone and the drop starts a new plan.
+- The end state has Undo and Drop more; the disc path has no end-to-end test (only the rule and the planner).
 
 ## Tested
 - `test/games-drop.test.ts`: drop check (bad input, too many, `..`, card path with slashes and case), walk with fake computer (left-out counts, depth, file limit, read errors), console by folder name, one question per type, the person's choice wins. A mutated card check fails the test.
 - `test/game-drop-tool.test.ts`: card path refused, folder sorted and left-over line, second drop added, copy bytes and Undo, unstaged drop refused, folder with no games refused.
 - House tests (card-writers, filling-in-fields, always-asked, help-coverage, help-word-links, theme-contrast, temp-folders, tools-folder, handheld-*, guide-names, css-braces, renderer-no-node, app-name) pass. tsc, build, `scripts/check-start.mjs` pass.
-- Pictures: `work/drop/empty-light-1080.png`, `drag-light-1080.png`, `sorted-light-1080.png`, `sorted-dark-640.png` under the scratchpad.
+- Real drop: `work/drop/shots2.mjs` drops real files (from a file input, so the preload gets their paths) on the Games page: a question stays open, answering adds the rest, Undo takes them back, a picture dropped on a row opens the picture change, and a drop with no card says to open one. Pictures under `work/drop/`.
 
 ## If this breaks, look at
 - A drop does nothing: `dropGames` in `src/preload/index.ts` (the path list) and `onDrop` in `Games.tsx`.
+- Zip or disc goes to the wrong place (it should be a question): `contentsOf` in `game-importer.ts`, `game-contents.ts`.
 - A folder's games go to the wrong console: `consoleForFolderName` and the `folder-name` branch in `planImport`.
 - Copy says "Preview again": `choose` in `game-importer.ts` must record the same signature as `planAction`.

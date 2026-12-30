@@ -38,6 +38,12 @@ export function App() {
   const lastStates = useRef(new Map<string, string>())
   const [listFailed, setListFailed] = useState(false)
   const [report, setReport] = useState<CardReport | null>(null)
+  // Said when files are dropped with no card open. Cleared when a card opens.
+  const [dropNote, setDropNote] = useState<string | null>(null)
+  // A card opening takes the note away, however it was opened.
+  useEffect(() => {
+    if (report !== null) setDropNote(null)
+  }, [report])
   /** Card pages kept mounted (hidden) while a tool is open on them or a job runs there. Oldest first. */
   const [kept, setKept] = useState<CardReport[]>([])
   /** A card that was taken out while its page is open: its last result stays, and nothing can be written. */
@@ -429,7 +435,24 @@ export function App() {
         </div>
       </aside>
 
-      <main aria-live="polite" aria-busy={scanning}>
+      <main
+        aria-live="polite"
+        aria-busy={scanning}
+        onDragOver={(event) => {
+          if (Array.from(event.dataTransfer.types).includes('Files')) event.preventDefault()
+        }}
+        onDrop={(event) => {
+          // With a card open, the Games tab takes the drop. With none, say what to do.
+          if (!Array.from(event.dataTransfer.types).includes('Files') || report !== null) return
+          event.preventDefault()
+          setDropNote('Open a card first, then drop your games.')
+        }}
+      >
+        {dropNote && (
+          <p className="callout" role="status">
+            {dropNote}
+          </p>
+        )}
         {helpScreen}
         <div hidden={helpView !== null}>
         <CrashBanner />

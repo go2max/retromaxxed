@@ -218,7 +218,7 @@ export function GamesTab({ driveId, view, artwork, changes, cheats, problems, on
         <h3 id="drop-games-title">Drop games here</h3>
         <p className="muted small">Files, folders or zips. They are sorted into the right console.</p>
         <div className="drop-games-action">
-          <button type="button" onClick={() => onAddGames('choose')}>
+          <button type="button" className="outline" onClick={() => onAddGames('choose')}>
             Choose files
           </button>
         </div>
