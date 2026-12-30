@@ -149,7 +149,9 @@ async function writeLogFile(path: string, card: string, mine: Array<{ note: Writ
     await mkdir(path.replace(/[\\/][^\\/]*$/, ''), { recursive: true })
     await writeVerified({ path, data: Buffer.from(JSON.stringify(out, null, 2) + '\n', 'utf8'), overwrite: true })
     return mine.length
-  } catch {
+  } catch (error) {
+    // Not shown on the card's screen; kept in the computer's log so a missing list can be traced.
+    console.error('written-log: the what-was-written list could not be kept', path, error)
     return 0
   }
 }
