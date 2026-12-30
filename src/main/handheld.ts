@@ -4,7 +4,8 @@ import { basename, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { applyGameFix } from '../core/game-fix'
 import { registerRecipeIpc } from './fix-recipe-ipc'
-import { computerDuplicateChoices } from './computer-region'
+import { duplicateChoicesFor } from './computer-region'
+import { validChosenDuplicates } from '../core/duplicate-choices'
 import { checkGamesWithStats } from '../core/game-check'
 import { cleanLastPlayed, planLastPlayed } from '../core/last-played'
 import { buildMenuCsv, readMenuStats } from '../core/menu-stats'
@@ -467,9 +468,11 @@ export function registerHandheld(deps: HandheldDeps): void {
     })
   })
 
-  ipcMain.handle('handheld:save', (_event, id: unknown, settings: unknown, version: unknown, choices: unknown, removeCopies: unknown) => {
+  ipcMain.handle('handheld:save', (_event, id: unknown, settings: unknown, version: unknown, choices: unknown, removeCopies: unknown, duplicates: unknown) => {
     if (!isSettings(settings) || (version !== null && typeof version !== 'string')) throw new Error('Invalid settings')
     if (typeof removeCopies !== 'boolean') throw new Error('Invalid settings')
+    const picked = validChosenDuplicates(duplicates)
+    if (picked === null) throw new Error('Invalid settings')
     if (typeof choices !== 'object' || choices === null || Array.isArray(choices)) throw new Error('Invalid settings')
     const chosen = choices as Record<string, string>
     return locked(deps, async () => {
@@ -484,7 +487,7 @@ export function registerHandheld(deps: HandheldDeps): void {
       }
       const before = await readHandheld(drive)
       // The answer to the first question goes into the same save, so the card's helper and the app agree.
-      const outcome = await saveSettings(drive, settings, version, chosen, currentHelpLevel(), removeCopies, computerDuplicateChoices())
+      const outcome = await saveSettings(drive, settings, version, chosen, currentHelpLevel(), removeCopies, duplicateChoicesFor(picked))
       if (outcome.status === 'done') {
         const changed = SETTING_KEYS.filter((key) => JSON.stringify(before.settings[key]) !== JSON.stringify(settings[key]))
         const choiceIds = [...new Set([...Object.keys(before.choices), ...Object.keys(chosen)])].filter(

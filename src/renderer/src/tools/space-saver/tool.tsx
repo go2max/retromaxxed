@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { LineStatus, SpaceSaverReport, Sureness } from '../../../../core/space-saver'
+import { chosenDuplicates } from '../../duplicate-prefs'
 import { fileCount, formatSize } from '../../format'
 import type { ToolScreen, ToolScreenProps } from '../index'
 import './tool.css'
@@ -44,7 +45,7 @@ function Screen({ run }: ToolScreenProps) {
   const look = async () => {
     setLooking(true)
     setMessage(null)
-    const result = await run('look')
+    const result = await run('look', chosenDuplicates())
     setLooking(false)
     if (!result.ok) {
       setReport(null)

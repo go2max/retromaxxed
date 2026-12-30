@@ -1,5 +1,6 @@
 import { createContext, useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { REGIONS } from '../../core/duplicates'
+import { LANGUAGE_CHOICES } from '../../core/game-release'
 import { factsLine } from '../../core/facts-line'
 import { useDuplicateCopies } from './useDuplicateCopies'
 import { describeFilters, matchGames, searchGames } from '../../core/search'
@@ -302,12 +303,13 @@ function Listing({
   onPictureChanged: (message?: string) => void
   panel: { id: string; onClose: () => void } | null
 }) {
-  const { mode, text, consoles, region, regionSource, setConsoles, setRegion, clearFilters } = view
+  const { mode, text, consoles, region, regionSource, language, languageSource, setConsoles, setRegion, setLanguage, clearFilters } = view
   const adv = view.filters
   const gameNotes = useGameNotes(driveId)
   const deferredText = useDeferredValue(text)
   const filtering = deferredText.trim() !== '' || consoles.length > 0 || adv.active
   const preferId = useId()
+  const languageId = useId()
   // Ids the advanced filters let through. Null when none is on. While they are being read, nothing is listed.
   const allowed = adv.active && adv.result ? adv.result.ids : null
   const names = useMemo(() => {
@@ -326,7 +328,7 @@ function Listing({
     [library.games, deferredText, allowed, gameNotes.notes]
   )
   const textIds = textMatch.ids
-  const copies = useDuplicateCopies(driveId, library.games, region, mode === 'duplicates', changes.selected)
+  const copies = useDuplicateCopies(driveId, library.games, region, language, mode === 'duplicates', changes.selected)
   const [lastPlayed, setLastPlayed] = useState<Record<string, number>>({})
   useEffect(() => {
     let live = true
@@ -475,6 +477,22 @@ function Listing({
                   : regionSource === 'chosen'
                     ? 'Your choice.'
                     : "This computer's country isn't one the app knows, so pick your region."}
+              </p>
+              <label htmlFor={languageId}>Your language</label>
+              <select id={languageId} value={language} onChange={(event) => setLanguage(event.target.value)}>
+                <option value="">No preference</option>
+                {LANGUAGE_CHOICES.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+              <p className="muted small" aria-live="polite">
+                {languageSource === 'computer'
+                  ? `${language}, from this computer's settings. Change it here.`
+                  : languageSource === 'chosen'
+                    ? language === '' ? 'No preference.' : 'Your choice.'
+                    : "This computer's language isn't one the app knows, so pick one or leave No preference."}
               </p>
               {copies.message && (
                 <p className="warn-text small" role="alert">
