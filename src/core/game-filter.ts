@@ -1,3 +1,4 @@
+import { isStyle, styleNamed, stylesOf } from './game-styles'
 import { normaliseText } from './search'
 
 /*
@@ -329,15 +330,36 @@ function anyOf(wanted: string[], values: Known<string>): boolean {
   return valueYes(values, (v) => wanted.some((w) => sameText(w, v)))
 }
 
-/** The words, each found in at least one field. Names only by default. */
+/** The styles of a game, read from its genre. Empty when it has none. */
+function stylesOfGame(game: GameFacts): string[] {
+  return game.genre.state === 'value' ? stylesOf(game.genre.value) : []
+}
+
+/**
+ * The Style filter. A wanted value that is a style ("RPG") matches every genre text that names it, in any language.
+ * Any other value, as an older saved filter may hold, matches that genre text exactly.
+ */
+function genreMatches(wanted: string[], genre: Known<string>): boolean {
+  if (genre.state !== 'value') return false
+  const styles = stylesOf(genre.value)
+  return wanted.some((w) => {
+    const style = isStyle(w)
+    return style ? styles.includes(style) : sameText(w, genre.value)
+  })
+}
+
+/** The words, each found in at least one field. Names only by default. Typing a style alone, such as "rpg", also finds games of that style. */
 function textMatches(game: GameFacts, text: string, details: boolean): boolean {
   const words = normaliseText(text).split(' ').filter(Boolean)
   if (words.length === 0) return true
+  const named = styleNamed(text)
+  if (named && stylesOfGame(game).includes(named)) return true
   const fields: string[] = [game.title, stripExt(game.fileName)]
   if (details) {
     for (const k of [game.description, game.genre, game.developer, game.publisher] as Known<string>[]) {
       if (k.state === 'value') fields.push(k.value)
     }
+    fields.push(...stylesOfGame(game))
     if (game.tags.state === 'value') fields.push(...game.tags.value.map((tag) => tag.name))
     for (const k of [game.innerTitle, game.innerCode, game.innerMaker] as Known<string>[]) {
       if (k.state === 'value') fields.push(k.value)
@@ -363,7 +385,7 @@ export function matchGame(game: GameFacts, spec: FilterSpec, now: number): boole
   }
   if (spec.regions?.length && !game.regions.some((r) => spec.regions!.some((w) => sameText(w, r)))) return false
   if (spec.fileTypes?.length && !spec.fileTypes.includes(game.ext)) return false
-  if (spec.genres?.length && !anyOf(spec.genres, game.genre)) return false
+  if (spec.genres?.length && !genreMatches(spec.genres, game.genre)) return false
   if (spec.developers?.length && !anyOf(spec.developers, game.developer)) return false
   if (spec.publishers?.length && !anyOf(spec.publishers, game.publisher)) return false
   if (spec.yearFrom !== undefined || spec.yearTo !== undefined) {
@@ -425,7 +447,7 @@ export function criteriaOf(spec: FilterSpec, names: { console?: (folder: string)
   if (spec.tags?.length) add('tags', `Tag: ${spec.tags.join(' or ')}`, { tags: spec.tags })
   if (spec.regions?.length) add('regions', `Region: ${list(spec.regions)}`, { regions: spec.regions })
   if (spec.fileTypes?.length) add('fileTypes', `File type: ${list(spec.fileTypes)}`, { fileTypes: spec.fileTypes })
-  if (spec.genres?.length) add('genres', `Genre: ${list(spec.genres)}`, { genres: spec.genres })
+  if (spec.genres?.length) add('genres', `Style: ${list(spec.genres)}`, { genres: spec.genres })
   if (spec.developers?.length) add('developers', `Developer: ${list(spec.developers)}`, { developers: spec.developers })
   if (spec.publishers?.length) add('publishers', `Publisher: ${list(spec.publishers)}`, { publishers: spec.publishers })
   if (spec.yearFrom !== undefined || spec.yearTo !== undefined) {
@@ -541,6 +563,18 @@ export interface OptionCount {
  */
 export function optionCounts(games: GameFacts[], field: 'genre' | 'developer' | 'publisher', max = LIMITS.listValues): { options: OptionCount[]; total: number } {
   const byKey = new Map<string, { value: string; count: number }>()
+  if (field === 'genre') {
+    // Genres are offered as styles: one "RPG" in place of "Jogos de RPG", "Role-playing (RPG)" and "ROLE PLAYING GAMES".
+    for (const game of games) {
+      for (const style of stylesOfGame(game)) {
+        const entry = byKey.get(style) ?? { value: style, count: 0 }
+        entry.count++
+        byKey.set(style, entry)
+      }
+    }
+    const all = [...byKey.values()].sort((a, b) => b.count - a.count || a.value.localeCompare(b.value, 'en', { sensitivity: 'base' }))
+    return { options: all.slice(0, max), total: all.length }
+  }
   for (const game of games) {
     const known = game[field]
     if (known.state !== 'value') continue

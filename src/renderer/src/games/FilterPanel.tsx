@@ -297,8 +297,8 @@ export function FilterPanel({
           {ready && (
             <>
               <CheckList
-                legend="Genre"
-                noun="genre"
+                legend="Style"
+                noun="style"
                 options={summary!.genres.options}
                 total={summary!.genres.total}
                 selected={spec.genres}

@@ -96,7 +96,7 @@ describe('the Games filter tool', () => {
     }
     expect(r.status).toBe('ready')
     expect(r.ids).toEqual(['snes/Tom & Jerry (USA).sfc'])
-    expect(r.criteria).toEqual([{ key: 'genres', label: 'Genre: Action' }])
+    expect(r.criteria).toEqual([{ key: 'genres', label: 'Style: Action' }])
     expect(JSON.stringify(r)).not.toContain('SECRET-DESCRIPTION-TEXT')
   })
 
