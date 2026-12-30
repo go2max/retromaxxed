@@ -162,4 +162,33 @@ describe('a drop on the Games tab, end to end', () => {
     expect(await readdir(join(card, 'gba'))).toEqual([])
     expect(await act('undo')).toEqual({ status: 'refused', reason: 'Nothing was added here to take back.' })
   })
+
+  it('a zip with one kind of game inside goes to that console; a zip with two kinds is a question', async () => {
+    const yazl = await import('yazl')
+    const { createWriteStream } = await import('node:fs')
+    const make = (path: string, entries: string[]) =>
+      new Promise<void>((resolve, reject) => {
+        const zip = new yazl.ZipFile()
+        for (const name of entries) zip.addBuffer(Buffer.from(`${name} bytes`), name)
+        zip.end()
+        const out = createWriteStream(path)
+        zip.outputStream.pipe(out)
+        out.on('close', () => resolve())
+        out.on('error', reject)
+      })
+    const one = join(computer, 'Pack one.zip')
+    const two = join(computer, 'Pack two.zip')
+    await make(one, ['Mario.gba', 'readme.txt'])
+    await make(two, ['Mario.gba', 'Zelda.nes'])
+    await stageDrop(drive, [one, two])
+    const plan = await act('choose', { fromDrop: true })
+    expect(plan.status).toBe('ok')
+    const good = plan.items.find((i: { name: string }) => i.name === 'Pack one.zip')
+    expect(good).toMatchObject({ status: 'ready', console: 'Game Boy Advance', folderFrom: 'contents' })
+    const mixed = plan.items.find((i: { name: string }) => i.name === 'Pack two.zip')
+    expect(mixed.status).toBe('needs-choice')
+    expect(plan.needChoice.map((n: { ext: string }) => n.ext)).toEqual(['.zip'])
+    // Nothing is unpacked: the card has no folder made from the zip.
+    expect(await readdir(join(card, 'gba'))).toEqual([])
+  })
 })

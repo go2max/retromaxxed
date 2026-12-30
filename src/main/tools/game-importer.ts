@@ -16,6 +16,9 @@ import { rm, mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { freeBytesOf, isFat } from '../../core/archives'
 import { checkComplete } from '../../core/game-complete'
+import { contentsFolder, discContentFolder } from '../../core/game-contents'
+import { readDiscBoot } from '../../core/ps1-disc'
+import { listArchive } from '../../core/archives'
 import { allConsoles, consoleInfo, consoleName } from '../../core/consoles'
 import {
   crc32Update,
@@ -389,7 +392,8 @@ const choose: ToolAction = async (context, args) => {
     // Safe Files (#362): a checksum only. A warned file is not copied; a game with no answer goes on and says so.
     const digest = unreadable || seen !== info.size ? null : sha.digest('hex')
     const safety = digest === null ? null : await gateFile(digest, kindOfName(name))
-    files.push({ name, bytes: info.size, text, link: false, unreadable: unreadable || seen !== info.size, complete, safety, folderHint: hint })
+    const contentFolder = unreadable || seen !== info.size ? null : await contentsOf(abs, name, info.size)
+    files.push({ name, bytes: info.size, text, link: false, unreadable: unreadable || seen !== info.size, complete, safety, folderHint: hint, contentFolder })
     picks.push({ abs, bytes: info.size, crc32: crc, hint })
     if (digest !== null && safety?.warned) warnedSha.set(files.length - 1, digest)
   }
@@ -427,6 +431,36 @@ const choose: ToolAction = async (context, args) => {
   session.lastSignature = preview.plan.signature
   session.lastChoices = choicesKey({}, session.zipFolders, session.anyway)
   return publicPlan(preview.plan, planId, session, preview.zipped)
+}
+
+/**
+ * What a file's contents say its console is: the one kind of game inside a .zip (listed, never unpacked), or a disc's
+ * boot name. Null when unclear, or when the file can't be read. Never throws.
+ */
+async function contentsOf(abs: string, name: string, size: number): Promise<string | null> {
+  const ext = extname(name).toLowerCase()
+  if (ext === '.zip') {
+    const names = await listArchive(abs, 'zip', null).then((entries) => entries.map((e) => e.name)).catch(() => null)
+    return names === null ? null : contentsFolder(names, allConsoles())
+  }
+  if (ext === '.iso' || ext === '.bin') {
+    const handle = await open(abs, 'r').catch(() => null)
+    if (!handle) return null
+    try {
+      const boot = await readDiscBoot({
+        size,
+        read: async (offset, length) => {
+          const buf = Buffer.alloc(length)
+          const { bytesRead } = await handle.read(buf, 0, length, offset)
+          return buf.subarray(0, bytesRead)
+        },
+      }).catch(() => null)
+      return discContentFolder(boot)
+    } finally {
+      await handle.close().catch(() => undefined)
+    }
+  }
+  return null
 }
 
 /** Kinds of file the completeness check reads. Sheets are not here: they can't be checked without their files. */
