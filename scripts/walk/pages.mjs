@@ -42,10 +42,7 @@ async function openApp({ dir = null, sample = true } = {}) {
   await page.setViewportSize({ width: 1080, height: 900 })
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
-  await app.evaluate(({ ipcMain }) => {
-    ipcMain.removeHandler('update:get')
-    ipcMain.handle('update:get', () => ({ kind: 'none' }))
-  })
+  // update:get stays real here: this walk checks the switch for it. A made-up answer once made it look forgotten.
   await page.waitForTimeout(1200)
   const dismiss = page.getByRole('button', { name: /Not now|Later|Close/ })
   if (await dismiss.count()) await dismiss.first().click().catch(() => {})
