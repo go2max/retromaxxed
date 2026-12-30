@@ -17,6 +17,7 @@ export interface SaveVersion {
   source?: 'card' | 'wifi'
   /** For a Wi-Fi copy: "same", or "likely" (only the name fits, so it is never put back). */
   match?: 'same' | 'likely'
+  smaller?: boolean
 }
 
 /** A keep count waiting to be confirmed: lowering it would remove these older versions. */
