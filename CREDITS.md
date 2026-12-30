@@ -23,7 +23,7 @@ These are the `dependencies` in `package.json`. Their licence is taken from each
 | Name | Version | Licence | Address |
 | --- | --- | --- | --- |
 | 7-Zip, the `7za` program inside `7zip-bin` | 16.02 (as printed by `7za i`) | 7-Zip's own licence text: not found in the package. The wrapper `7zip-bin` is MIT. | https://www.7-zip.org |
-| Electron, the app's runtime (listed as a development dependency in `package.json`) | 45.8.2 | MIT (in its `package.json`). Licences of the parts it contains (Chromium, Node.js): not found. | https://www.electronjs.org |
+| Electron, the app's runtime (listed as a development dependency in `package.json`) | 45.8.3 | MIT (in its `package.json`). Licences of the parts it contains (Chromium, Node.js): not found. | https://www.electronjs.org |
 
 ## Data the app reads
 
