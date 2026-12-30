@@ -206,7 +206,7 @@ function plan(platform: NodeJS.Platform, drive: Drive, partition: Partition, sys
   if (platform === 'linux') {
     const device = partition.device ?? ''
     if (!isOwnPartition(device, drive.id)) {
-      return { ok: false, message: "This partition's name on the computer isn't one this app will use." }
+      return { ok: false, message: "This check needs a real card in a card reader. This one can't be checked here." }
     }
     const tool: CheckerTool = filesystem === 'FAT32' ? 'fsck.fat' : 'fsck.exfat'
     return { ok: true, tool, file: tool, args: ['-n', device], command: `${tool} -n ${device}`, device }

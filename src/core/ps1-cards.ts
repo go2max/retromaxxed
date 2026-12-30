@@ -298,8 +298,13 @@ export async function scanPsxFolder(
   let listing: { name: string; isFile: boolean }[]
   try {
     listing = (await readdir(folder, { withFileTypes: true })).map((d) => ({ name: d.name, isFile: d.isFile() }))
-  } catch {
-    return { ok: true, refusal: null, partition: partitionLabel, games: [], cards: [], fixes: [], notes: ['There is no psx folder on this card.'] }
+  } catch (error) {
+    // Only a folder that is not there counts as "no psx folder". Anything else (a file in its place, a read error)
+    // must not look like an empty card: it is refused, and the window offers Try again.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return { ok: true, refusal: null, partition: partitionLabel, games: [], cards: [], fixes: [], notes: ['There is no psx folder on this card.'] }
+    }
+    return { ok: false, refusal: 'The psx folder could not be read, so nothing is shown for it. Nothing was changed.', partition: partitionLabel, games: [], cards: [], fixes: [], notes: [] }
   }
   const files = listing.filter((e) => e.isFile).map((e) => e.name)
   const cardNames = files.filter((n) => CARD_EXT.includes(extOf(n)))

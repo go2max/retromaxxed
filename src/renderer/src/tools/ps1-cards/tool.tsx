@@ -100,9 +100,29 @@ function Screen({ run, openTool }: ToolScreenProps) {
     void look()
   }
 
-  if (problem) return <p className="small">{problem}</p>
+  // A failed or refused look gets "Try again": the screen would otherwise stay stuck until the tool is left.
+  const retry = (
+    <p>
+      <button type="button" className="outline" onClick={() => void look()}>
+        Try again
+      </button>
+    </p>
+  )
+  if (problem)
+    return (
+      <div>
+        <p className="small">{problem}</p>
+        {retry}
+      </div>
+    )
   if (!view) return <p className="muted small">Looking at the card…</p>
-  if (!view.ok) return <p className="small">{view.refusal}</p>
+  if (!view.ok)
+    return (
+      <div>
+        <p className="small">{view.refusal}</p>
+        {retry}
+      </div>
+    )
 
   return (
     <div className="ps1-cards">

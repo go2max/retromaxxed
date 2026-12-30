@@ -424,5 +424,12 @@ describe('not a supported file system', () => {
     const scan = await scanBytes(new Uint8Array(4096))
     expect(scan.status).toBe('not-fat')
     expect(scan.message).toMatch(/not FAT32 or exFAT/)
+    // The window names the file system from this field: a part that is not FAT must not say FAT32.
+    expect(scan.format).toBeNull()
+  })
+  it('a made-up text file is not named as FAT32 either', async () => {
+    const scan = await scanBytes(new TextEncoder().encode('This is not a card image.\n'.repeat(64)))
+    expect(scan.status).toBe('not-fat')
+    expect(scan.format).toBeNull()
   })
 })
