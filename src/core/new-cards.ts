@@ -469,9 +469,19 @@ const TITLES: Record<NewCardStep, string> = {
 /** Measured on one Mac with the owner's cards. "Roughly": the time depends on the card and the computer. */
 const TIMING = {
   'old-card': 'About 40 minutes for a 58 GB card, measured on one Mac. You can walk away while it runs.',
-  system: 'About 5 minutes. You can walk away while it runs.',
-  games: 'About 25 minutes for 39 GB, measured on one Mac. You can walk away while it runs.'
+  system: 'About 5 minutes. You can walk away while it runs.'
 } as const
+
+/** Measured rate for the games copy on one Mac: 39 GB in about 25 minutes. Used with the card's own size. */
+const GAMES_BYTES_PER_SECOND = 39e9 / (25 * 60)
+
+/** The games step's time from this job's size. Without a size, no old number is shown: only that it depends on the card. */
+export function gamesTiming(bytes: number | null): string {
+  if (bytes === null || bytes <= 0) return 'The time depends on the size of the card. You can walk away while it runs.'
+  const seconds = bytes / GAMES_BYTES_PER_SECOND
+  if (seconds < 60) return 'A few seconds. You can walk away while it runs.'
+  return `About ${Math.round(seconds / 60)} minutes for a ${sizeText(bytes)} card, measured on one Mac. You can walk away while it runs.`
+}
 
 /** The page for the state. Plain words only. Every quoted name is a button on this page (test/new-cards-page.test.ts). */
 export function pageFor(state: NewCardsState): PageView {
@@ -510,7 +520,7 @@ export function pageFor(state: NewCardsState): PageView {
     return {
       ...base,
       lines: cardLines(state),
-      timing: state.phase === 'done' ? null : state.step === 'system-card' ? TIMING.system : TIMING.games,
+      timing: state.phase === 'done' ? null : state.step === 'system-card' ? TIMING.system : gamesTiming(state.card?.sizeBytes ?? null),
       button: cardButton(state),
       slots: slotsFor(state),
       side: state.phase === 'eject-failed' ? { id: 'next', label: LABEL.tookOut } : null,
@@ -566,11 +576,11 @@ export function pageFor(state: NewCardsState): PageView {
  */
 function slotsFor(state: NewCardsState): string[] {
   if (state.step === 'into-handheld') {
-    return [`TF1: the system card, ${state.systemDone ? 'ready' : 'not made yet'}.`, `TF2: the games card, ${state.gamesDone ? 'ready' : 'not made yet'}.`]
+    return [`The first slot (TF1): the system card, ${state.systemDone ? 'ready' : 'not made yet'}.`, `The second slot (TF2): the games card, ${state.gamesDone ? 'ready' : 'not made yet'}.`]
   }
   const out: string[] = []
-  if (state.systemDone) out.push('TF1: the system card, ready.')
-  if (state.gamesDone) out.push('TF2: the games card, ready.')
+  if (state.systemDone) out.push('The first slot (TF1): the system card, ready.')
+  if (state.gamesDone) out.push('The second slot (TF2): the games card, ready.')
   return out
 }
 
