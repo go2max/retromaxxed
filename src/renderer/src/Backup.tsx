@@ -490,7 +490,7 @@ export function BackupTab({
       </p>
       <p className="muted">To see each save, keep its earlier versions or put one back, use the Saves tab.</p>
 
-      <BackupPlace status={place.status} setStatus={place.setStatus} refresh={place.refresh} />
+      <BackupPlace status={place.status} failed={place.failed} setStatus={place.setStatus} refresh={place.refresh} />
 
       <section className="section">
         <h2>What will be copied</h2>
