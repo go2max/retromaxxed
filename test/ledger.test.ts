@@ -127,7 +127,9 @@ afterEach(async () => {
 
 describe('entry format', () => {
   it('writes the example layout, CRLF, with a checksum and a blank line', async () => {
-    const result = await addToLedger(drive, vault, entry())
+    // The example is in UTC. Set it, then make the date, so the computer's own time zone doesn't matter.
+    process.env.TZ = 'UTC'
+    const result = await addToLedger(drive, vault, entry({ when: new Date(2026, 11, 28, 14, 5) }))
     expect(result).toEqual({ card: true, computer: true })
     const text = await readText(await cardFile())
     const lines = text.split('\r\n')
