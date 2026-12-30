@@ -321,8 +321,55 @@ async function pressBlackScreen(page) {
   return `pressed: nothing chosen says "${refused.slice(0, 80)}"; the sample is said to be complete (not a fault); a start-up list asking for rk3326-r35s-wrong.dtb says "${faulty.slice(0, 150)}"; after putting the file back it says "${back.slice(0, 60)}"`
 }
 
-const PRESS = { 'why-no-save': pressWhyNoSave, 'bios-check': pressBios, 'arcade-sets': pressArcade, 'verify-games': pressVerify, 'card-errors': pressCardErrors, 'start-up-check': pressStartUp, 'black-screen': pressBlackScreen }
-const THESE = ['black-screen']
+/** Presses "Card check-up": Start the check, read the screen, then Save the report (the file dialog is replaced). */
+async function pressCheckUp(page, app) {
+  const work = join(outDir, 'checkup')
+  mkdirSync(work, { recursive: true })
+  const target = join(work, 'card-check-up.txt')
+  const pickSave = async (file) => app.evaluate(({ dialog }, p) => { dialog.showSaveDialog = async () => (p ? { canceled: false, filePath: p } : { canceled: true }) }, file)
+  // The fault first: the start-up list asks for a hardware file that is not on the card. The check must say so.
+  const card = sampleCard()
+  const ini = join(card, 'BOOT', 'boot.ini')
+  const original = readFileSync(ini, 'utf8')
+  writeFileSync(ini, original.replace('rk3326-r35s-linux.dtb', 'rk3326-r35s-wrong.dtb'))
+  await page.getByRole('button', { name: 'Start the check' }).click()
+  await page.getByRole('button', { name: 'Save the report' }).waitFor({ timeout: 240000 })
+  const faultyScreen = await screenText(page)
+  writeFileSync(ini, original)
+  // The check has no start-up step, but its Screen files step should not say Fine when the start-up file in use is missing.
+  const missedStartUp = !/rk3326-r35s-wrong\.dtb|not on the card|missing/i.test(faultyScreen)
+  const screenFine = (faultyScreen.match(/Screen files (\S+)/) ?? [])[1] ?? '?'
+  await page.getByRole('button', { name: 'Check again' }).click()
+  await page.getByRole('button', { name: 'Save the report' }).waitFor({ timeout: 240000 })
+  const screen = await screenText(page)
+  if (readFileSync(ini, 'utf8') !== original) throw new Error('boot.ini was not put back')
+  // Cancel first: nothing is written.
+  await pickSave(null)
+  await page.getByRole('button', { name: 'Save the report' }).click()
+  await page.waitForTimeout(800)
+  if (existsSync(target)) throw new Error('cancel in the save dialog still wrote a file')
+  await pickSave(target)
+  await page.getByRole('button', { name: 'Save the report' }).click()
+  await page.getByText(/saved|Saved|report was saved|Report saved/).first().waitFor({ timeout: 15000 }).catch(() => {})
+  if (!existsSync(target)) throw new Error('Save the report wrote no file')
+  const file = readFileSync(target, 'utf8')
+  const lines = file.split('\n')
+  // What the screen promised: each step's title and its verdict word appear in the file, and the file names the ticks.
+  const steps = lines.filter((l) => /^\d+\. .+: /.test(l))
+  if (steps.length === 0) throw new Error('the report has no steps: ' + file.slice(0, 200))
+  const missing = steps.filter((l) => !screen.includes(l.replace(/^\d+\. /, '').split(': ')[0]))
+  if (missing.length) throw new Error('report step not on the screen: ' + missing[0])
+  if (!/Your own answers \(\d+ of \d+ ticked\)/.test(file)) throw new Error('the report does not say how many own checks were ticked')
+  // No folder name of this computer: no absolute path, no home folder, no temp folder.
+  const leaks = [outDir, '/tmp/', '/home/', '/root/', 'rk3326-studio-sample-', 'RetroMaxxed/', 'C:\\'].filter((x) => file.includes(x))
+  if (leaks.length) throw new Error('the report names a folder of this computer: ' + leaks.join(', '))
+  rmSync(work, { recursive: true, force: true })
+  const missed = missedStartUp ? `fault: with the start-up file missing (boot.ini loads rk3326-r35s-wrong.dtb, which is not on the card), the check's Screen files step says "${screenFine}" and names nothing (not fixed in this run: the check reads the hardware files on the card, not the file boot.ini loads). ` : ''
+  return `${missed}pressed: with a start-up file missing the check ${missedStartUp ? 'does not name it' : 'names it'}; Start the check gave ${steps.length} steps; Cancel writes nothing; Save the report wrote a file whose ${steps.length} step lines are on the screen, with the own-checks count and no computer folder name`
+}
+
+const PRESS = { 'why-no-save': pressWhyNoSave, 'bios-check': pressBios, 'arcade-sets': pressArcade, 'verify-games': pressVerify, 'card-errors': pressCardErrors, 'start-up-check': pressStartUp, 'black-screen': pressBlackScreen, 'check-up': pressCheckUp }
+const THESE = ['check-up']
 
 const results = []
 let faults = 0
