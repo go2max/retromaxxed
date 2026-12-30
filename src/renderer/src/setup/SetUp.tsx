@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { PlaceStatus } from '../../../core/types'
 import { SET_UP_STEPS, setUpStart } from '../../../core/set-up'
 import { roomCheck, roomWords, type RoomCheck } from '../../../core/backup-room'
@@ -41,6 +41,15 @@ export function SetUp({
   // Null until the steps' state is read. Read only: nothing is changed by looking.
   const [halfway, setHalfway] = useState<boolean | null>(null)
   const [askStart, setAskStart] = useState(false)
+  // Keyboard: the question opens on "Keep going"; when it closes, focus goes back to "Start over".
+  const startOpener = useRef<HTMLButtonElement>(null)
+  const startKeep = useRef<HTMLButtonElement>(null)
+  const startWasOpen = useRef(false)
+  useEffect(() => {
+    if (askStart) startKeep.current?.focus()
+    else if (startWasOpen.current) startOpener.current?.focus()
+    startWasOpen.current = askStart
+  }, [askStart])
   const [note, setNote] = useState<string | null>(null)
 
   const loadStatus = () => {
@@ -96,7 +105,7 @@ export function SetUp({
               <button className="primary" onClick={() => setMode('new')}>
                 Go on with my new cards
               </button>{' '}
-              <button className="link" onClick={() => setAskStart(true)}>
+              <button ref={startOpener} className="link" onClick={() => setAskStart(true)}>
                 Start over
               </button>
             </p>
@@ -107,7 +116,7 @@ export function SetUp({
                   <button className="outline" onClick={() => void startOver()}>
                     Yes, start over
                   </button>
-                  <button className="link" onClick={() => setAskStart(false)}>
+                  <button ref={startKeep} className="link" onClick={() => setAskStart(false)}>
                     Keep going
                   </button>
                 </p>
