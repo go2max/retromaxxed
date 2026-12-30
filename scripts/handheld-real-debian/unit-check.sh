@@ -13,8 +13,8 @@ check() { # text, command...
 # 1. The app's own before unit ran at boot, and succeeded.
 check "the app's before unit ran at boot and succeeded" \
   test "$(systemctl show -p Result --value rk3326-studio-before.service)" = success
-check "the app's before unit has its time limit (45 s)" \
-  test "$(systemctl show -p TimeoutStartUSec --value rk3326-studio-before.service)" = 45s
+check "the app's before unit has its time limit (90 s)" \
+  test "$(systemctl show -p TimeoutStartUSec --value rk3326-studio-before.service)" = "1min 30s"
 
 # 2. A copy of the before unit whose command sleeps past a 3 s limit. systemd must end it at the limit.
 sed -e 's|^ExecStart=.*|ExecStart=/bin/sleep 600|' -e 's|^TimeoutStartSec=.*|TimeoutStartSec=3|' \
