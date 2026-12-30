@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useContext, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { findDuplicates, REGIONS } from '../../core/duplicates'
 import { describeFilters, matchGames, searchGames } from '../../core/search'
 import { FilterPanel, ActiveChips } from './games/FilterPanel'
@@ -7,6 +7,7 @@ import type { GameFilters } from './useGameFilters'
 import { withoutCriterion } from '../../core/game-filter'
 import type { DuplicateGroup, Game, Library } from '../../core/types'
 import { CheatsScreen } from './Cheats'
+import { ButtonLayoutContext, layoutStartFor } from './button-layout-start'
 import type { CheatsTarget, CheatsView } from './useCheats'
 import { ConsoleFilter, ConsoleHeading, LibraryNotes, plural, ROW_LIMIT } from './ListParts'
 import { formatSize } from './format'
@@ -628,6 +629,8 @@ function GameRow({
 }) {
   const [over, setOver] = useState(false)
   const [dropped, setDropped] = useState<PickedPicture | null>(null)
+  const openLayout = useContext(ButtonLayoutContext)
+  const layoutStart = layoutStartFor(game)
   // Dragging over a row's children fires leave events too: counting keeps the frame steady.
   const depth = useRef(0)
   const open = over || dropped !== null
@@ -674,6 +677,11 @@ function GameRow({
         {cheats.supports(game.consoleFolder) && (
           <button type="button" className="link small" data-cheats={game.id} aria-label={`Cheats for ${game.title}`} onClick={() => onCheats(game)}>
             Cheats
+          </button>
+        )}
+        {openLayout && layoutStart && (
+          <button type="button" className="link small" data-layout={game.id} aria-label={`Button layout for ${game.title}`} onClick={() => openLayout(layoutStart)}>
+            Button layout
           </button>
         )}
       </span>

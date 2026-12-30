@@ -1,13 +1,16 @@
-import { useCallback, useEffect, useId, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import type { ButtonLayoutsRead } from '../../../core/button-layouts-card'
 import {
   BUTTON_LABELS,
+  LAYOUT_CORES,
   REMAP_BUTTONS,
   changeSentences,
   checkValues,
   defaultValues,
   effectiveLayout,
   isLayoutName,
+  layoutFoldersOf,
+  layoutGameName,
   layoutProblems,
   swapButtons,
   withTarget,
@@ -15,6 +18,8 @@ import {
   type LayoutScope,
   type RemapButton
 } from '../../../core/button-layouts'
+import type { Library } from '../../../core/types'
+import type { LayoutStart } from '../button-layout-start'
 import { BUSY_TEXT, FAILED_TEXT, REMOVED_TEXT } from './text'
 
 /*
@@ -31,7 +36,8 @@ const PICTURE: { area: string; phys: RemapButton }[] = [
   { area: 'select', phys: 'select' }, { area: 'start', phys: 'start' }, { area: 'l3', phys: 'l3' }, { area: 'r3', phys: 'r3' }
 ]
 
-const CORES = ['Snes9x', 'FCEUmm', 'Gambatte', 'Genesis Plus GX', 'PCSX ReARMed']
+/** How many games the list shows at once. Typing narrows it; the rest are a search away. */
+const LIST_LIMIT = 200
 
 const SAVE_TEXT: Record<string, string> = {
   invalid: 'Something in the layout is not right. Nothing was saved.',
@@ -43,11 +49,15 @@ const SAVE_TEXT: Record<string, string> = {
 
 type Load = { kind: 'loading' } | { kind: 'removed' } | { kind: 'failed'; text: string } | { kind: 'ok'; lines: LayoutLine[]; version: string | null }
 
-export function ButtonLayouts({ driveId }: { driveId: string }) {
+type Games = { kind: 'idle' } | { kind: 'loading' } | { kind: 'failed' } | { kind: 'ok'; library: Library }
+
+export function ButtonLayouts({ driveId, start }: { driveId: string; start: LayoutStart | null }) {
   const [load, setLoad] = useState<Load>({ kind: 'loading' })
   const [scope, setScope] = useState<LayoutScope>('core')
-  const [core, setCore] = useState(CORES[0]!)
+  const [core, setCore] = useState(LAYOUT_CORES[0]!.core)
   const [game, setGame] = useState('')
+  const [query, setQuery] = useState('')
+  const [games, setGames] = useState<Games>({ kind: 'idle' })
   const [working, setWorking] = useState<number[]>(defaultValues())
   const [picked, setPicked] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
@@ -56,6 +66,38 @@ export function ButtonLayouts({ driveId }: { driveId: string }) {
 
   const target = { scope, core, target: scope === 'game' ? game : '-' }
   const nameOk = isLayoutName(core, target.target, scope)
+
+  // A game's "Button layout" link opens the page with that game chosen.
+  useEffect(() => {
+    if (!start) return
+    setScope('game')
+    setCore(start.core)
+    setGame(start.game)
+    setQuery('')
+  }, [start])
+
+  // The games list is read the first time a game is chosen. Its names come from the card's own list, never typed.
+  useEffect(() => {
+    if (scope !== 'game' || games.kind !== 'idle') return
+    setGames({ kind: 'loading' })
+    window.studio.readLibrary(driveId).then(
+      (library) => setGames(library ? { kind: 'ok', library } : { kind: 'failed' }),
+      () => setGames({ kind: 'failed' })
+    )
+  }, [scope, games.kind, driveId])
+
+  const gameChoices = useMemo(() => {
+    if (games.kind !== 'ok') return null
+    const folders = new Set(layoutFoldersOf(core))
+    const words = query.trim().toLowerCase()
+    const usable = games.library.games
+      .filter((g) => folders.has(g.consoleFolder))
+      .map((g) => ({ id: g.id, title: g.title, file: g.fileName, name: layoutGameName(g.fileName) }))
+      .filter((g) => isLayoutName(core, g.name, 'game'))
+    const matching = words === '' ? usable : usable.filter((g) => `${g.title} ${g.file}`.toLowerCase().includes(words))
+    const hidden = games.library.games.filter((g) => folders.has(g.consoleFolder)).length - usable.length
+    return { total: usable.length, matching: matching.length, shown: matching.slice(0, LIST_LIMIT), hidden }
+  }, [games, core, query])
 
   const reload = useCallback(async () => {
     const result: ButtonLayoutsRead | null = await window.studio.readButtonLayouts(driveId).catch(() => null)
@@ -134,17 +176,41 @@ export function ButtonLayouts({ driveId }: { driveId: string }) {
         </label>
         <div className="layout-fields">
           <label htmlFor={`${idBase}-core`} className="small">Console</label>{' '}
-          <input id={`${idBase}-core`} list={`${idBase}-cores`} value={core} onChange={(e) => setCore(e.target.value)} />
-          <datalist id={`${idBase}-cores`}>{CORES.map((c) => <option key={c} value={c} />)}</datalist>
-          {scope === 'game' && (
-            <>
-              {' '}
-              <label htmlFor={`${idBase}-game`} className="small">Game file name, without its folder or extension</label>{' '}
-              <input id={`${idBase}-game`} value={game} onChange={(e) => setGame(e.target.value)} />
-            </>
-          )}
+          <select id={`${idBase}-core`} value={core} onChange={(e) => { setCore(e.target.value); setGame(''); setQuery('') }}>
+            {LAYOUT_CORES.map((c) => <option key={c.core} value={c.core}>{c.label}</option>)}
+          </select>
         </div>
-        {!nameOk && <p className="muted small">Type a console name and, for a game, the game’s name.</p>}
+        {scope === 'game' && (
+          <div className="game-pick">
+            {games.kind === 'loading' || games.kind === 'idle' ? <p className="muted small">Reading the games on this card…</p> : null}
+            {games.kind === 'failed' && <p className="callout">The games list could not be read. Your card was not changed.</p>}
+            {gameChoices && (
+              <>
+                <label htmlFor={`${idBase}-search`} className="small">Search for a game</label>
+                <input id={`${idBase}-search`} type="search" value={query} onChange={(e) => setQuery(e.target.value)} />
+                <p className="muted small" aria-live="polite">
+                  {gameChoices.total === 0
+                    ? 'No games for this console on the card.'
+                    : gameChoices.matching > LIST_LIMIT
+                      ? `Showing the first ${LIST_LIMIT} of ${gameChoices.matching} games. Type more to narrow the list.`
+                      : `${gameChoices.matching} ${gameChoices.matching === 1 ? 'game' : 'games'}.`}
+                  {gameChoices.hidden > 0 ? ` ${gameChoices.hidden} ${gameChoices.hidden === 1 ? 'game has a name' : 'games have names'} this app cannot use for a layout, so they are not listed.` : ''}
+                </p>
+                <ul className="game-choices">
+                  {gameChoices.shown.map((g) => (
+                    <li key={g.id}>
+                      <button type="button" className="game-choice" aria-pressed={game === g.name} onClick={() => setGame(g.name)}>
+                        <span>{g.title}</span>
+                        {g.title !== g.name && <span className="muted small block">{g.file}</span>}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </div>
+        )}
+        {scope === 'game' && game === '' && <p className="muted small">Choose a game from the list.</p>}
       </fieldset>
 
       <p className="small">

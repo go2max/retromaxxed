@@ -168,3 +168,31 @@ export function changeSentences(values: number[]): string[] {
   })
   return out
 }
+
+/*
+ * The cores the page offers, the words shown for each, and the games folders each one runs (data/emulators.json, the
+ * RetroArch choice for each console). A game's layout name is its file name without the folder and the last extension.
+ */
+export const LAYOUT_CORES: { core: string; label: string; folders: string[] }[] = [
+  { core: 'FCEUmm', label: 'Nintendo (NES)', folders: ['nes', 'famicom'] },
+  { core: 'Snes9x', label: 'Super Nintendo', folders: ['snes', 'sfc'] },
+  { core: 'Gambatte', label: 'Game Boy and Game Boy Color', folders: ['gb', 'gbc'] },
+  { core: 'Genesis Plus GX', label: 'Mega Drive, Master System and Game Gear', folders: ['megadrive', 'genesis', 'mastersystem', 'segacd', 'gamegear'] },
+  { core: 'PCSX ReARMed', label: 'PlayStation', folders: ['psx'] }
+]
+
+/** The games folders a core runs, or none when the page does not offer that core. */
+export function layoutFoldersOf(core: string): string[] {
+  return LAYOUT_CORES.find((c) => c.core === core)?.folders ?? []
+}
+
+/** The core that runs a games folder, or null when no layout is offered for it. */
+export function coreOfFolder(folder: string): string | null {
+  return LAYOUT_CORES.find((c) => c.folders.includes(folder))?.core ?? null
+}
+
+/** A game's layout name: its file name without the last extension. The file name never holds a folder. */
+export function layoutGameName(fileName: string): string {
+  const dot = fileName.lastIndexOf('.')
+  return dot > 0 ? fileName.slice(0, dot) : fileName
+}

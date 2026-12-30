@@ -271,6 +271,12 @@
   outline-offset: 2px;
 }
 .layout-target .layout-fields { margin-top: 0.75rem; }
+.game-pick { margin-top: 0.75rem; max-width: 36rem; }
+.game-pick input[type="search"] { display: block; width: 100%; margin: 0.25rem 0 0.5rem; }
+.game-choices { list-style: none; margin: 0; padding: 0; max-height: 18rem; overflow-y: auto; border: 1px solid currentColor; border-radius: 0.5rem; }
+.game-choices li + li { border-top: 1px solid currentColor; }
+.game-choice { display: block; width: 100%; padding: 0.5rem 0.75rem; border: 0; border-radius: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.game-choice[aria-pressed="true"] { font-weight: 600; text-decoration: underline; }
 .layout-job { margin: 0.75rem 0; }
 
 /* Borders: the preview is the border over a grey game picture, drawn on a 640 by 480 screen. */

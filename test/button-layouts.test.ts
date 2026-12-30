@@ -4,8 +4,12 @@ import { describe, expect, it } from 'vitest'
 import {
   REMAP_BUTTONS,
   checkValues,
+  coreOfFolder,
   defaultValues,
   formatLayoutFile,
+  isLayoutName,
+  layoutFoldersOf,
+  layoutGameName,
   layoutProblems,
   parseLayoutFile,
   remapFileText,
@@ -88,5 +92,27 @@ describe('button order matches RetroArch', () => {
     expect(line).toBeDefined()
     const names = (line ?? '').replace('REMAP_NAMES=(', '').replace(/\)$/, '').split(' ')
     expect(names).toEqual([...REMAP_BUTTONS])
+  })
+})
+
+describe('button layouts: choosing a game from the card', () => {
+  it('a console offers its own games folders, and a folder maps back to its console', () => {
+    expect(layoutFoldersOf('Snes9x')).toEqual(['snes', 'sfc'])
+    expect(coreOfFolder('gbc')).toBe('Gambatte')
+    expect(coreOfFolder('megadrive')).toBe('Genesis Plus GX')
+    expect(coreOfFolder('arcade')).toBeNull()
+    expect(layoutFoldersOf('Not a core')).toEqual([])
+  })
+
+  it('a game is named by its file name without the last extension, so the remap matches RetroArch', () => {
+    expect(layoutGameName('Super Mario Bros. (USA).nes')).toBe('Super Mario Bros. (USA)')
+    expect(layoutGameName('Tetris.gb')).toBe('Tetris')
+    expect(layoutGameName('.hidden')).toBe('.hidden')
+    expect(layoutGameName('NoExtension')).toBe('NoExtension')
+  })
+
+  it('a game name with a colon is refused by the layout check, so the page does not offer it', () => {
+    expect(isLayoutName('Snes9x', layoutGameName('Zelda: A Link.sfc'), 'game')).toBe(false)
+    expect(isLayoutName('Snes9x', layoutGameName('Super Metroid (USA).sfc'), 'game')).toBe(true)
   })
 })
