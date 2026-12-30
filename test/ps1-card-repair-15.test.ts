@@ -25,8 +25,8 @@ describe('PlayStation card repair on a card with 15 saves', () => {
   it('changes only the wrong check bytes; every save and every other byte is identical afterwards', () => {
     const card = madeCard()
     // Slot 3's directory check byte is wrong; the header's check byte is wrong too.
-    card[3 * FRAME_BYTES + 127] ^= 0x5a
-    card[127] ^= 0x33
+    card[3 * FRAME_BYTES + 127]! ^= 0x5a
+    card[127]! ^= 0x33
     const before = Buffer.from(card)
     const report = inspectCard(card)
     expect(report.fixes.map((f) => f.frame).sort((a, b) => a - b)).toEqual([0, 3])
