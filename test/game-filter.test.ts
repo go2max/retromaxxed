@@ -279,7 +279,7 @@ describe('reading single values from the list', () => {
 describe('naming the filters and the "no matches" hint', () => {
   it('chips read in plain words', () => {
     const labels = criteriaOf({ genres: ['Puzzle'], yearFrom: 1995, yearTo: 1999, playersAtLeast: 2 }).map((c) => c.label)
-    expect(labels).toEqual(['Genre: Puzzle', 'Year: 1995 to 1999', 'Players: 2 or more'])
+    expect(labels).toEqual(['Style: Puzzle', 'Year: 1995 to 1999', 'Players: 2 or more'])
   })
 
   it('names the one filter whose removal finds the most games', () => {
