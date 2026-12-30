@@ -30,7 +30,11 @@ export async function loadCorrections(): Promise<KindCorrections> {
 export async function saveCorrection(fingerprint: string, kind: unknown): Promise<void> {
   if (!isKindChoice(kind)) throw new Error('Unknown kind')
   const path = corrections()
-  const text = await readFile(path, 'utf8').catch(() => null)
+  // Only a missing file counts as none. Any other read error stops the save: the old choices are never written over.
+  const text = await readFile(path, 'utf8').catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null
+    throw new Error("The card kinds couldn't be read, so nothing was changed. Try again in a moment.")
+  })
   if (text !== null && !isUsable(text)) await rename(path, `${path}.damaged-${Date.now()}`)
   const current = parseCorrections(text !== null && isUsable(text) ? text : null)
   current[fingerprint] = kind
