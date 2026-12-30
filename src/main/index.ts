@@ -938,7 +938,7 @@ ipcMain.handle('changes:check', async (_event, id: unknown) => {
 })
 
 // Puts back a whole group. The title is the one History shows; the group id is checked again by undoGroup.
-ipcMain.handle('changes:undoGroup', async (event, id: unknown, groupId: unknown, title: unknown): Promise<UndoOutcome | null> => {
+ipcMain.handle('changes:undoGroup', async (event, id: unknown, groupId: unknown, title: unknown, anyway: unknown): Promise<UndoOutcome | null> => {
   if (typeof groupId !== 'string' || typeof title !== 'string' || title.length > 300) throw new Error('Invalid group')
   if (!claimApp()) return { status: 'failed', reason: 'other' }
   const progress = progressSender(event.sender, 'changes:progress')
@@ -948,7 +948,7 @@ ipcMain.handle('changes:undoGroup', async (event, id: unknown, groupId: unknown,
     const drive = await findDrive(id)
     if (!drive) return null
     touched = drive.id
-    return await undoGroupAndRecord(drive, vaultFor(drive), groupId, title, progress.send)
+    return await undoGroupAndRecord(drive, vaultFor(drive), groupId, title, progress.send, anyway === true)
   } catch {
     return { status: 'failed', reason: 'other' }
   } finally {
@@ -958,7 +958,7 @@ ipcMain.handle('changes:undoGroup', async (event, id: unknown, groupId: unknown,
   }
 })
 
-ipcMain.handle('changes:undo', async (event, id: unknown, changeId: unknown): Promise<UndoOutcome | null> => {
+ipcMain.handle('changes:undo', async (event, id: unknown, changeId: unknown, anyway: unknown): Promise<UndoOutcome | null> => {
   if (typeof changeId !== 'string') throw new Error('Invalid change')
   if (!claimApp()) return { status: 'failed', reason: 'other' }
   const progress = progressSender(event.sender, 'changes:progress')
@@ -968,7 +968,7 @@ ipcMain.handle('changes:undo', async (event, id: unknown, changeId: unknown): Pr
     const drive = await findDrive(id)
     if (!drive) return null
     touched = drive.id
-    return await undoAndRecord(drive, vaultFor(drive), changeId, progress.send)
+    return await undoAndRecord(drive, vaultFor(drive), changeId, progress.send, anyway === true)
   } catch {
     return { status: 'failed', reason: 'other' }
   } finally {

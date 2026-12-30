@@ -643,10 +643,15 @@ export async function checkChanges(drive: Drive): Promise<{ interrupted: ChangeR
 }
 
 /** Puts a change's files back. Never overwrites. Safe to run again after a failure. */
-export async function undoChange(drive: Drive, changeId: string, onProgress: OnProgress = () => {}): Promise<UndoOutcome> {
+export async function undoChange(
+  drive: Drive,
+  changeId: string,
+  onProgress: OnProgress = () => {},
+  options: { anyway?: boolean } = {}
+): Promise<UndoOutcome> {
   if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
   if (typeof changeId !== 'string' || !CHANGE_ID.test(changeId)) return { status: 'failed', reason: 'other' }
-  return exclusive(() => runUndo(drive, changeId, onProgress), { status: 'failed', reason: 'other' })
+  return exclusive(() => runUndo(drive, changeId, onProgress, options.anyway === true), { status: 'failed', reason: 'other' })
 }
 
 /**
@@ -1135,7 +1140,7 @@ function parseData(data: unknown, expectedId: string): StoredRecord | null {
   }
   if (data.kind === 'add' || data.kind === 'unpack') {
     // An unpack that was stopped before its first file has no files recorded yet: that is still a readable record.
-    const added = validateAdded(data.added, data.kind, data.kind === 'unpack' && data.state === 'running')
+    const added = validateAdded(data.added, data.kind, data.kind === 'unpack' && (data.state === 'running' || data.state === 'undone'))
     if (added === null) return null
     if (data.kind === 'add') return { id: expectedId, title, created, state, steps: [], kind: 'add', added }
     const guards = validateGuards(data.guards)
@@ -2076,6 +2081,8 @@ async function runUndoEdits(root: string, record: StoredRecord, onProgress: OnPr
   for (let i = 0; i < edits.length; i++) {
     const e = edits[i]!
     try {
+      // A stop while the file was being written can leave its temporary copy beside it. Only that name is removed.
+      await removeStaleTemps(root, e.path)
       const reason = await undoEdit(root, e)
       if (reason !== null) left.push({ path: e.path, reason })
     } catch {
@@ -2769,13 +2776,18 @@ async function runUndoBulk(root: string, record: StoredRecord, onProgress: OnPro
  * part can't be put back, nothing is touched and the reasons are returned. Then the parts are undone, newest part first.
  * A stop part way leaves the rest as they are; the next open offers to finish (see applyGroups).
  */
-export async function undoGroup(drive: Drive, groupId: string, onProgress: OnProgress = () => {}): Promise<UndoOutcome> {
+export async function undoGroup(
+  drive: Drive,
+  groupId: string,
+  onProgress: OnProgress = () => {},
+  options: { anyway?: boolean } = {}
+): Promise<UndoOutcome> {
   if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
   if (typeof groupId !== 'string' || !GROUP_ID.test(groupId)) return { status: 'failed', reason: 'other' }
-  return exclusive(() => runUndoGroup(drive, groupId, onProgress), { status: 'failed', reason: 'other' })
+  return exclusive(() => runUndoGroup(drive, groupId, onProgress, options.anyway === true), { status: 'failed', reason: 'other' })
 }
 
-async function runUndoGroup(drive: Drive, groupId: string, onProgress: OnProgress): Promise<UndoOutcome> {
+async function runUndoGroup(drive: Drive, groupId: string, onProgress: OnProgress, anyway = false): Promise<UndoOutcome> {
   const scan = await scanRecords(drive)
   if (!scan) return { status: 'failed', reason: 'other' }
   const found = scan.found.filter((f) => f.record.group?.id === groupId)
@@ -2790,13 +2802,13 @@ async function runUndoGroup(drive: Drive, groupId: string, onProgress: OnProgres
 
   // 1: check every part that is still to be undone. Nothing is touched while any part is refused.
   const todo = parts.filter((p) => p.state !== 'undone')
-  const left: { path: string; reason: string }[] = []
+  const left: { path: string; reason: string; damaged?: true }[] = []
   for (const part of todo) {
     if (part.state !== 'done' && part.state !== 'running') {
       left.push({ path: pathOfRecord(part), reason: 'This part was freed, so it can\'t be put back.' })
       continue
     }
-    const clash = await laterClash(root, part, scan)
+    const clash = await laterClash(root, part, scan, anyway)
     if (clash) {
       left.push(clash)
       continue
@@ -2804,13 +2816,13 @@ async function runUndoGroup(drive: Drive, groupId: string, onProgress: OnProgres
     const reason = await checkUndoable(root, part).catch(() => MOVE_FAILED)
     if (reason !== null) left.push({ path: pathOfRecord(part), reason })
   }
-  if (left.length > 0) return { status: 'partial', files: 0, left }
+  if (left.length > 0) return { status: 'partial', files: 0, left, ...(left.some((l) => l.damaged) ? { blockedByDamaged: true as const } : {}) }
 
   // 2: undo the parts, newest first. Each part still runs its own checks.
   let files = 0
   for (let n = todo.length - 1; n >= 0; n--) {
     const part = todo[n]!
-    const outcome = await runUndo(drive, part.id, () => {})
+    const outcome = await runUndo(drive, part.id, () => {}, anyway)
     if (outcome.status !== 'done') {
       const why = outcome.status === 'partial' ? outcome.left.map((l) => l.reason) : []
       return {
@@ -2936,6 +2948,14 @@ async function changedPaths(root: string, record: StoredRecord): Promise<string[
   return out
 }
 
+/** The day a change id was made (its id starts with YYYYMMDD). Plain words; "an unknown day" when the id has no date. */
+function dayOfId(id: string): string {
+  const m = /^(\d{4})(\d{2})(\d{2})-/.exec(id)
+  if (!m) return 'an unknown day'
+  const when = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])))
+  return Number.isNaN(when.getTime()) ? 'an unknown day' : when.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+}
+
 function dayOf(record: StoredRecord): string {
   const when = new Date(record.created)
   return Number.isNaN(when.getTime()) ? 'an unknown day' : when.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
@@ -2946,10 +2966,24 @@ function dayOf(record: StoredRecord): string {
  * (moved from or to, edited, added, saved) must be undone first. A later record that can't be read also refuses.
  * Parts of one group are not checked against each other. Reads only.
  */
-async function laterClash(root: string, record: StoredRecord, scan: { found: { record: StoredRecord; root: string }[]; unknownUnreadable: boolean; unreadableIds: string[] }): Promise<{ path: string; reason: string } | null> {
+async function laterClash(
+  root: string,
+  record: StoredRecord,
+  scan: { found: { record: StoredRecord; root: string }[]; unknownUnreadable: boolean; unreadableIds: string[] },
+  anyway = false
+): Promise<{ path: string; reason: string; damaged?: true } | null> {
   const here = pathOfRecord(record)
-  const unreadable = { path: here, reason: "A later change on this card can't be read, so nothing was put back. Look at the card before undoing." }
-  if (scan.unknownUnreadable || scan.unreadableIds.some((id) => id > record.id)) return unreadable
+  const damagedIds = scan.unreadableIds.filter((id) => id > record.id)
+  if (scan.unknownUnreadable || damagedIds.length > 0) {
+    // "Put back anyway" accepts that the damaged record can't be checked, after the file check in runUndo.
+    if (anyway) return null
+    const named = damagedIds.length > 0 ? `a damaged change record (${damagedIds[0]}.json, from ${dayOfId(damagedIds[0]!)})` : "the card's change history"
+    return {
+      path: here,
+      damaged: true,
+      reason: `${named} on this card can't be read, so the changes after it can't be checked. Nothing was put back. Put back anyway checks each file of this change first.`
+    }
+  }
   const mine = await changedPaths(root, record)
   if (mine === null) return { path: here, reason: "This change's bulk list can't be read, so nothing was put back." }
   const mineKeys = new Set(mine.map((p) => p.toLowerCase()))
@@ -2959,7 +2993,14 @@ async function laterClash(root: string, record: StoredRecord, scan: { found: { r
     if (!(newestFirst(later, record) < 0)) continue
     if (record.group && later.group?.id === record.group.id) continue
     const theirs = await changedPaths(other.root, later)
-    if (theirs === null) return unreadable
+    if (theirs === null) {
+      if (anyway) continue
+      return {
+        path: here,
+        damaged: true,
+        reason: `The bulk list of a later change (${later.id}.list, from ${dayOf(later)}) can't be read, so nothing was put back. Put back anyway checks each file of this change first.`
+      }
+    }
     const hit = theirs.find((p) => mineKeys.has(p.toLowerCase()))
     if (hit !== undefined) {
       return { path: here, reason: `Undo "${later.title}" from ${dayOf(later)} first, because it also changed ${hit}.` }
@@ -2968,7 +3009,7 @@ async function laterClash(root: string, record: StoredRecord, scan: { found: { r
   return null
 }
 
-async function runUndo(drive: Drive, id: string, onProgress: OnProgress): Promise<UndoOutcome> {
+async function runUndo(drive: Drive, id: string, onProgress: OnProgress, anyway = false): Promise<UndoOutcome> {
   const failed = (reason: ChangeFailure): UndoOutcome => ({ status: 'failed', reason })
   const found = await findRecord(drive, id).catch((): { reason: ChangeFailure } => ({ reason: 'other' }))
   if ('reason' in found) return failed(found.reason)
@@ -2980,8 +3021,12 @@ async function runUndo(drive: Drive, id: string, onProgress: OnProgress): Promis
   // Nothing is touched while a later change that is not undone changed one of the same paths, or can't be read.
   const scan = await scanRecords(drive)
   if (!scan) return failed('other')
-  const clash = await laterClash(root, record, scan)
-  if (clash) return { status: 'partial', files: 0, left: [clash] }
+  const clash = await laterClash(root, record, scan, anyway)
+  if (clash) return { status: 'partial', files: 0, left: [clash], ...(clash.damaged ? { blockedByDamaged: true as const } : {}) }
+  if (anyway) {
+    const own = await ownFilesCheck(root, record).catch(() => 'This file could not be checked, so nothing was put back.')
+    if (own !== null) return { status: 'partial', files: 0, left: [{ path: pathOfRecord(record), reason: own }] }
+  }
   const outcome = await undoRecord(root, record, onProgress)
   // An undo that put files back and then stopped is marked, so free up never treats its leftovers as spare copies.
   // A refusal before anything moved is not marked.
@@ -2989,6 +3034,39 @@ async function runUndo(drive: Drive, id: string, onProgress: OnProgress): Promis
     await writeRecord(root, { ...record, undoStopped: true }, []).catch(() => {})
   }
   return outcome
+}
+
+/**
+ * "Put back anyway" for one change: every file it touched must be exactly as the change left it. Checksums for text
+ * edits and added files, size and time for moved files. Null when all match. Reads only. Kinds without a check say so.
+ */
+async function ownFilesCheck(root: string, record: StoredRecord): Promise<string | null> {
+  const changed = (name: string) => `${name} is not as this change left it, so nothing was put back.`
+  if (record.kind === 'edit') {
+    for (const e of record.edits ?? []) {
+      const info = await entryAt(root, e.path)
+      const now = info && info.isFile() ? sha256Of(await readFile(absOf(root, e.path))) : null
+      if (now !== e.newSha) return changed(baseName(e.path))
+    }
+    return null
+  }
+  if (isAddKind(record.kind)) {
+    for (const a of record.added ?? []) {
+      const info = await entryAt(root, a.path)
+      if (!info || !info.isFile() || (await sha256OfFile(absOf(root, a.path))) !== a.newSha) return changed(baseName(a.path))
+    }
+    return null
+  }
+  if (record.kind === undefined || record.kind === 'save-move') {
+    for (const step of record.steps) {
+      const from = await lstatOrNull(absOf(root, step.from))
+      const to = await lstatOrNull(absOf(root, step.to))
+      const plain = (info: Stats | null) => info !== null && info.isFile() && info.size === step.bytes && Math.abs(info.mtimeMs - step.modifiedMs) <= MTIME_TOLERANCE_MS
+      if (to !== null ? !plain(to) || from !== null : !plain(from)) return changed(baseName(step.from))
+    }
+    return null
+  }
+  return "This kind of change can't be checked file by file yet, so nothing was put back."
 }
 
 /** Puts one record back. Only called by runUndo, after its checks. */

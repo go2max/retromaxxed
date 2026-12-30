@@ -239,3 +239,57 @@ describe('a grouped undo checks the whole group first', () => {
     expect((await read(NOTE)).toString()).toBe('<notes>two</notes>')
   })
 })
+
+describe('a leftover that never finished, and a damaged record, do not block for ever', () => {
+  it('a change folder with no finished record (only the temporary name, and copies) blocks nothing', async () => {
+    await write(GAMELIST, ORIGINAL)
+    const a = await applyEdits(drive, { label: null, title: 'Rename', edits: [{ path: GAMELIST, next: FIRST, expectSha: sha(ORIGINAL) }] })
+    if (a.status !== 'done') throw new Error('setup failed')
+    const ghost = '20991231-235959-aaaaaa'
+    await mkdir(join(games, STUDIO, 'history'), { recursive: true })
+    await writeFile(join(games, STUDIO, 'history', `.${ghost}.json.1a2b3c4d.tmp`), '{"format":1')
+    await mkdir(join(games, STUDIO, 'archive', ghost, 'gba'), { recursive: true })
+    await writeFile(join(games, STUDIO, 'archive', ghost, 'gba', 'Alpha (USA).zip'), 'alpha rom')
+    expect(await undoChange(drive, a.changeId)).toMatchObject({ status: 'done' })
+    expect((await read(GAMELIST)).equals(ORIGINAL)).toBe(true)
+  })
+
+  it('a damaged finished record is named and blocks; Put back anyway undoes a change whose files are as it left them', async () => {
+    await write(GAMELIST, ORIGINAL)
+    const a = await applyEdits(drive, { label: null, title: 'Rename', edits: [{ path: GAMELIST, next: FIRST, expectSha: sha(ORIGINAL) }] })
+    if (a.status !== 'done') throw new Error('setup failed')
+    const damaged = '99991231-235959-ffffff'
+    await writeFile(join(games, STUDIO, 'history', `${damaged}.json`), '{ cut off')
+    const blocked = await undoChange(drive, a.changeId)
+    expect(blocked).toMatchObject({ status: 'partial', files: 0, blockedByDamaged: true })
+    if (blocked.status !== 'partial') return
+    expect(blocked.left[0]!.reason).toContain(`${damaged}.json`)
+    expect((await read(GAMELIST)).equals(FIRST)).toBe(true)
+    expect(await undoChange(drive, a.changeId, () => {}, { anyway: true })).toMatchObject({ status: 'done' })
+    expect((await read(GAMELIST)).equals(ORIGINAL)).toBe(true)
+  })
+
+  it('Put back anyway refuses, and names the file, when a file is no longer as the change left it', async () => {
+    await write(GAMELIST, ORIGINAL)
+    const a = await applyEdits(drive, { label: null, title: 'Rename', edits: [{ path: GAMELIST, next: FIRST, expectSha: sha(ORIGINAL) }] })
+    if (a.status !== 'done') throw new Error('setup failed')
+    await writeFile(join(games, STUDIO, 'history', '99991231-235959-ffffff.json'), '{ cut off')
+    await write(GAMELIST, SECOND)
+    const outcome = await undoChange(drive, a.changeId, () => {}, { anyway: true })
+    expect(outcome).toMatchObject({ status: 'partial', files: 0 })
+    if (outcome.status !== 'partial') return
+    expect(outcome.left[0]!.reason).toMatch(/^gamelist\.xml is not as this change left it, so nothing was put back\.$/)
+    expect((await read(GAMELIST)).equals(SECOND)).toBe(true)
+  })
+
+  it('an undone unpack with no files listed still reads (a stop before the first file was listed)', async () => {
+    const id = '20991231-235959-bbbbbb'
+    await mkdir(join(games, STUDIO, 'history'), { recursive: true })
+    await writeFile(
+      join(games, STUDIO, 'history', `${id}.json`),
+      JSON.stringify({ format: 1, id, title: 'Unpack', created: '2099-12-31T23:59:59.000Z', state: 'undone', kind: 'unpack', steps: [], added: [], planned: [] })
+    )
+    const listed = await listChanges(drive)
+    expect(listed.find((c) => c.id === id)).toMatchObject({ state: 'undone' })
+  })
+})

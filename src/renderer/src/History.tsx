@@ -199,7 +199,7 @@ function FreePanel({ changeId, changes, onClose }: { changeId: string; changes: 
   )
 }
 
-function UndoResult({ result }: { result: { changeId: string; outcome: UndoOutcome } }) {
+function UndoResult({ result, onAnyway }: { result: { changeId: string; outcome: UndoOutcome }; onAnyway: (key: string) => void }) {
   const { outcome } = result
   switch (outcome.status) {
     case 'done':
@@ -225,6 +225,19 @@ function UndoResult({ result }: { result: { changeId: string; outcome: UndoOutco
           </ul>
           {outcome.left.length > SHOWN_LEFT && (
             <p className="muted">and {(outcome.left.length - SHOWN_LEFT).toLocaleString()} more</p>
+          )}
+          {outcome.blockedByDamaged === true && (
+            <>
+              <p className="muted small">
+                Not checked: the changes made after this one, because a damaged record can't be read. Put back anyway checks that each file of
+                this change is exactly as it was left, and puts it back. Nothing else is checked.
+              </p>
+              <div className="inline-actions">
+                <button type="button" className="outline" onClick={() => onAnyway(result.changeId)}>
+                  Put back anyway
+                </button>
+              </div>
+            </>
           )}
         </div>
       )
@@ -476,7 +489,18 @@ export function HistoryTab({ changes, repairs }: { changes: ChangesView; repairs
 
       {undoResult && (
         <section className="section" aria-label="Result">
-          <UndoResult result={undoResult} />
+          <UndoResult
+            result={undoResult}
+            onAnyway={(key) => {
+              if (!key.startsWith('group:')) {
+                changes.undo(key, true)
+                return
+              }
+              const groupId = key.slice('group:'.length)
+              const title = (history?.status === 'ready' ? history.value : []).find((c) => c.group?.id === groupId)?.group?.title ?? 'a group'
+              changes.undoGroup(groupId, title, true)
+            }}
+          />
         </section>
       )}
 

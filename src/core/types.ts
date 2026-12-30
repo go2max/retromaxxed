@@ -296,7 +296,7 @@ export type ApplyOutcome =
 export type UndoOutcome =
   | { status: 'done'; files: number }
   /** Files that couldn't be put back, with the reason in plain words. Nothing was overwritten. */
-  | { status: 'partial'; files: number; left: { path: string; reason: string }[] }
+  | { status: 'partial'; files: number; left: { path: string; reason: string }[]; blockedByDamaged?: true }
   | { status: 'failed'; reason: ChangeFailure }
 
 /** What the Overview needs: changes that stopped partway, and how many history records couldn't be read. */

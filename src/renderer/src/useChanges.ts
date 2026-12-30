@@ -63,9 +63,9 @@ export interface ChangesView {
   backToDuplicates: () => void
   apply: () => void
   ensureHistory: () => void
-  undo: (changeId: string) => void
+  undo: (changeId: string, anyway?: boolean) => void
   /** Puts back a whole group (one History entry). The key of its running undo is `group:<id>`. */
-  undoGroup: (groupId: string, title: string) => void
+  undoGroup: (groupId: string, title: string, anyway?: boolean) => void
   /** Freeing space: the change whose delete is running, if any, and the last result. */
   freeing: string | null
   freeResult: { changeId: string; outcome: FreeOutcome } | null
@@ -278,12 +278,12 @@ export function useChanges(driveId: string, reloadLibrary: () => void): ChangesV
   )
 
   const undo = useCallback(
-    (changeId: string) => runUndo(changeId, () => window.studio.undoChange(driveId, changeId)),
+    (changeId: string, anyway = false) => runUndo(changeId, () => window.studio.undoChange(driveId, changeId, anyway)),
     [driveId, runUndo]
   )
 
   const undoGroup = useCallback(
-    (groupId: string, title: string) => runUndo(`group:${groupId}`, () => window.studio.undoGroup(driveId, groupId, title)),
+    (groupId: string, title: string, anyway = false) => runUndo(`group:${groupId}`, () => window.studio.undoGroup(driveId, groupId, title, anyway)),
     [driveId, runUndo]
   )
 

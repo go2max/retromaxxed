@@ -75,10 +75,11 @@ export async function undoAndRecord(
   drive: Drive,
   vault: string | null,
   changeId: string,
-  onProgress: (progress: BackupProgress) => void
+  onProgress: (progress: BackupProgress) => void,
+  anyway = false
 ): Promise<UndoOutcome> {
   const title = (await listChanges(drive).catch(() => [])).find((change) => change.id === changeId)?.title ?? 'a change'
-  const outcome = await undoChange(drive, changeId, onProgress)
+  const outcome = await undoChange(drive, changeId, onProgress, { anyway })
   await recordUndo(drive, vault, title, outcome)
   return outcome
 }
@@ -89,9 +90,10 @@ export async function undoGroupAndRecord(
   vault: string | null,
   groupId: string,
   title: string,
-  onProgress: (progress: BackupProgress) => void
+  onProgress: (progress: BackupProgress) => void,
+  anyway = false
 ): Promise<UndoOutcome> {
-  const outcome = await undoGroup(drive, groupId, onProgress)
+  const outcome = await undoGroup(drive, groupId, onProgress, { anyway })
   await recordUndo(drive, vault, title, outcome)
   return outcome
 }
