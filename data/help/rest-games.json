@@ -1,0 +1,20 @@
+[
+  {
+    "id": "job-let-games-rest",
+    "kind": "job",
+    "title": "How do I put games I do not play away for a while?",
+    "also": ["rest", "let games rest", "put games away", "sleep games", "store games on the computer", "free up room"],
+    "short": "Let games rest: a game is copied to a folder on your computer and checked, then set aside on the card. Bring it back any time.",
+    "body": [
+      { "type": "p", "text": "1. Open Let games rest, in the Games group." },
+      { "type": "p", "text": "2. Under On the card, look at the games and tick the ones you do not play now." },
+      { "type": "p", "text": "3. Press Let them rest, and choose a folder on this computer. Each game is copied there and checked before anything on the card changes." },
+      { "type": "p", "text": "The room on the card is freed only when you empty the set-aside place with Free up space. The app never does that for you." },
+      { "type": "p", "text": "To bring a game back, look at the resting games, tick it, and press Bring back. Its save and picture were never moved." }
+    ],
+    "where": "rest-games",
+    "links": [],
+    "outside": [],
+    "tried": "no"
+  }
+]

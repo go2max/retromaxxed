@@ -32,7 +32,7 @@ import { shotForArt } from './tools/screenshots'
 import { allConsoles } from '../core/consoles'
 import { checkCode, parseCheatsDetailed, readGameCheats } from '../core/cheats'
 import { hasCheatIndex } from '../core/cheat-index'
-import { checkChanges, listChanges, planArchive, planFreeSpace } from '../core/changes'
+import { checkChanges, listChanges, noteListedCard, planArchive, planFreeSpace } from '../core/changes'
 import { changeSentence } from '../core/crash-note'
 import { installCrashGuard, rememberCardNames, registerCrashHandlers, runForcedCrash, watchWindow } from './crash-guard'
 import { checkAfterEject, clearEjected, ejectedAt, markEjected } from '../core/after-eject'
@@ -62,9 +62,9 @@ import { applyAndRecord, cardName, freeAndRecord, recordEntry, saveCheatsAndReco
 import { addSampleHandheld } from './sample-handheld'
 import { makeSampleCard } from '../core/sample'
 import { findBootPartition, scanCard, withGamesPartition } from '../core/scan'
-import { fingerprintOf } from '../core/save-vault'
+import { fingerprintOf, linkAfterWrite } from '../core/save-vault'
 import type { CardLayout } from '../core/types'
-import { loadCorrections, saveCorrection, withKindApplied } from './card-kinds'
+import { loadCorrections, loadCorrectionsChecked, saveCorrection, withKindApplied, withKindNote } from './card-kinds'
 import { runSelfCheckIfRequested } from './self-check'
 import { onAppQuit, registerUpdateHandlers, startUpdateChecks } from './app-update'
 import { applySettingsPlace, registerSettingsPlaceHandlers } from './settings-place'
@@ -72,15 +72,17 @@ import { isFlashRunning } from '../core/flash'
 import { appBusy, appLocks, claimApp, releaseApp } from './app-busy'
 import { moveReading } from './move'
 import { handheldChecking } from './handheld'
-import { cancelAllTools, toolRunsOn, toolsRunning } from './tools'
+import { cancelAllTools, toolRunsOn, toolsOnCard, toolsRunning } from './tools'
 import { applySavedTheme, registerThemeHandlers, windowBackground } from './theme'
 import { installHelpGate, loadHelpLevel, registerHelpLevelHandlers } from './help-level'
+import { registerComputerRegion } from './computer-region'
 import { registerSafeFilesHandlers } from './safe-files-ipc'
 import { registerTools } from './tools'
 import { gateCardWrite } from './write-gate'
 import { setSystemCheckAllowed } from './system-check-run'
 import { BLOCK_SENTENCE, fileListStatusOf, type FileListStatus, type RepairReply } from '../core/write-gate'
-import { forgetCardCheck, repairCardCheck } from './write-gate'
+import { dropAbsentCards, forgetCardCheck, repairCardCheck } from './write-gate'
+import { noteCardListing } from '../core/confirmed-card'
 import { REMOVABLE_SETTINGS_URL } from '../core/flash/mac-access-words'
 import { registerSaveHandlers } from './saves'
 import { recordSetUpStep } from './tools/card-health'
@@ -156,7 +158,19 @@ let artLookup: { at: number; drives: Drive[] } | null = null
 let artLookupRunning: Promise<Drive[]> | null = null
 
 async function findCards(): Promise<Drive[]> {
-  const cards = (await listDrives()).filter((drive) => checkDrive(drive).ok)
+  let listed: Drive[]
+  try {
+    listed = await listDrives()
+  } catch (error) {
+    // A listing that could not be read ends any typed confirmation, as a missing card does (confirmed-card.ts).
+    noteCardListing(null)
+    throw error
+  }
+  noteCardListing(listed)
+  const cards = listed.filter((drive) => checkDrive(drive).ok)
+  // A fresh listing: answers for cards that are gone, or whose slot holds another card now, are dropped at once.
+  dropAbsentCards(cards)
+  for (const card of cards) noteListedCard(card)
   rememberCardNames(cards.map((drive) => drive.name))
   return [...cards, ...testCardDrives(app.isPackaged, process.env.RK3326_STUDIO_TEST_CARD)]
 }
@@ -428,7 +442,8 @@ registerTools({
   findDrive,
   vaultFor,
   listCards: () => findCards(),
-  prepare: () => refreshPlace().then(() => undefined)
+  prepare: () => refreshPlace().then(() => undefined),
+  rootVault: () => currentVault()
 })
 
 let listedBefore = new Set<string>()
@@ -453,7 +468,8 @@ ipcMain.handle('cards:scan', async (_event, id: unknown): Promise<CardReport | n
   // Look the drive up again: cards get swapped, and drive names get reused.
   const drive = (await findCards()).find((d) => d.id === id)
   if (!drive) return null
-  return withKindApplied(await scanShared(drive, () => scanCard(drive)), drive, await loadCorrections())
+  const kinds = await loadCorrectionsChecked()
+  return withKindNote(withKindApplied(await scanShared(drive, () => scanCard(drive)), drive, kinds.choices), kinds.unreadable)
 })
 
 // The quick first look: names and layout at once. The full listing (with sizes) then runs as a background job and is
@@ -461,9 +477,11 @@ ipcMain.handle('cards:scan', async (_event, id: unknown): Promise<CardReport | n
 ipcMain.handle('cards:scan-quick', async (_event, id: unknown): Promise<CardReport | null> => {
   const drive = (await findCards()).find((d) => d.id === id)
   if (!drive) return null
-  const quick = withKindApplied(await scanCard(drive, false, { quick: true }), drive, await loadCorrections())
+  const kinds = await loadCorrectionsChecked()
+  const quick = withKindNote(withKindApplied(await scanCard(drive, false, { quick: true }), drive, kinds.choices), kinds.unreadable)
   void runInBackground(drive.id, 0, async () => {
-    const full = withKindApplied(await scanShared(drive, () => scanCard(drive)), drive, await loadCorrections())
+    const kinds = await loadCorrectionsChecked()
+    const full = withKindNote(withKindApplied(await scanShared(drive, () => scanCard(drive)), drive, kinds.choices), kinds.unreadable)
     const win = BrowserWindow.getAllWindows()[0]
     if (win && !win.isDestroyed()) win.webContents.send('cards:sizes-ready', full)
     return full
@@ -634,6 +652,11 @@ ipcMain.handle('cards:cleanup-now', async (_event, id: unknown): Promise<{ statu
 
 ipcMain.handle('cards:eject', async (_event, id: unknown): Promise<EjectOutcome> => {
   if (id === 'sample') return { status: 'done' }
+  // A tool running on this card, reading or changing it, keeps it in: the card is not taken out from under it.
+  if (typeof id === 'string') {
+    const running = toolsOnCard(id)
+    if (running.length > 0) return { status: 'in-use', tool: running[0] }
+  }
   if (!claimApp()) return { status: 'busy' }
   try {
     const drive = await findDrive(id)
@@ -936,7 +959,7 @@ ipcMain.handle('changes:check', async (_event, id: unknown) => {
 })
 
 // Puts back a whole group. The title is the one History shows; the group id is checked again by undoGroup.
-ipcMain.handle('changes:undoGroup', async (event, id: unknown, groupId: unknown, title: unknown): Promise<UndoOutcome | null> => {
+ipcMain.handle('changes:undoGroup', async (event, id: unknown, groupId: unknown, title: unknown, anyway: unknown): Promise<UndoOutcome | null> => {
   if (typeof groupId !== 'string' || typeof title !== 'string' || title.length > 300) throw new Error('Invalid group')
   if (!claimApp()) return { status: 'failed', reason: 'other' }
   const progress = progressSender(event.sender, 'changes:progress')
@@ -946,7 +969,7 @@ ipcMain.handle('changes:undoGroup', async (event, id: unknown, groupId: unknown,
     const drive = await findDrive(id)
     if (!drive) return null
     touched = drive.id
-    return await undoGroupAndRecord(drive, vaultFor(drive), groupId, title, progress.send)
+    return await undoGroupAndRecord(drive, vaultFor(drive), groupId, title, progress.send, anyway === true)
   } catch {
     return { status: 'failed', reason: 'other' }
   } finally {
@@ -956,7 +979,7 @@ ipcMain.handle('changes:undoGroup', async (event, id: unknown, groupId: unknown,
   }
 })
 
-ipcMain.handle('changes:undo', async (event, id: unknown, changeId: unknown): Promise<UndoOutcome | null> => {
+ipcMain.handle('changes:undo', async (event, id: unknown, changeId: unknown, anyway: unknown): Promise<UndoOutcome | null> => {
   if (typeof changeId !== 'string') throw new Error('Invalid change')
   if (!claimApp()) return { status: 'failed', reason: 'other' }
   const progress = progressSender(event.sender, 'changes:progress')
@@ -966,7 +989,7 @@ ipcMain.handle('changes:undo', async (event, id: unknown, changeId: unknown): Pr
     const drive = await findDrive(id)
     if (!drive) return null
     touched = drive.id
-    return await undoAndRecord(drive, vaultFor(drive), changeId, progress.send)
+    return await undoAndRecord(drive, vaultFor(drive), changeId, progress.send, anyway === true)
   } catch {
     return { status: 'failed', reason: 'other' }
   } finally {
@@ -1283,6 +1306,7 @@ ipcMain.handle('cheats:save', async (_event, id: unknown, gameId: unknown, codes
 
 registerThemeHandlers()
 registerHelpLevelHandlers()
+registerComputerRegion()
 registerSafeFilesHandlers()
 
 ipcMain.handle('links:project', () => shell.openExternal(SITE))
@@ -1326,6 +1350,10 @@ const newCardsReal: NewCardsHost = {
   releaseBusy: moveHost.releaseBusy,
   dataFolder: () => app.getPath('userData'),
   copiesFolder: () => currentVault(),
+  afterWrite: async (before, after) => {
+    const vault = moveHost.vaultFor(before)
+    if (vault) await linkAfterWrite(vault, before, after)
+  },
   freeBytes: (folder) => freeBytesOf(folder),
   context: () => ({ minSystemBytes: Math.min(...SYSTEMS.map((s) => s.minCardBytes)), minGamesBytes: Math.min(...SYSTEMS.map((s) => s.minCardBytes)) }),
   work: makeRealWork({

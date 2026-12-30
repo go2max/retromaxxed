@@ -1,5 +1,5 @@
 import rawMarkers from '../../data/system-markers.json'
-import { systemNameKey } from './helper-system'
+import { systemNameKey } from './system-name-words'
 
 /**
  * Names one system from the parts of a card a computer can read (issue #6).

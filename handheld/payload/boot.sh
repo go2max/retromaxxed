@@ -69,7 +69,7 @@ has_console_folder() {
 # mountpoint can tell (not in a test root), and holding a console. An empty mount folder, with the card out, is "no card":
 # nothing is read from it or written into it.
 # Whether a folder is a mount point. Checked with mountpoint where it is there; a test root can name a stand-in with
-# RK3326_STUDIO_TEST_MOUNTPOINT, honoured only when FS is set. No answer within 2 seconds means not mounted.
+# RK3326_STUDIO_TEST_MOUNTPOINT, honoured only when FS is set. No answer within 1 second means not mounted.
 mount_check() { # folder
   local p="$1" cmd="mountpoint"
   if [ -n "$FS" ]; then
@@ -77,7 +77,7 @@ mount_check() { # folder
     [ -n "$cmd" ] || return 0
   fi
   command -v "$cmd" >/dev/null 2>&1 || return 0
-  if command -v timeout >/dev/null 2>&1; then timeout 2 "$cmd" -q "$p"; else "$cmd" -q "$p"; fi
+  if command -v timeout >/dev/null 2>&1; then timeout 1 "$cmd" -q "$p"; else "$cmd" -q "$p"; fi
 }
 
 games_card_ok() {
@@ -322,6 +322,8 @@ allowed_entry() { # kind group a b c d
       [ "$a" = ssh.service ] || return 1
       case "$b" in was-on|was-off) ;; *) return 1 ;; esac
       ;;
+    sshown) [ "$a" = "$SSH_OWN" ] || return 1 ;;
+    sshrun) [ "$a" = "$SSH_OWN_PID" ] || return 1 ;;
     bright)
       # The one brightness file under the backlight folder (see brightness_file). Its old value is a plain number.
       case "$a" in "$BRIGHT_ROOT"/*) ;; *) return 1 ;; esac
@@ -331,11 +333,23 @@ allowed_entry() { # kind group a b c d
       case "$c" in -) ;; *) return 1 ;; esac
       ;;
     ovnew) is_override_file "$a" || return 1 ;;
+    bordnew)
+      is_border_file "$a" || return 1
+      case "$d" in ''|*[!0-9a-f]*) return 1 ;; esac
+      [ "${#d}" -eq 64 ] || return 1
+      ;;
+    rmpnew)
+      is_remap_file "$a" || return 1
+      case "$d" in ''|*[!0-9a-f]*) return 1 ;; esac
+      [ "${#d}" -eq 64 ] || return 1
+      ;;
     ovkey)
       is_override_file "$a" || return 1
       case "$b" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac
       if [ "$b" = video_shader ]; then
         shader_device_path_ok "$c" || return 1
+      elif [ "$b" = input_overlay ]; then
+        overlay_cfg_path_ok "$c" || return 1
       else
         case "$c" in ''|*[!A-Za-z0-9_]*) return 1 ;; esac
       fi
@@ -422,6 +436,16 @@ undo_entry() { # kind group a b c d
       fi
       # Removed only when nothing is left in it. A file with the person's own lines in it is kept.
       if [ -f "$a" ] && [ ! -L "$a" ] && ! grep -q '[^[:space:]]' "$a"; then rm -f -- "$a" || return 1; fi
+      ;;
+    rmpnew|bordnew)
+      # Removed only while it still holds what the app wrote. A file the person changed is kept and reported.
+      # A copy left by a power cut before the swap (the .rk3326-tmp file) goes too, when it is the one the app wrote.
+      tmp="$a.rk3326-tmp"
+      if [ -f "$tmp" ] && [ ! -L "$tmp" ] && [ "$(file_sha "$tmp")" = "$d" ]; then rm -f -- "$tmp" || return 1; fi
+      [ -e "$a" ] || [ -L "$a" ] || return 0
+      if [ -f "$a" ] && [ ! -L "$a" ] && [ "$(file_sha "$a")" = "$d" ]; then rm -f -- "$a" || return 1; return 0; fi
+      say "left alone a remap file that was changed after the app made it"
+      return 0
       ;;
     ovkey)
       # Takes back exactly the line the app added. A line the person changed is left alone and the entry is dropped.
@@ -555,6 +579,15 @@ undo_entry() { # kind group a b c d
       # A service that was running before is restarted after the settings are back (see ssh_after_undo).
       if [ "$b" = was-on ]; then SSH_RESTART_AFTER=1; return 0; fi
       timeout 15 systemctl stop ssh.service >/dev/null 2>&1 || return 1
+      ;;
+    sshrun)
+      # Our own copy of the service: stopped only when the process is ours (see ssh_own_stop). Undone before the folder.
+      ssh_own_stop || return 1
+      ;;
+    sshown)
+      # Our own folder: only the files this stage wrote, then the folder itself when nothing else is in it.
+      rm -f -- "$SSH_OWN_CANDIDATE" "$SSH_OWN_CONF" "$SSH_OWN_PID" || return 1
+      rmdir -- "$a" 2>/dev/null
       ;;
     service)
       if [ "$b" = enabled ]; then
@@ -1769,6 +1802,285 @@ apply_core_overrides() {
   return 0
 }
 
+# ---- Button layouts (set in the app): RetroArch remap files, per console, per folder or per game ----
+
+# The card's layouts: one line per layout, "scope<TAB>core<TAB>target<TAB>v0,...,v15" (see src/core/button-layouts.ts).
+# Each file is config/remaps/<core>/<name>.rmp in every RetroArch folder: <core> for a console, the folder or the game
+# name for the others. RetroArch reads the game file first, then the folder, then the core.
+LAYOUT_CHOICE="$CARD/button-layouts.txt"
+REMAP_NAMES=(b y select start up down left right a x l r l2 r2 l3 r3)
+
+# A core name RetroArch uses (its corename), 1 to 41 characters: letters, digits, space, plus, underscore, dash.
+layout_core_ok() {
+  printf '%s' "$1" | grep -qE '^[A-Za-z0-9][A-Za-z0-9 +_-]{0,40}$'
+}
+
+# A folder or game name: starts with a letter or digit, no "..", at most 120 characters. No slash, no quote, no control.
+layout_target_ok() {
+  printf '%s' "$1" | grep -qE "^[A-Za-z0-9][A-Za-z0-9 ._()&'+-]{0,119}$" || return 1
+  case "$1" in *..*) return 1 ;; esac
+  return 0
+}
+
+# True for a remap file this app may write: <config>/remaps/<core>/<name>.rmp under /home/ark/.config/, not a link.
+is_remap_file() {
+  case "$1" in *..*) return 1 ;; "$FS"/home/ark/.config/*) ;; *) return 1 ;; esac
+  [ "$(basename -- "${1%/*/*}")" = remaps ] || return 1
+  case "$(basename -- "$1")" in *.rmp) ;; *) return 1 ;; esac
+  layout_core_ok "$(basename -- "${1%/*}")" || return 1
+  [ ! -L "$1" ] && [ ! -L "${1%/*}" ] && [ ! -L "${1%/*/*}" ]
+}
+
+# Writes one layout file for one RetroArch folder. A file that is already there is never replaced: it is reported and
+# left alone. The journal line is written before the file, with its checksum, so undo removes it only while it is unchanged.
+remap_write() { # config-dir core name group values
+  local dir="$1" core="$2" name="$3" group="$4" values="$5" f made tmp sha i
+  local -a vals=()
+  f="$dir/remaps/$core/$name.rmp"
+  IFS=, read -ra vals <<< "$values"
+  if [ -e "$f" ] || [ -L "$f" ]; then
+    CHOICE_NOTES+=("Button layout: $core already has a remap file for $name, so nothing was written for it. It is left as it is.")
+    return 0
+  fi
+  is_remap_file "$f" || return 1
+  is_override_dir "$dir" || return 1
+  for made in "$dir" "$dir/remaps" "$dir/remaps/$core"; do
+    if [ ! -e "$made" ]; then
+      mkdir -- "$made" || return 1
+      journal mkdir "$group" "$made" - - - || return 1
+    fi
+  done
+  [ -d "$dir/remaps/$core" ] && [ ! -L "$dir/remaps/$core" ] || return 1
+  tmp="$f.rk3326-tmp"
+  : > "$tmp" || return 1
+  for i in "${!REMAP_NAMES[@]}"; do
+    printf 'input_player1_btn_%s = "%s"\n' "${REMAP_NAMES[$i]}" "${vals[$i]}" >> "$tmp" || { rm -f -- "$tmp"; return 1; }
+  done
+  flush "$tmp"
+  sha=$(file_sha "$tmp")
+  journal rmpnew "$group" "$f" - - "$sha" || { rm -f -- "$tmp"; return 1; }
+  mv -f -- "$tmp" "$f" || { rm -f -- "$tmp"; return 1; }
+  return 0
+}
+
+# Applies button-layouts.txt. A missing file takes back every layout the app wrote. A damaged file, a line that is not
+# allowed, or a layout that leaves Select (the menu shortcut) or Start without a button changes nothing, and says why.
+apply_button_layouts() {
+  apply_button_layouts_card
+  write_choice_notes
+}
+
+apply_button_layouts_card() {
+  local line scope core target list cfg dir tag n name group
+  local -a rows=() vals=()
+  local -a seen=()
+  if [ ! -e "$LAYOUT_CHOICE" ] && [ ! -L "$LAYOUT_CHOICE" ]; then
+    restore_matching 'rmp:*'
+    return 0
+  fi
+  if [ -L "$LAYOUT_CHOICE" ] || [ ! -f "$LAYOUT_CHOICE" ] || [ "$(wc -c < "$LAYOUT_CHOICE" | tr -d ' ')" -gt 8192 ]; then
+    CHOICE_NOTES+=("Button layouts: button-layouts.txt is not a plain file this app reads, so nothing was changed.")
+    return 0
+  fi
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    [ -n "$line" ] || continue
+    IFS=$'\t' read -r scope core target list extra <<< "$line"
+    if [ -n "$extra" ] || [ -z "$list" ]; then
+      CHOICE_NOTES+=("Button layouts: a line in button-layouts.txt is not in the right form, so nothing was changed.")
+      return 0
+    fi
+    case "$scope" in core) [ "$target" = - ] || { CHOICE_NOTES+=("Button layouts: a console layout must have - as its target, so nothing was changed."); return 0; } ;;
+      folder|game) layout_target_ok "$target" || { CHOICE_NOTES+=("Button layouts: a name in button-layouts.txt is not allowed, so nothing was changed."); return 0; } ;;
+      *) CHOICE_NOTES+=("Button layouts: a scope in button-layouts.txt is not known, so nothing was changed."); return 0 ;;
+    esac
+    layout_core_ok "$core" || { CHOICE_NOTES+=("Button layouts: a core name in button-layouts.txt is not allowed, so nothing was changed."); return 0; }
+    IFS=, read -ra vals <<< "$list"
+    [ "${#vals[@]}" -eq 16 ] || { CHOICE_NOTES+=("Button layouts: a layout in button-layouts.txt needs 16 buttons, so nothing was changed."); return 0; }
+    n=0; seen=()
+    for v in "${vals[@]}"; do
+      case "$v" in -1) ;; ''|*[!0-9]*) n=-1; break ;; *) [ "$v" -le 15 ] || { n=-1; break; } ;; esac
+      if [ "$v" != -1 ]; then
+        case " ${seen[*]} " in *" $v "*) n=-1; break ;; esac
+        seen+=("$v")
+      fi
+    done
+    if [ "$n" = -1 ]; then
+      CHOICE_NOTES+=("Button layouts: a layout in button-layouts.txt has a button number that is not allowed, so nothing was changed.")
+      return 0
+    fi
+    if [ "${vals[2]}" = -1 ] || [ "${vals[3]}" = -1 ]; then
+      CHOICE_NOTES+=("Button layouts: a layout leaves Select (the menu shortcut) or Start without a button, so nothing was changed.")
+      return 0
+    fi
+    rows+=("$scope"$'\t'"$core"$'\t'"$target"$'\t'"$list")
+  done < "$LAYOUT_CHOICE"
+  # Everything the app wrote before is taken back, newest first, then the card's layouts are written.
+  restore_matching 'rmp:*'
+  for line in "${rows[@]}"; do
+    IFS=$'\t' read -r scope core target list <<< "$line"
+    if [ "$scope" = core ]; then name="$core"; else name="$target"; fi
+    for cfg in "${RETROARCH_CFGS[@]}"; do
+      tag=${cfg%/retroarch.cfg}; tag=${tag##*/}
+      dir=$(override_config_dir "$cfg")
+      if [ -z "$dir" ]; then
+        CHOICE_NOTES+=("Button layout for $name in $tag: the config folder in $tag/retroarch.cfg is not one this app accepts, so nothing was written.")
+        continue
+      fi
+      group="rmp:$tag:$scope:$core:$name"
+      remap_write "$dir" "$core" "$name" "$group" "$list" ||
+        CHOICE_NOTES+=("Button layout for $name in $tag could not be written. The file is left as it was.")
+    done
+  done
+  return 0
+}
+
+# ---- Borders (set in the app): one PNG per console, copied to RetroArch's overlay folder, set in that console's override ----
+
+# The consoles the card may list, and the file stem for each on the card and on the handheld (src/core/border.ts).
+BORDER_LIST_FILE="$CARD/borders.txt"
+border_slug_of() {
+  case "$1" in
+    FCEUmm) printf '%s\n' fceumm ;;
+    Snes9x) printf '%s\n' snes9x ;;
+    Gambatte) printf '%s\n' gambatte ;;
+    "Genesis Plus GX") printf '%s\n' genesis_plus_gx ;;
+    *) return 1 ;;
+  esac
+}
+
+# The overlay .cfg the app writes. It must match src/core/border.ts (borderCfgText) exactly, or the card's copy is refused.
+border_cfg_text() { # slug
+  printf 'overlays = 1\noverlay0_overlay = "%s.png"\noverlay0_full_screen = true\noverlay0_descs = 0\n' "$1"
+}
+
+# A PNG of the size its list row names (width height), at most 2 MB, that is a plain file (the signature and the IHDR
+# size are read here).
+border_png_ok() { # file width height
+  local size
+  [ -f "$1" ] && [ ! -L "$1" ] || return 1
+  size=$(wc -c < "$1" | tr -d ' ') || return 1
+  [ "$size" -le 2097152 ] || return 1
+  [ "$(head -c 8 -- "$1" | od -An -tx1 | tr -d ' \n')" = 89504e470d0a1a0a ] || return 1
+  [ "$(od -An -tx1 -j16 -N8 -- "$1" | tr -d ' \n')" = "$(printf '%08x%08x' "$2" "$3")" ] || return 1
+}
+
+# One row of borders.txt: "Core<TAB>640x480<TAB>original". The screen must be one of the two the app knows, and the shape
+# one of its three. Sets BORDER_CORE, BORDER_W and BORDER_H; fails for any other row (nothing is then copied).
+border_row_ok() { # line
+  local size shape extra
+  BORDER_CORE= BORDER_W= BORDER_H=
+  IFS=$'\t' read -r BORDER_CORE size shape extra <<< "$1" || return 1
+  [ -n "$BORDER_CORE" ] && [ -n "$shape" ] && [ -z "$extra" ] || return 1
+  case "$size" in 640x480) BORDER_W=640; BORDER_H=480 ;; 480x320) BORDER_W=480; BORDER_H=320 ;; *) return 1 ;; esac
+  case "$shape" in original|fill|integer) ;; *) return 1 ;; esac
+}
+
+# The overlay folder for one RetroArch folder: <config>/overlay/rk3326-studio, under /home/ark/.config/, not a link.
+border_dir() { # retroarch.cfg
+  local base="${1%/retroarch.cfg}"
+  case "$base" in "$FS"/home/ark/.config/?*) ;; *) return 1 ;; esac
+  case "$base" in *..*) return 1 ;; esac
+  [ ! -L "$base/overlay" ] && [ ! -L "$base/overlay/rk3326-studio" ] || return 1
+  printf '%s\n' "$base/overlay/rk3326-studio"
+}
+
+# True for a file this app may copy into the overlay folder: <slug>.png or <slug>.cfg for one of the four consoles.
+is_border_file() {
+  local n
+  case "$1" in *..*) return 1 ;; esac
+  n=$(basename -- "$1")
+  case "$n" in fceumm.png|fceumm.cfg|snes9x.png|snes9x.cfg|gambatte.png|gambatte.cfg|genesis_plus_gx.png|genesis_plus_gx.cfg) ;; *) return 1 ;; esac
+  [ "$(basename -- "${1%/*}")" = rk3326-studio ] && [ "$(basename -- "${1%/*/*}")" = overlay ] || return 1
+  case "${1%/*/*/*}" in "$FS"/home/ark/.config/?*) ;; *) return 1 ;; esac
+  [ ! -L "$1" ] && [ ! -L "${1%/*}" ] && [ ! -L "${1%/*/*}" ]
+}
+
+# The overlay key the app sets: the .cfg in the handheld's own folder, named by the path RetroArch reads.
+overlay_cfg_path_ok() {
+  printf '%s' "$1" | grep -qE '^/home/ark/\.config/retroarch(32)?/overlay/rk3326-studio/(fceumm|snes9x|gambatte|genesis_plus_gx)\.cfg$'
+}
+
+# Copies one file from the card into the overlay folder and journals it first (with its checksum). A file already there
+# is never replaced: it is reported and left alone.
+border_copy() { # src dest group
+  local src="$1" dest="$2" group="$3" tmp sha
+  if [ -e "$dest" ] || [ -L "$dest" ]; then
+    CHOICE_NOTES+=("Border: $(basename -- "$dest") is already in the overlay folder, so the border was not copied. It is left as it is.")
+    return 1
+  fi
+  is_border_file "$dest" || return 1
+  tmp="$dest.rk3326-tmp"
+  cp -- "$src" "$tmp" || { rm -f -- "$tmp"; return 1; }
+  flush "$tmp"
+  sha=$(file_sha "$tmp")
+  journal bordnew "$group" "$dest" - - "$sha" || { rm -f -- "$tmp"; return 1; }
+  mv -f -- "$tmp" "$dest" || { rm -f -- "$tmp"; return 1; }
+}
+
+# Applies borders.txt: every console listed gets its PNG and .cfg copied, and its override file gets the overlay keys.
+# A missing list takes back every border the app set. A damaged list or file changes nothing and says why.
+apply_borders() {
+  local line core slug rel cfg dir tag made f
+  local -a cores=()
+  if [ ! -e "$BORDER_LIST_FILE" ] && [ ! -L "$BORDER_LIST_FILE" ]; then
+    restore_matching 'border:*'
+    return 0
+  fi
+  if [ -L "$BORDER_LIST_FILE" ] || [ ! -f "$BORDER_LIST_FILE" ] || [ "$(wc -c < "$BORDER_LIST_FILE" | tr -d ' ')" -gt 1024 ]; then
+    CHOICE_NOTES+=("Borders: borders.txt is not a plain file this app reads, so nothing was changed.")
+    apply_borders_card_done
+    return 0
+  fi
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    [ -n "$line" ] || continue
+    border_row_ok "$line" || { CHOICE_NOTES+=("Borders: a row in borders.txt is not one this app writes, so nothing was changed."); apply_borders_card_done; return 0; }
+    core=$BORDER_CORE
+    slug=$(border_slug_of "$core") || { CHOICE_NOTES+=("Borders: a console in borders.txt is not one this app takes, so nothing was changed."); apply_borders_card_done; return 0; }
+    rel="$CARD/border-$slug.png"
+    if ! border_png_ok "$rel" "$BORDER_W" "$BORDER_H" || [ -L "$CARD/border-$slug.cfg" ] || [ "$(cat -- "$CARD/border-$slug.cfg" 2>/dev/null)" != "$(border_cfg_text "$slug")" ]; then
+      CHOICE_NOTES+=("Borders: the border for $core is damaged or not the size its row names, so nothing was changed.")
+      apply_borders_card_done
+      return 0
+    fi
+    cores+=("$core")
+  done < "$BORDER_LIST_FILE"
+  # Everything the app set before is taken back first; then the list is written again.
+  restore_matching 'border:*'
+  for core in "${cores[@]}"; do
+    slug=$(border_slug_of "$core")
+    for cfg in "${RETROARCH_CFGS[@]}"; do
+      tag=${cfg%/retroarch.cfg}; tag=${tag##*/}
+      dir=$(border_dir "$cfg") || { CHOICE_NOTES+=("Border for $core in $tag: the overlay folder is not one this app accepts, so nothing was written."); continue; }
+      made=""
+      for f in "${cfg%/retroarch.cfg}/overlay" "$dir"; do
+        if [ ! -e "$f" ]; then
+          mkdir -- "$f" || { made=x; break; }
+          journal mkdir "border:$tag:$core" "$f" - - - || { made=x; break; }
+        fi
+      done
+      [ -z "$made" ] || { CHOICE_NOTES+=("Border for $core in $tag could not be copied. The files are left as they were."); continue; }
+      border_copy "$CARD/border-$slug.png" "$dir/$slug.png" "border:$tag:$core" || continue
+      border_copy "$CARD/border-$slug.cfg" "$dir/$slug.cfg" "border:$tag:$core" || continue
+      local_override_dir=$(override_config_dir "$cfg")
+      if [ -z "$local_override_dir" ]; then
+        CHOICE_NOTES+=("Border for $core in $tag: the config folder in $tag/retroarch.cfg is not one this app accepts, so nothing was set.")
+        continue
+      fi
+      override_add "border:$tag:$core" "$local_override_dir" "$core" "$local_override_dir/$core/$core.cfg" "$tag" \
+        "input_overlay_enable=true" "input_overlay=/home/ark/.config/$tag/overlay/rk3326-studio/$slug.cfg" ||
+        CHOICE_NOTES+=("Border for $core could not be set in $tag. The file is left as it was.")
+    done
+  done
+  apply_borders_card_done
+  return 0
+}
+
+apply_borders_card_done() {
+  write_choice_notes
+}
+
 # ---- Screen effects: the presets on this handheld, listed on the card for the desktop app ----
 
 EFFECT_LIST="$CARD/screen-effects.txt"
@@ -2487,6 +2799,8 @@ fstab_names() { # folder name
   awk -v M="/$1" '$1 !~ /^#/ && $2 == M { found = 1 } END { exit !found }' "$FS/etc/fstab"
 }
 
+# How long the start waits for a games card that is listed in fstab but not in yet (seconds).
+CARD_WAIT_SECONDS=5
 wait_for_games_card() {
   local name="" i
   for i in roms roms2; do
@@ -2494,7 +2808,10 @@ wait_for_games_card() {
     fstab_names "$i" && name=$i
   done
   [ -n "$name" ] || return 0
-  for (( i = 0; i < 16; i++ )); do
+  # A time budget, not a count: each look can take a mount check (1 s at most), so the wait ends within CARD_WAIT_SECONDS
+  # plus about 1.5 s. The before unit's limit is added up from this (see handheld-unit-budget.test.ts).
+  local start=$SECONDS
+  while [ $((SECONDS - start)) -lt "$CARD_WAIT_SECONDS" ]; do
     other_games_root >/dev/null && return 0
     sleep 0.5
   done
@@ -2519,8 +2836,12 @@ run_clear() {
 #   sshdir  the ark user's .ssh folder, only when this stage made it
 #   sshconf our own file in sshd_config.d (no password login, no root login, only user ark)
 #   sshsvc  the ssh service: "was-off" means it is stopped on undo; "was-on" means it is restarted on undo
-# The system's own sshd_config is never edited: our file is read through its Include line, and checked with sshd's
-# own test before anything is restarted. A failed test takes everything back and leaves SSH off.
+#   sshown  our own folder (var/lib/rk3326-studio/sshd), for a system with no Include line: our complete settings file
+#   sshrun  our own copy of the service, started from that file: undo stops it (only when the process is ours)
+# Two ways. A system whose sshd_config has the Include line reads our file in sshd_config.d and the service is restarted.
+# A system without that line (original ArkOS) gets our own copy of the service for this start, on the system's port,
+# with the system's service stopped while ours runs. Either way the system's sshd_config is never edited, every
+# setting is checked with sshd's own test before anything is started, and a failed test takes everything back.
 SSH_REQUEST="$CARD/ssh-request.txt"
 SSH_ANSWER="$CARD/ssh-answer.txt"
 SSH_HOME="$FS/home/ark"
@@ -2532,6 +2853,15 @@ SSH_DROPIN="$SSH_ETC/sshd_config.d/90-rk3326-studio.conf"
 SSH_TAG="rk3326-studio"
 SSH_HEADER="# Written by RK3326 Studio for the desktop app. Removed when SSH is turned off."
 SSH_RESTART_AFTER=0
+SSH_PORT_USED=22
+# A system with no Include line (original ArkOS, OpenSSH 8.0) gets our own copy of the service for this start, in our
+# own root-only folder (see ssh_turn_on_own). The system's sshd_config is never edited, and its service is stopped only
+# while ours runs, and started again by undo when it was running before.
+SSH_OWN="$VARLIB/sshd"
+SSH_OWN_CONF="$SSH_OWN/sshd_config"
+SSH_OWN_CANDIDATE="$SSH_OWN/sshd_config.new"
+SSH_OWN_PID="$SSH_OWN/sshd.pid"
+SSH_HOST_KEY="$SSH_ETC/ssh_host_ed25519_key"
 # How often to look for an address, 2 seconds apart: Wi-Fi often connects some seconds after the menu is up.
 SSH_LOOKS=8
 [ -n "$FS" ] && SSH_LOOKS="${RK3326_SSH_TEST_LOOKS:-1}"
@@ -2545,6 +2875,11 @@ ssh_crash() {
 ssh_note() { # text
   mkdir -p "$CARD" 2>/dev/null
   printf '%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" >> "$CARD/handheld-changes.txt"
+}
+
+# The same note, written only when the list does not have it yet: a fact about the system, not an event.
+ssh_note_once() { # text
+  grep -qF -- "$1" "$CARD/handheld-changes.txt" 2>/dev/null || ssh_note "$1"
 }
 
 # Reads the request. Returns 1 when there is none, or when it is not exactly the shape the desktop writes.
@@ -2591,17 +2926,22 @@ ssh_wish_on_today() {
   return 1
 }
 
-# The parts this stage needs are all there. A system that is not known (no sshd, no service unit, no Include line)
-# gets nothing written at all.
-ssh_system_known() {
-  command -v sshd >/dev/null 2>&1 || return 1
+# The parts this stage needs are all there. A system that is not known (no sshd, no system settings file, no service
+# unit, no home folder) gets nothing written at all.
+ssh_parts_known() {
+  # sshd starts itself again on its own (it re-executes), so it must be run by its full path.
+  SSHD_BIN=$(command -v sshd 2>/dev/null) || return 1
+  case "$SSHD_BIN" in /*) ;; *) return 1 ;; esac
   [ -f "$SSH_MAIN" ] && [ ! -L "$SSH_MAIN" ] || return 1
-  grep -Eq '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/\*\.conf' "$SSH_MAIN" || return 1
-  [ -d "$SSH_ETC/sshd_config.d" ] && [ ! -L "$SSH_ETC/sshd_config.d" ] || return 1
   [ -f "$FS/lib/systemd/system/ssh.service" ] || [ -f "$FS/usr/lib/systemd/system/ssh.service" ] ||
     [ -f "$FS/etc/systemd/system/ssh.service" ] || return 1
   [ -d "$SSH_HOME" ] && [ ! -L "$SSH_HOME" ] || return 1
   return 0
+}
+
+# True when the system's settings read our settings file through their own Include line (newer OpenSSH, dArkOS).
+ssh_has_include() {
+  grep -Eq '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/\*\.conf' "$SSH_MAIN"
 }
 
 ssh_marked_line() { printf '%s %s' "$SSH_KEYLINE" "$SSH_TAG"; }
@@ -2646,7 +2986,8 @@ ssh_write_dropin() {
   {
     printf '%s\n' "$SSH_HEADER"
     printf '%s\n' 'PasswordAuthentication no' 'KbdInteractiveAuthentication no' 'PermitRootLogin no' \
-      'PubkeyAuthentication yes' 'AllowUsers ark'
+      'PubkeyAuthentication yes' 'AllowUsers ark' 'AllowTcpForwarding no' 'AllowAgentForwarding no' 'GatewayPorts no' \
+      'PermitTunnel no' 'X11Forwarding no'
   } > "$tmp" || { rm -f -- "$tmp"; return 1; }
   flush "$tmp"
   mv -f -- "$tmp" "$SSH_DROPIN" || { rm -f -- "$tmp"; return 1; }
@@ -2654,17 +2995,22 @@ ssh_write_dropin() {
   return 0
 }
 
-# The effective settings, as sshd itself reads them with our file in place.
-ssh_effective_ok() {
-  local out
-  # Asked for user ark from another computer, so a Match block in the system's own file counts too.
-  out=$(timeout 10 sshd -T -f "$SSH_MAIN" -C user=ark,host=other,addr=192.0.2.1 2>/dev/null) || return 1
+# The effective settings, as sshd itself reads them from the file given ($1).
+ssh_effective_ok() { # settings file
+  local out want
+  # Asked for user ark from another computer, so a Match block in the file counts too.
+  out=$(timeout 10 sshd -T -f "$1" -C user=ark,host=other,addr=192.0.2.1 2>/dev/null) || return 1
   printf '%s\n' "$out" | grep -qx 'passwordauthentication no' || return 1
   # The second way to type a password. Older versions of sshd call it by its older name.
   printf '%s\n' "$out" | grep -Eqx '(kbdinteractive|challengeresponse)authentication no' || return 1
   printf '%s\n' "$out" | grep -Eqx '(kbdinteractive|challengeresponse)authentication yes' && return 1
   printf '%s\n' "$out" | grep -qx 'permitrootlogin no' || return 1
   printf '%s\n' "$out" | grep -qx 'allowusers ark' || return 1
+  printf '%s\n' "$out" | grep -qx 'pubkeyauthentication yes' || return 1
+  # No forwarding of any kind, and no tunnels.
+  for want in allowtcpforwarding allowagentforwarding gatewayports permittunnel x11forwarding; do
+    printf '%s\n' "$out" | grep -qx "$want no" || return 1
+  done
   return 0
 }
 
@@ -2693,17 +3039,118 @@ ssh_write_answer() { # on|off
     ssh_note "SSH is on, but the address or host key could not be read, so the desktop app was not told."
     return 0
   fi
-  printf 'format=1\nstate=on\naddress=%s\nport=22\nfingerprint=%s\nday=%s\n' "$addr" "$fp" "$day" > "$tmp" || { rm -f -- "$tmp"; return 1; }
+  printf 'format=1\nstate=on\naddress=%s\nport=%s\nfingerprint=%s\nday=%s\n' "$addr" "$SSH_PORT_USED" "$fp" "$day" > "$tmp" || { rm -f -- "$tmp"; return 1; }
   flush "$tmp"
   mv -f -- "$tmp" "$SSH_ANSWER"
   return 0
 }
 
+# The key line and the ark user's .ssh folder, with each piece journaled first. Returns 1 when that failed.
+ssh_put_key() {
+  if ! [ -d "$SSH_DIR" ]; then
+    journal sshdir ssh "$SSH_DIR" || return 1
+    mkdir -p -- "$SSH_DIR" || return 1
+    chmod 700 -- "$SSH_DIR" 2>/dev/null
+    chown --reference="$SSH_HOME" -- "$SSH_DIR" 2>/dev/null
+  fi
+  if ! ssh_key_present; then
+    ssh_add_key || return 1
+    [ -f "$SSH_AUTH" ] && chown --reference="$SSH_HOME" -- "$SSH_AUTH" 2>/dev/null
+    chmod 600 -- "$SSH_AUTH" 2>/dev/null
+  fi
+  return 0
+}
+
+# The port the system's sshd listens on: its first "Port" line, or 22 when there is none.
+ssh_port_read() {
+  local p
+  p=$(awk 'tolower($1) == "port" && $2 ~ /^[0-9]+$/ { print $2; exit }' "$SSH_MAIN" 2>/dev/null)
+  [ -n "$p" ] || p=22
+  case "$p" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$p" -ge 1 ] && [ "$p" -le 65535 ] || return 1
+  SSH_PORT_USED=$p
+  return 0
+}
+
+# True when something listens on the port. In a test root, a marker file (run/test-busy-PORT) stands for another
+# program, and the system's service counts while it is running. Otherwise the kernel's list of listening sockets.
+ssh_port_busy() { # port
+  local hex
+  if [ -n "$FS" ]; then
+    [ -e "$FS/run/test-busy-$1" ] && return 0
+    [ "$1" = "$SSH_PORT_USED" ] && systemctl is-active -q ssh.service 2>/dev/null && return 0
+    return 1
+  fi
+  local f
+  # The port is the last four hex digits of the local address; state 0A is LISTEN. Each file is read on its own, since
+  # a system without IPv6 has no tcp6 file.
+  printf -v hex '%04X' "$1"
+  for f in /proc/net/tcp /proc/net/tcp6; do
+    [ -r "$f" ] || continue
+    awk -v h="$hex" '$4 == "0A" && substr($2, length($2) - 3) == h { found = 1 } END { exit !found }' "$f" && return 0
+  done
+  return 1
+}
+
+# True when the process id ($1) is ours: its command line names our settings file.
+ssh_own_running() { # pid
+  [ -r "/proc/$1/cmdline" ] && tr '\0' ' ' < "/proc/$1/cmdline" | grep -qF -- "$SSH_OWN_CONF"
+}
+
+# Stops our own copy of the service, from the id in its pid file, only when that process is ours. Waits up to 5 seconds.
+ssh_own_stop() {
+  local pid i
+  [ -f "$SSH_OWN_PID" ] && [ ! -L "$SSH_OWN_PID" ] || return 0
+  pid=$(head -c 12 -- "$SSH_OWN_PID" | tr -d '\n')
+  case "$pid" in ''|*[!0-9]*) return 0 ;; esac
+  ssh_own_running "$pid" || return 0
+  kill -TERM "$pid" 2>/dev/null
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    ssh_own_running "$pid" || return 0
+    sleep 0.5
+  done
+  kill -KILL "$pid" 2>/dev/null
+  ssh_own_running "$pid" && return 1
+  return 0
+}
+
+# Our complete settings for one start: nothing is taken from the system's file except the port and the host key.
+# The older name ChallengeResponseAuthentication is used: OpenSSH 8.0 (original ArkOS) knows it and the newer name,
+# and so does every older release, which only knows this one. Newer releases still read it.
+ssh_write_own_config() { # file
+  printf '%s\n' "$SSH_HEADER" \
+    '# Our own complete settings for one start. The system'"'"'s sshd_config is not used.' \
+    "Port $SSH_PORT_USED" \
+    "HostKey $SSH_HOST_KEY" \
+    "PidFile $SSH_OWN_PID" \
+    'LogLevel INFO' \
+    'SyslogFacility AUTH' \
+    'LoginGraceTime 30' \
+    'StrictModes yes' \
+    'MaxAuthTries 3' \
+    'PubkeyAuthentication yes' \
+    'AuthorizedKeysFile .ssh/authorized_keys' \
+    'PasswordAuthentication no' \
+    'ChallengeResponseAuthentication no' \
+    'PermitEmptyPasswords no' \
+    'PermitRootLogin no' \
+    'AllowUsers ark' \
+    'UsePAM yes' \
+    'X11Forwarding no' \
+    'AllowTcpForwarding no' \
+    'AllowAgentForwarding no' \
+    'GatewayPorts no' \
+    'PermitTunnel no' \
+    'PermitUserEnvironment no' \
+    'PrintMotd no' \
+    'UseDNS no' > "$1"
+}
+
+# Decides which way this system's SSH is set up. Nothing is written for a system that is not known.
 ssh_turn_on() {
-  local active=0 was_on=0
-  if ! ssh_system_known; then
+  if ! ssh_parts_known; then
     # Said once, not at every start.
-    grep -qF -- "$SSH_UNKNOWN" "$CARD/handheld-changes.txt" 2>/dev/null || ssh_note "$SSH_UNKNOWN"
+    ssh_note_once "$SSH_UNKNOWN"
     return 0
   fi
   # sshd checks its privilege-separation folder even for its own tests. systemd makes that folder only when the ssh
@@ -2711,18 +3158,20 @@ ssh_turn_on() {
   [ -d "$FS/run/sshd" ] || mkdir -m 755 -- "$FS/run/sshd" 2>/dev/null
   # The request holds one key. A key added for another computer goes first, so an old computer cannot keep connecting.
   if ssh_other_key_added; then ssh_turn_off; fi
+  if ssh_has_include; then
+    ssh_turn_on_include
+  else
+    ssh_turn_on_own
+  fi
+  return 0
+}
+
+# A system whose settings include ours (dArkOS and newer): our file in sshd_config.d, the service restarted.
+ssh_turn_on_include() {
+  local was_on=0
+  [ -d "$SSH_ETC/sshd_config.d" ] && [ ! -L "$SSH_ETC/sshd_config.d" ] || { ssh_note "$SSH_UNKNOWN"; return 0; }
   entry_exists ssh sshsvc ssh.service && was_on=1
-  if ! [ -d "$SSH_DIR" ]; then
-    journal sshdir ssh "$SSH_DIR" || return 0
-    mkdir -p -- "$SSH_DIR" || return 0
-    chmod 700 -- "$SSH_DIR" 2>/dev/null
-    chown --reference="$SSH_HOME" -- "$SSH_DIR" 2>/dev/null
-  fi
-  if ! ssh_key_present; then
-    ssh_add_key || { ssh_turn_off; return 0; }
-    [ -f "$SSH_AUTH" ] && chown --reference="$SSH_HOME" -- "$SSH_AUTH" 2>/dev/null
-    chmod 600 -- "$SSH_AUTH" 2>/dev/null
-  fi
+  ssh_put_key || { ssh_turn_off; return 0; }
   if ! { [ -f "$SSH_DROPIN" ] && head -n 1 -- "$SSH_DROPIN" | grep -qxF -- "$SSH_HEADER"; }; then
     ssh_write_dropin || { ssh_turn_off; return 0; }
   fi
@@ -2732,13 +3181,14 @@ ssh_turn_on() {
     ssh_turn_off
     return 0
   fi
-  if ! ssh_effective_ok; then
+  if ! ssh_effective_ok "$SSH_MAIN"; then
     ssh_note "SSH did not start with password login off, so SSH was left off."
     ssh_turn_off
     return 0
   fi
   ssh_crash test-passed
   if ! entry_exists ssh sshsvc ssh.service; then
+    local active=0
     systemctl is-active -q ssh.service 2>/dev/null && active=1
     journal sshsvc ssh ssh.service "$([ "$active" = 1 ] && echo was-on || echo was-off)" || return 0
   fi
@@ -2751,6 +3201,91 @@ ssh_turn_on() {
   ssh_crash started
   ssh_write_answer on
   [ "$was_on" = 1 ] || ssh_note "SSH is on for this computer's key, with password login off."
+  return 0
+}
+
+# A system with no Include line (original ArkOS, OpenSSH 8.0): our own copy of the service, for this start only.
+# Order: the folder is journaled, then the settings are written and tested, and only then the key, the port check
+# and the change of service. A failed test or a busy port takes back what was written, and says why. The system's
+# sshd_config and its enabled state are never touched; the system service is stopped only while ours runs.
+ssh_turn_on_own() {
+  local sys_active=0 was_own=0
+  if ! [ -f "$SSH_HOST_KEY" ] || [ -L "$SSH_HOST_KEY" ]; then
+    ssh_note_once "SSH could not be set up: this system has no SSH host key. Nothing was changed."
+    return 0
+  fi
+  if ! ssh_port_read; then
+    ssh_note_once "SSH could not be set up: the port in sshd_config is not a number. Nothing was changed."
+    return 0
+  fi
+  entry_exists ssh sshrun "$SSH_OWN_PID" && was_own=1
+  if ! entry_exists ssh sshown "$SSH_OWN"; then
+    journal sshown ssh "$SSH_OWN" - - || { ssh_note "SSH could not be set up: the change could not be written down. Nothing was changed."; return 0; }
+  fi
+  mkdir -p -- "$SSH_OWN" && chmod 700 -- "$SSH_OWN" || { ssh_turn_off; return 0; }
+  ssh_crash own-folder
+  ssh_write_own_config "$SSH_OWN_CANDIDATE" || { ssh_turn_off; return 0; }
+  # Tested before anything else changes: sshd's own test, then its effective settings.
+  if ! timeout 10 sshd -t -f "$SSH_OWN_CANDIDATE" >/dev/null 2>&1; then
+    ssh_note "The SSH settings for this start did not pass sshd's own test, so SSH was left off. The system's file was not changed."
+    ssh_turn_off
+    return 0
+  fi
+  if ! ssh_effective_ok "$SSH_OWN_CANDIDATE"; then
+    ssh_note "SSH did not start with password login off, so SSH was left off. The system's file was not changed."
+    ssh_turn_off
+    return 0
+  fi
+  ssh_crash candidate-tested
+  systemctl is-active -q ssh.service 2>/dev/null && sys_active=1
+  if [ "$sys_active" = 0 ] && ssh_port_busy "$SSH_PORT_USED"; then
+    ssh_note "Port $SSH_PORT_USED is in use by another program, so SSH was left off. The system's file was not changed."
+    ssh_turn_off
+    return 0
+  fi
+  ssh_put_key || { ssh_turn_off; return 0; }
+  mv -f -- "$SSH_OWN_CANDIDATE" "$SSH_OWN_CONF" || { ssh_turn_off; return 0; }
+  ssh_crash own-conf
+  if ! entry_exists ssh sshsvc ssh.service; then
+    journal sshsvc ssh ssh.service "$([ "$sys_active" = 1 ] && echo was-on || echo was-off)" || { ssh_turn_off; return 0; }
+  fi
+  ssh_crash svc-journal
+  if [ "$sys_active" = 1 ]; then
+    if ! timeout 15 systemctl stop ssh.service >/dev/null 2>&1; then
+      ssh_note "The system's SSH service did not stop, so SSH was left off."
+      ssh_turn_off
+      return 0
+    fi
+    ssh_crash svc-stopped
+    local i
+    for i in 1 2 3 4 5 6 7 8 9 10; do ssh_port_busy "$SSH_PORT_USED" || break; sleep 1; done
+    if ssh_port_busy "$SSH_PORT_USED"; then
+      ssh_note "Port $SSH_PORT_USED stayed busy after the system's SSH service stopped, so SSH was left off."
+      ssh_turn_off
+      return 0
+    fi
+  fi
+  # Our service, started in the background by sshd itself. Its pid file is the only record of the process.
+  entry_exists ssh sshrun "$SSH_OWN_PID" || journal sshrun ssh "$SSH_OWN_PID" - - || { ssh_turn_off; return 0; }
+  ssh_crash run-journal
+  rm -f -- "$SSH_OWN_PID"
+  timeout 15 "$SSHD_BIN" -f "$SSH_OWN_CONF" >/dev/null 2>&1
+  local ok=0 look pid
+  for look in 1 2 3 4 5; do
+    pid=$(head -c 12 -- "$SSH_OWN_PID" 2>/dev/null | tr -d '\n')
+    if [ -n "$pid" ] && [[ "$pid" =~ ^[0-9]+$ ]] && ssh_own_running "$pid"; then ok=1; break; fi
+    sleep 1
+  done
+  # On a real system the port must also be listening. A test root has no such socket, so its check is the process.
+  if [ "$ok" = 1 ] && [ -z "$FS" ] && ! ssh_port_busy "$SSH_PORT_USED"; then ok=0; fi
+  ssh_crash started
+  if [ "$ok" != 1 ]; then
+    ssh_note "Our SSH service did not start on port $SSH_PORT_USED, so SSH was left off and the system's service was put back."
+    ssh_turn_off
+    return 0
+  fi
+  ssh_write_answer on
+  [ "$was_own" = 1 ] || ssh_note "SSH is on for this computer's key, with password login off. The system's SSH service is stopped while it runs."
   return 0
 }
 
@@ -3347,18 +3882,32 @@ before_stage() {
   # Put-away requests and the record are read before EmulationStation starts (they are kept until they are done).
   if [ -f "$DUP_REQUEST" ] || [ -f "$DUP_PUT" ]; then dup_pending=1; fi
   load_settings || { [ "$dup_pending" = 1 ] && run_duplicates; [ "$clear_pending" = 1 ] && run_clear; return 0; }
+  stage_stop before:settings
   switch_dark_os_volume
+  stage_stop before:volume
   apply_emulator_settings
+  stage_stop before:emulators
   write_console_report
   apply_console_cores
+  stage_stop before:cores
   apply_ui_mode
+  stage_stop before:ui-mode
   apply_console_menu
+  stage_stop before:console-menu
   apply_core_overrides
+  stage_stop before:overrides
+  apply_button_layouts
+  stage_stop before:button-layouts
+  apply_borders
+  stage_stop before:borders
   apply_timezone
+  stage_stop before:timezone
   apply_clock
+  stage_stop before:clock
   apply_theme
   local theme="" use_pictures=0
   theme=$(theme_in_use)
+  stage_stop before:theme
 
   if [ -n "$theme" ] && [ "$BACKGROUNDS" != off ] && [ -n "$(pictures | head -n 1)" ] && [ -n "$(places_for "$theme" | head -n 1)" ]; then
     use_pictures=1
@@ -3367,23 +3916,30 @@ before_stage() {
   else
     restore_matching 'theme:*'
   fi
+  stage_stop before:backgrounds
 
   if [ "$SCREENSAVER" = 1 ] && [ "$use_pictures" = 1 ]; then
     apply_screensaver
   else
     restore_matching screensaver
   fi
+  stage_stop before:screensaver
 
   if [ "$RECORD" = 1 ]; then
     apply_record
   else
     restore_matching retroarch
   fi
+  stage_stop before:record
 
   apply_collections
+  stage_stop before:collections
   write_status "$theme"
+  stage_stop before:status
   [ "$dup_pending" = 1 ] && run_duplicates
+  stage_stop before:duplicates
   [ "$clear_pending" = 1 ] && run_clear
+  stage_stop before:clear
   return 0
 }
 
@@ -3396,12 +3952,17 @@ after_stage() {
   if load_settings; then
     if [ -n "$BRIGHT" ]; then set_brightness "$BRIGHT"; else brightness_back; fi
   fi
+  stage_stop after:volume
   # After the volume, so it never waits for these. The unit's time limit covers the longest run of all three.
   probe_wifi
+  stage_stop after:wifi
   apply_ssh
+  stage_stop after:ssh
   retro_stage
+  stage_stop after:retroachievements
   # Last, so a slow copy can never hold up the volume, the Wi-Fi check or SSH. It runs this script again, time-limited.
   timeout "$SAVE_TIME_LIMIT" "$0" copy-saves short >/dev/null 2>&1 || true
+  stage_stop after:save-copies
   return 0
 }
 
@@ -3556,7 +4117,11 @@ DUP_BACKUP="$CARD/duplicates-backup"
 DUP_TIME_LIMIT=20
 
 # Test only: RK3326_STUDIO_TEST_STOP=<step> ends the run right after that step, as a power cut would. Honoured only with
-# a test root, so it never does anything on a handheld.
+# a test root, so it never does anything on a handheld. The stage functions (before:..., after:...) name each step too.
+stage_stop() { # step
+  [ -n "${RK3326_STUDIO_TEST_ROOT:-}" ] && [ "${RK3326_STUDIO_TEST_STOP:-}" = "$1" ] && exit 99
+  return 0
+}
 dup_stop_at() { # step
   [ -n "${RK3326_STUDIO_TEST_ROOT:-}" ] && [ "${RK3326_STUDIO_TEST_STOP:-}" = "$1" ] && exit 99
   return 0

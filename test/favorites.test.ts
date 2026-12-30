@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -193,5 +193,27 @@ describe('came back', () => {
 
     expect((await undoChange(drive, outcome.changeId)).status).toBe('done')
     expect((await favoritesView(drive, vault)).cameBack).toEqual([])
+  })
+})
+
+describe('the clear record is never written over when it is damaged', () => {
+  it('a damaged record of earlier clears is set aside with its bytes before the next clear writes', async () => {
+    const view = await favoritesView(drive, vault)
+    expect(view.rows.length).toBeGreaterThanOrEqual(2)
+    const first = await applyFavoritesChange(drive, { unticked: [view.rows[0]!.id], tidy: false, version: view.version }, vault)
+    expect(first.status).toBe('done')
+
+    const dir = join(vault, 'favorites-memory')
+    const [file] = await readdir(dir)
+    const damaged = '{"events": [ {"changeId": "earlier"'
+    await writeFile(join(dir, file!), damaged, 'utf8')
+
+    const view2 = await favoritesView(drive, vault)
+    const second = await applyFavoritesChange(drive, { unticked: [view2.rows[0]!.id], tidy: false, version: view2.version }, vault)
+    expect(second.status).toBe('done')
+
+    const aside = (await readdir(dir)).filter((n) => n !== file)
+    expect(aside).toHaveLength(1)
+    expect(await readFile(join(dir, aside[0]!), 'utf8')).toBe(damaged)
   })
 })

@@ -6,3 +6,6 @@
 .wifi-field input { max-width: 24ch; }
 .wifi-list { list-style: none; padding: 0; margin: 0.25rem 0 1.5rem; max-height: 16rem; overflow: auto; border-top: 1px solid var(--line); }
 .wifi-list li { padding: 0.3rem 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.wifi-copy-row { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; padding: 0.4rem 0; }
+.wifi-copies .block { display: block; }
+.nowrap { white-space: nowrap; }

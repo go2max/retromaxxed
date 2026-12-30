@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { ButtonLayoutContext, type LayoutStart } from './button-layout-start'
 import { CardCleanup } from './CardCleanup'
 import { matchSectionShortcut, shortcutLines } from '../../core/shortcuts'
 import type { AfterEject, CardLayout, CardReport, ChangeCheck, DtbFile, DtbProblem, Partition, ScreenResult } from '../../core/types'
@@ -31,6 +32,7 @@ import { isHelpTab } from '../../core/help-pages'
 import { LEAVE_TEXT } from './tools/edit-details/fields'
 import { SavesTab } from './Saves'
 import { KeepSavesAsk } from './KeepSavesAsk'
+import { CardQuestionLine, useCardQuestion } from './CardQuestion'
 import { useSaves } from './useSaves'
 import { useBackup } from './useBackup'
 import { useCardActions } from './useCardActions'
@@ -650,6 +652,8 @@ export function Report({
   kind?: KindProps
 }) {
   const [tab, setTab] = useState<TabId>(openTool !== null ? 'tools' : 'overview')
+  // A game's "Button layout" link: the Handheld tab opens with that game chosen.
+  const [layoutStart, setLayoutStart] = useState<LayoutStart | null>(null)
   // A tool open on the Tools tab shows its own help line; the card page's line is left out then.
   const [toolOpen, setToolOpen] = useState(openTool !== null)
   useEffect(() => {
@@ -739,6 +743,7 @@ export function Report({
   const cardActions = useCardActions(report.driveId, onEjected)
   // Saves: the view, copies and putting back are kept here, so switching tabs doesn't read the card again.
   const saves = useSaves(report.driveId, changes.refreshHistory)
+  const cardQuestion = useCardQuestion(report.driveId)
   // Copies of saves are kept by default, unless turned off for this card or for every card (see KeepSavesAsk).
   // Logs: the choices, search and opened logs are kept here too, so switching tabs doesn't read the card again.
   const logs = useLogs(report.driveId)
@@ -785,6 +790,7 @@ export function Report({
           <span>{line}</span>
         </p>
         <p className="muted">{next}</p>
+        <CardQuestionLine question={cardQuestion.question} />
         {!report.isSample && <WifiBadge driveId={report.driveId} />}
         {cardActions.copy === 'copied' && (
           <p className="muted card-msg" role="status">
@@ -801,7 +807,15 @@ export function Report({
             A change is still writing to the card. Wait for it to finish, then eject again. Nothing was ejected.
           </p>
         )}
-        {cardActions.eject === 'in-use' && (
+        {cardActions.eject === 'in-use' && cardActions.ejectTool && (
+          <div className="callout card-msg" role="status">
+            <p>{cardActions.ejectTool.job} is still running on this card. Stop it, then eject again.</p>
+            <button className="outline" onClick={() => void cardActions.stopTool()}>
+              Stop {cardActions.ejectTool.job.toLowerCase()}
+            </button>
+          </div>
+        )}
+        {cardActions.eject === 'in-use' && !cardActions.ejectTool && (
           <p className="callout card-msg" role="status">
             Something is still using the card. Close any open files or folders on it and try again.
           </p>
@@ -878,16 +892,18 @@ export function Report({
             />
           ),
           games: (
-            <GamesTab
-              driveId={report.driveId}
-              view={games}
-              artwork={artwork}
-              changes={changes}
-              cheats={cheats}
-              problems={problems}
-              onOpenBackup={showBackup}
-              onShowHistory={showHistory}
-            />
+            <ButtonLayoutContext.Provider value={(start) => { setLayoutStart(start); setTab('handheld') }}>
+              <GamesTab
+                driveId={report.driveId}
+                view={games}
+                artwork={artwork}
+                changes={changes}
+                cheats={cheats}
+                problems={problems}
+                onOpenBackup={showBackup}
+                onShowHistory={showHistory}
+              />
+            </ButtonLayoutContext.Provider>
           ),
           saves: (
             <SavesTab
@@ -901,7 +917,7 @@ export function Report({
             />
           ),
           backup: <BackupTab driveId={report.driveId} view={backup} busy={changes.applying || changes.undoing !== null} checks={checks} />,
-          handheld: <HandheldTab view={handheld} driveId={report.driveId} onOpenBackup={showBackup} onOpenGames={() => setTab('games')} />,
+          handheld: <HandheldTab view={handheld} driveId={report.driveId} onOpenBackup={showBackup} onOpenGames={() => setTab('games')} layoutStart={layoutStart} />,
           play: (
             <PlayTab
               view={play}

@@ -264,101 +264,7 @@ function saveKindOf(name) {
 	if (STATE_PATTERNS.some((re) => re.test(lower) || re.test(withoutPicture))) return "save-state";
 	return "in-game";
 }
-var consoles$1 = {
-	"segacd": {
-		"required": [{
-			"names": [
-				"bios_CD_U.bin",
-				"bios_CD_E.bin",
-				"bios_CD_J.bin"
-			],
-			"bytes": 131072
-		}],
-		"optional": [],
-		"sources": ["dArkOS wiki, Sega CD page (BIOS names)", "Genesis Plus GX and PicoDrive need a Mega-CD BIOS of any region"],
-		"onlyFor": [
-			".cue",
-			".chd",
-			".iso",
-			".m3u"
-		]
-	},
-	"psx": {
-		"required": [],
-		"optional": [{
-			"names": [
-				"scph5501.bin",
-				"scph5500.bin",
-				"scph5502.bin",
-				"scph1001.bin",
-				"scph7001.bin",
-				"psxonpsp660.bin"
-			],
-			"bytes": 524288
-		}],
-		"sources": [
-			"dArkOS wiki, PlayStation page (psxonpsp660.bin)",
-			"PCSX ReARMed, DuckStation and SwanStation need a PlayStation BIOS; the usual names are the SCPH region dumps",
-			"PCSX ReARMed, the usual choice, has a built-in replacement. A real BIOS file works better with some games."
-		]
-	},
-	"neogeo": {
-		"required": [{ "names": ["neogeo.zip"] }],
-		"optional": [],
-		"sources": ["dArkOS wiki, Neo Geo page (neogeo.zip)", "FBNeo, FBAlpha, MAME 2003+ and Geolith read the system set from neogeo.zip"]
-	},
-	"pcenginecd": {
-		"required": [{ "names": [
-			"syscard3.pce",
-			"syscard2.pce",
-			"syscard1.pce"
-		] }],
-		"optional": [],
-		"sources": ["dArkOS wiki, PC Engine CD page (syscard3.pce)", "Mednafen and its PC Engine core need a Super CD-ROM System Card"]
-	},
-	"amiga": {
-		"required": [],
-		"optional": [{
-			"prefix": "kick",
-			"exts": [
-				".rom",
-				".a500",
-				".a600",
-				".a1200",
-				".cd32",
-				".ext"
-			]
-		}],
-		"sources": [
-			"dArkOS wiki, Amiga page (kick*.A500, kick*.A600, kick*.A1200, kick*.CD32)",
-			"PUAE and UAE4ARM need a Kickstart ROM",
-			"PUAE has a built-in replacement (AROS). A real Kickstart file works with more games."
-		]
-	},
-	"amigacd32": {
-		"required": [],
-		"optional": [{ "names": ["kick40060.CD32"] }, { "names": ["kick40060.CD32.ext"] }],
-		"sources": [
-			"dArkOS wiki, Amiga CD32 page (kick40060.CD32 and kick40060.CD32.ext)",
-			"The CD32 needs its Kickstart and extended ROM",
-			"PUAE has a built-in replacement (AROS). Real Kickstart files work with more games."
-		]
-	},
-	"atari5200": {
-		"required": [{ "names": ["5200.rom"] }],
-		"optional": [],
-		"sources": ["dArkOS wiki, Atari 5200 page (5200.rom)", "Both 5200 cores need the 5200 operating system ROM"]
-	},
-	"atarist": {
-		"required": [{
-			"names": ["tos.img"],
-			"prefix": "tos",
-			"exts": [".img", ".rom"]
-		}],
-		"optional": [],
-		"sources": ["dArkOS wiki, Atari ST page (tos.img)", "Hatari needs a TOS ROM image"]
-	}
-};
+promisify(realpath.native);
 var consoles_default = {
 	$comment: "Folder on the card (a path, such as pico-8/carts, when nested), the name people know it by, its game file types. arcade: true when files depend on each other (never renamed, numbered or unpacked). noUnpack: true for programs and non-game files (never unpacked). Sources, checked by hand: dArkOS Emulationstation/es_systems.cfg.rk3326 at commit e15a55d (2026-12-19), https://github.com/christianhaitian/dArkOS, which gave the pico-8/carts folder; ArkOS Emulationstation es_systems.cfg in folder 12162020 at commit dedf427 (2025-07-31), https://github.com/christianhaitian/arkos, which added no folder or type. Entries no source lists (carts) are kept because they were accepted before. $notGames lists top-level folders that hold system files, not games.",
 	$notGames: [
@@ -6983,41 +6889,6 @@ readBoardSigns(board_signs_default);
 const BOOT_LABELS = /* @__PURE__ */ new Set(["BOOT", "EMUELEC"]);
 const GAMES_LABELS = /* @__PURE__ */ new Set(["EASYROMS", "EEROMS"]);
 [...BOOT_LABELS, ...GAMES_LABELS];
-/** Every BIOS file name in data/bios.json, and every prefix-and-extension rule, in lower case. */
-const BIOS_NAMES = /* @__PURE__ */ new Set();
-const BIOS_PATTERNS = [];
-for (const rules of Object.values(consoles$1)) for (const slot of [...rules.required ?? [], ...rules.optional ?? []]) {
-	for (const name of slot.names ?? []) BIOS_NAMES.add(name.toLowerCase());
-	if (typeof slot.prefix === "string") BIOS_PATTERNS.push({
-		prefix: slot.prefix.toLowerCase(),
-		exts: (slot.exts ?? []).map((e) => e.toLowerCase())
-	});
-}
-/** Names are kept well inside the limits of FAT and Windows. */
-const MAX_PATH_BYTES = 240;
-const MAX_PART_BYTES = 255;
-const WINDOWS_BAD_CHARS = /[<>:"|?*]/;
-const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
-const RESERVED_NAME = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
-/** Why a name from an archive can't be written here, as a short phrase, or null when it is fine. */
-function nameProblem(name) {
-	if (name.length === 0) return "has an empty name";
-	if (name.includes("\\")) return "uses a backslash, which Windows reads as a folder divider";
-	if (name.startsWith("/")) return "is an absolute path";
-	if (/^[A-Za-z]:/.test(name)) return "starts with a drive letter";
-	if (CONTROL_CHARS.test(name)) return "has a control character in its name";
-	if (WINDOWS_BAD_CHARS.test(name)) return "has a character that Windows and FAT can't hold";
-	if (Buffer.byteLength(name, "utf8") > MAX_PATH_BYTES) return "is too long";
-	for (const part of name.split("/")) {
-		if (part === "" || part === "." || part === "..") return "uses an empty name, \".\" or \"..\"";
-		if (/[. ]$/.test(part)) return "ends in a dot or space, which Windows can't hold";
-		if (Buffer.byteLength(part, "utf8") > MAX_PART_BYTES) return "has a name part that is too long";
-		const stem = part.split(".")[0];
-		if (RESERVED_NAME.test(stem)) return `uses the name ${stem}, which Windows reserves`;
-	}
-	return null;
-}
-promisify(realpath.native);
 `${2e5.toLocaleString()}`, `${(4294967296 / 1024 ** 3).toLocaleString()}`, `${4096 .toLocaleString()}`;
 const SAVE_STATE = /\.state(\.auto|\d+)?$/i;
 /**
@@ -7076,6 +6947,135 @@ function splitSaveName(name) {
 }
 function kindOf(name) {
 	return saveKindOf(name) ?? "other";
+}
+var consoles$1 = {
+	"segacd": {
+		"required": [{
+			"names": [
+				"bios_CD_U.bin",
+				"bios_CD_E.bin",
+				"bios_CD_J.bin"
+			],
+			"bytes": 131072
+		}],
+		"optional": [],
+		"sources": ["dArkOS wiki, Sega CD page (BIOS names)", "Genesis Plus GX and PicoDrive need a Mega-CD BIOS of any region"],
+		"onlyFor": [
+			".cue",
+			".chd",
+			".iso",
+			".m3u"
+		]
+	},
+	"psx": {
+		"required": [],
+		"optional": [{
+			"names": [
+				"scph5501.bin",
+				"scph5500.bin",
+				"scph5502.bin",
+				"scph1001.bin",
+				"scph7001.bin",
+				"psxonpsp660.bin"
+			],
+			"bytes": 524288
+		}],
+		"sources": [
+			"dArkOS wiki, PlayStation page (psxonpsp660.bin)",
+			"PCSX ReARMed, DuckStation and SwanStation need a PlayStation BIOS; the usual names are the SCPH region dumps",
+			"PCSX ReARMed, the usual choice, has a built-in replacement. A real BIOS file works better with some games."
+		]
+	},
+	"neogeo": {
+		"required": [{ "names": ["neogeo.zip"] }],
+		"optional": [],
+		"sources": ["dArkOS wiki, Neo Geo page (neogeo.zip)", "FBNeo, FBAlpha, MAME 2003+ and Geolith read the system set from neogeo.zip"]
+	},
+	"pcenginecd": {
+		"required": [{ "names": [
+			"syscard3.pce",
+			"syscard2.pce",
+			"syscard1.pce"
+		] }],
+		"optional": [],
+		"sources": ["dArkOS wiki, PC Engine CD page (syscard3.pce)", "Mednafen and its PC Engine core need a Super CD-ROM System Card"]
+	},
+	"amiga": {
+		"required": [],
+		"optional": [{
+			"prefix": "kick",
+			"exts": [
+				".rom",
+				".a500",
+				".a600",
+				".a1200",
+				".cd32",
+				".ext"
+			]
+		}],
+		"sources": [
+			"dArkOS wiki, Amiga page (kick*.A500, kick*.A600, kick*.A1200, kick*.CD32)",
+			"PUAE and UAE4ARM need a Kickstart ROM",
+			"PUAE has a built-in replacement (AROS). A real Kickstart file works with more games."
+		]
+	},
+	"amigacd32": {
+		"required": [],
+		"optional": [{ "names": ["kick40060.CD32"] }, { "names": ["kick40060.CD32.ext"] }],
+		"sources": [
+			"dArkOS wiki, Amiga CD32 page (kick40060.CD32 and kick40060.CD32.ext)",
+			"The CD32 needs its Kickstart and extended ROM",
+			"PUAE has a built-in replacement (AROS). Real Kickstart files work with more games."
+		]
+	},
+	"atari5200": {
+		"required": [{ "names": ["5200.rom"] }],
+		"optional": [],
+		"sources": ["dArkOS wiki, Atari 5200 page (5200.rom)", "Both 5200 cores need the 5200 operating system ROM"]
+	},
+	"atarist": {
+		"required": [{
+			"names": ["tos.img"],
+			"prefix": "tos",
+			"exts": [".img", ".rom"]
+		}],
+		"optional": [],
+		"sources": ["dArkOS wiki, Atari ST page (tos.img)", "Hatari needs a TOS ROM image"]
+	}
+};
+/** Every BIOS file name in data/bios.json, and every prefix-and-extension rule, in lower case. */
+const BIOS_NAMES = /* @__PURE__ */ new Set();
+const BIOS_PATTERNS = [];
+for (const rules of Object.values(consoles$1)) for (const slot of [...rules.required ?? [], ...rules.optional ?? []]) {
+	for (const name of slot.names ?? []) BIOS_NAMES.add(name.toLowerCase());
+	if (typeof slot.prefix === "string") BIOS_PATTERNS.push({
+		prefix: slot.prefix.toLowerCase(),
+		exts: (slot.exts ?? []).map((e) => e.toLowerCase())
+	});
+}
+/** Names are kept well inside the limits of FAT and Windows. */
+const MAX_PATH_BYTES = 240;
+const MAX_PART_BYTES = 255;
+const WINDOWS_BAD_CHARS = /[<>:"|?*]/;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const RESERVED_NAME = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
+/** Why a name from an archive can't be written here, as a short phrase, or null when it is fine. */
+function nameProblem(name) {
+	if (name.length === 0) return "has an empty name";
+	if (name.includes("\\")) return "uses a backslash, which Windows reads as a folder divider";
+	if (name.startsWith("/")) return "is an absolute path";
+	if (/^[A-Za-z]:/.test(name)) return "starts with a drive letter";
+	if (CONTROL_CHARS.test(name)) return "has a control character in its name";
+	if (WINDOWS_BAD_CHARS.test(name)) return "has a character that Windows and FAT can't hold";
+	if (Buffer.byteLength(name, "utf8") > MAX_PATH_BYTES) return "is too long";
+	for (const part of name.split("/")) {
+		if (part === "" || part === "." || part === "..") return "uses an empty name, \".\" or \"..\"";
+		if (/[. ]$/.test(part)) return "ends in a dot or space, which Windows can't hold";
+		if (Buffer.byteLength(part, "utf8") > MAX_PART_BYTES) return "has a name part that is too long";
+		const stem = part.split(".")[0];
+		if (RESERVED_NAME.test(stem)) return `uses the name ${stem}, which Windows reserves`;
+	}
+	return null;
 }
 const SHARE_JSON = "share.json";
 const SAVE_PREFIX = "save/";

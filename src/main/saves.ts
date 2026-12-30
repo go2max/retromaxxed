@@ -6,8 +6,9 @@ import type { BackupProgress, Drive } from '../core/types'
 import { recordEntry } from './record'
 import { cardName } from './card-name'
 import { buildSavesView, type SavesView } from '../core/saves-view'
-import { fingerprintOf, keepSaves, setDismissed, vaultIndexOf, type KeepOutcome, type VersionRef } from '../core/save-vault'
-import { markTold, readRecords, recordKeepRun, setCopyOff } from '../core/save-keep-choice'
+import { cardQuestion, fingerprintOf, keepSaves, recordCardAnswer, setDismissed, vaultIndexOf, type CardQuestion, type KeepOutcome, type VersionRef } from '../core/save-vault'
+import { wifiVersionsForKey } from '../core/wifi-copies'
+import { isNewerFile, markTold, readRecords, recordKeepRun, setCopyOff } from '../core/save-keep-choice'
 import { runInBackground } from './background'
 import { applyRestore, blockedRestore, planRestore, type RestoreOutcome, type RestorePreview, type RestoreTarget } from '../core/save-restore'
 import { applyBackupRestore, planBackupRestore, type BackupRestoreOutcome, type BackupRestorePreview, type PartitionAssignment } from '../core/backup-restore'
@@ -48,6 +49,12 @@ export interface SaveVersionInfo {
   files: number
   /** True when the person marked this version Keep. It is never removed. */
   kept: boolean
+  /** Where the version is kept: on the card's vault ("card", the default) or a copy made over Wi-Fi. */
+  source?: 'card' | 'wifi'
+  /** For a Wi-Fi copy: "same" (the same save) or "likely" (only the name fits; never put back). */
+  match?: 'same' | 'likely'
+  /** Much smaller than the copy before it. Shown as a short word. */
+  smaller?: boolean
 }
 
 const KEY = /^[^\n\r]{1,600}$/
@@ -78,6 +85,8 @@ export interface KeepChoiceView {
   told: boolean
   lastAt?: string | null
   lastAdded?: number | null
+  /** Set when the choices can't be shown or changed here: written by a newer app, or the file couldn't be read. */
+  note?: 'newer-app' | 'unreadable'
 }
 
 function settingsPath(): string {
@@ -190,6 +199,23 @@ export function registerSaveHandlers(deps: SavesDeps): void {
     return outcome
   })
 
+  // "Is this the card called ...?" for a card with old copies of the same size. Reads only. The window never gets a path.
+  ipcMain.handle('saves:card-question', async (_event: IpcMainInvokeEvent, id: unknown): Promise<CardQuestion | null> => {
+    const drive = await deps.findDrive(id)
+    const vault = drive && deps.vaultFor(drive)
+    return drive && vault ? cardQuestion(drive, vault) : null
+  })
+
+  // The person's answer: "yes" links the old folder to this card; "other" and "not-sure" are remembered in the card's
+  // own folder on this computer. Nothing is written to the card.
+  ipcMain.handle('saves:card-answer', async (_event: IpcMainInvokeEvent, id: unknown, word: unknown): Promise<{ status: string } | null> => {
+    if (word !== 'yes' && word !== 'other' && word !== 'not-sure') return null
+    const drive = await deps.findDrive(id)
+    const vault = drive && deps.vaultFor(drive)
+    if (!drive || !vault) return null
+    return { status: await recordCardAnswer(drive, vault, word) }
+  })
+
   // "Keep a copy each time you put it in": one choice per card, kept in the app's data folder on this computer. Never on the card.
   // Copying is on by default for a card that can be told apart. Only "off" and "told" are kept, in the app's data folder, never on the card.
   ipcMain.handle('saves:keep-choice-get', async (_event, id: unknown): Promise<KeepChoiceView | null> => {
@@ -198,14 +224,20 @@ export function registerSaveHandlers(deps: SavesDeps): void {
     const fingerprint = fingerprintOf(drive)
     const allOff = !(await readSavesSettings()).keepOnPlug
     if (fingerprint === null) return { remembered: false, off: allOff, allOff, told: false }
-    const record = (await readRecords(keepChoiceFile())).get(fingerprint)
-    return {
-      remembered: true,
-      off: allOff || (record?.off ?? false),
-      allOff,
-      told: record?.told ?? false,
-      lastAt: record?.lastAt ?? null,
-      lastAdded: record?.lastAdded ?? null
+    try {
+      const record = (await readRecords(keepChoiceFile())).get(fingerprint)
+      const newer = await isNewerFile(keepChoiceFile())
+      return {
+        remembered: true,
+        off: allOff || (record?.off ?? false),
+        allOff,
+        told: record?.told ?? false,
+        lastAt: record?.lastAt ?? null,
+        lastAdded: record?.lastAdded ?? null,
+        ...(newer ? { note: 'newer-app' as const } : {})
+      }
+    } catch {
+      return { remembered: true, off: allOff, allOff, told: true, note: 'unreadable' }
     }
   })
   ipcMain.handle('saves:keep-choice-set', async (_event, id: unknown, off: unknown): Promise<boolean | null> => {
@@ -239,16 +271,33 @@ export function registerSaveHandlers(deps: SavesDeps): void {
     if (!drive || !vault) return null
     const found = await vaultIndexOf(drive, vault)
     const record = found?.index.saves[key]
-    if (!record) return []
-    return [...record.versions].reverse().map((v: VersionRef) => ({
-      id: v.id,
+    const own: SaveVersionInfo[] = record
+      ? [...record.versions].reverse().map((v: VersionRef) => ({
+          id: v.id,
+          seen: v.seen,
+          empty: v.empty,
+          shared: v.from === 'shared',
+          bytes: v.files.reduce((sum, f) => sum + f.bytes, 0),
+          files: v.files.length,
+          kept: v.keep === true,
+          source: 'card' as const
+        }))
+      : []
+    // Copies made over Wi-Fi that belong to this save: listed with their day, and kept apart from the card's own list.
+    const wifi = await wifiVersionsForKey(drive, vault, key)
+    const copies: SaveVersionInfo[] = wifi.versions.map((v) => ({
+      id: v.versionId,
       seen: v.seen,
-      empty: v.empty,
-      shared: v.from === 'shared',
-      bytes: v.files.reduce((sum, f) => sum + f.bytes, 0),
-      files: v.files.length,
-      kept: v.keep === true
+      empty: false,
+      shared: false,
+      bytes: v.bytes,
+      files: 1,
+      kept: false,
+      source: 'wifi' as const,
+      match: v.match,
+      smaller: v.smaller
     }))
+    return [...own, ...copies].sort((a, b) => (a.seen < b.seen ? 1 : a.seen > b.seen ? -1 : 0))
   })
 
   // The handheld's save copies: shown from the card, and put back through the same change record (Undo in History).

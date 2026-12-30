@@ -159,6 +159,7 @@ const downloadApi = {
     ipcRenderer.invoke('download:start', driveId, systemId, press),
   pause: (systemId: string): Promise<boolean> => ipcRenderer.invoke('download:pause', systemId),
   stop: (systemId: string): Promise<boolean> => ipcRenderer.invoke('download:stop', systemId),
+  removeKept: (systemId: string): Promise<{ ok: boolean; removed: number }> => ipcRenderer.invoke('download:remove-kept', systemId),
   onEvent: (callback: (event: DownloadEvent) => void): (() => void) => {
     const listener = (_event: IpcRendererEvent, payload: DownloadEvent): void => callback(payload)
     ipcRenderer.on(DOWNLOAD_EVENT, listener)
@@ -197,6 +198,7 @@ const api = {
   format: formatApi,
   download: downloadApi,
   helpLevel: helpLevelApi,
+  computerRegion: { get: (): Promise<{ country: string | null; region: string | null }> => ipcRenderer.invoke('region:computer') },
   listCards: (): Promise<Drive[]> => ipcRenderer.invoke('cards:list'),
   scanCard: (id: string): Promise<CardReport | null> => ipcRenderer.invoke('cards:scan', id),
   cardFileList: (id: string): Promise<import('../core/write-gate').FileListStatus | null> => ipcRenderer.invoke('cards:file-list', id),
@@ -288,13 +290,14 @@ const api = {
       ipcRenderer.removeListener('duplicates:progress', listener)
     }
   },
-  undoChange: (id: string, changeId: string): Promise<UndoOutcome | null> => ipcRenderer.invoke('changes:undo', id, changeId),
-  undoGroup: (id: string, groupId: string, title: string): Promise<UndoOutcome | null> =>
-    ipcRenderer.invoke('changes:undoGroup', id, groupId, title),
+  undoChange: (id: string, changeId: string, anyway?: boolean): Promise<UndoOutcome | null> =>
+    ipcRenderer.invoke('changes:undo', id, changeId, anyway === true),
+  undoGroup: (id: string, groupId: string, title: string, anyway?: boolean): Promise<UndoOutcome | null> =>
+    ipcRenderer.invoke('changes:undoGroup', id, groupId, title, anyway === true),
   /** Freeing space: what would be deleted and what stays. Only reads. */
   freePreview: (id: string, changeId: string): Promise<FreePreviewOutcome | null> => ipcRenderer.invoke('changes:freePreview', id, changeId),
   /** Deletes the archive copies of one set-aside change. `typed` must be DELETE. */
-  freeChange: (id: string, changeId: string, typed: string): Promise<FreeOutcome | null> =>
+  freeChange: (id: string, changeId: string, typed: unknown): Promise<FreeOutcome | null> =>
     ipcRenderer.invoke('changes:free', id, changeId, typed),
   /** Progress for applying and undoing. Returns a function that stops listening. */
   onChangeProgress: (callback: (progress: BackupProgress) => void): (() => void) => {
@@ -411,6 +414,7 @@ const api = {
     setEnabled: (on: boolean): Promise<UpdateState> => ipcRenderer.invoke('update:set-enabled', on),
     skip: (version: string): Promise<UpdateState> => ipcRenderer.invoke('update:skip', version),
     restart: (): Promise<UpdateState> => ipcRenderer.invoke('update:restart'),
+    installOnClose: (): Promise<UpdateState> => ipcRenderer.invoke('update:install-on-close'),
     openPage: (): Promise<void> => ipcRenderer.invoke('update:open-page')
   },
   /** One sentence about where settings are kept, or null. Fixed words only, never a folder. */

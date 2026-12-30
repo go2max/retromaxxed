@@ -6,6 +6,7 @@ import { tool, listNames } from '../src/main/tools/game-importer'
 import type { LedgerEntry } from '../src/core/ledger'
 import type { ToolContext } from '../src/core/tool-types'
 import type { Drive } from '../src/core/types'
+import { checkZipAgainst } from '../src/core/game-save-zip'
 
 /*
  * The tool end to end, with a fake file dialog. Every returned value and every ledger entry is checked for the
@@ -225,6 +226,40 @@ describe('game importer tool', () => {
     noComputerPath(ledger)
   })
 
+  it('a file that fails in a copy is not reported as copied when another file has the same name', async () => {
+    // Two files named t.bin: one is a track of the .cue (saturn), the other is a single file (3do). Both are ready.
+    // The second one changes size after the preview, so its copy fails. Only the first may be reported as copied.
+    await mkdir(join(computer, 'a'), { recursive: true })
+    await mkdir(join(computer, 'b'), { recursive: true })
+    await write(join(computer, 'a', 't.bin'), 'track bytes')
+    await write(join(computer, 'game.cue'), 'FILE "t.bin" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n')
+    await write(join(computer, 'b', 't.bin'), 'single bytes')
+    picks = [join(computer, 'a', 't.bin'), join(computer, 'game.cue'), join(computer, 'b', 't.bin')]
+    const chosen = await act('choose')
+    const planned = await act('plan', { planId: chosen.planId, choices: { '.cue': 'saturn', '.bin': '3do' } })
+    expect(planned.items.filter((i: any) => i.name === 't.bin').map((i: any) => i.to).sort()).toEqual(['3do/t.bin', 'saturn/t.bin'])
+    // While the .cue is copied (after the first file is on the card), the second t.bin changes size, so its copy fails.
+    // The first file on the card is also changed, so the undo can't take it back: the copy is left part-done.
+    let tampered = false
+    progressHook = (done) => {
+      if (done > 11 && !tampered) {
+        tampered = true
+        void appendFile(join(computer, 'b', 't.bin'), 'changed after the preview')
+        void writeFile(join(card, 'saturn', 't.bin'), 'XXXXXXXXXXX')
+      }
+    }
+    const copied = await act('copy', { planId: chosen.planId, choices: { '.cue': 'saturn', '.bin': '3do' } })
+    expect(copied.status).toBe('partly')
+    // The first t.bin is still on the card (its undo was refused); the .cue was taken back; the second t.bin never copied.
+    expect(copied.copied).toBe(1)
+    expect(copied.notCopied).toEqual(['game.cue', 't.bin'])
+    const recorded = ledger[ledger.length - 1]!.items.map((i: any) => i.to)
+    expect(recorded).toEqual(['saturn/t.bin'])
+    expect(await lstat(join(card, '3do', 't.bin')).catch(() => null)).toBeNull()
+    noComputerPath(copied)
+    noComputerPath(ledger)
+  })
+
   it('a bad link in the picks is refused, never followed', async () => {
     await write(join(computer, 'real.gba'), 'x')
     const { symlink } = await import('node:fs/promises')
@@ -241,5 +276,89 @@ describe('game importer tool', () => {
     expect(text.split(', ')).toHaveLength(11)
     expect(text.endsWith('and 12 more')).toBe(true)
     expect(listNames(['a.gba'])).toBe('a.gba')
+  })
+})
+
+/** Bytes that squeeze well (a repeated pattern), so a zip saves far more than 10 %. */
+function squeezable(size: number): Buffer {
+  const out = Buffer.alloc(size)
+  for (let i = 0; i < size; i++) out[i] = (i % 97) & 0x3f
+  return out
+}
+
+/** Bytes that do not squeeze, from a fixed seed, so a zip saves nothing. */
+function noise(size: number): Buffer {
+  const out = Buffer.alloc(size)
+  let x = 0x2545f491
+  for (let i = 0; i < size; i++) {
+    x ^= x << 13
+    x ^= x >>> 17
+    x ^= x << 5
+    out[i] = x & 0xff
+  }
+  return out
+}
+
+describe('game importer tool: Save room (zip)', () => {
+  it('stores a cartridge game as a checked zip when Save room is ticked, and copies the zip', async () => {
+    const game = squeezable(120 * 1024)
+    await writeFile(join(computer, 'Mario.gba'), game)
+    picks = [join(computer, 'Mario.gba')]
+    const chosen = await act('choose')
+    const offered = await act('plan', { planId: chosen.planId, choices: {}, zipFolders: [] })
+    expect(offered.zipOffers).toEqual([expect.objectContaining({ folder: 'gba', chosen: false, zippedFiles: 0 })])
+    expect(offered.items[0]).toMatchObject({ zipped: false, to: 'gba/Mario.gba' })
+
+    const ticked = await act('plan', { planId: chosen.planId, choices: {}, zipFolders: ['gba'] })
+    expect(ticked.zipOffers[0]).toMatchObject({ folder: 'gba', chosen: true, zippedFiles: 1 })
+    expect(ticked.zipOffers[0].savedPercent).toBeGreaterThan(10)
+    expect(ticked.items[0]).toMatchObject({ zipped: true, to: 'gba/Mario.zip', bytes: expect.any(Number) })
+    expect(ticked.items[0].bytes).toBeLessThan(game.length * 0.9)
+    noComputerPath(ticked)
+
+    const copied = await act('copy', { planId: chosen.planId, choices: {}, zipFolders: ['gba'] })
+    expect(copied.status).toBe('done')
+    expect(copied.savedBytes).toBeGreaterThan(0)
+    expect(copied.message).toContain('Stored as .zip')
+    expect(await readdir(join(card, 'gba'))).toEqual(['Mario.zip'])
+    const check = await checkZipAgainst(join(card, 'gba', 'Mario.zip'), join(computer, 'Mario.gba'), 'Mario.gba', game.length)
+    expect(check).toEqual({ ok: true })
+    noComputerPath(copied)
+    noComputerPath(ledger)
+  })
+
+  it('keeps a game as it is when its zip would save less than 10 %, and says why', async () => {
+    await writeFile(join(computer, 'Noise.gba'), noise(64 * 1024))
+    picks = [join(computer, 'Noise.gba')]
+    const chosen = await act('choose')
+    const planned = await act('plan', { planId: chosen.planId, choices: {}, zipFolders: ['gba'] })
+    expect(planned.items[0]).toMatchObject({ zipped: false, to: 'gba/Noise.gba' })
+    expect(planned.items[0].zipKept).toContain('saves too little')
+    expect(planned.zipOffers[0]).toMatchObject({ chosen: true, zippedFiles: 0 })
+    const copied = await act('copy', { planId: chosen.planId, choices: {}, zipFolders: ['gba'] })
+    expect(copied.status).toBe('done')
+    expect(await readdir(join(card, 'gba'))).toEqual(['Noise.gba'])
+  })
+
+  it('goes back to the original when Save room is unticked, and refuses a copy whose ticks changed', async () => {
+    await writeFile(join(computer, 'Mario.gba'), squeezable(90 * 1024))
+    picks = [join(computer, 'Mario.gba')]
+    const chosen = await act('choose')
+    await act('plan', { planId: chosen.planId, choices: {}, zipFolders: ['gba'] })
+    const back = await act('plan', { planId: chosen.planId, choices: {}, zipFolders: [] })
+    expect(back.items[0]).toMatchObject({ zipped: false, to: 'gba/Mario.gba' })
+    const refused = await act('copy', { planId: chosen.planId, choices: {}, zipFolders: ['gba'] })
+    expect(refused.status).toBe('refused')
+    expect(await readdir(join(card, 'gba'))).toEqual([])
+  })
+
+  it('refuses a Save room choice that is not a console folder', async () => {
+    await writeFile(join(computer, 'Mario.gba'), squeezable(4096))
+    picks = [join(computer, 'Mario.gba')]
+    const chosen = await act('choose')
+    const bad = await act('plan', { planId: chosen.planId, choices: {}, zipFolders: ['../gba'] })
+    expect(bad.status).toBe('refused')
+    const unknown = await act('plan', { planId: chosen.planId, choices: {}, zipFolders: ['nosuchconsole'] })
+    expect(unknown.status).toBe('refused')
   })
 })

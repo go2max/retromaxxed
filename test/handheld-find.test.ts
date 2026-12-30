@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { installHelper } from '../src/core/handheld'
+import { listGamesIn } from '../src/core/listing'
 import type { Drive } from '../src/core/types'
 
 // The "Find a game" screen, run in bash against a fake root with a fake dialog. Skipped on Windows and macOS: the
@@ -297,7 +298,7 @@ describe.skipIf(!linux)('Find a game', () => {
   it('a name with quotes, dollars, backticks, accents and Japanese is listed as it is, and not run', () => {
     const tricky = [
       'Ami "Q" $HOME `id` Café.sfc',
-      'Pokémon Red (Japan).gb',
+      'Pokémon Red (Japan).smc',
       '東京 Story.sfc'
     ]
     for (const name of tricky) game('snes', name)
@@ -493,14 +494,21 @@ describe.skipIf(!linux)('Find a game', () => {
     it(`${total} games in 10 consoles: the first list and each filter answer (timed, not a tight limit)`, () => {
       put('etc/emulationstation/es_systems.cfg', ES_SYSTEMS)
       const per = total / 10
-      for (let c = 0; c < 10; c++) {
-        for (let g = 0; g < per; g++) game(`console${c}`, `Game ${c}-${g} Mario.sfc`)
+      // Ten real console folders that take .zip games (so the desktop lists them), and none named in the menu list
+      // above, so each shows under its folder name.
+      const folders = Object.entries(JSON.parse(readFileSync(join(process.cwd(), 'data/consoles.json'), 'utf8')) as Record<string, { extensions?: string[] }>)
+        .filter(([folder, info]) => info.extensions?.includes('.zip') && !ES_SYSTEMS.includes(`<name>${folder}</name>`))
+        .map(([folder]) => folder)
+        .slice(0, 10)
+      expect(folders.length).toBe(10)
+      for (const [c, folder] of folders.entries()) {
+        for (let g = 0; g < per; g++) game(folder, `Game ${c}-${g} Mario.zip`)
       }
       const steps: Array<[string, string[]]> = [
         ['first open (index built)', ['menu:Find a game', `menu:M (${total})`, `menu:A (${total})`, `menu:R (${total})`, `menu:Show results (${total})`, 'cancel', 'cancel', 'cancel']],
         ['first list (index reused)', ['menu:Find a game', `menu:M (${total})`, `menu:A (${total})`, `menu:R (${total})`, `menu:Show results (${total})`, 'cancel', 'cancel', 'cancel']],
-        ['console filter', ['menu:Find a game', `menu:M (${total})`, `menu:A (${total})`, `menu:R (${total})`, `menu:Show results (${total})`, `menu:Choose a console (now: All consoles)`, `menu:console3 (${per})`, 'cancel', 'cancel', 'cancel']],
-        ['All back', ['menu:Find a game', `menu:M (${total})`, `menu:A (${total})`, `menu:R (${total})`, `menu:Show results (${total})`, `menu:Choose a console (now: console3)`, `menu:All consoles (${total})`, 'cancel', 'cancel', 'cancel']],
+        ['console filter', ['menu:Find a game', `menu:M (${total})`, `menu:A (${total})`, `menu:R (${total})`, `menu:Show results (${total})`, `menu:Choose a console (now: All consoles)`, `menu:${folders[3]} (${per})`, 'cancel', 'cancel', 'cancel']],
+        ['All back', ['menu:Find a game', `menu:M (${total})`, `menu:A (${total})`, `menu:R (${total})`, `menu:Show results (${total})`, `menu:Choose a console (now: ${folders[3]})`, `menu:All consoles (${total})`, 'cancel', 'cancel', 'cancel']],
         ['one more letter', ['menu:Find a game', `menu:M (${total})`, `menu:A (${total})`, `menu:R (${total})`, `menu:I (${total})`, `menu:Show results (${total})`, 'cancel', 'cancel', 'cancel']],
       ]
       const lines: string[] = []
@@ -555,5 +563,39 @@ describe.skipIf(!linux)('Find a game', () => {
     expect(r.status).toBe(0)
     const favs = menus(r).find((m) => m.text.startsWith('Favourites'))!
     expect(favs.items).toEqual(['1. Zelda (Super Nintendo)'])
+  })
+  it('counts only game files, the same ones the desktop lists: no saves, save states, pictures, gamelist, the disc a cue holds, or leftovers', async () => {
+    standardCard()
+    // Save files, save states and their pictures, beside real games (none of these may be counted).
+    for (const name of ['Zelda.srm', 'Zelda.sav', 'Zelda.state', 'Zelda.state1', 'Zelda.state.auto', 'Zelda.state.png', 'Zelda.sav.png', '._Zelda.sfc', '.DS_Store', 'Thumbs.db']) {
+      put(join('roms/snes', name), '')
+    }
+    put('roms/snes/gamelist.xml', '<gameList />\n')
+    // A folder that holds only saves, and one the desktop skips by name.
+    put('roms/snes/backup/Zelda.srm', '')
+    put('roms/snes/images/Zelda.png', '')
+    // A disc sheet and the bin it holds: the sheet is one game, the bin is not counted again.
+    // Sonic's sheet names its track "Sonic Track 1.bin", and the bin with its own name is hidden by the sheet's name too.
+    put('roms/megadrive/Sonic.cue', 'FILE "Sonic Track 1.bin" BINARY\n  TRACK 01 MODE1/2352\n')
+    game('megadrive', 'Sonic Track 1.bin')
+    game('megadrive', 'Sonic.bin')
+    game('megadrive', 'Golden Axe.bin')
+    runApp(['menu:Find a game', 'cancel'])
+    const handheld = index()
+      .split('\n')
+      .filter((line) => line.startsWith('G\t'))
+      .map((line) => {
+        const f = line.split('\t')
+        return `${f[2]}/${f[3]}`
+      })
+      .sort()
+    const desktop = (await listGamesIn(join(fs, 'roms'), { titles: false })).games.map((g) => `${g.consoleFolder}/${g.fileName}`).sort()
+    expect(handheld).toEqual(desktop)
+    expect(handheld).toContain('snes/Zelda.sfc')
+    expect(handheld).toContain('megadrive/Sonic.cue')
+    expect(handheld).toContain('megadrive/Golden Axe.bin')
+    expect(handheld).not.toContain('megadrive/Sonic Track 1.bin')
+    expect(handheld).not.toContain('megadrive/Sonic.bin')
+    expect(handheld.some((line) => /\.(srm|sav|state|png)$/i.test(line))).toBe(false)
   })
 })

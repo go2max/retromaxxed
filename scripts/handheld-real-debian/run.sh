@@ -168,6 +168,7 @@ rm -rf "$CASE"
 # This is an imitation. No old Ubuntu was built here; the note says so.
 fresh_copy "$INSTALLED" "$WORK/noinc"
 sed -i '/^Include /d' "$WORK/noinc/etc/ssh/sshd_config"
+sys_sha_start=$(sha256sum "$WORK/noinc/etc/ssh/sshd_config" | cut -d' ' -f1)
 rm -rf "$WORK/noinc/etc/ssh/sshd_config.d"
 snapshot "$WORK/noinc" "$WORK/noinc-start.meta"
 NKEY="$SHIMLOG/noinc-key"; ssh-keygen -q -t ed25519 -N '' -f "$NKEY" -C noinc
@@ -176,11 +177,25 @@ run_in "$WORK/noinc" "/usr/local/bin/rk3326-studio-boot after"; rc=$?
 run_in "$WORK/noinc" "/usr/local/bin/rk3326-studio-boot after"; rc2=$?
 snapshot "$WORK/noinc" "$WORK/noinc-end.meta"
 check "imitated old sshd: the after stage exits 0 twice" test "$rc" = 0 -a "$rc2" = 0
-check "imitated old sshd: nothing changed except the card's notes" bash -c \
-  'diff "$1" "$2" | grep "^[<>]" | grep -Ev "roms/rk3326-studio/(handheld-changes|wifi-check|ssh-request)\.txt" | grep -q . && exit 1; exit 0' _ \
-  "$WORK/noinc-start.meta" "$WORK/noinc-end.meta"
-check "imitated old sshd: the SSH sentence is written once (not at each start)" test \
-  "$(grep -c 'SSH could not be set up' "$WORK/noinc/roms/rk3326-studio/handheld-changes.txt")" = 1
+# Since da2787c, without the Include line our own copy of the SSH service runs. The system's sshd_config is not touched.
+NSSH="$WORK/noinc/etc/ssh/sshd_config"
+NOWN="$WORK/noinc/var/lib/rk3326-studio/sshd"
+check "imitated old sshd: the system's sshd_config is byte for byte as before" test "$(sha256sum "$NSSH" | cut -d' ' -f1)" = "$sys_sha_start"
+check "imitated old sshd: our own sshd settings have only the key, user ark and password login off" bash -c \
+  "grep -qx 'AllowUsers ark' '$NOWN/sshd_config' && grep -qx 'PasswordAuthentication no' '$NOWN/sshd_config' && ! grep -q '^Include' '$NOWN/sshd_config'"
+# Our daemon lives only as long as the container session that started it, so the start and the pid check share one session.
+run_in "$WORK/noinc" "/usr/local/bin/rk3326-studio-boot after; p=\$(cat /var/lib/rk3326-studio/sshd/sshd.pid 2>/dev/null); [ -n \"\$p\" ] && kill -0 \"\$p\""; rc4=$?
+check "imitated old sshd: our own sshd is running (its pid is alive, same session as the start)" test "$rc4" = 0
+check "imitated old sshd: the SSH note is written once, not at each start" test \
+  "$(grep -c "SSH is on for this computer's key" "$WORK/noinc/roms/rk3326-studio/handheld-changes.txt")" = 1
+# Turning off, then the next start: our copy stops, the system's sshd_config is still the same file.
+printf 'format=1\nwish=off\nkey=%s\n' "$(cut -d' ' -f1,2 "$NKEY.pub")" > "$WORK/noinc/roms/rk3326-studio/ssh-request.txt"
+run_in "$WORK/noinc" "/usr/local/bin/rk3326-studio-boot after"; rc3=$?
+check "imitated old sshd: turning off exits 0" test "$rc3" = 0
+check "imitated old sshd: turning off removes our settings and key line" bash -c \
+  "test ! -e '$NOWN/sshd_config' && ! grep -q 'rk3326' '$WORK/noinc/home/ark/.ssh/authorized_keys' 2>/dev/null"
+check "imitated old sshd: the system's sshd_config is still byte for byte as before" bash -c \
+  "test \"\$(sha256sum '$NSSH' | cut -d' ' -f1)\" = '$sys_sha_start'"
 rm -rf "$WORK/noinc"
 
 # ---- 6. SSH switch: a real sshd and real key logins, in a copy of the installed root ----
@@ -300,6 +315,23 @@ if [ -f "$SHIMLOG/unit-check.txt" ]; then
 else
   log "FAIL  units: the real-systemd boot wrote no result (see $WORK/unit-boot.log)"; FAILS=$((FAILS + 1))
 fi
+
+# ---- 6c. A power cut between every two stages, with every feature on (stage-cut-case.sh, one case per stop marker) ----
+# Each stop marker sits right after one step of the start stages (boot.sh: stage_stop). Each case then does two full
+# starts and removal. The root after removal must be the root before install, and every start must exit 0.
+STAGE_RES="$WORK/stage-results.txt"
+: > "$STAGE_RES"
+STOPS=$(grep -o 'stage_stop [a-z:-]*' "$REPO/handheld/payload/boot.sh" | awk '{print $2}')
+for m in $STOPS; do
+  WORK="$WORK" SHIMLOG="$SHIMLOG" CUTBASE="$CUTBASE" RESULTS="$STAGE_RES" bash "$HERE/stage-cut-case.sh" "$m" >> "$WORK/stage-cases.log" 2>&1
+done
+stops_total=$(printf '%s\n' "$STOPS" | grep -c .)
+check "stage cuts: every marker was run ($stops_total cases)" test "$(wc -l < "$STAGE_RES")" = "$stops_total"
+check "stage cuts: every cut stopped the run (exit 99)" bash -c "! grep -qv 'cut=99' '$STAGE_RES'"
+check "stage cuts: every start after the cut exits 0, and so does removal" bash -c \
+  "! grep -Eqv 'start=0/0/0/0.*remove=0' '$STAGE_RES'"
+check "stage cuts: removal after every cut gives back the root before install" bash -c \
+  "! grep -Eqv 'diff=0[[:space:]]' '$STAGE_RES'"
 
 # ---- 7. Remove ----
 run_in "$ROOT" "bash '$APP_PATH' remove"; rc=$?

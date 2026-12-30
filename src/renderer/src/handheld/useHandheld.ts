@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { HandheldSettings, HandheldStatus, LastPlayedPlan } from '../../../core/handheld-types'
 import type { Busy, PictureOutcome } from '../../../preload/handheld-api'
+import { chosenDuplicates } from '../duplicate-prefs'
 import { BUSY_TEXT, FAILED_TEXT, REMOVED_TEXT, SAVE_COPIES_REMOVE_TEXT, isBusy } from './text'
 import { AUTOSAVE_CHOICE, AUTOSAVE_DEFAULT, autosaveToInstall, type AutosaveValue } from '../../../core/autosave-offer'
 
@@ -248,7 +249,7 @@ export function useHandheld(driveId: string) {
     setSaving(true)
     setSaveNote(null)
     try {
-      const outcome = await window.studio.saveHandheld(driveId, draft, base.version, draftChoices, removeCopies)
+      const outcome = await window.studio.saveHandheld(driveId, draft, base.version, draftChoices, removeCopies, chosenDuplicates())
       if (!mounted.current) return
       if (outcome === null) setSaveNote({ tone: 'warn', text: REMOVED_TEXT })
       else if (isBusy(outcome)) setSaveNote({ tone: 'warn', text: BUSY_TEXT })

@@ -45,7 +45,9 @@ export function partitionsMatch(a: Partition[], b: Partition[]): boolean {
   if (a.length !== b.length) return false
   return a.every((p, i) => {
     const q = b[i]!
-    return p.label === q.label && p.filesystem === q.filesystem && p.size === q.size
+    // Two new cards of one make can have the same labels and sizes. A volume id the system gives for both must agree.
+    const sameVolume = !p.volumeId || !q.volumeId || p.volumeId === q.volumeId
+    return p.label === q.label && p.filesystem === q.filesystem && p.size === q.size && sameVolume
   })
 }
 

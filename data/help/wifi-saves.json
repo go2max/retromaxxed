@@ -40,5 +40,37 @@
     ],
     "outside": [],
     "tried": "no"
+  },
+  {
+    "id": "job-wifi-copies-no-card",
+    "kind": "job",
+    "title": "How do I save a copy made over Wi-Fi to a new file?",
+    "also": [
+      "wifi copies",
+      "save a copy",
+      "copies without a card",
+      "copy made over wi-fi"
+    ],
+    "short": "The list shows copies made over Wi-Fi. Save a copy writes a new file you name. It never writes over a file.",
+    "body": [
+      {
+        "type": "p",
+        "text": "1. The list shows each save copied from a handheld over Wi-Fi, with its day and size. You can see it with no card in."
+      },
+      {
+        "type": "p",
+        "text": "2. Press Save a copy to this computer, then choose where to save it and a new name."
+      },
+      {
+        "type": "p",
+        "text": "3. If a file with that name is already there, nothing is written. Choose another name. Your files are never written over."
+      }
+    ],
+    "where": "wifi-copies",
+    "links": [
+      "handheld-app-word"
+    ],
+    "outside": [],
+    "tried": "no"
   }
 ]

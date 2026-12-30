@@ -353,6 +353,19 @@ describe.skipIf(!linux)('plays, leaderboard and clearing last played', () => {
     expect(readdirSync(join(fs, 'roms/.rk3326-studio/last-played')).length).toBeGreaterThan(0)
   })
 
+  it('the clear-up count is the console\'s game files, each once: no save, no other file, no second entry for a game', () => {
+    put('roms/nes/gamelist.xml', gamelist([
+      { path: 'Kept.nes', name: 'Kept', count: 9, last: '20250202T100000' },
+      { path: 'Kept.nes', name: 'Kept again', count: 9, last: '20250202T100000' },
+      { path: 'Kept.srm', name: 'Kept save', count: 5, last: '20250101T100000' },
+      { path: 'Notes.txt', name: 'Notes', count: 3, last: '20250101T100000' }
+    ]))
+    const r = runApp(['menu:Clean up Last Played', 'ok', 'no', 'cancel'])
+    expect(r.log).toContain('Clear last played for 1 games?')
+    expect(r.log).not.toContain('Kept save')
+    expect(r.log).not.toContain('Notes')
+  })
+
   it('declining the clear-up writes no request', () => {
     put('roms/nes/gamelist.xml', gamelist([{ path: 'A.nes', name: 'A', count: 2, last: '20250101T100000' }]))
     runApp(['menu:Clean up Last Played', 'ok', 'no', 'cancel'])

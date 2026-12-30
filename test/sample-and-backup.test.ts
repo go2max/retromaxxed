@@ -66,12 +66,13 @@ describe('duplicates on the sample card', () => {
       ['Nintendo (NES)', 'Moonlit Garden'],
       ['Sega Genesis', 'Iron Harbour']
     ])
-    const kept = Object.fromEntries(groups.map((g) => [g.title, g.copies.find((c) => c.suggestedKeep)!.game.fileName]))
+    // No region order any more: a group with no difference a rule can use has no copy to keep (null), and the person chooses.
+    const kept = Object.fromEntries(groups.map((g) => [g.title, g.copies.find((c) => c.suggestedKeep)?.game.fileName ?? null]))
     expect(kept).toEqual({
-      'Pixel Knight': 'Pixel Knight (USA).zip',
+      'Pixel Knight': null,
       'Starlight Racer': 'Starlight Racer (Europe).zip',
       'Moonlit Garden': 'Moonlit Garden (USA) (Rev 1).zip',
-      'Iron Harbour': 'Iron Harbour (USA, Europe).zip'
+      'Iron Harbour': null
     })
   })
 

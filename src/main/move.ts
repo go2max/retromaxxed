@@ -6,6 +6,7 @@
  * temporary folders. The writer is a fake: it writes progress and a result file for the job, and changes only the
  * practice folders. Real cards never reach the fake, and practice cards never reach the real helper or real eject.
  */
+import { linkAfterWrite } from '../core/save-vault'
 import { app, BrowserWindow, dialog, ipcMain, powerSaveBlocker, shell, type OpenDialogOptions, type WebContents } from 'electron'
 import { appendFile, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { existsSync, readFileSync } from 'node:fs'
@@ -1123,6 +1124,9 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
       )
       const after = outcome.status === 'done' ? ((await set.one(cardId)) ?? drive) : drive
       if (outcome.status === 'done') {
+        // The written card's new mark is linked to its copies' folder, so the saves stay with it (see linkAfterWrite).
+        const vault = practice ? null : host.vaultFor(drive)
+        if (vault && after !== drive) await linkAfterWrite(vault, drive, after).catch(() => 'nothing' as const)
         await updateState(practice, (s) => {
           forgetNewCard(s)
           s.written = { card: refOf(after), imageSha256: s.image!.sha256, by: 'app' }
@@ -1234,7 +1238,7 @@ export function registerMoveHandlers(host: MoveHost, helperPath: string): { clea
     const snap = await snapshotModelFiles(drive, boot, [...new Set([...plan.moveAside, ...plan.writes.map((w) => w.name)])], `Chose the handheld folder ${folder}`)
     if (snap === null) return fail('other')
     const result = await run(() => applyModel(boot, folder))
-    await finishModelFiles(snap)
+    await finishModelFiles(snap, drive)
     if (isFail(result)) return result
     const outcome: ModelOutcome = result
     const board = chosen.board

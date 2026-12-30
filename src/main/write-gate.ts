@@ -13,22 +13,34 @@ import { deleteStore, readStore, writeStore } from '../core/exfat-store'
 import { openReadOnly } from '../core/exfat-source'
 import { listBackups } from '../core/backup'
 import { fingerprintOf } from '../core/save-vault'
+import { cardMark, isStrongMark } from '../core/card-mark'
 import { macCheck, windowsCheck } from '../core/system-check'
 import { runSystemTool, systemCheckAllowed } from './system-check-run'
 import { checkDrive } from '../core/safety'
 import { gateFor, partitionCheckOf, repairDecision, type PartitionCheck, type RepairOutcome, type WriteGate } from '../core/write-gate'
 import type { Drive, Partition } from '../core/types'
 
-const session = new Map<string, PartitionCheck[]>()
+/** This session's answers, per card mark (see card-mark.ts). Only strong marks are kept: a weak card is checked every time. */
+const session = new Map<string, { id: string; checks: PartitionCheck[] }>()
 
-/** The key one card is kept under for this session. Two cards with the same fingerprint have different drive ids. */
+/** The key one card is kept under for this session: its mark, which changes when a different card is in the slot. */
 export function gateKey(drive: Drive): string {
-  return `${drive.id}|${fingerprintOf(drive) ?? ''}`
+  return cardMark(drive)
 }
 
 /** Forgets what this session knows about a card, so the next change checks it again. */
 export function forgetGate(drive: Drive): void {
   session.delete(gateKey(drive))
+}
+
+/**
+ * Drops every answer whose card is no longer in the list, or whose slot now holds a different card. Called with each
+ * fresh listing, so a card that was pulled never keeps its "fine" for the next card put in its place.
+ */
+export function dropAbsentCards(listed: Drive[]): void {
+  for (const [key, entry] of session) {
+    if (!listed.some((d) => d.id === entry.id && cardMark(d) === key)) session.delete(key)
+  }
 }
 
 const isExfat = (p: Partition): boolean => (p.filesystem ?? '').toLowerCase() === 'exfat'
@@ -141,8 +153,14 @@ export async function checkCardFiles(drive: Drive, vault: string | null, platfor
 /** Checks the card again and keeps the answer for this session, so the next change uses it. Used by the check-up. */
 export async function refreshCardFiles(drive: Drive, vault: string | null): Promise<PartitionCheck[]> {
   const checks = await checkCardFiles(drive, vault)
-  session.set(gateKey(drive), checks)
+  rememberAnswer(drive, checks)
   return checks
+}
+
+/** Keeps the answer for this card only when its mark is strong; a weak card's answer is used once, never again. */
+function rememberAnswer(drive: Drive, checks: PartitionCheck[]): void {
+  if (isStrongMark(drive)) session.set(gateKey(drive), { id: drive.id, checks })
+  else session.delete(gateKey(drive))
 }
 
 /**
@@ -151,12 +169,12 @@ export async function refreshCardFiles(drive: Drive, vault: string | null): Prom
  */
 export async function gateCardWrite(drive: Drive, vault: string | null, force = false): Promise<WriteGate> {
   const key = gateKey(drive)
-  if (!force) {
+  if (!force && isStrongMark(drive)) {
     const known = session.get(key)
-    if (known) return gateFor(known)
+    if (known) return gateFor(known.checks)
   }
   const checks = await checkCardFiles(drive, vault)
-  session.set(key, checks)
+  rememberAnswer(drive, checks)
   return gateFor(checks)
 }
 
@@ -170,7 +188,7 @@ export async function repairCardCheck(drive: Drive, vault: string | null): Promi
   const outcome = repairDecision({ storedWhen: stored?.when ?? null, backupCreated, fresh })
   if (outcome.kind === 'free' && vault && fingerprint && fresh) {
     await writeStore(vault, fingerprint, drive.id, fresh)
-    session.set(gateKey(drive), fresh)
+    rememberAnswer(drive, fresh)
   }
   return { outcome, checkedOn: stored?.when ?? null }
 }

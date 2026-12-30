@@ -29,7 +29,7 @@ type Clash = {
   b: { cardId: string; cardName: string; modifiedAt: string }
 }
 type Hit = { cardId: string; cardName: string; console: string; file: string; plugged: boolean; lastSeen: string | null; lastUpdate: string }
-type Ask = { driveId: string; reason: 'content-differs' | 'several-fit'; candidates: Card[] }
+type Ask = { driveId: string; reason: 'content-differs' | 'several-fit' | 'older-record'; candidates: Card[] }
 type Editing =
   | { mode: 'remember'; driveId: string }
   | { mode: 'rename'; id: string }
@@ -225,6 +225,8 @@ export function MyCards({
         <div className="my-cards-ask" key={ask.driveId} role="group" aria-label="Which card is this?">
           {ask.reason === 'several-fit' ? (
             <p>More than one card you remembered could be this one. Which is it?</p>
+          ) : ask.reason === 'older-record' ? (
+            <p>Is this the card called “{ask.candidates[0]?.name}”? It is the same size and most of its contents match, but it was remembered before cards of one size could be told apart.</p>
           ) : (
             <p>
               This card is the same size as “{ask.candidates[0]?.name}”, but most of its contents are different. Is it the same card?
@@ -233,7 +235,7 @@ export function MyCards({
           <div className="my-cards-row-actions">
             {ask.candidates.map((c) => (
               <button key={c.id} className="outline" onClick={() => void answer(ask, 'same', c.id)}>
-                {ask.reason === 'several-fit' ? `This is ${c.name}` : 'Same card'}
+                {ask.reason === 'several-fit' ? `This is ${c.name}` : ask.reason === 'older-record' ? 'Yes, the same card' : 'Same card'}
               </button>
             ))}
             <button className="link" onClick={() => { setEditing({ mode: 'remember', driveId: ask.driveId }); setDraft(suggest?.(ask.driveId) ?? '') }}>

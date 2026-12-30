@@ -103,6 +103,16 @@ export function SafeFilesSettings({ onExit }: { onExit: () => void }) {
         </button>
       </p>
 
+      {status?.note && (
+        <p className="callout problem" role="status">
+          {status.note}
+        </p>
+      )}
+      {status?.unreadable && (
+        <p className="callout problem" role="status">
+          The saved check settings file exists but cannot be read. Nothing is saved until it can be. Close other programs that may be using it, then open this page again.
+        </p>
+      )}
       {status && !status.canProtect && (
         <p className="callout problem" role="status">
           This computer can't keep a key safely, so the app won't save one here.

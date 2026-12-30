@@ -3,9 +3,14 @@ import type { LedgerReadResult } from '../core/ledger'
 import type { Badge, GameFix, GameFixOutcome, GameProblem, GameStats, HandheldOutcome, HandheldSettings, HandheldStatus, LastPlayedPlan, PlayReport, ThemeBackgrounds } from '../core/handheld-types'
 import type { WifiView } from '../core/wifi-check'
 import type { Suggestion } from '../core/play'
+import type { ChosenDuplicates } from '../core/duplicate-choices'
 import type { MenuStats } from '../core/menu-counts'
 import type { ConsoleMenuStatus, SortChoice } from '../core/handheld'
 import type { ConsoleCoresRead, ConsoleCoresSave } from '../core/console-cores-card'
+import type { ButtonLayoutsRead, ButtonLayoutsSave } from '../core/button-layouts-card'
+import type { BorderContext, BorderPick, BordersRead, BorderSave } from '../core/border-card'
+import type { BorderScreen } from '../core/border'
+import type { LayoutLine } from '../core/button-layouts'
 import type { KidGamesCount } from '../core/kid-mode'
 import type { BackupProgress, UndoOutcome } from '../core/types'
 
@@ -163,8 +168,8 @@ export const handheldApi = {
   /** Asks the helper to remove itself the next time it runs. */
   requestHelperRemoval: (id: string): Promise<HandheldOutcome | Busy | null> => ipcRenderer.invoke('handheld:remove-helper', id),
   /** Saves the settings. `version` is the one from the last read. `choices` are the emulator settings (id to value). */
-  saveHandheld: (id: string, settings: HandheldSettings, version: string | null, choices: Record<string, string>, removeCopies: boolean = false): Promise<HandheldOutcome | Busy | null> =>
-    ipcRenderer.invoke('handheld:save', id, settings, version, choices, removeCopies),
+  saveHandheld: (id: string, settings: HandheldSettings, version: string | null, choices: Record<string, string>, removeCopies: boolean = false, duplicates: ChosenDuplicates | null = null): Promise<HandheldOutcome | Busy | null> =>
+    ipcRenderer.invoke('handheld:save', id, settings, version, choices, removeCopies, duplicates),
   /** How many games are marked for children (Kid mode). Only reads. Null when the card isn't there. */
   readKidGames: (id: string): Promise<KidGamesCount | null> => ipcRenderer.invoke('handheld:kid-count', id),
   /** The consoles with games on the card, the list the app saved, and the sort order. Only reads. */
@@ -177,6 +182,23 @@ export const handheldApi = {
   /** Saves one emulator and core per console. `version` is the choice file's version from the last read. */
   saveConsoleCores: (id: string, choices: { system: string; emulator: string; core: string }[], version: string | null): Promise<ConsoleCoresSave | Busy | null> =>
     ipcRenderer.invoke('handheld:cores-save', id, choices, version),
+  /** The button layouts on the card. Only reads. */
+  readButtonLayouts: (id: string): Promise<ButtonLayoutsRead | null> => ipcRenderer.invoke('handheld:layouts-read', id),
+  /** Saves every button layout at once. `version` is the file's version from the last read. */
+  saveButtonLayouts: (id: string, lines: LayoutLine[], version: string | null): Promise<ButtonLayoutsSave | Busy | null> =>
+    ipcRenderer.invoke('handheld:layouts-save', id, lines, version),
+  /** Borders on the card, one per console. Only reads. */
+  readBorders: (id: string): Promise<BordersRead | null> => ipcRenderer.invoke('handheld:border-read', id),
+  /** What the card says for one console's border: its screen and saved shape. Only reads. */
+  borderContext: (id: string, core: string): Promise<BorderContext | null> => ipcRenderer.invoke('handheld:border-context', id, core),
+  /** Lets the person choose a PNG for one console. Checked against the card's screen and shape; `asked` only when the card gives no screen. */
+  pickBorder: (id: string, core: string, asked: BorderScreen | null): Promise<BorderPick | null> => ipcRenderer.invoke('handheld:border-pick', id, core, asked),
+  /** Sets the border for a console (checked again here) or turns it off (`png` null). `version` is the list's from the last read. */
+  saveBorder: (id: string, core: string, png: Uint8Array | null, version: string | null, asked: BorderScreen | null): Promise<BorderSave | { status: 'failed'; reason: 'refused'; detail: string } | Busy | null> =>
+    ipcRenderer.invoke('handheld:border-save', id, core, png, version, asked),
+  /** Checks the border already on the card again for the screen shape the card has now. Changes the list only when it passes. */
+  recheckBorder: (id: string, core: string, version: string | null, asked: BorderScreen | null): Promise<BorderSave | { status: 'refused'; reason: string } | Busy | null> =>
+    ipcRenderer.invoke('handheld:border-recheck', id, core, version, asked),
   /** Lets the person choose a picture. It is cropped and sized here, then copied onto the card. */
   pickPicture: (id: string): Promise<PictureOutcome | null> => ipcRenderer.invoke('handheld:pick-picture', id),
   /** Moves a background picture out of the helper's list. Nothing is deleted. */
@@ -186,6 +208,7 @@ export const handheldApi = {
   pictureImage: (id: string, pictureId: string): Promise<PictureImage | null> => ipcRenderer.invoke('handheld:picture', id, pictureId),
   /** Play times, boards and badges from the card. Only reads. */
   readPlays: (id: string): Promise<PlayReport | null> => ipcRenderer.invoke('plays:read', id),
+  lastPlayedByGame: (id: string): Promise<Record<string, number> | null> => ipcRenderer.invoke('plays:lastPlayed', id),
   /** One game to try next. Each call gives a different one while the card has games to offer. */
   suggestPlay: (id: string): Promise<Suggestion | null | Busy> => ipcRenderer.invoke('plays:suggest', id),
   /** Writes badges and suggestions for the handheld to show, when recording is on. Quiet: it does nothing while another job runs. */

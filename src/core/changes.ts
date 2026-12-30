@@ -1,3 +1,4 @@
+import { cardMark } from './card-mark'
 import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream, type Stats } from 'node:fs'
 import { mkdir, readdir, readFile, rename, rmdir, statfs, unlink, lstat } from 'node:fs/promises'
@@ -8,6 +9,7 @@ import { allConsoles, consoleInfo, consoleName } from './consoles'
 import { listGamesIn, type ListedFile } from './listing'
 import { isThemeName } from './theme-name'
 import { isSaveFileName, PSP_SAVE_FOLDERS } from './saves'
+import { saveFollowFor } from './copy-save-check'
 import { gamesPartitions } from './scan'
 import { checkDrive } from './safety'
 import { WriteNotProven, writeVerified } from './verified-write'
@@ -50,6 +52,8 @@ export const MAX_CHANGE_FILES = MAX_STEPS
 /** FAT and exFAT store times in 2-second steps. */
 const MTIME_TOLERANCE_MS = 2000
 const PROTECTED_FOLDERS = PSP_SAVE_FOLDERS
+/** The only save files a save move may rename: battery saves, as copy-save-check allows. */
+const SAVE_MOVE_EXTENSIONS: ReadonlySet<string> = new Set(['.sav', '.srm'])
 const MOVE_FAILED = "This file couldn't be moved."
 const MAX_PREVIEWS = 200
 
@@ -75,7 +79,7 @@ interface StoredRecord {
   steps: MoveStep[]
   /** Freed records: what was kept in the archive folder, and why. */
   freeKept?: FreeKept[]
-  kind?: 'move' | 'edit' | 'add' | 'unpack' | 'saves' | 'rename' | 'boot' | 'model' | 'bulk'
+  kind?: 'move' | 'save-move' | 'edit' | 'add' | 'unpack' | 'saves' | 'rename' | 'boot' | 'model' | 'bulk'
   /** "bulk" records: the list file beside this record (`<id>.list`), its SHA-256, file count and total bytes. */
   list?: { sha256: string; count: number; bytes: number }
   /** "occupied": a set-aside that undo refuses, before moving anything, while a different file sits in an old place. */
@@ -100,6 +104,8 @@ interface StoredRecord {
   guards?: string[]
   /** Records made by one job, shown as one History entry with one Undo. Only ever set when checked (see validateGroupTag). */
   group?: ChangeGroupTag
+  /** Set when an undo stopped part way. Such a record is never freeable; undo can be tried again. Absent on older records. */
+  undoStopped?: true
 }
 
 /**
@@ -133,10 +139,10 @@ function validateGroupTag(raw: unknown): ChangeGroupTag | null {
   return { id, title, index: index as number, count: count as number }
 }
 
-/** Kinds whose undo a group knows: text edits, added files (unpack) and set-asides. Other kinds never carry a group. */
+/** Kinds whose undo a group knows: text edits, added files (unpack), set-asides and save moves. Other kinds never carry a group. */
 function groupable(record: StoredRecord): boolean {
   if (record.state === 'freeing' || record.state === 'freed') return false
-  return record.kind === 'edit' || record.kind === 'unpack' || record.kind === undefined
+  return record.kind === 'edit' || record.kind === 'unpack' || record.kind === 'save-move' || record.kind === undefined
 }
 
 /**
@@ -217,15 +223,39 @@ export interface TextEdit {
 }
 
 /** "files" plans set aside plain files chosen by path (planFiles), with the same refusals as every other change. */
-type PlanKind = 'set-aside' | 'move' | 'files' | 'files-guarded'
+type PlanKind = 'set-aside' | 'move' | 'save-move' | 'files' | 'files-guarded'
 
 // ---- Concurrency ----
 
 /** Only one apply or undo at a time in this process. */
 let busy = false
 
-async function exclusive<T>(run: () => Promise<T>, refused: T): Promise<T> {
+/**
+ * The card mark each slot had when the app last listed it (every listing goes through noteListedCard, see index.ts), and
+ * the mark each card's History page showed. Undo and free up compare with the second; a write that has no preview compares with the first.
+ */
+const latestMark = new Map<string, string>()
+const historyMark = new Map<string, string>()
+
+/** Called with every card listing: the card now in each slot. */
+export function noteListedCard(drive: Drive): void {
+  latestMark.set(drive.id, cardMark(drive))
+}
+
+/** True when the card in the slot is not the card the write was prepared for. Unknown reference: no refusal from here. */
+function isSwappedCard(drive: Drive, reference: { planId?: string; history?: boolean }): boolean {
+  const planned = typeof reference.planId === 'string' ? previews.get(reference.planId)?.mark : undefined
+  const expected = planned ?? (reference.history ? historyMark.get(drive.id) : undefined) ?? latestMark.get(drive.id)
+  return expected !== undefined && expected !== cardMark(drive)
+}
+
+/**
+ * The one gate every function that writes to a card passes (see the exported writers below). It refuses when the card in
+ * the slot is not the one the write was prepared for, with the reason "other-card", before anything is read or written.
+ */
+async function exclusive<T>(drive: Drive, run: () => Promise<T>, refused: T, reference: { planId?: string; history?: boolean } = {}): Promise<T> {
   if (busy) return refused
+  if (isSwappedCard(drive, reference)) return { ...refused, status: 'failed', reason: 'other-card' } as T
   busy = true
   try {
     return await run()
@@ -240,10 +270,11 @@ async function exclusive<T>(run: () => Promise<T>, refused: T): Promise<T> {
  * Which games partition each preview was made for. A plan carries no partition, so when a card has two
  * games partitions, apply needs this to know which one to use. Lost on restart, which is safe: apply then refuses.
  */
-const previews = new Map<string, { label: string | null; kind: PlanKind }>()
+/** Each preview's card mark (see card-mark.ts): applying it is refused when the card in the slot is another card. */
+const previews = new Map<string, { label: string | null; kind: PlanKind; mark: string }>()
 
-function remember(planId: string, label: string | null, kind: PlanKind = 'set-aside'): void {
-  previews.set(planId, { label, kind })
+function remember(planId: string, label: string | null, kind: PlanKind, drive: Drive): void {
+  previews.set(planId, { label, kind, mark: cardMark(drive) })
   if (previews.size > MAX_PREVIEWS) previews.delete(previews.keys().next().value!)
 }
 
@@ -347,7 +378,7 @@ export async function planArchive(drive: Drive, gameIds: string[]): Promise<Chan
   }
 
   if (steps.length === 0) return emptyPlan(id, [...skipped, ...notes])
-  remember(id, target.label)
+  remember(id, target.label, 'set-aside', drive)
   return {
     id,
     title: titleFor(games),
@@ -355,6 +386,113 @@ export async function planArchive(drive: Drive, gameIds: string[]): Promise<Chan
     bytes: steps.reduce((sum, s) => sum + s.bytes, 0),
     skipped: [...skipped, ...notes]
   }
+}
+
+/** One save to bring along: the save of a copy being set aside is renamed next to the kept copy. */
+export interface SaveFollowIn {
+  /** Game.id of the copy being set aside. The save must belong to it. */
+  setAsideId: string
+  /** Game.id of the copy that stays. Must sit in the same folder. */
+  keptId: string
+  /** The save's file name in that folder, such as "Tetra (USA).sav". */
+  saveName: string
+}
+
+/**
+ * Plans the set-aside of copies (as planArchive does) and, separately, the rename of the save of each set-aside copy
+ * to the name the kept copy takes, when the save-check says the emulator would load it there. Two plans, so each has
+ * its own checks: put them in one change group so one Undo reverts both. Only reads and plans: nothing moves here.
+ * Nothing is overwritten: a target name already on the card is refused, with a reason in `skipped`.
+ */
+export async function planSetAsideWithSaves(
+  drive: Drive,
+  gameIds: string[],
+  follows: SaveFollowIn[]
+): Promise<{ setAside: ChangePlan; saves: ChangePlan | null; skipped: string[] }> {
+  const setAside = await planArchive(drive, gameIds)
+  const skipped: string[] = []
+  if (setAside.steps.length === 0 || follows.length === 0) return { setAside, saves: null, skipped: setAside.skipped }
+  const partitions = gamesPartitions(drive)
+  const setAsideIds = new Set(gameIds)
+  const used = new Set(setAside.steps.flatMap((s) => [s.from.toLowerCase(), s.to.toLowerCase()]))
+  const steps: MoveStep[] = []
+  let label: string | null = null
+  const folderOf = (localId: string) => (localId.includes('/') ? localId.slice(0, localId.lastIndexOf('/')) : '')
+  for (const f of follows) {
+    const owner = ownerOf(partitions, f.setAsideId)
+    const keptOwner = ownerOf(partitions, f.keptId)
+    if (!owner || !keptOwner || owner.partition !== keptOwner.partition || !owner.partition.mountPath) {
+      skipped.push('A save could not be moved: the two copies are not on the same games partition.')
+      continue
+    }
+    if (!setAsideIds.has(f.setAsideId) || setAsideIds.has(f.keptId)) {
+      skipped.push('A save could not be moved: the kept copy is not staying on the card.')
+      continue
+    }
+    const folder = folderOf(owner.localId)
+    if (folder !== folderOf(keptOwner.localId) || f.saveName.includes('/') || !isSafeRelative(folder === '' ? f.saveName : `${folder}/${f.saveName}`)) {
+      skipped.push('A save could not be moved: the two copies are in different folders.')
+      continue
+    }
+    const setAsideFile = baseName(owner.localId)
+    const keptFile = baseName(keptOwner.localId)
+    const from = folder === '' ? f.saveName : `${folder}/${f.saveName}`
+    const root = owner.partition.mountPath
+    const dirParts = folder === '' ? [] : folder.split('/')
+    let fromInfo: Stats
+    try {
+      fromInfo = await lstat(join(root, ...from.split('/')))
+    } catch {
+      skipped.push(`${f.saveName} is no longer on the card.`)
+      continue
+    }
+    if (!fromInfo.isFile() || fromInfo.isSymbolicLink()) {
+      skipped.push(`${f.saveName} stays where it is.`)
+      continue
+    }
+    const check = saveFollowFor(owner.localId.split('/')[0]!, f.saveName, fromInfo.size, setAsideFile, keptFile)
+    if (!check.ok) {
+      skipped.push(`${f.saveName} stays where it is: ${check.reason.charAt(0).toLowerCase()}${check.reason.slice(1)}`)
+      continue
+    }
+    const toName = folder === '' ? check.newName : `${folder}/${check.newName}`
+    const siblings = await readdir(join(root, ...dirParts)).catch(() => null)
+    if (siblings === null) {
+      skipped.push(`${f.saveName} stays where it is: the folder couldn't be read.`)
+      continue
+    }
+    // Both copies keep a save: nothing is chosen. The kept copy's own file is not a save.
+    const keptStem = keptFile.replace(/\.[^.]+$/, '').toLowerCase()
+    const keptHasSave = siblings.some((n) => n !== keptFile && (n.toLowerCase().startsWith(keptStem + '.') || n.toLowerCase().startsWith(keptStem + '_')))
+    if (keptHasSave) {
+      skipped.push(`${f.saveName} stays where it is: the kept copy already has a save.`)
+      continue
+    }
+    if (siblings.some((n) => n.toLowerCase() === check.newName.toLowerCase()) || used.has(from.toLowerCase()) || used.has(toName.toLowerCase())) {
+      skipped.push(`${f.saveName} stays where it is: ${check.newName} is already there.`)
+      continue
+    }
+    if (steps.length + 1 > MAX_STEPS) {
+      skipped.push(`${f.saveName} stays where it is: this change would hold too many files.`)
+      continue
+    }
+    used.add(from.toLowerCase())
+    used.add(toName.toLowerCase())
+    label ??= owner.partition.label
+    steps.push({ from, to: toName, bytes: fromInfo.size, modifiedMs: fromInfo.mtimeMs })
+  }
+  const allSkipped = [...setAside.skipped, ...skipped]
+  if (steps.length === 0) return { setAside, saves: null, skipped: allSkipped }
+  const id = newChangeId()
+  remember(id, label, 'save-move', drive)
+  const saves: ChangePlan = {
+    id,
+    title: `Move ${steps.length} ${steps.length === 1 ? 'save' : 'saves'} next to the kept copy`,
+    steps,
+    bytes: steps.reduce((sum, s) => sum + s.bytes, 0),
+    skipped: []
+  }
+  return { setAside, saves, skipped: allSkipped }
 }
 
 /** Carries out a plan exactly as previewed, or not at all. Never overwrites or deletes. */
@@ -365,7 +503,8 @@ export async function applyPlan(
   group?: ChangeGroupTag
 ): Promise<ApplyOutcome> {
   if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
-  return exclusive(() => runApply(drive, plan, onProgress, group), { status: 'failed', reason: 'other' })
+  const planId = typeof (plan as { id?: unknown })?.id === 'string' ? (plan as { id: string }).id : undefined
+  return exclusive(drive, () => runApply(drive, plan, onProgress, group), { status: 'failed', reason: 'other' }, { planId })
 }
 
 /** Changes made to this card, newest first. */
@@ -379,6 +518,8 @@ export async function listChanges(drive: Drive): Promise<ChangeRecord[]> {
  * can't be read is never dropped silently: the caller says so. Null when the card can't be read at all.
  */
 export async function readChanges(drive: Drive): Promise<{ records: ChangeRecord[]; unreadable: number } | null> {
+  // The mark the History page shows: undo and free up of these records compare with it.
+  historyMark.set(drive.id, cardMark(drive))
   const scan = await scanRecords(drive)
   if (!scan) return null
   const out = applyGroups(scan.found.map((f) => toChangeRecord(f.record)))
@@ -395,6 +536,7 @@ function applyGroups(records: ChangeRecord[]): ChangeRecord[] {
   for (const r of records) if (r.group) byId.set(r.group.id, [...(byId.get(r.group.id) ?? []), r])
   const whole = new Set<string>()
   const partlyUndone = new Set<string>()
+  const stoppedGroups = new Set(records.filter((r) => r.group && r.undoStopped).map((r) => r.group!.id))
   for (const [id, parts] of byId) {
     if (!completeGroup(parts)) continue
     whole.add(id)
@@ -407,7 +549,7 @@ function applyGroups(records: ChangeRecord[]): ChangeRecord[] {
       return single
     }
     const state = partlyUndone.has(r.group.id) && r.state === 'done' ? 'interrupted' : r.state
-    return { ...r, state, freeable: false }
+    return { ...r, state, freeable: false, ...(stoppedGroups.has(r.group.id) ? { undoStopped: true } : {}) }
   })
 }
 
@@ -417,12 +559,16 @@ function newestFirst(a: { id: string; created: string }, b: { id: string; create
 }
 
 /** Every readable record on the card, with the root of the partition whose history folder holds it. Only reads. */
-async function scanRecords(drive: Drive): Promise<{ found: { record: StoredRecord; root: string }[]; unreadable: number } | null> {
+async function scanRecords(
+  drive: Drive
+): Promise<{ found: { record: StoredRecord; root: string }[]; unreadable: number; unreadableIds: string[]; unknownUnreadable: boolean } | null> {
   try {
     if (!checkDrive(drive).ok) return null
     const seen = new Set<string>()
     const found: { record: StoredRecord; root: string }[] = []
     let unreadable = 0
+    const unreadableIds: string[] = []
+    let unknownUnreadable = false
     let scanned = 0
     for (const partition of [...gamesPartitions(drive), ...bootPartitions(drive)]) {
       const root = partition.mountPath!
@@ -433,6 +579,7 @@ async function scanRecords(drive: Drive): Promise<{ found: { record: StoredRecor
         names = await readdir(dir)
       } catch {
         unreadable++
+        unknownUnreadable = true
         continue
       }
       for (const name of names) {
@@ -440,6 +587,7 @@ async function scanRecords(drive: Drive): Promise<{ found: { record: StoredRecor
         if (!match) continue
         if (scanned >= MAX_RECORDS) {
           unreadable++
+          unknownUnreadable = true
           break
         }
         scanned++
@@ -448,13 +596,14 @@ async function scanRecords(drive: Drive): Promise<{ found: { record: StoredRecor
         const record = await readRecordAt(join(dir, name), id)
         if (!record) {
           unreadable++
+          unreadableIds.push(id)
           continue
         }
         seen.add(id)
         found.push({ record, root })
       }
     }
-    return { found, unreadable }
+    return { found, unreadable, unreadableIds, unknownUnreadable }
   } catch {
     return null
   }
@@ -523,10 +672,15 @@ export async function checkChanges(drive: Drive): Promise<{ interrupted: ChangeR
 }
 
 /** Puts a change's files back. Never overwrites. Safe to run again after a failure. */
-export async function undoChange(drive: Drive, changeId: string, onProgress: OnProgress = () => {}): Promise<UndoOutcome> {
+export async function undoChange(
+  drive: Drive,
+  changeId: string,
+  onProgress: OnProgress = () => {},
+  options: { anyway?: boolean } = {}
+): Promise<UndoOutcome> {
   if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
   if (typeof changeId !== 'string' || !CHANGE_ID.test(changeId)) return { status: 'failed', reason: 'other' }
-  return exclusive(() => runUndo(drive, changeId, onProgress), { status: 'failed', reason: 'other' })
+  return exclusive(drive, () => runUndo(drive, changeId, onProgress, options.anyway === true), { status: 'failed', reason: 'other' }, { history: true })
 }
 
 /**
@@ -581,7 +735,7 @@ export async function planMoveToFolder(drive: Drive, gameId: string, folder: str
   if (saves.length > 0) {
     skipped.push('Save files stay in their old folder, so the game may not find its save in the new one.')
   }
-  remember(id, owner.partition.label, 'move')
+  remember(id, owner.partition.label, 'move', drive)
   return {
     id,
     title: `Move ${game.title} to the ${consoleName(folder)} folder`,
@@ -625,7 +779,7 @@ export async function applyEdits(
   onProgress: OnProgress = () => {}
 ): Promise<ApplyOutcome> {
   if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
-  return exclusive(() => runEdits(drive, options, onProgress), { status: 'failed', reason: 'other' })
+  return exclusive(drive, () => runEdits(drive, options, onProgress), { status: 'failed', reason: 'other' })
 }
 
 /**
@@ -708,7 +862,7 @@ export async function planFiles(
     }
   }
   if (steps.length === 0) return { id, title, steps: [], bytes: 0, skipped }
-  remember(id, target.label, options.refuseOccupied ? 'files-guarded' : 'files')
+  remember(id, target.label, options.refuseOccupied ? 'files-guarded' : 'files', drive)
   return { id, title, steps, bytes: steps.reduce((sum, s) => sum + s.bytes, 0), skipped }
 }
 
@@ -759,7 +913,7 @@ export async function planThemeFolder(drive: Drive, themeName: string): Promise<
     bytes: f.size,
     modifiedMs: f.mtimeMs
   }))
-  remember(id, partitions[0]!.label, 'set-aside')
+  remember(id, partitions[0]!.label, 'set-aside', drive)
   return { id, title, steps, bytes: steps.reduce((sum, s) => sum + s.bytes, 0), skipped: [] }
 }
 
@@ -827,7 +981,7 @@ export async function applyNewFiles(
   onProgress: OnProgress = () => {}
 ): Promise<ApplyOutcome> {
   if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
-  return exclusive(() => runAddFiles(drive, files, reason, onProgress), { status: 'failed', reason: 'other' })
+  return exclusive(drive, () => runAddFiles(drive, files, reason, onProgress), { status: 'failed', reason: 'other' })
 }
 
 // ---- Planning helpers ----
@@ -978,7 +1132,8 @@ function parseRecord(text: string, expectedId: string): StoredRecord | null {
   if (!record || !isObject(data)) return null
   // A damaged group tag is dropped, not the record: the record is still shown (and undone) as a single one.
   const group = validateGroupTag(data.group)
-  return group && groupable(record) ? { ...record, group } : record
+  const stopped = data.undoStopped === true && record.state !== 'undone' ? { undoStopped: true as const } : {}
+  return { ...record, ...stopped, ...(group && groupable(record) ? { group } : {}) }
 }
 
 function parseData(data: unknown, expectedId: string): StoredRecord | null {
@@ -1014,7 +1169,7 @@ function parseData(data: unknown, expectedId: string): StoredRecord | null {
   }
   if (data.kind === 'add' || data.kind === 'unpack') {
     // An unpack that was stopped before its first file has no files recorded yet: that is still a readable record.
-    const added = validateAdded(data.added, data.kind, data.kind === 'unpack' && data.state === 'running')
+    const added = validateAdded(data.added, data.kind, data.kind === 'unpack' && (data.state === 'running' || data.state === 'undone'))
     if (added === null) return null
     if (data.kind === 'add') return { id: expectedId, title, created, state, steps: [], kind: 'add', added }
     const guards = validateGuards(data.guards)
@@ -1058,6 +1213,11 @@ function parseData(data: unknown, expectedId: string): StoredRecord | null {
     const steps = validateMoveSteps(data.steps)
     if (steps === null) return null
     return { id: expectedId, title, created, state, steps, kind: 'move' }
+  }
+  if (data.kind === 'save-move') {
+    const steps = validateSaveMoveSteps(data.steps)
+    if (steps === null) return null
+    return { id: expectedId, title, created, state, steps, kind: 'save-move' }
   }
   if (data.kind !== undefined) return null
   const steps = validateSteps(expectedId, data.steps)
@@ -1217,6 +1377,7 @@ function serialise(record: StoredRecord): string {
   data.steps = record.steps.map((s) => ({ from: s.from, to: s.to, bytes: s.bytes, modifiedMs: s.modifiedMs }))
   if (record.freeKept) data.freeKept = record.freeKept
   if (record.guard) data.guard = record.guard
+  if (record.undoStopped) data.undoStopped = true
   if (record.kind === 'edit') data.edits = record.edits
   if (record.kind === 'rename') {
     data.renames = record.renames
@@ -1267,7 +1428,8 @@ function toChangeRecord(record: StoredRecord): ChangeRecord {
             : record.steps.reduce((sum, s) => sum + s.bytes, 0),
     state: record.state === 'running' ? 'interrupted' : record.state,
     ...(isAddKind(record.kind) || record.kind === 'bulk' ? { removes: true } : {}),
-    freeable: record.kind === undefined && (record.state === 'done' || record.state === 'freeing'),
+    freeable: record.kind === undefined && !record.undoStopped && (record.state === 'done' || record.state === 'freeing'),
+    ...(record.undoStopped ? { undoStopped: true } : {}),
     ...(record.group ? { group: record.group } : {})
   }
 }
@@ -1438,7 +1600,7 @@ async function runApply(drive: Drive, plan: ChangePlan, onProgress: OnProgress, 
     created: createdAt,
     state,
     steps: recorded(),
-    ...(kind === 'move' ? { kind: 'move' as const } : {}),
+    ...(kind === 'move' || kind === 'save-move' ? { kind } : {}),
     ...(kind === 'files-guarded' ? { guard: 'occupied' as const } : {}),
     ...(group ? { group } : {})
   })
@@ -1529,7 +1691,7 @@ function validatePlan(plan: unknown, kind: PlanKind): { id: string; title: strin
   const { id, title } = plan
   if (typeof id !== 'string' || !CHANGE_ID.test(id)) return null
   if (typeof title !== 'string' || title.length > 300) return null
-  const steps = kind === 'move' ? validateMoveSteps(plan.steps) : validateSteps(id, plan.steps)
+  const steps = kind === 'move' ? validateMoveSteps(plan.steps) : kind === 'save-move' ? validateSaveMoveSteps(plan.steps) : validateSteps(id, plan.steps)
   if (steps === null) return null
   if ((kind === 'files' || kind === 'files-guarded') && steps.some((s) => fileRefusal(s.from) !== null)) return null
   return { id, title, steps }
@@ -1555,6 +1717,35 @@ function validateMoveSteps(raw: unknown): MoveStep[] | null {
     const toKey = to.toLowerCase()
     if (froms.has(fromKey) || tos.has(toKey)) return null
     froms.add(fromKey)
+    tos.add(toKey)
+    out.push({ from, to, bytes, modifiedMs })
+  }
+  return out
+}
+
+/**
+ * Steps of a save move: a battery save (.sav or .srm) renamed inside its own folder, to the name the kept copy
+ * takes. Nothing else is a save move. Names must not clash, case-insensitively, as exFAT does.
+ */
+function validateSaveMoveSteps(raw: unknown): MoveStep[] | null {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_STEPS) return null
+  const tos = new Set<string>()
+  const out: MoveStep[] = []
+  for (const item of raw) {
+    if (!isObject(item)) return null
+    const { from, to, bytes, modifiedMs } = item
+    if (!isSafeRelative(from) || !isSafeRelative(to) || from === to || isStudioPath(from) || isStudioPath(to)) return null
+    const folderOf = (rel: string) => (rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '')
+    if (folderOf(from) !== folderOf(to)) return null
+    const fromName = baseName(from)
+    const toName = baseName(to)
+    const ext = fromName.slice(fromName.lastIndexOf('.')).toLowerCase()
+    if (!SAVE_MOVE_EXTENSIONS.has(ext) || toName.slice(toName.lastIndexOf('.')).toLowerCase() !== ext) return null
+    if (isSaveFileName(fromName) !== true) return null
+    if (typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes < 0) return null
+    if (typeof modifiedMs !== 'number' || !Number.isFinite(modifiedMs)) return null
+    const toKey = to.toLowerCase()
+    if (tos.has(toKey)) return null
     tos.add(toKey)
     out.push({ from, to, bytes, modifiedMs })
   }
@@ -1701,6 +1892,8 @@ async function runEdits(
 
   // 4: keep originals, then write each new file. Stop at the first problem.
   const applied: { step: EditStep; original: Buffer | null }[] = []
+  // Files this change wrote beside the record (saved originals). Removed with the record when the change is rolled back.
+  const wrote: string[] = []
   let failure: ChangeFailure | null = null
   for (let i = 0; i < edits.length; i++) {
     const e = edits[i]!
@@ -1710,8 +1903,9 @@ async function runEdits(
       await checkRoot(root)
       if (original) {
         await ensureDirs(root, step.copy!.split('/').slice(0, -1), created)
+        wrote.push(step.copy!)
         await writeFileAtomic(root, step.copy!, original, false, created)
-        await keepFirstOriginal(root, e.path, original)
+        await keepFirstOriginal(root, e.path, original, wrote)
       }
       applied.push({ step, original })
       if (original === null && options.cheats === true) await ensureDirs(root, e.path.split('/').slice(0, -1), created)
@@ -1756,6 +1950,8 @@ async function runEdits(
   } catch (error) {
     if (code(error) !== 'ENOENT') return { status: 'interrupted', changeId: id, reason: failure }
   }
+  // The record is gone, so the copies written for it are removed too (an absent file is fine).
+  for (const rel of wrote) await unlink(absOf(root, rel)).catch(() => {})
   await removeCreated(root, created)
   return failed(failure)
 }
@@ -1774,7 +1970,7 @@ export async function applyCheatFile(
 ): Promise<ApplyOutcome> {
   if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
   const run = () => runEdits(drive, { label: options.label, title: options.title, edits: [options.edit], cheats: true }, onProgress)
-  return exclusive(run, { status: 'failed', reason: 'other' })
+  return exclusive(drive, run, { status: 'failed', reason: 'other' })
 }
 
 /** The only picture kind applyPictureEdits writes, and only as a file that does not exist yet. */
@@ -1795,7 +1991,7 @@ export async function applyPictureEdits(
   const list = options.edits.filter((e) => /(^|\/)gamelist\.xml$/i.test(e.path) && e.expectSha !== null)
   const picture = options.edits.filter((e) => NEW_PICTURE.test(e.path) && e.expectSha === null)
   if (list.length !== 1 || picture.length !== 1) return failed
-  return exclusive(() => runEdits(drive, { ...options, pictures: true }, onProgress), failed)
+  return exclusive(drive, () => runEdits(drive, { ...options, pictures: true }, onProgress), failed)
 }
 
 /**
@@ -1813,7 +2009,7 @@ export async function applyPictureNewList(
   const list = options.edits.filter((e) => /(^|\/)gamelist\.xml$/i.test(e.path) && e.expectSha === null)
   const picture = options.edits.filter((e) => NEW_PICTURE.test(e.path) && e.expectSha === null)
   if (list.length !== 1 || picture.length !== 1) return failed
-  return exclusive(() => runEdits(drive, { ...options, pictures: true }, onProgress), failed)
+  return exclusive(drive, () => runEdits(drive, { ...options, pictures: true }, onProgress), failed)
 }
 
 /** Most pictures one batch change may write. One Undo takes back the whole batch. */
@@ -1835,7 +2031,7 @@ export async function applyPictureBatch(
   const lists = options.edits.filter((e) => /(^|\/)gamelist\.xml$/i.test(e.path) && e.expectSha !== null)
   if (pictures.length === 0 || pictures.length > MAX_PICTURE_BATCH) return failed
   if (pictures.length + lists.length !== options.edits.length) return failed
-  return exclusive(() => runEdits(drive, { ...options, pictures: true }, onProgress), failed)
+  return exclusive(drive, () => runEdits(drive, { ...options, pictures: true }, onProgress), failed)
 }
 
 /** A picture file that applyPictureResize may overwrite in place. Only the picture bytes change; names and types stay. */
@@ -1861,14 +2057,15 @@ export async function applyPictureResize(
   for (const e of options.edits) {
     if (e.expectSha === null || !PICTURE_FILE.test(e.path) || /(^|\/)gamelist\.xml$/i.test(e.path)) return failed
   }
-  return exclusive(() => runEdits(drive, { ...options, resize: true }, onProgress), failed)
+  return exclusive(drive, () => runEdits(drive, { ...options, resize: true }, onProgress), failed)
 }
 
 /** Keeps the first original of a file under .rk3326-studio/originals, once. Never overwritten. */
-async function keepFirstOriginal(root: string, rel: string, original: Buffer): Promise<void> {
+async function keepFirstOriginal(root: string, rel: string, original: Buffer, wrote: string[]): Promise<void> {
   const keep = `${STUDIO}/originals/${rel}`
   if ((await entryAt(root, keep)) !== null) return
   await ensureDirs(root, keep.split('/').slice(0, -1), [])
+  wrote.push(keep)
   await writeFileAtomic(root, keep, original, false, [])
 }
 
@@ -1913,6 +2110,8 @@ async function runUndoEdits(root: string, record: StoredRecord, onProgress: OnPr
   for (let i = 0; i < edits.length; i++) {
     const e = edits[i]!
     try {
+      // A stop while the file was being written can leave its temporary copy beside it. Only that name is removed.
+      await removeStaleTemps(root, e.path)
       const reason = await undoEdit(root, e)
       if (reason !== null) left.push({ path: e.path, reason })
     } catch {
@@ -2071,7 +2270,7 @@ export async function applyStreamedFiles(
   if (!Array.isArray(guards) || guards.length > MAX_UNPACK_FILES || !guards.every((g) => isSafeRelative(g))) {
     return { status: 'failed', reason: 'other' }
   }
-  return exclusive(() => runStreamedFiles(drive, files, reason, onProgress, signal, guards, group), { status: 'failed', reason: 'other' })
+  return exclusive(drive, () => runStreamedFiles(drive, files, reason, onProgress, signal, guards, group), { status: 'failed', reason: 'other' })
 }
 
 /**
@@ -2087,7 +2286,7 @@ export async function applyThemeFiles(
   signal?: AbortSignal
 ): Promise<ApplyOutcome> {
   if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
-  return exclusive(() => runBulkFiles(drive, files, reason, onProgress, signal, themeRefusal), { status: 'failed', reason: 'other' })
+  return exclusive(drive, () => runBulkFiles(drive, files, reason, onProgress, signal, themeRefusal), { status: 'failed', reason: 'other' })
 }
 
 /** A file inside one theme folder: themes/<name>/..., with a name isThemeName accepts and no other restricted part. */
@@ -2175,6 +2374,8 @@ async function runStreamedFiles(
       const dirs = await missingFolders(root, f.path)
       await ensureDirs(root, f.path.split('/').slice(0, -1), created)
       const source = await f.open()
+      // A pull or a kill during an earlier try can leave its temporary copy beside this name. It is ours and is cleared first.
+      await removeStaleTemps(root, f.path)
       const sha = await writeStreamedAtomic(root, f.path, source, f, signal, (n) => onProgress({ done: done + n, total: totalBytes }))
       added.push({ path: f.path, newSha: sha, newBytes: f.bytes, dirs })
       done += f.bytes
@@ -2604,13 +2805,18 @@ async function runUndoBulk(root: string, record: StoredRecord, onProgress: OnPro
  * part can't be put back, nothing is touched and the reasons are returned. Then the parts are undone, newest part first.
  * A stop part way leaves the rest as they are; the next open offers to finish (see applyGroups).
  */
-export async function undoGroup(drive: Drive, groupId: string, onProgress: OnProgress = () => {}): Promise<UndoOutcome> {
+export async function undoGroup(
+  drive: Drive,
+  groupId: string,
+  onProgress: OnProgress = () => {},
+  options: { anyway?: boolean } = {}
+): Promise<UndoOutcome> {
   if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
   if (typeof groupId !== 'string' || !GROUP_ID.test(groupId)) return { status: 'failed', reason: 'other' }
-  return exclusive(() => runUndoGroup(drive, groupId, onProgress), { status: 'failed', reason: 'other' })
+  return exclusive(drive, () => runUndoGroup(drive, groupId, onProgress, options.anyway === true), { status: 'failed', reason: 'other' }, { history: true })
 }
 
-async function runUndoGroup(drive: Drive, groupId: string, onProgress: OnProgress): Promise<UndoOutcome> {
+async function runUndoGroup(drive: Drive, groupId: string, onProgress: OnProgress, anyway = false): Promise<UndoOutcome> {
   const scan = await scanRecords(drive)
   if (!scan) return { status: 'failed', reason: 'other' }
   const found = scan.found.filter((f) => f.record.group?.id === groupId)
@@ -2625,22 +2831,27 @@ async function runUndoGroup(drive: Drive, groupId: string, onProgress: OnProgres
 
   // 1: check every part that is still to be undone. Nothing is touched while any part is refused.
   const todo = parts.filter((p) => p.state !== 'undone')
-  const left: { path: string; reason: string }[] = []
+  const left: { path: string; reason: string; damaged?: true }[] = []
   for (const part of todo) {
     if (part.state !== 'done' && part.state !== 'running') {
       left.push({ path: pathOfRecord(part), reason: 'This part was freed, so it can\'t be put back.' })
       continue
     }
+    const clash = await laterClash(root, part, scan, anyway)
+    if (clash) {
+      left.push(clash)
+      continue
+    }
     const reason = await checkUndoable(root, part).catch(() => MOVE_FAILED)
     if (reason !== null) left.push({ path: pathOfRecord(part), reason })
   }
-  if (left.length > 0) return { status: 'partial', files: 0, left }
+  if (left.length > 0) return { status: 'partial', files: 0, left, ...(left.some((l) => l.damaged) ? { blockedByDamaged: true as const } : {}) }
 
   // 2: undo the parts, newest first. Each part still runs its own checks.
   let files = 0
   for (let n = todo.length - 1; n >= 0; n--) {
     const part = todo[n]!
-    const outcome = await runUndo(drive, part.id, () => {})
+    const outcome = await runUndo(drive, part.id, () => {}, anyway)
     if (outcome.status !== 'done') {
       const why = outcome.status === 'partial' ? outcome.left.map((l) => l.reason) : []
       return {
@@ -2706,7 +2917,8 @@ async function checkUndoable(root: string, record: StoredRecord): Promise<string
     }
     return null
   }
-  if (record.kind === undefined) {
+  // A set-aside, or a save moved next to its kept copy: each step must still be where it was put.
+  if (record.kind === undefined || record.kind === 'save-move') {
     for (const step of record.steps) {
       const from = await entryAt(root, step.from)
       const to = await entryAt(root, step.to)
@@ -2749,7 +2961,85 @@ async function findRecord(
   return record ? { root: found[0]!.root, record } : { reason: 'other' }
 }
 
-async function runUndo(drive: Drive, id: string, onProgress: OnProgress): Promise<UndoOutcome> {
+/** The paths a record changes, as the card names them. Null when a bulk list can't be read. */
+async function changedPaths(root: string, record: StoredRecord): Promise<string[] | null> {
+  const out: string[] = []
+  for (const step of [...record.steps, ...(record.renames ?? [])]) out.push(step.from, step.to)
+  for (const e of record.edits ?? []) out.push(e.path)
+  for (const a of record.added ?? []) out.push(a.path)
+  for (const p of record.planned ?? []) out.push(p.path)
+  for (const save of record.saves ?? []) out.push(save.path)
+  if (record.kind === 'bulk') {
+    const files = await readBulkList(root, record).catch(() => null)
+    if (files === null) return null
+    for (const f of files) out.push(f.path)
+  }
+  return out
+}
+
+/** The day a change id was made (its id starts with YYYYMMDD). Plain words; "an unknown day" when the id has no date. */
+function dayOfId(id: string): string {
+  const m = /^(\d{4})(\d{2})(\d{2})-/.exec(id)
+  if (!m) return 'an unknown day'
+  const when = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])))
+  return Number.isNaN(when.getTime()) ? 'an unknown day' : when.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+}
+
+function dayOf(record: StoredRecord): string {
+  const when = new Date(record.created)
+  return Number.isNaN(when.getTime()) ? 'an unknown day' : when.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
+}
+
+/**
+ * The reason `record` can't be undone yet, or null. A later change that is not undone and touched one of the same paths
+ * (moved from or to, edited, added, saved) must be undone first. A later record that can't be read also refuses.
+ * Parts of one group are not checked against each other. Reads only.
+ */
+async function laterClash(
+  root: string,
+  record: StoredRecord,
+  scan: { found: { record: StoredRecord; root: string }[]; unknownUnreadable: boolean; unreadableIds: string[] },
+  anyway = false
+): Promise<{ path: string; reason: string; damaged?: true } | null> {
+  const here = pathOfRecord(record)
+  const damagedIds = scan.unreadableIds.filter((id) => id > record.id)
+  if (scan.unknownUnreadable || damagedIds.length > 0) {
+    // "Put back anyway" accepts that the damaged record can't be checked, after the file check in runUndo.
+    if (anyway) return null
+    const named = damagedIds.length > 0 ? `a damaged change record (${damagedIds[0]}.json, from ${dayOfId(damagedIds[0]!)})` : "the card's change history"
+    return {
+      path: here,
+      damaged: true,
+      reason: `${named} on this card can't be read, so the changes after it can't be checked. Nothing was put back. Put back anyway checks each file of this change first.`
+    }
+  }
+  const mine = await changedPaths(root, record)
+  // Its own list is missing or damaged: the undo itself refuses, with the clearer sentence, before anything is touched.
+  if (mine === null) return null
+  const mineKeys = new Set(mine.map((p) => p.toLowerCase()))
+  for (const other of scan.found) {
+    const later = other.record
+    if (later.id === record.id || later.state === 'undone') continue
+    if (!(newestFirst(later, record) < 0)) continue
+    if (record.group && later.group?.id === record.group.id) continue
+    const theirs = await changedPaths(other.root, later)
+    if (theirs === null) {
+      if (anyway) continue
+      return {
+        path: here,
+        damaged: true,
+        reason: `The bulk list of a later change (${later.id}.list, from ${dayOf(later)}) can't be read, so nothing was put back. Put back anyway checks each file of this change first.`
+      }
+    }
+    const hit = theirs.find((p) => mineKeys.has(p.toLowerCase()))
+    if (hit !== undefined) {
+      return { path: here, reason: `Undo "${later.title}" from ${dayOf(later)} first, because it also changed ${hit}.` }
+    }
+  }
+  return null
+}
+
+async function runUndo(drive: Drive, id: string, onProgress: OnProgress, anyway = false): Promise<UndoOutcome> {
   const failed = (reason: ChangeFailure): UndoOutcome => ({ status: 'failed', reason })
   const found = await findRecord(drive, id).catch((): { reason: ChangeFailure } => ({ reason: 'other' }))
   if ('reason' in found) return failed(found.reason)
@@ -2758,6 +3048,60 @@ async function runUndo(drive: Drive, id: string, onProgress: OnProgress): Promis
   // Freed files were deleted on purpose, and a stopped free can't be put back part way: both are refused, with the reason.
   if (record.state === 'freed') return failed('freed')
   if (record.state === 'freeing') return failed('freeing')
+  // Nothing is touched while a later change that is not undone changed one of the same paths, or can't be read.
+  const scan = await scanRecords(drive)
+  if (!scan) return failed('other')
+  const clash = await laterClash(root, record, scan, anyway)
+  if (clash) return { status: 'partial', files: 0, left: [clash], ...(clash.damaged ? { blockedByDamaged: true as const } : {}) }
+  if (anyway) {
+    const own = await ownFilesCheck(root, record).catch(() => 'This file could not be checked, so nothing was put back.')
+    if (own !== null) return { status: 'partial', files: 0, left: [{ path: pathOfRecord(record), reason: own }] }
+  }
+  const outcome = await undoRecord(root, record, onProgress)
+  // An undo that put files back and then stopped is marked, so free up never treats its leftovers as spare copies.
+  // A refusal before anything moved is not marked.
+  if (outcome.status === 'partial' && outcome.files > 0 && record.undoStopped !== true) {
+    await writeRecord(root, { ...record, undoStopped: true }, []).catch(() => {})
+  }
+  return outcome
+}
+
+/**
+ * "Put back anyway" for one change: every file it touched must be exactly as the change left it. Checksums for text
+ * edits and added files, size and time for moved files. Null when all match. Reads only. Kinds without a check say so.
+ */
+async function ownFilesCheck(root: string, record: StoredRecord): Promise<string | null> {
+  const changed = (name: string) => `${name} is not as this change left it, so nothing was put back.`
+  if (record.kind === 'edit') {
+    for (const e of record.edits ?? []) {
+      const info = await entryAt(root, e.path)
+      const now = info && info.isFile() ? sha256Of(await readFile(absOf(root, e.path))) : null
+      if (now !== e.newSha) return changed(baseName(e.path))
+    }
+    return null
+  }
+  if (isAddKind(record.kind)) {
+    for (const a of record.added ?? []) {
+      const info = await entryAt(root, a.path)
+      if (!info || !info.isFile() || (await sha256OfFile(absOf(root, a.path))) !== a.newSha) return changed(baseName(a.path))
+    }
+    return null
+  }
+  if (record.kind === undefined || record.kind === 'save-move') {
+    for (const step of record.steps) {
+      const from = await lstatOrNull(absOf(root, step.from))
+      const to = await lstatOrNull(absOf(root, step.to))
+      const plain = (info: Stats | null) => info !== null && info.isFile() && info.size === step.bytes && Math.abs(info.mtimeMs - step.modifiedMs) <= MTIME_TOLERANCE_MS
+      if (to !== null ? !plain(to) || from !== null : !plain(from)) return changed(baseName(step.from))
+    }
+    return null
+  }
+  return "This kind of change can't be checked file by file yet, so nothing was put back."
+}
+
+/** Puts one record back. Only called by runUndo, after its checks. */
+async function undoRecord(root: string, record: StoredRecord, onProgress: OnProgress): Promise<UndoOutcome> {
+  const failed = (reason: ChangeFailure): UndoOutcome => ({ status: 'failed', reason })
   if (record.kind === 'bulk') return runUndoBulk(root, record, onProgress)
   if (record.kind === 'edit') return runUndoEdits(root, record, onProgress)
   if (record.kind === 'rename') return runUndoRename(root, record, onProgress)
@@ -2907,7 +3251,7 @@ export async function applySaves(
   signal?: AbortSignal
 ): Promise<ApplyOutcome> {
   if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
-  return exclusive(() => runApplySaves(drive, items, reason, onProgress, signal), { status: 'failed', reason: 'other' })
+  return exclusive(drive, () => runApplySaves(drive, items, reason, onProgress, signal), { status: 'failed', reason: 'other' })
 }
 
 /** Checks the writes from the caller: one games partition, safe paths, save names only, and bytes that match their hash. */
@@ -3262,7 +3606,7 @@ export async function applyBootFiles(
   signal?: AbortSignal
 ): Promise<ApplyOutcome> {
   if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
-  return exclusive(() => runApplyBoot(drive, items, reason, onProgress, signal), { status: 'failed', reason: 'other' })
+  return exclusive(drive, () => runApplyBoot(drive, items, reason, onProgress, signal), { status: 'failed', reason: 'other' })
 }
 
 async function runApplyBoot(
@@ -3427,7 +3771,7 @@ export async function snapshotModelFiles(drive: Drive, boot: Partition, names: s
   if (!checkDrive(drive).ok || !boot.mountPath || !bootPartitions(drive).some((p) => p.mountPath === boot.mountPath)) return null
   const title = titleText(reason)
   if (title === null) return null
-  return exclusive(async () => {
+  return exclusive(drive, async () => {
     const root = boot.mountPath!
     const id = newChangeId()
     const createdAt = new Date().toISOString()
@@ -3468,8 +3812,8 @@ export async function snapshotModelFiles(drive: Drive, boot: Partition, names: s
  * is marked unchanged. If nothing changed, the change is dropped and its copies removed. Returns false when the card
  * can't be read, and the change then stays running, so undo can finish it.
  */
-export async function finishModelFiles(snap: ModelSnapshot): Promise<'done' | 'nothing' | 'interrupted'> {
-  return exclusive(async () => {
+export async function finishModelFiles(snap: ModelSnapshot, drive: Drive): Promise<'done' | 'nothing' | 'interrupted'> {
+  return exclusive(drive, async () => {
     const root = snap.root
     const steps: SaveStep[] = []
     try {
@@ -3513,7 +3857,7 @@ const MAX_ARCHIVE_ENTRIES = 20000
 
 /** Why a change can't be freed at all, or null when it can (done, or stopped part way while freeing). */
 function freeRefusalFor(record: StoredRecord): ChangeFailure | null {
-  if (record.kind !== undefined) return 'not-freeable'
+  if (record.kind !== undefined || record.undoStopped) return 'not-freeable'
   if (record.state === 'freed') return 'freed'
   if (record.state === 'freeing' || record.state === 'done') return null
   return 'not-freeable'
@@ -3528,17 +3872,39 @@ function freeKeepReason(step: MoveStep): string | null {
 }
 
 interface JudgedFree {
-  /** Files that may be deleted now: each is a plain file of the recorded size. */
+  /** Files that may be deleted now: a plain file of the recorded size and time, and its old place holds the same file. */
   remove: MoveStep[]
+  /** Files whose old place is empty or holds something else: only copies, deleted only when the person confirms them. */
+  onlyCopies: MoveStep[]
   /** Everything that stays, with the reason. */
   kept: FreeKept[]
+}
+
+/**
+ * What is at a set-aside file's old place: 'empty', 'same' (the same plain file, by size and time, as the record says was
+ * moved), or 'other' (something else). Reads only.
+ */
+async function oldPlaceState(root: string, step: MoveStep): Promise<'empty' | 'same' | 'other'> {
+  const info = await lstatOrNull(absOf(root, step.from)).catch(() => null)
+  if (info === null) return 'empty'
+  return info.isFile() && info.size === step.bytes && Math.abs(info.mtimeMs - step.modifiedMs) <= MTIME_TOLERANCE_MS ? 'same' : 'other'
 }
 
 /** Sorts a record's archived files into delete and keep. Only reads, and never follows a link. */
 async function judgeFree(root: string, record: StoredRecord): Promise<JudgedFree> {
   const remove: MoveStep[] = []
+  const onlyCopies: MoveStep[] = []
   const kept: FreeKept[] = []
   const prefix = `${STUDIO}/archive/${record.id}/`
+  // A record without the stopped mark is in a mixed state when some files are back at their old place while others are
+  // still in the archive. Then the archive copies are only copies, and the person confirms them. A plain set-aside is not.
+  let placed = false
+  let archived = false
+  for (const step of record.steps) {
+    if ((await lstatOrNull(absOf(root, step.from)).catch(() => null)) !== null) placed = true
+    if ((await lstatOrNull(absOf(root, step.to)).catch(() => null)) !== null) archived = true
+  }
+  const mixed = placed && archived
   for (const step of record.steps) {
     const name = baseName(step.from)
     const why = freeKeepReason(step)
@@ -3560,10 +3926,13 @@ async function judgeFree(root: string, record: StoredRecord): Promise<JudgedFree
         kept.push({ path: step.from, reason: `${name} is no longer in the archive, so there is nothing to free.` })
       } else if (info.isSymbolicLink() || !info.isFile()) {
         kept.push({ path: step.from, reason: `${name} is not a plain file, so it stays.` })
-      } else if (info.size !== step.bytes) {
+      } else if (info.size !== step.bytes || Math.abs(info.mtimeMs - step.modifiedMs) > MTIME_TOLERANCE_MS) {
         kept.push({ path: step.from, reason: `${name} has changed since it was set aside, so it stays.` })
       } else {
-        remove.push(step)
+        const place = await oldPlaceState(root, step)
+        if (place === 'same') remove.push(step)
+        else if (place === 'other' || mixed) onlyCopies.push(step)
+        else remove.push(step)
       }
     } catch {
       // A folder that is a link, or a read that failed: say so, and keep the file. Never guess that it is gone.
@@ -3571,7 +3940,7 @@ async function judgeFree(root: string, record: StoredRecord): Promise<JudgedFree
     }
   }
   kept.push(...(await unlistedInArchive(root, record)))
-  return { remove, kept }
+  return { remove, onlyCopies, kept }
 }
 
 /** Files in the change's archive folder that its record doesn't list. They stay, and are named. Links are not followed. */
@@ -3614,9 +3983,11 @@ export async function planFreeSpace(drive: Drive, changeId: string): Promise<Fre
       changeId,
       title: found.record.title,
       files,
-      bytes: files.reduce((sum, f) => sum + f.bytes, 0),
+      // Everything freeing would remove, the only copies included once they are confirmed.
+      bytes: [...files, ...judged.onlyCopies.map((s) => ({ path: s.from, bytes: s.bytes }))].reduce((sum, f) => sum + f.bytes, 0),
       kept: judged.kept,
-      resuming: found.record.state === 'freeing'
+      resuming: found.record.state === 'freeing',
+      onlyCopies: judged.onlyCopies.map((s) => ({ path: s.from, bytes: s.bytes }))
     }
     return { status: 'ok', preview }
   } catch {
@@ -3631,11 +4002,17 @@ export async function planFreeSpace(drive: Drive, changeId: string): Promise<Fre
 export async function freeSpace(drive: Drive, changeId: string, typed: unknown, onProgress: OnProgress = () => {}): Promise<FreeOutcome> {
   if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
   if (typeof changeId !== 'string' || !CHANGE_ID.test(changeId)) return { status: 'failed', reason: 'other' }
-  if (typed !== 'DELETE') return { status: 'failed', reason: 'not-confirmed' }
-  return exclusive<FreeOutcome>(() => runFree(drive, changeId, onProgress), { status: 'failed', reason: 'other' })
+  // "DELETE" removes the files that are plainly spare. Only copies are removed when the same word comes with the exact list shown.
+  let confirmed: string[] | null = null
+  if (typed !== 'DELETE') {
+    const list = isObject(typed) && typed.word === 'DELETE' && Array.isArray(typed.confirmed) ? typed.confirmed : null
+    if (list === null || list.length > MAX_STEPS || !list.every((p) => typeof p === 'string')) return { status: 'failed', reason: 'not-confirmed' }
+    confirmed = list as string[]
+  }
+  return exclusive<FreeOutcome>(drive, () => runFree(drive, changeId, onProgress, confirmed), { status: 'failed', reason: 'other' }, { history: true })
 }
 
-async function runFree(drive: Drive, id: string, onProgress: OnProgress): Promise<FreeOutcome> {
+async function runFree(drive: Drive, id: string, onProgress: OnProgress, confirmed: string[] | null): Promise<FreeOutcome> {
   const failed = (reason: ChangeFailure): FreeOutcome => ({ status: 'failed', reason })
   const found = await findRecord(drive, id).catch((): { reason: ChangeFailure } => ({ reason: 'other' }))
   if ('reason' in found) return failed(found.reason)
@@ -3650,7 +4027,15 @@ async function runFree(drive: Drive, id: string, onProgress: OnProgress): Promis
   } catch (error) {
     return failed(await failureOf(error, root))
   }
-  if (!resuming && judged.remove.length === 0) return { status: 'done', removed: [], bytes: 0, kept: judged.kept }
+  // The only copies go only when the confirmed list is exactly the list of them. Otherwise each one stays, and is named.
+  const needed = judged.onlyCopies.map((s) => s.from.toLowerCase())
+  const sameList = confirmed !== null && needed.length > 0 && confirmed.length === needed.length && needed.every((p) => confirmed.some((c) => c.toLowerCase() === p))
+  const deleting = sameList ? [...judged.remove, ...judged.onlyCopies] : judged.remove
+  const keptAtStart: FreeKept[] = [
+    ...judged.kept,
+    ...(sameList ? [] : judged.onlyCopies.map((s) => ({ path: s.from, reason: `${baseName(s.from)} is the only copy on the card, so it stays.` })))
+  ]
+  if (!resuming && deleting.length === 0) return { status: 'done', removed: [], bytes: 0, kept: keptAtStart }
 
   // First: the record says "freeing", synced, before any file is deleted.
   if (!resuming) {
@@ -3662,11 +4047,11 @@ async function runFree(drive: Drive, id: string, onProgress: OnProgress): Promis
   }
 
   const removed: string[] = []
-  const kept = [...judged.kept]
+  const kept = keptAtStart
   let bytes = 0
   try {
-    for (let i = 0; i < judged.remove.length; i++) {
-      const step = judged.remove[i]!
+    for (let i = 0; i < deleting.length; i++) {
+      const step = deleting[i]!
       const result = await removeOne(root, record.id, step)
       if (result === 'removed') {
         removed.push(step.from)
@@ -3678,7 +4063,7 @@ async function runFree(drive: Drive, id: string, onProgress: OnProgress): Promis
           reason: result === 'gone' ? `${name} is no longer in the archive, so there is nothing to free.` : `${name} has changed since it was set aside, so it stays.`
         })
       }
-      onProgress({ done: i + 1, total: judged.remove.length })
+      onProgress({ done: i + 1, total: deleting.length })
     }
   } catch (error) {
     // Stopped part way: what was removed stays removed, and the record stays "freeing" until it is finished.
@@ -3704,7 +4089,7 @@ async function removeOne(root: string, id: string, step: MoveStep): Promise<'rem
   if ((await ancestorState(root, step.to.split('/').slice(0, -1))) === 'missing') return 'gone'
   const info = await lstatOrNull(absOf(root, step.to))
   if (info === null) return 'gone'
-  if (info.isSymbolicLink() || !info.isFile() || info.size !== step.bytes) return 'changed'
+  if (info.isSymbolicLink() || !info.isFile() || info.size !== step.bytes || Math.abs(info.mtimeMs - step.modifiedMs) > MTIME_TOLERANCE_MS) return 'changed'
   try {
     await unlink(absOf(root, step.to))
   } catch (error) {
@@ -3744,7 +4129,7 @@ export async function applyRename(
   onProgress: OnProgress = () => {}
 ): Promise<ApplyOutcome> {
   if (!checkDrive(drive).ok) return { status: 'failed', reason: 'other' }
-  return exclusive(() => runRename(drive, options, onProgress), { status: 'failed', reason: 'other' })
+  return exclusive(drive, () => runRename(drive, options, onProgress), { status: 'failed', reason: 'other' })
 }
 
 /** Paths a rename may touch: the game, its saves and art (saves are allowed here), never studio, BIOS, themes or links. */
@@ -3756,6 +4141,17 @@ function renameRefusal(rel: string): string | null {
   return null
 }
 
+/**
+ * A rename's target: the same rules as renameRefusal, except that a target may also be a set-aside place inside the
+ * studio folder (archive/<id>/...), the place "set aside" uses. Nothing else in the studio folder is a target.
+ */
+function renameTargetRefusal(rel: string): string | null {
+  const prefix = `${STUDIO}/archive/`
+  if (!rel.startsWith(prefix)) return renameRefusal(rel)
+  if (!isSafeRelative(rel) || rel.length <= prefix.length) return 'path'
+  return renameRefusal(rel.slice(prefix.length))
+}
+
 function validateRenames(raw: unknown): MoveStep[] | null {
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_STEPS) return null
   const froms = new Set<string>()
@@ -3765,7 +4161,7 @@ function validateRenames(raw: unknown): MoveStep[] | null {
     if (!isObject(item)) return null
     const { from, to, bytes, modifiedMs } = item
     if (typeof from !== 'string' || typeof to !== 'string') return null
-    if (renameRefusal(from) !== null || renameRefusal(to) !== null) return null
+    if (renameRefusal(from) !== null || renameTargetRefusal(to) !== null) return null
     if (from.toLowerCase() === to.toLowerCase()) return null
     if (typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes < 0) return null
     if (typeof modifiedMs !== 'number' || !Number.isFinite(modifiedMs)) return null
@@ -3832,7 +4228,7 @@ async function runRename(
     if (!isObject(m)) return failed('other')
     const { from, to, expectSize, expectMtimeMs } = m
     if (typeof from !== 'string' || typeof to !== 'string') return failed('other')
-    if (renameRefusal(from) !== null || renameRefusal(to) !== null || from.toLowerCase() === to.toLowerCase()) return failed('other')
+    if (renameRefusal(from) !== null || renameTargetRefusal(to) !== null || from.toLowerCase() === to.toLowerCase()) return failed('other')
     if (typeof expectSize !== 'number' || !Number.isSafeInteger(expectSize) || expectSize < 0) return failed('other')
     if (typeof expectMtimeMs !== 'number' || !Number.isFinite(expectMtimeMs)) return failed('other')
     steps.push({ from, to, bytes: expectSize, modifiedMs: expectMtimeMs })

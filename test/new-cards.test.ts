@@ -128,7 +128,7 @@ describe('new cards: the old card', () => {
 
   it('a full folder stops the copy with the room shown, and the card is not touched', () => {
     const working = run(initialState(), [{ type: 'card-seen', card: newCard({ layout: 'system', sizeBytes: 32 * GB }) }, { type: 'start' }])
-    const full = run(working, [{ type: 'failed', reason: 'no-room' }])
+    const full = run(working, [{ type: 'failed', reason: 'no-room', touched: 'no' }])
     expect(full.phase).toBe('no-room')
     expect(full.oldCopyReady).toBe(false)
   })
@@ -267,14 +267,14 @@ describe('new cards: the system card', () => {
   })
 
   it('a failed write with the same card goes on without a new ERASE', () => {
-    const failed = run(systemWorking(), [{ type: 'failed', reason: 'write-error' }])
+    const failed = run(systemWorking(), [{ type: 'failed', reason: 'write-error', touched: 'partly' }])
     expect(failed.phase).toBe('failed')
     const back = run(failed, [{ type: 'card-seen', card: newCard({ isAcceptedCard: true }) }, { type: 'start' }])
     expect(back.phase).toBe('working')
   })
 
   it('a Mac that did not let the app use the card: the step fails with the words, the settings button is shown, the same card goes on', () => {
-    const failed = run(systemWorking(), [{ type: 'failed', reason: 'not-permitted' }])
+    const failed = run(systemWorking(), [{ type: 'failed', reason: 'not-permitted', touched: 'no' }])
     expect(failed.phase).toBe('failed')
     expect(failed.reason).toBe(NOT_PERMITTED_TEXT)
     expect(pageFor(failed).macSettings).toBe(true)
@@ -283,12 +283,12 @@ describe('new cards: the system card', () => {
   })
 
   it('the settings button is only on the permission failure, not on other failures', () => {
-    expect(pageFor(run(systemWorking(), [{ type: 'failed', reason: 'write-error' }])).macSettings).toBe(false)
+    expect(pageFor(run(systemWorking(), [{ type: 'failed', reason: 'write-error', touched: 'partly' }])).macSettings).toBe(false)
     expect(pageFor(systemWorking()).macSettings).toBe(false)
   })
 
   it('a full card while writing stops with the room said, and nothing is claimed done', () => {
-    const full = run(systemWorking(), [{ type: 'failed', reason: 'no-room' }])
+    const full = run(systemWorking(), [{ type: 'failed', reason: 'no-room', touched: 'no' }])
     expect(full.phase).toBe('no-room')
     expect(full.systemDone).toBe(false)
   })
@@ -379,8 +379,8 @@ describe('new cards: every page is readable and has no jargon', () => {
     run(systemWorking(), [{ type: 'stop' }]),
     run(systemWorking(), [{ type: 'card-removed' }]),
     run(systemWorking(), [{ type: 'password-declined' }]),
-    run(systemWorking(), [{ type: 'failed', reason: 'write-error' }]),
-    run(systemWorking(), [{ type: 'failed', reason: 'no-room' }]),
+    run(systemWorking(), [{ type: 'failed', reason: 'write-error', touched: 'partly' }]),
+    run(systemWorking(), [{ type: 'failed', reason: 'no-room', touched: 'no' }]),
     run(systemEjecting(), [{ type: 'eject', ok: false }]),
     run(systemEjecting(), [{ type: 'eject', ok: true }]),
     run(systemEjecting(), [{ type: 'eject', ok: true }, { type: 'next' }])
@@ -430,7 +430,7 @@ describe('new cards: events in the wrong state change nothing', () => {
     const s = initialState()
     expect(nextState(s, { type: 'progress', progress: { stage: 'reading', done: 1, total: 2 } }, ctx)).toEqual(s)
     expect(nextState(s, { type: 'finished', checked: true }, ctx)).toEqual(s)
-    expect(nextState(s, { type: 'failed', reason: 'other' }, ctx)).toEqual(s)
+    expect(nextState(s, { type: 'failed', reason: 'other', touched: 'no' }, ctx)).toEqual(s)
     expect(nextState(s, { type: 'stop' }, ctx)).toEqual(s)
   })
 

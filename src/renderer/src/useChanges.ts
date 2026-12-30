@@ -31,10 +31,12 @@ export interface ChangesView {
   refreshHistory: () => Promise<void>
   /** Game ids ticked on the Duplicates view. */
   selected: ReadonlySet<string>
-  /** Ticks or unticks one copy. `groupIds` are every copy in its group, so the last copy can't be ticked away. */
-  toggle: (gameId: string, groupIds: string[]) => void
-  /** Ticks every copy that isn't suggested and has no save, in the groups given. */
-  selectExtras: (groups: DuplicateGroup[]) => void
+  /** Ticks or unticks one copy to be set aside. The kept copy of its group can't be ticked; nothing is ticked without one. */
+  toggle: (gameId: string, keptId: string | null) => void
+  /** Unticks copies, such as a copy the person has just chosen to keep. */
+  unselect: (gameIds: string[]) => void
+  /** Ticks every extra (not the kept copy, no save) in the groups given, each against its kept copy. */
+  selectExtras: (groups: { group: DuplicateGroup; keptId: string | null }[]) => void
   clearSelection: () => void
   screen: ChangesScreen
   preview: PreviewState | null
@@ -61,15 +63,15 @@ export interface ChangesView {
   backToDuplicates: () => void
   apply: () => void
   ensureHistory: () => void
-  undo: (changeId: string) => void
+  undo: (changeId: string, anyway?: boolean) => void
   /** Puts back a whole group (one History entry). The key of its running undo is `group:<id>`. */
-  undoGroup: (groupId: string, title: string) => void
+  undoGroup: (groupId: string, title: string, anyway?: boolean) => void
   /** Freeing space: the change whose delete is running, if any, and the last result. */
   freeing: string | null
   freeResult: { changeId: string; outcome: FreeOutcome } | null
   /** What freeing would delete and keep. Reads only. */
   previewFree: (changeId: string) => Promise<FreePreviewOutcome>
-  free: (changeId: string, typed: string) => Promise<void>
+  free: (changeId: string, typed: 'DELETE' | { word: 'DELETE'; confirmed: string[] }) => Promise<void>
 }
 
 /** Setting games aside: selection, preview, moving, and the change history. Held in Report, so it survives tab switches. */
@@ -120,28 +122,35 @@ export function useChanges(driveId: string, reloadLibrary: () => void): ChangesV
     void refreshHistory()
   }, [refreshHistory])
 
-  const toggle = useCallback((gameId: string, groupIds: string[]) => {
+  const toggle = useCallback((gameId: string, keptId: string | null) => {
     setSelected((current) => {
       if (current.has(gameId)) {
         const next = new Set(current)
         next.delete(gameId)
         return next
       }
-      // Never tick the last unticked copy of a game.
-      if (groupIds.every((id) => id === gameId || current.has(id))) return current
+      // The kept copy stays, so it is never ticked; no copy is ticked until a copy is kept.
+      if (keptId === null || keptId === gameId) return current
       return new Set(current).add(gameId)
     })
   }, [])
 
-  const selectExtras = useCallback((groups: DuplicateGroup[]) => {
+  const unselect = useCallback((gameIds: string[]) => {
+    setSelected((current) => {
+      if (!gameIds.some((id) => current.has(id))) return current
+      const next = new Set(current)
+      for (const id of gameIds) next.delete(id)
+      return next
+    })
+  }, [])
+
+  const selectExtras = useCallback((groups: { group: DuplicateGroup; keptId: string | null }[]) => {
     setSelected((current) => {
       const next = new Set(current)
-      for (const group of groups) {
-        const ids = group.copies.map((c) => c.game.id)
-        const extras = extrasOf(group).map((c) => c.game.id)
-        for (const id of extras) next.add(id)
-        // If that would tick every copy, leave the last extra unticked.
-        if (extras.length > 0 && ids.every((id) => next.has(id))) next.delete(extras[extras.length - 1]!)
+      for (const { group, keptId } of groups) {
+        if (keptId === null) continue
+        next.delete(keptId)
+        for (const c of extrasOf(group, keptId)) next.add(c.game.id)
       }
       return next
     })
@@ -269,12 +278,12 @@ export function useChanges(driveId: string, reloadLibrary: () => void): ChangesV
   )
 
   const undo = useCallback(
-    (changeId: string) => runUndo(changeId, () => window.studio.undoChange(driveId, changeId)),
+    (changeId: string, anyway = false) => runUndo(changeId, () => window.studio.undoChange(driveId, changeId, anyway)),
     [driveId, runUndo]
   )
 
   const undoGroup = useCallback(
-    (groupId: string, title: string) => runUndo(`group:${groupId}`, () => window.studio.undoGroup(driveId, groupId, title)),
+    (groupId: string, title: string, anyway = false) => runUndo(`group:${groupId}`, () => window.studio.undoGroup(driveId, groupId, title, anyway)),
     [driveId, runUndo]
   )
 
@@ -290,7 +299,7 @@ export function useChanges(driveId: string, reloadLibrary: () => void): ChangesV
   )
 
   const free = useCallback(
-    async (changeId: string, typed: string) => {
+    async (changeId: string, typed: 'DELETE' | { word: 'DELETE'; confirmed: string[] }) => {
       if (busy.current) return
       busy.current = true
       setFreeing(changeId)
@@ -329,6 +338,7 @@ export function useChanges(driveId: string, reloadLibrary: () => void): ChangesV
     selected,
     toggle,
     selectExtras,
+    unselect,
     clearSelection,
     screen,
     preview,

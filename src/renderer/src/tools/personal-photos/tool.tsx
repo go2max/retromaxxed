@@ -1,3 +1,4 @@
+import { NOT_THIS_CARD } from '../../../../core/card-messages'
 import { useState } from 'react'
 import type { ApplyOutcome } from '../../../../core/types'
 import { fileCount, formatSize } from '../../format'
@@ -48,6 +49,7 @@ const MESSAGES: Record<string, string> = {
   cancelled: 'Stopped. Nothing was copied.',
   failed: "That didn't work. Try again, and check the card is still in.",
   'changed-since-preview': 'Something changed on the card since the preview, so nothing was copied. Choose again.',
+  'other-card': NOT_THIS_CARD,
   'read-only': 'The card is read-only, so nothing was copied.',
   'card-removed': 'The card was taken out. Put it back in and try again.',
   other: "That didn't work, so nothing was copied. Try again, and check the card is still in."

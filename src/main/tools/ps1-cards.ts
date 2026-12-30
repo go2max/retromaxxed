@@ -6,13 +6,13 @@
  */
 import { lstat, readFile } from 'node:fs/promises'
 import { applyRename, applySaves, undoChange } from '../../core/changes'
-import { PSX_FOLDER, rewriteSheetNames, scanPs1, sha256Hex, type Ps1Fix, type Ps1Scan } from '../../core/ps1-cards'
+import { halfRenamedText, PSX_FOLDER, rewriteSheetNames, scanPs1, sha256Hex, type Ps1Fix, type Ps1Scan } from '../../core/ps1-cards'
 import { inspectCard, makeEmptyCard, repairCard } from '../../core/ps1-card'
 import { checkDrive } from '../../core/safety'
 import { gamesPartitions } from '../../core/scan'
 import type { MainTool, ToolContext } from '../../core/tool-types'
 
-const KEY = /^(card-repair|rename-card|cue-names|empty-card|move-psp):(.{1,300})$/
+const KEY = /^(card-repair|rename-card|cue-names|empty-card|move-psp|put-back):(.{1,300})$/
 const SAFE_NAME = /^[^\\/\0]{1,200}$/
 
 function keyOf(fix: Ps1Fix): string {
@@ -27,6 +27,8 @@ function keyOf(fix: Ps1Fix): string {
       return `empty-card:${fix.game}`
     case 'move-psp':
       return `move-psp:${fix.file}`
+    case 'put-back':
+      return `put-back:${fix.from}`
   }
 }
 
@@ -78,6 +80,7 @@ export const tool: MainTool = {
           saves: c.report.saves.map((s) => ({ productCode: s.productCode, title: s.title, titleState: s.titleState, blocks: s.blocks.length, bytes: s.bytes })),
           problems: c.report.problems.map((p) => p.text)
         })),
+        halfRenamed: (scan.halfRenamed ?? []).map((h) => ({ from: h.from, to: h.to, taken: h.taken, label: h.label })),
         fixes: scan.fixes.map((f) => ({ key: keyOf(f), label: f.label, kind: f.kind }))
       }
     },
@@ -91,6 +94,7 @@ export const tool: MainTool = {
       if (fix.kind === 'card-repair') return { ok: true, key, label: fix.label, changes: fix.changes, note: 'Only the check bytes change. Every save stays the same.' }
       if (fix.kind === 'cue-names') return { ok: true, key, label: fix.label, changes: fix.names.length, note: 'Only the names on the FILE lines change.' }
       if (fix.kind === 'move-psp') return { ok: true, key, label: fix.label, changes: 1, note: 'Only the file moves. Its name and bytes do not change.' }
+      if (fix.kind === 'put-back') return { ok: true, key, label: fix.label, changes: 1, note: 'Only the name changes back. The bytes stay the same.' }
       if (fix.kind === 'rename-card') return { ok: true, key, label: fix.label, changes: 2, note: 'The name changes in two steps. If the second step fails, the first is undone.' }
       return { ok: true, key, label: fix.label, changes: 1, note: 'Nothing is lost: there is no card for this game yet.' }
     },
@@ -104,6 +108,7 @@ export const tool: MainTool = {
       if (!where) return { status: 'refused', reason: 'PlayStation games can be changed only when the card has one games partition.' }
       const { fix } = found
       const base = `${where.path}/${PSX_FOLDER}`
+      let stuck: string | null = null
       const outcome = await context.change(async () => {
         if (fix.kind === 'card-repair') {
           if (!SAFE_NAME.test(fix.card)) return { status: 'failed' as const, reason: 'other' as const }
@@ -138,8 +143,26 @@ export const tool: MainTool = {
             { label: where.label, title: `${fix.label} (step 2 of 2)`, moves: [{ from: `${PSX_FOLDER}/${tmp}`, to: `${PSX_FOLDER}/${fix.to}`, expectSize: moved.size, expectMtimeMs: moved.mtimeMs }], edits: [] },
             (p) => context.progress(p.done, p.total)
           )
-          if (second.status !== 'done') await undoChange(context.drive, first.changeId)
+          if (second.status !== 'done') {
+            const undone = await undoChange(context.drive, first.changeId)
+            // The way back failed too: the card is left under the temporary name, and the page says so.
+            if (undone.status !== 'done') stuck = halfRenamedText(tmp, fix.from)
+          }
           return second
+        }
+        if (fix.kind === 'put-back') {
+          // Back to the real name, only when that name is free. The leftover must still be a valid card.
+          if (!SAFE_NAME.test(fix.from) || !SAFE_NAME.test(fix.to)) return { status: 'failed' as const, reason: 'other' as const }
+          const info = await lstat(`${base}/${fix.from}`).catch(() => null)
+          if (!info || !info.isFile()) return { status: 'failed' as const, reason: 'other' as const }
+          const bytes = await readFile(`${base}/${fix.from}`)
+          if (!inspectCard(bytes).readable) return { status: 'failed' as const, reason: 'other' as const }
+          if (await lstat(`${base}/${fix.to}`).catch(() => null)) return { status: 'failed' as const, reason: 'other' as const }
+          return applyRename(
+            context.drive,
+            { label: where.label, title: fix.label, moves: [{ from: `${PSX_FOLDER}/${fix.from}`, to: `${PSX_FOLDER}/${fix.to}`, expectSize: info.size, expectMtimeMs: info.mtimeMs }], edits: [] },
+            (p) => context.progress(p.done, p.total)
+          )
         }
         if (fix.kind === 'move-psp') {
           if (!SAFE_NAME.test(fix.file)) return { status: 'failed' as const, reason: 'other' as const }
@@ -164,6 +187,10 @@ export const tool: MainTool = {
       })
       await context.record({ action: 'repair', title: fix.label, items: [{ name: String(key) }], result: outcome.status === 'done' ? 'done' : 'failed', reason: fix.label })
       if (outcome.status === 'done') return { status: 'done', files: outcome.files }
+      // Said as a sentence the page can show, never only "failed".
+      if (stuck !== null) return { status: 'failed', reason: `${stuck} Use Put it back below.` }
+      if (fix.kind === 'rename-card') return { status: 'failed', reason: 'The memory card was not renamed. Nothing was changed.' }
+      if (fix.kind === 'put-back') return { status: 'failed', reason: `The memory card was not put back to ${fix.to}. Nothing was changed.` }
       return { status: 'failed', reason: outcome.status === 'failed' ? outcome.reason : 'other' }
     }
   }

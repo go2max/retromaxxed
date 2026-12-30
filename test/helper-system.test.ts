@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readdir, readFile, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { readHelperSystem, parseHelperNote, checkHelperSystemName, isGeneralLinuxName } from '../src/core/helper-system'
+import { readHelperSystem, parseHelperNote, checkHelperSystemName } from '../src/core/helper-system'
+import { isGeneralLinuxName } from '../src/core/system-name-words'
 import { identifyKnownSystem, type KnownSystem } from '../src/core/system-name'
 
 const T0 = 1_800_000_000 // a fixed date in seconds, well away from "now"

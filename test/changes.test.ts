@@ -933,3 +933,26 @@ describe('small text files added', () => {
     expect((await listChanges(drive))[0]!.state).toBe('done')
   })
 })
+
+describe('apply refuses another card', () => {
+  const withVolume = (d: Drive, volumeId: string): Drive => ({
+    ...d,
+    partitions: d.partitions.map((p) => ({ ...p, volumeId }))
+  })
+
+  it('refuses a preview applied to another card in the same slot, with its own reason, and changes nothing', async () => {
+    const seen = withVolume(drive, 'vol-seen')
+    const plan = await planArchive(seen, ['gba/Alpha (USA).zip'])
+    const before = await treeOf()
+    const outcome = await applyPlan(withVolume(drive, 'vol-other'), plan)
+    expect(outcome).toEqual({ status: 'failed', reason: 'other-card' })
+    expect(await treeOf()).toEqual(before)
+  })
+
+  it('applies the preview to the card it was made on', async () => {
+    const seen = withVolume(drive, 'vol-seen')
+    const plan = await planArchive(seen, ['gba/Alpha (USA).zip'])
+    const outcome = await applyPlan(withVolume(drive, 'vol-seen'), plan)
+    expect(outcome.status).toBe('done')
+  })
+})

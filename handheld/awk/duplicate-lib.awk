@@ -159,3 +159,34 @@ function isSaveName(lf,   e) {
   if (lf ~ SAVEPAT[1] || lf ~ SAVEPAT[2]) return 1
   return 0
 }
+
+# nameFactsOf() in game-release.ts, for the one question the duplicate rules ask: does the name say the game is in
+# language want (lower case)? Language tokens in the parentheses ("En", "English"), and the language of a translation
+# tag ("[T+Eng]", "[T-Ger]"). Returns 1 or 0. A region is never a language.
+function langMatches(file, want,   s, inner, parts, n, k, tok, name, p, r, code, lc, found) {
+  found = 0
+  s = file
+  while (match(s, /\([^()]*\)/)) {
+    inner = substr(s, RSTART + 1, RLENGTH - 2)
+    s = substr(s, RSTART + RLENGTH)
+    n = split(inner, parts, ",")
+    for (k = 1; k <= n; k++) {
+      tok = trim(parts[k]); name = ""
+      if (tok ~ /^[A-Z][a-z]$/ && (tok in LCODE)) name = LCODE[tok]
+      else if (tolower(tok) in LFULL) name = LFULL[tolower(tok)]
+      if (name != "" && tolower(name) == want) found = 1
+    }
+  }
+  s = file
+  while ((p = index(s, "[T")) > 0) {
+    r = substr(s, p + 2)
+    if (substr(r, 1, 1) == "+" || substr(r, 1, 1) == "-") r = substr(r, 2)
+    if (match(r, /^[A-Za-z]+\]/) && RLENGTH - 1 >= 3) {
+      code = substr(r, 1, RLENGTH - 1); lc = tolower(code)
+      if (lc in ISO3) lc = ISO3[lc]
+      if (lc in LFULL && tolower(LFULL[lc]) == want) found = 1
+    }
+    s = substr(s, p + 2)
+  }
+  return found
+}

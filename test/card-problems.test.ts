@@ -175,3 +175,29 @@ describe('Space Saver lines: one entry per kind', () => {
   })
 })
 
+describe('duplicate groups the app cannot choose for', () => {
+  it('are listed as a problem, with "choose which to keep", even when no copy can be put away', () => {
+    const space: SpaceSaverReport = {
+      lines: [
+        { id: 'duplicates', label: 'Duplicate games', sureness: 'your-choice', where: 'Space Saver', status: 'nothing', bytes: 0, files: 0, problem: null, undecided: 2 },
+        { id: 'mac-leftovers', label: 'Mac leftovers', sureness: 'safe', where: 'Mac leftovers', status: 'nothing', bytes: 0, files: 0, problem: null },
+      ],
+      totalBytes: 0,
+      totalFiles: 0,
+      notes: [],
+    }
+    const list = buildProblemList({ space })
+    const dup = list.items.find((i) => i.id === 'duplicates')!
+    expect(dup.status).toBe('problem')
+    expect(dup.count).toBe(2)
+    expect(dup.sentence).toContain('2 groups of copies')
+    expect(dup.what).toContain('Choose which copy to keep')
+    expect(list.ok).not.toContain('Duplicate games')
+  })
+
+  it('a card with no duplicates at all is still shown as fine', () => {
+    const list = buildProblemList({ space: emptySpace() })
+    expect(list.ok).toContain('Duplicate games')
+  })
+})
+

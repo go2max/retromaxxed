@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { installHelper } from '../src/core/handheld'
+import { DEFAULT_SETTINGS, formatSettings, installHelper } from '../src/core/handheld'
 import { duplicateGroupsAwk, duplicateTablesAwk } from '../src/core/handheld-duplicates'
 import type { Drive } from '../src/core/types'
 
@@ -200,6 +200,8 @@ beforeEach(async () => {
   writeFileSync(join(base, 'dialog.log'), '')
   const first = spawnSync('bash', [join(fs, 'roms/tools/RK3326 Studio.sh')], { env: env(), encoding: 'utf8', timeout: 120000 })
   expect(first.status).toBe(0)
+  // The card's answers so far: no region and no language preferred. Tests that want one write their own.
+  put('roms/rk3326-studio/duplicates.conf', 'region=\nlanguage=\none_per_game=0\n')
 })
 
 afterEach(() => {
@@ -238,8 +240,9 @@ function request(lines: string[][]): void {
 }
 
 /** Lines of the menu that fakes "Find duplicates" in the Tools menu with a card holding the Super Game copies. */
-function superGameCard(extra: () => void = () => {}): void {
+function superGameCard(extra: () => void = () => {}, region = 'USA'): void {
   standardCard()
+  put('roms/rk3326-studio/duplicates.conf', `region=${region}\nlanguage=\none_per_game=0\n`)
   game('snes', 'Super Game (USA).sfc')
   game('snes', 'Super Game (Europe).sfc')
   game('snes', 'Super Game (Japan).sfc')
@@ -253,7 +256,7 @@ const OPEN_GROUP = ['menu:Find duplicates', 'menu:Find copies in all consoles', 
 const SEE_COPIES = [...OPEN_GROUP, 'ok']
 
 describe.skipIf(!linux)('Find duplicates', () => {
-  it('the copies of one game form one group under their console, and the USA copy is suggested', () => {
+  it('the copies of one game form one group under their console, and the USA copy is suggested when USA is chosen', () => {
     superGameCard()
     runApp([...SEE_COPIES, 'cancel', 'cancel', 'menu:Back'])
     expect(readText()).toContain('Keep (suggested): Super Game (USA).sfc')
@@ -263,7 +266,7 @@ describe.skipIf(!linux)('Find duplicates', () => {
 
   it('a region chosen first changes the copy to keep, and is kept in duplicates.conf', () => {
     superGameCard()
-    runApp(['menu:Find duplicates', 'menu:Region first: default order', 'menu:Japan', 'menu:Find copies in all consoles', `menu:${GROUP}`, 'ok', 'cancel', 'cancel', 'menu:Back'])
+    runApp(['menu:Find duplicates', 'menu:Region first: USA', 'menu:Japan', 'menu:Find copies in all consoles', `menu:${GROUP}`, 'ok', 'cancel', 'cancel', 'menu:Back'])
     expect(readText()).toContain('Keep (suggested): Super Game (Japan).sfc')
     expect(readFileSync(join(cardDir(), 'duplicates.conf'), 'utf8')).toContain('region=Japan')
   })
@@ -303,17 +306,26 @@ describe.skipIf(!linux)('Find duplicates', () => {
     expect(texts(r).join('\n')).toContain('No copies of the same game were found.')
   })
 
-  it('a copy with a save is flagged, and a copy with a save is never offered for putting away', () => {
-    // Europe and Japan have saves, USA has none. The copy with a save that comes first in the region order is kept; the
-    // other copy with a save is flagged and not offered; only USA is offered.
+  it('one copy with a save is kept and flagged; the copies without a save are offered, and the save copy never', () => {
+    superGameCard(() => {
+      game('snes', 'Super Game (Europe).srm')
+    }, '')
+    runApp([...SEE_COPIES, 'menu:Put away the other copies (2)', 'yes', 'no', 'ok', 'cancel', 'menu:Back'])
+    expect(readText()).toContain('Keep (suggested): Super Game (Europe).sfc')
+    expect(readText()).toContain('has a save, so it is never put away')
+    expect(readFileSync(requestFile(), 'utf8')).toBe('put\thome\tsnes\tSuper Game (Japan).sfc\nput\thome\tsnes\tSuper Game (USA).sfc\n')
+  })
+
+  it('two copies with a save: the app does not choose, nothing is offered, and the person picks one', () => {
     superGameCard(() => {
       game('snes', 'Super Game (Europe).srm')
       game('snes', 'Super Game (Japan).srm')
     })
-    runApp([...SEE_COPIES, 'menu:Put away the other copies (1)', 'yes', 'no', 'ok', 'cancel', 'menu:Back'])
-    expect(readText()).toContain('Keep (suggested): Super Game (Europe).sfc')
-    expect(readText()).toContain('has a save, so it is never put away')
-    expect(readFileSync(requestFile(), 'utf8')).toBe('put\thome\tsnes\tSuper Game (USA).sfc\n')
+    const r = runApp([...SEE_COPIES, 'cancel', 'cancel', 'menu:Back'])
+    expect(readText()).toContain('you choose which one stays')
+    expect(readText()).not.toContain('Keep (suggested)')
+    expect(menus(r).some((m) => m.items.some((i) => i.startsWith('Put away the other')))).toBe(false)
+    expect(existsSync(requestFile())).toBe(false)
   })
 
   it('putting away only asks for the change: the list is not touched until the start', () => {
@@ -344,6 +356,7 @@ describe.skipIf(!linux)('Find duplicates', () => {
     game('snes', 'Super Game (USA).sfc')
     game('snes', 'Super Game (Europe).sfc')
     game('snes', 'Super Game (Japan).sfc')
+    put('roms/rk3326-studio/duplicates.conf', 'region=USA\nlanguage=\none_per_game=0\n')
     const before = runApp(['menu:Find a game', 'menu:Type letters to search', 'menu:S (3)', 'menu:Show results (3)', 'cancel', 'cancel'])
     expect(menus(before).flatMap((m) => m.items).filter((i) => i.includes('Super Game'))).toHaveLength(3)
     runApp(['menu:Find duplicates', 'menu:One per game in Find a game: off', 'menu:Back'])
@@ -357,6 +370,58 @@ describe.skipIf(!linux)('Find duplicates', () => {
     const results = menus(after).flatMap((m) => m.items).filter((i) => i.includes('Super Game'))
     expect(results).toEqual(['  1. Super Game (USA)'])
   })
+
+  it('asks for the region and then the language when the card has no answer, and keeps both', () => {
+    superGameCard()
+    rmSync(join(cardDir(), 'duplicates.conf'))
+    const r = runApp(['menu:Find duplicates', 'menu:USA', 'menu:English', 'menu:Find copies in all consoles', `menu:${GROUP}`, 'ok', 'cancel', 'cancel', 'menu:Back'])
+    expect(menus(r).some((m) => m.text.startsWith('Region first'))).toBe(true)
+    expect(menus(r).some((m) => m.text.startsWith('Language first'))).toBe(true)
+    const conf = readFileSync(join(cardDir(), 'duplicates.conf'), 'utf8')
+    expect(conf).toContain('region=USA')
+    expect(conf).toContain('language=English')
+    expect(readText()).toContain('Keep (suggested): Super Game (USA).sfc')
+  })
+
+  it('"No preference" is an answer too: the handheld does not ask again', () => {
+    superGameCard(() => {}, '')
+    rmSync(join(cardDir(), 'duplicates.conf'))
+    const r = runApp(['menu:Find duplicates', 'menu:No preference', 'menu:No preference', 'menu:Back'])
+    expect(menus(r).filter((m) => m.text.startsWith('Region first') || m.text.startsWith('Language first'))).toHaveLength(2)
+    const again = runApp(['menu:Find duplicates', 'menu:Back'])
+    expect(menus(again).some((m) => m.text.startsWith('Region first') || m.text.startsWith('Language first'))).toBe(false)
+  })
+
+  it('the computer settings give the region and the language, and the handheld does not ask', () => {
+    superGameCard(() => {}, '')
+    rmSync(join(cardDir(), 'duplicates.conf'))
+    put('roms/rk3326-studio/settings.conf', formatSettings(DEFAULT_SETTINGS, false, {}, [], undefined, 1, null, 'technical', false, { region: 'Japan', language: 'French' }))
+    const r = runApp(['menu:Find duplicates', 'menu:Find copies in all consoles', `menu:${GROUP}`, 'ok', 'cancel', 'cancel', 'menu:Back'])
+    expect(menus(r).some((m) => m.text.startsWith('Region first') || m.text.startsWith('Language first'))).toBe(false)
+    expect(readText()).toContain('Keep (suggested): Super Game (Japan).sfc')
+  })
+
+  it('the language comes before the region: a copy whose name says the language is the one kept', () => {
+    standardCard()
+    game('snes', 'Lang Game (USA).sfc')
+    game('snes', 'Lang Game (En,Fr).sfc')
+    put('roms/snes/gamelist.xml', gamelistXml(['Lang Game (USA).sfc', 'Lang Game (En,Fr).sfc']))
+    put('roms/rk3326-studio/duplicates.conf', 'region=USA\nlanguage=French\none_per_game=0\n')
+    runApp(['menu:Find duplicates', 'menu:Find copies in all consoles', 'menu:1. Lang Game (2 copies, Super Nintendo)', 'ok', 'cancel', 'cancel', 'menu:Back'])
+    expect(readText()).toContain('Keep (suggested): Lang Game (En,Fr).sfc')
+  })
+
+  it('a region or a language the lists do not have is not used: the handheld asks, and writes the answer', () => {
+    superGameCard(() => {}, '')
+    put('roms/rk3326-studio/duplicates.conf', 'region=Narnia\nlanguage=Klingon\none_per_game=0\n')
+    runApp(['menu:Find duplicates', 'menu:Japan', 'menu:Spanish', 'menu:Back'])
+    const conf = readFileSync(join(cardDir(), 'duplicates.conf'), 'utf8')
+    expect(conf).toContain('region=Japan')
+    expect(conf).toContain('language=Spanish')
+    expect(conf).not.toContain('Narnia')
+    expect(conf).not.toContain('Klingon')
+  })
+
 })
 
 describe.skipIf(!linux)('the start-up stage that makes the change', () => {
@@ -475,7 +540,7 @@ describe.skipIf(!linux)('the index that the duplicate groups read', () => {
     const rows = index().split('\n').filter((l) => l.startsWith('G\thome\tsnes\tSuper Game'))
     expect(rows.find((l) => l.includes('(Japan).sfc'))!.split('\t').slice(5)).toEqual(['0', '1'])
     expect(rows.find((l) => l.includes('(USA).sfc'))!.split('\t').slice(5)).toEqual(['0', '0'])
-    expect(index().split('\n')[0]).toBe('H\trk3326-studio-find\t2')
+    expect(index().split('\n')[0]).toBe('H\trk3326-studio-find\t3')
   })
 
   it('a name with a tab is listed, but its size and save are unknown, so it is never grouped', () => {

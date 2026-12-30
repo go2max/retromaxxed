@@ -493,6 +493,30 @@ export async function readPlays(drive: Drive, now: number = nowSeconds()): Promi
 }
 
 /**
+ * When each game was last played, in milliseconds, from the play records. Only when the handheld's clock agrees with
+ * this computer: a session with a wrong clock has no time, and a game with no record has no entry.
+ */
+export function lastPlayedFrom(read: PlayRead, clockAgrees: boolean): Record<string, number> {
+  if (!clockAgrees) return {}
+  const out: Record<string, number> = {}
+  const put = (game: string, seconds: number | null) => {
+    if (seconds === null) return
+    const ms = seconds * 1000
+    if (out[game] === undefined || ms > out[game]!) out[game] = ms
+  }
+  for (const s of read.sessions) put(s.game, s.start)
+  for (const t of read.totals) put(t.game, t.last)
+  return out
+}
+
+/** Last-played times for the Games list: read from the card, with the handheld's clock check. Reads only. */
+export async function lastPlayedByGame(drive: Drive, now: number = nowSeconds()): Promise<Record<string, number>> {
+  const read = await readPlays(drive, now)
+  const report = await readHandheldReport(drive).catch(() => null)
+  return lastPlayedFrom(read, handheldClockAgrees(report, now))
+}
+
+/**
  * Which games are not starting, and which ones used to drop back to the menu and now work.
  * A quick exit counts as recovered when a later clean start or a later play (with a known time after it) follows.
  */

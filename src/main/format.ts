@@ -1,6 +1,7 @@
 import { testCardDrives } from './test-card'
 import { FORMAT_DAMAGED_TEXT } from '../core/write-gate'
 import { forgetCardCheck } from './write-gate'
+import { linkAfterWrite } from '../core/save-vault'
 /**
  * The games-card formatter's handlers. The window sends a card id and the typed name, never a path. Every check runs
  * again here, and again in the privileged helper. One ledger entry is written when a card was changed.
@@ -158,6 +159,12 @@ export function registerFormatHandlers(host: MoveHost, helperPath: string): void
         }
         // A made-new card has a new file list: the result stored for the old one no longer describes it.
         if (outcome.status === 'ready' || outcome.status === 'not-ready') await forgetCardCheck(drive, host.vaultFor(drive))
+        // The card's new mark is linked to its copies' folder, so the saves stay with this card (see linkAfterWrite).
+        if (outcome.status === 'ready' || outcome.status === 'not-ready') {
+          const vault = host.vaultFor(drive)
+          const after = vault ? await host.findCard(drive.id) : null
+          if (vault && after) await linkAfterWrite(vault, drive, after).catch(() => 'nothing' as const)
+        }
         // One ledger entry when the card was changed. Nothing is written for a refusal or a declined prompt.
         if (outcome.status === 'ready' || outcome.status === 'not-ready' || outcome.status === 'failed') {
           const entry: Omit<LedgerEntry, 'when' | 'appVersion'> = {

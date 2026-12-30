@@ -293,11 +293,24 @@ describe('the check, against a fake GitHub', () => {
   })
 
   describe('in place (installed Windows or a writable AppImage)', () => {
-    it('after our rules say yes, electron-updater checks, downloads and reports ready', async () => {
+    it('a found update is only shown: nothing is checked, downloaded or installed until the person presses', async () => {
       const fake = fakeUpdaterObject()
       main.testHooks.setUpdater(fake as never, true)
       main.testHooks.setFetch(fakeGitHub({ json: release('v9.9.9') }))
       await main.testHooks.runCheck(true)
+      expect(main.testHooks.getState()).toEqual({ kind: 'available', version: '9.9.9', inPlace: true })
+      expect(fake.calls).toEqual([])
+      fake.emit('update-available')
+      expect(fake.calls).toEqual([])
+      expect(main.testHooks.getState()).toEqual({ kind: 'available', version: '9.9.9', inPlace: true })
+    })
+
+    it('"Install when I close the app" is the one press: then it checks, downloads and reports ready', async () => {
+      const fake = fakeUpdaterObject()
+      main.testHooks.setUpdater(fake as never, true)
+      main.testHooks.setFetch(fakeGitHub({ json: release('v9.9.9') }))
+      await main.testHooks.runCheck(true)
+      await main.startInstallOnClose()
       expect(fake.calls).toEqual(['checkForUpdates'])
       fake.emit('update-available')
       await vi.waitFor(() => expect(fake.calls).toEqual(['checkForUpdates', 'downloadUpdate']))
@@ -310,6 +323,7 @@ describe('the check, against a fake GitHub', () => {
       main.testHooks.setUpdater(fake as never, true)
       main.testHooks.setFetch(fakeGitHub({ json: release('v9.9.9') }))
       await main.testHooks.runCheck(true)
+      await main.startInstallOnClose()
       fake.emit('update-available')
       await vi.waitFor(() => expect(fake.calls).toContain('downloadUpdate'))
       fake.emit('update-downloaded')
@@ -324,6 +338,7 @@ describe('the check, against a fake GitHub', () => {
       main.testHooks.setUpdater(fake as never, true)
       main.testHooks.setFetch(fakeGitHub({ json: release('v9.9.9') }))
       await main.testHooks.runCheck(true)
+      await main.startInstallOnClose()
       fake.emit('update-available')
       await vi.waitFor(() => expect(fake.calls).toContain('downloadUpdate'))
       fake.emit('update-downloaded')
@@ -340,6 +355,7 @@ describe('the check, against a fake GitHub', () => {
       main.testHooks.setUpdater(fake as never, true)
       main.testHooks.setFetch(fakeGitHub({ json: release('v9.9.9') }))
       await main.testHooks.runCheck(true)
+      await main.startInstallOnClose()
       fake.emit('update-available')
       await vi.waitFor(() => expect(fake.calls).toContain('downloadUpdate'))
       fake.emit('update-downloaded')
@@ -361,6 +377,7 @@ describe('the check, against a fake GitHub', () => {
       main.testHooks.setUpdater(fake as never, true)
       main.testHooks.setFetch(fakeGitHub({ json: release('v9.9.9') }))
       await main.testHooks.runCheck(true)
+      await main.startInstallOnClose()
       fake.emit('error')
       expect(main.testHooks.getState()).toEqual({ kind: 'failed', reason: "Couldn't update just now. The copy you have keeps working." })
     })

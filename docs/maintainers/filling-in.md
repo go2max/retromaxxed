@@ -74,6 +74,8 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `handheld/ConsoleMenu.tsx` | handheld | 2 checkbox, 1 radio | 158, 175, 199 | Typed by the person | Nothing is filled in yet |
 | `handheld/HandheldTab.tsx` | handheld | 4 checkbox, 7 text, 5 radio | 96, 102, 173, 186, 220, 238, 289, 298, 322, 374, 391, 408, 413, 432, 441, 528 | Time zone: this computer's zone, in both ways, when the card has no zone and the person has not chosen. Startup volume: the card's own value, shown only, never filled in. Clock: on by default in both ways, with the reason and Change, written only with Save; a card set to off stays off. | Clock and volume are never filled in here, and the zone is filled in only as described |
 | `handheld/ConsoleCores.tsx` | handheld | 1 checkbox, 2 selects | — | Emulator and core: the ones the handheld itself reported as set now, in both ways. Without a report nothing is shown | Which consoles change is always ticked by the person |
+| `handheld/ButtonLayouts.tsx` | handheld | 1 picture of the buttons, 2 radio buttons, 2 text fields, 1 select | — | The layout in effect: the game's own, the console's, or the normal one. Nothing is pre-filled except the console's name from the list | Which button does which job is always chosen by the person; "Back to normal" is always asked |
+| `handheld/Borders.tsx` | handheld | 1 select, 1 file picker, 1 set button, 1 off link | — | The console's border: whether one is set. Nothing is pre-filled | The picture is always chosen by the person; "Off" is always asked |
 | `handheld/PlayTab.tsx` | handheld | 1 select | 197 | Typed by the person | Nothing is filled in yet |
 | `handheld/ProblemsList.tsx` | handheld | 1 text, 1 checkbox | 188, 213 | Typed by the person | Nothing is filled in yet |
 | `handheld/RecipePanel.tsx` | handheld | 2 text, 3 select, 1 radio | 137, 154, 209, 221, 231, 242 | Typed by the person | Nothing is filled in yet |
@@ -97,6 +99,7 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `tools/hardware-compare/tool.tsx` | tools | 1 text, 1 checkbox | 211, 587 | Typed by the person | Nothing is filled in yet |
 | `tools/save-convert/tool.tsx` | tools | 2 radio per save | 126, 138 | The copy's name, from the save's ending and data/save-pairs.json (`formatFor`), shown with its reason in "Do it for me". "Let me decide" shows the choices with the suggested copy checked, and its reason. | No listed format for the console or ending, or the file's size is not a listed size: nothing is offered and the reason is shown. |
 | `tools/game-importer/tool.tsx` | tools | 1 select per file type, 1 Change button | 161, 175 | The console for a file type: the only console that uses that type (a file in a sheet's set takes the sheet's console). Shown with the reason and a Change button in "Do it for me". | A file type several consoles use (such as .zip): the app can't tell, so the person picks it. |
+| `tools/rest-games/tool.tsx` | tools | 2 checkbox lists (one per part) | Nothing is filled in | Nothing is filled in: every game is ticked by the person. Suggestions (games not played for a year) are shown as a button that ticks them, from play dates the app trusts, and each stays a choice | Always the person's choice; the folder on the computer is chosen in a dialog |
 | `tools/verify-games/tool.tsx` | tools | 1 select, 2 radio | 255, 305, 309 | Typed by the person | Nothing is filled in yet |
 | `tools/black-screen/tool.tsx` | tools | 1 radio | 53 | Typed by the person | Nothing is filled in yet |
 | `tools/hotkey-card/tool.tsx` | tools | 2 radio | 124, 141 | Typed by the person | Nothing is filled in yet |
@@ -333,11 +336,14 @@ Every text the handheld shows in a dialog: menu entries, questions, messages and
 | `handheld/screens/65-find-duplicates.sh` | Bring back all … games? They show in the menu at the next start. |
 | `handheld/screens/65-find-duplicates.sh` | Bring back …? It shows in the menu at the next start. |
 | `handheld/screens/65-find-duplicates.sh` | The change could not be asked for. Nothing was changed. |
-| `handheld/screens/65-find-duplicates.sh` | Region first. The copy with this region is the one to keep. Default order is the list order (USA first). |
+| `handheld/screens/65-find-duplicates.sh` | Region first. The copy from this region is the one to keep. The computer's settings may have filled this in. |
+| `handheld/screens/65-find-duplicates.sh` | Language first. A copy whose name says this language is the one to keep. The computer's settings may have filled this in. |
+| `handheld/screens/65-find-duplicates.sh` | No preference |
 | `handheld/screens/65-find-duplicates.sh` | Copies of the same game, found by name and tags as on the computer. Put away hides a copy in the menu at the next start. Nothing is deleted. B goes back. |
 | `handheld/screens/65-find-duplicates.sh` | Find copies in all consoles |
 | `handheld/screens/65-find-duplicates.sh` | Find copies in one console |
 | `handheld/screens/65-find-duplicates.sh` | Region first: … |
+| `handheld/screens/65-find-duplicates.sh` | Language first: … |
 | `handheld/screens/65-find-duplicates.sh` | One per game in Find a game: $([ |
 | `handheld/screens/65-find-duplicates.sh` | = 1 ] && echo on || echo off) |
 | `handheld/screens/65-find-duplicates.sh` | Put away games (…) |

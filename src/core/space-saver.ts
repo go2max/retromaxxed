@@ -32,6 +32,8 @@ export interface SourceInput {
   files: SpaceFile[] | null
   /** A plain sentence when something could not be checked. Null when everything was checked. */
   problem: string | null
+  /** Duplicate groups where the app can't tell which copy to keep: the person chooses. Counted, not listed for putting away. */
+  undecided?: number
 }
 
 export type LineStatus = 'found' | 'nothing' | 'partial' | 'unreadable'
@@ -46,6 +48,8 @@ export interface SpaceLine {
   bytes: number
   files: number
   problem: string | null
+  /** Duplicate groups with no copy suggested to keep (the person chooses). 0 for every other line. */
+  undecided?: number
 }
 
 export interface SpaceSaverReport {
@@ -119,7 +123,8 @@ function line(input: SourceInput, status: LineStatus, bytes: number, files: numb
     status,
     bytes,
     files,
-    problem: input.problem
+    problem: input.problem,
+    undecided: input.undecided ?? 0
   }
 }
 
@@ -127,7 +132,8 @@ function line(input: SourceInput, status: LineStatus, bytes: number, files: numb
  * Asks each existing check for its files. Looking changes nothing. A refused or unreadable card makes every line
  * "could not be read", never "nothing found".
  */
-export async function gatherSpaceSaver(drive: Drive, signal?: AbortSignal): Promise<SourceInput[]> {
+/** `region` is the region the person chose, or this computer's settings gave; '' or missing asks instead of guessing. */
+export async function gatherSpaceSaver(drive: Drive, signal?: AbortSignal, region?: string, language?: string): Promise<SourceInput[]> {
   const safety = checkDrive(drive)
   if (!safety.ok) return allUnreadable(safety.reason)
 
@@ -136,11 +142,13 @@ export async function gatherSpaceSaver(drive: Drive, signal?: AbortSignal): Prom
   // Duplicates: the copies that would be set aside. The kept copy and copies with a save are never listed.
   try {
     const library = await readLibrary(drive)
-    const groups = findDuplicates(library.games)
+    const groups = findDuplicates(library.games, region, undefined, language)
     const files: SpaceFile[] = []
     for (const group of groups) {
       for (const copy of extrasOf(group)) files.push({ path: copy.game.id, bytes: copy.game.bytes })
     }
+    // Groups where the app suggests no copy to keep: none of their copies is listed, but the person still has to choose.
+    const undecided = groups.filter((group) => !group.copies.some((c) => c.suggestedKeep)).length
     const problem = library.notes.length > 0 ? library.notes.join(' ') : null
     const unreadable = library.games.length === 0 && problem !== null
     inputs.push({
@@ -149,7 +157,8 @@ export async function gatherSpaceSaver(drive: Drive, signal?: AbortSignal): Prom
       sureness: 'your-choice',
       where: 'Games tab, Duplicates',
       files: unreadable ? null : files,
-      problem
+      problem,
+      undecided
     })
   } catch {
     inputs.push(unreadableLine('duplicates', 'Duplicate copies', 'your-choice', 'Games tab, Duplicates', "The games couldn't be read."))

@@ -10,6 +10,8 @@ export interface Partition {
   mountPath: string | null
   /** The computer's name for this partition, such as /dev/sdb1. Null when the computer doesn't say. */
   device?: string | null
+  /** The system's volume id (Linux: lsblk UUID). Null or missing when the system doesn't give one (see card-mark.ts). */
+  volumeId?: string | null
   /** Set only when the app shows this partition under another name (EASYROMS inside, ROMS2 on the card). The card's own name. */
   realLabel?: string | null
 }
@@ -267,6 +269,8 @@ export interface ChangePlan {
 
 export type ChangeFailure =
   | 'changed-since-preview'
+  /** The card in the slot is not the card the preview was made on. Nothing was changed (see card-messages.ts). */
+  | 'other-card'
   /** The card's file list is damaged, so nothing was written. Back up the card first (see write-gate.ts). */
   | 'card-file-list'
   | 'read-only'
@@ -296,7 +300,7 @@ export type ApplyOutcome =
 export type UndoOutcome =
   | { status: 'done'; files: number }
   /** Files that couldn't be put back, with the reason in plain words. Nothing was overwritten. */
-  | { status: 'partial'; files: number; left: { path: string; reason: string }[] }
+  | { status: 'partial'; files: number; left: { path: string; reason: string }[]; blockedByDamaged?: true }
   | { status: 'failed'; reason: ChangeFailure }
 
 /** What the Overview needs: changes that stopped partway, and how many history records couldn't be read. */
@@ -344,6 +348,8 @@ export interface ChangeRecord {
   removes?: boolean
   /** True for set-aside changes, the only kind whose files can be freed. */
   freeable?: boolean
+  /** True when an undo stopped part way: the change is not freeable, and undo can be tried again. */
+  undoStopped?: boolean
   /**
    * Set only when the whole group is on the card (every part present, checked when read). The parts are shown as one
    * History entry with this title, and one Undo (undoGroup) that puts all parts back.
@@ -368,6 +374,11 @@ export interface FreePreview {
   kept: FreeKept[]
   /** True when an earlier attempt stopped part way and this one finishes it. */
   resuming: boolean
+  /**
+   * Archived files whose old place on the card is empty or holds something else. They are deleted only when the
+   * person confirms exactly this list ("This is the only copy on the card of: ...").
+   */
+  onlyCopies: { path: string; bytes: number }[]
 }
 
 export type FreePreviewOutcome = { status: 'ok'; preview: FreePreview } | { status: 'failed'; reason: ChangeFailure }
@@ -398,8 +409,8 @@ export interface BackupCheckRecord {
 
 export type EjectOutcome =
   | { status: 'done' }
-  /** Something still has a file open on the card. */
-  | { status: 'in-use' }
+  /** Something still has a file open on the card. `tool` names the running job (the window shows it, with Stop). */
+  | { status: 'in-use'; tool?: { job: string; toolId: string } }
   /** Another change is still writing to the card. Nothing was ejected. */
   | { status: 'busy' }
   | { status: 'failed' }

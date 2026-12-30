@@ -524,7 +524,7 @@ describe('two History entries: undo order', () => {
     if (undo.status === 'partial') {
       expect(undo.files).toBe(0)
       expect(undo.left.length).toBeGreaterThan(0)
-      expect(undo.left[0]!.reason).toMatch(/Undo the newer change/)
+      expect(undo.left[0]!.reason).toMatch(/^Undo "Installed full offline PortMaster[^"]*" from .+ first/)
     }
     expect(await snapshot(root)).toEqual(afterInstall)
   })
@@ -550,4 +550,32 @@ describe('two History entries: undo order', () => {
 // Writes the demo installer for the app run (test/app-run). Skipped unless PM_DEMO_OUT is set.
 it.skipIf(!process.env.PM_DEMO_OUT)('writes the demo installer to PM_DEMO_OUT', async () => {
   await writeFile(process.env.PM_DEMO_OUT!, installerOf())
+})
+
+describe('zip entries written with a "./" prefix', () => {
+  it('lists a "./" entry under its clean name and opens that same entry for copying', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'pm-dot-'))
+    try {
+      const zipAbs = join(dir, 'PortMaster.zip')
+      const yazl = await import('yazl')
+      const zip = new yazl.ZipFile()
+      zip.addBuffer(Buffer.from('2025.01.01'), './PortMaster/version')
+      zip.end()
+      const { pipeline } = await import('node:stream/promises')
+      const { createWriteStream } = await import('node:fs')
+      await pipeline(zip.outputStream, createWriteStream(zipAbs))
+      const { listZip, openZipEntry } = await import('../src/core/portmaster-full')
+      const listed = await listZip(zipAbs, 1024 * 1024)
+      expect(listed.ok).toBe(true)
+      if (!listed.ok) return
+      const name = listed.items[0]!.name
+      expect(name).toBe('PortMaster/version')
+      const stream = await openZipEntry(zipAbs, name)
+      let text = ''
+      for await (const chunk of stream) text += Buffer.from(chunk).toString('utf8')
+      expect(text).toBe('2025.01.01')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
 })

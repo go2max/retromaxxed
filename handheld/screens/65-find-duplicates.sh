@@ -10,6 +10,7 @@
 
 #@@DUPLICATE_DEFINITIONS@@
 #@@DUPLICATE_REGIONS@@
+#@@DUPLICATE_LANGUAGES@@
 
 DUP_MAX=400
 DUP_REQ_MAX=2000
@@ -18,39 +19,67 @@ DUP_REQ="$CARD/duplicates-request.txt"
 DUP_PUT="$CARD/duplicates-put-away.tsv"
 DUP_GROUPS="$FS/dev/shm/rk3326-studio-dup-groups"
 
-# One setting from duplicates.conf ("key=value" lines). An unknown or missing value gives the default; a region must be
-# one of the list.
+# The answer for the region or the language: duplicates.conf first (chosen here), then settings.conf (from the computer).
+# Prints the answer ("" for no preference). Returns 1 when neither file has a valid answer: the app asks.
+dup_answer() { # region|language
+  local key="$1" from v x
+  local -a list
+  if [ "$key" = region ]; then list=("${DUP_REGIONS[@]}"); else list=("${DUP_LANGUAGES[@]}"); fi
+  for from in "$DUP_CONF" "$SETTINGS"; do
+    [ -f "$from" ] && [ ! -L "$from" ] || continue
+    v=$(awk -v K="$key" 'index($0, K "=") == 1 { f = 1; v = substr($0, length(K) + 2) } END { if (f) printf "%s", v; else exit 1 }' "$from" 2>/dev/null) || continue
+    [ -z "$v" ] && { printf ''; return 0; }
+    for x in "${list[@]}"; do [ "$x" = "$v" ] && { printf '%s' "$v"; return 0; }; done
+  done
+  return 1
+}
+
+# True when duplicates.conf has a line for the key (an empty value counts: "no preference" was chosen here).
+dup_conf_has() { # key
+  [ -f "$DUP_CONF" ] && [ ! -L "$DUP_CONF" ] && awk -v K="$1" 'index($0, K "=") == 1 { f = 1 } END { exit f ? 0 : 1 }' "$DUP_CONF" 2>/dev/null
+}
+
+# One setting: region and language come from dup_answer; one_per_game is read from duplicates.conf.
 dup_setting() { # key default
-  local v="" r
+  local v="" a
+  if [ "$1" = region ] || [ "$1" = language ]; then
+    a=$(dup_answer "$1") && { printf '%s' "$a"; return 0; }
+    printf '%s' "$2"; return 0
+  fi
   if [ -f "$DUP_CONF" ] && [ ! -L "$DUP_CONF" ]; then
     v=$(awk -v K="$1" 'index($0, K "=") == 1 { v = substr($0, length(K) + 2) } END { printf "%s", v }' "$DUP_CONF" 2>/dev/null)
-  fi
-  if [ "$1" = region ] && [ -n "$v" ]; then
-    r=1
-    for x in "${DUP_REGIONS[@]}"; do [ "$x" = "$v" ] && r=0; done
-    [ "$r" = 0 ] || v=""
   fi
   printf '%s' "${v:-$2}"
 }
 
-# Changes one setting and keeps the other. Written in one step, so a stop leaves the old file.
+# Changes one setting and keeps the others. Written in one step, so a stop leaves the old file. A region or language
+# line is written only once it is answered (here, or on the card already); an empty one is "no preference".
 dup_set_setting() { # key value
-  local tmp="$DUP_CONF.tmp" region one
-  region=$(dup_setting region ""); one=$(dup_setting one_per_game 0)
+  local tmp="$DUP_CONF.tmp" region language one hasr=0 hasl=0
+  dup_conf_has region && hasr=1
+  dup_conf_has language && hasl=1
+  region=$(awk -v K=region 'index($0, K "=") == 1 { v = substr($0, length(K) + 2) } END { printf "%s", v }' "$DUP_CONF" 2>/dev/null)
+  language=$(awk -v K=language 'index($0, K "=") == 1 { v = substr($0, length(K) + 2) } END { printf "%s", v }' "$DUP_CONF" 2>/dev/null)
+  one=$(dup_setting one_per_game 0)
   case "$1" in
-    region) region="$2" ;;
+    region) region="$2"; hasr=1 ;;
+    language) language="$2"; hasl=1 ;;
     one_per_game) one="$2" ;;
     *) return 1 ;;
   esac
   mkdir -p -- "$CARD" 2>/dev/null || return 1
   [ ! -L "$DUP_CONF" ] || return 1
-  printf 'region=%s\none_per_game=%s\n' "$region" "$one" > "$tmp" && mv -f -- "$tmp" "$DUP_CONF"
+  {
+    [ "$hasr" = 1 ] && printf 'region=%s\n' "$region"
+    [ "$hasl" = 1 ] && printf 'language=%s\n' "$language"
+    printf 'one_per_game=%s\n' "$one"
+  } > "$tmp" && mv -f -- "$tmp" "$DUP_CONF"
 }
 
 # The groups, from the Find a game index (made first when a folder changed). Writes the output file given as $1.
 dup_run() { # out-file
   find_setup || return 1
-  awk -F'\t' -v PREF="$(dup_setting region '')" "$DUP_TABLES_AWK"$'\n'"$DUP_GROUPS_AWK" "$CARD/find-index.tsv" > "$1" 2>/dev/null
+  awk -F'\t' -v PREF="$(dup_setting region '')" -v LPREF="$(dup_setting language '')" "$DUP_TABLES_AWK"$'\n'"$DUP_GROUPS_AWK" "$CARD/find-index.tsv" > "$1" 2>/dev/null
 }
 
 # A console's name from the index labels (the folder name when there is none).
@@ -294,28 +323,48 @@ dup_put_list() {
   return 0
 }
 
-dup_region_menu() {
-  local -a items=("Default order")
-  local r choice
-  for r in "${DUP_REGIONS[@]}"; do items+=("$r"); done
-  choice=$(ui_menu "Region first. The copy with this region is the one to keep. Default order is the list order (USA first)." "${items[@]}") || return 0
-  if [ "$choice" = "Default order" ]; then dup_set_setting region ""; else dup_set_setting region "$choice"; fi
+# Asks for the region or the language, when neither the card's settings nor this screen has an answer yet.
+# "No preference" is an answer: the app then can't choose by it, and asks which copy stays.
+dup_pick() { # region|language
+  local -a items=("No preference")
+  local x choice title
+  if [ "$1" = region ]; then
+    for x in "${DUP_REGIONS[@]}"; do items+=("$x"); done
+    title="Region first. The copy from this region is the one to keep. The computer's settings may have filled this in."
+  else
+    for x in "${DUP_LANGUAGES[@]}"; do items+=("$x"); done
+    title="Language first. A copy whose name says this language is the one to keep. The computer's settings may have filled this in."
+  fi
+  choice=$(ui_menu "$title" "${items[@]}") || return 0
+  if [ "$choice" = "No preference" ]; then dup_set_setting "$1" ""; else dup_set_setting "$1" "$choice"; fi
+}
+
+dup_region_menu() { dup_pick region; }
+dup_language_menu() { dup_pick language; }
+
+# Asks for whichever of region and language the app has no answer for yet.
+dup_ask_missing() {
+  dup_answer region > /dev/null || dup_pick region
+  dup_answer language > /dev/null || dup_pick language
 }
 
 screen_find_duplicates() {
-  local choice one region n folder
+  local choice one region language n folder
   mkdir -p "$FS/dev/shm" 2>/dev/null
   # The index holds the console names and the games; it is made (or checked) before any list is shown.
   find_setup > /dev/null 2>&1
+  dup_ask_missing
   while true; do
     region=$(dup_setting region "")
+    language=$(dup_setting language "")
     one=$(dup_setting one_per_game 0)
     n=0
     [ -f "$DUP_PUT" ] && [ ! -L "$DUP_PUT" ] && n=$(awk -F'\t' '$1 == "P"' "$DUP_PUT" | awk 'END { print NR + 0 }')
     choice=$(ui_menu "Copies of the same game, found by name and tags as on the computer. Put away hides a copy in the menu at the next start. Nothing is deleted. B goes back." \
       "Find copies in all consoles" \
       "Find copies in one console" \
-      "Region first: ${region:-default order}" \
+      "Region first: ${region:-no preference}" \
+      "Language first: ${language:-no preference}" \
       "One per game in Find a game: $([ "$one" = 1 ] && echo on || echo off)" \
       "Put away games ($n)" \
       "Back") || return 0
@@ -328,6 +377,7 @@ screen_find_duplicates() {
         rm -f -- "$groups"
         ;;
       "Region first:"*) dup_region_menu ;;
+      "Language first:"*) dup_language_menu ;;
       "One per game"*) if [ "$one" = 1 ]; then dup_set_setting one_per_game 0; else dup_set_setting one_per_game 1; fi ;;
       "Put away games ("*) dup_put_list ;;
       *) return 0 ;;

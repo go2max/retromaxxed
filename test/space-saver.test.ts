@@ -115,7 +115,7 @@ describe('summariseSpaceSaver (made-up numbers)', () => {
 describe('gatherSpaceSaver on a card shaped like a real one', () => {
   it('finds duplicates, unused pictures and Mac leftovers with the sizes of the real files', async () => {
     await put('gba/Alpha (USA).gba', 'a'.repeat(100))
-    await put('gba/Alpha (Europe).gba', 'e'.repeat(80))
+    await put('gba/Alpha (USA) (Rev 2).gba', 'e'.repeat(80))
     await put('gba/Beta (USA).gba', 'b'.repeat(40))
     await put('gba/images/Old Art-image.png', 'p'.repeat(50))
     await put('gba/gamelist.xml', '<gameList><game><path>./Beta (USA).gba</path><name>Beta</name></game></gameList>')
@@ -128,7 +128,8 @@ describe('gatherSpaceSaver on a card shaped like a real one', () => {
 
     const dup = line(report, 'duplicates')
     expect(dup.status).toBe('found')
-    expect(dup.bytes).toBe(80)
+    // The newer revision is kept, for a stated reason, so the older copy is the one suggested.
+    expect(dup.bytes).toBe(100)
     expect(dup.files).toBe(1)
 
     const pictures = line(report, 'unused-pictures')
@@ -171,7 +172,7 @@ describe('gatherSpaceSaver on a card shaped like a real one', () => {
   it('lists 10,000 games and finds the copies among them', async () => {
     for (let i = 0; i < 5_000; i++) {
       await put(`gba/Game ${i} (USA).gba`, 'x')
-      await put(`gba/Game ${i} (Europe).gba`, 'y')
+      await put(`gba/Game ${i} (USA) (Rev 2).gba`, 'y')
     }
     const started = Date.now()
     const report = summariseSpaceSaver(await gatherSpaceSaver(drive))

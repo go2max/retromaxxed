@@ -19,11 +19,11 @@ import {
   cleanRuleInput,
   deleteRule,
   readDetailIndex,
-  regionsOf,
   ruleOptions,
   runAllRules,
   type DetailIndex
 } from '../src/core/tag-rules'
+import { regionsOf } from '../src/core/region-names'
 import type { Drive, Game } from '../src/core/types'
 
 let root: string

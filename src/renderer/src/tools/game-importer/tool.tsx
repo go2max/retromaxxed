@@ -15,6 +15,19 @@ interface PlanItem {
   group: string | null
   warning: string | null
   folderReason: string | null
+  zipped: boolean
+  zipKept: string | null
+}
+
+/** One console whose cartridge games can be stored as .zip. Numbers are measured for the ticked consoles only. */
+interface ZipOffer {
+  folder: string
+  name: string
+  files: number
+  chosen: boolean
+  zippedFiles: number
+  savedBytes: number
+  savedPercent: number
 }
 
 interface TypeChoiceView {
@@ -35,6 +48,7 @@ interface NeedChoice {
 interface PlanView {
   planId: string
   partition: string
+  zipOffers: ZipOffer[]
   items: PlanItem[]
   needChoice: NeedChoice[]
   typeChoices: TypeChoiceView[]
@@ -66,6 +80,7 @@ interface Outcome {
   copied?: number
   notCopied?: string[]
   undo?: string | null
+  savedBytes?: number
 }
 
 /** Sizes a person reads: KB under 1 MB, MB under 1 GB, GB after that. */
@@ -81,6 +96,7 @@ function Screen({ driveId, run, progress, openTool }: ToolScreenProps) {
   const [plan, setPlan] = useState<PlanView | null>(null)
   const [partitions, setPartitions] = useState<Outcome['partitions']>()
   const [choices, setChoices] = useState<Record<string, string>>({})
+  const [zipFolders, setZipFolders] = useState<string[]>([])
   const [message, setMessage] = useState<string | null>(null)
   const [outcome, setOutcome] = useState<Outcome | null>(null)
   const [busy, setBusy] = useState(false)
@@ -130,6 +146,7 @@ function Screen({ driveId, run, progress, openTool }: ToolScreenProps) {
     if (value.status === 'ok') {
       setPlan(value as unknown as PlanView)
       setChoices({})
+      setZipFolders([])
       setOpenTypes({})
       return
     }
@@ -137,10 +154,10 @@ function Screen({ driveId, run, progress, openTool }: ToolScreenProps) {
     setMessage(value.reason ?? (value.status === 'cancelled' ? null : 'Nothing was chosen.'))
   }
 
-  const replan = async (next: Record<string, string>) => {
+  const replan = async (next: Record<string, string>, zips: string[] = zipFolders) => {
     if (!plan) return
     setBusy(true)
-    const value = explain(await run('plan', { planId: plan.planId, choices: next }))
+    const value = explain(await run('plan', { planId: plan.planId, choices: next, zipFolders: zips }))
     setBusy(false)
     if (value?.status === 'ok') setPlan(value as unknown as PlanView)
     else if (value) setMessage(value.reason ?? 'The files could not be planned.')
@@ -152,12 +169,19 @@ function Screen({ driveId, run, progress, openTool }: ToolScreenProps) {
     void replan(next)
   }
 
+  /** "Save room" for one console: ticked consoles store their cartridge games as checked .zip files. */
+  const toggleZip = (folder: string, on: boolean) => {
+    const next = on ? [...zipFolders.filter((f) => f !== folder), folder] : zipFolders.filter((f) => f !== folder)
+    setZipFolders(next)
+    void replan(choices, next)
+  }
+
   const copy = async () => {
     if (!plan) return
     setBusy(true)
     setMessage(null)
     setTests(null)
-    const value = explain(await run('copy', { planId: plan.planId, choices, testAfter }))
+    const value = explain(await run('copy', { planId: plan.planId, choices, zipFolders, testAfter }))
     setBusy(false)
     if (!value) return
     if (value.status === 'refused') {
@@ -280,10 +304,38 @@ function Screen({ driveId, run, progress, openTool }: ToolScreenProps) {
                   {item.status === 'needs-choice' && (item.reason ?? 'Needs a console chosen above.')}
                   {item.status === 'refused' && `Not copied: ${item.reason}`}
                 </span>
+                {item.zipKept && <p className="muted small">Stays as it is: {item.zipKept}</p>}
                 {item.warning && <p className="warning small">{item.warning}</p>}
               </li>
             ))}
           </ul>
+          {plan.zipOffers.length > 0 && (
+            <div className="importer-zip">
+              <h4>Save room</h4>
+              {plan.zipOffers.map((offer) => (
+                <div key={`zip-${offer.folder}`} className="importer-zip-row">
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={offer.chosen}
+                      disabled={busy}
+                      onChange={(e) => toggleZip(offer.folder, e.target.checked)}
+                    />{' '}
+                    Store {offer.files === 1 ? 'the' : offer.files} {offer.name} {offer.files === 1 ? 'game' : 'games'} as .zip
+                  </label>
+                  {offer.chosen && offer.zippedFiles > 0 && (
+                    <p className="muted small">
+                      Measured: {offer.zippedFiles} {offer.zippedFiles === 1 ? 'game' : 'games'} stored as .zip, {mb(offer.savedBytes)} less on the card ({offer.savedPercent} % smaller). Each zip was unpacked again and checked byte by byte.
+                    </p>
+                  )}
+                  {offer.chosen && offer.zippedFiles === 0 && (
+                    <p className="muted small">None of these could be stored as .zip, so each stays as it is. The reason is on its line.</p>
+                  )}
+                </div>
+              ))}
+              <p className="muted small">This saves space on the card only. Games do not start faster.</p>
+            </div>
+          )}
           <p className="muted small">
             {plan.readyCount} of {plan.items.length} ready to copy.
           </p>

@@ -1,12 +1,13 @@
-import { app, BrowserWindow, dialog, ipcMain, type OpenDialogOptions } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, type IpcMainInvokeEvent, type OpenDialogOptions } from 'electron'
 import { assertNoFlash } from '../core/flash/lock'
 import { addToLedger } from '../core/ledger'
 import { flushWrittenLog } from '../core/written-log'
 import { cardItems } from './card-name'
-import { ToolBusyError, type MainTool, type ToolContext, type ToolResult } from '../core/tool-types'
+import { ToolBusyError, type MainTool, type ToolAction, type ToolContext, type ToolResult } from '../core/tool-types'
 import { CardBlockedError, CardBusyError, claimForChange, runCardChange } from '../core/tool-change'
 import { gateCardWrite } from './write-gate'
 import { appLocks } from './app-busy'
+import { checkSameCard } from '../core/card-mark'
 import type { Drive } from '../core/types'
 import { cardsHolding, PickedPaths } from '../core/picked-paths'
 
@@ -17,6 +18,8 @@ export interface ToolHost {
   listCards(): Promise<Drive[]>
   /** Looks at the backup folder again, so a tool never finds it "not checked yet" (the Backup tab used to be the only check). */
   prepare(): Promise<void>
+  /** The computer's backup folder, for a card-less tool (see MainTool.cardless). Null while it is missing. */
+  rootVault?(): string | null
 }
 
 /** Every file in ./tools is one tool. Adding a file adds the tool; nothing here needs changing. */
@@ -66,6 +69,13 @@ export function toolRunsOn(): Array<{ toolId: string; driveId: string }> {
   })
 }
 
+/** The jobs running on a card right now (reading or changing): the name the person sees, and the tool's id for Stop. */
+export function toolsOnCard(driveId: string): Array<{ job: string; toolId: string }> {
+  return toolRunsOn()
+    .filter((run) => run.driveId === driveId)
+    .map((run) => ({ job: jobWords(run.toolId), toolId: run.toolId }))
+}
+
 /** Stops every running tool at its next safe point (the end of the file in hand). Used when the app is asked to quit. */
 export function cancelAllTools(): void {
   for (const set of running.values()) for (const controller of set) controller.abort()
@@ -84,11 +94,43 @@ function jobWords(toolId: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
+/**
+ * A tool that works with no card in. Its context has no card, so it never changes one: it reads the backup folder and,
+ * for a save out, asks where to save and writes a new file only (never over an existing one, see the tool itself).
+ */
+async function runCardless(event: IpcMainInvokeEvent, host: ToolHost, run: ToolAction, args: unknown): Promise<ToolResult> {
+  await host.prepare()
+  const root = host.rootVault?.() ?? null
+  if (!root) return { ok: false, reason: 'failed', message: 'The backup folder is not set up yet.' }
+  const window = BrowserWindow.fromWebContents(event.sender)
+  const context = {
+    drive: null as unknown as Drive,
+    vault: root,
+    signal: new AbortController().signal,
+    progress() {},
+    async change() {
+      throw new Error('This tool works with no card in, so it changes nothing on a card.')
+    },
+    async record() {},
+    async askSave(suggestedName: string, extensions: string[]) {
+      const options = { defaultPath: suggestedName, filters: [{ name: 'Files', extensions }] }
+      const chosen = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options)
+      if (chosen.canceled || !chosen.filePath) return null
+      return chosen.filePath
+    },
+    async askOpen() {
+      return []
+    }
+  } as ToolContext
+  return { ok: true, value: await run(context, args) }
+}
+
 export function registerTools(host: ToolHost): void {
   ipcMain.handle('tools:run', async (event, driveId: unknown, toolId: unknown, action: unknown, args: unknown): Promise<ToolResult> => {
     const tool = typeof toolId === 'string' ? tools.get(toolId) : undefined
     const run = tool && typeof action === 'string' && Object.hasOwn(tool.actions, action) ? tool.actions[action] : undefined
     if (!tool || !run) throw new Error('Unknown tool')
+    if (tool.cardless === true) return runCardless(event, host, run, args)
     await host.prepare()
     const drive = await host.findDrive(driveId)
     const vault = drive && host.vaultFor(drive)
@@ -123,6 +165,9 @@ export function registerTools(host: ToolHost): void {
       // The one way a tool changes the card: the card's check is asked first, then the claims are taken (see tool-change.ts).
       async change(task) {
         line.changed = true
+        // The card in the slot must still be the one this run started on, before every change (a swap mid-run stops it).
+        const same = checkSameCard(drive, await host.findDrive(drive.id))
+        if (!same.ok) throw new CardBlockedError(same.sentence)
         // Checked before the claim, so a check that reads the card holds nothing.
         const others = cardsHolding(picked.all(), drive, await host.listCards())
         return runCardChange(task, {

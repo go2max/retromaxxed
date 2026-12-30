@@ -19,8 +19,24 @@ function corrections(): string {
 
 /** Reads the saved choices. A missing or damaged file means no choices. Never throws. */
 export async function loadCorrections(): Promise<KindCorrections> {
-  const text = await readFile(corrections(), 'utf8').catch(() => null)
-  return parseCorrections(text)
+  return (await loadCorrectionsChecked()).choices
+}
+
+/** The saved choices, and whether the file could not be read at all (locked, busy, I/O). Unreadable is not "no choices". */
+export async function loadCorrectionsChecked(): Promise<{ choices: KindCorrections; unreadable: boolean }> {
+  try {
+    return { choices: parseCorrections(await readFile(corrections(), 'utf8')), unreadable: false }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { choices: parseCorrections(null), unreadable: false }
+    return { choices: parseCorrections(null), unreadable: true }
+  }
+}
+
+export const KIND_UNREADABLE_NOTE = "The kind you chose for this card couldn't be read right now, so the kind shown is the one found on the card. Try again in a moment."
+
+/** Adds the plain note when the saved kind could not be read, so the page never shows the found kind as the chosen one silently. */
+export function withKindNote(report: CardReport, unreadable: boolean): CardReport {
+  return unreadable ? { ...report, notes: [...report.notes, KIND_UNREADABLE_NOTE] } : report
 }
 
 /**
@@ -30,7 +46,11 @@ export async function loadCorrections(): Promise<KindCorrections> {
 export async function saveCorrection(fingerprint: string, kind: unknown): Promise<void> {
   if (!isKindChoice(kind)) throw new Error('Unknown kind')
   const path = corrections()
-  const text = await readFile(path, 'utf8').catch(() => null)
+  // Only a missing file counts as none. Any other read error stops the save: the old choices are never written over.
+  const text = await readFile(path, 'utf8').catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null
+    throw new Error("The card kinds couldn't be read, so nothing was changed. Try again in a moment.")
+  })
   if (text !== null && !isUsable(text)) await rename(path, `${path}.damaged-${Date.now()}`)
   const current = parseCorrections(text !== null && isUsable(text) ? text : null)
   current[fingerprint] = kind

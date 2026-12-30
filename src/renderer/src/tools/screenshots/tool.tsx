@@ -1,3 +1,4 @@
+import { NOT_THIS_CARD } from '../../../../core/card-messages'
 import { useMemo, useState } from 'react'
 import type { ApplyOutcome } from '../../../../core/types'
 import { fileCount, formatSize } from '../../format'
@@ -33,6 +34,7 @@ const MESSAGES: Record<string, string> = {
   cancelled: 'Stopped. Nothing was changed.',
   failed: "That didn't work. Try again, and check the card is still in.",
   'changed-since-preview': 'Something changed on the card since the preview, so nothing was deleted. Look again.',
+  'other-card': NOT_THIS_CARD,
   'read-only': 'The card is read-only, so nothing was deleted.',
   other: "That didn't work, so nothing was deleted. Try again, and check the card is still in."
 }

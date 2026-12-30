@@ -4,6 +4,8 @@ import { basename, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { applyGameFix } from '../core/game-fix'
 import { registerRecipeIpc } from './fix-recipe-ipc'
+import { duplicateChoicesFor } from './computer-region'
+import { validChosenDuplicates } from '../core/duplicate-choices'
 import { checkGamesWithStats } from '../core/game-check'
 import { cleanLastPlayed, planLastPlayed } from '../core/last-played'
 import { buildMenuCsv, readMenuStats } from '../core/menu-stats'
@@ -11,9 +13,14 @@ import { isOnCard, writeExportFile } from '../core/library-export'
 import { allConsoles, consoleInfo, consoleName } from '../core/consoles'
 import { countKidGames, kidSaveRefusal, type KidGamesCount } from '../core/kid-mode'
 import { readConsoleCores, saveConsoleCores, type ConsoleCoresRead } from '../core/console-cores-card'
+import { readButtonLayouts, saveButtonLayouts, type ButtonLayoutsRead } from '../core/button-layouts-card'
+import { readBorderPicture, readBorders, recordBorderCheck, saveBorder, type BorderContext, type BorderPick, type BordersRead } from '../core/border-card'
+import { borderScreenOf, borderShapeOf, checkBorder, MAX_BORDER_BYTES, BORDER_CORES, BORDER_SCREENS, type BorderCore, type BorderScreen, type BorderShape, type DecodedPicture } from '../core/border'
+import { cardScreenSize } from '../core/card-screen'
+import { checkLine, type LayoutLine } from '../core/button-layouts'
 import { addBackground, HELPER_FILE, installHelper, isZoneName, readConsoleMenu, readHandheld, readHandheldReport, readWifiCheck, removeBackground, requestRemoval, saveConsoleMenu, saveSettings, type ConsoleMenuStatus } from '../core/handheld'
 import type { GameCheckReport, GameFix, HandheldSettings } from '../core/handheld-types'
-import { playReport, readPlays, suggestNext, writeBadges, writeSuggestions } from '../core/play'
+import { lastPlayedByGame, playReport, readPlays, suggestNext, writeBadges, writeSuggestions } from '../core/play'
 import { nextQuestion, playedGames, readQuestions, recordAnswer, withCard, withSwitch, writeQuestions, type QuestionChoice } from '../core/play-questions'
 import { readLibrary } from '../core/library'
 import { stripExtension } from '../core/listing'
@@ -21,7 +28,7 @@ import { readLedger } from '../core/ledger'
 import { readAsks, setAsk } from '../core/clock-asks'
 import { fingerprintOf } from '../core/save-vault'
 import { assertNoFlash } from '../core/flash/lock'
-import { gamesPartitions, withGamesPartition } from '../core/scan'
+import { findBootPartition, gamesPartitions, withGamesPartition } from '../core/scan'
 import type { BackupProgress, Drive } from '../core/types'
 import { cardName, recordEntry, undoAndRecord } from './record'
 
@@ -461,9 +468,11 @@ export function registerHandheld(deps: HandheldDeps): void {
     })
   })
 
-  ipcMain.handle('handheld:save', (_event, id: unknown, settings: unknown, version: unknown, choices: unknown, removeCopies: unknown) => {
+  ipcMain.handle('handheld:save', (_event, id: unknown, settings: unknown, version: unknown, choices: unknown, removeCopies: unknown, duplicates: unknown) => {
     if (!isSettings(settings) || (version !== null && typeof version !== 'string')) throw new Error('Invalid settings')
     if (typeof removeCopies !== 'boolean') throw new Error('Invalid settings')
+    const picked = validChosenDuplicates(duplicates)
+    if (picked === null) throw new Error('Invalid settings')
     if (typeof choices !== 'object' || choices === null || Array.isArray(choices)) throw new Error('Invalid settings')
     const chosen = choices as Record<string, string>
     return locked(deps, async () => {
@@ -478,7 +487,7 @@ export function registerHandheld(deps: HandheldDeps): void {
       }
       const before = await readHandheld(drive)
       // The answer to the first question goes into the same save, so the card's helper and the app agree.
-      const outcome = await saveSettings(drive, settings, version, chosen, currentHelpLevel(), removeCopies)
+      const outcome = await saveSettings(drive, settings, version, chosen, currentHelpLevel(), removeCopies, duplicateChoicesFor(picked))
       if (outcome.status === 'done') {
         const changed = SETTING_KEYS.filter((key) => JSON.stringify(before.settings[key]) !== JSON.stringify(settings[key]))
         const choiceIds = [...new Set([...Object.keys(before.choices), ...Object.keys(chosen)])].filter(
@@ -576,6 +585,131 @@ export function registerHandheld(deps: HandheldDeps): void {
     })
   })
 
+  // Button layouts: reading the card's choices, and saving them all at once (see src/core/button-layouts.ts).
+  ipcMain.handle('handheld:layouts-read', async (_event, id: unknown): Promise<ButtonLayoutsRead | null> => {
+    const drive = await deps.findDrive(id)
+    return drive ? readButtonLayouts(drive) : null
+  })
+
+  ipcMain.handle('handheld:layouts-save', async (_event, id: unknown, lines: unknown, version: unknown) => {
+    if (!Array.isArray(lines) || lines.length > 100 || (version !== null && typeof version !== 'string')) throw new Error('Invalid button layout')
+    const clean: LayoutLine[] = lines.map((raw) => {
+      const row = raw as { scope?: unknown; core?: unknown; target?: unknown; values?: unknown }
+      const scope = row.scope
+      if ((scope !== 'core' && scope !== 'folder' && scope !== 'game') || typeof row.core !== 'string' || typeof row.target !== 'string') throw new Error('Invalid button layout')
+      if (!Array.isArray(row.values) || !row.values.every((v) => typeof v === 'number')) throw new Error('Invalid button layout')
+      const line: LayoutLine = { scope, core: row.core, target: row.target, values: row.values as number[] }
+      if (!checkLine(line).ok) throw new Error('Invalid button layout')
+      return line
+    })
+    return locked(deps, async () => {
+      const drive = await deps.findDrive(id)
+      if (drive && (await deps.writeBlocked(drive))) return { status: 'failed', reason: 'card-file-list' }
+      if (!drive) return null
+      const outcome = await saveButtonLayouts(drive, clean, version)
+      if (outcome.status === 'done') {
+        await recordEntry(drive, deps.vaultFor(drive), 'settings', 'Set the button layouts', 'done', [
+          { name: cardName('rk3326-studio/button-layouts.txt'), to: `${clean.length} layout${clean.length === 1 ? '' : 's'}` }
+        ])
+      }
+      return outcome
+    })
+  })
+
+  // Borders the person brings: one PNG per console. The main process reads the card's screen and the card's saved
+  // screen shape, decodes and checks the picture every time (the window's word is never enough), and sends the window
+  // only the PNG bytes and the reason when it is refused.
+  ipcMain.handle('handheld:border-read', async (_event, id: unknown): Promise<BordersRead | null> => {
+    const drive = await deps.findDrive(id)
+    return drive ? readBorders(drive) : null
+  })
+
+  // What the card says for one console: the screen (null when the card does not give it) and the saved screen shape
+  // (null for "leave as it is"). The window asks the person for the screen only when the card does not give one.
+  ipcMain.handle('handheld:border-context', async (_event, id: unknown, core: unknown): Promise<BorderContext | null> => {
+    if (!isBorderCore(core)) throw new Error('Invalid console')
+    const drive = await deps.findDrive(id)
+    if (!drive) return null
+    return { screen: await cardBorderScreen(drive), shape: await savedShape(drive, core) }
+  })
+
+  ipcMain.handle('handheld:border-pick', async (event: IpcMainInvokeEvent, id: unknown, core: unknown, asked: unknown): Promise<BorderPick | null> => {
+    if (!isBorderCore(core)) throw new Error('Invalid console')
+    const drive = await deps.findDrive(id)
+    if (!drive) return null
+    const owner = BrowserWindow.fromWebContents(event.sender)
+    const options: OpenDialogOptions = { title: 'Choose a border picture', properties: ['openFile'], filters: [{ name: 'PNG picture', extensions: ['png'] }] }
+    const picked = owner ? await dialog.showOpenDialog(owner, options) : await dialog.showOpenDialog(options)
+    const path = picked.filePaths[0]
+    if (picked.canceled || !path) return { status: 'cancelled' }
+    const bounds = await borderBounds(drive, core, asked)
+    if (!bounds.ok) return { status: 'refused', reason: bounds.reason }
+    const info = await stat(path).catch(() => null)
+    if (!info || !info.isFile()) return { status: 'refused', reason: 'The file could not be read.' }
+    if (info.size > MAX_BORDER_BYTES) return { status: 'refused', reason: 'The picture file is too big. A border is at most 2 MB.' }
+    const bytes = await readFile(path).catch(() => null)
+    if (!bytes) return { status: 'refused', reason: 'The file could not be read.' }
+    const check = checkBorder(core, decodeBorder(bytes), bytes.length, bounds.screen, bounds.shape)
+    if (!check.ok) return { status: 'refused', reason: check.reason }
+    return { status: 'ok', png: new Uint8Array(bytes), screen: bounds.screen, shape: bounds.shape }
+  })
+
+  ipcMain.handle('handheld:border-save', async (_event, id: unknown, core: unknown, png: unknown, version: unknown, asked: unknown) => {
+    if (!isBorderCore(core)) throw new Error('Invalid console')
+    if (png !== null && !(png instanceof Uint8Array)) throw new Error('Invalid border')
+    if (version !== null && typeof version !== 'string') throw new Error('Invalid border')
+    const bytes = png === null ? null : Buffer.from(png as Uint8Array)
+    const drive0 = await deps.findDrive(id)
+    if (!drive0) return null
+    const bounds = bytes ? await borderBounds(drive0, core, asked) : null
+    if (bytes && bounds && !bounds.ok) return { status: 'failed', reason: 'refused', detail: bounds.reason }
+    if (bytes && bounds && bounds.ok) {
+      const check = checkBorder(core, decodeBorder(bytes), bytes.length, bounds.screen, bounds.shape)
+      if (!check.ok) return { status: 'failed', reason: 'refused', detail: check.reason }
+    }
+    return locked(deps, async () => {
+      const drive = await deps.findDrive(id)
+      if (drive && (await deps.writeBlocked(drive))) return { status: 'failed', reason: 'card-file-list' }
+      if (!drive) return null
+      // Off needs no screen or shape: the list only loses the console.
+      const at = bounds && bounds.ok ? bounds : { screen: BORDER_SCREENS[0], shape: 'original' as BorderShape }
+      const outcome = await saveBorder(drive, core, bytes, version, at.screen, at.shape)
+      if (outcome.status === 'done') {
+        await recordEntry(drive, deps.vaultFor(drive), 'settings', bytes ? `Set the border for ${core}` : `Turned off the border for ${core}`, 'done', [
+          { name: cardName('rk3326-studio/borders.txt'), to: bytes ? core : 'off' }
+        ])
+      }
+      return outcome
+    })
+  })
+
+  // Checks the picture already on the card again, for the screen shape the card has now. The list changes only when the
+  // check passes; a refused check says why and leaves the list as it was.
+  ipcMain.handle('handheld:border-recheck', async (_event, id: unknown, core: unknown, version: unknown, asked: unknown) => {
+    if (!isBorderCore(core)) throw new Error('Invalid console')
+    if (version !== null && typeof version !== 'string') throw new Error('Invalid border')
+    const drive0 = await deps.findDrive(id)
+    if (!drive0) return null
+    const bounds = await borderBounds(drive0, core, asked)
+    if (!bounds.ok) return { status: 'refused', reason: bounds.reason }
+    const bytes = await readBorderPicture(drive0, core)
+    if (!bytes) return { status: 'refused', reason: 'The border picture on the card could not be read.' }
+    const check = checkBorder(core, decodeBorder(bytes), bytes.length, bounds.screen, bounds.shape)
+    if (!check.ok) return { status: 'refused', reason: check.reason }
+    return locked(deps, async () => {
+      const drive = await deps.findDrive(id)
+      if (drive && (await deps.writeBlocked(drive))) return { status: 'failed', reason: 'card-file-list' }
+      if (!drive) return null
+      const outcome = await recordBorderCheck(drive, core, version, bounds.screen, bounds.shape)
+      if (outcome.status === 'done') {
+        await recordEntry(drive, deps.vaultFor(drive), 'settings', `Checked the border for ${core} for ${bounds.shape}`, 'done', [
+          { name: cardName('rk3326-studio/borders.txt'), to: core }
+        ])
+      }
+      return outcome
+    })
+  })
+
   ipcMain.handle('handheld:pick-picture', async (event: IpcMainInvokeEvent, id: unknown): Promise<PictureOutcome | null> => {
     return locked(deps, async () => {
       const drive = await deps.findDrive(id)
@@ -654,6 +788,12 @@ export function registerHandheld(deps: HandheldDeps): void {
   ipcMain.handle('plays:read', async (_event, id: unknown) => {
     const drive = await deps.findDrive(id)
     return drive ? playReport(drive) : null
+  })
+
+  // Last played per game, for the Games list. Read only; no busy flag.
+  ipcMain.handle('plays:lastPlayed', async (_event, id: unknown) => {
+    const drive = await deps.findDrive(id)
+    return drive ? lastPlayedByGame(drive) : null
   })
 
   // The "did you like it?" question for new games. Answers live in the app's data folder, never on the card.
@@ -778,3 +918,50 @@ export function registerHandheld(deps: HandheldDeps): void {
   })
 }
 
+/** Decodes a PNG in the main process (nativeImage). Null when it is not a picture this app can read. */
+function isBorderCore(value: unknown): value is BorderCore {
+  return typeof value === 'string' && BORDER_CORES.some((c) => c.core === value)
+}
+
+/** The screen the card's start-up files drive, when they say; null when the card does not give one. */
+async function cardBorderScreen(drive: Drive): Promise<BorderScreen | null> {
+  const boot = await findBootPartition(drive).catch(() => undefined)
+  const size = boot?.mountPath ? await cardScreenSize(boot.mountPath).catch(() => null) : null
+  return size ? borderScreenOf(size.width, size.height) : null
+}
+
+/** The screen shape the card has saved for one console, or null for "leave as it is". */
+async function savedShape(drive: Drive, core: BorderCore): Promise<BorderShape | null> {
+  const setting = BORDER_CORES.find((c) => c.core === core)?.shape
+  const status = await readHandheld(drive, { refreshThemes: false }).catch(() => null)
+  return borderShapeOf(setting && status ? status.choices[setting] : null)
+}
+
+/** The screen the person named, when the card gives none. Only the two sizes count. */
+function askedScreenOf(asked: unknown): BorderScreen | null {
+  if (typeof asked !== 'object' || asked === null) return null
+  const { width, height } = asked as { width?: unknown; height?: unknown }
+  return typeof width === 'number' && typeof height === 'number' ? borderScreenOf(width, height) : null
+}
+
+/**
+ * The screen and shape a border is checked for. The card's own screen comes first. Only when the card gives none does
+ * the person's answer count, and only one of the two sizes. A shape "leave as it is" is never guessed.
+ */
+async function borderBounds(drive: Drive, core: BorderCore, asked: unknown): Promise<{ ok: true; screen: BorderScreen; shape: BorderShape } | { ok: false; reason: string }> {
+  const fromCard = await cardBorderScreen(drive)
+  const askedScreen = askedScreenOf(asked)
+  const screen = fromCard ?? askedScreen
+  if (!screen) return { ok: false, reason: 'The screen size of this card is not known. Say which screen the handheld has.' }
+  const shape = await savedShape(drive, core)
+  if (!shape) return { ok: false, reason: 'Choose Original shape or Sharp pixels for this console in Screen shape, so the border can be checked.' }
+  return { ok: true, screen, shape }
+}
+
+function decodeBorder(bytes: Buffer): DecodedPicture | null {
+  const image = nativeImage.createFromBuffer(bytes)
+  if (image.isEmpty()) return null
+  const size = image.getSize()
+  const bitmap = image.toBitmap()
+  return { width: size.width, height: size.height, bgra: new Uint8Array(bitmap.buffer, bitmap.byteOffset, bitmap.byteLength) }
+}

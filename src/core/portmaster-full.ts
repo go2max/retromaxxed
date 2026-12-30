@@ -92,7 +92,8 @@ export function openZipEntry(abs: string, name: string): Promise<AsyncIterable<U
       if (openError || !zip) return reject(openError ?? new Error('zip'))
       zip.on('error', reject)
       zip.on('entry', (entry: yauzl.Entry) => {
-        if (entry.fileName !== name && entry.fileName !== `${name}/`) return zip.readEntry()
+        // Compared by the same clean name listZip gives, so a "./" prefix in the zip is the same entry.
+        if (cleanArchiveName(entry.fileName) !== name) return zip.readEntry()
         zip.openReadStream(entry, (streamError, stream) => {
           if (streamError || !stream) return reject(streamError ?? new Error('stream'))
           resolve(stream as AsyncIterable<Uint8Array>)
