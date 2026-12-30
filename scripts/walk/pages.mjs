@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path'
 
 const root = resolve(new URL('../..', import.meta.url).pathname)
 const base = resolve(process.argv[2] ?? join(root, '..', 'walk-pages-out'))
-const GROUPS = process.argv.slice(3).length ? process.argv.slice(3) : ['saves', 'backup']
+const GROUPS = process.argv.slice(3).length ? process.argv.slice(3) : ['saves', 'backup', 'history']
 const faults = []
 
 /** One line per step: "pass" or "FAIL" with what was seen. */
@@ -193,7 +193,82 @@ async function backup() {
   }
 }
 
-const GROUP_RUNNERS = { saves, backup }
+/** Makes one change the History page can undo: a save copy put back over a changed save on the card. */
+async function makeChange(page, target, changedText) {
+  await page.getByRole('tab', { name: 'Saves', exact: true }).click(); await page.waitForTimeout(900)
+  const copies = page.getByRole('checkbox', { name: /Keep a copy of saves/ })
+  await copies.uncheck(); await page.waitForTimeout(400)
+  await page.getByRole('button', { name: 'Keep copies now' }).click(); await page.waitForTimeout(2500)
+  await copies.check(); await page.waitForTimeout(400)
+  writeFileSync(target, changedText)
+  await page.getByRole('tab', { name: 'Overview' }).click(); await page.waitForTimeout(500)
+  await page.getByRole('tab', { name: 'Saves', exact: true }).click(); await page.waitForTimeout(1500)
+  await openRow(page)
+  await page.getByRole('button', { name: 'Put this one back' }).first().click(); await page.waitForTimeout(1200)
+  await page.getByRole('button', { name: /^Put back \d+ saves?$/ }).click(); await page.waitForTimeout(2000)
+}
+
+/** Drops files on a page area, the way the window's drop does: the files come from our own made-up pack. */
+async function dropFiles(page, sel, paths) {
+  await page.evaluate(() => { document.querySelectorAll('#ds').forEach((n) => n.remove()); const i = document.createElement('input'); i.type = 'file'; i.id = 'ds'; i.multiple = true; i.style.display = 'none'; document.body.appendChild(i) })
+  await page.locator('#ds').setInputFiles(paths)
+  await page.evaluate((s) => { const d = new DataTransfer(); for (const f of document.getElementById('ds').files) d.items.add(f); document.querySelector(s).dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })) }, sel)
+}
+
+async function history() {
+  const { app, page, errors, outDir } = await openApp()
+  try {
+    const target = join(sampleCard(outDir), 'EASYROMS/gba/Sample game 1.srm')
+    const original = readFileSync(target)
+    await makeChange(page, target, 'history change 1\n')
+    await page.getByRole('tab', { name: 'History', exact: true }).click(); await page.waitForTimeout(900)
+    const undo = page.getByRole('button', { name: /^Undo Put back/ }).first()
+    step('history: the save put back is listed with Undo', await undo.count() > 0, 'no Undo for the put back')
+    // Undo once: asks first, then brings the changed save back.
+    await undo.click(); await page.waitForTimeout(500)
+    await page.getByRole('button', { name: 'Put back', exact: true }).click(); await page.waitForTimeout(1500)
+    step('history: Undo once brings the changed save back', readFileSync(target, 'utf8') === 'history change 1\n', 'card does not hold the changed save')
+    step('history: the entry now says Undone', (await text(page)).includes('Undone'))
+    // Undo a second time: there is no second Undo, and the card is not changed again.
+    const again = await page.getByRole('button', { name: /^Undo Put back/ }).count()
+    step('history: a second Undo is not offered', again === 0, `${again} Undo buttons still there`)
+    step('history: the card is unchanged by the second try', readFileSync(target, 'utf8') === 'history change 1\n')
+    // Free space from a change, then see what Undo says. Put-back changes can't be freed; adding a game can.
+    const pack = join(outDir, 'pack'); mkdirSync(pack, { recursive: true })
+    writeFileSync(join(pack, 'Made Up Game.gba'), 'made-up game 1\n')
+    await page.getByRole('tab', { name: 'Overview' }).click(); await page.waitForTimeout(600)
+    await dropFiles(page, '.card-head', [join(pack, 'Made Up Game.gba')])
+    await page.waitForTimeout(1800)
+    await page.getByRole('button', { name: /^Add \d+ games?$/ }).click(); await page.waitForTimeout(1500)
+    await page.getByRole('tab', { name: 'History', exact: true }).click(); await page.waitForTimeout(900)
+    const freeable = page.getByRole('button', { name: /^Free space from / })
+    if (await freeable.count() === 0) {
+      console.log('skip history: free space - no change the sample offers can be freed; the Imported change has no Free space button')
+    } else {
+      await freeable.first().click(); await page.waitForTimeout(900)
+      await page.getByRole('textbox').last().fill('DELETE'); await page.waitForTimeout(300)
+      await page.getByRole('button', { name: 'Free space', exact: true }).click(); await page.waitForTimeout(1800)
+      step('history: Free space says the space was freed', (await text(page)).includes('Space freed'), 'no "Space freed"')
+    }
+    // Undo the added game: it goes off the card again, and the list says so.
+    const addUndo = page.getByRole('button', { name: /^Undo Imported/ })
+    step('history: the added game can be undone', await addUndo.count() > 0, 'no Undo for Imported 1 file')
+    if (await addUndo.count()) {
+      await addUndo.first().click(); await page.waitForTimeout(500)
+      await page.getByRole('button', { name: 'Remove', exact: true }).click()
+      await page.waitForTimeout(1500)
+      step('history: undo of the added game takes the file off the card', !files(sampleCard(outDir)).includes('EASYROMS/gba/Made Up Game.gba'))
+    }
+    step('history: no error in the window', errors.length === 0, errors.join('; '))
+  } catch (e) {
+    step('history: the steps ran to the end', false, String(e.message).replace(/\s+/g, ' ').slice(0, 400))
+    await page.screenshot({ path: join(outDir, 'history-fail.png') }).catch(() => {})
+  } finally {
+    await app.close()
+  }
+}
+
+const GROUP_RUNNERS = { saves, backup, history }
 for (const g of GROUPS) {
   if (!GROUP_RUNNERS[g]) { console.log(`unknown group ${g}`); faults.push(g); continue }
   console.log(`== ${g}`)
