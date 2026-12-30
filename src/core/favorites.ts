@@ -492,7 +492,14 @@ function memoryFile(drive: Drive, vault: string): string {
 
 async function rememberCleared(drive: Drive, vault: string, changeId: string, cleared: FavoriteRow[]): Promise<void> {
   const file = memoryFile(drive, vault)
-  const events = await readMemory(file)
+  const read = await readMemory(file)
+  // A record that exists but cannot be read is never written over. A damaged one is kept under a new name first.
+  if (read.state === 'unreadable') return
+  if (read.state === 'damaged') {
+    await rename(file, `${file}.damaged-${new Date().toISOString().replace(/[:.]/g, '-')}`).catch(() => undefined)
+    if (await lstat(file).then(() => true, () => false)) return
+  }
+  const events = read.events
   events.push({
     changeId,
     when: new Date().toISOString(),
@@ -505,19 +512,22 @@ async function rememberCleared(drive: Drive, vault: string, changeId: string, cl
   await rename(temp, file)
 }
 
-async function readMemory(file: string): Promise<MemoryEvent[]> {
+/** What the record file is: missing, read and sound, damaged (not the record's shape), or unreadable (never written over). */
+type MemoryState = 'missing' | 'ok' | 'damaged' | 'unreadable'
+
+async function readMemory(file: string): Promise<{ state: MemoryState; events: MemoryEvent[] }> {
   let text: string
   try {
     const info = await lstat(file)
-    if (!info.isFile() || info.size > 4 * 1024 * 1024) return []
+    if (!info.isFile() || info.size > 4 * 1024 * 1024) return { state: 'unreadable', events: [] }
     text = await readFile(file, 'utf8')
-  } catch {
-    return []
+  } catch (error) {
+    return { state: (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'missing' : 'unreadable', events: [] }
   }
   try {
     const value = JSON.parse(text) as { events?: unknown }
-    if (!Array.isArray(value.events)) return []
-    return value.events.flatMap((event): MemoryEvent[] => {
+    if (!Array.isArray(value.events)) return { state: 'damaged', events: [] }
+    const events = value.events.flatMap((event): MemoryEvent[] => {
       if (!event || typeof event !== 'object') return []
       const e = event as Record<string, unknown>
       if (typeof e.changeId !== 'string' || typeof e.when !== 'string' || !Array.isArray(e.games)) return []
@@ -529,14 +539,15 @@ async function readMemory(file: string): Promise<MemoryEvent[]> {
       })
       return [{ changeId: e.changeId, when: e.when, games }]
     })
+    return { state: 'ok', events }
   } catch {
-    return []
+    return { state: 'damaged', events: [] }
   }
 }
 
 /** Cleared favorites that are favorites again. Events whose change was undone don't count. */
 async function checkCameBack(drive: Drive, vault: string, rows: FavoriteRow[]): Promise<CameBack[]> {
-  const events = await readMemory(memoryFile(drive, vault))
+  const events = (await readMemory(memoryFile(drive, vault))).events
   if (events.length === 0) return []
   const undone = new Set((await listChanges(drive)).filter((c) => c.state === 'undone').map((c) => c.id))
   const favorites = new Set(rows.map((row) => row.id))
