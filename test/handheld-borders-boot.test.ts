@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildHelper } from '../src/core/handheld'
-import { borderCfgText, gameArea } from '../src/core/border'
+import { borderCfgText, gameArea, type BorderScreen } from '../src/core/border'
 import { goodBorderPng, makePng } from './border-png'
 
 // Borders run through the boot script against a fake root: the PNG and .cfg are copied to RetroArch's overlay folder
@@ -25,7 +25,9 @@ const OVERLAY32 = 'home/ark/.config/retroarch32/overlay/rk3326-studio'
 const SNES_OVERRIDE = 'home/ark/.config/retroarch/config/Snes9x/Snes9x.cfg'
 const SNES_OVERRIDE32 = 'home/ark/.config/retroarch32/config/Snes9x/Snes9x.cfg'
 const SETTINGS = 'roms/rk3326-studio/settings.conf'
-const AREA = gameArea('Snes9x')!
+const S640: BorderScreen = { width: 640, height: 480 }
+const S480: BorderScreen = { width: 480, height: 320 }
+const AREA = gameArea('Snes9x', S640, 'original')!
 
 d('borders (boot script, fake root)', () => {
   let base: string
@@ -55,10 +57,11 @@ d('borders (boot script, fake root)', () => {
   function notes(): string {
     return exists(NOTES) ? read(NOTES) : ''
   }
-  function setBorder(png: Buffer = goodBorderPng(AREA), cfg: string = borderCfgText('Snes9x')): void {
+  // The list row names the screen and the shape the picture was checked for: "Core<TAB>WxH<TAB>shape".
+  function setBorder(png: Buffer = goodBorderPng(AREA), cfg: string = borderCfgText('Snes9x'), row = 'Snes9x\t640x480\toriginal\n'): void {
     put(CARD_PNG, png)
     put(CARD_CFG, cfg)
-    put(LIST, 'Snes9x\n')
+    put(LIST, row)
   }
   function dirFiles(rel: string): string[] {
     return existsSync(join(fs, rel)) ? readdirSync(join(fs, rel)).sort() : []
@@ -126,11 +129,30 @@ d('borders (boot script, fake root)', () => {
     expect(sha(SNES_OVERRIDE)).toBe(before)
   })
 
-  it('a picture that is not 640 by 480 is refused on the handheld too: nothing is copied', () => {
+  it('a picture that is not the size its row names is refused on the handheld too: nothing is copied', () => {
     setBorder(makePng(320, 240, () => [0, 0, 0, 0]))
     expect(boot('before').status).toBe(0)
     expect(exists(OVERLAY)).toBe(false)
-    expect(notes()).toContain('damaged or not 640 by 480')
+    expect(notes()).toContain('not the size its row names')
+  })
+
+  it('a border checked for 480 by 320 is copied when its picture is 480 by 320', () => {
+    const area = gameArea('Snes9x', S480, 'original')!
+    setBorder(goodBorderPng(area, S480), borderCfgText('Snes9x'), 'Snes9x\t480x320\toriginal\n')
+    expect(boot('before').status).toBe(0)
+    expect(exists(`${OVERLAY}/snes9x.png`)).toBe(true)
+    expect(read(SNES_OVERRIDE)).toContain('input_overlay')
+  })
+
+  it('a row with a shape or a screen this app does not write is refused: nothing is copied', () => {
+    setBorder(goodBorderPng(AREA), borderCfgText('Snes9x'), 'Snes9x\t640x480\tstretch\n')
+    expect(boot('before').status).toBe(0)
+    expect(exists(OVERLAY)).toBe(false)
+    expect(notes()).toContain('not one this app writes')
+    setBorder(goodBorderPng(AREA), borderCfgText('Snes9x'), 'Snes9x\t800x600\toriginal\n')
+    expect(boot('before').status).toBe(0)
+    expect(exists(OVERLAY)).toBe(false)
+    expect(notes()).toContain('not one this app writes')
   })
 
   it('a .cfg that is not the one the app writes is refused: nothing is copied', () => {

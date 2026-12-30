@@ -53,9 +53,9 @@ export function makePng(width: number, height: number, pixel: (x: number, y: num
   ])
 }
 
-/** A good border for a console: 640 by 480, solid frame, clear middle covering the game picture. */
-export function goodBorderPng(area: { x: number; y: number; width: number; height: number }): Buffer {
-  return makePng(640, 480, (x, y) => {
+/** A good border for a console: the screen's size (640 by 480 by default), solid frame, clear middle covering the game picture. */
+export function goodBorderPng(area: { x: number; y: number; width: number; height: number }, screen = { width: 640, height: 480 }): Buffer {
+  return makePng(screen.width, screen.height, (x, y) => {
     const inside = x >= area.x && x < area.x + area.width && y >= area.y && y < area.y + area.height
     return inside ? [0, 0, 0, 0] : [40, 40, 40, 255]
   })

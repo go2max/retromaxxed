@@ -3,14 +3,43 @@
     "id": "job-console-border",
     "kind": "job",
     "title": "How do I put a border round one console's games?",
-    "also": ["border", "bezel", "overlay", "frame around the screen", "picture frame"],
-    "short": "Choose a console, choose a PNG of 640 by 480 pixels with a clear middle, look at the preview, then set it. Off takes it away.",
+    "also": [
+      "border",
+      "bezel",
+      "overlay",
+      "frame around the screen",
+      "picture frame"
+    ],
+    "short": "Choose a console, choose a PNG the size of the handheld’s screen with a clear middle, look at the preview, then set it. Off takes it away.",
     "body": [
-      { "type": "p", "text": "1. On the Handheld tab, go to Borders and choose the console." },
-      { "type": "p", "text": "2. Press Choose a PNG. The app checks the size and that the middle is see-through. A picture that fails says why." },
-      { "type": "p", "text": "3. Look at the preview: the grey part is where the game picture goes." },
-      { "type": "p", "text": "4. Press Set this border. The handheld sets it at its next start. Off takes it away." },
-      { "type": "p", "text": "This has not been checked on a real handheld yet, so the game picture may not line up with the clear middle." }
+      {
+        "type": "p",
+        "text": "1. On the Handheld tab, go to Borders and choose the console."
+      },
+      {
+        "type": "p",
+        "text": "2. The app reads the screen size from the card. If it can’t tell, say which screen the handheld has: 640 by 480 or 480 by 320."
+      },
+      {
+        "type": "p",
+        "text": "3. Press Choose a PNG. The app checks the size and that the middle is see-through. A picture that fails says why."
+      },
+      {
+        "type": "p",
+        "text": "4. Look at the preview: the grey part is where the game picture goes, at the console’s screen shape (Screen shape on this tab)."
+      },
+      {
+        "type": "p",
+        "text": "5. Press Set this border. The handheld sets it at its next start. Off takes it away."
+      },
+      {
+        "type": "p",
+        "text": "If you change the screen shape later, the border may no longer line up. The app then says so, and Check it again checks it for the new shape."
+      },
+      {
+        "type": "p",
+        "text": "This has not been checked on a real handheld yet, so the game picture may not line up with the clear middle."
+      }
     ],
     "where": "handheld",
     "links": [],

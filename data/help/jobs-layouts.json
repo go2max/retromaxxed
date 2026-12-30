@@ -3,15 +3,39 @@
     "id": "job-button-layouts",
     "kind": "job",
     "title": "How do I change what a button does on the handheld?",
-    "also": ["button layout", "remap buttons", "swap buttons", "controls for one game", "button settings"],
+    "also": [
+      "button layout",
+      "remap buttons",
+      "swap buttons",
+      "controls for one game",
+      "button settings"
+    ],
     "short": "Choose a console or a game, press a button on the picture, then its new job. Save, and the handheld sets it at its next start. Back to normal removes it.",
     "body": [
-      { "type": "p", "text": "1. On the Handheld tab, go to Button layouts." },
-      { "type": "p", "text": "2. Choose A console, or One game and type the game’s file name without its extension." },
-      { "type": "p", "text": "3. Press a button on the picture, then choose its new job. Read the sentences under the picture." },
-      { "type": "p", "text": "4. Press Save button layout. The handheld sets it at its next start." },
-      { "type": "p", "text": "Back to normal removes the layout for that console or game. A game’s own layout wins over the console’s." },
-      { "type": "p", "text": "This has not been checked on a real handheld yet." }
+      {
+        "type": "p",
+        "text": "1. On the Handheld tab, go to Button layouts."
+      },
+      {
+        "type": "p",
+        "text": "2. Choose A console, or One game. For a game, pick it from the list, or search for its name. Each game has a Button layout link on the Games tab that opens this page with the game chosen."
+      },
+      {
+        "type": "p",
+        "text": "3. Press a button on the picture, then choose its new job. Read the sentences under the picture."
+      },
+      {
+        "type": "p",
+        "text": "4. Press Save button layout. The handheld sets it at its next start."
+      },
+      {
+        "type": "p",
+        "text": "Back to normal removes the layout for that console or game. A game’s own layout wins over the console’s."
+      },
+      {
+        "type": "p",
+        "text": "This has not been checked on a real handheld yet."
+      }
     ],
     "where": "handheld",
     "links": [],

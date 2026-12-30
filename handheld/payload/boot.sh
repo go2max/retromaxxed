@@ -1943,14 +1943,26 @@ border_cfg_text() { # slug
   printf 'overlays = 1\noverlay0_overlay = "%s.png"\noverlay0_full_screen = true\noverlay0_descs = 0\n' "$1"
 }
 
-# A PNG of 640 by 480 pixels, at most 2 MB, that is a plain file (the signature and the IHDR size are read here).
-border_png_ok() { # file
+# A PNG of the size its list row names (width height), at most 2 MB, that is a plain file (the signature and the IHDR
+# size are read here).
+border_png_ok() { # file width height
   local size
   [ -f "$1" ] && [ ! -L "$1" ] || return 1
   size=$(wc -c < "$1" | tr -d ' ') || return 1
   [ "$size" -le 2097152 ] || return 1
   [ "$(head -c 8 -- "$1" | od -An -tx1 | tr -d ' \n')" = 89504e470d0a1a0a ] || return 1
-  [ "$(od -An -tx1 -j16 -N8 -- "$1" | tr -d ' \n')" = 00000280000001e0 ] || return 1
+  [ "$(od -An -tx1 -j16 -N8 -- "$1" | tr -d ' \n')" = "$(printf '%08x%08x' "$2" "$3")" ] || return 1
+}
+
+# One row of borders.txt: "Core<TAB>640x480<TAB>original". The screen must be one of the two the app knows, and the shape
+# one of its three. Sets BORDER_CORE, BORDER_W and BORDER_H; fails for any other row (nothing is then copied).
+border_row_ok() { # line
+  local size shape extra
+  BORDER_CORE= BORDER_W= BORDER_H=
+  IFS=$'\t' read -r BORDER_CORE size shape extra <<< "$1" || return 1
+  [ -n "$BORDER_CORE" ] && [ -n "$shape" ] && [ -z "$extra" ] || return 1
+  case "$size" in 640x480) BORDER_W=640; BORDER_H=480 ;; 480x320) BORDER_W=480; BORDER_H=320 ;; *) return 1 ;; esac
+  case "$shape" in original|fill|integer) ;; *) return 1 ;; esac
 }
 
 # The overlay folder for one RetroArch folder: <config>/overlay/rk3326-studio, under /home/ark/.config/, not a link.
@@ -2012,14 +2024,16 @@ apply_borders() {
   while IFS= read -r line || [ -n "$line" ]; do
     line=${line%$'\r'}
     [ -n "$line" ] || continue
-    slug=$(border_slug_of "$line") || { CHOICE_NOTES+=("Borders: a console in borders.txt is not one this app takes, so nothing was changed."); apply_borders_card_done; return 0; }
+    border_row_ok "$line" || { CHOICE_NOTES+=("Borders: a row in borders.txt is not one this app writes, so nothing was changed."); apply_borders_card_done; return 0; }
+    core=$BORDER_CORE
+    slug=$(border_slug_of "$core") || { CHOICE_NOTES+=("Borders: a console in borders.txt is not one this app takes, so nothing was changed."); apply_borders_card_done; return 0; }
     rel="$CARD/border-$slug.png"
-    if ! border_png_ok "$rel" || [ -L "$CARD/border-$slug.cfg" ] || [ "$(cat -- "$CARD/border-$slug.cfg" 2>/dev/null)" != "$(border_cfg_text "$slug")" ]; then
-      CHOICE_NOTES+=("Borders: the border for $line is damaged or not 640 by 480, so nothing was changed.")
+    if ! border_png_ok "$rel" "$BORDER_W" "$BORDER_H" || [ -L "$CARD/border-$slug.cfg" ] || [ "$(cat -- "$CARD/border-$slug.cfg" 2>/dev/null)" != "$(border_cfg_text "$slug")" ]; then
+      CHOICE_NOTES+=("Borders: the border for $core is damaged or not the size its row names, so nothing was changed.")
       apply_borders_card_done
       return 0
     fi
-    cores+=("$line")
+    cores+=("$core")
   done < "$BORDER_LIST_FILE"
   # Everything the app set before is taken back first; then the list is written again.
   restore_matching 'border:*'
