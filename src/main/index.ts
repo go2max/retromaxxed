@@ -53,7 +53,8 @@ import { checkDrive } from '../core/safety'
 import type { AfterEject } from '../core/types'
 import { registerMoveHandlers, type MoveHost } from './move'
 import { registerFormatHandlers } from './format'
-import { makeRealWork, registerNewCardsHandlers, type NewCardsHost } from './new-cards'
+import { makeRealWork, registerNewCardsHandlers, registerPairHandlers, type NewCardsHost } from './new-cards'
+import { createPair } from './new-cards-pair'
 import { makePracticeWork, practiceDrive, practiceFolderOf, PRACTICE_CONTEXT } from './new-cards-practice'
 import { freeBytesOf } from '../core/flash/copy-card'
 import { SYSTEMS } from '../core/systems'
@@ -1387,6 +1388,8 @@ const newCardsPractice: NewCardsHost = {
   work: makePracticeWork(practiceFolder, (id) => pulledPractice.has(id))
 }
 registerNewCardsHandlers(newCardsReal, newCardsPractice)
+// Two cards at once: the same real host, plus the drive listing the pair needs to prove two cards different.
+registerPairHandlers({ ...newCardsReal, listDrives: () => listDrives() }, createPair)
 
 // The Saves tab: copies of saves on this computer, and putting them back. They share the busy flag above.
 registerSaveHandlers({

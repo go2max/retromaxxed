@@ -9,6 +9,8 @@ import { BrowserWindow, dialog, ipcMain, type OpenDialogOptions } from 'electron
 import { mkdir, open, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { createHash, randomBytes } from 'node:crypto'
+import { provenSeparate } from '../core/two-readers'
+import type { createPair, NewCardsPair, PairHost, PairResult, PairSide, SideEnd } from './new-cards-pair'
 import type { Drive, Partition } from '../core/types'
 import {
   sizeText,
@@ -868,6 +870,144 @@ export function registerNewCardsHandlers(real: NewCardsHost, practice: NewCardsH
       if (target && (await host.writeBlocked(target))) return controller.refuse(BLOCK_SENTENCE)
     }
     return controller.event(event)
+  })
+}
+
+// ---- Two cards at once (src/main/new-cards-pair.ts) -------------------------------------------------------
+
+export interface PairCardInfo {
+  id: string
+  name: string
+  size: number
+  reader: string | null
+  /** What the computer's own file window shows for this card: its name, and the drive letter on Windows. Empty when it has none. */
+  label: string
+}
+export interface PairViews { system: NewCardsView; games: NewCardsView; cards: { system: PairCardInfo; games: PairCardInfo } }
+/** What the pair page gets back from an event: the two pages, the ends once both sides ended, and a notice. */
+export interface PairReply { views: PairViews | null; finished: { system: SideEnd; games: SideEnd } | null; notice: string | null }
+
+const PAIR_SIDES = new Set(['system', 'games'])
+const PAIR_EVENTS = new Set(['type-erase', 'start', 'stop'])
+
+/** Checks the pair's event from the window: a known side, and one of three events (the same checks as parseWindowEvent). */
+export function parsePairEvent(raw: unknown): { side: PairSide; event: WindowEvent } | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const r = raw as { side?: unknown; type?: unknown; text?: unknown }
+  if (typeof r.side !== 'string' || !PAIR_SIDES.has(r.side)) return null
+  if (typeof r.type !== 'string' || !PAIR_EVENTS.has(r.type)) return null
+  const event = parseWindowEvent({ type: r.type, text: r.text })
+  return event ? { side: r.side as PairSide, event } : null
+}
+
+/** Checks the two card ids the window picked: short text, two different ids. */
+function parsePairIds(raw: unknown): { systemId: string; gamesId: string } | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const r = raw as { systemId?: unknown; gamesId?: unknown }
+  const ok = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 200
+  if (!ok(r.systemId) || !ok(r.gamesId) || r.systemId === r.gamesId) return null
+  return { systemId: r.systemId, gamesId: r.gamesId }
+}
+
+/** The copy of the old card, when the single flow is at its system-card step with a copy that is still good. Else null. */
+async function pairCopy(host: PairHost): Promise<CopyRef | null> {
+  const { saved } = await readSaved(join(host.dataFolder(), SAVED_FILE))
+  const copy = saved.copy
+  if (!copy || !saved.state.oldCopyReady || saved.state.step !== 'system-card' || saved.state.systemDone) return null
+  return (await host.work.copyIsGood(copy)) ? copy : null
+}
+
+function labelOf(d: Drive): string {
+  const p = d.partitions[0]
+  const letter = /^([A-Z]:)/i.exec(p?.mountPath ?? '')?.[1] ?? ''
+  return [p?.label ?? '', letter].filter((x) => x !== '').join(' ').slice(0, 60)
+}
+
+const infoOf = (d: Drive): PairCardInfo => ({ id: d.id, name: d.name, size: d.size ?? 0, reader: d.bus ?? null, label: labelOf(d) })
+
+/** The live pair (one at a time), and which side has ended its latest run. */
+let livePair: { pair: NewCardsPair; cards: Record<PairSide, Drive>; ended: Record<PairSide, boolean>; started: boolean } | null = null
+
+async function pairViews(): Promise<PairViews | null> {
+  if (!livePair) return null
+  const { pair, cards } = livePair
+  return { system: pair.view('system'), games: pair.view('games'), cards: { system: infoOf(cards.system), games: infoOf(cards.games) } }
+}
+
+/**
+ * Registers the pair's channels. `make` is createPair (passed in, so this file does not load the pair module at run time).
+ * A pair writes nothing until a side is started. When both sides have ended, the pair's result is saved as the single
+ * flow's state and the single flow is read again, so the page goes on from there.
+ */
+export function registerPairHandlers(host: PairHost, make: typeof createPair): void {
+  ipcMain.handle('newcards:pair-look', async (): Promise<PairCardInfo[] | null> => {
+    const copy = await pairCopy(host)
+    if (!copy) return null
+    const list = await host.listDrives()
+    const empties: Drive[] = []
+    for (const d of list) {
+      // Only removable drives of a known size; the layout is read the same way as the single flow's look.
+      if (d.removable !== true || !d.size || d.size <= 0) continue
+      if ((await host.work.layoutOf(d)) === 'empty' && !isOldCardRefused(copy.source, d)) empties.push(d)
+    }
+    if (empties.length !== 2) return null
+    const [a, b] = empties as [Drive, Drive]
+    if (!provenSeparate(a, b, list).ok) return null
+    return [infoOf(a), infoOf(b)]
+  })
+
+  ipcMain.handle('newcards:pair-start', async (_e, raw: unknown): Promise<{ ok: true; views: PairViews } | { ok: false; notice: string }> => {
+    const ids = parsePairIds(raw)
+    if (!ids) return { ok: false, notice: 'That choice is not known. Nothing was changed.' }
+    // A pair that has been started is not replaced. One that was only chosen is (its choice is made again).
+    if (livePair?.started) return { ok: false, notice: 'The two cards are already being set up. Nothing was changed.' }
+    const copy = await pairCopy(host)
+    if (!copy) return { ok: false, notice: 'The copy of your old card is not ready. Nothing was changed.' }
+    const list = await host.listDrives()
+    const system = list.find((d) => d.id === ids.systemId)
+    const games = list.find((d) => d.id === ids.gamesId)
+    if (!system || !games) return { ok: false, notice: 'One of the cards is no longer in the reader. Nothing was changed.' }
+    const made = await make(host, copy, { system, games })
+    if (!made.ok) return { ok: false, notice: made.sentence }
+    livePair = { pair: made.pair, cards: { system, games }, ended: { system: false, games: false }, started: false }
+    // The person's choice of the system card is the check of each side's card: each side then waits for its own ERASE.
+    await made.pair.event('system', { type: 'check-card', driveId: system.id })
+    await made.pair.event('games', { type: 'check-card', driveId: games.id })
+    return { ok: true, views: (await pairViews())! }
+  })
+
+  ipcMain.handle('newcards:pair-view', async (): Promise<PairViews | null> => pairViews())
+
+  ipcMain.handle('newcards:pair-event', async (_e, raw: unknown): Promise<PairReply> => {
+    const none = (notice: string | null): PairReply => ({ views: null, finished: null, notice })
+    const parsed = parsePairEvent(raw)
+    if (!parsed) return none('That choice is not known. Nothing was changed.')
+    const live = livePair
+    if (!live) return none('The two cards are not set up. Nothing was changed.')
+    const { side, event } = parsed
+    if (event.type === 'start') {
+      // The write gate, as in newcards:event: the card is looked up now, and a blocked card is never written.
+      const now = await host.findCard(live.cards[side].id)
+      if (!now) return { views: await pairViews(), finished: null, notice: 'That card is no longer in the reader. Nothing was written.' }
+      if (await host.writeBlocked(now)) return { views: await pairViews(), finished: null, notice: BLOCK_SENTENCE }
+
+    }
+    // A side has ended when its latest start has returned, or when it was stopped. Typing an ERASE changes nothing here.
+    if (event.type === 'start') {
+      live.ended[side] = false
+      live.started = true
+    }
+    await live.pair.event(side, event)
+    if (event.type === 'start' || event.type === 'stop') live.ended[side] = true
+    if (!(live.ended.system && live.ended.games)) return { views: await pairViews(), finished: null, notice: null }
+    // A start that was stopped returns after the stop: its result is taken once only.
+    if (livePair !== live) return { views: await pairViews(), finished: null, notice: null }
+    livePair = null
+    // Both sides have ended: their result becomes the single flow's saved state, which is read again.
+    const result: PairResult = await live.pair.result()
+    await writeSaved(join(host.dataFolder(), SAVED_FILE), result.carry)
+    lives.delete(false)
+    return { views: null, finished: { system: result.system, games: result.games }, notice: null }
   })
 }
 

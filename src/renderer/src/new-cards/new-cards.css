@@ -215,3 +215,65 @@
 .new-cards-chips li {
   margin: 0;
 }
+
+/* Two cards at once: the choice, then one block per card. Side by side on a wide window, one under the other on a narrow one. */
+.pair-cards,
+.pair-ends {
+  list-style: none;
+  padding: 0;
+  margin: 0.75rem 0 1.5rem;
+}
+
+.pair-cards li,
+.pair-ends li {
+  margin: 0.35rem 0;
+}
+
+.pair-choice {
+  border: 0;
+  padding: 0;
+  margin: 0 0 1.5rem;
+}
+
+.pair-choice legend {
+  font-weight: 600;
+  margin-bottom: 0.5rem;
+}
+
+.pair-option {
+  display: block;
+  margin: 0.4rem 0;
+}
+
+.pair-blocks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5rem;
+  margin-top: 1rem;
+}
+
+.pair-block {
+  border-top: 1px solid var(--line);
+  padding-top: 0.75rem;
+}
+
+.pair-block h3 {
+  font-size: 1rem;
+  margin: 0 0 0.25rem;
+}
+
+.pair-block input {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0.25rem 0 0.75rem;
+}
+
+.new-cards-pair-offer {
+  margin-top: 0.75rem;
+}
+
+@media (max-width: 640px) {
+  .pair-blocks {
+    grid-template-columns: 1fr;
+  }
+}

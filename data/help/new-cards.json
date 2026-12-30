@@ -46,6 +46,10 @@
       },
       {
         "type": "p",
+        "text": "If the reader holds two empty new cards when you reach the system-card step, the page offers Write both cards now. You choose which card becomes the system card, then each card gets its own ERASE and its own Write button. The two cards are written at the same time only when the app can tell they are different cards; otherwise they are done one after the other. Not tried with two real readers yet."
+      },
+      {
+        "type": "p",
         "text": "Putting another system on a card is not this way. It is the older way, behind Put another system on a card on the start page."
       }
     ],

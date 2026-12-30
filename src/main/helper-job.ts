@@ -87,7 +87,7 @@ export async function runHelperJob(opts: {
   signal?: AbortSignal
 }): Promise<HelperJobOutcome> {
   const { deps, token } = opts
-  const release = tryAcquireFlashLock()
+  const release = tryAcquireFlashLock(opts.cardId)
   if (!release) return { kind: 'busy' }
   let folder: string | null = null
   try {

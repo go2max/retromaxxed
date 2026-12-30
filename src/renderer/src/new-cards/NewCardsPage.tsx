@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { NewCardsView } from '../../../main/new-cards'
+import type { NewCardsView, PairCardInfo } from '../../../main/new-cards'
 import type { CompareView } from '../../../core/new-cards-compare'
 import type { PlaceStatus } from '../../../core/types'
 import type { NewCardStep, PageView } from '../../../core/new-cards'
@@ -7,6 +7,8 @@ import { eraseHint, LABEL, NUMBERED_STEPS, PRACTICE_CARDS, sizeText } from '../.
 import { HelpWord } from '../help/HelpWord'
 import { useHelpLevel } from '../help-level/useHelpLevel'
 import { MacSettingsButton } from '../move/MacSettingsButton'
+import { STAGE_WORDS } from './stage-words'
+import { PairPage } from './PairPage'
 import './new-cards.css'
 
 /** A card in the reader, as the set-up start already lists it. The id is the app's own; the page never shows it. */
@@ -23,16 +25,6 @@ const SHORT: Record<NewCardStep, string> = {
   'games-card': 'Games',
   'into-handheld': 'Handheld',
   compare: 'Ready'
-}
-
-const STAGE_WORDS: Record<string, string> = {
-  reading: 'Copying the old card',
-  checking: 'Checking the copy',
-  writing: 'Copying the system',
-  erasing: 'Preparing the card',
-  'reading-back': 'Reading everything back',
-  look: 'Copying the look of the menu',
-  ejecting: 'Ejecting the card'
 }
 
 /** The speed of the old and new cards, in words and bars. Numbers are text; the bars are a second cue. */
@@ -99,6 +91,9 @@ export function NewCardsPage({
   const [place, setPlace] = useState<PlaceStatus | null>(null)
   const [placeNote, setPlaceNote] = useState<string | null>(null)
   const presetSent = useRef(false)
+  // Two cards at once: offered on the system-card step only, when the look finds two proven, empty cards. Null otherwise.
+  const [offer, setOffer] = useState<PairCardInfo[] | null>(null)
+  const [pairOpen, setPairOpen] = useState(false)
   const { level } = useHelpLevel()
   const technical = level === 'technical'
 
@@ -132,6 +127,15 @@ export function NewCardsPage({
     const timer = window.setInterval(() => void load(), 500)
     return () => window.clearInterval(timer)
   }, [view?.busy, busy, load])
+
+  const onSystemStep = !practice && view?.page.step === 'system-card' && !view.busy
+  useEffect(() => {
+    if (!onSystemStep) {
+      setOffer(null)
+      return
+    }
+    void window.studio.newCards.pairLook().then(setOffer).catch(() => setOffer(null))
+  }, [onSystemStep])
 
   // The card chosen on its own page goes in the first step once, when the steps are at their beginning.
   useEffect(() => {
@@ -189,6 +193,20 @@ export function NewCardsPage({
     )
   }
   if (!view) return <section className="new-cards" aria-busy="true"><p className="muted">Opening…</p></section>
+
+  if (pairOpen && offer) {
+    return (
+      <PairPage
+        offered={offer}
+        onBack={() => setPairOpen(false)}
+        onDone={() => {
+          setPairOpen(false)
+          setOffer(null)
+          void load()
+        }}
+      />
+    )
+  }
 
   const page: PageView = view.page
   const stepIndex = NUMBERED_STEPS.indexOf(page.step)
@@ -395,6 +413,14 @@ export function NewCardsPage({
               </button>
             </>
           )}
+        </p>
+      )}
+
+      {offer && page.step === 'system-card' && (
+        <p className="new-cards-pair-offer">
+          <button className="link" onClick={() => setPairOpen(true)}>
+            Write both cards now
+          </button>
         </p>
       )}
 

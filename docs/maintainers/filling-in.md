@@ -134,6 +134,7 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `move/StepBackup.tsx` | move | 1 radio per backup, 1 checkbox | 91, 124 | The backup to use: the one the preview picks. The sure checkbox is typed by the person | Erasing and the confirmation are always asked |
 | `move/StepCopy.tsx` | move | 1 checkbox per item | 134 | Every item to copy is ticked to start; the person unticks what they don't want | Nothing is filled in yet beyond the ticks shown |
 | `new-cards/NewCardsPage.tsx` | new-cards | 1 text | — | Typed by the person | Nothing is filled in yet **Always asked** (erase): no suggestion in either way. |
+| `new-cards/PairPage.tsx` | new-cards | 2 texts (ERASE, one per card) | — | Typed by the person | Nothing is filled in yet **Always asked** (erase): no suggestion in either way, for either card. |
 | `tools/fill-from-folder/tool.tsx` | tools | 2 text, 1 input per run | — | Typed by the person: the folder to read. The plan (which console each file goes to) is shown with its reason, and nothing moves before one Yes | Nothing is filled in by a choice here; the plan is the app's own, shown for the person to accept |
 | `tools/known-problems/tool.tsx` | tools | 1 text | — | Typed by the person | Nothing is filled in yet |
 | `tools/ports/tool.tsx` | tools | 1 text | — | Typed by the person | Nothing is filled in yet |

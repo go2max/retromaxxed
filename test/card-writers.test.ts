@@ -42,6 +42,7 @@ const GATED: Record<string, string> = {
   'tools:run': 'tools.ts',
   'changes:undoGroup': 'index.ts',
   'newcards:event': 'new-cards.ts',
+  'newcards:pair-event': 'new-cards.ts',
 }
 
 const ALLOWED_WHOLE_IMAGE: Record<string, string> = {
@@ -111,6 +112,10 @@ const NOT_CARD = new Set<string>([
   // Reads the saved steps of "Set up my new cards" and their page. The write channel is in GATED.
   'newcards:status',
   'newcards:view',
+  // Two cards at once: the look, the start (it only sets up, writes nothing) and the view. The events are in GATED: a start asks writeBlocked.
+  'newcards:pair-look',
+  'newcards:pair-start',
+  'newcards:pair-view',
   'cards:eject',
   'cards:kinds',
   'cards:list',
