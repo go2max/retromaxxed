@@ -322,6 +322,8 @@ allowed_entry() { # kind group a b c d
       [ "$a" = ssh.service ] || return 1
       case "$b" in was-on|was-off) ;; *) return 1 ;; esac
       ;;
+    sshown) [ "$a" = "$SSH_OWN" ] || return 1 ;;
+    sshrun) [ "$a" = "$SSH_OWN_PID" ] || return 1 ;;
     bright)
       # The one brightness file under the backlight folder (see brightness_file). Its old value is a plain number.
       case "$a" in "$BRIGHT_ROOT"/*) ;; *) return 1 ;; esac
@@ -555,6 +557,15 @@ undo_entry() { # kind group a b c d
       # A service that was running before is restarted after the settings are back (see ssh_after_undo).
       if [ "$b" = was-on ]; then SSH_RESTART_AFTER=1; return 0; fi
       timeout 15 systemctl stop ssh.service >/dev/null 2>&1 || return 1
+      ;;
+    sshrun)
+      # Our own copy of the service: stopped only when the process is ours (see ssh_own_stop). Undone before the folder.
+      ssh_own_stop || return 1
+      ;;
+    sshown)
+      # Our own folder: only the files this stage wrote, then the folder itself when nothing else is in it.
+      rm -f -- "$SSH_OWN_CANDIDATE" "$SSH_OWN_CONF" "$SSH_OWN_PID" || return 1
+      rmdir -- "$a" 2>/dev/null
       ;;
     service)
       if [ "$b" = enabled ]; then
@@ -2519,8 +2530,12 @@ run_clear() {
 #   sshdir  the ark user's .ssh folder, only when this stage made it
 #   sshconf our own file in sshd_config.d (no password login, no root login, only user ark)
 #   sshsvc  the ssh service: "was-off" means it is stopped on undo; "was-on" means it is restarted on undo
-# The system's own sshd_config is never edited: our file is read through its Include line, and checked with sshd's
-# own test before anything is restarted. A failed test takes everything back and leaves SSH off.
+#   sshown  our own folder (var/lib/rk3326-studio/sshd), for a system with no Include line: our complete settings file
+#   sshrun  our own copy of the service, started from that file: undo stops it (only when the process is ours)
+# Two ways. A system whose sshd_config has the Include line reads our file in sshd_config.d and the service is restarted.
+# A system without that line (original ArkOS) gets our own copy of the service for this start, on the system's port,
+# with the system's service stopped while ours runs. Either way the system's sshd_config is never edited, every
+# setting is checked with sshd's own test before anything is started, and a failed test takes everything back.
 SSH_REQUEST="$CARD/ssh-request.txt"
 SSH_ANSWER="$CARD/ssh-answer.txt"
 SSH_HOME="$FS/home/ark"
@@ -2532,6 +2547,15 @@ SSH_DROPIN="$SSH_ETC/sshd_config.d/90-rk3326-studio.conf"
 SSH_TAG="rk3326-studio"
 SSH_HEADER="# Written by RK3326 Studio for the desktop app. Removed when SSH is turned off."
 SSH_RESTART_AFTER=0
+SSH_PORT_USED=22
+# A system with no Include line (original ArkOS, OpenSSH 8.0) gets our own copy of the service for this start, in our
+# own root-only folder (see ssh_turn_on_own). The system's sshd_config is never edited, and its service is stopped only
+# while ours runs, and started again by undo when it was running before.
+SSH_OWN="$VARLIB/sshd"
+SSH_OWN_CONF="$SSH_OWN/sshd_config"
+SSH_OWN_CANDIDATE="$SSH_OWN/sshd_config.new"
+SSH_OWN_PID="$SSH_OWN/sshd.pid"
+SSH_HOST_KEY="$SSH_ETC/ssh_host_ed25519_key"
 # How often to look for an address, 2 seconds apart: Wi-Fi often connects some seconds after the menu is up.
 SSH_LOOKS=8
 [ -n "$FS" ] && SSH_LOOKS="${RK3326_SSH_TEST_LOOKS:-1}"
@@ -2545,6 +2569,11 @@ ssh_crash() {
 ssh_note() { # text
   mkdir -p "$CARD" 2>/dev/null
   printf '%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" >> "$CARD/handheld-changes.txt"
+}
+
+# The same note, written only when the list does not have it yet: a fact about the system, not an event.
+ssh_note_once() { # text
+  grep -qF -- "$1" "$CARD/handheld-changes.txt" 2>/dev/null || ssh_note "$1"
 }
 
 # Reads the request. Returns 1 when there is none, or when it is not exactly the shape the desktop writes.
@@ -2591,17 +2620,22 @@ ssh_wish_on_today() {
   return 1
 }
 
-# The parts this stage needs are all there. A system that is not known (no sshd, no service unit, no Include line)
-# gets nothing written at all.
-ssh_system_known() {
-  command -v sshd >/dev/null 2>&1 || return 1
+# The parts this stage needs are all there. A system that is not known (no sshd, no system settings file, no service
+# unit, no home folder) gets nothing written at all.
+ssh_parts_known() {
+  # sshd starts itself again on its own (it re-executes), so it must be run by its full path.
+  SSHD_BIN=$(command -v sshd 2>/dev/null) || return 1
+  case "$SSHD_BIN" in /*) ;; *) return 1 ;; esac
   [ -f "$SSH_MAIN" ] && [ ! -L "$SSH_MAIN" ] || return 1
-  grep -Eq '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/\*\.conf' "$SSH_MAIN" || return 1
-  [ -d "$SSH_ETC/sshd_config.d" ] && [ ! -L "$SSH_ETC/sshd_config.d" ] || return 1
   [ -f "$FS/lib/systemd/system/ssh.service" ] || [ -f "$FS/usr/lib/systemd/system/ssh.service" ] ||
     [ -f "$FS/etc/systemd/system/ssh.service" ] || return 1
   [ -d "$SSH_HOME" ] && [ ! -L "$SSH_HOME" ] || return 1
   return 0
+}
+
+# True when the system's settings read our settings file through their own Include line (newer OpenSSH, dArkOS).
+ssh_has_include() {
+  grep -Eq '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/\*\.conf' "$SSH_MAIN"
 }
 
 ssh_marked_line() { printf '%s %s' "$SSH_KEYLINE" "$SSH_TAG"; }
@@ -2646,7 +2680,8 @@ ssh_write_dropin() {
   {
     printf '%s\n' "$SSH_HEADER"
     printf '%s\n' 'PasswordAuthentication no' 'KbdInteractiveAuthentication no' 'PermitRootLogin no' \
-      'PubkeyAuthentication yes' 'AllowUsers ark'
+      'PubkeyAuthentication yes' 'AllowUsers ark' 'AllowTcpForwarding no' 'AllowAgentForwarding no' 'GatewayPorts no' \
+      'PermitTunnel no' 'X11Forwarding no'
   } > "$tmp" || { rm -f -- "$tmp"; return 1; }
   flush "$tmp"
   mv -f -- "$tmp" "$SSH_DROPIN" || { rm -f -- "$tmp"; return 1; }
@@ -2654,17 +2689,22 @@ ssh_write_dropin() {
   return 0
 }
 
-# The effective settings, as sshd itself reads them with our file in place.
-ssh_effective_ok() {
-  local out
-  # Asked for user ark from another computer, so a Match block in the system's own file counts too.
-  out=$(timeout 10 sshd -T -f "$SSH_MAIN" -C user=ark,host=other,addr=192.0.2.1 2>/dev/null) || return 1
+# The effective settings, as sshd itself reads them from the file given ($1).
+ssh_effective_ok() { # settings file
+  local out want
+  # Asked for user ark from another computer, so a Match block in the file counts too.
+  out=$(timeout 10 sshd -T -f "$1" -C user=ark,host=other,addr=192.0.2.1 2>/dev/null) || return 1
   printf '%s\n' "$out" | grep -qx 'passwordauthentication no' || return 1
   # The second way to type a password. Older versions of sshd call it by its older name.
   printf '%s\n' "$out" | grep -Eqx '(kbdinteractive|challengeresponse)authentication no' || return 1
   printf '%s\n' "$out" | grep -Eqx '(kbdinteractive|challengeresponse)authentication yes' && return 1
   printf '%s\n' "$out" | grep -qx 'permitrootlogin no' || return 1
   printf '%s\n' "$out" | grep -qx 'allowusers ark' || return 1
+  printf '%s\n' "$out" | grep -qx 'pubkeyauthentication yes' || return 1
+  # No forwarding of any kind, and no tunnels.
+  for want in allowtcpforwarding allowagentforwarding gatewayports permittunnel x11forwarding; do
+    printf '%s\n' "$out" | grep -qx "$want no" || return 1
+  done
   return 0
 }
 
@@ -2693,17 +2733,118 @@ ssh_write_answer() { # on|off
     ssh_note "SSH is on, but the address or host key could not be read, so the desktop app was not told."
     return 0
   fi
-  printf 'format=1\nstate=on\naddress=%s\nport=22\nfingerprint=%s\nday=%s\n' "$addr" "$fp" "$day" > "$tmp" || { rm -f -- "$tmp"; return 1; }
+  printf 'format=1\nstate=on\naddress=%s\nport=%s\nfingerprint=%s\nday=%s\n' "$addr" "$SSH_PORT_USED" "$fp" "$day" > "$tmp" || { rm -f -- "$tmp"; return 1; }
   flush "$tmp"
   mv -f -- "$tmp" "$SSH_ANSWER"
   return 0
 }
 
+# The key line and the ark user's .ssh folder, with each piece journaled first. Returns 1 when that failed.
+ssh_put_key() {
+  if ! [ -d "$SSH_DIR" ]; then
+    journal sshdir ssh "$SSH_DIR" || return 1
+    mkdir -p -- "$SSH_DIR" || return 1
+    chmod 700 -- "$SSH_DIR" 2>/dev/null
+    chown --reference="$SSH_HOME" -- "$SSH_DIR" 2>/dev/null
+  fi
+  if ! ssh_key_present; then
+    ssh_add_key || return 1
+    [ -f "$SSH_AUTH" ] && chown --reference="$SSH_HOME" -- "$SSH_AUTH" 2>/dev/null
+    chmod 600 -- "$SSH_AUTH" 2>/dev/null
+  fi
+  return 0
+}
+
+# The port the system's sshd listens on: its first "Port" line, or 22 when there is none.
+ssh_port_read() {
+  local p
+  p=$(awk 'tolower($1) == "port" && $2 ~ /^[0-9]+$/ { print $2; exit }' "$SSH_MAIN" 2>/dev/null)
+  [ -n "$p" ] || p=22
+  case "$p" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$p" -ge 1 ] && [ "$p" -le 65535 ] || return 1
+  SSH_PORT_USED=$p
+  return 0
+}
+
+# True when something listens on the port. In a test root, a marker file (run/test-busy-PORT) stands for another
+# program, and the system's service counts while it is running. Otherwise the kernel's list of listening sockets.
+ssh_port_busy() { # port
+  local hex
+  if [ -n "$FS" ]; then
+    [ -e "$FS/run/test-busy-$1" ] && return 0
+    [ "$1" = "$SSH_PORT_USED" ] && systemctl is-active -q ssh.service 2>/dev/null && return 0
+    return 1
+  fi
+  local f
+  # The port is the last four hex digits of the local address; state 0A is LISTEN. Each file is read on its own, since
+  # a system without IPv6 has no tcp6 file.
+  printf -v hex '%04X' "$1"
+  for f in /proc/net/tcp /proc/net/tcp6; do
+    [ -r "$f" ] || continue
+    awk -v h="$hex" '$4 == "0A" && substr($2, length($2) - 3) == h { found = 1 } END { exit !found }' "$f" && return 0
+  done
+  return 1
+}
+
+# True when the process id ($1) is ours: its command line names our settings file.
+ssh_own_running() { # pid
+  [ -r "/proc/$1/cmdline" ] && tr '\0' ' ' < "/proc/$1/cmdline" | grep -qF -- "$SSH_OWN_CONF"
+}
+
+# Stops our own copy of the service, from the id in its pid file, only when that process is ours. Waits up to 5 seconds.
+ssh_own_stop() {
+  local pid i
+  [ -f "$SSH_OWN_PID" ] && [ ! -L "$SSH_OWN_PID" ] || return 0
+  pid=$(head -c 12 -- "$SSH_OWN_PID" | tr -d '\n')
+  case "$pid" in ''|*[!0-9]*) return 0 ;; esac
+  ssh_own_running "$pid" || return 0
+  kill -TERM "$pid" 2>/dev/null
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    ssh_own_running "$pid" || return 0
+    sleep 0.5
+  done
+  kill -KILL "$pid" 2>/dev/null
+  ssh_own_running "$pid" && return 1
+  return 0
+}
+
+# Our complete settings for one start: nothing is taken from the system's file except the port and the host key.
+# The older name ChallengeResponseAuthentication is used: OpenSSH 8.0 (original ArkOS) knows it and the newer name,
+# and so does every older release, which only knows this one. Newer releases still read it.
+ssh_write_own_config() { # file
+  printf '%s\n' "$SSH_HEADER" \
+    '# Our own complete settings for one start. The system'"'"'s sshd_config is not used.' \
+    "Port $SSH_PORT_USED" \
+    "HostKey $SSH_HOST_KEY" \
+    "PidFile $SSH_OWN_PID" \
+    'LogLevel INFO' \
+    'SyslogFacility AUTH' \
+    'LoginGraceTime 30' \
+    'StrictModes yes' \
+    'MaxAuthTries 3' \
+    'PubkeyAuthentication yes' \
+    'AuthorizedKeysFile .ssh/authorized_keys' \
+    'PasswordAuthentication no' \
+    'ChallengeResponseAuthentication no' \
+    'PermitEmptyPasswords no' \
+    'PermitRootLogin no' \
+    'AllowUsers ark' \
+    'UsePAM yes' \
+    'X11Forwarding no' \
+    'AllowTcpForwarding no' \
+    'AllowAgentForwarding no' \
+    'GatewayPorts no' \
+    'PermitTunnel no' \
+    'PermitUserEnvironment no' \
+    'PrintMotd no' \
+    'UseDNS no' > "$1"
+}
+
+# Decides which way this system's SSH is set up. Nothing is written for a system that is not known.
 ssh_turn_on() {
-  local active=0 was_on=0
-  if ! ssh_system_known; then
+  if ! ssh_parts_known; then
     # Said once, not at every start.
-    grep -qF -- "$SSH_UNKNOWN" "$CARD/handheld-changes.txt" 2>/dev/null || ssh_note "$SSH_UNKNOWN"
+    ssh_note_once "$SSH_UNKNOWN"
     return 0
   fi
   # sshd checks its privilege-separation folder even for its own tests. systemd makes that folder only when the ssh
@@ -2711,18 +2852,20 @@ ssh_turn_on() {
   [ -d "$FS/run/sshd" ] || mkdir -m 755 -- "$FS/run/sshd" 2>/dev/null
   # The request holds one key. A key added for another computer goes first, so an old computer cannot keep connecting.
   if ssh_other_key_added; then ssh_turn_off; fi
+  if ssh_has_include; then
+    ssh_turn_on_include
+  else
+    ssh_turn_on_own
+  fi
+  return 0
+}
+
+# A system whose settings include ours (dArkOS and newer): our file in sshd_config.d, the service restarted.
+ssh_turn_on_include() {
+  local was_on=0
+  [ -d "$SSH_ETC/sshd_config.d" ] && [ ! -L "$SSH_ETC/sshd_config.d" ] || { ssh_note "$SSH_UNKNOWN"; return 0; }
   entry_exists ssh sshsvc ssh.service && was_on=1
-  if ! [ -d "$SSH_DIR" ]; then
-    journal sshdir ssh "$SSH_DIR" || return 0
-    mkdir -p -- "$SSH_DIR" || return 0
-    chmod 700 -- "$SSH_DIR" 2>/dev/null
-    chown --reference="$SSH_HOME" -- "$SSH_DIR" 2>/dev/null
-  fi
-  if ! ssh_key_present; then
-    ssh_add_key || { ssh_turn_off; return 0; }
-    [ -f "$SSH_AUTH" ] && chown --reference="$SSH_HOME" -- "$SSH_AUTH" 2>/dev/null
-    chmod 600 -- "$SSH_AUTH" 2>/dev/null
-  fi
+  ssh_put_key || { ssh_turn_off; return 0; }
   if ! { [ -f "$SSH_DROPIN" ] && head -n 1 -- "$SSH_DROPIN" | grep -qxF -- "$SSH_HEADER"; }; then
     ssh_write_dropin || { ssh_turn_off; return 0; }
   fi
@@ -2732,13 +2875,14 @@ ssh_turn_on() {
     ssh_turn_off
     return 0
   fi
-  if ! ssh_effective_ok; then
+  if ! ssh_effective_ok "$SSH_MAIN"; then
     ssh_note "SSH did not start with password login off, so SSH was left off."
     ssh_turn_off
     return 0
   fi
   ssh_crash test-passed
   if ! entry_exists ssh sshsvc ssh.service; then
+    local active=0
     systemctl is-active -q ssh.service 2>/dev/null && active=1
     journal sshsvc ssh ssh.service "$([ "$active" = 1 ] && echo was-on || echo was-off)" || return 0
   fi
@@ -2751,6 +2895,91 @@ ssh_turn_on() {
   ssh_crash started
   ssh_write_answer on
   [ "$was_on" = 1 ] || ssh_note "SSH is on for this computer's key, with password login off."
+  return 0
+}
+
+# A system with no Include line (original ArkOS, OpenSSH 8.0): our own copy of the service, for this start only.
+# Order: the folder is journaled, then the settings are written and tested, and only then the key, the port check
+# and the change of service. A failed test or a busy port takes back what was written, and says why. The system's
+# sshd_config and its enabled state are never touched; the system service is stopped only while ours runs.
+ssh_turn_on_own() {
+  local sys_active=0 was_own=0
+  if ! [ -f "$SSH_HOST_KEY" ] || [ -L "$SSH_HOST_KEY" ]; then
+    ssh_note_once "SSH could not be set up: this system has no SSH host key. Nothing was changed."
+    return 0
+  fi
+  if ! ssh_port_read; then
+    ssh_note_once "SSH could not be set up: the port in sshd_config is not a number. Nothing was changed."
+    return 0
+  fi
+  entry_exists ssh sshrun "$SSH_OWN_PID" && was_own=1
+  if ! entry_exists ssh sshown "$SSH_OWN"; then
+    journal sshown ssh "$SSH_OWN" - - || { ssh_note "SSH could not be set up: the change could not be written down. Nothing was changed."; return 0; }
+  fi
+  mkdir -p -- "$SSH_OWN" && chmod 700 -- "$SSH_OWN" || { ssh_turn_off; return 0; }
+  ssh_crash own-folder
+  ssh_write_own_config "$SSH_OWN_CANDIDATE" || { ssh_turn_off; return 0; }
+  # Tested before anything else changes: sshd's own test, then its effective settings.
+  if ! timeout 10 sshd -t -f "$SSH_OWN_CANDIDATE" >/dev/null 2>&1; then
+    ssh_note "The SSH settings for this start did not pass sshd's own test, so SSH was left off. The system's file was not changed."
+    ssh_turn_off
+    return 0
+  fi
+  if ! ssh_effective_ok "$SSH_OWN_CANDIDATE"; then
+    ssh_note "SSH did not start with password login off, so SSH was left off. The system's file was not changed."
+    ssh_turn_off
+    return 0
+  fi
+  ssh_crash candidate-tested
+  systemctl is-active -q ssh.service 2>/dev/null && sys_active=1
+  if [ "$sys_active" = 0 ] && ssh_port_busy "$SSH_PORT_USED"; then
+    ssh_note "Port $SSH_PORT_USED is in use by another program, so SSH was left off. The system's file was not changed."
+    ssh_turn_off
+    return 0
+  fi
+  ssh_put_key || { ssh_turn_off; return 0; }
+  mv -f -- "$SSH_OWN_CANDIDATE" "$SSH_OWN_CONF" || { ssh_turn_off; return 0; }
+  ssh_crash own-conf
+  if ! entry_exists ssh sshsvc ssh.service; then
+    journal sshsvc ssh ssh.service "$([ "$sys_active" = 1 ] && echo was-on || echo was-off)" || { ssh_turn_off; return 0; }
+  fi
+  ssh_crash svc-journal
+  if [ "$sys_active" = 1 ]; then
+    if ! timeout 15 systemctl stop ssh.service >/dev/null 2>&1; then
+      ssh_note "The system's SSH service did not stop, so SSH was left off."
+      ssh_turn_off
+      return 0
+    fi
+    ssh_crash svc-stopped
+    local i
+    for i in 1 2 3 4 5 6 7 8 9 10; do ssh_port_busy "$SSH_PORT_USED" || break; sleep 1; done
+    if ssh_port_busy "$SSH_PORT_USED"; then
+      ssh_note "Port $SSH_PORT_USED stayed busy after the system's SSH service stopped, so SSH was left off."
+      ssh_turn_off
+      return 0
+    fi
+  fi
+  # Our service, started in the background by sshd itself. Its pid file is the only record of the process.
+  entry_exists ssh sshrun "$SSH_OWN_PID" || journal sshrun ssh "$SSH_OWN_PID" - - || { ssh_turn_off; return 0; }
+  ssh_crash run-journal
+  rm -f -- "$SSH_OWN_PID"
+  timeout 15 "$SSHD_BIN" -f "$SSH_OWN_CONF" >/dev/null 2>&1
+  local ok=0 look pid
+  for look in 1 2 3 4 5; do
+    pid=$(head -c 12 -- "$SSH_OWN_PID" 2>/dev/null | tr -d '\n')
+    if [ -n "$pid" ] && [[ "$pid" =~ ^[0-9]+$ ]] && ssh_own_running "$pid"; then ok=1; break; fi
+    sleep 1
+  done
+  # On a real system the port must also be listening. A test root has no such socket, so its check is the process.
+  if [ "$ok" = 1 ] && [ -z "$FS" ] && ! ssh_port_busy "$SSH_PORT_USED"; then ok=0; fi
+  ssh_crash started
+  if [ "$ok" != 1 ]; then
+    ssh_note "Our SSH service did not start on port $SSH_PORT_USED, so SSH was left off and the system's service was put back."
+    ssh_turn_off
+    return 0
+  fi
+  ssh_write_answer on
+  [ "$was_own" = 1 ] || ssh_note "SSH is on for this computer's key, with password login off. The system's SSH service is stopped while it runs."
   return 0
 }
 
