@@ -190,7 +190,8 @@ function trimNumber(n: number): string {
  */
 export function judgeCard(step: NewCardStep, card: CardSeen, ctx: NewCardsContext): { ok: true; why: string } | { ok: false; why: string } {
   if (!card.readable) {
-    return { ok: false, why: "I couldn't read this card. Nothing was changed on it. Take it out and put it in again." }
+    // Not "nothing was changed": a write may have started before the card went unreadable.
+    return { ok: false, why: "I couldn't read this card. Take it out and put it in again." }
   }
   if (card.isOldCard === 'unknown') {
     return { ok: false, why: "I couldn't tell whether this is your old card, so I won't use it. Nothing was changed on it." }
@@ -283,6 +284,8 @@ export function nextState(state: NewCardsState, event: NewCardsEvent, ctx: NewCa
     if (s.step === 'into-handheld' || s.step === 'compare') return s
     if (s.phase === 'working') return s
     if (s.phase === 'done' || s.phase === 'skipped') return s
+    // A card taken out while it worked keeps the words of how far it was written, until it is put back and read.
+    if (s.phase === 'pulled' && !event.card.readable) return s
     const judged = judgeCard(s.step, event.card, ctx)
     if (!judged.ok) return { ...s, phase: 'card-refused', card: null, eraseTyped: false, reason: judged.why }
     const sameCardAgain = event.card.isAcceptedCard === true && s.card !== null && s.eraseTyped
