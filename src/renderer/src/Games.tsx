@@ -1,5 +1,6 @@
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { REGIONS } from '../../core/duplicates'
+import { factsLine } from '../../core/facts-line'
 import { useDuplicateCopies } from './useDuplicateCopies'
 import { describeFilters, matchGames, searchGames } from '../../core/search'
 import { FilterPanel, ActiveChips } from './games/FilterPanel'
@@ -678,11 +679,9 @@ function GameRow({
     >
       <div>
         <span className="row-name">{game.title}</span>
-        {(showName || folder) && (
-          <span className="muted small block">
-            {[folder ? `in ${folder}` : null, showName ? game.fileName : null].filter(Boolean).join(' · ')}
-          </span>
-        )}
+        <span className="muted small block">
+          {[folder ? `in ${folder}` : null, factsLine(game), showName ? game.fileName : null].filter(Boolean).join(' · ')}
+        </span>
       </div>
       <span className="row-side">
         {game.hasSave && <span className="muted figure">Has a save</span>}
