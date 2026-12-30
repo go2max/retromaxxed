@@ -88,19 +88,21 @@ export const hex64 = (v: unknown): v is string => typeof v === 'string' && /^[0-
 function validPartition(p: unknown): p is Partition {
   if (!isRecord(p)) return false
   const keys = Object.keys(p).sort().join(',')
-  if (keys !== 'filesystem,label,mountPath,size') return false
+  // The volume id is optional: a job without one is checked as before, and one with it must be a short text.
+  if (keys !== 'filesystem,label,mountPath,size' && keys !== 'filesystem,label,mountPath,size,volumeId') return false
   return (p.label === null || text(p.label, 256)) &&
     (p.filesystem === null || text(p.filesystem, 64)) &&
     (p.mountPath === null || text(p.mountPath, 4096)) &&
-    (p.size === null || safeInt(p.size, 0, MAX_CARD_BYTES))
+    (p.size === null || safeInt(p.size, 0, MAX_CARD_BYTES)) &&
+    (p.volumeId === undefined || p.volumeId === null || text(p.volumeId, 128))
 }
 
 /**
- * The partition fields a job carries: exactly the four the helper checks (validPartition). The OS listing adds more (the
+ * The partition fields a job carries: exactly the five the helper checks (validPartition), volume id included. The OS listing adds more (the
  * device name, the real label): those stay in the app, so a job the helper would refuse is never written.
  */
 export function jobPartitions(list: Partition[]): Partition[] {
-  return list.map((p) => ({ label: p.label, filesystem: p.filesystem, size: p.size, mountPath: p.mountPath }))
+  return list.map((p) => ({ label: p.label, filesystem: p.filesystem, size: p.size, mountPath: p.mountPath, volumeId: p.volumeId ?? null }))
 }
 
 export function validPartitions(list: unknown): list is Partition[] {

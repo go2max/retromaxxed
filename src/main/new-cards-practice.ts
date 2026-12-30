@@ -83,30 +83,33 @@ async function chunkedCopy(
   progress: WorkProgress,
   signal: AbortSignal,
   pulled: () => boolean
-): Promise<'done' | 'stopped' | 'pulled'> {
+): Promise<{ result: 'done' | 'stopped' | 'pulled'; done: number }> {
   const src = await open(from, 'r')
   const dst = await open(to, 'w')
   try {
     const buffer = Buffer.alloc(CHUNK)
     let done = 0
     while (done < bytes) {
-      if (signal.aborted) return 'stopped'
-      if (pulled()) return 'pulled'
+      if (signal.aborted) return { result: 'stopped', done }
+      if (pulled()) return { result: 'pulled', done }
       const want = Math.min(CHUNK, bytes - done)
       const { bytesRead } = await src.read(buffer, 0, want, done)
-      if (bytesRead !== want) return 'stopped'
+      if (bytesRead !== want) return { result: 'stopped', done }
       await dst.write(buffer, 0, want, done)
       done += want
       progress({ stage, done, total: bytes } as Parameters<WorkProgress>[0])
       await sleep(PAUSE_MS * 2)
     }
     await dst.sync()
-    return 'done'
+    return { result: 'done', done }
   } finally {
     await src.close()
     await dst.close()
   }
 }
+
+/** The practice copy's own account: nothing written before the first byte, partly written after it. */
+const writtenTouched = (written: number): 'no' | 'partly' => (written > 0 ? 'partly' : 'no')
 
 /** SHA-256 of the first `bytes` of a file: the part that was written, not the rest of a bigger card. */
 async function fileHash(path: string, bytes?: number): Promise<string | null> {
@@ -136,20 +139,20 @@ export function makePracticeWork(folder: string, pulled: (id: string) => boolean
       return (await firstMbHash(copy.file)) === copy.head
     },
     async copyOld(drive, _folder, progress, signal): Promise<WorkOutcome> {
-      if (pulled(drive.id)) return { status: 'pulled' }
-      const result = await chunkedCopy(pathOf(drive.id), copyPath, drive.size ?? 0, 'reading', progress, signal, () => pulled(drive.id))
-      if (result !== 'done') return result === 'pulled' ? { status: 'pulled' } : { status: 'stopped' }
+      if (pulled(drive.id)) return { status: 'pulled', touched: 'no' }
+      const { result } = await chunkedCopy(pathOf(drive.id), copyPath, drive.size ?? 0, 'reading', progress, signal, () => pulled(drive.id))
+      if (result !== 'done') return result === 'pulled' ? { status: 'pulled', touched: 'no' } : { status: 'stopped', touched: 'no' }
       const head = await firstMbHash(copyPath)
       const checked = (await fileHash(copyPath)) === (await fileHash(pathOf(drive.id)))
       return { status: 'done', checked, head, file: copyPath }
     },
     async writeSystem(drive, copy: CopyRef, progress, signal): Promise<WorkOutcome> {
-      if (pulled(drive.id)) return { status: 'pulled' }
+      if (pulled(drive.id)) return { status: 'pulled', touched: 'no' }
       // The same refusal as the real write (src/main/new-cards.ts): the old card is never written over.
       // Practice ids are not device ids, so only the old-card rule is used here (the flash rules need device ids).
-      if (isOldCardRefused(copy.source, drive)) return { status: 'failed', reason: 'source-card' }
-      const result = await chunkedCopy(copy.file, pathOf(drive.id), copy.cardBytes, 'writing', progress, signal, () => pulled(drive.id))
-      if (result !== 'done') return result === 'pulled' ? { status: 'pulled' } : { status: 'stopped' }
+      if (isOldCardRefused(copy.source, drive)) return { status: 'failed', reason: 'source-card', touched: 'no' }
+      const { result, done: written } = await chunkedCopy(copy.file, pathOf(drive.id), copy.cardBytes, 'writing', progress, signal, () => pulled(drive.id))
+      if (result !== 'done') return result === 'pulled' ? { status: 'pulled', touched: writtenTouched(written) } : { status: 'stopped', touched: writtenTouched(written) }
       // Only the written part is compared: the card can be bigger than the copy.
       const checked = (await fileHash(copy.file, copy.cardBytes)) === (await fileHash(pathOf(drive.id), copy.cardBytes))
       writtenPractice.add(drive.id)
@@ -157,11 +160,11 @@ export function makePracticeWork(folder: string, pulled: (id: string) => boolean
     },
     async writeGames(drive, _copy, _opts, progress, signal): Promise<WorkOutcome> {
       // The practice games card gets a small made-up games file, not the old card's content.
-      if (pulled(drive.id)) return { status: 'pulled' }
+      if (pulled(drive.id)) return { status: 'pulled', touched: 'no' }
       const games = join(folder, 'practice-games.bin')
       await writeFile(games, Buffer.alloc(2 * CHUNK, 0x47))
-      const result = await chunkedCopy(games, pathOf(drive.id), 2 * CHUNK, 'writing', progress, signal, () => pulled(drive.id))
-      if (result !== 'done') return result === 'pulled' ? { status: 'pulled' } : { status: 'stopped' }
+      const { result, done: written } = await chunkedCopy(games, pathOf(drive.id), 2 * CHUNK, 'writing', progress, signal, () => pulled(drive.id))
+      if (result !== 'done') return result === 'pulled' ? { status: 'pulled', touched: writtenTouched(written) } : { status: 'stopped', touched: writtenTouched(written) }
       const checked = (await fileHash(games, 2 * CHUNK)) === (await fileHash(pathOf(drive.id), 2 * CHUNK))
       return { status: 'done', checked, head: null }
     },

@@ -14,6 +14,7 @@
  */
 
 import { NOT_PERMITTED_TEXT } from './flash/mac-access-words'
+import { touchedSentence, type Touched } from './touched'
 
 /**
  * The switch for real writes in this flow (copy, system card, games card, eject). On: the start page leads to the
@@ -110,9 +111,9 @@ export type NewCardsEvent =
   | { type: 'start' }
   | { type: 'progress'; progress: CopyProgress }
   | { type: 'finished'; checked: boolean }
-  | { type: 'failed'; reason: 'read-error' | 'write-error' | 'check-mismatch' | 'no-room' | 'not-available' | 'look-missing' | 'source-card' | 'not-permitted' | 'other' }
-  | { type: 'stop' }
-  | { type: 'card-removed' }
+  | { type: 'failed'; reason: 'read-error' | 'write-error' | 'check-mismatch' | 'no-room' | 'not-available' | 'look-missing' | 'source-card' | 'not-permitted' | 'other'; touched: Touched }
+  | { type: 'stop'; touched?: Touched }
+  | { type: 'card-removed'; touched?: Touched }
   | { type: 'password-declined' }
   | { type: 'eject'; ok: boolean }
   | { type: 'skip' }
@@ -261,7 +262,7 @@ export function nextState(state: NewCardsState, event: NewCardsEvent, ctx: NewCa
 
   // Actions that stop everything on the card: the consent and the card are forgotten.
   if (event.type === 'card-removed') {
-    if (s.phase === 'working') return { ...s, phase: 'pulled', eraseTyped: false, card: null, progress: null, reason: 'The card was taken out while it was working. Nothing else was touched. Put the same card back in, then press the button on this page.' }
+    if (s.phase === 'working') return { ...s, phase: 'pulled', eraseTyped: false, card: null, progress: null, reason: `The card was taken out while it was working. ${touchedSentence(event.touched ?? 'unknown')} Put the same card back in, then press the button on this page.` }
     return { ...s, phase: s.oldCopyReady && s.step === 'old-card' ? s.phase : 'waiting-for-card', card: null, eraseTyped: false, progress: null, reason: '' }
   }
   if (event.type === 'app-restarted') {
@@ -288,7 +289,7 @@ export function nextState(state: NewCardsState, event: NewCardsEvent, ctx: NewCa
     if (sameCardAgain && (s.phase === 'stopped' || s.phase === 'declined' || s.phase === 'failed' || s.phase === 'needs-erase' || s.phase === 'eject-failed')) {
       return { ...s, card: event.card, reason: judged.why }
     }
-    if (s.step === 'old-card' || (s.step === 'system-card' && ctx.lookPending === true) || (s.step === 'games-card' && ctx.gamesPending === true && event.card.isGamesCardOfThisRun === true)) {
+    if (s.step === 'old-card' || (s.step === 'system-card' && ctx.lookPending === true && event.card.isSystemCardOfThisRun === true) || (s.step === 'games-card' && ctx.gamesPending === true && event.card.isGamesCardOfThisRun === true)) {
       return { ...s, phase: 'ready', card: event.card, eraseTyped: false, reason: judged.why, progress: null }
     }
     return { ...s, phase: 'needs-erase', card: event.card, eraseTyped: false, reason: judged.why, progress: null }
@@ -365,20 +366,23 @@ export function nextState(state: NewCardsState, event: NewCardsEvent, ctx: NewCa
     if (s.phase !== 'working') return s
     if (event.reason === 'no-room') return { ...s, phase: 'no-room', progress: null, reason: 'The card or the folder ran out of room. Nothing else was touched.' }
     const why = {
-      'read-error': "I couldn't read the card all the way through. Nothing is used from it. Start again.",
-      'write-error': 'The card could not be written. Start again with the same card.',
-      'check-mismatch': 'The card did not match when it was read back. Start again.',
-      'not-available': 'Writing is switched off in this version of the app, so nothing was written. Nothing on the card was changed.',
-      'source-card': 'This is your old card, so nothing was written to it. Put in a new card. Nothing on the card was changed.',
+      'read-error': "I couldn't read the card all the way through. Nothing is used from it.",
+      'write-error': 'The card could not be written.',
+      'check-mismatch': 'The card did not match when it was read back.',
+      'not-available': 'Writing is switched off in this version of the app.',
+      'source-card': 'This is your old card, so it is not written to. Put in a new card.',
       'not-permitted': NOT_PERMITTED_TEXT,
-      'look-missing': "The look of the menu didn't copy completely: the themes are missing on the new card. It is not called ready. Start again with the same card.",
-      other: 'Something went wrong. The card is not used. Start again.'
+      'look-missing': "The look of the menu didn't copy completely: the themes are missing on the new card. It is not called ready.",
+      other: 'Something went wrong.'
     }[event.reason]
-    return { ...s, phase: 'failed', progress: null, reason: why }
+    // The Mac's permission text already says that nothing was written: it is shown as it is (the helper never changes the card for it).
+    if (event.reason === 'not-permitted') return { ...s, phase: 'failed', progress: null, reason: why }
+    return { ...s, phase: 'failed', progress: null, reason: `${why} ${touchedSentence(event.touched)}` }
   }
 
   if (event.type === 'stop') {
     if (s.phase !== 'working') return s
+    if (event.touched) return { ...s, phase: 'stopped', progress: null, eraseTyped: s.eraseTyped, reason: `Stopped. ${touchedSentence(event.touched)}` }
     return { ...s, phase: 'stopped', progress: null, eraseTyped: s.eraseTyped, reason: STOPPED[s.step] ?? 'Stopped.' }
   }
 
@@ -475,7 +479,7 @@ export function pageFor(state: NewCardsState): PageView {
   const noCardYet = state.card === null && (state.phase === 'stopped' || state.phase === 'pulled' || state.phase === 'declined' || state.phase === 'failed')
   const needsCard = cardStep && (state.phase === 'waiting-for-card' || state.phase === 'card-refused' || noCardYet)
   // The Mac's removable-volume setting button shows only with the permission text on a failed step (mac-access-words.ts).
-  const macSettings = state.phase === 'failed' && state.reason === NOT_PERMITTED_TEXT
+  const macSettings = state.phase === 'failed' && state.reason.startsWith(NOT_PERMITTED_TEXT)
   const base = { step: state.step, stepNumber, title: TITLES[state.step], reason: state.reason, macSettings }
   const afterClosed = afterClosedText(state)
   const refused = state.phase === 'card-refused'
@@ -686,6 +690,9 @@ function cardButton(state: NewCardsState): PageView['button'] {
       return { id: 'eject-again', label: LABEL.eject, enabled: true }
     case 'done':
       return { id: 'next', label: LABEL.goOn, enabled: true }
+    // A system card whose look, or a games card whose games, go on: ready to go on, so the button must be there.
+    case 'ready':
+      return state.step === 'system-card' || state.step === 'games-card' ? { id: 'start', label: LABEL.goOn, enabled: state.card !== null } : null
     default:
       return null
   }
