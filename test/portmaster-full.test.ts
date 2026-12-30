@@ -524,7 +524,7 @@ describe('two History entries: undo order', () => {
     if (undo.status === 'partial') {
       expect(undo.files).toBe(0)
       expect(undo.left.length).toBeGreaterThan(0)
-      expect(undo.left[0]!.reason).toMatch(/Undo the newer change/)
+      expect(undo.left[0]!.reason).toMatch(/^Undo "Installed full offline PortMaster[^"]*" from .+ first/)
     }
     expect(await snapshot(root)).toEqual(afterInstall)
   })

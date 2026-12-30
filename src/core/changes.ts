@@ -3014,7 +3014,8 @@ async function laterClash(
     }
   }
   const mine = await changedPaths(root, record)
-  if (mine === null) return { path: here, reason: "This change's bulk list can't be read, so nothing was put back." }
+  // Its own list is missing or damaged: the undo itself refuses, with the clearer sentence, before anything is touched.
+  if (mine === null) return null
   const mineKeys = new Set(mine.map((p) => p.toLowerCase()))
   for (const other of scan.found) {
     const later = other.record
