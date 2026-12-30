@@ -1,8 +1,13 @@
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { listChanges, undoChange } from '../src/core/changes'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+// History records the app's version; the test has no Electron app.
+vi.mock('electron', () => ({ app: { getVersion: () => 'test', getPath: () => tmpdir() } }))
+import { applyStreamedFiles, listChanges, undoChange } from '../src/core/changes'
+import { crc32Update } from '../src/core/game-import'
+import { ToolBusyError } from '../src/core/tool-types'
 import { stageDrop, tool } from '../src/main/tools/game-importer'
 import type { LedgerEntry } from '../src/core/ledger'
 import type { ToolContext } from '../src/core/tool-types'
@@ -110,7 +115,7 @@ describe('a drop on the Games tab, end to end', () => {
     const one = await act('choose', { fromDrop: true })
     expect(one.items.map((i: { name: string }) => i.name)).toEqual(['First.gba'])
     await stageDrop(drive, [second])
-    const two = await act('choose', { fromDrop: true })
+    const two = await act('choose', { fromDrop: true, planId: one.planId })
     expect(two.items.map((i: { name: string }) => i.name).sort()).toEqual(['First.gba', 'Second.gba'])
   })
 
@@ -158,7 +163,7 @@ describe('a drop on the Games tab, end to end', () => {
     const done = await act('copy', { planId: plan.planId, choices: {}, zipFolders: [], anyway: [], testAfter: false })
     expect(done.undoable).toBe(true)
     const undone = await act('undo')
-    expect(undone).toEqual({ status: 'done', message: 'The games were taken back.' })
+    expect(undone).toEqual({ status: 'done', message: 'Taken back: the 1 game added by the last copy.' })
     expect(await readdir(join(card, 'gba'))).toEqual([])
     expect(await act('undo')).toEqual({ status: 'refused', reason: 'Nothing was added here to take back.' })
   })
@@ -190,5 +195,85 @@ describe('a drop on the Games tab, end to end', () => {
     expect(plan.needChoice.map((n: { ext: string }) => n.ext)).toEqual(['.zip'])
     // Nothing is unpacked: the card has no folder made from the zip.
     expect(await readdir(join(card, 'gba'))).toEqual([])
+  })
+
+  it('a drop from an earlier plan that was left is not added to: choose A, leave, drop B, only B is planned', async () => {
+    const a = join(computer, 'Left.gba')
+    const b = join(computer, 'New.gba')
+    await writeFile(a, 'left bytes')
+    await writeFile(b, 'new bytes')
+    await stageDrop(drive, [a])
+    await act('choose', { fromDrop: true })
+    // The person leaves the tool: the next drop comes with no plan on the screen.
+    await stageDrop(drive, [b])
+    const plan = await act('choose', { fromDrop: true })
+    expect(plan.items.map((i: { name: string }) => i.name)).toEqual(['New.gba'])
+  })
+
+  it('after a copy with an unclear file, the unclear file is kept and answering adds it', async () => {
+    const mario = join(computer, 'Mario.gba')
+    const bin = join(computer, 'Disc.bin')
+    await writeFile(mario, 'mario bytes')
+    await writeFile(bin, 'disc bytes')
+    await stageDrop(drive, [mario, bin])
+    const plan = await act('choose', { fromDrop: true })
+    const done = await act('copy', { planId: plan.planId, choices: {}, zipFolders: [], anyway: [], testAfter: false })
+    expect(done).toMatchObject({ status: 'done', copied: 1, undoText: 'Undo takes back the 1 game added just now.' })
+    expect(done.message).toBe('One file still needs a console.')
+    expect(done.next.needChoice.map((n: { ext: string }) => n.ext)).toEqual(['.bin'])
+    const answered = await act('plan', { planId: done.next.planId, choices: { '.bin': '3do' }, zipFolders: [], anyway: [] })
+    expect(answered.readyCount).toBe(1)
+    const added = await act('copy', { planId: done.next.planId, choices: { '.bin': '3do' }, zipFolders: [], anyway: [], testAfter: false })
+    expect(added).toMatchObject({ status: 'done', copied: 1 })
+    expect(await readFile(join(card, '3do', 'Disc.bin'), 'utf8')).toBe('disc bytes')
+    // Undo now takes back what was added last, the one game of the second copy.
+    const undone = await act('undo')
+    expect(undone.message).toBe('Taken back: the 1 game added by the last copy.')
+    expect(await readdir(join(card, '3do'))).toEqual([])
+    expect(await readFile(join(card, 'gba', 'Mario.gba'), 'utf8')).toBe('mario bytes')
+  })
+
+  it('Undo goes through the card busy flag: while something else writes, it is refused as busy', async () => {
+    await writeFile(join(computer, 'Busy.gba'), 'busy bytes')
+    await stageDrop(drive, [join(computer, 'Busy.gba')])
+    const plan = await act('choose', { fromDrop: true })
+    await act('copy', { planId: plan.planId, choices: {}, zipFolders: [], anyway: [], testAfter: false })
+    const busy = {
+      ...ctx(),
+      change: async () => {
+        throw new ToolBusyError()
+      },
+    } as unknown as ToolContext
+    await expect((tool.actions.undo as (c: ToolContext) => Promise<unknown>)(busy)).rejects.toBeInstanceOf(ToolBusyError)
+    // Nothing was taken back, so the normal Undo still works.
+    expect(await act('undo')).toMatchObject({ status: 'done' })
+  })
+
+  it('a copy undone in History first: the button says so in plain words and does not undo again', async () => {
+    await writeFile(join(computer, 'History.gba'), 'history bytes')
+    await stageDrop(drive, [join(computer, 'History.gba')])
+    const plan = await act('choose', { fromDrop: true })
+    await act('copy', { planId: plan.planId, choices: {}, zipFolders: [], anyway: [], testAfter: false })
+    const id = (await listChanges(drive)).find((c) => c.state === 'done')!.id
+    expect((await undoChange(drive, id)).status).toBe('done')
+    expect(await act('undo')).toEqual({ status: 'refused', reason: 'These games were already taken back in History.' })
+  })
+
+  it('after another change on the card, the button does not take back the older copy', async () => {
+    await writeFile(join(computer, 'Older.gba'), 'older bytes')
+    await stageDrop(drive, [join(computer, 'Older.gba')])
+    const plan = await act('choose', { fromDrop: true })
+    await act('copy', { planId: plan.planId, choices: {}, zipFolders: [], anyway: [], testAfter: false })
+    const bytes = Buffer.from('other bytes')
+    let crc = 0
+    crc = crc32Update(crc, bytes)
+    await applyStreamedFiles(
+      drive,
+      [{ path: 'gba/Other.gba', bytes: bytes.length, crc32: crc, open: async () => (async function* () { yield bytes })() }],
+      'Other change'
+    )
+    const refused = await act('undo')
+    expect(refused).toEqual({ status: 'refused', reason: 'Something else was changed on this card since. Take that back first, or undo in History.' })
+    expect(await readFile(join(card, 'gba', 'Older.gba'), 'utf8')).toBe('older bytes')
   })
 })

@@ -10,7 +10,8 @@ import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { lstat, open, readdir, readFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
-import { applyStreamedFiles, undoChange } from '../../core/changes'
+import { applyStreamedFiles, listChanges } from '../../core/changes'
+import { undoAndRecord } from '../record'
 import { applyZipsToPlan, makeCheckedZip, percentSaved, zipOffered, type MadeZip } from '../../core/game-save-zip'
 import { rm, mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -69,8 +70,8 @@ interface Staged {
   leftOut: LeftOut[]
 }
 
-/** The change of the last copy for each card, for Undo. Never sent to the window. */
-const lastAdded = new Map<string, string>()
+/** The last copy of each card, for Undo: its change and how many games it added. Never sent to the window. */
+const lastAdded = new Map<string, { changeId: string; games: number }>()
 
 /** The last drop for each card, until the Add games tool looks at it. Never sent to the window. */
 const stagedDrops = new Map<string, Staged>()
@@ -331,7 +332,10 @@ const choose: ToolAction = async (context, args) => {
       const line = leftOutLine(staged.leftOut)
       return { status: 'refused', reason: `No game files were found in what was dropped.${line ? ` ${line}` : ''}` }
     }
-    const open = sessions.get(context.drive.id)
+    // Only the plan on the screen now may be added to. Without its planId (a new drop, after leaving or Drop more), the drop starts fresh.
+    const asPlan = (args as { planId?: unknown } | null)?.planId
+    const current = sessions.get(context.drive.id)
+    const open = current && typeof asPlan === 'string' && asPlan === current.planId ? current : undefined
     const before = open && open.partition.mountPath === root ? open.picks.map((p) => ({ abs: p.abs, hint: p.hint })) : []
     const seen = new Set(before.map((p) => p.abs))
     picked = [...before, ...staged.files.filter((f) => !seen.has(f.abs)).map((f) => ({ abs: f.abs, hint: f.folderHint }))]
@@ -682,11 +686,24 @@ const copy: ToolAction = async (context, args) => {
   const anywayNote = anywayCopied.length > 0 ? ` ${files(anywayCopied.length)} ${anywayCopied.length === 1 ? 'was' : 'were'} copied although scanners warned. History says how many.` : ''
   if (testAfter === true) startTestsAfter(context, session, ready, copiedRels)
   if (outcome.status === 'done') {
-    lastAdded.set(drive.id, outcome.changeId)
+    lastAdded.set(drive.id, { changeId: outcome.changeId, games: copiedRels.size })
     await context.record({ action: 'import', title, items, result: 'done', ...(anywayReason ? { reason: anywayReason } : {}) })
     await dropZips(session)
-    sessions.delete(drive.id)
-    return { status: 'done', copied: copiedRels.size, notCopied: [], savedBytes, undoable: true, message: `${zipNote}${anywayNote}`.trim() }
+    // Files that still need a console are kept, so the answer can add them: a new plan holds only those.
+    const unclear = now.items.filter((i) => i.status === 'needs-choice')
+    const next = unclear.length > 0 ? await keepUnclear(context, session, unclear.map((i) => i.id)) : null
+    if (!next) sessions.delete(drive.id)
+    const n = copiedRels.size
+    return {
+      status: 'done',
+      copied: n,
+      notCopied: [],
+      savedBytes,
+      undoable: true,
+      undoText: `Undo takes back the ${n} ${n === 1 ? 'game' : 'games'} added just now.`,
+      next,
+      message: [zipNote.trim(), anywayNote.trim(), unclear.length > 0 ? (unclear.length === 1 ? 'One file still needs a console.' : `${unclear.length} files still need a console.`) : ''].filter(Boolean).join(' '),
+    }
   }
   const reason = failureText(outcome.reason)
   await context.record({ action: 'import', title, items: copiedItems, result: copiedRels.size === 0 ? 'failed' : 'partly', reason: anywayReason ? `${reason} ${anywayReason}` : reason })
@@ -736,14 +753,90 @@ const testResults: ToolAction = async (context) => {
   }
 }
 
-/** Takes back the last copy of this card, through History: the same undo as in the History tab. */
+/**
+ * The files that still need a console after a copy, as a session of their own: the same files, with the same
+ * choices to make. Returns the plan to show, or null when none could be planned.
+ */
+async function keepUnclear(context: ToolContext, session: Session, ids: number[]): Promise<ReturnType<typeof publicPlan> | null> {
+  const next: Session = {
+    ...session,
+    planId: randomBytes(8).toString('hex'),
+    picks: ids.map((id) => session.picks[id]!),
+    files: ids.map((id) => session.files[id]!),
+    zipFolders: [],
+    zips: new Map(),
+    zipKept: new Map(),
+    zipDir: null,
+    warnedSha: new Map(),
+    anyway: [],
+    lastSignature: null,
+    lastChoices: null,
+    leftOut: [],
+  }
+  sessions.set(context.drive.id, next)
+  const preview = await replan(context, { planId: next.planId, choices: {}, zipFolders: [], anyway: [] })
+  if ('refused' in preview) {
+    sessions.delete(context.drive.id)
+    return null
+  }
+  next.lastSignature = preview.plan.signature
+  next.lastChoices = choicesKey({}, next.zipFolders, next.anyway)
+  return publicPlan(preview.plan, next.planId, next, preview.zipped)
+}
+
+/** What Undo says when History refuses: one plain sentence, and nothing is changed. */
+function undoRefusalText(reason: string | undefined): string {
+  switch (reason) {
+    case 'freed':
+      return 'The files of these games were freed, so they cannot be put back. Open History to see what is left.'
+    case 'freeing':
+      return 'Freeing space for these games was stopped part way, so they cannot be taken back. Open History.'
+    case 'card-removed':
+      return 'The card was taken out, so nothing was taken back.'
+    case 'read-only':
+      return 'The card is read-only, so nothing was taken back.'
+    case 'card-file-list':
+      return 'The card file list is damaged, so nothing was taken back. Back up the card first.'
+    case 'other-card':
+      return 'This is not the card the games were added to, so nothing was taken back.'
+    default:
+      return 'The games could not be taken back, so nothing was changed. Open History to see why.'
+  }
+}
+
+/**
+ * Takes back the last copy of this card, the way History does: inside the card's busy flag, recorded in History.
+ * Only the newest change on the card can be taken back here; anything done since, or a change already undone, is said.
+ */
 const undo: ToolAction = async (context) => {
-  const id = lastAdded.get(context.drive.id)
-  if (!id) return { status: 'refused', reason: 'Nothing was added here to take back.' }
-  const outcome = await undoChange(context.drive, id)
-  if (outcome.status !== 'done') return { status: 'refused', reason: 'The games could not be taken back. Open History to see why.' }
+  const last = lastAdded.get(context.drive.id)
+  if (!last) return { status: 'refused', reason: 'Nothing was added here to take back.' }
+  const changes = await listChanges(context.drive)
+  const mine = changes.find((c) => c.id === last.changeId)
+  if (!mine) {
+    lastAdded.delete(context.drive.id)
+    return { status: 'refused', reason: 'That change is no longer in History, so nothing was taken back.' }
+  }
+  if (mine.state !== 'done') {
+    lastAdded.delete(context.drive.id)
+    return { status: 'refused', reason: 'These games were already taken back in History.' }
+  }
+  const newest = changes.reduce((a, b) => (b.created > a.created ? b : a))
+  if (newest.id !== mine.id) {
+    lastAdded.delete(context.drive.id)
+    return { status: 'refused', reason: 'Something else was changed on this card since. Take that back first, or undo in History.' }
+  }
+  // The busy flag: throws ToolBusyError while something else writes to the card, and the tool reports it as busy.
+  const outcome = await context.change(() => undoAndRecord(context.drive, context.vault, last.changeId, (p) => context.progress(p.done, p.total)))
+  if (outcome.status !== 'done') {
+    lastAdded.delete(context.drive.id)
+    return {
+      status: 'refused',
+      reason: outcome.status === 'partial' ? 'Only some of these files could be taken back. Open History to finish.' : undoRefusalText(outcome.reason),
+    }
+  }
   lastAdded.delete(context.drive.id)
-  return { status: 'done', message: 'The games were taken back.' }
+  return { status: 'done', message: `Taken back: the ${last.games} ${last.games === 1 ? 'game' : 'games'} added by the last copy.` }
 }
 
 export const tool: MainTool = {

@@ -88,6 +88,10 @@ interface Outcome {
   undo?: string | null
   savedBytes?: number
   undoable?: boolean
+  /** What Undo takes back, in a sentence. */
+  undoText?: string
+  /** The plan for the files that still need a console after a copy, or null. */
+  next?: PlanView | null
 }
 
 /** Sizes a person reads: KB under 1 MB, MB under 1 GB, GB after that. */
@@ -172,7 +176,7 @@ function Screen({ driveId, run, progress, openTool, start, startId }: ToolScreen
     const value = explain(await run('undo'))
     setBusy(false)
     if (!value) return
-    setOutcome({ status: value.status === 'done' ? 'undone' : 'refused', message: value.message ?? value.reason })
+    setOutcome({ status: value.status === 'done' ? 'undone' : 'undo-refused', message: value.message ?? value.reason })
   }
 
   /** Back to an empty screen for the next drop. Nothing is kept from the last one. */
@@ -207,7 +211,8 @@ function Screen({ driveId, run, progress, openTool, start, startId }: ToolScreen
     setMessage(null)
     setOutcome(null)
     setDropMode(fromDrop)
-    const args = { ...(partition === null ? {} : { partition }), ...(fromDrop ? { fromDrop: true } : {}) }
+    // A drop adds to the plan only when that plan is still on this screen (its planId is sent); otherwise it starts fresh.
+    const args = { ...(partition === null ? {} : { partition }), ...(fromDrop ? { fromDrop: true, planId: plan?.planId } : {}) }
     const value = explain(await run('choose', args))
     setBusy(false)
     if (!value) return
@@ -271,7 +276,12 @@ function Screen({ driveId, run, progress, openTool, start, startId }: ToolScreen
       return afterCopy()
     }
     setOutcome(value)
-    setPlan(null)
+    // Files that still need a console stay on the screen, with their question: answering adds them.
+    setPlan(value.next ?? null)
+    setChoices({})
+    setZipFolders([])
+    setAnyway([])
+    setOpenTypes({})
     if (testAfter && (value.status === 'done' || value.status === 'partly')) setTests({ status: 'running', done: 0, total: 0 })
     afterCopy()
   }
@@ -497,10 +507,13 @@ function Screen({ driveId, run, progress, openTool, start, startId }: ToolScreen
               ? `${outcome.copied} ${outcome.copied === 1 ? 'game' : 'games'} added`
               : outcome.status === 'undone'
                 ? 'Taken back'
-                : 'Not finished'}
+                : outcome.status === 'undo-refused'
+                  ? 'Not taken back'
+                  : 'Not finished'}
           </h3>
           {outcome.message && <p>{outcome.message}</p>}
           {outcome.undo && <p className="muted small">{outcome.undo}</p>}
+          {outcome.status === 'done' && outcome.undoText && <p className="small">{outcome.undoText}</p>}
           {outcome.status === 'done' && (
             <div className="importer-after">
               <button type="button" className="outline" onClick={() => void undo()} disabled={busy}>
