@@ -410,17 +410,25 @@ describe('the shrink run (History and Undo)', () => {
     const solo = scan.games.find((g) => g.title === 'Solo Racer (Europe)')!
     const out = join(root, 'damaged.chd')
     expect((await convertDisc(games, solo.discs[0]!, out, {})).ok).toBe(true)
-    const { verifyAgainstSource } = await import('../src/core/chd')
+    const { ChdReader, verifyAgainstSource } = await import('../src/core/chd')
     const { openSource } = await import('../src/core/disc-shrink')
-    const bytes = await readFile(out)
-    // A byte in the middle of the file: inside the hunk data, past the header and the track list.
-    const at = Math.floor(bytes.length / 2)
-    bytes[at] = (bytes[at] ?? 0) ^ 0x5a
-    await writeFile(out, bytes)
+    const good = await readFile(out)
     const source = await openSource(games, solo.discs[0]!.files)
-    const res = await verifyAgainstSource(out, solo.discs[0]!.plan!, source!.read)
+    // One damaged byte in the middle, and one in each of the first bytes of the first packed hunk: its flags, its length, and
+    // the packed data's own block header, where zlib gives up by itself. Each must be a plain "no", never an error thrown.
+    const reader = await ChdReader.open(out)
+    const map = (reader as unknown as { hunks: { type: number; offset: number }[] }).hunks
+    await reader.close()
+    const first = map.find((h) => h.type === 0)!.offset
+    const places = [Math.floor(good.length / 2), ...Array.from({ length: 12 }, (_, k) => first + k)]
+    for (const at of places) {
+      const bytes = Buffer.from(good)
+      bytes[at] = (bytes[at] ?? 0) ^ 0x5a
+      await writeFile(out, bytes)
+      const res = await verifyAgainstSource(out, solo.discs[0]!.plan!, source!.read)
+      expect(res.ok, `byte ${at} of ${bytes.length}`).toBe(false)
+    }
     await source!.close()
-    expect(res.ok).toBe(false)
     expect(await readFile(join(games, 'psx', 'Solo Racer (Europe).cue'), 'utf8')).toContain('TRACK 01')
   })
 })
