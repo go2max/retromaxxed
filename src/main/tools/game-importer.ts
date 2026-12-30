@@ -16,7 +16,7 @@ import { rm, mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { freeBytesOf, isFat } from '../../core/archives'
 import { checkComplete } from '../../core/game-complete'
-import { consoleInfo, consoleName } from '../../core/consoles'
+import { allConsoles, consoleInfo, consoleName } from '../../core/consoles'
 import {
   crc32Update,
   consolesForExt,
@@ -28,6 +28,15 @@ import {
   type IncomingFile,
 } from '../../core/game-import'
 import { gamesPartitions } from '../../core/scan'
+import {
+  isOnCard,
+  leftOutLine,
+  MAX_DROP_FILES,
+  walkDrop,
+  type DropIo,
+  type LeftOut,
+  type StagedFile,
+} from '../../core/games-drop'
 import { testCardGame, type CardTestResult } from '../../core/test-run/card-test'
 import { testSystemFor } from '../../core/test-run/game-system'
 import { startCopyTests, type CopyTestRun } from '../../core/test-run/after-copy'
@@ -47,7 +56,56 @@ interface PickedFile {
   abs: string
   bytes: number
   crc32: number
+  /** The console folder of the folder the file was dropped in, or null. */
+  hint: string | null
 }
+
+/** What a drop put in front of the Add games tool, waiting for its first look. Paths stay here. */
+interface Staged {
+  files: StagedFile[]
+  leftOut: LeftOut[]
+}
+
+/** The last drop for each card, until the Add games tool looks at it. Never sent to the window. */
+const stagedDrops = new Map<string, Staged>()
+
+/** Reads a drop's paths with node:fs. Links are reported, never followed. */
+const nodeIo: DropIo = {
+  async lstat(path) {
+    const info = await lstat(path).catch(() => null)
+    if (info === null) return null
+    if (info.isSymbolicLink()) return { kind: 'link' }
+    if (info.isDirectory()) return { kind: 'dir' }
+    if (info.isFile()) return { kind: 'file' }
+    return { kind: 'other' }
+  },
+  readdir: (path) => readdir(path).catch(() => null),
+}
+
+/**
+ * Walks what was dropped on a card's Games tab and keeps it for the Add games tool. The paths were checked by
+ * parseDropPaths; nothing on the card is read or changed here. A second drop before the tool looks is added to the first.
+ */
+export async function stageDrop(drive: Drive, paths: string[]): Promise<{ ok: true; files: number; leftOut: LeftOut[] } | { ok: false; reason: string }> {
+  const parts = partitionsOf(drive)
+  if (parts.length === 0) return { ok: false, reason: "No games partition was found on this card." }
+  const roots = parts.map((p) => p.mountPath).filter((r): r is string => typeof r === 'string')
+  if (roots.length === 0) return { ok: false, reason: "No games partition was found on this card." }
+  if (paths.some((p) => isOnCard(p, roots))) return { ok: false, reason: 'Those files are on the card. Drop files from the computer.' }
+  const walked = await walkDrop(paths, nodeIo, allConsoles(), (name) => consolesForExt(extname(name).toLowerCase()).length > 0)
+  const before = stagedDrops.get(drive.id)
+  const files = [...(before?.files ?? []), ...walked.files].slice(0, MAX_DROP_FILES)
+  const leftOut = mergeLeftOut(before?.leftOut ?? [], walked.leftOut)
+  stagedDrops.set(drive.id, { files, leftOut })
+  return { ok: true, files: walked.files.length, leftOut: walked.leftOut }
+}
+
+function mergeLeftOut(a: LeftOut[], b: LeftOut[]): LeftOut[] {
+  const m = new Map<string, number>()
+  for (const l of [...a, ...b]) m.set(l.reason, (m.get(l.reason) ?? 0) + l.count)
+  return [...m].map(([reason, count]) => ({ reason, count }))
+}
+
 
 interface Session {
   planId: string
@@ -73,6 +131,8 @@ interface Session {
   warnedSha: Map<number, string>
   /** Files the person chose to copy anyway, by item id, for this plan only. */
   anyway: number[]
+  /** Dropped things that were left out, for the one line under the plan. */
+  leftOut: LeftOut[]
 }
 
 /** Removes the zips a choose made. Only the folder this app made for them. */
@@ -198,6 +258,8 @@ function publicPlan(plan: ImportPlan, planId: string, session: Session, zipped: 
   return {
     status: 'ok' as const,
     planId,
+    leftOut: session.leftOut,
+    leftOutLine: leftOutLine(session.leftOut),
     partition: session.partition.label ?? 'Games',
     fat: session.fat,
     zipOffers: zipOffers(plan, session, zipped),
@@ -251,32 +313,53 @@ const choose: ToolAction = async (context, args) => {
   const partition = parts[parts.length > 1 ? (wanted as number) : 0]!
   const root = partition.mountPath!
 
-  const picked = await context.askOpen(['*'], { many: true })
+  // A drop (staged by stageDrop) or the file dialog. A drop added to a plan that is still open is planned together with it.
+  const fromDrop = (args as { fromDrop?: unknown } | null)?.fromDrop === true
+  let picked: { abs: string; hint: string | null }[]
+  let leftOut: LeftOut[] = []
+  if (fromDrop) {
+    const staged = stagedDrops.get(context.drive.id)
+    stagedDrops.delete(context.drive.id)
+    if (!staged) return { status: 'refused', reason: 'Drop the games again. Nothing was added.' }
+    if (staged.files.length === 0) {
+      const line = leftOutLine(staged.leftOut)
+      return { status: 'refused', reason: `No game files were found in what was dropped.${line ? ` ${line}` : ''}` }
+    }
+    const open = sessions.get(context.drive.id)
+    const before = open && open.partition.mountPath === root ? open.picks.map((p) => ({ abs: p.abs, hint: p.hint })) : []
+    const seen = new Set(before.map((p) => p.abs))
+    picked = [...before, ...staged.files.filter((f) => !seen.has(f.abs)).map((f) => ({ abs: f.abs, hint: f.folderHint }))]
+    leftOut = mergeLeftOut(open?.leftOut ?? [], staged.leftOut)
+  } else {
+    const asked = await context.askOpen(['*'], { many: true })
+    picked = asked.map((abs) => ({ abs, hint: null }))
+  }
   if (picked.length === 0) return { status: 'cancelled' }
-  if (picked.length > MAX_IMPORT_FILES) {
-    return { status: 'refused', reason: `Pick ${MAX_IMPORT_FILES} files or fewer at a time.` }
+  const limit = fromDrop ? MAX_DROP_FILES : MAX_IMPORT_FILES
+  if (picked.length > limit) {
+    return { status: 'refused', reason: `Pick ${limit} files or fewer at a time.` }
   }
 
   // Reading happens here, with no card change running, so the busy flag isn't held while files are read.
   const picks: PickedFile[] = []
   const files: IncomingFile[] = []
   const warnedSha = new Map<number, string>()
-  for (const abs of picked) {
+  for (const { abs, hint } of picked) {
     const name = abs.split(/[\\/]/).pop() ?? abs
     const info = await lstat(abs).catch(() => null)
     if (info === null) {
-      files.push({ name, bytes: 0, text: null, link: false, unreadable: true })
-      picks.push({ abs, bytes: 0, crc32: 0 })
+      files.push({ name, bytes: 0, text: null, link: false, unreadable: true, folderHint: hint })
+      picks.push({ abs, bytes: 0, crc32: 0, hint })
       continue
     }
     if (info.isSymbolicLink()) {
-      files.push({ name, bytes: 0, text: null, link: true })
-      picks.push({ abs, bytes: 0, crc32: 0 })
+      files.push({ name, bytes: 0, text: null, link: true, folderHint: hint })
+      picks.push({ abs, bytes: 0, crc32: 0, hint })
       continue
     }
     if (!info.isFile()) {
-      files.push({ name, bytes: 0, text: null, link: false, unreadable: true })
-      picks.push({ abs, bytes: 0, crc32: 0 })
+      files.push({ name, bytes: 0, text: null, link: false, unreadable: true, folderHint: hint })
+      picks.push({ abs, bytes: 0, crc32: 0, hint })
       continue
     }
     const ext = extname(name).toLowerCase()
@@ -303,8 +386,8 @@ const choose: ToolAction = async (context, args) => {
     // Safe Files (#362): a checksum only. A warned file is not copied; a game with no answer goes on and says so.
     const digest = unreadable || seen !== info.size ? null : sha.digest('hex')
     const safety = digest === null ? null : await gateFile(digest, kindOfName(name))
-    files.push({ name, bytes: info.size, text, link: false, unreadable: unreadable || seen !== info.size, complete, safety })
-    picks.push({ abs, bytes: info.size, crc32: crc })
+    files.push({ name, bytes: info.size, text, link: false, unreadable: unreadable || seen !== info.size, complete, safety, folderHint: hint })
+    picks.push({ abs, bytes: info.size, crc32: crc, hint })
     if (digest !== null && safety?.warned) warnedSha.set(files.length - 1, digest)
   }
 
@@ -330,11 +413,17 @@ const choose: ToolAction = async (context, args) => {
     zipKept: new Map(),
     zipDir: null,
     warnedSha,
-    anyway: []
+    anyway: [],
+    leftOut
   }
   sessions.set(context.drive.id, session)
   const first = planImport({ files, choices: {}, existing: listing.existing, cardGames: listing.games, freeBytes, fat })
-  return publicPlan(first, planId, session)
+  // The preview the person sees is recorded the same way the plan action records it: copy checks against that.
+  const preview = await replan(context, { planId, choices: {}, zipFolders: [], anyway: [] })
+  if ('refused' in preview) return publicPlan(first, planId, session)
+  session.lastSignature = preview.plan.signature
+  session.lastChoices = choicesKey({}, session.zipFolders, session.anyway)
+  return publicPlan(preview.plan, planId, session, preview.zipped)
 }
 
 /** Kinds of file the completeness check reads. Sheets are not here: they can't be checked without their files. */
