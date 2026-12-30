@@ -2,8 +2,6 @@
 
 A black screen has many causes. The app's **Black screen helper** asks two questions, checks the card, and says what is most likely wrong. It changes nothing.
 
-*Checked against the app's code on 2026-12-28. Not tried on a real handheld yet.*
-
 ## Steps
 
 1. Plug the card into your computer. Do not write anything to it.
@@ -28,3 +26,5 @@ Some V20 clones are reported to risk permanent speaker damage under arkos4clone.
 ## If nothing helps
 
 Make a help bundle, and ask for help. See [Ask for help safely](ask-for-help.md).
+
+*Checked against the app's code on 2026-12-30. Not tried on a real handheld yet.*

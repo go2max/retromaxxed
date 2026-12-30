@@ -2,8 +2,6 @@
 
 The handheld needs your Wi-Fi name and password to connect. The app can write them to a small file on your card. The handheld reads that file when it starts.
 
-*Checked against the app's code on 2026-12-29. Not tried on a real handheld yet. We have not yet confirmed that the handheld reads this file.*
-
 ## First, check whether the handheld has Wi-Fi
 
 1. Open the **Handheld** tab with your card in.
@@ -46,3 +44,5 @@ Open the **History** tab. You can undo the write there. The app puts back the ea
 - Check that the handheld is near the router.
 - Check the **Wi-Fi on this handheld** answer. **No Wi-Fi** means a USB adapter is needed.
 - Use [Ask for help safely](ask-for-help.md). Never share your password.
+
+*Checked against the app's code on 2026-12-30. Not tried on a real handheld yet. We have not yet confirmed that the handheld reads this file.*

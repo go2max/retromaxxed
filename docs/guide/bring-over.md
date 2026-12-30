@@ -2,8 +2,6 @@
 
 This is the last step of [Set up a new system card](new-system-card.md). It copies your games and saves onto the new card.
 
-*Checked against the app's code on 2026-12-28. Not tried on a real handheld yet.*
-
 ## Before you start
 
 - Finish the first start of the new card first. Wait for the main menu.
@@ -33,3 +31,5 @@ Each system keeps its saves in its own folder. For PSP, the saves go in **psp/pp
 - Check the new card before you use it. Some files may be out of place.
 - Keep your old card somewhere safe until you are happy with the new one.
 - If your saves are not where you expect, see [My saves are gone](saves-gone.md).
+
+*Checked against the app's code on 2026-12-30. Not tried on a real handheld yet.*

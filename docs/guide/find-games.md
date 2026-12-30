@@ -2,8 +2,6 @@
 
 Use the search box and the filters on the **Games** tab to find one game among many. Nothing on the card changes when you search.
 
-*Checked against the app's code on 2026-12-29. Not tried on a real handheld yet.*
-
 ## Steps
 
 1. Open the **Games** tab.
@@ -51,3 +49,5 @@ Turn on **Also look inside the game files (takes longer)** if you want the app t
 ## Find a tool
 
 The **Tools** tab has its own box called **Search tools**. Type a word from a tool's name or what it does. Press **Escape** to clear it.
+
+*Checked against the app's code on 2026-12-30. Not tried on a real handheld yet.*

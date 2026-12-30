@@ -2,8 +2,6 @@
 
 Sometimes the app itself stops working. It may close, or one part of the window may stop. When that happens, the app keeps one small note on your computer. Nothing is sent anywhere.
 
-*Checked against the app's code on 2026-12-29. Not tried on a real handheld yet.*
-
 ## What you will see
 
 When you open the app again, a short message appears at the top. It says:
@@ -35,3 +33,5 @@ If a change was running, the app says whether it finished. If it says the change
 Close the window, or use the computer's shut-down or sign-out. The app then closes at once, unless it is writing to a card. If it is writing, it finishes the current file first, so nothing is left half-written, and closes after that. A close during a write shows a message instead; press **OK** and wait.
 
 Eject the card from the computer before you take it out of the reader, and wait for the app to close first.
+
+*Checked against the app's code on 2026-12-30. Not tried on a real handheld yet.*

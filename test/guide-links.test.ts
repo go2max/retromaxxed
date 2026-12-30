@@ -61,8 +61,10 @@ describe('the real guide', () => {
         'set-up-new-cards'
       ])
     )
-    // 33 pages: the set-up page for the two new cards was added (issue 365).
-    expect(names).toHaveLength(33)
+    // 44 pages: 33 before, and 11 added for the first version (issue 97): the Wi-Fi saves, deleted files, resting games,
+    // zip storage, button layouts and borders, one copy per game, the problem list, the card map, the system download,
+    // RetroAchievements and the card-name question.
+    expect(names).toHaveLength(44)
   })
 
   it('has no broken links, headings, forbidden links or unsupported Markdown', () => {

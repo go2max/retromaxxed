@@ -2,8 +2,6 @@
 
 Some games start and then fail later, for example at a set spot, with a black screen or a crash. The app can help you find out why, one step at a time. It never changes a game without showing you first.
 
-*Checked against the app's code on 2026-12-29. Not tried on a real handheld yet.*
-
 ## Find the games
 
 1. Open the **Games** tab.
@@ -35,3 +33,5 @@ You can also pick any game on the card, even one the check did not flag. Type pa
 - Add a BIOS file yourself, if the game needs one. The app does not supply BIOS files.
 
 Keep the old file until the new one works. For a list of common problems, see [Games start and go back to the menu](games-menu.md).
+
+*Checked against the app's code on 2026-12-30. Not tried on a real handheld yet.*
