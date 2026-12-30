@@ -150,12 +150,29 @@ async function pressCardHealth() {
   await closeTool()
 }
 
-// ---- hardware-compare: open it and read what the sample offers (its files need a real card) ------------------------
+// ---- hardware-compare: two made-up device files on the sample's BOOT folder, compared through the window -----------
 async function pressHardwareCompare() {
   const id = 'hardware-compare'
+  const boot = join(sampleCard(), 'BOOT')
+  mkdirSync(boot, { recursive: true })
+  const pack = join(outDir, 'pack')
+  mkdirSync(pack, { recursive: true })
+  execFileSync('node', ['--experimental-strip-types', join(root, 'scripts/walk/make-dtb.mts'), join(boot, 'walk-panel-a.dtb'), 'Made-up Panel A', 'walk,panel-a'], { stdio: 'ignore' })
+  execFileSync('node', ['--experimental-strip-types', join(root, 'scripts/walk/make-dtb.mts'), join(boot, 'walk-panel-b.dtb'), 'Made-up Panel B', 'walk,panel-b'], { stdio: 'ignore' })
   await openTool('Look inside hardware files')
   await page.waitForTimeout(1500)
-  note(id, 'not pressed through: no hardware file to compare on the sample card. Screen: ' + (await screenText()).slice(0, 240))
+  for (const [slot, name] of [['First file', 'walk-panel-a.dtb'], ['Second file', 'walk-panel-b.dtb']]) {
+    const panel = page.getByRole('region', { name: slot })
+    await panel.getByRole('button', { name: 'Start-up partition' }).click()
+    await panel.getByRole('button', { name, exact: true }).click()
+    await page.waitForTimeout(800)
+  }
+  await page.waitForTimeout(2500)
+  const text = (await page.locator('body').innerText()).replace(/\n+/g, ' | ')
+  const i = text.indexOf('entr')
+  note(id, 'compare says: ' + (i >= 0 ? text.slice(Math.max(0, i - 120), i + 200) : 'NO comparison text: ' + text.slice(-300)))
+  if (!/entr(y|ies) differ|entry differs|entries differ/.test(text)) fault(id, 'two different made-up files do not show a difference')
+  if (!/Made-up Panel A|Made-up Panel B|walk,panel|panel-init|model/i.test(text)) fault(id, 'the comparison does not show what differs')
   await closeTool()
 }
 
