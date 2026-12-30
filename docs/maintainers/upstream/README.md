@@ -5,7 +5,7 @@ https://github.com/christianhaitian/EmulationStation-fcamod (C++, MIT).
 We cannot install that project here. The owner may offer the change to it later.
 Nothing has been posted to that project.
 
-Base commit for every patch: `189b9f8` (`Add zram control to advanced settings menu`, the head of `master` when this was written).
+Base commit for every patch: `189b9f8` (`Add zram control to advanced settings menu`, the default branch head when the source was fetched (a shallow clone)).
 
 ## 1. Hold a direction and the highlight glides (issue #121)
 
