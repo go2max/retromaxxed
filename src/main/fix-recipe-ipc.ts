@@ -7,7 +7,7 @@ import { lookAtGame, suggestEmulator, tryEmulator, tryRecipePatch } from '../cor
 import { checkRecipeForSave, readRecipe, WHY_CHOICES, type FixRecipe, type RecipeContext, type WhyChoice } from '../core/fix-recipe'
 import { identifySystem } from '../core/identify'
 import { SYSTEMS } from '../core/systems'
-import { emulatorChoices } from '../core/game-check'
+import { emulatorChoices, locate } from '../core/game-check'
 import { isOnCard, writeExportFile } from '../core/library-export'
 import { checkDrive } from '../core/safety'
 import type { Drive } from '../core/types'
@@ -16,8 +16,16 @@ import { recordEntry, cardName } from './record'
 import rawPatches from '../../data/patches.json'
 import { readPatchList, type PatchEntry } from '../core/patches-list'
 import { matchFixesForFile } from '../core/patches-match'
+import rawGameFixes from '../../data/game-fixes.json'
+import { checkGameFixes, matchKnownFixes, viewOf, type FixCheck } from '../core/game-fixes'
+import { hashGameFile } from '../core/game-file-hash'
+import { gamesPartitions } from '../core/scan'
 
 const KNOWN_FIXES = readPatchList(JSON.stringify(rawPatches)).entries
+/** The shared list of known fixes (#301), checked once. A list that fails its check is shown as unreadable, never as empty. */
+const GAME_FIXES: FixCheck = checkGameFixes(rawGameFixes, (console, emulator, core) =>
+  emulatorChoices(console).some((c) => c.emulator === emulator && c.core === core)
+)
 
 /** The words the panel shows for one known fix. No file names, paths or checksums. */
 function fixView(e: PatchEntry) {
@@ -57,6 +65,26 @@ function contextFor(gameId: string, deps: RecipeIpcDeps): RecipeContext | null {
   const folder = deps.consoleOf(gameId).folder
   if (!folder) return null
   return { console: folder, emulatorChoices: emulatorChoices(folder), systems: systemOptions() }
+}
+
+/*
+ * The shared known-fixes list (#301) for this exact file. The file is hashed here; the window gets the entries'
+ * words and, for the "give a fix back" text only, the file's size and checksums. Never a path or a file name.
+ */
+async function knownFixLook(drive: Drive, gameId: string, deps: RecipeIpcDeps, size: number) {
+  if (!GAME_FIXES.ok) return { status: 'list-unreadable' as const, reason: "The list of known fixes couldn't be read, so none is shown. Nothing is decided from that." }
+  const located = locate(gamesPartitions(drive), gameId)
+  const folder = deps.consoleOf(gameId).folder
+  if (!located || !folder) return { status: 'unreadable' as const, reason: "This game's file couldn't be matched to the list, so nothing is decided from that." }
+  const hashes = await hashGameFile(join(located.root, located.localId), folder, size).catch(() => null)
+  if (!hashes) return { status: 'unreadable' as const, reason: "The game file couldn't be read for the list, so nothing is decided from that." }
+  const match = matchKnownFixes(GAME_FIXES.entries, { console: folder, title: deps.titleOf(gameId), full: hashes.full, skipped: hashes.skipped })
+  return {
+    status: 'checked' as const,
+    exact: match.exact.map(viewOf),
+    otherVersion: match.otherVersion.length > 0,
+    report: { console: folder, system: deps.consoleOf(gameId).name, size: hashes.full.size, sha1: hashes.full.sha1, crc32: hashes.full.crc32 }
+  }
 }
 
 export function registerRecipeIpc(deps: RecipeIpcDeps): void {
@@ -111,6 +139,7 @@ export function registerRecipeIpc(deps: RecipeIpcDeps): void {
       const name = gameId.slice(gameId.lastIndexOf('/') + 1)
       const matched = matchFixesForFile(KNOWN_FIXES, { name, bytes: result.size, sha256: result.sha256 })
       out.fixes = { offer: matched.offer.map(fixView), readOnly: matched.readOnly.map(fixView) }
+      out.knownFix = await knownFixLook(drive, gameId, deps, result.size)
     }
     return out
   })

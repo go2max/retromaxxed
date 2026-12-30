@@ -140,6 +140,7 @@ One row per file in `src/renderer/src` that has an `<input>`, `<select>` or `<te
 | `tools/retroachievements/tool.tsx` | tools | 1 text (name), 1 password | — | Nothing is filled in: the app has no source for the name | **Always asked** (password): it is typed each time, and the page says first that it lies readable on the card until the handheld has started once |
 | `tools/handheld-wifi-saves/tool.tsx` | tools | 1 text (address, optional) | — | The address the handheld reported on the card (read only) is filled in. The person can type another. Nothing is saved from it until Look at the saves finds the paired handheld | Never a guess: with no reported address the box stays empty and the person types it |
 | `tools/handheld-wifi-saves/games-part.tsx` | tools | 1 text (address, optional), 1 radio group (games folder), 1 select per file type (console) | The games folder is picked when the handheld has only one games folder (the other is not there). Nothing else is filled in | The person presses Send. The console for a file type is never guessed when more than one console uses it: the box says "Choose a console" until the person picks one |
+| `tools/handheld-wifi-saves/compare-part.tsx` | tools | 1 text (address, optional), 1 checkbox (save states), 1 radio pair per save changed on both sides | The address the handheld reported on the card, as for Copy saves. Save states are unticked. No radio is picked | The person presses Compare the saves, then Yes. A save changed on both sides is left alone until the person picks one for it |
 | `tools/ssh-switch/tool.tsx` | tools | 1 checkbox, 1 text (address) | — | Nothing is filled in. The address is typed; the switch is never on by default and is confirmed with a tick | Always typed or ticked by the person: turning it on opens the handheld to the network |
 | `tools/theme-video/tool.tsx` | tools | 1 text | — | Typed by the person | Nothing is filled in yet |
 
@@ -259,6 +260,16 @@ Every text the handheld shows in a dialog: menu entries, questions, messages and
 
 | File | Value |
 |---|---|
+| `handheld/screens/47-computer-internet.sh` | Use the computer's internet for this start? Nothing is saved. A restart leaves nothing. Not tried on a real handheld yet. |
+| `handheld/screens/47-computer-internet.sh` | Which computer is it? B goes back. |
+| `handheld/screens/47-computer-internet.sh` | Mac or Linux |
+| `handheld/screens/47-computer-internet.sh` | Windows |
+| `handheld/screens/47-computer-internet.sh` | Missing parts |
+| `handheld/screens/47-computer-internet.sh` | Turn on the computer's sharing switch first. The guide says where it is. Then press OK, and keep the cable in. |
+| `handheld/screens/47-computer-internet.sh` | Not connected. … |
+| `handheld/screens/47-computer-internet.sh` | … B also stops it. Not tried on a real handheld yet. |
+| `handheld/screens/47-computer-internet.sh` | Check again |
+| `handheld/screens/47-computer-internet.sh` | Stop |
 | `handheld/app.sh` | A newer RK3326 Studio is on the card (…). Update the start-up parts now? |
 | `handheld/app.sh` | Updated. The new version takes effect at the next start. |
 | `handheld/app.sh` | The update did not finish. … Try again from the menu. |

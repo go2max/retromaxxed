@@ -246,6 +246,8 @@ const NAV_ORDER = [
   'let-games-rest',
   'store-games-zip',
   'copy-saves-wifi',
+  'compare-saves-wifi',
+  'computer-internet',
   'button-layouts-borders',
   'retroachievements',
   'card-name-question'

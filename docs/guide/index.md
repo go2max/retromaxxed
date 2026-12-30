@@ -56,12 +56,14 @@ This guide is for people who own a cheap handheld, such as an R36S, R36H or Tekk
 ## Everyday tasks
 
 - [Find a game](find-games.md) Search and filter the games on your card.
+- [Use the computer's internet over the USB cable](computer-internet.md) For a handheld with no Wi-Fi. Off by default, and nothing is kept.
 - [Keep copies of your saves on this computer](save-copies.md) Put back an older save if one goes wrong.
 - ["Is this the card called ...?"](card-name-question.md) Answer once, so saves go back to the right card.
 - [Share a save with a friend](share-saves.md) Send one save as a zip file.
 - [The shared library](shared-library.md) Not open yet.
 - [Wi-Fi on the handheld](wifi-handheld.md) Write your Wi-Fi name and password to the card.
 - [Copy a handheld's saves over Wi-Fi](copy-saves-wifi.md) Copy the saves from the handheld to this computer.
+- [Compare a handheld's saves with this computer](compare-saves-wifi.md) See which side changed, then copy or put the newer save.
 - [Let this computer connect to the handheld](computer-connect.md) Turn SSH on or off for this computer.
 - [Change the look](theme-change.md) The app's colours, and the handheld's pictures and sounds.
 - [Our small app on the handheld](handheld-app.md) What it is, what it changes and how to remove it.

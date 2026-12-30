@@ -1,0 +1,38 @@
+name: Share a fix for a game
+description: Tell us what fixed one exact game file. Use the text the app makes for "Give a fix back".
+labels: ["game fix", "needs triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Paste the text the app made for "Give a fix back". It holds the console, the file's size and checksums, and the emulator and setting that helped.
+        Please don't include the game, BIOS files, file names, folder names, paths, passwords or personal information.
+  - type: textarea
+    id: fix_text
+    attributes:
+      label: The text from the app
+      description: Paste it as it is.
+    validations:
+      required: true
+  - type: textarea
+    id: where_written
+    attributes:
+      label: Where it is written down
+      description: A public link that names this exact version or checksum (for example a libretro docs or core page). Leave empty if you have none.
+  - type: input
+    id: emulator_version
+    attributes:
+      label: Emulator version
+  - type: dropdown
+    id: confirmed
+    attributes:
+      label: Did it get past the spot?
+      options: ["Yes, I played to the spot again", "Not yet", "No, it did not help"]
+    validations:
+      required: true
+  - type: input
+    id: app_version
+    attributes:
+      label: App version
+    validations:
+      required: true

@@ -76,7 +76,13 @@ const progressListener = (channel: string) => (callback: (progress: BackupProgre
 
 export type RecipeLook =
   | { status: 'unreadable' | 'differs'; reason: string }
-  | { status: 'read'; size: number; biosMissing: boolean; archiveDamaged: boolean; notes: string[]; fixes?: RecipeKnownFixes }
+  | { status: 'read'; size: number; biosMissing: boolean; archiveDamaged: boolean; notes: string[]; fixes?: RecipeKnownFixes; knownFix?: RecipeKnownFix }
+/** The shared list of known fixes (#301), for this exact file. `report` holds the file's size and checksums, only for the "give a fix back" text. */
+export type RecipeKnownFix =
+  | { status: 'checked'; exact: RecipeKnownFixEntry[]; otherVersion: boolean; report: RecipeReportBase }
+  | { status: 'unreadable' | 'list-unreadable'; reason: string }
+export interface RecipeKnownFixEntry { title: string; breaks: string; emulator: string; core: string | null; source: string; date: string; seen: string }
+export interface RecipeReportBase { console: string; system: string; size: number; sha1: string; crc32: string }
 /** Known fixes for this exact file (matched by name, size and checksum). Words only: no paths or checksums. */
 export interface RecipeKnownFixView { id: string; title: string; seen: string; check: string; undo: string; readOnly: boolean }
 export interface RecipeKnownFixes { offer: RecipeKnownFixView[]; readOnly: RecipeKnownFixView[] }

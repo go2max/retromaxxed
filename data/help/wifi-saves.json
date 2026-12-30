@@ -42,6 +42,47 @@
     "tried": "no"
   },
   {
+    "id": "job-compare-saves-over-wifi",
+    "kind": "job",
+    "title": "How do I keep saves in step with the handheld?",
+    "also": [
+      "compare saves",
+      "sync saves wifi",
+      "newer save",
+      "saves changed on both sides",
+      "keep saves in step"
+    ],
+    "short": "Compare the saves, read the four groups, then press Yes. Nothing changes until you press Yes, and a save changed on both sides waits for your choice.",
+    "body": [
+      {
+        "type": "p",
+        "text": "1. Copy the saves once first, so the app knows what both sides had in common. Turn on Let this computer connect, and join your Wi-Fi with the handheld switched on."
+      },
+      {
+        "type": "p",
+        "text": "2. Open the Tools tab, then Saves and games over Wi-Fi. Choose Compare saves, and press Compare the saves. Nothing is written by this step."
+      },
+      {
+        "type": "p",
+        "text": "3. Read the preview. A save newer on the handheld is copied here. A save newer here is put on the handheld, after its save there is kept here. A save changed on both sides needs your choice for each one."
+      },
+      {
+        "type": "p",
+        "text": "4. Press Yes, make these changes only when you are happy. Close any game on the handheld first, or those saves are not put."
+      },
+      {
+        "type": "p",
+        "text": "Each save is compared by its contents, not its date. Undo, under Put a save back, puts the kept save back the same way."
+      }
+    ],
+    "where": "handheld-wifi-saves",
+    "links": [
+      "ssh"
+    ],
+    "outside": [],
+    "tried": "no"
+  },
+  {
     "id": "job-send-games-over-wifi",
     "kind": "job",
     "title": "How do I send games to the handheld over Wi-Fi?",
@@ -121,5 +162,45 @@
     ],
     "outside": [],
     "tried": "no"
+  },
+  {
+    "id": "job-picture-of-handheld-screen",
+    "kind": "job",
+    "tried": "no",
+    "title": "How do I take a picture of the handheld's screen?",
+    "also": [
+      "screen picture",
+      "screenshot handheld",
+      "picture of the screen",
+      "screen over wi-fi"
+    ],
+    "short": "Press Take a picture. The picture shows what the handheld's screen shows now. Nothing is kept or sent.",
+    "body": [
+      {
+        "type": "p",
+        "text": "1. Turn on Let this computer connect once, so this computer is paired with the handheld. Turn the handheld on and join your Wi-Fi."
+      },
+      {
+        "type": "p",
+        "text": "2. Open the Tools tab, then Saves and games over Wi-Fi, and choose Screen picture."
+      },
+      {
+        "type": "p",
+        "text": "3. Press Take a picture of the handheld’s screen. The app first checks that the handheld is the one this computer is paired with. Then it reads the screen once. It takes a few seconds."
+      },
+      {
+        "type": "p",
+        "text": "4. If the picture is sideways or upside down, press Turn until it is upright. Save as PNG writes the picture where you choose. Nothing is kept or sent."
+      },
+      {
+        "type": "p",
+        "text": "Everything visible on the screen is in the picture, including Wi-Fi passwords and any other text that is typed. Take a picture only when you are happy for that to be seen. Not tried on a real handheld yet."
+      }
+    ],
+    "where": "handheld-wifi-saves",
+    "links": [
+      "ssh",
+      "handheld-app-word"
+    ]
   }
 ]

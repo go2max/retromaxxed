@@ -36,3 +36,6 @@ harness-out/
 
 # The built guide site (npm run guide)
 _site/
+
+# Left by Python when the tests compile the screen reader
+__pycache__/

@@ -9,3 +9,8 @@
 .wifi-copy-row { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; padding: 0.4rem 0; }
 .wifi-copies .block { display: block; }
 .nowrap { white-space: nowrap; }
+
+.wifi-screen { max-width: 60ch; display: grid; gap: 1.5rem; }
+.wifi-screen h3 { margin: 0 0 0.5rem; font-size: 1rem; }
+.wifi-screen .section { border-top: 1px solid var(--line); padding-top: 0.75rem; }
+.wifi-screen-picture { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); margin-bottom: 0.75rem; }
