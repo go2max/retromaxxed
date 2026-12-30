@@ -234,7 +234,7 @@ export async function readPartitionTable(read: SectorReader, cardBytes: number):
       const lastSector = tail.subarray(tail.length - SECTOR)
       outcome.notes.push(lastSector.subarray(0, 8).toString('latin1') === 'EFI PART'
         ? 'The backup GPT header at the end of the card was found.'
-        : 'The backup GPT header at the end of the card was not found. This can happen on a damaged card.')
+        : 'The backup GPT header at the end of the card was not found. This can happen on a damaged card. Nothing to do unless the card also shows errors.')
     }
     return { outcome, head, tail }
   } catch (error) {
