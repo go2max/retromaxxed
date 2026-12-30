@@ -1,4 +1,5 @@
 import { isNeverIndexName } from './never-index'
+import { isSystemFolderName } from './mac-leftovers'
 import { createHash, randomBytes } from 'node:crypto'
 import { constants as fsConstants, createReadStream, createWriteStream, type WriteStream } from 'node:fs'
 import { copyFile, link, lstat, mkdir, readdir, readFile, rm, stat, unlink } from 'node:fs/promises'
@@ -560,7 +561,8 @@ async function walk(
 }
 
 function skipName(name: string): boolean {
-  return name.startsWith('._') || name === '.DS_Store' || isNeverIndexName(name) || name === 'System Volume Information' || name.endsWith(TEMP_SUFFIX)
+  // macOS and Windows make these on every card and often lock them. They never hold the card's own files.
+  return name.startsWith('._') || name === '.DS_Store' || isNeverIndexName(name) || isSystemFolderName(name) || name.endsWith(TEMP_SUFFIX)
 }
 
 /**
