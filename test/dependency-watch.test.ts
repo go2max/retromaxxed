@@ -16,7 +16,8 @@ describe('dependency watch', () => {
       lines.forEach((line, i) => {
         const m = line.match(/uses:\s*(\S+)/)
         if (!m?.[1] || m[1].startsWith('./')) return
-        const pinned = /^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/.test(m[1]) && /# v\d+\s*$/.test(line)
+        // Full commit hash, then a comment with the full version (e.g. "# v7.0.1"), so the tag is visible in review.
+        const pinned = /^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/.test(m[1]) && /# v\d+\.\d+\.\d+\s*$/.test(line)
         if (!pinned) {
           bad.push(`${file}:${i + 1}: ${line.trim()}`)
         }
