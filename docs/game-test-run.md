@@ -13,9 +13,21 @@ for Game Boy and GBA. Verdicts were checked with our own test games (below).
 (packaged) or `build/test-run/<os>-<arch>` (developer run), checks its SHA-256 against `harness.sha256`
 (`src/core/test-run/locate.ts`), and says "Test runs aren't available in this build" when that fails. The Tools tab
 has a "Game test run" screen that shows this. `src/core/test-run/quick.ts` runs the 60-second probe on a game and
-gives the plain words with the limit "Tested in mGBA on this computer, not on your handheld". **Not built yet:**
-the "Test this game" action on the card's games, the background run while copying, and the help-level options.
-No card is written by any of this code.
+gives the plain words with the limit "Tested in mGBA on this computer, not on your handheld".
+
+**Test this game (built).** A "Test this game" link is under each Game Boy and GBA game that is a plain file (`.gb`,
+`.gba`), in the Games tab and in the Problems list. It runs the same quick test on a copy in the harness's own
+process (`src/core/test-run/card-test.ts`, action `test` of `game-test-run`). Other consoles, and zipped games, get no
+link. The result is a headline and up to two lines, for example "It stopped after 12 seconds" or "It started and
+kept running for the first 60 seconds", then the picture's last change and the limit. It never says a game works.
+
+**Test after copy (built, off by default).** In Add games from this computer, a tick "Test the games after the copy"
+(shown only when a ready file is Game Boy or GBA) starts the same test for the games just copied, one at a time, in
+the background. The copy answers first; results appear under "Tests" and are read with action `testResults`. At most
+20 games per copy (the rest are listed as not tested). Code: `src/core/test-run/after-copy.ts`.
+
+**Not built yet:** the help-level options, and a result that says whether a game clearly fails before the card is
+ejected. No card is written by any of this code.
 
 ## What is built
 
@@ -153,8 +165,7 @@ Same recording, same results: two runs and four runs at once gave identical verd
   otherwise. The workflow sets it on all four platforms.
 - **Memory on Windows and macOS**: no address-space cap in the harness (`setrlimit` is Linux only here). The app's
   child heap limit is the only cap there.
-- Not built: save states, replay on several cores from save states, the card's "Test this game" action, the
-  background run while copying.
+- Not built: save states, replay on several cores from save states.
 
 ## Shipping it
 
