@@ -1,0 +1,173 @@
+diff --git a/es-core/src/guis/GuiTextEditPopupKeyboard.cpp b/es-core/src/guis/GuiTextEditPopupKeyboard.cpp
+index 305440e..b1c5a1c 100644
+--- a/es-core/src/guis/GuiTextEditPopupKeyboard.cpp
++++ b/es-core/src/guis/GuiTextEditPopupKeyboard.cpp
+@@ -309,8 +309,63 @@ void GuiTextEditPopupKeyboard::onSizeChanged()
+ 	mKeyboardGrid->setPosition(OSK_PADDINGX, pos.y());	
+ }
+ 
++void GuiTextEditPopupKeyboard::updateHoldRepeat(InputConfig* config, Input input)
++{
++	int dx = 0, dy = 0;
++	if (config->isMappedLike("up", input))
++		dy = -1;
++	else if (config->isMappedLike("down", input))
++		dy = 1;
++	else if (config->isMappedLike("left", input))
++		dx = -1;
++	else if (config->isMappedLike("right", input))
++		dx = 1;
++	else
++		return;
++
++	if (!input.value)
++	{
++		mHoldRepeat.release(dx, dy);
++		return;
++	}
++
++	// Only glide while the keyboard itself has the highlight; the text box and the title do not glide.
++	if (mGrid.getSelectedComponent() == mKeyboardGrid)
++		mHoldRepeat.press(dx, dy);
++	else
++		mHoldRepeat.stop();
++}
++
++void GuiTextEditPopupKeyboard::update(int deltaTime)
++{
++	GuiComponent::update(deltaTime);
++
++	if (!mHoldRepeat.isHolding())
++		return;
++
++	// Stop as soon as the highlight leaves the keyboard (for example to the text box).
++	if (mGrid.getSelectedComponent() != mKeyboardGrid)
++	{
++		mHoldRepeat.stop();
++		return;
++	}
++
++	int steps = mHoldRepeat.update(deltaTime);
++	for (int i = 0; i < steps; i++)
++	{
++		// At the edge of the keyboard the step fails: stop, and leave the edge handling to the normal input path.
++		if (!mKeyboardGrid->moveCursor(Vector2i(mHoldRepeat.dx(), mHoldRepeat.dy())))
++		{
++			mHoldRepeat.stop();
++			break;
++		}
++	}
++}
++
+ bool GuiTextEditPopupKeyboard::input(InputConfig* config, Input input)
+ {
++	updateHoldRepeat(config, input);
++
+ 	if (GuiComponent::input(config, input))
+ 		return true;
+ 
+diff --git a/es-core/src/guis/GuiTextEditPopupKeyboard.h b/es-core/src/guis/GuiTextEditPopupKeyboard.h
+index 1118d3a..b9ea8ba 100644
+--- a/es-core/src/guis/GuiTextEditPopupKeyboard.h
++++ b/es-core/src/guis/GuiTextEditPopupKeyboard.h
+@@ -7,6 +7,7 @@
+ #include "components/TextEditComponent.h"
+ #include "components/TextComponent.h"
+ #include <functional>
++#include "KeyboardHoldRepeat.h"
+ 
+ class GuiTextEditPopupKeyboard : public GuiComponent
+ {
+@@ -15,7 +16,7 @@ public:
+ 		const std::function<void(const std::string&)>& okCallback, bool multiLine, const std::string acceptBtnText = "OK");
+ 
+ 	bool input(InputConfig* config, Input input);
+-	//void update(int deltatime) override;
++	void update(int deltaTime) override;
+ 	void onSizeChanged();
+ 	std::vector<HelpPrompt> getHelpPrompts() override;
+ 
+@@ -54,5 +55,8 @@ private:
+ 	bool mMultiLine;
+ 	bool mShift = false;	
+ 	bool mAlt = false;
++
++	KeyboardHoldRepeat mHoldRepeat;
++	void updateHoldRepeat(InputConfig* config, Input input);
+ };
+ 
+diff --git a/es-core/src/guis/KeyboardHoldRepeat.h b/es-core/src/guis/KeyboardHoldRepeat.h
+new file mode 100644
+index 0000000..073ac0e
+--- /dev/null
++++ b/es-core/src/guis/KeyboardHoldRepeat.h
+@@ -0,0 +1,69 @@
++#pragma once
++#ifndef ES_CORE_GUIS_KEYBOARD_HOLD_REPEAT_H
++#define ES_CORE_GUIS_KEYBOARD_HOLD_REPEAT_H
++
++// Makes the on-screen keyboard's highlight glide while a direction is held.
++// Timing matches the lists: the first step comes after a delay (the list's
++// first scroll tier is 500 ms), then steps come at a steady rate (the list's
++// second tier is 114 ms). A tap moves exactly one key, because the tap's own
++// step is taken by the normal input path; this only adds steps after the delay.
++// No SDL, no GUI types: it can be tested on its own.
++
++#define KB_HOLD_REPEAT_DELAY 500 // ms held before the highlight starts to glide
++#define KB_HOLD_REPEAT_RATE  114 // ms between steps once it glides
++
++class KeyboardHoldRepeat
++{
++public:
++	// Called on a direction press. dx/dy is -1, 0 or 1; (0,0) means stop.
++	void press(int dx, int dy)
++	{
++		if (dx == 0 && dy == 0)
++			return stop();
++		mDx = dx;
++		mDy = dy;
++		// Start early by one step length, so the first glide step lands exactly DELAY ms after the press.
++		mAccumulator = -(KB_HOLD_REPEAT_DELAY - KB_HOLD_REPEAT_RATE);
++	}
++
++	// Called on a direction release. Stops only if it is the held direction.
++	void release(int dx, int dy)
++	{
++		if (dx == mDx && dy == mDy)
++			stop();
++	}
++
++	void stop()
++	{
++		mDx = 0;
++		mDy = 0;
++		mAccumulator = 0;
++	}
++
++	bool isHolding() const { return mDx != 0 || mDy != 0; }
++	int dx() const { return mDx; }
++	int dy() const { return mDy; }
++
++	// Returns how many steps are due after deltaTime ms have passed.
++	int update(int deltaTime)
++	{
++		if (!isHolding())
++			return 0;
++
++		mAccumulator += deltaTime;
++		int steps = 0;
++		while (mAccumulator >= KB_HOLD_REPEAT_RATE)
++		{
++			mAccumulator -= KB_HOLD_REPEAT_RATE;
++			steps++;
++		}
++		return steps;
++	}
++
++private:
++	int mDx = 0;
++	int mDy = 0;
++	int mAccumulator = 0;
++};
++
++#endif // ES_CORE_GUIS_KEYBOARD_HOLD_REPEAT_H
