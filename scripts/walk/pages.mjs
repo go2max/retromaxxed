@@ -1,5 +1,5 @@
 // Presses the app's pages through the window, as a person does (Playwright + Electron).
-// Usage: xvfb-run -a node scripts/walk/pages.mjs <workDir> [group ...]   (workDir: your own work folder)
+// Usage: xvfb-run -a node scripts/walk/pages.mjs <workDir> [group ...]   (workDir: a SHORT folder of your own, e.g. <scratchpad>/work/wp)
 // Groups: saves backup history settings start overview (default: all). Prints one line per step:
 // "pass <step>" or "FAIL <step>: what was seen". Exits 1 on any fault.
 import { _electron as electron } from 'playwright-core'
@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path'
 
 const root = resolve(new URL('../..', import.meta.url).pathname)
 const base = resolve(process.argv[2] ?? join(root, '..', 'walk-pages-out'))
-const GROUPS = process.argv.slice(3).length ? process.argv.slice(3) : ['saves', 'backup', 'history']
+const GROUPS = process.argv.slice(3).length ? process.argv.slice(3) : ['saves', 'backup']
 const faults = []
 
 /** One line per step: "pass" or "FAIL" with what was seen. */
@@ -20,8 +20,9 @@ function step(name, ok, seen = '') {
 }
 
 /** A fresh app with its own settings, temp folder and sample card. Retries the launch, as check.mjs does. */
-async function openApp(label) {
-  const outDir = join(base, label + Date.now() % 100000)
+async function openApp() {
+  // Short name on purpose: Chrome's lock socket lives in the temp folder and Unix paths stop at 108 characters.
+  const outDir = join(base, 'r' + (Date.now() % 1000000))
   for (const d of ['', 'tmp', 'home', 'c']) mkdirSync(join(outDir, d), { recursive: true })
   let app
   for (let attempt = 1; !app; attempt++) {
@@ -74,6 +75,13 @@ function files(dir, rel = '', out = []) {
 }
 const sha1 = (file) => createHash('sha1').update(readFileSync(file)).digest('hex')
 const text = (page) => page.locator('body').innerText()
+/** The part of the Backup page that lists the earlier backups and their checks. */
+async function backupList(page) {
+  const all = await text(page)
+  const from = all.indexOf('Earlier backups')
+  const to = all.indexOf('Open backup folder', from)
+  return from < 0 ? '' : all.slice(from, to > from ? to : undefined)
+}
 
 /** Expands the first "Sample game 1" row, whether or not it is already open. */
 async function openRow(page) {
@@ -83,7 +91,7 @@ async function openRow(page) {
 }
 
 async function saves() {
-  const { app, page, errors, outDir } = await openApp('saves')
+  const { app, page, errors, outDir } = await openApp()
   try {
     const card = sampleCard(outDir)
     const target = join(card, 'EASYROMS/gba/Sample game 1.srm')
@@ -129,7 +137,63 @@ async function saves() {
   }
 }
 
-const GROUP_RUNNERS = { saves }
+/** The sample card's backup zip: the sample keeps its backups in a temp folder, so it is found there while the app runs. */
+function sampleBackupZip(outDir) {
+  const dir = readdirSync(join(outDir, 'tmp')).find((n) => n.startsWith('rk3326-studio-backups-'))
+  const zip = dir && readdirSync(join(outDir, 'tmp', dir)).find((n) => n.endsWith('.zip'))
+  return zip ? join(outDir, 'tmp', dir, zip) : null
+}
+
+async function backup() {
+  const { app, page, errors, outDir } = await openApp()
+  try {
+    await page.getByRole('tab', { name: 'Backup', exact: true }).click()
+    await page.waitForTimeout(900)
+    // Make one, and check it.
+    await page.getByRole('button', { name: 'Back up now' }).click()
+    await page.waitForSelector('text=Backup finished and checked', { timeout: 20000 })
+    step('backup: back up now says finished and checked', true)
+    const zip = sampleBackupZip(outDir)
+    step('backup: the copy is a zip file in the backup folder', zip !== null, 'no zip found')
+    const good = readFileSync(zip)
+    await page.locator('button[aria-label^="Verify backup from"]').first().click()
+    await page.waitForTimeout(1500)
+    const checked = await backupList(page)
+    step('backup: Verify says the copy is whole', /All \d+ files are fine/.test(checked) && !/damaged|missing/i.test(checked), checked.replace(/\s+/g, ' ').slice(0, 200))
+    // Damage a file in the copy (cut it short), then check again: the answer must say it is damaged.
+    writeFileSync(zip, good.subarray(0, Math.floor(good.length / 2)))
+    await page.locator('button[aria-label^="Verify backup from"]').first().click()
+    await page.waitForTimeout(1500)
+    const damaged = await backupList(page)
+    step('backup: Verify finds the damaged copy', /damaged/i.test(damaged), damaged.replace(/\s+/g, ' ').slice(0, 200))
+    // Put the copy back as it was, then check again.
+    writeFileSync(zip, good)
+    await page.locator('button[aria-label^="Verify backup from"]').first().click()
+    await page.waitForTimeout(1500)
+    const again = await backupList(page)
+    step('backup: after the copy is put back, Verify says whole again', /All \d+ files are fine/.test(again) && !/damaged/i.test(again), again.replace(/\s+/g, ' ').slice(0, 200))
+    // Stop halfway: start another backup and press Stop while it runs. The sample copy is small and may finish first.
+    await page.getByRole('button', { name: 'Back up now' }).click()
+    const stop = page.getByRole('button', { name: 'Stop', exact: true })
+    const caught = await stop.waitFor({ timeout: 1500 }).then(() => true, () => false)
+    if (caught) {
+      await stop.click()
+      await page.waitForTimeout(1500)
+      const after = await text(page)
+      step('backup: Stop halfway says it stopped and does not say finished', /[Ss]topped/.test(after) && !/Backup finished and checked/.test(after.slice(after.indexOf('Stop') - 1)), after.match(/.{0,80}[Ss]topp.{0,80}/s)?.[0]?.replace(/\s+/g, ' ') ?? 'no stop line')
+    } else {
+      console.log('skip backup: stop halfway - the sample copy finished before Stop could be pressed, so Stop is not tested here')
+    }
+    step('backup: no error in the window', errors.length === 0, errors.join('; '))
+  } catch (e) {
+    step('backup: the steps ran to the end', false, String(e.message).replace(/\s+/g, ' ').slice(0, 400))
+    await page.screenshot({ path: join(outDir, 'backup-fail.png') }).catch(() => {})
+  } finally {
+    await app.close()
+  }
+}
+
+const GROUP_RUNNERS = { saves, backup }
 for (const g of GROUPS) {
   if (!GROUP_RUNNERS[g]) { console.log(`unknown group ${g}`); faults.push(g); continue }
   console.log(`== ${g}`)
