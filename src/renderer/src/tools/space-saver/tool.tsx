@@ -1,3 +1,4 @@
+import { openPage } from '../../help/help-events'
 import { useState } from 'react'
 import type { LineStatus, SpaceSaverReport, Sureness } from '../../../../core/space-saver'
 import { chosenDuplicates } from '../../duplicate-prefs'
@@ -93,6 +94,13 @@ function Screen({ run, openTool }: ToolScreenProps) {
                 <p className="muted small">
                   {SURENESS[line.sureness]}. Do it in: {line.where}.
                 </p>
+                {!line.toolId && line.where.startsWith('Games') && (
+                  <p>
+                    <button type="button" className="link" onClick={() => openPage('games')}>
+                      Go to Games
+                    </button>
+                  </p>
+                )}
                 {line.toolId && openTool && (
                   <p>
                     <button type="button" className="link" onClick={() => openTool(line.toolId!)}>
