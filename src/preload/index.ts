@@ -413,6 +413,7 @@ const api = {
     setEnabled: (on: boolean): Promise<UpdateState> => ipcRenderer.invoke('update:set-enabled', on),
     skip: (version: string): Promise<UpdateState> => ipcRenderer.invoke('update:skip', version),
     restart: (): Promise<UpdateState> => ipcRenderer.invoke('update:restart'),
+    installOnClose: (): Promise<UpdateState> => ipcRenderer.invoke('update:install-on-close'),
     openPage: (): Promise<void> => ipcRenderer.invoke('update:open-page')
   },
   /** One sentence about where settings are kept, or null. Fixed words only, never a folder. */
