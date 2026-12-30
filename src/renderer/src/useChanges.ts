@@ -115,10 +115,13 @@ export function useChanges(driveId: string, reloadLibrary: () => void): ChangesV
     }
   }, [driveId])
 
+  // The card is read again each time History opens, keeping the list already shown until the new one is in. Other tabs
+  // change the card too (putting start-up files back from a backup), and a list read once would miss those.
   const ensureHistory = useCallback(() => {
-    if (historyRequested.current) return
-    historyRequested.current = true
-    setHistory({ status: 'loading' })
+    if (!historyRequested.current) {
+      historyRequested.current = true
+      setHistory({ status: 'loading' })
+    }
     void refreshHistory()
   }, [refreshHistory])
 
