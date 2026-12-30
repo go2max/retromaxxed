@@ -19,7 +19,7 @@ Off takes it away and puts the override file back.
   task_overlay.c reads overlays, overlayN_overlay, overlayN_full_screen.
 - The game picture box is the console's native size fitted to 640 by 480, centred ("Original shape"). Native sizes are
   NES 256x240, SNES 256x224, Game Boy 160x144, Mega Drive 320x224 (in border.ts).
-- Only the four consoles that already have override files. Other consoles are refused.
+- Only the four consoles with override files. Others are refused.
 - A file the person already has with the same name is never replaced. Borders for games are not built.
 
 ## Not done or not tested
@@ -38,5 +38,5 @@ Off takes it away and puts the override file back.
 | Preview matches a real screen | needs a real device | not met |
 
 ## If this breaks, look at
-- Refusals: `checkBorder` (border.ts) and `border_png_ok` / `apply_borders` (boot.sh). They must agree on 640 by 480.
-- Override keys: `apply_borders` in boot.sh, `override_add` for the write, and `overlay_cfg_path_ok` for the path.
+- Refusals: `checkBorder` (border.ts) and `border_png_ok` (boot.sh). They must agree.
+- Override keys: `apply_borders` in boot.sh and `overlay_cfg_path_ok`.
