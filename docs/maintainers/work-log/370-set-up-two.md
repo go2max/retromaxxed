@@ -46,7 +46,7 @@ Existing files are unchanged.
 
 ## Tested
 - new-cards (all), two-cards, whole-chain, flash, card-writers, house tests listed in the brief (filling-in row added), `tsc --noEmit`, `npm run build`, `scripts/check-start.mjs` under xvfb.
-- Failing before this branch, not touched here: `test/guide-links.test.ts` (compare-saves-wifi.md, and the page count).
+- Failing on this branch, not fixed here: `test/guide-links.test.ts` (problems in compare-saves-wifi.md and a page count of 45 against 44). I did not touch those pages and did not check whether they predate this branch.
 
 ## Tested
 - `test/new-cards-pair.test.ts`: refusals (same size, same id, not in one list, old card); both finish and overlap in time; one ERASE per card; app busy flag taken once and released once; refused busy flag refuses both; swapped cards written neither; same-size card swapped under an id is gone; a card pulled; a failed write; Stop on one card.
