@@ -113,13 +113,17 @@ export async function scanImageFile(file: string, signal?: AbortSignal): Promise
 }
 
 /**
- * Why a folder can't take the copies, or null. The copy's own folder is refused: the card copy comes from the
- * computer's folder that holds it, and nothing new goes next to it. A folder above it is allowed.
+ * Why a folder can't take the copies, or null. Refused: the copy's own folder (and folders inside it), and any folder
+ * on a mounted removable drive (`cardMounts`, from the drive list). A folder above the copy is allowed.
  */
-export function destinationProblem(folder: string, copyFile: string): string | null {
-  const rel = relative(resolve(dirname(copyFile)), resolve(folder))
-  const inside = rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`))
-  return inside ? 'That is the folder the copy is in. Choose another folder, so nothing new is put next to the copy.' : null
+export function destinationProblem(folder: string, copyFile: string, cardMounts: string[] = []): string | null {
+  const inside = (root: string): boolean => {
+    const rel = relative(resolve(root), resolve(folder))
+    return rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`))
+  }
+  if (inside(dirname(copyFile))) return 'That is the folder the copy is in. Choose another folder, so nothing new is put next to the copy.'
+  if (cardMounts.some((mount) => inside(mount))) return 'That folder is on a card or another removable drive. Choose a folder on this computer\u2019s own disk.'
+  return null
 }
 
 export type CopyResult =

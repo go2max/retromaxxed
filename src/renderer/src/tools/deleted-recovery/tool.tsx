@@ -8,10 +8,11 @@ import './tool.css'
  * picked on the computer, and only its names, sizes, dates and ratings come back.
  */
 
-type Rating = 'likely-complete' | 'damaged' | 'unknown'
+type Rating = 'likely-complete' | 'perhaps-complete' | 'damaged' | 'unknown'
 
 const RATING_WORDS: Record<Rating, string> = {
   'likely-complete': 'Likely complete',
+  'perhaps-complete': 'Perhaps complete',
   damaged: 'Damaged or partly overwritten',
   unknown: 'Unknown'
 }
@@ -203,9 +204,12 @@ function Screen({ run }: ToolScreenProps) {
         <p>Success is not guaranteed. A deleted file is often still on the card, but anything written since can have replaced it.</p>
         <p>Stop using this card now. Don&rsquo;t play on it, save to it, or let anything write to it.</p>
         <p className="muted small">
-          This works on a copy of the card, not the card. If the card is in the reader, first make a full copy of it in the Backup tab. Then choose the copy here.
+          This works on a copy of the card, not the card. If the card is in the reader, first make a full copy of it. Then choose the copy here.
         </p>
         <div className="drec-actions">
+          <button type="button" className="outline" onClick={() => window.dispatchEvent(new CustomEvent('studio:show-backup'))}>
+            Go to the Backup tab
+          </button>
           <button type="button" className="primary" disabled={running} onClick={() => void look()}>
             Choose a copy of a card (.img)
           </button>

@@ -11,7 +11,7 @@
  */
 import type { ByteSource } from './exfat-check'
 import { dosTimeToMs } from './exfat-read'
-import { type DeletedFile, type PartitionScan, SCAN_LIMITS, rate } from './deleted-types'
+import { type DeletedFile, type PartitionScan, type Rating, SCAN_LIMITS, rate, rateRun } from './deleted-types'
 
 export interface Fat32Geometry {
   bytesPerSector: number
@@ -284,9 +284,21 @@ export async function scanFat32(source: ByteSource, partition: number, signal?: 
       break
     }
     const count = Math.ceil(d.size / geo.clusterBytes)
-    const chain = d.size > SCAN_LIMITS.maxFileBytes ? { listed: false, clusters: [] as number[] } : chainOf(table, geo, d.first, count)
-    const usedByLive = chain.clusters.some((c) => isUsed(c))
-    const verdict = rate({ recordOk: d.size <= SCAN_LIMITS.maxFileBytes, listed: chain.listed, usedByLive })
+    const recordOk = d.size <= SCAN_LIMITS.maxFileBytes
+    // A chain whose first FAT entry is free is gone: rate the space the file would take in one piece instead.
+    const gone = recordOk && inRange(geo, d.first) && (table[d.first] ?? 0) === 0
+    let verdict: { rating: Rating; reason: string; savable: boolean }
+    let clusters: number[] | null
+    if (gone) {
+      const run = Array.from({ length: count }, (_, k) => d.first + k)
+      const inRun = d.first + count - 1 <= geo.clusterCount + 1
+      clusters = inRun ? run : null
+      verdict = rateRun({ recordOk, inRange: inRun, count, runUsed: inRun ? run.some((c) => isUsed(c)) : null })
+    } else {
+      const chain = recordOk ? chainOf(table, geo, d.first, count) : { listed: false, clusters: [] as number[] }
+      clusters = chain.listed ? chain.clusters : null
+      verdict = rate({ recordOk, listed: chain.listed, usedByLive: chain.clusters.some((c) => isUsed(c)) })
+    }
     found.push({
       key: `${partition}:${found.length + 1}`,
       partition,
@@ -297,12 +309,12 @@ export async function scanFat32(source: ByteSource, partition: number, signal?: 
       modifiedMs: dosTimeToMs(d.modifiedRaw, 0, 0),
       rating: verdict.rating,
       reason: verdict.reason,
-      savable: verdict.savable && chain.listed,
+      savable: verdict.savable && clusters !== null,
       layout: {
         format: 'fat32',
         clusterBytes: geo.clusterBytes,
         dataOffset: geo.dataOffset,
-        clusters: chain.listed ? chain.clusters : null,
+        clusters,
         validLength: d.size
       }
     })

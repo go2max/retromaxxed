@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileS
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { copyDeleted, scanPartition } from '../src/core/deleted-scan'
+import { copyDeleted, destinationProblem, scanPartition } from '../src/core/deleted-scan'
 import { entrySetChecksum } from '../src/core/deleted-exfat'
 import type { DeletedFile, PartitionScan } from '../src/core/deleted-types'
 import { buildVolume, bytesSource, CLUSTER, type Built } from './exfat-image'
@@ -109,15 +109,32 @@ describe('exFAT: deleted files', () => {
     expect(file.reason).toMatch(/in use again/)
   })
 
-  it('a save whose clusters were freed and whose chain was cleared is unknown and cannot be copied', async () => {
+  it('a save whose chain was cleared and whose space is free is perhaps complete, and can be copied', async () => {
     const built = buildVolume({ files: [{ path: 'game.srm', bytes: 5000 }] })
+    const want = contentOf(built, 'game.srm', 5000)
     deleteExfat(built, 'game.srm', { clearChain: true })
     const file = findByName(await scanBytes(built.bytes), 'game.srm')
-    expect(file.rating).toBe('unknown')
-    expect(file.savable).toBe(false)
-    const { result } = await copyTo(built.bytes, file, 'cleared.srm')
-    expect(result.ok).toBe(false)
-    if (!result.ok) expect(result.reason).toMatch(/no longer lists/)
+    expect(file.rating).toBe('perhaps-complete')
+    expect(file.reason).toMatch(/only if it was stored in one piece/)
+    expect(file.savable).toBe(true)
+    const { result, destination } = await copyTo(built.bytes, file, 'cleared.srm')
+    expect(result.ok).toBe(true)
+    expect(sha(new Uint8Array(readFileSync(destination)))).toBe(sha(want))
+  })
+
+  it('a save of one cluster whose chain was cleared and whose cluster is free is likely complete', async () => {
+    const built = buildVolume({ files: [{ path: 'tiny.srm', bytes: 300 }] })
+    deleteExfat(built, 'tiny.srm', { clearChain: true })
+    expect(findByName(await scanBytes(built.bytes), 'tiny.srm').rating).toBe('likely-complete')
+  })
+
+  it('a save whose chain was cleared and whose space is partly in use is damaged', async () => {
+    const built = buildVolume({ files: [{ path: 'game.srm', bytes: 2 * CLUSTER }] })
+    deleteExfat(built, 'game.srm', { clearChain: true, keepBitmap: true })
+    claimCluster(built, built.clustersOf('game.srm')[1] as number)
+    const file = findByName(await scanBytes(built.bytes), 'game.srm')
+    expect(file.rating).toBe('damaged')
+    expect(file.savable).toBe(true)
   })
 
   it('a deleted entry whose checksum no longer matches is unknown, not fine', async () => {
@@ -260,14 +277,44 @@ describe('FAT32: deleted files', () => {
     expect(sha(new Uint8Array(readFileSync(destination)))).toBe(sha(data))
   })
 
-  it('a deleted file whose chain was cleared is unknown and cannot be copied', async () => {
+  it('a deleted file whose chain was cleared and whose space is free is perhaps complete, and can be copied', async () => {
     const img = makeFat32()
-    const file = img.addFile(2, 'Save One.sav', pattern(700, 2))
+    const data = pattern(700, 2)
+    const file = img.addFile(2, 'Save One.sav', data)
     img.markDeleted(file, true)
     const found = findByName(await scanBytes(img.bytes), 'Save One.sav')
-    expect(found.rating).toBe('unknown')
-    expect(found.savable).toBe(false)
+    expect(found.rating).toBe('perhaps-complete')
+    expect(found.savable).toBe(true)
     expect(found.nameWhole).toBe(true)
+    const { result, destination } = await copyTo(img.bytes, found, 'one.sav')
+    expect(result.ok).toBe(true)
+    expect(sha(new Uint8Array(readFileSync(destination)))).toBe(sha(data))
+  })
+
+  it('a deleted file of one cluster whose chain was cleared and whose cluster is free is likely complete', async () => {
+    const img = makeFat32()
+    const file = img.addFile(2, 'Small.sav', pattern(300, 2))
+    img.markDeleted(file, true)
+    expect(findByName(await scanBytes(img.bytes), 'Small.sav').rating).toBe('likely-complete')
+  })
+
+  it('a file stored in two pieces, whose chain was cleared, is never likely complete', async () => {
+    const img = makeFat32()
+    // Three clusters of data, stored as 5-6 and then 9. Cluster 7 is free, so the run 5-6-7 looks free.
+    const file = img.addFile(2, 'Pieces.sav', pattern(3 * 512, 11), { clusters: [5, 6, 9] })
+    img.markDeleted(file, true)
+    const found = findByName(await scanBytes(img.bytes), 'Pieces.sav')
+    expect(found.rating).toBe('perhaps-complete')
+    expect(found.rating).not.toBe('likely-complete')
+  })
+
+  it('a cleared chain whose run has one cluster in use is damaged', async () => {
+    const img = makeFat32()
+    const file = img.addFile(2, 'Hit.sav', pattern(3 * 512, 12))
+    img.markDeleted(file, true)
+    img.addFile(2, 'new.bin', pattern(512, 9), { clusters: [file.clusters[1] as number] })
+    const found = findByName(await scanBytes(img.bytes), 'Hit.sav')
+    expect(found.rating).toBe('damaged')
   })
 
   it('a deleted short name with no long name shows a question mark for the lost first letter', async () => {
@@ -359,6 +406,16 @@ describe('FAT32: deleted files', () => {
     const scan = await scanBytes(new Uint8Array(readFileSync(image)))
     expect(scan.format).toBe('fat32')
     expect(scan.found).toEqual([])
+  })
+})
+
+describe('destination folders', () => {
+  it('a folder on a mounted removable drive is refused; the disk folder is allowed', () => {
+    const copy = join(dir, 'disk', 'copy.img')
+    const card = join(dir, 'card-mount')
+    expect(destinationProblem(join(card, 'Saves'), copy, [card])).toMatch(/removable drive/)
+    expect(destinationProblem(card, copy, [card])).toMatch(/removable drive/)
+    expect(destinationProblem(join(dir, 'elsewhere'), copy, [card])).toBeNull()
   })
 })
 

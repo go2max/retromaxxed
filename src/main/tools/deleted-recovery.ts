@@ -2,9 +2,11 @@ import { randomBytes } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { copyDeleted, destinationProblem, scanImageFile, type ImageScan } from '../../core/deleted-scan'
+import { listDrives } from '../../core/drives'
+import { forbiddenMounts } from '../../core/backup-place'
 import { openReadOnly } from '../../core/exfat-source'
 import { type ByteSource } from '../../core/exfat-check'
-import { RATING_WORDS, plainName, windowView, type DeletedFile } from '../../core/deleted-types'
+import { PERHAPS_SENTENCE, RATING_WORDS, plainName, windowView, type DeletedFile } from '../../core/deleted-types'
 import { safeNamePart, stampOf } from '../../core/partition-snapshot'
 import type { MainTool, ToolContext } from '../../core/tool-types'
 
@@ -81,7 +83,14 @@ const saveChosen = async (context: ToolContext, args: unknown) => {
   }
   const [folder] = await context.askOpen([], { folder: true })
   if (!folder) return { status: 'nothing-chosen' as const }
-  const problem = destinationProblem(folder, last.imagePath)
+  // Fails closed: when the drive list can't be read, nothing is copied.
+  let mounts: string[]
+  try {
+    mounts = forbiddenMounts(await listDrives())
+  } catch {
+    return { status: 'refused' as const, message: 'The drives on this computer could not be checked, so nothing was copied. Try again.' }
+  }
+  const problem = destinationProblem(folder, last.imagePath, mounts)
   if (problem) return { status: 'refused' as const, message: problem }
 
   const stamp = safeNamePart(`Recovered saves ${stampOf(new Date())}`)
@@ -135,7 +144,7 @@ const saveChosen = async (context: ToolContext, args: unknown) => {
         folder: file.folder ? plainName(file.folder) : '(top folder)',
         rating: RATING_WORDS[file.rating],
         copied: result?.ok === true,
-        reason: result ? (result.ok ? 'Copied. Not checked yet.' : result.reason) : 'Stopped before this file.'
+        reason: result ? `${file.rating === 'perhaps-complete' ? `${PERHAPS_SENTENCE} ` : ''}${result.ok ? 'Copied. Not checked yet.' : result.reason}` : 'Stopped before this file.'
       })
       if (context.signal.aborted) break
     }

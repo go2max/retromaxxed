@@ -6,12 +6,26 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { destinationProblem } from '../src/core/deleted-scan'
 import type { ToolContext } from '../src/core/tool-types'
 import { tool } from '../src/main/tools/deleted-recovery'
-import { buildVolume } from './exfat-image'
+import { buildVolume, type Built } from './exfat-image'
 
 const dir = mkdtempSync(join(tmpdir(), 'deleted-tool-'))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
 const sha = (path: string): string => createHash('sha256').update(readFileSync(path)).digest('hex')
+
+/** Marks an exFAT file deleted and clears its FAT chain, as a card that lost the list of pieces would show. */
+function deleteWithChainCleared(built: Built, path: string): void {
+  const p = built.entryOf(path)
+  built.bytes[p] = 0x05
+  built.bytes[p + 32] = 0x40
+  for (let k = 2; k < (built.bytes[p + 1] ?? 0) + 1; k++) built.bytes[p + k * 32] = 0x41
+  const dv = new DataView(built.bytes.buffer, built.bytes.byteOffset, built.bytes.byteLength)
+  for (const c of built.clustersOf(path)) {
+    const at = built.bitmapOffset + ((c - 2) >> 3)
+    built.bytes[at] = (built.bytes[at] ?? 0) & ~(1 << ((c - 2) & 7))
+    dv.setUint32(built.fatOffset + c * 4, 0, true)
+  }
+}
 
 /** A copy with one deleted save and one live file, as a plain image file (no partition table). */
 function makeCopy(name: string): { image: string; bytes: Uint8Array } {
@@ -100,6 +114,21 @@ describe('the deleted-files tool (main process)', () => {
     expect(((await act('saveChosen')(ctx, { scanId: look.scanId, keys: [] })) as { status: string }).status).toBe('failed')
     expect(((await act('saveChosen')(ctx, 'nonsense')) as { status: string }).status).toBe('failed')
     expect(readdirSync(out)).toEqual([])
+  })
+
+  it('a perhaps-complete file keeps its sentence beside its row in the saved list', async () => {
+    const built = buildVolume({ files: [{ path: 'game.srm', bytes: 5000 }] })
+    deleteWithChainCleared(built, 'game.srm')
+    const image = join(dir, 'cleared-copy', 'card.img')
+    mkdirSync(join(dir, 'cleared-copy'))
+    writeFileSync(image, built.bytes)
+    const look = (await act('lookAtCopy')(contextWith({ open: [image] }), undefined)) as { scanId: string; partitions: { found: { key: string }[] }[] }
+    const key = look.partitions[0]?.found[0]?.key as string
+    const out = join(dir, 'cleared-out')
+    mkdirSync(out)
+    const reply = (await act('saveChosen')(contextWith({ folder: [out] }), { scanId: look.scanId, keys: [key] })) as { rows: { rating: string; reason: string }[] }
+    expect(reply.rows[0]?.rating).toBe('Perhaps complete')
+    expect(reply.rows[0]?.reason).toMatch(/Perhaps complete: only if it was stored in one piece\./)
   })
 
   it('a second save never replaces the first: it goes to a new folder', async () => {

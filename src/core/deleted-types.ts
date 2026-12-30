@@ -8,7 +8,7 @@
  * Nothing is "recovered" until a person has looked at it.
  */
 
-export type Rating = 'likely-complete' | 'damaged' | 'unknown'
+export type Rating = 'likely-complete' | 'perhaps-complete' | 'damaged' | 'unknown'
 
 export type Format = 'exfat' | 'fat32'
 
@@ -81,6 +81,7 @@ export const SCAN_LIMITS = {
 
 export const RATING_WORDS: Record<Rating, string> = {
   'likely-complete': 'Likely complete',
+  'perhaps-complete': 'Perhaps complete',
   damaged: 'Damaged or partly overwritten',
   unknown: 'Unknown'
 }
@@ -124,6 +125,24 @@ export function rate(facts: { recordOk: boolean; listed: boolean; usedByLive: bo
     reason: 'Its space is free and the card still lists where it was. Most likely complete, but not checked.',
     savable: true
   }
+}
+
+/** The sentence shown beside a file that is rated "perhaps complete" (its pieces are not listed). */
+export const PERHAPS_SENTENCE = 'Perhaps complete: only if it was stored in one piece.'
+
+/**
+ * Rating for a file whose chain is gone (its first cluster is free in the FAT). The card still has the first cluster
+ * and the size, so the space the file would take in one piece is checked: `runUsed` is true when any of it is in use.
+ * A file of one cluster that is free is likely complete. A bigger one is only perhaps complete: it may have been
+ * stored in pieces, and the pieces are not listed.
+ */
+export function rateRun(facts: { recordOk: boolean; inRange: boolean; count: number; runUsed: boolean | null }): { rating: Rating; reason: string; savable: boolean } {
+  if (!facts.recordOk) return rate({ recordOk: false, listed: false, usedByLive: null })
+  if (!facts.inRange) return { rating: 'unknown', reason: 'The card no longer says where this file was, so it can\u2019t tell whether the file is complete.', savable: false }
+  if (facts.runUsed === true) return { rating: 'damaged', reason: 'Some of its space is in use again, so part of it was probably written over.', savable: true }
+  if (facts.runUsed === null) return { rating: 'unknown', reason: 'The card\u2019s list of used space could not be read, so this can\u2019t be checked.', savable: true }
+  if (facts.count <= 1) return { rating: 'likely-complete', reason: 'Its one piece of space is free and the card still has its size. Most likely complete, but not checked.', savable: true }
+  return { rating: 'perhaps-complete', reason: `${PERHAPS_SENTENCE} The card no longer lists its pieces, and the space it would take in one piece is free.`, savable: true }
 }
 
 /** Keeps the view for the window: no clusters, no offsets. */

@@ -3,9 +3,9 @@
 ## What it does
 Looks for deleted saves and games in a copy of a card (.img). Reads only. It lists each deleted file with its name (as far as known), folder, size, date, and how sure it is. Chosen files are copied to a new folder on the computer. Nothing is called "recovered" until a person has looked.
 
-Ratings: **Likely complete** (its space is free and the card still lists where it was), **Damaged or partly overwritten** (some of its space is in use again), **Unknown** (the card no longer says where it was, or the record is damaged; cannot be copied).
+Ratings: **Likely complete** (its space is free and the card still lists where it was), **Damaged or partly overwritten** (some of its space is in use again), **Perhaps complete** (chain gone; the space for one piece is free: only if it was stored in one piece), **Unknown** (the card no longer says where it was, or the record is damaged; cannot be copied).
 
-A card in the reader is not read. The screen says to make a full copy in the Backup tab first.
+A card in the reader is not read. The screen says to make a full copy first, with a button to the Backup tab.
 
 ## Files
 - `src/core/deleted-types.ts` (types, rating rule, limits), `deleted-exfat.ts`, `fat32-dir.ts` (the two readers), `deleted-scan.ts` (copy image partitions with `partition-table.ts`; copy out, no overwrite).
@@ -18,11 +18,11 @@ A card in the reader is not read. The screen says to make a full copy in the Bac
 - FAT32 deleting usually clears the FAT chain, so most FAT32 deletions are "Unknown" and can't be copied. No guessing of layouts.
 - Every partition is scanned and shown by number; none is picked by name or label.
 - Copies are written to a `.part` name and linked into place, so nothing is replaced and an incomplete copy is never named as whole.
-- Destination refused when it is the copy's own folder or inside it. A true "same card" check needs the drive's mount path, which this path lacks.
+- Destination refused: the copy's folder (or inside it), and any folder on a mounted removable drive from the drive list. Fails closed if the list can't be read.
 
 ## Tested (34 tests pass; house tests pass)
 - Deleted save with chain kept: copies back byte for byte (exFAT, FAT32); one run (no FAT chain): same.
-- Overwritten after delete: damaged (exFAT, FAT32). Chain cleared: unknown, not copyable.
+- Overwritten after delete: damaged (exFAT, FAT32). Chain cleared: one free cluster likely; several free perhaps (copyable); a file in two pieces never likely; one cluster in use damaged.
 - Bad checksum, bitmap that loops, chain that loops, size bigger than the card: unknown or plain note, no hang.
 - Folder deleted or unreadable, empty entries counted, 10,000 deleted files all listed. Copy identical (SHA-256) before and after.
 - Real `mkfs.exfat` and `mkfs.vfat -F 32` images: nothing deleted.
@@ -31,7 +31,7 @@ A card in the reader is not read. The screen says to make a full copy in the Bac
 
 ## Not done / not tested
 - Deleted folders are counted, not looked inside. No search by file content.
-- Card in the reader: not scanned; the copy must come first. The screen names the Backup tab in words only, with no button.
+- Card in the reader: not scanned; the copy must come first.
 - Test copies have no timestamps, so dates were checked in unit tests only.
 - Only the last look is kept. No real handheld or damaged card was used.
 

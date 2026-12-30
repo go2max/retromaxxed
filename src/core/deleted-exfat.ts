@@ -11,7 +11,7 @@
  */
 import { readBoot, Volume, type ByteSource, type Geometry } from './exfat-check'
 import { dosTimeToMs } from './exfat-read'
-import { type DeletedFile, type PartitionScan, SCAN_LIMITS, plainName, rate } from './deleted-types'
+import { type DeletedFile, type PartitionScan, type Rating, SCAN_LIMITS, plainName, rate, rateRun } from './deleted-types'
 
 const ATTR_DIRECTORY = 0x10
 const NAME_CHARS_PER_ENTRY = 15
@@ -285,10 +285,21 @@ export async function scanExfat(source: ByteSource, partition: number, signal?: 
       break
     }
     const count = Math.ceil(d.size / cb)
-    const run = d.recordOk ? await clustersOf(d.first, count, d.noFatChain) : { clusters: [], listed: false }
-    const listed = d.recordOk && run.listed
-    const usedByLive = bitmap ? run.clusters.some((c) => inUse(c)) : null
-    const verdict = rate({ recordOk: d.recordOk, listed, usedByLive })
+    // A chain whose first FAT entry is free is gone: rate the space the file would take in one piece instead.
+    const gone = d.recordOk && !d.noFatChain && d.size > 0 && inRange(d.first) && (await volume.fat(d.first)) === 0
+    let verdict: { rating: Rating; reason: string; savable: boolean }
+    let clusters: number[] | null
+    if (gone) {
+      const runClusters = Array.from({ length: count }, (_, k) => d.first + k)
+      const inRun = d.first + count - 1 <= geo.clusterCount + 1
+      clusters = inRun ? runClusters : null
+      verdict = rateRun({ recordOk: true, inRange: inRun, count, runUsed: inRun ? (bitmap ? runClusters.some((c) => inUse(c)) : null) : null })
+    } else {
+      const run = d.recordOk ? await clustersOf(d.first, count, d.noFatChain) : { clusters: [], listed: false }
+      const listed = d.recordOk && run.listed
+      clusters = listed ? run.clusters : null
+      verdict = rate({ recordOk: d.recordOk, listed, usedByLive: bitmap ? run.clusters.some((c) => inUse(c)) : null })
+    }
     found.push({
       key: `${partition}:${found.length + 1}`,
       partition,
@@ -299,12 +310,12 @@ export async function scanExfat(source: ByteSource, partition: number, signal?: 
       modifiedMs: dosTimeToMs(d.modifiedRaw, d.modifiedTen, d.modifiedOffset),
       rating: verdict.rating,
       reason: verdict.reason,
-      savable: verdict.savable && listed,
+      savable: verdict.savable && clusters !== null,
       layout: {
         format: 'exfat',
         clusterBytes: cb,
         dataOffset: geo.heapOffset,
-        clusters: listed ? run.clusters : null,
+        clusters,
         validLength: d.validLength
       }
     })
