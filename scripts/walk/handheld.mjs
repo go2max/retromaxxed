@@ -45,6 +45,10 @@ async function openSample() {
   await page.getByRole('tab', { name: 'Overview' }).waitFor()
   await page.waitForTimeout(800)
 }
+async function leaveTool() {
+  const back = page.getByRole('button', { name: 'Back to tools', exact: true })
+  if (await back.count()) { await back.first().click(); await page.waitForTimeout(500) }
+}
 async function openTool(title) {
   const back = page.getByRole('button', { name: 'Back to tools', exact: true })
   if (await back.count()) { await back.first().click(); await page.waitForTimeout(500) }
@@ -118,15 +122,73 @@ async function collections() {
   else if (readFileSync(file, 'utf8') !== first) problems.push('list bytes differ after moving it back')
   // E: by tag. The sample card has no tags, so the screen must say so and say why Save is grey.
   await page.getByRole('radio', { name: 'A tag' }).check(); await page.waitForTimeout(500)
-  const opts = await page.locator('select option').allTextContents()
-  console.log('DBG tag options:', JSON.stringify(opts))
-  const tagWhy = (await screenText()).match(/Choose a tag that has games\.|no tags[^|]*|Choose a tag[^|]*/)
-  console.log('DBG tag reason:', tagWhy ? tagWhy[0] : null, 'save disabled', await save.isDisabled())
   if (await save.isDisabled() && !(await screenText()).includes('Choose a tag that has games.')) problems.push('tag: Save grey with no reason')
   report('collections', problems)
 }
 
-const modules = [['collections', collections]]
+/** Replaces a file dialog in the main process with a fixed answer (the only thing faked). */
+async function fakeSaveDialog(filePath) {
+  await app.evaluate(({ dialog }, fp) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: fp }) }, filePath)
+}
+async function wifiFile() {
+  const problems = []
+  // The sample card has no tools folder until the handheld has started with it. Make the folder the tool checks for.
+  const tools = join(sampleCard(), 'EASYROMS', 'tools')
+  mkdirSync(tools, { recursive: true })
+  const file = join(tools, 'wifikeyfile.txt')
+  await openTool('Wi-Fi for the handheld')
+  // The wrong way first: nothing typed. It must say what is missing, and write nothing.
+  if (!(await page.getByRole('button', { name: /Check and preview/ }).isDisabled())) problems.push('Check and preview enabled with nothing typed')
+  if (!(await screenText()).includes('Type the network name first.')) problems.push('grey Check and preview has no reason shown')
+  if (await page.getByRole('button', { name: 'Write the file to this card' }).count()) problems.push('empty form went to a preview')
+  if (existsSync(file)) problems.push('empty form wrote a file')
+  await page.getByRole('textbox', { name: 'Network name' }).fill('Walk Net')
+  await page.locator('#wifi-pass').fill('walk-test-words')
+  await page.getByRole('button', { name: /Check and preview/ }).click(); await page.waitForTimeout(900)
+  const write = page.getByRole('button', { name: 'Write the file to this card' })
+  if (!(await write.count())) problems.push('no preview after Check and preview: ' + (await screenText()).slice(-200))
+  else {
+    await write.click(); await page.waitForTimeout(1500)
+    if (!existsSync(file)) problems.push('file not written: ' + (await screenText()).slice(-200))
+    else {
+      const text = readFileSync(file, 'utf8')
+      if (!text.includes('Walk Net') || !text.includes('walk-test-words')) problems.push('file content is not the one typed')
+    }
+    // Undo in History, then the file must be gone
+    await leaveTool()
+    await page.getByRole('tab', { name: 'History', exact: true }).click(); await page.waitForTimeout(900)
+    const undo = page.getByRole('button', { name: /^Undo/ })
+    if (!(await undo.count())) problems.push('no Undo in History for the written file')
+    else { await undo.first().click(); await page.waitForTimeout(500); await page.locator('.confirm button.primary').first().click(); await page.waitForTimeout(1500) }
+    if (existsSync(file)) problems.push('Undo did not remove the file')
+  }
+  report('wifi-file', problems)
+}
+async function battery() {
+  const problems = []
+  await openTool('Battery helper')
+  await page.getByRole('button', { name: 'The battery drains fast' }).click(); await page.waitForTimeout(400)
+  if (!(await screenText()).includes('What this usually means')) problems.push('no guidance after choosing a symptom')
+  const inputs = page.locator('input[type=text]')
+  await inputs.first().fill('90'); await inputs.nth(1).fill('40')
+  await page.getByRole('button', { name: 'Clear the readings' }).click(); await page.waitForTimeout(400)
+  const left = await page.locator('input').evaluateAll(es => es.map(e => e.value))
+  if (left.some(v => v !== '')) problems.push('readings not cleared: ' + JSON.stringify(left))
+  report('battery', problems)
+}
+async function hotkeyCard() {
+  const problems = []
+  await openTool('Button shortcuts')
+  const out = join(outDir, 'hotkeys.html')
+  await fakeSaveDialog(out)
+  await page.getByRole('radio', { name: 'ArkOS (ArkOS4Clone)' }).check(); await page.waitForTimeout(300)
+  await page.getByRole('button', { name: /Save as a web page/ }).click()
+  await page.waitForTimeout(1200)
+  if (!existsSync(out)) problems.push('no file written after Save as a web page (' + (await screenText()).slice(-160) + ')')
+  else if (!readFileSync(out, 'utf8').includes('<html')) problems.push('saved file is not a web page')
+  report('hotkey-card', problems)
+}
+const modules = [['collections', collections], ['battery', battery], ['hotkey-card', hotkeyCard], ['wifi-file', wifiFile]]
 const only = process.env.ONLY ? process.env.ONLY.split(',') : null
 for (const [name, fn] of modules) {
   if (only && !only.includes(name)) continue
