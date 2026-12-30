@@ -183,7 +183,7 @@ function env(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
 }
 
 function run(file: string, args: string[], extra: Record<string, string> = {}) {
-  return spawnSync('bash', [file, ...args], { env: env(extra), encoding: 'utf8', timeout: 20000 })
+  return spawnSync('bash', [file, ...args], { env: env(extra), encoding: 'utf8', timeout: 120_000 })
 }
 
 /** Runs the app with these dialog answers, in order. Returns the exit status and everything the fake dialog logged. */

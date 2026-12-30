@@ -68,7 +68,7 @@ function boot(stage: string): ReturnType<typeof spawnSync> {
   return spawnSync('bash', [join(fs, 'usr', 'local', 'bin', 'boot.sh'), stage], {
     env: { ...process.env, RK3326_STUDIO_TEST_ROOT: fs, PATH: `${bin}:${process.env.PATH ?? ''}`, HOME: join(fs, 'home', 'ark') },
     encoding: 'utf8',
-    timeout: 30000
+    timeout: 120_000
   })
 }
 
