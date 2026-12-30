@@ -74,6 +74,33 @@ describe('an old sizes-only folder', () => {
   })
 })
 
+describe('a card with an open question', () => {
+  it('still gets its copies, in its own folder; the old folder is only read', async () => {
+    await keepSaves(fx.drive, fx.vault)
+    const [old] = await listSaves(fx.vault)
+    const oldFolder = join(saves(fx.vault), old!)
+    const oldIndex = await readFile(join(oldFolder, 'index.json'), 'utf8')
+    const strong = marked('AAAA-1111')
+    const outcome = await keepSaves(strong, fx.vault)
+    expect(outcome).toMatchObject({ status: 'kept' })
+    expect(await readFile(join(oldFolder, 'index.json'), 'utf8')).toBe(oldIndex)
+    expect((await listSaves(fx.vault)).length).toBe(2)
+    const own = await resolveCardFolder(strong, fx.vault)
+    expect(own.kind).toBe('own')
+  })
+
+  it('reads the old folder without moving a damaged file aside in it', async () => {
+    await keepSaves(fx.drive, fx.vault)
+    const [old] = await listSaves(fx.vault)
+    const oldFolder = join(saves(fx.vault), old!)
+    await writeFile(join(oldFolder, 'index.json'), '{ damaged')
+    const before = (await readdir(oldFolder)).sort()
+    await vaultIndexOf(marked('AAAA-1111'), fx.vault)
+    expect(await readFile(join(oldFolder, 'index.json'), 'utf8')).toBe('{ damaged')
+    expect((await readdir(oldFolder)).sort()).toEqual(before)
+  })
+})
+
 describe('a damaged link record', () => {
   it('writes nothing, says so, and keeps no copy', async () => {
     await keepSaves(fx.drive, fx.vault)

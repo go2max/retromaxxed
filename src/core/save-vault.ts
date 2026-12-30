@@ -260,12 +260,23 @@ function basenameOf(path: string): string {
  * asks with forWrite and gets null, so nothing is written to a folder that may be another card's. Null when none.
  */
 async function existingCardFolder(vault: string, drive: Drive, forWrite = false): Promise<string | null> {
+  return (await existingCardFolderInfo(vault, drive, forWrite))?.dir ?? null
+}
+
+/**
+ * As existingCardFolder, and says whether the folder may only be read. While a question is open, the old folder is
+ * read-only; writers get the card's own folder (where a new copy goes), which may not exist yet, so null.
+ */
+async function existingCardFolderInfo(vault: string, drive: Drive, forWrite = false): Promise<{ dir: string; readOnly: boolean } | null> {
   const choice = await resolveCardFolder(drive, vault)
   if (choice.kind === 'unreadable') return null
-  if (choice.kind === 'ask') return forWrite ? null : choice.oldFolder
+  if (choice.kind === 'ask') {
+    if (!forWrite) return { dir: choice.oldFolder, readOnly: true }
+    return (await lstat(choice.ownFolder).catch(() => null))?.isDirectory() ? { dir: choice.ownFolder, readOnly: false } : null
+  }
   if (choice.kind === 'new') return null
   if (choice.kind === 'weak' && (await lstat(choice.folder).catch(() => null)) === null) return null
-  return choice.folder
+  return { dir: choice.folder, readOnly: false }
 }
 
 /** Creates the folders for one card in the vault, refusing any link on the way. Null when the card can't be told apart. */
@@ -533,7 +544,7 @@ function parseVersionFile(raw: unknown, card: { fingerprint: string }): VersionF
 }
 
 /** Reads every version record, to rebuild the index when it can't be read. Unreadable records are set aside. */
-async function versionRecords(dir: string, card: { fingerprint: string }): Promise<VersionFile[]> {
+async function versionRecords(dir: string, card: { fingerprint: string }, mayRepair = true): Promise<VersionFile[]> {
   const names = await readdir(join(dir, 'versions')).catch(() => [] as string[])
   const out: VersionFile[] = []
   for (const name of names) {
@@ -542,7 +553,7 @@ async function versionRecords(dir: string, card: { fingerprint: string }): Promi
     if (!VERSION_ID.test(id)) continue
     const read = await readJsonFile(join(dir, 'versions', name), (d) => parseVersionFile(d, card), MAX_VERSION_RECORD_BYTES)
     if (read.state === 'ok') out.push(read.value)
-    else if (read.state === 'damaged') await setAside(dir, join('versions', name), name)
+    else if (read.state === 'damaged' && mayRepair) await setAside(dir, join('versions', name), name)
   }
   return out
 }
@@ -552,14 +563,18 @@ async function versionRecords(dir: string, card: { fingerprint: string }): Promi
  * never replaced silently by an empty index. When it falls back, the version records are merged in, so nothing kept is lost.
  * Callers hold the card's lock.
  */
-async function loadIndex(dir: string, card: { name: string; fingerprint: string }): Promise<{ index: VaultIndex; source: IndexSource }> {
+async function loadIndex(
+  dir: string,
+  card: { name: string; fingerprint: string },
+  mayRepair = true
+): Promise<{ index: VaultIndex; source: IndexSource }> {
   const current = await readJsonFile(join(dir, 'index.json'), (d) => parseIndex(d, card), MAX_INDEX_BYTES)
   if (current.state === 'ok') return { index: current.value, source: current.value.newer ? 'newer' : 'current' }
-  if (current.state === 'damaged') await setAside(dir, 'index.json', `index-${Date.now()}`)
+  if (current.state === 'damaged' && mayRepair) await setAside(dir, 'index.json', `index-${Date.now()}`)
 
   const previous = await readJsonFile(join(dir, 'index.previous.json'), (d) => parseIndex(d, card), MAX_INDEX_BYTES)
-  if (previous.state === 'damaged') await setAside(dir, 'index.previous.json', `index-previous-${Date.now()}`)
-  const records = await versionRecords(dir, card)
+  if (previous.state === 'damaged' && mayRepair) await setAside(dir, 'index.previous.json', `index-previous-${Date.now()}`)
+  const records = await versionRecords(dir, card, mayRepair)
 
   const index = previous.state === 'ok' ? previous.value : emptyIndex(card)
   const source: IndexSource =
@@ -855,10 +870,11 @@ export interface VaultSnapshot {
 
 /** Reads the card's index once, under its lock. Null when the card has no copies yet or can't be told apart. */
 export async function vaultSnapshot(drive: Drive, vault: string): Promise<VaultSnapshot | null> {
-  const dir = await existingCardFolder(vault, drive)
-  if (dir === null) return null
+  const found = await existingCardFolderInfo(vault, drive)
+  if (found === null) return null
+  const { dir, readOnly } = found
   return locked(dir, async () => {
-    const { index, source } = await loadIndex(dir, cardOf(drive))
+    const { index, source } = await loadIndex(dir, cardOf(drive), !readOnly)
     return { dir, index, source }
   })
 }
