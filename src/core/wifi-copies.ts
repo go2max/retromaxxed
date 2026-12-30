@@ -52,6 +52,8 @@ export interface WifiVersion {
   seen: string
   bytes: number
   sha256: string
+  /** Much smaller than the copy before it. Kept, and marked so. */
+  smaller: boolean
 }
 
 /** Splits a store record's path into its console folder and the parts inside it. Null when there are none. */
@@ -88,7 +90,8 @@ export function allWifiVersions(index: StoredIndex): WifiVersion[] {
         rel: record.rel,
         seen: v.seen,
         bytes: v.bytes,
-        sha256: v.sha256
+        sha256: v.sha256,
+        smaller: v.smaller === true
       })
     }
   }

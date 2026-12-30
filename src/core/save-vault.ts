@@ -276,14 +276,24 @@ async function setAside(dir: string, rel: string, name: string): Promise<void> {
   await rename(from, to)
 }
 
-type Read<T> = { state: 'absent' } | { state: 'damaged' } | { state: 'ok'; value: T }
+/** The saves list could not be read for a reason other than "not there" (locked, busy, I/O). Nothing is moved or replaced. */
+export const VAULT_UNREADABLE_TEXT = "The computer's saves list couldn't be read, so nothing was changed. Try again in a moment."
+
+type Read<T> = { state: 'absent' } | { state: 'damaged' } | { state: 'unreadable' } | { state: 'ok'; value: T }
 
 async function readJsonFile<T>(path: string, parse: (data: unknown) => T | null, limit: number): Promise<Read<T>> {
-  const info = await lstat(path).catch(() => null)
+  const info = await lstat(path).catch((error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? null : 'unreadable' as const))
+  if (info === 'unreadable') return { state: 'unreadable' }
   if (!info) return { state: 'absent' }
   if (!info.isFile() || info.size > limit) return { state: 'damaged' }
+  let text: string
   try {
-    const value = parse(JSON.parse(await readFile(path, 'utf8')))
+    text = await readFile(path, 'utf8')
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? { state: 'absent' } : { state: 'unreadable' }
+  }
+  try {
+    const value = parse(JSON.parse(text))
     return value === null ? { state: 'damaged' } : { state: 'ok', value }
   } catch {
     return { state: 'damaged' }
@@ -432,6 +442,7 @@ async function versionRecords(dir: string, card: { fingerprint: string }): Promi
     const read = await readJsonFile(join(dir, 'versions', name), (d) => parseVersionFile(d, card), MAX_VERSION_RECORD_BYTES)
     if (read.state === 'ok') out.push(read.value)
     else if (read.state === 'damaged') await setAside(dir, join('versions', name), name)
+    else if (read.state === 'unreadable') throw new Error(VAULT_UNREADABLE_TEXT)
   }
   return out
 }
@@ -444,9 +455,12 @@ async function versionRecords(dir: string, card: { fingerprint: string }): Promi
 async function loadIndex(dir: string, card: { name: string; fingerprint: string }): Promise<{ index: VaultIndex; source: IndexSource }> {
   const current = await readJsonFile(join(dir, 'index.json'), (d) => parseIndex(d, card), MAX_INDEX_BYTES)
   if (current.state === 'ok') return { index: current.value, source: current.value.newer ? 'newer' : 'current' }
+  // A read that fails for another reason is not a damaged index: nothing is moved aside or replaced.
+  if (current.state === 'unreadable') throw new Error(VAULT_UNREADABLE_TEXT)
   if (current.state === 'damaged') await setAside(dir, 'index.json', `index-${Date.now()}`)
 
   const previous = await readJsonFile(join(dir, 'index.previous.json'), (d) => parseIndex(d, card), MAX_INDEX_BYTES)
+  if (previous.state === 'unreadable') throw new Error(VAULT_UNREADABLE_TEXT)
   if (previous.state === 'damaged') await setAside(dir, 'index.previous.json', `index-previous-${Date.now()}`)
   const records = await versionRecords(dir, card)
 

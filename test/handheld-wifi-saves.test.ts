@@ -316,7 +316,7 @@ describe('looking and copying', () => {
     expect(walk(join(vault, 'handheld-wifi', 'objects'))).toEqual([])
   })
 
-  it('an empty or all-zero save is never a copy, and a save much smaller than its last copy is not either', async () => {
+  it('an empty or all-zero save is never a copy; a save that legitimately shrank is kept as a new copy marked smaller, and the bigger one stays', async () => {
     const link = new FakeLink()
     const vault = freshVault()
     link.put(ROOT, 'gba/Empty.srm', Buffer.alloc(0))
@@ -326,6 +326,7 @@ describe('looking and copying', () => {
     link.put(ROOT, 'gba/Shrunk.srm', randomBytes(100), 1_700_001_000)
     const out = await copy(link, vault, await look(link, vault))
     expect(out.smaller).toBe(1)
+    expect(out.copied).toBe(1)
     // The empty file and the all-zero file are reported each run, and never kept.
     expect(out.empty).toBe(2)
     const again = await copy(link, vault, await look(link, vault))
@@ -333,7 +334,13 @@ describe('looking and copying', () => {
     const index = JSON.parse(readFileSync(join(vault, 'handheld-wifi', 'index.json'), 'utf8'))
     expect(index.saves[keyFor(ROOT, 'gba/Empty.srm')]?.versions ?? []).toHaveLength(0)
     expect(index.saves[keyFor(ROOT, 'gba/Zeros.srm')]?.versions ?? []).toHaveLength(0)
-    expect(index.saves[keyFor(ROOT, 'gba/Shrunk.srm')].versions).toHaveLength(1)
+    const shrunk = index.saves[keyFor(ROOT, 'gba/Shrunk.srm')].versions
+    expect(shrunk).toHaveLength(2)
+    // The bigger copy is still there, unmarked; the smaller one is marked.
+    expect(shrunk[0].smaller).toBeUndefined()
+    expect(shrunk[0].bytes).toBe(8192)
+    expect(shrunk[1].smaller).toBe(true)
+    expect(shrunk[1].bytes).toBe(100)
   })
 
   it('a dropped connection mid-run leaves the finished copies whole and the older copy of the rest as it was', async () => {

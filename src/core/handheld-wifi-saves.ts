@@ -313,6 +313,8 @@ export interface StoredVersion {
   seen: string
   bytes: number
   sha256: string
+  /** Much smaller than the copy before it (under half, and that one was at least 4 KB). Kept and marked. Copies are never removed here, so the bigger one stays. */
+  smaller?: boolean
 }
 
 export interface StoredSave {
@@ -358,7 +360,9 @@ export function parseStoredIndex(data: unknown, roots: readonly string[] = HANDH
       if (typeof v.seen !== 'string' || Number.isNaN(Date.parse(v.seen))) return null
       if (typeof v.bytes !== 'number' || !Number.isSafeInteger(v.bytes) || v.bytes < 0) return null
       if (typeof v.sha256 !== 'string' || !SHA256.test(v.sha256)) return null
-      versions.push({ id: v.id, seen: v.seen, bytes: v.bytes, sha256: v.sha256 })
+      const version: StoredVersion = { id: v.id, seen: v.seen, bytes: v.bytes, sha256: v.sha256 }
+      if (v.smaller === true) version.smaller = true
+      versions.push(version)
     }
     let listed: StoredSave['listed'] = null
     if (isRecord(raw.listed) && typeof raw.listed.bytes === 'number' && typeof raw.listed.mtimeSec === 'number') {
@@ -507,7 +511,7 @@ export interface CopyOutcome {
   changed: number
   /** Empty or all-zero saves: never a copy. */
   empty: number
-  /** Saves much smaller than their last copy: never a copy. */
+  /** Saves much smaller than their last copy: kept as a new copy marked smaller. */
   smaller: number
   tooBig: number
   later: number
@@ -567,13 +571,13 @@ export async function runCopy(input: {
         out.status = 'disk'
         break
       }
-      if (result === 'copied') {
+      if (result === 'copied' || result === 'smaller-kept') {
         out.copied += 1
         out.added += 1
+        if (result === 'smaller-kept') out.smaller += 1
       } else if (result === 'same') out.unchanged += 1
       else if (result === 'changed') out.changed += 1
       else if (result === 'empty') out.empty += 1
-      else if (result === 'smaller') out.smaller += 1
       else out.failed += 1
       done += 1
       input.progress(done, todo.length)
@@ -583,7 +587,7 @@ export async function runCopy(input: {
   })
 }
 
-type OneResult = 'copied' | 'same' | 'changed' | 'empty' | 'smaller' | 'failed' | 'stopped' | 'link-lost' | 'disk'
+type OneResult = 'copied' | 'smaller-kept' | 'same' | 'changed' | 'empty' | 'failed' | 'stopped' | 'link-lost' | 'disk'
 
 async function copyOne(
   item: PlanItem,
@@ -618,7 +622,7 @@ async function copyOne(
     return 'same'
   }
   if (data.length === 0 || data.every((b) => b === 0)) return 'empty'
-  if (last && last.bytes >= 4096 && data.length * 2 < last.bytes) return 'smaller'
+  const smaller = last !== undefined && last.bytes >= 4096 && data.length * 2 < last.bytes
 
   const objectOk = await readObjectOk(dirs.objects, sha)
   if (!objectOk) {
@@ -627,13 +631,14 @@ async function copyOne(
   }
   const id = versionId(now())
   const version: StoredVersion = { id, seen: now().toISOString(), bytes: data.length, sha256: sha }
+  if (smaller) version.smaller = true
   const save: StoredSave = stored ?? { key: item.key, root: item.root, rel: item.rel, listed: null, versions: [] }
   await writeWhole(dirs.versions, `${id}.json`, Buffer.from(`${JSON.stringify({ key: item.key, ...version })}\n`))
   save.versions.push(version)
   save.listed = { bytes: item.bytes, mtimeSec: item.mtimeSec }
   index.saves[item.key] = save
   await saveIndex(dirs.root, index)
-  return 'copied'
+  return smaller ? 'smaller-kept' : 'copied'
 }
 
 async function recordListed(root: string, index: StoredIndex, item: PlanItem, stored: StoredSave | undefined): Promise<void> {
@@ -671,7 +676,7 @@ export function outcomeMessage(out: CopyOutcome): string {
   if (out.changed > 0) parts.push(`${out.changed} changed while being copied. Look again to copy them.`)
   if (out.failed > 0) parts.push(`${out.failed} could not be checked, so no copy was made of them. The older copies are kept.`)
   if (out.empty > 0) parts.push(`${out.empty} empty ${out.empty === 1 ? 'save was' : 'saves were'} not copied. The older copies are kept.`)
-  if (out.smaller > 0) parts.push(`${out.smaller} much smaller than their last copy, so not copied. The older copies are kept.`)
+  if (out.smaller > 0) parts.push(`${out.smaller} ${out.smaller === 1 ? 'save is' : 'saves are'} much smaller than the last copy. ${out.smaller === 1 ? 'It is' : 'They are'} kept too, marked as much smaller. The bigger copies are not removed.`)
   if (out.tooBig > 0) parts.push(`${out.tooBig} too big to copy this way.`)
   if (out.later > 0) parts.push(`${out.later} left for another run.`)
   if (out.status === 'stopped') parts.unshift('Stopped. Every copy already made is whole.')

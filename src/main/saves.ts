@@ -8,7 +8,7 @@ import { cardName } from './card-name'
 import { buildSavesView, type SavesView } from '../core/saves-view'
 import { fingerprintOf, keepSaves, setDismissed, vaultIndexOf, type KeepOutcome, type VersionRef } from '../core/save-vault'
 import { wifiVersionsForKey } from '../core/wifi-copies'
-import { markTold, readRecords, recordKeepRun, setCopyOff } from '../core/save-keep-choice'
+import { isNewerFile, markTold, readRecords, recordKeepRun, setCopyOff } from '../core/save-keep-choice'
 import { runInBackground } from './background'
 import { applyRestore, blockedRestore, planRestore, type RestoreOutcome, type RestorePreview, type RestoreTarget } from '../core/save-restore'
 import { applyBackupRestore, planBackupRestore, type BackupRestoreOutcome, type BackupRestorePreview, type PartitionAssignment } from '../core/backup-restore'
@@ -83,6 +83,8 @@ export interface KeepChoiceView {
   told: boolean
   lastAt?: string | null
   lastAdded?: number | null
+  /** Set when the choices can't be shown or changed here: written by a newer app, or the file couldn't be read. */
+  note?: 'newer-app' | 'unreadable'
 }
 
 function settingsPath(): string {
@@ -203,14 +205,20 @@ export function registerSaveHandlers(deps: SavesDeps): void {
     const fingerprint = fingerprintOf(drive)
     const allOff = !(await readSavesSettings()).keepOnPlug
     if (fingerprint === null) return { remembered: false, off: allOff, allOff, told: false }
-    const record = (await readRecords(keepChoiceFile())).get(fingerprint)
-    return {
-      remembered: true,
-      off: allOff || (record?.off ?? false),
-      allOff,
-      told: record?.told ?? false,
-      lastAt: record?.lastAt ?? null,
-      lastAdded: record?.lastAdded ?? null
+    try {
+      const record = (await readRecords(keepChoiceFile())).get(fingerprint)
+      const newer = await isNewerFile(keepChoiceFile())
+      return {
+        remembered: true,
+        off: allOff || (record?.off ?? false),
+        allOff,
+        told: record?.told ?? false,
+        lastAt: record?.lastAt ?? null,
+        lastAdded: record?.lastAdded ?? null,
+        ...(newer ? { note: 'newer-app' as const } : {})
+      }
+    } catch {
+      return { remembered: true, off: allOff, allOff, told: true, note: 'unreadable' }
     }
   })
   ipcMain.handle('saves:keep-choice-set', async (_event, id: unknown, off: unknown): Promise<boolean | null> => {
