@@ -342,6 +342,11 @@ function CollectionsScreen({ run, progress, picked: handed }: ToolScreenProps) {
           )}
 
           {dirty && <p className="co-stale">Not saved to the card yet.</p>}
+          {!busy && (!canSave || !hasGames) && (
+            <p className="co-note">
+              {!canSave ? 'Type a name for the list first.' : source === 'tag' ? 'Choose a tag that has games.' : 'Pick at least one game first.'}
+            </p>
+          )}
           <div className="co-actions">
             <button type="button" className="primary" disabled={busy || !canSave || !hasGames} onClick={() => void save()}>
               Save to the card
