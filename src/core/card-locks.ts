@@ -46,6 +46,9 @@ export class CardLocks {
   private nextId = 1
   private readonly held = new Map<number, Claim>()
 
+  /** onChange runs whenever a claim is taken or given back: anything that caches what the cards look like can drop it. */
+  constructor(private readonly onChange: () => void = () => undefined) {}
+
   /** Takes every part of the request at once, or none. Returns at once; never waits. */
   claim(request: ClaimRequest): ClaimResult {
     const wanted = normalise(request)
@@ -53,6 +56,7 @@ export class CardLocks {
     if (blockedBy.length > 0) return { ok: false, blockedBy }
     const claim: Claim = { id: this.nextId++, ...wanted }
     this.held.set(claim.id, claim)
+    this.onChange()
     let released = false
     return {
       ok: true,
@@ -61,6 +65,7 @@ export class CardLocks {
         if (released) return
         released = true
         this.held.delete(claim.id)
+        this.onChange()
       }
     }
   }

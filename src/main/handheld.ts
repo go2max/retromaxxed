@@ -59,6 +59,8 @@ import { AUTOSAVE_WORDS, autosaveLineShown, isAutosaveValue } from '../core/auto
 export interface HandheldDeps {
   /** A fresh lookup of the card, with its games partition chosen the same way as the rest of the app. */
   findDrive(id: unknown): Promise<Drive | null>
+  /** The same lookup for handlers that only read; it may reuse a list a few seconds old. Writers never use it. */
+  readDrive(id: unknown): Promise<Drive | null>
   /** True when the card's file-list check says don't write. Every change to the card asks it first. */
   writeBlocked(drive: Drive): Promise<boolean>
   /** The computer's folder for this card's ledger copy and backups. */
@@ -799,7 +801,7 @@ export function registerHandheld(deps: HandheldDeps): void {
 
   // Last played per game, for the Games list. Read only; no busy flag.
   ipcMain.handle('plays:lastPlayed', async (_event, id: unknown) => {
-    const drive = await deps.findDrive(id)
+    const drive = await deps.readDrive(id)
     return drive ? lastPlayedByGame(drive) : null
   })
 
