@@ -424,13 +424,13 @@ const choose: ToolAction = async (context, args) => {
     leftOut
   }
   sessions.set(context.drive.id, session)
-  const first = planImport({ files, choices: {}, existing: listing.existing, cardGames: listing.games, freeBytes, fat })
-  // The preview the person sees is recorded the same way the plan action records it: copy checks against that.
-  const preview = await replan(context, { planId, choices: {}, zipFolders: [], anyway: [] })
-  if ('refused' in preview) return publicPlan(first, planId, session)
-  session.lastSignature = preview.plan.signature
+  const planned = planImport({ files, choices: {}, existing: listing.existing, cardGames: listing.games, freeBytes, fat })
+  // The same last step as in replan(), with nothing zipped: only then do the two fingerprints compare.
+  const first = applyZipsToPlan(planned, new Map(), listing.existing, freeBytes).plan
+  // This is the first preview the person sees, so Copy is checked against it. Without this, Copy right after choosing was refused.
+  session.lastSignature = first.signature
   session.lastChoices = choicesKey({}, session.zipFolders, session.anyway)
-  return publicPlan(preview.plan, planId, session, preview.zipped)
+  return publicPlan(first, planId, session)
 }
 
 /**
