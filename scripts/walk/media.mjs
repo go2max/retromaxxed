@@ -264,6 +264,15 @@ await run('Space Saver', async (problems) => {
   await page.getByRole('button', { name: 'Look again', exact: true }).click()
   await page.waitForTimeout(1500)
   if (!/could be freed/.test(await screenText())) problems.push('the list went empty after Look again')
+  const goTo = page.getByRole('button', { name: /^Go to / }).first()
+  if (!(await goTo.count())) problems.push('no way to go to the tool that does the first line: ' + (await page.getByRole('button').allTextContents()).map((x) => x.trim()).join(' ; ').slice(0, 300))
+  else {
+    const target = (await goTo.textContent()).replace(/^Go to /, '').trim()
+    await goTo.click()
+    await page.waitForTimeout(800)
+    const title = target.split(', ').pop()
+    if (!(await page.getByRole('button', { name: 'Back to tools' }).count()) || !(await screenText()).includes(title)) problems.push(`the Go to button did not open ${title}`)
+  }
 })
 
 await run("What's using the space", async (problems) => {

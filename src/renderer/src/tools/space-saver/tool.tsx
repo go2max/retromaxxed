@@ -37,7 +37,7 @@ function sizeText(status: LineStatus, bytes: number, files: number): string {
   return `${formatSize(bytes)} in ${fileCount(files)}`
 }
 
-function Screen({ run }: ToolScreenProps) {
+function Screen({ run, openTool }: ToolScreenProps) {
   const [report, setReport] = useState<SpaceSaverReport | null>(null)
   const [looking, setLooking] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
@@ -93,6 +93,13 @@ function Screen({ run }: ToolScreenProps) {
                 <p className="muted small">
                   {SURENESS[line.sureness]}. Do it in: {line.where}.
                 </p>
+                {line.toolId && openTool && (
+                  <p>
+                    <button type="button" className="link" onClick={() => openTool(line.toolId!)}>
+                      Go to {line.where.replace('Tools, ', '')}
+                    </button>
+                  </p>
+                )}
                 {line.status !== 'found' && <p className="small">{STATUS_TEXT[line.status]}</p>}
                 {line.problem && <p className="small">{line.problem}</p>}
               </li>
