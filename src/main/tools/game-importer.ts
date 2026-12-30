@@ -11,6 +11,9 @@ import { createReadStream } from 'node:fs'
 import { lstat, open, readdir, readFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import { applyStreamedFiles } from '../../core/changes'
+import { applyZipsToPlan, makeCheckedZip, percentSaved, zipOffered, type MadeZip } from '../../core/game-save-zip'
+import { rm, mkdtemp } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { freeBytesOf, isFat } from '../../core/archives'
 import { checkComplete } from '../../core/game-complete'
 import { consoleInfo, consoleName } from '../../core/consoles'
@@ -58,6 +61,22 @@ interface Session {
   /** Signature of the last plan the window was shown, for each choices text. */
   lastSignature: string | null
   lastChoices: string | null
+  /** Consoles whose files the person chose to store as zips ("Save room"). Folder names only. */
+  zipFolders: string[]
+  /** Zips made for this choose, by item id. Each was unpacked and checked before it is listed here. */
+  zips: Map<number, MadeZip>
+  /** Items that stay as they are although zipping was asked for, with the reason. */
+  zipKept: Map<number, string>
+  /** Folder made for the zips, in the computer's temporary folder. Removed when this choose ends. */
+  zipDir: string | null
+}
+
+/** Removes the zips a choose made. Only the folder this app made for them. */
+async function dropZips(session: Session | undefined): Promise<void> {
+  if (!session?.zipDir) return
+  await rm(session.zipDir, { recursive: true, force: true }).catch(() => undefined)
+  session.zipDir = null
+  session.zips.clear()
 }
 
 /** The last choose for each card. Only that choice can be planned or copied. */
@@ -110,18 +129,51 @@ async function cardListing(root: string, files: IncomingFile[]): Promise<{ exist
   return { existing, games }
 }
 
-function publicPlan(plan: ImportPlan, planId: string, session: Session) {
+/**
+ * "Save room" offers: one per console that has a ready cartridge game its list accepts as .zip. The numbers are
+ * measured only for consoles the person has ticked; before that they are not shown.
+ */
+function zipOffers(plan: ImportPlan, session: Session, zipped: Set<number>) {
+  const byFolder = new Map<string, { folder: string; files: number; beforeBytes: number; afterBytes: number; zipped: number }>()
+  for (const item of plan.items) {
+    if (item.status !== 'ready' || item.folder === null) continue
+    if (!zipOffered(item.folder, item.name)) continue
+    const entry = byFolder.get(item.folder) ?? { folder: item.folder, files: 0, beforeBytes: 0, afterBytes: 0, zipped: 0 }
+    entry.files++
+    const made = session.zips.get(item.id)
+    if (zipped.has(item.id) && made) {
+      entry.zipped++
+      entry.beforeBytes += made.originalBytes
+      entry.afterBytes += made.bytes
+    }
+    byFolder.set(item.folder, entry)
+  }
+  return [...byFolder.values()].map((o) => ({
+    folder: o.folder,
+    name: consoleName(o.folder),
+    files: o.files,
+    chosen: session.zipFolders.includes(o.folder),
+    zippedFiles: o.zipped,
+    savedBytes: o.beforeBytes - o.afterBytes,
+    savedPercent: percentSaved(o.beforeBytes, o.afterBytes)
+  }))
+}
+
+function publicPlan(plan: ImportPlan, planId: string, session: Session, zipped: Set<number> = new Set()) {
   return {
     status: 'ok' as const,
     planId,
     partition: session.partition.label ?? 'Games',
     fat: session.fat,
+    zipOffers: zipOffers(plan, session, zipped),
     items: plan.items.map((i) => ({
       id: i.id,
       name: i.name,
       bytes: i.bytes,
       status: i.status,
       reason: i.reason,
+      zipped: zipped.has(i.id),
+      zipKept: session.zipKept.get(i.id) ?? null,
       console: i.folder ? consoleName(i.folder) : null,
       folder: i.folder,
       folderFrom: i.folderFrom,
@@ -222,7 +274,22 @@ const choose: ToolAction = async (context, args) => {
   const listing = await cardListing(root, files)
   if (listing === null) return { status: 'refused', reason: "A console folder on the card couldn't be read, so nothing was checked or copied." }
   const planId = randomBytes(8).toString('hex')
-  const session: Session = { planId, partition, picks, files, existing: listing.existing, freeBytes, fat, lastSignature: null, lastChoices: null }
+  await dropZips(sessions.get(context.drive.id))
+  const session: Session = {
+    planId,
+    partition,
+    picks,
+    files,
+    existing: listing.existing,
+    freeBytes,
+    fat,
+    lastSignature: null,
+    lastChoices: null,
+    zipFolders: [],
+    zips: new Map(),
+    zipKept: new Map(),
+    zipDir: null
+  }
   sessions.set(context.drive.id, session)
   const first = planImport({ files, choices: {}, existing: listing.existing, cardGames: listing.games, freeBytes, fat })
   return publicPlan(first, planId, session)
@@ -250,8 +317,43 @@ async function completeFor(abs: string, name: string, size: number): Promise<Inc
   }
 }
 
+/** Console folders the person ticked for "Save room". Anything not shaped right is refused, not guessed. */
+function parseZipFolders(raw: unknown): string[] | null {
+  if (raw === undefined || raw === null) return []
+  if (!Array.isArray(raw) || raw.length > 200) return null
+  const out: string[] = []
+  for (const folder of raw) {
+    if (typeof folder !== 'string' || !FOLDER.test(folder) || !consoleInfo(folder)) return null
+    if (!out.includes(folder)) out.push(folder)
+  }
+  return out
+}
+
+/**
+ * Makes (once per choose) the zips of the ready cartridge games in the ticked consoles. Each is unpacked again and
+ * compared with the original before it counts; a file that fails or saves too little stays as it is, with the reason.
+ */
+async function makeZips(context: ToolContext, session: Session, plan: ImportPlan): Promise<boolean> {
+  const wanted = plan.items.filter((i) => i.status === 'ready' && i.folder !== null && session.zipFolders.includes(i.folder) && zipOffered(i.folder, i.name))
+  for (const item of wanted) {
+    if (session.zips.has(item.id) || session.zipKept.has(item.id)) continue
+    if (context.signal.aborted) return false
+    if (session.zipDir === null) session.zipDir = await mkdtemp(join(tmpdir(), 'rk3326-zip-'))
+    const pick = session.picks[item.id]
+    if (!pick) continue
+    const zipAbs = join(session.zipDir, `${item.id}.zip`)
+    const made = await makeCheckedZip(pick.abs, item.name, zipAbs)
+    if ('made' in made) session.zips.set(item.id, made.made)
+    else {
+      session.zipKept.set(item.id, made.reason)
+      await rm(zipAbs, { force: true }).catch(() => undefined)
+    }
+  }
+  return !context.signal.aborted
+}
+
 /** Plans again with the choices given, reading the card afresh (never the computer's files again). */
-async function replan(context: ToolContext, args: unknown): Promise<{ plan: ImportPlan; session: Session; choices: Record<string, string> } | { refused: string }> {
+async function replan(context: ToolContext, args: unknown): Promise<{ plan: ImportPlan; session: Session; choices: Record<string, string>; zipped: Set<number> } | { refused: string }> {
   const safe = checkDrive(context.drive)
   if (!safe.ok) return { refused: safe.reason }
   const a = args as { planId?: unknown; choices?: unknown } | null
@@ -261,6 +363,9 @@ async function replan(context: ToolContext, args: unknown): Promise<{ plan: Impo
   }
   const choices = parseChoices(a.choices)
   if (choices === null) return { refused: 'Those choices are not valid. Choose again.' }
+  const zipFolders = parseZipFolders((a as { zipFolders?: unknown }).zipFolders)
+  if (zipFolders === null) return { refused: 'Those choices are not valid. Choose again.' }
+  session.zipFolders = zipFolders
   const parts = partitionsOf(context.drive)
   const root = session.partition.mountPath
   if (!root || !parts.some((p) => p.mountPath === root)) return { refused: 'The games partition has changed. Choose the files again.' }
@@ -269,17 +374,32 @@ async function replan(context: ToolContext, args: unknown): Promise<{ plan: Impo
   const listing = await cardListing(root, session.files)
   if (listing === null) return { refused: "A console folder on the card couldn't be read. Nothing was copied." }
   const plan = planImport({ files: session.files, choices, existing: listing.existing, cardGames: listing.games, freeBytes: freeNow, fat: session.fat })
-  return { plan, session, choices }
+  if (!(await makeZips(context, session, plan))) return { refused: 'Cancelled. Nothing was copied.' }
+  // Only the consoles still ticked count: a console un-ticked keeps its files as they are.
+  const ticked = (id: number) => {
+    const item = plan.items.find((i) => i.id === id)
+    return item?.folder != null && session.zipFolders.includes(item.folder)
+  }
+  const made = new Map([...session.zips].filter(([id]) => ticked(id)))
+  const kept = new Map([...session.zipKept].filter(([id]) => ticked(id)))
+  const adjusted = applyZipsToPlan(plan, made, listing.existing, freeNow, kept)
+  session.zipKept = adjusted.kept
+  return { plan: adjusted.plan, session, choices, zipped: adjusted.zipped }
 }
 
 const planAction: ToolAction = async (context, args) => {
   const result = await replan(context, args)
   if ('refused' in result) return { status: 'refused', reason: result.refused }
   const a = args as { planId: string }
-  const shown = publicPlan(result.plan, a.planId, result.session)
+  const shown = publicPlan(result.plan, a.planId, result.session, result.zipped)
   result.session.lastSignature = result.plan.signature
-  result.session.lastChoices = JSON.stringify(result.choices)
+  result.session.lastChoices = JSON.stringify({ choices: result.choices, zipFolders: result.session.zipFolders })
   return shown
+}
+
+/** Sizes for the message: KB, MB or GB, as the window shows them. */
+function mb(bytes: number): string {
+  return bytes < 1e6 ? `${Math.max(1, Math.ceil(bytes / 1e3))} KB` : bytes < 1e9 ? `${Math.ceil(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`
 }
 
 /** "1 file" or "3 files". Never "file(s)". */
@@ -312,9 +432,9 @@ const copy: ToolAction = async (context, args) => {
   if (testAfter !== undefined && typeof testAfter !== 'boolean') return { status: 'refused', reason: 'Those choices are not valid. Choose again.' }
   const result = await replan(context, args)
   if ('refused' in result) return { status: 'refused', reason: result.refused }
-  const { plan: now, session, choices } = result
+  const { plan: now, session, choices, zipped } = result
   if (now.blocked) return { status: 'refused', reason: now.blocked }
-  if (session.lastSignature === null || session.lastChoices !== JSON.stringify(choices) || session.lastSignature !== now.signature) {
+  if (session.lastSignature === null || session.lastChoices !== JSON.stringify({ choices, zipFolders: session.zipFolders }) || session.lastSignature !== now.signature) {
     return { status: 'refused', reason: 'The card or the choices changed after the preview. Nothing was copied. Preview again.' }
   }
   const ready = now.items.filter((i) => i.status === 'ready' && i.rel !== null && i.folder !== null)
@@ -324,6 +444,20 @@ const copy: ToolAction = async (context, args) => {
   const single: Drive = { ...drive, partitions: [session.partition] }
   const streamed = ready.map((item) => {
     const pick = session.picks[item.id]!
+    const made = zipped.has(item.id) ? session.zips.get(item.id) : undefined
+    if (made) {
+      // A zip made and checked at the preview. The copy reads it back and checks its size and CRC as it writes.
+      return {
+        path: item.rel!,
+        bytes: made.bytes,
+        crc32: made.crc32,
+        open: async () => {
+          const info = await lstat(made.abs)
+          if (!info.isFile() || info.isSymbolicLink() || info.size !== made.bytes) throw new Error('changed')
+          return createReadStream(made.abs, { highWaterMark: CHUNK })
+        }
+      }
+    }
     return {
       path: item.rel!,
       bytes: pick.bytes,
@@ -350,20 +484,30 @@ const copy: ToolAction = async (context, args) => {
     else notCopied.push(item.name)
   }
   const items = ready.map((i) => ({ name: i.name, console: consoleName(i.folder!), to: i.rel! }))
+  // Measured saving: the original sizes minus the zips, for zips that are on the card now.
+  let savedBytes = 0
+  for (const item of ready) {
+    const made = zipped.has(item.id) ? session.zips.get(item.id) : undefined
+    if (made && copiedNames.includes(item.name)) savedBytes += made.originalBytes - made.bytes
+  }
+  const zipNote = savedBytes > 0 ? ` Stored as .zip: ${mb(savedBytes)} less on the card (measured).` : ''
   if (testAfter === true) startTestsAfter(context, session, ready, copiedNames)
   if (outcome.status === 'done') {
     await context.record({ action: 'import', title, items, result: 'done' })
+    await dropZips(session)
     sessions.delete(drive.id)
-    return { status: 'done', copied: copiedNames.length, notCopied: [], message: `${files(copiedNames.length)} copied.` }
+    return { status: 'done', copied: copiedNames.length, notCopied: [], savedBytes, message: `${files(copiedNames.length)} copied.${zipNote}` }
   }
   const reason = failureText(outcome.reason)
   await context.record({ action: 'import', title, items: items.filter((i) => copiedNames.includes(i.name)), result: copiedNames.length === 0 ? 'failed' : 'partly', reason })
+  await dropZips(session)
   sessions.delete(drive.id)
   return {
     status: copiedNames.length === 0 ? 'failed' : 'partly',
     copied: copiedNames.length,
     notCopied,
-    message: notCopied.length === 0 ? reason : `${reason} ${files(notCopied.length)} did not copy: ${listNames(notCopied)}.`,
+    savedBytes,
+    message: (notCopied.length === 0 ? reason : `${reason} ${files(notCopied.length)} did not copy: ${listNames(notCopied)}.`) + zipNote,
     undo: outcome.status === 'interrupted' ? 'Some files are on the card and could not be taken back yet. Open History to finish undoing.' : null
   }
 }

@@ -63,6 +63,20 @@
   color: inherit;
 }
 
+/* "Save room: store as .zip": one block with a line per console, hairlines and space between the lines. */
+.importer-zip {
+  margin: 1.5rem 0;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.importer-zip h4 {
+  margin: 0 0 0.75rem;
+}
+
+.importer-zip-row {
+  margin-top: 0.75rem;
+
 /* "Test the games after the copy": space around the tick and the results, a hairline above the results. */
 .importer-test {
   margin: 1rem 0 0.75rem;
