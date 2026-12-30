@@ -51,11 +51,23 @@ export function serialiseRecords(records: KeepRecords): string {
   return `${JSON.stringify({ format: FORMAT, cards }, null, 2)}\n`
 }
 
+/** A file written by a newer version of the app. An older app must never move it aside or write over it. */
+function isNewer(text: string | null): boolean {
+  if (text === null) return false
+  try {
+    const raw = JSON.parse(text) as { format?: unknown }
+    return typeof raw.format === 'number' && raw.format > FORMAT
+  } catch {
+    return false
+  }
+}
+
 /** Reads the records. Missing means none. A damaged file is set aside and counts as none. Never throws. */
 export async function readRecords(file: string): Promise<KeepRecords> {
   const text = await readFile(file, 'utf8').catch(() => null)
   const parsed = parseRecords(text)
   if (parsed !== null) return parsed
+  if (isNewer(text)) return new Map()
   await rename(file, `${file}.damaged-${Date.now()}`).catch(() => undefined)
   return new Map()
 }
@@ -79,6 +91,9 @@ function current(records: KeepRecords, fingerprint: string): CardKeepRecord {
 let queue: Promise<unknown> = Promise.resolve()
 function change(file: string, edit: (records: KeepRecords) => void): Promise<void> {
   const next = queue.then(async () => {
+    if (isNewer(await readFile(file, 'utf8').catch(() => null))) {
+      throw new Error('The keep-a-copy choices were saved by a newer version of the app, so they were not changed.')
+    }
     const records = await readRecords(file)
     edit(records)
     await writeRecords(file, records)
