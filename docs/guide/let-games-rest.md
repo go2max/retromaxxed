@@ -29,7 +29,7 @@ Before a game goes back on the card, the app checks the copy on your computer, c
 
 ## Room on the card
 
-Taking a game off the card does not give room back by itself. The room comes back only when the set-aside folder is emptied. The app does not empty it for you.
+Taking a game off the card does not give room back by itself. The game files wait in the card's `.rk3326-studio` folder. To free the space, move that folder to your computer. After that, History can't put the games back on the card, but the copies on your computer stay.
 
 ## Undo
 

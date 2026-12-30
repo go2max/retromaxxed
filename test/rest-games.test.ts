@@ -158,7 +158,7 @@ describe('let games rest: the rest step', () => {
     const mario = scanned.games.find((g: { name: string }) => g.name === 'Mario.gba')
     const rested = await act('rest', { planId: scanned.planId, ids: [mario.id] })
     expect(rested.status).toBe('done')
-    expect(rested.message).toContain('Free up space')
+    expect(rested.message).toContain("move the card's .rk3326-studio folder to your computer")
     // The card: game file moved to the set-aside place, its list entry gone, saves and pictures still there.
     const list = await readFile(join(card, 'gba', 'gamelist.xml'), 'utf8')
     expect(list).not.toContain('Mario.gba')
