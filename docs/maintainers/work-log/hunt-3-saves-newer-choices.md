@@ -1,31 +1,38 @@
-# Hunt 3: saves — keep-a-copy choices from a newer app
+# Hunt 3: saves — read failures, newer files, shrunk saves
 
 ## What it does
-The per-card "keep a copy of saves" choices (off / told / last run) live in one small file in the app's data folder.
-A file written by a newer version of the app used to be moved aside as "damaged" by an older version, and the older
-version then wrote its own file over it. The newer choices were lost and copying came back on for cards the person had
-turned off. Now an older version leaves a newer file alone: reads give no choices, and changes are refused with a plain
-message, and nothing is written.
+Four fixes, one commit each, all in the saves area:
+1. A copy-choice file (keep a copy on/off per card) that can't be read for a reason other than "missing"
+   (locked, busy, I/O) is no longer taken as "no choices" and written over. The page says it couldn't be read.
+2. A copy-choice file written by a newer app is no longer moved aside or overwritten by an older one. The page says
+   "changed by a newer version of the app" and offers no change.
+3. The saves list (vault index) that can't be read is no longer moved aside as damaged. The run stops with a plain message.
+4. The card's kind choices file: same as 1; a kind can't be saved over an unreadable file.
+5. A handheld save that legitimately shrank (under half of the last copy) is kept as a new copy marked smaller,
+   instead of being skipped. Copies are never removed on the handheld side, so the bigger copy stays.
 
 ## Files
-- src/core/save-keep-choice.ts: `isNewer`, used by `readRecords` (no rename) and by `change` (refuses before writing).
-- test/save-keep-newer.test.ts: a newer file stays byte-for-byte; a change is refused; a genuinely damaged file is still set aside.
+- src/core/save-keep-choice.ts, src/main/saves.ts, src/renderer/src/KeepSavesAsk.tsx (1, 2)
+- src/core/save-vault.ts (3)
+- src/main/card-kinds.ts (4)
+- src/core/handheld-wifi-saves.ts, src/core/wifi-copies.ts (5)
+- Tests: test/save-keep-newer.test.ts, test/save-vault-unreadable.test.ts, test/card-kinds-unreadable.test.ts,
+  test/handheld-wifi-saves.test.ts (updated for 5).
 
 ## Decisions
-- Refuse, don't merge. Merging two formats could lose a field the newer app means.
-- The damaged-file rule is unchanged, so a broken file still counts as none and is kept under a dated name.
+- Refuse, don't merge: a newer file or an unreadable file is never rewritten.
+- Only a missing file counts as "none". Any other read error counts as "couldn't be read".
+- For 5, the marked copy is a new version with `smaller: true`. Restore lists it like any copy; the window does not yet show the mark (not built).
 
 ## Not done or tested
-- Reading a newer file still counts as "no choices", so the Saves tab shows copying ON for a card the newer app
-  turned off. The fix would need the window to show "saved by a newer version" (a small page change; not built here).
-- Not tested on Windows. Not run in the real app.
-- A read that fails for another reason (for example a file locked by antivirus on Windows) is also treated as "no
-  choices", and the next change would then overwrite the file. Not proven here; suspicion only.
-
-## Done when (text for the coordinator; no pull request opened)
-- Fault: older app moves a newer keep-choices file aside and overwrites it. Fixed. Test: save-keep-newer.test.ts
-  (failed on the code before the fix, passes after).
-- tsc --noEmit: passes. save-keep-choice and save-keep-copy tests: pass.
+- Windows locks were simulated with an injected EBUSY (vault test) and a directory in place of the file (choice tests).
+- The card's kind choices still read a failed file as "no choices" when showing them (only saving was fixed).
+- If undoing a failed two-step rename also fails, the card can be left with the temporary name `.rk3326-tmp`; the window
+  says only "failed". Suspicion, not built.
+- Sharing a save: multi-file saves in sub-folders are stored by file name only. Two files with the same name in
+  different folders would collide. Suspicion, not tested.
+- Not covered in depth: save states beyond the conversion refusal, PS1 card repair write path, save place and repair.
 
 ## If this breaks, look at
-src/core/save-keep-choice.ts: `isNewer`, `readRecords`, `change`. The saves tab reads these through src/main/saves.ts.
+src/core/save-keep-choice.ts (`readText`, `isNewer`), src/core/save-vault.ts (`readJsonFile`, `loadIndex`),
+src/core/handheld-wifi-saves.ts (`copyOne`).
