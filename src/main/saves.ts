@@ -53,6 +53,8 @@ export interface SaveVersionInfo {
   source?: 'card' | 'wifi'
   /** For a Wi-Fi copy: "same" (the same save) or "likely" (only the name fits; never put back). */
   match?: 'same' | 'likely'
+  /** Much smaller than the copy before it. Shown as a short word. */
+  smaller?: boolean
 }
 
 const KEY = /^[^\n\r]{1,600}$/
@@ -275,7 +277,8 @@ export function registerSaveHandlers(deps: SavesDeps): void {
       files: 1,
       kept: false,
       source: 'wifi' as const,
-      match: v.match
+      match: v.match,
+      smaller: v.smaller
     }))
     return [...own, ...copies].sort((a, b) => (a.seen < b.seen ? 1 : a.seen > b.seen ? -1 : 0))
   })

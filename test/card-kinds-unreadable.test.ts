@@ -27,3 +27,19 @@ describe('card kind choices that cannot be read', () => {
     expect(await readdir(file)).toEqual([])
   })
 })
+
+describe('the saved kind when the file cannot be read', () => {
+  it('is reported as unreadable, not as no choices, and the report says so', async () => {
+    const { loadCorrectionsChecked, withKindNote, KIND_UNREADABLE_NOTE } = await import('../src/main/card-kinds')
+    home.dir = await mkdtemp(join(tmpdir(), 'card-kinds-'))
+    try {
+      await mkdir(join(home.dir, 'card-kinds.json'))
+      const read = await loadCorrectionsChecked()
+      expect(read.unreadable).toBe(true)
+      const report = withKindNote({ notes: [] } as never, read.unreadable)
+      expect(report.notes).toEqual([KIND_UNREADABLE_NOTE])
+    } finally {
+      await rm(home.dir, { recursive: true, force: true })
+    }
+  })
+})

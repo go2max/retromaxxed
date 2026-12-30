@@ -559,6 +559,7 @@ function VersionRowItem({
               {' · '}
               <span className="nowrap">over Wi-Fi</span>
               {version.match === 'likely' ? ' · most likely the same game, so it is not put back here' : ''}
+              {version.smaller ? ' · much smaller' : ''}
             </>
           )}
           {version.kept ? ' · kept, never removed' : ''}
