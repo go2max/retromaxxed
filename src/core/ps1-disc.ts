@@ -32,7 +32,10 @@ export type Reader = (offset: number, length: number) => Buffer
 
 export const SECTOR_RAW = 2352
 export const SECTOR_COOKED = 2048
-const SYNC = Buffer.from([0x00, ...Array(10).fill(0xff), 0x00])
+// Built when used, not at load: the window loads this module, and Buffer does not exist there.
+function syncPattern(): Buffer {
+  return Buffer.from([0x00, ...Array(10).fill(0xff), 0x00])
+}
 
 /* ---- .cue ---- */
 
@@ -139,7 +142,7 @@ export function readImage(read: Reader, fileSize: number): ImageRead {
     reasons: []
   }
   const head = read(0, 16)
-  if (head.length >= 16 && head.subarray(0, 12).equals(SYNC)) {
+  if (head.length >= 16 && head.subarray(0, 12).equals(syncPattern())) {
     result.sector = SECTOR_RAW
     const mode = head[15]
     result.dataOffset = mode === 2 ? 24 : 16
@@ -291,7 +294,7 @@ export function regionOfDiscId(id: string | null): string | null {
  */
 export async function readDiscBoot(src: ByteSource): Promise<string | null> {
   const head = await src.read(0, 16)
-  const raw = head.length >= 16 && head.subarray(0, 12).equals(SYNC)
+  const raw = head.length >= 16 && head.subarray(0, 12).equals(syncPattern())
   const sector = raw ? SECTOR_RAW : SECTOR_COOKED
   const dataOffset = raw ? ((head[15] ?? 0) === 2 ? 24 : 16) : 0
   const at = (lba: number, length: number) => src.read(lba * sector + dataOffset, length)

@@ -54,6 +54,15 @@ function resolveRelative(from: string, spec: string): string | null {
 
 /** Every Node-only import reached from the window, with the chain of files that leads to it. */
 export function nodeImportsReachedFromWindow(rendererDir: string, srcDir: string): string[] {
+  return windowReach(rendererDir, srcDir).problems
+}
+
+/** Files that run when the window loads: a top-level Buffer is not there in the window, so it stops the first screen. */
+export function topLevelBufferIn(files: string[]): string[] {
+  return files.filter((file) => /^(export\s+)?(const|let|var)\s+[^=\n]*=\s*Buffer\./m.test(readFileSync(file, 'utf8')))
+}
+
+export function windowReach(rendererDir: string, srcDir: string): { problems: string[]; files: string[] } {
   const problems: string[] = []
   const repoPart = (file: string) => file.slice(dirname(srcDir).length + 1).split('\\').join('/')
   const parent = new Map<string, string>()
@@ -82,7 +91,7 @@ export function nodeImportsReachedFromWindow(rendererDir: string, srcDir: string
       }
     }
   }
-  return problems
+  return { problems, files: [...seen] }
 }
 
 describe('the window never imports a Node module as a value', () => {
@@ -111,6 +120,12 @@ describe('the window never imports a Node module as a value', () => {
 
   it('finds no Node import in the files the window reaches through src/core', () => {
     expect(nodeImportsReachedFromWindow(RENDERER, join(ROOT, 'src'))).toEqual([])
+  })
+
+  it('has no file the window loads that builds a Buffer at load time (this stopped the first screen once)', () => {
+    const { files } = windowReach(RENDERER, join(ROOT, 'src'))
+    expect(files.length).toBeGreaterThan(50)
+    expect(topLevelBufferIn(files).map((f) => f.slice(ROOT.length))).toEqual([])
   })
 
   it('reports a Node import reached through a core file, with the chain', () => {
