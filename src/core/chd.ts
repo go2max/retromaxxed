@@ -680,6 +680,15 @@ async function readExact(fh: FileHandle, at: number, length: number): Promise<Ui
   return buf
 }
 
+/** Unpacks one part of a hunk. Damaged bytes make zlib throw; that is a damaged copy, so it gets our own words. Never unpacks more than fits. */
+function unpack(packed: Uint8Array, size: number): Buffer {
+  try {
+    return inflateRawSync(packed, { maxOutputLength: size })
+  } catch {
+    throw new ChdError('Part of the copy is damaged.')
+  }
+}
+
 function decodeHunk(packed: Uint8Array, out: Uint8Array): void {
   const frames = FRAMES_PER_HUNK
   const eccBytes = Math.ceil(frames / 8)
@@ -689,9 +698,9 @@ function decodeHunk(packed: Uint8Array, out: Uint8Array): void {
   let complen = ((packed[eccBytes] as number) << 8) | (packed[eccBytes + 1] as number)
   if (complenBytes > 2) complen = (complen << 8) | (packed[eccBytes + 2] as number)
   if (packed.length < headerBytes + complen) throw new ChdError('Compressed hunk is cut short.')
-  const base = inflateRawSync(packed.subarray(headerBytes, headerBytes + complen))
+  const base = unpack(packed.subarray(headerBytes, headerBytes + complen), frames * SECTOR_BYTES)
   if (base.length !== frames * SECTOR_BYTES) throw new ChdError('Compressed hunk has the wrong size.')
-  const sub = inflateRawSync(packed.subarray(headerBytes + complen))
+  const sub = unpack(packed.subarray(headerBytes + complen), frames * SUBCODE_BYTES)
   if (sub.length !== frames * SUBCODE_BYTES) throw new ChdError('Compressed hunk has the wrong subcode size.')
   for (let f = 0; f < frames; f++) {
     const sector = out.subarray(f * FRAME_BYTES, f * FRAME_BYTES + SECTOR_BYTES)

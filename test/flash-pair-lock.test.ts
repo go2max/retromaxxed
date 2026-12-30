@@ -35,18 +35,20 @@ function gate() {
       const job = jobPathIn(args)
       const folder = dirname(job)
       const token = JSON.parse(readFileSync(job, 'utf8')).token as string
-      launched.push(folder)
-      arrivals.splice(0).forEach((c) => c())
-      await new Promise<void>((resolve) => {
-        finish.set(folder, resolve)
+      const ended = new Promise<void>((resolve) => {
+        finish.set(token, resolve)
         options.signal.addEventListener('abort', () => resolve(), { once: true })
       })
+      launched.push(folder)
+      arrivals.splice(0).forEach((c) => c())
+      await ended
       if (!options.signal.aborted) writeFileSync(join(folder, 'result.json'), JSON.stringify({ token, status: 'done', checked: true }))
     },
-    /** Ends the run of the job in the given folder (the nth launched). */
-    end(n: number) {
-      const folder = launched[n]
-      if (folder !== undefined) finish.get(folder)?.()
+    /** Ends one job's run, by its token: which of two jobs is launched first is up to the computer. */
+    end(token: string) {
+      const stop = finish.get(token)
+      if (!stop) throw new Error(`no job ${token} is running`)
+      stop()
     }
   }
 }
@@ -174,8 +176,8 @@ describe('two helper jobs through the real runHelperJob path', () => {
     await g.untilLaunched(2)
     expect(isFlashRunning()).toBe(true)
     expect(g.launched[0]).not.toBe(g.launched[1])
-    g.end(0)
-    g.end(1)
+    g.end('SYS')
+    g.end('GAM')
     const [a, b] = await Promise.all([system, games])
     expect(a).toMatchObject({ kind: 'result', result: { token: 'SYS', status: 'done' } })
     expect(b).toMatchObject({ kind: 'result', result: { token: 'GAM', status: 'done' } })
@@ -198,7 +200,7 @@ describe('two helper jobs through the real runHelperJob path', () => {
     expect(b.kind).toBe('cancelled')
     // The system job is still running and was not told to stop.
     expect(isFlashRunning()).toBe(true)
-    g.end(0)
+    g.end('SYS')
     const a = await system
     expect(a).toMatchObject({ kind: 'result', result: { token: 'SYS' } })
     expect(isFlashRunning()).toBe(false)
@@ -225,7 +227,7 @@ describe('two helper jobs through the real runHelperJob path', () => {
     )
     expect(third.kind).toBe('busy')
     expect(launches).toBe(0)
-    g.end(0)
+    g.end('SYS')
     await system
     expect(isFlashRunning()).toBe(false)
   })
@@ -239,8 +241,8 @@ describe('two helper jobs through the real runHelperJob path', () => {
     await g.untilLaunched(2)
     expect(g.launched[0]).not.toBe(g.launched[1])
     expect(dirname(g.launched[0] ?? '')).toBe(dirname(g.launched[1] ?? ''))
-    g.end(0)
-    g.end(1)
+    g.end('SYS')
+    g.end('GAM')
     await Promise.all([system, games])
     expect(readdirSync(root).length).toBe(before)
   })
