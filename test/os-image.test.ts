@@ -506,6 +506,30 @@ describe('parseTypedHash', () => {
   })
 })
 
+describe('compareTyped: where the hash came from', () => {
+  const digest = 'b'.repeat(64)
+  const file = { role: 'download' as const, name: 'game.img.7z', hashes: { sha256: digest } as never }
+
+  it('a hash from GitHub is named as GitHub, never as typed by the person', () => {
+    const r = compareTyped(digest, 'sha256', 'download', [file], 'github')
+    expect(r.status).toBe('matches')
+    expect(r.note).toContain("from GitHub's checksum matches")
+    expect(r.note).not.toContain('you typed')
+  })
+
+  it('a hash from the project checksum file is named as that file', () => {
+    const r = compareTyped('c'.repeat(64), 'sha256', 'download', [file], 'checksum-file')
+    expect(r.status).toBe('does-not-match')
+    expect(r.note).toContain("from the project's checksum file does not match")
+    expect(r.note).not.toContain('you typed')
+  })
+
+  it('a hash the person typed still says so', () => {
+    const r = compareTyped('c'.repeat(64), 'sha256', 'download', [file])
+    expect(r.note).toContain('you typed does not match')
+  })
+})
+
 describe('compareTyped', () => {
   const data = Buffer.from('an image for comparing hashes')
   const hashesOf = (bytes: Buffer, path: string): FileHashes => ({

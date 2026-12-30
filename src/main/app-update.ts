@@ -4,7 +4,8 @@
  * Two ways, chosen by what this copy can do:
  * - In place (installed Windows copy, or an AppImage whose file and folder can be written): electron-updater checks the
  *   release's latest.yml, downloads the file and checks its SHA-512. It installs when the person presses Restart now,
- *   or when the app closes, but only while the app is free (see isFree below).
+ *   or when the app closes, but only while the app is free (see isFree below). Nothing is downloaded until the person
+ *   presses "Install when I close the app" for that version.
  * - Page only (Mac, Windows portable and zip, unwritable AppImage): the line says a version is out, with an
  *   "Open on GitHub" button. Nothing is downloaded.
  *
@@ -49,7 +50,7 @@ export type UpdateState =
   | { kind: 'current' }
   | { kind: 'none-published' }
   | { kind: 'skipped'; version: string }
-  | { kind: 'available'; version: string; inPlace: false }
+  | { kind: 'available'; version: string; inPlace: boolean }
   | { kind: 'downloading'; version: string }
   | { kind: 'ready'; version: string; busy: boolean }
   | { kind: 'failed'; reason: string }
@@ -154,7 +155,8 @@ export async function startUpdateChecks(freeNow: () => boolean): Promise<void> {
 function attachUpdater(u: Updater): void {
   updater = u
   u.on('update-available', () => {
-    // Our own rules have already said yes. electron-updater downloads only now.
+    // Downloads only after the person pressed for this version. Otherwise the line stays "out".
+    if (!wantInstall) return
     if (!isFree()) {
       state = { kind: 'waiting' }
       return
@@ -172,7 +174,10 @@ function attachUpdater(u: Updater): void {
     state = { kind: 'ready', version: pendingVersion, busy: !isFree() }
   })
   u.on('error', () => {
-    if (state.kind === 'downloading' || state.kind === 'checking') state = { kind: 'failed', reason: "Couldn't update just now. The copy you have keeps working." }
+    if (state.kind === 'downloading' || state.kind === 'checking') {
+      wantInstall = false
+      state = { kind: 'failed', reason: "Couldn't update just now. The copy you have keeps working." }
+    }
   })
 }
 
@@ -202,7 +207,7 @@ async function doCheck(manual: boolean): Promise<void> {
   // Off means no request by itself. The window's own button is the only way to check then.
   if (!manual && !settings.enabled) return
   // A downloaded update waits for its install. Checking again would only replace the line.
-  if (installing || state.kind === 'ready') return
+  if (installing || wantInstall || state.kind === 'ready') return
   if (!isFree()) {
     if (manual) state = { kind: 'waiting' }
     else scheduleRetry()
@@ -238,8 +243,8 @@ async function doCheck(manual: boolean): Promise<void> {
       state = { kind: 'available', version, inPlace: false }
       return
     }
-    // electron-updater now checks its own file list and downloads on the event above.
-    await updater.checkForUpdates()
+    // Only shown here. electron-updater checks and downloads after the person's press (startInstallOnClose).
+    state = { kind: 'available', version, inPlace: true }
   } catch (error) {
     if (error instanceof DownloadRefused && error.problem === 'not-found') {
       state = { kind: 'none-published' }
@@ -274,6 +279,23 @@ export async function skipUpdate(value: unknown): Promise<UpdateState> {
   const version = versionText(parsed)
   await saveSettings({ ...settings, skipped: version })
   state = { kind: 'skipped', version }
+  return state
+}
+
+/** Set by the person's press for the offered version. Only then does electron-updater check and download. */
+let wantInstall = false
+
+/** "Install when I close the app": the one press that lets this version be downloaded and installed on quit. */
+export async function startInstallOnClose(): Promise<UpdateState> {
+  if (state.kind !== 'available' || !state.inPlace || !updater || installing) return state
+  wantInstall = true
+  state = { kind: 'downloading', version: state.version }
+  try {
+    await updater.checkForUpdates()
+  } catch {
+    wantInstall = false
+    state = { kind: 'failed', reason: "Couldn't update just now. The copy you have keeps working." }
+  }
   return state
 }
 
@@ -315,6 +337,7 @@ export function registerUpdateHandlers(): void {
   })
   ipcMain.handle('update:skip', (_event, version: unknown): Promise<UpdateState> => skipUpdate(version))
   ipcMain.handle('update:restart', (): UpdateState => restartNow())
+  ipcMain.handle('update:install-on-close', (): Promise<UpdateState> => startInstallOnClose())
   ipcMain.handle('update:open-page', (): Promise<void> => openReleasesPage())
   app.on('quit', (_event, exitCode: number) => onAppQuit(exitCode))
 }
@@ -345,6 +368,7 @@ export const testHooks = {
   reset: (): void => {
     state = { kind: 'idle' }
     installing = false
+    wantInstall = false
     pendingVersion = null
   },
   getState: (): UpdateState => state

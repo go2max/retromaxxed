@@ -48,7 +48,12 @@ export function AppUpdateLine() {
             Restart now
           </button>
         )}
-        {state.kind === 'available' && (
+        {state.kind === 'available' && state.inPlace && (
+          <button className="link" onClick={() => run(() => window.studio.update.installOnClose(), "Couldn't start the download. Try again.")}>
+            Install when I close the app
+          </button>
+        )}
+        {state.kind === 'available' && !state.inPlace && (
           <button className="link" onClick={() => run(() => window.studio.update.openPage(), "Couldn't open GitHub. Try again.")}>
             Open on GitHub
           </button>

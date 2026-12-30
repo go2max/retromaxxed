@@ -7,6 +7,7 @@ import { isAllowedHelpLink } from '../core/help'
 
 export async function openHelpLink(url: unknown): Promise<boolean> {
   if (!isAllowedHelpLink(url)) return false
-  await shell.openExternal(url)
+  // Opens the parsed address, so what is checked is what the browser gets.
+  await shell.openExternal(new URL(url).href)
   return true
 }

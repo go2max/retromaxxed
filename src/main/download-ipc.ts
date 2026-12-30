@@ -4,7 +4,7 @@
  * folder is the only folder used; the window sees its name, never its path.
  */
 import { app, ipcMain, type WebContents } from 'electron'
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { ImageCheck } from '../core/move-types'
 import { checksumFor, lookupLatest, readLimited, MAX_CHECKSUM_BYTES, LOOKUP_TEXT, type ReleaseItem, type LookupFailure } from '../core/release-lookup'
@@ -18,7 +18,9 @@ import {
   STOP_TEXT,
   type DownloadPlan,
   type DownloadStop,
-  type Transport
+  type Transport,
+  keepFinishedParts,
+  removeKeptParts
 } from '../core/system-download'
 import { SYSTEMS, type SystemEntry } from '../core/systems'
 import { readHandheld } from '../core/handheld-match'
@@ -43,20 +45,27 @@ export interface PlanView {
 
 export type DownloadEvent =
   | { kind: 'progress'; systemId: string; name: string; done: number; size: number }
-  | { kind: 'stopped'; systemId: string; stop: DownloadStop; text: string; resumable: boolean; name: string | null }
+  | { kind: 'stopped'; systemId: string; stop: DownloadStop; text: string; resumable: boolean; name: string | null; kept: number }
   | { kind: 'done'; systemId: string; view: unknown; hashNote: string; checked: boolean; partChecks: { name: string; status: string }[] }
+
+/** Shown after a Stop that kept finished parts. Says what stays and how to remove it. */
+const STOPPED_KEPT_TEXT = 'Stopped. Finished parts are kept, so it can go on later. The part in progress was removed. Remove kept parts deletes them.'
 
 interface PendingItem {
   tag: string
   label: string
   parts: { name: string; url: string; size: number; date: string | null; sha256: string | null }[]
   sha256: string | null
+  /** Where sha256 came from: GitHub's digest or the release's checksum file. Null when there is none. */
+  sha256Source?: 'github' | 'checksum-file' | null
   checksumUrl: string | null
 }
 
 interface SystemState {
   lastTag: string | null
   pending: PendingItem | null
+  /** Finished part files a Stop kept, by name. Only names of this system's listed files. */
+  kept?: string[]
 }
 
 interface Look {
@@ -99,7 +108,8 @@ async function readStateFile(dir: string): Promise<Record<string, SystemState>> 
 async function systemState(dir: string, systemId: string): Promise<SystemState> {
   const all = await readStateFile(dir)
   const s = all[systemId]
-  return { lastTag: typeof s?.lastTag === 'string' ? s.lastTag : null, pending: s?.pending ?? null }
+  const kept = Array.isArray(s?.kept) ? s.kept.filter((n): n is string => typeof n === 'string') : []
+  return { lastTag: typeof s?.lastTag === 'string' ? s.lastTag : null, pending: s?.pending ?? null, kept }
 }
 
 async function saveSystemState(dir: string, systemId: string, change: (s: SystemState) => void): Promise<void> {
@@ -249,7 +259,12 @@ export function registerDownloadHandlers(host: DownloadHost): void {
     const planned = await planDownload(pendingSystem(system, itemToPending(look.tag, item)), folder, transport(), { signal: ctl.signal })
     if (!planned.ok) return { ok: false as const, text: STOP_TEXT[planned.stop] }
     await saveSystemState(stateDir(), system.id, (s) => {
-      s.pending = { ...itemToPending(look.tag, item), sha256: sum.sha256, checksumUrl: null }
+      s.pending = {
+        ...itemToPending(look.tag, item),
+        sha256: sum.sha256,
+        sha256Source: sum.from === 'release-digest' ? 'github' : sum.from === 'checksum-file' ? 'checksum-file' : null,
+        checksumUrl: null
+      }
     })
     return { ok: true as const, plan: planView({ ...item, sha256: sum.sha256 }, planned.plan, sum.from, folder) }
   })
@@ -282,6 +297,7 @@ export function registerDownloadHandlers(host: DownloadHost): void {
         const result = await runDownload(sys, plan, { folder, totalBytes: plan.totalBytes }, transport(), {
           signal: ctl.signal,
           typedHash: pending.sha256 ?? undefined,
+          typedSource: pending.sha256Source === 'checksum-file' ? 'checksum-file' : 'github',
           onProgress: (p) => {
             lastProgress.set(system.id, { name: p.name, done: p.done, size: p.size })
             sendTo(sender, { kind: 'progress', systemId: system.id, name: p.name, done: p.done, size: p.size })
@@ -297,14 +313,21 @@ export function registerDownloadHandlers(host: DownloadHost): void {
           return
         }
         if (run.stopRequested) {
-          for (const part of pending.parts) {
-            await rm(`${folder}/${part.name}.part`, { force: true })
-            await rm(`${folder}/${part.name}.state.json`, { force: true })
-          }
+          // Finished parts stay, so the next Download goes on from them. Only the part in progress is removed.
+          const kept = await keepFinishedParts(folder, pending.parts)
           await saveSystemState(stateDir(), system.id, (st) => {
             st.pending = null
+            st.kept = [...(st.kept ?? []), ...kept]
           })
-          sendTo(sender, { kind: 'stopped', systemId: system.id, stop: 'paused', text: 'Stopped. What was downloaded has been removed.', resumable: false, name: null })
+          sendTo(sender, {
+            kind: 'stopped',
+            systemId: system.id,
+            stop: 'paused',
+            text: kept.length > 0 ? STOPPED_KEPT_TEXT : 'Stopped. The part in progress was removed. Nothing finished was kept.',
+            resumable: false,
+            name: null,
+            kept: kept.length
+          })
           return
         }
         const resumable = result.stop === 'paused' || result.stop === 'lost' || result.stop === 'incomplete'
@@ -313,15 +336,27 @@ export function registerDownloadHandlers(host: DownloadHost): void {
             st.pending = null
           })
         }
-        sendTo(sender, { kind: 'stopped', systemId: system.id, stop: result.stop, text: STOP_TEXT[result.stop], resumable, name: result.name ?? null })
+        sendTo(sender, { kind: 'stopped', systemId: system.id, stop: result.stop, text: STOP_TEXT[result.stop], resumable, name: result.name ?? null, kept: 0 })
       } catch {
-        sendTo(sender, { kind: 'stopped', systemId: system.id, stop: 'lost', text: STOP_TEXT.lost, resumable: true, name: null })
+        sendTo(sender, { kind: 'stopped', systemId: system.id, stop: 'lost', text: STOP_TEXT.lost, resumable: true, name: null, kept: 0 })
       } finally {
         active.delete(system.id)
         lastProgress.delete(system.id)
       }
     })()
     return { ok: true as const }
+  })
+
+  /** Removes the finished parts a Stop kept. Only this system's listed file names, and only inside its folder. */
+  ipcMain.handle('download:remove-kept', async (_e, systemId: unknown) => {
+    const system = systemById(systemId)
+    if (!system || active.has(system.id)) return { ok: false as const, removed: 0 }
+    const kept = (await systemState(stateDir(), system.id)).kept ?? []
+    const removed = await removeKeptParts(folderFor(system.id), system.downloads.map((d) => d.name), kept)
+    await saveSystemState(stateDir(), system.id, (st) => {
+      st.kept = []
+    })
+    return { ok: true as const, removed }
   })
 
   /** Pause keeps what was downloaded. Leaving the page does not call this: the download goes on. */

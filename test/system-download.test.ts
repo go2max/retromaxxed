@@ -11,7 +11,9 @@ import {
   checkNewerRelease,
   checkPartNames,
   isHttpsAddress,
+  keepFinishedParts,
   planDownload,
+  removeKeptParts,
   probeFile,
   runDownload,
   unfinishedDownloads,
@@ -458,6 +460,41 @@ describe('parts, hash and handover', () => {
     expect(stop).toMatchObject({ ok: false, stop: 'wrong-hash' })
     // Only the download itself is there: no unpack folder, no unpacked image.
     expect((await readdir(folder)).filter((n) => n !== NAME && !n.endsWith('.state.json'))).toEqual([])
+  })
+
+  it('a wrong hash on a whole file removes that file, so the next press fetches it again (no stuck loop)', async () => {
+    const data = randomBytes(300_000)
+    host.put('/' + NAME, data)
+    const folder = await newDir()
+    const sys = system({ publishedHash: { kind: 'sha256', of: 'download' } })
+    const plan = await planFor(sys, folder, transportTo(host))
+    const press = { folder, totalBytes: plan.totalBytes }
+    const first = await runDownload(sys, plan, press, transportTo(host), { signal: signal(), typedHash: 'a'.repeat(64) })
+    expect(first).toMatchObject({ ok: false, stop: 'wrong-hash' })
+    // A second press must not find the bad file complete and check it again: it has to be gone.
+    expect(await bytesAlreadyHave(folder, [{ name: NAME, url: URL_1 }])).toBe(0)
+  })
+
+  it('a Stop keeps finished parts and removes only the part in progress', async () => {
+    const folder = await newDir()
+    await writeFile(join(folder, 'a.7z.001'), Buffer.alloc(100, 1))
+    await writeFile(join(folder, 'a.7z.002.part'), Buffer.alloc(10, 2))
+    await writeFile(join(folder, 'a.7z.002.state.json'), '{}')
+    const kept = await keepFinishedParts(folder, [
+      { name: 'a.7z.001', size: 100 },
+      { name: 'a.7z.002', size: 80 }
+    ])
+    expect(kept).toEqual(['a.7z.001'])
+    expect((await readdir(folder)).sort()).toEqual(['a.7z.001'])
+  })
+
+  it('removing kept parts deletes only listed names, never another file in the folder', async () => {
+    const folder = await newDir()
+    await writeFile(join(folder, 'a.7z.001'), Buffer.alloc(5, 1))
+    await writeFile(join(folder, 'notes.txt'), 'keep me')
+    const removed = await removeKeptParts(folder, ['a.7z.001'], ['a.7z.001', '../notes.txt', 'notes.txt'])
+    expect(removed).toBe(1)
+    expect((await readdir(folder)).sort()).toEqual(['notes.txt'])
   })
 
   it('a full disk while writing stops clearly and keeps what arrived', async () => {

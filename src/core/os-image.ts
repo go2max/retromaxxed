@@ -386,11 +386,20 @@ export function refuseTyped(typed: string, published: PublishedKind | null): Has
  * Compares the typed hash with the files that were hashed. `published` is the registry's kind, or null. An MD5 is
  * compared only when the project publishes nothing else. Files that were not hashed are not judged here.
  */
+/** Where the hash to compare came from. Said in the note, so a hash from GitHub is never called "typed". */
+export type HashSource = 'typed' | 'github' | 'checksum-file'
+const SOURCE_PHRASE: Record<HashSource, string> = {
+  typed: 'you typed',
+  github: "from GitHub's checksum",
+  'checksum-file': "from the project's checksum file"
+}
+
 export function compareTyped(
   typed: string,
   published: PublishedKind | null,
   of: 'image' | 'download' | null,
-  files: ComputedFile[]
+  files: ComputedFile[],
+  source: HashSource = 'typed'
 ): HashOutcome {
   const early = refuseTyped(typed, published)
   if (early) return early
@@ -408,7 +417,7 @@ export function compareTyped(
       status: 'matches',
       algorithm: parsed.algorithm,
       matched: hit.role,
-      note: `The ${parsed.algorithm} you typed matches ${roleLabel(hit.role)}, ${hit.name}.${aim}`,
+      note: `The ${parsed.algorithm} ${SOURCE_PHRASE[source]} matches ${roleLabel(hit.role)}, ${hit.name}.${aim}`,
       warning,
       computed
     }
@@ -417,7 +426,7 @@ export function compareTyped(
     status: 'does-not-match',
     algorithm: parsed.algorithm,
     matched: null,
-    note: `The ${parsed.algorithm} you typed does not match ${wanted}.${aim} Check that you copied the whole value, or download the file again.`,
+    note: `The ${parsed.algorithm} ${SOURCE_PHRASE[source]} does not match ${wanted}.${aim} Check that you copied the whole value, or download the file again.`,
     warning,
     computed
   }

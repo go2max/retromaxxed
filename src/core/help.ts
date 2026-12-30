@@ -19,7 +19,17 @@ export const HELP_OUTSIDE_PREFIXES = ['https://github.com/go2max/rk3326-studio/'
 
 /** True when the address is https, has no spaces, and starts with an allowed prefix. Used by the reader and the window. */
 export function isAllowedHelpLink(url: unknown): url is string {
-  return typeof url === 'string' && /^https:\/\/\S+$/.test(url) && HELP_OUTSIDE_PREFIXES.some((p) => url.startsWith(p))
+  if (typeof url !== 'string' || /\s/.test(url)) return false
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    return false
+  }
+  // Compared after parsing: the host must be exactly github.com, and the path (with ".." already resolved) must be
+  // under the project. "https://github.com/go2max/rk3326-studio/../../x" is refused; so is "rk3326-studio-other".
+  if (parsed.protocol !== 'https:' || parsed.hostname !== 'github.com' || parsed.username !== '' || parsed.password !== '' || parsed.port !== '') return false
+  return HELP_OUTSIDE_PREFIXES.some((p) => parsed.href.startsWith(p))
 }
 
 export const SHORT_MAX = 200
