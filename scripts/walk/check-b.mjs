@@ -250,17 +250,22 @@ async function pressCardCapacity() {
   await closeTool()
 }
 
-// ---- portmaster-check: clean sample card (no PortMaster) must say so plainly ------------------------------------
+// ---- portmaster-check: the sample's zero-filled scripts are flagged; repaired with made-up text, it must say all is well
 async function pressPortmasterCheck() {
   const id = 'portmaster-check'
-  await openTool('Check PortMaster')
   const ports = join(sampleCard(), 'EASYROMS', 'ports')
-  const sh = existsSync(ports) ? rd(ports).filter((n) => n.endsWith('.sh')) : []
-  for (const n of sh) console.log(`  on card: ${n} is ${statSync(join(ports, n)).size} bytes, first bytes ${JSON.stringify(readFileSync(join(ports, n)).subarray(0, 24).toString('latin1'))}`)
+  await openTool('Check PortMaster')
   await page.getByRole('button', { name: 'Check PortMaster' }).click()
   await page.waitForTimeout(2000)
-  const text = await screenText()
-  note(id, (/couldn.t be read|could not be read/i.test(text) ? 'fault: says it could not read: ' : 'shown: ') + text.slice(0, 420))
+  const first = (await page.locator('body').innerText()).replace(/\n+/g, ' | ')
+  if (!/zeros/.test(first)) fault(id, 'the zero-filled scripts are not flagged: ' + first.slice(-200))
+  // Repair: rewrite each zero-filled script with made-up valid text (on the sample card only).
+  for (const n of rd(ports).filter((n) => n.endsWith('.sh'))) writeFileSync(join(ports, n), '#!/bin/sh\necho made-up port\nexit 0\n')
+  await page.getByRole('button', { name: 'Check again', exact: true }).click()
+  await page.waitForTimeout(2500)
+  const second = (await page.locator('body').innerText()).replace(/\n+/g, ' | ')
+  note(id, 'after repair: ' + second.slice(second.indexOf('Check PortMaster') >= 0 ? second.lastIndexOf('Help with this page') : 0, second.lastIndexOf('Help with this page') + 330))
+  if (/zeros|not complete/.test(second)) fault(id, 'after the repair it still says the ports are not complete')
   await closeTool()
 }
 
