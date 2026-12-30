@@ -64,7 +64,7 @@ import { makeSampleCard } from '../core/sample'
 import { findBootPartition, scanCard, withGamesPartition } from '../core/scan'
 import { fingerprintOf } from '../core/save-vault'
 import type { CardLayout } from '../core/types'
-import { loadCorrections, saveCorrection, withKindApplied } from './card-kinds'
+import { loadCorrections, loadCorrectionsChecked, saveCorrection, withKindApplied, withKindNote } from './card-kinds'
 import { runSelfCheckIfRequested } from './self-check'
 import { onAppQuit, registerUpdateHandlers, startUpdateChecks } from './app-update'
 import { applySettingsPlace, registerSettingsPlaceHandlers } from './settings-place'
@@ -455,7 +455,8 @@ ipcMain.handle('cards:scan', async (_event, id: unknown): Promise<CardReport | n
   // Look the drive up again: cards get swapped, and drive names get reused.
   const drive = (await findCards()).find((d) => d.id === id)
   if (!drive) return null
-  return withKindApplied(await scanShared(drive, () => scanCard(drive)), drive, await loadCorrections())
+  const kinds = await loadCorrectionsChecked()
+  return withKindNote(withKindApplied(await scanShared(drive, () => scanCard(drive)), drive, kinds.choices), kinds.unreadable)
 })
 
 // The quick first look: names and layout at once. The full listing (with sizes) then runs as a background job and is
@@ -463,9 +464,11 @@ ipcMain.handle('cards:scan', async (_event, id: unknown): Promise<CardReport | n
 ipcMain.handle('cards:scan-quick', async (_event, id: unknown): Promise<CardReport | null> => {
   const drive = (await findCards()).find((d) => d.id === id)
   if (!drive) return null
-  const quick = withKindApplied(await scanCard(drive, false, { quick: true }), drive, await loadCorrections())
+  const kinds = await loadCorrectionsChecked()
+  const quick = withKindNote(withKindApplied(await scanCard(drive, false, { quick: true }), drive, kinds.choices), kinds.unreadable)
   void runInBackground(drive.id, 0, async () => {
-    const full = withKindApplied(await scanShared(drive, () => scanCard(drive)), drive, await loadCorrections())
+    const kinds = await loadCorrectionsChecked()
+    const full = withKindNote(withKindApplied(await scanShared(drive, () => scanCard(drive)), drive, kinds.choices), kinds.unreadable)
     const win = BrowserWindow.getAllWindows()[0]
     if (win && !win.isDestroyed()) win.webContents.send('cards:sizes-ready', full)
     return full
