@@ -2,8 +2,6 @@
 
 Stop playing and do not write anything else to the card. Make a copy first, so the app has something to compare against.
 
-*Checked against the app's code on 2026-12-28. Not tried on a real handheld yet.*
-
 ## Steps
 
 1. Copy the card to your computer in the **Backup** tab. See [Copy everything off your old card first](copy-old-card.md).
@@ -30,3 +28,5 @@ If you have a copy of the card, the app can put saves back from it. Preview come
 ## Undo
 
 The **History** tab lists the app's own changes. You can undo them from there.
+
+*Checked against the app's code on 2026-12-30. Not tried on a real handheld yet.*

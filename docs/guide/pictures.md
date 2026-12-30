@@ -2,8 +2,6 @@
 
 Two tools change pictures on your card. Both keep the file name and file type, and both can be undone.
 
-*Checked against the app's code on 2026-12-29. Not tried on a real handheld yet.*
-
 ## Change the picture the handheld shows at start-up
 
 1. Open the **Tools** tab, then **Start-up picture**, in the **Pictures and sound** group.
@@ -31,3 +29,5 @@ The file name and type stay the same, so the game list does not change. One **Un
 ## Not tried yet
 
 Neither tool has been tried on a real handheld. Check the picture on the handheld after you write it.
+
+*Checked against the app's code on 2026-12-30. Not tried on a real handheld yet.*

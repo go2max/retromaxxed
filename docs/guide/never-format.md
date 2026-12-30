@@ -2,8 +2,6 @@
 
 Formatting erases the card. If your computer offers to format it, the message is not a sign that the card is broken. Your computer just cannot read one part of it.
 
-*Checked against the app's code on 2026-12-28. Not tried on a real handheld yet.*
-
 ## What to click
 
 - **Windows** says "You need to format the disk." Choose **Cancel**.
@@ -18,3 +16,5 @@ Your handheld's system part is one your computer cannot read. Formatting it eras
 ## If you already clicked Format
 
 Stop. Do not write anything else to the card. Look at your copy in the Documents folder, under **RK3326 Studio**, then **Backups** (or the folder shown under **Where backups are kept** in the **Backup** tab). Without a copy, the app has nothing to put back.
+
+*Checked against the app's code on 2026-12-28. Not tried on a real handheld yet.*

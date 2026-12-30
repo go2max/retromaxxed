@@ -2,8 +2,6 @@
 
 The **Play** tab shows what you have played, read from the card. It is for looking only. Nothing on the card changes.
 
-*Checked against the app's code on 2026-12-29. Not tried on a real handheld yet.*
-
 ## What you will see
 
 - **Total time**: how long you have played across the games.
@@ -24,3 +22,5 @@ If the card has games on two games cards, the app includes games on both.
 - **Couldn't read the menu's counts from this card.** The same. The app does not guess.
 
 Nothing here has been tried on a real handheld yet.
+
+*Checked against the app's code on 2026-12-30. Not tried on a real handheld yet.*

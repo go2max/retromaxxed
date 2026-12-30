@@ -2,8 +2,6 @@
 
 There are three kinds of look you can change. Each one is separate.
 
-*Checked against the app's code on 2026-12-29. Not tried on a real handheld yet.*
-
 ## 1. The app's own colours
 
 1. Look at the bottom of the left side of the app. Under **Colours**, choose **System**, **Light** or **Dark**.
@@ -46,3 +44,5 @@ If you have the handheld app, the **Handheld** tab has a **Backgrounds** section
 ## Not tried yet
 
 None of these changes has been tried on a real handheld.
+
+*Checked against the app's code on 2026-12-30. Not tried on a real handheld yet.*

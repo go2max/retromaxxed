@@ -2,8 +2,6 @@
 
 The name on the box does not prove what is inside. The chip is the main processor. Some units sold as "R36S" or "Tekko" use a different chip from the one these systems support. Only the card can tell you, and even then the app can only say what it most likely is.
 
-*Checked against the app's code on 2026-12-28. Not tried on a real handheld yet.*
-
 ## Check your card
 
 1. Put your card in your computer with a card reader.
@@ -15,7 +13,7 @@ The name on the box does not prove what is inside. The chip is the main processo
 
 - "The hardware files are for RK3326 or PX30." Good. Your handheld is the kind these systems support.
 - "This card is made for ..., not an RK3326 or PX30 handheld. Do not write a system to this card." None of the systems in this guide will run on it.
-- "We can't tell which board you have from this card, so no hardware file is offered." That is not a pass. Check the board inside the handheld, or send a device report (see [Ask for help safely](ask-for-help.md)).
+- "The hardware files do not show a chip we can name." That is not a pass. Check the board inside the handheld, or send a device report (see [Ask for help safely](ask-for-help.md)).
 
 ## The screen
 
@@ -36,3 +34,5 @@ ArkOS is no longer maintained. If you run ArkOS, the app's move steps can help y
 
 - Some V20 clones are reported to risk permanent speaker damage under arkos4clone. Check your board before you use that image.
 - Some systems say the first start needs the charger left out. Read the warnings your chosen system shows.
+
+*Checked against the app's code on 2026-12-30. Not tried on a real handheld yet.*

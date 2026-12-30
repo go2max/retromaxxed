@@ -152,7 +152,7 @@ function Screen({ run, progress }: ToolScreenProps) {
               </p>
             ))}
             <p className="muted small">
-              {ticked.length} ticked. Room on the card is freed only when you empty the set-aside place with Free up space. That step is yours to run.
+              {ticked.length} ticked. The files are set aside on the card, so no space is freed yet. To free the space, move the card's .rk3326-studio folder to your computer. After that, History can't put them back.
             </p>
             <button type="button" className="primary" onClick={() => void rest()} disabled={busy || ticked.length === 0}>
               {ticked.length === 0 ? 'Let games rest' : `Let ${ticked.length === 1 ? 'this game' : `${ticked.length} games`} rest`}

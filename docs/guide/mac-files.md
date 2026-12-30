@@ -2,8 +2,6 @@
 
 A Mac leaves hidden files on a card when it copies games to it. They are not games, but they can make a game show up twice on the handheld. The app can set them aside. It never deletes them.
 
-*Checked against the app's code on 2026-12-29. Not tried on a real handheld yet.*
-
 ## Set them aside now
 
 1. Open the **Tools** tab, then the **Mac leftover files** tool in the **Tidy up** group.
@@ -42,3 +40,5 @@ Clearing at eject only deletes Mac leftover files that pass the same checks as a
 ## Undo
 
 Open the **History** tab and undo the change. The files go back.
+
+*Checked against the app's code on 2026-12-30. Not tried on a real handheld yet.*
