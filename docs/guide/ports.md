@@ -2,8 +2,6 @@
 
 A port is a game that runs on the handheld in a different way, such as a game made for another system. The **Ports** tool lists the ports on your card and tells you what each one needs.
 
-*Checked against the app's code on 2026-12-29. Not tried on a real handheld yet.*
-
 ## Steps
 
 1. Open the **Tools** tab, then **Ports**, in the **Check and repair** group.
@@ -21,3 +19,5 @@ Updates to ports are done by PortMaster on the handheld, not by this app.
 ## Not tried yet
 
 Nothing here has been tried on a real handheld.
+
+*Checked against the app's code on 2026-12-30. Not tried on a real handheld yet.*

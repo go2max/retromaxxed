@@ -2,10 +2,6 @@
 
 This lets your computer open a terminal on the handheld, using a secret key on your computer instead of a password. Most people do not need it. Turn it on only if you know why you want it.
 
-*Checked against the app's code on 2026-12-29. Not tried on a real handheld yet.*
-
-**A fix is on the way in the next version of our handheld app, 0.3.0.** Until it is out, treat this page as written from the code only.
-
 ## Before you start
 
 - The handheld app must be on the card. If it is not, the tool offers **Yes, add it**, **See it on GitHub** and **Not now**. Read [Our small app on the handheld](handheld-app.md) first.
@@ -38,3 +34,5 @@ This lets your computer open a terminal on the handheld, using a secret key on y
 ## Not tried yet
 
 Nothing here has been tried on a real handheld. The rules are tested with fake parts only.
+
+*Checked against the app's code on 2026-12-30. Not tried on a real handheld yet.*

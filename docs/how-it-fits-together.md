@@ -9,7 +9,7 @@ RK3326 Studio is **two apps that work as a pair**:
 
 New features join one of these two. We don't add a third app:
 
-- **On the handheld**, planned features such as better search, finding duplicates and itch.io downloads become screens inside the handheld app. A web browser is someone else's program, so the handheld app would install and open it.
+- **On the handheld**, new features become screens inside the handheld app. Today it has a leaderboard, a "What next?" pick, a find-a-game screen, a clean-up of the last-played counts, a status screen and a test screen. Planned: itch.io downloads. A web browser is someone else's program, so the handheld app would install and open it.
 - **A phone page** for sending files would be shown by the desktop app. There'd be nothing to install on the phone.
 
 ## The card carries the messages

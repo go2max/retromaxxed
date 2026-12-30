@@ -2,8 +2,6 @@
 
 The **Saves** tab can keep a copy of each save on your computer. If a save goes wrong later, you can put an older copy back. Nothing is sent anywhere.
 
-*Checked against the app's code on 2026-12-29. Not tried on a real handheld yet.*
-
 ## It is on by default
 
 Each time you open a card, the app keeps a copy of the new and changed saves on this computer. You do not need to turn anything on.
@@ -47,3 +45,5 @@ The app never removes the newest copy, the newest copy that is not empty, or a c
 
 - Copies are only made for cards that the app has read. Plug the card in again, and open it.
 - A card that is too big to keep here shows **Too big to keep here**. Use the **Backup** tab for it.
+
+*Checked against the app's code on 2026-12-30. Not tried on a real handheld yet.*

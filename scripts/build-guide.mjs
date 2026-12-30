@@ -237,7 +237,18 @@ const NAV_ORDER = [
   'games-menu',
   'mac-files',
   'smoother-games',
-  'ask-for-help'
+  'ask-for-help',
+  'card-problem-list',
+  'deleted-saves',
+  'card-map',
+  'download-system',
+  'one-copy-per-game',
+  'let-games-rest',
+  'store-games-zip',
+  'copy-saves-wifi',
+  'button-layouts-borders',
+  'retroachievements',
+  'card-name-question'
 ]
 
 const STYLE = `

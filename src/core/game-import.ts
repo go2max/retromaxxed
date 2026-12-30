@@ -13,6 +13,7 @@ import { FAT_MAX_FILE, nameProblem } from './archives'
 import { fileRefusal } from './changes'
 import { allConsoles, consoleInfo, type ConsoleInfo } from './consoles'
 import { describeName } from './duplicates'
+import { kindOfName } from './safe-check'
 
 /** Free space the card keeps after an import, so it is never left completely full. */
 export const FULL_CARD_BYTES = 64 * 1024 * 1024
@@ -36,8 +37,11 @@ export interface IncomingFile {
    * Null when the file's kind is not checked, or it couldn't be read.
    */
   complete?: { verdict: 'complete' | 'incomplete' | 'looks-damaged' | 'cannot-tell'; reason: string } | null
-  /** The Safe Files answer (#362). `block` is a sentence for a file that must not be copied; `note` is a plain line. */
-  safety?: { block: string | null; note: string | null } | null
+  /**
+   * The Safe Files answer (#362). `block` is a sentence for a file that must not be copied; `note` is a plain line.
+   * `warned` is set when scanners warned: the person may then choose to copy this one file anyway (copyAnyway).
+   */
+  safety?: { block: string | null; note: string | null; warned?: { warnings: number; scanners: number } | null } | null
 }
 
 export interface PlanInput {
@@ -45,6 +49,11 @@ export interface PlanInput {
   /** Console folder chosen for each file type, such as { ".bin": "3do" }. */
   choices: Record<string, string>
   consoles?: ConsoleInfo[]
+  /**
+   * Files the person chose to copy anyway (#362), by item id. Only a file that is offered the choice counts: any other
+   * id is reported in `invalidAnyway` and changes nothing.
+   */
+  anyway?: Set<number>
   /** Files that already exist on the card, as lower-case paths with "/" separators, such as "gba/mario.gba". */
   existing: Set<string>
   /** Names of the files in each console folder on the card, for the other-region check. Optional. */
@@ -85,6 +94,10 @@ export interface ImportItem {
   group: string | null
   /** A plain warning shown before the copy, such as "most likely the same game in another region". Null if none. */
   warning: string | null
+  /** True when scanners warned and the person may choose to copy this one file anyway (#362). */
+  copyAnyway: boolean
+  /** True when the person chose to copy this file anyway, for this plan only. */
+  chosen: boolean
 }
 
 export interface NeedChoice {
@@ -117,6 +130,8 @@ export interface ImportPlan {
   freeBytes: number
   /** Plain reason the whole batch is blocked (such as no space), or null. */
   blocked: string | null
+  /** Ids sent as "copy anyway" that were not offered it. They change nothing. */
+  invalidAnyway: number[]
   /** Text that identifies this plan. The copy is refused if a new plan gives a different one. */
   signature: string
   notes: string[]
@@ -192,8 +207,13 @@ export function planImport(input: PlanInput): ImportPlan {
     folderFrom: null,
     rel: null,
     group: null,
-    warning: null
+    warning: null,
+    copyAnyway: false,
+    chosen: false
   }))
+  const anyway = input.anyway ?? new Set<number>()
+  // Files held back only by a scanner's warning. They still hold their set together (see usable below).
+  const safetyRefused = new Set<number>()
   const refuse = (item: ImportItem, reason: string) => {
     item.status = 'refused'
     item.reason = reason
@@ -204,13 +224,29 @@ export function planImport(input: PlanInput): ImportPlan {
   const baseAt = (i: number) => baseOf(input.files[i]!.name)
   const extAt = (i: number) => extname(baseAt(i)).toLowerCase()
 
+  // Copy anyway (#362): only a file that scanners warned about, of a game kind, that has a console game folder to go to.
+  // An archive whose folder can't be told apart stays blocked; a program never gets the choice.
+  items.forEach((item, i) => {
+    const file = input.files[i]!
+    if (!file.safety?.warned || !file.safety.block) return
+    const kind = kindOfName(baseAt(i))
+    if (kind === 'program') return
+    const folder = destinationFor(extAt(i), input.choices, consoles)
+    item.copyAnyway = folder === null ? kind === 'game' : isGameFolder(folder)
+    item.chosen = anyway.has(i) && item.copyAnyway
+  })
+  const invalidAnyway = [...anyway].filter((i) => !(items[i]?.copyAnyway)).sort((a, b) => a - b)
+
   // Step 1: each file on its own. Links, names, BIOS, and which console its type belongs to.
   items.forEach((item, i) => {
     const file = input.files[i]!
     const base = baseAt(i)
     if (file.link) return refuse(item, 'is a link. Links are never copied.')
     if (file.unreadable) return refuse(item, "could not be read, so it isn't copied.")
-    if (file.safety?.block) return refuse(item, file.safety.block)
+    if (file.safety?.block && !item.chosen) {
+      safetyRefused.add(i)
+      return refuse(item, file.safety.block)
+    }
     if (file.name !== base) return refuse(item, 'is inside a folder. Pick the files themselves.')
     if (file.complete?.verdict === 'incomplete') return refuse(item, `is not whole, so it isn't copied. ${file.complete.reason}`)
     const problem = nameProblem(base)
@@ -259,7 +295,9 @@ export function planImport(input: PlanInput): ImportPlan {
       clash.add(key)
     }
   }
-  const usable = (i: number) => items[i]!.status !== 'refused'
+  // A file held back by a warning still counts for its set, so the set goes out together or not at all.
+  const usable = (i: number) =>
+    items[i]!.status !== 'refused' || (safetyRefused.has(i) && items[i]!.reason === input.files[i]!.safety?.block)
   // Resolves the names a sheet points at. Records the first problem for the set and returns null.
   const resolve = (set: string, from: number, raw: string): number | null => {
     if (raw.includes('/') || raw.includes('\\') || raw === '..' || raw === '.') {
@@ -385,7 +423,9 @@ export function planImport(input: PlanInput): ImportPlan {
     seenRel.add(key)
     item.rel = rel
     const safetyNote = input.files[item.id]?.safety?.note ?? null
-    item.warning = [safetyNote, otherRegionWarning(item.name, item.folder, onCard)].filter(Boolean).join(' ') || null
+    const warned = input.files[item.id]?.safety?.warned
+    const anywayNote = item.chosen && warned ? anywayLine(warned) : null
+    item.warning = [anywayNote, safetyNote, otherRegionWarning(item.name, item.folder, onCard)].filter(Boolean).join(' ') || null
   })
 
   // Step 5: a set goes together or not at all.
@@ -448,9 +488,29 @@ export function planImport(input: PlanInput): ImportPlan {
     neededBytes,
     freeBytes: input.freeBytes,
     blocked,
+    invalidAnyway,
     signature,
     notes
   }
+}
+
+/** The console folder a file type goes to with these choices, or null when the person still has to choose. */
+function destinationFor(ext: string, choices: Record<string, string>, consoles: ConsoleInfo[]): string | null {
+  const options = consolesForExt(ext, consoles)
+  const chosen = choices[ext]
+  if (chosen !== undefined && options.some((o) => o.folder === chosen)) return chosen
+  if (options.length === 1 && !GENERIC_TYPES.has(ext)) return options[0]!.folder
+  return null
+}
+
+/** A console's game folder: never the ports folder, never a folder we don't know. */
+function isGameFolder(folder: string): boolean {
+  return folder.toLowerCase() !== 'ports' && consoleInfo(folder) !== undefined
+}
+
+/** The line a file keeps when it was copied anyway. Counts come from the scanners' answer. */
+export function anywayLine(warned: { warnings: number; scanners: number }): string {
+  return `Copied although ${warned.warnings} of ${warned.scanners} scanners warned.`
 }
 
 /**

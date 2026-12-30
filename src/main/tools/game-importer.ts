@@ -69,6 +69,10 @@ interface Session {
   zipKept: Map<number, string>
   /** Folder made for the zips, in the computer's temporary folder. Removed when this choose ends. */
   zipDir: string | null
+  /** Checksum of each file that scanners warned about, by item id: the answer the choice is tied to. */
+  warnedSha: Map<number, string>
+  /** Files the person chose to copy anyway, by item id, for this plan only. */
+  anyway: number[]
 }
 
 /** Removes the zips a choose made. Only the folder this app made for them. */
@@ -77,6 +81,37 @@ async function dropZips(session: Session | undefined): Promise<void> {
   await rm(session.zipDir, { recursive: true, force: true }).catch(() => undefined)
   session.zipDir = null
   session.zips.clear()
+}
+
+/** Most files one "copy anyway" list may hold. */
+const MAX_ANYWAY = 1000
+
+/** Checks the "copy anyway" list the window sends: a list of item ids, each a whole number in range, no repeats. */
+function parseAnyway(raw: unknown, count: number): number[] | null {
+  if (raw === undefined || raw === null) return []
+  if (!Array.isArray(raw) || raw.length > MAX_ANYWAY) return null
+  const out: number[] = []
+  for (const id of raw) {
+    if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 0 || id >= count || out.includes(id)) return null
+    out.push(id)
+  }
+  return out.sort((a, b) => a - b)
+}
+
+/** Reads a file again and returns its SHA-256, or null when it can't be read. Used only for files chosen to copy anyway. */
+async function shaOfFile(abs: string): Promise<string | null> {
+  const sha = createHash('sha256')
+  try {
+    for await (const chunk of createReadStream(abs, { highWaterMark: CHUNK })) sha.update(chunk as Uint8Array)
+  } catch {
+    return null
+  }
+  return sha.digest('hex')
+}
+
+/** The text a choice is compared with: the same choices, folders and copy-anyway list must be previewed before a copy. */
+function choicesKey(choices: Record<string, string>, zipFolders: string[], anyway: number[]): string {
+  return JSON.stringify({ choices, zipFolders, anyway })
 }
 
 /** The last choose for each card. Only that choice can be planned or copied. */
@@ -174,6 +209,8 @@ function publicPlan(plan: ImportPlan, planId: string, session: Session, zipped: 
       reason: i.reason,
       zipped: zipped.has(i.id),
       zipKept: session.zipKept.get(i.id) ?? null,
+      copyAnyway: i.copyAnyway,
+      chosen: i.chosen,
       console: i.folder ? consoleName(i.folder) : null,
       folder: i.folder,
       folderFrom: i.folderFrom,
@@ -223,6 +260,7 @@ const choose: ToolAction = async (context, args) => {
   // Reading happens here, with no card change running, so the busy flag isn't held while files are read.
   const picks: PickedFile[] = []
   const files: IncomingFile[] = []
+  const warnedSha = new Map<number, string>()
   for (const abs of picked) {
     const name = abs.split(/[\\/]/).pop() ?? abs
     const info = await lstat(abs).catch(() => null)
@@ -263,9 +301,11 @@ const choose: ToolAction = async (context, args) => {
     }
     const complete = unreadable || seen !== info.size ? null : await completeFor(abs, name, info.size)
     // Safe Files (#362): a checksum only. A warned file is not copied; a game with no answer goes on and says so.
-    const safety = unreadable || seen !== info.size ? null : await gateFile(sha.digest('hex'), kindOfName(name))
+    const digest = unreadable || seen !== info.size ? null : sha.digest('hex')
+    const safety = digest === null ? null : await gateFile(digest, kindOfName(name))
     files.push({ name, bytes: info.size, text, link: false, unreadable: unreadable || seen !== info.size, complete, safety })
     picks.push({ abs, bytes: info.size, crc32: crc })
+    if (digest !== null && safety?.warned) warnedSha.set(files.length - 1, digest)
   }
 
   const freeBytes = await freeBytesOf(root)
@@ -288,7 +328,9 @@ const choose: ToolAction = async (context, args) => {
     zipFolders: [],
     zips: new Map(),
     zipKept: new Map(),
-    zipDir: null
+    zipDir: null,
+    warnedSha,
+    anyway: []
   }
   sessions.set(context.drive.id, session)
   const first = planImport({ files, choices: {}, existing: listing.existing, cardGames: listing.games, freeBytes, fat })
@@ -365,6 +407,8 @@ async function replan(context: ToolContext, args: unknown): Promise<{ plan: Impo
   if (choices === null) return { refused: 'Those choices are not valid. Choose again.' }
   const zipFolders = parseZipFolders((a as { zipFolders?: unknown }).zipFolders)
   if (zipFolders === null) return { refused: 'Those choices are not valid. Choose again.' }
+  const anyway = parseAnyway((a as { anyway?: unknown }).anyway, session.files.length)
+  if (anyway === null) return { refused: 'Those choices are not valid. Choose again.' }
   session.zipFolders = zipFolders
   const parts = partitionsOf(context.drive)
   const root = session.partition.mountPath
@@ -373,7 +417,15 @@ async function replan(context: ToolContext, args: unknown): Promise<{ plan: Impo
   if (freeNow === null) return { refused: "The card's free space couldn't be measured. Nothing was copied." }
   const listing = await cardListing(root, session.files)
   if (listing === null) return { refused: "A console folder on the card couldn't be read. Nothing was copied." }
-  const plan = planImport({ files: session.files, choices, existing: listing.existing, cardGames: listing.games, freeBytes: freeNow, fat: session.fat })
+  const plan = planImport({ files: session.files, choices, existing: listing.existing, cardGames: listing.games, freeBytes: freeNow, fat: session.fat, anyway: new Set(anyway) })
+  // Copy anyway (#362): only a file the plan offered the choice for, and only while its checksum is still the one checked.
+  if (plan.invalidAnyway.length > 0) return { refused: 'That choice is not offered for this file, so nothing was copied. Choose the files again.' }
+  for (const id of anyway) {
+    const was = session.warnedSha.get(id)
+    if (was === undefined || (await shaOfFile(session.picks[id]!.abs)) !== was) {
+      return { refused: 'A file changed since it was checked, so nothing was copied. Choose the files again.' }
+    }
+  }
   if (!(await makeZips(context, session, plan))) return { refused: 'Cancelled. Nothing was copied.' }
   // Only the consoles still ticked count: a console un-ticked keeps its files as they are.
   const ticked = (id: number) => {
@@ -384,6 +436,7 @@ async function replan(context: ToolContext, args: unknown): Promise<{ plan: Impo
   const kept = new Map([...session.zipKept].filter(([id]) => ticked(id)))
   const adjusted = applyZipsToPlan(plan, made, listing.existing, freeNow, kept)
   session.zipKept = adjusted.kept
+  session.anyway = anyway
   return { plan: adjusted.plan, session, choices, zipped: adjusted.zipped }
 }
 
@@ -393,7 +446,7 @@ const planAction: ToolAction = async (context, args) => {
   const a = args as { planId: string }
   const shown = publicPlan(result.plan, a.planId, result.session, result.zipped)
   result.session.lastSignature = result.plan.signature
-  result.session.lastChoices = JSON.stringify({ choices: result.choices, zipFolders: result.session.zipFolders })
+  result.session.lastChoices = choicesKey(result.choices, result.session.zipFolders, result.session.anyway)
   return shown
 }
 
@@ -434,7 +487,7 @@ const copy: ToolAction = async (context, args) => {
   if ('refused' in result) return { status: 'refused', reason: result.refused }
   const { plan: now, session, choices, zipped } = result
   if (now.blocked) return { status: 'refused', reason: now.blocked }
-  if (session.lastSignature === null || session.lastChoices !== JSON.stringify({ choices, zipFolders: session.zipFolders }) || session.lastSignature !== now.signature) {
+  if (session.lastSignature === null || session.lastChoices !== choicesKey(choices, session.zipFolders, session.anyway) || session.lastSignature !== now.signature) {
     return { status: 'refused', reason: 'The card or the choices changed after the preview. Nothing was copied. Preview again.' }
   }
   const ready = now.items.filter((i) => i.status === 'ready' && i.rel !== null && i.folder !== null)
@@ -493,15 +546,23 @@ const copy: ToolAction = async (context, args) => {
     if (made && copiedRels.has(item.rel!)) savedBytes += made.originalBytes - made.bytes
   }
   const zipNote = savedBytes > 0 ? ` Stored as .zip: ${mb(savedBytes)} less on the card (measured).` : ''
+  // Copied anyway (#362): History says so, with the scanners' count for each file.
+  const anywayCopied = ready.filter((i) => i.chosen && copiedRels.has(i.rel!))
+  const anywayWhy = anywayCopied.map((i) => {
+    const w = session.files[i.id]!.safety!.warned!
+    return `Copied although ${w.warnings} of ${w.scanners} scanners warned: ${i.name}.`
+  })
+  const anywayReason = anywayWhy.length > 0 ? anywayWhy.join(' ') : null
+  const anywayNote = anywayCopied.length > 0 ? ` ${files(anywayCopied.length)} ${anywayCopied.length === 1 ? 'was' : 'were'} copied although scanners warned. History says how many.` : ''
   if (testAfter === true) startTestsAfter(context, session, ready, copiedRels)
   if (outcome.status === 'done') {
-    await context.record({ action: 'import', title, items, result: 'done' })
+    await context.record({ action: 'import', title, items, result: 'done', ...(anywayReason ? { reason: anywayReason } : {}) })
     await dropZips(session)
     sessions.delete(drive.id)
-    return { status: 'done', copied: copiedRels.size, notCopied: [], savedBytes, message: `${files(copiedRels.size)} copied.${zipNote}` }
+    return { status: 'done', copied: copiedRels.size, notCopied: [], savedBytes, message: `${files(copiedRels.size)} copied.${zipNote}${anywayNote}` }
   }
   const reason = failureText(outcome.reason)
-  await context.record({ action: 'import', title, items: copiedItems, result: copiedRels.size === 0 ? 'failed' : 'partly', reason })
+  await context.record({ action: 'import', title, items: copiedItems, result: copiedRels.size === 0 ? 'failed' : 'partly', reason: anywayReason ? `${reason} ${anywayReason}` : reason })
   await dropZips(session)
   sessions.delete(drive.id)
   return {
@@ -509,7 +570,7 @@ const copy: ToolAction = async (context, args) => {
     copied: copiedRels.size,
     notCopied,
     savedBytes,
-    message: (notCopied.length === 0 ? reason : `${reason} ${files(notCopied.length)} did not copy: ${listNames(notCopied)}.`) + zipNote,
+    message: (notCopied.length === 0 ? reason : `${reason} ${files(notCopied.length)} did not copy: ${listNames(notCopied)}.`) + zipNote + anywayNote,
     undo: outcome.status === 'interrupted' ? 'Some files are on the card and could not be taken back yet. Open History to finish undoing.' : null
   }
 }

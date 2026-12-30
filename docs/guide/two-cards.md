@@ -2,8 +2,6 @@
 
 You can keep the system on one card and your games on a second card. The system card holds the handheld's tools and settings. The games card holds your games and saves.
 
-*Checked against the app's code on 2026-12-28. Not tried on a real handheld yet.*
-
 ## When to use two cards
 
 Use two cards when one card is too full, or when you want your games to stay put while you change the system.
@@ -16,7 +14,7 @@ Use two cards when one card is too full, or when you want your games to stay put
 
 The app refuses any card that does not match, and says why. Nothing is written to a refused card. If two cards look like the games card, take one out, then check again.
 
-A name such as **ROMS2** is a good name for the games card. The app suggests it if the card is called EASYROMS.
+The app suggests the name **ROMS2** for a second card when the system runs with two cards.
 
 ## Where the games go
 
@@ -38,3 +36,5 @@ Take out the second card before the first start. Put it back only after the firs
 ## Not tested yet
 
 Nobody has put two cards into a real handheld. The steps for doing so are written text only.
+
+*Checked against the app's code on 2026-12-30. Not tried on a real handheld yet.*

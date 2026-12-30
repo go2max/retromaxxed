@@ -329,7 +329,7 @@ const rest: ToolAction = async (context, args) => {
     return {
       status: 'done',
       rested: chosen.length,
-      message: `${chosen.length === 1 ? '1 game' : `${chosen.length} games`} rested on this computer. Their files are set aside on the card, so the card has the same room until you empty the set-aside place with Free up space. That step is yours to run.`
+      message: `${chosen.length === 1 ? '1 game' : `${chosen.length} games`} rested on this computer. Their files are set aside on the card, so no space is freed yet. To free the space, move the card's .rk3326-studio folder to your computer. After that, History can't put them back.`
     }
   }
   if (outcome.status === 'interrupted') {

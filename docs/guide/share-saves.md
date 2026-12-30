@@ -2,8 +2,6 @@
 
 You can send one save to someone as a single zip file. You can also add a note to a save, or make a list of your saves for a spreadsheet.
 
-*Checked against the app's code on 2026-12-29. Not tried on a real handheld yet.*
-
 ## Send a save
 
 1. Open the **Saves** tab, and find the save.
@@ -35,3 +33,5 @@ A save you received is kept in your copies. It is not put on the card until you 
 ## The shared library
 
 The shared library is not open yet. See [The shared library](shared-library.md).
+
+*Checked against the app's code on 2026-12-30. Not tried on a real handheld yet.*

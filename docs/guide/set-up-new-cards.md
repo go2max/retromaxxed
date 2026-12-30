@@ -2,8 +2,6 @@
 
 This page is the guided way to make two new cards from your old one. You do not need Terminal. You put in one card at a time, and the app says what to do next.
 
-*Checked against the app's code on 2026-12-29. Not tried on a real handheld yet. It is new in this version and has not been tried on real cards yet. The times are from one Mac with the owner's cards.*
-
 **Where to find it:** on the start page, under **New cards for my handheld**, press **Set up my new cards**.
 
 ## Before you start
@@ -29,13 +27,23 @@ At the end the page says that your cards are ready. Start the handheld with them
 
 The page says why, beside the card you chose. Examples: the card is your old card, it is too small, or it has files on it that are not ours. Nothing is changed on a card that is turned away. Choose the right card from the list.
 
+## Typing ERASE
+
+ERASE belongs to one card, in one slot. You type it once for that card. The app keeps the word only while that same card stays in the same slot.
+
+You have to type ERASE again when:
+
+- the card was taken out during a step, or another card is in the slot now;
+- the app was closed and opened again.
+
+If the same card is still in the slot after a stop, a declined password or a failed write, you do not type it again. Press the button on the page.
+
 ## If something stops
 
-On a Mac, the page may say "Your Mac didn't let this app use the card". The button on the page opens System Settings at Removable Volumes. Turn it on for RK3326 Studio, then go on from the same step. Nothing was written. The same card goes on without a second ERASE, as after any other stop.
-
+On a Mac, the page may say "Your Mac didn't let this app use the card". The button on the page opens System Settings at Removable Volumes. Turn it on for RK3326 Studio, then go on from the same step. Nothing was written.
 
 - **Stop** stops a step at once. Nothing on the card is changed by the stop itself, and the step can be started again.
-- If the card is taken out while a step runs, put the same card back and press the button on the page.
+- If the card is taken out while a step runs, put it back, then type ERASE again before you press the button. The app treats it as a card it has not seen since.
 - If the app is closed while a step runs, open it again. The step is checked again before anything else happens.
 - Closing the window during a write asks what to do. The app can close by itself as soon as the card is finished.
 
@@ -64,3 +72,5 @@ To put a different system on a card, use **Put another system on a card** on the
 - [Two cards: one for the system and one for games](two-cards.md)
 - [Set up a new system card](new-system-card.md)
 - [Start here](index.md)
+
+*Checked against the app's code on 2026-12-30. Not tried on a real handheld yet. It is new in this version and has not been tried on real cards yet. The times are from one Mac with the owner's cards.*
