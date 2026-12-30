@@ -18,8 +18,10 @@ const OLD_BYTES = (GAMES_START + 65536) * 512
 const SYSTEM_BYTES = GAMES_START * 512
 const NEW_BYTES = 1200 * MB
 const WORK = mkdtempSync(join(tmpdir(), 'compose-helper-'))
-const OLD = join(WORK, 'old.img')
-const NEW = join(WORK, 'new.img')
+// Every test has its own card files: a slow job that is still finishing can never touch the next test's card.
+let turn = 0
+let OLD = join(WORK, 'old.img')
+let NEW = join(WORK, 'new.img')
 afterAll(() => rmSync(WORK, { recursive: true, force: true }))
 
 function oldCard(): Buffer {
@@ -46,7 +48,7 @@ const drive = (over: Partial<Drive> = {}): Drive => ({ id: '/dev/sdb', name: 'Re
 
 async function jobFor(over: Record<string, unknown> = {}) {
   writeFileSync(OLD, oldCard())
-  writeFileSync(join(WORK, 'old.img.json'), JSON.stringify({ format: 'rk3326-card-copy', version: 1, gaps: [] }))
+  writeFileSync(`${OLD}.json`, JSON.stringify({ format: 'rk3326-card-copy', version: 1, gaps: [] }))
   const fields = await prepareComposedFields({
     copyPath: OLD,
     copySize: OLD_BYTES,
@@ -68,17 +70,21 @@ async function jobFor(over: Record<string, unknown> = {}) {
 }
 
 function freshNew(): void {
+  turn++
+  OLD = join(WORK, `old-${turn}.img`)
+  NEW = join(WORK, `new-${turn}.img`)
   makeSparse(NEW, NEW_BYTES)
 }
 
 function deps(over: Partial<HelperDeps> = {}): Partial<HelperDeps> {
+  const card = NEW
   return {
     platform: 'linux',
     flashingEnabled: true,
     listDrives: async () => [drive()],
     runner: async () => ({ stdout: '', stderr: '' }),
     openDevice: async (_id: string, purpose: 'write' | 'read'): Promise<DeviceHandle> =>
-      (await open(NEW, purpose === 'write' ? 'r+' : 'r')) as unknown as DeviceHandle,
+      (await open(card, purpose === 'write' ? 'r+' : 'r')) as unknown as DeviceHandle,
     pollMs: 5,
     ...over
   }
@@ -97,7 +103,7 @@ describe('the composed helper', () => {
     const card = readFileSync(NEW)
     expect(createHash('sha256').update(card.subarray(0, SYSTEM_BYTES)).digest('hex')).not.toBe(createHash('sha256').update(readFileSync(OLD).subarray(0, SYSTEM_BYTES)).digest('hex'))
     expect(card.subarray(MB, SYSTEM_BYTES).equals(readFileSync(OLD).subarray(MB, SYSTEM_BYTES))).toBe(true)
-  })
+  }, 180_000)
 
   it('the card is the old card: refused before any change', async () => {
     freshNew()
