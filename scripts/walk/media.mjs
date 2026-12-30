@@ -213,13 +213,19 @@ await run('Menu music', async (problems) => {
 })
 
 await run('Start-up picture', async (problems) => {
+  const seeded = snapshot(card)
   await pickFiles([fx.small])
   await page.getByRole('button', { name: 'Choose a picture…', exact: true }).click().catch(() => problems.push('no "Choose a picture" button'))
   await page.waitForTimeout(1500)
   const guess = page.getByRole('button', { name: 'Guess 640 by 480, 24 bit', exact: true })
   if (await guess.count()) { await guess.click({ timeout: 8000 }).catch(() => problems.push('guess button stays disabled after choosing a picture')); await page.waitForTimeout(1500) }
-  const t = await screenText()
-  if (!/Preview|Make|Put|Change|Use|Set|Write|Replace/.test(t)) problems.push('no preview after choosing a picture: ' + t.slice(0, 160))
+  const write = page.getByRole('button', { name: 'Write the picture', exact: true })
+  if (!(await write.count())) { problems.push('no "Write the picture" after the preview: ' + (await screenText()).slice(0, 160)); return }
+  await write.click()
+  await page.waitForTimeout(2500)
+  if (!snapshot(card).has('BOOT/logo.bmp')) problems.push('logo.bmp was not written to the card')
+  await undoLatest(problems)
+  if (!same(seeded, snapshot(card))) problems.push('Undo did not give back identical files: ' + describe(seeded, snapshot(card)))
 })
 
 await run('Remove numbers from titles', async (problems) => {
