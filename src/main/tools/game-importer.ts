@@ -296,10 +296,10 @@ const choose: ToolAction = async (context, args) => {
 }
 
 /** Kinds of file the completeness check reads. Sheets are not here: they can't be checked without their files. */
-const COMPLETE_KINDS = new Set(['.zip', '.7z', '.iso', '.bin', '.img', '.chd', '.cso', '.pbp', '.nes', '.gb', '.gbc', '.md', '.gen', '.sfc', '.smc', '.z64', '.n64', '.v64', '.gba'])
+export const COMPLETE_KINDS = new Set(['.zip', '.7z', '.iso', '.bin', '.img', '.chd', '.cso', '.pbp', '.nes', '.gb', '.gbc', '.md', '.gen', '.sfc', '.smc', '.z64', '.n64', '.v64', '.gba'])
 
 /** Checks one picked file before anything is copied. Reads only small parts, quick mode. Never throws. */
-async function completeFor(abs: string, name: string, size: number): Promise<IncomingFile['complete']> {
+export async function completeFor(abs: string, name: string, size: number): Promise<IncomingFile['complete']> {
   if (!COMPLETE_KINDS.has(extname(name).toLowerCase())) return null
   const handle = await open(abs, 'r').catch(() => null)
   if (!handle) return null

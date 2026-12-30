@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { ToolScreen, ToolScreenProps } from '../index'
+import GamesPart from './games-part'
+import { sizeWords } from './size-words'
 import './handheld-wifi-saves.css'
 
 /** What "look" returns when it found the handheld and built a list. Names are the handheld's own, shown as plain text. */
@@ -33,11 +35,6 @@ interface Done {
   message: string
 }
 
-export function sizeWords(bytes: number): string {
-  if (bytes < 1024) return `${bytes} bytes`
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
 
 function savesWords(n: number): string {
   return n === 1 ? '1 save' : `${n} saves`
@@ -208,10 +205,28 @@ function WifiSaves({ driveId, run, progress, cancel }: ToolScreenProps) {
   )
 }
 
+/** Two parts on one page: copy saves from the handheld, and send games to it. Each part has its own steps. */
+function WifiTool(props: ToolScreenProps) {
+  const [part, setPart] = useState<'saves' | 'games'>('saves')
+  return (
+    <div className="wifi-tool">
+      <div className="wifi-parts inline-actions" role="group" aria-label="Part">
+        <button type="button" className={part === 'saves' ? 'primary' : 'outline'} aria-pressed={part === 'saves'} onClick={() => setPart('saves')}>
+          Copy saves
+        </button>
+        <button type="button" className={part === 'games' ? 'primary' : 'outline'} aria-pressed={part === 'games'} onClick={() => setPart('games')}>
+          Send games
+        </button>
+      </div>
+      {part === 'saves' ? <WifiSaves {...props} /> : <GamesPart {...props} />}
+    </div>
+  )
+}
+
 export const tool: ToolScreen = {
   id: 'handheld-wifi-saves',
-  title: 'Copy saves over Wi-Fi',
-  summary: 'Copies the handheld’s saves to this computer over Wi-Fi. Only reading happens on the handheld.',
+  title: 'Saves and games over Wi-Fi',
+  summary: 'Copies the handheld’s saves to this computer, and sends games to it, over Wi-Fi. Only the handheld’s games folder is written.',
   group: 'Handheld',
-  Screen: WifiSaves
+  Screen: WifiTool
 }

@@ -169,7 +169,7 @@ export interface Link {
   sha256(rel: string, root: string, signal: AbortSignal): Promise<HashResult>
 }
 
-type StreamOutcome =
+export type StreamOutcome =
   | { kind: 'exit'; code: number | null; data: Buffer }
   | { kind: 'too-big' }
   | { kind: 'stopped' }
@@ -177,7 +177,7 @@ type StreamOutcome =
   | { kind: 'missing' }
 
 /** Runs ssh with fixed arguments, collects its output up to a limit, and stops it when the signal fires. No shell. */
-function sshStream(args: string[], maxBytes: number, signal: AbortSignal, timeoutMs: number): Promise<StreamOutcome> {
+export function sshStream(args: string[], maxBytes: number, signal: AbortSignal, timeoutMs: number): Promise<StreamOutcome> {
   return new Promise((resolve) => {
     if (signal.aborted) return resolve({ kind: 'stopped' })
     const child = spawn('ssh', args, { shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })

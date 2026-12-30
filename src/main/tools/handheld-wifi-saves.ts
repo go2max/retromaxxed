@@ -31,9 +31,11 @@ import {
 } from '../../core/handheld-wifi-saves'
 import { configText, CONFIG_NAME, KNOWN_HOSTS_NAME, privateAddress, sshDataDir } from '../../core/ssh-switch'
 import type { MainTool, ToolAction, ToolContext } from '../../core/tool-types'
+import { sendActions } from '../handheld-wifi-send'
+import type { GameLink } from '../../core/handheld-wifi-games'
 
-const TITLE = 'Copy saves over Wi-Fi'
-const DEFAULT_PORT = 22
+export const TITLE = 'Saves and games over Wi-Fi'
+export const DEFAULT_PORT = 22
 const PLAN_LIMIT = 10
 const PLAN_MAX_AGE_MS = 60 * 60 * 1000
 const SHOW_NAMES = 60
@@ -44,6 +46,8 @@ export interface WifiSavesEnv {
   platform: string
   /** Makes the link for a config file. The real one runs ssh; tests pass a fake. */
   link(configPath: string): Link
+  /** The games link for a config file. The real one runs ssh; tests pass a fake. Optional: the real one is used when absent. */
+  games?(configPath: string): GameLink
   now(): Date
 }
 
@@ -87,7 +91,7 @@ function dropOldPlans(now: number): void {
 }
 
 /** Writes the config and the known hosts line for the address the handheld reports, with the paired key. Nothing else. */
-async function pointConfigAt(env: WifiSavesEnv, address: string, port: number, keyBase64: string): Promise<{ ok: true; configPath: string } | { ok: false; message: string }> {
+export async function pointConfigAt(env: WifiSavesEnv, address: string, port: number, keyBase64: string): Promise<{ ok: true; configPath: string } | { ok: false; message: string }> {
   const keyPath = join(env.dataDir, 'id_ed25519')
   const knownPath = join(env.dataDir, KNOWN_HOSTS_NAME)
   const configPath = join(env.dataDir, CONFIG_NAME)
@@ -100,12 +104,12 @@ async function pointConfigAt(env: WifiSavesEnv, address: string, port: number, k
   return { ok: true, configPath }
 }
 
-async function knownHostsText(dataDir: string): Promise<string | null> {
+export async function knownHostsText(dataDir: string): Promise<string | null> {
   return readFile(join(dataDir, KNOWN_HOSTS_NAME), 'utf8').catch(() => null)
 }
 
 /** The address and port the handheld reported on the card, when it reported "on". */
-async function reportedAddress(context: ToolContext): Promise<{ address: string; port: number } | null> {
+export async function reportedAddress(context: ToolContext): Promise<{ address: string; port: number } | null> {
   const text = await readSshText(context.drive, 'ssh-answer.txt')
   if (typeof text !== 'string') return null
   const answer = parseAnswer(text)
@@ -249,11 +253,12 @@ async function status(context: ToolContext, env: WifiSavesEnv): Promise<unknown>
   return { reportedAddress: reported?.address ?? null, paired }
 }
 
-export function wifiActions(env: WifiSavesEnv): { status: ToolAction; look: ToolAction; copy: ToolAction } {
+export function wifiActions(env: WifiSavesEnv): Record<string, ToolAction> & { status: ToolAction; look: ToolAction; copy: ToolAction } {
   return {
     status: (context) => status(context, env),
     look: (context, args) => look(context, env, args),
-    copy: (context, args) => copy(context, env, args)
+    copy: (context, args) => copy(context, env, args),
+    ...sendActions(env)
   }
 }
 
