@@ -41,7 +41,9 @@ vi.mock('node:fs', async (importOriginal) => {
     ...real,
     createWriteStream: ((path: string, options?: unknown) => {
       const out = real.createWriteStream(path, options as never)
-      if (harness.flip === '' || !path.endsWith(harness.flip)) return out
+      // Windows has both kinds of slashes in one path.
+      const slashes = (p: string): string => p.replaceAll('\\', '/')
+      if (harness.flip === '' || !slashes(path).endsWith(slashes(harness.flip))) return out
       // One wrong byte in the first chunk written to the computer's copy.
       harness.flip = ''
       let first = true
