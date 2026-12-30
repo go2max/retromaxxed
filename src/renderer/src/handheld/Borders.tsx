@@ -18,7 +18,11 @@ function sizeWords(screen: BorderScreen): string {
 
 type Load = { kind: 'loading' } | { kind: 'removed' } | { kind: 'failed'; text: string } | { kind: 'ok'; read: Extract<BordersRead, { status: 'ok' }> }
 
-export function Borders({ driveId }: { driveId: string }) {
+/*
+ * `settingsVersion` is the handheld settings' version as last read: when the person saves the screen shape, the
+ * border's check is read again, so the shape it is checked against is the card's current one.
+ */
+export function Borders({ driveId, settingsVersion }: { driveId: string; settingsVersion: string | null }) {
   const [load, setLoad] = useState<Load>({ kind: 'loading' })
   const [core, setCore] = useState<BorderCore>(BORDER_CORES[0].core)
   const [context, setContext] = useState<BorderContext | null | 'loading'>('loading')
@@ -36,8 +40,8 @@ export function Borders({ driveId }: { driveId: string }) {
     setLoad({ kind: 'ok', read: result })
   }, [driveId])
 
+  // Reads the card's screen and shape. The last answer stays on screen until the new one comes (no flicker after a save).
   const readContext = useCallback(async (next: BorderCore) => {
-    setContext('loading')
     const found: BorderContext | null = await window.studio.borderContext(driveId, next).catch(() => null)
     setContext(found)
   }, [driveId])
@@ -48,7 +52,7 @@ export function Borders({ driveId }: { driveId: string }) {
 
   useEffect(() => {
     void readContext(core)
-  }, [readContext, core])
+  }, [readContext, core, settingsVersion])
 
   const url = useMemo(() => (png ? URL.createObjectURL(new Blob([new Uint8Array(png.bytes)], { type: 'image/png' })) : null), [png])
   useEffect(() => () => {
@@ -137,7 +141,7 @@ export function Borders({ driveId }: { driveId: string }) {
       {header}
       <div className="layout-fields">
         <label htmlFor={`${idBase}-core`} className="small">Console</label>{' '}
-        <select id={`${idBase}-core`} value={core} onChange={(e) => { setCore(e.target.value as BorderCore); setPng(null); setNote(null); setAsked(null) }}>
+        <select id={`${idBase}-core`} value={core} onChange={(e) => { setContext('loading'); setCore(e.target.value as BorderCore); setPng(null); setNote(null); setAsked(null) }}>
           {BORDER_CORES.map((c) => <option key={c.core} value={c.core}>{c.core}</option>)}
         </select>
       </div>

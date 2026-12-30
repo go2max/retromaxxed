@@ -200,7 +200,10 @@ export function ButtonLayouts({ driveId, start }: { driveId: string; start: Layo
                   {gameChoices.shown.map((g) => (
                     <li key={g.id}>
                       <button type="button" className="game-choice" aria-pressed={game === g.name} onClick={() => setGame(g.name)}>
-                        <span>{g.title}</span>
+                        <span className="game-choice-title">
+                          {g.title}
+                          {game === g.name && <span className="game-chosen small">Chosen</span>}
+                        </span>
                         {g.title !== g.name && <span className="muted small block">{g.file}</span>}
                       </button>
                     </li>

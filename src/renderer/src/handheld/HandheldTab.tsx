@@ -962,7 +962,7 @@ export function HandheldTab({
       <ConsoleMenu driveId={driveId} />
       <ConsoleCores driveId={driveId} />
       <ButtonLayouts driveId={driveId} start={layoutStart} />
-      <Borders driveId={driveId} />
+      <Borders driveId={driveId} settingsVersion={view.read.status === 'ready' ? view.read.value.version : null} />
       <LastPlayed view={view} />
     </div>
   )
