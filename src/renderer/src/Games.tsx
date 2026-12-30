@@ -1,5 +1,6 @@
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { findDuplicates, REGIONS } from '../../core/duplicates'
+import { REGIONS } from '../../core/duplicates'
+import { useDuplicateCopies } from './useDuplicateCopies'
 import { describeFilters, matchGames, searchGames } from '../../core/search'
 import { FilterPanel, ActiveChips } from './games/FilterPanel'
 import { CollectionFromFilter } from './games/CollectionFromFilter'
@@ -312,10 +313,8 @@ function Listing({
   // Games that match the search text alone, before the console filter. Used for the counts beside each console.
   const textMatch = useMemo(() => matchGames(library.games, { text: deferredText, allowed }), [library.games, deferredText, allowed])
   const textIds = textMatch.ids
-  const groups = useMemo(
-    () => (mode === 'duplicates' ? findDuplicates(library.games, region) : []),
-    [library.games, mode, region]
-  )
+  const copies = useDuplicateCopies(driveId, library.games, region, mode === 'duplicates')
+  const groups = copies.groups
   // Byte-for-byte results belong to the groups they were run on. A new list of groups clears them.
   const [same, setSame] = useState<SameState | null>(null)
   useEffect(() => setSame(null), [groups])
@@ -437,6 +436,9 @@ function Listing({
                   </option>
                 ))}
               </select>
+              <button type="button" className="link" onClick={() => void copies.pick()}>
+                {copies.listName ? `Checked against ${copies.listName}. Pick another list` : 'Check against a checksum list'}
+              </button>
               <p className="muted small" aria-live="polite">
                 {regionSource === 'computer'
                   ? `${region}, from this computer's settings. Change it here.`
@@ -444,6 +446,11 @@ function Listing({
                     ? 'Your choice.'
                     : "This computer's country isn't one the app knows, so pick your region."}
               </p>
+              {copies.message && (
+                <p className="warn-text small" role="alert">
+                  {copies.message}
+                </p>
+              )}
             </div>
           )}
           <ConsoleFilter options={options} selected={consoles} names={names} onChange={setConsoles} />
@@ -489,7 +496,7 @@ function Listing({
       ) : visibleGroups.length === 0 ? (
         noMatch
       ) : (
-        <DuplicateList sections={dupSections} view={view} changes={changes} sameAs={same?.sameAs ?? null} />
+        <DuplicateList sections={dupSections} view={view} changes={changes} sameAs={same?.sameAs ?? null} copies={copies} onChanged={view.reload} />
       )}
 
       <LibraryNotes notes={library.notes} />
@@ -705,16 +712,75 @@ function GameRow({
   )
 }
 
+/** The save line of one group: where its save can move, or the question when both copies have one. Changes only through the preview. */
+function DuplicateSaveLine({
+  group,
+  copies,
+  onChanged
+}: {
+  group: DuplicateGroup
+  copies: ReturnType<typeof useDuplicateCopies>
+  onChanged: () => void
+}) {
+  const kept = group.copies.find((c) => c.suggestedKeep)
+  const line = kept ? copies.lines.get(kept.game.id) : undefined
+  const [busy, setBusy] = useState(false)
+  if (!line) return null
+  if (line.kind === 'both') {
+    return (
+      <div className="save-line small">
+        <p>Both copies have a save. Tick the copy you want set aside. Its save stays with it.</p>
+        <ul className="muted">
+          {line.items.map((item) => (
+            <li key={`${item.copy}:${item.name}`}>
+              {item.copy === 'kept' ? 'Kept copy' : 'Other copy'}: {item.name},{' '}
+              {item.modifiedMs === null ? 'date not known' : new Date(item.modifiedMs).toLocaleDateString('en-GB')}
+            </li>
+          ))}
+        </ul>
+      </div>
+    )
+  }
+  const move = line.moves[0]
+  return (
+    <div className="save-line small">
+      <p>
+        The save can move next to the kept copy: <span className="figure">{move?.from ?? 'save'}</span> becomes{' '}
+        <span className="figure">{move?.to ?? 'save'}</span>.
+      </p>
+      <p>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true)
+            const problem = await copies.applyMove(line.token)
+            setBusy(false)
+            if (problem) copies.setMessage(problem)
+            else onChanged()
+          }}
+        >
+          Set the other copies aside with their save
+        </button>
+      </p>
+    </div>
+  )
+}
+
 function DuplicateList({
   sections,
   view,
   changes,
-  sameAs
+  sameAs,
+  copies,
+  onChanged
 }: {
   sections: { folder: string; name: string; groups: DuplicateGroup[] }[]
   view: GamesView
   changes: ChangesView
   sameAs: Map<string, string> | null
+  copies: ReturnType<typeof useDuplicateCopies>
+  onChanged: () => void
 }) {
   return (
     <div className="games-list">
@@ -737,7 +803,14 @@ function DuplicateList({
             <div id={controls} hidden={!open}>
               {shown.map((group, index) => (
                 <div className="dup-group" key={`${index}-${group.title}`} role="group" aria-label={group.title}>
-                  <p className="muted small keep-reason">{group.keepReason}</p>
+                  {group.copies.some((c) => c.suggestedKeep) ? (
+                    <p className="muted small keep-reason">{group.keepReason}</p>
+                  ) : (
+                    <p className="small keep-reason">
+                      <span className="accent">Choose yourself.</span> <span className="muted">{group.keepReason}</span>
+                    </p>
+                  )}
+                  <DuplicateSaveLine group={group} copies={copies} onChanged={onChanged} />
                   <ul className="copies">
                     {/* The suggested copy comes first, in normal text. The others are muted. */}
                     {[...group.copies]
@@ -753,7 +826,9 @@ function DuplicateList({
                           copy.region ?? 'Region unknown',
                           formatSize(copy.game.bytes),
                           copy.game.hasSave && !ticked ? 'Has a save' : null,
-                          sameAs?.has(copy.game.id) ? `Same file as ${sameAs.get(copy.game.id)}` : null
+                          sameAs?.has(copy.game.id) ? `Same file as ${sameAs.get(copy.game.id)}` : null,
+                          copies.matched.has(copy.game.id) ? 'Matches your checksum list' : null,
+                          copies.notCompared.get(copy.game.id) ?? null
                         ]
                         return (
                           <li key={copy.game.id} className={copy.suggestedKeep ? 'copy keep' : 'copy'}>
