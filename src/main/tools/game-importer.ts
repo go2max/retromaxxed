@@ -10,7 +10,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { lstat, open, readdir, readFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
-import { applyStreamedFiles } from '../../core/changes'
+import { applyStreamedFiles, undoChange } from '../../core/changes'
 import { applyZipsToPlan, makeCheckedZip, percentSaved, zipOffered, type MadeZip } from '../../core/game-save-zip'
 import { rm, mkdtemp } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -65,6 +65,9 @@ interface Staged {
   files: StagedFile[]
   leftOut: LeftOut[]
 }
+
+/** The change of the last copy for each card, for Undo. Never sent to the window. */
+const lastAdded = new Map<string, string>()
 
 /** The last drop for each card, until the Add games tool looks at it. Never sent to the window. */
 const stagedDrops = new Map<string, Staged>()
@@ -645,10 +648,11 @@ const copy: ToolAction = async (context, args) => {
   const anywayNote = anywayCopied.length > 0 ? ` ${files(anywayCopied.length)} ${anywayCopied.length === 1 ? 'was' : 'were'} copied although scanners warned. History says how many.` : ''
   if (testAfter === true) startTestsAfter(context, session, ready, copiedRels)
   if (outcome.status === 'done') {
+    lastAdded.set(drive.id, outcome.changeId)
     await context.record({ action: 'import', title, items, result: 'done', ...(anywayReason ? { reason: anywayReason } : {}) })
     await dropZips(session)
     sessions.delete(drive.id)
-    return { status: 'done', copied: copiedRels.size, notCopied: [], savedBytes, message: `${files(copiedRels.size)} copied.${zipNote}${anywayNote}` }
+    return { status: 'done', copied: copiedRels.size, notCopied: [], savedBytes, undoable: true, message: `${zipNote}${anywayNote}`.trim() }
   }
   const reason = failureText(outcome.reason)
   await context.record({ action: 'import', title, items: copiedItems, result: copiedRels.size === 0 ? 'failed' : 'partly', reason: anywayReason ? `${reason} ${anywayReason}` : reason })
@@ -698,7 +702,17 @@ const testResults: ToolAction = async (context) => {
   }
 }
 
+/** Takes back the last copy of this card, through History: the same undo as in the History tab. */
+const undo: ToolAction = async (context) => {
+  const id = lastAdded.get(context.drive.id)
+  if (!id) return { status: 'refused', reason: 'Nothing was added here to take back.' }
+  const outcome = await undoChange(context.drive, id)
+  if (outcome.status !== 'done') return { status: 'refused', reason: 'The games could not be taken back. Open History to see why.' }
+  lastAdded.delete(context.drive.id)
+  return { status: 'done', message: 'The games were taken back.' }
+}
+
 export const tool: MainTool = {
   id: 'game-importer',
-  actions: { choose, plan: planAction, copy, testResults }
+  actions: { choose, plan: planAction, copy, testResults, undo }
 }
