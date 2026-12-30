@@ -145,7 +145,7 @@ describe('practice cards: the whole run on files', () => {
     const work = makePracticeWork(folder, () => ++calls > 1)
     const outcome = await work.writeSystem(drive, { ...copy, head: 'x' }, () => undefined, new AbortController().signal)
     expect(outcome.status).toBe('pulled')
-    expect(outcome.touched).toBe('no')
+    expect((outcome as { touched?: string }).touched).toBe('no')
     expect(readFileSync(join(folder, 'practice-new.img')).equals(before)).toBe(true)
   }, 30000)
 })
