@@ -20,6 +20,7 @@ import type { GamesView } from './useGames'
 import { ProblemsList } from './handheld/ProblemsList'
 import { CompareContents, type SameState } from './SameContent'
 import type { ProblemsState } from './handheld/useProblems'
+import { GameFacts } from './games/GameFacts'
 
 /** Duplicate games shown per console before "Show all". */
 const GROUP_LIMIT = 50
@@ -628,9 +629,10 @@ function GameRow({
 }) {
   const [over, setOver] = useState(false)
   const [dropped, setDropped] = useState<PickedPicture | null>(null)
+  const [detailsOpen, setDetailsOpen] = useState(false)
   // Dragging over a row's children fires leave events too: counting keeps the frame steady.
   const depth = useRef(0)
-  const open = over || dropped !== null
+  const open = over || dropped !== null || detailsOpen
   return (
     <li
       className={[open ? 'row-open' : '', over ? 'drop-over' : ''].filter(Boolean).join(' ') || undefined}
@@ -671,12 +673,20 @@ function GameRow({
       </div>
       <span className="row-side">
         {game.hasSave && <span className="muted figure">Has a save</span>}
+        <button type="button" className="link small" aria-expanded={detailsOpen} aria-label={`Details of ${game.title}`} onClick={() => setDetailsOpen(!detailsOpen)}>
+          {detailsOpen ? 'Hide details' : 'Details'}
+        </button>
         {cheats.supports(game.consoleFolder) && (
           <button type="button" className="link small" data-cheats={game.id} aria-label={`Cheats for ${game.title}`} onClick={() => onCheats(game)}>
             Cheats
           </button>
         )}
       </span>
+      {detailsOpen && (
+        <div className="row-drop">
+          <GameFacts driveId={driveId} game={game} />
+        </div>
+      )}
       {(over || dropped) && (
         <div className="row-drop">
           {over && <p className="small muted">Drop one picture here to change this game&rsquo;s picture.</p>}

@@ -188,6 +188,9 @@ function rev(n: number): string {
   return `Rev ${n}`
 }
 
+/** The console folders whose release is read from the header (see gameReleaseOf). */
+export const RELEASE_FOLDERS: ReadonlySet<string> = new Set(['gb', 'gbc', 'gba', 'snes', 'sfc', 'megadrive', 'genesis', 'nds'])
+
 /**
  * Reads the region and version from a game's header, by its console folder. Uses the existing header readers to
  * decide whether a header is there and passes its check; then reads only the extra bytes. A header that fails is
@@ -275,26 +278,33 @@ export function releaseFactsOf(fileName: string, game: GameRelease): ReleaseFact
   return { name: nameFactsOf(fileName), game }
 }
 
-/** Language of a copy for the suggestion: names only. Never a region. Null when the name does not say. */
-export function languageOf(facts: ReleaseFacts): string[] {
-  return facts.name.languages
+/** The three lines of the details. Each names where its words came from; "not stated" when neither source says. */
+export interface FactLines {
+  language: string
+  region: string
+  version: string
 }
 
-/** Version of a copy for the suggestion: the name's revision or version, else the game's revision. */
-export function versionOf(facts: ReleaseFacts): string | null {
-  return facts.name.revision ?? facts.name.version ?? facts.name.build ?? facts.game.revision ?? null
+/** Joins what the name and the game each say. Equal values are shown once; a disagreement shows both. */
+function sideBySide(fromName: string | null, fromGame: string | null): string {
+  if (fromName && fromGame) {
+    if (fromName.toLowerCase() === fromGame.toLowerCase()) return `${fromName} (from the name and from the game itself)`
+    return `${fromName} (from the name) · ${fromGame} (from the game itself)`
+  }
+  if (fromName) return `${fromName} (from the name)`
+  if (fromGame) return `${fromGame} (from the game itself)`
+  return 'not stated'
 }
 
-/** The words shown in the details. "not stated" where nothing is known. */
-export function factsText(facts: ReleaseFacts): { language: string; region: string; version: string } {
+/**
+ * The words shown in the details. Language comes only from the name: a game's header is not read for it. Region and
+ * version come from both, and both are shown when they disagree. Nothing is settled here.
+ */
+export function factLines(facts: ReleaseFacts): FactLines {
   const languages = facts.name.languages
-  const language = languages.length ? `${languages.join(', ')} (from the name)` : 'not stated'
-  const region = facts.game.region
-    ? `${facts.game.region} (from the game itself)`
-    : facts.name.regions.length
-      ? `${facts.name.regions.join(', ')} (from the name)`
-      : 'not stated'
-  const version = versionOf(facts)
-  const fromWhere = facts.name.revision ?? facts.name.version ?? facts.name.build ? 'from the name' : 'from the game itself'
-  return { language, region, version: version ? `${version} (${fromWhere})` : 'not stated' }
+  const language = sideBySide(languages.length ? languages.join(', ') : null, null)
+  const regions = facts.name.regions
+  const region = sideBySide(regions.length ? regions.join(', ') : null, facts.game.region)
+  const nameVersion = facts.name.revision ?? facts.name.version ?? facts.name.build
+  return { language, region, version: sideBySide(nameVersion, facts.game.revision) }
 }

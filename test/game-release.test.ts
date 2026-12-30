@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { factsText, gameReleaseOf, languageOf, nameFactsOf, releaseFactsOf, versionOf } from '../src/core/game-release'
+import { factLines, gameReleaseOf, nameFactsOf, releaseFactsOf } from '../src/core/game-release'
 import { crc16, type ByteSource } from '../src/core/rom-header'
 
 /*
@@ -97,7 +97,7 @@ describe('name: languages', () => {
     const f = nameFactsOf('Game (USA).zip')
     expect(f.languages).toEqual([])
     expect(f.regions).toEqual(['USA'])
-    expect(languageOf(releaseFactsOf('Game (USA).zip', { region: null, revision: null, code: null }))).toEqual([])
+    expect(factLines(releaseFactsOf('Game (USA).zip', { region: null, revision: null, code: null })).language).toBe('not stated')
   })
 
   it('does not take a region word for a language', () => {
@@ -211,32 +211,30 @@ describe('game headers', () => {
 describe('name and game together', () => {
   it('keeps both when they disagree, and shows both', () => {
     const facts = releaseFactsOf('Game (Japan) (Rev 1).gb', { region: 'Outside Japan', revision: 'Rev 3', code: null })
-    expect(factsText(facts)).toEqual({
+    expect(factLines(facts)).toEqual({
       language: 'not stated',
-      region: 'Outside Japan (from the game itself)',
-      version: 'Rev 1 (from the name)'
+      region: 'Japan (from the name) · Outside Japan (from the game itself)',
+      version: 'Rev 1 (from the name) · Rev 3 (from the game itself)'
     })
   })
 
   it('says "not stated" where nothing is known', () => {
     const facts = releaseFactsOf('Game.zip', { region: null, revision: null, code: null })
-    expect(factsText(facts)).toEqual({ language: 'not stated', region: 'not stated', version: 'not stated' })
+    expect(factLines(facts)).toEqual({ language: 'not stated', region: 'not stated', version: 'not stated' })
   })
 
   it('shows the words of the details, from the name when only the name says', () => {
     const facts = releaseFactsOf('Game (USA) (En,Fr) (v1.1).zip', { region: null, revision: null, code: null })
-    expect(factsText(facts)).toEqual({
+    expect(factLines(facts)).toEqual({
       language: 'English, French (from the name)',
       region: 'USA (from the name)',
       version: 'v1.1 (from the name)'
     })
-    expect(versionOf(facts)).toBe('v1.1')
   })
 
   it('uses the game revision only when the name has none', () => {
     const facts = releaseFactsOf('Game (USA).zip', { region: null, revision: 'Rev 2', code: null })
-    expect(versionOf(facts)).toBe('Rev 2')
-    expect(factsText(facts).version).toBe('Rev 2 (from the game itself)')
+    expect(factLines(facts).version).toBe('Rev 2 (from the game itself)')
   })
 })
 
@@ -250,5 +248,16 @@ describe('many names', () => {
     }
     expect(found).toBe(10000)
     expect(Date.now() - started).toBeLessThan(2000)
+  })
+})
+
+describe('the details lines', () => {
+  it('says "from the name and from the game itself" when both agree', () => {
+    const facts = releaseFactsOf('Game (USA) (Rev 1).gba', { region: 'USA', revision: 'Rev 1', code: null })
+    expect(factLines(facts)).toEqual({
+      language: 'not stated',
+      region: 'USA (from the name and from the game itself)',
+      version: 'Rev 1 (from the name and from the game itself)'
+    })
   })
 })
