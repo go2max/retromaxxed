@@ -197,6 +197,7 @@ function fakePlan(items: ImportItem[]): ImportPlan {
     items,
     needChoice: [],
     typeChoices: [],
+    invalidAnyway: [],
     readyCount: items.length,
     readyBytes,
     neededBytes: readyBytes + 64 * 1024 * 1024,
