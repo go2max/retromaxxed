@@ -10,21 +10,18 @@ import type { CardLayout, CardReport, Drive } from '../../core/types'
 import { Report } from './Report'
 import { MoveFlow } from './move/MoveFlow'
 import { FormatCardScreen, NO_SYSTEM_CARD } from './format/FormatCardScreen'
-import { ThemeChoiceControl } from './ThemeChoice'
-import { AppUpdateLine } from './AppUpdateLine'
-import { SettingsPlaceNote } from './SettingsPlaceNote'
+import { SettingsPage, SettingsSignal, type SettingsFocus } from './Settings'
+import { isSettingsPage, settingsPartOf, type SettingsPartId } from '../../core/settings-parts'
 import { cardLabels, UNREADABLE_NOTE, type KnownCard } from './card-notes'
 import { suggestName } from '../../core/card-label'
 import { KIND_WORDS, pairCards, pairingLine, type KindedCard } from '../../core/card-kind'
 import { MyCards } from './my-cards/MyCards'
 import { useHelpLevel } from './help-level/useHelpLevel'
 import { HelpLevelAsk } from './help-level/HelpLevelAsk'
-import { HelpLevelControl } from './help-level/HelpLevelControl'
-import { SafeFilesSettings } from './safe-files/SafeFilesSettings'
 import { SetUp, type SetUpCard } from './setup/SetUp'
 import { CrashBanner, CrashProbe, PageBoundary } from './CrashNotes'
 import { HelpTab } from './help/HelpTab'
-import { OPEN_HELP, openHelp, openPage } from './help/help-events'
+import { OPEN_HELP, OPEN_PAGE, openHelp, openPage } from './help/help-events'
 import { HelpWord, ProblemHelp } from './help/HelpWord'
 import { WifiCopies } from './tools/wifi-copies/tool'
 
@@ -38,6 +35,14 @@ export function App() {
   const lastStates = useRef(new Map<string, string>())
   const [listFailed, setListFailed] = useState(false)
   const [report, setReport] = useState<CardReport | null>(null)
+  // Said when files are dropped with no card open. Cleared when a card opens.
+  const [dropNote, setDropNote] = useState<string | null>(null)
+  // A card opening takes the note away, however it was opened.
+  useEffect(() => {
+    if (report !== null) setDropNote(null)
+  }, [report])
+  /** The last card shown, kept when Start is open: it stays listed with its sections, and one click leads back to it. */
+  const [backTo, setBackTo] = useState<CardReport | null>(null)
   /** Card pages kept mounted (hidden) while a tool is open on them or a job runs there. Oldest first. */
   const [kept, setKept] = useState<CardReport[]>([])
   /** A card that was taken out while its page is open: its last result stays, and nothing can be written. */
@@ -104,7 +109,16 @@ export function App() {
   const [formatting, setFormatting] = useState<string | null>(null)
   // A tool to open on the next report of this one card (the games card just made is filled next).
   const [toolFor, setToolFor] = useState<{ driveId: string; tool: string } | null>(null)
-  const [safeFilesOpen, setSafeFilesOpen] = useState(false)
+  // The one Settings page (in the main area), and the part to bring into view when it opens. A new object each time.
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsFocus, setSettingsFocus] = useState<SettingsFocus>({ part: null, at: 0 })
+  const settingsRef = useRef(false)
+  settingsRef.current = settingsOpen
+  // The sections of the open card go in the sidebar, under it, when the window is wide. This is the sidebar's place.
+  const wide = useWideWindow()
+  const [sectionsEl, setSectionsEl] = useState<HTMLElement | null>(null)
+  // The start page's part to bring into view (My cards, Set up new cards). A new object each time.
+  const [startPlace, setStartPlace] = useState<{ selector: string; at: number } | null>(null)
   // The guided "Set up my new cards" steps are open: they have the whole area, and "My cards" is hidden under them.
   const [guidedOpen, setGuidedOpen] = useState(false)
   const movingRef = useRef(false)
@@ -140,6 +154,7 @@ export function App() {
 
   const open = useCallback(async (load: () => Promise<CardReport | null>) => {
     const ticket = ++latest.current
+    setSettingsOpen(false)
     setScanning(true)
     setProblem(null)
     setEjectedId(null)
@@ -187,6 +202,7 @@ export function App() {
     setEjectedId(id)
     // Only close the report if it is still showing the card that was ejected.
     setReport((current) => (current?.driveId === id ? null : current))
+    setBackTo((current) => (current?.driveId === id ? null : current))
   }, [])
 
   // A tool's refusal offers to open the card in the way. The page opens it the same way the sidebar does.
@@ -205,7 +221,14 @@ export function App() {
   // The pages to render: the kept ones, and the one shown last (its object is the newest report).
   jobsRef.current = jobs
   const pages: CardReport[] = report ? [...kept.filter((p) => p.driveId !== report.driveId), report] : kept
-  const overlayOpen = moving !== null || formatting !== null || safeFilesOpen || guidedOpen || ejectedId !== null
+  const overlayOpen = moving !== null || formatting !== null || settingsOpen || guidedOpen || ejectedId !== null
+  // The card listed in the sidebar with its sections: the open one, or the last one while Start, Settings or Help is open.
+  // Its sections are quiet (no highlight) unless its page is on screen.
+  const sideReport = report ?? backTo
+  const sideQuiet = report === null || overlayOpen || helpView !== null
+  const showSections = wide && sideReport !== null
+  // The card kept for Start's "back" entry stays mounted (hidden) so its sections can be drawn and a click can show it.
+  const pagesWithBack = sideReport && !pages.some((p) => p.driveId === sideReport.driveId) ? [...pages, sideReport] : pages
   const pageKey = (id: string) => `${id}#${epochs.current.get(id) ?? 0}`
 
   // Keeps a page while a tool is open on its card or a job runs there; drops the rest, as before. At most KEPT_MAX pages:
@@ -308,7 +331,7 @@ export function App() {
           lastSeen: lastSeen.current,
           newId: added?.id ?? null,
           // A new card never opens over a page with a job or a tool running on it.
-          mayOpen: answered.current && !movingRef.current && !guidedRef.current && !busyHere
+          mayOpen: answered.current && !movingRef.current && !guidedRef.current && !settingsRef.current && !busyHere
         })
         if (shownIsGone && choice === 'close') choice = 'keep'
         for (const card of found) lastSeen.current.set(card.id, card)
@@ -346,6 +369,54 @@ export function App() {
     setHelpView(null)
     window.scrollTo(0, helpScroll.current)
   }
+  // A Settings part asked for from Help (or a button): the Settings page opens on that part.
+  useEffect(() => {
+    const onPage = (event: Event) => {
+      const id = (event as CustomEvent<unknown>).detail
+      if (typeof id !== 'string' || !isSettingsPage(id)) return
+      setHelpView(null)
+      setSettingsFocus({ part: settingsPartOf(id), at: Date.now() })
+      setSettingsOpen(true)
+    }
+    window.addEventListener(OPEN_PAGE, onPage)
+    return () => window.removeEventListener(OPEN_PAGE, onPage)
+  }, [])
+  // The start page's own parts (My cards, Set up new cards) are brought into view after the page is drawn.
+  useEffect(() => {
+    if (!startPlace) return
+    const el = document.querySelector<HTMLElement>(startPlace.selector)
+    if (!el) return
+    if (!el.hasAttribute('tabindex')) el.tabIndex = -1
+    el.scrollIntoView?.({ block: 'start' })
+    el.focus()
+  }, [startPlace])
+  // Start: back to the start page. It closes what is open the way the page's own exits do. A running job is not stopped.
+  const goStart = () => {
+    setHelpView(null)
+    setMoving(null)
+    setFormatting(null)
+    setSettingsOpen(false)
+    if (report) setBackTo(report)
+    setReport(null)
+  }
+  // A section clicked while Settings, Help, a move or Start is open shows that card's page again.
+  const backToCard = () => {
+    setHelpView(null)
+    setSettingsOpen(false)
+    setMoving(null)
+    setFormatting(null)
+    if (!report && backTo) setReport(kept.find((p) => p.driveId === backTo.driveId) ?? backTo)
+  }
+  const goPlace = (selector: string) => {
+    goStart()
+    setStartPlace({ selector, at: Date.now() })
+  }
+  const openSettings = (part: SettingsPartId | null = null) => {
+    setHelpView(null)
+    setSettingsFocus({ part, at: Date.now() })
+    setSettingsOpen(true)
+  }
+  const atStart = report === null && !settingsOpen && helpView === null && moving === null && formatting === null
   // "Open this page in the app": Help closes, then the screen under it is asked for the page.
   const openFromHelp = (page: string) => {
     closeHelp()
@@ -370,15 +441,23 @@ export function App() {
         <p className="brand">RetroMaxxed</p>
         <p className="muted small brand-sub">The card keeper for retro handhelds</p>
 
+        <nav aria-label="Start">
+          <button className="nav-item" aria-current={atStart ? 'true' : undefined} onClick={goStart}>
+            Start
+          </button>
+        </nav>
+
         <nav className="cards" aria-label="Cards">
           <h2>Cards</h2>
           <p className="sr-only" aria-live="polite">{announce}</p>
           <ul>
-            {cards?.map((card) => (
+            {cards?.map((card) => {
+              const shownHere = showSections && sideReport?.driveId === card.id && !sideReport.isSample
+              return (
               <li key={card.id}>
                 <button
                   className="nav-item"
-                  aria-current={report?.driveId === card.id}
+                  aria-current={!sideQuiet && report?.driveId === card.id ? 'true' : undefined}
                   onClick={() => {
                     setMoving(null)
                     void window.studio.markCardSeen(card.id)
@@ -395,13 +474,17 @@ export function App() {
                       .join('. ')}
                   </span>
                 )}
+                {/* The card's sections go here, under the open card (wide windows only). */}
+                {shownHere && <div className={sideQuiet ? 'side-sections quiet' : 'side-sections'} ref={setSectionsEl} />}
               </li>
-            ))}
-            {report?.isSample && (
+              )
+            })}
+            {sideReport?.isSample && (
               <li>
-                <button className="nav-item" aria-current="true">
+                <button className="nav-item" aria-current={!sideQuiet && report?.isSample ? 'true' : undefined} onClick={backToCard}>
                   Sample card
                 </button>
+                {showSections && <div className={sideQuiet ? 'side-sections quiet' : 'side-sections'} ref={setSectionsEl} />}
               </li>
             )}
           </ul>
@@ -409,27 +492,55 @@ export function App() {
           {listFailed && <p>Your computer didn't share its list of drives. We'll keep trying.</p>}
         </nav>
 
+        <div className="side-bottom">
+        <nav className="no-card" aria-label="No card needed">
+          <h2>No card needed</h2>
+          <ul>
+            <li>
+              <button className="nav-item" onClick={() => goPlace('#new-cards-entry')}>
+                Set up new cards
+              </button>
+            </li>
+            <li>
+              <button className="nav-item" onClick={() => goPlace('#my-cards-title')}>
+                My cards
+              </button>
+            </li>
+          </ul>
+        </nav>
+
         <div className="side-foot">
           <button className="link" onClick={() => openHelp()}>
             Help
           </button>
-          <div className="side-about">
-            <p>Always asks before changing a card.</p>
-            <SettingsPlaceNote />
+          <div className="side-settings">
+            <button className="link" aria-current={settingsOpen ? 'true' : undefined} onClick={() => openSettings()}>
+              Settings
+            </button>
+            <SettingsSignal />
           </div>
-          <HelpLevelControl />
-          <ThemeChoiceControl />
-          <button className="link" onClick={() => setSafeFilesOpen(true)}>
-            Safe files
-          </button>
-          <AppUpdateLine />
-          <button className="link" onClick={() => void window.studio.openProject()}>
-            Project page
-          </button>
+        </div>
         </div>
       </aside>
 
-      <main aria-live="polite" aria-busy={scanning}>
+      <main
+        aria-live="polite"
+        aria-busy={scanning}
+        onDragOver={(event) => {
+          if (Array.from(event.dataTransfer.types).includes('Files')) event.preventDefault()
+        }}
+        onDrop={(event) => {
+          // With a card open, the Games tab takes the drop. With none, say what to do.
+          if (!Array.from(event.dataTransfer.types).includes('Files') || report !== null) return
+          event.preventDefault()
+          setDropNote('Open a card first, then drop your games.')
+        }}
+      >
+        {dropNote && (
+          <p className="callout" role="status">
+            {dropNote}
+          </p>
+        )}
         {helpScreen}
         <div hidden={helpView !== null}>
         <CrashBanner />
@@ -437,9 +548,8 @@ export function App() {
         <CrashProbe />
         {problem && <p className="callout problem" role="alert">{problem}</p>}
         {problem && <ProblemHelp id="sd-card" />}
-        {safeFilesOpen ? (
-          <SafeFilesSettings onExit={() => setSafeFilesOpen(false)} />
-        ) : moving ? (
+        <div hidden={settingsOpen}>
+        {moving ? (
           <MoveFlow key={moving.driveId} card={moving} onExit={() => setMoving(null)} />
         ) : formatting ? (
           <FormatCardScreen key={formatting} systemDriveId={formatting} cardsKey={(cards ?? []).map((c) => c.id).join('\n')} onExit={() => setFormatting(null)} onFill={(id) => void fillCard(id)} />
@@ -459,10 +569,11 @@ export function App() {
             onGuided={onGuided}
           />
         )}
+        </div>
         {/* The card pages. Always mounted: a page that is not shown is hidden, never unmounted, so a running tool keeps
             its state, and a tool that is open is not cancelled by a change of card. */}
         <div ref={pagesRef} hidden={!report || overlayOpen}>
-          {pages.map((r) => {
+          {pagesWithBack.map((r) => {
             const shown = report?.driveId === r.driveId
             const gone = takenOut === r.driveId
             return (
@@ -480,6 +591,9 @@ export function App() {
                     onMove={() => setMoving(r)}
                     onFormat={() => setFormatting(r.system.family === 'arkos-family' ? r.driveId : NO_SYSTEM_CARD)}
                     onNewCards={() => makeNewCards(r.driveId)}
+                    wide={wide}
+                    sections={showSections && r.driveId === sideReport?.driveId ? sectionsEl : null}
+                    onSectionPick={backToCard}
                     startTool={toolFor?.driveId === r.driveId ? toolFor.tool : null}
                     onStartToolUsed={() => setToolFor(null)}
                     kind={{
@@ -500,11 +614,12 @@ export function App() {
           })}
         </div>
         {/* Always mounted, so a card plugged in while a report is open is still read in the background (#139). */}
-        <div hidden={moving !== null || formatting !== null || safeFilesOpen || scanning || report !== null || ejectedId !== null || guidedOpen}>
+        <div hidden={moving !== null || formatting !== null || settingsOpen || scanning || report !== null || ejectedId !== null || guidedOpen}>
           <MyCards drives={cards} onPlugged={setRemembered} suggest={(id) => suggestName(kinds?.find((k) => k.id === id)?.kind ?? null, cards?.find((c) => c.id === id)?.size ?? null)} />
         </div>
         </PageBoundary>
         </div>
+        {settingsOpen && <SettingsPage focus={settingsFocus} onExit={goStart} />}
       </main>
     </div>
   )
@@ -572,4 +687,19 @@ function setUpCard(card: Drive, name: string, kinds: { id: string; kind: CardLay
   const found = kinds?.find((k) => k.id === card.id)
   const hasSystem = found === undefined ? null : found.kind === 'system-and-games' || found.kind === 'system-only'
   return { id: card.id, name, size: card.size, hasSystem, empty: found?.empty ?? null }
+}
+
+/** True when the window is 760 px wide or more: the sidebar lists the card's sections. Below it the sidebar folds. */
+function useWideWindow(): boolean {
+  const query = '(min-width: 760px)'
+  const [wide, setWide] = useState(() => window.matchMedia?.(query).matches ?? true)
+  useEffect(() => {
+    const media = window.matchMedia?.(query)
+    if (!media) return
+    const on = () => setWide(media.matches)
+    on()
+    media.addEventListener('change', on)
+    return () => media.removeEventListener('change', on)
+  }, [])
+  return wide
 }

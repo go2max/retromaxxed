@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type DragEvent as ReactDragEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { ButtonLayoutContext, type LayoutStart } from './button-layout-start'
 import { CardCleanup } from './CardCleanup'
 import { matchSectionShortcut, shortcutLines } from '../../core/shortcuts'
@@ -23,8 +24,8 @@ import { systemNameLine } from '../../core/system-name'
 import { hasUnreadablePart, UNREADABLE_NOTE } from './card-notes'
 import { KindSection } from './CardKind'
 import type { Pairing } from '../../core/card-kind'
-import { Tabs, type TabId } from './Tabs'
-import { ToolsTab, type HandedGame } from './tools'
+import { Tabs, SectionTabs, type TabId } from './Tabs'
+import { ToolsTab, type HandedGame, type ToolStart } from './tools'
 import { HelpWithPage, HelpWord } from './help/HelpWord'
 import { HELP_TOOL_IDS } from './help/tool-ids'
 import { OPEN_PAGE } from './help/help-events'
@@ -636,7 +637,10 @@ export function Report({
   onNewCards,
   startTool: openTool = null,
   onStartToolUsed,
-  kind
+  kind,
+  wide = false,
+  sections = null,
+  onSectionPick
 }: {
   report: CardReport
   /** The card's name as the card list shows it, so one card never has two names. The sample keeps its own title. */
@@ -650,6 +654,12 @@ export function Report({
   onMove: () => void
   onFormat?: () => void
   kind?: KindProps
+  /** A wide window: the sections go in the sidebar, under this card, and the bar above the page is left out. */
+  wide?: boolean
+  /** The sidebar place for the sections of this card, when it is on screen. Null: none here. */
+  sections?: HTMLElement | null
+  /** A section clicked in the sidebar: the page shows this card again first (Settings, Help or Start may be open). */
+  onSectionPick?: () => void
 }) {
   const [tab, setTab] = useState<TabId>(openTool !== null ? 'tools' : 'overview')
   // A game's "Button layout" link: the Handheld tab opens with that game chosen.
@@ -668,7 +678,7 @@ export function Report({
     return () => window.removeEventListener('studio:show-backup', showBackup)
   }, [])
   // Asks the Tools tab to open one tool. A new object each time, so asking again for the same tool works.
-  const [toolRequest, setToolRequest] = useState<{ id: string; picked?: HandedGame[] } | null>(openTool !== null ? { id: openTool } : null)
+  const [toolRequest, setToolRequest] = useState<{ id: string; picked?: HandedGame[]; start?: ToolStart } | null>(openTool !== null ? { id: openTool } : null)
   useEffect(() => {
     if (openTool !== null) onStartToolUsed?.()
     // Only when the report first shows.
@@ -771,8 +781,46 @@ export function Report({
 
   const ejecting = cardActions.eject === 'ejecting'
 
+  // A tool may have added, moved or taken back games. The lists held here are read again when they are next shown; the old
+  // list stays on screen until then, so nothing flickers.
+  const toolRan = useRef(false)
+  const reloadGames = games.library === null ? null : games.reload
+  useEffect(() => {
+    if (tab === 'tools' || !toolRan.current) return
+    toolRan.current = false
+    reloadGames?.()
+    void changes.refreshHistory()
+  }, [tab])
+  const [dropRefused, setDropRefused] = useState<string | null>(null)
+  const addGames = (start: ToolStart) => {
+    setDropRefused(null)
+    setToolRequest({ id: 'game-importer', start })
+    setTab('tools')
+  }
+  const dropHere = (event: ReactDragEvent) =>
+    tab !== 'tools' && Array.from(event.dataTransfer.types).includes('Files') && !(event.target as Element).closest('.games')
+
   return (
-    <article className="card-view">
+    <article
+      className="card-view"
+      onDragOver={(event) => {
+        if (dropHere(event)) event.preventDefault()
+      }}
+      onDrop={(event) => {
+        // The Games list and the tools take their own drops. Anywhere else on the card's page, a drop adds games too.
+        if (!dropHere(event)) return
+        event.preventDefault()
+        void window.studio.dropGames(report.driveId).then((result) => {
+          setDropRefused(result.ok ? null : result.reason)
+          if (result.ok) addGames('dropped')
+        })
+      }}
+    >
+      {dropRefused && (
+        <p className="callout" role="status">
+          {dropRefused}
+        </p>
+      )}
       <header className="card-head">
         <div className="card-title">
           <h1>{name ?? report.title}</h1>
@@ -864,9 +912,11 @@ export function Report({
         }}
       />
       {!(tab === 'tools' && toolOpen) && <HelpWithPage page={tab} />}
+      {wide && sections && createPortal(<SectionTabs value={tab} onChange={(id) => { onSectionPick?.(); changeTab(id) }} vertical />, sections)}
       <Tabs
         value={tab}
         onChange={changeTab}
+        bar={!wide}
         panels={{
           overview: (
             <Overview
@@ -902,6 +952,7 @@ export function Report({
                 problems={problems}
                 onOpenBackup={showBackup}
                 onShowHistory={showHistory}
+                onAddGames={addGames}
               />
             </ButtonLayoutContext.Provider>
           ),
@@ -935,7 +986,7 @@ export function Report({
           ),
           history: <HistoryTab changes={changes} repairs={repairs} />,
           logs: <LogsTab view={logs} onGoTo={(tab) => setTab(tab)} />,
-          tools: <ToolsTab driveId={report.driveId} unsaved={toolsUnsaved} startTool={startTool} request={toolRequest} />,
+          tools: <ToolsTab driveId={report.driveId} unsaved={toolsUnsaved} startTool={startTool} request={toolRequest} onRan={() => void (toolRan.current = true)} />,
           files: <HardwareFiles report={report} />
         }}
       />

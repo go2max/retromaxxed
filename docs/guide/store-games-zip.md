@@ -4,12 +4,12 @@ Some cartridge games can be stored as a `.zip` file. A zip file is smaller, so t
 
 ## Steps
 
-1. Open the **Tools** tab, then **Add games from this computer**, in the **Games** group.
-2. Choose the games and the folder on this computer, as you usually do.
+1. Open the **Games** tab, and drop the games on **Drop games here**, as on [Add games from this computer](add-games.md). Or open the **Tools** tab and use **Add games**.
+2. Read the list. It shows the games for each console.
 3. Read the **Save room** box. It lists each console that can store games as zip files.
 4. Tick the box that says Store the games as .zip, one for each console you want.
 5. Read the measured saving. It is shown per console. It is a measurement, not a promise.
-6. Go on with the add, as usual.
+6. Press **Add games**, as usual.
 
 ## What the app checks
 

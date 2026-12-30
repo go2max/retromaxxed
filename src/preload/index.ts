@@ -325,6 +325,14 @@ const api = {
    * A picture dropped on a game. The path was read here from the dropped File, and is sent with the card and game ids in
    * one call. The window never gets or sends a path. Null when nothing was dropped on it.
    */
+  /**
+   * Sends the paths of the last drop to the main process, which keeps them for the Add games tool. The window gets
+   * no paths back: only whether the drop was taken, and how many files it holds.
+   */
+  dropGames: (id: string): Promise<{ ok: true; files: number; leftOut: { reason: string; count: number }[] } | { ok: false; reason: string }> => {
+    const dropped = droppedFile
+    return ipcRenderer.invoke('games:drop', id, dropped ? dropped.paths : null)
+  },
   dropArtPicture: (id: string, gameId: string): Promise<PickedPicture | null> => {
     const dropped = droppedFile
     droppedFile = null
@@ -467,15 +475,16 @@ window.addEventListener(
   (event) => {
     event.preventDefault()
     const files = Array.from(event.dataTransfer?.files ?? [])
-    let path = ''
-    if (files.length === 1) {
+    // Each path is read here and sent only to the main process. A file the system won't give a path for is ''.
+    const paths = files.map((file) => {
       try {
-        path = webUtils.getPathForFile(files[0]!)
+        return webUtils.getPathForFile(file)
       } catch {
-        path = ''
+        return ''
       }
-    }
-    droppedFile = { path, count: files.length }
+    })
+    const path = files.length === 1 ? (paths[0] ?? '') : ''
+    droppedFile = { path, count: files.length, paths }
     // Cleared once this drop's own event has finished, so a later call can't use a stale file.
     setTimeout(() => {
       droppedFile = null

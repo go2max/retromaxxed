@@ -53,7 +53,7 @@ On a Mac, the page may say "Your Mac didn't let this app use the card". The butt
 
 ## How it works (for "Let me decide")
 
-Choose **Let me decide** in **How much it does**, at the left. The page then shows what each step does, in short lines. **Do it for me** hides them.
+Choose **Let me decide** in **Settings**, at the bottom left, under **How much it does**. The page then shows what each step does, in short lines. **Do it for me** hides them.
 
 ## Keyboard
 

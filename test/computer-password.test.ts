@@ -8,6 +8,7 @@ import {
   outcomeWords,
   parseNmcliValue,
   MAC_READ_TIMEOUT_MS,
+  READ_TIMEOUT_MS,
   parseWindowsProfile,
   PendingPasswords,
   readComputerPassword,
@@ -81,8 +82,9 @@ else if (prog === 'security') {
 }
 `
 
-function runnerFor(): PasswordRunner {
-  const real = makeRunner(400, 8192)
+/** The app's own limit. Only the test that hangs on purpose uses a short one: a busy computer needs longer than that to start a program. */
+function runnerFor(limitMs = READ_TIMEOUT_MS): PasswordRunner {
+  const real = makeRunner(limitMs, 8192)
   return (file, args) => {
     const base = /[^\\/]+$/.exec(file)?.[0] ?? file
     const prog = base.replace(/\.exe$/, '')
@@ -235,7 +237,7 @@ describe('the three programs, run as fake programs', () => {
   it('macOS: a time-out is unreadable, and stops in about the limit', async () => {
     setMode('hang')
     const started = Date.now()
-    expect(await readComputerPassword('darwin', MADE_UP_NAME, runnerFor())).toEqual({ status: 'unreadable' })
+    expect(await readComputerPassword('darwin', MADE_UP_NAME, runnerFor(400))).toEqual({ status: 'unreadable' })
     expect(Date.now() - started).toBeLessThan(5000)
   })
 
@@ -270,12 +272,12 @@ describe('the three programs, run as fake programs', () => {
     setMode('notfound')
     expect(await readComputerPassword('linux', MADE_UP_NAME, runnerFor())).toEqual({ status: 'not-found' })
     setMode('hang')
-    expect(await readComputerPassword('linux', MADE_UP_NAME, runnerFor())).toEqual({ status: 'unreadable' })
+    expect(await readComputerPassword('linux', MADE_UP_NAME, runnerFor(400))).toEqual({ status: 'unreadable' })
   })
 
   it('odd names reach each program as one argument, never through a shell', async () => {
     setMode('notfound')
-    for (const name of ODD_NAMES) await readComputerPassword('linux', name, runnerFor())
+    for (const name of ODD_NAMES) await readComputerPassword('linux', name, runnerFor(400))
     const seen = await calls()
     expect(seen.map((c) => c.args.at(-1))).toEqual(ODD_NAMES)
   })

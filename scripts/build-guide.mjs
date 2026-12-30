@@ -246,6 +246,7 @@ const NAV_ORDER = [
   'download-system',
   'one-copy-per-game',
   'let-games-rest',
+  'add-games',
   'store-games-zip',
   'copy-saves-wifi',
   'compare-saves-wifi',

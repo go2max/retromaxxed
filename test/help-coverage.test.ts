@@ -28,7 +28,10 @@ function pageIds(): string[] {
 /** Screens that are not tabs but have their own entries. Each must exist as a file, or the test fails. */
 const START_SCREENS: { id: string; file: string }[] = [
   { id: 'setup', file: 'src/renderer/src/setup/SetUp.tsx' },
-  { id: 'safe-files', file: 'src/renderer/src/safe-files/SafeFilesSettings.tsx' }
+  // The parts of Settings that have Help entries (src/renderer/src/Settings.tsx, core/settings-parts.ts).
+  { id: 'settings-how-much', file: 'src/renderer/src/Settings.tsx' },
+  { id: 'settings-colours', file: 'src/renderer/src/Settings.tsx' },
+  { id: 'settings-safe-files', file: 'src/renderer/src/Settings.tsx' }
 ]
 function startScreens(): string[] {
   return START_SCREENS.map((screen) => {

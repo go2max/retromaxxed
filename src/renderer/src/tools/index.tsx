@@ -27,7 +27,14 @@ export interface ToolScreenProps {
   openTool?: (id: string) => void
   /** Tells the Tools tab whether this tool holds choices that leaving would drop. Stable across renders. */
   onUnsaved?: (unsaved: boolean) => void
+  /** How the tool was asked to start: "choose" opens its file dialog, "dropped" plans the files dropped on the Games tab. */
+  start?: ToolStart
+  /** Changes with each request from another screen, so each request starts the tool once. */
+  startId?: object
 }
+
+/** A start asked for by another screen. Only "Add games" uses one. */
+export type ToolStart = 'choose' | 'dropped'
 
 export interface ToolScreen {
   id: string
@@ -55,14 +62,17 @@ export function ToolsTab({
   driveId,
   unsaved,
   startTool = null,
-  request = null
+  request = null,
+  onRan
 }: {
   driveId: string
   unsaved: MutableRefObject<boolean>
   /** A tool to open at once, asked for by the Help tab. */
   startTool?: string | null
   /** The same from another screen, as a new object each time. Only a known tool opens. */
-  request?: { id: string; picked?: HandedGame[] } | null
+  request?: { id: string; picked?: HandedGame[]; start?: ToolStart } | null
+  /** Called after every tool action that ran: it may have changed what is on the card. */
+  onRan?: () => void
 }) {
   const [openId, setOpenId] = useState<string | null>(startTool)
   // Tells the card page that a tool is open, so only the tool shows its own "Help with this page" (see Report.tsx).
@@ -111,28 +121,39 @@ export function ToolsTab({
   }, [openId])
   // While a tool is open, its card stays on screen (see card-hold.ts): a card that drops out of one poll keeps its result.
   useEffect(() => (openId === null ? undefined : holdCard(driveId)), [openId, driveId])
-  const open = tools.find((tool) => tool.id === openId)
-  const shown = tools.filter((tool) => matchesText([tool.title, tool.summary], text))
-
-  if (open) {
-    const run = async (action: string, args?: unknown) => {
+  // One stable function per open tool. A screen puts it in an effect (the status read on open), so a new one on every
+  // render would start that read again and again, and Escape would wait for it (running > 0).
+  const toolId = openId
+  // Kept in a ref, so runTool stays the same function.
+  const onRanRef = useRef(onRan)
+  onRanRef.current = onRan
+  const runTool = useCallback(
+    async (action: string, args?: unknown): Promise<ToolResult> => {
+      if (toolId === null) return { ok: false, reason: 'failed' }
       setProgress(null)
       setBlocked(null)
       running.current++
-      const stop = window.studio.onToolProgress((id, value, forDrive) => id === open.id && forDrive === driveId && setProgress(value))
+      const stop = window.studio.onToolProgress((id, value, forDrive) => id === toolId && forDrive === driveId && setProgress(value))
       try {
-        const result = await window.studio.runTool(driveId, open.id, action, args)
+        const result = await window.studio.runTool(driveId, toolId, action, args)
         // Refused because another job holds a card: say which card, and offer to open it.
+        if (result.ok) onRanRef.current?.()
         setBlocked(!result.ok && result.reason === 'busy' && result.cardId ? { message: result.message ?? '', cardId: result.cardId } : null)
         return result
       } catch {
-        return { ok: false, reason: 'failed' } as const
+        return { ok: false, reason: 'failed' }
       } finally {
         running.current--
         stop()
         setProgress(null)
       }
-    }
+    },
+    [toolId, driveId]
+  )
+  const open = tools.find((tool) => tool.id === openId)
+  const shown = tools.filter((tool) => matchesText([tool.title, tool.summary], text))
+
+  if (open) {
     return (
       <section ref={toolRef}>
         <div className="tool-head">
@@ -156,7 +177,7 @@ export function ToolsTab({
           <HelpWithPage page={open.id} />
           <ToolProblemHelp />
         </div>
-        <open.Screen driveId={driveId} picked={request && request.id === open.id ? request.picked : undefined} run={run} cancel={() => void window.studio.cancelTool(driveId, open.id)} progress={progress} openTool={setOpenId} onUnsaved={setUnsaved} />
+        <open.Screen driveId={driveId} picked={request && request.id === open.id ? request.picked : undefined} start={request && request.id === open.id ? request.start : undefined} startId={request && request.id === open.id ? request : undefined} run={runTool} cancel={() => void window.studio.cancelTool(driveId, open.id)} progress={progress} openTool={setOpenId} onUnsaved={setUnsaved} />
       </section>
     )
   }

@@ -11,6 +11,8 @@ export const MAX_DROP_PATH = 4096
 export interface DroppedFile {
   path: string
   count: number
+  /** The path of each dropped file, in order. '' where the system gave none. Only the games drop reads this. */
+  paths: string[]
 }
 
 export type DropRequest = { ok: true; path: string } | { ok: false; reason: string }

@@ -23,6 +23,8 @@ import {
   type PickedPicture
 } from '../core/picture-change'
 import { parseDrop, pictureFileProblem } from '../core/picture-drop'
+import { parseDropPaths } from '../core/games-drop'
+import { stageDrop } from './tools/game-importer'
 import { orientPixels, readPictureHeader } from '../core/personal-photos'
 import { artGeometry, parseArtMode, parseShotNumber } from '../core/screenshot-art'
 import { checkCropBox, parseCropPreset, presetBox } from '../core/art-crop'
@@ -1137,6 +1139,15 @@ ipcMain.handle('art:pick-picture', async (event, id: unknown, gameId: unknown) =
   const path = picked.filePaths[0]
   if (picked.canceled || !path) return null
   return preparePicture(drive.id, path)
+})
+
+// Files and folders dropped on a card's Games tab. The preload sends the paths; they are checked and kept in the main process.
+ipcMain.handle('games:drop', async (_event, id: unknown, dropped: unknown): Promise<{ ok: true; files: number; leftOut: { reason: string; count: number }[] } | { ok: false; reason: string }> => {
+  const list = parseDropPaths(dropped)
+  if (!list.ok) return list
+  const drive = await findDrive(id)
+  if (!drive) return { ok: false, reason: 'That card is not on the computer.' }
+  return stageDrop(drive, list.paths)
 })
 
 // A picture file dropped on a game. The preload reads the path from the dropped File; the window sends only the card and the game.
