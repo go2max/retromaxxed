@@ -4,6 +4,7 @@ import { basename, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { applyGameFix } from '../core/game-fix'
 import { registerRecipeIpc } from './fix-recipe-ipc'
+import { computerDuplicateChoices } from './computer-region'
 import { checkGamesWithStats } from '../core/game-check'
 import { cleanLastPlayed, planLastPlayed } from '../core/last-played'
 import { buildMenuCsv, readMenuStats } from '../core/menu-stats'
@@ -483,7 +484,7 @@ export function registerHandheld(deps: HandheldDeps): void {
       }
       const before = await readHandheld(drive)
       // The answer to the first question goes into the same save, so the card's helper and the app agree.
-      const outcome = await saveSettings(drive, settings, version, chosen, currentHelpLevel(), removeCopies)
+      const outcome = await saveSettings(drive, settings, version, chosen, currentHelpLevel(), removeCopies, computerDuplicateChoices())
       if (outcome.status === 'done') {
         const changed = SETTING_KEYS.filter((key) => JSON.stringify(before.settings[key]) !== JSON.stringify(settings[key]))
         const choiceIds = [...new Set([...Object.keys(before.choices), ...Object.keys(chosen)])].filter(

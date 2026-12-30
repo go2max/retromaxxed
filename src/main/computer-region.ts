@@ -1,5 +1,7 @@
 import { app, ipcMain } from 'electron'
 import { countryFromLocale, regionForCountry } from '../core/computer-region'
+import { languageForLocale } from '../core/game-release'
+import type { DuplicateChoices } from '../core/handheld'
 
 /** What this computer's settings say: the country code and the region it most likely means. Read only. */
 export interface ComputerRegion {
@@ -16,6 +18,20 @@ export function computerRegion(): ComputerRegion {
     country = null
   }
   return { country, region: regionForCountry(country) }
+}
+
+/** The language this computer is set to, as the duplicate rules name it (LANGUAGE_CHOICES), or null when it is not one of them. */
+export function computerLanguage(): string | null {
+  try {
+    return languageForLocale(app.getLocale())
+  } catch {
+    return null
+  }
+}
+
+/** What the handheld's duplicate rules take from this computer when the card has no answer yet. */
+export function computerDuplicateChoices(): DuplicateChoices {
+  return { region: computerRegion().region, language: computerLanguage() }
 }
 
 export function registerComputerRegion(): void {

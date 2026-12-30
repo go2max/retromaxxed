@@ -28,7 +28,7 @@ import {
 } from './rom-header'
 
 /** Language codes used in file names, with the English name shown to the person. */
-const LANGUAGE_CODES: Record<string, string> = {
+export const LANGUAGE_CODES: Record<string, string> = {
   En: 'English',
   Ja: 'Japanese',
   Fr: 'French',
@@ -73,6 +73,21 @@ const LANGUAGE_NAMES = new Map<string, string>(
 )
 LANGUAGE_NAMES.set('zh-hant', 'Chinese')
 LANGUAGE_NAMES.set('zh-hans', 'Chinese')
+
+/** The language names a person can choose, in the order of the code list. Each is the name a file name's tags give. */
+/** Lower-case full name (and the Chinese script tags) to the name shown: what a file name's full language names give. */
+export const LANGUAGE_NAMES_FULL: Record<string, string> = Object.fromEntries(LANGUAGE_NAMES)
+
+export const LANGUAGE_CHOICES: string[] = [...new Set(Object.values(LANGUAGE_CODES))]
+
+/** The language a computer's locale (such as "fr-FR") most likely means, as LANGUAGE_CHOICES names it, or null. */
+export function languageForLocale(locale: string | null | undefined): string | null {
+  if (typeof locale !== 'string') return null
+  const match = /^([a-z]{2})(?=[-_.@]|$)/i.exec(locale.trim())
+  if (!match) return null
+  const code = match[1]![0]!.toUpperCase() + match[1]![1]!.toLowerCase()
+  return LANGUAGE_CODES[code] ?? null
+}
 
 /** What a file name says. Empty lists and nulls mean the name does not say. */
 export interface NameFacts {
@@ -135,23 +150,25 @@ export function nameFactsOf(fileName: string): NameFacts {
   return { languages, regions: regionsOf(fileName), revision, version, build, beta, translation }
 }
 
+/** Three-letter codes that translation tags use, as the English name in lower case. */
+export const ISO3_LANGUAGE_NAMES: Record<string, string> = {
+  eng: 'english',
+  fre: 'french',
+  fra: 'french',
+  ger: 'german',
+  deu: 'german',
+  spa: 'spanish',
+  ita: 'italian',
+  jpn: 'japanese',
+  por: 'portuguese',
+  kor: 'korean',
+  chi: 'chinese',
+  rus: 'russian'
+}
+
 /** "Eng" -> "english", the key of a language name, for the three-letter names translation tags use. */
 function englishNameOfIso3(code: string): string {
-  const map: Record<string, string> = {
-    eng: 'english',
-    fre: 'french',
-    fra: 'french',
-    ger: 'german',
-    deu: 'german',
-    spa: 'spanish',
-    ita: 'italian',
-    jpn: 'japanese',
-    por: 'portuguese',
-    kor: 'korean',
-    chi: 'chinese',
-    rus: 'russian'
-  }
-  return map[code.toLowerCase()] ?? code.toLowerCase()
+  return ISO3_LANGUAGE_NAMES[code.toLowerCase()] ?? code.toLowerCase()
 }
 
 /** What the game's own header says. Each field null means the header did not say it, or did not pass its check. */

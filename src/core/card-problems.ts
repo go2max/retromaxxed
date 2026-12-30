@@ -268,6 +268,33 @@ function spaceProblem(line: SpaceLine): Problem | null {
   if (line.status === 'unreadable') {
     return unknown('card-read', TITLES[id], `Couldn't read the ${id === 'duplicates' ? 'duplicate games' : 'Mac leftovers'} list, so it is not known. This is not the same as fine.`, 'Run Space Saver again.', { toolId: 'space-saver', label: 'Space Saver' })
   }
+  if (id === 'duplicates' && (line.undecided ?? 0) > 0) {
+    // Groups the app can't choose for: listed even when nothing can be put away, so the person sees them and chooses.
+    const choose = `${plural(line.undecided ?? 0, 'group of copies', 'groups of copies')} where the app can't tell which copy to keep. Pick one in each.`
+    if (line.status === 'found' || line.status === 'partial') {
+      const partial = line.status === 'partial' ? ' At least this much: part of the card was skipped.' : ''
+      return {
+        id,
+        rank: RANK.duplicates,
+        status: 'problem',
+        title: TITLES.duplicates,
+        sentence: `${plural(line.files, 'copy', 'copies')} of games found, about ${size} that could be given back.${partial} ${choose}`,
+        count: line.undecided ?? 0,
+        what: 'Choose which copy to keep in each group on the Games tab, Duplicates. Then Space Saver can set the others aside. It never suggests removing a copy that has a save.',
+        link: null,
+      }
+    }
+    return {
+      id,
+      rank: RANK.duplicates,
+      status: 'problem',
+      title: TITLES.duplicates,
+      sentence: choose,
+      count: line.undecided ?? 0,
+      what: 'Choose which copy to keep in each group on the Games tab, Duplicates. Nothing is set aside until you do.',
+      link: null,
+    }
+  }
   if (line.status === 'found' || line.status === 'partial') {
     const partial = line.status === 'partial' ? ' At least this much: part of the card was skipped.' : ''
     if (id === 'duplicates') {

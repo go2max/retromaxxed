@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { findDuplicates, ticksFor } from '../../core/duplicates'
+import { languageForLocale } from '../../core/game-release'
 import type { DuplicateGroup, Game } from '../../core/types'
 
 /*
@@ -55,8 +56,10 @@ export function useDuplicateCopies(driveId: string, games: Game[], region: strin
   const [chosen, setChosen] = useState<Map<string, string>>(() => new Map())
 
   // Groups without a checksum list: the ids to check and the base for the first list pick.
-  const plainGroups = useMemo(() => (enabled ? findDuplicates(games, region) : []), [enabled, games, region])
-  const groups = useMemo(() => (enabled ? findDuplicates(games, region, matched) : []), [enabled, games, region, matched])
+  // This computer's language, as the rules name it (the same the handheld gets from the settings file).
+  const language = useMemo(() => languageForLocale(window.navigator.language) ?? '', [])
+  const plainGroups = useMemo(() => (enabled ? findDuplicates(games, region, undefined, language) : []), [enabled, games, region, language])
+  const groups = useMemo(() => (enabled ? findDuplicates(games, region, matched, language) : []), [enabled, games, region, matched, language])
 
   /** The kept copy of a group: the person's choice, else the app's suggestion, else none (nothing is preselected). */
   const keptIdOf = useCallback(

@@ -46,7 +46,7 @@ function expectedGroups(rows: Row[]): { members: string[]; keep: string; name: s
 
 /** The desktop's answer for the table: the groups as "console/file" lists, the first one kept. Only files with a game
  *  extension of their console are games (the listing does this before findDuplicates sees them). */
-function desktopGroups(rows: Row[], preferred?: string): { members: string[]; keep: string }[] {
+function desktopGroups(rows: Row[], preferred?: string, language?: string): { members: string[]; keep: string }[] {
   const games: Game[] = rows.filter((r) => isGameFile(r)).map((r) => ({
     id: `${r.console}/${r.file}`,
     consoleFolder: r.console,
@@ -56,7 +56,7 @@ function desktopGroups(rows: Row[], preferred?: string): { members: string[]; ke
     bytes: r.bytes,
     hasSave: r.save
   }))
-  return findDuplicates(games, preferred).map((g) => ({
+  return findDuplicates(games, preferred, undefined, language).map((g) => ({
     members: g.copies.map((c) => c.game.id).sort(),
     keep: g.copies.find((c) => c.suggestedKeep)?.game.id ?? ''
   }))
@@ -71,13 +71,13 @@ function isGameFile(r: Row): boolean {
 let workDir: string | null = null
 
 /** The same rows as the index's "G" lines, run through the handheld's awk. Returns the same shape as desktopGroups. */
-function handheldGroups(rows: Row[], preferred = ''): { members: string[]; keep: string }[] {
+function handheldGroups(rows: Row[], preferred = '', language = ''): { members: string[]; keep: string }[] {
   if (!workDir) workDir = mkdtempSync(join(tmpdir(), 'rk3326-dup-'))
-  const index = join(workDir, `index-${rows.length}-${preferred || 'none'}.tsv`)
+  const index = join(workDir, `index-${rows.length}-${preferred || 'none'}-${language || 'none'}.tsv`)
   // The index lists every plain file; the awk applies the game-extension rule itself.
   writeFileSync(index, rows.map((r) => ['G', 'home', r.console, r.file, r.file, String(r.bytes), r.save ? '1' : '0'].join('\t')).join('\n') + '\n')
   const program = `${duplicateTablesAwk()}\n${duplicateGroupsAwk()}`
-  const run = spawnSync('awk', ['-F\t', '-v', `PREF=${preferred}`, program, index], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } })
+  const run = spawnSync('awk', ['-F\t', '-v', `PREF=${preferred}`, '-v', `LPREF=${language}`, program, index], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } })
   if (run.status !== 0) throw new Error(`awk failed: ${run.stderr}`)
   // D: group, folder, title, copies. M: group, root, file, region, bytes, save, keep. The folder comes from D.
   const groups: { members: string[]; keep: string; folder: string }[] = []
@@ -92,6 +92,17 @@ function handheldGroups(rows: Row[], preferred = ''): { members: string[]; keep:
     }
   }
   return groups.map((g) => ({ members: g.members.sort(), keep: g.keep }))
+}
+
+/** The awk's raw output for the rows, as lines (the "one per game" list reads its X lines from this). */
+function handheldRaw(rows: Row[], preferred = '', language = ''): string[] {
+  if (!workDir) workDir = mkdtempSync(join(tmpdir(), 'rk3326-dup-'))
+  const index = join(workDir, `raw-${rows.length}-${preferred || 'none'}-${language || 'none'}.tsv`)
+  writeFileSync(index, rows.map((r) => ['G', 'home', r.console, r.file, r.file, String(r.bytes), r.save ? '1' : '0'].join('\t')).join('\n') + '\n')
+  const program = `${duplicateTablesAwk()}\n${duplicateGroupsAwk()}`
+  const run = spawnSync('awk', ['-F\t', '-v', `PREF=${preferred}`, '-v', `LPREF=${language}`, program, index], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } })
+  if (run.status !== 0) throw new Error(`awk failed: ${run.stderr}`)
+  return run.stdout.split('\n').filter((l) => l !== '')
 }
 
 /** Each group as "members|keep", sorted, so two answers compare whatever order they came in. */
@@ -133,6 +144,39 @@ describe('the shared duplicate table', () => {
     it('the same with a preferred region', () => {
       expect(canon(handheldGroups(rows, 'japan'))).toEqual(canon(desktopGroups(rows, 'Japan')))
       expect(canon(handheldGroups(rows, 'europe'))).toEqual(canon(desktopGroups(rows, 'Europe')))
+    })
+
+    it('the same with a preferred language, alone and with a region (the language comes first)', () => {
+      expect(canon(handheldGroups(rows, '', 'english'))).toEqual(canon(desktopGroups(rows, undefined, 'English')))
+      expect(canon(handheldGroups(rows, '', 'french'))).toEqual(canon(desktopGroups(rows, undefined, 'French')))
+      expect(canon(handheldGroups(rows, 'japan', 'english'))).toEqual(canon(desktopGroups(rows, 'Japan', 'English')))
+    })
+
+    it('a language is never read from a region: (USA) is no language, and the copy with (En,Fr) is kept for English', () => {
+      const group = handheldGroups(rows, '', 'english').find((g) => g.members.includes('snes/Lang Game (En,Fr).sfc'))!
+      expect(group.keep).toBe('snes/Lang Game (En,Fr).sfc')
+      expect(handheldGroups(rows, '', 'japanese').find((g) => g.members.includes('snes/Lang Game (En,Fr).sfc'))!.keep).toBe('')
+    })
+
+    it('"one per game" hides nothing when the app cannot choose, and never a copy with a save', () => {
+      const tie = [
+        { group: 'x', console: 'snes', file: 'Solo (USA).sfc', save: false, keep: false, bytes: 100 },
+        { group: 'x', console: 'snes', file: 'Solo (Europe).sfc', save: true, keep: false, bytes: 100 },
+        { group: 'x', console: 'snes', file: 'Solo (Japan).sfc', save: true, keep: false, bytes: 100 }
+      ]
+      expect(handheldRaw(tie, 'usa').filter((l) => l.startsWith('X\t'))).toEqual([])
+      // One copy with a save and a region chosen: the copy with the save is kept, the other copy without a save is hidden,
+      // and the copy with a save is never hidden.
+      const one = [tie[0]!, tie[1]!, { ...tie[2]!, save: false }]
+      const hidden = handheldRaw(one, 'europe').filter((l) => l.startsWith('X\t'))
+      expect(hidden.some((l) => l.includes('Solo (Japan).sfc'))).toBe(true)
+      expect(hidden.some((l) => l.includes('Solo (Europe).sfc'))).toBe(false)
+    })
+
+    it('a group where two copies have a save has no copy to keep, on both sides', () => {
+      const pair = ['snes/Two Saves (USA).sfc', 'snes/Two Saves (Europe).sfc']
+      expect(handheldGroups(rows, 'usa').find((g) => g.members.includes(pair[0]!))!.keep).toBe('')
+      expect(desktopGroups(rows, 'USA').find((g) => g.members.includes(pair[0]!))!.keep).toBe('')
     })
   })
 })
