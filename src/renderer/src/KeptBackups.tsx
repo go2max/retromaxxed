@@ -18,7 +18,7 @@ function whenWords(iso: string): string {
 function KeptCard({ row, onChanged }: { row: KeptRow; onChanged: () => void }) {
   const checks = useChecks(row.id, onChanged, true)
   const [folderNote, setFolderNote] = useState<string | null>(null)
-  const headingId = `kept-${row.id}`
+  const headingId = `kept-${row.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`
   const openFolder = () => {
     setFolderNote(null)
     void window.studio.openKeptFolder(row.id).then(
@@ -31,8 +31,10 @@ function KeptCard({ row, onChanged }: { row: KeptRow; onChanged: () => void }) {
   return (
     <section className="kept-card" aria-labelledby={headingId}>
       <h2 id={headingId} tabIndex={-1}>
-        {row.name}
+        {row.heading}
       </h2>
+      {row.kind === 'not-mine' && row.cardName && <p className="muted">Name on the card: {row.cardName}. It isn't in My cards.</p>}
+      {row.kind === 'one-of' && <p className="muted">Backups made before this version don't say which card they are from. They are shown once, here.</p>}
       <p>{row.lastBackup ? `Last backup: ${whenWords(row.lastBackup)}` : 'No backup yet.'}</p>
       {row.backups > 0 && (
         <p>

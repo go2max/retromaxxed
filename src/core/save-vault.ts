@@ -1108,50 +1108,62 @@ export async function vaultIndexOf(drive: Drive, vault: string): Promise<{ index
   return snapshot ? { index: snapshot.index, source: snapshot.source } : null
 }
 
-export interface KeptSaves {
-  folder: string
+export interface SavesFolder {
+  dir: string
+  /** The folder's card key: "<8 hex> <12 hex>" with volume ids, or "<12 hex>" from sizes only (an older folder). */
+  key: string
+  /** The name the folder was made with, before the key. */
+  readableName: string
+}
+
+/** The card folders in a vault's saves folder, with their keys. "unreadable" when the saves folder exists and can't be read. */
+export async function savesFolders(vault: string): Promise<SavesFolder[] | 'unreadable'> {
+  const base = join(vault, 'saves')
+  let names: string[]
+  try {
+    names = await readdir(base)
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? [] : 'unreadable'
+  }
+  const out: SavesFolder[] = []
+  for (const name of names) {
+    const m = /^(.*?)\s*([0-9a-f]{8} [0-9a-f]{12}|[0-9a-f]{12})$/.exec(name)
+    if (!m) continue
+    const dir = join(base, name)
+    const info = await lstat(dir).catch(() => null)
+    if (!info?.isDirectory() || info.isSymbolicLink()) continue
+    out.push({ dir, key: m[2] ?? '', readableName: m[1] ?? '' })
+  }
+  return out
+}
+
+export interface SavesFolderFacts {
+  /** The card's own sizes fingerprint, from its index. */
+  fingerprint: string
+  /** The card's name from its index. */
+  cardName: string
   saves: number
   bytes: number
 }
 
 /**
- * The kept saves of a card that is not in the reader, found from its remembered record: the folder named for its key,
- * or an older folder whose link record names it. Reads the index only (never repairs, never writes). Null when no folder
- * names this card. Throws when the saves folder or the index can't be read, so the caller can say so.
+ * What one saves folder holds, read from its index. Reads only: an index that can't be read is never repaired here.
+ * Null when the folder has no index yet; 'unreadable' when it is there but can't be read.
  */
-export async function keptSavesFor(vault: string, card: { name: string; fingerprint: string; key: string }): Promise<KeptSaves | null> {
-  const base = join(vault, 'saves')
-  const names = await readdir(base).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return null
-    throw error
-  })
-  if (names === null) return null
-  const candidates: string[] = []
-  for (const name of names) {
-    if (name !== card.key && !name.endsWith(` ${card.key}`)) continue
-    const abs = join(base, name)
-    const info = await lstat(abs).catch(() => null)
-    if (info?.isDirectory() && !info.isSymbolicLink()) candidates.push(abs)
+export async function savesFolderFacts(dir: string): Promise<SavesFolderFacts | null | 'unreadable'> {
+  const read = await readJsonFile(join(dir, 'index.json'), (d) => (isRecord(d) && isRecord(d.card) && typeof d.card.fingerprint === 'string' ? d : null), MAX_INDEX_BYTES)
+  if (read.state === 'absent') return null
+  if (read.state !== 'ok') return 'unreadable'
+  const card = read.value.card as { fingerprint: string; name?: unknown }
+  const name = typeof card.name === 'string' ? card.name : ''
+  try {
+    return await locked(dir, async () => {
+      const { index } = await loadIndex(dir, { name, fingerprint: card.fingerprint }, false)
+      return { fingerprint: card.fingerprint, cardName: name, saves: Object.keys(index.saves).length, bytes: await sizeOf(dir) }
+    })
+  } catch {
+    return 'unreadable'
   }
-  let dir = candidates.find((abs) => basenameOf(abs) === card.key || basenameOf(abs).endsWith(` ${card.key}`)) ?? null
-  if (dir === null) {
-    for (const name of names) {
-      const abs = join(base, name)
-      const info = await lstat(abs).catch(() => null)
-      if (!info?.isDirectory() || info.isSymbolicLink()) continue
-      const link = await readLink(abs)
-      if (link.state === 'ok' && link.marks.includes(card.key)) {
-        dir = abs
-        break
-      }
-    }
-  }
-  if (dir === null) return null
-  const found = dir
-  return locked(found, async () => {
-    const { index } = await loadIndex(found, card, false)
-    return { folder: found, saves: Object.keys(index.saves).length, bytes: await sizeOf(found) }
-  })
 }
 
 /**

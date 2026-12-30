@@ -5,6 +5,7 @@ import { constants as fsConstants, createReadStream, createWriteStream, type Wri
 import { copyFile, link, lstat, mkdir, readdir, readFile, rm, stat, unlink } from 'node:fs/promises'
 import { join, resolve, sep } from 'node:path'
 import { realpathOfNearest } from './real-path'
+import { cardKeyOf } from './save-vault'
 
 /** Shared with bring-over and the flashing code, so every folder check compares the same way. */
 export { realpathOfNearest }
@@ -286,10 +287,12 @@ async function attempt(
       throw new Failure(collected.damagedSettings.length > 0 ? 'only-damaged-settings' : 'other')
     }
 
+    // cardKey: which card this is (sizes and volume ids), so two cards of one size can be told apart. Older readers ignore it.
     const manifest = {
       version: MANIFEST_VERSION,
       created: started.toISOString(),
       card: drive.name,
+      cardKey: cardKeyOf(drive),
       cardSize: drive.size,
       partitions: drive.partitions.map((p) => ({ label: p.label, filesystem: p.filesystem, size: p.size })),
       files: included,
@@ -1014,6 +1017,10 @@ async function readManifestText(path: string): Promise<string> {
 export interface BackupIdentity {
   /** The time the manifest was written, as ISO 8601 with milliseconds. Null when the manifest has none. */
   created: string | null
+  /** The card's name as the card had it. Null for an older backup that doesn't say. */
+  cardName: string | null
+  /** The card key (see cardKeyOf in save-vault). Null for a backup made before this version, or when the card had none. */
+  cardKey: string | null
   cardSize: number | null
   partitionSizes: (number | null)[]
   files: ManifestFile[]
@@ -1034,7 +1041,9 @@ export async function readBackupIdentity(vaultFolder: string, name: string): Pro
     const partitions = isRecord(data) && Array.isArray(data.partitions) ? data.partitions : []
     const partitionSizes = partitions.map((p) => (isRecord(p) && typeof p.size === 'number' ? p.size : null))
     const created = isRecord(data) && typeof data.created === 'string' && !Number.isNaN(Date.parse(data.created)) ? data.created : null
-    return { created, cardSize, partitionSizes, files: parseManifest(text) }
+    const cardName = isRecord(data) && typeof data.card === 'string' && data.card.length > 0 ? data.card : null
+    const cardKey = isRecord(data) && typeof data.cardKey === 'string' && data.cardKey.length > 0 ? data.cardKey : null
+    return { created, cardName, cardKey, cardSize, partitionSizes, files: parseManifest(text) }
   } catch {
     return null
   }

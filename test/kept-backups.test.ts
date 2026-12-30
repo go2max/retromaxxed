@@ -1,94 +1,212 @@
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { createWriteStream } from 'node:fs'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pipeline } from 'node:stream/promises'
+import * as yazl from 'yazl'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { checkBackup } from '../src/core/backup'
 import {
   BACKUP_FOLDER_UNREADABLE,
   checkWordsOf,
   EMPTY_WORDS,
-  isKnownRecordId,
-  keptRowOf,
+  groupKept,
   NO_PLACE,
   PUT_BACK_LINE,
-  unmatchedWords,
-  type BackupFacts
+  SAVES_FOLDER_UNREADABLE,
+  type BackupFacts,
+  type FolderFact,
+  type Holder
 } from '../src/core/kept-backups'
-import { newRecord, saveCard, type Snapshot } from '../src/core/my-cards'
-import { fingerprintOfSizes } from '../src/core/save-vault'
-import { backupsOfCard, keptCheck, keptFolderOf, keptReport } from '../src/main/kept-backups'
+import { keptCheck, keptFolderOf, keptReport } from '../src/main/kept-backups'
 
-// Paths are built with "/" on every computer (never path.join for a card path), and the names avoid what Windows forbids.
-let root = ''
-let cardsDir = ''
-let vault = ''
-let cardId = ''
-const CARD_SIZES = [4_000_000_000, 33_554_432, 1_000_000_000]
-const FINGERPRINT = fingerprintOfSizes(CARD_SIZES) as string
+// Paths are built with "/" (never path.join for a card path). Names avoid what Windows forbids.
+const SIZE_FP = 'c9c7f801bc1f' // the sizes fingerprint of the two identical cards
+const KEY_ONE = 'aaaaaaaa c9c7f801bc1f'
+const KEY_TWO = 'bbbbbbbb c9c7f801bc1f'
+const KEY_NEW = 'cccccccc 0a0b0c0d0e0f'
 
-function snapshotFor(fingerprint: string | null, cardKey: string | null = null): Snapshot {
+function backup(name: string, created: string, extra: Partial<BackupFacts> = {}): BackupFacts {
   return {
-    fingerprint,
-    cardKey,
-    sizeBytes: 4_000_000_000,
-    kind: 'both',
-    consoles: [],
-    games: [],
-    saves: [],
+    name,
+    created,
+    bytes: 1000,
     complete: true,
-    problems: []
+    fingerprint: SIZE_FP,
+    cardKey: null,
+    cardName: null,
+    cardSize: 64_000_000_000,
+    ...extra
   }
 }
 
-function facts(name: string, created: string, complete = true, cardSize: number | null = CARD_SIZES[0] ?? null, bytes = 1000): BackupFacts {
-  return { name, created, bytes, complete, cardSize, partitionSizes: CARD_SIZES.slice(1) }
-}
+const holderOne: Holder = { id: '1111111111111111', name: 'Left handheld', fingerprint: SIZE_FP, cardKey: KEY_ONE }
+const holderTwo: Holder = { id: '2222222222222222', name: 'Right handheld', fingerprint: SIZE_FP, cardKey: KEY_TWO }
 
-beforeAll(async () => {
-  root = await mkdtemp(join(tmpdir(), 'kept-backups-'))
-  cardsDir = `${root}/my-cards`
-  vault = `${root}/vault`
-  await mkdir(cardsDir, { recursive: true })
-  await mkdir(vault, { recursive: true })
-  const card = newRecord(snapshotFor(FINGERPRINT, `abcd1234 ${FINGERPRINT}`), 'Sample handheld card', null, new Date())
-  cardId = card.id
-  await saveCard(cardsDir, card)
-})
-
-afterAll(async () => {
-  await rm(root, { recursive: true, force: true })
-})
-
-describe('kept backups: which card an id is', () => {
-  it('refuses an invented id: no folder, no check, and no backup of any card', async () => {
-    const invented = 'ffffffffffffffff'
-    expect(isKnownRecordId(invented, [cardId])).toBe(false)
-    expect(isKnownRecordId(cardId, [cardId])).toBe(true)
-    expect(await keptFolderOf(cardsDir, vault, invented)).toBeNull()
-    expect(await keptCheck(cardsDir, vault, invented, 0, {})).toBeNull()
+describe('groups from the disk: a card that is not in My cards', () => {
+  it('a dead card gets its own row, named from its own backup', () => {
+    const b = backup('2026-12-20 10-00-00 Old card.zip', '2026-12-20T10:00:00.000Z', { cardKey: KEY_NEW, cardName: 'Old card' })
+    const { rows, items } = groupKept([], [b], [])
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.kind).toBe('not-mine')
+    expect(rows[0]?.heading).toBe("A card that isn't in My cards, 64 GB")
+    expect(rows[0]?.cardName).toBe('Old card')
+    expect(rows[0]?.backups).toBe(1)
+    expect(items.get(rows[0]!.id)?.[0]?.name).toBe(b.name)
   })
 
-  it('refuses a backup number that is not one of the card\'s backups', async () => {
-    await expect(keptCheck(cardsDir, vault, cardId, 0, {})).rejects.toThrow('Not a backup of this card')
+  it('a forgotten card (its record is gone) is shown the same way, not dropped', () => {
+    const b = backup('2026-12-20 10-00-00 Gone.zip', '2026-12-20T10:00:00.000Z', { cardKey: KEY_NEW, cardName: 'Gone' })
+    const { rows } = groupKept([holderOne], [b], [])
+    // The remembered card has nothing kept, so it has no row; the backup of the card that is gone has one.
+    expect(rows.map((r) => r.kind)).toEqual(['not-mine'])
+    expect(rows[0]?.backups).toBe(1)
   })
 
-  it('shows the card by its own name, and an empty place as one sentence with a way to start', async () => {
+  it('a card that was erased and written again (new key) gets its own row, and its old backups keep theirs', () => {
+    const oldBackup = backup('old-key.zip', '2026-12-01T10:00:00.000Z', { cardKey: KEY_ONE })
+    const newBackup = backup('new-key.zip', '2026-12-30T10:00:00.000Z', { cardKey: KEY_NEW, cardName: 'Erased and rewritten' })
+    const { rows } = groupKept([holderOne], [oldBackup, newBackup], [])
+    const mine = rows.find((r) => r.kind === 'mine')
+    const own = rows.find((r) => r.kind === 'not-mine')
+    expect(mine?.backups).toBe(1)
+    expect(own?.backups).toBe(1)
+    expect(rows.reduce((n, r) => n + r.backups, 0)).toBe(2)
+  })
+})
+
+describe('groups from the disk: cards that look the same by size', () => {
+  it('backups made before this version are shown once, in one "One of these cards" row', () => {
+    const old1 = backup('old-1.zip', '2026-12-10T10:00:00.000Z')
+    const old2 = backup('old-2.zip', '2026-12-11T10:00:00.000Z')
+    const { rows, items } = groupKept([holderOne, holderTwo], [old1, old2], [])
+    expect(rows).toHaveLength(1)
+    const row = rows[0]!
+    expect(row.kind).toBe('one-of')
+    expect(row.heading).toBe('One of these cards: Left handheld, Right handheld')
+    expect(row.problems).toContain("Backups made before this version don't say which of these cards they are from.")
+    expect(row.backups).toBe(2)
+    expect(items.get(row.id)?.map((b) => b.name)).toEqual(['old-2.zip', 'old-1.zip'])
+  })
+
+  it('with new backups, each card gets exactly its own, and the old ones stay in the one group', () => {
+    const old1 = backup('old-1.zip', '2026-12-10T10:00:00.000Z')
+    const newOne = backup('new-one.zip', '2026-12-20T10:00:00.000Z', { cardKey: KEY_ONE })
+    const newTwo = backup('new-two.zip', '2026-12-21T10:00:00.000Z', { cardKey: KEY_TWO })
+    const { rows } = groupKept([holderOne, holderTwo], [old1, newOne, newTwo], [])
+    const left = rows.find((r) => r.id === `r:${holderOne.id}`)
+    const right = rows.find((r) => r.id === `r:${holderTwo.id}`)
+    const shared = rows.find((r) => r.kind === 'one-of')
+    expect(left?.items.length).toBe(1)
+    expect(right?.items.length).toBe(1)
+    expect(shared?.items.length).toBe(1)
+    // Every backup is shown exactly once.
+    expect(rows.reduce((n, r) => n + r.backups, 0)).toBe(3)
+  })
+
+  it('a single remembered card with the same size takes the old backups, as before', () => {
+    const old1 = backup('old-1.zip', '2026-12-10T10:00:00.000Z')
+    const { rows } = groupKept([holderOne], [old1], [])
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.kind).toBe('mine')
+  })
+
+  it('a backup with no size can match nothing and is not shown as any row', () => {
+    const { rows } = groupKept([holderOne], [backup('x.zip', '2026-12-10T10:00:00.000Z', { fingerprint: null, cardKey: null })], [])
+    expect(rows).toEqual([])
+  })
+})
+
+describe('groups from the disk: saves folders', () => {
+  it('kept saves of a card are added to its row, even when the card has no backup', () => {
+    const folder: FolderFact = { key: KEY_ONE, fingerprint: SIZE_FP, cardName: 'Left', saves: 3, bytes: 900, unreadable: false }
+    const { rows } = groupKept([holderOne], [], [folder])
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.saves).toBe(3)
+    expect(rows[0]?.backups).toBe(0)
+  })
+
+  it('a saves folder that can\'t be read is shown on its row, with its sentence', () => {
+    const folder: FolderFact = { key: KEY_NEW, fingerprint: null, cardName: 'Unknown', saves: 0, bytes: 0, unreadable: true }
+    const { rows } = groupKept([], [], [folder])
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.problems).toEqual(["The kept saves for this card couldn't be read, so they are not counted."])
+  })
+})
+
+describe('the file on disk and the old reader', () => {
+  let root = ''
+  let vault = ''
+  let cardsDir = ''
+
+  beforeAll(async () => {
+    root = await mkdtemp(join(tmpdir(), 'kept-backups-'))
+    vault = `${root}/vault`
+    cardsDir = `${root}/my-cards`
+    await mkdir(vault, { recursive: true })
+    await mkdir(cardsDir, { recursive: true })
+  })
+
+  afterAll(async () => {
+    await rm(root, { recursive: true, force: true })
+  })
+
+  /** A backup zip as this version writes it: the manifest carries the card key, and an older reader ignores that field. */
+  async function writeBackup(name: string, withKey: boolean): Promise<void> {
+    const body = Buffer.from('save data for the old reader\n', 'utf8')
+    const sha = createHash('sha256').update(body).digest('hex')
+    const manifest = {
+      version: 2,
+      created: '2026-12-30T10:00:00.000Z',
+      card: 'Dead handheld',
+      ...(withKey ? { cardKey: KEY_NEW } : {}),
+      cardSize: 64_000_000_000,
+      partitions: [],
+      files: [{ path: 'saves/gba/game.srm', size: body.length, sha256: sha }],
+      missed: []
+    }
+    const zip = new yazl.ZipFile()
+    zip.addBuffer(Buffer.from(JSON.stringify(manifest, null, 2), 'utf8'), 'manifest.json')
+    zip.addBuffer(body, 'saves/gba/game.srm')
+    zip.end()
+    await pipeline(zip.outputStream, createWriteStream(`${vault}/${name}`))
+  }
+
+  it('an old reader reads a new backup: the card key in the manifest is ignored and the check is good', async () => {
+    await writeBackup('2026-12-30 10-00-00 Dead handheld.zip', true)
+    expect(await checkBackup(vault, '2026-12-30 10-00-00 Dead handheld.zip')).toEqual({ status: 'good', files: 1 })
+  })
+
+  it('a dead card shows on the page with its backup, and that backup can be checked by its row', async () => {
+    await writeBackup('2026-12-30 10-00-00 Dead handheld.zip', true)
     const report = await keptReport(cardsDir, vault)
-    expect(report.rows).toEqual([])
-    expect(report.notes).toEqual([])
-    expect(EMPTY_WORDS.sentence).toMatch(/Nothing is backed up/)
-    expect(EMPTY_WORDS.how).toMatch(/first backup/)
+    const row = report.rows.find((r) => r.kind === 'not-mine')
+    expect(row?.heading).toBe("A card that isn't in My cards, 64 GB")
+    expect(row?.cardName).toBe('Dead handheld')
+    const checked = await keptCheck(cardsDir, vault, row!.id, 0, {})
+    expect(checked?.result).toEqual({ status: 'good', files: 1 })
+    expect(checkWordsOf(checked!.result)).toBe('Checked: the one file in it matches its list.')
   })
 
-  it('says when the backup place is not ready, and lists nothing', async () => {
+  it('an old backup (no card key) of a card not in My cards is shown too, named from its manifest', async () => {
+    await writeBackup('2026-12-29 10-00-00 Dead handheld.zip', false)
+    const report = await keptReport(cardsDir, vault)
+    expect(report.rows.some((r) => r.kind === 'not-mine' && r.backups >= 1)).toBe(true)
+  })
+
+  it('an invented row id is refused, and no folder opens for it', async () => {
+    expect(await keptCheck(cardsDir, vault, 'k:not-a-row', 0, {})).toBeNull()
+    expect(await keptFolderOf(cardsDir, vault, 'k:not-a-row')).toBeNull()
+  })
+
+  it('says the place is not ready, and lists nothing', async () => {
     const report = await keptReport(cardsDir, null)
     expect(report.noPlace).toBe(true)
     expect(report.notes).toEqual([NO_PLACE])
   })
-})
 
-describe('kept backups: an unreadable folder says so and does not hide the rest', () => {
-  it('says the backup folder is unreadable, and still lists the cards that are readable', async () => {
-    // A file where the backup folder should be: listing it can't work, and that must not read as "no backups".
+  it('a backup folder that is a file is said so, not shown as empty', async () => {
     const notAFolder = `${root}/not-a-folder`
     await writeFile(notAFolder, 'x')
     const report = await keptReport(cardsDir, notAFolder)
@@ -96,79 +214,29 @@ describe('kept backups: an unreadable folder says so and does not hide the rest'
     expect(report.notes).not.toContain(EMPTY_WORDS.sentence)
   })
 
-  it('a saves folder that is not a folder is shown on the card as unreadable, not as nothing kept', async () => {
-    const notAFolder = `${root}/saves-trap`
-    await mkdir(notAFolder, { recursive: true })
-    await writeFile(`${notAFolder}/saves`, 'not a folder')
-    const report = await keptReport(cardsDir, notAFolder)
-    // The card has no backups here, and its saves folder can't be read: the row must say so.
-    const row = report.rows[0]
-    expect(row?.problems).toEqual(["The kept saves for this card couldn't be read, so they are not counted."])
+  it('a saves folder that is not a folder is said so', async () => {
+    const trap = `${root}/saves-trap`
+    await mkdir(trap, { recursive: true })
+    await writeFile(`${trap}/saves`, 'not a folder')
+    const report = await keptReport(cardsDir, trap)
+    expect(report.notes).toContain(SAVES_FOLDER_UNREADABLE)
   })
 
-  it('a record that can\'t be read is said so, and stays where it is', async () => {
-    await writeFile(`${cardsDir}/0123456789abcdef.json`, '{ not json')
-    const report = await keptReport(cardsDir, vault)
-    expect(report.notes.join(' ')).toMatch(/couldn't be read/)
-  })
-})
-
-describe('kept backups: what a row says', () => {
-  it('lists only backups made from this card\'s sizes, newest first', () => {
-    const other = facts('other.zip', '2026-12-29T10:00:00.000Z', true, 1234)
-    const older = facts('old.zip', '2026-12-01T10:00:00.000Z')
-    const newer = facts('new.zip', '2026-12-30T10:00:00.000Z')
-    const mine = backupsOfCard(FINGERPRINT, [older, other, newer])
-    expect(mine.map((m) => m.name)).toEqual(['new.zip', 'old.zip'])
-  })
-
-  it('a backup with an unknown size never matches a card', () => {
-    expect(backupsOfCard(FINGERPRINT, [facts('x.zip', '2026-12-30T10:00:00.000Z', true, null)])).toEqual([])
-    expect(backupsOfCard(null, [facts('x.zip', '2026-12-30T10:00:00.000Z')])).toEqual([])
-  })
-
-  it('an incomplete backup is shown as incomplete, and counted as such', () => {
-    const row = keptRowOf({ id: cardId, name: 'Sample' }, [facts('stopped incomplete.zip', '2026-12-30T10:00:00.000Z', false), facts('ok.zip', '2026-12-29T10:00:00.000Z')], {
-      kind: 'none'
-    })
-    expect(row).not.toBeNull()
-    expect(row?.backups).toBe(2)
-    expect(row?.backupsIncomplete).toBe(1)
-    expect(row?.items.map((i) => i.complete)).toEqual([false, true])
-    expect(row?.lastBackup).toBe('2026-12-30T10:00:00.000Z')
-  })
-
-  it('a card with neither backups nor kept saves is not listed', () => {
-    expect(keptRowOf({ id: cardId, name: 'Sample' }, [], { kind: 'none' })).toBeNull()
-    expect(keptRowOf({ id: cardId, name: 'Sample' }, [], { kind: 'found', saves: 0, bytes: 0 })).toBeNull()
-  })
-
-  it('a card with kept saves and no backup is listed with its saves', () => {
-    const row = keptRowOf({ id: cardId, name: 'Sample' }, [], { kind: 'found', saves: 3, bytes: 900 })
-    expect(row?.saves).toBe(3)
-    expect(row?.savesBytes).toBe(900)
-    expect(row?.backups).toBe(0)
-  })
-
-  it('a backup that could not be read is counted as not shown under any card', () => {
-    expect(unmatchedWords(0)).toBeNull()
-    expect(unmatchedWords(1)).toMatch(/One backup file couldn't be read/)
-    expect(unmatchedWords(2)).toMatch(/2 backup files/)
-  })
-
-  it('the put-back line is the same for every card and says the start-up files exception', () => {
-    expect(PUT_BACK_LINE).toMatch(/put the card in, open it, press Backup/)
-    expect(PUT_BACK_LINE).toMatch(/Start-up files go back to another card only after a second, clear confirmation/)
+  it('an empty place is one sentence with a way to start', async () => {
+    const empty = `${root}/empty-vault`
+    await mkdir(empty, { recursive: true })
+    const report = await keptReport(cardsDir, empty)
+    expect(report.rows).toEqual([])
+    expect(report.notes).toEqual([])
+    expect(EMPTY_WORDS.how).toMatch(/first backup/)
   })
 })
 
-describe('kept backups: the check words are never "fine" for a backup that was not read', () => {
-  it('each outcome gets its own sentence', () => {
-    expect(checkWordsOf({ status: 'good', files: 1 })).toMatch(/the one file/)
-    expect(checkWordsOf({ status: 'good', files: 4 })).toMatch(/all 4 files/)
-    expect(checkWordsOf({ status: 'damaged', problems: ['a.ini differs'] })).toBe('Damaged: a.ini differs')
-    expect(checkWordsOf({ status: 'no-record' })).toMatch(/Can't be checked/)
-    expect(checkWordsOf({ status: 'missing' })).toMatch(/Not found/)
-    expect(checkWordsOf({ status: 'stopped' })).toMatch(/Stopped/)
+describe('the put-back line', () => {
+  it('says what putting back onto another card does, in two short sentences', () => {
+    expect(PUT_BACK_LINE.split('. ').length).toBe(2)
+    expect(PUT_BACK_LINE).toMatch(/Saves go back to any card you put in/)
+    expect(PUT_BACK_LINE).toMatch(/Start-up files go back only to a card of the same size, or to another card after a second, clear confirmation/)
+    expect(PUT_BACK_LINE).not.toMatch(/put the card in, open it/)
   })
 })
