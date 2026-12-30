@@ -7,6 +7,7 @@ import {
   nameProblem,
   outcomeWords,
   parseNmcliValue,
+  MAC_READ_TIMEOUT_MS,
   parseWindowsProfile,
   PendingPasswords,
   readComputerPassword,
@@ -149,6 +150,34 @@ describe('Windows profile reading (by layout, not by words)', () => {
     const emptyKey = 'Security settings\n-----------------\n    Authentication : WPA2-Personal\n    Cipher : CCMP\n    Security key : Present\n    Key Content :\n'
     const oddLine = 'Security settings\n-----------------\n    Authentication : WPA2-Personal\n    a line without a colon\n    Cipher : CCMP\n    Security key : Present\n    Key Content : made-up-example\n'
     for (const text of [extra, twoAuth, noDashes, emptyKey, oddLine, '']) expect(parseWindowsProfile(text)).toEqual({ status: 'unsure' })
+  })
+})
+
+describe('answers as real computers give them', () => {
+  const pairs = (words: string[]) =>
+    `Settings\n--------\n    ${words[0]} : WPA2-Personal\n    ${words[1]} : CCMP\n    ${words[0]} : WPA2-Personal\n    ${words[1]} : GCMP\n    ${words[2]} : x\n    ${words[3]} : made-up-example\n`
+
+  it('Windows lists two ciphers on many PCs, in any language', () => {
+    expect(parseWindowsProfile(pairs(['Authentication', 'Cipher', 'Security key', 'Key Content']))).toEqual({ status: 'found', pass: 'made-up-example' })
+    expect(parseWindowsProfile(pairs(['Authentifizierung', 'Verschl', 'Sicherheitsschl', 'Schl']))).toEqual({ status: 'found', pass: 'made-up-example' })
+  })
+  it('two ciphers without a key line: no shared password', () => {
+    const text = 'S\n---\n    A : WPA2-Personal\n    C : CCMP\n    A : WPA2-Personal\n    C : GCMP\n    K : Absent\n'
+    expect(parseWindowsProfile(text)).toEqual({ status: 'no-shared-password' })
+  })
+  it('a Windows key with other than plain characters may have been read wrongly: unsure', () => {
+    const text = pairs(['A', 'C', 'K', 'V']).replace('made-up-example', 'made-up-\ufffdxample')
+    expect(parseWindowsProfile(text)).toEqual({ status: 'unsure' })
+  })
+  it('a Mac answer in hex digits that spells special characters is unsure, other hex digits are a password', async () => {
+    const hex = Buffer.from('made-up-\u00fc', 'utf8').toString('hex')
+    const mac = (stdout: string) => readComputerPassword('darwin', 'Made Up', async () => ({ code: 0, stdout, timedOut: false, tooBig: false }))
+    expect(await mac(`${hex}\n`)).toEqual({ status: 'unsure' })
+    expect(await mac('0123456789\n')).toEqual({ status: 'found', pass: '0123456789' })
+    expect(await mac('made-up-example\n')).toEqual({ status: 'found', pass: 'made-up-example' })
+  })
+  it('a Mac waits long enough for the person to answer the system', () => {
+    expect(MAC_READ_TIMEOUT_MS).toBeGreaterThanOrEqual(60_000)
   })
 })
 

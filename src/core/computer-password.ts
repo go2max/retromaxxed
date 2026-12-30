@@ -47,7 +47,11 @@ export function makeRunner(timeoutMs = READ_TIMEOUT_MS, maxBytes = READ_OUTPUT_L
     })
 }
 
-export const defaultPasswordRunner: PasswordRunner = makeRunner()
+/** On a Mac the person types a password into the system's own window meanwhile, so that run gets two minutes. */
+export const MAC_READ_TIMEOUT_MS = 120_000
+
+export const defaultPasswordRunner: PasswordRunner = (file, args) =>
+  makeRunner(file === '/usr/bin/security' ? MAC_READ_TIMEOUT_MS : READ_TIMEOUT_MS)(file, args)
 
 export type ReadOutcome =
   | { status: 'found'; pass: string }
@@ -96,7 +100,8 @@ interface Entry {
 /**
  * Windows: `netsh wlan show profile name=… key=clear`. The words are translated on other languages, so the reading is by layout:
  * sections are a line followed by a dashed line. The one section whose first line is an authentication method is the security
- * section (method names such as WPA2 stay the same in every language). It has 3 lines (no shared key) or 4 (the key is the last).
+ * section (method names such as WPA2 stay the same in every language). It starts with one or more pairs of method and cipher,
+ * all with the same two labels (many PCs list CCMP and GCMP), then one line (no shared key) or two (the key is the last).
  * Anything else is "unsure".
  */
 export function parseWindowsProfile(text: string): ReadOutcome {
@@ -125,10 +130,20 @@ export function parseWindowsProfile(text: string): ReadOutcome {
   if (candidates.length !== 1) return { status: 'unsure' }
   const entries = candidates[0]!
   if (entries.some((e) => COMPANY_WORDS.test(e.value))) return { status: 'company' }
-  if (entries.length === 3) return { status: 'no-shared-password' }
-  if (entries.length !== 4) return { status: 'unsure' }
-  const key = entries[3]!.value
-  return key === '' ? { status: 'unsure' } : { status: 'found', pass: key }
+  let pairs = 0
+  while (
+    entries[pairs + 1] !== undefined &&
+    entries[pairs]!.label === entries[0]!.label &&
+    AUTH_WORDS.test(entries[pairs]!.value) &&
+    entries[pairs + 1]!.label === entries[1]!.label
+  ) pairs += 2
+  const rest = entries.slice(pairs)
+  if (pairs === 0) return { status: 'unsure' }
+  if (rest.length === 1) return { status: 'no-shared-password' }
+  if (rest.length !== 2) return { status: 'unsure' }
+  const key = rest[1]!.value
+  // netsh writes in the console's own character set, so anything but plain characters may have been read wrongly.
+  return /^[\x20-\x7e]+$/.test(key) ? { status: 'found', pass: key } : { status: 'unsure' }
 }
 
 /** nmcli's -g escapes ':' and '\' with a backslash. One value only, so unescaping is exact. */
@@ -153,6 +168,20 @@ export async function readComputerPassword(
   return { status: 'unsure' }
 }
 
+/**
+ * `security` prints a password with other than plain characters as hex digits, and doesn't say so. Hex digits that spell
+ * text with such characters are therefore "unsure". A real password of plain hex digits doesn't spell that by chance.
+ */
+export function looksLikeHexText(value: string): boolean {
+  if (value.length < 2 || value.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(value)) return false
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.from(value, 'hex'))
+    return /[^\x20-\x7e]/.test(text) && !/[\x00-\x1f\x7f]/.test(text)
+  } catch {
+    return false
+  }
+}
+
 async function readMac(name: string, run: PasswordRunner): Promise<ReadOutcome> {
   // The system asks the person first. Exit 128 is "cancelled" in the system's prompt; 44 is "no such item".
   const r = await run('/usr/bin/security', ['find-generic-password', '-D', 'AirPort network password', '-a', name, '-w'])
@@ -160,7 +189,8 @@ async function readMac(name: string, run: PasswordRunner): Promise<ReadOutcome> 
   if (r.code === 0) {
     const out = r.stdout
     if (!out.endsWith('\n') || out.indexOf('\n') !== out.length - 1) return { status: 'unsure' }
-    return { status: 'found', pass: out.slice(0, -1) }
+    const pass = out.slice(0, -1)
+    return looksLikeHexText(pass) ? { status: 'unsure' } : { status: 'found', pass }
   }
   if (r.code === 128) return { status: 'refused' }
   if (r.code === 44) return { status: 'not-found' }
