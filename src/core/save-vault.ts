@@ -124,6 +124,19 @@ export function fingerprintOf(drive: Drive): string | null {
   return fingerprintOfSizes([drive.size, ...drive.partitions.map((p) => p.size)])
 }
 
+/**
+ * The card's key from its mark: the sizes plus each partition's volume id, when every partition has one (a strong
+ * mark). Two identical cards with different volume ids get different keys. Null when any size is unknown. A weak card
+ * (a partition with no volume id) gets the sizes key, the same as before, so nothing changes for it.
+ */
+export function cardKeyOf(drive: Drive): string | null {
+  const sizes = fingerprintOf(drive)
+  if (sizes === null) return null
+  const ids = drive.partitions.map((p) => p.volumeId)
+  if (drive.partitions.length === 0 || !ids.every((id): id is string => typeof id === 'string' && id !== '')) return sizes
+  return createHash('sha256').update(JSON.stringify(ids)).digest('hex').slice(0, 8) + sizes
+}
+
 /** The card identity from its sizes: the card's size then each partition's. Null when any size is missing. */
 export function fingerprintOfSizes(sizes: (number | null | undefined)[]): string | null {
   if (!sizes.every((n): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n > 0)) return null
