@@ -1,12 +1,12 @@
 import { useEffect, useId, useState } from 'react'
-import type { UpdateState } from '../../main/app-update'
+import type { UpdateState, UpdateView } from '../../main/app-update'
 
 /**
  * The app's own update line in the side panel. One quiet block: a line of text, the buttons that fit the state, and the
  * switch for the check on start. "Check for updates" always works, even with the switch off.
  */
 export function AppUpdateLine() {
-  const [state, setState] = useState<UpdateState | null>(null)
+  const [state, setState] = useState<UpdateView | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
   const switchId = useId()
 
@@ -25,7 +25,7 @@ export function AppUpdateLine() {
     }
   }, [])
 
-  const run = (job: () => Promise<UpdateState | void>, failed: string) => {
+  const run = (job: () => Promise<UpdateView | void>, failed: string) => {
     setProblem(null)
     job()
       .then((next) => {
@@ -36,7 +36,6 @@ export function AppUpdateLine() {
 
   if (!state) return <p className="update-line">{problem ?? 'Updates…'}</p>
 
-  const off = state.kind === 'off'
   const busyWords = state.kind === 'waiting' || (state.kind === 'ready' && state.busy)
 
   return (
@@ -72,7 +71,7 @@ export function AppUpdateLine() {
           id={switchId}
           type="checkbox"
           role="switch"
-          checked={!off}
+          checked={state.onStart}
           onChange={(e) => run(() => window.studio.update.setEnabled(e.target.checked), "Couldn't save that. Try again.")}
         />
         <span>Check for updates when the app starts</span>

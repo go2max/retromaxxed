@@ -20,7 +20,7 @@ import type { ThemeChoice } from '../core/theme'
 import { findLook, lookProperties } from '../core/looks'
 import type { HelpLevel } from '../core/help-level'
 import type { SafeFilesStatus } from '../main/safe-files-ipc'
-import type { UpdateState } from '../main/app-update'
+import type { UpdateView } from '../main/app-update'
 import { handheldApi } from './handheld-api'
 import { savesApi } from './saves-api'
 import { libraryApi } from './library-api'
@@ -432,12 +432,12 @@ const api = {
   },
   /** The app's own update check. Only states, versions and fixed words come back: never a path. */
   update: {
-    get: (): Promise<UpdateState> => ipcRenderer.invoke('update:get'),
-    check: (): Promise<UpdateState> => ipcRenderer.invoke('update:check'),
-    setEnabled: (on: boolean): Promise<UpdateState> => ipcRenderer.invoke('update:set-enabled', on),
-    skip: (version: string): Promise<UpdateState> => ipcRenderer.invoke('update:skip', version),
-    restart: (): Promise<UpdateState> => ipcRenderer.invoke('update:restart'),
-    installOnClose: (): Promise<UpdateState> => ipcRenderer.invoke('update:install-on-close'),
+    get: (): Promise<UpdateView> => ipcRenderer.invoke('update:get'),
+    check: (): Promise<UpdateView> => ipcRenderer.invoke('update:check'),
+    setEnabled: (on: boolean): Promise<UpdateView> => ipcRenderer.invoke('update:set-enabled', on),
+    skip: (version: string): Promise<UpdateView> => ipcRenderer.invoke('update:skip', version),
+    restart: (): Promise<UpdateView> => ipcRenderer.invoke('update:restart'),
+    installOnClose: (): Promise<UpdateView> => ipcRenderer.invoke('update:install-on-close'),
     openPage: (): Promise<void> => ipcRenderer.invoke('update:open-page')
   },
   /** One sentence about where settings are kept, or null. Fixed words only, never a folder. */

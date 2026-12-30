@@ -583,7 +583,7 @@ export function App() {
           <p>Reading the card…</p>
         ) : report ? null : ejectedId ? (
           <section className="ejected">
-            <h1>It's safe to take the card out.</h1>
+            <h1>{ejectedId === 'sample' ? 'The sample card is closed. There is no card to take out.' : "It's safe to take the card out."}</h1>
           </section>
         ) : (
           <Welcome

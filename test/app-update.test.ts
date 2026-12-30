@@ -15,7 +15,7 @@ import {
 } from '../src/core/app-update'
 
 // The main-process part needs Electron and electron-updater. Both are replaced here.
-const hoisted = vi.hoisted(() => ({
+const hoisted = vi.hoisted(() => ({ handlers: new Map<string, (...a: unknown[]) => unknown>(),
   userData: '',
   openExternal: null as null | ((url: string) => Promise<void>),
   fakeUpdater: null as null | Record<string, unknown>
@@ -28,7 +28,7 @@ vi.mock('electron', () => ({
   },
   net: { fetch: () => Promise.reject(new Error('the real network is not used in tests')) },
   shell: { openExternal: (url: string) => (hoisted.openExternal ? hoisted.openExternal(url) : Promise.resolve()) },
-  ipcMain: { handle: () => undefined }
+  ipcMain: { handle: (name: string, run: (...a: unknown[]) => unknown) => void hoisted.handlers.set(name, run) }
 }))
 // Shaped like the real package: CommonJS, so everything is on the default export and nothing is a named one.
 vi.mock('electron-updater', () => ({
@@ -403,6 +403,18 @@ describe('the check, against a fake GitHub', () => {
         else process.env['APPIMAGE'] = previous
       }
     })
+  })
+
+  it('a check by hand with the start check off leaves the switch off', async () => {
+    main.registerUpdateHandlers()
+    const call = (name: string, ...args: unknown[]) => hoisted.handlers.get(name)!({}, ...args) as Promise<{ kind: string; onStart: boolean }>
+    expect((await call('update:set-enabled', false)).onStart).toBe(false)
+    const checked = await call('update:check')
+    // The words now tell about the check. The switch has its own answer.
+    expect(checked.kind).not.toBe('off')
+    expect(checked.onStart).toBe(false)
+    expect((await call('update:get')).onStart).toBe(false)
+    expect((await call('update:set-enabled', true)).onStart).toBe(true)
   })
 
   it('settings are saved and read back', async () => {
