@@ -157,9 +157,9 @@ the handheld's own answer is not used then.
 | Question | Filled in from | Asked because | Always asked? |
 |---|---|---|---|
 | How much should the app do for you? (Do it for me / Let me decide) | Nothing: the answer is never guessed | No answer on the computer or on the handheld, or the file is damaged | Asked once. B or "Not now" changes nothing; the question comes back next time |
-| Install RK3326 Studio now? | Nothing | The app is not installed yet | Yes: adding our software. **Always asked**: No is marked first in both ways, no suggested Yes |
+| Install RetroMaxxed now? | Nothing | The app is not installed yet | Yes: adding our software. **Always asked**: No is marked first in both ways, no suggested Yes |
 | Update the start-up parts now? | Nothing | A newer app is on the card | Yes: changes files. No is marked first |
-| Remove RK3326 Studio? | Nothing | The person chose Remove, or the computer asked for it | Yes: removes files. No is marked first |
+| Remove RetroMaxxed? | Nothing | The person chose Remove, or the computer asked for it | Yes: removes files. No is marked first |
 | Bring back this copy of a game (Find a game and Save copies) | Nothing: the copy is picked by the person | The person picked a copy | Yes: changes a save. **Always asked**: No is marked first in both ways; the save there now is kept as a copy first |
 | Clean up Last Played, set a theme or a console list | Nothing new here: each screen's own question | The person chose the screen | Yes: changes files. Unchanged by this issue |
 
@@ -271,31 +271,31 @@ Every text the handheld shows in a dialog: menu entries, questions, messages and
 | `handheld/screens/47-computer-internet.sh` | … B also stops it. Not tried on a real handheld yet. |
 | `handheld/screens/47-computer-internet.sh` | Check again |
 | `handheld/screens/47-computer-internet.sh` | Stop |
-| `handheld/app.sh` | A newer RK3326 Studio is on the card (…). Update the start-up parts now? |
+| `handheld/app.sh` | A newer RetroMaxxed is on the card (…). Update the start-up parts now? |
 | `handheld/app.sh` | Updated. The new version takes effect at the next start. |
 | `handheld/app.sh` | The update did not finish. … Try again from the menu. |
-| `handheld/app.sh` | Remove RK3326 Studio? Every change it made is put back. Your pictures and play records stay. |
+| `handheld/app.sh` | Remove RetroMaxxed? Every change it made is put back. Your pictures and play records stay. |
 | `handheld/app.sh` | Adds start-up settings and one Tools entry. Nothing changes until you say yes. Install? |
 | `handheld/app.sh` | Installed. Settings take effect at the next start. Change them in the desktop app. |
 | `handheld/app.sh` | Nothing was installed. |
-| `handheld/app.sh` | RK3326 Studio adds settings that apply at every start: start-up volume, background pictures, and recording of games that drop back to the menu. It also adds one entry to the Tools menu. Nothing changes until you say yes. |
+| `handheld/app.sh` | RetroMaxxed adds settings that apply at every start: start-up volume, background pictures, and recording of games that drop back to the menu. It also adds one entry to the Tools menu. Nothing changes until you say yes. |
 | `handheld/app.sh` | Installed. Your settings take effect at the next start. Settings are changed in the desktop app. |
 | `handheld/app.sh` | Nothing was installed. |
 | `handheld/app.sh` | Choose an item. B goes back. More below: scroll down. |
 | `handheld/app.sh` | Choose an item. B goes back. |
-| `handheld/app.sh` | Nothing was changed. You will be asked again the next time you open RK3326 Studio. |
-| `handheld/app.sh` | RK3326 Studio was asked to remove itself. Remove it now? |
+| `handheld/app.sh` | Nothing was changed. You will be asked again the next time you open RetroMaxxed. |
+| `handheld/app.sh` | RetroMaxxed was asked to remove itself. Remove it now? |
 | `handheld/screens/10-leaderboard.sh` | Leaderboard |
 | `handheld/screens/20-badges.sh` | Badges |
 | `handheld/screens/40-clean-up.sh` | Nothing to clear. No game has a play count or a last-played date yet. |
 | `handheld/screens/40-clean-up.sh` | Last played |
 | `handheld/screens/40-clean-up.sh` | Clear last played for … games? Only the last-played date and play count go. Games the app has timed keep their counts. |
 | `handheld/screens/40-clean-up.sh` | Nothing was changed. |
-| `handheld/screens/40-clean-up.sh` | The RK3326 Studio folder is missing. Nothing was changed. |
+| `handheld/screens/40-clean-up.sh` | The rk3326-studio folder is missing. Nothing was changed. |
 | `handheld/screens/40-clean-up.sh` | It clears at the next start, before the game list loads. Restart the handheld now? |
 | `handheld/screens/40-clean-up.sh` | Please restart the handheld yourself. |
 | `handheld/screens/40-clean-up.sh` | The clear will happen at the next start. |
-| `handheld/screens/45-save-copies.sh` | Install RK3326 Studio first. Then saves can be brought back from here. |
+| `handheld/screens/45-save-copies.sh` | Install RetroMaxxed first. Then saves can be brought back from here. |
 | `handheld/screens/45-save-copies.sh` | No save copies yet. They are made when a game ends, and at each start, once Save copies is on in the desktop app. |
 | `handheld/screens/45-save-copies.sh` | No save copies yet. |
 | `handheld/screens/45-save-copies.sh` | Choose a game. B goes back. |
@@ -325,7 +325,7 @@ Every text the handheld shows in a dialog: menu entries, questions, messages and
 | `handheld/screens/60-find-game.sh` | Pick a first letter, or Played lately. B goes back. |
 | `handheld/screens/60-find-game.sh` | The game list could not be made or saved on the card. Nothing was changed. |
 | `handheld/screens/60-find-game.sh` | No games were found in the games folders. Check that the console folders are on the card. |
-| `handheld/screens/60-tester.sh` | The test is finished. The result was saved to RK3326 Studio's folder, as handheld-test.txt. |
+| `handheld/screens/60-tester.sh` | The test is finished. The result was saved to the rk3326-studio folder, as handheld-test.txt. |
 | `handheld/screens/60-tester.sh` | The test is finished, but the result could not be saved. Nothing else was changed. |
 | `handheld/screens/60-tester.sh` | This test needs evtest, which this system does not have. Nothing was changed. |
 | `handheld/screens/60-tester.sh` | No button device was found on this system, so this test can't run here. Nothing was changed. |
@@ -364,7 +364,7 @@ Every text the handheld shows in a dialog: menu entries, questions, messages and
 | `handheld/screens/65-find-duplicates.sh` | Put away games (…) |
 | `handheld/screens/65-find-duplicates.sh` | The games could not be read. Nothing was changed. |
 | `handheld/screens/55-facts.sh` | Facts for the project |
-| `handheld/screens/55-facts.sh` | The file is on the games card, in the RK3326 Studio folder. Open the desktop app to copy it. Nothing was sent. |
+| `handheld/screens/55-facts.sh` | The file is on the games card, in the rk3326-studio folder. Open the desktop app to copy it. Nothing was sent. |
 | `handheld/screens/55-facts.sh` | The facts file couldn't be written to the card. Nothing was sent. Try again later. |
 
 ## Likely entry in lists (handheld)

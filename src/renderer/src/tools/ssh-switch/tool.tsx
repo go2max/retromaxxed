@@ -200,7 +200,7 @@ function SshSwitch({ driveId, run }: ToolScreenProps) {
             {compare.matched ? (
               <p className="muted small">The handheld reported the same code.</p>
             ) : (
-              <p className="muted small">Compare this code with Status in RK3326 Studio on the handheld. Only go on if they are the same.</p>
+              <p className="muted small">Compare this code with Status in RetroMaxxed on the handheld. Only go on if they are the same.</p>
             )}
             <div className="inline-actions">
               <button type="button" className="outline" onClick={() => setCompare(null)}>Cancel</button>

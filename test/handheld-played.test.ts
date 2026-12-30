@@ -161,7 +161,7 @@ function env(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
 function runApp(answers: string[]) {
   writeFileSync(join(base, 'answers'), answers.join('\n') + (answers.length ? '\n' : ''))
   writeFileSync(join(base, 'dialog.log'), '')
-  const r = spawnSync('bash', [join(fs, 'roms/tools/RK3326 Studio.sh')], { env: env(), encoding: 'utf8', timeout: 60000 })
+  const r = spawnSync('bash', [join(fs, 'roms/tools/RetroMaxxed.sh')], { env: env(), encoding: 'utf8', timeout: 60000 })
   return { status: r.status, out: r.stdout + r.stderr, log: readFileSync(join(base, 'dialog.log'), 'utf8') }
 }
 
@@ -233,7 +233,7 @@ describe.skipIf(!linux)('plays, leaderboard and clearing last played', () => {
     writeFileSync(join(fs, 'sys/power/suspend_stats/success'), '3\n')
     put('home/ark/.emulationstation/es_settings.cfg', '<string name="ThemeSet" value="none" />\n')
     expect(await installHelper(drive(), 'technical')).toEqual({ status: 'done' })
-    const r = bashFile(join(fs, 'roms/tools/RK3326 Studio.sh'), [])
+    const r = bashFile(join(fs, 'roms/tools/RetroMaxxed.sh'), [])
     expect(r.status).toBe(0)
     put('roms/rk3326-studio/settings.conf', 'format=1\nhelp=technical\nvolume=\nbackgrounds=off\nscreensaver=0\nrecordGames=1\n')
   })

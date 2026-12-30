@@ -51,7 +51,7 @@ async function allFaultsCard(): Promise<{ drive: Drive; vault: string }> {
   await writeFile(join(games, 'rk3326-studio', 'settings.conf'), 'timezone=Europe/London\n')
   // The autosave reading the handheld writes at each start (boot.sh): 0 means saves only on closing.
   await writeFile(join(games, 'rk3326-studio', 'helper.json'), JSON.stringify({ format: 1, autosave: 0 }))
-  await writeFile(join(games, 'tools', 'RK3326 Studio.sh'), '# Version: 0.3.0\n# RK3326 Studio\n')
+  await writeFile(join(games, 'tools', 'RetroMaxxed.sh'), '# Version: 0.3.0\n# RetroMaxxed\n')
   const size = 8 * 1024 * 1024 * 1024
   const drive: Drive = {
     id: 'made-up-all-faults',

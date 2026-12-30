@@ -70,7 +70,7 @@ describe('checkCardAccess: what each open error means on a Mac', () => {
 describe('the words and the one address', () => {
   it('the page sentence says what to do and that nothing was written', () => {
     expect(NOT_PERMITTED_TEXT).toBe(
-      "Your Mac didn't let this app use the card. Open System Settings, Privacy & Security, Files and Folders, turn on Removable Volumes for RK3326 Studio, then try again. Nothing was written."
+      "Your Mac didn't let this app use the card. Open System Settings, Privacy & Security, Files and Folders, turn on Removable Volumes for RetroMaxxed, then try again. Nothing was written."
     )
   })
 
@@ -95,7 +95,7 @@ describe('the macOS usage text is in the build', () => {
     const mac = yml.slice(yml.indexOf('\nmac:'), yml.indexOf('\nlinux:'))
     expect(mac).toContain('extendInfo:')
     expect(mac).toContain(`NSRemovableVolumesUsageDescription: ${REMOVABLE_USAGE_TEXT}`)
-    expect(REMOVABLE_USAGE_TEXT).toBe('RK3326 Studio reads and writes the SD cards you choose.')
+    expect(REMOVABLE_USAGE_TEXT).toBe('RetroMaxxed reads and writes the SD cards you choose.')
   })
 
   it('the package workflow checks the built app\'s Info.plist for the key', async () => {

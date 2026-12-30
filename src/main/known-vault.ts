@@ -22,7 +22,9 @@ export const electronVault: KeyVault = {
   },
   open(sealed: Buffer): string {
     return safeStorage.decryptString(sealed)
-  }
+  },
+  // A Mac ties the key to the app's name. The name changed in 1.0.0, so a list kept under the old name can't be opened.
+  setAsideWhenUnopened: process.platform === 'darwin'
 }
 
 /** The kept list for this computer. Built when used, so importing this file costs nothing. */

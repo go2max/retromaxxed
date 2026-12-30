@@ -216,7 +216,7 @@ describe('checkPlace: refusals', () => {
   })
 
   it('refuses a folder inside the app itself', async () => {
-    const app = join(root, 'Apps', 'RK3326 Studio')
+    const app = join(root, 'Apps', 'RetroMaxxed')
     await mkdir(join(app, 'inside'), { recursive: true })
     expect(await checkPlace(join(app, 'inside'), rules({ appFolders: [app] }))).toEqual({ ok: false, reason: 'inside-app' })
   })

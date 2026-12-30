@@ -1,4 +1,4 @@
-# RK3326 Studio screen: Leaderboard
+# RetroMaxxed screen: Leaderboard
 # Licence: GPL-3.0-only
 # Version: @@HELPER_VERSION@@
 #

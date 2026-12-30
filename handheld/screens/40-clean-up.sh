@@ -1,4 +1,4 @@
-# RK3326 Studio screen: Clean up Last Played
+# RetroMaxxed screen: Clean up Last Played
 # Licence: GPL-3.0-only
 # Version: @@HELPER_VERSION@@
 #
@@ -61,7 +61,7 @@ screen_clean_up() {
     return 0
   fi
   if [ ! -d "$CARD" ] || [ -L "$CARD" ]; then
-    ui_msg "The RK3326 Studio folder is missing. Nothing was changed."
+    ui_msg "The rk3326-studio folder is missing. Nothing was changed."
     return 1
   fi
   printf 'clear\n' > "$CARD/last-played-request.tmp" && mv -f -- "$CARD/last-played-request.tmp" "$CARD/last-played-request"

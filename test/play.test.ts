@@ -55,7 +55,7 @@ async function writeHandheld(dir: string, mode: HandheldMode): Promise<void> {
   const zoneLine = zone && knownZones().includes(zone) ? zone : ''
   await mkdir(join(dir, 'tools'), { recursive: true })
   await mkdir(join(dir, 'rk3326-studio'), { recursive: true })
-  await writeFile(join(dir, 'tools', HELPER_FILE), '#!/bin/sh\n# RK3326 Studio helper\n')
+  await writeFile(join(dir, 'tools', HELPER_FILE), '#!/bin/sh\n# RetroMaxxed helper\n')
   const clock = mode === 'on' ? 'clock=1\n' : ''
   await writeFile(join(dir, 'rk3326-studio', 'settings.conf'), `format=1\ntimezone=${zoneLine}\n${clock}`)
 }

@@ -1,5 +1,7 @@
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { app, ipcMain } from 'electron'
-import { chooseSettingsPlace, canWriteFolder, type SettingsPlace } from '../core/settings-place'
+import { APP_FOLDER, OLD_APP_FOLDER, chooseSettingsPlace, canWriteFolder, pickFolderName, type SettingsPlace } from '../core/settings-place'
 
 let chosen: SettingsPlace | null = null
 
@@ -8,6 +10,9 @@ let chosen: SettingsPlace | null = null
  * app.whenReady, because Electron reads the user data folder early.
  */
 export function applySettingsPlace(): void {
+  // Electron names the user data folder after productName (RetroMaxxed). Pin it to the folder from before 1.0.0 when
+  // that one exists, so an upgrade finds the same settings. Set first: nothing reads userData before this.
+  app.setPath('userData', join(app.getPath('appData'), pickFolderName(OLD_APP_FOLDER, APP_FOLDER, existsSync, app.getPath('appData'))))
   const portableDir = process.env['PORTABLE_EXECUTABLE_DIR'] || null
   chosen = chooseSettingsPlace({ portableDir, perUserDir: app.getPath('userData'), canWrite: canWriteFolder })
   if (chosen.kind === 'next-to-app') app.setPath('userData', chosen.folder)

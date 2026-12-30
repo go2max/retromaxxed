@@ -28,7 +28,7 @@ Open **Move to a new system** in the app. It has seven steps. Do one step at a t
 - Use **Try a practice run** first. It checks every step against the card, and changes nothing.
 - **Cancel writing** stops the write. The card then has to be written again before it can start the system.
 - If the write stops part way, write it again to the same card before you use it.
-- On a Mac, the app may say "Your Mac didn't let this app use the card". Turn on Removable Volumes for RK3326 Studio in System Settings, Privacy & Security, Files and Folders, then try again. Nothing was written.
+- On a Mac, the app may say "Your Mac didn't let this app use the card". Turn on Removable Volumes for RetroMaxxed in System Settings, Privacy & Security, Files and Folders, then try again. Nothing was written.
 - Some projects advise a particular tool. dArkOSRE advises Rufus on Windows, USB Image Tool, or Raspberry Pi Imager, and advises against balenaEtcher.
 
 ## Step 6: the first start

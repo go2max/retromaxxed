@@ -12,7 +12,7 @@ import { put } from './saves-helpers'
 
 /* Tools put back from a whole-card copy (issue #386). The copy is a made-up exFAT partition (test/exfat-image.ts). */
 
-const HELPER = 'RK3326 Studio.sh'
+const HELPER = 'RetroMaxxed.sh'
 const HELPER_GOOD = Buffer.from('#!/bin/sh\n# the helper\necho "studio"\n'.repeat(40))
 const CARD_BYTES = 32_000_000_000
 const SERIAL = 0x1a2b3c4d

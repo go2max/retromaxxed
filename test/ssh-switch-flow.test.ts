@@ -107,7 +107,7 @@ describe('the view and the needs', () => {
     const { deps } = depsFor(fakeRun(), {}, { helper: async () => 'waiting' })
     const s = await makeFlow(deps).status()
     const app = s.needs.find((n) => n.id === 'app')!
-    expect(app.text).toBe('Open RK3326 Studio once from Tools on the handheld.')
+    expect(app.text).toBe('Open RetroMaxxed once from Tools on the handheld.')
     expect(app.action).toBeUndefined()
     expect(s.switchBlocked).toBe(false)
   })

@@ -1,5 +1,5 @@
 #!/bin/bash
-# RK3326 Studio: one power cut between two stages, with every feature on. Run by run.sh (section 6c).
+# RetroMaxxed: one power cut between two stages, with every feature on. Run by run.sh (section 6c).
 # Usage: stage-cut-case.sh <stop marker, e.g. before:emulators or after:ssh>
 # Env: WORK, SHIMLOG, CUTBASE (the install under the test root /., never changed), RESULTS (one line is appended).
 # The case: copy CUTBASE, write every feature on (settings, SSH, RetroAchievements), run the stage with the stop marker

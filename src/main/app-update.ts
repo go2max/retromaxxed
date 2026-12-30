@@ -38,8 +38,11 @@ export const SETTINGS_FILE = 'app-update.json'
 const FIRST_CHECK_MS = 20_000
 const RETRY_BUSY_MS = 10 * 60_000
 const JSON_LIMITS = { maxBytes: MAX_JSON_BYTES, stallMs: 15_000, overallMs: 20_000 }
-/** The installed Windows copy has this uninstaller in its folder. The NSIS installer always writes it there. */
-const WINDOWS_UNINSTALLER = 'Uninstall RK3326 Studio.exe'
+/**
+ * The installed Windows copy has this uninstaller in its folder. The NSIS installer always writes it there. A copy
+ * installed as RK3326 Studio (0.1.0) has the old name, so both count.
+ */
+const WINDOWS_UNINSTALLERS = ['Uninstall RetroMaxxed.exe', 'Uninstall RK3326 Studio.exe']
 
 /** What the window may show. Versions and words only: no paths. */
 export type UpdateState =
@@ -81,7 +84,7 @@ let pendingVersion: string | null = null
 let updater: Updater | null = null
 let inPlace = false
 let fetchFn: FetchLike = (url, init) =>
-  net.fetch(url, { redirect: init.redirect, credentials: 'omit', signal: init.signal, headers: { accept: 'application/vnd.github+json', 'user-agent': 'RK3326-Studio' } })
+  net.fetch(url, { redirect: init.redirect, credentials: 'omit', signal: init.signal, headers: { accept: 'application/vnd.github+json', 'user-agent': 'RetroMaxxed' } })
 let testStallMs: number | null = null
 const current = parseVersion(app.getVersion()) ?? [0, 0, 0]
 
@@ -110,7 +113,7 @@ async function saveSettings(next: AppUpdateSettings): Promise<void> {
 function isInstalledWindows(): boolean {
   if (process.platform !== 'win32') return false
   if (process.env['PORTABLE_EXECUTABLE_FILE']) return false
-  return existsSync(join(dirname(app.getPath('exe')), WINDOWS_UNINSTALLER))
+  return WINDOWS_UNINSTALLERS.some((name) => existsSync(join(dirname(app.getPath('exe')), name)))
 }
 
 /** The AppImage that started this app, when its file and its folder can be written. Otherwise the page-only path. */

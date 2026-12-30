@@ -1,5 +1,5 @@
 #!/bin/bash
-# RK3326 Studio: one power-cut case, run by run.sh (section 6b). Several run at once.
+# RetroMaxxed: one power-cut case, run by run.sh (section 6b). Several run at once.
 # Usage: power-cut-case.sh <kind> <label> [crash option]
 #   kind          install | ssh-on | ssh-off
 #   crash option  --setenv=RK3326_STUDIO_TEST_CRASH_LINE=N (a cut right after journal line N), or

@@ -115,8 +115,8 @@ jobs:
           New-Item -ItemType Directory -Force smoke | Out-Null
           $report = Join-Path $env:TEMP 'rk3326-self-check.json'
 
-          # The setup program ("RK3326-Studio-Setup-...") ends in the same way, so it is left out here.
-          $portable = Get-ChildItem dist -Filter 'RK3326-Studio-*-win-x64.exe' | Where-Object { $_.Name -notlike 'RK3326-Studio-Setup-*' } | Select-Object -First 1
+          # The setup program ("RetroMaxxed-Setup-...") ends in the same way, so it is left out here.
+          $portable = Get-ChildItem dist -Filter 'RetroMaxxed-*-win-x64.exe' | Where-Object { $_.Name -notlike 'RetroMaxxed-Setup-*' } | Select-Object -First 1
           $zip = Get-ChildItem dist -Filter '*-win-x64.zip' | Select-Object -First 1
           if (-not $portable -or -not $zip) { throw 'the Windows downloads were not built' }
           $unpacked = Join-Path $env:RUNNER_TEMP 'win-zip'
@@ -145,7 +145,7 @@ jobs:
           mkdir -p smoke
           report="$(node -p "require('os').tmpdir()")/rk3326-self-check.json"
           for arch in arm64 x64; do
-            zip=$(ls dist/RK3326-Studio-*-mac-$arch.zip)
+            zip=$(ls dist/RetroMaxxed-*-mac-$arch.zip)
             dir="$RUNNER_TEMP/mac-$arch"
             rm -rf "$dir"
             mkdir -p "$dir"
@@ -190,7 +190,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: RK3326-Studio-${{ matrix.name }}
+          name: RetroMaxxed-${{ matrix.name }}
           path: |
             dist/*.exe
             dist/*.zip

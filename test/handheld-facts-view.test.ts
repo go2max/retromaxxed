@@ -7,7 +7,7 @@ import { factsView, FACTS_FILE, MAX_FACTS_BYTES } from '../src/core/handheld-fac
 import { factsWords } from '../src/renderer/src/handheld/ProjectFacts'
 import type { Drive } from '../src/core/types'
 
-const HEAD = 'RK3326 Studio facts for the project\nApp version: 0.3.0\n'
+const HEAD = 'RetroMaxxed facts for the project\nApp version: 0.3.0\n'
 const GOOD = `${HEAD}Kernel version: 4.4.189\nLines left out to keep private things out: 2\n`
 
 describe('the facts file text', () => {

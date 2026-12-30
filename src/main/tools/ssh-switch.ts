@@ -110,7 +110,7 @@ export function sshActions(env: SshToolEnv): Record<string, ToolAction> {
     const outcome = await context.change(() => installHelper(context.drive))
     await context.record({
       action: 'helper',
-      title: 'RK3326 Studio app on the handheld card',
+      title: 'RetroMaxxed app on the handheld card',
       items: [],
       result: outcome.status === 'done' ? 'done' : 'failed',
       ...(outcome.status === 'done' ? {} : { reason: 'The handheld app could not be added.' })

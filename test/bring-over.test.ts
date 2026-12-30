@@ -895,7 +895,7 @@ describe('planBring and bringOver', () => {
 
     const empty = join(root, 'no-copy-here')
     await mkdir(empty, { recursive: true })
-    expect((await planBring({ kind: 'folder', folder: empty }, fresh.drive)).refusal).toMatch(/no copy made by RK3326 Studio/)
+    expect((await planBring({ kind: 'folder', folder: empty }, fresh.drive)).refusal).toMatch(/no copy made by RetroMaxxed/)
   })
 
   it('says a saved copy that never finished is not finished, and brings only what it has', async () => {

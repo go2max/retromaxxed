@@ -217,7 +217,7 @@ function runApp(answers: string[], extra: Record<string, string> = {}, withEvtes
   const out = join(base, 'app.out')
   writeFileSync(out, '')
   const fd = openSync(out, 'w')
-  const r = spawnSync('bash', [join(fs, 'roms', 'tools', 'RK3326 Studio.sh')], {
+  const r = spawnSync('bash', [join(fs, 'roms', 'tools', 'RetroMaxxed.sh')], {
     env: env(extra, fullPath(withEvtest)), stdio: ['ignore', fd, fd], timeout: 30000
   })
   closeSync(fd)
@@ -404,7 +404,7 @@ d('Test this handheld screen', () => {
 
   it('a kill half way (TERM) stops the reader, puts the console back, and writes no result', async () => {
     await installed()
-    const child = spawn('bash', [join(fs, 'roms', 'tools', 'RK3326 Studio.sh')], {
+    const child = spawn('bash', [join(fs, 'roms', 'tools', 'RetroMaxxed.sh')], {
       env: env({ RK3326_STUDIO_TEST_IDLE_SECONDS: '60' }, fullPath()), stdio: 'ignore'
     })
     children.push(child)

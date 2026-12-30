@@ -1,5 +1,5 @@
 #!/bin/sh
-# RK3326 Studio: stand-in for systemctl, used ONLY inside the real-Debian test container.
+# RetroMaxxed: stand-in for systemctl, used ONLY inside the real-Debian test container.
 # systemd cannot run as PID 1 in that container (no system bus on the test host), so the real systemctl cannot
 # talk to a manager. This stand-in does what the handheld scripts ask of it, the way systemd does on disk:
 #   enable / disable   add or remove the link in <target>.wants/ made from the unit's [Install] WantedBy=
@@ -59,5 +59,5 @@ case "$cmd" in
     u=$(echo $units | cut -d' ' -f1)
     if [ -n "$(wants_links "$u")" ]; then echo enabled; exit 0; fi
     echo disabled; exit 1 ;;
-  *) echo "systemctl stand-in: $cmd is not used by RK3326 Studio" >&2; exit 1 ;;
+  *) echo "systemctl stand-in: $cmd is not used by RetroMaxxed" >&2; exit 1 ;;
 esac

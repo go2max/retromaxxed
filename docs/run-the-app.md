@@ -1,6 +1,6 @@
-# Run RK3326 Studio without installing it
+# Run RetroMaxxed without installing it
 
-RK3326 Studio can be run straight from a download. You do not need Node.js or any other tool. Nothing in these downloads is signed by a known developer (see the warnings below), so Windows and macOS will show a warning the first time you open them.
+RetroMaxxed can be run straight from a download. You do not need Node.js or any other tool. Nothing in these downloads is signed by a known developer (see the warnings below), so Windows and macOS will show a warning the first time you open them.
 
 ## Download
 
@@ -13,9 +13,9 @@ The downloads are built by the **Package** workflow in GitHub Actions.
 
 | Your computer | Download | What to do with it |
 | --- | --- | --- |
-| Windows | `RK3326-Studio-Windows` | The `.exe` is the portable app: run it, no install. The `.zip` holds the same app in a folder. |
-| Mac | `RK3326-Studio-macOS` | Unzip it, then the `.zip` inside holds the app. Use the **arm64** file for Apple silicon (Apple menu, About This Mac, shows "Chip Apple M…") and the **x64** file for Intel Macs. |
-| Linux | `RK3326-Studio-Linux` | The `.AppImage` file. Make it runnable (`chmod +x`), then run it. |
+| Windows | `RetroMaxxed-Windows` | The `.exe` is the portable app: run it, no install. The `.zip` holds the same app in a folder. |
+| Mac | `RetroMaxxed-macOS` | Unzip it, then the `.zip` inside holds the app. Use the **arm64** file for Apple silicon (Apple menu, About This Mac, shows "Chip Apple M…") and the **x64** file for Intel Macs. |
+| Linux | `RetroMaxxed-Linux` | The `.AppImage` file. Make it runnable (`chmod +x`), then run it. |
 
 GitHub wraps each artifact in its own zip file. Unzip the artifact first, then unzip or run what is inside it.
 
@@ -35,13 +35,13 @@ Do not turn SmartScreen off to get past this. Only run the file if you downloade
 
 ## Mac: "cannot be opened because Apple cannot check it"
 
-macOS may say **"RK3326 Studio" can't be opened because Apple cannot check it for malicious software**, or that the app is from an unidentified developer.
+macOS may say **"RetroMaxxed" can't be opened because Apple cannot check it for malicious software**, or that the app is from an unidentified developer.
 
 Apple's steps for an app that is not signed by Apple (checked on Apple's support page "Open a Mac app from an unknown developer", on 29 December 2026):
 
 1. Try to open the app once. Close the message.
 2. Open **System Settings**, then **Privacy & Security** in the sidebar. Scroll down.
-3. In the **Security** section, click **Open Anyway** next to the message about RK3326 Studio. The button stays available for about an hour after the first try. If it has gone, try to open the app again.
+3. In the **Security** section, click **Open Anyway** next to the message about RetroMaxxed. The button stays available for about an hour after the first try. If it has gone, try to open the app again.
 4. Enter your login password, then click **OK**. Next time, double-clicking the app opens it.
 
 Only do this for an app you downloaded from the project's GitHub page. Do not turn off Gatekeeper or the security settings for every app. Apple advises against it.
@@ -52,7 +52,7 @@ Why it appears: Gatekeeper checks that apps are signed by a known developer and 
 
 Moving the app to the Applications folder first is fine and does not change this.
 
-The warning can also say the app is "damaged". That is usually the same unsigned download, not a broken file. If you are comfortable with Terminal and understand the trade-off, you can remove the download flag from the app with `xattr -dr com.apple.quarantine "/path/to/RK3326 Studio.app"`. That turns off the check Gatekeeper makes on files you downloaded, for that app only.
+The warning can also say the app is "damaged". That is usually the same unsigned download, not a broken file. If you are comfortable with Terminal and understand the trade-off, you can remove the download flag from the app with `xattr -dr com.apple.quarantine "/path/to/RetroMaxxed.app"`. That turns off the check Gatekeeper makes on files you downloaded, for that app only.
 
 ## Linux
 
@@ -70,4 +70,4 @@ The app can check GitHub for a newer version. When it starts it does this by its
 
 ## Settings, backups and history
 
-The only settings file is the update switch (`app-update.json` in the app's data folder). Backups go to `Documents/RK3326 Studio/Backups` on this computer, unless you choose another folder in the Backup tab ("Where backups are kept"). Some sync folders (Dropbox, iCloud, Google Drive) are fine; a card or removable drive is refused. The change history for a card is kept on that card, in its `.rk3326-studio` folder. These downloads work the same way as an installed copy.
+The only settings file is the update switch (`app-update.json` in the app's data folder). Backups go to `Documents/RetroMaxxed/Backups` on this computer (or `Documents/RK3326 Studio/Backups` when that folder was made before 1.0.0), unless you choose another folder in the Backup tab ("Where backups are kept"). Some sync folders (Dropbox, iCloud, Google Drive) are fine; a card or removable drive is refused. The change history for a card is kept on that card, in its `.rk3326-studio` folder. These downloads work the same way as an installed copy.

@@ -47,7 +47,7 @@ export function cleanCollectionName(raw: unknown): NameResult {
 /** The text of a list file. Paths are card-relative and checked; a path that would read as a list line is refused. */
 export function serialiseList(name: string, tagId: string | null, paths: string[]): string {
   const lines = [
-    '# RK3326 Studio collection. Plain lines; nothing here is run.',
+    '# RetroMaxxed collection. Plain lines; nothing here is run.',
     `format=${LIST_FORMAT}`,
     `name=${name}`,
     `tag=${tagId ?? '-'}`,

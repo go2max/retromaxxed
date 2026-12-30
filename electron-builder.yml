@@ -2,8 +2,8 @@
 # Nothing here is signed by a known developer or notarized. Expect warnings; see docs/run-the-app.md.
 # The publish block only names where the in-place updates come from (latest*.yml files); nothing is uploaded from here.
 appId: io.github.go2max.rk3326-studio
-productName: RK3326 Studio
-artifactName: RK3326-Studio-${version}-${os}-${arch}.${ext}
+productName: RetroMaxxed
+artifactName: RetroMaxxed-${version}-${os}-${arch}.${ext}
 directories:
   output: dist
   buildResources: build
@@ -24,7 +24,7 @@ afterPack: scripts/after-pack.cjs
 publish:
   provider: github
   owner: go2max
-  repo: rk3326-studio
+  repo: retromaxxed
   releaseType: draft
 win:
   target:
@@ -37,7 +37,7 @@ win:
       arch: [x64]
   signAndEditExecutable: false
 nsis:
-  artifactName: RK3326-Studio-Setup-${version}-${os}-${arch}.${ext}
+  artifactName: RetroMaxxed-Setup-${version}-${os}-${arch}.${ext}
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
@@ -56,11 +56,11 @@ mac:
   hardenedRuntime: false
   # macOS asks once for removable volumes; this sentence is the reason shown in that question (issue 365).
   extendInfo:
-    NSRemovableVolumesUsageDescription: RK3326 Studio reads and writes the SD cards you choose.
+    NSRemovableVolumesUsageDescription: RetroMaxxed reads and writes the SD cards you choose.
   category: public.app-category.utilities
 linux:
   # Spelled out: the AppImage would otherwise be named x86_64, and the release check expects x64.
-  artifactName: RK3326-Studio-${version}-${os}-x64.${ext}
+  artifactName: RetroMaxxed-${version}-${os}-x64.${ext}
   target:
     - target: AppImage
       arch: [x64]

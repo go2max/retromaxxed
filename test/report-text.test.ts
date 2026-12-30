@@ -45,7 +45,7 @@ describe('reportText', () => {
   })
 
   it('states the version on the first line of a real card', () => {
-    expect(reportText(handMade(), info).split('\n')[0]).toBe('RK3326 Studio 1.2.3 card report')
+    expect(reportText(handMade(), info).split('\n')[0]).toBe('RetroMaxxed 1.2.3 card report')
   })
 
   it('covers the main facts about the sample card', async () => {

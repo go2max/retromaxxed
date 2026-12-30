@@ -187,7 +187,7 @@ function run(file: string, args: string[], extra: Record<string, string> = {}) {
 }
 
 /** Runs the app with these dialog answers, in order. Returns the exit status and everything the fake dialog logged. */
-function runApp(answers: string[], rel = 'roms/tools/RK3326 Studio.sh', extra: Record<string, string> = {}) {
+function runApp(answers: string[], rel = 'roms/tools/RetroMaxxed.sh', extra: Record<string, string> = {}) {
   writeFileSync(join(base, 'answers'), answers.join('\n') + (answers.length ? '\n' : ''))
   writeFileSync(join(base, 'dialog.log'), '')
   const r = run(join(fs, rel), [], extra)
@@ -195,7 +195,7 @@ function runApp(answers: string[], rel = 'roms/tools/RK3326 Studio.sh', extra: R
 }
 
 function helperPath(): string {
-  return join(fs, 'roms', 'tools', 'RK3326 Studio.sh')
+  return join(fs, 'roms', 'tools', 'RetroMaxxed.sh')
 }
 
 function boot(stage: string, extra: Record<string, string> = {}) {
@@ -225,7 +225,7 @@ function baseCard(): void {
 async function installed(settings = 'volume=40\nbackgrounds=every-start\nscreensaver=1\nrecordGames=1\n'): Promise<void> {
   const outcome = await installHelper(drive(), 'technical')
   expect(outcome).toEqual({ status: 'done' })
-  put('roms/rk3326-studio/settings.conf', `# RK3326 Studio settings.\nformat=1\nhelp=technical\n${settings}`)
+  put('roms/rk3326-studio/settings.conf', `# RetroMaxxed settings.\nformat=1\nhelp=technical\n${settings}`)
   put('roms/rk3326-studio/backgrounds/one pic.png', png('PIC-ONE'))
   put('roms/rk3326-studio/backgrounds/two\'q "x".png', png('PIC-TWO'))
   // The installed helper must have been written from the bundle.
@@ -381,7 +381,7 @@ d('start-up helper scripts', () => {
     const r = run(helperPath(), [])
     expect(r.status).toBe(0)
     expect(treeHash()).toBe(before)
-    expect(exists('roms/tools/RK3326 Studio.sh')).toBe(false)
+    expect(exists('roms/tools/RetroMaxxed.sh')).toBe(false)
   })
 
   it('removal restores a changed theme file and the settings, then removes the helper', async () => {
@@ -416,7 +416,7 @@ d('start-up helper scripts', () => {
     await requestRemoval(drive())
     const r1 = run(helperPath(), [], { FAKE_KILL_ON: 'disable' })
     expect(r1.status).not.toBe(0)
-    expect(exists('roms/tools/RK3326 Studio.sh')).toBe(true)
+    expect(exists('roms/tools/RetroMaxxed.sh')).toBe(true)
     const r2 = run(helperPath(), [])
     expect(r2.status).toBe(0)
     expect(readFileSync(join(fs, 'roms/themes/es-theme-test/art/bg.png')).equals(png('ORIGINAL'))).toBe(true)
@@ -476,7 +476,7 @@ d('start-up helper scripts', () => {
     await requestRemoval(drive())
     const r1 = run(helperPath(), [], { FAKE_KILL_ON: 'daemon-reload' })
     expect(r1.status).not.toBe(0)
-    expect(exists('roms/tools/RK3326 Studio.sh')).toBe(true)
+    expect(exists('roms/tools/RetroMaxxed.sh')).toBe(true)
     expect(run(helperPath(), []).status).toBe(0)
     expect(treeHash()).toBe(before)
   })
@@ -486,20 +486,20 @@ d('start-up helper scripts', () => {
     // A symlink stands in for the bind mount: /opt/system/Tools is the same folder as /roms/tools.
     mkdirSync(join(fs, 'opt', 'system'), { recursive: true })
     symlinkSync(join(fs, 'roms', 'tools'), join(fs, 'opt', 'system', 'Tools'))
-    const r = run(join(fs, 'opt', 'system', 'Tools', 'RK3326 Studio.sh'), [])
+    const r = run(join(fs, 'opt', 'system', 'Tools', 'RetroMaxxed.sh'), [])
     expect(r.status).toBe(0)
     expect(r.stdout + r.stderr).not.toContain('must be run from')
     expect(exists('usr/local/bin/rk3326-studio-boot')).toBe(true)
     // The app's own screens find the card the same way.
     put('roms/rk3326-studio/plays.jsonl', '{"v":1,"game":"snes/A.sfc","t":null,"s":30}\n')
-    const board = runApp(['menu:Leaderboard', 'cancel'], 'opt/system/Tools/RK3326 Studio.sh')
+    const board = runApp(['menu:Leaderboard', 'cancel'], 'opt/system/Tools/RetroMaxxed.sh')
     expect(board.log).toContain('snes/A.sfc')
   })
 
   it('refuses to run from a tools folder that is not on the games card', async () => {
     mkdirSync(join(fs, 'elsewhere', 'tools'), { recursive: true })
-    writeFileSync(join(fs, 'elsewhere', 'tools', 'RK3326 Studio.sh'), buildHelper())
-    const r = run(join(fs, 'elsewhere', 'tools', 'RK3326 Studio.sh'), [])
+    writeFileSync(join(fs, 'elsewhere', 'tools', 'RetroMaxxed.sh'), buildHelper())
+    const r = run(join(fs, 'elsewhere', 'tools', 'RetroMaxxed.sh'), [])
     expect(r.status).not.toBe(0)
     expect(r.stdout + r.stderr).toContain('games card')
   })
@@ -581,14 +581,14 @@ d('start-up helper scripts', () => {
   it('the scripts carry the same version as the app', async () => {
     await installed()
     const { HELPER_VERSION } = await import('../src/core/handheld')
-    for (const rel of ['usr/local/bin/rk3326-studio-boot', 'home/ark/.emulationstation/scripts/game-start/rk3326-studio.sh', 'home/ark/.emulationstation/scripts/game-end/rk3326-studio.sh', 'roms/tools/RK3326 Studio.sh']) {
+    for (const rel of ['usr/local/bin/rk3326-studio-boot', 'home/ark/.emulationstation/scripts/game-start/rk3326-studio.sh', 'home/ark/.emulationstation/scripts/game-end/rk3326-studio.sh', 'roms/tools/RetroMaxxed.sh']) {
       expect(read(rel)).toContain(`# Version: ${HELPER_VERSION}\n`)
     }
   })
 
   it('leaves exactly one entry in the Tools menu after install', async () => {
     await installed()
-    expect(readdirSync(join(fs, 'roms', 'tools'))).toEqual(['RK3326 Studio.sh'])
+    expect(readdirSync(join(fs, 'roms', 'tools'))).toEqual(['RetroMaxxed.sh'])
   })
 
   it('first run explains in one screen, asks yes or no, and says it takes effect at the next start', async () => {
@@ -596,7 +596,7 @@ d('start-up helper scripts', () => {
     expect(await installHelper(drive(), 'technical')).toEqual({ status: 'done' })
     const r = runApp([])
     expect(r.status).toBe(0)
-    expect(r.log).toContain('Install RK3326 Studio now?')
+    expect(r.log).toContain('Install RetroMaxxed now?')
     expect(r.log).toContain('take effect at the next start')
     expect(exists('usr/local/bin/rk3326-studio-boot')).toBe(true)
   })
@@ -625,7 +625,7 @@ d('start-up helper scripts', () => {
     const r = runApp(['ok', 'no'])
     expect(r.status).toBe(0)
     expect(exists('usr/local/bin/rk3326-studio-boot')).toBe(false)
-    expect(readdirSync(join(fs, 'roms', 'tools'))).toEqual(['RK3326 Studio.sh'])
+    expect(readdirSync(join(fs, 'roms', 'tools'))).toEqual(['RetroMaxxed.sh'])
     expect(treeHash()).toBe(before)
   })
 
@@ -637,7 +637,7 @@ d('start-up helper scripts', () => {
       expect(r.log).toContain(item)
     }
     expect(r.log).not.toContain('Update')
-    expect(r.log).not.toContain('Install RK3326 Studio now?')
+    expect(r.log).not.toContain('Install RetroMaxxed now?')
   })
 
   it('Update is offered only when this copy is newer than the installed one', async () => {
@@ -679,7 +679,7 @@ d('start-up helper scripts', () => {
     expect(r.status).toBe(0)
     expect(r.log).toContain('--defaultno')
     expect(exists('usr/local/bin/rk3326-studio-boot')).toBe(true)
-    expect(exists('roms/tools/RK3326 Studio.sh')).toBe(true)
+    expect(exists('roms/tools/RetroMaxxed.sh')).toBe(true)
   })
 
   it('Clean up Last Played asks, writes the request, and offers a restart', async () => {
@@ -766,9 +766,9 @@ d('start-up helper scripts', () => {
 
   it('box sizes follow the measured screen: 45 by 17 gives 41 by 15, and 64 by 24 gives 60 by 16', async () => {
     await installHelper(drive(), 'technical')
-    const small = runApp(['ok', 'no', 'ok'], 'roms/tools/RK3326 Studio.sh', { FAKE_STTY_SIZE: '17 45' })
+    const small = runApp(['ok', 'no', 'ok'], 'roms/tools/RetroMaxxed.sh', { FAKE_STTY_SIZE: '17 45' })
     expect(small.log).toMatch(/\t15\t41\n/)
-    const big = runApp(['ok', 'no', 'ok'], 'roms/tools/RK3326 Studio.sh', { FAKE_STTY_SIZE: '24 64' })
+    const big = runApp(['ok', 'no', 'ok'], 'roms/tools/RetroMaxxed.sh', { FAKE_STTY_SIZE: '24 64' })
     expect(big.log).toMatch(/\t16\t60\n/)
   })
 
@@ -794,7 +794,7 @@ d('start-up helper scripts', () => {
     await installHelper(drive(), 'technical')
     writeFileSync(join(base, 'answers'), 'hang\n')
     writeFileSync(join(base, 'dialog.log'), '')
-    const child = spawn('bash', [join(fs, 'roms/tools/RK3326 Studio.sh')], { env: env(), detached: true, stdio: 'ignore' })
+    const child = spawn('bash', [join(fs, 'roms/tools/RetroMaxxed.sh')], { env: env(), detached: true, stdio: 'ignore' })
     const started = Date.now()
     while (!(existsSync(log) && readFileSync(log, 'utf8').includes('dialog msgbox')) && Date.now() - started < 10000) {
       await new Promise((r) => setTimeout(r, 50))
@@ -1198,7 +1198,7 @@ d('theme in the start-up script', () => {
       const r = runApp(['ok', 'yes', 'ok'])
       expect(r.status).toBe(0)
       expect(r.log).not.toContain(QUESTION)
-      expect(r.log).toContain('Install RK3326 Studio now?')
+      expect(r.log).toContain('Install RetroMaxxed now?')
       expect(r.log).toContain('--defaultno')
     })
 
@@ -1300,7 +1300,7 @@ d('theme in the start-up script', () => {
       const install = async (how: 'auto' | 'technical') => {
         rmSync(join(fs, 'usr'), { recursive: true, force: true })
         rmSync(join(fs, 'roms', 'rk3326-studio'), { recursive: true, force: true })
-        rmSync(join(fs, 'roms', 'tools', 'RK3326 Studio.sh'), { force: true })
+        rmSync(join(fs, 'roms', 'tools', 'RetroMaxxed.sh'), { force: true })
         rmSync(join(fs, 'home', 'ark', '.emulationstation'), { recursive: true, force: true })
         expect(await installHelper(drive(), how)).toEqual({ status: 'done' })
         const r = how === 'auto' ? runApp(['yes']) : runApp(['ok', 'yes', 'ok'])
@@ -1394,7 +1394,7 @@ d('theme in the start-up script', () => {
       const r = runApp(['ok'])
       expect(r.status).toBe(1)
       expect(r.log).toContain("This handheld can't write to its card right now. Games can't save either.")
-      expect(r.log).toContain('Take the card to your computer and open RK3326 Studio.')
+      expect(r.log).toContain('Take the card to your computer and open RetroMaxxed.')
       expect(r.log).not.toContain('Install')
       expect(exists('usr/local/bin/rk3326-studio-boot')).toBe(false)
       // The one change allowed is the note on the Linux side, which says why.

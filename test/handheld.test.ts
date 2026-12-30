@@ -107,7 +107,7 @@ describe('the bundled app', () => {
     for (const file of files) {
       const text = await readFile(file, 'utf8')
       expect(text, file).not.toContain('\r')
-      expect(text.split('\n').slice(0, 4).join('\n'), file).toMatch(/RK3326 Studio/)
+      expect(text.split('\n').slice(0, 4).join('\n'), file).toMatch(/RetroMaxxed/)
       expect(text, file).toMatch(/Licence: GPL-3\.0-only/)
       expect(text, file).toContain('# Version: @@HELPER_VERSION@@')
     }
@@ -194,7 +194,7 @@ describe('installing on the card', () => {
     await mkdir(join(games, 'tools'), { recursive: true })
     expect(await installHelper(drive(), 'technical')).toEqual({ status: 'done' })
     expect(await readdir(join(games, 'tools'))).toEqual([HELPER_FILE])
-    expect(HELPER_FILE).toBe('RK3326 Studio.sh')
+    expect(HELPER_FILE).toBe('RetroMaxxed.sh')
   })
 
   it('a different file with the same name is never replaced', async () => {

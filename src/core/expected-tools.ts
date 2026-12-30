@@ -21,7 +21,7 @@ export interface ExpectedTool {
 }
 
 export const EXPECTED_TOOLS: readonly ExpectedTool[] = [
-  { name: 'RK3326 Studio.sh', why: 'the helper this app puts in the Tools menu on the handheld' }
+  { name: 'RetroMaxxed.sh', why: 'the helper this app puts in the Tools menu on the handheld' }
 ]
 
 export type ToolState = 'present' | 'missing' | 'cut-off' | 'unreadable'

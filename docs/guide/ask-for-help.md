@@ -34,6 +34,6 @@ The app removes these by pattern. A secret split across lines with no key word c
 
 ## Where to ask
 
-Post in the [device report form](https://github.com/go2max/rk3326-studio/issues/new?template=device-report.yml) on GitHub, and attach the card report or the zip you checked. Do not attach a game or a BIOS file.
+Post in the [device report form](https://github.com/go2max/retromaxxed/issues/new?template=device-report.yml) on GitHub, and attach the card report or the zip you checked. Do not attach a game or a BIOS file.
 
 *Checked against the app's code on 2026-12-30. Not tried on a real handheld yet.*

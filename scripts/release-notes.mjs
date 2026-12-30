@@ -13,7 +13,7 @@ const opt = (name, fallback = '') => {
 
 const tag = opt('--tag', process.env.GITHUB_REF_NAME || 'HEAD')
 const out = opt('--out', '')
-const repo = process.env.GITHUB_REPOSITORY || 'go2max/rk3326-studio'
+const repo = process.env.GITHUB_REPOSITORY || 'go2max/retromaxxed'
 const repoUrl = `https://github.com/${repo}`
 
 if (!/^[A-Za-z0-9._/-]{1,100}$/.test(tag) || tag.startsWith('-')) {

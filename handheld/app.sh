@@ -1,9 +1,9 @@
 #!/bin/bash
-# RK3326 Studio
+# RetroMaxxed
 # Licence: GPL-3.0-only
 # Version: @@HELPER_VERSION@@
 #
-# The handheld app. One entry in the Tools menu (tools/RK3326 Studio.sh on the games card, /roms/tools or /roms2/tools).
+# The handheld app. One entry in the Tools menu (tools/RetroMaxxed.sh on the games card, /roms/tools or /roms2/tools).
 # The first time, it explains itself, asks yes or no, and installs the start-up parts. After that it opens its menu:
 # Leaderboard, Badges, What next?, Clean up Last Played, Status, and Update (only when this copy is newer than the
 # installed parts), and Remove (with a question, default No). Settings are changed in the desktop app; here they are
@@ -15,10 +15,12 @@
 awk() { LC_ALL=C command awk "$@"; }
 
 FS="${RK3326_STUDIO_TEST_ROOT:-}"
-APP_NAME="RK3326 Studio"
+APP_NAME="RetroMaxxed"
 APP_VERSION="@@HELPER_VERSION@@"
 HELPER_VERSION="@@HELPER_VERSION@@"
-MARKER="RK3326 Studio"
+MARKER="RetroMaxxed"
+# The name the app had before 1.0.0 (RK3326 Studio). Files written by 0.1.0 carry it, so both count as ours.
+LEGACY_MARKER="RK3326 Studio"
 SELF="$0"
 TOOLS_DIR=$(cd "$(dirname "$SELF")" 2>/dev/null && pwd)
 # The Tools menu runs this from /opt/system/Tools, which is /roms/tools or /roms2/tools bind-mounted there. So the
@@ -50,7 +52,7 @@ HOOK_END="$ARK_HOME/.emulationstation/scripts/game-end/rk3326-studio.sh"
 # The handheld's own answer to "How much should the app do for you?", used when settings.conf has none (see read_help_answer).
 HELP_FILE="$CARD/help-level.txt"
 # Names this app used before it became one file. Removed only when they carry our marker.
-OLD_TOOL_NAMES=("RK3326 Studio Helper.sh" "RK3326 Studio Leaderboard.sh" "RK3326 Studio Clean Up Last Played.sh")
+OLD_TOOL_NAMES=("RK3326 Studio Helper.sh" "RK3326 Studio Leaderboard.sh" "RK3326 Studio Clean Up Last Played.sh" "RK3326 Studio.sh")
 # The screen and the buttons. dialog reads the d-pad and buttons through gptokeyb; nothing here asks for typing.
 TTY1="$FS/dev/tty1"
 UINPUT="$FS/dev/uinput"
@@ -163,7 +165,7 @@ start_ui() {
   # Only this binary counts: another program's gptokeyb is left alone, and not stopped.
   if ! pgrep -f "$GPTK_BIN" >/dev/null 2>&1; then
     write_key_file
-    "$GPTK_BIN" -1 "RK3326 Studio" -c "$KEYS_FILE" >/dev/null 2>&1 &
+    "$GPTK_BIN" -1 "RetroMaxxed" -c "$KEYS_FILE" >/dev/null 2>&1 &
     GPTK_PID=$!
     sleep 0.2
   fi
@@ -245,14 +247,14 @@ ui_check() {
   case "$1" in
     0|1|3|255) return 0 ;;
   esac
-  say "The screen could not be shown, so RK3326 Studio stops here. Nothing more was changed."
+  say "The screen could not be shown, so RetroMaxxed stops here. Nothing more was changed."
   exit 1
 }
 
 # The buttons can't be read: say so for a moment, then leave. No question is asked.
 cannot_read_buttons() {
   dialog --timeout 8 --backtitle "$APP_NAME" --title "$APP_NAME" \
-    --msgbox "The buttons can't be read on this screen, so RK3326 Studio can't be used here. Nothing was changed." 10 40 \
+    --msgbox "The buttons can't be read on this screen, so RetroMaxxed can't be used here. Nothing was changed." 10 40 \
     <"$UI_IN" >"$UI_OUT" 2>&1
   return 0
 }
@@ -362,7 +364,7 @@ note_copy_to_card() {
 card_reason() {
   case "$CARD_WRITE_REASON" in
     "") printf '%s' "" ;;
-    "the card is read-only") printf '%s' "The games card is read-only right now. Turn the handheld off, put the card in your computer and use Check card in RK3326 Studio." ;;
+    "the card is read-only") printf '%s' "The games card is read-only right now. Turn the handheld off, put the card in your computer and use Check card in RetroMaxxed." ;;
     *) printf 'The card: %s.' "$CARD_WRITE_REASON" ;;
   esac
 }
@@ -400,7 +402,7 @@ version_newer() {
 # Installed means the start-up script is ours AND the last install did not say it failed (helper.json "installed": false),
 # so a failed install is finished by opening the app again.
 installed() {
-  [ -f "$BOOT_BIN" ] && [ ! -L "$BOOT_BIN" ] && grep -q "$MARKER" "$BOOT_BIN" || return 1
+  [ -f "$BOOT_BIN" ] && [ ! -L "$BOOT_BIN" ] && grep -q -e "$MARKER" -e "$LEGACY_MARKER" "$BOOT_BIN" || return 1
   [ -f "$CARD/helper.json" ] && [ ! -L "$CARD/helper.json" ] && grep -q '"installed": false' "$CARD/helper.json" && return 1
   return 0
 }
@@ -438,7 +440,7 @@ install_failure_text() {
   case ",$ro," in *,ro,*) CARD_WRITE_REASON="the card is read-only" ;; esac
   why=$(card_reason)
   note_failure install >/dev/null
-  printf 'The install did not finish. The %s could not be written. %s Open RK3326 Studio again from the Tools menu to finish it.' "${INSTALL_PART:-start-up parts}" "$why"
+  printf 'The install did not finish. The %s could not be written. %s Open RetroMaxxed again from the Tools menu to finish it.' "${INSTALL_PART:-start-up parts}" "$why"
 }
 
 # Writes one journal line before the change it describes. Fields are tab separated.
@@ -453,7 +455,7 @@ journal() {
 # Writes a file of ours from text. Only replaces a file that already carries our name, and never one that is not ours.
 put_file() { # text dest mode root(yes|no)
   local text="$1" dest="$2" mode="$3" use_root="$4" dir tmp
-  if [ -e "$dest" ] && ! grep -q "$MARKER" "$dest" 2>/dev/null; then
+  if [ -e "$dest" ] && ! grep -q -e "$MARKER" -e "$LEGACY_MARKER" "$dest" 2>/dev/null; then
     say "Not changing $dest: it is not ours."
     return 1
   fi
@@ -491,9 +493,9 @@ put_file() { # text dest mode root(yes|no)
 # The start-up units. Their text is part of this file.
 unit_before() {
   cat <<'RK3326_STUDIO_UNIT'
-# RK3326 Studio: start-up units
+# RetroMaxxed: start-up units
 [Unit]
-Description=RK3326 Studio: backgrounds and screensaver, before EmulationStation
+Description=RetroMaxxed: backgrounds and screensaver, before EmulationStation
 Before=emulationstation.service
 After=local-fs.target
 RequiresMountsFor=@@ROMS_ROOT@@
@@ -510,9 +512,9 @@ RK3326_STUDIO_UNIT
 
 unit_volume() {
   cat <<'RK3326_STUDIO_UNIT'
-# RK3326 Studio: start-up units
+# RetroMaxxed: start-up units
 [Unit]
-Description=RK3326 Studio: start-up volume, after EmulationStation
+Description=RetroMaxxed: start-up volume, after EmulationStation
 After=emulationstation.service
 RequiresMountsFor=@@ROMS_ROOT@@
 
@@ -528,7 +530,7 @@ RK3326_STUDIO_UNIT
 
 default_settings() {
   cat <<'RK3326_STUDIO_SETTINGS'
-# RK3326 Studio settings. Read at every start. Plain key=value lines; nothing here is run.
+# RetroMaxxed settings. Read at every start. Plain key=value lines; nothing here is run.
 format=1
 volume=
 backgrounds=off
@@ -565,7 +567,7 @@ install_all() {
   remove_old_names
   install_payloads || failed=1
   if [ "$failed" = 0 ]; then
-    say "RK3326 Studio installed. It takes effect at the next start."
+    say "RetroMaxxed installed. It takes effect at the next start."
     return 0
   fi
   say "$(install_failure_text)"
@@ -576,7 +578,7 @@ install_all() {
 remove_old_names() {
   local name
   for name in "${OLD_TOOL_NAMES[@]}"; do
-    if [ -f "$TOOLS_DIR/$name" ] && grep -q "$MARKER" "$TOOLS_DIR/$name" 2>/dev/null; then
+    if [ -f "$TOOLS_DIR/$name" ] && grep -q -e "$MARKER" -e "$LEGACY_MARKER" "$TOOLS_DIR/$name" 2>/dev/null; then
       rm -f -- "$TOOLS_DIR/$name"
     fi
   done
@@ -597,7 +599,7 @@ remove_all() {
   as_root bash "$payload" undo
   rm -f -- "$payload"
   if as_root sh -c '[ -s "$1" ]' sh "$MANIFEST"; then
-    say "Some changes could not be put back. Nothing else was removed. Open RK3326 Studio again to finish."
+    say "Some changes could not be put back. Nothing else was removed. Open RetroMaxxed again to finish."
     return 1
   fi
   as_root rm -f "$BOOT_BIN" "$UNIT_DIR/rk3326-studio-before.service" "$UNIT_DIR/rk3326-studio-volume.service" 2>/dev/null
@@ -616,7 +618,7 @@ remove_all() {
   rm -f -- "$FS/dev/shm/rk3326-studio/current" 2>/dev/null
   rmdir -- "$CARD/backgrounds" 2>/dev/null
   rmdir -- "$CARD" 2>/dev/null
-  say "RK3326 Studio removed."
+  say "RetroMaxxed removed."
   rm -f -- "$SELF"
   return "$failed"
 }
@@ -689,7 +691,7 @@ You can change it later in the desktop app." "Do it for me" "Let me decide")
 # ---- The screens that the app itself shows ----
 
 screen_update() {
-  ui_yesno "A newer RK3326 Studio is on the card ($APP_VERSION). Update the start-up parts now?" no || return 0
+  ui_yesno "A newer RetroMaxxed is on the card ($APP_VERSION). Update the start-up parts now?" no || return 0
   SAID=""
   if install_payloads; then
     ui_msg "Updated. The new version takes effect at the next start."
@@ -701,7 +703,7 @@ screen_update() {
 }
 
 screen_remove() {
-  ui_yesno "Remove RK3326 Studio? Every change it made is put back. Your pictures and play records stay." no || return 0
+  ui_yesno "Remove RetroMaxxed? Every change it made is put back. Your pictures and play records stay." no || return 0
   remove_all
   exit $?
 }
@@ -721,9 +723,9 @@ first_run() {
     fi
     return 0
   fi
-  ui_msg "RK3326 Studio adds settings that apply at every start: start-up volume, background pictures, and recording of games that drop back to the menu. It also adds one entry to the Tools menu. Nothing changes until you say yes."
+  ui_msg "RetroMaxxed adds settings that apply at every start: start-up volume, background pictures, and recording of games that drop back to the menu. It also adds one entry to the Tools menu. Nothing changes until you say yes."
   # The question's default is No: nothing is installed unless the person chooses Yes.
-  if ui_yesno "Install RK3326 Studio now?" no; then
+  if ui_yesno "Install RetroMaxxed now?" no; then
     SAID=""
     if install_all; then
       ui_msg "Installed. Your settings take effect at the next start. Settings are changed in the desktop app."
@@ -784,7 +786,7 @@ main_menu() {
 main() {
   case "$ROMS_ROOT" in
     /roms|/roms2) ;;
-    *) say "RK3326 Studio: this must be run from the Tools menu of the games card."; return 1 ;;
+    *) say "RetroMaxxed: this must be run from the Tools menu of the games card."; return 1 ;;
   esac
   # Dialog needs the buttons. Without them, nothing is asked: say so briefly and leave.
   if have_dialog && ! start_ui; then
@@ -797,19 +799,19 @@ main() {
     note_failure "the card check" >/dev/null
     ui_msg "This handheld can't write to its card right now. Games can't save either.
 Reason: $CARD_WRITE_REASON.
-Take the card to your computer and open RK3326 Studio."
+Take the card to your computer and open RetroMaxxed."
     return 1
   fi
   note_copy_to_card
   # The question comes first: until it is answered, nothing on the card is changed.
   if ! read_help_answer; then
     if ! ask_help_level; then
-      ui_msg "Nothing was changed. You will be asked again the next time you open RK3326 Studio."
+      ui_msg "Nothing was changed. You will be asked again the next time you open RetroMaxxed."
       return 0
     fi
   fi
   if [ -f "$SETTINGS" ] && [ ! -L "$SETTINGS" ] && grep -qx 'remove=1' "$SETTINGS"; then
-    if ui_yesno "RK3326 Studio was asked to remove itself. Remove it now?" no; then
+    if ui_yesno "RetroMaxxed was asked to remove itself. Remove it now?" no; then
       remove_all
       return $?
     fi

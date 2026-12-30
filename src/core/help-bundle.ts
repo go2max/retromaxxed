@@ -253,7 +253,7 @@ export async function gatherBundle(
 
   // The summary is written last, so it holds every note.
   const summary = [
-    `RK3326 Studio help bundle, made ${info.now.toISOString()}`,
+    `RetroMaxxed help bundle, made ${info.now.toISOString()}`,
     '',
     reportText(report, { appVersion: info.appVersion, computer: info.computer, cardSize: drive.size }).trimEnd(),
     '',

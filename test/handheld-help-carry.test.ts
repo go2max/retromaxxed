@@ -89,7 +89,7 @@ describe('the computer answer in settings.conf', () => {
   })
 
   it('a theme change, removal request and console list keep the answer', async () => {
-    put('roms/tools/RK3326 Studio.sh', '#!/bin/bash\n# RK3326 Studio\n')
+    put('roms/tools/RetroMaxxed.sh', '#!/bin/bash\n# RetroMaxxed\n')
     put('roms/rk3326-studio/settings.conf', 'format=1\nhelp=technical\n')
     expect(await saveTheme(drive(), null)).toEqual({ status: 'done' })
     expect(settingsText()).toContain('help=technical\n')

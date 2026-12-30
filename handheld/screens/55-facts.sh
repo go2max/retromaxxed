@@ -1,4 +1,4 @@
-# RK3326 Studio screen: Facts for the project
+# RetroMaxxed screen: Facts for the project
 # Licence: GPL-3.0-only
 # Version: @@HELPER_VERSION@@
 #
@@ -224,7 +224,7 @@ facts_section() { # function
 # Everything the file says, before the privacy filter. Prints nothing private by design; the filter is the second check.
 facts_collect() { # app version
   FACTS_T0=$(date +%s)
-  echo "RK3326 Studio facts for the project"
+  echo "RetroMaxxed facts for the project"
   echo "App version: ${1:-not known}"
   echo "Made on: $(date -u +%Y-%m-%d) (UTC)"
   echo "Nothing in this file was sent. It only reads the handheld."
@@ -293,7 +293,7 @@ facts_save() { # app version
 screen_facts() {
   if facts_save "$APP_VERSION"; then
     ui_textbox "Facts for the project" "$CARD/$FACTS_FILE"
-    ui_msg "The file is on the games card, in the RK3326 Studio folder. Open the desktop app to copy it. Nothing was sent."
+    ui_msg "The file is on the games card, in the rk3326-studio folder. Open the desktop app to copy it. Nothing was sent."
   else
     ui_msg "The facts file couldn't be written to the card. Nothing was sent. Try again later."
   fi

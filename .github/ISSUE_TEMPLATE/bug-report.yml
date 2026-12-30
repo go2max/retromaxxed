@@ -1,5 +1,5 @@
 name: Something is broken
-description: Report a problem with RK3326 Studio
+description: Report a problem with RetroMaxxed
 labels: ["bug", "needs triage"]
 body:
   - type: markdown

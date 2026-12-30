@@ -18,8 +18,11 @@ interface ListValue {
 
 type Run = (action: string, args?: unknown) => Promise<ToolResult>
 
-/** Copies made over Wi-Fi, with a Save a copy button for each. Works with no card in: the start page uses it too. */
-export function WifiCopies({ run }: { run: Run }) {
+/**
+ * Copies made over Wi-Fi, with a Save a copy button for each. Works with no card in: the start page uses it too, and shows
+ * nothing there while there are no copies (hideWhenEmpty). A damaged list or a failed read is always said.
+ */
+export function WifiCopies({ run, hideWhenEmpty = false }: { run: Run; hideWhenEmpty?: boolean }) {
   const [list, setList] = useState<ListValue | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -47,6 +50,8 @@ export function WifiCopies({ run }: { run: Run }) {
     const value = result.value as { status: string; message: string }
     setMessage(value.status === 'cancelled' ? null : value.message)
   }
+
+  if (hideWhenEmpty && message === null && (list === null || list.status === 'none')) return null
 
   return (
     <section className="wifi-copies section" aria-label="Copies made over Wi-Fi">

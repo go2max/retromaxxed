@@ -78,8 +78,8 @@ describe('canWriteFolder (real temp folders)', () => {
 
 describe('moving the portable folder', () => {
   it('finds the same settings after the folder is moved to another place', async () => {
-    const before = join(root, 'drive-d', 'RK3326 Studio')
-    const after = join(root, 'drive-e', 'RK3326 Studio')
+    const before = join(root, 'drive-d', 'RetroMaxxed')
+    const after = join(root, 'drive-e', 'RetroMaxxed')
     await mkdir(before, { recursive: true })
 
     const first = chooseSettingsPlace({ portableDir: before, perUserDir: join(root, 'user'), canWrite: canWriteFolder })

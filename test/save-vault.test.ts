@@ -206,7 +206,7 @@ describe('an index from a newer version of the app', () => {
 
     const summary = await vaultSummary(fx.drive, fx.vault, await readSaves(fx.drive))
     expect(summary.source).toBe('newer')
-    expect(summary.recovered).toMatch(/newer version of RK3326 Studio/)
+    expect(summary.recovered).toMatch(/newer version of RetroMaxxed/)
     expect(summary.saves).toBe(2)
   })
 })

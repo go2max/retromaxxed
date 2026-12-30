@@ -22,6 +22,11 @@ export interface KeyVault {
   problem(): string | null
   seal(text: string): Buffer
   open(sealed: Buffer): string
+  /**
+   * True when a file the key store won't open can only be a key from another app name (a Mac ties the key to the app's
+   * name, so 1.0.0 can't open what RK3326 Studio kept). Such a file is then set aside, not deleted, and the person is told.
+   */
+  setAsideWhenUnopened?: boolean
 }
 
 export interface KeptNetwork {
@@ -109,6 +114,15 @@ export class KeptStore {
     try {
       text = this.vault.open(sealed)
     } catch {
+      if (this.vault.setAsideWhenUnopened) {
+        // Moved aside with a dated name, never deleted. The passwords have to be typed again.
+        try {
+          await rename(this.file, `${this.file}.set-aside-${this.now()}`)
+        } catch {
+          return { state: 'unreadable', message: "The kept networks can't be opened, and they couldn't be moved aside. Nothing was changed." }
+        }
+        return { state: 'unreadable', message: "The kept networks couldn't be opened most likely because the app was renamed. They were set aside, not deleted. Type the Wi-Fi passwords again to keep them." }
+      }
       // Locked, refused by the person, or damaged: these look the same from here, so nothing is moved.
       return { state: 'unreadable', message: "The kept networks can't be opened right now. Your computer's key store may be locked. Nothing was changed." }
     }
@@ -217,11 +231,14 @@ export class KeptStore {
     const loaded = await this.load()
     const count = loaded.state === 'ok' ? loaded.networks.length : 0
     // Also when it can't be opened, and the copies set aside: they hold passwords the person wants gone.
-    const aside = `${basename(this.file)}.damaged-`
+    const asides = [`${basename(this.file)}.damaged-`, `${basename(this.file)}.set-aside-`]
     const names = await readdir(dirname(this.file)).catch(() => [] as string[])
     try {
       await rm(this.file, { force: true })
-      for (const name of names) if (name.startsWith(aside) && /^\d+$/.test(name.slice(aside.length))) await rm(join(dirname(this.file), name), { force: true })
+      for (const name of names) {
+        const aside = asides.find((prefix) => name.startsWith(prefix))
+        if (aside && /^\d+$/.test(name.slice(aside.length))) await rm(join(dirname(this.file), name), { force: true })
+      }
     } catch {
       return 'unreadable'
     }

@@ -1,4 +1,4 @@
-# RK3326 Studio screen: Find duplicates
+# RetroMaxxed screen: Find duplicates
 # Licence: GPL-3.0-only
 # Version: @@HELPER_VERSION@@
 #

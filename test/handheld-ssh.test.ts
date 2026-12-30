@@ -16,7 +16,7 @@ const linux = process.platform === 'linux'
 const d = linux ? describe : describe.skip
 
 const HOST_FP = `SHA256:${'a'.repeat(43)}`
-const HEADER = '# Written by RK3326 Studio for the desktop app. Removed when SSH is turned off.'
+const HEADER = '# Written by RetroMaxxed for the desktop app. Removed when SSH is turned off.'
 const DROPIN = 'etc/ssh/sshd_config.d/90-rk3326-studio.conf'
 const AUTH = 'home/ark/.ssh/authorized_keys'
 const MAIN_TEXT = '# Debian default layout, reduced\nInclude /etc/ssh/sshd_config.d/*.conf\nPort 22\n'

@@ -1,4 +1,4 @@
-# RK3326 Studio screen: Status
+# RetroMaxxed screen: Status
 # Licence: GPL-3.0-only
 # Version: @@HELPER_VERSION@@
 #
@@ -61,7 +61,7 @@ status_text() {
   screensaver=$(setting_of screensaver 0)
   recording=$(setting_of recordGames 0)
   last=$(sed -n 's/.*"time": "\(.*\)".*/\1/p' "$CARD/helper.json" 2>/dev/null | head -n 1)
-  printf '%s\n' "RK3326 Studio $APP_VERSION" "Installed parts: $(installed_version)" "$(help_line)" ""
+  printf '%s\n' "RetroMaxxed $APP_VERSION" "Installed parts: $(installed_version)" "$(help_line)" ""
   games_where_lines
   printf '%s\n' ""
   if [ -n "$volume" ]; then printf '%s\n' "Start-up volume: $volume"; else printf '%s\n' "Start-up volume: left alone"; fi

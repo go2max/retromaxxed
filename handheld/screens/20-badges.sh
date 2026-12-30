@@ -1,4 +1,4 @@
-# RK3326 Studio screen: Badges
+# RetroMaxxed screen: Badges
 # Licence: GPL-3.0-only
 # Version: @@HELPER_VERSION@@
 #
