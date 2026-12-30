@@ -81,7 +81,7 @@ import { registerTools } from './tools'
 import { gateCardWrite } from './write-gate'
 import { setSystemCheckAllowed } from './system-check-run'
 import { BLOCK_SENTENCE, fileListStatusOf, type FileListStatus, type RepairReply } from '../core/write-gate'
-import { forgetCardCheck, repairCardCheck } from './write-gate'
+import { dropAbsentCards, forgetCardCheck, repairCardCheck } from './write-gate'
 import { REMOVABLE_SETTINGS_URL } from '../core/flash/mac-access-words'
 import { registerSaveHandlers } from './saves'
 import { recordSetUpStep } from './tools/card-health'
@@ -158,6 +158,8 @@ let artLookupRunning: Promise<Drive[]> | null = null
 
 async function findCards(): Promise<Drive[]> {
   const cards = (await listDrives()).filter((drive) => checkDrive(drive).ok)
+  // A fresh listing: answers for cards that are gone, or whose slot holds another card now, are dropped at once.
+  dropAbsentCards(cards)
   rememberCardNames(cards.map((drive) => drive.name))
   return [...cards, ...testCardDrives(app.isPackaged, process.env.RK3326_STUDIO_TEST_CARD)]
 }
@@ -636,6 +638,8 @@ ipcMain.handle('cards:cleanup-now', async (_event, id: unknown): Promise<{ statu
 
 ipcMain.handle('cards:eject', async (_event, id: unknown): Promise<EjectOutcome> => {
   if (id === 'sample') return { status: 'done' }
+  // A tool running on this card, reading or changing it, keeps it in: the card is not taken out from under it.
+  if (toolRunsOn().some((run) => run.driveId === id)) return { status: 'in-use' }
   if (!claimApp()) return { status: 'busy' }
   try {
     const drive = await findDrive(id)

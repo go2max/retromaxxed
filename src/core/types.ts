@@ -10,6 +10,8 @@ export interface Partition {
   mountPath: string | null
   /** The computer's name for this partition, such as /dev/sdb1. Null when the computer doesn't say. */
   device?: string | null
+  /** The system's volume id (Linux: lsblk UUID). Null or missing when the system doesn't give one (see card-mark.ts). */
+  volumeId?: string | null
   /** Set only when the app shows this partition under another name (EASYROMS inside, ROMS2 on the card). The card's own name. */
   realLabel?: string | null
 }
