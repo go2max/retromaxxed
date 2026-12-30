@@ -13,13 +13,19 @@ list_played() {
   while IFS= read -r d; do
     for f in "$d"/*/gamelist.xml; do
     [ -f "$f" ] && [ ! -L "$f" ] || continue
-    awk -v SYS="$(basename "$(dirname "$f")")" '
+    awk -v SYS="$(basename "$(dirname "$f")")" "$DUP_TABLES_AWK"$'\n'"$(cat <<'AWK'
       function unxml(s) {
         gsub(/&lt;/, "<", s); gsub(/&gt;/, ">", s); gsub(/&quot;/, "\"", s); gsub(/&apos;/, "\047", s); gsub(/&amp;/, "\\&", s)
         return s
       }
       BEGIN { RS = "</game>" }
       {
+        # Each path once (the desktop's menu counts do the same), and only the console's game files, not saves.
+        p = ""; if (match($0, /<path>[^<]*<\/path>/)) p = unxml(substr($0, RSTART + 6, RLENGTH - 13))
+        sub(/^\.\//, "", p); b = p; sub(/.*\//, "", b)
+        if (p != "" && (tolower(p) in SEEN)) next
+        if (p != "") SEEN[tolower(p)] = 1
+        if (b == "" || isSaveName(tolower(b)) || !gameBase(b, tolower(SYS))) next
         if (!match($0, /<playcount>[0-9]+<\/playcount>/)) next
         count = substr($0, RSTART + 11, RLENGTH - 23) + 0
         if (count <= 0) next
@@ -28,7 +34,9 @@ list_played() {
         if (name == "" && match($0, /<path>[^<]*<\/path>/)) name = unxml(substr($0, RSTART + 6, RLENGTH - 13))
         gsub(/[\t\n\r]/, " ", name)
         printf "%s\t%s\t%d\t%s\n", last, name, count, SYS
-      }' "$f" 2>/dev/null
+      }
+AWK
+)" "$f" 2>/dev/null
     done
   done < <(games_folders) | LC_ALL=C sort -t$'\t' -k1,1r
 }
