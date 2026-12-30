@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { WHY_CHOICES, WHY_WORDS, type WhyChoice } from '../../../core/fix-recipe-words'
+import { fixReportText } from '../../../core/game-fixes'
 import { useHelpLevel } from '../help-level/useHelpLevel'
-import type { RecipeLook, RecipeOpen, RecipeOptions, RecipePreview, RecipeSuggestion } from '../../../preload/handheld-api'
+import type { RecipeKnownFix, RecipeLook, RecipeOpen, RecipeOptions, RecipePreview, RecipeSuggestion } from '../../../preload/handheld-api'
 import './handheld.css'
 
 /*
@@ -47,6 +48,94 @@ function SuggestionBlock({
         <button type="button" className="link" onClick={onChange}>
           Change
         </button>
+      </div>
+    </div>
+  )
+}
+
+/*
+ * The shared known-fixes list (#301). Shown only for this exact file. Nothing is set until "Try it" is pressed,
+ * and that uses the same emulator step and Undo as the other choices. "Give a fix back" makes text to send by hand.
+ */
+function KnownFixBlock({
+  known,
+  tried,
+  where,
+  onTry
+}: {
+  known: RecipeKnownFix
+  /** The emulator the person last set here, if any. Goes into the text to send. */
+  tried: Tried | null
+  /** Where it breaks, as typed. Optional. */
+  where: string
+  onTry: (choice: { emulator: string; core: string | null; label: string }) => void
+}) {
+  const [previewed, setPreviewed] = useState<number | null>(null)
+  const [report, setReport] = useState<{ text: string } | null>(null)
+  if (known.status !== 'checked') return <p className="small warn-text recipe-step">{known.reason}</p>
+  const reportBase = known.report
+  return (
+    <div className="recipe-step">
+      {known.exact.length > 0 ? (
+        <>
+          <p className="recipe-label">There is a known fix for this exact file</p>
+          {known.exact.map((entry, i) => {
+            const label = `${entry.emulator}${entry.core ? ` (${entry.core})` : ''}`
+            return (
+              <div key={`${entry.source}-${i}`} className="known-fix">
+                <p className="small">{entry.breaks}</p>
+                <p className="muted small">Helps: {label}. Set for this game only.</p>
+                <p className="muted small">
+                  Written down: {entry.source} · {entry.date} · {entry.seen}
+                </p>
+                {previewed === i ? (
+                  <>
+                    <p className="small">This sets {label} for this game in the game list. Nothing else changes. Undo puts the list back.</p>
+                    <div className="inline-actions">
+                      <button type="button" className="outline" onClick={() => onTry({ emulator: entry.emulator, core: entry.core, label })}>
+                        Try it
+                      </button>
+                      <button type="button" className="link" onClick={() => setPreviewed(null)}>
+                        Cancel
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="inline-actions">
+                    <button type="button" className="outline" onClick={() => setPreviewed(i)}>
+                      Preview
+                    </button>
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </>
+      ) : (
+        known.otherVersion && <p className="small">A fix is known for another version of this game; it may not fit.</p>
+      )}
+      <div className="recipe-step">
+        <p className="recipe-label">Give a fix back</p>
+        <p className="muted small">Make the text, check it, and send it yourself as a GitHub issue. Nothing is sent from here.</p>
+        <div className="inline-actions">
+          <button
+            type="button"
+            className="outline"
+            onClick={() => setReport({ text: fixReportText({ ...reportBase, emulator: tried?.emulator ?? null, core: tried?.core ?? null, breaks: where }) })}
+          >
+            Make the text
+          </button>
+        </div>
+        {report && (
+          <>
+            <pre className="recipe-text">{report.text}</pre>
+            <div className="inline-actions">
+              <button type="button" className="link" onClick={() => void navigator.clipboard?.writeText(report.text)}>
+                Copy the text
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </div>
   )
@@ -182,6 +271,7 @@ export function RecipePanel({ driveId, gameId, title, consoleName }: { driveId: 
             {lookText(look)}
           </p>
         )}
+        {look?.status === 'read' && look.knownFix && <KnownFixBlock known={look.knownFix} tried={tried} where={where} onTry={(choice) => void doTryEmulator(choice)} />}
         {look?.status === 'read' && look.fixes && (look.fixes.offer.length > 0 || look.fixes.readOnly.length > 0) && (
           <div className="recipe-step">
             <p className="recipe-label">Known fixes for this file</p>
