@@ -49,3 +49,12 @@ src/core/handheld-wifi-saves.ts (`copyOne`).
 - Bringing saves to a card that has one: ruled out by reading. Bring-over leaves a different file alone and reports it
   (test in bring-over.test.ts). Restore keeps the card's copy first and needs a preview.
 - Same game on two cards: ruled out by reading. Each card has its own vault; share test covers the other card.
+
+## Third round: the half-renamed memory card
+- The PS1 tool's look names a "<name>.mcr|.mcd|.srm.rk3326-tmp" that is a valid card, first on the page: "A memory card
+  was left half renamed: ...". "Put it back" renames it to its real name through changes.ts (Undo in History), only when
+  that name is free. When the name is taken: both are shown and nothing changes.
+- A failed rename says the sentence instead of "failed". A rename whose way back also fails leaves the leftover and says so.
+- Found on the way: the leftover sweep (mac-leftovers.ts) would have removed such a card after an hour. Now it never does.
+- Not checked by a test: the whole-card backup. Read only: the backup has no name rule that skips the file.
+- Tests: test/ps1-half-renamed.test.ts (injected failures at the change boundary for both steps and the way back).

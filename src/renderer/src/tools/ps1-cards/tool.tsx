@@ -37,6 +37,7 @@ interface ScanView {
   games: GameView[]
   cards: CardView[]
   fixes: FixView[]
+  halfRenamed?: { from: string; to: string; taken: boolean; label: string }[]
 }
 interface Preview {
   ok: boolean
@@ -142,10 +143,22 @@ function Screen({ run, openTool }: ToolScreenProps) {
         ))}
       </section>
 
+      {(view.halfRenamed ?? []).map((h) => (
+        <section key={h.from} aria-labelledby="ps1-half">
+          <h2 id="ps1-half">A memory card was left half renamed</h2>
+          <p className="small">{h.label}</p>
+          {!h.taken && view.fixes.some((f) => f.kind === 'put-back' && f.key === `put-back:${h.from}`) ? (
+            <button type="button" onClick={() => void apply(`put-back:${h.from}`)}>
+              Put it back
+            </button>
+          ) : null}
+        </section>
+      ))}
+
       <section aria-labelledby="ps1-fixes">
         <h2 id="ps1-fixes">Fixes that are certain</h2>
-        {view.fixes.length === 0 ? <p className="small">None needed.</p> : null}
-        {view.fixes.map((f) => (
+        {view.fixes.filter((f) => f.kind !== 'put-back').length === 0 ? <p className="small">None needed.</p> : null}
+        {view.fixes.filter((f) => f.kind !== 'put-back').map((f) => (
           <div key={f.key} className="ps1-fix">
             <p className="small">{f.label}</p>
             {preview?.key === f.key ? (

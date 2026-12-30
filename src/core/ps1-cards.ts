@@ -65,6 +65,22 @@ export type Ps1Fix =
   | { kind: 'cue-names'; cue: string; names: { from: string; to: string }[]; label: string }
   | { kind: 'empty-card'; game: string; card: string; label: string }
   | { kind: 'move-psp'; file: string; label: string }
+  | { kind: 'put-back'; from: string; to: string; label: string }
+
+/** A card the app's own rename left half done: "<name>.rk3326-tmp". `taken`: the real name is already in use. */
+export interface HalfRenamed {
+  from: string
+  to: string
+  taken: boolean
+  label: string
+}
+
+/** The exact name a half-done rename leaves: a card's own name plus this suffix. Anything else is not ours. */
+export const HALF_RENAMED_NAME = /^(.+\.(?:mcr|mcd|srm))\.rk3326-tmp$/
+
+export function halfRenamedText(from: string, to: string): string {
+  return `A memory card was left half renamed: ${from}. Its real name is ${to}.`
+}
 
 export interface Ps1Scan {
   ok: boolean
@@ -74,6 +90,7 @@ export interface Ps1Scan {
   cards: Ps1Card[]
   fixes: Ps1Fix[]
   notes: string[]
+  halfRenamed?: HalfRenamed[]
 }
 
 /** Plain words for one game, from its verdict and the reasons found. Each reason gives the first matching sentence. */
@@ -369,7 +386,23 @@ export async function scanPsxFolder(
     }
   }
 
-  return { ok: true, refusal: null, partition: partitionLabel, games, cards, fixes, notes }
+  // Half-done renames by this app: named first, with the real name, never counted as a card or a save.
+  const halfRenamed: HalfRenamed[] = []
+  for (const name of files) {
+    const m = HALF_RENAMED_NAME.exec(name)
+    if (!m) continue
+    const to = m[1]!
+    const bytes = await readSmall(`${folder}/${name}`, MAX_CARD_BYTES)
+    if (!bytes || !inspectCard(bytes).readable) continue
+    const taken = files.some((n) => n.toLowerCase() === to.toLowerCase())
+    const label = taken
+      ? `${halfRenamedText(name, to)} The name ${to} is taken, so nothing was changed. Look at both files.`
+      : `${halfRenamedText(name, to)} Put it back to its real name.`
+    halfRenamed.push({ from: name, to, taken, label })
+    if (!taken) fixes.push({ kind: 'put-back', from: name, to, label })
+  }
+
+  return { ok: true, refusal: null, partition: partitionLabel, games, cards, fixes, notes, halfRenamed }
 }
 
 /** Sizes of the bytes a card repair would write, for the preview. Reads only. */
