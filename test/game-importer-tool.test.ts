@@ -226,6 +226,40 @@ describe('game importer tool', () => {
     noComputerPath(ledger)
   })
 
+  it('a file that fails in a copy is not reported as copied when another file has the same name', async () => {
+    // Two files named t.bin: one is a track of the .cue (saturn), the other is a single file (3do). Both are ready.
+    // The second one changes size after the preview, so its copy fails. Only the first may be reported as copied.
+    await mkdir(join(computer, 'a'), { recursive: true })
+    await mkdir(join(computer, 'b'), { recursive: true })
+    await write(join(computer, 'a', 't.bin'), 'track bytes')
+    await write(join(computer, 'game.cue'), 'FILE "t.bin" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n')
+    await write(join(computer, 'b', 't.bin'), 'single bytes')
+    picks = [join(computer, 'a', 't.bin'), join(computer, 'game.cue'), join(computer, 'b', 't.bin')]
+    const chosen = await act('choose')
+    const planned = await act('plan', { planId: chosen.planId, choices: { '.cue': 'saturn', '.bin': '3do' } })
+    expect(planned.items.filter((i: any) => i.name === 't.bin').map((i: any) => i.to).sort()).toEqual(['3do/t.bin', 'saturn/t.bin'])
+    // While the .cue is copied (after the first file is on the card), the second t.bin changes size, so its copy fails.
+    // The first file on the card is also changed, so the undo can't take it back: the copy is left part-done.
+    let tampered = false
+    progressHook = (done) => {
+      if (done > 11 && !tampered) {
+        tampered = true
+        void appendFile(join(computer, 'b', 't.bin'), 'changed after the preview')
+        void writeFile(join(card, 'saturn', 't.bin'), 'XXXXXXXXXXX')
+      }
+    }
+    const copied = await act('copy', { planId: chosen.planId, choices: { '.cue': 'saturn', '.bin': '3do' } })
+    expect(copied.status).toBe('partly')
+    // The first t.bin is still on the card (its undo was refused); the .cue was taken back; the second t.bin never copied.
+    expect(copied.copied).toBe(1)
+    expect(copied.notCopied).toEqual(['game.cue', 't.bin'])
+    const recorded = ledger[ledger.length - 1]!.items.map((i: any) => i.to)
+    expect(recorded).toEqual(['saturn/t.bin'])
+    expect(await lstat(join(card, '3do', 't.bin')).catch(() => null)).toBeNull()
+    noComputerPath(copied)
+    noComputerPath(ledger)
+  })
+
   it('a bad link in the picks is refused, never followed', async () => {
     await write(join(computer, 'real.gba'), 'x')
     const { symlink } = await import('node:fs/promises')

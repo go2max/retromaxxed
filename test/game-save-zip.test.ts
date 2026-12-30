@@ -230,6 +230,17 @@ describe('applying zips to a plan', () => {
     expect(out.kept.get(0)).toContain('already on the card')
   })
 
+  it('never gives two ready files the same card name when a picked .zip has the zip name', () => {
+    // The person picks A.gba (to be zipped) and A.zip together. Both would land on gba/A.zip.
+    const plan = fakePlan([fakeItem(0, 'A.gba', 'gba', 1000), fakeItem(1, 'A.zip', 'gba', 500)])
+    const made = new Map<number, MadeZip>([[0, { abs: '/x/0.zip', bytes: 300, crc32: 1, originalBytes: 1000 }]])
+    const out = applyZipsToPlan(plan, made, new Set(), 10 * 1024 * 1024 * 1024)
+    const readyRels = out.plan.items.filter((i) => i.status === 'ready' && i.rel !== null).map((i) => i.rel!.toLowerCase())
+    expect(new Set(readyRels).size).toBe(readyRels.length)
+    expect(out.zipped.has(0)).toBe(false)
+    expect(out.kept.get(0)).toBeDefined()
+  })
+
   it('blocks the copy when the zipped total still does not fit', () => {
     const plan = fakePlan([fakeItem(0, 'A.gba', 'gba', 1000)])
     const made = new Map<number, MadeZip>([[0, { abs: '/x/0.zip', bytes: 300, crc32: 1, originalBytes: 1000 }]])
