@@ -145,14 +145,14 @@ describe('pair-look: when the page offers the two cards', () => {
     expect(await call('newcards:pair-look')).toBeNull()
   })
 
-  it('offers the two empty cards, with name, size and reader', async () => {
+  it('offers the two empty cards, with name, size, reader and label', async () => {
     const w = world([...TWO(), OLD], EMPTY)
     await saveCopy(w, OLD)
     await wire(w)
     const found = await call('newcards:pair-look')
     expect(found).toEqual([
-      { id: 'sdb', name: 'Card', size: 16 * GB, reader: 'usb' },
-      { id: 'sdc', name: 'Card', size: 32 * GB, reader: 'usb' }
+      { id: 'sdb', name: 'Card', size: 16 * GB, reader: 'usb', label: TWO()[0]!.partitions[0]?.label ?? '' },
+      { id: 'sdc', name: 'Card', size: 32 * GB, reader: 'usb', label: TWO()[1]!.partitions[0]?.label ?? '' }
     ])
   })
 
