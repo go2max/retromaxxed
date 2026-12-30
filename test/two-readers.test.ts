@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { CardLocks } from '../src/core/card-locks'
-import { provenSeparate, snapshotCard, stillSameCard } from '../src/core/two-readers'
+import { SERIAL_SENTENCE, provenSeparate, snapshotCard, stillSameCard } from '../src/core/two-readers'
 import type { Drive, Partition } from '../src/core/types'
 
 /** A whole drive: one partition per size, each on its own device (the drive id plus a number). */
-function cardFrom(id: string, partitions: { size: number | null; mount?: string | null }[], removable: boolean | null = true): Drive {
+function cardFrom(
+  id: string,
+  partitions: { size: number | null; mount?: string | null; volumeId?: string | null }[],
+  removable: boolean | null = true
+): Drive {
   const sizes = partitions.map((p) => p.size)
   const total = sizes.every((n): n is number => n !== null) ? sizes.reduce<number>((sum, n) => sum + n, 0) : null
   const parts: Partition[] = partitions.map((p, i) => ({
@@ -12,7 +16,8 @@ function cardFrom(id: string, partitions: { size: number | null; mount?: string 
     filesystem: 'exfat',
     size: p.size,
     mountPath: p.mount ?? null,
-    device: `${id}${i + 1}`
+    device: `${id}${i + 1}`,
+    volumeId: p.volumeId
   }))
   return { id, name: 'Card', size: total, bus: 'usb', removable, system: false, partitions: parts }
 }
@@ -21,9 +26,28 @@ const SIZE_A = 64 * 1024
 const SIZE_B = 32 * 1024
 
 describe('two cards in one list are proven apart without comparing sizes', () => {
-  it('two removable drives in one list, own devices and folders: proven apart, even with equal sizes', () => {
+  it('equal sizes with weak marks (no volume ids) are NOT proven apart: done one after the other', () => {
     const a = cardFrom('/dev/sdb', [{ size: SIZE_A, mount: '/media/a' }])
     const b = cardFrom('/dev/sdc', [{ size: SIZE_A, mount: '/media/b' }])
+    expect(provenSeparate(a, b, [a, b])).toEqual({ ok: false, why: 'cannot-tell-apart' })
+    expect(SERIAL_SENTENCE).toMatch(/same size/)
+  })
+
+  it('equal sizes with strong marks and different volume ids are proven apart', () => {
+    const a = cardFrom('/dev/sdb', [{ size: SIZE_A, mount: '/media/a', volumeId: 'AAAA-1' }])
+    const b = cardFrom('/dev/sdc', [{ size: SIZE_A, mount: '/media/b', volumeId: 'BBBB-2' }])
+    expect(provenSeparate(a, b, [a, b])).toEqual({ ok: true })
+  })
+
+  it('equal sizes, strong marks, but one shared volume id: not proven apart', () => {
+    const a = cardFrom('/dev/sdb', [{ size: SIZE_A, mount: '/media/a', volumeId: 'SAME' }])
+    const b = cardFrom('/dev/sdc', [{ size: SIZE_A, mount: '/media/b', volumeId: 'SAME' }])
+    expect(provenSeparate(a, b, [a, b])).toEqual({ ok: false, why: 'cannot-tell-apart' })
+  })
+
+  it('two removable drives in one list, own devices and folders, different sizes: proven apart', () => {
+    const a = cardFrom('/dev/sdb', [{ size: SIZE_A, mount: '/media/a' }])
+    const b = cardFrom('/dev/sdc', [{ size: SIZE_B, mount: '/media/b' }])
     expect(provenSeparate(a, b, [a, b])).toEqual({ ok: true })
   })
 
@@ -140,9 +164,9 @@ function claimCard(locks: CardLocks, job: string, cardId: string) {
 }
 
 describe('two jobs on two proven cards: one card goes wrong, the other goes on', () => {
-  // Two whole cards in one list, the same size: proven apart by their ids and devices alone.
+  // Two whole cards in one list, different sizes: proven apart by their ids, devices and sizes.
   const cardA = cardFrom('/dev/sdb', [{ size: SIZE_A, mount: '/media/a' }])
-  const cardB = cardFrom('/dev/sdc', [{ size: SIZE_A, mount: '/media/b' }])
+  const cardB = cardFrom('/dev/sdc', [{ size: SIZE_B, mount: '/media/b' }])
   const list = [cardA, cardB]
 
   it('both jobs hold their claims at once when the cards are proven apart', () => {

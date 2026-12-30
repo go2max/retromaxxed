@@ -7,7 +7,10 @@
  *   - both removable (the computer says so: true)
  *   - each card has its own partition devices: none missing, none shared, and no partition is the other drive
  *   - no mount folder is shared (compared with / only, no case)
- *   - each has a known size. Equal sizes are allowed: the list shows both, so they are two cards.
+ *   - each has a known size
+ *   - and the two can be told apart: their sizes differ, or both have a strong mark (a volume id on every partition,
+ *     see card-mark.ts) that does not share an id with the other. Two cards of the same size with weak marks look
+ *     the same to the computer, so they are done one after the other (SERIAL_SENTENCE says why to the person).
  *
  * Each running job keeps a snapshot of its card (snapshotCard): id, size, partition layout and the head hash of the
  * card (the same check as new-cards.ts). Right before its password window and right before the first erased byte, the
@@ -16,6 +19,7 @@
  * Pure: no Electron, no file, no timer. The caller reads the drives, hashes the head and decides what to do.
  */
 import type { Drive, Partition } from './types'
+import { isStrongMark } from './card-mark'
 
 export type SeparationWhy =
   | 'missing-id'
@@ -27,6 +31,11 @@ export type SeparationWhy =
   | 'shared-device'
   | 'shared-mount'
   | 'missing-size'
+  | 'cannot-tell-apart'
+
+/** The sentence the page shows when two cards are done one after the other, with the reason in plain words. */
+export const SERIAL_SENTENCE =
+  'These two cards look the same to this computer: the same size, and no volume ids to tell them apart. So they are done one after the other.'
 
 export type Separation = { ok: true } | { ok: false; why: SeparationWhy }
 
@@ -68,6 +77,11 @@ export function provenSeparate(a: Drive, b: Drive, list: readonly Drive[]): Sepa
   const mountsB = b.partitions.flatMap((p) => (p.mountPath ? [folderKey(p.mountPath)] : []))
   if (mountsA.some((m) => mountsB.includes(m))) return { ok: false, why: 'shared-mount' }
   if (a.size === null || b.size === null) return { ok: false, why: 'missing-size' }
+  if (a.size === b.size) {
+    if (!isStrongMark(a) || !isStrongMark(b)) return { ok: false, why: 'cannot-tell-apart' }
+    const volumesA = a.partitions.map((p) => p.volumeId ?? '')
+    if (volumesA.some((v) => b.partitions.some((p) => (p.volumeId ?? '') === v))) return { ok: false, why: 'cannot-tell-apart' }
+  }
   return { ok: true }
 }
 
