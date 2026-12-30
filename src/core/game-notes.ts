@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { lstat, mkdir, open, readFile, rename, unlink } from 'node:fs/promises'
-import { gameReleaseOf, nameFactsOf, RELEASE_FOLDERS, type GameRelease } from './game-release'
+import { gameReleaseOf, nameFactsOf, type GameRelease } from './game-release'
 import { listGamesIn } from './listing'
-import { openGameFile } from './game-inner'
+import { openReleaseSource } from './release-source'
 import { checkDrive } from './safety'
 import { gamesPartitions, withGamesPartition } from './scan'
 import { normaliseText } from './search'
@@ -257,19 +257,15 @@ async function gamesOf(root: string, options: { signal: AbortSignal; progress?: 
     const name = nameFactsOf(game.fileName)
     let release: GameRelease | null = null
     let notRead = false
-    if (/\.(zip|7z)$/i.test(game.fileName) || !RELEASE_FOLDERS.has(game.consoleFolder.toLowerCase())) {
-      notRead = true
-    } else {
-      const opened = await openGameFile(`${root}/${game.id}`).catch(() => null)
-      if (!opened) notRead = true
-      else {
-        try {
-          release = await gameReleaseOf(game.consoleFolder, opened.src)
-        } catch {
-          notRead = true
-        } finally {
-          await opened.close()
-        }
+    const source = await openReleaseSource(root, game.id, game.consoleFolder, game.fileName)
+    if (!source.ok) notRead = true
+    else {
+      try {
+        release = await gameReleaseOf(game.consoleFolder, source.opened.src)
+      } catch {
+        notRead = true
+      } finally {
+        await source.opened.close()
       }
     }
     out.push({ game, name, release, notRead })

@@ -15,6 +15,7 @@
  * (serial "GM xxxxxxxx-yy" at 0x180, region letters at 0xF0). Not done here: PS1 (needs the ISO directory), PSP, NES.
  */
 
+import { discIdOf, readDiscBoot, regionOfDiscId } from './ps1-disc'
 import { regionsOf } from './region-names'
 import {
   readDs,
@@ -189,7 +190,7 @@ function rev(n: number): string {
 }
 
 /** The console folders whose release is read from the header (see gameReleaseOf). */
-export const RELEASE_FOLDERS: ReadonlySet<string> = new Set(['gb', 'gbc', 'gba', 'snes', 'sfc', 'megadrive', 'genesis', 'nds'])
+export const RELEASE_FOLDERS: ReadonlySet<string> = new Set(['gb', 'gbc', 'gba', 'snes', 'sfc', 'megadrive', 'genesis', 'nds', 'psx'])
 
 /**
  * Reads the region and version from a game's header, by its console folder. Uses the existing header readers to
@@ -248,6 +249,11 @@ export async function gameReleaseOf(folder: string, src: ByteSource): Promise<Ga
     const letters = (await src.read(0x1f0, 0x10)).toString('latin1').replace(/[\0 ]+$/, '').trim()
     const region = letters.length === 1 ? (MEGA_DRIVE_REGION[letters] ?? null) : null
     return { region, revision: m ? `Rev ${Number(m[2])}` : null, code: m ? m[1]! : null }
+  }
+  if (key === 'psx') {
+    // The disc id is the boot program's name in SYSTEM.CNF. Its first four letters say the region it was sold for.
+    const id = discIdOf(await readDiscBoot(src))
+    return id === null ? NONE : { region: regionOfDiscId(id), revision: null, code: id }
   }
   if (key === 'nds') {
     if (!(await passes(readDs(src)))) return NONE
