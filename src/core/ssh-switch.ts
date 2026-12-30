@@ -122,7 +122,15 @@ export function configValue(path: string, platform: string): { ok: true; value: 
 }
 
 /** The whole config. Only one host, our key, our known hosts, no global known hosts, and every forwarding off. */
-export function configText(input: { keyPath: string; knownHostsPath: string; address: string; platform: string }): { ok: true; text: string } | { ok: false; reason: string } {
+export function configText(input: {
+  keyPath: string
+  knownHostsPath: string
+  address: string
+  platform: string
+  /** Only the copy tests set these (a local sshd on another port, and the test's own user). The handheld always gets ark on port 22. */
+  port?: number
+  user?: string
+}): { ok: true; text: string } | { ok: false; reason: string } {
   const key = configValue(input.keyPath, input.platform)
   if (!key.ok) return key
   const known = configValue(input.knownHostsPath, input.platform)
@@ -130,7 +138,8 @@ export function configText(input: { keyPath: string; knownHostsPath: string; add
   const text = [
     `Host ${HOST_ALIAS}`,
     `  HostName ${input.address}`,
-    '  User ark',
+    ...(input.port !== undefined ? [`  Port ${input.port}`] : []),
+    `  User ${input.user ?? 'ark'}`,
     `  IdentityFile ${key.value}`,
     `  UserKnownHostsFile ${known.value}`,
     '  GlobalKnownHostsFile none',

@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ToolScreen, ToolScreenProps } from '../index'
 import { useHelpLevel } from '../../help-level/useHelpLevel'
+import type { CardTestResult } from '../../../../core/test-run/card-test'
 import './tool.css'
 
 interface PlanItem {
@@ -45,6 +46,18 @@ interface PlanView {
   notes: string[]
 }
 
+/** Games copied in this run that the quick test can run. Only "Test after copy" reads it. */
+interface CopyTestView {
+  status: 'none' | 'running' | 'done'
+  done?: number
+  total?: number
+  skipped?: number
+  items?: { name: string; result: CardTestResult }[]
+}
+
+/** Plain files for Game Boy and GBA, the ones the quick test can run (see src/core/test-run/game-system.ts). */
+const TESTABLE_GAME = /^(gb|gba)\/[^/]+\.(gb|gba)$/i
+
 interface Outcome {
   status: string
   reason?: string
@@ -71,6 +84,27 @@ function Screen({ driveId, run, progress, openTool }: ToolScreenProps) {
   const [message, setMessage] = useState<string | null>(null)
   const [outcome, setOutcome] = useState<Outcome | null>(null)
   const [busy, setBusy] = useState(false)
+  // Off unless the person ticks it. The copy never waits for the test.
+  const [testAfter, setTestAfter] = useState(false)
+  const [tests, setTests] = useState<CopyTestView | null>(null)
+  const watching = tests !== null && tests.status !== 'done' && tests.status !== 'none'
+
+  useEffect(() => {
+    if (!watching) return
+    let live = true
+    const look = () =>
+      void run('testResults').then((result) => {
+        if (!live || !result.ok) return
+        const view = result.value as CopyTestView
+        setTests(view)
+      })
+    look()
+    const timer = window.setInterval(look, 2000)
+    return () => {
+      live = false
+      window.clearInterval(timer)
+    }
+  }, [watching, run])
 
   const explain = (result: { ok: boolean; value?: unknown; reason?: string }): Outcome | null => {
     if (!result.ok) {
@@ -122,7 +156,8 @@ function Screen({ driveId, run, progress, openTool }: ToolScreenProps) {
     if (!plan) return
     setBusy(true)
     setMessage(null)
-    const value = explain(await run('copy', { planId: plan.planId, choices }))
+    setTests(null)
+    const value = explain(await run('copy', { planId: plan.planId, choices, testAfter }))
     setBusy(false)
     if (!value) return
     if (value.status === 'refused') {
@@ -131,7 +166,10 @@ function Screen({ driveId, run, progress, openTool }: ToolScreenProps) {
     }
     setOutcome(value)
     setPlan(null)
+    if (testAfter && (value.status === 'done' || value.status === 'partly')) setTests({ status: 'running', done: 0, total: 0 })
   }
+
+  const canTest = plan?.items.some((i) => i.status === 'ready' && TESTABLE_GAME.test(i.to ?? '')) ?? false
 
   const readyNames = plan?.items.filter((i) => i.status === 'ready') ?? []
 
@@ -249,6 +287,16 @@ function Screen({ driveId, run, progress, openTool }: ToolScreenProps) {
           <p className="muted small">
             {plan.readyCount} of {plan.items.length} ready to copy.
           </p>
+          {plan.readyCount > 0 && canTest && (
+            <div className="importer-test">
+              <label>
+                <input type="checkbox" checked={testAfter} onChange={(e) => setTestAfter(e.target.checked)} /> Test the games after the copy
+              </label>
+              <p className="muted small">
+                Runs in the background, about a minute a game, on a copy. Nothing waits for it, and the copy is not changed by it.
+              </p>
+            </div>
+          )}
           {plan.readyCount > 0 && (
             <button type="button" className="primary" onClick={() => void copy()} disabled={busy || plan.blocked !== null || plan.needChoice.length > 0}>
               Copy {readyNames.length} {readyNames.length === 1 ? 'file' : 'files'}
@@ -262,12 +310,54 @@ function Screen({ driveId, run, progress, openTool }: ToolScreenProps) {
           <h3>{outcome.status === 'done' ? 'Copied' : 'Not finished'}</h3>
           <p>{outcome.message}</p>
           {outcome.undo && <p className="muted small">{outcome.undo}</p>}
+          {tests && <CopyTests tests={tests} />}
           {outcome.status === 'done' && (
             <p className="muted small">
               Before you switch the handheld off, close the game and use the handheld's own Shut down. Taking the card out while the handheld is on can lose files that were not yet written.
             </p>
           )}
         </section>
+      )}
+    </div>
+  )
+}
+
+/** The results of "Test the games after the copy", in plain words. Filled in as each test ends. */
+function CopyTests({ tests }: { tests: CopyTestView }) {
+  if (tests.status === 'none') return null
+  const done = tests.done ?? 0
+  const total = tests.total ?? 0
+  return (
+    <div className="importer-tests" aria-label="Tests after the copy">
+      <p className="small">
+        <strong>Tests</strong>
+      </p>
+      {tests.status === 'running' && (
+        <p className="muted small" role="status">
+          {total === 0 ? 'Looking at the copied games…' : `Testing ${Math.min(done + 1, total)} of ${total}…`} The copy is already done.
+        </p>
+      )}
+      {(tests.items ?? []).map((entry) => (
+        <div key={entry.name} className="importer-test-item">
+          <p className="small">
+            <span className="importer-name">{entry.name}</span>
+          </p>
+          {entry.result.ok ? (
+            <>
+              <p className="small">{entry.result.headline}.</p>
+              {entry.result.lines.map((line) => (
+                <p key={line} className="muted small">
+                  {line}
+                </p>
+              ))}
+            </>
+          ) : (
+            <p className="muted small">{entry.result.text}</p>
+          )}
+        </div>
+      ))}
+      {tests.status === 'done' && (tests.skipped ?? 0) > 0 && (
+        <p className="muted small">{tests.skipped} more were not tested. Use Test this game on them in Games.</p>
       )}
     </div>
   )

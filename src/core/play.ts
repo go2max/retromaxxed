@@ -8,6 +8,8 @@ import type { Badge, GameStats, GamesRoot, HandheldOutcome, PlayReport, PlaySess
 import { readLibrary } from './library'
 import { stripExtension } from './listing'
 import { checkDrive } from './safety'
+import { clockAsk, computerZone, knownZones } from './clock-match'
+import { readHandheldReport, type HandheldReport } from './handheld'
 import { gamesPartitions, otherGamesRoots } from './scan'
 import type { Drive, Game } from './types'
 
@@ -19,6 +21,24 @@ import type { Drive, Game } from './types'
  */
 
 export const PLAYS_FOLDER = 'rk3326-studio'
+const MAX_NOT_RECORDED_SHOWN = 200
+
+/**
+ * The handheld's own report of its clock agrees with this computer: the app is on the card, its clock is set from
+ * this computer, and the clock check (clock-match.ts) does not ask for a change. Days are shown only when this and
+ * the play records both agree.
+ */
+export function handheldClockAgrees(report: HandheldReport | null, now: number): boolean {
+  if (report === null || !report.helperOnCard || !report.setClock) return false
+  return !clockAsk({
+    now,
+    computer: computerZone(),
+    known: knownZones(),
+    setClock: report.setClock,
+    cardZone: report.timeZone,
+    helperOnCard: report.helperOnCard
+  }).ask
+}
 const PLAYS_FILE = 'plays.jsonl'
 const TOTALS_FILE = 'plays-totals.jsonl'
 const GAMES_FILE = 'games.jsonl'
@@ -74,6 +94,10 @@ export interface GameOutcome {
 export interface PlayRead {
   /** True when a plays file exists on the card. */
   recording: boolean
+  /** True when a file that should be there could not be read, so the picture may be incomplete. */
+  unreadable: boolean
+  /** Sessions whose time was clearly wrong (the handheld's clock). Their days are not shown. */
+  wrongClock: number
   sessions: PlaySession[]
   totals: PlayTotal[]
   outcomes: GameOutcome[]
@@ -369,14 +393,16 @@ function labelsOf(drive: Drive): string[] {
  */
 export async function readPlays(drive: Drive, now: number = nowSeconds()): Promise<PlayRead> {
   const notes: string[] = []
-  const read: PlayRead = { recording: false, sessions: [], totals: [], outcomes: [], notes }
+  const read: PlayRead = { recording: false, unreadable: false, wrongClock: 0, sessions: [], totals: [], outcomes: [], notes }
   if (!checkDrive(drive).ok) {
     notes.push("Play times can only be read from the handheld's SD card.")
+    read.unreadable = true
     return read
   }
   const partitions = gamesPartitions(drive)
   if (partitions.length === 0) {
     notes.push('No readable games partition was found, so no play times were read.')
+    read.unreadable = true
     return read
   }
   const labels = labelsOf(drive)
@@ -401,19 +427,26 @@ export async function readPlays(drive: Drive, now: number = nowSeconds()): Promi
       }
       const plays = await readPlain(join(folder, PLAYS_FILE), MAX_PLAYS_BYTES)
       if (plays.kind !== 'absent') read.recording = true
-      if (plays.kind === 'bad') notes.push(`${PLAYS_FILE} on the card couldn't be read, so it was skipped.`)
+      if (plays.kind === 'bad') {
+        read.unreadable = true
+        notes.push(`${PLAYS_FILE} on the card couldn't be read, so it was skipped.`)
+      }
       if (plays.kind === 'ok') {
         const parsed = parsePlaysText(plays.text, 'sessions', now)
         skipped += parsed.skipped
         if (parsed.truncated) notes.push(`${PLAYS_FILE} is longer than this app reads, so only its first part was used.`)
         for (const s of parsed.sessions) {
+          if (s.start === null) read.wrongClock++
           const p = prefixFor(s.root)
           if (p === null) otherCardRecords++
           else read.sessions.push({ ...s, game: p + s.game })
         }
       }
       const totals = await readPlain(join(folder, TOTALS_FILE), MAX_PLAYS_BYTES)
-      if (totals.kind === 'bad') notes.push(`${TOTALS_FILE} on the card couldn't be read, so it was skipped.`)
+      if (totals.kind === 'bad') {
+        read.unreadable = true
+        notes.push(`${TOTALS_FILE} on the card couldn't be read, so it was skipped.`)
+      }
       if (totals.kind === 'ok') {
         const parsed = parsePlaysText(totals.text, 'totals', now)
         skipped += parsed.skipped
@@ -424,7 +457,10 @@ export async function readPlays(drive: Drive, now: number = nowSeconds()): Promi
         }
       }
       const games = await readPlain(join(folder, GAMES_FILE), MAX_PLAYS_BYTES)
-      if (games.kind === 'bad') notes.push(`${GAMES_FILE} on the card couldn't be read, so it was skipped.`)
+      if (games.kind === 'bad') {
+        read.unreadable = true
+        notes.push(`${GAMES_FILE} on the card couldn't be read, so it was skipped.`)
+      }
       if (games.kind === 'ok') {
         const parsed = parseGamesText(games.text, now)
         outcomesSkipped += parsed.skipped
@@ -435,11 +471,21 @@ export async function readPlays(drive: Drive, now: number = nowSeconds()): Promi
         }
       }
     } catch {
+      read.unreadable = true
       notes.push(`The ${PLAYS_FOLDER} folder couldn't be read on one games partition.`)
     }
   }
-  if (skipped > 0) notes.push(`${plural(skipped, 'play line')} skipped: damaged, or outside the range this app accepts.`)
-  if (outcomesSkipped > 0) notes.push(`${plural(outcomesSkipped, 'start-up line')} skipped: damaged.`)
+  if (skipped > 0) {
+    read.unreadable = true
+    notes.push(`${plural(skipped, 'play line')} couldn't be read, so ${skipped === 1 ? 'it was' : 'they were'} skipped.`)
+  }
+  if (read.wrongClock > 0) {
+    notes.push(`The handheld's clock was wrong when ${plural(read.wrongClock, 'play')} ${read.wrongClock === 1 ? 'was' : 'were'} recorded, so days are not shown for ${read.wrongClock === 1 ? 'it' : 'them'}.`)
+  }
+  if (outcomesSkipped > 0) {
+    read.unreadable = true
+    notes.push(`${plural(outcomesSkipped, 'start-up line')} couldn't be read, so ${outcomesSkipped === 1 ? 'it was' : 'they were'} skipped.`)
+  }
   if (otherCardRecords > 0) {
     notes.push(`${plural(otherCardRecords, 'play record')} for games on your other games card, which isn't in this computer, not shown.`)
   }
@@ -829,19 +875,23 @@ export async function playReport(
   const notes = [...read.notes, ...catalogue.problems.map((p) => `Badge list: ${p}`)]
   const zone = resolveZone(timeZone, notes)
   const labels = labelsOf(drive)
-  const empty = read.sessions.length === 0 && read.totals.length === 0
+
+  // The handheld's own report of its clock and whether the app is on the card. A card with no readable report is "not agreed".
+  const hh = await readHandheldReport(drive).catch(() => null)
+  const handheldAgrees = handheldClockAgrees(hh, now)
 
   const lookup = new Map<string, Game>()
-  if (!empty) {
-    const library = await readLibrary(drive)
-    for (const g of library.games) {
-      if (!lookup.has(g.id)) lookup.set(g.id, g)
-      if (!lookup.has(g.id.toLowerCase())) lookup.set(g.id.toLowerCase(), g)
-    }
+  // The library is read even when nothing is recorded: its games are then listed as "not recorded".
+  const library = await readLibrary(drive)
+  const libraryGames: Game[] = library.games
+  for (const g of libraryGames) {
+    if (!lookup.has(g.id)) lookup.set(g.id, g)
+    if (!lookup.has(g.id.toLowerCase())) lookup.set(g.id.toLowerCase(), g)
   }
   const found = (game: string): Game | undefined => lookup.get(game) ?? lookup.get(game.toLowerCase())
 
   const today = localTime(now, zone)
+
   const weekStart = today.day - today.weekday
   const units: Unit[] = []
   const sessionUnits: Unit[] = []
@@ -920,10 +970,18 @@ export async function playReport(
     consoles.set(u.folder, c)
   }
 
-  const thisWeek = new Map<string, number>()
-  for (const u of timed) {
-    if (u.day !== null && u.day >= weekStart && !u.event) thisWeek.set(u.game, (thisWeek.get(u.game) ?? 0) + u.seconds)
+  // Days are shown only when no record had a clearly wrong time. Otherwise the boards say "day not known".
+  const clockTrusted = read.wrongClock === 0 && handheldAgrees
+  if (timed.length > 0 && !handheldAgrees) {
+    notes.push("The handheld's clock isn't set to match this computer, so days are not shown for play times.")
   }
+  const thisWeek = new Map<string, number>()
+  if (clockTrusted) {
+    for (const u of timed) {
+      if (u.day !== null && u.day >= weekStart && !u.event) thisWeek.set(u.game, (thisWeek.get(u.game) ?? 0) + u.seconds)
+    }
+  }
+  const lastDay = (a: Agg): string => (clockTrusted && a.last !== null ? dateOf(a.last, zone) : 'day not known')
 
   const aggRow = (a: Agg, value: number, text: string): BoardRow => ({ game: a.game, title: a.title, console: a.console, value, text })
   const allAggs = [...aggs.values()]
@@ -957,6 +1015,14 @@ export async function playReport(
         const a = aggs.get(game)!
         return aggRow(a, s, formatDuration(s))
       }))
+    },
+    {
+      id: 'recently-played',
+      title: 'Played most recently',
+      // Games with no usable day still count as played: they say "day not known", and sort last.
+      rows: rankRows(allAggs
+        .filter((a) => a.seconds > 0)
+        .map((a) => aggRow(a, a.last ?? 0, lastDay(a))))
     },
     {
       id: 'waiting-for-you',
@@ -1004,7 +1070,27 @@ export async function playReport(
     boards,
     badges: sortBadges(cardBadges),
     games,
+    clock: read.wrongClock > 0 ? 'wrong' : timed.length === 0 ? 'unknown' : handheldAgrees ? 'trusted' : 'handheld',
+    appOnCard: hh?.helperOnCard ?? false,
+    notRecorded: notRecordedOf(libraryGames, aggs, hh),
+    unreadable: read.unreadable,
     notes: finishNotes(notes, read)
+  }
+}
+
+/** Games on the card with no play line. Counted in full; only the first few titles are listed. */
+function notRecordedOf(games: Game[], aggs: Map<string, Agg>, hh: HandheldReport | null): PlayReport['notRecorded'] {
+  const played = new Set([...aggs.keys()].map((k) => k.toLowerCase()))
+  const missing = games.filter((g) => !aggs.has(g.id) && !played.has(g.id.toLowerCase()))
+  const reason = missing.length === 0
+    ? null
+    : hh === null || !hh.helperOnCard
+      ? "The handheld app isn't on the card yet, so nothing is recorded for these games."
+      : 'These games have no play line yet.'
+  return {
+    count: missing.length,
+    reason,
+    games: missing.slice(0, MAX_NOT_RECORDED_SHOWN).map((g) => ({ title: g.title, console: g.consoleName }))
   }
 }
 

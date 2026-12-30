@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { askSentence, clockAsk, computerZone, knownZones } from '../../../core/clock-match'
 import type { HandheldState } from './useHandheld'
+import { AutosaveFill } from './AutosaveFill'
 
 const GAMES_LABELS = new Set(['EASYROMS', 'EEROMS'])
 
@@ -59,6 +60,7 @@ export function ClockMatch({
             This needs our small handheld app on the card. It is free and open source, and you can remove it at any time. Do you want to add it?
           </p>
           {view.helperNote?.tone === 'warn' && <p role="alert">{view.helperNote.text}</p>}
+          <AutosaveFill view={view} />
         </>
       )}
       <p className="clock-match-buttons">

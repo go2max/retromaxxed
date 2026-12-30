@@ -1,0 +1,14 @@
+/* "Test this game": space between the button and its result, hairline above the result. */
+.test-this-game {
+  margin-top: 0.75rem;
+}
+
+.test-result {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.test-result p {
+  margin: 0 0 0.375rem;
+}

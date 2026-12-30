@@ -1,0 +1,21 @@
+[
+  {
+    "id": "job-deleted-recovery",
+    "kind": "job",
+    "title": "How do I look for a save I deleted by mistake?",
+    "also": ["deleted", "deleted save", "lost save", "recover", "recovery", "undelete", "deleted game", "copy of the card", "damaged", "overwritten"],
+    "short": "Run Deleted files on a copy of the card. It lists what it finds, with how sure it is. Nothing is recovered until you look.",
+    "body": [
+      { "type": "p", "text": "Success is not guaranteed. Stop using the card now. Don't play on it or save to it." },
+      { "type": "p", "text": "1. If the card is in the reader, first make a full copy of it in the Backup tab. The copy keeps the card's files as they were." },
+      { "type": "p", "text": "2. Open the Tools tab, then Deleted files, in the Check and repair group. Choose the copy (.img)." },
+      { "type": "p", "text": "3. Read each file's name, folder, size and date. How sure says Likely complete, Damaged or partly overwritten, or Unknown." },
+      { "type": "p", "text": "4. Tick the files to keep and copy them to a new folder you choose on this computer. The folder is never the copy's own folder, and nothing is replaced." },
+      { "type": "p", "text": "Likely complete is not a promise. Look at each file before you rely on it." }
+    ],
+    "where": "deleted-recovery",
+    "links": [],
+    "outside": [],
+    "tried": "no"
+  }
+]

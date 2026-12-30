@@ -1,8 +1,9 @@
+import { SaveRepairs } from './SaveRepairs'
 import { CardFileListNotice, useFileListStatus } from './CardFileListNotice'
 import { KeepChoiceLine } from './KeepSavesAsk'
 import { MoreChoices } from './help-level/MoreChoices'
 import { HandheldCopies } from './HandheldCopies'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { SaveKind } from '../../core/save-list'
 import type { PartOutcome, RestoreItem, RestoreOutcome, RestoreRefusal } from '../../core/save-restore'
 import type { GoneRow, SaveRow } from '../../core/saves-view'
@@ -12,7 +13,6 @@ import { formatSize } from './format'
 import { ShareButtons, ShareSection, useShare, type ShareState } from './SaveShare'
 import { LibraryPage } from './LibraryPage'
 import type { PreviewState, SaveVersion, SavesState } from './useSaves'
-import { HelpWord } from './help/HelpWord'
 
 const WHEN = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const DAY = new Intl.DateTimeFormat(undefined, { dateStyle: 'long' })
@@ -49,17 +49,47 @@ function plural(count: number, one: string, many: string): string {
 }
 
 /**
- * Says once that some games keep progress only when they are closed, and offers the handheld setting that writes
- * in-game saves to the card. It only tells and offers: the app does not change the setting from here.
+ * One quiet line (#383), only when the handheld's own report says in-game saves are written on closing and the person
+ * has not said "Not for this card" for this card. "Turn it on" opens the Handheld page with the setting ready to save,
+ * so the existing save (with its preview and history) writes it. Nothing is changed here.
  */
-function SaveTimingNote() {
+function AutosaveLine({ driveId, onTurnOn }: { driveId: string; onTurnOn: () => void }) {
+  const [show, setShow] = useState(false)
+  useEffect(() => {
+    let alive = true
+    setShow(false)
+    void window.studio
+      .autosaveOffer(driveId)
+      .then((answer) => {
+        if (alive) setShow(answer?.show === true)
+      })
+      .catch(() => {
+        if (alive) setShow(false)
+      })
+    return () => {
+      alive = false
+    }
+  }, [driveId])
+  if (!show) return null
   return (
-    <section className="save-timing">
+    <section className="save-timing" aria-label="Saves on the card">
       <p>
         Some games save your progress to the card only when you close them. If the handheld stops suddenly, that progress can be lost.
       </p>
-      <p className="muted small">
-        To write <HelpWord id="save-file">in-game saves</HelpWord> to the card as you play, turn on <strong>Write in-game saves to the card</strong> in the handheld app's settings, under Saving. You can turn it off again there.
+      <p className="muted small">Write in-game saves to the card as you play? You can turn it off again in the handheld app's settings.</p>
+      <p className="inline-actions">
+        <button className="outline" onClick={onTurnOn}>
+          Turn it on
+        </button>
+        <button
+          className="link"
+          onClick={() => {
+            setShow(false)
+            void window.studio.autosaveDismiss(driveId).catch(() => setShow(true))
+          }}
+        >
+          Not for this card
+        </button>
       </p>
       <MoreChoices title="Technical details">
         <p className="muted small">
@@ -70,7 +100,17 @@ function SaveTimingNote() {
   )
 }
 
-export function SavesTab({ driveId, saves, onOpenHistory }: { driveId: string; saves: SavesState; onOpenHistory: () => void }) {
+export function SavesTab({
+  driveId,
+  saves,
+  onOpenHistory,
+  onTurnOnAutosave
+}: {
+  driveId: string
+  saves: SavesState
+  onOpenHistory: () => void
+  onTurnOnAutosave: () => void
+}) {
   const share = useShare(driveId, saves)
   const [library, setLibrary] = useState(false)
   const fileList = useFileListStatus(driveId)
@@ -85,8 +125,9 @@ export function SavesTab({ driveId, saves, onOpenHistory }: { driveId: string; s
       {fileList && <CardFileListNotice status={fileList} driveId={driveId} />}
       {saves.preview && <PreviewBox state={saves.preview} saves={saves} />}
       {saves.result && <ResultNote result={saves.result.outcome} onOpenHistory={onOpenHistory} />}
-      <SaveTimingNote />
+      <AutosaveLine driveId={driveId} onTurnOn={onTurnOnAutosave} />
       <KeepChoiceLine driveId={driveId} />
+      <SaveRepairs driveId={driveId} />
 
       {(data.gone.length > 0 || data.empty.length > 0) && <Attention gone={data.gone} empty={data.empty} saves={saves} />}
 

@@ -20,6 +20,7 @@ import { SHAPE_CAPTION, ShapeDrawing, type ShapeChoice } from './ShapeDrawing'
 import { EFFECT_KIND_CAPTION, EffectDrawing, effectKind } from './EffectDrawing'
 import './handheld.css'
 import { HelpWord } from '../help/HelpWord'
+import { AutosaveFill } from './AutosaveFill'
 
 const APP_STATE: Record<HandheldStatus['helper'], string> = {
   'not-installed': 'Not on this card yet.',
@@ -64,6 +65,7 @@ function HandheldApp({ view, status, toolName }: { view: HandheldState; status: 
       <h2 id="hh-app">Handheld app</h2>
       <p>It runs on the handheld. It sets the startup volume and background pictures, and records play time and games that won't start, if you turn that on.</p>
       <p className="muted">{APP_STATE[status.helper]}</p>
+      <AutosaveFill view={view} />
       <div className="inline-actions">
         {status.helper !== 'ready' && (
           <button type="button" className="primary" disabled={busy} onClick={view.installHelper}>
