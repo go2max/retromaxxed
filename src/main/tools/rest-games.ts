@@ -304,7 +304,12 @@ const rest: ToolAction = async (context, args) => {
   } catch (error) {
     await undoCopies(made)
     if (madeRecordsDir) await rmdir(`${restFolder}/records`).catch(() => undefined)
-    const why = context.signal.aborted || (error as Error).message === 'cancelled' ? 'Cancelled.' : 'A copy on this computer could not be read back the same. The copies were removed.'
+    // A name already in the folder is refused, never written over. Only a real read-back mismatch says so.
+    const why = context.signal.aborted || (error as Error).message === 'cancelled'
+      ? 'Cancelled.'
+      : (error as NodeJS.ErrnoException).code === 'EEXIST'
+        ? 'A file with the same name is already in that folder, so nothing was copied over it. Choose another folder. The copies made in this run were removed.'
+        : 'A copy on this computer could not be read back the same. The copies were removed.'
     return { status: 'failed', message: `${why} Nothing on the card was changed.` }
   }
 
