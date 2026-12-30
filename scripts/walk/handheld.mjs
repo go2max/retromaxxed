@@ -160,6 +160,8 @@ async function wifiFile() {
     const undo = page.getByRole('button', { name: /^Undo/ })
     if (!(await undo.count())) problems.push('no Undo in History for the written file')
     else { await undo.first().click(); await page.waitForTimeout(500); await page.locator('.confirm button.primary').first().click(); await page.waitForTimeout(1500) }
+    await page.waitForTimeout(5000)
+    if (!(await page.getByRole('tab', { selected: true }).allTextContents()).includes('History')) problems.push('after Undo the app left History')
     if (existsSync(file)) problems.push('Undo did not remove the file')
   }
   report('wifi-file', problems)
