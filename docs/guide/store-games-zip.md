@@ -18,6 +18,10 @@ Some cartridge games can be stored as a `.zip` file. A zip file is smaller, so t
 - If a zip saves less than 10 %, the app keeps the original file.
 - The copy to the card is read back and checked. It is one change, so you can undo it in the **History** tab.
 
+## If scanners warn about a game file
+
+The app does not copy a file that scanners warn about, at first. Press **Copy anyway** on its row to copy that one file in this plan only, and press it again to take the choice back. A warning can be a false alarm, so do it only when you know where the file is from.
+
 ## Put a zipped game back to a plain file
 
 Use the **Unpack zipped games** tool, in the **Games** group. Changes it makes are listed in the **History** tab.

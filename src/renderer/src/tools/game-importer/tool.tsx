@@ -17,6 +17,10 @@ interface PlanItem {
   folderReason: string | null
   zipped: boolean
   zipKept: string | null
+  /** Scanners warned, and the person may copy this one file anyway (#362). */
+  copyAnyway: boolean
+  /** The person chose to copy this file anyway, for this plan only. */
+  chosen: boolean
 }
 
 /** One console whose cartridge games can be stored as .zip. Numbers are measured for the ticked consoles only. */
@@ -97,6 +101,8 @@ function Screen({ driveId, run, progress, openTool }: ToolScreenProps) {
   const [partitions, setPartitions] = useState<Outcome['partitions']>()
   const [choices, setChoices] = useState<Record<string, string>>({})
   const [zipFolders, setZipFolders] = useState<string[]>([])
+  // Files chosen to copy anyway, by item id. Only for this plan: a new choose clears it.
+  const [anyway, setAnyway] = useState<number[]>([])
   const [message, setMessage] = useState<string | null>(null)
   const [outcome, setOutcome] = useState<Outcome | null>(null)
   const [busy, setBusy] = useState(false)
@@ -147,6 +153,7 @@ function Screen({ driveId, run, progress, openTool }: ToolScreenProps) {
       setPlan(value as unknown as PlanView)
       setChoices({})
       setZipFolders([])
+      setAnyway([])
       setOpenTypes({})
       return
     }
@@ -154,10 +161,10 @@ function Screen({ driveId, run, progress, openTool }: ToolScreenProps) {
     setMessage(value.reason ?? (value.status === 'cancelled' ? null : 'Nothing was chosen.'))
   }
 
-  const replan = async (next: Record<string, string>, zips: string[] = zipFolders) => {
+  const replan = async (next: Record<string, string>, zips: string[] = zipFolders, copyAnyway: number[] = anyway) => {
     if (!plan) return
     setBusy(true)
-    const value = explain(await run('plan', { planId: plan.planId, choices: next, zipFolders: zips }))
+    const value = explain(await run('plan', { planId: plan.planId, choices: next, zipFolders: zips, anyway: copyAnyway }))
     setBusy(false)
     if (value?.status === 'ok') setPlan(value as unknown as PlanView)
     else if (value) setMessage(value.reason ?? 'The files could not be planned.')
@@ -167,6 +174,13 @@ function Screen({ driveId, run, progress, openTool }: ToolScreenProps) {
     const next = { ...choices, [ext]: folder }
     setChoices(next)
     void replan(next)
+  }
+
+  /** Copy this one flagged file anyway, or take that back. Each press is one file, and nothing is remembered. */
+  const toggleAnyway = (id: number) => {
+    const next = anyway.includes(id) ? anyway.filter((x) => x !== id) : [...anyway, id].sort((a, b) => a - b)
+    setAnyway(next)
+    void replan(choices, zipFolders, next)
   }
 
   /** "Save room" for one console: ticked consoles store their cartridge games as checked .zip files. */
@@ -181,7 +195,7 @@ function Screen({ driveId, run, progress, openTool }: ToolScreenProps) {
     setBusy(true)
     setMessage(null)
     setTests(null)
-    const value = explain(await run('copy', { planId: plan.planId, choices, zipFolders, testAfter }))
+    const value = explain(await run('copy', { planId: plan.planId, choices, zipFolders, anyway, testAfter }))
     setBusy(false)
     if (!value) return
     if (value.status === 'refused') {
@@ -202,7 +216,7 @@ function Screen({ driveId, run, progress, openTool }: ToolScreenProps) {
       <section className="importer-step">
         <h3>Choose files</h3>
         <p className="muted">
-          Pick the game files you own. They are copied to the right console folder on the card. Your originals stay where they are.
+          Pick your game files. They are copied to the right console folder on the card. Your originals stay where they are.
         </p>
         <button type="button" className={plan ? 'outline' : 'primary'} onClick={() => void choose(null)} disabled={busy || progress !== null}>
           Choose files
@@ -306,6 +320,14 @@ function Screen({ driveId, run, progress, openTool }: ToolScreenProps) {
                 </span>
                 {item.zipKept && <p className="muted small">Stays as it is: {item.zipKept}</p>}
                 {item.warning && <p className="warning small">{item.warning}</p>}
+                {item.copyAnyway && (
+                  <div className="importer-anyway">
+                    <p className="muted small">A warning can be a false alarm. Copy it only when you know where the file is from.</p>
+                    <button type="button" className="outline" onClick={() => toggleAnyway(item.id)} disabled={busy}>
+                      {item.chosen ? 'Take back' : 'Copy anyway'}
+                    </button>
+                  </div>
+                )}
               </li>
             ))}
           </ul>
@@ -418,7 +440,7 @@ function CopyTests({ tests }: { tests: CopyTestView }) {
 export const tool: ToolScreen = {
   id: 'game-importer',
   title: 'Add games from this computer',
-  summary: 'Copy game files you own into the right console folder on the card.',
+  summary: 'Copy game files into the right console folder on the card.',
   group: 'Games',
   Screen
 }
