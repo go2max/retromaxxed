@@ -38,7 +38,12 @@ function lastUsed(time: number): string {
   return new Date(time).toLocaleDateString()
 }
 
-type Step = { kind: 'form' } | { kind: 'preview'; ssid: string; pass: string; knownId: string | null; keptName: string | null }
+type Step = { kind: 'form' } | { kind: 'preview'; ssid: string; pass: string; knownId: string | null; fromToken: string | null; keptName: string | null }
+type FromComputer = { name: string; token: string }
+
+/** The one sentence shown while this computer's password is read. */
+export const READ_SENTENCE =
+  "This reads the Wi-Fi password this computer already has; on a Mac, macOS shows its own password window first. Nothing is shown here, and nothing is kept unless you tick the box."
 type Confirm = { kind: 'one'; id: string } | { kind: 'all' } | null
 
 function WifiFile({ driveId, run }: ToolScreenProps) {
@@ -56,6 +61,9 @@ function WifiFile({ driveId, run }: ToolScreenProps) {
   const [done, setDone] = useState<string | null>(null)
   const [network, setNetwork] = useState<ComputerNetwork | null>(null)
   const [confirm, setConfirm] = useState<Confirm>(null)
+  const [fromComputer, setFromComputer] = useState<FromComputer | null>(null)
+  const [reading, setReading] = useState(false)
+  const [needName, setNeedName] = useState<string | null>(null)
   // The name is filled in only in "Do it for me". Once the person types a name, the filled one is never used.
   const { level } = useHelpLevel()
   const [nameTyped, setNameTyped] = useState(false)
@@ -110,7 +118,35 @@ function WifiFile({ driveId, run }: ToolScreenProps) {
     // Runs for each card once the answer is known. The person's typing stops it from being filled in later.
   }, [driveId, level])
 
+  async function fromThisComputer(name?: string) {
+    setBusy(true)
+    setReading(true)
+    setDone(null)
+    setProblems([])
+    setNeedName(null)
+    const result = await run('fromComputer', name === undefined ? {} : { name })
+    setReading(false)
+    setBusy(false)
+    if (!result.ok) {
+      setProblems(["That didn't work. Nothing was changed. Type the password yourself."])
+      return
+    }
+    const value = result.value as { status: string; name?: string; token?: string; message?: string }
+    if (value.status === 'filled' && value.name && value.token) {
+      unpick()
+      setFromComputer({ name: value.name, token: value.token })
+      setSsid(value.name)
+      setNameTyped(true)
+      setDone(`Filled in from this computer: the network name is ${value.name}. The password is not shown here.`)
+    } else if (value.status === 'needs-name') {
+      setNeedName(value.message ?? 'Type the network name, then press the button again.')
+    } else {
+      setProblems([value.message ?? "That didn't work. Nothing was changed."])
+    }
+  }
+
   function pickKept(network: KeptView) {
+    setFromComputer(null)
     setChosen(network)
     setSsid(network.name)
     setPass('')
@@ -125,6 +161,7 @@ function WifiFile({ driveId, run }: ToolScreenProps) {
   }
 
   async function useComputerName() {
+    setFromComputer(null)
     setBusy(true)
     const result = await run('network')
     setBusy(false)
@@ -143,20 +180,31 @@ function WifiFile({ driveId, run }: ToolScreenProps) {
   async function preview() {
     setBusy(true)
     setDone(null)
-    const args = chosen ? { knownId: chosen.id } : { ssid, pass }
+    const args = chosen ? { knownId: chosen.id } : fromComputer ? { computerToken: fromComputer.token } : { ssid, pass }
     const result = await run('check', args)
     setBusy(false)
     const found = result.ok ? ((result.value as { problems?: string[] }).problems ?? []) : ["That didn't work. Try again."]
     setProblems(found)
     if (found.length === 0) {
       setReveal(false)
-      setStep({ kind: 'preview', ssid: chosen ? chosen.name : ssid, pass, knownId: chosen ? chosen.id : null, keptName: chosen ? chosen.name : null })
+      setStep({
+        kind: 'preview',
+        ssid: chosen ? chosen.name : fromComputer ? fromComputer.name : ssid,
+        pass,
+        knownId: chosen ? chosen.id : null,
+        fromToken: fromComputer ? fromComputer.token : null,
+        keptName: chosen ? chosen.name : null
+      })
     }
   }
 
   async function write(current: Extract<Step, { kind: 'preview' }>) {
     setBusy(true)
-    const args = current.knownId ? { knownId: current.knownId } : { ssid: current.ssid, pass: current.pass, keep }
+    const args = current.knownId
+      ? { knownId: current.knownId }
+      : current.fromToken
+        ? { computerToken: current.fromToken, keep }
+        : { ssid: current.ssid, pass: current.pass, keep }
     const result = await run('write', args)
     setBusy(false)
     // The password leaves the screen's memory once it has been sent.
@@ -178,6 +226,7 @@ function WifiFile({ driveId, run }: ToolScreenProps) {
             : ''
       setDone(`Written. The handheld reads the file at its next start with this card. Check here after that: it will say used, refused, or still waiting.${keepLine}`)
       setChosen(null)
+      setFromComputer(null)
       setKeep(false)
       await readFile()
       await readKnown()
@@ -301,6 +350,8 @@ function WifiFile({ driveId, run }: ToolScreenProps) {
                 setSsid(event.target.value)
                 setNameTyped(true)
                 if (chosen) unpick()
+                // The password read for the old name can't be used for a new one.
+                setFromComputer(null)
               }}
               autoComplete="off"
               spellCheck={false}
@@ -319,7 +370,37 @@ function WifiFile({ driveId, run }: ToolScreenProps) {
             {network && network.status !== 'found' && <p className="muted small">{network.message}</p>}
             {network?.status === 'found' && <p className="muted small">Filled in the name only. Type the password yourself.</p>}
 
-            {chosen ? (
+            <div className="wifi-from-computer">
+              <h3>From this computer</h3>
+              <p className="muted small">Takes the password this computer already has for its Wi-Fi. Only when you press the button, each time.</p>
+              <div className="inline-actions">
+                <button type="button" className="outline" disabled={busy || chosen !== null} onClick={() => void fromThisComputer()}>
+                  Use this computer&apos;s Wi-Fi
+                </button>
+              </div>
+              {reading && <p role="status">{READ_SENTENCE}</p>}
+              {needName && (
+                <>
+                  <p className="muted small">{needName}</p>
+                  {keptList.length > 0 && (
+                    <ul className="wifi-kept-list" aria-label="Names this computer knows">
+                      {keptList.map((n) => (
+                        <li key={n.id}>
+                          <button type="button" className="outline" disabled={busy} onClick={() => void fromThisComputer(n.name)}>
+                            Read the password for {n.name}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
+              <p className="muted small">Not tried on a real Mac or Windows PC yet.</p>
+            </div>
+
+            {fromComputer ? (
+              <p className="muted small">Filled in from this computer. The password is not shown here.</p>
+            ) : chosen ? (
               <p className="muted small">Kept on this computer. The password is filled in when you write. It is not shown here.</p>
             ) : (
               <>
@@ -360,7 +441,7 @@ function WifiFile({ driveId, run }: ToolScreenProps) {
               <button
                 type="submit"
                 className="primary"
-                disabled={busy || ssid.trim() === '' || (chosen === null && pass === '')}
+                disabled={busy || ssid.trim() === '' || (chosen === null && fromComputer === null && pass === '')}
               >
                 Check and preview
               </button>
@@ -379,6 +460,10 @@ function WifiFile({ driveId, run }: ToolScreenProps) {
             {preview_.knownId ? (
               <p>
                 <span className="wifi-label">Password</span> Kept on this computer. Hidden.
+              </p>
+            ) : preview_.fromToken ? (
+              <p>
+                <span className="wifi-label">Password</span> Filled in from this computer. Hidden.
               </p>
             ) : (
               <p>
